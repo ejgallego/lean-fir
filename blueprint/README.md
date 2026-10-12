@@ -1,9 +1,13 @@
 # FIR compiler correctness Blueprint
 
-This package records the selected W6 compiler argument, its assumptions and
-open obligations. Start with the [compiler argument](FirBlueprint/Chapters/CompilerArgument.lean),
-then the [formal catalog](FirBlueprint/Chapters/W6.lean) and
-[development roadmap](FirBlueprint/Chapters/Roadmap.lean).
+This native paper states the guarantee and scope, defines the source machine
+and its effects, then develops target refinement, worked correctness theorems
+and the selected-program route toward a general compiler theorem. Start with
+the [introduction](FirBlueprint/Chapters/Introduction.lean), then
+[the source machine](FirBlueprint/Chapters/SourceMachine.lean) and
+[execution](FirBlueprint/Chapters/SourceExecution.lean). The
+[formal catalog](FirBlueprint/Chapters/W6.lean), invariants and evidence chapters
+serve as technical appendices.
 
 ## Build
 
@@ -18,8 +22,7 @@ This prepares the official worktree-local Talos overlay and builds
 and manifests define its environment. For direct Lake commands, follow the
 cache and scratch policy in [AGENTS.md](../AGENTS.md) and run from `blueprint/`.
 
-The rendered reader entry is “The compiler argument: from a concrete call to
-a theorem”. The [supporting-evidence section](FirBlueprint/Chapters/ProofScope.lean)
+The rendered reader entry is “Guarantees, scope and proof strategy”. The [supporting-evidence section](FirBlueprint/Chapters/ProofScope.lean)
 identifies dated audits and reproduction guides; this README and the checkout's
 `AGENTS.md` provide operational instructions.
 The build also generates source snapshots captured from associated module

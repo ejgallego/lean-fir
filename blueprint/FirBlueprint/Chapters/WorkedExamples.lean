@@ -1,0 +1,450 @@
+import Verso
+import VersoManual
+import VersoBlueprint
+import FirBlueprint.Notation
+import FirBlueprint.Chapters.W6
+import FirBlueprint.RetainedInitializerScene
+import FirTalos.Correctness.FunctionExamples
+import FirTalos.Correctness.FunctionCaseExample
+
+open Verso.Genre Verso.Genre.Manual Informal
+open Verso.Genre.Manual.InlineLean
+
+
+#doc (Manual) "Worked correctness theorems" =>
+%%%
+tag := "worked-examples"
+%%%
+
+Two small cases show how an executable source computation becomes an actual
+export theorem. They use the symbolic host/handle model, whose `RelatedPost`
+relates values and effects; they are not the concrete linear-memory theorem
+stated in the previous chapter. The retained initializer then develops the
+stronger heap and caller argument.
+
+# Literal and case exports
+%%%
+tag := "small-export-examples"
+%%%
+
+:::theorem "literal-export-example" (uses := "executable_evaluation") (lean := "FirTalos.Correctness.abiLiteralMain_exec_correct") (autoDeps := false)
+For every source external implementation, the fixed literal program evaluates
+to tagged 42 and its adapted `main` export terminates with the corresponding
+`RelatedPost` at result kind `.tobject`. The source starts in the theorem's
+fixed empty runtime and environment; the target starts in the module's initial
+store with no arguments. This is a theorem about that concrete example, not a
+universal input theorem or a claim about the concrete heap refinement.
+:::
+
+:::theorem "case-export-example" (uses := "executable_evaluation, case_selection_policy") (lean := "FirTalos.Correctness.abiCaseMain_exec_correct") (autoDeps := false)
+The source constructs `Bool.true`, selects its true alternative and returns
+tagged 1; the false alternative would return tagged 0. For every source
+external implementation, this fixed program evaluates to `abiCaseTrueValue`, and its adapted `main` export terminates with the matching
+`RelatedPost` at `.tobject`, from the fixed source and target entry data.
+The theorem checks the selected alternative and the compiled branch execution;
+it does not generalize to arbitrary constructor tables without their premises.
+:::
+
+These named results combine source evaluation with export termination. The
+interpreter's `#guard` examples provide additional executable checks, with a
+different evidential role. The retained theorems below are cited from accepted
+source; they are not added as checked associations to this package.
+
+# Follow the initializer through its actual states
+%%%
+tag := "worked-retained-initializer"
+%%%
+
+Let the caller's let destination be $`d` and the remaining code be $`k`. When
+the call begins, the source saves its environment $`E`, join points $`J` and
+continuation frames $`F_s`. The target has its own saved frame stack $`F_t`;
+its local $`i` corresponds to source variable $`d`. Saving these components
+lets each machine resume the same caller after the initializer returns.
+
+The caller's invariant was established at a historical entry with runtime,
+store and witness $`(r_h,S_h,w_h)`. The initializer begins later, at the current
+$`(r_0,S_0,w_0)`. Its fresh region starts at the source heap cursor of $`r_0`,
+which we call $`c`. This is the value of `r₀.nextLocation`. The proof keeps this
+entry and cutoff throughout construction, even as the current runtime and
+witness change. They provide the fixed reference point for the freshness
+argument.
+
+The newly allocated Array occupies source location $`c`. Write
+$`\FirHeap{c}` for the source value referring to that location.
+Its only element will be tagged zero, an immediate value with no owned heap
+edge. An owned edge is a heap-reference field whose ownership the parent
+retains; owned reachability follows those fields from a root. Thus the Array
+has no older child that publication could reach. The proof will also preserve
+closure of the whole fresh region, meaning that every owned edge from a parent
+at or above $`c` stays at or above $`c`.
+
+Let $`B` be the available concrete byte budget and $`\Delta` the allocation
+cost of an Array with five slots. The following execution uses that allocation
+once. Boxing the zero and pushing it into the empty Array require no additional
+physical allocation. Assuming the related caller, cold cache, operation laws
+and $`\Delta\le B`, the proof follows these states:
+
+:::table +header
+*
+  * Source step count
+  * Source computation
+  * Target computation
+*
+  * 0: caller
+  * The caller is at the let binding of the initializer to $`d`.
+  * Generated lazy-call code and locals represent that caller; the export result kind is $`A`.
+*
+  * 2: callee entry
+  * Staging saves the caller, then the cold initializer begins with an empty local environment. Cache and bind frames sit above $`F_s`.
+  * The call and label continuation have been entered in three target steps. Construction is anchored at $`(r_0,S_0,w_0)`.
+*
+  * 8: allocation and boxing
+  * Six body steps evaluate the literals, call and bind the empty Array, and box tagged zero. The Array is at $`c` with capacity five.
+  * Allocation produces a witness mapping $`c` to a byte address $`a`; a word $`z` represents tagged zero.
+*
+  * 12: local return
+  * Three push steps and one return finish the ten-step body. The Array contains one tagged zero, with cache and bind frames still pending.
+  * The push stores $`z` in place. A physical result $`q` represents the Array under the produced witness and original construction scope.
+*
+  * 13: publication
+  * The runtime caches $`\FirHeap{c}` and marks the returned graph persistent. The destination bind is still pending.
+  * Seven target steps publish and reload the result. Caller locals and frames are already restored; the destination `local.set` remains pending.
+*
+  * 14: caller resumption
+  * The bind installs the Array at $`d` and resumes $`k`, with the original joins and caller frames.
+  * One `local.set` writes the corresponding target local. The caller's remaining budget is $`B-\Delta` and only $`d`'s old reuse fact is erased.
+:::
+
+The source runtime changes in two distinct ways. `Array.mkEmpty` and
+`Array.push` append their arguments and results to the external trace, in that
+order, while preserving the world. Publication then updates the cache and
+persistence metadata; the destination bind updates the environment. Tracking
+these changes separately lets the relation account for both effects and caller
+restoration. The initializer's local return still has a continuation to run;
+only the enclosing export's final return completes the successful evaluation.
+
+## Source and target at four proof checkpoints
+
+The panels show the symbolic states obtained by this proof family. A drawn
+token $`\ell` represents any tracked caller token, when one exists. Source
+locations and target byte addresses have separate axes. In each phase,
+$`q` represents the returned Array and $`z` its tagged element; the subscript
+identifies the checkpoint. The witnesses and addresses are derived at those
+checkpoints, while both entry anchors, $`c` and the export ABI $`A` stay fixed.
+
+At **step 2**, the machines have saved the cache and bind continuations and
+entered the callee. The target entry segment has three steps. The fresh Array
+has not yet been allocated.
+
+```diagram
+FirBlueprint.RetainedInitializerScene.entered
+```
+
+At **step 12**, the ten source body steps have produced the singleton and its
+represented target result. The body has a finite target path, whose length
+$`T` the proof derives. The local-return relation still remembers the original
+construction region and the suspended caller.
+
+```diagram
+FirBlueprint.RetainedInitializerScene.returned
+```
+
+At **step 13**, publication has restored the target caller's locals and frames
+and reloaded the Array result. The source still has the callee environment and
+joins, followed by the bind frame carrying $`d,k,E,J`. This asymmetry is why
+publication and caller resumption have separate statements. The relation at
+$`A` and fresh-region closure hold at this checkpoint.
+
+```diagram
+FirBlueprint.RetainedInitializerScene.published
+```
+
+At **step 14**, the source installs $`\FirHeap{c}` at $`d` and
+restores the caller's joins and frames. The target writes local $`i` and keeps
+its already restored frames. We now have a validated caller ready to continue.
+
+```diagram
+FirBlueprint.RetainedInitializerScene.resumed
+```
+
+# The common assumptions of the two local theorems
+%%%
+tag := "retained-local-assumptions"
+%%%
+
+These are families of executions of the same captured initializer,
+`RetainedRC2.initializer` in `RetainedRC2.program`. The compiled package $`M`,
+source external implementation $`\varepsilon` and original export ABI $`A`
+are fixed. The supported caller is arbitrary: its function and compilation
+context, active result kind, expected result, labels, historical entry,
+current states, environment, target locals and code may vary. So may its reuse
+facts $`F`, budget $`B`, let destination $`d` and continuation $`k`.
+
+The first assumption is a related, validated caller at precisely this let
+binding. Its source let value is the initializer applied to no arguments.
+The relation connects the actual caller function to its compiled and adapted
+code, accounts for the saved frames, and carries agreement with the original
+root result kind $`A`. The active-result equality is retained even though the
+initializer itself returns an object. The cache is cold: the initializer's
+entry is absent from the source globals.
+
+Next come the operation laws. The source contract specifies empty-Array
+allocation and pushing a tagged element into a fresh empty receiver with spare
+capacity. Its uniform laws are specialized here to capacity five and payload
+zero. The concrete host must implement those operations at the representations
+that the proof encounters. For allocation, its empty handler must satisfy the
+handler equation at $`S_0,w_0` for every related capacity-five request. For push,
+the law ranges over every concrete runtime and witness related to the source runtime after
+empty allocation, every mapped address of $`c`, every word representing tagged
+zero, and every request with the exact `Array.push` name and arguments. It then
+provides the in-place handler equation. This quantification is needed because
+the allocation proof produces a representation; the push must work at whichever
+related representation is produced.
+
+Finally, the concrete allocation must fit: $`\Delta\le B`. This is a physical
+resource assumption, since the source semantic heap is unbounded. The code
+uses no further allocation in boxing or in this push branch, so the remaining
+budget is $`B-\Delta`.
+
+These assumptions describe the starting caller and operation behavior. The
+proof derives the source execution, target paths, callee support, generated
+cache and continuation facts, the five local binding-kind facts, and the
+post-body construction scope. A general current-step admission law is not a
+premise of this local derivation.
+
+The caller relation is
+{name FirTalos.Concrete.ConcreteStructuredValidatedCodeOutcome}`ConcreteStructuredValidatedCodeOutcome`;
+its root agreement is
+{name FirTalos.Concrete.ConcreteStructuredValidationAgreesAtRoot}`ConcreteStructuredValidationAgreesAtRoot`.
+The source operation laws form `FreshArrayExternalContract`, and $`\Delta`
+is {InlineLean.lean}`Fir.Wasm.Concrete.residentArrayAllocationBytes 5`.
+The concrete handler laws concern the installed host, whose replacement by
+resident code requires its own implementation refinement.
+
+# Publication and caller resumption are separate conclusions
+%%%
+tag := "retained-publication-and-resumption"
+%%%
+
+We can now state what the two theorems prove. In both, the assumptions above
+range over every supported caller and related initial pair
+$`\sigma_0,\tau_0`. Here these are the caller states at the initializer let,
+before staging, rather than the enclosing export's entry states. The statements derive the execution from those starting
+data. The source path lengths are exact; the target lengths, intermediate
+states and final witnesses are obtained by the proof.
+
+## Publication after thirteen source steps
+
+Write $`h(\sigma)` for the source heap in state $`\sigma` and
+$`\FirClosed{c}{h}` for closure of the whole region at or above $`c`:
+every owned edge from a parent in that region has its child there too. The
+publication theorem gives
+
+$$`\begin{aligned}
+&\exists m,\sigma_{13},\tau_{13},w_{13},\quad
+  \sigma_0\FirSourceSteps{13}\sigma_{13}\\
+&\quad\land\ \tau_0\FirTargetSteps{M}{m}\tau_{13}\\
+&\quad\land\ \FirRooted{A}{w_{13}}(\sigma_{13},\tau_{13})\\
+&\quad\land\ \FirClosed{c}{h(\sigma_{13})}.
+\end{aligned}`
+
+The relation says that publication has re-established the execution invariant
+at the export's original result kind. Region closure supplies the heap
+separation used to protect the suspended caller. Together these are enough to
+continue the compiler argument beyond local Array construction.
+
+The constructed endpoint also identifies the cached value as
+$`\FirHeap{c}`. Its source bind is still pending, while the target
+has already restored caller locals and frames and has its destination
+`local.set` left to execute. These descriptions follow from the endpoint built
+in the proof. The displayed public conclusion consists of the paths, rooted
+relation and whole-region closure.
+
+## Caller resumption after fourteen source steps
+
+One more source bind and one target local write complete the return to the
+caller. Under the same assumptions, the companion theorem provides
+
+$$`\begin{aligned}
+&\exists m,\sigma_{14},\tau_{14},w_{14},\quad
+  \sigma_0\FirSourceSteps{14}\sigma_{14}\\
+&\quad\land\ \tau_0\FirTargetSteps{M}{m}\tau_{14}\\
+&\quad\land\ \FirRooted{A}{w_{14}}(\sigma_{14},\tau_{14}).
+\end{aligned}`
+
+It also restores a validated caller with the following state. Let $`r_{\mathrm{pub}}`
+be the runtime after `Array.push`, with the initializer global set to
+$`\FirHeap{c}`. This is its source runtime. The caller's environment is
+$`E[d\mapsto\FirHeap{c}]`, its current code is $`k`, its budget is
+$`B-\Delta`, and its reuse facts are $`F` with only the old fact for $`d` erased.
+The source joins and continuation frames are exactly the initial caller's
+$`J,F_s`, and the target frame stack is exactly $`F_t`. The historical entry,
+caller context and function, labels, active ABI and expected result are retained.
+The proof supplies a new validated-code relation for these updated indices and
+agreement at the original root ABI $`A`.
+
+This additional conclusion is what lets the caller's next operation use its
+restored invariant. The fourteen-step statement exposes caller validation and
+frame restoration; it has no separate final region-closure conjunct. The
+thirteen-step theorem is the statement that explicitly preserves that closure.
+
+The two results are
+[`rootedLet_publishesAtBind`](https://github.com/ejgallego/lean-fir/blob/f6850d79ff5a530ffa8bacbf804b6dfe95969912/integration/talos/retained-initializer/RetainedArrayCalls.lean#L1016)
+and
+[`rootedLet_publishes_and_resumesCaller`](https://github.com/ejgallego/lean-fir/blob/f6850d79ff5a530ffa8bacbf804b6dfe95969912/integration/talos/retained-initializer/RetainedArrayCalls.lean#L1100).
+The closure predicate is
+{name FirTalos.Concrete.HeapRegionClosed}`HeapRegionClosed`; the erased fact uses
+{name Fir.Wasm.eraseReuseCapacityFact}`eraseReuseCapacityFact`.
+The cited accepted sources at `f6850d79f` provide the local theorem evidence
+here; this chapter adds no association or fresh
+initializer proof build.
+
+# Why fresh-region separation preserves the caller
+%%%
+tag := "retained-fresh-separation"
+%%%
+
+When the initializer returns, publication marks the returned Array and its
+owned graph persistent. The suspended caller may still hold a reuse token for
+an older cell. Its saved facts require that cell to remain ordinary, so the
+cell must be outside the graph being marked. Fresh allocation gives us a way
+to establish this separation.
+
+Recall that $`c` is the source heap cursor at initializer entry. The saved
+token's representation can be transported from the historical caller witness
+to the initializer-entry witness $`w_0`. The related entry heap at $`r_0`
+then places its source location
+$`\ell` below $`c`. At entry, all existing source heap cells lie below $`c`, so the region at or
+above $`c` is empty. The initializer allocates its Array at $`c`, and its only
+stored element is tagged zero. This element has no heap reference to follow.
+The local operation proofs establish and preserve whole-region closure at
+the original cutoff: every owned edge from a parent at or above $`c` stays in
+that region. Allocation and the in-place push preserve this edge condition. Starting at the returned root, every location $`j` reached through
+owned edges is at or above $`c`. Thus a tracked cell and a location in the
+returned graph satisfy
+
+$$`\ell<c\le j.`
+
+To state the consequence for all of the caller's tokens, let $`\mathcal T(F,E)`
+be its tracked source locations. A location belongs to this set when some
+variable in environment $`E` contains a reuse token naming it and that variable
+has a retained-capacity fact in $`F`. Let $`\FirOwnedReach{h}{v}` be
+the locations reached from value $`v` in source heap $`h` by following owned
+heap-reference fields, including the root itself. Sharing and cycles are
+allowed; immediate tagged data contributes no edge. For the publication heap
+$`h`, the proof gives
+
+$$`\begin{aligned}
+\mathcal T(F,E)&\subseteq\{\ell\mid\ell<c\},\\
+\FirOwnedReach{h}{\FirHeap{c}}
+&\subseteq\{j\mid c\le j\},\\
+\mathcal T(F,E)\cap\FirOwnedReach{h}{\FirHeap{c}}
+&=\varnothing.
+\end{aligned}`
+
+Publication can therefore make the fresh graph persistent without changing the
+persistence of any tracked cell. This is the fact needed to carry the caller's
+ordinary-token facts through the operation. Together with representation and
+capacity transport, it lets the proof restore the caller's retained facts.
+
+The heap argument maintains a stronger property than disjointness of these two
+sets. The whole region above $`c` is closed: an owned edge from any parent in
+that region has its child in the same region. From this edge condition, an
+induction along an owned path proves the second inclusion. The thirteen-step
+publication theorem preserves this whole-region closure. Disjointness is its
+caller-facing consequence.
+
+Keeping the original cutoff is essential. If we replaced $`c` with the cursor
+after allocation, the returned root would lie below the new cutoff. We would
+lose the bound that separates its graph from the caller's tracked cells. The
+current witness may evolve as the target allocates and returns, but the saved
+caller anchor and initializer-entry anchor stay fixed throughout the argument.
+This allows each new representation to be related back to the same separation
+claim.
+
+## The exact tracked set in Lean
+
+The tracked set uses two partial lookups. Write $`\operatorname{cap}_F(x)=b`
+when {name Fir.Wasm.findReuseCapacityEvidence?}`findReuseCapacityEvidence?`
+returns `some (.retainedAtLeast b)` for variable $`x`; write
+$`\operatorname{tok}_E(x)=\ell` when environment lookup returns
+`some (.reuseToken (some ℓ))`. Then
+
+$$`\begin{aligned}
+\mathcal T(F,E)=\{\ell\mid{}&\exists x,b,\quad\operatorname{cap}_F(x)=b\\
+&\land\ \operatorname{tok}_E(x)=\ell\}.
+\end{aligned}`
+
+The capacity lookup supplies evidence about a tracked variable; the related-state invariant
+certifies that the corresponding concrete allocation has the required room. The reachability set
+is {name Fir.LeanIR.Impure.Reachable}`Reachable` from the singleton root list.
+{name FirTalos.Concrete.ReuseTokenPublicationDisjoint}`ReuseTokenPublicationDisjoint`
+is the disjointness predicate, and {bpref "fresh-publication-separation"}[]
+provides the separation and caller transport used here. The
+{ref "heap-caller-invariant"}[heap and caller chapter] develops these relations
+for general fresh constructions.
+
+# How the initializer proof composes its local steps
+%%%
+tag := "retained-step-composition"
+%%%
+
+The uniform argument above takes a current-step admission law as an input.
+For the initializer, the proof instead follows the actual code and derives
+each segment from local operation laws. This gives a concrete instance of the
+same preservation idea without using general admission as a premise.
+
+First the source stages the lazy call. It saves the validated caller and the
+continuations needed to cache and bind the result. This is one source step and
+no target step: the target is already at the generated lazy-call code. Entering
+the cold initializer then takes one source step and three target steps. The
+compilation facts identify the five local binding kinds in this actual body,
+so subsequent operations use the ABI information they need.
+
+The body begins by evaluating its literals, allocating an empty Array and
+boxing zero. These take six source steps. The empty handler law supplies the
+target allocation, after which the produced witness represents the source Array
+at $`c`. The next three source steps stage, call and bind the in-place push.
+The push handler law works at the representation produced by allocation and
+stores tagged zero without allocating a second block. One return step completes
+the ten-step body. The local proofs compose the corresponding target segments
+and retain the fresh-region invariant at the original initializer entry.
+
+Publication consumes that local return and the saved lazy-call frame. It takes
+one source step and seven target steps, re-establishing the rooted relation and
+preserving region closure. The target caller's frames have now been restored,
+while the source bind remains pending. The companion proof executes that bind
+and the target's destination `local.set`, then restores validation of the caller
+under the updated environment, cache, facts and budget. The source counts are
+therefore
+
+$$`1+1+10+1=13,\qquad 13+1=14.`
+
+The target paths are concatenated with their derived lengths; their total count
+is existential in each theorem. The construction retains $`A` from the original
+export throughout entry, Array return, publication and caller resumption.
+
+The source composition uses
+[`stageFreshLazyAtRoot`](https://github.com/ejgallego/lean-fir/blob/f6850d79ff5a530ffa8bacbf804b6dfe95969912/integration/talos/FirTalos/ConcreteFreshLazyFrame.lean#L58)
+and
+[`enter`](https://github.com/ejgallego/lean-fir/blob/f6850d79ff5a530ffa8bacbf804b6dfe95969912/integration/talos/FirTalos/ConcreteFreshLazyFrame.lean#L109)
+for staging and entry;
+[`initializer_bindingKinds`](https://github.com/ejgallego/lean-fir/blob/f6850d79ff5a530ffa8bacbf804b6dfe95969912/integration/talos/retained-initializer/RetainedArrayCalls.lean#L440)
+derives the local ABI facts.
+[`literals_mkEmpty_box`](https://github.com/ejgallego/lean-fir/blob/f6850d79ff5a530ffa8bacbf804b6dfe95969912/integration/talos/retained-initializer/RetainedArrayCalls.lean#L545),
+[`push_stage_call_bind`](https://github.com/ejgallego/lean-fir/blob/f6850d79ff5a530ffa8bacbf804b6dfe95969912/integration/talos/retained-initializer/RetainedArrayCalls.lean#L303)
+and
+[`body_returns`](https://github.com/ejgallego/lean-fir/blob/f6850d79ff5a530ffa8bacbf804b6dfe95969912/integration/talos/retained-initializer/RetainedArrayCalls.lean#L621)
+compose the body;
+[`publish`](https://github.com/ejgallego/lean-fir/blob/f6850d79ff5a530ffa8bacbf804b6dfe95969912/integration/talos/FirTalos/ConcreteFreshLazyFrame.lean#L199)
+returns it to the rooted caller. These references identify the proof steps
+behind the execution just described.
+
+The accepted saved-caller successor, described in the
+{ref "heap-caller-invariant"}[heap/caller account], replaces the lifted push block
+in the thirteen-step publication proof
+with intermediate states preserving the same saved caller and construction
+scope. The fourteen-step resumption theorem still uses its legacy
+`validatedLet` route; its conclusion is unchanged and has no separate closure
+conjunct.
+

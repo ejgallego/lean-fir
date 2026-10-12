@@ -86,7 +86,10 @@ $$`e\in E\Longrightarrow
 \bigl(\operatorname{Eval}(P,e,a,o)\iff\operatorname{Eval}(P',e,a,o)\bigr).`
 
 Introduced helper declarations do not become additional source entries.
-Cross-phase lowering instead relates source and target values and observations:
+Cross-phase lowering instead relates source and target values and observations.
+{name Fir.LeanIR.PhaseSemantics}`PhaseSemantics` supplies the phase interfaces;
+{name Fir.LeanIR.PhaseSimulation}`PhaseSimulation` supplies their value and
+observation relations:
 
 $$`e\in E\land R_V(a,a')\land\operatorname{Eval}(P,e,a,o)
 \Longrightarrow\exists o',\ \operatorname{Eval}(P',e,a',o')\land R_O(o,o').`
@@ -165,8 +168,10 @@ pass correctness needs to preserve.
 
 FIR's impure machine provides both the relational
 {name Fir.LeanIR.Impure.Step}`Step` and an executable runner for the same core
-transition. Runner soundness lets an actual interpreter execution supply the
-relational path used by a proof. A returned value or runtime fault is source
+transition. The {ref "source-correspondence-results"}[three correspondence theorems]
+separate a completed run in `ExecEvaluates` from successful-prefix transport
+to `Steps` under `Implements`. They supply no blanket relational evaluation
+theorem for failed external implementations. A returned value or runtime fault is source
 behavior; exhaustion of runner fuel is a backend limit. Validation uses native
 Lean execution as its source-language oracle and keeps the legacy evaluator
 as a differential fixture.
@@ -518,6 +523,28 @@ formal results. The records below provide reproduction instructions, source
 censuses and dated audit evidence; they are not a parallel proof-status map.
 The {ref "documentation-migration"}[source-reading account] below explains
 how a checked association differs from a cited source review.
+
+The source specification and research questions were selectively ported from
+`research/lcnf-semantics` at `44855a3e23ab40cb5f0cf9559def873199296c15`,
+against accepted FIR `167c2a4f9b15886888099c6cb902105c8ba72a27`. The port
+retains the executable dispatcher's three existing correspondence results,
+updates Arrays and boxing to the accepted runtime, and keeps the six proposed
+independent-semantics/adequacy results unassociated. The original TeX machine specification and technical-review DOCX were
+converted to Verso at `60b27f6e3` and retired after review at `53a5bfc45`.
+Their converted presentation remained on the unlanded research branch until
+this port; its README preserves the original artifact identities.
+The old charter and review cards are consolidated into the paper's scope, semantic questions and evidence
+appendices. Its separate package, pins, CI plan and ownership workflow are not
+part of the maintained build. The local coverage crosswalk is review working
+state, not a second specification or status authority.
+
+Formal declarations, conditional results, executable checks, reproducible
+experiments, conjectures and refuted cases are different kinds of evidence;
+several can apply to the same claim. Kernel-checked results still expose their
+trusted assumptions. A trusted-boundary account identifies the Lean kernel and
+compiler implementation, opaque upstream definitions, project axioms, engines,
+adapters and unproved compiler invariants at a revision. A hash or differential
+agreement identifies evidence; neither turns an assumption into a theorem.
 
 The links in this inventory fix published snapshots at FIR `8f4222cb2`.
 The admission census and provenance design match the records reviewed at the

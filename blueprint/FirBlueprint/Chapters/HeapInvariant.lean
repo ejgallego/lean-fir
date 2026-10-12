@@ -335,13 +335,14 @@ results are cited source evidence; their names are not new associations in
 this Blueprint's accepted import environment.
 
 The saved caller now stays with the construction through each push phase.
-Local source `eab5934684a9252f797b73b0c83e87da67d749de`, reviewed on
-2026-10-11 and awaiting integration into FIR, replaces the lifted push
+The saved-caller successor, source-reviewed at local
+`eab5934684a9252f797b73b0c83e87da67d749de` on 2026-10-11 and integrated
+into accepted FIR by `fec57e4c9`, replaces the lifted push
 block in `framed_body_returns` with explicit staging, host-call and bind states.
 `stageExternal`, `pushFreshTaggedEvidence`, the zero-cost `advance_call` and
 `bind.advance` retain the same saved validated caller, original export ABI and
 original construction anchor. The body's ten-step conclusion and client
-premises are unchanged. This is cited local source evidence, not a new
+premises are unchanged. This is cited accepted-source evidence, not a new
 association in the Blueprint's accepted import environment.
 
 The thirteen-step `rootedLet_publishesAtBind` proof consumes this revised
@@ -350,7 +351,7 @@ retains its legacy `validatedLet` proof route and unchanged conclusion, with
 no separate closure conjunct. The new generic push evidence uses the standard
 axioms and the existing byte-assembly axiom dependency. The retained
 framed-body consumer keeps its prior exact inventory of standard axioms plus
-eleven generated axioms. This local result does not close resident linking or correctness of
+eleven generated axioms. This result does not close resident linking or correctness of
 the whole Stored export.
 
 The central object/tobject restriction in {bpref "lazy-miss-boundary"}[] is

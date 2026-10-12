@@ -11,28 +11,27 @@ open Verso.Genre.Manual.InlineLean
 tag := "development-roadmap"
 %%%
 
-This roadmap records the selected proof argument and its development plan.
-Progress means that a reader can recover
-the intended argument, assumptions, holes, design choices and useful next work
-from this document. FIR proof work follows its owners; VBP evaluation checks
-whether the tool can represent that argument and explain useful next actions.
+The paper begins with {ref "compiler-argument"}[the guarantee and scope],
+then defines the {ref "source-machine"}[source machine] and
+{ref "source-execution"}[execution and observations].
+{ref "target-refinement"}[Target refinement] leads to
+{ref "worked-examples"}[worked theorems] and the
+{ref "compiler-proof"}[selected-program and general proof argument].
+This roadmap is the development appendix to that account, rather than another
+entry point.
 
-Start with the {ref "w6-theorem-menu"}[theorem statements and status], then the
-{ref "w6-machines"}[machines], {ref "w6-rooted-relation"}[relation] and
-{ref "w6-proof-mechanism"}[conditional proof mechanism]. The
-{ref "retained-example-boundary"}[concrete lean-zip account] gives genuine source
-application and initializer theorems. The open fixed-program instance and the
-eventual general theorem share one successful-export property over all allowed
-inputs; finite execution checks remain separate validation evidence.
-
-The W6 chapter contains the mathematical statements and dependency graph. This
-page links to those nodes without adding planning arrows to the mathematical
-graph. A checked conditional lemma, an unsettled statement and a completed
-endpoint are different milestones.
+The mathematical statements and open obligations appear in the paper and
+{ref "w6-formal-catalog"}[technical catalog]. The
+{ref "semantic-research"}[semantic research chapter] distinguishes independent
+source semantics and native adequacy from the current executable-machine and
+Wasm results. Navigation here adds no planning dependencies to the graph.
+A checked conditional lemma, an unsettled statement and a completed endpoint
+remain different milestones.
 
 The {ref "documentation-migration"}[source and evidence boundaries] distinguish
-the maintained argument from production definitions, owner audits and build
-instructions. The completed migration census remains in Git history.
+this maintained account from production definitions, owner audits and build
+instructions. Proof work follows the current checkout's ownership rules; tool
+evaluation asks whether the graph can explain the argument and its holes.
 
 # Blueprint work: capture, review, evaluate
 

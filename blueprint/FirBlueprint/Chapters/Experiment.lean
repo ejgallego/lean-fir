@@ -31,6 +31,24 @@ FIR `340f4612a`, Lean 4.34.1 and the same VBP revision had 27 nodes, 41 edges
 and twenty-two formal associations. Historical site counts measure neither
 theorem progress nor the current site.
 
+# Evidence for source-semantic claims
+%%%
+tag := "semantic-experiment-record"
+%%%
+
+A source-semantic experiment records its hypothesis and program stratum,
+source/compiler revisions, input or generation seed, exercised features,
+engines, observation projection, exact command, artifacts, outcome and
+interpretation. A corpus count describes that corpus at that revision, not
+LCNF in general. Native Lean, compiler-generated C/Wasm and the FIR machine
+are different participants; agreement is differential evidence for an
+adequacy statement with a named observation boundary.
+
+The {bpref "card_semantic_debug_experiments"}[adversarial campaign] is proposed.
+It does not inherit performed-test status from the historical VBP evaluations
+below. Diagnostics such as spans, declaration names or frame breadcrumbs
+help minimize failures without becoming new semantic observation fields.
+
 # BP-FIR-01: adoption instructions must reach a buildable template
 %%%
 tag := "bp-fir-01"

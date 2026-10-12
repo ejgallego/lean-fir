@@ -3,7 +3,13 @@ import VersoManual
 import VersoBlueprint
 import VersoBlueprint.Commands.Graph
 import VersoBlueprint.Commands.Summary
-import FirBlueprint.Chapters.CompilerArgument
+import FirBlueprint.Chapters.Introduction
+import FirBlueprint.Chapters.SourceMachine
+import FirBlueprint.Chapters.SourceExecution
+import FirBlueprint.Chapters.Refinement
+import FirBlueprint.Chapters.WorkedExamples
+import FirBlueprint.Chapters.CompilerProof
+import FirBlueprint.Chapters.SemanticResearch
 import FirBlueprint.Chapters.W6
 import FirBlueprint.Chapters.Experiment
 import FirBlueprint.Chapters.Roadmap
@@ -19,18 +25,30 @@ open Verso.Genre Verso.Genre.Manual Informal
 
 #doc (Manual) "FIR compiler correctness Blueprint" =>
 
-Start with the {ref "compiler-argument"}[compiler argument]: a concrete
-initializer call motivates the machines, result representation and
-successful-return guarantee, then its worked proof leads to the selected-program
-and general theorem strategy. The {ref "w6-formal-catalog"}[formal catalog]
-records checked associations and open obligations. Semantic and trust
-boundaries, detailed invariants and the remaining proof obligations follow.
+This paper develops a successful-return correctness argument for captured
+final impure Lean Compiler Normal Form (LCNF) and generated Wasm. The
+{ref "compiler-argument"}[introduction] states the guarantee and its scope.
+Source specification, target representation and worked theorems lead to the
+selected-program route and eventual general theorem; semantic research
+questions follow the current proof architecture.
 
-The README supplies repository setup. Production definitions and owner audits
-remain the source and trust authorities; checked declaration associations and
-dated source-reviewed evidence are identified separately.
+The appendices retain exact operation contracts, invariants, proof frontiers,
+trust evidence and reproduction guidance. Checked declaration associations,
+cited source results and proposed statements have distinct roles.
 
-{include 0 FirBlueprint.Chapters.CompilerArgument}
+{include 0 FirBlueprint.Chapters.Introduction}
+
+{include 0 FirBlueprint.Chapters.SourceMachine}
+
+{include 0 FirBlueprint.Chapters.SourceExecution}
+
+{include 0 FirBlueprint.Chapters.Refinement}
+
+{include 0 FirBlueprint.Chapters.WorkedExamples}
+
+{include 0 FirBlueprint.Chapters.CompilerProof}
+
+{include 0 FirBlueprint.Chapters.SemanticResearch}
 
 {include 0 FirBlueprint.Chapters.W6}
 
