@@ -71,8 +71,10 @@ execution rules, rather than treated as implicit metalevel function calls.
 :::definition "machine_control_modes" (uses := "machine_semantic_domains") (autoDeps := false)
 Control $`\gamma` records the action being performed:
 
-$$`\gamma ::= \mathsf{code}(e)\mid\mathsf{yielded}(v)\mid
-\mathsf{invokeName}(f,\bar v)\mid\mathsf{invokeValue}(v,\bar u).`
+$$`\begin{aligned}
+\gamma ::= {}&\mathsf{code}(e)\mid\mathsf{yielded}(v)\mid\\
+&\mathsf{invokeName}(f,\bar v)\mid\mathsf{invokeValue}(v,\bar u).
+\end{aligned}`
 
 Here $`e` is code, $`f` a declaration name and $`v,\bar v,\bar u` source
 values. Named invocation and value invocation are separate because partial
