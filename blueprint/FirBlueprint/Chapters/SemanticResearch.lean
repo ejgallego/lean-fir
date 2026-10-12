@@ -157,8 +157,8 @@ is handled by the separate public outcome interface.
 An implementation whose responses and failures both satisfy $`\mathcal X`
 implements each public relational inspection on that same helper/state
 domain. Its executable prefixes whose intermediate states remain in the domain
-transport at the same length, and `ExecEvaluates` transports to finite
-relational evaluation. Existing success-only `Implements` remains sufficient
+transport at the same length. Under the same condition, including the terminal
+inspected state, `ExecEvaluates` transports to finite relational evaluation. Existing success-only `Implements` remains sufficient
 for the established successor theorem, but is insufficient for this statement
 about failed calls.
 :::
