@@ -189,4 +189,3 @@ law checks admitted steps against each frame's current remaining budget.
 The conditional result
 is {bpref "conditional-return"}[]. The mathematical property above preserves
 that result's public observation-facing shape.
-

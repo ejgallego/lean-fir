@@ -447,4 +447,3 @@ with intermediate states preserving the same saved caller and construction
 scope. The fourteen-step resumption theorem still uses its legacy
 `validatedLet` route; its conclusion is unchanged and has no separate closure
 conjunct.
-

@@ -93,4 +93,3 @@ preserves them. We will prove this by separating the freshly constructed graph
 from the caller's tracked cells. The local theorem applies to any supported
 caller satisfying its assumptions; correctness of the selected compression
 export, including whether it reaches this block, is a further question.
-
