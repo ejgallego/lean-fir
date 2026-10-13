@@ -25,6 +25,28 @@ threads just to confirm closure. Existing acknowledgement/closure transitions
 below still apply once per actual request. The protocol is a handoff mechanism,
 not a per-commit work scheduler.
 
+Be quiet by default. Before notifying anyone, name the recipient and the action
+or decision they need now. Assignments, required reviews/decisions, material
+blockers and dependency transfers warrant a notification; ordinary evidence,
+acknowledgements, landing receipts and requester closures do not. Record required
+protocol receipts silently, without a second chat/queue copy. No broadcasts,
+routine progress digests, generic completion notifications or completion echoes.
+Consult canonical state at the next relevant action boundary, not between local
+steps. Answer explicit human status requests with one consolidated readback.
+
+An actionable handoff normally has four lines:
+
+```text
+Outcome: ready, blocked, landed, or no-action
+Head/PR: exact checkpoint and review surface when applicable
+Decision: recipient and the one action needed now, or none
+Evidence: one file or report containing checks and detailed rationale
+```
+
+Keep inventories, hashes and command logs in that evidence. A completion may need
+review, but its kind alone does not justify waking anyone. These presentation and
+notification rules do not change acknowledgement, ownership or archival validity.
+
 ## Canonical Mailbox
 
 Each project has one canonical mailbox:
@@ -42,6 +64,14 @@ repository commands resolve the primary checkout automatically:
 scripts/mailbox check
 scripts/mailbox list
 ```
+
+Compact `list` shows the latest 20 threads after applying its address/state
+filters, ordered by parsed activity timestamps with deterministic thread-ID ties.
+It reports the omitted count when bounded. `list --verbose`, `list --all` and
+`list --json` are uncapped; `--all` also includes terminal history. `--for`,
+`--state` and `brief MESSAGE-ID` retain their existing meanings. Full diagnostics
+remain available through `check` and verbose inspection. Historical states are
+not a roster of running agents.
 
 Use `--mailbox PATH` only for an explicit alternate or test mailbox.
 
@@ -126,11 +156,15 @@ state. A route records both the exact UUID and its indexed name. This makes role
 changes such as `fir/root` moving to a Codex session named `wasm-gen` explicit
 without making that ephemeral name part of the portable protocol.
 
-By default, every successful `deliver` resolves the stable recipient and runs
-`codex queue` against its UUID with a short pointer to the authoritative event.
+By default, successful `deliver` publishes the event and prints one local
+delivery receipt, without route lookup or queueing. `--notify` explicitly resolves
+the stable recipient and runs `codex queue` against its UUID;
+`--notify-session <UUID or exact name>` explicitly opts in with a direct session,
+bypassing route lookup. Use either only when that recipient needs to act now.
 A missing, malformed, duplicate, or renamed route produces a visible warning
-after delivery; so does a queue failure. Neither notification problem removes,
-rewrites, or invalidates the immutable event.
+after explicitly notified delivery; so does a queue failure. Neither problem
+removes, rewrites, or invalidates the immutable event. A delivery receipt is not
+a reason for a second acknowledgement or completion broadcast.
 
 ### Restricted-shell notification workflow
 
@@ -139,14 +173,14 @@ In a restricted Codex shell, the `codex queue` child spawned by
 `codex queue` invocation. The observed symptom is a notification failure even
 though the state database is writable and a direct invocation succeeds. The
 mailbox event has already been published in that case: do not redeliver it.
-Use this split flow by default in that environment, avoiding the nested write
-and duplicate-warning cycle:
+When a recipient needs to act, use this split flow in that environment, avoiding
+the nested write and duplicate-warning cycle. Routine receipts stop after delivery:
 
 ```bash
 # Substitute the draft, message ID, and session UUID for the placeholders.
-scripts/mailbox deliver .deps/mailbox-drafts/<MESSAGE-ID>.md --no-notify
+scripts/mailbox deliver .deps/mailbox-drafts/<MESSAGE-ID>.md
 scripts/mailbox route list
-codex queue --thread <SESSION-UUID> --message 'Read <MESSAGE-ID>.md in the canonical mailbox.'
+codex queue --thread <SESSION-UUID> --message 'Outcome: ready. Head/PR: <HEAD>. Decision: <RECIPIENT> review. Evidence: <MESSAGE-ID>.md in the canonical mailbox.'
 ```
 
 Run `codex queue` as its own direct command, not as a child of the delivery
@@ -154,9 +188,9 @@ script. If the direct command also fails, leave the mailbox event intact and
 request the needed Codex-state access; do not bypass approvals or write the
 state database by hand.
 
-Use `--no-notify` when circumstances require delivery without route lookup or
-queueing. `--notify-session <UUID or exact name>` directly overrides route
-lookup for one delivery. Notification attempts are bounded to five seconds.
+`--no-notify` remains a compatibility spelling of silent delivery. It cannot be
+combined with `--notify` or `--notify-session`; those two opt-ins are also mutually
+exclusive. Notification attempts are bounded to five seconds.
 The event file, not the best-effort Codex notification, is authoritative.
 
 ## Header
@@ -523,12 +557,14 @@ scripts/mailbox route list [--json]
 scripts/mailbox route unbind <project/agent>
 ```
 
-Explicitly skip notification or override the resolved route for one delivery:
+Explicitly notify a recipient who needs to act, using its route or a direct session:
 
 ```bash
-scripts/mailbox deliver <draft> --no-notify
+scripts/mailbox deliver <draft> --notify
 scripts/mailbox deliver <draft> --notify-session <UUID-or-exact-name>
 ```
+
+Plain delivery (or the compatible `--no-notify` spelling) stays silent.
 
 Validate all v1 messages and thread transitions:
 

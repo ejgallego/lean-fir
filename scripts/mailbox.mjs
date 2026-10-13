@@ -27,13 +27,14 @@ function usage(print = console.error) {
     "  scripts/mailbox brief MESSAGE-ID [--mailbox PATH]",
     "  scripts/mailbox check [--mailbox PATH]",
     "  scripts/mailbox archive [--apply] [--mailbox PATH]",
-    "  scripts/mailbox deliver DRAFT [--no-notify|--notify-session SESSION] " +
+    "  scripts/mailbox deliver DRAFT [--notify|--notify-session SESSION|--no-notify] " +
       "[--mailbox PATH]",
     "  scripts/mailbox route bind ADDRESS SESSION [--mailbox PATH]",
     "  scripts/mailbox route unbind ADDRESS [--mailbox PATH]",
     "  scripts/mailbox route list [--json] [--mailbox PATH]",
     "",
-    "deliver resolves the recipient route and queues by default; --no-notify skips it.",
+    "deliver is silent by default; --notify queues via the recipient route.",
+    "compact list shows the latest 20 filtered threads; --verbose, --all or --json is uncapped.",
   ].join("\n"));
 }
 
@@ -56,6 +57,7 @@ function parseArgs(argv) {
     verbose: false,
     mailbox: null,
     draft: null,
+    notify: false,
     noNotify: false,
     notifySession: null,
     address: null,
@@ -99,6 +101,8 @@ function parseArgs(argv) {
         throw new Error("`--notify-session` requires a session UUID or exact name");
       }
       index += 1;
+    } else if (argument === "--notify") {
+      options.notify = true;
     } else if (argument === "--no-notify") {
       options.noNotify = true;
     } else if (command === "brief" && !options.messageId) options.messageId = argument;
@@ -122,11 +126,12 @@ function parseArgs(argv) {
   if (options.json && options.verbose) {
     throw new Error("`--json` and `--verbose` cannot be combined");
   }
-  if (command !== "deliver" && (options.notifySession || options.noNotify)) {
-    throw new Error("`--notify-session` and `--no-notify` are deliver options");
+  if (command !== "deliver" && (options.notify || options.notifySession || options.noNotify)) {
+    throw new Error("`--notify`, `--notify-session`, and `--no-notify` are deliver options");
   }
-  if (options.notifySession && options.noNotify) {
-    throw new Error("`--notify-session` and `--no-notify` cannot be combined");
+  if ([options.notify, Boolean(options.notifySession), options.noNotify]
+    .filter(Boolean).length > 1) {
+    throw new Error("`--notify`, `--notify-session`, and `--no-notify` cannot be combined");
   }
   if (command === "deliver" && !options.draft) throw new Error("deliver requires a draft path");
   if (command === "brief" && !options.messageId) throw new Error("brief requires a message ID");
@@ -230,7 +235,7 @@ function list(result, options) {
     const project = options.address.split("/", 1)[0];
     return thread.to === `${project}/*`;
   };
-  const threads = result.threads.filter((thread) =>
+  let threads = result.threads.filter((thread) =>
     (options.all || selectedStates.has(thread.state)) && addressMatches(thread));
   if (options.json) {
     console.log(JSON.stringify({
@@ -249,6 +254,16 @@ function list(result, options) {
   if (threads.length === 0) {
     console.log(options.all ? "no mailbox threads" : "no actionable mailbox threads");
     return;
+  }
+  if (!options.verbose && !options.all) {
+    const count = threads.length;
+    threads = [...threads].sort((left, right) =>
+      Date.parse(right.updatedAt) - Date.parse(left.updatedAt) ||
+      left.threadId.localeCompare(right.threadId)).slice(0, 20);
+    if (count > threads.length) {
+      console.log(`showing 20 of ${count} threads (latest activity); ` +
+        `${count - threads.length} omitted; use --verbose, --all or --json for the full index`);
+    }
   }
   for (const thread of threads) {
     const owner = thread.owner ? ` owner=${thread.owner}` : "";
@@ -305,9 +320,7 @@ if (options) {
     if (options.command === "deliver") {
       const delivered = deliverMessage(mailboxPath, options.draft);
       console.log(`delivered ${delivered.messageId} -> ${delivered.destination}`);
-      if (options.noNotify) {
-        console.log(`Codex notification skipped for ${delivered.messageId}`);
-      } else {
+      if (options.notify || options.notifySession) {
         let session = options.notifySession;
         let label = session;
         if (!session) {

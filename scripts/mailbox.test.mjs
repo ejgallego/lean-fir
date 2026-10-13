@@ -826,7 +826,7 @@ test("Codex notification contains only an authoritative mailbox pointer", () => 
   );
 });
 
-test("CLI delivery automatically resolves its recipient and queues", async () => {
+test("CLI explicit notify resolves its recipient and queues", async () => {
   await withMailbox(async (mailbox, root) => {
     const id = "ROOT-FIR-20260813-001";
     const draft = join(root, "draft.md");
@@ -837,7 +837,7 @@ test("CLI delivery automatically resolves its recipient and queues", async () =>
     bindCodexRoute(mailbox, "fir/*", testSessionId,
       { sessionIndexPath: index });
 
-    const result = spawnSync(script, ["deliver", draft, "--mailbox", mailbox], {
+    const result = spawnSync(script, ["deliver", draft, "--mailbox", mailbox, "--notify"], {
       encoding: "utf8",
       env: cliEnvironment({ index, codex, log }),
     });
@@ -861,7 +861,7 @@ test("CLI warns after delivery for a missing route and direct session overrides 
     await writeFile(draft, message({ id }));
     const environment = cliEnvironment({ index, codex, log });
 
-    const missing = spawnSync(script, ["deliver", draft, "--mailbox", mailbox], {
+    const missing = spawnSync(script, ["deliver", draft, "--mailbox", mailbox, "--notify"], {
       encoding: "utf8",
       env: environment,
     });
@@ -885,7 +885,7 @@ test("CLI warns after delivery for a missing route and direct session overrides 
         sessionName: "former-name",
       }],
     }));
-    const stale = spawnSync(script, ["deliver", draft, "--mailbox", mailbox], {
+    const stale = spawnSync(script, ["deliver", draft, "--mailbox", mailbox, "--notify"], {
       encoding: "utf8",
       env: cliEnvironment({ index, codex, log }),
     });
@@ -928,7 +928,7 @@ test("CLI preserves successful delivery when queue notification fails", async ()
     bindCodexRoute(mailbox, "fir/*", testSessionId,
       { sessionIndexPath: index });
 
-    const failed = spawnSync(script, ["deliver", draft, "--mailbox", mailbox], {
+    const failed = spawnSync(script, ["deliver", draft, "--mailbox", mailbox, "--notify"], {
       encoding: "utf8",
       env: cliEnvironment({ index, codex, log, fail: true }),
     });
@@ -939,26 +939,112 @@ test("CLI preserves successful delivery when queue notification fails", async ()
   });
 });
 
-test("CLI no-notify escape hatch skips route lookup and queue invocation", async () => {
+test("CLI silent default and no-notify compatibility skip routes and queue invocation", async () => {
+  for (const flags of [[], ["--no-notify"]]) {
+    await withMailbox(async (mailbox, root) => {
+      const id = "ROOT-FIR-20260813-001";
+      const draft = join(root, "draft.md");
+      const index = await sessionIndex(root);
+      const codex = await fakeCodex(root);
+      const log = join(root, "codex.log");
+      await writeFile(draft, message({ id }));
+      await writeFile(join(mailbox, "codex-routes.json"), "malformed route\n");
+      const result = spawnSync(script, [
+        "deliver", draft, "--mailbox", mailbox, ...flags,
+      ], {
+        encoding: "utf8",
+        env: cliEnvironment({ index, codex, log }),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stderr, "");
+      assert.equal(result.stdout, `delivered ${id} -> ${join(mailbox, `${id}.md`)}\n`);
+      assert.equal((await readdir(mailbox)).includes(`${id}.md`), true);
+      assert.equal(readFileSync(join(mailbox, `${id}.md`), "utf8"), message({ id }));
+      assert.throws(() => readFileSync(log, "utf8"), /ENOENT/);
+    });
+  }
+});
+
+test("CLI silent delivery does not queue even with a valid route", async () => {
   await withMailbox(async (mailbox, root) => {
     const id = "ROOT-FIR-20260813-001";
     const draft = join(root, "draft.md");
     const index = await sessionIndex(root);
     const codex = await fakeCodex(root);
     const log = join(root, "codex.log");
+    bindCodexRoute(mailbox, "fir/*", testSessionId, { sessionIndexPath: index });
     await writeFile(draft, message({ id }));
-    await writeFile(join(mailbox, "codex-routes.json"), "malformed route\n");
-    const result = spawnSync(script, [
-      "deliver", draft, "--mailbox", mailbox, "--no-notify",
-    ], {
-      encoding: "utf8",
-      env: cliEnvironment({ index, codex, log }),
+    const result = spawnSync(script, ["deliver", draft, "--mailbox", mailbox], {
+      encoding: "utf8", env: cliEnvironment({ index, codex, log }),
     });
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /notification skipped/);
-    assert.equal((await readdir(mailbox)).includes(`${id}.md`), true);
-    assert.equal(readFileSync(join(mailbox, `${id}.md`), "utf8"), message({ id }));
+    assert.equal(result.stderr, "");
+    assert.equal(result.stdout.trim().split("\n").length, 1);
     assert.throws(() => readFileSync(log, "utf8"), /ENOENT/);
+  });
+});
+
+test("CLI completion and requester closure are silent receipts", async () => {
+  await withMailbox(async (mailbox, root) => {
+    const thread = "ROOT-FIR-20260813-001";
+    await put(mailbox, thread, message({ id: thread,
+      fields: { "requires-ack": "false" } }));
+    const index = await sessionIndex(root);
+    const codex = await fakeCodex(root);
+    const log = join(root, "codex.log");
+    const completion = "FIR-ROOT-20260813-001";
+    const closure = "ROOT-FIR-20260813-002";
+    for (const source of [
+      message({ id: completion, thread, reply: thread, from: "fir/wasm-gen",
+        to: "lean-zip/root", kind: "completion", state: "completed",
+        fields: { disposition: "implemented" } }),
+      message({ id: closure, thread, reply: completion, kind: "closure",
+        state: "closed", fields: { disposition: "landed" } }),
+    ]) {
+      const draft = join(root, "draft.md");
+      await writeFile(draft, source);
+      const result = spawnSync(script, ["deliver", draft, "--mailbox", mailbox], {
+        encoding: "utf8", env: cliEnvironment({ index, codex, log }),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stderr, "");
+      assert.equal(result.stdout.trim().split("\n").length, 1);
+    }
+    assert.deepEqual(inspectMailbox(mailbox).errors, []);
+    assert.equal(inspectMailbox(mailbox).threads[0].state, "closed");
+    assert.throws(() => readFileSync(log, "utf8"), /ENOENT/);
+  });
+});
+
+test("CLI rejects conflicting and misplaced notification flags before delivery", async () => {
+  const notifyFlags = [["--notify"], ["--notify-session", testSessionId],
+    ["--no-notify"]];
+  await withMailbox(async (mailbox, root) => {
+    const id = "ROOT-FIR-20260813-001";
+    const draft = join(root, "draft.md");
+    await writeFile(draft, message({ id }));
+    for (let left = 0; left < notifyFlags.length; left += 1) {
+      for (let right = 0; right < notifyFlags.length; right += 1) {
+        if (left === right) continue;
+        const result = spawnSync(script, ["deliver", draft, "--mailbox", mailbox,
+          ...notifyFlags[left], ...notifyFlags[right]], { encoding: "utf8" });
+        assert.equal(result.status, 2);
+        assert.match(result.stderr, /cannot be combined/);
+        assert.equal(result.stdout, "");
+        assert.deepEqual(await readdir(mailbox), []);
+      }
+      const misplaced = spawnSync(script, ["list", "--mailbox", mailbox,
+        ...notifyFlags[left]], { encoding: "utf8" });
+      assert.equal(misplaced.status, 2);
+      assert.match(misplaced.stderr, /deliver options/);
+    }
+    for (const following of [[], ["--notify"]]) {
+      const result = spawnSync(script, ["deliver", draft, "--mailbox", mailbox,
+        "--notify-session", ...following], { encoding: "utf8" });
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /requires a session/);
+      assert.deepEqual(await readdir(mailbox), []);
+    }
   });
 });
 
@@ -1122,6 +1208,71 @@ test("CLI lists actionable threads compactly and exposes explicit detail filters
     assert.equal(payload.threads[0].integrationCheckpoint.messageId,
       "FIR-ROOT-20260813-002");
     assert.deepEqual(payload.threads[0].dependsOn, ["ROOT-FIR-20260812-002", "ROOT-FIR-20260812-003"]);
+  });
+});
+
+test("CLI bounds recent filtered activity by parsed time and deterministic ID ties", async () => {
+  await withMailbox(async (mailbox) => {
+    const id = (index) => `ROOT-FIR-20260813-${String(index).padStart(3, "0")}`;
+    for (let index = 1; index <= 22; index += 1) {
+      const time = index === 1 ? "2026-08-13T23:00:00+14:00"
+        : index === 22 ? "2026-08-13T22:00:00-12:00"
+        : index === 2 ? "2026-08-13T20:00:00+08:00"
+        : index === 3 ? "2026-08-13T12:00:00Z"
+        : `2026-08-13T12:${String(index).padStart(2, "0")}:00Z`;
+      await put(mailbox, id(index), message({ id: id(index), time, to: "fir/tooling" }));
+    }
+    const claim = "FIR-ROOT-20260813-023";
+    const update = "FIR-ROOT-20260813-024";
+    await put(mailbox, claim, message({ id: claim, thread: id(4), reply: id(4),
+      time: "2026-08-13T12:05:00Z", from: "fir/tooling", to: "lean-zip/root",
+      kind: "acknowledgement", state: "claimed", fields: { owner: "fir/tooling" } }));
+    await put(mailbox, update, message({ id: update, thread: id(4), reply: claim,
+      time: "2026-08-13T23:00:00-12:00", from: "fir/tooling", to: "lean-zip/root",
+      kind: "update", state: "in-progress" }));
+    for (let index = 23; index <= 25; index += 1) {
+      await put(mailbox, id(index), message({ id: id(index),
+        time: "2026-08-13T23:59:00-12:00", to: "fir/wasm-gen" }));
+    }
+    await put(mailbox, id(26), message({ id: id(26), to: "fir/tooling" }));
+    await put(mailbox, id(27), message({ id: id(27), thread: id(26), reply: id(26),
+      time: "2026-08-13T23:59:00-12:00", to: "fir/tooling",
+      kind: "cancellation", state: "cancelled", fields: { disposition: "discarded" } }));
+    await writeFile(join(mailbox, "README.md"), "# Ignored local metadata\n");
+    const run = (...args) => {
+      const result = spawnSync(script, ["list", "--mailbox", mailbox,
+        "--for", "fir/tooling", ...args], { encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+      return result;
+    };
+    const compact = run();
+    assert.equal(compact.stderr, "");
+    assert.match(compact.stdout, /showing 20 of 22.*2 omitted/);
+    const rows = compact.stdout.trim().split("\n").slice(1);
+    assert.equal(rows.length, 20);
+    assert.deepEqual(rows.map((row) => row.split(/\s+/)[1]), [
+      id(4), id(22), ...Array.from({ length: 17 }, (_, index) => id(21 - index)), id(2),
+    ]);
+    assert.doesNotMatch(compact.stdout, /lane:/);
+    const open = run("--state", "open");
+    assert.match(open.stdout, /showing 20 of 21.*1 omitted/);
+    assert.doesNotMatch(open.stdout, new RegExp(id(4)));
+    const verbose = run("--verbose");
+    assert.equal(verbose.stdout.trim().split("\n").filter((row) => /^\S+\s+ROOT-FIR-/.test(row)).length, 22);
+    assert.doesNotMatch(verbose.stdout, /omitted/);
+    assert.match(verbose.stderr, /ignored non-message/);
+    const all = run("--all");
+    assert.equal(all.stdout.trim().split("\n").length, 23);
+    assert.match(all.stdout, /cancelled/);
+    assert.doesNotMatch(all.stdout, /omitted/);
+    const json = JSON.parse(run("--json").stdout);
+    assert.equal(json.threads.length, 22);
+    assert.deepEqual(json.ignoredFiles, ["README.md"]);
+    assert.equal(JSON.parse(run("--all", "--json").stdout).threads.length, 23);
+    assert.equal(JSON.parse(run("--state", "cancelled", "--json").stdout).threads.length, 1);
+    const brief = spawnSync(script, ["brief", update, "--mailbox", mailbox], { encoding: "utf8" });
+    assert.equal(brief.status, 0, brief.stderr);
+    assert.match(brief.stdout, new RegExp(`${update} update/in-progress`));
   });
 });
 
