@@ -35,6 +35,14 @@ environment, $`J` the active join declarations and $`F_s` the source frame
 stack. The environment maps free-variable identifiers to source values; it is
 a shadowing association list whose lookup compares their name projections.
 
+Names are ranged over by $`f`, free-variable identifiers by $`x`, source
+values by $`v,u`, code by $`e`, and runtime faults by $`\phi`. Overbars
+denote finite arrays; $`\bar v_1\cdot\bar v_2` is concatenation. The head
+of a stack is on the left. A helper result is written $`\mathsf{ok}(a)` or
+$`\mathsf{error}(\phi)`. Extension $`E[x\mapsto v]` means the source
+operation {name Fir.LeanIR.Impure.bind}`bind`, which conses a binding;
+{name Fir.LeanIR.Impure.lookup}`lookup` takes the first matching name.
+
 Source values include object references, scalar values, 64-bit USize
 values, erased values and reuse tokens. An object reference is either a tagged
 payload or a heap location. A reuse token contains an optional location; it is
@@ -59,6 +67,35 @@ checking it against the requested kind.
 The program type is {name Fir.LeanIR.ImpureProgram}`ImpureProgram`;
 {name Fir.LeanIR.Impure.Env}`Env` and {name Fir.LeanIR.Impure.JoinEnv}`JoinEnv`
 are the local and join environments.
+:::
+
+The correspondence between source entities and mathematical notation is:
+
+:::table +header
+*
+  * Source entity
+  * Notation and role
+*
+  * {name Fir.LeanIR.Impure.MachineState}`MachineState`
+  * $`\sigma=\langle p,\gamma,E,J,F_s,r\rangle`
+*
+  * {name Fir.LeanIR.Impure.Control}`Control`
+  * Code, yielded value, named invocation or value invocation
+*
+  * {name Fir.LeanIR.Impure.Frame}`Frame`
+  * Caller binding, pending application or global publication
+*
+  * {name Fir.LeanIR.Impure.CoreResult}`CoreResult`
+  * $`\mathsf{next}(\sigma')`, $`\mathsf{external}(q,\sigma_w)` or $`\mathsf{done}(o)`
+*
+  * {name Fir.LeanIR.Impure.ExternalSpec}`ExternalSpec`
+  * A response relation $`\mathcal E(q,r_w,\chi)`
+*
+  * {name Fir.LeanIR.Impure.ExternalImpl}`ExternalImpl`
+  * An executable operation $`\varepsilon.\mathsf{call}(q,r_w)`
+*
+  * {name Fir.LeanIR.Impure.Observation}`Observation`
+  * Outcome, heap, world and ordered trace
 :::
 
 Code $`e` is a sequence of instructions and continuations. A let binds the
@@ -105,6 +142,11 @@ here. The local environment, joins and frames describe the
 current control context. The runtime holds effects that survive a return.
 Restoring a caller never rolls the runtime back to its earlier snapshot.
 {name Fir.LeanIR.Impure.MachineState}`MachineState` makes this separation explicit.
+
+We write $`\sigma[a_1:=b_1,\ldots,a_k:=b_k]` for record update: the
+listed fields change and all others are preserved. The same convention
+applies to a runtime. In particular, omitting $`r` from an update keeps the
+current runtime, and omitting $`p` keeps the program.
 :::
 
 # Calls and returns
@@ -124,6 +166,35 @@ A terminal classification produces an observation. The result type is
 {name Fir.LeanIR.Impure.CoreResult}`CoreResult`. Totality of this
 classification does not imply that every external request has an admissible
 response.
+
+Write $`\delta(\sigma)=\mathsf{coreStep}(\sigma)`. The named rules below
+are equations describing this existing function, rather than constructors of
+an independent reference semantics. Write $`\operatorname{obs}(\sigma,\omega)`
+for its observation of outcome $`\omega` in the current runtime. The
+{bpref "machine_observation_projection"}[observation definition] gives the
+projection explicitly. Interpreter faults use
+
+$$`\mathsf{fail}(\sigma,\phi)
+=\mathsf{done}(\operatorname{obs}(\sigma,\mathsf{fault}(\phi))).`
+
+The effect boundary has the following shape. Only the middle branch needs an
+external specification or implementation before a successor can be formed:
+
+$$`\begin{array}{ccccc}
+&&\sigma&&\\
+&&\downarrow&&\\
+&&\delta(\sigma)&&\\
+\swarrow&&\downarrow&&\searrow\\
+\mathsf{next}(\sigma')&&\mathsf{external}(q,\sigma_w)&&\mathsf{done}(o)\\
+&&\downarrow&&\\
+&&\mathcal E\ \text{or}\ \varepsilon&&\\
+&&\downarrow&&\\
+&&\mathsf{resumeExternal}(q,\sigma_w,\chi)&&
+\end{array}`
+
+The outer branches classify local advancement and termination. In the
+relational middle branch, $`\mathcal E` admits a response; in the executable
+middle branch, $`\varepsilon` supplies one or fails.
 :::
 
 :::definition "let_action_classification" (uses := "machine_core_result") (autoDeps := false)
@@ -134,6 +205,10 @@ These updates belong to let-value evaluation; closure consumption occurs
 later, before named-declaration entry.
 
 The three choices are represented by {name Fir.LeanIR.Impure.LetAction}`LetAction`.
+
+$$`a ::= \mathsf{value}(v)
+\mid\mathsf{invokeName}(f,\bar v)
+\mid\mathsf{invokeValue}(v,\bar u).`
 :::
 
 :::definition "let_transition_rules" (uses := "let_action_classification, machine_frame_forms") (autoDeps := false)
@@ -148,16 +223,137 @@ this let occurrence, not for an arbitrary state with a convenient binder.
 The continuation receives the eventual call result through the saved frame.
 Lookup or helper failure during let evaluation produces a terminal fault
 observation at the current state, rather than a successor.
+
+Let $`L=\mathsf{let}\ d\ e`, with $`x=d.\mathsf{fvarId}`. Writing
+$`\mathsf{rhs}(\sigma,d)` for `evalLetValue`, the three successful clauses
+are:
+
+$$`\frac{\begin{gathered}
+\gamma=\mathsf{code}(L)\qquad x=d.\mathsf{fvarId}\\
+\mathsf{rhs}(\sigma,d)=\mathsf{ok}(r',\mathsf{value}(v))\\
+\sigma'=\sigma[\gamma:=\mathsf{code}(e),E:=E[x\mapsto v],r:=r']
+\end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
+\quad\text{(Let-Value)}`
+
+$$`\frac{\begin{gathered}
+\gamma=\mathsf{code}(L)\qquad x=d.\mathsf{fvarId}\\
+\mathsf{rhs}(\sigma,d)=\mathsf{ok}(r',\mathsf{invokeName}(f,\bar v))\\
+\sigma'=\sigma[\gamma:=\mathsf{invokeName}(f,\bar v),r:=r',\\
+F_s:=\mathsf{bind}(x,e,E,J)::F_s]
+\end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
+\quad\text{(Let-Name)}`
+
+$$`\frac{\begin{gathered}
+\gamma=\mathsf{code}(L)\qquad x=d.\mathsf{fvarId}\\
+\mathsf{rhs}(\sigma,d)=\mathsf{ok}(r',\mathsf{invokeValue}(v,\bar u))\\
+\sigma'=\sigma[\gamma:=\mathsf{invokeValue}(v,\bar u),r:=r',\\
+F_s:=\mathsf{bind}(x,e,E,J)::F_s]
+\end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
+\quad\text{(Let-ValueCall)}`
+
+For these call actions, the updated runtime is installed before invocation.
+The saved bind frame contains only the caller's destination, code, environment
+and joins. If $`\mathsf{rhs}(\sigma,d)=\mathsf{error}(\phi)`, the result
+is $`\mathsf{fail}(\sigma,\phi)`; the helper has returned no replacement
+runtime to install.
 :::
 
-:::definition "let_value_constructor_coverage" (uses := "let_action_classification") (autoDeps := false)
+::::definition "let_value_constructor_coverage" (uses := "let_action_classification") (autoDeps := false)
 The impure let dispatcher covers literals and erased values, function and
 constructor values, projections, full and partial applications, reset/reuse,
 boxing/unboxing and sharing tests. The impure phase index excludes impossible
 pure forms. Each clause delegates its value or heap operation to the relevant
 runtime helper; describing the dispatcher is not an independent proof of
 those helpers' safety or adequacy.
+
+The complete dispatcher is given below. “Value” means a `LetAction.value`;
+the other two result actions defer the call to the machine's invocation modes.
+
+:::table +header
+*
+  * Constructor
+  * Inputs
+  * Runtime or helper action
+  * Result action
+*
+  * `lit`
+  * Literal payload
+  * {name Fir.LeanIR.Impure.literal}`literal` may allocate
+  * Value
+*
+  * `erased`
+  * None
+  * No runtime change; return `Value.erased`
+  * Value
+*
+  * `fvar`
+  * Function lookup and evaluated arguments
+  * Empty arguments return the function value; nonempty arguments defer application
+  * Value or value invocation
+*
+  * `ctor`
+  * Evaluated constructor arguments
+  * {name Fir.LeanIR.Impure.allocCtor}`allocCtor`
+  * Object value
+*
+  * `oproj`
+  * Object lookup and field index
+  * {name Fir.LeanIR.Impure.getObjectField}`getObjectField`
+  * Value
+*
+  * `uproj`
+  * Object lookup and slot index
+  * {name Fir.LeanIR.Impure.getUSizeSlot}`getUSizeSlot`
+  * Value
+*
+  * `sproj`
+  * Object lookup, width and offset
+  * {name Fir.LeanIR.Impure.getScalarField}`getScalarField`
+  * Value
+*
+  * `fap`
+  * Evaluated arguments
+  * Defer the named call to the invocation mode
+  * Named invocation
+*
+  * `pap`
+  * Evaluated fixed arguments
+  * Declaration lookup; require $`n<m`; {name Fir.LeanIR.Impure.alloc}`alloc` a closure
+  * Object value
+*
+  * `reset`
+  * Object lookup and reset count
+  * {name Fir.LeanIR.Impure.reset}`reset`
+  * Reuse-token value
+*
+  * `reuse`
+  * Token lookup and evaluated fields
+  * {name Fir.LeanIR.Impure.reuse}`reuse`, with constructor metadata and header-update flag
+  * Value
+*
+  * `box`
+  * Scalar lookup and stated type
+  * {name Fir.LeanIR.Impure.box}`box`
+  * Object value
+*
+  * `unbox`
+  * Object lookup and the let declaration's result type
+  * {name Fir.LeanIR.Impure.unbox}`unbox`
+  * Value
+*
+  * `isShared`
+  * Object lookup
+  * {name Fir.LeanIR.Impure.isShared}`isShared`
+  * Value
 :::
+
+In the `pap` row, $`n` is the number of fixed arguments and $`m` the
+declaration arity. The phase index makes `proj` and `const` let values,
+nested `fun` code and the generic `alt` alternative impossible. Their
+branches eliminate an impossible proof; they are not runtime faults.
+Failed declaration lookup in `pap` gives `unknownDecl`; fixing at least the
+declaration's arity gives `malformed` rather than a closure.
+::::
 
 :::definition "named_call_arity_split" (uses := "machine_frame_forms, let_action_classification") (autoDeps := false)
 Invocation compares $`n` supplied arguments with $`m` declaration
@@ -170,6 +366,52 @@ an external request is exposed. A proof about calls must account for the arity s
 than treating every invocation as an exact call.
 
 {name Fir.LeanIR.Impure.invokeDecl}`invokeDecl` implements this split.
+
+Write $`p(f)=(\bar a,\tau,b)` for successful declaration lookup, where
+$`m=|\bar a|`, $`n=|\bar v|`, and $`b` is code or external. For
+$`n<m`, allocating $`\mathsf{closure}(f,m,\bar v)` yields an object
+reference with the new runtime; ordinary named invocation can therefore create
+a partial application as well as the explicit `pap` form.
+
+For $`n\ge m`, split $`\bar v=\bar v_c\cdot\bar v_e` with
+$`|\bar v_c|=m`. Binding $`\bar a` to the consumed prefix uses
+{name Fir.LeanIR.Impure.bindParams}`bindParams`, starting from an empty
+environment. Prepare the frame stack in this order:
+
+$$`\begin{aligned}
+F_1&=\begin{cases}
+F_s&\bar v_e=[],\\
+\mathsf{apply}(\bar v_e)::F_s&\text{otherwise},
+\end{cases}\\[0.4em]
+F_c&=\begin{cases}
+\mathsf{cache}(f)::F_1&m=n=0,\\
+F_1&\text{otherwise}.
+\end{cases}
+\end{aligned}`
+
+For a successful $`\mathsf{bindParams}(\bar a,\bar v_c)=\mathsf{ok}(E_c)`,
+let $`\sigma_c=\sigma[E:=E_c,J:=[],F_s:=F_c]`. Then:
+
+$$`\frac{\begin{gathered}
+p(f)=(\bar a,\tau,\mathsf{code}(e))\qquad n\ge m\\
+\mathsf{bindParams}(\bar a,\bar v_c)=\mathsf{ok}(E_c)
+\end{gathered}}{\mathsf{invokeDecl}(\sigma,f,\bar v)
+=\mathsf{next}(\sigma_c[\gamma:=\mathsf{code}(e)])}
+\quad\text{(Call-Code)}`
+
+$$`\frac{\begin{gathered}
+p(f)=(\bar a,\tau,\mathsf{extern})\qquad n\ge m\\
+\mathsf{bindParams}(\bar a,\bar v_c)=\mathsf{ok}(E_c)\\
+q=\langle f,\mathsf{types}(\bar a),\tau,\bar v_c\rangle
+\end{gathered}}{\mathsf{invokeDecl}(\sigma,f,\bar v)
+=\mathsf{external}(q,\sigma_c)}
+\quad\text{(Call-Extern)}`
+
+The waiting control is not overwritten by `invokeDecl`; resumption will
+replace it with yielded. The environment, cleared joins and prepared frames
+are already installed in $`\sigma_c`. Declaration lookup and parameter
+binding failures observe the state passed to `invokeDecl`.
+An absent declaration specifically produces `unknownDecl`.
 :::
 
 :::definition "nullary_cache_semantics" (uses := "named_call_arity_split") (autoDeps := false)
@@ -188,6 +430,21 @@ Cache identity, recursive initialization, faults and reuse across different
 programs require additional reasoning about the intended admissible executions.
 
 {name Fir.LeanIR.Impure.RuntimeState.setGlobal}`setGlobal` installs the published value.
+
+The cache hit precedes declaration lookup:
+
+$$`\frac{\begin{gathered}
+\gamma=\mathsf{invokeName}(f,[])\\
+\mathsf{findGlobal?}(r.\mathsf{globals},f)=\mathsf{some}(v)\\
+\sigma'=\sigma[\gamma:=\mathsf{yielded}(v)]
+\end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
+\quad\text{(Invoke-Global)}`
+
+On a miss, or with nonempty arguments, named control delegates to
+`invokeDecl`. Publishing a successfully returned nullary external value
+therefore suppresses a later request with the same name in that global table.
+This does not claim that recursive initialization terminates or that failed
+initialization publishes a value.
 :::
 
 :::definition "closure_application_semantics" (uses := "named_call_arity_split") (autoDeps := false)
@@ -202,6 +459,30 @@ the dispatcher.
 {name Fir.LeanIR.Impure.invokeClosure}`invokeClosure` uses
 {name Fir.LeanIR.Impure.takeClosureApplication}`takeClosureApplication`
 before declaration invocation.
+
+For a heap function value $`\mathsf{object}(\mathsf{heap}(\ell))`, the
+successful helper result has the form
+
+$$`\mathsf{takeClosureApplication}(r,\ell)
+=\mathsf{ok}(r',f,m,\bar v_f).`
+
+It gives the closure invocation equation
+
+$$`\begin{aligned}
+&\mathsf{invokeClosure}(\sigma,
+\mathsf{object}(\mathsf{heap}(\ell)),\bar v)\\
+&\qquad=\mathsf{invokeDecl}(\sigma[r:=r'],f,\bar v_f\cdot\bar v).
+\end{aligned}`
+
+The current helper frees an exclusive closure while transferring captures;
+for a shared closure it consumes one closure reference and retains the
+captures; persistent closures need no ownership update. It can fault before
+returning a replacement runtime. The stored $`m` is ignored by this
+dispatcher; declaration lookup determines the subsequent arity split. After
+over-application, an apply frame invokes the first call's result, so a result
+that is not a closure faults at that later invocation.
+Any function value other than an object heap reference, including a tagged
+object reference, gives `expectedClosure`; helper faults propagate unchanged.
 :::
 
 :::definition "machine_yield_rules" (uses := "machine_frame_forms, nullary_cache_semantics") (autoDeps := false)
@@ -210,13 +491,36 @@ a bind frame restores its saved $`E,J`, binds the result and resumes its
 continuation; an apply frame invokes the yielded value on excess arguments;
 a cache frame publishes it before yielding to the remaining frames.
 
-For example, with control $`\mathsf{yielded}(v)` and
-$`F_s=\mathsf{bind}(x,e,E_0,J_0)::F_0`, the successor is
+The four cases of `coreStep` are:
 
-$$`\langle p,\mathsf{code}(e),E_0[x\mapsto v],J_0,F_0,r\rangle.`
+$$`\frac{\gamma=\mathsf{yielded}(v)\qquad F_s=[]}
+{\delta(\sigma)=\mathsf{done}(\operatorname{obs}(\sigma,\mathsf{returned}(v)))}
+\quad\text{(Y-Done)}`
 
-The unchanged $`r` is the runtime at return, including callee effects, not the
-runtime that existed when the frame was saved.
+$$`\frac{\begin{gathered}
+\gamma=\mathsf{yielded}(v)\\
+F_s=\mathsf{bind}(x,e,E_0,J_0)::F_0\\
+\sigma'=\sigma[\gamma:=\mathsf{code}(e),E:=E_0[x\mapsto v],\\
+J:=J_0,F_s:=F_0]
+\end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
+\quad\text{(Y-Bind)}`
+
+$$`\frac{\begin{gathered}
+\gamma=\mathsf{yielded}(v)\qquad F_s=\mathsf{apply}(\bar u)::F_0\\
+\sigma'=\sigma[\gamma:=\mathsf{invokeValue}(v,\bar u),F_s:=F_0]
+\end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
+\quad\text{(Y-Apply)}`
+
+$$`\frac{\begin{gathered}
+\gamma=\mathsf{yielded}(v)\qquad F_s=\mathsf{cache}(f)::F_0\\
+r'=r.\mathsf{setGlobal}(f,v)\\
+\sigma'=\sigma[r:=r',F_s:=F_0]
+\end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
+\quad\text{(Y-Cache)}`
+
+In Y-Bind and Y-Apply, the unchanged $`r` is the runtime at return, including
+callee effects, rather than the runtime that existed when the frame was saved.
+Y-Cache explicitly changes that runtime through `setGlobal`.
 :::
 
 # Local control and runtime operations
@@ -235,6 +539,31 @@ any lexical account of this behavior.
 
 The lookup and overlay are {name Fir.LeanIR.Impure.findJoinPoint?}`findJoinPoint?`
 and {name Fir.LeanIR.Impure.bindParamsOver}`bindParamsOver`.
+
+For a join declaration $`d`, with $`x=d.\mathsf{fvarId}`, write
+$`\mathsf{jp}\ d\ e` for its code occurrence:
+
+$$`\frac{\begin{gathered}
+\gamma=\mathsf{code}(\mathsf{jp}\ d\ e)\qquad x=d.\mathsf{fvarId}\\
+\sigma'=\sigma[\gamma:=\mathsf{code}(e),J:=(x,d)::J]
+\end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
+\quad\text{(Join)}`
+
+$$`\frac{\begin{gathered}
+\gamma=\mathsf{code}(\mathsf{jmp}\ x\ \bar a)\\
+\mathsf{findJoinPoint?}(J,x)=\mathsf{some}(d)\\
+\mathsf{evalArgs}(E,\bar a)=\mathsf{ok}(\bar v)\\
+\mathsf{bindParamsOver}(E,d.\mathsf{params},\bar v)=\mathsf{ok}(E')\\
+\sigma'=\sigma[\gamma:=\mathsf{code}(d.\mathsf{value}),E:=E']
+\end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
+\quad\text{(Jump)}`
+
+The jump has no stack update and keeps $`J`. Its parameter bindings overlay
+the current environment rather than the fresh environment used by a named
+call. A missing join produces `unknownJoinPoint`; argument and arity faults
+propagate through `fail`.
+Name lookup takes the first matching entry in $`J`, so the most recently
+installed declaration with that name wins.
 :::
 
 :::definition "case_selection_policy" (uses := "machine_configuration_tuple") (autoDeps := false)
@@ -248,6 +577,18 @@ of a compiler-correctness argument.
 {name Fir.LeanIR.Impure.chooseAlt}`chooseAlt` combines
 {name Fir.LeanIR.Impure.findCtorAlt}`findCtorAlt` with
 {name Fir.LeanIR.Impure.findDefaultAlt}`findDefaultAlt`.
+
+Equivalently, for constructor tag $`t` and alternative list $`A`,
+
+$$`\mathsf{chooseAlt}(t,A)=\begin{cases}
+\mathsf{some}(e)&\mathsf{findCtorAlt}(t,A)=\mathsf{some}(e),\\
+\mathsf{findDefaultAlt}(A)&\mathsf{findCtorAlt}(t,A)=\mathsf{none}.
+\end{cases}`
+
+`coreStep` first looks up the discriminator and obtains its runtime tag; a
+selected $`e` changes only control to $`\mathsf{code}(e)`. It does not
+bind constructor fields at this instruction. Failed lookup or tag extraction
+faults before selection.
 :::
 
 :::definition "return_and_unreachable" (uses := "machine_yield_rules") (autoDeps := false)
@@ -255,16 +596,76 @@ A return instruction resolves its value and changes control to yielded; the
 next inspection handles the saved frame or terminates. Unreachable produces a
 terminal fault. Hence the return instruction and final observation are separate
 administrative inspections.
+
+For a successful return lookup $`\mathsf{lookupValue}(E,x)=\mathsf{ok}(v)`,
+
+$$`\begin{aligned}
+\gamma=\mathsf{code}(\mathsf{return}\ x)
+&\ \Longrightarrow\
+\delta(\sigma)=\mathsf{next}(\sigma[\gamma:=\mathsf{yielded}(v)]).
+\end{aligned}`
+
+Unreachable code has no lookup premise:
+
+$$`\begin{aligned}
+\gamma=\mathsf{code}(\mathsf{unreach})
+&\ \Longrightarrow\
+\delta(\sigma)=\mathsf{fail}(\sigma,\mathsf{unreachable}).
+\end{aligned}`
 :::
 
-:::definition "runtime_operation_coverage" (uses := "machine_semantic_domains") (autoDeps := false)
+::::definition "runtime_operation_coverage" (uses := "machine_semantic_domains") (autoDeps := false)
 Object/scalar updates, tag changes, reference-count increments and decrements,
 and deletion call runtime helpers, thread the resulting runtime and resume
 their continuation on success.
 The current heap operations and their faults are part of the executable model.
 To prove compiler adequacy one must also show that compiler-produced uses
 satisfy the helpers' representation, ownership and liveness requirements.
+
+The interpreted code forms and their operands are:
+
+:::table +header
+*
+  * Instruction
+  * Operand evaluation and runtime action
+*
+  * `oset`
+  * Object lookup, argument evaluation; {name Fir.LeanIR.Impure.setObjectField}`setObjectField` with field index
+*
+  * `uset`
+  * Object and field-value lookup; {name Fir.LeanIR.Impure.setUSizeSlot}`setUSizeSlot` with slot index
+*
+  * `sset`
+  * Object and scalar lookup; {name Fir.LeanIR.Impure.setScalarField}`setScalarField` with width and offset
+*
+  * `setTag`
+  * Object lookup; {name Fir.LeanIR.Impure.setTag}`setTag` with the supplied tag
+*
+  * `inc`
+  * If nonpersistent, value lookup and {name Fir.LeanIR.Impure.incValue}`incValue` with amount and check flag; otherwise skip both
+*
+  * `dec`
+  * If nonpersistent, value lookup and {name Fir.LeanIR.Impure.decValue}`decValue` with amount and check flag; otherwise skip both
+*
+  * `del`
+  * Value lookup; {name Fir.LeanIR.Impure.deleteValue}`deleteValue`
 :::
+
+For the nonerased branches, a generic successful equation is:
+
+$$`\frac{\begin{gathered}
+\gamma=\mathsf{code}(\mathsf{op};e)\\
+\mathsf{operands}(E)=\mathsf{ok}(\bar v)\\
+\mathsf{op}(r,\bar v)=\mathsf{ok}(r')\\
+\sigma'=\sigma[\gamma:=\mathsf{code}(e),r:=r']
+\end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
+\quad\text{(Update)}`
+
+The table specifies which lookup and primitive each schematic
+$`\mathsf{op}` denotes. Any lookup, argument or helper error returns
+$`\mathsf{fail}(\sigma,\phi)`. The extra metadata fields ignored in
+`sset` and `dec` have no dynamic effect in this interpreter.
+::::
 
 :::definition "persistent_rc_erasure" (uses := "runtime_operation_coverage") (autoDeps := false)
 A persistent reference-count instruction skips both the ordinary lookup and

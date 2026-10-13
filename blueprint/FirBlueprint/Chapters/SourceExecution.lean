@@ -26,10 +26,10 @@ tag := "source-external-effects"
 :::definition "external_request_protocol" (uses := "named_call_arity_split, machine_core_result") (autoDeps := false)
 A request $`\mathrm{req}` contains a declaration name, parameter and result
 types, and exactly the arguments consumed by the declaration. Excess arguments
-remain in an apply frame. A response $`u` supplies a returned value,
+remain in an apply frame. A response $`\chi` supplies a returned value,
 replacement heap, allocation cursor and world.
 
-An external specification $`\mathcal E(\mathrm{req},r_w,u)` is a relation
+An external specification $`\mathcal E(\mathrm{req},r_w,\chi)` is a relation
 on the request, waiting runtime and response. It may allow several responses
 or none. An {name Fir.LeanIR.Impure.ExternalImpl}`ExternalImpl` instead returns a response or a fault. Its
 {name Fir.LeanIR.Impure.ExternalImpl.Implements}`Implements` law constrains every successful response to satisfy
@@ -37,6 +37,23 @@ $`\mathcal E`; it does not assert availability or constrain failures.
 
 The fields are {name Fir.LeanIR.Impure.ExternalRequest}`ExternalRequest` and
 {name Fir.LeanIR.Impure.ExternalResponse}`ExternalResponse`.
+
+Writing $`q=\mathrm{req}`, the response relation and implementation interface
+have the forms
+
+$$`\mathcal E(q,r_w,\chi),\qquad
+\varepsilon.\mathsf{call}(q,r_w)
+\in\mathsf{ok}(\chi)+\mathsf{error}(\phi).`
+
+The implementation law is precisely the implication
+
+$$`\begin{aligned}
+\varepsilon.\mathsf{Implements}(\mathcal E)
+\ \Longleftrightarrow\
+\forall q,r_w,\chi,\quad\\
+\varepsilon.\mathsf{call}(q,r_w)=\mathsf{ok}(\chi)
+\ \Longrightarrow\ \mathcal E(q,r_w,\chi).
+\end{aligned}`
 :::
 
 :::definition "external_resumption" (uses := "external_request_protocol") (autoDeps := false)
@@ -49,6 +66,27 @@ On implementation failure, {name Fir.LeanIR.Impure.executeStep}`executeStep` obs
 runtime and appends no event. A handler-local error is transactional at that
 boundary; preparing the request may already have changed the runtime. Thus
 failure does not in general restore the pre-inspection state.
+
+For $`r_w=\sigma_w.\mathsf{runtime}`, the appended event and resumed
+runtime are explicit:
+
+$$`\eta=\langle q.\mathsf{name},q.\mathsf{args},\chi.\mathsf{value}\rangle,`
+
+$$`\begin{aligned}
+r'=r_w[\;&\mathsf{heap}:=\chi.\mathsf{heap},\\
+&\mathsf{nextLocation}:=\chi.\mathsf{nextLocation},\\
+&\mathsf{world}:=\chi.\mathsf{world},\\
+&\mathsf{trace}:=r_w.\mathsf{trace}\cdot[\eta]\;].
+\end{aligned}`
+
+Here trace concatenation appends one event. All unlisted runtime fields are
+preserved, including the global table. Abbreviate the resumed state by
+
+$$`\mathsf{res}(q,\sigma_w,\chi)
+=\sigma_w[r:=r',\gamma:=\mathsf{yielded}(\chi.\mathsf{value})].`
+
+The request already carries the consumed argument prefix; pending excess
+arguments remain on the waiting stack through this update.
 :::
 
 :::definition "machine_observation_projection" (uses := "machine_semantic_domains") (autoDeps := false)
@@ -68,6 +106,15 @@ The source projection is {name Fir.LeanIR.Impure.observe}`observe`, producing
 {name Fir.LeanIR.Impure.Observation}`Observation` with
 {name Fir.LeanIR.Impure.Outcome}`Outcome`. Partial location maps with inverse
 laws are {name Fir.LeanIR.Impure.AddressRenaming}`AddressRenaming`.
+
+For $`\sigma=\langle p,\gamma,E,J,F_s,r\rangle`, write
+
+$$`\operatorname{obs}(\sigma,\omega)
+=\langle\omega,r.\mathsf{heap},r.\mathsf{world},r.\mathsf{trace}\rangle.`
+
+The outcome $`\omega` is $`\mathsf{returned}(v)` or
+$`\mathsf{fault}(\phi)`. Thus $`O(r,v)` abbreviates this projection with
+returned outcome, independently of the administrative fields of $`\sigma`.
 :::
 
 :::definition "observation_equivalence" (uses := "machine_observation_projection") (autoDeps := false)
@@ -97,6 +144,23 @@ for terminal `done` and no rule for a failed concrete implementation.
 This relation is induced by the executable core: its rules premise the result
 of `coreStep`. It is useful for reasoning about that machine, but it is not an
 independent syntax-directed reference semantics.
+
+With $`\delta=\mathsf{coreStep}` and `res` as above, its two constructors
+are the following rules:
+
+$$`\frac{\delta(\sigma)=\mathsf{next}(\sigma')}
+{\sigma\longrightarrow_{\mathcal E}\sigma'}
+\quad\text{(Step-Internal)}`
+
+$$`\frac{\begin{gathered}
+\delta(\sigma)=\mathsf{external}(q,\sigma_w)\\
+\mathcal E(q,\sigma_w.\mathsf{runtime},\chi)
+\end{gathered}}{\sigma\longrightarrow_{\mathcal E}\mathsf{res}(q,\sigma_w,\chi)}
+\quad\text{(Step-External)}`
+
+An exposed request can have several relational successors if $`\mathcal E`
+admits several responses. The external rule tests the specification on the
+waiting runtime, which need not equal the runtime before core inspection.
 :::
 
 :::definition "finite_machine_steps" (uses := "core_step_graph_relation") (autoDeps := false)
@@ -108,6 +172,30 @@ Relational evaluation reaches a state by such a path and requires a final
 {name Fir.LeanIR.Impure.Evaluates}`Evaluates` with arguments `𝓔 p entry args o` uses `initialState` with its default empty runtime.
 It is not the arbitrary-entry-runtime interface. The terminal inspection is
 excluded from the indexed path count.
+
+The indexed path constructors are zero-step identity and one head step:
+
+$$`\sigma\longrightarrow_{\mathcal E}^{0}\sigma,
+\qquad
+\frac{\begin{gathered}
+\sigma\longrightarrow_{\mathcal E}\tau\\
+\tau\longrightarrow_{\mathcal E}^{n}\sigma'
+\end{gathered}}{\sigma\longrightarrow_{\mathcal E}^{n+1}\sigma'}.`
+
+For the default runtime $`r_\emptyset`, the current program evaluation
+interface is
+
+$$`\begin{aligned}
+&\mathsf{Evaluates}_{\mathcal E}(p,f,\bar v,o)
+\ \Longleftrightarrow\ \exists n,\sigma_f,\\
+&\quad\mathsf{initialState}(p,f,\bar v,r_\emptyset)
+\longrightarrow_{\mathcal E}^{n}\sigma_f\\
+&\quad\land\ \delta(\sigma_f)=\mathsf{done}(o).
+\end{aligned}`
+
+This uses the terminal core inspection, whereas executable evaluation below
+uses the terminal executable inspection and can also end in an implementation
+failure.
 :::
 
 :::definition "unbounded_finite_execution" (uses := "finite_machine_steps") (autoDeps := false)
@@ -130,6 +218,33 @@ terminal fault observations at the waiting runtime. This is a deterministic
 executable inspection when the implementation is fixed.
 
 Its result type is {name Fir.LeanIR.Impure.ExecResult}`ExecResult`.
+
+Write $`\delta_\varepsilon(\sigma)=\mathsf{executeStep}(\varepsilon,\sigma)`.
+Its internal and terminal clauses are
+
+$$`\begin{aligned}
+\delta(\sigma)=\mathsf{next}(\sigma')
+&\ \Longrightarrow\ \delta_\varepsilon(\sigma)=\mathsf{next}(\sigma'),\\
+\delta(\sigma)=\mathsf{done}(o)
+&\ \Longrightarrow\ \delta_\varepsilon(\sigma)=\mathsf{done}(o).
+\end{aligned}`
+
+If $`\delta(\sigma)=\mathsf{external}(q,\sigma_w)` and
+$`r_w=\sigma_w.\mathsf{runtime}`, its external clauses are
+
+$$`\begin{aligned}
+\varepsilon.\mathsf{call}(q,r_w)=\mathsf{ok}(\chi)
+&\ \Longrightarrow\ \\
+\delta_\varepsilon(\sigma)
+&=\mathsf{next}(\mathsf{res}(q,\sigma_w,\chi)),\\[0.4em]
+\varepsilon.\mathsf{call}(q,r_w)=\mathsf{error}(\phi)
+&\ \Longrightarrow\ \\
+\delta_\varepsilon(\sigma)
+&=\mathsf{done}(\operatorname{obs}(\sigma_w,\mathsf{fault}(\phi))).
+\end{aligned}`
+
+The failure equation uses $`\sigma_w`, appends no event, and supplies no
+replacement response runtime. This differs from resuming a successful response.
 :::
 
 :::definition "executable_evaluation" (uses := "executable_step_function") (autoDeps := false)
@@ -143,6 +258,20 @@ the executable arrow here fixes an implementation. Every successful executable
 prefix is a specification prefix under its `Implements` premise. The converse
 is not supplied by these results, since the specification can allow other
 responses.
+
+The precise executable judgment is
+
+$$`\begin{aligned}
+\mathsf{ExecEvaluates}_{\varepsilon}(\sigma,o)
+\ \Longleftrightarrow\ \exists n,\sigma_f,\quad\\
+\sigma\FirSourceSteps{n}\sigma_f
+\ \land\ \delta_\varepsilon(\sigma_f)=\mathsf{done}(o).
+\end{aligned}`
+
+The path has a zero-step identity constructor; a successful inspection
+$`\delta_\varepsilon(\sigma)=\mathsf{next}(\tau)` prepends one advance
+to a path from $`\tau`. The final `done` inspection is outside this count,
+including when the terminal observation contains a fault.
 :::
 
 :::definition "fuel_runner_accounting" (uses := "executable_evaluation") (autoDeps := false)
@@ -158,6 +287,33 @@ monotonicity and reachability of an exhausted state require their own theorems.
 
 {name Fir.LeanIR.Impure.RunResult}`RunResult` records completion or exhaustion;
 {name Fir.LeanIR.Impure.runProgram}`runProgram` constructs a named initial invocation.
+
+The defining recursion, with a fixed $`\varepsilon`, is
+
+$$`\mathsf{run}(0,\varepsilon,\sigma)=\mathsf{outOfFuel}(\sigma),`
+
+$$`\mathsf{run}(n+1,\varepsilon,\sigma)=\begin{cases}
+\mathsf{done}(o)&\delta_\varepsilon(\sigma)=\mathsf{done}(o),\\
+\mathsf{run}(n,\varepsilon,\sigma')&\delta_\varepsilon(\sigma)=\mathsf{next}(\sigma').
+\end{cases}`
+
+The zero-fuel equation is the definitional theorem
+{name Fir.LeanIR.Impure.run_zero}`run_zero`. A run with fuel $`n` makes
+at most $`n` executable inspections, including its terminal inspection when
+it completes.
+
+For any supplied initial runtime $`r`, the entry configuration is
+
+$$`\mathsf{initialState}(p,f,\bar v,r)
+=\langle p,\mathsf{invokeName}(f,\bar v),[],[],[],r\rangle.`
+
+The runtime argument defaults to the empty runtime; it need not be empty for
+`initialState` or `runProgram`. The wrapper equation is
+
+$$`\begin{aligned}
+&\mathsf{runProgram}(n,\varepsilon,p,f,\bar v,r)\\
+&\qquad=\mathsf{run}(n,\varepsilon,\mathsf{initialState}(p,f,\bar v,r)).
+\end{aligned}`
 :::
 
 # Three established correspondence results
@@ -170,6 +326,16 @@ For every fuel bound, implementation $`\varepsilon`, initial state
 $`\sigma` and observation $`o`, if `run fuel ε σ = .done o`, then
 `ExecEvaluates ε σ o`. No external specification premise is needed: this
 result connects the fuel loop to the executable evaluation relation.
+
+$$`\mathsf{run}(n,\varepsilon,\sigma)=\mathsf{done}(o)
+\ \Longrightarrow\ \mathsf{ExecEvaluates}_{\varepsilon}(\sigma,o).`
+
+The proof is induction on fuel. Zero fuel cannot meet the premise. At positive
+fuel, a terminal inspection gives a witness with zero successful advances. A
+successor inspection uses the induction hypothesis and prepends one
+`ExecSteps.step`. The completed observation may be returned or faulty; the
+statement does not assert successful return, completeness or a sufficient
+fuel bound.
 :::
 
 :::theorem "execute_step_soundness" (uses := "executable_step_function, core_step_graph_relation") (lean := "Fir.LeanIR.Impure.executeStep_sound") (autoDeps := false)
@@ -178,6 +344,16 @@ If $`\varepsilon` implements $`\mathcal E` and
 $`\sigma\longrightarrow_{\mathcal E}\sigma'`. The successful-response
 law is used in the external case. A failed implementation returns `done` and
 is outside this theorem's premise.
+
+$$`\frac{\begin{gathered}
+\varepsilon.\mathsf{Implements}(\mathcal E)\\
+\delta_\varepsilon(\sigma)=\mathsf{next}(\sigma')
+\end{gathered}}{\sigma\longrightarrow_{\mathcal E}\sigma'}.`
+
+Unfolding `executeStep` gives four cases. An internal successor uses
+Step-Internal. A successful external response uses Step-External and the
+implementation law. A core terminal result or failed implementation gives
+`done`, contradicting the `next` premise.
 :::
 
 :::theorem "exec_steps_soundness" (uses := "execute_step_soundness, finite_machine_steps, executable_evaluation") (lean := "Fir.LeanIR.Impure.execSteps_sound") (autoDeps := false)
@@ -190,6 +366,12 @@ $$`\sigma\FirSourceSteps{n}\sigma'
 Induction on the executable path applies one-step soundness at each advance.
 This is successful-prefix correspondence. Combining it with runner soundness
 does not turn arbitrary external failures into relational evaluation.
+
+The implication above retains
+$`\varepsilon.\mathsf{Implements}(\mathcal E)` as its hypothesis. The
+proof is induction on `ExecSteps`: its identity path uses `Steps.refl`, and
+each head inspection is converted by one-step soundness before prepending
+`Steps.step` to the inductive tail. It preserves the exact advance count.
 :::
 
 :::definition "current_machine_theorem_boundary" (uses := "run_done_soundness, exec_steps_soundness") (autoDeps := false)
