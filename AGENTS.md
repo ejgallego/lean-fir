@@ -10,6 +10,13 @@ These rules apply to every agent and worktree in this repository.
 - Coordinate when another owner must act: shared contracts, overlapping edits,
   dependencies/blockers, material scope decisions, or useful integration results.
   Do not turn local proof steps into permission requests.
+- Be quiet by default. Before notifying anyone, name the recipient and the
+  action or decision they need now. Otherwise update evidence or the board
+  silently. No broadcasts, routine progress digests, receipt echoes, or
+  notifications merely because a commit, build, CI run, or closure completed.
+- Send one actionable handoff: outcome, exact head/PR, decision needed, and
+  one evidence link. Keep inventories, hashes and logs in that evidence.
+  Answer explicit human status requests with one consolidated readback.
 - Use one thread per independently consumable result, not per lemma. Update it
   when a decision, dependency, ownership, or checkpoint changes. Do not acknowledge
   acknowledgements, repeat unchanged blockers, or open closure-confirmation threads.
@@ -105,14 +112,20 @@ Use the primary checkout's ignored `.fir-mailbox/`, never a worktree copy.
 when sending or deciding a handoff, not before every edit.
 
 - Draft under local `.deps/`, then `scripts/mailbox deliver <draft>`; never
-  write canonical events directly. Delivery normally sends the `codex queue`
-  doorbell. In a restricted Codex shell, use `--no-notify` and run `codex queue`
-  as a separate direct command: the child process may not inherit access to the
-  Codex state database. If direct queueing also fails, leave the event intact
+  write canonical events directly. Store routine evidence without a notification.
+  Use an explicit notification only for an assignment, required review/decision,
+  material blocker, or dependency transfer. In a restricted Codex shell, use
+  silent delivery and run `codex queue` as a separate direct command when that
+  recipient actually needs to act: the child process may not inherit access to
+  the Codex state database. If direct queueing fails, leave the event intact
   and request state access; never edit the database by hand. The
   `scripts/mailbox route` command maps stable roles to current sessions;
   session UUIDs are local state.
   Notification failure does not undo delivery.
+- Protocol receipts may be recorded silently. Do not send a second chat/queue
+  copy of an acknowledgement, landing receipt or requester closure merely to
+  confirm delivery. The coordinator reads canonical state at the next relevant
+  action boundary; old thread states are not a roster of running agents.
 - A claim records owner, worktree, branch, base, write scope and publication
   boundary. Cross-project requests live with the project owning the code.
 - A clean exact `integrationCheckpoint` pins what root reviews/lands. Preserve
