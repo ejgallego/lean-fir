@@ -304,8 +304,10 @@ it completes.
 
 For any supplied initial runtime $`r`, the entry configuration is
 
-$$`\mathsf{initialState}(p,f,\bar v,r)
-=\langle p,\mathsf{invokeName}(f,\bar v),[],[],[],r\rangle.`
+$$`\begin{aligned}
+&\mathsf{initialState}(p,f,\bar v,r)\\
+&\qquad=\langle p,\mathsf{invokeName}(f,\bar v),[],[],[],r\rangle.
+\end{aligned}`
 
 The runtime argument defaults to the empty runtime; it need not be empty for
 `initialState` or `runProgram`. The wrapper equation is

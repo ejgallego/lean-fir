@@ -228,12 +228,14 @@ Let $`L=\mathsf{let}\ d\ e`, with $`x=d.\mathsf{fvarId}`. Writing
 $`\mathsf{rhs}(\sigma,d)` for `evalLetValue`, the three successful clauses
 are:
 
-$$`\frac{\begin{gathered}
+$$`\begin{gathered}
+\text{(Let-Value)}\\[0.3em]
+\frac{\begin{gathered}
 \gamma=\mathsf{code}(L)\qquad x=d.\mathsf{fvarId}\\
 \mathsf{rhs}(\sigma,d)=\mathsf{ok}(r',\mathsf{value}(v))\\
 \sigma'=\sigma[\gamma:=\mathsf{code}(e),E:=E[x\mapsto v],r:=r']
 \end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
-\quad\text{(Let-Value)}`
+\end{gathered}`
 
 $$`\frac{\begin{gathered}
 \gamma=\mathsf{code}(L)\qquad x=d.\mathsf{fvarId}\\
@@ -243,13 +245,15 @@ F_s:=\mathsf{bind}(x,e,E,J)::F_s]
 \end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
 \quad\text{(Let-Name)}`
 
-$$`\frac{\begin{gathered}
+$$`\begin{gathered}
+\text{(Let-ValueCall)}\\[0.3em]
+\frac{\begin{gathered}
 \gamma=\mathsf{code}(L)\qquad x=d.\mathsf{fvarId}\\
 \mathsf{rhs}(\sigma,d)=\mathsf{ok}(r',\mathsf{invokeValue}(v,\bar u))\\
 \sigma'=\sigma[\gamma:=\mathsf{invokeValue}(v,\bar u),r:=r',\\
 F_s:=\mathsf{bind}(x,e,E,J)::F_s]
 \end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
-\quad\text{(Let-ValueCall)}`
+\end{gathered}`
 
 For these call actions, the updated runtime is installed before invocation.
 The saved bind frame contains only the caller's destination, code, environment
@@ -273,78 +277,63 @@ the other two result actions defer the call to the machine's invocation modes.
 *
   * Constructor
   * Inputs
-  * Runtime or helper action
-  * Result action
+  * Runtime/helper action and result
 *
   * `lit`
   * Literal payload
-  * {name Fir.LeanIR.Impure.literal}`literal` may allocate
-  * Value
+  * {name Fir.LeanIR.Impure.literal}`literal` may allocate. Result: Value.
 *
   * `erased`
   * None
-  * No runtime change; return `Value.erased`
-  * Value
+  * No runtime change; return `Value.erased`. Result: Value.
 *
   * `fvar`
   * Function lookup and evaluated arguments
-  * Empty arguments return the function value; nonempty arguments defer application
-  * Value or value invocation
+  * Empty arguments return the function value; nonempty arguments defer application. Result: Value or value invocation.
 *
   * `ctor`
   * Evaluated constructor arguments
-  * {name Fir.LeanIR.Impure.allocCtor}`allocCtor`
-  * Object value
+  * {name Fir.LeanIR.Impure.allocCtor}`allocCtor`. Result: Object value.
 *
   * `oproj`
   * Object lookup and field index
-  * {name Fir.LeanIR.Impure.getObjectField}`getObjectField`
-  * Value
+  * {name Fir.LeanIR.Impure.getObjectField}`getObjectField`. Result: Value.
 *
   * `uproj`
   * Object lookup and slot index
-  * {name Fir.LeanIR.Impure.getUSizeSlot}`getUSizeSlot`
-  * Value
+  * {name Fir.LeanIR.Impure.getUSizeSlot}`getUSizeSlot`. Result: Value.
 *
   * `sproj`
   * Object lookup, width and offset
-  * {name Fir.LeanIR.Impure.getScalarField}`getScalarField`
-  * Value
+  * {name Fir.LeanIR.Impure.getScalarField}`getScalarField`. Result: Value.
 *
   * `fap`
   * Evaluated arguments
-  * Defer the named call to the invocation mode
-  * Named invocation
+  * Defer the named call to the invocation mode. Result: Named invocation.
 *
   * `pap`
   * Evaluated fixed arguments
-  * Declaration lookup; require $`n<m`; {name Fir.LeanIR.Impure.alloc}`alloc` a closure
-  * Object value
+  * Declaration lookup; require $`n<m`; {name Fir.LeanIR.Impure.alloc}`alloc` a closure. Result: Object value.
 *
   * `reset`
   * Object lookup and reset count
-  * {name Fir.LeanIR.Impure.reset}`reset`
-  * Reuse-token value
+  * {name Fir.LeanIR.Impure.reset}`reset`. Result: Reuse-token value.
 *
   * `reuse`
   * Token lookup and evaluated fields
-  * {name Fir.LeanIR.Impure.reuse}`reuse`, with constructor metadata and header-update flag
-  * Value
+  * {name Fir.LeanIR.Impure.reuse}`reuse`, with constructor metadata and header-update flag. Result: Value.
 *
   * `box`
   * Scalar lookup and stated type
-  * {name Fir.LeanIR.Impure.box}`box`
-  * Object value
+  * {name Fir.LeanIR.Impure.box}`box`. Result: Object value.
 *
   * `unbox`
   * Object lookup and the let declaration's result type
-  * {name Fir.LeanIR.Impure.unbox}`unbox`
-  * Value
+  * {name Fir.LeanIR.Impure.unbox}`unbox`. Result: Value.
 *
   * `isShared`
   * Object lookup
-  * {name Fir.LeanIR.Impure.isShared}`isShared`
-  * Value
+  * {name Fir.LeanIR.Impure.isShared}`isShared`. Result: Value.
 :::
 
 In the `pap` row, $`n` is the number of fixed arguments and $`m` the
@@ -392,12 +381,14 @@ F_1&\text{otherwise}.
 For a successful $`\mathsf{bindParams}(\bar a,\bar v_c)=\mathsf{ok}(E_c)`,
 let $`\sigma_c=\sigma[E:=E_c,J:=[],F_s:=F_c]`. Then:
 
-$$`\frac{\begin{gathered}
+$$`\begin{gathered}
+\text{(Call-Code)}\\[0.3em]
+\frac{\begin{gathered}
 p(f)=(\bar a,\tau,\mathsf{code}(e))\qquad n\ge m\\
 \mathsf{bindParams}(\bar a,\bar v_c)=\mathsf{ok}(E_c)
 \end{gathered}}{\mathsf{invokeDecl}(\sigma,f,\bar v)
 =\mathsf{next}(\sigma_c[\gamma:=\mathsf{code}(e)])}
-\quad\text{(Call-Code)}`
+\end{gathered}`
 
 $$`\frac{\begin{gathered}
 p(f)=(\bar a,\tau,\mathsf{extern})\qquad n\ge m\\
@@ -433,12 +424,14 @@ programs require additional reasoning about the intended admissible executions.
 
 The cache hit precedes declaration lookup:
 
-$$`\frac{\begin{gathered}
+$$`\begin{gathered}
+\text{(Invoke-Global)}\\[0.3em]
+\frac{\begin{gathered}
 \gamma=\mathsf{invokeName}(f,[])\\
 \mathsf{findGlobal?}(r.\mathsf{globals},f)=\mathsf{some}(v)\\
 \sigma'=\sigma[\gamma:=\mathsf{yielded}(v)]
 \end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
-\quad\text{(Invoke-Global)}`
+\end{gathered}`
 
 On a miss, or with nonempty arguments, named control delegates to
 `invokeDecl`. Publishing a successfully returned nullary external value
@@ -505,11 +498,13 @@ J:=J_0,F_s:=F_0]
 \end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
 \quad\text{(Y-Bind)}`
 
-$$`\frac{\begin{gathered}
+$$`\begin{gathered}
+\text{(Y-Apply)}\\[0.3em]
+\frac{\begin{gathered}
 \gamma=\mathsf{yielded}(v)\qquad F_s=\mathsf{apply}(\bar u)::F_0\\
 \sigma'=\sigma[\gamma:=\mathsf{invokeValue}(v,\bar u),F_s:=F_0]
 \end{gathered}}{\delta(\sigma)=\mathsf{next}(\sigma')}
-\quad\text{(Y-Apply)}`
+\end{gathered}`
 
 $$`\frac{\begin{gathered}
 \gamma=\mathsf{yielded}(v)\qquad F_s=\mathsf{cache}(f)::F_0\\
@@ -580,10 +575,12 @@ of a compiler-correctness argument.
 
 Equivalently, for constructor tag $`t` and alternative list $`A`,
 
-$$`\mathsf{chooseAlt}(t,A)=\begin{cases}
-\mathsf{some}(e)&\mathsf{findCtorAlt}(t,A)=\mathsf{some}(e),\\
-\mathsf{findDefaultAlt}(A)&\mathsf{findCtorAlt}(t,A)=\mathsf{none}.
-\end{cases}`
+$$`\begin{aligned}
+\mathsf{findCtorAlt}(t,A)=\mathsf{some}(e)&\ \Longrightarrow\\
+\mathsf{chooseAlt}(t,A)&=\mathsf{some}(e),\\[0.4em]
+\mathsf{findCtorAlt}(t,A)=\mathsf{none}&\ \Longrightarrow\\
+\mathsf{chooseAlt}(t,A)&=\mathsf{findDefaultAlt}(A).
+\end{aligned}`
 
 `coreStep` first looks up the discriminator and obtains its runtime tag; a
 selected $`e` changes only control to $`\mathsf{code}(e)`. It does not
@@ -601,8 +598,8 @@ For a successful return lookup $`\mathsf{lookupValue}(E,x)=\mathsf{ok}(v)`,
 
 $$`\begin{aligned}
 \gamma=\mathsf{code}(\mathsf{return}\ x)
-&\ \Longrightarrow\
-\delta(\sigma)=\mathsf{next}(\sigma[\gamma:=\mathsf{yielded}(v)]).
+&\ \Longrightarrow\\
+\delta(\sigma)&=\mathsf{next}(\sigma[\gamma:=\mathsf{yielded}(v)]).
 \end{aligned}`
 
 Unreachable code has no lookup premise:
