@@ -69,6 +69,14 @@ The program type is {name Fir.LeanIR.ImpureProgram}`ImpureProgram`;
 are the local and join environments.
 :::
 
+A configuration combines the action currently being performed, local bindings
+and joins, a stack of saved work, and the runtime. We write $`\gamma` for
+the current action, or *control*. Its four modes distinguish executing code,
+yielding a value and the two forms of invocation. A *frame* records work to do
+after a value is yielded. The stack of these frames is $`F_s`; it belongs to
+the control context, while the heap and external effects belong to $`r`.
+The definitions following the table make each component precise.
+
 The correspondence between source entities and mathematical notation is:
 
 :::table +header
@@ -168,8 +176,15 @@ classification does not imply that every external request has an admissible
 response.
 
 Write $`\delta(\sigma)=\mathsf{coreStep}(\sigma)`. The named rules below
-are equations describing this existing function, rather than constructors of
-an independent reference semantics. Write $`\operatorname{obs}(\sigma,\omega)`
+express conditional equations for this function. In a displayed fraction,
+the premises above the bar specify the control, successful helper results and
+record updates; the conclusion below states the resulting classification.
+All the premises must hold. The later
+{bpref "core_step_graph_relation"}[specification step relation] will use these
+classifications to define its transitions. The present equations describe the
+existing executable core. They do not define an independent reference semantics.
+
+Write $`\operatorname{obs}(\sigma,\omega)`
 for its observation of outcome $`\omega` in the current runtime. The
 {bpref "machine_observation_projection"}[observation definition] gives the
 projection explicitly. Interpreter faults use
@@ -344,6 +359,11 @@ Failed declaration lookup in `pap` gives `unknownDecl`; fixing at least the
 declaration's arity gives `malformed` rather than a closure.
 ::::
 
+The call actions in the let rules leave a bind frame waiting for the result.
+We next follow named invocation through declaration entry. A successful value
+invocation reaches the same entry operation after extracting a closure's
+captures.
+
 :::definition "named_call_arity_split" (uses := "machine_frame_forms, let_action_classification") (autoDeps := false)
 Invocation compares $`n` supplied arguments with $`m` declaration
 parameters. If $`n<m`, it constructs a closure. If $`n\ge m`, it consumes
@@ -356,8 +376,11 @@ than treating every invocation as an exact call.
 
 {name Fir.LeanIR.Impure.invokeDecl}`invokeDecl` implements this split.
 
-Write $`p(f)=(\bar a,\tau,b)` for successful declaration lookup, where
-$`m=|\bar a|`, $`n=|\bar v|`, and $`b` is code or external. For
+Write $`p(f)=(\bar a,\tau,b)` for successful declaration lookup. Here
+$`\bar a` is the array of typed formal parameters, $`\tau` is the declared
+result type, and $`b` is a code body or an external declaration. The projection
+$`\mathsf{types}(\bar a)` extracts the parameter types in declaration order.
+Put $`m=|\bar a|` and $`n=|\bar v|`. For
 $`n<m`, allocating $`\mathsf{closure}(f,m,\bar v)` yields an object
 reference with the new runtime; ordinary named invocation can therefore create
 a partial application as well as the explicit `pap` form.
@@ -518,6 +541,16 @@ callee effects, rather than the runtime that existed when the frame was saved.
 Y-Cache explicitly changes that runtime through `setGlobal`.
 :::
 
+The motivating call now has a complete lifecycle. A let that requests a call
+pushes its bind frame and selects an invocation. Entering a declaration body
+installs fresh parameter bindings; the caller's bindings remain in the saved
+frame. On yielding, pending apply or cache frames are handled before the
+waiting bind frame. Once a yielded result $`v` reaches that frame, Y-Bind
+restores the caller's bindings and joins, binds $`v` to the destination and
+resumes the continuation with the runtime reached by the call. These are
+successive inspections of the same machine, so publication and other callee
+effects survive the return.
+
 # Local control and runtime operations
 %%%
 tag := "source-local-control"
@@ -536,7 +569,9 @@ The lookup and overlay are {name Fir.LeanIR.Impure.findJoinPoint?}`findJoinPoint
 and {name Fir.LeanIR.Impure.bindParamsOver}`bindParamsOver`.
 
 For a join declaration $`d`, with $`x=d.\mathsf{fvarId}`, write
-$`\mathsf{jp}\ d\ e` for its code occurrence:
+$`\mathsf{jp}\ d\ e` for its code occurrence. In Jump, $`\bar a`
+denotes syntactic arguments evaluated in $`E`; the typed formal parameters
+are $`d.\mathsf{params}`:
 
 $$`\frac{\begin{gathered}
 \gamma=\mathsf{code}(\mathsf{jp}\ d\ e)\qquad x=d.\mathsf{fvarId}\\
@@ -619,7 +654,10 @@ The current heap operations and their faults are part of the executable model.
 To prove compiler adequacy one must also show that compiler-produced uses
 satisfy the helpers' representation, ownership and liveness requirements.
 
-The interpreted code forms and their operands are:
+The interpreted code forms and their operands are given below. In the `inc`
+and `dec` rows, “nonpersistent” means that the instruction's static
+`persistent` Boolean is false. The dispatcher tests this flag before operand
+lookup; it does not inspect a heap cell's persistence flag to choose the branch.
 
 :::table +header
 *
@@ -665,10 +703,15 @@ $`\mathsf{fail}(\sigma,\phi)`. The extra metadata fields ignored in
 ::::
 
 :::definition "persistent_rc_erasure" (uses := "runtime_operation_coverage") (autoDeps := false)
-A persistent reference-count instruction skips both the ordinary lookup and
-its increment or decrement operation. This is an explicit semantic clause.
-Even an unknown operand cannot cause a lookup fault in this erased branch.
-Its agreement with generated code depends on the persistence facts at that
-occurrence, rather than on a general assertion that reference counting is
-unobservable.
+When an `inc` or `dec` instruction's `persistent` flag is true, execution
+skips both lookup and the increment or decrement. Even an unknown operand
+cannot cause a lookup fault in this branch. A compiler argument justifying
+this erasure needs persistence facts at that occurrence; treating reference
+counting as unobservable does not supply them.
 :::
+
+This completes the local machine description. A core inspection either
+advances internally, exposes a request with its waiting configuration, or
+produces an observation. The next chapter defines the response interfaces for
+those requests, identifies which parts of the runtime are observable, and
+assembles individual advances into finite executions.

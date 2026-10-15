@@ -18,16 +18,27 @@ response or fails. Keeping these two interfaces separate lets us state the
 finite correspondence results precisely, including their failure and fuel
 boundaries.
 
+The argument proceeds at three scales. First, one core inspection exposes an
+internal successor, a request or an observation. A successful external response
+resumes the waiting configuration. Second, finite evaluation consists of a path
+counting successful advances between configurations and a terminal inspection.
+Finally, the runner budgets all executable inspections with fuel. Keeping the
+final inspection outside the path count explains the extra unit needed by a
+completed run.
+
 # Requests and effects
 %%%
 tag := "source-external-effects"
 %%%
 
 :::definition "external_request_protocol" (uses := "named_call_arity_split, machine_core_result") (autoDeps := false)
-A request $`\mathrm{req}` contains a declaration name, parameter and result
-types, and exactly the arguments consumed by the declaration. Excess arguments
-remain in an apply frame. A response $`\chi` supplies a returned value,
-replacement heap, allocation cursor and world.
+A request $`\mathrm{req}`, also written $`q`, contains a declaration name,
+parameter and result types, and exactly the arguments consumed by the
+declaration. Excess arguments remain in an apply frame. A response $`\chi`
+supplies a returned value,
+replacement heap, allocation cursor and world. The waiting configuration is
+$`\sigma_w`, with runtime $`r_w=\sigma_w.\mathsf{runtime}`; it includes
+the call preparation described in the preceding chapter.
 
 An external specification $`\mathcal E(\mathrm{req},r_w,\chi)` is a relation
 on the request, waiting runtime and response. It may allow several responses
@@ -38,8 +49,7 @@ $`\mathcal E`; it does not assert availability or constrain failures.
 The fields are {name Fir.LeanIR.Impure.ExternalRequest}`ExternalRequest` and
 {name Fir.LeanIR.Impure.ExternalResponse}`ExternalResponse`.
 
-Writing $`q=\mathrm{req}`, the response relation and implementation interface
-have the forms
+The response relation and implementation interface have the forms
 
 $$`\mathcal E(q,r_w,\chi),\qquad
 \varepsilon.\mathsf{call}(q,r_w)
@@ -162,6 +172,13 @@ An exposed request can have several relational successors if $`\mathcal E`
 admits several responses. The external rule tests the specification on the
 waiting runtime, which need not equal the runtime before core inspection.
 :::
+
+To evaluate a program, the machine starts with a named invocation of its entry
+declaration. The constructor `initialState p entry args r` places that action
+in the {bpref "machine_configuration_tuple"}[configuration tuple], with empty
+local bindings, joins and frame stack, and the supplied runtime $`r`. Omitting
+the runtime selects the empty runtime. We now count advances from such a state;
+the explicit constructor equation appears with the runner below.
 
 :::definition "finite_machine_steps" (uses := "core_step_graph_relation") (autoDeps := false)
 Let $`\sigma\longrightarrow_{\mathcal E}^{n}\sigma'` mean exactly
@@ -323,6 +340,13 @@ $$`\begin{aligned}
 tag := "source-correspondence-results"
 %%%
 
+The three results connect these scales in order: a completed fuel run has a
+finite executable evaluation; each successful executable advance satisfies the
+specification step relation under `Implements`; and this one-step fact extends
+to a path without changing its length. The last two results concern advances
+returning `next`. An implementation failure ends with `done`, so it can appear
+in executable evaluation without supplying a specification successor.
+
 :::theorem "run_done_soundness" (uses := "fuel_runner_accounting, executable_evaluation") (lean := "Fir.LeanIR.Impure.run_done_sound") (autoDeps := false)
 For every fuel bound, implementation $`\varepsilon`, initial state
 $`\sigma` and observation $`o`, if `run fuel ε σ = .done o`, then
@@ -365,15 +389,13 @@ prefix is an $`n`-step specification prefix:
 $$`\sigma\FirSourceSteps{n}\sigma'
 \ \Longrightarrow\ \sigma\longrightarrow_{\mathcal E}^{n}\sigma'.`
 
-Induction on the executable path applies one-step soundness at each advance.
-This is successful-prefix correspondence. Combining it with runner soundness
-does not turn arbitrary external failures into relational evaluation.
-
 The implication above retains
 $`\varepsilon.\mathsf{Implements}(\mathcal E)` as its hypothesis. The
 proof is induction on `ExecSteps`: its identity path uses `Steps.refl`, and
 each head inspection is converted by one-step soundness before prepending
 `Steps.step` to the inductive tail. It preserves the exact advance count.
+Combining this successful-prefix correspondence with runner soundness does
+not turn arbitrary external failures into relational evaluation.
 :::
 
 :::definition "current_machine_theorem_boundary" (uses := "run_done_soundness, exec_steps_soundness") (autoDeps := false)
