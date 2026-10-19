@@ -153,6 +153,12 @@ finite byte budget. The allowed invocations satisfy four conditions:
   parameter-derived locals, including the required cache, reuse, capacity and
   closure-ABI facts.
 
+The last two conditions are named by
+{bpref "lcnf-entry-condition"}[`LCNFEntryCondition`]. This predicate keeps the
+existing entry-frame relation intact. External behavior, resource laws and
+cache alignment remain separately quantified execution conditions; compiler
+current-step admission remains a proof obligation.
+
 Let $`\sigma_0` be the source entry state for such an invocation. In the
 current conditional theorem it is
 {name FirTalos.Correctness.sourceCodeState}`sourceCodeState context r₀ E₀ code`:
@@ -185,6 +191,12 @@ finite successful source computation from an allowed input forces an actual
 export return with the same observation and the fixed result ABI. Fixing $`p`
 fixes a program, not its input. Source termination for all inputs would be a
 further theorem.
+
+Its formal counterpart is {bpref "successful-export-property"}[`P_success`],
+parameterized by the supported export, actual external specification and fixed
+implementation. The notation suppresses those fixed parameters. The predicate
+universally quantifies the entry data and successful evaluations and retains
+the existential runtime and exact selected result ABI displayed above.
 
 The existential runtime $`r` is part of the public statement. In the proved
 conditional argument, it is chosen to be the actual final runtime of the source

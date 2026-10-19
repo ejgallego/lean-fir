@@ -549,9 +549,11 @@ The following interfaces govern the argument:
   {bpref "rooted-execution-relation"}[rooted concrete relation] and
   {bpref "return-post"}[return postcondition] instead use witnesses relating
   source values and heaps to Wasm values and memory. The
-  {bpref "successful-export-property"}[successful-export property] is the
-  expository compiler goal; its conditional result and open compiler premises
-  are recorded at their existing catalog nodes. The checked
+  {bpref "successful-export-property"}[`P_success`] formalizes the existing
+  compiler goal, using the named {bpref "lcnf-entry-condition"}[entry condition].
+  The property takes the actual external specification explicitly; neither
+  new definition uses the draft global specification. The conditional result and
+  open compiler premises remain at their existing catalog nodes. The checked
   {bpref "conditional-return"}[] consumes uniform admission and address-space
   laws. The {bpref "validated-return"}[validation assembly] uses the visible
   {bpref "external-spec"}[external specification] and

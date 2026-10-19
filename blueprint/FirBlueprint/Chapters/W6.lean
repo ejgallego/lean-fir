@@ -2,6 +2,7 @@ import Verso
 import VersoManual
 import VersoBlueprint
 import FirBlueprint.Notation
+import FirBlueprint.Contracts.SuccessfulExport
 import FirBlueprint.Targets.Admission
 import FirBlueprint.Targets.NatAdd
 import FirBlueprint.Targets.NatAddAdmission
@@ -57,7 +58,21 @@ stack. The ABI is chosen by the export; existentially choosing a convenient
 kind would weaken the contract.
 :::
 
-:::definition "successful-export-property" (parent := "contracts") (uses := "return-post")
+:::definition "lcnf-entry-condition" (parent := "contracts") (lean := "FirBlueprint.Contracts.LCNFEntryCondition") (autoDeps := false)
+For a fixed supported export and source external implementation, the entry
+condition is the encoded parameter count together with the existing
+`ConcreteReuseCapacityCacheAbiFrame`. This relates the source environment and
+runtime to the initial target store and locals derived from the encoded
+parameters. It carries value/heap representation and ownership, retained reuse
+capacity and byte budget, installed primitive-handler laws, cache/global
+agreement and closure-ABI/table facts. These are the existing frame's premises;
+the new predicate does not prove them. It contains no compiler current-step
+admission or future target execution. The source starts at the selected code
+body through `sourceCodeState`; a named-call entry needs its separate
+connecting argument.
+:::
+
+:::definition "successful-export-property" (parent := "contracts") (lean := "FirBlueprint.Contracts.P_success") (uses := "return-post, lcnf-entry-condition") (autoDeps := false)
 For the supported program/package/export $`p,M,e` and its fixed result ABI
 $`A`, every related allowed invocation and successful finite source evaluation
 must yield actual target export termination with {bpref "return-post"}[] and
@@ -65,11 +80,18 @@ exact source observation identity. The {ref "w6-notation"}[full property]
 spells out the entry/cache/arity and external/resource conditions, quantified
 arguments and observation-facing existential runtime conclusion.
 
-This expository definition adds no Lean declaration. The fixed Stored instance
-and general compiler theorem remain open. {bpref "conditional-return"}[]
-proves the conclusion from supplied uniform compiler current-step admission
-and address-space safety; admission and reached-state preservation must be
-derived for the desired compiler theorem.
+The formal predicate fixes the supported export, an actual external
+specification and its implementation. It quantifies the external, finite-runtime,
+address-space and cache conditions, all entry data satisfying
+{bpref "lcnf-entry-condition"}[], and every successful source evaluation.
+It has no dependency on the draft `FirBlueprint.Targets.externalSpec`.
+
+The checked
+{name FirBlueprint.Contracts.P_success_of_currentStepAdmission}`P_success_of_currentStepAdmission`
+repackages {bpref "conditional-return"}[] from explicit uniform compiler
+current-step admission. It constructs no admission or preservation law.
+The fixed Stored instance and general compiler theorem remain open; those
+compiler-owned facts still need proof.
 :::
 
 ## First whole-program instance

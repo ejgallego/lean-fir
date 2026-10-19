@@ -22,6 +22,17 @@ relates values and effects; they are not the concrete linear-memory theorem
 stated in the previous chapter. The retained initializer then develops the
 stronger heap and caller argument.
 
+The existing plan extends these cases to full concrete export theorems in
+three stages. First comes a captured UInt64 identity, then scalar control flow
+choosing between two inputs. Next comes an observable constructor allocation
+or UTF-8 literal result, followed by the selected stored-compression export.
+Each should use the production lower/adapt/resolve package and the same exact
+ABI return postcondition. The small cases must derive their ordinary entry
+frame, arity and operation admission; a future target path or unexplained
+compiler invariant is not a residual input condition. Existing symbolic export
+theorems, concrete executable checks and retained local blocks supply different
+parts of this work. They do not yet close these full concrete examples.
+
 # Literal and case exports
 %%%
 tag := "small-export-examples"
