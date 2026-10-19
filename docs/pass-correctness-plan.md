@@ -1,26 +1,32 @@
-# FIR verification roadmap
+# Retained FIR verification roadmap and pass campaign
 
-This is FIR's live repository-wide verification roadmap. The accepted Lean
-toolchain is recorded in the repository's `lean-toolchain`. Detailed
-landed-proof chronology is archived in
-[`pass-correctness-history.md`](pass-correctness-history.md); historical uses
-of "next", "remaining", or "immediate" there, and in later chronological
-sections of track plans, do not define current priority.
+This document preserves verification planning, pass-campaign obligations and
+recorded implementation milestones. The [compiler correctness Blueprint](../blueprint/README.md)
+maintains current proof knowledge for the final impure LCNF-to-Wasm boundary;
+production Lean definitions, proofs and their compiled checks determine the
+formal results. Earlier-pass correctness and original-source-to-capture
+adequacy remain connecting obligations, even when a future compiler changes
+its pass sequence.
 
-`docs/research.md` supplies broader rationale, `docs/lcnf-to-c.md` supplies the
-compiler-pipeline reference, and `integration/talos/PLAN.md` records the W6/W7
-implementation ledger. Live status combines this roadmap, commit ancestry,
-the canonical local mailbox, and the accepted integration-board snapshot.
-Tracked lane files are milestone handoffs, not independent backlogs.
+Read priority and completion wording below as part of the recorded snapshot,
+not as a current assignment or a second proof-status map. The accepted
+toolchain is recorded in [lean-toolchain](../lean-toolchain). Detailed
+landed-proof chronology is retained in
+[pass-correctness-history.md](pass-correctness-history.md).
 
-The [W6 Blueprint pilot](../blueprint/README.md) gives a declaration-linked
-view of the argument and selected open obligations. It also evaluates how
-Blueprint distinguishes conditional proofs, premise elimination, and
-contributor readiness; see its [findings](../blueprint/FirBlueprint/Chapters/Experiment.lean). The
-pilot is a selected overview, not an exhaustive replacement for the admission
-audit or W6 owner plan.
+[Research notes](research.md) retain broader rationale, [the LCNF-to-C account](lcnf-to-c.md)
+preserves the Lean 4.33 pipeline, and `integration/talos/PLAN.md` records the
+W6/W7 implementation ledger. Owner-maintained audits retain source censuses,
+fixtures and reproduction evidence; their dated results do not override the
+current definitions or Blueprint statements. Assignments and integration
+coordination follow the canonical local mailbox and integration board.
+Tracked lane files remain milestone handoffs.
 
-## Current verification frontier — 2026-09-09
+The Blueprint's [evaluation findings](../blueprint/FirBlueprint/Chapters/Experiment.lean)
+retain the original pilot's tests of conditional proofs, premise elimination
+and contributor readiness.
+
+## Recorded verification frontier — 2026-09-09
 
 ### Repository goal
 

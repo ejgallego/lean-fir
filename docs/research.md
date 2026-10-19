@@ -1,13 +1,20 @@
-# FIR research notes
+# FIR research rationale and compiler snapshots
 
-This document records architectural rationale. Implementation status and the
-ordered work queue live only in `docs/pass-correctness-plan.md`.
+This document retains architectural rationale and earlier compiler experiments.
+The [compiler correctness Blueprint](../blueprint/README.md) maintains current
+proof knowledge for the final impure LCNF-to-Wasm boundary; executable
+production definitions and checked Lean proofs determine the formal results.
+The [verification roadmap](pass-correctness-plan.md) retains the earlier pass
+campaign and connecting obligations, rather than a second current status map.
 
 ## Compiler target
 
-FIR targets `Lean.Compiler.LCNF` in Lean 4.33.0. The normal compiler starts
-with base LCNF, lowers it to monomorphic LCNF, lowers that to impure LCNF, and
-emits C directly from the final saved impure declarations.
+The pipeline account recorded here concerns `Lean.Compiler.LCNF` in Lean
+4.33.0. In that snapshot, the normal compiler starts with base LCNF, lowers it
+to monomorphic LCNF, lowers that to impure LCNF, and emits C directly from the
+final saved impure declarations. This is a versioned compiler account, not the
+current repository pin; the accepted toolchain is in
+[lean-toolchain](../lean-toolchain).
 
 The older `Lean.IR` remains in Lean. Final impure LCNF is also translated
 through `Lean.IR.toIR` for interpreter metadata and LLVM-related consumers,
@@ -30,8 +37,8 @@ well-formedness invariant.
 
 ## Semantic foundation
 
-`Fir.LeanIR.Impure` is the reference semantics for the lower, pre-Wasm
-boundary. Its runtime model includes:
+`Fir.LeanIR.Impure` supplies the executable model at the final impure LCNF
+boundary consumed by the Wasm proof. Its runtime model includes:
 
 - tagged and heap object references, machine scalars, `usize`, erased values,
   and reset/reuse tokens;
@@ -43,9 +50,14 @@ boundary. Its runtime model includes:
 - typed external requests and responses, an abstract world, and an observable
   external-event trace.
 
-The canonical semantics is the relational `Step` in
-`Fir/LeanIR/Interpreter.lean`. The executable runner uses the same core step
-function, and its soundness results produce relational executions. Outcomes
+The implemented relational `Step` in `Fir/LeanIR/Interpreter.lean` is induced
+by the executable `coreStep`. The runner's three correspondence results
+connect completed runs to executable evaluation and successful prefixes to
+`Step` under the external implementation law. They do not independently
+validate the dispatcher or cover failed externals as relational successors.
+The [source execution chapter](../blueprint/FirBlueprint/Chapters/SourceExecution.lean)
+states these exact boundaries; the [semantic research chapter](../blueprint/FirBlueprint/Chapters/SemanticResearch.lean)
+retains the proposed independent relation and adequacy obligations. Outcomes
 distinguish returned values and runtime faults; running out of fuel belongs to
 the runner, not to source-program behavior. The final impure instruction
 forms are handled exhaustively, so this semantics has no catch-all
@@ -72,23 +84,22 @@ new machine executes all four:
 
 ## Pass-proof harness
 
-`Fir.LeanIR.Pipeline` copies the exact built-in 4.33 pass keys, including
-occurrence numbers and phase transitions, and checks them against
-`LCNF.builtinPassManager` at elaboration time. A Lean upgrade that changes the
-pipeline therefore fails locally instead of silently invalidating the proof
-roadmap.
+`Fir.LeanIR.Pipeline` records pass keys, occurrence numbers and phase
+transitions and checks them against `LCNF.builtinPassManager` at elaboration
+time. These are guards for the selected compiler version, not assumptions
+that another compiler must preserve its pass sequence.
 
-The same module constructs the proof worklist mechanically in reverse:
+The earlier pass campaign constructs its proof worklist mechanically in reverse:
 `saveImpure` back through the impure passes, then late mono, SCC splitting,
 early mono, base, and finally `toLCNF`. Administrative passes can be discharged
 separately from behavior-changing passes. The theorem interfaces are present;
 proofs for the individual upstream transformations are the continuing
 campaign.
 
-`Fir.LeanIR.Checkpoint` also provides an opt-in wrapper around Lean 4.33's
-actual `simpCase` pass. `Inspect` installs it dynamically, records declaration
-groups immediately before and after the pass, and reports per-sample size
-deltas. The wrapper calls the upstream pass body and is not registered
+`Fir.LeanIR.Checkpoint` also provides an opt-in wrapper around the upstream
+`simpCase` pass. The recorded Lean 4.33 experiment uses `Inspect` to install it
+dynamically, record declaration groups immediately before and after the pass,
+and report per-sample size deltas. The wrapper calls the upstream pass body and is not registered
 globally, so importing FIR does not change downstream compilation.
 
 ## WebAssembly direction
@@ -101,10 +112,12 @@ Runtime imports are generated and deduplicated from actual use.
 
 The optional package in `integration/talos` resolves symbolic locals, branch
 labels, calls, imports, functions, and exports into Talos's `Wasm.Module`.
-It pins a Talos revision whose interpreter uses Lean 4.33. Its smoke test runs
-a scalar identity module in Talos. Runtime implementations for heap-bearing
-`fir.*` imports and the cross-language simulation theorem remain future proof
-targets.
+The original Lean 4.33 bridge ran a scalar identity smoke test and left
+heap-bearing runtime implementations and cross-language simulation as future
+targets. That is historical scope: the current tree contains concrete runtime
+refinement and conditional compiler results. Their exact premises and remaining
+admission, resident-linking and released-byte obligations are explained in the
+[Blueprint](../blueprint/README.md).
 
 ## Semantic discrepancies
 

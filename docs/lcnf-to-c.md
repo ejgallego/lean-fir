@@ -1,13 +1,20 @@
 # From LCNF to C in Lean 4.33.0
 
-This document describes the Lean compiler pipeline relevant to FIR, from an
-elaborated declaration through LCNF and into generated C. It is based on the
-Lean 4.33.0 toolchain pinned by this repository.
+This document preserves the Lean 4.33.0 compiler-pipeline account, from an
+elaborated declaration through LCNF and into generated C. Its pass sequence,
+examples and implementation names belong to that compiler snapshot; it does
+not describe the current repository pin. See [lean-toolchain](../lean-toolchain)
+for the accepted toolchain and the [compiler correctness Blueprint](../blueprint/README.md)
+for the current final impure LCNF-to-Wasm argument. Earlier-pass correctness
+and source-to-capture adequacy remain connecting proof obligations; this
+historical pipeline does not constrain a future compiler's pass order.
 
 There is an important naming and architectural distinction:
 
-- `Fir.LeanIR.Impure` is FIR's reference semantics for final impure LCNF. It
-  does not run compiler passes or emit C.
+- `Fir.LeanIR.Impure` is FIR's executable model for final impure LCNF, with
+  a graph-induced `Step` relation. Its independent-reference and compiler
+  adequacy questions are explicit in the Blueprint. It does not run compiler
+  passes or emit C.
 - `Fir.LeanIR.Legacy` is the original small evaluator retained only as a
   differential fixture.
 - The upstream Lean compiler runs the passes described below. FIR's `Inspect`

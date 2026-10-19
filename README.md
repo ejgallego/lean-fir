@@ -19,19 +19,23 @@ needed to state same-phase and lowering theorems, and two executable
 LCNF-to-WebAssembly paths: FIR's symbolic backend and Lean's direct C emitter
 followed by an optimized LLVM WebAssembly backend.
 
-The repository is pinned to Lean 4.34.0-rc2. The proof campaign works backwards
-from final impure LCNF while the Wasm backend develops against the same
-interpreter and semantic ABI. See `docs/pass-correctness-plan.md` for the
-implemented foundation and the remaining proof order.
+The accepted toolchain is recorded in [lean-toolchain](lean-toolchain). The
+current proof argument starts at captured final impure LCNF and follows FIR's
+Wasm backend to contracted target execution. Earlier compiler passes and the
+connection from original Lean programs to that capture remain separate proof
+obligations; their retained campaign is recorded in
+[the verification roadmap](docs/pass-correctness-plan.md).
 
-The [W6 Blueprint](blueprint/README.md) maps the selected proof argument
-and open obligations to Lean declarations. Run `make blueprint` to build it.
+The [compiler correctness Blueprint](blueprint/README.md) maintains the current
+proof argument, contracts and open obligations, linked to Lean declarations.
+The executable definitions and checked proofs determine the formal results.
+Run `make blueprint` to build it.
 Its [evaluation cases](blueprint/FirBlueprint/Chapters/Experiment.lean) explain
 dependency evidence, frontier advice and reviewed tool limitations.
 
 ## Requirements
 
-- Lean toolchain: `leanprover/lean4:v4.34.0-rc2`
+- Lean toolchain: the version in [lean-toolchain](lean-toolchain)
 - Lake from the pinned Lean toolchain
 - `rg` for the placeholder scan
 - Python 3 for the validation orchestrator
@@ -119,9 +123,9 @@ re-exported.
   checked-program wrappers.
 - `Fir/LeanIR/Runtime.lean`: abstract runtime values, heap, ownership
   operations, external requests, traces, and observations.
-- `Fir/LeanIR/Interpreter.lean`: canonical small-step semantics and executable
-  runner for final impure LCNF.
-- `Fir/LeanIR/Pipeline.lean`: exact Lean 4.33 pass-order guards and the reverse
+- `Fir/LeanIR/Interpreter.lean`: executable machine, its graph-induced `Step`
+  relation and fuel runner for final impure LCNF.
+- `Fir/LeanIR/Pipeline.lean`: versioned pass-order guards and the reverse
   proof campaign.
 - `Fir/LeanIR/Checkpoint.lean`: opt-in capture of actual declaration groups
   immediately before and after the upstream `simpCase` pass.
@@ -138,8 +142,8 @@ re-exported.
   compiler-backed candidate entrypoints used by `make validate`.
 - `Fir/Wasm/`: the semantic ABI and exhaustive symbolic lowering of impure
   LCNF.
-- `integration/talos/`: optional pinned translation into Talos syntax and an
-  executable Talos smoke test.
+- `integration/talos/`: optional Talos adapter, concrete runtime refinement,
+  conditional compiler proofs and executable checks.
 - `integration/talos/artifact/`: FIR-native symbolic Wasm artifact and
   resident-runtime generation, with Node/browser acceptance clients.
 - `integration/lcnf-c-wasm/`: compiler-native LCNF-to-C-to-Wasm generation;
@@ -150,15 +154,15 @@ re-exported.
 - `Inspect`: legacy coverage and real `simpCase` checkpoint diagnostics.
 - `docs/validation.md`: corpus, artifacts, comparison contract, the active
   shared-provider V8 path, and the planned Talos backend handoff.
-- `docs/research.md`: Lean IR and Wasm formalization research notes.
-- `docs/lcnf-to-c.md`: pass-by-pass guide from Lean expressions through LCNF
-  to direct C emission.
+- `docs/research.md`: research rationale and earlier compiler snapshots.
+- `docs/lcnf-to-c.md`: historical Lean 4.33 account from expressions through
+  LCNF to direct C emission.
 - `docs/wasm-artifact-generation.md`: comparison and selection guide for the
   FIR-native and compiler-native Wasm artifact paths.
 - [Package/build/client map](docs/package-build-client-map.md): configuration
   ownership and existing producer/client infrastructure across FIR and VIR.
-- `docs/pass-correctness-plan.md`: phase-aware semantics and compiler-pass
-  correctness roadmap.
+- `docs/pass-correctness-plan.md`: retained verification planning and
+  compiler-pass campaign; the Blueprint maintains current proof knowledge.
 - `docs/parallel-development.md`: worktree ownership, synchronization, and
   integration workflow for concurrent agents.
 - `docs/MAILBOX_PROTOCOL.md`: immutable local operational messages shared by
