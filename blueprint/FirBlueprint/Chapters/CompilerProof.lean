@@ -20,6 +20,12 @@ that instance route, then explain the finite simulation argument it can use.
 The same mechanism becomes a general compiler theorem only when its admission
 and preservation laws are derived uniformly from compilation.
 
+Here compilation means the backend from supported final impure LCNF to Wasm.
+The argument can be connected to changing upstream pipelines through their
+final-LCNF contract and semantic correspondence. The source machine, supported
+lowering, primitive and external laws, ownership invariant, ABI and resource
+conditions used below must still match the produced program and its execution.
+
 # From a selected program to the general compiler theorem
 %%%
 tag := "retained-example-boundary"
@@ -158,6 +164,16 @@ finite source computation. Its central lemma says that a successful source
 step from related states has a matching finite target segment, after which
 the states are related again. Once that lemma applies at every intermediate
 state, induction can carry the relation all the way to a return.
+
+Entry relation, step matching, finite composition and terminal extraction give
+the proof structure. The generic
+{name FirTalos.Correctness.FinitePath}`FinitePath` and
+{name FirTalos.Correctness.RankedObservedWeakSimulation}`RankedObservedWeakSimulation`
+interfaces parameterize paths and simulations by their transition systems.
+The instances here are specifically the concrete Wasm relation, generated
+code, structured target machine and Talos adequacy. Reusing that structure
+with a changed input contract requires proving the affected instances; it does
+not preserve their hypotheses automatically.
 
 ## 1. Establish the entry relation
 

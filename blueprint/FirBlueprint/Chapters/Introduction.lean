@@ -37,6 +37,14 @@ capture is an additional proof. After the source specification, we introduce
 {ref "worked-examples"}[concrete cases], and assemble
 {ref "compiler-proof"}[the selected-program and general arguments].
 
+The main proof boundary is admissible final impure LCNF to concrete Wasm.
+Earlier compiler passes and the capture process must establish that their
+output meets this boundary. A different compiler can connect here by proving
+the required syntax, runtime, ownership and operation contracts; changes to
+those contracts may require new backend proofs. The
+{ref "source-disposition-inventory"}[definition and evidence map] identifies
+the operative interfaces, research proposals and historical accounts.
+
 # Which programs and which correctness claim?
 %%%
 tag := "paper-program-scope"

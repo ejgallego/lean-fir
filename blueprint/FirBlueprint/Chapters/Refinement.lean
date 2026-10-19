@@ -25,6 +25,14 @@ $`\sigma\FirSourceSteps{n}\sigma'`, as defined in
 {ref "source-step-relations"}[the execution chapter]. We now compare these
 semantic values and effects with physical Wasm values and linear memory.
 
+The source premise is {bpref "executable_evaluation"}[finite executable
+evaluation] for this captured final impure program. The relation
+{bpref "core_step_graph_relation"}[`Step`] is induced by the same core, but
+the current Wasm theorem consumes `ExecEvaluates` with a fixed implementation.
+The {ref "semantic-research"}[independent source relations] remain proposals.
+This fixes the semantic input to the backend proof while allowing earlier
+compiler passes to be studied separately.
+
 ## The target package, export and result ABI
 
 Compilation produces a Wasm module and selects an export $`e` corresponding to
@@ -59,6 +67,13 @@ nested calls run, so that the final return has the representation the export
 promised. The successful-return argument begins with a finite source evaluation;
 it derives a target execution from that evaluation. Source totality is a
 separate property, and interpreter fuel is only a limit on an executable runner.
+
+The proof starts with {bpref "rooted-entry"}[related entry states], preserves
+the relation by {bpref "rooted-step-matching"}[matching successful advances],
+then uses {bpref "rooted-terminal-extraction"}[terminal extraction] and target
+adequacy to obtain {bpref "conditional-return"}[the export return]. The
+{ref "w6-proof-mechanism"}[finite simulation argument] develops these stages;
+the relation below states the information they must preserve.
 
 # Observations and the representation carried through a call
 %%%
@@ -98,8 +113,11 @@ re-establish this relation. The proof can then move from a locally represented
 Array back to a validated caller, and finally to the representation promised
 by the export.
 
-The public observation and $`\FirReturned{r}{v}` are defined in the
-{ref "source-external-effects"}[execution chapter]. The target relation also
+The public observation and $`\FirReturned{r}{v}` are defined by the
+{bpref "machine_observation_projection"}[source observation projection].
+The source-to-source {bpref "observation_equivalence"}[observation relation]
+allows partial renaming between semantic heaps. The witness here instead
+relates a semantic source heap to physical Wasm memory. The target relation also
 tracks globals and the allocation cursor, even though the observation omits
 them. Thus relating machine states is stronger than equating their public
 observations.
@@ -135,7 +153,13 @@ finite byte budget. The allowed invocations satisfy four conditions:
   parameter-derived locals, including the required cache, reuse, capacity and
   closure-ABI facts.
 
-Let $`\sigma_0` be the source entry state for such an invocation. Write
+Let $`\sigma_0` be the source entry state for such an invocation. In the
+current conditional theorem it is
+{name FirTalos.Correctness.sourceCodeState}`sourceCodeState context r₀ E₀ code`:
+the selected code body with the supplied environment and runtime, and empty
+joins and frames. Connecting a named
+{bpref "fuel_runner_accounting"}[`initialState` invocation] to this code-body
+entry requires its own entry argument. Write
 $`\sigma_0\Downarrow_{\varepsilon}(o,v)` when its finite source evaluation has
 observation $`o` and returned value $`v`. This abbreviates
 {name Fir.LeanIR.Impure.ExecEvaluates}`ExecEvaluates` with returned outcome.
@@ -189,3 +213,13 @@ law checks admitted steps against each frame's current remaining budget.
 The conditional result
 is {bpref "conditional-return"}[]. The mathematical property above preserves
 that result's public observation-facing shape.
+
+Connecting a new producer of final impure LCNF to this argument requires its
+declarations and code to satisfy supported lowering and validation, together
+with the source representation, ownership, call/closure and primitive laws
+used by the proof. The source external implementation and installed target
+operations must satisfy their respective contracts on the encountered states.
+Related entry data, the selected ABI and finite Wasm resource bounds remain
+execution premises. Neither a shared syntax name nor a successful capture
+establishes these facts. Upstream pass correctness and source-to-capture
+adequacy supply separate connecting proofs.

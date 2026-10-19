@@ -318,9 +318,34 @@ claims established by the existing three theorems.
 A proposed adversarial campaign covers nullary effects and overapplication,
 cache/program isolation, recursive initialization, closure aliases and stale
 metadata, malformed responses and IR, countdowns, alpha-renaming, heap
-isomorphism and minimal fuel. Each family records a hypothesis, fixture or
-seed, revisions, exact command, observation projection and interpretation;
-mismatches should shrink to replayable states and external choices.
+isomorphism and minimal fuel. Each record identifies its hypothesis, program
+stratum, source and compiler revisions, inputs or generation seed, exercised
+features, participating engines, observation projection, exact command,
+retained artifacts, outcome and interpretation. Corpus coverage counts are
+revision-specific.
+
+The proposed differential and metamorphic campaign generates well-formed,
+closed impure LCNF programs under an explicit size bound and compares their
+observations with a held-out oracle corpus. The generator and oracle stay
+independent of the implementation proof dependency graph. This tests whether
+the candidate model and its stated assumptions survive cases not chosen by
+the proof's construction.
+
+Candidate transformations include alpha-renaming, join-loop unrolling,
+reordering independent lets, direct application versus partial-then-closure
+application, case-alternative permutation and balanced reference-count
+transformations. Each needs its own equivalence conditions: renaming preserves
+binding identity; unrolling preserves join scope and effects; reordered lets
+have no binding, heap or effect dependency; application variants preserve
+arity, cache effects and ownership; case permutations preserve the selection
+policy; balanced counts preserve liveness, persistence and ownership. These
+are proposed test families, not unconditional rewrite laws.
+
+On a mismatch, shrink syntax, the runtime heap, external response choices and
+trace prefixes independently, retaining a replayable seed and the exact
+invariant assumptions. Seeded mutations of dispatcher branches and runtime
+primitives test different layers; a suite that misses either kind of seeded
+error supplies no validation of that layer.
 
 Optional breadcrumbs identify declaration, control, span and compact frames
 without changing semantic observations. Dispatcher and runtime mutations need

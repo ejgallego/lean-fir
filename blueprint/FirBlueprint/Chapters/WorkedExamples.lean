@@ -299,6 +299,16 @@ The cited accepted sources at `f6850d79f` provide the local theorem evidence
 here; this chapter adds no association or fresh
 initializer proof build.
 
+These are local block-preservation results with the same rooted endpoints
+used by the compiler simulation. They construct the source and target paths
+without assuming uniform current-step admission for the intermediate block.
+A following caller segment can start from the validated relation derived at
+step fourteen, with its produced witness and remaining budget. The current
+uniform dispatcher's {bpref "lazy-miss-boundary"}[cold-miss boundary] still
+excludes `.object` and `.tobject` results. This proved heap-return block does
+not remove that restriction or establish admission for every intermediate
+outcome; {bpref "heap-miss-closure"}[] is the general obligation.
+
 # Why fresh-region separation preserves the caller
 %%%
 tag := "retained-fresh-separation"
