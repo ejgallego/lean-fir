@@ -12,7 +12,10 @@ open Verso.Genre.Manual.InlineLean
 tag := "source-execution"
 %%%
 
-The core machine determines where a foreign operation is requested. A
+The preceding code-body execution finishes when a yielded value reaches an
+empty frame stack and the core produces its returned observation. A source program can also
+pause at an external request before a value is available.
+The core machine determines where that foreign operation is requested. A
 specification says which responses are allowed; an implementation chooses a
 response or fails. Keeping these two interfaces separate lets us state the
 finite correspondence results precisely, including their failure and fuel

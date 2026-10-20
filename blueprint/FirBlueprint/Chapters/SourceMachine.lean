@@ -3,6 +3,7 @@ import VersoManual
 import VersoBlueprint
 import FirBlueprint.Notation
 import Fir.LeanIR.PassCorrectness
+import Fir.LeanIR.InterpreterExamples
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -12,22 +13,51 @@ open Verso.Genre.Manual.InlineLean
 tag := "source-machine"
 %%%
 
-Lean's compiler represents a function near the end of compilation in
-*Lean Compiler Normal Form* (LCNF). In the final impure phase, allocation,
-reference counting and calls are explicit. FIR interprets a captured program
-in this representation using an explicit stack. The specification below
-explains that interpreter; connecting the capture to the original Lean
-program is a separate adequacy question.
+Before comparing a program with its compiled Wasm, we need to say how that
+program runs. This chapter fixes the source behavior using FIR's interpreter
+for captured final impure LCNF. Allocation, reference counting and calls are
+explicit at this compiler stage. Relating the captured program to the behavior
+of the original Lean program requires a separate proof. The function
+{name Fir.LeanIR.Impure.coreStep}`coreStep` inspects the current state to
+decide what happens next.
 
-A call illustrates why we need more than a local environment. The callee can
-allocate or change the external world while the caller is suspended. Returning
-must restore the caller's bindings and continuation while keeping those runtime
-changes. The machine separates these two kinds of state.
+A small existing example makes the need for that state concrete.
+{name Fir.LeanIR.InterpreterExamples.directCallCode}`directCallCode` binds the
+number 11, calls an identity function and returns the call's result. Its
+{name Fir.LeanIR.InterpreterExamples.idDecl}`idDecl` declaration returns its
+parameter. A readable rendering of these named source fixtures is:
+
+```
+id(x):
+  return x
+
+main:
+  let x := 11
+  let r := id(x)
+  return r
+```
+
+Here `r` names the caller's result variable. While `id` runs, the interpreter
+must remember where to put its result and which part of the caller to execute
+afterwards.
+
+More generally, a callee can allocate or change the external world while the
+caller is suspended. Returning must restore the caller's bindings and
+continuation while keeping those runtime changes. We first introduce the
+state that separates these responsibilities, then follow the small call
+through it before giving the general rules.
 
 # Values, heaps and configurations
 %%%
 tag := "machine-domains"
 %%%
+
+A configuration records both the work still to do and the state produced so
+far. The current action, local variables, join targets and saved caller frames
+describe that work. The runtime holds the heap, cached global values, external
+world and event trace. A call can install new local bindings without replacing
+this runtime; the caller later resumes with the runtime reached by the callee.
+The following notation lets each rule state which parts change.
 
 :::definition "machine_semantic_domains" (autoDeps := false)
 Let $`p` be a final impure program, $`r` a source runtime, $`E` a local
@@ -69,12 +99,11 @@ The program type is {name Fir.LeanIR.ImpureProgram}`ImpureProgram`;
 are the local and join environments.
 :::
 
-A configuration combines the action currently being performed, local bindings
-and joins, a stack of saved work, and the runtime. We write $`\gamma` for
-the current action, or *control*. Its four modes distinguish executing code,
-yielding a value and the two forms of invocation. A *frame* records work to do
-after a value is yielded. The stack of these frames is $`F_s`; it belongs to
-the control context, while the heap and external effects belong to $`r`.
+We write $`\gamma` for the current action, or *control*. Its four modes
+distinguish executing code, yielding a value and the two forms of invocation.
+A *frame* records work to do after a value is yielded. The stack of these
+frames is $`F_s`; it belongs to the control context, while the heap and
+external effects belong to $`r`.
 The definitions following the table make each component precise.
 
 The correspondence between source entities and mathematical notation is:
@@ -113,7 +142,7 @@ Mutation and ownership instructions then continue, while return yields a
 value and unreachable faults. These forms are described below at their
 execution rules, rather than treated as implicit metalevel function calls.
 
-:::definition "machine_control_modes" (uses := "machine_semantic_domains") (autoDeps := false)
+:::definition "machine_control_modes" (uses := "machine_semantic_domains") (lean := "Fir.LeanIR.Impure.Control") (autoDeps := false)
 Control $`\gamma` records the action being performed:
 
 $$`\begin{aligned}
@@ -128,7 +157,7 @@ application and closure dispatch are operations of the machine itself.
 The four modes are the constructors of {name Fir.LeanIR.Impure.Control}`Control`.
 :::
 
-:::definition "machine_frame_forms" (uses := "machine_control_modes") (autoDeps := false)
+:::definition "machine_frame_forms" (uses := "machine_control_modes") (lean := "Fir.LeanIR.Impure.Frame") (autoDeps := false)
 Let $`x` be a free-variable identifier and $`e` a continuation. A frame
 records work to do when a value is yielded:
 
@@ -140,22 +169,60 @@ A cache frame asks the runtime to publish a returned nullary value as a global.
 These are the three constructors of {name Fir.LeanIR.Impure.Frame}`Frame`.
 :::
 
-:::definition "machine_configuration_tuple" (uses := "machine_control_modes, machine_frame_forms") (autoDeps := false)
+:::definition "machine_configuration_tuple" (uses := "machine_control_modes, machine_frame_forms") (lean := "Fir.LeanIR.Impure.MachineState") (autoDeps := false)
 A machine state is the tuple
 
 $$`\sigma=\langle p,\gamma,E,J,F_s,r\rangle.`
 
+This notation lists the fields of the Lean
+{name Fir.LeanIR.Impure.MachineState}`MachineState` record.
 The state contains a program field, held fixed by the transitions described
 here. The local environment, joins and frames describe the
 current control context. The runtime holds effects that survive a return.
 Restoring a caller never rolls the runtime back to its earlier snapshot.
-{name Fir.LeanIR.Impure.MachineState}`MachineState` makes this separation explicit.
 
 We write $`\sigma[a_1:=b_1,\ldots,a_k:=b_k]` for record update: the
 listed fields change and all others are preserved. The same convention
 applies to a runtime. In particular, omitting $`r` from an update keeps the
 current runtime, and omitting $`p` keeps the program.
 :::
+
+We can now follow the earlier call. Fix
+{name Fir.LeanIR.InterpreterExamples.directCallProgram}`directCallProgram`
+and start at its `directCallCode` body with empty local bindings, joins and
+frames, and the default empty runtime. This is an explanatory unfolding of
+`coreStep`. The example file separately checks the returned value of
+{name Fir.LeanIR.InterpreterExamples.runMain}`runMain`, whose named `main`
+entry also performs the nullary-call cache handling described below.
+
+1. The first {bpref "let_transition_rules"}[Let-Value inspection] evaluates the
+   literal and binds the caller's variable `x`. The value is
+   `.object (.tagged 11)`, a source object value. Control moves to the let that
+   calls `id`.
+2. The {bpref "let_transition_rules"}[Let-Name inspection] saves a bind frame
+   containing the result destination, caller bindings, joins and remaining
+   code. It selects the named invocation of `id` on that value. Evaluating the
+   let and saving the frame are parts of this one core inspection.
+3. On the next inspection, {name Fir.LeanIR.Impure.invokeDecl}`invokeDecl`
+   matches the one argument to the identity declaration's one parameter. The
+   {bpref "named_call_arity_split"}[Call-Code case] installs fresh parameter
+   bindings and enters its body, keeping the saved caller frame. Declaration
+   entry is a helper within this inspection.
+4. The callee's {bpref "return_and_unreachable"}[return instruction] looks up
+   that parameter and changes control to yielded. The caller has not resumed
+   yet.
+5. The next inspection uses {bpref "machine_yield_rules"}[Y-Bind] to restore
+   the caller's bindings and joins, bind the returned value to its result
+   variable, and continue at the caller's return instruction.
+6. That return again produces a yielded value. With no frame left, the
+   following {bpref "machine_yield_rules"}[Y-Done inspection] produces the
+   returned observation.
+
+This path performs no heap allocation or external operation, so its runtime
+stays unchanged. With an effectful callee, Y-Bind still restores the saved
+control context while keeping the current runtime. A return instruction, a
+resumption and a final observation are thus different operations of the
+machine. The rules below make those distinctions explicit.
 
 # Calls and returns
 %%%
@@ -376,6 +443,9 @@ than treating every invocation as an exact call.
 
 {name Fir.LeanIR.Impure.invokeDecl}`invokeDecl` implements this split.
 
+Declaration lookup below uses
+{name Fir.LeanIR.Program.findDecl?}`Program.findDecl?`; the notation records
+its successful `some decl` result.
 Write $`p(f)=(\bar a,\tau,b)` for successful declaration lookup. Here
 $`\bar a` is the array of typed formal parameters, $`\tau` is the declared
 result type, and $`b` is a code body or an external declaration. The projection
@@ -541,15 +611,12 @@ callee effects, rather than the runtime that existed when the frame was saved.
 Y-Cache explicitly changes that runtime through `setGlobal`.
 :::
 
-The motivating call now has a complete lifecycle. A let that requests a call
-pushes its bind frame and selects an invocation. Entering a declaration body
-installs fresh parameter bindings; the caller's bindings remain in the saved
-frame. On yielding, pending apply or cache frames are handled before the
-waiting bind frame. Once a yielded result $`v` reaches that frame, Y-Bind
-restores the caller's bindings and joins, binds $`v` to the destination and
-resumes the continuation with the runtime reached by the call. These are
-successive inspections of the same machine, so publication and other callee
-effects survive the return.
+The earlier direct-call walkthrough used a single bind frame. In the general
+case, pending apply or cache frames are handled before the waiting bind frame.
+Once a yielded result $`v` reaches that frame, Y-Bind restores the caller's
+bindings and joins, binds $`v` to the destination and resumes the continuation
+with the current runtime. Publication and other callee effects survive this
+return.
 
 # Local control and runtime operations
 %%%
@@ -686,7 +753,7 @@ lookup; it does not inspect a heap cell's persistence flag to choose the branch.
   * Value lookup; {name Fir.LeanIR.Impure.deleteValue}`deleteValue`
 :::
 
-For the nonerased branches, a generic successful equation is:
+For branches that execute a runtime helper, a generic successful equation is:
 
 $$`\frac{\begin{gathered}
 \gamma=\mathsf{code}(\mathsf{op};e)\\
@@ -697,7 +764,9 @@ $$`\frac{\begin{gathered}
 \quad\text{(Update)}`
 
 The table specifies which lookup and primitive each schematic
-$`\mathsf{op}` denotes. Any lookup, argument or helper error returns
+$`\mathsf{op}` denotes. A helper may leave the runtime unchanged;
+`deleteValue` accepts `Value.erased` as a no-op. Any lookup, argument or helper
+error returns
 $`\mathsf{fail}(\sigma,\phi)`. The extra metadata fields ignored in
 `sset` and `dec` have no dynamic effect in this interpreter.
 ::::
