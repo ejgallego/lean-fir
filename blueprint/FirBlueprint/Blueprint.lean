@@ -25,12 +25,11 @@ open Verso.Genre Verso.Genre.Manual Informal
 
 #doc (Manual) "FIR compiler correctness Blueprint" =>
 
-This paper develops a successful-return correctness argument for captured
-final impure Lean Compiler Normal Form (LCNF) and generated Wasm. The
-{ref "compiler-argument"}[introduction] states the guarantee and its scope.
-Source specification, target representation and worked theorems lead to the
-selected-program route and eventual general theorem; semantic research
-questions follow the current proof architecture.
+FIR compiles Lean's intermediate programs to WebAssembly (Wasm). When a
+compiled function is called, does it return the value prescribed by the input
+program, with the same observable effects? The
+{ref "compiler-argument"}[introduction] explains this question, the programs we
+study and the proof strategy.
 
 The appendices retain exact operation contracts, invariants, proof frontiers,
 trust evidence and reproduction guidance. Checked declaration associations,

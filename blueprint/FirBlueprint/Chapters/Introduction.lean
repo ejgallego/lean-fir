@@ -13,35 +13,57 @@ open Verso.Genre.Manual.InlineLean
 tag := "compiler-argument"
 %%%
 
-The goal is a successful-return compiler theorem. For a fixed captured program
-and its compiled Wasm export, every allowed input and related entry state
-should have this property: whenever the source returns after finitely many
-steps, the export returns a representation of the same value and preserves the
-observable external effects. The export's result encoding is fixed in advance.
-The theorem is conditional on source success; it does not assert termination
-on every input.
+FIR takes a program from a late stage of Lean's compiler and produces a
+WebAssembly (Wasm) module. This paper studies whether running the generated
+code preserves the behavior of the program given to FIR.
 
-We develop this argument first for selected programs, using their actual
-compiled code and the semantic behavior of their operations. The selected
-program is fixed but its inputs are universally quantified. Local proofs and
-conditional execution theorems are available; the complete Stored-export
-instance remains open. Once these instances expose the necessary invariants,
-a general compiler theorem can establish the same guarantees by specialization.
+As a simple illustration, consider a function that takes a 64-bit unsigned
+integer, Lean's `UInt64`, and returns it unchanged. Its intermediate code
+returns the supplied number. The compiled module exposes a callable function,
+called an *export*, whose argument is a Wasm encoding of that number. Does
+calling this export return the corresponding number? We want an answer for
+every permitted input.
 
-Our source boundary is the captured final impure form of *Lean Compiler Normal Form* (LCNF). At that boundary, allocation, mutation and
-reference counting are explicit. The {ref "source-machine"}[source machine]
-explains its execution; {ref "source-execution"}[effects and observations]
-explain its public behavior. Relating the original Lean program to this
-capture is an additional proof. After the source specification, we introduce
-{ref "target-refinement"}[the target and refinement relation], prove
-{ref "worked-examples"}[concrete cases], and assemble
-{ref "compiler-proof"}[the selected-program and general arguments].
+To compare these executions, we first specify how each program runs. The
+source machine executes the intermediate code with values and a heap of
+objects; the target machine executes Wasm with numeric words and linear
+memory. The identity example needs a correspondence between the source number
+and its Wasm encoding. For an Array result, the proof must also explain which
+memory represents the Array and its contents. When a program performs external
+operations, it must account for their observable effects too.
 
-The main proof boundary is admissible final impure LCNF to concrete Wasm.
-Earlier compiler passes and the capture process must establish that their
-output meets this boundary. A different compiler can connect here by proving
-the required syntax, runtime, ownership and operation contracts; changes to
-those contracts may require new backend proofs. The
+The desired guarantee is this: whenever the source computation returns after
+finitely many steps, the compiled export also returns a representation of the
+same value and preserves the observable external effects. The initial
+arguments and memory must represent the source data, and the operations and
+resources used by the run must meet their contracts. The export's result
+encoding is fixed before execution. This claim does not assert that the source
+terminates on every input. We state its precise conditions in
+{ref "w6-notation"}[the correctness property].
+
+The input program here is in the final impure form of *Lean Compiler Normal
+Form* (LCNF), where allocation, mutation and reference counting are explicit.
+A *capture* records the declarations and code at this compiler boundary. The
+source machine executes that captured program. Proving that earlier compiler
+passes and capture preserve the behavior of the original Lean program is a
+separate obligation.
+
+We develop the argument first for selected programs, using their actual
+compiled code and the semantic behavior of their operations. Each program is
+fixed, while its inputs vary. Local proofs and conditional execution theorems
+are available; the complete proof for the selected compression export remains
+open. These cases expose invariants that a general compiler proof must
+establish for every supported compilation, allowing the selected-program
+guarantees to follow by specialization.
+
+The {ref "source-machine"}[source specification] defines the machine, and
+{ref "source-execution"}[effects and observations] describe its public
+behavior. We then introduce {ref "target-refinement"}[the target and its
+relation to the source], develop {ref "worked-examples"}[concrete cases], and
+assemble {ref "compiler-proof"}[the selected-program and general arguments].
+A different compiler can connect at the same LCNF boundary by proving the
+required syntax, runtime, ownership and operation contracts; changes to those
+contracts may require new backend proofs. The
 {ref "source-disposition-inventory"}[definition and evidence map] identifies
 the operative interfaces, research proposals and historical accounts.
 
