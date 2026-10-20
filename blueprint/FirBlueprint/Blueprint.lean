@@ -25,9 +25,10 @@ open Verso.Genre Verso.Genre.Manual Informal
 
 #doc (Manual) "FIR compiler correctness Blueprint" =>
 
-FIR compiles Lean's intermediate programs to WebAssembly (Wasm). When a
-compiled function is called, does it return the value prescribed by the input
-program, with the same observable effects? The
+FIR compiles {bpref "lcnf_phase_program"}[final impure Lean Compiler Normal Form
+(LCNF)] to WebAssembly (Wasm). When a compiled function is called, does it
+return the value prescribed by the input program, with the same observable
+effects? The
 {ref "compiler-argument"}[introduction] explains this question, the programs we
 study and the proof strategy.
 

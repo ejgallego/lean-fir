@@ -13,9 +13,11 @@ open Verso.Genre.Manual.InlineLean
 tag := "compiler-argument"
 %%%
 
-FIR takes a program from a late stage of Lean's compiler and produces a
-WebAssembly (Wasm) module. This paper studies whether running the generated
-code preserves the behavior of the program given to FIR.
+FIR takes programs in the {bpref "lcnf_phase_program"}[final impure form] of
+*Lean Compiler Normal Form* (LCNF) and compiles them to WebAssembly (Wasm).
+At this late compiler stage, allocation, mutation and reference counting are
+explicit. This paper studies whether running the generated code preserves the
+behavior of the program given to FIR.
 
 As a simple illustration, consider a function that takes a 64-bit unsigned
 integer, Lean's `UInt64`, and returns it unchanged. Its intermediate code
@@ -25,12 +27,14 @@ calling this export return the corresponding number? We want an answer for
 every permitted input.
 
 To compare these executions, we first specify how each program runs. The
-source machine executes the intermediate code with values and a heap of
-objects; the target machine executes Wasm with numeric words and linear
+source machine executes the intermediate code with
+{bpref "machine_semantic_domains"}[values and a heap of objects]; the
+{ref "w6-machines"}[target machine] executes Wasm with numeric words and linear
 memory. The identity example needs a correspondence between the source number
 and its Wasm encoding. For an Array result, the proof must also explain which
 memory represents the Array and its contents. When a program performs external
-operations, it must account for their observable effects too.
+operations, it must account for their
+{bpref "machine_observation_projection"}[observable effects] too.
 
 The desired guarantee is this: whenever the source computation returns after
 finitely many steps, the compiled export also returns a representation of the
@@ -41,12 +45,10 @@ encoding is fixed before execution. This claim does not assert that the source
 terminates on every input. We state its precise conditions in
 {ref "w6-notation"}[the correctness property].
 
-The input program here is in the final impure form of *Lean Compiler Normal
-Form* (LCNF), where allocation, mutation and reference counting are explicit.
-A *capture* records the declarations and code at this compiler boundary. The
-source machine executes that captured program. Proving that earlier compiler
-passes and capture preserve the behavior of the original Lean program is a
-separate obligation.
+A *capture* records the declarations and code at this LCNF boundary. The
+source machine executes that {bpref "lcnf_program_strata"}[captured program].
+Proving that earlier compiler passes and capture preserve the behavior of the
+original Lean program is a separate obligation.
 
 We develop the argument first for selected programs, using their actual
 compiled code and the semantic behavior of their operations. Each program is
