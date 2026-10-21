@@ -36,7 +36,7 @@ return x
 
 Here 42 is a natural-number literal in the object-valued lane, not a `UInt64`
 scalar. The theorem
-{name FirTalos.Concrete.ConcreteSupportedExport.correctNaturalLiteralReturn}`correctNaturalLiteralReturn`
+{bpref "natural-literal-export-family"}[`correctNaturalLiteralReturn`]
 covers a family of such bodies for arbitrary natural literals. We follow its
 specialization to 42. This does not select or prove the capture and compilation
 of a new closed fixture: the compilation package and entry data below are
@@ -132,12 +132,151 @@ list. The proof constructs `.i32 85` as its physical result; the public theorem
 states the refined postcondition rather than a separate equality to that word.
 
 This is a complete conditional body-to-export argument for this small family.
-A closed example must still instantiate the supported package and discharge
-its static, related-entry and checked-write premises, and connect named source
-invocation to the body entry when required. The existing conditional family
-explains how those facts would yield export termination.
+For the fixed body-entry example, the remaining work is to establish concrete
+resolution, construct the package and discharge its entry and local-write
+premises. The existing conditional family then supplies export termination.
+Named source invocation raises the separate entry-policy question below.
 
-The planned closed concrete instances remain future work. They develop the
+## Proof plan for the fixed literal program
+
+The family theorem already proves the execution argument. The next goal is to
+remove its residual premises for the existing hand-authored literal fixture.
+This is a body-entry theorem for that fixture, rather than a new capture from
+an original Lean function.
+
+:::theorem "natural-literal-export-family" (parent := "execution") (owner := "w6") (uses := "supported-export-package, concrete-state-relation, executable_evaluation, return-post, concrete-export-termination") (lean := "FirTalos.Concrete.ConcreteSupportedExport.correctNaturalLiteralReturn") (autoDeps := false)
+Fix a natural number $`n`, declaration $`d` and a supported export for
+`let d; return d.fvarId`. Require `d.value = .lit (.nat n)`, successful
+`.tobject` classification of the let value, and `getLocal` compiling the same
+identifier to `.localGet` at `.tobject`. Fix a source runtime/environment,
+concrete initial store and witness, parameters and caller tail. Assume:
+
+* `StateRelated` holds at the target locals initialized from `parameters.reverse`;
+* the parameter count equals the selected function's parameter count;
+* `allocateNatural` in the initial concrete heap succeeds, producing heap $`h`
+  and word $`z`;
+* for every slot selected for `d.fvarId` by the compiler binding lookup, writing
+  the Wasm `i32` conversion of $`z` to that slot succeeds.
+
+For any source external implementation, the source `sourceCodeState` executes
+to the runtime/value pair computed by `literal` at `.nat n`. The actual named
+export terminates from the initial store and `parameters ++ callerTail` with
+`RefinedReturnPost` for that source runtime/value, `.tobject` and the unchanged
+caller tail. Source evaluation and target execution are conclusions.
+:::
+
+:::theorem "literal42-body-export-instance" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (uses := "lcnf_phase_program, executable_evaluation, return-post, concrete-export-termination") (autoDeps := false)
+Fix the existing hand-authored
+{name Fir.Wasm.abiLiteralProgram}`abiLiteralProgram`, its
+{name FirTalos.Correctness.abiLiteralCode}`abiLiteralCode`, and the existing
+`abiLiteralSourceModule` and `abiLiteralAdaptedModule`. Prove that production
+`lowerSupported` and adaptation succeed with exactly those module outputs.
+There exists a concrete resolved-host package such that `resolveHosts` of
+that source module succeeds with that package and, for every source external
+implementation, both of the following hold:
+
+* `sourceCodeState abiLiteralContext {} [] abiLiteralCode` executes to the
+  returned observation of `.object (.tagged 42)` with the same empty runtime;
+* the adapted module's named concrete `main` export, using those resolved
+  hosts, terminates from `initialStore abiLiteralSourceModule
+  abiLiteralAdaptedModule.wasmModule`, with no arguments, satisfying
+  `RefinedReturnPost {} (.object (.tagged 42)) .tobject []`.
+
+The host package is chosen before the external implementation and execution.
+The supported package, related entry, arity, literal/local equations and checked
+write are to be established for these fixed data, not retained as assumptions.
+
+:::
+
+:::proof "literal42-body-export-instance" (uses := "natural-literal-export-family, supported-export, concrete-state-relation")
+Construct the package with the existing supported-pipeline theorem, retaining
+its generated context and function. Discharge the fixture facts in the table
+below, then instantiate the natural-literal family with empty parameter and
+caller-tail lists. Connect the generated context's source state to the fixed
+`abiLiteralContext` source state through their common program; full equality of
+the contexts is not needed. This fixture construction and application remain
+unproved.
+:::
+
+The remaining work is finite, but its parts have different evidence. “Expected
+computation” means a proposed checked equation for this fixture; it is not a
+claim that the equation has already been added to the proof.
+
+:::table +header
+*
+  * Required fact
+  * Evidence now
+  * Planned discharge
+*
+  * Lowering and adaptation
+  * Existing checked fixture lemmas
+  * Reuse the literal source-module and adapted-module equations; these do not depend on the host model.
+*
+  * Concrete supported package
+  * Existing constructor; concrete fixture assembly open
+  * Check concrete resolution, declaration/body and result classification. Derive the closure-flow check from the existing support evidence, then apply the constructor.
+*
+  * Literal kind and local read
+  * Declaration is fixed; generated-context facts open
+  * Expected computation plus the constructor's exact local row. Retain its context and function; do not identify them with the old fixture context without proof.
+*
+  * Related empty entry
+  * Runtime initialization lemma already checked; fixture lift open
+  * Assemble the actual initial store, witness and function locals; prove failure is clear and the empty environment satisfies the local relation.
+*
+  * No parameters and a writable result slot
+  * Fixed nullary source; concrete layout facts open
+  * Compute arity and the selected slot, or use signature and lookup bounds. Check the write of the concrete word 85 in the initialized locals.
+*
+  * Literal success and encoding
+  * Immediate branches defined; concrete execution guard returns 85
+  * Expected reduction of the source literal and concrete helper to unchanged runtime/heap and word 85; the guard is not the missing theorem.
+*
+  * Source and named export execution
+  * Family theorem already checked; fixed application open
+  * Apply it after the preceding facts. No future target path, uniform admission law or general resource axiom is a residual premise for this immediate literal.
+:::
+
+For the first row, the checked equations are
+{name FirTalos.Correctness.abiLiteralSourceModule_lowered}`abiLiteralSourceModule_lowered`
+and {name FirTalos.Correctness.abiLiteralAdaptedModule_adapted}`abiLiteralAdaptedModule_adapted`.
+The symbolic host-resolution and export packages cannot replace the concrete
+ones. The existing {bpref "supported-export"}[pipeline constructor] returns an
+existential context and function, together with their identities and exact
+local row. The proof must use that generated row consistently in `getLocal`,
+arity, target-local initialization and the checked write. `sourceCodeState`
+reads only the context's program; the constructor's `contextProgram` equation
+therefore connects its source state to the fixed one without identifying every
+context field.
+
+For entry, {name Fir.Wasm.Concrete.ConcreteRuntimeRel.moduleInitial}`moduleInitial`
+already relates the empty source runtime to initial concrete memory, declared
+globals and the module's closure tables. Lifting that result through concrete
+{name FirTalos.Concrete.initialStore}`initialStore` and its host, adding the
+clear failure channel and vacuous empty-environment relation, is the remaining
+fixture assembly. The family accepts genuinely related arbitrary entries; this
+closed goal must construct one, rather than ask a caller to supply it.
+
+## A separate choice for named source entry
+
+Starting instead with the {bpref "named-source-entry"}[source invocation]
+`initialState abiLiteralProgram main #[]` changes the question. Its nullary call
+adds a cache frame, and {bpref "nullary_cache_semantics"}[publication] records
+`main` with tagged 42 in the source globals. This literal body has no nullary
+call site, so {name Fir.Wasm.cachedDeclarationNames}`cachedDeclarationNames`
+is empty; its direct target export has no corresponding `main` cache slot or
+publication step.
+
+The {bpref "concrete-runtime-relation"}[full runtime relation] requires source
+cached globals to have initialized target counterparts. Consequently the
+body theorem cannot simply be extended through source staging with the same
+terminal-runtime postcondition. Choosing a matching entry/cache policy is a
+separate semantic design decision, not a premise of the body-entry goal above.
+The {bpref "machine_observation_projection"}[public source observation] omits
+cached globals, so agreement of observed returns would be a different claim.
+
+Beyond this body-entry fixture, the planned closed concrete instances remain
+future work. They develop the
 {ref "compiler-proof"}[selected-program argument] in three stages. First comes a captured UInt64 identity, then scalar control flow
 choosing between two inputs. Next comes an observable constructor allocation
 or UTF-8 literal result, followed by the selected stored-compression export.
