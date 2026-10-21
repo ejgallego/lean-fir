@@ -40,6 +40,7 @@ say that a call named {name}`Nat.add` adds its operands.
 
 # The checked Nat domain and response
 
+:::definition "nat-add-input-domain" (uses := "source-value-forms, source-runtime-model") (lean := "FirBlueprint.Targets.NatArgument, FirBlueprint.Targets.NatAddInputs") (autoDeps := false)
 For a runtime $`s`, {name FirBlueprint.Targets.NatArgument}`NatArgument` relates $`v` to $`n` when $`v` is a tagged payload with
 natural value $`n`, or a heap reference whose live cell contains {name Fir.LeanIR.Impure.HeapObject.natural}`.natural` $`n`.
 Heap liveness comes from the actual decoder's successful lookup. This is not
@@ -56,6 +57,17 @@ $$`\begin{aligned}
 &\qquad\land\ \exists v_x,v_y,\quad\mathit{req}.\mathrm{args}=[v_x,v_y]\\
 &\qquad\qquad\land\ \operatorname{NatArg}(s,v_x,x)\land \operatorname{NatArg}(s,v_y,y).
 \end{aligned}`
+
+:::
+
+:::definition "semantic-natural-response" (uses := "source-runtime-model, external_request_protocol") (lean := "FirTalos.Concrete.semanticNaturalExternalResponse") (autoDeps := false)
+For runtime $`s` and natural $`n`, evaluate the source literal helper
+`literal s (.nat n)` to a runtime/value pair. The canonical response
+$`N(s,n)` takes that pair's value, heap and next allocation location, and
+keeps the incoming world $`s.\mathsf{world}`. A response has no trace field;
+resumption records the event separately. This specifies the complete
+{name FirTalos.Concrete.semanticNaturalExternalResponse}`semanticNaturalExternalResponse`.
+:::
 
 Writing $`N(s,n)` for {name FirTalos.Concrete.semanticNaturalExternalResponse}`semanticNaturalExternalResponse` applied to $`s,n`, the response
 relation is

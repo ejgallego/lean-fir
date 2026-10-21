@@ -38,7 +38,16 @@ parts of this work. They do not yet close these full concrete examples.
 tag := "small-export-examples"
 %%%
 
-:::theorem "literal-export-example" (uses := "executable_evaluation") (lean := "FirTalos.Correctness.abiLiteralMain_exec_correct") (autoDeps := false)
+:::definition "symbolic-related-post" (parent := "contracts") (uses := "machine_observation_projection, abi-kinds-and-carriers") (lean := "FirTalos.Correctness.RelatedPost") (autoDeps := false)
+For a result ABI row, source observation, symbolic-handle-host store and Wasm
+result list, `RelatedPost` holds when there exists a target observation equal
+to `observeTarget` of that successful result/store, and `compareObservations`
+returns `.related source target`. This uses the symbolic runtime host and its
+observation decoder. It is distinct from source/source `ObservationRel` and
+from the linear-memory witness in `RefinedReturnPost`.
+:::
+
+:::theorem "literal-export-example" (uses := "executable_evaluation, symbolic-related-post") (lean := "FirTalos.Correctness.abiLiteralMain_exec_correct") (autoDeps := false)
 For every source external implementation, the fixed literal program evaluates
 to tagged 42 and its adapted `main` export terminates with the corresponding
 `RelatedPost` at result kind `.tobject`. The source starts in the theorem's
@@ -47,7 +56,7 @@ store with no arguments. This is a theorem about that concrete example, not a
 universal input theorem or a claim about the concrete heap refinement.
 :::
 
-:::theorem "case-export-example" (uses := "executable_evaluation, case_selection_policy") (lean := "FirTalos.Correctness.abiCaseMain_exec_correct") (autoDeps := false)
+:::theorem "case-export-example" (uses := "executable_evaluation, case_selection_policy, symbolic-related-post") (lean := "FirTalos.Correctness.abiCaseMain_exec_correct") (autoDeps := false)
 The source constructs `Bool.true`, selects its true alternative and returns
 tagged 1; the false alternative would return tagged 0. For every source
 external implementation, this fixed program evaluates to `abiCaseTrueValue`, and its adapted `main` export terminates with the matching

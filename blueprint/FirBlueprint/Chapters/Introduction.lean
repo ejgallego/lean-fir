@@ -74,14 +74,27 @@ the operative interfaces, research proposals and historical accounts.
 tag := "paper-program-scope"
 %%%
 
-:::definition "lcnf_phase_program" (autoDeps := false)
-A phase program is a declaration group indexed by Lean's base, mono or impure
-LCNF phase. Base and mono share a pure syntax index but have different phase
-invariants. {name Fir.LeanIR.Program}`Program` and {name Fir.LeanIR.WellFormedAt}`WellFormedAt` record the phase and its checked
-structural facts. This paper's executable machine concerns the final impure
-phase; earlier-phase semantics, including `toMono` and `toImpure`, require
-additional interfaces.
+:::definition "lcnf_phase_program" (lean := "Fir.LeanIR.Program") (autoDeps := false)
+A phase program is a record containing a finite array of declarations indexed
+by Lean's base, mono or impure LCNF phase. The declarations use that phase's
+purity index. Base and mono share a pure syntax index; the phase parameter
+keeps their program types distinct. The record itself carries no well-formedness
+or compiler-admissibility proof.
 :::
+
+:::definition "lcnf-phase-well-formedness" (uses := "lcnf_phase_program") (lean := "Fir.LeanIR.WellFormedAt") (autoDeps := false)
+For a program at a fixed phase, `WellFormedAt` has one constructor per phase.
+Base and mono require pairwise distinct declaration names. Impure requires
+those distinct names and `Program.ImpureHygienic`: every declaration passes
+the impure structural hygiene check. These are deliberately small structural
+invariants, not ownership, primitive correctness or compiler admissibility.
+:::
+
+This paper's executable machine concerns the final impure phase;
+earlier-phase semantics, including `toMono` and `toImpure`, require additional
+interfaces. A {name Fir.LeanIR.CheckedProgram}`CheckedProgram` packages the
+{bpref "lcnf_phase_program"}[program] and its
+{bpref "lcnf-phase-well-formedness"}[phase well-formedness proof].
 
 :::definition "lcnf_program_strata" (uses := "lcnf_phase_program") (autoDeps := false)
 Four domains must be distinguished: raw syntax; a phase program; a

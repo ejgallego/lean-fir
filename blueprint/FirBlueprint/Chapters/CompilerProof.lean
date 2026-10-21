@@ -85,8 +85,10 @@ Here $`H(p)` records supported-export and static compilation, adaptation and
 host-resolution evidence. The external, resource and entry contracts continue
 to define the allowed invocations in $`P_{\mathrm{success}}`. The general proof
 must derive compiler-owned admission and preserve the representation and heap
-facts internally. {bpref "validated-return"}[] provides checked local assembly
-for this argument, while {bpref "external-spec"}[] and
+facts internally. {bpref "successful-export-from-admission"}[] gives the
+existing conditional repackaging for an explicit specification;
+{bpref "validated-return"}[] is checked local assembly specialized to the
+draft external specification, while {bpref "external-spec"}[] and
 {bpref "admission-closure"}[] remain unfinished.
 
 The independent instance proof can guide those general constructions. When the
@@ -166,10 +168,13 @@ the states are related again. Once that lemma applies at every intermediate
 state, induction can carry the relation all the way to a return.
 
 Entry relation, step matching, finite composition and terminal extraction give
-the proof structure. The generic
-{name FirTalos.Correctness.FinitePath}`FinitePath` and
-{name FirTalos.Correctness.RankedObservedWeakSimulation}`RankedObservedWeakSimulation`
-interfaces parameterize paths and simulations by their transition systems.
+the proof structure. The {bpref "finite-transition-path"}[finite-path definition] is generic over
+its transition relation. The concrete
+{bpref "ranked-trace-simulation"}[ranked trace simulation] uses the
+{bpref "resumable-target-interface"}[abstract target interface] and
+{bpref "concrete-prefix-observation"}[prefix observation relation]. A
+structured Wasm machine supplies the particular target instance; it is not
+the definition of every abstract resumable target.
 The instances here are specifically the concrete Wasm relation, generated
 code, structured target machine and Talos adequacy. Reusing that structure
 with a changed input contract requires proving the affected instances; it does
@@ -177,7 +182,8 @@ not preserve their hypotheses automatically.
 
 ## 1. Establish the entry relation
 
-Supported compilation identifies the source entry, selected export, adapted
+The {bpref "supported-export-package"}[static supported-export package]
+identifies the source entry, selected export, adapted
 function, host environment and result kind. The entry data relate encoded
 parameters to the source environment and runtime, and the cache-alignment
 condition identifies the globals used by the compiled code. These facts give

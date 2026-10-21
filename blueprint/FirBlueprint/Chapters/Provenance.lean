@@ -26,6 +26,30 @@ identifies the published source census and design records used in that review.
 
 # Annotation, carrier and semantic evidence
 
+:::definition "abi-kinds-and-carriers" (lean := "Fir.Wasm.AbiKind, Fir.Wasm.AbiKind.valueType") (autoDeps := false)
+An ABI kind records a semantic calling class, separately from its physical
+Wasm value type. The kinds are object, tagged, tobject, erased, reuseToken,
+uint8, uint16, uint32, uint64, usize, float32 and float.
+`AbiKind.valueType` maps object/tagged/tobject/erased/reuseToken and the three
+small integer kinds to `i32`; uint64/usize to `i64`; float32 to `f32`; float
+to `f64`. Distinct kinds can therefore have the same carrier.
+:::
+
+:::definition "abi-kind-refinement" (uses := "abi-kinds-and-carriers") (lean := "Fir.Wasm.AbiKind.refines") (autoDeps := false)
+Write $`k\preceq r` for `AbiKind.refines k r = true`. It holds exactly when
+$`k=r`, or when $`r` is tobject and $`k` is object or tagged. This is the
+directional semantic refinement used by the proof contracts; the reverse
+object-family directions are not added by sharing an `i32` carrier.
+:::
+
+:::definition "abi-lean-compatibility" (uses := "abi-kinds-and-carriers, abi-kind-refinement") (lean := "Fir.Wasm.AbiKind.leanCompatible") (autoDeps := false)
+`AbiKind.leanCompatible k r` is true when $`k\preceq r` or both kinds lie
+in the family object/tagged/tobject. Thus ordinary compiler transfers accept
+that family's common carrier in both directions. Unrelated scalar/object
+classes remain incompatible even when their Wasm value types coincide.
+This check is not a semantic-shape proof for the current source value.
+:::
+
 Final LCNF's {name Lean.Compiler.LCNF.ImpureType.object}`object`,
 {name Lean.Compiler.LCNF.ImpureType.tagged}`tagged` and
 {name Lean.Compiler.LCNF.ImpureType.tobject}`tobject` annotations share an object-word
@@ -80,6 +104,24 @@ the stronger non-refining use obligation untouched.
 
 # Two pieces of evidence for the same precise row
 
+:::definition "semantic-value-at-abi" (uses := "source-value-forms, abi-kinds-and-carriers") (lean := "FirTalos.Concrete.SemanticValueAtAbi") (autoDeps := false)
+`SemanticValueAtAbi k v` classifies the source value alone. At object it
+requires a heap reference; at tagged a tagged payload; at tobject either
+object-reference form. Erased requires erased, reuseToken permits either
+empty or nonempty reuse tokens, each integer/floating scalar kind requires
+its matching source scalar constructor (floating bits retained), and usize
+requires a source USize value. It contains no concrete target address, lane, witness,
+liveness or future-execution premise.
+:::
+
+:::definition "semantic-binding-at-abi" (uses := "semantic-value-at-abi") (lean := "FirTalos.Concrete.SemanticBindingAtAbi") (autoDeps := false)
+Write $`E\models x:k` for `SemanticBindingAtAbi E x k`: for every value $`v`,
+if source lookup of $`x` in $`E` succeeds with $`v`, then
+`SemanticValueAtAbi k v`. This implication is vacuous when lookup fails; it
+does not assert the existence of a binding. Actual argument evaluation supplies
+that existence at a successful use.
+:::
+
 Consider an argument stored in a {name Fir.Wasm.AbiKind.tobject}`.tobject` local. Its physical row allows
 either tagged data or a heap reference. A call requiring
 {name Fir.Wasm.AbiKind.object}`.object`, or a heap-sensitive projection, needs to know which possibility
@@ -94,15 +136,11 @@ right kind without a truth proof could misclassify a tagged value; a truthful
 row that omits the required entry cannot justify this particular use.
 
 Let $`P` be the compiler-produced precise row and $`E` the current source
-environment. Write $`E\models x:k` when every value found at $`x` in $`E` has
-semantic ABI kind $`k`, as expressed by
-{name FirTalos.Concrete.SemanticBindingAtAbi}`SemanticBindingAtAbi`.
-Dynamic typing says that every selected kind is true of its binding:
-
-$$`\operatorname{Typed}(P,E)
- \quad\Longleftrightarrow\quad
- \forall x,k,\;P[x]=k\ \Longrightarrow\
- E\models x:k.`
+environment. The {bpref "precise-local-semantics"}[canonical row interpretation]
+$`\operatorname{Typed}(P,E)` says that every selected kind is true of its
+binding. Here $`P[x]=k` means `Fir.Wasm.findLocalKind? P x = some k`;
+row insertion below is `Fir.Wasm.insertLocal`. These operations replace/select
+bindings by the compiler's identifier lookup policy.
 
 For argument syntax $`\mathcal A`, physical kinds $`K` and required kinds $`R`,
 static coverage says that each non-refining variable occurrence has the kind
@@ -120,9 +158,18 @@ typing proof suffices. Otherwise coverage selects $`P[x]=r`, and dynamic typing
 turns that selection into the semantic fact the call needs. The two cases are
 expressed by the common use-site predicate
 
+:::definition "semantic-use-site" (uses := "semantic-binding-at-abi, abi-kind-refinement") (lean := "FirTalos.Concrete.SemanticBindingAtUseSite") (autoDeps := false)
+For current environment $`E`, variable $`x`, actual local kind $`k` and required
+use kind $`r`, `SemanticBindingAtUseSite E x k r` is exactly
+
 $$`\operatorname{Use}(E,x,k,r)
  \quad\Longleftrightarrow\quad k\preceq r\ \lor\
  E\models x:r.`
+
+The refinement disjunct requires no additional value-shape premise; otherwise
+the required semantic binding must be supplied. This predicate alone does not
+assert lookup existence, carrier compatibility or preservation by an analysis.
+:::
 
 The static condition is {name FirTalos.Concrete.NonRefiningArgumentsCoveredBy}`NonRefiningArgumentsCoveredBy`; return coverage
 makes the analogous selected-local claim. These interfaces describe the
@@ -195,18 +242,22 @@ variants retain the producer's precise kind while supporting a weaker use.
 They are reusable binding lemmas, not a proof that every producer supplies the
 fact needed by a new analysis.
 
-:::theorem "precise-result-publication" (parent := "compiler") (owner := "w6") (tags := "conditional") (lean := "FirTalos.Concrete.SemanticEnvAtLocalKinds.publishResult") (autoDeps := true)
+:::theorem "precise-result-publication" (parent := "compiler") (owner := "w6") (tags := "conditional") (lean := "FirTalos.Concrete.SemanticEnvAtLocalKinds.publishResult") (uses := "precise-local-semantics, semantic-value-at-abi") (autoDeps := false)
 If $`\operatorname{Typed}(P,E)` and a producer supplies a value $`v` of exact
 kind $`k`, binding it at $`x` preserves the precise row:
 
 $$`\operatorname{Typed}(\operatorname{insert}(P,x,k),
                         \operatorname{bind}(E,x,v))`.
 
-Both source binding and row insertion replace the same named binding. The
-physical-result and directional-refinement variants recover the semantic fact
-from an already proved result relation and expose weaker uses while retaining
-the exact producer kind.
+Both source binding and row insertion replace the same named binding.
 :::
+
+The physical-result variant recovers the semantic fact from an already proved
+result relation. The directional variants
+{name FirTalos.Concrete.SemanticEnvAtLocalKinds.publishResult_ofRefines}`publishResult_ofRefines`
+and
+{name FirTalos.Concrete.SemanticEnvAtLocalKinds.publishPhysicalResult_ofRefines}`publishPhysicalResult_ofRefines`
+expose weaker uses while retaining the exact producer kind.
 
 Remaining preservation work includes the precise information supplied by
 projections, rules for joining control-flow information, and transporting the

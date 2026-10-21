@@ -50,7 +50,48 @@ Open obligations
 
 # Successful returns and the selected instance
 
-:::definition "return-post" (parent := "contracts") (lean := "FirTalos.Concrete.RefinedReturnPost") (autoDeps := true)
+:::definition "supported-function-package" (parent := "contracts") (uses := "lcnf_phase_program, abi-kinds-and-carriers") (lean := "FirTalos.Concrete.ConcreteSupportedFunction") (autoDeps := false)
+Fix a final impure program, context/code, symbolic module/function, adapted
+module and resolved hosts. `ConcreteSupportedFunction` is static evidence:
+
+* the program is supported with unique names, the context selects that program,
+  and its local-kind row is exactly the selected function's binding row;
+* successful production lowering selects the indexed symbolic function and an
+  actual source declaration with this code body and the same function name;
+* a selected effective result ABI occurs in the symbolic result row and is
+  the declaration's effective result kind; local reads agree with numeric slots;
+* adaptation and host resolution succeed, import/host counts agree, and runtime
+  and external-call alignments hold;
+* an indexed nonimport target function is found, its body is the adapted
+  compiler core followed by the validation terminal suffix, and it has exactly
+  one result.
+
+The package contains these compiler/body equations and identities, not a
+future execution or a current-step admission law.
+:::
+
+:::definition "supported-export-package" (parent := "contracts") (uses := "supported-function-package") (lean := "FirTalos.Concrete.ConcreteSupportedExport") (autoDeps := false)
+For the same fixed compilation data and an export name,
+`ConcreteSupportedExport` extends the supported-function package with exactly
+one field: looking up that export in the adapted Wasm module returns the
+package's target function index. Its result ABI is the effective ABI retained
+by that function package, not an independently chosen classification.
+:::
+
+:::definition "concrete-export-termination" (parent := "contracts") (lean := "FirTalos.Concrete.ConcreteExportTerminatesWith") (autoDeps := false)
+Fix host environment, Wasm module, export name, initial store, physical argument
+list and postcondition on final stores/results. `ConcreteExportTerminatesWith`
+means that some function index is the module's lookup result for that export
+and satisfies `Wasm.TerminatesWith` from those data and that postcondition.
+
+Here Talos's `TerminatesWith` means there is a threshold $`N` such that every
+runner fuel at least $`N` produces a successful value list and store satisfying
+the postcondition. This definition selects a named executable function; it is
+not defined through structured small steps or `FinitePath`. A separate
+adequacy theorem connects a derived structured execution to this judgment.
+:::
+
+:::definition "return-post" (parent := "contracts") (lean := "FirTalos.Concrete.RefinedReturnPost") (autoDeps := true) (uses := "physical-value-relation, concrete-runtime-relation")
 A successful target return represents the exact source value at the specified
 ABI kind. One refinement witness relates the live heap, globals, world and
 ordered external trace, with no target runtime failure and the precise return
@@ -58,7 +99,7 @@ stack. The ABI is chosen by the export; existentially choosing a convenient
 kind would weaken the contract.
 :::
 
-:::definition "lcnf-entry-condition" (parent := "contracts") (lean := "FirBlueprint.Contracts.LCNFEntryCondition") (autoDeps := false)
+:::definition "lcnf-entry-condition" (parent := "contracts") (lean := "FirBlueprint.Contracts.LCNFEntryCondition") (autoDeps := false) (uses := "supported-export-package, concrete-state-relation, retained-reuse-facts")
 For a fixed supported export and source external implementation, the entry
 condition is the encoded parameter count together with the existing
 `ConcreteReuseCapacityCacheAbiFrame`. This relates the source environment and
@@ -72,7 +113,7 @@ body through `sourceCodeState`; a named-call entry needs its separate
 connecting argument.
 :::
 
-:::definition "successful-export-property" (parent := "contracts") (lean := "FirBlueprint.Contracts.P_success") (uses := "return-post, lcnf-entry-condition") (autoDeps := false)
+:::definition "successful-export-property" (parent := "contracts") (lean := "FirBlueprint.Contracts.P_success") (uses := "return-post, lcnf-entry-condition, supported-export-package, concrete-export-termination, executable_evaluation, finite-runtime, address-space") (autoDeps := false)
 For the supported program/package/export $`p,M,e` and its fixed result ABI
 $`A`, every related allowed invocation and successful finite source evaluation
 must yield actual target export termination with {bpref "return-post"}[] and
@@ -86,13 +127,24 @@ address-space and cache conditions, all entry data satisfying
 {bpref "lcnf-entry-condition"}[], and every successful source evaluation.
 It has no dependency on the draft `FirBlueprint.Targets.externalSpec`.
 
-The checked
-{name FirBlueprint.Contracts.P_success_of_currentStepAdmission}`P_success_of_currentStepAdmission`
-repackages {bpref "conditional-return"}[] from explicit uniform compiler
-current-step admission. It constructs no admission or preservation law.
+:::
+
+:::theorem "successful-export-from-admission" (parent := "execution") (uses := "successful-export-property, admission-interface") (lean := "FirBlueprint.Contracts.P_success_of_currentStepAdmission") (autoDeps := false)
+For any fixed supported export, actual external specification and implementation,
+uniform compiler current-step admission implies `P_success` for those data.
+The property's external, resource, cache and entry conditions remain universally
+quantified. This is the existing checked repackaging theorem; it constructs no
+admission or new preservation result.
+:::
+
+:::proof "successful-export-from-admission" (uses := "conditional-return")
+Introduce the property's conditions and successful evaluation, then apply the
+production conditional-return consumer with its admission, address, cache,
+arity and frame premises. The proof already exists in the contracts module.
+:::
+
 The fixed Stored instance and general compiler theorem remain open; those
 compiler-owned facts still need proof.
-:::
 
 ## First whole-program instance
 
@@ -157,14 +209,47 @@ heap/runtime witness. An unrelated target memory trap or ABI mismatch does not
 satisfy this contract merely because both executions stopped.
 :::
 
-:::definition "prefix-contract" (parent := "contracts") (lean := "FirTalos.Concrete.ConcreteFiniteTraceCorrect") (autoDeps := true)
-Every finite source execution prefix has a finite target path with matching
-world and ordered external observations. This definition alone does not
-constrain the terminal returned value. See {bpref "return-post"}[] for that
-additional requirement.
+:::definition "concrete-prefix-observation" (parent := "contracts") (uses := "refinement-witness, concrete-value-relation, source-runtime-model") (lean := "FirTalos.Concrete.SourcePrefixObservation, FirTalos.Concrete.ConcretePrefixObservation, FirTalos.Concrete.ConcretePrefixObservationRel") (autoDeps := false)
+A source prefix observation is its runtime world and ordered source event
+array; a concrete prefix observation is the concrete runtime's world and
+event array. `ConcretePrefixObservationRel` holds when there exists one
+refinement witness under which their worlds are equal and `ConcreteTraceRel`
+relates the concrete trace to the source trace. This observes no terminal
+return value or final heap separately.
 :::
 
-:::definition "admission-interface" (parent := "contracts") (lean := "FirTalos.Concrete.ConcreteStructuredCompilerCurrentStepAdmission") (autoDeps := true)
+:::definition "resumable-target-interface" (parent := "contracts") (lean := "FirTalos.Concrete.ConcreteResumableMachine") (autoDeps := false)
+A `ConcreteResumableMachine` supplies a state type, a binary step relation and
+a projection from each state to a concrete-host Wasm store. It is an abstract
+interface, with no built-in structured Wasm control or progress law. The
+structured machine is a particular implementation of this interface.
+:::
+
+:::definition "ranked-trace-simulation" (parent := "contracts") (uses := "resumable-target-interface, concrete-prefix-observation, executable_step_function, finite-transition-path") (lean := "FirTalos.Concrete.ConcreteRankedTraceSimulation") (autoDeps := false)
+Fix source external implementation $`\varepsilon` and an abstract resumable
+target. `ConcreteRankedTraceSimulation` supplies a source/target state relation,
+a natural-valued rank on source states, and two laws. Related states have
+related prefix observations. Every successful executable source inspection
+from related states has a finite target path to a related successor; if that
+path has length zero, the source rank strictly decreases. The target state
+is the abstract interface's state, not definitionally `StructuredWasmState`.
+:::
+
+:::definition "prefix-contract" (parent := "contracts") (uses := "ranked-trace-simulation") (lean := "FirTalos.Concrete.ConcreteFiniteTraceCorrect") (autoDeps := false)
+Fix the source implementation, an abstract resumable target $`T` and initial states
+$`\sigma_0,\tau_0`. `ConcreteFiniteTraceCorrect` is the existence of one
+ranked trace simulation relating those states:
+
+$$`\exists S:\operatorname{ConcreteRankedTraceSimulation}(\varepsilon,T),
+\quad S.\mathrm{relation}(\sigma_0,\tau_0).`
+:::
+
+Its {name FirTalos.Concrete.ConcreteRankedTraceSimulation.execSteps}`finite-prefix consequence`
+matches every finite successful source path with a finite target path and
+related world/ordered trace. The definition does not constrain the terminal
+returned value; {bpref "return-post"}[] adds that separate requirement.
+
+:::definition "admission-interface" (parent := "contracts") (lean := "FirTalos.Concrete.ConcreteStructuredCompilerCurrentStepAdmission") (autoDeps := true) (uses := "supported-function-package, executable_step_function")
 The step proof needs a semantic operation contract whenever validated source
 code advances. Current-step admission supplies the representation and operation
 facts together with the exact resource cost. Its uniform law covers every
@@ -221,7 +306,7 @@ decision. It checks the actual validation dispatcher through its private
 declarations. The clause and its realization are separate from the still-open
 global specification.
 
-:::definition "nat-add-contract" (parent := "contracts") (owner := "w6") (tags := "statement-review") (lean := "FirBlueprint.Targets.NatAddResponse") (autoDeps := true)
+:::definition "nat-add-contract" (parent := "contracts") (owner := "w6") (tags := "statement-review") (lean := "FirBlueprint.Targets.NatAddResponse") (autoDeps := true) (uses := "nat-add-input-domain, semantic-natural-response")
 A request named {name}`Nat.add` has exactly two arguments that decode to natural
 numbers in the incoming runtime. An argument may be a tagged payload or a live
 heap cell containing a natural. The response is exactly the existing semantic
@@ -236,7 +321,7 @@ The formal definition is complete; adopting this clause in the global
 {bpref "external-spec"}[] remains a specification-review decision.
 :::
 
-:::theorem "nat-add-realization" (parent := "execution") (owner := "w6") (lean := "FirBlueprint.Targets.validation_natAdd") (autoDeps := true)
+:::theorem "nat-add-realization" (parent := "execution") (owner := "w6") (lean := "FirBlueprint.Targets.validation_natAdd") (autoDeps := true) (uses := "nat-add-contract, nat-add-input-domain")
 For every request and runtime in the Nat-addition input domain, the actual
 validation external dispatcher succeeds and returns the exact specified
 response for the sum. The theorem includes the response-clause witness.
@@ -248,27 +333,36 @@ It proves neither compiler admission nor execution of the resident Wasm helper.
 
 # Compiler-derived facts
 
-:::definition "precise-local-semantics" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.SemanticEnvAtLocalKinds") (autoDeps := true)
+:::definition "precise-local-semantics" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.SemanticEnvAtLocalKinds") (uses := "semantic-binding-at-abi") (autoDeps := false)
+For local-kind row $`P` and source environment $`E`, write
+
+$$`\operatorname{Typed}(P,E)
+ \quad\Longleftrightarrow\quad
+ \forall x,k,\;P[x]=k\ \Longrightarrow\
+ E\models x:k.`
+
+Here $`P[x]=k` means `findLocalKind? P x = some k`, and the binding judgment
+constrains every successful source lookup without asserting existence.
 Every binding selected by a local-kind row has the promised source ABI shape.
 The predicate can describe the ordinary validator row or a more precise
 compiler-produced row. Its definition does not construct either row or prove
 that an analysis maintains it. See the {ref "provenance-design"}[provenance argument].
 :::
 
-:::definition "call-provenance-coverage" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.NonRefiningArgumentsCoveredBy") (autoDeps := true)
+:::definition "call-provenance-coverage" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.NonRefiningArgumentsCoveredBy") (autoDeps := true) (uses := "abi-kind-refinement")
 For each non-refining variable occurrence in the current argument/actual/expected
 ABI row, the precise local row contains the expected ABI. Membership in that
 exact argument row is required; unrelated locals impose no obligation here.
 This is static coverage, separate from the semantic truth of the row.
 :::
 
-:::definition "return-provenance-coverage" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredReturnUseSiteCoveredBy") (autoDeps := true)
+:::definition "return-provenance-coverage" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredReturnUseSiteCoveredBy") (autoDeps := true) (uses := "abi-kind-refinement")
 If the compiler-selected return ABI does not refine the expected result ABI,
 the precise row records that expected kind for the returned variable.
 Directional return edges require no extra provenance lookup.
 :::
 
-:::theorem "precise-call-entry" (parent := "compiler") (owner := "w6") (tags := "conditional") (lean := "FirTalos.Concrete.SemanticValuesAtAbi.semanticEnv_of_bindParams") (autoDeps := true)
+:::theorem "precise-call-entry" (parent := "compiler") (owner := "w6") (tags := "conditional") (lean := "FirTalos.Concrete.SemanticValuesAtAbi.semanticEnv_of_bindParams") (autoDeps := true) (uses := "semantic-value-at-abi, precise-local-semantics")
 Binding semantically typed argument values to equally many parameters produces
 the canonical parameter local row with its semantic interpretation. The actual
 successful {name Fir.LeanIR.Impure.bindParams}`bindParams` operation and argument typing are hypotheses. This
@@ -276,7 +370,7 @@ checks the entry mechanism; callers still have to establish their arguments'
 required shapes. It does not prove ordinary-step or join-flow preservation.
 :::
 
-:::theorem "nat-add-admission" (parent := "compiler") (owner := "w6") (tags := "conditional") (lean := "FirBlueprint.Targets.validation_natAdd_admission") (autoDeps := true)
+:::theorem "nat-add-admission" (parent := "compiler") (owner := "w6") (tags := "conditional") (lean := "FirBlueprint.Targets.validation_natAdd_admission") (autoDeps := true) (uses := "nat-add-input-domain")
 The checked Nat-addition response supplies production natural-result admission
 at the exact allocation cost of the sum. The existing call shape fixes the
 compiled arguments, declaration metadata, successful source call, and resulting
@@ -287,14 +381,24 @@ runtime/result equations to it. Constructing the retained inputs is
 {bpref "nat-add-site"}[]; this conditional theorem does not finish that task.
 :::
 
-:::theorem "supported-export" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteSupportedExport.exists_ofSupportedPipeline") (autoDeps := true)
-The supported compilation pipeline constructs a concrete supported export from
-its checked source and generated module. The closure-flow condition remains
-explicit. This establishes static export identity and alignment, not dynamic
-admission for all future states.
+:::proof "nat-add-admission" (uses := "nat-add-realization")
+Use the actual dispatcher's successful response to identify the call shape's
+response, then reconstruct the canonical natural response, result/runtime
+equalities and exact cost. Call-shape, domain and ABI alignment remain inputs.
 :::
 
-:::definition "rooted-execution-relation" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt") (uses := "concrete-value-relation, concrete-heap-relation") (autoDeps := false)
+:::theorem "supported-export" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteSupportedExport.exists_ofSupportedPipeline") (autoDeps := true) (uses := "supported-export-package")
+Assume successful `lowerSupported`, adaptation and host resolution; true
+`closureFlowSafeProgram`; lookup of the selected declaration with this code
+body; and successful public result classification. The theorem constructs a
+context, symbolic function and supported export, together with cache equality
+and equality of its retained source declaration to the selected declaration.
+The package retains its selected effective result ABI; the theorem does not
+identify that ABI with the public classification input. These are static
+pipeline facts, not compiler current-step admission.
+:::
+
+:::definition "rooted-execution-relation" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt") (uses := "concrete-value-relation, concrete-heap-relation, concrete-state-relation, structured-target-state, supported-function-package") (autoDeps := false)
 For a fixed source program, compiled package and source external implementation, write
 $`\FirRooted{A}{w}(\sigma,\tau)` for the rooted execution relation between
 source state $`\sigma` and target state $`\tau`. Its original export ABI $`A`
@@ -309,7 +413,7 @@ This is the relation explained in the
 {ref "w6-rooted-relation"}[observation and representation argument].
 :::
 
-:::theorem "rooted-entry" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteSupportedExport.rootedPreciseCodeGlobalRoot") (uses := "rooted-execution-relation") (autoDeps := true)
+:::theorem "rooted-entry" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteSupportedExport.rootedPreciseCodeGlobalRoot") (uses := "rooted-execution-relation, supported-export-package") (autoDeps := true)
 A supported export constructs its initial rooted, precise relation from cache
 alignment and the entry runtime invariant. It retains the export's selected
 result kind. The caller supplies neither a new simulation invariant nor a
@@ -331,17 +435,20 @@ listed in the Admission coverage chapter. A checked dispatcher does not prove
 that input for every validated state.
 :::
 
-:::theorem "direct-admission" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredValidatedCodeOutcome.admit_directCall_of_compiler") (autoDeps := true)
-A validated direct call yields zero-cost admission given its exact semantic
-argument row at the compiler-selected ABI. Compiler local identities and call
-site equations are derived. Non-directional object-family argument provenance
-remains an input; see {bpref "provenance-closure"}[].
+:::theorem "direct-admission" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredValidatedCodeOutcome.admit_directCall_of_compiler") (autoDeps := true) (uses := "semantic-binding-at-abi, abi-kind-refinement, executable_step_function")
+For a validated direct call to the selected noncached code declaration, a
+successful source step and the required semantic argument provenance yield
+zero-cost admission. The call form, declaration lookup/body and noncache
+category remain explicit. Compiler local identities and call-site equations
+are derived. Non-directional object-family argument provenance remains an
+input; see {bpref "provenance-closure"}[].
 :::
 
-:::theorem "return-admission" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredValidatedCodeOutcome.admit_return_of_compiler") (autoDeps := true)
-Return admission is derived at cost zero from the validated outcome and its
-use-site provenance. A genuinely non-directional object-family return still
-requires the precise producer origin.
+:::theorem "return-admission" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredValidatedCodeOutcome.admit_return_of_compiler") (autoDeps := true) (uses := "precise-local-semantics, return-provenance-coverage")
+Return admission is derived at cost zero from the validated return outcome,
+a semantically typed precise local row and static return coverage for the
+exact returned variable and expected kind. Neither the truthful row nor its
+required selected entry is supplied by validation alone.
 :::
 
 :::definition "lazy-miss-boundary" (parent := "compiler") (lean := "FirTalos.Concrete.ConcreteStructuredLazyMissBackendCoverageAt") (autoDeps := true)
@@ -367,7 +474,7 @@ This is audit row 6, including supported object-family cached results.
 
 # Constructing and publishing a fresh heap result
 
-:::theorem "construction-entry" (parent := "construction") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredLazyCallReadyFocus.enterRegion") (autoDeps := true)
+:::theorem "construction-entry" (parent := "construction") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredLazyCallReadyFocus.enterRegion") (autoDeps := true) (uses := "active-construction-state")
 Actual lazy-miss entry establishes an active construction region at the
 callee's entry cutoff. The original resource scope is retained throughout
 construction. This node records the region-entry result. Accepted W6
@@ -376,14 +483,14 @@ validated caller and generated continuation; that reviewed result is described
 in the heap/caller chapter. General intermediate-state admission remains open.
 :::
 
-:::theorem "construction-return" (parent := "construction") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredRegionCodeCore.advance_return") (autoDeps := true)
+:::theorem "construction-return" (parent := "construction") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredRegionCodeCore.advance_return") (autoDeps := true) (uses := "active-construction-state, fresh-yield-state")
 An active construction region, aligned locals, returned heap lookup and fresh
 root produce the exact source return, two target instructions, and a fresh
 yield relation. Root freshness remains a hypothesis; ABI representation and
 the execution path are derived.
 :::
 
-:::theorem "publication" (parent := "construction") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredFreshYieldCore.publishAtRoot") (uses := "rooted-execution-relation") (autoDeps := true)
+:::theorem "publication" (parent := "construction") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredFreshYieldCore.publishAtRoot") (uses := "rooted-execution-relation, fresh-yield-state, historical-entry-transports") (autoDeps := true)
 Fresh yield evidence and the saved caller/publication premises reconnect cache
 publication with the rooted global relation. This is an executable local
 consumer of construction evidence. The general heap-miss dispatcher does not
@@ -392,7 +499,7 @@ yet derive all of its inputs automatically.
 
 # What the current endpoints establish
 
-:::theorem "rooted-step-matching" (parent := "execution") (owner := "w6") (tags := "conditional") (lean := "FirTalos.Concrete.ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt.advance_of_step") (uses := "rooted-execution-relation, admission-interface, address-space") (autoDeps := false)
+:::theorem "rooted-step-matching" (parent := "execution") (owner := "w6") (tags := "conditional") (lean := "FirTalos.Concrete.ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt.advance_of_step") (uses := "rooted-execution-relation, admission-interface, address-space, structured-target-step, finite-transition-path") (autoDeps := false)
 Let $`M` be the fixed compiled package. Assume uniform current-step admission
 and the separate address-space law. A successful source step from related
 states has a finite target match:
@@ -410,7 +517,7 @@ validated evidence. This matches one step and preserves the root index; the
 {ref "w6-proof-mechanism"}[finite execution argument] explains its composition.
 :::
 
-:::theorem "rooted-steps" (parent := "execution") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteSupportedExport.rootedExecSteps_of_currentStepAdmission") (uses := "rooted-execution-relation") (autoDeps := true)
+:::theorem "rooted-steps" (parent := "execution") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteSupportedExport.rootedExecSteps_of_currentStepAdmission") (uses := "rooted-execution-relation, executable_evaluation, finite-transition-path") (autoDeps := true)
 Each finite successful source path from a related entry with cache alignment
 has a matching finite target path when uniform
 current-step admission and address-space safety are supplied. The
@@ -423,7 +530,7 @@ including the original export ABI, world and ordered trace, along the path.
 Induction on the finite source path concatenates the matching target segments.
 :::
 
-:::theorem "rooted-terminal-extraction" (parent := "execution") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt.terminalYield_of_control") (uses := "rooted-execution-relation, concrete-value-relation") (autoDeps := false)
+:::theorem "rooted-terminal-extraction" (parent := "execution") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt.terminalYield_of_control") (uses := "rooted-execution-relation, concrete-value-relation, physical-value-relation") (autoDeps := false)
 Suppose $`\FirRooted{A}{w}(\sigma,\tau)`, the source control has yielded $`v`,
 and its source frame stack is empty. The theorem extracts a target yield focus
 representing $`v` at the original ABI $`A`, under the same endpoint witness
@@ -435,7 +542,7 @@ labels and establishes executable return. No empty-target-stack premise is
 needed.
 :::
 
-:::theorem "conditional-return" (parent := "execution") (owner := "w6") (tags := "conditional") (lean := "FirTalos.Concrete.ConcreteSupportedExport.terminatesWith_of_rootedExecEvaluates") (autoDeps := true)
+:::theorem "conditional-return" (parent := "execution") (owner := "w6") (tags := "conditional") (lean := "FirTalos.Concrete.ConcreteSupportedExport.terminatesWith_of_rootedExecEvaluates") (autoDeps := true) (uses := "supported-export-package, lcnf-entry-condition, executable_evaluation, return-post, concrete-export-termination, admission-interface, address-space")
 A finite successful source evaluation yields an actual executable return of
 the selected compiled export. The represented result uses the export's original
 ABI and reproduces the source observation. The proof obtains the target path
@@ -451,10 +558,12 @@ extraction identifies the result at the root ABI, and structured-return
 adequacy turns the target path and supported frames into executable return.
 :::
 
-:::theorem "conditional-fault" (parent := "execution") (owner := "w6") (tags := "conditional") (lean := "FirTalos.Concrete.ConcreteSupportedExport.faultCorrectOfSimulation") (autoDeps := true)
+:::theorem "conditional-fault" (parent := "execution") (owner := "w6") (tags := "conditional") (lean := "FirTalos.Concrete.ConcreteSupportedExport.faultCorrectOfSimulation") (autoDeps := true) (uses := "supported-export-package, fault-post, executable_evaluation")
 A syntax-directed concrete fault simulation gives source evaluation to the
 specified fault and an executable target trap satisfying the refined fault
-postcondition. The simulation certificate is supplied. Constructing it for
+postcondition. The supported-export package, simulation certificate and equality of encoded
+parameter count to the target function's parameter count are supplied. The
+caller operand tail is retained. Constructing the certificate for
 general supported faulting executions is {bpref "fault-closure"}[].
 :::
 
@@ -523,13 +632,18 @@ needed by each rule. Ordinary validator-local typing is already a projection
 of the live relation; do not count it as the missing stronger analysis invariant.
 :::
 
-:::theorem "direct-let-closure" (parent := "frontier") (owner := "w6") (tags := "open, statement-review")
+:::theorem "direct-let-closure" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "reuse-budgeted-direct, direct-let-allocation-cost")
 At a guarded, validated direct-let step, derive {name FirTalos.Concrete.ReuseBudgetedDirectSupported}`ReuseBudgetedDirectSupported`
 and the exact {name FirTalos.Concrete.directLetAllocationCost}`directLetAllocationCost` from the compiler facts and the
 internally maintained producer/reuse evidence. Projection and unbox alignment,
 and reuse provenance, must be derived rather than assumed from Boolean
 validation. Address-space headroom remains a separate execution condition.
-This is the proposed closure of audit row 2; its exact signature needs review.
+This is the proposed closure of audit row 2 for its intended existing direct
+family; its exact signature needs review. Accepted reset and partial-application
+creation are absent from that central family. Their local operation proofs
+do not construct current-step admission: a wider closure needs an explicit
+admission/preservation route or a reviewed extension of the maintained relation
+and constructor family.
 :::
 :::proof "direct-let-closure"
 Use {name FirTalos.Concrete.ConcreteStructuredValidationFocus.let_eq}`ConcreteStructuredValidationFocus.let_eq` and
@@ -690,8 +804,11 @@ branches. Precise statements and maintained-relation design remain work.
 :::
 
 :::theorem "validated-return" (parent := "execution") (owner := "w6") (tags := "statement-review") (priority := "high") (uses := "successful-export-property") (lean := "FirBlueprint.Targets.return_of_validation") (autoDeps := true)
-The general target for {bpref "successful-export-property"}[], with compiler admission supplied internally by
-{bpref "admission-closure"}[]. This has a checked composition proof and incomplete
+This is the draft `Targets.externalSpec` specialization of the observation-facing
+conclusion of {bpref "successful-export-property"}[], with compiler admission
+supplied internally by {bpref "admission-closure"}[]. Its actual declaration
+fixes that admitted specification; it is not uniform over an arbitrary
+`actualExternalSpec`. This has a checked composition proof and incomplete
 dependencies. It retains primitive external semantics, finite-runtime safety,
 address-space safety, cache alignment, arity and the entry runtime relation.
 Its observation-facing conclusion preserves the source observation and the

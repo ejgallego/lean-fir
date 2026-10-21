@@ -77,7 +77,7 @@ construct. Resource conditions are listed separately.
   * 2
   * Direct let
   * {bpref "direct-let-closure"}[]
-  * Open producer/reuse evidence; exact {name FirTalos.Concrete.directLetAllocationCost}`directLetAllocationCost`, with address headroom.
+  * Open producer/reuse evidence for {bpref "reuse-budgeted-direct"}[]; exact {bpref "direct-let-allocation-cost"}[cost], with address headroom. Reset and partial-application creation have no current central constructor here.
 *
   * 3
   * Pure external
@@ -185,15 +185,30 @@ conditions, not requests to prove unbounded executions safe.
 
 # Direct-let subfamilies and source schemas
 
+:::definition "reuse-budgeted-direct" (uses := "lcnf_phase_program") (lean := "FirTalos.Concrete.ReuseBudgetedDirectSupported") (autoDeps := false)
+Fix a compilation context, reuse-capacity fact row and impure let declaration.
+`ReuseBudgetedDirectSupported` is exactly the disjunction of
+`ReuseConstructorBoxSupported` at that context/fact row and the two context-indexed
+literal families `NaturalLiteralSupported` and `StringLiteralSupported`.
+The first branch combines facts-indexed reuse, aliases, immediate literals,
+read-only projection/sharing/unbox operations, nonempty constructors and
+supported scalar boxing. The latter branches add representation-polymorphic
+Nat and allocating UTF-8 String literals. Membership retains each subfamily's
+compiler/result/representation conditions; it is not just a syntactic tag test.
+:::
+
 Row 2 is a family, not a single heap operation. {name FirTalos.Concrete.BudgetedDirectSupported}`BudgetedDirectSupported`
 combines aliases, immediate integer/{name USize}`USize` literals, arbitrary Nat literals,
 object/{name USize}`USize`/packed projections, supported integer boxing/unboxing, sharing,
 UTF-8 String literals and nonempty constructors.
 {name FirTalos.Concrete.OwnershipBudgetedDirectSupported}`OwnershipBudgetedDirectSupported` adds successful reset under the immutable
-descriptor agreement. {name FirTalos.Concrete.ReuseBudgetedDirectSupported}`ReuseBudgetedDirectSupported` is the facts-indexed
-extension admitting retained/fresh reuse with its constructor/box/read-only
-families. These are checked predicates consumed by structural theorems; their
-existence does not prove that every validated declaration satisfies them.
+descriptor agreement. The central `directLet` constructor instead consumes
+{bpref "reuse-budgeted-direct"}[`ReuseBudgetedDirectSupported`], the separate
+facts-indexed reuse/constructor/box/read-only family with Nat/String literals.
+It does not include `ResetSupported`, and it is not an extension of the
+reset-containing ownership family. These checked predicates are consumed by
+local structural theorems; their existence does not admit every validated
+source form to the central current-step relation.
 
 :::table +header
 *
@@ -243,18 +258,24 @@ existence does not prove that every validated declaration satisfies them.
 *
   * {name Fir.Wasm.RuntimeOp.reset}`reset`
   * Tagged, persistent/nonunique and unique-constructor branches are derived from the source step; frontier/witness/descriptors transport under ownership agreement.
-  * Preserve the resulting retained-token origin and capacity. Recursive closure release uses the immutable capture descriptors.
+  * Preserve retained-token origin/capacity and immutable capture descriptors. This local ownership theorem is not a central `directLet` admission route: the current family excludes reset.
 *
   * {name Fir.Wasm.RuntimeOp.reuse}`reuse`
   * Facts and fitting extent derive empty/fresh/in-place branch, compiled arguments, descriptor transport, result write and exact budget remainder.
   * Compiler-wide capacity/ordinaryness and retained empty-layout result provenance remain at `FIR-BUG-wasm-none-reuse-retained-token-ordinary` and `FIR-BUG-wasm-none-reuse-retained-result-kind`.
 :::
 
+:::definition "direct-let-allocation-cost" (uses := "lcnf_phase_program") (lean := "FirTalos.Concrete.directLetAllocationCost") (autoDeps := false)
 The source cost $`C(d)=\operatorname{directLetAllocationCost}(d)` is selected
-from the declaration $`d`: constructor layout extent, representation-sensitive
-fresh reuse reservation, Nat representation extent, aligned UTF-8 String
-extent, one-slot integer-box reservation, or zero for the other forms. With
-current remaining budget $`B`, admission derives $`C(d)` and the resource law
+from the declaration's value form. A constructor uses its constructor layout's
+allocation bytes; reuse uses `constructorAllocationBytes`; a Nat literal uses
+`naturalAllocationBytes`; a String literal uses the eight-byte alignment of
+header bytes plus its UTF-8 byte length; boxing uses `boxScalarAllocationBytes`.
+Every other form has cost zero. These are logical reservations, rather than
+an assertion that every branch physically consumes the full amount.
+:::
+
+With current remaining budget $`B`, admission derives $`C(d)` and the resource law
 supplies $`C(d)\le B`; the successor receives $`B-C(d)`. Retained in-place
 reuse or immediate boxing can leave some physical reservation unused while
 respecting that logical bound. This is a resource accounting rule for the
@@ -297,9 +318,9 @@ making each tested instruction sequence a separate mathematical task.
   * Production residual validation derives the site, numeric target, parameter/result rows, local identities and zero-cost entry. Effective noncached results directionally refine the source let result.
   * Non-refining {name Fir.Wasm.AbiKind.tobject}`tobject` argument ingress still needs the precise semantic row. The nullary-cache result compatibility exception is a separate policy.
 *
-  * {name Fir.Wasm.RuntimeOp.partialApply}`partialApply`, {name Fir.Wasm.RuntimeOp.closureMatches}`closureMatches`, {name Fir.Wasm.RuntimeOp.closureProj}`closureProj`, generated closure dispatch; row 5 and direct producers
+  * {name Fir.Wasm.RuntimeOp.partialApply}`partialApply`, {name Fir.Wasm.RuntimeOp.closureMatches}`closureMatches`, {name Fir.Wasm.RuntimeOp.closureProj}`closureProj`, generated closure dispatch; saturated closure-call row 5 and separate creation proofs
   * Allocation retains module-derived descriptors; the candidate fold skips nonmatches, projects typed captures and either underapplies or executes a direct defined call. Host callbacks do not execute the target.
-  * Closed-ingress target membership, precise captured kinds and finite capture retention; the tagged partial-result gap is `FIR-BUG-wasm-none-partial-apply-tagged-result`.
+  * Row 5 handles saturated `.fvar` invocation, not `.pap` creation. Partial application is accepted by lowering but absent from the current central constructors. Creation needs its own admission/preservation route, alongside target membership, precise captures and finite retention; the tagged partial-result gap remains `FIR-BUG-wasm-none-partial-apply-tagged-result`.
 *
   * {name Fir.Wasm.RuntimeOp.cacheSet}`cacheSet`; rows 6–7
   * Typed globals and recursive graph persistence cover represented nonheap and constructor/closure/box/Nat/String graphs. Compiler-derived hit/miss controls, declaration bodies, publication writes/reload and destination binding compose.

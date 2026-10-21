@@ -136,14 +136,19 @@ Together with soundness this would validate the dispatcher against the rules;
 it would not establish compiler adequacy or the safety of a trusted helper.
 :::
 
-:::theorem "core_relation_functionality_obligation" (uses := "core_relation_soundness_obligation, core_relation_completeness_obligation") (tags := "proposal, open") (autoDeps := false)
+:::theorem "core_relation_functionality_obligation" (uses := "proposed_core_relation") (tags := "proposal, open") (autoDeps := false)
 For a state in the same helper/state domain as the correspondence results,
 two core derivations have the same classification.
 Determinism of the public machine judgment additionally requires functional
 external outcomes; it is not a consequence of core functionality alone.
 :::
+:::proof "core_relation_functionality_obligation" (uses := "core_relation_completeness_obligation")
+The proposed-to-executable direction would identify both classifications with
+the same deterministic core result on the declared domain. This is a proof
+plan, not an established functionality theorem.
+:::
 
-:::theorem "step_relation_graph_adapter" (uses := "proposed_machine_relation, core_step_graph_relation, core_relation_soundness_obligation, core_relation_completeness_obligation") (tags := "proposal, open") (autoDeps := false)
+:::theorem "step_relation_graph_adapter" (uses := "proposed_machine_relation, core_step_graph_relation, finite_machine_steps") (tags := "proposal, open") (autoDeps := false)
 When the successful response fragment of $`\mathcal X` agrees with an
 external specification $`\mathcal E`, and on that same helper/state
 domain, the proposed public successor
@@ -152,15 +157,30 @@ the same count for paths whose intermediate states stay in that domain; a
 preservation theorem can supply this condition. This adapter concerns successor fragments; terminal failure
 is handled by the separate public outcome interface.
 :::
+:::proof "step_relation_graph_adapter" (uses := "core_relation_soundness_obligation, core_relation_completeness_obligation")
+Use both core-correspondence directions on the same domain, then lift the
+successor comparison along paths that remain in that domain. These
+correspondence and preservation obligations remain open.
+:::
 
-:::theorem "executable_relation_adapter" (uses := "proposed_machine_relation, proposed_external_outcome, execute_step_soundness, exec_steps_soundness") (tags := "proposal, open") (autoDeps := false)
-An implementation whose responses and failures both satisfy $`\mathcal X`
-implements each public relational inspection on that same helper/state
-domain. Its executable prefixes whose intermediate states remain in the domain
+:::theorem "executable_relation_adapter" (uses := "proposed_machine_relation, proposed_external_outcome, proposed_relational_execution, executable_step_function, executable_evaluation") (tags := "proposal, open") (autoDeps := false)
+Assume executable-core classifications imply the proposed independent core
+judgments on the declared helper/state domain. An implementation whose
+responses and failures both satisfy $`\mathcal X` then implements each public
+relational inspection on that domain. Its executable prefixes whose intermediate states remain in the domain
 transport at the same length. Under the same condition, including the terminal
 inspected state, `ExecEvaluates` transports to finite relational evaluation. Existing success-only `Implements` remains sufficient
 for the established successor theorem, but is insufficient for this statement
 about failed calls.
+:::
+:::proof "executable_relation_adapter" (uses := "core_relation_soundness_obligation")
+The independent-core correspondence is essential, including terminal
+classifications. Split the executable inspection by core classification, use
+the correspondence and the chosen response/failure's conformance, then lift
+by induction over prefixes that remain in the domain. The existing
+{bpref "execute_step_soundness"}[one-step] and
+{bpref "exec_steps_soundness"}[prefix] results reach only the current
+core-induced relation; they do not supply the independent/failure adapter.
 :::
 
 :::theorem "wasm_adequacy_obligation" (uses := "proposed_relational_execution, compiler_adequacy_boundary, w6_source_runtime_bridge") (tags := "proposal, open") (autoDeps := false)
@@ -186,7 +206,7 @@ A compiler-facing admissibility package must state declaration identity and
 arity, join hygiene, normalized case tables, value/runtime compatibility,
 ownership validity, program-scoped globals and response admissibility. Each
 field needs evidence from the compiler checkpoint or a validator. Structural
-`WellFormedAt` alone is not this entire semantic package. Pass proofs must not
+{name Fir.LeanIR.WellFormedAt}`WellFormedAt` alone is not this entire semantic package. Pass proofs must not
 silently strengthen its meaning to make a local argument work.
 :::
 
@@ -276,7 +296,10 @@ and location-renaming examples motivate reflexivity, inverse/composition and
 external-step transport, but any claimed law needs a named theorem and its
 scope. The observable roots come from returned values and event arguments or
 results; fault diagnostics contribute no heap roots. Decide explicitly which
-reference-count and ownership metadata remains observable.
+reference-count and ownership metadata remains observable. The current
+`ObservationRel` already preserves reference count, liveness and persistence;
+a different policy requires a separately reviewed interface, not a local
+weakening of that relation.
 :::
 
 :::definition "card_join_environment_discipline" (uses := "join_point_execution, lcnf_program_strata") (autoDeps := false)

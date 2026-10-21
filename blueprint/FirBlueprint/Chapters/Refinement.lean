@@ -44,14 +44,60 @@ proof. This is the contracted execution boundary; connecting it to a module
 with resident implementations and to released bytes will require further
 proofs.
 
+:::definition "structured-target-state" (lean := "FirTalos.Correctness.StructuredWasmControl, FirTalos.Correctness.StructuredWasmFrame, FirTalos.Correctness.StructuredWasmState") (autoDeps := false)
+A structured target state contains a Talos store, control and a frame stack,
+parameterized by the store's host-state type. Control is running (locals and
+remaining program), breaking (branch depth and locals), returning (value
+stack), or halted (value stack). A label frame saves result arity, lower
+operand stack and continuation; a loop frame also saves parameter arity and
+body; a call frame saves result arity, caller operand remainder, caller locals
+and continuation. These are the exact record fields and control/frame forms
+of the structured machine.
+:::
+
+:::definition "finite-transition-path" (lean := "FirTalos.Correctness.FinitePath") (autoDeps := false)
+For any state type and binary transition relation, `FinitePath step n a b`
+is a path of exactly $`n` transitions. Its constructors are the zero-length
+identity at any state and one head transition followed by a path of length
+$`n`, giving length $`n+1`. This definition is generic; neither Wasm control
+nor a simulation invariant is built into it.
+:::
+
+:::definition "structured-target-step" (uses := "structured-target-state") (lean := "FirTalos.Correctness.StructuredWasmStep") (autoDeps := false)
+Fix a Wasm module and host environment. `StructuredWasmStep` is the relation
+on structured states with the following constructor families:
+
+* Atomic instructions and imported calls advance when a terminating Talos
+  `execOne` judgment returns `Fallthrough`, using its new store and locals.
+* A resolved internal call enters its function with parameter-derived locals
+  and saves the caller's locals, operand remainder and continuation.
+* Blocks and loops enter their bodies with a frame saving the lower stack;
+  conditionals pop an `i32` condition and select the zero/nonzero body.
+* Empty-body fallthrough exits a label/loop or returns through a call frame,
+  keeping the requested result prefix above the saved lower stack.
+* A branch starts depth-indexed unwinding. Crossing a label or loop decrements
+  a positive depth; depth zero exits a label or restarts a loop with its
+  parameter prefix, retaining that loop frame.
+* A return starts with the current value stack, drops intervening label/loop
+  frames, then restores a call's locals and continuation with its result
+  prefix. Empty-frame fallthrough or return exposes a halted value stack.
+
+Other arbitrary configurations need not have a successor. The relation
+reifies the emitted control subset; it does not assert progress or validity
+for arbitrary Wasm.
+:::
+
 Write $`\tau` for a target state and $`S` for its store. The store contains
 concrete memory, while target locals and the operand stack contain physical
 Wasm values. Target frames record how execution returns through calls, blocks
 and loops. The structured target machine exposes this control flow and uses
 Talos to execute the individual instructions and imported calls. Its finite
 paths are written $`\tau\FirTargetSteps{M}{m}\tau'`, with $`m` target
-steps. They are defined by
-{name FirTalos.Correctness.StructuredWasmStep}`StructuredWasmStep`.
+steps: the {bpref "finite-transition-path"}[exact finite path] of
+{bpref "structured-target-step"}[`StructuredWasmStep`]. The
+{bpref "concrete-export-termination"}[named export termination predicate]
+instead uses Talos's fuel-free termination judgment; adequacy connects these
+levels.
 
 A compiler proof must allow different step counts. The source can finish a
 binding in one step while the target needs several instructions to obtain and
@@ -84,7 +130,10 @@ Suppose a source variable refers to an Array at heap location $`\ell`. Its
 compiled local contains a Wasm word $`q`, and the Array occupies a concrete
 memory region beginning at byte address $`a`. Correctness must explain how
 $`q` and that memory represent the source Array. A refinement witness $`w`
-records this correspondence for source values and live heap objects. At a
+records this correspondence for source values and live heap objects.
+The {bpref "concrete-value-relation"}[model lane relation] and its
+{bpref "physical-value-relation"}[lift to Talos Wasm values] have distinct
+domains; $`q` here is a physical Wasm value. At a
 related state, it also relates the global cache, the state of external
 operations and their ordered trace.
 
@@ -164,7 +213,7 @@ current conditional theorem it is
 {name FirTalos.Correctness.sourceCodeState}`sourceCodeState context r₀ E₀ code`:
 the selected code body with the supplied environment and runtime, and empty
 joins and frames. Connecting a named
-{bpref "fuel_runner_accounting"}[`initialState` invocation] to this code-body
+{bpref "named-source-entry"}[`initialState` invocation] to this code-body
 entry requires its own entry argument. Write
 $`\sigma_0\Downarrow_{\varepsilon}(o,v)` when its finite source evaluation has
 observation $`o` and returned value $`v`. This abbreviates
@@ -215,8 +264,9 @@ obligations. Static validator acceptance supplies syntactic facts and does not
 alone establish those semantic properties.
 
 In Lean, $`A` is `spec.sourceResultKind`. The related-entry condition is
-{name FirTalos.Concrete.ConcreteReuseCapacityCacheAbiFrame}`ConcreteReuseCapacityCacheAbiFrame`;
-the target return predicate is
+{name FirTalos.Concrete.ConcreteReuseCapacityCacheAbiFrame}`ConcreteReuseCapacityCacheAbiFrame`,
+the frame component of {bpref "lcnf-entry-condition"}[], whose other component
+is parameter count. The target return predicate is
 {name FirTalos.Concrete.ConcreteExportTerminatesWith}`ConcreteExportTerminatesWith`
 with {bpref "return-post"}[] and an empty operand tail. Its module and host
 arguments are `adaptedModule.wasmModule` and `hosts.env`. The retained

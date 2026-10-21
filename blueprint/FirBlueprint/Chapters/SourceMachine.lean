@@ -59,7 +59,35 @@ world and event trace. A call can install new local bindings without replacing
 this runtime; the caller later resumes with the runtime reached by the callee.
 The following notation lets each rule state which parts change.
 
-:::definition "machine_semantic_domains" (autoDeps := false)
+:::definition "source-value-forms" (lean := "Fir.LeanIR.Impure.ObjectRef, Fir.LeanIR.Impure.ScalarValue, Fir.LeanIR.Impure.Value") (autoDeps := false)
+A source object reference is either a tagged `UInt64` payload or a natural-number
+heap location. A scalar is a `UInt8`, `UInt16`, `UInt32` or `UInt64`, or the exact
+32-bit or 64-bit pattern of a floating-point value. A source value is one of:
+an object reference, a 64-bit USize value, a scalar, erased, or a reuse token
+containing an optional heap location. These are the constructors of
+{name Fir.LeanIR.Impure.ObjectRef}`ObjectRef`,
+{name Fir.LeanIR.Impure.ScalarValue}`ScalarValue` and
+{name Fir.LeanIR.Impure.Value}`Value`. A source tagged value is not yet a
+physical Wasm encoding, and a reuse token is not an object reference.
+:::
+
+:::definition "source-runtime-model" (uses := "source-value-forms") (lean := "Fir.LeanIR.Impure.ConstructorObject, Fir.LeanIR.Impure.ScalarField, Fir.LeanIR.Impure.HeapObject, Fir.LeanIR.Impure.HeapCell, Fir.LeanIR.Impure.ExternalEvent, Fir.LeanIR.Impure.RuntimeState") (autoDeps := false)
+A constructor object has a natural-number tag, object-value and USize arrays,
+and a list of scalar fields; each scalar field records width, byte offset and
+scalar value. A heap object is a constructor, closure (declaration name, arity
+and captured values), typed box, String, natural, integer, byte array, Array
+(elements and capacity), or opaque type name. A heap cell adds a reference
+count, persistence flag and liveness flag, defaulting to one, false and true.
+
+A heap is a list of location/cell pairs; globals and local environments are
+name/value and free-variable/value lists. An external event records a name,
+argument array and result. A runtime contains heap, next location, globals,
+natural-number world and ordered event array. Its default has empty collections
+and zero cursor/world. These records do not themselves enforce heap uniqueness,
+Array capacity bounds or cursor validity; those are separate invariants.
+:::
+
+:::definition "machine_semantic_domains" (uses := "source-value-forms, source-runtime-model") (autoDeps := false)
 Let $`p` be a final impure program, $`r` a source runtime, $`E` a local
 environment, $`J` the active join declarations and $`F_s` the source frame
 stack. The environment maps free-variable identifiers to source values; it is
@@ -142,7 +170,7 @@ Mutation and ownership instructions then continue, while return yields a
 value and unreachable faults. These forms are described below at their
 execution rules, rather than treated as implicit metalevel function calls.
 
-:::definition "machine_control_modes" (uses := "machine_semantic_domains") (lean := "Fir.LeanIR.Impure.Control") (autoDeps := false)
+:::definition "machine_control_modes" (uses := "source-value-forms") (lean := "Fir.LeanIR.Impure.Control") (autoDeps := false)
 Control $`\gamma` records the action being performed:
 
 $$`\begin{aligned}
@@ -169,7 +197,7 @@ A cache frame asks the runtime to publish a returned nullary value as a global.
 These are the three constructors of {name Fir.LeanIR.Impure.Frame}`Frame`.
 :::
 
-:::definition "machine_configuration_tuple" (uses := "machine_control_modes, machine_frame_forms") (lean := "Fir.LeanIR.Impure.MachineState") (autoDeps := false)
+:::definition "machine_configuration_tuple" (uses := "machine_control_modes, machine_frame_forms, source-runtime-model, lcnf_phase_program") (lean := "Fir.LeanIR.Impure.MachineState") (autoDeps := false)
 A machine state is the tuple
 
 $$`\sigma=\langle p,\gamma,E,J,F_s,r\rangle.`
@@ -321,14 +349,15 @@ The outer branches classify local advancement and termination. In the
 relational middle branch, $`\mathcal E` admits a response; in the executable
 middle branch, $`\varepsilon` supplies one or fails.
 
-:::definition "let_action_classification" (uses := "machine_semantic_domains") (autoDeps := false)
-On success, for a let declaration $`d`, {name Fir.LeanIR.Impure.evalLetValue}`evalLetValue` returns either an immediate value,
-a named invocation or a value invocation, together with the updated runtime.
-Literal evaluation and partial application may allocate.
-These updates belong to let-value evaluation; closure consumption occurs
-later, before named-declaration entry.
+On success, for a let declaration $`d`, {name Fir.LeanIR.Impure.evalLetValue}`evalLetValue` returns an action together with the updated runtime.
+Literal evaluation and partial application may allocate. These updates belong
+to let-value evaluation; closure consumption occurs later, before
+named-declaration entry.
 
-The three choices are represented by {name Fir.LeanIR.Impure.LetAction}`LetAction`.
+:::definition "let_action_classification" (uses := "source-value-forms") (lean := "Fir.LeanIR.Impure.LetAction") (autoDeps := false)
+A let action is an immediate source value, a named invocation with argument
+values, or a value invocation with argument values. These are the three
+constructors of {name Fir.LeanIR.Impure.LetAction}`LetAction`:
 
 $$`a ::= \mathsf{value}(v)
 \mid\mathsf{invokeName}(f,\bar v)

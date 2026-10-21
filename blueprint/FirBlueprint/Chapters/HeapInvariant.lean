@@ -50,7 +50,7 @@ layer; the concrete theorem must account for the memory representation itself.
 The frozen concrete target is `wasm32-lean64`: addresses and object-like function
 lanes are `i32`, while semantic {name USize}`USize` is `i64`. The source capture uses Lean's
 64-bit data model. Changing its word semantics requires a different source
-capture. Each constructor object or {name USize}`USize` slot occupies eight bytes; an
+capture. Each constructor object-field slot or {name USize}`USize` slot occupies eight bytes; an
 object word uses the low four bytes with zero upper bytes. Packed scalars start
 after those slots. For object count $`o`, {name USize}`USize` count $`u` and source byte
 offset $`b`, the scalar byte coordinate is
@@ -71,8 +71,23 @@ tags can have persistent heap representations: their semantic value is still
 tagged, and ownership must preserve tagged behavior. Pointer shape and source
 heap provenance are therefore distinct.
 
-:::definition "concrete-value-relation" (parent := "contracts") (owner := "w6") (lean := "Fir.Wasm.Concrete.ValueRel") (autoDeps := true)
-For witness $`w`, ABI kind $`k`, physical Wasm value $`q` and source value $`v`,
+:::definition "refinement-witness" (parent := "contracts") (owner := "w6") (uses := "source-value-forms") (lean := "Fir.Wasm.Concrete.RefinementWitness, Fir.Wasm.Concrete.RefinementWitness.WellFormed") (autoDeps := false)
+A refinement witness $`w` records a source-location/address map, promoted-tag
+representations, address-indexed allocation descriptors, and the module's
+closure dispatch and capture-descriptor tables. These are proof data, not
+extra fields in the source heap or concrete memory.
+
+`WellFormed w` requires lookup-mapped locations and all recorded promoted
+tags to denote heap addresses. Location lookup is injective; one recorded
+promoted address cannot represent two different payloads; lookup-mapped
+location addresses and all recorded promoted addresses are disjoint. The
+promoted fields use list membership, rather than lookup: they do not require
+one payload to have a unique address. Descriptor layout/readability and runtime
+bounds belong to the heap relation, not to witness well-formedness alone.
+:::
+
+:::definition "concrete-value-relation" (parent := "contracts") (owner := "w6") (lean := "Fir.Wasm.Concrete.ValueRel") (uses := "refinement-witness, abi-kinds-and-carriers, source-value-forms") (autoDeps := false)
+For witness $`w`, ABI kind $`k`, model lane value $`q` and source value $`v`,
 $`V_w(k,q,v)` denotes the existing {name Fir.Wasm.Concrete.ValueRel}`ValueRel`. It fixes both representation and
 semantic shape at the selected kind. Scalars retain their exact kind even if
 two kinds share one Wasm lane; floating-point lanes relate raw bits. A generic
@@ -80,7 +95,16 @@ object-word carrier cannot supply the heap-sensitive fact needed by a
 projection, mutation or retained reuse token.
 :::
 
-:::definition "concrete-heap-relation" (parent := "contracts") (owner := "w6") (lean := "Fir.Wasm.Concrete.LiveHeapRel") (autoDeps := true)
+:::definition "physical-value-relation" (parent := "contracts") (owner := "w6") (uses := "concrete-value-relation") (lean := "FirTalos.Concrete.PhysicalValueRel") (autoDeps := false)
+For witness $`w`, ABI kind $`k`, a Talos `Wasm.Value` $`q` and source value
+$`v`, `PhysicalValueRel w k q v` lifts the model lane relation. A related
+`word32` becomes an `i32` with the same 32-bit word; `word64` becomes `i64`;
+32-bit and 64-bit floating patterns become `f32` and `f64`. These four
+constructors preserve the model `ValueRel` premise. The lift does not turn
+an object-family carrier into proof of a heap-only semantic value.
+:::
+
+:::definition "concrete-heap-relation" (parent := "contracts") (owner := "w6") (lean := "Fir.Wasm.Concrete.LiveHeapRel") (uses := "refinement-witness, concrete-value-relation, source-runtime-model") (autoDeps := false)
 Write $`\mathcal H_w(m,r)` for {name Fir.Wasm.Concrete.LiveHeapRel}`LiveHeapRel` between concrete memory state $`m`, witness
 $`w` and source runtime $`r`. Every source cell has a mapped concrete cell, and
 every mapped source location exists. Live payload and canonical dead-cell
@@ -93,9 +117,35 @@ bounds. Descriptor ownership covers the full retained extent, not just the
 header, so an ownership write can frame other decoded objects.
 :::
 
-{name Fir.Wasm.Concrete.ConcreteRuntimeRel}`ConcreteRuntimeRel` adds typed globals, equal world and the ordered
-{name Fir.Wasm.Concrete.ConcreteTraceRel}`ConcreteTraceRel` to $`\mathcal H_w`. {name FirTalos.Concrete.StateRelated}`StateRelated` adds compiler-local representation
-and environment agreement. The witness carries semantic-location mappings,
+:::definition "concrete-runtime-relation" (parent := "contracts") (owner := "w6") (uses := "concrete-heap-relation, concrete-value-relation") (lean := "Fir.Wasm.Concrete.ConcreteRuntimeRel") (autoDeps := false)
+For concrete runtime $`m`, witness $`w` and source runtime $`r`,
+`ConcreteRuntimeRel m w r` consists of the live-heap relation, related cached
+globals at that witness, equal worlds and related ordered external traces.
+The globals relation preserves the corresponding named cached values; the
+trace relation preserves event names/order and relates argument/result values
+at the same witness. This is a runtime relation, without current code or locals.
+:::
+
+:::definition "concrete-state-relation" (parent := "contracts") (owner := "w6") (uses := "concrete-runtime-relation, physical-value-relation") (lean := "FirTalos.Concrete.StateRelated") (autoDeps := false)
+Fix a symbolic source function and its compiler binding row. `StateRelated`
+relates source runtime/environment to target store/locals at witness $`w`
+when the target host runtime satisfies `ConcreteRuntimeRel`, its structured
+failure channel is `none`, and source environment lookups agree with the
+compiler-assigned local slots and ABI kinds through `PhysicalValueRel`.
+It does not itself identify the current code or continuation.
+:::
+
+:::definition "universal-witness-transport" (parent := "contracts") (owner := "w6") (uses := "concrete-value-relation") (lean := "FirTalos.Concrete.WitnessTransport") (autoDeps := false)
+`WitnessTransport before after` means that for every ABI kind, model lane
+value and source value, `ValueRel before` implies `ValueRel after` for the
+same three arguments. This quantifies over every already represented value,
+not just reachable live values or tokens selected from one actual stack.
+It does not require the two witnesses to be equal.
+:::
+
+The {bpref "concrete-runtime-relation"}[runtime relation] adds typed globals, equal world and the ordered
+{name Fir.Wasm.Concrete.ConcreteTraceRel}`ConcreteTraceRel` to $`\mathcal H_w`. {bpref "concrete-state-relation"}[`StateRelated`] additionally requires a clear
+failure channel, compiler-local representation and environment agreement. The witness carries semantic-location mappings,
 promoted tags, allocation descriptors and immutable closure tables. Allocation
 can extend it; historical values must remain representable under the evolved
 witness. None of these ghost maps is a second object encoding or a public
@@ -128,7 +178,25 @@ preserving the older tracked cells. The law quantifies over every representable
 saved row, rather than asking a client to choose a convenient collection of
 tokens.
 
-:::definition "retained-caller-transport" (parent := "construction") (owner := "w6") (lean := "FirTalos.Concrete.RetainedCallerTransport") (autoDeps := true)
+:::definition "retained-reuse-facts" (parent := "construction") (owner := "w6") (uses := "concrete-value-relation, source-runtime-model") (lean := "FirTalos.Concrete.ReuseCapacityFactsRel, FirTalos.Concrete.ReuseTokenOrdinaryRel, FirTalos.Concrete.ReuseTokenOrdinaryTransport") (autoDeps := false)
+`ReuseCapacityFactsRel F B E L m w` interprets every lookup-visible fact in
+$`F`: its variable resolves in source environment $`E` and compiler binding
+row $`B` to a local in $`L`, with the physical form of a model lane related
+by `ReuseCapacityValueRel` in heap $`m` at witness $`w`. Its cases include
+empty, tagged and heap-object representations; retained evidence can
+also denote zero. Only retained heap-object/token cases require a readable
+owned header with the recorded available bytes bounded by its allocation
+extent.
+
+`ReuseTokenOrdinaryRel F r E` says: for each retained-capacity fact, if the
+fixed source environment looks up a nonempty token and its location finds a
+cell in $`r`, that cell is nonpersistent. This implication does not assert
+lookup existence, liveness, reference-count uniqueness or capacity.
+`ReuseTokenOrdinaryTransport F E r₀ r₁` is exactly preservation of this
+ordinaryness predicate from $`r_0` to $`r_1`, with $`F,E` fixed.
+:::
+
+:::definition "retained-caller-transport" (parent := "construction") (owner := "w6") (lean := "FirTalos.Concrete.RetainedCallerTransport") (uses := "retained-reuse-facts, universal-witness-transport") (autoDeps := false)
 For entry witness $`w_e` and source runtimes $`r_0,r_1`, the existing retained
 caller law quantifies over every saved fact row $`F`, binding table $`\mathcal B`, fixed
 caller environment $`E`, saved locals $`L`, memory $`m_h` and witness $`w_h`:
@@ -140,6 +208,9 @@ $$`\begin{aligned}
 &\qquad\Longrightarrow\ \operatorname{Ordinary}(F,r_1,E).
 \end{aligned}`
 
+Here `FactsRel` is `ReuseCapacityFactsRel` in the displayed argument order;
+`Ordinary(F,r,E)` is `ReuseTokenOrdinaryRel F r E`. The implication is the
+`ReuseTokenOrdinaryTransport F E r₀ r₁` conclusion quantified by the caller law.
 The premise ties a row to its historical representation and connects that
 representation to the fixed entry witness. The implication preserves the
 row's ordinary-token facts as execution changes the runtime. It may protect
@@ -164,6 +235,32 @@ original index $`w_0`. For each historical saved row, its transport to $`w_0`
 is composed with $`w_0\to w_1`; both ordinaryness implications then apply to
 that same row.
 The result carries the same fixed caller environment across nested calls.
+:::
+
+:::definition "historical-entry-transports" (parent := "construction") (owner := "w6") (uses := "retained-caller-transport, universal-witness-transport") (lean := "FirTalos.Concrete.RetainedCodeEntryTransports") (autoDeps := false)
+Fix entry and current triples of source runtime, target store and witness.
+`RetainedCodeEntryTransports` requires universal witness transport and the
+backward closure-descriptor condition: every closure descriptor visible in
+the current witness was identically visible at entry. This condition is
+unrelated to a source cell's persistence flag and excludes a new closure
+descriptor. The package also requires header-capacity transport indexed by the entry
+witness, the retained-caller law indexed by that witness, and unchanged
+installed externals. Host and witness closure dispatch tables and capture
+descriptor tables are each unchanged. Entry anchors are parameters of this
+package; they are not replaced by a callee's current state.
+:::
+
+:::definition "structured-resource-scope" (parent := "construction") (owner := "w6") (uses := "historical-entry-transports, retained-reuse-facts, concrete-state-relation") (lean := "FirTalos.Concrete.RetainedEntryRelativeFrame, FirTalos.Concrete.ConcreteStructuredResourceScope") (autoDeps := false)
+For an arbitrary current-frame predicate, `RetainedEntryRelativeFrame` is its
+current truth conjoined with `RetainedCodeEntryTransports` from the supplied
+entry triple to the current triple. All reuse facts, remaining bytes,
+source environment and target locals remain parameters of the frame.
+
+`ConcreteStructuredResourceScope` selects the production
+`ConcreteReuseCapacityCacheFrame` and adds closure-allocation ABI alignment
+for the context's program at the current witness. Thus it retains the current
+cache/resource frame and the historical entry transports separately. It
+neither invents a future execution nor re-anchors a suspended caller.
 :::
 
 The active scope records the remaining byte budget $`B`, current reuse facts
@@ -193,9 +290,11 @@ without that restriction.
 # The fresh-region separation argument
 
 Let $`r_e` be the initializer entry runtime and $`c` its next source heap
-location. The cutoff $`c` stays fixed as the heap grows. At entry every existing
-cell lies below it, so the region at or above $`c` is empty. The local operation
-laws establish closure of this region as new cells are added.
+location. The cutoff $`c` stays fixed as the heap grows. At a related entry,
+`LiveHeapRel.locationsBeforeNext` puts every cell found by source heap lookup
+below $`c`, so the region at or above it is empty. An arbitrary `RuntimeState`
+does not enforce this cursor invariant. The local operation laws establish
+closure of this region as new cells are added.
 
 :::definition "construction-region" (parent := "construction") (owner := "w6") (lean := "FirTalos.Concrete.HeapRegionClosed") (autoDeps := true)
 For heap $`h`, write $`\FirClosed{c}{h}` for the existing predicate.
@@ -206,9 +305,13 @@ $$`c\le j\ \land\ h[j]=x\ \land\ j'\in\operatorname{owned}(x)
 
 This constrains outgoing owned edges of cells in the region. It makes no claim
 about edges from older cells, future returned roots, or arbitrary initializer
-programs. Entry initializes it because every existing source heap cell lies
-strictly below $`c`.
+programs.
 :::
+
+The checked
+{name FirTalos.Concrete.HeapRegionClosed.of_liveHeapRel}`HeapRegionClosed.of_liveHeapRel`
+establishes initial closure at a related entry: the heap relation puts every
+cell found by source lookup strictly below $`c`.
 
 :::theorem "construction-region-reachability" (parent := "construction") (owner := "w6") (lean := "FirTalos.Concrete.HeapRegionClosed.reachable") (autoDeps := true)
 If $`\FirClosed{c}{h}` and each heap root in a root list lies at or
@@ -259,6 +362,26 @@ the current witness would protect the fresh result itself against persistence,
 defeating the construction argument.
 
 # From active construction to restored caller code
+
+:::definition "active-construction-state" (parent := "construction") (owner := "w6") (uses := "structured-resource-scope, construction-region, concrete-state-relation, structured-target-state") (lean := "FirTalos.Concrete.ConcreteStructuredRegionCodeCore") (autoDeps := false)
+Fix the context, modules/function, externals, label context and original
+initializer-entry triple. The active construction record consists of a
+`ConcreteStructuredCodeFocus` relating the current source code state and
+structured target code/locals/store, the resource scope at that same entry,
+and heap-region closure above the entry runtime's next location. Reuse facts,
+remaining bytes and current witness are parameters. No future result root is
+chosen, and the surrounding frames remain those of the focus.
+:::
+
+:::definition "fresh-yield-state" (parent := "construction") (owner := "w6") (uses := "structured-resource-scope, construction-region, physical-value-relation, structured-target-state") (lean := "FirTalos.Concrete.ConcreteStructuredFreshYieldCore") (autoDeps := false)
+At the same fixed initializer-entry triple, the fresh-yield record consists
+of a `ConcreteStructuredYieldFocus` for a source heap result and represented
+physical result at the active result kind, the current entry-relative resource
+scope, closure of the heap region above the entry cursor, and a bound placing
+the result root in that region. The source/target states, environment/locals,
+facts, budget and current witness are explicit parameters. Suspended callers
+are separate; this dynamic return state is not a promise on a static lazy frame.
+:::
 
 The active {name FirTalos.Concrete.ConcreteStructuredRegionCodeCore}`ConcreteStructuredRegionCodeCore` stores code focus, the resource
 scope at the fixed entry and region closure. It chooses no future result root.
@@ -392,9 +515,11 @@ exists, but whole-machine attachment remains open.
 A reusable block $`(a,n)` is a complete canonical dead allocation with exact
 retained extent $`n` and $`a+n` below the frontier. Its header has freed kind,
 nonpersistent/nonlive flags and zero reference count. Payload bytes are
-unconstrained while dead. A valid abstract index has unique entries and
-pairwise disjoint extents.
+unconstrained while dead.
 :::
+
+A valid {name Fir.Wasm.Concrete.ReleasedBlockIndex.Valid}`abstract index`
+additionally has valid blocks, unique entries and pairwise disjoint extents.
 
 The abstract allocator takes the first exact aligned-size match, unlinks it
 once, and preserves valid disjoint remainder; absence of a match follows the
@@ -430,9 +555,15 @@ The checked {name Fir.Wasm.Concrete.RefinementWitness.WellFormed.reusedAddress_r
 states that two mappings to one physical address in the same well-formed
 witness imply equal source locations. Keeping the old dead mapping while
 binding a new source location is therefore impossible. Derive unreachability
-from ownership, remove only the justified dead mapping, then prove the heap
-and value relations after full initialization. A generation-aware relation is
-an alternative design; the smaller proposed route matches source ownership.
+from ownership, then specify a relation transition before rebinding and
+full initialization. Removing only the dead mapping cannot preserve the current
+heap relation: `LiveHeapRel.semanticToConcrete` requires a mapping for every
+source cell found by lookup, including dead cells. If that cell remains in the
+source runtime, its required mapping cannot simply disappear. A prospective
+design must account for both that source-cell obligation and value transport.
+A generation-aware interpretation remains an open candidate. Source heap
+cells cannot silently be deleted to evade the current relation or its
+arbitrary-state stale-reference contract.
 The retirement transition and its historical-witness transport policy remain
 to be specified. In particular, current {name FirTalos.Concrete.WitnessTransport}`WitnessTransport` quantifies over
 *every* represented value, not only the live values reachable from actual

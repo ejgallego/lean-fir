@@ -2,6 +2,7 @@ import Verso
 import VersoManual
 import VersoBlueprint
 import FirBlueprint.Chapters.W6
+import Fir.LeanIR.Passes.Structural
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -11,9 +12,10 @@ open Verso.Genre.Manual.InlineLean
 tag := "proof-scope"
 %%%
 
-The {ref "compiler-argument"}[compiler argument] states the successful-return
-promise and follows a proved initializer block through publication and caller
-resumption. This chapter describes how that boundary connects to compiler
+The {ref "compiler-argument"}[introduction] states the successful-return
+promise. The {ref "worked-retained-initializer"}[worked initializer account]
+follows a proved block through publication and caller resumption. This chapter
+describes how that boundary connects to compiler
 passes, source observations, faults, trust inventories and executable evidence.
 These interfaces determine what additional proofs are needed to extend the
 contracted export result to original Lean programs and released Wasm bytes.
@@ -79,25 +81,53 @@ final impure passes, late mono/impure, SCC/early mono, then base/frontend.
 The historical exact pass list stays in the [captured compiler-pipeline account](https://github.com/ejgallego/lean-fir/blob/8f4222cb2b540b20020fd1c246da968e772295d6/docs/lcnf-to-c.md) and
 [versioned pass history](https://github.com/ejgallego/lean-fir/blob/8f4222cb2b540b20020fd1c246da968e772295d6/docs/pass-correctness-history.md) as versioned compiler evidence.
 
-For an original entry $`e`, arguments $`a` and observation $`o`, same-phase
-correctness has the form
+:::definition "phase-semantic-interfaces" (uses := "lcnf_phase_program") (lean := "Fir.LeanIR.PhaseSemantics, Fir.LeanIR.PhaseSimulation") (autoDeps := false)
+For each LCNF phase, `PhaseSemantics` supplies a value type, observation type
+and evaluation relation on a phase program, entry name, argument array and
+observation. It does not choose an interpreter or admissibility condition.
+For fixed source/target phases and their semantics, `PhaseSimulation` supplies
+a relation on their values and a relation on their observations.
+:::
+
+:::definition "same-phase-correctness" (uses := "phase-semantic-interfaces") (lean := "Fir.LeanIR.SamePhaseCorrect") (autoDeps := false)
+Fix a phase semantic interface, before/after programs at that phase and an
+array $`E` of original entry names. `SamePhaseCorrect` requires the following
+for every entry $`e`, argument array $`a` and observation $`o`:
+
 
 $$`e\in E\Longrightarrow
 \bigl(\operatorname{Eval}(P,e,a,o)\iff\operatorname{Eval}(P',e,a,o)\bigr).`
 
-Introduced helper declarations do not become additional source entries.
-Cross-phase lowering instead relates source and target values and observations.
-{name Fir.LeanIR.PhaseSemantics}`PhaseSemantics` supplies the phase interfaces;
-{name Fir.LeanIR.PhaseSimulation}`PhaseSimulation` supplies their value and
-observation relations:
+Only names in $`E` are compared; newly introduced helper declarations do not
+become additional source entries. No admissibility restriction is implicit.
+:::
+
+:::definition "cross-phase-correctness" (uses := "phase-semantic-interfaces") (lean := "Fir.LeanIR.LoweringCorrect") (autoDeps := false)
+Fix source/target phases and semantics, a `PhaseSimulation`, before/after
+programs at those phases and original entry array $`E`. `LoweringCorrect`
+requires, for every original entry and pair of argument arrays related
+pointwise by the simulation's value relation, that each source evaluation has
+a related target observation reached by target evaluation:
 
 $$`e\in E\land R_V(a,a')\land\operatorname{Eval}(P,e,a,o)
 \Longrightarrow\exists o',\ \operatorname{Eval}(P',e,a',o')\land R_O(o,o').`
 
-Here $`R_V` is lifted pointwise over the argument row. These equations summarize
-{name Fir.LeanIR.SamePhaseCorrect}`SamePhaseCorrect` and {name Fir.LeanIR.LoweringCorrect}`LoweringCorrect`; restricted entry interfaces retain
-their real admissibility hypotheses. A semantic transformation kernel is one
-layer. Conformance of the actual {name Lean.Compiler.LCNF.CompilerM}`CompilerM` implementation, including names,
+Here $`R_V` is the simulation's value relation lifted pointwise over the
+argument lists by `Fir.LeanIR.ListRel`, and $`R_O` is its observation relation.
+The target argument array is arbitrary subject to that relation; this is a
+forward evaluation guarantee, rather than a same-phase equivalence.
+:::
+
+:::definition "admissible-pass-correctness" (uses := "phase-semantic-interfaces") (lean := "Fir.LeanIR.Passes.NonLockstep.Structural.SamePhaseCorrectOn") (autoDeps := false)
+Fix the same phase interface, before/after programs and original entries, plus
+`admissible : Name → Array semantics.Value → Prop`.
+`SamePhaseCorrectOn` requires the same evaluation equivalence only for each
+original entry and argument array satisfying this explicit predicate. It does
+not prove every input admissible. An unrestricted `SamePhaseCorrect` result
+and a restricted result therefore state different guarantees.
+:::
+
+A semantic transformation kernel is one layer. Conformance of the actual {name Lean.Compiler.LCNF.CompilerM}`CompilerM` implementation, including names,
 declaration groups and environment updates, is another.
 
 For `simpCase`, transparent recursive traversal and alpha-renaming soundness
@@ -191,9 +221,12 @@ relates the exact source fault to a source-classified concrete failure.
 The successful-return chain is entry validation, rooted simulation, terminal
 yield extraction and Talos execution adequacy. The existing conditional
 {bpref "conditional-return"}[] derives its target path and sufficient target
-fuel from source evaluation. Its general admission and resource inputs still
-need the construction documented in {bpref "admission-closure"}[]; clients
-must not supply a future target path or simulation certificate.
+fuel from source evaluation. Uniform compiler current-step admission still
+needs the construction documented in {bpref "admission-closure"}[].
+Finite-runtime safety remains an explicit hypothesis of the draft admission
+construction. The conditional-return endpoint directly retains admission,
+address-space safety and its entry conditions.
+Clients must not supply a future target path or simulation certificate.
 
 Deterministic Talos execution supports common-result overlap, uniqueness of
 returned UInt64 values and incompatibility of success with trap for one
