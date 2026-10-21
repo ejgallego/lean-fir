@@ -61,8 +61,9 @@ guarantees to follow by specialization.
 The {ref "source-machine"}[source specification] defines the machine, and
 {ref "source-execution"}[effects and observations] describe its public
 behavior. We then introduce {ref "target-refinement"}[the target and its
-relation to the source], develop {ref "worked-examples"}[concrete cases], and
-assemble {ref "compiler-proof"}[the selected-program and general arguments].
+relation to the source], follow
+{ref "concrete-literal-walkthrough"}[a literal through a concrete Wasm export],
+and assemble {ref "compiler-proof"}[the selected-program and general arguments].
 A different compiler can connect at the same LCNF boundary by proving the
 required syntax, runtime, ownership and operation contracts; changes to those
 contracts may require new backend proofs. The

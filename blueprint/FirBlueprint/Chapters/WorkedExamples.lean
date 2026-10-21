@@ -16,14 +16,129 @@ open Verso.Genre.Manual.InlineLean
 tag := "worked-examples"
 %%%
 
-Two small cases show how an executable source computation becomes an actual
-export theorem. They use the symbolic host/handle model, whose `RelatedPost`
-relates values and effects; they are not the concrete linear-memory theorem
-stated in the previous chapter. The retained initializer then develops the
-stronger heap and caller argument.
+We first follow a natural-number literal from source entry through generated
+Wasm to its returned value. The existing theorem covers the entire named
+concrete Wasm export, with explicit compilation and entry conditions. It starts
+the source directly at the code body. We then distinguish the closed symbolic
+host examples and the retained initializer's local heap-and-caller argument.
 
-The existing plan extends these cases to full concrete export theorems in
-three stages. First comes a captured UInt64 identity, then scalar control flow
+# A literal from source entry to a Wasm result
+%%%
+tag := "concrete-literal-walkthrough"
+%%%
+
+Consider this readable rendering of an impure LCNF body:
+
+```
+let x := 42
+return x
+```
+
+Here 42 is a natural-number literal in the object-valued lane, not a `UInt64`
+scalar. The theorem
+{name FirTalos.Concrete.ConcreteSupportedExport.correctNaturalLiteralReturn}`correctNaturalLiteralReturn`
+covers a family of such bodies for arbitrary natural literals. We follow its
+specialization to 42. This does not select or prove the capture and compilation
+of a new closed fixture: the compilation package and entry data below are
+still supplied premises.
+
+## What is given at entry?
+
+Fix a source program containing this body, a compilation context and the
+resulting Wasm module with its chosen export. The
+{bpref "supported-export-package"}[supported-export package] records successful
+production lowering, adaptation and concrete host resolution, the selected
+source and target functions, their body correspondence and the export lookup.
+The literal binding must have value `.lit (.nat 42)`; `letValueKind` must select
+`.tobject`, and `getLocal` must compile a read of `x` at that same kind. These
+are static equations about the supplied declaration and context.
+
+The dynamic entry data are a source runtime $`r_0` and environment $`E_0`, a
+concrete Wasm store $`S_0`, encoded `parameters` and a refinement witness.
+The theorem requires:
+
+* {bpref "concrete-state-relation"}[`StateRelated`] between these source data and
+  the target store and locals initialized from the reversed parameter list.
+  It relates values, heap, cached globals, world and trace, and requires a clear
+  target failure channel.
+* The parameter list has the selected target function's parameter count.
+* `allocateNatural` succeeds for 42 in the initial concrete heap.
+* The checked local write succeeds at every slot identified for `x` by the
+  compiler binding lookup.
+
+These are this theorem's entry conditions. The separate uniform argument uses
+{bpref "lcnf-entry-condition"}[its own general entry condition]. Here no
+current-step admission law or future target execution is supplied. The target
+call receives `parameters ++ callerTail`. For the displayed result below, take
+that residual caller stack to be empty; the theorem also allows an arbitrary
+preserved `callerTail`.
+
+## Run the source body
+
+The source begins at
+{name FirTalos.Correctness.sourceCodeState}`sourceCodeState context r₀ E₀ code`,
+with this body as control and empty join and frame stacks. This is the
+{ref "w6-notation"}[code-body entry] used by the theorem, not the
+{bpref "named-source-entry"}[named source invocation] that stages a call and
+may consult a nullary cache.
+
+The literal evaluator produces `.object (.tagged 42)` without changing $`r_0`.
+The let rule binds this value to `x`; the return rule reads it and changes
+control to the yielded value. With no pending frame, the next inspection
+observes that return. Thus the theorem proves
+{bpref "executable_evaluation"}[finite executable evaluation] to this returned
+value with the original heap, globals, world and trace. The source external
+implementation is arbitrary because this body makes no external request.
+
+## Follow the generated Wasm
+
+The proof derives the import index $`c` and local slot $`i` from the compiler
+and adapter. By
+{name FirTalos.Concrete.CodeAdapted.naturalLiteralReturn_eq}`naturalLiteralReturn_eq`,
+the adapted compiler core is:
+
+```
+call c
+local.set i
+local.get i
+return
+```
+
+The supported package also records the validation-only terminal suffix in the
+physical function body; the explicit return above finishes before that suffix.
+The resolved import at $`c` implements the natural-literal operation for 42.
+Although its helper is called `allocateNatural`, 42 fits both the source tagged
+range and the wasm32 immediate range: the concrete heap is unchanged and the
+object word is $`2\cdot42+1=85`. This word is an immediate encoding, not a
+symbolic-host handle or the unencoded number 42.
+
+The host call pushes `.i32 85`. The checked `local.set` saves it at $`i`;
+`local.get` reads that same word and the return finishes the function. The
+operation refinement supplies a witness relating the resulting store and word
+to the source runtime and tagged value. The proof composes this step and return
+into a declaration result, then uses the package's actual export lookup to
+obtain {bpref "concrete-export-termination"}[named Talos export termination].
+Call numbering, local numbering, host-contract selection and this composition
+are derived inside the proof.
+
+## What has been proved?
+
+Under the stated premises, the source body returns tagged 42 and the named
+concrete export terminates with
+{bpref "return-post"}[`RefinedReturnPost r₀ (.object (.tagged 42)) .tobject []`].
+That postcondition supplies a final witness and physical result, relates the
+complete runtime, clears the failure channel and requires a singleton result
+list. The proof constructs `.i32 85` as its physical result; the public theorem
+states the refined postcondition rather than a separate equality to that word.
+
+This is a complete conditional body-to-export argument for this small family.
+A closed example must still instantiate the supported package and discharge
+its static, related-entry and checked-write premises, and connect named source
+invocation to the body entry when required. The existing conditional family
+explains how those facts would yield export termination.
+
+The planned closed concrete instances remain future work. They develop the
+{ref "compiler-proof"}[selected-program argument] in three stages. First comes a captured UInt64 identity, then scalar control flow
 choosing between two inputs. Next comes an observable constructor allocation
 or UTF-8 literal result, followed by the selected stored-compression export.
 Each should use the production lower/adapt/resolve package and the same exact
@@ -37,6 +152,10 @@ parts of this work. They do not yet close these full concrete examples.
 %%%
 tag := "small-export-examples"
 %%%
+
+The following two closed examples use the symbolic host/handle model. Their
+source and target entry data are fixed and their compilation facts discharged.
+Their result relation differs from the concrete-memory postcondition above.
 
 :::definition "symbolic-related-post" (parent := "contracts") (uses := "machine_observation_projection, abi-kinds-and-carriers") (lean := "FirTalos.Correctness.RelatedPost") (autoDeps := false)
 For a result ABI row, source observation, symbolic-handle-host store and Wasm
