@@ -240,8 +240,10 @@ Fix the source implementation, an abstract resumable target $`T` and initial sta
 $`\sigma_0,\tau_0`. `ConcreteFiniteTraceCorrect` is the existence of one
 ranked trace simulation relating those states:
 
-$$`\exists S:\operatorname{ConcreteRankedTraceSimulation}(\varepsilon,T),
-\quad S.\mathrm{relation}(\sigma_0,\tau_0).`
+$$`\begin{aligned}
+&\exists S:\operatorname{ConcreteRankedTraceSimulation}(\varepsilon,T),\\
+&\qquad S.\mathrm{relation}(\sigma_0,\tau_0).
+\end{aligned}`
 :::
 
 Its {name FirTalos.Concrete.ConcreteRankedTraceSimulation.execSteps}`finite-prefix consequence`
