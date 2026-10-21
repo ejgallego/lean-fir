@@ -527,7 +527,7 @@ how a checked association differs from a cited source review.
 The following interfaces govern the argument:
 
 * *Executable source semantics.* The
-  {bpref "machine_core_result"}[core classifier]
+  {bpref "core_step_function"}[core classifier]
   {name Fir.LeanIR.Impure.coreStep}`coreStep`,
   {bpref "core_step_graph_relation"}[induced `Step` relation] and
   {bpref "executable_evaluation"}[`ExecEvaluates`] are the implemented

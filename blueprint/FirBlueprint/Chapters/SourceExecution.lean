@@ -148,7 +148,7 @@ admissible domain. An unrestricted {name Fir.LeanIR.Impure.ExternalSpec}`Externa
 tag := "source-step-relations"
 %%%
 
-:::definition "core_step_graph_relation" (uses := "machine_core_result, external_resumption") (autoDeps := false)
+:::definition "core_step_graph_relation" (uses := "core_step_function, external_resumption") (autoDeps := false)
 Write $`\sigma\longrightarrow_{\mathcal E}\sigma'` for {name Fir.LeanIR.Impure.Step}`Step`. Its two
 rules accept an internal {name Fir.LeanIR.Impure.coreStep}`coreStep` successor, or resume an external
 classification with a response allowed by $`\mathcal E`. There is no step
@@ -230,7 +230,7 @@ branch under a suitable choice principle; it does not identify may-divergence
 with must-divergence.
 :::
 
-:::definition "executable_step_function" (uses := "machine_core_result, external_resumption") (autoDeps := false)
+:::definition "executable_step_function" (uses := "core_step_function, external_resumption") (autoDeps := false)
 For a fixed implementation $`\varepsilon`, `executeStep` leaves internal
 successors as `next`, retains core terminal observations as `done`, resumes
 successful external responses to `next`, and turns external failures into

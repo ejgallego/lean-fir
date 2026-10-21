@@ -122,14 +122,14 @@ The first five statements concern the proposed source relations. The sixth
 connects an admissible source account to generated Wasm. No proof association
 is attached to any of them.
 
-:::theorem "core_relation_soundness_obligation" (uses := "proposed_core_relation") (tags := "proposal, open") (autoDeps := false)
+:::theorem "core_relation_soundness_obligation" (uses := "core_step_function, proposed_core_relation") (tags := "proposal, open") (autoDeps := false)
 For every state $`\sigma` and classification $`b` in the declared domain,
 `coreStep σ = b` implies $`\sigma\Downarrow_{\mathrm{core}}b`.
 All helper contracts and state restrictions used by the rules remain named
 hypotheses. Internal, external and terminal classifications are included.
 :::
 
-:::theorem "core_relation_completeness_obligation" (uses := "proposed_core_relation") (tags := "proposal, open") (autoDeps := false)
+:::theorem "core_relation_completeness_obligation" (uses := "core_step_function, proposed_core_relation") (tags := "proposal, open") (autoDeps := false)
 For every state and classification in the same declared domain,
 $`\sigma\Downarrow_{\mathrm{core}}b` implies `coreStep σ = b`.
 Together with soundness this would validate the dispatcher against the rules;

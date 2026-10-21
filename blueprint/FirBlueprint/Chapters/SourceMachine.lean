@@ -229,21 +229,64 @@ machine. The rules below make those distinctions explicit.
 tag := "source-calls-and-returns"
 %%%
 
-:::definition "machine_core_result" (uses := "machine_configuration_tuple") (autoDeps := false)
-The deterministic function {name Fir.LeanIR.Impure.coreStep}`coreStep` inspects a state and produces one of
+:::definition "machine_core_result" (uses := "machine_configuration_tuple") (lean := "Fir.LeanIR.Impure.CoreResult") (autoDeps := false)
+The result datatype {name Fir.LeanIR.Impure.CoreResult}`CoreResult` has three
+forms:
 
 $$`\mathsf{next}(\sigma')\quad\mid\quad
 \mathsf{external}(\mathrm{req},\sigma_w)\quad\mid\quad\mathsf{done}(o).`
 
+The `next` form carries an internal successor configuration. The `external`
+form carries a request and its waiting configuration. The `done` form carries
+a terminal observation.
+:::
+
+:::definition "core_step_function" (uses := "machine_configuration_tuple, machine_core_result") (lean := "Fir.LeanIR.Impure.coreStep") (autoDeps := false)
+The core classifier determines what one inspection of a configuration does.
+Its domain is the {bpref "machine_configuration_tuple"}[machine-state record]
+and its codomain is the {bpref "machine_core_result"}[core result datatype]:
+
+$$`\delta:\mathsf{MachineState}\longrightarrow\mathsf{CoreResult}.`
+
+Write $`\delta(\sigma)=\mathsf{coreStep}(\sigma)`. The function
+{name Fir.LeanIR.Impure.coreStep}`coreStep` is the machine's deterministic
+classifier. It selects a branch from the current control:
+
+* For a yielded value, it examines the saved frame stack. An empty stack
+  finishes the computation; a bind frame resumes its caller, an apply frame
+  selects a value invocation, and a cache frame publishes the value before
+  yielding to the remaining frames.
+* For a named invocation, an empty argument list first consults the global
+  cache. A hit yields the cached value; otherwise declaration entry uses
+  {name Fir.LeanIR.Impure.invokeDecl}`invokeDecl`.
+* For a value invocation, it delegates closure application to
+  {name Fir.LeanIR.Impure.invokeClosure}`invokeClosure`.
+* For code, it dispatches on the outer instruction: evaluate a let, install or
+  jump to a local join, select a case, yield a returned value, report
+  unreachable code, or perform a runtime operation and continue on success. The impure
+  phase index excludes the impossible pure forms.
+
+Failed lookup, argument evaluation or helper operations produce terminal
+fault observations. These cases are part of the classifier on raw
+configurations, rather than an implicit restriction of its domain.
+
+An internal result contains the next configuration. An external result
+exposes the request and waiting configuration without choosing a response.
+A terminal result contains the observation. Thus this function classifies one
+inspection; it does not run the rest of the program.
+:::
+
+The association above identifies the executable definition. The expanded
+case equations below retain their own evidence boundaries; identifying the
+dispatcher does not certify each transcription as a checked equation.
+
 An internal successor completes a transition. An external classification
 exposes a request and a waiting state; the environment still has to answer it.
-A terminal classification produces an observation. The result type is
-{name Fir.LeanIR.Impure.CoreResult}`CoreResult`. Totality of this
-classification does not imply that every external request has an admissible
-response.
+A terminal classification produces an observation. Totality of the classifier
+does not imply that every external request has an admissible response.
 
-Write $`\delta(\sigma)=\mathsf{coreStep}(\sigma)`. The named rules below
-express conditional equations for this function. In a displayed fraction,
+The named rules below express conditional equations for this function. In a
+displayed fraction,
 the premises above the bar specify the control, successful helper results and
 record updates; the conclusion below states the resulting classification.
 All the premises must hold. The later
@@ -277,9 +320,8 @@ $$`\begin{array}{ccccc}
 The outer branches classify local advancement and termination. In the
 relational middle branch, $`\mathcal E` admits a response; in the executable
 middle branch, $`\varepsilon` supplies one or fails.
-:::
 
-:::definition "let_action_classification" (uses := "machine_core_result") (autoDeps := false)
+:::definition "let_action_classification" (uses := "machine_semantic_domains") (autoDeps := false)
 On success, for a let declaration $`d`, {name Fir.LeanIR.Impure.evalLetValue}`evalLetValue` returns either an immediate value,
 a named invocation or a value invocation, together with the updated runtime.
 Literal evaluation and partial application may allocate.
@@ -293,7 +335,7 @@ $$`a ::= \mathsf{value}(v)
 \mid\mathsf{invokeValue}(v,\bar u).`
 :::
 
-:::definition "let_transition_rules" (uses := "let_action_classification, machine_frame_forms") (autoDeps := false)
+:::definition "let_transition_rules" (uses := "core_step_function, let_action_classification, machine_frame_forms") (autoDeps := false)
 Suppose $`\sigma` has control $`\mathsf{code}(\mathsf{let}\ d\ e)` and
 let $`x=d.\mathsf{fvarId}`. If evaluation yields $`v` and runtime $`r'`,
 the next state continues with $`e`, environment $`E[x\mapsto v]` and $`r'`.
@@ -431,7 +473,7 @@ We next follow named invocation through declaration entry. A successful value
 invocation reaches the same entry operation after extracting a closure's
 captures.
 
-:::definition "named_call_arity_split" (uses := "machine_frame_forms, let_action_classification") (autoDeps := false)
+:::definition "named_call_arity_split" (uses := "machine_frame_forms, machine_core_result") (autoDeps := false)
 Invocation compares $`n` supplied arguments with $`m` declaration
 parameters. If $`n<m`, it constructs a closure. If $`n\ge m`, it consumes
 the first $`m` arguments, binds parameters and runs the body or exposes an
@@ -498,7 +540,7 @@ binding failures observe the state passed to `invokeDecl`.
 An absent declaration specifically produces `unknownDecl`.
 :::
 
-:::definition "nullary_cache_semantics" (uses := "named_call_arity_split") (autoDeps := false)
+:::definition "nullary_cache_semantics" (uses := "core_step_function, named_call_arity_split") (autoDeps := false)
 When no arguments are supplied, named invocation consults the runtime globals
 before declaration lookup. A cache frame is added only when both the supplied
 arguments and the declaration's parameters are empty. On return, the cache frame calls `setGlobal`, which performs the persistence
@@ -571,7 +613,7 @@ Any function value other than an object heap reference, including a tagged
 object reference, gives `expectedClosure`; helper faults propagate unchanged.
 :::
 
-:::definition "machine_yield_rules" (uses := "machine_frame_forms, nullary_cache_semantics") (autoDeps := false)
+:::definition "machine_yield_rules" (uses := "core_step_function, machine_frame_forms, nullary_cache_semantics") (autoDeps := false)
 A yielded value is handled by the head of $`F_s`. An empty stack returns an observation of that yielded value;
 a bind frame restores its saved $`E,J`, binds the result and resumes its
 continuation; an apply frame invokes the yielded value on excess arguments;
@@ -623,7 +665,7 @@ return.
 tag := "source-local-control"
 %%%
 
-:::definition "join_point_execution" (uses := "machine_configuration_tuple") (autoDeps := false)
+:::definition "join_point_execution" (uses := "core_step_function, machine_configuration_tuple") (autoDeps := false)
 Entering a join declaration extends $`J`. A jump looks up the join by name,
 evaluates the supplied arguments, checks exact parameter arity, overlays the
 parameters on the current $`E`, retains $`J`, and enters its
@@ -663,7 +705,7 @@ Name lookup takes the first matching entry in $`J`, so the most recently
 installed declaration with that name wins.
 :::
 
-:::definition "case_selection_policy" (uses := "machine_configuration_tuple") (autoDeps := false)
+:::definition "case_selection_policy" (uses := "core_step_function, machine_configuration_tuple") (autoDeps := false)
 Case selection first searches for the first matching constructor alternative. If none
 matches, it chooses the first default alternative. This two-pass policy makes
 constructor matches take precedence over a default that appears earlier in
@@ -690,7 +732,7 @@ bind constructor fields at this instruction. Failed lookup or tag extraction
 faults before selection.
 :::
 
-:::definition "return_and_unreachable" (uses := "machine_yield_rules") (autoDeps := false)
+:::definition "return_and_unreachable" (uses := "core_step_function, machine_yield_rules") (autoDeps := false)
 A return instruction resolves its value and changes control to yielded; the
 next inspection handles the saved frame or terminates. Unreachable produces a
 terminal fault. Hence the return instruction and final observation are separate
@@ -713,7 +755,7 @@ $$`\begin{aligned}
 \end{aligned}`
 :::
 
-::::definition "runtime_operation_coverage" (uses := "machine_semantic_domains") (autoDeps := false)
+::::definition "runtime_operation_coverage" (uses := "core_step_function, machine_semantic_domains") (autoDeps := false)
 Object/scalar updates, tag changes, reference-count increments and decrements,
 and deletion call runtime helpers, thread the resulting runtime and resume
 their continuation on success.

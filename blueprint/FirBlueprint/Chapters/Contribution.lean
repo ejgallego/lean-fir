@@ -11,10 +11,12 @@ open Verso.Genre.Manual.InlineLean
 tag := "contribution-policy"
 %%%
 
-This chapter owns the FIR proof-development policy, contribution packet and
-statement-revision workflow. Proof work follows the owner assignments in the current checkout, as explained
-under {ref "source-disposition-inventory"}[repository protocol]. The historical scalar trust-reduction case supplies an example of
-statement, trust and consumer review; its September 2026 scope is not a current
+This chapter owns the FIR proof-development and semantic-authoring policy,
+contribution packet and statement-revision workflow. Proof work follows the
+owner assignments in the current checkout, as explained under
+{ref "source-disposition-inventory"}[repository protocol]. The historical
+scalar trust-reduction case supplies an example of statement, trust and
+consumer review; its September 2026 scope is not a current
 assignment. Publishing an external task follows review of its exact statement
 and reproducible environment.
 
@@ -94,6 +96,57 @@ helpers. An axiom, unassociated helper, inference exclusion or weakened
 conclusion cannot replace an unresolved obligation while certifying the
 original goal. Production proof modules must never import Blueprint targets;
 FIR's no-placeholder and exact compiled trust gates continue to apply.
+
+# Mathematical homes and formal associations
+%%%
+tag := "semantic-authoring-policy"
+%%%
+
+Every foundational semantic object needed to understand or state the argument
+needs a stable mathematical home. Give it a labeled, self-contained definition
+that explains its purpose, domain and defining structure or cases. Introduce
+its notation before using it in claims, and identify the exact loaded Lean
+definition when one exists. The {bpref "machine_core_result"}[core result
+datatype] and {bpref "core_step_function"}[core classifier] are distinct
+objects, even though both are needed to explain one inspection.
+
+Choose node boundaries by mathematical role. A definition introduces an
+object; an equation, invariant or correspondence theorem makes a claim about
+it. Associate each node only with declarations that match that role and its
+stated scope. A dispatcher definition identifies the executable function;
+to present a branch equation as checked, supply exact checked evidence for
+that equation. The dispatcher association alone does not certify its
+transcription. Separate a mixed block before attaching an
+association that would cover only part of it. Ordinary implementation helpers
+can use declaration references unless they supply an independently needed
+mathematical interface.
+
+Use the reference mechanisms according to their evidence:
+
+* `uses` records a mathematical dependency of the statement or proof. A claim
+  about a function depends on its definition. Reading links to the expanded
+  cases do not make the dispatcher depend on those claims.
+* `bpref` links the reader to an existing mathematical node; section references
+  supply navigation without adding graph edges.
+* `name` checks a declaration in the imported environment. Its hover describes
+  the loaded declaration; it creates no proof association or status change.
+* `lean` associates a node with its exact formal counterpart. Its status does
+  not extend the declaration's evidence to unrelated prose, omitted premises
+  or a different statement revision.
+
+Keep CLI/API strings, paths and immutable statement transcriptions as literal
+code. Inline Lean terms use the qualified `InlineLean.lean` role to avoid
+ambiguity with Blueprint's code role. Dated source references identify the
+cited revision; they create no proof association or status change.
+
+Review conceptual coverage alongside conservation. Can a reader find the
+mathematical meaning of each central object, its exact formal counterpart or
+open evidence boundary, and the statements that consume it? Preserving labels,
+equations, routes and graph counts does not answer those questions. Conversely,
+adding nodes or associations does not discharge semantic premises or complete
+proofs. Record intentional changes and review the mathematical account as well
+as the generated status data; this is an authoring review, not a second status
+database or coverage checker.
 
 # Completion evidence and contribution readiness
 
