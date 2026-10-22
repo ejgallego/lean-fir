@@ -5,6 +5,7 @@ import FirBlueprint.Notation
 import FirBlueprint.Chapters.W6
 import FirBlueprint.RetainedInitializerScene
 import FirBlueprint.Targets.Literal42
+import FirBlueprint.Targets.Literal42NamedEntry
 import FirTalos.Correctness.FunctionExamples
 import FirTalos.Correctness.FunctionCaseExample
 
@@ -387,23 +388,94 @@ encoded physical word is $`2 \cdot 42 + 1 = 85`, so no heap growth or resource
 premise is required for this allocation.
 :::
 
-## A separate choice for named source entry
+## Named source entry and cache publication
 
-Starting instead with the {bpref "named-source-entry"}[source invocation]
-`initialState abiLiteralProgram main #[]` changes the question. Its nullary call
-adds a cache frame, and {bpref "nullary_cache_semantics"}[publication] records
-`main` with tagged 42 in the source globals. This literal body has no nullary
+The source boundary for a generated code export is already chosen: resolve
+the declaration, bind its parameters exactly, and enter its body without an
+internal declaration-cache frame. The differential oracle uses this
+{bpref "source-export-entry-adapter"}[source-export adapter], matching the
+{bpref "literal42-body-export-instance"}[proved body-entry fixture]. The
+earlier adapter/cache mismatch is resolved; no policy change is needed here.
+
+Starting instead with {bpref "named-source-entry"}[`initialState`]
+invokes the source declaration by name. For the fixed nullary literal fixture,
+the {bpref "literal42-named-cache-publication"}[four-step calculation] shows
+that its cache frame publishes `main` with tagged 42. The actual terminal
+runtime therefore has a nonempty global table. This literal body has no nullary
 call site, so {name Fir.Wasm.cachedDeclarationNames}`cachedDeclarationNames`
-is empty; its direct target export has no corresponding `main` cache slot or
-publication step.
+is empty; its direct target export has no corresponding `main` publication.
 
-The {bpref "concrete-runtime-relation"}[full runtime relation] requires source
-cached globals to have initialized target counterparts. Consequently the
-body theorem cannot simply be extended through source staging with the same
-terminal-runtime postcondition. Choosing a matching entry/cache policy is a
-separate semantic design decision, not a premise of the body-entry goal above.
-The {bpref "machine_observation_projection"}[public source observation] omits
-cached globals, so agreement of observed returns would be a different claim.
+The distinction matters to the full runtime contract. A target final store
+satisfying the body theorem's `RefinedReturnPost {}` cannot also relate to that
+published source runtime, even using another witness:
+{bpref "literal42-named-runtime-incompatibility"}[the cache requirements conflict].
+The {bpref "literal42-named-observation-diagnostic"}[separate observation calculation]
+shows equal returned observations for this fixture because that projection
+omits globals. The {bpref "concrete-runtime-relation"}[full runtime relation]
+still distinguishes those states. This named-call comparison leaves the
+already proved code-export contract unchanged.
+
+:::definition "source-export-entry-adapter" (parent := "contracts") (owner := "w6") (uses := "source-fuel-runner, named-source-entry") (autoDeps := false)
+The differential source adapter first looks up the named declaration and
+binds the supplied arguments to its parameters exactly. Missing declarations
+and binding failures produce source fault observations. For a code declaration,
+it runs the selected body at `.code` with that bound environment, empty joins
+and frames, and the default empty runtime. It adds no internal nullary cache
+frame. An external declaration instead delegates to named `runProgram`.
+
+This is the existing private `runSourceExport` helper called by
+`runDifferential` in `integration/talos/FirTalos/Differential.lean`. The
+enclosing differential runner rejects heap-backed entry arguments and live
+reuse tokens because this boundary supplies no initial heap. The code-export
+theorem covers the code-body branch, not the external-declaration fallback.
+Exact body entry and parameter binding still require the target's ABI and
+runtime refinement premises.
+:::
+
+:::theorem "literal42-named-cache-publication" (parent := "execution") (owner := "w6") (uses := "named-source-entry, executable_evaluation") (lean := "FirBlueprint.Targets.literal42NamedEntrySteps, FirBlueprint.Targets.literal42NamedCachePublished") (autoDeps := false)
+For every source external implementation, `initialState abiLiteralProgram main #[]`
+reaches `literal42NamedFinalState` in exactly four successful executable steps.
+Its `literal42NamedPublishedRuntime` has globals
+`[(main, .object (.tagged 42))]` and differs from the empty runtime. The final
+control is yielded tagged 42 with no remaining frames. The terminal observation
+inspection is not counted among those four steps.
+:::
+
+:::proof "literal42-named-cache-publication" (uses := "nullary_cache_semantics")
+The cold named invocation enters the code with `.cache main`; the next two
+steps bind the literal and return its value. The fourth step fires the cache
+frame, calling `setGlobal` and leaving the yielded value with an empty frame
+stack. The immediate value leaves the heap unchanged.
+:::
+
+:::theorem "literal42-named-runtime-incompatibility" (parent := "execution") (owner := "w6") (uses := "return-post, concrete-runtime-relation") (lean := "FirBlueprint.Targets.literal42BodyPost_excludesNamedRuntime") (autoDeps := false)
+If a target final store and result list satisfy
+`RefinedReturnPost {} (.object (.tagged 42)) .tobject []`, then no refinement
+witness relates that final store's concrete runtime to
+`literal42NamedPublishedRuntime`. The claim concerns the full runtime relation,
+including cached globals; it leaves the proved body/export theorem unchanged.
+:::
+
+:::proof "literal42-named-runtime-incompatibility" (uses := "literal42-named-cache-publication")
+Relating the published source runtime requires an initialized concrete slot
+for `main`. The body postcondition's reverse global relation would then require
+`main` in the empty source globals, a contradiction. Changing the witness does
+not remove these two global-table requirements.
+:::
+
+:::theorem "literal42-named-observation-diagnostic" (parent := "execution") (owner := "w6") (uses := "named-source-entry, executable_evaluation, machine_observation_projection") (lean := "FirBlueprint.Targets.literal42NamedEntryObservation") (autoDeps := false)
+For every source external implementation, the named literal invocation
+evaluates to `ReturnedObservation literal42NamedPublishedRuntime`
+of tagged 42. That observation equals `ReturnedObservation {}` of the same
+value. This separately named diagnostic uses the existing projection, which
+omits cached globals. It proves no full-runtime refinement or cache-erasure law.
+:::
+
+:::proof "literal42-named-observation-diagnostic" (uses := "literal42-named-cache-publication")
+Use the four-step path and the final yielded-state inspection. The published
+and empty runtimes have the same heap, world and trace, so their returned
+observations coincide even though their global tables differ.
+:::
 
 Beyond this body-entry fixture, the planned closed concrete instances remain
 future work. They develop the

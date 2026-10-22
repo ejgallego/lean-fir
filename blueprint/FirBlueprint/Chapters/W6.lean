@@ -109,7 +109,8 @@ capacity and byte budget, installed primitive-handler laws, cache/global
 agreement and closure-ABI/table facts. These are the existing frame's premises;
 the new predicate does not prove them. It contains no compiler current-step
 admission or future target execution. The source starts at the selected code
-body through `sourceCodeState`; a named-call entry needs its separate
+body through `sourceCodeState`; a
+{bpref "named-source-entry"}[named-call entry] needs its separate
 connecting argument.
 :::
 

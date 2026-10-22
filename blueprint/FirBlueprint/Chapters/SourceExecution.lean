@@ -205,6 +205,13 @@ $$`\begin{aligned}
 
 The runtime defaults to the empty runtime. This constructor does not enter
 the selected code body or prove that the declaration/arguments are admissible.
+The {bpref "nullary_cache_semantics"}[nullary call protocol] may install a
+cache-publication frame. The
+{bpref "source-export-entry-adapter"}[code-export adapter] instead binds
+parameters and enters the body directly, as in the
+{bpref "literal42-body-export-instance"}[proved literal fixture]. Its
+{bpref "literal42-named-cache-publication"}[named-call diagnostic] makes the
+different cache behavior explicit.
 :::
 
 The {bpref "named-source-entry"}[named entry] fixes the initial configuration.
