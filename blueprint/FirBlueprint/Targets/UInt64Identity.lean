@@ -45,6 +45,22 @@ theorem uint64IdentityCaptureShape :
       .code (.return uint64IdentityParameter.fvarId) := by
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
+/-- The actual captured singleton return body passes the production
+closure-flow check through its verified program and return equations. The
+declaration-array equality is checked locally against this stored capture. -/
+theorem uint64IdentityClosureFlow :
+    Fir.Wasm.closureFlowSafeProgram uint64IdentityProgram = true := by
+  have declarations :
+      uint64IdentityProgram.decls = #[uint64IdentityDeclaration] := by
+    rfl
+  have body : uint64IdentityDeclaration.value =
+      .code (.return uint64IdentityParameter.fvarId) :=
+    uint64IdentityCaptureShape.2.2.2.2
+  rw [Fir.Wasm.closureFlowSafeProgram_singleton_code
+    uint64IdentityProgram uint64IdentityDeclaration declarations
+    (.return uint64IdentityParameter.fvarId) body]
+  exact Fir.Wasm.closureFlowSafeCode_return _ _ _
+
 /-- For the identical generated declaration row, a UInt64 parameter enters in
 its exact i64 lane for every value. Runtime initialization, clear failure,
 local representation and parameter count are conclusions. Static parameter

@@ -523,7 +523,7 @@ the classifier equation. This static goal remains open without adding a native
 or bitvector decision assumption.
 :::
 
-:::theorem "uint64-identity-closure-flow" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "uint64-identity-fixture") (autoDeps := false)
+:::theorem "uint64-identity-closure-flow" (parent := "frontier") (owner := "w6") (uses := "uint64-identity-fixture") (lean := "FirBlueprint.Targets.uint64IdentityClosureFlow") (autoDeps := false)
 The fixed captured program passes the production
 {name Fir.Wasm.closureFlowSafeProgram}`closure-flow check`:
 
@@ -531,20 +531,17 @@ The fixed captured program passes the production
 :::
 
 :::proof "uint64-identity-closure-flow"
-The intended check traverses declaration bodies, tracking known closure shapes
-and checking applications against their recorded arities. The captured shape
-has one terminal return body. The implementation returns `true` in this case.
-However,
-{name Fir.Wasm.closureFlowSafeCode}`closureFlowSafeCode` and
-{name Fir.Wasm.closureFlowSafeAlt}`closureFlowSafeAlt` are mutual partial
-definitions that expose no kernel equations through the current proof
-interface. Closing the stated
-equation needs a verified interface for the actual production check.
+Kernel reduction identifies the actual captured declaration array as `#[d]`.
+The captured body's equation identifies its code as `.return a.fvarId`.
+Apply the production
+{name Fir.Wasm.closureFlowSafeProgram_singleton_code}`singleton-program equation`
+to reduce the program check to this code with empty shape information. The
+{name Fir.Wasm.closureFlowSafeCode_return}`return equation` then proves `true`.
 
-This is a separate static input to the
+The resulting equation supplies a separate static input to the
 {bpref "supported-export"}[supported-export constructor]. The identity's
 {bpref "uint64-identity-parameter-classification"}[parameter-classifier equation]
-is also open and does not establish this check.
+remains open and is independent of this checked fact.
 :::
 
 :::theorem "uint64-identity-export-package" (parent := "compiler") (owner := "w6") (tags := "open, statement-review") (uses := "uint64-identity-fixture, supported-export-package") (autoDeps := false)
@@ -557,9 +554,9 @@ therefore select the same target function.
 :::
 
 :::proof "uint64-identity-export-package" (uses := "uint64-identity-parameter-classification, uint64-identity-closure-flow, supported-export")
-Establish both the {bpref "uint64-identity-parameter-classification"}[classifier]
-and {bpref "uint64-identity-closure-flow"}[closure-flow] equations for this capture,
-alongside its support and compiler equations, then construct
+Use the checked {bpref "uint64-identity-closure-flow"}[closure-flow equation]
+and establish the {bpref "uint64-identity-parameter-classification"}[classifier],
+support and compiler equations for this capture, then construct
 the generated row and supported export through the production pipeline, at
 common context, source-function and module indices. Canonical export lookup
 then identifies their target function; no independent target-function equality
