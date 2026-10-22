@@ -4,6 +4,7 @@ import VersoBlueprint
 import FirBlueprint.Notation
 import FirBlueprint.Chapters.W6
 import FirBlueprint.RetainedInitializerScene
+import FirBlueprint.Targets.Literal42
 import FirTalos.Correctness.FunctionExamples
 import FirTalos.Correctness.FunctionCaseExample
 
@@ -188,14 +189,34 @@ write are to be established for these fixed data, not retained as assumptions.
 
 :::
 
-:::proof "literal42-body-export-instance" (uses := "natural-literal-export-family, supported-export, concrete-state-relation")
-Construct the package with the existing supported-pipeline theorem, retaining
-its generated context and function. Discharge the fixture facts in the table
-below, then instantiate the natural-literal family with empty parameter and
-caller-tail lists. Connect the generated context's source state to the fixed
-`abiLiteralContext` source state through their common program; full equality of
-the contexts is not needed. This fixture construction and application remain
-unproved.
+:::proof "literal42-body-export-instance" (uses := "natural-literal-export-family, supported-export, concrete-state-relation, literal42-selected-empty-entry")
+The remaining steps use the actual compiler-selected context, function and
+local row throughout:
+
+* Reuse the checked
+  {name FirTalos.Correctness.abiLiteralSourceModule_lowered}`abiLiteralSourceModule_lowered`
+  and {name FirTalos.Correctness.abiLiteralAdaptedModule_adapted}`abiLiteralAdaptedModule_adapted`
+  equations. Prove concrete host resolution, the declaration/body and result
+  classification facts, and the closure-flow check; then apply the
+  {bpref "supported-export"}[supported-pipeline constructor]. The existing
+  symbolic resolved-host package cannot supply this concrete package.
+* Apply {bpref "literal42-selected-empty-entry"}[the checked empty-entry fact]
+  to that package. It constructs the full `StateRelated` entry for the actual
+  initial store, module witness and `spec.targetFunction.toLocals []`.
+  Constructing the static package remains open.
+* Establish the fixed literal equation, `.tobject` classification and local
+  read, zero parameter count and writable selected result slot. Reduce source
+  literal evaluation and concrete `allocateNatural` to unchanged runtime/heap
+  and word 85. These fixture facts and the checked local write remain open.
+* Instantiate the {bpref "natural-literal-export-family"}[conditional family]
+  with empty parameter and caller-tail lists. Connect its generated context's
+  source state to `abiLiteralContext` through the common program; full context
+  equality is not needed. This application must produce both source evaluation
+  and the fixed named-export postcondition; it remains open.
+
+The entry lemma removes a dynamic premise once the static package is built.
+It does not complete this body-entry theorem. The table below records the same
+plan with its current evidence.
 :::
 
 The remaining work is finite, but its parts have different evidence. “Expected
@@ -221,8 +242,8 @@ claim that the equation has already been added to the proof.
   * Expected computation plus the constructor's exact local row. Retain its context and function; do not identify them with the old fixture context without proof.
 *
   * Related empty entry
-  * Runtime initialization lemma already checked; fixture lift open
-  * Assemble the actual initial store, witness and function locals; prove failure is clear and the empty environment satisfies the local relation.
+  * {bpref "literal42-selected-empty-entry"}[Checked lift from the static package]
+  * Apply it to the constructed package's actual store, module witness and selected function locals. Package construction, arity and checked writes remain separate.
 *
   * No parameters and a writable result slot
   * Fixed nullary source; concrete layout facts open
@@ -251,11 +272,30 @@ context field.
 
 For entry, {name Fir.Wasm.Concrete.ConcreteRuntimeRel.moduleInitial}`moduleInitial`
 already relates the empty source runtime to initial concrete memory, declared
-globals and the module's closure tables. Lifting that result through concrete
+globals and the module's closure tables. The checked
+{bpref "literal42-selected-empty-entry"}[entry lemma] lifts that result through concrete
 {name FirTalos.Concrete.initialStore}`initialStore` and its host, adding the
-clear failure channel and vacuous empty-environment relation, is the remaining
-fixture assembly. The family accepts genuinely related arbitrary entries; this
-closed goal must construct one, rather than ask a caller to supply it.
+clear failure channel and vacuous empty-environment relation for the selected
+function's actual locals. It still requires the concrete static package.
+The family accepts genuinely related arbitrary entries; this closed goal must
+build its package and apply that entry lemma, rather than ask a caller to
+supply a dynamic relation.
+
+:::theorem "literal42-selected-empty-entry" (parent := "execution") (owner := "w6") (uses := "supported-export-package, concrete-state-relation") (lean := "FirBlueprint.Targets.literal42SelectedConcreteEntry") (autoDeps := false)
+Given a concrete supported-export package for the fixed `abiLiteralProgram`,
+`abiLiteralCode`, `abiLiteralSourceModule`, `abiLiteralAdaptedModule` and export
+`main`, the empty source runtime and environment are `StateRelated` to the
+actual concrete initial store, the selected target function's
+`spec.targetFunction.toLocals []` and the module's initial refinement witness.
+The witness uses that source module's closure dispatch and descriptors.
+
+The proof derives runtime initialization, the clear failure channel and the
+vacuous empty-environment local relation. The static package is its sole
+premise; proving that such a package exists still requires concrete host
+resolution. Zero arity, literal/local equations, allocation success, the checked
+write and execution remain separate obligations of
+{bpref "literal42-body-export-instance"}[the open instance].
+:::
 
 ## A separate choice for named source entry
 
