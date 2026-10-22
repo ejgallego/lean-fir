@@ -24,7 +24,9 @@ integer, Lean's `UInt64`, and returns it unchanged. Its intermediate code
 returns the supplied number. The compiled module exposes a callable function,
 called an *export*, whose argument is a Wasm encoding of that number. Does
 calling this export return the corresponding number? We want an answer for
-every permitted input.
+every permitted input. The {bpref "uint64-identity-fixture"}[captured identity]
+below fixes the source program and its parameter; the
+{bpref "uint64-identity-export-instance"}[export goal] states that all-input claim.
 
 To compare these executions, we first specify how each program runs. The
 source machine executes the intermediate code with
