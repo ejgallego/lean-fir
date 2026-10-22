@@ -516,30 +516,31 @@ exactly one `uint64` ABI kind:
 :::proof "uint64-identity-parameter-classification"
 The captured parameter's `UInt64` type is established by
 {bpref "uint64-identity-fixture"}[the structural facts]. The remaining equation
-also passes through the compiler's expression classifier. Its opaque expression
-comparison did not reduce in the attempted kernel proof; the type equality
-alone is not the classifier equation. No new native or bitvector decision is
-assumed to discharge this goal.
+also passes through the compiler's ABI and erased-lane classifiers. Both use
+an opaque expression comparison, whose current proof interface supplies no
+verified equations for these canonical types. The type equality alone is not
+the classifier equation. This static goal remains open without adding a native
+or bitvector decision assumption.
 :::
 
 :::theorem "uint64-identity-export-package" (parent := "compiler") (owner := "w6") (tags := "open, statement-review") (uses := "uint64-identity-fixture, supported-export-package") (autoDeps := false)
 For the fixed capture $`p`, production lowering, adaptation and concrete host
 resolution succeed. Write $`M`, $`T` and $`h` for their outputs. There is a
 generated internal-declaration row for the captured return body and a concrete
-supported-export package for its selected named export. They select the same
-context, source function and target function. The export's effective result
-ABI is exactly `uint64`.
+supported-export package for its selected named export. They share the context,
+source function and adapted-module indices. Their canonical export lookups
+therefore select the same target function.
 :::
 
 :::proof "uint64-identity-export-package" (uses := "uint64-identity-parameter-classification, supported-export")
 Establish the fixed capture's support and compiler equations, then construct
-the generated row and supported export through the production pipeline.
-Retain their common context/source function and prove that
-`row.targetFunction = spec.targetFunction`; separate existential choices do not
-supply this identification. Concrete resolution and the selected export lookup
-must belong to those same module outputs. Prove `spec.sourceResultKind = .uint64`
-as an exact result-ABI fact, in addition to the parameter-classifier equation.
-No closed row or supported package has yet been supplied by the ingress lemma.
+the generated row and supported export through the production pipeline, at
+common context, source-function and module indices. Canonical export lookup
+then identifies their target function; no independent target-function equality
+is required. Concrete resolution and the selected export lookup must belong
+to those same module outputs. A closed row and supported package remain to be
+constructed. The exact returned ABI follows from scalar postcondition
+inversion below; this route needs no separate `spec.sourceResultKind` equality.
 :::
 
 :::theorem "uint64-identity-selected-entry" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, concrete-state-relation") (lean := "FirBlueprint.Targets.uint64IdentitySelectedEntry") (autoDeps := false)
@@ -574,6 +575,77 @@ identity route below does not require it. The existing
 source ABI typing separately from this physical source/target relation.
 :::
 
+:::theorem "uint64-identity-source-return" (parent := "execution") (owner := "w6") (uses := "uint64-identity-fixture, source-value-forms") (lean := "FirBlueprint.Targets.uint64IdentitySourceReturn") (autoDeps := false)
+For every context $`C` and input $`x`, the captured return body evaluates from
+$`E_x` to $`v_x`, preserving the empty runtime. More precisely, the code-body
+relation {name FirTalos.Correctness.CodeEvaluates}`CodeEvaluates` holds as
+
+`CodeEvaluates C {} E_x (.return a.fvarId) {} v_x`.
+:::
+
+:::proof "uint64-identity-source-return"
+Looking up the parameter just bound in $`E_x` returns $`v_x`; the return rule
+then establishes the code-body relation. The captured shape identifies this
+return instruction with the actual declaration body. Executable machine
+evaluation is supplied by the conditional export theorem below.
+:::
+
+:::theorem "uint64-identity-return-abi" (parent := "execution") (owner := "w6") (uses := "return-post") (lean := "FirBlueprint.Targets.uint64IdentityReturnPost") (autoDeps := false)
+For every input $`x`, ABI kind $`\kappa`, final store $`s` and result list
+$`w`, if `RefinedReturnPost {} v_x κ [] s w` holds, then
+$`\kappa=\mathsf{uint64}` and `RefinedReturnPost {} v_x .uint64 [] s w` holds.
+The complete runtime refinement, clear failure channel and exact result stack
+are retained.
+:::
+
+:::proof "uint64-identity-return-abi" (uses := "physical-value-relation")
+Extract the returned {name FirTalos.Concrete.PhysicalValueRel}`PhysicalValueRel`
+witness. Its {name FirTalos.Concrete.PhysicalValueRel.semanticValueAtAbi}`semanticValueAtAbi`
+consequence has only the `uint64` constructor for $`v_x`, forcing the ABI
+equality. Substitute that equality while retaining the same runtime, witness,
+physical value and result stack.
+:::
+
+:::theorem "uint64-identity-conditional-body-export" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, supported-export-package, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityConditionalBodyExport") (autoDeps := false)
+Fix a generated internal-declaration row for $`p`, $`d` and the captured return
+body, and a concrete supported-export package at the same context $`C`,
+symbolic module $`M`, source function $`F` and adapted module $`T`. Its host
+package is $`h`, and its export name is the captured declaration's canonical
+name `d.name.toString`. *Assume* the static equation
+`declarationParameterKinds? p d = some #[.uint64]`.
+
+For every source external implementation and every $`x`:
+
+* the captured source program from $`\sigma_x` executes to the returned
+  observation of $`v_x` with the empty runtime;
+* that canonical target export, called on `[q_x]` from
+  `initialStore M T.wasmModule`, terminates with
+  `RefinedReturnPost {} v_x .uint64 []`.
+
+The row, export package and classifier equation are the static premises.
+Related entry, arity, source evaluation and target execution are conclusions.
+:::
+
+:::proof "uint64-identity-conditional-body-export" (uses := "uint64-identity-selected-entry, uint64-identity-source-return, uint64-identity-return-abi")
+The row's canonical export equation and the package's export lookup identify
+the target index. Their retained function lookups then identify the selected
+target function. Apply the {bpref "uint64-identity-selected-entry"}[entry theorem]
+to this row and classifier equation; transport its initialized locals and
+arity along that derived function equality.
+
+Use the {bpref "uint64-identity-source-return"}[actual source return] in
+{name FirTalos.Concrete.ConcreteSupportedExport.correctReturn}`correctReturn`,
+with `[q_x]` and empty caller tail. The package's program identity identifies
+the source state with $`\sigma_x`. Strengthen each returned postcondition using
+{bpref "uint64-identity-return-abi"}[the exact ABI consequence], preserving the
+full return contract and fuel guarantee.
+
+The fixed packages precede the arbitrary external implementation and input.
+This is source body entry; the original-Lean semantic bridge and named source
+invocation remain separate. No general entry frame, dynamic execution premise,
+target-function equality premise or `spec.sourceResultKind` premise is needed.
+:::
+
 :::theorem "uint64-identity-export-instance" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (uses := "uint64-identity-fixture, executable_evaluation, concrete-export-termination, return-post") (autoDeps := false)
 For the fixed captured program $`p`, production lowering, adaptation and
 concrete host resolution succeed, yielding one symbolic module $`M`, adapted
@@ -591,44 +663,33 @@ capture. The result ABI is `uint64`; no package, state relation or successful
 execution is retained as an input assumption.
 :::
 
-::::proof "uint64-identity-export-instance" (uses := "uint64-identity-export-package, uint64-identity-selected-entry")
-Use the following facts for one common generated row and export package:
+::::proof "uint64-identity-export-instance" (uses := "uint64-identity-parameter-classification, uint64-identity-export-package, uint64-identity-conditional-body-export")
+The dynamic argument is now established by the
+{bpref "uint64-identity-conditional-body-export"}[conditional body/export theorem].
+To prove this fixed unconditional instance, supply its static inputs:
 
 :::table +header
 *
-  * Required fact
-  * Discharge
+  * Fact
+  * Remaining construction or checked consequence
 *
   * Parameter classification
   * Prove the exact {bpref "uint64-identity-parameter-classification"}[closed classifier equation].
 *
-  * Static row, export and exact result ABI
-  * Construct {bpref "uint64-identity-export-package"}[the package], retaining the row/export identities and `spec.sourceResultKind = .uint64`.
+  * Production row, export and hosts
+  * Construct {bpref "uint64-identity-export-package"}[the package] for the same module/context/source-function indices and canonical export, with actual lowering, adaptation and resolution outputs.
 *
-  * Physical parameter entry and arity
-  * Apply {bpref "uint64-identity-selected-entry"}[the conditional ingress theorem] to that same row and the established classifier equation for arbitrary $`x`.
-*
-  * Source return
-  * Use the actual captured return body and parameter binding to construct `CodeEvaluates` for returning $`v_x`.
-*
-  * Export execution with exact ABI
-  * Apply {name FirTalos.Concrete.ConcreteSupportedExport.correctReturn}`ConcreteSupportedExport.correctReturn` with `[q_x]` and empty caller tail, using the row/export linkage. In its returned postcondition, prove that the physical representation of $`v_x` forces the existential result kind to be `uint64`.
+  * All-input source body and exact target return
+  * Apply the checked {bpref "uint64-identity-conditional-body-export"}[conditional theorem] to those fixed static inputs. It derives entry and arity, source return, common target selection and the exact `uint64` postcondition for every $`x` and source external implementation.
 :::
 
-The return theorem derives compiler local lookup and target-body facts from
-the supported package. Its result initially existentially quantifies an ABI.
-For each returned {name FirTalos.Concrete.PhysicalValueRel}`PhysicalValueRel`
-witness, {name FirTalos.Concrete.PhysicalValueRel.semanticValueAtAbi}`semanticValueAtAbi`
-gives {name FirTalos.Concrete.SemanticValueAtAbi}`SemanticValueAtAbi` for $`v_x`.
-The only constructor for this `uint64` scalar forces the result kind to be
-`uint64`; retain the other `RefinedReturnPost` conjuncts under that equality.
-This is a further proof step: the package's static result-ABI equality alone
-does not identify the return theorem's existential kind.
-Only the static package, source return evaluation, `StateRelated` and arity are
-needed by this route. Uniform compiler admission and the stronger general entry
-frame are not additional identity premises. This goal concerns the captured
-LCNF body and concrete export, with the original-Lean semantic bridge and
-released binary artifact correctness separate.
+The remaining obligations are the exact classifier and the closed production
+construction. Exact returned ABI in the conditional execution proof follows
+from the checked postcondition consequence, without a separate static result-ABI
+equality. Uniform compiler admission and the stronger
+general entry frame are not additional identity premises. The unconditional
+goal still concerns the captured LCNF body and concrete export, with the
+original-Lean semantic bridge and released binary artifact correctness separate.
 ::::
 
 ## Further selected programs

@@ -10,7 +10,9 @@ The program below is constructor-quoted and kernel-checked from the actual
 original source declaration. This establishes structural capture provenance,
 not correctness of Lean's compilation to final LCNF. The entry theorem keeps
 its generated row and opaque static classifier equation explicit; it does not
-assert a closed supported package, a full LCNF entry frame, or export execution.
+assert a closed supported package or a full LCNF entry frame. The final theorem
+derives all-input body/export execution conditionally on that same row, static
+classification and a supported export package; it introduces no dynamic premise.
 -/
 
 open Lean Lean.Compiler Elab Command
@@ -94,5 +96,86 @@ theorem uint64IdentitySelectedEntry
         row.sourceParameterBindings classified
     have signature := FirTalos.Correctness.function_preserves_signature row.functionAdapted
     simp [Wasm.Function.numParams, signature.1, parameterBindings]
+
+/-- A returned UInt64 semantic scalar forces the existential return ABI to be
+exactly uint64. The complete runtime, failure and result-stack postcondition
+is retained, rather than replaced by an observation-only claim. -/
+theorem uint64IdentityReturnPost
+    (value : UInt64) {kind : AbiKind}
+    {final : Wasm.Store FirTalos.Concrete.Host} {results : List Wasm.Value}
+    (post : FirTalos.Concrete.RefinedReturnPost {}
+      (.scalar (.uint64 value)) kind [] final results) :
+    kind = .uint64 ∧
+    FirTalos.Concrete.RefinedReturnPost {}
+      (.scalar (.uint64 value)) .uint64 [] final results := by
+  obtain ⟨witness, physical, runtime, failure, related, returned⟩ := post
+  have typed := related.semanticValueAtAbi
+  have sameKind : kind = .uint64 := by cases typed; rfl
+  subst kind
+  exact ⟨rfl, witness, physical, runtime, failure, related, returned⟩
+
+/-- The captured return body evaluates from its actual bound parameter for
+every UInt64 value and preserves the empty runtime exactly. CaptureShape
+identifies this body with the original declaration's captured code. -/
+theorem uint64IdentitySourceReturn
+    (context : Fir.Wasm.Context) (value : UInt64) :
+    CodeEvaluates context {}
+      (bind [] uint64IdentityParameter.fvarId (.scalar (.uint64 value)))
+      (.return uint64IdentityParameter.fvarId) {} (.scalar (.uint64 value)) := by
+  exact .ret (lookup_bind_self _ _ _)
+
+/-- All-input correctness of the captured identity body and its canonical
+target export, conditional only on the selected static row, supported package
+and exact parameter-classifier equation. Canonical export lookup proves that
+the row and package select the same target function. Entry, arity, source
+evaluation and target termination are conclusions. Hosts are fixed before
+arbitrary source externals and scalar inputs. This is body entry, not named
+source invocation or correctness of Lean-to-LCNF capture. -/
+theorem uint64IdentityConditionalBodyExport
+    {context : Fir.Wasm.Context}
+    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
+    {target : FirTalos.AdaptedModule}
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    (row : FirTalos.Concrete.ConcreteGeneratedInternalDeclaration
+      uint64IdentityProgram uint64IdentityDeclaration context
+      (.return uint64IdentityParameter.fvarId) sourceModule sourceFunction target)
+    (spec : FirTalos.Concrete.ConcreteSupportedExport uint64IdentityProgram context
+      (.return uint64IdentityParameter.fvarId) sourceModule sourceFunction target hosts
+      uint64IdentityDeclaration.name.toString)
+    (classified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64]) :
+    ∀ (sourceExternals : ExternalImpl) (value : UInt64),
+      ExecEvaluates sourceExternals
+        ({ program := uint64IdentityProgram
+           control := .code (.return uint64IdentityParameter.fvarId)
+           env := bind [] uint64IdentityParameter.fvarId
+             (.scalar (.uint64 value)) } : MachineState)
+        (ReturnedObservation {} (.scalar (.uint64 value))) ∧
+      FirTalos.Concrete.ConcreteExportTerminatesWith hosts.env target.wasmModule
+        uint64IdentityDeclaration.name.toString
+        (FirTalos.Concrete.initialStore sourceModule target.wasmModule) [.i64 value]
+        (FirTalos.Concrete.RefinedReturnPost {} (.scalar (.uint64 value)) .uint64 []) := by
+  have exported := row.canonicalExport spec.programNamesUnique spec.lowered spec.adapted
+  have sameIndex : row.targetFunctionIndex = spec.targetFunctionIndex :=
+    Option.some.inj (exported.symm.trans spec.exported)
+  have selected := row.targetFunctionFound
+  rw [sameIndex] at selected
+  have sameTarget : row.targetFunction = spec.targetFunction :=
+    Option.some.inj (selected.symm.trans spec.targetFunctionFound)
+  intro sourceExternals value
+  obtain ⟨entry, arity⟩ := uint64IdentitySelectedEntry row classified value
+  rw [sameTarget] at entry arity
+  have result := spec.correctReturn
+    (sourceExternals := sourceExternals)
+    (parameters := [.i64 value]) (callerTail := [])
+    (uint64IdentitySourceReturn context value)
+    (by simpa using entry) arity
+  refine ⟨?_, ?_⟩
+  · simpa [sourceCodeState, spec.contextProgram] using result.1
+  · obtain ⟨kind, functionIndex, found, fuelBound, terminates⟩ := result.2
+    refine ⟨functionIndex, found, fuelBound, ?_⟩
+    intro fuel enough
+    obtain ⟨results, final, executed, post⟩ := terminates fuel enough
+    exact ⟨results, final, executed, (uint64IdentityReturnPost value post).2⟩
 
 end FirBlueprint.Targets
