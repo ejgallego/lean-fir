@@ -3,7 +3,7 @@
 Migration recommendation: **not ready**. The isolated final-release experiment
 executes the complete native/LCNF/V8 corpus consistently and passes matching
 C/Wasm and artifact/browser gates, but strict coverage, full Talos compilation,
-compiled trust, and Blueprint bootstrap remain blocked. Main, live packages,
+compiled trust, and generated-site links remain blocked. Main, live packages,
 and preview 8138 were not changed; this is not a landing candidate.
 
 ## Identity and boundary
@@ -17,18 +17,21 @@ and preview 8138 were not changed; this is not a landing candidate.
 - Pristine Talos `80644390de3ad4db3055445259a034413ae41577` is retained;
   experimental root dependency overrides mathlib to final 4.35 tag commit
   `56a005855ea17e0b0958f73ec801ae140b0a1679`. This is not upstream Talos support.
-- Blueprint retains VersoBlueprint `19451b009e306e7436b82f4d9093c4d15f8cdfd8`
-  and Verso `52c8c9557bcb5cc8c0edc0ee37e74311a3d53ee9` pins; only its
-  child toolchain/mathlib dependency experiment changes. Exact pins are in its manifest.
+- Continuation uses nominated VBP development source
+  `7bd0c10f0b77d75ab81fe2a2005f6a6428983d27` and its pinned rc4 Verso/SubVerso
+  lineage under final Lean, with shared final-mathlib overrides. Exact revisions
+  are in the Blueprint manifest and [source provenance](lean-435-vbp-dependencies.json).
+  The earlier `125f3ee945` checkpoint with historical VBP19451 remains preserved.
 - No FIR proof bodies, trust expectations, shared semantic definitions, production
   emitter/interpreter code or Blueprint prose were changed. Corpus edits register
   the measured exact final compiler identity and retain negative identity checks;
   all strict shape assertions remain unchanged.
 
-## Validation matrix
+## Initial qualification matrix (preserved `125f3ee945`)
 
-These are local qualification results for the implementation/configuration in this
-checkpoint. Documentation successors do not make previously failed gates green.
+These are local qualification results for the initial implementation/configuration.
+The nominated VBP continuation below supersedes its historical Blueprint dependency
+experiment only. Documentation successors do not make previously failed gates green.
 Successful quiet-run logs are normally removed; failures remain in local ignored state.
 
 | Family | Result | Evidence / interpretation |
@@ -205,11 +208,100 @@ worktree TMPDIR. A local ignored browser launcher sets only Chrome's TMPDIR to
 `.deps/t` in this same worktree. The complete artifact gate then passed; no gate
 assertion or browser behavior was changed.
 
+## Nominated VBP development continuation
+
+ROOT-BP-20261022-002 nominates exact development source VBP
+`7bd0c10f0b77d75ab81fe2a2005f6a6428983d27`. ROOT-TALOS-20261022-004 continues
+qualification in this same child from preserved checkpoint `125f3ee945`.
+The producer owns configuration; the existing Blueprint owner owns prose,
+definition associations, graph/status/reference/CLI/API consumer validation.
+No VBP/Verso/SubVerso upstream source has been edited, and no rc4 compiler was
+used to validate this continuation.
+
+The dependency lock combines the VBP7bd development manifest with final mathlib's
+manifest. Final mathlib takes precedence for the shared packages below:
+
+| Package | VBP7bd input | Final-mathlib override |
+| --- | --- | --- |
+| ProofWidgets | `d5ad4a0b79fa7f9818fe1380d05a3f6143823c09` | `df72b022e558978a1c50264cfc4d7fec86fa8e04` |
+| Cli | `82c11b9717083154aefc5fe8d4cba4bbf046298f` | `c24fe6078c630e89b489bffe59b3e20ac30d12c8` |
+| plausible | `aef59637faa9e85fa2486acaaf906ce3f572af7c` | `dfa4f38190d07c37e315953e08b90fe2d95b3c24` |
+
+Other nominated development dependencies are exact, not mutable branch heads:
+Verso `01a09f320122475119588526857a07d218aef600`,
+SubVerso `892d6dc520270b5fb8c1291dd1b131e8c16255ed`,
+Slides `4118a25cb21aa267beabc4a01e2f20fdc62933fd`,
+Illuminate `86aa7e62f42b2a82daf9692b191febde1f3d65f9`, and optional VIR
+`aa465b873387a0bf46669031da1af99f59b0f3b9`.
+All resolved Git dependencies were checked for exact HEAD and clean tracked source.
+The provenance file records their actual source `lean-toolchain` contents, which
+can be older than the branch label; active compiler identity comes from the root
+final toolchain, not these nested source files. Optional VIR targets are not
+qualified by building the core/helper.
+
+The older pinned Verso Z85 bootstrap failure above is historical evidence from
+`125f3ee945`: the nominated Verso source compiles Z85 under final 4.35 without a
+source patch. `lake exe vbp discover` now passes after building the native helper under exact
+final Lean `4.35.0` / `eb6cafb7290e8bd5f2937522d8d804f58f02bafc`.
+The Blueprint source-link and site Python unit suites pass (8 + 5 tests).
+The native FIR documentation build (`lake exe vbp build`) also passes without
+FIR Blueprint or upstream source edits. `vbp discover` reports `FirBlueprint`,
+`FirBlueprintMain.lean` and no discovery errors. No final-versus-rc4 compilation
+incompatibility was observed in the tested helper/core/native-doc slice with
+these explicit final-mathlib overrides. This does not qualify optional VIR targets
+or establish full migration/site acceptance.
+
+The persisted artifact audit `lake exe vbp check` passes: 328 manifest entries,
+328 HTML-cache entries, zero errors. The existing offline site checker fails:
+**3178 errors**, 176 HTML files, 112062 local targets, 163 native lookups,
+using `/lean-fir/`. Its first diagnostic is
+`Admission-coverage/All-twenty-branches/index.html: missing fragment: .../Admission-coverage/#admission-coverage`.
+The target HTML exists, but `Admission-coverage/index.html` lacks
+`id="admission-coverage"`; its generated headings have no corresponding section ID.
+A semantic manifest/cache match therefore does not discharge the reader-facing
+link boundary. No checker assertion was relaxed and no section/source rendering
+repair was attempted. This generated-site incompatibility has not been attributed
+to the final compiler versus rc4 by a differential; it is an explicit consumer/
+Verso rendering follow-up, not proof of a final-specific regression.
+
+Local diagnostic inventory:
+`.deps/qualification/vbp7bd-site-check.txt`; its digest is recorded below.
+The existing Blueprint owner should consume this clean dependency head, perform
+the assigned definition/graph/status/reference/CLI/API review, and coordinate the
+missing-fragment repair through the relevant upstream rendering owner. The new
+CodeHealth/status interface and `vbp query status` are source/API changes from
+VBP19451; computed readiness must not be reported as proof completion. This
+producer checkpoint does not substitute for the consumer's review.
+
+Reproduction in this isolated child (no shared mutable Lake state):
+
+```sh
+export TMPDIR="$PWD/.deps/tmp"
+mkdir -p "$TMPDIR"
+export LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)"
+export LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
+make talos-setup
+cd blueprint
+lake env lean --version
+lake exe vbp discover
+lake exe vbp build
+```
+
+Do not replace the locked source set with `lake update` or switch the compiler
+to rc4 to obtain green results. The previous FIR corpus/runtime/proof/trust/retained
+measurements remain attached to the preserved earlier checkpoint; this dependency
+successor reruns the changed Blueprint slice and does not claim unrelated gates
+were rerun at its new head. The five coverage failures, constructor admission and
+34 trust additions remain explicit migration blockers. The latter two diagnoses
+are assigned to W7 and W6 respectively and are not duplicated here.
+
+Site diagnostic SHA-256: `86c57bd7567e70d5e559c9eac8bac5186d7bb20b50f9c318686095cbd8e38635`.
+
 ## Remaining work and recommendation
 
 Keep accepted main on 4.34.1. Resolve the five strict coverage fixtures, obtain
 Lean/Talos review of the erased-Prop constructor admission check, trace the 34
-choice additions without weakening exact trust equality, repair/update the
-pinned Verso dependency through its owner, and retain the now-passing retained-initializer check in the eventual migration gates.
+choice additions without weakening exact trust equality, finish the
+Blueprint consumer compatibility review on the nominated dependency set, and retain the now-passing retained-initializer check in the eventual migration gates.
 These are separate owner decisions; this evidence checkpoint does not authorize
 main pin changes, live package updates, preview replacement, landing or push.

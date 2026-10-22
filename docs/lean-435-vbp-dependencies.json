@@ -1,0 +1,98 @@
+[
+  {
+    "name": "VersoBlueprint",
+    "revision": "7bd0c10f0b77d75ab81fe2a2005f6a6428983d27",
+    "sourceToolchain": "leanprover/lean4:v4.35.0-rc4",
+    "overridesVbpManifest": false
+  },
+  {
+    "name": "lean_vir",
+    "revision": "aa465b873387a0bf46669031da1af99f59b0f3b9",
+    "sourceToolchain": "leanprover/lean4:v4.35.0-rc4",
+    "overridesVbpManifest": false
+  },
+  {
+    "name": "proofwidgets",
+    "revision": "df72b022e558978a1c50264cfc4d7fec86fa8e04",
+    "sourceToolchain": "leanprover/lean4:v4.35.0",
+    "overridesVbpManifest": true
+  },
+  {
+    "name": "subverso",
+    "revision": "892d6dc520270b5fb8c1291dd1b131e8c16255ed",
+    "sourceToolchain": "leanprover/lean4:v4.29.0-rc7",
+    "overridesVbpManifest": false
+  },
+  {
+    "name": "\u00abverso-slides\u00bb",
+    "revision": "4118a25cb21aa267beabc4a01e2f20fdc62933fd",
+    "sourceToolchain": "leanprover/lean4:v4.35.0-rc4",
+    "overridesVbpManifest": false
+  },
+  {
+    "name": "verso",
+    "revision": "01a09f320122475119588526857a07d218aef600",
+    "sourceToolchain": "leanprover/lean4:v4.35.0-rc4",
+    "overridesVbpManifest": false
+  },
+  {
+    "name": "Cli",
+    "revision": "c24fe6078c630e89b489bffe59b3e20ac30d12c8",
+    "sourceToolchain": "leanprover/lean4:v4.35.0",
+    "overridesVbpManifest": true
+  },
+  {
+    "name": "illuminate",
+    "revision": "86aa7e62f42b2a82daf9692b191febde1f3d65f9",
+    "sourceToolchain": "leanprover/lean4:v4.35.0-rc4",
+    "overridesVbpManifest": false
+  },
+  {
+    "name": "plausible",
+    "revision": "dfa4f38190d07c37e315953e08b90fe2d95b3c24",
+    "sourceToolchain": "leanprover/lean4:v4.35.0",
+    "overridesVbpManifest": true
+  },
+  {
+    "name": "MD4Lean",
+    "revision": "31907cc18f48a95384f99cee5582c00fb39e0f67",
+    "sourceToolchain": "leanprover/lean4:v4.29.0-rc1",
+    "overridesVbpManifest": false
+  },
+  {
+    "name": "mathlib",
+    "revision": "56a005855ea17e0b0958f73ec801ae140b0a1679",
+    "sourceToolchain": "leanprover/lean4:v4.35.0",
+    "overridesVbpManifest": false
+  },
+  {
+    "name": "LeanSearchClient",
+    "revision": "d6b4c7be5be75ec4917c873ac50c756dc1436372",
+    "sourceToolchain": "leanprover/lean4:v4.35.0",
+    "overridesVbpManifest": false
+  },
+  {
+    "name": "importGraph",
+    "revision": "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93",
+    "sourceToolchain": "leanprover/lean4:v4.35.0",
+    "overridesVbpManifest": false
+  },
+  {
+    "name": "aesop",
+    "revision": "4a174c490d8707121c4a9290800489f105d85e07",
+    "sourceToolchain": "leanprover/lean4:v4.35.0",
+    "overridesVbpManifest": false
+  },
+  {
+    "name": "Qq",
+    "revision": "dce0ad79c486cb1fb504af04f953c3466b0c6db8",
+    "sourceToolchain": "leanprover/lean4:v4.35.0",
+    "overridesVbpManifest": false
+  },
+  {
+    "name": "batteries",
+    "revision": "66e469188fe07963e5cf666c7d4433f45b8131c5",
+    "sourceToolchain": "leanprover/lean4:v4.35.0",
+    "overridesVbpManifest": false
+  }
+]
