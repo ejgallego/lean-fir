@@ -25,15 +25,15 @@
   },
   {
     "name": "\u00abverso-slides\u00bb",
-    "revision": "4118a25cb21aa267beabc4a01e2f20fdc62933fd",
-    "sourceToolchain": "leanprover/lean4:v4.35.0-rc4",
-    "overridesVbpManifest": false
+    "revision": "b43d452d8023773b0731899b51bc6d373c17b111",
+    "sourceToolchain": "leanprover/lean4:v4.35.0",
+    "overridesVbpManifest": true
   },
   {
     "name": "verso",
-    "revision": "01a09f320122475119588526857a07d218aef600",
-    "sourceToolchain": "leanprover/lean4:v4.35.0-rc4",
-    "overridesVbpManifest": false
+    "revision": "304b8561790c50222551c937ce02928df0d5b445",
+    "sourceToolchain": "leanprover/lean4:v4.35.0",
+    "overridesVbpManifest": true
   },
   {
     "name": "Cli",
@@ -43,9 +43,9 @@
   },
   {
     "name": "illuminate",
-    "revision": "86aa7e62f42b2a82daf9692b191febde1f3d65f9",
-    "sourceToolchain": "leanprover/lean4:v4.35.0-rc4",
-    "overridesVbpManifest": false
+    "revision": "f77493ba242e94f518b125ef2e538cd4ab0ca678",
+    "sourceToolchain": "leanprover/lean4:v4.35.0",
+    "overridesVbpManifest": true
   },
   {
     "name": "plausible",

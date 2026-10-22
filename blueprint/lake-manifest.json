@@ -61,8 +61,8 @@
    "rev": "df72b022e558978a1c50264cfc4d7fec86fa8e04",
    "name": "proofwidgets",
    "manifestFile": "lake-manifest.json",
-   "inputRev": "main",
-   "inherited": true,
+   "inputRev": "df72b022e558978a1c50264cfc4d7fec86fa8e04",
+   "inherited": false,
    "configFile": "lakefile.lean"
   },
   {
@@ -73,8 +73,8 @@
    "rev": "892d6dc520270b5fb8c1291dd1b131e8c16255ed",
    "name": "subverso",
    "manifestFile": "lake-manifest.json",
-   "inputRev": "verso-v4.35.0-rc4",
-   "inherited": true,
+   "inputRev": "892d6dc520270b5fb8c1291dd1b131e8c16255ed",
+   "inherited": false,
    "configFile": "lakefile.lean"
   },
   {
@@ -82,11 +82,11 @@
    "type": "git",
    "subDir": null,
    "scope": "",
-   "rev": "4118a25cb21aa267beabc4a01e2f20fdc62933fd",
+   "rev": "b43d452d8023773b0731899b51bc6d373c17b111",
    "name": "\u00abverso-slides\u00bb",
    "manifestFile": "lake-manifest.json",
-   "inputRev": "v4.35.0-rc4",
-   "inherited": true,
+   "inputRev": "b43d452d8023773b0731899b51bc6d373c17b111",
+   "inherited": false,
    "configFile": "lakefile.lean"
   },
   {
@@ -94,11 +94,11 @@
    "type": "git",
    "subDir": null,
    "scope": "",
-   "rev": "01a09f320122475119588526857a07d218aef600",
+   "rev": "304b8561790c50222551c937ce02928df0d5b445",
    "name": "verso",
    "manifestFile": "lake-manifest.json",
-   "inputRev": "v4.35.0-rc4",
-   "inherited": true,
+   "inputRev": "304b8561790c50222551c937ce02928df0d5b445",
+   "inherited": false,
    "configFile": "lakefile.lean"
   },
   {
@@ -118,10 +118,10 @@
    "type": "git",
    "subDir": null,
    "scope": "",
-   "rev": "86aa7e62f42b2a82daf9692b191febde1f3d65f9",
+   "rev": "f77493ba242e94f518b125ef2e538cd4ab0ca678",
    "name": "illuminate",
    "manifestFile": "lake-manifest.json",
-   "inputRev": "main",
+   "inputRev": "f77493ba242e94f518b125ef2e538cd4ab0ca678",
    "inherited": true,
    "configFile": "lakefile.lean"
   },

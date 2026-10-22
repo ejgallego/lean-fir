@@ -18,8 +18,8 @@ and preview 8138 were not changed; this is not a landing candidate.
   experimental root dependency overrides mathlib to final 4.35 tag commit
   `56a005855ea17e0b0958f73ec801ae140b0a1679`. This is not upstream Talos support.
 - Continuation uses nominated VBP development source
-  `7bd0c10f0b77d75ab81fe2a2005f6a6428983d27` and its pinned rc4 Verso/SubVerso
-  lineage under final Lean, with shared final-mathlib overrides. Exact revisions
+  `7bd0c10f0b77d75ab81fe2a2005f6a6428983d27` with official final Verso/Slides root overrides
+  under final Lean, retaining nominated SubVerso and shared final-mathlib overrides. Exact revisions
   are in the Blueprint manifest and [source provenance](lean-435-vbp-dependencies.json).
   The earlier `125f3ee945` checkpoint with historical VBP19451 remains preserved.
 - No FIR proof bodies, trust expectations, shared semantic definitions, production
@@ -218,7 +218,8 @@ definition associations, graph/status/reference/CLI/API consumer validation.
 No VBP/Verso/SubVerso upstream source has been edited, and no rc4 compiler was
 used to validate this continuation.
 
-The dependency lock combines the VBP7bd development manifest with final mathlib's
+The initial rc4-source control is preserved at `c5a736f7e0cef734107c31ecea57d08abf715975`.
+Its dependency lock combined the VBP7bd development manifest with final mathlib's
 manifest. Final mathlib takes precedence for the shared packages below:
 
 | Package | VBP7bd input | Final-mathlib override |
@@ -233,7 +234,7 @@ SubVerso `892d6dc520270b5fb8c1291dd1b131e8c16255ed`,
 Slides `4118a25cb21aa267beabc4a01e2f20fdc62933fd`,
 Illuminate `86aa7e62f42b2a82daf9692b191febde1f3d65f9`, and optional VIR
 `aa465b873387a0bf46669031da1af99f59b0f3b9`.
-All resolved Git dependencies were checked for exact HEAD and clean tracked source.
+Both resolved source sets were checked for exact HEAD and clean tracked source.
 The provenance file records their actual source `lean-toolchain` contents, which
 can be older than the branch label; active compiler identity comes from the root
 final toolchain, not these nested source files. Optional VIR targets are not
@@ -247,12 +248,12 @@ The Blueprint source-link and site Python unit suites pass (8 + 5 tests).
 The native FIR documentation build (`lake exe vbp build`) also passes without
 FIR Blueprint or upstream source edits. `vbp discover` reports `FirBlueprint`,
 `FirBlueprintMain.lean` and no discovery errors. No final-versus-rc4 compilation
-incompatibility was observed in the tested helper/core/native-doc slice with
-these explicit final-mathlib overrides. This does not qualify optional VIR targets
+incompatibility was observed in that rc4-source helper/core/native-doc slice with
+explicit final-mathlib overrides. This does not qualify optional VIR targets
 or establish full migration/site acceptance.
 
 The persisted artifact audit `lake exe vbp check` passes: 328 manifest entries,
-328 HTML-cache entries, zero errors. The existing offline site checker fails:
+328 HTML-cache entries, zero errors. For this rc4-source control, the existing offline site checker fails:
 **3178 errors**, 176 HTML files, 112062 local targets, 163 native lookups,
 using `/lean-fir/`. Its first diagnostic is
 `Admission-coverage/All-twenty-branches/index.html: missing fragment: .../Admission-coverage/#admission-coverage`.
@@ -272,6 +273,46 @@ missing-fragment repair through the relevant upstream rendering owner. The new
 CodeHealth/status interface and `vbp query status` are source/API changes from
 VBP19451; computed readiness must not be reported as proof completion. This
 producer checkpoint does not substitute for the consumer's review.
+
+### Approved official final-source successor
+
+ROOT-TALOS-20261022-005 nominates final Verso
+`304b8561790c50222551c937ce02928df0d5b445`, final Slides
+`b43d452d8023773b0731899b51bc6d373c17b111`, and Illuminate
+`f77493ba242e94f518b125ef2e538cd4ab0ca678`, retaining exact VBP7bd,
+SubVerso892d, final mathlib56a and the shared final package overrides above.
+Root `require` declarations explicitly select final Verso/Slides/SubVerso and
+ProofWidgets; the lock preserves the complete immutable closure. No upstream
+checkout was patched. VBP and optional VIR source toolchains remain rc4;
+Verso/Slides/Illuminate and the active FIR compiler select final 4.35.
+The provenance JSON records this current official final-source successor.
+
+Verso final is three commits beyond rc4, including `51de83d` fixing tag
+namespace lookup in `freshTag` and removing implicit `String → Tag` coercion.
+The old Z85 repair remains upstream in both source sets. `lake exe vbp discover` passes for this official final-source tuple as well,
+with no upstream source repair. The native FIR doc build also passes without source repair (`final435-vbp7bd-official-final-native-doc`).
+A separate fresh output under `blueprint/_out/site-final435` also builds
+successfully (`final435-vbp7bd-official-final-fresh-doc`), avoiding carryover
+from the rc4-source control. No final-versus-rc4 source compilation incompatibility
+was found in the tested core/helper/native-doc boundary with the approved
+explicit overrides. Optional VIR remains unqualified. Reader-facing link and
+persisted-artifact results:
+
+| Official final-source slice | Result |
+| --- | --- |
+| Native helper/discovery | PASS; final compiler, no discovery errors |
+| Native FIR doc/generation | PASS; ordinary and fresh output |
+| `vbp check --site _out/site-final435` | PASS; 328 semantic/cache entries, zero errors |
+| Offline site links, fresh output | FAIL; same 3178 diagnostics and first missing section fragment as rc4-source control |
+| Source-link/site Python units | PASS (8 + 5); unchanged checker sources |
+
+The fresh final-source link inventory is byte-identical to the rc4-source control
+(SHA-256 `86c57bd7567e70d5e559c9eac8bac5186d7bb20b50f9c318686095cbd8e38635`).
+Thus this reader-link issue is not cleared by official final Verso, and the
+observed inventories do not identify a final-versus-rc4 difference. Existing
+native-doc generation is compiling, but generated-site acceptance remains red.
+The Blueprint consumer owns the bounded follow-up and upstream rendering/API
+coordination; no rendering source patch or checker relaxation is included.
 
 Reproduction in this isolated child (no shared mutable Lake state):
 
