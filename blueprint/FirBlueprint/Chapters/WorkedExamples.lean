@@ -39,9 +39,10 @@ Here 42 is a natural-number literal in the object-valued lane, not a `UInt64`
 scalar. The theorem
 {bpref "natural-literal-export-family"}[`correctNaturalLiteralReturn`]
 covers a family of such bodies for arbitrary natural literals. We follow its
-specialization to 42. This does not select or prove the capture and compilation
-of a new closed fixture: the compilation package and entry data below are
-still supplied premises.
+specialization to 42. The walkthrough first follows that theorem's supplied
+compilation and entry premises. The proof plan below then records the checked
+package and empty entry for the existing hand-authored fixture. Capture from
+an original Lean function remains a separate claim.
 
 ## What is given at entry?
 
@@ -133,9 +134,10 @@ list. The proof constructs `.i32 85` as its physical result; the public theorem
 states the refined postcondition rather than a separate equality to that word.
 
 This is a complete conditional body-to-export argument for this small family.
-For the fixed body-entry example, the remaining work is to establish concrete
-resolution, construct the package and discharge its entry and local-write
-premises. The existing conditional family then supplies export termination.
+For the fixed body-entry example, concrete host resolution, the static package
+and the related empty entry are now checked. The selected target layout and
+arity, literal/local and allocation equations, checked write and final family
+application remain open. The existing conditional family then supplies export termination.
 Named source invocation raises the separate entry-policy question below.
 
 ## Proof plan for the fixed literal program
@@ -189,39 +191,41 @@ write are to be established for these fixed data, not retained as assumptions.
 
 :::
 
-:::proof "literal42-body-export-instance" (uses := "natural-literal-export-family, supported-export, concrete-state-relation, literal42-selected-empty-entry")
-The remaining steps use the actual compiler-selected context, function and
-local row throughout:
+:::proof "literal42-body-export-instance" (uses := "natural-literal-export-family, concrete-state-relation, literal42-selected-empty-entry, literal42-concrete-empty-entry")
+The {bpref "literal42-concrete-host-resolution"}[concrete resolver],
+{bpref "literal42-concrete-package"}[static package] and
+{bpref "literal42-concrete-empty-entry"}[full related empty entry] are checked
+progress. The composition retains the generated context/function, cache policy
+and selected declaration, with the actual initial store, module witness and
+`spec.targetFunction.toLocals []`.
 
-* Reuse the checked
-  {name FirTalos.Correctness.abiLiteralSourceModule_lowered}`abiLiteralSourceModule_lowered`
-  and {name FirTalos.Correctness.abiLiteralAdaptedModule_adapted}`abiLiteralAdaptedModule_adapted`
-  equations. Prove concrete host resolution, the declaration/body and result
-  classification facts, and the closure-flow check; then apply the
-  {bpref "supported-export"}[supported-pipeline constructor]. The existing
-  symbolic resolved-host package cannot supply this concrete package.
-* Apply {bpref "literal42-selected-empty-entry"}[the checked empty-entry fact]
-  to that package. It constructs the full `StateRelated` entry for the actual
-  initial store, module witness and `spec.targetFunction.toLocals []`.
-  Constructing the static package remains open.
-* Establish the fixed literal equation, `.tobject` classification and local
-  read, zero parameter count and writable selected result slot. Reduce source
-  literal evaluation and concrete `allocateNatural` to unchanged runtime/heap
-  and word 85. These fixture facts and the checked local write remain open.
+The remaining endpoint steps must use one strengthened package throughout:
+
+* Obtain a strengthened package, its selected local row and
+  target zero arity together, or retain a generated row with target-function
+  equality. Apply {bpref "literal42-selected-empty-entry"}[the conditional entry theorem]
+  to **that same package witness**. The current closed-entry existential cannot
+  be conjoined with an independent future layout existential without relating
+  their witnesses. The expected fixture layout is one `.tobject` binding and a target function with
+  no parameters and one `i32` local; these equations remain to prove.
+  Then establish the fixed literal equation, let-value kind and `getLocal` read.
+* Reduce source literal evaluation and concrete `allocateNatural` to unchanged
+  runtime/heap and word 85. Prove the checked write at the slot of that same
+  selected function. These operation and local-write facts remain open.
 * Instantiate the {bpref "natural-literal-export-family"}[conditional family]
   with empty parameter and caller-tail lists. Connect its generated context's
   source state to `abiLiteralContext` through the common program; full context
   equality is not needed. This application must produce both source evaluation
   and the fixed named-export postcondition; it remains open.
 
-The entry lemma removes a dynamic premise once the static package is built.
-It does not complete this body-entry theorem. The table below records the same
-plan with its current evidence.
+The checked package and empty entry remove their corresponding construction
+obligations. They do not complete this body-entry theorem. The table below
+records the same plan with its current evidence.
 :::
 
-The remaining work is finite, but its parts have different evidence. “Expected
-computation” means a proposed checked equation for this fixture; it is not a
-claim that the equation has already been added to the proof.
+The table distinguishes checked fixture facts from remaining obligations.
+“Expected computation” means a proposed checked equation, not a theorem already
+added to the proof.
 
 :::table +header
 *
@@ -234,20 +238,20 @@ claim that the equation has already been added to the proof.
   * Reuse the literal source-module and adapted-module equations; these do not depend on the host model.
 *
   * Concrete supported package
-  * Existing constructor; concrete fixture assembly open
-  * Check concrete resolution, declaration/body and result classification. Derive the closure-flow check from the existing support evidence, then apply the constructor.
+  * {bpref "literal42-concrete-package"}[Checked concrete construction]
+  * Reuse the actual production package, retaining its context, source function, cache policy and selected declaration. Concrete resolution is checked separately.
 *
   * Literal kind and local read
   * Declaration is fixed; generated-context facts open
   * Expected computation plus the constructor's exact local row. Retain its context and function; do not identify them with the old fixture context without proof.
 *
   * Related empty entry
-  * {bpref "literal42-selected-empty-entry"}[Checked lift from the static package]
-  * Apply it to the constructed package's actual store, module witness and selected function locals. Package construction, arity and checked writes remain separate.
+  * {bpref "literal42-concrete-empty-entry"}[Checked package and entry composition]
+  * Apply the conditional entry theorem to the endpoint's selected package and actual function locals.
 *
   * No parameters and a writable result slot
-  * Fixed nullary source; concrete layout facts open
-  * Compute arity and the selected slot, or use signature and lookup bounds. Check the write of the concrete word 85 in the initialized locals.
+  * Fixed nullary source; selected target layout/arity still open
+  * Retain the selected row and zero arity with the package, then derive lookup/slot bounds and the checked write of word 85.
 *
   * Literal success and encoding
   * Immediate branches defined; concrete execution guard returns 85
@@ -262,10 +266,12 @@ For the first row, the checked equations are
 {name FirTalos.Correctness.abiLiteralSourceModule_lowered}`abiLiteralSourceModule_lowered`
 and {name FirTalos.Correctness.abiLiteralAdaptedModule_adapted}`abiLiteralAdaptedModule_adapted`.
 The symbolic host-resolution and export packages cannot replace the concrete
-ones. The existing {bpref "supported-export"}[pipeline constructor] returns an
-existential context and function, together with their identities and exact
-local row. The proof must use that generated row consistently in `getLocal`,
-arity, target-local initialization and the checked write. `sourceCodeState`
+ones. The checked {bpref "literal42-concrete-package"}[concrete construction]
+uses the existing {bpref "supported-export"}[pipeline constructor] and retains
+the actual generated context and function, cache policy and declaration.
+Their concrete local layout and target arity are not yet exposed. Subsequent
+`getLocal`, target-local initialization and the checked write must use the
+retained row. `sourceCodeState`
 reads only the context's program; the constructor's `contextProgram` equation
 therefore connects its source state to the fixed one without identifying every
 context field.
@@ -276,10 +282,10 @@ globals and the module's closure tables. The checked
 {bpref "literal42-selected-empty-entry"}[entry lemma] lifts that result through concrete
 {name FirTalos.Concrete.initialStore}`initialStore` and its host, adding the
 clear failure channel and vacuous empty-environment relation for the selected
-function's actual locals. It still requires the concrete static package.
-The family accepts genuinely related arbitrary entries; this closed goal must
-build its package and apply that entry lemma, rather than ask a caller to
-supply a dynamic relation.
+function's actual locals. That conditional lemma is now composed with the
+actual package in {bpref "literal42-concrete-empty-entry"}[the fixed entry fact].
+The family accepts genuinely related arbitrary entries. The fixed entry now
+exists; the local, operation and application facts remain open.
 
 :::theorem "literal42-selected-empty-entry" (parent := "execution") (owner := "w6") (uses := "supported-export-package, concrete-state-relation") (lean := "FirBlueprint.Targets.literal42SelectedConcreteEntry") (autoDeps := false)
 Given a concrete supported-export package for the fixed `abiLiteralProgram`,
@@ -291,10 +297,62 @@ The witness uses that source module's closure dispatch and descriptors.
 
 The proof derives runtime initialization, the clear failure channel and the
 vacuous empty-environment local relation. The static package is its sole
-premise; proving that such a package exists still requires concrete host
-resolution. Zero arity, literal/local equations, allocation success, the checked
+premise; {bpref "literal42-concrete-package"}[the concrete fixture construction]
+now supplies one. Zero arity, literal/local equations, allocation success, the checked
 write and execution remain separate obligations of
 {bpref "literal42-body-export-instance"}[the open instance].
+:::
+
+:::theorem "literal42-concrete-host-resolution" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.literal42ConcreteHosts_resolved") (autoDeps := false)
+Production concrete `resolveHosts abiLiteralSourceModule` succeeds with
+`literal42ConcreteHosts`. These are the concrete linear-memory hosts, not the
+older symbolic handle-table package. This is a resolution equation; it does
+not itself construct a supported export or establish execution. The proof uses
+a fixed native-decision check.
+:::
+
+:::theorem "literal42-concrete-package" (parent := "compiler") (owner := "w6") (uses := "supported-export-package") (lean := "FirTalos.Concrete.literal42ConcreteSupportedExport") (autoDeps := false)
+There exist a production-selected context, source function and concrete
+supported-export package for `abiLiteralProgram`, `abiLiteralCode`, the fixed
+source/adapted modules, `literal42ConcreteHosts` and export `main`.
+The result retains the exact generated cache policy and identifies its source
+declaration as `literal42SourceDeclaration`. No caller-supplied context,
+handwritten function row, dynamic state relation or execution is assumed.
+
+The fixed checks use `native_decide`; their exact compiled assumptions are
+recorded with the proof checkpoint.
+:::
+
+:::proof "literal42-concrete-package" (uses := "literal42-concrete-host-resolution, supported-export")
+Reuse the checked lowering/adaptation equations and concrete resolution,
+establish closure flow and the fixed declaration/body/result facts, then apply
+the production supported-export constructor. The retained context and function
+come from that constructor. Their concrete layout and zero arity remain
+separate obligations for the execution argument.
+:::
+
+:::theorem "literal42-concrete-empty-entry" (parent := "execution") (owner := "w6") (uses := "supported-export-package, concrete-state-relation") (lean := "FirBlueprint.Targets.literal42ConcreteEmptyEntry") (autoDeps := false)
+There exist a selected context, source function and concrete supported
+package, together with its cache-policy and source-declaration identities and
+the full `StateRelated` entry from the empty source runtime/environment to the
+actual concrete initial store, `spec.targetFunction.toLocals []` and the module's
+initial witness. The concrete hosts are `literal42ConcreteHosts`.
+There is no package-existence or dynamic-entry premise.
+
+This composes checked package construction with the conditional entry theorem;
+it inherits the package's native-decision assumptions. It does not prove the
+selected target's zero arity or concrete local layout, literal/local equations,
+allocation/write success, source evaluation or named-export termination.
+It does not normalize every supported package or identify the witnesses of
+separate existentials. A later strengthened package gets its own entry by
+applying {bpref "literal42-selected-empty-entry"}[the conditional entry theorem]
+to that package.
+:::
+
+:::proof "literal42-concrete-empty-entry" (uses := "literal42-concrete-package, literal42-selected-empty-entry")
+Obtain the actual package and its retained identities, then apply the selected
+empty-entry theorem to that same package. Keep the resulting context and
+function with the relation for the remaining execution proof.
 :::
 
 ## A separate choice for named source entry
