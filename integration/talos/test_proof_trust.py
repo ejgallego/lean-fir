@@ -87,7 +87,7 @@ class ProofTrustTests(unittest.TestCase):
             self.assertEqual(AUDIT.audit_compiled(self.root), 0)
         setup, identity, build, direct = run.call_args_list
         self.assertEqual(setup.args[0],
-                         ["bash", str(self.root / "tooling/talos-434/setup.sh")])
+                         ["bash", str(self.root / "tooling/talos-435/setup.sh")])
         self.assertEqual(identity.args[0][2:],
                          ["--profile", "lean-4.34.1", "--lean-project", str(project)])
         self.assertEqual(build.args[0], ["lake", "build", "FirTalos.TrustAudit"])
@@ -101,6 +101,19 @@ class ProofTrustTests(unittest.TestCase):
             env = command.kwargs["env"]
             self.assertNotIn("ELAN_TOOLCHAIN", env)
             self.assertEqual(env["TMPDIR"], str(self.root / ".deps/proof-trust/tmp"))
+
+    def test_final_profile_and_unknown_identity(self):
+        self.write(".deps/talos-434/project/lean-toolchain", "leanprover/lean4:v4.35.0\n")
+        with patch.object(AUDIT.subprocess, "check_output", return_value="cache\n"), \
+             patch.object(AUDIT.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            self.assertEqual(AUDIT.audit_compiled(self.root), 0)
+            self.assertIn("lean-4.35.0", run.call_args_list[1].args[0])
+        self.write(".deps/talos-434/project/lean-toolchain", "leanprover/lean4:v4.35.0-rc4\n")
+        with patch.object(AUDIT.subprocess, "check_output", return_value="cache\n"), \
+             patch.object(AUDIT.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            with self.assertRaisesRegex(RuntimeError, "unreviewed Talos toolchain"):
+                AUDIT.audit_compiled(self.root)
+            self.assertEqual(run.call_count, 1)
 
     def test_compiled_audit_stops_on_setup_identity_or_build_failure(self):
         for failure_index in range(3):

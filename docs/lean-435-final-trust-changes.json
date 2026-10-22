@@ -1,0 +1,414 @@
+{
+  "count": 332,
+  "changes": [
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.RuntimeStepTransports.trans",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ConcreteExternalCallEvidence.transports",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ConcreteStructuredResourceScope.afterBody_withoutReuseFacts",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.arrayDescriptor_of_mapped",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ConcreteReuseCapacityCacheFrame.restoreCaller_of_retainedTransport",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ReuseCapacityEntryRelativeFrame.restoreDirectCaller",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.WitnessTransport.savedStateRelated",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ReuseCapacityCodeEntryTransports.savedStateRelated",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ReuseCapacityStateRelated.retainedToken_beforeNext",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ReuseCapacityFactsRel.retainedToken_beforeNext_of_witness",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ReuseCapacityStateRelated.freshRegionClosed",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.HeapRegionClosed.of_liveHeapRel",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ReuseTokenPublicationDisjoint.of_freshRegion",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ReuseTokenPublicationDisjoint.of_freshRegion_of_witness",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.RetainedCallerTransport.refl",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.RetainedCallerTransport.ofOrdinary",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.RetainedCallerTransport.trans",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.RetainedCodeEntryTransports.ofLegacy",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.RetainedCodeEntryTransports.refl",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.RetainedCodeEntryTransports.trans",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.RetainedCodeEntryTransports.step",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.RetainedEntryRelativeFrame.ofLegacy",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.RetainedCodeEntryTransports.afterLegacyFrame",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.RetainedCodeEntryTransports.savedStateRelated",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.RetainedCacheEntryFrame.restoreCaller",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ConcreteStructuredResourceScope.restoreCaller",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ConcreteStructuredResourceScope.afterCachePublication",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ConcreteStructuredFreshYieldCore.of_body",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ResidentBoundaryTests.not_stateRelated_after_event_of_host_preserved",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ConcreteExportTerminatesWith.postconditions_overlap",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ConcreteExportTerminatesWith.not_trapsWith",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.RefinedReturnPost.uint64_values",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ConcreteExportTerminatesWith.uint64_result_unique",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "expected": [
+        "propext",
+        "Quot.sound"
+      ],
+      "endpoint": "FirTalos.Concrete.ConcreteStructuredYieldFocus.refinedReturnPost",
+      "actual": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    }
+  ],
+  "changed": 34
+}

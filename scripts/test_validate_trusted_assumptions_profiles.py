@@ -32,6 +32,14 @@ class TrustedAssumptionProfileTests(unittest.TestCase):
             "lean-4.34.1",
         )
 
+    def test_final_identity_is_exact(self) -> None:
+        self.assertEqual(AUDIT.select_profile(
+            "leanprover/lean4:v4.35.0", "4.35.0", "eb6cafb7290e8bd5f2937522d8d804f58f02bafc"), "lean-4.35.0")
+        self.assertIsNone(AUDIT.select_profile(
+            "leanprover/lean4:v4.35.0", "4.35.0", "5045d0056413266e57c625dcd7c365b10e377c52"))
+        self.assertIsNone(AUDIT.select_profile(
+            "leanprover/lean4:v4.34.1", "4.34.1", "eb6cafb7290e8bd5f2937522d8d804f58f02bafc"))
+
     def test_unknown_and_crossed_identities_fail_closed(self) -> None:
         self.assertIsNone(AUDIT.select_profile(
             "leanprover/lean4:v4.35.0", "4.35.0", "0" * 40

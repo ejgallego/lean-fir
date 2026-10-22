@@ -5,9 +5,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../../.." && pwd)"
 root_toolchain="$(tr -d '\r\n' < "$root/lean-toolchain")"
 artifact_toolchain="$(tr -d '\r\n' < "$here/lean-toolchain")"
-if [[ "$root_toolchain" != leanprover/lean4:v4.34.1 ||
+if [[ "$root_toolchain" != leanprover/lean4:v4.35.0 ||
       "$artifact_toolchain" != "$root_toolchain" ]]; then
-  echo "Talos artifact check requires the same Lean 4.34.1 toolchain in FIR and FirWasmArtifact" >&2
+  echo "Talos artifact check requires the same Lean 4.35.0 toolchain in FIR and FirWasmArtifact" >&2
   exit 1
 fi
 root_lake=(elan run "$root_toolchain" lake -d "$root")
@@ -185,7 +185,7 @@ node run-resident-closure-matches.mjs \
   _build/resident-closure-matches.wasm
 # The migration candidate's Talos package is the authenticated RC2 overlay.
 # Its setup checks pinned sources and toolchain before Lake consumes it.
-bash "$root/tooling/talos-434/setup.sh"
+bash "$root/tooling/talos-435/setup.sh"
 ( cd "$root/.deps/talos-434/project"
   lake build +FirTalos.Differential )
 "${root_lake[@]}" build Fir.Wasm.Emit.SourceExamples Fir.Wasm.Emit.Command \

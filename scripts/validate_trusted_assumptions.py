@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_PROFILE = "lean-4.34.1"
+DEFAULT_PROFILE = "lean-4.35.0"
 
 
 @dataclass(frozen=True)
@@ -25,10 +25,14 @@ class AuditProfile:
 
 
 AUDIT_PROFILES = {
-    DEFAULT_PROFILE: AuditProfile(
+    "lean-4.34.1": AuditProfile(
         pin="leanprover/lean4:v4.34.1",
         version="4.34.1",
         githash="5045d0056413266e57c625dcd7c365b10e377c52",
+    ),
+    "lean-4.35.0": AuditProfile(
+        pin="leanprover/lean4:v4.35.0", version="4.35.0",
+        githash="eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
     ),
 }
 EXPECTED_SOURCE_SHA256 = {
@@ -202,9 +206,15 @@ def main(argv: list[str] | None = None) -> int:
             f"pin={toolchain!r}, version={version!r}, githash={githash!r}"
         )
 
+    source_hashes = dict(EXPECTED_SOURCE_SHA256)
+    if options.profile == "lean-4.35.0":
+        # Only Basic adds Runtime import and CtorInfo.checkValid in this release.
+        source_hashes[Path("Lean/Compiler/LCNF/Basic.lean")] = (
+            "833cb3c38140ece99ee25149529e568839379193064f5a210f5fb5ffba08df59"
+        )
     if lean is not None:
         errors.extend(audit_hashes(
-            lean.parent.parent / "src/lean", EXPECTED_SOURCE_SHA256, "Lean"
+            lean.parent.parent / "src/lean", source_hashes, "Lean"
         ))
     errors.extend(audit_hashes(ROOT, EXPECTED_LOCAL_SOURCE_SHA256, "local audited"))
     errors.extend(audit_axioms(ROOT))
@@ -221,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
         f"Validated {options.profile} AlphaEqv/Basic/SimpCase/ElimDead and local "
         "checker source hashes with exactly one registered textual alpha-bridge "
         "axiom under Fir/. The legacy lean433UpstreamBridge name intentionally "
-        "identifies the retained audited assumption for both reviewed compilers; "
+        "identifies the retained audited assumption for the registered compiler profiles; "
         "this compatibility audit is not a kernel proof of its universal proposition. "
         "Generated endpoint dependencies are checked separately by make proof-trust."
     )

@@ -105,7 +105,7 @@ bug-cards:
 
 trusted-assumptions:
 	@bash scripts/quiet-run.sh trusted-assumptions -- python3 scripts/validate_trusted_assumptions.py \
-		--profile lean-4.34.1 --lean-project "$(CURDIR)"
+		--profile lean-4.35.0 --lean-project "$(CURDIR)"
 
 proof-trust-sources:
 	@bash scripts/quiet-run.sh proof-trust-sources -- python3 integration/talos/check-proof-trust.py --sources-only
@@ -157,10 +157,10 @@ beam:
 	lean-beam sync Inspect
 
 talos-setup:
-	@bash scripts/quiet-run.sh talos-setup -- bash tooling/talos-434/setup.sh
+	@bash scripts/quiet-run.sh talos-setup -- bash tooling/talos-435/setup.sh
 
 talos-check:
-	@bash scripts/quiet-run.sh talos-check -- bash tooling/talos-434/check.sh
+	@bash scripts/quiet-run.sh talos-check -- bash tooling/talos-435/check.sh
 
 .PHONY: retained-initializer-check
 retained-initializer-check:
