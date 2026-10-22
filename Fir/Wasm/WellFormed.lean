@@ -629,9 +629,21 @@ def closureApplicationSafe (shapes : ClosureShapes) : LCNF.LetValue .impure → 
           shape.fixed + args.size <= shape.arity
   | _ => true
 
+private theorem closureFlowSafeCode_alt_sizeOf_lt
+    (cases : LCNF.Cases .impure) (alternative : LCNF.Alt .impure)
+    (member : alternative ∈ cases.alts) :
+    sizeOf alternative < sizeOf (LCNF.Code.cases cases) := by
+  have smaller := Array.sizeOf_lt_of_mem member
+  cases cases
+  simp [LCNF.Cases.alts] at *
+  omega
+
 mutual
 
-partial def closureFlowSafeCode (program : Fir.LeanIR.ImpureProgram)
+/-- Production closure-flow traversal. Attached case alternatives carry only
+the membership evidence needed for structural descent; the executable array
+walk, shape propagation and application checks are unchanged. -/
+def closureFlowSafeCode (program : Fir.LeanIR.ImpureProgram)
     (shapes : ClosureShapes) : LCNF.Code .impure → Bool
   | .let decl continuation =>
       closureApplicationSafe shapes decl.value &&
@@ -645,7 +657,9 @@ partial def closureFlowSafeCode (program : Fir.LeanIR.ImpureProgram)
       closureFlowSafeCode program bodyShapes decl.value &&
         closureFlowSafeCode program shapes continuation
   | .jmp .. => true
-  | .cases cases => cases.alts.all (closureFlowSafeAlt program shapes)
+  | .cases cases =>
+      cases.alts.attach.all fun alternative =>
+        closureFlowSafeAlt program shapes alternative.val
   | .oset _ _ _ continuation
   | .uset _ _ _ continuation
   | .sset _ _ _ _ _ continuation
@@ -655,18 +669,119 @@ partial def closureFlowSafeCode (program : Fir.LeanIR.ImpureProgram)
   | .del _ continuation => closureFlowSafeCode program shapes continuation
   | .return .. | .unreach .. => true
 
-partial def closureFlowSafeAlt (program : Fir.LeanIR.ImpureProgram)
+termination_by code => sizeOf code
+decreasing_by
+  all_goals simp_all <;> try omega
+  all_goals first
+    | apply supportedCode_funDeclValue_sizeOf_lt
+    | apply closureFlowSafeCode_alt_sizeOf_lt
+      exact Subtype.property _
+
+def closureFlowSafeAlt (program : Fir.LeanIR.ImpureProgram)
     (shapes : ClosureShapes) : LCNF.Alt .impure → Bool
   | .ctorAlt _ code | .default code => closureFlowSafeCode program shapes code
   | .alt _ _ _ h => nomatch h
 
+termination_by alternative => sizeOf alternative
+decreasing_by all_goals simp_all <;> omega
+
 end
+
+@[simp] theorem closureFlowSafeCode_return (program : Fir.LeanIR.ImpureProgram)
+    (shapes : ClosureShapes) (fvarId : FVarId) :
+    closureFlowSafeCode program shapes (.return fvarId) = true := by
+  rw [closureFlowSafeCode]
+
+@[simp] theorem closureFlowSafeCode_unreach (program : Fir.LeanIR.ImpureProgram)
+    (shapes : ClosureShapes) (type : Expr) :
+    closureFlowSafeCode program shapes (.unreach type) = true := by
+  rw [closureFlowSafeCode]
+
+@[simp] theorem closureFlowSafeCode_jmp (program : Fir.LeanIR.ImpureProgram)
+    (shapes : ClosureShapes) (fvarId : FVarId) (args : Array (LCNF.Arg .impure)) :
+    closureFlowSafeCode program shapes (.jmp fvarId args) = true := by
+  rw [closureFlowSafeCode]
+
+theorem closureFlowSafeCode_let (program : Fir.LeanIR.ImpureProgram)
+    (shapes : ClosureShapes) (decl : LCNF.LetDecl .impure)
+    (continuation : LCNF.Code .impure) :
+    closureFlowSafeCode program shapes (.let decl continuation) =
+      (closureApplicationSafe shapes decl.value &&
+        closureFlowSafeCode program
+          (insertClosureShape shapes decl.fvarId
+            (closureResultShape? program shapes decl.value)) continuation) := by
+  rw [closureFlowSafeCode]
+
+theorem closureFlowSafeCode_jp (program : Fir.LeanIR.ImpureProgram)
+    (shapes : ClosureShapes) (decl : LCNF.FunDecl .impure)
+    (continuation : LCNF.Code .impure) :
+    closureFlowSafeCode program shapes (.jp decl continuation) =
+      (closureFlowSafeCode program
+          (decl.params.foldl (init := shapes) fun shapes param =>
+            insertClosureShape shapes param.fvarId none) decl.value &&
+        closureFlowSafeCode program shapes continuation) := by
+  rw [closureFlowSafeCode]
+
+/-- Recover the original array-all branch equation without exposing the
+proof-only attached element view to callers. This is an equation for the
+total production traversal, not a correspondence axiom for the old opaque one. -/
+theorem closureFlowSafeCode_cases (program : Fir.LeanIR.ImpureProgram)
+    (shapes : ClosureShapes) (cases : LCNF.Cases .impure) :
+    closureFlowSafeCode program shapes (.cases cases) =
+      cases.alts.all (closureFlowSafeAlt program shapes) := by
+  rw [closureFlowSafeCode]
+  simpa only [Array.unattach_attach] using
+    (Array.all_subtype (xs := cases.alts.attach)
+      (g := closureFlowSafeAlt program shapes) (by intros; rfl) rfl)
+
+@[simp] theorem closureFlowSafeAlt_ctorAlt (program : Fir.LeanIR.ImpureProgram)
+    (shapes : ClosureShapes) (info : LCNF.CtorInfo) (code : LCNF.Code .impure) :
+    closureFlowSafeAlt program shapes (.ctorAlt info code) =
+      closureFlowSafeCode program shapes code := by
+  rw [closureFlowSafeAlt]
+
+@[simp] theorem closureFlowSafeAlt_default (program : Fir.LeanIR.ImpureProgram)
+    (shapes : ClosureShapes) (code : LCNF.Code .impure) :
+    closureFlowSafeAlt program shapes (.default code) =
+      closureFlowSafeCode program shapes code := by
+  rw [closureFlowSafeAlt]
 
 def closureFlowSafeProgram (program : Fir.LeanIR.ImpureProgram) : Bool :=
   program.decls.all fun decl =>
     match decl.value with
     | .code code => closureFlowSafeCode program [] code
     | .extern _ => true
+
+/-- Program lifting retains every declaration check. In particular, this is
+not a special acceptance path for return-only programs. -/
+theorem closureFlowSafeProgram_iff (program : Fir.LeanIR.ImpureProgram) :
+    closureFlowSafeProgram program = true ↔
+      ∀ declaration ∈ program.decls,
+        (match declaration.value with
+        | .code code => closureFlowSafeCode program [] code
+        | .extern _ => true) = true := by
+  simp only [closureFlowSafeProgram, Array.all_eq_true']
+
+theorem closureFlowSafeProgram_singleton (program : Fir.LeanIR.ImpureProgram)
+    (declaration : LCNF.Decl .impure) (declarations : program.decls = #[declaration]) :
+    closureFlowSafeProgram program =
+      match declaration.value with
+      | .code code => closureFlowSafeCode program [] code
+      | .extern _ => true := by
+  simp [closureFlowSafeProgram, declarations]
+  rfl
+
+theorem closureFlowSafeProgram_singleton_code (program : Fir.LeanIR.ImpureProgram)
+    (declaration : LCNF.Decl .impure) (declarations : program.decls = #[declaration])
+    (code : LCNF.Code .impure) (body : declaration.value = .code code) :
+    closureFlowSafeProgram program = closureFlowSafeCode program [] code := by
+  rw [closureFlowSafeProgram_singleton program declaration declarations, body]
+
+theorem closureFlowSafeProgram_singleton_extern (program : Fir.LeanIR.ImpureProgram)
+    (declaration : LCNF.Decl .impure) (declarations : program.decls = #[declaration])
+    (external : ExternAttrData) (body : declaration.value = .extern external) :
+    closureFlowSafeProgram program = true := by
+  rw [closureFlowSafeProgram_singleton program declaration declarations, body]
 
 /--
 Static evidence carried from a constructor value through `reset` to `reuse`.
