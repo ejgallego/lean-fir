@@ -523,6 +523,30 @@ the classifier equation. This static goal remains open without adding a native
 or bitvector decision assumption.
 :::
 
+:::theorem "uint64-identity-closure-flow" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "uint64-identity-fixture") (autoDeps := false)
+The fixed captured program passes the production
+{name Fir.Wasm.closureFlowSafeProgram}`closure-flow check`:
+
+`Fir.Wasm.closureFlowSafeProgram uint64IdentityProgram = true`.
+:::
+
+:::proof "uint64-identity-closure-flow"
+The intended check traverses declaration bodies, tracking known closure shapes
+and checking applications against their recorded arities. The captured shape
+has one terminal return body. The implementation returns `true` in this case.
+However,
+{name Fir.Wasm.closureFlowSafeCode}`closureFlowSafeCode` and
+{name Fir.Wasm.closureFlowSafeAlt}`closureFlowSafeAlt` are mutual partial
+definitions that expose no kernel equations through the current proof
+interface. Closing the stated
+equation needs a verified interface for the actual production check.
+
+This is a separate static input to the
+{bpref "supported-export"}[supported-export constructor]. The identity's
+{bpref "uint64-identity-parameter-classification"}[parameter-classifier equation]
+is also open and does not establish this check.
+:::
+
 :::theorem "uint64-identity-export-package" (parent := "compiler") (owner := "w6") (tags := "open, statement-review") (uses := "uint64-identity-fixture, supported-export-package") (autoDeps := false)
 For the fixed capture $`p`, production lowering, adaptation and concrete host
 resolution succeed. Write $`M`, $`T` and $`h` for their outputs. There is a
@@ -532,8 +556,10 @@ source function and adapted-module indices. Their canonical export lookups
 therefore select the same target function.
 :::
 
-:::proof "uint64-identity-export-package" (uses := "uint64-identity-parameter-classification, supported-export")
-Establish the fixed capture's support and compiler equations, then construct
+:::proof "uint64-identity-export-package" (uses := "uint64-identity-parameter-classification, uint64-identity-closure-flow, supported-export")
+Establish both the {bpref "uint64-identity-parameter-classification"}[classifier]
+and {bpref "uint64-identity-closure-flow"}[closure-flow] equations for this capture,
+alongside its support and compiler equations, then construct
 the generated row and supported export through the production pipeline, at
 common context, source-function and module indices. Canonical export lookup
 then identifies their target function; no independent target-function equality
