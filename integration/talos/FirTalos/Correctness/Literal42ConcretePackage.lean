@@ -68,4 +68,47 @@ theorem literal42ConcreteSupportedExport :
   rw [exportName] at package
   exact package
 
+private abbrev literal42FVarIdDecidableEq : DecidableEq Lean.FVarId
+  | ⟨left⟩, ⟨right⟩ => decidable_of_iff (left = right) (by simp)
+
+attribute [local instance] literal42FVarIdDecidableEq
+
+/-- The layout facts belong to the very same production-selected package,
+not a separately chosen context or handwritten target function. The fixture's
+single source row and named export identify the selected functions uniquely.
+No execution, lookup, checked write or allocation is assumed here. -/
+theorem literal42ConcreteSelectedLayout
+    {context : Fir.Wasm.Context} {sourceFunction : Fir.Wasm.Function}
+    (spec : ConcreteSupportedExport abiLiteralProgram context abiLiteralCode
+      abiLiteralSourceModule sourceFunction abiLiteralAdaptedModule
+      literal42ConcreteHosts "main") :
+    context.localKinds = [(abiLiteralDecl.fvarId, .tobject)] ∧
+      spec.targetFunction.params = [] ∧
+      spec.targetFunction.locals = [.i32] := by
+  have sourceCount : abiLiteralSourceModule.functions.size = 1 := by
+    native_decide
+  obtain ⟨sourceBound, _⟩ :=
+    Array.getElem?_eq_some_iff.mp spec.sourceFunctionFound
+  have sourceIndex : spec.sourceFunctionIndex = 0 := by omega
+  have sourceFound := spec.sourceFunctionFound
+  rw [sourceIndex] at sourceFound
+  have sourceEq : sourceFunction = abiLiteralSourceFunction :=
+    Option.some.inj (sourceFound.symm.trans abiLiteralSourceFunction_found)
+  have targetIndex : spec.targetFunctionIndex = 1 :=
+    Option.some.inj (spec.exported.symm.trans abiLiteralMain_exported)
+  have targetFound := spec.targetFunctionFound
+  rw [targetIndex] at targetFound
+  have targetEq : spec.targetFunction = abiLiteralMainFunction :=
+    Option.some.inj (targetFound.symm.trans abiLiteralMain_found)
+  have bindings : functionBindings abiLiteralSourceFunction =
+      [(abiLiteralDecl.fvarId, .tobject)] := by
+    native_decide
+  refine ⟨?_, ?_, ?_⟩
+  · rw [spec.localKindsExact, sourceEq]
+    exact bindings
+  · rw [targetEq]
+    native_decide
+  · rw [targetEq]
+    native_decide
+
 end FirTalos.Concrete
