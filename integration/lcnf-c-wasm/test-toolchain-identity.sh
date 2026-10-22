@@ -70,3 +70,10 @@ if ! grep -q 'Lean source does not match selected compiler commit' "$scratch/bui
   exit 1
 fi
 printf 'generic C compiler/source/archive identity: OK\n'
+
+final_435='Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)'
+fir_lcnf_c_parse_lean_identity "$final_435"
+[[ "$FIR_LCNF_C_LEAN_COMMIT" == eb6cafb7290e8bd5f2937522d8d804f58f02bafc ]]
+if fir_lcnf_c_parse_lean_identity "${final_435/eb6cafb7290e8bd5f2937522d8d804f58f02bafc/5045d0056413266e57c625dcd7c365b10e377c52}" 2>/dev/null; then
+  echo 'crossed final identity accepted' >&2; exit 1
+fi

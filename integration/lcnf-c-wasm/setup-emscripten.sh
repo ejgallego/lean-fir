@@ -100,6 +100,13 @@ if [[ "$lean_commit" != "$FIR_LCNF_C_LEAN_COMMIT" ]]; then
   exit 1
 fi
 
+if [[ "$FIR_LCNF_C_LEAN_COMMIT" == eb6cafb7290e8bd5f2937522d8d804f58f02bafc ]]; then
+  source "$lane_dir/final435-runtime-patch.sh"
+  lean_prefix="$(lake -d "$repo_root" env lean --print-prefix)"
+  fir_lcnf_c_apply_final435_uv_patch "$lean_src" "$lean_prefix/include/lean/lean.h" \
+    "$lane_dir/patches/lean-4.35.0-no-libuv-group.patch" || die "final runtime source admission failed"
+
+else
 if git -C "$lean_src" apply --reverse --check "$lean_patch" >/dev/null 2>&1; then
   :
 elif git -C "$lean_src" apply --check "$lean_patch"; then
@@ -111,6 +118,8 @@ modified_source="$(git -C "$lean_src" diff --name-only HEAD)"
 expected_modified_source=$'stage0/src/runtime/uv/event_loop.cpp\nstage0/src/runtime/uv/system.cpp'
 if [[ "$modified_source" != "$expected_modified_source" ]]; then
   die "Lean source has changes outside the reviewed Emscripten UV patch"
+fi
+
 fi
 
 export EMSDK_QUIET=1
