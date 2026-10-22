@@ -156,7 +156,8 @@ that argument and `(void)gid`; the unsupported-operation assertion remains intac
 `Loop.alive` is already correct in final and is untouched. The old 4.33/4.34
 patch path remains separate.
 
-Patch and complete source-diff SHA-256:
+Patch SHA-256: `cbbeacc388d8cf36b4e74302f588e1f837649c66babbe8b86fb641514756c1b7`.
+Complete canonical source-diff SHA-256:
 `e899a8702d9356c19194d637569c47c1ba1f6e5c85f0a6660a846301dd9b0fc6`.
 Admission verifies exact revision, installed/source header hashes, exact complete
 diff, and absence of untracked source. Pristine application, idempotent replay,
@@ -172,7 +173,12 @@ Runtime receipt archive SHA-256 values:
 | libStd.a | `36be09f33363ac7ceab5e13d639c0aac3c3c0dfcbd9e48e8acd80e50dba31ad3` |
 | libuv.a | `76e6290d6db9ac17f619eb86e807e71ab856e1fffc6d58c29c4dcbca8793b9f2` |
 
-The complete C/Wasm gate including newly wired controls passes (`final435-c-wasm-final-controls`).
+The complete C/Wasm gate including newly wired controls passes (`final435-c-wasm-patch-packaging`).
+The binary-patch envelope has an explicit end comment to avoid a trailing-blank
+whitespace finding; its hash and the unchanged canonical source-diff hash are
+authenticated independently. The complete C/Wasm suite and corruption controls
+were rerun after this packaging change. Artifact/browser evidence uses the same
+canonical runtime source diff; its unchanged runtime was not rebuilt for prose.
 See [the bug card](../bugs/FIR-BUG-wasm-none-final435-no-libuv-group-signature.md).
 No upstream issue or patch was published.
 

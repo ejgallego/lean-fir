@@ -5,7 +5,7 @@ fir_lcnf_c_apply_final435_uv_patch() {
   [[ "$(git -C "$source" rev-parse HEAD)" == eb6cafb7290e8bd5f2937522d8d804f58f02bafc ]] || {
     echo 'unreviewed final runtime revision' >&2; return 1;
   }
-  [[ "$(sha256sum "$patch" | cut -d' ' -f1)" == e899a8702d9356c19194d637569c47c1ba1f6e5c85f0a6660a846301dd9b0fc6 ]] || {
+  [[ "$(sha256sum "$patch" | cut -d' ' -f1)" == cbbeacc388d8cf36b4e74302f588e1f837649c66babbe8b86fb641514756c1b7 ]] || {
     echo 'unreviewed final runtime patch' >&2; return 1;
   }
   local header
@@ -22,7 +22,7 @@ fir_lcnf_c_apply_final435_uv_patch() {
     git -C "$source" apply --check "$patch" || return 1
     git -C "$source" apply "$patch" || return 1
   fi
-  [[ "$(git -C "$source" diff --binary --full-index HEAD)" == "$(cat "$patch")" ]] || {
+  [[ "$(git -C "$source" diff --binary --full-index HEAD | sha256sum | cut -d' ' -f1)" == e899a8702d9356c19194d637569c47c1ba1f6e5c85f0a6660a846301dd9b0fc6 ]] || {
     echo 'unreviewed final runtime source diff' >&2; return 1;
   }
 }
