@@ -183,9 +183,9 @@ now reduces the adapter's success to
 lowered output, together with classification. It calculates the actual target
 translation and its Talos validation. The remaining FIR validation proof must
 establish the {bpref "uint64-identity-cache-names"}[cache-name equation] and
-check the local read and return. The cache collector and symbolic instruction
-checker are partial Lean functions whose needed equations are not exposed by
-this stack.
+check the local read and return, including the absence of labels. The cache
+and label collectors and symbolic instruction checker are partial Lean
+functions whose needed equations are not exposed by this stack.
 
 Validation already {bpref "uint64-identity-cache-names-of-validation"}[implies
 cache emptiness] for this module, because its only function is not nullary.

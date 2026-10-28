@@ -858,8 +858,9 @@ $`\operatorname{Valid}_{\mathrm{sym}}(M)` holds.
 Establish parameter classification and use the checked module-shape theorem.
 Prove the cache-name equation independently, then check module identities and
 the single function's local read and return. Besides the cache collector, this
-route needs equations for the production symbolic instruction checker:
-`checkInstruction` and `checkInstructions` are partial in the current source.
+route needs equations for the production symbolic instruction checker and
+label collector. `checkInstruction`, `checkInstructions`, `collectLabels` and
+`collectLabelsInstruction` are partial in the current source.
 The target validator computation below does not supply these FIR equations.
 This symbolic-validation goal remains open.
 :::
@@ -1171,7 +1172,7 @@ To prove this fixed unconditional instance, supply its static inputs:
   * Prove the exact {bpref "uint64-identity-parameter-classification"}[closed classifier equation].
 *
   * Lowering and adaptation
-  * The checked {bpref "uint64-identity-lowering-of-type-scope"}[lowering theorem] needs classification and the open {bpref "uint64-identity-type-scope"}[signature scope check]. The checked {bpref "uint64-identity-adaptation-of-validation"}[adaptation theorem] reduces adaptation to {bpref "uint64-identity-symbolic-validation"}[symbolic validation]. Its open proof plan includes the independent {bpref "uint64-identity-cache-names"}[cache-table equation] and symbolic instruction-checker equations.
+  * The checked {bpref "uint64-identity-lowering-of-type-scope"}[lowering theorem] needs classification and the open {bpref "uint64-identity-type-scope"}[signature scope check]. The checked {bpref "uint64-identity-adaptation-of-validation"}[adaptation theorem] reduces adaptation to {bpref "uint64-identity-symbolic-validation"}[symbolic validation]. Its open proof plan includes the independent {bpref "uint64-identity-cache-names"}[cache-table equation] and symbolic instruction/label-checker equations.
 *
   * Public result classification
   * Derive it from parameter classification using the {bpref "uint64-identity-result-classification-from-parameters"}[checked implication].
