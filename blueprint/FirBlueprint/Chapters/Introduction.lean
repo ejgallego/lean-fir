@@ -63,12 +63,13 @@ guarantees to follow by specialization.
 The {bpref "literal42-body-export-instance"}[fixed literal example] already
 establishes its compilation, related entry and concrete export return. For the
 captured identity, the
-{bpref "uint64-identity-conditional-pipeline-export"}[conditional compiler theorem]
+{bpref "uint64-identity-export-of-classified-pipeline"}[conditional compiler theorem]
 connects a named source invocation to concrete Wasm return for every `UInt64`
-input. It assumes successful lowering and adaptation, plus the compiler's
-result- and parameter-classifier equations. The proof constructs the parameter
-layout, supported export and empty host table from those facts. Establishing
-these remaining equations for the fixed capture is the next step toward its
+input. It assumes successful lowering and adaptation, plus exact parameter
+classification. The result annotation has the same type as the parameter, so
+its public classification follows. The proof constructs the parameter layout,
+supported export and empty host table from those three facts. Establishing
+those equations for the fixed capture is the next step toward its
 {bpref "uint64-identity-export-instance"}[unconditional guarantee].
 
 A {bpref "named-source-entry"}[named source invocation] first performs declaration

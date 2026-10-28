@@ -150,11 +150,13 @@ implementation to this session. Current milestones are described below.
 For the {bpref "uint64-identity-fixture"}[fixed captured identity],
 {bpref "uint64-identity-named-source-return"}[named source return] is proved for
 every `UInt64` input and arbitrary initial source runtime, preserving that full
-runtime. The {bpref "uint64-identity-conditional-pipeline-export"}[pipeline-to-export theorem]
+runtime. The {bpref "uint64-identity-export-of-classified-pipeline"}[pipeline-to-export theorem]
 connects the named source invocation from the empty runtime to concrete Wasm
-execution for every input. It requires four static facts: successful lowering,
-successful adaptation, public result classification, and exact parameter
-classification.
+execution for every input. It requires three static facts: successful lowering,
+successful adaptation and exact parameter classification. The
+{bpref "uint64-identity-result-classification-from-parameters"}[result-classifier implication]
+derives public result classification from the parameter equation, using the
+capture's equal result and parameter types.
 
 The {bpref "uint64-identity-generated-export-of-pipeline"}[joint construction]
 now derives the generated parameter row and supported export at the same
@@ -165,10 +167,11 @@ The checked {bpref "uint64-identity-closure-flow"}[closure-flow equation] suppli
 another construction input. These are consequences of the retained static
 facts, rather than additional certificates for an execution caller to provide.
 
-The next proof work is to establish the four equations for the fixed capture:
-the {bpref "uint64-identity-parameter-classification"}[parameter classifier]
-and the lowering, adaptation and public result-classification facts needed by
-{bpref "uint64-identity-export-package"}[the closed package construction].
+The next proof work is to establish the three equations for the fixed capture:
+the {bpref "uint64-identity-parameter-classification"}[parameter classifier],
+{bpref "uint64-identity-lowering"}[successful lowering] and
+{bpref "uint64-identity-adaptation"}[successful adaptation of that output].
+These supply {bpref "uint64-identity-export-package"}[the closed package construction].
 That will discharge the remaining premises of the
 {bpref "uint64-identity-export-instance"}[fixed export instance]. This scalar
 route needs no general entry frame or uniform compiler admission law. Relating

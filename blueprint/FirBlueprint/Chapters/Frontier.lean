@@ -97,6 +97,36 @@ conditions, not requests to prove those bounds universally.
 successful-return goal's prerequisite cone. Selecting {bpref "closed-export"}[]
 adds fault work; selecting resident linking adds another implementation boundary.
 
+The captured identity gives a concrete test of how an agent explains retained
+hypotheses. Its {bpref "uint64-identity-export-of-classified-pipeline"}[execution theorem]
+is proved for every input under three static equations. Its
+{bpref "uint64-identity-export-instance"}[unconditional instance] remains open.
+A useful selected-goal explanation should distinguish:
+
+:::table +header
+*
+  * Question
+  * Required explanation
+*
+  * What is already proved?
+  * Named source return and exact concrete export return, assuming successful lowering, successful adaptation and exact parameter classification. The generated row, supported export and empty hosts are derived.
+*
+  * Which facts still need proofs for this capture?
+  * The {bpref "uint64-identity-parameter-classification"}[parameter classifier], {bpref "uint64-identity-lowering"}[lowering success] and {bpref "uint64-identity-adaptation"}[adaptation of the lowered output].
+*
+  * Is result classification another independent task?
+  * No. The {bpref "uint64-identity-result-classification-from-parameters"}[checked implication] derives it from parameter classification because the capture's result and parameter have the same type. The parameter equation itself is still open.
+*
+  * Does the conditional execution proof depend on closing those goals?
+  * No. They are hypotheses of that theorem. Proving them is part of constructing the unconditional instance, whose proof plan links the corresponding open goals.
+:::
+
+This is an acceptance scenario for CLI/API consumers, not a claim that graph
+status alone encodes every hypothesis or its quantifiers. In particular, an
+agent must preserve the empty initial source runtime, the actual compiled
+module outputs and the distinction between impure LCNF execution and the
+separate original-Lean semantic bridge.
+
 # Selecting the full closed export
 
 {bpref "closed-export"}[] has the broader property $`P_{\mathrm{closed}}`:

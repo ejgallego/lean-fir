@@ -10,15 +10,17 @@ import Lean.Elab.Command
 The program below is constructor-quoted and kernel-checked from the actual
 original source declaration. This establishes structural capture provenance,
 not correctness of Lean's compilation to final LCNF. For the captured program,
-successful lowering and adaptation, public result classification and exact
-parameter classification imply named source return and concrete export return
+successful lowering and adaptation together with exact parameter
+classification imply named source return and concrete export return
 for every UInt64 input. The source starts with the empty runtime; the target
 starts with the actual compiled module's initial store.
 
 The construction derives empty host resolution and retains a generated
 parameter row and supported export at the same context and symbolic function.
 The entry and body lemmas explain how these static facts support execution.
-The four pipeline/classifier inputs remain unproved for the fixed capture;
+Public result classification follows from parameter classification because
+the captured parameter and result have the same type. The three remaining
+pipeline/classifier inputs are unproved for the fixed capture;
 no unconditional compilation or general LCNF entry-frame theorem is asserted.
 -/
 
@@ -382,5 +384,53 @@ theorem uint64IdentityConditionalPipelineExport
   obtain ⟨context, sourceFunction, row, spec, _⟩ :=
     uint64IdentityGeneratedExportOfPipeline lowered adapted resultClassified
   exact uint64IdentityConditionalNamedExport row spec parametersClassified
+
+/-- For this captured identity, exact parameter classification also determines
+public result classification because both annotations are the same type.
+This is an implication from the retained classifier equation, not a closed
+proof of the opaque type classifier. -/
+theorem uint64IdentityResultClassifiedOfParameters
+    (classified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64]) :
+    Fir.Wasm.abiKind? uint64IdentityDeclaration.type = .ok (some .uint64) := by
+  have parameters := uint64IdentityCaptureShape.2.2.1
+  have sameType : uint64IdentityDeclaration.type = uint64IdentityParameter.type := by
+    rfl
+  rw [sameType]
+  unfold Fir.Wasm.declarationParameterKinds? at classified
+  rw [parameters] at classified
+  cases selected : Fir.Wasm.abiKind? uint64IdentityParameter.type with
+  | error error =>
+    simp [Fir.Wasm.declarationParamKind?, selected] at classified
+  | ok result =>
+    cases result with
+    | none =>
+      simp [Fir.Wasm.declarationParamKind?, selected] at classified
+    | some kind =>
+      cases erased : Fir.Wasm.erasedOnlyParameter uint64IdentityProgram
+          uint64IdentityDeclaration uint64IdentityParameter <;>
+        simp_all [Fir.Wasm.declarationParamKind?]
+
+/-- The captured identity needs only lowering success, adaptation success and
+exact parameter classification at the public execution boundary. Result
+classification follows from that parameter fact and the captured type identity. -/
+theorem uint64IdentityExportOfClassifiedPipeline
+    {sourceModule : Fir.Wasm.Module} {target : FirTalos.AdaptedModule}
+    (lowered : Fir.Wasm.lowerSupported uint64IdentityProgram = .ok sourceModule)
+    (adapted : FirTalos.adapt sourceModule = .ok target)
+    (parametersClassified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64]) :
+    ∀ (sourceExternals : ExternalImpl) (value : UInt64),
+      ExecEvaluates sourceExternals
+        (initialState uint64IdentityProgram uint64IdentityDeclaration.name
+          #[.scalar (.uint64 value)])
+        (ReturnedObservation {} (.scalar (.uint64 value))) ∧
+      FirTalos.Concrete.ConcreteExportTerminatesWith
+        ({ hosts := [] } : FirTalos.Concrete.ResolvedHosts).env target.wasmModule
+        uint64IdentityDeclaration.name.toString
+        (FirTalos.Concrete.initialStore sourceModule target.wasmModule) [.i64 value]
+        (FirTalos.Concrete.RefinedReturnPost {} (.scalar (.uint64 value)) .uint64 []) := by
+  exact uint64IdentityConditionalPipelineExport lowered adapted
+    (uint64IdentityResultClassifiedOfParameters parametersClassified) parametersClassified
 
 end FirBlueprint.Targets

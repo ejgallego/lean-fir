@@ -604,6 +604,30 @@ the classifier equation. This static goal remains open without adding a native
 or bitvector decision assumption.
 :::
 
+:::theorem "uint64-identity-result-classification-from-parameters" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.uint64IdentityResultClassifiedOfParameters") (autoDeps := false)
+For the captured identity, assume
+`declarationParameterKinds? p d = some #[.uint64]`.
+Then its public result classifier returns that same scalar kind:
+
+`abiKind? d.type = .ok (some .uint64)`.
+:::
+
+:::proof "uint64-identity-result-classification-from-parameters"
+The captured result and parameter annotations have the same type,
+$`\tau_d = \tau_a`; Lean checks this equality by reduction of the capture.
+The declaration has one parameter. Its parameter-classifier result can be
+`uint64` only when the public classifier returns `some .uint64`: a failed
+classification produces no parameter row, and either a void result or an
+erasure refinement produces the erased lane. Inspecting these branches gives
+public classification of $`\tau_a`, and the type equality gives the result
+for $`\tau_d`.
+
+This proof uses the parameter-classifier equation as a hypothesis. It does not
+evaluate the opaque expression comparison or prove that hypothesis for the
+capture. It shows that public result classification is not an independent
+remaining obligation for this identity.
+:::
+
 :::theorem "uint64-identity-closure-flow" (parent := "frontier") (owner := "w6") (uses := "uint64-identity-fixture") (lean := "FirBlueprint.Targets.uint64IdentityClosureFlow") (autoDeps := false)
 The fixed captured program passes the production
 {name Fir.Wasm.closureFlowSafeProgram}`closure-flow check`:
@@ -688,6 +712,38 @@ to supply the export lookup. The export has the row's context and function by
 construction; no equality of independently chosen contexts is assumed.
 :::
 
+The closed construction now has two compiler steps to establish, besides the
+parameter classifier. We name them separately so that each can be selected
+as a proof task while keeping the actual module outputs connected.
+
+:::theorem "uint64-identity-lowering" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "uint64-identity-fixture") (autoDeps := false)
+The fixed captured program $`p` lowers successfully: there is a symbolic module
+$`M` such that `lowerSupported p = .ok M`.
+:::
+
+:::proof "uint64-identity-lowering" (uses := "uint64-identity-parameter-classification, uint64-identity-result-classification-from-parameters, uint64-identity-closure-flow")
+Establish parameter classification, deriving public result classification from
+it. The actual capture's declaration lookup, unique parameter and return-body
+shape, together with its checked closure-flow equation, guide the remaining
+production checks and lowering calculation. Retain the module produced by
+that calculation. An independently written Wasm function with the expected
+behavior does not establish this equation.
+:::
+
+:::theorem "uint64-identity-adaptation" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "uint64-identity-fixture") (autoDeps := false)
+For every symbolic module $`M` such that `lowerSupported p = .ok M`, there is
+an adapted module $`T` such that `adapt M = .ok T`.
+:::
+
+:::proof "uint64-identity-adaptation"
+Use successful lowering of this singleton return program to identify its
+actual symbolic module and function layout. Establish the validator and adapter
+checks for that output, retaining the adapted module they produce. This goal
+is conditional on the lowering equation; it does not require an independent
+proof of lowering success. Once both goals are proved, their composition
+supplies one pair $`M,T` for the execution theorem.
+:::
+
 :::theorem "uint64-identity-export-package" (parent := "compiler") (owner := "w6") (tags := "open, statement-review") (uses := "generated-declaration-row, uint64-identity-fixture, supported-export-package") (autoDeps := false)
 For the fixed capture $`p`, production lowering, adaptation and concrete host
 resolution succeed. Write $`M`, $`T` and $`h` for their outputs. There is a
@@ -697,20 +753,20 @@ source function and adapted-module indices. Their canonical export lookups
 therefore select the same target function.
 :::
 
-:::proof "uint64-identity-export-package" (uses := "uint64-identity-parameter-classification, uint64-identity-closure-flow, supported-export, uint64-identity-package-of-pipeline, uint64-identity-generated-export-of-pipeline")
-Establish successful lowering and adaptation for this capture, and successful
-public result classification: for some ABI kind $`\kappa`,
-`abiKind? d.type = .ok (some κ)`. This result-classifier equation differs from
-the {bpref "uint64-identity-parameter-classification"}[parameter-classifier equation]
-used by the entry theorem.
+:::proof "uint64-identity-export-package" (uses := "uint64-identity-parameter-classification, uint64-identity-closure-flow, supported-export, uint64-identity-package-of-pipeline, uint64-identity-generated-export-of-pipeline, uint64-identity-result-classification-from-parameters, uint64-identity-lowering, uint64-identity-adaptation")
+Establish the {bpref "uint64-identity-parameter-classification"}[parameter classifier],
+{bpref "uint64-identity-lowering"}[lowering] and
+{bpref "uint64-identity-adaptation"}[adaptation] goals. Public result
+classification follows from the parameter equation by the
+{bpref "uint64-identity-result-classification-from-parameters"}[checked implication].
 
 The checked {bpref "uint64-identity-generated-export-of-pipeline"}[joint construction]
 then supplies the parameter row and supported export at the same context and
 function. Empty imports and host resolution follow from the
 {bpref "uint64-identity-package-of-pipeline"}[conditional package theorem].
-These constructions are proved; their concrete pipeline and classification
-inputs remain open. Exact returned ABI follows from scalar postcondition
-inversion below, so this route needs no separate `spec.sourceResultKind` equality.
+The three input equations remain open; the subsequent constructions are proved.
+Exact returned ABI also follows from scalar postcondition inversion below, so
+the execution route needs no separate `spec.sourceResultKind` equality.
 :::
 
 :::theorem "uint64-identity-selected-entry" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "generated-declaration-row, uint64-identity-fixture, concrete-state-relation") (lean := "FirBlueprint.Targets.uint64IdentitySelectedEntry") (autoDeps := false)
@@ -881,6 +937,35 @@ postcondition are unchanged. No execution premise or separate host-resolution
 certificate is needed.
 :::
 
+For this identity, the result-classification input follows from parameter
+classification. Removing that redundant premise gives the current execution
+boundary: three static equations, followed by the guarantee for every input.
+
+:::theorem "uint64-identity-export-of-classified-pipeline" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityExportOfClassifiedPipeline") (autoDeps := false)
+Fix a symbolic module $`M` and adapted module $`T`. Assume:
+
+* `lowerSupported p = .ok M`;
+* `adapt M = .ok T`;
+* `declarationParameterKinds? p d = some #[.uint64]`.
+
+For every source external implementation and every 64-bit unsigned input $`x`,
+the named source invocation `initialState p d.name #[v_x] {}` executes to
+`ReturnedObservation {} v_x`. With the empty resolved-host environment, the
+canonical target export `d.name.toString`, called with `[q_x]` from
+`initialStore M T.wasmModule`, terminates with
+`RefinedReturnPost {} v_x .uint64 []`.
+
+The source starts in the empty runtime; the full target postcondition retains
+that runtime, the clear failure channel and exact value and stack. Compilation
+outputs and classifier evidence are fixed before the input is chosen.
+:::
+
+:::proof "uint64-identity-export-of-classified-pipeline" (uses := "uint64-identity-result-classification-from-parameters, uint64-identity-conditional-pipeline-export")
+Derive public result classification from the parameter-classifier equation.
+Apply the pipeline-to-export theorem to the same modules and that derived
+fact. All execution conclusions and initial-state conditions are retained.
+:::
+
 :::theorem "uint64-identity-export-instance" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (uses := "uint64-identity-fixture, executable_evaluation, concrete-export-termination, return-post") (autoDeps := false)
 For the fixed captured program $`p`, production lowering, adaptation and
 concrete host resolution succeed, yielding one symbolic module $`M`, adapted
@@ -911,8 +996,11 @@ To prove this fixed unconditional instance, supply its static inputs:
   * Parameter classification
   * Prove the exact {bpref "uint64-identity-parameter-classification"}[closed classifier equation].
 *
-  * Lowering, adaptation and result classification
-  * Establish actual successful module outputs and, for some $`\kappa`, `abiKind? d.type = .ok (some κ)` for the public result classifier.
+  * Lowering and adaptation
+  * Prove the {bpref "uint64-identity-lowering"}[lowering goal], then apply the {bpref "uint64-identity-adaptation"}[adaptation goal] to its actual module.
+*
+  * Public result classification
+  * Derive it from parameter classification using the {bpref "uint64-identity-result-classification-from-parameters"}[checked implication].
 *
   * Production row, export and hosts
   * Apply the checked {bpref "uint64-identity-generated-export-of-pipeline"}[joint construction] to those pipeline/result-classification facts. It derives the row and export at common indices with empty hosts.
@@ -921,9 +1009,9 @@ To prove this fixed unconditional instance, supply its static inputs:
   * Apply the checked {bpref "uint64-identity-conditional-body-export"}[conditional theorem] to those fixed static inputs. It derives entry and arity, source return, common target selection and the exact `uint64` postcondition for every $`x` and source external implementation.
 :::
 
-The parameter-classifier equation and closed production construction remain
-open, including successful public result classification, lowering and
-adaptation. Exact returned ABI in the conditional execution proof follows
+The parameter-classifier equation, successful lowering and successful
+adaptation remain open. Public result classification is a checked consequence
+of the parameter equation. Exact returned ABI in the conditional execution proof follows
 from the checked postcondition consequence, without a separate static result-ABI
 equality. Uniform compiler admission and the stronger
 general entry frame are not additional identity premises. The unconditional
