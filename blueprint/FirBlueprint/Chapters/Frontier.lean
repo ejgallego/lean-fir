@@ -112,7 +112,7 @@ A useful selected-goal explanation should distinguish:
   * Named source return and exact concrete export return, assuming successful lowering, successful adaptation and exact parameter classification. The generated row, supported export and empty hosts are derived.
 *
   * Which facts still need proofs for this capture?
-  * The {bpref "uint64-identity-parameter-classification"}[parameter classifier], {bpref "uint64-identity-lowering"}[lowering success] and {bpref "uint64-identity-adaptation"}[adaptation of the lowered output].
+  * The {bpref "uint64-identity-parameter-classification"}[parameter classifier], {bpref "uint64-identity-lowering"}[lowering success] and {bpref "uint64-identity-adaptation"}[adaptation of the lowered output]. The lowering calculation now reduces to classification and the {bpref "uint64-identity-type-scope"}[signature scope check]; the adaptation plan includes the {bpref "uint64-identity-cache-names"}[cache-table equation].
 *
   * Is result classification another independent task?
   * No. The {bpref "uint64-identity-result-classification-from-parameters"}[checked implication] derives it from parameter classification because the capture's result and parameter have the same type. The parameter equation itself is still open.
@@ -120,6 +120,13 @@ A useful selected-goal explanation should distinguish:
   * Does the conditional execution proof depend on closing those goals?
   * No. They are hypotheses of that theorem. Proving them is part of constructing the unconditional instance, whose proof plan links the corresponding open goals.
 :::
+
+The scope and cache-table goals also test whether an agent can identify a
+missing proof interface without declaring the compiler definition incomplete.
+Both functions exist and execute. Their partial implementations currently lack
+the kernel equations needed for these closed facts. A repair must preserve the
+production computation; adding another checker or an assumption would not close
+the displayed goals.
 
 This is an acceptance scenario for CLI/API consumers, not a claim that graph
 status alone encodes every hypothesis or its quantifiers. In particular, an

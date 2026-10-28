@@ -712,22 +712,87 @@ to supply the export lookup. The export has the row's context and function by
 construction; no equality of independently chosen contexts is assumed.
 :::
 
-The closed construction now has two compiler steps to establish, besides the
-parameter classifier. We name them separately so that each can be selected
-as a proof task while keeping the actual module outputs connected.
+Before calculating lowering, we must also justify the source signature's
+scope check. This is easy mathematically for a closed scalar type, but its
+current executable implementation exposes a separate proof-interface gap.
+
+:::theorem "uint64-identity-type-scope" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "uint64-identity-fixture, lcnf-hygiene-check") (autoDeps := false)
+The captured parameter type passes the expression-scope check beneath the
+single parameter identifier:
+
+`Fir.LeanIR.ImpureHygiene.exprScoped [a.fvarId] a.type = true`.
+:::
+
+:::proof "uint64-identity-type-scope"
+The capture identifies both parameter and result types with `UInt64`, which
+has no free variables. The production checker calls
+{name Lean.collectFVars}`collectFVars`, whose implementation calls the partial
+`Lean.CollectFVars.main`. In this dependency stack, no kernel-visible equation
+for that constant-expression case is available. The earlier repair of FIR's
+code-scope and binder traversals does not supply this expression-collector
+interface. This goal remains open pending a compatible proof interface; a
+native decision axiom or a replacement checker would change the boundary.
+:::
+
+:::theorem "uint64-identity-support-of-type-scope" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, lcnf-hygiene-check, wasm-support-check") (lean := "FirBlueprint.Targets.uint64IdentitySupportedOfTypeScope") (autoDeps := false)
+Assume `declarationParameterKinds? p d = some #[.uint64]` and
+`exprScoped [a.fvarId] a.type = true`. Then `WasmSupported p` holds.
+:::
+
+:::proof "uint64-identity-support-of-type-scope" (uses := "uint64-identity-result-classification-from-parameters, uint64-identity-closure-flow")
+Parameter classification gives the public scalar kind and excludes an erased
+parameter lane. The parameter and result have the same type, so the supplied
+scope check covers both annotations. The captured return body and unique
+parameter then pass the remaining hygiene, declaration-support and
+reuse-capacity checks. Combine these with the checked closure-flow equation.
+:::
+
+:::theorem "uint64-identity-lowering-of-type-scope" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, lcnf-hygiene-check, compiler-cache-name-table") (lean := "FirBlueprint.Targets.uint64IdentityLoweringOfTypeScope") (autoDeps := false)
+Assume `declarationParameterKinds? p d = some #[.uint64]` and
+`exprScoped [a.fvarId] a.type = true`. There is a symbolic module $`M` with
+`lowerSupported p = .ok M` and
+`M.initializers = cachedDeclarationNames p`.
+:::
+
+:::proof "uint64-identity-lowering-of-type-scope" (uses := "uint64-identity-support-of-type-scope, uint64-identity-result-classification-from-parameters")
+The support result supplies successful source validation. Production parameter
+collection yields the one `uint64` local; the return body contributes no
+additional locals. Its local read compiles to `localGet` followed by `ret`.
+The runtime-operation collector finds no helper operation, and the singleton
+internal declaration contributes no external import. Evaluating the remaining
+production constructors gives successful lowering. Its initializer table is
+the actual compiler cache-name table throughout; no emptiness assumption or
+independently supplied module is used.
+:::
+
+The closed construction still has two compiler goals. Lowering now has a
+checked conditional proof, whose classifier and type-scope premises remain
+open. Adaptation must validate the actual module that lowering produces.
 
 :::theorem "uint64-identity-lowering" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "uint64-identity-fixture") (autoDeps := false)
 The fixed captured program $`p` lowers successfully: there is a symbolic module
 $`M` such that `lowerSupported p = .ok M`.
 :::
 
-:::proof "uint64-identity-lowering" (uses := "uint64-identity-parameter-classification, uint64-identity-result-classification-from-parameters, uint64-identity-closure-flow")
-Establish parameter classification, deriving public result classification from
-it. The actual capture's declaration lookup, unique parameter and return-body
-shape, together with its checked closure-flow equation, guide the remaining
-production checks and lowering calculation. Retain the module produced by
-that calculation. An independently written Wasm function with the expected
-behavior does not establish this equation.
+:::proof "uint64-identity-lowering" (uses := "uint64-identity-parameter-classification, uint64-identity-result-classification-from-parameters, uint64-identity-closure-flow, uint64-identity-type-scope, uint64-identity-lowering-of-type-scope")
+Prove the {bpref "uint64-identity-parameter-classification"}[parameter classifier]
+and the {bpref "uint64-identity-type-scope"}[signature scope check]. The checked
+{bpref "uint64-identity-lowering-of-type-scope"}[conditional lowering theorem]
+then constructs the actual symbolic output. This closed goal remains open
+because those two input equations are not yet proved.
+:::
+
+:::theorem "uint64-identity-cache-names" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "uint64-identity-fixture, compiler-cache-name-table") (autoDeps := false)
+The fixed capture has an empty compiler cache-name table:
+`cachedDeclarationNames p = #[]`.
+:::
+
+:::proof "uint64-identity-cache-names"
+The program contains only the captured return body and has no named call site.
+The corresponding equation for the production partial
+{name Fir.Wasm.collectCachedCallsCode}`code collector` is still needed to prove
+this computation in Lean. This goal concerns compiler initializer metadata;
+it does not assert that arbitrary source runtimes have empty caches.
 :::
 
 :::theorem "uint64-identity-adaptation" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "uint64-identity-fixture") (autoDeps := false)
@@ -735,10 +800,15 @@ For every symbolic module $`M` such that `lowerSupported p = .ok M`, there is
 an adapted module $`T` such that `adapt M = .ok T`.
 :::
 
-:::proof "uint64-identity-adaptation"
+:::proof "uint64-identity-adaptation" (uses := "uint64-identity-cache-names")
 Use successful lowering of this singleton return program to identify its
 actual symbolic module and function layout. Establish the validator and adapter
-checks for that output, retaining the adapted module they produce. This goal
+checks for that output, retaining the adapted module they produce. The
+initializer checks require unique names of nullary functions with one result.
+For this return-only capture, the planned route establishes the
+{bpref "uint64-identity-cache-names"}[empty cache-name table], making those
+initializer obligations vacuous. The checked lowering theorem retains the
+actual table; it does not prove this emptiness equation. This goal
 is conditional on the lowering equation; it does not require an independent
 proof of lowering success. Once both goals are proved, their composition
 supplies one pair $`M,T` for the execution theorem.
@@ -997,7 +1067,7 @@ To prove this fixed unconditional instance, supply its static inputs:
   * Prove the exact {bpref "uint64-identity-parameter-classification"}[closed classifier equation].
 *
   * Lowering and adaptation
-  * Prove the {bpref "uint64-identity-lowering"}[lowering goal], then apply the {bpref "uint64-identity-adaptation"}[adaptation goal] to its actual module.
+  * The checked {bpref "uint64-identity-lowering-of-type-scope"}[lowering theorem] needs classification and the open {bpref "uint64-identity-type-scope"}[signature scope check]. Adaptation of its actual output remains open; its plan includes the {bpref "uint64-identity-cache-names"}[cache-table equation].
 *
   * Public result classification
   * Derive it from parameter classification using the {bpref "uint64-identity-result-classification-from-parameters"}[checked implication].

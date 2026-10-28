@@ -22,6 +22,9 @@ Public result classification follows from parameter classification because
 the captured parameter and result have the same type. The three remaining
 pipeline/classifier inputs are unproved for the fixed capture;
 no unconditional compilation or general LCNF entry-frame theorem is asserted.
+Production support and lowering are also derived from parameter classification
+and the exact signature scope check. The scope check still calls Lean's partial
+free-variable collector; lowering retains the actual cache-name table.
 -/
 
 open Lean Lean.Compiler Elab Command
@@ -432,5 +435,108 @@ theorem uint64IdentityExportOfClassifiedPipeline
         (FirTalos.Concrete.RefinedReturnPost {} (.scalar (.uint64 value)) .uint64 []) := by
   exact uint64IdentityConditionalPipelineExport lowered adapted
     (uint64IdentityResultClassifiedOfParameters parametersClassified) parametersClassified
+
+private theorem uint64IdentityParameterFacts
+    (classified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64]) :
+    Fir.Wasm.abiKind? uint64IdentityParameter.type = .ok (some .uint64) ∧
+    Fir.Wasm.erasedOnlyParameter uint64IdentityProgram
+      uint64IdentityDeclaration uint64IdentityParameter = false := by
+  have paramClassified := uint64IdentityResultClassifiedOfParameters classified
+  have sameType : uint64IdentityDeclaration.type = uint64IdentityParameter.type := by rfl
+  rw [sameType] at paramClassified
+  refine ⟨paramClassified, ?_⟩
+  have parameters := uint64IdentityCaptureShape.2.2.1
+  cases erased : Fir.Wasm.erasedOnlyParameter uint64IdentityProgram
+      uint64IdentityDeclaration uint64IdentityParameter <;>
+    simp_all [Fir.Wasm.declarationParameterKinds?, Fir.Wasm.declarationParamKind?]
+
+/-- The actual captured identity meets production support checking once its
+parameter classifier and exact signature scope check are supplied. The latter
+retains the production partial free-variable collector explicitly. -/
+theorem uint64IdentitySupportedOfTypeScope
+    (classified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64])
+    (typeScope : Fir.LeanIR.ImpureHygiene.exprScoped [uint64IdentityParameter.fvarId]
+      uint64IdentityParameter.type = true) :
+    Fir.Wasm.WasmSupported uint64IdentityProgram := by
+  obtain ⟨paramClassified, erased⟩ := uint64IdentityParameterFacts classified
+  have result := uint64IdentityResultClassifiedOfParameters classified
+  have declarations : uint64IdentityProgram.decls = #[uint64IdentityDeclaration] := by rfl
+  have parameters := uint64IdentityCaptureShape.2.2.1
+  have body := uint64IdentityCaptureShape.2.2.2.2
+  have sameType : uint64IdentityDeclaration.type = uint64IdentityParameter.type := by rfl
+  have hygiene : Fir.LeanIR.ImpureHygiene.declHygienic uint64IdentityDeclaration = true := by
+    simp [Fir.LeanIR.ImpureHygiene.declHygienic, parameters, body,
+      Fir.LeanIR.ImpureHygiene.paramIds, Fir.LeanIR.ImpureHygiene.codeBinders,
+      Fir.LeanIR.ImpureHygiene.bindersUnique, Fir.LeanIR.ImpureHygiene.bindersUnique.go,
+      typeScope, sameType, Fir.LeanIR.ImpureHygiene.codeScoped]
+  have unique : Fir.Wasm.declarationParameterIdsUnique uint64IdentityDeclaration = true := by
+    decide
+  have supported : Fir.Wasm.supportedDecl uint64IdentityProgram uint64IdentityDeclaration = true := by
+    simp [Fir.Wasm.supportedDecl, hygiene, unique, Fir.Wasm.abiTypeKnown, result,
+      Fir.Wasm.addSupportedDeclarationParams?, parameters, paramClassified,
+      Fir.Wasm.declarationParamKind?, erased, Fir.Wasm.insertLocal, body,
+      Fir.Wasm.effectiveDeclarationResultKind?, Fir.Wasm.supportedCode,
+      Fir.Wasm.supportedCodeWithJoins, Fir.Wasm.findLocalKind?, Fir.Wasm.AbiKind.leanCompatible, Fir.Wasm.AbiKind.refines]
+  have allSupported : uint64IdentityProgram.decls.all (Fir.Wasm.supportedDecl uint64IdentityProgram) = true := by
+    rw [Array.all_eq_true']
+    intro declaration member
+    rw [declarations] at member
+    simp only [Array.mem_singleton] at member
+    subst declaration
+    exact supported
+  have reuse : Fir.Wasm.reuseCapacitySafeProgram uint64IdentityProgram = true := by
+    unfold Fir.Wasm.reuseCapacitySafeProgram
+    rw [declarations]
+    simp [body, Fir.Wasm.reuseCapacitySafeCode]
+  simp [Fir.Wasm.WasmSupported, Fir.Wasm.supportedProgram,
+    allSupported, uint64IdentityClosureFlow, reuse]
+
+/-- Production supported lowering succeeds once the two captured static checks
+are supplied. The actual cache table is retained, not assumed to be empty. -/
+theorem uint64IdentityLoweringOfTypeScope
+    (classified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64])
+    (typeScope : Fir.LeanIR.ImpureHygiene.exprScoped [uint64IdentityParameter.fvarId]
+      uint64IdentityParameter.type = true) :
+    ∃ sourceModule, Fir.Wasm.lowerSupported uint64IdentityProgram = .ok sourceModule ∧
+      sourceModule.initializers = Fir.Wasm.cachedDeclarationNames uint64IdentityProgram := by
+  obtain ⟨paramClassified, erased⟩ := uint64IdentityParameterFacts classified
+  have result := uint64IdentityResultClassifiedOfParameters classified
+  have declarations : uint64IdentityProgram.decls = #[uint64IdentityDeclaration] := by rfl
+  have parameters := uint64IdentityCaptureShape.2.2.1
+  have body := uint64IdentityCaptureShape.2.2.2.2
+  have accepted := uint64IdentitySupportedOfTypeScope classified typeScope
+  simp only [Fir.Wasm.WasmSupported, Fir.Wasm.supportedProgram, Bool.and_eq_true] at accepted
+  have supported : Fir.Wasm.supportedDecl uint64IdentityProgram uint64IdentityDeclaration = true :=
+    (Array.all_eq_true'.mp accepted.1.1) _ (by simp [declarations])
+  have validated : Fir.Wasm.validateSupported uint64IdentityProgram = .ok () := by
+    unfold Fir.Wasm.validateSupported
+    rw [declarations]
+    simp [Fir.Wasm.validateSupportedDecl, body, supported, Fir.Wasm.reuseCapacitySafeCode]
+    rfl
+  have compiled : Fir.Wasm.compileCode
+      { program := uint64IdentityProgram,
+        localKinds := [(uint64IdentityParameter.fvarId, .uint64)],
+        cachedDeclarations := Fir.Wasm.cachedDeclarationNames uint64IdentityProgram }
+      (.return uint64IdentityParameter.fvarId) =
+      .ok [.localGet uint64IdentityParameter.fvarId, .ret] := by
+    apply Fir.Wasm.compileCode_return (kind := .uint64)
+    simp [Fir.Wasm.getLocal, Fir.Wasm.findLocalKind?]
+  unfold Fir.Wasm.lowerSupported
+  rw [validated]
+  unfold Fir.Wasm.lower Fir.Wasm.lowerWithClosureTargetFilter
+  rw [declarations]
+  simp [Fir.Wasm.lowerDeclWithClosureCandidates, body, Fir.Wasm.addDeclarationParams,
+    parameters, Fir.Wasm.checkedDeclarationParamKind, Fir.Wasm.checkedAbiKind?,
+    paramClassified, erased, Fir.Wasm.insertLocal,
+    Fir.Wasm.collectLocals, Fir.Wasm.collectLocalKindInsertions,
+    Fir.Wasm.applyLocalKindInsertions, Fir.Wasm.refineNamedCallLocalKinds,
+    Fir.Wasm.collectEffectiveLocalKindUpdates, Fir.Wasm.applyEffectiveLocalKindUpdates,
+    Fir.Wasm.effectiveDeclarationResultKind?, result, Bind.bind, pure, Except.bind, Except.pure, compiled,
+    Fir.Wasm.collectRuntimeOps, Fir.Wasm.collectRuntimeOpsFrom,
+    Fir.Wasm.collectRuntimeOpsFrom.collectInstruction,
+    Fir.Wasm.collectClosureDispatch, Fir.Wasm.collectClosureDescriptors]
 
 end FirBlueprint.Targets

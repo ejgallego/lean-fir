@@ -51,6 +51,41 @@ Open obligations
 
 # Successful returns and the selected instance
 
+:::definition "lcnf-hygiene-check" (parent := "contracts") (uses := "lcnf_phase_program") (lean := "Fir.LeanIR.ImpureHygiene.exprScoped, Fir.LeanIR.ImpureHygiene.declHygienic") (autoDeps := false)
+For a list $`\Gamma` of free-variable identifiers and a Lean expression $`e`,
+`exprScoped Γ e` collects the free variables of $`e` and checks that every
+reported identifier belongs to $`\Gamma`.
+
+For an impure declaration, `declHygienic` checks that its parameter and body
+binder names are unique, its parameter and result type expressions are scoped
+beneath the parameters, and its code is lexically scoped. The expression check
+uses Lean's `collectFVars`; the code-scope and binder traversals are separate
+FIR functions. Knowing what the checker computes is distinct from having
+kernel equations with which to prove its result on a particular declaration.
+:::
+
+:::definition "wasm-support-check" (parent := "contracts") (uses := "lcnf_phase_program, lcnf-hygiene-check, abi-kinds-and-carriers") (lean := "Fir.Wasm.WasmSupported, Fir.Wasm.supportedProgram") (autoDeps := false)
+`WasmSupported p` means `supportedProgram p = true`. This Boolean check combines
+support for every declaration, closure-flow safety and reuse-capacity safety.
+Declaration support includes hygiene, distinct parameter identifiers, a known
+result type, successful parameter classification and supported body operations.
+It is a static compiler check; it does not itself assert successful lowering,
+adaptation or source/target execution.
+:::
+
+:::definition "compiler-cache-name-table" (parent := "compiler") (uses := "lcnf_phase_program") (lean := "Fir.Wasm.cachedDeclarationNames") (autoDeps := false)
+`cachedDeclarationNames p` traverses the code declarations of $`p`, collecting
+names at explicit named-call sites with an empty argument array and avoiding
+duplicates. Lowering retains this table in its contexts and in the symbolic
+module's initializer field. This compile-time table differs from the source
+runtime's current cache contents.
+
+The implementation currently traverses code through the partial function
+`collectCachedCallsCode`. A proof about a particular table therefore needs an
+available equation for that traversal; the code's apparent absence of call
+sites is not itself a Lean proof that the table is empty.
+:::
+
 :::definition "supported-function-package" (parent := "contracts") (uses := "lcnf_phase_program, abi-kinds-and-carriers") (lean := "FirTalos.Concrete.ConcreteSupportedFunction") (autoDeps := false)
 Fix a final impure program, context/code, symbolic module/function, adapted
 module and resolved hosts. `ConcreteSupportedFunction` is static evidence:

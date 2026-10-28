@@ -71,6 +71,10 @@ its public classification follows. The proof constructs the parameter layout,
 supported export and empty host table from those three facts. Establishing
 those equations for the fixed capture is the next step toward its
 {bpref "uint64-identity-export-instance"}[unconditional guarantee].
+The {bpref "uint64-identity-lowering-of-type-scope"}[lowering calculation] is
+now proved given classification and a signature scope check. The
+{ref "development-roadmap"}[roadmap] identifies the remaining collector-interface
+and adaptation work.
 
 A {bpref "named-source-entry"}[named source invocation] first performs declaration
 entry and may also publish a nullary result in the source cache. The

@@ -167,11 +167,22 @@ The checked {bpref "uint64-identity-closure-flow"}[closure-flow equation] suppli
 another construction input. These are consequences of the retained static
 facts, rather than additional certificates for an execution caller to provide.
 
-The next proof work is to establish the three equations for the fixed capture:
-the {bpref "uint64-identity-parameter-classification"}[parameter classifier],
-{bpref "uint64-identity-lowering"}[successful lowering] and
-{bpref "uint64-identity-adaptation"}[successful adaptation of that output].
-These supply {bpref "uint64-identity-export-package"}[the closed package construction].
+The execution theorem still has three input equations, but the proof plan now
+opens up their internal checks. The
+{bpref "uint64-identity-lowering-of-type-scope"}[checked lowering theorem]
+derives lowering success from the
+{bpref "uint64-identity-parameter-classification"}[parameter classifier] and
+{bpref "uint64-identity-type-scope"}[signature scope check]. The scope check
+calls Lean's partial free-variable collector and lacks a usable equation for
+the constant type in this stack. No native decision assumption is added.
+
+{bpref "uint64-identity-adaptation"}[Adaptation] remains open. Its planned
+initializer-validation argument also needs the
+{bpref "uint64-identity-cache-names"}[actual cache-name table] to be empty;
+that computation goes through the production partial code collector.
+Lowering preserves this table without assuming its contents. These gaps are
+visible prerequisites of the
+{bpref "uint64-identity-export-package"}[closed package construction].
 That will discharge the remaining premises of the
 {bpref "uint64-identity-export-instance"}[fixed export instance]. This scalar
 route needs no general entry frame or uniform compiler admission law. Relating
