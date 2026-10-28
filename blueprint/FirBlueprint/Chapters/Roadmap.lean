@@ -150,10 +150,11 @@ implementation to this session. Current milestones are described below.
 For the {bpref "uint64-identity-fixture"}[fixed captured identity],
 {bpref "uint64-identity-named-source-return"}[named source return] is proved for
 every `UInt64` input and arbitrary initial source runtime, preserving that full
-runtime. The {bpref "uint64-identity-export-of-classified-pipeline"}[pipeline-to-export theorem]
+runtime. The {bpref "uint64-identity-export-of-validated-lowering"}[execution theorem]
 connects the named source invocation from the empty runtime to concrete Wasm
-execution for every input. It requires three static facts: successful lowering,
-successful adaptation and exact parameter classification. The
+execution for every input. Its static inputs are successful lowering, symbolic
+validation of the actual output and exact parameter classification. It
+constructs one adapted module before the input is chosen. The
 {bpref "uint64-identity-result-classification-from-parameters"}[result-classifier implication]
 derives public result classification from the parameter equation, using the
 capture's equal result and parameter types.
@@ -176,13 +177,21 @@ derives lowering success from the
 calls Lean's partial free-variable collector and lacks a usable equation for
 the constant type in this stack. No native decision assumption is added.
 
-{bpref "uint64-identity-adaptation"}[Adaptation] remains open. Its planned
-initializer-validation argument also needs the
-{bpref "uint64-identity-cache-names"}[actual cache-name table] to be empty;
-that computation goes through the production partial code collector.
-Lowering preserves this table without assuming its contents. These gaps are
-visible prerequisites of the
-{bpref "uint64-identity-export-package"}[closed package construction].
+The checked {bpref "uint64-identity-adaptation-of-validation"}[adaptation theorem]
+now reduces the adapter's success to
+{bpref "uint64-identity-symbolic-validation"}[symbolic validation] of the
+lowered output, together with classification. It calculates the actual target
+translation and its Talos validation. The remaining FIR validation proof must
+establish the {bpref "uint64-identity-cache-names"}[cache-name equation] and
+check the local read and return. The cache collector and symbolic instruction
+checker are partial Lean functions whose needed equations are not exposed by
+this stack.
+
+Validation already {bpref "uint64-identity-cache-names-of-validation"}[implies
+cache emptiness] for this module, because its only function is not nullary.
+That consequence helps construct the adapter output once validation is given;
+it cannot be used circularly to prove validation. These open checks remain
+prerequisites of the {bpref "uint64-identity-export-package"}[closed package construction].
 That will discharge the remaining premises of the
 {bpref "uint64-identity-export-instance"}[fixed export instance]. This scalar
 route needs no general entry frame or uniform compiler admission law. Relating

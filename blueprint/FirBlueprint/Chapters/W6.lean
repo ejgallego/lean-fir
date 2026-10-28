@@ -86,6 +86,30 @@ available equation for that traversal; the code's apparent absence of call
 sites is not itself a Lean proof that the table is empty.
 :::
 
+:::definition "symbolic-module-validation" (parent := "contracts") (uses := "abi-kinds-and-carriers") (lean := "Fir.Wasm.validateModule, Fir.Wasm.checkInstruction, Fir.Wasm.checkInstructions, Fir.Wasm.Module.lazyCacheInitializersValid") (autoDeps := false)
+Write $`\operatorname{Valid}_{\mathrm{sym}}(M)` for the equation
+`validateModule M = .ok ()`. This is acceptance by FIR's executable symbolic
+validator. It checks module identities and references, initializer signatures,
+and the operand-stack behavior of each function.
+
+The instruction checker takes a module/function context, local and label
+bindings, and an optional operand stack. A present stack lists semantic ABI
+kinds, with the top first; `none` denotes unreachable fallthrough.
+`checkInstruction` checks one instruction and `checkInstructions` checks a
+sequence. A successful result records the optional fallthrough stack and
+branches that still escape the sequence. Function validation requires no
+escaping branch and, when fallthrough is reachable, a stack compatible with
+the declared results.
+
+The public initializer summary `lazyCacheInitializersValid M` requires distinct
+initializer names, each resolving to a nullary function with one result.
+Successful module validation implies this summary. It does not by itself
+prove source/target semantic preservation or acceptance by the separate Talos
+validator. The symbolic instruction checkers are currently partial Lean
+functions; reasoning about a particular successful check needs kernel-visible
+equations or an existing theorem about their results.
+:::
+
 :::definition "supported-function-package" (parent := "contracts") (uses := "lcnf_phase_program, abi-kinds-and-carriers") (lean := "FirTalos.Concrete.ConcreteSupportedFunction") (autoDeps := false)
 Fix a final impure program, context/code, symbolic module/function, adapted
 module and resolved hosts. `ConcreteSupportedFunction` is static evidence:

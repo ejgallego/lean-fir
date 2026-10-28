@@ -539,4 +539,137 @@ theorem uint64IdentityLoweringOfTypeScope
     Fir.Wasm.collectRuntimeOpsFrom.collectInstruction,
     Fir.Wasm.collectClosureDispatch, Fir.Wasm.collectClosureDescriptors]
 
+/-- The actual successful lowering output has one scalar return function and
+retains the production cache table. This is a consequence of lowering, not
+an independently supplied symbolic-module premise. -/
+theorem uint64IdentityLoweredModuleShape
+    {sourceModule : Fir.Wasm.Module}
+    (classified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64])
+    (lowered : Fir.Wasm.lowerSupported uint64IdentityProgram = .ok sourceModule) :
+    sourceModule = {
+      imports := #[]
+      runtimeOperations := #[]
+      functions := #[{
+        name := uint64IdentityDeclaration.name
+        params := #[(uint64IdentityParameter.fvarId, .uint64)]
+        results := #[.uint64]
+        locals := #[]
+        body := [.localGet uint64IdentityParameter.fvarId, .ret] }]
+      exports := #[uint64IdentityDeclaration.name]
+      initializers := Fir.Wasm.cachedDeclarationNames uint64IdentityProgram } := by
+  obtain ⟨paramClassified, erased⟩ := uint64IdentityParameterFacts classified
+  have result := uint64IdentityResultClassifiedOfParameters classified
+  have declarations : uint64IdentityProgram.decls = #[uint64IdentityDeclaration] := by rfl
+  have parameters := uint64IdentityCaptureShape.2.2.1
+  have body := uint64IdentityCaptureShape.2.2.2.2
+  have ordinary := FirTalos.Concrete.LazyCacheGeneratedEnvironment.lower_of_lowerSupported lowered
+  have compiled : Fir.Wasm.compileCode
+      { program := uint64IdentityProgram,
+        localKinds := [(uint64IdentityParameter.fvarId, .uint64)],
+        cachedDeclarations := Fir.Wasm.cachedDeclarationNames uint64IdentityProgram }
+      (.return uint64IdentityParameter.fvarId) =
+      .ok [.localGet uint64IdentityParameter.fvarId, .ret] := by
+    apply Fir.Wasm.compileCode_return (kind := .uint64)
+    simp [Fir.Wasm.getLocal, Fir.Wasm.findLocalKind?]
+  unfold Fir.Wasm.lower Fir.Wasm.lowerWithClosureTargetFilter at ordinary
+  rw [declarations] at ordinary
+  simpa [Fir.Wasm.lowerDeclWithClosureCandidates, body, Fir.Wasm.addDeclarationParams,
+    parameters, Fir.Wasm.checkedDeclarationParamKind, Fir.Wasm.checkedAbiKind?,
+    paramClassified, erased, Fir.Wasm.insertLocal,
+    Fir.Wasm.collectLocals, Fir.Wasm.collectLocalKindInsertions,
+    Fir.Wasm.applyLocalKindInsertions, Fir.Wasm.refineNamedCallLocalKinds,
+    Fir.Wasm.collectEffectiveLocalKindUpdates, Fir.Wasm.applyEffectiveLocalKindUpdates,
+    Fir.Wasm.effectiveDeclarationResultKind?, result, Bind.bind, pure, Except.bind, Except.pure, compiled,
+    Fir.Wasm.collectRuntimeOps, Fir.Wasm.collectRuntimeOpsFrom,
+    Fir.Wasm.collectRuntimeOpsFrom.collectInstruction,
+    Fir.Wasm.collectClosureDispatch, Fir.Wasm.collectClosureDescriptors] using ordinary.symm
+
+/-- Symbolic validation of the actual lowered one-parameter identity excludes
+all lazy-cache initializers: its only function is nonnullary. -/
+theorem uint64IdentityCacheNamesOfValidation
+    {sourceModule : Fir.Wasm.Module}
+    (classified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64])
+    (lowered : Fir.Wasm.lowerSupported uint64IdentityProgram = .ok sourceModule)
+    (validated : Fir.Wasm.validateModule sourceModule = .ok ()) :
+    Fir.Wasm.cachedDeclarationNames uint64IdentityProgram = #[] := by
+  have accepted := Fir.Wasm.lazyCacheInitializersValid_of_validateModule validated
+  rw [uint64IdentityLoweredModuleShape classified lowered] at accepted
+  simp [Fir.Wasm.Module.lazyCacheInitializersValid, Fir.Wasm.Module.callSignature?,
+    Fir.Wasm.Function.signature] at accepted
+  apply Array.eq_empty_of_size_eq_zero
+  by_contra nonzero
+  have first := accepted.2 0 (Nat.pos_of_ne_zero nonzero)
+  split_ifs at first; simp_all
+
+private theorem uint64IdentityReturnTerminal (sourceModule : Fir.Wasm.Module) :
+    FirTalos.functionTerminal sourceModule {
+      name := uint64IdentityDeclaration.name
+      params := #[(uint64IdentityParameter.fvarId, .uint64)]
+      results := #[.uint64]
+      locals := #[]
+      body := [.localGet uint64IdentityParameter.fvarId, .ret] } = [] := by
+  unfold FirTalos.functionTerminal
+  generalize checked : Fir.Wasm.checkInstructions
+    { module := sourceModule
+      function := {
+        name := uint64IdentityDeclaration.name
+        params := #[(uint64IdentityParameter.fvarId, .uint64)]
+        results := #[.uint64]
+        locals := #[]
+        body := [.localGet uint64IdentityParameter.fvarId, .ret] }
+      locals := [(uint64IdentityParameter.fvarId, .uint64)] }
+    (some []) [.localGet uint64IdentityParameter.fvarId, .ret] = outcome
+  cases outcome <;> simp [checked]
+
+/-- For the actual captured scalar-return module, symbolic validation suffices
+for successful production adaptation. -/
+theorem uint64IdentityAdaptationOfValidation
+    {sourceModule : Fir.Wasm.Module}
+    (classified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64])
+    (lowered : Fir.Wasm.lowerSupported uint64IdentityProgram = .ok sourceModule)
+    (validated : Fir.Wasm.validateModule sourceModule = .ok ()) :
+    ∃ target, FirTalos.adapt sourceModule = .ok target := by
+  have targetValidated : ({
+      funcs := [{ params := [.i64], results := [.i64], body := [.localGet 0, .ret] }]
+      exports := [{ name := uint64IdentityDeclaration.name.toString, funcIdx := 0 }]
+    } : Wasm.Module).validate = .ok () := by
+    generalize uint64IdentityDeclaration.name.toString = exportName
+    cbv
+  have cacheEmpty := uint64IdentityCacheNamesOfValidation classified lowered validated
+  have shape := uint64IdentityLoweredModuleShape classified lowered
+  rw [shape, cacheEmpty] at validated ⊢
+  simp [FirTalos.adapt, validated, FirTalos.function, FirTalos.instructions,
+    FirTalos.instruction, FirTalos.findFVar?, uint64IdentityReturnTerminal,
+    FirTalos.abiKind, FirTalos.valueType, Fir.Wasm.AbiKind.valueType, targetValidated,
+    FirTalos.globalDecls, Fir.Wasm.Module.cacheGlobalKinds,
+    Bind.bind, pure, Except.bind, Except.pure]
+
+/-- The actual lowered identity needs no independently supplied adaptation
+certificate: symbolic validation produces the target module used for every
+input in the named-source and concrete-export correctness conclusion. -/
+theorem uint64IdentityExportOfValidatedLowering
+    {sourceModule : Fir.Wasm.Module}
+    (classified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64])
+    (lowered : Fir.Wasm.lowerSupported uint64IdentityProgram = .ok sourceModule)
+    (validated : Fir.Wasm.validateModule sourceModule = .ok ()) :
+    ∃ target, FirTalos.adapt sourceModule = .ok target ∧
+      ∀ (sourceExternals : ExternalImpl) (value : UInt64),
+        ExecEvaluates sourceExternals
+          (initialState uint64IdentityProgram uint64IdentityDeclaration.name
+            #[.scalar (.uint64 value)])
+          (ReturnedObservation {} (.scalar (.uint64 value))) ∧
+        FirTalos.Concrete.ConcreteExportTerminatesWith
+          ({ hosts := [] } : FirTalos.Concrete.ResolvedHosts).env target.wasmModule
+          uint64IdentityDeclaration.name.toString
+          (FirTalos.Concrete.initialStore sourceModule target.wasmModule) [.i64 value]
+          (FirTalos.Concrete.RefinedReturnPost {} (.scalar (.uint64 value)) .uint64 []) := by
+  obtain ⟨target, adapted⟩ :=
+    uint64IdentityAdaptationOfValidation classified lowered validated
+  exact ⟨target, adapted,
+    uint64IdentityExportOfClassifiedPipeline lowered adapted classified⟩
+
 end FirBlueprint.Targets

@@ -98,7 +98,7 @@ successful-return goal's prerequisite cone. Selecting {bpref "closed-export"}[]
 adds fault work; selecting resident linking adds another implementation boundary.
 
 The captured identity gives a concrete test of how an agent explains retained
-hypotheses. Its {bpref "uint64-identity-export-of-classified-pipeline"}[execution theorem]
+hypotheses. Its {bpref "uint64-identity-export-of-validated-lowering"}[execution theorem]
 is proved for every input under three static equations. Its
 {bpref "uint64-identity-export-instance"}[unconditional instance] remains open.
 A useful selected-goal explanation should distinguish:
@@ -109,10 +109,10 @@ A useful selected-goal explanation should distinguish:
   * Required explanation
 *
   * What is already proved?
-  * Named source return and exact concrete export return, assuming successful lowering, successful adaptation and exact parameter classification. The generated row, supported export and empty hosts are derived.
+  * Named source return and exact concrete export return, assuming successful lowering, symbolic validation and exact parameter classification. Adaptation, the generated row, supported export and empty hosts are derived.
 *
   * Which facts still need proofs for this capture?
-  * The {bpref "uint64-identity-parameter-classification"}[parameter classifier], {bpref "uint64-identity-lowering"}[lowering success] and {bpref "uint64-identity-adaptation"}[adaptation of the lowered output]. The lowering calculation now reduces to classification and the {bpref "uint64-identity-type-scope"}[signature scope check]; the adaptation plan includes the {bpref "uint64-identity-cache-names"}[cache-table equation].
+  * The {bpref "uint64-identity-parameter-classification"}[parameter classifier], {bpref "uint64-identity-lowering"}[lowering success] and {bpref "uint64-identity-adaptation"}[adaptation of the lowered output]. The lowering calculation now reduces to classification and the {bpref "uint64-identity-type-scope"}[signature scope check]; the checked adapter calculation reduces adaptation to {bpref "uint64-identity-symbolic-validation"}[symbolic validation]. That goal still needs the independent {bpref "uint64-identity-cache-names"}[cache-table equation] and symbolic instruction-checker equations.
 *
   * Is result classification another independent task?
   * No. The {bpref "uint64-identity-result-classification-from-parameters"}[checked implication] derives it from parameter classification because the capture's result and parameter have the same type. The parameter equation itself is still open.

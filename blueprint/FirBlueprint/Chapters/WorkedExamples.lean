@@ -765,6 +765,39 @@ the actual compiler cache-name table throughout; no emptiness assumption or
 independently supplied module is used.
 :::
 
+Successful lowering also determines the whole symbolic module. This lets us
+reason about the actual compiler output before proving that every remaining
+check succeeds.
+
+:::theorem "uint64-identity-lowered-module-shape" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, compiler-cache-name-table") (lean := "FirBlueprint.Targets.uint64IdentityLoweredModuleShape") (autoDeps := false)
+Assume `declarationParameterKinds? p d = some #[.uint64]` and
+`lowerSupported p = .ok M`. Then $`M` has exactly one function $`F`, exported
+under $`d.\mathit{name}`, with
+
+$$`
+\begin{aligned}
+F.\mathit{params} &= [(a.\mathit{fvarId},\mathsf{uint64})], &
+F.\mathit{results} &= [\mathsf{uint64}],\\
+F.\mathit{locals} &= [], &
+F.\mathit{body} &= [\mathsf{localGet}\ a.\mathit{fvarId},\mathsf{ret}].
+\end{aligned}
+`
+
+Its initializer field is `cachedDeclarationNames p`. All other tables are
+empty and its memory is absent. Thus the actual module is determined even
+though the cache-name equation remains to be proved.
+:::
+
+:::proof "uint64-identity-lowered-module-shape" (uses := "uint64-identity-result-classification-from-parameters")
+Invert successful supported lowering to recover ordinary lowering of the
+same capture. Parameter classification determines the one parameter slot,
+and the equal type annotations determine the result kind. The production
+return equation gives `localGet; ret`. Simplifying the remaining lowering
+constructors identifies the actual module, retaining its cache-name table.
+This proof needs the lowering equation, not a separately supplied module shape
+or a new source-scope assumption.
+:::
+
 The closed construction still has two compiler goals. Lowering now has a
 checked conditional proof, whose classifier and type-scope premises remain
 open. Adaptation must validate the actual module that lowering produces.
@@ -795,23 +828,70 @@ this computation in Lean. This goal concerns compiler initializer metadata;
 it does not assert that arbitrary source runtimes have empty caches.
 :::
 
+Validation gives another useful consequence of this shape. A cache initializer
+must take no arguments, but the only function here takes one. Consequently, a
+successfully validated output cannot contain any initializer name.
+
+:::theorem "uint64-identity-cache-names-of-validation" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, compiler-cache-name-table, symbolic-module-validation") (lean := "FirBlueprint.Targets.uint64IdentityCacheNamesOfValidation") (autoDeps := false)
+Assume `declarationParameterKinds? p d = some #[.uint64]`,
+`lowerSupported p = .ok M` and $`\operatorname{Valid}_{\mathrm{sym}}(M)`.
+Then `cachedDeclarationNames p = #[]`.
+:::
+
+:::proof "uint64-identity-cache-names-of-validation" (uses := "uint64-identity-lowered-module-shape")
+Successful validation exposes the public initializer summary. In the actual
+module, a name either fails function lookup or selects the one-parameter
+identity; neither case meets the required nullary signature. If the initializer
+array were nonempty, its first entry would contradict this summary.
+:::
+
+This implication does not close the unconditional cache-table goal: it assumes
+validation. When proving validation itself, we must establish cache emptiness
+independently, without using validation as its own justification.
+
+:::theorem "uint64-identity-symbolic-validation" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "uint64-identity-fixture, symbolic-module-validation") (autoDeps := false)
+For every symbolic module $`M` such that `lowerSupported p = .ok M`,
+$`\operatorname{Valid}_{\mathrm{sym}}(M)` holds.
+:::
+
+:::proof "uint64-identity-symbolic-validation" (uses := "uint64-identity-parameter-classification, uint64-identity-lowered-module-shape, uint64-identity-cache-names")
+Establish parameter classification and use the checked module-shape theorem.
+Prove the cache-name equation independently, then check module identities and
+the single function's local read and return. Besides the cache collector, this
+route needs equations for the production symbolic instruction checker:
+`checkInstruction` and `checkInstructions` are partial in the current source.
+The target validator computation below does not supply these FIR equations.
+This symbolic-validation goal remains open.
+:::
+
+:::theorem "uint64-identity-adaptation-of-validation" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, symbolic-module-validation") (lean := "FirBlueprint.Targets.uint64IdentityAdaptationOfValidation") (autoDeps := false)
+Assume `declarationParameterKinds? p d = some #[.uint64]`,
+`lowerSupported p = .ok M` and $`\operatorname{Valid}_{\mathrm{sym}}(M)`.
+There is an adapted module $`T` such that `adapt M = .ok T`.
+:::
+
+:::proof "uint64-identity-adaptation-of-validation" (uses := "uint64-identity-lowered-module-shape, uint64-identity-cache-names-of-validation")
+The two checked consequences identify the actual module and remove its
+initializer table. Production adaptation translates its function to a single
+`i64` parameter and result, with body `localGet 0; ret`. No terminal instruction
+is appended after this explicit return. Kernel-checked computation proves the
+Talos validator accepts the translated module; the supplied symbolic-validation
+equation discharges the adapter's source guard. The adapter therefore returns
+its actual output, rather than requiring a target module as an input certificate.
+:::
+
 :::theorem "uint64-identity-adaptation" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "uint64-identity-fixture") (autoDeps := false)
 For every symbolic module $`M` such that `lowerSupported p = .ok M`, there is
 an adapted module $`T` such that `adapt M = .ok T`.
 :::
 
-:::proof "uint64-identity-adaptation" (uses := "uint64-identity-cache-names")
-Use successful lowering of this singleton return program to identify its
-actual symbolic module and function layout. Establish the validator and adapter
-checks for that output, retaining the adapted module they produce. The
-initializer checks require unique names of nullary functions with one result.
-For this return-only capture, the planned route establishes the
-{bpref "uint64-identity-cache-names"}[empty cache-name table], making those
-initializer obligations vacuous. The checked lowering theorem retains the
-actual table; it does not prove this emptiness equation. This goal
-is conditional on the lowering equation; it does not require an independent
-proof of lowering success. Once both goals are proved, their composition
-supplies one pair $`M,T` for the execution theorem.
+:::proof "uint64-identity-adaptation" (uses := "uint64-identity-cache-names, uint64-identity-parameter-classification, uint64-identity-symbolic-validation, uint64-identity-adaptation-of-validation")
+Prove the parameter classifier and symbolic validation of the actual lowered
+module. The checked adaptation theorem then supplies its adapted output.
+The cache-table goal belongs to the symbolic-validation route; it is no longer
+an extra premise supplied to adaptation. This open goal remains conditional
+on lowering success. Once lowering and these checks are proved, one pair
+$`M,T` supplies the execution theorem for every input.
 :::
 
 :::theorem "uint64-identity-export-package" (parent := "compiler") (owner := "w6") (tags := "open, statement-review") (uses := "generated-declaration-row, uint64-identity-fixture, supported-export-package") (autoDeps := false)
@@ -1008,8 +1088,9 @@ certificate is needed.
 :::
 
 For this identity, the result-classification input follows from parameter
-classification. Removing that redundant premise gives the current execution
-boundary: three static equations, followed by the guarantee for every input.
+classification. Removing that redundant premise gives an execution theorem
+from three static equations. A further theorem below derives adaptation from
+symbolic validation.
 
 :::theorem "uint64-identity-export-of-classified-pipeline" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityExportOfClassifiedPipeline") (autoDeps := false)
 Fix a symbolic module $`M` and adapted module $`T`. Assume:
@@ -1034,6 +1115,29 @@ outputs and classifier evidence are fixed before the input is chosen.
 Derive public result classification from the parameter-classifier equation.
 Apply the pipeline-to-export theorem to the same modules and that derived
 fact. All execution conclusions and initial-state conditions are retained.
+:::
+
+:::theorem "uint64-identity-export-of-validated-lowering" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, symbolic-module-validation, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityExportOfValidatedLowering") (autoDeps := false)
+Fix a symbolic module $`M`. Assume `declarationParameterKinds? p d = some #[.uint64]`,
+`lowerSupported p = .ok M` and $`\operatorname{Valid}_{\mathrm{sym}}(M)`.
+There is an adapted module $`T` with `adapt M = .ok T` such that, for every
+source external implementation and every 64-bit unsigned input $`x`:
+
+* `initialState p d.name #[v_x] {}` executes to `ReturnedObservation {} v_x`;
+* with the empty resolved-host environment, the canonical export
+  `d.name.toString`, called with `[q_x]` from `initialStore M T.wasmModule`,
+  terminates with `RefinedReturnPost {} v_x .uint64 []`.
+
+The adapted module is constructed before choosing an input. The full target
+postcondition retains the empty source runtime, clear failure channel and exact
+value and stack. Symbolic validation remains a hypothesis of this theorem.
+:::
+
+:::proof "uint64-identity-export-of-validated-lowering" (uses := "uint64-identity-adaptation-of-validation, uint64-identity-export-of-classified-pipeline")
+Construct the adapted module from the checked adaptation theorem. Apply the
+classified-pipeline execution theorem to that same module and its production
+adaptation equation. No independent target, host package or execution premise
+is needed.
 :::
 
 :::theorem "uint64-identity-export-instance" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (uses := "uint64-identity-fixture, executable_evaluation, concrete-export-termination, return-post") (autoDeps := false)
@@ -1067,7 +1171,7 @@ To prove this fixed unconditional instance, supply its static inputs:
   * Prove the exact {bpref "uint64-identity-parameter-classification"}[closed classifier equation].
 *
   * Lowering and adaptation
-  * The checked {bpref "uint64-identity-lowering-of-type-scope"}[lowering theorem] needs classification and the open {bpref "uint64-identity-type-scope"}[signature scope check]. Adaptation of its actual output remains open; its plan includes the {bpref "uint64-identity-cache-names"}[cache-table equation].
+  * The checked {bpref "uint64-identity-lowering-of-type-scope"}[lowering theorem] needs classification and the open {bpref "uint64-identity-type-scope"}[signature scope check]. The checked {bpref "uint64-identity-adaptation-of-validation"}[adaptation theorem] reduces adaptation to {bpref "uint64-identity-symbolic-validation"}[symbolic validation]. Its open proof plan includes the independent {bpref "uint64-identity-cache-names"}[cache-table equation] and symbolic instruction-checker equations.
 *
   * Public result classification
   * Derive it from parameter classification using the {bpref "uint64-identity-result-classification-from-parameters"}[checked implication].

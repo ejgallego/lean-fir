@@ -63,18 +63,21 @@ guarantees to follow by specialization.
 The {bpref "literal42-body-export-instance"}[fixed literal example] already
 establishes its compilation, related entry and concrete export return. For the
 captured identity, the
-{bpref "uint64-identity-export-of-classified-pipeline"}[conditional compiler theorem]
+{bpref "uint64-identity-export-of-validated-lowering"}[conditional compiler theorem]
 connects a named source invocation to concrete Wasm return for every `UInt64`
-input. It assumes successful lowering and adaptation, plus exact parameter
-classification. The result annotation has the same type as the parameter, so
-its public classification follows. The proof constructs the parameter layout,
-supported export and empty host table from those three facts. Establishing
-those equations for the fixed capture is the next step toward its
+input. It assumes successful lowering, acceptance of that output by FIR's
+symbolic validator, and exact parameter classification. From these facts the
+proof constructs the adapted module, parameter layout, supported export and
+empty host table. The target validator calculation and execution argument are
+checked; establishing the source-side compiler checks for this fixed capture
+is the next step toward its
 {bpref "uint64-identity-export-instance"}[unconditional guarantee].
+
 The {bpref "uint64-identity-lowering-of-type-scope"}[lowering calculation] is
-now proved given classification and a signature scope check. The
-{ref "development-roadmap"}[roadmap] identifies the remaining collector-interface
-and adaptation work.
+proved given classification and a signature scope check.
+{bpref "uint64-identity-symbolic-validation"}[Symbolic validation] remains open.
+The {ref "development-roadmap"}[roadmap] identifies the collector and
+instruction-checker interfaces needed by these remaining proofs.
 
 A {bpref "named-source-entry"}[named source invocation] first performs declaration
 entry and may also publish a nullary result in the source cache. The
