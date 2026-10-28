@@ -160,12 +160,19 @@ named source call from the empty runtime.
 The remaining work for the {bpref "uint64-identity-export-instance"}[fixed export
 instance] is the {bpref "uint64-identity-parameter-classification"}[classifier
 equation] and {bpref "uint64-identity-export-package"}[production package
-construction]. The row and export must share the context, symbolic function and
-module outputs. The checked {bpref "uint64-identity-closure-flow"}[closure-flow
-equation] supplies one static construction input; it does not establish the
-classifier. This scalar route needs no general entry frame or uniform compiler
-admission law. Relating the original Lean function to its capture, and proving
-the general compiler theorem, remain separate obligations.
+construction]. The latter still requires actual successful lowering,
+adaptation and public result classification; parameter classification is a
+separate entry fact. The row and export must share the context, symbolic
+function and module outputs. The planned assembly selects one production row
+and constructs its export at that row's context and function. The
+{bpref "uint64-identity-package-of-pipeline"}[conditional package theorem] uses
+these successful pipeline/result-classification facts to derive empty imports,
+empty host resolution and an actual supported export. Validation comes from
+adaptation; the theorem does not construct the module outputs. The checked
+{bpref "uint64-identity-closure-flow"}[closure-flow equation] supplies another
+static construction input. This scalar route needs no general entry frame or
+uniform compiler admission law. Relating the original Lean function to its
+capture, and proving the general compiler theorem, remain separate obligations.
 
 ## From program instances to general correctness
 

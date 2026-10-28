@@ -621,6 +621,45 @@ The resulting equation supplies a separate static input to the
 remains open and is independent of this checked fact.
 :::
 
+The identity returns an existing parameter, so its symbolic body needs no
+runtime helper. The generic
+{bpref "singleton-return-imports-and-hosts"}[return-only result] therefore derives
+its actual empty import table from successful lowering. The resolver still
+checks symbolic validation; successful adaptation supplies that guard.
+
+:::theorem "uint64-identity-package-of-pipeline" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, supported-export-package, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.uint64IdentitySupportedExportOfPipeline") (autoDeps := false)
+Fix a symbolic module $`M`, adapted module $`T` and ABI kind $`\kappa`. Assume
+`lowerSupported p = .ok M`, `adapt M = .ok T` and successful
+{name Fir.Wasm.abiKind?}`public result classification`,
+`abiKind? d.type = .ok (some κ)`.
+
+Then `M.imports = #[]` and `resolveHosts M = .ok { hosts := [] }`. There exist
+a context $`C`, symbolic function $`F` and concrete supported-export package `spec`
+for the captured return body, those same modules, the empty host table and
+canonical export name `d.name.toString`. The context retains
+`C.cachedDeclarations = cachedDeclarationNames p`, and the package's retained
+source declaration is $`d`.
+
+The constructor retains its selected effective result ABI; the conclusion does
+not identify `spec.sourceResultKind` with $`\kappa`.
+:::
+
+:::proof "uint64-identity-package-of-pipeline" (uses := "singleton-return-imports-and-hosts, uint64-identity-closure-flow, supported-export")
+Use the actual capture's singleton declaration array and return-body equation.
+The generic return-only result gives empty imports and exact empty host
+resolution; {name FirTalos.Correctness.adapt_source_valid}`adapt_source_valid`
+supplies its validation guard. Use the checked closure-flow equation, actual
+declaration lookup, body and result-classification input in the production
+supported-export constructor, retaining the same module outputs and resolved
+hosts throughout.
+:::
+
+This conditional construction takes successful lowering, adaptation and public
+result classification as inputs. The fixed-program construction below must
+establish those facts, select the production parameter row and construct its
+export at that row's context and function. Entry still requires the separate
+{bpref "uint64-identity-parameter-classification"}[parameter-classifier equation].
+
 :::theorem "uint64-identity-export-package" (parent := "compiler") (owner := "w6") (tags := "open, statement-review") (uses := "uint64-identity-fixture, supported-export-package") (autoDeps := false)
 For the fixed capture $`p`, production lowering, adaptation and concrete host
 resolution succeed. Write $`M`, $`T` and $`h` for their outputs. There is a
@@ -630,16 +669,27 @@ source function and adapted-module indices. Their canonical export lookups
 therefore select the same target function.
 :::
 
-:::proof "uint64-identity-export-package" (uses := "uint64-identity-parameter-classification, uint64-identity-closure-flow, supported-export")
+:::proof "uint64-identity-export-package" (uses := "uint64-identity-parameter-classification, uint64-identity-closure-flow, supported-export, uint64-identity-package-of-pipeline")
 Use the checked {bpref "uint64-identity-closure-flow"}[closure-flow equation]
-and establish the {bpref "uint64-identity-parameter-classification"}[classifier],
-support and compiler equations for this capture, then construct
-the generated row and supported export through the production pipeline, at
-common context, source-function and module indices. Canonical export lookup
-then identifies their target function; no independent target-function equality
-is required. Concrete resolution and the selected export lookup must belong
-to those same module outputs. A closed row and supported package remain to be
-constructed. The exact returned ABI follows from scalar postcondition
+and establish actual successful lowering and adaptation for this capture.
+The supported-export constructor also requires public result-classification
+success: for some ABI kind $`\kappa`, `abiKind? d.type = .ok (some κ)`.
+This differs from the
+{bpref "uint64-identity-parameter-classification"}[parameter-classifier equation]
+used by the entry theorem.
+
+Apply the {bpref "uint64-identity-package-of-pipeline"}[conditional package theorem]
+to these facts. Its supported export supplies the module-wide support and
+alignment facts for the same module outputs and canonical empty hosts. The existing
+{name FirTalos.Concrete.ConcreteGeneratedInternalDeclaration.exists_ofSupportedPipeline}`production row selector`
+can then supply the declaration's actual parameter-bearing row. The planned
+assembly uses
+{name FirTalos.Concrete.ConcreteGeneratedInternalDeclaration.toSupportedFunction}`toSupportedFunction`
+to combine the module-wide facts with this row, and
+{name FirTalos.Concrete.ConcreteGeneratedInternalDeclaration.canonicalExport}`canonicalExport`
+to add its actual export lookup. The resulting export would retain that row's
+context and function by construction. This assembly remains open; it does not
+compare independently chosen existential contexts. The exact returned ABI follows from scalar postcondition
 inversion below; this route needs no separate `spec.sourceResultKind` equality.
 :::
 
@@ -813,15 +863,19 @@ To prove this fixed unconditional instance, supply its static inputs:
   * Parameter classification
   * Prove the exact {bpref "uint64-identity-parameter-classification"}[closed classifier equation].
 *
+  * Lowering, adaptation and result classification
+  * Establish actual successful module outputs and, for some $`\kappa`, `abiKind? d.type = .ok (some κ)` for the public result classifier.
+*
   * Production row, export and hosts
-  * Construct {bpref "uint64-identity-export-package"}[the package] for the same module/context/source-function indices and canonical export, with actual lowering, adaptation and resolution outputs.
+  * Use the {bpref "uint64-identity-package-of-pipeline"}[conditional package] for module-wide facts and derived empty hosts. Select the production row, then construct the export at that row's context and function, retaining its canonical lookup.
 *
   * All-input source body and exact target return
   * Apply the checked {bpref "uint64-identity-conditional-body-export"}[conditional theorem] to those fixed static inputs. It derives entry and arity, source return, common target selection and the exact `uint64` postcondition for every $`x` and source external implementation.
 :::
 
-The remaining obligations are the exact classifier and the closed production
-construction. Exact returned ABI in the conditional execution proof follows
+The parameter-classifier equation and closed production construction remain
+open, including successful public result classification, lowering and
+adaptation. Exact returned ABI in the conditional execution proof follows
 from the checked postcondition consequence, without a separate static result-ABI
 equality. Uniform compiler admission and the stronger
 general entry frame are not additional identity premises. The unconditional

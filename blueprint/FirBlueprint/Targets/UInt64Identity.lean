@@ -1,6 +1,7 @@
 import Fir.Compiler.LCNF.Reify
 import Fir.Validation.Corpus
 import FirTalos.ConcreteSupportedPipeline
+import FirTalos.ConcreteReturnOnlyPipeline
 import Lean.Elab.Command
 
 /-!
@@ -10,9 +11,12 @@ The program below is constructor-quoted and kernel-checked from the actual
 original source declaration. This establishes structural capture provenance,
 not correctness of Lean's compilation to final LCNF. The entry theorem keeps
 its generated row and opaque static classifier equation explicit; it does not
-assert a closed supported package or a full LCNF entry frame. The final theorem
-derives all-input body/export execution conditionally on that same row, static
-classification and a supported export package; it introduces no dynamic premise.
+assert a closed supported package or a full LCNF entry frame. The body-entry
+and named-source export theorems derive all-input execution conditionally on
+that same row, static classification and a supported export package, without
+a dynamic premise. A conditional pipeline constructor derives actual empty
+host resolution and the supported export from retained lowering, adaptation
+and public result-classification facts.
 -/
 
 open Lean Lean.Compiler Elab Command
@@ -267,5 +271,45 @@ theorem uint64IdentityConditionalNamedExport
     sourceExternals value).2⟩
   exact run_done_sound sourceExternals _ 3 _
     ((uint64IdentityNamedReturn sourceExternals {} value).2 0)
+
+/-- Construct the actual captured identity's supported export from its retained
+production lowering, adaptation and public result-classification facts. The
+actual source imports and host resolution are conclusions, so no independent
+resolver certificate or cache-table assumption is supplied. The same output
+module, adapted module, selected declaration and generated context are retained.
+Parameter classification remains a separate premise of the dynamic endpoint;
+this conditional construction does not prove either classifier or pipeline. -/
+theorem uint64IdentitySupportedExportOfPipeline
+    {sourceModule : Fir.Wasm.Module} {target : FirTalos.AdaptedModule}
+    {resultKind : AbiKind}
+    (lowered : Fir.Wasm.lowerSupported uint64IdentityProgram = .ok sourceModule)
+    (adapted : FirTalos.adapt sourceModule = .ok target)
+    (resultClassified : Fir.Wasm.abiKind? uint64IdentityDeclaration.type =
+      .ok (some resultKind)) :
+    sourceModule.imports = #[] ∧
+    FirTalos.Concrete.resolveHosts sourceModule = .ok { hosts := [] } ∧
+    ∃ context sourceFunction,
+      ∃ spec : FirTalos.Concrete.ConcreteSupportedExport uint64IdentityProgram
+          context (.return uint64IdentityParameter.fvarId) sourceModule
+          sourceFunction target { hosts := [] }
+          uint64IdentityDeclaration.name.toString,
+        context.cachedDeclarations = Fir.Wasm.cachedDeclarationNames uint64IdentityProgram ∧
+        spec.sourceDeclaration = uint64IdentityDeclaration := by
+  have declarations : uint64IdentityProgram.decls = #[uint64IdentityDeclaration] := by
+    rfl
+  have body : uint64IdentityDeclaration.value =
+      .code (.return uint64IdentityParameter.fvarId) :=
+    uint64IdentityCaptureShape.2.2.2.2
+  have found : uint64IdentityProgram.findDecl? uint64IdentityDeclaration.name =
+      some uint64IdentityDeclaration := by
+    rw [uint64IdentityCaptureShape.1]
+    exact uint64IdentityDeclaration.findDecl
+  have imports := FirTalos.Concrete.lowerSupported_singletonReturn_imports_empty
+    declarations body lowered
+  have resolved := FirTalos.Concrete.resolveHosts_of_singletonReturnLowering
+    declarations body lowered (FirTalos.Correctness.adapt_source_valid adapted)
+  exact ⟨imports, resolved,
+    FirTalos.Concrete.ConcreteSupportedExport.exists_ofSupportedPipeline
+      uint64IdentityClosureFlow lowered adapted resolved found body resultClassified⟩
 
 end FirBlueprint.Targets

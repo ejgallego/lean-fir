@@ -10,6 +10,7 @@ import FirTalos.ConcreteRootedTerminal
 import FirTalos.ConcreteFaultCorrectness
 import FirTalos.ConcreteFinalLcnfTyping
 import FirTalos.ConcreteSupportedPipeline
+import FirTalos.ConcreteReturnOnlyPipeline
 import FirTalos.ConcreteRegionEntry
 import FirTalos.ConcretePublicationValidation
 
@@ -388,6 +389,28 @@ runtime/result equations to it. Constructing the retained inputs is
 Use the actual dispatcher's successful response to identify the call shape's
 response, then reconstruct the canonical natural response, result/runtime
 equalities and exact cost. Call-shape, domain and ABI alignment remain inputs.
+:::
+
+:::theorem "singleton-return-imports-and-hosts" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "lcnf_phase_program") (lean := "FirTalos.Concrete.lowerSupported_singletonReturn_imports_empty, FirTalos.Concrete.resolveHosts_of_singletonReturnLowering") (autoDeps := false)
+Let an impure program $`p` contain exactly one declaration $`d`, whose code
+body is `return x`. If `lowerSupported p = .ok M`, the actual symbolic output
+has `M.imports = #[]`. If additionally `validateModule M = .ok ()`, then
+`resolveHosts M = .ok { hosts := [] }`.
+
+The import equation needs only the stated successful lowering and source
+shape. Host resolution also retains the symbolic-validation guard. The
+parameter classifications and computed cache names remain abstract.
+:::
+
+:::proof "singleton-return-imports-and-hosts"
+Every emitted body for this declaration is a symbolic local read followed by
+return. Collecting its runtime operations with
+{name Fir.Wasm.collectRuntimeOps}`collectRuntimeOps` contributes no imports.
+The sole declaration is code, so the external-declaration traversal also
+contributes none. The concrete {name FirTalos.Concrete.resolveHosts}`resolver`
+first checks
+symbolic validation and then resolves this empty import list to its canonical
+empty host table.
 :::
 
 :::theorem "supported-export" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteSupportedExport.exists_ofSupportedPipeline") (autoDeps := true) (uses := "supported-export-package")
