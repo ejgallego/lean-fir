@@ -145,6 +145,28 @@ This track records mathematical development and its owners. It supplies the
 subject matter for the Blueprint experiment; it does not assign new proof
 implementation to this session. Current milestones are described below.
 
+## Complete the captured scalar instance
+
+For the {bpref "uint64-identity-fixture"}[fixed captured identity],
+{bpref "uint64-identity-named-source-return"}[named source return] is proved for
+every `UInt64` input and arbitrary initial source runtime, preserving that full
+runtime. The {bpref "uint64-identity-conditional-body-export"}[body/export theorem]
+also proves all-input concrete execution, conditional on its generated row,
+supported export and exact parameter-classifier equation. The
+{bpref "uint64-identity-conditional-named-export"}[named-source/export theorem]
+retains those same static premises and target guarantee, starting the actual
+named source call from the empty runtime.
+
+The remaining work for the {bpref "uint64-identity-export-instance"}[fixed export
+instance] is the {bpref "uint64-identity-parameter-classification"}[classifier
+equation] and {bpref "uint64-identity-export-package"}[production package
+construction]. The row and export must share the context, symbolic function and
+module outputs. The checked {bpref "uint64-identity-closure-flow"}[closure-flow
+equation] supplies one static construction input; it does not establish the
+classifier. This scalar route needs no general entry frame or uniform compiler
+admission law. Relating the original Lean function to its capture, and proving
+the general compiler theorem, remain separate obligations.
+
 ## From program instances to general correctness
 
 1. Fix {bpref "successful-export-property"}[]: the source runtime/value,

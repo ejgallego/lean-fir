@@ -63,18 +63,20 @@ guarantees to follow by specialization.
 The {bpref "literal42-body-export-instance"}[fixed literal example] already
 establishes its compilation, related entry and concrete export return. For the
 captured identity, the
-{bpref "uint64-identity-conditional-body-export"}[all-input execution proof]
-retains static compiler evidence as premises: the generated declaration row,
-the supported export for the same compilation, and the exact parameter
+{bpref "uint64-identity-conditional-body-export"}[body-entry] and
+{bpref "uint64-identity-conditional-named-export"}[named-source/export] theorems
+prove the all-input concrete result under the same static premises: the generated
+declaration row, supported export for that compilation, and exact parameter
 classification. The
 {bpref "uint64-identity-parameter-classification"}[classifier equation] and
 {bpref "uint64-identity-export-package"}[static package construction] remain
-open. Both export arguments start the source at its selected code body. A
-{bpref "named-source-entry"}[named source invocation] first performs declaration
-entry and may also publish a nullary result in the source cache; its connection
-to body entry is a separate argument. The
-{bpref "uint64-identity-named-source-return"}[captured scalar identity] has a
-checked named-entry path preserving any initial source runtime, whereas the
+open.
+
+A {bpref "named-source-entry"}[named source invocation] first performs declaration
+entry and may also publish a nullary result in the source cache. The
+{bpref "uint64-identity-named-source-return"}[scalar identity's source path]
+preserves any initial source runtime; its source/target theorem specializes to
+the empty runtime. The
 {bpref "literal42-named-cache-publication"}[nullary literal] publishes its
 result in that cache.
 

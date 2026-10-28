@@ -235,4 +235,37 @@ theorem uint64IdentityConditionalBodyExport
     obtain ⟨results, final, executed, post⟩ := terminates fuel enough
     exact ⟨results, final, executed, (uint64IdentityReturnPost value post).2⟩
 
+/-- Connect the actual named source invocation to the same canonical target
+export under exactly the body theorem's static premises. Named entry preserves
+the empty source runtime before returning; the complete exact-uint64 target
+postcondition is retained. This neither constructs the static package nor
+extends the concrete target guarantee to an arbitrary initial source runtime. -/
+theorem uint64IdentityConditionalNamedExport
+    {context : Fir.Wasm.Context}
+    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
+    {target : FirTalos.AdaptedModule}
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    (row : FirTalos.Concrete.ConcreteGeneratedInternalDeclaration
+      uint64IdentityProgram uint64IdentityDeclaration context
+      (.return uint64IdentityParameter.fvarId) sourceModule sourceFunction target)
+    (spec : FirTalos.Concrete.ConcreteSupportedExport uint64IdentityProgram context
+      (.return uint64IdentityParameter.fvarId) sourceModule sourceFunction target hosts
+      uint64IdentityDeclaration.name.toString)
+    (classified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64]) :
+    ∀ (sourceExternals : ExternalImpl) (value : UInt64),
+      ExecEvaluates sourceExternals
+        (initialState uint64IdentityProgram uint64IdentityDeclaration.name
+          #[.scalar (.uint64 value)])
+        (ReturnedObservation {} (.scalar (.uint64 value))) ∧
+      FirTalos.Concrete.ConcreteExportTerminatesWith hosts.env target.wasmModule
+        uint64IdentityDeclaration.name.toString
+        (FirTalos.Concrete.initialStore sourceModule target.wasmModule) [.i64 value]
+        (FirTalos.Concrete.RefinedReturnPost {} (.scalar (.uint64 value)) .uint64 []) := by
+  intro sourceExternals value
+  refine ⟨?_, (uint64IdentityConditionalBodyExport row spec classified
+    sourceExternals value).2⟩
+  exact run_done_sound sourceExternals _ 3 _
+    ((uint64IdentityNamedReturn sourceExternals {} value).2 0)
+
 end FirBlueprint.Targets

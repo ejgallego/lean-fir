@@ -741,10 +741,47 @@ the source state with $`\sigma_x`. Strengthen each returned postcondition using
 full return contract and fuel guarantee.
 
 The fixed packages precede the arbitrary external implementation and input.
-This is source body entry; the original-Lean semantic bridge and named source
-invocation remain separate. No general entry frame, dynamic execution premise,
-target-function equality premise or `spec.sourceResultKind` premise is needed.
+This theorem starts at source body entry. The
+{bpref "uint64-identity-conditional-named-export"}[named-source/export theorem]
+separately connects the actual named invocation to the same target guarantee.
+The original-Lean semantic bridge remains separate. No general entry frame,
+dynamic execution premise, target-function equality premise or
+`spec.sourceResultKind` premise is needed.
 :::
+
+:::theorem "uint64-identity-conditional-named-export" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, supported-export-package, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityConditionalNamedExport") (autoDeps := false)
+Fix a generated internal-declaration row for the captured declaration $`d`
+and return body, and a concrete supported-export package for its canonical
+name `d.name.toString`. They share the program $`p`, context $`C`, symbolic
+module $`M`, symbolic function $`F` and adapted module $`T`; the resolved hosts
+are $`h`. Assume `declarationParameterKinds? p d = some #[.uint64]`.
+
+For every source external implementation and every input $`x`:
+
+* the actual named source invocation `initialState p d.name #[v_x] {}`
+  executes to `ReturnedObservation {} v_x`;
+* the canonical concrete export, called on `[q_x]` from
+  `initialStore M T.wasmModule`, terminates with
+  `RefinedReturnPost {} v_x .uint64 []`.
+
+The target postcondition refines the exact empty source runtime and retains
+the clear failure channel and exact returned value and stack. The row, export
+and classifier are fixed before the arbitrary external implementation and input.
+:::
+
+:::proof "uint64-identity-conditional-named-export" (uses := "uint64-identity-named-source-return, uint64-identity-conditional-body-export, run_done_soundness")
+Specialize the checked named-source return to the empty runtime. Its state
+calculation preserves that full runtime. Use its fuel-three run (two internal
+next-steps and one terminal inspection) with runner soundness to obtain
+executable evaluation. Retain the target conclusion of the conditional
+body/export theorem with the same row, supported export and classifier
+equation. The exact empty runtime in that return postcondition is unchanged.
+:::
+
+This named-source result retains the same static premises as the body theorem.
+The open fixed export instance still requires their construction for the actual
+capture. Neither conditional theorem supplies the original-Lean semantic bridge
+or a general all-program compiler guarantee.
 
 :::theorem "uint64-identity-export-instance" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (uses := "uint64-identity-fixture, executable_evaluation, concrete-export-termination, return-post") (autoDeps := false)
 For the fixed captured program $`p`, production lowering, adaptation and
