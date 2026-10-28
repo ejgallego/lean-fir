@@ -20,10 +20,13 @@ tag := "worked-examples"
 %%%
 
 We first follow a natural-number literal from source entry through generated
-Wasm to its returned value. The existing theorem covers the entire named
-concrete Wasm export, with explicit compilation and entry conditions. It starts
-the source directly at the code body. We then distinguish the closed symbolic
-host examples and the retained initializer's local heap-and-caller argument.
+Wasm to its returned value. The fixed literal theorem establishes compilation,
+entry and execution for the entire concrete export. Its source execution starts
+directly at the code body. For the captured `UInt64` identity, the all-input
+execution theorem is proved under explicit static compiler premises; constructing
+those premises for the capture remains open. We then distinguish the closed
+symbolic host examples and the retained initializer's local heap-and-caller
+argument.
 
 # A literal from source entry to a Wasm result
 %%%
@@ -76,6 +79,13 @@ current-step admission law or future target execution is supplied. The target
 call receives `parameters ++ callerTail`. For the displayed result below, take
 that residual caller stack to be empty; the theorem also allows an arbitrary
 preserved `callerTail`.
+
+The static package identifies the source body and generated function being
+compared. The dynamic relation says that their starting values and runtime
+agree. Parameter count alone establishes neither value representation nor heap
+agreement. Conversely, a related starting state does not assert that either
+execution will return. The family theorem proves that return; the fixed literal
+proof below also constructs its package and related entry.
 
 ## Run the source body
 
@@ -140,7 +150,9 @@ For the fixed body-entry example, concrete host resolution, the static package,
 related empty entry, selected local layout and arity, literal/local equations,
 immediate allocation and checked write are now established. Applying the
 conditional family proves source evaluation and named-export termination.
-Named source invocation raises the separate entry-policy question below.
+Here “named export” selects a Wasm function by its export name. Starting the
+source by name instead of at its body adds source-machine steps, whose cache
+effect is examined below.
 
 ## Proof of the fixed literal program
 
@@ -391,12 +403,13 @@ premise is required for this allocation.
 
 ## Named source entry and cache publication
 
-The source boundary for a generated code export is already chosen: resolve
-the declaration, bind its parameters exactly, and enter its body without an
-internal declaration-cache frame. The differential oracle uses this
+At the source boundary for a generated code export, resolve the declaration,
+bind its parameters exactly, and enter its body without an internal
+declaration-cache frame. The differential oracle uses this
 {bpref "source-export-entry-adapter"}[source-export adapter], matching the
-{bpref "literal42-body-export-instance"}[proved body-entry fixture]. The
-earlier adapter/cache mismatch is resolved; no policy change is needed here.
+{bpref "literal42-body-export-instance"}[proved body-entry fixture]. The export
+name selects the body to enter; it does not add the source machine's named-call
+administration.
 
 Starting instead with {bpref "named-source-entry"}[`initialState`]
 invokes the source declaration by name. For the fixed nullary literal fixture,
@@ -505,6 +518,70 @@ For input $`x`, let $`E_x` bind that captured parameter to $`v_x` in the empty
 environment. Let $`\sigma_x` be the state for $`p` at the captured return body,
 with environment $`E_x`, empty runtime, and empty joins and frames. This is the
 {bpref "source-export-entry-adapter"}[code-export boundary].
+
+### Named entry for the scalar identity
+
+The named invocation can also be followed directly for this capture. Unlike
+the nullary literal, it supplies one argument to a declaration with one
+parameter. Let $`\sigma_{x,r}` be the body state $`\sigma_x` with source runtime
+$`r` in place of the empty runtime.
+
+:::theorem "uint64-identity-named-source-return" (parent := "execution") (owner := "w6") (uses := "uint64-identity-fixture, named-source-entry, executable_evaluation, source-fuel-runner") (lean := "FirBlueprint.Targets.uint64IdentityNamedEntryStep, FirBlueprint.Targets.uint64IdentityNamedReturn") (autoDeps := false)
+For every source external implementation $`\varepsilon`, source runtime $`r`
+and input $`x`, `initialState p d.name #[v_x] r` takes one executable step to
+$`\sigma_{x,r}`. In exactly two successful executable steps it reaches yielded
+$`v_x`, with environment $`E_x`, the same full runtime $`r`, and empty joins
+and frames. For every natural number $`n`,
+
+`runProgram (n + 3) ε p d.name #[v_x] r = .done (ReturnedObservation r v_x)`.
+
+The terminal observation inspection is separate from the two successful
+steps and consumes the third fuel unit. The runtime is arbitrary, including
+when its globals already contain an entry for `d.name`.
+:::
+
+:::proof "uint64-identity-named-source-return" (uses := "named_call_arity_split, nullary_cache_semantics, return_and_unreachable")
+The nonempty argument array bypasses the nullary global-cache lookup. Lookup
+selects the actual captured declaration, and exact binding installs $`E_x`.
+There are no excess arguments to save in an apply frame; the nonnullary call
+also adds no cache frame. The next step reads the bound parameter and yields
+$`v_x`. With empty frames, the following inspection returns the observation.
+None of these operations changes the runtime or makes an external request.
+:::
+
+With the empty runtime, the first successor is precisely $`\sigma_x`. This
+supplies the source named-entry connection for the scalar example. Its absence of cache
+publication differs from the
+{bpref "literal42-named-cache-publication"}[nullary literal calculation]. The
+target export guarantee below still requires the static compiler inputs; this
+source execution constructs none of them.
+
+### What must the compiler supply?
+
+The conditional identity argument takes three static inputs. A *generated
+declaration row* connects the captured declaration and return body to a context
+$`C`, symbolic module $`M`, symbolic function $`F` and adapted module $`T`.
+A {bpref "supported-export-package"}[supported-export package] records successful
+lowering, adaptation and host resolution, together with the canonical export
+lookup. The {bpref "uint64-identity-parameter-classification"}[classifier equation]
+below states that the compiler assigns the single parameter the `uint64` ABI
+kind. This is an equation about the compiler's classification of the captured
+declaration; it is not a restriction to selected values of $`x`.
+
+The row and export package must use the same $`C,M,F,T`. Their canonical export
+and function lookups then identify the same target function, so its initialized
+parameter locals are the locals used by the export proof. Separate existential
+proofs of some row and some export would not establish that agreement. All this
+static data is fixed before the arbitrary input and source external
+implementation.
+
+From those inputs, the {bpref "uint64-identity-selected-entry"}[entry theorem]
+derives the representation of $`E_x` in the actual initial store and target
+locals, including arity. The
+{bpref "uint64-identity-conditional-body-export"}[execution theorem] then proves
+source return and target termination for every $`x`. The remaining task is to
+construct the static inputs for this capture, yielding the
+{bpref "uint64-identity-export-instance"}[unconditional fixed-program theorem].
 
 :::theorem "uint64-identity-parameter-classification" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "uint64-identity-fixture, abi-kinds-and-carriers") (autoDeps := false)
 The {name Fir.Wasm.declarationParameterKinds?}`parameter classifier` for the fixed captured program and declaration returns

@@ -140,6 +140,47 @@ theorem uint64IdentitySourceReturn
       (.return uint64IdentityParameter.fvarId) {} (.scalar (.uint64 value)) := by
   exact .ret (lookup_bind_self _ _ _)
 
+/-- The actual captured named call binds its one scalar argument and enters
+the exact return body in one internal step. The complete initial runtime is
+retained, even if its globals contain this name: a nonempty argument list does
+not read the nullary cache, and this nonnullary declaration adds no cache frame.
+No parameter-classifier, generated row or supported package is assumed. -/
+theorem uint64IdentityNamedEntryStep
+    (sourceExternals : ExternalImpl) (runtime : RuntimeState) (value : UInt64) :
+    executeStep sourceExternals
+      (initialState uint64IdentityProgram uint64IdentityDeclaration.name
+        #[.scalar (.uint64 value)] runtime) =
+      .next {
+        program := uint64IdentityProgram
+        control := .code (.return uint64IdentityParameter.fvarId)
+        env := bind [] uint64IdentityParameter.fvarId (.scalar (.uint64 value))
+        runtime } := by
+  rfl
+
+/-- Every named UInt64 input reaches its actual yielded value in two internal
+next-steps, with the entire runtime unchanged and no continuation/cache frame.
+The executable source runner therefore returns with any fuel of at least three
+steps. This is a source-entry result, independent of the still-open compiler
+classification and closed-package obligations. -/
+theorem uint64IdentityNamedReturn
+    (sourceExternals : ExternalImpl) (runtime : RuntimeState) (value : UInt64) :
+    ExecSteps sourceExternals 2
+      (initialState uint64IdentityProgram uint64IdentityDeclaration.name
+        #[.scalar (.uint64 value)] runtime)
+      { program := uint64IdentityProgram
+        control := .yielded (.scalar (.uint64 value))
+        env := bind [] uint64IdentityParameter.fvarId (.scalar (.uint64 value))
+        runtime } ∧
+    ∀ fuel,
+      runProgram (fuel + 3) sourceExternals uint64IdentityProgram
+        uint64IdentityDeclaration.name #[.scalar (.uint64 value)] runtime =
+        .done (ReturnedObservation runtime (.scalar (.uint64 value))) := by
+  refine ⟨?_, ?_⟩
+  · exact .step (uint64IdentityNamedEntryStep sourceExternals runtime value)
+      (.step (by rfl) (.refl _))
+  · intro fuel
+    rfl
+
 /-- All-input correctness of the captured identity body and its canonical
 target export, conditional only on the selected static row, supported package
 and exact parameter-classifier equation. Canonical export lookup proves that

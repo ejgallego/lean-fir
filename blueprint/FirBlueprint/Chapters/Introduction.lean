@@ -60,6 +60,24 @@ open. These cases expose invariants that a general compiler proof must
 establish for every supported compilation, allowing the selected-program
 guarantees to follow by specialization.
 
+The {bpref "literal42-body-export-instance"}[fixed literal example] already
+establishes its compilation, related entry and concrete export return. For the
+captured identity, the
+{bpref "uint64-identity-conditional-body-export"}[all-input execution proof]
+retains static compiler evidence as premises: the generated declaration row,
+the supported export for the same compilation, and the exact parameter
+classification. The
+{bpref "uint64-identity-parameter-classification"}[classifier equation] and
+{bpref "uint64-identity-export-package"}[static package construction] remain
+open. Both export arguments start the source at its selected code body. A
+{bpref "named-source-entry"}[named source invocation] first performs declaration
+entry and may also publish a nullary result in the source cache; its connection
+to body entry is a separate argument. The
+{bpref "uint64-identity-named-source-return"}[captured scalar identity] has a
+checked named-entry path preserving any initial source runtime, whereas the
+{bpref "literal42-named-cache-publication"}[nullary literal] publishes its
+result in that cache.
+
 The {ref "source-machine"}[source specification] defines the machine, and
 {ref "source-execution"}[effects and observations] describe its public
 behavior. We then introduce {ref "target-refinement"}[the target and its
