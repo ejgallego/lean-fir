@@ -150,29 +150,30 @@ implementation to this session. Current milestones are described below.
 For the {bpref "uint64-identity-fixture"}[fixed captured identity],
 {bpref "uint64-identity-named-source-return"}[named source return] is proved for
 every `UInt64` input and arbitrary initial source runtime, preserving that full
-runtime. The {bpref "uint64-identity-conditional-body-export"}[body/export theorem]
-also proves all-input concrete execution, conditional on its generated row,
-supported export and exact parameter-classifier equation. The
-{bpref "uint64-identity-conditional-named-export"}[named-source/export theorem]
-retains those same static premises and target guarantee, starting the actual
-named source call from the empty runtime.
+runtime. The {bpref "uint64-identity-conditional-pipeline-export"}[pipeline-to-export theorem]
+connects the named source invocation from the empty runtime to concrete Wasm
+execution for every input. It requires four static facts: successful lowering,
+successful adaptation, public result classification, and exact parameter
+classification.
 
-The remaining work for the {bpref "uint64-identity-export-instance"}[fixed export
-instance] is the {bpref "uint64-identity-parameter-classification"}[classifier
-equation] and {bpref "uint64-identity-export-package"}[production package
-construction]. The latter still requires actual successful lowering,
-adaptation and public result classification; parameter classification is a
-separate entry fact. The row and export must share the context, symbolic
-function and module outputs. The planned assembly selects one production row
-and constructs its export at that row's context and function. The
-{bpref "uint64-identity-package-of-pipeline"}[conditional package theorem] uses
-these successful pipeline/result-classification facts to derive empty imports,
-empty host resolution and an actual supported export. Validation comes from
-adaptation; the theorem does not construct the module outputs. The checked
-{bpref "uint64-identity-closure-flow"}[closure-flow equation] supplies another
-static construction input. This scalar route needs no general entry frame or
-uniform compiler admission law. Relating the original Lean function to its
-capture, and proving the general compiler theorem, remain separate obligations.
+The {bpref "uint64-identity-generated-export-of-pipeline"}[joint construction]
+now derives the generated parameter row and supported export at the same
+context and symbolic function. The
+{bpref "uint64-identity-package-of-pipeline"}[conditional package theorem]
+derives empty imports and host resolution; adaptation supplies validation.
+The checked {bpref "uint64-identity-closure-flow"}[closure-flow equation] supplies
+another construction input. These are consequences of the retained static
+facts, rather than additional certificates for an execution caller to provide.
+
+The next proof work is to establish the four equations for the fixed capture:
+the {bpref "uint64-identity-parameter-classification"}[parameter classifier]
+and the lowering, adaptation and public result-classification facts needed by
+{bpref "uint64-identity-export-package"}[the closed package construction].
+That will discharge the remaining premises of the
+{bpref "uint64-identity-export-instance"}[fixed export instance]. This scalar
+route needs no general entry frame or uniform compiler admission law. Relating
+the original Lean function to its capture, and proving the general compiler
+theorem, remain separate obligations.
 
 ## From program instances to general correctness
 

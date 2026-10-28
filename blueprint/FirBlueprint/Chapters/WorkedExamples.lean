@@ -558,8 +558,9 @@ source execution constructs none of them.
 
 ### What must the compiler supply?
 
-The conditional identity argument takes three static inputs. A *generated
-declaration row* connects the captured declaration and return body to a context
+The entry and body lemmas use three static inputs. A
+{bpref "generated-declaration-row"}[generated declaration row] connects the
+captured declaration and return body to a context
 $`C`, symbolic module $`M`, symbolic function $`F` and adapted module $`T`.
 A {bpref "supported-export-package"}[supported-export package] records successful
 lowering, adaptation and host resolution, together with the canonical export
@@ -579,8 +580,11 @@ From those inputs, the {bpref "uint64-identity-selected-entry"}[entry theorem]
 derives the representation of $`E_x` in the actual initial store and target
 locals, including arity. The
 {bpref "uint64-identity-conditional-body-export"}[execution theorem] then proves
-source return and target termination for every $`x`. The remaining task is to
-construct the static inputs for this capture, yielding the
+source return and target termination for every $`x`. The
+{bpref "uint64-identity-generated-export-of-pipeline"}[construction below]
+derives the row and export together from successful lowering, adaptation and
+public result classification. Establishing those equations and the parameter
+classifier for this capture will yield the
 {bpref "uint64-identity-export-instance"}[unconditional fixed-program theorem].
 
 :::theorem "uint64-identity-parameter-classification" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "uint64-identity-fixture, abi-kinds-and-carriers") (autoDeps := false)
@@ -654,13 +658,37 @@ supported-export constructor, retaining the same module outputs and resolved
 hosts throughout.
 :::
 
-This conditional construction takes successful lowering, adaptation and public
-result classification as inputs. The fixed-program construction below must
-establish those facts, select the production parameter row and construct its
-export at that row's context and function. Entry still requires the separate
-{bpref "uint64-identity-parameter-classification"}[parameter-classifier equation].
+The export package provides the module-wide facts needed for execution. We
+also need the parameter layout used by its particular function. The next
+construction keeps these pieces together, so the entry proof cannot accidentally
+use locals belonging to a different function.
 
-:::theorem "uint64-identity-export-package" (parent := "compiler") (owner := "w6") (tags := "open, statement-review") (uses := "uint64-identity-fixture, supported-export-package") (autoDeps := false)
+:::theorem "uint64-identity-generated-export-of-pipeline" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, generated-declaration-row, supported-export-package, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.uint64IdentityGeneratedExportOfPipeline") (autoDeps := false)
+Fix $`M`, $`T` and an ABI kind $`\kappa`. Assume `lowerSupported p = .ok M`,
+`adapt M = .ok T` and `abiKind? d.type = .ok (some κ)`.
+
+There exist a context $`C` and symbolic function $`F`, a generated internal-declaration
+row for $`p,d,C` and the captured return body in $`M,F,T`, and a
+supported-export package for that same body and those same indices. Its hosts
+are the empty table and its export name is `d.name.toString`. Moreover,
+`C.cachedDeclarations = cachedDeclarationNames p`, and the export package's
+retained source declaration is $`d`.
+:::
+
+:::proof "uint64-identity-generated-export-of-pipeline" (uses := "uint64-identity-package-of-pipeline")
+The conditional package theorem supplies module-wide support and alignment
+facts for $`M,T` and the empty hosts. Its retained declaration identifies the
+actual lookup of $`d`. Apply
+{name FirTalos.Concrete.ConcreteGeneratedInternalDeclaration.exists_ofSupportedPipeline}`the production row selector`
+to this declaration and its captured body. For the resulting row, use
+{name FirTalos.Concrete.ConcreteGeneratedInternalDeclaration.toSupportedFunction}`toSupportedFunction`
+to combine its function-specific equations with those module-wide facts, then
+{name FirTalos.Concrete.ConcreteGeneratedInternalDeclaration.canonicalExport}`canonicalExport`
+to supply the export lookup. The export has the row's context and function by
+construction; no equality of independently chosen contexts is assumed.
+:::
+
+:::theorem "uint64-identity-export-package" (parent := "compiler") (owner := "w6") (tags := "open, statement-review") (uses := "generated-declaration-row, uint64-identity-fixture, supported-export-package") (autoDeps := false)
 For the fixed capture $`p`, production lowering, adaptation and concrete host
 resolution succeed. Write $`M`, $`T` and $`h` for their outputs. There is a
 generated internal-declaration row for the captured return body and a concrete
@@ -669,31 +697,23 @@ source function and adapted-module indices. Their canonical export lookups
 therefore select the same target function.
 :::
 
-:::proof "uint64-identity-export-package" (uses := "uint64-identity-parameter-classification, uint64-identity-closure-flow, supported-export, uint64-identity-package-of-pipeline")
-Use the checked {bpref "uint64-identity-closure-flow"}[closure-flow equation]
-and establish actual successful lowering and adaptation for this capture.
-The supported-export constructor also requires public result-classification
-success: for some ABI kind $`\kappa`, `abiKind? d.type = .ok (some κ)`.
-This differs from the
-{bpref "uint64-identity-parameter-classification"}[parameter-classifier equation]
+:::proof "uint64-identity-export-package" (uses := "uint64-identity-parameter-classification, uint64-identity-closure-flow, supported-export, uint64-identity-package-of-pipeline, uint64-identity-generated-export-of-pipeline")
+Establish successful lowering and adaptation for this capture, and successful
+public result classification: for some ABI kind $`\kappa`,
+`abiKind? d.type = .ok (some κ)`. This result-classifier equation differs from
+the {bpref "uint64-identity-parameter-classification"}[parameter-classifier equation]
 used by the entry theorem.
 
-Apply the {bpref "uint64-identity-package-of-pipeline"}[conditional package theorem]
-to these facts. Its supported export supplies the module-wide support and
-alignment facts for the same module outputs and canonical empty hosts. The existing
-{name FirTalos.Concrete.ConcreteGeneratedInternalDeclaration.exists_ofSupportedPipeline}`production row selector`
-can then supply the declaration's actual parameter-bearing row. The planned
-assembly uses
-{name FirTalos.Concrete.ConcreteGeneratedInternalDeclaration.toSupportedFunction}`toSupportedFunction`
-to combine the module-wide facts with this row, and
-{name FirTalos.Concrete.ConcreteGeneratedInternalDeclaration.canonicalExport}`canonicalExport`
-to add its actual export lookup. The resulting export would retain that row's
-context and function by construction. This assembly remains open; it does not
-compare independently chosen existential contexts. The exact returned ABI follows from scalar postcondition
-inversion below; this route needs no separate `spec.sourceResultKind` equality.
+The checked {bpref "uint64-identity-generated-export-of-pipeline"}[joint construction]
+then supplies the parameter row and supported export at the same context and
+function. Empty imports and host resolution follow from the
+{bpref "uint64-identity-package-of-pipeline"}[conditional package theorem].
+These constructions are proved; their concrete pipeline and classification
+inputs remain open. Exact returned ABI follows from scalar postcondition
+inversion below, so this route needs no separate `spec.sourceResultKind` equality.
 :::
 
-:::theorem "uint64-identity-selected-entry" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, concrete-state-relation") (lean := "FirBlueprint.Targets.uint64IdentitySelectedEntry") (autoDeps := false)
+:::theorem "uint64-identity-selected-entry" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "generated-declaration-row, uint64-identity-fixture, concrete-state-relation") (lean := "FirBlueprint.Targets.uint64IdentitySelectedEntry") (autoDeps := false)
 Fix a {name FirTalos.Concrete.ConcreteGeneratedInternalDeclaration}`ConcreteGeneratedInternalDeclaration` row for $`p`, $`d` and the captured
 return body, with context $`C`, symbolic module $`M`, source function $`F` and
 adapted module $`T`. *Assume* the static equation
@@ -756,7 +776,7 @@ equality. Substitute that equality while retaining the same runtime, witness,
 physical value and result stack.
 :::
 
-:::theorem "uint64-identity-conditional-body-export" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, supported-export-package, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityConditionalBodyExport") (autoDeps := false)
+:::theorem "uint64-identity-conditional-body-export" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "generated-declaration-row, uint64-identity-fixture, supported-export-package, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityConditionalBodyExport") (autoDeps := false)
 Fix a generated internal-declaration row for $`p`, $`d` and the captured return
 body, and a concrete supported-export package at the same context $`C`,
 symbolic module $`M`, source function $`F` and adapted module $`T`. Its host
@@ -799,7 +819,7 @@ dynamic execution premise, target-function equality premise or
 `spec.sourceResultKind` premise is needed.
 :::
 
-:::theorem "uint64-identity-conditional-named-export" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, supported-export-package, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityConditionalNamedExport") (autoDeps := false)
+:::theorem "uint64-identity-conditional-named-export" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "generated-declaration-row, uint64-identity-fixture, supported-export-package, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityConditionalNamedExport") (autoDeps := false)
 Fix a generated internal-declaration row for the captured declaration $`d`
 and return body, and a concrete supported-export package for its canonical
 name `d.name.toString`. They share the program $`p`, context $`C`, symbolic
@@ -828,10 +848,38 @@ body/export theorem with the same row, supported export and classifier
 equation. The exact empty runtime in that return postcondition is unchanged.
 :::
 
-This named-source result retains the same static premises as the body theorem.
-The open fixed export instance still requires their construction for the actual
-capture. Neither conditional theorem supplies the original-Lean semantic bridge
-or a general all-program compiler guarantee.
+We can now state the execution result using only equations about the actual
+compiler pipeline. The construction above supplies the row and supported
+export needed by the intermediate execution lemmas.
+
+:::theorem "uint64-identity-conditional-pipeline-export" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, abi-kinds-and-carriers, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityConditionalPipelineExport") (autoDeps := false)
+Fix a symbolic module $`M`, adapted module $`T` and ABI kind $`\kappa`. Assume:
+
+* `lowerSupported p = .ok M`;
+* `adapt M = .ok T`;
+* `abiKind? d.type = .ok (some κ)`;
+* `declarationParameterKinds? p d = some #[.uint64]`.
+
+For every source external implementation and every 64-bit unsigned input $`x`,
+the named source invocation `initialState p d.name #[v_x] {}` executes to
+`ReturnedObservation {} v_x`. The canonical target export `d.name.toString`,
+called with `[q_x]` and the empty resolved-host environment from
+`initialStore M T.wasmModule`, terminates with
+`RefinedReturnPost {} v_x .uint64 []`.
+
+The full postcondition preserves the empty source runtime, clear failure
+channel and exact returned value and stack. The module outputs and classifier
+equations are fixed before the input is chosen. Their existence for this
+capture is still to be proved.
+:::
+
+:::proof "uint64-identity-conditional-pipeline-export" (uses := "uint64-identity-generated-export-of-pipeline, uint64-identity-conditional-named-export")
+Construct the generated row and supported export together at their common
+context and function. Apply the named-source/export theorem with that pair and
+the parameter-classifier equation. Its empty source runtime and exact target
+postcondition are unchanged. No execution premise or separate host-resolution
+certificate is needed.
+:::
 
 :::theorem "uint64-identity-export-instance" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (uses := "uint64-identity-fixture, executable_evaluation, concrete-export-termination, return-post") (autoDeps := false)
 For the fixed captured program $`p`, production lowering, adaptation and
@@ -850,7 +898,7 @@ capture. The result ABI is `uint64`; no package, state relation or successful
 execution is retained as an input assumption.
 :::
 
-::::proof "uint64-identity-export-instance" (uses := "uint64-identity-parameter-classification, uint64-identity-export-package, uint64-identity-conditional-body-export")
+::::proof "uint64-identity-export-instance" (uses := "uint64-identity-parameter-classification, uint64-identity-export-package, uint64-identity-conditional-body-export, uint64-identity-generated-export-of-pipeline")
 The dynamic argument is now established by the
 {bpref "uint64-identity-conditional-body-export"}[conditional body/export theorem].
 To prove this fixed unconditional instance, supply its static inputs:
@@ -867,7 +915,7 @@ To prove this fixed unconditional instance, supply its static inputs:
   * Establish actual successful module outputs and, for some $`\kappa`, `abiKind? d.type = .ok (some κ)` for the public result classifier.
 *
   * Production row, export and hosts
-  * Use the {bpref "uint64-identity-package-of-pipeline"}[conditional package] for module-wide facts and derived empty hosts. Select the production row, then construct the export at that row's context and function, retaining its canonical lookup.
+  * Apply the checked {bpref "uint64-identity-generated-export-of-pipeline"}[joint construction] to those pipeline/result-classification facts. It derives the row and export at common indices with empty hosts.
 *
   * All-input source body and exact target return
   * Apply the checked {bpref "uint64-identity-conditional-body-export"}[conditional theorem] to those fixed static inputs. It derives entry and arity, source return, common target selection and the exact `uint64` postcondition for every $`x` and source external implementation.

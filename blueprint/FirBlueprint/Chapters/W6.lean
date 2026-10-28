@@ -79,6 +79,29 @@ package's target function index. Its result ABI is the effective ABI retained
 by that function package, not an independently chosen classification.
 :::
 
+:::definition "generated-declaration-row" (parent := "contracts") (uses := "lcnf_phase_program, abi-kinds-and-carriers") (lean := "FirTalos.Concrete.ConcreteGeneratedDeclaration, FirTalos.Concrete.ConcreteGeneratedInternalDeclaration") (autoDeps := false)
+Fix an impure program $`p`, declaration $`d` with code $`c`, compilation context
+$`C`, symbolic module $`M` with function $`F`, and adapted module $`T`.
+A *generated declaration row* records how this particular source body becomes
+a target function. `ConcreteGeneratedDeclaration` retains the body-adaptation
+relation, local-layout alignment and target terminal suffix. It also records
+the position $`i` of $`F` in $`M`, its selected result kind, and the adapted
+function at index $`j = |M.\mathrm{imports}| + i` in $`T`.
+
+`ConcreteGeneratedInternalDeclaration` also connects this row to $`d` in $`p`.
+It records the declaration lookup and body, the context's program and cache
+table, and the parameter/local layout produced by
+{name Fir.Wasm.addDeclarationParams}`addDeclarationParams`.
+In particular, parameter identifiers are unique, the context's local kinds
+match that layout, and the symbolic parameter row is the reversed parameter
+local array. It retains the effective result kind and the internal call index.
+
+These equations let an entry proof use the locals of the function that was
+actually compiled. Module-wide support, validation and host alignment come
+from a {bpref "supported-function-package"}[supported-function package]; an
+execution theorem must still establish the behavior of the selected body.
+:::
+
 :::definition "concrete-export-termination" (parent := "contracts") (lean := "FirTalos.Concrete.ConcreteExportTerminatesWith") (autoDeps := false)
 Fix host environment, Wasm module, export name, initial store, physical argument
 list and postcondition on final stores/results. `ConcreteExportTerminatesWith`
