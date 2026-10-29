@@ -104,6 +104,21 @@ constructors preserve the model `ValueRel` premise. The lift does not turn
 an object-family carrier into proof of a heap-only semantic value.
 :::
 
+:::definition "physical-argument-row" (parent := "contracts") (owner := "w6") (uses := "physical-value-relation") (lean := "FirTalos.Concrete.ConstructorArgumentsRelated") (autoDeps := false)
+Write $`\operatorname{ArgsRel}_w(\vec k,\vec q,\vec v)` for
+`ConstructorArgumentsRelated w kinds physicals values`. It relates a list of
+ABI kinds, physical Wasm arguments and source values in the same source order.
+The empty lists are related. Nonempty lists are related exactly when their
+heads satisfy `PhysicalValueRel` at the first kind and their tails are related.
+Consequently all three lists have the same length.
+
+This is a value-representation contract. It contains no allocation or execution
+witness, and it does not by itself relate whole stores or prove successful
+compilation. The generated function's entry theorem must still connect these
+arguments to its parameter slots and initial runtime. Conversion from source
+order to a target operand stack or local initializer is a separate step.
+:::
+
 :::definition "concrete-heap-relation" (parent := "contracts") (owner := "w6") (lean := "Fir.Wasm.Concrete.LiveHeapRel") (uses := "refinement-witness, concrete-value-relation, source-runtime-model") (autoDeps := false)
 Write $`\mathcal H_w(m,r)` for {name Fir.Wasm.Concrete.LiveHeapRel}`LiveHeapRel` between concrete memory state $`m`, witness
 $`w` and source runtime $`r`. Every source cell has a mapped concrete cell, and

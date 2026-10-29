@@ -79,6 +79,13 @@ proved given classification and a signature scope check.
 The {ref "development-roadmap"}[roadmap] identifies the collector and
 instruction-checker interfaces needed by these remaining proofs.
 
+The identity's {bpref "uint64-identity-argument-shape"}[entry-domain theorem]
+characterizes the admissible argument pairs exactly: one source `UInt64` scalar
+and its identical `i64` word. This semantic condition matters even when two
+source kinds share a Wasm carrier. The
+{bpref "uint64-identity-same-carrier-not-entry"}[entry diagnostic] shows that
+source return alone does not establish it.
+
 A {bpref "named-source-entry"}[named source invocation] first performs declaration
 entry and may also publish a nullary result in the source cache. The
 {bpref "uint64-identity-named-source-return"}[scalar identity's source path]

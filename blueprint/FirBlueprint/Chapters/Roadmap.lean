@@ -198,6 +198,17 @@ route needs no general entry frame or uniform compiler admission law. Relating
 the original Lean function to its capture, and proving the general compiler
 theorem, remain separate obligations.
 
+The scalar entry domain is now characterized by the checked
+{bpref "uint64-identity-argument-shape"}[argument equivalence]. The
+{bpref "uint64-identity-entry-from-arguments"}[entry construction] derives
+source binding, related initial states and arity from that simple argument
+relation and the same static generated-row/classifier evidence. The
+{bpref "uint64-identity-untyped-source-return"}[source machine's larger domain]
+is deliberate: the {bpref "uint64-identity-same-carrier-not-entry"}[same-carrier
+diagnostic] demonstrates why a compiler entry contract must retain semantic
+value shape, not just argument count and physical lane width. None of these
+results closes the outstanding static compiler checks.
+
 ## From program instances to general correctness
 
 1. Fix {bpref "successful-export-property"}[]: the source runtime/value,

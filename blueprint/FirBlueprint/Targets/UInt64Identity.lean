@@ -672,4 +672,101 @@ theorem uint64IdentityExportOfValidatedLowering
   exact ⟨target, adapted,
     uint64IdentityExportOfClassifiedPipeline lowered adapted classified⟩
 
+/-- The scalar identity's ABI row admits exactly one source UInt64 scalar and
+its identical i64 word. This characterization is independent of the witness:
+no address map or heap condition constrains these scalar arguments. -/
+theorem uint64IdentityArgumentShape
+    (witness : RefinementWitness)
+    (parameters : List Wasm.Value) (arguments : List Value) :
+    FirTalos.Concrete.ConstructorArgumentsRelated witness [.uint64]
+      parameters arguments ↔
+      ∃ value : UInt64,
+        parameters = [.i64 value] ∧ arguments = [.scalar (.uint64 value)] := by
+  constructor
+  · intro related
+    cases related with
+    | cons head rest =>
+      cases rest
+      cases head with
+      | word32 lane => cases lane
+      | word64 lane => cases lane; exact ⟨_, rfl, rfl⟩
+      | float32Bits lane => cases lane
+      | float64Bits lane => cases lane
+  · rintro ⟨value, rfl, rfl⟩
+    exact .cons (.word64 .uint64) .nil
+
+/-- Named source execution of the captured return body does not inspect the
+argument's scalar constructor. Every single semantic argument reaches return;
+ABI admissibility is a separate entry contract, not a source-machine guard. -/
+theorem uint64IdentityNamedReturnOfSingleArgument
+    (sourceExternals : ExternalImpl) (runtime : RuntimeState) (argument : Value) :
+    ExecSteps sourceExternals 2
+      (initialState uint64IdentityProgram uint64IdentityDeclaration.name
+        #[argument] runtime)
+      { program := uint64IdentityProgram
+        control := .yielded argument
+        env := bind [] uint64IdentityParameter.fvarId argument
+        runtime } ∧
+    ∀ fuel,
+      runProgram (fuel + 3) sourceExternals uint64IdentityProgram
+        uint64IdentityDeclaration.name #[argument] runtime =
+        .done (ReturnedObservation runtime argument) := by
+  refine ⟨?_, ?_⟩
+  · exact .step (by rfl) (.step (by rfl) (.refl _))
+  · intro fuel
+    rfl
+
+/-- The exact public argument relation suffices to construct source parameter
+binding, full concrete entry and arity for the actual generated row. An
+arbitrary scalar relation witness is enough: the initial store's own witness
+is derived, not required as a caller certificate. -/
+theorem uint64IdentityEntryOfRelatedArguments
+    {context : Fir.Wasm.Context}
+    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
+    {target : FirTalos.AdaptedModule}
+    (row : FirTalos.Concrete.ConcreteGeneratedInternalDeclaration
+      uint64IdentityProgram uint64IdentityDeclaration context
+      (.return uint64IdentityParameter.fvarId) sourceModule sourceFunction target)
+    (classified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64])
+    {witness : RefinementWitness}
+    {parameters : List Wasm.Value} {arguments : Array Value}
+    (related : FirTalos.Concrete.ConstructorArgumentsRelated witness [.uint64]
+      parameters arguments.toList) :
+    ∃ sourceEnv,
+      bindParams uint64IdentityDeclaration.params arguments = .ok sourceEnv ∧
+      FirTalos.Concrete.StateRelated sourceFunction {} sourceEnv
+        (FirTalos.Concrete.initialStore sourceModule target.wasmModule)
+        (row.targetFunction.toLocals parameters.reverse)
+        (initialWitness (FirTalos.Concrete.closureDispatch sourceModule)
+          (FirTalos.Concrete.closureDescriptors sourceModule)) ∧
+      parameters.length = row.targetFunction.numParams := by
+  obtain ⟨value, rfl, source⟩ :=
+    (uint64IdentityArgumentShape witness parameters arguments.toList).mp related
+  have sourceEq : arguments = #[.scalar (.uint64 value)] := by
+    simpa using congrArg List.toArray source
+  subst arguments
+  obtain ⟨entry, arity⟩ := uint64IdentitySelectedEntry row classified value
+  exact ⟨bind [] uint64IdentityParameter.fvarId (.scalar (.uint64 value)),
+    rfl, by simpa using entry, arity⟩
+
+/-- Source return alone does not establish the scalar export's entry contract.
+A usize value is returned by the untyped source machine, although no physical
+argument row represents that semantic constructor at the uint64 ABI. Both
+scalar kinds use i64 carriers, so lane width alone cannot supply this fact. -/
+theorem uint64IdentitySameCarrierIsNotEntry
+    (sourceExternals : ExternalImpl) (runtime : RuntimeState) (value : UInt64) :
+    runProgram 3 sourceExternals uint64IdentityProgram
+      uint64IdentityDeclaration.name #[.usize value] runtime =
+      .done (ReturnedObservation runtime (.usize value)) ∧
+    ∀ (witness : RefinementWitness) (parameters : List Wasm.Value),
+      ¬ FirTalos.Concrete.ConstructorArgumentsRelated witness [.uint64]
+        parameters [.usize value] := by
+  refine ⟨(uint64IdentityNamedReturnOfSingleArgument sourceExternals runtime
+    (.usize value)).2 0, ?_⟩
+  intro witness parameters related
+  obtain ⟨_, _, impossible⟩ :=
+    (uint64IdentityArgumentShape witness parameters [.usize value]).mp related
+  cases impossible
+
 end FirBlueprint.Targets

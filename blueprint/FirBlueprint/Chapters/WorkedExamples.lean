@@ -519,6 +519,40 @@ environment. Let $`\sigma_x` be the state for $`p` at the captured return body,
 with environment $`E_x`, empty runtime, and empty joins and frames. This is the
 {bpref "source-export-entry-adapter"}[code-export boundary].
 
+Use the {bpref "physical-argument-row"}[argument relation] to compare source
+and physical values position by position at specified ABI kinds. Its witness
+records representation metadata for heap-based values; the scalar case below
+does not depend on that metadata.
+
+The chosen pair $`v_x,q_x` describes the complete argument domain of the
+`uint64` entry relation. The following equivalence makes both the value shape
+and the matching bit pattern explicit; there is no additional scalar range or
+heap-address condition hidden in that relation.
+
+:::theorem "uint64-identity-argument-shape" (parent := "contracts") (owner := "w6") (uses := "physical-argument-row") (lean := "FirBlueprint.Targets.uint64IdentityArgumentShape") (autoDeps := false)
+For every refinement witness $`w`, physical argument list $`\vec q` and source
+argument list $`\vec v`,
+
+$$`
+\operatorname{ArgsRel}_w([\mathsf{uint64}],\vec q,\vec v)
+\quad\Longleftrightarrow\quad
+\exists x:\mathsf{UInt64},\;
+\vec q=[\mathsf{i64}(x)]\quad\land\quad
+\vec v=[\mathsf{scalar}(\mathsf{uint64}(x))].
+`
+
+The equivalence holds for every $`w`: these scalar arguments do not constrain
+its address or descriptor maps. This statement classifies argument pairs; it
+does not assert a runtime check of the source argument's type.
+:::
+
+:::proof "uint64-identity-argument-shape" (uses := "physical-value-relation")
+Invert the argument-list relation. Its one ABI entry requires exactly one
+physical and one source value. Inverting the physical relation at `uint64`
+leaves only an `i64` word paired with the corresponding source `uint64` scalar.
+Conversely, those constructors relate every such pair under any witness.
+:::
+
 ### The guarantee and its remaining inputs
 
 For this example, the {bpref "uint64-identity-export-of-validated-lowering"}[checked
@@ -590,6 +624,49 @@ publication differs from the
 {bpref "literal42-named-cache-publication"}[nullary literal calculation]. The
 target export guarantee below still requires the static compiler inputs; this
 source execution constructs none of them.
+
+The source machine does not use the stored type annotation as an argument
+validator. For this return-only body it can bind and return *any* single source
+value. That larger source-execution domain must not be mistaken for the domain
+of the compiler theorem.
+
+:::theorem "uint64-identity-untyped-source-return" (parent := "execution") (owner := "w6") (uses := "uint64-identity-fixture, named-source-entry, executable_evaluation, source-fuel-runner") (lean := "FirBlueprint.Targets.uint64IdentityNamedReturnOfSingleArgument") (autoDeps := false)
+For every source external implementation $`\varepsilon`, runtime $`r` and
+semantic value $`v`, the invocation `initialState p d.name #[v] r` takes two
+successful executable steps to yielded $`v`, with environment `bind [] a.fvarId v`,
+unchanged runtime $`r`, and empty joins and frames. For every natural $`n`,
+
+`runProgram (n + 3) ε p d.name #[v] r = .done (ReturnedObservation r v)`.
+
+The third fuel unit is the terminal inspection. No scalar-shape or ABI premise
+is needed for this source-only execution statement.
+:::
+
+:::proof "uint64-identity-untyped-source-return" (uses := "named_call_arity_split, return_and_unreachable")
+The one argument binds to the captured parameter, then the return instruction
+looks up that binding. Neither step inspects its semantic value constructor.
+The nonnullary call adds no cache frame and the return changes no runtime field.
+:::
+
+:::theorem "uint64-identity-same-carrier-not-entry" (parent := "contracts") (owner := "w6") (uses := "uint64-identity-fixture, physical-argument-row, source-fuel-runner, source-value-forms") (lean := "FirBlueprint.Targets.uint64IdentitySameCarrierIsNotEntry") (autoDeps := false)
+For every $`\varepsilon,r,x`, the source runner on `#[.usize x]` returns
+`ReturnedObservation r (.usize x)` with fuel three. Nevertheless, for every
+witness $`w` and physical argument list $`\vec q`,
+
+$$`\neg\operatorname{ArgsRel}_w([\mathsf{uint64}],\vec q,[\mathsf{usize}(x)]).`
+:::
+
+:::proof "uint64-identity-same-carrier-not-entry" (uses := "uint64-identity-untyped-source-return, uint64-identity-argument-shape")
+Apply the source-return theorem to `.usize x`. The argument-shape equivalence
+excludes this semantic constructor at `uint64`, independently of its bits or
+the physical argument chosen. Although `usize` and `uint64` both use the `i64`
+carrier, their source values are distinct.
+:::
+
+This diagnostic is not a compiler counterexample: the invocation lies outside
+the declared scalar entry contract. It shows why successful source execution,
+correct argument count and matching Wasm lane width do not establish that
+contract. The physical argument relation supplies the missing semantic fact.
 
 ### What must the compiler supply?
 
@@ -1004,6 +1081,39 @@ reuse, capacity, cache, ABI and handler-law requirements; the specialized
 identity route below does not require it. The existing
 {bpref "precise-call-entry"}[semantic parameter-binding theorem] describes
 source ABI typing separately from this physical source/target relation.
+:::
+
+We can also state entry directly in terms of the argument lists passed by a
+client. The exact argument relation is enough to construct parameter binding
+and the full related initial state; the client need not supply either result.
+
+:::theorem "uint64-identity-entry-from-arguments" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, generated-declaration-row, physical-argument-row, concrete-state-relation") (lean := "FirBlueprint.Targets.uint64IdentityEntryOfRelatedArguments") (autoDeps := false)
+Fix a generated row for $`p,d` and the captured return body, with context $`C`,
+symbolic module $`M`, source function $`F` and adapted module $`T`. Assume
+`declarationParameterKinds? p d = some #[.uint64]`.
+
+Let `arguments` be a source argument array and `parameters` a physical argument
+list. Fix any witness $`w` and suppose
+`ConstructorArgumentsRelated w [.uint64] parameters arguments.toList`.
+Then there is an environment $`E` such that:
+
+* `bindParams d.params arguments = .ok E`;
+* `StateRelated F {} E (initialStore M T.wasmModule)` holds for
+  `row.targetFunction.toLocals parameters.reverse` and the module's initial witness;
+* `parameters.length = row.targetFunction.numParams`.
+
+The initial witness comes from the actual module, not from the supplied $`w`.
+The source runtime is empty, and the target store is initialized from the
+actual modules. The statement does not extend the export theorem to arbitrary
+initial stores.
+:::
+
+:::proof "uint64-identity-entry-from-arguments" (uses := "uint64-identity-argument-shape, uint64-identity-selected-entry")
+The argument-shape theorem extracts the common scalar $`x` and proves both
+argument lists are the corresponding singletons. Source parameter binding
+then computes. Apply the checked selected-entry theorem at $`x`; reversing a
+singleton leaves the target argument unchanged. Its initial runtime relation,
+clear failure channel, local-value relation and arity give the conclusions.
 :::
 
 :::theorem "uint64-identity-source-return" (parent := "execution") (owner := "w6") (uses := "uint64-identity-fixture, source-value-forms") (lean := "FirBlueprint.Targets.uint64IdentitySourceReturn") (autoDeps := false)
