@@ -519,6 +519,41 @@ environment. Let $`\sigma_x` be the state for $`p` at the captured return body,
 with environment $`E_x`, empty runtime, and empty joins and frames. This is the
 {bpref "source-export-entry-adapter"}[code-export boundary].
 
+### The guarantee and its remaining inputs
+
+For this example, the {bpref "uint64-identity-export-of-validated-lowering"}[checked
+compiler theorem] starts with three facts about the fixed capture. These facts
+must hold before we choose the input $`x`:
+
+:::table +header
+*
+  * Input to the theorem
+  * What remains to establish it
+*
+  * `declarationParameterKinds? p d = some #[.uint64]`
+  * The closed {bpref "uint64-identity-parameter-classification"}[parameter-classifier equation] is open. Knowing the stored type is `UInt64` is not yet a proof that the executable classifier accepts it.
+*
+  * `lowerSupported p = .ok M`, for the actual symbolic output $`M`
+  * The {bpref "uint64-identity-lowering-of-type-scope"}[lowering calculation] is checked given classification and the open {bpref "uint64-identity-type-scope"}[signature scope check].
+*
+  * `validateModule M = .ok ()`
+  * {bpref "uint64-identity-symbolic-validation"}[Symbolic validation] remains open. Its plan checks the cache table, labels and operand stack of the actual module.
+:::
+
+From these facts, the theorem constructs the adapted module $`T` and proves
+that the named source invocation and the concrete export return the same
+argument for every $`x`. The source starts with the empty runtime; the target
+starts with the actual module's initial store and has no external hosts.
+The full return postcondition preserves the source runtime and exact returned
+value, rather than comparing only the scalar observed at the boundary.
+
+The rest of the example explains that argument in stages. We first follow
+named source entry, then construct the compiler evidence and examine its open
+checks. Finally we relate the two entry states and compose execution. Readers
+interested in the remaining work can go directly to the
+{bpref "uint64-identity-export-instance"}[fixed-instance goal]; its proof plan
+links the obligations that would remove the three assumptions above.
+
 ### Named entry for the scalar identity
 
 The named invocation can also be followed directly for this capture. Unlike
@@ -712,6 +747,8 @@ to supply the export lookup. The export has the row's context and function by
 construction; no equality of independently chosen contexts is assumed.
 :::
 
+### Checking the source and calculating lowering
+
 Before calculating lowering, we must also justify the source signature's
 scope check. This is easy mathematically for a closed scalar type, but its
 current executable implementation exposes a separate proof-interface gap.
@@ -814,6 +851,14 @@ and the {bpref "uint64-identity-type-scope"}[signature scope check]. The checked
 then constructs the actual symbolic output. This closed goal remains open
 because those two input equations are not yet proved.
 :::
+
+### Validating and adapting the lowered output
+
+The module-shape theorem reduces the compiler output to one function with
+body `localGet; ret`. The remaining validation work is nevertheless more than
+checking those two instructions: the module also retains an initializer table
+computed from the source. We first isolate the equation for that table, then
+separate FIR's symbolic validation from the adapter and Talos checks.
 
 :::theorem "uint64-identity-cache-names" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "uint64-identity-fixture, compiler-cache-name-table") (autoDeps := false)
 The fixed capture has an empty compiler cache-name table:
@@ -920,6 +965,15 @@ Exact returned ABI also follows from scalar postcondition inversion below, so
 the execution route needs no separate `spec.sourceResultKind` equality.
 :::
 
+### Relating the source and target entry states
+
+Now suppose the static evidence has been supplied. To use the execution
+lemmas, we must show that passing the scalar argument creates related source
+and target states. A correct parameter count alone would not establish that
+the value is represented in the right local slot, or that the initial runtime
+and store agree. The following theorem derives those facts for the same
+generated row used by the export proof.
+
 :::theorem "uint64-identity-selected-entry" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "generated-declaration-row, uint64-identity-fixture, concrete-state-relation") (lean := "FirBlueprint.Targets.uint64IdentitySelectedEntry") (autoDeps := false)
 Fix a {name FirTalos.Concrete.ConcreteGeneratedInternalDeclaration}`ConcreteGeneratedInternalDeclaration` row for $`p`, $`d` and the captured
 return body, with context $`C`, symbolic module $`M`, source function $`F` and
@@ -982,6 +1036,13 @@ consequence has only the `uint64` constructor for $`v_x`, forcing the ABI
 equality. Substitute that equality while retaining the same runtime, witness,
 physical value and result stack.
 :::
+
+### Composing execution and named entry
+
+The source return and exact-ABI results can now be combined with the related
+entry state. We first prove the export theorem from the source body, then
+connect the named invocation to that body using the entry calculation above.
+Both the row and export package must refer to the same compiler outputs.
 
 :::theorem "uint64-identity-conditional-body-export" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "generated-declaration-row, uint64-identity-fixture, supported-export-package, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityConditionalBodyExport") (autoDeps := false)
 Fix a generated internal-declaration row for $`p`, $`d` and the captured return
@@ -1054,6 +1115,8 @@ executable evaluation. Retain the target conclusion of the conditional
 body/export theorem with the same row, supported export and classifier
 equation. The exact empty runtime in that return postcondition is unchanged.
 :::
+
+### Deriving the packages from compiler checks
 
 We can now state the execution result using only equations about the actual
 compiler pipeline. The construction above supplies the row and supported
@@ -1140,6 +1203,14 @@ classified-pipeline execution theorem to that same module and its production
 adaptation equation. No independent target, host package or execution premise
 is needed.
 :::
+
+### Completing the fixed example
+
+The conditional theorem already gives execution for every input once the
+compiler checks are known. The next goal removes those assumptions for this
+particular capture. It asks for successful compilation and its fixed output
+modules as conclusions, so the result can be used without a caller supplying
+compiler evidence.
 
 :::theorem "uint64-identity-export-instance" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (uses := "uint64-identity-fixture, executable_evaluation, concrete-export-termination, return-post") (autoDeps := false)
 For the fixed captured program $`p`, production lowering, adaptation and
