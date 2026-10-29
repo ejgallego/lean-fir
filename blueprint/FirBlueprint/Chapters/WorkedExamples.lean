@@ -555,7 +555,7 @@ Conversely, those constructors relate every such pair under any witness.
 
 ### The guarantee and its remaining inputs
 
-For this example, the {bpref "uint64-identity-export-of-validated-lowering"}[checked
+For this example, the {bpref "uint64-identity-export-from-related-runtime"}[checked
 compiler theorem] starts with three facts about the fixed capture. These facts
 must hold before we choose the input $`x`:
 
@@ -576,8 +576,10 @@ must hold before we choose the input $`x`:
 
 From these facts, the theorem constructs the adapted module $`T` and proves
 that the named source invocation and the concrete export return the same
-argument for every $`x`. The source starts with the empty runtime; the target
-starts with the actual module's initial store and has no external hosts.
+argument for every $`x`. The source and target may start in any related
+runtime and store with a clear target failure channel. The target uses the
+empty resolved-host environment. The earlier initialized-store result is
+proved as well.
 The full return postcondition preserves the source runtime and exact returned
 value, rather than comparing only the scalar observed at the boundary.
 
@@ -1313,6 +1315,94 @@ classified-pipeline execution theorem to that same module and its production
 adaptation equation. No independent target, host package or execution premise
 is needed.
 :::
+
+### Returning without changing the surrounding runtime
+
+The identity body only reads its parameter. It neither allocates nor calls a
+host operation, so its behavior should not depend on starting with an empty
+heap or cache. We can prove this directly for the actual compiled output.
+First we identify that output from the retained compiler equations, then run
+its two instructions. This gives a stronger entry contract for this example
+while leaving the static compiler obligations unchanged.
+
+:::theorem "uint64-identity-adapted-module-shape" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture") (lean := "FirBlueprint.Targets.uint64IdentityAdaptedModuleShape") (autoDeps := false)
+Assume `declarationParameterKinds? p d = some #[.uint64]`,
+`lowerSupported p = .ok M` and `adapt M = .ok T`.
+Then `T.wasmModule` has one function, at index zero, with one `i64` parameter,
+one `i64` result, no additional locals and body `[.localGet 0, .ret]`.
+Its sole export maps `d.name.toString` to index zero. Its imports, globals and
+data segments are empty, and it declares no memory.
+
+This is an equality for the production adapter's output. No separately chosen
+target module is a premise.
+:::
+
+:::proof "uint64-identity-adapted-module-shape" (uses := "uint64-identity-lowered-module-shape, uint64-identity-cache-names-of-validation")
+Successful adaptation supplies symbolic validation. The symbolic shape and
+validation then force the actual cache table to be empty. Calculate adaptation
+of that shape, including the target validator, and identify its unique output
+with $`T`.
+:::
+
+:::theorem "uint64-identity-target-run" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture") (lean := "FirBlueprint.Targets.uint64IdentityTargetRun") (autoDeps := false)
+Assume the same classification, lowering and adaptation equations. Use the
+{ref "target-fuel-runner"}[executable target runner] notation introduced above.
+For every host type, store $`S`, host environment $`H`, input $`x` and natural number
+$`n`, the canonical export selects index zero and
+$$`
+\operatorname{run}_{n+1}(T.\mathrm{wasmModule},0,S,[q_x],H)
+  = \operatorname{Success}([q_x],S).
+`
+The entire store is unchanged. This target-only fact requires no relation to
+a source runtime and no condition on the host environment.
+:::
+
+:::proof "uint64-identity-target-run" (uses := "uint64-identity-adapted-module-shape")
+Substitute the actual module shape. Function entry places $`q_x` in local zero;
+`localGet 0` copies it to the operand stack and `ret` returns it. Neither
+instruction changes the store. Calculation of the runner proves the equation
+for every positive fuel value.
+:::
+
+Positive target fuel here does not mean that only one instruction runs. The
+source calculation uses two internal transitions and a terminal inspection;
+the target runner accounts for fuel differently. These are bounds for two
+executables, not a claim that their step counts agree.
+
+:::theorem "uint64-identity-export-from-related-runtime" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, symbolic-module-validation, concrete-runtime-relation, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityExportFromRelatedRuntime") (autoDeps := false)
+Fix a symbolic module $`M`. Assume `declarationParameterKinds? p d = some #[.uint64]`,
+`lowerSupported p = .ok M` and $`\operatorname{Valid}_{\mathrm{sym}}(M)`.
+There is an adapted module $`T` with `adapt M = .ok T` such that the following
+holds for every source external implementation, runtime $`r`, concrete store
+$`S`, witness $`w` and input $`x`.
+
+Suppose `ConcreteRuntimeRel S.host.runtime w r` and `S.host.failure? = none`.
+Then:
+
+* `initialState p d.name #[v_x] r` executes to `ReturnedObservation r v_x`;
+* with the empty resolved-host environment, the canonical export
+  `d.name.toString`, called with `[q_x]` from $`S`, terminates with
+  `RefinedReturnPost r v_x .uint64 []`.
+
+Compilation fixes $`T` before the runtime and input are chosen. The related
+runtime may contain existing heap objects, globals and external history.
+The relation and clear failure channel are entry hypotheses; this theorem does
+not assert correctness for unrelated source and target states.
+:::
+
+:::proof "uint64-identity-export-from-related-runtime" (uses := "uint64-identity-adaptation-of-validation, uint64-identity-named-source-return, uint64-identity-target-run, run_done_soundness")
+Construct $`T` from symbolic validation. The named source run returns $`v_x`
+and preserves $`r`; runner soundness gives executable evaluation. The target
+run returns $`q_x` and preserves $`S`. The initial witness $`w` therefore still
+relates their final runtimes, the failure channel stays clear, and the scalar
+value relation supplies the exact returned stack. Fuel monotonicity turns the
+successful target run into export termination.
+:::
+
+This result extends the empty-runtime guarantee above. It does not establish
+the general compiler entry frame: the argument uses the particular captured
+identity and its computed target body. The remaining fixed-instance work is
+still to prove its static classification, lowering and validation equations.
 
 ### Completing the fixed example
 

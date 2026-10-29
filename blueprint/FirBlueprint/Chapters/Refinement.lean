@@ -99,6 +99,22 @@ steps: the {bpref "finite-transition-path"}[exact finite path] of
 instead uses Talos's fuel-free termination judgment; adequacy connects these
 levels.
 
+## Executable target runs
+%%%
+tag := "target-fuel-runner"
+%%%
+The Talos runner takes fuel $`n`, a Wasm module $`T`, a function index $`i`,
+an initial store $`S`, physical arguments $`Q` and a host environment $`H`.
+Write $`\operatorname{run}_{n}(T,i,S,Q,H)` for
+{name Wasm.run}`Wasm.run n T i S Q H`. A successful result contains a returned value list
+and the final store. Other results include exhaustion of the fuel bound.
+
+Fuel bounds recursive interpreter execution; it does not count executed Wasm
+instructions. In particular, straight-line instructions can share the same
+positive fuel. The export termination judgment quantifies over all sufficiently
+large fuel values, so its guarantee does not depend on a client's choice of
+one particular bound.
+
 A compiler proof must allow different step counts. The source can finish a
 binding in one step while the target needs several instructions to obtain and
 store its representation. Conversely, saving a source continuation may require

@@ -150,9 +150,10 @@ implementation to this session. Current milestones are described below.
 For the {bpref "uint64-identity-fixture"}[fixed captured identity],
 {bpref "uint64-identity-named-source-return"}[named source return] is proved for
 every `UInt64` input and arbitrary initial source runtime, preserving that full
-runtime. The {bpref "uint64-identity-export-of-validated-lowering"}[execution theorem]
-connects the named source invocation from the empty runtime to concrete Wasm
-execution for every input. Its static inputs are successful lowering, symbolic
+runtime. The {bpref "uint64-identity-export-from-related-runtime"}[execution theorem]
+connects the named source invocation to concrete Wasm execution for every input
+and any initially related runtime and store with a clear failure channel.
+Its static inputs are successful lowering, symbolic
 validation of the actual output and exact parameter classification. It
 constructs one adapted module before the input is chosen. The
 {bpref "uint64-identity-result-classification-from-parameters"}[result-classifier implication]

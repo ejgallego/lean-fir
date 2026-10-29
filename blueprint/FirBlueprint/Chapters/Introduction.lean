@@ -63,12 +63,14 @@ guarantees to follow by specialization.
 The {bpref "literal42-body-export-instance"}[fixed literal example] already
 establishes its compilation, related entry and concrete export return. For the
 captured identity, the
-{bpref "uint64-identity-export-of-validated-lowering"}[conditional compiler theorem]
+{bpref "uint64-identity-export-from-related-runtime"}[conditional compiler theorem]
 connects a named source invocation to concrete Wasm return for every `UInt64`
 input. It assumes successful lowering, acceptance of that output by FIR's
 symbolic validator, and exact parameter classification. From these facts the
-proof constructs the adapted module, parameter layout, supported export and
-empty host table. The target validator calculation and execution argument are
+proof constructs the adapted module. The source runtime and target store may
+contain existing data, provided they are related and the target failure channel
+is clear. Both executions preserve those states. The target validator
+calculation and execution argument are
 checked; establishing the source-side compiler checks for this fixed capture
 is the next step toward its
 {bpref "uint64-identity-export-instance"}[unconditional guarantee].
@@ -89,8 +91,8 @@ source return alone does not establish it.
 A {bpref "named-source-entry"}[named source invocation] first performs declaration
 entry and may also publish a nullary result in the source cache. The
 {bpref "uint64-identity-named-source-return"}[scalar identity's source path]
-preserves any initial source runtime; its source/target theorem specializes to
-the empty runtime. The
+preserves any initial source runtime; the source/target theorem requires that
+runtime to be related to the initial target store. The
 {bpref "literal42-named-cache-publication"}[nullary literal] publishes its
 result in that cache.
 

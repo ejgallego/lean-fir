@@ -769,4 +769,95 @@ theorem uint64IdentitySameCarrierIsNotEntry
     (uint64IdentityArgumentShape witness parameters [.usize value]).mp related
   cases impossible
 
+/-- Successful production adaptation identifies the actual target module:
+a single exported i64 identity, with no imports, memory or global declarations.
+The shape is a consequence of the retained compiler equations, not a supplied
+handwritten target-module premise. -/
+theorem uint64IdentityAdaptedModuleShape
+    {sourceModule : Fir.Wasm.Module} {target : FirTalos.AdaptedModule}
+    (classified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64])
+    (lowered : Fir.Wasm.lowerSupported uint64IdentityProgram = .ok sourceModule)
+    (adapted : FirTalos.adapt sourceModule = .ok target) :
+    target.wasmModule = {
+      funcs := [{ params := [.i64], results := [.i64], body := [.localGet 0, .ret] }]
+      exports := [{ name := uint64IdentityDeclaration.name.toString, funcIdx := 0 }] } := by
+  have validated := FirTalos.Correctness.adapt_source_valid adapted
+  have cacheEmpty := uint64IdentityCacheNamesOfValidation classified lowered validated
+  have shape := uint64IdentityLoweredModuleShape classified lowered
+  rw [shape, cacheEmpty] at validated adapted
+  have targetValidated : ({
+      funcs := [{ params := [.i64], results := [.i64], body := [.localGet 0, .ret] }]
+      exports := [{ name := uint64IdentityDeclaration.name.toString, funcIdx := 0 }]
+    } : Wasm.Module).validate = .ok () := by
+    generalize uint64IdentityDeclaration.name.toString = exportName
+    cbv
+  simp [FirTalos.adapt, validated, FirTalos.function, FirTalos.instructions,
+    FirTalos.instruction, FirTalos.findFVar?, uint64IdentityReturnTerminal,
+    FirTalos.abiKind, FirTalos.valueType, Fir.Wasm.AbiKind.valueType, targetValidated,
+    FirTalos.globalDecls, Fir.Wasm.Module.cacheGlobalKinds,
+    Bind.bind, pure, Except.bind, Except.pure] at adapted
+  cases adapted
+  rfl
+
+/-- The actual compiled target identity returns the same i64 word and leaves
+its entire input store unchanged. Any positive interpreter fuel suffices.
+This is a target-only statement for arbitrary stores and host environments;
+it assumes no source-runtime relation. -/
+theorem uint64IdentityTargetRun
+    {sourceModule : Fir.Wasm.Module} {target : FirTalos.AdaptedModule}
+    (classified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64])
+    (lowered : Fir.Wasm.lowerSupported uint64IdentityProgram = .ok sourceModule)
+    (adapted : FirTalos.adapt sourceModule = .ok target)
+    {host : Type} (initial : Wasm.Store host) (hostEnv : Wasm.HostEnv host)
+    (value : UInt64) :
+    target.wasmModule.findExport uint64IdentityDeclaration.name.toString = some 0 ∧
+    ∀ fuel, Wasm.run (fuel + 1) target.wasmModule 0 initial [.i64 value] hostEnv =
+      .Success [.i64 value] initial := by
+  rw [uint64IdentityAdaptedModuleShape classified lowered adapted]
+  constructor
+  · simp [Wasm.Module.findExport]
+  · intro fuel
+    simp [Wasm.run, Wasm.exec, Wasm.execOne.eq_def,
+      Wasm.Function.toLocals, Wasm.Function.numParams, Wasm.Locals.get]
+
+/-- Named source/concrete-export correctness extends to any initially related
+runtime and clear concrete failure channel. The actual target returns the
+argument without changing the store, so no empty-runtime restriction, heap
+allocation bound or future-execution premise is needed for this identity.
+Compilation and the target module are fixed before the runtime and input. -/
+theorem uint64IdentityExportFromRelatedRuntime
+    {sourceModule : Fir.Wasm.Module}
+    (classified : Fir.Wasm.declarationParameterKinds? uint64IdentityProgram
+      uint64IdentityDeclaration = some #[.uint64])
+    (lowered : Fir.Wasm.lowerSupported uint64IdentityProgram = .ok sourceModule)
+    (validated : Fir.Wasm.validateModule sourceModule = .ok ()) :
+    ∃ target, FirTalos.adapt sourceModule = .ok target ∧
+      ∀ (sourceExternals : ExternalImpl) (runtime : RuntimeState)
+        (initial : Wasm.Store FirTalos.Concrete.Host)
+        (witness : RefinementWitness) (value : UInt64),
+        ConcreteRuntimeRel initial.host.runtime witness runtime →
+        initial.host.failure? = none →
+        ExecEvaluates sourceExternals
+          (initialState uint64IdentityProgram uint64IdentityDeclaration.name
+            #[.scalar (.uint64 value)] runtime)
+          (ReturnedObservation runtime (.scalar (.uint64 value))) ∧
+        FirTalos.Concrete.ConcreteExportTerminatesWith
+          ({ hosts := [] } : FirTalos.Concrete.ResolvedHosts).env target.wasmModule
+          uint64IdentityDeclaration.name.toString initial [.i64 value]
+          (FirTalos.Concrete.RefinedReturnPost runtime (.scalar (.uint64 value))
+            .uint64 []) := by
+  obtain ⟨target, adapted⟩ :=
+    uint64IdentityAdaptationOfValidation classified lowered validated
+  refine ⟨target, adapted, ?_⟩
+  intro sourceExternals runtime initial witness value related clear
+  refine ⟨run_done_sound sourceExternals _ 3 _
+    ((uint64IdentityNamedReturn sourceExternals runtime value).2 0), ?_⟩
+  have targetRun := uint64IdentityTargetRun classified lowered adapted initial
+    ({ hosts := [] } : FirTalos.Concrete.ResolvedHosts).env value
+  refine ⟨0, targetRun.1,
+    Wasm.TerminatesWith.of_run 1 [.i64 value] initial (targetRun.2 0) ?_⟩
+  exact ⟨witness, .i64 value, related, clear, .word64 .uint64, rfl⟩
+
 end FirBlueprint.Targets
