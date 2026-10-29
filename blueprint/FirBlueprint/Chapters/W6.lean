@@ -448,6 +448,62 @@ theorem then identifies the complete response for their sum. Its forward
 construction also proves the reverse implication.
 :::
 
+## Obtaining operands from literal bindings
+
+A handler theorem is useful only if an execution can establish its input
+domain. Two literal bindings give a first example. The important case is not
+just two small tagged numbers: if both literals allocate, the first reference
+must still denote the first number after the second allocation.
+
+:::theorem "nat-add-literal-domain" (parent := "execution") (owner := "w6") (uses := "nat-add-input-domain, source-runtime-model") (lean := "FirBlueprint.Targets.natAddInputsOfLiterals") (autoDeps := false)
+Let $`L(s,n)` denote the source natural-literal operation
+{name Fir.LeanIR.Impure.literal}`literal s (.nat n)`. For any runtime $`s`
+and naturals $`x,y`, put
+$$`(s_1,v_x)=L(s,x),\qquad (s_2,v_y)=L(s_1,y).`
+Then a request $`q` named `Nat.add` with arguments $`[v_x,v_y]` satisfies
+$`\operatorname{NatAddInputs}(q,s_2,x,y)`. Its type metadata is unrestricted.
+
+Both operands are interpreted in the *second* runtime. The theorem covers
+all tagged/heap combinations, with no prior well-formedness or successful-call
+assumption on $`s`. It concerns these newly produced values; it does not say
+that allocation preserves every old reference in an arbitrary runtime.
+:::
+
+:::proof "nat-add-literal-domain"
+A small literal is tagged without truncation. A large literal creates a live
+natural cell at the current allocation cursor. If both allocate, their locations
+are consecutive and distinct, so lookup of the first skips the second cell.
+The two values therefore denote $`x,y` in the final runtime.
+:::
+
+:::theorem "nat-add-literal-prefix" (parent := "execution") (owner := "w6") (uses := "nat-add-input-domain, semantic-natural-response, executable_evaluation, machine_frame_forms") (lean := "FirBlueprint.Targets.natAddLiteralPrefix") (autoDeps := false)
+Suppose the current impure LCNF code has the form
+`let a := x; let b := y; let c := Nat.add a b; k`, where $`x,y` are natural
+literals and the binder names of `a` and `b` differ. For every external
+implementation, exactly three executable source steps reach `invokeName`
+with the two literal values. The staged state contains the runtime after both
+literal operations and a bind frame saving `c`, `k`, the resulting environment
+and the caller's join environment.
+
+At this point the operands satisfy the Nat-addition input domain. Consequently,
+the actual validation handler, given these operands and any type metadata,
+returns the canonical response for $`x+y` in that runtime. This handler
+equation is proved from literal construction; it is not a successful-execution
+premise. The three-step path itself ends before declaration lookup or handler
+execution. It leaves the original program, joins and older frames intact.
+:::
+
+:::proof "nat-add-literal-prefix" (uses := "nat-add-literal-domain, nat-add-source-staging, nat-add-realization")
+Evaluate the two literal lets. Distinct binder names ensure that the second
+binding does not shadow the first operand. Evaluate the two variable arguments
+and use the staging equation. The literal-domain theorem supplies the handler's
+input contract, and realization gives its response.
+:::
+
+This is a source-semantics family, not yet a compiler-captured example or a
+Wasm theorem. Connecting it to a selected generated program still requires
+its actual syntax, external declaration and compiler facts.
+
 ## The point at which the handler has actually run
 
 A named call passes through distinct source states. First the let binding
@@ -1001,7 +1057,7 @@ the production admission consumer. Do not claim all supported calls are covered
 by adding equality as an unexplained global precondition. The exact construction
 statement still needs review; no caller-supplied future target path is permitted.
 :::
-:::proof "nat-add-site" (uses := "nat-add-admission, nat-add-admission-from-call, nat-add-source-staging, nat-add-response-from-external-step")
+:::proof "nat-add-site" (uses := "nat-add-admission, nat-add-admission-from-call, nat-add-source-staging, nat-add-response-from-external-step, nat-add-literal-prefix")
 First identify the source phase at which each premise is available. A successful
 let step gives {bpref "nat-add-source-staging"}[call staging], not the handler
 equation stored in `ExternalCallShape`. At an actual external request, the
@@ -1013,6 +1069,9 @@ then recover the operands and cost once the compiler call shape is assembled.
 If admission must be established at the earlier let stage, prove the natural
 input domain from maintained semantic evidence and use
 {bpref "nat-add-realization"}[handler realization] to construct success there.
+The {bpref "nat-add-literal-prefix"}[two-literal source prefix] now does this
+for literal-produced operands, including heap-backed ones. It does not derive
+the compiler facts or cover arbitrary operand producers.
 Alternatively, separate staging evidence from response evidence in the shared
 admission interface and establish the latter at the request step. That interface
 change needs proof-lane review; neither route is selected by this plan.

@@ -172,4 +172,97 @@ theorem natAddResponseOfExternalStep
       simpa [executeStep, classified, called] using stepped
     exact ⟨response, rfl, (validation_natAdd_iff name).mp called, resumed.symm⟩
 
+private theorem naturalLiteral_tagged_payload (value : Nat)
+    (small : value ≤ maxTaggedPayload) : (UInt64.ofNat value).toNat = value := by
+  apply UInt64.toNat_ofNat_of_lt'
+  exact Nat.lt_of_le_of_lt small (by decide : maxTaggedPayload < UInt64.size)
+
+private theorem naturalLiteral_domain (before : RuntimeState) (value : Nat) :
+    NatArgument (literal before (.nat value)).1
+      (literal before (.nat value)).2 value := by
+  by_cases small : value ≤ maxTaggedPayload
+  · simpa [literal, small, naturalLiteral_tagged_payload value small] using
+      NatArgument.tagged (before := before) (UInt64.ofNat value)
+  · simp only [literal, small, ↓reduceIte]
+    exact .heap before.nextLocation { object := .natural value, rc := 1 } value
+      (by simp [alloc, getLiveCell, findCell?]) rfl
+
+/-- Two successive source literal allocations establish the Nat.add operand
+    domain, including when both values are heap-backed. The first value remains
+    live after the second allocation. No prior heap invariant, successful handler
+    call, ABI certificate or operand-domain premise is assumed. -/
+theorem natAddInputsOfLiterals (before : RuntimeState) (left right : Nat)
+    (metadata : ExternalRequest) :
+    let first := literal before (.nat left)
+    let second := literal first.1 (.nat right)
+    NatAddInputs { metadata with name := ``Nat.add, args := #[first.2, second.2] }
+      second.1 left right := by
+  dsimp only
+  refine ⟨rfl, _, _, rfl, ?_, naturalLiteral_domain _ right⟩
+  by_cases leftSmall : left ≤ maxTaggedPayload
+  · simp only [literal, leftSmall, ↓reduceIte]
+    simpa [literal, naturalLiteral_tagged_payload left leftSmall] using
+      NatArgument.tagged
+        (before := (literal before (.nat right)).1) (UInt64.ofNat left)
+  · by_cases rightSmall : right ≤ maxTaggedPayload
+    · simpa only [literal, rightSmall, ↓reduceIte] using naturalLiteral_domain before left
+    · simp only [literal, leftSmall, rightSmall, ↓reduceIte]
+      exact .heap before.nextLocation { object := .natural left, rc := 1 } left
+        (by simp [alloc, getLiveCell, findCell?]) rfl
+
+/-- The actual source machine reaches a staged Nat.add in three steps after
+    two literal bindings. Its operands satisfy the arithmetic domain at that
+    point, without assuming handler success. The two binder names must differ;
+    all caller state and the continuation are retained. This is a source prefix,
+    not a captured-program or source-to-Wasm correctness theorem. -/
+theorem natAddLiteralPrefix (externals : ExternalImpl) (state : MachineState)
+    (leftDecl rightDecl callDecl : Lean.Compiler.LCNF.LetDecl .impure)
+    (continuation : Lean.Compiler.LCNF.Code .impure) (left right : Nat)
+    (metadata : ExternalRequest)
+    (source : state.control = .code (.let leftDecl (.let rightDecl (.let callDecl continuation))))
+    (leftLiteral : leftDecl.value = .lit (.nat left))
+    (rightLiteral : rightDecl.value = .lit (.nat right))
+    (distinct : rightDecl.fvarId.name ≠ leftDecl.fvarId.name)
+    (call : callDecl.value = .fap ``Nat.add #[.fvar leftDecl.fvarId, .fvar rightDecl.fvarId]) :
+    let first := literal state.runtime (.nat left)
+    let second := literal first.1 (.nat right)
+    let callState : MachineState := { state with
+      runtime := second.1
+      env := bind (bind state.env leftDecl.fvarId first.2) rightDecl.fvarId second.2,
+      control := .code (.let callDecl continuation) }
+    let request : ExternalRequest :=
+      { metadata with name := ``Nat.add, args := #[first.2, second.2] }
+    ExecSteps externals 3 state
+      { pushBindFrame callState callDecl continuation with
+        control := .invokeName ``Nat.add request.args } ∧
+    NatAddInputs request callState.runtime left right ∧
+    validationExternals.call request callState.runtime =
+      .ok (semanticNaturalExternalResponse callState.runtime (left + right)) := by
+  dsimp only
+  let first := literal state.runtime (.nat left)
+  let second := literal first.1 (.nat right)
+  let middle : MachineState := { state with
+    runtime := first.1
+    env := bind state.env leftDecl.fvarId first.2,
+    control := .code (.let rightDecl (.let callDecl continuation)) }
+  let callState : MachineState := { state with
+    runtime := second.1
+    env := bind middle.env rightDecl.fvarId second.2,
+    control := .code (.let callDecl continuation) }
+  have firstStep : executeStep externals state = .next middle := by
+    simp [executeStep, coreStep, source, evalLetValue, leftLiteral, first, middle, Pure.pure, Except.pure]
+  have secondStep : executeStep externals middle = .next callState := by
+    simp [executeStep, coreStep, middle, evalLetValue, rightLiteral,
+      first, second, callState, Pure.pure, Except.pure]
+  have evaluated : evalArgs callState.env #[.fvar leftDecl.fvarId, .fvar rightDecl.fvarId] =
+      .ok #[first.2, second.2] := by
+    simp [evalArgs, evalArg, callState, middle, Fir.LeanIR.Impure.bind, lookup, distinct,
+      Bind.bind, Except.bind, Pure.pure, Except.pure, Functor.map, Except.map]
+  have staged := natAddSourceStage externals callState callDecl continuation
+    #[.fvar leftDecl.fvarId, .fvar rightDecl.fvarId] #[first.2, second.2]
+    rfl call evaluated
+  have inputs := natAddInputsOfLiterals state.runtime left right metadata
+  exact ⟨.step firstStep (.step secondStep (.step staged (.refl _))),
+    inputs, (validation_natAdd inputs).1⟩
+
 end FirBlueprint.Targets

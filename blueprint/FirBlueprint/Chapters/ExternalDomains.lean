@@ -284,6 +284,16 @@ requires review. Both routes must retain compiler metadata, representation and
 resource conditions. Neither uses an unexplained future target execution as a
 premise.
 
+The first checked instance of the staging route uses two natural literals.
+{bpref "nat-add-literal-domain"}[Literal construction] establishes the operand
+domain in the runtime after *both* literals, including preservation of the first
+heap value across the second allocation. The
+{bpref "nat-add-literal-prefix"}[source-prefix theorem] reaches staging in three
+steps and derives handler success from that domain. It assumes the displayed
+literal/call syntax and distinct operand binder names, rather than a successful
+handler or a Nat decoding certificate. Actual declaration lookup, compiler
+metadata, ABI alignment and the Wasm execution are still to be connected.
+
 Before freezing a contributor statement, settle the intended implementation
 and Int model, the request/domain metadata policy, coverage beyond the pure
 inventory, and initializer/effect clauses. These decisions remain open; the

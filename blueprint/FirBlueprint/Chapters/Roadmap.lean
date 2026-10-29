@@ -245,7 +245,10 @@ The existing example slice is Nat addition in the actual validation interpreter.
    without invoking the handler. {bpref "nat-add-response-from-external-step"}[]
    recovers response semantics at the actual external step. A successful staging
    transition cannot stand in for the successful handler equation.
-4. *Open proof-design task:* {bpref "nat-add-site"}[] must reconstruct the
+4. *Checked operand producer:* {bpref "nat-add-literal-prefix"}[] reaches staging
+   after two literal bindings and derives the natural domain there, including
+   heap-backed inputs. It supplies a source prefix, not compiler admission.
+5. *Open proof-design task:* {bpref "nat-add-site"}[] must reconstruct the
    compiler facts and place response evidence at the correct phase. Review the
    {ref "nat-add-phase-boundary"}[staging/admission alternatives], then resolve
    directional ABI refinement versus the row equality required by admission.
