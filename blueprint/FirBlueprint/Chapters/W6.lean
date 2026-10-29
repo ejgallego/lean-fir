@@ -448,6 +448,55 @@ theorem then identifies the complete response for their sum. Its forward
 construction also proves the reverse implication.
 :::
 
+## The point at which the handler has actually run
+
+A named call passes through distinct source states. First the let binding
+saves its caller and enters `invokeName`. Declaration lookup then prepares an
+external request; only at that point does the executable step call the handler.
+Successful staging therefore supplies less evidence than a successful handler
+call. The following two checked statements keep that boundary explicit.
+
+:::theorem "nat-add-source-staging" (parent := "execution") (owner := "w6") (uses := "machine_configuration_tuple, machine_frame_forms, executable_step_function") (lean := "FirBlueprint.Targets.natAddSourceStage") (autoDeps := false)
+Let state $`\sigma` be at `let d; k`, where `d.value = .fap Nat.add args`.
+Suppose `evalArgs σ.env args = .ok values`. For every external implementation,
+one executable source step reaches the state whose control is
+`invokeName Nat.add values` and whose frame stack is the old stack prefixed
+by `bind d.fvarId k σ.env σ.joins`.
+
+Program, environment, join environment and runtime are unchanged. This step
+requires no declaration lookup, request-type metadata or handler-success fact;
+it is independent of the external implementation.
+:::
+
+:::proof "nat-add-source-staging" (uses := "core_step_function")
+Evaluate the actual named-call let rule. Argument evaluation produces the
+supplied values, `pushBindFrame` saves the caller, and the core returns an
+internal successor. `executeStep` passes that successor through without
+consulting its external implementation.
+:::
+
+:::theorem "nat-add-response-from-external-step" (parent := "execution") (owner := "w6") (uses := "nat-add-contract, executable_step_function, external_resumption") (lean := "FirBlueprint.Targets.natAddResponseOfExternalStep") (autoDeps := false)
+Suppose `coreStep σ = .external q σ_w`, the request $`q` is named `Nat.add`,
+and the executable source step with the actual validation dispatcher succeeds
+with successor $`\sigma'`. Then there is a response $`r` such that:
+
+* the dispatcher call on $`q,\sigma_w.\mathrm{runtime}` is `.ok r`;
+* `NatAddResponse q σ_w.runtime r` holds;
+* $`\sigma'=\mathsf{res}(q,\sigma_w,r)`.
+
+The contract uses the prepared waiting runtime, and the final equality is the
+complete source state after resumption, including its appended external event.
+Successful external classification and a successful executable step are
+hypotheses. The earlier staging step alone does not supply them.
+:::
+
+:::proof "nat-add-response-from-external-step" (uses := "nat-add-success-domain")
+Unfold `executeStep` at the given external classification. An error from the
+handler would produce a terminal fault, contradicting the next-state result.
+The successful branch supplies the actual response and the resumption equality.
+Apply the success-domain equivalence at the waiting runtime.
+:::
+
 # Compiler-derived facts
 
 :::definition "precise-local-semantics" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.SemanticEnvAtLocalKinds") (uses := "semantic-binding-at-abi") (autoDeps := false)
@@ -952,14 +1001,22 @@ the production admission consumer. Do not claim all supported calls are covered
 by adding equality as an unexplained global precondition. The exact construction
 statement still needs review; no caller-supplied future target path is permitted.
 :::
-:::proof "nat-add-site" (uses := "nat-add-admission, nat-add-admission-from-call")
-Use the current-outcome validator and successful source step to recover the
-external call shape and identify its name as `Nat.add`. The checked
-{bpref "nat-add-admission-from-call"}[call-based admission theorem] now derives
-natural decoding from that successful call, rather than requiring a separate
-argument-domain certificate. It also supplies the exact allocation cost.
-Constructing the call shape and establishing the result kind and ABI-row
-equality remain open. This authored plan does not prove those constructions.
+:::proof "nat-add-site" (uses := "nat-add-admission, nat-add-admission-from-call, nat-add-source-staging, nat-add-response-from-external-step")
+First identify the source phase at which each premise is available. A successful
+let step gives {bpref "nat-add-source-staging"}[call staging], not the handler
+equation stored in `ExternalCallShape`. At an actual external request, the
+{bpref "nat-add-response-from-external-step"}[external-step theorem] derives
+that equation, response semantics and resumption from the successful source step.
+The {bpref "nat-add-admission-from-call"}[call-based admission theorem] can
+then recover the operands and cost once the compiler call shape is assembled.
+
+If admission must be established at the earlier let stage, prove the natural
+input domain from maintained semantic evidence and use
+{bpref "nat-add-realization"}[handler realization] to construct success there.
+Alternatively, separate staging evidence from response evidence in the shared
+admission interface and establish the latter at the request step. That interface
+change needs proof-lane review; neither route is selected by this plan.
+Call-shape construction, the result kind and ABI-row equality remain open.
 :::
 
 :::theorem "admission-closure" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (lean := "FirBlueprint.Targets.admission_of_validation") (autoDeps := true)

@@ -255,6 +255,35 @@ must also derive operation coverage, compiled signatures, provenance, result
 ABI and exact cost. Those compiler facts do not belong inside the primitive
 source specification.
 
+## Do not confuse staging with a successful operation
+%%%
+tag := "nat-add-phase-boundary"
+htmlSplit := .never
+%%%
+
+The source let rule evaluates the argument expressions and saves a bind frame.
+The checked {bpref "nat-add-source-staging"}[staging equation] does this for
+*every* external implementation: no handler has run yet. Declaration lookup
+and arity processing happen at `invokeName`; if they produce an external
+request, `executeStep` invokes the implementation on the prepared waiting
+runtime. The {bpref "nat-add-response-from-external-step"}[external-step theorem]
+recovers the Nat response from success at this later boundary.
+
+This distinction matters to {bpref "nat-add-site"}[the admission construction].
+The call-based theorem consumes a record which already contains a successful
+handler equation. It removes the separate operand-decoding premise from that
+record; it does not manufacture success from the earlier staging transition.
+Likewise, a `tobject` ABI fact allows many object shapes and does not by itself
+prove that a live heap object contains a natural number.
+
+There are two proof-design routes. Keep admission at staging and derive the
+natural domain from maintained semantic evidence, then apply handler
+realization; or give staging a weaker interface and construct response evidence
+at the actual external step. The latter changes shared proof interfaces and
+requires review. Both routes must retain compiler metadata, representation and
+resource conditions. Neither uses an unexplained future target execution as a
+premise.
+
 Before freezing a contributor statement, settle the intended implementation
 and Int model, the request/domain metadata policy, coverage beyond the pure
 inventory, and initializer/effect clauses. These decisions remain open; the

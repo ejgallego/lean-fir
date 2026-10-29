@@ -237,13 +237,18 @@ The existing example slice is Nat addition in the actual validation interpreter.
 1. *Checked:* {bpref "nat-add-contract"}[] states the exact sum response, including
    heap, next location and world. {bpref "nat-add-realization"}[] proves the real
    dispatcher succeeds on decoded tagged/heap arguments and supplies that response.
-2. *Checked with explicit inputs:* {bpref "nat-add-admission"}[] consumes that
-   result to establish production natural-result admission and exact allocation
-   cost. The compiler call shape and ABI/argument facts remain inputs.
-3. *Open proof-design task:* {bpref "nat-add-site"}[] reconstructs those inputs
-   from the guarded validator/source-step boundary. In particular, resolve the
-   difference between directional ABI refinement and the equality required by
-   the current admission constructor.
+2. *Checked with explicit inputs:* {bpref "nat-add-admission-from-call"}[]
+   recovers the natural operands from an actual successful call and supplies
+   production admission at the exact cost. The call shape, `tobject` result
+   and parameter/argument ABI-row equality remain inputs.
+3. *Checked phase boundary:* {bpref "nat-add-source-staging"}[] saves the caller
+   without invoking the handler. {bpref "nat-add-response-from-external-step"}[]
+   recovers response semantics at the actual external step. A successful staging
+   transition cannot stand in for the successful handler equation.
+4. *Open proof-design task:* {bpref "nat-add-site"}[] must reconstruct the
+   compiler facts and place response evidence at the correct phase. Review the
+   {ref "nat-add-phase-boundary"}[staging/admission alternatives], then resolve
+   directional ABI refinement versus the row equality required by admission.
 
 The exit criterion is a reviewed Nat-addition slice whose admission follows
 from the existing validated state and primitive semantics, without a new

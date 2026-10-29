@@ -136,4 +136,40 @@ theorem validation_natAdd_iff {request : ExternalRequest} {before : RuntimeState
   · rintro ⟨left, right, inputs, rfl⟩
     exact (validation_natAdd inputs).1
 
+/-- A named Nat.add let first evaluates its arguments and saves its caller.
+This transition is independent of the external implementation: neither
+declaration lookup nor the Nat decoder has run yet. In particular, success of
+this staging step is not the successful-handler premise of a call shape. -/
+theorem natAddSourceStage (externals : ExternalImpl) (state : MachineState)
+    (decl : Lean.Compiler.LCNF.LetDecl .impure)
+    (continuation : Lean.Compiler.LCNF.Code .impure)
+    (args : Array (Lean.Compiler.LCNF.Arg .impure)) (values : Array Value)
+    (source : state.control = .code (.let decl continuation))
+    (call : decl.value = .fap ``Nat.add args)
+    (evaluated : evalArgs state.env args = .ok values) :
+    executeStep externals state = .next
+      { pushBindFrame state decl continuation with control := .invokeName ``Nat.add values } := by
+  simp [executeStep, coreStep, source, evalLetValue, call, evaluated, pushBindFrame,
+    Bind.bind, Except.bind, Pure.pure, Except.pure]
+
+/-- At an actual external request, success of the executable source step
+provides the handler equation, exact Nat response, and complete resumption
+state. The contract is evaluated in the prepared waiting runtime. This is a
+current external-step result, not an inference from the earlier let staging. -/
+theorem natAddResponseOfExternalStep
+    {before waiting after : MachineState} {request : ExternalRequest}
+    (classified : coreStep before = .external request waiting)
+    (name : request.name = ``Nat.add)
+    (stepped : executeStep validationExternals before = .next after) :
+    ∃ response,
+      validationExternals.call request waiting.runtime = .ok response ∧
+      NatAddResponse request waiting.runtime response ∧
+      after = resumeExternal request waiting response := by
+  cases called : validationExternals.call request waiting.runtime with
+  | error fault => simp [executeStep, classified, called] at stepped
+  | ok response =>
+    have resumed : resumeExternal request waiting response = after := by
+      simpa [executeStep, classified, called] using stepped
+    exact ⟨response, rfl, (validation_natAdd_iff name).mp called, resumed.symm⟩
+
 end FirBlueprint.Targets
