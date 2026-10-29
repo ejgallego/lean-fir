@@ -419,6 +419,35 @@ correctness for this source-handler slice without assuming a successful call.
 It proves neither compiler admission nor execution of the resident Wasm helper.
 :::
 
+The converse identifies the exact domain of successful calls. This matters
+when an execution proof already knows that the source operation returned:
+it can recover the arithmetic operands instead of assuming their decoding.
+
+:::theorem "nat-add-success-domain" (parent := "execution") (owner := "w6") (uses := "nat-add-contract, nat-add-input-domain") (lean := "FirBlueprint.Targets.validation_natAdd_iff") (autoDeps := false)
+Fix a request $`q` named `Nat.add`, an incoming runtime $`s` and a response
+$`r`. Write $`H(q,s)` for the actual source validation dispatcher's call.
+Then
+$$`
+H(q,s)=\operatorname{ok}(r)
+\quad\Longleftrightarrow\quad
+\operatorname{Response}(q,s,r).
+`
+Thus every successful call has exactly two arguments denoting naturals
+$`x,y` in $`s`, and returns the canonical response for $`x+y`. Conversely,
+every response satisfying that contract is the handler's successful result.
+Type metadata remains unrestricted. The name hypothesis is essential: this
+characterizes the `Nat.add` branch, not the dispatcher's other operations.
+:::
+
+:::proof "nat-add-success-domain" (uses := "nat-add-realization")
+Select the actual `Nat.add` handler using the request name. Success forces the
+argument list to have length two and both decoder calls to succeed. Invert
+each decoder: a tagged payload supplies its natural value; a heap reference
+must resolve to a live cell containing a natural. The existing realization
+theorem then identifies the complete response for their sum. Its forward
+construction also proves the reverse implication.
+:::
+
 # Compiler-derived facts
 
 :::definition "precise-local-semantics" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.SemanticEnvAtLocalKinds") (uses := "semantic-binding-at-abi") (autoDeps := false)
@@ -458,6 +487,20 @@ checks the entry mechanism; callers still have to establish their arguments'
 required shapes. It does not prove ordinary-step or join-flow preservation.
 :::
 
+:::definition "external-call-shape" (parent := "compiler") (owner := "w6") (uses := "external_request_protocol, abi-kind-refinement") (lean := "FirTalos.Concrete.ExternalCallShape") (autoDeps := false)
+An `ExternalCallShape` records one actual successful external call at an
+impure LCNF let binding. It fixes the call name, arguments and external
+declaration; the declaration lookup, compiled argument code and evaluated
+source arguments; and the parameter, argument and result ABI rows. Argument
+kinds directionally refine parameter kinds; these rows need not be equal.
+
+The record also contains the successful source call, its response, the
+post-call runtime equation including external resumption, and the returned
+source value equation. It does not itself classify the operation as natural
+addition or give an allocation cost. Its response and runtime equations are
+evidence about an executed source step, not a future target execution premise.
+:::
+
 :::theorem "nat-add-admission" (parent := "compiler") (owner := "w6") (tags := "conditional") (lean := "FirBlueprint.Targets.validation_natAdd_admission") (autoDeps := true) (uses := "nat-add-input-domain")
 The checked Nat-addition response supplies production natural-result admission
 at the exact allocation cost of the sum. The existing call shape fixes the
@@ -473,6 +516,27 @@ runtime/result equations to it. Constructing the retained inputs is
 Use the actual dispatcher's successful response to identify the call shape's
 response, then reconstruct the canonical natural response, result/runtime
 equalities and exact cost. Call-shape, domain and ABI alignment remain inputs.
+:::
+
+:::theorem "nat-add-admission-from-call" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "external-call-shape, nat-add-input-domain") (lean := "FirBlueprint.Targets.validation_natAdd_admission_of_call") (autoDeps := false)
+Fix an `ExternalCallShape` for the source validation dispatcher. Suppose its
+name is `Nat.add`, its result kind is `tobject`, and its parameter and argument
+ABI rows are equal. Then there are naturals $`x,y` such that the recorded
+request satisfies `NatAddInputs` at $`x,y` and the call satisfies production
+{name FirTalos.Concrete.PureNaturalExternalSupported}`PureNaturalExternalSupported` admission at cost
+$`\operatorname{naturalAllocationBytes}(x+y)`, using the concrete allocation
+cost function {name Fir.Wasm.Concrete.naturalAllocationBytes}`naturalAllocationBytes`.
+
+Natural operands, their live decoding and the exact cost are conclusions.
+The successful call shape and the two ABI conditions remain hypotheses.
+This result does not construct a successful source call from static validation.
+:::
+
+:::proof "nat-add-admission-from-call" (uses := "nat-add-success-domain, nat-add-admission")
+The declaration lookup identifies the request's name with the call name.
+Apply the success-domain equivalence to the record's actual successful call,
+recovering $`x,y` and their input-domain evidence. Feed those facts and the
+retained ABI conditions to the existing admission theorem.
 :::
 
 :::theorem "singleton-return-imports-and-hosts" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "lcnf_phase_program") (lean := "FirTalos.Concrete.lowerSupported_singletonReturn_imports_empty, FirTalos.Concrete.resolveHosts_of_singletonReturnLowering") (autoDeps := false)
@@ -888,12 +952,14 @@ the production admission consumer. Do not claim all supported calls are covered
 by adding equality as an unexplained global precondition. The exact construction
 statement still needs review; no caller-supplied future target path is permitted.
 :::
-:::proof "nat-add-site" (uses := "nat-add-admission")
-Use the current-outcome validator and source step to recover the compiler call
-equations; obtain natural decoding from the arguments and the maintained source
-relation. Once these inputs are constructed, apply the checked admission
-consumer at the exact natural-result allocation cost. This authored proof plan
-does not establish the still-unwritten construction.
+:::proof "nat-add-site" (uses := "nat-add-admission, nat-add-admission-from-call")
+Use the current-outcome validator and successful source step to recover the
+external call shape and identify its name as `Nat.add`. The checked
+{bpref "nat-add-admission-from-call"}[call-based admission theorem] now derives
+natural decoding from that successful call, rather than requiring a separate
+argument-domain certificate. It also supplies the exact allocation cost.
+Constructing the call shape and establishing the result kind and ABI-row
+equality remain open. This authored plan does not prove those constructions.
 :::
 
 :::theorem "admission-closure" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (lean := "FirBlueprint.Targets.admission_of_validation") (autoDeps := true)

@@ -68,4 +68,72 @@ theorem validation_natAdd {request : ExternalRequest} {before : RuntimeState}
       semanticNaturalExternalResponse, Bind.bind, Except.bind, Pure.pure, Except.pure, world]
   · exact ⟨left, right, inputs, rfl⟩
 
+/-- A successful decoder call supplies exactly the mathematical natural-value
+relation, including liveness of a heap argument. This is the converse of the
+existing domain-to-decoder lemma, not a new implementation. -/
+private theorem NatArgument.of_decode {before : RuntimeState} {value : Value}
+    {natural : Nat} (request : ExternalRequest)
+    (decoded : externalNat request before value = .ok natural) :
+    NatArgument before value natural := by
+  cases value with
+  | object reference =>
+    cases reference with
+    | tagged payload =>
+      simp [externalNat, Pure.pure, Except.pure] at decoded
+      subst natural
+      exact .tagged payload
+    | heap location =>
+      cases live : getLiveCell before location with
+      | error fault => simp [externalNat, live, Bind.bind, Except.bind] at decoded
+      | ok cell =>
+        cases object : cell.object <;>
+          simp [externalNat, live, object, Bind.bind, Except.bind,
+            Pure.pure, Except.pure] at decoded
+        subst natural
+        exact .heap location cell _ live object
+  | scalar scalar => simp [externalNat] at decoded
+  | usize size => simp [externalNat] at decoded
+  | erased => simp [externalNat] at decoded
+  | reuseToken token => simp [externalNat] at decoded
+
+/-- For requests named Nat.add, the mathematical response contract is also
+necessary for success of the actual source validation handler. Thus its two
+live natural arguments describe the exact success domain, not merely a
+sufficient subset. Declaration metadata remains unrestricted. -/
+theorem validation_natAdd_iff {request : ExternalRequest} {before : RuntimeState}
+    {response : ExternalResponse} (name : request.name = ``Nat.add) :
+    validationExternals.call request before = .ok response ↔
+      NatAddResponse request before response := by
+  constructor
+  · intro success
+    have called : natBinaryExternal (· + ·) request before = .ok response := by
+      simpa [validationExternals, name, natAddExternal] using success
+    cases arguments : request.args.toList with
+    | nil => simp [natBinaryExternal, arguments] at called
+    | cons leftValue rest =>
+      cases rest with
+      | nil => simp [natBinaryExternal, arguments] at called
+      | cons rightValue rest =>
+        cases rest with
+        | cons extra tail => simp [natBinaryExternal, arguments] at called
+        | nil =>
+          cases leftDecode : externalNat request before leftValue with
+          | error fault =>
+            simp [natBinaryExternal, arguments, leftDecode, Bind.bind, Except.bind] at called
+          | ok left =>
+            cases rightDecode : externalNat request before rightValue with
+            | error fault =>
+              simp [natBinaryExternal, arguments, leftDecode, rightDecode,
+                Bind.bind, Except.bind] at called
+            | ok right =>
+              have inputs : NatAddInputs request before left right := by
+                refine ⟨name, leftValue, rightValue, ?_,
+                  NatArgument.of_decode request leftDecode,
+                  NatArgument.of_decode request rightDecode⟩
+                simpa using congrArg List.toArray arguments
+              have canonical := (validation_natAdd inputs).1
+              exact ⟨left, right, inputs, Except.ok.inj (success.symm.trans canonical)⟩
+  · rintro ⟨left, right, inputs, rfl⟩
+    exact (validation_natAdd inputs).1
+
 end FirBlueprint.Targets

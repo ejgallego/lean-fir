@@ -87,6 +87,13 @@ tagged, heap and mixed arguments, and tagged or allocating results, with exact
 heap/cursor/world behavior. It uses the original private handler rather than
 a copy. Metadata is unrestricted because that handler ignores it.
 
+The {bpref "nat-add-success-domain"}[converse theorem] proves that this is
+also the exact success domain for requests named `Nat.add`. A successful call
+forces two decodable natural arguments and the stated response. It imposes no
+additional metadata policy. This allows an admission proof to recover the
+arithmetic operands from a successful source call; it does not infer compiler
+admissibility from handler success.
+
 The original proposal also required `ValidNatBinaryMetadata(req)`. That predicate
 was schematic and remains unimplemented. Declaration type metadata, ABI
 compatibility and representation bounds require review at the compiler boundary;
@@ -236,8 +243,13 @@ It derives the canonical response and constructs natural-result admission at
 {name Fir.Wasm.Concrete.naturalAllocationBytes}`naturalAllocationBytes` applied to $`x+y`. The general call shape provides directional
 argument refinement, which does not imply that row equality.
 
-{bpref "nat-add-site"}[] tracks construction of those inputs from the guarded
-validator/source-step boundary. Review either a slice that derives equality
+The stronger {bpref "nat-add-admission-from-call"}[call-based theorem] derives
+the natural operands and their live decoding from the successful call already
+stored in the {bpref "external-call-shape"}[call shape], once its name is
+identified as `Nat.add`. The result kind and row equality remain explicit.
+
+{bpref "nat-add-site"}[] tracks construction of the call shape and these ABI
+facts from the guarded validator/source-step boundary. Review either a slice that derives equality
 or a generalized production consumer. The global {bpref "external-admission"}[]
 must also derive operation coverage, compiled signatures, provenance, result
 ABI and exact cost. Those compiler facts do not belong inside the primitive

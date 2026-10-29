@@ -42,4 +42,32 @@ theorem validation_natAdd_admission
     (by simpa [response] using site.nextRuntimeEq)
     (by simpa [response] using site.sourceValueEq) rfl
 
+/-- An actual successful Nat.add call already supplies the natural-argument
+domain. Recover its operands and exact allocation cost before applying the
+existing production admission constructor. The call-shape and ABI-alignment
+premises remain; this does not establish successful calls from static syntax. -/
+theorem validation_natAdd_admission_of_call
+    {context : Fir.Wasm.Context} {before after : RuntimeState} {env : Env}
+    {decl : Lean.Compiler.LCNF.LetDecl .impure} {value : Value}
+    {continuation : Lean.Compiler.LCNF.Code .impure}
+    (site : ExternalCallShape context validationExternals before env decl after value)
+    (name : site.name = ``Nat.add)
+    (resultKind : site.resultKind = .tobject)
+    (argumentKinds : site.parameterKinds = site.argumentKinds) :
+    ∃ left right,
+      NatAddInputs (declarationExternalRequest site.declaration site.semanticArgs)
+        before left right ∧
+      PureNaturalExternalSupported context validationExternals before env
+        decl continuation after value (naturalAllocationBytes (left + right)) := by
+  have declarationName : site.declaration.name = site.name := by
+    have matching := (Array.find?_eq_some_iff_getElem.mp site.declarationFound).1
+    simpa [Fir.LeanIR.Program.findDecl?] using matching
+  have requestName :
+      (declarationExternalRequest site.declaration site.semanticArgs).name = ``Nat.add :=
+    declarationName.trans name
+  obtain ⟨left, right, inputs, _⟩ :=
+    (validation_natAdd_iff requestName).mp site.semanticCalled
+  exact ⟨left, right, inputs,
+    validation_natAdd_admission site inputs resultKind argumentKinds⟩
+
 end FirBlueprint.Targets
