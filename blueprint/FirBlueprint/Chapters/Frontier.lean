@@ -131,9 +131,77 @@ the displayed goals.
 
 This is an acceptance scenario for CLI/API consumers, not a claim that graph
 status alone encodes every hypothesis or its quantifiers. In particular, an
-agent must preserve the empty initial source runtime, the actual compiled
+agent must preserve each theorem's stated entry conditions, its actual compiled
 module outputs and the distinction between impure LCNF execution and the
 separate original-Lean semantic bridge.
+
+## Distinguish a compiler obligation from an invocation condition
+%%%
+tag := "identity-premise-reading-case"
+htmlSplit := .never
+%%%
+
+A useful frontier explains *why* a condition appears, not just which node is
+complete. The identity gives three different cases:
+
+:::table +header
+*
+  * Condition
+  * Role in this example
+  * Consequence for the next action
+*
+  * Exact parameter classification, successful lowering and symbolic validation
+  * Facts about one fixed captured program and its actual compiler output
+  * Prove them once to remove the compiler assumptions from the fixed-instance guarantee.
+*
+  * A source `UInt64` scalar and its matching `i64` argument
+  * The allowed argument domain, characterized by the checked {bpref "uint64-identity-argument-shape"}[argument relation theorem]
+  * Retain this input condition; proving that every source value has this representation would be false.
+*
+  * Initially related runtime/store and clear failure channel
+  * The state contract of {bpref "uint64-identity-export-from-related-runtime"}[the stronger execution theorem]
+  * Establish it for a particular invocation, or use the earlier initialized-store result which constructs its own entry relation.
+:::
+
+The last two rows are not missing proofs inside the conditional theorem. They
+define which invocations it covers. A work queue that presents them as universal
+lemmas to discharge would change the intended guarantee. Conversely, a complete
+conditional theorem does not prove the first row for the captured program.
+The {bpref "uint64-identity-export-instance"}[fixed-instance goal] records that
+remaining work.
+
+### A reproducible agent-reading case
+
+At FIR `b877b1fbd43370eef696c4893a40ae395b067c2f`, on Lean 4.35.0 and VBP
+`7bd0c10f0b77d75ab81fe2a2005f6a6428983d27`, the persisted-site check and the
+public CLI/API resolve the three new identity results as complete while the
+eight existing static/package/instance goals remain unassociated. The old
+node statuses are unchanged. This checks the current development artifact,
+not the separate VBP data-model redesign. It is a tool-interface check, not
+an independent reader study.
+
+Start with `vbp query status uint64-identity-export-from-related-runtime`,
+then request its full node and associated declaration. Follow
+`vbp query uses uint64-identity-export-instance` to the remaining fixed-program
+work. A correct explanation must recover the following distinctions:
+
+* The adapted module is fixed before the runtime and input are chosen.
+* The new execution theorem permits an existing related runtime; the earlier
+  initialized-store theorem has a narrower entry statement and remains valid.
+* The target-run theorem preserves *any* store, but source/target correctness
+  additionally requires a runtime relation and clear failure channel.
+* The source machine returns a single `usize` argument too; that fact does
+  not admit it at the `uint64` ABI.
+* The proof of an empty cache table *from* symbolic validation cannot discharge
+  the independent cache-table obligation *used to prove* that validation.
+
+Compact completion status alone cannot answer these questions. The theorem's
+type and informal statement carry its quantifiers and premises; its proof plan
+explains which obligations would remove the remaining compiler assumptions.
+An agent-facing view should return those together with status and dependency
+intent, preserving the distinction between an open construction goal and a
+retained invocation condition. This is a requirement for evaluation, not a
+claim that VBP already infers premise roles.
 
 # Selecting the full closed export
 

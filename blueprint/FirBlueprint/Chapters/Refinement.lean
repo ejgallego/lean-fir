@@ -292,6 +292,16 @@ The conditional result
 is {bpref "conditional-return"}[]. The mathematical property above preserves
 that result's public observation-facing shape.
 
+The selected examples need not use every premise of this general route. For
+the {bpref "uint64-identity-export-from-related-runtime"}[captured identity],
+we compute the actual target body and prove that it preserves its entire store.
+Its entry contract therefore needs only the corresponding scalar argument, a
+related runtime/store and a clear failure channel. It needs no allocation or
+external-operation law because this body performs neither operation. This
+specialized proof does not establish the general current-step admission law.
+The example and the general theorem concern the same source/target boundary,
+with different explicitly stated hypotheses.
+
 Connecting a new producer of final impure LCNF to this argument requires its
 declarations and code to satisfy supported lowering and validation, together
 with the source representation, ownership, call/closure and primitive laws
