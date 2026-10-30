@@ -230,10 +230,12 @@ profile and a source invocation relation with a fresh allocation cursor. The
 fragment is small enough for syntax and fixed signatures to determine a finite
 derivation; an additional producer certificate is not required for this case.
 
-The next action is to inspect an actual parameterized Nat-add capture against
-that fragment, then implement its structural checker and prove the specified
-source rules sound. Captured code outside the fragment requires an explicit
-rule extension or a different example, never an edited capture. The complete
+The {bpref "nat-add-capture-shape"}[actual parameterized Nat-add capture] now
+matches that fragment, and its entry/staging equations are checked. Next prove
+the actual request preparation, resumption, result binding and return; implement
+the structural checker and prove the specified source rules sound. Any future
+capture outside the fragment requires an explicit rule extension, never an
+edited capture. The complete
 experiment remains the exit criterion. No production checker, shared theorem
 signature or existing input domain is changed by this specification.
 
@@ -263,13 +265,18 @@ admission target or upgrade any program instance.
    {bpref "compiler-return-preservation"}[return preservation] as separate
    goals. The current `P_success` defines a body-level property; its completed
    definition is not proof of either public theorem.
-2. Inspect the actual Nat-add capture, then prove its
+2. Use the {bpref "nat-add-capture-shape"}[checked actual Nat-add capture]
+   and {bpref "nat-add-capture-entry-staging"}[entry/staging equations]. Its
+   borrowed binary addition-let/return body fits the proposed grammar, with
+   no literal or RC instructions. Prove its still-open
    {bpref "nat-add-capture-totality"}[all-input source result] and
    {bpref "nat-add-export-instance"}[generated export result]. Construct the
    {bpref "compiler-entry-construction"}[entry frame] from explicit data and
    separately proved {bpref "nat-runtime-implementation"}[implementation laws];
    derive usable
-   {bpref "compiler-resource-adequacy"}[resource conditions].
+   {bpref "compiler-resource-adequacy"}[resource conditions]. The
+   {ref "nat-add-capture-walkthrough"}[prerequisite matrix] keeps source,
+   backend, invocation, implementation and resource evidence distinct.
 3. Use {bpref "compiler-named-entry-bridge"}[exactly saturated positive-arity
    entry] for the first named-call theorem. The
    {bpref "nullary-entry-compatibility"}[nullary policy] is an independent

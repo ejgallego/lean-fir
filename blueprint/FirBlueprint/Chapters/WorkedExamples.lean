@@ -7,6 +7,7 @@ import FirBlueprint.RetainedInitializerScene
 import FirBlueprint.Targets.Literal42
 import FirBlueprint.Targets.Literal42NamedEntry
 import FirBlueprint.Targets.UInt64Identity
+import FirBlueprint.Targets.NatAddCapture
 import FirTalos.Correctness.FunctionExamples
 import FirTalos.Correctness.FunctionCaseExample
 
@@ -26,7 +27,9 @@ directly at the code body. For the captured `UInt64` identity, the all-input
 execution theorem is proved under explicit static compiler premises; constructing
 those premises for the capture remains open. We then distinguish the closed
 symbolic host examples and the retained initializer's local heap-and-caller
-argument.
+argument. The actual binary Nat-add capture below has checked structure and
+entry/staging steps; its all-input source and generated-export theorems remain
+open.
 
 # A literal from source entry to a Wasm result
 %%%
@@ -1464,6 +1467,152 @@ general entry frame are not additional identity premises. The unconditional
 goal still concerns the captured LCNF body and concrete export, with the
 original-Lean semantic bridge and released binary artifact correctness separate.
 ::::
+
+## The actual binary Nat-add capture
+%%%
+tag := "nat-add-capture-walkthrough"
+htmlSplit := .never
+%%%
+
+The next arithmetic example begins with the ordinary Lean definition
+{name FirBlueprint.Targets.sourceNatAdd}`sourceNatAdd`:
+
+```
+def sourceNatAdd (left right : Nat) : Nat := left + right
+```
+
+Both arguments are runtime inputs. Neither is a fixed literal. The production
+LCNF capture and existing constructor reifier retain its final impure program
+as {name FirBlueprint.Targets.natAddProgram}`natAddProgram`. Re-quotation and
+kernel-checked readback identify this artifact structurally. They do not prove
+that Lean's source-to-LCNF compilation preserves the meaning of the original
+definition.
+
+:::definition "nat-add-capture" (parent := "contracts") (owner := "w6") (uses := "lcnf_phase_program") (lean := "FirBlueprint.Targets.natAddProgram") (autoDeps := false)
+Write $`p_+` for `natAddProgram` and $`e_+` for its selected declaration
+`natAddDeclaration`, named `sourceNatAdd`. Write $`x,y` for that declaration's
+two retained parameter identifiers and $`z` for the result identifier of its
+retained let declaration `natAddCall`. These names denote the generated
+binders, not independently chosen fixture names. The only other declaration is
+`natAddExternalDeclaration`, named `Nat.add`.
+:::
+
+:::theorem "nat-add-capture-shape" (parent := "compiler") (owner := "w6") (uses := "nat-add-capture") (lean := "FirBlueprint.Targets.natAddCaptureSignatures, FirBlueprint.Targets.natAddCaptureOwnership, FirBlueprint.Targets.natAddCaptureBody, FirBlueprint.Targets.natAddCaptureDistinct") (autoDeps := false)
+The declaration array of $`p_+` consists, in order, of $`e_+` and the `Nat.add`
+external. Both have two parameters and result type `LCNF.ImpureType.tobject`;
+all four parameter types and the let result type are that same canonical
+expression. All four parameter borrow flags are `true`. Both declarations are
+safe, nonrecursive and have no level parameters. The two entry binders are
+distinct and the let result binder is fresh for both. The complete entry body
+and external are rendered below:
+
+```
+entry sourceNatAdd(x : tobj borrowed, y : tobj borrowed) : tobj :=
+  let z : tobj := Nat.add(x, y)
+  return z
+extern Nat.add(tobj borrowed, tobj borrowed) : tobj
+  := all: lean_nat_add
+```
+
+Here `tobj` renders the canonical impure `tobject` expression. The call is
+exactly `.fap` on the two parameter `.fvar` arguments. The external has one
+standard entry, with backend name `all` and symbol `lean_nat_add`.
+There are no literal bindings, increments,
+decrements or additional body instructions. Borrowing was inferred by the
+compiler from the displayed ordinary source; no annotation or body rewrite
+was introduced to obtain this shape.
+:::
+:::proof "nat-add-capture-shape"
+The signature, borrow/attribute and complete-body equations are checked by
+constructor reduction. The binder inequalities are checked by decision.
+These are structural facts about the retained artifact, not source evaluation,
+production backend acceptance or correctness of the external implementation.
+:::
+
+The body fits the three proposed
+{bpref "nat-fragment-source-rules"}[Nat syntax rules]: start with the two
+parameters, apply the addition-let rule once, then return the fresh result.
+The literal rule is used zero times. The closure also has the proposed two
+declarations. This is a mathematical inspection of the rules; their formal
+checker and semantic soundness remain open. In particular, canonical type
+expressions do not themselves prove the production classifier or
+`WasmSupported` equations.
+
+:::theorem "nat-add-capture-entry-staging" (parent := "execution") (owner := "w6") (uses := "nat-add-capture, named-source-entry, executable_step_function") (lean := "FirBlueprint.Targets.natAddNamedEntryStep, FirBlueprint.Targets.natAddCapturedCallStage") (autoDeps := false)
+For any source external implementation, runtime and two semantic argument
+values, named invocation of $`e_+` enters its retained body in one internal
+step, binding those values to $`x,y`. The entire runtime is unchanged and
+there is no apply or cache frame. From that body state, one further step saves
+the let/return continuation in a bind frame and invokes `Nat.add` on exactly
+the two supplied values. This second step stages a call; it has not invoked
+the external handler or established that either value denotes a natural.
+:::
+:::proof "nat-add-capture-entry-staging" (uses := "nat-add-capture-shape, nat-add-source-staging")
+Reduce the actual declaration lookup and exactly saturated two-parameter
+entry. Then apply the checked staging lemma to the actual call and reduce
+the two environment lookups using the retained binder inequalities.
+:::
+
+The {bpref "nat-add-realization"}[checked validation-handler theorem] already
+proves availability and the full sum response on decoded Nat inputs. It must
+still be composed with request preparation, external resumption, result
+binding and return for this capture. The older
+{bpref "nat-add-literal-prefix"}[two-literal producer] establishes a different
+prefix; it is not the all-input proof for this parameterized function.
+
+:::table +header
+*
+  * Boundary
+  * Checked here or available
+  * Remaining obligation
+*
+  * Source
+  * Exact two-declaration capture, canonical expressions, borrowed flags, binder inequalities and entry/staging equations; the existing Nat handler contract.
+  * {bpref "nat-add-capture-totality"}[Compose all source phases] and preserve freshness and the returned sum for arbitrary decoded inputs. Source-to-LCNF semantic correspondence remains separate.
+*
+  * Backend
+  * The captured syntax matches the proposed grammar and uses canonical `tobject` expressions.
+  * Prove hygiene, production classification/support, lowering, symbolic validation, adaptation and resolution equations; construct the actual export package and ABI. Grammar inspection proves none of those equations.
+*
+  * Invocation
+  * Exactly two arguments enter without an extra apply/cache continuation. The proposed source domain uses `NatArgument` and allocation freshness.
+  * {bpref "compiler-entry-construction"}[Construct] encoded parameters, the full concrete runtime/heap relation and actual generated local layout from independently specified input data.
+*
+  * Implementation
+  * The actual validation dispatcher satisfies the source Nat-add contract on its input domain.
+  * {bpref "nat-runtime-implementation"}[Prove the installed concrete host laws], including result encoding, allocation and failure-channel behavior. Resolution alone is not an arithmetic theorem; resident Wasm linking is a further boundary.
+*
+  * Resources
+  * This captured body has no increment, decrement or closure-allocation instruction.
+  * {bpref "compiler-resource-adequacy"}[Derive finite target capacity conditions]. For already represented inputs, connect the result-cost candidate `naturalAllocationBytes(a+b)` to the actual execution consumer; account separately for input construction if supplied by the theorem.
+:::
+
+For this RC-free source body, two parameter values may alias the same live
+natural cell. `NatArgument` also permits a live ordinary natural cell whose
+reference count is zero: decoding and the borrowed addition do not decrement
+it. No positive-count restriction is needed merely to read these inputs in
+the source machine. Such source states need not have a valid concrete
+representation. This is a diagnostic about source decoding and execution,
+not permission to pass malformed heaps in the public invocation domain.
+The concrete invocation must independently establish coherent
+ownership, reference counts, persistence and natural-cell layout through
+{name Fir.Wasm.Concrete.LiveHeapRel}`LiveHeapRel` and the full runtime relation.
+The source literal and Nat-handler result tagging bound
+{name Fir.LeanIR.Impure.maxTaggedPayload}`maxTaggedPayload` is $`2^{63}-1`,
+whereas the concrete immediate bound
+{name Fir.Wasm.Concrete.maxImmediatePayload}`maxImmediatePayload` is $`2^{31}-1`.
+`NatArgument` itself accepts arbitrary `UInt64` tagged payloads; target
+representation of a larger tag requires a proved promoted-tag relation and
+capacity. Source allocation
+count alone is therefore not a physical memory bound. The concrete cost
+{name Fir.Wasm.Concrete.naturalAllocationBytes}`naturalAllocationBytes`
+distinguishes immediate, promoted-tag and heap-natural results. The checked
+{name Fir.Wasm.Concrete.MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget}`allocateNatural_eq_ok_of_budget`
+derives successful local allocation and a residual budget. Connecting that
+fact to this complete captured execution remains open. The
+{bpref "nat-add-export-instance"}[whole-export result] remains open on a
+reviewed, representable and capacity-bounded domain. The definition and domain
+of `P_success` are unchanged.
 
 ## Further selected programs
 

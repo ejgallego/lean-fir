@@ -270,27 +270,36 @@ Internal nullary calls still need their ordinary cache/persistence proofs.
 
 ### The first arithmetic endpoint
 
-Let $`p_+` denote the forthcoming actual capture of a two-argument Nat addition
-function, with selected entry $`e_+`. The capture must be inspected before these
-rough statements acquire Lean signatures. It may require extending the small
-{bpref "nat-fragment-source-rules"}[proposed fragment]; no captured instruction
-may be removed to make a proof fit.
+The {bpref "nat-add-capture"}[actual capture] fixes $`p_+` and its selected
+two-argument entry $`e_+`. Its
+{bpref "nat-add-capture-shape"}[checked shape] is one binary `Nat.add` let
+followed by return, with borrowed parameters in both declarations and no RC
+instructions. It fits the {bpref "nat-fragment-source-rules"}[proposed
+fragment] with no literal lets. The
+{ref "nat-add-capture-walkthrough"}[capture walkthrough] separates these
+structural facts from the open semantic, backend and invocation obligations.
 
-:::theorem "nat-add-capture-totality" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "nat-fragment-source-rules, nat-fragment-entry-meaning, named-source-entry, executable_evaluation, nat-add-contract")
-For the actual selected Nat-add capture, once its body is verified to satisfy
-the stated Nat rules, every pair of source values denoting naturals $`a,b` in
-a source runtime satisfying the stated freshness conditions has a finite
-successful named execution using the actual validation external implementation.
+:::theorem "nat-add-capture-totality" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "nat-add-capture, nat-fragment-entry-meaning, named-source-entry, executable_evaluation, nat-add-contract")
+For the fixed captured program $`p_+` and entry $`e_+`, every pair of source
+values denoting naturals $`a,b` in a source runtime satisfying the reviewed
+Nat-entry and freshness conditions has a finite successful named execution
+using the actual validation external implementation.
 Its returned value denotes $`a+b` in the final runtime, with the heap, world and
 trace effects prescribed by the
 actual source machine and Nat handler. This is a source theorem, before any
 finite target-memory restriction; no source-success hypothesis is assumed.
+Its precise valid-entry domain and Lean statement remain open. A diagnostic
+source state accepted by the decoder alone is not thereby a permitted public
+invocation or a valid concrete entry.
 :::
-:::proof "nat-add-capture-totality" (uses := "nat-add-source-staging, nat-add-realization")
-Inspect the full capture, enter its actual body, establish the handler domain
-from the supplied natural values, and follow request, response, binding and
-return. Prove preservation for any additional captured instructions. The
-handler theorem establishes availability on the Nat domain as well as the sum.
+:::proof "nat-add-capture-totality" (uses := "nat-add-capture-shape, nat-add-capture-entry-staging, nat-add-realization")
+Use the checked named-entry and staging equations, establish the handler
+domain from the supplied natural values, then prove request preparation,
+response, binding and return for these actual declarations. Preserve source
+freshness and operand denotations through any result allocation. The borrowed
+operands may alias; this body has no decrement requiring ownership consumption.
+The handler theorem establishes availability on the Nat domain as well as the
+sum, but its composition into this whole source execution remains open.
 :::
 
 :::theorem "nat-runtime-implementation" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "nat-add-contract, entry-frame-bundle, concrete-runtime-relation, physical-value-relation")
@@ -309,14 +318,15 @@ bounds and installed implementation throughout. This is a host-model theorem;
 resident Wasm helper linking remains a separate boundary.
 :::
 
-:::theorem "nat-add-export-instance" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, compiler-invocation-domain, concrete-export-termination, return-post")
+:::theorem "nat-add-export-instance" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "nat-add-capture, nat-fragment-backend-profile, compiler-invocation-domain, concrete-export-termination, return-post")
 Compile the actual selected Nat-add capture once and fix its resulting module,
 export and ABI. For every pair of naturals $`a,b` and every invocation satisfying
 the reviewed representation and explicit resource conditions, calling that
 export terminates with a representation of $`a+b` and the specified final-runtime
 relation. Exhibit a concrete permitted invocation. No source-success,
 compiler-admission or future-readiness premise remains in this instance theorem.
-Its capture, exact input bounds and formal statement are still open.
+The capture is fixed; successful compilation, exact input bounds and the
+formal statement are still open.
 :::
 :::proof "nat-add-export-instance" (uses := "nat-add-capture-totality, nat-runtime-implementation, compilation-evidence-soundness, compiler-entry-construction, compiler-resource-adequacy, compiler-named-entry-bridge, nat-add-site")
 Establish the actual compilation equations and construct an independent
@@ -538,6 +548,13 @@ that the backend cannot support those forms. If the actual compiler capture
 contains one, extend and justify its rule explicitly or choose a different
 capture; do not edit the captured body to fit this grammar.
 
+The {bpref "nat-add-capture-shape"}[actual binary Nat-add capture] has precisely
+the two declarations and one addition-let/return body described here. Both
+entry parameters and both external parameters are compiler-inferred borrowed
+parameters; there are no RC instructions to extend this grammar for. Matching
+this syntax does not establish the open source judgment's soundness or any
+production backend check.
+
 Let $`\Gamma` be the finite set of in-scope binder names, all assigned semantic
 type $`\mathbb N`. Parameter names are distinct. Every let introduces a name
 fresh in $`\Gamma`, so the following rules use the same name-based binding
@@ -598,7 +615,13 @@ cell, and advancing the cursor preserves freshness.
 This is a source-domain condition only. `NatArgument` accepts every tagged
 payload understood by the source decoder; it does not itself certify valid
 physical tagging, reference-count capacity, target addresses or available
-memory. The invocation adapter must construct the concrete runtime relation,
+memory. For example, source decoding accepts a live ordinary natural cell with
+reference count zero. Reading it in this borrowed, RC-free body does not
+consume that count, but the cell need not satisfy the concrete heap relation.
+This diagnostic separates decoder acceptance from valid public entry; it
+does not enlarge the intended invocation domain to malformed heaps. Aliased
+source operands likewise still require coherent concrete representation.
+The invocation adapter must construct the concrete runtime relation,
 ABI entry and resource facts separately, including any representation bounds.
 For source entry, two values are bound to the two distinct parameter names.
 The return theorem must quantify over an explicitly reviewed input domain;
@@ -630,8 +653,9 @@ structural checker constructs the source derivation, prove these rules preserve
 the source realization through the actual phases, and derive the required
 compiler readiness using the independently checked backend profile. Exact
 allocation costs and installed-handler refinement remain their own obligations.
-No checker, preservation theorem or actual captured Nat-add instance is claimed
-complete by this mathematical specification.
+No checker, preservation theorem, all-input source evaluation or compiled
+Nat-add export theorem is claimed complete by this mathematical specification.
+The separate capture/shape and entry/staging equations are now checked.
 
 ## Which assumptions belong in the result?
 %%%
