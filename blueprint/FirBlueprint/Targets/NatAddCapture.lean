@@ -30,6 +30,9 @@ run_cmd do
   liftTermElabM <| Fir.Compiler.Lcnf.Reify.defineDeclEquations
     `FirBlueprint.Targets.natAddProgram ``Nat.add
     `FirBlueprint.Targets.natAddExternalDeclaration
+  -- The generated definition's source is this capture invocation. Register
+  -- its actual syntax range for Blueprint's source publication/navigation.
+  addDeclarationRangesFromSyntax `FirBlueprint.Targets.natAddProgram (← getRef)
 
 /-- Proof-only projections retain the generated binders. They are
 noncomputable for the existing retained-projection codegen issue, as in the
