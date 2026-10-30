@@ -257,7 +257,7 @@ the terminal return value at the selected export ABI. The open
 {bpref "source-invariant-rooted-return"}[rooted-return connection] must preserve
 that ABI, exact source observation and actual executable export conclusion.
 No new standard-only trust claim is made for the invariant-route endpoints here;
-the {ref "proof-trust"}[compiled endpoint audit] remains separate.
+the compiled endpoint audit remains separate.
 
 Finally, the current {bpref "admission-closure"}[draft admission theorem]
 asks for a uniform law from external conformance and finite-runtime safety; it
