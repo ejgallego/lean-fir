@@ -37,9 +37,10 @@ evaluation asks whether the graph can explain the argument and its holes.
 
 ## 1. Make the selected argument recoverable
 
-State the guarantee and its status before following
-{bpref "validated-return"}[] to its intended conclusion,
-retained execution assumptions, unfinished specification and admission proof.
+Start with {bpref "compiler-return-preservation"}[the intended public theorem]
+and its open status. Compare {bpref "validated-return"}[] with that goal,
+including its conclusion, retained execution assumptions, unfinished
+specification and admission proof.
 The {ref "w6-invariant-design"}[invariant questions] are motivated by the
 guarded step proof, rather than introduced as an unexplained list of predicates.
 The formal slice already exposes {bpref "external-spec"}[] and
@@ -258,23 +259,38 @@ admission target or upgrade any program instance.
 
 ## From program instances to general correctness
 
-1. Fix {bpref "successful-export-property"}[]: the source runtime/value,
-   observation and selected export ABI agree at instance and general levels.
-2. Prove {bpref "stored-export-instance"}[] independently for every admitted
-   input of the captured stored-compression program. Checked static equations
-   and genuine concrete semantic blocks guide its admission/invariant proof.
-   This whole-export instance remains open.
-3. Generalize the argument at {bpref "validated-return"}[], constructing the
-   compiler-owned admission facts for supported programs. The same concrete
-   instance can then be a corollary by specialization and premise discharge.
+1. Keep {bpref "compiler-input-acceptance"}[compilation success] and
+   {bpref "compiler-return-preservation"}[return preservation] as separate
+   goals. The current `P_success` defines a body-level property; its completed
+   definition is not proof of either public theorem.
+2. Inspect the actual Nat-add capture, then prove its
+   {bpref "nat-add-capture-totality"}[all-input source result] and
+   {bpref "nat-add-export-instance"}[generated export result]. Construct the
+   {bpref "compiler-entry-construction"}[entry frame] from explicit data and
+   separately proved {bpref "nat-runtime-implementation"}[implementation laws];
+   derive usable
+   {bpref "compiler-resource-adequacy"}[resource conditions].
+3. Use {bpref "compiler-named-entry-bridge"}[exactly saturated positive-arity
+   entry] for the first named-call theorem. The
+   {bpref "nullary-entry-compatibility"}[nullary policy] is an independent
+   boundary: the literal example already distinguishes source cache publication
+   from a body-only export. Preserve its existing theorem and diagnostics.
+4. Extend the fragment only as actual examples require, working toward
+   {bpref "stored-export-instance"}[stored compression]. Generalize the
+   constructed static and semantic proofs. A completed general theorem may
+   then replace an instance's independent proof by specialization, preserving
+   that instance's input domain and conclusion.
 
-The future specialization route is a plan, with prose links; it is not a
-current proof dependency of the independent instance. Closed computational
-premises may reduce with {tactic}`cbv`; external behavior, entry refinement and finite
-resources remain reviewed semantic/execution conditions. The source roundtrip
-and stronger initializer theorems retain their distinct claims. A compiled
-roundtrip further needs the source/capture, ByteArray, resident and released-byte
-bridges in the {ref "retained-example-boundary"}[concrete account].
+The existing {bpref "validated-return"}[draft assembly] is one conditional
+route with unfinished external specification and admission dependencies. It
+must be compared with the public theorem's scope rather than treated as its
+completed formal statement. The {ref "public-theorem-obligations"}[interface
+review] records the input-domain and resource-quantification differences.
+Closed equations may reduce with {tactic}`cbv`; semantic preservation and
+implementation/resource contracts still require their own proofs. A compiled
+compression roundtrip further needs the source/capture, ByteArray, resident
+and released-byte bridges in the {ref "retained-example-boundary"}[concrete
+account].
 
 ## Nat call from semantics to admission
 

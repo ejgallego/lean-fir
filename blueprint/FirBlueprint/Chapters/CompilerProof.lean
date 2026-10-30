@@ -38,7 +38,8 @@ would establish compiler correctness for that program on every allowed input,
 while revealing which operation and preservation lemmas the general theorem
 will need.
 
-The selected application is stored compression. The Lean function
+The larger application is stored compression; the next complete experiment is
+the smaller {bpref "nat-add-export-instance"}[Nat-add export]. The Lean function
 `Zip.Wasm.compressStored : ByteArray → ByteArray` produces DEFLATE stored
 blocks using `Zip.Spec.DeflateStoredCorrect.deflateStoredPure`. There is already
 a source roundtrip theorem: if $`\beta` is an arbitrary byte array and $`N`
@@ -78,18 +79,16 @@ through nested heap misses. The existing source-invariant route is another candi
 {ref "admission-assumption-audit"}[assumption audit] separates its available
 finite-prefix machinery from the still-open exact-return connection.
 
-The same obligations appear in the intended general theorem,
-
-$$`\forall p,\quad H(p)\Longrightarrow \FirSuccess{p}.`
-
-Here $`H(p)` records supported-export and static compilation, adaptation and
-host-resolution evidence. The external, resource and entry contracts continue
-to define the allowed invocations in $`P_{\mathrm{success}}`. The general proof
-must derive compiler-owned admission and preserve the representation and heap
-facts internally. {bpref "successful-export-from-admission"}[] gives the
-existing conditional repackaging for an explicit specification;
-{bpref "validated-return"}[] is checked local assembly specialized to the
-draft external specification, while {bpref "external-spec"}[] and
+These obligations motivate the {bpref "compiler-return-preservation"}[general
+return-preservation theorem]. Its input contract must include independently
+specified source validity and backend support, as well as the reviewed
+invocation domain. Static package assembly alone does not justify those
+semantic input conditions or imply the existing broader body property.
+The general proof must derive compiler admission and maintain the representation
+and heap facts internally. {bpref "successful-export-from-admission"}[] gives
+the checked conditional repackaging for an explicit external specification;
+{bpref "validated-return"}[] is a local assembly specialized to the draft
+external specification, while {bpref "external-spec"}[] and
 {bpref "admission-closure"}[] remain unfinished.
 
 The independent instance proof can guide those general constructions. When the
@@ -121,6 +120,216 @@ identifies the final-LCNF object used by FIR. These are source and capture
 references; no fresh external build, transitive-axiom audit or Blueprint
 association of the lean-zip theorem is claimed here.
 
+## From public inputs to the current proof interface
+%%%
+tag := "public-theorem-obligations"
+htmlSplit := .never
+%%%
+
+The {bpref "compiler-return-preservation"}[intended public theorem] begins with
+a program and meaningful input data. The existing
+{name FirBlueprint.Contracts.P_success}`P_success` instead fixes a supported
+compiled export and quantifies over a substantial entry frame. We must construct
+the static package and state-specific frame facts, prove the installed
+implementation laws separately, and account for the difference between a named
+source invocation and execution starting at its body. Naming these obligations
+does not discharge them.
+
+### Keep the input domain independent of the proof
+
+:::definition "compiler-invocation-domain" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "semantic-value-at-abi, concrete-state-relation, named-source-entry")
+Specify allowed calls using the selected entry's semantic signature, argument
+count, representation of the current arguments and heap, current ownership and
+cache facts, and an explicit entry policy. For the first named-call theorem,
+the selected code entry has positive arity and the argument list has exactly
+that length. Target parameter words and source arguments denote the same data.
+The domain contains no source evaluation, compiler admission, implementation
+correctness law or certificate of future readiness. Resource bounds and
+primitive-implementation laws are stated separately. Its precise Lean
+formulation and comparison with the existing entry frame remain open.
+:::
+
+This definition separates the invocation's data from facts proved once about
+the runtime implementation. The existing
+{bpref "entry-frame-bundle"}[entry frame] combines both. We can use that frame
+without redefining it, provided we explain where every field comes from.
+
+:::theorem "compiler-entry-construction" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "compiler-invocation-domain, generated-declaration-row, lcnf-entry-condition")
+From the reviewed invocation data and actual generated parameter/local row,
+construct the source body environment, encoded target arguments and the
+state-specific components of `LCNFEntryCondition`. Prove the required arity,
+representation, ownership, cache and closure alignment. Combine these facts
+with separately justified installed primitive laws and initial budget facts
+to obtain the existing frame. No unexplained frame or compiler-admission
+certificate may remain as an additional input to the application theorem.
+:::
+:::proof "compiler-entry-construction"
+Enumerate the fields of the current frame. Classify each as an input-state
+fact, a static consequence of compilation, or an implementation theorem.
+Construct the first two classes from actual inputs and generated code; cite
+proved implementation laws for the third. Compare both directions of the
+proposed input-domain relation where possible and record rejected cases.
+:::
+
+A Nat-specific domain may be narrower than the entries quantified by
+`P_success`. Establishing return preservation for that domain must therefore
+have its own scoped statement. The formal definition of `P_success` and its
+current conditional theorem remain unchanged. The same domain comparison is
+required before applying the existing
+{bpref "source-invariant-rooted-return"}[body-return proof plan]; it is not
+automatically a theorem about a newly narrowed domain.
+
+### Prove acceptance separately from preservation
+
+Write $`\mathcal C_B(p,e)` for the actual lowering/adaptation pipeline and
+selected export construction, including the fixed primitive-resolution policy.
+This is schematic notation for those existing equations, not a new compiler.
+For fixed signatures $`\Sigma` and backend profile $`B`, abbreviate the proposed
+source and support judgments by $`V_\Sigma(p)` and $`S_B(p,\Sigma)`.
+
+:::theorem "compiler-input-acceptance" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "compilation-source-contract, compilation-backend-domain, supported-export-package")
+For every program in the reviewed source-valid and backend-supported domain,
+and each selected entry allowed by the export policy, prove that the actual
+pipeline succeeds and supplies its generated export package:
+$$`V_\Sigma(p)\land S_B(p,\Sigma)
+\quad\Longrightarrow\quad
+\exists M,\hat e,A,\quad
+\mathcal C_B(p,e)=\operatorname{ok}(M,\hat e,A).`
+The fixed backend policy must include availability and signatures of the
+primitive imports it supports. The output module and ABI are obtained from
+this pipeline, before choosing invocation arguments. No semantic preservation
+or runtime-implementation correctness follows just from this equation.
+:::
+:::proof "compiler-input-acceptance"
+First establish the concrete lowering, validation, adaptation and resolution
+equations for the selected capture. Only then generalize to the specified
+fragment. Use the existing source-check implications without treating
+`WasmSupported` as a proof that all subsequent stages succeed.
+:::
+
+### Turn resource assumptions into usable conditions
+
+:::theorem "compiler-resource-adequacy" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "compiler-invocation-domain, finite-runtime, address-space")
+For a nominated fragment, define an explicit resource condition from its input
+sizes, current heap/ownership and available target capacity, then prove it
+bounds the actual operations on executions from those inputs. Account for
+allocation bytes, finite reference-count headroom and any closure capacity
+used by the fragment. Derive the resource obligations needed by its exact
+return proof without assuming that all future target steps are safe. The
+bound, its scope and its connection to the current consumer remain open.
+:::
+:::proof "compiler-resource-adequacy"
+Calculate costs for the actual captured code and installed primitive behavior.
+Preserve the remaining-budget relation along the source invariant. The current
+resource interfaces quantify over guarded compiler focuses; a bound for one
+entry's reachable states does not establish that stronger uniform law. Prove
+the required uniform statement or review an execution-scoped consumer before
+claiming that the bound discharges its premises. Do not put readiness or the
+whole return theorem inside the resource condition.
+:::
+
+The existing execution contracts remain useful conditional interfaces. This
+new obligation asks for a justified way to obtain the needed resource facts
+for a concrete workload. In particular, two arbitrary mathematical naturals
+need not fit one fixed finite Wasm memory; the Nat example must state its
+representation and capacity bounds and exhibit inputs satisfying them.
+
+### Connect the named call to the body without losing state
+
+:::theorem "compiler-named-entry-bridge" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "compiler-invocation-domain, named-source-entry, lcnf-entry-condition, return-post, concrete-export-termination")
+For an exactly saturated positive-arity code entry in the actual compiled
+program, connect the named source invocation to its correctly bound body
+state. Transport a body-level return theorem on the same input domain to the
+selected Wasm export, preserving the full final-runtime relation and the
+export-selected ABI. Prove the declaration lookup, parameter binding and
+absence of an extra cache/apply continuation at this entry boundary.
+:::
+:::proof "compiler-named-entry-bridge"
+Use the actual named-call arity rules and generated parameter layout. The
+{bpref "uint64-identity-named-source-return"}[identity entry proof] is a checked
+example of this route, not a proof for every body. Keep all source runtime
+fields in the bridge; agreement of the projected observation alone is weaker.
+:::
+
+:::definition "nullary-entry-compatibility" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "nullary_cache_semantics, named-source-entry, return-post")
+Specify a source/target public entry policy for nullary calls that agrees on
+cache lookup, result publication and persistence. A body-only export need not
+implement the named source call's cache protocol. Extending the public theorem
+to these entries requires a matching implementation and a full-runtime
+refinement proof, or a separately reviewed change of observation contract.
+No such extension or contract change is selected here.
+:::
+
+The {bpref "literal42-named-runtime-incompatibility"}[literal counterexample]
+already rules out silently identifying these two entry protocols under the
+current full-runtime relation. Its
+{bpref "literal42-named-observation-diagnostic"}[equal projected observations]
+do not repair that mismatch. The first named-call domain therefore excludes
+nullary public entries while retaining the existing literal body theorem.
+Internal nullary calls still need their ordinary cache/persistence proofs.
+
+### The first arithmetic endpoint
+
+Let $`p_+` denote the forthcoming actual capture of a two-argument Nat addition
+function, with selected entry $`e_+`. The capture must be inspected before these
+rough statements acquire Lean signatures. It may require extending the small
+{bpref "nat-fragment-source-rules"}[proposed fragment]; no captured instruction
+may be removed to make a proof fit.
+
+:::theorem "nat-add-capture-totality" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "nat-fragment-source-rules, nat-fragment-entry-meaning, named-source-entry, executable_evaluation, nat-add-contract")
+For the actual selected Nat-add capture, once its body is verified to satisfy
+the stated Nat rules, every pair of source values denoting naturals $`a,b` in
+a source runtime satisfying the stated freshness conditions has a finite
+successful named execution using the actual validation external implementation.
+Its returned value denotes $`a+b` in the final runtime, with the heap, world and
+trace effects prescribed by the
+actual source machine and Nat handler. This is a source theorem, before any
+finite target-memory restriction; no source-success hypothesis is assumed.
+:::
+:::proof "nat-add-capture-totality" (uses := "nat-add-source-staging, nat-add-realization")
+Inspect the full capture, enter its actual body, establish the handler domain
+from the supplied natural values, and follow request, response, binding and
+return. Prove preservation for any additional captured instructions. The
+handler theorem establishes availability on the Nat domain as well as the sum.
+:::
+
+:::theorem "nat-runtime-implementation" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "nat-add-contract, entry-frame-bundle, concrete-runtime-relation, physical-value-relation")
+For the actual primitive implementations installed by the Nat example's
+resolved host environment, prove the implementation laws required by its
+return proof. In particular, relate the physical Nat result, allocation and
+failure channel to the source arithmetic contract on represented inputs.
+Source handler conformance alone is insufficient. If the chosen entry frame
+requires additional integer or scalar handler laws, discharge those fields
+as well or review a narrower consumer; do not assume them silently.
+:::
+:::proof "nat-runtime-implementation" (uses := "nat-add-realization")
+Use the checked source Nat contract and inspect the actual resolved concrete
+handler and its encoding/allocation behavior. Match the same representation
+bounds and installed implementation throughout. This is a host-model theorem;
+resident Wasm helper linking remains a separate boundary.
+:::
+
+:::theorem "nat-add-export-instance" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, compiler-invocation-domain, concrete-export-termination, return-post")
+Compile the actual selected Nat-add capture once and fix its resulting module,
+export and ABI. For every pair of naturals $`a,b` and every invocation satisfying
+the reviewed representation and explicit resource conditions, calling that
+export terminates with a representation of $`a+b` and the specified final-runtime
+relation. Exhibit a concrete permitted invocation. No source-success,
+compiler-admission or future-readiness premise remains in this instance theorem.
+Its capture, exact input bounds and formal statement are still open.
+:::
+:::proof "nat-add-export-instance" (uses := "nat-add-capture-totality, nat-runtime-implementation, compilation-evidence-soundness, compiler-entry-construction, compiler-resource-adequacy, compiler-named-entry-bridge, nat-add-site")
+Establish the actual compilation equations and construct an independent
+fixed-program execution proof using the listed obligations. Prove the installed
+primitive laws and combine the execution proof with source totality. Later the
+same statement may follow from
+{bpref "compiler-return-preservation"}[general preservation] and
+{bpref "compiler-input-acceptance"}[general acceptance]; those future
+specializations are prose links, not prerequisites of the first instance.
+Compare the typed input domain explicitly with `P_success` rather than claiming
+the broader property as a consequence of a narrower Nat theorem.
+:::
+
 ## Compilation inputs and the first complete experiment
 %%%
 tag := "compilation-input-plan"
@@ -131,7 +340,8 @@ The backend needs a precise account of the programs it accepts before we choose
 an invariant for their executions. Three existing notions answer different
 questions. {name Fir.LeanIR.CheckedImpureProgram}`CheckedImpureProgram` records
 unique declaration names and impure hygiene. {bpref "wasm-support-check"}[Wasm
-support] additionally checks operation support, closure flow and reuse capacity.
+support] checks declaration hygiene, operation support, closure flow and reuse
+capacity; it does not establish unique top-level declaration names.
 Successful {name Fir.Wasm.lowerSupported}`lowerSupported` is an equation about
 an actual compiler result. It runs declaration validation and lowering; the
 production supported-export constructor still asks separately for closure-flow
@@ -221,8 +431,8 @@ inference algorithm for erased LCNF.
    compression. The existing literal-prefix theorem is a reusable ingredient;
    it is not evidence that the chosen capture has that literal prefix.
 
-The first deliverable is milestones 1–2: the contract sketch and check map,
-including the theorem statements they would support. Compilation *success*
+Milestones 1–2 now have their {ref "nat-input-rules"}[mathematical specification]
+and check map; their Lean checker and soundness proof remain open. Compilation *success*
 from an admissible input is a separate totality theorem; semantic preservation
 conditional on an actual successful compilation is another. We should state
 both goals explicitly and initially prove the latter for the selected capture,

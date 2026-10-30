@@ -212,6 +212,9 @@ specification and its implementation. It quantifies the external, finite-runtime
 address-space and cache conditions, all entry data satisfying
 {bpref "lcnf-entry-condition"}[], and every successful source evaluation.
 It has no dependency on the draft `FirBlueprint.Targets.externalSpec`.
+A complete status on this definition means that the property has been defined;
+it does not prove it for a program or close the
+{bpref "compiler-return-preservation"}[intended public theorem].
 
 :::
 
@@ -412,17 +415,18 @@ caller-supplied entry certificate would hide the missing proof.
 Specify source validity for the selected impure LCNF fragment using explicit
 semantic signatures and finite typing/provenance evidence. The judgment must
 cover the structural and operation-use facts needed to initialize and preserve
-source meaning. ABI carriers alone are insufficient. The concrete rules and
-soundness theorem remain open; neither global admission nor future readiness
-may appear as an evidence field.
+source meaning. ABI carriers alone are insufficient. The first Nat rules have
+a mathematical specification; their formalization and soundness theorem remain
+open. Neither global admission nor future readiness may appear as an evidence
+field.
 :::
 
 :::definition "compilation-backend-domain" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "wasm-support-check, abi-kinds-and-carriers")
 Specify the backend's supported subset separately from source validity and
 invocation conditions. Explain the supported operations, representation/calling
-rules, closure and reuse restrictions, and primitive interface for a fixed
-backend configuration. Relate each clause to the current checks or identify it
-as missing. This proposed domain neither promises compilation success nor
+rules, target index/size limits, closure and reuse restrictions, and primitive
+interface for a fixed backend configuration. Relate each clause to the current
+checks or identify it as missing. This proposed domain neither promises compilation success nor
 assumes implementation correctness or unbounded run-time resources.
 :::
 

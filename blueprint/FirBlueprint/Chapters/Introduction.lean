@@ -44,8 +44,10 @@ same value and preserves the observable external effects. The initial
 arguments and memory must represent the source data, and the operations and
 resources used by the run must meet their contracts. The export's result
 encoding is fixed before execution. This claim does not assert that the source
-terminates on every input. We state its precise conditions in
-{ref "w6-notation"}[the correctness property].
+terminates on every input. The {bpref "compiler-return-preservation"}[intended
+public theorem] below makes its assumptions explicit; the
+{bpref "successful-export-property"}[current formal property] describes the
+existing body-level endpoint.
 
 A *capture* records the declarations and code at this LCNF boundary. The
 source machine executes that {bpref "lcnf_program_strata"}[captured program].
@@ -59,6 +61,117 @@ are available; the complete proof for the selected compression export remains
 open. These cases expose invariants that a general compiler proof must
 establish for every supported compilation, allowing the selected-program
 guarantees to follow by specialization.
+
+The {ref "source-machine"}[source specification] defines the machine, and
+{ref "source-execution"}[effects and observations] describe its public
+behavior. We then introduce {ref "target-refinement"}[the target and its
+relation to the source], follow
+{ref "concrete-literal-walkthrough"}[a literal through a concrete Wasm export],
+and assemble {ref "compiler-proof"}[the selected-program and general arguments].
+A different compiler can connect at the same LCNF boundary by proving the
+required syntax, runtime, ownership and operation contracts; changes to those
+contracts may require new backend proofs. The
+{ref "source-disposition-inventory"}[definition and evidence map] identifies
+the operative interfaces, research proposals and historical accounts.
+
+# Which programs and which correctness claim?
+%%%
+tag := "paper-program-scope"
+%%%
+
+## The intended theorem
+%%%
+tag := "main-compiler-theorem"
+htmlSplit := .never
+%%%
+
+Fix a program $`p` in final impure LCNF and one of its code entries $`e`.
+Let $`\Sigma` give the semantic signatures of its operations, and let $`B`
+fix the backend configuration and primitive interface. Compilation produces
+an actual Wasm module $`M`, selected export $`\hat e` and result ABI $`A`.
+These are fixed before an invocation's arguments are chosen.
+
+The intended theorem has four kinds of assumptions:
+
+:::table +header
+*
+  * Condition
+  * Meaning
+*
+  * {bpref "compilation-source-contract"}[Source validity]
+  * Names, scope, semantic types and the ownership discipline required by the fragment.
+*
+  * {bpref "compilation-backend-domain"}[Backend support]
+  * Supported operations, representations, calling conventions and static target limits for $`B`.
+*
+  * {bpref "compiler-invocation-domain"}[Valid invocation]
+  * Semantically typed arguments and current source/target states representing the same input data, with the reviewed entry and cache policy.
+*
+  * Runtime and resources
+  * Independently specified primitive behavior, correctness of the installed implementations, and an explicit resource condition for the run.
+:::
+
+:::theorem "compiler-return-preservation" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "compilation-source-contract, compilation-backend-domain, compiler-invocation-domain, named-source-entry, concrete-export-termination, return-post")
+For every source-valid, backend-supported program and its actual successful
+compilation, every permitted invocation that returns in the source machine
+also returns through the generated Wasm export. Its result represents the
+source value at the export's fixed ABI, and its final runtime satisfies the
+same return postcondition, including world and ordered external effects.
+Primitive-implementation and resource contracts remain explicit assumptions.
+
+The first proposed named-call domain uses exactly saturated code entries with
+at least one parameter. It excludes nullary top-level calls until their cache
+behavior has a compatible export interface. This restriction concerns the
+public call boundary; it does not exclude internal nullary calls from every
+program. The formal input domain and theorem remain to be completed.
+:::
+:::proof "compiler-return-preservation" (uses := "compilation-evidence-soundness, compiler-entry-construction, compiler-resource-adequacy, compiler-named-entry-bridge, source-invariant-entry, source-invariant-preservation, source-invariant-readiness")
+Construct the actual compilation package and entry relation, establish a
+current-state invariant, and prove its preservation and local readiness.
+Connect the resulting body simulation to executable return at the same input
+domain, then use the named-entry bridge. Compiler admission is derived in this
+argument. No caller supplies an invariant-preservation law or future execution.
+The existing broader body property is usable only after checking that its
+input quantification matches; a theorem for typed entries alone does not prove it.
+:::
+
+Write $`s_0` and $`t_0` for the complete source and target invocation data,
+including arguments and initial runtime/store. Under the preceding conditions,
+the conclusion is
+
+$$`s_0\Downarrow_{p,e}(v,s_f)
+\quad\Longrightarrow\quad
+\exists w,t_f,\quad
+ t_0\Downarrow_{M,\hat e}(w,t_f)\ \land\
+ R_A\bigl((v,s_f),(w,t_f)\bigr).`
+
+Here $`\Downarrow` denotes a finite successful execution. The relation
+$`R_A` requires a represented result and related final runtimes under one
+witness, with a clear target failure channel. It preserves the observable
+world and relates the ordered external traces; it does not require identical
+physical heaps. The target assertion means actual
+{bpref "concrete-export-termination"}[executable export termination].
+
+Compilation success is a separate goal: the
+{bpref "compiler-input-acceptance"}[acceptance theorem] must show that valid,
+supported inputs produce a compiled package. Neither a support check nor a
+preservation theorem conditional on compilation proves that goal by itself.
+For the first {bpref "nat-add-export-instance"}[Nat-add example], we also plan
+to prove source termination. Its final theorem can then promise the encoded
+sum for every permitted pair of naturals, without a successful-source-run
+hypothesis. The allowed inputs must include a proved nonempty class.
+
+The current {bpref "successful-export-property"}[] is a defined proposition,
+not a proof of this public theorem. Its
+{bpref "successful-export-from-admission"}[checked conditional theorem] assumes
+uniform compiler admission. The {ref "public-theorem-obligations"}[proof-obligation
+account] explains the entry, resources and named-call gaps that remain.
+
+## What the existing examples establish
+%%%
+tag := "main-theorem-current-examples"
+htmlSplit := .never
+%%%
 
 The {bpref "literal42-body-export-instance"}[fixed literal example] already
 establishes its compilation, related entry and concrete export return. For the
@@ -95,21 +208,10 @@ runtime to be related to the initial target store. The
 {bpref "literal42-named-cache-publication"}[nullary literal] publishes its
 result in that cache.
 
-The {ref "source-machine"}[source specification] defines the machine, and
-{ref "source-execution"}[effects and observations] describe its public
-behavior. We then introduce {ref "target-refinement"}[the target and its
-relation to the source], follow
-{ref "concrete-literal-walkthrough"}[a literal through a concrete Wasm export],
-and assemble {ref "compiler-proof"}[the selected-program and general arguments].
-A different compiler can connect at the same LCNF boundary by proving the
-required syntax, runtime, ownership and operation contracts; changes to those
-contracts may require new backend proofs. The
-{ref "source-disposition-inventory"}[definition and evidence map] identifies
-the operative interfaces, research proposals and historical accounts.
-
-# Which programs and which correctness claim?
+## The LCNF boundary
 %%%
-tag := "paper-program-scope"
+tag := "main-theorem-lcnf-boundary"
+htmlSplit := .never
 %%%
 
 :::definition "lcnf_phase_program" (lean := "Fir.LeanIR.Program") (autoDeps := false)
