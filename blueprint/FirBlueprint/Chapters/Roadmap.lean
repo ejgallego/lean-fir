@@ -222,10 +222,19 @@ Then use an actual parameterized Nat-add capture to test the whole chain from
 explicit typed inputs to generated Wasm return. Compare its input scope with
 the existing successful-export property before claiming an instance.
 
-Milestones 1–2, the check map and mathematical rules, are the next deliverable.
-The complete experiment is the exit criterion, not an additional assumed
-compiler certificate. No production checker or shared theorem signature is
-changed by this plan.
+The {ref "nat-input-rules"}[check map and first mathematical rules] now supply
+the specification deliverable for milestones 1–2. They distinguish proved
+pipeline implications from proposed Nat typing rules, a conservative backend
+profile and a source invocation relation with a fresh allocation cursor. The
+fragment is small enough for syntax and fixed signatures to determine a finite
+derivation; an additional producer certificate is not required for this case.
+
+The next action is to inspect an actual parameterized Nat-add capture against
+that fragment, then implement its structural checker and prove the specified
+source rules sound. Captured code outside the fragment requires an explicit
+rule extension or a different example, never an edited capture. The complete
+experiment remains the exit criterion. No production checker, shared theorem
+signature or existing input domain is changed by this specification.
 
 ## Admission assumptions before the next whole-program instance
 

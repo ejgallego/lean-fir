@@ -241,6 +241,188 @@ Shared source judgments, checker changes and production theorem interfaces need
 their existing owners' review. Cross-thread coordination is currently paused;
 this plan does not assign another lane work or authorize a shared-contract edit.
 
+## Check map and first Nat-fragment rules
+%%%
+tag := "nat-input-rules"
+htmlSplit := .never
+%%%
+
+This section supplies the first two deliverables of the action plan: a map of
+the current checks and a concrete mathematical proposal for a deliberately
+small fragment. The proposed rules have no new Lean implementation yet. The
+checker, soundness proof and capture experiment remain open.
+
+### What each existing check buys us
+
+:::table +header
+*
+  * Check or equation
+  * Established consequence and source
+  * What is still separate
+*
+  * A `CheckedImpureProgram` containing $`p`
+  * {name Fir.LeanIR.WellFormedAt.impure}`WellFormedAt.impure` carries unique declaration names and impure hygiene. Hygiene checks binder uniqueness and lexical/type-expression scope.
+  * Semantic Nat typing, backend operation support, and compilation success.
+*
+  * `validateSupported p = .ok ()`
+  * {name FirTalos.Concrete.validateSupported_facts}`validateSupported_facts` yields supported declarations and reuse-capacity safety. Declaration support includes hygiene, parameter classification and body-operation checks.
+  * Closure-flow safety and top-level name uniqueness are not conclusions of this theorem.
+*
+  * `WasmSupported p`
+  * Definitionally, supported declarations, closure-flow safety and reuse-capacity safety. {name Fir.Wasm.WasmSupported.impureHygienic}`WasmSupported.impureHygienic` derives hygiene.
+  * This Boolean domain is not a proof of semantic operand types, target execution or success of every later pipeline stage.
+*
+  * `lowerSupported p = .ok M`
+  * {name FirTalos.Concrete.validateSupported_of_lowerSupported}`validateSupported_of_lowerSupported` recovers source validation; the lowering equation also identifies the actual generated module.
+  * {name FirTalos.Concrete.wasmSupported_iff_closureFlowSafe_of_lowerSupported}`wasmSupported_iff_closureFlowSafe_of_lowerSupported` leaves exactly closure-flow safety to obtain `WasmSupported`. No dynamic admission follows.
+*
+  * `adapt M = .ok T`
+  * {name FirTalos.Correctness.adapt_source_valid}`adapt_source_valid` and {name FirTalos.Correctness.adapt_target_valid}`adapt_target_valid` recover FIR symbolic validation and Talos validation of the produced module.
+  * Semantic preservation is not the conclusion of either validation equation.
+*
+  * Successful lowering and adaptation
+  * {name FirTalos.Concrete.namesUnique_of_supportedPipeline}`namesUnique_of_supportedPipeline` derives unique source declaration names from the actual pipeline.
+  * This is a consequence at the output boundary, not evidence that source validation alone checked uniqueness.
+*
+  * `resolveHosts M = .ok H`
+  * The resolver validates the symbolic module and resolves its imports. {name FirTalos.Concrete.resolveHosts_aligned_of_adapt}`resolveHosts_aligned_of_adapt` derives import-count agreement for the same adapted output.
+  * Host-contract satisfaction, semantic refinement of the chosen primitive implementation, and resident linking have distinct meanings. Import resolution does not prove all three.
+*
+  * Supported-export assembly
+  * {name FirTalos.Concrete.ConcreteSupportedExport.exists_ofSupportedPipeline}`exists_ofSupportedPipeline` combines closure flow, actual lowering/adaptation/resolution and selected declaration/body/result classification into the generated export package.
+  * Source entry representation, current-step admission, resource laws and source execution remain outside this construction.
+:::
+
+The exact implication at the source-validation boundary is useful:
+$$`\operatorname{validateSupported}(p)=\operatorname{ok}()
+\quad\Longrightarrow\quad
+\bigl(\operatorname{WasmSupported}(p)\iff
+\operatorname{closureFlowSafeProgram}(p)=\operatorname{true}\bigr).`
+It is already a theorem, not a proposed stronger contract. We have no theorem
+here that all hygienic programs are supported, that all supported programs
+compile successfully, or that backend acceptance implies Nat operand validity.
+
+The check map also distinguishes missing proof equations from missing semantic
+facts. The current identity experiment still exposes proof-interface gaps in
+expression classification/free-variable collection, cache-name collection and
+symbolic instruction/label validation. The corresponding open nodes remain
+unchanged. A source-domain proposal must not bypass those production checks
+with a shadow classifier or native proof assumption.
+
+### A finite source judgment on actual impure syntax
+
+The first proposed whole-program fragment contains exactly two distinct named
+declarations: a selected two-parameter code entry $`e` and the two-parameter
+external declaration `Nat.add`. Both semantic signatures are fixed as
+$`(\mathbb N,\mathbb N)\to\mathbb N`. This is the API meaning we intend to
+verify, not information inferred from a `tobject` annotation. Declaration lookup
+must find this actual external declaration; no unresolved names, oversaturation
+or nullary cache calls are allowed.
+
+The entry body is a finite sequence of natural literal or Nat-addition lets,
+ending in a variable return. Operands are existing variables, as required by
+LCNF. There are no joins, branches, recursive/internal calls, closures,
+mutation, reference-count instructions, reset/reuse, scalar conversions or
+unreachable code. These exclusions define the first experiment, not a claim
+that the backend cannot support those forms. If the actual compiler capture
+contains one, extend and justify its rule explicitly or choose a different
+capture; do not edit the captured body to fit this grammar.
+
+Let $`\Gamma` be the finite set of in-scope binder names, all assigned semantic
+type $`\mathbb N`. Parameter names are distinct. Every let introduces a name
+fresh in $`\Gamma`, so the following rules use the same name-based binding
+identity as the source environment. The notation abbreviates the actual
+`LCNF.Code.let`, `LCNF.LetValue.lit`, `LCNF.LetValue.fap`, `LCNF.Arg.fvar` and
+`LCNF.Code.return` constructors; it does not define a replacement interpreter.
+
+{bpref "nat-fragment-source-rules"}[The proposed source judgment] has three rules:
+$$`\frac{x\in\Gamma}{\Gamma\vdash\mathsf{return}\ x:\mathbb N}
+\qquad
+\frac{n\in\mathbb N\quad z\notin\Gamma\quad
+\Gamma\cup\{z\}\vdash c:\mathbb N}
+{\Gamma\vdash\mathsf{let}\ z:=n;\ c:\mathbb N}`
+$$`\frac{x,y\in\Gamma\quad z\notin\Gamma\quad
+\Sigma(\mathsf{Nat.add})=(\mathbb N,\mathbb N)\to\mathbb N\quad
+\Gamma\cup\{z\}\vdash c:\mathbb N}
+{\Gamma\vdash\mathsf{let}\ z:=\mathsf{Nat.add}(x,y);\ c:\mathbb N}.`
+The two operands may be the same variable: addition reads them without mutating
+the input objects. Variable use is membership in $`\Gamma`; there is no
+separate alias-let or closure-call rule in this first fragment.
+
+Whole-program validity additionally checks the two-declaration shape, names,
+parameter arities, extern/code forms and existing hygiene. Initialize
+$`\Gamma` with the entry's two parameter names. For this small fragment,
+the syntax and fixed signatures determine the derivation: an extra producer-
+supplied certificate is unnecessary. A total structural checker can return
+this finite derivation or a local rejection. Its soundness proof must connect
+the rules to the production source semantics. Wider erased fragments may
+need additional evidence; we do not require a general inference algorithm now.
+
+### Backend profile and invocation meaning are different predicates
+
+The proposed {bpref "nat-fragment-backend-profile"}[backend profile] requires
+the canonical impure `tobject` type expressions on the entry and external
+parameters/results and on every local binder in the fragment, together with
+the existing `WasmSupported p` check. Keep name uniqueness explicit on the
+source side. This conservative profile deliberately retains the production
+support check even where the syntax rules may eventually imply parts of it.
+The implication must be proved before dropping a redundant check. Successful
+lowering, symbolic validation, adaptation and resolution are output equations,
+not fields smuggled into this input-only profile.
+
+Typing a parameter as Nat does not construct its runtime value. For a runtime
+$`s`, environment $`\eta` and mathematical valuation $`\rho:\Gamma\to\mathbb N`,
+use {bpref "nat-fragment-entry-meaning"}[the proposed realization condition]
+$$`\operatorname{Fresh}(s)\ \land\
+\forall x\in\Gamma,\ \exists v,\quad
+\operatorname{lookup}(\eta,x)=\operatorname{some}(v)\ \land\
+\operatorname{NatArg}(s,v,\rho(x)).`
+Here $`\operatorname{NatArg}` is the existing
+{name FirBlueprint.Targets.NatArgument}`NatArgument` relation. Freshness means
+that heap locations are distinct and every heap key is strictly below
+$`s.\mathrm{nextLocation}`. These are present-state facts; they mention no
+future execution. They ensure that allocating at the cursor cannot shadow an
+existing operand. The new cell then has a different location from every old
+cell, and advancing the cursor preserves freshness.
+
+This is a source-domain condition only. `NatArgument` accepts every tagged
+payload understood by the source decoder; it does not itself certify valid
+physical tagging, reference-count capacity, target addresses or available
+memory. The invocation adapter must construct the concrete runtime relation,
+ABI entry and resource facts separately, including any representation bounds.
+For source entry, two values are bound to the two distinct parameter names.
+The return theorem must quantify over an explicitly reviewed input domain;
+no additional ownership or target-frame premise is silently added to the old
+successful-export property.
+
+### The semantic obligations generated by these rules
+
+A literal rule must produce the stated natural and preserve realization of
+all old variables. An addition rule must read two realized naturals, construct
+the actual request after lookup/arity processing, apply the fixed validation
+handler's proved Nat contract, and bind a result denoting their sum. The
+canonical response only allocates a fresh natural when needed and retains the
+world; the actual resumption appends its event. The return rule reads the
+realized natural. Freshness and the environment relation must survive every
+one of these transitions.
+
+An addition let passes through call staging, request preparation, external
+resumption and the saved bind frame. The future invariant therefore needs
+explicit cases for these current controls and their saved environments; a
+rule about ordinary code alone is not a preservation theorem. The argument
+must handle arbitrary represented natural operands, not just the two-literal
+producer already proved. Old locals remain valid after allocating a result
+because of the explicit freshness condition, not because handler success is
+assumed.
+
+The evidence-soundness task now has a concrete first specification: prove the
+structural checker constructs the source derivation, prove these rules preserve
+the source realization through the actual phases, and derive the required
+compiler readiness using the independently checked backend profile. Exact
+allocation costs and installed-handler refinement remain their own obligations.
+No checker, preservation theorem or actual captured Nat-add instance is claimed
+complete by this mathematical specification.
+
 ## Which assumptions belong in the result?
 %%%
 tag := "admission-assumption-audit"

@@ -426,16 +426,46 @@ as missing. This proposed domain neither promises compilation success nor
 assumes implementation correctness or unbounded run-time resources.
 :::
 
+:::definition "nat-fragment-source-rules" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "lcnf-hygiene-check, external_request_protocol")
+The proposed first source domain has a two-parameter Nat entry and a distinct
+two-parameter `Nat.add` external, with fixed semantic signatures. Its body is
+built from natural literal lets, exact Nat-addition lets on in-scope variables,
+and variable return. Parameters are distinct and each let binder is fresh.
+The three syntax-directed rules and whole-program constraints are given in the
+{ref "nat-input-rules"}[check map and rule specification]. Other LCNF forms are
+excluded from this first domain; its checker and soundness proof remain open.
+:::
+
+:::definition "nat-fragment-backend-profile" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "wasm-support-check, abi-kinds-and-carriers")
+For this first fragment, require canonical impure `tobject` parameter, result
+and local type expressions together with the production `WasmSupported` check.
+This is a conservative input profile, separate from the source Nat signatures.
+It contains no compilation-result equation, dynamic operand evidence, host
+implementation law or target execution. Whether the source rules imply parts
+of this existing check is a separate proof question.
+:::
+
+:::definition "nat-fragment-entry-meaning" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "nat-add-input-domain, source-runtime-model")
+A source environment realizes a Nat scope and valuation when every scoped name
+looks up to a value related to its assigned natural by `NatArgument`. Require
+distinct heap locations, all below the current allocation cursor, so allocation
+preserves the old bindings' denotations. This is a proposed current-state
+condition, not future readiness. Concrete representation, ABI, ownership and
+resource obligations must be derived separately for the chosen invocation;
+this relation does not replace the existing entry frame.
+:::
+
 :::theorem "compilation-evidence-soundness" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "compilation-source-contract, compilation-backend-domain, source-invariant-laws")
 For the concretely specified first fragment, prove that accepted finite source
 evidence establishes its independent validity judgment and supports construction
 of the source invariant from typed invocation inputs. Prove the source-rule
 preservation and local readiness needed by the actual backend. Acceptance of an
 arbitrary record containing the desired semantic theorem is not a checker
-soundness result. The rule system, checker and exact theorem are still to be
-specified; no universal proof for all impure LCNF is asserted.
+soundness result. The mathematical rules linked from the proof plan are a
+proposal; their Lean formulation, checker and exact theorem remain open. No
+universal proof for all impure LCNF is asserted.
 :::
-:::proof "compilation-evidence-soundness"
+:::proof "compilation-evidence-soundness" (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, nat-fragment-entry-meaning")
 Use syntax-directed rules for the selected Nat fragment and prove each rule's
 semantic consequence. Instantiate initialization, preservation and readiness
 on the actual capture. Keep the separately reviewed entry-domain comparison
