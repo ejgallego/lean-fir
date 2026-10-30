@@ -121,7 +121,7 @@ identifies the final-LCNF object used by FIR. These are source and capture
 references; no fresh external build, transitive-axiom audit or Blueprint
 association of the lean-zip theorem is claimed here.
 
-# Which assumptions belong in the result?
+## Which assumptions belong in the result?
 %%%
 tag := "admission-assumption-audit"
 htmlSplit := .never
@@ -199,7 +199,7 @@ availability on an intended domain. We must also exhibit admitted entries and
 successful executions for the intended workload; an empty input domain would
 make the application guarantee vacuous.
 
-## An invariant is a proof device, not a new entry certificate
+### An invariant is a proof device, not a new entry certificate
 
 Let $`I(\sigma)` describe concrete facts about the current source environment,
 heap and saved callers. Write $`E(\sigma_0,\tau_0)` for the reviewed entry
@@ -242,7 +242,7 @@ operand domain and handler equation from the actual two literal operations.
 Its domain is a conclusion. It does not yet establish preservation through
 arbitrary calls, mutations or returns.
 
-## What the existing invariant route does and does not close
+### What the existing invariant route does and does not close
 
 {name FirTalos.Concrete.ConcreteSupportedExport.finiteTraceCorrect_of_sourceInvariant}`finiteTraceCorrect_of_sourceInvariant`
 constructs finite-prefix correctness from the source invariant laws, their
