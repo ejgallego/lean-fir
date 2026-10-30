@@ -124,6 +124,7 @@ association of the lean-zip theorem is claimed here.
 # Which assumptions belong in the result?
 %%%
 tag := "admission-assumption-audit"
+htmlSplit := .never
 %%%
 
 A conditional simulation theorem can be correct while leaving almost all of an
@@ -174,6 +175,13 @@ admission assumption used by the existing proof.
   * Every guarded supported current step has the semantic operation evidence and exact cost needed by simulation.
   * An internal proof obligation. It is a premise of the conditional consumer, not part of the public entry condition or a completed program instance.
 :::
+
+The checked {bpref "successful-export-from-admission"}[repackaging theorem]
+introduces the source conformance and finite-runtime hypotheses but does not use
+them directly: it already receives the stronger uniform admission law. This is
+not evidence that those conditions are necessary, nor permission to remove them
+from the public contract. Their role must be reconsidered when admission is
+constructed rather than assumed.
 
 The entry frame deserves particular care. Its integer, natural and scalar
 handler-refinement fields quantify over related primitive requests and responses;
