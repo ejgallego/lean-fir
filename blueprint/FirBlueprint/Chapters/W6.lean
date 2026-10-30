@@ -408,6 +408,40 @@ The hard obligation is establishing it initially. Treating that fact as a new
 caller-supplied entry certificate would hide the missing proof.
 :::
 
+:::definition "compilation-source-contract" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "lcnf-hygiene-check, semantic-value-at-abi")
+Specify source validity for the selected impure LCNF fragment using explicit
+semantic signatures and finite typing/provenance evidence. The judgment must
+cover the structural and operation-use facts needed to initialize and preserve
+source meaning. ABI carriers alone are insufficient. The concrete rules and
+soundness theorem remain open; neither global admission nor future readiness
+may appear as an evidence field.
+:::
+
+:::definition "compilation-backend-domain" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "wasm-support-check, abi-kinds-and-carriers")
+Specify the backend's supported subset separately from source validity and
+invocation conditions. Explain the supported operations, representation/calling
+rules, closure and reuse restrictions, and primitive interface for a fixed
+backend configuration. Relate each clause to the current checks or identify it
+as missing. This proposed domain neither promises compilation success nor
+assumes implementation correctness or unbounded run-time resources.
+:::
+
+:::theorem "compilation-evidence-soundness" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "compilation-source-contract, compilation-backend-domain, source-invariant-laws")
+For the concretely specified first fragment, prove that accepted finite source
+evidence establishes its independent validity judgment and supports construction
+of the source invariant from typed invocation inputs. Prove the source-rule
+preservation and local readiness needed by the actual backend. Acceptance of an
+arbitrary record containing the desired semantic theorem is not a checker
+soundness result. The rule system, checker and exact theorem are still to be
+specified; no universal proof for all impure LCNF is asserted.
+:::
+:::proof "compilation-evidence-soundness"
+Use syntax-directed rules for the selected Nat fragment and prove each rule's
+semantic consequence. Instantiate initialization, preservation and readiness
+on the actual capture. Keep the separately reviewed entry-domain comparison
+and exact-root return connection visible.
+:::
+
 :::theorem "source-invariant-entry" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "lcnf-entry-condition")
 For the chosen program and a concretely defined current-state predicate $`I`,
 derive $`I(\sigma_0)` for every entry allowed by the fixed successful-return

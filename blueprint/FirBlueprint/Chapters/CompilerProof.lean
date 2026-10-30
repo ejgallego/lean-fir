@@ -121,6 +121,126 @@ identifies the final-LCNF object used by FIR. These are source and capture
 references; no fresh external build, transitive-axiom audit or Blueprint
 association of the lean-zip theorem is claimed here.
 
+## Compilation inputs and the first complete experiment
+%%%
+tag := "compilation-input-plan"
+htmlSplit := .never
+%%%
+
+The backend needs a precise account of the programs it accepts before we choose
+an invariant for their executions. Three existing notions answer different
+questions. {name Fir.LeanIR.CheckedImpureProgram}`CheckedImpureProgram` records
+unique declaration names and impure hygiene. {bpref "wasm-support-check"}[Wasm
+support] additionally checks operation support, closure flow and reuse capacity.
+Successful {name Fir.Wasm.lowerSupported}`lowerSupported` is an equation about
+an actual compiler result. It runs declaration validation and lowering; the
+production supported-export constructor still asks separately for closure-flow
+safety, adaptation, host resolution and the selected declaration/result facts.
+These notions must not be treated as interchangeable preconditions.
+
+The proposed contract has two layers, with schematic names pending review:
+$`\operatorname{SourceValid}(p,\Sigma,c)` and
+$`\operatorname{BackendSupported}(p,\Sigma,T)`. Here $`p` is the final impure
+LCNF program, $`\Sigma` records semantic signatures and constructor information,
+$`c` is finite source evidence, and $`T` is the backend configuration and supported
+operation profile. These are planned judgments, not new Lean declarations or
+claims about what today's checker proves.
+
+:::table +header
+*
+  * Boundary
+  * Intended content
+  * Excluded content
+*
+  * {bpref "compilation-source-contract"}[Source validity]
+  * Names/scope, declaration and call consistency, semantic value/field/closure typing, and the source ownership or reuse discipline needed by the chosen slice.
+  * Target executions, global admission, or a certificate that all future source states are ready.
+*
+  * {bpref "compilation-backend-domain"}[Backend support]
+  * Supported operations, representations, calling conventions, closure treatment, reuse restrictions and declared primitive interface for this backend configuration.
+  * Correctness of installed handlers or sufficient memory for a particular run.
+*
+  * Invocation domain
+  * Arguments with the required semantic types, valid represented initial heap/ownership, permitted cache state and explicit resource conditions.
+  * Compiler acceptance or an unexplained per-invocation proof of semantic preservation.
+*
+  * Compilation result and implementation
+  * Actual lowering/adaptation equations, the selected export/ABI, validated output and correspondence of resolved/installed primitives.
+  * These are not all properties of the input syntax; prove them at their respective pipeline and implementation boundaries.
+:::
+
+Impure annotations alone may not carry the information needed by source
+validity. A `tobject` can represent a natural, an array or another object; a
+common physical carrier does not establish the semantic type required by a
+particular operation. Prefer a small explicit typing/provenance judgment, with
+finite evidence that an upstream producer can supply and a checker can verify.
+The evidence must describe syntax and current-value types through concrete
+rules. Its soundness theorem must establish initialization and preservation;
+packaging those desired theorems as evidence fields would not solve the problem.
+For the first slice, keep the rules small rather than designing a complete
+inference algorithm for erased LCNF.
+
+### Ordered milestones and exit criteria
+
+1. *Inventory the existing checks.* Map names, hygiene, parameter/result
+   classification, call/closure flow, reuse, lowering, output validation and
+   host resolution to their actual definitions and theorem consumers. Record
+   implications already proved, missing proof interfaces and checks that are
+   genuinely additional. Exit: one reviewed map, with no claim that
+   `lowerSupported` success equals source semantic validity.
+2. *Specify the first source and backend domains.* Write concrete rules for a
+   small Nat fragment: parameters, literal production, variable binding,
+   `Nat.add` and return. Specify semantic signatures separately from ABI lanes.
+   Decide what finite evidence survives erasure, how it is checked, and what
+   remains unsupported. Exit: an independent mathematical meaning for each
+   rule and a statement of checker soundness; no `sorry`-backed claim of a
+   finished contract.
+3. *Choose an actual capture and boundary cases.* Capture a two-argument Nat
+   addition function so constant folding cannot turn the test into a literal
+   return. Inspect the actual final code before committing to its shape. Use
+   the UInt64 identity as a simpler control. Include small/large Nat operands,
+   malformed or dead natural references, an object of the wrong semantic
+   family with the same ABI carrier, bad arity and duplicate/unbound names.
+   Specify which source, backend or invocation rule handles each case; executable
+   tests are evidence, not checker-soundness proofs.
+4. *Construct entry and prove the source rules.* From the explicit Nat input
+   domain, construct the real source environment and represented target entry.
+   Prove the finite evidence sound, initialize the chosen current-state
+   invariant, preserve it through the actual captured body and derive local
+   readiness. Exit: the handler domain and other admission facts are conclusions,
+   rather than caller-provided certificates. The resource bounds and installed
+   handler laws still have their separately named justifications.
+5. *Close the generated export.* Establish actual compilation/package equations
+   for that same capture, then connect the invariant route to exact rooted
+   return. Exit: a theorem about the generated Wasm export, with the selected
+   ABI and exact source observation, containing no free admission/readiness
+   premise. Check its compiled axiom footprint and derive an explicit admitted
+   invocation so the domain is demonstrably nonempty.
+6. *Generalize only the rules exercised.* Extend the contract and preservation
+   argument to another producer or control-flow case before taking on stored
+   compression. The existing literal-prefix theorem is a reusable ingredient;
+   it is not evidence that the chosen capture has that literal prefix.
+
+The first deliverable is milestones 1–2: the contract sketch and check map,
+including the theorem statements they would support. Compilation *success*
+from an admissible input is a separate totality theorem; semantic preservation
+conditional on an actual successful compilation is another. We should state
+both goals explicitly and initially prove the latter for the selected capture,
+without pretending that the current support check already ensures all later
+pipeline stages succeed.
+
+A sharper Nat input domain may be narrower than the current
+{bpref "successful-export-property"}[successful-export property's] entry frame.
+Compare them explicitly. If the new example theorem quantifies only over typed
+Nat entries, give that scope its own statement; do not report it as a proof of
+the broader existing property. Any general contract revision needs a reviewed
+old/new domain comparison, including an explanation of rejected inputs.
+
+Blueprint work owns this exposition, graph and example acceptance criteria.
+Shared source judgments, checker changes and production theorem interfaces need
+their existing owners' review. Cross-thread coordination is currently paused;
+this plan does not assign another lane work or authorize a shared-contract edit.
+
 ## Which assumptions belong in the result?
 %%%
 tag := "admission-assumption-audit"

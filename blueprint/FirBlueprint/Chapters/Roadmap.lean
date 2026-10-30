@@ -210,6 +210,23 @@ diagnostic] demonstrates why a compiler entry contract must retain semantic
 value shape, not just argument count and physical lane width. None of these
 results closes the outstanding static compiler checks.
 
+## Concrete plan: compilation contract before larger examples
+
+The {ref "compilation-input-plan"}[ordered action plan] starts with the compiler
+input, not an assumed readiness law. First inventory the existing checks and
+specify a small source-validity judgment plus the backend's supported subset.
+The proposed {bpref "compilation-source-contract"}[source contract] and
+{bpref "compilation-backend-domain"}[backend domain] remain open definitions;
+{bpref "compilation-evidence-soundness"}[evidence soundness] is a proof obligation.
+Then use an actual parameterized Nat-add capture to test the whole chain from
+explicit typed inputs to generated Wasm return. Compare its input scope with
+the existing successful-export property before claiming an instance.
+
+Milestones 1–2, the check map and mathematical rules, are the next deliverable.
+The complete experiment is the exit criterion, not an additional assumed
+compiler certificate. No production checker or shared theorem signature is
+changed by this plan.
+
 ## Admission assumptions before the next whole-program instance
 
 The {ref "admission-assumption-audit"}[assumption audit] is the next architectural
