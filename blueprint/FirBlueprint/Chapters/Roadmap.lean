@@ -210,6 +210,26 @@ diagnostic] demonstrates why a compiler entry contract must retain semantic
 value shape, not just argument count and physical lane width. None of these
 results closes the outstanding static compiler checks.
 
+## Admission assumptions before the next whole-program instance
+
+The {ref "admission-assumption-audit"}[assumption audit] is the next architectural
+checkpoint. Preserve the current public theorem while choosing a concrete
+current-state invariant. Prove its
+{bpref "source-invariant-entry"}[initialization],
+{bpref "source-invariant-preservation"}[preservation] and
+{bpref "source-invariant-readiness"}[readiness law] separately. Then review the
+{bpref "source-invariant-rooted-return"}[connection to exact export return].
+The existing finite-prefix machinery is available; this connection is not yet
+established by the Blueprint.
+
+The entry frame bundles current state facts with installed-handler correctness
+laws, and the resource premises quantify over guarded steps. Expose each one's
+justification. Neither a renamed admission hypothesis nor “all future states
+are ready” counts as discharging a compiler obligation. If initialization needs
+more than the current input contract, review the contract change explicitly.
+The new open nodes describe this work; they do not replace the existing uniform
+admission target or upgrade any program instance.
+
 ## From program instances to general correctness
 
 1. Fix {bpref "successful-export-property"}[]: the source runtime/value,

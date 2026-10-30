@@ -74,8 +74,9 @@ function and recursively validated current outcome of the program. This is
 stronger than a law only about the selected entry's reached states, and the
 local initializer proof is not a proof of that uniform law. The remaining code
 needs operation coverage, producer/use-site representation facts and preservation
-through nested heap misses. A direct proof for the selected entry could use a
-different simulation route.
+through nested heap misses. The existing source-invariant route is another candidate; the
+{ref "admission-assumption-audit"}[assumption audit] separates its available
+finite-prefix machinery from the still-open exact-return connection.
 
 The same obligations appear in the intended general theorem,
 
@@ -119,6 +120,144 @@ were reviewed as Lean 4.33 source on 2026-10-05.
 identifies the final-LCNF object used by FIR. These are source and capture
 references; no fresh external build, transitive-axiom audit or Blueprint
 association of the lean-zip theorem is claimed here.
+
+# Which assumptions belong in the result?
+%%%
+tag := "admission-assumption-audit"
+%%%
+
+A conditional simulation theorem can be correct while leaving almost all of an
+application proof to its caller. To measure our progress, we must read the
+premises as carefully as the conclusion. The question is not whether the
+premises imply the result: that is what a theorem proves. The question is whether
+we have independently justified those premises for the program and invocations
+we claim to cover.
+
+Our current {bpref "successful-export-property"}[successful-return property]
+is unchanged by this audit. It fixes a supported compiled export and quantifies
+over related entries and successful source evaluations. Its conclusion is an
+actual Wasm export return with the same source observation and the export's
+selected result ABI. The following table separates its inputs from the extra
+admission assumption used by the existing proof.
+
+:::table +header
+*
+  * Input or proof obligation
+  * What it actually says
+  * How it must be justified
+*
+  * Supported export and cache-name agreement
+  * The selected program, lowered/adapted functions, export and cache table agree.
+  * Derive these static facts for the actual generated package. They are not additional run-time certificates for users to supply.
+*
+  * Encoded entry and the {bpref "entry-frame-bundle"}[entry frame]
+  * Arity, current source/target representation, reuse facts, ownership, local alignment, budget, cache/closure agreement and installed handler laws.
+  * Construct the state-specific conjuncts from explicit admissible inputs and initialization. Prove the bundled handler laws separately for the chosen implementation.
+*
+  * Source implementation satisfies its external specification
+  * Every successful handler response satisfies the chosen relation.
+  * Fix an independently meaningful specification and prove conformance. This implication alone does not promise that a handler succeeds.
+*
+  * {bpref "finite-runtime"}[Finite-runtime law]
+  * At every guarded supported current step, reference-count headroom and saturated-closure retention conditions hold where needed.
+  * Retained as an explicit execution contract today. It is a quantified law, not merely a numeric bound checked at entry; derive it from reviewed input/resource bounds where possible.
+*
+  * {bpref "address-space"}[Address-space law]
+  * Every guarded admitted step's exact allocation cost fits its current retained budget.
+  * Also retained as a quantified execution contract. An initial heap budget alone does not establish this law for an entire computation.
+*
+  * Successful finite source evaluation
+  * This particular invocation returns in the source machine.
+  * This is the intended antecedent of successful-return preservation. It does not assert target execution or prove source totality.
+*
+  * Uniform {bpref "admission-interface"}[current-step admission]
+  * Every guarded supported current step has the semantic operation evidence and exact cost needed by simulation.
+  * An internal proof obligation. It is a premise of the conditional consumer, not part of the public entry condition or a completed program instance.
+:::
+
+The entry frame deserves particular care. Its integer, natural and scalar
+handler-refinement fields quantify over related primitive requests and responses;
+they are correctness laws, not facts about one input array. Such laws are a
+legitimate boundary for a backend targeting contracted hosts, but they must be
+proved for the installed implementation before claiming that implementation's
+correctness. They do not establish resident-code linking. Conversely, removing
+these laws without replacing their proofs would weaken our justification.
+
+The source conformance predicate {name Fir.LeanIR.Impure.ExternalImpl.Implements}`Implements`
+constrains successful calls only. An always-failing implementation can satisfy
+it vacuously. The {ref "external-domains"}[external-domain discussion] therefore
+separates a meaningful primitive specification, response conformance and
+availability on an intended domain. We must also exhibit admitted entries and
+successful executions for the intended workload; an empty input domain would
+make the application guarantee vacuous.
+
+## An invariant is a proof device, not a new entry certificate
+
+Let $`I(\sigma)` describe concrete facts about the current source environment,
+heap and saved callers. Write $`E(\sigma_0,\tau_0)` for the reviewed entry
+conditions and $`V(\sigma,\tau)` for the compiler relation at a validated focus.
+The intended proof has three distinct obligations:
+
+$$`\begin{aligned}
+E(\sigma_0,\tau_0)&\Longrightarrow I(\sigma_0),\\
+I(\sigma)\land\sigma\FirSourceStep\sigma'&\Longrightarrow I(\sigma'),\\
+I(\sigma)\land V(\sigma,\tau)\land\sigma\FirSourceStep\sigma'
+&\Longrightarrow\operatorname{Admission}(\sigma).
+\end{aligned}`
+
+The last line abbreviates the existing local readiness-to-admission route;
+compiler indices and the separate finite-resource guards are suppressed here,
+not removed. The {bpref "source-invariant-laws"}[existing formal interface]
+separates readiness from preservation. The Blueprint now tracks
+{bpref "source-invariant-entry"}[initialization],
+{bpref "source-invariant-preservation"}[preservation] and
+{bpref "source-invariant-readiness"}[local readiness] as distinct open results.
+The invariant must be chosen and these implications proved for the selected
+program. An arbitrary predicate parameter with assumed laws is only an interface.
+
+The definition {bpref "hereditary-source-readiness"}[hereditary readiness]
+instead says that *every future finite source successor is ready*. Its
+preservation follows immediately by concatenating paths. Assuming it at entry
+would relocate the missing semantic proof into a hypothesis. It is useful as an
+internal consequence of a proved invariant, but is not an acceptable unexplained
+application input. Likewise, choosing $`I` to assert compiler correctness itself
+would leave that conclusion inside the initialization obligation.
+
+This constraint applies even when a predicate takes only a source state as its
+argument: its definition can still close over a target module or quantify over
+future executions. Absence of a visible target-state argument is not a
+non-circularity test.
+
+For a concrete example of independent evidence,
+{bpref "nat-add-literal-prefix"}[the literal-prefix theorem] derives the Nat
+operand domain and handler equation from the actual two literal operations.
+Its domain is a conclusion. It does not yet establish preservation through
+arbitrary calls, mutations or returns.
+
+## What the existing invariant route does and does not close
+
+{name FirTalos.Concrete.ConcreteSupportedExport.finiteTraceCorrect_of_sourceInvariant}`finiteTraceCorrect_of_sourceInvariant`
+constructs finite-prefix correctness from the source invariant laws, their
+initial instance, the validated entry frame and the two resource laws.
+It provides an existing route for carrying an invariant alongside compiler
+validation. The schema-indexed variant additionally follows constructor-schema
+transitions and agreement with the active witness.
+
+This endpoint is not the rooted successful-return theorem. In particular,
+{bpref "prefix-contract"}[finite-prefix correctness] does not itself constrain
+the terminal return value at the selected export ABI. The open
+{bpref "source-invariant-rooted-return"}[rooted-return connection] must preserve
+that ABI, exact source observation and actual executable export conclusion.
+No new standard-only trust claim is made for the invariant-route endpoints here;
+the {ref "proof-trust"}[compiled endpoint audit] remains separate.
+
+Finally, the current {bpref "admission-closure"}[draft admission theorem]
+asks for a uniform law from external conformance and finite-runtime safety; it
+has no invariant hypothesis. This audit neither proves that statement possible
+nor silently replaces it. If the current allowed entries do not supply enough
+semantic information to initialize the proposed invariant, record the exact
+missing fact and review a versioned contract change. Do not add readiness,
+admission or a stronger entry condition while calling it the same result.
 
 # Why these invariants are needed
 %%%

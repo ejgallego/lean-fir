@@ -362,6 +362,107 @@ at the selected validated step. This existing execution contract is retained,
 separately from allocation address-space safety.
 :::
 
+## Source invariants and the assumptions they discharge
+
+The {ref "admission-assumption-audit"}[assumption audit] explains why proving a
+conditional consumer is different from constructing its premises. These nodes
+give the existing interfaces mathematical homes and keep their application
+obligations separate. The four open statements below are a proof plan for a
+concrete chosen invariant, not additional assumptions on an export caller.
+
+:::definition "entry-frame-bundle" (parent := "contracts") (uses := "concrete-state-relation, retained-reuse-facts") (lean := "FirTalos.Concrete.ConcreteReuseCapacityCacheAbiFrame, FirTalos.Concrete.ConcreteReuseCapacityPureExternalFrame") (autoDeps := false)
+The entry frame combines current source/target state representation, retained
+reuse capacity, ordinary-token ownership, local alignment and a concrete
+address-space budget. It also carries cache/global correspondence, closure-table
+and descriptor agreement, program-indexed closure ABI alignment, and the
+integer/natural/scalar refinement laws of the installed handler table.
+
+Those last fields are universally quantified implementation laws. The bundle
+is not merely an encoding predicate on a single invocation. Its current-state
+facts and its implementation theorems need separate justifications.
+:::
+
+:::definition "source-state-readiness" (parent := "contracts") (uses := "supported-function-package, executable_step_function") (lean := "FirTalos.Concrete.ConcreteStructuredSourceReadyAt, FirTalos.Concrete.ConcreteStructuredSourceAdmissionSafeAt") (autoDeps := false)
+At a fixed source state, readiness quantifies over the supported compiler
+focuses and recursively validated outcomes compatible with that state. For a
+successful current source step it supplies the source/compiler operation facts:
+return representation, call provenance, external response/domain evidence or
+field typing, as applicable. It contains no matching target execution.
+
+This is stronger than a successful validator check. It remains indexed by the
+compiled package and is not established merely by naming the source state.
+:::
+
+:::definition "source-invariant-laws" (parent := "contracts") (uses := "source-state-readiness, executable_step_function") (lean := "FirTalos.Concrete.ConcreteStructuredSourceInvariantLaws") (autoDeps := false)
+For a source-state predicate $`I`, the laws require that $`I(\sigma)` implies
+current-state readiness and that every successful executable source step
+preserves $`I`. Initialization is a separate obligation. Supplying this record
+is not itself a construction of either law or of an admissible entry.
+:::
+
+:::definition "hereditary-source-readiness" (parent := "contracts") (uses := "source-state-readiness, executable_evaluation") (lean := "FirTalos.Concrete.ConcreteStructuredReachablySourceReady") (autoDeps := false)
+Hereditary readiness at $`\sigma` means that every state reached from $`\sigma`
+by any finite sequence of successful source steps satisfies current-state
+readiness, including $`\sigma` itself. Concatenating paths proves preservation.
+The hard obligation is establishing it initially. Treating that fact as a new
+caller-supplied entry certificate would hide the missing proof.
+:::
+
+:::theorem "source-invariant-entry" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "lcnf-entry-condition")
+For the chosen program and a concretely defined current-state predicate $`I`,
+derive $`I(\sigma_0)` for every entry allowed by the fixed successful-return
+contract. Derive it from the explicit input representation, initialization and
+reviewed implementation/resource facts; do not assume admission, hereditary
+readiness or future target execution. The concrete invariant and entry proof
+remain to be supplied.
+:::
+:::proof "source-invariant-entry"
+Expand the entry frame and identify the producer of each needed source fact.
+If an allowed entry does not imply a needed fact, expose that gap for contract
+review rather than strengthening the input domain silently.
+:::
+
+:::theorem "source-invariant-preservation" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "executable_step_function")
+For that same concrete predicate $`I`, prove that $`I(\sigma)` and a successful
+source step $`\sigma\FirSourceStep\sigma'` imply $`I(\sigma')`. Include the
+saved callers, heap lifetime and semantic operand facts needed at later uses.
+A definition quantifying over all future ready states does not discharge this
+construction for the intended initial inputs.
+:::
+:::proof "source-invariant-preservation"
+Follow the actual source transitions and preserve the specified current-state
+facts. Give every operation used by the selected program a preservation case;
+reuse the same invariant at calls and their continuations.
+:::
+
+:::theorem "source-invariant-readiness" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "source-state-readiness")
+For the same concrete predicate $`I`, derive current-state readiness from
+$`I(\sigma)` at every compatible validated compiler focus. Construct the
+operation-specific evidence from source facts and actual compilation equations;
+do not hide a ready-made admission or target-execution certificate inside $`I`.
+:::
+:::proof "source-invariant-readiness"
+Identify each semantic fact that validation does not establish. For an external
+call, separate operand production, handler realization, metadata and ABI
+alignment, and the source phase at which each fact is available.
+:::
+
+:::theorem "source-invariant-rooted-return" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "successful-export-property, source-invariant-laws")
+Connect a concretely initialized and preserved source invariant, with its
+proved readiness law, to the unchanged successful-export property. Retain the
+selected export ABI, exact source observation and actual target export return,
+with the existing reviewed external and resource conditions. Do not replace
+that conclusion with finite-prefix correctness or add an unexplained invariant
+hypothesis to the application's entry condition. The precise bridge and its
+compiled trust audit remain open.
+:::
+:::proof "source-invariant-rooted-return" (uses := "source-invariant-entry, source-invariant-preservation, source-invariant-readiness")
+Review the existing invariant-based finite-prefix construction, then establish
+its connection to rooted terminal extraction and executable adequacy at the
+same selected export. Check the resulting statement against the existing
+successful-return property before associating a completed theorem.
+:::
+
 :::definition "external-spec" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (lean := "FirBlueprint.Targets.externalSpec") (autoDeps := true)
 The primitive request/response semantics required of successful external calls.
 Its Lean body remains an explicit specification hole. Specify the operation's
