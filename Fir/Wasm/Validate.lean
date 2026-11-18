@@ -415,20 +415,32 @@ def mergeFallthrough (function : Name) (left right : Option OperandStack) :
 
 mutual
 
-partial def collectLabelsInstruction : Instruction → List FVarId
+def collectLabelsInstruction : Instruction → List FVarId
   | .block label body => label :: collectLabels body
   | .loop label body => label :: collectLabels body
   | .ifElse thenBody elseBody => collectLabels thenBody ++ collectLabels elseBody
   | _ => []
 
-partial def collectLabels (instructions : List Instruction) : List FVarId :=
-  instructions.flatMap collectLabelsInstruction
+termination_by instruction => sizeOf instruction
+decreasing_by all_goals simp_wf <;> omega
+
+def collectLabels (instructions : List Instruction) : List FVarId :=
+  instructions.attach.flatMap fun i => collectLabelsInstruction i.val
+termination_by sizeOf instructions
+decreasing_by exact List.sizeOf_lt_of_mem i.property
 
 end
 
+/-- The label collector visits siblings in order. The membership proofs used
+for termination do not appear in this equation. -/
+theorem collectLabels_eq_flatMap (instructions : List Instruction) :
+    collectLabels instructions = instructions.flatMap collectLabelsInstruction := by
+  rw [collectLabels]
+  simp
+
 mutual
 
-partial def checkInstruction (context : CheckContext) (stack? : Option OperandStack) :
+def checkInstruction (context : CheckContext) (stack? : Option OperandStack) :
     Instruction → Except SymbolicError Flow
   | .i32Const kind _ => do
       unless kind.valueType == .i32 do
@@ -742,7 +754,7 @@ partial def checkInstruction (context : CheckContext) (stack? : Option OperandSt
       return { fallthrough := none }
   | .unreachable => return { fallthrough := none }
 
-partial def checkInstructions (context : CheckContext) (stack? : Option OperandStack) :
+def checkInstructions (context : CheckContext) (stack? : Option OperandStack) :
     List Instruction → Except SymbolicError Flow
   | [] => return { fallthrough := stack? }
   | instruction :: rest => do
@@ -751,6 +763,22 @@ partial def checkInstructions (context : CheckContext) (stack? : Option OperandS
       return { fallthrough := tail.fallthrough, branches := first.branches ++ tail.branches }
 
 end
+
+/-- Checking an empty instruction list preserves the incoming fallthrough. -/
+theorem checkInstructions_nil (context : CheckContext) (stack? : Option OperandStack) :
+    checkInstructions context stack? [] = .ok { fallthrough := stack? } := by
+  simp only [checkInstructions]
+  rfl
+
+/-- Check the head before the tail and concatenate their outgoing branches in
+source order. The tail still runs with absent fallthrough after a terminator. -/
+theorem checkInstructions_cons (context : CheckContext) (stack? : Option OperandStack)
+    (instruction : Instruction) (rest : List Instruction) :
+    checkInstructions context stack? (instruction :: rest) = (do
+      let first ← checkInstruction context stack? instruction
+      let tail ← checkInstructions context first.fallthrough rest
+      return { fallthrough := tail.fallthrough, branches := first.branches ++ tail.branches }) := by
+  simp only [checkInstructions]
 
 private def validateFunctionWithIndex (index : CheckIndex)
     (module : Module) (function : Function) : Except SymbolicError Unit := do
