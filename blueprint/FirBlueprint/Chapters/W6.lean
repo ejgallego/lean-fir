@@ -109,9 +109,12 @@ The public initializer summary `lazyCacheInitializersValid M` requires distinct
 initializer names, each resolving to a nullary function with one result.
 Successful module validation implies this summary. It does not by itself
 prove source/target semantic preservation or acceptance by the separate Talos
-validator. The symbolic instruction checkers and label collectors are currently partial
-Lean functions; reasoning about a particular successful check needs kernel-visible
-equations or an existing theorem about their results.
+validator. The symbolic instruction checkers and label collectors are now
+total Lean definitions, with kernel-visible branch equations, public
+instruction-list nil/cons rules and a label-collection flat-map rule. The
+{bpref "symbolic-validator-straight-line-equations"}[straight-line equations]
+record the clauses used below. The distinct compiler cache-name collector
+remains partial, as described above.
 :::
 
 :::definition "supported-function-package" (parent := "contracts") (uses := "lcnf_phase_program, abi-kinds-and-carriers") (lean := "FirTalos.Concrete.ConcreteSupportedFunction") (autoDeps := false)

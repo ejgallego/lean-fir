@@ -187,9 +187,9 @@ now reduces the adapter's success to
 lowered output, together with classification. It calculates the actual target
 translation and its Talos validation. The remaining FIR validation proof must
 establish the {bpref "uint64-identity-cache-names"}[cache-name equation] and
-check the local read and return, including the absence of labels. The cache
-and label collectors and symbolic instruction checker are partial Lean
-functions whose needed equations are not exposed by this stack.
+check the local read and return, including the absence of labels. The compiler
+cache collector remains partial. The now-checked symbolic instruction and
+label-collection equations still need to be applied to this identity proof.
 
 Validation already {bpref "uint64-identity-cache-names-of-validation"}[implies
 cache emptiness] for this module, because its only function is not nullary.
@@ -295,12 +295,14 @@ validity requires emptiness]. The independent
 has a checked consumer of the open
 {bpref "cache-collector-direct-call-equations"}[production collector laws];
 {bpref "nat-add-validation-module-shape"}[module shape] passes once that cache
-equation is supplied. The
-{bpref "nat-add-validation-function-of-traversal"}[function-validation theorem] discharges
-local uniqueness and its surrounding checks once the label collector and
-instruction checker produce the required empty-label terminal flow. Those
-traversal results still need the open
-{bpref "symbolic-validator-straight-line-equations"}[production equations].
+equation is supplied. The production
+{bpref "symbolic-validator-straight-line-equations"}[checker equations] are
+now checked. The actual {bpref "nat-add-validated-body"}[body traversal] has
+no labels and returns a terminal flow with no escaping branch; the
+{bpref "nat-add-validated-function"}[generated function validates] under
+successful lowering and canonical ABI recognition. The stronger
+{bpref "nat-add-validation-iff-cache-empty"}[module equivalence] therefore
+leaves only source cache-table emptiness under those two hypotheses.
 The regression independently rejects an invalid initializer and unknown
 export in copies of the actual output. The complete
 {bpref "nat-add-symbolic-validation"}[validation theorem] remains open.

@@ -987,12 +987,12 @@ $`\operatorname{Valid}_{\mathrm{sym}}(M)` holds.
 :::proof "uint64-identity-symbolic-validation" (uses := "uint64-identity-parameter-classification, uint64-identity-lowered-module-shape, uint64-identity-cache-names")
 Establish parameter classification and use the checked module-shape theorem.
 Prove the cache-name equation independently, then check module identities and
-the single function's local read and return. Besides the cache collector, this
-route needs equations for the production symbolic instruction checker and
-label collector. `checkInstruction`, `checkInstructions`, `collectLabels` and
-`collectLabelsInstruction` are partial in the current source.
-The target validator computation below does not supply these FIR equations.
-This symbolic-validation goal remains open.
+the single function's local read and return. The production instruction
+checker and label collector now have the checked
+{bpref "symbolic-validator-straight-line-equations"}[kernel equations]; apply
+them to this identity body. The compiler cache-name collector remains
+partial. Neither the new equations alone nor the target validator computation
+below closes this identity's symbolic-validation goal, which remains open.
 :::
 
 :::theorem "uint64-identity-adaptation-of-validation" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, symbolic-module-validation") (lean := "FirBlueprint.Targets.uint64IdentityAdaptationOfValidation") (autoDeps := false)
@@ -1449,7 +1449,7 @@ To prove this fixed unconditional instance, supply its static inputs:
   * Prove the exact {bpref "uint64-identity-parameter-classification"}[closed classifier equation].
 *
   * Lowering and adaptation
-  * The checked {bpref "uint64-identity-lowering-of-type-scope"}[lowering theorem] needs classification and the open {bpref "uint64-identity-type-scope"}[signature scope check]. The checked {bpref "uint64-identity-adaptation-of-validation"}[adaptation theorem] reduces adaptation to {bpref "uint64-identity-symbolic-validation"}[symbolic validation]. Its open proof plan includes the independent {bpref "uint64-identity-cache-names"}[cache-table equation] and symbolic instruction/label-checker equations.
+  * The checked {bpref "uint64-identity-lowering-of-type-scope"}[lowering theorem] needs classification and the open {bpref "uint64-identity-type-scope"}[signature scope check]. The checked {bpref "uint64-identity-adaptation-of-validation"}[adaptation theorem] reduces adaptation to {bpref "uint64-identity-symbolic-validation"}[symbolic validation]. Its open proof plan includes the independent {bpref "uint64-identity-cache-names"}[cache-table equation] and applying the now-available symbolic instruction/label-checker equations to this body.
 *
   * Public result classification
   * Derive it from parameter classification using the {bpref "uint64-identity-result-classification-from-parameters"}[checked implication].
@@ -1638,8 +1638,8 @@ concrete Wasm entry relation or target capacity bound.
   * Reuse these facts for the later encoded-sum corollary. Ordinary Lean-to-LCNF correspondence and whole-fragment operational soundness are separate work, not prerequisites of preservation whose source is this fixed capture.
 *
   * Backend
-  * The {bpref "nat-add-capture-static-checks"}[actual closure-flow and reuse checks] return `true`, and `erasedOnlyParameter` is `false` for both external parameters. Canonical `tobject` syntax and those retention facts do not establish ABI classification. Conditional on successful lowering, the {bpref "nat-add-generated-module"}[generated-module theorem] identifies the sole named function and its six instructions, sole `Nat.add` import, entry export and absence of runtime-helper operations.
-  * Prove {bpref "nat-add-compiled-package"}[remaining declaration checks/classification, lowering, validation, adaptation, resolution and the selected export/ABI] at the actual common outputs. Needed expression-equality, source forwarding/result-traversal, scope/cache/label and instruction-checker equations remain unexposed or unproved.
+  * The {bpref "nat-add-capture-static-checks"}[actual closure-flow and reuse checks] return `true`, and `erasedOnlyParameter` is `false` for both external parameters. Conditional on successful lowering, the {bpref "nat-add-generated-module"}[output theorem] identifies the function/import/export rows. With canonical ABI recognition, the {bpref "nat-add-validated-function"}[actual function validates], and {bpref "nat-add-validation-iff-cache-empty"}[whole-module validation is equivalent to source cache emptiness]. These results do not establish the canonical ABI equation or the cache calculation.
+  * Prove {bpref "nat-add-compiled-package"}[remaining declaration checks/classification, lowering, validation, adaptation, resolution and the selected export/ABI] at the actual common outputs. The remaining source expression-equality, forwarding/result-traversal, annotation-scope and compiler cache-collection facts are distinct from the newly available symbolic checker equations.
 *
   * Invocation
   * Exactly two arguments enter without an extra apply/cache continuation. Execution needs only their `NatArgument` facts; freshness is a separate source-preservation condition.
