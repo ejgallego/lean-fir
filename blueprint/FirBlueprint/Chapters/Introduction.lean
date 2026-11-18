@@ -56,11 +56,14 @@ original Lean program is a separate obligation.
 
 We develop the argument first for selected programs, using their actual
 compiled code and the semantic behavior of their operations. Each program is
-fixed, while its inputs vary. Local proofs and conditional execution theorems
-are available; the complete proof for the selected compression export remains
-open. These cases expose invariants that a general compiler proof must
-establish for every supported compilation, allowing the selected-program
-guarantees to follow by specialization.
+fixed, while its inputs vary. The central goal is preservation of every
+successful captured-source execution on the reviewed input domain. Existing
+source application theorems can then supply arithmetic or roundtrip
+corollaries. Local proofs and conditional execution theorems are available;
+complete compiler preservation for the selected captures remains open. These
+cases expose invariants that a general compiler proof must establish for every
+supported compilation, allowing the selected-program guarantees to follow by
+specialization.
 
 The {ref "source-machine"}[source specification] defines the machine, and
 {ref "source-execution"}[effects and observations] describe its public
@@ -87,37 +90,60 @@ htmlSplit := .never
 
 Fix a program $`p` in final impure LCNF and one of its code entries $`e`.
 Let $`\Sigma` give the semantic signatures of its operations, and let $`B`
-fix the backend configuration and primitive interface. Compilation produces
+fix the backend's ABI, supported constructs and import signatures. Separately
+fix a {bpref "compiler-runtime-interface"}[behavioral primitive contract]
+$`\mathcal R` for $`\Sigma`. Compilation produces
 an actual Wasm module $`M`, selected export $`\hat e` and result ABI $`A`.
 These are fixed before an invocation's arguments are chosen.
 
-The intended theorem has four kinds of assumptions:
+The argument has three modules: the compiler validates and translates LCNF;
+a runtime module proves its primitive laws; an invocation supplies represented
+data and finite resources. Their seven fact categories have different roles:
 
 :::table +header
 *
-  * Condition
+  * Module and condition
   * Meaning
 *
-  * {bpref "compilation-source-contract"}[Source validity]
-  * Names, scope, semantic types and the ownership discipline required by the fragment.
+  * Compiler: {bpref "compilation-source-contract"}[source validity]
+  * Unique declarations, scoped binders, semantic operation types and arities, and explicit borrow/ownership rules for the selected final impure LCNF fragment.
 *
-  * {bpref "compilation-backend-domain"}[Backend support]
-  * Supported operations, representations, calling conventions and static target limits for $`B`.
+  * Compiler: {bpref "compilation-backend-domain"}[backend requirements]
+  * Supported constructs, annotations, calling conventions and primitive import signatures for $`B`. General count and encoding limits need separately reviewed clauses; they are not supplied by today's support check.
 *
-  * {bpref "compiler-invocation-domain"}[Valid invocation]
-  * Semantically typed arguments and current source/target states representing the same input data, with the reviewed entry and cache policy.
+  * Compiler: actual output
+  * The lowering, validation, adaptation and resolution equations identify one module, export and ABI. Acceptance proves these outputs exist; preservation uses those same outputs.
 *
-  * Runtime and resources
-  * Independently specified primitive behavior, correctness of the installed implementations, and an explicit resource condition for the run.
+  * Runtime: fixed specification $`\mathcal R`
+  * Semantic request domains, result/effect and ownership-frame clauses, and local resource demands. These describe operations independently of a chosen handler.
+*
+  * Runtime: implementation and installation
+  * Successful source responses conform to $`\mathcal R` on its specified operation domain. A separately proved local relation matches that source implementation $`I` to target $`J`, and the invocation installs the same $`J`. Domain membership follows from typed current data and the invariant; any source availability needed by the readiness argument is a separate primitive law.
+*
+  * Invocation: {bpref "compiler-invocation-domain"}[current representation]
+  * Typed arguments and related current source/target states, including heap, ownership, cache policy and generated entry layout.
+*
+  * Invocation: resources
+  * Explicit capacity and finite-count conditions from current data and input sizes, with a proof that they imply the execution consumer's resource laws.
 :::
 
-:::theorem "compiler-return-preservation" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "compilation-source-contract, compilation-backend-domain, compiler-invocation-domain, named-source-entry, concrete-export-termination, return-post")
-For every source-valid, backend-supported program and its actual successful
-compilation, every permitted invocation that returns in the source machine
+:::theorem "compiler-return-preservation" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "compilation-source-contract, compilation-backend-domain, compiler-runtime-interface, compiler-invocation-domain, named-source-entry, concrete-export-termination, return-post")
+Fix $`\Sigma,B,\mathcal R`. The intended compiler theorem is parametric in a
+source implementation $`I` whose successful responses conform to $`\mathcal R`
+on the specified operation domain, and an installed target
+implementation $`J` satisfying the independent local pair-refinement law.
+For the current readiness-based proof route, also assume $`I` is available on
+the specified domains. This is a separately justified source-primitive law,
+not static validation or whole-program termination. The more general scope
+remains under review; the checked Nat handler law supplies this premise.
+For every
+source-valid, backend-supported program and its actual successful compilation,
+every permitted invocation that returns in the source machine under $`I`
 also returns through the generated Wasm export. Its result represents the
 source value at the export's fixed ABI, and its final runtime satisfies the
 same return postcondition, including world and ordered external effects.
-Primitive-implementation and resource contracts remain explicit assumptions.
+The runtime laws, installation alignment and usable resource condition remain
+explicit assumptions; compiler admission and the target path are derived.
 
 The first proposed named-call domain uses exactly saturated code entries with
 at least one parameter. It excludes nullary top-level calls until their cache
@@ -130,10 +156,21 @@ Construct the actual compilation package and entry relation, establish a
 current-state invariant, and prove its preservation and local readiness.
 Connect the resulting body simulation to executable return at the same input
 domain, then use the named-entry bridge. Compiler admission is derived in this
-argument. No caller supplies an invariant-preservation law or future execution.
+argument. The proof constructs invariant preservation, local readiness and the
+target execution; successful source execution remains the theorem's antecedent.
 The existing broader body property is usable only after checking that its
 input quantification matches; a theorem for typed entries alone does not prove it.
 :::
+
+A runtime theorem proves those local laws once for a chosen pair $`I_0,J_0`;
+composing it with the compiler theorem gives the concrete endpoint. Merely having both
+implementations satisfy a nondeterministic response specification does not
+prove that they match: the local law must relate the actual source response to
+the target result. This modular theorem and its formal factorization remain
+open. Current concrete packages fix their resolved host environment, and the
+existing runtime laws relate implementations within that environment; no
+checked theorem over arbitrary host providers is claimed. Resident-code
+implementation and linking add their own later proofs.
 
 Write $`s_0` and $`t_0` for the complete source and target invocation data,
 including arguments and initial runtime/store. Under the preceding conditions,
@@ -156,10 +193,13 @@ Compilation success is a separate goal: the
 {bpref "compiler-input-acceptance"}[acceptance theorem] must show that valid,
 supported inputs produce a compiled package. Neither a support check nor a
 preservation theorem conditional on compilation proves that goal by itself.
-For the first {bpref "nat-add-export-instance"}[Nat-add example], we also plan
-to prove source termination. Its final theorem can then promise the encoded
-sum for every permitted pair of naturals, without a successful-source-run
-hypothesis. The allowed inputs must include a proved nonempty class.
+The Nat-add capture already has a checked
+{bpref "nat-add-capture-totality"}[source execution theorem]. Its next goal is
+{bpref "nat-add-compiler-preservation"}[compiler preservation], retaining
+source success as an antecedent. Combining these results gives the later
+{bpref "nat-add-export-instance"}[encoded-sum corollary] for every permitted
+pair of naturals. The representation and resource domain must include a
+proved nonempty class.
 
 The current {bpref "successful-export-property"}[] is a defined proposition,
 not a proof of this public theorem. Its

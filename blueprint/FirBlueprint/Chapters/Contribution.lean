@@ -26,6 +26,13 @@ program still covers all of its allowed inputs. Its independent route through
 the {ref "w6-proof-mechanism"}[conditional simulation] can guide the general
 invariant; future specialization of the general theorem is a later proof route,
 not a prerequisite of that initial instance proof.
+For the current Nat capture, prefer a bounded compiler obligation feeding
+{bpref "nat-add-compiler-preservation"}[preservation]: actual package construction
+or the actual addition site's compiler evidence. Reuse the checked source sum
+and identity results, and the reviewed stored roundtrip, when composing later
+application corollaries. Source success is a legitimate preservation antecedent;
+an assumed target path or unexplained compiler readiness is still a missing
+compiler proof.
 
 # Authority, holes and retained conditions
 %%%
@@ -120,6 +127,19 @@ transcription. Separate a mixed block before attaching an
 association that would cover only part of it. Ordinary implementation helpers
 can use declaration references unless they supply an independently needed
 mathematical interface.
+
+The `proof-interface` tag marks an independently needed equation or theorem
+about a production computation whose proved interface must be supplied or
+exposed. State its inputs, required output and mathematical consumer; use
+proof-side technical dependencies when a consumer's proof needs it. The tag
+records an obligation category and may remain after proof. It adds no
+hypothesis and does not determine generated completion or readiness status.
+Associate a statement with its exact formal counterpart when available,
+including an explicit incomplete stub whose status remains incomplete. A name
+reference to an implementation alone cannot certify its required equation.
+Distinguish an experimentally observed reduction
+boundary from a later path identified by source review. Optional helper facts
+need no graph node unless an actual consumer independently requires them.
 
 Use the reference mechanisms according to their evidence:
 
@@ -253,7 +273,12 @@ tag := "contribution-packet"
 %%%
 
 Select an exact production use and a consequence that can be checked at its
-parent theorem. Candidate selection recorded in `ROOT-W6-20260928-100` was
+parent theorem. The current fixed Nat capture offers
+{bpref "nat-add-compiled-package"}[static package equations] and
+{bpref "nat-add-site"}[call-site evidence] as bounded obligations consumed by
+{bpref "nat-add-compiler-preservation"}[compiler preservation]. Neither requires
+a new proof of the captured source's arithmetic property. Candidate selection
+recorded in `ROOT-W6-20260928-100` was
 review, not assignment. Its three categories remain useful selection criteria:
 
 :::table +header

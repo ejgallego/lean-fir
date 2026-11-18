@@ -131,8 +131,9 @@ proposals; this experiment does not establish those laws.
 Keep the authoritative target statements, holes and proof plans in the
 Blueprint. Use Lean and existing FIR gates for proof/trust evidence. Do not
 build a second status database or a local replacement for VBP analysis.
-New proof implementation is justified here only when a concrete Blueprint
-evaluation question needs it; ordinary proof advancement stays with its owner.
+Prioritize concrete compiler obligations and record how each proof advances its
+preservation consumer. Proof implementation and Blueprint authoring follow the
+current user instructions and lane assignments.
 
 Review a case by asking: can a reader explain the target, remaining work,
 retained assumptions, design alternatives and route to its consumer without
@@ -142,9 +143,10 @@ The authoring work and evidence collection can proceed autonomously.
 
 # FIR proof roadmap being documented
 
-This track records mathematical development and its owners. It supplies the
-subject matter for the Blueprint experiment; it does not assign new proof
-implementation to this session. Current milestones are described below.
+This track records mathematical development, proof owners and the current
+compiler frontier. Live lane assignments follow the repository's coordination
+state and current user instructions. The milestones below explain the proof
+priorities and their consumers.
 
 ## Complete the captured scalar instance
 
@@ -214,42 +216,137 @@ results closes the outstanding static compiler checks.
 ## Concrete plan: compilation contract before larger examples
 
 The {ref "compilation-input-plan"}[ordered action plan] starts with the compiler
-input, not an assumed readiness law. First inventory the existing checks and
-specify a small source-validity judgment plus the backend's supported subset.
+input, actual generated package and represented invocation, with local readiness
+derived by the proof. The existing check map and source/backend judgments
+organize reusable facts, beginning with a finite Nat source predicate and
+body membership check independent of the production guard.
 The proposed {bpref "compilation-source-contract"}[source contract] and
-{bpref "compilation-backend-domain"}[backend domain] remain open definitions;
+{bpref "compilation-backend-domain"}[backend domain] still require general
+operational and compiler coverage laws;
 {bpref "compilation-evidence-soundness"}[evidence soundness] is a proof obligation.
-Then use an actual parameterized Nat-add capture to test the whole chain from
-explicit typed inputs to generated Wasm return. Compare its input scope with
-the existing successful-export property before claiming an instance.
+The first fixed Nat-add preservation proof can establish its needed facts
+directly; a new general checker and whole-fragment soundness theorem are not
+gates to it. Compare its input scope with the existing successful-export
+property before claiming that broader instance.
 
-The {ref "nat-input-rules"}[check map and first mathematical rules] now supply
-the specification deliverable for milestones 1–2. They distinguish proved
-pipeline implications from proposed Nat typing rules, a conservative backend
+The {ref "nat-input-rules"}[check map and first mathematical rules] distinguish proved
+pipeline implications from finite Nat source rules, a conservative backend
 profile and a source invocation relation with a fresh allocation cursor. The
 fragment is small enough for syntax and fixed signatures to determine a finite
-derivation; an additional producer certificate is not required for this case.
+derivation. The {bpref "nat-fragment-body-check"}[body reflection theorem]
+checks that finite membership problem. The checked
+{bpref "nat-fragment-support-split"}[uniform support split] proves closure-flow
+and reuse-capacity safety for every fragment member, leaving precisely the
+production declaration checks for {bpref "nat-fragment-guard-coverage"}[guard
+coverage]. Whole-fragment operational soundness remains open.
 
 The {bpref "nat-add-capture-shape"}[actual parameterized Nat-add capture] now
-matches that fragment, and its entry/staging equations are checked. Next prove
-the actual request preparation, resumption, result binding and return; implement
-the structural checker and prove the specified source rules sound. Any future
+matches that fragment. Its {bpref "nat-add-capture-totality"}[complete named
+source execution] takes exactly five transitions from two decoded inputs, and
+{bpref "nat-add-capture-preservation"}[source-heap preservation] is separate.
+The next bounded static obligation is
+{bpref "nat-add-compiled-package"}[actual compilation/package construction].
+Its {bpref "nat-add-capture-static-checks"}[closure-flow, reuse-capacity and
+external-parameter retention equations] are now available. They do not close
+ABI classification. The checked
+{bpref "nat-add-support-of-canonical-abi-scope-and-retention"}[production support proof]
+reduces declaration support to canonical ABI recognition, the empty-scope type
+equation and the two {bpref "nat-add-entry-parameter-retention"}[entry-parameter
+retention equations]. These remain explicit inputs to the proof. The
+{bpref "nat-add-direct-external-uses"}[two exact external operand positions]
+are checked, and the
+{bpref "nat-add-retention-of-direct-external-use-rule"}[joint retention consumer]
+reduces those entry equations to the open
+{bpref "direct-external-use-blocks-universal-erasure"}[production direct-use law]
+and the canonical non-sink equation. The structural erasure flag of an
+external parameter is false even for raw `void`, so it cannot replace that
+non-sink premise. The individually tagged obligations
+are {bpref "nat-add-canonical-type-recognition"}[canonical recognition],
+{bpref "nat-add-type-scope"}[type scope],
+{bpref "nat-add-parameter-classification"}[parameter rows],
+{bpref "nat-add-effective-result"}[effective results],
+{bpref "nat-add-supported-lowering"}[actual supported lowering] and
+{bpref "nat-add-symbolic-validation"}[validation of that output]. The selected
+ABI probe confirms the expression-equality boundary; separate entry-use probes
+stop at the private partial erasure core. A fresh executable
+{bpref "nat-add-compiled-package"}[capture pipeline witness] passes lowering,
+symbolic validation, adaptation and host resolution; the corresponding kernel
+pipeline-success equations remain open.
+For any module returned by lowering, the
+{bpref "nat-add-generated-module"}[generated-module theorem] identifies
+the sole export as the captured entry. Its
+{bpref "nat-add-generated-instructions"}[six instructions] read the two operands,
+call the sole import `Nat.add`, bind its result and return it. The runtime
+operation table is empty.
+The conditional validator results identify its
+{bpref "nat-add-validation-call-signature"}[indexed call signature],
+{bpref "nat-add-validation-local-rows"}[actual local rows and index], and
+{bpref "nat-add-validation-stack-operands"}[operand-stack primitives].
+The executable regression checks every prefix of the actual generated body
+and rejects a copy missing its second argument read with stack underflow.
+Actual lowering also fixes the
+{bpref "nat-add-lowering-metadata"}[ancillary module fields]. The checked
+{bpref "nat-add-validation-remaining-goals"}[remaining-goals equivalence]
+reduces whole-module validation exactly to an empty source cache table and
+validation of the actual sole function. For this output, every callable
+signature has parameters, so {bpref "nat-add-validation-cache-boundary"}[cache
+validity requires emptiness]. The independent
+{bpref "nat-add-cache-names-of-collector-equations"}[source calculation]
+has a checked consumer of the open
+{bpref "cache-collector-direct-call-equations"}[production collector laws];
+{bpref "nat-add-validation-module-shape"}[module shape] passes once that cache
+equation is supplied. The
+{bpref "nat-add-validation-function-of-traversal"}[function-validation theorem] discharges
+local uniqueness and its surrounding checks once the label collector and
+instruction checker produce the required empty-label terminal flow. Those
+traversal results still need the open
+{bpref "symbolic-validator-straight-line-equations"}[production equations].
+The regression independently rejects an invalid initializer and unknown
+export in copies of the actual output. The complete
+{bpref "nat-add-symbolic-validation"}[validation theorem] remains open.
+The unused forwarding conjunct is not a prerequisite. The `proof-interface`
+tag denotes an obligation category, not
+completion; package construction and compiler preservation remain open.
+Together with concrete entry, the actual addition-site proof, installed
+implementation and resource obligations, it feeds
+{bpref "nat-add-compiler-preservation"}[compiler preservation for the capture].
+The exit is an actual generated-export return for every successful source
+invocation on the reviewed domain; the existing source sum theorem can then
+give the later application corollary. Any future
 capture outside the fragment requires an explicit rule extension, never an
-edited capture. The complete
-experiment remains the exit criterion. No production checker, shared theorem
+edited capture. No production checker, shared theorem
 signature or existing input domain is changed by this specification.
+
+The contract now separates three modules: compiler input/output and
+preservation; the {bpref "compiler-runtime-interface"}[fixed primitive
+behavior] and a separately proved local source-$`I`/target-$`J` refinement law;
+and current invocation representation/resources. The first Nat acceptance
+subset returns a locally produced result, distinguishing its ownership check
+from the broader membership-typing grammar. Its body checker reflects these
+finite rules; operational soundness and compiler sufficiency remain open.
+
+The next bounded compiler action is
+{bpref "nat-add-canonical-type-recognition"}[canonical type recognition].
+Continue through the six static obligations without waiting for an installed
+runtime proof. Independently, prove the chosen runtime's local laws and
+installation alignment, and derive entry/resource facts; compose them with
+preservation at the same module/export/ABI. Source response, availability and
+sum evidence are already available for the validation Nat handler and should
+be reused. No all-LCNF typing/checker project or new arithmetic proof is needed
+for this next step.
 
 ## Admission assumptions before the next whole-program instance
 
-The {ref "admission-assumption-audit"}[assumption audit] is the next architectural
-checkpoint. Preserve the current public theorem while choosing a concrete
-current-state invariant. Prove its
+The {ref "admission-assumption-audit"}[assumption audit] governs both routes.
+A selected capture proves the current-state facts and operations its simulation
+actually consumes. For a reusable general invariant route, prove
 {bpref "source-invariant-entry"}[initialization],
 {bpref "source-invariant-preservation"}[preservation] and
 {bpref "source-invariant-readiness"}[readiness law] separately. Then review the
 {bpref "source-invariant-rooted-return"}[connection to exact export return].
 The existing finite-prefix machinery is available; this connection is not yet
-established by the Blueprint.
+established by the Blueprint. These general obligations do not all become
+prerequisites of an independent direct proof for the fixed Nat capture.
 
 The entry frame bundles current state facts with installed-handler correctness
 laws, and the resource premises quantify over guarded steps. Expose each one's
@@ -265,16 +362,25 @@ admission target or upgrade any program instance.
    {bpref "compiler-return-preservation"}[return preservation] as separate
    goals. The current `P_success` defines a body-level property; its completed
    definition is not proof of either public theorem.
-2. Use the {bpref "nat-add-capture-shape"}[checked actual Nat-add capture]
+2. Prove {bpref "nat-add-compiler-preservation"}[compiler preservation] for the
+   {bpref "nat-add-capture-shape"}[checked actual Nat-add capture]
    and {bpref "nat-add-capture-entry-staging"}[entry/staging equations]. Its
    borrowed binary addition-let/return body fits the proposed grammar, with
-   no literal or RC instructions. Prove its still-open
-   {bpref "nat-add-capture-totality"}[all-input source result] and
-   {bpref "nat-add-export-instance"}[generated export result]. Construct the
-   {bpref "compiler-entry-construction"}[entry frame] from explicit data and
-   separately proved {bpref "nat-runtime-implementation"}[implementation laws];
-   derive usable
-   {bpref "compiler-resource-adequacy"}[resource conditions]. The
+   no literal or RC instructions. Its
+   {bpref "nat-add-capture-totality"}[all-input source result] is now checked
+   from only two `NatArgument` premises; reuse it after preservation for the
+   later {bpref "nat-add-export-instance"}[encoded-sum corollary]. Source
+   {bpref "nat-add-capture-preservation"}[freshness/old-cell preservation] and
+   {bpref "nat-add-capture-runtime-effects"}[exact runtime effects] remain
+   separate checked evidence. Construct the
+   {bpref "nat-add-compiled-package"}[actual compiled package] and concrete
+   entry facts from explicit data, using the
+   {bpref "compiler-entry-construction"}[general entry obligation] as a design
+   guide. Prove {bpref "nat-runtime-implementation"}[implementation laws];
+   discharge the {bpref "nat-add-site"}[actual call site] and derive usable
+   resource conditions, as described by the
+   {bpref "compiler-resource-adequacy"}[general resource obligation]. Preserve each
+   successful source invocation, without requiring source totality. The
    {ref "nat-add-capture-walkthrough"}[prerequisite matrix] keeps source,
    backend, invocation, implementation and resource evidence distinct.
 3. Use {bpref "compiler-named-entry-bridge"}[exactly saturated positive-arity
@@ -282,11 +388,12 @@ admission target or upgrade any program instance.
    {bpref "nullary-entry-compatibility"}[nullary policy] is an independent
    boundary: the literal example already distinguishes source cache publication
    from a body-only export. Preserve its existing theorem and diagnostics.
-4. Extend the fragment only as actual examples require, working toward
+4. Generalize the compiler facts only as actual examples require, working toward
    {bpref "stored-export-instance"}[stored compression]. Generalize the
    constructed static and semantic proofs. A completed general theorem may
    then replace an instance's independent proof by specialization, preserving
-   that instance's input domain and conclusion.
+   that instance's input domain and conclusion. Reuse the already available
+   stored source roundtrip when composing its later application result.
 
 The existing {bpref "validated-return"}[draft assembly] is one conditional
 route with unfinished external specification and admission dependencies. It
@@ -321,6 +428,13 @@ The existing example slice is Nat addition in the actual validation interpreter.
    compiler facts and place response evidence at the correct phase. Review the
    {ref "nat-add-phase-boundary"}[staging/admission alternatives], then resolve
    directional ABI refinement versus the row equality required by admission.
+
+For the actual captured Nat-add let, the next semantic step is to reconstruct
+the production call shape, `tobject` result and exact parameter/argument ABI-row
+equality from its generated metadata and maintained current-state relation.
+At staging, derive handler availability from the operand meanings; at the
+external step, obtain the handler equation from the successful source step.
+These alternatives must place the evidence where it is consumed.
 
 The exit criterion is a reviewed Nat-addition slice whose admission follows
 from the existing validated state and primitive semantics, without a new
@@ -368,8 +482,8 @@ and the other branches of the source-admission audit, they feed
 {bpref "admission-closure"}[]. The graph is a selected overview; the
 {ref "admission-coverage"}[twenty-branch inventory] gives the broader coverage.
 
-The selected endpoint is {bpref "validated-return"}[]. Its composition is
-already written; completing admission and the specification must be followed
+The general successful-return assembly is {bpref "validated-return"}[]. Its
+composition is already written; completing admission and the specification must be followed
 by rechecking that composition at their reviewed statements. Address-space and
 finite-runtime conditions remain explicit execution assumptions.
 

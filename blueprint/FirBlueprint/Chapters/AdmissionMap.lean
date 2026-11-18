@@ -30,12 +30,15 @@ These are reviews of existing results, not a new proof of admission closure.
 The {ref "source-disposition-inventory"}[supporting evidence] retains the source
 census, exact fixtures and dated implementation records behind this inventory.
 
-The selected endpoint is {bpref "validated-return"}[]. Its missing admission
+The general successful-return assembly is {bpref "validated-return"}[]. Its missing admission
 proof is {bpref "admission-closure"}[]. The table makes that proof plan's
 coverage reviewable: a graph node can cover several branches, and one branch
 can require several obligations. All twenty rows are represented here; the
 decomposition remains an authored plan until its statements and assembly are
 checked. Cross-branch preservation remains additional work.
+The first fixed {bpref "nat-add-compiler-preservation"}[Nat capture proof]
+needs the operations and invariant facts of its actual successful executions;
+it does not first require closure of this entire general inventory.
 
 # Common boundary
 

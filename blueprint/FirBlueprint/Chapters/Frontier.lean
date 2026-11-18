@@ -20,6 +20,36 @@ latest upstream behavior.
 
 # Start with a selected goal
 
+## Current capture: compiler preservation
+
+The current Nat capture separates three results that a useful frontier must
+keep distinct:
+
+:::table +header
+*
+  * Result
+  * Evidence or next compiler action
+*
+  * {bpref "nat-add-capture-totality"}[Captured source execution]
+  * Checked from two decoded Nat inputs, with separate source-heap preservation and runtime-effect results. Reuse this evidence; it does not construct a compiled execution.
+*
+  * {bpref "nat-add-compiler-preservation"}[Compiler preservation]
+  * Open and central: prove the {bpref "nat-add-compiled-package"}[actual static package], represented entry, installed primitive/resource laws and {bpref "nat-add-site"}[actual call-site evidence], then preserve every successful source invocation.
+*
+  * {bpref "nat-add-export-instance"}[Encoded-sum application corollary]
+  * Later composition of compiler preservation with the available source execution/decoding theorem. Its source-totality ingredient is not a prerequisite of compiler preservation.
+:::
+
+Successful source execution is the antecedent being preserved, rather than an
+unexplained admission/readiness certificate. The fixed-capture proof need not
+wait for a general Nat-fragment checker or {bpref "validated-return"}[general
+return assembly]. It must still prove the concrete entry, operation/invariant,
+implementation and resource facts it consumes. Its reviewed input domain does
+not automatically establish the broader `P_success`, faults or divergence.
+This is a current reading case, not a newly executed VBP status test.
+
+## General assembly as a selected goal
+
 For {bpref "validated-return"}[], the composition is written and checked;
 the external specification and admission construction remain incomplete.
 A useful answer should identify what would advance this goal and why.

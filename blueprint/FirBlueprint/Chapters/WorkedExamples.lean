@@ -28,8 +28,11 @@ execution theorem is proved under explicit static compiler premises; constructin
 those premises for the capture remains open. We then distinguish the closed
 symbolic host examples and the retained initializer's local heap-and-caller
 argument. The actual binary Nat-add capture below has checked structure and
-entry/staging steps; its all-input source and generated-export theorems remain
-open.
+complete all-input source execution. Its next compiler result is
+{bpref "nat-add-compiler-preservation"}[preservation by the actual generated
+export], conditional on source success. Source-heap preservation has a separate
+freshness condition. The encoded-sum application corollary follows later by
+composing preservation with the available source result.
 
 # A literal from source entry to a Wasm result
 %%%
@@ -1481,6 +1484,11 @@ The next arithmetic example begins with the ordinary Lean definition
 def sourceNatAdd (left right : Nat) : Nat := left + right
 ```
 
+The compiler goal is to preserve each successful invocation of the captured
+LCNF program on the reviewed represented-input/resource domain. The checked
+source sum theorem below is available application evidence; it is not the
+remaining compiler-preservation obligation.
+
 Both arguments are runtime inputs. Neither is a fixed literal. The production
 LCNF capture and existing constructor reifier retain its final impure program
 as {name FirBlueprint.Targets.natAddProgram}`natAddProgram`. Re-quotation and
@@ -1533,8 +1541,12 @@ The body fits the three proposed
 {bpref "nat-fragment-source-rules"}[Nat syntax rules]: start with the two
 parameters, apply the addition-let rule once, then return the fresh result.
 The literal rule is used zero times. The closure also has the proposed two
-declarations. This is a mathematical inspection of the rules; their formal
-checker and semantic soundness remain open. In particular, canonical type
+declarations. The finite `SourceProgram` judgment and body membership checker
+make this structural question precise; the checked
+{bpref "nat-add-fragment-membership"}[fragment-membership theorems] establish
+both source membership and the independent canonical profile for this actual
+capture. Operational soundness remains open.
+In particular, canonical type
 expressions do not themselves prove the production classifier or
 `WasmSupported` equations.
 
@@ -1553,12 +1565,67 @@ entry. Then apply the checked staging lemma to the actual call and reduce
 the two environment lookups using the retained binder inequalities.
 :::
 
-The {bpref "nat-add-realization"}[checked validation-handler theorem] already
-proves availability and the full sum response on decoded Nat inputs. It must
-still be composed with request preparation, external resumption, result
-binding and return for this capture. The older
+:::definition "nat-add-capture-result" (parent := "contracts") (owner := "w6") (uses := "nat-add-capture, source-runtime-model, semantic-natural-response, machine_configuration_tuple") (lean := "FirBlueprint.Targets.natAddCapturedFinalValue, FirBlueprint.Targets.natAddCapturedFinalRuntime, FirBlueprint.Targets.natAddCapturedFinalState") (autoDeps := false)
+Fix an initial source runtime $`r`, argument values $`u,v` and naturals $`a,b`.
+Write $`w_+` for
+{name FirBlueprint.Targets.natAddCapturedFinalValue}`natAddCapturedFinalValue r a b`,
+the source literal value for $`a+b`. Write $`r_+` for
+{name FirBlueprint.Targets.natAddCapturedFinalRuntime}`natAddCapturedFinalRuntime r u v a b`.
+It uses the canonical natural response's heap, allocation cursor and world,
+retains the initial globals, and appends the `Nat.add` event with arguments
+$`u,v` and result $`w_+` to the initial trace. Finally, write $`\sigma_+` for
+{name FirBlueprint.Targets.natAddCapturedFinalState}`natAddCapturedFinalState r u v a b`.
+This state yields $`w_+` with runtime $`r_+` and no pending frames or joins;
+its environment retains the two caller parameter bindings and the result
+binding. These definitions prescribe an outcome for arbitrary values and
+naturals. The execution theorem proves it is reached when the argument values
+denote those naturals.
+:::
+
+The {bpref "nat-add-capture-totality"}[complete source theorem] now composes
+the actual lookup, request preparation, validation handler, resumption, result
+binding and return. Its only premises are `NatArgument` for each of the two
+inputs in the initial runtime. It proves five executable transitions to the
+canonical final state, followed by a `.done` inspection of the returned sum.
+The five transitions are:
+
+:::table +header
+*
+  * Transition
+  * Source-machine action
+*
+  * 1. Enter
+  * Resolve the named two-parameter entry and bind both actual inputs.
+*
+  * 2. Stage
+  * Save the let/return continuation and invoke `Nat.add` on the two values.
+*
+  * 3. Call and resume
+  * Resolve the actual external declaration, construct its request, execute the validation handler and resume with the sum. This is one `executeStep`, which appends the event.
+*
+  * 4. Bind
+  * Restore the saved caller environment, bind the result and continue at its return.
+*
+  * 5. Return
+  * Read the result binding and yield it with no pending frame. The next inspection is `.done`, not a sixth transition in `ExecSteps`.
+:::
+
+The {bpref "nat-add-realization"}[handler contract] supplies availability and
+the full canonical sum response from the two decoded inputs, rather than an
+assumed successful-handler equation. The older
 {bpref "nat-add-literal-prefix"}[two-literal producer] establishes a different
 prefix; it is not the all-input proof for this parameterized function.
+
+Freshness is unnecessary for this successful path and for the result to denote
+the sum. It matters when preserving old cells: the separate
+{bpref "nat-add-capture-preservation"}[source-heap preservation theorem] assumes
+{bpref "source-heap-freshness"}[`SourceHeapFresh`] and proves that every old
+successful raw or live-cell lookup is unchanged, both operand meanings survive,
+and the final heap is fresh. This includes old cells unrelated to the operands.
+The {bpref "nat-add-capture-runtime-effects"}[globals, world and trace equations]
+need no freshness assumption: globals/world stay fixed and exactly one actual
+`Nat.add` event is appended. These are source-machine results; none supplies a
+concrete Wasm entry relation or target capacity bound.
 
 :::table +header
 *
@@ -1567,15 +1634,15 @@ prefix; it is not the all-input proof for this parameterized function.
   * Remaining obligation
 *
   * Source
-  * Exact two-declaration capture, canonical expressions, borrowed flags, binder inequalities and entry/staging equations; the existing Nat handler contract.
-  * {bpref "nat-add-capture-totality"}[Compose all source phases] and preserve freshness and the returned sum for arbitrary decoded inputs. Source-to-LCNF semantic correspondence remains separate.
+  * {bpref "nat-add-capture-totality"}[Exact five-transition named execution] and a returned sum from just two decoded inputs; {bpref "nat-add-capture-preservation"}[source old-cell/operand preservation and final freshness] under `SourceHeapFresh`; unconditional globals/world/one-event equations.
+  * Reuse these facts for the later encoded-sum corollary. Ordinary Lean-to-LCNF correspondence and whole-fragment operational soundness are separate work, not prerequisites of preservation whose source is this fixed capture.
 *
   * Backend
-  * The captured syntax matches the proposed grammar and uses canonical `tobject` expressions.
-  * Prove hygiene, production classification/support, lowering, symbolic validation, adaptation and resolution equations; construct the actual export package and ABI. Grammar inspection proves none of those equations.
+  * The {bpref "nat-add-capture-static-checks"}[actual closure-flow and reuse checks] return `true`, and `erasedOnlyParameter` is `false` for both external parameters. Canonical `tobject` syntax and those retention facts do not establish ABI classification. Conditional on successful lowering, the {bpref "nat-add-generated-module"}[generated-module theorem] identifies the sole named function and its six instructions, sole `Nat.add` import, entry export and absence of runtime-helper operations.
+  * Prove {bpref "nat-add-compiled-package"}[remaining declaration checks/classification, lowering, validation, adaptation, resolution and the selected export/ABI] at the actual common outputs. Needed expression-equality, source forwarding/result-traversal, scope/cache/label and instruction-checker equations remain unexposed or unproved.
 *
   * Invocation
-  * Exactly two arguments enter without an extra apply/cache continuation. The proposed source domain uses `NatArgument` and allocation freshness.
+  * Exactly two arguments enter without an extra apply/cache continuation. Execution needs only their `NatArgument` facts; freshness is a separate source-preservation condition.
   * {bpref "compiler-entry-construction"}[Construct] encoded parameters, the full concrete runtime/heap relation and actual generated local layout from independently specified input data.
 *
   * Implementation
@@ -1610,9 +1677,11 @@ distinguishes immediate, promoted-tag and heap-natural results. The checked
 {name Fir.Wasm.Concrete.MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget}`allocateNatural_eq_ok_of_budget`
 derives successful local allocation and a residual budget. Connecting that
 fact to this complete captured execution remains open. The
-{bpref "nat-add-export-instance"}[whole-export result] remains open on a
-reviewed, representable and capacity-bounded domain. The definition and domain
-of `P_success` are unchanged.
+{bpref "nat-add-compiler-preservation"}[compiler-preservation result] remains
+open on a reviewed, representable and capacity-bounded domain. It retains a
+successful source execution as its antecedent. Once proved, the checked source
+theorem supplies the later {bpref "nat-add-export-instance"}[encoded-sum
+corollary]. The definition and domain of `P_success` are unchanged.
 
 ## Further selected programs
 
@@ -1621,9 +1690,10 @@ After the identity, the planned closed concrete instances develop the
 choosing between two inputs, an observable constructor allocation or UTF-8
 literal result, and the selected stored-compression export.
 Each should use the production lower/adapt/resolve package and the same exact
-ABI return postcondition. The small cases must derive their ordinary entry
-frame, arity and operation admission; a future target path or unexplained
-compiler invariant is not a residual input condition. Existing symbolic export
+ABI return postcondition. Each case must derive the concrete entry, arity and
+operation facts its proof consumes; the identity's direct route already avoids
+the general entry frame. A future target path or unexplained compiler invariant
+is not a residual input condition. Existing symbolic export
 theorems, concrete executable checks and retained local blocks supply different
 parts of this work. They do not yet close these full concrete examples.
 

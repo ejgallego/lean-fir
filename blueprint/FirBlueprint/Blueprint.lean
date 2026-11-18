@@ -27,8 +27,8 @@ open Verso.Genre Verso.Genre.Manual Informal
 
 FIR compiles {bpref "lcnf_phase_program"}[final impure Lean Compiler Normal Form
 (LCNF)] to WebAssembly (Wasm). When a compiled function is called, does it
-return the value prescribed by the input program, with the same observable
-effects? The
+preserve a successful execution of the captured program, returning a
+representation of its value with the same observable effects? The
 {ref "compiler-argument"}[introduction] explains this question, the programs we
 study and the proof strategy.
 

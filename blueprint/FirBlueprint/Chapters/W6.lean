@@ -6,6 +6,8 @@ import FirBlueprint.Contracts.SuccessfulExport
 import FirBlueprint.Targets.Admission
 import FirBlueprint.Targets.NatAdd
 import FirBlueprint.Targets.NatAddAdmission
+import FirBlueprint.Contracts.NatFragmentSupport
+import FirBlueprint.Targets.NatFragment
 import FirTalos.ConcreteRootedTerminal
 import FirTalos.ConcreteFaultCorrectness
 import FirTalos.ConcreteFinalLcnfTyping
@@ -411,42 +413,143 @@ The hard obligation is establishing it initially. Treating that fact as a new
 caller-supplied entry certificate would hide the missing proof.
 :::
 
-:::definition "compilation-source-contract" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "lcnf-hygiene-check, semantic-value-at-abi")
-Specify source validity for the selected impure LCNF fragment using explicit
-semantic signatures and finite typing/provenance evidence. The judgment must
-cover the structural and operation-use facts needed to initialize and preserve
-source meaning. ABI carriers alone are insufficient. The first Nat rules have
-a mathematical specification; their formalization and soundness theorem remain
-open. Neither global admission nor future readiness may appear as an evidence
-field.
+:::definition "compilation-source-contract" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "lcnf-hygiene-check, nat-fragment-source-rules")
+For a selected final impure LCNF fragment, `SourceValid` combines unique
+declaration names, scoped binders and uses, semantic operation signatures and
+exact call arities, and the fragment's explicit borrow/ownership rules.
+Semantic types are assigned by the source rules, not inferred from ABI lanes.
+The first contract is the conservative Nat subset below: borrowed operands
+are read nonconsumingly, let binders are fresh, and return selects a locally
+produced literal/add result. Returning a borrowed input requires a later
+ownership-transfer rule. The finite `SourceProgram` predicate supplies the
+fragment's shape and source rules. Operational soundness and their sufficiency
+for the general source-validity contract remain open; no all-LCNF validity
+theorem is claimed. Global admission, source
+execution, implementation availability and future readiness are not evidence
+fields of this static judgment.
 :::
 
-:::definition "compilation-backend-domain" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "wasm-support-check, abi-kinds-and-carriers")
-Specify the backend's supported subset separately from source validity and
-invocation conditions. Explain the supported operations, representation/calling
-rules, target index/size limits, closure and reuse restrictions, and primitive
-interface for a fixed backend configuration. Relate each clause to the current
-checks or identify it as missing. This proposed domain neither promises compilation success nor
-assumes implementation correctness or unbounded run-time resources.
+:::definition "compilation-backend-domain" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "abi-kinds-and-carriers, nat-fragment-backend-profile")
+For fixed backend configuration $`B`, `BackendSupported` records the supported
+constructs, source-to-ABI annotations and calling conventions, closure/reuse
+policy and primitive import signatures. Its first Nat instance is exactly the
+{bpref "nat-fragment-backend-profile"}[structural profile below]. The
+{bpref "nat-fragment-guard-coverage"}[coverage obligation] connects these
+requirements and source validity to the production support check. Successful
+lowering/adaptation/resolution, installed primitive correctness and run capacity
+are separate facts. General count,
+serialization and engine-limit clauses remain reviewed extensions; no such
+numeric sufficiency check is attributed to today's `WasmSupported` predicate.
 :::
 
-:::definition "nat-fragment-source-rules" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "lcnf-hygiene-check, external_request_protocol")
-The proposed first source domain has a two-parameter Nat entry and a distinct
-two-parameter `Nat.add` external, with fixed semantic signatures. Its body is
-built from natural literal lets, exact Nat-addition lets on in-scope variables,
-and variable return. Parameters are distinct and each let binder is fresh.
-The three syntax-directed rules and whole-program constraints are given in the
-{ref "nat-input-rules"}[check map and rule specification]. Other LCNF forms are
-excluded from this first domain; its checker and soundness proof remain open.
+:::definition "nat-fragment-source-rules" (parent := "frontier") (owner := "w6") (tags := "statement-review") (uses := "lcnf_phase_program") (lean := "FirBlueprint.Contracts.NatFragment.SourceCode, FirBlueprint.Contracts.NatFragment.SourceProgram") (autoDeps := false)
+The first syntax has exactly two distinct declarations, in either order: a
+two-parameter code entry and the two-parameter `Nat.add` external, both assigned semantic signature
+$`(\mathbb N,\mathbb N)\to\mathbb N`. Parameters are borrowed and distinct;
+every call is exactly saturated with two in-scope Nat variables, which may
+coincide. Natural literal/add lets introduce fresh names. There are no joins,
+branches, recursive/internal calls, closures, mutation, RC instructions or
+reset/reuse. Both declarations are safe, nonrecursive and have no level
+parameters in this first contract.
+
+The three syntax/ownership rules distinguish borrowed parameters from locally
+produced let results and permit return only of a locally produced result.
+Borrowed-input return requires a future ownership-transfer rule. The actual captured add
+returns its fresh result and satisfies this structural case. `SourceProgram`
+fixes this whole-program shape; `SourceCode` formalizes the
+literal/add/locally-owned-return rules independently of stored annotations.
+Its body checker is a finite membership test. Production annotation hygiene
+and type classification are separate static obligations, and semantic
+preservation through the interpreter phases remains open.
 :::
 
-:::definition "nat-fragment-backend-profile" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "wasm-support-check, abi-kinds-and-carriers")
-For this first fragment, require canonical impure `tobject` parameter, result
-and local type expressions together with the production `WasmSupported` check.
-This is a conservative input profile, separate from the source Nat signatures.
-It contains no compilation-result equation, dynamic operand evidence, host
-implementation law or target execution. Whether the source rules imply parts
-of this existing check is a separate proof question.
+:::theorem "nat-fragment-body-check" (parent := "compiler") (owner := "w6") (uses := "nat-fragment-source-rules") (lean := "FirBlueprint.Contracts.NatFragment.checkSourceCode_iff") (autoDeps := false)
+For every borrowed-name scope $`P`, produced-name scope $`L` and actual impure
+body $`c`, the structural body checker reflects the source rules:
+$$`\operatorname{checkSourceCode}(P,L,c)=\operatorname{true}
+\quad\Longleftrightarrow\quad\operatorname{SourceCode}(P,L,c).`
+This is soundness and completeness for finite body membership, including
+scoped operand reads, fresh lets and a locally owned return. Whole-program
+declaration constraints are stated separately in `SourceProgram`. Operational
+source preservation and the production Wasm guard remain separate obligations.
+:::
+:::proof "nat-fragment-body-check"
+Induct over the checker and the independent syntax derivation in the two
+directions, respectively. Rejected constructors have no source-rule case.
+:::
+
+:::definition "nat-fragment-backend-profile" (parent := "frontier") (owner := "w6") (tags := "statement-review") (uses := "abi-kinds-and-carriers") (lean := "FirBlueprint.Contracts.NatFragment.CanonicalTObjectProgram") (autoDeps := false)
+For the conservative Nat subset, the backend profile requires canonical impure
+`tobject` expressions on all parameters, declaration results and let binders.
+The external has the retained
+source metadata `all: lean_nat_add` and the binary argument/result calling
+convention. Production import construction uses module `lean.extern`, item
+`Nat.add` and key `.external Nat.add`; the import signature is two `tobject`
+parameters and one `tobject` result.
+These ABI requirements are separate from the semantic Nat signatures.
+This positive profile is read from the program's syntax and annotations;
+neither `WasmSupported` nor a successful pipeline equation is a field.
+Natural literals use the representation-polymorphic `tobject` lane at every
+size. A later precise-`tagged` extension must check the source payload range:
+at $`2^{63}` source literal evaluation allocates a heap natural, which cannot
+satisfy the `tagged` value relation even though today's support check accepts
+that annotation. Runtime capacity remains a separate invocation condition.
+Operand representation, installed-runtime laws and target execution are not
+part of this static profile.
+:::
+
+:::theorem "nat-add-fragment-membership" (parent := "compiler") (owner := "w6") (uses := "nat-add-capture, nat-fragment-source-rules, nat-fragment-backend-profile") (lean := "FirBlueprint.Targets.NatFragment.natAddSourceProgram, FirBlueprint.Targets.NatFragment.natAddCanonicalTObjectProgram") (autoDeps := false)
+The actual captured program $`p_+` and its selected entry $`e_+` satisfy both
+`SourceProgram p₊ e₊` and `CanonicalTObjectProgram p₊`. Thus this concrete
+example belongs to the finite source fragment and its independent
+annotation/import profile. This membership establishes neither operational
+source soundness nor the production support guard.
+:::
+:::proof "nat-add-fragment-membership" (uses := "nat-add-capture-shape")
+Use the capture's two declarations, borrowed distinct parameters, fresh binary
+addition let and locally produced return to construct the source derivation.
+Read the stored canonical annotations and external metadata to construct the
+separate backend profile.
+:::
+
+:::theorem "nat-fragment-support-split" (parent := "compiler") (owner := "w6") (uses := "nat-fragment-source-rules, wasm-support-check") (lean := "FirBlueprint.Contracts.NatFragment.SourceProgram.staticSafety, FirBlueprint.Contracts.NatFragment.SourceProgram.wasmSupported_iff_supportedDecls") (autoDeps := false)
+For every program satisfying `SourceProgram p e`, both production
+`closureFlowSafeProgram p` and `reuseCapacitySafeProgram p` return `true`.
+Consequently the full guard reduces exactly to the remaining declaration check:
+$$`\operatorname{WasmSupported}(p)\quad\Longleftrightarrow\quad
+\operatorname{all}_{d\in p.\mathrm{decls}}
+\operatorname{supportedDecl}(p,d)=\operatorname{true}.`
+These results hold uniformly over the entire finite source fragment, in either
+declaration order, independently of annotations or an invocation. They leave
+production declaration hygiene, ABI classification and operation support in
+`supportedDecl`; the canonical profile must still establish those checks.
+:::
+:::proof "nat-fragment-support-split"
+Induct over the literal/add/return body rules for closure-flow and reuse safety,
+then lift the result through either declaration order. Substitute both safety
+equations into the definition of `supportedProgram` to obtain the equivalence.
+:::
+
+:::theorem "nat-fragment-guard-coverage" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, wasm-support-check")
+For every program in the conservative Nat source fragment with the structural
+backend profile, derive the actual production guard:
+$$`\operatorname{SourceProgram}(p,e)\land
+\operatorname{CanonicalTObjectProgram}(p)
+\quad\Longrightarrow\quad\operatorname{WasmSupported}(p).`
+The premise describes independently recognizable syntax, semantic signatures,
+ownership rules and ABI annotations. The remaining conclusion requires the
+actual declaration checks after the checked support split. This proposed
+coverage theorem is open; a profile containing the guard itself would not
+establish it. Successful lowering and later pipeline stages belong to
+{bpref "compiler-input-acceptance"}[], and preservation belongs to the
+separate compiler theorem.
+:::
+:::proof "nat-fragment-guard-coverage" (uses := "nat-fragment-support-split")
+Apply the uniform support split, then establish `supportedDecl` for each source
+declaration. Relate canonical annotations to production type classification
+and hygiene, and recover the exact external call signature and supported body
+operations. These declaration-check connections remain open; closure-flow and
+reuse-capacity safety are already derived from `SourceProgram` itself.
 :::
 
 :::definition "nat-fragment-entry-meaning" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "nat-add-input-domain, source-runtime-model")
@@ -459,20 +562,26 @@ resource obligations must be derived separately for the chosen invocation;
 this relation does not replace the existing entry frame.
 :::
 
-:::theorem "compilation-evidence-soundness" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "compilation-source-contract, compilation-backend-domain, source-invariant-laws")
-For the concretely specified first fragment, prove that accepted finite source
-evidence establishes its independent validity judgment and supports construction
-of the source invariant from typed invocation inputs. Prove the source-rule
-preservation and local readiness needed by the actual backend. Acceptance of an
-arbitrary record containing the desired semantic theorem is not a checker
-soundness result. The mathematical rules linked from the proof plan are a
-proposal; their Lean formulation, checker and exact theorem remain open. No
-universal proof for all impure LCNF is asserted.
+:::theorem "compilation-evidence-soundness" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "compilation-source-contract, compilation-backend-domain, compiler-runtime-interface, source-invariant-laws")
+For the first fragment, prove that finite structural/type/ownership evidence
+establishes the independent source judgment. From typed current invocation
+data and separately specified source primitive laws, construct and preserve
+the source invariant and derive the readiness required by the chosen consumer.
+Current let-stage readiness can require handler availability; successful-call
+conformance alone does not supply it. This is a primitive law, not static
+LCNF evidence. Concrete simulation additionally combines compiler validation,
+current representation, installed-runtime refinement and separate resource
+laws. A record containing the desired semantic theorem is not checker
+evidence. The body checker's equivalence with the static rules establishes
+membership, while their operational soundness and the exact invariant theorem
+remain open; no universal all-LCNF result is asserted.
 :::
-:::proof "compilation-evidence-soundness" (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, nat-fragment-entry-meaning")
+:::proof "compilation-evidence-soundness" (uses := "nat-fragment-source-rules, nat-fragment-body-check, nat-fragment-backend-profile, nat-fragment-entry-meaning")
 Use syntax-directed rules for the selected Nat fragment and prove each rule's
 semantic consequence. Instantiate initialization, preservation and readiness
-on the actual capture. Keep the separately reviewed entry-domain comparison
+on the actual capture. The checked {bpref "nat-add-realization"}[validation
+handler law] supplies the first Nat source availability/response obligation;
+it does not follow from the static evidence. Keep the separately reviewed entry-domain comparison
 and exact-root return connection visible.
 :::
 
@@ -1226,7 +1335,7 @@ the production admission consumer. Do not claim all supported calls are covered
 by adding equality as an unexplained global precondition. The exact construction
 statement still needs review; no caller-supplied future target path is permitted.
 :::
-:::proof "nat-add-site" (uses := "nat-add-admission, nat-add-admission-from-call, nat-add-source-staging, nat-add-response-from-external-step, nat-add-literal-prefix")
+:::proof "nat-add-site" (uses := "nat-add-admission, nat-add-admission-from-call, nat-add-source-staging, nat-add-response-from-external-step")
 First identify the source phase at which each premise is available. A successful
 let step gives {bpref "nat-add-source-staging"}[call staging], not the handler
 equation stored in `ExternalCallShape`. At an actual external request, the
@@ -1241,6 +1350,15 @@ input domain from maintained semantic evidence and use
 The {bpref "nat-add-literal-prefix"}[two-literal source prefix] now does this
 for literal-produced operands, including heap-backed ones. It does not derive
 the compiler facts or cover arbitrary operand producers.
+For the first {bpref "nat-add-compiler-preservation"}[captured Nat preservation
+proof], specialize to the actual parameterized call in
+{bpref "nat-add-capture"}[] instead: reconstruct its call shape, `tobject`
+result and exact parameter/argument ABI-row equality from the generated row
+and reviewed current-state relation. Its checked
+{bpref "nat-add-capture-totality"}[source execution] and
+{bpref "nat-add-capture-preservation"}[source-heap preservation] are available
+source evidence. They neither supply those compiler metadata nor require the
+older literal prefix in this capture.
 Alternatively, separate staging evidence from response evidence in the shared
 admission interface and establish the latter at the request step. That interface
 change needs proof-lane review; neither route is selected by this plan.

@@ -22,8 +22,12 @@ contracted export result to original Lean programs and released Wasm bytes.
 
 # From a contracted export to released bytes
 
-A future released-output roundtrip would compose the source stored-compression
-roundtrip with the compiler instance and source/capture semantic correspondence.
+The stored-compression source roundtrip is already available as reviewed
+theorem source at the nominated lean-zip revision, as described alongside the
+{bpref "stored-export-instance"}[selected compression theorem]. A future
+released-output roundtrip would reuse it by
+composition with compiler preservation and source/capture semantic
+correspondence.
 The following implementation bridges also remain explicit:
 
 :::table +header
@@ -157,10 +161,13 @@ reachable ownership. Their minimized evidence is respectively
 [retained-token root case](https://github.com/ejgallego/lean-fir/blob/8f4222cb2b540b20020fd1c246da968e772295d6/bugs/FIR-BUG-impure-elimDeadVars-reuse-token-root-gap.md).
 
 Finite-stuttering and observable weak simulations compose through the common
-interface. The next compiler-chain test is one already-proved backward pass
-composed with {bpref "closed-export"}[], after compiler-owned admission closes.
+interface. A first successful-return compiler-chain test can compose one
+already-proved backward pass with selected-capture compiler preservation,
+after the concrete entry and compiler obligations for that capture are proved.
 The earlier pass retains its own semantic and well-formedness conditions;
 composition must not relocate W6's unfinished admission into a renamed premise.
+The broader {bpref "closed-export"}[] additionally requires fault closure;
+that extension is not a prerequisite of the first return-preservation composition.
 Resident linking is the separate {bpref "resident-linking"}[] layer.
 
 # Observations and terminal correctness
