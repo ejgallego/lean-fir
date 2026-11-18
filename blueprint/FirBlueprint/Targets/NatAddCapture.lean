@@ -1,5 +1,6 @@
 import Fir.Compiler.LCNF.Reify
 import FirBlueprint.Targets.NatAdd
+import Fir.Wasm.WellFormed
 import Lean.Elab.Command
 
 /-!
@@ -13,6 +14,9 @@ correctness of Lean's compilation from the source function to final LCNF.
 
 open Lean Lean.Compiler Elab Command
 open Fir.LeanIR.Impure
+
+open private validationExternals from Fir.Validation.LCNF
+open private naturalLiteral_domain from FirBlueprint.Targets.NatAdd
 
 namespace FirBlueprint.Targets
 
@@ -109,6 +113,37 @@ theorem natAddCaptureDistinct :
     natAddCall.fvarId.name ≠ natAddRightParameter.fvarId.name := by
   decide
 
+/-- The actual retained binary call passes the production closure-flow
+check. The external declaration and the source call/return body are checked
+at their captured identities; no replacement program or classifier is used. -/
+theorem natAddClosureFlow :
+    Fir.Wasm.closureFlowSafeProgram natAddProgram = true := by
+  simp [Fir.Wasm.closureFlowSafeProgram, natAddCaptureSignatures.1,
+    natAddCaptureBody.1, natAddCaptureBody.2.2.2,
+    Fir.Wasm.closureFlowSafeCode_let, natAddCaptureBody.2.1,
+    Fir.Wasm.closureApplicationSafe]
+
+/-- The same captured program passes the production reuse-capacity check.
+Its call/return body creates no reuse token and performs no reset or reuse.
+This is the static check consumed by supported-program admission. -/
+theorem natAddReuseCapacity :
+    Fir.Wasm.reuseCapacitySafeProgram natAddProgram = true := by
+  simp [Fir.Wasm.reuseCapacitySafeProgram, natAddCaptureSignatures.1,
+    natAddCaptureBody.1, natAddCaptureBody.2.2.2,
+    Fir.Wasm.reuseCapacitySafeCode, Fir.Wasm.reuseCapacityLetFacts?,
+    natAddCaptureBody.2.1]
+
+/-- The actual external declaration cannot refine either natural operand
+to a physical erased lane: production erasure checking rejects external
+carriers directly, without entering its recursive forwarding traversal.
+Its ABI classification is a separate production equation. -/
+theorem natAddExternalParameterRetention :
+    Fir.Wasm.erasedOnlyParameter natAddProgram natAddExternalDeclaration
+      natAddExternalLeftParameter = false ∧
+    Fir.Wasm.erasedOnlyParameter natAddProgram natAddExternalDeclaration
+      natAddExternalRightParameter = false := by
+  simp [Fir.Wasm.erasedOnlyParameter, natAddCaptureBody.2.2.2]
+
 /-- Named entry binds both actual arguments and enters the retained body in
 one internal step. It retains the entire runtime, with no cache frame for this
 nonnullary entry. The theorem accepts arbitrary semantic values; natural-value
@@ -145,5 +180,221 @@ theorem natAddCapturedCallStage
     #[left, right] rfl natAddCaptureBody.2.1
   simp [evalArgs, evalArg, Fir.LeanIR.Impure.bind, lookup, natAddCaptureDistinct.1,
     Bind.bind, Except.bind, Pure.pure, Except.pure, Functor.map, Except.map]
+
+/-- The canonical source literal representing the mathematical sum. -/
+def natAddCapturedFinalValue (before : RuntimeState) (left right : Nat) : Value :=
+  (literal before (.nat (left + right))).2
+
+/-- The actual external resumption changes the canonical result heap/cursor
+and appends exactly the Nat.add event, retaining globals and world. -/
+def natAddCapturedFinalRuntime (before : RuntimeState) (leftValue rightValue : Value)
+    (left right : Nat) : RuntimeState :=
+  let response := FirTalos.Concrete.semanticNaturalExternalResponse before (left + right)
+  { before with
+    heap := response.heap
+    nextLocation := response.nextLocation
+    world := response.world
+    trace := before.trace.push
+      { name := ``Nat.add, args := #[leftValue, rightValue], result := response.value } }
+
+/-- After the return, the caller's parameter bindings and fresh result binder
+remain in its environment; the external parameter environment has been left. -/
+noncomputable def natAddCapturedFinalState (before : RuntimeState)
+    (leftValue rightValue : Value) (left right : Nat) : MachineState := {
+  program := natAddProgram
+  control := .yielded (natAddCapturedFinalValue before left right)
+  env := bind
+    (bind (bind [] natAddLeftParameter.fvarId leftValue)
+      natAddRightParameter.fvarId rightValue)
+    natAddCall.fvarId (natAddCapturedFinalValue before left right)
+  runtime := natAddCapturedFinalRuntime before leftValue rightValue left right }
+
+private theorem NatArgument.sameHeap {before after : RuntimeState}
+    {value : Value} {natural : Nat} (argument : NatArgument before value natural)
+    (heap : after.heap = before.heap) : NatArgument after value natural := by
+  cases argument with
+  | tagged payload => exact .tagged payload
+  | heap location cell value live natural =>
+    exact .heap location cell _ (by simpa only [getLiveCell, heap] using live) natural
+
+/-- Pure Nat addition retains globals and world and adds exactly one trace
+event. These effects do not require heap freshness. -/
+theorem natAddCapturedRuntimeEffects (before : RuntimeState)
+    (leftValue rightValue : Value) (left right : Nat) :
+    (natAddCapturedFinalRuntime before leftValue rightValue left right).globals =
+      before.globals ∧
+    (natAddCapturedFinalRuntime before leftValue rightValue left right).world =
+      before.world ∧
+    (natAddCapturedFinalRuntime before leftValue rightValue left right).trace =
+      before.trace.push
+        { name := ``Nat.add
+          args := #[leftValue, rightValue]
+          result := natAddCapturedFinalValue before left right } := by
+  exact ⟨rfl, rfl, rfl⟩
+
+set_option maxRecDepth 2048 in
+/-- The captured binary function executes completely from two live natural
+arguments. Named entry, call staging, invocation/handler/resumption, caller
+restoration and return take five steps, followed by a successful observation.
+No handler-success, execution or heap-freshness premise is required. -/
+theorem natAddCapturedExecution (before : RuntimeState)
+    (leftValue rightValue : Value) (left right : Nat)
+    (leftArgument : NatArgument before leftValue left)
+    (rightArgument : NatArgument before rightValue right) :
+    ExecSteps validationExternals 5
+      (initialState natAddProgram natAddDeclaration.name #[leftValue, rightValue] before)
+      (natAddCapturedFinalState before leftValue rightValue left right) ∧
+    executeStep validationExternals
+      (natAddCapturedFinalState before leftValue rightValue left right) =
+      .done (observe (natAddCapturedFinalState before leftValue rightValue left right)
+        (.returned (natAddCapturedFinalValue before left right))) ∧
+    NatArgument (natAddCapturedFinalRuntime before leftValue rightValue left right)
+      (natAddCapturedFinalValue before left right) (left + right) := by
+  let entered : MachineState := {
+    program := natAddProgram
+    control := .code (.let natAddCall (.return natAddCall.fvarId))
+    env := bind (bind [] natAddLeftParameter.fvarId leftValue)
+      natAddRightParameter.fvarId rightValue
+    runtime := before }
+  let staged : MachineState :=
+    { pushBindFrame entered natAddCall (.return natAddCall.fvarId) with
+      control := .invokeName ``Nat.add #[leftValue, rightValue] }
+  let request : ExternalRequest := {
+    name := ``Nat.add
+    paramTypes := natAddExternalDeclaration.params.map (·.type)
+    resultType := natAddExternalDeclaration.type
+    args := #[leftValue, rightValue] }
+  let waiting : MachineState := { staged with
+    env := bind (bind [] natAddExternalLeftParameter.fvarId leftValue)
+      natAddExternalRightParameter.fvarId rightValue }
+  let response := FirTalos.Concrete.semanticNaturalExternalResponse before (left + right)
+  let resumed := resumeExternal request waiting response
+  let restored : MachineState := {
+    natAddCapturedFinalState before leftValue rightValue left right with
+    control := .code (.return natAddCall.fvarId) }
+  have invoked : coreStep staged = .external request waiting := by rfl
+  have handled : validationExternals.call request waiting.runtime = .ok response :=
+    (validation_natAdd ⟨rfl, leftValue, rightValue, rfl, leftArgument, rightArgument⟩).1
+  have invocation : executeStep validationExternals staged = .next resumed := by
+    simp only [executeStep, invoked, handled, resumed]
+  have restoration : executeStep validationExternals resumed = .next restored := by rfl
+  have returned : executeStep validationExternals restored =
+      .next (natAddCapturedFinalState before leftValue rightValue left right) := by
+    simp [executeStep, coreStep, restored, natAddCapturedFinalState, lookupValue]
+  refine ⟨.step (natAddNamedEntryStep _ _ _ _)
+    (.step (natAddCapturedCallStage _ _ _ _)
+      (.step invocation (.step restoration (.step returned (.refl _))))), rfl, ?_⟩
+  exact (naturalLiteral_domain before (left + right)).sameHeap rfl
+
+/-- Source allocation never reuses an old key when all heap keys are distinct
+and strictly below the next allocation location. Dead cells are included. -/
+structure SourceHeapFresh (runtime : RuntimeState) : Prop where
+  keysNodup : (runtime.heap.map Prod.fst).Nodup
+  belowCursor : ∀ location cell, (location, cell) ∈ runtime.heap →
+    location < runtime.nextLocation
+
+private theorem findCell_mem {heap : Heap} {location : Location} {cell : HeapCell}
+    (found : findCell? heap location = some cell) : (location, cell) ∈ heap := by
+  induction heap with
+  | nil => simp [findCell?] at found
+  | cons entry rest ih =>
+    obtain ⟨candidate, current⟩ := entry
+    by_cases here : candidate = location
+    · subst candidate
+      simp only [findCell?, BEq.rfl, ↓reduceIte, Option.some.injEq] at found
+      subst current
+      exact List.mem_cons_self
+    · have tail : findCell? rest location = some cell := by
+        simpa [findCell?, here] using found
+      exact List.mem_cons_of_mem _ (ih tail)
+
+/-- Fresh source heaps retain every old lookup, including dead cells and
+their complete metadata. The borrowed operand meanings and source allocation
+invariant survive the call. Freshness is separate from total execution. -/
+theorem natAddCapturedPreservation (before : RuntimeState)
+    (leftValue rightValue : Value) (left right : Nat)
+    (leftArgument : NatArgument before leftValue left)
+    (rightArgument : NatArgument before rightValue right)
+    (fresh : SourceHeapFresh before) :
+    (∀ location cell, findCell? before.heap location = some cell →
+      findCell? (natAddCapturedFinalRuntime before leftValue rightValue left right).heap
+        location = some cell) ∧
+    (∀ location cell, getLiveCell before location = .ok cell →
+      getLiveCell (natAddCapturedFinalRuntime before leftValue rightValue left right)
+        location = .ok cell) ∧
+    NatArgument (natAddCapturedFinalRuntime before leftValue rightValue left right)
+      leftValue left ∧
+    NatArgument (natAddCapturedFinalRuntime before leftValue rightValue left right)
+      rightValue right ∧
+    SourceHeapFresh (natAddCapturedFinalRuntime before leftValue rightValue left right) := by
+  have frame : ∀ location, location < before.nextLocation →
+      findCell? (natAddCapturedFinalRuntime before leftValue rightValue left right).heap
+        location = findCell? before.heap location := by
+    intro location below
+    by_cases small : left + right ≤ maxTaggedPayload
+    · simp [natAddCapturedFinalRuntime, FirTalos.Concrete.semanticNaturalExternalResponse,
+        literal, small]
+    · simp [natAddCapturedFinalRuntime, FirTalos.Concrete.semanticNaturalExternalResponse,
+        literal, alloc, small, findCell?, Nat.ne_of_gt below]
+  have oldFind : ∀ location cell, findCell? before.heap location = some cell →
+      findCell? (natAddCapturedFinalRuntime before leftValue rightValue left right).heap
+        location = some cell := by
+    intro location cell found
+    rw [frame location (fresh.belowCursor location cell (findCell_mem found)), found]
+  have oldLive : ∀ location cell, getLiveCell before location = .ok cell →
+      getLiveCell (natAddCapturedFinalRuntime before leftValue rightValue left right)
+        location = .ok cell := by
+    intro location cell live
+    cases found : findCell? before.heap location with
+    | none => simp [getLiveCell, found] at live
+    | some old => simpa only [getLiveCell, found, oldFind location old found] using live
+  have operands : ∀ value natural, NatArgument before value natural →
+      NatArgument (natAddCapturedFinalRuntime before leftValue rightValue left right)
+        value natural := by
+    intro value natural argument
+    cases argument with
+    | tagged payload => exact .tagged payload
+    | heap location cell value live natural =>
+      exact .heap location cell _ (oldLive location cell live) natural
+  refine ⟨oldFind, oldLive, operands _ _ leftArgument, operands _ _ rightArgument, ?_⟩
+  by_cases small : left + right ≤ maxTaggedPayload
+  · have heap : (natAddCapturedFinalRuntime before leftValue rightValue left right).heap =
+        before.heap := by
+      simp [natAddCapturedFinalRuntime, FirTalos.Concrete.semanticNaturalExternalResponse,
+        literal, small]
+    have cursor : (natAddCapturedFinalRuntime before leftValue rightValue left right).nextLocation =
+        before.nextLocation := by
+      simp [natAddCapturedFinalRuntime, FirTalos.Concrete.semanticNaturalExternalResponse,
+        literal, small]
+    constructor
+    · rw [heap]
+      exact fresh.keysNodup
+    · intro location cell member
+      rw [heap] at member
+      rw [cursor]
+      exact fresh.belowCursor location cell member
+  · have heap : (natAddCapturedFinalRuntime before leftValue rightValue left right).heap =
+        (before.nextLocation, { object := .natural (left + right), rc := 1 }) :: before.heap := by
+      simp [natAddCapturedFinalRuntime, FirTalos.Concrete.semanticNaturalExternalResponse,
+        literal, alloc, small]
+    have cursor : (natAddCapturedFinalRuntime before leftValue rightValue left right).nextLocation =
+        before.nextLocation + 1 := by
+      simp [natAddCapturedFinalRuntime, FirTalos.Concrete.semanticNaturalExternalResponse,
+        literal, alloc, small]
+    constructor
+    · rw [heap]
+      change (before.nextLocation :: before.heap.map Prod.fst).Nodup
+      refine List.nodup_cons.mpr ⟨?_, fresh.keysNodup⟩
+      intro member
+      obtain ⟨⟨location, cell⟩, inHeap, equality⟩ := List.mem_map.mp member
+      have below := fresh.belowCursor location cell inHeap
+      exact (Nat.ne_of_lt below) equality
+    · intro location cell member
+      rw [heap] at member
+      rw [cursor]
+      rcases List.mem_cons.mp member with same | old
+      · cases same
+        exact Nat.lt_succ_self _
+      · exact Nat.lt_succ_of_lt (fresh.belowCursor location cell old)
 
 end FirBlueprint.Targets
