@@ -1,12 +1,13 @@
 import FirBlueprint.Targets.NatAddValidationFunction
+import FirBlueprint.Targets.SymbolicValidatorEquations
 import Fir.Wasm.Validate
 
 /-!
 # Production validation of the retained Nat-add body
 
-The total production traversals discharge the label and instruction-checking
-equations on the existing six-instruction body. The actual generated function
-therefore passes whole-function validation from lowering and canonical ABI.
+The sourced production instruction rules and total label collector discharge
+the checking equations on the existing six-instruction body. The actual generated
+function therefore passes whole-function validation from lowering and canonical ABI.
 -/
 
 open Lean Lean.Compiler Fir.Wasm
@@ -33,7 +34,8 @@ theorem natAddSymbolicBodyCheckedOfLowerSupported
   have same := Array.singleton_inj.mp (functions.symm.trans selected)
   subst actual
   simp [natAddSymbolicBody, checkInstructions_cons, checkInstructions_nil,
-    checkInstruction, left, right, result, called, argumentsPopped, resultPopped,
+    symbolicValidatorLocalGet, symbolicValidatorLocalSet, symbolicValidatorCall,
+    symbolicValidatorReturn, left, right, result, called, argumentsPopped, resultPopped,
     returnMatched, Bind.bind, Except.bind, pure, Except.pure]
 
 /-- Actual successful lowering and canonical ABI suffice for production
