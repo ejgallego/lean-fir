@@ -1639,19 +1639,19 @@ concrete Wasm entry relation or target capacity bound.
 *
   * Backend
   * The {bpref "nat-add-capture-static-checks"}[actual closure-flow and reuse checks] return `true`, and `erasedOnlyParameter` is `false` for both external parameters. Conditional on successful lowering, the {bpref "nat-add-generated-module"}[output theorem] identifies the function/import/export rows. With canonical ABI recognition, the {bpref "nat-add-validated-function"}[actual function validates], and {bpref "nat-add-validation-iff-cache-empty"}[whole-module validation is equivalent to source cache emptiness]. These results do not establish the canonical ABI equation or the cache calculation.
-  * Prove {bpref "nat-add-compiled-package"}[remaining declaration checks/classification, lowering, validation, adaptation, resolution and the selected export/ABI] at the actual common outputs. The remaining source expression-equality, forwarding/result-traversal, annotation-scope and compiler cache-collection facts are distinct from the newly available symbolic checker equations.
+  * Discharge the lowering, ABI and cache hypotheses of the {bpref "nat-add-adapted-call"}[adaptation and resolution theorem] on the retained source.
 *
   * Invocation
   * Exactly two arguments enter without an extra apply/cache continuation. Execution needs only their `NatArgument` facts; freshness is a separate source-preservation condition.
-  * {bpref "compiler-entry-construction"}[Construct] encoded parameters, the full concrete runtime/heap relation and actual generated local layout from independently specified input data.
+  * The {bpref "nat-add-immediate-entry"}[immediate-input construction] supplies all invocation premises for an initialized store when the sum fits an immediate word.
 *
   * Implementation
-  * The actual validation dispatcher satisfies the source Nat-add contract on its input domain.
-  * {bpref "nat-runtime-implementation"}[Prove the installed concrete host laws], including result encoding, allocation and failure-channel behavior. Resolution alone is not an arithmetic theorem; resident Wasm linking is a further boundary.
+  * The source dispatcher and the {bpref "nat-runtime-implementation"}[concrete addition provider] agree on represented operands. The provider reads immediate, promoted and multi-limb inputs.
+  * Select this provider in the invocation store. Linking a resident Wasm implementation would require its own proof at the same import contract.
 *
   * Resources
   * This captured body has no increment, decrement or closure-allocation instruction.
-  * {bpref "compiler-resource-adequacy"}[Derive finite target capacity conditions]. For already represented inputs, connect the result-cost candidate `naturalAllocationBytes(a+b)` to the actual execution consumer; account separately for input construction if supplied by the theorem.
+  * For already represented inputs, the {bpref "natural-import-budgeted-step"}[call proof] consumes at most the available bytes and leaves the budget less `naturalAllocationBytes(a+b)`. Encoding new inputs has its own cost.
 :::
 
 For this RC-free source body, two parameter values may alias the same live
@@ -1675,13 +1675,12 @@ count alone is therefore not a physical memory bound. The concrete cost
 {name Fir.Wasm.Concrete.naturalAllocationBytes}`naturalAllocationBytes`
 distinguishes immediate, promoted-tag and heap-natural results. The checked
 {name Fir.Wasm.Concrete.MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget}`allocateNatural_eq_ok_of_budget`
-derives successful local allocation and a residual budget. Connecting that
-fact to this complete captured execution remains open. The
-{bpref "nat-add-compiler-preservation"}[compiler-preservation result] remains
-open on a reviewed, representable and capacity-bounded domain. It retains a
-successful source execution as its antecedent. Once proved, the checked source
-theorem supplies the later {bpref "nat-add-export-instance"}[encoded-sum
-corollary]. The definition and domain of `P_success` are unchanged.
+derives successful allocation and the remaining budget. The
+{bpref "nat-add-preservation-of-lowering"}[capture theorem] uses it to relate
+the actual export return to the supplied source execution. Closing the static
+conditions on this capture gives {bpref "nat-add-compiler-preservation"}[the
+unconditional instance]. The source arithmetic theorem can then supply the
+{bpref "nat-add-export-instance"}[encoded-sum corollary].
 
 ## Further selected programs
 

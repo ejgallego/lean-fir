@@ -34,7 +34,7 @@ keep distinct:
   * Checked from two decoded Nat inputs, with separate source-heap preservation and runtime-effect results. Reuse this evidence; it does not construct a compiled execution.
 *
   * {bpref "nat-add-compiler-preservation"}[Compiler preservation]
-  * Open and central: prove the {bpref "nat-add-compiled-package"}[actual static package], represented entry, installed primitive/resource laws and {bpref "nat-add-site"}[actual call-site evidence], then preserve every successful source invocation.
+  * The {bpref "nat-add-preservation-of-lowering"}[conditional proof] covers represented invocations with space for the result. Prove {bpref "nat-add-supported-lowering"}[successful lowering], {bpref "nat-add-canonical-type-recognition"}[canonical object ABI recognition] and {bpref "nat-add-cache-collector-empty"}[source cache emptiness] for this capture.
 *
   * {bpref "nat-add-export-instance"}[Encoded-sum application corollary]
   * Later composition of compiler preservation with the available source execution/decoding theorem. Its source-totality ingredient is not a prerequisite of compiler preservation.

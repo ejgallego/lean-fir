@@ -193,13 +193,13 @@ Compilation success is a separate goal: the
 {bpref "compiler-input-acceptance"}[acceptance theorem] must show that valid,
 supported inputs produce a compiled package. Neither a support check nor a
 preservation theorem conditional on compilation proves that goal by itself.
-The Nat-add capture already has a checked
-{bpref "nat-add-capture-totality"}[source execution theorem]. Its next goal is
-{bpref "nat-add-compiler-preservation"}[compiler preservation], retaining
-source success as an antecedent. Combining these results gives the later
-{bpref "nat-add-export-instance"}[encoded-sum corollary] for every permitted
-pair of naturals. The representation and resource domain must include a
-proved nonempty class.
+For the retained addition example, the
+{bpref "nat-add-preservation-of-lowering"}[preservation theorem] connects
+any successful named source call to the generated Wasm export, assuming
+successful lowering, canonical object ABI recognition and an empty source
+cache table. Proving those static facts for this capture is the next step.
+The {bpref "nat-add-immediate-entry"}[immediate-input example] gives a whole
+family of calls that satisfy its dynamic conditions.
 
 The current {bpref "successful-export-property"}[] is a defined proposition,
 not a proof of this public theorem. Its

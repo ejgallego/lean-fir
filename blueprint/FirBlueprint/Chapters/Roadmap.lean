@@ -306,15 +306,9 @@ leaves only source cache-table emptiness under those two hypotheses.
 The regression independently rejects an invalid initializer and unknown
 export in copies of the actual output. The complete
 {bpref "nat-add-symbolic-validation"}[validation theorem] remains open.
-The unused forwarding conjunct is not a prerequisite. The `proof-interface`
-tag denotes an obligation category, not
-completion; package construction and compiler preservation remain open.
-Together with concrete entry, the actual addition-site proof, installed
-implementation and resource obligations, it feeds
-{bpref "nat-add-compiler-preservation"}[compiler preservation for the capture].
-The exit is an actual generated-export return for every successful source
-invocation on the reviewed domain; the existing source sum theorem can then
-give the later application corollary. Any future
+The {bpref "nat-add-preservation-of-lowering"}[semantic proof] now uses the
+generated export, represented operands and the installed addition provider.
+It leaves three static hypotheses to discharge at the retained capture. Any future
 capture outside the fragment requires an explicit rule extension, never an
 edited capture. No production checker, shared theorem
 signature or existing input domain is changed by this specification.
@@ -364,27 +358,17 @@ admission target or upgrade any program instance.
    {bpref "compiler-return-preservation"}[return preservation] as separate
    goals. The current `P_success` defines a body-level property; its completed
    definition is not proof of either public theorem.
-2. Prove {bpref "nat-add-compiler-preservation"}[compiler preservation] for the
-   {bpref "nat-add-capture-shape"}[checked actual Nat-add capture]
-   and {bpref "nat-add-capture-entry-staging"}[entry/staging equations]. Its
-   borrowed binary addition-let/return body fits the proposed grammar, with
-   no literal or RC instructions. Its
-   {bpref "nat-add-capture-totality"}[all-input source result] is now checked
-   from only two `NatArgument` premises; reuse it after preservation for the
-   later {bpref "nat-add-export-instance"}[encoded-sum corollary]. Source
-   {bpref "nat-add-capture-preservation"}[freshness/old-cell preservation] and
-   {bpref "nat-add-capture-runtime-effects"}[exact runtime effects] remain
-   separate checked evidence. Construct the
-   {bpref "nat-add-compiled-package"}[actual compiled package] and concrete
-   entry facts from explicit data, using the
-   {bpref "compiler-entry-construction"}[general entry obligation] as a design
-   guide. Prove {bpref "nat-runtime-implementation"}[implementation laws];
-   discharge the {bpref "nat-add-site"}[actual call site] and derive usable
-   resource conditions, as described by the
-   {bpref "compiler-resource-adequacy"}[general resource obligation]. Preserve each
-   successful source invocation, without requiring source totality. The
-   {ref "nat-add-capture-walkthrough"}[prerequisite matrix] keeps source,
-   backend, invocation, implementation and resource evidence distinct.
+2. Close {bpref "nat-add-compiler-preservation"}[preservation for the captured
+   addition]. Its {bpref "nat-add-preservation-of-lowering"}[conditional
+   theorem] handles the actual export, represented inputs, concrete provider
+   and the cost of allocating the result. The remaining static steps are
+   {bpref "nat-add-supported-lowering"}[successful lowering],
+   {bpref "nat-add-canonical-type-recognition"}[object ABI recognition] and
+   {bpref "nat-add-cache-collector-empty"}[source cache emptiness]. Then
+   combine preservation with the {bpref "nat-add-capture-totality"}[source
+   arithmetic theorem] to obtain the {bpref "nat-add-export-instance"}[encoded
+   sum corollary]. The {ref "nat-add-capture-walkthrough"}[worked example]
+   lists the assumptions on each side of the call.
 3. Use {bpref "compiler-named-entry-bridge"}[exactly saturated positive-arity
    entry] for the first named-call theorem. The
    {bpref "nullary-entry-compatibility"}[nullary policy] is an independent
@@ -431,8 +415,8 @@ The existing example slice is Nat addition in the actual validation interpreter.
    {ref "nat-add-phase-boundary"}[staging/admission alternatives], then resolve
    directional ABI refinement versus the row equality required by admission.
 
-For the actual captured Nat-add let, the next semantic step is to reconstruct
-the production call shape, `tobject` result and exact parameter/argument ABI-row
+The general admission route can also be tested on the captured Nat-add let.
+It requires reconstructing the production call shape, `tobject` result and exact parameter/argument ABI-row
 equality from its generated metadata and maintained current-state relation.
 At staging, derive handler availability from the operand meanings; at the
 external step, obtain the handler equation from the successful source step.

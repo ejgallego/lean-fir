@@ -3,6 +3,12 @@ import VersoManual
 import VersoBlueprint
 import FirBlueprint.Notation
 import FirBlueprint.Chapters.W6
+import FirBlueprint.Contracts.NaturalImport
+import FirBlueprint.Contracts.BinaryImportReturn
+import FirBlueprint.Targets.NatAddTargetCall
+import FirBlueprint.Targets.NatAddProvider
+import FirBlueprint.Targets.NatAddImmediateEntry
+import FirBlueprint.Targets.NatAddPreservation
 import FirBlueprint.RetainedInitializerScene
 import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.NatAddHygiene
@@ -69,7 +75,7 @@ distinct:
   * Available evidence and remaining work
 *
   * Compiler preservation
-  * From each successful captured-LCNF execution, derive the actual compiled export's related return. Actual compilation, entry, operation/invariant, installed-primitive and resource proofs are the central open work.
+  * From each successful captured-LCNF execution, derive the actual compiled export's related return. The {bpref "nat-add-preservation-of-lowering"}[semantic proof] handles represented inputs and an explicit result budget. Three static facts about the retained capture remain.
 *
   * Source application properties
   * Reuse the {bpref "nat-add-capture-totality"}[captured Nat sum], {bpref "uint64-identity-named-source-return"}[captured identity return] and reviewed stored-compression roundtrip below when deriving application corollaries. Proving source totality again is not a compiler milestone.
@@ -860,8 +866,10 @@ external import remains. Production module construction fixes the empty
 runtime-operation metadata and the sole function-name export.
 :::
 
-Compilation existence, symbolic validation and runtime preservation,
-including the installed addition implementation's law, remain open.
+The {bpref "nat-add-validation-iff-cache-empty"}[validation theorem] and the
+{bpref "nat-runtime-implementation"}[addition provider] use this same import.
+To obtain the generated module unconditionally, we still need to prove
+successful lowering of the captured program.
 
 The symbolic validator inspects module identities, semantic call signatures,
 local and label lookups, and operand-stack kinds. Invocation executes the
@@ -1187,23 +1195,116 @@ This is an executable witness for this capture's static pipeline. The
 unconditional kernel equations and export-package theorem above remain proof obligations, separately
 from runtime refinement, invocation resources and encoded-byte execution.
 
-:::theorem "nat-runtime-implementation" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "compiler-runtime-interface, nat-add-contract, entry-frame-bundle, concrete-runtime-relation, physical-value-relation")
-Fix the validation source implementation $`I_0`. For a chosen concrete Nat
-primitive implementation $`J_0`, prove the local law relating this pair for the
-Nat instance of $`\mathcal R`, and identify $`J_0` with the invocation's installed
-provider. These are runtime
-premises of the later return proof. In particular, relate the physical Nat
-result, allocation and
-failure channel to the source arithmetic contract on represented inputs.
-Source handler conformance alone is insufficient. If the chosen entry frame
-requires additional integer or scalar handler laws, discharge those fields
-as well or review a narrower consumer; do not assume them silently.
+### What happens at the imported call?
+
+The generated addition function reads two arguments and calls an import. Its
+caller can observe both the returned word and the arguments recorded in the
+trace. Swapping the two arguments would still give the same sum, but it would
+change that trace whenever the arguments differ.
+
+:::definition "natural-import-handler-at" (parent := "contracts") (owner := "w6") (uses := "semantic-natural-response") (lean := "FirBlueprint.Contracts.NaturalImport.HandlerAt") (autoDeps := false)
+Fix a concrete request, its initial runtime and the natural $`n` returned by
+the source primitive. If allocating $`n` in the current heap produces a heap
+and a word, the installed provider must return that heap and word with the
+current world. This law can be stated and proved before choosing a caller.
 :::
-:::proof "nat-runtime-implementation" (uses := "nat-add-realization")
-Use the checked source Nat contract and inspect the actual resolved concrete
-handler and its encoding/allocation behavior. Match the same representation
-bounds and installed implementation throughout. This is a host-model theorem;
-resident Wasm helper linking remains a separate boundary.
+
+:::theorem "natural-import-budgeted-step" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "natural-import-handler-at, concrete-runtime-relation, semantic-natural-response") (lean := "FirBlueprint.Contracts.NaturalImport.externalStep_of_budget") (autoDeps := false)
+Suppose the physical arguments decode to a request related to the source
+request, and the source primitive returns its canonical natural response.
+If the installed provider satisfies the local law and the current heap has
+space for the result, the actual import returns a word representing that
+natural. The new runtimes are related, with one corresponding event appended
+to each trace. The failure channel is clear and the remaining allocation
+budget is the initial budget less the cost of the result.
+:::
+:::proof "natural-import-budgeted-step" (uses := "natural-import-handler-at, concrete-runtime-relation")
+Use the budget to construct the allocation and apply the provider law at that
+allocation. The production response relation supplies the new heap witness.
+Executing the external call then appends the event to each trace.
+:::
+
+The compiled proof of this step inherits one native bitvector assumption
+from FIR's existing 32-bit memory-word reassembly lemma, `assembleByte32`.
+The same assumption reaches the export-preservation theorem through this
+step. The regression checks the exact compiled inventory for both endpoints.
+
+:::theorem "binary-natural-provider" (parent := "execution") (owner := "w6") (uses := "natural-import-handler-at, nat-add-input-domain, concrete-runtime-relation") (lean := "FirBlueprint.Targets.decodeNaturalLane_refines, FirBlueprint.Targets.binaryNaturalProvider_handlerAt") (autoDeps := false)
+Let $`f : \mathbb N \to \mathbb N \to \mathbb N` be a binary operation. Suppose two related words
+represent naturals $`a` and $`b` in the current heaps. A provider configured
+with the request's name and the two-argument object ABI reads those words and
+satisfies the local handler law for $`f(a,b)`. Its decoder accepts immediate
+words, promoted tags and multi-limb natural objects.
+:::
+
+:::theorem "nat-runtime-implementation" (parent := "execution") (owner := "w6") (uses := "natural-import-handler-at, nat-add-contract, concrete-runtime-relation") (lean := "FirBlueprint.Targets.natAddProvider_handlerAt, FirBlueprint.Targets.natAddProvider_handlerAt_of_call") (autoDeps := false)
+Choose `natAddProvider` for the target store. On related requests at the
+two-argument object ABI, the provider satisfies the local handler law for
+$`a+b` whenever the source operands represent $`a` and $`b`. A successful
+source `Nat.add` call also recovers this operand domain and its canonical
+response. The theorem concerns this host implementation. Linking a resident
+Wasm addition routine would identify and verify a different implementation.
+:::
+:::proof "nat-runtime-implementation" (uses := "binary-natural-provider, nat-add-success-domain")
+Specialize the binary provider to addition. The concrete decoder reads each
+operand from its word and the current heap. The source handler's success
+characterization recovers both naturals when starting from an observed call.
+:::
+
+:::theorem "binary-import-return" (parent := "execution") (owner := "w6") (tags := "conditional") (lean := "FirBlueprint.Contracts.BinaryImportReturn.body_wp, FirBlueprint.Contracts.BinaryImportReturn.export_terminatesWith") (autoDeps := false)
+A caller reads its left and right parameters, calls a binary import, saves
+the result in a local and returns it. If the installed import maps $`[x,y]`
+and store $`s` to one value $`z` and store $`s'`, the caller returns $`z` in
+that same store and preserves the rest of its caller's operand stack. This
+works for any host function, including one that distinguishes its arguments.
+:::
+:::proof "binary-import-return"
+The two local reads leave $`[y,x]` on the operand stack. The Wasm call
+delivers $`[x,y]` to the host. Storing and reloading the result leaves the
+store unchanged until the return.
+:::
+
+:::theorem "nat-add-adapted-call" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "nat-add-capture") (lean := "FirBlueprint.Targets.natAddAdaptationOfCanonicalAbiAndCacheEmpty, FirBlueprint.Targets.natAddAdaptedModuleShape, FirBlueprint.Targets.natAddResolvedHostsOfCanonicalAbiAndCacheEmpty") (autoDeps := false)
+Assume successful lowering, canonical object ABI recognition and an empty
+source cache table. Adaptation and host resolution succeed on that generated
+module. Its named export at index 1 reads locals 0 and 1, calls the `Nat.add`
+import at index 0, saves the result in local 2 and returns it. Both operands
+and the result are Wasm `i32` words.
+:::
+:::proof "nat-add-adapted-call" (uses := "nat-add-generated-module, nat-add-validation-iff-cache-empty")
+Resolve the local identifiers and the callee in the generated rows. The last
+instruction already returns, so adaptation adds no further instruction.
+Resolving the sole import selects the external-call wrapper for its name and
+signature.
+:::
+
+:::theorem "nat-add-preservation-of-lowering" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "nat-add-capture, named-source-entry, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.natAddExportPreservationOfCanonicalAbiAndCacheEmpty") (autoDeps := false)
+Suppose production lowering succeeds on the retained capture, the classifier
+recognizes its canonical object ABI and the source cache table is empty.
+Then adaptation and resolution select one target module and one host
+environment for every invocation below.
+
+Take any related initial runtimes. Supply two represented naturals $`a,b`,
+install the concrete addition provider, and reserve at least
+`naturalAllocationBytes (a + b)` bytes in the current heap. Whenever the named
+source entry returns $`v` with final runtime $`r_f`, the generated export
+returns a word representing $`v`. Its final store satisfies the return
+postcondition for $`r_f`, including the heap, globals, world, ordered trace
+and clear failure channel.
+:::
+:::proof "nat-add-preservation-of-lowering" (uses := "nat-add-adapted-call, binary-import-return, nat-runtime-implementation, natural-import-budgeted-step, nat-add-capture-totality")
+Source determinism identifies the result and final runtime of the given
+execution. Resolve the addition import in the emitted module. The represented
+operands and available bytes give a concrete primitive return with the
+related effects. The binary caller then returns that word in the same store.
+:::
+
+:::theorem "nat-add-immediate-entry" (parent := "execution") (owner := "w6") (uses := "nat-add-input-domain, concrete-runtime-relation") (lean := "FirBlueprint.Targets.natAddImmediateEntry") (autoDeps := false)
+Take an empty source runtime and initialize the target store for the module
+with the selected provider. Every pair of naturals with $`a+b \le 2^{31}-1`
+gives two related immediate words and a zero-byte result budget. This
+constructs an entire class of permitted invocations. The preservation proof
+also applies to represented heap operands and to sums that require allocation.
 :::
 
 :::theorem "nat-add-compiler-preservation" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "nat-add-capture, compiler-invocation-domain, named-source-entry, executable_evaluation, concrete-export-termination, return-post")
@@ -1217,34 +1318,17 @@ value representing $`v` at $`A_+`, with its final store related to the full
 source runtime $`r_f` under the return postcondition. This includes the world,
 ordered trace, globals and heap relation, with a clear target failure channel.
 
-Successful source execution is the preservation antecedent. The compiler proof
-must derive its own admission, invariant/readiness facts and target path.
-The precise invocation/resource domain and Lean statement remain open; the
-result does not claim the broader `P_success` without a proved domain
-implication, or fault/divergence equivalence.
+The {bpref "nat-add-preservation-of-lowering"}[conditional theorem] proves
+this implication for represented inputs under three static facts about the
+capture. Closing this goal requires proving those facts once from the
+retained source. The {bpref "nat-add-immediate-entry"}[immediate-input class]
+already supplies a nonempty invocation domain.
 :::
-:::proof "nat-add-compiler-preservation" (uses := "nat-add-compiled-package, nat-add-capture-entry-staging, nat-runtime-implementation, nat-add-site")
-Construct the actual package and, for this capture, derive the encoded entry's
-parameter/local alignment, ownership and full runtime relation from the reviewed
-current input data. Prove the installed primitive laws and derive the required
-capacity/headroom facts from explicit input/resource bounds. Follow the
-supplied successful source execution through this retained body. Establish its
-current-state invariant and the operation evidence at the actual addition site:
-reconstruct call shape,
-result kind and exact ABI-row agreement, and place the response evidence at
-the source phase where it is available. Preserve the full runtime relation,
-compose the resulting target segments and prove the named/body connection at
-this exact positive-arity entry to obtain the selected executable export return.
-
-This direct fixed-capture argument proves the operation and invariant facts it
-uses. The general {bpref "compiler-entry-construction"}[entry construction],
-{bpref "compiler-resource-adequacy"}[resource adequacy],
-{bpref "compiler-named-entry-bridge"}[named-entry bridge] and
-{bpref "compilation-evidence-soundness"}[checker-soundness route] may later
-supply reusable proofs; proving all of those general statements is not a
-prerequisite of this first capture result. The corresponding concrete
-obligations remain part of this proof. Neither source totality nor an arithmetic
-sum theorem is needed to preserve a given successful source execution.
+:::proof "nat-add-compiler-preservation" (uses := "nat-add-preservation-of-lowering, nat-add-supported-lowering, nat-add-canonical-type-recognition, nat-add-cache-collector-empty")
+Prove successful lowering, recognition of the canonical object type and
+emptiness of the source cache table. Instantiate the conditional theorem at
+these outputs before choosing any invocation arguments. General compiler
+admission and whole-fragment checker soundness have their own proof routes.
 :::
 
 The following existing target is the later application corollary. Its stronger
@@ -1376,8 +1460,8 @@ interfaces agree.
 3. *Discharge the actual addition site's compiler obligations.* From the
    maintained current-state facts, prove the
    {bpref "nat-add-site"}[call-shape, result-kind and exact ABI-row evidence]
-   at the right source phase. Prove installed primitive refinement and usable
-   resource bounds separately. Exit: local admission follows internally from
+   at the right source phase. Apply the {bpref "nat-runtime-implementation"}[provider theorem] with
+   the budget for the addition result. Exit: local admission follows internally from
    the related state and primitive semantics, with no new readiness certificate.
 4. *Prove compiler preservation for this capture.* Follow any supplied
    successful source execution and derive the actual selected export return
@@ -1583,10 +1667,10 @@ For the actual capture, the clauses and evidence are:
   * {bpref "nat-add-input-domain"}[Two decoded Nat arguments] determine the {bpref "nat-add-contract"}[canonical sum response] and its heap/cursor/world effects; source resumption appends the event. Metadata is unrestricted by this response clause, so declaration/ABI alignment remains a compiler obligation. The validation handler's conformance and domain availability are separately checked.
 *
   * Current invocation
-  * Require source freshness, two `NatArgument` facts for $`a,b`, one witness relating the full current source/target runtime, a clear target failure channel, and {name FirTalos.Concrete.ConstructorArgumentsRelated}`ConstructorArgumentsRelated` at the two `tobject` lanes. Use the actual generated row and positive-arity/cache policy to derive body binding, local alignment and arity. An unexplained full entry frame is not an extra user certificate.
+  * The {bpref "nat-add-preservation-of-lowering"}[direct capture proof] takes two source naturals, their related concrete words and one witness relating the current source runtime to the target runtime. The compiled body supplies the order of parameters and the result local.
 *
   * Installation and resources
-  * Identify the chosen $`J` with `store.host.externals`; prove its local refinement separately. Target allocator/frontier validity, {name Fir.Wasm.Concrete.MemoryState.AddressSpaceBudget}`AddressSpaceBudget k` and `naturalAllocationBytes(a+b) ≤ k` describe the local allocation guard. Deriving the complete invocation resource law, its numeric side conditions and any input-construction cost remains open.
+  * Install {bpref "nat-runtime-implementation"}[the verified addition provider]. For a current heap with {name Fir.Wasm.Concrete.MemoryState.AddressSpaceBudget}`AddressSpaceBudget k`, the inequality `naturalAllocationBytes (a + b) ≤ k` suffices for the result allocation. Inputs are already represented at entry. The {bpref "nat-add-immediate-entry"}[immediate-input class] constructs such entries from the empty runtime.
 :::
 
 ### Backend profile and invocation meaning are different predicates
@@ -1680,9 +1764,7 @@ these rules preserve the source realization through the actual phases and derive
 compiler readiness using the source laws and actual compiler facts. The
 independent backend profile generates a separate guard-coverage obligation;
 neither static coverage nor pipeline acceptance establishes source preservation.
-Exact allocation costs and installed-handler refinement remain their own obligations.
-The finite body membership test addresses the structural part; source-rule
-preservation and the compiled Nat-add export theorem remain open. The separate
+For the fixed addition capture, the {bpref "nat-add-preservation-of-lowering"}[direct proof] uses the result cost and the installed provider law. The finite body membership test handles the structural part of the general fragment argument. Source-rule preservation for the full grammar remains open. The separate
 {bpref "nat-add-capture-totality"}[fixed captured source execution] and
 {bpref "nat-add-capture-preservation"}[source-heap preservation] are checked;
 they do not establish operational soundness of the whole grammar.
@@ -2000,7 +2082,7 @@ statement and the trust chapter explains its evidence.
 *
   * {bpref "nat-add-compiler-preservation"}[]
   * Every successful source invocation of the actual captured Nat program yields its actual compiled export's related value and full final runtime on the reviewed input/resource domain.
-  * Open central capture goal. Actual package, concrete entry, installed primitive/resource and local operation/invariant proofs remain; no general checker or source-totality prerequisite.
+  * The {bpref "nat-add-preservation-of-lowering"}[conditional theorem] handles the named entry, provider and generated return. Discharge its three static compilation hypotheses at this capture.
 *
   * {bpref "nat-add-export-instance"}[]
   * The generated export returns the encoded sum for every permitted pair of naturals.
