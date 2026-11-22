@@ -1,4 +1,5 @@
 import FirBlueprint.Targets.NatAddCapture
+import FirBlueprint.Targets.NatAddProvider
 import FirBlueprint.Targets.NatAddGeneratedModule
 import FirBlueprint.Targets.NatAddValidationStack
 import FirBlueprint.Targets.NatAddValidationMetadata
@@ -27,8 +28,10 @@ binary external as a lazy initializer.
 A separate trust assertion checks the compiled output, cache and validator
 endpoints' exact axiom inventories. Value agreement
 alone cannot detect a new proof dependency.
-Neither check installs a concrete external implementation or establishes
-runtime preservation. This test remains outside the proof library.
+Execution checks call the selected export with an installed addition provider
+and inspect the result and ordered arguments recorded in its trace. A separate
+call exercises the default store's rejection. This test remains outside the
+proof library.
 -/
 
 open Lean Lean.Compiler Lean.Elab.Command
@@ -36,6 +39,38 @@ open Fir.Wasm
 
 private def requirePipeline (label : String) (accepted : Bool) : CoreM Unit := do
   unless accepted do throwError "NatAddPipeline: {label}"
+
+open Fir.Wasm.Concrete FirTalos.Concrete in
+private def checkAdditionRun (source : Fir.Wasm.Module) (target : FirTalos.AdaptedModule)
+    (hosts : ResolvedHosts) (index left right : Nat) : CoreM Unit := do
+  let store := initialStore source target.wasmModule FirBlueprint.Targets.natAddProvider
+  let .ok (heap, leftWord) := allocateNatural store.host.runtime.heap left
+    | throwError "NatAddPipeline: could not encode left operand {left}"
+  let .ok (heap, rightWord) := allocateNatural heap right
+    | throwError "NatAddPipeline: could not encode right operand {right}"
+  let store := { store with host.runtime.heap := heap }
+  -- The Talos entry point takes an operand stack, with the last argument on top.
+  let stack := [Wasm.Value.i32 (UInt32.ofNat rightWord.value), .i32 (UInt32.ofNat leftWord.value)]
+  let .Success [.i32 result] final := Wasm.run 3 target.wasmModule index store stack hosts.env
+    | throwError "NatAddPipeline: generated export failed on {left} + {right}"
+  let word := Word32.ofUInt32 result
+  let sum := left + right
+  let decoded := if sum ≤ Fir.LeanIR.Impure.maxTaggedPayload then
+      UInt64.toNat <$> readTag final.host.runtime.heap word
+    else readNatural final.host.runtime.heap word
+  let .ok actual := decoded
+    | throwError "NatAddPipeline: returned word could not be decoded on {left} + {right}"
+  requirePipeline s!"incorrect result on {left} + {right}" (actual == sum)
+  let [event] := final.host.runtime.trace.toList
+    | throwError "NatAddPipeline: expected one external call on {left} + {right}"
+  let #[.word32 first, .word32 second] := event.args
+    | throwError "NatAddPipeline: expected two word32 operands in the call trace"
+  let .word32 returned := event.result
+    | throwError "NatAddPipeline: expected a word32 result in the call trace"
+  requirePipeline "call trace differs from the exported invocation"
+    (event.name == ``Nat.add && first == leftWord && second == rightWord && returned == word)
+  requirePipeline "addition changed the world or left a failure"
+    (final.host.runtime.world == store.host.runtime.world && final.host.failure?.isNone)
 
 -- Executable oracle: evaluate the retained capture independently of its theorem.
 run_cmd do
@@ -160,6 +195,18 @@ run_cmd do
     (selected.results == [.i32])
   liftCoreM <| requirePipeline "resolved hosts and adapted imports are misaligned"
     (hosts.hosts.length == target.wasmModule.imports.length)
+
+  -- Exercise immediate, promoted and multi-limb inputs and results, including
+  -- the boundary where two immediate inputs require allocating the result.
+  for (left, right) in [(2, 7), (2^31 - 1, 1), (2^31 + 5, 2^65 + 7), (2^66 + 5, 2^67 + 3)] do
+    liftCoreM <| checkAdditionRun source target hosts index left right
+  let defaultStore := FirTalos.Concrete.initialStore source target.wasmModule
+  match Wasm.run 3 target.wasmModule index defaultStore [.i32 15, .i32 5] hosts.env with
+  | .Trap final _ =>
+    let some (.runtime (.source (.runtime (.externalFailure name _)))) := final.host.failure?
+      | throwError "NatAddPipeline: default store trapped for an unrelated reason"
+    liftCoreM <| requirePipeline "default store trapped on an unexpected import" (name == ``Nat.add)
+  | _ => throwError "NatAddPipeline: expected the unconfigured store to reject Nat.add"
 
 -- Compiled proof dependency regression: reject native or other added axioms.
 run_cmd do
