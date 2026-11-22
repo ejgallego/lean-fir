@@ -1,5 +1,7 @@
 import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.NatAddProvider
+import FirBlueprint.Targets.NatAddImmediateEntry
+import FirBlueprint.Targets.NatAddPreservation
 import FirBlueprint.Targets.NatAddGeneratedModule
 import FirBlueprint.Targets.NatAddValidationStack
 import FirBlueprint.Targets.NatAddValidationMetadata
@@ -208,7 +210,7 @@ run_cmd do
     liftCoreM <| requirePipeline "default store trapped on an unexpected import" (name == ``Nat.add)
   | _ => throwError "NatAddPipeline: expected the unconfigured store to reject Nat.add"
 
--- Compiled proof dependency regression: reject native or other added axioms.
+-- Compare the compiled proofs with their exact expected axiom inventories.
 run_cmd do
   FirTalos.TrustAudit.check
     ``FirBlueprint.Targets.natAddGeneratedModuleOfLowerSupported
@@ -246,3 +248,25 @@ run_cmd do
   FirTalos.TrustAudit.check
     ``FirBlueprint.Targets.natAddValidateModuleIffCacheEmptyOfCanonicalAbi
     FirTalos.TrustAudit.standardAxioms
+
+run_cmd do
+  let standard := FirTalos.TrustAudit.standardAxioms
+  for endpoint in #[``FirBlueprint.Contracts.BinaryImportReturn.body_wp,
+      ``FirBlueprint.Contracts.BinaryImportReturn.export_terminatesWith,
+      ``FirBlueprint.Targets.binaryNaturalProvider_handlerAt,
+      ``FirBlueprint.Targets.natAddProvider_handlerAt,
+      ``FirBlueprint.Targets.natAddAdaptationOfCanonicalAbiAndCacheEmpty,
+      ``FirBlueprint.Targets.natAddAdaptedModuleShape,
+      ``FirBlueprint.Targets.natAddResolvedHostsOfCanonicalAbiAndCacheEmpty,
+      ``FirBlueprint.Targets.natAddTargetExportOfPrimitiveCall,
+      ``FirBlueprint.Targets.natAddImmediateEntry] do
+    FirTalos.TrustAudit.check endpoint standard
+  FirTalos.TrustAudit.check ``FirBlueprint.Targets.binaryImportReturnInstructions
+    #["propext", "Quot.sound"]
+  -- These proofs use the production lemma that reassembles a memory word.
+  let withByteAssembly := standard ++
+    #["_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"]
+  for endpoint in #[``FirBlueprint.Contracts.NaturalImport.externalStep_of_budget,
+      ``FirBlueprint.Targets.natAddPrimitiveReturnOfRelatedInputs,
+      ``FirBlueprint.Targets.natAddExportPreservationOfCanonicalAbiAndCacheEmpty] do
+    FirTalos.TrustAudit.check endpoint withByteAssembly
