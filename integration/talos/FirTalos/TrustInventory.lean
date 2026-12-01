@@ -65,9 +65,7 @@ def compilerExportNativeDebt : Array String := #[
   "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_9",
   "Fir.Wasm.Concrete.LiveHeapRel.readBoxedScalar_tagged_refines._native.native_decide.ax_1_3",
   "Fir.Wasm.Concrete.LiveHeapRel.readBoxedScalar_tagged_refines._native.native_decide.ax_1_4",
-  "Fir.Wasm.Concrete.LiveHeapRel.readBoxedScalar_tagged_refines._native.native_decide.ax_1_2",
-  "_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte16._native.bv_decide.ax_1_6",
-  "_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"]
+  "Fir.Wasm.Concrete.LiveHeapRel.readBoxedScalar_tagged_refines._native.native_decide.ax_1_2"]
 
 /-- Measured against the original validated direct-let proof at `14a2b07f`.
 The frame-preserving and root-preserving wrappers inherit exactly this debt;
@@ -125,8 +123,7 @@ def directLetNativeDebt : Array String := #[
   "FirTalos.Concrete.ConcreteRuntimeRel.boxScalarAtResultKind._native.native_decide.ax_1_4",
   "FirTalos.Concrete.ConcreteRuntimeRel.boxScalarAtResultKind._native.native_decide.ax_1_5",
   "FirTalos.Concrete.ConcreteRuntimeRel.boxScalarAtResultKind._native.native_decide.ax_1_6",
-  "FirTalos.Concrete.ConcreteRuntimeRel.boxScalarAtResultKind._native.native_decide.ax_1_7",
-  "_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"]
+  "FirTalos.Concrete.ConcreteRuntimeRel.boxScalarAtResultKind._native.native_decide.ax_1_7"]
 
 /-- Existing scalar-case debt, measured before root transport at `3ddb98e8`.
 The original validation-derived dispatcher was also measured at `381d915a`;
@@ -147,15 +144,12 @@ same exact set. Saturated entry was measured at `d4a047e2`; its checked-spine
 helper and rooted callee producer retain the same dependency as the original.
 The focused wrappers retain
 precisely this dependency; this is an exact inventory, not a new trust approval. -/
-def referenceCountNativeDebt : Array String := #[
-  "_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"]
+def referenceCountNativeDebt : Array String := #[]
 
 /-- Existing packed-scalar field mutation dependencies measured at `c42bc5d2`
 before frame/root transport. The layout premise and exact dependency set are
 retained, not discharged or newly approved. -/
-def packedScalarFieldNativeDebt : Array String := #[
-  "_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte16._native.bv_decide.ax_1_6",
-  "_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"]
+def packedScalarFieldNativeDebt : Array String := #[]
 
 def scalarInstallationNativeDebt : Array String := #[
   "FirTalos.Concrete.ResidentMemoryRel.read32_write32_self._native.bv_decide.ax_1_7",
@@ -176,13 +170,11 @@ def scalarInstallationNativeDebt : Array String := #[
   "FirTalos.Concrete.ResidentScalarBox.instructions_boxUInt64ObjectFunction._native.native_decide.ax_1_5",
   "FirTalos.Concrete.ResidentScalarBox.UInt64ObjectInstallation.signature._native.native_decide.ax_1_1",
   "FirTalos.Concrete.ResidentScalarBox.UInt64ObjectInstallation.signature._native.native_decide.ax_1_2",
-  "FirTalos.Concrete.ResidentScalarBox.UInt64ObjectInstallation.signature._native.native_decide.ax_1_3",
-  "_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"]
+  "FirTalos.Concrete.ResidentScalarBox.UInt64ObjectInstallation.signature._native.native_decide.ax_1_3"]
 
 /-- Measured on both the original raw Array push refinement and its
 region-preserving extension. The extension adds no native dependency. -/
-def arrayPushMemoryNativeDebt : Array String := #[
-  "_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"]
+def arrayPushMemoryNativeDebt : Array String := #[]
 
 def literalExampleNativeDebt : Array String := #[
   "FirTalos.compareObservations_returned_empty_tagged_42._native.native_decide.ax_1_2",
