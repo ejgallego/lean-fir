@@ -474,9 +474,20 @@ def letValueReferencesFVar (target : FVarId) : LCNF.LetValue .impure → Bool
 
 /-- Raw source parameter types whose physical Wasm argument lane is erased.
 `void` contributes no semantic value, while source `erased` carries the
-canonical erased sentinel. -/
+canonical erased sentinel. Classify these canonical constants and `tobject`
+through the public ABI classifier; preserve the raw expression comparisons
+for every other input. -/
 def erasedParameterSinkType (type : Expr) : Bool :=
-  type == LCNF.ImpureType.erased || type == LCNF.ImpureType.void
+  match type with
+  | LCNF.ImpureType.erased | LCNF.ImpureType.void | LCNF.ImpureType.tobject =>
+      match abiKind? type with
+      | .ok (some .erased) | .ok none => true
+      | _ => false
+  | _ => type == LCNF.ImpureType.erased || type == LCNF.ImpureType.void
+
+/-- A canonical `tobject` parameter is not itself a physical-erased sink. -/
+theorem erasedParameterSinkType_tobject :
+    erasedParameterSinkType LCNF.ImpureType.tobject = false := rfl
 
 /-- Compiler-selected object carriers which may be refined to an erased
 physical lane after structural use checking. `tagged` is included only for
