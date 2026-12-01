@@ -2283,10 +2283,6 @@ theorem NaturalLiteralSupported.structuredFlatProgram
             (.runtime (.literal (.nat value) .tobject)) with
       | none =>
           simp [instructions, instruction, callFound] at valueAdapted
-          change
-            Except.error AdapterError.unknownCallTarget =
-              Except.ok targetValue at valueAdapted
-          cases valueAdapted
       | some callIndex =>
           have expectedAdapted :
               instructions sourceModule sourceFunction labels
@@ -2338,10 +2334,6 @@ theorem StringLiteralSupported.structuredFlatProgram
             (.runtime (.literal (.str value) .object)) with
       | none =>
           simp [instructions, instruction, callFound] at valueAdapted
-          change
-            Except.error AdapterError.unknownCallTarget =
-              Except.ok targetValue at valueAdapted
-          cases valueAdapted
       | some callIndex =>
           have expectedAdapted :
               instructions sourceModule sourceFunction labels
@@ -12804,6 +12796,11 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         expectedResult facts sourceRuntime sourceEnv (.cases cases) resultFacts
         resultRuntime resultEnv resultValue requiredBytes
   | persistentOwnershipEffect
+      {sourceRuntime : RuntimeState} {sourceEnv : Env}
+      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {context : Fir.Wasm.Context} {expectedResult : AbiKind}
+      {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
+      {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
       (supported :
         PersistentOwnershipEffectSupported sourceRuntime sourceEnv code
           continuation nextRuntime)
@@ -12818,6 +12815,11 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         expectedResult facts sourceRuntime sourceEnv code resultFacts
         resultRuntime resultEnv resultValue requiredBytes
   | ordinaryIncrementEffect
+      {sourceRuntime : RuntimeState} {sourceEnv : Env}
+      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {context : Fir.Wasm.Context} {expectedResult : AbiKind}
+      {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
+      {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
       (supported :
         OrdinaryIncrementEffectSupported context sourceRuntime sourceEnv code
           continuation nextRuntime)
@@ -12832,6 +12834,11 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         expectedResult facts sourceRuntime sourceEnv code resultFacts
         resultRuntime resultEnv resultValue requiredBytes
   | ordinaryDecrementEffect
+      {sourceRuntime : RuntimeState} {sourceEnv : Env}
+      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {context : Fir.Wasm.Context} {expectedResult : AbiKind}
+      {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
+      {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
       (supported :
         OrdinaryDecrementEffectSupported context sourceRuntime sourceEnv code
           continuation nextRuntime)
@@ -12846,6 +12853,11 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         expectedResult facts sourceRuntime sourceEnv code resultFacts
         resultRuntime resultEnv resultValue requiredBytes
   | ordinaryDeleteEffect
+      {sourceRuntime : RuntimeState} {sourceEnv : Env}
+      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {context : Fir.Wasm.Context} {expectedResult : AbiKind}
+      {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
+      {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
       (supported :
         OrdinaryDeleteEffectSupported context sourceRuntime sourceEnv code
           continuation nextRuntime)
@@ -12860,6 +12872,11 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         expectedResult facts sourceRuntime sourceEnv code resultFacts
         resultRuntime resultEnv resultValue requiredBytes
   | constructorTagEffect
+      {sourceRuntime : RuntimeState} {sourceEnv : Env}
+      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {context : Fir.Wasm.Context} {expectedResult : AbiKind}
+      {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
+      {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
       (supported :
         ConstructorTagEffectSupported context sourceRuntime sourceEnv code
           continuation nextRuntime)
@@ -12874,6 +12891,11 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         expectedResult facts sourceRuntime sourceEnv code resultFacts
         resultRuntime resultEnv resultValue requiredBytes
   | objectFieldFVarEffect
+      {sourceRuntime : RuntimeState} {sourceEnv : Env}
+      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {context : Fir.Wasm.Context} {expectedResult : AbiKind}
+      {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
+      {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
       (supported :
         ObjectFieldFVarEffectSupported context sourceRuntime sourceEnv code
           continuation nextRuntime)
@@ -12888,6 +12910,11 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         expectedResult facts sourceRuntime sourceEnv code resultFacts
         resultRuntime resultEnv resultValue requiredBytes
   | objectFieldErasedEffect
+      {sourceRuntime : RuntimeState} {sourceEnv : Env}
+      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {context : Fir.Wasm.Context} {expectedResult : AbiKind}
+      {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
+      {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
       (supported :
         ObjectFieldErasedEffectSupported context sourceRuntime sourceEnv code
           continuation nextRuntime)
@@ -12902,6 +12929,11 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         expectedResult facts sourceRuntime sourceEnv code resultFacts
         resultRuntime resultEnv resultValue requiredBytes
   | usizeFieldEffect
+      {sourceRuntime : RuntimeState} {sourceEnv : Env}
+      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {context : Fir.Wasm.Context} {expectedResult : AbiKind}
+      {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
+      {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
       (supported :
         USizeFieldEffectSupported context sourceRuntime sourceEnv code
           continuation nextRuntime)
@@ -12916,6 +12948,11 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         expectedResult facts sourceRuntime sourceEnv code resultFacts
         resultRuntime resultEnv resultValue requiredBytes
   | scalarFieldEffect
+      {sourceRuntime : RuntimeState} {sourceEnv : Env}
+      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {context : Fir.Wasm.Context} {expectedResult : AbiKind}
+      {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
+      {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
       (supported :
         ScalarFieldEffectSupported context sourceRuntime sourceEnv code
           continuation nextRuntime)
