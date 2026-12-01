@@ -615,11 +615,13 @@ steps and consumes the third fuel unit. The runtime is arbitrary, including
 when its globals already contain an entry for `d.name`.
 :::
 
-:::proof "uint64-identity-named-source-return" (uses := "named_call_arity_split, nullary_cache_semantics, return_and_unreachable")
-The nonempty argument array bypasses the nullary global-cache lookup. Lookup
-selects the actual captured declaration, and exact binding installs $`E_x`.
+:::proof "uint64-identity-named-source-return" (uses := "core_step_function")
+The {bpref "named_call_arity_split"}[named-call rules] select the actual
+captured declaration, and exact binding installs $`E_x`. The nonempty argument
+array bypasses the {bpref "nullary_cache_semantics"}[nullary cache lookup].
 There are no excess arguments to save in an apply frame; the nonnullary call
-also adds no cache frame. The next step reads the bound parameter and yields
+also adds no cache frame. The {bpref "return_and_unreachable"}[return rule]
+reads the bound parameter and yields
 $`v_x`. With empty frames, the following inspection returns the observation.
 None of these operations changes the runtime or makes an external request.
 :::

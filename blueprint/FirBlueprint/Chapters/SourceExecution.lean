@@ -381,7 +381,7 @@ to a path without changing its length. The last two results concern advances
 returning `next`. An implementation failure ends with `done`, so it can appear
 in executable evaluation without supplying a specification successor.
 
-:::theorem "run_done_soundness" (uses := "fuel_runner_accounting, executable_evaluation") (lean := "Fir.LeanIR.Impure.run_done_sound") (autoDeps := false)
+:::theorem "run_done_soundness" (uses := "source-fuel-runner, executable_evaluation") (lean := "Fir.LeanIR.Impure.run_done_sound") (autoDeps := false)
 For every fuel bound, implementation $`\varepsilon`, initial state
 $`\sigma` and observation $`o`, if `run fuel ε σ = .done o`, then
 `ExecEvaluates ε σ o`. No external specification premise is needed: this
@@ -390,8 +390,10 @@ result connects the fuel loop to the executable evaluation relation.
 $$`\mathsf{run}(n,\varepsilon,\sigma)=\mathsf{done}(o)
 \ \Longrightarrow\ \mathsf{ExecEvaluates}_{\varepsilon}(\sigma,o).`
 
-The proof is induction on fuel. Zero fuel cannot meet the premise. At positive
-fuel, a terminal inspection gives a witness with zero successful advances. A
+The {bpref "fuel_runner_accounting"}[runner accounting] explains why finishing
+uses one last inspection. The proof is induction on fuel. Zero fuel cannot
+meet the premise. At positive fuel, a terminal inspection gives a witness
+with zero successful advances. A
 successor inspection uses the induction hypothesis and prepends one
 `ExecSteps.step`. The completed observation may be returned or faulty; the
 statement does not assert successful return, completeness or a sufficient

@@ -1259,7 +1259,7 @@ constructs an entire class of permitted invocations. The preservation proof
 also applies to represented heap operands and to sums that require allocation.
 :::
 
-:::theorem "nat-add-compiler-preservation" (parent := "execution") (owner := "w6") (priority := "high") (uses := "nat-add-capture, compiler-invocation-domain, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.natAddCompilerPreservation") (autoDeps := false)
+:::theorem "nat-add-compiler-preservation" (parent := "execution") (owner := "w6") (priority := "high") (uses := "nat-add-capture, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.natAddCompilerPreservation") (autoDeps := false)
 For the captured $`p_+` and its named entry $`e_+`, production lowering,
 adaptation and host resolution succeed once, fixing the module $`M_+`,
 export $`\hat e_+` and object ABI. For every invocation in the represented-input and current-heap
@@ -1270,8 +1270,9 @@ value representing $`v` at $`A_+`, with its final store related to the full
 source runtime $`r_f` under the return postcondition. This includes the world,
 ordered trace, globals and heap relation, with a clear target failure channel.
 
-The invocation supplies the installed addition provider, related starting
-states, two represented naturals, and address space for their result.
+The {bpref "compiler-invocation-domain"}[invocation conditions] here are the
+installed addition provider, related starting states, two represented naturals,
+and address space for their result.
 The {bpref "nat-add-immediate-entry"}[immediate-input class] gives a concrete
 family of such invocations.
 :::
