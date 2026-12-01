@@ -475,9 +475,18 @@ classifying that exact declaration/parameter node. Unknown declarations,
 arity mismatches, exhausted fuel, revisited nodes, and external carrier
 parameters all fail closed.
 -/
+private theorem erasedLetValue_size (decl : LCNF.LetDecl .impure) :
+    sizeOf decl.value < sizeOf decl := by cases decl; simp +arith
+
+private theorem erasedFunValue_size (decl : LCNF.FunDecl .impure) :
+    sizeOf decl.value < sizeOf decl := by cases decl; simp +arith [LCNF.FunDecl.value]
+
+private theorem erasedCasesAlts_size (cases : LCNF.Cases .impure) :
+    sizeOf cases.alts < sizeOf cases := by cases cases; simp +arith [LCNF.Cases.alts]
+
 mutual
 
-private partial def erasedOnlyParameterAux
+private def erasedOnlyParameterAux
     (program : Fir.LeanIR.ImpureProgram) (fuel : Nat)
     (visited : List (Name × Name)) (decl : LCNF.Decl .impure)
     (param : LCNF.Param .impure) : Bool :=
@@ -492,8 +501,12 @@ private partial def erasedOnlyParameterAux
             fvarUsesOnlyAtErasedParametersAux program fuel visited param.fvarId code &&
               fvarForwardedToErasedParameterAux program fuel visited param.fvarId code
         | .extern _ => false
+termination_by (fuel, 0, 0)
+decreasing_by
+  all_goals simp_wf
+  all_goals simp +arith [Prod.lex_def]
 
-private partial def parameterAcceptsErasedForwardingAux
+private def parameterAcceptsErasedForwardingAux
     (program : Fir.LeanIR.ImpureProgram) (fuel : Nat)
     (visited : List (Name × Name)) (decl : LCNF.Decl .impure)
     (param : LCNF.Param .impure) : Bool :=
@@ -503,19 +516,27 @@ private partial def parameterAcceptsErasedForwardingAux
     erasedOnlyParameterAux program fuel visited decl param
   else
     false
+termination_by (fuel, 0, 1)
+decreasing_by
+  all_goals simp_wf
+  all_goals simp +arith [Prod.lex_def]
 
-private partial def argUsesOnlyAtErasedParameterAux
+private def argUsesOnlyAtErasedParameterAux
     (program : Fir.LeanIR.ImpureProgram) (fuel : Nat)
     (visited : List (Name × Name)) (target : LCNF.Decl .impure)
-    (tracked : FVarId) (param : LCNF.Param .impure) :
-    LCNF.Arg .impure → Bool
+    (tracked : FVarId) (param : LCNF.Param .impure) (arg : LCNF.Arg .impure) : Bool :=
+  match arg with
   | .erased => true
   | .fvar fvarId =>
       !sameFVar tracked fvarId ||
         parameterAcceptsErasedForwardingAux program fuel visited target param
   | .type _ h => nomatch h
+termination_by (fuel, sizeOf arg, 0)
+decreasing_by
+  all_goals simp_wf
+  all_goals simp +arith [Prod.lex_def]
 
-private partial def namedArgsUseOnlyAtErasedParametersAux
+private def namedArgsUseOnlyAtErasedParametersAux
     (program : Fir.LeanIR.ImpureProgram) (fuel : Nat)
     (visited : List (Name × Name)) (tracked : FVarId) (name : Name)
     (args : Array (LCNF.Arg .impure)) : Bool :=
@@ -525,23 +546,37 @@ private partial def namedArgsUseOnlyAtErasedParametersAux
     match program.findDecl? name with
     | some target =>
         args.size <= target.params.size &&
-          ((target.params.extract 0 args.size).zip args |>.all fun pair =>
+          ((target.params.extract 0 args.size).zip args |>.attach.all fun pair =>
             argUsesOnlyAtErasedParameterAux program fuel visited target tracked
-              pair.fst pair.snd)
+              pair.val.fst pair.val.snd)
     | none => false
+termination_by (fuel, sizeOf args, 1)
+decreasing_by
+  all_goals simp_wf
+  all_goals simp +arith [Prod.lex_def]
+  all_goals
+    have h := Array.sizeOf_lt_of_mem (Array.of_mem_zip pair.property).2
+    simp_all +arith <;> omega
 
-private partial def letValueUsesOnlyAtErasedParametersAux
+private def letValueUsesOnlyAtErasedParametersAux
     (program : Fir.LeanIR.ImpureProgram) (fuel : Nat)
-    (visited : List (Name × Name)) (tracked : FVarId) :
-    LCNF.LetValue .impure → Bool
+    (visited : List (Name × Name)) (tracked : FVarId) (value : LCNF.LetValue .impure) : Bool :=
+  match value with
   | .fap name args | .pap name args =>
       namedArgsUseOnlyAtErasedParametersAux program fuel visited tracked name args
   | value => !letValueReferencesFVar tracked value
+termination_by (fuel, sizeOf value, 0)
+decreasing_by
+  all_goals simp_wf
+  all_goals simp +arith [Prod.lex_def]
+  all_goals
+    have h : 0 < sizeOf args := by cases args; simp +arith
+    simp_all +arith <;> omega
 
-private partial def fvarUsesOnlyAtErasedParametersAux
+private def fvarUsesOnlyAtErasedParametersAux
     (program : Fir.LeanIR.ImpureProgram) (fuel : Nat)
-    (visited : List (Name × Name)) (tracked : FVarId) :
-    LCNF.Code .impure → Bool
+    (visited : List (Name × Name)) (tracked : FVarId) (code : LCNF.Code .impure) : Bool :=
+  match code with
   | .let decl continuation =>
       !sameFVar decl.fvarId tracked &&
         letValueUsesOnlyAtErasedParametersAux program fuel visited tracked decl.value &&
@@ -554,8 +589,8 @@ private partial def fvarUsesOnlyAtErasedParametersAux
   | .jmp _ args => !argsReferenceFVar tracked args
   | .cases cases =>
       !sameFVar tracked cases.discr &&
-        cases.alts.all
-          (fvarUsesOnlyAtErasedParametersAltAux program fuel visited tracked)
+        cases.alts.attach.all
+          (fun alt => fvarUsesOnlyAtErasedParametersAltAux program fuel visited tracked alt.val)
   | .return fvarId => !sameFVar tracked fvarId
   | .unreach _ => true
   | .oset objectId _ arg continuation =>
@@ -571,43 +606,73 @@ private partial def fvarUsesOnlyAtErasedParametersAux
   | .del objectId continuation =>
       !sameFVar tracked objectId &&
         fvarUsesOnlyAtErasedParametersAux program fuel visited tracked continuation
+termination_by (fuel, sizeOf code, 0)
+decreasing_by
+  all_goals simp_wf
+  all_goals simp +arith [Prod.lex_def]
+  all_goals first
+    | have h := erasedLetValue_size decl
+      simp_all +arith <;> omega
+    | have h := erasedFunValue_size decl
+      simp_all +arith <;> omega
+    | have h := Array.sizeOf_lt_of_mem alt.property
+      have h' := erasedCasesAlts_size cases
+      simp_all +arith <;> omega
 
-private partial def fvarUsesOnlyAtErasedParametersAltAux
+private def fvarUsesOnlyAtErasedParametersAltAux
     (program : Fir.LeanIR.ImpureProgram) (fuel : Nat)
-    (visited : List (Name × Name)) (tracked : FVarId) :
-    LCNF.Alt .impure → Bool
+    (visited : List (Name × Name)) (tracked : FVarId) (alt : LCNF.Alt .impure) : Bool :=
+  match alt with
   | .ctorAlt _ code | .default code =>
       fvarUsesOnlyAtErasedParametersAux program fuel visited tracked code
   | .alt _ _ _ h => nomatch h
+termination_by (fuel, sizeOf alt, 0)
+decreasing_by
+  all_goals simp_wf
+  all_goals simp +arith [Prod.lex_def]
 
-private partial def namedArgsForwardToErasedParameterAux
+private def namedArgsForwardToErasedParameterAux
     (program : Fir.LeanIR.ImpureProgram) (fuel : Nat)
     (visited : List (Name × Name)) (tracked : FVarId) (name : Name)
     (args : Array (LCNF.Arg .impure)) : Bool :=
   match program.findDecl? name with
   | some target =>
       args.size <= target.params.size &&
-        ((target.params.extract 0 args.size).zip args).any fun pair =>
-          match pair.snd with
+        ((target.params.extract 0 args.size).zip args).attach.any fun pair =>
+          match pair.val.snd with
           | .fvar fvarId =>
               sameFVar tracked fvarId &&
-                parameterAcceptsErasedForwardingAux program fuel visited target pair.fst
+                parameterAcceptsErasedForwardingAux program fuel visited target pair.val.fst
           | .erased => false
           | .type _ h => nomatch h
   | none => false
+termination_by (fuel, sizeOf args, 1)
+decreasing_by
+  all_goals simp_wf
+  all_goals simp +arith [Prod.lex_def]
+  all_goals
+    have h := Array.sizeOf_lt_of_mem (Array.of_mem_zip pair.property).2
+    simp_all +arith <;> omega
 
-private partial def letValueForwardsToErasedParameterAux
+private def letValueForwardsToErasedParameterAux
     (program : Fir.LeanIR.ImpureProgram) (fuel : Nat)
-    (visited : List (Name × Name)) (tracked : FVarId) :
-    LCNF.LetValue .impure → Bool
+    (visited : List (Name × Name)) (tracked : FVarId) (value : LCNF.LetValue .impure) : Bool :=
+  match value with
   | .fap name args | .pap name args =>
       namedArgsForwardToErasedParameterAux program fuel visited tracked name args
   | _ => false
+termination_by (fuel, sizeOf value, 0)
+decreasing_by
+  all_goals simp_wf
+  all_goals simp +arith [Prod.lex_def]
+  all_goals
+    have h : 0 < sizeOf args := by cases args; simp +arith
+    simp_all +arith <;> omega
 
-private partial def fvarForwardedToErasedParameterAux
+private def fvarForwardedToErasedParameterAux
     (program : Fir.LeanIR.ImpureProgram) (fuel : Nat)
-    (visited : List (Name × Name)) (tracked : FVarId) :
-    LCNF.Code .impure → Bool
+    (visited : List (Name × Name)) (tracked : FVarId) (code : LCNF.Code .impure) : Bool :=
+  match code with
   | .let decl continuation =>
       letValueForwardsToErasedParameterAux program fuel visited tracked decl.value ||
         fvarForwardedToErasedParameterAux program fuel visited tracked continuation
@@ -616,8 +681,8 @@ private partial def fvarForwardedToErasedParameterAux
       fvarForwardedToErasedParameterAux program fuel visited tracked decl.value ||
         fvarForwardedToErasedParameterAux program fuel visited tracked continuation
   | .cases cases =>
-      cases.alts.any
-        (fvarForwardedToErasedParameterAltAux program fuel visited tracked)
+      cases.alts.attach.any
+        (fun alt => fvarForwardedToErasedParameterAltAux program fuel visited tracked alt.val)
   | .oset _ _ _ continuation
   | .uset _ _ _ continuation
   | .sset _ _ _ _ _ continuation
@@ -627,16 +692,70 @@ private partial def fvarForwardedToErasedParameterAux
   | .del _ continuation =>
       fvarForwardedToErasedParameterAux program fuel visited tracked continuation
   | .jmp .. | .return .. | .unreach .. => false
+termination_by (fuel, sizeOf code, 0)
+decreasing_by
+  all_goals simp_wf
+  all_goals simp +arith [Prod.lex_def]
+  all_goals first
+    | have h := erasedLetValue_size decl
+      simp_all +arith <;> omega
+    | have h := erasedFunValue_size decl
+      simp_all +arith <;> omega
+    | have h := Array.sizeOf_lt_of_mem alt.property
+      have h' := erasedCasesAlts_size cases
+      simp_all +arith <;> omega
 
-private partial def fvarForwardedToErasedParameterAltAux
+private def fvarForwardedToErasedParameterAltAux
     (program : Fir.LeanIR.ImpureProgram) (fuel : Nat)
-    (visited : List (Name × Name)) (tracked : FVarId) :
-    LCNF.Alt .impure → Bool
+    (visited : List (Name × Name)) (tracked : FVarId) (alt : LCNF.Alt .impure) : Bool :=
+  match alt with
   | .ctorAlt _ code | .default code =>
       fvarForwardedToErasedParameterAux program fuel visited tracked code
   | .alt _ _ _ h => nomatch h
+termination_by (fuel, sizeOf alt, 0)
+decreasing_by
+  all_goals simp_wf
+  all_goals simp +arith [Prod.lex_def]
 
 end
+
+private theorem externalParameterRejects
+    (program : Fir.LeanIR.ImpureProgram) (fuel : Nat)
+    (visited : List (Name × Name)) (target : LCNF.Decl .impure)
+    (param : LCNF.Param .impure) (metadata : ExternAttrData)
+    (external : target.value = .extern metadata)
+    (notSink : erasedParameterSinkType param.type = false) :
+    parameterAcceptsErasedForwardingAux program fuel visited target param = false := by
+  have no : erasedOnlyParameterAux program fuel visited target param = false := by
+    cases fuel <;> simp [erasedOnlyParameterAux, external]
+  simp [parameterAcceptsErasedForwardingAux, notSink, no]
+
+private theorem namedExternalUseRejected
+    {program : Fir.LeanIR.ImpureProgram} {fuel : Nat}
+    {visited : List (Name × Name)} {tracked : FVarId} {name : Name}
+    {args : Array (LCNF.Arg .impure)} {target : LCNF.Decl .impure}
+    {param : LCNF.Param .impure}
+    (lookup : program.findDecl? name = some target)
+    (external : ∃ metadata, target.value = .extern metadata)
+    (paired : (param, .fvar tracked) ∈ (target.params.extract 0 args.size).zip args)
+    (notSink : erasedParameterSinkType param.type = false) :
+    namedArgsUseOnlyAtErasedParametersAux program fuel visited tracked name args = false := by
+  obtain ⟨metadata, external⟩ := external
+  have reference : argsReferenceFVar tracked args = true := by
+    exact Array.any_eq_true'.mpr ⟨.fvar tracked, (Array.of_mem_zip paired).2,
+      by simp [argReferencesFVar, sameFVar]⟩
+  have rejected : ((target.params.extract 0 args.size).zip args).attach.all
+      (fun pair => argUsesOnlyAtErasedParameterAux program fuel visited target tracked
+        pair.val.fst pair.val.snd) = false := by
+    apply Bool.eq_false_iff.mpr
+    intro accepted
+    have acceptedPair := Array.all_eq_true'.mp accepted
+      ⟨(param, .fvar tracked), paired⟩ (Array.mem_attach _ _)
+    simp [argUsesOnlyAtErasedParameterAux, sameFVar,
+      externalParameterRejects program fuel visited target param metadata external notSink]
+      at acceptedPair
+  simp only [namedArgsUseOnlyAtErasedParametersAux, reference, Bool.not_true,
+    Bool.false_eq_true, ↓reduceIte, lookup, rejected, Bool.and_false]
 
 /-- Check the tracked parameter's uses in one statically named call. Every
 tracked occurrence must reach either a raw physical-erased target or a
@@ -663,6 +782,24 @@ def fvarUsesOnlyAtErasedParameters (program : Fir.LeanIR.ImpureProgram)
     (tracked : FVarId) (code : LCNF.Code .impure) : Bool :=
   fvarUsesOnlyAtErasedParametersAux program
     (erasedParameterTraversalFuel program) [] tracked code
+
+/-- A use in a raw non-erased argument position of a direct external call
+rejects universal erasure, regardless of the other uses or continuation.
+This does not exclude other occurrences forwarding to a physical-erased sink. -/
+theorem directExternalUseBlocksUniversalErasure
+    {program : Fir.LeanIR.ImpureProgram} {tracked : FVarId} {name : Name}
+    {args : Array (LCNF.Arg .impure)} {decl : LCNF.LetDecl .impure}
+    {continuation : LCNF.Code .impure} {target : LCNF.Decl .impure}
+    {param : LCNF.Param .impure}
+    (call : decl.value = .fap name args)
+    (lookup : program.findDecl? name = some target)
+    (external : ∃ metadata, target.value = .extern metadata)
+    (paired : (param, .fvar tracked) ∈ (target.params.extract 0 args.size).zip args)
+    (notSink : erasedParameterSinkType param.type = false) :
+    fvarUsesOnlyAtErasedParameters program tracked (.let decl continuation) = false := by
+  simp [fvarUsesOnlyAtErasedParameters, fvarUsesOnlyAtErasedParametersAux,
+    call, letValueUsesOnlyAtErasedParametersAux,
+    namedExternalUseRejected lookup external paired notSink]
 
 def fvarUsesOnlyAtErasedParametersAlt (program : Fir.LeanIR.ImpureProgram)
     (tracked : FVarId) (alt : LCNF.Alt .impure) : Bool :=
