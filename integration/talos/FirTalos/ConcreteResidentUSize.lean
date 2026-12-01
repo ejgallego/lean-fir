@@ -555,12 +555,9 @@ theorem wp_conversionProgramImmediate
   have selected :
       1 &&& UInt32.ofNat
         (Word32.encodeImmediate payload.toNat fits).value = 1 := by
-    rw [show 1 &&& UInt32.ofNat
-      (Word32.encodeImmediate payload.toNat fits).value =
-        UInt32.ofNat
-          (Word32.encodeImmediate payload.toNat fits).value &&& 1 by
-      bv_decide]
-    exact Word32.encodeImmediate_and_one payload.toNat fits
+    rw [UInt32.and_comm (1 : UInt32)]
+    apply UInt32.toNat_inj.mp
+    simp [Word32.encodeImmediate]
   unfold conversionProgram
   simp only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons,
     valueLocal', Wasm.wp_const_cons, Wasm.wp_and_cons, selected]
@@ -1198,12 +1195,14 @@ theorem immediateWord_eq (payload : UInt64)
         (Word32.encodeImmediate payload.toNat (by
           unfold maxImmediatePayload
           omega)).value := by
-  rw [show (payload <<< (1 : UInt64)) ||| 1 =
-      (payload <<< (1 : UInt64)) + 1 by bv_decide]
-  simp only [UInt64.toNat_add, UInt64.toNat_shiftLeft, UInt64.toNat_one,
-    Nat.shiftLeft_eq]
-  apply UInt32.toNat_inj.mp
-  simp [Word32.encodeImmediate, UInt32.toNat_add, UInt32.toNat_mul]
+  have shiftedFits : payload.toNat <<< 1 < 2 ^ 64 := by
+    rw [Nat.shiftLeft_eq]
+    omega
+  apply congrArg UInt32.ofNat
+  simp only [UInt64.toNat_or, UInt64.toNat_shiftLeft, UInt64.toNat_one,
+    Nat.reduceMod, Nat.mod_eq_of_lt shiftedFits, Word32.encodeImmediate]
+  rw [← Nat.shiftLeft_add_eq_or_of_lt (by decide : 1 < 2 ^ 1), Nat.shiftLeft_eq]
+  exact Nat.mod_eq_of_lt (by omega)
 
 /-- The below-threshold arm returns a canonical tagged object word with the
 store and caller operand tail unchanged.  Since the program contains no

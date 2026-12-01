@@ -381,7 +381,7 @@ theorem instructions_releaseHeaderFunction
     Fir.Wasm.Emit.ResidentRelease.releaseHeaderBody,
     releaseHeaderProgram, FirTalos.instructions, FirTalos.instruction,
     FirTalos.findFVar?, Bind.bind, Except.bind, pure, Except.pure]
-  native_decide
+  decide
 
 /-- Canonical adapted target shape of W7's public header-release helper. -/
 def releaseHeaderTargetFunction (suffix : Wasm.Program) : Wasm.Function := {
@@ -2004,8 +2004,8 @@ theorem ValueRel.wp_checkedDecrementLocalProgram_tobject
           cases taggedRelated with
           | immediate payload fits =>
               apply wp_checkedDecrementLocalProgram_tagged valueFound
-              · simp [Word32.encodeImmediate]
-                bv_decide
+              · rw [UInt32.and_comm (1 : UInt32), ne_eq, ← UInt32.toNat_inj]
+                simp [Word32.encodeImmediate]
               · exact noop
           | promoted found =>
               have classified := valid.promotedHeap _ _ found
@@ -2047,8 +2047,8 @@ theorem ValueRel.wp_checkedDecrementLocalProgram_tobject_then
           cases taggedRelated with
           | immediate payload fits =>
               apply wp_checkedDecrementLocalProgram_tagged_then valueFound
-              · simp [Word32.encodeImmediate]
-                bv_decide
+              · rw [UInt32.and_comm (1 : UInt32), ne_eq, ← UInt32.toNat_inj]
+                simp [Word32.encodeImmediate]
               · exact noop
           | promoted found =>
               have classified := valid.promotedHeap _ _ found
@@ -6690,8 +6690,8 @@ theorem LiveHeapRel.terminatesWith_installedDecrementTagged
   cases tagged with
   | immediate payload fits =>
       apply installation.terminatesWith_checkedTagged _ tail
+      rw [UInt32.and_comm (1 : UInt32), ne_eq, ← UInt32.toNat_inj]
       simp [Word32.encodeImmediate]
-      bv_decide
   | promoted found =>
       exact
         FirTalos.Concrete.ResidentRelease.LiveHeapRel.terminatesWith_installedDecrementPromoted

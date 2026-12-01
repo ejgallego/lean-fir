@@ -242,7 +242,7 @@ theorem boundedFunction_physicalSignature (kind : BoundedConversionKind) :
       (boundedFunction kind).locals.toList.map
         (FirTalos.abiKind ∘ Prod.snd) = [] ∧
       (boundedFunction kind).results.toList.map FirTalos.abiKind = [.i32] := by
-  cases kind <;> native_decide
+  cases kind <;> exact ⟨rfl, rfl, rfl⟩
 
 /-- The UInt32 dispatcher has the same physical one-word call signature. -/
 theorem uint32ToNatFunction_physicalSignature :
@@ -252,7 +252,7 @@ theorem uint32ToNatFunction_physicalSignature :
         (FirTalos.abiKind ∘ Prod.snd) = [] ∧
       Fir.Wasm.Emit.ResidentFixedWidth.uint32ToNatFunction.results.toList.map
         FirTalos.abiKind = [.i32] := by
-  native_decide
+  exact ⟨rfl, rfl, rfl⟩
 
 /-- Every i32 value below `2^31` fits Lean's wasm32 immediate-Nat payload. -/
 theorem fitsImmediate_of_lt (value : UInt32)
@@ -268,13 +268,14 @@ theorem immediateWord_eq (value : UInt32)
       UInt32.ofNat
         (Word32.encodeImmediate value.toNat
           (fitsImmediate_of_lt value fits)).value := by
-  have shiftOne : (1 % 32 : UInt32) = 1 := by decide
-  rw [shiftOne]
-  rw [show (value <<< (1 : UInt32)) ||| 1 =
-      (value <<< (1 : UInt32)) + 1 by bv_decide]
+  have shiftedFits : value.toNat <<< 1 < 2 ^ 32 := by
+    rw [Nat.shiftLeft_eq]
+    omega
   apply UInt32.toNat_inj.mp
-  simp [Word32.encodeImmediate, UInt32.toNat_add,
-    UInt32.toNat_shiftLeft, Nat.shiftLeft_eq]
+  simp only [show (1 % 32 : UInt32) = 1 by decide, UInt32.toNat_or,
+    UInt32.toNat_shiftLeft, UInt32.toNat_one, Nat.reduceMod,
+    Nat.mod_eq_of_lt shiftedFits, Word32.encodeImmediate_uint32_toNat]
+  rw [← Nat.shiftLeft_add_eq_or_of_lt (by decide : 1 < 2 ^ 1), Nat.shiftLeft_eq]
 
 /-- The direct program returns the canonical tagged word without changing the
 store or caller operand tail. -/

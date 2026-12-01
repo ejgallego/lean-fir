@@ -146,7 +146,10 @@ theorem boxUInt16Tagged_physicalSignature :
         FirTalos.abiKind =
       Fir.Wasm.Emit.ResidentScalarBox.boxUInt16Function.results.toList.map
         FirTalos.abiKind) := by
-  native_decide
+  obtain ⟨paramsEq, resultsEq, localsEq, _⟩ :=
+    Fir.Wasm.Emit.ResidentScalarBox.boxUInt16TaggedFunction_exactSourceShape
+  rw [paramsEq, resultsEq, localsEq]
+  decide
 
 /-- Exact source body of production `fir_box_uint64`, with private emitter
 locals supplied positionally by the public function. -/
@@ -228,7 +231,10 @@ theorem boxUInt64Object_physicalSignature :
         FirTalos.abiKind =
       Fir.Wasm.Emit.ResidentScalarBox.boxUInt64Function.results.toList.map
         FirTalos.abiKind) := by
-  native_decide
+  obtain ⟨paramsEq, resultsEq, localsEq, _⟩ :=
+    Fir.Wasm.Emit.ResidentScalarBox.boxUInt64ObjectFunction_exactSourceShape
+  rw [paramsEq, resultsEq, localsEq]
+  decide
 
 /-- Exact source body of production `fir_unbox_uint64`. -/
 def unboxUInt64SourceProgram (object : Lean.FVarId) :
@@ -1052,7 +1058,7 @@ theorem instructions_boxUInt16TaggedFunction
     Fir.Wasm.Emit.ResidentScalarBox.boxUInt16TaggedFunction_exactSourceShape
   apply instructions_boxUInt16SourceProgram boxUInt16TaggedFunction_shape
   all_goals rw [paramsEq, localsEq]
-  all_goals native_decide
+  all_goals decide
 
 /-- Any source helper with the exact-object `UInt64` alias shape adapts to the
 same heap-only physical program as the generic helper.  The `.object` result
@@ -1138,7 +1144,7 @@ theorem instructions_boxUInt64ObjectFunction
   apply instructions_boxUInt64ObjectSourceProgram
     boxUInt64ObjectFunction_shape allocatorFound
   all_goals rw [paramsEq, localsEq]
-  all_goals native_decide
+  all_goals decide
 
 /-- The adapter preserves the complete production box body exactly. -/
 theorem instructions_boxUInt64Function
@@ -1298,13 +1304,8 @@ theorem UInt16TaggedInstallation.signature
     FirTalos.Correctness.function_preserves_signature installation.adapted
   obtain ⟨paramsPhysical, localsPhysical, resultsPhysical⟩ :=
     boxUInt16Tagged_physicalSignature
-  refine ⟨?_, ?_, ?_⟩
-  · rw [params, paramsPhysical]
-    native_decide
-  · rw [locals, localsPhysical]
-    native_decide
-  · rw [results, resultsPhysical]
-    native_decide
+  exact ⟨params.trans (paramsPhysical.trans rfl),
+    locals.trans (localsPhysical.trans rfl), results.trans (resultsPhysical.trans rfl)⟩
 
 /-- The installed tagged `UInt16` export contains exactly the shared physical
 boxing core, followed only by the adapter's validation terminal. Combined
@@ -1331,13 +1332,8 @@ theorem UInt64ObjectInstallation.signature
     FirTalos.Correctness.function_preserves_signature installation.adapted
   obtain ⟨paramsPhysical, localsPhysical, resultsPhysical⟩ :=
     boxUInt64Object_physicalSignature
-  refine ⟨?_, ?_, ?_⟩
-  · rw [params, paramsPhysical]
-    native_decide
-  · rw [locals, localsPhysical]
-    native_decide
-  · rw [results, resultsPhysical]
-    native_decide
+  exact ⟨params.trans (paramsPhysical.trans rfl),
+    locals.trans (localsPhysical.trans rfl), results.trans (resultsPhysical.trans rfl)⟩
 
 /-- Static adapter, resolver, and target-module evidence for the exact three
 installed functions used by heap-only `UInt64` boxing.  The three indices are

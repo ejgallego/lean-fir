@@ -77,8 +77,10 @@ def scale8Word (index : UInt32) : UInt32 :=
 arithmetic. -/
 theorem scale8Word_eq_mul8 (index : UInt32) :
     scale8Word index = 8 * index := by
-  unfold scale8Word
-  bv_decide
+  have eight : (8 : UInt32) = ((1 + 1) + (1 + 1)) + ((1 + 1) + (1 + 1)) := by
+    decide
+  rw [eight]
+  simp only [scale8Word, UInt32.add_mul, UInt32.one_mul]
 
 /-- Reusable execution rule for the resident multiply-by-eight sequence.
 
@@ -339,7 +341,7 @@ theorem wp_immediateNaturalPairTest
             (1 &&& UInt32.ofNat leftWord.value) =
           (UInt32.ofNat leftWord.value &&& 1) &&&
             (UInt32.ofNat rightWord.value &&& 1) := by
-      bv_decide
+      ac_rfl
     rw [reordered, pair.wasmPairTest_eq_one]
   simpa [selected] using continuation
 
@@ -567,7 +569,7 @@ theorem wp_immediateNaturalPairDispatch_fallback
             (1 &&& UInt32.ofNat leftWord.value) =
           (UInt32.ofNat leftWord.value &&& 1) &&&
             (UInt32.ofNat rightWord.value &&& 1) := by
-      bv_decide
+      ac_rfl
     rw [reordered, pairTestZero]
   rw [selected]
   apply Wasm.wp_iff_cons (c := (0 : UInt32)) (vs := tail) rfl

@@ -818,10 +818,24 @@ theorem unsignedSum_eq_limbSum_zero
         ¬ unsignedSumHighBase leftHigh rightHigh < leftHigh ∧
         ¬ unsignedSumHigh leftLow leftHigh rightLow rightHigh <
           unsignedSumCarry leftLow rightLow) := by
-  simp only [unsignedSumLow, unsignedSumHigh, unsignedSumCarry,
-    unsignedSumHighBase, limbSumLow, limbSumHigh, limbSumMiddleCarry,
-    limbSumCarryOut, wordAddWithCarry, wordAddCarryOut]
-  bv_decide
+  have lowSum : unsignedSumLow leftLow rightLow = leftLow + rightLow :=
+    UInt32.add_comm _ _
+  have highBase : unsignedSumHighBase leftHigh rightHigh = leftHigh + rightHigh :=
+    UInt32.add_comm _ _
+  have middleCarry :
+      limbSumMiddleCarry leftLow rightLow 0 = unsignedSumCarry leftLow rightLow := by
+    simp [limbSumMiddleCarry, wordAddCarryOut, wordAddWithCarry, unsignedSumCarry, lowSum]
+  have highSum : unsignedSumHigh leftLow leftHigh rightLow rightHigh =
+      wordAddWithCarry leftHigh rightHigh (unsignedSumCarry leftLow rightLow) := by
+    simp only [unsignedSumHigh, highBase, wordAddWithCarry,
+      UInt32.add_comm (unsignedSumCarry leftLow rightLow)]
+  refine ⟨by simp [lowSum, limbSumLow, wordAddWithCarry],
+    by simpa only [limbSumHigh, middleCarry] using highSum, ?_⟩
+  rw [limbSumCarryOut, middleCarry, wordAddCarryOut, ← highSum, ← highBase]
+  by_cases baseOverflow : unsignedSumHighBase leftHigh rightHigh < leftHigh <;>
+    by_cases carryOverflow : unsignedSumHigh leftLow leftHigh rightLow rightHigh <
+        unsignedSumCarry leftLow rightLow <;>
+    simp [baseOverflow, carryOverflow]
 
 /-! ### One installed scan-loop arithmetic step -/
 
@@ -1769,10 +1783,10 @@ theorem NaturalLimbView.readWords
             Except.ok.injEq] at read
           have lowEq : low = limb.toUInt32 := by
             rw [← read]
-            bv_decide
+            exact (LinearMemory.assembledUInt64_toUInt32 low high).symm
           have highEq : high = (limb >>> (32 : UInt64)).toUInt32 := by
             rw [← read]
-            bv_decide
+            exact (LinearMemory.assembledUInt64_shiftRight_toUInt32 low high).symm
           constructor
           · simp [limbWordsOfUInt64, lowEq]
           · simp [limbWordsOfUInt64, highEq]
@@ -1797,12 +1811,8 @@ theorem limbWordsValue_ofUInt64 (limb : UInt64) :
     limbWordsOfUInt64 (limbUInt64OfWords limb) = limb := by
   rcases limb with ⟨low, high⟩
   apply Prod.ext
-  · change (low.toUInt64 + high.toUInt64 * 4294967296).toUInt32 = low
-    bv_decide
-  · change
-      ((low.toUInt64 + high.toUInt64 * 4294967296) >>>
-        (32 : UInt64)).toUInt32 = high
-    bv_decide
+  · exact LinearMemory.assembledUInt64_toUInt32 low high
+  · exact LinearMemory.assembledUInt64_shiftRight_toUInt32 low high
 
 @[simp] theorem limbUInt64OfWords_toNat (limb : LimbWords) :
     (limbUInt64OfWords limb).toNat = limbWordsValue limb := by
