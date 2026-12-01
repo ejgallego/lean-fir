@@ -11703,6 +11703,7 @@ inductive ConcreteStructuredCaseAltsNormalized :
   | default (code : Lean.Compiler.LCNF.Code .impure) :
       ConcreteStructuredCaseAltsNormalized [.default code]
   | ctor
+      {code : Lean.Compiler.LCNF.Code .impure}
       (rest : ConcreteStructuredCaseAltsNormalized alternatives) :
       ConcreteStructuredCaseAltsNormalized
         (.ctorAlt info code :: alternatives)
