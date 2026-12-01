@@ -18,5 +18,5 @@ python3 "$root/integration/talos/check-proof-trust.py"
 source "$root/tooling/talos-434/identity-checks.sh"
 check_pristine_revision 80644390de3ad4db3055445259a034413ae41577 \
   "$root/.deps/talos-434/talos" Talos
-check_revision 56a005855ea17e0b0958f73ec801ae140b0a1679 \
+check_revision 31ce06eaadf4a200c0e1407c5f10953cf606b8f8 \
   "$root/.deps/talos-434/talos/.lake/packages/mathlib" Mathlib

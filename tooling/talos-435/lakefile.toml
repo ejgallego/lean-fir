@@ -14,8 +14,8 @@ path = "../talos/interpreter"
 [[lean_lib]]
 name = "FirTalos"
 
-# Experimental final-release override; upstream Talos still declares 4.34.1.
+# Experimental RC1 override; the pinned Talos sources still declare 4.34.1.
 [[require]]
 name = "mathlib"
 git = "https://github.com/leanprover-community/mathlib4"
-rev = "56a005855ea17e0b0958f73ec801ae140b0a1679"
+rev = "31ce06eaadf4a200c0e1407c5f10953cf606b8f8"

@@ -8,12 +8,12 @@ scratch="$root/.deps/talos-434"
 talos="$scratch/talos"
 project="$scratch/project"
 talos_rev=80644390de3ad4db3055445259a034413ae41577
-mathlib_rev=56a005855ea17e0b0958f73ec801ae140b0a1679
+mathlib_rev=31ce06eaadf4a200c0e1407c5f10953cf606b8f8
 source "$legacy/identity-checks.sh"
 
 check_hash b45cdb52a2573023f0b3ce8e8e2bf15c799993ee91fb511dc65cf884ef647f6f "$legacy/float-normalization.patch"
 check_hash 2a6ac79be3ee6f09af1ff1a0b7d6447442c2c8163e3d8369efca1a0525e3f671 "$legacy/interpreter-lake-manifest.json"
-check_hash 9a223b846ce1e3947eee287089adfcf5a5515d21e7822326f6731f4326199e08 "$overlay/lake-manifest.json"
+check_hash 456973a5713ba5d1942716d52e06b83e61ea81867a3f47e7d439a518606c30e2 "$overlay/lake-manifest.json"
 float_source="$root/integration/talos/FirTalos/ConcreteResidentFloat.lean"
 float_hash="$(sha256sum "$float_source" | cut -d' ' -f1)"
 case "$float_hash" in
