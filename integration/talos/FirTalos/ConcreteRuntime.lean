@@ -1509,7 +1509,7 @@ theorem ConcreteRuntimeRel.boxScalarAtResultKind
   | uint8 value =>
       have tagged : (BoxedScalar.uint8 value).payload.toNat ≤ maxTaggedPayload := by
         have small := UInt8.toNat_lt_size value
-        have sizeLe : UInt8.size ≤ maxTaggedPayload + 1 := by native_decide
+        have sizeLe : UInt8.size ≤ maxTaggedPayload + 1 := by decide +kernel
         change value.toNat ≤ maxTaggedPayload
         omega
       have canonical := semanticBox_tagged_eq runtime (.uint8 value) rfl tagged
@@ -1563,14 +1563,13 @@ theorem ConcreteRuntimeRel.boxScalarAtResultKind
           (Lean.Compiler.LCNF.ImpureType.float32 ==
             Lean.Compiler.LCNF.ImpureType.uint8) = false := by
         native_decide
-      have isFloat32 :
-          (Lean.Compiler.LCNF.ImpureType.float32 ==
-            Lean.Compiler.LCNF.ImpureType.float32) = true := by
-        native_decide
-      simpa only [BoxedScalar.kind, BoxedScalarKind.semanticType,
-        Fir.Wasm.boxResultKind, notUInt8, isFloat32, Bool.true_or,
-        Bool.false_eq_true, if_false, if_true] using
-          valueRelated.tobject_heap_to_object
+      dsimp only [BoxedScalar.kind, BoxedScalarKind.semanticType]
+      simp only [Fir.Wasm.boxResultKind, notUInt8, Bool.false_eq_true, ite_false]
+      -- A separate proof declaration preserves the guard names tracked by the trust audit.
+      as_aux_lemma =>
+        split
+        · exact valueRelated.tobject_heap_to_object
+        · exact valueRelated
   | float bits =>
       have canonical := semanticBox_heap_eq_of_tagged_disallowed runtime
         (.float bits) rfl
@@ -1586,18 +1585,11 @@ theorem ConcreteRuntimeRel.boxScalarAtResultKind
           (Lean.Compiler.LCNF.ImpureType.float ==
             Lean.Compiler.LCNF.ImpureType.uint8) = false := by
         native_decide
-      have notFloat32 :
-          (Lean.Compiler.LCNF.ImpureType.float ==
-            Lean.Compiler.LCNF.ImpureType.float32) = false := by
-        native_decide
-      have isFloat :
-          (Lean.Compiler.LCNF.ImpureType.float ==
-            Lean.Compiler.LCNF.ImpureType.float) = true := by
-        native_decide
-      simpa only [BoxedScalar.kind, BoxedScalarKind.semanticType,
-        Fir.Wasm.boxResultKind, notUInt8, notFloat32, isFloat,
-        Bool.false_or, Bool.or_true, Bool.false_eq_true,
-        if_false, if_true] using valueRelated.tobject_heap_to_object
+      dsimp only [BoxedScalar.kind, BoxedScalarKind.semanticType]
+      simp only [Fir.Wasm.boxResultKind, notUInt8, Bool.false_eq_true, ite_false]
+      split
+      · exact valueRelated.tobject_heap_to_object
+      · exact valueRelated
 
 /-- Failures at the concrete Talos host boundary retain either the exact W6
 runtime trap or a Wasm ABI-shape error detected before the operation runs. -/
@@ -14488,7 +14480,7 @@ theorem caseChainWP_scalarUInt8_constructor
       cases valueRelated with
       | @uint8 word value encoded =>
           have fits64 : value.toNat < UInt64.size := by
-            have sizeLe : UInt8.size ≤ UInt64.size := by native_decide
+            have sizeLe : UInt8.size ≤ UInt64.size := by decide
             exact lt_of_lt_of_le (UInt8.toNat_lt_size value) sizeLe
           have valueToNat :
               (UInt64.ofNat value.toNat).toNat = value.toNat :=

@@ -293,7 +293,7 @@ theorem constructorTag_uint64_eq_iff {left right : Nat}
 theorem constructorTag_uint8_eq_iff {left right : Nat}
     (leftFits : left < UInt8.size) (rightFits : right < UInt8.size) :
     UInt32.ofNat left = UInt32.ofNat right ↔ left = right := by
-  have sizeLe : UInt8.size ≤ UInt32.size := by native_decide
+  have sizeLe : UInt8.size ≤ UInt32.size := by decide
   exact constructorTag_i32_eq_iff
     (lt_of_lt_of_le leftFits sizeLe) (lt_of_lt_of_le rightFits sizeLe)
 

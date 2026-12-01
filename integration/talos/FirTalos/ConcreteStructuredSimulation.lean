@@ -4627,7 +4627,7 @@ theorem scalarUInt8Local_eq_of_related
       cases valueRelated with
       | @uint8 word value encoded =>
           have fits64 : value.toNat < UInt64.size := by
-            have sizeLe : UInt8.size ≤ UInt64.size := by native_decide
+            have sizeLe : UInt8.size ≤ UInt64.size := by decide
             exact lt_of_lt_of_le (UInt8.toNat_lt_size value) sizeLe
           have valueToNat :
               (UInt64.ofNat value.toNat).toNat = value.toNat :=
@@ -7827,7 +7827,7 @@ structure ExternalCallShape
 
 /-- The existing pure admission policy extends the representation-independent
 call facts with its Nat/Int/scalar result family and exact allocation cost.
-This factoring does not admit any additional calls into the central dispatcher. -/
+The central dispatcher retains the same call policy. -/
 structure PureExternalCallShape
     (context : Fir.Wasm.Context) (externals : ExternalImpl)
     (sourceRuntime : RuntimeState) (sourceEnv : Env)
