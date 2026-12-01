@@ -316,9 +316,24 @@ structure Context where
 def addUniqueName (names : Array Name) (name : Name) : Array Name :=
   if names.contains name then names else names.push name
 
+private theorem cachedCallsCaseAlts_sizeOf_lt (cases : LCNF.Cases .impure) :
+    sizeOf cases.alts < sizeOf (LCNF.Code.cases cases) := by
+  rcases cases with ⟨typeName, resultType, discr, alts⟩
+  simp only [LCNF.Cases.alts]
+  simp_wf
+  omega
+
+private theorem cachedCallsFunValue_sizeOf_lt
+    (declaration : LCNF.FunDecl .impure) (continuation : LCNF.Code .impure) :
+    sizeOf declaration.value < sizeOf (LCNF.Code.jp declaration continuation) := by
+  cases declaration
+  simp_wf
+  simp only [LCNF.FunDecl.value]
+  omega
+
 mutual
 
-partial def collectCachedCallsCode (names : Array Name) :
+def collectCachedCallsCode (names : Array Name) :
     LCNF.Code .impure → Array Name
   | .let decl continuation =>
       let names :=
@@ -329,7 +344,7 @@ partial def collectCachedCallsCode (names : Array Name) :
   | .fun _ _ h => nomatch h
   | .jp decl continuation =>
       collectCachedCallsCode (collectCachedCallsCode names decl.value) continuation
-  | .cases cases => cases.alts.foldl collectCachedCallsAlt names
+  | .cases cases => cases.alts.attach.foldl (fun acc alt => collectCachedCallsAlt acc alt.val) names
   | .oset _ _ _ continuation
   | .uset _ _ _ continuation
   | .sset _ _ _ _ _ continuation
@@ -339,12 +354,37 @@ partial def collectCachedCallsCode (names : Array Name) :
   | .del _ continuation => collectCachedCallsCode names continuation
   | .jmp .. | .return .. | .unreach .. => names
 
-partial def collectCachedCallsAlt (names : Array Name) :
+termination_by code => sizeOf code
+decreasing_by
+  all_goals simp_all <;> try omega
+  all_goals first
+    | apply cachedCallsFunValue_sizeOf_lt
+    | exact Nat.lt_trans (Array.sizeOf_lt_of_mem alt.property)
+        (cachedCallsCaseAlts_sizeOf_lt cases)
+
+def collectCachedCallsAlt (names : Array Name) :
     LCNF.Alt .impure → Array Name
   | .ctorAlt _ code | .default code => collectCachedCallsCode names code
   | .alt _ _ _ h => nomatch h
 
+termination_by alt => sizeOf alt
+decreasing_by all_goals simp_wf <;> omega
+
 end
+
+/-- A terminal return discovers no additional cache names. -/
+theorem collectCachedCallsCode_return (names : Array Name) (returned : FVarId) :
+    collectCachedCallsCode names (.return returned) = names := by
+  simp only [collectCachedCallsCode]
+
+/-- A named call with any arguments does not add a lazy-cache initializer. -/
+theorem collectCachedCallsCode_nonemptyFap (names : Array Name)
+    (decl : LCNF.LetDecl .impure) (continuation : LCNF.Code .impure)
+    (name : Name) (args : Array (LCNF.Arg .impure))
+    (value : decl.value = .fap name args) (nonempty : args.isEmpty = false) :
+    collectCachedCallsCode names (.let decl continuation) =
+      collectCachedCallsCode names continuation := by
+  simp only [collectCachedCallsCode, value, nonempty, Bool.false_eq_true, ↓reduceIte]
 
 def cachedDeclarationNames (program : Fir.LeanIR.ImpureProgram) : Array Name :=
   program.decls.foldl (init := #[]) fun names decl =>
