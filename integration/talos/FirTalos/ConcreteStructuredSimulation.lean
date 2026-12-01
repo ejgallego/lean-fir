@@ -12797,7 +12797,7 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         resultRuntime resultEnv resultValue requiredBytes
   | persistentOwnershipEffect
       {sourceRuntime : RuntimeState} {sourceEnv : Env}
-      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {code continuation : Lean.Compiler.LCNF.Code .impure} {nextRuntime : RuntimeState}
       {context : Fir.Wasm.Context} {expectedResult : AbiKind}
       {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
       {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
@@ -12816,7 +12816,7 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         resultRuntime resultEnv resultValue requiredBytes
   | ordinaryIncrementEffect
       {sourceRuntime : RuntimeState} {sourceEnv : Env}
-      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {code continuation : Lean.Compiler.LCNF.Code .impure} {nextRuntime : RuntimeState}
       {context : Fir.Wasm.Context} {expectedResult : AbiKind}
       {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
       {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
@@ -12835,7 +12835,7 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         resultRuntime resultEnv resultValue requiredBytes
   | ordinaryDecrementEffect
       {sourceRuntime : RuntimeState} {sourceEnv : Env}
-      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {code continuation : Lean.Compiler.LCNF.Code .impure} {nextRuntime : RuntimeState}
       {context : Fir.Wasm.Context} {expectedResult : AbiKind}
       {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
       {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
@@ -12854,7 +12854,7 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         resultRuntime resultEnv resultValue requiredBytes
   | ordinaryDeleteEffect
       {sourceRuntime : RuntimeState} {sourceEnv : Env}
-      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {code continuation : Lean.Compiler.LCNF.Code .impure} {nextRuntime : RuntimeState}
       {context : Fir.Wasm.Context} {expectedResult : AbiKind}
       {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
       {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
@@ -12873,7 +12873,7 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         resultRuntime resultEnv resultValue requiredBytes
   | constructorTagEffect
       {sourceRuntime : RuntimeState} {sourceEnv : Env}
-      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {code continuation : Lean.Compiler.LCNF.Code .impure} {nextRuntime : RuntimeState}
       {context : Fir.Wasm.Context} {expectedResult : AbiKind}
       {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
       {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
@@ -12892,7 +12892,7 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         resultRuntime resultEnv resultValue requiredBytes
   | objectFieldFVarEffect
       {sourceRuntime : RuntimeState} {sourceEnv : Env}
-      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {code continuation : Lean.Compiler.LCNF.Code .impure} {nextRuntime : RuntimeState}
       {context : Fir.Wasm.Context} {expectedResult : AbiKind}
       {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
       {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
@@ -12911,7 +12911,7 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         resultRuntime resultEnv resultValue requiredBytes
   | objectFieldErasedEffect
       {sourceRuntime : RuntimeState} {sourceEnv : Env}
-      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {code continuation : Lean.Compiler.LCNF.Code .impure} {nextRuntime : RuntimeState}
       {context : Fir.Wasm.Context} {expectedResult : AbiKind}
       {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
       {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
@@ -12930,7 +12930,7 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         resultRuntime resultEnv resultValue requiredBytes
   | usizeFieldEffect
       {sourceRuntime : RuntimeState} {sourceEnv : Env}
-      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {code continuation : Lean.Compiler.LCNF.Code .impure} {nextRuntime : RuntimeState}
       {context : Fir.Wasm.Context} {expectedResult : AbiKind}
       {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
       {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
@@ -12949,7 +12949,7 @@ inductive ReuseCapacityStructuredPureExternalLazyCodeEvaluates
         resultRuntime resultEnv resultValue requiredBytes
   | scalarFieldEffect
       {sourceRuntime : RuntimeState} {sourceEnv : Env}
-      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {code continuation : Lean.Compiler.LCNF.Code .impure} {nextRuntime : RuntimeState}
       {context : Fir.Wasm.Context} {expectedResult : AbiKind}
       {facts resultFacts : ReuseCapacityFacts} {resultRuntime : RuntimeState}
       {resultEnv : Env} {resultValue : Value} {requiredBytes : Nat}
