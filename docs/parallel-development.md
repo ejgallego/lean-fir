@@ -40,12 +40,10 @@ against `AGENTS.md`. This deliberately remains a small human-auditable
 protocol. Add harness automation only for a repeated, mechanically detectable
 failure that the branch/worktree split does not already prevent.
 
-Agents read and write new operational messages only through the primary
-checkout's ignored `.fir-mailbox/`, using `docs/MAILBOX_PROTOCOL.md` and the
-validated `scripts/mailbox deliver` command. This avoids per-worktree message
-forks and partially written events. The tracked
-`coordination/lanes/*.md` records remain the portable, committed handoff state;
-the local mailbox does not replace them.
+Agents send actionable assignments, blockers, decisions, and exact checkpoint
+handoffs directly to the owning session. The tracked `coordination/lanes/*.md`
+records can preserve important milestone details with the corresponding code.
+The retired mailbox is local history and requires no new messages or receipts.
 
 ## Integration loop
 
@@ -114,9 +112,9 @@ concrete-contract base, artifact digest, exact checks, and known proof
 preconditions. A concrete-layout, runtime-contract, symbolic-surface, or helper
 signature change is a contract barrier and goes through `main`.
 
-`coordination/BOARD.md` is the portable snapshot of lane activity and contract
-barriers. Only the integration owner edits it. Other owners send a compact
-update rather than modifying the board from multiple branches.
+[`coordination/STATUS.md`](../coordination/STATUS.md) records current ownership
+and cross-lane decisions. Only the integration owner edits it. Other owners
+send one compact handoff when the integration owner needs to act.
 
 ## Integration criteria
 

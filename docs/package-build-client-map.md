@@ -42,7 +42,7 @@ or in a dedicated worktree, not in the client's current main checkout.
 | Browser campaign pins/build recipes | `VIR: benchmarks/browser/artifact-builds.json` | Exact producer/workload revisions, invocation and declared staged files |
 | Browser workload/controller selection | `VIR: benchmarks/browser/examples/*/example.json`, `tests.json`, controllers | Required backends, inputs, result normalization, studies and disposal |
 | Local invocation/output paths | Client staging scripts, ignored local toolchain config, `_build/*-current` | Convenience locations; neither latest paths nor directory names establish source identity |
-| Current cross-project disposition | [Coordination board](../coordination/BOARD.md), lane handoffs, mailbox events | Ownership, immutable candidate checkpoints and outstanding scope |
+| Current cross-project disposition | [Live status](../coordination/STATUS.md) and direct lane handoffs | Ownership, immutable candidate checkpoints and outstanding scope |
 
 The command/configuration layer is similarly split:
 

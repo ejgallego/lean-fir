@@ -1,9 +1,9 @@
 # FIR-native Wasm generation roadmap
 
 This is the current W7 roadmap. It is intentionally a forward-looking queue,
-not a history of every artifact FIR has published. Accepted milestone details
-remain in `coordination/BOARD.md`; client-specific contracts remain beside
-their integration packages.
+not a history of every artifact FIR has published. See `coordination/STATUS.md`
+for the current lane handoff and Git history for the retired board. Client
+contracts remain beside their integration packages.
 
 ## Mission
 

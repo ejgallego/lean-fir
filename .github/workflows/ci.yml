@@ -47,6 +47,7 @@ jobs:
       - name: Validate exact checkout
         run: |
           git diff --check
+          # The repository gate is independent of local coordination state.
           make check
       - name: Report bounded check failure logs
         if: failure()

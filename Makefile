@@ -22,15 +22,14 @@ export FIR_VERBOSE FIR_TOOL_LOG_DIR
 LEAN_ZIP_REPO ?= $(CURDIR)/.deps/retained-inputs/lean-zip
 ZIP_COMMON_REPO ?= $(CURDIR)/.deps/retained-inputs/zip-common
 
-.PHONY: help build examples scalar-surface-check inspect validate-harness validate validate-direct-lcnf validate-v8 validate-source-from-v8 validate-native-oracle-attestations validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests proof-trust no-placeholders mailbox-check mailbox-list mailbox-deliver mailbox-test tooling-unit-check tooling-check check beam talos-setup talos-check blueprint clean
+.PHONY: help build examples scalar-surface-check inspect validate-harness validate validate-direct-lcnf validate-v8 validate-source-from-v8 validate-native-oracle-attestations validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests proof-trust no-placeholders tooling-unit-check tooling-check check beam talos-setup talos-check blueprint clean
 
 help:
 	@printf '%s\n' 'FIR commands are concise by default; use FIR_VERBOSE=1 for live tool output.' \
 		'  make check              full repository gate' \
 		'  make talos-check        Talos proof gate (after talos-setup)' \
 		'  make blueprint          build the W6 proof map and status experiment' \
-		'  make mailbox-list       actionable coordination threads' \
-		'  scripts/mailbox brief ID  compact event review'
+		'  coordination/STATUS.md   live lane status'
 
 build:
 	@bash scripts/quiet-run.sh build -- lake build
@@ -118,19 +117,6 @@ proof-trust-tests:
 proof-trust:
 	@bash scripts/quiet-run.sh proof-trust -- python3 integration/talos/check-proof-trust.py
 
-mailbox-check:
-	@scripts/mailbox check
-
-mailbox-list:
-	@scripts/mailbox list
-
-mailbox-deliver:
-	@test -n "$(DRAFT)" || { echo "usage: make mailbox-deliver DRAFT=/path/to/message.md [NOTIFY_SESSION=session]"; exit 2; }
-	@scripts/mailbox deliver "$(DRAFT)" $(if $(NOTIFY_SESSION),--notify-session "$(NOTIFY_SESSION)")
-
-mailbox-test:
-	@bash scripts/quiet-run.sh mailbox-test -- node --test scripts/mailbox.test.mjs
-
 tooling-unit-check:
 	@$(MAKE) --no-print-directory -C tooling unit-check
 
@@ -148,7 +134,7 @@ check:
 	@if test "$(FIR_KEEP_VALIDATION)" != 1; then $(MAKE) --no-print-directory clean-validation; fi
 
 # Internal gate graph: consumers finish verifying the same run before cleanup.
-check-run: tooling-unit-check build examples scalar-surface-check validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests no-placeholders mailbox-test
+check-run: tooling-unit-check build examples scalar-surface-check validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests no-placeholders
 
 beam:
 	lean-beam sync Fir/LeanIR.lean

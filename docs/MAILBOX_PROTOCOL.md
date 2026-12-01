@@ -1,5 +1,9 @@
 # Agent Mailbox Protocol
 
+> Historical reference. FIR now uses direct handoffs and [live status](../coordination/STATUS.md).
+> The existing ignored mailbox is for offline reading. The examples below
+> describe the former workflow; do not deliver new events or bind routes.
+
 The agent mailbox is a small local event log for coordinating work without
 turning branch or worktree state into a task database. It supports two common
 cases:

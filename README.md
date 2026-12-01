@@ -55,10 +55,9 @@ Use `make examples`, `make validate`,
 the consolidated Lean entrypoints and fixtures through Lean Beam. `make inspect`
 remains a pass-checkpoint diagnostic; it is not the semantic oracle.
 
-Parallel agents exchange local operational requests through the canonical
-ignored mailbox. Use `make mailbox-check`, `make mailbox-list`, and
-`make mailbox-test`; see `docs/MAILBOX_PROTOCOL.md`. Tracked lane status and
-integration decisions remain under `coordination/`.
+See [live lane status](coordination/STATUS.md) for current owners, checkpoints,
+and decisions. Use direct messages for actionable handoffs. Repository checks
+have no dependency on local coordination history.
 
 The optional Talos bridge is outside the default dependency graph.
 `make talos-check` prepares pinned upstream Talos on Lean 4.34.1, builds the proofs and
@@ -165,8 +164,6 @@ re-exported.
   compiler-pass campaign; the Blueprint maintains current proof knowledge.
 - `docs/parallel-development.md`: worktree ownership, synchronization, and
   integration workflow for concurrent agents.
-- `docs/MAILBOX_PROTOCOL.md`: immutable local operational messages shared by
-  FIR worktrees and cross-project clients.
 - `bugs/`: textual semantic-discrepancy cards, their required format, and
   links to permanent regression tests.
 
