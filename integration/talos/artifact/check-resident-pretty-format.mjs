@@ -222,8 +222,12 @@ assert.equal(operationCount(residentString, "stringLiteral"), 0,
   "resident String prettyM retained String literal imports");
 assert.equal(operationCount(styledString, "stringLiteral"), 0,
   "resident styled String prettyM retained String literal imports");
-assert.equal(functionImportCount(getTagResident) + 1, functionImportCount(baseline),
-  "getTag-only prettyM did not remove exactly one function import");
+const tagNatImportCount = ({ imports }) => imports.filter(({ kind, module, name }) =>
+  kind === "function" && module === "lean.extern" && name === "getObjTagNat").length;
+assert.equal(tagNatImportCount(getTagResident), 0,
+  "resident prettyM retained the getObjTagNat import");
+assert.equal(functionImportCount(getTagResident) + 1 + tagNatImportCount(baseline),
+  functionImportCount(baseline), "resident prettyM tag import accounting changed");
 assert.equal(
   functionImportCount(residentRuntime) + 1,
   functionImportCount(getTagResident),

@@ -319,10 +319,15 @@ run_cmd do
       Fir.Wasm.Emit.ResidentPrettyFormat.internalizeGetTag moduleArtifact with
     | .ok artifact => pure artifact
     | .error error => throwError "failed to compile resident Format facade: {repr error}"
+  let isTagNatImport := fun (imported : Fir.Wasm.Import) =>
+    imported.declaration? == some `getObjTagNat
+  let tagNatCount := (moduleArtifact.module.imports.filter isTagNatImport).size
   unless moduleArtifact.module.runtimeOperations.contains .getTag &&
       !residentArtifact.module.runtimeOperations.contains .getTag &&
-      residentArtifact.module.imports.size + 1 == moduleArtifact.module.imports.size do
-    throwError "resident Format getTag import accounting changed"
+      !(residentArtifact.module.imports.any isTagNatImport) &&
+      residentArtifact.module.imports.size + 1 + tagNatCount ==
+        moduleArtifact.module.imports.size do
+    throwError "resident Format tag import accounting changed"
   unless residentArtifact.module.memory.any fun memory =>
       memory.pagesMin == 1 && memory.exportName == some "memory" do
     throwError "resident Format module does not export its memory"

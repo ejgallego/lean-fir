@@ -78,7 +78,7 @@ private def heapKindBody : List Instruction :=
 private def alignedHeapBody : List Instruction :=
   requireFlag liveFlag heapKindBody
 
-private def heapBody : List Instruction :=
+private def checkedHeapBody (body : List Instruction) : List Instruction :=
   [.localGet objectParam] ++
     equalsConst .tobject 0 ++
     [.ifElse
@@ -87,7 +87,7 @@ private def heapBody : List Instruction :=
         .i32Const .uint32 (UInt32.ofNat (target.heapAlignment - 1)),
         .i32And] ++
         equalsConst .uint32 0 ++
-        [.ifElse alignedHeapBody [.unreachable]])]
+        [.ifElse body [.unreachable]])]
 
 private def immediateBody : List Instruction :=
   [.localGet objectParam,
@@ -118,9 +118,79 @@ def getTagFunction : Function := {
     [.localGet objectParam,
       .i32Const .uint32 1,
       .i32And,
-      .ifElse immediateBody heapBody,
+      .ifElse immediateBody (checkedHeapBody alignedHeapBody),
       .localGet resultLocal,
       .ret] }
+
+def getObjTagNatDeclaration : Name := `getObjTagNat
+
+private def getObjTagNatSignature : Signature :=
+  { params := #[.erased, .tobject], results := #[.tagged] }
+
+private def heapKindLocal : FVarId := ⟨`heapKind⟩
+
+private def constructorTagLocal : FVarId := ⟨`constructorTag⟩
+
+private def returnBoxedTag (tag : UInt32) : List Instruction :=
+  [.i32Const .tagged (tag * 2 + 1), .ret]
+
+private def getObjTagNatHeapBody : List Instruction :=
+  requireFlag liveFlag <| [
+    .localGet objectParam,
+    .i32Load .uint32 (offset headerKindOffset),
+    .localSet heapKindLocal,
+    .localGet heapKindLocal] ++
+  equalsConst .uint32 ObjectKind.constructor.code ++ [
+    .ifElse [
+      .localGet objectParam,
+      .i32Load .uint32 (offset headerAux0Offset),
+      .localSet constructorTagLocal,
+      -- LeanMaxCtorTag in the RC1 runtime header.
+      .i32Const .uint32 243,
+      .localGet constructorTagLocal,
+      .i32LtU,
+      .ifElse [.unreachable] [],
+      .localGet constructorTagLocal,
+      .i32Const .uint32 1,
+      .i32Shl,
+      .i32Const .uint32 1,
+      .i32Or,
+      .i64ExtendI32U .uint64,
+      .i32WrapI64 .tagged,
+      .ret] []] ++
+  -- Translate FIR's layout discriminators to Lean's native heap tags.
+  ([(.boxed, 0), (.closure, 245), (.byteArray, 248), (.string, 249),
+    (.natural, 250), (.integer, 250)] : List (ObjectKind × UInt32)).flatMap
+    (fun (kind, tag) =>
+      [.localGet heapKindLocal] ++ equalsConst .uint32 kind.code ++
+        [.ifElse (returnBoxedTag tag) []]) ++
+  [.localGet heapKindLocal] ++ equalsConst .uint32 ObjectKind.opaque.code ++ [
+    .ifElse
+      ([.localGet objectParam, .i32Load .uint32 (offset headerAux0Offset)] ++
+        equalsConst .uint32 residentArrayMarker ++ [.ifElse (returnBoxedTag 246) []])
+      [],
+    .unreachable]
+
+/--
+Lean RC1's borrowed `lean_obj_tag_nat` has an erased type argument and returns
+a tagged Nat. On wasm32 an immediate survives unbox/rebox unchanged. A heap
+object supplies its runtime tag, which is independent of the wide semantic
+tags (including promoted tags) handled by `getTagFunction`.
+-/
+private def getObjTagNatFunction : Function := {
+  name := getObjTagNatDeclaration
+  params := #[(⟨`erased⟩, .erased), (objectParam, .tobject)]
+  results := getObjTagNatSignature.results
+  locals := #[(heapKindLocal, .uint32), (constructorTagLocal, .uint32)]
+  body := [
+    .localGet objectParam,
+    .i32Const .uint32 1,
+    .i32And,
+    .ifElse [
+      .localGet objectParam,
+      .i64ExtendI32U .uint64,
+      .i32WrapI64 .tagged,
+      .ret] []] ++ checkedHeapBody getObjTagNatHeapBody ++ [.unreachable] }
 
 private def getTagCallSiteBody : List Instruction := [
   .localSet inlineGetTagObjectLocal,
@@ -252,6 +322,7 @@ def isSharedModule : Module := {
 inductive LinkError where
   | invalidInput (error : SymbolicError)
   | missingOperation (name : Name)
+  | incompatibleExternal (name : Name)
   | reservedDeclaration (name : Name)
   | unsupportedProjection (width offset : Nat) (result : AbiKind)
   | unsupportedClosureProjection (index : Nat) (result : AbiKind)
@@ -413,6 +484,26 @@ private def validateOutput (validate : Bool) (module : Module) : Except LinkErro
     | .ok () => return module
     | .error error => throw (.invalidOutput error)
   else return module
+
+/-- Replace the optional RC1 declaration import with a local definition. -/
+def internalizeGetObjTagNat (module : Module) (validate : Bool := true) :
+    Except LinkError Module := do
+  validateInput validate module
+  let imports := module.imports.filter (·.declaration? == some getObjTagNatDeclaration)
+  if imports.isEmpty then return module
+  unless imports.size == 1 && imports[0]!.signature == getObjTagNatSignature do
+    throw (.incompatibleExternal getObjTagNatDeclaration)
+  if module.functions.any (·.name == getObjTagNatDeclaration) then
+    throw (.reservedDeclaration getObjTagNatDeclaration)
+  let memory := module.memory.getD residentMemory
+  unless memory == residentMemory do
+    throw .incompatibleMemory
+  -- Keep the declaration identity so calls and closure targets resolve locally.
+  validateOutput validate {
+    module with
+    imports := module.imports.filter (·.declaration? != some getObjTagNatDeclaration)
+    functions := module.functions.push getObjTagNatFunction
+    memory := some memory }
 
 private def internalizeOperationUnchecked (operation : RuntimeOp) (name : Name)
     (function : Function) (module : Module) : Except LinkError Module := do

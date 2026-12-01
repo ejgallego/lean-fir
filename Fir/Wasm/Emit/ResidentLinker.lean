@@ -40,6 +40,7 @@ host fallbacks.
 inductive Step where
   | getTag
   | isShared
+  | getObjTagNatAvailable
   | readProjections
   | closureProjections
   | closureMatches
@@ -149,6 +150,9 @@ private def applyStep (validate : Bool) (step : Step) (module : Module) :
   match step with
   | .getTag => transform "getTag" (ResidentRuntime.internalizeGetTag · validate) module
   | .isShared => transform "isShared" (ResidentRuntime.internalizeIsShared · validate) module
+  | .getObjTagNatAvailable =>
+      transform "available getObjTagNat"
+        (ResidentRuntime.internalizeGetObjTagNat · validate) module
   | .readProjections =>
       transform "read projections"
         (ResidentRuntime.internalizeReadProjections · validate) module
@@ -353,6 +357,7 @@ private def callSitePolicyForStep : Step → CallSitePolicy
       rewrites := ResidentUSize.callSiteRewrites
       nonempty := by native_decide }
   | .isShared
+  | .getObjTagNatAvailable
   | .readProjections
   | .closureProjections
   | .closureMatches
@@ -664,6 +669,7 @@ def prepareUnsafeEagerPersistentCacheArenaAndLinkArtifact
 def commonSteps : Array Step := #[
   .getTag,
   .isShared,
+  .getObjTagNatAvailable,
   .readProjections,
   .allocator,
   .closureProjections,
@@ -728,6 +734,7 @@ def closedApplicationExternalDeclarations : Array Name :=
     ResidentFixedWidth.externalDeclarations ++
     ResidentFloat.externalDeclarations ++
     ExternalRuntime.mathDeclarations ++
+    #[ResidentRuntime.getObjTagNatDeclaration] ++
     ResidentArray.availableExternalDeclarations ++
     ResidentByteArray.externalDeclarations ++
     #[ResidentNatMod.declaration, ResidentNatShift.declaration,

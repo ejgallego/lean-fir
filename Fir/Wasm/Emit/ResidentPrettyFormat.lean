@@ -235,7 +235,9 @@ def internalizeFallbacks (artifact : Source.ModuleArtifact) :
 
 def internalizeGetTag (artifact : Source.ModuleArtifact) :
     Except Source.CompileError Source.ModuleArtifact :=
-  linkRuntime "getTag" Fir.Wasm.Emit.ResidentRuntime.internalizeGetTag artifact
+  linkRuntime "object tags" (fun module => do
+    let module ← Fir.Wasm.Emit.ResidentRuntime.internalizeGetTag module
+    Fir.Wasm.Emit.ResidentRuntime.internalizeGetObjTagNat module) artifact
 
 def internalizeIsShared (artifact : Source.ModuleArtifact) :
     Except Source.CompileError Source.ModuleArtifact :=
@@ -257,8 +259,8 @@ def internalizeClosureMatches (artifact : Source.ModuleArtifact) :
     Fir.Wasm.Emit.ResidentRuntime.internalizeClosureMatches artifact
 
 /--
-Compile the existing monomorphic `prettyM` facade, then internalize only its
-`getTag` runtime operation. The captured final LCNF is unchanged; this is a
+Compile the existing monomorphic `prettyM` facade and internalize its tag
+readers, including the RC1 `getObjTagNat` declaration when present. This is a
 symbolic Wasm linking step after ordinary lowering.
 -/
 def compileGetTagModule (entry : Name) :
@@ -267,8 +269,8 @@ def compileGetTagModule (entry : Name) :
   return result.bind internalizeGetTag
 
 /--
-Compile the monomorphic `prettyM` facade and internalize the currently landed
-W7 scalar-header closure (`getTag` and `isShared`) in order.
+Compile the monomorphic `prettyM` facade and internalize its tag and sharing
+queries in order.
 -/
 def compileRuntimeModule (entry : Name) :
     CoreM (Except Source.CompileError Source.ModuleArtifact) := do

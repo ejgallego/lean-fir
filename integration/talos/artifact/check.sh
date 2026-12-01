@@ -167,6 +167,11 @@ node run-resident-string.mjs _build/resident-string.wasm \
 node run-resident-fallbacks.mjs _build/resident-fallbacks.wasm
 "$artifact_generator" resident-get-tag _build/resident-get-tag.wasm
 node run-resident-get-tag.mjs _build/resident-get-tag.wasm
+FIR_GET_OBJ_TAG_NAT_WASM="$first/get-obj-tag-nat.wasm" \
+  "${root_lake[@]}" env lean --run "$here/FirWasmGetObjTagNat.lean" \
+  > "$first/get-obj-tag-nat.oracle.json"
+node run-resident-get-obj-tag-nat.mjs "$first/get-obj-tag-nat.wasm" \
+  "$first/get-obj-tag-nat.oracle.json"
 "$artifact_generator" resident-object-case _build/resident-object-case.wasm
 node run-resident-object-case.mjs _build/resident-object-case.wasm
 "$artifact_generator" resident-is-shared _build/resident-is-shared.wasm
