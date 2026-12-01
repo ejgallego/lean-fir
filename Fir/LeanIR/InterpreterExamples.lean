@@ -1,4 +1,5 @@
 import Fir.LeanIR.Interpreter
+import Fir.LeanIR.RuntimeCanonicalTests
 
 namespace Fir.LeanIR
 

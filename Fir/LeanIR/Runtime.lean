@@ -1,4 +1,5 @@
 import Fir.LeanIR.Phase
+import Lean.Parser
 
 namespace Fir.LeanIR
 
@@ -706,19 +707,99 @@ def setScalarField (runtime : RuntimeState) (value : Value) (width offset : Nat)
 def setTag (runtime : RuntimeState) (value : Value) (tag : Nat) : Except RuntimeFault RuntimeState :=
   modifyConstructor runtime value fun object => .ok { object with tag }
 
+open LCNF.ImpureType.Lean.Expr (isScalar isObj) in
+/-- Compare a canonical impure type with a canonical scalar type by name.
+The structural patterns require an empty universe list. All other pairs
+use Lean's `Expr.eqv`. -/
+@[inline] def beqScalarType (type expected : Expr) : Bool :=
+  if isScalar expected && (isScalar type || isObj type || (type matches LCNF.ImpureType.erased)) then
+    type.constName == expected.constName
+  else
+    type.eqv expected
+
+open Lean.Parser in
+private def impureTypeTerm : Parser :=
+  termParser 51 >> checkStackTop (fun term =>
+    match term.getId.getPrefix with
+    | `LCNF.ImpureType | `Compiler.LCNF.ImpureType | `Lean.Compiler.LCNF.ImpureType => true
+    | _ => false) "expected a qualified impure type"
+
+-- Keep unfolded runtime guards and existing proofs in the `Impure` scope
+-- on the same comparison for the named scalar constants. Comparisons between
+-- two named impure types use Lean's expression equality.
+scoped macro:50 (name := impureScalarTypeBeq) (priority := high)
+    type:term:50 " == " rhs:impureTypeTerm : term => do
+  let expected : Term := ⟨rhs.raw⟩
+  let original := `(BEq.beq $type $expected)
+  if type.raw.isIdent then
+    if let [(name, [])] ← Macro.resolveGlobalName type.raw.getId then
+      if name.getPrefix == `Lean.Compiler.LCNF.ImpureType then
+        return ← original
+  match ← Macro.resolveGlobalName expected.raw.getId with
+  | [(name, [])] =>
+      match name with
+      | ``LCNF.ImpureType.uint8 | ``LCNF.ImpureType.uint16 | ``LCNF.ImpureType.uint32
+      | ``LCNF.ImpureType.uint64 | ``LCNF.ImpureType.usize | ``LCNF.ImpureType.float32
+      | ``LCNF.ImpureType.float => `(beqScalarType $type $expected)
+      | _ => original
+  | _ => original
+
 def scalarFromType (type : Expr) (payload : UInt64) : Except RuntimeFault Value :=
-  if type == LCNF.ImpureType.uint8 then
+  if beqScalarType type LCNF.ImpureType.uint8 then
     .ok (.scalar (.uint8 payload.toUInt8))
-  else if type == LCNF.ImpureType.uint16 then
+  else if beqScalarType type LCNF.ImpureType.uint16 then
     .ok (.scalar (.uint16 payload.toUInt16))
-  else if type == LCNF.ImpureType.uint32 then
+  else if beqScalarType type LCNF.ImpureType.uint32 then
     .ok (.scalar (.uint32 payload.toUInt32))
-  else if type == LCNF.ImpureType.uint64 then
+  else if beqScalarType type LCNF.ImpureType.uint64 then
     .ok (.scalar (.uint64 payload))
-  else if type == LCNF.ImpureType.usize then
+  else if beqScalarType type LCNF.ImpureType.usize then
     .ok (.usize payload)
   else
     .error (.malformed "unbox has an unknown scalar result type")
+
+theorem scalarFromType_uint8 (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.uint8 payload = .ok (.scalar (.uint8 payload.toUInt8)) := rfl
+
+theorem scalarFromType_uint16 (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.uint16 payload = .ok (.scalar (.uint16 payload.toUInt16)) := rfl
+
+theorem scalarFromType_uint32 (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.uint32 payload = .ok (.scalar (.uint32 payload.toUInt32)) := rfl
+
+theorem scalarFromType_uint64 (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.uint64 payload = .ok (.scalar (.uint64 payload)) := rfl
+
+theorem scalarFromType_usize (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.usize payload = .ok (.usize payload) := rfl
+
+theorem scalarFromType_float32 (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.float32 payload =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem scalarFromType_float (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.float payload =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem scalarFromType_object (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.object payload =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem scalarFromType_tobject (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.tobject payload =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem scalarFromType_tagged (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.tagged payload =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem scalarFromType_erased (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.erased payload =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem scalarFromType_void (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.void payload =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
 
 /--
 Whether final-LCNF `box` may use Lean's tagged immediate representation.
@@ -730,9 +811,33 @@ The remaining integer boxes retain the existing target-model payload-size
 split.
 -/
 def boxUsesTaggedRepresentation (type : Expr) (payload : UInt64) : Bool :=
-  !(type == LCNF.ImpureType.float32 || type == LCNF.ImpureType.float ||
-      type == LCNF.ImpureType.uint64 || type == LCNF.ImpureType.usize) &&
+  !(beqScalarType type LCNF.ImpureType.float32 || beqScalarType type LCNF.ImpureType.float ||
+      beqScalarType type LCNF.ImpureType.uint64 || beqScalarType type LCNF.ImpureType.usize) &&
     decide (payload.toNat ≤ maxTaggedPayload)
+
+theorem boxUsesTaggedRepresentation_uint8 (payload : UInt64) :
+    boxUsesTaggedRepresentation LCNF.ImpureType.uint8 payload =
+      decide (payload.toNat ≤ maxTaggedPayload) := rfl
+
+theorem boxUsesTaggedRepresentation_uint16 (payload : UInt64) :
+    boxUsesTaggedRepresentation LCNF.ImpureType.uint16 payload =
+      decide (payload.toNat ≤ maxTaggedPayload) := rfl
+
+theorem boxUsesTaggedRepresentation_uint32 (payload : UInt64) :
+    boxUsesTaggedRepresentation LCNF.ImpureType.uint32 payload =
+      decide (payload.toNat ≤ maxTaggedPayload) := rfl
+
+theorem boxUsesTaggedRepresentation_uint64 (payload : UInt64) :
+    boxUsesTaggedRepresentation LCNF.ImpureType.uint64 payload = false := rfl
+
+theorem boxUsesTaggedRepresentation_usize (payload : UInt64) :
+    boxUsesTaggedRepresentation LCNF.ImpureType.usize payload = false := rfl
+
+theorem boxUsesTaggedRepresentation_float32 (payload : UInt64) :
+    boxUsesTaggedRepresentation LCNF.ImpureType.float32 payload = false := rfl
+
+theorem boxUsesTaggedRepresentation_float (payload : UInt64) :
+    boxUsesTaggedRepresentation LCNF.ImpureType.float payload = false := rfl
 
 #guard boxUsesTaggedRepresentation LCNF.ImpureType.uint32 0xdeadbeef
 #guard !boxUsesTaggedRepresentation LCNF.ImpureType.uint64 0
@@ -767,7 +872,7 @@ private def floatingBoxGuard : Bool :=
 def unbox (runtime : RuntimeState) (type : Expr) (value : Value) : Except RuntimeFault Value :=
   match value with
   | .object (.tagged payload) =>
-      if type == LCNF.ImpureType.uint64 || type == LCNF.ImpureType.usize then
+      if beqScalarType type LCNF.ImpureType.uint64 || beqScalarType type LCNF.ImpureType.usize then
         .error .expectedScalar
       else
         scalarFromType type payload
@@ -776,6 +881,32 @@ def unbox (runtime : RuntimeState) (type : Expr) (value : Value) : Except Runtim
       let .boxed _ value := cell.object | throw .expectedScalar
       return value
   | _ => .error .expectedObject
+
+theorem unbox_tagged_uint8 (runtime : RuntimeState) (payload : UInt64) :
+    unbox runtime LCNF.ImpureType.uint8 (.object (.tagged payload)) =
+      .ok (.scalar (.uint8 payload.toUInt8)) := rfl
+
+theorem unbox_tagged_uint16 (runtime : RuntimeState) (payload : UInt64) :
+    unbox runtime LCNF.ImpureType.uint16 (.object (.tagged payload)) =
+      .ok (.scalar (.uint16 payload.toUInt16)) := rfl
+
+theorem unbox_tagged_uint32 (runtime : RuntimeState) (payload : UInt64) :
+    unbox runtime LCNF.ImpureType.uint32 (.object (.tagged payload)) =
+      .ok (.scalar (.uint32 payload.toUInt32)) := rfl
+
+theorem unbox_tagged_uint64 (runtime : RuntimeState) (payload : UInt64) :
+    unbox runtime LCNF.ImpureType.uint64 (.object (.tagged payload)) = .error .expectedScalar := rfl
+
+theorem unbox_tagged_usize (runtime : RuntimeState) (payload : UInt64) :
+    unbox runtime LCNF.ImpureType.usize (.object (.tagged payload)) = .error .expectedScalar := rfl
+
+theorem unbox_tagged_float32 (runtime : RuntimeState) (payload : UInt64) :
+    unbox runtime LCNF.ImpureType.float32 (.object (.tagged payload)) =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem unbox_tagged_float (runtime : RuntimeState) (payload : UInt64) :
+    unbox runtime LCNF.ImpureType.float (.object (.tagged payload)) =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
 
 private def uint64BoxGuard : Bool :=
   match box {} LCNF.ImpureType.uint64 (.scalar (.uint64 41)),
