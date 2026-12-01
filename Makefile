@@ -28,7 +28,7 @@ help:
 	@printf '%s\n' 'FIR commands are concise by default; use FIR_VERBOSE=1 for live tool output.' \
 		'  make check              full repository gate' \
 		'  make talos-check        Talos proof gate (after talos-setup)' \
-		'  make blueprint          build the W6 proof map and status experiment' \
+		'  make blueprint          build and verify the compiler correctness Blueprint' \
 		'  coordination/STATUS.md   live lane status'
 
 build:
@@ -169,7 +169,20 @@ retained-initializer-check:
 clean:
 	@bash scripts/quiet-run.sh clean -- lake clean
 
-# Separate documentation workspace; imports the accepted Lean 4.34.1 Talos overlay.
+# Blueprint chapter objects store absolute source paths. Re-elaborate the
+# path-sensitive chapters with the local source roots and the shared cache off.
 blueprint: talos-setup
-	@mkdir -p .deps/tmp
-	@cd blueprint && TMPDIR="$(CURDIR)/.deps/tmp" bash ../scripts/quiet-run.sh blueprint -- lake exe vbp build
+	@set -eu; \
+		export TMPDIR="$(CURDIR)/.deps/tmp"; \
+		mkdir -p "$$TMPDIR"; \
+		cd blueprint; \
+		LEAN_SRC_PATH=$$(LEAN_SRC_PATH= lake env printenv LEAN_SRC_PATH); \
+		export LEAN_SRC_PATH; \
+		bash ../scripts/quiet-run.sh blueprint-discover -- lake exe vbp discover; \
+		export LAKE_ARTIFACT_CACHE=false LAKE_RESTORE_ARTIFACTS=false; \
+		rm -f .lake/build/lib/lean/FirBlueprint/Chapters/SourceMachine.trace \
+			.lake/build/lib/lean/FirBlueprint/Chapters/SourceExecution.trace; \
+		bash ../scripts/quiet-run.sh blueprint -- lake exe vbp build; \
+		bash ../scripts/quiet-run.sh blueprint-check -- lake exe vbp check; \
+		bash ../scripts/quiet-run.sh blueprint-links -- \
+			python3 -B check-site.py _out/site/html-multi --base-path /lean-fir/

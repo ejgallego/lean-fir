@@ -19,23 +19,24 @@ needed to state same-phase and lowering theorems, and two executable
 LCNF-to-WebAssembly paths: FIR's symbolic backend and Lean's direct C emitter
 followed by an optimized LLVM WebAssembly backend.
 
-The accepted toolchain is recorded in [lean-toolchain](lean-toolchain). The
-current proof argument starts at captured final impure LCNF and follows FIR's
-Wasm backend to contracted target execution. Earlier compiler passes and the
-connection from original Lean programs to that capture remain separate proof
-obligations; their retained campaign is recorded in
-[the verification roadmap](docs/pass-correctness-plan.md).
+The current proof argument starts at captured final impure LCNF and follows
+FIR's Wasm backend to contracted target execution. Earlier compiler passes
+and the connection from original Lean programs to that capture remain separate
+proof obligations. See the [verification roadmap](docs/pass-correctness-plan.md).
 
-The [compiler correctness Blueprint](blueprint/README.md) maintains the current
-proof argument, contracts and open obligations, linked to Lean declarations.
-The executable definitions and checked proofs determine the formal results.
-Run `make blueprint` to build it.
-Its [evaluation cases](blueprint/FirBlueprint/Chapters/Experiment.lean) explain
-dependency evidence, frontier advice and reviewed tool limitations.
+`FirBlueprint` uses the pinned Verso Blueprint `v4.37.0` realizations workflow
+to link the compiler correctness argument, contracts, and open obligations to
+Lean declarations. The executable definitions and checked proofs determine the
+formal results. Run `make blueprint` to prepare the local Talos overlay, build
+the site, and verify its persisted data and local links. See the
+[Blueprint build notes](blueprint/README.md).
+
+For dependency evidence, frontier advice, and reviewed tool limitations, see
+the [evaluation cases](blueprint/FirBlueprint/Chapters/Experiment.lean).
 
 ## Requirements
 
-- Lean toolchain: the version in [lean-toolchain](lean-toolchain)
+- Lean `v4.37.0-rc1`, pinned in [lean-toolchain](lean-toolchain)
 - Lake from the pinned Lean toolchain
 - `rg` for the placeholder scan
 - Python 3 for the validation orchestrator
@@ -55,18 +56,16 @@ Use `make examples`, `make validate`,
 the consolidated Lean entrypoints and fixtures through Lean Beam. `make inspect`
 remains a pass-checkpoint diagnostic; it is not the semantic oracle.
 
-See [live lane status](coordination/STATUS.md) for current owners, checkpoints,
-and decisions. Use direct messages for actionable handoffs. Repository checks
-have no dependency on local coordination history.
+Use direct messages for actionable handoffs. The retired `.fir-mailbox/`
+remains offline history. `make check` runs independently of it. See current
+owners, checkpoints, and decisions in [coordination/STATUS.md](coordination/STATUS.md).
 
 The optional Talos bridge is outside the default dependency graph.
-`make talos-check` prepares pinned upstream Talos on Lean 4.34.1, builds the proofs and
-adapter, and forces direct elaboration of the exact compiled axiom inventories.
-`make proof-trust` prepares the same project and runs the audit independently.
-Neither command issues a persistent acceptance receipt.
-The old Lean 4.33 Talos setup and build-attestation wrapper are retired; use
-these targets for current proof validation. The upstream interpreter selects
-4.34.1 directly; no toolchain compatibility patch is applied.
+`make talos-setup` prepares the pinned upstream Talos sources with a
+worktree-local Lean and Mathlib `v4.37.0-rc1` overlay. `make talos-check` builds
+the adapter and proofs and forces direct elaboration of the compiled axiom
+audit. `make proof-trust` prepares the same project and runs the audit
+independently.
 
 The same gate checks independent client contracts for the rooted return,
 source-run return, fault-simulation, and finite-prefix export endpoints.
@@ -84,12 +83,13 @@ consumers and their exact axiom inventories. Locally, pass
 target; both repositories must contain the commits pinned in the
 [retained-input recipe](Fir/Compiler/LCNF/README.md#retained-lean-zip-rc2-nomination).
 
-Trust remains an explicit research obligation. The source registry contains
-one textual upstream alpha-equivalence bridge axiom. Separately, the two
-public W6 source-invariant export theorems each depend on 57 generated axioms
-plus three standard logical axioms. These dependencies are pinned as existing
-debt, not removed or approved by a green gate. See the
-[compiled trust audit](integration/talos/W6-OBSERVABLE-CONTRACT-AND-TRUST.md).
+The source registry contains one textual upstream alpha-equivalence bridge
+axiom. The W6 compiled audit checks exact transitive axiom sets per endpoint.
+Both source-invariant export theorems still carry generated native-evaluation
+axioms alongside the standard Lean axioms. See the
+[RC1 inventory](integration/talos/FirTalos/TrustInventory.lean) and the
+[W6 trust notes](integration/talos/W6-OBSERVABLE-CONTRACT-AND-TRUST.md).
+
 The rooted-return theorem now derives executable successful return at the
 export's exact result ABI from source termination. It still assumes general
 current-step admission, address-space safety, and the entry runtime relation.
