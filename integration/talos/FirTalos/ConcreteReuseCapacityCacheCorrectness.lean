@@ -5519,7 +5519,11 @@ inductive ReuseCapacityDirectHereditaryCodeEvaluates
         resultFacts
         resultRuntime resultEnv resultValue requiredBytes
   | effect
-      {code : LCNF.Code .impure}
+      {context : Fir.Wasm.Context} {sourceRuntime : RuntimeState} {sourceEnv : Env}
+      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {expectedResult : AbiKind} {facts resultFacts : ReuseCapacityFacts}
+      {resultRuntime : RuntimeState} {resultEnv : Env} {resultValue : Value}
+      {requiredBytes : Nat}
       (supported :
         EffectSupported context sourceRuntime sourceEnv code continuation
           nextRuntime)
@@ -10793,7 +10797,11 @@ inductive ReuseCapacityProductionHereditaryCodeEvaluates
         expectedResult facts sourceRuntime sourceEnv (.cases cases) resultFacts
         resultRuntime resultEnv resultValue requiredBytes
   | effect
-      {code : LCNF.Code .impure}
+      {context : Fir.Wasm.Context} {sourceRuntime : RuntimeState} {sourceEnv : Env}
+      {code continuation : LCNF.Code .impure} {nextRuntime : RuntimeState}
+      {expectedResult : AbiKind} {facts resultFacts : ReuseCapacityFacts}
+      {resultRuntime : RuntimeState} {resultEnv : Env} {resultValue : Value}
+      {requiredBytes : Nat}
       (supported :
         OwnershipTagAndAllFieldMutationEffectSupported context sourceRuntime
           sourceEnv code continuation nextRuntime)
