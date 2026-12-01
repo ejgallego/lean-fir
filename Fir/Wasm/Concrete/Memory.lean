@@ -159,8 +159,13 @@ theorem readByte_set_other (memory : LinearMemory) (address other : Nat)
 
 private theorem assembleByte16 (value : UInt16) :
     (byte16 value 0).toUInt16 + (byte16 value 8).toUInt16 * 256 = value := by
-  simp [byte16]
-  bv_decide
+  apply UInt16.toNat_inj.mp
+  simp only [byte16, UInt16.toNat_add, UInt16.toNat_mul, UInt8.toNat_toUInt16,
+    UInt16.toNat_toUInt8, UInt16.toNat_shiftRight, UInt16.toNat_ofNat',
+    UInt16.reduceToNat, Nat.reducePow, Nat.reduceMod, Nat.shiftRight_eq_div_pow,
+    Nat.div_one]
+  have bound := value.toNat_lt
+  omega
 
 /-- A successful 16-bit write installs both little-endian bytes, preserves
 memory size, and frames every other byte. -/
@@ -217,8 +222,13 @@ private theorem assembleByte32 (value : UInt32) :
     (byte32 value 0).toUInt32 + (byte32 value 8).toUInt32 * 256 +
       (byte32 value 16).toUInt32 * 65536 +
       (byte32 value 24).toUInt32 * 16777216 = value := by
-  simp [byte32]
-  bv_decide
+  apply UInt32.toNat_inj.mp
+  simp only [byte32, UInt32.toNat_add, UInt32.toNat_mul, UInt8.toNat_toUInt32,
+    UInt32.toNat_toUInt8, UInt32.toNat_shiftRight, UInt32.toNat_ofNat',
+    UInt32.reduceToNat, Nat.reducePow, Nat.reduceMod, Nat.shiftRight_eq_div_pow,
+    Nat.div_one]
+  have bound := value.toNat_lt
+  omega
 
 /-- A successful checked 32-bit write preserves memory size, installs the
 four little-endian bytes, and leaves every other byte observationally
@@ -340,7 +350,12 @@ theorem readUInt32_of_writeUInt32_eq_ok (memory result : LinearMemory)
 private theorem assembleUInt64 (value : UInt64) :
     value.toUInt32.toUInt64 +
       (value >>> (32 : UInt64)).toUInt32.toUInt64 * 4294967296 = value := by
-  bv_decide
+  apply UInt64.toNat_inj.mp
+  simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt32.toNat_toUInt64,
+    UInt64.toNat_toUInt32, UInt64.toNat_shiftRight, UInt64.reduceToNat,
+    Nat.reduceMod, Nat.shiftRight_eq_div_pow, Nat.reducePow]
+  have bound := value.toNat_lt
+  omega
 
 /-- Reassembling two wasm32 words by shifting and disjunction agrees with the
 arithmetic spelling used by `readUInt64`.  Keeping this pure bit identity at
@@ -349,18 +364,38 @@ heap-rich proof contexts. -/
 theorem assembleUInt64Words (low high : UInt32) :
     (high.toUInt64 <<< (32 : UInt64)) ||| low.toUInt64 =
       low.toUInt64 + high.toUInt64 * 4294967296 := by
-  bv_decide
+  apply UInt64.toNat_inj.mp
+  simp only [UInt64.toNat_or, UInt64.toNat_shiftLeft, UInt64.toNat_add,
+    UInt64.toNat_mul, UInt32.toNat_toUInt64, UInt64.reduceToNat, Nat.reduceMod]
+  have lowBound := low.toNat_lt
+  have highBound := high.toNat_lt
+  have shiftedBound : high.toNat <<< 32 < 2 ^ 64 := by
+    rw [Nat.shiftLeft_eq]
+    omega
+  rw [Nat.mod_eq_of_lt shiftedBound, ← Nat.shiftLeft_add_eq_or_of_lt lowBound, Nat.shiftLeft_eq]
+  omega
 
 /-- The low wasm32 projection of an arithmetically assembled 64-bit word. -/
 theorem assembledUInt64_toUInt32 (low high : UInt32) :
     (low.toUInt64 + high.toUInt64 * 4294967296).toUInt32 = low := by
-  bv_decide
+  apply UInt32.toNat_inj.mp
+  simp only [UInt64.toNat_toUInt32, UInt64.toNat_add, UInt64.toNat_mul,
+    UInt32.toNat_toUInt64, UInt64.reduceToNat, Nat.reducePow]
+  have lowBound := low.toNat_lt
+  have highBound := high.toNat_lt
+  omega
 
 /-- The high wasm32 projection of an arithmetically assembled 64-bit word. -/
 theorem assembledUInt64_shiftRight_toUInt32 (low high : UInt32) :
     ((low.toUInt64 + high.toUInt64 * 4294967296) >>>
         (32 : UInt64)).toUInt32 = high := by
-  bv_decide
+  apply UInt32.toNat_inj.mp
+  simp only [UInt64.toNat_toUInt32, UInt64.toNat_shiftRight, UInt64.toNat_add,
+    UInt64.toNat_mul, UInt32.toNat_toUInt64, UInt64.reduceToNat, Nat.reduceMod,
+    Nat.shiftRight_eq_div_pow, Nat.reducePow]
+  have lowBound := low.toNat_lt
+  have highBound := high.toNat_lt
+  omega
 
 /-- A successful 64-bit write is exactly two successful adjacent 32-bit
 writes. Exposing this middle state lets all 64-bit proofs reuse the checked
