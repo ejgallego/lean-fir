@@ -10,8 +10,12 @@ itself still pins Lean and Mathlib 4.34.1.
 sources with the existing authenticated Float normalization, and installs the
 exact experimental compiler and manifest. The local `.deps/talos-434` consumer
 path is retained for existing recipes; no mutable state is shared with another
-worktree. `check.sh` preserves compiled and forced direct exact trust checks.
+worktree. Setup derives a local copy of the authenticated Interpreter Lake
+config with `allowNonModules = true` and an isolated build directory. This
+prevents the legacy-module advisory from multiplying in RC1 build traces.
+Lake uses that copy via the worktree-local package override. Setup refuses
+conflicting overrides and leaves pinned Talos files and manifests untouched.
+`check.sh` preserves compiled and forced direct exact trust checks.
 
 See docs/lean-435-final-qualification.md for the historical comparison.
-The experimental overlay keeps the baseline proof bodies and axiom inventory.
 Unknown compiler identities still fail closed.

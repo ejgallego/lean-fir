@@ -38,7 +38,33 @@ check_hash 75a680e8b6726f82caebabb184f188411c7cad72c7dcd8e6f1990112337023e4 "$la
 check_hash 2a6ac79be3ee6f09af1ff1a0b7d6447442c2c8163e3d8369efca1a0525e3f671 \
   "$talos/interpreter/lake-manifest.json"
 
-mkdir -p "$project"
+mkdir -p "$project/.lake" "$talos/interpreter/.lake"
+
+# RC1 otherwise repeats the legacy-module advisory from Interpreter.Wasm.Wp.Defs
+# in downstream traces. Derive the local config from the authenticated upstream
+# lakefile and isolate its build outputs; neither sources nor locks are patched.
+derived="$(mktemp "$project/.lake/fir-437-lakefile.XXXXXX")"
+trap 'rm -f -- "$derived"' EXIT
+sed '/^packagesDir = /a\allowNonModules = true\nbuildDir = ".lake/build-fir-437-nonmodule"' \
+  "$lakefile" > "$derived"
+check_hash 697c204f8c95ccce875b3ec758915f10b6f0b07ab1af0ada99d8103221dd6f93 "$derived"
+
+inputs=("$derived" "$overlay/interpreter-package-overrides.json")
+outputs=("$talos/interpreter/.lake/fir-437-lakefile.toml"
+         "$project/.lake/package-overrides.json")
+for i in "${!outputs[@]}"; do
+  if [[ -L "${outputs[i]}" ]] || { [[ -e "${outputs[i]}" ]] &&
+      ! cmp -s "${inputs[i]}" "${outputs[i]}"; }; then
+    echo "unrecognized local Talos override: ${outputs[i]}" >&2
+    exit 1
+  fi
+done
+for i in "${!outputs[@]}"; do
+  if [[ ! -e "${outputs[i]}" ]]; then
+    install -m 644 "${inputs[i]}" "${outputs[i]}"
+  fi
+done
+
 bash "$legacy/source-mirror.sh" copy \
   "$root/integration/talos/FirTalos" "$project/FirTalos"
 cp "$root/integration/talos/FirTalos.lean" "$project/FirTalos.lean"
