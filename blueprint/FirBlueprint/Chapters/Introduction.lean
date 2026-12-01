@@ -213,25 +213,14 @@ tag := "main-theorem-current-examples"
 htmlSplit := .never
 %%%
 
-The {bpref "literal42-body-export-instance"}[fixed literal example] already
-establishes its compilation, related entry and concrete export return. For the
-captured identity, the
-{bpref "uint64-identity-export-from-related-runtime"}[conditional compiler theorem]
-connects a named source invocation to concrete Wasm return for every `UInt64`
-input. It assumes successful lowering, acceptance of that output by FIR's
-symbolic validator, and exact parameter classification. From these facts the
-proof constructs the adapted module. The source runtime and target store may
-contain existing data, provided they are related and the target failure channel
-is clear. Both executions preserve those states. The target validator
-calculation and execution argument are checked; establishing the source-side compiler checks for this fixed capture
-is the next step toward its
-{bpref "uint64-identity-export-instance"}[unconditional guarantee].
-
-The {bpref "uint64-identity-lowering-of-type-scope"}[lowering calculation] is
-proved given classification and a signature scope check.
-{bpref "uint64-identity-symbolic-validation"}[Symbolic validation] remains open.
-The {ref "development-roadmap"}[roadmap] identifies the collector and
-instruction-checker interfaces needed by these remaining proofs.
+The {bpref "literal42-body-export-instance"}[fixed literal example] establishes
+compilation, related entry and concrete export return. The
+{bpref "uint64-identity-export-instance"}[fixed identity theorem] also proves
+compilation once and relates the named source invocation to the generated
+export for every UInt64 input from initialized states. The
+{bpref "uint64-identity-export-from-related-runtime"}[related-runtime theorem]
+covers existing related states with a clear target failure channel, given
+the static compiler equations used by that theorem.
 
 The identity's {bpref "uint64-identity-argument-shape"}[entry-domain theorem]
 characterizes the admissible argument pairs exactly: one source `UInt64` scalar

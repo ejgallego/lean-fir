@@ -493,23 +493,17 @@ reuse token. The structural erasure flag returns false directly for an
 external value, without entering the source-code forwarding traversal.
 :::
 
-:::theorem "nat-add-canonical-type-recognition" (parent := "frontier") (owner := "w6") (tags := "open, statement-review, proof-interface") (uses := "abi-kinds-and-carriers")
+:::theorem "nat-add-canonical-type-recognition" (parent := "frontier") (owner := "w6") (tags := "proof-interface") (uses := "abi-kinds-and-carriers") (lean := "Fir.Wasm.abiKind?_tobject, Fir.Wasm.erasedParameterSinkType_tobject") (autoDeps := false)
 For the canonical impure type
-{name Lean.Compiler.LCNF.ImpureType.tobject}`tobject`, prove both production
-equations: {name Fir.Wasm.abiKind?}`abiKind?` returns `.ok (some .tobject)`, and
+{name Lean.Compiler.LCNF.ImpureType.tobject}`tobject`,
+{name Fir.Wasm.abiKind?}`abiKind?` returns `.ok (some .tobject)`, and
 {name Fir.Wasm.erasedParameterSinkType}`erasedParameterSinkType` returns `false`.
 The first supplies the declared ABI; the second rules out a raw erased sink
 when classifying the captured source parameters.
 :::
 :::proof "nat-add-canonical-type-recognition"
-The closed `rfl` probes for canonical ABI recognition and the erased-sink
-equation both failed. Reduction exposes the opaque
-{name Lean.Expr.eqv}`Lean.Expr.eqv` comparisons on these production paths.
-Prove the required equations
-through an owner-reviewed production interface, preserving the accepted
-name, universe and metadata policy. Existing native-evaluation lemmas do not
-discharge the no-new-trust obligation; a local replacement classifier would
-not establish these production equations.
+The production recognizer reduces the canonical constant to `.tobject`.
+The sink check uses that classification and reduces to `false`.
 :::
 
 :::theorem "expression-scope-from-empty" (parent := "compiler") (owner := "w6") (uses := "lcnf-hygiene-check") (lean := "FirBlueprint.Targets.exprScoped_of_empty") (autoDeps := false)
@@ -524,27 +518,19 @@ membership check therefore succeeds in every scope. This argument treats the
 production collector's output abstractly; it needs no equation for its traversal.
 :::
 
-:::theorem "nat-add-type-scope" (parent := "frontier") (owner := "w6") (tags := "open, statement-review, proof-interface") (uses := "lcnf-hygiene-check")
+:::theorem "nat-add-type-scope" (parent := "frontier") (owner := "w6") (uses := "lcnf-hygiene-check") (lean := "FirBlueprint.Targets.natAddObjectScoped") (autoDeps := false)
 For every source variable scope `scope`, prove
 `Fir.LeanIR.ImpureHygiene.exprScoped scope LCNF.ImpureType.tobject = true`.
 This supplies the annotation-scope checks for both captured signatures and
 the retained let; it makes no ABI-classification claim.
 :::
-:::proof "nat-add-type-scope" (uses := "expression-scope-from-empty") (uses_intent := "technical")
-Expose or prove the constant case of the production free-variable collector,
-then derive `exprScoped [] LCNF.ImpureType.tobject = true`. By the checked
-empty-scope implication, this single closed equation is sufficient for the
-stated universal goal; it is also necessary by specializing that goal to `[]`.
-The closed equation remains open. The independent all-scope `rfl`
-probe failed: reduction stops at
-`(Lean.CollectFVars.main LCNF.ImpureType.tobject {}).fvarIds.all scope.contains = true`.
-The collector's `main` is opaque, and the attempted `main.eq_def` lookup was
-unknown. This is a measured production collector boundary, separate from
-the expression-equality boundary in canonical ABI recognition.
+:::proof "nat-add-type-scope" (uses := "lcnf-hygiene-check")
+The production expression-scope check accepts a constant in every scope.
+Apply that equation to the canonical object type.
 :::
 
 :::theorem "nat-add-hygiene-of-type-scope" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "nat-add-capture, lcnf-hygiene-check") (lean := "FirBlueprint.Targets.natAddDeclarationHygienic, FirBlueprint.Targets.natAddExternalDeclarationHygienic, FirBlueprint.Targets.natAddImpureHygienic") (autoDeps := false)
-Assume the still-open closed equation
+Assume the closed equation
 `exprScoped [] LCNF.ImpureType.tobject = true`. Then both actual captured
 declarations pass `declHygienic`, and the program satisfies
 `natAddProgram.ImpureHygienic`. Its declaration names are
@@ -580,43 +566,21 @@ also rejects the raw per-argument all-check for each operand. That conditional
 raw check does not evaluate the production transitive traversal.
 :::
 
-:::theorem "direct-external-use-blocks-universal-erasure" (parent := "frontier") (owner := "w6") (tags := "open, statement-review, proof-interface") (uses := "abi-kinds-and-carriers")
-For any program, tracked variable, leading let-declaration and continuation,
-assume the let value is `.fap name args`, lookup returns an external `target`,
-and `(param, .fvar tracked)` belongs to
+:::theorem "direct-external-use-blocks-universal-erasure" (parent := "frontier") (owner := "w6") (uses := "abi-kinds-and-carriers") (lean := "Fir.Wasm.directExternalUseBlocksUniversalErasure") (autoDeps := false)
+For a leading let with value `.fap name args`, suppose lookup returns an external
+`target` and `(param, .fvar tracked)` occurs in
 `(target.params.extract 0 args.size).zip args`. If
-`erasedParameterSinkType param.type = false`, prove
+`erasedParameterSinkType param.type = false`, then
 `fvarUsesOnlyAtErasedParameters program tracked (.let decl continuation) = false`.
-This is the production-only law stated by
-{name FirBlueprint.Targets.DirectExternalUseBlocksUniversalErasure}`DirectExternalUseBlocksUniversalErasure`;
-that proposition is defined, but no proof of it is associated with this node.
 :::
 :::proof "direct-external-use-blocks-universal-erasure"
-The paired witness supplies an actual occurrence in the supplied prefix.
-A raw non-sink external parameter cannot accept erased forwarding, so that
-one occurrence rejects the universal-use check, whatever the continuation.
-Oversized argument arrays already fail the arity guard; full saturation is
-unnecessary. No fresh-result-binder premise is needed: aliasing the tracked
-variable already fails the leading binder check.
-
-The private partial production traversal remains opaque. Actual kernel
-probes for both operands stop immediately at
-`fvarUsesOnlyAtErasedParametersAux`; its `eq_def` is unavailable. The forwarding
-conjunct independently stops at `fvarForwardedToErasedParameterAux`, so choosing
-that conjunct does not bypass the opacity. Matcher equations do not expose
-these opaque functions' bodies. Establish a sound production interface for
-this rule, without native evaluation or an alternative classifier.
-
-The external's own structural erasure flag is insufficient: even a raw
-`void` external parameter has `erasedOnlyParameter = false`, yet forwarding
-to that raw sink can make the caller's parameter erased-only. Nor does a
-retained head call imply that the forwarding conjunct is false: a later
-raw-sink call may make it true. The universal-use false equation avoids that
-unnecessary continuation restriction.
+The matched variable occurs at a non-sink external parameter. In the
+production traversal, that pair makes the universal use check false before
+checking the continuation.
 :::
 
 :::theorem "nat-add-retention-of-direct-external-use-rule" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "nat-add-capture, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.natAddOperandsRetainedOfDirectExternalUseRule") (autoDeps := false)
-Assume the open
+Assume the
 {bpref "direct-external-use-blocks-universal-erasure"}[direct external-use law]
 and `erasedParameterSinkType LCNF.ImpureType.tobject = false`.
 Then both actual source entry parameters satisfy
@@ -631,7 +595,7 @@ Each resulting false universal-use conjunct makes the source parameter's
 structural erasure flag false, without examining the forwarding conjunct.
 :::
 
-:::theorem "nat-add-entry-parameter-retention" (parent := "frontier") (owner := "w6") (tags := "open, statement-review, proof-interface") (uses := "nat-add-capture, abi-kinds-and-carriers")
+:::theorem "nat-add-entry-parameter-retention" (parent := "frontier") (owner := "w6") (uses := "nat-add-capture, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.natAddOperandsRetained") (autoDeps := false)
 For each actual entry parameter `natAddLeftParameter` and
 `natAddRightParameter`, prove
 `erasedOnlyParameter natAddProgram natAddDeclaration parameter = false`.
@@ -639,12 +603,8 @@ These are the two source-entry retention equations; the checked external
 retention equations concern different parameters.
 :::
 :::proof "nat-add-entry-parameter-retention" (uses := "direct-external-use-blocks-universal-erasure, nat-add-canonical-type-recognition, nat-add-retention-of-direct-external-use-rule") (uses_intent := "technical")
-Prove the generic direct external-use law and the canonical non-sink equation,
-then apply the checked joint consumer. The actual positional witnesses are
-already checked. Executable inspection of the retained capture computes both
-entry flags as false, but its private partial core blocks the corresponding
-kernel reductions. Thus these entry equations remain open; no forwarding
-conjunct proof or caller-supplied semantic premise is needed.
+Apply the production external-use rule to the two captured argument
+positions. Each supplying parameter has the canonical non-sink type.
 :::
 
 :::theorem "nat-add-parameter-classification" (parent := "frontier") (owner := "w6") (tags := "open, statement-review, proof-interface") (uses := "nat-add-capture, abi-kinds-and-carriers")
@@ -772,23 +732,20 @@ This proves the production support guard under the four stated inputs;
 lowering, symbolic validation and runtime refinement remain separate results.
 :::
 
-:::theorem "nat-add-supported-lowering" (parent := "frontier") (owner := "w6") (tags := "open, statement-review, proof-interface") (uses := "nat-add-capture, wasm-support-check")
-For the actual captured $`p_+`, prove that there exists a symbolic module $`S`
-such that `WasmSupported p₊` and the production
+:::theorem "nat-add-supported-lowering" (parent := "frontier") (owner := "w6") (tags := "proof-interface") (uses := "nat-add-capture, wasm-support-check") (lean := "FirBlueprint.Targets.natAddSupportedLowering") (autoDeps := false)
+The actual captured $`p_+` satisfies `WasmSupported p₊`. There is a symbolic
+module $`S` such that the production
 {name Fir.Wasm.lowerSupported}`lowerSupported` satisfies
 `lowerSupported p₊ = .ok S`.
 The output is the actual production result. Retain its production cache-name
 table; no cache-emptiness certificate is part of this statement.
 :::
-:::proof "nat-add-supported-lowering" (uses := "nat-add-canonical-type-recognition, nat-add-type-scope, nat-add-entry-parameter-retention, nat-add-support-of-canonical-abi-scope-and-retention, nat-add-parameter-classification, nat-add-effective-result, nat-add-capture-shape") (uses_intent := "technical")
-Discharge canonical ABI recognition, the closed scope equation and both entry
-retention equations, then apply the checked conditional support theorem.
-The exact parameter and effective-result rows remain inputs to calculating
-lowering, even though selector compatibility avoids an exact entry result row
-in the support guard. Calculate the retained binary call and return with the
-same production context and module.
-The lowering statement retains the production cache table. Its validity for
-this capture is the separate initializer obligation below.
+:::proof "nat-add-supported-lowering" (uses := "nat-add-canonical-type-recognition, nat-add-type-scope, nat-add-entry-parameter-retention, nat-add-support-of-canonical-abi-scope-and-retention, nat-add-cache-collector-empty, nat-add-capture-shape") (uses_intent := "technical")
+The ABI, scope and retention equations give production support. The compiler
+then emits the binary call and return using the computed parameter and local
+rows. If the result selector yields a kind, lowering uses it. Otherwise
+lowering uses the declared object kind. Both branches yield a symbolic
+module with the computed cache table.
 :::
 
 The entry calls `Nat.add` on its two parameters and returns the result. We can
@@ -868,8 +825,8 @@ runtime-operation metadata and the sole function-name export.
 
 The {bpref "nat-add-validation-iff-cache-empty"}[validation theorem] and the
 {bpref "nat-runtime-implementation"}[addition provider] use this same import.
-To obtain the generated module unconditionally, we still need to prove
-successful lowering of the captured program.
+The {bpref "nat-add-supported-lowering"}[fixed-capture lowering theorem]
+supplies the output used here.
 
 The symbolic validator inspects module identities, semantic call signatures,
 local and label lookups, and operand-stack kinds. Invocation executes the
@@ -976,7 +933,7 @@ calculation. The captured declaration array reduces that calculation to
 collection over the one real call/return body, without evaluating the collector.
 :::
 
-:::theorem "cache-collector-direct-call-equations" (parent := "frontier") (owner := "w6") (tags := "open, statement-review, proof-interface") (uses := "compiler-cache-name-table")
+:::theorem "cache-collector-direct-call-equations" (parent := "frontier") (owner := "w6") (uses := "compiler-cache-name-table") (lean := "Fir.Wasm.collectCachedCallsCode_return, Fir.Wasm.collectCachedCallsCode_nonemptyFap") (autoDeps := false)
 Prove two production collector equations for any name array `names`:
 `collectCachedCallsCode names (.return x) = names`; and, whenever
 `decl.value = .fap name args` and `args.isEmpty = false`,
@@ -985,9 +942,8 @@ These laws preserve the existing accumulator on a nonempty direct call and
 on return. They assert no validation result.
 :::
 :::proof "cache-collector-direct-call-equations"
-Expose the corresponding equations of the production partial collector.
-Its traversal is opaque to kernel reduction; a replacement collector or an
-executable empty-table observation does not prove these equations.
+The production return equation preserves the accumulator. The nonempty
+call equation passes that accumulator unchanged to the continuation.
 :::
 
 :::theorem "nat-add-cache-names-of-collector-equations" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "nat-add-capture, compiler-cache-name-table") (lean := "FirBlueprint.Targets.natAddCachedDeclarationNamesEmptyOfCollectorEquations") (autoDeps := false)
@@ -1001,17 +957,13 @@ Reduce collection over the actual two declarations, then apply the assumed
 nonempty-call and return equations to the captured binary call.
 :::
 
-:::theorem "nat-add-cache-collector-empty" (parent := "frontier") (owner := "w6") (tags := "open, statement-review, proof-interface") (uses := "nat-add-capture, compiler-cache-name-table")
-Prove the independent source calculation
-`collectCachedCallsCode #[] (.let natAddCall (.return natAddCall.fvarId)) = #[]`.
-It concerns the actual retained binary call and return, without assuming
-validation success.
+:::theorem "nat-add-cache-collector-empty" (parent := "frontier") (owner := "w6") (tags := "proof-interface") (uses := "nat-add-capture, compiler-cache-name-table") (lean := "FirBlueprint.Targets.natAddCacheEmpty") (autoDeps := false)
+The captured program's production cache table is empty,
+`cachedDeclarationNames natAddProgram = #[]`.
 :::
 :::proof "nat-add-cache-collector-empty" (uses := "cache-collector-direct-call-equations, nat-add-cache-names-of-collector-equations")
-Discharge the two production collector equations, then apply the checked
-source calculation and its exact reduction to this body. This computation
-supplies initializer validity through the cache-boundary theorem; it is not
-derived from desired validation.
+Start from the empty accumulator. The nonempty named call and the return
+each preserve it. This calculation precedes validation of the symbolic module.
 :::
 
 :::theorem "nat-add-validation-module-shape" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "nat-add-capture, symbolic-module-validation") (lean := "FirBlueprint.Targets.natAddModuleShapeOfLowerSupportedAndCacheEmpty") (autoDeps := false)
@@ -1307,10 +1259,10 @@ constructs an entire class of permitted invocations. The preservation proof
 also applies to represented heap operands and to sums that require allocation.
 :::
 
-:::theorem "nat-add-compiler-preservation" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "nat-add-capture, compiler-invocation-domain, named-source-entry, executable_evaluation, concrete-export-termination, return-post")
-Fix the actual captured $`p_+`, its exactly saturated positive-arity entry
-$`e_+`, and the actual compiled module $`M_+`, export $`\hat e_+` and ABI
-$`A_+`. For every invocation in the reviewed represented-input and current-heap
+:::theorem "nat-add-compiler-preservation" (parent := "execution") (owner := "w6") (priority := "high") (uses := "nat-add-capture, compiler-invocation-domain, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.natAddCompilerPreservation") (autoDeps := false)
+For the captured $`p_+` and its named entry $`e_+`, production lowering,
+adaptation and host resolution succeed once, fixing the module $`M_+`,
+export $`\hat e_+` and object ABI. For every invocation in the represented-input and current-heap
 domain, under the independently specified primitive-implementation and resource
 contracts, suppose the named source invocation returns a value $`v` and final
 runtime $`r_f` after finitely many steps. Then the actual Wasm export returns a
@@ -1318,17 +1270,15 @@ value representing $`v` at $`A_+`, with its final store related to the full
 source runtime $`r_f` under the return postcondition. This includes the world,
 ordered trace, globals and heap relation, with a clear target failure channel.
 
-The {bpref "nat-add-preservation-of-lowering"}[conditional theorem] proves
-this implication for represented inputs under three static facts about the
-capture. Closing this goal requires proving those facts once from the
-retained source. The {bpref "nat-add-immediate-entry"}[immediate-input class]
-already supplies a nonempty invocation domain.
+The invocation supplies the installed addition provider, related starting
+states, two represented naturals, and address space for their result.
+The {bpref "nat-add-immediate-entry"}[immediate-input class] gives a concrete
+family of such invocations.
 :::
 :::proof "nat-add-compiler-preservation" (uses := "nat-add-preservation-of-lowering, nat-add-supported-lowering, nat-add-canonical-type-recognition, nat-add-cache-collector-empty")
-Prove successful lowering, recognition of the canonical object type and
-emptiness of the source cache table. Instantiate the conditional theorem at
-these outputs before choosing any invocation arguments. General compiler
-admission and whole-fragment checker soundness have their own proof routes.
+Apply the conditional theorem to the proved lowering result, canonical
+object classifier equation and empty cache table. These facts fix the module
+and host environment before any invocation is chosen.
 :::
 
 The following existing target is the later application corollary. Its stronger

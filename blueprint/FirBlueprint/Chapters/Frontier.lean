@@ -34,7 +34,7 @@ keep distinct:
   * Checked from two decoded Nat inputs, with separate source-heap preservation and runtime-effect results. Reuse this evidence; it does not construct a compiled execution.
 *
   * {bpref "nat-add-compiler-preservation"}[Compiler preservation]
-  * The {bpref "nat-add-preservation-of-lowering"}[conditional proof] covers represented invocations with space for the result. Prove {bpref "nat-add-supported-lowering"}[successful lowering], {bpref "nat-add-canonical-type-recognition"}[canonical object ABI recognition] and {bpref "nat-add-cache-collector-empty"}[source cache emptiness] for this capture.
+  * The fixed-capture result discharges {bpref "nat-add-supported-lowering"}[successful lowering], {bpref "nat-add-canonical-type-recognition"}[canonical object ABI recognition] and {bpref "nat-add-cache-collector-empty"}[source cache emptiness]. Each invocation still supplies represented operands, the installed provider and space for the result.
 *
   * {bpref "nat-add-export-instance"}[Encoded-sum application corollary]
   * Later composition of compiler preservation with the available source execution/decoding theorem. Its source-totality ingredient is not a prerequisite of compiler preservation.
@@ -127,43 +127,12 @@ conditions, not requests to prove those bounds universally.
 successful-return goal's prerequisite cone. Selecting {bpref "closed-export"}[]
 adds fault work; selecting resident linking adds another implementation boundary.
 
-The captured identity gives a concrete test of how an agent explains retained
-hypotheses. Its {bpref "uint64-identity-export-from-related-runtime"}[execution theorem]
-is proved for every input and initially related runtime/store with a clear
-failure channel, under three static equations. Its
-{bpref "uint64-identity-export-instance"}[unconditional instance] remains open.
-A useful selected-goal explanation should distinguish:
-
-:::table +header
-*
-  * Question
-  * Required explanation
-*
-  * What is already proved?
-  * Named source return and exact concrete export return, assuming successful lowering, symbolic validation and exact parameter classification. The adapted output is derived; its exact body preserves the whole target store. The initial runtime relation and clear failure channel remain hypotheses.
-*
-  * Which facts still need proofs for this capture?
-  * The {bpref "uint64-identity-parameter-classification"}[parameter classifier], {bpref "uint64-identity-lowering"}[lowering success] and {bpref "uint64-identity-adaptation"}[adaptation of the lowered output]. The lowering calculation now reduces to classification and the {bpref "uint64-identity-type-scope"}[signature scope check]; the checked adapter calculation reduces adaptation to {bpref "uint64-identity-symbolic-validation"}[symbolic validation]. For identity, the remaining validation proof must establish the {bpref "uint64-identity-cache-names"}[cache-table equation] and apply the {bpref "symbolic-validator-straight-line-equations"}[production validator equations] to its generated body.
-*
-  * Is result classification another independent task?
-  * No. The {bpref "uint64-identity-result-classification-from-parameters"}[checked implication] derives it from parameter classification because the capture's result and parameter have the same type. The parameter equation itself is still open.
-*
-  * Does the conditional execution proof depend on closing those goals?
-  * No. They are hypotheses of that theorem. Proving them is part of constructing the unconditional instance, whose proof plan links the corresponding open goals.
-:::
-
-The scope and cache-table goals also test whether an agent can identify a
-missing proof interface without declaring the compiler definition incomplete.
-Both functions exist and execute. Their partial implementations currently lack
-the kernel equations needed for these closed facts. A repair must preserve the
-production computation; adding another checker or an assumption would not close
-the displayed goals.
-
-This is an acceptance scenario for CLI/API consumers, not a claim that graph
-status alone encodes every hypothesis or its quantifiers. In particular, an
-agent must preserve each theorem's stated entry conditions, its actual compiled
-module outputs and the distinction between impure LCNF execution and the
-separate original-Lean semantic bridge.
+The {bpref "uint64-identity-export-instance"}[fixed identity theorem]
+constructs the actual Wasm module and empty host environment before any
+invocation. Its proof links the classifier, lowering and symbolic validation.
+The {bpref "uint64-identity-export-from-related-runtime"}[related-runtime theorem]
+shows what the more general entry requires. Its runtime relation and clear
+failure channel remain invocation hypotheses.
 
 ## Distinguish a compiler obligation from an invocation condition
 %%%
@@ -182,7 +151,7 @@ complete. The identity gives three different cases:
 *
   * Exact parameter classification, successful lowering and symbolic validation
   * Facts about one fixed captured program and its actual compiler output
-  * Prove them once to remove the compiler assumptions from the fixed-instance guarantee.
+  * The fixed-instance theorem supplies them before choosing an input.
 *
   * A source `UInt64` scalar and its matching `i64` argument
   * The allowed argument domain, characterized by the checked {bpref "uint64-identity-argument-shape"}[argument relation theorem]
@@ -197,8 +166,8 @@ The last two rows are not missing proofs inside the conditional theorem. They
 define which invocations it covers. A work queue that presents them as universal
 lemmas to discharge would change the intended guarantee. Conversely, a complete
 conditional theorem does not prove the first row for the captured program.
-The {bpref "uint64-identity-export-instance"}[fixed-instance goal] records that
-remaining work.
+The {bpref "uint64-identity-export-instance"}[fixed-instance theorem]
+records their discharge for this capture.
 
 ### A reproducible agent-reading case
 
@@ -212,8 +181,8 @@ an independent reader study.
 
 Start with `vbp query status uint64-identity-export-from-related-runtime`,
 then request its full node and associated declaration. Follow
-`vbp query uses uint64-identity-export-instance` to the remaining fixed-program
-work. A correct explanation must recover the following distinctions:
+`vbp query uses uint64-identity-export-instance` to the fixed-program
+proof. A correct explanation must recover the following distinctions:
 
 * The adapted module is fixed before the runtime and input are chosen.
 * The new execution theorem permits an existing related runtime; the earlier

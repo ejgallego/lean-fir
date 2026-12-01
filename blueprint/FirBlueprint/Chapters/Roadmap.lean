@@ -172,35 +172,15 @@ The checked {bpref "uint64-identity-closure-flow"}[closure-flow equation] suppli
 another construction input. These are consequences of the retained static
 facts, rather than additional certificates for an execution caller to provide.
 
-The execution theorem still has three input equations, but the proof plan now
-opens up their internal checks. The
-{bpref "uint64-identity-lowering-of-type-scope"}[checked lowering theorem]
-derives lowering success from the
-{bpref "uint64-identity-parameter-classification"}[parameter classifier] and
-{bpref "uint64-identity-type-scope"}[signature scope check]. The scope check
-calls Lean's partial free-variable collector and lacks a usable equation for
-the constant type in this stack. No native decision assumption is added.
-
-The checked {bpref "uint64-identity-adaptation-of-validation"}[adaptation theorem]
-now reduces the adapter's success to
-{bpref "uint64-identity-symbolic-validation"}[symbolic validation] of the
-lowered output, together with classification. It calculates the actual target
-translation and its Talos validation. The remaining FIR validation proof must
-establish the {bpref "uint64-identity-cache-names"}[cache-name equation] and
-check the local read and return, including the absence of labels. The compiler
-cache collector remains partial. The now-checked symbolic instruction and
-label-collection equations still need to be applied to this identity proof.
-
-Validation already {bpref "uint64-identity-cache-names-of-validation"}[implies
-cache emptiness] for this module, because its only function is not nullary.
-That consequence helps construct the adapter output once validation is given;
-it cannot be used circularly to prove validation. These open checks remain
-prerequisites of the {bpref "uint64-identity-export-package"}[closed package construction].
-That will discharge the remaining premises of the
-{bpref "uint64-identity-export-instance"}[fixed export instance]. This scalar
-route needs no general entry frame or uniform compiler admission law. Relating
-the original Lean function to its capture, and proving the general compiler
-theorem, remain separate obligations.
+The {bpref "uint64-identity-export-instance"}[fixed export instance] uses
+the captured return to prove {bpref "uint64-identity-parameter-classification"}[parameter classification].
+The {bpref "uint64-identity-type-scope"}[constant type-scope check] then supplies
+the other input to {bpref "uint64-identity-lowering-of-type-scope"}[supported lowering].
+The {bpref "uint64-identity-cache-names"}[empty source cache table] is calculated
+before {bpref "uint64-identity-symbolic-validation"}[symbolic validation].
+Adaptation and host resolution select a module and empty environment once for
+all scalar inputs. The original Lean semantic bridge and general compiler
+theorem remain separate obligations.
 
 The scalar entry domain is now characterized by the checked
 {bpref "uint64-identity-argument-shape"}[argument equivalence]. The
@@ -210,8 +190,7 @@ relation and the same static generated-row/classifier evidence. The
 {bpref "uint64-identity-untyped-source-return"}[source machine's larger domain]
 is deliberate: the {bpref "uint64-identity-same-carrier-not-entry"}[same-carrier
 diagnostic] demonstrates why a compiler entry contract must retain semantic
-value shape, not just argument count and physical lane width. None of these
-results closes the outstanding static compiler checks.
+value shape, not just argument count and physical lane width. These facts explain the invocation domain of the fixed result.
 
 ## Concrete plan: compilation contract before larger examples
 
@@ -244,34 +223,14 @@ The {bpref "nat-add-capture-shape"}[actual parameterized Nat-add capture] now
 matches that fragment. Its {bpref "nat-add-capture-totality"}[complete named
 source execution] takes exactly five transitions from two decoded inputs, and
 {bpref "nat-add-capture-preservation"}[source-heap preservation] is separate.
-The next bounded static obligation is
-{bpref "nat-add-compiled-package"}[actual compilation/package construction].
-Its {bpref "nat-add-capture-static-checks"}[closure-flow, reuse-capacity and
-external-parameter retention equations] are now available. They do not close
-ABI classification. The checked
-{bpref "nat-add-support-of-canonical-abi-scope-and-retention"}[production support proof]
-reduces declaration support to canonical ABI recognition, the empty-scope type
-equation and the two {bpref "nat-add-entry-parameter-retention"}[entry-parameter
-retention equations]. These remain explicit inputs to the proof. The
-{bpref "nat-add-direct-external-uses"}[two exact external operand positions]
-are checked, and the
-{bpref "nat-add-retention-of-direct-external-use-rule"}[joint retention consumer]
-reduces those entry equations to the open
-{bpref "direct-external-use-blocks-universal-erasure"}[production direct-use law]
-and the canonical non-sink equation. The structural erasure flag of an
-external parameter is false even for raw `void`, so it cannot replace that
-non-sink premise. The individually tagged obligations
-are {bpref "nat-add-canonical-type-recognition"}[canonical recognition],
-{bpref "nat-add-type-scope"}[type scope],
-{bpref "nat-add-parameter-classification"}[parameter rows],
-{bpref "nat-add-effective-result"}[effective results],
-{bpref "nat-add-supported-lowering"}[actual supported lowering] and
-{bpref "nat-add-symbolic-validation"}[validation of that output]. The selected
-ABI probe confirms the expression-equality boundary; separate entry-use probes
-stop at the private partial erasure core. A fresh executable
-{bpref "nat-add-compiled-package"}[capture pipeline witness] passes lowering,
-symbolic validation, adaptation and host resolution; the corresponding kernel
-pipeline-success equations remain open.
+The {bpref "nat-add-supported-lowering"}[fixed-capture lowering theorem]
+proves that production lowering succeeds for the retained addition.
+{bpref "nat-add-canonical-type-recognition"}[Canonical ABI recognition],
+{bpref "nat-add-type-scope"}[type scope] and
+{bpref "nat-add-entry-parameter-retention"}[operand retention] supply the
+production support guard. The {bpref "nat-add-cache-collector-empty"}[source cache table]
+is empty by the production collector equations.
+
 For any module returned by lowering, the
 {bpref "nat-add-generated-module"}[generated-module theorem] identifies
 the sole export as the captured entry. Its
@@ -292,7 +251,7 @@ validation of the actual sole function. For this output, every callable
 signature has parameters, so {bpref "nat-add-validation-cache-boundary"}[cache
 validity requires emptiness]. The independent
 {bpref "nat-add-cache-names-of-collector-equations"}[source calculation]
-has a checked consumer of the open
+uses the checked
 {bpref "cache-collector-direct-call-equations"}[production collector laws];
 {bpref "nat-add-validation-module-shape"}[module shape] passes once that cache
 equation is supplied. The production
@@ -304,14 +263,12 @@ successful lowering and canonical ABI recognition. The stronger
 {bpref "nat-add-validation-iff-cache-empty"}[module equivalence] therefore
 leaves only source cache-table emptiness under those two hypotheses.
 The regression independently rejects an invalid initializer and unknown
-export in copies of the actual output. The complete
-{bpref "nat-add-symbolic-validation"}[validation theorem] remains open.
-The {bpref "nat-add-preservation-of-lowering"}[semantic proof] now uses the
-generated export, represented operands and the installed addition provider.
-It leaves three static hypotheses to discharge at the retained capture. Any future
-capture outside the fragment requires an explicit rule extension, never an
-edited capture. No production checker, shared theorem
-signature or existing input domain is changed by this specification.
+export in copies of the output. The
+{bpref "nat-add-compiler-preservation"}[fixed-capture preservation theorem]
+instantiates the {bpref "nat-add-preservation-of-lowering"}[conditional result]
+with the actual lowering, canonical ABI and empty cache table. Invocation
+still requires represented operands, the installed provider and a budget for
+allocating the result.
 
 The contract now separates three modules: compiler input/output and
 preservation; the {bpref "compiler-runtime-interface"}[fixed primitive
@@ -321,15 +278,10 @@ subset returns a locally produced result, distinguishing its ownership check
 from the broader membership-typing grammar. Its body checker reflects these
 finite rules; operational soundness and compiler sufficiency remain open.
 
-The next bounded compiler action is
-{bpref "nat-add-canonical-type-recognition"}[canonical type recognition].
-Continue through the six static obligations without waiting for an installed
-runtime proof. Independently, prove the chosen runtime's local laws and
-installation alignment, and derive entry/resource facts; compose them with
-preservation at the same module/export/ABI. Source response, availability and
-sum evidence are already available for the validation Nat handler and should
-be reused. No all-LCNF typing/checker project or new arithmetic proof is needed
-for this next step.
+For the addition application, combine preservation with the available source
+execution and decoding result. Installation and entry facts belong to the
+concrete invocation, while the general compilation and preservation statements
+continue to require their own proofs.
 
 ## Admission assumptions before the next whole-program instance
 
@@ -358,17 +310,11 @@ admission target or upgrade any program instance.
    {bpref "compiler-return-preservation"}[return preservation] as separate
    goals. The current `P_success` defines a body-level property; its completed
    definition is not proof of either public theorem.
-2. Close {bpref "nat-add-compiler-preservation"}[preservation for the captured
-   addition]. Its {bpref "nat-add-preservation-of-lowering"}[conditional
-   theorem] handles the actual export, represented inputs, concrete provider
-   and the cost of allocating the result. The remaining static steps are
-   {bpref "nat-add-supported-lowering"}[successful lowering],
-   {bpref "nat-add-canonical-type-recognition"}[object ABI recognition] and
-   {bpref "nat-add-cache-collector-empty"}[source cache emptiness]. Then
-   combine preservation with the {bpref "nat-add-capture-totality"}[source
-   arithmetic theorem] to obtain the {bpref "nat-add-export-instance"}[encoded
-   sum corollary]. The {ref "nat-add-capture-walkthrough"}[worked example]
-   lists the assumptions on each side of the call.
+2. Combine {bpref "nat-add-compiler-preservation"}[checked preservation] with
+   the {bpref "nat-add-capture-totality"}[source arithmetic theorem] to obtain
+   the {bpref "nat-add-export-instance"}[encoded-sum corollary]. The
+   {ref "nat-add-capture-walkthrough"}[worked example] lists the assumptions on
+   each side of the call.
 3. Use {bpref "compiler-named-entry-bridge"}[exactly saturated positive-arity
    entry] for the first named-call theorem. The
    {bpref "nullary-entry-compatibility"}[nullary policy] is an independent

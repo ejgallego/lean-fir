@@ -860,4 +860,77 @@ theorem uint64IdentityExportFromRelatedRuntime
     Wasm.TerminatesWith.of_run 1 [.i64 value] initial (targetRun.2 0) ?_⟩
   exact ⟨witness, .i64 value, related, clear, .word64 .uint64, rfl⟩
 
+open private fvarForwardedToErasedParameterAux from Fir.Wasm.Lower
+
+/-- The production classifier retains the single parameter used by the return. -/
+theorem uint64IdentityParametersClassified :
+    declarationParameterKinds? uint64IdentityProgram uint64IdentityDeclaration =
+      some #[.uint64] := by
+  have body := uint64IdentityCaptureShape.2.2.2.2
+  have retained : erasedOnlyParameter uint64IdentityProgram uint64IdentityDeclaration
+      uint64IdentityParameter = false := by
+    have forwarded : fvarForwardedToErasedParameter uint64IdentityProgram
+        uint64IdentityParameter.fvarId (.return uint64IdentityParameter.fvarId) = false := by
+      simp only [fvarForwardedToErasedParameter, fvarForwardedToErasedParameterAux]
+    simp only [erasedOnlyParameter, body, forwarded, Bool.and_false]
+  simp [declarationParameterKinds?, uint64IdentityCaptureShape.2.2.1,
+    declarationParamKind?, uint64IdentityCaptureShape.2.2.2.1, abiKind?_uint64, retained]
+
+theorem uint64IdentityCacheEmpty : cachedDeclarationNames uint64IdentityProgram = #[] := by
+  have declarations : uint64IdentityProgram.decls = #[uint64IdentityDeclaration] := rfl
+  simp [cachedDeclarationNames, declarations, uint64IdentityCaptureShape.2.2.2.2,
+    collectCachedCallsCode_return]
+
+theorem uint64IdentityTypeScope :
+    Fir.LeanIR.ImpureHygiene.exprScoped [uint64IdentityParameter.fvarId]
+      uint64IdentityParameter.type = true := by
+  rw [uint64IdentityCaptureShape.2.2.2.1]
+  exact Fir.LeanIR.ImpureHygiene.exprScoped_const _ _ _
+
+theorem uint64IdentityLowering :
+    ∃ source, lowerSupported uint64IdentityProgram = .ok source := by
+  obtain ⟨source, lowered, _⟩ :=
+    uint64IdentityLoweringOfTypeScope uint64IdentityParametersClassified uint64IdentityTypeScope
+  exact ⟨source, lowered⟩
+
+theorem uint64IdentityValidated
+    {source : Fir.Wasm.Module}
+    (lowered : lowerSupported uint64IdentityProgram = .ok source) :
+    validateModule source = .ok () := by
+  rw [uint64IdentityLoweredModuleShape uint64IdentityParametersClassified lowered,
+    uint64IdentityCacheEmpty]
+  cbv
+
+theorem uint64IdentityAdaptation {source : Fir.Wasm.Module}
+    (lowered : lowerSupported uint64IdentityProgram = .ok source) :
+    ∃ target, FirTalos.adapt source = .ok target :=
+  uint64IdentityAdaptationOfValidation uint64IdentityParametersClassified lowered
+    (uint64IdentityValidated lowered)
+
+/-- Compile the retained identity once, then run its source and target
+for every UInt64 input from their initial states. -/
+theorem uint64IdentityExportInstance :
+    ∃ (source : Fir.Wasm.Module) (target : FirTalos.AdaptedModule)
+      (hosts : FirTalos.Concrete.ResolvedHosts),
+      lowerSupported uint64IdentityProgram = .ok source ∧
+      FirTalos.adapt source = .ok target ∧
+      FirTalos.Concrete.resolveHosts source = .ok hosts ∧
+      ∀ (sourceExternals : ExternalImpl) (value : UInt64),
+        ExecEvaluates sourceExternals
+          (initialState uint64IdentityProgram uint64IdentityDeclaration.name
+            #[.scalar (.uint64 value)])
+          (ReturnedObservation {} (.scalar (.uint64 value))) ∧
+        FirTalos.Concrete.ConcreteExportTerminatesWith hosts.env target.wasmModule
+          uint64IdentityDeclaration.name.toString
+          (FirTalos.Concrete.initialStore source target.wasmModule) [.i64 value]
+          (FirTalos.Concrete.RefinedReturnPost {} (.scalar (.uint64 value)) .uint64 []) := by
+  obtain ⟨source, lowered⟩ := uint64IdentityLowering
+  have validated := uint64IdentityValidated lowered
+  obtain ⟨target, adapted, executes⟩ :=
+    uint64IdentityExportOfValidatedLowering uint64IdentityParametersClassified lowered validated
+  have declarations : uint64IdentityProgram.decls = #[uint64IdentityDeclaration] := rfl
+  have resolved := FirTalos.Concrete.resolveHosts_of_singletonReturnLowering declarations
+    uint64IdentityCaptureShape.2.2.2.2 lowered validated
+  exact ⟨source, target, { hosts := [] }, lowered, adapted, resolved, executes⟩
+
 end FirBlueprint.Targets

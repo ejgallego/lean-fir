@@ -1,6 +1,7 @@
 import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.NatAddProvider
 import FirBlueprint.Targets.NatAddTargetCall
+import FirBlueprint.Targets.NatAddCompilation
 import FirTalos.ConcreteSupportedExportCorrectness
 
 /-!
@@ -195,5 +196,40 @@ theorem natAddExportPreservationOfCanonicalAbiAndCacheEmpty
   obtain ⟨values, reached, execution, reachedEq, valuesEq⟩ := targetRuns fuel enough
   subst reached values
   exact ⟨[physical], final, execution, post⟩
+
+/-- Actual compilation and host resolution precede every represented invocation
+of the retained Nat.add capture. The runtime hypotheses apply only at entry. -/
+theorem natAddCompilerPreservation :
+    ∃ (source : Fir.Wasm.Module) (target : FirTalos.AdaptedModule)
+      (hosts : FirTalos.Concrete.ResolvedHosts),
+      lowerSupported natAddProgram = .ok source ∧
+      FirTalos.adapt source = .ok target ∧
+      FirTalos.Concrete.resolveHosts source = .ok hosts ∧
+      ∀ (runtime : RuntimeState) (initial : Wasm.Store Host)
+        (witness : RefinementWitness) (leftValue rightValue : Value)
+        (leftWord rightWord : Word32) (left right remainingBytes : Nat),
+        ConcreteRuntimeRel initial.host.runtime witness runtime →
+        initial.host.externals = natAddProvider →
+        ValueRel witness .tobject (.word32 leftWord) leftValue →
+        ValueRel witness .tobject (.word32 rightWord) rightValue →
+        NatArgument runtime leftValue left →
+        NatArgument runtime rightValue right →
+        initial.host.runtime.heap.AddressSpaceBudget remainingBytes →
+        naturalAllocationBytes (left + right) ≤ remainingBytes →
+        ∀ (observation : Observation) (value : Value),
+          ExecEvaluates validationExternals
+            (initialState natAddProgram natAddDeclaration.name
+              #[leftValue, rightValue] runtime) observation →
+          observation.outcome = .returned value →
+          ∃ resultRuntime,
+            observation = ReturnedObservation resultRuntime value ∧
+            ConcreteExportTerminatesWith hosts.env target.wasmModule
+              natAddDeclaration.name.toString initial
+              [physicalOfLane (.word32 rightWord), physicalOfLane (.word32 leftWord)]
+              (RefinedReturnPost resultRuntime value .tobject []) := by
+  obtain ⟨source, lowered⟩ := natAddSupportedLowering.2
+  obtain ⟨target, hosts, adapted, resolved, preserves⟩ :=
+    natAddExportPreservationOfCanonicalAbiAndCacheEmpty lowered abiKind?_tobject natAddCacheEmpty
+  exact ⟨source, target, hosts, lowered, adapted, resolved, preserves⟩
 
 end FirBlueprint.Targets
