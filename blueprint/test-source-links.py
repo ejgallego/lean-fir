@@ -2,17 +2,36 @@
 """Focused checks for source identity, path constraints and portable links."""
 
 import copy
+from html.parser import HTMLParser
 import importlib.util
 import json
 from pathlib import Path
 import tempfile
 import unittest
-from urllib.parse import urljoin
+from urllib.parse import unquote, urljoin, urlsplit
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("source_links", HERE / "source-links.py")
 source_links = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(source_links)
+
+
+class PageLinks(HTMLParser):
+    def __init__(self, page):
+        super().__init__()
+        self.ids = []
+        self.permalinks = []
+        self.line = None
+        self.feed(page)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if "id" in attrs:
+            self.ids.append(attrs["id"])
+        if tag == "span" and attrs.get("class") == "line":
+            self.line = attrs["id"]
+        if tag == "a" and attrs.get("class") == "declaration-anchor":
+            self.permalinks.append((self.line, attrs["id"], attrs["href"], attrs["aria-label"]))
 
 
 class SourceLinksTests(unittest.TestCase):
@@ -54,6 +73,44 @@ class SourceLinksTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed after capture"):
             source_links.emit(self.snapshot, self.output)
         self.assertFalse(self.output.exists())
+
+    def test_declaration_permalink_follows_a_shifted_range(self):
+        def render():
+            source_links.emit(self.snapshot, self.output)
+            return PageLinks((self.output / "source/FirBlueprint.Targets.Example.html").read_text())
+
+        before = render()
+        item = self.snapshot["files"][0]
+        item["text"] = "-- inserted line\n" + self.text
+        self.path.write_text(item["text"], encoding="utf-8")
+        item["references"][0].update(firstLine=3, lastLine=4)
+        after = render()
+        permalink = ("decl-Example.test", "#decl-Example.test", "Permalink to Example.test")
+        self.assertEqual(before.permalinks, [("L2", *permalink)])
+        self.assertEqual(after.permalinks, [("L3", *permalink)])
+        self.assertIn("L2-L3", before.ids)
+        self.assertIn("L3-L4", after.ids)
+
+    def test_declaration_links_are_unique_and_escape_quoted_names(self):
+        refs = self.snapshot["files"][0]["references"]
+        quoted = 'Example.«<&" space#%»'
+        refs.extend([dict(refs[0]), dict(refs[0], declaration=quoted)])
+        source_links.emit(self.snapshot, self.output)
+        page = PageLinks((self.output / "source/FirBlueprint.Targets.Example.html").read_text())
+        self.assertEqual(len(page.ids), len(set(page.ids)))
+        self.assertEqual(len(page.permalinks), 2)
+        for line, anchor, href, label in page.permalinks:
+            self.assertEqual(line, "L2")
+            self.assertEqual(unquote(urlsplit(href).fragment), anchor)
+            self.assertEqual(urlsplit(href).path, "")
+            self.assertFalse(any(char.isspace() for char in anchor))
+        self.assertIn(f"Permalink to {quoted}", [link[-1] for link in page.permalinks])
+
+    def test_rejects_conflicting_declaration_anchors(self):
+        refs = self.snapshot["files"][0]["references"]
+        refs.append(dict(refs[0], firstLine=1))
+        with self.assertRaisesRegex(ValueError, "conflicting source ranges"):
+            source_links.emit(self.snapshot, self.output)
 
     def test_rejects_missing_source(self):
         self.path.unlink()

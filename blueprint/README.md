@@ -28,8 +28,11 @@ identifies dated audits and reproduction guides; this README and the checkout's
 The build also generates source snapshots captured from associated module
 paths during this build, including the Talos overlay, so declaration links
 work without a published Git revision or a path into ignored working state.
+On a source page, use the ¶ link beside a declaration to share a bookmark that
+follows it when lines move within the same module. The numbered links and
+range links still identify positions in the displayed snapshot.
 
-The [VBP manual at the accepted package revision](https://github.com/leanprover/verso-blueprint/blob/19451b009e306e7436b82f4d9093c4d15f8cdfd8/doc/MANUAL.md)
+The [VBP manual at the pinned package revision](https://github.com/leanprover/verso-blueprint/blob/75668a78feb6974ae113602bdedd7826de8543dd/doc/MANUAL.md)
 and `lake exe vbp --help` document CLI and authoring features. A user-local
 Codex skill is optional; it is not a contributor prerequisite.
 

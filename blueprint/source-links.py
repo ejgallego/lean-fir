@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from urllib.parse import quote
 
 
 MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
@@ -54,12 +55,18 @@ def validate(snapshot: dict, output: Path) -> list[dict]:
         if path.read_bytes() != raw:
             raise ValueError(f"source changed after capture: {module}")
         lines = item["text"].split("\n")
+        declaration_ranges = {}
         references = []
         for ref in item["references"]:
+            declaration = ref["declaration"]
+            if not isinstance(declaration, str) or not declaration:
+                raise ValueError(f"invalid declaration name: {module}")
             first, last = ref["firstLine"], ref["lastLine"]
             if (type(first) is not int or type(last) is not int
                     or not 1 <= first <= last <= len(lines)):
                 raise ValueError(f"invalid source range: {module}:{first}-{last}")
+            if declaration_ranges.setdefault(declaration, (first, last)) != (first, last):
+                raise ValueError(f"conflicting source ranges: {module}:{declaration}")
             references.append(dict(ref))
         if not references:
             raise ValueError(f"unreferenced source module: {module}")
@@ -80,16 +87,27 @@ def validate(snapshot: dict, output: Path) -> list[dict]:
 def source_page(file: dict, snapshot: dict) -> str:
     module = file["moduleName"]
     anchors: dict[int, set[str]] = {}
+    declarations: dict[int, set[str]] = {}
     for ref in file["references"]:
         anchors.setdefault(ref["firstLine"], set()).add(
             f'L{ref["firstLine"]}-L{ref["lastLine"]}')
+        declarations.setdefault(ref["firstLine"], set()).add(ref["declaration"])
     body = []
     for number, line in enumerate(file["lines"], 1):
         for anchor in sorted(anchors.get(number, ())):
             body.append(f'<span class="range-anchor" id="{anchor}"></span>')
+        permalinks = []
+        for declaration in sorted(declarations.get(number, ())):
+            anchor = "decl-" + quote(declaration, safe="")
+            # URL fragments decode once when the browser looks up the HTML ID.
+            fragment = quote(anchor, safe="")
+            label = html.escape(f"Permalink to {declaration}", quote=True)
+            permalinks.append(f'<a class="declaration-anchor" id="{anchor}" href="#{fragment}" '
+                              f'title="{label}" aria-label="{label}">¶</a>')
         body.append(
             f'<span class="line" id="L{number}"><a class="number" '
-            f'href="#L{number}">{number}</a><code>{html.escape(line, quote=False)}</code></span>')
+            f'href="#L{number}">{number}</a><code>{html.escape(line, quote=False)}</code>'
+            f'{"".join(permalinks)}</span>')
     revision = html.escape(snapshot["revision"][:10])
     state = " with working-tree changes" if snapshot["workingTreeChanges"] else ""
     overlay = " (documentation overlay)" if file["package"] == "FirTalos" else ""
@@ -100,7 +118,8 @@ body{{margin:2rem;font:16px system-ui,sans-serif;color:#1f2937;background:#fff}}
 header{{margin-bottom:1.5rem}}pre{{overflow:auto;font:14px/1.5 ui-monospace,monospace}}
 .line{{display:block;min-height:1.5em}}.number{{display:inline-block;width:5em;
 text-align:right;padding-right:1.5em;color:#64748b;text-decoration:none;user-select:none}}
-.line:target,.range-anchor:target+.line{{background:#fef3c7}}
+.line:target,.range-anchor:target+.line,.line:has(.declaration-anchor:target){{background:#fef3c7}}
+.declaration-anchor{{margin-left:.5em}}
 .range-anchor{{display:block;scroll-margin-top:1rem}}code{{white-space:pre}}
 </style></head><body><header><h1>{module}</h1>
 <p>{html.escape(file["sourcePath"])}{overlay}</p>
