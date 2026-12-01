@@ -15,6 +15,12 @@ config with `allowNonModules = true` and an isolated build directory. This
 prevents the legacy-module advisory from multiplying in RC1 build traces.
 Lake uses that copy via the worktree-local package override. Setup refuses
 conflicting overrides and leaves pinned Talos files and manifests untouched.
+`blueprint/` is a separate Lake workspace. For the reviewed RC1 Blueprint
+lock and Lakefile, setup also installs `blueprint/.lake/package-overrides.json`
+with only the locked Interpreter entry's `configFile` changed. The entry
+must still resolve to the pinned Interpreter in this worktree. Setup skips
+non-RC1 Blueprint workspaces and rejects unknown RC1 locks or existing
+conflicting overrides.
 `check.sh` preserves compiled and forced direct exact trust checks.
 
 See docs/lean-435-final-qualification.md for the historical comparison.

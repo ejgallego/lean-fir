@@ -38,6 +38,28 @@ check_hash 75a680e8b6726f82caebabb184f188411c7cad72c7dcd8e6f1990112337023e4 "$la
 check_hash 2a6ac79be3ee6f09af1ff1a0b7d6447442c2c8163e3d8369efca1a0525e3f671 \
   "$talos/interpreter/lake-manifest.json"
 
+# An outer Blueprint Lake workspace has its own override file. Only the
+# reviewed CP3 lock and source config are understood by this overlay.
+blueprint="$root/blueprint"
+blueprint_override=
+if [[ -f "$blueprint/lean-toolchain" &&
+      "$(tr -d '\r\n' < "$blueprint/lean-toolchain")" == leanprover/lean4:v4.37.0-rc1 ]]; then
+  check_hash b1902a8c5124c5e426709e591f40197eb10274fe4337f51c79e6f0b99fdcbccf "$blueprint/lake-manifest.json"
+  check_hash 7446944265b3052ece55b052a2acec281a8d32681785d4dcb91efa486973567e "$blueprint/lakefile.lean"
+  locked_dir="$blueprint/../.deps/talos-434/project/../talos/interpreter"
+  if [[ -L "$blueprint/.lake" || -L "$project/.lake" || -L "$talos/interpreter/.lake" ||
+        "$(realpath -m -- "$locked_dir")" != "$talos/interpreter" ||
+        "$(realpath -e -- "$lakefile")" != "$lakefile" ||
+        "$(realpath -e -- "$talos/interpreter/lake-manifest.json")" != "$talos/interpreter/lake-manifest.json" ||
+        "$(realpath -m -- "$talos/interpreter/.lake")" != "$talos/interpreter/.lake" ||
+        "$(realpath -m -- "$project/.lake")" != "$project/.lake" ||
+        "$(realpath -m -- "$blueprint/.lake")" != "$blueprint/.lake" ]]; then
+    echo "Blueprint's RC1 override must use worktree-local build paths and the pinned Interpreter source" >&2
+    exit 1
+  fi
+  blueprint_override="$blueprint/.lake/package-overrides.json"
+fi
+
 mkdir -p "$project/.lake" "$talos/interpreter/.lake"
 
 # RC1 otherwise repeats the legacy-module advisory from Interpreter.Wasm.Wp.Defs
@@ -52,6 +74,10 @@ check_hash 697c204f8c95ccce875b3ec758915f10b6f0b07ab1af0ada99d8103221dd6f93 "$de
 inputs=("$derived" "$overlay/interpreter-package-overrides.json")
 outputs=("$talos/interpreter/.lake/fir-437-lakefile.toml"
          "$project/.lake/package-overrides.json")
+if [[ -n "$blueprint_override" ]]; then
+  inputs+=("$overlay/blueprint-interpreter-package-overrides.json")
+  outputs+=("$blueprint_override")
+fi
 for i in "${!outputs[@]}"; do
   if [[ -L "${outputs[i]}" ]] || { [[ -e "${outputs[i]}" ]] &&
       ! cmp -s "${inputs[i]}" "${outputs[i]}"; }; then
@@ -61,6 +87,7 @@ for i in "${!outputs[@]}"; do
 done
 for i in "${!outputs[@]}"; do
   if [[ ! -e "${outputs[i]}" ]]; then
+    mkdir -p -- "$(dirname -- "${outputs[i]}")"
     install -m 644 "${inputs[i]}" "${outputs[i]}"
   fi
 done

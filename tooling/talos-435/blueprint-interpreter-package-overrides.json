@@ -1,0 +1,15 @@
+{
+  "version": "1.3.0",
+  "packages": [
+    {
+      "type": "path",
+      "scope": "",
+      "name": "Interpreter",
+      "manifestFile": "lake-manifest.json",
+      "inherited": true,
+      "dir": "../.deps/talos-434/project/../talos/interpreter",
+      "copy": false,
+      "configFile": ".lake/fir-437-lakefile.toml"
+    }
+  ]
+}
