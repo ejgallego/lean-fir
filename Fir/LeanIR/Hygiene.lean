@@ -12,8 +12,18 @@ structure Scope where
   vars : List FVarId := []
   joins : List FVarId := []
 
+/-- Constants carry universe levels, which contain no expression free variables.
+Other expressions use Lean's existing free-variable collector. -/
+private def exprFVarIds : Expr → Array FVarId
+  | .const _ _ => #[]
+  | expr => (collectFVars {} expr).fvarIds
+
 def exprScoped (scope : List FVarId) (expr : Expr) : Bool :=
-  (collectFVars {} expr).fvarIds.all scope.contains
+  (exprFVarIds expr).all scope.contains
+
+@[simp] theorem exprScoped_const (scope : List FVarId) (name : Name) (levels : List Level) :
+    exprScoped scope (.const name levels) = true := by
+  simp [exprScoped, exprFVarIds]
 
 def argScoped (scope : List FVarId) : LCNF.Arg .impure → Bool
   | .erased => true
