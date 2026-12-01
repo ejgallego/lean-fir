@@ -45,6 +45,7 @@ inductive CodeEvaluates (context : Fir.Wasm.Context) :
       CodeEvaluates context sourceRuntime sourceEnv (.cases cases)
         resultRuntime resultValue
   | effect
+      {code : LCNF.Code .impure}
       (sourceStep :
         SourceEffectResult context sourceRuntime nextRuntime sourceEnv code
           continuation)
@@ -457,6 +458,7 @@ inductive CodeSimulation
   | effect
       {labels : LabelContext} {module : Wasm.Module}
       {hostEnv : Wasm.HostEnv RuntimeHost}
+      {code : LCNF.Code .impure}
       (step :
         EffectStepSimulates context sourceModule sourceFunction labels module
           hostEnv sourceRuntime nextRuntime sourceEnv code continuation target

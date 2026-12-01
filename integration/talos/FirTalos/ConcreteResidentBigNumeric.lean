@@ -447,7 +447,6 @@ theorem terminatesWith_validateCommon_of_naturalAdmission
     cases persistent : header.persistent
     · simp [Header.flags, persistent, headerLive, liveFlag]
     · simp [Header.flags, persistent, headerLive, liveFlag]
-      decide
   have limbsNonempty : naturalLimbs value ≠ [] := by
     rw [naturalLimbs]
     split <;> simp
