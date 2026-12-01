@@ -214,7 +214,10 @@ theorem observeTarget_success_singleton
     (decoded : decodeArgs store.host.handles results physical = .ok #[value]) :
     observeTarget results (.Success physical store) =
       .returned value store.host.runtime := by
-  rw [observeTarget]
+  -- Reduce the known Success constructor without requesting equations for the
+  -- nested array-pattern matcher.
+  delta observeTarget
+  dsimp only
   rw [decoded]
   rfl
 
