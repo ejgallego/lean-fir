@@ -24,61 +24,13 @@ def compilerExportNativeDebt : Array String := #[
   "Fir.Wasm.boxResultKind_usize_tobject._native.native_decide.ax_1_1",
   "Fir.Wasm.boxResultKind_usize_tobject._native.native_decide.ax_1_2",
   "Fir.Wasm.boxResultKind_usize_tobject._native.native_decide.ax_1_3",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_3",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_4",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_5",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_6",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_7",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_8",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_2",
-  "Fir.Wasm.Concrete.scalarFromType_boxedScalarKind._native.native_decide.ax_1_1",
-  "Fir.Wasm.Concrete.scalarFromType_boxedScalarKind._native.native_decide.ax_1_2",
-  "Fir.Wasm.Concrete.scalarFromType_boxedScalarKind._native.native_decide.ax_1_3",
-  "Fir.Wasm.Concrete.scalarFromType_boxedScalarKind._native.native_decide.ax_1_4",
-  "Fir.Wasm.Concrete.scalarFromType_boxedScalarKind._native.native_decide.ax_1_5",
-  "Fir.Wasm.Concrete.scalarFromType_boxedScalarKind._native.native_decide.ax_1_6",
   "FirTalos.Concrete.ConcreteRuntimeRel.boxScalarAtResultKind._native.native_decide.ax_1_3",
-  "FirTalos.Concrete.ConcreteRuntimeRel.boxScalarAtResultKind._native.native_decide.ax_1_5",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_1",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_2",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_4",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_5",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_6",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_7",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_8",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_9",
-  "Fir.Wasm.Concrete.LiveHeapRel.readBoxedScalar_tagged_refines._native.native_decide.ax_1_3",
-  "Fir.Wasm.Concrete.LiveHeapRel.readBoxedScalar_tagged_refines._native.native_decide.ax_1_4",
-  "Fir.Wasm.Concrete.LiveHeapRel.readBoxedScalar_tagged_refines._native.native_decide.ax_1_2"]
+  "FirTalos.Concrete.ConcreteRuntimeRel.boxScalarAtResultKind._native.native_decide.ax_1_5"]
 
 /-- Measured against the original validated direct-let proof at `14a2b07f`.
 The frame-preserving and root-preserving wrappers inherit exactly this debt;
 root transport adds no axiom. This is an inventory, not new trust approval. -/
 def directLetNativeDebt : Array String := #[
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_1",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_2",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_4",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_5",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_6",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_7",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_8",
-  "Fir.Wasm.Concrete.BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok._native.native_decide.ax_1_9",
-  "Fir.Wasm.Concrete.LiveHeapRel.readBoxedScalar_tagged_refines._native.native_decide.ax_1_3",
-  "Fir.Wasm.Concrete.LiveHeapRel.readBoxedScalar_tagged_refines._native.native_decide.ax_1_4",
-  "Fir.Wasm.Concrete.LiveHeapRel.readBoxedScalar_tagged_refines._native.native_decide.ax_1_2",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_3",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_4",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_5",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_6",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_7",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_8",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_2",
-  "Fir.Wasm.Concrete.scalarFromType_boxedScalarKind._native.native_decide.ax_1_1",
-  "Fir.Wasm.Concrete.scalarFromType_boxedScalarKind._native.native_decide.ax_1_2",
-  "Fir.Wasm.Concrete.scalarFromType_boxedScalarKind._native.native_decide.ax_1_3",
-  "Fir.Wasm.Concrete.scalarFromType_boxedScalarKind._native.native_decide.ax_1_4",
-  "Fir.Wasm.Concrete.scalarFromType_boxedScalarKind._native.native_decide.ax_1_5",
-  "Fir.Wasm.Concrete.scalarFromType_boxedScalarKind._native.native_decide.ax_1_6",
   "Fir.Wasm.boxResultKind_uint16_tobject._native.native_decide.ax_1_1",
   "Fir.Wasm.boxResultKind_uint16_tobject._native.native_decide.ax_1_2",
   "Fir.Wasm.boxResultKind_uint16_tobject._native.native_decide.ax_1_3",
@@ -126,7 +78,6 @@ region-preserving extension. The extension adds no native dependency. -/
 def arrayPushMemoryNativeDebt : Array String := #[]
 
 def literalExampleNativeDebt : Array String := #[
-  "FirTalos.compareObservations_returned_empty_tagged_42._native.native_decide.ax_1_2",
   "FirTalos.Correctness.abiLiteralAdaptedModule_adapted._native.native_decide.ax_1_1",
   "FirTalos.Correctness.abiLiteralCompileDecl._native.native_decide.ax_1_1",
   "FirTalos.Correctness.abiLiteralCompileDecl._native.native_decide.ax_1_2",
@@ -154,14 +105,7 @@ def literalExampleNativeDebt : Array String := #[
   "FirTalos.Correctness.abiLiteralSourceModule_lowered._native.native_decide.ax_1_1",
   "FirTalos.Correctness.abiLiteralSupportedExport._native.native_decide.ax_1"]
 
-def taggedBoxPolicyNativeDebt : Array String := #[
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_3",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_4",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_5",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_6",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_7",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_8",
-  "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_2"]
+def taggedBoxPolicyNativeDebt : Array String := #[]
 
 def endpointInventory : Array (Lean.Name × Array String) := #[
   (`FirTalos.Concrete.HeapRegionClosed.ofOwnershipFrame, #["propext"]),
