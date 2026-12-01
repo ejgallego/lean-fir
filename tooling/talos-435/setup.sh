@@ -17,8 +17,11 @@ check_hash 456973a5713ba5d1942716d52e06b83e61ea81867a3f47e7d439a518606c30e2 "$ov
 float_source="$root/integration/talos/FirTalos/ConcreteResidentFloat.lean"
 float_hash="$(sha256sum "$float_source" | cut -d' ' -f1)"
 case "$float_hash" in
-  a9413e752e6d64339fcc713a312a0e7d25ff5f26ce361a0f7a7e0af2a76b9a74|\
-  f140b3a3e32620c8bc6d581bd649aac11bafb6f210d48b070b43bfe9c93de6cd) ;;
+  a9413e752e6d64339fcc713a312a0e7d25ff5f26ce361a0f7a7e0af2a76b9a74)
+    expected_float_hash=f140b3a3e32620c8bc6d581bd649aac11bafb6f210d48b070b43bfe9c93de6cd ;;
+  f140b3a3e32620c8bc6d581bd649aac11bafb6f210d48b070b43bfe9c93de6cd|\
+  d014c97fc0c10fdac444ff74f6862daa913571af3a40d7fafb7d03e20e5a9ab8)
+    expected_float_hash="$float_hash" ;;
   *) echo "unreviewed ConcreteResidentFloat source: $float_hash" >&2; exit 1 ;;
 esac
 check_hash f367a0809cd57630f9f907da84ba4bc91661c22b52f401f03b7922e08185c454 "$root/integration/talos/FirTalos.lean"
@@ -97,10 +100,10 @@ bash "$legacy/source-mirror.sh" copy \
 cp "$root/integration/talos/FirTalos.lean" "$project/FirTalos.lean"
 check_hash f367a0809cd57630f9f907da84ba4bc91661c22b52f401f03b7922e08185c454 "$project/FirTalos.lean"
 cp "$overlay/lakefile.toml" "$overlay/lean-toolchain" "$overlay/lake-manifest.json" "$project/"
-if [[ "$float_hash" == a9413e752e6d64339fcc713a312a0e7d25ff5f26ce361a0f7a7e0af2a76b9a74 ]]; then
+if [[ "$float_hash" != "$expected_float_hash" ]]; then
   patch --batch -d "$project" -p1 -i "$legacy/float-normalization.patch"
 fi
-check_hash f140b3a3e32620c8bc6d581bd649aac11bafb6f210d48b070b43bfe9c93de6cd "$project/FirTalos/ConcreteResidentFloat.lean"
+check_hash "$expected_float_hash" "$project/FirTalos/ConcreteResidentFloat.lean"
 
 if [[ -d "$talos/.lake/packages/mathlib/.git" ]]; then
   check_revision "$mathlib_rev" "$talos/.lake/packages/mathlib" Mathlib
