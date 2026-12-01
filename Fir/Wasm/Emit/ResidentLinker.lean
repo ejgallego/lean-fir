@@ -339,23 +339,23 @@ cannot compile with an empty rewrite registry. -/
 private def callSitePolicyForStep : Step → CallSitePolicy
   | .getTag => .inlineCold {
       rewrites := ResidentRuntime.callSiteRewrites
-      nonempty := by native_decide }
+      nonempty := by decide }
   | .bigNumeric => .inlineCold {
       rewrites := ResidentBigNumeric.callSiteRewrites
-      nonempty := by native_decide }
+      nonempty := by decide }
   | .natArithmeticAvailable => .inlineCold {
       rewrites := ResidentNatArithmetic.callSiteRewrites
-      nonempty := by native_decide }
+      nonempty := by decide }
   | .arraysTrustedStrict
   | .arraysTrustedAvailable => .inlineCold {
       rewrites := ResidentArray.trustedCallSiteRewrites
-      nonempty := by native_decide }
+      nonempty := by decide }
   | .natShiftAvailable => .inlineCold {
       rewrites := ResidentNatShift.callSiteRewrites
-      nonempty := by native_decide }
+      nonempty := by decide }
   | .usizeAvailable => .inlineCold {
       rewrites := ResidentUSize.callSiteRewrites
-      nonempty := by native_decide }
+      nonempty := by decide }
   | .isShared
   | .getObjTagNatAvailable
   | .readProjections
