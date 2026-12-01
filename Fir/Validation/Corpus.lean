@@ -20,10 +20,19 @@ private def uint8ArrayGetExternalTrace?
   else if toolchain == "leanprover/lean4:4.35.0" &&
       githash == "eb6cafb7290e8bd5f2937522d8d804f58f02bafc" then
     some #[``Array.get!Internal]
+  else if toolchain == "leanprover/lean4:4.37.0-rc1" &&
+      githash == "0b77e12952ad39077d80d8bd6b66d601f225c321" then
+    some #[``Array.get!Internal]
   else
     none
 
 #guard (uint8ArrayGetExternalTrace? Lean.toolchain Lean.githash).isSome
+
+#guard uint8ArrayGetExternalTrace?
+  "leanprover/lean4:4.37.0-rc1" "0b77e12952ad39077d80d8bd6b66d601f225c321" ==
+    some #[``Array.get!Internal]
+#guard (uint8ArrayGetExternalTrace?
+  "leanprover/lean4:4.37.0-rc1" "eb6cafb7290e8bd5f2937522d8d804f58f02bafc").isNone
 
 -- Final-release capture measured Array.get!Internal; execution trace is
 -- independently enforced by the complete corpus expectations below.
