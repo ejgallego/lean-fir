@@ -163,7 +163,7 @@ private def resetCompilerCaches (moduleIndices : Array ModuleIdx)
     guard (environment.getModuleIdxFor? root).isSome
     let exportName ← getExportNameFor? environment root
     return (root, exportName)
-  let mut resetEnvironment :=
+  let mut resetEnvironment ←
     Fir.Wasm.Emit.CompilerPrivate.forgetGeneratedCompilerModuleMappings
       environment moduleIndices sourceRoots
   for (root, exportName) in exportedRoots do
@@ -590,7 +590,9 @@ private def initializePersistentExtension {α β σ} [Inhabited σ]
     (extension : PersistentEnvExtension α β σ) (env : Environment) : IO Environment := do
   let state := extension.toEnvExtension.getState env
   let initialized ← extension.addImportedFn state.importedEntries { env, opts := {} }
-  return extension.toEnvExtension.setState (asyncMode := .sync) env
+  -- This initializes an isolated replay environment from its imported rows,
+  -- not an edit to any one declaration in the caller's dependency log.
+  return extension.toEnvExtension.setState (asyncMode := .sync) (log := .unlogged) env
     { state with state := initialized }
 
 private def importPrivateModuleEnvironment (moduleName : Name)
@@ -704,7 +706,7 @@ private def compileDeferredModuleFinalCaptured (moduleName entry : Name) :
   let context ← read
   let artifact ← Lean.Core.liftIOCore <|
     (replayDeferredModuleFinalCaptured moduleName entry options).toIO'
-      { context with options } { env := environment }
+      (context.setOptions options) { env := environment }
   return some artifact
 
 private def sourceModuleFor? (environment : Environment) (name : Name) :

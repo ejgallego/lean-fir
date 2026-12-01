@@ -24,7 +24,7 @@ run_cmd do
     for name in roots do
       unless (env.getModuleIdxFor? name).isSome do
         throwError "regression requires imported root {name}"
-    let reset := Fir.Wasm.Emit.CompilerPrivate.forgetGeneratedCompilerModuleMappings
+    let reset ← Fir.Wasm.Emit.CompilerPrivate.forgetGeneratedCompilerModuleMappings
       env indices roots
     let lost := (types ++ constructors).filter fun name =>
       (reset.getModuleIdxFor? name).isNone
@@ -32,6 +32,8 @@ run_cmd do
       throwError "source reset hid inductive metadata owners: {lost}"
     unless (reset.getModuleIdxFor? ordinary).isNone do
       throwError "ordinary function cache was not reset"
+    unless (reset.find? ordinary).isSome && (env.getModuleIdxFor? ordinary).isSome do
+      throwError "reset discarded a checked declaration or changed the original environment"
     setEnv reset
     for name in types do
       let _ ← getOtherDeclMonoType name

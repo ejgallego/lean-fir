@@ -16,7 +16,7 @@ private def checkSharedImport : CoreM Unit := withoutModifyingEnv do
   unless (← getBaseDecl? helper).isSome && (env.find? helper).isNone do
     throwError "expected an imported compiler-only helper"
   let some before ← getBaseDecl? reader | throwError "imported reader absent"
-  let reset := Fir.Wasm.Emit.CompilerPrivate.forgetGeneratedCompilerModuleMappings
+  let reset ← Fir.Wasm.Emit.CompilerPrivate.forgetGeneratedCompilerModuleMappings
     env #[moduleIndex] #[owner]
   setEnv reset
   unless (← getBaseDecl? helper).isNone do

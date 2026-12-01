@@ -5,6 +5,7 @@ public import Lean.EnvExtension
 import all Lean.Compiler.ClosedTermCache
 import all Lean.Compiler.LCNF.Specialize
 import all Lean.Compiler.NameDemangling
+import all Lean.ConstTrie
 import all Lean.Environment
 
 public section
@@ -95,6 +96,48 @@ private def generatedNameOwnedBy (env : Environment)
   if (env.getModuleIdxFor? name).isNone then return false
   return (sourceDeclarationAncestor? sourceNames name).any sourceRoots.contains
 
+-- Lean 4.37 indexes module provenance in its imported tries. Edit just the
+-- indexed path, including the single-module subtrees that modifyAt skips.
+-- Leave a valueless node rather than deleting an edge: the name can itself
+-- be the prefix of a different (still imported) declaration.
+private def eraseConstEntry (path : Array Name) : Nat → ConstTrie α → ConstTrie α
+  | 0, tree => .inner tree.key tree.children
+  | i + 1, tree =>
+    match Lean.findChildIdx? tree.children ConstTrie.key path[i]! with
+    | none => tree
+    | some j => .mk tree.key tree.val?
+      (tree.children.modify j (eraseConstEntry path i))
+
+private def eraseImportedEntry (path : Array Name) : Nat → ImportedTree α → ImportedTree α
+  | i, .mod index tree => .mod index (eraseConstEntry path i tree)
+  | 0, .merged key _ children => .merged key none children
+  | 0, .lazy key _ children => .lazy key none children
+  | i + 1, .merged key entry children =>
+    match Lean.findChildIdx? children ImportedTree.key path[i]! with
+    | none => .merged key entry children
+    | some j => .merged key entry (children.modify j (eraseImportedEntry path i))
+  | i + 1, .lazy key entry children =>
+    let children := children.get
+    match Lean.findChildIdx? children ImportedTree.key path[i]! with
+    | none => .merged key entry children
+    | some j => .merged key entry (children.modify j (eraseImportedEntry path i))
+
+-- Check both a shared-prefix node and a single-module subtree. A removed name
+-- may be a prefix of declarations that still carry their original module IDs.
+#guard
+  let imported := ImportedConsts.mergeModuleTreesLazy
+    #[(7, ConstTrie.ofNames #[`root, `root.left, `root.left.child]),
+      (8, ConstTrie.ofNames #[`root.right])]
+  let sharedPath := Lean.prefixesOf `root
+  let localPath := Lean.prefixesOf `root.left
+  let tree := eraseImportedEntry localPath localPath.size
+    (eraseImportedEntry sharedPath sharedPath.size imported.tree)
+  let modified : ImportedConsts Unit := { tree }
+  (imported.findEntry? `root).map Prod.snd == some 7 &&
+  (modified.findEntry? `root).isNone && (modified.findEntry? `root.left).isNone &&
+  (modified.findEntry? `root.left.child).map Prod.snd == some 7 &&
+  (modified.findEntry? `root.right).map Prod.snd == some 8
+
 /--
 Forget precisely the compiler state generated on behalf of the source roots
 being recompiled. Upstream never imports a module's own saved LCNF phases while
@@ -130,7 +173,7 @@ helpers in the selected source unit and repopulates the caches normally during
 that compilation.
 -/
 def forgetGeneratedCompilerModuleMappings (env : Environment)
-    (moduleIndices : Array ModuleIdx) (sourceRoots : Array Name) : Environment :=
+    (moduleIndices : Array ModuleIdx) (sourceRoots : Array Name) : BaseIO Environment := do
   let sourceRootSet := sourceRoots.foldl
     (init := Std.HashSet.emptyWithCapacity sourceRoots.size) (·.insert ·)
   let sourceNames := moduleIndices.foldl
@@ -146,27 +189,49 @@ def forgetGeneratedCompilerModuleMappings (env : Environment)
     | _ => false
   let isOwned := fun name =>
     !hasTypeMetadata name && generatedNameOwnedBy env sourceRootSet sourceNames name
-  let mappings := sourceRoots.foldl (init := env.base.private.const2ModIdx)
-    fun mappings name => if hasTypeMetadata name then mappings else mappings.erase name
-  let mappings := moduleIndices.foldl (init := mappings)
-    fun mappings moduleIndex =>
+  let evict := sourceRoots.foldl (init := Std.HashSet.emptyWithCapacity sourceRoots.size)
+    fun names name => if hasTypeMetadata name then names else names.insert name
+  let evict := moduleIndices.foldl (init := evict)
+    fun names moduleIndex =>
       let moduleData := env.header.moduleData[moduleIndex]!
       moduleData.extraConstNames.foldl
-        (fun mappings name =>
-          if isOwned name then mappings.erase name else mappings)
-        mappings
-  let mappings := SMap.fold
-    (fun mappings _ name =>
-      if isOwned name then mappings.erase name else mappings)
-    mappings (LCNF.Specialize.specCacheExt.getState env)
+        (fun names name => if isOwned name then names.insert name else names)
+        names
+  let evict := SMap.fold
+    (fun names _ name => if isOwned name then names.insert name else names)
+    evict (LCNF.Specialize.specCacheExt.getState env)
   let oldClosedCache := Lean.closedTermCacheExt.getState env
-  let mappings := oldClosedCache.map.foldl (init := mappings)
-    fun mappings _ name =>
-      if isOwned name then mappings.erase name else mappings
-  let env := { env with base.private.const2ModIdx := mappings }
+  let evict := oldClosedCache.map.foldl (init := evict)
+    fun names _ name => if isOwned name then names.insert name else names
+  let privateBase := env.base.private
+  let mut constants := privateBase.constants
+  let mut extras := privateBase.importedExtraConsts
+  let mut constantsChanged := false
+  let mut extrasChanged := false
+  for name in evict do
+    let path := Lean.prefixesOf name
+    if let some info := constants.map₁.find? name then
+      -- Only the imported identity is being reset. Keep the kernel-checked
+      -- declaration visible to the synthetic compiler unit as a local entry.
+      constants := { constants with
+        map₁.tree := eraseImportedEntry path path.size constants.map₁.tree
+        map₂ := constants.map₂.insert name info }
+      constantsChanged := true
+    if (extras.find? name).isSome then
+      extras := { extras with tree := eraseImportedEntry path path.size extras.tree }
+      extrasChanged := true
+  -- The original caches describe immutable imported trees, including warmed
+  -- hits. Clone neither their contents nor the process-global cache lifetime.
+  if constantsChanged then
+    constants := { constants with map₁ := ← constants.map₁.withCache }
+  if extrasChanged then
+    extras ← extras.withCache
+  let env := { env with
+    base.private.constants := constants
+    base.private.importedExtraConsts := extras }
   let env := SimplePersistentEnvExtension.setState
     LCNF.Specialize.specCacheExt env {}
-  Lean.closedTermCacheExt.setState (asyncMode := .sync) env {}
+  return Lean.closedTermCacheExt.setState (asyncMode := .sync) env {}
 
 /-- Match `leanir`'s target-module import phase without exposing Lean's private
 `ImportState.moduleNameMap` field to the ordinary FIR source module. -/
