@@ -3887,9 +3887,9 @@ private def recursiveReleaseUniqueFormTrace : Array String :=
 
 private def recursiveReleaseSharedFormTrace : Array String :=
   #["fap", "fap", "lit", "return", "inc", "ctor", "return", "fap", "lit",
-    "ctor", "return", "oproj", "inc", "inc", "fap", "lit", "ctor", "return",
+    "ctor", "return", "oproj", "inc", "fap", "lit", "ctor", "return",
     "fap", "oproj", "join", "isShared", "cases", "oproj", "dec", "jump",
-    "join", "cases", "oset", "jump", "return", "fap", "oproj", "oproj",
+    "join", "cases", "oset", "jump", "return", "inc", "fap", "oproj", "oproj",
     "join", "isShared", "cases", "inc", "inc", "dec", "jump", "lit", "fap",
     "extern", "dec", "join", "cases", "ctor", "jump", "return", "ctor", "ctor",
     "return"]
