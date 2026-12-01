@@ -119,17 +119,7 @@ before frame/root transport. The layout premise and exact dependency set are
 retained, not discharged or newly approved. -/
 def packedScalarFieldNativeDebt : Array String := #[]
 
-def scalarInstallationNativeDebt : Array String := #[
-  "FirTalos.Concrete.ResidentMemoryRel.read32_write32_self._native.bv_decide.ax_1_7",
-  "FirTalos.Concrete.ResidentMemoryRel.write32_restore._native.bv_decide.ax_1_12",
-  "FirTalos.Concrete.ResidentMemoryRel.write32_restore._native.bv_decide.ax_1_17",
-  "FirTalos.Concrete.ResidentMemoryRel.write32_restore._native.bv_decide.ax_1_7",
-  "FirTalos.Concrete.ResidentMemoryRel.writeUInt64._native.bv_decide.ax_1_13",
-  "FirTalos.Concrete.ResidentMemoryRel.writeUInt64._native.bv_decide.ax_1_18",
-  "FirTalos.Concrete.ResidentMemoryRel.writeUInt64._native.bv_decide.ax_1_23",
-  "FirTalos.Concrete.ResidentMemoryRel.writeUInt64._native.bv_decide.ax_1_28",
-  "FirTalos.Concrete.ResidentMemoryRel.writeUInt64._native.bv_decide.ax_1_33",
-  "FirTalos.Concrete.ResidentMemoryRel.writeUInt64._native.bv_decide.ax_1_8"]
+def scalarInstallationNativeDebt : Array String := #[]
 
 /-- Measured on both the original raw Array push refinement and its
 region-preserving extension. The extension adds no native dependency. -/
