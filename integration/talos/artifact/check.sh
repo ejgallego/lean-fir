@@ -474,7 +474,7 @@ node --input-type=module -e '
   import assert from "node:assert/strict";
   import fs from "node:fs";
   import { SemanticHost, manifestValue } from "../../../scripts/wasm_semantic_host.mjs";
-  import { formatExternalRegistry } from "../../../scripts/wasm_format_externals.mjs";
+  import { semanticFormatExternalRegistry } from "./semantic-format-external-registry.mjs";
   const cases = [
     [process.argv[1], "uint64", [], 0xffffffffffffffffn],
     [process.argv[2], "tagged", [], 42n],
@@ -544,7 +544,7 @@ node --input-type=module -e '
     assert.ok(WebAssembly.validate(bytes), `${path} failed WebAssembly validation`);
     assert.equal(manifest.result, "object");
     assert.deepStrictEqual(manifest.params, ["tobject", "tobject", "tobject", "tobject"]);
-    const host = new SemanticHost(manifest.initialRuntime, formatExternalRegistry);
+    const host = new SemanticHost(manifest.initialRuntime, semanticFormatExternalRegistry);
     const args = manifest.params.map((kind, index) =>
       host.encode(kind, manifestValue(manifest.arguments[index])));
     const { instance } = await WebAssembly.instantiate(bytes, host.imports(manifest.imports));

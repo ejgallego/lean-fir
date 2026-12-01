@@ -11,6 +11,7 @@ import {
 } from "../../../scripts/wasm_format_external_algorithms.mjs";
 
 import { ConcreteFault } from "./concrete-host.mjs";
+import { getObjTagNatExternal } from "./lean-object-tag.mjs";
 
 function naturalValue(host, value, context) {
   if (value.kind === "tagged") return value.payload;
@@ -69,6 +70,7 @@ function unreachablePanicHelper({ declaration }) {
 }
 
 export const concreteFormatExternalRegistry = Object.freeze({
+  getObjTagNat: getObjTagNatExternal((host, location) => host.readLeanHeapTag(location)),
   "Int.ofNat": ({ args, host, world }) => {
     assert.equal(args.length, 1, "Int.ofNat external arity mismatch");
     const value = naturalValue(host, args[0], "Int.ofNat operand");

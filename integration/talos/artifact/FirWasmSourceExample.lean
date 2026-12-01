@@ -274,6 +274,53 @@ run_cmd do
         throwError "failed to attach inhabited-monad default invocation: {repr error}"
   artifact.write "_build/source-inhabited-monad-default.wasm"
 
+-- RC1 inserts getObjTagNat after Nat.add in the previous first-use order.
+private def expectedFormatClosureDispatch : Array String := #[
+  "Fir.Wasm.Emit.SourceFixture.prettyFormatRaw",
+  "Std.Format.prettyM._at_.Fir.Wasm.Emit.SourceFixture.prettyFormatRaw.spec_0",
+  "_private.Init.Data.Format.Basic.0.Std.Format.be._at_.Std.Format.prettyM._at_.Fir.Wasm.Emit.SourceFixture.prettyFormatRaw.spec_0.spec_0",
+  "_private.Init.Data.Format.Basic.0.Std.Format.be._at_.Std.Format.prettyM._at_.Fir.Wasm.Emit.SourceFixture.prettyFormatRaw.spec_0.spec_0._lam_0",
+  "_private.Init.Data.Format.Basic.0.Std.Format.pushGroup._at_._private.Init.Data.Format.Basic.0.Std.Format.be._at_.Std.Format.prettyM._at_.Fir.Wasm.Emit.SourceFixture.prettyFormatRaw.spec_0.spec_0.spec_1",
+  "panic._at_._private.Init.Data.Format.Basic.0.Std.Format.be._at_.Std.Format.prettyM._at_.Fir.Wasm.Emit.SourceFixture.prettyFormatRaw.spec_0.spec_0.spec_2",
+  "Fir.Wasm.Emit.SourceFixture.prettyFormatRawMonad._lam_3",
+  "Fir.Wasm.Emit.SourceFixture.prettyFormatRawMonad._lam_10",
+  "Fir.Wasm.Emit.SourceFixture.prettyFormatRawMonad._lam_9",
+  "Fir.Wasm.Emit.SourceFixture.prettyFormatRawMonad._lam_7",
+  "Fir.Wasm.Emit.SourceFixture.prettyFormatRawMonad._lam_8._boxed",
+  "Fir.Wasm.Emit.SourceFixture.prettyFormatRawMonad._lam_8",
+  "Fir.Wasm.Emit.SourceFixture.prettyFormatRawMonad._lam_6",
+  "Fir.Wasm.Emit.SourceFixture.prettyFormatRawMonad._lam_5",
+  "Fir.Wasm.Emit.SourceFixture.prettyFormatRawMonad._lam_4",
+  "Fir.Wasm.Emit.SourceFixture.prettyFormatRawMonad._lam_2",
+  "Fir.Wasm.Emit.SourceFixture.prettyFormatRawMonad._lam_1",
+  "Fir.Wasm.Emit.SourceFixture.prettyFormatRawMonad._lam_0",
+  "Int.ofNat",
+  "Int.decLt",
+  "Int.toNat",
+  "Int.natAbs",
+  "String.Internal.pushn",
+  "String.Internal.append",
+  "Int.sub",
+  "String.Internal.length",
+  "Nat.add",
+  "getObjTagNat",
+  "Nat.decEq",
+  "Nat.sub",
+  "_private.Init.Data.Format.Basic.0.Std.Format.spaceUptoLine'",
+  "Int.add",
+  "_private.Init.Data.Format.Basic.0.Std.Format.spaceUptoLine",
+  "String.Internal.posOf",
+  "String.Internal.offsetOfPos",
+  "String.utf8ByteSize",
+  "Nat.decLt",
+  "Nat.decLe",
+  "instInhabitedOfMonad",
+  "instInhabitedOfMonad._redArg",
+  "String.Internal.extract",
+  "String.Internal.next",
+  "Std.Format.instBEqFlattenAllowability.beq",
+  "panicCore"]
+
 run_cmd do
   let (runtime, args) ← match Fir.Wasm.Emit.SourceFixture.prettyFormatInvocation with
     | .ok invocation => pure invocation
@@ -285,14 +332,20 @@ run_cmd do
     | .error error => throwError "failed to compile Format facade: {repr error}"
   -- The direct concrete-state facade retains these compiler-generated closure
   -- targets and descriptor shapes without rewriting their final-LCNF kinds.
-  unless moduleArtifact.module.closureDispatch.size == 43 &&
-      moduleArtifact.module.closureDispatch ==
-        Fir.Wasm.collectClosureDispatch moduleArtifact.module.runtimeOperations do
-    throwError "compiler Format closure-dispatch inventory changed ({moduleArtifact.module.closureDispatch.size}): {repr moduleArtifact.module.closureDispatch}"
+  let dispatch := moduleArtifact.module.closureDispatch
+  let dispatchNames := dispatch.map (·.toString)
+  unless dispatchNames == expectedFormatClosureDispatch &&
+      dispatch == Fir.Wasm.collectClosureDispatch moduleArtifact.module.runtimeOperations do
+    throwError "compiler Format closure-dispatch inventory changed ({dispatch.size}): {repr dispatchNames}"
   unless moduleArtifact.module.closureDescriptors.size == 19 &&
       moduleArtifact.module.closureDescriptors ==
         Fir.Wasm.collectClosureDescriptors moduleArtifact.module.runtimeOperations do
     throwError "compiler Format closure-descriptor inventory changed ({moduleArtifact.module.closureDescriptors.size}): {repr moduleArtifact.module.closureDescriptors}"
+  let isTagNatImport := fun (imported : Fir.Wasm.Import) =>
+    imported.declaration? == some `getObjTagNat
+  let tagNatCount := (moduleArtifact.module.imports.filter isTagNatImport).size
+  unless tagNatCount == 1 do
+    throwError "expected one pre-link Format getObjTagNat import, found {tagNatCount}"
   match ← moduleArtifact.write "_build/source-pretty-format-module.wasm" with
   | .ok () => pure ()
   | .error error => throwError "failed to write reusable Format module: {repr error}"
@@ -319,9 +372,6 @@ run_cmd do
       Fir.Wasm.Emit.ResidentPrettyFormat.internalizeGetTag moduleArtifact with
     | .ok artifact => pure artifact
     | .error error => throwError "failed to compile resident Format facade: {repr error}"
-  let isTagNatImport := fun (imported : Fir.Wasm.Import) =>
-    imported.declaration? == some `getObjTagNat
-  let tagNatCount := (moduleArtifact.module.imports.filter isTagNatImport).size
   unless moduleArtifact.module.runtimeOperations.contains .getTag &&
       !residentArtifact.module.runtimeOperations.contains .getTag &&
       !(residentArtifact.module.imports.any isTagNatImport) &&
@@ -465,7 +515,9 @@ run_cmd do
       throwError "failed to write resident closure-projection Format module: {repr error}"
   let closureMatches := residentClosureArtifact.module.runtimeOperations.filter
     Fir.Wasm.Emit.ResidentRuntime.isClosureMatch
-  unless closureMatches.size == 116 do
+  let tagNatMatches := closureMatches.filter (·.closureTarget? == some `getObjTagNat)
+  unless closureMatches.size == 118 &&
+      tagNatMatches == #[.closureMatches `getObjTagNat 2 1, .closureMatches `getObjTagNat 2 0] do
     throwError "resident Format closure-match inventory changed: {closureMatches.size}"
   let residentMatchArtifact ← match
       Fir.Wasm.Emit.ResidentPrettyFormat.internalizeClosureMatches
@@ -595,7 +647,7 @@ run_cmd do
     | .error error =>
         throwError
           "failed to compile resident partial-application Format facade: {repr error}"
-  unless residentPartialApplicationArtifact.module.imports.size == 64 &&
+  unless residentPartialApplicationArtifact.module.imports.size == 65 &&
       residentPartialApplicationArtifact.module.runtimeOperations.all fun operation =>
         !Fir.Wasm.Emit.ResidentClosureAllocation.isPartialApplication operation do
     throwError "resident Format partial-application frontier changed: {residentPartialApplicationArtifact.module.imports.size} imports"
@@ -633,7 +685,7 @@ run_cmd do
     | .ok artifact => pure artifact
     | .error error =>
         throwError "failed to compile resident setter Format facade: {repr error}"
-  unless residentSetterArtifact.module.imports.size == 53 &&
+  unless residentSetterArtifact.module.imports.size == 54 &&
       residentSetterArtifact.module.runtimeOperations.all fun operation =>
         !Fir.Wasm.Emit.ResidentMutation.isSetter operation do
     throwError "resident Format setter frontier changed: {residentSetterArtifact.module.imports.size} imports"
@@ -665,7 +717,7 @@ run_cmd do
     | .ok artifact => pure artifact
     | .error error =>
         throwError "failed to compile resident increment Format facade: {repr error}"
-  unless residentIncrementArtifact.module.imports.size == 49 &&
+  unless residentIncrementArtifact.module.imports.size == 50 &&
       residentIncrementArtifact.module.runtimeOperations.all fun operation =>
         !Fir.Wasm.Emit.ResidentReferenceCount.isIncrement operation do
     throwError "resident Format increment frontier changed"
@@ -696,7 +748,7 @@ run_cmd do
     | .ok artifact => pure artifact
     | .error error =>
         throwError "failed to compile resident release Format facade: {repr error}"
-  unless residentReleaseArtifact.module.imports.size == 43 &&
+  unless residentReleaseArtifact.module.imports.size == 44 &&
       residentReleaseArtifact.module.runtimeOperations.all fun operation =>
         !Fir.Wasm.Emit.ResidentRelease.isRelease operation do
     throwError "resident Format recursive-release frontier changed"
@@ -724,19 +776,28 @@ run_cmd do
     Fir.Wasm.Emit.ResidentCache.isCacheSet
   unless cacheSets.size == 20 do
     throwError "resident Format lazy-cache inventory changed"
+  let uint8Box : Fir.Wasm.RuntimeOp := .box .uint8 .tagged
+  unless residentReleaseArtifact.module.runtimeOperations.contains uint8Box do
+    throwError "resident Format lost its RC1 UInt8 box import"
+  -- The production Format policy links scalar boxes after cache publication.
   let residentCacheArtifact ← match
-      Fir.Wasm.Emit.ResidentPrettyFormat.internalizeCacheSets
+      Fir.Wasm.Emit.ResidentLinker.linkArtifact
+        { steps := #[.cacheSets, .scalarBoxesAvailable]
+          requireZeroImports := false, requireNoRuntimeOperations := false }
         residentReleaseArtifact with
     | .ok artifact => pure artifact
     | .error error =>
-        throwError "failed to compile resident cache Format facade: {repr error}"
+        throwError "failed to link resident Format cache and UInt8 box: {repr error}"
   unless residentCacheArtifact.module.imports.size == 23 &&
       residentCacheArtifact.module.runtimeOperations.all fun operation =>
-        !Fir.Wasm.Emit.ResidentCache.isCacheSet operation do
-    throwError "resident Format lazy-cache frontier changed"
-  unless residentCacheArtifact.module.imports.size + cacheSets.size ==
+        !Fir.Wasm.Emit.ResidentCache.isCacheSet operation && operation != uint8Box do
+    throwError "resident Format cache and UInt8 box frontier changed"
+  unless residentCacheArtifact.module.imports.size + cacheSets.size + 1 ==
       residentReleaseArtifact.module.imports.size do
-    throwError "resident Format lazy-cache import accounting changed"
+    throwError "resident Format cache and UInt8 box import accounting changed"
+  unless residentCacheArtifact.module.exports.contains
+      Fir.Wasm.Emit.ResidentScalarBox.boxUInt8Name do
+    throwError "resident Format lost its UInt8 box export"
   unless residentCacheArtifact.module.closureDispatch ==
       residentReleaseArtifact.module.closureDispatch &&
       residentCacheArtifact.module.closureDescriptors ==

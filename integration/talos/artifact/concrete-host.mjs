@@ -5,6 +5,7 @@ import {
   float64FromBits,
   float64ToBits,
 } from "../../../scripts/wasm_semantic_host.mjs";
+import { leanConstructorTag, leanHeapTags } from "./lean-object-tag.mjs";
 
 const PAGE_BYTES = 65536;
 const HEAP_BASE = 1024;
@@ -48,6 +49,15 @@ const KIND = Object.freeze({
   byteArray: 7,
   opaque: 8,
   freed: 255,
+});
+
+const LEAN_TAG_BY_HEAP_KIND = Object.freeze({
+  [KIND.closure]: leanHeapTags.closure,
+  [KIND.boxed]: leanHeapTags.boxed,
+  [KIND.string]: leanHeapTags.string,
+  [KIND.natural]: leanHeapTags.natural,
+  [KIND.integer]: leanHeapTags.integer,
+  [KIND.byteArray]: leanHeapTags.byteArray,
 });
 
 function align8(bytes) {
@@ -1442,6 +1452,15 @@ export class ConcreteHost {
       return BigInt.asIntN(64, this.readU64(word + HEADER_BYTES));
     }
     throw new ConcreteFault({ kind: "expectedConstructor" });
+  }
+
+  readLeanHeapTag(location) {
+    const { kind, aux0 } = this.readHeader(this.addressOf(location));
+    if (kind === KIND.constructor) return leanConstructorTag(BigInt(aux0));
+    if (kind === KIND.opaque && aux0 === ARRAY_MARKER) return leanHeapTags.array;
+    const tag = LEAN_TAG_BY_HEAP_KIND[kind];
+    assert.notEqual(tag, undefined, `unsupported Lean heap object layout kind ${kind}`);
+    return tag;
   }
 
   writeCapture(address, kind, physical) {

@@ -71,7 +71,7 @@ run_cmd do
   unless Fir.Wasm.Emit.ResidentAllocator.helperNames.all
       constructorArtifact.module.exports.contains do
     throwError "resident styled Format module lost allocator exports"
-  unless constructorArtifact.module.imports.size == 202 &&
+  unless constructorArtifact.module.imports.size == 203 &&
       constructorArtifact.module.runtimeOperations.all fun operation =>
         !Fir.Wasm.Emit.ResidentConstructor.isConstructor operation do
     throwError "resident styled Format constructor frontier changed"
@@ -90,7 +90,7 @@ run_cmd do
     | .ok artifact => pure artifact
     | .error error =>
         throwError "failed to compile resident styled Natural facade: {repr error}"
-  unless naturalArtifact.module.imports.size == 198 &&
+  unless naturalArtifact.module.imports.size == 199 &&
       naturalArtifact.module.runtimeOperations.all fun operation =>
         !Fir.Wasm.Emit.ResidentLiteral.isImmediateNatural operation do
     throwError "resident styled Format Natural frontier changed"
@@ -118,7 +118,7 @@ run_cmd do
     | .error error =>
         throwError
           "failed to compile resident styled partial applications: {repr error}"
-  unless partialApplicationArtifact.module.imports.size == 65 &&
+  unless partialApplicationArtifact.module.imports.size == 66 &&
       partialApplicationArtifact.module.runtimeOperations.all fun operation =>
         !Fir.Wasm.Emit.ResidentClosureAllocation.isPartialApplication operation do
     throwError "resident styled Format partial-application frontier changed"
@@ -155,7 +155,7 @@ run_cmd do
     | .ok artifact => pure artifact
     | .error error =>
         throwError "failed to compile resident styled setters: {repr error}"
-  unless setterArtifact.module.imports.size == 55 &&
+  unless setterArtifact.module.imports.size == 56 &&
       setterArtifact.module.runtimeOperations.all fun operation =>
         !Fir.Wasm.Emit.ResidentMutation.isSetter operation do
     throwError "resident styled Format setter frontier changed"
@@ -185,7 +185,7 @@ run_cmd do
     | .ok artifact => pure artifact
     | .error error =>
         throwError "failed to compile resident styled increments: {repr error}"
-  unless incrementArtifact.module.imports.size == 51 &&
+  unless incrementArtifact.module.imports.size == 52 &&
       incrementArtifact.module.runtimeOperations.all fun operation =>
         !Fir.Wasm.Emit.ResidentReferenceCount.isIncrement operation do
     throwError "resident styled Format increment frontier changed"
@@ -216,7 +216,7 @@ run_cmd do
     | .ok artifact => pure artifact
     | .error error =>
         throwError "failed to compile resident styled releases: {repr error}"
-  unless releaseArtifact.module.imports.size == 45 &&
+  unless releaseArtifact.module.imports.size == 46 &&
       releaseArtifact.module.runtimeOperations.all fun operation =>
         !Fir.Wasm.Emit.ResidentRelease.isRelease operation do
     throwError "resident styled Format recursive-release frontier changed"
@@ -246,7 +246,7 @@ run_cmd do
     | .ok artifact => pure artifact
     | .error error =>
         throwError "failed to compile resident styled tag setter: {repr error}"
-  unless tagSetterArtifact.module.imports.size == 44 &&
+  unless tagSetterArtifact.module.imports.size == 45 &&
       tagSetterArtifact.module.runtimeOperations.all fun operation =>
         !Fir.Wasm.Emit.ResidentMutation.isTagSetter operation do
     throwError "resident styled Format tag-setter frontier changed"
@@ -271,18 +271,27 @@ run_cmd do
     Fir.Wasm.Emit.ResidentCache.isCacheSet
   unless cacheSets.size == 21 do
     throwError "resident styled Format lazy-cache inventory changed"
+  let uint8Box : Fir.Wasm.RuntimeOp := .box .uint8 .tagged
+  unless tagSetterArtifact.module.runtimeOperations.contains uint8Box do
+    throwError "resident styled Format lost its RC1 UInt8 box import"
+  -- The production Format policy links scalar boxes after cache publication.
   let cacheArtifact ← match
-      Fir.Wasm.Emit.ResidentPrettyFormat.internalizeCacheSets tagSetterArtifact with
+      Fir.Wasm.Emit.ResidentLinker.linkArtifact
+        { steps := #[.cacheSets, .scalarBoxesAvailable]
+          requireZeroImports := false, requireNoRuntimeOperations := false }
+        tagSetterArtifact with
     | .ok artifact => pure artifact
     | .error error =>
-        throwError "failed to compile resident styled cache: {repr error}"
+        throwError "failed to link resident styled Format cache and UInt8 box: {repr error}"
   unless cacheArtifact.module.imports.size == 23 &&
       cacheArtifact.module.runtimeOperations.all fun operation =>
-        !Fir.Wasm.Emit.ResidentCache.isCacheSet operation do
-    throwError "resident styled Format lazy-cache frontier changed"
-  unless cacheArtifact.module.imports.size + cacheSets.size ==
+        !Fir.Wasm.Emit.ResidentCache.isCacheSet operation && operation != uint8Box do
+    throwError "resident styled Format cache and UInt8 box frontier changed"
+  unless cacheArtifact.module.imports.size + cacheSets.size + 1 ==
       tagSetterArtifact.module.imports.size do
-    throwError "resident styled lazy-cache import accounting changed"
+    throwError "resident styled Format cache and UInt8 box import accounting changed"
+  unless cacheArtifact.module.exports.contains Fir.Wasm.Emit.ResidentScalarBox.boxUInt8Name do
+    throwError "resident styled Format lost its UInt8 box export"
   unless cacheArtifact.module.closureDispatch ==
       tagSetterArtifact.module.closureDispatch &&
       cacheArtifact.module.closureDescriptors ==

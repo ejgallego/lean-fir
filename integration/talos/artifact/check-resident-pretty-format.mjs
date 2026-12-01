@@ -162,7 +162,7 @@ assert.equal(operationCount(residentProjections, "closureProj"), 104,
   "resident-projection prettyM closure-projection inventory changed");
 assert.equal(operationCount(residentClosures, "closureProj"), 0,
   "resident-closure prettyM retained semantic closure projections");
-assert.equal(operationCount(residentClosures, "closureMatches"), 116,
+assert.equal(operationCount(residentClosures, "closureMatches"), 118,
   "resident-closure prettyM closure-match inventory changed");
 assert.equal(operationCount(residentMatches, "closureMatches"), 0,
   "resident-match prettyM retained semantic closure matches");
@@ -218,12 +218,22 @@ assert.equal(operationCount(residentCache, "cacheSet"), 0,
   "resident cache prettyM retained cacheSet");
 assert.equal(operationCount(styledCache, "cacheSet"), 0,
   "resident styled cache prettyM retained cacheSet");
+for (const [before, after] of [[residentReleases, residentCache], [styledTagSetters, styledCache]]) {
+  const boxes = before.manifest.imports.map(({ operation }) => operation)
+    .filter((operation) => operation?.kind === "box");
+  assert.deepEqual(boxes, [{ kind: "box", scalar: "uint8", result: "tagged" }],
+    "pre-cache prettyM UInt8 box inventory changed");
+  assert.equal(operationCount(after, "box"), 0,
+    "resident cache prettyM retained a box import");
+}
 assert.equal(operationCount(residentString, "stringLiteral"), 0,
   "resident String prettyM retained String literal imports");
 assert.equal(operationCount(styledString, "stringLiteral"), 0,
   "resident styled String prettyM retained String literal imports");
 const tagNatImportCount = ({ imports }) => imports.filter(({ kind, module, name }) =>
   kind === "function" && module === "lean.extern" && name === "getObjTagNat").length;
+assert.equal(tagNatImportCount(baseline), 1,
+  "baseline prettyM must expose exactly one getObjTagNat import");
 assert.equal(tagNatImportCount(getTagResident), 0,
   "resident prettyM retained the getObjTagNat import");
 assert.equal(functionImportCount(getTagResident) + 1 + tagNatImportCount(baseline),
@@ -259,9 +269,9 @@ assert.equal(
   "resident-closure prettyM descriptor and Wasm imports disagree",
 );
 assert.equal(
-  functionImportCount(residentMatches) + 116,
+  functionImportCount(residentMatches) + 118,
   functionImportCount(residentClosures),
-  "resident-match prettyM did not remove exactly 116 function imports",
+  "resident-match prettyM did not remove exactly 118 function imports",
 );
 assert.equal(
   residentMatches.manifest.imports.length,
@@ -303,7 +313,7 @@ assert.equal(
   functionImportCount(residentNaturals),
   "resident closure allocation did not remove exactly 133 function imports",
 );
-assert.equal(functionImportCount(residentPartialApplications), 64,
+assert.equal(functionImportCount(residentPartialApplications), 65,
   "resident partial-application prettyM frontier changed");
 assert.equal(
   residentPartialApplications.manifest.imports.length,
@@ -315,7 +325,7 @@ assert.equal(
   functionImportCount(residentPartialApplications),
   "resident setters did not remove exactly 11 function imports",
 );
-assert.equal(functionImportCount(residentSetters), 53,
+assert.equal(functionImportCount(residentSetters), 54,
   "resident setter prettyM frontier changed");
 assert.equal(
   residentSetters.manifest.imports.length,
@@ -327,7 +337,7 @@ assert.equal(
   functionImportCount(residentSetters),
   "resident increments did not remove exactly four function imports",
 );
-assert.equal(functionImportCount(residentIncrements), 49,
+assert.equal(functionImportCount(residentIncrements), 50,
   "resident increment prettyM frontier changed");
 assert.equal(
   residentIncrements.manifest.imports.length,
@@ -339,21 +349,21 @@ assert.equal(
   functionImportCount(residentIncrements),
   "resident releases did not remove exactly six function imports",
 );
-assert.equal(functionImportCount(residentReleases), 43,
+assert.equal(functionImportCount(residentReleases), 44,
   "resident release prettyM frontier changed");
 assert.equal(
   residentReleases.manifest.imports.length,
   functionImportCount(residentReleases),
   "resident release prettyM descriptor and Wasm imports disagree",
 );
-assert.equal(functionImportCount(styledReleases), 45,
+assert.equal(functionImportCount(styledReleases), 46,
   "resident styled release prettyM frontier changed");
 assert.equal(
   functionImportCount(styledTagSetters) + 1,
   functionImportCount(styledReleases),
   "resident styled tag setters did not remove exactly one function import",
 );
-assert.equal(functionImportCount(styledTagSetters), 44,
+assert.equal(functionImportCount(styledTagSetters), 45,
   "resident styled tag-setter prettyM frontier changed");
 assert.equal(
   styledTagSetters.manifest.imports.length,
@@ -361,9 +371,9 @@ assert.equal(
   "resident styled tag-setter descriptor and Wasm imports disagree",
 );
 assert.equal(
-  functionImportCount(residentCache) + 20,
+  functionImportCount(residentCache) + 21,
   functionImportCount(residentReleases),
-  "resident cache did not remove exactly 20 function imports",
+  "resident cache closure must remove 20 cache imports and one UInt8 box import",
 );
 assert.equal(functionImportCount(residentCache), 23,
   "resident cache prettyM frontier changed");
@@ -373,9 +383,9 @@ assert.equal(
   "resident cache prettyM descriptor and Wasm imports disagree",
 );
 assert.equal(
-  functionImportCount(styledCache) + 21,
+  functionImportCount(styledCache) + 22,
   functionImportCount(styledTagSetters),
-  "resident styled cache did not remove exactly 21 function imports",
+  "resident styled cache closure must remove 21 cache imports and one UInt8 box import",
 );
 assert.equal(functionImportCount(styledCache), 23,
   "resident styled cache prettyM frontier changed");
@@ -1009,7 +1019,7 @@ console.log(
   `PASS resident prettyM internalized getTag, isShared, projection, and match families, ` +
   `then installed its allocator and internalized constructors, immediate Naturals, ` +
   `closure allocations, setters, increments, recursive releases, and the ` +
-  `styled constructor-tag write, lazy-cache publication, one-limb ` +
+  `styled constructor-tag write, lazy-cache publication, UInt8 boxing, one-limb ` +
   `resident Nat/Int operations, arbitrary-precision Nat/Int operations, ` +
   `then UTF-8 String operations/literals and ` +
   `fail-closed panic fallback ` +

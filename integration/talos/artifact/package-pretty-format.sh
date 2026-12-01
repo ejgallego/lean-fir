@@ -225,6 +225,7 @@ runtime_files=(
   check-concrete-pretty-format-module.mjs
   concrete-host.mjs
   check-concrete-pretty-format-trace-module.mjs
+  lean-object-tag.mjs
   module-client.mjs
 )
 for file in "${runtime_files[@]}"; do
