@@ -254,35 +254,113 @@ theorem wp_localGet_return
   simp only [found', Wasm.wp_ret_cons]
   exact returned
 
+-- Little-endian loads append the highest-address byte at the most significant end.
+private theorem appendBytes32 (b0 b1 b2 b3 : UInt8) :
+    (b0.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) |||
+      (b3.toUInt32 <<< 24)).toBitVec =
+      b3.toBitVec ++ b2.toBitVec ++ b1.toBitVec ++ b0.toBitVec := by
+  symm
+  rw [← BitVec.setWidth_eq (b3.toBitVec ++ b2.toBitVec ++ b1.toBitVec ++ b0.toBitVec),
+    BitVec.setWidth_append_append_append_eq_shiftLeft_setWidth_or]
+  simp only [UInt32.toBitVec_or, UInt32.toBitVec_shiftLeft, UInt8.toBitVec_toUInt32,
+    UInt32.toBitVec_ofNat, BitVec.shiftLeft_eq', BitVec.toNat_umod,
+    BitVec.toNat_ofNat, BitVec.reduceToNat, Nat.reduceMod, Nat.reducePow, Nat.reduceAdd]
+  simp only [BitVec.or_assoc, BitVec.or_comm]
+
+private theorem appendBytes64 (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
+    (b0.toUInt64 ||| (b1.toUInt64 <<< 8) ||| (b2.toUInt64 <<< 16) |||
+      (b3.toUInt64 <<< 24) ||| (b4.toUInt64 <<< 32) ||| (b5.toUInt64 <<< 40) |||
+      (b6.toUInt64 <<< 48) ||| (b7.toUInt64 <<< 56)).toBitVec =
+      (b7.toBitVec ++ b6.toBitVec ++ b5.toBitVec ++ b4.toBitVec) ++
+        (b3.toBitVec ++ b2.toBitVec ++ b1.toBitVec ++ b0.toBitVec) := by
+  symm
+  rw [← BitVec.setWidth_eq ((b7.toBitVec ++ b6.toBitVec ++ b5.toBitVec ++ b4.toBitVec) ++
+    (b3.toBitVec ++ b2.toBitVec ++ b1.toBitVec ++ b0.toBitVec)),
+    BitVec.setWidth_append_eq_shiftLeft_setWidth_or,
+    BitVec.setWidth_append_append_append_eq_shiftLeft_setWidth_or,
+    BitVec.setWidth_append_append_append_eq_shiftLeft_setWidth_or]
+  simp only [BitVec.shiftLeft_or_distrib, ← BitVec.shiftLeft_add,
+    UInt64.toBitVec_or, UInt64.toBitVec_shiftLeft, UInt8.toBitVec_toUInt64,
+    UInt64.toBitVec_ofNat, BitVec.shiftLeft_eq', BitVec.toNat_umod,
+    BitVec.toNat_ofNat, BitVec.reduceToNat, Nat.reduceMod, Nat.reducePow, Nat.reduceAdd]
+  simp only [BitVec.or_assoc, BitVec.or_comm]
+
+private theorem and_byteMask (value : UInt8) : value &&& 0xff = value := by
+  apply UInt8.toBitVec_inj.mp
+  rw [UInt8.toBitVec_and, show (0xff : UInt8).toBitVec = BitVec.allOnes 8 by rfl]
+  exact BitVec.and_allOnes
+
+private theorem maskedByte32 (value : UInt32) :
+    ((value &&& 0xff).toUInt8).toBitVec = value.toBitVec.extractLsb' 0 8 := by
+  simp only [UInt32.toUInt8_and, show (0xff : UInt32).toUInt8 = 0xff by rfl,
+    and_byteMask, UInt32.toBitVec_toUInt8, BitVec.setWidth_eq_extractLsb' (by decide : 8 ≤ 32)]
+
+private theorem maskedByte64 (value : UInt64) :
+    ((value &&& 0xff).toUInt8).toBitVec = value.toBitVec.extractLsb' 0 8 := by
+  simp only [UInt64.toUInt8_and, show (0xff : UInt64).toUInt8 = 0xff by rfl,
+    and_byteMask, UInt64.toBitVec_toUInt8, BitVec.setWidth_eq_extractLsb' (by decide : 8 ≤ 64)]
+
+private theorem shiftedByte32 (value shift : UInt32) :
+    (value >>> shift).toBitVec.extractLsb' 0 8 =
+      value.toBitVec.extractLsb' (shift.toNat % 32) 8 := by
+  rw [← BitVec.setWidth_eq_extractLsb' (by decide : 8 ≤ 32),
+    UInt32.toBitVec_shiftRight, BitVec.ushiftRight_eq', BitVec.toNat_umod,
+    BitVec.setWidth_ushiftRight_eq_extractLsb]
+  rfl
+
+private theorem shiftedByte64 (value shift : UInt64) (offset : Nat) :
+    (value >>> shift).toBitVec.extractLsb' offset 8 =
+      value.toBitVec.extractLsb' (shift.toNat % 64 + offset) 8 := by
+  simp only [UInt64.toBitVec_shiftRight, BitVec.ushiftRight_eq', BitVec.toNat_umod]
+  ext i hi
+  simp only [BitVec.getElem_extractLsb', BitVec.getLsbD_ushiftRight, Nat.add_assoc]
+  rfl
+
+private theorem read32_bits (memory : Wasm.Mem) (address : UInt32) :
+    (memory.read32 address).toBitVec =
+      (memory.bytes (address.toNat + 3)).toBitVec ++
+      (memory.bytes (address.toNat + 2)).toBitVec ++
+      (memory.bytes (address.toNat + 1)).toBitVec ++ (memory.bytes address.toNat).toBitVec :=
+  appendBytes32 _ _ _ _
+
+private theorem read64_bits (memory : Wasm.Mem) (address : UInt32) :
+    (memory.read64 address).toBitVec =
+      ((memory.bytes (address.toNat + 7)).toBitVec ++
+        (memory.bytes (address.toNat + 6)).toBitVec ++
+        (memory.bytes (address.toNat + 5)).toBitVec ++
+        (memory.bytes (address.toNat + 4)).toBitVec) ++
+      ((memory.bytes (address.toNat + 3)).toBitVec ++
+        (memory.bytes (address.toNat + 2)).toBitVec ++
+        (memory.bytes (address.toNat + 1)).toBitVec ++ (memory.bytes address.toNat).toBitVec) :=
+  appendBytes64 _ _ _ _ _ _ _ _
+
 /-- Writing back the word just read from one address restores the Talos
 memory extensionally.  Resident ABI casts use this to justify their temporary
 scratch-slot overwrite without exposing the byte proof at every call site. -/
 theorem write32_read32_self (memory : Wasm.Mem) (address : UInt32) :
     memory.write32 address (memory.read32 address) = memory := by
   cases memory
-  simp [Wasm.Mem.write32, Wasm.Mem.read32]
+  simp only [Wasm.Mem.write32, Wasm.Mem.mk.injEq, true_and]
   funext other
-  split <;> rename_i selected
-  · subst other
-    bv_decide
-  split <;> rename_i selected
-  · subst other
-    bv_decide
-  split <;> rename_i selected
-  · subst other
-    bv_decide
-  split <;> rename_i selected
-  · subst other
-    bv_decide
-  rfl
+  repeat' (split <;> try subst other)
+  all_goals
+    first
+    | rfl
+    | apply UInt8.toBitVec_inj.mp
+      simp (disch := decide) only [maskedByte32, shiftedByte32, UInt32.reduceToNat,
+        Nat.reduceMod, read32_bits, BitVec.extractLsb'_append_eq_of_add_le,
+        BitVec.extractLsb'_append_eq_of_le, Nat.reduceSub, BitVec.extractLsb'_eq_self]
 
 /-- A 32-bit Talos store is immediately observable by a matching load. -/
 theorem read32_write32_self
     (memory : Wasm.Mem) (address value : UInt32) :
     (memory.write32 address value).read32 address = value := by
-  cases memory
-  simp [Wasm.Mem.write32, Wasm.Mem.read32]
-  bv_decide
+  apply UInt32.toBitVec_inj.mp
+  rw [read32_bits]
+  simp (disch := omega) only [Wasm.Mem.write32, ite_eq_right, ite_true]
+  simp (disch := decide) only [maskedByte32, shiftedByte32, UInt32.reduceToNat,
+    Nat.reduceMod, BitVec.extractLsb'_append_extractLsb'_eq_extractLsb',
+    BitVec.extractLsb'_eq_self, Nat.reduceAdd]
 
 /-- A 32-bit store preserves every byte outside its four-byte lane. -/
 theorem bytes_write32_of_disjoint
@@ -317,22 +395,13 @@ the original memory, including every byte outside the scratch lane. -/
 theorem write32_restore (memory : Wasm.Mem) (address value : UInt32) :
     (memory.write32 address value).write32 address
         (memory.read32 address) = memory := by
-  cases memory
-  simp [Wasm.Mem.write32, Wasm.Mem.read32]
-  funext other
-  split <;> rename_i selected
-  · subst other
-    bv_decide
-  split <;> rename_i selected
-  · subst other
-    bv_decide
-  split <;> rename_i selected
-  · subst other
-    bv_decide
-  split <;> rename_i selected
-  · subst other
-    bv_decide
-  rfl
+  calc
+    _ = memory.write32 address (memory.read32 address) := by
+      cases memory
+      simp only [Wasm.Mem.write32, Wasm.Mem.mk.injEq, true_and]
+      funext other
+      simp (config := { contextual := true }) only [ite_false]
+    _ = memory := write32_read32_self memory address
 
 set_option linter.unusedSimpArgs false in
 /-- Writing back the 64-bit lane just read from one address restores the
@@ -341,109 +410,43 @@ retyping boundary. -/
 theorem write64_read64_self (memory : Wasm.Mem) (address : UInt32) :
     memory.write64 address (memory.read64 address) = memory := by
   cases memory
-  simp [Wasm.Mem.write64, Wasm.Mem.read64]
+  simp only [Wasm.Mem.write64, Wasm.Mem.mk.injEq, true_and]
   funext other
-  by_cases selected0 : other = address.toNat
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-    bv_decide
-  by_cases selected1 : other = address.toNat + 1
-  · subst other
-    simp (config := { maxSteps := 4000000 }) [selected0]
-    bv_decide
-  by_cases selected2 : other = address.toNat + 2
-  · subst other
-    simp (config := { maxSteps := 4000000 }) [selected0, selected1]
-    bv_decide
-  by_cases selected3 : other = address.toNat + 3
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2]
-    bv_decide
-  by_cases selected4 : other = address.toNat + 4
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2, selected3]
-    bv_decide
-  by_cases selected5 : other = address.toNat + 5
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2, selected3, selected4]
-    bv_decide
-  by_cases selected6 : other = address.toNat + 6
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2, selected3, selected4, selected5]
-    bv_decide
-  by_cases selected7 : other = address.toNat + 7
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2, selected3, selected4, selected5,
-        selected6]
-    bv_decide
-  simp [selected0, selected1, selected2, selected3, selected4, selected5,
-    selected6, selected7]
+  repeat' (split <;> try subst other)
+  all_goals
+    first
+    | rfl
+    | apply UInt8.toBitVec_inj.mp
+      simp (disch := decide) only [maskedByte64, shiftedByte64, UInt64.reduceToNat,
+        Nat.reduceMod, read64_bits, BitVec.extractLsb'_append_eq_of_add_le,
+        BitVec.extractLsb'_append_eq_of_le, Nat.reduceSub, BitVec.extractLsb'_eq_self]
+  all_goals simp only [Nat.reduceAdd, Nat.reduceSub, BitVec.extractLsb'_eq_self]
 
 /-- A 64-bit Talos store is immediately observable by a matching load. -/
 theorem read64_write64_self
     (memory : Wasm.Mem) (address : UInt32) (value : UInt64) :
     (memory.write64 address value).read64 address = value := by
-  cases memory
-  simp [Wasm.Mem.write64, Wasm.Mem.read64]
-  bv_decide
+  apply UInt64.toBitVec_inj.mp
+  rw [read64_bits]
+  simp (disch := omega) only [Wasm.Mem.write64, ite_eq_right, ite_true]
+  simp (disch := decide) only [maskedByte64, shiftedByte64, UInt64.reduceToNat,
+    Nat.reduceMod, BitVec.extractLsb'_append_extractLsb'_eq_extractLsb',
+    BitVec.extractLsb'_eq_self, Nat.reduceAdd]
 
-set_option linter.unusedSimpArgs false in
 /-- Restoring the lane observed before a temporary 64-bit overwrite recovers
 the original memory byte for byte. -/
 theorem write64_restore
     (memory : Wasm.Mem) (address : UInt32) (value : UInt64) :
     (memory.write64 address value).write64 address
         (memory.read64 address) = memory := by
-  cases memory
-  simp [Wasm.Mem.write64, Wasm.Mem.read64]
-  funext other
-  by_cases selected0 : other = address.toNat
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-    bv_decide
-  by_cases selected1 : other = address.toNat + 1
-  · subst other
-    simp (config := { maxSteps := 4000000 }) [selected0]
-    bv_decide
-  by_cases selected2 : other = address.toNat + 2
-  · subst other
-    simp (config := { maxSteps := 4000000 }) [selected0, selected1]
-    bv_decide
-  by_cases selected3 : other = address.toNat + 3
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2]
-    bv_decide
-  by_cases selected4 : other = address.toNat + 4
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2, selected3]
-    bv_decide
-  by_cases selected5 : other = address.toNat + 5
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2, selected3, selected4]
-    bv_decide
-  by_cases selected6 : other = address.toNat + 6
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2, selected3, selected4, selected5]
-    bv_decide
-  by_cases selected7 : other = address.toNat + 7
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2, selected3, selected4, selected5,
-        selected6]
-    bv_decide
-  simp [selected0, selected1, selected2, selected3, selected4, selected5,
-    selected6, selected7]
+  calc
+    _ = memory.write64 address (memory.read64 address) := by
+      cases memory
+      simp only [Wasm.Mem.write64, Wasm.Mem.mk.injEq, true_and]
+      funext other
+      simp (config := { contextual := true }) only [ite_false]
+    _ = memory := write64_read64_self memory address
 
-set_option linter.unusedSimpArgs false in
 /-- Restoring the original 64-bit lane after a temporary 32-bit overwrite
 recovers the complete memory byte for byte.  Object-valued resident helpers
 use this mixed-width form: the raw object word occupies the low half of the
@@ -452,49 +455,13 @@ theorem write64_restore_after_write32
     (memory : Wasm.Mem) (address value : UInt32) :
     (memory.write32 address value).write64 address
         (memory.read64 address) = memory := by
-  cases memory
-  simp [Wasm.Mem.write32, Wasm.Mem.write64, Wasm.Mem.read64]
-  funext other
-  by_cases selected0 : other = address.toNat
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-    bv_decide
-  by_cases selected1 : other = address.toNat + 1
-  · subst other
-    simp (config := { maxSteps := 4000000 }) [selected0]
-    bv_decide
-  by_cases selected2 : other = address.toNat + 2
-  · subst other
-    simp (config := { maxSteps := 4000000 }) [selected0, selected1]
-    bv_decide
-  by_cases selected3 : other = address.toNat + 3
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2]
-    bv_decide
-  by_cases selected4 : other = address.toNat + 4
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2, selected3]
-    bv_decide
-  by_cases selected5 : other = address.toNat + 5
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2, selected3, selected4]
-    bv_decide
-  by_cases selected6 : other = address.toNat + 6
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2, selected3, selected4, selected5]
-    bv_decide
-  by_cases selected7 : other = address.toNat + 7
-  · subst other
-    simp (config := { maxSteps := 4000000 })
-      [selected0, selected1, selected2, selected3, selected4, selected5,
-        selected6]
-    bv_decide
-  simp [selected0, selected1, selected2, selected3, selected4, selected5,
-    selected6, selected7]
+  calc
+    _ = memory.write64 address (memory.read64 address) := by
+      cases memory
+      simp only [Wasm.Mem.write32, Wasm.Mem.write64, Wasm.Mem.mk.injEq, true_and]
+      funext other
+      simp (config := { contextual := true }) only [ite_false]
+    _ = memory := write64_read64_self memory address
 
 theorem initial :
     ResidentMemoryRel MemoryState.initial (Wasm.Mem.empty 1) := by
@@ -555,11 +522,19 @@ theorem readUInt32_eq_read32
     related.readByte_eq h2, related.readByte_eq h3]
   simp only [bind, Except.bind, pure, Except.pure]
   congr 1
-  unfold Wasm.Mem.read32
-  rw [related.address_roundtrip inBounds]
-  simp only [related.byte_eq address h0, related.byte_eq (address + 1) h1,
-    related.byte_eq (address + 2) h2, related.byte_eq (address + 3) h3]
-  bv_decide
+  apply UInt32.toNat_inj.mp
+  rw [← UInt32.toNat_toBitVec (memory.read32 _), read32_bits,
+    related.address_roundtrip inBounds]
+  simp only [BitVec.toNat_append_eq_mul_add, UInt8.toNat_toBitVec,
+    related.byte_eq address h0, related.byte_eq (address + 1) h1,
+    related.byte_eq (address + 2) h2, related.byte_eq (address + 3) h3,
+    UInt32.toNat_add, UInt32.toNat_mul, UInt8.toNat_toUInt32,
+    UInt32.reduceToNat, Nat.reducePow]
+  have b0 := (heap.memory[address]'h0).toNat_lt
+  have b1 := (heap.memory[address + 1]'h1).toNat_lt
+  have b2 := (heap.memory[address + 2]'h2).toNat_lt
+  have b3 := (heap.memory[address + 3]'h3).toNat_lt
+  omega
 
 /-- A checked little-endian W6 doubleword read exposes the same exact `i64`
 lane to resident Wasm.  Keeping this transport at the byte relation boundary
@@ -578,14 +553,14 @@ theorem readUInt64_eq_read64
     related.readUInt32_eq_read32 highInBounds]
   simp only [bind, Except.bind, pure, Except.pure]
   congr 1
-  unfold Wasm.Mem.read64 Wasm.Mem.read32
-  rw [related.address_roundtrip inBounds,
+  rw [← LinearMemory.assembleUInt64Words]
+  apply UInt64.toBitVec_inj.mp
+  simp only [UInt64.toBitVec_or, UInt64.toBitVec_shiftLeft, UInt32.toBitVec_toUInt64,
+    UInt64.toBitVec_ofNat, BitVec.shiftLeft_eq', BitVec.toNat_umod,
+    BitVec.reduceToNat, Nat.reduceMod]
+  rw [← BitVec.setWidth_append_eq_shiftLeft_setWidth_or, BitVec.setWidth_eq,
+    read64_bits, read32_bits, read32_bits, related.address_roundtrip inBounds,
     related.address_roundtrip highInBounds]
-  have offset5 : address + 4 + 1 = address + 5 := by omega
-  have offset6 : address + 4 + 2 = address + 6 := by omega
-  have offset7 : address + 4 + 3 = address + 7 := by omega
-  rw [offset5, offset6, offset7]
-  bv_decide
 
 /-- A successful W6 mathematical-word read exposes the same exact i32 lane
 to resident Wasm.  This packages the checked `Word32` reconstruction so
@@ -644,23 +619,19 @@ theorem writeUInt32
   have at0 : result[address] = (value &&& 0xff).toUInt8 := by
     simp [LinearMemory.readByte, h0] at byte0
     rw [byte0]
-    simp [LinearMemory.byte32]
-    bv_decide
+    simp [LinearMemory.byte32, and_byteMask]
   have at1 : result[address + 1] = ((value >>> 8) &&& 0xff).toUInt8 := by
     simp [LinearMemory.readByte, h1] at byte1
     rw [byte1]
-    simp [LinearMemory.byte32]
-    bv_decide
+    simp [LinearMemory.byte32, and_byteMask]
   have at2 : result[address + 2] = ((value >>> 16) &&& 0xff).toUInt8 := by
     simp [LinearMemory.readByte, h2] at byte2
     rw [byte2]
-    simp [LinearMemory.byte32]
-    bv_decide
+    simp [LinearMemory.byte32, and_byteMask]
   have at3 : result[address + 3] = ((value >>> 24) &&& 0xff).toUInt8 := by
     simp [LinearMemory.readByte, h3] at byte3
     rw [byte3]
-    simp [LinearMemory.byte32]
-    bv_decide
+    simp [LinearMemory.byte32, and_byteMask]
   constructor
   · simpa [Wasm.Mem.write32, actualSize] using related.size_eq
   · simpa [actualSize] using related.size_le
@@ -688,6 +659,30 @@ theorem writeUInt32
     rw [unchanged]
     exact related.byte_eq other originalInBounds
 
+/-- A doubleword store agrees with consecutive stores of its low and high
+words when the two Wasm addresses are physically adjacent. -/
+theorem write64_eq_write32_pair
+    (memory : Wasm.Mem) (address highAddress : UInt32) (value : UInt64)
+    (adjacent : highAddress.toNat = address.toNat + 4) :
+    memory.write64 address value =
+      (memory.write32 address value.toUInt32).write32 highAddress
+        (value >>> (32 : UInt64)).toUInt32 := by
+  cases memory
+  simp only [Wasm.Mem.write32, Wasm.Mem.write64, adjacent, Nat.add_assoc, Nat.reduceAdd,
+    Wasm.Mem.mk.injEq, true_and]
+  funext other
+  repeat' (
+    split
+    all_goals
+      try subst other
+      try simp (disch := omega) only [ite_eq_right])
+  all_goals
+    apply UInt8.toBitVec_inj.mp
+    simp (disch := decide) only [maskedByte32, shiftedByte32, maskedByte64, shiftedByte64,
+      UInt32.reduceToNat, UInt64.reduceToNat, Nat.reduceMod,
+      UInt64.toBitVec_toUInt32, BitVec.setWidth_eq_extractLsb' (by decide : 32 ≤ 64),
+      BitVec.extractLsb'_extractLsb'_of_le, Nat.reduceAdd]
+
 /-- One checked W6 64-bit write and one resident `i64.store` preserve the
 common memory relation.  The proof factors through the already-verified pair
 of adjacent 32-bit stores and then identifies that pair with Talos's canonical
@@ -713,48 +708,8 @@ theorem writeUInt64
   have highAddressRoundtrip : (UInt32.ofNat (address + 4)).toNat = address + 4 :=
     related.address_roundtrip (address := address + 4) (bytes := 3)
       highInBounds
-  have physicalEq :
-      (memory.write32 (UInt32.ofNat address) value.toUInt32).write32
-          (UInt32.ofNat (address + 4))
-          (value >>> (32 : UInt64)).toUInt32 =
-        memory.write64 (UInt32.ofNat address) value := by
-    cases memory
-    simp only [Wasm.Mem.write32, Wasm.Mem.write64, addressRoundtrip,
-      highAddressRoundtrip]
-    congr 1
-    funext other
-    by_cases eq0 : other = address
-    · subst other
-      simp (config := { maxSteps := 4000000 }) [Nat.add_assoc]
-    by_cases eq1 : other = address + 1
-    · subst other
-      simp (config := { maxSteps := 4000000 }) [Nat.add_assoc]
-      bv_decide
-    by_cases eq2 : other = address + 2
-    · subst other
-      simp (config := { maxSteps := 4000000 }) [Nat.add_assoc]
-      bv_decide
-    by_cases eq3 : other = address + 3
-    · subst other
-      simp (config := { maxSteps := 4000000 }) [Nat.add_assoc]
-      bv_decide
-    by_cases eq4 : other = address + 4
-    · subst other
-      simp (config := { maxSteps := 4000000 })
-    by_cases eq5 : other = address + 5
-    · subst other
-      simp (config := { maxSteps := 4000000 }) [Nat.add_assoc]
-      bv_decide
-    by_cases eq6 : other = address + 6
-    · subst other
-      simp (config := { maxSteps := 4000000 }) [Nat.add_assoc]
-      bv_decide
-    by_cases eq7 : other = address + 7
-    · subst other
-      simp (config := { maxSteps := 4000000 }) [Nat.add_assoc]
-      bv_decide
-    simp [Nat.add_assoc, eq0, eq1, eq2, eq3, eq4, eq5, eq6, eq7]
-  rw [physicalEq] at highRelated
+  rw [write64_eq_write32_pair memory _ (UInt32.ofNat (address + 4)) value
+    (by rw [addressRoundtrip, highAddressRoundtrip])]
   exact highRelated
 
 end ResidentMemoryRel

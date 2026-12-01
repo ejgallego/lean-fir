@@ -364,37 +364,37 @@ theorem instructions_trustedSetBangEntryProgram
         Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.params[1]!.1 =
         some 1 := by
-    native_decide
+    rfl
   have inputAddressFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.locals[2]!.1 =
         some 6 := by
-    native_decide
+    rfl
   have sizeFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.locals[1]!.1 =
         some 5 := by
-    native_decide
+    rfl
   have indexFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.params[2]!.1 =
         some 2 := by
-    native_decide
+    rfl
   have decodedFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.locals[6]!.1 =
         some 10 := by
-    native_decide
+    rfl
   have valueFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction.params[3]!.1 =
         some 3 := by
-    native_decide
+    rfl
   have outAdapted (labels : FirTalos.LabelContext) :
       FirTalos.instructions sourceModule
         Fir.Wasm.Emit.ResidentArray.trustedSetBangFunction labels
@@ -874,27 +874,27 @@ theorem instructions_trustedUsetEntryProgram
       (Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.params[1]!.1 = some 1 := by
-    native_decide
+    rfl
   have inputAddressFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.locals[2]!.1 = some 7 := by
-    native_decide
+    rfl
   have sizeFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.locals[1]!.1 = some 6 := by
-    native_decide
+    rfl
   have indexFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.params[2]!.1 = some 2 := by
-    native_decide
+    rfl
   have decodedFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.locals[6]!.1 = some 11 := by
-    native_decide
+    rfl
   rw [trustedUsetFunction_entrySourceShape]
   set_option maxRecDepth 100000 in
     simp [trustedUsetEntrySourceProgram, trustedInputAddressSourceProgram,
@@ -916,27 +916,27 @@ theorem instructions_trustedSetEntryProgram
       (Fir.Wasm.Emit.ResidentArray.trustedSetFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedSetFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedSetFunction.params[1]!.1 = some 1 := by
-    native_decide
+    rfl
   have inputAddressFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentArray.trustedSetFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedSetFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedSetFunction.locals[2]!.1 = some 7 := by
-    native_decide
+    rfl
   have sizeFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentArray.trustedSetFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedSetFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedSetFunction.locals[1]!.1 = some 6 := by
-    native_decide
+    rfl
   have indexFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentArray.trustedSetFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedSetFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedSetFunction.params[2]!.1 = some 2 := by
-    native_decide
+    rfl
   have decodedFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentArray.trustedSetFunction.params.toList ++
         Fir.Wasm.Emit.ResidentArray.trustedSetFunction.locals.toList)
       Fir.Wasm.Emit.ResidentArray.trustedSetFunction.locals[6]!.1 = some 11 := by
-    native_decide
+    rfl
   rw [trustedSetFunction_entrySourceShape]
   set_option maxRecDepth 100000 in
     simp [trustedSetEntrySourceProgram, trustedInputAddressSourceProgram,
@@ -1031,7 +1031,7 @@ theorem wp_elementAddressProgram
           (UInt32.ofNat headerBytes + array) =
         elementAddressWord array index := by
     unfold elementAddressWord
-    bv_decide
+    ac_rfl
   rw [addressEq]
   simp only [Wasm.wp_localSet_cons, finalSet]
   exact continued
@@ -1729,7 +1729,7 @@ theorem instructions_exclusiveReplacementSourceProgram
       writeReplacementProgram, FirTalos.instructions,
       FirTalos.instruction, cursorFound, valueFound, arrayFound, Bind.bind,
       Except.bind, pure, Except.pure]
-    native_decide
+    rfl
   rw [exclusiveReplacementSourceProgram]
   simp only [List.append_assoc]
   rw [FirTalos.Correctness.instructions_append, addressAdapted,
@@ -2276,15 +2276,8 @@ theorem adapted_trustedUset_body_containsNonexclusive
         trustedNonexclusivePrefixProgram 1 8
           (exclusiveReplacementProgram 1 11 13 3 18 decrementIndex) ++
         targetSuffix := by
-  apply adapted_body_contains_trustedNonexclusive adapted
-    trustedUsetFunction_nonexclusiveSourceShape
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · exact decrementFound
+  exact adapted_body_contains_trustedNonexclusive adapted
+    trustedUsetFunction_nonexclusiveSourceShape rfl rfl rfl rfl rfl rfl decrementFound
 
 /-- The installed trusted `set` body contains the same nonexclusive boundary
 after its Nat decoder. -/
@@ -2301,15 +2294,8 @@ theorem adapted_trustedSet_body_containsNonexclusive
         trustedNonexclusivePrefixProgram 1 8
           (exclusiveReplacementProgram 1 11 13 3 18 decrementIndex) ++
         targetSuffix := by
-  apply adapted_body_contains_trustedNonexclusive adapted
-    trustedSetFunction_nonexclusiveSourceShape
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · exact decrementFound
+  exact adapted_body_contains_trustedNonexclusive adapted
+    trustedSetFunction_nonexclusiveSourceShape rfl rfl rfl rfl rfl rfl decrementFound
 
 /-- The installed four-parameter trusted `set!` body contains the same
 boundary at its shifted production local indices. -/
@@ -2326,15 +2312,8 @@ theorem adapted_trustedSetBang_body_containsNonexclusive
         trustedNonexclusivePrefixProgram 1 7
           (exclusiveReplacementProgram 1 10 12 3 17 decrementIndex) ++
         targetSuffix := by
-  apply adapted_body_contains_trustedNonexclusive adapted
-    trustedSetBangFunction_nonexclusiveSourceShape
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · exact decrementFound
+  exact adapted_body_contains_trustedNonexclusive adapted
+    trustedSetBangFunction_nonexclusiveSourceShape rfl rfl rfl rfl rfl rfl decrementFound
 
 /-- The adapted production trusted `Array.uset` helper contains the one common
 exclusive proof program at the exact numeric frame indices selected by Talos. -/
@@ -2351,14 +2330,8 @@ theorem adapted_trustedUset_body_containsExclusive
         trustedExclusivePrefixProgram 1
           (exclusiveReplacementProgram 1 11 13 3 18 decrementIndex) ++
         targetSuffix := by
-  apply adapted_body_contains_trustedExclusive adapted
-    trustedUsetFunction_exclusiveSourceShape
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · exact decrementFound
+  exact adapted_body_contains_trustedExclusive adapted
+    trustedUsetFunction_exclusiveSourceShape rfl rfl rfl rfl rfl decrementFound
 
 /-- The adapted production trusted `Array.set` helper reuses exactly the same
 installed exclusive proof program as `Array.uset`. -/
@@ -2375,14 +2348,8 @@ theorem adapted_trustedSet_body_containsExclusive
         trustedExclusivePrefixProgram 1
           (exclusiveReplacementProgram 1 11 13 3 18 decrementIndex) ++
         targetSuffix := by
-  apply adapted_body_contains_trustedExclusive adapted
-    trustedSetFunction_exclusiveSourceShape
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · exact decrementFound
+  exact adapted_body_contains_trustedExclusive adapted
+    trustedSetFunction_exclusiveSourceShape rfl rfl rfl rfl rfl decrementFound
 
 /-- The adapted production trusted `Array.set!` helper has one fewer erased
 parameter, so only its decoded-index, cursor, and old-element numeric slots
@@ -2400,14 +2367,8 @@ theorem adapted_trustedSetBang_body_containsExclusive
         trustedExclusivePrefixProgram 1
           (exclusiveReplacementProgram 1 10 12 3 17 decrementIndex) ++
         targetSuffix := by
-  apply adapted_body_contains_trustedExclusive adapted
-    trustedSetBangFunction_exclusiveSourceShape
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · native_decide
-  · exact decrementFound
+  exact adapted_body_contains_trustedExclusive adapted
+    trustedSetBangFunction_exclusiveSourceShape rfl rfl rfl rfl rfl decrementFound
 
 /-- Function-local exclusive branches end by returning the Array address.
 Keeping that fact in the postcondition rules out structured fallthrough and

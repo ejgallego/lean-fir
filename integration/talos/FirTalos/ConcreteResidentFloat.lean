@@ -359,7 +359,7 @@ theorem instructions_float32BoxFunction
         .ok (float32BoxProgram allocatorIndex) := by
   apply instructions_float32BoxSourceProgram float32BoxFunction_shape
     allocatorFound
-  all_goals native_decide
+  all_goals rfl
 
 theorem instructions_floatBoxFunction
     {sourceModule : Fir.Wasm.Module} {allocatorIndex : Nat}
@@ -371,7 +371,7 @@ theorem instructions_floatBoxFunction
       Fir.Wasm.Emit.ResidentFloat.boxFunction.body =
         .ok (floatBoxProgram allocatorIndex) := by
   apply instructions_floatBoxSourceProgram floatBoxFunction_shape allocatorFound
-  all_goals native_decide
+  all_goals rfl
 
 theorem instructions_float32UnboxFunction
     {sourceModule : Fir.Wasm.Module} :
@@ -383,7 +383,7 @@ theorem instructions_float32UnboxFunction
       (Fir.Wasm.Emit.ResidentFloat.float32UnboxFunction.params.toList ++
         Fir.Wasm.Emit.ResidentFloat.float32UnboxFunction.locals.toList)
       Fir.Wasm.Emit.ResidentFloat.float32UnboxFunction.params[0]!.1 =
-        some 0 := by native_decide
+        some 0 := by rfl
   rw [float32UnboxFunction_shape]
   set_option maxRecDepth 100000 in
     simp [float32UnboxSourceProgram, unboxPrefixSource,
@@ -404,7 +404,7 @@ theorem instructions_floatUnboxFunction
       (Fir.Wasm.Emit.ResidentFloat.unboxFunction.params.toList ++
         Fir.Wasm.Emit.ResidentFloat.unboxFunction.locals.toList)
       Fir.Wasm.Emit.ResidentFloat.unboxFunction.params[0]!.1 = some 0 := by
-    native_decide
+    rfl
   rw [floatUnboxFunction_shape]
   set_option maxRecDepth 100000 in
     simp [floatUnboxSourceProgram, unboxPrefixSource,
@@ -702,7 +702,10 @@ theorem write32Store_eq_self_of_read32
   cases store
   simp_all
 
-set_option linter.unusedSimpArgs false in
+private theorem toUInt64_highWord_eq_zero (value : UInt32) :
+    (value.toUInt64 >>> (32 : UInt64)).toUInt32 = 0 := by
+  simpa using LinearMemory.assembledUInt64_shiftRight_toUInt32 value 0
+
 /-- On a zero high word, storing a zero-extended 32-bit payload as eight bytes
 is exactly the same physical update as storing its low four bytes. -/
 theorem write64_toUInt64_eq_write32_of_high_zero
@@ -715,56 +718,12 @@ theorem write64_toUInt64_eq_write32_of_high_zero
     rw [show address + u32 4 = UInt32.ofNat (address.toNat + 4) by
       simp [u32, UInt32.ofNat_add]]
     exact UInt32.toNat_ofNat_of_lt' fits
-  unfold Wasm.Mem.read32 at highZero
-  simp only [highAddressToNat] at highZero
-  have offset5 : address.toNat + 4 + 1 = address.toNat + 5 := by omega
-  have offset6 : address.toNat + 4 + 2 = address.toNat + 6 := by omega
-  have offset7 : address.toNat + 4 + 3 = address.toNat + 7 := by omega
-  rw [offset5, offset6, offset7] at highZero
-  have h4 : memory.bytes (address.toNat + 4) = 0 := by bv_decide
-  have h5 : memory.bytes (address.toNat + 5) = 0 := by bv_decide
-  have h6 : memory.bytes (address.toNat + 6) = 0 := by bv_decide
-  have h7 : memory.bytes (address.toNat + 7) = 0 := by bv_decide
-  cases memory
-  dsimp only at h4 h5 h6 h7
-  simp only [Wasm.Mem.write64, Wasm.Mem.write32]
-  congr 1
-  funext other
-  by_cases selected0 : other = address.toNat
-  · subst other
-    simp
-  by_cases selected1 : other = address.toNat + 1
-  · subst other
-    simp [selected0]
-    bv_decide
-  by_cases selected2 : other = address.toNat + 2
-  · subst other
-    simp [selected0, selected1]
-    bv_decide
-  by_cases selected3 : other = address.toNat + 3
-  · subst other
-    simp [selected0, selected1, selected2]
-    bv_decide
-  by_cases selected4 : other = address.toNat + 4
-  · subst other
-    simp [selected0, selected1, selected2, selected3, h4]
-    bv_decide
-  by_cases selected5 : other = address.toNat + 5
-  · subst other
-    simp [selected0, selected1, selected2, selected3, selected4, h5]
-    bv_decide
-  by_cases selected6 : other = address.toNat + 6
-  · subst other
-    simp [selected0, selected1, selected2, selected3, selected4, selected5,
-      h6]
-    bv_decide
-  by_cases selected7 : other = address.toNat + 7
-  · subst other
-    simp [selected0, selected1, selected2, selected3, selected4, selected5,
-      selected6, h7]
-    bv_decide
-  simp [selected0, selected1, selected2, selected3, selected4, selected5,
-    selected6, selected7]
+  have highRead : (memory.write32 address value).read32 (address + u32 4) = 0 :=
+    (ResidentMemoryRel.read32_write32_disjoint memory address (address + u32 4) value
+      (Or.inl (by omega))).trans highZero
+  rw [ResidentMemoryRel.write64_eq_write32_pair memory address (address + u32 4)
+      value.toUInt64 highAddressToNat, UInt32.toUInt32_toUInt64, toUInt64_highWord_eq_zero,
+    ← highRead, ResidentMemoryRel.write32_read32_self]
 
 /-- Width-parametric canonical common-header words for heap scalar boxes. -/
 def boxHeaderWords (marker payloadBytes : UInt32) : List UInt32 := [
@@ -1564,9 +1523,7 @@ theorem Float32BoxAdmission.highPadding
     {state : MemoryState} {address : Word32} {bits : UInt32}
     (admitted : Float32BoxAdmission state address bits) :
     state.memory.readUInt32 (address.value + headerBytes + 4) = .ok 0 := by
-  have highZero : (bits.toUInt64 >>> (32 : UInt64)).toUInt32 = 0 := by
-    bv_decide
-  simpa [BoxedScalar.payload, highZero] using admitted.payloadHigh
+  simpa [BoxedScalar.payload, toUInt64_highWord_eq_zero] using admitted.payloadHigh
 
 theorem FloatBoxAdmission.bits
     {state : MemoryState} {address : Word32} {bits : UInt64}
@@ -2194,11 +2151,9 @@ theorem wp_float32UnboxProgram
   have physical := admitted.physical related
   have payloadHigh : ((.float32 bits : BoxedScalar).payload >>>
       (32 : UInt64)).toUInt32 = 0 := by
-    change (bits.toUInt64 >>> (32 : UInt64)).toUInt32 = 0
-    bv_decide
+    exact toUInt64_highWord_eq_zero bits
   have payloadLow : (.float32 bits : BoxedScalar).payload.toUInt32 = bits := by
-    change bits.toUInt64.toUInt32 = bits
-    bv_decide
+    exact UInt32.toUInt32_toUInt64 bits
   unfold float32UnboxProgram
   apply wp_unboxPrefixProgram_of_admission physical
   · intro _
