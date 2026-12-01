@@ -68,14 +68,20 @@ private def childLocations (heap : Heap) (location : Location) : List Location :
   | some cell => cell.object.ownedValues.toList.filterMap heapLocation?
   | none => []
 
-private partial def closeReachable (heap : Heap) :
+private partial def closeReachableLoop (heap : Heap) :
     List Location → List Location → List Location
   | [], seen => seen
   | location :: pending, seen =>
       if seen.contains location then
-        closeReachable heap pending seen
+        closeReachableLoop heap pending seen
       else
-        closeReachable heap (childLocations heap location ++ pending) (location :: seen)
+        closeReachableLoop heap (childLocations heap location ++ pending) (location :: seen)
+
+-- Expose the empty worklist case to kernel reduction.
+@[inline] private def closeReachable (heap : Heap) :
+    List Location → List Location → List Location
+  | [], seen => seen
+  | pending@(_ :: _), seen => closeReachableLoop heap pending seen
 
 /-- Heap locations transitively reachable from observable object roots. -/
 def reachableLocations (heap : Heap) (roots : List Value) : List Location :=
@@ -239,16 +245,7 @@ theorem compareObservations_returned_empty_tagged_42 :
         (.returned (.object (.tagged (UInt64.ofNat 42))) {}) =
       .related
         ({ outcome := .returned (.object (.tagged (UInt64.ofNat 42))), heap := [], world := 0, trace := #[] } : Observation)
-        (.returned (.object (.tagged (UInt64.ofNat 42))) {}) := by
-  unfold compareObservations
-  simp only [TargetObservation.toSource?]
-  have noDifferences :
-      observationDifferences
-          ({ outcome := .returned (.object (.tagged (UInt64.ofNat 42))), heap := [], world := 0, trace := #[] } : Observation)
-          ({ outcome := .returned (.object (.tagged (UInt64.ofNat 42))), heap := [], world := 0, trace := #[] } : Observation) = #[] := by
-    native_decide
-  rw [noDifferences]
-  rfl
+        (.returned (.object (.tagged (UInt64.ofNat 42))) {}) := rfl
 
 def sourceFuel : Nat := 1000
 def targetFuel : Nat := 1000

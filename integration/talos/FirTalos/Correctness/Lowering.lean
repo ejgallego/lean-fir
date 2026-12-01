@@ -28,43 +28,17 @@ def StepResultRelated (sourceRuntime : RuntimeState) (sourceValue : Value)
 
 @[simp] theorem checkedAbiKind_tagged :
     checkedAbiKind Lean.Compiler.LCNF.ImpureType.tagged = .ok .tagged := by
-  have taggedNotObject :
-      (Lean.Compiler.LCNF.ImpureType.tagged ==
-        Lean.Compiler.LCNF.ImpureType.object) = false := by
-    native_decide
-  have taggedSelf :
-      (Lean.Compiler.LCNF.ImpureType.tagged ==
-        Lean.Compiler.LCNF.ImpureType.tagged) = true := by
-    native_decide
-  simp [checkedAbiKind, Fir.Wasm.abiKind, Fir.Wasm.abiKind?,
-    taggedNotObject, taggedSelf]
+  simp [checkedAbiKind, Fir.Wasm.abiKind, abiKind?_tagged]
   rfl
 
 @[simp] theorem checkedAbiKind_object :
     checkedAbiKind Lean.Compiler.LCNF.ImpureType.object = .ok .object := by
-  have objectSelf :
-      (Lean.Compiler.LCNF.ImpureType.object ==
-        Lean.Compiler.LCNF.ImpureType.object) = true := by
-    native_decide
-  simp [checkedAbiKind, Fir.Wasm.abiKind, Fir.Wasm.abiKind?, objectSelf]
+  simp [checkedAbiKind, Fir.Wasm.abiKind, abiKind?_object]
   rfl
 
 @[simp] theorem checkedAbiKind_tobject :
     checkedAbiKind Lean.Compiler.LCNF.ImpureType.tobject = .ok .tobject := by
-  have tobjectNotObject :
-      (Lean.Compiler.LCNF.ImpureType.tobject ==
-        Lean.Compiler.LCNF.ImpureType.object) = false := by
-    native_decide
-  have tobjectNotTagged :
-      (Lean.Compiler.LCNF.ImpureType.tobject ==
-        Lean.Compiler.LCNF.ImpureType.tagged) = false := by
-    native_decide
-  have tobjectSelf :
-      (Lean.Compiler.LCNF.ImpureType.tobject ==
-        Lean.Compiler.LCNF.ImpureType.tobject) = true := by
-    native_decide
-  simp [checkedAbiKind, Fir.Wasm.abiKind, Fir.Wasm.abiKind?, tobjectNotObject,
-    tobjectNotTagged, tobjectSelf]
+  simp [checkedAbiKind, Fir.Wasm.abiKind, abiKind?_tobject]
   rfl
 
 /-- A checked natural-literal declaration exposes its exact symbolic host call. -/

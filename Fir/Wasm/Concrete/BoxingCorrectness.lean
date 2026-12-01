@@ -473,21 +473,13 @@ kinds retain the historical payload-size split. -/
     boxUsesTaggedRepresentation scalar.kind.semanticType scalar.payload =
       (scalar.kind.allowsTaggedRepresentation &&
         decide (scalar.payload.toNat ≤ maxTaggedPayload)) := by
-  have guardEq :
-      Bool.not (scalar.kind.semanticType == Lean.Compiler.LCNF.ImpureType.float32 ||
-          scalar.kind.semanticType == Lean.Compiler.LCNF.ImpureType.float ||
-          scalar.kind.semanticType == Lean.Compiler.LCNF.ImpureType.uint64 ||
-          scalar.kind.semanticType == Lean.Compiler.LCNF.ImpureType.usize) =
-        scalar.kind.allowsTaggedRepresentation := by
-    cases scalar <;>
-      simp only [BoxedScalar.kind, BoxedScalarKind.semanticType,
-        BoxedScalarKind.allowsTaggedRepresentation]
-    all_goals
-      rename_i value
-      clear value
-      native_decide
-  unfold boxUsesTaggedRepresentation
-  rw [guardEq]
+  cases scalar <;>
+    simp only [BoxedScalar.kind, BoxedScalarKind.semanticType,
+      BoxedScalarKind.allowsTaggedRepresentation, boxUsesTaggedRepresentation_uint8,
+      boxUsesTaggedRepresentation_uint16, boxUsesTaggedRepresentation_uint32,
+      boxUsesTaggedRepresentation_uint64, boxUsesTaggedRepresentation_usize,
+      boxUsesTaggedRepresentation_float32, boxUsesTaggedRepresentation_float,
+      Bool.true_and, Bool.false_and]
 
 /-- Concrete integer boxing sees the shared semantic operation through the
 same scalar-kind and payload-size split used by `boxScalar`. -/
@@ -691,19 +683,9 @@ theorem scalarFromType_boxedScalarKind (kind : BoxedScalarKind) (payload : UInt6
     scalarFromType kind.semanticType payload =
       .ok (BoxedScalar.ofPayload kind payload).semanticValue := by
   cases kind with
-  | uint8 =>
-      unfold scalarFromType
-      rw [if_pos (by native_decide)]
-      rfl
-  | uint16 =>
-      unfold scalarFromType
-      rw [if_neg (by native_decide), if_pos (by native_decide)]
-      rfl
-  | uint32 =>
-      unfold scalarFromType
-      rw [if_neg (by native_decide), if_neg (by native_decide),
-        if_pos (by native_decide)]
-      rfl
+  | uint8 => exact scalarFromType_uint8 payload
+  | uint16 => exact scalarFromType_uint16 payload
+  | uint32 => exact scalarFromType_uint32 payload
   | uint64 | usize | float32 | float =>
       simp [BoxedScalarKind.allowsTaggedRepresentation] at allowed
 
@@ -912,40 +894,10 @@ theorem BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok
     kind.allowsTaggedRepresentation = true := by
   cases kind with
   | uint8 | uint16 | uint32 => rfl
-  | uint64 =>
-      have typeEq :
-          (BoxedScalarKind.uint64.semanticType ==
-              Lean.Compiler.LCNF.ImpureType.uint64 ||
-            BoxedScalarKind.uint64.semanticType ==
-              Lean.Compiler.LCNF.ImpureType.usize) = true := by
-        native_decide
-      unfold Fir.LeanIR.Impure.unbox at unboxed
-      simp only at unboxed
-      rw [if_pos typeEq] at unboxed
-      contradiction
-  | usize =>
-      have typeEq :
-          (BoxedScalarKind.usize.semanticType ==
-              Lean.Compiler.LCNF.ImpureType.uint64 ||
-            BoxedScalarKind.usize.semanticType ==
-              Lean.Compiler.LCNF.ImpureType.usize) = true := by
-        native_decide
-      unfold Fir.LeanIR.Impure.unbox at unboxed
-      simp only at unboxed
-      rw [if_pos typeEq] at unboxed
-      contradiction
-  | float32 | float =>
-      unfold Fir.LeanIR.Impure.unbox at unboxed
-      simp only at unboxed
-      split at unboxed
-      · contradiction
-      · rename_i notHeapOnly
-        simp only [Bool.or_eq_true, not_or] at notHeapOnly
-        unfold scalarFromType at unboxed
-        rw [ite_eq_right (by native_decide), ite_eq_right (by native_decide),
-          ite_eq_right (by native_decide), ite_eq_right notHeapOnly.1,
-          ite_eq_right notHeapOnly.2] at unboxed
-        contradiction
+  | uint64 | usize | float32 | float =>
+      simp only [BoxedScalarKind.semanticType, unbox_tagged_uint64,
+        unbox_tagged_usize, unbox_tagged_float32, unbox_tagged_float,
+        reduceCtorEq] at unboxed
 
 /-- Direct immediates and persistent promoted naturals decode identically at
 the typed scalar boundary. -/
@@ -965,17 +917,12 @@ theorem LiveHeapRel.readBoxedScalar_tagged_refines
   have semantic : Fir.LeanIR.Impure.unbox runtime kind.semanticType
       (.object (.tagged payload)) =
         .ok (BoxedScalar.ofPayload kind payload).semanticValue := by
-    have typeNotHeapOnly :
-        (kind.semanticType == Lean.Compiler.LCNF.ImpureType.uint64 ||
-          kind.semanticType == Lean.Compiler.LCNF.ImpureType.usize) = false := by
-      cases kind <;>
-        simp_all [BoxedScalarKind.allowsTaggedRepresentation,
-          BoxedScalarKind.semanticType] <;>
-        native_decide
-    unfold Fir.LeanIR.Impure.unbox
-    simp only
-    rw [typeNotHeapOnly]
-    exact scalarFromType_boxedScalarKind kind payload allowed
+    cases kind with
+    | uint8 => exact unbox_tagged_uint8 runtime payload
+    | uint16 => exact unbox_tagged_uint16 runtime payload
+    | uint32 => exact unbox_tagged_uint32 runtime payload
+    | uint64 | usize | float32 | float =>
+        simp [BoxedScalarKind.allowsTaggedRepresentation] at allowed
   have valueRelated := BoxedScalar.valueRel witness
     (BoxedScalar.ofPayload kind payload)
   simp only [BoxedScalar.kind_ofPayload] at valueRelated
