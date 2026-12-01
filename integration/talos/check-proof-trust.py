@@ -73,7 +73,8 @@ def audit_compiled(root: Path) -> int:
     )
     toolchain = (project / "lean-toolchain").read_text(encoding="utf-8").strip()
     profile = {"leanprover/lean4:v4.34.1": "lean-4.34.1",
-               "leanprover/lean4:v4.35.0": "lean-4.35.0"}.get(toolchain)
+               "leanprover/lean4:v4.35.0": "lean-4.35.0",
+               "leanprover/lean4:v4.37.0-rc1": "lean-4.37.0-rc1"}.get(toolchain)
     if profile is None:
         raise RuntimeError(f"unreviewed Talos toolchain: {toolchain!r}")
     subprocess.run(

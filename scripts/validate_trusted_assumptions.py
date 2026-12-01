@@ -34,6 +34,10 @@ AUDIT_PROFILES = {
         pin="leanprover/lean4:v4.35.0", version="4.35.0",
         githash="eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
     ),
+    "lean-4.37.0-rc1": AuditProfile(
+        pin="leanprover/lean4:v4.37.0-rc1", version="4.37.0-rc1",
+        githash="0b77e12952ad39077d80d8bd6b66d601f225c321",
+    ),
 }
 EXPECTED_SOURCE_SHA256 = {
     Path("Lean/Compiler/LCNF/AlphaEqv.lean"):
@@ -211,6 +215,11 @@ def main(argv: list[str] | None = None) -> int:
         # Only Basic adds Runtime import and CtorInfo.checkValid in this release.
         source_hashes[Path("Lean/Compiler/LCNF/Basic.lean")] = (
             "833cb3c38140ece99ee25149529e568839379193064f5a210f5fb5ffba08df59"
+        )
+    elif options.profile == "lean-4.37.0-rc1":
+        # Basic adds literal reference classification and adjusts field limits.
+        source_hashes[Path("Lean/Compiler/LCNF/Basic.lean")] = (
+            "180e5650f7c33d713f34c463fbcabdf58152816c447f4f95979876ccc5cf860b"
         )
     if lean is not None:
         errors.extend(audit_hashes(

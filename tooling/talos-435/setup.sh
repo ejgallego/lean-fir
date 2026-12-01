@@ -52,5 +52,5 @@ check_hash f140b3a3e32620c8bc6d581bd649aac11bafb6f210d48b070b43bfe9c93de6cd "$pr
 if [[ -d "$talos/.lake/packages/mathlib/.git" ]]; then
   check_revision "$mathlib_rev" "$talos/.lake/packages/mathlib" Mathlib
 fi
-check_toolchain leanprover/lean4:v4.35.0 "$project/lean-toolchain"
-echo "Experimental Talos/Lean 4.35.0 project ready: Talos $talos_rev, mathlib $mathlib_rev"
+check_toolchain leanprover/lean4:v4.37.0-rc1 "$project/lean-toolchain"
+echo "Experimental Talos/Lean 4.37.0-rc1 project ready: Talos $talos_rev, mathlib $mathlib_rev"
