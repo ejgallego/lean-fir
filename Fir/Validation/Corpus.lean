@@ -370,17 +370,18 @@ def optionBoolValue : Option Bool → Bool
 def someUInt64 (value : UInt64) : Option UInt64 :=
   some value
 
-/-- Force a scalar through a generic boxed-object call. The compiler-generated
-caller releases the temporary box with unchecked `dec[ref]` after the call. -/
+/-- Keep the generic argument live across the call by returning it.
+The caller releases its original reference after the call, then unboxes
+and releases the returned reference. -/
 @[noinline, nospecialize]
-def discardGeneric {α : Type} (_value : α) : Bool :=
-  false
+def passBoxedGeneric {α : Type} (value : α) : α :=
+  value
 
-def discardBoxedUInt64 (value : UInt64) : UInt64 :=
-  if discardGeneric value then 0 else value
+def roundTripBoxedUInt64 (value : UInt64) : UInt64 :=
+  passBoxedGeneric value
 
-def discardBoxedUSize (value : USize) : USize :=
-  if discardGeneric value then 0 else value
+def roundTripBoxedUSize (value : USize) : USize :=
+  passBoxedGeneric value
 
 def okFloat (value : Float) : Except String Float :=
   .ok value
@@ -1876,9 +1877,12 @@ def applyMixedClosureCaptureTwice
     (f : Nat → MixedClosureCapture) (first second : Nat) : Nat × Nat :=
   ((f first).argument, (f second).argument)
 
+/-- Keep the captured fields live at a call boundary without calling the closure.
+Even if presence is known, the returned container has to release its payload. -/
 @[noinline]
-def ignoreMixedClosureCapture (_f : Nat → MixedClosureCapture) : Nat :=
-  0
+def retainMixedClosureCapture
+    (f : Nat → MixedClosureCapture) : Option (Nat → MixedClosureCapture) :=
+  some f
 
 @[noinline]
 def applyMixedClosureCaptureThrice
@@ -1888,10 +1892,11 @@ def applyMixedClosureCaptureThrice
 def captureMixedClosureZero
     (natural : Nat) (text : String) (bytes : ByteArray) (usize : USize)
     (word : UInt32) (single : Float32) (double : Float) : Nat :=
-  ignoreMixedClosureCapture
-    (fun capturedArgument =>
+  match retainMixedClosureCapture (fun capturedArgument =>
       { natural, text, bytes, usize, word, single, double,
-        argument := capturedArgument })
+        argument := capturedArgument }) with
+  | none => 1
+  | some _ => 0
 
 def captureMixedClosure
     (natural : Nat) (text : String) (bytes : ByteArray) (usize : USize)
@@ -3727,7 +3732,8 @@ private def scalarEnumFormTrace : Array String :=
   #["fap", "lit", "fap", "cases", "lit", "return", "return", "inc", "return"]
 
 private def mixedClosureZeroFormTrace : Array String :=
-  #["box", "box", "box", "box", "pap", "fap", "lit", "return", "dec", "return"]
+  #["box", "box", "box", "box", "pap", "fap", "ctor", "return",
+    "dec", "lit", "return"]
 
 private def mixedClosureOnceFormTrace : Array String :=
   #["box", "box", "box", "box", "pap", "fap", "fvar",
@@ -3934,12 +3940,13 @@ private def externalCallFormTrace : Array String :=
 private def boxedOwnedScalarReleaseFormCounts : Array ExecutedFormCountRequirement :=
   #[{ form := "box", minimum := 1, maximum := some 1 },
     { form := "fap", minimum := 1, maximum := some 1 },
-    { form := "lit", minimum := 1, maximum := some 1 },
+    { form := "inc", minimum := 1, maximum := some 1 },
+    { form := "unbox", minimum := 1, maximum := some 1 },
     { form := "return", minimum := 2, maximum := some 2 },
-    { form := "dec", minimum := 1, maximum := some 1 }]
+    { form := "dec", minimum := 2, maximum := some 2 }]
 
 private def boxedOwnedScalarReleaseFormTrace : Array String :=
-  #["box", "fap", "lit", "return", "dec", "return"]
+  #["box", "fap", "inc", "return", "dec", "unbox", "dec", "return"]
 
 private def exactNatBinaryExternalCase
     (id : String) (entry : Lean.Name) (operation : Nat → Nat → Nat)
@@ -5420,62 +5427,62 @@ private def preConversionCases : Array Case := #[
     provenance := firProvenance
       "Construct Option.some with a heap-boxed maximal UInt64 payload" },
   { id := "generic-discard-boxed-uint64-small"
-    entry := ``Source.discardBoxedUInt64
-    dependencies := #[``Source.discardGeneric]
+    entry := ``Source.roundTripBoxedUInt64
+    dependencies := #[``Source.passBoxedGeneric]
     args := #[.bits 64 41]
     argSchemas := #[.bits 64]
     resultSchema := .bits 64
-    native := fun _ => .bits 64 (Source.discardBoxedUInt64 41)
+    native := fun _ => .bits 64 (Source.roundTripBoxedUInt64 41)
     tags := #["quick", "scalar", "generic", "boxed", "uint64", "heap", "ownership"]
-    requiredLcnfForms := #["box", "dec", "fap", "lit", "return"]
-    requiredExecutedLcnfForms := #["box", "dec", "fap", "lit", "return"]
+    requiredLcnfForms := #["box", "dec", "fap", "inc", "unbox", "return"]
+    requiredExecutedLcnfForms := #["box", "dec", "fap", "inc", "unbox", "return"]
     requiredExecutedLcnfFormCounts := boxedOwnedScalarReleaseFormCounts
     requiredExecutedLcnfFormTrace := some boxedOwnedScalarReleaseFormTrace
     provenance := firProvenance
-      "Release a compiler-generated small boxed UInt64 through an owned generic argument" },
+      "Round-trip a small boxed UInt64 through a generic call and release both references" },
   { id := "generic-discard-boxed-uint64-max"
-    entry := ``Source.discardBoxedUInt64
-    dependencies := #[``Source.discardGeneric]
+    entry := ``Source.roundTripBoxedUInt64
+    dependencies := #[``Source.passBoxedGeneric]
     args := #[.bits 64 0xffffffffffffffff]
     argSchemas := #[.bits 64]
     resultSchema := .bits 64
-    native := fun _ => .bits 64 (Source.discardBoxedUInt64 0xffffffffffffffff)
+    native := fun _ => .bits 64 (Source.roundTripBoxedUInt64 0xffffffffffffffff)
     tags := #["stress", "scalar", "generic", "boxed", "uint64", "heap", "ownership"]
-    requiredLcnfForms := #["box", "dec", "fap", "lit", "return"]
-    requiredExecutedLcnfForms := #["box", "dec", "fap", "lit", "return"]
+    requiredLcnfForms := #["box", "dec", "fap", "inc", "unbox", "return"]
+    requiredExecutedLcnfForms := #["box", "dec", "fap", "inc", "unbox", "return"]
     requiredExecutedLcnfFormCounts := boxedOwnedScalarReleaseFormCounts
     requiredExecutedLcnfFormTrace := some boxedOwnedScalarReleaseFormTrace
     provenance := firProvenance
-      "Release a compiler-generated maximal boxed UInt64 through an owned generic argument" },
+      "Round-trip a maximal boxed UInt64 through a generic call and release both references" },
   { id := "generic-discard-boxed-usize-small"
-    entry := ``Source.discardBoxedUSize
-    dependencies := #[``Source.discardGeneric]
+    entry := ``Source.roundTripBoxedUSize
+    dependencies := #[``Source.passBoxedGeneric]
     args := #[.usize 41]
     argSchemas := #[.usize]
     resultSchema := .usize
-    native := fun _ => .usize (UInt64.ofNat (Source.discardBoxedUSize 41).toNat)
+    native := fun _ => .usize (UInt64.ofNat (Source.roundTripBoxedUSize 41).toNat)
     tags := #["quick", "scalar", "generic", "boxed", "usize", "heap", "ownership"]
-    requiredLcnfForms := #["box", "dec", "fap", "lit", "return"]
-    requiredExecutedLcnfForms := #["box", "dec", "fap", "lit", "return"]
+    requiredLcnfForms := #["box", "dec", "fap", "inc", "unbox", "return"]
+    requiredExecutedLcnfForms := #["box", "dec", "fap", "inc", "unbox", "return"]
     requiredExecutedLcnfFormCounts := boxedOwnedScalarReleaseFormCounts
     requiredExecutedLcnfFormTrace := some boxedOwnedScalarReleaseFormTrace
     provenance := firProvenance
-      "Release a compiler-generated small boxed USize through an owned generic argument" },
+      "Round-trip a small boxed USize through a generic call and release both references" },
   { id := "generic-discard-boxed-usize-max"
-    entry := ``Source.discardBoxedUSize
-    dependencies := #[``Source.discardGeneric]
+    entry := ``Source.roundTripBoxedUSize
+    dependencies := #[``Source.passBoxedGeneric]
     args := #[.usize (UInt64.ofNat Source.maxUSize.toNat)]
     argSchemas := #[.usize]
     resultSchema := .usize
     native := fun _ =>
-      .usize (UInt64.ofNat (Source.discardBoxedUSize Source.maxUSize).toNat)
+      .usize (UInt64.ofNat (Source.roundTripBoxedUSize Source.maxUSize).toNat)
     tags := #["stress", "scalar", "generic", "boxed", "usize", "heap", "ownership"]
-    requiredLcnfForms := #["box", "dec", "fap", "lit", "return"]
-    requiredExecutedLcnfForms := #["box", "dec", "fap", "lit", "return"]
+    requiredLcnfForms := #["box", "dec", "fap", "inc", "unbox", "return"]
+    requiredExecutedLcnfForms := #["box", "dec", "fap", "inc", "unbox", "return"]
     requiredExecutedLcnfFormCounts := boxedOwnedScalarReleaseFormCounts
     requiredExecutedLcnfFormTrace := some boxedOwnedScalarReleaseFormTrace
     provenance := firProvenance
-      "Release a compiler-generated maximal boxed USize through an owned generic argument" },
+      "Round-trip a maximal boxed USize through a generic call and release both references" },
   { id := "generic-except-float-build"
     entry := ``Source.okFloat
     args := #[float64Datum genericContainerFloat]
@@ -8749,7 +8756,7 @@ private def postConversionCases : Array Case := #[
       "Pure list-valued adaptation retaining 17 captured values" },
   { id := "mixed-closure-capture-zero"
     entry := ``Source.captureMixedClosureZero
-    dependencies := #[``Source.ignoreMixedClosureCapture]
+    dependencies := #[``Source.retainMixedClosureCapture]
     args := mixedClosureBaseArgs
     argSchemas := mixedClosureBaseArgSchemas
     resultSchema := .nat
@@ -8764,7 +8771,8 @@ private def postConversionCases : Array Case := #[
     requiredLcnfForms :=
       #["box", "pap", "fap", "dec", "return", "unbox", "ctor", "uset", "sset",
         "lit"]
-    requiredExecutedLcnfForms := #["box", "pap", "fap", "dec", "return", "lit"]
+    requiredExecutedLcnfForms :=
+      #["box", "pap", "fap", "dec", "return", "lit", "ctor"]
     requiredExecutedLcnfFormCounts :=
       #[{ form := "box", minimum := 4, maximum := some 4 },
         { form := "pap", minimum := 1, maximum := some 1 },
@@ -8773,14 +8781,14 @@ private def postConversionCases : Array Case := #[
         { form := "return", minimum := 2, maximum := some 2 },
         { form := "dec", minimum := 1, maximum := some 1 },
         { form := "unbox", minimum := 0, maximum := some 0 },
-        { form := "ctor", minimum := 0, maximum := some 0 },
+        { form := "ctor", minimum := 1, maximum := some 1 },
         { form := "uset", minimum := 0, maximum := some 0 },
         { form := "sset", minimum := 0, maximum := some 0 }]
     requiredExecutedLcnfFormTrace := some mixedClosureZeroFormTrace
     requiredAdministrativeStepKinds :=
       #["admin:invoke-name", "admin:yield-bind", "admin:yield-done"]
     provenance := firProvenance
-      "Allocate and release one mixed-kind closure without invoking its body" },
+      "Retain a mixed-kind closure in an Option and recursively release it without invoking its body" },
   { id := "mixed-closure-capture-once"
     entry := ``Source.captureMixedClosure
     dependencies := #[``Source.applyMixedClosureCapture]
