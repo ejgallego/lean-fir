@@ -65,6 +65,8 @@ run_cmd do
   if source.externalNames.contains stale then
     throwError
       "cross-module Array.appendList specialization remained external: {stale}"
+  let some { value := .code _, .. } := source.program.findDecl? stale |
+    throwError "cross-module Array.appendList specialization lost its recaptured body: {stale}"
 
 run_cmd do
   let source ← liftCoreM <|

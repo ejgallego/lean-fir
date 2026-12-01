@@ -2,6 +2,7 @@ module
 
 public import Lean.Compiler.LCNF.Specialize
 public import Lean.EnvExtension
+import Lean.Compiler.IR.CompilerM
 import all Lean.Compiler.ClosedTermCache
 import all Lean.Compiler.LCNF.Specialize
 import all Lean.Compiler.NameDemangling
@@ -160,9 +161,11 @@ dependencies of this synthetic unit and can be discovered and compiled in a
 later unit. This is intentionally rooted in Lean's generated-name conventions,
 not in a textual suffix list.
 
-Candidate mappings come from the selected modules' `extraConstNames` reverse
-index and the two compiler caches. This preserves the indexed mainline path;
-it does not scan every imported constant mapping.
+Candidate mappings come from the selected modules' olean and IR declarations
+and the two compiler caches. RC1 builds the imported-extra trie from the IR
+part when available, so the olean's `extraConstNames` alone misses helpers
+such as `Array.appendList._redArg`. The per-module IR declaration rows supply
+the additional names without scanning the imported tries.
 
 The synthetic FIR unit cannot reuse an imported specialization or closed-term
 cache entry: unlike Lean's native linker, it has no object code containing the
@@ -194,9 +197,10 @@ def forgetGeneratedCompilerModuleMappings (env : Environment)
   let evict := moduleIndices.foldl (init := evict)
     fun names moduleIndex =>
       let moduleData := env.header.moduleData[moduleIndex]!
-      moduleData.extraConstNames.foldl
-        (fun names name => if isOwned name then names.insert name else names)
-        names
+      let addOwned := fun names name => if isOwned name then names.insert name else names
+      let names := moduleData.extraConstNames.foldl addOwned names
+      (Lean.IR.declMapExt.getModuleIREntries env moduleIndex).foldl
+        (fun names decl => addOwned names decl.name) names
   let evict := SMap.fold
     (fun names _ name => if isOwned name then names.insert name else names)
     evict (LCNF.Specialize.specCacheExt.getState env)

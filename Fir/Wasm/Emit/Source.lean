@@ -151,25 +151,21 @@ private def resetCompilerCaches (moduleIndices : Array ModuleIdx)
   Synthetic source compilation removes each imported root's module mapping so
   Lean cannot satisfy the fresh unit with a stale imported LCNF body. Lean's
   parametric attributes use that same mapping to find imported entries. In
-  particular, `InferBorrow` asks `isExport` after the reset and would otherwise
-  lose the exported-entry ownership convention.
-
-  Move the exact upstream export name into the synthetic unit's local
-  attribute state before invoking Lean's ordinary pipeline. Explicit `@&`
-  annotations remain authoritative inside `InferBorrow`; this only restores
-  the ABI fact that the cache reset made unreachable.
+  particular, `InferBorrow` needs the export name for entry ownership, and
+  `Specialize` needs the original argument list for an imported generic callee
+  being recompiled alongside its caller. Restore these attributes in the
+  synthetic unit so Lean can infer ownership and regenerate specializations.
   -/
-  let exportedRoots := sourceRoots.filterMap fun root => do
-    guard (environment.getModuleIdxFor? root).isSome
-    let exportName ← getExportNameFor? environment root
-    return (root, exportName)
   let mut resetEnvironment ←
     Fir.Wasm.Emit.CompilerPrivate.forgetGeneratedCompilerModuleMappings
       environment moduleIndices sourceRoots
-  for (root, exportName) in exportedRoots do
-    resetEnvironment ← match exportAttr.setParam resetEnvironment root exportName with
-      | .ok environment => pure environment
-      | .error message => throwError message
+  for root in sourceRoots do
+    unless (environment.getModuleIdxFor? root).isSome &&
+        (resetEnvironment.getModuleIdxFor? root).isNone do continue
+    if let some exportName := getExportNameFor? environment root then
+      resetEnvironment ← ofExcept <| exportAttr.setParam resetEnvironment root exportName
+    if let some args := getSpecializationArgs? environment root then
+      resetEnvironment ← ofExcept <| specializeAttr.setParam resetEnvironment root args
   setEnv resetEnvironment
 
 private def recordFinalImpureGroup (decls : Array (LCNF.Decl .impure)) :
