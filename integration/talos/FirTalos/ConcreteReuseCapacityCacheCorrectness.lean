@@ -5519,6 +5519,7 @@ inductive ReuseCapacityDirectHereditaryCodeEvaluates
         resultFacts
         resultRuntime resultEnv resultValue requiredBytes
   | effect
+      {code : LCNF.Code .impure}
       (supported :
         EffectSupported context sourceRuntime sourceEnv code continuation
           nextRuntime)
@@ -10792,6 +10793,7 @@ inductive ReuseCapacityProductionHereditaryCodeEvaluates
         expectedResult facts sourceRuntime sourceEnv (.cases cases) resultFacts
         resultRuntime resultEnv resultValue requiredBytes
   | effect
+      {code : LCNF.Code .impure}
       (supported :
         OwnershipTagAndAllFieldMutationEffectSupported context sourceRuntime
           sourceEnv code continuation nextRuntime)

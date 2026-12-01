@@ -401,6 +401,7 @@ inductive ConcreteFaultSimulation
         targetStore targetLocals witness faultRuntime fault
   | effect
       {labels : LabelContext}
+      {code : LCNF.Code .impure}
       (target targetRest : Wasm.Program)
       (step :
         EffectStepSimulates context sourceModule sourceFunction labels module

@@ -3621,10 +3621,6 @@ theorem CodeAdapted.naturalLiteralLet_eq
         (.runtime (.literal (.nat value) .tobject)) with
   | none =>
       simp [instructions, instruction, callFound] at valueAdapted
-      change
-        Except.error AdapterError.unknownCallTarget =
-          Except.ok targetValue at valueAdapted
-      cases valueAdapted
   | some callIndex =>
       have targetValueEq : [.call callIndex] = targetValue := by
         simp [instructions, instruction, callFound] at valueAdapted
@@ -3698,10 +3694,6 @@ theorem CodeAdapted.stringLiteralLet_eq
         (.runtime (.literal (.str value) .object)) with
   | none =>
       simp [instructions, instruction, callFound] at valueAdapted
-      change
-        Except.error AdapterError.unknownCallTarget =
-          Except.ok targetValue at valueAdapted
-      cases valueAdapted
   | some callIndex =>
       have targetValueEq : [.call callIndex] = targetValue := by
         simp [instructions, instruction, callFound] at valueAdapted
@@ -6349,6 +6341,7 @@ inductive BudgetedCodeEvaluates (context : Fir.Wasm.Context)
         sourceRuntime sourceEnv (.cases cases) resultRuntime resultValue
         requiredBytes
   | effect
+      {code : LCNF.Code .impure}
       (supported :
         EffectSupported sourceRuntime sourceEnv code continuation nextRuntime)
       (sourceStep :
@@ -6494,6 +6487,7 @@ inductive ObjectConstructorCaseAltsSupported :
   | default (code : LCNF.Code .impure) :
       ObjectConstructorCaseAltsSupported [.default code]
   | ctor
+      {code : LCNF.Code .impure}
       (fits : Fir.Wasm.constructorTagFitsUInt64 info = true)
       (rest : ObjectConstructorCaseAltsSupported alts) :
       ObjectConstructorCaseAltsSupported (.ctorAlt info code :: alts)
@@ -6545,6 +6539,7 @@ inductive ScalarUInt8CaseAltsSupported :
   | default (code : LCNF.Code .impure) :
       ScalarUInt8CaseAltsSupported [.default code]
   | ctor
+      {code : LCNF.Code .impure}
       (fits : Fir.Wasm.constructorTagFitsUInt8 info = true)
       (rest : ScalarUInt8CaseAltsSupported alts) :
       ScalarUInt8CaseAltsSupported (.ctorAlt info code :: alts)
@@ -13659,10 +13654,6 @@ theorem ConcreteSupportedExport.directLetRuntimeRefines_naturalLiteral
         (.runtime (.literal (.nat value) .tobject)) with
   | none =>
       simp [instructions, instruction, callFound] at valueAdapted
-      change
-        Except.error AdapterError.unknownCallTarget =
-          Except.ok targetValue at valueAdapted
-      cases valueAdapted
   | some callIndex =>
       have expectedAdapted :
           instructions sourceModule sourceFunction labels
@@ -13760,10 +13751,6 @@ theorem ConcreteSupportedExport.directLetRuntimeRefines_stringLiteral
         (.runtime (.literal (.str value) .object)) with
   | none =>
       simp [instructions, instruction, callFound] at valueAdapted
-      change
-        Except.error AdapterError.unknownCallTarget =
-          Except.ok targetValue at valueAdapted
-      cases valueAdapted
   | some callIndex =>
       have expectedAdapted :
           instructions sourceModule sourceFunction labels
@@ -17067,10 +17054,6 @@ theorem
         (.runtime (.literal (.nat value) .tobject)) with
   | none =>
       simp [instructions, instruction, callFound] at valueAdapted
-      change
-        Except.error AdapterError.unknownCallTarget =
-          Except.ok targetValue at valueAdapted
-      cases valueAdapted
   | some callIndex =>
       have expectedAdapted :
           instructions sourceModule sourceFunction labels
@@ -17219,10 +17202,6 @@ theorem
         (.runtime (.literal (.str value) .object)) with
   | none =>
       simp [instructions, instruction, callFound] at valueAdapted
-      change
-        Except.error AdapterError.unknownCallTarget =
-          Except.ok targetValue at valueAdapted
-      cases valueAdapted
   | some callIndex =>
       have expectedAdapted :
           instructions sourceModule sourceFunction labels
@@ -18064,6 +18043,7 @@ inductive ReuseCapacityEffectCodeEvaluates (context : Fir.Wasm.Context)
         resultFacts resultRuntime resultEnv resultValue
         (letCost decl + continuationCost)
   | effect
+      {code : LCNF.Code .impure}
       (supported :
         EffectSupported sourceRuntime sourceEnv code continuation nextRuntime)
       (sourceStep :
@@ -18261,6 +18241,7 @@ inductive ReuseCapacityBudgetedCodeEvaluates
         EffectSupported letCost facts sourceRuntime sourceEnv (.cases cases)
         resultFacts resultRuntime resultEnv resultValue requiredBytes
   | effect
+      {code : LCNF.Code .impure}
       (supported :
         EffectSupported sourceRuntime sourceEnv code continuation nextRuntime)
       (sourceStep :

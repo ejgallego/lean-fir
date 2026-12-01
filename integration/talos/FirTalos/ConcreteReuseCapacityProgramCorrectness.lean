@@ -444,6 +444,7 @@ inductive ReuseCapacityCodeSimulation
         resultRuntime resultValue resultKind resultStore resultWitness physical
   | effect
       {labels : LabelContext}
+      {code : LCNF.Code .impure}
       (safe : reuseCapacitySafeCode facts code = true)
       (target targetRest : Wasm.Program)
       (stateRelated :
