@@ -1814,9 +1814,7 @@ theorem LiveHeapRel.readTag_expectedConstructor_refines
     rw [heap]
     simp only [headerRead, Bind.bind, Except.bind, liftMemory]
     have constructorFalse : (header.kind == .constructor) = false := by
-      cases kindEq : header.kind
-      case constructor => contradiction
-      all_goals native_decide
+      cases kindEq : header.kind <;> first | rfl | contradiction
     rw [constructorFalse]
     change (if header.isPromotedTag then
       liftMemory (state.memory.readUInt64 (word.value + headerBytes))

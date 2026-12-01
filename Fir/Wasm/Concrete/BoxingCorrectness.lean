@@ -412,7 +412,8 @@ theorem allocateBoxedFloat32_residentContract
   · simpa [BoxedScalar.payload] using payloadWords.1
   · have highZero :
         (bits.toUInt64 >>> (32 : UInt64)).toUInt32 = 0 := by
-      bv_decide
+      apply UInt32.toNat_inj.mp
+      simp [Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt bits.toNat_lt]
     simpa [BoxedScalar.payload, highZero] using payloadWords.2
 
 /-- Proof-facing resident contract for a canonical heap-only `Float` box.
@@ -703,16 +704,7 @@ theorem scalarFromType_boxedScalarKind (kind : BoxedScalarKind) (payload : UInt6
       rw [if_neg (by native_decide), if_neg (by native_decide),
         if_pos (by native_decide)]
       rfl
-  | uint64 =>
-      unfold scalarFromType
-      rw [if_neg (by native_decide), if_neg (by native_decide),
-        if_neg (by native_decide), if_pos (by native_decide)]
-      rfl
-  | usize =>
-      simp [BoxedScalarKind.allowsTaggedRepresentation] at allowed
-  | float32 =>
-      simp [BoxedScalarKind.allowsTaggedRepresentation] at allowed
-  | float =>
+  | uint64 | usize | float32 | float =>
       simp [BoxedScalarKind.allowsTaggedRepresentation] at allowed
 
 /-- Checked heap-box decoding refines the actual semantic `unbox` operation
@@ -945,12 +937,15 @@ theorem BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok
   | float32 | float =>
       unfold Fir.LeanIR.Impure.unbox at unboxed
       simp only at unboxed
-      rw [if_neg (by native_decide)] at unboxed
-      unfold scalarFromType at unboxed
-      rw [if_neg (by native_decide), if_neg (by native_decide),
-        if_neg (by native_decide), if_neg (by native_decide),
-        if_neg (by native_decide)] at unboxed
-      contradiction
+      split at unboxed
+      · contradiction
+      · rename_i notHeapOnly
+        simp only [Bool.or_eq_true, not_or] at notHeapOnly
+        unfold scalarFromType at unboxed
+        rw [ite_eq_right (by native_decide), ite_eq_right (by native_decide),
+          ite_eq_right (by native_decide), ite_eq_right notHeapOnly.1,
+          ite_eq_right notHeapOnly.2] at unboxed
+        contradiction
 
 /-- Direct immediates and persistent promoted naturals decode identically at
 the typed scalar boundary. -/
@@ -1079,9 +1074,7 @@ theorem LiveHeapRel.readBoxedScalar_expectedScalar_refines
     rw [heap]
     simp only [headerRead, Bind.bind, Except.bind, liftMemory]
     have boxedFalse : (header.kind == .boxed) = false := by
-      cases kindEq : header.kind
-      case boxed => contradiction
-      all_goals native_decide
+      cases kindEq : header.kind <;> first | rfl | contradiction
     rw [boxedFalse]
     have promotedFalse :
         (header.kind == ObjectKind.natural && header.persistent &&

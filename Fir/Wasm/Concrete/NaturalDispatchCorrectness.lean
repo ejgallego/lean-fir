@@ -28,8 +28,9 @@ theorem avoids reproving bitvector arithmetic in each generated helper. -/
 theorem Word32.encodeImmediate_and_one
     (payload : Nat) (fits : payload ≤ maxImmediatePayload) :
     UInt32.ofNat (Word32.encodeImmediate payload fits).value &&& 1 = 1 := by
+  apply UInt32.toNat_inj.mp
+  rw [UInt32.toNat_and, UInt32.toNat_ofNat_of_lt' (Word32.encodeImmediate payload fits).isLt]
   simp [Word32.encodeImmediate]
-  bv_decide
 
 /-- Logical shift-right by one is the exact resident decode of a canonical
 immediate payload. -/
