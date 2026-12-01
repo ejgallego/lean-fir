@@ -39,13 +39,13 @@ check_hash 2a6ac79be3ee6f09af1ff1a0b7d6447442c2c8163e3d8369efca1a0525e3f671 \
   "$talos/interpreter/lake-manifest.json"
 
 # An outer Blueprint Lake workspace has its own override file. Only the
-# reviewed CP3 lock and source config are understood by this overlay.
+# reviewed realizations lock and source config are understood by this overlay.
 blueprint="$root/blueprint"
 blueprint_override=
 if [[ -f "$blueprint/lean-toolchain" &&
       "$(tr -d '\r\n' < "$blueprint/lean-toolchain")" == leanprover/lean4:v4.37.0-rc1 ]]; then
-  check_hash b1902a8c5124c5e426709e591f40197eb10274fe4337f51c79e6f0b99fdcbccf "$blueprint/lake-manifest.json"
-  check_hash 7446944265b3052ece55b052a2acec281a8d32681785d4dcb91efa486973567e "$blueprint/lakefile.lean"
+  check_hash bc7a2df5a9b4c85af1b30fb408683b52c14c7fc73e6e222a1d97088365259226 "$blueprint/lake-manifest.json"
+  check_hash 73eb324bfc253c092f5646fd28e185d90949a905702db845bf1fb617e35f6b6a "$blueprint/lakefile.lean"
   locked_dir="$blueprint/../.deps/talos-434/project/../talos/interpreter"
   if [[ -L "$blueprint/.lake" || -L "$project/.lake" || -L "$talos/interpreter/.lake" ||
         "$(realpath -m -- "$locked_dir")" != "$talos/interpreter" ||
