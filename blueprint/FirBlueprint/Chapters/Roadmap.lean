@@ -203,21 +203,23 @@ The proposed {bpref "compilation-source-contract"}[source contract] and
 {bpref "compilation-backend-domain"}[backend domain] still require general
 operational and compiler coverage laws;
 {bpref "compilation-evidence-soundness"}[evidence soundness] is a proof obligation.
-The first fixed Nat-add preservation proof can establish its needed facts
-directly; a new general checker and whole-fragment soundness theorem are not
-gates to it. Compare its input scope with the existing successful-export
-property before claiming that broader instance.
+The {bpref "nat-add-compiler-preservation"}[fixed Nat.add proof] establishes
+its own compiler facts. The canonical Nat fragment now has a uniform
+argument, so we can compare a second program against the same source and
+backend conditions.
 
 The {ref "nat-input-rules"}[check map and first mathematical rules] distinguish proved
 pipeline implications from finite Nat source rules, a conservative backend
 profile and a source invocation relation with a fresh allocation cursor. The
 fragment is small enough for syntax and fixed signatures to determine a finite
 derivation. The {bpref "nat-fragment-body-check"}[body reflection theorem]
-checks that finite membership problem. The checked
-{bpref "nat-fragment-support-split"}[uniform support split] proves closure-flow
-and reuse-capacity safety for every fragment member, leaving precisely the
-production declaration checks for {bpref "nat-fragment-guard-coverage"}[guard
-coverage]. Whole-fragment operational soundness remains open.
+checks that finite membership problem.
+{bpref "nat-fragment-compiler-acceptance"}[Fragment acceptance] then
+establishes the production guard, symbolic validation, adaptation and host
+resolution. {bpref "nat-fragment-compiler-preservation"}[Fragment preservation]
+uses the represented inputs and installed provider with a budget for the
+whole body. The {bpref "nat-fragment-multistep-preservation"}[four-let example]
+applies that theorem to a program with the external declaration first.
 
 The {bpref "nat-add-capture-shape"}[actual parameterized Nat-add capture] now
 matches that fragment. Its {bpref "nat-add-capture-totality"}[complete named
@@ -308,8 +310,10 @@ admission target or upgrade any program instance.
 
 1. Keep {bpref "compiler-input-acceptance"}[compilation success] and
    {bpref "compiler-return-preservation"}[return preservation] as separate
-   goals. The current `P_success` defines a body-level property; its completed
-   definition is not proof of either public theorem.
+   general goals. The canonical Nat fragment has separate
+   {bpref "nat-fragment-compiler-acceptance"}[acceptance] and
+   {bpref "nat-fragment-compiler-preservation"}[preservation] theorems.
+   Use their premises and outputs to identify what a larger fragment needs.
 2. Combine {bpref "nat-add-compiler-preservation"}[checked preservation] with
    the {bpref "nat-add-capture-totality"}[source arithmetic theorem] to obtain
    the {bpref "nat-add-export-instance"}[encoded-sum corollary]. The

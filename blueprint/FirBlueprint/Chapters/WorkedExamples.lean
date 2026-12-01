@@ -8,6 +8,7 @@ import FirBlueprint.Targets.Literal42
 import FirBlueprint.Targets.Literal42NamedEntry
 import FirBlueprint.Targets.UInt64Identity
 import FirBlueprint.Targets.NatAddCapture
+import FirBlueprint.Targets.NatFragmentMultiStep
 import FirTalos.Correctness.FunctionExamples
 import FirTalos.Correctness.FunctionCaseExample
 
@@ -23,16 +24,18 @@ tag := "worked-examples"
 We first follow a natural-number literal from source entry through generated
 Wasm to its returned value. The fixed literal theorem establishes compilation,
 entry and execution for the entire concrete export. Its source execution starts
-directly at the code body. For the captured `UInt64` identity, the all-input
-execution theorem is proved under explicit static compiler premises; constructing
-those premises for the capture remains open. We then distinguish the closed
+directly at the code body. The captured `UInt64` identity has a
+{bpref "uint64-identity-export-instance"}[fixed export theorem] for all scalar
+inputs. We then distinguish the closed
 symbolic host examples and the retained initializer's local heap-and-caller
 argument. The actual binary Nat-add capture below has checked structure and
-complete all-input source execution. Its next compiler result is
+complete all-input source execution. It also has
 {bpref "nat-add-compiler-preservation"}[preservation by the actual generated
 export], conditional on source success. Source-heap preservation has a separate
 freshness condition. The encoded-sum application corollary follows later by
-composing preservation with the available source result.
+composing preservation with the available source result. The
+{bpref "nat-fragment-multistep-preservation"}[multi-step example] applies the
+fragment theorem to a body with several shared intermediate values.
 
 # A literal from source entry to a Wasm result
 %%%
@@ -1577,11 +1580,11 @@ concrete Wasm entry relation or target capacity bound.
 *
   * Source
   * {bpref "nat-add-capture-totality"}[Exact five-transition named execution] and a returned sum from just two decoded inputs; {bpref "nat-add-capture-preservation"}[source old-cell/operand preservation and final freshness] under `SourceHeapFresh`; unconditional globals/world/one-event equations.
-  * Reuse these facts for the later encoded-sum corollary. Ordinary Lean-to-LCNF correspondence and whole-fragment operational soundness are separate work, not prerequisites of preservation whose source is this fixed capture.
+  * Reuse these facts for the later encoded-sum corollary. Correspondence with the original Lean function needs its own semantic bridge.
 *
   * Backend
-  * The {bpref "nat-add-capture-static-checks"}[actual closure-flow and reuse checks] return `true`, and `erasedOnlyParameter` is `false` for both external parameters. Conditional on successful lowering, the {bpref "nat-add-generated-module"}[output theorem] identifies the function/import/export rows. With canonical ABI recognition, the {bpref "nat-add-validated-function"}[actual function validates], and {bpref "nat-add-validation-iff-cache-empty"}[whole-module validation is equivalent to source cache emptiness]. These results do not establish the canonical ABI equation or the cache calculation.
-  * Discharge the lowering, ABI and cache hypotheses of the {bpref "nat-add-adapted-call"}[adaptation and resolution theorem] on the retained source.
+  * The {bpref "nat-add-compiler-preservation"}[fixed-capture theorem] derives successful lowering, adaptation and host resolution. The {bpref "nat-add-generated-module"}[output theorem] identifies its function, import and export rows.
+  * Reuse the fixed compiled package for the encoded-sum corollary.
 *
   * Invocation
   * Exactly two arguments enter without an extra apply/cache continuation. Execution needs only their `NatArgument` facts; freshness is a separate source-preservation condition.
@@ -1622,6 +1625,32 @@ derives successful allocation and the remaining budget. The
 the actual export return to the supplied source execution. The checked static equations give
 {bpref "nat-add-compiler-preservation"}[preservation for the actual compiled output]. The source arithmetic theorem can then supply the
 {bpref "nat-add-export-instance"}[encoded-sum corollary].
+
+## A multi-step Nat fragment program
+%%%
+tag := "nat-fragment-multistep-example"
+htmlSplit := .never
+%%%
+
+The program is written directly in final impure LCNF. Its declaration array
+places the imported `Nat.add` before the two-argument entry. The body first
+binds the literal 1, then binds $`a+b`, $`a+1` and their sum, and returns the
+last local. Both operands and intermediate results can be read by later lets.
+
+:::theorem "nat-fragment-multistep-preservation" (parent := "execution") (owner := "w6") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.NatFragment.multiStepNatFragmentCompilerPreservation") (autoDeps := false)
+For this fixed program, production lowering and symbolic validation succeed.
+Adaptation and host resolution select a module and hosts before invocation.
+Every successful named source return is preserved by that generated export
+under the {bpref "nat-fragment-compiler-preservation"}[fragment invocation
+conditions], including a budget for all four lets.
+:::
+
+:::proof "nat-fragment-multistep-preservation" (uses := "nat-fragment-body-check, nat-fragment-compiler-preservation")
+The Boolean source-body checker proves membership of the literal, three
+additions and return. The declaration and canonical annotation facts complete
+the premises of the fragment theorem. Specialize that theorem to the
+constructed program.
+:::
 
 ## Further selected programs
 

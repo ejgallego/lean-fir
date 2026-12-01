@@ -28,6 +28,8 @@ import FirBlueprint.Targets.NatAddValidatedBody
 import FirBlueprint.Targets.NatAddValidatedModule
 import FirBlueprint.Targets.SymbolicValidatorEquations
 import FirBlueprint.Targets.NatAddRetention
+import FirBlueprint.Targets.NatFragmentAcceptance
+import FirBlueprint.Targets.NatFragmentPreservation
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -63,11 +65,12 @@ would establish compiler correctness for that program on every allowed input,
 while revealing which operation and preservation lemmas the general theorem
 will need.
 
-The larger application is stored compression; the next compiler experiment is
-the smaller {bpref "nat-add-compiler-preservation"}[Nat-add preservation theorem].
-Its {bpref "nat-add-export-instance"}[sum corollary] is a later application of
-preservation and the already checked source execution. Three tracks remain
-distinct:
+The {bpref "nat-add-compiler-preservation"}[fixed Nat.add proof] establishes
+preservation for one actual capture. The
+{bpref "nat-fragment-compiler-preservation"}[Nat fragment theorem] covers
+every program in the canonical literal/add/return fragment. Stored compression
+remains a separate application. The distinction between these proof tasks
+determines which evidence each application needs.
 
 :::table +header
 *
@@ -75,7 +78,7 @@ distinct:
   * Available evidence and remaining work
 *
   * Compiler preservation
-  * From each successful captured-LCNF execution, derive the actual compiled export's related return. The {bpref "nat-add-preservation-of-lowering"}[semantic proof] handles represented inputs and an explicit result budget. Three static facts about the retained capture remain.
+  * For the {bpref "nat-add-compiler-preservation"}[fixed capture], the proof constructs the actual compiler outputs and relates every permitted successful source return to its export. The {bpref "nat-fragment-compiler-preservation"}[fragment theorem] extends this result to a finite sequence of Nat lets and charges for the whole body.
 *
   * Source application properties
   * Reuse the {bpref "nat-add-capture-totality"}[captured Nat sum], {bpref "uint64-identity-named-source-return"}[captured identity return] and reviewed stored-compression roundtrip below when deriving application corollaries. Proving source totality again is not a compiler milestone.
@@ -308,14 +311,11 @@ The first instance fixes the actual capture and its selected entry $`e_+`;
 general entry-name eligibility remains part of the export-policy obligation.
 :::
 :::proof "compiler-input-acceptance"
-First establish the concrete lowering, validation, adaptation and resolution
-equations for the selected capture. Only then generalize to the specified
-fragment. Derive the production support guard from the independent source and
-backend requirements; {bpref "nat-fragment-guard-coverage"}[] is the first
-Nat-specialized instance of that obligation. Then prove
-the remaining output equations and selected-export facts under the stated
-export policy. Guard coverage is only the first part of acceptance;
-`WasmSupported` does not establish success of every subsequent stage.
+The {bpref "nat-fragment-compiler-acceptance"}[canonical Nat fragment theorem]
+derives the production support guard and the lowering, validation, adaptation
+and resolution equations from independent source and backend requirements.
+The general goal extends that argument to other supported constructs and
+must establish the selected-export facts under its stated export policy.
 :::
 
 ### Turn resource assumptions into usable conditions
@@ -1350,7 +1350,7 @@ the invocation module supplies represented data and resources.
   * ABI carriers alone, handler correctness, compiler admission, or a certificate that future states are ready.
 *
   * Compiler: {bpref "compilation-backend-domain"}[backend requirements]
-  * Supported constructs, canonical representations/calling conventions and declared primitive import signatures. The first Nat profile describes these independently of the implementation guard; {bpref "nat-fragment-guard-coverage"}[] is the separate coverage obligation.
+  * Supported constructs, canonical representations and calling conventions, and declared primitive import signatures. The Nat profile describes these independently, and {bpref "nat-fragment-compiler-acceptance"}[fragment acceptance] derives the production guard.
   * Successful compilation, installed-handler laws, run capacity, or unreviewed count/encoding limits.
 *
   * Compiler: actual package
@@ -1626,7 +1626,7 @@ For the actual capture, the clauses and evidence are:
 
 ### Backend profile and invocation meaning are different predicates
 
-The proposed {bpref "nat-fragment-backend-profile"}[backend profile] requires
+The {bpref "nat-fragment-backend-profile"}[backend profile] requires
 the canonical impure `tobject` type expressions on the entry and external
 parameters/results and on every local binder in the fragment, with the
 retained `all: lean_nat_add` external entry and binary calling convention.
@@ -1634,17 +1634,25 @@ That entry is source metadata: production import construction uses module
 `lean.extern`, item `Nat.add` and key `.external Nat.add` with the declared
 `tobject` signature.
 Name uniqueness remains explicit on the source side. These clauses describe
-the advertised input independently of `WasmSupported p`.
-The {bpref "nat-fragment-guard-coverage"}[coverage theorem] must derive that
-actual production guard from this profile and source validity. It is open;
-including the guard in the profile would leave this acceptance question
-unanswered. The checked {bpref "nat-fragment-support-split"}[uniform support
-split] already derives closure-flow and reuse-capacity safety from
-`SourceProgram`: full guard coverage is now exactly the actual `supportedDecl`
-checks for its declarations. Successful lowering, symbolic validation, adaptation and resolution
-are further output equations of {bpref "compiler-input-acceptance"}[]. The
-selected entry must also satisfy that theorem's export policy; eligibility of
-every otherwise distinct entry name is not asserted here.
+the fragment independently of `WasmSupported p`. The two predicates accept
+either declaration order and allow unused entry parameters.
+
+:::theorem "nat-fragment-compiler-acceptance" (parent := "compiler") (owner := "w6") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, wasm-support-check, symbolic-module-validation") (lean := "FirBlueprint.Targets.NatFragment.natFragmentCompilerAcceptance") (autoDeps := false)
+Let $`p` satisfy `SourceProgram p e` and `CanonicalTObjectProgram p`.
+Then its declaration names are unique, it satisfies impure hygiene and
+`WasmSupported p`, and its source cache table is empty. There are a symbolic
+module $`M`, an adapted module $`T` and resolved hosts $`h` such that
+`lowerSupported p = .ok M`, `validateModule M = .ok ()`,
+`adapt M = .ok T` and `resolveHosts M = .ok h`.
+:::
+
+:::proof "nat-fragment-compiler-acceptance" (uses := "nat-fragment-support-split")
+The source rule supplies the body and both declaration shapes. Its support
+split covers closure flow and reuse safety. The canonical annotations and
+body rules give the typed local rows, cache equation and straight-line
+lowering. Symbolic validation checks those actual rows. Adaptation and
+resolution then give the concrete export and resolved import bindings.
+:::
 
 The first profile uses `tobject` for natural literals at every size. Precise
 `tagged` annotations need a separate checked source-range rule: a natural
@@ -1686,7 +1694,36 @@ The return theorem must quantify over an explicitly reviewed input domain;
 no additional ownership or target-frame premise is silently added to the old
 successful-export property.
 
-### The semantic obligations generated by these rules
+### Return preservation for the fragment
+
+:::theorem "nat-fragment-compiler-preservation" (parent := "execution") (owner := "w6") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, symbolic-module-validation, named-source-entry, executable_evaluation, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.NatFragment.natFragmentCompilerPreservation") (autoDeps := false)
+Given `SourceProgram p e` and `CanonicalTObjectProgram p`, production lowering,
+symbolic validation, adaptation and host resolution succeed for one choice of
+modules and hosts before any invocation is chosen.
+
+Start with related source and target runtimes, two source naturals and their
+related object words, and the concrete addition provider installed. The current
+heap must have room for the body cost `namedAllocationBytes p e a b`, which
+charges each literal and addition in order. If the named source invocation
+under `validationExternals` returns $`v` in runtime $`r_f`, the generated
+export returns a word representing $`v` at the object ABI. Its final store
+satisfies the full return postcondition for $`r_f`, including the ordered trace.
+The source argument list is left then right. The Talos operand-stack list is
+right then left.
+:::
+
+:::proof "nat-fragment-compiler-preservation" (uses := "natural-import-budgeted-step, nat-runtime-implementation")
+The proof uses the same static compiler construction as
+{bpref "nat-fragment-compiler-acceptance"}[fragment acceptance]. Bind the two
+source values to the generated entry slots. Induct over the source body rules,
+preserving the representation of existing locals when each let binds its
+result. Charge each literal or import from the remaining budget. Source
+determinism identifies the resulting observation with the given successful
+execution. The generated export runs the related body and returns the
+represented value, heap, globals, world and trace.
+:::
+
+### The source-only realization condition
 
 A literal rule must produce the stated natural and preserve realization of
 all old variables. An addition rule must read two realized naturals, construct
@@ -1710,15 +1747,13 @@ because of the explicit freshness condition, not because handler success is
 assumed.
 
 The {bpref "nat-fragment-body-check"}[body reflection theorem] supplies the
-finite structural derivation. The remaining evidence-soundness task is to prove
-these rules preserve the source realization through the actual phases and derive the required
-compiler readiness using the source laws and actual compiler facts. The
-independent backend profile generates a separate guard-coverage obligation;
-neither static coverage nor pipeline acceptance establishes source preservation.
-For the fixed addition capture, the {bpref "nat-add-preservation-of-lowering"}[direct proof] uses the result cost and the installed provider law. The finite body membership test handles the structural part of the general fragment argument. Source-rule preservation for the full grammar remains open. The separate
-{bpref "nat-add-capture-totality"}[fixed captured source execution] and
-{bpref "nat-add-capture-preservation"}[source-heap preservation] are checked;
-they do not establish operational soundness of the whole grammar.
+finite structural derivation. The proved fragment theorem uses a concrete
+runtime relation, provider and budget. The proposed source-only realization
+condition belongs to the separate {bpref "compilation-evidence-soundness"}[evidence
+soundness] route. For the captured addition, the
+{bpref "nat-add-capture-totality"}[source execution] and
+{bpref "nat-add-capture-preservation"}[source-heap preservation] also provide
+evidence for the later encoded-sum application corollary.
 
 ## Which assumptions belong in the result?
 %%%

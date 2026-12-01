@@ -54,16 +54,16 @@ source machine executes that {bpref "lcnf_program_strata"}[captured program].
 Proving that earlier compiler passes and capture preserve the behavior of the
 original Lean program is a separate obligation.
 
-We develop the argument first for selected programs, using their actual
-compiled code and the semantic behavior of their operations. Each program is
-fixed, while its inputs vary. The central goal is preservation of every
-successful captured-source execution on the reviewed input domain. Existing
-source application theorems can then supply arithmetic or roundtrip
-corollaries. Local proofs and conditional execution theorems are available;
-complete compiler preservation for the selected captures remains open. These
-cases expose invariants that a general compiler proof must establish for every
-supported compilation, allowing the selected-program guarantees to follow by
-specialization.
+The fixed-program results use the actual compiled code and let the inputs
+vary. The {bpref "nat-fragment-compiler-acceptance"}[Nat fragment acceptance theorem]
+also varies the program. It constructs successful compiler outputs for every
+member of the canonical straight-line literal/add/return fragment. The
+{bpref "nat-fragment-compiler-preservation"}[fragment preservation theorem]
+relates successful source returns to those exports under the represented-input,
+provider and whole-body allocation conditions. The
+{bpref "nat-fragment-multistep-preservation"}[multi-step example] shows the
+specialization on a four-let body. The general compiler theorem still needs
+coverage and preservation for the remaining LCNF forms.
 
 The {ref "source-machine"}[source specification] defines the machine, and
 {ref "source-execution"}[effects and observations] describe its public
