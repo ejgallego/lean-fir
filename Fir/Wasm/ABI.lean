@@ -88,14 +88,36 @@ inductive AbiError where
   | expectedValueType (type : Expr)
   deriving Inhabited, BEq, Repr
 
+-- The outer option records whether a canonical pattern matched.
+private def canonicalAbiKind? : Expr → Option (Option AbiKind)
+  | LCNF.ImpureType.object => some (some .object)
+  | LCNF.ImpureType.tagged => some (some .tagged)
+  | LCNF.ImpureType.tobject => some (some .tobject)
+  | LCNF.ImpureType.erased => some (some .erased)
+  | LCNF.ImpureType.uint8 => some (some .uint8)
+  | LCNF.ImpureType.uint16 => some (some .uint16)
+  | LCNF.ImpureType.uint32 => some (some .uint32)
+  | LCNF.ImpureType.uint64 => some (some .uint64)
+  | LCNF.ImpureType.usize => some (some .usize)
+  | LCNF.ImpureType.float32 => some (some .float32)
+  | LCNF.ImpureType.float => some (some .float)
+  | LCNF.ImpureType.void => some none
+  | _ => none
+
 /--
 Classify an impure LCNF value type. `none` is the semantic representation of
 `void`: it contributes no result or ordinary local value. Declaration
 parameters retain Lean's physical erased argument lane separately. Unknown
 types are rejected.
+
+Each canonical pattern matches a constant with an empty universe list, so its
+classification reduces in the kernel. All other expressions use the original
+`Expr.eqv` comparisons.
 -/
 def abiKind? (type : Expr) : Except AbiError (Option AbiKind) :=
-  if type == LCNF.ImpureType.object then
+  if let some kind? := canonicalAbiKind? type then
+    pure kind?
+  else if type == LCNF.ImpureType.object then
     pure (some .object)
   else if type == LCNF.ImpureType.tagged then
     pure (some .tagged)
@@ -121,6 +143,19 @@ def abiKind? (type : Expr) : Except AbiError (Option AbiKind) :=
     pure none
   else
     throw (.unsupportedType type)
+
+theorem abiKind?_object : abiKind? LCNF.ImpureType.object = .ok (some .object) := rfl
+theorem abiKind?_tagged : abiKind? LCNF.ImpureType.tagged = .ok (some .tagged) := rfl
+theorem abiKind?_tobject : abiKind? LCNF.ImpureType.tobject = .ok (some .tobject) := rfl
+theorem abiKind?_erased : abiKind? LCNF.ImpureType.erased = .ok (some .erased) := rfl
+theorem abiKind?_uint8 : abiKind? LCNF.ImpureType.uint8 = .ok (some .uint8) := rfl
+theorem abiKind?_uint16 : abiKind? LCNF.ImpureType.uint16 = .ok (some .uint16) := rfl
+theorem abiKind?_uint32 : abiKind? LCNF.ImpureType.uint32 = .ok (some .uint32) := rfl
+theorem abiKind?_uint64 : abiKind? LCNF.ImpureType.uint64 = .ok (some .uint64) := rfl
+theorem abiKind?_usize : abiKind? LCNF.ImpureType.usize = .ok (some .usize) := rfl
+theorem abiKind?_float32 : abiKind? LCNF.ImpureType.float32 = .ok (some .float32) := rfl
+theorem abiKind?_float : abiKind? LCNF.ImpureType.float = .ok (some .float) := rfl
+theorem abiKind?_void : abiKind? LCNF.ImpureType.void = .ok none := rfl
 
 def abiKind (type : Expr) : Except AbiError AbiKind := do
   let some kind ← abiKind? type | throw (.expectedValueType type)

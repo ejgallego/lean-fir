@@ -1,4 +1,5 @@
 import Fir.Wasm.Lower
+import Fir.Wasm.CanonicalAbiTests
 import Fir.Wasm.Handle
 import Fir.Wasm.Validate
 import Fir.Wasm.WellFormed
