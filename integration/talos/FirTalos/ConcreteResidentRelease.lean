@@ -7337,7 +7337,6 @@ theorem LiveHeapRel.decrementOnceProgram_aboveOne_refines
     cases liveValue : header.live
     · simp [Header.flags, headerOrdinary, liveValue, persistentFlag]
     · simp [Header.flags, headerOrdinary, liveValue, persistentFlag]
-      decide
   have physicalExecution :
       Wasm.wp module (decrementOnceProgram persistentProgram lastReference)
         (fun continuation =>
@@ -7525,7 +7524,6 @@ theorem LiveHeapRel.decrementOnceProgram_constructor_refines
     cases liveValue : header.live
     · simp [Header.flags, headerOrdinary, liveValue, persistentFlag]
     · simp [Header.flags, headerOrdinary, liveValue, persistentFlag]
-      decide
   have entry := LiveHeaderResidentFacts.ofRelations memoryRelated exact
     headerInBounds addressHeap headerLive
   have ownedExecution :
@@ -7738,7 +7736,6 @@ theorem LiveHeapRel.decrementOnceProgram_closure_refines
     cases liveValue : header.live
     · simp [Header.flags, headerOrdinary, liveValue, persistentFlag]
     · simp [Header.flags, headerOrdinary, liveValue, persistentFlag]
-      decide
   have entry := LiveHeaderResidentFacts.ofRelations memoryRelated exact
     headerInBounds addressHeap headerLive
   have ownedExecution :
@@ -8175,7 +8172,6 @@ theorem LiveHeapRel.decrementOnceProgram_array_refines
     cases liveValue : header.live
     · simp [Header.flags, headerOrdinary, liveValue, persistentFlag]
     · simp [Header.flags, headerOrdinary, liveValue, persistentFlag]
-      decide
   have entry := LiveHeaderResidentFacts.ofRelations memoryRelated exact
     headerInBounds addressHeap headerLive
   have ownedExecution :
@@ -8439,7 +8435,6 @@ theorem LiveHeapRel.decrementOnceProgram_leaf_refines
     cases liveValue : header.live
     · simp [Header.flags, headerOrdinary, liveValue, persistentFlag]
     · simp [Header.flags, headerOrdinary, liveValue, persistentFlag]
-      decide
   have physicalOne : header.refCount = 1 := by
     apply UInt32.toNat.inj
     simpa [one] using headerRefCountRel
@@ -8657,7 +8652,6 @@ theorem LiveHeapRel.decrementOnceProgram_underflow_refines
     cases liveValue : header.live
     · simp [Header.flags, headerOrdinary, liveValue, persistentFlag]
     · simp [Header.flags, headerOrdinary, liveValue, persistentFlag]
-      decide
   have physicalZero : header.refCount = 0 := by
     apply UInt32.toNat.inj
     simpa [zero] using headerRefCountRel

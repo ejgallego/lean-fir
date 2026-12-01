@@ -671,6 +671,7 @@ inductive ConcreteCodeSimulation
         resultStore resultWitness physical
   | effect
       {labels : LabelContext}
+      {code : LCNF.Code .impure}
       (target targetRest : Wasm.Program)
       (step :
         EffectStepSimulates context sourceModule sourceFunction labels module
