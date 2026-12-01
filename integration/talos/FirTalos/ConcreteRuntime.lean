@@ -1559,17 +1559,7 @@ theorem ConcreteRuntimeRel.boxScalarAtResultKind
       refine ⟨semanticBoxResult runtime (.float32 bits),
         .object (.heap runtime.nextLocation), nextWitness, extension,
         closureAllocationsPersistent, nextRelated, ?_, canonical⟩
-      have notUInt8 :
-          (Lean.Compiler.LCNF.ImpureType.float32 ==
-            Lean.Compiler.LCNF.ImpureType.uint8) = false := by
-        native_decide
-      dsimp only [BoxedScalar.kind, BoxedScalarKind.semanticType]
-      simp only [Fir.Wasm.boxResultKind, notUInt8, Bool.false_eq_true, ite_false]
-      -- A separate proof declaration preserves the guard names tracked by the trust audit.
-      as_aux_lemma =>
-        split
-        · exact valueRelated.tobject_heap_to_object
-        · exact valueRelated
+      exact valueRelated.tobject_heap_to_object
   | float bits =>
       have canonical := semanticBox_heap_eq_of_tagged_disallowed runtime
         (.float bits) rfl
@@ -1581,15 +1571,7 @@ theorem ConcreteRuntimeRel.boxScalarAtResultKind
       refine ⟨semanticBoxResult runtime (.float bits),
         .object (.heap runtime.nextLocation), nextWitness, extension,
         closureAllocationsPersistent, nextRelated, ?_, canonical⟩
-      have notUInt8 :
-          (Lean.Compiler.LCNF.ImpureType.float ==
-            Lean.Compiler.LCNF.ImpureType.uint8) = false := by
-        native_decide
-      dsimp only [BoxedScalar.kind, BoxedScalarKind.semanticType]
-      simp only [Fir.Wasm.boxResultKind, notUInt8, Bool.false_eq_true, ite_false]
-      split
-      · exact valueRelated.tobject_heap_to_object
-      · exact valueRelated
+      exact valueRelated.tobject_heap_to_object
 
 /-- Failures at the concrete Talos host boundary retain either the exact W6
 runtime trap or a Wasm ABI-shape error detected before the operation runs. -/

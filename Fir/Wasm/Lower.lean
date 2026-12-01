@@ -980,14 +980,23 @@ Refine compiler-declared `tobject` boxes when their source type fixes the
 representation. Every `UInt8` payload is tagged; Lean 4.33 always
 heap-allocates Float32 and Float boxes. Precise kinds let closure capture and
 ownership retain those facts without changing the physical i32 lane.
+
+Canonical scalar constants reduce structurally. Other expressions use the
+original `Expr.eqv` comparisons.
 -/
 def boxResultKind (type : Expr) (declared : AbiKind) : AbiKind :=
-  if type == LCNF.ImpureType.uint8 then
-    .tagged
-  else if type == LCNF.ImpureType.float32 || type == LCNF.ImpureType.float then
-    .object
-  else
-    declared
+  match type with
+  | LCNF.ImpureType.uint8 => .tagged
+  | LCNF.ImpureType.float32 | LCNF.ImpureType.float => .object
+  | LCNF.ImpureType.uint16 | LCNF.ImpureType.uint32
+  | LCNF.ImpureType.uint64 | LCNF.ImpureType.usize => declared
+  | _ =>
+      if type == LCNF.ImpureType.uint8 then
+        .tagged
+      else if type == LCNF.ImpureType.float32 || type == LCNF.ImpureType.float then
+        .object
+      else
+        declared
 
 /--
 The exact result annotation selected by Lean's final-LCNF explicit-boxing
@@ -1000,67 +1009,19 @@ def upstreamBoxResultKind? (type : Expr) : Option AbiKind :=
   | .error _ => none
 
 @[simp] theorem boxResultKind_uint8_tobject :
-    boxResultKind LCNF.ImpureType.uint8 .tobject = .tagged := by
-  have same :
-      (LCNF.ImpureType.uint8 == LCNF.ImpureType.uint8) = true := by
-    native_decide
-  simp only [boxResultKind, same, if_true]
+    boxResultKind LCNF.ImpureType.uint8 .tobject = .tagged := rfl
 
 @[simp] theorem boxResultKind_uint16_tobject :
-    boxResultKind LCNF.ImpureType.uint16 .tobject = .tobject := by
-  have not8 :
-      (LCNF.ImpureType.uint16 == LCNF.ImpureType.uint8) = false := by
-    native_decide
-  have notF32 :
-      (LCNF.ImpureType.uint16 == LCNF.ImpureType.float32) = false := by
-    native_decide
-  have notF :
-      (LCNF.ImpureType.uint16 == LCNF.ImpureType.float) = false := by
-    native_decide
-  simp only [boxResultKind, not8, notF32, notF, Bool.false_or,
-    Bool.false_eq_true, if_false]
+    boxResultKind LCNF.ImpureType.uint16 .tobject = .tobject := rfl
 
 @[simp] theorem boxResultKind_uint32_tobject :
-    boxResultKind LCNF.ImpureType.uint32 .tobject = .tobject := by
-  have not8 :
-      (LCNF.ImpureType.uint32 == LCNF.ImpureType.uint8) = false := by
-    native_decide
-  have notF32 :
-      (LCNF.ImpureType.uint32 == LCNF.ImpureType.float32) = false := by
-    native_decide
-  have notF :
-      (LCNF.ImpureType.uint32 == LCNF.ImpureType.float) = false := by
-    native_decide
-  simp only [boxResultKind, not8, notF32, notF, Bool.false_or,
-    Bool.false_eq_true, if_false]
+    boxResultKind LCNF.ImpureType.uint32 .tobject = .tobject := rfl
 
 @[simp] theorem boxResultKind_uint64_tobject :
-    boxResultKind LCNF.ImpureType.uint64 .tobject = .tobject := by
-  have not8 :
-      (LCNF.ImpureType.uint64 == LCNF.ImpureType.uint8) = false := by
-    native_decide
-  have notF32 :
-      (LCNF.ImpureType.uint64 == LCNF.ImpureType.float32) = false := by
-    native_decide
-  have notF :
-      (LCNF.ImpureType.uint64 == LCNF.ImpureType.float) = false := by
-    native_decide
-  simp only [boxResultKind, not8, notF32, notF, Bool.false_or,
-    Bool.false_eq_true, if_false]
+    boxResultKind LCNF.ImpureType.uint64 .tobject = .tobject := rfl
 
 @[simp] theorem boxResultKind_usize_tobject :
-    boxResultKind LCNF.ImpureType.usize .tobject = .tobject := by
-  have not8 :
-      (LCNF.ImpureType.usize == LCNF.ImpureType.uint8) = false := by
-    native_decide
-  have notF32 :
-      (LCNF.ImpureType.usize == LCNF.ImpureType.float32) = false := by
-    native_decide
-  have notF :
-      (LCNF.ImpureType.usize == LCNF.ImpureType.float) = false := by
-    native_decide
-  simp only [boxResultKind, not8, notF32, notF, Bool.false_or,
-    Bool.false_eq_true, if_false]
+    boxResultKind LCNF.ImpureType.usize .tobject = .tobject := rfl
 
 def letValueKind (decl : LCNF.LetDecl .impure) : Except CompileError AbiKind :=
   match decl.value with
