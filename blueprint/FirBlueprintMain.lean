@@ -7,6 +7,7 @@ import FirBlueprint.Compatibility
 open Verso Doc
 open Verso.Genre Manual
 
+set_option maxHeartbeats 4000000 in
 def main (args : List String) : IO UInt32 := do
   let model : Informal.RenderModel := by exact blueprint_render_model%
   let sources ← FirBlueprint.SourceLinks.capture model
