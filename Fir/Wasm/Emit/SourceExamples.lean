@@ -120,6 +120,7 @@ private def prettyRuntimeImports : Array String := #[
   "Int.sub",
   "String.Internal.length",
   "Nat.add",
+  "getObjTagNat",
   "Nat.decEq",
   "Nat.sub",
   "Int.add",
