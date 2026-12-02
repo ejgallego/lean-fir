@@ -202,42 +202,6 @@ private theorem extractHeader (tail : Array UInt8) :
   change (Fir.Wasm.Emit.header ++ tail).extract 0 Fir.Wasm.Emit.header.size = Fir.Wasm.Emit.header
   exact Array.extract_append_left.trans Array.extract_size
 
-private def extractEncodedHeader (encoded : Except Fir.Wasm.Emit.EncodeError ByteArray) :
-    Except Fir.Wasm.Emit.EncodeError ByteArray :=
-  encoded.map (fun bytes => bytes.extract 0 8)
-
-private theorem extractEncodedHeader_if (condition : Prop) [Decidable condition]
-    (yes no : Except Fir.Wasm.Emit.EncodeError ByteArray) :
-    extractEncodedHeader (if condition then yes else no) =
-      if condition then extractEncodedHeader yes else extractEncodedHeader no := by
-  split <;> rfl
-
-private theorem extractEncodedHeader_ok (bytes : ByteArray) :
-    extractEncodedHeader (.ok bytes) = .ok (bytes.extract 0 8) := rfl
-
-private theorem extractHeader_self :
-    (ByteArray.mk Fir.Wasm.Emit.header).extract 0 8 = ByteArray.mk Fir.Wasm.Emit.header := by
-  simpa only [Array.append_empty] using extractHeader #[]
-
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 600000 in
-/-- Every successful production encoding starts with the version-1 magic and header. -/
-theorem encodeValidated_header (source : Fir.Wasm.Module) (bytes : ByteArray)
-    (encoded : Fir.Wasm.Emit.encodeValidated source = .ok bytes) :
-    bytes.extract 0 8 = ByteArray.mk #[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00] := by
-  simp only [Fir.Wasm.Emit.encodeValidated, encodeCore, Bool.false_eq_true, ↓reduceIte,
-    Bind.bind, Pure.pure, Except.bind, Except.pure] at encoded
-  split at encoded
-  · contradiction
-  split at encoded
-  · contradiction
-  cases h : source.memory <;> simp only [h] at encoded
-  all_goals
-    have extracted := congrArg extractEncodedHeader encoded
-    simp only [extractEncodedHeader_if, extractEncodedHeader_ok, Array.append_assoc,
-      extractHeader, extractHeader_self, ite_self] at extracted
-    exact (Except.ok.inj extracted).symm
-
 /-!
 The encoder adds an unreachable instruction after this explicit return.
 The adapter leaves just the return, and also omits the active data segment.
@@ -812,6 +776,148 @@ theorem decodeExpr_production (context : Context) (agrees : IndexAgreement conte
     (fun n enough => readEnd n false rest enough)]
   simp [Except.map]
 
+private theorem encodeU32_size_lt_pow (groups n : Nat) (bounded : n < 128 ^ (groups + 1)) :
+    (encodeU32 n).size ≤ groups + 1 := by
+  induction groups generalizing n with
+  | zero =>
+    rw [encodeU32.eq_def, ite_eq_left (by simpa using bounded)]
+    decide +revert
+  | succ groups ih =>
+    rw [encodeU32.eq_def]
+    split
+    · simp
+    · have h := ih (n / 128) ((Nat.div_lt_iff_lt_mul (by decide)).mpr
+          (by rw [← Nat.pow_succ]; exact bounded))
+      simp only [Array.size_append, List.size_toArray, List.length_cons, List.length_nil]
+      omega
+
+theorem encodeU32_size_le (n : Nat) (bounded : n < 2 ^ 32) : (encodeU32 n).size ≤ 5 :=
+  encodeU32_size_lt_pow 4 n (Nat.lt_trans bounded (by decide))
+
+private theorem encodeI32_size (n : UInt32) : (encodeI32 n).size = 5 := rfl
+private theorem encodeI64_size (n : UInt64) : (encodeI64 n).size = 10 := rfl
+
+mutual
+
+/-- Maximum bytes for one instruction, including its nested expressions. -/
+def instructionByteBound : Fir.Wasm.Instruction → Nat
+  | .block _ body | .loop _ body => 3 + instructionsByteBound body
+  | .ifElse thn els => 4 + instructionsByteBound thn + instructionsByteBound els
+  | _ => 11
+termination_by i => sizeOf i
+
+def instructionsByteBound : List Fir.Wasm.Instruction → Nat
+  | [] => 0
+  | i :: rest => instructionByteBound i + instructionsByteBound rest
+termination_by is => sizeOf is
+
+end
+
+private theorem encodePlain_exists (ctx : Context) (agrees : IndexAgreement ctx)
+    (i : Fir.Wasm.Instruction) (plain : FirTalos.instructionLabelIndependent i = true ∨
+      ∃ label, i = .br label) (fits : InstructionFits ctx i) (op : Wasm.Instruction)
+    (adapted : FirTalos.instruction (Context.module ctx) (Context.function ctx) (Context.labels ctx) i =
+      .ok op) :
+    ∃ bytes, encodeInstruction ctx i = .ok bytes ∧ bytes.size ≤ instructionByteBound i := by
+  cases i <;>
+    simp only [encodeInstruction.eq_def, FirTalos.instruction.eq_def, InstructionFits.eq_def,
+      instructionByteBound.eq_def, FirTalos.instructionLabelIndependent, agrees.locals, agrees.calls,
+      findLabelIndex_eq, Bind.bind, Pure.pure, Except.bind, Except.pure] at *
+  all_goals try solve | rcases plain with h | ⟨_, h⟩ <;> contradiction
+  all_goals try (
+    split at adapted
+    · rename_i idx lookup
+      simp only [lookup]
+      have h := encodeU32_size_le idx (fits idx lookup)
+      exact ⟨_, rfl, by simp; omega⟩
+    · contradiction)
+  all_goals
+    refine ⟨_, rfl, ?_⟩
+    first
+    | rfl
+    | decide
+    | simp only [Array.size_append, List.size_toArray, List.length_cons, List.length_nil,
+        encodeI32_size, encodeF32, encodeF64]
+      first
+      | omega
+      | have h := encodeU32_size_le _ fits; omega
+      | rename_i off; have h := encodeU32_size_le off.toNat off.toNat_lt; omega
+
+mutual
+
+private theorem encodeInstruction_exists (ctx : Context) (agrees : IndexAgreement ctx)
+    (i : Fir.Wasm.Instruction) (fits : InstructionFits ctx i) (op : Wasm.Instruction)
+    (adapted : FirTalos.instruction (Context.module ctx) (Context.function ctx) (Context.labels ctx) i =
+      .ok op) :
+    ∃ bytes, encodeInstruction ctx i = .ok bytes ∧ bytes.size ≤ instructionByteBound i := by
+  cases i with
+  | block label body | loop label body =>
+    let nested := pushLabel ctx (some label)
+    rw [FirTalos.instruction.eq_def] at adapted
+    change (FirTalos.instructions (Context.module nested) (Context.function nested) (Context.labels nested) body >>= _) = _ at adapted
+    cases sub : FirTalos.instructions (Context.module nested) (Context.function nested) (Context.labels nested) body with
+    | error => simp [sub, Bind.bind, Except.bind] at adapted
+    | ok prog =>
+      obtain ⟨bytes, encoded, bound⟩ := encodeInstructions_exists nested ⟨agrees.locals, agrees.calls⟩
+        body (by simpa only [InstructionFits.eq_def] using fits) prog sub
+      rw [encodeInstruction.eq_def]
+      change ∃ bytes, (encodeInstructions nested #[] body >>= _) = .ok bytes ∧ _
+      rw [encoded]
+      refine ⟨_, rfl, ?_⟩
+      simp only [instructionByteBound.eq_def, Array.size_append, List.size_toArray,
+        List.length_cons, List.length_nil]
+      omega
+  | ifElse thn els =>
+    let nested := pushLabel ctx none
+    rw [InstructionFits.eq_def] at fits
+    rw [FirTalos.instruction.eq_def] at adapted
+    change (do
+      let t ← FirTalos.instructions (Context.module nested) (Context.function nested) (Context.labels nested) thn
+      let e ← FirTalos.instructions (Context.module nested) (Context.function nested) (Context.labels nested) els
+      return Wasm.Instruction.iff 0 0 t e) = _ at adapted
+    cases ht : FirTalos.instructions (Context.module nested) (Context.function nested) (Context.labels nested) thn <;>
+      simp only [ht, Bind.bind, Except.bind, except_error_ne_ok] at adapted
+    cases he : FirTalos.instructions (Context.module nested) (Context.function nested) (Context.labels nested) els <;>
+      simp only [he, except_error_ne_ok] at adapted
+    have ag : IndexAgreement nested := ⟨agrees.locals, agrees.calls⟩
+    obtain ⟨bt, et, st⟩ := encodeInstructions_exists nested ag thn fits.1 _ ht
+    obtain ⟨be, ee, se⟩ := encodeInstructions_exists nested ag els fits.2 _ he
+    rw [encodeInstruction.eq_def]
+    change ∃ bytes, (do
+      let t ← encodeInstructions nested #[] thn
+      let e ← encodeInstructions nested #[] els
+      return #[0x04, 0x40] ++ t ++ #[0x05] ++ e ++ #[0x0b]) = .ok bytes ∧ _
+    rw [et, ee]
+    refine ⟨_, rfl, ?_⟩
+    simp only [instructionByteBound.eq_def, Array.size_append, List.size_toArray,
+      List.length_cons, List.length_nil]
+    omega
+  | br label => exact encodePlain_exists ctx agrees _ (.inr ⟨label, rfl⟩) fits op adapted
+  | _ => exact encodePlain_exists ctx agrees _ (.inl rfl) fits op adapted
+termination_by sizeOf i
+
+private theorem encodeInstructions_exists (ctx : Context) (agrees : IndexAgreement ctx)
+    (is : List Fir.Wasm.Instruction) (fits : InstructionsFit ctx is) (prog : Wasm.Program)
+    (adapted : FirTalos.instructions (Context.module ctx) (Context.function ctx) (Context.labels ctx) is =
+      .ok prog) :
+    ∃ bytes, encodeInstructions ctx #[] is = .ok bytes ∧ bytes.size ≤ instructionsByteBound is := by
+  cases is with
+  | nil => exact ⟨#[], by rw [encodeInstructions.eq_def]; rfl, by rw [instructionsByteBound.eq_def]; rfl⟩
+  | cons i rest =>
+    rw [InstructionsFit.eq_def] at fits
+    rw [FirTalos.instructions.eq_def] at adapted
+    cases hi : FirTalos.instruction (Context.module ctx) (Context.function ctx) (Context.labels ctx) i <;>
+      simp only [hi, Bind.bind, Except.bind, except_error_ne_ok] at adapted
+    cases hr : FirTalos.instructions (Context.module ctx) (Context.function ctx) (Context.labels ctx) rest <;>
+      simp only [hr, except_error_ne_ok] at adapted
+    obtain ⟨bi, ei, si⟩ := encodeInstruction_exists ctx agrees i fits.1 _ hi
+    obtain ⟨br, er, sr⟩ := encodeInstructions_exists ctx agrees rest fits.2 _ hr
+    rw [encodeInstructions_cons, ei, er]
+    exact ⟨_, rfl, by rw [Array.size_append, instructionsByteBound.eq_def]; exact Nat.add_le_add si sr⟩
+termination_by sizeOf is
+
+end
+
 end Instructions
 
 section FunctionBodies
@@ -1031,6 +1137,74 @@ theorem decodeFunctionBody_production (source : Fir.Wasm.Module) (checkIndex : F
   rw [bytesEq]
   exact readCode_production _ code _ (by simpa using localsBound) payloadBound bodyDecoded
 
+private theorem concat_size (xs : List Fir.Wasm.Emit.Bytes) :
+    (concat xs).size = (xs.map Array.size).sum := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [concat_cons, ih]
+
+private theorem encodeVector_size_le (xs : List Fir.Wasm.Emit.Bytes) (bounded : xs.length < 2 ^ 32) :
+    (encodeVector xs).size ≤ 5 + (xs.map Array.size).sum := by
+  simpa only [encodeVector, Array.size_append, concat_size] using
+    Nat.add_le_add_right (encodeU32_size_le xs.length bounded) (xs.map Array.size).sum
+
+/-- Includes the size prefix, local declarations and possible flow marker. -/
+def functionByteBound (fn : Fir.Wasm.Function) : Nat :=
+  12 + 2 * fn.locals.size + instructionsByteBound fn.body
+
+private theorem encodeFunctionBody_exists (source : Fir.Wasm.Module) (checkIndex : Fir.Wasm.CheckIndex)
+    (index : EncodeIndex) (fn : Fir.Wasm.Function) (flow : Fir.Wasm.Flow) (prog : Wasm.Program)
+    (agrees : IndexAgreement (functionEncodeContext source index fn))
+    (fits : InstructionsFit (functionEncodeContext source index fn) fn.body)
+    (adapted : FirTalos.instructions source fn [] fn.body = .ok prog)
+    (checked : encoderFunctionFlow source checkIndex fn = .ok flow)
+    (bounded : functionByteBound fn < 2 ^ 32) :
+    ∃ bytes, encodeFunctionBody source checkIndex index fn = .ok bytes ∧
+      bytes.size ≤ functionByteBound fn ∧ Reads readCode bytes
+        (fn.locals.toList.map (fun entry => FirTalos.abiKind entry.2),
+          prog ++ if flow.fallthrough.isNone then [.unreachable] else []) := by
+  obtain ⟨body, encoded, bodyBound⟩ := encodeInstructions_exists
+    (functionEncodeContext source index fn) agrees fn.body fits prog adapted
+  let locals := fn.locals.toList.map encodeLocalGroup
+  let terminal : Fir.Wasm.Emit.Bytes := if flow.fallthrough.isNone then #[0] else #[]
+  let payload := encodeVector locals ++ body ++ terminal ++ #[0x0b]
+  have lt : fn.locals.size < 2 ^ 32 := by unfold functionByteBound at bounded; omega
+  have localSize : (locals.map Array.size).sum = 2 * fn.locals.size := by
+    change ((fn.locals.toList.map encodeLocalGroup).map Array.size).sum = _
+    rw [← Array.length_toList (xs := fn.locals)]
+    generalize fn.locals.toList = entries
+    induction entries with
+    | nil => rfl
+    | cons hd tl ih =>
+      have single : (encodeLocalGroup hd).size = 2 := by
+        simp only [encodeLocalGroup, Array.size_append, encodeU32.eq_def (value := 1)]
+        rfl
+      simp only [List.map_cons, List.sum_cons, List.length_cons, single]
+      omega
+  have localBound := encodeVector_size_le locals (by simpa [locals] using lt)
+  have termBound : terminal.size ≤ 1 := by unfold terminal; split <;> decide
+  have payloadBound : payload.size + 5 ≤ functionByteBound fn := by
+    simp only [payload, Array.size_append, functionByteBound, List.size_toArray, List.length_cons,
+      List.length_nil]
+    omega
+  have prefixBound := encodeU32_size_le payload.size (by omega)
+  let bytes := encodeU32 payload.size ++ payload
+  have sizeBound : bytes.size ≤ functionByteBound fn := by simp only [bytes, Array.size_append]; omega
+  have ok : encodeFunctionBody source checkIndex index fn = .ok bytes := by
+    unfold encodeFunctionBody
+    change (do
+      let codeBody ← encodeInstructions (functionEncodeContext source index fn) #[] fn.body
+      let observed ← match encoderFunctionFlow source checkIndex fn with
+        | .ok flow => pure flow
+        | .error error => throw (Fir.Wasm.Emit.EncodeError.invalidModule error)
+      let result := encodeVector locals ++ codeBody ++
+        (if observed.fallthrough.isNone then #[0] else #[]) ++ #[0x0b]
+      return encodeU32 result.size ++ result) = _
+    rw [encoded, checked]
+    rfl
+  exact ⟨bytes, ok, sizeBound, decodeFunctionBody_production source checkIndex index fn flow body bytes prog
+    agrees fits encoded adapted checked ok lt (Nat.lt_of_le_of_lt sizeBound bounded)⟩
+
 end FunctionBodies
 
 section Modules
@@ -1040,6 +1214,160 @@ open private buildEncodeIndex encodeSection encodeSignature encodeVector encodeI
   from Fir.Wasm.Emit.Binary
 open private Sections Sections.mk parseSection readSections assemble
   from FirBlueprint.Targets.WasmBinaryDecoder
+
+open private encodeName encodeValueType EncodeIndex EncodeIndex.functionTargets from Fir.Wasm.Emit.Binary
+open private readType readLimits readMemory readGlobalType readGlobal readValueType readCode readExact
+  readImport typeAt Import Import.func readExport readOffset readData from FirBlueprint.Targets.WasmBinaryDecoder
+
+private theorem readVector_map {α β : Type} (p : WasmBinaryDecoder.Parser β) (xs : List α)
+    (enc : α → Fir.Wasm.Emit.Bytes) (val : α → β)
+    (each : ∀ x ∈ xs, Reads p (enc x) (val x)) (bound : xs.length < 2 ^ 32) :
+    Reads (readVector p) (encodeVector (xs.map enc)) (xs.map val) := by
+  apply readVector_production _ (by simpa using bound)
+  clear bound
+  induction xs with
+  | nil => exact .nil
+  | cons x xs ih => exact .cons (each x (by simp)) (ih fun y hy => each y (by simp [hy]))
+
+private theorem readBytes_prefix (bytes : Array UInt8) (rest : List UInt8) :
+    readBytes bytes.size (bytes.toList ++ rest) = .ok (bytes.toList, rest) := by
+  simp only [← Array.length_toList (xs := bytes), readBytes, splitAt_length_append,
+    beq_self_eq_true, ite_true]
+
+private theorem readName_production (name : String) (bounded : name.toUTF8.size < 2 ^ 32) :
+    Reads decodeName (encodeName name) name := by
+  intro rest
+  have utf : String.fromUTF8? name.toUTF8 = some name := by
+    simp [String.fromUTF8?, name.isValidUTF8]
+  have dataRead := readBytes_prefix name.toUTF8.data rest
+  change readBytes name.toUTF8.size _ = _ at dataRead
+  simp only [decodeName, encodeName, Array.toList_append, List.append_assoc, Bind.bind, StateT.bind,
+    Except.bind, decodeU32_production _ bounded, dataRead, Array.toArray_toList, utf,
+    Pure.pure, StateT.pure, Except.pure]
+
+private def binaryType (sig : Fir.Wasm.Signature) : Wasm.FuncType :=
+  { params := sig.params.toList.map FirTalos.abiKind, results := sig.results.toList.map FirTalos.abiKind }
+
+private theorem readKinds (xs : List Fir.Wasm.AbiKind) (bound : xs.length < 2 ^ 32) :
+    Reads (readVector readValueType) (encodeVector (xs.map fun k => #[encodeValueType k.valueType]))
+      (xs.map FirTalos.abiKind) := by
+  apply readVector_map _ _ _ _ _ bound
+  intro k _ rest
+  cases h : k.valueType <;> simp only [encodeValueType, FirTalos.abiKind, h] <;> rfl
+
+private theorem readType_production (sig : Fir.Wasm.Signature)
+    (params : sig.params.size < 2 ^ 32) (results : sig.results.size < 2 ^ 32) :
+    Reads readType (encodeSignature sig) (binaryType sig) := by
+  intro rest
+  simp only [readType, encodeSignature, Array.toList_append, List.cons_append,
+    List.nil_append, List.append_assoc, Bind.bind, StateT.bind, Except.bind,
+    show ∀ xs, expectByte 0x60 (0x60 :: xs) = .ok ((), xs) from fun _ => rfl,
+    readKinds sig.params.toList (by simpa using params) _, readKinds sig.results.toList (by simpa using results) _]
+  rfl
+
+private theorem readImport_production (types : List Wasm.FuncType) (index : Nat) (i : Fir.Wasm.Import)
+    (found : types[index]? = some (binaryType i.signature)) (idx : index < 2 ^ 32)
+    (origin : i.moduleName.toUTF8.size < 2 ^ 32) (name : i.itemName.toUTF8.size < 2 ^ 32) :
+    Reads (readImport types) (encodeImport index i) (Import.func (FirTalos.importDecl i)) := by
+  intro rest
+  simp only [readImport, encodeImport, Array.toList_append, List.cons_append,
+    List.nil_append, List.append_assoc, Bind.bind, StateT.bind, Except.bind, readName_production _ origin _,
+    readName_production _ name _, readByte, decodeU32_production _ idx, typeAt, found]
+  rfl
+
+private theorem readExport_name (name : String) (kind : UInt8) (idx : Nat)
+    (k : kind ≤ 3) (n : name.toUTF8.size < 2 ^ 32) (i : idx < 2 ^ 32) :
+    Reads readExport (encodeName name ++ #[kind] ++ encodeU32 idx) (kind, name, idx) := by
+  intro rest
+  simp only [readExport, Array.toList_append, List.cons_append, List.nil_append,
+    List.append_assoc, Bind.bind, StateT.bind, Except.bind, readName_production _ n _, readByte,
+    UInt8.not_lt.mpr k, ↓reduceIte, decodeU32_production _ i]
+  rfl
+
+private def binaryMemory (m : Fir.Wasm.MemoryDecl) : Wasm.MemDecl :=
+  { pagesMin := m.pagesMin, pagesMax := m.pagesMax }
+
+private theorem readMemory_production (m : Fir.Wasm.MemoryDecl) :
+    Reads readMemory (encodeMemory m) (binaryMemory m) := by
+  intro rest
+  cases h : m.pagesMax with
+  | none | some _ =>
+    simp only [readMemory, readLimits, encodeMemory, Array.toList_append,
+      List.append_assoc, List.cons_append, List.nil_append, Bind.bind, StateT.bind, Except.bind,
+      readByte, decodeU32_production _ (UInt32.toNat_lt _), Pure.pure, StateT.pure, Except.pure,
+      Option.map, UInt32.ofNat_toNat, binaryMemory, h]
+
+private def globalOpcode : Fir.Wasm.GlobalInit → UInt8
+  | .i32 _ => 0x41 | .i64 _ => 0x42 | .f32 _ => 0x43 | .f64 _ => 0x44
+
+private def globalImmediate : Fir.Wasm.GlobalInit → Fir.Wasm.Emit.Bytes
+  | .i32 v => encodeI32 v | .i64 v => encodeI64 v | .f32 v => encodeF32 v | .f64 v => encodeF64 v
+
+private def globalConst : Fir.Wasm.GlobalInit → Wasm.Instruction
+  | .i32 v => .const v | .i64 v => .constI64 v | .f32 v => .f32Const v | .f64 v => .f64Const v
+
+private theorem globalConst_production (init : Fir.Wasm.GlobalInit) (rest : List UInt8) :
+    decodeExpr (globalOpcode init :: ((globalImmediate init).toList ++ 0x0b :: rest)) =
+      .ok ([globalConst init], rest) := by
+  have reads := readPlain (globalOpcode init) (globalImmediate init).toList (globalConst init)
+    (by cases init <;> simp only [globalOpcode] <;> decide) (by
+      intro suffix
+      cases init with
+      | i32 v =>
+        change (Wasm.Instruction.const <$> decodeS32 : WasmBinaryDecoder.Parser _) _ = _
+        simp [Functor.map, StateT.map, Except.map, decodeS32_encodeS32, globalImmediate, globalConst]
+      | i64 v =>
+        change (Wasm.Instruction.constI64 <$> decodeS64 : WasmBinaryDecoder.Parser _) _ = _
+        simp [Functor.map, StateT.map, Except.map, decodeS64_encodeS64, globalImmediate, globalConst]
+      | f32 v => exact decodeF32_production v suffix
+      | f64 v => exact decodeF64_production v suffix)
+  unfold decodeExpr
+  let imm := (globalImmediate init).toList
+  have parsed := reads.2 (imm.length + (rest.length + 1)) false (0x0b :: rest) rest []
+    Delimiter.endBlock (by simp [imm]) (readEnd _ false rest (by omega))
+  simpa only [List.toList_toArray, List.cons_append, List.length_cons, List.length_append,
+    imm, Except.map] using congrArg (Except.map fun ((p, _), s) => (p, s)) parsed
+
+private def binaryGlobal (g : Fir.Wasm.GlobalDecl) : Wasm.GlobalDecl :=
+  { init := FirTalos.globalValue g.init, declaredType := some (FirTalos.abiKind g.kind),
+    isMut := true, sourceInit := some [globalConst g.init] }
+
+private theorem readGlobal_production (g : Fir.Wasm.GlobalDecl) :
+    Reads readGlobal (encodeGlobal g) (binaryGlobal g) := by
+  intro rest
+  have enc : encodeGlobal g = #[encodeValueType g.kind.valueType, 1, globalOpcode g.init] ++
+      globalImmediate g.init ++ #[0x0b] := by
+    cases g with
+    | mk k i => cases i <;> simp [encodeGlobal, globalOpcode, globalImmediate]
+  have typeRead (tail : List UInt8) :
+      readGlobalType (encodeValueType g.kind.valueType :: 1 :: tail) =
+        .ok ((FirTalos.abiKind g.kind, true), tail) := by
+    cases h : g.kind.valueType <;> simp only [h, encodeValueType, FirTalos.abiKind] <;> rfl
+  rw [enc]
+  simp only [Array.toList_append, List.cons_append, List.nil_append,
+    List.append_assoc, readGlobal, Bind.bind, StateT.bind, Except.bind, typeRead, globalConst_production]
+  cases g with
+  | mk k i => cases i <;> rfl
+
+private def binaryData (d : Fir.Wasm.DataSegment) : Wasm.DataSegment :=
+  { offset := some d.offset, bytes := d.bytes.toList, memIdx := 0, offsetType := some .i32 }
+
+private theorem readData_production (d : Fir.Wasm.DataSegment) (bound : d.bytes.size < 2 ^ 32) :
+    Reads readData (encodeDataSegment d) (binaryData d) := by
+  intro rest
+  have expr := globalConst_production (.i32 d.offset)
+  simp only [globalOpcode, globalImmediate, globalConst] at expr
+  simp only [readData, encodeDataSegment, Array.toList_append, List.cons_append,
+    List.nil_append, List.append_assoc, Bind.bind, StateT.bind, Except.bind, readOffset,
+    decodeU32_single 0 (by decide), expr, Pure.pure, StateT.pure, Except.pure,
+    decodeU32_production _ bound, readBytes_prefix]
+  rfl
+
+private theorem encodeSection_size_le (id : UInt8) (payload : Fir.Wasm.Emit.Bytes)
+    (bounded : payload.size < 2 ^ 32) : (encodeSection id payload).size ≤ 6 + payload.size := by
+  have := encodeU32_size_le _ bounded
+  simp only [encodeSection, Array.size_append, List.size_toArray, List.length_cons, List.length_nil]
+  omega
 
 private theorem decodeSection_production (id : UInt8) (payload : Fir.Wasm.Emit.Bytes)
     (rest : List UInt8) (bounded : payload.size < 2 ^ 32) :
@@ -1150,6 +1478,15 @@ private theorem encodeValidated_sections (source : Fir.Wasm.Module) :
   cases choices : emittedChoices source <;>
     simp [emittedSections, choices, Except.map, serializeChoices_eq]
 
+/-- Every successful production encoding starts with the version-1 magic and header. -/
+theorem encodeValidated_header (source : Fir.Wasm.Module) (bytes : ByteArray)
+    (encoded : Fir.Wasm.Emit.encodeValidated source = .ok bytes) :
+    bytes.extract 0 8 = ByteArray.mk Fir.Wasm.Emit.header := by
+  rw [encodeValidated_sections] at encoded
+  cases h : emittedSections source <;> simp [h, Except.map] at encoded
+  subst bytes
+  apply extractHeader
+
 private inductive SectionChain : UInt8 → Sections → List (UInt8 × Fir.Wasm.Emit.Bytes) → Sections → Prop
   | nil (previous : UInt8) (sections : Sections) : SectionChain previous sections [] sections
   | cons {previous id : UInt8} {before next final : Sections}
@@ -1206,6 +1543,684 @@ theorem decodeModule_production (source : Fir.Wasm.Module) (bytes : ByteArray)
   simp only [decodeWasmModule, Array.toList_append, Fir.Wasm.Emit.header,
     List.toList_toArray, List.cons_append, List.nil_append, Bind.bind, Except.bind,
     Array.length_toList, parsed, assembled]
+
+open private validateModuleShapeWithIndex validateLazyCacheInitializers validateFunctionWithIndex
+  from Fir.Wasm.Validate
+
+private def signatures (m : Fir.Wasm.Module) : List Fir.Wasm.Signature :=
+  m.imports.toList.map (·.signature) ++ m.functions.toList.map Fir.Wasm.Function.signature
+
+private def globalRows (m : Fir.Wasm.Module) :=
+  (m.cacheGlobalKinds.map zeroGlobal ++ m.globals).toList
+
+private def memoryExportName (m : Fir.Wasm.Module) := m.memory.bind (·.exportName)
+
+private def exportRows (m : Fir.Wasm.Module) : List Wasm.Export :=
+  m.exports.toList.filterMap fun name =>
+    (m.functions.findIdx? (·.name == name)).map fun n =>
+      { name := name.toString, funcIdx := m.imports.size + n }
+
+private abbrev small (n : Nat) := n < 2 ^ 32
+
+/-- All sizes are computed on source syntax, before byte serialization. -/
+structure ModuleByteBounds (m : Fir.Wasm.Module) : Prop where
+  types : small (5 + ((signatures m).map fun s => 11 + s.params.size + s.results.size).sum)
+  imports : small (5 + (m.imports.toList.map fun i =>
+    16 + i.moduleName.toUTF8.size + i.itemName.toUTF8.size).sum)
+  functions : small (5 + 5 * m.functions.size)
+  globals : small (5 + 14 * (globalRows m).length)
+  exports : small (5 + (m.exports.toList.map fun n => 11 + n.toString.toUTF8.size).sum +
+    (((memoryExportName m).toList.map fun n => 11 + n.toUTF8.size).sum))
+  code : small (5 + (m.functions.toList.map functionByteBound).sum)
+  data : small (5 + (m.dataSegments.toList.map fun d => 13 + d.bytes.size).sum)
+
+/-- All indices appearing in instructions fit in the u32 wire representation. -/
+def ModuleInstructionsFit (m : Fir.Wasm.Module) : Prop :=
+  ∀ fn ∈ m.functions.toList, InstructionsFit (functionEncodeContext m (buildEncodeIndex m) fn) fn.body
+
+/-- Agreement between the encoder's acceleration tables and the adapter's source order. -/
+structure ModuleIndexAgreement (m : Fir.Wasm.Module) : Prop where
+  functions : ∀ fn ∈ m.functions.toList, IndexAgreement (functionEncodeContext m (buildEncodeIndex m) fn)
+  exports : ∀ n ∈ m.exports.toList, ∃ i, m.functions.findIdx? (·.name == n) = some i ∧
+    (EncodeIndex.functionTargets (buildEncodeIndex m)).get? n = some (m.imports.size + i)
+
+private theorem cost_le_sum {α : Type} {x : α} {xs : List α} (cost : α → Nat) (hx : x ∈ xs) :
+    cost x ≤ (xs.map cost).sum := by
+  induction xs with
+  | nil => cases hx
+  | cons y ys ih =>
+    simp only [List.mem_cons] at hx
+    simp only [List.map_cons, List.sum_cons]
+    rcases hx with rfl | h
+    · omega
+    · exact Nat.le_add_left_of_le (ih h)
+
+private theorem costs_mono {α : Type} (xs : List α) (a b : α → Nat)
+    (le : ∀ x ∈ xs, a x ≤ b x) : (xs.map a).sum ≤ (xs.map b).sum := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => exact Nat.add_le_add (le _ (by simp)) (ih fun y hy => le _ (by simp [hy]))
+
+private theorem constantCosts {α : Type} (xs : List α) (c : Nat) :
+    (xs.map fun _ => c).sum = c * xs.length := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih => simp [Nat.mul_add, Nat.add_comm, Nat.mul_comm]
+
+private theorem mappedVectorBound {α : Type} (xs : List α) (enc : α → Fir.Wasm.Emit.Bytes)
+    (cost : α → Nat) (count : small xs.length) (each : ∀ x ∈ xs, (enc x).size ≤ cost x) :
+    (encodeVector (xs.map enc)).size ≤ 5 + (xs.map cost).sum := by
+  apply Nat.le_trans (encodeVector_size_le _ (by simpa using count))
+  apply Nat.add_le_add_left
+  simpa only [List.map_map, Function.comp_def] using costs_mono xs (fun x => (enc x).size) cost each
+
+private theorem typeCount (m : Fir.Wasm.Module) (b : ModuleByteBounds m) :
+    small (m.imports.size + m.functions.size) := by
+  have h := costs_mono (signatures m) (fun _ => 1) (fun s => 11 + s.params.size + s.results.size)
+    (fun _ _ => by omega)
+  rw [constantCosts, Nat.one_mul] at h
+  rw [show (signatures m).length = m.imports.size + m.functions.size by simp [signatures]] at h
+  exact Nat.lt_of_le_of_lt (by omega) b.types
+
+private theorem checkedFlow (m : Fir.Wasm.Module) (fn : Fir.Wasm.Function)
+    (valid : Fir.Wasm.validateFunction m fn = .ok ()) :
+    ∃ flow, encoderFunctionFlow m m.checkIndex fn = .ok flow := by
+  cases h : encoderFunctionFlow m m.checkIndex fn with
+  | ok flow => exact ⟨flow, rfl⟩
+  | error err =>
+    unfold Fir.Wasm.validateFunction validateFunctionWithIndex at valid
+    unfold encoderFunctionFlow at h
+    simp only [Bind.bind, Except.bind] at valid
+    repeat' split at valid
+    all_goals first | contradiction | simp_all
+
+private theorem checkedFunctions (m : Fir.Wasm.Module) (valid : Fir.Wasm.validateModule m = .ok ()) :
+    ∀ fn ∈ m.functions.toList, Fir.Wasm.validateFunction m fn = .ok () := by
+  unfold Fir.Wasm.validateModule at valid
+  cases hs : validateModuleShapeWithIndex m.checkIndex m <;>
+    simp only [hs, Bind.bind, Except.bind, except_error_ne_ok] at valid
+  cases hc : validateLazyCacheInitializers m <;>
+    simp only [hc, except_error_ne_ok] at valid
+  have listRun : m.functions.toList.forM (Fir.Wasm.validateFunction m) = .ok () := by
+    change m.functions.forM (Fir.Wasm.validateFunction m) = .ok () at valid
+    have eq {α : Type} (a : Array α) (f : α → Except Fir.Wasm.SymbolicError PUnit) :
+        a.forM f = a.toList.forM f := by
+      obtain ⟨xs⟩ := a
+      rw [Array.forM_eq_forM, List.forM_toArray]
+    exact (eq _ _).symm.trans valid
+  generalize m.functions.toList = fs at listRun ⊢
+  induction fs with
+  | nil => simp
+  | cons f fs ih =>
+    rw [List.forM_eq_forM, List.forM_cons] at listRun
+    cases hf : Fir.Wasm.validateFunction m f <;>
+      simp only [hf, Bind.bind, Except.bind, except_error_ne_ok] at listRun
+    intro fn mem
+    rcases List.mem_cons.mp mem with rfl | h
+    · exact hf
+    · exact ih listRun _ h
+
+private structure BodyRow where
+  fn : Fir.Wasm.Function
+  prog : Wasm.Program
+  flow : Fir.Wasm.Flow
+  bytes : Fir.Wasm.Emit.Bytes
+
+private def BodyRow.code (r : BodyRow) : List Wasm.ValueType × Wasm.Program :=
+  (r.fn.locals.toList.map (fun entry => FirTalos.abiKind entry.2),
+    r.prog ++ if r.flow.fallthrough.isNone then [.unreachable] else [])
+
+private def BodyRow.adapted (m : Fir.Wasm.Module) (r : BodyRow) : Wasm.Function :=
+  { params := r.fn.params.toList.map fun e => FirTalos.abiKind e.2
+    locals := r.code.1, results := r.fn.results.toList.map FirTalos.abiKind
+    body := r.prog ++ FirTalos.functionTerminal m r.fn }
+
+private def BodyRow.decoded (r : BodyRow) (idx : Nat) : Wasm.Function :=
+  { params := r.fn.params.toList.map fun e => FirTalos.abiKind e.2
+    locals := r.code.1, results := r.fn.results.toList.map FirTalos.abiKind
+    body := r.code.2, typeIdx := some idx }
+
+private theorem functionRows (m : Fir.Wasm.Module) (fs : List Fir.Wasm.Function)
+    (gs : List Wasm.Function) (mapped : fs.mapM (FirTalos.function m) = .ok gs)
+    (valid : ∀ fn ∈ fs, Fir.Wasm.validateFunction m fn = .ok ())
+    (agree : ∀ fn ∈ fs, IndexAgreement (functionEncodeContext m (buildEncodeIndex m) fn))
+    (fit : ∀ fn ∈ fs, InstructionsFit (functionEncodeContext m (buildEncodeIndex m) fn) fn.body)
+    (bounds : ∀ fn ∈ fs, small (functionByteBound fn)) :
+    ∃ rows : List BodyRow, rows.map BodyRow.fn = fs ∧ rows.map (BodyRow.adapted m) = gs ∧
+      fs.mapM (encodeFunctionBody m m.checkIndex (buildEncodeIndex m)) = .ok (rows.map BodyRow.bytes) ∧
+      ∀ r ∈ rows, r.bytes.size ≤ functionByteBound r.fn ∧ Reads readCode r.bytes r.code ∧
+        encoderFunctionFlow m m.checkIndex r.fn = .ok r.flow ∧
+        FirTalos.instructions m r.fn [] r.fn.body = .ok r.prog := by
+  induction fs generalizing gs with
+  | nil =>
+    have eq : [] = gs := Except.ok.inj mapped
+    exact ⟨[], rfl, eq, rfl, by simp⟩
+  | cons f fs ih =>
+    rw [List.mapM_cons] at mapped
+    cases h : FirTalos.instructions m f [] f.body with
+    | error err => simp [FirTalos.function, h, Bind.bind, Except.bind] at mapped
+    | ok prog =>
+      cases tail : fs.mapM (FirTalos.function m) <;>
+        simp only [FirTalos.function, h, tail, Bind.bind, Pure.pure, Except.bind, Except.pure,
+          except_error_ne_ok, Except.ok.injEq] at mapped
+      obtain ⟨rs, rfs, rgs, enc, good⟩ := ih _ tail (fun x hx => valid x (by simp [hx]))
+        (fun x hx => agree x (by simp [hx])) (fun x hx => fit x (by simp [hx]))
+        (fun x hx => bounds x (by simp [hx]))
+      obtain ⟨flow, run⟩ := checkedFlow m f (valid f (by simp))
+      obtain ⟨bytes, encoded, size, read⟩ := encodeFunctionBody_exists m m.checkIndex _ f flow prog
+        (agree f (by simp)) (fit f (by simp)) h run (bounds f (by simp))
+      refine ⟨⟨f, prog, flow, bytes⟩ :: rs, by simp [rfs], ?_, ?_, ?_⟩
+      · simpa only [List.map_cons, rgs, BodyRow.adapted, BodyRow.code] using mapped
+      · simp [List.mapM_cons, encoded, enc, Bind.bind, Except.bind, Pure.pure, Except.pure]
+      · intro r hr
+        rcases List.mem_cons.mp hr with rfl | hr
+        · exact ⟨size, read, run, h⟩
+        · exact good r hr
+
+private theorem signatureSize (sig : Fir.Wasm.Signature)
+    (ps : small sig.params.size) (rs : small sig.results.size) :
+    (encodeSignature sig).size ≤ 11 + sig.params.size + sig.results.size := by
+  have lane (a : Array Fir.Wasm.AbiKind) (h : small a.size) :
+      (encodeVector (a.toList.map fun k => #[encodeValueType k.valueType])).size ≤ 5 + a.size := by
+    simpa only [constantCosts, Nat.one_mul, Array.length_toList] using
+      mappedVectorBound a.toList (fun k => #[encodeValueType k.valueType]) (fun _ => 1)
+        (by simpa using h) (fun _ _ => by rfl)
+  have := lane sig.params ps
+  have := lane sig.results rs
+  simp only [encodeSignature, Array.size_append, List.size_toArray, List.length_cons, List.length_nil]
+  omega
+
+private theorem typePayload (m : Fir.Wasm.Module) (b : ModuleByteBounds m) :
+    let sigs := signatures m
+    let bs := encodeVector (sigs.map encodeSignature)
+    small bs.size ∧ Reads (readVector readType) bs (sigs.map binaryType) := by
+  have count : small (signatures m).length := by simpa [signatures] using typeCount m b
+  have each (s) (hs : s ∈ signatures m) : small s.params.size ∧ small s.results.size := by
+    have := cost_le_sum (fun s : Fir.Wasm.Signature => 11 + s.params.size + s.results.size) hs
+    have := b.types
+    unfold small at *
+    omega
+  exact ⟨Nat.lt_of_le_of_lt (mappedVectorBound _ _ _ count (fun s h =>
+    signatureSize s (each s h).1 (each s h).2)) b.types,
+    readVector_map _ _ _ _ (fun s h => readType_production s (each s h).1 (each s h).2) count⟩
+
+private theorem encodeName_size (s : String) (bound : small s.toUTF8.size) :
+    (encodeName s).size ≤ 5 + s.toUTF8.size := by
+  rw [encodeName, Array.size_append]
+  exact Nat.add_le_add_right (encodeU32_size_le _ bound) s.toUTF8.size
+
+private theorem importPayload (m : Fir.Wasm.Module) (b : ModuleByteBounds m) :
+    let types := (signatures m).map binaryType
+    let bs := encodeVector (m.imports.toList.zipIdx.map fun (i, n) => encodeImport n i)
+    small bs.size ∧ Reads (readVector (readImport types)) bs
+      (m.imports.toList.map (fun i => Import.func (FirTalos.importDecl i))) := by
+  let xs := m.imports.toList
+  let types := (signatures m).map binaryType
+  let cost := fun i : Fir.Wasm.Import => 16 + i.moduleName.toUTF8.size + i.itemName.toUTF8.size
+  have each (row : Fir.Wasm.Import × Nat) (h : row ∈ xs.zipIdx) :
+      small row.2 ∧ small row.1.moduleName.toUTF8.size ∧ small row.1.itemName.toUTF8.size ∧
+        types[row.2]? = some (binaryType row.1.signature) := by
+    have mem := List.fst_mem_of_mem_zipIdx h
+    have hi : row.2 < m.imports.size := by simpa [xs] using List.snd_lt_add_of_mem_zipIdx h
+    have c := cost_le_sum cost mem
+    have bc := b.imports
+    have ct := typeCount m b
+    change 5 + (xs.map cost).sum < 2 ^ 32 at bc
+    dsimp only [cost] at c bc
+    refine ⟨by unfold small at *; omega, by unfold small at *; omega, by unfold small at *; omega, ?_⟩
+    have pos : row.2 < (m.imports.toList.map (·.signature)).length := by simpa only [List.length_map, Array.length_toList] using hi
+    have get : m.imports.toList[row.2]? = some row.1 := List.mem_zipIdx_iff_getElem?.mp h
+    simp only [types, signatures, List.getElem?_map, List.getElem?_append_left pos, get, Option.map_some]
+  have count : small xs.zipIdx.length := by
+    have ct := typeCount m b
+    simp only [xs, List.length_zipIdx, Array.length_toList]
+    unfold small at *
+    omega
+  have sizes := mappedVectorBound xs.zipIdx (fun (i, n) => encodeImport n i) (fun r => cost r.1)
+    count (by
+      intro r hr
+      have ⟨n, a, b, _⟩ := each r hr
+      have := encodeName_size _ a
+      have := encodeName_size _ b
+      have := encodeU32_size_le _ n
+      simp only [encodeImport, Array.size_append, cost, List.size_toArray, List.length_cons, List.length_nil]
+      omega)
+  have proj {α β : Type} (f : α → β) (ls : List α) :
+      (ls.zipIdx.map fun r => f r.1) = ls.map f := by
+    simpa only [List.map_map, Function.comp_def] using congrArg (List.map f) (List.zipIdx_map_fst 0 ls)
+  refine ⟨Nat.lt_of_le_of_lt sizes (by rw [proj]; exact b.imports), ?_⟩
+  rw [← proj (fun i => Import.func (FirTalos.importDecl i)) xs]
+  exact readVector_map _ _ _ _ (fun r h => readImport_production types r.2 r.1
+    (each r h).2.2.2 (each r h).1 (each r h).2.1 (each r h).2.2.1) count
+
+private def functionIndices (m : Fir.Wasm.Module) :=
+  m.functions.toList.zipIdx.map fun (_, i) => m.imports.size + i
+
+private theorem functionPayload (m : Fir.Wasm.Module) (b : ModuleByteBounds m) :
+    let bs := encodeVector (m.functions.toList.zipIdx.map fun (_, i) => encodeU32 (m.imports.size + i))
+    small bs.size ∧ Reads (readVector decodeU32) bs (functionIndices m) := by
+  have count := typeCount m b
+  have fit (r : Fir.Wasm.Function × Nat) (h : r ∈ m.functions.toList.zipIdx) :
+      small (m.imports.size + r.2) := by
+    have hi := List.snd_lt_add_of_mem_zipIdx h
+    simp at hi
+    unfold small at *
+    omega
+  have n : small m.functions.toList.zipIdx.length := by simp; unfold small at *; omega
+  refine ⟨Nat.lt_of_le_of_lt (mappedVectorBound _ _ (fun _ => 5) n
+    (fun r hr => encodeU32_size_le _ (fit r hr))) (by simpa [constantCosts, Nat.mul_comm] using b.functions), ?_⟩
+  exact readVector_map _ _ _ _ (fun r hr => decodeU32_production _ (fit r hr)) n
+
+private theorem globalPayload (m : Fir.Wasm.Module) (b : ModuleByteBounds m) :
+    let bs := encodeVector ((globalRows m).map encodeGlobal)
+    small bs.size ∧ Reads (readVector readGlobal) bs ((globalRows m).map binaryGlobal) := by
+  have bound := b.globals
+  have count : small (globalRows m).length := by unfold small at *; omega
+  refine ⟨Nat.lt_of_le_of_lt (mappedVectorBound _ _ (fun _ => 14) count ?_)
+    (by simpa [constantCosts, Nat.mul_comm] using bound), readVector_map _ _ _ _ (fun g _ => readGlobal_production g) count⟩
+  intro g _
+  cases g with
+  | mk k i => cases i <;> simp [encodeGlobal, encodeI32, encodeI64, encodeF32, encodeF64]
+
+private theorem memoryPayload (d : Fir.Wasm.MemoryDecl) :
+    let bs := encodeVector [encodeMemory d]
+    small bs.size ∧ Reads (readVector readMemory) bs [binaryMemory d] := by
+  refine ⟨?_, readVector_production (.cons (readMemory_production d) .nil) (by change 1 < 2 ^ 32; decide)⟩
+  have pre := encodeVector_size_le [encodeMemory d] (by change 1 < 2 ^ 32; decide)
+  have lo := encodeU32_size_le d.pagesMin.toNat d.pagesMin.toNat_lt
+  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at pre
+  unfold small
+  cases h : d.pagesMax with
+  | none => simp [encodeMemory, h] at pre ⊢; omega
+  | some mx =>
+    have := encodeU32_size_le mx.toNat mx.toNat_lt
+    simp [encodeMemory, h] at pre ⊢
+    omega
+
+private abbrev ExportItem := UInt8 × String × Nat
+
+private def functionExportItem (e : Wasm.Export) : ExportItem := (0, e.name, e.funcIdx)
+private def memoryExportItem (s : String) : ExportItem := (2, s, 0)
+private def exportItemBytes (e : ExportItem) := encodeName e.2.1 ++ #[e.1] ++ encodeU32 e.2.2
+
+private def exportList (m : Fir.Wasm.Module) : List ExportItem :=
+  (exportRows m).map functionExportItem ++ (memoryExportName m).toList.map memoryExportItem
+
+private theorem functionExports (m : Fir.Wasm.Module) (a : ModuleIndexAgreement m) :
+    m.exports.toList.mapM (encodeExport (buildEncodeIndex m)) =
+      .ok ((exportRows m).map (fun e => exportItemBytes (functionExportItem e))) ∧
+    (exportRows m).map Wasm.Export.name = m.exports.toList.map Lean.Name.toString ∧
+    ∀ e ∈ exportRows m, e.funcIdx < m.imports.size + m.functions.size := by
+  have ag := a.exports
+  unfold exportRows
+  generalize m.exports.toList = xs at ag ⊢
+  induction xs with
+  | nil => exact ⟨rfl, rfl, by simp⟩
+  | cons n xs ih =>
+    obtain ⟨i, found, enc⟩ := ag n (by simp)
+    obtain ⟨tail, names, bounds⟩ := ih fun x hx => ag x (by simp [hx])
+    simp only [List.filterMap_cons, found, Option.map_some, List.map_cons, List.mapM_cons]
+    refine ⟨?_, congrArg (_ :: ·) names, ?_⟩
+    · simp only [encodeExport, enc, Bind.bind, Pure.pure, Except.bind, Except.pure] at tail ⊢
+      rw [tail]
+      rfl
+    · intro e he
+      rcases List.mem_cons.mp he with rfl | he
+      · exact Nat.add_lt_add_left (Array.findIdx?_eq_some_iff_findIdx_eq.mp found).1 _
+      · exact bounds _ he
+
+private theorem exportPayload (m : Fir.Wasm.Module) (a : ModuleIndexAgreement m) (b : ModuleByteBounds m) :
+    let items := exportList m
+    let bs := encodeVector (items.map exportItemBytes)
+    small bs.size ∧ Reads (readVector readExport) bs items := by
+  obtain ⟨_, names, bounds⟩ := functionExports m a
+  let cost := fun e : ExportItem => 11 + e.2.1.toUTF8.size
+  have bc : small (5 + ((exportList m).map cost).sum) := by
+    have eq := congrArg (List.map fun s : String => 11 + s.toUTF8.size) names
+    simp only [List.map_map, Function.comp_def] at eq
+    simpa only [exportList, List.map_append, List.sum_append, List.map_map, Function.comp_def,
+      cost, functionExportItem, memoryExportItem, eq, Nat.add_assoc] using b.exports
+  have count : small (exportList m).length := by
+    have := costs_mono (exportList m) (fun _ => 1) cost (fun _ _ => by dsimp [cost]; omega)
+    rw [constantCosts, Nat.one_mul] at this
+    unfold small at *
+    omega
+  have each (e : ExportItem) (he : e ∈ exportList m) : e.1 ≤ 3 ∧ small e.2.1.toUTF8.size ∧ small e.2.2 := by
+    have name : small e.2.1.toUTF8.size := by
+      have := cost_le_sum cost he
+      change 11 + e.2.1.toUTF8.size ≤ _ at this
+      unfold small at *
+      omega
+    rcases List.mem_append.mp he with h | h <;> obtain ⟨x, hx, rfl⟩ := List.mem_map.mp h
+    · exact ⟨by change (0 : UInt8) ≤ 3; decide, name, Nat.lt_trans (bounds x hx) (typeCount m b)⟩
+    · exact ⟨by change (2 : UInt8) ≤ 3; decide, name, by change 0 < 2 ^ 32; decide⟩
+  refine ⟨Nat.lt_of_le_of_lt (mappedVectorBound _ _ cost count ?_) bc, ?_⟩
+  · intro e he
+    have := encodeName_size _ (each e he).2.1
+    have := encodeU32_size_le _ (each e he).2.2
+    simp only [exportItemBytes, cost, Array.size_append, List.size_toArray, List.length_cons, List.length_nil]
+    omega
+  · simpa using readVector_map readExport (exportList m) exportItemBytes
+      (fun e => e) (fun e h => readExport_name _ _ _ (each e h).1 (each e h).2.1 (each e h).2.2) count
+
+private theorem codePayload (m : Fir.Wasm.Module) (b : ModuleByteBounds m) (rs : List BodyRow)
+    (fs : rs.map BodyRow.fn = m.functions.toList)
+    (each : ∀ r ∈ rs, r.bytes.size ≤ functionByteBound r.fn ∧ Reads readCode r.bytes r.code) :
+    let bs := encodeVector (rs.map BodyRow.bytes)
+    small bs.size ∧ Reads (readVector readCode) bs (rs.map BodyRow.code) := by
+  have len := congrArg List.length fs
+  simp only [List.length_map, Array.length_toList] at len
+  have count : small rs.length := by have := typeCount m b; unfold small at *; omega
+  have costs := congrArg (List.map functionByteBound) fs
+  simp only [List.map_map, Function.comp_def] at costs
+  exact ⟨Nat.lt_of_le_of_lt (mappedVectorBound _ _ (fun r => functionByteBound r.fn) count
+    (fun r h => (each r h).1)) (by rw [costs]; exact b.code),
+    readVector_map _ _ _ _ (fun r h => (each r h).2) count⟩
+
+private theorem dataPayload (m : Fir.Wasm.Module) (b : ModuleByteBounds m) :
+    let xs := m.dataSegments.toList
+    let bs := encodeVector (xs.map encodeDataSegment)
+    small bs.size ∧ Reads (readVector readData) bs (xs.map binaryData) := by
+  let xs := m.dataSegments.toList
+  let cost := fun d : Fir.Wasm.DataSegment => 13 + d.bytes.size
+  have bc : small (5 + (xs.map cost).sum) := b.data
+  have count : small xs.length := by
+    have := costs_mono xs (fun _ => 1) cost (fun _ _ => by dsimp [cost]; omega)
+    rw [constantCosts, Nat.one_mul] at this
+    unfold small at *
+    omega
+  have fit (d) (hd : d ∈ xs) : small d.bytes.size := by
+    have := cost_le_sum cost hd
+    change 13 + d.bytes.size ≤ _ at this
+    unfold small at *
+    omega
+  refine ⟨Nat.lt_of_le_of_lt (mappedVectorBound xs _ cost count ?_) bc,
+    readVector_map _ xs _ _ (fun d hd => readData_production d (fit d hd)) count⟩
+  intro d hd
+  have := encodeU32_size_le _ (fit d hd)
+  simp only [cost, encodeDataSegment, Array.size_append, encodeI32_size, List.size_toArray,
+    List.length_cons, List.length_nil]
+  omega
+
+open private Sections.types Sections.imports Sections.signatures Sections.memories Sections.globals
+  Sections.exports Sections.code Sections.data from FirBlueprint.Targets.WasmBinaryDecoder
+
+private def vectorChoice (id : UInt8) (bs : List Fir.Wasm.Emit.Bytes) : SectionChoice :=
+  (bs.isEmpty, id, encodeVector bs)
+
+private def memoryChoice : Option Fir.Wasm.MemoryDecl → SectionChoice
+  | none => (true, 5, #[])
+  | some d => vectorChoice 5 [encodeMemory d]
+
+private def moduleChoices (m : Fir.Wasm.Module) (rs : List BodyRow) : List SectionChoice := [
+  vectorChoice 1 ((signatures m).map encodeSignature),
+  vectorChoice 2 (m.imports.toList.zipIdx.map fun (i, n) => encodeImport n i),
+  vectorChoice 3 (m.functions.toList.zipIdx.map fun (_, n) => encodeU32 (m.imports.size + n)),
+  memoryChoice m.memory,
+  vectorChoice 6 ((globalRows m).map encodeGlobal),
+  vectorChoice 7 ((exportList m).map exportItemBytes),
+  vectorChoice 10 (rs.map BodyRow.bytes),
+  vectorChoice 11 (m.dataSegments.toList.map encodeDataSegment)]
+
+private theorem emitted_moduleChoices (m : Fir.Wasm.Module) (rs : List BodyRow)
+    (a : ModuleIndexAgreement m) (fs : rs.map BodyRow.fn = m.functions.toList)
+    (encoded : m.functions.toList.mapM (encodeFunctionBody m m.checkIndex (buildEncodeIndex m)) =
+      .ok (rs.map BodyRow.bytes)) :
+    emittedSections m = .ok (selectSections (moduleChoices m rs)) := by
+  have ex := (functionExports m a).1
+  have emptyRs : rs.isEmpty = m.functions.isEmpty := by
+    simpa using congrArg List.isEmpty fs
+  have memoryExports : (match m.memory.bind (·.exportName) with
+      | none => [] | some n => [encodeMemoryExport n]) =
+      (memoryExportName m).toList.map (fun n => exportItemBytes (memoryExportItem n)) := by
+    unfold memoryExportName
+    cases m.memory.bind (·.exportName) <;> rfl
+  simp only [emittedSections, emittedChoices, ex, encoded, Except.map, Bind.bind, Pure.pure,
+    Except.bind, Except.pure, moduleChoices, memoryChoice, vectorChoice, memoryExports, exportList, List.map_append,
+    List.map_map, Function.comp_def, signatures, globalRows]
+  have zipEmpty {α : Type} (xs : List α) : xs.zipIdx.isEmpty = xs.isEmpty := by cases xs <;> rfl
+  have globalsEmpty : (m.cacheGlobalKinds.map zeroGlobal ++ m.globals).isEmpty =
+      (m.cacheGlobalKinds.isEmpty && m.globals.isEmpty) := by
+    rw [← Array.isEmpty_toList]
+    simp
+  simp [emptyRs, zipEmpty, globalsEmpty, List.isEmpty_append]
+
+private def binarySections (m : Fir.Wasm.Module) (rs : List BodyRow) : Sections :=
+  Sections.mk ((signatures m).map binaryType) (m.imports.toList.map fun i => Import.func (FirTalos.importDecl i))
+    (functionIndices m) [] (m.memory.toList.map binaryMemory) ((globalRows m).map binaryGlobal)
+    (exportList m) none [] (rs.map BodyRow.code) (m.dataSegments.toList.map binaryData)
+
+private theorem readExact_production {α : Type} {p : WasmBinaryDecoder.Parser α}
+    {bs : Fir.Wasm.Emit.Bytes} {v : α} (r : Reads p bs v) : readExact p bs.toList = .ok v := by
+  have h := r []
+  simp only [List.append_nil] at h
+  simp [readExact, h, Bind.bind, Except.bind, Pure.pure, Except.pure]
+
+private theorem lowerPrevious {lo hi : UInt8} {s f : Sections} {xs : List (UInt8 × Fir.Wasm.Emit.Bytes)}
+    (lt : lo < hi) (chain : SectionChain hi s xs f) : SectionChain lo s xs f := by
+  cases chain with
+  | nil => exact .nil ..
+  | cons ord bound parse tail => exact .cons (UInt8.lt_trans lt ord) bound parse tail
+
+private theorem vectorStep {α : Type} {prev id : UInt8} {p : WasmBinaryDecoder.Parser α}
+    {items : List Fir.Wasm.Emit.Bytes} {vs : List α} {s final : Sections}
+    {put : Sections → List α → Sections} {rest : List SectionChoice}
+    (ordered : prev < id) (empty : put s [] = s) (skip : items.isEmpty = vs.isEmpty)
+    (read : small (encodeVector items).size ∧ Reads (readVector p) (encodeVector items) vs)
+    (parse : ∀ bs : List UInt8, parseSection s id bs = (readExact (readVector p) bs).map (put s))
+    (tail : SectionChain id (put s vs) (selectSections rest) final) :
+    SectionChain prev s (selectSections (vectorChoice id items :: rest)) final := by
+  by_cases h : items.isEmpty
+  · have e := List.isEmpty_iff.mp (skip ▸ h : vs.isEmpty)
+    rw [e, empty] at tail
+    simpa [vectorChoice, selectSections, h] using lowerPrevious ordered tail
+  · have parsed := (parse (encodeVector items).toList).trans
+      (congrArg (Except.map (put s)) (readExact_production read.2))
+    simpa [vectorChoice, selectSections, h] using SectionChain.cons ordered read.1 parsed tail
+
+private def setTypes : Sections → List Wasm.FuncType → Sections
+  | Sections.mk _ imports signatures tables memories globals exports start elements code data, v =>
+    Sections.mk v imports signatures tables memories globals exports start elements code data
+
+private def setImports : Sections → List Import → Sections
+  | Sections.mk types _ signatures tables memories globals exports start elements code data, v =>
+    Sections.mk types v signatures tables memories globals exports start elements code data
+
+private def setSignatures : Sections → List Nat → Sections
+  | Sections.mk types imports _ tables memories globals exports start elements code data, v =>
+    Sections.mk types imports v tables memories globals exports start elements code data
+
+private def setMemories : Sections → List Wasm.MemDecl → Sections
+  | Sections.mk types imports signatures tables _ globals exports start elements code data, v =>
+    Sections.mk types imports signatures tables v globals exports start elements code data
+
+private def setGlobals : Sections → List Wasm.GlobalDecl → Sections
+  | Sections.mk types imports signatures tables memories _ exports start elements code data, v =>
+    Sections.mk types imports signatures tables memories v exports start elements code data
+
+private def setExports : Sections → List ExportItem → Sections
+  | Sections.mk types imports signatures tables memories globals _ start elements code data, v =>
+    Sections.mk types imports signatures tables memories globals v start elements code data
+
+private def setCode : Sections → List (List Wasm.ValueType × Wasm.Program) → Sections
+  | Sections.mk types imports signatures tables memories globals exports start elements _ data, v =>
+    Sections.mk types imports signatures tables memories globals exports start elements v data
+
+private def setData : Sections → List Wasm.DataSegment → Sections
+  | Sections.mk types imports signatures tables memories globals exports start elements code _, v =>
+    Sections.mk types imports signatures tables memories globals exports start elements code v
+
+private theorem memoryStep {prev : UInt8} {m : Option Fir.Wasm.MemoryDecl} {s final : Sections}
+    {rest : List SectionChoice} (ord : prev < 5) (empty : Sections.memories s = [])
+    (tail : SectionChain 5 (setMemories s (m.toList.map binaryMemory)) (selectSections rest) final) :
+    SectionChain prev s (selectSections (memoryChoice m :: rest)) final := by
+  have reset : setMemories s [] = s := by cases s; simp_all [setMemories]
+  cases m with
+  | none =>
+    simpa only [memoryChoice, Option.toList_none, List.map_nil, reset, selectSections, List.filterMap_cons, ite_true] using
+      lowerPrevious ord tail
+  | some d =>
+    exact vectorStep (p := readMemory) (put := setMemories)
+      ord reset rfl (memoryPayload d) (fun bs => by
+        cases s
+        simp only [parseSection]
+        cases readExact (readVector readMemory) bs <;> rfl) tail
+
+private theorem moduleChain (m : Fir.Wasm.Module) (rs : List BodyRow) (a : ModuleIndexAgreement m)
+    (b : ModuleByteBounds m) (fs : rs.map BodyRow.fn = m.functions.toList)
+    (each : ∀ r ∈ rs, r.bytes.size ≤ functionByteBound r.fn ∧ Reads readCode r.bytes r.code) :
+    SectionChain 0 (Sections.mk [] [] [] [] [] [] [] none [] [] [])
+      (selectSections (moduleChoices m rs)) (binarySections m rs) := by
+  unfold moduleChoices
+  have zipEmpty {α : Type} (xs : List α) : xs.zipIdx.isEmpty = xs.isEmpty := by cases xs <;> rfl
+  apply vectorStep (p := readType) (put := setTypes)
+    (by decide) rfl (by simp) (typePayload m b)
+  · intro bs
+    simp only [parseSection]
+    cases readExact (readVector readType) bs <;> rfl
+  apply vectorStep (p := (readImport _)) (put := setImports)
+    (by decide) rfl (by simp [zipEmpty]) (importPayload m b)
+  · intro bs
+    simp only [parseSection]
+    dsimp only [setTypes]
+    cases readExact (readVector (readImport ((signatures m).map binaryType))) bs <;> rfl
+  apply vectorStep (p := decodeU32) (put := setSignatures)
+    (by decide) rfl (by simp [functionIndices]) (functionPayload m b)
+  · intro bs
+    simp only [parseSection]
+    cases readExact (readVector decodeU32) bs <;> rfl
+  apply memoryStep (by decide) rfl
+  apply vectorStep (p := readGlobal) (put := setGlobals)
+    (by decide) rfl (by simp) (globalPayload m b)
+  · intro bs
+    simp only [parseSection]
+    cases readExact (readVector readGlobal) bs <;> rfl
+  apply vectorStep (p := readExport) (put := setExports)
+    (by decide) rfl (by simp) (exportPayload m a b)
+  · intro bs
+    simp only [parseSection]
+    cases readExact (readVector readExport) bs <;> rfl
+  apply vectorStep (p := readCode) (put := setCode)
+    (by decide) rfl (by simp) (codePayload m b rs fs each)
+  · intro bs
+    simp only [parseSection]
+    cases readExact (readVector readCode) bs <;> rfl
+  apply vectorStep (p := readData) (put := setData)
+    (by decide) rfl (by simp) (dataPayload m b)
+  · intro bs
+    simp only [parseSection]
+    cases readExact (readVector readData) bs <;> rfl
+  exact .nil ..
+
+private def assembleFunction (types : List Wasm.FuncType) :
+    Nat × (List Wasm.ValueType × Wasm.Program) → Except String Wasm.Function :=
+  fun (idx, locals, body) => do
+    let some sig := types[idx]? | throw "unknown function type index"
+    return { params := sig.params, locals, results := sig.results, body, typeIdx := some idx }
+
+private theorem assembleRows (types : List Wasm.FuncType) (rs : List BodyRow) (start : Nat)
+    (lookup : ∀ row ∈ rs.zipIdx start, types[row.2]? = some (binaryType row.1.fn.signature)) :
+    (((rs.zipIdx start).map Prod.snd).zip (rs.map BodyRow.code)).mapM (assembleFunction types) =
+      .ok ((rs.zipIdx start).map fun (r, i) => r.decoded i) := by
+  induction rs generalizing start with
+  | nil => rfl
+  | cons r rs ih =>
+    have head := lookup (r, start) (by simp [List.zipIdx_cons])
+    have rest := ih (start + 1) (fun x hx => lookup x (by simp [List.zipIdx_cons, hx]))
+    simp only [List.zipIdx_cons, List.map_cons, List.zip_cons_cons, List.mapM_cons, assembleFunction,
+      head, Bind.bind, Pure.pure, Except.bind, Except.pure] at rest ⊢
+    rw [rest]
+    simp [BodyRow.decoded, binaryType, Fir.Wasm.Function.signature, List.map_map]
+
+private theorem physicalIndices (m : Fir.Wasm.Module) (rs : List BodyRow)
+    (fs : rs.map BodyRow.fn = m.functions.toList) :
+    functionIndices m = (rs.zipIdx m.imports.size).map Prod.snd := by
+  simp only [functionIndices, ← fs, ← List.map_zipIdx, List.map_map,
+    Function.comp_def, Prod.map, id_eq, List.zipIdx_eq_map_add (i := m.imports.size)]
+
+private theorem physicalTypeAt (m : Fir.Wasm.Module) (rs : List BodyRow)
+    (fs : rs.map BodyRow.fn = m.functions.toList) (r : BodyRow × Nat) (hr : r ∈ rs.zipIdx m.imports.size) :
+    ((signatures m).map binaryType)[r.2]? = some (binaryType r.1.fn.signature) := by
+  have ⟨le, atIndex⟩ := List.mem_zipIdx_iff_le_and_getElem?_sub.mp hr
+  have le' : (m.imports.toList.map (·.signature)).length ≤ r.2 := by simpa using le
+  simp only [signatures, List.getElem?_map, List.getElem?_append_right le', List.length_map,
+    Array.length_toList, ← fs, List.getElem?_map, atIndex, Option.map_some]
+
+private theorem assembleModule (m : Fir.Wasm.Module) (rs : List BodyRow)
+    (fs : rs.map BodyRow.fn = m.functions.toList) (hasMemory : m.dataSegments = #[] ∨ m.memory.isSome) :
+    ∃ decoded, assemble (binarySections m rs) = .ok decoded ∧
+      decoded.imports = m.imports.toList.map FirTalos.importDecl ∧ decoded.exports = exportRows m ∧
+      decoded.funcs = (rs.zipIdx m.imports.size).map fun (r, i) => r.decoded i := by
+  have assembled := assembleRows ((signatures m).map binaryType) rs m.imports.size (physicalTypeAt m rs fs)
+  rw [← physicalIndices m rs fs] at assembled
+  have len : (functionIndices m).length = (rs.map BodyRow.code).length := by
+    rw [physicalIndices m rs fs]
+    simp
+  have exp : ((exportList m).filterMap fun (kind, name, idx) =>
+      if kind == 0 then some {name, funcIdx := idx : Wasm.Export} else none) = exportRows m := by
+    simp [exportList, List.filterMap_map, Function.comp_def, functionExportItem, memoryExportItem]
+  have noError : ¬ (m.memory = none ∧ m.dataSegments ≠ #[]) := by
+    rintro ⟨empty, active⟩
+    rcases hasMemory with h | h
+    · exact active h
+    · simp [empty] at h
+  unfold assemble
+  simp only [binarySections, len, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+    Bind.bind, Pure.pure, Except.bind, Except.pure]
+  generalize he : (List.mapM _ ((functionIndices m).zip (rs.map BodyRow.code)) : Except String (List Wasm.Function)) = actual
+  have eq : actual = .ok ((rs.zipIdx m.imports.size).map fun (r, i) => r.decoded i) := by
+    refine he.symm.trans (Eq.trans ?_ assembled)
+    congr 1
+  rw [eq]
+  simp at exp
+  simp [List.filterMap_map, Function.comp_def, noError, exp]
+
+/-- Every function is parsed with its declared type index and checked terminal marker.
+The adapter's own terminal policy is recorded against the same source program. -/
+theorem decodeModule_encodeValidated (source : Fir.Wasm.Module) (adapted : FirTalos.AdaptedModule)
+    (valid : Fir.Wasm.validateModule source = .ok ())
+    (adapt : FirTalos.adapt source = .ok adapted) (indices : ModuleIndexAgreement source)
+    (fits : ModuleInstructionsFit source)
+    (bounds : ModuleByteBounds source) (data : source.dataSegments = #[] ∨ source.memory.isSome) :
+    ∃ bytes decoded, Fir.Wasm.Emit.encodeValidated source = .ok bytes ∧
+      bytes.extract 0 8 = ByteArray.mk Fir.Wasm.Emit.header ∧ decodeWasmModule bytes = .ok decoded ∧
+      decoded.imports = adapted.wasmModule.imports ∧ decoded.exports = adapted.wasmModule.exports ∧
+      decoded.funcs.length = adapted.wasmModule.funcs.length ∧
+      ∀ (i : Nat) (g : Wasm.Function), adapted.wasmModule.funcs[i]? = some g →
+        ∃ fn prog flow, source.functions[i]? = some fn ∧
+          FirTalos.instructions source fn [] fn.body = .ok prog ∧
+          encoderFunctionFlow source source.checkIndex fn = .ok flow ∧
+          g.body = prog ++ FirTalos.functionTerminal source fn ∧
+          decoded.funcs[i]? = some {g with
+            typeIdx := some (source.imports.size + i)
+            body := prog ++ if flow.fallthrough.isNone then [.unreachable] else []} := by
+  obtain ⟨gs, mapped, layout⟩ := FirTalos.Correctness.adapt_preserves_module_layout adapt
+  obtain ⟨rs, fs, gsEq, encoded, each⟩ := functionRows source _ gs mapped
+    (checkedFunctions source valid) indices.functions fits
+    (fun f hf => Nat.lt_of_le_of_lt (by have := cost_le_sum functionByteBound hf; omega) bounds.code)
+  have fields := emitted_moduleChoices source rs indices fs encoded
+  have chain := moduleChain source rs indices bounds fs (fun r hr => ⟨(each r hr).1, (each r hr).2.1⟩)
+  obtain ⟨decoded, assembled, imports, exports, funcs⟩ := assembleModule source rs fs data
+  have result := (encodeValidated_sections source).trans (congrArg (Except.map _) fields)
+  refine ⟨_, decoded, result, encodeValidated_header _ _ result,
+    decodeModule_production _ _ _ _ _ result fields chain assembled, ?_, ?_, ?_, ?_⟩
+  · simpa only [layout] using imports
+  · simpa only [layout, exportRows] using exports
+  · simp [layout, funcs, ← gsEq]
+  · intro i g found
+    simp only [layout, ← gsEq, List.getElem?_map] at found
+    cases pos : rs[i]? with
+    | none => simp [pos] at found
+    | some r =>
+      simp only [pos, Option.map_some, Option.some.injEq] at found
+      subst g
+      have hr := List.mem_of_getElem? pos
+      obtain ⟨_, _, flow, prog⟩ := each r hr
+      refine ⟨r.fn, r.prog, r.flow, ?_, prog, flow, rfl, ?_⟩
+      · have row := congrArg (fun xs : List Fir.Wasm.Function => xs[i]?) fs
+        simpa [List.getElem?_map, pos] using row.symm
+      · simp only [funcs, List.getElem?_map, List.getElem?_zipIdx, pos, Option.map_some]
+        rfl
 
 end Modules
 
