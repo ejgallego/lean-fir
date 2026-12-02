@@ -221,6 +221,18 @@ uses the represented inputs and installed provider with a budget for the
 whole body. The {bpref "nat-fragment-multistep-preservation"}[four-let example]
 applies that theorem to a program with the external declaration first.
 
+The Core fragment's {bpref "core-fragment-compiler-acceptance"}[acceptance
+theorem] adds constructor cases, construction, projection and direct calls
+to the checked compiler pipeline. Its
+{bpref "core-fragment-universal-preservation"}[preservation theorem] maintains
+the {bpref "core-fragment-all-object-fields"}[object-field invariant] along a
+charged source derivation, including finite recursive calls. The
+{bpref "core-fragment-preservation-refuted"}[erased-field counterexample]
+exhibits the invocation that static acceptance alone admits. The
+{bpref "core-fragment-option-pair-preservation"}[option-to-pair example]
+constructs its entries, and {bpref "core-fragment-recursive-length-preservation"}[list
+length] derives a return for each permitted finite list encoding.
+
 The {bpref "nat-add-capture-shape"}[actual parameterized Nat-add capture] now
 matches that fragment. Its {bpref "nat-add-capture-totality"}[complete named
 source execution] takes exactly five transitions from two decoded inputs, and
@@ -313,6 +325,9 @@ admission target or upgrade any program instance.
    general goals. The canonical Nat fragment has separate
    {bpref "nat-fragment-compiler-acceptance"}[acceptance] and
    {bpref "nat-fragment-compiler-preservation"}[preservation] theorems.
+   The Core fragment has its own
+   {bpref "core-fragment-compiler-acceptance"}[acceptance] and
+   {bpref "core-fragment-universal-preservation"}[preservation] theorems.
    Use their premises and outputs to identify what a larger fragment needs.
 2. Combine {bpref "nat-add-compiler-preservation"}[checked preservation] with
    the {bpref "nat-add-capture-totality"}[source arithmetic theorem] to obtain

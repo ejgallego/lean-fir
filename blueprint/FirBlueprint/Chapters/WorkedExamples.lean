@@ -9,6 +9,7 @@ import FirBlueprint.Targets.Literal42NamedEntry
 import FirBlueprint.Targets.UInt64Identity
 import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.NatFragmentMultiStep
+import FirBlueprint.Targets.CoreFragmentUniversal
 import FirTalos.Correctness.FunctionExamples
 import FirTalos.Correctness.FunctionCaseExample
 
@@ -36,6 +37,9 @@ freshness condition. The encoded-sum application corollary follows later by
 composing preservation with the available source result. The
 {bpref "nat-fragment-multistep-preservation"}[multi-step example] applies the
 fragment theorem to a body with several shared intermediate values.
+The Core fragment examples apply their universal preservation theorem to a
+{bpref "core-fragment-option-pair-preservation"}[case with a local call] and
+{bpref "core-fragment-recursive-length-preservation"}[recursive list length].
 
 # A literal from source entry to a Wasm result
 %%%
@@ -1651,6 +1655,55 @@ additions and return. The declaration and canonical annotation facts complete
 the premises of the fragment theorem. Specialize that theorem to the
 constructed program.
 :::
+
+## Core fragment examples with constructors and recursion
+%%%
+tag := "core-fragment-examples"
+htmlSplit := .never
+%%%
+
+The two examples are written in final impure LCNF. Both discharge the static
+premises of the {bpref "core-fragment-universal-preservation"}[Core fragment
+theorem] for their own declaration group. The `optionPair` proof constructs
+both input stores. The `listLength` theorem takes any related heap encoding
+a finite list under the stated invocation conditions.
+
+:::theorem "core-fragment-option-pair-preservation" (parent := "execution") (owner := "w6") (uses := "symbolic-module-validation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.CoreFragment.Examples.optionPairUniversalPreservation") (autoDeps := false)
+The compiled `optionPair` export preserves the source return of the pair
+`(7, 0)` on encoded `some 7` and `(0, 0)` on encoded `none`. For each
+input, the theorem supplies a concrete entry store and argument word.
+:::
+
+:::proof "core-fragment-option-pair-preservation" (uses := "core-fragment-universal-preservation, core-fragment-all-object-fields")
+Start with the empty related heap for `none`. For `some 7`, allocate a
+constructor with a single tagged natural field, preserving the object-field
+invariant. The case selects its branch, projects the payload in the
+`some` branch and passes the chosen natural to the local pair builder.
+The charged derivation reserves one pair allocation. Apply universal
+preservation to each of the two runs.
+:::
+
+:::theorem "core-fragment-recursive-length-preservation" (parent := "execution") (owner := "w6") (uses := "symbolic-module-validation, core-fragment-all-object-fields, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.CoreFragment.Examples.recursiveLengthUniversalPreservation") (autoDeps := false)
+For any finite encoded list of length $`n` in a related object-field heap,
+the compiled `listLength` export preserves the source return of $`n`.
+The input reference and word must be related, with the `Nat.add` provider
+installed, the target failure channel clear and the heap cursor within the
+address space. The execution charge is zero.
+:::
+
+:::proof "core-fragment-recursive-length-preservation" (uses := "core-fragment-universal-preservation, core-fragment-all-object-fields")
+Induct on the list encoding to build the successful source derivation. The
+empty case returns zero. The cons case projects the tail, calls the same
+entry and adds one to the returned length. The related heap and address
+space bound make the lengths fit as immediate naturals. Apply universal
+preservation with the supplied object-field invariant and zero allocation
+budget.
+:::
+
+The closed specialization
+{name FirBlueprint.Targets.CoreFragment.Examples.recursiveLengthTwoUniversalPreservation}`recursiveLengthTwoUniversalPreservation`
+constructs the related input for `[7, 5]` and proves that the export returns
+`2`.
 
 ## Further selected programs
 

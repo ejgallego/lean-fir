@@ -30,6 +30,7 @@ import FirBlueprint.Targets.SymbolicValidatorEquations
 import FirBlueprint.Targets.NatAddRetention
 import FirBlueprint.Targets.NatFragmentAcceptance
 import FirBlueprint.Targets.NatFragmentPreservation
+import FirBlueprint.Targets.CoreFragmentUniversal
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -71,6 +72,11 @@ preservation for one actual capture. The
 every program in the canonical literal/add/return fragment. Stored compression
 remains a separate application. The distinction between these proof tasks
 determines which evidence each application needs.
+
+The {bpref "core-fragment-universal-preservation"}[Core fragment theorem]
+adds constructor cases, allocation, projection and direct calls, including
+self-recursion. Its heap premise governs which values can cross the object
+return ABI.
 
 :::table +header
 *
@@ -1754,6 +1760,90 @@ soundness] route. For the captured addition, the
 {bpref "nat-add-capture-totality"}[source execution] and
 {bpref "nat-add-capture-preservation"}[source-heap preservation] also provide
 evidence for the later encoded-sum application corollary.
+
+## Acceptance and preservation for the Core fragment
+%%%
+tag := "core-fragment-compiler-proof"
+htmlSplit := .never
+%%%
+
+{name FirBlueprint.Contracts.CoreFragment.CoreProgram}`CoreProgram` specifies
+the declaration group and the scoped code for a named entry. Code can return
+a scoped variable, branch on a constructor tag, or bind a natural literal,
+an object constructor, an object-field projection (`.oproj`) or a saturated
+named call (`.fap`). Lookup ranges over the entire group, including the
+current declaration, and `Nat.add` is the only permitted external.
+Projection operands must be parameters, ordinary let results or `Nat.add`
+results.
+{name FirBlueprint.Contracts.CoreFragment.checkCoreProgram_iff}`checkCoreProgram_iff`
+proves that the Boolean check accepts exactly the programs in this judgment.
+{name FirBlueprint.Contracts.CoreFragment.CanonicalCoreProgram}`CanonicalCoreProgram`
+independently requires canonical `tobject` annotations for parameters,
+results and let binders.
+
+:::theorem "core-fragment-compiler-acceptance" (parent := "compiler") (owner := "w6") (uses := "lcnf_phase_program, abi-kinds-and-carriers, wasm-support-check, symbolic-module-validation") (lean := "FirBlueprint.Targets.CoreFragment.coreFragmentCompilerAcceptance") (autoDeps := false)
+Given `CoreProgram p e` and `CanonicalCoreProgram p`, the declaration names
+are unique, the program is impure-hygienic and `WasmSupported p` holds.
+The source cache table is empty. Production lowering produces a symbolic
+module, symbolic validation succeeds, and Talos adaptation and host
+resolution succeed on that module.
+:::
+
+:::proof "core-fragment-compiler-acceptance"
+The source rules and annotations imply the production guard and supply the
+typed local rows used by lowering. The resulting module profile accounts for
+constructor and case layouts, direct calls and the allowed runtime imports.
+Validation, adaptation and resolution use this profile for the actual module.
+:::
+
+:::definition "core-fragment-all-object-fields" (parent := "contracts") (owner := "w6") (uses := "source-runtime-model, source-value-forms") (lean := "FirBlueprint.Targets.CoreFragment.AllObjectFields") (autoDeps := false)
+`AllObjectFields r` requires every entry in the object-field array of every
+constructor cell in the source runtime heap to be an object value. Tagged
+objects count as object values. The concrete runtime relation accounts for
+how those values are represented.
+:::
+
+:::theorem "core-fragment-preservation-refuted" (parent := "execution") (owner := "w6") (uses := "lcnf_phase_program, abi-kinds-and-carriers, symbolic-module-validation, concrete-runtime-relation, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.CoreFragment.coreFragmentCompilerPreservation_refuted") (autoDeps := false)
+The claim that every program satisfying `CoreProgram p e` and
+`CanonicalCoreProgram p` has production compiler outputs satisfying
+`PreservesCoreExecution` is false. A canonical entry that projects field
+zero and returns it has a related, saturated invocation whose source run
+returns an erased value at zero allocation cost.
+:::
+
+:::proof "core-fragment-preservation-refuted"
+Construct related heaps containing a constructor whose field zero is erased.
+The source projection reads that field and returns it. The prescribed
+`tobject` return relation has no representation for the erased value, so
+no adapted module and resolved hosts can satisfy the proposed preservation
+contract on this invocation.
+:::
+
+:::theorem "core-fragment-universal-preservation" (parent := "execution") (owner := "w6") (uses := "lcnf_phase_program, abi-kinds-and-carriers, symbolic-module-validation, core-fragment-all-object-fields, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.CoreFragment.coreFragmentUniversalPreservation") (autoDeps := false)
+For every `CoreProgram p e` with `CanonicalCoreProgram p`, production lowering,
+validation, adaptation and host resolution succeed before invocation.
+Start with related runtimes, an object-field source heap, related object
+arguments, the `Nat.add` provider installed and a clear target failure channel.
+Bind the arguments to the named entry's parameters. For any successful
+`CoreExecutionBudget` derivation whose allocation charge fits the target
+address space, the generated export terminates with the related `tobject`
+result and the full return postcondition for the final source runtime.
+
+The {bpref "core-fragment-preservation-refuted"}[erased-field counterexample]
+shows why the static rules alone are insufficient. The object-field premise
+rules out that invocation and is preserved by the fragment's execution.
+:::
+
+:::proof "core-fragment-universal-preservation" (uses := "natural-import-budgeted-step, nat-runtime-implementation")
+Use the module profile to find the emitted entry and bind its parameter
+slots. Induct on the successful source derivation, maintaining related
+locals and runtimes and tracking the remaining allocation budget.
+Constructor allocation preserves object-valued fields, so a successful
+projection yields an object value. Each call uses the induction hypothesis
+for the callee and the continuation, with separate charges for each. This
+also covers finite derivations of self-recursive calls. The generated export
+returns the represented result with the refined heap, globals, world and trace.
+:::
 
 ## Which assumptions belong in the result?
 %%%

@@ -62,7 +62,17 @@ member of the canonical straight-line literal/add/return fragment. The
 relates successful source returns to those exports under the represented-input,
 provider and whole-body allocation conditions. The
 {bpref "nat-fragment-multistep-preservation"}[multi-step example] shows the
-specialization on a four-let body. The general compiler theorem still needs
+specialization on a four-let body.
+
+The {bpref "core-fragment-compiler-acceptance"}[Core fragment] admits
+constructor cases, construction, projection and direct calls, including
+self-recursion. Its {bpref "core-fragment-universal-preservation"}[preservation
+theorem] requires an {bpref "core-fragment-all-object-fields"}[object-field heap
+invariant] at entry. A {bpref "core-fragment-preservation-refuted"}[checked
+counterexample] projects an erased field to show why the static rules alone
+are insufficient. The {bpref "core-fragment-option-pair-preservation"}[option
+example] and {bpref "core-fragment-recursive-length-preservation"}[recursive
+length example] apply the theorem. The general compiler theorem still needs
 coverage and preservation for the remaining LCNF forms.
 
 The {ref "source-machine"}[source specification] defines the machine, and
