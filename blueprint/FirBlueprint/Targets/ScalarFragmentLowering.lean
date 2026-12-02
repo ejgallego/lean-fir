@@ -132,8 +132,6 @@ private theorem roundTripCompiled :
   refine compileCode_let (valueCode := [.localGet ⟨`boxed⟩, .call (.runtime (.allocCtor someInfo #[.tobject] .tobject))]) rfl ?_
   refine compileCode_let (valueCode := [.localGet ⟨`option⟩, .call (.declaration roundTripHelper)]) ?_ ?_
   · cbv
-    simp only [boolRecFalse, Bool.false_eq_true, ↓reduceIte]
-    cbv
   · exact compileCode_return (kind := .uint64) rfl
 
 private theorem helperCompiled :
@@ -174,7 +172,6 @@ private theorem roundTripLoweredDecl :
     lowerDecl roundTripProgram #[] roundTripDecl = .ok (some roundTripIR) := by
   have params : addDeclarationParams roundTripProgram roundTripDecl = .ok roundTripIR.params.toList.reverse := by
     cbv
-    simp only [boolRecFalse, Bool.false_eq_true, ↓reduceIte]
   have locals : collectLocals [] roundTripBody = .ok roundTripIR.locals.toList.reverse := by cbv
   have refined : refineNamedCallLocalKinds roundTripProgram roundTripIR.locals.toList.reverse
       roundTripBody = .ok roundTripIR.locals.toList.reverse := by cbv
@@ -189,7 +186,6 @@ private theorem helperLoweredDecl :
     lowerDecl roundTripProgram #[] helperDecl = .ok (some helperIR) := by
   have params : addDeclarationParams roundTripProgram helperDecl = .ok helperIR.params.toList.reverse := by
     cbv
-    simp only [boolRecFalse, Bool.false_eq_true, ↓reduceIte]
   have locals : collectLocals [] helperBody = .ok helperIR.locals.toList.reverse := by cbv
   have refined : refineNamedCallLocalKinds roundTripProgram helperIR.locals.toList.reverse
       helperBody = .ok helperIR.locals.toList.reverse := by cbv
@@ -204,7 +200,6 @@ private theorem boolBranchLoweredDecl :
     lowerDecl boolBranchProgram #[] boolBranchDecl = .ok (some boolBranchIR) := by
   have params : addDeclarationParams boolBranchProgram boolBranchDecl = .ok boolBranchIR.params.toList.reverse := by
     cbv
-    simp only [boolRecFalse, Bool.false_eq_true, ↓reduceIte]
   have locals : collectLocals [] boolBranchBody = .ok boolBranchIR.locals.toList.reverse := by cbv
   have refined : refineNamedCallLocalKinds boolBranchProgram boolBranchIR.locals.toList.reverse
       boolBranchBody = .ok boolBranchIR.locals.toList.reverse := by cbv
