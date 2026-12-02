@@ -1089,7 +1089,7 @@ kind is `lean_object*`; FIR retains it for the concrete refinement relation.
 This analysis therefore refines only results established by local parameter
 types and let-value construction, and falls back at joins or branches.
 -/
-private partial def straightLineResultKind? (locals : LocalKinds) :
+private def straightLineResultKind? (locals : LocalKinds) :
     LCNF.Code .impure → Option AbiKind
   | .let decl continuation =>
       match letValueKind decl with
