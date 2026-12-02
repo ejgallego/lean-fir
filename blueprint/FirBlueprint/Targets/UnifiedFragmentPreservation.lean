@@ -1,5 +1,5 @@
 import Mathlib.Data.Nat.Factorial.Basic
-import FirBlueprint.Targets.UnifiedFragmentAcceptance
+import FirBlueprint.Targets.UnifiedFragmentShowcaseAcceptance
 import FirBlueprint.Targets.NatAddProvider
 import FirBlueprint.Targets.ScalarFragmentUniversalPreservation
 import FirTalos.ConcreteCompilerCorrectness
@@ -448,6 +448,30 @@ theorem uint64BoxRoundTripSourceExecution (x : UInt64) :
         (roundTripRuntime x) (.returned (.scalar (.uint64 x)))
         (boxScalarAllocationBytes + constructorAllocationBytes FirBlueprint.Targets.ScalarFragment.Examples.someInfo) :=
   ⟨roundTripDecl, roundTripBody, rfl, rfl, ofScalarExecution (roundTripBudget x)⟩
+
+/-- The box round trip executes with the unified natural provider installed.
+Its source and target agree on the returned word and the final heap for
+every UInt64 input. -/
+theorem uint64BoxRoundTripUnifiedPreservation (x : UInt64) :
+    let symbolic := FirBlueprint.Targets.ScalarFragment.Examples.roundTripSymbolic
+    let target := FirBlueprint.Targets.ScalarFragment.Examples.roundTripTarget
+    let hosts := FirBlueprint.Targets.ScalarFragment.Examples.roundTripHosts
+    ConcreteExportTerminatesWith hosts.env target.wasmModule roundTripEntry.toString
+      (initialStore symbolic target.wasmModule natProvider) [.i64 x]
+      (RefinedReturnPost (roundTripRuntime x) (.scalar (.uint64 x)) .uint64 []) := by
+  obtain ⟨symbolic, target, hosts, lowered, _, adapted, resolved, preserves⟩ :=
+    FirBlueprint.Targets.ScalarFragment.wellTypedScalarUniversalPreservation
+      FirBlueprint.Targets.ScalarFragment.Examples.uint64BoxRoundTripWellTyped
+  obtain ⟨compiled, _, accepted, linked⟩ :=
+    FirBlueprint.Targets.ScalarFragment.Examples.roundTripCompilerAcceptance
+  obtain rfl := Except.ok.inj (compiled.symm.trans lowered)
+  obtain rfl := Except.ok.inj (accepted.symm.trans adapted)
+  obtain rfl := Except.ok.inj (linked.symm.trans resolved)
+  exact preserves (witness := initialWitness #[] #[])
+    (ConcreteRuntimeRel.moduleInitial #[] #[] []) (by simp [FirBlueprint.Targets.CoreFragment.AllObjectFields])
+    rfl (by constructor <;> decide +kernel) (decl := roundTripDecl) rfl rfl
+    (scope := [(`input, .uint64)]) rfl (result := .uint64) rfl rfl
+    (.cons (.word64 .uint64) .nil) (roundTripBudget x)
 
 /-- The combined example executes both decrements after the recursive factorial
 call. Its only charged allocations are the UInt64 box and the Option cell. -/

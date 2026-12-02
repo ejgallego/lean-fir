@@ -1,5 +1,6 @@
 import FirBlueprint.Targets.UnifiedFragmentLowering
 import FirTalos.ConcreteResolver
+import FirTalos.ConcreteExternalAlignment
 
 /-! A checked compiler artifact uses the production lowerer, validator,
 adapter, and resolver. Failure retains the stage and its original error. -/
@@ -56,6 +57,139 @@ theorem unifiedCompilerAcceptance {program : ImpureProgram} {entryName : Name}
         cases validated : validateModule symbolic with
         | error => simp [resolveHosts, validated, Bind.bind, Except.bind] at resolved
         | ok value => cases value; rfl
+
+open private resolveImports from FirTalos.ConcreteResolver
+
+/-- The external part of the production import traversal. -/
+private def emitExternal (decl : LCNF.Decl .impure) : Except CompileError (Option Fir.Wasm.Import) :=
+  match decl.value with
+  | .extern _ => do
+    match externalImport decl with
+    | .ok imp => return some imp
+    | .error e => throw (.abi e)
+  | .code _ => pure none
+
+/-- Lowering and host resolution succeed on the complete external import
+suffix, at any offset after the module's runtime imports. -/
+theorem unifiedExternalImports {program : ImpureProgram} {entryName : Name}
+    (source : UnifiedProgram program entryName) :
+    ∃ imports, program.decls.filterMapM emitExternal = .ok imports ∧
+      ∀ offset, ∃ hosts, resolveImports offset imports.toList = .ok hosts := by
+  have visit (ds : List (LCNF.Decl .impure)) (members : ∀ d ∈ ds, d ∈ program.decls.toList) :
+      ∃ imps, ds.filterMapM emitExternal = .ok imps ∧
+        ∀ offset, ∃ hosts, resolveImports offset imps = .ok hosts := by
+    induction ds with
+    | nil => exact ⟨[], rfl, fun _ => ⟨[], rfl⟩⟩
+    | cons d ds ih =>
+      have member := members d (by simp)
+      obtain ⟨imps, lowered, resolved⟩ := ih (fun x hx => members x (by simp [hx]))
+      cases val : d.value with
+      | code =>
+        exact ⟨imps, by simpa [List.filterMapM_cons, emitExternal, val, Bind.bind, Except.bind,
+          pure, Except.pure] using lowered, resolved⟩
+      | extern =>
+        obtain ⟨op, imp, _, emitted, key, signature⟩ := unifiedExternalImport source member val
+        have metadata := (externalImport_metadata emitted).2.1
+        have checked := source.declarations d member
+        rw [checkUnifiedDecl, Bool.and_eq_true] at checked
+        have judge := checked.2
+        cases h : unifiedAbi? d.type with
+        | none => simp [h] at judge
+        | some kind =>
+          simp only [h, Option.any_some, val, Bool.and_eq_true, beq_iff_eq] at judge
+          have arity := congrArg Array.size judge.2
+          simp only [Array.size_map, List.size_toArray, List.length_cons, List.length_nil] at arity
+          refine ⟨imp :: imps, ?_, ?_⟩
+          · simp [List.filterMapM_cons, emitExternal, val, emitted, lowered, Bind.bind,
+              Except.bind, pure, Except.pure]
+          · intro offset
+            obtain ⟨hosts, tail⟩ := resolved (offset + 1)
+            let operation : FirTalos.ExternalOperation := {
+              name := d.name, paramTypes := d.params.map (·.type), resultType := d.type,
+              signature := ⟨#[.tobject, .tobject], #[op.resultKind]⟩ }
+            refine ⟨⟨.external d.name, externalFn operation op.resultKind⟩ :: hosts, ?_⟩
+            simp [operation, resolveImports, key, metadata, signature, arity, tail, Bind.bind, Except.bind,
+              pure, Except.pure]
+  obtain ⟨imps, lowered, resolved⟩ := visit program.decls.toList (fun _ h => h)
+  refine ⟨imps.toArray, ?_, by simpa using resolved⟩
+  rw [← Array.toArray_toList (xs := program.decls), List.filterMapM_toArray, lowered]
+  rfl
+
+open FirBlueprint.Contracts.CoreFragment (isCodeDecl)
+
+section
+set_option maxHeartbeats 1500000
+
+private def natExternalName : NatOperation → Name
+  | .add => ``Nat.add | .sub => ``Nat.sub | .mul => ``Nat.mul
+  | .eq => ``Nat.decEq | .lt => ``Nat.decLt | .le => ``Nat.decLe
+
+private def natExternalItem : NatOperation → String
+  | .add => "Nat.add" | .sub => "Nat.sub" | .mul => "Nat.mul"
+  | .eq => "Nat.decEq" | .lt => "Nat.decLt" | .le => "Nat.decLe"
+
+private theorem sameBoolRec (b : Bool) : Bool.rec (motive := fun _ => Bool) true true b = true := by
+  cases b <;> rfl
+
+private theorem namePrinted {n : Name} {s : String}
+    (render : ∀ escape : Bool, Name.toStringWithSep "." escape n = s) : n.toString = s := by
+  unfold Name.toString Name.toStringWithToken
+  exact render _
+
+private theorem natExternalPrinted (op : NatOperation) : (natExternalName op).toString = natExternalItem op := by
+  cases op
+  all_goals
+    apply namePrinted
+    intro escape
+    cases escape <;> cbv
+    simp only [sameBoolRec, ↓reduceIte]
+    rfl
+
+private theorem recognizedNatName {n : Name} {op : NatOperation}
+    (found : NatOperation.ofName n = some op) : n = natExternalName op := by
+  by_cases a : n = ``Nat.add
+  · subst n; cases found; rfl
+  by_cases s : n = ``Nat.sub
+  · subst n; cases found; rfl
+  by_cases m : n = ``Nat.mul
+  · subst n; cases found; rfl
+  by_cases e : n = ``Nat.decEq
+  · subst n; cases found; rfl
+  by_cases l : n = ``Nat.decLt
+  · subst n; cases found; rfl
+  by_cases le : n = ``Nat.decLe
+  · subst n; cases found; rfl
+  simp [NatOperation.ofName, a, s, m, e, l, le] at found
+
+/-- Distinct admitted natural imports have distinct printed item names, including
+when several binary natural operations share one module. -/
+theorem unifiedExternalNamesUnique {program : ImpureProgram} {entryName : Name}
+    (source : UnifiedProgram program entryName) :
+    ((program.decls.toList.filter (fun d => !isCodeDecl d)).map (·.name.toString)).Nodup := by
+  let exts := program.decls.toList.filter (fun d => !isCodeDecl d)
+  have known (d : LCNF.Decl .impure) (h : d ∈ exts) : ∃ op, NatOperation.ofName d.name = some op := by
+    obtain ⟨member, ext⟩ := List.mem_filter.mp h
+    cases v : d.value with
+    | code => simp [isCodeDecl, v] at ext
+    | extern =>
+      obtain ⟨op, _, eq, _⟩ := unifiedExternalImport source member v
+      exact ⟨op, eq⟩
+  have unique : exts.Pairwise (fun a b => a.name ≠ b.name) := source.namesUnique.filter _
+  change (exts.map _).Nodup
+  rw [List.nodup_iff_pairwise_ne, List.pairwise_map]
+  apply unique.imp_of_mem
+  intro a b ha hb different same
+  obtain ⟨oa, fa⟩ := known a ha
+  obtain ⟨ob, fb⟩ := known b hb
+  have na := recognizedNatName fa
+  have nb := recognizedNatName fb
+  change a.name.toString = b.name.toString at same
+  rw [na, nb, natExternalPrinted, natExternalPrinted] at same
+  have equal : oa = ob := by
+    cases oa <;> cases ob <;> first | rfl | exact False.elim ((by decide : ¬ _) same)
+  exact different (na.trans (equal ▸ nb.symm))
+
+end
 
 namespace Examples
 
