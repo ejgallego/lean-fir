@@ -474,26 +474,75 @@ def letValueReferencesFVar (target : FVarId) : LCNF.LetValue .impure → Bool
 
 /-- Raw source parameter types whose physical Wasm argument lane is erased.
 `void` contributes no semantic value, while source `erased` carries the
-canonical erased sentinel. Classify these canonical constants and `tobject`
-through the public ABI classifier; preserve the raw expression comparisons
-for every other input. -/
+canonical erased sentinel. Other canonical ABI types retain their lanes. -/
 def erasedParameterSinkType (type : Expr) : Bool :=
   match type with
-  | LCNF.ImpureType.erased | LCNF.ImpureType.void | LCNF.ImpureType.tobject =>
-      match abiKind? type with
-      | .ok (some .erased) | .ok none => true
-      | _ => false
+  | LCNF.ImpureType.erased | LCNF.ImpureType.void => true
+  | LCNF.ImpureType.object | LCNF.ImpureType.tagged | LCNF.ImpureType.tobject
+  | LCNF.ImpureType.uint8 | LCNF.ImpureType.uint16 | LCNF.ImpureType.uint32
+  | LCNF.ImpureType.uint64 | LCNF.ImpureType.usize
+  | LCNF.ImpureType.float | LCNF.ImpureType.float32 => false
   | _ => type == LCNF.ImpureType.erased || type == LCNF.ImpureType.void
-
-/-- A canonical `tobject` parameter is not itself a physical-erased sink. -/
-theorem erasedParameterSinkType_tobject :
-    erasedParameterSinkType LCNF.ImpureType.tobject = false := rfl
 
 /-- Compiler-selected object carriers which may be refined to an erased
 physical lane after structural use checking. `tagged` is included only for
 Lean's explicit-boxing wrappers; this is not a global tagged/erased ABI rule. -/
 def erasedParameterCarrierType (type : Expr) : Bool :=
-  type == LCNF.ImpureType.tobject || type == LCNF.ImpureType.tagged
+  match type with
+  | LCNF.ImpureType.tobject | LCNF.ImpureType.tagged => true
+  | LCNF.ImpureType.object | LCNF.ImpureType.erased | LCNF.ImpureType.void
+  | LCNF.ImpureType.uint8 | LCNF.ImpureType.uint16 | LCNF.ImpureType.uint32
+  | LCNF.ImpureType.uint64 | LCNF.ImpureType.usize
+  | LCNF.ImpureType.float | LCNF.ImpureType.float32 => false
+  | _ => type == LCNF.ImpureType.tobject || type == LCNF.ImpureType.tagged
+
+theorem erasedParameterSinkType_tobject :
+    erasedParameterSinkType LCNF.ImpureType.tobject = false := rfl
+
+theorem erasedParameterSinkType_uint8 :
+    erasedParameterSinkType LCNF.ImpureType.uint8 = false := rfl
+
+theorem erasedParameterSinkType_uint16 :
+    erasedParameterSinkType LCNF.ImpureType.uint16 = false := rfl
+
+theorem erasedParameterSinkType_uint32 :
+    erasedParameterSinkType LCNF.ImpureType.uint32 = false := rfl
+
+theorem erasedParameterSinkType_uint64 :
+    erasedParameterSinkType LCNF.ImpureType.uint64 = false := rfl
+
+theorem erasedParameterSinkType_usize :
+    erasedParameterSinkType LCNF.ImpureType.usize = false := rfl
+
+theorem erasedParameterSinkType_float :
+    erasedParameterSinkType LCNF.ImpureType.float = false := rfl
+
+theorem erasedParameterSinkType_float32 :
+    erasedParameterSinkType LCNF.ImpureType.float32 = false := rfl
+
+theorem erasedParameterCarrierType_tobject :
+    erasedParameterCarrierType LCNF.ImpureType.tobject = true := rfl
+
+theorem erasedParameterCarrierType_uint8 :
+    erasedParameterCarrierType LCNF.ImpureType.uint8 = false := rfl
+
+theorem erasedParameterCarrierType_uint16 :
+    erasedParameterCarrierType LCNF.ImpureType.uint16 = false := rfl
+
+theorem erasedParameterCarrierType_uint32 :
+    erasedParameterCarrierType LCNF.ImpureType.uint32 = false := rfl
+
+theorem erasedParameterCarrierType_uint64 :
+    erasedParameterCarrierType LCNF.ImpureType.uint64 = false := rfl
+
+theorem erasedParameterCarrierType_usize :
+    erasedParameterCarrierType LCNF.ImpureType.usize = false := rfl
+
+theorem erasedParameterCarrierType_float :
+    erasedParameterCarrierType LCNF.ImpureType.float = false := rfl
+
+theorem erasedParameterCarrierType_float32 :
+    erasedParameterCarrierType LCNF.ImpureType.float32 = false := rfl
 
 /-- One argument position either does not mention the tracked parameter or
 forwards it exactly to a raw physical-erased parameter. This is the base case
