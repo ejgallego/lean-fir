@@ -56,18 +56,46 @@ def abiCtorProjectionSourceModule : Fir.Wasm.Module :=
   | .ok source => source
   | .error _ => default
 
+attribute [local cbv_opaque] effectiveDeclarationResultKind?
+attribute [local cbv_eval] exampleMainName_toString
+
+private theorem abiCtorProjectionResultKind_cases :
+    effectiveDeclarationResultKind? abiCtorProjectionProgram.decls[0]! = some .tobject ∨
+      effectiveDeclarationResultKind? abiCtorProjectionProgram.decls[0]! = some .object ∨
+      effectiveDeclarationResultKind? abiCtorProjectionProgram.decls[0]! = some .tagged :=
+  effectiveTObjectResultKind_cases abiCtorProjectionProgram.decls[0]! abiKind?_tobject
+
+private def ctorProjectionSymbolicModule (result : AbiKind) : Fir.Wasm.Module :=
+  let first := RuntimeOp.literal (.nat 7) .tobject
+  let second := RuntimeOp.literal (.nat 8) .tobject
+  let alloc := RuntimeOp.allocCtor pairInfo #[.tobject, .tobject] .object
+  let project := RuntimeOp.objectProj 0 .tobject
+  exampleSymbolicModule result #[(x, .tobject), (y, .tobject), (p, .object), (r, .tobject)]
+    #[first, second, alloc, project]
+    [.call (.runtime first), .localSet x, .call (.runtime second), .localSet y,
+      .localGet x, .localGet y, .call (.runtime alloc), .localSet p,
+      .localGet p, .call (.runtime project), .localSet r, .localGet r, .ret]
+
+private theorem abiCtorProjectionLoweredModule :
+    lowerSupported abiCtorProjectionProgram =
+      .ok (ctorProjectionSymbolicModule
+        ((effectiveDeclarationResultKind? abiCtorProjectionProgram.decls[0]!).getD .tobject)) := by
+  rcases abiCtorProjectionResultKind_cases with selected | selected | selected
+  all_goals
+    cbv at selected ⊢
+    rw [selected]
+    cbv
+    rw [selected]
+    cbv
+
+@[local cbv_eval] private theorem abiCtorProjectionSourceModule_eq :
+    abiCtorProjectionSourceModule = ctorProjectionSymbolicModule
+      ((effectiveDeclarationResultKind? abiCtorProjectionProgram.decls[0]!).getD .tobject) := by
+  simp [abiCtorProjectionSourceModule, abiCtorProjectionLoweredModule]
+
 theorem abiCtorProjectionSourceModule_lowered :
-    Fir.Wasm.lowerSupported abiCtorProjectionProgram =
-      .ok abiCtorProjectionSourceModule := by
-  have success :
-      (Fir.Wasm.lowerSupported abiCtorProjectionProgram).isOk = true := by
-    native_decide
-  cases lowered : Fir.Wasm.lowerSupported abiCtorProjectionProgram with
-  | error error =>
-      rw [lowered] at success
-      change false = true at success
-      exact Bool.noConfusion success
-  | ok source => simp [abiCtorProjectionSourceModule, lowered]
+    Fir.Wasm.lowerSupported abiCtorProjectionProgram = .ok abiCtorProjectionSourceModule := by
+  rw [abiCtorProjectionSourceModule_eq, abiCtorProjectionLoweredModule]
 
 def abiCtorProjectionSourceFunction : Fir.Wasm.Function :=
   match abiCtorProjectionSourceModule.functions[0]? with
@@ -78,7 +106,7 @@ theorem abiCtorProjectionSourceFunction_found :
     abiCtorProjectionSourceModule.functions[0]? =
       some abiCtorProjectionSourceFunction := by
   have present : abiCtorProjectionSourceModule.functions[0]?.isSome = true := by
-    native_decide
+    cbv
   cases found : abiCtorProjectionSourceModule.functions[0]? with
   | none => simp [found] at present
   | some function => simp [abiCtorProjectionSourceFunction, found]
@@ -115,33 +143,53 @@ def abiCtorProjectionAdaptedModule : AdaptedModule :=
   | .ok target => target
   | .error _ => emptyCtorProjectionAdaptedModule
 
+private def ctorProjectionTargetModule : AdaptedModule :=
+  exampleTargetModule [.i32, .i32, .i32, .i32]
+    (ctorProjectionSymbolicModule .tobject).runtimeOperations
+    ([.call 0, .localSet 0, .call 1, .localSet 1,
+      .localGet 0, .localGet 1, .call 2, .localSet 2,
+      .localGet 2, .call 3, .localSet 3, .localGet 3, .ret])
+
+private theorem abiCtorProjectionAdapt :
+    adapt abiCtorProjectionSourceModule = .ok ctorProjectionTargetModule := by
+  rw [abiCtorProjectionSourceModule_eq]
+  rcases abiCtorProjectionResultKind_cases with selected | selected | selected <;>
+    rw [selected] <;> cbv
+
+@[local cbv_eval] private theorem abiCtorProjectionAdaptedModule_eq :
+    abiCtorProjectionAdaptedModule = ctorProjectionTargetModule := by
+  simp [abiCtorProjectionAdaptedModule, abiCtorProjectionAdapt]
+
 theorem abiCtorProjectionAdaptedModule_adapted :
     adapt abiCtorProjectionSourceModule = .ok abiCtorProjectionAdaptedModule := by
-  have success : (adapt abiCtorProjectionSourceModule).isOk = true := by
-    native_decide
-  cases adapted : adapt abiCtorProjectionSourceModule with
-  | error error =>
-      rw [adapted] at success
-      change false = true at success
-      exact Bool.noConfusion success
-  | ok target => simp [abiCtorProjectionAdaptedModule, adapted]
+  rw [abiCtorProjectionAdaptedModule_eq, abiCtorProjectionAdapt]
 
 def abiCtorProjectionResolvedHosts : ResolvedHosts :=
   match resolveHosts abiCtorProjectionSourceModule with
   | .ok resolved => resolved
   | .error _ => { operations := [] }
 
+private def ctorProjectionExpectedHosts : ResolvedHosts :=
+  { operations := [
+      .naturalLiteral 7 .tobject,
+      .naturalLiteral 8 .tobject,
+      .allocCtor pairInfo #[.tobject, .tobject] .object,
+      .objectProj 0 .tobject] }
+
+private theorem abiCtorProjectionResolve :
+    resolveHosts abiCtorProjectionSourceModule = .ok ctorProjectionExpectedHosts := by
+  rw [abiCtorProjectionSourceModule_eq]
+  rcases abiCtorProjectionResultKind_cases with selected | selected | selected <;>
+    rw [selected] <;> cbv
+
+@[local cbv_eval] private theorem abiCtorProjectionResolvedHosts_eq :
+    abiCtorProjectionResolvedHosts = ctorProjectionExpectedHosts := by
+  simp [abiCtorProjectionResolvedHosts, abiCtorProjectionResolve]
+
 theorem abiCtorProjectionResolvedHosts_resolved :
     resolveHosts abiCtorProjectionSourceModule =
       .ok abiCtorProjectionResolvedHosts := by
-  have success : (resolveHosts abiCtorProjectionSourceModule).isOk = true := by
-    native_decide
-  cases resolved : resolveHosts abiCtorProjectionSourceModule with
-  | error error =>
-      rw [resolved] at success
-      change false = true at success
-      exact Bool.noConfusion success
-  | ok hosts => simp [abiCtorProjectionResolvedHosts, resolved]
+  rw [abiCtorProjectionResolvedHosts_eq, abiCtorProjectionResolve]
 
 theorem abiCtorProjectionResolvedHosts_operations :
     abiCtorProjectionResolvedHosts.operations = [
@@ -150,7 +198,7 @@ theorem abiCtorProjectionResolvedHosts_operations :
       .allocCtor pairInfo #[.tobject, .tobject] .object,
       .objectProj 0 .tobject] := by
   apply ctorProjectionOperations_eq_of_check
-  native_decide
+  cbv
 
 def abiCtorProjectionMainFunction : Wasm.Function :=
   match abiCtorProjectionAdaptedModule.wasmModule.funcs[
@@ -166,7 +214,7 @@ theorem abiCtorProjectionMain_found :
       (abiCtorProjectionAdaptedModule.wasmModule.funcs[
         4 - abiCtorProjectionAdaptedModule.wasmModule.imports.length]?).isSome =
         true := by
-    native_decide
+    cbv
   cases found : abiCtorProjectionAdaptedModule.wasmModule.funcs[
       4 - abiCtorProjectionAdaptedModule.wasmModule.imports.length]? with
   | none => simp [found] at present
@@ -178,24 +226,24 @@ theorem abiCtorProjectionMain_body :
         .localGet 0, .localGet 1, .call 2, .localSet 2,
         .localGet 2, .call 3, .localSet 3, .localGet 3, .ret] := by
   apply ctorProjectionBody_eq_of_check
-  native_decide
+  cbv
 
 theorem abiCtorProjectionMain_exported :
     abiCtorProjectionAdaptedModule.wasmModule.findExport "main" = some 4 := by
-  native_decide
+  cbv
 
 theorem abiCtorProjectionMain_notImport :
     abiCtorProjectionAdaptedModule.wasmModule.imports[4]? = none := by
-  native_decide
+  cbv
 
 theorem abiCtorProjectionMain_resultCount :
     abiCtorProjectionMainFunction.results.length = 1 := by
-  native_decide
+  cbv
 
 theorem abiCtorProjectionHostsMatch :
     HostsMatch abiCtorProjectionResolvedHosts abiCtorProjectionSourceModule := by
   unfold HostsMatch
-  native_decide
+  cbv
 
 /-- Checked whole-pipeline package for constructor allocation and projection. -/
 def abiCtorProjectionSupportedExport :
@@ -205,7 +253,12 @@ def abiCtorProjectionSupportedExport :
       abiCtorProjectionResolvedHosts "main" :=
   { programSupported := by
       unfold Fir.Wasm.WasmSupported
-      native_decide
+      cbv
+      rcases abiCtorProjectionResultKind_cases with selected | selected | selected
+      all_goals
+        cbv at selected
+        rw [selected]
+        decide +kernel
     contextProgram := rfl
     lowered := abiCtorProjectionSourceModule_lowered
     sourceFunctionIndex := 0
@@ -352,22 +405,22 @@ theorem abiCtorProjectionEncodeR :
 theorem abiCtorProjectionSetX :
     (abiCtorProjectionMainFunction.toLocals []).set? 0 (.i32 1) =
       some abiCtorProjectionLocalsX := by
-  native_decide
+  cbv
 
 theorem abiCtorProjectionSetY :
     abiCtorProjectionLocalsX.set? 1 (.i32 2) =
       some abiCtorProjectionLocalsY := by
-  native_decide
+  cbv
 
 theorem abiCtorProjectionSetP :
     abiCtorProjectionLocalsY.set? 2 (.i32 3) =
       some abiCtorProjectionLocalsP := by
-  native_decide
+  cbv
 
 theorem abiCtorProjectionSetR :
     abiCtorProjectionLocalsP.set? 3 (.i32 1) =
       some abiCtorProjectionLocalsR := by
-  native_decide
+  cbv
 
 def abiCtorProjectionImport (index : Nat) : Wasm.ImportDecl :=
   abiCtorProjectionAdaptedModule.wasmModule.imports[index]!
@@ -375,22 +428,22 @@ def abiCtorProjectionImport (index : Nat) : Wasm.ImportDecl :=
 theorem abiCtorProjectionImport0_found :
     abiCtorProjectionAdaptedModule.wasmModule.imports[0]? =
       some (abiCtorProjectionImport 0) := by
-  native_decide
+  cbv
 
 theorem abiCtorProjectionImport1_found :
     abiCtorProjectionAdaptedModule.wasmModule.imports[1]? =
       some (abiCtorProjectionImport 1) := by
-  native_decide
+  cbv
 
 theorem abiCtorProjectionImport2_found :
     abiCtorProjectionAdaptedModule.wasmModule.imports[2]? =
       some (abiCtorProjectionImport 2) := by
-  native_decide
+  cbv
 
 theorem abiCtorProjectionImport3_found :
     abiCtorProjectionAdaptedModule.wasmModule.imports[3]? =
       some (abiCtorProjectionImport 3) := by
-  native_decide
+  cbv
 
 theorem abiCtorProjectionDeclX_kind :
     Fir.Wasm.letValueKind abiCtorProjectionDeclX = .ok .tobject := by
@@ -430,7 +483,7 @@ theorem abiCtorProjectionCompileP :
       .ok ([.localGet x, .localGet y] ++ [
         .call (.runtime (.allocCtor pairInfo #[.tobject, .tobject] .object))]) := by
   apply compileLetValue_constructor rfl
-  · native_decide
+  · cbv
   · exact abiCtorProjectionDeclP_kind
   · exact abiCtorProjectionCompileArgs
 
@@ -468,7 +521,7 @@ theorem abiCtorProjectionArgumentsEvaluated :
     evalArgs abiCtorProjectionEnvY #[.fvar x, .fvar y] =
       .ok #[abiCtorProjectionValue7, abiCtorProjectionValue8] := by
   have yNeX : (y.name == x.name) = false := by
-    native_decide
+    cbv
   simp [evalArgs, evalArg, abiCtorProjectionEnvY, abiCtorProjectionEnvX,
     Fir.LeanIR.Impure.bind, lookup, yNeX]
   rfl
@@ -525,7 +578,7 @@ theorem abiCtorProjectionMain_simulation :
     have callFound :
         callIndex? abiCtorProjectionSourceModule
           (.runtime (.literal (.nat 7) .tobject)) = some 0 := by
-      native_decide
+      cbv
     simp [instructions, instruction, callFound]
     rfl
   have adaptedY :
@@ -536,7 +589,7 @@ theorem abiCtorProjectionMain_simulation :
     have callFound :
         callIndex? abiCtorProjectionSourceModule
           (.runtime (.literal (.nat 8) .tobject)) = some 1 := by
-      native_decide
+      cbv
     simp [instructions, instruction, callFound]
     rfl
   have adaptedP :
@@ -549,16 +602,16 @@ theorem abiCtorProjectionMain_simulation :
     have xFound :
         findFVar? (abiCtorProjectionSourceFunction.params.toList ++
           abiCtorProjectionSourceFunction.locals.toList) x = some 0 := by
-      native_decide
+      cbv
     have yFound :
         findFVar? (abiCtorProjectionSourceFunction.params.toList ++
           abiCtorProjectionSourceFunction.locals.toList) y = some 1 := by
-      native_decide
+      cbv
     have callFound :
         callIndex? abiCtorProjectionSourceModule
           (.runtime (.allocCtor pairInfo #[.tobject, .tobject] .object)) =
             some 2 := by
-      native_decide
+      cbv
     simp [instructions, instruction, xFound, yFound, callFound]
     rfl
   have adaptedR :
@@ -569,11 +622,11 @@ theorem abiCtorProjectionMain_simulation :
     have pFound :
         findFVar? (abiCtorProjectionSourceFunction.params.toList ++
           abiCtorProjectionSourceFunction.locals.toList) p = some 2 := by
-      native_decide
+      cbv
     have callFound :
         callIndex? abiCtorProjectionSourceModule
           (.runtime (.objectProj 0 .tobject)) = some 3 := by
-      native_decide
+      cbv
     simp [instructions, instruction, pFound, callFound]
     rfl
 
@@ -590,9 +643,9 @@ theorem abiCtorProjectionMain_simulation :
     (updated := abiCtorProjectionLocalsX) (resultIndex := 0)
     (value := 7) (after := abiCtorProjectionHandlesX) (handle := 1)
     rfl abiCtorProjectionInitialState_related
-    (by native_decide) (by native_decide)
+    (by cbv) (by cbv)
     abiCtorProjectionImport0_found abiCtorProjectionHostsSatisfy
-    (by native_decide) contract0 (by native_decide) (by native_decide)
+    (by cbv) contract0 (by cbv) (by cbv)
     (by simpa [abiCtorProjectionLiteral7] using abiCtorProjectionEncodeX)
     abiCtorProjectionSetX
   have relatedX :
@@ -614,9 +667,9 @@ theorem abiCtorProjectionMain_simulation :
     (initial := abiCtorProjectionStoreX) (locals := abiCtorProjectionLocalsX)
     (updated := abiCtorProjectionLocalsY) (resultIndex := 1)
     (value := 8) (after := abiCtorProjectionHandlesY) (handle := 2)
-    rfl relatedX (by native_decide) (by native_decide)
+    rfl relatedX (by cbv) (by cbv)
     abiCtorProjectionImport1_found abiCtorProjectionHostsSatisfy
-    (by native_decide) contract1 (by native_decide) (by native_decide)
+    (by cbv) contract1 (by cbv) (by cbv)
     (by simpa [abiCtorProjectionLiteral8] using abiCtorProjectionEncodeY)
     abiCtorProjectionSetY
   have relatedY :
@@ -645,9 +698,9 @@ theorem abiCtorProjectionMain_simulation :
     (fieldKinds := #[.tobject, .tobject]) (resultKind := .object)
     (after := abiCtorProjectionHandlesP) (handle := 3)
     rfl abiCtorProjectionArgumentsEvaluated abiCtorProjectionAllocated relatedY
-    (by native_decide) (by native_decide) (by native_decide)
+    (by cbv) (by cbv) (.cons rfl (.cons rfl .nil))
     abiCtorProjectionImport2_found abiCtorProjectionHostsSatisfy
-    (by native_decide) contract2 (by native_decide) (by native_decide)
+    (by cbv) contract2 (by cbv) (by cbv)
     abiCtorProjectionConstructorDecoded rfl abiCtorProjectionEncodeP
     abiCtorProjectionSetP
   have relatedP :
@@ -672,9 +725,9 @@ theorem abiCtorProjectionMain_simulation :
     (sourceValue := abiCtorProjectionValue7) (resultKind := .tobject)
     (after := abiCtorProjectionHandlesP) (resultHandle := 1)
     rfl abiCtorProjectionObjectLookup abiCtorProjectionProjected relatedP
-    (by native_decide) (by native_decide) (by native_decide)
+    (by cbv) (by cbv) (by cbv)
     abiCtorProjectionImport3_found abiCtorProjectionHostsSatisfy
-    (by native_decide) contract3 (by native_decide) (by native_decide)
+    (by cbv) contract3 (by cbv) (by cbv)
     abiCtorProjectionObjectDecoded rfl abiCtorProjectionEncodeR
     abiCtorProjectionSetR
   have relatedR :
@@ -688,15 +741,15 @@ theorem abiCtorProjectionMain_simulation :
   rw [abiCtorProjectionMain_body]
   simp only [abiCtorProjectionCode]
   apply CodeSimulation.letValue abiCtorProjectionCompileX adaptedX
-    (by native_decide) stepX
+    (by cbv) stepX
   apply CodeSimulation.letValue abiCtorProjectionCompileY adaptedY
-    (by native_decide) stepY
+    (by cbv) stepY
   apply CodeSimulation.letValue abiCtorProjectionCompileP adaptedP
-    (by native_decide) stepP
+    (by cbv) stepP
   apply CodeSimulation.letValue abiCtorProjectionCompileR adaptedR
-    (by native_decide) stepR
+    (by cbv) stepR
   apply CodeSimulation.ret abiCtorProjectionGetR
-    (by native_decide) (by native_decide)
+    (by cbv) (by cbv)
     (lookup_bind_self abiCtorProjectionEnvP r abiCtorProjectionValue7)
     relatedR
 
@@ -731,7 +784,7 @@ theorem abiCtorProjectionObservation_related :
             heap := abiCtorProjectionRuntime.heap
             world := abiCtorProjectionRuntime.world
             trace := abiCtorProjectionRuntime.trace } = #[] := by
-    native_decide
+    cbv
   rw [noDifferences]
   rfl
 

@@ -7,6 +7,9 @@ open Lean.Compiler
 open Fir.Wasm
 open FirTalos.Correctness
 
+attribute [local cbv_opaque] effectiveDeclarationResultKind?
+attribute [local cbv_eval] abiLiteralSourceModule_eq abiLiteralAdaptedModule_eq
+
 /-- Concrete linear-memory hosts selected by the production resolver for the
 literal fixture. These are not the symbolic handle-table hosts used by the
 older `abiLiteralSupportedExport` example. -/
@@ -18,7 +21,9 @@ def literal42ConcreteHosts : ResolvedHosts :=
 theorem literal42ConcreteHosts_resolved :
     resolveHosts abiLiteralSourceModule = .ok literal42ConcreteHosts := by
   have success : (resolveHosts abiLiteralSourceModule).isOk = true := by
-    native_decide
+    rw [abiLiteralSourceModule_eq]
+    rcases effectiveTObjectResultKind_cases abiLiteralProgram.decls[0]! abiKind?_tobject
+      with selected | selected | selected <;> rw [selected] <;> cbv
   cases resolved : resolveHosts abiLiteralSourceModule with
   | error error =>
       rw [resolved] at success
@@ -40,7 +45,7 @@ theorem literal42ConcreteSupportedExport :
       context.cachedDeclarations = cachedDeclarationNames abiLiteralProgram ∧
         spec.sourceDeclaration = literal42SourceDeclaration := by
   have closureFlow : closureFlowSafeProgram abiLiteralProgram = true := by
-    native_decide
+    cbv
   have found :
       abiLiteralProgram.findDecl? literal42SourceDeclaration.name =
         some literal42SourceDeclaration := by
@@ -49,18 +54,9 @@ theorem literal42ConcreteSupportedExport :
     rfl
   have classified :
       abiKind? literal42SourceDeclaration.type = .ok (some .tobject) := by
-    have notObject : (LCNF.ImpureType.tobject == LCNF.ImpureType.object) = false := by
-      native_decide
-    have notTagged : (LCNF.ImpureType.tobject == LCNF.ImpureType.tagged) = false := by
-      native_decide
-    have same : (LCNF.ImpureType.tobject == LCNF.ImpureType.tobject) = true := by
-      native_decide
-    simp [abiKind?, literal42SourceDeclaration, abiLiteralProgram,
-      Fir.LeanIR.InterpreterExamples.decl, Fir.Wasm.tobjectType,
-      notObject, notTagged, same]
-    rfl
+    exact abiKind?_tobject
   have exportName : literal42SourceDeclaration.name.toString = "main" := by
-    native_decide
+    exact exampleMainName_toString
   have package :=
     ConcreteSupportedExport.exists_ofSupportedPipeline closureFlow
       abiLiteralSourceModule_lowered abiLiteralAdaptedModule_adapted
@@ -86,7 +82,7 @@ theorem literal42ConcreteSelectedLayout
       spec.targetFunction.params = [] ∧
       spec.targetFunction.locals = [.i32] := by
   have sourceCount : abiLiteralSourceModule.functions.size = 1 := by
-    native_decide
+    cbv
   obtain ⟨sourceBound, _⟩ :=
     Array.getElem?_eq_some_iff.mp spec.sourceFunctionFound
   have sourceIndex : spec.sourceFunctionIndex = 0 := by omega
@@ -102,13 +98,13 @@ theorem literal42ConcreteSelectedLayout
     Option.some.inj (targetFound.symm.trans abiLiteralMain_found)
   have bindings : functionBindings abiLiteralSourceFunction =
       [(abiLiteralDecl.fvarId, .tobject)] := by
-    native_decide
+    cbv
   refine ⟨?_, ?_, ?_⟩
   · rw [spec.localKindsExact, sourceEq]
     exact bindings
   · rw [targetEq]
-    native_decide
+    cbv
   · rw [targetEq]
-    native_decide
+    cbv
 
 end FirTalos.Concrete

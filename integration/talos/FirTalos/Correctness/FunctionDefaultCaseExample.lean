@@ -58,17 +58,46 @@ def abiDefaultCaseSourceModule : Fir.Wasm.Module :=
   | .ok source => source
   | .error _ => default
 
+attribute [local cbv_opaque] effectiveDeclarationResultKind?
+attribute [local cbv_eval] exampleMainName_toString
+
+private theorem abiDefaultCaseResultKind_cases :
+    effectiveDeclarationResultKind? abiDefaultCaseProgram.decls[0]! = some .tobject ∨
+      effectiveDeclarationResultKind? abiDefaultCaseProgram.decls[0]! = some .object ∨
+      effectiveDeclarationResultKind? abiDefaultCaseProgram.decls[0]! = some .tagged :=
+  effectiveTObjectResultKind_cases abiDefaultCaseProgram.decls[0]! abiKind?_tobject
+
+private def defaultCaseSymbolicModule (result : AbiKind) : Fir.Wasm.Module :=
+  let alloc := RuntimeOp.allocCtor trueInfo #[] .tagged
+  let first := RuntimeOp.literal (.nat 0) .tobject
+  let second := RuntimeOp.literal (.nat 5) .tobject
+  exampleSymbolicModule result #[(c, .tagged), (u, .tobject), (r, .tobject)]
+    #[alloc, .getTag, first, second]
+    [.call (.runtime alloc), .localSet c,
+      .localGet c, .call (.runtime .getTag), .i64Const .uint64 0, .i64Eq,
+      .ifElse [.call (.runtime first), .localSet u, .localGet u, .ret]
+        [.call (.runtime second), .localSet r, .localGet r, .ret]]
+
+private theorem abiDefaultCaseLoweredModule :
+    lowerSupported abiDefaultCaseProgram =
+      .ok (defaultCaseSymbolicModule
+        ((effectiveDeclarationResultKind? abiDefaultCaseProgram.decls[0]!).getD .tobject)) := by
+  rcases abiDefaultCaseResultKind_cases with selected | selected | selected
+  all_goals
+    cbv at selected ⊢
+    rw [selected]
+    cbv
+    rw [selected]
+    cbv
+
+@[local cbv_eval] private theorem abiDefaultCaseSourceModule_eq :
+    abiDefaultCaseSourceModule = defaultCaseSymbolicModule
+      ((effectiveDeclarationResultKind? abiDefaultCaseProgram.decls[0]!).getD .tobject) := by
+  simp [abiDefaultCaseSourceModule, abiDefaultCaseLoweredModule]
+
 theorem abiDefaultCaseSourceModule_lowered :
-    Fir.Wasm.lowerSupported abiDefaultCaseProgram =
-      .ok abiDefaultCaseSourceModule := by
-  have success : (Fir.Wasm.lowerSupported abiDefaultCaseProgram).isOk = true := by
-    native_decide
-  cases lowered : Fir.Wasm.lowerSupported abiDefaultCaseProgram with
-  | error error =>
-      rw [lowered] at success
-      change false = true at success
-      exact Bool.noConfusion success
-  | ok source => simp [abiDefaultCaseSourceModule, lowered]
+    Fir.Wasm.lowerSupported abiDefaultCaseProgram = .ok abiDefaultCaseSourceModule := by
+  rw [abiDefaultCaseSourceModule_eq, abiDefaultCaseLoweredModule]
 
 def abiDefaultCaseSourceFunction : Fir.Wasm.Function :=
   match abiDefaultCaseSourceModule.functions[0]? with
@@ -79,7 +108,7 @@ theorem abiDefaultCaseSourceFunction_found :
     abiDefaultCaseSourceModule.functions[0]? =
       some abiDefaultCaseSourceFunction := by
   have present : abiDefaultCaseSourceModule.functions[0]?.isSome = true := by
-    native_decide
+    cbv
   cases found : abiDefaultCaseSourceModule.functions[0]? with
   | none => simp [found] at present
   | some function => simp [abiDefaultCaseSourceFunction, found]
@@ -119,32 +148,58 @@ def abiDefaultCaseAdaptedModule : AdaptedModule :=
   | .ok target => target
   | .error _ => emptyDefaultCaseAdaptedModule
 
+/-- The compositional compiler body, before the adapter's validation marker. -/
+def abiDefaultCaseMainCore : Wasm.Program :=
+  [.call 0, .localSet 0,
+    .localGet 0, .call 1, .constI64 0, .eqI64,
+    .iff 0 0
+      [.call 2, .localSet 1, .localGet 1, .ret]
+      [.call 3, .localSet 2, .localGet 2, .ret]]
+
+private def defaultCaseTargetModule : AdaptedModule :=
+  exampleTargetModule [.i32, .i32, .i32]
+    (defaultCaseSymbolicModule .tobject).runtimeOperations
+    (abiDefaultCaseMainCore ++ [.unreachable])
+
+private theorem abiDefaultCaseAdapt :
+    adapt abiDefaultCaseSourceModule = .ok defaultCaseTargetModule := by
+  rw [abiDefaultCaseSourceModule_eq]
+  rcases abiDefaultCaseResultKind_cases with selected | selected | selected <;>
+    rw [selected] <;> cbv
+
+@[local cbv_eval] private theorem abiDefaultCaseAdaptedModule_eq :
+    abiDefaultCaseAdaptedModule = defaultCaseTargetModule := by
+  simp [abiDefaultCaseAdaptedModule, abiDefaultCaseAdapt]
+
 theorem abiDefaultCaseAdaptedModule_adapted :
     adapt abiDefaultCaseSourceModule = .ok abiDefaultCaseAdaptedModule := by
-  have success : (adapt abiDefaultCaseSourceModule).isOk = true := by
-    native_decide
-  cases adapted : adapt abiDefaultCaseSourceModule with
-  | error error =>
-      rw [adapted] at success
-      change false = true at success
-      exact Bool.noConfusion success
-  | ok target => simp [abiDefaultCaseAdaptedModule, adapted]
+  rw [abiDefaultCaseAdaptedModule_eq, abiDefaultCaseAdapt]
 
 def abiDefaultCaseResolvedHosts : ResolvedHosts :=
   match resolveHosts abiDefaultCaseSourceModule with
   | .ok resolved => resolved
   | .error _ => { operations := [] }
 
+private def defaultCaseExpectedHosts : ResolvedHosts :=
+  { operations := [
+      .allocCtor trueInfo #[] .tagged,
+      .getTag,
+      .naturalLiteral 0 .tobject,
+      .naturalLiteral 5 .tobject] }
+
+private theorem abiDefaultCaseResolve :
+    resolveHosts abiDefaultCaseSourceModule = .ok defaultCaseExpectedHosts := by
+  rw [abiDefaultCaseSourceModule_eq]
+  rcases abiDefaultCaseResultKind_cases with selected | selected | selected <;>
+    rw [selected] <;> cbv
+
+@[local cbv_eval] private theorem abiDefaultCaseResolvedHosts_eq :
+    abiDefaultCaseResolvedHosts = defaultCaseExpectedHosts := by
+  simp [abiDefaultCaseResolvedHosts, abiDefaultCaseResolve]
+
 theorem abiDefaultCaseResolvedHosts_resolved :
     resolveHosts abiDefaultCaseSourceModule = .ok abiDefaultCaseResolvedHosts := by
-  have success : (resolveHosts abiDefaultCaseSourceModule).isOk = true := by
-    native_decide
-  cases resolved : resolveHosts abiDefaultCaseSourceModule with
-  | error error =>
-      rw [resolved] at success
-      change false = true at success
-      exact Bool.noConfusion success
-  | ok hosts => simp [abiDefaultCaseResolvedHosts, resolved]
+  rw [abiDefaultCaseResolvedHosts_eq, abiDefaultCaseResolve]
 
 theorem abiDefaultCaseResolvedHosts_operations :
     abiDefaultCaseResolvedHosts.operations = [
@@ -153,7 +208,7 @@ theorem abiDefaultCaseResolvedHosts_operations :
       .naturalLiteral 0 .tobject,
       .naturalLiteral 5 .tobject] := by
   apply defaultCaseOperations_eq_of_check
-  native_decide
+  cbv
 
 def abiDefaultCaseMainFunction : Wasm.Function :=
   match abiDefaultCaseAdaptedModule.wasmModule.funcs[
@@ -169,7 +224,7 @@ theorem abiDefaultCaseMain_found :
       (abiDefaultCaseAdaptedModule.wasmModule.funcs[
         4 - abiDefaultCaseAdaptedModule.wasmModule.imports.length]?).isSome =
           true := by
-    native_decide
+    cbv
   cases found : abiDefaultCaseAdaptedModule.wasmModule.funcs[
       4 - abiDefaultCaseAdaptedModule.wasmModule.imports.length]? with
   | none => simp [found] at present
@@ -183,15 +238,7 @@ theorem abiDefaultCaseMain_body :
         [.call 3, .localSet 2, .localGet 2, .ret],
       .unreachable] := by
   apply defaultCaseBody_eq_of_check
-  native_decide
-
-/-- The compositional compiler body, before the adapter's validation marker. -/
-def abiDefaultCaseMainCore : Wasm.Program :=
-  [.call 0, .localSet 0,
-    .localGet 0, .call 1, .constI64 0, .eqI64,
-    .iff 0 0
-      [.call 2, .localSet 1, .localGet 1, .ret]
-      [.call 3, .localSet 2, .localGet 2, .ret]]
+  cbv
 
 theorem abiDefaultCaseMain_body_eq_core :
     abiDefaultCaseMainFunction.body =
@@ -201,20 +248,20 @@ theorem abiDefaultCaseMain_body_eq_core :
 
 theorem abiDefaultCaseMain_exported :
     abiDefaultCaseAdaptedModule.wasmModule.findExport "main" = some 4 := by
-  native_decide
+  cbv
 
 theorem abiDefaultCaseMain_notImport :
     abiDefaultCaseAdaptedModule.wasmModule.imports[4]? = none := by
-  native_decide
+  cbv
 
 theorem abiDefaultCaseMain_resultCount :
     abiDefaultCaseMainFunction.results.length = 1 := by
-  native_decide
+  cbv
 
 theorem abiDefaultCaseHostsMatch :
     HostsMatch abiDefaultCaseResolvedHosts abiDefaultCaseSourceModule := by
   unfold HostsMatch
-  native_decide
+  cbv
 
 /-- Checked whole-pipeline package for the default-case export. -/
 def abiDefaultCaseSupportedExport :
@@ -224,7 +271,12 @@ def abiDefaultCaseSupportedExport :
       abiDefaultCaseResolvedHosts "main" :=
   { programSupported := by
       unfold Fir.Wasm.WasmSupported
-      native_decide
+      cbv
+      rcases abiDefaultCaseResultKind_cases with selected | selected | selected
+      all_goals
+        cbv at selected
+        rw [selected]
+        decide +kernel
     contextProgram := rfl
     lowered := abiDefaultCaseSourceModule_lowered
     sourceFunctionIndex := 0
@@ -286,22 +338,22 @@ def abiDefaultCaseImport (index : Nat) : Wasm.ImportDecl :=
 theorem abiDefaultCaseImport0_found :
     abiDefaultCaseAdaptedModule.wasmModule.imports[0]? =
       some (abiDefaultCaseImport 0) := by
-  native_decide
+  cbv
 
 theorem abiDefaultCaseImport1_found :
     abiDefaultCaseAdaptedModule.wasmModule.imports[1]? =
       some (abiDefaultCaseImport 1) := by
-  native_decide
+  cbv
 
 theorem abiDefaultCaseImport2_found :
     abiDefaultCaseAdaptedModule.wasmModule.imports[2]? =
       some (abiDefaultCaseImport 2) := by
-  native_decide
+  cbv
 
 theorem abiDefaultCaseImport3_found :
     abiDefaultCaseAdaptedModule.wasmModule.imports[3]? =
       some (abiDefaultCaseImport 3) := by
-  native_decide
+  cbv
 
 theorem abiDefaultCaseInitialState_related :
     StateRelated abiDefaultCaseSourceFunction {} [] abiDefaultCaseInitialStore
@@ -325,7 +377,7 @@ theorem abiDefaultCaseEncodeC :
 theorem abiDefaultCaseSetC :
     (abiDefaultCaseMainFunction.toLocals []).set? 0 (.i32 1) =
       some abiDefaultCaseLocalsC := by
-  native_decide
+  cbv
 
 theorem abiDefaultCaseDecodedC :
     decodeArgs abiDefaultCaseStoreC.host.handles #[.tobject] [.i32 1] =
@@ -345,7 +397,7 @@ theorem abiDefaultCaseEncodeR :
 theorem abiDefaultCaseSetR :
     abiDefaultCaseLocalsC.set? 2 (.i32 2) =
       some abiDefaultCaseLocalsR := by
-  native_decide
+  cbv
 
 theorem abiDefaultCaseDeclC_kind :
     Fir.Wasm.letValueKind abiDefaultCaseDeclC = .ok .tagged := by
@@ -368,7 +420,7 @@ theorem abiDefaultCaseCompileC :
       .ok [.call (.runtime (.allocCtor trueInfo #[] .tagged))] := by
   simpa using compileLetValue_constructor
     (context := abiDefaultCaseContext) (decl := abiDefaultCaseDeclC)
-    (info := trueInfo) (args := #[]) rfl (by native_decide)
+    (info := trueInfo) (args := #[]) rfl (by cbv)
     abiDefaultCaseDeclC_kind abiDefaultCaseCompileArgs
 
 theorem abiDefaultCaseCompileDefault :
@@ -390,20 +442,20 @@ theorem abiDefaultCaseGetR :
 theorem abiDefaultCaseLiteral0Call_found :
     callIndex? abiDefaultCaseSourceModule
         (.runtime (.literal (.nat 0) .tobject)) = some 2 := by
-  native_decide
+  cbv
 
 theorem abiDefaultCaseLiteral5Call_found :
     callIndex? abiDefaultCaseSourceModule
         (.runtime (.literal (.nat 5) .tobject)) = some 3 := by
-  native_decide
+  cbv
 
 theorem abiDefaultCaseR_found :
     findFVar? (functionBindings abiDefaultCaseSourceFunction) r = some 2 := by
-  native_decide
+  cbv
 
 theorem abiDefaultCaseU_found :
     findFVar? (functionBindings abiDefaultCaseSourceFunction) u = some 1 := by
-  native_decide
+  cbv
 
 theorem abiDefaultCaseCtorStep :
     LetStepSimulates abiDefaultCaseContext abiDefaultCaseSourceFunction
@@ -428,10 +480,10 @@ theorem abiDefaultCaseCtorStep :
     (after := abiDefaultCaseHandlesC) (handle := 1)
     rfl abiCaseArgumentsEvaluated abiDefaultCaseAllocated
     abiDefaultCaseInitialState_related
-    (by native_decide) (by native_decide) (by native_decide)
-    abiDefaultCaseImport0_found abiDefaultCaseHostsSatisfy (by native_decide)
+    (by cbv) (by cbv) .nil
+    abiDefaultCaseImport0_found abiDefaultCaseHostsSatisfy (by cbv)
     (by simp [ResolvedHosts.spec, abiDefaultCaseResolvedHosts_operations])
-    (by native_decide) (by native_decide) rfl rfl abiDefaultCaseEncodeC
+    (by cbv) (by cbv) rfl rfl abiDefaultCaseEncodeC
     abiDefaultCaseSetC
 
 theorem abiDefaultCaseStateC_related :
@@ -489,18 +541,18 @@ theorem abiDefaultCaseDefaultBranch_simulation {labels : LabelContext} :
     (decl := abiDefaultCaseDeclDefault) (resultIndex := 2) (value := 5)
     (after := abiDefaultCaseHandlesR) (handle := 2)
     (updated := abiDefaultCaseLocalsR)
-    rfl abiDefaultCaseStateC_related (by native_decide) (by native_decide)
-    abiDefaultCaseImport3_found abiDefaultCaseHostsSatisfy (by native_decide)
+    rfl abiDefaultCaseStateC_related (by cbv) (by cbv)
+    abiDefaultCaseImport3_found abiDefaultCaseHostsSatisfy (by cbv)
     (by simp [ResolvedHosts.spec, abiDefaultCaseResolvedHosts_operations])
-    (by native_decide) (by native_decide)
+    (by cbv) (by cbv)
     (by simpa [abiDefaultCaseValue5, literal, maxTaggedPayload] using
       abiDefaultCaseEncodeR)
     abiDefaultCaseSetR
   simp only [abiDefaultCaseDefaultCode]
   apply CodeSimulation.letValue abiDefaultCaseCompileDefault valueAdapted
-    (by native_decide) step
+    (by cbv) step
   apply CodeSimulation.ret abiDefaultCaseGetR
-    (by native_decide) (by native_decide)
+    (by cbv) (by cbv)
     (lookup_bind_self abiDefaultCaseEnvC r abiDefaultCaseValue5)
   simpa [abiDefaultCaseDeclDefault, letDecl, abiDefaultCaseValue5, literal,
     maxTaggedPayload, successfulHostStore, abiDefaultCaseStoreR] using
@@ -532,7 +584,7 @@ theorem abiDefaultCaseCasesStep :
   constructor
   · refine ⟨abiDefaultCaseTrueValue, 1, ?_, abiDefaultCaseTagC, ?_⟩
     · have sameName : c.name = abiDefaultCaseCases.discr.name := by
-        native_decide
+        cbv
       simp [lookupValue, abiDefaultCaseEnvC, Fir.LeanIR.Impure.bind, lookup,
         sameName]
     · rfl
@@ -601,24 +653,24 @@ theorem abiDefaultCaseCasesStep :
         (imp := abiDefaultCaseImport 1)
         (sourceObject := abiDefaultCaseTrueValue)
         (actualTag := 1) (handle := 1)
-      · native_decide
-      · native_decide
+      · cbv
+      · cbv
       · exact abiDefaultCaseFalseBranch_adapted
       · exact defaultChain
-      · native_decide
-      · native_decide
-      · native_decide
-      · native_decide
+      · cbv
+      · cbv
+      · cbv
+      · cbv
       · exact abiDefaultCaseImport1_found
       · exact abiDefaultCaseHostsSatisfy
-      · native_decide
+      · cbv
       · simp [ResolvedHosts.spec, abiDefaultCaseResolvedHosts_operations]
-      · native_decide
-      · native_decide
+      · cbv
+      · cbv
       · exact abiDefaultCaseDecodedC
       · exact abiDefaultCaseTagC
-      · native_decide
-      · native_decide
+      · cbv
+      · cbv
     have wholeChain :
         CaseChainWP abiDefaultCaseContext abiDefaultCaseSourceModule
           abiDefaultCaseSourceFunction [] abiDefaultCaseAdaptedModule.wasmModule
@@ -651,7 +703,7 @@ theorem abiDefaultCaseMain_simulation :
   have callFound :
       callIndex? abiDefaultCaseSourceModule
         (.runtime (.allocCtor trueInfo #[] .tagged)) = some 0 := by
-    native_decide
+    cbv
   have valueAdapted :
       instructions abiDefaultCaseSourceModule abiDefaultCaseSourceFunction []
           [.call (.runtime (.allocCtor trueInfo #[] .tagged))] =
@@ -660,7 +712,7 @@ theorem abiDefaultCaseMain_simulation :
     rfl
   simp only [abiDefaultCaseCode, abiDefaultCaseMainCore]
   apply CodeSimulation.letValue abiDefaultCaseCompileC valueAdapted
-    (by native_decide) abiDefaultCaseCtorStep
+    (by cbv) abiDefaultCaseCtorStep
   apply CodeSimulation.caseOf abiDefaultCaseCasesStep
   exact abiDefaultCaseDefaultBranch_simulation
 
@@ -692,7 +744,7 @@ theorem abiDefaultCaseObservation_related :
             heap := ({} : RuntimeState).heap
             world := ({} : RuntimeState).world
             trace := ({} : RuntimeState).trace } = #[] := by
-    native_decide
+    cbv
   rw [noDifferences]
   rfl
 

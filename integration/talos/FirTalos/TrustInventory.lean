@@ -47,33 +47,7 @@ def scalarInstallationNativeDebt : Array String := #[]
 region-preserving extension. The extension adds no native dependency. -/
 def arrayPushMemoryNativeDebt : Array String := #[]
 
-def literalExampleNativeDebt : Array String := #[
-  "FirTalos.Correctness.abiLiteralAdaptedModule_adapted._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralCompileDecl._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralCompileDecl._native.native_decide.ax_1_2",
-  "FirTalos.Correctness.abiLiteralCompileDecl._native.native_decide.ax_1_3",
-  "FirTalos.Correctness.abiLiteralHostsMatch._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralImport_found._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralLocalSet._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralMain_body._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralMain_exported._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralMain_found._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralMain_notImport._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralMain_resultCount._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralMain_simulation._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralMain_simulation._native.native_decide.ax_1_9",
-  "FirTalos.Correctness.abiLiteralMain_simulation._native.native_decide.ax_1_12",
-  "FirTalos.Correctness.abiLiteralMain_simulation._native.native_decide.ax_1_2",
-  "FirTalos.Correctness.abiLiteralMain_simulation._native.native_decide.ax_1_13",
-  "FirTalos.Correctness.abiLiteralMain_simulation._native.native_decide.ax_1_3",
-  "FirTalos.Correctness.abiLiteralMain_simulation._native.native_decide.ax_1_4",
-  "FirTalos.Correctness.abiLiteralMain_simulation._native.native_decide.ax_1_5",
-  "FirTalos.Correctness.abiLiteralMain_simulation._native.native_decide.ax_1_6",
-  "FirTalos.Correctness.abiLiteralResolvedHosts_operations._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralResolvedHosts_resolved._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralSourceFunction_found._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralSourceModule_lowered._native.native_decide.ax_1_1",
-  "FirTalos.Correctness.abiLiteralSupportedExport._native.native_decide.ax_1"]
+def literalExampleNativeDebt : Array String := #[]
 
 def taggedBoxPolicyNativeDebt : Array String := #[]
 

@@ -1,4 +1,5 @@
 import FirTalos.Correctness.Program
+import FirTalos.ConcreteRuntimeAlignment
 import Fir.Wasm.Examples
 
 namespace FirTalos.Correctness
@@ -11,6 +12,34 @@ open Fir.LeanIR.InterpreterExamples
 
 deriving instance DecidableEq for AbiKind
 deriving instance DecidableEq for Wasm.Locals
+deriving instance ReflBEq, LawfulBEq for ImportKey
+
+/-- The declared `tobject` result restricts the compiler's refinement to the object family. -/
+theorem effectiveTObjectResultKind_cases (decl : LCNF.Decl .impure)
+    (classified : abiKind? decl.type = .ok (some .tobject)) :
+    effectiveDeclarationResultKind? decl = some .tobject ∨
+      effectiveDeclarationResultKind? decl = some .object ∨
+      effectiveDeclarationResultKind? decl = some .tagged := by
+  unfold effectiveDeclarationResultKind?
+  simp only [classified, Bind.bind, Option.bind_some,
+    show (AbiKind.tobject != .tobject) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+  split <;> try exact Or.inl rfl
+  split <;> try exact Or.inl rfl
+  split <;> try exact Or.inl rfl
+  rename_i kind _
+  split
+  · rename_i refines
+    cases kind <;> first | exact Or.inl rfl | exact Or.inr (Or.inl rfl) |
+      exact Or.inr (Or.inr rfl) | (change false = true at refines; cases refines)
+  · exact Or.inl rfl
+
+attribute [local cbv_opaque] effectiveDeclarationResultKind?
+
+private theorem abiLiteralResultKind_cases :
+    effectiveDeclarationResultKind? abiLiteralProgram.decls[0]! = some .tobject ∨
+      effectiveDeclarationResultKind? abiLiteralProgram.decls[0]! = some .object ∨
+      effectiveDeclarationResultKind? abiLiteralProgram.decls[0]! = some .tagged :=
+  effectiveTObjectResultKind_cases abiLiteralProgram.decls[0]! abiKind?_tobject
 
 private def literalBodyCheck : Wasm.Program → Bool
   | [.call callIndex, .localSet resultIndex, .localGet returnIndex, .ret] =>
@@ -39,16 +68,41 @@ def abiLiteralSourceModule : Fir.Wasm.Module :=
   | .ok source => source
   | .error _ => default
 
+/-- The symbolic layout shared by the closed, single-entry ABI examples. -/
+def exampleSymbolicModule (result : AbiKind) (locals : Array (FVarId × AbiKind))
+    (operations : Array RuntimeOp) (body : List Fir.Wasm.Instruction) : Fir.Wasm.Module :=
+  { imports := operations.mapIdx runtimeImport
+    functions := #[{ name := `main, params := #[], locals, results := #[result], body }]
+    exports := #[`main]
+    initializers := #[]
+    runtimeOperations := operations }
+
+private def literalSymbolicModule (result : AbiKind) : Fir.Wasm.Module :=
+  let operation := RuntimeOp.literal (.nat 42) .tobject
+  exampleSymbolicModule result #[(x, .tobject)] #[operation]
+    [.call (.runtime operation), .localSet x, .localGet x, .ret]
+
+private theorem abiLiteralLoweredModule :
+    lowerSupported abiLiteralProgram =
+      .ok (literalSymbolicModule
+        ((effectiveDeclarationResultKind? abiLiteralProgram.decls[0]!).getD .tobject)) := by
+  rcases abiLiteralResultKind_cases with selected | selected | selected
+  all_goals
+    -- Validation and declaration lowering consult the same selector.
+    cbv at selected ⊢
+    rw [selected]
+    cbv
+    rw [selected]
+    cbv
+
+@[local cbv_eval] theorem abiLiteralSourceModule_eq :
+    abiLiteralSourceModule = literalSymbolicModule
+      ((effectiveDeclarationResultKind? abiLiteralProgram.decls[0]!).getD .tobject) := by
+  simp [abiLiteralSourceModule, abiLiteralLoweredModule]
+
 theorem abiLiteralSourceModule_lowered :
     Fir.Wasm.lowerSupported abiLiteralProgram = .ok abiLiteralSourceModule := by
-  have success : (Fir.Wasm.lowerSupported abiLiteralProgram).isOk = true := by
-    native_decide
-  cases lowered : Fir.Wasm.lowerSupported abiLiteralProgram with
-  | error error =>
-      rw [lowered] at success
-      change false = true at success
-      exact Bool.noConfusion success
-  | ok source => simp [abiLiteralSourceModule, lowered]
+  rw [abiLiteralSourceModule_eq, abiLiteralLoweredModule]
 
 /-- The only symbolic function in the checked W3 literal module. -/
 def abiLiteralSourceFunction : Fir.Wasm.Function :=
@@ -59,7 +113,7 @@ def abiLiteralSourceFunction : Fir.Wasm.Function :=
 theorem abiLiteralSourceFunction_found :
     abiLiteralSourceModule.functions[0]? = some abiLiteralSourceFunction := by
   have present : abiLiteralSourceModule.functions[0]?.isSome = true := by
-    native_decide
+    cbv
   cases found : abiLiteralSourceModule.functions[0]? with
   | none => simp [found] at present
   | some function => simp [abiLiteralSourceFunction, found]
@@ -83,16 +137,43 @@ def abiLiteralAdaptedModule : AdaptedModule :=
   | .ok target => target
   | .error _ => emptyAdaptedModule
 
+/-- Escaping and printing the plain identifier `main` produce the same export name. -/
+theorem exampleMainName_toString : (`main : Name).toString = "main" := by
+  cbv
+  split <;> cbv
+  simp only [show ∀ b : Bool, Bool.rec true true b = true from by
+    intro b
+    cases b <;> rfl, ↓reduceIte]
+
+attribute [local cbv_eval] exampleMainName_toString
+
+/-- All four fixtures adapt to a single function with i32 locals and result. -/
+def exampleTargetModule (locals : List Wasm.ValueType) (operations : Array RuntimeOp)
+    (body : Wasm.Program) : AdaptedModule :=
+  { wasmModule := {
+      funcs := [{ locals, results := [.i32], body }]
+      imports := (operations.mapIdx runtimeImport).toList.map importDecl
+      exports := [{ name := "main", funcIdx := operations.size }] }
+    sourceMap := { functionOrigins :=
+      operations.map (fun op => .import (.runtime op)) ++ #[.definition `main] } }
+
+private def literalTargetModule : AdaptedModule :=
+  exampleTargetModule [.i32] #[.literal (.nat 42) .tobject]
+    [.call 0, .localSet 0, .localGet 0, .ret]
+
+private theorem abiLiteralAdapt :
+    adapt abiLiteralSourceModule = .ok literalTargetModule := by
+  rw [abiLiteralSourceModule_eq]
+  rcases abiLiteralResultKind_cases with selected | selected | selected <;>
+    rw [selected] <;> cbv
+
+@[local cbv_eval] theorem abiLiteralAdaptedModule_eq :
+    abiLiteralAdaptedModule = literalTargetModule := by
+  simp [abiLiteralAdaptedModule, abiLiteralAdapt]
+
 theorem abiLiteralAdaptedModule_adapted :
     adapt abiLiteralSourceModule = .ok abiLiteralAdaptedModule := by
-  have success : (adapt abiLiteralSourceModule).isOk = true := by
-    native_decide
-  cases adapted : adapt abiLiteralSourceModule with
-  | error error =>
-      rw [adapted] at success
-      change false = true at success
-      exact Bool.noConfusion success
-  | ok target => simp [abiLiteralAdaptedModule, adapted]
+  rw [abiLiteralAdaptedModule_eq, abiLiteralAdapt]
 
 /-- Concrete whole-module layout evidence for the W3 literal fixture. -/
 theorem abiLiteralAdaptedModule_layout :
@@ -120,21 +201,24 @@ def abiLiteralResolvedHosts : ResolvedHosts :=
   | .ok resolved => resolved
   | .error _ => { operations := [] }
 
+private theorem abiLiteralResolve :
+    resolveHosts abiLiteralSourceModule = .ok { operations := [.naturalLiteral 42 .tobject] } := by
+  rw [abiLiteralSourceModule_eq]
+  rcases abiLiteralResultKind_cases with selected | selected | selected <;>
+    rw [selected] <;> cbv
+
+@[local cbv_eval] private theorem abiLiteralResolvedHosts_eq :
+    abiLiteralResolvedHosts = { operations := [.naturalLiteral 42 .tobject] } := by
+  simp [abiLiteralResolvedHosts, abiLiteralResolve]
+
 theorem abiLiteralResolvedHosts_resolved :
     resolveHosts abiLiteralSourceModule = .ok abiLiteralResolvedHosts := by
-  have success : (resolveHosts abiLiteralSourceModule).isOk = true := by
-    native_decide
-  cases resolved : resolveHosts abiLiteralSourceModule with
-  | error error =>
-      rw [resolved] at success
-      change false = true at success
-      exact Bool.noConfusion success
-  | ok hosts => simp [abiLiteralResolvedHosts, resolved]
+  rw [abiLiteralResolvedHosts_eq, abiLiteralResolve]
 
 /-- W3's literal program resolves `main` to the first defined function. -/
 theorem abiLiteralMain_exported :
     abiLiteralAdaptedModule.wasmModule.findExport "main" = some 1 := by
-  native_decide
+  cbv
 
 /-- Its only defined function occupies unified index one, after one host import. -/
 def abiLiteralMainFunction : Wasm.Function :=
@@ -150,7 +234,7 @@ theorem abiLiteralMain_found :
   have present :
       (abiLiteralAdaptedModule.wasmModule.funcs[
         1 - abiLiteralAdaptedModule.wasmModule.imports.length]?).isSome = true := by
-    native_decide
+    cbv
   cases found : abiLiteralAdaptedModule.wasmModule.funcs[
       1 - abiLiteralAdaptedModule.wasmModule.imports.length]? with
   | none => simp [found] at present
@@ -158,17 +242,17 @@ theorem abiLiteralMain_found :
 
 theorem abiLiteralMain_notImport :
     abiLiteralAdaptedModule.wasmModule.imports[1]? = none := by
-  native_decide
+  cbv
 
 theorem abiLiteralMain_resultCount :
     abiLiteralMainFunction.results.length = 1 := by
-  native_decide
+  cbv
 
 theorem abiLiteralMain_body :
     abiLiteralMainFunction.body =
       [.call 0, .localSet 0, .localGet 0, .ret] := by
   apply literalBody_eq_of_check
-  native_decide
+  cbv
 
 /-- The single concrete runtime import used by the literal host call. -/
 def abiLiteralImport : Wasm.ImportDecl :=
@@ -176,12 +260,12 @@ def abiLiteralImport : Wasm.ImportDecl :=
 
 theorem abiLiteralImport_found :
     abiLiteralAdaptedModule.wasmModule.imports[0]? = some abiLiteralImport := by
-  native_decide
+  cbv
 
 theorem abiLiteralHostsMatch :
     HostsMatch abiLiteralResolvedHosts abiLiteralSourceModule := by
   unfold HostsMatch
-  native_decide
+  cbv
 
 /-- The checked whole-pipeline package for the representative literal export. -/
 def abiLiteralSupportedExport :
@@ -190,7 +274,9 @@ def abiLiteralSupportedExport :
       abiLiteralResolvedHosts "main" :=
   { programSupported := by
       unfold Fir.Wasm.WasmSupported
-      native_decide
+      cbv
+      rcases abiLiteralResultKind_cases with selected | selected | selected <;> cbv at selected <;>
+        rw [selected] <;> decide +kernel
     contextProgram := rfl
     lowered := abiLiteralSourceModule_lowered
     sourceFunctionIndex := 0
@@ -213,7 +299,7 @@ theorem abiLiteralHostsSatisfy :
 theorem abiLiteralResolvedHosts_operations :
     abiLiteralResolvedHosts.operations = [.naturalLiteral 42 .tobject] := by
   apply literalOperations_eq_of_check
-  native_decide
+  cbv
 
 /-- Handle state after encoding the tagged literal into the initially empty table. -/
 def abiLiteralAfterHandles : HandleTable :=
@@ -241,25 +327,11 @@ theorem abiLiteralEncoded :
 theorem abiLiteralLocalSet :
     (abiLiteralMainFunction.toLocals []).set? 0 (.i32 1) =
       some abiLiteralUpdatedLocals := by
-  native_decide
+  cbv
 
 theorem abiLiteralCompileDecl :
     Fir.Wasm.compileLetValue abiLiteralContext abiLiteralDecl =
       .ok [.call (.runtime (.literal (.nat 42) .tobject))] := by
-  have tobjectNotObject :
-      (LCNF.ImpureType.tobject == LCNF.ImpureType.object) = false := by
-    native_decide
-  have tobjectNotTagged :
-      (LCNF.ImpureType.tobject == LCNF.ImpureType.tagged) = false := by
-    native_decide
-  have tobjectSelf :
-      (LCNF.ImpureType.tobject == LCNF.ImpureType.tobject) = true := by
-    native_decide
-  simp [Fir.Wasm.compileLetValue, Fir.Wasm.letValueKind,
-    Fir.Wasm.checkedAbiKind, Fir.Wasm.abiKind, Fir.Wasm.abiKind?,
-    abiLiteralDecl, letDecl, tobjectType,
-    AbiKind.acceptsLiteral, Fir.Wasm.compileLiteral,
-    tobjectNotObject, tobjectNotTagged, tobjectSelf]
   rfl
 
 /-- Program-level W4 simulation certificate for the generated literal body. -/
@@ -278,7 +350,7 @@ theorem abiLiteralMain_simulation :
     have callFound :
         callIndex? abiLiteralSourceModule
           (.runtime (.literal (.nat 42) .tobject)) = some 0 := by
-      native_decide
+      cbv
     simp [instructions, instruction, callFound]
     rfl
   have step := letStepSimulates_naturalLiteral
@@ -292,19 +364,19 @@ theorem abiLiteralMain_simulation :
     (locals := abiLiteralMainFunction.toLocals [])
     (updated := abiLiteralUpdatedLocals) (resultIndex := 0) (value := 42)
     (after := abiLiteralAfterHandles) (handle := 1)
-    rfl abiLiteralInitialState_related (by native_decide) (by native_decide)
-    abiLiteralImport_found abiLiteralHostsSatisfy (by native_decide)
+    rfl abiLiteralInitialState_related (by cbv) (by cbv)
+    abiLiteralImport_found abiLiteralHostsSatisfy (by cbv)
     (by simp [ResolvedHosts.spec, abiLiteralResolvedHosts_operations])
-    (by native_decide) (by native_decide)
+    (by cbv) (by cbv)
     (by simpa [literal, maxTaggedPayload] using abiLiteralEncoded)
     abiLiteralLocalSet
   rw [abiLiteralMain_body]
   apply CodeSimulation.letValue abiLiteralCompileDecl valueAdapted
-    (by native_decide) step
+    (by cbv) step
   apply CodeSimulation.ret
   · simp [Fir.Wasm.getLocal, Fir.Wasm.findLocalKind?, abiLiteralContext]
-  · native_decide
-  · native_decide
+  · cbv
+  · cbv
   · exact lookup_bind_self [] abiLiteralDecl.fvarId
       (.object (.tagged (UInt64.ofNat 42)))
   · simpa [abiLiteralDecl, letDecl, literal, maxTaggedPayload,
