@@ -61,12 +61,14 @@ structure OriginEncoding where
   origins : Array InstructionOrigin
   deriving Inhabited, BEq
 
-private partial def encodeU32 (value : Nat) : Bytes :=
+private def encodeU32 (value : Nat) : Bytes :=
   let low := value % 0x80
   if value < 0x80 then
     #[UInt8.ofNat low]
   else
     #[UInt8.ofNat (low + 0x80)] ++ encodeU32 (value / 0x80)
+termination_by value
+decreasing_by exact Nat.div_lt_self (by omega) (by decide)
 
 /--
 Encode an i32 bit pattern as a valid five-byte signed LEB128 value. WebAssembly
@@ -178,7 +180,7 @@ private def buildLocalIndex (function : Function) : Std.HashMap Name Nat :=
 
 mutual
 
-private partial def encodeInstruction (context : Context) : Instruction → Except EncodeError Bytes
+private def encodeInstruction (context : Context) : Instruction → Except EncodeError Bytes
   | .i32Const _ value => return #[0x41] ++ encodeI32 value
   | .i64Const _ value => return #[0x42] ++ encodeI64 value
   | .f32Const bits => return #[0x43] ++ encodeF32 bits
@@ -363,15 +365,15 @@ private partial def encodeInstruction (context : Context) : Instruction → Exce
   | .f32ReinterpretI32 _ => return #[0xbe]
   | .f64ReinterpretI64 _ => return #[0xbf]
   | .block label body => do
-      let body ← encodeInstructions { context with labels := some label :: context.labels } body
+      let body ← encodeInstructions { context with labels := some label :: context.labels } #[] body
       return #[0x02, 0x40] ++ body ++ #[0x0b]
   | .loop label body => do
-      let body ← encodeInstructions { context with labels := some label :: context.labels } body
+      let body ← encodeInstructions { context with labels := some label :: context.labels } #[] body
       return #[0x03, 0x40] ++ body ++ #[0x0b]
   | .ifElse thenBody elseBody => do
       let nested := { context with labels := none :: context.labels }
-      let thenBody ← encodeInstructions nested thenBody
-      let elseBody ← encodeInstructions nested elseBody
+      let thenBody ← encodeInstructions nested #[] thenBody
+      let elseBody ← encodeInstructions nested #[] elseBody
       return #[0x04, 0x40] ++ thenBody ++ #[0x05] ++ elseBody ++ #[0x0b]
   | .br label => do
       let some index := findLabelIndex? context.labels label |
@@ -379,15 +381,15 @@ private partial def encodeInstruction (context : Context) : Instruction → Exce
       return #[0x0c] ++ encodeU32 index
   | .ret => return #[0x0f]
   | .unreachable => return #[0x00]
+termination_by instruction => sizeOf instruction
 
-private partial def encodeInstructions (context : Context) :
-    List Instruction → Except EncodeError Bytes :=
-  let rec encode (bytes : Bytes) : List Instruction → Except EncodeError Bytes
-    | [] => return bytes
-    | instruction :: rest => do
-        let instructionBytes ← encodeInstruction context instruction
-        encode (bytes ++ instructionBytes) rest
-  encode #[]
+private def encodeInstructions (context : Context) (bytes : Bytes) :
+    List Instruction → Except EncodeError Bytes
+  | [] => return bytes
+  | instruction :: rest => do
+      let instructionBytes ← encodeInstruction context instruction
+      encodeInstructions context (bytes ++ instructionBytes) rest
+termination_by instructions => sizeOf instructions
 
 end
 
@@ -477,7 +479,7 @@ private def encodeFunctionBody (module : Module) (checkIndex : CheckIndex)
   let localDeclarations := function.locals.toList.map fun (_, kind) =>
     encodeU32 1 ++ #[encodeValueType kind.valueType]
   let body ← encodeInstructions {
-    module, index, function, localIndices := buildLocalIndex function } function.body
+    module, index, function, localIndices := buildLocalIndex function } #[] function.body
   let locals := function.params ++ function.locals
   let checkerContext : CheckContext := {
     module
