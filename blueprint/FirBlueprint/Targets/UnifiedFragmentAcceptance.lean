@@ -127,8 +127,17 @@ def showcaseProgram : ImpureProgram :=
   ⟨#[showcaseDecl, natImport ``Nat.decEq uint8, factorialDecl,
     natImport ``Nat.mul tobject, natImport ``Nat.sub tobject]⟩
 
-#guard checkUnifiedProgram showcaseProgram showcaseName
-#guard checkUnifiedProgram showcaseProgram factorialName
+set_option maxRecDepth 8192
+set_option maxHeartbeats 1500000
+
+theorem showcaseAdmitted : UnifiedProgram showcaseProgram showcaseName := by
+  apply (checkUnifiedProgram_iff _ _).mp
+  cbv
+
+theorem factorialAdmitted : UnifiedProgram showcaseProgram factorialName := by
+  apply (checkUnifiedProgram_iff _ _).mp
+  cbv
+
 #guard (checkUnifiedCompilation showcaseProgram).isOk
 
 end Examples

@@ -55,7 +55,9 @@ private def checkOperands (locals : LocalKinds) (kinds : Array AbiKind)
 
 def checkLet (program : ImpureProgram) (locals : LocalKinds) (declared : AbiKind) :
     LCNF.LetValue .impure → Bool
-  | .lit (.nat _) | .lit (.uint8 _) | .lit (.uint32 _) | .lit (.uint64 _) => true
+  | .lit (.nat n) =>
+      declared == .tobject || (declared == .tagged && decide (n ≤ Fir.LeanIR.Impure.maxTaggedPayload))
+  | .lit (.uint8 _) | .lit (.uint32 _) | .lit (.uint64 _) => true
   | .box type _ => (unifiedAbi? type).any AbiKind.isScalar
   | .unbox _ => declared.isScalar
   | .ctor info args =>

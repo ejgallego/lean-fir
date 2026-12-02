@@ -1,3 +1,4 @@
+import Mathlib.Data.Nat.Factorial.Basic
 import FirBlueprint.Targets.UnifiedFragmentAcceptance
 import FirBlueprint.Targets.NatAddProvider
 import FirBlueprint.Targets.ScalarFragmentUniversalPreservation
@@ -16,6 +17,30 @@ open FirBlueprint.Targets (NatArgument decodeNaturalLane decodeNaturalLane_refin
 open FirBlueprint.Targets.ScalarFragment (scalarBoxAllocationBytes)
 
 namespace FirBlueprint.Targets.UnifiedFragment
+
+/-- The literal host preserves the representation selected by the source
+binder and leaves the continuation's allocation reserve available. -/
+theorem naturalLiteralHostStep {program : ImpureProgram} {locals : LocalKinds}
+    {kind : AbiKind} {n reserve : Nat} {initial : Wasm.Store Host}
+    {witness : RefinementWitness} {runtime : RuntimeState}
+    (admitted : checkLet program locals kind (.lit (.nat n)) = true)
+    (related : ConcreteRuntimeRel initial.host.runtime witness runtime)
+    (budget : initial.host.runtime.heap.AddressSpaceBudget (naturalAllocationBytes n + reserve)) :
+    ∃ final word nextWitness,
+      (naturalLiteralFn n).invoke initial [] = .Return [physicalOfLane (.word32 word)] final ∧
+      ConcreteRuntimeRel final.host.runtime nextWitness (literal runtime (.nat n)).1 ∧
+      PhysicalValueRel nextWitness kind (physicalOfLane (.word32 word)) (literal runtime (.nat n)).2 ∧
+      witness.Extends nextWitness ∧ final.host.externals = initial.host.externals ∧
+      final.host.failure? = none ∧ final.host.runtime.heap.AddressSpaceBudget reserve := by
+  obtain ⟨final, word, nextWitness, called, post, result, extension, provider, clear, remaining⟩ :=
+    FirBlueprint.Targets.CoreFragment.literalHostStep related budget (Nat.le_add_right ..)
+  refine ⟨final, word, nextWitness, called, post, ?_, extension, provider, clear, by simpa using remaining⟩
+  cases kind <;> simp [checkLet] at admitted
+  case tobject => exact result
+  case tagged =>
+    apply result.ofSemanticValueAtAbi
+    simp only [literal, ite_true, admitted]
+    exact .tagged
 
 def NatOperation.evaluate (op : FirBlueprint.Contracts.UnifiedFragment.NatOperation)
     (left right : Nat) : Sum Nat UInt8 :=
@@ -224,7 +249,254 @@ inductive UnifiedExecutionBudget (program : ImpureProgram) :
       UnifiedExecutionBudget program joins runtime env (.jp join continuation)
         final outcome (entryBytes + bodyBytes)
 
+/-- A mixed-scalar derivation embeds with its original allocation charge.
+Function calls reset the join environment as in unified source execution. -/
+theorem ofScalarExecution {program : ImpureProgram} {runtime final : RuntimeState}
+    {env : Env} {body : LCNF.Code .impure} {value : Value} {bytes : Nat}
+    (run : FirBlueprint.Targets.ScalarFragment.ScalarExecutionBudget program runtime env body final value bytes) :
+    UnifiedExecutionBudget program [] runtime env body final (.returned value) bytes := by
+  induction run with
+  | ret found => exact .ret found
+  | lit eq _ ih => exact .letBind (.lit eq) ih
+  | ctor eq operands allocated _ ih => exact .letBind (.ctor eq operands allocated) ih
+  | box eq found boxed _ ih => exact .letBind (.box eq found boxed) ih
+  | proj eq found projected _ ih => simpa using UnifiedExecutionBudget.letBind (.proj eq found projected) ih
+  | unbox eq found got compatible _ ih =>
+    simpa using UnifiedExecutionBudget.letBind (.unbox eq found got compatible) ih
+  | caseOf chosen _ ih => exact .cases chosen ih
+  | @call env args values name code calleeEnv runtime middle operand calleeBytes tail final value bytes binder target
+      head operands found codeEq bound _ _ calleeIH tailIH =>
+    have same : target.name = name := eq_of_beq (Array.find?_some (p := fun d : LCNF.Decl .impure => d.name == name) found)
+    subst name
+    exact .call head operands found codeEq bound calleeIH tailIH
+
 namespace Examples
+
+open LCNF.ImpureType (tobject uint8)
+open private factorialStep decideFactorial factorialDecl natImport showcaseDecl finish someInfo
+  from FirBlueprint.Targets.UnifiedFragmentAcceptance
+open private evalOne evalTwo codeOf from FirBlueprint.Targets.CoreFragmentPreservation
+open FirBlueprint.Targets.NatFragment (literalNatArgument)
+
+private abbrev flag (n : Nat) : UInt8 := if n = 0 then 1 else 0
+private abbrev comparisonRuntime (runtime : RuntimeState) (input : Value) (n : Nat) :=
+  semanticExternalRuntimeAfter
+    (natRequest (natImport ``Nat.decEq uint8) input (.object (.tagged 0))) runtime
+    (semanticScalarExternalResponse runtime (.uint8 (flag n)))
+
+private abbrev decisionEnv (input : Value) (n : Nat) : Env :=
+  [(⟨`isZero⟩, .scalar (.uint8 (flag n))), (⟨`condition⟩, .scalar (.uint8 (flag n))),
+   (⟨`one⟩, .object (.tagged 1)), (⟨`zero⟩, .object (.tagged 0)), (⟨`n⟩, input)]
+
+private theorem factorialPrefix {runtime final : RuntimeState} {input value : Value} {n bytes : Nat}
+    (arg : NatArgument runtime input n)
+    (branch : UnifiedExecutionBudget showcaseProgram [] (comparisonRuntime runtime input n)
+      (decisionEnv input n) decideFactorial.value final (.returned value) bytes) :
+    UnifiedExecutionBudget showcaseProgram [] runtime [(⟨`n⟩, input)] (codeOf factorialDecl)
+      final (.returned value) bytes := by
+  suffices UnifiedExecutionBudget showcaseProgram [] runtime [(⟨`n⟩, input)] (codeOf factorialDecl)
+      final (.returned value) (0 + (0 + (0 + (0 + bytes)))) by simpa using this
+  refine .letBind (headBytes := 0) (.lit (lit := .nat 0) rfl) ?_
+  refine .letBind (headBytes := 0) (.lit (lit := .nat 1) rfl) ?_
+  refine .letBind (headBytes := 0) (.natExternal (op := .eq) (target := natImport ``Nat.decEq uint8)
+    rfl (evalTwo rfl rfl) rfl rfl rfl arg (.tagged 0)) ?_
+  exact .catch (.jump rfl (evalOne rfl) rfl) branch
+
+/-- Each recursive call allocates the predecessor and the product according to
+their concrete natural representations. Literals 0 and 1 and the test are free. -/
+def factorialAllocationBytes : Nat → Nat
+  | 0 => 0
+  | n + 1 => naturalAllocationBytes n + (factorialAllocationBytes n +
+      naturalAllocationBytes (n + 1).factorial)
+
+private abbrev Fresh (runtime : RuntimeState) :=
+  ∀ location cell, findCell? runtime.heap location = some cell → location < runtime.nextLocation
+
+private abbrev Retains (before after : RuntimeState) :=
+  ∀ location cell, findCell? before.heap location = some cell → findCell? after.heap location = some cell
+
+private theorem retainedArgument {before after : RuntimeState} {value : Value} {n : Nat}
+    (keep : Retains before after) (arg : NatArgument before value n) : NatArgument after value n := by
+  cases arg with
+  | tagged p => exact .tagged p
+  | heap loc cell n live obj =>
+    refine .heap loc cell n ?_ obj
+    cases found : findCell? before.heap loc with
+    | none => simp [getLiveCell, found] at live
+    | some row => simpa only [getLiveCell, keep _ _ found] using
+        (show (if row.live then Except.ok row else Except.error (RuntimeFault.deadObject loc)) = .ok cell
+          from by simpa [getLiveCell, found] using live)
+
+private theorem literalHeap {runtime : RuntimeState} (fresh : Fresh runtime) (n : Nat) :
+    Fresh (literal runtime (.nat n)).1 ∧ Retains runtime (literal runtime (.nat n)).1 := by
+  by_cases small : n ≤ maxTaggedPayload
+  · exact ⟨by simpa [literal, small] using fresh, by simp [Retains, literal, small]⟩
+  · constructor
+    · intro loc cell found
+      by_cases named : runtime.nextLocation = loc
+      · simp [literal, small, alloc, named]
+      · have old : findCell? runtime.heap loc = some cell := by
+          simpa [literal, small, alloc, findCell?, named] using found
+        simpa [literal, small, alloc] using Nat.lt_succ_of_lt (fresh _ _ old)
+    · intro loc cell found
+      have ne := Nat.ne_of_gt (fresh _ _ found)
+      simp [literal, small, alloc, findCell?, ne, found]
+
+private theorem factorialDerivation (n : Nat) {runtime : RuntimeState} {input : Value}
+    (fresh : Fresh runtime) (arg : NatArgument runtime input n) :
+    ∃ final value, UnifiedExecutionBudget showcaseProgram [] runtime [(⟨`n⟩, input)]
+        (codeOf factorialDecl) final (.returned value) (factorialAllocationBytes n) ∧
+      NatArgument final value n.factorial ∧
+      (n.factorial ≤ maxTaggedPayload → value = .object (.tagged (UInt64.ofNat n.factorial))) ∧
+      Fresh final ∧ Retains runtime final ∧
+      (n.factorial ≤ maxTaggedPayload → final.heap = runtime.heap) := by
+  induction n generalizing runtime input with
+  | zero =>
+    exact ⟨comparisonRuntime runtime input 0, .object (.tagged 1), factorialPrefix arg
+      (.cases ⟨_, 1, rfl, rfl, rfl⟩ (.ret rfl)), .tagged 1, fun _ => rfl,
+      fresh, (fun _ _ h => h), fun _ => rfl⟩
+  | succ n ih =>
+    let compared := comparisonRuntime runtime input (n + 1)
+    let pred := literal compared (.nat n)
+    let beforeCall := semanticExternalRuntimeAfter
+      (natRequest (natImport ``Nat.sub tobject) input (.object (.tagged 1))) compared
+      (semanticNaturalExternalResponse compared n)
+    have hf := literalHeap (runtime := compared) fresh n
+    have predArg : NatArgument beforeCall pred.2 n :=
+      FirBlueprint.Targets.NatFragment.NatArgument.transportHeap (literalNatArgument compared n) rfl
+    obtain ⟨middle, recur, recursive, recurArg, _, freshMiddle, keep, sameHeap⟩ :=
+      ih (runtime := beforeCall) hf.1 predArg
+    have keepInput : Retains runtime middle := fun loc cell old => keep loc cell (hf.2 loc cell old)
+    let answer := literal middle (.nat (n + 1).factorial)
+    let final := semanticExternalRuntimeAfter (natRequest (natImport ``Nat.mul tobject) input recur)
+      middle (semanticNaturalExternalResponse middle (n + 1).factorial)
+    have last := literalHeap freshMiddle (n + 1).factorial
+    refine ⟨final, answer.2, factorialPrefix arg ?_, ?_, ?_, last.1,
+      (fun loc cell old => last.2 loc cell (keepInput loc cell old)), ?_⟩
+    · refine .cases (arm := factorialStep) ⟨_, 0, rfl, rfl, rfl⟩ ?_
+      refine .letBind (headBytes := naturalAllocationBytes n)
+        (.natExternal (op := .sub) (target := natImport ``Nat.sub tobject) rfl
+          (evalTwo rfl rfl) rfl rfl rfl (FirBlueprint.Targets.NatFragment.NatArgument.transportHeap (after := compared) arg rfl) (.tagged 1)) ?_
+      refine .call (target := factorialDecl) rfl (evalOne rfl) rfl rfl rfl recursive ?_
+      exact .letBind (.natExternal (op := .mul) (target := natImport ``Nat.mul tobject) rfl
+        (evalTwo rfl rfl) rfl rfl rfl (retainedArgument keepInput arg) recurArg) (.ret rfl)
+    · exact FirBlueprint.Targets.NatFragment.NatArgument.transportHeap (literalNatArgument _ _) rfl
+    · intro small
+      simp [answer, literal, small]
+    · intro small
+      have midSmall := Nat.le_trans (Nat.factorial_le (Nat.le_succ n)) small
+      have predSmall := Nat.le_trans (Nat.self_le_factorial n) midSmall
+      change (literal middle (.nat (n + 1).factorial)).1.heap = runtime.heap
+      simp only [literal, small, ite_true]
+      rw [sameHeap midSmall]
+      change (literal compared (.nat n)).1.heap = runtime.heap
+      simp only [literal, predSmall, ite_true]
+      rfl
+
+/-- Every natural input has a finite source derivation for the recursive
+showcase export, with the exact charge and mathematical factorial result. -/
+theorem factorialSourceExecution (n : Nat) {runtime : RuntimeState} {input : Value}
+    (fresh : ∀ location cell, findCell? runtime.heap location = some cell → location < runtime.nextLocation)
+    (arg : NatArgument runtime input n) :
+    ∃ (decl : LCNF.Decl .impure) (body : LCNF.Code .impure) (env : Env) (final : RuntimeState) (value : Value),
+      showcaseProgram.findDecl? factorialName = some decl ∧ decl.value = .code body ∧
+      bindParams decl.params #[input] = .ok env ∧
+      UnifiedExecutionBudget showcaseProgram [] runtime env body final (.returned value)
+        (factorialAllocationBytes n) ∧ NatArgument final value n.factorial ∧
+      (n.factorial ≤ maxTaggedPayload → value = .object (.tagged (UInt64.ofNat n.factorial))) := by
+  obtain ⟨final, value, run, natural, small, _, _⟩ := factorialDerivation n fresh arg
+  exact ⟨factorialDecl, codeOf factorialDecl, _, final, value, rfl, rfl, rfl, run, natural, small⟩
+
+/-- Even the final multiplication alone can exceed the entire Wasm32 heap.
+A concrete factorial theorem for arbitrary inputs needs a capacity premise. -/
+theorem factorialExceedsWasm32 (n : Nat) (large : 8 * wordModulus ≤ n)
+    (heap : MemoryState) : ¬ heap.AddressSpaceBudget (naturalAllocationBytes (n + 1).factorial) := by
+  intro fits
+  set value := (n + 1).factorial with hv
+  have lower : 2 ^ n ≤ value := by
+    simpa [hv, Nat.add_comm] using (Nat.factorial_mul_pow_le_factorial (m := 1) (n := n))
+  have exp : 64 ≤ n := by change 8 * 4294967296 ≤ n at large; omega
+  have big : maxTaggedPayload < value :=
+    calc maxTaggedPayload < 2 ^ 64 := by decide
+         _ ≤ 2 ^ n := Nat.pow_le_pow_right (by decide) exp
+         _ ≤ value := lower
+  have upper := naturalLimbsValue_lt_pow_length (naturalLimbs value)
+  rw [naturalLimbs_value, show UInt64.size = 2 ^ 64 by rfl, ← Nat.pow_mul] at upper
+  have lengthBound : n < 64 * (naturalLimbs value).length :=
+    (Nat.pow_lt_pow_iff_right (by decide : 1 < 2)).mp (Nat.lt_of_le_of_lt lower upper)
+  have size := fits.endWithinAddressSpace
+  simp only [naturalAllocationBytes, Nat.not_le.mpr big, ite_false] at size
+  have aligned := align8_ge (headerBytes + target.semanticSlotBytes * (naturalLimbs value).length)
+  change 32 + 8 * (naturalLimbs value).length ≤ _ at aligned
+  omega
+
+open FirBlueprint.Targets.ScalarFragment.Examples (roundTripProgram roundTripEntry roundTripRuntime)
+open private roundTripBudget from FirBlueprint.Targets.ScalarFragmentUniversalPreservation
+open private roundTripBody roundTripDecl from FirBlueprint.Targets.ScalarFragmentLowering
+
+set_option maxRecDepth 8192 in
+theorem uint64BoxRoundTripAdmitted : UnifiedProgram roundTripProgram roundTripEntry := by
+  apply (checkUnifiedProgram_iff _ _).mp
+  cbv
+
+/-- All input words follow the same box, constructor, function call, projection,
+and unbox path, including values above the signed 64-bit range. -/
+theorem uint64BoxRoundTripSourceExecution (x : UInt64) :
+    ∃ (decl : LCNF.Decl .impure) (body : LCNF.Code .impure),
+      roundTripProgram.findDecl? roundTripEntry = some decl ∧ decl.value = .code body ∧
+      UnifiedExecutionBudget roundTripProgram [] {} [(⟨`input⟩, .scalar (.uint64 x))] body
+        (roundTripRuntime x) (.returned (.scalar (.uint64 x)))
+        (boxScalarAllocationBytes + constructorAllocationBytes FirBlueprint.Targets.ScalarFragment.Examples.someInfo) :=
+  ⟨roundTripDecl, roundTripBody, rfl, rfl, ofScalarExecution (roundTripBudget x)⟩
+
+/-- The combined example executes both decrements after the recursive factorial
+call. Its only charged allocations are the UInt64 box and the Option cell. -/
+theorem crossFeatureShowcaseSourceExecution (x : UInt64) :
+    ∃ (decl : LCNF.Decl .impure) (body : LCNF.Code .impure) (env : Env) (final : RuntimeState),
+      showcaseProgram.findDecl? showcaseName = some decl ∧ decl.value = .code body ∧
+      bindParams decl.params #[.scalar (.uint64 x), .object (.tagged 5)] = .ok env ∧
+      UnifiedExecutionBudget showcaseProgram [] {} env body final (.returned (.scalar (.uint64 x)))
+        (boxScalarAllocationBytes + constructorAllocationBytes someInfo) := by
+  let before := roundTripRuntime x
+  have fresh : Fresh before := by
+    intro loc cell found
+    change loc < 2
+    cases loc with
+    | zero => decide
+    | succ k =>
+      cases k with
+      | zero => decide
+      | succ k => contradiction
+  obtain ⟨middle, value, recursive, _, immediate, _, _, heap⟩ :=
+    factorialDerivation 5 fresh (.tagged 5)
+  have fits : (5 : Nat).factorial ≤ maxTaggedPayload := by decide
+  have returned : value = .object (.tagged 120) := immediate fits
+  subst value
+  have heapEq := heap fits
+  obtain ⟨final, dec⟩ : ∃ final, decValue middle (.object (.heap 1)) 1 true = .ok final := by
+    cases middle
+    subst_vars
+    exact ⟨_, rfl⟩
+  let env : Env := [(⟨`inputNat⟩, .object (.tagged 5)), (⟨`inputWord⟩, .scalar (.uint64 x))]
+  refine ⟨showcaseDecl, codeOf showcaseDecl, env, final, rfl, rfl, rfl, ?_⟩
+  refine .letBind (headBytes := boxScalarAllocationBytes)
+    (.box (middle := semanticBoxResult {} (.uint64 x)) (value := .object (.heap 0)) rfl rfl rfl) ?_
+  refine .letBind (tailBytes := 0)
+    (.ctor (info := someInfo) (middle := before) (value := .object (.heap 1)) rfl (evalOne rfl) rfl) ?_
+  let destination : Env := [(⟨`result⟩, .scalar (.uint64 x)), (⟨`unboxed⟩, .scalar (.uint64 x)),
+    (⟨`field⟩, .object (.heap 0)), (⟨`option⟩, .object (.heap 1)), (⟨`box⟩, .object (.heap 0))] ++ env
+  refine UnifiedExecutionBudget.catch (middle := before) (destination := destination)
+    (entryBytes := 0) (bodyBytes := 0) (.cases ⟨_, 1, rfl, rfl, rfl⟩ ?_) ?_
+  · refine .letBind (tailBytes := 0) (.proj (value := .object (.heap 0)) rfl rfl rfl) ?_
+    refine .letBind (tailBytes := 0) (.unbox (value := .scalar (.uint64 x)) rfl rfl rfl ?_)
+      (.jump rfl (evalOne rfl) rfl)
+    intro kind type
+    have same : kind = .uint64 := by
+      cases kind <;> first | rfl | exact absurd (congrArg Expr.constName! type) (by decide +kernel)
+    subst kind
+    exact .heap _ (.uint64 x) rfl rfl rfl rfl
+  · exact .call (target := factorialDecl) (tailBytes := 0) rfl (evalOne rfl) rfl rfl rfl
+      recursive (.dec rfl rfl (.dec rfl dec (.ret rfl)))
 
 private def runShowcase (entry : Name) (args : List Wasm.Value) : Option (List Wasm.Value) := do
   let compiled ← (checkUnifiedCompilation showcaseProgram).toOption
