@@ -275,11 +275,12 @@ private structure RewritePlan where
   deriving Inhabited
 
 mutual
-  private partial def rewriteInstructionsBatch (plan : RewritePlan) :
+  private def rewriteInstructionsBatch (plan : RewritePlan) :
       List Instruction → List Instruction
     | instructions => instructions.flatMap (rewriteInstructionBatch plan)
+  termination_by input => sizeOf input
 
-  private partial def rewriteInstructionBatch (plan : RewritePlan) :
+  private def rewriteInstructionBatch (plan : RewritePlan) :
       Instruction → List Instruction
     | .call target => plan.callRewrites.getD target [.call target]
     | .block label body =>
@@ -290,6 +291,7 @@ mutual
         [.ifElse (rewriteInstructionsBatch plan thenBody)
           (rewriteInstructionsBatch plan elseBody)]
     | instruction => [instruction]
+  termination_by instruction => sizeOf instruction
 end
 
 private def rewriteFunctionBatch (plan : RewritePlan) (function : Function) :

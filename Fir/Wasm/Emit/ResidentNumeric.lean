@@ -1159,7 +1159,7 @@ def internalFunctions : Array Function := #[
   integerDifferenceFunction,
   integerCombineFunction]
 
-private partial def rewriteInstruction : Instruction → Instruction
+private def rewriteInstruction : Instruction → Instruction
   | .call (.declaration declaration) =>
       if externalDeclarations.contains declaration then
         .call (.declaration (externalName declaration))
@@ -1172,6 +1172,7 @@ private partial def rewriteInstruction : Instruction → Instruction
         (thenBody.map rewriteInstruction)
         (elseBody.map rewriteInstruction)
   | instruction => instruction
+termination_by instruction => sizeOf instruction
 
 private def rewriteFunction (function : Function) : Function :=
   { function with body := function.body.map rewriteInstruction }

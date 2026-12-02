@@ -608,7 +608,7 @@ private structure Binding where
   name : Name
   function : Function
 
-private partial def rewriteInstruction (bindings : Array Binding) :
+private def rewriteInstruction (bindings : Array Binding) :
     Instruction → Instruction
   | .call (.declaration declaration) =>
       if externalDeclarations.contains declaration then
@@ -625,6 +625,7 @@ private partial def rewriteInstruction (bindings : Array Binding) :
       .ifElse (thenBody.map (rewriteInstruction bindings))
         (elseBody.map (rewriteInstruction bindings))
   | instruction => instruction
+termination_by instruction => sizeOf instruction
 
 private def installBinding (functions : Array Function) (binding : Binding) :
     Except LinkError (Array Function) := do

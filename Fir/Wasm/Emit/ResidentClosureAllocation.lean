@@ -268,12 +268,13 @@ private structure RewriteBinding where
   arity : UInt32
 
 mutual
-  private partial def rewriteInstructions
+  private def rewriteInstructions
       (bindings : Std.HashMap RuntimeOp RewriteBinding) :
       List Instruction → List Instruction
     | instructions => instructions.flatMap (rewriteInstruction bindings)
+  termination_by input => sizeOf input
 
-  private partial def rewriteInstruction
+  private def rewriteInstruction
       (bindings : Std.HashMap RuntimeOp RewriteBinding) :
       Instruction → List Instruction
     | .call (.runtime operation) =>
@@ -291,6 +292,7 @@ mutual
         [.ifElse (rewriteInstructions bindings thenBody)
           (rewriteInstructions bindings elseBody)]
     | instruction => [instruction]
+  termination_by instruction => sizeOf instruction
 end
 
 /--

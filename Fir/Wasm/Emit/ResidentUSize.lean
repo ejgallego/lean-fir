@@ -422,7 +422,7 @@ def callSiteRewrites : Array ResidentCallSite.Rewrite := #[
       .localSet inlineToNatResultLocal],
   .localGet inlineToNatResultLocal]
 
-private partial def rewriteInstruction (present : Array Name) : Instruction → Instruction
+private def rewriteInstruction (present : Array Name) : Instruction → Instruction
   | .call (.declaration declaration) =>
       if present.contains declaration then
         .call (.declaration (externalName declaration))
@@ -433,6 +433,7 @@ private partial def rewriteInstruction (present : Array Name) : Instruction → 
       .ifElse (thenBody.map (rewriteInstruction present))
         (elseBody.map (rewriteInstruction present))
   | instruction => instruction
+termination_by instruction => sizeOf instruction
 
 def expectedSignature? (declaration : Name) : Option Signature :=
   if declaration == `USize.decLt then

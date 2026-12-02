@@ -1,4 +1,5 @@
 import Fir.Wasm.Emit.Binary
+import Std.Data.HashMap.Lemmas
 
 namespace Fir.Wasm.Emit.ResidentDeadCode
 
@@ -15,18 +16,19 @@ inductive PruneError where
   | invalidOutput (error : SymbolicError)
   deriving Inhabited, Repr
 
-private partial def instructionCalls (pending : List Name) :
+private def instructionCalls (pending : List Name) :
     Instruction → List Name
   | .call (.declaration name) => name :: pending
   | .block _ body | .loop _ body => body.foldl instructionCalls pending
   | .ifElse thenBody elseBody =>
       elseBody.foldl instructionCalls (thenBody.foldl instructionCalls pending)
   | _ => pending
+termination_by instruction => sizeOf instruction
 
 private def functionCalls (function : Function) (pending : List Name) : List Name :=
   function.body.foldl instructionCalls pending
 
-private partial def reachableNames (functions : Std.HashMap Name Function)
+private def reachableNames (functions : Std.HashMap Name Function)
     (imports : Std.HashSet Name) (pending : List Name)
     (seen : Std.HashSet Name) : Except PruneError (Std.HashSet Name) := do
   match pending with
@@ -34,13 +36,31 @@ private partial def reachableNames (functions : Std.HashMap Name Function)
   | name :: pending =>
       if seen.contains name then
         reachableNames functions imports pending seen
-      else if let some function := functions.get? name then
-        reachableNames functions imports (functionCalls function pending)
-          (seen.insert name)
-      else if imports.contains name then
-        reachableNames functions imports pending (seen.insert name)
       else
-        throw (.missingDeclaration name)
+        match _found : functions[name]? with
+        | some function =>
+            -- Seen names are skipped before lookup, so process each
+            -- function's outgoing calls while removing it from the map.
+            reachableNames (functions.erase name) imports
+              (functionCalls function pending) (seen.insert name)
+        | none =>
+            if imports.contains name then
+              reachableNames functions imports pending (seen.insert name)
+            else
+              throw (.missingDeclaration name)
+termination_by (functions.size, pending.length)
+decreasing_by
+  · exact Prod.Lex.right _ (by simp)
+  · apply Prod.Lex.left
+    have mem : name ∈ functions :=
+      Std.HashMap.mem_iff_isSome_getElem?.mpr (by simp [_found])
+    have nonzero : functions.size ≠ 0 := by
+      intro size
+      exact Std.HashMap.not_mem_of_isEmpty
+        (by simp [Std.HashMap.isEmpty_eq_size_eq_zero, size]) mem
+    rw [Std.HashMap.size_erase, ite_eq_left mem]
+    omega
+  · exact Prod.Lex.right _ (by simp)
 
 private def remapGlobalIndex (oldInitializers : Array Name)
     (newInitializerIndices : Std.HashMap Name Nat)
@@ -55,7 +75,7 @@ private def remapGlobalIndex (oldInitializers : Array Name)
     return 2 * newOrdinal + lane
   return newCacheSize + (index - oldCacheSize)
 
-private partial def remapInstruction (oldInitializers : Array Name)
+private def remapInstruction (oldInitializers : Array Name)
     (newInitializerIndices : Std.HashMap Name Nat)
     (oldCacheSize newCacheSize : Nat) : Instruction → Except PruneError Instruction
   | .globalGet index kind => do
@@ -77,6 +97,7 @@ private partial def remapInstruction (oldInitializers : Array Name)
         (← elseBody.mapM <| remapInstruction oldInitializers newInitializerIndices
           oldCacheSize newCacheSize)
   | instruction => return instruction
+termination_by instruction => sizeOf instruction
 
 private def remapFunction (oldInitializers : Array Name)
     (newInitializerIndices : Std.HashMap Name Nat)

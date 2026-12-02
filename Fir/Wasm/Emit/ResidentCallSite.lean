@@ -106,13 +106,14 @@ def validateRewrites (rewrites : Array Rewrite) (module : Module) :
           unless actual.refines pair.2 do
             throw (.invalidConditionalRefinement index)
 
-private partial def instructionCalls (target : CallTarget) : Instruction → Bool
+private def instructionCalls (target : CallTarget) : Instruction → Bool
   | .call actual => actual == target
   | .block _ body | .loop _ body => body.any (instructionCalls target)
   | .ifElse thenBody elseBody =>
       thenBody.any (instructionCalls target) ||
         elseBody.any (instructionCalls target)
   | _ => false
+termination_by instruction => sizeOf instruction
 
 private abbrev LocalFacts := Array (FVarId × ValueFact)
 
@@ -194,17 +195,17 @@ private def callArgumentsMatch (locals : LocalKinds) (facts : LocalFacts)
             kindMatches && factMatches
         | _ => false
 
-private partial def refinedResultLocals (target : CallTarget)
+private def refinedResultLocals (target : CallTarget)
     (locals : LocalKinds) (facts : LocalFacts)
     (refinement : ConditionalResultRefinement)
     (instructions : List Instruction) : Array FVarId :=
-  let instructions := instructions.toArray
-  instructions.zipIdx.foldl (init := #[]) fun results pair =>
-    match pair.1 with
+  let indexed := instructions.toArray
+  indexed.attach.zipIdx.foldl (init := #[]) fun results pair =>
+    match _instruction : pair.1.val with
     | .call actual =>
         if actual == target &&
-            callArgumentsMatch locals facts refinement instructions pair.2 then
-          match instructions[pair.2 + 1]? with
+            callArgumentsMatch locals facts refinement indexed pair.2 then
+          match indexed[pair.2 + 1]? with
           | some (.localSet result) => results.push result
           | _ => results
         else results
@@ -214,15 +215,32 @@ private partial def refinedResultLocals (target : CallTarget)
         results ++ refinedResultLocals target locals facts refinement thenBody ++
           refinedResultLocals target locals facts refinement elseBody
     | _ => results
+termination_by sizeOf instructions
+decreasing_by
+  all_goals
+    have member : pair.1.val ∈ instructions := List.mem_toArray.mp pair.1.property
+    have smaller := List.sizeOf_lt_of_mem member
+    rw [_instruction] at smaller
+    simp only [Instruction.block.sizeOf_spec, Instruction.loop.sizeOf_spec,
+      Instruction.ifElse.sizeOf_spec] at smaller
+    omega
 
-private partial def assignedLocals : List Instruction → Array FVarId
-  | instructions => instructions.foldl (init := #[]) fun results instruction =>
-      match instruction with
-      | .localSet result => results.push result
-      | .block _ body | .loop _ body => results ++ assignedLocals body
-      | .ifElse thenBody elseBody =>
-          results ++ assignedLocals thenBody ++ assignedLocals elseBody
-      | _ => results
+private def assignedLocals (instructions : List Instruction) : Array FVarId :=
+  instructions.attach.foldl (init := #[]) fun results instruction =>
+    match _instruction : instruction.val with
+    | .localSet result => results.push result
+    | .block _ body | .loop _ body => results ++ assignedLocals body
+    | .ifElse thenBody elseBody =>
+        results ++ assignedLocals thenBody ++ assignedLocals elseBody
+    | _ => results
+termination_by sizeOf instructions
+decreasing_by
+  all_goals
+    have smaller := List.sizeOf_lt_of_mem instruction.property
+    rw [_instruction] at smaller
+    simp only [Instruction.block.sizeOf_spec, Instruction.loop.sizeOf_spec,
+      Instruction.ifElse.sizeOf_spec] at smaller
+    omega
 
 private def occurrenceCount (values : Array FVarId) (target : FVarId) : Nat :=
   (values.filter fun value => value.name == target.name).size
@@ -310,11 +328,12 @@ def reserveLocals (rewrites : Array Rewrite) (function : Function) :
   return { function with locals := function.locals ++ required }
 
 mutual
-  private partial def rewriteInstructions (rewrites : Array Rewrite) :
+  private def rewriteInstructions (rewrites : Array Rewrite) :
       List Instruction → List Instruction
     | instructions => instructions.flatMap (rewriteInstruction rewrites)
+  termination_by input => sizeOf input
 
-  private partial def rewriteInstruction (rewrites : Array Rewrite) :
+  private def rewriteInstruction (rewrites : Array Rewrite) :
       Instruction → List Instruction
     | .call target =>
         match rewrites.find? (·.target == target) with
@@ -328,6 +347,7 @@ mutual
         [.ifElse (rewriteInstructions rewrites thenBody)
           (rewriteInstructions rewrites elseBody)]
     | instruction => [instruction]
+  termination_by instruction => sizeOf instruction
 end
 
 /-- Apply checked caller-local reservation followed by call replacement. -/

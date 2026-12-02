@@ -448,7 +448,7 @@ Production lowering emits the release operand as the immediately preceding
 `localGet`. Other stack shapes remain unchanged and retain the complete
 runtime operation rather than being guessed from physical `i32` shape.
 -/
-private partial def specializeCheckedDecrementInstructions
+private def specializeCheckedDecrementInstructions
     (locals : LocalKinds) : List Instruction → List Instruction
   | [] => []
   | .localGet value ::
@@ -475,6 +475,7 @@ private partial def specializeCheckedDecrementInstructions
               (specializeCheckedDecrementInstructions locals elseBody)
         | instruction => instruction
       instruction :: specializeCheckedDecrementInstructions locals rest
+termination_by instructions => sizeOf instructions
 
 /-- Specialize only compiler-shaped checked decrement sites using their exact
 symbolic local kind. This is deliberately independent of declaration names and
@@ -587,7 +588,7 @@ private def operationFunction (ordinal : Nat) (operation : RuntimeOp)
   | .delete => pure (deleteWrapper ordinal recycle)
   | _ => throw .unsupportedOperation
 
-private partial def rewriteInstruction
+private def rewriteInstruction
     (rewrites : List (RuntimeOp × Name)) : Instruction → Instruction
   | .call (.runtime candidate) =>
       match rewrites.find? (·.1 == candidate) with
@@ -602,6 +603,7 @@ private partial def rewriteInstruction
         (thenBody.map (rewriteInstruction rewrites))
         (elseBody.map (rewriteInstruction rewrites))
   | instruction => instruction
+termination_by instruction => sizeOf instruction
 
 private def rewriteFunction (rewrites : List (RuntimeOp × Name))
     (function : Function) : Function :=

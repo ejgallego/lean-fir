@@ -142,7 +142,7 @@ private structure Binding where
   name : Name
   function : Function
 
-private partial def rewriteInstruction
+private def rewriteInstruction
     (names : Std.HashMap RuntimeOp Name) : Instruction → Instruction
   | .call (.runtime candidate) =>
       match names.get? candidate with
@@ -157,6 +157,7 @@ private partial def rewriteInstruction
         (thenBody.map (rewriteInstruction names))
         (elseBody.map (rewriteInstruction names))
   | instruction => instruction
+termination_by instruction => sizeOf instruction
 
 /--
 Internalize nonrecursive reference-count increments. Checked immediate and

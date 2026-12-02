@@ -2170,7 +2170,7 @@ private def replacementNames : Std.HashMap Name Name :=
     fun names declaration =>
       names.insert (ResidentNumeric.externalName declaration) (externalName declaration)
 
-private partial def rewriteInstruction
+private def rewriteInstruction
     (replacements : Std.HashMap Name Name) : Instruction → Instruction
   | .call (.declaration name) =>
       match replacements.get? name with
@@ -2185,6 +2185,7 @@ private partial def rewriteInstruction
         (thenBody.map (rewriteInstruction replacements))
         (elseBody.map (rewriteInstruction replacements))
   | instruction => instruction
+termination_by instruction => sizeOf instruction
 
 private def rewriteFunction (function : Function) : Function :=
   { function with body := function.body.map (rewriteInstruction replacementNames) }

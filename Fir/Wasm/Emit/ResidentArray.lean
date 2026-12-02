@@ -1781,7 +1781,7 @@ private def functionsFor (validation : CallValidation) : Array Function := #[
 /-- Checked helper bodies used by the standalone/public resident Array surface. -/
 def functions : Array Function := functionsFor checkedCalls
 
-private partial def rewriteInstruction (declarations : Array Name) : Instruction → Instruction
+private def rewriteInstruction (declarations : Array Name) : Instruction → Instruction
   | .call (.declaration declaration) =>
       if declarations.contains declaration then
         .call (.declaration (externalName declaration))
@@ -1792,6 +1792,7 @@ private partial def rewriteInstruction (declarations : Array Name) : Instruction
       .ifElse (thenBody.map (rewriteInstruction declarations))
         (elseBody.map (rewriteInstruction declarations))
   | instruction => instruction
+termination_by instruction => sizeOf instruction
 
 private def expectedSignature? (declaration : Name) : Option Signature :=
   if declaration == `Array.size then
