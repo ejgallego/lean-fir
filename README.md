@@ -85,8 +85,12 @@ target; both repositories must contain the commits pinned in the
 
 The source registry contains one textual upstream alpha-equivalence bridge
 axiom. The W6 compiled audit checks exact transitive axiom sets per endpoint.
-Both source-invariant export theorems still carry generated native-evaluation
-axioms alongside the standard Lean axioms. See the
+The two public source-invariant export theorems depend only on
+`propext`, `Classical.choice`, and `Quot.sound`. Their generated-native
+inventory is empty. `Fir/Wasm/` uses neither `native_decide` nor
+`bv_decide`; remaining uses in the Talos proof tree are confined to five
+legacy example modules and the trust-audit tests. This reduction does not
+remove the separate upstream bridge axiom. See the
 [RC1 inventory](integration/talos/FirTalos/TrustInventory.lean) and the
 [W6 trust notes](integration/talos/W6-OBSERVABLE-CONTRACT-AND-TRUST.md).
 

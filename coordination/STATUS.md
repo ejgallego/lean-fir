@@ -2,11 +2,10 @@
 
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
-| Lean 4.37 RC1 cutover | meta | `.worktrees/integration-4.37-realizations` | Exact combined gating is required before the approved local-only fast-forward. `main` remains `271b428a` on 4.34.1 until then. |
-| Blueprint realizations | Blueprint | `.worktrees/blueprint-realizations` | C1 `3a8df93cf` and C2 NatFragment chapters `2a50cab72` passed on VBP `75668a78`. Keep both sites and the recorded transition. |
-| Wasm proof and artifact integration | meta | `.worktrees/integration-4.37-realizations` | Resident and boxing proof replays and their exact inventory reductions are staged. Independently recheck both source-invariant exports and the full Chrome gate on the combined head. |
-| Blueprint build tooling | Sol-MakefileBlueprint | `.worktrees/sol-makefile-blueprint` | Prepared `e38ae5630` for focused review; avoid an overlapping writer. |
-| Tier 2 fragment | Sol-Tier2-Acceptance | `.worktrees/sol-t2-acceptance` | Separate static acceptance work; not part of the RC1 cutover. |
+| Lean 4.37.0-rc1 | meta | primary / `.worktrees/integration-4.37-realizations` | Local-only cutover after exact repository, Talos/trust, artifact/browser and Blueprint gates. Remote publication requires separate approval. |
+| Blueprint realizations | Blueprint | `.worktrees/blueprint-realizations` | Cycle 1 fixed Nat.add and UInt64 proofs and Cycle 2 universal NatFragment are checked on VBP `75668a78`. Preserve the exact BEFORE/AFTER reports. `make blueprint` generates the site and verifies persisted data and reader links. |
+| Wasm proof and artifact integration | meta | `.worktrees/integration-4.37-realizations` | The two public source-invariant exports have an empty generated-native inventory; the exact-set audits still check all 332 endpoints. |
+| Tier 2 fragment | Sol-Tier2-Preservation | `.worktrees/sol-t2-preservation` | Part 1 static CoreFragment acceptance is integrated; Part 2 execution and preservation are separate work. |
 
 Meta updates this file when an owner, dependency, reviewed checkpoint, or
 decision changes. Use a direct message when another owner needs to act. Link
