@@ -10,42 +10,12 @@ The 4.37 RC1 changes are the exact reviewed sets in docs/lean-437-trust-closeout
 
 namespace FirTalos.TrustAudit
 
-def compilerExportNativeDebt : Array String := #[
-  "Fir.Wasm.boxResultKind_uint16_tobject._native.native_decide.ax_1_1",
-  "Fir.Wasm.boxResultKind_uint16_tobject._native.native_decide.ax_1_2",
-  "Fir.Wasm.boxResultKind_uint16_tobject._native.native_decide.ax_1_3",
-  "Fir.Wasm.boxResultKind_uint32_tobject._native.native_decide.ax_1_1",
-  "Fir.Wasm.boxResultKind_uint32_tobject._native.native_decide.ax_1_2",
-  "Fir.Wasm.boxResultKind_uint32_tobject._native.native_decide.ax_1_3",
-  "Fir.Wasm.boxResultKind_uint64_tobject._native.native_decide.ax_1_1",
-  "Fir.Wasm.boxResultKind_uint64_tobject._native.native_decide.ax_1_2",
-  "Fir.Wasm.boxResultKind_uint64_tobject._native.native_decide.ax_1_3",
-  "Fir.Wasm.boxResultKind_uint8_tobject._native.native_decide.ax_1_1",
-  "Fir.Wasm.boxResultKind_usize_tobject._native.native_decide.ax_1_1",
-  "Fir.Wasm.boxResultKind_usize_tobject._native.native_decide.ax_1_2",
-  "Fir.Wasm.boxResultKind_usize_tobject._native.native_decide.ax_1_3",
-  "FirTalos.Concrete.ConcreteRuntimeRel.boxScalarAtResultKind._native.native_decide.ax_1_3",
-  "FirTalos.Concrete.ConcreteRuntimeRel.boxScalarAtResultKind._native.native_decide.ax_1_5"]
+def compilerExportNativeDebt : Array String := #[]
 
 /-- Measured against the original validated direct-let proof at `14a2b07f`.
 The frame-preserving and root-preserving wrappers inherit exactly this debt;
 root transport adds no axiom. This is an inventory, not new trust approval. -/
-def directLetNativeDebt : Array String := #[
-  "Fir.Wasm.boxResultKind_uint16_tobject._native.native_decide.ax_1_1",
-  "Fir.Wasm.boxResultKind_uint16_tobject._native.native_decide.ax_1_2",
-  "Fir.Wasm.boxResultKind_uint16_tobject._native.native_decide.ax_1_3",
-  "Fir.Wasm.boxResultKind_uint32_tobject._native.native_decide.ax_1_1",
-  "Fir.Wasm.boxResultKind_uint32_tobject._native.native_decide.ax_1_2",
-  "Fir.Wasm.boxResultKind_uint32_tobject._native.native_decide.ax_1_3",
-  "Fir.Wasm.boxResultKind_uint64_tobject._native.native_decide.ax_1_1",
-  "Fir.Wasm.boxResultKind_uint64_tobject._native.native_decide.ax_1_2",
-  "Fir.Wasm.boxResultKind_uint64_tobject._native.native_decide.ax_1_3",
-  "Fir.Wasm.boxResultKind_uint8_tobject._native.native_decide.ax_1_1",
-  "Fir.Wasm.boxResultKind_usize_tobject._native.native_decide.ax_1_1",
-  "Fir.Wasm.boxResultKind_usize_tobject._native.native_decide.ax_1_2",
-  "Fir.Wasm.boxResultKind_usize_tobject._native.native_decide.ax_1_3",
-  "FirTalos.Concrete.ConcreteRuntimeRel.boxScalarAtResultKind._native.native_decide.ax_1_3",
-  "FirTalos.Concrete.ConcreteRuntimeRel.boxScalarAtResultKind._native.native_decide.ax_1_5"]
+def directLetNativeDebt : Array String := #[]
 
 /-- Existing scalar-case debt, measured before root transport at `3ddb98e8`.
 The original validation-derived dispatcher was also measured at `381d915a`;
