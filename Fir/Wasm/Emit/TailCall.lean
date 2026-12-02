@@ -211,21 +211,30 @@ private partial def rewriteInstruction (function : Function) (loopLabel : FVarId
 
 end
 
-private partial def containsDirectSelfTailCall (function : Function) :
+mutual
+
+private def containsDirectSelfTailCall (function : Function) :
     List Instruction → Bool
   | [.call (.declaration callee), .ret] => callee == function.name
   | [.call (.declaration callee), .localSet result,
       .localGet returned, .ret] =>
       callee == function.name && sameFVar result returned && function.results.size == 1
-  | .block _ body :: rest | .loop _ body :: rest =>
-      containsDirectSelfTailCall function body ||
+  | instruction :: rest =>
+      instructionContainsDirectSelfTailCall function instruction ||
         containsDirectSelfTailCall function rest
-  | .ifElse thenBody elseBody :: rest =>
-      containsDirectSelfTailCall function thenBody ||
-        containsDirectSelfTailCall function elseBody ||
-        containsDirectSelfTailCall function rest
-  | _ :: rest => containsDirectSelfTailCall function rest
   | [] => false
+termination_by structural instructions => instructions
+
+private def instructionContainsDirectSelfTailCall (function : Function) :
+    Instruction → Bool
+  | .block _ body | .loop _ body => containsDirectSelfTailCall function body
+  | .ifElse thenBody elseBody =>
+      containsDirectSelfTailCall function thenBody ||
+        containsDirectSelfTailCall function elseBody
+  | _ => false
+termination_by structural instruction => instruction
+
+end
 
 def rewriteFunction (function : Function) : Function × Nat :=
   if !containsDirectSelfTailCall function function.body then

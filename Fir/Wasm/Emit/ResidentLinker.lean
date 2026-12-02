@@ -464,7 +464,10 @@ private def applyPersistentPlan (steps : Array Step) (module : Module) :
       throw (.manifest s!"resident plan {repr steps} removed a rewrite probe boundary")
     unless label == rewriteProbeLabel index do
       throw (.manifest s!"resident plan {repr steps} changed a rewrite probe label")
-    unless body == [.call target] do
+    let unchanged := match body with
+      | [.call callee] => callee == target
+      | _ => false
+    unless unchanged do
       callRewrites := callRewrites.insert target body
   let callSiteRewrites := availableCallSiteRewrites steps module
   ResidentCallSite.validateRewrites callSiteRewrites module
