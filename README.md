@@ -83,14 +83,12 @@ consumers and their exact axiom inventories. Locally, pass
 target; both repositories must contain the commits pinned in the
 [retained-input recipe](Fir/Compiler/LCNF/README.md#retained-lean-zip-rc2-nomination).
 
-The source registry contains one textual upstream alpha-equivalence bridge
-axiom. The W6 compiled audit checks exact transitive axiom sets per endpoint.
-The two public source-invariant export theorems depend only on
-`propext`, `Classical.choice`, and `Quot.sound`. Their generated-native
-inventory is empty. `Fir/Wasm/` uses neither `native_decide` nor
-`bv_decide`; remaining uses in the Talos proof tree are confined to five
-legacy example modules and the trust-audit tests. This reduction does not
-remove the separate upstream bridge axiom. See the
+The W6 compiled audit checks exact transitive axiom sets. None of its 332
+Wasm/Talos endpoints depends on axioms other than `propext`,
+`Classical.choice`, and `Quot.sound`. The only remaining `native_decide`
+in the Wasm/Talos proof tree is an intentional negative trust-audit test.
+The separate upstream alpha-equivalence bridge axiom remains in the source
+registry. See the
 [RC1 inventory](integration/talos/FirTalos/TrustInventory.lean) and the
 [W6 trust notes](integration/talos/W6-OBSERVABLE-CONTRACT-AND-TRUST.md).
 
