@@ -16,8 +16,9 @@ export FIR_CHECK_JOBS
 # scratch for a specific investigation; CI logs are the durable run record.
 FIR_KEEP_VALIDATION ?= 0
 FIR_VERBOSE ?= 0
+FIR_NICE ?= 19
 FIR_TOOL_LOG_DIR ?= $(CURDIR)/.deps/tool-logs
-export FIR_VERBOSE FIR_TOOL_LOG_DIR
+export FIR_VERBOSE FIR_NICE FIR_TOOL_LOG_DIR
 
 LEAN_ZIP_REPO ?= $(CURDIR)/.deps/retained-inputs/lean-zip
 ZIP_COMMON_REPO ?= $(CURDIR)/.deps/retained-inputs/zip-common
