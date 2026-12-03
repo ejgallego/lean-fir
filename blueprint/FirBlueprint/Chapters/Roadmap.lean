@@ -233,6 +233,14 @@ exhibits the invocation that static acceptance alone admits. The
 constructs its entries, and {bpref "core-fragment-recursive-length-preservation"}[list
 length] derives a return for each permitted finite list encoding.
 
+The next unified-fragment obligation is to derive successful checked compilation
+from source admission alone. {bpref "unified-preservation"}[Execution preservation]
+and the {bpref "unified-showcase"}[compiled showcase] already use that success.
+A separate extension of {bpref "resident-nat-fragment"}[resident linking] must
+handle heap-producing operations. At the byte boundary, agreement on active
+data-segment initialization would extend the
+{bpref "wasm-binary-roundtrip"}[production round trip] to a larger semantic claim.
+
 The {bpref "nat-add-capture-shape"}[actual parameterized Nat-add capture] now
 matches that fragment. Its {bpref "nat-add-capture-totality"}[complete named
 source execution] takes exactly five transitions from two decoded inputs, and

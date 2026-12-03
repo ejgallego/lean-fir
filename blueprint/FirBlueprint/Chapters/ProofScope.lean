@@ -303,14 +303,14 @@ Lean's {name Lean.collectAxioms}`collectAxioms` supplies the compiled endpoint f
 [The compiled-endpoint trust checker](https://github.com/ejgallego/lean-fir/blob/8f4222cb2b540b20020fd1c246da968e772295d6/integration/talos/FirTalos/TrustInventory.lean) records exact axiom sets per endpoint, including removals.
 Missing/non-theorem endpoints, changed sets and {name sorryAx}`sorryAx` are rejected.
 Standard logical axioms are {name propext}`propext`, {name Classical.choice}`Classical.choice` and {name Quot.sound}`Quot.sound`.
-The observation/trust report records the two legacy source-invariant export
-endpoints with 57 generated dependencies each, a sampled UInt64 endpoint with
-twenty and a literal endpoint with twenty-seven. Those are the report's dated
-measurements, not a fresh October audit or acceptance of that debt. Generic
-standard-only simulation/return assembly does not remove generated axioms
-in its actual classifier or application instance. The authoritative current
-sets live in the source inventory. The unresolved debt is tracked by
-[compiled endpoint-axiom audit](https://github.com/ejgallego/lean-fir/blob/8f4222cb2b540b20020fd1c246da968e772295d6/bugs/FIR-BUG-wasm-none-endpoint-native-axiom-audit.md).
+The current Wasm trust inventory admits zero non-standard axioms across its
+332 audited endpoints. The {ref "fragment-atlas"}[fragment theorems] and the
+{ref "compiler-consolidations"}[unified, resident and binary endpoints] likewise
+use only those standard logical assumptions, including the transitive proofs
+behind the decoded Nat.add return. Earlier inventories recorded generated native
+axioms on boxing, byte assembly and legacy exports. Those counts describe the
+older revisions. The upstream pass-correspondence assumption above and the
+explicit holes in the general admission proposal lie outside these Wasm results.
 
 `ConcreteExportContractTests.lean` independently states rooted evaluation/run,
 fault and admission-prefix contracts. Ten same-axiom weakening mutations must
@@ -324,8 +324,10 @@ The gate forces direct elaboration of the audit after building the official
 Talos overlay; stale audit oleans cannot establish acceptance. Source hashes
 authenticate the pinned upstream alpha-checker input but do not prove its
 correspondence axiom. The retained initializer has separate exact inventories.
-Existing fixed scalar/boxing and byte-assembly debt should be removed in owner
-slices; new public endpoints start with the standard-logical-axiom budget.
+New public Wasm endpoints start with the standard-logical-axiom budget.
+The {ref "frontier-cases"}[remaining compiler obligations] concern admission,
+closure calls, counter overflow, heap-allocating resident helpers and active
+data segments.
 Blueprint presents these reports alongside completion, without maintaining a
 second gate or approval database.
 
@@ -686,11 +688,12 @@ and a worktree-local Talos overlay. The accepted-main text review of
 Later accepted construction and saved-caller results are explained in the
 {ref "heap-caller-invariant"}[heap/caller argument] as reviewed source evidence.
 Their absence from this catalog's association set does not mean the accepted
-proof is missing. General heap-miss admission and resident linking remain
-open at their own nodes. Historical PR475 candidate evaluations keep their
+proof is missing. General heap-miss admission and resident linking for heap-producing operations
+remain open. The {bpref "resident-nat-fragment"}[immediate Nat fragment] has a
+closed-module execution theorem. Historical PR475 candidate evaluations keep their
 separate revisions in the {ref "evaluation-findings"}[evaluation cases].
 
-The development document now uses Lean 4.35.0. Read a checked declaration
+This edition uses Lean 4.37.0-rc1. Read a checked declaration
 through the source link emitted with this site: that snapshot records its
 actual loaded source, checksum and documentation revision. Historical versions
 above describe their own reviews, not this build. Native document checks,

@@ -1,0 +1,172 @@
+import Verso
+import VersoManual
+import VersoBlueprint
+import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
+import FirBlueprint.Targets.UnifiedFragmentInitialFailure
+import FirBlueprint.Targets.ResidentLinkerRefinement
+import FirBlueprint.Targets.BinaryRoundTripUnconditional
+
+open Verso.Genre Verso.Genre.Manual Informal
+
+namespace FirBlueprint.Chapters.Consolidations
+
+/-- The first heap natural cannot initialize a statically tagged local. -/
+theorem taggedLiteralBoundary (program : Fir.LeanIR.ImpureProgram) (locals : Fir.Wasm.LocalKinds) :
+    FirBlueprint.Contracts.UnifiedFragment.checkLet program locals .tagged (.lit (.nat (2^63 - 1))) = true ∧
+    FirBlueprint.Contracts.UnifiedFragment.checkLet program locals .tagged (.lit (.nat (2^63))) = false := by
+  exact ⟨rfl, rfl⟩
+
+end FirBlueprint.Chapters.Consolidations
+
+#doc (Manual) "Mixed-ABI preservation, resident linking and Wasm bytes" =>
+%%%
+tag := "compiler-consolidations"
+%%%
+
+Three results follow different parts of a compilation. The first relates source
+and target executions across five interacting language features. The second
+replaces an immediate Nat host call with a Wasm function. The third follows the
+actual bytes that encode one such closed module back into an executable module.
+
+# One execution theorem for five features
+
+:::theorem "unified-preservation" (parent := "execution") (uses := "core-fragment-all-object-fields, concrete-runtime-relation, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerPreservation") (leanDocstring := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerPreservation") (autoDeps := false)
+A single induction covers object-family operations, mixed scalar ABIs, nested
+join points, recursive arithmetic and checked reference counting. It takes
+successful lowering, adaptation and host resolution. At invocation, the store
+has the Nat provider installed, a clear failure channel, related heaps, agreeing
+closure tables and room for the execution's byte charge. The export returns a
+representation of the source value at the effective result ABI and relates the
+final store to the source final runtime.
+:::
+
+:::theorem "unified-checked-acceptance" (parent := "compiler") (uses := "symbolic-module-validation") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerAcceptance, FirBlueprint.Targets.UnifiedFragment.Examples.showcaseCompilerAcceptance") (autoDeps := false)
+For a unified program, a successful checked compilation supplies the compiler
+equations. The showcase proves those equations for its actual declarations.
+Deriving success for every admitted source program remains open at this revision.
+:::
+
+:::theorem "unified-showcase" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnified_5, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnified_word") (autoDeps := false)
+Factorial returns the represented mathematical result whenever its recursive
+allocation budget fits. For input five the export returns tagged 120, or `i32 241`.
+A second export boxes a UInt64, manipulates a constructor, transfers through a
+join and runs the recursive computation. For every UInt64 input it returns the
+identical i64 word, including `0xfedcba9876543210`.
+:::
+
+:::proof "unified-showcase" (uses := "unified-preservation, unified-checked-acceptance")
+Instantiate the compiler equations for the showcase. Its charged source runs
+give both the final runtime and the exact physical result for the chosen input.
+:::
+
+:::theorem "unified-box-roundtrip" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.uint64BoxRoundTripUnifiedPreservation") (autoDeps := false)
+The standalone boxing export also preserves every UInt64 input under the unified
+argument and result relations.
+:::
+
+:::proof "unified-box-roundtrip" (uses := "scalar-preservation")
+Identify the checked outputs of the standalone scalar compiler, then specialize
+its preservation theorem with the exact box allocation and matching unbox.
+:::
+
+:::theorem "unified-tagged-bound" (parent := "compiler") (lean := "FirBlueprint.Chapters.Consolidations.taggedLiteralBoundary, FirBlueprint.Contracts.UnifiedFragment.checkLet") (autoDeps := false)
+The tagged literal check accepts $`2^{63}-1` and rejects $`2^{63}`.
+The latter natural needs a heap-capable representation. The broader `tobj`
+literal rule admits both values.
+:::
+
+:::theorem "unified-entry-limits" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialExceedsWasm32, FirBlueprint.Targets.UnifiedFragment.InitialFailure.identityCounterexample") (autoDeps := false)
+For sufficiently large inputs even the last multiplication in factorial exceeds
+the entire Wasm32 address space. A separate UInt64 identity needs zero bytes
+and still violates the clear-failure return postcondition if a failure is already
+pending at entry. These witnesses explain the budget and `start.host.failure? = none`
+premises of the execution theorem.
+:::
+
+# Replacing Nat imports with defined functions
+
+:::theorem "resident-host-elimination" (parent := "execution") (lean := "FirBlueprint.Targets.NatFragment.Resident.wp_replaceHostImportWithDefined, FirBlueprint.Targets.NatFragment.Resident.terminatesWith_of_residentReplacement") (autoDeps := false)
+The replacement proof follows the compiled immediate-Nat body instruction by
+instruction. At each old import call it uses the defined helper's termination
+contract. The body weakest precondition then gives termination at the linked export.
+:::
+
+:::theorem "resident-nat-fragment" (parent := "execution") (lean := "FirBlueprint.Targets.NatFragment.natFragmentResidentLinkedPreservation") (autoDeps := false)
+For every canonical two-input Nat-fragment program the construction yields a
+validated, adapted module with zero imports. On represented immediate inputs for
+which the fragment evaluator succeeds, its named export runs under `Wasm.HostEnv.empty`,
+preserves the calling store and returns the tagged result.
+:::
+
+:::proof "resident-nat-fragment" (uses := "resident-host-elimination, nat-fragment-compiler-preservation")
+Use the lowered body's layout to replace the operations and establish the export
+index and helper target in the closed module.
+:::
+
+:::theorem "resident-multistep" (parent := "execution") (lean := "FirBlueprint.Targets.NatFragment.multiStepNatFragmentResidentLinked, FirBlueprint.Targets.NatFragment.multiStepNatFragmentResidentLinked_10_15") (autoDeps := false)
+The concrete multi-step program computes `(a+b)+(a+1)`. The compilation and
+linking witnesses are unconditional. For each result at most 2147483647, its
+encoded word is at most 4294967295. Inputs 10 and 15 produce 36, or `i32 73`.
+:::
+
+:::proof "resident-multistep" (uses := "resident-nat-fragment")
+Bounding the final sum bounds each intermediate addition. The evaluator succeeds
+at every call site, so the closed export leaves the store unchanged.
+:::
+
+:::theorem "resident-nat-add" (parent := "execution") (lean := "FirBlueprint.Targets.natAddResidentLinkedPreservation_unconditional, FirBlueprint.Targets.natAddResidentLinked_20_22_unconditional") (autoDeps := false)
+For captured Nat.add the proof constructs the lowered and resident-linked
+modules, both validations, adaptation and export lookup. When the sum fits the
+immediate payload, the empty-host execution returns its tagged word. In
+particular, 20 plus 22 returns `i32 85`.
+:::
+
+# Executing the production bytes
+
+:::definition "wasm-binary-decoder" (parent := "contracts") (lean := "FirBlueprint.Targets.WasmBinaryDecoder.decodeWasmModule") (leanDocstring := "FirBlueprint.Targets.WasmBinaryDecoder.decodeWasmModule") (autoDeps := false)
+:::
+
+The decoder is total on byte arrays. It checks the Wasm 1.0 magic and version,
+parses the supported sections and function bodies, and returns a Talos module or
+a parse error. Recognition of the header alone would say nothing about the code
+at the exported function index.
+
+:::theorem "wasm-binary-roundtrip" (parent := "compiler") (uses := "wasm-binary-decoder, symbolic-module-validation") (lean := "FirBlueprint.Targets.BinaryRoundTrip.decodeModule_encodeValidated") (autoDeps := false)
+Given validation, adaptation, compatible indices, instructions and byte bounds,
+and empty data or a declared memory, the production encoder yields bytes with
+the Wasm header. Decoding recovers the adapted imports, exports and function
+count. For each function the proof identifies its type index, common instruction
+prefix and the terminal instructions chosen by each translation. The premises
+refer to the source module and its adaptation. The bytes and decoded bodies are
+outputs of the theorem.
+:::
+
+There is a concrete difference at memory initialization. The binary encoder
+preserves active data segments, and the decoder installs their contents.
+`FirTalos.adapt` omits those segments. Equality of initialized memories for
+general modules with active segments remains open. The linked Nat.add module
+has `dataSegments = #[]`.
+
+:::theorem "wasm-return-suffix" (parent := "execution") (lean := "FirBlueprint.Targets.BinaryRoundTrip.wp_return_suffix, FirBlueprint.Targets.BinaryRoundTrip.terminatesWith_of_wp_return_suffix") (autoDeps := false)
+An explicit return ends execution before any suffix. Removing the suffix preserves
+the body weakest precondition, so a body proof ending at the return yields
+termination for the defined entry with the encoder's dead suffix in place.
+:::
+
+:::theorem "nat-add-wasm-bytes" (parent := "execution") (uses := "wasm-binary-decoder") (lean := "FirBlueprint.Targets.BinaryRoundTrip.natAddWasmBytesPreservation_unconditional, FirBlueprint.Targets.BinaryRoundTrip.natAddWasmBytes_20_22_unconditional") (autoDeps := false)
+Starting with the actual Nat.add capture, the theorem constructs successful
+`lowerSupported`, `ResidentLinker.linkModule` and `Fir.Wasm.Emit.encodeValidated`
+results. The bytes start with `00 61 73 6d 01 00 00 00`. The decoder finds the
+export in a module with no imports. For successful source returns whose sum fits
+the immediate range, this decoded export terminates under `Wasm.HostEnv.empty`
+and preserves its initial store. The concrete corollary has no input hypotheses.
+With call-stack arguments `[i32 45, i32 41]` it returns `[i32 85]`, the tagged
+encoding of 42.
+:::
+
+:::proof "nat-add-wasm-bytes" (uses := "wasm-binary-roundtrip, wasm-return-suffix")
+Discharge the encoder's bounds and index obligations for the linked capture.
+Identify the decoded entry and helper bodies, then transport their execution
+through the terminal-instruction difference. The execution conclusion names
+the module obtained by parsing the emitted bytes.
+:::

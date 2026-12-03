@@ -9,6 +9,8 @@ import FirBlueprint.Chapters.SourceExecution
 import FirBlueprint.Chapters.Refinement
 import FirBlueprint.Chapters.WorkedExamples
 import FirBlueprint.Chapters.CompilerProof
+import FirBlueprint.Chapters.FragmentAtlas
+import FirBlueprint.Chapters.Consolidations
 import FirBlueprint.Chapters.SemanticResearch
 import FirBlueprint.Chapters.W6
 import FirBlueprint.Chapters.Experiment
@@ -47,6 +49,10 @@ cited source results and proposed statements have distinct roles.
 {include 0 FirBlueprint.Chapters.WorkedExamples}
 
 {include 0 FirBlueprint.Chapters.CompilerProof}
+
+{include 0 FirBlueprint.Chapters.FragmentAtlas}
+
+{include 0 FirBlueprint.Chapters.Consolidations}
 
 {include 0 FirBlueprint.Chapters.SemanticResearch}
 

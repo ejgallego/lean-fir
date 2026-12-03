@@ -75,6 +75,13 @@ example] and {bpref "core-fragment-recursive-length-preservation"}[recursive
 length example] apply the theorem. The general compiler theorem still needs
 coverage and preservation for the remaining LCNF forms.
 
+Two examples show how far these guarantees reach. The
+{bpref "captured-list-algorithms"}[captured recursive exports] compute the length
+and sum of a represented list. For immediate Nat addition, the
+{bpref "nat-add-wasm-bytes"}[binary theorem] follows the production bytes through
+decoding and execution. For 20 plus 22 the decoded module runs with no host
+imports and returns the tagged representation of 42.
+
 The {ref "source-machine"}[source specification] defines the machine, and
 {ref "source-execution"}[effects and observations] describe its public
 behavior. We then introduce {ref "target-refinement"}[the target and its

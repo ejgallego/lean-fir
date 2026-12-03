@@ -20,10 +20,25 @@ latest upstream behavior.
 
 # Start with a selected goal
 
+## Where the checked compiler path ends
+
+* {bpref "unified-checked-acceptance"}[Unified acceptance] still takes the
+  success of the checked pipeline. The source-only construction is the Wave 4
+  obligation. The {bpref "unified-entry-limits"}[failure-channel and capacity
+  witnesses] continue to constrain invocation.
+* Closure over-application needs an argument for reapplying leftover operands
+  to a returned closure. Checked reference-count operations also leave overflow
+  of the 32-bit count outside the {bpref "object-rc-preservation"}[RC theorem].
+* {bpref "resident-nat-fragment"}[Closed resident execution] covers immediate
+  naturals. Heap-producing resident operations require allocator, memory and
+  caller-state refinement across import replacement.
+* {bpref "nat-add-wasm-bytes"}[Decoded Nat.add] runs with empty imports and no
+  active data segments. For a module with active segments, the production
+  binary initializes memory that the current Talos adapter omits.
+
 ## Current capture: compiler preservation
 
-The current Nat capture separates three results that a useful frontier must
-keep distinct:
+The Nat capture has results at the source, compiler and emitted-byte boundaries.
 
 :::table +header
 *
@@ -37,7 +52,10 @@ keep distinct:
   * The fixed-capture result discharges {bpref "nat-add-supported-lowering"}[successful lowering], {bpref "nat-add-canonical-type-recognition"}[canonical object ABI recognition] and {bpref "nat-add-cache-collector-empty"}[source cache emptiness]. Each invocation still supplies represented operands, the installed provider and space for the result.
 *
   * {bpref "nat-add-export-instance"}[Encoded-sum application corollary]
-  * Later composition of compiler preservation with the available source execution/decoding theorem. Its source-totality ingredient is not a prerequisite of compiler preservation.
+  * The general encoded-sum application uses the source execution and decoding theorem on the permitted input domain.
+*
+  * {bpref "nat-add-wasm-bytes"}[Closed immediate binary]
+  * The production bytes decode to a zero-import module. The 20 plus 22 corollary proves its export returns i32 85 under the empty host.
 :::
 
 Successful source execution is the antecedent being preserved, rather than an

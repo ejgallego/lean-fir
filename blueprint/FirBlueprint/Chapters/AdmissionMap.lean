@@ -20,6 +20,13 @@ obligations. The {ref "provenance-design"}[provenance argument],
 {ref "external-domains"}[external contracts] explain the evidence those
 branches consume.
 
+The {ref "fragment-atlas"}[fragment checkers] give precise answers on narrower
+source languages. {bpref "scalar-acceptance"}[Mixed scalar admission] checks
+representations. {bpref "reuse-capacity-validation"}[Tracked reuse admission]
+requires capacity provenance. The {bpref "unified-checked-acceptance"}[unified
+checker] still takes successful checked compilation, an equation discharged
+for the showcase and open for arbitrary unified source programs.
+
 The inventory was reviewed against local source base FIR `93c2e7ec7`, including
 `ConcreteFinalLcnfTyping`, `ConcreteStructuredValidation`,
 `ConcreteStructuredSimulation` and the closure-call interfaces in

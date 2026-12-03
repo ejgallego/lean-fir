@@ -78,6 +78,15 @@ adds constructor cases, allocation, projection and direct calls, including
 self-recursion. Its heap premise governs which values can cross the object
 return ABI.
 
+The {ref "fragment-atlas"}[fragment theorems] identify the source checks and
+dynamic premises for jumps, mixed scalar ABIs, captured object programs,
+arithmetic, Arrays and reuse. The {bpref "unified-preservation"}[unified theorem]
+handles a single execution that mixes objects, scalars, jumps, arithmetic and
+reference counting. Its {bpref "unified-showcase"}[mixed export] returns the
+original 64-bit word after a recursive call. The {bpref "resident-nat-fragment"}[resident
+linking theorem] and {bpref "nat-add-wasm-bytes"}[binary theorem] answer a
+further question about which executable module supplies the operations.
+
 :::table +header
 *
   * Track
