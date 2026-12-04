@@ -23,13 +23,14 @@ export FIR_VERBOSE FIR_NICE FIR_TOOL_LOG_DIR
 LEAN_ZIP_REPO ?= $(CURDIR)/.deps/retained-inputs/lean-zip
 ZIP_COMMON_REPO ?= $(CURDIR)/.deps/retained-inputs/zip-common
 
-.PHONY: help build examples scalar-surface-check inspect validate-harness validate validate-direct-lcnf validate-v8 validate-source-from-v8 validate-native-oracle-attestations validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests proof-trust no-placeholders tooling-unit-check tooling-check check beam talos-setup talos-check blueprint clean
+.PHONY: help build examples scalar-surface-check inspect validate-harness validate validate-direct-lcnf validate-v8 validate-source-from-v8 validate-native-oracle-attestations validate-coverage-index bug-cards trusted-assumptions proof-trust-sources proof-trust-tests proof-trust no-placeholders tooling-unit-check tooling-check check beam talos-setup talos-check blueprint blueprint-targets clean
 
 help:
 	@printf '%s\n' 'FIR commands are concise by default; use FIR_VERBOSE=1 for live tool output.' \
 		'  make check              full repository gate' \
 		'  make talos-check        Talos proof gate (after talos-setup)' \
 		'  make blueprint          build and verify the compiler correctness Blueprint' \
+		'  make blueprint-targets  build and axiom-audit all Blueprint target proofs' \
 		'  coordination/STATUS.md   live lane status'
 
 build:
@@ -187,3 +188,7 @@ blueprint: talos-setup
 		bash ../scripts/quiet-run.sh blueprint-check -- lake exe vbp check; \
 		bash ../scripts/quiet-run.sh blueprint-links -- \
 			python3 -B check-site.py _out/site/html-multi --base-path /lean-fir/
+
+blueprint-targets: talos-setup
+	@bash scripts/quiet-run.sh blueprint-targets -- \
+		python3 scripts/audit_blueprint_axioms.py --build
