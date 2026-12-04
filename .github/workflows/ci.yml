@@ -79,7 +79,7 @@ jobs:
   talos:
     name: Talos proofs and trust audit
     runs-on: ubuntu-22.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       LEAN_NUM_THREADS: 2
       TMPDIR: ${{ github.workspace }}/.deps/tmp
@@ -108,9 +108,10 @@ jobs:
         run: |
           python3 blueprint/test-source-links.py
           python3 blueprint/test-site.py
-          make blueprint
           LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)"
           export LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
+          lake -d blueprint exe cache get
+          make blueprint
           lake -d blueprint exe vbp check --site blueprint/_out/site/html-multi
           python3 blueprint/check-site.py blueprint/_out/site/html-multi --base-path "/${GITHUB_REPOSITORY#*/}/"
       - name: Fetch immutable lean-zip proof input

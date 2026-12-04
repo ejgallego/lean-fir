@@ -171,8 +171,9 @@ retained-initializer-check:
 clean:
 	@bash scripts/quiet-run.sh clean -- lake clean
 
-# Blueprint chapter objects store absolute source paths. Re-elaborate the
-# path-sensitive chapters with the local source roots and the shared cache off.
+# Blueprint chapter objects store absolute source paths. Build all dependencies
+# with the shared Lake cache on, then re-elaborate only the path-sensitive
+# chapters with the shared cache off before generating the site.
 blueprint: talos-setup
 	@set -eu; \
 		export TMPDIR="$(CURDIR)/.deps/tmp"; \
@@ -181,9 +182,13 @@ blueprint: talos-setup
 		LEAN_SRC_PATH=$$(LEAN_SRC_PATH= lake env printenv LEAN_SRC_PATH); \
 		export LEAN_SRC_PATH; \
 		bash ../scripts/quiet-run.sh blueprint-discover -- lake exe vbp discover; \
-		export LAKE_ARTIFACT_CACHE=false LAKE_RESTORE_ARTIFACTS=false; \
+		bash ../scripts/quiet-run.sh blueprint-deps -- lake build FirBlueprint; \
 		rm -f .lake/build/lib/lean/FirBlueprint/Chapters/SourceMachine.trace \
 			.lake/build/lib/lean/FirBlueprint/Chapters/SourceExecution.trace; \
+		LAKE_ARTIFACT_CACHE=false LAKE_RESTORE_ARTIFACTS=false \
+			bash ../scripts/quiet-run.sh blueprint-source-chapters -- \
+			lake build FirBlueprint.Chapters.SourceMachine FirBlueprint.Chapters.SourceExecution; \
+		rm -f .lake/build/lib/lean/FirBlueprint/Blueprint.trace; \
 		bash ../scripts/quiet-run.sh blueprint -- lake exe vbp build; \
 		bash ../scripts/quiet-run.sh blueprint-check -- lake exe vbp check; \
 		bash ../scripts/quiet-run.sh blueprint-links -- \
