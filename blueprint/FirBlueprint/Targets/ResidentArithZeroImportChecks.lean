@@ -59,22 +59,6 @@ private def litPlan (a b : Nat) : Std.HashMap CallTarget (List Instruction) :=
     (.runtime (.literal (.nat a) .tobject)) [.i32Const .tobject (word a)]).insert
     (.runtime (.literal (.nat b) .tobject)) [.i32Const .tobject (word b)]
 
-local instance : ReflBEq CallTarget where
-  rfl := by
-    intro a
-    cases a with
-    | declaration name => exact beq_self_eq_true name
-    | runtime op => exact beq_self_eq_true op
-
-local instance : LawfulBEq CallTarget where
-  eq_of_beq := by
-    intro a b eq
-    cases a <;> cases b
-    · exact congrArg CallTarget.declaration (eq_of_beq eq)
-    · contradiction
-    · contradiction
-    · exact congrArg CallTarget.runtime (eq_of_beq eq)
-
 private theorem litPlan_getD_decl (a b : Nat) (n : Name) (fallback : List Instruction) :
     (litPlan a b).getD (.declaration n) fallback = fallback := by
   unfold litPlan

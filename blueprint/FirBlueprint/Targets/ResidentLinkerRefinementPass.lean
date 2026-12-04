@@ -1,5 +1,6 @@
 import FirBlueprint.Targets.NatFragmentAcceptance
 import FirBlueprint.Targets.NatAddResidentLinked
+import FirBlueprint.Targets.Common
 
 /-! A targeted linker for the immediate Nat ABI. The helper has its own frame,
 so generated scratch-local names never collide with user binders. -/
@@ -93,21 +94,6 @@ theorem helperTerminates {host : Type} {m : Wasm.Module} {idx : Nat}
   · simpa only [closed, List.length_nil, Nat.sub_zero, physicalHelper] using installed
 
 open Fir.Wasm.collectRuntimeOpsFrom (collectInstruction)
-
-local instance : ReflBEq CallTarget where
-  rfl := by
-    intro a
-    cases a with
-    | declaration name => exact beq_self_eq_true name
-    | runtime op => exact beq_self_eq_true op
-local instance : LawfulBEq CallTarget where
-  eq_of_beq := by
-    intro a b eq
-    cases a <;> cases b
-    · exact congrArg CallTarget.declaration (eq_of_beq eq)
-    · contradiction
-    · contradiction
-    · exact congrArg CallTarget.runtime (eq_of_beq eq)
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 400000 in

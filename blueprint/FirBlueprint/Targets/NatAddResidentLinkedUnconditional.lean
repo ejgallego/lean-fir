@@ -1,5 +1,5 @@
 import FirBlueprint.Targets.NatAddResidentLinked
-import FirTalos.ConcreteRuntimeAlignment
+import FirBlueprint.Targets.Common
 
 /-! Kernel-checked resident linking and execution for the captured binary Nat.add. -/
 
@@ -457,21 +457,6 @@ private theorem bigTypedRewrite_isOk (f : Function) :
   simp only [rewriteFunction]
   cases ResidentCallSite.reserveLocals internalCallSiteRewrites
     (ResidentCallSite.refineFunctionLocals internalCallSiteRewrites f) <;> rfl
-
-local instance : ReflBEq CallTarget where
-  rfl := by
-    intro a
-    cases a with
-    | declaration name => exact beq_self_eq_true name
-    | runtime op => exact beq_self_eq_true op
-local instance : LawfulBEq CallTarget where
-  eq_of_beq := by
-    intro a b eq
-    cases a <;> cases b
-    · exact congrArg CallTarget.declaration (eq_of_beq eq)
-    · contradiction
-    · contradiction
-    · exact congrArg CallTarget.runtime (eq_of_beq eq)
 
 set_option maxHeartbeats 350000 in
 set_option maxRecDepth 8192 in

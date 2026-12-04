@@ -150,22 +150,6 @@ attribute [local cbv_eval] controlFits.eq_def controlsFit.eq_def
 open private firstRule from FirBlueprint.Targets.ResidentLinkerRefinementPass
 open private natAddCallSiteRewriteFor natAddCallSiteBody boxImmediatePayload from Fir.Wasm.Emit.ResidentBigNumeric
 open private rewriteInstructionsBatch rewriteInstructionBatch from Fir.Wasm.Emit.ResidentLinker
-local instance : ReflBEq CallTarget where
-  rfl := by
-    intro a
-    cases a with
-    | declaration name => exact beq_self_eq_true name
-    | runtime op => exact beq_self_eq_true op
-
-local instance : LawfulBEq CallTarget where
-  eq_of_beq := by
-    intro a b eq
-    cases a <;> cases b
-    · exact congrArg CallTarget.declaration (eq_of_beq eq)
-    · contradiction
-    · contradiction
-    · exact congrArg CallTarget.runtime (eq_of_beq eq)
-
 local macro "expandHelper" : tactic => `(tactic|
   simp only [addHelper, firstRule, natAddCallSiteRewriteFor, natAddCallSiteBody,
     Fir.Wasm.Emit.ResidentBigNumeric.immediateNaturalPayload, boxImmediatePayload,

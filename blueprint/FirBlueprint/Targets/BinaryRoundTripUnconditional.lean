@@ -286,22 +286,6 @@ open private functionEncodeContext IndexAgreement IndexAgreement.mk Instructions
   FitsIndex pushLabel findLabelIndex_eq signatures globalRows memoryExportName encoderFunctionFlow
   from FirBlueprint.Targets.BinaryRoundTrip
 
-local instance : ReflBEq CallTarget where
-  rfl := by
-    intro a
-    cases a with
-    | declaration name => exact beq_self_eq_true name
-    | runtime op => exact beq_self_eq_true op
-
-local instance : LawfulBEq CallTarget where
-  eq_of_beq := by
-    intro a b eq
-    cases a <;> cases b
-    · exact congrArg CallTarget.declaration (eq_of_beq eq)
-    · contradiction
-    · contradiction
-    · exact congrArg CallTarget.runtime (eq_of_beq eq)
-
 private def keepIndex {κ : Type} [BEq κ] [Hashable κ] (m : Std.HashMap κ Nat) (k : κ) (n : Nat) :=
   if m.contains k then m else m.insert k n
 
