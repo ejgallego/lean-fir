@@ -10,6 +10,7 @@ import json
 import os
 import posixpath
 import re
+import resource
 import shutil
 import stat
 import subprocess
@@ -3954,6 +3955,21 @@ class ExternalCommandAdapter:
         ]
         for key, value in sorted(payload_environment.items()):
             isolator_command.extend(("--setenv", key, value))
+        soft_limit, hard_limit = resource.getrlimit(resource.RLIMIT_NOFILE)
+        needed_fds = max(8192, len(overlay_specs) + 4160)
+        if soft_limit != resource.RLIM_INFINITY and soft_limit < needed_fds:
+            target_limit = (
+                needed_fds
+                if hard_limit == resource.RLIM_INFINITY
+                else min(needed_fds, hard_limit)
+            )
+            if target_limit > soft_limit:
+                try:
+                    resource.setrlimit(
+                        resource.RLIMIT_NOFILE, (target_limit, hard_limit)
+                    )
+                except (OSError, ValueError):
+                    pass
         overlay_fds: list[tuple[int, str, int]] = []
         try:
             for digest, content, target, mode, binding_context in overlay_specs:
@@ -3978,8 +3994,15 @@ class ExternalCommandAdapter:
         status_write_fd = -1
         try:
             status_read_fd, status_write_fd = os.pipe()
+            soft_limit, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+            min_status_fd = 4096
+            if soft_limit != resource.RLIM_INFINITY and soft_limit <= min_status_fd:
+                max_overlay_fd = max(
+                    (descriptor for descriptor, _, _ in overlay_fds), default=63
+                )
+                min_status_fd = max(max_overlay_fd + 1, min(soft_limit - 1, 64))
             inherited_status_fd = fcntl.fcntl(
-                status_write_fd, fcntl.F_DUPFD_CLOEXEC, 4096
+                status_write_fd, fcntl.F_DUPFD_CLOEXEC, min_status_fd
             )
             close_file_descriptor(status_write_fd)
             status_write_fd = inherited_status_fd
