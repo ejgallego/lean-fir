@@ -156,11 +156,15 @@ refer to the source module and its adaptation. The bytes and decoded bodies are
 outputs of the theorem.
 :::
 
-There is a concrete difference at memory initialization. The binary encoder
-preserves active data segments, and the decoder installs their contents.
-`FirTalos.adapt` omits those segments. Equality of initialized memories for
-general modules with active segments remains open. The linked Nat.add module
-has `dataSegments = #[]`.
+:::theorem "active-data-segment-adaptation" (parent := "compiler") (uses := "wasm-binary-roundtrip") (lean := "FirBlueprint.Targets.BinaryRoundTrip.decodeModule_encodeValidated_memory, FirBlueprint.Targets.BinaryRoundTrip.initialStore_memory_eq_of_memory_eq, FirBlueprint.Targets.BinaryRoundTrip.activeDataSegmentRead_wasmBytes") (leanDocstring := "FirBlueprint.Targets.BinaryRoundTrip.decodeModule_encodeValidated_memory") (autoDeps := false)
+`FirTalos.adapt` retains active data segments in the primary memory declaration
+using the same `i32`-offset representation emitted by `Fir.Wasm.Emit.Binary` and
+recovered by `WasmBinaryDecoder`. Decoding production bytes yields the exact
+same `memory` declaration, initialized linear memory bytes, and segment state as
+the adapted Talos module. As an unconditional zero-import witness, an exported
+`readByte` function loading from a nonempty active data segment returns `i32 42`
+from both initialized stores under `Wasm.HostEnv.empty`.
+:::
 
 :::theorem "wasm-return-suffix" (parent := "execution") (lean := "FirBlueprint.Targets.BinaryRoundTrip.wp_return_suffix, FirBlueprint.Targets.BinaryRoundTrip.terminatesWith_of_wp_return_suffix") (autoDeps := false)
 An explicit return ends execution before any suffix. Removing the suffix preserves
@@ -206,14 +210,8 @@ recursive `triangularSum` returns `i32 111` for input 10 with zero host imports.
 
 # Next formalization frontier
 
-These open targets name the next Cycle 5 Blueprint-driven proof slices before
+These open targets name the remaining Cycle 5 Blueprint-driven proof slices before
 their Lean realizations are authored.
-
-:::theorem "active-data-segment-adaptation" (parent := "compiler") (tags := "open") (uses := "wasm-binary-roundtrip") (autoDeps := false)
-Extend `FirTalos.adapt` so active data segments emitted by `Fir.Wasm.Emit.Binary`
-are retained and initialized identically in Talos, closing the remaining binary
-vs. adapter memory-initialization gap for modules with nonempty `dataSegments`.
-:::
 
 :::theorem "unified-array-extension" (parent := "execution") (tags := "open") (uses := "unified-end-to-end, array-fragment, object-rc-preservation, captured-list-algorithms") (autoDeps := false)
 Extend the five-axis unified compiler spine with dynamic `Array` operations
