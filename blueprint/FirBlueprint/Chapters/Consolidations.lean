@@ -3,8 +3,11 @@ import VersoManual
 import VersoBlueprint
 import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
+import FirBlueprint.Targets.UnifiedFragmentEndToEnd
 import FirBlueprint.Targets.ResidentLinkerRefinement
 import FirBlueprint.Targets.BinaryRoundTripUnconditional
+import FirBlueprint.Targets.NatFragmentWasmBytes
+import FirBlueprint.Targets.ResidentArithZeroImport
 
 open Verso.Genre Verso.Genre.Manual Informal
 
@@ -43,7 +46,19 @@ final store to the source final runtime.
 :::theorem "unified-checked-acceptance" (parent := "compiler") (uses := "symbolic-module-validation") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerAcceptance, FirBlueprint.Targets.UnifiedFragment.Examples.showcaseCompilerAcceptance") (autoDeps := false)
 For a unified program, a successful checked compilation supplies the compiler
 equations. The showcase proves those equations for its actual declarations.
-Deriving success for every admitted source program remains open at this revision.
+:::
+
+:::theorem "unified-source-acceptance" (parent := "compiler") (uses := "symbolic-module-validation") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerAcceptance_sourceOnly") (autoDeps := false)
+Every admitted five-axis unified program compiles through `lowerSupported`,
+passes `validateModule` and `FirTalos.adapt`, and resolves its host environment
+without an external checked-compilation premise.
+:::
+
+:::theorem "unified-end-to-end" (parent := "execution") (uses := "unified-source-acceptance, unified-preservation") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedEndToEndPreservation") (leanDocstring := "FirBlueprint.Targets.UnifiedFragment.unifiedEndToEndPreservation") (autoDeps := false)
+Combining source-only acceptance with five-axis execution preservation discharges
+all compiler-stage premises: any admitted unified source execution covered by its
+allocation budget and a clear initial host failure channel compiles, validates,
+adapts, resolves, and returns the exact source value at the exported Wasm entry.
 :::
 
 :::theorem "unified-showcase" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnified_5, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnified_word") (autoDeps := false)
@@ -169,4 +184,47 @@ Discharge the encoder's bounds and index obligations for the linked capture.
 Identify the decoded entry and helper bodies, then transport their execution
 through the terminal-instruction difference. The execution conclusion names
 the module obtained by parsing the emitted bytes.
+:::
+
+:::theorem "nat-fragment-wasm-bytes" (parent := "execution") (uses := "resident-nat-fragment, wasm-binary-roundtrip, wasm-return-suffix") (lean := "FirBlueprint.Targets.NatFragment.natFragmentWasmBytesPreservation, FirBlueprint.Targets.NatFragment.multiStepNatFragmentWasmBytes, FirBlueprint.Targets.NatFragment.multiStepNatFragmentWasmBytes_10_15, FirBlueprint.Targets.NatFragment.multiStepNatFragmentWasmBytes_max") (autoDeps := false)
+Composing resident linking with the symbolic binary round-trip lifts zero-import
+byte-level preservation to every canonical immediate `NatFragment` program
+satisfying two source-computable 32-bit section size bounds. For the multi-step
+`(a+b)+(a+1)` export, production `encodeValidated` yields `\x00asm\x01\x00\x00\x00`
+bytes that decode to a zero-import module returning `i32 73` on `(10, 15)` and
+`i32 4294967295` on `(0, 2147483646)` under `Wasm.HostEnv.empty`.
+:::
+
+:::theorem "resident-arith-wasm-bytes" (parent := "execution") (uses := "arith-fragment, recursive-arithmetic-examples, wasm-binary-roundtrip, wasm-return-suffix") (lean := "FirBlueprint.Targets.ResidentArithZeroImport.factorialWasmBytesZeroImport, FirBlueprint.Targets.ResidentArithZeroImport.triangularSumWasmBytesZeroImport, FirBlueprint.Targets.ResidentArithZeroImport.factorialWasmBytes_5, FirBlueprint.Targets.ResidentArithZeroImport.factorialWasmBytes_10, FirBlueprint.Targets.ResidentArithZeroImport.triangularSumWasmBytes_10") (autoDeps := false)
+Multi-import host elimination replaces all six immediate natural operations
+(`Nat.add`, `Nat.sub`, `Nat.mul`, `Nat.decEq`, `Nat.decLt`, `Nat.decLe`) with
+defined resident Wasm helpers. Through production lowering, linking, binary
+encoding, and decoding, recursive `factorial` runs under `Wasm.HostEnv.empty`
+for every `n` with `n! ≤ 2147483647` (`5! → i32 241`, `10! → i32 7257601`), and
+recursive `triangularSum` returns `i32 111` for input 10 with zero host imports.
+:::
+
+# Next formalization frontier
+
+These open targets name the next Cycle 5 Blueprint-driven proof slices before
+their Lean realizations are authored.
+
+:::theorem "active-data-segment-adaptation" (parent := "compiler") (tags := "open") (uses := "wasm-binary-roundtrip") (autoDeps := false)
+Extend `FirTalos.adapt` so active data segments emitted by `Fir.Wasm.Emit.Binary`
+are retained and initialized identically in Talos, closing the remaining binary
+vs. adapter memory-initialization gap for modules with nonempty `dataSegments`.
+:::
+
+:::theorem "unified-array-extension" (parent := "execution") (tags := "open") (uses := "unified-end-to-end, array-fragment, object-rc-preservation, captured-list-algorithms") (autoDeps := false)
+Extend the five-axis unified compiler spine with dynamic `Array` operations
+(`emptyWithCapacity`, `push`, `size`, `get!Internal`) and instantiate the
+unified end-to-end theorem directly on real Lean 4.37 RC1 captured algorithms
+such as `List.length` and `List.sum`.
+:::
+
+:::theorem "heap-allocating-resident-linking" (parent := "execution") (tags := "open") (uses := "nat-fragment-wasm-bytes, resident-arith-wasm-bytes") (autoDeps := false)
+Extend compositional `Wasm.HostEnv.empty` resident linking beyond immediate
+31-bit naturals to heap-allocating bignum and constructor operations so closed
+`.wasm` binaries preserve unbounded-input arithmetic and object allocation with
+zero host imports.
 :::
