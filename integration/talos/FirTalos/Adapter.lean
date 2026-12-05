@@ -350,6 +350,13 @@ def function (module : Fir.Wasm.Module) (source : Fir.Wasm.Function) :
     body := (← instructions module source [] source.body) ++
       functionTerminal module source }
 
+/-- FIR data segments are active at an i32 offset in memory zero. -/
+def dataSegment (segment : Fir.Wasm.DataSegment) : Wasm.DataSegment :=
+  { offset := some segment.offset
+    bytes := segment.bytes.toList
+    memIdx := 0
+    offsetType := some .i32 }
+
 def adapt (source : Fir.Wasm.Module) : Except AdapterError AdaptedModule := do
   match Fir.Wasm.validateModule source with
   | .ok _ => pure ()
@@ -363,7 +370,9 @@ def adapt (source : Fir.Wasm.Module) : Except AdapterError AdaptedModule := do
     imports := source.imports.toList.map importDecl
     exports
     memory := source.memory.map fun memory =>
-      { pagesMin := memory.pagesMin, pagesMax := memory.pagesMax }
+      { pagesMin := memory.pagesMin
+        pagesMax := memory.pagesMax
+        data := source.dataSegments.toList.map dataSegment }
     memoryExports := source.memory.toList.filterMap fun memory =>
       memory.exportName.map fun name => (name, 0)
     globals := globalDecls source }

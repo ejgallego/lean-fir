@@ -251,14 +251,15 @@ theorem natAddResidentSourceObservation (runtime : RuntimeState) (left right : N
       FirTalos.Concrete.semanticNaturalExternalResponse,
       natAddTaggedResult runtime left right sumFits]
 
-/-- The adapted resident instance starts with the allocator's one-page zero
-memory, its checked frontier initializer, and a concrete empty heap related to
-the initial source runtime. The host contains the rejecting default. -/
+/-- With no active data segments, the adapted resident instance starts with the
+allocator's one-page zero memory, its checked frontier initializer, and a concrete
+empty heap related to the initial source runtime. The host contains the rejecting default. -/
 theorem natAddResidentLinkedInitial
     {symbolic linked : Fir.Wasm.Module} {target : FirTalos.AdaptedModule}
     (linkedOk : ResidentLinker.linkModule (natAddResidentPolicy symbolic) symbolic =
       .ok linked)
     (adapted : FirTalos.adapt linked = .ok target)
+    (noData : linked.dataSegments = #[])
     (frontier : target.wasmModule.globals[0]?.map Wasm.GlobalDecl.init =
       some (.i32 (UInt32.ofNat heapBase))) :
     let store := FirTalos.Concrete.initialStore linked target.wasmModule
@@ -271,7 +272,7 @@ theorem natAddResidentLinkedInitial
   refine ⟨rfl, FirTalos.Concrete.ResidentAllocatorRel.initial ?_ ?_,
     ConcreteRuntimeRel.moduleInitial linked.closureDispatch linked.closureDescriptors
       (FirTalos.Concrete.cacheDeclarations linked)⟩
-  · rw [layout, memory]
+  · rw [layout, memory, noData]
     rfl
   · simpa only [FirTalos.Concrete.initialStore, Wasm.Module.initialStore, List.getElem?_map]
       using frontier

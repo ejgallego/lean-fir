@@ -1778,7 +1778,9 @@ private noncomputable def targetLayout (kind : AbiKind) : Wasm.Module :=
       (m.functions.findIdx? (·.name == name)).map fun index =>
         { name := name.toString, funcIdx := m.imports.size + index }
     memory := m.memory.map fun memory =>
-      { pagesMin := memory.pagesMin, pagesMax := memory.pagesMax }
+      { pagesMin := memory.pagesMin
+        pagesMax := memory.pagesMax
+        data := m.dataSegments.toList.map FirTalos.dataSegment }
     memoryExports := m.memory.toList.filterMap fun memory =>
       memory.exportName.map fun name => (name, 0)
     globals := FirTalos.globalDecls m }

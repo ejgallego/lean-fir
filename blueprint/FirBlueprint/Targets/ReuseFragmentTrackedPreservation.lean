@@ -246,7 +246,9 @@ private theorem decAdapt {kind : AbiKind} {target : FirTalos.AdaptedModule}
         ((decSymbolic kind).functions.findIdx? (·.name == name)).map fun index =>
           { name := name.toString, funcIdx := (decSymbolic kind).imports.size + index }
       memory := (decSymbolic kind).memory.map fun memory =>
-        { pagesMin := memory.pagesMin, pagesMax := memory.pagesMax }
+        { pagesMin := memory.pagesMin
+          pagesMax := memory.pagesMax
+          data := (decSymbolic kind).dataSegments.toList.map FirTalos.dataSegment }
       memoryExports := (decSymbolic kind).memory.toList.filterMap fun memory =>
         memory.exportName.map fun name => (name, 0)
       globals := FirTalos.globalDecls (decSymbolic kind) } : Wasm.Module) =

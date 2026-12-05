@@ -245,8 +245,9 @@ theorem instruction_call
 
 /--
 Successful whole-module adaptation exposes the exact executable layout used by
-the proof bridge: mapped imports, pointwise adapted functions, and positional
-exports in the unified function-index space.
+the proof bridge: mapped imports, pointwise adapted functions, positional
+exports in the unified function-index space, and the declared memory with its
+active data segments.
 -/
 theorem adapt_preserves_module_layout
     {source : Fir.Wasm.Module} {target : AdaptedModule}
@@ -257,7 +258,9 @@ theorem adapt_preserves_module_layout
           funcs := functions
           imports := source.imports.toList.map importDecl
           memory := source.memory.map fun memory =>
-            { pagesMin := memory.pagesMin, pagesMax := memory.pagesMax }
+            { pagesMin := memory.pagesMin
+              pagesMax := memory.pagesMax
+              data := source.dataSegments.toList.map dataSegment }
           memoryExports := source.memory.toList.filterMap fun memory =>
             memory.exportName.map fun name => (name, 0)
           globals := globalDecls source
@@ -286,7 +289,9 @@ theorem adapt_preserves_module_layout
             funcs := functions
             imports := source.imports.toList.map importDecl
             memory := source.memory.map fun memory =>
-              { pagesMin := memory.pagesMin, pagesMax := memory.pagesMax }
+              { pagesMin := memory.pagesMin
+                pagesMax := memory.pagesMax
+                data := source.dataSegments.toList.map dataSegment }
             memoryExports := source.memory.toList.filterMap fun memory =>
               memory.exportName.map fun name => (name, 0)
             globals := globalDecls source

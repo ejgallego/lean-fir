@@ -204,8 +204,7 @@ private theorem extractHeader (tail : Array UInt8) :
 
 /-!
 The encoder adds an unreachable instruction after this explicit return.
-The adapter leaves just the return, and also omits the active data segment.
-The kernel checks the adapter layout, production bytes and decoded layout.
+The adapter leaves just the return. Both paths retain the active data segment.
 -/
 
 private def layoutProbe : Fir.Wasm.Module := {
@@ -236,7 +235,7 @@ private theorem layoutProbe_valid : Fir.Wasm.validateModule layoutProbe = .ok ()
 
 private theorem layoutProbe_adapted :
     (FirTalos.adapt layoutProbe).map (fun a => (bodies a.wasmModule, dataBytes a.wasmModule)) =
-      .ok ([[.ret]], some []) := by
+      .ok ([[.ret]], some [[42]]) := by
   cbv
 
 private theorem layoutProbe_encoded :

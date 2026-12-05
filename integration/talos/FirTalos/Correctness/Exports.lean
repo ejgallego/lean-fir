@@ -46,7 +46,9 @@ theorem adapt_target_valid
                 { name := name.toString
                   funcIdx := source.imports.size + index : Wasm.Export }
             memory := source.memory.map fun memory =>
-              { pagesMin := memory.pagesMin, pagesMax := memory.pagesMax }
+              { pagesMin := memory.pagesMin
+                pagesMax := memory.pagesMax
+                data := source.dataSegments.toList.map FirTalos.dataSegment }
             memoryExports := source.memory.toList.filterMap fun memory =>
               memory.exportName.map fun name => (name, 0)
             globals := FirTalos.globalDecls source }

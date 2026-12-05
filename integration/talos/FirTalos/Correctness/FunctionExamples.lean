@@ -184,7 +184,9 @@ theorem abiLiteralAdaptedModule_layout :
           funcs := functions
           imports := abiLiteralSourceModule.imports.toList.map importDecl
           memory := abiLiteralSourceModule.memory.map fun memory =>
-            { pagesMin := memory.pagesMin, pagesMax := memory.pagesMax }
+            { pagesMin := memory.pagesMin
+              pagesMax := memory.pagesMax
+              data := abiLiteralSourceModule.dataSegments.toList.map dataSegment }
           memoryExports := abiLiteralSourceModule.memory.toList.filterMap fun memory =>
             memory.exportName.map fun name => (name, 0)
           globals := globalDecls abiLiteralSourceModule

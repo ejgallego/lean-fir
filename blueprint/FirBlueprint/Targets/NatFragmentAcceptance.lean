@@ -862,7 +862,9 @@ theorem EntryProfile.adapted (profile : EntryProfile program entryName)
       ((profile.symbolic result).functions.findIdx? (·.name == name)).map fun index =>
         { name := name.toString, funcIdx := (profile.symbolic result).imports.size + index }
     memory := (profile.symbolic result).memory.map fun memory =>
-      { pagesMin := memory.pagesMin, pagesMax := memory.pagesMax }
+      { pagesMin := memory.pagesMin
+        pagesMax := memory.pagesMax
+        data := (profile.symbolic result).dataSegments.toList.map FirTalos.dataSegment }
     memoryExports := (profile.symbolic result).memory.toList.filterMap fun memory =>
       memory.exportName.map fun name => (name, 0)
     globals := FirTalos.globalDecls (profile.symbolic result) }
