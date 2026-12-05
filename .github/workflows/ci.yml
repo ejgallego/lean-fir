@@ -87,6 +87,10 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Free unused runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
       - name: Install Lean
         run: |
           mkdir -p "$TMPDIR"
@@ -111,6 +115,8 @@ jobs:
           LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)"
           export LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
           lake -d blueprint exe cache get
+          rm -rf "$HOME/.cache/mathlib"
+          df -h /
           make blueprint
           lake -d blueprint exe vbp check --site blueprint/_out/site/html-multi
           python3 blueprint/check-site.py blueprint/_out/site/html-multi --base-path "/${GITHUB_REPOSITORY#*/}/"
