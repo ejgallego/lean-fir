@@ -1348,11 +1348,8 @@ private theorem readGlobal_production (g : Fir.Wasm.GlobalDecl) :
   cases g with
   | mk k i => cases i <;> rfl
 
-private def binaryData (d : Fir.Wasm.DataSegment) : Wasm.DataSegment :=
-  { offset := some d.offset, bytes := d.bytes.toList, memIdx := 0, offsetType := some .i32 }
-
 private theorem readData_production (d : Fir.Wasm.DataSegment) (bound : d.bytes.size < 2 ^ 32) :
-    Reads readData (encodeDataSegment d) (binaryData d) := by
+    Reads readData (encodeDataSegment d) (FirTalos.dataSegment d) := by
   intro rest
   have expr := globalConst_production (.i32 d.offset)
   simp only [globalOpcode, globalImmediate, globalConst] at expr
@@ -1919,7 +1916,7 @@ private theorem codePayload (m : Fir.Wasm.Module) (b : ModuleByteBounds m) (rs :
 private theorem dataPayload (m : Fir.Wasm.Module) (b : ModuleByteBounds m) :
     let xs := m.dataSegments.toList
     let bs := encodeVector (xs.map encodeDataSegment)
-    small bs.size ∧ Reads (readVector readData) bs (xs.map binaryData) := by
+    small bs.size ∧ Reads (readVector readData) bs (xs.map FirTalos.dataSegment) := by
   let xs := m.dataSegments.toList
   let cost := fun d : Fir.Wasm.DataSegment => 13 + d.bytes.size
   have bc : small (5 + (xs.map cost).sum) := b.data
@@ -1987,7 +1984,7 @@ private theorem emitted_moduleChoices (m : Fir.Wasm.Module) (rs : List BodyRow)
 private def binarySections (m : Fir.Wasm.Module) (rs : List BodyRow) : Sections :=
   Sections.mk ((signatures m).map binaryType) (m.imports.toList.map fun i => Import.func (FirTalos.importDecl i))
     (functionIndices m) [] (m.memory.toList.map binaryMemory) ((globalRows m).map binaryGlobal)
-    (exportList m) none [] (rs.map BodyRow.code) (m.dataSegments.toList.map binaryData)
+    (exportList m) none [] (rs.map BodyRow.code) (m.dataSegments.toList.map FirTalos.dataSegment)
 
 private theorem readExact_production {α : Type} {p : WasmBinaryDecoder.Parser α}
     {bs : Fir.Wasm.Emit.Bytes} {v : α} (r : Reads p bs v) : readExact p bs.toList = .ok v := by
@@ -2149,7 +2146,10 @@ private theorem assembleModule (m : Fir.Wasm.Module) (rs : List BodyRow)
     (fs : rs.map BodyRow.fn = m.functions.toList) (hasMemory : m.dataSegments = #[] ∨ m.memory.isSome) :
     ∃ decoded, assemble (binarySections m rs) = .ok decoded ∧
       decoded.imports = m.imports.toList.map FirTalos.importDecl ∧ decoded.exports = exportRows m ∧
-      decoded.funcs = (rs.zipIdx m.imports.size).map fun (r, i) => r.decoded i := by
+      decoded.funcs = ((rs.zipIdx m.imports.size).map fun (r, i) => r.decoded i) ∧
+      decoded.memory = (m.memory.map fun mem =>
+        { pagesMin := mem.pagesMin, pagesMax := mem.pagesMax
+          data := m.dataSegments.toList.map FirTalos.dataSegment }) := by
   have assembled := assembleRows ((signatures m).map binaryType) rs m.imports.size (physicalTypeAt m rs fs)
   rw [← physicalIndices m rs fs] at assembled
   have len : (functionIndices m).length = (rs.map BodyRow.code).length := by
@@ -2173,6 +2173,55 @@ private theorem assembleModule (m : Fir.Wasm.Module) (rs : List BodyRow)
   rw [eq]
   simp at exp
   simp [List.filterMap_map, Function.comp_def, noError, exp]
+  cases m.memory <;> rfl
+
+private theorem decodeModule_encodeValidated_layout
+    (source : Fir.Wasm.Module) (adapted : FirTalos.AdaptedModule)
+    (valid : Fir.Wasm.validateModule source = .ok ())
+    (adapt : FirTalos.adapt source = .ok adapted) (indices : ModuleIndexAgreement source)
+    (fits : ModuleInstructionsFit source)
+    (bounds : ModuleByteBounds source) (data : source.dataSegments = #[] ∨ source.memory.isSome) :
+    ∃ bytes decoded, Fir.Wasm.Emit.encodeValidated source = .ok bytes ∧
+      bytes.extract 0 8 = ByteArray.mk Fir.Wasm.Emit.header ∧ decodeWasmModule bytes = .ok decoded ∧
+      decoded.memory = adapted.wasmModule.memory ∧
+      decoded.imports = adapted.wasmModule.imports ∧ decoded.exports = adapted.wasmModule.exports ∧
+      decoded.funcs.length = adapted.wasmModule.funcs.length ∧
+      ∀ (i : Nat) (g : Wasm.Function), adapted.wasmModule.funcs[i]? = some g →
+        ∃ fn prog flow, source.functions[i]? = some fn ∧
+          FirTalos.instructions source fn [] fn.body = .ok prog ∧
+          encoderFunctionFlow source source.checkIndex fn = .ok flow ∧
+          g.body = prog ++ FirTalos.functionTerminal source fn ∧
+          decoded.funcs[i]? = some {g with
+            typeIdx := some (source.imports.size + i)
+            body := prog ++ if flow.fallthrough.isNone then [.unreachable] else []} := by
+  obtain ⟨gs, mapped, layout⟩ := FirTalos.Correctness.adapt_preserves_module_layout adapt
+  obtain ⟨rs, fs, gsEq, encoded, each⟩ := functionRows source _ gs mapped
+    (checkedFunctions source valid) indices.functions fits
+    (fun f hf => Nat.lt_of_le_of_lt (by have := cost_le_sum functionByteBound hf; omega) bounds.code)
+  have fields := emitted_moduleChoices source rs indices fs encoded
+  have chain := moduleChain source rs indices bounds fs (fun r hr => ⟨(each r hr).1, (each r hr).2.1⟩)
+  obtain ⟨decoded, assembled, imports, exports, funcs, memory⟩ := assembleModule source rs fs data
+  have result := (encodeValidated_sections source).trans (congrArg (Except.map _) fields)
+  refine ⟨_, decoded, result, encodeValidated_header _ _ result,
+    decodeModule_production _ _ _ _ _ result fields chain assembled, ?_, ?_, ?_, ?_, ?_⟩
+  · simpa only [layout] using memory
+  · simpa only [layout] using imports
+  · simpa only [layout, exportRows] using exports
+  · simp [layout, funcs, ← gsEq]
+  · intro i g found
+    simp only [layout, ← gsEq, List.getElem?_map] at found
+    cases pos : rs[i]? with
+    | none => simp [pos] at found
+    | some r =>
+      simp only [pos, Option.map_some, Option.some.injEq] at found
+      subst g
+      have hr := List.mem_of_getElem? pos
+      obtain ⟨_, _, flow, prog⟩ := each r hr
+      refine ⟨r.fn, r.prog, r.flow, ?_, prog, flow, rfl, ?_⟩
+      · have row := congrArg (fun xs : List Fir.Wasm.Function => xs[i]?) fs
+        simpa [List.getElem?_map, pos] using row.symm
+      · simp only [funcs, List.getElem?_map, List.getElem?_zipIdx, pos, Option.map_some]
+        rfl
 
 /-- Every function is parsed with its declared type index and checked terminal marker.
 The adapter's own terminal policy is recorded against the same source program. -/
@@ -2193,35 +2242,175 @@ theorem decodeModule_encodeValidated (source : Fir.Wasm.Module) (adapted : FirTa
           decoded.funcs[i]? = some {g with
             typeIdx := some (source.imports.size + i)
             body := prog ++ if flow.fallthrough.isNone then [.unreachable] else []} := by
-  obtain ⟨gs, mapped, layout⟩ := FirTalos.Correctness.adapt_preserves_module_layout adapt
-  obtain ⟨rs, fs, gsEq, encoded, each⟩ := functionRows source _ gs mapped
-    (checkedFunctions source valid) indices.functions fits
-    (fun f hf => Nat.lt_of_le_of_lt (by have := cost_le_sum functionByteBound hf; omega) bounds.code)
-  have fields := emitted_moduleChoices source rs indices fs encoded
-  have chain := moduleChain source rs indices bounds fs (fun r hr => ⟨(each r hr).1, (each r hr).2.1⟩)
-  obtain ⟨decoded, assembled, imports, exports, funcs⟩ := assembleModule source rs fs data
-  have result := (encodeValidated_sections source).trans (congrArg (Except.map _) fields)
-  refine ⟨_, decoded, result, encodeValidated_header _ _ result,
-    decodeModule_production _ _ _ _ _ result fields chain assembled, ?_, ?_, ?_, ?_⟩
-  · simpa only [layout] using imports
-  · simpa only [layout, exportRows] using exports
-  · simp [layout, funcs, ← gsEq]
-  · intro i g found
-    simp only [layout, ← gsEq, List.getElem?_map] at found
-    cases pos : rs[i]? with
-    | none => simp [pos] at found
-    | some r =>
-      simp only [pos, Option.map_some, Option.some.injEq] at found
-      subst g
-      have hr := List.mem_of_getElem? pos
-      obtain ⟨_, _, flow, prog⟩ := each r hr
-      refine ⟨r.fn, r.prog, r.flow, ?_, prog, flow, rfl, ?_⟩
-      · have row := congrArg (fun xs : List Fir.Wasm.Function => xs[i]?) fs
-        simpa [List.getElem?_map, pos] using row.symm
-      · simp only [funcs, List.getElem?_map, List.getElem?_zipIdx, pos, Option.map_some]
-        rfl
+  obtain ⟨bytes, decoded, encoded, header, decodedOk, _, related⟩ :=
+    decodeModule_encodeValidated_layout source adapted valid adapt indices fits bounds data
+  exact ⟨bytes, decoded, encoded, header, decodedOk, related⟩
+
+/-- The primary memory declaration determines its initialized bytes and segment state. -/
+theorem initialStore_memory_eq_of_memory_eq {m₁ m₂ : Wasm.Module}
+    (memory : m₁.memory = m₂.memory) {α : Type} [Inhabited α] :
+    (m₁.initialStore : Wasm.Store α).mem = (m₂.initialStore : Wasm.Store α).mem ∧
+    (m₁.initialStore : Wasm.Store α).dataSegments =
+      (m₂.initialStore : Wasm.Store α).dataSegments := by
+  simp only [Wasm.Module.initialStore, memory, and_self]
+
+/-- Decoding the production bytes gives the adapter's primary memory declaration,
+including the active data segments, and the same initialized memory and segment state. -/
+theorem decodeModule_encodeValidated_memory (source : Fir.Wasm.Module)
+    (adapted : FirTalos.AdaptedModule) (valid : Fir.Wasm.validateModule source = .ok ())
+    (adapt : FirTalos.adapt source = .ok adapted) (indices : ModuleIndexAgreement source)
+    (fits : ModuleInstructionsFit source) (bounds : ModuleByteBounds source)
+    (data : source.dataSegments = #[] ∨ source.memory.isSome)
+    {bytes : ByteArray} {decoded : Wasm.Module}
+    (encoded : Fir.Wasm.Emit.encodeValidated source = .ok bytes)
+    (decodedOk : decodeWasmModule bytes = .ok decoded) :
+    decoded.memory = adapted.wasmModule.memory ∧
+    ∀ {α : Type} [Inhabited α],
+      (decoded.initialStore : Wasm.Store α).mem = (adapted.wasmModule.initialStore : Wasm.Store α).mem ∧
+      (decoded.initialStore : Wasm.Store α).dataSegments =
+        (adapted.wasmModule.initialStore : Wasm.Store α).dataSegments := by
+  obtain ⟨expectedBytes, expected, encoded', _, decodedOk', memory, _⟩ :=
+    decodeModule_encodeValidated_layout source adapted valid adapt indices fits bounds data
+  have bytesEq := Except.ok.inj (encoded'.symm.trans encoded)
+  subst expectedBytes
+  have decodedEq := Except.ok.inj (decodedOk'.symm.trans decodedOk)
+  subst expected
+  exact ⟨memory, initialStore_memory_eq_of_memory_eq memory⟩
 
 end Modules
+
+section ActiveDataSegmentRead
+
+/-- A zero-import module whose exported function reads an active data byte. -/
+def activeDataSegmentReadSource : Fir.Wasm.Module := {
+  imports := #[]
+  functions := #[{
+    name := `readByte, params := #[], results := #[.uint32], locals := #[]
+    body := [.i32Const .uint32 0, .i32Load8U .uint32 0, .ret] }]
+  exports := #[`readByte]
+  initializers := #[]
+  runtimeOperations := #[]
+  memory := some { pagesMin := 1 }
+  dataSegments := #[{ offset := 0, bytes := #[42] }] }
+
+private def activeDataSegmentReadAdapted : FirTalos.AdaptedModule := {
+  wasmModule := {
+    funcs := [{ results := [.i32], body := [.const 0, .load8U 0, .ret] }]
+    exports := [{ name := "readByte", funcIdx := 0 }]
+    memory := some {
+      pagesMin := 1
+      data := [{ offset := some 0, bytes := [42], offsetType := some .i32 }] } }
+  sourceMap := { functionOrigins := #[.definition `readByte] } }
+
+private def activeDataSegmentReadDecoded : Wasm.Module :=
+  { activeDataSegmentReadAdapted.wasmModule with
+    types := [{ results := [.i32] }]
+    funcs := [{
+      results := [.i32], typeIdx := some 0
+      body := [.const 0, .load8U 0, .ret, .unreachable] }] }
+
+private def activeDataSegmentReadSections : List (UInt8 × Fir.Wasm.Emit.Bytes) :=
+  [(1, #[1, 0x60, 0, 1, 0x7f]),
+   (3, #[1, 0]),
+   (5, #[1, 0, 1]),
+   (7, #[1, 8, 0x72, 0x65, 0x61, 0x64, 0x42, 0x79, 0x74, 0x65, 0, 0]),
+   (10, #[1, 13, 0, 0x41, 0x80, 0x80, 0x80, 0x80, 0, 0x2d, 0, 0, 0x0f, 0x00, 0x0b]),
+   (11, #[1, 0, 0x41, 0x80, 0x80, 0x80, 0x80, 0, 0x0b, 1, 42])]
+
+private def activeDataSegmentReadBytes : ByteArray :=
+  ByteArray.mk (Fir.Wasm.Emit.header ++ frameSections activeDataSegmentReadSections)
+
+open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
+  from Init.Data.ToString.Name
+
+@[local cbv_eval] private theorem activeDataSegmentRead_exportName :
+    (`readByte : Lean.Name).toString = "readByte" := by
+  have nonempty : 0 < "readByte".utf8ByteSize := by decide
+  have first : Lean.isIdFirst ("readByte".front?.getD 'A') = true := by cbv
+  have rest : ("readByte".toRawSubstring.drop 1).all Lean.isIdRest = true := by cbv
+  have escaped : Lean.Name.escapePart "readByte" false = some "readByte" := by
+    simp [Lean.Name.escapePart, Lean.Name.needsNoEscape, nonempty, first, rest]
+  simp [Lean.Name.toString, Lean.Name.toStringWithToken, Lean.Name.toStringWithSep,
+    Lean.Name.toStringWithSep.maybeEscape, escaped]
+
+@[local cbv_eval] private theorem decodeInstr_load8U (input : List UInt8) :
+    decodeInstr 0x2d input = (Wasm.Instruction.load8U <$> readMemArg : Parser _) input := rfl
+
+attribute [local cbv_opaque] decodeName
+
+open private encodeName encodeExport encodeFunctionBody buildEncodeIndex from Fir.Wasm.Emit.Binary
+
+@[local cbv_eval] private theorem encodeName_readByte :
+    encodeName "readByte" = #[8, 0x72, 0x65, 0x61, 0x64, 0x42, 0x79, 0x74, 0x65] := by
+  cbv
+
+@[local cbv_eval] private theorem decodeName_readByte (rest : List UInt8) :
+    decodeName (8 :: 0x72 :: 0x65 :: 0x61 :: 0x64 :: 0x42 :: 0x79 :: 0x74 :: 0x65 :: rest) =
+      .ok ("readByte", rest) := by
+  have read := readName_production "readByte" (by decide) rest
+  rw [encodeName_readByte] at read
+  exact read
+
+set_option maxRecDepth 8192 in
+private theorem activeDataSegmentRead_encoded :
+    Fir.Wasm.Emit.encodeValidated activeDataSegmentReadSource = .ok activeDataSegmentReadBytes := by
+  have exports : activeDataSegmentReadSource.exports.toList.mapM
+      (encodeExport (buildEncodeIndex activeDataSegmentReadSource)) =
+        .ok [#[8, 0x72, 0x65, 0x61, 0x64, 0x42, 0x79, 0x74, 0x65, 0, 0]] := by cbv
+  have code : activeDataSegmentReadSource.functions.toList.mapM
+      (encodeFunctionBody activeDataSegmentReadSource activeDataSegmentReadSource.checkIndex
+        (buildEncodeIndex activeDataSegmentReadSource)) =
+        .ok [#[13, 0, 0x41, 0x80, 0x80, 0x80, 0x80, 0, 0x2d, 0, 0, 0x0f, 0x00, 0x0b]] := by cbv
+  have sections : emittedSections activeDataSegmentReadSource = .ok activeDataSegmentReadSections := by
+    unfold emittedSections emittedChoices
+    simp only [exports, code, Bind.bind, Except.bind, Pure.pure, Except.pure]
+    cbv
+  rw [encodeValidated_sections, sections]
+  rfl
+
+set_option maxHeartbeats 600000 in
+set_option maxRecDepth 8192 in
+private theorem activeDataSegmentRead_decoded :
+    decodeWasmModule activeDataSegmentReadBytes = .ok activeDataSegmentReadDecoded := by
+  cbv
+
+set_option maxRecDepth 8192 in
+/-- Both paths retain the active segment and the exported `readByte` returns its byte. -/
+theorem activeDataSegmentRead_wasmBytes :
+    ∃ bytes adapted decoded,
+      Fir.Wasm.validateModule activeDataSegmentReadSource = .ok () ∧
+      FirTalos.adapt activeDataSegmentReadSource = .ok adapted ∧
+      Fir.Wasm.Emit.encodeValidated activeDataSegmentReadSource = .ok bytes ∧
+      decodeWasmModule bytes = .ok decoded ∧
+      decoded.imports = [] ∧ adapted.wasmModule.imports = [] ∧
+      decoded.findExport "readByte" = some 0 ∧ adapted.wasmModule.findExport "readByte" = some 0 ∧
+      decoded.memory = some {
+        pagesMin := 1
+        data := [{ offset := some 0, bytes := [42], offsetType := some .i32 }] } ∧
+      decoded.memory = adapted.wasmModule.memory ∧
+      (decoded.initialStore : Wasm.Store Unit).mem = (adapted.wasmModule.initialStore : Wasm.Store Unit).mem ∧
+      Wasm.TerminatesWith (Wasm.HostEnv.empty : Wasm.HostEnv Unit) adapted.wasmModule 0
+        adapted.wasmModule.initialStore [] (fun _ values => values = [.i32 42]) ∧
+      Wasm.TerminatesWith (Wasm.HostEnv.empty : Wasm.HostEnv Unit) decoded 0
+        decoded.initialStore [] (fun _ values => values = [.i32 42]) := by
+  refine ⟨activeDataSegmentReadBytes, activeDataSegmentReadAdapted, activeDataSegmentReadDecoded,
+    ?_, ?_, activeDataSegmentRead_encoded, activeDataSegmentRead_decoded,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    Wasm.TerminatesWith.of_run_eq 4 _ activeDataSegmentReadAdapted.wasmModule.initialStore ?_,
+    Wasm.TerminatesWith.of_run_eq 4 _ activeDataSegmentReadDecoded.initialStore ?_⟩
+  · cbv
+  · cbv
+  all_goals
+    simp only [Wasm.run.eq_def, activeDataSegmentReadAdapted, activeDataSegmentReadDecoded,
+      List.getElem?_nil, List.getElem?_cons_zero, Nat.sub_zero, List.length_nil]
+    repeat' (rw [Wasm.exec, Wasm.execOne.eq_def]; dsimp only)
+    rw [ite_eq_right]
+    · dsimp only
+      rw [Wasm.exec, Wasm.execOne.eq_def]
+      rfl
+    · decide
+
+end ActiveDataSegmentRead
 
 section ReturnSuffix
 
