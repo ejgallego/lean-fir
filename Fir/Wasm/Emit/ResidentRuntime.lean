@@ -446,7 +446,7 @@ private def readProjectionFunction (operation : RuntimeOp) :
       scalarProjectionFunction width byteOffset result
   | _ => throw (.unsupportedProjection 0 0 .erased)
 
-private partial def rewriteRuntimeInstruction (operation : RuntimeOp)
+private def rewriteRuntimeInstruction (operation : RuntimeOp)
     (name : Name) : Instruction → Instruction
   | .call (.runtime candidate) =>
       if candidate == operation then
@@ -459,6 +459,7 @@ private partial def rewriteRuntimeInstruction (operation : RuntimeOp)
       .ifElse (thenBody.map (rewriteRuntimeInstruction operation name))
         (elseBody.map (rewriteRuntimeInstruction operation name))
   | instruction => instruction
+termination_by instruction => sizeOf instruction
 
 private def rewriteRuntimeFunction (operation : RuntimeOp) (name : Name)
     (function : Function) : Function :=
@@ -543,7 +544,7 @@ private structure RuntimeBinding where
   name : Name
   function : Function
 
-private partial def rewriteRuntimeInstructionBatch
+private def rewriteRuntimeInstructionBatch
     (names : Std.HashMap RuntimeOp Name) : Instruction → Instruction
   | .call (.runtime operation) =>
       match names.get? operation with
@@ -558,6 +559,7 @@ private partial def rewriteRuntimeInstructionBatch
         (thenBody.map (rewriteRuntimeInstructionBatch names))
         (elseBody.map (rewriteRuntimeInstructionBatch names))
   | instruction => instruction
+termination_by instruction => sizeOf instruction
 
 /--
 Internalize one complete helper family with a single whole-module rewrite.
