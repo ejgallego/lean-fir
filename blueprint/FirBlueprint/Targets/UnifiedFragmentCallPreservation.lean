@@ -6,40 +6,35 @@ open FirBlueprint.Contracts.UnifiedFragment
 
 namespace FirBlueprint.Targets.UnifiedFragment
 
-open private checkOperands operandKind? from FirBlueprint.Contracts.UnifiedFragment
+open private checkCallOperands from FirBlueprint.Contracts.UnifiedFragment
 open private abiOfUnified from FirBlueprint.Targets.UnifiedFragmentLowering
 
 private theorem argumentKinds {program scope target ps args expected actual normalized}
     (rows : DeclarationArgumentsSupported program scope target ps args expected actual normalized)
-    (typed : ∀ p ∈ ps, (unifiedAbi? p.type).isSome)
-    (safe : ∀ pair ∈ args.zip expected, (operandKind? scope pair.1).any (·.refines pair.2) = true) :
+    (safe : ∀ pair ∈ args.zip expected, (supportedArgKind? scope pair.1).any (·.refines pair.2) = true) :
     actual = normalized ∧ (actual.zip expected).all (fun p => p.1.refines p.2) = true := by
   induction rows with
   | nil => exact ⟨rfl, rfl⟩
-  | @erased p _ _ _ _ _ _ _ _ noAbi _ _ _ _ _ =>
-    have h := typed p (.head _)
-    cases ha : unifiedAbi? p.type with
-    | none => simp [ha] at h
-    | some k => simp [abiValueKind?, abiOfUnified ha] at noAbi
-  | @value p _ _ arg a _ _ _ _ _ abi param actualKind compatible rows ih =>
-    obtain ⟨eq, rest⟩ := ih (fun q mem => typed q (List.mem_cons_of_mem _ mem))
-      (fun q mem => safe q (List.mem_cons_of_mem _ mem))
+  | @erased p expected arg actual _ _ _ _ _ noAbi param erased actualKind rows ih =>
+    obtain ⟨eq, rest⟩ := ih (fun q mem => safe q (List.mem_cons_of_mem _ mem))
     have head := safe _ (List.mem_cons_self ..)
-    cases arg with
-    | erased => simp [operandKind?] at head
-    | type _ h => nomatch h
-    | fvar id =>
-      simp only [supportedArgKind?] at actualKind
-      simp only [operandKind?, actualKind, Option.any_some] at head
-      exact ⟨congrArg (a :: ·) eq, by simp [head, rest]⟩
+    simp only [actualKind, Option.any_some] at head
+    subst expected
+    have same : actual = .erased := by cases actual <;> first | rfl | cases head
+    exact ⟨by rw [same, eq], by simp [head, rest]⟩
+  | @value p _ _ arg a _ _ _ _ _ abi param actualKind compatible rows ih =>
+    obtain ⟨eq, rest⟩ := ih (fun q mem => safe q (List.mem_cons_of_mem _ mem))
+    have head := safe _ (List.mem_cons_self ..)
+    simp only [actualKind, Option.any_some] at head
+    exact ⟨congrArg (a :: ·) eq, by simp [head, rest]⟩
 
 /-- Invert a compiled named call and recover its source-order physical
 arguments at the callee's effective parameter kinds. -/
-theorem namedCallArguments {program entry ctx scope decl targetDecl args declared kind symbolic fn labels
+theorem namedCallArguments {program ctx scope decl targetDecl args declared kind symbolic fn labels
     tape targetValue runtime env st ls w values}
-    (src : UnifiedProgram program entry) (ctxProg : ctx.program = program)
+    (ctxProg : ctx.program = program)
     (layout : LocalLayoutAligned ctx fn) (align : ConcreteStructuredValidationLocalsAgree ctx scope)
-    (member : targetDecl ∈ program.decls.toList) (found : program.findDecl? targetDecl.name = some targetDecl)
+    (found : program.findDecl? targetDecl.name = some targetDecl)
     (binder : decl.value = .fap targetDecl.name args) (ann : unifiedAbi? decl.type = some declared)
     (admit : checkLet program scope declared decl.value = true)
     (chosen : supportedLetDeclKind? program scope decl = some kind)
@@ -57,7 +52,10 @@ theorem namedCallArguments {program entry ctx scope decl targetDecl args declare
   cases psEq : declarationParameterKinds? ctx.program targetDecl with
   | none => simp [psEq] at admit
   | some ps =>
-    have argCheck : checkOperands scope ps args = true := by simpa [psEq] using admit.2
+    have argCheck : checkCallOperands scope ps args = true := by
+      have check := admit.2
+      simp only [psEq, Option.any_some, Bool.and_eq_true] at check
+      exact check.2
     have chk := chosen
     simp only [supportedLetDeclKind?, abiValueKind?, abi, binder] at chk
     cases normEq : supportedDeclarationArgumentKinds? ctx.program scope targetDecl args with
@@ -66,14 +64,9 @@ theorem namedCallArguments {program entry ctx scope decl targetDecl args declare
         simp [supportedNamedCall, found, val, res, normEq] at chk
     | some normal =>
       obtain ⟨rawKinds, knownRaw, rows⟩ := DeclarationArgumentsSupported.ofValidation psEq normEq
-      have typed : ∀ p ∈ targetDecl.params.toList, (unifiedAbi? p.type).isSome := by
-        have h := src.declarations _ member
-        rw [checkUnifiedDecl, Bool.and_eq_true] at h
-        exact fun p m => Array.all_eq_true'.mp h.1 p (Array.mem_toList_iff.mp m)
-      have argsTyped := argCheck
-      simp only [checkOperands, Bool.and_eq_true, Array.all_eq_true'] at argsTyped
-      have ⟨same, fits⟩ := argumentKinds rows typed (fun pair mem =>
-        argsTyped.2 pair (Array.mem_toList_iff.mp (by simpa only [Array.toList_zip] using mem)))
+      simp only [checkCallOperands, Bool.and_eq_true, Array.all_eq_true'] at argCheck
+      have ⟨same, fits⟩ := argumentKinds rows (fun pair mem =>
+        argCheck.2 pair (Array.mem_toList_iff.mp (by simpa only [Array.toList_zip] using mem)))
       have eq : rawKinds = normal := by simpa using congrArg List.toArray same
       subst normal
       have kinds : kindsRefine rawKinds ps = true := by

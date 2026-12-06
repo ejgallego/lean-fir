@@ -60,7 +60,7 @@ theorem ValueRun.constructor {ctx scope declared kind decl raw symbolic fn label
     (compiled : compileLetValue ctx decl = .ok raw) (adapted : instructions symbolic fn labels raw = .ok code)
     (layout : LocalLayoutAligned ctx fn) (align : ConcreteStructuredValidationLocalsAgree ctx scope)
     (calls : ConcreteRuntimeCallsAligned symbolic wasm hosts) (valid : hosts.env.Satisfies wasm.wasmModule hosts.spec)
-    (state : ExecutionState natProvider runtime st w (constructorAllocationBytes info + reserve))
+    (state : ExecutionState unifiedProvider runtime st w (constructorAllocationBytes info + reserve))
     (frame : LocalFrame fn w env ls) (evaluated : evalArgs env args = .ok fields)
     (allocated : allocCtor runtime info fields = .ok (middle, value)) :
     ValueRun wasm.wasmModule hosts code st ls w middle kind value reserve := by

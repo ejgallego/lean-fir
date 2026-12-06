@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ArrayFragmentPreservation
 import FirBlueprint.Targets.UnifiedFragmentShowcaseAcceptance
 import FirBlueprint.Targets.NatAddProvider
 import FirBlueprint.Targets.UnifiedFragmentJumpPreservation
@@ -13,6 +14,7 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open Fir.LeanIR (ImpureProgram)
 open FirTalos.Concrete FirTalos.Correctness
 open FirBlueprint.Contracts.UnifiedFragment
+open FirBlueprint.Targets.ArrayFragment (ArrayExternalBudget arrayExternalProvider)
 open FirBlueprint.Targets (NatArgument decodeNaturalLane decodeNaturalLane_refines)
 open FirBlueprint.Targets.ScalarFragment (scalarBoxAllocationBytes)
 
@@ -76,6 +78,15 @@ def natProvider : ConcreteExternalImpl where
       return concreteNaturalExternalResponse runtime heap word
     | .inr b =>
       return concreteScalarExternalResponse runtime (.uint8 b)
+
+/-- The unified runtime dispatches natural imports by declaration identity
+and uses the verified array implementation for array requests. -/
+def unifiedProvider : ConcreteExternalImpl where
+  call request runtime :=
+    if (FirBlueprint.Contracts.UnifiedFragment.NatOperation.ofName request.name).isSome then
+      natProvider.call request runtime
+    else
+      arrayExternalProvider.call request runtime
 
 /-- The installed provider consumes exactly the reservation of the computed
 natural result. Comparisons consume zero bytes and return an exact UInt8. -/
@@ -157,7 +168,7 @@ theorem naturalExternalHostStep (operation : FirTalos.ExternalOperation)
     (params : operation.signature.params = #[.tobject, .tobject])
     {initial : Wasm.Store Host} {witness : RefinementWitness} {runtime : RuntimeState}
     {leftWord rightWord : Word32} {leftValue rightValue : Value} {left right reserve : Nat}
-    (state : ExecutionState natProvider runtime initial witness
+    (state : ExecutionState unifiedProvider runtime initial witness
       (naturalBytes (NatOperation.evaluate op left right) + reserve))
     (leftRepr : ValueRel witness .tobject (.word32 leftWord) leftValue)
     (rightRepr : ValueRel witness .tobject (.word32 rightWord) rightValue)
@@ -168,7 +179,7 @@ theorem naturalExternalHostStep (operation : FirTalos.ExternalOperation)
       (externalFn operation op.resultKind).invoke initial
         [physicalOfLane (.word32 leftWord), physicalOfLane (.word32 rightWord)] =
         .Return [physicalOfLane (.word32 word)] final ∧
-      ExecutionState natProvider (semanticExternalRuntimeAfter request runtime response) final next reserve ∧
+      ExecutionState unifiedProvider (semanticExternalRuntimeAfter request runtime response) final next reserve ∧
       ValueRel next op.resultKind (.word32 word) response.value := by
   dsimp only
   let lanes : List LaneValue := [.word32 leftWord, .word32 rightWord]
@@ -192,7 +203,9 @@ theorem naturalExternalHostStep (operation : FirTalos.ExternalOperation)
       .Return [physicalOfLane response.value] after := by
     simp [externalFn, externalStep, decoded, ConcreteExternalImpl.invoke, state.installed,
       show concreteExternalRequest operation op.resultKind lanes.toArray = request from rfl,
-      called, laneFits, after, Bind.bind, Except.bind, pure, Except.pure]
+      called, laneFits, after, unifiedProvider,
+      show FirBlueprint.Contracts.UnifiedFragment.NatOperation.ofName request.name = some op from name,
+      Bind.bind, Except.bind, pure, Except.pure]
   have word32 : ∃ w, response.value = .word32 w := by
     have shape {lane : LaneValue} {v : Value} (repr : ValueRel next op.resultKind lane v) :
         ∃ w, lane = .word32 w := by cases op <;> cases repr <;> exact ⟨_, rfl⟩
@@ -206,12 +219,14 @@ theorem naturalExternalHostStep (operation : FirTalos.ExternalOperation)
   | inl n => exact FirBlueprint.Targets.CoreFragment.AllObjectFields.literal state.objects n
   | inr b => exact state.objects
 
-private def natRequest (target : LCNF.Decl .impure) (left right : Value) : ExternalRequest :=
-  { name := target.name, args := #[left, right], paramTypes := target.params.map (·.type),
-    resultType := target.type }
+private def declarationRequest (target : LCNF.Decl .impure) (args : Array Value) : ExternalRequest :=
+  { name := target.name, args, paramTypes := target.params.map (·.type), resultType := target.type }
+
+private abbrev natRequest (target : LCNF.Decl .impure) (left right : Value) : ExternalRequest :=
+  declarationRequest target #[left, right]
 
 /-- Allocation and semantic compatibility for a reached nonlocal-call value.
-The source runtime is exact, including the trace at a natural import. -/
+The source runtime is exact, including the trace at an external import. -/
 inductive UnifiedLetExecution (program : ImpureProgram) (runtime : RuntimeState) (env : Env) :
     LCNF.LetDecl .impure → RuntimeState → Value → Nat → Prop where
   | lit (source : decl.value = .lit lit) :
@@ -248,6 +263,17 @@ inductive UnifiedLetExecution (program : ImpureProgram) (runtime : RuntimeState)
           (naturalResponse runtime (NatOperation.evaluate op left right)))
         (naturalResponse runtime (NatOperation.evaluate op left right)).value
         (naturalBytes (NatOperation.evaluate op left right))
+
+  | arrayExternal {target : LCNF.Decl .impure}
+      (source : decl.value = .fap target.name args)
+      (operands : evalArgs env args = .ok values)
+      (found : program.findDecl? target.name = some target)
+      (external : target.value = .extern metadata)
+      (operation : ArrayOperation.ofName target.name = some op)
+      (step : ArrayExternalBudget runtime target.name values response cost) :
+      UnifiedLetExecution program runtime env decl
+        (semanticExternalRuntimeAfter (declarationRequest target values) runtime response)
+        response.value cost
 
 /-- A join transfer carries the environment after its parallel parameter
 assignments. A return exits the declaration. -/
@@ -316,12 +342,12 @@ inductive ControlRefines (fn : Fir.Wasm.Function) (labels : FirTalos.LabelContex
     (final : RuntimeState) (witness : RefinementWitness) (reserve : Nat) :
     UnifiedOutcome → Wasm.Continuation Host → Prop where
   | returned {value physical store}
-      (state : ExecutionState natProvider final store witness reserve)
+      (state : ExecutionState unifiedProvider final store witness reserve)
       (repr : PhysicalValueRel witness resultKind physical value) :
       ControlRefines fn labels resultKind final witness reserve (.returned value) (.Return store [physical])
   | transfer {id env depth store locals}
       (label : FirTalos.findLabel? labels id = some depth)
-      (state : ExecutionState natProvider final store witness reserve)
+      (state : ExecutionState unifiedProvider final store witness reserve)
       (frame : LocalFrame fn witness env locals) :
       ControlRefines fn labels resultKind final witness reserve (.transfer id env) (.Break depth store locals)
 
@@ -359,7 +385,7 @@ theorem BodyRun.catchTransfer {wasm hosts fn labels result code store locals wit
     (empty : locals.values = [])
     (entry : BodyRun wasm hosts fn (some id :: labels) result code store locals witness middle
       (.transfer id destination) (bytes + reserve))
-    (body : ∀ {next after ls}, ExecutionState natProvider middle after next (bytes + reserve) →
+    (body : ∀ {next after ls}, ExecutionState unifiedProvider middle after next (bytes + reserve) →
       LocalFrame fn next destination ls →
       BodyRun wasm hosts fn labels result rest after ls next final outcome reserve) :
     BodyRun wasm hosts fn labels result (.block 0 0 code :: rest) store locals witness final outcome reserve := by
@@ -379,7 +405,7 @@ theorem BodyRun.catchTransfer {wasm hosts fn labels result code store locals wit
 
 theorem BodyRun.returnLocal {wasm hosts fn labels kind ctx symbolic id body store locals witness runtime
     reserve env value scope}
-    (state : ExecutionState natProvider runtime store witness reserve) (frame : LocalFrame fn witness env locals)
+    (state : ExecutionState unifiedProvider runtime store witness reserve) (frame : LocalFrame fn witness env locals)
     (found : lookup env id = some value)
     (checked : checkUnifiedCode program scope joins kind (.return id) = true)
     (align : ConcreteStructuredValidationLocalsAgree ctx scope) (layout : LocalLayoutAligned ctx fn)
@@ -416,12 +442,12 @@ theorem BodyRun.increment {ctx symbolic fn labels id amount tail body store loca
     (layout : LocalLayoutAligned ctx fn) (align : ConcreteStructuredValidationLocalsAgree ctx scope)
     (read : findLocalKind? scope id = some kind) (object : kind.isObjectLike = true)
     (calls : ConcreteRuntimeCallsAligned symbolic target hosts) (satisfied : hosts.env.Satisfies target.wasmModule hosts.spec)
-    (state : ExecutionState natProvider runtime store witness reserve) (frame : LocalFrame fn witness env locals)
+    (state : ExecutionState unifiedProvider runtime store witness reserve) (frame : LocalFrame fn witness env locals)
     (found : lookup env id = some value) (source : incValue runtime value amount true = .ok middle)
     (headroom : ∀ location cell, value = .object (.heap location) →
       findCell? runtime.heap location = some cell → cell.rc + amount < UInt32.size)
     (next : ∀ {rest after}, CodeAdapted ctx symbolic fn labels tail rest →
-      ExecutionState natProvider middle after witness reserve →
+      ExecutionState unifiedProvider middle after witness reserve →
       BodyRun target.wasmModule hosts fn labels result (rest ++ suffix) after locals witness final outcome remaining) :
     BodyRun target.wasmModule hosts fn labels result (body ++ suffix) store locals witness final outcome remaining := by
   obtain ⟨i, index, rest, slot, kindAt, called, compiled, rfl⟩ := CodeAdapted.inc_eq layout (align read) adapted
@@ -439,10 +465,10 @@ theorem BodyRun.decrement {ctx symbolic fn labels id amount fields tail body sto
     (layout : LocalLayoutAligned ctx fn) (align : ConcreteStructuredValidationLocalsAgree ctx scope)
     (read : findLocalKind? scope id = some kind) (object : kind.isObjectLike = true)
     (calls : ConcreteRuntimeCallsAligned symbolic target hosts) (satisfied : hosts.env.Satisfies target.wasmModule hosts.spec)
-    (state : ExecutionState natProvider runtime store witness reserve) (frame : LocalFrame fn witness env locals)
+    (state : ExecutionState unifiedProvider runtime store witness reserve) (frame : LocalFrame fn witness env locals)
     (found : lookup env id = some value) (source : decValue runtime value amount true = .ok middle)
     (next : ∀ {rest after}, CodeAdapted ctx symbolic fn labels tail rest →
-      ExecutionState natProvider middle after witness reserve →
+      ExecutionState unifiedProvider middle after witness reserve →
       BodyRun target.wasmModule hosts fn labels result (rest ++ suffix) after locals witness final outcome remaining) :
     BodyRun target.wasmModule hosts fn labels result (body ++ suffix) store locals witness final outcome remaining := by
   obtain ⟨i, index, rest, slot, kindAt, called, compiled, rfl⟩ := CodeAdapted.dec_eq layout (align read) adapted

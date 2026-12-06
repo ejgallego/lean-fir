@@ -29,7 +29,7 @@ private theorem externalRows {program : ImpureProgram} {entry : Name} (source : 
         exact ⟨imps, by simpa [List.filterMapM_cons, emitExternal, val, Bind.bind, Except.bind,
           pure, Except.pure] using tail, by simpa [isCodeDecl, val] using rows⟩
       | extern =>
-        obtain ⟨_, imp, _, lowered, _, _⟩ := unifiedExternalImport source (members d (.head _)) val
+        obtain ⟨_, imp, _, lowered, _⟩ := unifiedExternalImport source (members d (.head _)) val
         exact ⟨imp :: imps, by simp [List.filterMapM_cons, emitExternal, val, lowered, tail,
           Bind.bind, Except.bind, pure, Except.pure],
           by simp only [List.filter_cons, isCodeDecl, val, Bool.not_false, ↓reduceIte]; exact .cons lowered rows⟩

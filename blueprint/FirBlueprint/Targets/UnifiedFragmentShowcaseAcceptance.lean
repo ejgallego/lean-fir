@@ -68,7 +68,7 @@ private theorem ops : sym.runtimeOperations = opRows.1 := rfl
 private theorem fnUnique : firstDuplicateIndexed? (sym.functions.map Function.name) = none := by cbv
 private theorem keyUnique : firstDuplicateIndexed? (sym.imports.map (·.key)) = none := by cbv
 
-open private natExternalPrinted from FirBlueprint.Targets.UnifiedFragmentAcceptance
+open private externalPrinted from FirBlueprint.Targets.UnifiedFragmentAcceptance
 
 attribute [local cbv_opaque] Lean.Name.toString in
 private theorem impUnique : firstDuplicateIndexed? (sym.imports.map fun i => (i.moduleName, i.itemName)) = none := by
@@ -76,9 +76,9 @@ private theorem impUnique : firstDuplicateIndexed? (sym.imports.map fun i => (i.
   conv =>
     pattern Array.toList _
     cbv
-  simp only [show (``Nat.decEq : Name).toString = "Nat.decEq" from natExternalPrinted .eq,
-    show (``Nat.mul : Name).toString = "Nat.mul" from natExternalPrinted .mul,
-    show (``Nat.sub : Name).toString = "Nat.sub" from natExternalPrinted .sub]
+  simp only [show (``Nat.decEq : Name).toString = "Nat.decEq" from externalPrinted (.nat .eq),
+    show (``Nat.mul : Name).toString = "Nat.mul" from externalPrinted (.nat .mul),
+    show (``Nat.sub : Name).toString = "Nat.sub" from externalPrinted (.nat .sub)]
   decide +kernel
 
 private theorem declUnique : firstDuplicateIndexed?

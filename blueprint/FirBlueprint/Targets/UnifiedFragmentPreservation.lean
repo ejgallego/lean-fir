@@ -28,7 +28,7 @@ private def RunsBody (program : ImpureProgram) (symbolic : Fir.Wasm.Module) (tar
   ∀ {ctx scope result fn labels code st ls w reserve}, ctx.program = program →
     ctx.cachedDeclarations = cachedDeclarationNames program →
     PreparedBody program ctx scope joins result source → LocalLayoutAligned ctx fn →
-    CodeAdapted ctx symbolic fn labels source code → ExecutionState natProvider runtime st w (bytes + reserve) →
+    CodeAdapted ctx symbolic fn labels source code → ExecutionState unifiedProvider runtime st w (bytes + reserve) →
     LocalFrame fn w env ls → ∀ suffix, BodyRun target.wasmModule hosts fn labels result
       (code ++ suffix) st ls w final outcome reserve
 
@@ -39,12 +39,12 @@ private theorem runDeclaration {program entry rootCtx rootCode symbolic rootFn t
     (found : program.findDecl? decl.name = some decl) (source : decl.value = .code body)
     (parameters : declarationParameterKinds? program decl = some kinds) (bound : bindParams decl.params values = .ok env)
     (prs : ConstructorArgumentsRelated w kinds.toList args values.toList)
-    (state : ExecutionState natProvider runtime st w (bytes + reserve))
+    (state : ExecutionState unifiedProvider runtime st w (bytes + reserve))
     (simulate : RunsBody program symbolic target hosts [] runtime env body final (.returned value) bytes) :
     ∃ idx kind after next physical, callIndex? symbolic (.declaration decl.name) = some idx ∧
       target.wasmModule.findExport decl.name.toString = some idx ∧
       effectiveDeclarationResultKind? decl = some kind ∧ w.Extends next ∧
-      ExecutionState natProvider final after next reserve ∧ PhysicalValueRel next kind physical value ∧
+      ExecutionState unifiedProvider final after next reserve ∧ PhysicalValueRel next kind physical value ∧
       Wasm.TerminatesWith hosts.env target.wasmModule idx st args.reverse (ExactReturnPost after physical []) := by
   obtain ⟨_, abi⟩ := declarationAbi src (Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found))
   let caller : Context := {program, localKinds := [], cachedDeclarations := cachedDeclarationNames program}
@@ -69,7 +69,7 @@ private theorem runValue {program entry ctx scope decl middle value cost declare
     (step : UnifiedLetExecution program runtime env decl middle value cost)
     (ann : unifiedAbi? decl.type = some declared) (admiss : checkLet program scope declared decl.value = true)
     (selected : supportedLetDeclKind? program scope decl = some kind) (compiled : compileLetValue ctx decl = .ok raw)
-    (adapted : instructions symbolic fn labels raw = .ok tape) (state : ExecutionState natProvider runtime st w (cost + reserve))
+    (adapted : instructions symbolic fn labels raw = .ok tape) (state : ExecutionState unifiedProvider runtime st w (cost + reserve))
     (frame : LocalFrame fn w env ls) : ValueRun target.wasmModule hosts tape st ls w middle kind value reserve := by
   rw [← prog] at admiss selected
   cases step with
@@ -91,6 +91,10 @@ private theorem runValue {program entry ctx scope decl middle value cost declare
     rw [prog] at admiss selected
     exact ValueRun.naturalExternal src prog layout align found binder ann admiss selected compiled adapted operands
       extern name l r externalCalls valid state frame
+  | arrayExternal binder operands found extern name step =>
+    rw [prog] at admiss selected
+    exact ValueRun.arrayExternal src prog layout align found binder ann admiss selected compiled adapted operands
+      extern name step externalCalls valid state frame
 
 private theorem preserveBody {program entry rootCtx rootCode symbolic rootFn target hosts exportName
     joins runtime env code final outcome bytes}
@@ -121,8 +125,8 @@ private theorem preserveBody {program entry rootCtx rootCode symbolic rootFn tar
     intro ctx scope result fn labels code st ls w reserve prog cache ready layout ad state frame suffix
     apply BodyRun.bindValue ready layout ad frame suffix (pending := _ + reserve)
     · intro declared kind raw tape ann admiss selected compiled adapted
-      obtain ⟨ps, _, _, _, psEq, res, idx, rfl, prefixReady, prs⟩ := namedCallArguments src prog layout ready.aligned
-        (Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found)) found binder ann admiss selected compiled adapted
+      obtain ⟨ps, _, _, _, psEq, res, idx, rfl, prefixReady, prs⟩ := namedCallArguments prog layout ready.aligned
+        found binder ann admiss selected compiled adapted
         operands ⟨state.related, state.clear, frame.related⟩
       rw [Nat.add_assoc] at state
       obtain ⟨_, _, after, next, physical, called, _, typeEq, ext, middle, repr, ran⟩ :=
@@ -171,7 +175,7 @@ theorem unifiedCompilerPreservation {program entry symbolic target hosts decl bo
     (source : UnifiedProgram program entry)
     (lowered : lowerSupported program = .ok symbolic) (adapted : FirTalos.adapt symbolic = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts symbolic = .ok hosts)
-    (clear : start.host.failure? = none) (installed : start.host.externals = natProvider)
+    (clear : start.host.failure? = none) (installed : start.host.externals = unifiedProvider)
     (related : ConcreteRuntimeRel start.host.runtime w runtime)
     (objects : FirBlueprint.Targets.CoreFragment.AllObjectFields runtime) (tables : ClosureTablesAgree start w)
     (budget : start.host.runtime.heap.AddressSpaceBudget totalBytes)
@@ -188,7 +192,7 @@ theorem unifiedCompilerPreservation {program entry symbolic target hosts decl bo
   obtain ⟨_, abi⟩ := declarationAbi source (Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found))
   obtain ⟨_, _, root, _, _⟩ := ConcreteSupportedExport.exists_ofSupportedPipeline
     ((wasmSupported_iff_closureFlowSafe_of_lowerSupported lowered).mp source.supported) lowered adapted resolved found sourceBody abi
-  have initial : ExecutionState natProvider runtime start w (totalBytes + 0) := ⟨related, objects, installed, clear, tables, budget⟩
+  have initial : ExecutionState unifiedProvider runtime start w (totalBytes + 0) := ⟨related, objects, installed, clear, tables, budget⟩
   obtain ⟨index, _, after, next, physical, _, exported, sel, _, post, repr, fuel, ran⟩ :=
     runDeclaration source root found sourceBody parameters bound operands initial (preserveBody source root execution)
   obtain rfl := Option.some.inj (sel.symm.trans result)
@@ -397,7 +401,7 @@ theorem uint64BoxRoundTripSourceExecution (x : UInt64) :
         (boxScalarAllocationBytes + constructorAllocationBytes FirBlueprint.Targets.ScalarFragment.Examples.someInfo) :=
   ⟨roundTripDecl, roundTripBody, rfl, rfl, ofScalarExecution (roundTripBudget x)⟩
 
-/-- The box round trip executes with the unified natural provider installed.
+/-- The box round trip executes with the unified provider installed.
 Its source and target agree on the returned word and the final heap for
 every UInt64 input. -/
 theorem uint64BoxRoundTripUnifiedPreservation (x : UInt64) :
@@ -405,7 +409,7 @@ theorem uint64BoxRoundTripUnifiedPreservation (x : UInt64) :
     let target := FirBlueprint.Targets.ScalarFragment.Examples.roundTripTarget
     let hosts := FirBlueprint.Targets.ScalarFragment.Examples.roundTripHosts
     ConcreteExportTerminatesWith hosts.env target.wasmModule roundTripEntry.toString
-      (initialStore symbolic target.wasmModule natProvider) [.i64 x]
+      (initialStore symbolic target.wasmModule unifiedProvider) [.i64 x]
       (RefinedReturnPost (roundTripRuntime x) (.scalar (.uint64 x)) .uint64 []) := by
   obtain ⟨symbolic, target, hosts, lowered, _, adapted, resolved, preserves⟩ :=
     FirBlueprint.Targets.ScalarFragment.wellTypedScalarUniversalPreservation
@@ -484,7 +488,7 @@ private def runShowcase (entry : Name) (args : List Wasm.Value) : Option (List W
   let compiled ← (checkUnifiedCompilation showcaseProgram).toOption
   let wasm := compiled.target.wasmModule
   let index ← wasm.findExport entry.toString
-  let initial := initialStore compiled.symbolic wasm natProvider
+  let initial := initialStore compiled.symbolic wasm unifiedProvider
   match Wasm.run 4096 wasm index initial args compiled.hosts.env with
   | .Success values final => if final.host.failure?.isNone then some values else none
   | _ => none

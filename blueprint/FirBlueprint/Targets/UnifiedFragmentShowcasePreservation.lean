@@ -44,7 +44,7 @@ end
 
 private abbrev wasm := artifact.1.wasmModule
 private abbrev hosts := linked.1
-private abbrev start := initialStore sym wasm natProvider
+private abbrev start := initialStore sym wasm unifiedProvider
 
 open private factorialDecl showcaseDecl someInfo from FirBlueprint.Targets.UnifiedFragmentAcceptance
 open private factorialDerivation mixedEnv from FirBlueprint.Targets.UnifiedFragmentPreservation
@@ -66,7 +66,7 @@ theorem factorialUnifiedPreservation {symbolic target resolved}
     (adapted : FirTalos.adapt symbolic = .ok target) (resolvedEq : resolveHosts symbolic = .ok resolved)
     (n : Nat) {runtime : RuntimeState} {input : Value} {st : Wasm.Store Host}
     {witness : RefinementWitness} {w : Word32}
-    (state : ExecutionState natProvider runtime st witness (factorialAllocationBytes n))
+    (state : ExecutionState unifiedProvider runtime st witness (factorialAllocationBytes n))
     (repr : ValueRel witness .tobject (.word32 w) input) (arg : NatArgument runtime input n) :
     ∃ final value, UnifiedExecutionBudget showcaseProgram [] runtime [(⟨`n⟩, input)]
         (codeOf factorialDecl) final (.returned value) (factorialAllocationBytes n) ∧
@@ -80,7 +80,7 @@ theorem factorialUnifiedPreservation {symbolic target resolved}
     state.related state.objects state.tables state.budget rfl rfl rfl (by cbv) (.cons (.word32 repr) .nil) (by cbv) run
 
 private theorem initialState {bytes} (fits : start.host.runtime.heap.AddressSpaceBudget bytes) :
-    ExecutionState natProvider {} start (initialWitness #[] #[]) bytes :=
+    ExecutionState unifiedProvider {} start (initialWitness #[] #[]) bytes :=
   ⟨ConcreteRuntimeRel.moduleInitial #[] #[] [], by simp [FirBlueprint.Targets.CoreFragment.AllObjectFields],
     rfl, rfl, ⟨rfl, rfl⟩, fits⟩
 
@@ -225,7 +225,7 @@ private theorem bytePhysical {w : Word32} {b : UInt8} {witness : RefinementWitne
 
 private theorem multiplyImmediate {st final : Wasm.Store Host} {a b : Word32}
     {out : Wasm.Value} {l r : Nat} (fits : l * r ≤ maxImmediatePayload)
-    (installed : st.host.externals = natProvider)
+    (installed : st.host.externals = unifiedProvider)
     (left : FirBlueprint.Targets.decodeNaturalLane st.host.runtime.heap (.word32 a) = .ok l)
     (right : FirBlueprint.Targets.decodeNaturalLane st.host.runtime.heap (.word32 b) = .ok r)
     (ran : (externalFn mulOp .tobject).invoke st [physical a, physical b] = .Return [out] final) :
@@ -242,7 +242,7 @@ private theorem multiplyImmediate {st final : Wasm.Store Host} {a b : Word32}
   have allocated : allocateNatural st.host.runtime.heap (l * r) =
       .ok (st.host.runtime.heap, Word32.encodeImmediate (l * r) fits) := by
     simp only [allocateNatural, tagged, ↓reduceIte, encodeTagged, UInt64.toNat_ofNat_of_lt' bounded, fits, dite_true]
-  have called : natProvider.call req st.host.runtime =
+  have called : unifiedProvider.call req st.host.runtime =
       .ok (concreteNaturalExternalResponse st.host.runtime st.host.runtime.heap
         (Word32.encodeImmediate (l * r) fits)) := by
     change (do
@@ -258,11 +258,11 @@ private theorem multiplyImmediate {st final : Wasm.Store Host} {a b : Word32}
 
 private theorem factorialRun (n : Nat) {runtime : RuntimeState} {input : Value}
     {st : Wasm.Store Host} {witness : RefinementWitness} {w : Word32} {reserve : Nat}
-    (state : ExecutionState natProvider runtime st witness (factorialAllocationBytes n + reserve))
+    (state : ExecutionState unifiedProvider runtime st witness (factorialAllocationBytes n + reserve))
     (repr : ValueRel witness .tobject (.word32 w) input) (arg : NatArgument runtime input n) :
     let result := factorialResult n runtime input
     ∃ final word next, witness.Extends next ∧
-      ExecutionState natProvider result.1 final next reserve ∧
+      ExecutionState unifiedProvider result.1 final next reserve ∧
       ValueRel next .tobject (.word32 word) result.2 ∧
       Call 13 st [physical w] final (physical word) ∧ (∀ fits : n.factorial ≤ maxImmediatePayload, physical word = physical (Word32.encodeImmediate n.factorial fits)) := by
   induction n generalizing st witness w runtime input reserve with
@@ -293,8 +293,8 @@ private theorem factorialRun (n : Nat) {runtime : RuntimeState} {input : Value}
       .tobject (.tagged (.immediate 1 (by decide)))
     have current : NatArgument compared input (n+1) :=
       FirBlueprint.Targets.NatFragment.NatArgument.transportHeap arg rfl
-    change ExecutionState natProvider compared afterTest testW (factorialAllocationBytes (n+1) + reserve) at testState
-    have subState : ExecutionState natProvider compared afterTest testW
+    change ExecutionState unifiedProvider compared afterTest testW (factorialAllocationBytes (n+1) + reserve) at testState
+    have subState : ExecutionState unifiedProvider compared afterTest testW
         (naturalAllocationBytes n + (factorialAllocationBytes n + (naturalAllocationBytes (n+1).factorial + reserve))) := by
       simpa only [factorialAllocationBytes, Nat.add_assoc] using testState
     obtain ⟨before, predWord, subW, subGrowth, subtracted, predState, predRel⟩ := naturalExternalHostStep
@@ -302,7 +302,7 @@ private theorem factorialRun (n : Nat) {runtime : RuntimeState} {input : Value}
       subState (repr.witnessExtension testGrowth) one current (.tagged 1)
     have predArg : NatArgument beforeCall pred n := FirBlueprint.Targets.NatFragment.NatArgument.transportHeap
       (literalNatArgument compared n) rfl
-    change ExecutionState natProvider beforeCall before subW
+    change ExecutionState unifiedProvider beforeCall before subW
       (factorialAllocationBytes n + (naturalAllocationBytes (n+1).factorial + reserve)) at predState
     obtain ⟨middleStore, rwrd, recW, recGrowth, middleState, recRel, recursive, _⟩ :=
       ih (runtime := beforeCall) (input := pred) (reserve := naturalAllocationBytes (n+1).factorial + reserve)
@@ -337,7 +337,7 @@ theorem factorialUnified_5 :
       validateModule symbolic = .ok () ∧ FirTalos.adapt symbolic = .ok target ∧
       resolveHosts symbolic = .ok resolved ∧
       ConcreteExportTerminatesWith resolved.env target.wasmModule factorialName.toString
-        (initialStore symbolic target.wasmModule natProvider) [.i32 11]
+        (initialStore symbolic target.wasmModule unifiedProvider) [.i32 11]
         (fun final results => final.host.failure? = none ∧ results = [.i32 241]) := by
   obtain ⟨symbolic, target, resolved, lowered, valid, adapted, linked⟩ := showcaseCompilerAcceptance
   obtain ⟨rfl, rfl, rfl⟩ := compilerRows lowered adapted linked
@@ -363,7 +363,7 @@ theorem crossFeatureShowcaseUnifiedPreservation (x : UInt64) {symbolic target re
     ∃ final, UnifiedExecutionBudget showcaseProgram [] {} (mixedEnv x) (codeOf showcaseDecl) final
         (.returned (.scalar (.uint64 x))) (boxScalarAllocationBytes + constructorAllocationBytes someInfo) ∧
       ConcreteExportTerminatesWith resolved.env target.wasmModule showcaseName.toString
-      (initialStore symbolic target.wasmModule natProvider) [.i32 11, .i64 x]
+      (initialStore symbolic target.wasmModule unifiedProvider) [.i32 11, .i64 x]
       (fun store results => RefinedReturnPost final (.scalar (.uint64 x)) .uint64 [] store results ∧
         results = [.i64 x]) := by
   obtain ⟨rfl, rfl, rfl⟩ := compilerRows lowered adapted resolvedEq
@@ -390,7 +390,7 @@ theorem crossFeatureShowcaseUnified_word :
       validateModule symbolic = .ok () ∧ FirTalos.adapt symbolic = .ok target ∧
       resolveHosts symbolic = .ok resolved ∧
       ConcreteExportTerminatesWith resolved.env target.wasmModule showcaseName.toString
-        (initialStore symbolic target.wasmModule natProvider) [.i32 11, .i64 0xfedcba9876543210]
+        (initialStore symbolic target.wasmModule unifiedProvider) [.i32 11, .i64 0xfedcba9876543210]
         (fun store results => RefinedReturnPost final (.scalar (.uint64 0xfedcba9876543210)) .uint64 [] store results ∧
           results = [.i64 0xfedcba9876543210]) := by
   obtain ⟨_, _, _, lowered, valid, adapted, linked⟩ := showcaseCompilerAcceptance

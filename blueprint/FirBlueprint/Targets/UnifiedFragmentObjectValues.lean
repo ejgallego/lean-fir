@@ -31,7 +31,7 @@ theorem ValueRun.projection {ctx scope declared kind decl raw symbolic fn labels
     (compiled : compileLetValue ctx decl = .ok raw) (adapted : instructions symbolic fn labels raw = .ok code)
     (layout : LocalLayoutAligned ctx fn) (align : ConcreteStructuredValidationLocalsAgree ctx scope)
     (calls : ConcreteRuntimeCallsAligned symbolic wasm hosts) (valid : hosts.env.Satisfies wasm.wasmModule hosts.spec)
-    (state : ExecutionState natProvider runtime st w reserve) (frame : LocalFrame fn w env ls)
+    (state : ExecutionState unifiedProvider runtime st w reserve) (frame : LocalFrame fn w env ls)
     (found : lookup env id = some object) (projected : getObjectField runtime object index = .ok value) :
     ValueRun wasm.wasmModule hosts code st ls w runtime kind value reserve := by
   have h : declared = .tobject := by simpa [source, checkLet] using admitted
@@ -75,7 +75,7 @@ theorem ValueRun.unbox {ctx scope declared kind decl raw symbolic fn labels code
     (compiled : compileLetValue ctx decl = .ok raw) (adapted : instructions symbolic fn labels raw = .ok code)
     (layout : LocalLayoutAligned ctx fn) (align : ConcreteStructuredValidationLocalsAgree ctx scope)
     (calls : ConcreteRuntimeCallsAligned symbolic wasm hosts) (valid : hosts.env.Satisfies wasm.wasmModule hosts.spec)
-    (state : ExecutionState natProvider runtime st w reserve) (frame : LocalFrame fn w env ls)
+    (state : ExecutionState unifiedProvider runtime st w reserve) (frame : LocalFrame fn w env ls)
     (found : lookup env id = some object) (unboxed : Fir.LeanIR.Impure.unbox runtime decl.type object = .ok value)
     (compatible : ∀ b : BoxedScalarKind, decl.type = b.semanticType → SourceUnboxKindCompatible runtime b object) :
     ValueRun wasm.wasmModule hosts code st ls w runtime kind value reserve := by
@@ -139,7 +139,7 @@ theorem ValueRun.box {ctx scope declared kind decl raw symbolic fn labels code w
     (compiled : compileLetValue ctx decl = .ok raw) (adapted : instructions symbolic fn labels raw = .ok code)
     (layout : LocalLayoutAligned ctx fn) (align : ConcreteStructuredValidationLocalsAgree ctx scope)
     (calls : ConcreteRuntimeCallsAligned symbolic wasm hosts) (valid : hosts.env.Satisfies wasm.wasmModule hosts.spec)
-    (state : ExecutionState natProvider runtime st w (FirBlueprint.Targets.ScalarFragment.scalarBoxAllocationBytes value + reserve))
+    (state : ExecutionState unifiedProvider runtime st w (FirBlueprint.Targets.ScalarFragment.scalarBoxAllocationBytes value + reserve))
     (frame : LocalFrame fn w env ls) (found : lookup env id = some operand)
     (boxed : Fir.LeanIR.Impure.box runtime ty operand = .ok (middle, value)) :
     ValueRun wasm.wasmModule hosts code st ls w middle kind value reserve := by

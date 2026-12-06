@@ -38,8 +38,8 @@ private def target : FirTalos.AdaptedModule := { wasmModule := wasm, sourceMap :
 
 private def hosts : ResolvedHosts := ⟨[]⟩
 
-private def start : Wasm.Store Host := { initialStore symbolic wasm natProvider with
-  host := { initialHost symbolic natProvider with failure? := some (.arityMismatch 1 0)} }
+private def start : Wasm.Store Host := { initialStore symbolic wasm unifiedProvider with
+  host := { initialHost symbolic unifiedProvider with failure? := some (.arityMismatch 1 0)} }
 
 set_option maxHeartbeats 1000000
 private theorem admitted : UnifiedProgram program entry := by
@@ -61,7 +61,7 @@ private theorem entryBound :
   ⟨rfl, rfl, rfl, rfl⟩
 
 private theorem prerequisites :
-    start.host.externals = natProvider ∧
+    start.host.externals = unifiedProvider ∧
     ConcreteRuntimeRel start.host.runtime (initialWitness #[] #[]) {} ∧
     FirBlueprint.Targets.CoreFragment.AllObjectFields {} ∧
     ClosureTablesAgree start (initialWitness #[] #[]) ∧
@@ -106,7 +106,7 @@ theorem identityCounterexample :
       program.findDecl? entry = some decl ∧ decl.value = .code body ∧
       effectiveDeclarationResultKind? decl = some .uint64 ∧
       bindParams decl.params #[.scalar (.uint64 7)] = .ok env ∧
-      start.host.externals = natProvider ∧
+      start.host.externals = unifiedProvider ∧
       ConcreteRuntimeRel start.host.runtime (initialWitness #[] #[]) {} ∧
       FirBlueprint.Targets.CoreFragment.AllObjectFields {} ∧
       ClosureTablesAgree start (initialWitness #[] #[]) ∧

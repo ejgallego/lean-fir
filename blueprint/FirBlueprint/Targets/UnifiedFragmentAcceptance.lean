@@ -88,28 +88,21 @@ theorem unifiedExternalImports {program : ImpureProgram} {entryName : Name}
         exact ⟨imps, by simpa [List.filterMapM_cons, emitExternal, val, Bind.bind, Except.bind,
           pure, Except.pure] using lowered, resolved⟩
       | extern =>
-        obtain ⟨op, imp, _, emitted, key, signature⟩ := unifiedExternalImport source member val
+        obtain ⟨op, imp, _, emitted, key, signature, types, _, _⟩ :=
+          unifiedExternalImport source member val
         have metadata := (externalImport_metadata emitted).2.1
-        have checked := source.declarations d member
-        rw [checkUnifiedDecl, Bool.and_eq_true] at checked
-        have judge := checked.2
-        cases h : unifiedAbi? d.type with
-        | none => simp [h] at judge
-        | some kind =>
-          simp only [h, Option.any_some, val, Bool.and_eq_true, beq_iff_eq] at judge
-          have arity := congrArg Array.size judge.2
-          simp only [Array.size_map, List.size_toArray, List.length_cons, List.length_nil] at arity
-          refine ⟨imp :: imps, ?_, ?_⟩
-          · simp [List.filterMapM_cons, emitExternal, val, emitted, lowered, Bind.bind,
-              Except.bind, pure, Except.pure]
-          · intro offset
-            obtain ⟨hosts, tail⟩ := resolved (offset + 1)
-            let operation : FirTalos.ExternalOperation := {
-              name := d.name, paramTypes := d.params.map (·.type), resultType := d.type,
-              signature := ⟨#[.tobject, .tobject], #[op.resultKind]⟩ }
-            refine ⟨⟨.external d.name, externalFn operation op.resultKind⟩ :: hosts, ?_⟩
-            simp [operation, resolveImports, key, metadata, signature, arity, tail, Bind.bind, Except.bind,
-              pure, Except.pure]
+        have arity := (congrArg Array.size types).trans (UnifiedExternal.paramTypes_size op)
+        refine ⟨imp :: imps, ?_, ?_⟩
+        · simp [List.filterMapM_cons, emitExternal, val, emitted, lowered, Bind.bind,
+            Except.bind, pure, Except.pure]
+        · intro offset
+          obtain ⟨hosts, tail⟩ := resolved (offset + 1)
+          let operation : FirTalos.ExternalOperation := {
+            name := d.name, paramTypes := d.params.map (·.type), resultType := d.type,
+            signature := op.signature }
+          refine ⟨⟨.external d.name, externalFn operation op.resultKind⟩ :: hosts, ?_⟩
+          simp [operation, resolveImports, key, metadata, signature, UnifiedExternal.signature,
+            arity, tail, Bind.bind, Except.bind, pure, Except.pure]
   obtain ⟨imps, lowered, resolved⟩ := visit program.decls.toList (fun _ h => h)
   refine ⟨imps.toArray, ?_, by simpa using resolved⟩
   rw [← Array.toArray_toList (xs := program.decls), List.filterMapM_toArray, lowered]
@@ -124,9 +117,19 @@ private def natExternalName : NatOperation → Name
   | .add => ``Nat.add | .sub => ``Nat.sub | .mul => ``Nat.mul
   | .eq => ``Nat.decEq | .lt => ``Nat.decLt | .le => ``Nat.decLe
 
-private def natExternalItem : NatOperation → String
-  | .add => "Nat.add" | .sub => "Nat.sub" | .mul => "Nat.mul"
-  | .eq => "Nat.decEq" | .lt => "Nat.decLt" | .le => "Nat.decLe"
+private def arrayExternalName : ArrayOperation → Name
+  | .emptyWithCapacity => ``Array.emptyWithCapacity | .push => ``Array.push
+  | .size => ``Array.size | .get!Internal => ``Array.get!Internal
+
+private def externalName : UnifiedExternal → Name
+  | .nat op => natExternalName op
+  | .array op => arrayExternalName op
+
+private def externalItem : UnifiedExternal → String
+  | .nat .add => "Nat.add" | .nat .sub => "Nat.sub" | .nat .mul => "Nat.mul"
+  | .nat .eq => "Nat.decEq" | .nat .lt => "Nat.decLt" | .nat .le => "Nat.decLe"
+  | .array .emptyWithCapacity => "Array.emptyWithCapacity" | .array .push => "Array.push"
+  | .array .size => "Array.size" | .array .get!Internal => "Array.get!Internal"
 
 private theorem sameBoolRec (b : Bool) : Bool.rec (motive := fun _ => Bool) true true b = true := by
   cases b <;> rfl
@@ -136,8 +139,8 @@ private theorem namePrinted {n : Name} {s : String}
   unfold Name.toString Name.toStringWithToken
   exact render _
 
-private theorem natExternalPrinted (op : NatOperation) : (natExternalName op).toString = natExternalItem op := by
-  cases op
+private theorem externalPrinted (op : UnifiedExternal) : (externalName op).toString = externalItem op := by
+  rcases op with op | op <;> cases op
   all_goals
     apply namePrinted
     intro escape
@@ -145,8 +148,8 @@ private theorem natExternalPrinted (op : NatOperation) : (natExternalName op).to
     simp only [sameBoolRec, ↓reduceIte]
     rfl
 
-private theorem recognizedNatName {n : Name} {op : NatOperation}
-    (found : NatOperation.ofName n = some op) : n = natExternalName op := by
+private theorem recognizedName {n : Name} {op : UnifiedExternal}
+    (found : UnifiedExternal.ofName n = some op) : n = externalName op := by
   by_cases a : n = ``Nat.add
   · subst n; cases found; rfl
   by_cases s : n = ``Nat.sub
@@ -159,15 +162,23 @@ private theorem recognizedNatName {n : Name} {op : NatOperation}
   · subst n; cases found; rfl
   by_cases le : n = ``Nat.decLe
   · subst n; cases found; rfl
-  simp [NatOperation.ofName, a, s, m, e, l, le] at found
+  by_cases empty : n = ``Array.emptyWithCapacity
+  · subst n; cases found; rfl
+  by_cases push : n = ``Array.push
+  · subst n; cases found; rfl
+  by_cases size : n = ``Array.size
+  · subst n; cases found; rfl
+  by_cases get : n = ``Array.get!Internal
+  · subst n; cases found; rfl
+  simp [UnifiedExternal.ofName, NatOperation.ofName, ArrayOperation.ofName,
+    a, s, m, e, l, le, empty, push, size, get] at found
 
-/-- Distinct admitted natural imports have distinct printed item names, including
-when several binary natural operations share one module. -/
+/-- Distinct admitted external declarations have distinct printed item names. -/
 theorem unifiedExternalNamesUnique {program : ImpureProgram} {entryName : Name}
     (source : UnifiedProgram program entryName) :
     ((program.decls.toList.filter (fun d => !isCodeDecl d)).map (·.name.toString)).Nodup := by
   let exts := program.decls.toList.filter (fun d => !isCodeDecl d)
-  have known (d : LCNF.Decl .impure) (h : d ∈ exts) : ∃ op, NatOperation.ofName d.name = some op := by
+  have known (d : LCNF.Decl .impure) (h : d ∈ exts) : ∃ op, UnifiedExternal.ofName d.name = some op := by
     obtain ⟨member, ext⟩ := List.mem_filter.mp h
     cases v : d.value with
     | code => simp [isCodeDecl, v] at ext
@@ -181,12 +192,13 @@ theorem unifiedExternalNamesUnique {program : ImpureProgram} {entryName : Name}
   intro a b ha hb different same
   obtain ⟨oa, fa⟩ := known a ha
   obtain ⟨ob, fb⟩ := known b hb
-  have na := recognizedNatName fa
-  have nb := recognizedNatName fb
+  have na := recognizedName fa
+  have nb := recognizedName fb
   change a.name.toString = b.name.toString at same
-  rw [na, nb, natExternalPrinted, natExternalPrinted] at same
+  rw [na, nb, externalPrinted, externalPrinted] at same
   have equal : oa = ob := by
-    cases oa <;> cases ob <;> first | rfl | exact False.elim ((by decide : ¬ _) same)
+    rcases oa with oa | oa <;> rcases ob with ob | ob <;>
+      cases oa <;> cases ob <;> first | rfl | exact False.elim ((by decide : ¬ _) same)
   exact different (na.trans (equal ▸ nb.symm))
 
 end

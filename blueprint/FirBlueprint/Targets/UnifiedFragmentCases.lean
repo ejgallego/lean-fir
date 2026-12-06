@@ -50,7 +50,7 @@ theorem BodyRun.caseOf {program ctx scope joins result cases env source store lo
     (layout : LocalLayoutAligned ctx fn)
     (calls : ConcreteRuntimeCallsAligned symbolic target hosts) (satisfied : hosts.env.Satisfies target.wasmModule hosts.spec)
     (adapted : CodeAdapted ctx symbolic fn labels (.cases cases) body)
-    (state : ExecutionState natProvider source store witness bytes) (frame : LocalFrame fn witness env locals)
+    (state : ExecutionState unifiedProvider source store witness bytes) (frame : LocalFrame fn witness env locals)
     (selected : SourceCaseResult source env cases arm) (suffix : Wasm.Program)
     (onArm : ∀ {alt : LCNF.Alt .impure} {labs code}, alt ∈ cases.alts.toList → alt.getCode = arm →
       CodeAdapted ctx symbolic fn labs arm code → ∀ endCode,

@@ -1,6 +1,5 @@
 import FirBlueprint.Targets.UnifiedFragmentShapeAcceptance
 import FirBlueprint.Targets.UnifiedFragmentSymbolicAcceptance
-import FirBlueprint.Targets.UnifiedFragmentExternalValues
 import FirBlueprint.Targets.ScalarFragmentUniversalLowering
 
 open Lean Lean.Compiler Fir.Wasm FirTalos.Concrete
@@ -20,7 +19,6 @@ open private FirTalos.Concrete.arrayFind?_eq_some_of_findIdx?_eq_some FirTalos.C
 namespace FirBlueprint.Targets.UnifiedFragment
 
 open private externalRows from FirBlueprint.Targets.UnifiedFragmentShapeAcceptance
-open private externalKinds from FirBlueprint.Targets.UnifiedFragmentExternalValues
 open private liveStack LabelsFit from FirBlueprint.Targets.UnifiedFragmentSymbolicAcceptance
 
 private theorem corresponding {α β} {R : α → β → Prop} {xs ys} (rows : List.Forall₂ R xs ys)
@@ -76,7 +74,7 @@ theorem UnifiedModule.namedSignature {program entry symbolic} (source : UnifiedP
       change symbolic.imports.find? (·.declaration? == some name) = none at absent
       simp [Module.callSignature?, absent, bound, Function.signature, sigParams, sigResults]
     | extern data =>
-      obtain ⟨op, imp, natOp, emit, key, sig⟩ := unifiedExternalImport source mem val
+      obtain ⟨op, imp, _, emit, key, sig, _, a, b⟩ := unifiedExternalImport source mem val
       obtain ⟨exts, emitted, shape⟩ := mod.shape
       obtain ⟨e, inExts, eq⟩ := corresponding (externalRows source emitted)
         (List.mem_filter.mpr ⟨mem, by simp [isCodeDecl, val]⟩)
@@ -97,21 +95,9 @@ theorem UnifiedModule.namedSignature {program entry symbolic} (source : UnifiedP
           source.namesUnique lower found ⟨data, val⟩ index
         obtain rfl := Except.ok.inj (row.symm.trans emit)
         have bound := FirTalos.Concrete.arrayFind?_eq_some_of_findIdx?_eq_some hi atIndex
-        have checked := source.declarations d mem
-        rw [checkUnifiedDecl, Bool.and_eq_true] at checked
-        have judge := checked.2
-        cases ann : unifiedAbi? d.type with
-        | none => simp [ann] at judge
-        | some kind =>
-          simp only [ann, Option.any_some, val, Bool.and_eq_true, beq_iff_eq] at judge
-          have size := congrArg Array.size judge.2
-          let operation : FirTalos.ExternalOperation := ⟨d.name, d.params.map (·.type), d.type, imp.signature⟩
-          have matched : ExternalOperationMatchesDeclaration operation d :=
-            ⟨rfl, rfl, rfl, by simpa [operation, sig] using size, (externalImport_metadata emit).2.2⟩
-          obtain ⟨a, b, _⟩ := externalKinds source mem val natOp matched
-          obtain rfl := Option.some.inj (a.symm.trans ps)
-          obtain rfl := Option.some.inj (b.symm.trans rs)
-          simp [Module.callSignature?, bound, sig]
+        obtain rfl := Option.some.inj (a.symm.trans ps)
+        obtain rfl := Option.some.inj (b.symm.trans rs)
+        simp [Module.callSignature?, bound, sig, UnifiedExternal.signature]
 
 theorem UnifiedModule.runtimeRow {program symbolic} (mod : UnifiedModule program symbolic)
     {fn op} (member : fn ∈ symbolic.functions) (used : op ∈ fn.body.flatMap runtimeCalls) :

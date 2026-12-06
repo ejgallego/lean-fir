@@ -11,7 +11,7 @@ allocation reserve to the code following the assignment. -/
 def ValueRun (wasm : Wasm.Module) (hosts : FirTalos.Concrete.ResolvedHosts) (code : Wasm.Program)
     (store : Wasm.Store Host) (locals : Wasm.Locals) (w : RefinementWitness) (middle : RuntimeState)
     (kind : AbiKind) (value : Value) (reserve : Nat) : Prop :=
-  ∃ after next physical, w.Extends next ∧ ExecutionState natProvider middle after next reserve ∧
+  ∃ after next physical, w.Extends next ∧ ExecutionState unifiedProvider middle after next reserve ∧
     PhysicalValueRel next kind physical value ∧ ∀ rest Q,
     Wasm.wp wasm rest Q after {locals with values := [physical]} hosts.env →
     Wasm.wp wasm (code ++ rest) Q store locals hosts.env
@@ -27,7 +27,7 @@ theorem BodyRun.bindValue {wasm hosts ctx program fn labels symbolic scope joins
       ValueRun wasm hosts code st ls w middle kind value pending)
     (body : ∀ {kind code after next updated},
       PreparedBody program ctx (insertLocal scope decl.fvarId kind) joins result tail →
-      CodeAdapted ctx symbolic fn labels tail code → ExecutionState natProvider middle after next pending →
+      CodeAdapted ctx symbolic fn labels tail code → ExecutionState unifiedProvider middle after next pending →
       LocalFrame fn next (bind env decl.fvarId value) updated →
       BodyRun wasm hosts fn labels result (code ++ suffix) after updated next final outcome reserve) :
     BodyRun wasm hosts fn labels result (tape ++ suffix) st ls w final outcome reserve := by
@@ -51,7 +51,7 @@ theorem ValueRun.host {wasm hosts code st ls w middle kind value reserve args af
     (contract : hosts.spec.contracts[idx]? = some (fun s a r => r = step s a))
     (params : imp.params.length = args.length) (results : imp.results.length = 1)
     (called : step st args = .Return [physical] after)
-    (extension : w.Extends next) (state : ExecutionState natProvider middle after next reserve)
+    (extension : w.Extends next) (state : ExecutionState unifiedProvider middle after next reserve)
     (repr : PhysicalValueRel next kind physical value) :
     ValueRun wasm hosts (code ++ [.call idx]) st ls w middle kind value reserve := by
   refine ⟨after, next, physical, extension, state, repr, ?_⟩
@@ -80,7 +80,7 @@ theorem ValueRun.literal {ctx scope declared kind decl lit raw symbolic fn label
     (selected : supportedLetDeclKind? ctx.program scope decl = some kind)
     (compiled : compileLetValue ctx decl = .ok raw) (adapted : instructions symbolic fn labels raw = .ok code)
     (calls : ConcreteRuntimeCallsAligned symbolic wasm hosts) (valid : hosts.env.Satisfies wasm.wasmModule hosts.spec)
-    (state : ExecutionState natProvider runtime st w (directLetAllocationCost decl + reserve)) (empty : ls.values = []) :
+    (state : ExecutionState unifiedProvider runtime st w (directLetAllocationCost decl + reserve)) (empty : ls.values = []) :
     ValueRun wasm.wasmModule hosts code st ls w (literal runtime lit).1 kind (literal runtime lit).2 reserve := by
   have abi := abiOfUnified annotation
   have rawKind : letValueKind decl = .ok declared := by

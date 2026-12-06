@@ -12,7 +12,7 @@ Wasm export. The argument list is in the target operand stack's order. -/
 theorem unifiedEndToEndPreservation {program entry decl body env final value totalBytes
     runtime w start inputValues paramKinds resultKind} {physicalArgs : List Wasm.Value}
     (source : UnifiedProgram program entry)
-    (clear : start.host.failure? = none) (installed : start.host.externals = natProvider)
+    (clear : start.host.failure? = none) (installed : start.host.externals = unifiedProvider)
     (related : ConcreteRuntimeRel start.host.runtime w runtime)
     (objects : FirBlueprint.Targets.CoreFragment.AllObjectFields runtime) (tables : ClosureTablesAgree start w)
     (budget : start.host.runtime.heap.AddressSpaceBudget totalBytes)

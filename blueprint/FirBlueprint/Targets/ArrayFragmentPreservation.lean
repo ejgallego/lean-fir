@@ -1379,7 +1379,7 @@ private theorem arrayExternalImport (source : ArrayProgram program entry) (profi
     rfl
   · simp [FirTalos.importDecl]
 
-private theorem ArrayExternalBudget.fields {runtime : RuntimeState} {name : Name}
+theorem ArrayExternalBudget.fields {runtime : RuntimeState} {name : Name}
     {args : Array Value} {response : ExternalResponse} {cost : Nat}
     (step : ArrayExternalBudget runtime name args response cost) (objects : AllObjectFields runtime)
     (types : Array Expr) (type : Expr) :
@@ -1399,21 +1399,22 @@ private theorem ArrayExternalBudget.fields {runtime : RuntimeState} {name : Name
     have preserved := retainPreservesFields objects retained
     exact preserved
 
-private theorem typedRequest {name : Name} {decl : LCNF.Decl .impure}
-    {args : Array Value} {kinds : List AbiKind} {lanes : List LaneValue} {witness : RefinementWitness}
+private theorem TypedArguments.request {args : Array Value} {kinds : List AbiKind}
+    {lanes : List LaneValue} {witness : RefinementWitness}
     (typed : TypedArguments witness kinds lanes args.toList)
-    (kindEq : (arrayImport decl).signature.params = kinds.toArray) :
+    (operation : ExternalOperation) (resultKind : AbiKind)
+    (arity : operation.paramTypes.size = operation.signature.params.size)
+    (kindEq : operation.signature.params = kinds.toArray) :
     ConcreteExternalRequestRel witness
-      (concreteExternalRequest (arrayOperation name decl) .tobject lanes.toArray)
-      ((arrayOperation name decl).request args) := by
+      (concreteExternalRequest operation resultKind lanes.toArray)
+      (operation.request args) := by
   have length := typed.lengths
-  refine ⟨rfl, rfl, rfl, by simp [concreteExternalRequest, arrayOperation, arrayImport],
-    ?_, ?_, ?_⟩
-  · change (arrayImport decl).signature.params.size = args.size
+  refine ⟨rfl, rfl, rfl, arity, ?_, ?_, ?_⟩
+  · change operation.signature.params.size = args.size
     simpa [kindEq] using length.1
   · simpa [concreteExternalRequest, ExternalOperation.request] using length.2
   · intro i kind lane value atKind atLane atValue
-    change (arrayImport decl).signature.params[i]? = some kind at atKind
+    change operation.signature.params[i]? = some kind at atKind
     rw [kindEq] at atKind
     exact typed.get (by simpa using atKind) (by simpa [concreteExternalRequest] using atLane)
       (by simpa [ExternalOperation.request] using atValue)
@@ -1445,7 +1446,7 @@ private theorem arrayProviderStep {runtime : RuntimeState} {name : Name} {decl :
     simpa only [op, arrayOperation, kindEq, List.toList_toArray] using typed.decode 0
   obtain ⟨invoked, _, related, _⟩ := externalStep_of_refines op .tobject initial
     (lanes.map physicalOfLane) lanes args witness runtime validationExternals nextWitness rsp response
-    decoded state.related (typedRequest typed kindEq) installed semantic post
+    decoded state.related (typed.request op .tobject (by simp [op, arrayOperation, arrayImport]) kindEq) installed semantic post
   let after := replaceRuntime initial (initial.host.runtime.applyExternalResponse
     (concreteExternalRequest op .tobject lanes.toArray) rsp)
   refine ⟨after, word, nextWitness, post.witnessExtension, ⟨related, ?_, ?_, ?_, rest⟩, ?_, ?_⟩

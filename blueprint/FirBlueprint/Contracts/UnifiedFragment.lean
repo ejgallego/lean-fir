@@ -40,6 +40,45 @@ def NatOperation.resultKind : NatOperation → AbiKind
   | .add | .sub | .mul => .tobject
   | .eq | .lt | .le => .uint8
 
+inductive ArrayOperation where
+  | emptyWithCapacity | push | size | get!Internal
+  deriving DecidableEq, Repr
+
+def ArrayOperation.ofName (name : Name) : Option ArrayOperation :=
+  if name == ``Array.emptyWithCapacity then some .emptyWithCapacity
+  else if name == ``Array.push then some .push
+  else if name == ``Array.size then some .size
+  else if name == ``Array.get!Internal then some .get!Internal
+  else none
+
+def ArrayOperation.objectArity : ArrayOperation → Nat
+  | .emptyWithCapacity | .size => 1
+  | .push => 2
+  | .get!Internal => 3
+
+inductive UnifiedExternal where
+  | nat (op : NatOperation)
+  | array (op : ArrayOperation)
+  deriving DecidableEq
+
+def UnifiedExternal.ofName (name : Name) : Option UnifiedExternal :=
+  (NatOperation.ofName name).map .nat <|> (ArrayOperation.ofName name).map .array
+
+def UnifiedExternal.paramTypes : UnifiedExternal → Array Expr
+  | .nat _ => #[LCNF.ImpureType.tobject, LCNF.ImpureType.tobject]
+  | .array op => #[LCNF.ImpureType.erased] ++ Array.replicate op.objectArity LCNF.ImpureType.tobject
+
+def UnifiedExternal.params : UnifiedExternal → Array AbiKind
+  | .nat _ => #[.tobject, .tobject]
+  | .array op => #[.erased] ++ Array.replicate op.objectArity .tobject
+
+def UnifiedExternal.resultKind : UnifiedExternal → AbiKind
+  | .nat op => op.resultKind
+  | .array _ => .tobject
+
+def UnifiedExternal.signature (op : UnifiedExternal) : Signature :=
+  ⟨op.params, #[op.resultKind]⟩
+
 private def operandKind? (locals : LocalKinds) : LCNF.Arg .impure → Option AbiKind
   | .fvar id => findLocalKind? locals id
   | .erased => none
@@ -52,6 +91,24 @@ private def checkOperands (locals : LocalKinds) (kinds : Array AbiKind)
   args.size == kinds.size &&
     (args.zip kinds).all fun (arg, kind) =>
       (operandKind? locals arg).any (·.refines kind)
+
+private def checkCallOperands (locals : LocalKinds) (kinds : Array AbiKind)
+    (args : Array (LCNF.Arg .impure)) : Bool :=
+  args.size == kinds.size &&
+    (args.zip kinds).all fun (arg, kind) =>
+      (supportedArgKind? locals arg).any (·.refines kind)
+
+/-- Array imports carry the erased type argument in slot zero. Ordinary
+named calls continue to take their operands from locals. -/
+private def checkCallErasure (decl : LCNF.Decl .impure) (args : Array (LCNF.Arg .impure)) : Bool :=
+  match decl.value, ArrayOperation.ofName decl.name with
+  | .extern _, some _ =>
+    match (args[0]? : Option (LCNF.Arg .impure)) with
+    | some .erased => true
+    | _ => false
+  | _, _ => args.all fun
+    | .erased => false
+    | _ => true
 
 def checkLet (program : ImpureProgram) (locals : LocalKinds) (declared : AbiKind) :
     LCNF.LetValue .impure → Bool
@@ -69,7 +126,7 @@ def checkLet (program : ImpureProgram) (locals : LocalKinds) (declared : AbiKind
   | .fap name args =>
       !args.isEmpty && (program.findDecl? name).any fun decl =>
         (declarationParameterKinds? program decl).any fun kinds =>
-          checkOperands locals kinds args
+          checkCallErasure decl args && checkCallOperands locals kinds args
   | _ => false
 
 private theorem caseBodySmaller (cases : LCNF.Cases .impure) (alt : LCNF.Alt .impure)
@@ -127,15 +184,28 @@ decreasing_by
     | exact joinBodySmaller _ _
     | simp_wf <;> omega
 
+/-- The unified external signatures use canonical constants without universe arguments. -/
+private def sameParamType : Expr → Expr → Bool
+  | .const a [], .const b [] => a == b
+  | _, _ => false
+
+private theorem eq_of_sameParamType {a b : Expr} (checked : sameParamType a b = true) : a = b := by
+  unfold sameParamType at checked
+  split at checked
+  · simp_all
+  · cases checked
+
 /-- Declared parameter annotations and effective local ABI kinds are
 checked independently because lowering can refine the latter. -/
 def checkUnifiedDecl (program : ImpureProgram) (decl : LCNF.Decl .impure) : Bool :=
-  decl.params.all (fun param => (unifiedAbi? param.type).isSome) &&
+  (match decl.value with
+    | .extern _ => true
+    | .code _ => decl.params.all (fun param => (unifiedAbi? param.type).isSome)) &&
     (unifiedAbi? decl.type).any fun declared =>
       match decl.value with
       | .extern _ =>
-        (NatOperation.ofName decl.name).map NatOperation.resultKind == some declared &&
-          decl.params.map (unifiedAbi? ∘ (·.type)) == #[some .tobject, some .tobject]
+        (UnifiedExternal.ofName decl.name).any fun op =>
+          op.resultKind == declared && (decl.params.map (·.type)).isEqv op.paramTypes sameParamType
       | .code code =>
         (addSupportedDeclarationParams? program decl).any fun locals =>
           (effectiveDeclarationResultKind? decl).any fun effective =>

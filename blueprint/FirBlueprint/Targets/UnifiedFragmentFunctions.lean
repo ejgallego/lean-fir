@@ -31,7 +31,7 @@ theorem generatedFunctionReturns {program decl ctx source symbolic fn target hos
     (arity : row.targetFunction.numParams = args.length)
     (body : BodyRun target.wasmModule hosts fn [] row.sourceResultKind row.targetFunction.body st
       (row.targetFunction.toLocals args) w final (.returned value) reserve) :
-    ∃ after next physical, w.Extends next ∧ ExecutionState natProvider final after next reserve ∧
+    ∃ after next physical, w.Extends next ∧ ExecutionState unifiedProvider final after next reserve ∧
       PhysicalValueRel next row.sourceResultKind physical value ∧
       Wasm.TerminatesWith hosts.env target.wasmModule row.targetFunctionIndex st args.reverse
         (ExactReturnPost after physical []) := by
@@ -49,7 +49,7 @@ theorem generatedFunctionReturns {program decl ctx source symbolic fn target hos
 theorem ValueRun.internalCall {wasm hosts code st ls w middle kind value reserve args after next physical idx}
     (prepared : ConstructorArgsReady ls code args) (empty : ls.values = [])
     (called : Wasm.TerminatesWith hosts.env wasm idx st args.reverse (ExactReturnPost after physical []))
-    (growth : w.Extends next) (state : ExecutionState natProvider middle after next reserve)
+    (growth : w.Extends next) (state : ExecutionState unifiedProvider middle after next reserve)
     (repr : PhysicalValueRel next kind physical value) :
     ValueRun wasm hosts (code ++ [.call idx]) st ls w middle kind value reserve := by
   refine ⟨after, next, physical, growth, state, repr, ?_⟩

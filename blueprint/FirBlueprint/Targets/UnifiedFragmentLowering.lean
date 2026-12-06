@@ -141,47 +141,71 @@ private theorem abiOfUnified {type : Expr} {kind : AbiKind}
   unfold unifiedAbi? at admitted
   split at admitted <;> cases admitted <;> rfl
 
-/-- Every admitted external lowers to the two-object ABI consumed by
-the natural provider. The source operation selects its result lane. -/
+open private eq_of_sameParamType from FirBlueprint.Contracts.UnifiedFragment
+
+/-- The unified source check determines both the raw metadata and the physical
+signature used by the production declaration and import compilers. -/
 theorem unifiedExternalImport {program : ImpureProgram} {entryName : Name}
     (source : UnifiedProgram program entryName) {decl : LCNF.Decl .impure}
     (member : decl ∈ program.decls.toList) {data : ExternAttrData}
     (external : decl.value = .extern data) :
-    ∃ op imp, NatOperation.ofName decl.name = some op ∧ externalImport decl = .ok imp ∧
-      imp.key = .external decl.name ∧ imp.signature = ⟨#[.tobject, .tobject], #[op.resultKind]⟩ := by
-  have checked := source.declarations decl member
-  rw [checkUnifiedDecl, Bool.and_eq_true] at checked
-  have valid := checked.2
+    ∃ op imp, UnifiedExternal.ofName decl.name = some op ∧ externalImport decl = .ok imp ∧
+      imp.key = .external decl.name ∧ imp.signature = op.signature ∧
+      decl.params.map (·.type) = op.paramTypes ∧
+      declarationParameterKinds? program decl = some op.params ∧
+      effectiveDeclarationResultKind? decl = some op.resultKind := by
+  have check := source.declarations decl member
+  rw [checkUnifiedDecl, Bool.and_eq_true] at check
+  have checked := check.2
   cases result : unifiedAbi? decl.type with
-  | none => simp [result] at valid
+  | none => simp [result] at checked
   | some kind =>
-    simp only [result, Option.any_some, external, Bool.and_eq_true, beq_iff_eq] at valid
-    obtain ⟨operation, parameters⟩ := valid
-    cases named : NatOperation.ofName decl.name with
-    | none => simp [named] at operation
+    simp only [result, Option.any_some, external] at checked
+    cases named : UnifiedExternal.ofName decl.name with
+    | none => simp [named] at checked
     | some op =>
-      have same : op.resultKind = kind := by simpa [named] using operation
+      simp only [named, Option.any_some, Bool.and_eq_true, beq_iff_eq] at checked
+      obtain ⟨rfl, typed⟩ := checked
+      obtain ⟨size, elements⟩ := Array.isEqv_iff_rel.mp typed
+      have types : decl.params.map (·.type) = op.paramTypes :=
+        Array.ext size (fun i hi _ => eq_of_sameParamType (elements i hi))
       have output := abiOfUnified result
-      rw [← same] at output
-      obtain ⟨left, right, pair⟩ : ∃ left right, decl.params = #[left, right] := by
-        have len := congrArg Array.size parameters
-        simp at len
-        have count : decl.params.toList.length = 2 := by simpa using len
-        have pair := congrArg List.toArray (List.eq_getElem_of_length_eq_two _ count)
-        exact ⟨_, _, by simpa using pair⟩
-      rw [pair] at parameters
-      have two : [unifiedAbi? left.type, unifiedAbi? right.type] = [some .tobject, some .tobject] := by
-        simpa [Function.comp_def] using congrArg Array.toList parameters
-      simp only [List.cons.injEq, and_true] at two
+      let classifyType (type : Expr) : Option AbiKind :=
+        match abiKind? type with
+        | .ok k => some (k.getD .erased)
+        | .error _ => none
+      have classify : declarationParamKind? program decl = classifyType ∘ (·.type) := by
+        funext p
+        cases k : abiKind? p.type with
+        | error => simp [declarationParamKind?, classifyType, k]
+        | ok kind =>
+          cases kind <;> simp [declarationParamKind?, classifyType, k, erasedOnlyParameter, external]
+      have parameters : declarationParameterKinds? program decl = some op.params := by
+        rw [declarationParameterKinds?, classify, ← Array.mapM_map, types, Array.mapM_eq_mapM_toList]
+        cases op with
+        | nat => rfl
+        | array op => cases op <;> rfl
+      have sig : (ExternalTypes.mk op.paramTypes decl.type).signature = .ok op.signature := by
+        have results : resultKinds decl.type = .ok #[op.resultKind] := by
+          simp [resultKinds, output, Bind.bind, Except.bind, pure, Except.pure]
+        unfold ExternalTypes.signature
+        simp only [results]
+        cases op with
+        | nat => rfl
+        | array op => cases op <;> rfl
       let imp : Fir.Wasm.Import := {
         key := .external decl.name
         moduleName := "lean.extern"
         itemName := decl.name.toString
-        signature := ⟨#[.tobject, .tobject], #[op.resultKind]⟩
-        externalTypes? := some ⟨#[left.type, right.type], decl.type⟩ }
-      refine ⟨op, imp, rfl, ?_, rfl, rfl⟩
-      simp [externalImport, ExternalTypes.signature, resultKinds, pair,
-        imp, abiOfUnified two.1, abiOfUnified two.2, output, Bind.bind, Except.bind, pure, Except.pure]
+        signature := op.signature
+        externalTypes? := some ⟨op.paramTypes, decl.type⟩ }
+      exact ⟨op, imp, rfl,
+        by simp [externalImport, types, sig, imp, Bind.bind, Except.bind, pure, Except.pure],
+        rfl, rfl, types, parameters, by simp [effectiveDeclarationResultKind?, external, output]⟩
+
+theorem UnifiedExternal.paramTypes_size (op : UnifiedExternal) :
+    op.paramTypes.size = op.signature.params.size := by
+  cases op <;> simp [UnifiedExternal.paramTypes, UnifiedExternal.signature, UnifiedExternal.params]
 
 private theorem joinInsertions {join : LCNF.FunDecl .impure} {scope result : LocalKinds}
     (checked : joinScope? scope join = some result) :
