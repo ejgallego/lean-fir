@@ -9,6 +9,7 @@ import FirBlueprint.Targets.BinaryRoundTripUnconditional
 import FirBlueprint.Targets.NatFragmentWasmBytes
 import FirBlueprint.Targets.ResidentArithZeroImport
 import FirBlueprint.Targets.ResidentHeapObjectWasmBytes
+import FirBlueprint.Targets.ResidentBignumNatAddWasmBytes
 
 open Verso.Genre Verso.Genre.Manual Informal
 
@@ -222,28 +223,37 @@ heap frontier from `1024` to `1104` with exact readback of both allocated heap
 objects.
 :::
 
+:::theorem "resident-bignum-nat-add-wasm-bytes" (parent := "execution") (uses := "resident-heap-object-wasm-bytes, nat-add-wasm-bytes") (lean := "FirBlueprint.Targets.ResidentBignumNatAddWasmBytes.terminatesWith_of_decodedCoreModule, FirBlueprint.Targets.ResidentBignumNatAddWasmBytes.natAddImmediateOverflowWasmBytes_unconditional, FirBlueprint.Targets.ResidentBignumNatAddWasmBytes.natAddHeapBignumWasmBytes_unconditional, FirBlueprint.Targets.ResidentBignumNatAddWasmBytes.natAddOverflow_2147483647_1_wasmBytes, FirBlueprint.Targets.ResidentBignumNatAddWasmBytes.natAddChained_2p31_plus_2p31_wasmBytes, FirBlueprint.Targets.ResidentBignumNatAddWasmBytes.natAddHeap_2p65_wasmBytes") (leanDocstring := "FirBlueprint.Targets.ResidentBignumNatAddWasmBytes.natAddHeapBignumWasmBytes_unconditional") (autoDeps := false)
+A general core-Wasm 1.0 module transport theorem (`terminatesWith_of_decodedCoreModule`)
+lifts `TerminatesWith` proofs from `FirTalos.adapt` directly to the decoded
+production binary across `typeIdx` annotations and dead trailing `.unreachable`
+suffixes. Applied to the exact 3,722-byte zero-import `Nat.add` binary under
+`Wasm.HostEnv.empty`, it establishes both immediate-overflow allocation
+(`2147483647 < left + right ≤ 4294967294`, allocating a promoted 1-limb heap
+natural at `1024` with frontier `1064`) and arbitrary-precision multi-limb
+heap-to-heap addition via `NaturalAddInstallation`. Concrete zero-hypothesis
+witnesses verify `2147483647 + 1 = 2147483648`, chained two-call
+`2147483648 + 2147483648 = 4294967296` (`2^32`), and two-limb
+`2^64 + 2^64 = 2^65`.
+:::
+
+:::theorem "heap-allocating-resident-linking" (parent := "execution") (uses := "resident-heap-object-wasm-bytes, resident-bignum-nat-add-wasm-bytes") (lean := "FirBlueprint.Targets.ResidentHeapObjectWasmBytes.uint64BoxCtorRoundTripWasmBytesPreservation, FirBlueprint.Targets.ResidentBignumNatAddWasmBytes.natAddImmediateOverflowWasmBytes_unconditional, FirBlueprint.Targets.ResidentBignumNatAddWasmBytes.natAddHeapBignumWasmBytes_unconditional") (autoDeps := false)
+Together, `resident-heap-object-wasm-bytes` and `resident-bignum-nat-add-wasm-bytes`
+establish zero-import (`Wasm.HostEnv.empty`) production `.wasm` binary preservation
+across stateful linear-memory heap allocation: both heap scalar boxing and
+constructor allocation (`UInt64` box + `Option.some` round-trip) and unbounded
+multi-limb bignum `Nat.add` execute directly on decoded production binaries
+without host imports.
+:::
+
 # Next formalization frontier
 
-These open targets name the remaining Cycle 5 Blueprint-driven proof slices before
-their Lean realizations are authored.
+This open target names the remaining Cycle 5 Blueprint-driven proof slice before
+its Lean realization is authored.
 
 :::theorem "unified-array-extension" (parent := "execution") (tags := "open") (uses := "unified-end-to-end, array-fragment, object-rc-preservation, captured-list-algorithms") (autoDeps := false)
 Extend the five-axis unified compiler spine with dynamic `Array` operations
 (`emptyWithCapacity`, `push`, `size`, `get!Internal`) and instantiate the
 unified end-to-end theorem directly on real Lean 4.37 RC1 captured algorithms
 such as `List.length` and `List.sum`.
-:::
-
-:::theorem "resident-bignum-nat-add-wasm-bytes" (parent := "execution") (tags := "open") (uses := "resident-heap-object-wasm-bytes, nat-add-wasm-bytes") (autoDeps := false)
-Lift the closed zero-import `Nat.add` `.wasm` binary proof beyond 31-bit
-immediates into heap-allocating bignum addition (immediate overflow and
-heap-to-heap multi-limb sums via `NaturalAddInstallation`) under
-`Wasm.HostEnv.empty`.
-:::
-
-:::theorem "heap-allocating-resident-linking" (parent := "execution") (tags := "open") (uses := "resident-heap-object-wasm-bytes, resident-bignum-nat-add-wasm-bytes") (autoDeps := false)
-Combine zero-import heap-object allocation (`resident-heap-object-wasm-bytes`)
-and unbounded bignum arithmetic (`resident-bignum-nat-add-wasm-bytes`) so closed
-`.wasm` binaries preserve both heap object allocation and unbounded arithmetic
-with zero host imports.
 :::
