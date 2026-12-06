@@ -8,6 +8,7 @@ import FirBlueprint.Targets.ResidentLinkerRefinement
 import FirBlueprint.Targets.BinaryRoundTripUnconditional
 import FirBlueprint.Targets.NatFragmentWasmBytes
 import FirBlueprint.Targets.ResidentArithZeroImport
+import FirBlueprint.Targets.ResidentHeapObjectWasmBytes
 
 open Verso.Genre Verso.Genre.Manual Informal
 
@@ -208,6 +209,19 @@ for every `n` with `n! ≤ 2147483647` (`5! → i32 241`, `10! → i32 7257601`)
 recursive `triangularSum` returns `i32 111` for input 10 with zero host imports.
 :::
 
+:::theorem "resident-heap-object-wasm-bytes" (parent := "execution") (uses := "active-data-segment-adaptation, wasm-return-suffix, scalar-word-and-branch") (lean := "FirBlueprint.Targets.ResidentHeapObjectWasmBytes.terminatesWith_allocCtor_singleObject, FirBlueprint.Targets.ResidentHeapObjectWasmBytes.roundTripLinked, FirBlueprint.Targets.ResidentHeapObjectWasmBytes.uint64BoxCtorRoundTripWasmBytesPreservation, FirBlueprint.Targets.ResidentHeapObjectWasmBytes.uint64BoxCtorRoundTripWasmBytes_word") (leanDocstring := "FirBlueprint.Targets.ResidentHeapObjectWasmBytes.uint64BoxCtorRoundTripWasmBytesPreservation") (autoDeps := false)
+Stateful resident linking extends zero-import `.wasm` byte-level preservation
+beyond store-preserving immediate arithmetic into real linear-memory heap
+allocation. A reusable single-object constructor allocation contract pairs with
+the resident bump allocator and `UInt64` scalar boxing helpers. Through
+production `lowerSupported`, `ResidentLinker.linkModule`, `encodeValidated`,
+and `decodeWasmModule`, the `UInt64` box/constructor round-trip yields a closed
+1,776-byte zero-import binary that preserves every `x : UInt64` (including
+`0xfedcba9876543210`) under `Wasm.HostEnv.empty`, advancing the linear-memory
+heap frontier from `1024` to `1104` with exact readback of both allocated heap
+objects.
+:::
+
 # Next formalization frontier
 
 These open targets name the remaining Cycle 5 Blueprint-driven proof slices before
@@ -220,9 +234,16 @@ unified end-to-end theorem directly on real Lean 4.37 RC1 captured algorithms
 such as `List.length` and `List.sum`.
 :::
 
-:::theorem "heap-allocating-resident-linking" (parent := "execution") (tags := "open") (uses := "nat-fragment-wasm-bytes, resident-arith-wasm-bytes") (autoDeps := false)
-Extend compositional `Wasm.HostEnv.empty` resident linking beyond immediate
-31-bit naturals to heap-allocating bignum and constructor operations so closed
-`.wasm` binaries preserve unbounded-input arithmetic and object allocation with
-zero host imports.
+:::theorem "resident-bignum-nat-add-wasm-bytes" (parent := "execution") (tags := "open") (uses := "resident-heap-object-wasm-bytes, nat-add-wasm-bytes") (autoDeps := false)
+Lift the closed zero-import `Nat.add` `.wasm` binary proof beyond 31-bit
+immediates into heap-allocating bignum addition (immediate overflow and
+heap-to-heap multi-limb sums via `NaturalAddInstallation`) under
+`Wasm.HostEnv.empty`.
+:::
+
+:::theorem "heap-allocating-resident-linking" (parent := "execution") (tags := "open") (uses := "resident-heap-object-wasm-bytes, resident-bignum-nat-add-wasm-bytes") (autoDeps := false)
+Combine zero-import heap-object allocation (`resident-heap-object-wasm-bytes`)
+and unbounded bignum arithmetic (`resident-bignum-nat-add-wasm-bytes`) so closed
+`.wasm` binaries preserve both heap object allocation and unbounded arithmetic
+with zero host imports.
 :::
