@@ -116,7 +116,15 @@ jobs:
           export LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
           lake -d blueprint exe cache get
           rm -rf "$HOME/.cache/mathlib"
+          if ! swapon --show | grep -q /swapfile; then
+            sudo fallocate -l 16G /swapfile
+            sudo chmod 600 /swapfile
+            sudo mkswap /swapfile
+            sudo swapon /swapfile
+          fi
           df -h /
+          free -h
+          LEAN_NUM_THREADS=1 lake -d blueprint build FirBlueprint.Targets.NatAddResidentLinkedUnconditional
           make blueprint
           lake -d blueprint exe vbp check --site blueprint/_out/site/html-multi
           python3 blueprint/check-site.py blueprint/_out/site/html-multi --base-path "/${GITHUB_REPOSITORY#*/}/"
