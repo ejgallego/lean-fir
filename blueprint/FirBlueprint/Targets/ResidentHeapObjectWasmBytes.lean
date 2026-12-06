@@ -1,5 +1,6 @@
 import FirBlueprint.Targets.ResidentHeapObjectWasmBytesLink
 import FirBlueprint.Targets.ScalarFragmentUniversal
+import FirBlueprint.Targets.ScalarFragmentAcceptance
 
 /-! The `UInt64` box/constructor path from source execution to decoded Wasm. -/
 
@@ -125,5 +126,161 @@ theorem uint64BoxCtorRoundTripWasmBytes_word_of_link
       ReturnsWithHeap image decoded entry 0xfedcba9876543210 := by
   obtain ⟨adapted, bytes, decoded, entry, binary, returns⟩ := uint64BoxCtorClosedWasmBytes_word
   exact ⟨roundTripSymbolic, linked, adapted, bytes, decoded, entry, roundTripLowered, link, binary, returns⟩
+
+section ProductionLink
+
+open Lean Fir.Wasm Fir.Wasm.Emit
+open private validatePolicy availableCallSiteRewrites applyStepsPlanned checkPostconditions
+  transform from Fir.Wasm.Emit.ResidentLinker
+open private getTagCallSiteRewrite from Fir.Wasm.Emit.ResidentRuntime
+open private toString_eval pruneGraph explore explore_correct callGraph mapLookup recollect
+  callMap from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
+open private entrySymbolic helperSymbolic projectionSymbolic ctorSymbolic from
+  FirBlueprint.Targets.ResidentHeapObjectWasmBytesLink
+
+attribute [local cbv_opaque] Std.HashMap.insert Std.HashMap.insertIfNew Std.HashMap.emptyWithCapacity
+  Std.HashSet.insert Std.HashSet.emptyWithCapacity
+attribute [local cbv_eval] toString_eval
+  Std.HashMap.isEmpty_emptyWithCapacity Std.HashMap.isEmpty_insert
+  Std.HashMap.getD_emptyWithCapacity Std.HashMap.getD_insert
+  Std.HashMap.get?_emptyWithCapacity Std.HashMap.get?_insert
+  Std.HashMap.getElem?_emptyWithCapacity Std.HashMap.getElem?_insert
+  Std.HashMap.contains_emptyWithCapacity Std.HashMap.contains_insert
+  Std.HashMap.getElem?_insertIfNew Std.HashMap.contains_insertIfNew
+  Std.HashSet.contains_emptyWithCapacity Std.HashSet.contains_insert
+
+set_option maxRecDepth 8192
+set_option maxHeartbeats 1200000
+set_option cbv.maxSteps 2000000
+
+/-- Focused closed-application resident-link policy selecting exactly the five
+helper families required by `roundTripProgram` (`getTag`, projections,
+allocator, constructors, and scalar boxes) with zero imports and dead-code
+pruning to the exported entry and allocator surface. -/
+def roundTripPolicy : ResidentLinker.Policy := {
+  steps := #[.getTag, .readProjections, .allocator, .constructors, .scalarBoxesAvailable]
+  validateEachStep := false
+  requireResidentMemory := true
+  requireZeroImports := true
+  requireNoRuntimeOperations := true
+  publicExports := some (#[roundTripEntry] ++ ResidentLinker.allocatorExports) }
+
+private def rtUnpruned : Fir.Wasm.Module := {
+  linked with
+  functions := #[entrySymbolic, helperSymbolic, ResidentRuntime.getTagFunction, projectionSymbolic] ++
+    ResidentAllocator.functions 0 ++
+    #[ctorSymbolic, ResidentScalarBox.boxUInt64Function, ResidentScalarBox.unboxUInt64Function]
+  exports := roundTripSymbolic.exports ++ #[ResidentRuntime.getTagName, projectionSymbolic.name] ++
+    ResidentAllocator.helperNames ++
+    #[ResidentConstructor.constructorName 0, ResidentScalarBox.boxUInt64Name,
+      ResidentScalarBox.unboxUInt64Name] }
+
+private theorem rtPolicyValid : validatePolicy roundTripPolicy = .ok () := by cbv
+
+private theorem rtRewrites :
+    availableCallSiteRewrites roundTripPolicy.steps roundTripSymbolic =
+      #[getTagCallSiteRewrite] := by cbv
+
+private theorem rtValidateRewrites :
+    ResidentCallSite.validateRewrites #[getTagCallSiteRewrite] roundTripSymbolic =
+      .ok () := by cbv
+
+private theorem rtRefine :
+    ({ roundTripSymbolic with
+      functions := roundTripSymbolic.functions.map
+        (ResidentCallSite.refineFunctionLocals #[getTagCallSiteRewrite]) } : Fir.Wasm.Module) =
+      roundTripSymbolic := by cbv
+
+private theorem rtNoReleases : roundTripPolicy.steps.contains .releases = false := by cbv
+
+private theorem rtSteps :
+    applyStepsPlanned roundTripPolicy.steps.toList #[] roundTripSymbolic = .ok rtUnpruned := by
+  cbv
+
+private def rtPublicNames : Array Name := #[roundTripEntry] ++ ResidentLinker.allocatorExports
+
+private def rtVisitedNames : List Name :=
+  (explore (callGraph rtUnpruned.functions) 100 rtPublicNames.toList []).getD []
+
+private theorem rtReach :
+    explore (callGraph rtUnpruned.functions) 100 rtPublicNames.toList [] = some rtVisitedNames := by
+  cbv
+
+private theorem rtPublished :
+    ∀ n ∈ rtPublicNames, rtUnpruned.exports.contains n = true := by
+  apply Array.all_eq_true'.mp
+  cbv
+
+private theorem rtRoots :
+    ∀ n ∈ rtPublicNames, (callMap rtUnpruned.functions).contains n = true := by
+  intro n hn
+  have look := mapLookup rtUnpruned.functions n
+  have ok : rtPublicNames.all (fun x => ((callGraph rtUnpruned.functions).lookup x).isSome) = true := by cbv
+  have h := Array.all_eq_true'.mp ok n hn
+  rw [← look, Option.isSome_map] at h
+  simpa using h
+
+private theorem rtPruned :
+    ResidentDeadCode.pruneToExports rtUnpruned rtPublicNames false = .ok linked := by
+  rw [pruneGraph rtUnpruned rtPublicNames rtVisitedNames rfl rfl rtPublished rtRoots
+    (fun i v empty => explore_correct (callGraph rtUnpruned.functions) 100 rtPublicNames.toList []
+      rtVisitedNames (callMap rtUnpruned.functions) i v empty
+      (fun n _ => mapLookup rtUnpruned.functions n) rtReach)]
+  have kept : rtUnpruned.functions.filter (fun f => rtVisitedNames.contains f.name) = linked.functions := by cbv
+  have ops : Fir.Wasm.collectRuntimeOps linked.functions = #[] := by cbv
+  rw [kept]
+  change Except.ok (recollect linked) = Except.ok linked
+  simp only [recollect, ops]
+  rfl
+
+private theorem rtPostconditions : checkPostconditions roundTripPolicy linked = .ok () := by
+  simp only [checkPostconditions, linkedValid]
+  cbv
+
+/-- Production resident linking of `roundTripSymbolic` under `roundTripPolicy`
+produces the exact zero-import closed heap-allocating module `linked`. -/
+theorem roundTripLinked :
+    ResidentLinker.linkModule roundTripPolicy roundTripSymbolic = .ok linked := by
+  have valid : validateModule roundTripSymbolic = .ok () :=
+    roundTripCompilerAcceptance.2.1
+  have planned : roundTripPolicy.validateEachStep = false := rfl
+  have pubExp : roundTripPolicy.publicExports = some rtPublicNames := rfl
+  unfold ResidentLinker.linkModule
+  simp only [rtPolicyValid, valid, rtRewrites, rtValidateRewrites, rtRefine, rtNoReleases,
+    planned, pubExp, Bool.false_eq_true, ↓reduceIte, Except.mapError, Bind.bind,
+    Except.bind, Pure.pure, Except.pure, rtSteps, transform, rtPruned, rtPostconditions]
+
+/-- Unconditional end-to-end zero-import binary preservation for heap-allocating
+`UInt64` boxing, `Option.some` constructor allocation, tag dispatch, field
+projection, and unboxing from LCNF source through production lowering, resident
+linking, encoding, and decoding under `Wasm.HostEnv.empty`. -/
+theorem uint64BoxCtorRoundTripWasmBytesPreservation :
+    ∃ symbolic image adapted bytes decoded entry,
+      Fir.Wasm.lowerSupported roundTripProgram = .ok symbolic ∧
+      Fir.Wasm.Emit.ResidentLinker.linkModule roundTripPolicy symbolic = .ok image ∧
+      ClosedBinary image adapted bytes decoded entry ∧
+      ∀ (x : UInt64) {observation value},
+        ExecEvaluates rejectExternals
+          (initialState roundTripProgram roundTripEntry #[.scalar (.uint64 x)]) observation →
+        observation.outcome = .returned value →
+        value = .scalar (.uint64 x) ∧ ReturnsWithHeap image decoded entry x := by
+  obtain ⟨adapted, bytes, decoded, entry, binary, preserves⟩ :=
+    uint64BoxCtorClosedWasmBytesPreservation
+  exact ⟨roundTripSymbolic, linked, adapted, bytes, decoded, entry,
+    roundTripLowered, roundTripLinked, binary, preserves⟩
+
+/-- Unconditional concrete zero-import execution at `0xfedcba9876543210` across
+production lowering, resident linking, binary encoding, and decoding. -/
+theorem uint64BoxCtorRoundTripWasmBytes_word :
+    ∃ symbolic image adapted bytes decoded entry,
+      Fir.Wasm.lowerSupported roundTripProgram = .ok symbolic ∧
+      Fir.Wasm.Emit.ResidentLinker.linkModule roundTripPolicy symbolic = .ok image ∧
+      ClosedBinary image adapted bytes decoded entry ∧
+      ReturnsWithHeap image decoded entry 0xfedcba9876543210 := by
+  obtain ⟨adapted, bytes, decoded, entry, binary, returns⟩ := uint64BoxCtorClosedWasmBytes_word
+  exact ⟨roundTripSymbolic, linked, adapted, bytes, decoded, entry,
+    roundTripLowered, roundTripLinked, binary, returns⟩
+
+end ProductionLink
 
 end FirBlueprint.Targets.ResidentHeapObjectWasmBytes
