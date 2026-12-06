@@ -4,6 +4,7 @@ import VersoBlueprint
 import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
 import FirBlueprint.Targets.UnifiedFragmentEndToEnd
+import FirBlueprint.Targets.UnifiedArrayExtension
 import FirBlueprint.Targets.ResidentLinkerRefinement
 import FirBlueprint.Targets.BinaryRoundTripUnconditional
 import FirBlueprint.Targets.NatFragmentWasmBytes
@@ -57,10 +58,22 @@ without an external checked-compilation premise.
 :::
 
 :::theorem "unified-end-to-end" (parent := "execution") (uses := "unified-source-acceptance, unified-preservation") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedEndToEndPreservation") (leanDocstring := "FirBlueprint.Targets.UnifiedFragment.unifiedEndToEndPreservation") (autoDeps := false)
-Combining source-only acceptance with five-axis execution preservation discharges
+Combining source-only acceptance with unified execution preservation discharges
 all compiler-stage premises: any admitted unified source execution covered by its
 allocation budget and a clear initial host failure channel compiles, validates,
 adapts, resolves, and returns the exact source value at the exported Wasm entry.
+:::
+
+:::theorem "unified-array-extension" (parent := "execution") (uses := "unified-end-to-end, array-fragment, object-rc-preservation, captured-list-algorithms") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedAffineNat_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedRecursiveLength_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedListSum_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.buildPushTwoSize_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.pushAndReadBack_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedArrayScalarJoinRC_unifiedEndToEnd") (leanDocstring := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedArrayScalarJoinRC_unifiedEndToEnd") (autoDeps := false)
+The unified compiler spine extends to a sixth axis covering dynamic `Array`
+operations (`Array.emptyWithCapacity`, `Array.push`, `Array.size`, and
+`Array.get!Internal` with erased type-argument slots) under `unifiedProvider`.
+Without external compiler premises, `unifiedEndToEndPreservation` instantiates
+directly on the real Lean 4.37 RC1 captured algorithms (`capturedAffineNat`,
+`List.length`, and `List.sum`), on dynamic `Array` programs (`buildPushTwoSize`
+and `pushAndReadBack`), and on a six-axis cross-feature showcase combining
+dynamic arrays, `UInt64` boxing/unboxing, constructors, join points, `Nat.add`,
+and checked `.inc`/`.dec` returning `0xfedcba9876543210`.
 :::
 
 :::theorem "unified-showcase" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnified_5, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnified_word") (autoDeps := false)
@@ -244,16 +257,4 @@ across stateful linear-memory heap allocation: both heap scalar boxing and
 constructor allocation (`UInt64` box + `Option.some` round-trip) and unbounded
 multi-limb bignum `Nat.add` execute directly on decoded production binaries
 without host imports.
-:::
-
-# Next formalization frontier
-
-This open target names the remaining Cycle 5 Blueprint-driven proof slice before
-its Lean realization is authored.
-
-:::theorem "unified-array-extension" (parent := "execution") (tags := "open") (uses := "unified-end-to-end, array-fragment, object-rc-preservation, captured-list-algorithms") (autoDeps := false)
-Extend the five-axis unified compiler spine with dynamic `Array` operations
-(`emptyWithCapacity`, `push`, `size`, `get!Internal`) and instantiate the
-unified end-to-end theorem directly on real Lean 4.37 RC1 captured algorithms
-such as `List.length` and `List.sum`.
 :::
