@@ -11,6 +11,7 @@ import FirBlueprint.Targets.NatFragmentWasmBytes
 import FirBlueprint.Targets.ResidentArithZeroImport
 import FirBlueprint.Targets.ResidentHeapObjectWasmBytes
 import FirBlueprint.Targets.ResidentBignumNatAddWasmBytes
+import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes
 
 open Verso.Genre Verso.Genre.Manual Informal
 
@@ -259,22 +260,25 @@ multi-limb bignum `Nat.add` execute directly on decoded production binaries
 without host imports.
 :::
 
+:::theorem "resident-list-algorithms-wasm-bytes" (parent := "execution") (uses := "heap-allocating-resident-linking, unified-array-extension, captured-list-algorithms") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLengthWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.sourceEvaluates, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ProductionBinary.checkedDecOnce, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLength_7_5_wasmBytes, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSum_7_5_30_wasmBytes") (leanDocstring := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional") (autoDeps := false)
+The real Lean 4.37 RC1 captured recursive algorithms `List.length`
+(`capturedRecursiveLength`) and `List.sum` (`capturedListSum`) compile
+unconditionally through `lowerSupported`, `ResidentLinker.linkModule`,
+`validateModule`, `FirTalos.adapt`, `encodeValidated`, and `decodeWasmModule`
+to closed zero-import `.wasm` binaries (`decoded.imports = []`) that execute
+under `Wasm.HostEnv.empty` over arbitrary represented linear-memory `List Nat`
+structures (`ResidentImmediateNatList`), returning the exact tagged length or
+sum with unchanged linear memory (`capturedRecursiveLength_7_5_wasmBytes`
+returns `2` / tagged `5` and `capturedListSum_7_5_30_wasmBytes` returns `42` /
+tagged `85`), while matching the captured source interpreter
+(`Algorithm.sourceEvaluates`) and proving the installed `fir_dec_once` checked
+tagged path (`ProductionBinary.checkedDecOnce`).
+:::
+
 # Cycle 6 formalization frontier
 
-These open targets name the next Cycle 6 Blueprint-driven proof slices before
-their Lean realizations are authored.
-
-:::theorem "resident-list-algorithms-wasm-bytes" (parent := "execution") (tags := "open") (uses := "heap-allocating-resident-linking, unified-array-extension, captured-list-algorithms") (autoDeps := false)
-Take the real Lean 4.37 RC1 captured recursive algorithms `List.length`
-(`capturedRecursiveLength`) and `List.sum` (`capturedListSum`) all the way
-through `lowerSupported`, `ResidentLinker.linkModule`, `encodeValidated`, and
-`decodeWasmModule` to closed zero-import `.wasm` binaries under
-`Wasm.HostEnv.empty`, proving recursive linear-memory `List.cons` traversal
-(`fir_getTag`, `fir_oproj_0`, `fir_oproj_1`), resident `Nat.add`, and resident
-checked release (`fir_dec_once`) for arbitrary finite immediate-sum lists
-(including concrete witnesses `List.length [7, 5] → 2` and
-`List.sum [7, 5, 30] → 42`).
-:::
+These open targets name the remaining Cycle 6 Blueprint-driven proof slices
+before their Lean realizations are authored.
 
 :::theorem "resident-list-sum-bignum-release-wasm-bytes" (parent := "execution") (tags := "open") (uses := "resident-list-algorithms-wasm-bytes, resident-bignum-nat-add-wasm-bytes") (autoDeps := false)
 Lift the closed zero-import `List.sum` `.wasm` binary proof to overflowing and
@@ -283,7 +287,7 @@ resident leaf deallocation (`terminatesWith_installedDecrementLeaf`) on
 intermediate bignum sums as the recursion unwinds under `Wasm.HostEnv.empty`.
 :::
 
-:::theorem "unified-reuse-and-closures-extension" (parent := "execution") (tags := "open") (uses := "unified-array-extension, tracked-reuse-preservation") (autoDeps := false)
+:::theorem "unified-reuse-and-closures-extension" (parent := "execution") (tags := "open") (uses := "unified-array-extension, reuse-exact-budgets") (autoDeps := false)
 Extend the six-axis unified compiler spine with in-place constructor reuse
 (`.reset`/`.reuse`) and partial-application closures (`.pap`/`.papExtend`) so
 `unifiedEndToEndPreservation` covers destructive updates and higher-order Lean
