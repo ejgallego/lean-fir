@@ -1,7 +1,7 @@
 import Lake
 open Lake DSL
 
-require VersoBlueprint from git "https://github.com/leanprover/verso-blueprint" @ "21eac471f701696476d6170abc6fb749d13539af"
+require VersoBlueprint from git "https://github.com/leanprover/verso-blueprint" @ "8ea1184f422905dc2a52242dd238759bca7da505"
 require FirTalos from "../.deps/talos-434/project"
 
 package FirBlueprint where
