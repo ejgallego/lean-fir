@@ -258,3 +258,41 @@ constructor allocation (`UInt64` box + `Option.some` round-trip) and unbounded
 multi-limb bignum `Nat.add` execute directly on decoded production binaries
 without host imports.
 :::
+
+# Cycle 6 formalization frontier
+
+These open targets name the next Cycle 6 Blueprint-driven proof slices before
+their Lean realizations are authored.
+
+:::theorem "resident-list-algorithms-wasm-bytes" (parent := "execution") (tags := "open") (uses := "heap-allocating-resident-linking, unified-array-extension, captured-list-algorithms") (autoDeps := false)
+Take the real Lean 4.37 RC1 captured recursive algorithms `List.length`
+(`capturedRecursiveLength`) and `List.sum` (`capturedListSum`) all the way
+through `lowerSupported`, `ResidentLinker.linkModule`, `encodeValidated`, and
+`decodeWasmModule` to closed zero-import `.wasm` binaries under
+`Wasm.HostEnv.empty`, proving recursive linear-memory `List.cons` traversal
+(`fir_getTag`, `fir_oproj_0`, `fir_oproj_1`), resident `Nat.add`, and resident
+checked release (`fir_dec_once`) for arbitrary finite immediate-sum lists
+(including concrete witnesses `List.length [7, 5] → 2` and
+`List.sum [7, 5, 30] → 42`).
+:::
+
+:::theorem "resident-list-sum-bignum-release-wasm-bytes" (parent := "execution") (tags := "open") (uses := "resident-list-algorithms-wasm-bytes, resident-bignum-nat-add-wasm-bytes") (autoDeps := false)
+Lift the closed zero-import `List.sum` `.wasm` binary proof to overflowing and
+multi-limb bignum sums, exercising real linear-memory heap allocation and
+resident leaf deallocation (`terminatesWith_installedDecrementLeaf`) on
+intermediate bignum sums as the recursion unwinds under `Wasm.HostEnv.empty`.
+:::
+
+:::theorem "unified-reuse-and-closures-extension" (parent := "execution") (tags := "open") (uses := "unified-array-extension, tracked-reuse-preservation") (autoDeps := false)
+Extend the six-axis unified compiler spine with in-place constructor reuse
+(`.reset`/`.reuse`) and partial-application closures (`.pap`/`.papExtend`) so
+`unifiedEndToEndPreservation` covers destructive updates and higher-order Lean
+programs.
+:::
+
+:::theorem "resident-array-wasm-bytes" (parent := "execution") (tags := "open") (uses := "heap-allocating-resident-linking, unified-array-extension") (autoDeps := false)
+Lift dynamic `Array` operations (`Array.emptyWithCapacity`, `Array.push`,
+`Array.size`, `Array.get!Internal`) through `ResidentArray` and
+`ResidentLinker.linkModule` to closed zero-import `.wasm` binaries executing
+under `Wasm.HostEnv.empty`.
+:::
