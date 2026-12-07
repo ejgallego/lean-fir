@@ -116,17 +116,17 @@ jobs:
           export LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
           lake -d blueprint exe cache get
           rm -rf "$HOME/.cache/mathlib"
-          if ! swapon --show | grep -q /swapfile; then
-            sudo fallocate -l 16G /swapfile
-            sudo chmod 600 /swapfile
-            sudo mkswap /swapfile
-            sudo swapon /swapfile
+          if ! swapon --show | grep -q /swapfile-ci; then
+            sudo fallocate -l 16G /swapfile-ci
+            sudo chmod 600 /swapfile-ci
+            sudo mkswap /swapfile-ci
+            sudo swapon /swapfile-ci
           fi
           df -h /
           free -h
           LEAN_NUM_THREADS=1 lake -d blueprint build FirBlueprint.Targets.NatAddResidentLinkedUnconditional
-          FIR_VERBOSE=1 LEAN_NUM_THREADS=1 taskset -c 0 make blueprint
-          lake -d blueprint exe vbp check --site blueprint/_out/site/html-multi
+          FIR_VERBOSE=1 LEAN_NUM_THREADS=1 taskset -c 0,1 make blueprint
+          lake -d blueprint exe vbp check --site _out/site
           python3 blueprint/check-site.py blueprint/_out/site/html-multi --base-path "/${GITHUB_REPOSITORY#*/}/"
       - name: Fetch immutable lean-zip proof input
         uses: actions/checkout@v6
