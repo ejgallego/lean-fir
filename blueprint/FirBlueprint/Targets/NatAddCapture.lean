@@ -23,20 +23,22 @@ namespace FirBlueprint.Targets
 /-- The source has two runtime natural arguments; neither operand is fixed. -/
 def sourceNatAdd (left right : Nat) : Nat := left + right
 
-run_cmd do
+local elab "capture_nat_add_program" id:ident : command => do
   let captured ← liftCoreM <| withoutModifyingEnv <|
     Fir.Compiler.Lcnf.compileEntry ``sourceNatAdd
-  let _ ← liftCoreM <| Fir.Compiler.Lcnf.Reify.defineArtifact
-    `FirBlueprint.Targets.natAddProgram captured
+  let fullName := `FirBlueprint.Targets ++ id.getId
+  let _ ← liftCoreM <| Fir.Compiler.Lcnf.Reify.defineArtifact fullName captured
   liftTermElabM <| Fir.Compiler.Lcnf.Reify.defineDeclEquations
-    `FirBlueprint.Targets.natAddProgram ``sourceNatAdd
+    fullName ``sourceNatAdd
     `FirBlueprint.Targets.natAddDeclaration
   liftTermElabM <| Fir.Compiler.Lcnf.Reify.defineDeclEquations
-    `FirBlueprint.Targets.natAddProgram ``Nat.add
+    fullName ``Nat.add
     `FirBlueprint.Targets.natAddExternalDeclaration
   -- The generated definition's source is this capture invocation. Register
-  -- its actual syntax range for Blueprint's source publication/navigation.
-  addDeclarationRangesFromSyntax `FirBlueprint.Targets.natAddProgram (← getRef)
+  -- its actual syntax range and identifier token for Blueprint source lookup.
+  addDeclarationRangesFromSyntax fullName (← getRef) id
+
+capture_nat_add_program natAddProgram
 
 /-- Proof-only projections retain the generated binders. They are
 noncomputable for the existing retained-projection codegen issue, as in the
