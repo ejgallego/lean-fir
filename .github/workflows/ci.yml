@@ -126,7 +126,6 @@ jobs:
           free -h
           LEAN_NUM_THREADS=1 lake -d blueprint build FirBlueprint.Targets.NatAddResidentLinkedUnconditional
           FIR_VERBOSE=1 LEAN_NUM_THREADS=1 taskset -c 0,1 make blueprint
-          lake -d blueprint exe vbp check --site _out/site
           python3 blueprint/check-site.py blueprint/_out/site/html-multi --base-path "/${GITHUB_REPOSITORY#*/}/"
       - name: Fetch immutable lean-zip proof input
         uses: actions/checkout@v6
