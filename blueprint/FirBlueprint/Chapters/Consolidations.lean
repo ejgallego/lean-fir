@@ -16,6 +16,7 @@ import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes
 import FirBlueprint.Targets.ResidentListSumBignumWasmBytes
 import FirBlueprint.Targets.ResidentArrayWasmBytes
 import FirBlueprint.Targets.ResidentClosureDispatchBoundary
+import FirBlueprint.Targets.ResidentReuseWasmBytesBoundary
 import FirBlueprint.Targets.ResidentByteArrayWasmBytes
 
 open Verso.Genre Verso.Genre.Manual Informal
@@ -349,9 +350,8 @@ the final Array header, both payload slots, and the allocator frontier.
 
 # Cycle 7 formalization frontier
 
-These targets name the next Cycle 7 Blueprint-driven proof slices. Checked
-fixtures can establish parts of a target while the remaining obligations
-stay open.
+These targets record the Cycle 7 proof slices, checked fixtures, and current
+compiler or linker boundaries while the remaining end-to-end obligations stay open.
 
 :::theorem "resident-closures-wasm-bytes" (parent := "execution") (tags := "open") (uses := "heap-allocating-resident-linking, unified-reuse-closure-mixed-witness") (autoDeps := false)
 Lift higher-order Lean partial application (`.pap`), closure extension via
@@ -384,6 +384,19 @@ zero-import `.wasm` binary executing under `Wasm.HostEnv.empty`, proving both
 the unique (`rc = 1`) in-place reuse path that preserves the allocator frontier
 and overwrites fields in linear memory and the shared (`rc > 1`) fallback
 allocation path that leaves the shared input cell intact.
+
+The {bpref "resident-reuse-import-boundary"}[checked import boundary] blocks
+this lift for the capacity-tracked pair swap. The resident linker needs
+implementations of both runtime operations before the closed binary can be
+encoded and run.
+:::
+
+:::theorem "resident-reuse-import-boundary" (parent := "execution") (lean := "FirBlueprint.Targets.ResidentReuseWasmBytesBoundary.trackedPairAccepted, FirBlueprint.Targets.ResidentReuseWasmBytesBoundary.closedPolicyRejectsRetainedImports") (autoDeps := false)
+The capacity-tracked pair swap passes source admission. A valid resident
+module with function imports fails the zero-import postcondition.
+The executable regression lowers the pair swap and runs the full application
+policy with public-export pruning. It checks rejection and identifies exactly
+`fir.reset_0` and `fir.reuse_1` when the closure checks are disabled for diagnosis.
 :::
 
 :::theorem "resident-bytearray-wasm-bytes" (parent := "execution") (tags := "open") (uses := "resident-array-wasm-bytes, resident-heap-object-wasm-bytes") (autoDeps := false)
