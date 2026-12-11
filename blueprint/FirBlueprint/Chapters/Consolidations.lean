@@ -16,6 +16,7 @@ import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes
 import FirBlueprint.Targets.ResidentListSumBignumWasmBytes
 import FirBlueprint.Targets.ResidentArrayWasmBytes
 import FirBlueprint.Targets.ResidentClosureDispatchBoundary
+import FirBlueprint.Targets.ResidentByteArrayWasmBytes
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -348,8 +349,9 @@ the final Array header, both payload slots, and the allocator frontier.
 
 # Cycle 7 formalization frontier
 
-These open targets name the next Cycle 7 Blueprint-driven proof slices before
-their Lean realizations are authored.
+These targets name the next Cycle 7 Blueprint-driven proof slices. Checked
+fixtures can establish parts of a target while the remaining obligations
+stay open.
 
 :::theorem "resident-closures-wasm-bytes" (parent := "execution") (tags := "open") (uses := "heap-allocating-resident-linking, unified-reuse-closure-mixed-witness") (autoDeps := false)
 Lift higher-order Lean partial application (`.pap`), closure extension via
@@ -392,6 +394,29 @@ reads `ByteArray.get!` / `ByteArray.uget`) through `ResidentByteArray`,
 `encodeValidated`, and `decodeWasmModule` to a closed zero-import `.wasm`
 binary executing under `Wasm.HostEnv.empty`, proving agreement with the source
 interpreter and verifying linear-memory byte payloads and allocator frontiers.
+:::
+
+The {bpref "resident-bytearray-wasm-bytes-fixture"}[checked fixture] isolates
+the production linker equation. The resident ByteArray pass rewrites the
+linker's call probe through the private partial definition
+`Fir.Wasm.Emit.ResidentByteArray.rewriteInstruction`. Kernel reduction stops
+at that definition, including on the probe's calls to the selected ByteArray
+imports. Completing the target requires kernel-visible rewrite equations for
+the production pass.
+
+:::theorem "resident-bytearray-wasm-bytes-fixture" (parent := "execution") (lean := "FirBlueprint.Targets.ResidentByteArrayWasmBytes.residentByteArrayLowering, FirBlueprint.Targets.ResidentByteArrayWasmBytes.residentByteArrayReadSelection, FirBlueprint.Targets.ResidentByteArrayWasmBytes.residentByteArrayFixtureBinary, FirBlueprint.Targets.ResidentByteArrayWasmBytes.residentByteArrayWasmBytesPreservation") (autoDeps := false)
+Production lowering accepts two impure LCNF exports with runtime capacity and
+byte arguments. Evaluation of the resident linker supplies a concrete image.
+Lean checks that the image validates, encodes to version-1 Wasm bytes, and
+decodes with zero imports. Under `Wasm.HostEnv.empty`, four invocations
+agree with the source interpreter using a fixture-local implementation of
+the ByteArray externals. The invocations check size and both in-bounds
+`ByteArray.uget` indices, including
+agreement with `ByteArray.get!` at those indices. The resident selector
+supports `uget` and leaves direct `get!` imports unresolved. The execution
+proof checks the live header, packed payload and allocator frontier for
+in-place pushes and growth, including release of the original cell after
+the second push copies its first byte.
 :::
 
 :::theorem "resident-array-universal-wasm-bytes" (parent := "execution") (tags := "open") (uses := "resident-array-wasm-bytes, resident-list-algorithms-wasm-bytes") (autoDeps := false)
