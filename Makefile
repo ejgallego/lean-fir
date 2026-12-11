@@ -183,12 +183,11 @@ blueprint: talos-setup
 		export LEAN_SRC_PATH; \
 		bash ../scripts/quiet-run.sh blueprint-discover -- lake exe vbp discover; \
 		bash ../scripts/quiet-run.sh blueprint-deps -- lake build FirBlueprint; \
-		rm -f .lake/build/lib/lean/FirBlueprint/Chapters/SourceMachine.trace \
-			.lake/build/lib/lean/FirBlueprint/Chapters/SourceExecution.trace; \
+		rm -f .lake/build/lib/lean/FirBlueprint/Chapters/*.trace \
+			.lake/build/lib/lean/FirBlueprint/Blueprint.trace; \
 		LAKE_ARTIFACT_CACHE=false LAKE_RESTORE_ARTIFACTS=false \
 			bash ../scripts/quiet-run.sh blueprint-source-chapters -- \
-			lake build FirBlueprint.Chapters.SourceMachine FirBlueprint.Chapters.SourceExecution; \
-		rm -f .lake/build/lib/lean/FirBlueprint/Blueprint.trace; \
+			lake build FirBlueprint.Blueprint; \
 		bash ../scripts/quiet-run.sh blueprint -- lake exe vbp build; \
 		bash ../scripts/quiet-run.sh blueprint-check -- lake exe vbp check; \
 		bash ../scripts/quiet-run.sh blueprint-links -- \
