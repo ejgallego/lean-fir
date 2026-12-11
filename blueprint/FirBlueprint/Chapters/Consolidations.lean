@@ -5,6 +5,7 @@ import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
 import FirBlueprint.Targets.UnifiedFragmentEndToEnd
 import FirBlueprint.Targets.UnifiedArrayExtension
+import FirBlueprint.Targets.UnifiedReuseClosureExtension
 import FirBlueprint.Targets.ResidentLinkerRefinement
 import FirBlueprint.Targets.BinaryRoundTripUnconditional
 import FirBlueprint.Targets.NatFragmentWasmBytes
@@ -295,9 +296,41 @@ refinement (`terminatesWith_installedDecrementLeaf`) for represented heaps.
 
 :::theorem "unified-reuse-and-closures-extension" (parent := "execution") (tags := "open") (uses := "unified-array-extension, reuse-exact-budgets") (autoDeps := false)
 Extend the six-axis unified compiler spine with in-place constructor reuse
-(`.reset`/`.reuse`) and partial-application closures (`.pap`/`.papExtend`) so
-`unifiedEndToEndPreservation` covers destructive updates and higher-order Lean
-programs.
+(`.reset` and `.reuse`), closure creation (`.pap`), and application of existing
+closures (`.fvar`). Applying a closure to too few arguments allocates a new
+closure with the combined captures.
+
+The {bpref "unified-reuse-closure-mixed-witness"}[mixed execution] and
+{bpref "unified-reuse-closure-allocation-budget"}[closure allocation budget]
+establish two parts of the extension. General preservation still requires
+composing tracked reuse and closure dispatch with unified source admission and
+execution, including agreement with the generated closure tables and
+membership of the reached callee in the compiler's
+{bpref "closure-call-closure"}[candidate table].
+The {bpref "unified-reuse-closure-tagged-boundary"}[tagged result counterexample]
+rules out extending admission to every PAP accepted by production lowering
+under the current result relation.
+:::
+
+:::theorem "unified-reuse-closure-allocation-budget" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.allocateClosure_withReserve") (autoDeps := false)
+Given valid target and descriptor IDs, a fitting arity, and typed captures,
+the concrete allocator can create the closure using its aligned header and
+capture extent while retaining the continuation's byte reserve.
+:::
+
+:::theorem "unified-reuse-closure-mixed-witness" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reuseThenApply_source, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reuseThenApply_wasm") (autoDeps := false)
+A unique `Option.some` allocation is reset and reused before becoming the
+first capture of a partial application. An underapplication adds a capture.
+Saturation reads the replacement field and releases the two closures and
+the constructor. The production pipeline returns tagged seven and relates
+the complete final runtime, with exactly 128 bytes added to the heap cursor.
+:::
+
+:::theorem "unified-reuse-closure-tagged-boundary" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.taggedPartialApplication_boundary") (autoDeps := false)
+A PAP with a `.tagged` return ABI passes production admission, lowering,
+validation, adaptation and host resolution. The source returns a heap closure.
+The `.tagged` return relation relates only semantic tagged references, so the
+export cannot satisfy the unified postcondition at that ABI.
 :::
 
 :::theorem "resident-array-wasm-bytes" (parent := "execution") (uses := "heap-allocating-resident-linking, unified-array-extension") (lean := "FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayProductionBinary, FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayWasmBytesPreservation") (autoDeps := false)
