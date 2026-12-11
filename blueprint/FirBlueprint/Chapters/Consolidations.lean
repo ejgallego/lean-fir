@@ -343,3 +343,56 @@ source interpreter. They cover in-place pushes and capacity growth, both
 in-bounds reads, and the out-of-bounds fallback. The execution proof checks
 the final Array header, both payload slots, and the allocator frontier.
 :::
+
+# Cycle 7 formalization frontier
+
+These open targets name the next Cycle 7 Blueprint-driven proof slices before
+their Lean realizations are authored.
+
+:::theorem "resident-closures-wasm-bytes" (parent := "execution") (tags := "open") (uses := "heap-allocating-resident-linking, unified-reuse-closure-mixed-witness") (autoDeps := false)
+Lift higher-order Lean partial application (`.pap`), closure extension via
+underapplication, and saturated closure dispatch (`.fvar` through resident
+closure allocation and table-based `call_indirect` / `fir_apply`) through
+`lowerSupported`, `ResidentLinker.linkModule`, `validateModule`,
+`FirTalos.adapt`, `encodeValidated`, and `decodeWasmModule` to a closed
+zero-import `.wasm` binary executing under `Wasm.HostEnv.empty`, proving
+agreement with the source interpreter across partial application,
+underapplication, saturation, and linear-memory closure headers.
+:::
+
+:::theorem "resident-reuse-wasm-bytes" (parent := "execution") (tags := "open") (uses := "heap-allocating-resident-linking, reuse-exact-budgets, unified-reuse-closure-mixed-witness") (autoDeps := false)
+Lift in-place constructor reuse (`.reset` / `.reuse`) through
+`lowerSupported`, `ResidentLinker.linkModule`, `validateModule`,
+`FirTalos.adapt`, `encodeValidated`, and `decodeWasmModule` to a closed
+zero-import `.wasm` binary executing under `Wasm.HostEnv.empty`, proving both
+the unique (`rc = 1`) in-place reuse path that preserves the allocator frontier
+and overwrites fields in linear memory and the shared (`rc > 1`) fallback
+allocation path that leaves the shared input cell intact.
+:::
+
+:::theorem "resident-bytearray-wasm-bytes" (parent := "execution") (tags := "open") (uses := "resident-array-wasm-bytes, resident-heap-object-wasm-bytes") (autoDeps := false)
+Lift dynamic `ByteArray` operations (`ByteArray.emptyWithCapacity`,
+`ByteArray.push`, capacity growth/reallocation, `ByteArray.size`, and indexed
+reads `ByteArray.get!` / `ByteArray.uget`) through `ResidentByteArray`,
+`lowerSupported`, `ResidentLinker.linkModule`, `validateModule`,
+`encodeValidated`, and `decodeWasmModule` to a closed zero-import `.wasm`
+binary executing under `Wasm.HostEnv.empty`, proving agreement with the source
+interpreter and verifying linear-memory byte payloads and allocator frontiers.
+:::
+
+:::theorem "resident-array-universal-wasm-bytes" (parent := "execution") (tags := "open") (uses := "resident-array-wasm-bytes, resident-list-algorithms-wasm-bytes") (autoDeps := false)
+Lift the closed zero-import dynamic `Array` `.wasm` binary preservation proof
+from fixed scenario witnesses to universal quantification over arbitrary
+immediate runtime element values, capacities, and in-bounds / out-of-bounds
+indices across both in-place `Array.push` and capacity growth/reallocation
+under `Wasm.HostEnv.empty`.
+:::
+
+:::theorem "resident-float-wasm-bytes" (parent := "execution") (tags := "open") (uses := "resident-heap-object-wasm-bytes, active-data-segment-adaptation") (autoDeps := false)
+Lift IEEE-754 `Float` boxing, unboxing, and arithmetic operations (`Float.add`,
+`Float.mul`, and scalar boxing/unboxing via `ResidentFloat` and
+`ResidentScalarBox`) through `lowerSupported`, `ResidentLinker.linkModule`,
+`validateModule`, `FirTalos.adapt`, `encodeValidated`, and `decodeWasmModule`
+to a closed zero-import `.wasm` binary executing under `Wasm.HostEnv.empty`,
+proving agreement with IEEE-754 bit patterns and linear-memory heap layout.
+:::
