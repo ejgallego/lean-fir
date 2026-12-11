@@ -239,8 +239,10 @@ For the {bpref "unified-program"}[unified fragment], source admission now
 into runs on both machines. In the other direction, the
 {bpref "unified-interpreter-bridge"}[recovery theorem] reconstructs the
 derivation from an actual successful run with
-{bpref "unified-invocation-safety"}[local safety]. The next question is how
-to establish those safety conditions for whole classes of inputs.
+{bpref "unified-invocation-safety"}[local safety]. The {bpref "unified-meter-converse"}[meter]
+recovers the exact charge. Input-only bounds are proved for the
+{bpref "unified-mixed-trace"}[word round trip] and for a
+{bpref "unified-capacity-boundary"}[variable-capacity push].
 
 At the byte boundary, the {bpref "active-data-segment-adaptation"}[memory
 theorem] covers active data initialization. The

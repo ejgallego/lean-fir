@@ -25,7 +25,9 @@ latest upstream behavior.
 * {bpref "unified-source-acceptance"}[Source admission] supplies the checked
   pipeline equations. The {bpref "unified-run-preservation"}[execution theorem]
   starts from a successful named call. It requires safety of reached operations,
-  including reference counts and Array ownership.
+  including reference counts and Array ownership. The
+  {bpref "unified-capacity-boundary"}[zero-capacity push] succeeds in the
+  interpreter but violates the in-place rule for every reserve.
   The {bpref "unified-entry-limits"}[failure-channel and capacity witnesses]
   still constrain invocation.
 * Closure over-application needs an argument for reapplying leftover operands

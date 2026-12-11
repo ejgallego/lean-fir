@@ -6,8 +6,8 @@ import FirBlueprint.Targets.ArithFragmentPreservation
 import FirBlueprint.Targets.ArrayFragmentPreservation
 import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
-import FirBlueprint.Targets.UnifiedRunPreservation
-import FirBlueprint.Targets.UnifiedArrayExtension
+import FirBlueprint.Targets.UnifiedCapacity
+import FirBlueprint.Targets.UnifiedMixedTrace
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
 import FirBlueprint.Targets.ResidentLinkerRefinement
 import FirBlueprint.Targets.BinaryRoundTripUnconditional
@@ -166,10 +166,11 @@ source admission to control the scope of jumps. The Array proof also bounds
 the charge below `2^32`.
 :::
 
-:::theorem "unified-let-replay" (parent := "execution") (uses := "unified-program, unified-execution-budget, executable_evaluation") (lean := "FirBlueprint.Targets.UnifiedFragment.UnifiedLetExecution.steps") (autoDeps := false)
+:::theorem "unified-let-replay" (parent := "execution") (uses := "unified-program, unified-execution-budget, executable_evaluation, source-charged-steps, unified-invocation-safety") (lean := "FirBlueprint.Targets.UnifiedFragment.UnifiedLetExecution.chargedSteps, FirBlueprint.Targets.UnifiedFragment.UnifiedLetExecution.steps") (autoDeps := false)
 A charged primitive binding whose cost is below $`2^{32}` takes a nonempty
 executable path to the continuation with the derived runtime and binding.
-The interpreter uses the validation implementation of the externals.
+The path carries that same charge under the local policy and preserves
+the pending frames. Imports use the validation implementation.
 :::
 :::proof "unified-let-replay"
 A local operation advances once. For an import, stage the named call, use
@@ -177,9 +178,10 @@ the declaration signature to bind the arguments, then resume the caller
 with the response. The trace records the same request and response.
 :::
 
-:::theorem "unified-body-replay" (parent := "execution") (uses := "unified-program, unified-execution-budget, executable_evaluation") (lean := "FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.yields, FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.evaluates") (autoDeps := false)
+:::theorem "unified-body-replay" (parent := "execution") (uses := "unified-program, unified-execution-budget, executable_evaluation, source-charged-steps, unified-invocation-safety") (lean := "FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.chargedYields, FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.yields, FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.evaluates") (autoDeps := false)
 A returning derivation of an admitted declaration body with charge below
-$`2^{32}` reaches a yielded value in the exact final runtime. With no
+$`2^{32}` reaches a yielded value in the exact final runtime. The local
+charges sum to the derived cost, including calls inside the body. With no
 pending frames the next inspection reports the returned observation.
 :::
 :::proof "unified-body-replay" (uses := "unified-let-replay")
@@ -189,7 +191,7 @@ join list intact. Freshness of binder names ensures that looking up any
 lexically visible label still selects its original destination.
 :::
 
-:::theorem "unified-entry-replay" (parent := "execution") (uses := "unified-program, unified-execution-budget, named-source-entry, executable_evaluation") (lean := "FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.entryEvaluates") (autoDeps := false)
+:::theorem "unified-entry-replay" (parent := "execution") (uses := "unified-program, unified-execution-budget, named-source-entry, executable_evaluation, source-charged-steps, unified-invocation-safety") (lean := "FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.entryCharged, FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.entryEvaluates") (autoDeps := false)
 A named call to that declaration has the same observation when its
 positive number of parameters binds exactly to the supplied arguments.
 :::
@@ -285,6 +287,111 @@ and a store related to a runtime realizing the observed heap, world and trace.
 Use the positive heap cursor to bound the reserve strictly below $`2^{32}`.
 Recover the derivation from the run, restrict the available space to its
 actual charge, and specialize the compiled export guarantee.
+:::
+
+## Computing the required reserve
+
+:::definition "unified-program-meter" (parent := "contracts") (uses := "source-meter, named-source-entry") (lean := "FirBlueprint.Targets.UnifiedFragment.measuredProgram, FirBlueprint.Targets.UnifiedFragment.localCharge?, FirBlueprint.Targets.UnifiedFragment.letCharge?, FirBlueprint.Targets.UnifiedFragment.directCharge?, FirBlueprint.Targets.UnifiedFragment.externalCharge?, FirBlueprint.Targets.UnifiedFragment.incrementFits") (autoDeps := false)
+The unified meter uses the current environment and runtime to compute
+the local charge. It checks the unbox representation, the arithmetic
+and Array operands, and the headroom for a reference-count increment.
+The interpreter still decides whether each inspection advances.
+:::
+
+:::theorem "unified-meter-exact" (parent := "execution") (uses := "unified-program-meter, unified-invocation-safety") (lean := "FirBlueprint.Targets.UnifiedFragment.directCharge?_iff, FirBlueprint.Targets.UnifiedFragment.externalCharge?_iff, FirBlueprint.Targets.UnifiedFragment.incrementFits_iff, FirBlueprint.Targets.UnifiedFragment.localCharge?_exact, FirBlueprint.Targets.UnifiedFragment.measuredProgram_iff") (autoDeps := false)
+Metering succeeds with result $`r` and charge at most $`b` exactly when
+the validation run gives $`r` and the invocation is safe at reserve $`b`.
+There is no admission, termination or compilation premise.
+:::
+:::proof "unified-meter-exact" (uses := "source-meter-safety")
+Compare each local test with its input predicate. For a call that advances,
+the argument evaluation has succeeded, so the external check applies to
+exactly those arguments. Use exactness for every step in the prefix.
+:::
+
+:::theorem "unified-meter-replay" (parent := "execution") (uses := "unified-program, unified-execution-budget, unified-program-meter") (lean := "FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.measured, FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.uniqueResult") (autoDeps := false)
+For an admitted declaration body, returning derivations below the
+$`2^{32}` byte bound agree on the result, charge and entire final runtime.
+For a saturated positive-arity entry with such a derivation there is a
+sharp fuel threshold. Every shorter run exhausts at a charge no greater
+than the derived one. Every run at or above the threshold
+reports the derived observation and charge.
+:::
+:::proof "unified-meter-replay" (uses := "unified-entry-replay, unified-body-replay, unified-meter-exact, source-meter-resume")
+The charged path determines the exact total. Compare the terminal states
+of two body paths to recover even the allocation cursor and global cache.
+Meter both at a common sufficient fuel bound to identify their charges.
+:::
+
+:::theorem "unified-meter-converse" (parent := "execution") (uses := "unified-program, unified-execution-budget, unified-program-meter") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedMeasured_iff") (autoDeps := false)
+Fix an admitted positive-arity entry, exactly bound arguments, a returned
+observation and a byte count below $`2^{32}`. Some fuel bound reports
+that observation and count under the meter if and only if a returning
+body derivation realizes both.
+:::
+:::proof "unified-meter-converse" (uses := "unified-meter-exact, unified-interpreter-bridge, unified-entry-replay, source-meter-resume")
+Recover a derivation using the measured charge as the reserve. Since the
+original run finished, the recovered path fits in the same fuel. Replaying
+at that bound identifies the recovered charge with the measured one.
+For the reverse direction choose one inspection beyond the path length.
+:::
+
+:::theorem "unified-measured-preservation" (parent := "execution") (uses := "unified-program, unified-program-meter, symbolic-module-validation, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedMeasuredPreservation") (autoDeps := false)
+A single metered return supplies the source run and safety evidence for
+the compiled export. One compilation covers every such saturated invocation
+of the admitted positive-arity entry with related arguments and an
+admissible starting store that has room for the measured charge.
+:::
+:::proof "unified-measured-preservation" (uses := "unified-meter-exact, unified-run-preservation")
+Use the computed charge itself as the reserve in the named-call theorem.
+:::
+
+## Two exact input families
+
+:::theorem "unified-mixed-trace" (parent := "execution") (uses := "unified-mixed-word, source-fuel-runner, unified-execution-budget, unified-program-meter, unified-invocation-safety") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedFinal, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedTrace, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedRun_iff, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedExact, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedMeasured_iff, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedReserve_iff") (autoDeps := false)
+For every `UInt64`, the 30th advance has yielded the input word. Reporting
+the result requires 31 fuel. The heap contains the box at location zero
+with two owners, the two-element Array at one and the constructor at two.
+The trace specifies all six requests and responses. For every completing
+fuel bound the least reserve is 144 bytes, split as 40 for the box, 64
+for the Array and 40 for the constructor.
+:::
+:::proof "unified-mixed-trace" (uses := "source-run-fuel-threshold, unified-body-replay, unified-entry-replay, unified-meter-exact, source-meter-resume")
+Reduce the 30-step run with the word left symbolic. Compare the terminal
+state with charged replay, then use exact metering at every completing bound.
+:::
+
+:::theorem "unified-mixed-export" (parent := "execution") (uses := "unified-mixed-trace, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedExport") (autoDeps := false)
+One compiled export realizes the specified final runtime and returns
+the original word for all $`2^{64}` inputs.
+:::
+:::proof "unified-mixed-export" (uses := "unified-named-execution")
+Use the exact derivation with the empty initial store and a 144-byte reserve.
+:::
+
+:::theorem "unified-capacity-export" (parent := "execution") (uses := "unified-program, unified-execution-budget, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.admitted, FirBlueprint.Targets.UnifiedFragment.Capacity.onePush, FirBlueprint.Targets.UnifiedFragment.Capacity.budget_iff, FirBlueprint.Targets.UnifiedFragment.Capacity.onePushAllCapacities") (autoDeps := false)
+One compiled entry creates an Array of the supplied capacity, pushes
+that input and returns size one. The proof covers every capacity from
+1 through 536,870,780. In the initial heap the address constraint is
+$`1024 + 32 + 8c \le 2^{32}` for capacity $`c`.
+:::
+:::proof "unified-capacity-export" (uses := "unified-named-execution")
+The empty Array has one owner and a spare slot. Charge its header and
+slots at creation. Both push and size have zero allocation cost.
+:::
+
+:::theorem "unified-capacity-boundary" (parent := "execution") (uses := "unified-capacity-export, unified-invocation-safety, unified-program-meter, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.zeroReturns, FirBlueprint.Targets.UnifiedFragment.Capacity.zeroRejected, FirBlueprint.Targets.UnifiedFragment.Capacity.zeroUnsafe, FirBlueprint.Targets.UnifiedFragment.Capacity.zeroNoDerivation, FirBlueprint.Targets.UnifiedFragment.Capacity.positiveRun, FirBlueprint.Targets.UnifiedFragment.Capacity.capacityBoundary") (autoDeps := false)
+Throughout that address range, now including zero, validation returns
+one at every fuel bound of at least 12. Safety at such a bound is
+equivalent to positive capacity and room for the Array. At zero, even
+unlimited reserve cannot satisfy the in-place rule. There is no returning
+unified derivation with charge below $`2^{32}`.
+:::
+:::proof "unified-capacity-boundary" (uses := "unified-entry-replay, unified-meter-exact, source-meter-resume")
+At zero the source invalidates the first cell and allocates a fresh
+two-slot Array. The meter rejects the push on the fifth advance. A
+derivation within the byte bound would replay at 12 fuel and contradict
+that rejection. At positive capacities replay gives the exact charge.
 :::
 
 # Replacing Nat imports with defined functions

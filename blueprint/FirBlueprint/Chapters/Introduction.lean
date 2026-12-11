@@ -83,7 +83,8 @@ of source execution does the caller supply? Which Wasm module runs?
 For example, the {bpref "captured-list-algorithms"}[captured recursive exports]
 compute the length and sum of a represented list. The
 {bpref "unified-array-extension"}[unified proof] handles those programs alongside
-programs that use dynamic Arrays. For {bpref "nat-add-wasm-bytes"}[immediate
+programs that use dynamic Arrays. The {bpref "unified-measured-preservation"}[metered theorem]
+computes the required reserve as the source executes. For {bpref "nat-add-wasm-bytes"}[immediate
 Nat addition], the proof follows the production bytes through decoding. The
 decoded module adds 20 and 22 and returns the tagged representation of 42.
 

@@ -3,7 +3,7 @@ import VersoManual
 import VersoBlueprint
 import FirBlueprint.Notation
 import Fir.LeanIR.PassCorrectness
-import FirBlueprint.Targets.SourceSafety
+import FirBlueprint.Targets.SourceMeter
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -489,6 +489,45 @@ affordable charge and preserves the invariant with that charge subtracted.
 :::proof "source-invariant-safety"
 Induct on fuel. Use the invariant step once for the head of the path and
 the induction hypothesis at its successor.
+:::
+
+:::definition "source-meter" (uses := "source-fuel-runner, source-prefix-safety") (lean := "FirBlueprint.Targets.SourceMeter.measure, FirBlueprint.Targets.SourceMeter.Exact") (autoDeps := false)
+A meter at a state either rejects an advance or returns its charge. It is
+exact when, on states that advance, returning $`c` is equivalent to the local
+policy admitting $`c`. The metered runner pairs the original result with
+the sum of the charges. A rejected advance gives `none`. A terminal
+inspection ends the run without querying the meter.
+:::
+
+:::theorem "source-meter-safety" (uses := "source-meter, source-prefix-safety") (lean := "FirBlueprint.Targets.SourceMeter.run_eq, FirBlueprint.Targets.SourceMeter.safe_iff, FirBlueprint.Targets.SourceMeter.sufficient_iff") (autoDeps := false)
+A metered result agrees with the unmodified runner, including the complete
+residual state on exhaustion. For an exact meter, a prefix is safe at
+reserve $`b` precisely when metering succeeds with a charge at most $`b`.
+This includes runs that exhaust their fuel or report a fault.
+:::
+:::proof "source-meter-safety"
+Induct on fuel. At a successor step split the reserve between the current
+charge and the rest of the computation. Exactness identifies the first
+charge, and the induction hypothesis accounts for the suffix.
+:::
+
+:::definition "source-charged-steps" (uses := "executable_evaluation, source-prefix-safety") (lean := "FirBlueprint.Targets.SourceMeter.ChargedSteps") (autoDeps := false)
+A charged path records the number of advances, the sum of their local
+charges and the initial and final machine states. Each advance carries
+its own evidence for the policy.
+:::
+
+:::theorem "source-meter-resume" (uses := "source-meter, source-charged-steps") (lean := "FirBlueprint.Targets.SourceMeter.resume, FirBlueprint.Targets.SourceMeter.ChargedSteps.measured, FirBlueprint.Targets.SourceMeter.ChargedSteps.finished, FirBlueprint.Targets.SourceMeter.ChargedSteps.take, FirBlueprint.Targets.SourceMeter.ChargedSteps.count_lt_of_done") (autoDeps := false)
+A prefix that exhausts $`n` fuel can be resumed with $`m` more. Add the
+prefix charge to the new charge and propagate rejection. This gives
+exactly the result at $`n+m`. For an exact meter a charged path of length
+$`n` reaches its final state at fuel $`n`. If this state is terminal, precisely
+the larger fuel bounds report completion, at the same charge.
+:::
+:::proof "source-meter-resume"
+Induct on the first fuel bound to split the run at its residual state.
+Induction on a charged path accounts for each advance and bounds the
+charge of every prefix. Resuming at a terminal state takes one inspection.
 :::
 
 :::definition "current_machine_theorem_boundary" (uses := "source-run-completeness, exec_steps_soundness") (autoDeps := false)
