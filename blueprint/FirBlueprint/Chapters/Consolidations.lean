@@ -15,8 +15,10 @@ import FirBlueprint.Targets.ResidentBignumNatAddWasmBytes
 import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes
 import FirBlueprint.Targets.ResidentListSumBignumWasmBytes
 import FirBlueprint.Targets.ResidentArrayWasmBytes
+import FirBlueprint.Targets.ResidentClosureDispatchBoundary
 
 open Verso.Genre Verso.Genre.Manual Informal
+open Verso.Genre.Manual.InlineLean
 
 namespace FirBlueprint.Chapters.Consolidations
 
@@ -358,6 +360,18 @@ closure allocation and table-based `call_indirect` / `fir_apply`) through
 zero-import `.wasm` binary executing under `Wasm.HostEnv.empty`, proving
 agreement with the source interpreter across partial application,
 underapplication, saturation, and linear-memory closure headers.
+
+The table-based dispatch requirement needs a compiler and binary-format
+change. The current lowerer checks the closure header and reads its captures.
+{name FirBlueprint.Targets.ResidentClosureDispatchBoundary.underappliedCandidate_extendsCaptures}`underappliedCandidate_extendsCaptures`
+shows that underapplication requests a new closure with extended captures.
+{name FirBlueprint.Targets.ResidentClosureDispatchBoundary.saturatedCandidate_callsDeclaration}`saturatedCandidate_callsDeclaration`
+shows that saturation calls the selected declaration directly.
+The closure target IDs in linear memory are metadata for the header checks.
+{name FirBlueprint.Targets.ResidentClosureDispatchBoundary.adapt_hasNoDispatchTable}`adapt_hasNoDispatchTable`
+proves that successful adaptation has empty Wasm table and element spaces.
+{name FirBlueprint.Targets.ResidentClosureDispatchBoundary.encodeValidated_hasNoDispatchTable}`encodeValidated_hasNoDispatchTable`
+proves that production encoding emits neither section.
 :::
 
 :::theorem "resident-reuse-wasm-bytes" (parent := "execution") (tags := "open") (uses := "heap-allocating-resident-linking, reuse-exact-budgets, unified-reuse-closure-mixed-witness") (autoDeps := false)
