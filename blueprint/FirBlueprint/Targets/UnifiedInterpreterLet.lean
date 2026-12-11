@@ -1,8 +1,11 @@
+import FirBlueprint.Targets.SourceMeter
+import FirBlueprint.Targets.UnifiedRunSafety
 import FirBlueprint.Targets.UnifiedFragmentExternalValues
 import FirBlueprint.Targets.UnifiedFragmentLowering
 import FirBlueprint.Targets.ArithFragmentPreservation
 import FirBlueprint.Targets.CoreFragmentExecution
 
+open FirBlueprint.Targets.SourceMeter
 open Lean Lean.Compiler Fir.LeanIR.Impure Fir.Wasm.Concrete
 open Fir.LeanIR (ImpureProgram)
 open FirBlueprint.Contracts.UnifiedFragment
@@ -22,11 +25,28 @@ private theorem arrayExternalValueCount {runtime : RuntimeState} {name : Name}
     values.size = (UnifiedExternal.array op).paramTypes.size := by
   cases step <;> cases operation <;> rfl
 
+private theorem arrayInputs {runtime name values response cost}
+    (step : ArrayExternalBudget runtime name values response cost) :
+    ExternalInputs runtime name values cost := by
+  cases step with
+  | empty natural => exact .empty natural
+  | push live ordinary unique spare _ => exact .push live ordinary unique spare
+  | size live => exact .size live
+  | get live index fits retained =>
+    refine .get live index fits ?_
+    have isObject {v after} (ok : incValue runtime v 1 true = .ok after) :
+        ∃ reference, v = .object reference := by
+      cases v <;> try contradiction
+      exact ⟨_, rfl⟩
+    exact isObject retained
+  | add left right => exact .nat (op := .add) rfl left right
+
 private theorem externalLetSteps {program : ImpureProgram} {actual : JoinEnv}
     {runtime : RuntimeState} {env : Env} {decl : LCNF.LetDecl .impure}
     {tail : LCNF.Code .impure} {target : LCNF.Decl .impure}
     {args : Array (LCNF.Arg .impure)} {values : Array Value}
     {metadata : ExternAttrData} {response : ExternalResponse} {entry : Name} {op : UnifiedExternal}
+    {cost : Nat} {frames : List Frame}
     (src : UnifiedProgram program entry)
     (source : decl.value = .fap target.name args)
     (operands : evalArgs env args = .ok values)
@@ -34,11 +54,12 @@ private theorem externalLetSteps {program : ImpureProgram} {actual : JoinEnv}
     (external : target.value = .extern metadata)
     (named : UnifiedExternal.ofName target.name = some op)
     (arity : values.size = op.paramTypes.size)
+    (inputs : ExternalInputs runtime target.name values cost)
     (called : validationExternals.call (declarationRequest target values) runtime = .ok response) :
-    ∃ n, ExecSteps validationExternals (n + 1)
-      { program, runtime, env, joins := actual, control := .code (.let decl tail) }
+    ∃ n, ChargedSteps validationExternals LocalCharge (n + 1) cost
+      { program, runtime, env, joins := actual, frames, control := .code (.let decl tail) }
       { program, runtime := semanticExternalRuntimeAfter (declarationRequest target values) runtime response,
-        env := bind env decl.fvarId response.value, joins := actual, control := .code tail } := by
+        env := bind env decl.fvarId response.value, joins := actual, frames, control := .code tail } := by
   have member := Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found)
   obtain ⟨_, _, chosen, _, _, _, types, _, _⟩ := unifiedExternalImport src member external
   cases Option.some.inj (chosen.symm.trans named)
@@ -53,13 +74,13 @@ private theorem externalLetSteps {program : ImpureProgram} {actual : JoinEnv}
     simp [bindParams, size]
   obtain ⟨calleeEnv, bound⟩ := binds
   let start : MachineState :=
-    { program, runtime, env, joins := actual, control := .code (.let decl tail) }
+    { program, runtime, env, joins := actual, frames, control := .code (.let decl tail) }
   let staged := { pushBindFrame start decl tail with control := .invokeName target.name values }
   let waiting := { staged with env := calleeEnv, joins := [] }
   let request := declarationRequest target values
   let finish : MachineState :=
     { program, runtime := semanticExternalRuntimeAfter request runtime response,
-      env := bind env decl.fvarId response.value, joins := actual, control := .code tail }
+      env := bind env decl.fvarId response.value, joins := actual, frames, control := .code tail }
   have stagedStep : executeStep validationExternals start = .next staged := by
     simp [executeStep, coreStep, evalLetValue, source, operands, start, staged,
       pushBindFrame, Bind.bind, Except.bind, Pure.pure, Except.pure]
@@ -78,7 +99,9 @@ private theorem externalLetSteps {program : ImpureProgram} {actual : JoinEnv}
     simp [executeStep, coreStep, resumeExternal, MachineState.withValue,
       semanticExternalRuntimeAfter, semanticExternalEvent, request, waiting, staged,
       start, pushBindFrame, finish]
-  exact ⟨2, .step stagedStep (.step invoked (.step resumed (.refl finish)))⟩
+  have paid : LocalCharge start cost := by
+    simpa [LocalCharge, LetCharge, start, source, found, external, operands] using inputs
+  exact ⟨2, .step stagedStep paid (.step invoked rfl (.step resumed rfl (.refl finish)))⟩
 
 private def arithOperation : NatOperation → FirBlueprint.Contracts.ArithFragment.NatOperation
   | .add => .add
@@ -122,6 +145,58 @@ private theorem natExternalCall {target : LCNF.Decl .impure} {runtime : RuntimeS
     (op := arithOperation op) name rfl leftArg rightArg
 
 /-- Every non-code-call let derivation is one or three actual source-machine steps. -/
+theorem UnifiedLetExecution.chargedSteps {program entry runtime env decl middle value cost}
+    (src : UnifiedProgram program entry)
+    (step : UnifiedLetExecution program runtime env decl middle value cost)
+    (within : cost < UInt32.size) (actual : JoinEnv) (tail : LCNF.Code .impure) (frames : List Frame) :
+    ∃ n, ChargedSteps validationExternals LocalCharge (n + 1) cost
+      { program, runtime, env, joins := actual, frames, control := .code (.let decl tail) }
+      { program, runtime := middle, env := bind env decl.fvarId value,
+        joins := actual, frames, control := .code tail } := by
+  cases step with
+  | lit source =>
+    refine ⟨0, .step ?_ ?_ (.refl _)⟩
+    simp [executeStep, coreStep, evalLetValue, source, pure, Except.pure]
+    simp [LocalCharge, LetCharge, DirectCharge, source]
+    simp [FirTalos.Concrete.directLetAllocationCost, source]
+  | ctor source operands allocated =>
+    refine ⟨0, .step ?_ ?_ (.refl _)⟩
+    simp [executeStep, coreStep, evalLetValue, source, operands, allocated,
+      Bind.bind, Except.bind, pure, Except.pure]
+    simp [LocalCharge, LetCharge, DirectCharge, source]
+    rfl
+  | proj source found projected =>
+    refine ⟨0, .step ?_ ?_ (.refl _)⟩
+    simp [executeStep, coreStep, evalLetValue, source, lookupValue, found, projected,
+      Bind.bind, Except.bind, pure, Except.pure]
+    simp [LocalCharge, LetCharge, DirectCharge, source]
+  | box source found boxed =>
+    refine ⟨0, .step ?_ ?_ (.refl _)⟩
+    simp [executeStep, coreStep, evalLetValue, source, lookupValue, found, boxed,
+      Bind.bind, Except.bind, pure, Except.pure]
+    simp [LocalCharge, LetCharge, DirectCharge, source, evalLetValue, lookupValue, found, boxed,
+      Bind.bind, Except.bind, pure, Except.pure]
+    rfl
+  | unbox source found unboxed compatible =>
+    refine ⟨0, .step ?_ ?_ (.refl _)⟩
+    simp [executeStep, coreStep, evalLetValue, source, lookupValue, found, unboxed,
+      Bind.bind, Except.bind, pure, Except.pure]
+    simpa [LocalCharge, LetCharge, DirectCharge, source, found] using compatible
+  | natExternal source operands found external operation leftArg rightArg =>
+    rename_i args leftValue rightValue metadata op left right target
+    have named : UnifiedExternal.ofName target.name = some (.nat op) := by
+      simp [UnifiedExternal.ofName, operation, Option.orElse]
+    exact externalLetSteps src source operands found external named rfl
+      (.nat operation leftArg rightArg) (natExternalCall operation leftArg rightArg)
+  | arrayExternal source operands found external operation primitive =>
+    rename_i args values metadata arrayOp response target
+    have named : UnifiedExternal.ofName target.name = some (.array arrayOp) := by
+      rw [UnifiedExternal.ofName, arrayName_notNat operation, operation]
+      rfl
+    exact externalLetSteps src source operands found external named
+      (arrayExternalValueCount primitive operation) (arrayInputs primitive) (primitive.sourceCall _ _ within)
+
+/-- Every non-code-call let derivation is one or three actual source-machine steps. -/
 theorem UnifiedLetExecution.steps {program entry runtime env decl middle value cost}
     (src : UnifiedProgram program entry)
     (step : UnifiedLetExecution program runtime env decl middle value cost)
@@ -130,38 +205,7 @@ theorem UnifiedLetExecution.steps {program entry runtime env decl middle value c
       { program, runtime, env, joins := actual, control := .code (.let decl tail) }
       { program, runtime := middle, env := bind env decl.fvarId value,
         joins := actual, control := .code tail } := by
-  cases step with
-  | lit source =>
-    refine ⟨0, .step ?_ (.refl _)⟩
-    simp [executeStep, coreStep, evalLetValue, source, pure, Except.pure]
-  | ctor source operands allocated =>
-    refine ⟨0, .step ?_ (.refl _)⟩
-    simp [executeStep, coreStep, evalLetValue, source, operands, allocated,
-      Bind.bind, Except.bind, pure, Except.pure]
-  | proj source found projected =>
-    refine ⟨0, .step ?_ (.refl _)⟩
-    simp [executeStep, coreStep, evalLetValue, source, lookupValue, found, projected,
-      Bind.bind, Except.bind, pure, Except.pure]
-  | box source found boxed =>
-    refine ⟨0, .step ?_ (.refl _)⟩
-    simp [executeStep, coreStep, evalLetValue, source, lookupValue, found, boxed,
-      Bind.bind, Except.bind, pure, Except.pure]
-  | unbox source found unboxed compatible =>
-    refine ⟨0, .step ?_ (.refl _)⟩
-    simp [executeStep, coreStep, evalLetValue, source, lookupValue, found, unboxed,
-      Bind.bind, Except.bind, pure, Except.pure]
-  | natExternal source operands found external operation leftArg rightArg =>
-    rename_i args leftValue rightValue metadata op left right target
-    have named : UnifiedExternal.ofName target.name = some (.nat op) := by
-      simp [UnifiedExternal.ofName, operation, Option.orElse]
-    exact externalLetSteps src source operands found external named rfl
-      (natExternalCall operation leftArg rightArg)
-  | arrayExternal source operands found external operation primitive =>
-    rename_i args values metadata arrayOp response target
-    have named : UnifiedExternal.ofName target.name = some (.array arrayOp) := by
-      rw [UnifiedExternal.ofName, arrayName_notNat operation, operation]
-      rfl
-    exact externalLetSteps src source operands found external named
-      (arrayExternalValueCount primitive operation) (primitive.sourceCall _ _ within)
+  obtain ⟨n, path⟩ := step.chargedSteps src within actual tail []
+  exact ⟨n, path.execSteps⟩
 
 end FirBlueprint.Targets.UnifiedFragment
