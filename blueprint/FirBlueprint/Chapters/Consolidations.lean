@@ -12,6 +12,7 @@ import FirBlueprint.Targets.ResidentArithZeroImport
 import FirBlueprint.Targets.ResidentHeapObjectWasmBytes
 import FirBlueprint.Targets.ResidentBignumNatAddWasmBytes
 import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes
+import FirBlueprint.Targets.ResidentListSumBignumWasmBytes
 
 open Verso.Genre Verso.Genre.Manual Informal
 
@@ -277,14 +278,18 @@ tagged path (`ProductionBinary.checkedDecOnce`).
 
 # Cycle 6 formalization frontier
 
-These open targets name the remaining Cycle 6 Blueprint-driven proof slices
-before their Lean realizations are authored.
+These targets record the Cycle 6 Blueprint-driven proof slices and their
+current Lean realizations.
 
-:::theorem "resident-list-sum-bignum-release-wasm-bytes" (parent := "execution") (tags := "open") (uses := "resident-list-algorithms-wasm-bytes, resident-bignum-nat-add-wasm-bytes") (autoDeps := false)
-Lift the closed zero-import `List.sum` `.wasm` binary proof to overflowing and
-multi-limb bignum sums, exercising real linear-memory heap allocation and
-resident leaf deallocation (`terminatesWith_installedDecrementLeaf`) on
-intermediate bignum sums as the recursion unwinds under `Wasm.HostEnv.empty`.
+:::theorem "resident-list-sum-bignum-release-wasm-bytes" (parent := "execution") (uses := "resident-list-algorithms-wasm-bytes, resident-bignum-nat-add-wasm-bytes") (lean := "FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumBignumReleaseWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumOverflowWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumTwoLimbReleaseWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumThreeLimbCarryWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.releaseWrapperLeafWasmBytes") (autoDeps := false)
+The captured recursive `List.sum` compiles to a closed production `.wasm`
+binary that runs under `Wasm.HostEnv.empty`. Summing `[1, 1, 2147483647]`
+promotes the inner sum to a heap natural and returns `2147483649`.
+Summing `[1, 2^64, 2^64]` returns `2^65 + 1` and summing
+`[1, 2^128 - 1, 2^128 - 1]` carries into a third limb. Both runs free
+the two temporary bignum headers while preserving the shared input.
+The binary's release wrapper satisfies the shared count-one leaf decrement
+refinement (`terminatesWith_installedDecrementLeaf`) for represented heaps.
 :::
 
 :::theorem "unified-reuse-and-closures-extension" (parent := "execution") (tags := "open") (uses := "unified-array-extension, reuse-exact-budgets") (autoDeps := false)
