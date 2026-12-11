@@ -29,12 +29,12 @@ variable {program : ImpureProgram} {entry : Name}
 /-- Only two consequences of static admission are needed during replay.
 Fresh binders preserve outer joins. The checker rules out empty argument
 lists at internal calls, so those calls bypass the global cache. -/
-private structure CheckedBody (program : ImpureProgram) (joins : JoinEnv)
+structure CheckedBody (program : ImpureProgram) (joins : JoinEnv)
     (code : LCNF.Code .impure) : Prop where
   unique : ((joins.map Prod.fst ++ codeBinders code).map FVarId.name).Nodup
   checked : ∃ locals result, checkUnifiedCode program locals joins result code = true
 
-private theorem checkedDeclaration {decl : LCNF.Decl .impure} {body : LCNF.Code .impure}
+theorem checkedDeclaration {decl : LCNF.Decl .impure} {body : LCNF.Code .impure}
     (src : UnifiedProgram program entry) {name : Name}
     (found : program.findDecl? name = some decl) (code : decl.value = .code body) :
     CheckedBody program [] body := by
@@ -58,7 +58,7 @@ private theorem checkedDeclaration {decl : LCNF.Decl .impure} {body : LCNF.Code 
         | some kind =>
           exact ⟨locals, kind, by simpa only [ann, code, params, result, Option.any_some] using checked⟩
 
-private theorem CheckedBody.letParts {joins decl tail}
+theorem CheckedBody.letParts {joins decl tail}
     (h : CheckedBody program joins (.let decl tail)) :
     (∃ locals kind, checkLet program locals kind decl.value = true) ∧
       CheckedBody program joins tail := by
@@ -75,7 +75,7 @@ private theorem CheckedBody.letParts {joins decl tail}
       exact ⟨⟨locals, kind, ok.1⟩, ((List.sublist_cons_self _ _).append_left _ |>.map FVarId.name).nodup unique,
         _, result, ok.2⟩
 
-private theorem CheckedBody.joinParts {joins decl tail}
+theorem CheckedBody.joinParts {joins decl tail}
     (h : CheckedBody program joins (.jp decl tail)) :
     CheckedBody program ((decl.fvarId, decl) :: joins) tail ∧
       CheckedBody program joins decl.value := by

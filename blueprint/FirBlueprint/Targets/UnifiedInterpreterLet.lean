@@ -133,7 +133,7 @@ theorem UnifiedLetExecution.steps {program entry runtime env decl middle value c
   cases step with
   | lit source =>
     refine ⟨0, .step ?_ (.refl _)⟩
-    simp [executeStep, coreStep, evalLetValue, source, Bind.bind, Except.bind, pure, Except.pure]
+    simp [executeStep, coreStep, evalLetValue, source, pure, Except.pure]
   | ctor source operands allocated =>
     refine ⟨0, .step ?_ (.refl _)⟩
     simp [executeStep, coreStep, evalLetValue, source, operands, allocated,
