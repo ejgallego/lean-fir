@@ -122,7 +122,7 @@ theorem capturedAffineNat_unifiedEndToEnd (a b : Nat)
   obtain ⟨final, value, natural, trace⟩ := affineSource aInput bInput state.related.heap.locationsBeforeNext
   have run := ofRCExecution (fun found => by
     obtain rfl := Option.some.inj (found.symm.trans affineAddDecl.findDecl)
-    exact ⟨by cbv, by cbv⟩) trace
+    exact ⟨by cbv, by cbv⟩) trace.execution
   obtain ⟨symbolic, target, hosts, lowered, validated, adapted, resolved, returns⟩ :=
     unifiedEndToEndPreservation (inputValues := #[av, bv]) (paramKinds := #[.tobject, .tobject])
       (resultKind := .tobject) (physicalArgs := [physicalOfLane (.word32 bw), physicalOfLane (.word32 aw)])
@@ -143,7 +143,7 @@ theorem capturedRecursiveLength_unifiedEndToEnd (xs : List Nat)
   obtain ⟨final, value, _, _, natural, trace⟩ := lengthSource encoded state.related.heap.locationsBeforeNext
   have run := ofRCExecution (fun found => by
     obtain rfl := Option.some.inj (found.symm.trans lengthAddDecl.findDecl)
-    exact ⟨by cbv, by cbv⟩) trace
+    exact ⟨by cbv, by cbv⟩) trace.execution
   obtain ⟨symbolic, target, hosts, lowered, validated, adapted, resolved, returns⟩ :=
     unifiedEndToEndPreservation (inputValues := #[input]) (paramKinds := #[.tobject])
       (resultKind := .tobject) (physicalArgs := [physicalOfLane (.word32 word)])
@@ -165,7 +165,7 @@ theorem capturedListSum_unifiedEndToEnd (xs : List Nat)
   obtain ⟨final, value, _, _, natural, trace⟩ := sumSource encoded state.related.heap.locationsBeforeNext
   have run := ofRCExecution (fun found => by
     obtain rfl := Option.some.inj (found.symm.trans sumAddDecl.findDecl)
-    exact ⟨by cbv, by cbv⟩) trace
+    exact ⟨by cbv, by cbv⟩) trace.execution
   obtain ⟨symbolic, target, hosts, lowered, validated, adapted, resolved, returns⟩ :=
     unifiedEndToEndPreservation (inputValues := #[input]) (paramKinds := #[.tobject])
       (resultKind := .tobject) (physicalArgs := [physicalOfLane (.word32 word)])

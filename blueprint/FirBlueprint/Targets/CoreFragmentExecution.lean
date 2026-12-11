@@ -1,5 +1,6 @@
 import FirBlueprint.Targets.CoreFragmentLowering
 import FirBlueprint.Targets.NatFragmentExecution
+import FirTalos.ConcreteArrayExternal
 
 /-! Successful source executions with the cost of their concrete allocations. -/
 
@@ -133,7 +134,7 @@ private theorem sourceCallSteps {runtime middle final : RuntimeState}
     (next : ExecSteps validationExternals nextSteps
       (codeState program middle (bind env decl.fvarId value) tail)
       (yieldState program final finalEnv result)) :
-    ∃ steps, ExecSteps validationExternals steps (codeState program runtime env (.let decl tail))
+    ExecSteps validationExternals (calleeSteps + nextSteps + 3) (codeState program runtime env (.let decl tail))
       (yieldState program final finalEnv result) := by
   let staged := { pushBindFrame (codeState program runtime env (.let decl tail)) decl tail with
     control := .invokeName name values }
@@ -145,8 +146,8 @@ private theorem sourceCallSteps {runtime middle final : RuntimeState}
     rw [executeStep, enter]
     rfl
   have underCaller := FirTalos.Correctness.ExecSteps.withFrameSuffix (suffix := caller) callee
-  obtain ⟨steps, resumed⟩ := FirTalos.Correctness.ExecSteps.trans underCaller (.step rfl next)
-  exact ⟨steps + 1 + 1, .step (sourceStaged source operands) (.step entered resumed)⟩
+  exact .step (sourceStaged source operands)
+    (.step entered (execSteps_trans_exact (prefixCount := calleeSteps) (suffixCount := nextSteps + 1) underCaller (.step rfl next)))
 
 private theorem sourceAddSteps {runtime final : RuntimeState} {env calleeEnv finalEnv : Env}
     {decl : LCNF.LetDecl .impure} {tail : LCNF.Code .impure} {target : LCNF.Decl .impure}
@@ -161,7 +162,7 @@ private theorem sourceAddSteps {runtime final : RuntimeState} {env calleeEnv fin
       (codeState program (NatFragment.additionRuntime runtime leftValue rightValue (left + right))
         (bind env decl.fvarId (literal runtime (.nat (left + right))).2) tail)
       (yieldState program final finalEnv result)) :
-    ∃ count, ExecSteps validationExternals count (codeState program runtime env (.let decl tail))
+    ExecSteps validationExternals (steps + 3) (codeState program runtime env (.let decl tail))
       (yieldState program final finalEnv result) := by
   let staged := { pushBindFrame (codeState program runtime env (.let decl tail)) decl tail with
     control := .invokeName ``Nat.add #[leftValue, rightValue] }
@@ -180,7 +181,7 @@ private theorem sourceAddSteps {runtime final : RuntimeState} {env calleeEnv fin
     (validation_natAdd inputs).1
   have invoked : executeStep validationExternals staged = .next (resumeExternal request waiting response) := by
     simp only [executeStep, classified, called]
-  exact ⟨steps + 1 + 1 + 1, .step (sourceStaged source operands) (.step invoked (.step rfl next))⟩
+  exact .step (sourceStaged source operands) (.step invoked (.step rfl next))
 
 private theorem CoreExecutionBudget.yields {runtime final : RuntimeState} {env : Env}
     {code : LCNF.Code .impure} {value : Value} {bytes : Nat}
@@ -214,12 +215,10 @@ private theorem CoreExecutionBudget.yields {runtime final : RuntimeState} {env :
   | call source operands found code nonempty bound _ _ callIH nextIH =>
     obtain ⟨_, _, calleeSteps⟩ := callIH
     obtain ⟨_, finalEnv, nextSteps⟩ := nextIH
-    obtain ⟨steps, executed⟩ := sourceCallSteps source operands found code nonempty bound calleeSteps nextSteps
-    exact ⟨steps, finalEnv, executed⟩
+    exact ⟨_, finalEnv, sourceCallSteps source operands found code nonempty bound calleeSteps nextSteps⟩
   | add source operands found external bound leftArg rightArg _ ih =>
     obtain ⟨_, finalEnv, continued⟩ := ih
-    obtain ⟨steps, executed⟩ := sourceAddSteps source operands found external bound leftArg rightArg continued
-    exact ⟨steps, finalEnv, executed⟩
+    exact ⟨_, finalEnv, sourceAddSteps source operands found external bound leftArg rightArg continued⟩
 
 /-- The allocation derivation follows the real interpreter to its complete
 successful observation, including the trace of external additions. -/

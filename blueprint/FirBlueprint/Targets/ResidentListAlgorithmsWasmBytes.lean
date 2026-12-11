@@ -268,71 +268,22 @@ open FirBlueprint.Targets.CoreFragment FirBlueprint.Targets.ObjectFamilyRCFragme
 open private validationExternals from Fir.Validation.LCNF
 open private lengthSource sumSource TemporaryNat.argument
   from FirBlueprint.Targets.CapturedRealAlgorithms
-open private codeState yieldState invokeSaturated sourceLetStep sourceCallSteps sourceAddSteps
-  from FirBlueprint.Targets.CoreFragmentExecution
-
-private theorem rcYields {program : Fir.LeanIR.ImpureProgram}
-    {runtime final : RuntimeState} {env : Env} {code : Lean.Compiler.LCNF.Code .impure}
-    {value : Value} {bytes : Nat}
-    (execution : RCExecutionBudget program runtime env code final value bytes) :
-    ∃ steps finalEnv, ExecSteps validationExternals steps (codeState program runtime env code)
-      (yieldState program final finalEnv value) := by
-  induction execution with
-  | ret found =>
-    rename_i currentEnv _ _ _
-    exact ⟨1, currentEnv, .step
-      (by simp [executeStep, coreStep, codeState, yieldState, lookupValue, found]) (.refl _)⟩
-  | literal source _ ih =>
-    obtain ⟨steps, finalEnv, continued⟩ := ih
-    exact ⟨steps + 1, finalEnv, .step (sourceLetStep (by
-      simp [evalLetValue, codeState, source, pure, Except.pure])) continued⟩
-  | ctor source operands allocated _ ih =>
-    obtain ⟨steps, finalEnv, continued⟩ := ih
-    exact ⟨steps + 1, finalEnv, .step (sourceLetStep (by
-      simp [evalLetValue, codeState, source, operands, allocated,
-        Bind.bind, Except.bind, pure, Except.pure])) continued⟩
-  | proj source found projected _ ih =>
-    obtain ⟨steps, finalEnv, continued⟩ := ih
-    exact ⟨steps + 1, finalEnv, .step (sourceLetStep (by
-      simp [evalLetValue, codeState, source, lookupValue, found, projected,
-        Bind.bind, Except.bind, pure, Except.pure])) continued⟩
-  | caseOf selected _ ih =>
-    obtain ⟨discr, tag, lookedUp, tagged, chosen⟩ := selected
-    obtain ⟨steps, finalEnv, continued⟩ := ih
-    exact ⟨steps + 1, finalEnv, .step
-      (by simp [executeStep, coreStep, codeState, lookedUp, tagged, chosen]) continued⟩
-  | call source operands found code nonempty bound _ _ callIH nextIH =>
-    obtain ⟨_, _, calleeSteps⟩ := callIH
-    obtain ⟨_, finalEnv, nextSteps⟩ := nextIH
-    obtain ⟨steps, executed⟩ := sourceCallSteps source operands found code nonempty bound calleeSteps nextSteps
-    exact ⟨steps, finalEnv, executed⟩
-  | add source operands found external bound leftArg rightArg _ ih =>
-    obtain ⟨_, finalEnv, continued⟩ := ih
-    obtain ⟨steps, executed⟩ := sourceAddSteps source operands found external bound leftArg rightArg continued
-    exact ⟨steps, finalEnv, executed⟩
-  | inc found updated _ _ ih =>
-    obtain ⟨steps, finalEnv, continued⟩ := ih
-    exact ⟨steps + 1, finalEnv, .step
-      (by simp [executeStep, coreStep, codeState, lookupValue, found, updated]) continued⟩
-  | dec found updated _ ih =>
-    obtain ⟨steps, finalEnv, continued⟩ := ih
-    exact ⟨steps + 1, finalEnv, .step
-      (by simp [executeStep, coreStep, codeState, lookupValue, found, updated]) continued⟩
-
-private theorem rcEvaluates {program : Fir.LeanIR.ImpureProgram} {entry : Name}
-    {args : Array Value} {decl : Lean.Compiler.LCNF.Decl .impure}
-    {runtime final : RuntimeState} {env : Env} {code : Lean.Compiler.LCNF.Code .impure}
-    {value : Value} {bytes : Nat}
-    (found : program.findDecl? entry = some decl) (body : decl.value = .code code)
-    (positive : 0 < decl.params.size) (bound : bindParams decl.params args = .ok env)
-    (execution : RCExecutionBudget program runtime env code final value bytes) :
-    ExecEvaluates validationExternals (initialState program entry args runtime)
-      (ReturnedObservation final value) := by
-  obtain ⟨steps, finalEnv, ran⟩ := rcYields execution
-  exact ⟨steps + 1, yieldState program final finalEnv value, .step (by
-    rw [executeStep, invokeSaturated (state := initialState program entry args runtime)
-      rfl found positive bound, body]
-    rfl) ran, rfl⟩
+/-- Both captures need exactly eleven more advances per cons cell.
+The threshold includes the named call and the last inspection. -/
+theorem Algorithm.sourceRun_iff (a : Algorithm) {runtime : RuntimeState} {input : Value}
+    {xs : List Nat} (list : EncodedNatList runtime input xs)
+    (fresh : ∀ location cell, findCell? runtime.heap location = some cell →
+      location < runtime.nextLocation) :
+    ∃ final value, NatArgument final value (a.result xs) ∧
+      ∀ {fuel obs}, runProgram fuel validationExternals a.source a.entry #[input] runtime = .done obs ↔
+        11 * xs.length + 5 ≤ fuel ∧ obs = ReturnedObservation final value := by
+  cases a
+  · obtain ⟨final, value, _, _, natural, ran⟩ := lengthSource list fresh
+    exact ⟨final, value, TemporaryNat.argument natural,
+      fun {_ _} => ran.run_iff recursiveLengthDecl.findDecl rfl (by decide) rfl⟩
+  · obtain ⟨final, value, _, _, natural, ran⟩ := sumSource list fresh
+    exact ⟨final, value, TemporaryNat.argument natural,
+      fun {_ _} => ran.run_iff sumDecl.findDecl rfl (by decide) rfl⟩
 
 /-- The captured source interpreter returns the same mathematical natural used
 by the decoded Wasm theorem, on the source heap representation of the list. -/
@@ -343,13 +294,9 @@ theorem Algorithm.sourceEvaluates (a : Algorithm) {runtime : RuntimeState} {inpu
     ∃ final value, NatArgument final value (a.result xs) ∧
       ExecEvaluates validationExternals (initialState a.source a.entry #[input] runtime)
         (ReturnedObservation final value) := by
-  cases a
-  · obtain ⟨final, value, _, _, natural, ran⟩ := lengthSource list fresh
-    exact ⟨final, value, TemporaryNat.argument natural,
-      rcEvaluates recursiveLengthDecl.findDecl rfl (by decide) rfl ran⟩
-  · obtain ⟨final, value, _, _, natural, ran⟩ := sumSource list fresh
-    exact ⟨final, value, TemporaryNat.argument natural,
-      rcEvaluates sumDecl.findDecl rfl (by decide) rfl ran⟩
+  obtain ⟨final, value, natural, runs⟩ := a.sourceRun_iff list fresh
+  exact ⟨final, value, natural, run_done_sound _ _ _ _
+    (runs.mpr ⟨Nat.le_refl _, rfl⟩)⟩
 
 end SourceExecution
 

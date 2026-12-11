@@ -276,8 +276,7 @@ private theorem ArithExecutionBudget.yields {runtime final : RuntimeState} {env 
   | call source operands found code nonempty bound _ _ callIH nextIH =>
     obtain ⟨_, _, calleeSteps⟩ := callIH
     obtain ⟨_, finalEnv, nextSteps⟩ := nextIH
-    obtain ⟨steps, executed⟩ := sourceCallSteps source operands found code nonempty bound calleeSteps nextSteps
-    exact ⟨steps, finalEnv, executed⟩
+    exact ⟨_, finalEnv, sourceCallSteps source operands found code nonempty bound calleeSteps nextSteps⟩
   | external source operands found external bound leftArg rightArg _ ih =>
     obtain ⟨_, finalEnv, continued⟩ := ih
     obtain ⟨steps, executed⟩ := sourceExternalSteps source operands found external bound leftArg rightArg continued

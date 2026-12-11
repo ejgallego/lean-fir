@@ -52,21 +52,7 @@ theorem mixedRun_iff (x : UInt64) {fuel : Nat} {obs : Observation} :
       #[.scalar (.uint64 x)] {} = .done obs ↔
       31 ≤ fuel ∧ obs = ReturnedObservation (mixedFinal x) (.scalar (.uint64 x)) := by
   obtain ⟨last, prefixRun, _, _, finish⟩ := mixedTrace x
-  have path := SourceFuel.exhausted_iff.mp prefixRun
-  have completes (n : Nat) (enough : 31 ≤ n) :
-      run n validationExternals (mixedStart x) =
-        .done (ReturnedObservation (mixedFinal x) (.scalar (.uint64 x))) :=
-    SourceFuel.done_iff.mpr ⟨30, enough, last, path, finish⟩
-  constructor
-  · intro done
-    have enough : 31 ≤ fuel := by
-      by_contra insufficient
-      have impossible := SourceFuel.done_mono (start := mixedStart x) (more := 30) done (by omega)
-      rw [prefixRun] at impossible
-      contradiction
-    exact ⟨enough, RunResult.done.inj (done.symm.trans (completes fuel enough))⟩
-  · rintro ⟨enough, rfl⟩
-    exact completes fuel enough
+  exact SourceFuel.result_iff (SourceFuel.exhausted_iff.mp prefixRun) finish
 
 open private mixedExecution mixedDecl mixedBody mixedBytes mixedInitial Compiles
   from FirBlueprint.Targets.UnifiedArrayExtension

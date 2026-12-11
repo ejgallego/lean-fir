@@ -1,5 +1,5 @@
 import FirBlueprint.Targets.CapturedObjectFamilyPrograms
-import FirBlueprint.Targets.ObjectFamilyRCFragment
+import FirBlueprint.Targets.CountedRC
 
 /-! Concrete execution of the unchanged final LCNF for the three source algorithms. -/
 
@@ -793,9 +793,9 @@ private theorem affineSource {runtime : RuntimeState} {av bv : Value} {a b : Nat
     (aInput : NatArgument runtime av a) (bInput : NatArgument runtime bv b)
     (fresh : CellsBefore runtime) :
     ∃ final result, NatArgument final result ((a + b) + (a + 1)) ∧
-      RCExecutionBudget capturedAffineNat runtime
+      CountedRC capturedAffineNat runtime
         (bind (bind [] affineDecl.params[0].fvarId av) affineDecl.params[1].fvarId bv)
-        (codeOf affineDecl) final result (affineBytes a b) := by
+        (codeOf affineDecl) final result (affineBytes a b) 13 := by
   let first := NatFragment.additionRuntime runtime av bv (a + b)
   let firstValue := (literal runtime (.nat (a + b))).2
   let one := (literal first (.nat 1)).1
@@ -850,8 +850,8 @@ private theorem lengthSource {runtime : RuntimeState} {input : Value} {xs : List
     (encoded : EncodedNatList runtime input xs) (fresh : CellsBefore runtime) :
     ∃ final result, RuntimeExtension runtime final ∧ CellsBefore final ∧
       TemporaryNat runtime.nextLocation final result xs.length ∧
-      RCExecutionBudget capturedRecursiveLength runtime [(recursiveLengthDecl.params[0].fvarId, input)]
-        (codeOf recursiveLengthDecl) final result (lengthBytes xs) := by
+      CountedRC capturedRecursiveLength runtime [(recursiveLengthDecl.params[0].fvarId, input)]
+        (codeOf recursiveLengthDecl) final result (lengthBytes xs) (11 * xs.length + 3) := by
   induction encoded with
   | nil =>
     exact ⟨runtime, .object (.tagged 0), .refl _, fresh, .tagged 0,
@@ -875,7 +875,7 @@ private theorem lengthSource {runtime : RuntimeState} {input : Value} {xs : List
     refine ⟨final, result, frame.extension preFinal old, frame.fresh addedFresh,
       kept.lowerFloor (extension.trans middleToOne).next, ?_⟩
     refine .caseOf ⟨_, 1, rfl, tag, rfl⟩ (.proj rfl rfl tail ?_)
-    refine .call (target := recursiveLengthDecl) rfl (evalOne rfl) recursiveLengthDecl.findDecl
+    refine .call (ticks := 6) (target := recursiveLengthDecl) rfl (evalOne rfl) recursiveLengthDecl.findDecl
       rfl (by decide +kernel) rfl recursive (.literal (n := 1) rfl ?_)
     exact .add (target := lengthAddDecl) rfl (evalTwo rfl rfl) lengthAddDecl.findDecl rfl rfl
       countAtOne.argument (NatFragment.literalNatArgument middle 1)
@@ -885,8 +885,8 @@ private theorem sumSource {runtime : RuntimeState} {input : Value} {xs : List Na
     (encoded : EncodedNatList runtime input xs) (fresh : CellsBefore runtime) :
     ∃ final result, RuntimeExtension runtime final ∧ CellsBefore final ∧
       TemporaryNat runtime.nextLocation final result xs.sum ∧
-      RCExecutionBudget capturedListSum runtime [(sumDecl.params[0].fvarId, input)]
-        (codeOf sumDecl) final result (sumBytes xs) := by
+      CountedRC capturedListSum runtime [(sumDecl.params[0].fvarId, input)]
+        (codeOf sumDecl) final result (sumBytes xs) (11 * xs.length + 3) := by
   induction encoded with
   | nil =>
     exact ⟨runtime, .object (.tagged 0), .refl _, fresh, .tagged 0,
@@ -904,7 +904,7 @@ private theorem sumSource {runtime : RuntimeState} {input : Value} {xs : List Na
     refine ⟨final, result, frame.extension (extension.trans middleToAdded) old,
       frame.fresh addedFresh, kept.lowerFloor extension.next, ?_⟩
     refine .caseOf ⟨_, 1, rfl, tag, rfl⟩ (.proj rfl rfl head (.proj rfl rfl tail ?_))
-    refine .call (target := sumDecl) rfl (evalOne rfl) sumDecl.findDecl rfl
+    refine .call (ticks := 5) (target := sumDecl) rfl (evalOne rfl) sumDecl.findDecl rfl
       (by decide +kernel) rfl recursive ?_
     exact .add (target := sumAddDecl) rfl (evalTwo rfl rfl) sumAddDecl.findDecl rfl rfl
       (extension.natural fresh natural) countTemp.argument
@@ -945,7 +945,7 @@ theorem capturedAffineNat_preservation :
     aWord bWord budget
   obtain ⟨final, result, decoded, trace⟩ := affineSource aInput bInput related.heap.locationsBeforeNext
   exact ⟨final, result, decoded, preserves related fields descriptors installed clear
-    (.cons aWord (.cons bWord .nil)) budget affineDecl.findDecl affineDecl.body rfl trace⟩
+    (.cons aWord (.cons bWord .nil)) budget affineDecl.findDecl affineDecl.body rfl trace.execution⟩
 
 /-- The actual recursive length export returns the length of every related
 finite list encoding with the required allocation budget. -/
@@ -970,7 +970,7 @@ theorem capturedRecursiveLength_preservation :
   intro xs runtime initial witness input word encoded related fields descriptors installed clear operand budget
   obtain ⟨final, result, _, _, natural, trace⟩ := lengthSource encoded related.heap.locationsBeforeNext
   exact ⟨final, result, natural.argument, preserves related fields descriptors installed clear
-    (.cons operand .nil) budget recursiveLengthDecl.findDecl recursiveLengthDecl.body rfl trace⟩
+    (.cons operand .nil) budget recursiveLengthDecl.findDecl recursiveLengthDecl.body rfl trace.execution⟩
 
 /-- The actual recursive sum export returns the sum of every related finite
 list of naturals with the required allocation budget. -/
@@ -995,7 +995,7 @@ theorem capturedListSum_preservation :
   intro xs runtime initial witness input word encoded related fields descriptors installed clear operand budget
   obtain ⟨final, result, _, _, natural, trace⟩ := sumSource encoded related.heap.locationsBeforeNext
   exact ⟨final, result, natural.argument, preserves related fields descriptors installed clear
-    (.cons operand .nil) budget sumDecl.findDecl sumDecl.body rfl trace⟩
+    (.cons operand .nil) budget sumDecl.findDecl sumDecl.body rfl trace.execution⟩
 
 private def fixtureInput : List Nat → Value
   | [] => natValue 0

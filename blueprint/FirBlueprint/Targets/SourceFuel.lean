@@ -50,6 +50,22 @@ theorem done_mono {more : Nat} (done : run fuel impl start = .done obs) (le : fu
   obtain ⟨n, lt, path⟩ := done_iff.mp done
   exact done_iff.mpr ⟨n, Nat.lt_of_lt_of_le lt le, path⟩
 
+/-- A known terminal path fixes both the observation and the least
+fuel at which any observation can be reported. -/
+theorem result_iff {actual : Observation} (steps : ExecSteps impl count start final)
+    (terminal : executeStep impl final = .done obs) :
+    run fuel impl start = .done actual ↔ count + 1 ≤ fuel ∧ actual = obs := by
+  constructor
+  · intro done
+    have enough : count < fuel := by
+      by_contra insufficient
+      have impossible := done_mono (more := count) done (by omega)
+      rw [exhausted_iff.mpr steps] at impossible
+      contradiction
+    exact ⟨enough, RunResult.done.inj (done.symm.trans (done_iff.mpr ⟨_, enough, _, steps, terminal⟩))⟩
+  · rintro ⟨enough, rfl⟩
+    exact done_iff.mpr ⟨_, enough, _, steps, terminal⟩
+
 /-- A finite executable evaluation gives the very same observation at
 every sufficiently large fuel bound, including for a fault observation. -/
 theorem evaluates_iff_eventually_done :

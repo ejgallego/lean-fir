@@ -1603,8 +1603,7 @@ private theorem ArrayExecutionBudget.yields {runtime final : RuntimeState} {env 
   | call source operands found code nonempty bound _ _ callIH nextIH =>
     obtain ⟨_, _, calleeSteps⟩ := callIH (by omega)
     obtain ⟨_, finalEnv, nextSteps⟩ := nextIH (by omega)
-    obtain ⟨steps, executed⟩ := FirBlueprint.Targets.CoreFragment.sourceCallSteps source operands found code nonempty bound calleeSteps nextSteps
-    exact ⟨steps, finalEnv, executed⟩
+    exact ⟨_, finalEnv, FirBlueprint.Targets.CoreFragment.sourceCallSteps source operands found code nonempty bound calleeSteps nextSteps⟩
   | external source operands found external positive bound primitive _ ih =>
     obtain ⟨_, finalEnv, continued⟩ := ih (by omega)
     obtain ⟨steps, executed⟩ := sourceExternalSteps source operands found external positive bound primitive
