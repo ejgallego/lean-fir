@@ -18,6 +18,7 @@ import FirBlueprint.Targets.ResidentArrayWasmBytes
 import FirBlueprint.Targets.ResidentClosureDispatchBoundary
 import FirBlueprint.Targets.ResidentReuseWasmBytesBoundary
 import FirBlueprint.Targets.ResidentByteArrayWasmBytes
+import FirBlueprint.Targets.ResidentFloatWasmBytes
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -493,4 +494,23 @@ Lift IEEE-754 `Float` boxing, unboxing, and arithmetic operations (`Float.add`,
 `validateModule`, `FirTalos.adapt`, `encodeValidated`, and `decodeWasmModule`
 to a closed zero-import `.wasm` binary executing under `Wasm.HostEnv.empty`,
 proving agreement with IEEE-754 bit patterns and linear-memory heap layout.
+
+The {bpref "resident-float-wasm-bytes-fixture"}[checked fixture] starts from the
+image produced by the executable linker. Its remaining proof obligation is the
+equation identifying that image as the result of `ResidentLinker.linkModule`.
+The Float installer's `rewriteRuntimeInstruction` and
+`rewriteExternalInstruction` are partial traversals whose bodies are opaque
+to Lean's kernel.
+:::
+
+:::theorem "resident-float-wasm-bytes-fixture" (parent := "execution") (uses := "wasm-binary-decoder, symbolic-module-validation") (lean := "FirBlueprint.Targets.ResidentFloatWasmBytes.residentFloatBinaryStages, FirBlueprint.Targets.ResidentFloatWasmBytes.residentFloatWasmBytesPreservation") (autoDeps := false)
+A four-export impure LCNF program lowers successfully. The quoted linker image
+validates, adapts, encodes to Wasm bytes, and decodes with no imports. The source
+interpreter, with `Float.add` and `Float.mul` interpreted by Lean's logical
+Float operations, agrees with the decoded module under `Wasm.HostEnv.empty`
+on seven invocations. These cover finite addition and multiplication,
+rounding a tie to even, a subnormal result, negative zero, a NaN payload
+passed through boxing and unboxing, and a `UInt64` round trip. Each invocation
+leaves one live 40-byte box at address 1024 with the matching header and
+payload, and advances the allocator frontier to 1064.
 :::
