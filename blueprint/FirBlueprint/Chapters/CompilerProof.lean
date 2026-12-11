@@ -80,9 +80,10 @@ return ABI.
 
 The {ref "fragment-atlas"}[fragment theorems] identify the source checks and
 dynamic premises for jumps, mixed scalar ABIs, captured object programs,
-arithmetic, Arrays and reuse. The {bpref "unified-preservation"}[unified theorem]
-handles a single execution that mixes objects, scalars, jumps, arithmetic and
-reference counting. Its {bpref "unified-showcase"}[mixed export] returns the
+arithmetic, Arrays and reuse. The {bpref "unified-end-to-end"}[unified theorem]
+covers objects, scalars, jumps, arithmetic, reference counting and Arrays in
+one {bpref "unified-execution-budget"}[execution derivation]. Its
+{bpref "unified-showcase"}[mixed export] returns the
 original 64-bit word after a recursive call. The {bpref "resident-nat-fragment"}[resident
 linking theorem] and {bpref "nat-add-wasm-bytes"}[binary theorem] answer a
 further question about which executable module supplies the operations.

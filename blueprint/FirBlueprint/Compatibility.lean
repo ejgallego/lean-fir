@@ -9,6 +9,9 @@ namespace FirBlueprint.Compatibility
 open Informal.PreviewManifest
 
 private def redirects : Array (String × String × String) := #[
+  ("Mixed-ABI-preservation___-resident-linking-and-Wasm-bytes/One-execution-theorem-for-five-features",
+    "../../find/?domain=Verso.Genre.Manual.section&name=unified-compilation",
+    "Unified compilation and execution"),
   ("Formal-reference-catalog-_LPAR_W6_RPAR_/Source-and-graph-reading-boundaries",
     "../../find/?domain=Verso.Genre.Manual.section&name=w6-source-boundary",
     "Reading this catalog"),

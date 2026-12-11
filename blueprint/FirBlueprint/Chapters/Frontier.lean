@@ -22,19 +22,21 @@ latest upstream behavior.
 
 ## Where the checked compiler path ends
 
-* {bpref "unified-checked-acceptance"}[Unified acceptance] still takes the
-  success of the checked pipeline. The source-only construction is the Wave 4
-  obligation. The {bpref "unified-entry-limits"}[failure-channel and capacity
-  witnesses] continue to constrain invocation.
+* {bpref "unified-source-acceptance"}[Source admission] supplies the checked
+  pipeline equations. The {bpref "unified-interpreter-bridge"}[remaining source
+  question] is how to recover a charged body derivation from a named call.
+  The {bpref "unified-entry-limits"}[failure-channel and capacity witnesses]
+  still constrain invocation.
 * Closure over-application needs an argument for reapplying leftover operands
   to a returned closure. Checked reference-count operations also leave overflow
   of the 32-bit count outside the {bpref "object-rc-preservation"}[RC theorem].
-* {bpref "resident-nat-fragment"}[Closed resident execution] covers immediate
-  naturals. Heap-producing resident operations require allocator, memory and
-  caller-state refinement across import replacement.
-* {bpref "nat-add-wasm-bytes"}[Decoded Nat.add] runs with empty imports and no
-  active data segments. For a module with active segments, the production
-  binary initializes memory that the current Talos adapter omits.
+* {bpref "resident-nat-fragment"}[Immediate Nat execution] preserves the store.
+  The {bpref "resident-array-bounded-universal-wasm-bytes"}[Array exports]
+  change it. Their {bpref "resident-array-wasm-bytes-capacity-boundary"}[capacity
+  counterexample] explains why unrestricted preservation fails.
+* {bpref "active-data-segment-adaptation"}[Active data segments] agree between
+  adaptation and decoding. Each execution proof must still account for the
+  instructions that access the initialized memory.
 
 ## Current capture: compiler preservation
 

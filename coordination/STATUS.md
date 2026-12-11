@@ -1,14 +1,32 @@
 # FIR live status
 
+Astra holds local FIR coordination and integration for the proof and Blueprint
+pass. Neon released the clean integration worktree at `989d90352` and paused
+on 2026-12-11. No worker assignments or integration requests remained open.
+Remote publication and worktree cleanup still require separate authorization.
+
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
-| Lean 4.37.0-rc1 | meta | primary / `.worktrees/integration-4.37-realizations` | Cutover landed on `main` (`d132a1ed6`) on Lean `v4.37.0-rc1` with `FIR_NICE ?= 19` default priority, `RLIMIT_NOFILE` fix in `scripts/validation_harness.py`, and `make blueprint-targets` axiom gate. |
-| Blueprint realizations | Blueprint | primary / `.worktrees/integration-4.37-realizations` | Cycle 5 landed on VBP `v4.37.0` (`21eac471f`, PRs #509/#529/#531): 19 chapters, 354 captured nodes, 915/915 `vbp check`, 270 HTML pages, 183,481 local targets, 0 broken links; all 4 Cycle 5 Blueprint-first frontier slices complete. |
-| Wave 2–3 fragments & captures | meta | `.worktrees/integration-4.37-realizations` | Zero non-standard axioms across all audited endpoints (`[propext, Classical.choice, Quot.sound]` only). Landed universal `ScalarFragment`, `ObjectFamilyCoreFragment`, `ObjectFamilyRCFragment` (real Lean 4.37 RC1 `List.length`, `List.sum`, `(a+b)+(a+1)`), `ArithFragment` (`factorial`, `triangularSum`), `ArrayFragment`, and `ReuseFragmentTracked` (+ `.dec` `ClosureTablesAgree` boundary). |
-| Architectural Consolidations 1–3 | meta | `.worktrees/integration-4.37-realizations` | **C1 (`UnifiedFragment`)**: extended in-place to 6 axes (`ObjectFamily` + `Scalar` + `JoinPoints` + `Arith` + `RC` + `Array`) with source-only `unifiedCompilerAcceptance_sourceOnly` + `unifiedEndToEndPreservation`, instantiated directly on real Lean 4.37 RC1 `List.length`/`List.sum`/`capturedAffineNat`, `Array` programs, and 6-axis `mixedArrayScalarJoinRC_unifiedEndToEnd` (`0xfedcba9876543210`). **C2 (`ResidentLinkerRefinement`)**: unconditional 0-import `Nat.add` + compositional `hosts.env → Wasm.HostEnv.empty` pass for universal `NatFragment` + `(a+b)+(a+1)`. **C3 (`BinaryRoundTrip`)**: totalized `Binary.lean` + general `decodeModule_encodeValidated` + `decodeModule_encodeValidated_memory` + `activeDataSegmentRead_wasmBytes` (`FirTalos.adapt` retains active data segments identically to `Binary.lean`/`WasmBinaryDecoder`). |
-| Wave 4–5 closed `.wasm` bytes | meta | `.worktrees/integration-4.37-realizations` | Immediate 0-import `.wasm` bytes (`NatFragmentWasmBytes`, `ResidentArithZeroImport`: `factorial` `0 ≤ n ≤ 12`, `triangularSum`) plus Cycle 5 stateful heap-allocating 0-import `.wasm` bytes (`ResidentHeapObjectWasmBytes`: unconditional `UInt64` box + `Option.some` ctor round-trip `1024 → 1104`; `ResidentBignumNatAddWasmBytes`: general core-Wasm 1.0 `adapted → decoded` transport, immediate overflow `2^31`, chained `2^31 + 2^31 = 2^32`, and multi-limb `2^64 + 2^64 = 2^65` via `NaturalAddInstallation` under `Wasm.HostEnv.empty`). |
+| Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Base `989d90352`. Reconcile theorem scope, graph dependencies and target audit coverage. No production contract changes. |
 
-Meta updates this file when an owner, dependency, reviewed checkpoint, or
-decision changes. Use a direct message when another owner needs to act. Link
-validation evidence from the handoff. Git retains the former board, and the
-ignored `.fir-mailbox/` remains local history for offline reference.
+## Proof boundaries at handoff
+
+- [General return](../integration/talos/FirTalos/ConcreteRootedTerminal.lean)
+  consumes current-step admission. The external specification and admission
+  construction in [the draft](../blueprint/FirBlueprint/Targets/Admission.lean)
+  remain under statement review.
+- [Unified preservation](../blueprint/FirBlueprint/Targets/UnifiedFragmentEndToEnd.lean)
+  derives the compiler equations for six interacting features. Relating a
+  successful named interpreter call to the charged body derivation still needs
+  a source invariant. The [fragment atlas](../blueprint/FirBlueprint/Chapters/FragmentAtlas.lean)
+  records the individual fragments and captured programs.
+- [Resident linking and decoded execution](../blueprint/FirBlueprint/Chapters/Consolidations.lean)
+  cover immediate arithmetic, active data segments, heap objects, bignums,
+  recursive lists and bounded Arrays. Cycle 6–7 also identified closure
+  dispatch and constructor reuse limitations. The ByteArray and Float
+  fixtures still need proofs of the production linker equations.
+
+Root updates this file when ownership, dependencies or decisions change.
+Use a direct message when another owner needs to act. The ignored
+`.fir-mailbox/` remains offline history.

@@ -233,13 +233,21 @@ exhibits the invocation that static acceptance alone admits. The
 constructs its entries, and {bpref "core-fragment-recursive-length-preservation"}[list
 length] derives a return for each permitted finite list encoding.
 
-The next unified-fragment obligation is to derive successful checked compilation
-from source admission alone. {bpref "unified-preservation"}[Execution preservation]
-and the {bpref "unified-showcase"}[compiled showcase] already use that success.
-A separate extension of {bpref "resident-nat-fragment"}[resident linking] must
-handle heap-producing operations. At the byte boundary, agreement on active
-data-segment initialization would extend the
-{bpref "wasm-binary-roundtrip"}[production round trip] to a larger semantic claim.
+For the {bpref "unified-program"}[unified fragment], source admission now
+{bpref "unified-source-acceptance"}[constructs the compiler outputs]. The
+{bpref "unified-end-to-end"}[execution theorem] consumes a derivation for the
+body. To start instead from a successful interpreter call, derive that
+{bpref "unified-interpreter-bridge"}[execution evidence] from the call and
+independently justified input conditions.
+
+At the byte boundary, the {bpref "active-data-segment-adaptation"}[memory
+theorem] covers active data initialization. The
+{bpref "resident-heap-object-wasm-bytes"}[boxing example] and
+{bpref "resident-array-bounded-universal-wasm-bytes"}[bounded Array exports]
+allocate in linear memory under the empty host. The next steps differ by
+operation. {bpref "resident-reuse-import-boundary"}[Constructor reuse] still
+leaves two imports, while the {bpref "resident-bytearray-wasm-bytes-fixture"}[ByteArray
+fixture] needs a proof connecting the resident linker to its concrete image.
 
 The {bpref "nat-add-capture-shape"}[actual parameterized Nat-add capture] now
 matches that fragment. Its {bpref "nat-add-capture-totality"}[complete named

@@ -54,33 +54,44 @@ source machine executes that {bpref "lcnf_program_strata"}[captured program].
 Proving that earlier compiler passes and capture preserve the behavior of the
 original Lean program is a separate obligation.
 
-The fixed-program results use the actual compiled code and let the inputs
-vary. The {bpref "nat-fragment-compiler-acceptance"}[Nat fragment acceptance theorem]
-also varies the program. It constructs successful compiler outputs for every
-member of the canonical straight-line literal/add/return fragment. The
-{bpref "nat-fragment-compiler-preservation"}[fragment preservation theorem]
-relates successful source returns to those exports under the represented-input,
-provider and whole-body allocation conditions. The
-{bpref "nat-fragment-multistep-preservation"}[multi-step example] shows the
-specialization on a four-let body.
+Three questions distinguish the results. Which programs vary? What evidence
+of source execution does the caller supply? Which Wasm module runs?
 
-The {bpref "core-fragment-compiler-acceptance"}[Core fragment] admits
-constructor cases, construction, projection and direct calls, including
-self-recursion. Its {bpref "core-fragment-universal-preservation"}[preservation
-theorem] requires an {bpref "core-fragment-all-object-fields"}[object-field heap
-invariant] at entry. A {bpref "core-fragment-preservation-refuted"}[checked
-counterexample] projects an erased field to show why the static rules alone
-are insufficient. The {bpref "core-fragment-option-pair-preservation"}[option
-example] and {bpref "core-fragment-recursive-length-preservation"}[recursive
-length example] apply the theorem. The general compiler theorem still needs
-coverage and preservation for the remaining LCNF forms.
+:::table +header
+*
+  * Result
+  * Source evidence
+  * Target guarantee
+*
+  * {bpref "conditional-return"}[Conditional return] for a supported export
+  * A successful interpreter evaluation of the selected body, with current-step admission, address-space safety and a related entry.
+  * The adapted export terminates at the selected ABI with a {bpref "return-post"}[related result and runtime].
+*
+  * {bpref "nat-fragment-compiler-preservation"}[Every canonical Nat program] of literals, additions and return
+  * A successful named call with represented inputs, an installed provider and space for the whole body.
+  * Compilation succeeds and the adapted export preserves that call, including its ordered effects.
+*
+  * {bpref "unified-end-to-end"}[Every admitted unified program]
+  * A {bpref "unified-execution-budget"}[derivation for the selected body] with an allocation charge, related inputs and the required runtime conditions.
+  * Compilation succeeds and the adapted export returns a representation of the derived value with the related final runtime.
+*
+  * {bpref "nat-fragment-wasm-bytes"}[Closed Nat binaries] within the encoding bounds
+  * Immediate inputs and a successful evaluation by the fragment's bounded evaluator.
+  * The proof constructs a named source run and a run of the decoded bytes with no host imports. They agree on the result.
+:::
 
-Two examples show how far these guarantees reach. The
-{bpref "captured-list-algorithms"}[captured recursive exports] compute the length
-and sum of a represented list. For immediate Nat addition, the
-{bpref "nat-add-wasm-bytes"}[binary theorem] follows the production bytes through
-decoding and execution. For 20 plus 22 the decoded module runs with no host
-imports and returns the tagged representation of 42.
+For example, the {bpref "captured-list-algorithms"}[captured recursive exports]
+compute the length and sum of a represented list. The
+{bpref "unified-array-extension"}[unified proof] handles those programs alongside
+programs that use dynamic Arrays. For {bpref "nat-add-wasm-bytes"}[immediate
+Nat addition], the proof follows the production bytes through decoding. The
+decoded module adds 20 and 22 and returns the tagged representation of 42.
+
+A {bpref "core-fragment-preservation-refuted"}[checked counterexample] explains
+why the entry conditions matter. Projecting an erased field defeats the static
+Core checks alone. The {bpref "core-fragment-universal-preservation"}[Core
+theorem] therefore requires an {bpref "core-fragment-all-object-fields"}[object-field
+invariant] at entry.
 
 The {ref "source-machine"}[source specification] defines the machine, and
 {ref "source-execution"}[effects and observations] describe its public

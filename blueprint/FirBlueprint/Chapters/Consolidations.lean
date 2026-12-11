@@ -1,6 +1,9 @@
 import Verso
 import VersoManual
 import VersoBlueprint
+import FirBlueprint.Targets.JoinFragmentPreservation
+import FirBlueprint.Targets.ArithFragmentPreservation
+import FirBlueprint.Targets.ArrayFragmentPreservation
 import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
 import FirBlueprint.Targets.UnifiedFragmentEndToEnd
@@ -40,51 +43,81 @@ end FirBlueprint.Chapters.Consolidations
 tag := "compiler-consolidations"
 %%%
 
-Three results follow different parts of a compilation. The first relates source
-and target executions across five interacting language features. The second
-replaces an immediate Nat host call with a Wasm function. The third follows the
-actual bytes that encode one such closed module back into an executable module.
+The source checker determines which programs compile. A separate derivation
+describes the execution to preserve. To run without host imports, one must
+also justify the resident implementations and the transition to decoded bytes.
 
-# One execution theorem for five features
+# Unified compilation and execution
+%%%
+tag := "unified-compilation"
+%%%
 
-:::theorem "unified-preservation" (parent := "execution") (uses := "core-fragment-all-object-fields, concrete-runtime-relation, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerPreservation") (leanDocstring := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerPreservation") (autoDeps := false)
-A single induction covers object-family operations, mixed scalar ABIs, nested
-join points, recursive arithmetic and checked reference counting. It takes
-successful lowering, adaptation and host resolution. At invocation, the store
-has the Nat provider installed, a clear failure channel, related heaps, agreeing
-closure tables and room for the execution's byte charge. The export returns a
-representation of the source value at the effective result ABI and relates the
-final store to the source final runtime.
+:::definition "unified-program" (parent := "contracts") (uses := "wasm-support-check, abi-kinds-and-carriers") (lean := "FirBlueprint.Contracts.UnifiedFragment.UnifiedProgram, FirBlueprint.Contracts.UnifiedFragment.checkUnifiedProgram, FirBlueprint.Contracts.UnifiedFragment.checkUnifiedProgram_iff") (autoDeps := false)
+`UnifiedProgram` requires unique declaration and export names, a code entry,
+the shared Wasm support check and a check of every declaration. The last
+check tracks local ABI kinds and scoped joins. It recognizes the supported
+Nat and Array externals and checks the direction of representation changes.
+`checkUnifiedProgram` decides this predicate.
 :::
 
-:::theorem "unified-checked-acceptance" (parent := "compiler") (uses := "symbolic-module-validation") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerAcceptance, FirBlueprint.Targets.UnifiedFragment.Examples.showcaseCompilerAcceptance") (autoDeps := false)
+:::definition "unified-execution-budget" (parent := "contracts") (uses := "source-runtime-model, external_request_protocol") (lean := "FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget, FirBlueprint.Targets.UnifiedFragment.UnifiedLetExecution, FirBlueprint.Targets.UnifiedFragment.UnifiedOutcome") (autoDeps := false)
+A finite derivation starts with a body, a runtime, local bindings and the
+joins in scope. It records the final runtime, either a returned value or a
+transfer to a join, and the total allocation charge along the selected path.
+A direct call adds the callee's charge to the continuation's charge.
+An increment requires room in the reference count. An unbox requires a
+compatible scalar representation. These facts explain why a byte count
+alone cannot witness execution.
+:::
+
+:::theorem "unified-preservation" (parent := "execution") (uses := "unified-program, unified-execution-budget, core-fragment-all-object-fields, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerPreservation") (leanDocstring := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerPreservation") (autoDeps := false)
+One induction handles objects, scalar ABIs, nested joins, recursive
+arithmetic, checked reference counting and dynamic Arrays. It takes successful
+lowering, adaptation and host resolution. The caller supplies related
+operands for the selected declaration, a returning body derivation and space
+for its charge. The initial store has `unifiedProvider` installed, a clear
+failure channel, related heaps with object-valued fields and agreeing closure
+tables. The export returns a representation of the derived value at the
+effective result ABI and relates the final store to the derived runtime.
+:::
+
+:::theorem "unified-checked-acceptance" (parent := "compiler") (uses := "unified-program, symbolic-module-validation") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerAcceptance, FirBlueprint.Targets.UnifiedFragment.Examples.showcaseCompilerAcceptance") (autoDeps := false)
 For a unified program, a successful checked compilation supplies the compiler
 equations. The showcase proves those equations for its actual declarations.
 :::
 
-:::theorem "unified-source-acceptance" (parent := "compiler") (uses := "symbolic-module-validation") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerAcceptance_sourceOnly") (autoDeps := false)
-Every admitted five-axis unified program compiles through `lowerSupported`,
-passes `validateModule` and `FirTalos.adapt`, and resolves its host environment
-without an external checked-compilation premise.
+:::theorem "unified-source-acceptance" (parent := "compiler") (uses := "unified-program, symbolic-module-validation") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerAcceptance_sourceOnly") (autoDeps := false)
+For every admitted unified program, `lowerSupported` succeeds, the symbolic
+module validates, `FirTalos.adapt` succeeds and the hosts resolve. The proof
+also establishes that the compiler's cache table is empty.
 :::
 
-:::theorem "unified-end-to-end" (parent := "execution") (uses := "unified-source-acceptance, unified-preservation") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedEndToEndPreservation") (leanDocstring := "FirBlueprint.Targets.UnifiedFragment.unifiedEndToEndPreservation") (autoDeps := false)
-Combining source-only acceptance with unified execution preservation discharges
-all compiler-stage premises: any admitted unified source execution covered by its
-allocation budget and a clear initial host failure channel compiles, validates,
-adapts, resolves, and returns the exact source value at the exported Wasm entry.
+:::theorem "unified-end-to-end" (parent := "execution") (uses := "unified-program, unified-execution-budget, symbolic-module-validation, core-fragment-all-object-fields, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedEndToEndPreservation") (leanDocstring := "FirBlueprint.Targets.UnifiedFragment.unifiedEndToEndPreservation") (autoDeps := false)
+For an admitted program and a returning body derivation under the invocation
+conditions above, there exist actual compiler outputs satisfying all four
+pipeline equations. Calling the adapted export with the physical arguments
+in stack order produces the related result and runtime at the selected ABI.
 :::
 
-:::theorem "unified-array-extension" (parent := "execution") (uses := "unified-end-to-end, array-fragment, object-rc-preservation, captured-list-algorithms") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedAffineNat_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedRecursiveLength_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedListSum_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.buildPushTwoSize_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.pushAndReadBack_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedArrayScalarJoinRC_unifiedEndToEnd") (leanDocstring := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedArrayScalarJoinRC_unifiedEndToEnd") (autoDeps := false)
-The unified compiler spine extends to a sixth axis covering dynamic `Array`
-operations (`Array.emptyWithCapacity`, `Array.push`, `Array.size`, and
-`Array.get!Internal` with erased type-argument slots) under `unifiedProvider`.
-Without external compiler premises, `unifiedEndToEndPreservation` instantiates
-directly on the real Lean 4.37 RC1 captured algorithms (`capturedAffineNat`,
-`List.length`, and `List.sum`), on dynamic `Array` programs (`buildPushTwoSize`
-and `pushAndReadBack`), and on a six-axis cross-feature showcase combining
-dynamic arrays, `UInt64` boxing/unboxing, constructors, join points, `Nat.add`,
-and checked `.inc`/`.dec` returning `0xfedcba9876543210`.
+:::proof "unified-end-to-end" (uses := "unified-source-acceptance, unified-preservation")
+Construct the symbolic module, its adaptation and the resolved hosts from
+source admission. Use those same outputs in execution preservation, reversing
+the operands to pass from stack order to declaration order.
+:::
+
+:::theorem "unified-array-extension" (parent := "execution") (uses := "concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedAffineNat_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedRecursiveLength_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedListSum_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.buildPushTwoSize_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.pushAndReadBack_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedArrayScalarJoinRC_unifiedEndToEnd") (leanDocstring := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedArrayScalarJoinRC_unifiedEndToEnd") (autoDeps := false)
+The Array operations are `Array.emptyWithCapacity`, `Array.push`, `Array.size`
+and `Array.get!Internal` with erased type-argument slots. The unified theorem
+applies to the captured `capturedAffineNat`, `List.length` and `List.sum`,
+to `buildPushTwoSize` and `pushAndReadBack`, and to an export combining Arrays,
+`UInt64` boxing and unboxing, constructors, joins, `Nat.add` and checked
+`.inc` and `.dec`. The last export returns `0xfedcba9876543210`.
+:::
+
+:::proof "unified-array-extension" (uses := "unified-end-to-end")
+Translate the existing charged derivations for recursive lists and Arrays
+into the unified judgment. For the mixed export, construct the derivation
+directly, following the boxed word through an Array read and a join.
 :::
 
 :::theorem "unified-showcase" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnified_5, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnified_word") (autoDeps := false)
@@ -123,6 +156,33 @@ and still violates the clear-failure return postcondition if a failure is alread
 pending at entry. These witnesses explain the budget and `start.host.failure? = none`
 premises of the execution theorem.
 :::
+
+## From a body derivation to a named call
+
+:::theorem "fragment-interpreter-witnesses" (parent := "execution") (uses := "named-source-entry, executable_evaluation") (lean := "FirBlueprint.Targets.JoinFragment.JoinExecutionBudget.entryEvaluates, FirBlueprint.Targets.ArrayFragment.ArrayExecutionBudget.entryEvaluates, FirBlueprint.Targets.ArithFragment.ArithExecutionBudget.entryEvaluates") (autoDeps := false)
+The Join, Array and arithmetic fragments each have a theorem taking a
+returning derivation for that fragment to a named interpreter evaluation.
+Each uses the declaration and its parameter binding. The Join proof uses
+source admission to control the scope of jumps. The Array proof also bounds
+the charge below `2^32`.
+:::
+
+:::theorem "unified-interpreter-bridge" (parent := "frontier") (tags := "open, statement-review") (uses := "unified-program, unified-execution-budget, named-source-entry, executable_evaluation") (autoDeps := false)
+For a supported, exactly saturated named call with positive arity, determine
+conditions on the inputs, primitive operations and resources under which
+each successful interpreter run yields a returning unified body derivation
+with the same observation and a charge that fits the available space.
+The conditions must justify representation compatibility and reference-count
+headroom at reached operations independently of the desired derivation.
+:::
+
+The {bpref "fragment-interpreter-witnesses"}[fragment proofs] suggest a first
+check in the opposite direction. Replay a given derivation in the interpreter.
+At a call, show how argument binding and the saved caller frame reproduce the
+callee and continuation. At a join, show that the interpreter finds the same
+destination as the lexical derivation. This would establish that a derivation
+describes a real run. Recovering a derivation from a run also requires proving
+that each reached operation satisfies its extra conditions.
 
 # Replacing Nat imports with defined functions
 
@@ -216,13 +276,20 @@ through the terminal-instruction difference. The execution conclusion names
 the module obtained by parsing the emitted bytes.
 :::
 
-:::theorem "nat-fragment-wasm-bytes" (parent := "execution") (uses := "resident-nat-fragment, wasm-binary-roundtrip, wasm-return-suffix") (lean := "FirBlueprint.Targets.NatFragment.natFragmentWasmBytesPreservation, FirBlueprint.Targets.NatFragment.multiStepNatFragmentWasmBytes, FirBlueprint.Targets.NatFragment.multiStepNatFragmentWasmBytes_10_15, FirBlueprint.Targets.NatFragment.multiStepNatFragmentWasmBytes_max") (autoDeps := false)
+:::theorem "nat-fragment-wasm-bytes" (parent := "execution") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, wasm-binary-decoder, named-source-entry, executable_evaluation") (lean := "FirBlueprint.Targets.NatFragment.natFragmentWasmBytesPreservation, FirBlueprint.Targets.NatFragment.multiStepNatFragmentWasmBytes, FirBlueprint.Targets.NatFragment.multiStepNatFragmentWasmBytes_10_15, FirBlueprint.Targets.NatFragment.multiStepNatFragmentWasmBytes_max") (autoDeps := false)
 Composing resident linking with the symbolic binary round-trip lifts zero-import
 byte-level preservation to every canonical immediate `NatFragment` program
 satisfying two source-computable 32-bit section size bounds. For the multi-step
 `(a+b)+(a+1)` export, production `encodeValidated` yields `\x00asm\x01\x00\x00\x00`
 bytes that decode to a zero-import module returning `i32 73` on `(10, 15)` and
 `i32 4294967295` on `(0, 2147483646)` under `Wasm.HostEnv.empty`.
+:::
+
+:::proof "nat-fragment-wasm-bytes" (uses := "resident-nat-fragment, wasm-binary-roundtrip, wasm-return-suffix")
+Identify the linked module from resident preservation with the module used
+by the encoder. The round trip recovers the function bodies up to their
+return suffixes. Transport the resident execution to the decoded module
+using the fact that an explicit return skips that suffix.
 :::
 
 :::theorem "resident-arith-wasm-bytes" (parent := "execution") (uses := "arith-fragment, recursive-arithmetic-examples, wasm-binary-roundtrip, wasm-return-suffix") (lean := "FirBlueprint.Targets.ResidentArithZeroImport.factorialWasmBytesZeroImport, FirBlueprint.Targets.ResidentArithZeroImport.triangularSumWasmBytesZeroImport, FirBlueprint.Targets.ResidentArithZeroImport.factorialWasmBytes_5, FirBlueprint.Targets.ResidentArithZeroImport.factorialWasmBytes_10, FirBlueprint.Targets.ResidentArithZeroImport.triangularSumWasmBytes_10") (autoDeps := false)
@@ -270,7 +337,7 @@ multi-limb bignum `Nat.add` execute directly on decoded production binaries
 without host imports.
 :::
 
-:::theorem "resident-list-algorithms-wasm-bytes" (parent := "execution") (uses := "heap-allocating-resident-linking, unified-array-extension, captured-list-algorithms") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLengthWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.sourceEvaluates, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ProductionBinary.checkedDecOnce, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLength_7_5_wasmBytes, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSum_7_5_30_wasmBytes") (leanDocstring := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional") (autoDeps := false)
+:::theorem "resident-list-algorithms-wasm-bytes" (parent := "execution") (uses := "heap-allocating-resident-linking, captured-list-algorithms") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLengthWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.sourceEvaluates, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ProductionBinary.checkedDecOnce, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLength_7_5_wasmBytes, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSum_7_5_30_wasmBytes") (leanDocstring := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional") (autoDeps := false)
 The real Lean 4.37 RC1 captured recursive algorithms `List.length`
 (`capturedRecursiveLength`) and `List.sum` (`capturedListSum`) compile
 unconditionally through `lowerSupported`, `ResidentLinker.linkModule`,
@@ -386,7 +453,7 @@ the export reaches `unreachable` because dispatch has no matcher for the
 callee with one fixed argument.
 :::
 
-:::theorem "resident-array-wasm-bytes" (parent := "execution") (uses := "heap-allocating-resident-linking, unified-array-extension") (lean := "FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayProductionBinary, FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayWasmBytesPreservation") (autoDeps := false)
+:::theorem "resident-array-wasm-bytes" (parent := "execution") (uses := "wasm-binary-decoder, named-source-entry, executable_evaluation") (lean := "FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayProductionBinary, FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayWasmBytesPreservation") (autoDeps := false)
 Production lowering and resident linking compile two Array exports to one
 zero-import Wasm binary. Both exports call `Array.emptyWithCapacity` with a
 runtime capacity and push two runtime values. One returns `Array.size` and the
@@ -481,17 +548,18 @@ in-place pushes and growth, including release of the original cell after
 the second push copies its first byte.
 :::
 
-:::theorem "resident-array-universal-wasm-bytes" (parent := "execution") (tags := "open") (uses := "resident-array-wasm-bytes, resident-list-algorithms-wasm-bytes") (autoDeps := false)
-Lift the closed zero-import dynamic `Array` `.wasm` binary preservation proof
-from fixed scenario witnesses to universal quantification over arbitrary
-immediate runtime element values, capacities, and in-bounds / out-of-bounds
-indices across both in-place `Array.push` and capacity growth/reallocation
-under `Wasm.HostEnv.empty`.
+:::theorem "resident-array-universal-wasm-bytes" (parent := "execution") (tags := "refuted") (uses := "resident-array-wasm-bytes") (autoDeps := false)
+The original question asked for preservation under `Wasm.HostEnv.empty` for
+every immediate capacity, payload and index. The unrestricted statement is
+false, even for the size export with two small payloads.
 
-The {bpref "resident-array-wasm-bytes-capacity-boundary"}[capacity counterexample]
-refutes the unrestricted capacity quantifier. The
-{bpref "resident-array-bounded-universal-wasm-bytes"}[bounded preservation theorem]
-covers every capacity whose final allocator frontier fits in wasm32.
+The {bpref "resident-array-bounded-universal-wasm-bytes"}[bounded theorem]
+covers capacities whose final allocator frontier fits in wasm32.
+:::
+
+:::proof "resident-array-universal-wasm-bytes" (uses := "resident-array-wasm-bytes-capacity-boundary")
+Take the capacity whose header and slots occupy the whole wasm32 address
+space. The source returns two and the decoded export traps.
 :::
 
 :::theorem "resident-array-wasm-bytes-capacity-boundary" (parent := "execution") (uses := "resident-array-wasm-bytes") (lean := "FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayCapacityBoundary") (autoDeps := false)

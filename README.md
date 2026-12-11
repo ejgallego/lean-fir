@@ -24,19 +24,26 @@ FIR's Wasm backend to contracted target execution. Earlier compiler passes
 and the connection from original Lean programs to that capture remain separate
 proof obligations. See the [verification roadmap](docs/pass-correctness-plan.md).
 
-`FirBlueprint` uses the pinned Verso Blueprint `v4.37.0` realizations workflow
+`FirBlueprint` uses the [pinned Verso Blueprint](blueprint/lakefile.lean) realizations workflow
 to link the compiler correctness argument, contracts, and open obligations to
 Lean declarations. The executable definitions and checked proofs determine the
 formal results. Run `make blueprint` to prepare the local Talos overlay, build
 the site, and verify its persisted data and local links. See the
-[Blueprint build notes](blueprint/README.md).
+[Blueprint build notes](blueprint/README.md). Run `make blueprint-targets`
+to audit every target module except the explicit admission draft.
+
+The [theorem comparison](blueprint/FirBlueprint/Chapters/Introduction.lean)
+distinguishes interpreter calls, charged body derivations and decoded binaries.
+The [unified theorem](blueprint/FirBlueprint/Targets/UnifiedFragmentEndToEnd.lean)
+derives compiler success from source admission. It still takes a derivation
+describing the source path and its allocation charge.
 
 For dependency evidence, frontier advice, and reviewed tool limitations, see
 the [evaluation cases](blueprint/FirBlueprint/Chapters/Experiment.lean).
 
 ## Requirements
 
-- Lean `v4.37.0-rc1`, pinned in [lean-toolchain](lean-toolchain)
+- Lean `v4.37.0-rc2`, pinned in [lean-toolchain](lean-toolchain)
 - Lake from the pinned Lean toolchain
 - `rg` for the placeholder scan
 - Python 3 for the validation orchestrator
@@ -62,7 +69,7 @@ owners, checkpoints, and decisions in [coordination/STATUS.md](coordination/STAT
 
 The optional Talos bridge is outside the default dependency graph.
 `make talos-setup` prepares the pinned upstream Talos sources with a
-worktree-local Lean and Mathlib `v4.37.0-rc1` overlay. `make talos-check` builds
+worktree-local Lean and Mathlib `v4.37.0-rc2` overlay. `make talos-check` builds
 the adapter and proofs and forces direct elaboration of the compiled axiom
 audit. `make proof-trust` prepares the same project and runs the audit
 independently.
@@ -89,7 +96,7 @@ Wasm/Talos endpoints depends on axioms other than `propext`,
 in the Wasm/Talos proof tree is an intentional negative trust-audit test.
 The separate upstream alpha-equivalence bridge axiom remains in the source
 registry. See the
-[RC1 inventory](integration/talos/FirTalos/TrustInventory.lean) and the
+[current inventory](integration/talos/FirTalos/TrustInventory.lean) and the
 [W6 trust notes](integration/talos/W6-OBSERVABLE-CONTRACT-AND-TRUST.md).
 
 The rooted-return theorem now derives executable successful return at the
