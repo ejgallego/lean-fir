@@ -81,7 +81,10 @@ of source execution does the caller supply? Which Wasm module runs?
 :::
 
 For example, the {bpref "captured-list-algorithms"}[captured recursive exports]
-compute the length and sum of a represented list. The
+compute the length and sum of a represented list. Both calls take
+{bpref "captured-source-fuel"}[eleven more units of fuel per element].
+The {bpref "captured-length-zero"}[length calculation] always fits in
+the immediate range on a related Wasm32 heap. The
 {bpref "unified-array-extension"}[unified proof] handles those programs alongside
 programs that use dynamic Arrays. The {bpref "unified-measured-preservation"}[metered theorem]
 computes the required reserve as the source executes. For {bpref "nat-add-wasm-bytes"}[immediate

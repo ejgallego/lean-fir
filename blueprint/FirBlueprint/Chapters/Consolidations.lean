@@ -6,6 +6,7 @@ import FirBlueprint.Targets.ArithFragmentPreservation
 import FirBlueprint.Targets.ArrayFragmentPreservation
 import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
+import FirBlueprint.Targets.CapturedMeasured
 import FirBlueprint.Targets.UnifiedCapacity
 import FirBlueprint.Targets.UnifiedMixedTrace
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
@@ -394,6 +395,53 @@ derivation within the byte bound would replay at 12 fuel and contradict
 that rejection. At positive capacities replay gives the exact charge.
 :::
 
+## Fuel and allocation for the Lean captures
+
+:::definition "captured-counted-rc" (parent := "contracts") (uses := "object-rc-preservation, executable_evaluation") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.CountedRC") (autoDeps := false)
+Alongside an RC derivation and its byte budget, record an actual interpreter
+path of the specified length ending in a yielded value in the derived
+runtime. This count excludes entry and the terminal inspection.
+:::
+
+:::theorem "captured-source-fuel" (parent := "execution") (uses := "captured-natural-costs, source-fuel-runner") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.CountedRC.entrySteps, FirBlueprint.Targets.CapturedRealAlgorithms.CountedRC.run_iff, FirBlueprint.Targets.UnifiedFragment.Captures.affineRun_iff, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.sourceRun_iff, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.sourceEvaluates") (autoDeps := false)
+For represented inputs on a source heap with all locations below the
+allocation cursor, the affine call needs exactly 15 fuel. Both recursive
+calls on a list of length $`n` need exactly $`11n+5`. At and above these
+bounds the results denote $`(a+b)+(a+1)`, the length and the sum,
+respectively. These interpreter bounds apply to arbitrarily large naturals.
+:::
+:::proof "captured-source-fuel" (uses := "captured-counted-rc, source-run-fuel-threshold")
+Count 13 body advances for the affine program and three for the empty
+list. At each cons, length projects the tail and binds a literal one.
+Sum projects both fields. Each adds three advances for the recursive call
+protocol, three for addition, one each for case selection, release and
+return, and two for the projections or literal. Named entry and final
+inspection add two units in every case.
+:::
+
+:::theorem "captured-measured-runs" (parent := "execution") (uses := "captured-natural-costs, unified-program-meter, unified-invocation-safety") (lean := "FirBlueprint.Targets.UnifiedFragment.Captures.MeasuredReturn, FirBlueprint.Targets.UnifiedFragment.Captures.MeasuredReturn.reserve_iff, FirBlueprint.Targets.UnifiedFragment.Captures.affineMeasured, FirBlueprint.Targets.UnifiedFragment.Captures.lengthMeasured, FirBlueprint.Targets.UnifiedFragment.Captures.sumMeasured") (autoDeps := false)
+For each capture whose charge is below $`2^{32}`, the meter reports
+the exact result and charge at every completing bound. A reserve suffices
+there if and only if it covers the input's charge.
+:::
+:::proof "captured-measured-runs" (uses := "captured-counted-rc, unified-entry-replay, unified-meter-exact, source-meter-resume")
+Translate the RC derivation to the unified language. Use the counted
+path to fix the fuel threshold and charged replay to identify the total.
+:::
+
+:::theorem "captured-metered-exports" (parent := "execution") (uses := "captured-natural-costs, unified-program-meter, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Captures.NaturalExport, FirBlueprint.Targets.UnifiedFragment.Captures.affineExport, FirBlueprint.Targets.UnifiedFragment.Captures.lengthExport, FirBlueprint.Targets.UnifiedFragment.Captures.sumExport") (autoDeps := false)
+For each capture one compilation works for every represented input with
+a suitable starting store. The interpreter and adapted export agree on a
+natural result and the observed heap, world and trace. The length export
+needs no additional allocation space. The affine and sum exports require
+space for the charges computed from the inputs.
+:::
+:::proof "captured-metered-exports" (uses := "captured-length-zero, captured-measured-runs, unified-measured-preservation")
+Apply export preservation to the metered result at the least completing
+fuel. Decoding the natural depends only on the returned value and observed
+heap. The heap bound removes the allocation charge for length.
+:::
+
 # Replacing Nat imports with defined functions
 
 :::theorem "resident-host-elimination" (parent := "execution") (lean := "FirBlueprint.Targets.NatFragment.Resident.wp_replaceHostImportWithDefined, FirBlueprint.Targets.NatFragment.Resident.terminatesWith_of_residentReplacement") (autoDeps := false)
@@ -547,8 +595,8 @@ multi-limb bignum `Nat.add` execute directly on decoded production binaries
 without host imports.
 :::
 
-:::theorem "resident-list-algorithms-wasm-bytes" (parent := "execution") (uses := "heap-allocating-resident-linking, captured-list-algorithms") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLengthWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.sourceEvaluates, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ProductionBinary.checkedDecOnce, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLength_7_5_wasmBytes, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSum_7_5_30_wasmBytes") (leanDocstring := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional") (autoDeps := false)
-The real Lean 4.37 RC1 captured recursive algorithms `List.length`
+:::theorem "resident-list-algorithms-wasm-bytes" (parent := "execution") (uses := "heap-allocating-resident-linking, captured-list-algorithms") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLengthWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ProductionBinary.checkedDecOnce, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLength_7_5_wasmBytes, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSum_7_5_30_wasmBytes") (leanDocstring := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional") (autoDeps := false)
+The captured recursive algorithms `List.length`
 (`capturedRecursiveLength`) and `List.sum` (`capturedListSum`) compile
 unconditionally through `lowerSupported`, `ResidentLinker.linkModule`,
 `validateModule`, `FirTalos.adapt`, `encodeValidated`, and `decodeWasmModule`
@@ -557,8 +605,8 @@ under `Wasm.HostEnv.empty` over arbitrary represented linear-memory `List Nat`
 structures (`ResidentImmediateNatList`), returning the exact tagged length or
 sum with unchanged linear memory (`capturedRecursiveLength_7_5_wasmBytes`
 returns `2` / tagged `5` and `capturedListSum_7_5_30_wasmBytes` returns `42` /
-tagged `85`), while matching the captured source interpreter
-(`Algorithm.sourceEvaluates`) and proving the installed `fir_dec_once` checked
+tagged `85`), while matching the {bpref "captured-source-fuel"}[captured source interpreter]
+and proving the installed `fir_dec_once` checked
 tagged path (`ProductionBinary.checkedDecOnce`).
 :::
 

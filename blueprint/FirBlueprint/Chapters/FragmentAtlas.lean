@@ -4,7 +4,7 @@ import VersoBlueprint
 import FirBlueprint.Targets.JoinFragmentPreservation
 import FirBlueprint.Targets.ScalarFragmentUniversalPreservation
 import FirBlueprint.Targets.ScalarFragmentPreservation
-import FirBlueprint.Targets.CapturedRealAlgorithms
+import FirBlueprint.Targets.CapturedCharges
 import FirBlueprint.Targets.ArithFragmentPreservation
 import FirBlueprint.Targets.ArrayFragmentPreservation
 import FirBlueprint.Targets.ReuseFragmentTrackedPreservation
@@ -99,7 +99,39 @@ Entry requires agreement between the host and witness closure descriptors so the
 host can traverse captures when it releases the last reference.
 :::
 
-:::theorem "captured-list-algorithms" (parent := "execution") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.capturedAffineNat_preservation, FirBlueprint.Targets.CapturedRealAlgorithms.capturedRecursiveLength_preservation, FirBlueprint.Targets.CapturedRealAlgorithms.capturedListSum_preservation") (autoDeps := false)
+:::definition "captured-natural-costs" (parent := "contracts") (uses := "object-rc-preservation, source-runtime-model") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.EncodedNatList, FirBlueprint.Targets.CapturedRealAlgorithms.affineBytes, FirBlueprint.Targets.CapturedRealAlgorithms.lengthBytes, FirBlueprint.Targets.CapturedRealAlgorithms.sumBytes") (autoDeps := false)
+A represented list ends at tagged zero. At a cons cell the interpreter
+can read tag one and both object fields. The head denotes a natural and
+the tail represents the remaining list. The allocation charge adds the
+concrete cost of each intermediate natural, including every suffix sum in
+the recursive sum program.
+:::
+
+:::theorem "captured-zero-charge" (parent := "execution") (uses := "captured-natural-costs, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.naturalBytes_zero_iff, FirBlueprint.Targets.CapturedRealAlgorithms.affineBytes_zero_iff, FirBlueprint.Targets.CapturedRealAlgorithms.lengthBytes_zero_iff, FirBlueprint.Targets.CapturedRealAlgorithms.sumBytes_zero_iff") (autoDeps := false)
+For each of the three programs, the total charge is zero exactly when
+the mathematical result fits the Wasm32 immediate payload, at most
+$`2^{31}-1`.
+:::
+:::proof "captured-zero-charge"
+A promoted tag or a heap natural needs at least a header. All intermediate
+arithmetic results are bounded by the final one. For the list programs,
+induct on the list and compare the tail's result with the whole result.
+:::
+
+:::theorem "captured-length-zero" (parent := "execution") (uses := "captured-natural-costs, concrete-heap-relation") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.EncodedNatList.length_unique, FirBlueprint.Targets.CapturedRealAlgorithms.EncodedNatList.length_le_heap, FirBlueprint.Targets.CapturedRealAlgorithms.EncodedNatList.lengthBytes_zero") (autoDeps := false)
+An encoded list has at most as many elements as the source heap has
+entries. With a related heap whose cursor is within the Wasm32 address
+space, the captured length computation always has zero charge.
+:::
+:::proof "captured-length-zero" (uses := "captured-zero-charge")
+Two encodings from the same reference have the same length because a
+projection has a unique result. A repeated location would therefore have
+to represent both a list and a strictly shorter suffix. The distinct
+locations all occur in the heap. Each heap entry accounts for at least 32
+bytes below the cursor, which puts the length in the immediate range.
+:::
+
+:::theorem "captured-list-algorithms" (parent := "execution") (uses := "captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.capturedAffineNat_preservation, FirBlueprint.Targets.CapturedRealAlgorithms.capturedRecursiveLength_preservation, FirBlueprint.Targets.CapturedRealAlgorithms.capturedListSum_preservation") (autoDeps := false)
 The `capturedAffineNat` export computes `(a+b)+(a+1)`. Two recursive Lean
 captures compute `xs.length` and `xs.sum` for every related finite list of
 naturals. Each theorem gives its own byte budget as a function of the input.

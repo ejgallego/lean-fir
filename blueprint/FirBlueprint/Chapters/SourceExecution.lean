@@ -380,7 +380,7 @@ direction of exhaustion, induct on fuel. A terminal inspection would give
 `done`, so each positive fuel unit exposes a successor.
 :::
 
-:::theorem "source-run-fuel-threshold" (uses := "source-fuel-runner, executable_evaluation") (lean := "FirBlueprint.Targets.SourceFuel.done_iff, FirBlueprint.Targets.SourceFuel.done_mono") (autoDeps := false)
+:::theorem "source-run-fuel-threshold" (uses := "source-fuel-runner, executable_evaluation") (lean := "FirBlueprint.Targets.SourceFuel.done_iff, FirBlueprint.Targets.SourceFuel.done_mono, FirBlueprint.Targets.SourceFuel.result_iff") (autoDeps := false)
 A run with fuel $`n` finishes with observation $`o` exactly when a path
 of length $`k < n` reaches a state whose next inspection gives `done o`.
 Increasing the fuel preserves this observation.

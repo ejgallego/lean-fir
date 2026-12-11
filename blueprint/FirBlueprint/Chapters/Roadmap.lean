@@ -241,8 +241,11 @@ into runs on both machines. In the other direction, the
 derivation from an actual successful run with
 {bpref "unified-invocation-safety"}[local safety]. The {bpref "unified-meter-converse"}[meter]
 recovers the exact charge. Input-only bounds are proved for the
-{bpref "unified-mixed-trace"}[word round trip] and for a
-{bpref "unified-capacity-boundary"}[variable-capacity push].
+{bpref "unified-mixed-trace"}[word round trip] and a
+{bpref "unified-capacity-boundary"}[variable-capacity push]. The
+{bpref "captured-metered-exports"}[captured recursive exports] have the
+same linear fuel threshold. Length needs no fresh space, while sum can
+allocate as the partial sums grow.
 
 At the byte boundary, the {bpref "active-data-segment-adaptation"}[memory
 theorem] covers active data initialization. The
