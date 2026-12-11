@@ -18,6 +18,8 @@ import FirBlueprint.Targets.ResidentArrayWasmBytes
 import FirBlueprint.Targets.ResidentClosureDispatchBoundary
 import FirBlueprint.Targets.ResidentReuseWasmBytesBoundary
 import FirBlueprint.Targets.ResidentByteArrayWasmBytes
+import FirBlueprint.Targets.ResidentArrayWasmBytesCapacityBoundary
+import FirBlueprint.Targets.ResidentArrayWasmBytesBounded
 import FirBlueprint.Targets.ResidentFloatWasmBytes
 
 open Verso.Genre Verso.Genre.Manual Informal
@@ -485,6 +487,33 @@ from fixed scenario witnesses to universal quantification over arbitrary
 immediate runtime element values, capacities, and in-bounds / out-of-bounds
 indices across both in-place `Array.push` and capacity growth/reallocation
 under `Wasm.HostEnv.empty`.
+
+The {bpref "resident-array-wasm-bytes-capacity-boundary"}[capacity counterexample]
+refutes the unrestricted capacity quantifier. The
+{bpref "resident-array-bounded-universal-wasm-bytes"}[bounded preservation theorem]
+covers every capacity whose final allocator frontier fits in wasm32.
+:::
+
+:::theorem "resident-array-wasm-bytes-capacity-boundary" (parent := "execution") (uses := "resident-array-wasm-bytes") (lean := "FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayCapacityBoundary") (autoDeps := false)
+At capacity `536870908`, the source size export pushes `7` and `9` and returns
+`2`. This capacity fits an immediate Nat. The 32-byte header and the 8-byte
+slots require exactly $`2^{32}` bytes, which overflows the resident helper's
+32-bit allocation size. The decoded production export traps before allocating
+and cannot terminate successfully under `Wasm.HostEnv.empty`.
+:::
+
+:::theorem "resident-array-bounded-universal-wasm-bytes" (parent := "execution") (uses := "resident-array-wasm-bytes") (lean := "FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayBoundedUniversalWasmBytes") (autoDeps := false)
+Both exports of the decoded zero-import production Array binary preserve the
+source interpreter's result for arbitrary immediate payloads, fallback values,
+and indices. The capacity budget requires the final allocator frontier to fit
+in a wasm32 word, including the original allocation and the replacement at
+capacity zero or one. The proof covers in-place pushes at capacity two and
+above, reallocation at the smaller capacities, and linear-memory growth when
+the allocation crosses the initial page. The size export returns two. The
+read export returns the first or second payload at index zero or one and the
+fallback at every greater immediate index. Both exports terminate under
+`Wasm.HostEnv.empty` with the live Array header, the two payload slots, and
+the predicted allocator frontier.
 :::
 
 :::theorem "resident-float-wasm-bytes" (parent := "execution") (tags := "open") (uses := "resident-heap-object-wasm-bytes, active-data-segment-adaptation") (autoDeps := false)
