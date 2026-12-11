@@ -184,11 +184,16 @@ blueprint: talos-setup
 		bash ../scripts/quiet-run.sh blueprint-discover -- lake exe vbp discover; \
 		bash ../scripts/quiet-run.sh blueprint-deps -- lake build FirBlueprint; \
 		rm -f .lake/build/lib/lean/FirBlueprint/Chapters/*.trace \
-			.lake/build/lib/lean/FirBlueprint/Blueprint.trace; \
+			.lake/build/lib/lean/FirBlueprint/Chapters/*.olean \
+			.lake/build/lib/lean/FirBlueprint/Blueprint.trace \
+			.lake/build/lib/lean/FirBlueprint/Blueprint.olean \
+			.lake/build/lib/lean/FirBlueprint.trace \
+			.lake/build/lib/lean/FirBlueprint.olean; \
 		LAKE_ARTIFACT_CACHE=false LAKE_RESTORE_ARTIFACTS=false \
 			bash ../scripts/quiet-run.sh blueprint-source-chapters -- \
-			lake build FirBlueprint.Blueprint; \
-		bash ../scripts/quiet-run.sh blueprint -- lake exe vbp build; \
+			lake build FirBlueprint; \
+		LAKE_ARTIFACT_CACHE=false LAKE_RESTORE_ARTIFACTS=false \
+			bash ../scripts/quiet-run.sh blueprint -- lake exe vbp build; \
 		bash ../scripts/quiet-run.sh blueprint-check -- lake exe vbp check; \
 		bash ../scripts/quiet-run.sh blueprint-links -- \
 			python3 -B check-site.py _out/site/html-multi --base-path /lean-fir/
