@@ -32,11 +32,19 @@ On a source page, use the ¶ link beside a declaration to share a bookmark that
 follows it when lines move within the same module. The numbered links and
 range links still identify positions in the displayed snapshot.
 
-The [VBP manual at the pinned package revision](https://github.com/leanprover/verso-blueprint/blob/75668a78feb6974ae113602bdedd7826de8543dd/doc/MANUAL.md)
+The [VBP manual at the pinned package revision](https://github.com/leanprover/verso-blueprint/blob/e0110b8d246b87b54e8a2fa7d49c20bce9f9c811/doc/MANUAL.md)
 and `lake exe vbp --help` document CLI and authoring features. A user-local
 Codex skill is optional; it is not a contributor prerequisite.
 
 ## FIR authoring and review
+
+`make blueprint-targets` compiles and audits every target module
+under `FirBlueprint/Targets/` except the explicit draft `FirBlueprint.Targets.Admission`.
+The audit allows only `propext`, `Classical.choice` and
+`Quot.sound`. CI runs this audit after building the Blueprint. To check the
+draft too, run `python3 scripts/audit_blueprint_axioms.py --build --all-targets`
+from the repository root. This stricter check should fail while the specification
+and admission holes remain open.
 
 The [proof policy and contribution chapter](FirBlueprint/Chapters/Contribution.lean)
 owns the FIR-specific rules, reviewed statement identity, retained assumptions

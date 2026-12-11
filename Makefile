@@ -30,7 +30,7 @@ help:
 		'  make check              full repository gate' \
 		'  make talos-check        Talos proof gate (after talos-setup)' \
 		'  make blueprint          build and verify the compiler correctness Blueprint' \
-		'  make blueprint-targets  build and axiom-audit all Blueprint target proofs' \
+		'  make blueprint-targets  build and axiom-audit non-draft Blueprint targets' \
 		'  coordination/STATUS.md   live lane status'
 
 build:
@@ -199,5 +199,6 @@ blueprint: talos-setup
 			python3 -B check-site.py _out/site/html-multi --base-path /lean-fir/
 
 blueprint-targets: talos-setup
+	@python3 -B scripts/test_audit_blueprint_axioms.py
 	@bash scripts/quiet-run.sh blueprint-targets -- \
 		python3 scripts/audit_blueprint_axioms.py --build

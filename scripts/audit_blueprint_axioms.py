@@ -16,31 +16,24 @@ import tempfile
 from pathlib import Path
 
 
-DEFAULT_UMBRELLA_MODULES = [
-    "FirBlueprint.Targets.Common",
-    "FirBlueprint.Targets.CoreFragmentUniversal",
-    "FirBlueprint.Targets.JoinFragmentPreservation",
-    "FirBlueprint.Targets.ScalarFragmentUniversalPreservation",
-    "FirBlueprint.Targets.CapturedRealAlgorithms",
-    "FirBlueprint.Targets.ArithFragmentPreservation",
-    "FirBlueprint.Targets.ArrayFragmentPreservation",
-    "FirBlueprint.Targets.ReuseFragmentTrackedPreservation",
-    "FirBlueprint.Targets.UnifiedFragmentEndToEnd",
-    "FirBlueprint.Targets.UnifiedFragmentShowcasePreservation",
-    "FirBlueprint.Targets.UnifiedFragmentInitialFailure",
-    "FirBlueprint.Targets.ResidentLinkerRefinement",
-    "FirBlueprint.Targets.BinaryRoundTripUnconditional",
-    "FirBlueprint.Targets.NatFragmentWasmBytes",
-    "FirBlueprint.Targets.ResidentArithZeroImport",
-]
+DRAFT_TARGET = "FirBlueprint.Targets.Admission"
 
 
 def discover_all_target_modules(blueprint_dir: Path) -> list[str]:
     targets_dir = blueprint_dir / "FirBlueprint" / "Targets"
     modules = []
-    for path in sorted(targets_dir.glob("*.lean")):
-        modules.append(f"FirBlueprint.Targets.{path.stem}")
+    for path in sorted(targets_dir.rglob("*.lean")):
+        relative = path.relative_to(targets_dir).with_suffix("")
+        modules.append(".".join(("FirBlueprint", "Targets", *relative.parts)))
     return modules
+
+
+def discover_checked_target_modules(blueprint_dir: Path) -> list[str]:
+    return [
+        module
+        for module in discover_all_target_modules(blueprint_dir)
+        if module != DRAFT_TARGET
+    ]
 
 
 def build_driver_source(modules: list[str]) -> str:
@@ -84,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--all-targets",
         action="store_true",
-        help="Audit every module under blueprint/FirBlueprint/Targets/.",
+        help="Also audit the open Admission draft.",
     )
     parser.add_argument(
         "--build",
@@ -100,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "modules",
         nargs="*",
-        help="Explicit Lean module names to audit (defaults to the Wave 1-4 umbrella).",
+        help="Explicit Lean modules (default: all targets except the Admission draft).",
     )
     args = parser.parse_args(argv)
 
@@ -109,12 +102,14 @@ def main(argv: list[str] | None = None) -> int:
     tmp_dir = root / ".deps" / "tmp"
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
+    if args.all_targets and args.modules:
+        parser.error("--all-targets cannot be combined with explicit modules")
     if args.modules:
         modules = args.modules
     elif args.all_targets:
         modules = discover_all_target_modules(blueprint_dir)
     else:
-        modules = list(DEFAULT_UMBRELLA_MODULES)
+        modules = discover_checked_target_modules(blueprint_dir)
 
     if not modules:
         print("No modules selected for axiom audit.", file=sys.stderr)

@@ -126,6 +126,7 @@ jobs:
           free -h
           LEAN_NUM_THREADS=1 lake -d blueprint build FirBlueprint.Targets.NatAddResidentLinkedUnconditional
           FIR_VERBOSE=1 LEAN_NUM_THREADS=1 make blueprint
+          LEAN_NUM_THREADS=1 make blueprint-targets
           python3 blueprint/check-site.py blueprint/_out/site/html-multi --base-path "/${GITHUB_REPOSITORY#*/}/"
       - name: Upload checked Blueprint Pages artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
