@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.UnifiedFragmentEndToEnd
+import FirBlueprint.Targets.UnifiedNamedExecution
 import FirBlueprint.Targets.CapturedRealAlgorithms
 
 /-! The six-axis compiler spine applied to the unchanged Lean captures and to
@@ -262,11 +262,11 @@ theorem pushAndReadBack_unifiedEndToEnd (a : UInt64)
 
 section Mixed
 
+open private validationExternals from Fir.Validation.LCNF
+
 open LCNF.ImpureType (tobject uint64)
 open private emptyDecl pushDecl sizeDecl getDecl param letValue from FirBlueprint.Targets.ArrayFragmentPreservation
 open private natImport someInfo letBind from FirBlueprint.Targets.UnifiedFragmentAcceptance
-
-private def mixedWord : UInt64 := 0xfedcba9876543210
 
 private def mixedJoin : LCNF.FunDecl .impure :=
   .mk ⟨`done⟩ `done #[param `selected uint64] uint64 (.return ⟨`selected⟩)
@@ -306,23 +306,23 @@ private abbrev mixedBytes :=
 
 open private evalOne from FirBlueprint.Targets.CoreFragmentPreservation
 
-private theorem mixedReturn {runtime : RuntimeState} {env : Env}
-    (result : lookup env ⟨`result⟩ = some (.scalar (.uint64 mixedWord))) :
+private theorem mixedReturn {x : UInt64} {runtime : RuntimeState} {env : Env}
+    (result : lookup env ⟨`result⟩ = some (.scalar (.uint64 x))) :
     UnifiedExecutionBudget mixedArrayScalarJoinRCProgram [] runtime env
       (.jp mixedJoin (.jmp mixedJoin.fvarId #[.fvar ⟨`result⟩]))
-      runtime (.returned (.scalar (.uint64 mixedWord))) 0 := by
-  refine .catch (middle := runtime) (destination := bind env ⟨`selected⟩ (.scalar (.uint64 mixedWord)))
+      runtime (.returned (.scalar (.uint64 x))) 0 := by
+  refine .catch (middle := runtime) (destination := bind env ⟨`selected⟩ (.scalar (.uint64 x)))
     (entryBytes := 0) (bodyBytes := 0) (.jump rfl (evalOne result) rfl) ?_
   exact .ret (lookup_bind_self ..)
 
-private theorem mixedExecution :
+private theorem mixedExecution (x : UInt64) :
     ∃ final, UnifiedExecutionBudget mixedArrayScalarJoinRCProgram [] {}
-      [(⟨`input⟩, .scalar (.uint64 mixedWord))] mixedBody final (.returned (.scalar (.uint64 mixedWord))) mixedBytes := by
+      [(⟨`input⟩, .scalar (.uint64 x))] mixedBody final (.returned (.scalar (.uint64 x))) mixedBytes := by
   let zero : Value := .object (.tagged 0)
   let one : Value := .object (.tagged 1)
   let boxed : Value := .object (.heap 0)
   let array : Value := .object (.heap 1)
-  let before := semanticBoxResult {} (.uint64 mixedWord)
+  let before := semanticBoxResult {} (.uint64 x)
   let empty := semanticExternalRuntimeAfter (declarationRequest emptyDecl #[.erased, .object (.tagged 4)])
     before (semanticEmptyArrayResponse before 4)
   let firstCell := semanticArrayCell #[zero] 4
@@ -351,7 +351,7 @@ private theorem mixedExecution :
       cases eq
       rfl
     subst loc
-    exact ⟨_, rfl, rfl, by decide⟩
+    exact ⟨_, rfl, rfl, by change 1 + 1 < UInt32.size; decide⟩
   refine ⟨final, .letBind (tailBytes := mixedBytes) (unifiedNatLiteral (n := 4) rfl) ?_⟩
   refine .letBind (tailBytes := mixedBytes) (unifiedNatLiteral (n := 0) rfl) ?_
   refine .letBind (tailBytes := residentArrayAllocationBytes 4 + constructorAllocationBytes someInfo)
@@ -381,20 +381,21 @@ private theorem mixedExecution :
       rfl
     subst loc
     have expected : findCell? read.heap 0 = some
-        { semanticBoxCell (.uint64 mixedWord) with rc := 2 } := rfl
+        { semanticBoxCell (.uint64 x) with rc := 2 } := rfl
     change findCell? read.heap 0 = some cell at found
     rw [expected] at found
     cases found
+    change 2 + 1 < UInt32.size
     decide
   · refine .letBind (tailBytes := 0)
       (.ctor (info := someInfo) (middle := final) (value := .object (.heap 2)) rfl (by cbv) rfl) ?_
     refine .letBind (tailBytes := 0) (.proj (value := boxed) rfl rfl rfl) ?_
-    refine .letBind (tailBytes := 0) (.unbox (value := .scalar (.uint64 mixedWord)) rfl rfl rfl ?_) ?_
+    refine .letBind (tailBytes := 0) (.unbox (value := .scalar (.uint64 x)) rfl rfl rfl ?_) ?_
     · intro kind type
       have same : kind = .uint64 := by
         cases kind <;> first | rfl | exact absurd (congrArg Expr.constName! type) (by decide +kernel)
       subst kind
-      exact .heap _ (.uint64 mixedWord) rfl rfl rfl rfl
+      exact .heap _ (.uint64 x) rfl rfl rfl rfl
     · exact mixedReturn (lookup_bind_self ..)
 
 open private FirBlueprint.Targets.CoreFragment.emptyStore from FirBlueprint.Targets.CoreFragmentPreservation
@@ -406,21 +407,36 @@ private def mixedInitial : Wasm.Store Host :=
 /-- Array size determines the index of the boxed UInt64. The checked retain
 and release operate on the fetched heap object. An Option constructor and
 projection feed the unbox, then a join returns the original 64-bit word. -/
+theorem mixedArrayScalarJoinRC_allInputs :
+    ∃ symbolic target hosts, Compiles mixedArrayScalarJoinRCProgram symbolic target hosts ∧
+      ∀ x : UInt64, ∃ final,
+        (∃ limit, ∀ fuel ≥ limit, runProgram fuel validationExternals mixedArrayScalarJoinRCProgram
+          mixedArrayScalarJoinRCEntry #[.scalar (.uint64 x)] {} =
+            .done (ReturnedObservation final (.scalar (.uint64 x)))) ∧
+        ConcreteExportTerminatesWith hosts.env target.wasmModule mixedArrayScalarJoinRCEntry.toString
+          mixedInitial [.i64 x] (RefinedReturnPost final (.scalar (.uint64 x)) .uint64 []) := by
+  obtain ⟨symbolic, target, hosts, lowered, validated, adapted, resolved, agree⟩ :=
+    unifiedNamedExecution (decl := mixedDecl) (body := mixedBody)
+      (paramKinds := #[.uint64]) (resultKind := .uint64)
+      mixedArrayScalarJoinRC_unifiedProgram rfl rfl (by decide) (by cbv) rfl
+  refine ⟨symbolic, target, hosts, ⟨lowered, validated, adapted, resolved⟩, ?_⟩
+  intro x
+  obtain ⟨final, trace⟩ := mixedExecution x
+  have state : ExecutionState unifiedProvider {} mixedInitial (initialWitness #[] #[]) mixedBytes :=
+    ⟨ConcreteRuntimeRel.moduleInitial #[] #[] [], by simp [FirBlueprint.Targets.CoreFragment.AllObjectFields],
+      rfl, rfl, ⟨rfl, rfl⟩, by constructor <;> decide +kernel⟩
+  exact ⟨final, agree (args := #[.scalar (.uint64 x)]) (physical := [.i64 x])
+    state rfl (.cons (.word64 .uint64) .nil) trace⟩
+
+/-- The original high-bit test word as a specialization. -/
 theorem mixedArrayScalarJoinRC_unifiedEndToEnd :
     ∃ symbolic target hosts, Compiles mixedArrayScalarJoinRCProgram symbolic target hosts ∧
       ∃ final, ConcreteExportTerminatesWith hosts.env target.wasmModule mixedArrayScalarJoinRCEntry.toString
         mixedInitial [.i64 0xfedcba9876543210]
         (RefinedReturnPost final (.scalar (.uint64 0xfedcba9876543210)) .uint64 []) := by
-  obtain ⟨final, trace⟩ := mixedExecution
-  have state : ExecutionState unifiedProvider {} mixedInitial (initialWitness #[] #[]) mixedBytes :=
-    ⟨ConcreteRuntimeRel.moduleInitial #[] #[] [], by simp [FirBlueprint.Targets.CoreFragment.AllObjectFields],
-      rfl, rfl, ⟨rfl, rfl⟩, by constructor <;> decide +kernel⟩
-  obtain ⟨symbolic, target, hosts, lowered, validated, adapted, resolved, returns⟩ :=
-    unifiedEndToEndPreservation (decl := mixedDecl) (inputValues := #[.scalar (.uint64 mixedWord)])
-      (paramKinds := #[.uint64]) (resultKind := .uint64) (physicalArgs := [.i64 mixedWord])
-      mixedArrayScalarJoinRC_unifiedProgram state.clear state.installed state.related state.objects state.tables
-      state.budget rfl rfl rfl (by cbv) (.cons (.word64 .uint64) .nil) rfl trace
-  exact ⟨symbolic, target, hosts, ⟨lowered, validated, adapted, resolved⟩, final, returns⟩
+  obtain ⟨symbolic, target, hosts, compiled, agree⟩ := mixedArrayScalarJoinRC_allInputs
+  obtain ⟨final, _, returns⟩ := agree 0xfedcba9876543210
+  exact ⟨symbolic, target, hosts, compiled, final, returns⟩
 
 end Mixed
 

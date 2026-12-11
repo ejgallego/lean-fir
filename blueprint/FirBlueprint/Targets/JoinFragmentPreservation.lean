@@ -1511,6 +1511,104 @@ private theorem selectedAlternative {tag : Nat} {alts : List (LCNF.Alt .impure)}
     subst val
     exact ctor alts found
 
+/-- A direct call temporarily saves the current environment and joins.
+Only the continuation can introduce new join bindings visible to the caller. -/
+private theorem SourcePath.call {joins actual : JoinEnv} {runtime middle final : RuntimeState}
+    {env calleeEnv : Env} {decl : LCNF.LetDecl .impure} {tail body : LCNF.Code .impure}
+    {name : Name} {target : LCNF.Decl .impure} {args : Array (LCNF.Arg .impure)}
+    {values : Array Value} {value : Value} {result : JoinOutcome}
+    (eq : decl.value = .fap name args) (operands : evalArgs env args = .ok values)
+    (found : program.findDecl? name = some target) (code : target.value = .code body)
+    (nonempty : 0 < target.params.size) (bound : bindParams target.params values = .ok calleeEnv)
+    (calleePath : SourcePath program [] runtime calleeEnv body middle (.returned value) [])
+    (tailPath : SourcePath program joins middle (bind env decl.fvarId value) tail final result actual) :
+    SourcePath program joins runtime env (.let decl tail) final result actual := by
+  have sub : (codeBinders tail).Sublist (codeBinders (.let decl tail)) := by
+    rw [codeBinders]
+    exact List.sublist_cons_self _ _
+  obtain ⟨_, _, _, _, callee, exit, _⟩ := calleePath
+  cases exit
+  obtain ⟨_, destEnv, destJoins, destControl, next, outcome, keeps⟩ := tailPath
+  let staged := { pushBindFrame (sourceState program runtime env actual (.code (.let decl tail))) decl tail with
+    control := .invokeName name values }
+  let caller : List Frame := [.bind decl.fvarId tail env actual]
+  have enter := FirBlueprint.Targets.CoreFragment.invokeSaturated (state := staged) rfl found nonempty bound
+  rw [code] at enter
+  have entered : executeStep validationExternals staged =
+      .next (withFrameSuffix (sourceState program runtime calleeEnv [] (.code body)) caller) := by
+    rw [executeStep, enter]
+    rfl
+  have underCaller := FirTalos.Correctness.ExecSteps.withFrameSuffix (suffix := caller) callee
+  obtain ⟨steps, resumed⟩ := FirTalos.Correctness.ExecSteps.trans underCaller (.step rfl next)
+  exact ⟨steps + 1 + 1, destEnv, destJoins, destControl,
+    .step (sourceStaged eq operands) (.step entered resumed), outcome,
+    fun id fresh => keeps id fun h => fresh ((sub.map FVarId.name).subset h)⟩
+
+/-- Join handling depends only on the source paths, independently of the
+fragment's value operations and resource accounting. -/
+private theorem SourcePath.pass {joins actual : JoinEnv} {runtime final : RuntimeState}
+    {env : Env} {decl : LCNF.FunDecl .impure} {continuation : LCNF.Code .impure}
+    {outcome : JoinOutcome}
+    (outward : ∀ dest, outcome ≠ .transfer decl.fvarId dest)
+    (path : SourcePath program ((decl.fvarId, decl) :: joins) runtime env continuation final outcome
+      ((decl.fvarId, decl) :: actual)) :
+    SourcePath program joins runtime env (.jp decl continuation) final outcome actual := by
+  obtain ⟨steps, destEnv, destJoins, destControl, ran, result, keeps⟩ := path
+  have exit : SourceExit joins outcome destEnv destControl := by
+    cases result with
+    | returned => exact .returned _ _
+    | @transfer label target env found =>
+      have different : decl.fvarId.name ≠ label.name := by
+        intro same
+        exact outward destEnv (by rw [fvarId_eq_of_name_eq same])
+      exact .transfer _ (by simpa [Fir.LeanIR.Impure.findJoinPoint?, different] using found)
+  refine ⟨steps + 1, destEnv, destJoins, destControl, .step rfl ran, exit, ?_⟩
+  intro label fresh
+  simp only [codeBinders, List.map_cons, List.map_append, List.mem_cons, List.mem_append,
+    not_or] at fresh
+  rw [keeps label fresh.2.2]
+  simp [Fir.LeanIR.Impure.findJoinPoint?, Ne.symm fresh.1]
+
+private theorem SourcePath.catchTransfer {joins actual : JoinEnv} {runtime middle final : RuntimeState}
+    {env destEnv : Env} {decl : LCNF.FunDecl .impure} {continuation : LCNF.Code .impure}
+    {outcome : JoinOutcome}
+    (unique : (((joins.map Prod.fst) ++ codeBinders (.jp decl continuation)).map (·.name)).Nodup)
+    (lookupAgrees : RuntimeJoins joins actual)
+    (path : SourcePath program ((decl.fvarId, decl) :: joins) runtime env continuation middle
+      (.transfer decl.fvarId destEnv) ((decl.fvarId, decl) :: actual))
+    (body : ∀ enteredJoins, RuntimeJoins joins enteredJoins →
+      SourcePath program joins middle destEnv decl.value final outcome enteredJoins) :
+    SourcePath program joins runtime env (.jp decl continuation) final outcome actual := by
+  obtain ⟨fresh, enterUnique, _⟩ := FirBlueprint.Targets.JoinFragment.joinNames unique
+  obtain ⟨entrySteps, _, enteredJoins, _, ran, result, entryKeeps⟩ := path
+  cases result with
+  | @transfer label target env found =>
+    have same : decl = target := by simpa [Fir.LeanIR.Impure.findJoinPoint?] using found
+    subst target
+    have outer : RuntimeJoins joins enteredJoins := by
+      intro label target found
+      have member := (FirBlueprint.Targets.JoinFragment.joinTargetMember found).1
+      have distinct : decl.fvarId.name ≠ label.name := fun eq => fresh (by
+        simpa [List.map_map, Function.comp_def] using
+          (List.mem_map.mpr ⟨label, member, eq.symm⟩ :
+            decl.fvarId.name ∈ (joins.map Prod.fst).map FVarId.name))
+      have noShadow : label.name ∉ (codeBinders continuation).map (·.name) := by
+        have linear := List.nodup_append.mp (by simpa only [List.map_append] using enterUnique :
+          (((((decl.fvarId, decl) :: joins).map Prod.fst).map (·.name)) ++
+            (codeBinders continuation).map (·.name)).Nodup)
+        exact fun bound => linear.2.2 _ (List.mem_map.mpr ⟨label, by simp [member], rfl⟩) _ bound rfl
+      rw [entryKeeps label noShadow]
+      simp [Fir.LeanIR.Impure.findJoinPoint?, distinct, lookupAgrees _ _ found]
+    obtain ⟨bodySteps, destEnv, destJoins, destControl, bodyRan, outcome, bodyKeeps⟩ :=
+      body enteredJoins outer
+    obtain ⟨steps, run⟩ := FirTalos.Correctness.ExecSteps.trans ran bodyRan
+    refine ⟨steps + 1, destEnv, destJoins, destControl, .step rfl run, outcome, ?_⟩
+    intro id absent
+    simp only [codeBinders, List.map_cons, List.map_append, List.mem_cons, List.mem_append,
+      not_or] at absent
+    rw [bodyKeeps id absent.2.1.2, entryKeeps id absent.2.2]
+    simp [Fir.LeanIR.Impure.findJoinPoint?, Ne.symm absent.1]
+
 private theorem executionPreservesSource {joins : JoinEnv} {runtime final : RuntimeState} {env : Env}
     {code : LCNF.Code .impure} {outcome : JoinOutcome} {bytes : Nat}
     (source : JoinProgram program entry)
@@ -1564,25 +1662,10 @@ private theorem executionPreservesSource {joins : JoinEnv} {runtime final : Runt
     have member := FirBlueprint.Targets.CoreFragment.targetMember found
     have calleeUnique := (source.declarations target member).2.1
     simp only [declBinders, code, List.map_append, List.nodup_append] at calleeUnique
-    obtain ⟨tailUnique, sub⟩ := letNames joins decl tail unique
-    obtain ⟨_, calleeFinalEnv, calleeFinalJoins, control, callee, result, _⟩ :=
-      calleeIH (by simpa using calleeUnique.2.1) [] (by simp [RuntimeJoins, Fir.LeanIR.Impure.findJoinPoint?])
-    cases result
-    obtain ⟨_, destEnv, destJoins, destControl, next, outcome, keeps⟩ := tailIH tailUnique actual lookupAgrees
-    let staged := { pushBindFrame (sourceState program runtime env actual (.code (.let decl tail))) decl tail with
-      control := .invokeName name values }
-    let caller : List Frame := [.bind decl.fvarId tail env actual]
-    have enter := FirBlueprint.Targets.CoreFragment.invokeSaturated (state := staged) rfl found nonempty bound
-    rw [code] at enter
-    have entered : executeStep validationExternals staged =
-        .next (withFrameSuffix (sourceState program runtime calleeEnv [] (.code body)) caller) := by
-      rw [executeStep, enter]
-      rfl
-    have underCaller := FirTalos.Correctness.ExecSteps.withFrameSuffix (suffix := caller) callee
-    obtain ⟨steps, resumed⟩ := FirTalos.Correctness.ExecSteps.trans underCaller (.step rfl next)
-    exact ⟨steps + 1 + 1, destEnv, destJoins, destControl,
-      .step (sourceStaged eq operands) (.step entered resumed), outcome,
-      fun id fresh => keeps id fun h => fresh ((sub.map FVarId.name).subset h)⟩
+    obtain ⟨tailUnique, _⟩ := letNames joins decl tail unique
+    exact SourcePath.call eq operands found code nonempty bound
+      (calleeIH (by simpa using calleeUnique.2.1) [] (by simp [RuntimeJoins, Fir.LeanIR.Impure.findJoinPoint?]))
+      (tailIH tailUnique actual lookupAgrees)
   | add eq operands found external bound leftArg rightArg next ih =>
     intro actual lookupAgrees
     rename_i env args leftValue rightValue metadata calleeEnv runtime left right joins tail final returned bytes decl target
@@ -1613,54 +1696,12 @@ private theorem executionPreservesSource {joins : JoinEnv} {runtime final : Runt
   | @pass decl joins runtime env continuation final outcome bytes _ outward ih =>
     intro actual lookupAgrees
     obtain ⟨_, enterUnique, _⟩ := FirBlueprint.Targets.JoinFragment.joinNames unique
-    obtain ⟨steps, destEnv, destJoins, destControl, ran, result, keeps⟩ :=
-      ih enterUnique _ (actualJoinsExtend lookupAgrees decl)
-    have exit : SourceExit joins outcome destEnv destControl := by
-      cases result with
-      | returned => exact .returned _ _
-      | @transfer label target env found =>
-        have different : decl.fvarId.name ≠ label.name := by
-          intro same
-          exact outward destEnv (by rw [fvarId_eq_of_name_eq same])
-        exact .transfer _ (by simpa [Fir.LeanIR.Impure.findJoinPoint?, different] using found)
-    refine ⟨steps + 1, destEnv, destJoins, destControl, .step rfl ran, exit, ?_⟩
-    intro label fresh
-    simp only [codeBinders, List.map_cons, List.map_append, List.mem_cons, List.mem_append,
-      not_or] at fresh
-    rw [keeps label fresh.2.2]
-    simp [Fir.LeanIR.Impure.findJoinPoint?, Ne.symm fresh.1]
+    exact SourcePath.pass outward (ih enterUnique _ (actualJoinsExtend lookupAgrees decl))
   | @«catch» decl joins runtime env continuation middle destEnv entryBytes final outcome bodyBytes _ _ entryIH bodyIH =>
     intro actual lookupAgrees
-    obtain ⟨fresh, enterUnique, bodyUnique⟩ := FirBlueprint.Targets.JoinFragment.joinNames unique
-    obtain ⟨entrySteps, _, enteredJoins, _, ran, result, entryKeeps⟩ :=
-      entryIH enterUnique _ (actualJoinsExtend lookupAgrees decl)
-    cases result with
-    | @transfer label target env found =>
-      have same : decl = target := by simpa [Fir.LeanIR.Impure.findJoinPoint?] using found
-      subst target
-      have outer : RuntimeJoins joins enteredJoins := by
-        intro label target found
-        have member := (FirBlueprint.Targets.JoinFragment.joinTargetMember found).1
-        have distinct : decl.fvarId.name ≠ label.name := fun eq => fresh (by
-          simpa [List.map_map, Function.comp_def] using
-            (List.mem_map.mpr ⟨label, member, eq.symm⟩ :
-              decl.fvarId.name ∈ (joins.map Prod.fst).map FVarId.name))
-        have noShadow : label.name ∉ (codeBinders continuation).map (·.name) := by
-          have linear := List.nodup_append.mp (by simpa only [List.map_append] using enterUnique :
-            (((((decl.fvarId, decl) :: joins).map Prod.fst).map (·.name)) ++
-              (codeBinders continuation).map (·.name)).Nodup)
-          exact fun bound => linear.2.2 _ (List.mem_map.mpr ⟨label, by simp [member], rfl⟩) _ bound rfl
-        rw [entryKeeps label noShadow]
-        simp [Fir.LeanIR.Impure.findJoinPoint?, distinct, lookupAgrees _ _ found]
-      obtain ⟨bodySteps, destEnv, destJoins, destControl, bodyRan, outcome, bodyKeeps⟩ :=
-        bodyIH bodyUnique enteredJoins outer
-      obtain ⟨steps, run⟩ := FirTalos.Correctness.ExecSteps.trans ran bodyRan
-      refine ⟨steps + 1, destEnv, destJoins, destControl, .step rfl run, outcome, ?_⟩
-      intro id absent
-      simp only [codeBinders, List.map_cons, List.map_append, List.mem_cons, List.mem_append,
-        not_or] at absent
-      rw [bodyKeeps id absent.2.1.2, entryKeeps id absent.2.2]
-      simp [Fir.LeanIR.Impure.findJoinPoint?, Ne.symm absent.1]
+    obtain ⟨_, enterUnique, bodyUnique⟩ := FirBlueprint.Targets.JoinFragment.joinNames unique
+    exact SourcePath.catchTransfer unique lookupAgrees
+      (entryIH enterUnique _ (actualJoinsExtend lookupAgrees decl)) (bodyIH bodyUnique)
 
 /-- Every charged return derivation runs in the production LCNF interpreter
 and produces the stated result, heap, world and external trace. -/
