@@ -16,8 +16,8 @@ import FirBlueprint.Targets.NatFragmentWasmBytes
 import FirBlueprint.Targets.ResidentArithZeroImport
 import FirBlueprint.Targets.ResidentHeapObjectWasmBytes
 import FirBlueprint.Targets.ResidentBignumNatAddWasmBytes
-import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes
-import FirBlueprint.Targets.ResidentListSumBignumWasmBytes
+import FirBlueprint.Targets.ResidentListLayout
+import FirBlueprint.Targets.ResidentSumAgreement
 import FirBlueprint.Targets.ResidentArrayWasmBytes
 import FirBlueprint.Targets.ResidentClosureDispatchBoundary
 import FirBlueprint.Targets.ResidentReuseWasmBytesBoundary
@@ -595,19 +595,108 @@ multi-limb bignum `Nat.add` execute directly on decoded production binaries
 without host imports.
 :::
 
-:::theorem "resident-list-algorithms-wasm-bytes" (parent := "execution") (uses := "heap-allocating-resident-linking, captured-list-algorithms") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLengthWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ProductionBinary.checkedDecOnce, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLength_7_5_wasmBytes, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSum_7_5_30_wasmBytes") (leanDocstring := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional") (autoDeps := false)
-The captured recursive algorithms `List.length`
-(`capturedRecursiveLength`) and `List.sum` (`capturedListSum`) compile
-unconditionally through `lowerSupported`, `ResidentLinker.linkModule`,
-`validateModule`, `FirTalos.adapt`, `encodeValidated`, and `decodeWasmModule`
-to closed zero-import `.wasm` binaries (`decoded.imports = []`) that execute
-under `Wasm.HostEnv.empty` over arbitrary represented linear-memory `List Nat`
-structures (`ResidentImmediateNatList`), returning the exact tagged length or
-sum with unchanged linear memory (`capturedRecursiveLength_7_5_wasmBytes`
-returns `2` / tagged `5` and `capturedListSum_7_5_30_wasmBytes` returns `42` /
-tagged `85`), while matching the {bpref "captured-source-fuel"}[captured source interpreter]
-and proving the installed `fir_dec_once` checked
-tagged path (`ProductionBinary.checkedDecOnce`).
+## Reading the calling memory and running the captured lists
+
+:::definition "resident-list-view" (parent := "contracts") (uses := "captured-natural-costs") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ConsCell, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ResidentImmediateNatList, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.natWord, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.slotCount, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.readCons?, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.readList?") (autoDeps := false)
+Nil is the immediate word one. A cons is a live, aligned 48-byte constructor
+with tag one, two slots, an immediate natural head and a represented tail.
+There is no ordering premise on the addresses. The reader checks the
+extent before fetching the fields. It follows the tail and rejects any
+revisited pointer.
+:::
+
+:::theorem "resident-list-bounds" (parent := "execution") (uses := "resident-list-view") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ResidentImmediateNatList.length_unique, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ResidentImmediateNatList.length_bound, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ResidentImmediateNatList.length_fits, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ResidentImmediateNatList.sum_tagged") (autoDeps := false)
+A represented list has at most one element per possible aligned start
+address in the available Wasm32 memory. Its length therefore fits a
+Wasm32 immediate. Even the sum of all the heads fits a source tag, though
+that sum may exceed the Wasm32 immediate range.
+:::
+:::proof "resident-list-bounds"
+A fixed pointer determines the length of the list. A repeated address
+would have two different suffix lengths. Divide each address by eight
+and count the distinct results. There are at most $`2^{29}` of them and
+each head is at most $`2^{31}-1`.
+:::
+
+:::theorem "resident-list-reader" (parent := "execution") (uses := "resident-list-view") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.readCons?_iff, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.readList?_iff, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.readList?_selfLoop, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ResidentImmediateNatList.unique") (autoDeps := false)
+The reader returns a list precisely when the input word represents that
+list in the given memory. This determines all elements uniquely. A
+non-nil cell pointing to itself is rejected.
+:::
+:::proof "resident-list-reader" (uses := "resident-list-bounds")
+Induct on the traversal budget for soundness. For completeness use the
+slot bound and induct on the representation. All previously visited
+pointers represent longer suffixes, so the current cell is fresh.
+:::
+
+:::theorem "resident-list-source-input" (parent := "execution") (uses := "resident-list-view, captured-natural-costs") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.sourceInput, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.sourceRuntime, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ResidentImmediateNatList.encoded, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ResidentImmediateNatList.fresh") (autoDeps := false)
+Project the visited cells into a source heap, using the aligned address
+divided by eight as the location. The resulting argument represents the
+same list and every location is below the source allocation cursor.
+This projection concerns the fields read by the two algorithms. It
+asserts no global heap relation for unrelated memory.
+:::
+:::proof "resident-list-source-input" (uses := "resident-list-bounds")
+Use the header and the two stored words to prove the tag and field
+equations at each visited location. Apply the induction hypothesis to
+the tail inside the same heap.
+:::
+
+:::theorem "resident-list-algorithms-wasm-bytes" (parent := "execution") (uses := "heap-allocating-resident-linking, captured-list-algorithms, resident-list-view") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLengthWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ProductionBinary.checkedDecOnce, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLength_7_5_wasmBytes, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSum_7_5_30_wasmBytes") (leanDocstring := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional") (autoDeps := false)
+Both captured functions compile to closed binaries that run under the
+empty host. For represented inputs with immediate results, the decoded
+exports leave the store unchanged. In the examples, length returns two
+(word five), and sum returns 42 (word 85). The installed checked
+decrement helper leaves tagged operands unchanged.
+:::
+
+:::theorem "resident-list-source-trace" (parent := "execution") (uses := "resident-list-view, captured-natural-costs, unified-program-meter") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.trace, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.trace_size, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.final, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.SourceResult, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.sourceResult, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.promotions, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.promotedBytes, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.sumRun_iff, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.sumMetered") (autoDeps := false)
+Each nonempty suffix contributes one addition on return from its tail.
+The source heap stays unchanged. Even when a sum outgrows the target
+immediate range, the interpreter returns the exact source tag at fuel
+$`11n+5` and above. For charges below $`2^{32}`, the meter totals 40
+bytes for each nonempty suffix whose sum exceeds $`2^{31}-1`.
+:::
+:::proof "resident-list-source-trace" (uses := "resident-list-reader, resident-list-source-input, resident-list-bounds, captured-counted-rc, unified-entry-replay, unified-meter-exact")
+Use counted derivations with the known head and recursive result.
+Source additions of tagged results append one event. The Wasm32 cost
+is zero for an immediate result and one promoted cell otherwise.
+:::
+
+:::theorem "resident-list-agreement" (parent := "execution") (uses := "resident-list-view, resident-list-source-trace, resident-list-algorithms-wasm-bytes") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.agreement") (autoDeps := false)
+For each algorithm, fix a closed production binary. Reading the actual
+calling memory supplies the source input. The named source and decoded
+export agree on the result, and the export leaves the calling store
+unchanged. Length covers every recognized list. Sum requires that its
+result fit the target immediate range.
+:::
+:::proof "resident-list-agreement" (uses := "resident-list-reader, resident-list-bounds")
+Use the recognized list for both the projected source run and the
+execution theorem for the decoded module. The slot bound discharges the
+length condition.
+:::
+
+:::theorem "resident-list-placement" (parent := "execution") (uses := "resident-list-view") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.indexedImage, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.indexedImage_eq, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.place?, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.placement, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.pagesFor, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.pagesFor_le_iff, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.pagesFor_wasm32, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.image?, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.image?_iff, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.image_roundTrip") (autoDeps := false)
+A contiguous image starts after 1,024 reserved bytes, then uses 48 bytes
+per cons. With immediate heads it fits exactly through 89,478,464 elements
+in the Wasm32 address model. The builder chooses the least page count.
+Reading the image recovers the original list. Placement into an existing
+interval leaves every byte outside it unchanged.
+:::
+:::proof "resident-list-placement" (uses := "resident-list-reader")
+Divide each relative byte address by 48 to select the constructor and use
+the remainder to select the byte. Prove equality with the sequence of
+constructor writes, then use its layout theorem.
+:::
+
+:::theorem "resident-list-contiguous-agreement" (parent := "execution") (uses := "resident-list-placement, resident-list-source-trace") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.contiguousAgreement") (autoDeps := false)
+Given the mathematical list within these bounds, construct a calling
+memory and prove agreement with the decoded binary. The sum condition
+remains. The caller supplies the other store components.
+:::
+:::proof "resident-list-contiguous-agreement" (uses := "resident-list-agreement")
+Compose the placement round trip and the theorem for arbitrary recognized
+calling memories.
 :::
 
 # Cycle 6 formalization frontier
@@ -624,6 +713,31 @@ Summing `[1, 2^64, 2^64]` returns `2^65 + 1` and summing
 the two temporary bignum headers while preserving the shared input.
 The binary's release wrapper satisfies the shared count-one leaf decrement
 refinement (`terminatesWith_installedDecrementLeaf`) for represented heaps.
+:::
+
+:::theorem "resident-shared-sum-source" (parent := "execution") (uses := "captured-natural-costs, unified-program-meter") (lean := "FirBlueprint.Targets.ResidentSharedSum.start, FirBlueprint.Targets.ResidentSharedSum.finish, FirBlueprint.Targets.ResidentSharedSum.bytes, FirBlueprint.Targets.ResidentSharedSum.sharedRun_iff, FirBlueprint.Targets.ResidentSharedSum.sharedMeasured, FirBlueprint.Targets.ResidentSharedSum.twoLimbBytes, FirBlueprint.Targets.ResidentSharedSum.carryBytes") (autoDeps := false)
+For the list $`[1,n,n]` with a shared input natural above the source tag
+range, the source returns $`1+2n` from fuel 38 onward. It leaves the input
+intact and releases the two intermediate cells. For charges below
+$`2^{32}` the meter counts all three allocations.
+:::
+:::proof "resident-shared-sum-source" (uses := "captured-counted-rc, unified-entry-replay, unified-meter-exact")
+The innermost addition allocates a copy of the input. The next one adds
+that copy to the shared input and releases the copy. The outermost one
+adds one and releases the previous result.
+:::
+
+:::theorem "resident-sum-frontier" (parent := "execution") (uses := "resident-list-sum-bignum-release-wasm-bytes, unified-program-meter") (lean := "FirBlueprint.Targets.ResidentListSumBignumWasmBytes.payload, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.payload_eq, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.Output, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.Agreement, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.overflowRead, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.SharedInput, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.twoLimbInput, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.carryInput, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.overflowAgreement, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.twoLimbAgreement, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.carryAgreement") (autoDeps := false)
+For the three decoded runs, reading the returned natural's limbs yields
+the source answer. The change in the Wasm heap cursor equals the charge
+measured on the source. It is 80 bytes for immediate overflow, 144 bytes
+for the shared two-limb input and 160 bytes for the carry into a third limb.
+:::
+:::proof "resident-sum-frontier" (uses := "resident-list-source-trace, resident-shared-sum-source")
+Check the input words and shared references. Recover the result from
+the length and limb fields of each verified live object. Compare the
+initial and final global cursor values, counting the freed intermediates
+as well as the live result.
 :::
 
 :::theorem "unified-reuse-and-closures-extension" (parent := "execution") (tags := "open") (uses := "unified-array-extension, reuse-exact-budgets") (autoDeps := false)

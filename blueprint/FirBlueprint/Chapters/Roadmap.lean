@@ -245,7 +245,9 @@ recovers the exact charge. Input-only bounds are proved for the
 {bpref "unified-capacity-boundary"}[variable-capacity push]. The
 {bpref "captured-metered-exports"}[captured recursive exports] have the
 same linear fuel threshold. Length needs no fresh space, while sum can
-allocate as the partial sums grow.
+allocate as the partial sums grow. The
+{bpref "resident-list-contiguous-agreement"}[contiguous layout] connects a
+mathematical list to both the source heap and decoded export.
 
 At the byte boundary, the {bpref "active-data-segment-adaptation"}[memory
 theorem] covers active data initialization. The

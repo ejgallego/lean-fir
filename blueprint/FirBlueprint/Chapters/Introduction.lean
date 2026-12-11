@@ -80,9 +80,15 @@ of source execution does the caller supply? Which Wasm module runs?
   * The proof constructs a named source run and a run of the decoded bytes with no host imports. They agree on the result.
 :::
 
-For example, the {bpref "captured-list-algorithms"}[captured recursive exports]
-compute the length and sum of a represented list. Both calls take
-{bpref "captured-source-fuel"}[eleven more units of fuel per element].
+The {bpref "captured-list-algorithms"}[captured list programs] compute
+length and sum. For the {bpref "resident-list-agreement"}[closed binaries],
+a reader checks the calling memory and constructs the source input. Both
+source calls need {bpref "captured-source-fuel"}[five units of fuel plus
+eleven per element]. The decoded length export covers every recognized
+list. The immediate sum export requires that the sum fit. For three
+larger results, a {bpref "resident-sum-frontier"}[separate binary]
+accounts for every byte of the change in the allocation cursor.
+
 The {bpref "captured-length-zero"}[length calculation] always fits in
 the immediate range on a related Wasm32 heap. The
 {bpref "unified-array-extension"}[unified proof] handles those programs alongside
