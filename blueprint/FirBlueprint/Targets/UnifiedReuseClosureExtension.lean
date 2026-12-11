@@ -69,6 +69,106 @@ theorem allocateClosure_withReserve
   simp [allocateClosure, count, under, targetIdEq, descriptorIdEq, uint32Field, arityFits,
     fixedFits, allocated, liftMemory, written, fields, bytes, payload, Bind.bind, Except.bind, Pure.pure, Except.pure]
 
+/-- The compiler emits the matcher for this exact target and capture count when
+the target is in the selected table and the new arguments fit its ABI suffix.
+The branch allocates a closure whose descriptor is the combined parameter prefix. -/
+theorem underapplicationCandidate_mem
+    {context : Fir.Wasm.Context} {target : LCNF.Decl .impure}
+    {resultId closureId : FVarId} {resultKind : AbiKind}
+    {argumentCode : List Fir.Wasm.Instruction} {argumentKinds parameterKinds : Array AbiKind}
+    {fixed : Nat}
+    (selected : target ∈ (context.closureCandidates?.getD context.program.decls).toList)
+    (parameters : declarationParameterKinds? context.program target = some parameterKinds)
+    (nonempty : argumentKinds.isEmpty = false)
+    (under : fixed + argumentKinds.size < parameterKinds.size)
+    (arguments : kindsLeanCompatible argumentKinds
+      (parameterKinds.extract fixed (fixed + argumentKinds.size)) = true)
+    (heapResult : resultKind = .object ∨ resultKind = .tobject) :
+    ([.localGet closureId, .call (.runtime (.closureMatches target.name parameterKinds.size fixed))],
+      compileFixedClosureFields closureId target parameterKinds.size fixed parameterKinds ++
+        argumentCode ++ [.call (.runtime (.partialApply target.name parameterKinds.size
+          (fixed + argumentKinds.size) (parameterKinds.extract 0 (fixed + argumentKinds.size))
+          resultKind)), .localSet resultId]) ∈
+    (context.closureCandidates?.getD context.program.decls).toList.flatMap (fun callee =>
+      compileClosureCandidatesForTarget context.program resultId closureId resultKind
+        argumentCode argumentKinds callee) := by
+  have heapLike : resultKind.isObjectLike = true := by
+    rcases heapResult with rfl | rfl <;> rfl
+  have fixedLt : fixed < parameterKinds.size := by omega
+  have arityFits : argumentKinds.size ≤ parameterKinds.size := by omega
+  have combinedFits : fixed + argumentKinds.size ≤ parameterKinds.size := by omega
+  refine List.mem_flatMap.mpr ⟨target, selected, ?_⟩
+  simp only [compileClosureCandidatesForTarget, parameters, nonempty, arityFits,
+    Nat.not_lt_of_ge, Bool.false_or]
+  refine List.mem_filterMap.mpr ⟨fixed, List.mem_range.mpr (by omega), ?_⟩
+  simp [compileClosureCandidateAt, Nat.not_le.mpr fixedLt, Nat.not_lt.mpr combinedFits,
+    arguments, under, heapLike, List.append_assoc]
+
+/-- A closure allocation from related Wasm operands extends the unified runtime
+frame. It spends the aligned closure extent, retains the continuation reserve,
+and preserves the header capacities needed by subsequent tracked reset and reuse. -/
+theorem partialApply_preservesExecutionState
+    {provider runtime store witness reserve function arity fieldKinds resultKind}
+    {physicalArgs : List Wasm.Value} {semantic : Array Value}
+    {targetId descriptorId : UInt32}
+    (state : ExecutionState provider runtime store witness
+      ((ClosureLayout.ofCaptures fieldKinds).allocationBytes + reserve))
+    (heapResult : resultKind = .object ∨ resultKind = .tobject)
+    (operands : ConstructorArgumentsRelated witness fieldKinds.toList physicalArgs semantic.toList)
+    (under : fieldKinds.size < arity) (arityFits : arity < UInt32.size)
+    (targetIdEq : closureTargetId store.host.closureDispatch function = .ok targetId)
+    (targetLookup : store.host.closureDispatch.lookup? targetId = some function)
+    (descriptorIdEq : closureDescriptorId store.host.closureDescriptors fieldKinds = .ok descriptorId)
+    (descriptorLookup : store.host.closureDescriptors.lookup? descriptorId = some fieldKinds) :
+    ∃ (next : Wasm.Store Host) (word : Word32) (nextWitness : RefinementWitness),
+      (partialApplyFn function arity fieldKinds.size fieldKinds resultKind).invoke store physicalArgs =
+        .Return [.i32 (UInt32.ofNat word.value)] next ∧
+      ExecutionState provider (semanticClosureResult runtime function arity semantic)
+        next nextWitness reserve ∧
+      PhysicalValueRel nextWitness resultKind (.i32 (UInt32.ofNat word.value))
+        (.object (.heap runtime.nextLocation)) ∧
+      witness.Extends nextWitness ∧
+      HeaderCapacityTransport store.host.runtime.heap next.host.runtime.heap witness := by
+  obtain ⟨captures, decoded, length, semanticLength, related⟩ := operands.decodePhysicalLanes 0
+  have count : fieldKinds.size = captures.toArray.size := by simpa using length.symm
+  have semanticCount : semantic.size = captures.toArray.size := by
+    rw [← count]
+    simpa using semanticLength
+  have capturesRelated (index : Nat) (kind : AbiKind) (lane : LaneValue) (value : Value)
+      (kindAt : fieldKinds[index]? = some kind) (laneAt : captures.toArray[index]? = some lane)
+      (valueAt : semantic[index]? = some value) : ValueRel witness kind lane value := by
+    exact related index kind lane value (by simpa using kindAt) (by simpa using laneAt)
+      (by simpa using valueAt)
+  have typed (index : Nat) (kind : AbiKind) (lane : LaneValue)
+      (kindAt : fieldKinds[index]? = some kind) (laneAt : captures.toArray[index]? = some lane) :
+      lane.valueType = kind.valueType := by
+    have inBounds : index < semantic.size :=
+      semanticCount.symm ▸ (getElem?_eq_some_iff.mp laneAt).choose
+    obtain ⟨value, valueAt⟩ : ∃ value, semantic[index]? = some value :=
+      ⟨_, getElem?_pos semantic index inBounds⟩
+    cases capturesRelated index kind lane value kindAt laneAt valueAt <;> rfl
+  have capturesUnder : captures.toArray.size < arity := count ▸ under
+  obtain ⟨heap, word, allocated, budget⟩ :=
+    allocateClosure_withReserve state.related.heap.frontier state.budget targetIdEq
+      descriptorIdEq count capturesUnder arityFits typed
+  obtain ⟨growth, invoked, post, clear, result, capacity, _⟩ :=
+    partialApplyStep_of_capacityPreservingRefines state.related heapResult
+      (show physicalArgs.length = fieldKinds.size by simpa using operands.physicalLength)
+      decoded count semanticCount capturesUnder targetIdEq targetLookup descriptorIdEq
+      descriptorLookup state.tables.dispatch state.tables.descriptors.symm arityFits
+      (Nat.lt_trans capturesUnder arityFits) typed capturesRelated allocated
+  have fields : FirBlueprint.Targets.CoreFragment.AllObjectFields
+      (semanticClosureResult runtime function arity semantic) := by
+    intro location cell ctor member objectEq
+    rcases List.mem_cons.mp member with new | old
+    · cases new
+      cases objectEq
+    · exact state.objects location cell ctor old objectEq
+  refine ⟨_, word, _, invoked, ⟨post, fields, state.installed, clear, ?_, budget⟩,
+    result, growth, capacity⟩
+  exact ⟨growth.closureDispatch.trans state.tables.dispatch,
+    state.tables.descriptors.trans growth.closureDescriptors.symm⟩
+
 private def targetName : Name := .num .anonymous 1
 
 private def targetDecl : LCNF.Decl .impure :=
@@ -420,5 +520,125 @@ theorem taggedPartialApplication_boundary :
       obtain ⟨_, _, fuel, runs⟩ := terminates
       obtain ⟨_, _, _, post⟩ := runs fuel (Nat.le_refl fuel)
       exact taggedHeapReturn_impossible post
+
+private def missingCandidateEntry : Name := .num .anonymous 4
+private def missingCandidateCallee : Name := .num .anonymous 5
+
+private def scalarCallee : LCNF.Decl .impure :=
+  declaration missingCandidateCallee
+    #[parameter `captured, { parameter `unused with type := LCNF.ImpureType.uint64 }]
+    (.code (.return ⟨`captured⟩))
+
+private def missingCandidateDecl : LCNF.Decl .impure :=
+  declaration missingCandidateEntry #[parameter `input] (.code <|
+    bindLet `closure (.pap missingCandidateCallee #[.fvar ⟨`input⟩]) <|
+    bindLet `answer (.fvar ⟨`closure⟩ #[.fvar ⟨`input⟩]) <|
+    .return ⟨`answer⟩)
+
+private def missingCandidateProgram : ImpureProgram := ⟨#[scalarCallee, missingCandidateDecl]⟩
+
+private def missingCandidateFinal : RuntimeState :=
+  { heap := [(0, released (semanticClosureCell missingCandidateCallee 2 #[nat 2]))]
+    nextLocation := 1 }
+
+private def candidateStore (symbolic : Fir.Wasm.Module) (wasm : Wasm.Module) : Wasm.Store Host :=
+  replaceHeap (initialStore symbolic wasm unifiedProvider)
+    { memory := Array.replicate (heapBase + (ClosureLayout.ofCaptures #[.tobject]).allocationBytes) 0 }
+
+private def missingCandidateCheck : Prop :=
+  match checkUnifiedCompilation missingCandidateProgram with
+  | .error _ => False
+  | .ok compiled =>
+    let wasm := compiled.target.wasmModule
+    let start := candidateStore compiled.symbolic wasm
+    (.partialApply missingCandidateCallee 2 1 #[.tobject] .tobject) ∈
+        compiled.symbolic.runtimeOperations.toList ∧
+      (.closureMatches missingCandidateCallee 2 1) ∉ compiled.symbolic.runtimeOperations.toList ∧
+      match wasm.findExport missingCandidateEntry.toString with
+      | none => False
+      | some index =>
+        match Wasm.run 64 wasm index start [.i32 5] compiled.hosts.env with
+        | .Trap final message => message = "unreachable" ∧ final.host.failure? = none
+        | _ => False
+
+private theorem missingCandidateComputes : missingCandidateCheck := by
+  cbv
+  refine ⟨.head _, ?_, trivial⟩
+  intro member
+  cases member with
+  | tail _ rest =>
+    cases rest with
+    | tail _ rest =>
+      cases rest with
+      | tail _ rest => cases rest
+
+/-- Local closure-flow admission and heap-compatible PAP results still allow a
+call for which dispatch has no matcher at the actual capture count. The source
+ignores the mismatched argument and returns the capture. The generated export
+traps with its own tables installed, even before any host failure. -/
+theorem saturatedClosureCandidate_boundary :
+    supportedProgram missingCandidateProgram = true ∧
+    ExecEvaluates validationExternals (initialState missingCandidateProgram missingCandidateEntry #[nat 2])
+      (ReturnedObservation missingCandidateFinal (nat 2)) ∧
+    ∃ symbolic target hosts,
+      lowerSupported missingCandidateProgram = .ok symbolic ∧ validateModule symbolic = .ok () ∧
+      FirTalos.adapt symbolic = .ok target ∧ resolveHosts symbolic = .ok hosts ∧
+      (.partialApply missingCandidateCallee 2 1 #[.tobject] .tobject) ∈
+        symbolic.runtimeOperations.toList ∧
+      (.closureMatches missingCandidateCallee 2 1) ∉ symbolic.runtimeOperations.toList ∧
+      let start := candidateStore symbolic target.wasmModule
+      ClosureTablesAgree start
+        (initialWitness (closureDispatch symbolic) (closureDescriptors symbolic)) ∧
+      start.host.failure? = none ∧
+      start.host.runtime.heap.AddressSpaceBudget (ClosureLayout.ofCaptures #[.tobject]).allocationBytes ∧
+      (∃ index final,
+        target.wasmModule.findExport missingCandidateEntry.toString = some index ∧
+        Wasm.run 64 target.wasmModule index start [.i32 5] hosts.env = .Trap final "unreachable" ∧
+        final.host.failure? = none) ∧
+      ¬ ConcreteExportTerminatesWith hosts.env target.wasmModule missingCandidateEntry.toString
+        start [.i32 5] (RefinedReturnPost missingCandidateFinal (nat 2) .tobject []) := by
+  refine ⟨by cbv, ?_, ?_⟩
+  · apply run_done_sound _ _ 16
+    cbv
+  · have computed := missingCandidateComputes
+    unfold missingCandidateCheck at computed
+    split at computed
+    · contradiction
+    · rename_i compiled checked
+      obtain ⟨lowered, validated, adapted, resolved⟩ := compilationEquations checked
+      obtain ⟨allocates, noMatcher, traps⟩ := computed
+      have budget : MemoryState.AddressSpaceBudget
+          (candidateStore compiled.symbolic compiled.target.wasmModule).host.runtime.heap
+          (ClosureLayout.ofCaptures #[.tobject]).allocationBytes := by
+        constructor
+        · change 0 < heapBase
+          decide
+        · change heapBase + (ClosureLayout.ofCaptures #[.tobject]).allocationBytes ≤ wordModulus
+          decide
+      refine ⟨_, _, _, lowered, validated, adapted, resolved, allocates, noMatcher, ⟨rfl, rfl⟩,
+        rfl, budget, ?_⟩
+      split at traps
+      · exact traps.elim
+      · rename_i index exported
+        split at traps
+        · rename_i final message ran
+          have failure : Wasm.run 64 compiled.target.wasmModule index
+              (candidateStore compiled.symbolic compiled.target.wasmModule)
+              [.i32 5] compiled.hosts.env = .Trap final "unreachable" := by
+            simpa only [traps.1] using ran
+          refine ⟨⟨index, final, exported, failure, traps.2⟩, ?_⟩
+          rintro ⟨otherIndex, otherExport, bound, returns⟩
+          have sameIndex := Option.some.inj (otherExport.symm.trans exported)
+          subst otherIndex
+          obtain ⟨_, _, success, _⟩ := returns (max bound 64) (Nat.le_max_left _ _)
+          have completed : Wasm.run 64 compiled.target.wasmModule index
+              (candidateStore compiled.symbolic compiled.target.wasmModule)
+              [.i32 5] compiled.hosts.env ≠ .OutOfFuel := by
+            rw [failure]
+            intro different
+            cases different
+          have trap := Wasm.run_fuel_mono (Nat.le_max_right bound 64) completed
+          cases success.symm.trans (trap.trans failure)
+        all_goals exact traps.elim
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

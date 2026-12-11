@@ -304,22 +304,58 @@ Extend the six-axis unified compiler spine with in-place constructor reuse
 closures (`.fvar`). Applying a closure to too few arguments allocates a new
 closure with the combined captures.
 
-The {bpref "unified-reuse-closure-mixed-witness"}[mixed execution] and
-{bpref "unified-reuse-closure-allocation-budget"}[closure allocation budget]
-establish two parts of the extension. General preservation still requires
-composing tracked reuse and closure dispatch with unified source admission and
-execution, including agreement with the generated closure tables and
-membership of the reached callee in the compiler's
-{bpref "closure-call-closure"}[candidate table].
+The host must install the generated dispatch and descriptor tables at
+entry, and `ClosureTablesAgree` must relate both tables to the refinement
+witness. With this agreement and a heap-capable result ABI (`.object` or
+`.tobject`), the {bpref "unified-reuse-closure-pap-frame"}[PAP step] preserves
+the unified runtime relation, the tail reserve, and existing reuse capacities.
+The {bpref "unified-reuse-closure-underapplication-candidate"}[underapplication row]
+identifies the exact matcher and the descriptor for the combined captures.
+The {bpref "unified-reuse-closure-mixed-witness"}[mixed execution] exercises
+reset, retained reuse, PAP, underapplication, and saturation in one export.
+
 The {bpref "unified-reuse-closure-tagged-boundary"}[tagged result counterexample]
-rules out extending admission to every PAP accepted by production lowering
-under the current result relation.
+shows why the return ABI needs a guard. The
+{bpref "unified-reuse-closure-candidate-boundary"}[missing matcher counterexample]
+has a `.tobject` PAP and agreeing generated tables. Its closure application
+passes the production closure-flow and let checks, but the reached callee has
+no matcher for the actual capture count and argument ABI.
+
+The remaining induction needs an admission invariant relating each reached
+closure's origin, capture descriptor, and call arguments to the exact row in
+the selected compiler table. It must carry that invariant through reset,
+reuse, decrement, calls, and joins, and account for capture retention when
+entering a callee or allocating a larger closure. For saturated calls the
+{bpref "closure-call-closure"}[closed-ingress contract] still needs statement
+review and a derivation of `SaturatedClosureCallResolution.closedIngressTarget`
+from maintained source invariants.
 :::
 
 :::theorem "unified-reuse-closure-allocation-budget" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.allocateClosure_withReserve") (autoDeps := false)
 Given valid target and descriptor IDs, a fitting arity, and typed captures,
 the concrete allocator can create the closure using its aligned header and
 capture extent while retaining the continuation's byte reserve.
+:::
+
+:::theorem "unified-reuse-closure-pap-frame" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.partialApply_preservesExecutionState") (autoDeps := false)
+For related Wasm operands, valid entries in the agreeing closure tables, and
+a heap-capable result ABI, the partial-application host operation succeeds
+within the closure's allocation charge. Its returned address represents the
+fresh source closure. The unified runtime frame holds with the tail reserve,
+and tracked reuse capacity evidence transports to the extended heap.
+:::
+
+:::proof "unified-reuse-closure-pap-frame" (uses := "unified-reuse-closure-allocation-budget")
+Decode the related operands and construct the allocation from its byte charge.
+The fresh-prefix theorem transports the old header capacities, while witness
+extension and the unchanged host tables preserve closure-table agreement.
+:::
+
+:::theorem "unified-reuse-closure-underapplication-candidate" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.underapplicationCandidate_mem") (autoDeps := false)
+For a selected target, a nonempty ABI-compatible argument row that leaves
+parameters unfixed, and a heap-capable result ABI, the production candidate
+list contains the matcher for that target, arity, and old capture count. Its
+branch allocates a closure with the combined parameter prefix as its descriptor.
 :::
 
 :::theorem "unified-reuse-closure-mixed-witness" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reuseThenApply_source, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reuseThenApply_wasm") (autoDeps := false)
@@ -335,6 +371,16 @@ A PAP with a `.tagged` return ABI passes production admission, lowering,
 validation, adaptation and host resolution. The source returns a heap closure.
 The `.tagged` return relation relates only semantic tagged references, so the
 export cannot satisfy the unified postcondition at that ABI.
+:::
+
+:::theorem "unified-reuse-closure-candidate-boundary" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturatedClosureCandidate_boundary") (autoDeps := false)
+A locally allocated `.tobject` PAP captures one argument of a two-parameter
+declaration. The application supplies a `.tobject` to the remaining `.uint64`
+slot. The source callee ignores that slot and returns the capture. Production
+admission, lowering, validation, adaptation and host resolution all succeed.
+With the generated tables installed and agreeing with the initial witness,
+the export reaches `unreachable` because dispatch has no matcher for the
+callee with one fixed argument.
 :::
 
 :::theorem "resident-array-wasm-bytes" (parent := "execution") (uses := "heap-allocating-resident-linking, unified-array-extension") (lean := "FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayProductionBinary, FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayWasmBytesPreservation") (autoDeps := false)
