@@ -3,6 +3,7 @@ import VersoManual
 import VersoBlueprint
 import FirBlueprint.Notation
 import Fir.LeanIR.PassCorrectness
+import FirBlueprint.Targets.SourceSafety
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -363,21 +364,42 @@ the definitional theorem {name Fir.LeanIR.Impure.run_zero}`run_zero`.
 A run with fuel $`n` makes at most $`n` executable inspections, including its
 terminal inspection when it completes. Runner exhaustion is not a source
 fault or evidence of divergence. This fuel differs from internal runtime
-release fuel, whose exhaustion can be a malformed-runtime fault. Completeness
-for enough runner fuel, fuel monotonicity and reachability of an exhausted
-state require their own theorems; the definition association alone does not
-prove those claims.
+release fuel, whose exhaustion can be a malformed-runtime fault. The next results relate
+runner fuel to the exact length of an executable path.
 :::
 
-# Three established correspondence results
+:::theorem "source-run-prefix" (uses := "source-fuel-runner, executable_evaluation") (lean := "FirBlueprint.Targets.SourceFuel.run_after_steps, FirBlueprint.Targets.SourceFuel.exhausted_iff") (autoDeps := false)
+After $`k` successful advances from $`\sigma` to $`\tau`, running from
+$`\sigma` with fuel $`k+m` gives exactly the result of running from
+$`\tau` with fuel $`m`. In particular, fuel $`k` gives
+`outOfFuel τ` if and only if there is such a path of length $`k`.
+:::
+:::proof "source-run-prefix"
+Induct on the path, consuming one unit for each `next`. For the reverse
+direction of exhaustion, induct on fuel. A terminal inspection would give
+`done`, so each positive fuel unit exposes a successor.
+:::
+
+:::theorem "source-run-fuel-threshold" (uses := "source-fuel-runner, executable_evaluation") (lean := "FirBlueprint.Targets.SourceFuel.done_iff, FirBlueprint.Targets.SourceFuel.done_mono") (autoDeps := false)
+A run with fuel $`n` finishes with observation $`o` exactly when a path
+of length $`k < n` reaches a state whose next inspection gives `done o`.
+Increasing the fuel preserves this observation.
+:::
+:::proof "source-run-fuel-threshold" (uses := "source-run-prefix")
+Induction on fuel recovers the path up to the final inspection. Conversely,
+consume its $`k` advances and use one of the remaining $`n-k` units to
+inspect the last state. The same witness works for every larger bound.
+:::
+
+# Correspondence results
 %%%
 tag := "source-correspondence-results"
 %%%
 
-The three results connect these scales in order: a completed fuel run has a
-finite executable evaluation; each successful executable advance satisfies the
-specification step relation under `Implements`; and this one-step fact extends
-to a path without changing its length. The last two results concern advances
+Runner soundness and completeness connect fuel to finite executable evaluation.
+Under `Implements` each successful executable advance satisfies the
+specification step relation, and this one-step fact extends to a path
+without changing its length. The last two results concern advances
 returning `next`. An implementation failure ends with `done`, so it can appear
 in executable evaluation without supplying a specification successor.
 
@@ -398,6 +420,18 @@ successor inspection uses the induction hypothesis and prepends one
 `ExecSteps.step`. The completed observation may be returned or faulty; the
 statement does not assert successful return, completeness or a sufficient
 fuel bound.
+:::
+
+:::theorem "source-run-completeness" (uses := "source-fuel-runner, executable_evaluation") (lean := "FirBlueprint.Targets.SourceFuel.evaluates_iff_eventually_done") (autoDeps := false)
+Finite executable evaluation is equivalent to obtaining the same completed
+observation for every sufficiently large fuel bound. This includes faults.
+
+$$`\mathsf{ExecEvaluates}_{\varepsilon}(\sigma,o)\ \Longleftrightarrow\
+\exists N,\ \forall n\ge N,\ \mathsf{run}(n,\varepsilon,\sigma)=\mathsf{done}(o).`
+:::
+:::proof "source-run-completeness" (uses := "source-run-fuel-threshold, run_done_soundness")
+Use the length of the witnessing path plus one as the threshold. In the
+reverse direction apply runner soundness at the threshold itself.
 :::
 
 :::theorem "execute_step_soundness" (uses := "executable_step_function, core_step_graph_relation") (lean := "Fir.LeanIR.Impure.executeStep_sound") (autoDeps := false)
@@ -436,8 +470,29 @@ Combining this successful-prefix correspondence with runner soundness does
 not turn arbitrary external failures into relational evaluation.
 :::
 
-:::definition "current_machine_theorem_boundary" (uses := "run_done_soundness, exec_steps_soundness") (autoDeps := false)
-These three results connect the existing driver, its successful prefixes and
+## Checking a finite prefix
+
+:::definition "source-prefix-safety" (uses := "executable_step_function") (lean := "FirBlueprint.Targets.SourceSafety.SafeThrough") (autoDeps := false)
+A local policy $`C(\sigma,c)` says that a step from $`\sigma` is permitted
+at charge $`c`. With no fuel there is nothing to check. With fuel $`n+1`
+and reserve $`b`, every `next τ` must admit some $`c \le b` satisfying
+the policy, and the same check must hold at $`\tau` with fuel $`n` and
+reserve $`b-c`. A terminal inspection ends the check, even for a fault.
+This condition can hold for a prefix of a diverging computation.
+:::
+
+:::theorem "source-invariant-safety" (uses := "source-prefix-safety") (lean := "FirBlueprint.Targets.SourceSafety.SafeThrough.of_invariant") (autoDeps := false)
+An invariant of machine states and remaining reserves establishes safety
+for every fuel bound if it holds initially and each advance admits an
+affordable charge and preserves the invariant with that charge subtracted.
+:::
+:::proof "source-invariant-safety"
+Induct on fuel. Use the invariant step once for the head of the path and
+the induction hypothesis at its successor.
+:::
+
+:::definition "current_machine_theorem_boundary" (uses := "source-run-completeness, exec_steps_soundness") (autoDeps := false)
+These results connect the existing driver, its successful prefixes and
 the relation induced by its core. They do not supply an independent reference
 semantics, progress, preservation, response well-formedness, heap safety or
 adequacy with native Lean. The compiler proof develops additional invariants

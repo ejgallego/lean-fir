@@ -71,9 +71,9 @@ of source execution does the caller supply? Which Wasm module runs?
   * A successful named call with represented inputs, an installed provider and space for the whole body.
   * Compilation succeeds and the adapted export preserves that call, including its ordered effects.
 *
-  * {bpref "unified-end-to-end"}[Every admitted unified program]
-  * A {bpref "unified-execution-budget"}[derivation for the selected body] with an allocation charge, related inputs and the required runtime conditions.
-  * Compilation succeeds and the adapted export returns a representation of the derived value with the related final runtime.
+  * {bpref "unified-run-preservation"}[Unified programs with positive-arity entries]
+  * A successful, exactly saturated named call with {bpref "unified-invocation-safety"}[safe operations and enough space], related arguments and an admissible initial store.
+  * One validated compilation works for all such calls. The adapted export returns a related value and realizes the observed heap, world and trace.
 *
   * {bpref "nat-fragment-wasm-bytes"}[Closed Nat binaries] within the encoding bounds
   * Immediate inputs and a successful evaluation by the fragment's bounded evaluator.

@@ -6,7 +6,7 @@ import FirBlueprint.Targets.ArithFragmentPreservation
 import FirBlueprint.Targets.ArrayFragmentPreservation
 import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
-import FirBlueprint.Targets.UnifiedFragmentEndToEnd
+import FirBlueprint.Targets.UnifiedRunPreservation
 import FirBlueprint.Targets.UnifiedArrayExtension
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
 import FirBlueprint.Targets.ResidentLinkerRefinement
@@ -105,19 +105,18 @@ source admission. Use those same outputs in execution preservation, reversing
 the operands to pass from stack order to declaration order.
 :::
 
-:::theorem "unified-array-extension" (parent := "execution") (uses := "concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedAffineNat_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedRecursiveLength_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedListSum_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.buildPushTwoSize_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.pushAndReadBack_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedArrayScalarJoinRC_unifiedEndToEnd") (leanDocstring := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedArrayScalarJoinRC_unifiedEndToEnd") (autoDeps := false)
+:::theorem "unified-array-extension" (parent := "execution") (uses := "concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedAffineNat_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedRecursiveLength_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedListSum_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.buildPushTwoSize_unifiedEndToEnd, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.pushAndReadBack_unifiedEndToEnd") (autoDeps := false)
 The Array operations are `Array.emptyWithCapacity`, `Array.push`, `Array.size`
 and `Array.get!Internal` with erased type-argument slots. The unified theorem
 applies to the captured `capturedAffineNat`, `List.length` and `List.sum`,
-to `buildPushTwoSize` and `pushAndReadBack`, and to an export combining Arrays,
-`UInt64` boxing and unboxing, constructors, joins, `Nat.add` and checked
-`.inc` and `.dec`. The last export returns `0xfedcba9876543210`.
+and to `buildPushTwoSize` and `pushAndReadBack`. The
+{bpref "unified-mixed-word"}[word round trip] combines these Array operations
+with scalar values and ownership checks.
 :::
 
 :::proof "unified-array-extension" (uses := "unified-end-to-end")
 Translate the existing charged derivations for recursive lists and Arrays
-into the unified judgment. For the mixed export, construct the derivation
-directly, following the boxed word through an Array read and a join.
+into the unified judgment. Apply preservation to the supplied inputs.
 :::
 
 :::theorem "unified-showcase" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnified_5, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnified_word") (autoDeps := false)
@@ -167,22 +166,126 @@ source admission to control the scope of jumps. The Array proof also bounds
 the charge below `2^32`.
 :::
 
-:::theorem "unified-interpreter-bridge" (parent := "frontier") (tags := "open, statement-review") (uses := "unified-program, unified-execution-budget, named-source-entry, executable_evaluation") (autoDeps := false)
-For a supported, exactly saturated named call with positive arity, determine
-conditions on the inputs, primitive operations and resources under which
-each successful interpreter run yields a returning unified body derivation
-with the same observation and a charge that fits the available space.
-The conditions must justify representation compatibility and reference-count
-headroom at reached operations independently of the desired derivation.
+:::theorem "unified-let-replay" (parent := "execution") (uses := "unified-program, unified-execution-budget, executable_evaluation") (lean := "FirBlueprint.Targets.UnifiedFragment.UnifiedLetExecution.steps") (autoDeps := false)
+A charged primitive binding whose cost is below $`2^{32}` takes a nonempty
+executable path to the continuation with the derived runtime and binding.
+The interpreter uses the validation implementation of the externals.
+:::
+:::proof "unified-let-replay"
+A local operation advances once. For an import, stage the named call, use
+the declaration signature to bind the arguments, then resume the caller
+with the response. The trace records the same request and response.
 :::
 
-The {bpref "fragment-interpreter-witnesses"}[fragment proofs] suggest a first
-check in the opposite direction. Replay a given derivation in the interpreter.
-At a call, show how argument binding and the saved caller frame reproduce the
-callee and continuation. At a join, show that the interpreter finds the same
-destination as the lexical derivation. This would establish that a derivation
-describes a real run. Recovering a derivation from a run also requires proving
-that each reached operation satisfies its extra conditions.
+:::theorem "unified-body-replay" (parent := "execution") (uses := "unified-program, unified-execution-budget, executable_evaluation") (lean := "FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.yields, FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.evaluates") (autoDeps := false)
+A returning derivation of an admitted declaration body with charge below
+$`2^{32}` reaches a yielded value in the exact final runtime. With no
+pending frames the next inspection reports the returned observation.
+:::
+:::proof "unified-body-replay" (uses := "unified-let-replay")
+Induct on the derivation. Calls save the caller's bindings and joins on
+a frame and run the callee with empty joins. A jump leaves the interpreter's
+join list intact. Freshness of binder names ensures that looking up any
+lexically visible label still selects its original destination.
+:::
+
+:::theorem "unified-entry-replay" (parent := "execution") (uses := "unified-program, unified-execution-budget, named-source-entry, executable_evaluation") (lean := "FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.entryEvaluates") (autoDeps := false)
+A named call to that declaration has the same observation when its
+positive number of parameters binds exactly to the supplied arguments.
+:::
+:::proof "unified-entry-replay" (uses := "unified-body-replay")
+Positive arity bypasses the global cache. Exact saturation enters the
+body with no pending application, so prepend this step to the body path.
+:::
+
+:::theorem "unified-named-execution" (parent := "execution") (uses := "unified-program, unified-execution-budget, source-fuel-runner, symbolic-module-validation, core-fragment-all-object-fields, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedNamedExecution") (autoDeps := false)
+Fix a positive-arity entry and its parameter and result kinds. One validated
+compilation works for every related invocation with a returning derivation
+and room for its charge. For all sufficiently large fuel bounds `runProgram`
+returns the derived observation. The adapted export terminates with the
+corresponding value and runtime.
+:::
+:::proof "unified-named-execution" (uses := "unified-source-acceptance, unified-entry-replay, source-run-completeness, unified-preservation")
+Choose the compiler outputs before introducing the arguments. The positive
+heap cursor leaves strictly less than $`2^{32}` bytes for allocations.
+Apply named replay and fuel completeness to the same derivation used in
+export preservation.
+:::
+
+:::theorem "unified-mixed-word" (parent := "execution") (uses := "source-fuel-runner, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedArrayScalarJoinRC_allInputs, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedArrayScalarJoinRC_unifiedEndToEnd") (autoDeps := false)
+For every `UInt64` input the mixed Array program returns that word in
+both the named interpreter and a single compiled export. This includes
+`0xfedcba9876543210`. The two results refer to the same source runtime.
+:::
+:::proof "unified-mixed-word" (uses := "unified-named-execution")
+Box the input and push it after a zero. The first push's size, plus zero,
+selects the second element. Retain and release the fetched box, put it
+in a constructor, project the field and unbox it. The join returns the
+original word. The allocation charge and reference counts are independent
+of the word's bits.
+:::
+
+## From a successful named call to the export
+
+:::definition "unified-invocation-safety" (parent := "contracts") (uses := "source-prefix-safety, named-source-entry, source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.SafeInvocation, FirBlueprint.Targets.UnifiedFragment.LocalCharge, FirBlueprint.Targets.UnifiedFragment.LetCharge, FirBlueprint.Targets.UnifiedFragment.DirectCharge, FirBlueprint.Targets.UnifiedFragment.ExternalInputs") (autoDeps := false)
+Check each successful advance of the validation interpreter against the
+remaining allocation reserve. Charge a primitive at its binding. A call to
+a code body pays for the operations reached inside it.
+
+* Require the appropriate scalar representation at unbox and space in a
+  32-bit reference count at increment.
+* Give the natural inputs for arithmetic and the live Array receiver for
+  size, push and read. Push needs a nonpersistent receiver with one owner
+  and a spare slot. A read needs an object at the selected index or fallback,
+  with room to retain it. Creation charges the requested capacity.
+
+These checks concern the current source state. They assume no successful
+result, body derivation or target execution. An
+{bpref "source-invariant-safety"}[inductive invariant] can justify them
+uniformly in fuel.
+:::
+
+:::theorem "unified-primitive-recovery" (parent := "execution") (uses := "unified-invocation-safety, unified-program, unified-execution-budget") (lean := "FirBlueprint.Targets.UnifiedFragment.DirectCharge.derive, FirBlueprint.Targets.UnifiedFragment.ExternalInputs.derive") (autoDeps := false)
+A checked local binding with a successful evaluation and its local charge
+yields a primitive derivation. For an external binding, the lookup and
+argument equations and the input conditions suffice to construct the
+response and its charged derivation.
+:::
+:::proof "unified-primitive-recovery"
+Invert evaluation of each direct binding. For a push, the live cell
+lookup justifies the heap update. For a read, the selected object's
+representation and reference count justify the retain.
+:::
+
+:::theorem "unified-interpreter-bridge" (parent := "execution") (uses := "unified-program, unified-execution-budget, unified-invocation-safety, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedExecution_of_runProgram") (autoDeps := false)
+Suppose an exactly saturated, positive-arity named call to the admitted
+entry reports a returned value. If its prefix is safe with reserve
+$`b < 2^{32}`, there is a returning body derivation with charge at most
+$`b` and the same observation. This recovers the value, heap, world and
+ordered trace. The internal allocation cursor is existential.
+:::
+:::proof "unified-interpreter-bridge" (uses := "unified-primitive-recovery, unified-let-replay")
+Induct on fuel, retaining the unconsumed suffix of the successful run.
+For a primitive, replay its derived steps to identify the continuation
+in that suffix. For a code call, recover the callee up to its yield and
+resume the saved caller frame. A jump stops the current derivation at its
+lexical destination. Only the matching join continues in its body. The
+remaining reserve bounds the next derivation in both cases.
+:::
+
+:::theorem "unified-run-preservation" (parent := "execution") (uses := "unified-program, unified-invocation-safety, source-fuel-runner, symbolic-module-validation, core-fragment-all-object-fields, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedRunPreservation") (autoDeps := false)
+One validated compilation preserves all safe, successful named calls
+at the fixed positive-arity entry and result ABI. The arguments bind exactly
+and are related to the physical arguments in stack order. The initial store
+satisfies the runtime, object-field, table, provider, failure-channel and
+reserve conditions. The adapted export terminates with the represented value
+and a store related to a runtime realizing the observed heap, world and trace.
+:::
+:::proof "unified-run-preservation" (uses := "unified-interpreter-bridge, unified-named-execution")
+Use the positive heap cursor to bound the reserve strictly below $`2^{32}`.
+Recover the derivation from the run, restrict the available space to its
+actual charge, and specialize the compiled export guarantee.
+:::
 
 # Replacing Nat imports with defined functions
 

@@ -23,8 +23,9 @@ latest upstream behavior.
 ## Where the checked compiler path ends
 
 * {bpref "unified-source-acceptance"}[Source admission] supplies the checked
-  pipeline equations. The {bpref "unified-interpreter-bridge"}[remaining source
-  question] is how to recover a charged body derivation from a named call.
+  pipeline equations. The {bpref "unified-run-preservation"}[execution theorem]
+  starts from a successful named call. It requires safety of reached operations,
+  including reference counts and Array ownership.
   The {bpref "unified-entry-limits"}[failure-channel and capacity witnesses]
   still constrain invocation.
 * Closure over-application needs an argument for reapplying leftover operands

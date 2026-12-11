@@ -235,10 +235,12 @@ length] derives a return for each permitted finite list encoding.
 
 For the {bpref "unified-program"}[unified fragment], source admission now
 {bpref "unified-source-acceptance"}[constructs the compiler outputs]. The
-{bpref "unified-end-to-end"}[execution theorem] consumes a derivation for the
-body. To start instead from a successful interpreter call, derive that
-{bpref "unified-interpreter-bridge"}[execution evidence] from the call and
-independently justified input conditions.
+{bpref "unified-named-execution"}[forward theorem] turns a charged derivation
+into runs on both machines. In the other direction, the
+{bpref "unified-interpreter-bridge"}[recovery theorem] reconstructs the
+derivation from an actual successful run with
+{bpref "unified-invocation-safety"}[local safety]. The next question is how
+to establish those safety conditions for whole classes of inputs.
 
 At the byte boundary, the {bpref "active-data-segment-adaptation"}[memory
 theorem] covers active data initialization. The
