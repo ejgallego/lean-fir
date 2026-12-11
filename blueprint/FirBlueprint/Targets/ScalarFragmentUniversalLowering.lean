@@ -2269,7 +2269,7 @@ private theorem scalarBodyNoLabels {locals : LocalKinds} {body : List Instructio
     have readLabels (rows : LocalKinds) : (readInstructions rows).flatMap collectLabelsInstruction = [] := by
       induction rows with
       | nil => rfl
-      | cons row rest h => simp [readInstructions, collectLabelsInstruction, readInstructions] at h ⊢; exact h
+      | cons row rest h => simp [readInstructions, collectLabelsInstruction, h]
     cases val <;> simp [List.flatMap_append, collectLabelsInstruction, readLabels, ih]
   | cases _ discr _ _ _ hy hn =>
     rw [collectLabels_eq_flatMap]

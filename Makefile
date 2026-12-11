@@ -107,7 +107,7 @@ bug-cards:
 
 trusted-assumptions:
 	@bash scripts/quiet-run.sh trusted-assumptions -- python3 scripts/validate_trusted_assumptions.py \
-		--profile lean-4.37.0-rc1 --lean-project "$(CURDIR)"
+		--profile lean-4.37.0-rc2 --lean-project "$(CURDIR)"
 
 proof-trust-sources:
 	@bash scripts/quiet-run.sh proof-trust-sources -- python3 integration/talos/check-proof-trust.py --sources-only

@@ -38,6 +38,10 @@ AUDIT_PROFILES = {
         pin="leanprover/lean4:v4.37.0-rc1", version="4.37.0-rc1",
         githash="0b77e12952ad39077d80d8bd6b66d601f225c321",
     ),
+    "lean-4.37.0-rc2": AuditProfile(
+        pin="leanprover/lean4:v4.37.0-rc2", version="4.37.0-rc2",
+        githash="97c12b4b3a30da846df0acb6ea9bedffa21428ea",
+    ),
 }
 EXPECTED_SOURCE_SHA256 = {
     Path("Lean/Compiler/LCNF/AlphaEqv.lean"):
@@ -216,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
         source_hashes[Path("Lean/Compiler/LCNF/Basic.lean")] = (
             "833cb3c38140ece99ee25149529e568839379193064f5a210f5fb5ffba08df59"
         )
-    elif options.profile == "lean-4.37.0-rc1":
+    elif options.profile in ("lean-4.37.0-rc1", "lean-4.37.0-rc2"):
         # Basic adds literal reference classification and adjusts field limits.
         source_hashes[Path("Lean/Compiler/LCNF/Basic.lean")] = (
             "180e5650f7c33d713f34c463fbcabdf58152816c447f4f95979876ccc5cf860b"
