@@ -13,6 +13,7 @@ import FirBlueprint.Targets.ResidentHeapObjectWasmBytes
 import FirBlueprint.Targets.ResidentBignumNatAddWasmBytes
 import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes
 import FirBlueprint.Targets.ResidentListSumBignumWasmBytes
+import FirBlueprint.Targets.ResidentArrayWasmBytes
 
 open Verso.Genre Verso.Genre.Manual Informal
 
@@ -278,8 +279,8 @@ tagged path (`ProductionBinary.checkedDecOnce`).
 
 # Cycle 6 formalization frontier
 
-These targets record the Cycle 6 Blueprint-driven proof slices and their
-current Lean realizations.
+These Cycle 6 slices extend the unified compiler proof and the closed
+resident binaries.
 
 :::theorem "resident-list-sum-bignum-release-wasm-bytes" (parent := "execution") (uses := "resident-list-algorithms-wasm-bytes, resident-bignum-nat-add-wasm-bytes") (lean := "FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumBignumReleaseWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumOverflowWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumTwoLimbReleaseWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumThreeLimbCarryWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.releaseWrapperLeafWasmBytes") (autoDeps := false)
 The captured recursive `List.sum` compiles to a closed production `.wasm`
@@ -299,9 +300,13 @@ Extend the six-axis unified compiler spine with in-place constructor reuse
 programs.
 :::
 
-:::theorem "resident-array-wasm-bytes" (parent := "execution") (tags := "open") (uses := "heap-allocating-resident-linking, unified-array-extension") (autoDeps := false)
-Lift dynamic `Array` operations (`Array.emptyWithCapacity`, `Array.push`,
-`Array.size`, `Array.get!Internal`) through `ResidentArray` and
-`ResidentLinker.linkModule` to closed zero-import `.wasm` binaries executing
-under `Wasm.HostEnv.empty`.
+:::theorem "resident-array-wasm-bytes" (parent := "execution") (uses := "heap-allocating-resident-linking, unified-array-extension") (lean := "FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayProductionBinary, FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayWasmBytesPreservation") (autoDeps := false)
+Production lowering and resident linking compile two Array exports to one
+zero-import Wasm binary. Both exports call `Array.emptyWithCapacity` with a
+runtime capacity and push two runtime values. One returns `Array.size` and the
+other reads a runtime index with `Array.get!Internal`. The decoded binary
+terminates under `Wasm.HostEnv.empty` on five invocations that agree with the
+source interpreter. They cover in-place pushes and capacity growth, both
+in-bounds reads, and the out-of-bounds fallback. The execution proof checks
+the final Array header, both payload slots, and the allocator frontier.
 :::
