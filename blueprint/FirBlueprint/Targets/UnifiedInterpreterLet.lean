@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.UnifiedCapacitySafety
 import FirBlueprint.Targets.SourceMeter
 import FirBlueprint.Targets.UnifiedRunSafety
 import FirBlueprint.Targets.UnifiedFragmentExternalValues
@@ -55,7 +56,12 @@ private theorem externalLetSteps {program : ImpureProgram} {actual : JoinEnv}
     (named : UnifiedExternal.ofName target.name = some op)
     (arity : values.size = op.paramTypes.size)
     (inputs : ExternalInputs runtime target.name values cost)
-    (called : validationExternals.call (declarationRequest target values) runtime = .ok response) :
+    (allowed : CanReplay cost
+      { program, runtime, env, joins := actual, frames, control := .code (.let decl tail) })
+    (call : (cost < UInt32.size ∨
+      (target.name = ``Array.emptyWithCapacity → ∀ value n, values = #[.erased, value] →
+        NatArgument runtime value n → n < UInt32.size)) →
+      validationExternals.call (declarationRequest target values) runtime = .ok response) :
     ∃ n, ChargedSteps validationExternals LocalCharge (n + 1) cost
       { program, runtime, env, joins := actual, frames, control := .code (.let decl tail) }
       { program, runtime := semanticExternalRuntimeAfter (declarationRequest target values) runtime response,
@@ -89,6 +95,15 @@ private theorem externalLetSteps {program : ImpureProgram} {actual : JoinEnv}
   rw [external] at enter
   have classified : coreStep staged = .external request waiting := by
     simpa [request, waiting, declarationRequest, staged, start, pushBindFrame] using enter
+  have called : validationExternals.call request runtime = .ok response := by
+    apply call
+    rcases allowed with small | fit
+    · exact .inl small
+    right
+    intro name value n args natural
+    refine fit.advance stagedStep (waiting := waiting) (types := request.paramTypes)
+      (type := request.resultType) (.refl _) ?_ natural
+    simpa only [request, declarationRequest, name, args] using classified
   have invoked : executeStep validationExternals staged =
       .next (resumeExternal request waiting response) := by
     have calledWaiting : validationExternals.call request waiting.runtime = .ok response := by
@@ -145,10 +160,12 @@ private theorem natExternalCall {target : LCNF.Decl .impure} {runtime : RuntimeS
     (op := arithOperation op) name rfl leftArg rightArg
 
 /-- Every non-code-call let derivation is one or three actual source-machine steps. -/
-theorem UnifiedLetExecution.chargedSteps {program entry runtime env decl middle value cost}
+theorem UnifiedLetExecution.chargedStepsUnder {program entry runtime env decl middle value cost}
     (src : UnifiedProgram program entry)
     (step : UnifiedLetExecution program runtime env decl middle value cost)
-    (within : cost < UInt32.size) (actual : JoinEnv) (tail : LCNF.Code .impure) (frames : List Frame) :
+    (actual : JoinEnv) (tail : LCNF.Code .impure) (frames : List Frame)
+    (allowed : CanReplay cost
+      { program, runtime, env, joins := actual, frames, control := .code (.let decl tail) }) :
     ∃ n, ChargedSteps validationExternals LocalCharge (n + 1) cost
       { program, runtime, env, joins := actual, frames, control := .code (.let decl tail) }
       { program, runtime := middle, env := bind env decl.fvarId value,
@@ -187,14 +204,26 @@ theorem UnifiedLetExecution.chargedSteps {program entry runtime env decl middle 
     have named : UnifiedExternal.ofName target.name = some (.nat op) := by
       simp [UnifiedExternal.ofName, operation, Option.orElse]
     exact externalLetSteps src source operands found external named rfl
-      (.nat operation leftArg rightArg) (natExternalCall operation leftArg rightArg)
+      (.nat operation leftArg rightArg) allowed (fun _ => natExternalCall operation leftArg rightArg)
   | arrayExternal source operands found external operation primitive =>
     rename_i args values metadata arrayOp response target
     have named : UnifiedExternal.ofName target.name = some (.array arrayOp) := by
       rw [UnifiedExternal.ofName, arrayName_notNat operation, operation]
       rfl
     exact externalLetSteps src source operands found external named
-      (arrayExternalValueCount primitive operation) (arrayInputs primitive) (primitive.sourceCall _ _ within)
+      (arrayExternalValueCount primitive operation) (arrayInputs primitive) allowed
+      (primitive.sourceCallIf _ _)
+
+/-- Every non-code-call let derivation is one or three actual source-machine steps. -/
+theorem UnifiedLetExecution.chargedSteps {program entry runtime env decl middle value cost}
+    (src : UnifiedProgram program entry)
+    (step : UnifiedLetExecution program runtime env decl middle value cost)
+    (within : cost < UInt32.size) (actual : JoinEnv) (tail : LCNF.Code .impure) (frames : List Frame) :
+    ∃ n, ChargedSteps validationExternals LocalCharge (n + 1) cost
+      { program, runtime, env, joins := actual, frames, control := .code (.let decl tail) }
+      { program, runtime := middle, env := bind env decl.fvarId value,
+        joins := actual, frames, control := .code tail } :=
+  step.chargedStepsUnder src actual tail frames (.inl within)
 
 /-- Every non-code-call let derivation is one or three actual source-machine steps. -/
 theorem UnifiedLetExecution.steps {program entry runtime env decl middle value cost}

@@ -36,7 +36,7 @@ theorem unifiedRunPreservation {program entry decl body paramKinds resultKind}
   refine ⟨symbolic, target, hosts, lowered, validated, adapted, resolved, ?_⟩
   intro runtime initial w reserve args env fuel obs value physical state bound operands safe done returned
   obtain ⟨final, bytes, execution, fits, same⟩ :=
-    unifiedExecution_of_runProgram source found code positive bound state.charge_lt safe done returned
+    unifiedExecution_of_runProgram source found code positive bound safe done returned
   have enough : ExecutionState unifiedProvider runtime initial w bytes :=
     { state with budget := state.budget.weaken fits }
   exact ⟨final, same, (agree enough bound operands execution).2⟩

@@ -103,10 +103,21 @@ private theorem freeStep {s t u n cost}
 private def Replay (program : ImpureProgram) (joins : JoinEnv) (runtime : RuntimeState)
     (env : Env) (code : LCNF.Code .impure) (final : RuntimeState) (outcome : UnifiedOutcome)
     (bytes : Nat) (actual : JoinEnv) (frames : List Frame) : Prop :=
+  CanReplay bytes (atControl program runtime env actual frames (.code code)) →
   ∃ count lastEnv lastJoins control,
     Path count bytes (atControl program runtime env actual frames (.code code))
       (atControl program final lastEnv lastJoins frames control) ∧
     SourceExit joins outcome.toJoin lastEnv control ∧ RuntimeJoins joins lastJoins
+
+private theorem Replay.prepend {joins runtime env code final outcome bytes actual frames next tail}
+    (rest : Replay program joins next env tail final outcome bytes actual frames)
+    (step : executeStep validationExternals (atControl program runtime env actual frames (.code code)) =
+      .next (atControl program next env actual frames (.code tail)))
+    (free : LocalCharge (atControl program runtime env actual frames (.code code)) 0) :
+    Replay program joins runtime env code final outcome bytes actual frames := by
+  intro allowed
+  obtain ⟨_, _, _, _, path, exit, visible⟩ := rest (allowed.advance step)
+  exact ⟨_, _, _, _, freeStep step free path, exit, visible⟩
 
 private theorem replayCall {joins runtime env middle value calleeEnv body tail result
     args values actual frames calleeBytes tailBytes final}
@@ -119,36 +130,44 @@ private theorem replayCall {joins runtime env middle value calleeEnv body tail r
     (callee : ∀ stack, Replay program [] runtime calleeEnv body middle (.returned value) calleeBytes [] stack)
     (cont : Replay program joins middle (bind env decl.fvarId value) tail final result tailBytes actual frames) :
     Replay program joins runtime env (.let decl tail) final result (calleeBytes + tailBytes) actual frames := by
+  intro allowed
   let pending := Frame.bind decl.fvarId tail env actual :: frames
   let staged := atControl program runtime env actual pending (.invokeName target.name values)
-  obtain ⟨k, calleeLast, calleeJoins, control, path, exit, _⟩ := callee pending
+  have push : executeStep validationExternals
+      (atControl program runtime env actual frames (.code (.let decl tail))) = .next staged := by
+    simp [executeStep, coreStep, evalLetValue, binder, operands, pushBindFrame, pending,
+      atControl, staged, Bind.bind, Except.bind, pure, Except.pure]
+  have enter : executeStep validationExternals staged =
+      .next (atControl program runtime calleeEnv [] pending (.code body)) := by
+    rw [executeStep, FirBlueprint.Targets.CoreFragment.invokeSaturated
+      (state := staged) rfl found positive bound, code]
+  have inside := (allowed.advance push).advance enter
+  obtain ⟨k, calleeLast, calleeJoins, control, path, exit, _⟩ := callee pending (inside.reduce (by omega))
   change SourceExit [] (.returned value) calleeLast control at exit
   cases exit
-  obtain ⟨n, lastEnv, lastJoins, last, rest, out, agree⟩ := cont
+  obtain ⟨n, lastEnv, lastJoins, last, rest, out, agree⟩ :=
+    cont (((inside.after path.execSteps).reduce (by omega)).advance rfl)
   refine ⟨(k + (n + 1)) + 1 + 1, lastEnv, lastJoins, last,
-    freeStep (t := staged) ?_ ?_ (freeStep ?_ rfl (path.trans (freeStep rfl rfl rest))), out, agree⟩
-  · simp [executeStep, coreStep, evalLetValue, binder, operands, pushBindFrame, pending,
-      atControl, staged, Bind.bind, Except.bind, pure, Except.pure]
-  · simp [LocalCharge, LetCharge, binder, found, code]
-  · rw [executeStep, FirBlueprint.Targets.CoreFragment.invokeSaturated
-      (state := staged) rfl found positive bound, code]
+    freeStep push ?_ (freeStep enter rfl (path.trans (freeStep rfl rfl rest))), out, agree⟩
+  simp [LocalCharge, LetCharge, binder, found, code]
 
 private theorem replay {joins runtime env code final outcome bytes}
     (src : UnifiedProgram program entry)
     (execution : UnifiedExecutionBudget program joins runtime env code final outcome bytes)
-    (checked : CheckedBody program joins code) (within : bytes < UInt32.size) :
+    (checked : CheckedBody program joins code) :
     ∀ actual, RuntimeJoins joins actual →
       ∀ frames, Replay program joins runtime env code final outcome bytes actual frames := by
   induction execution with
   | @ret env value _ _ _ found =>
-    intro actual agrees frames
+    intro actual agrees frames _
     refine ⟨1, env, actual, .yielded value, .step ?_ rfl (.refl _), SourceExit.returned env value, agrees⟩
     simp [executeStep, coreStep, lookupValue, found]
   | @letBind _ _ _ _ _ _ _ continuation _ _ _ step _ ih =>
-    intro actual agrees frames
-    obtain ⟨_, first⟩ := step.chargedSteps src (by omega) actual continuation frames
+    intro actual agrees frames allowed
+    obtain ⟨_, first⟩ := step.chargedStepsUnder src actual continuation frames (allowed.reduce (by omega))
     obtain ⟨_, lastEnv, lastJoins, control, next, exit, keeps⟩ :=
-      ih checked.letParts.2 (by omega) actual agrees frames
+      ih checked.letParts.2 actual agrees frames
+        ((allowed.after first.execSteps).reduce (by omega))
     exact ⟨_, lastEnv, lastJoins, control, first.trans next, exit, keeps⟩
   | cases selected body ih =>
     intro actual agrees frames
@@ -158,18 +177,16 @@ private theorem replay {joins runtime env code final outcome bytes}
     rw [checkUnifiedCode, Bool.and_eq_true, Array.all_eq_true'] at ok
     have sub := FirBlueprint.Targets.CoreFragment.altBindersSublist mem
     rw [codeBinders] at unique
-    obtain ⟨_, _, _, _, next, exit, keeps⟩ :=
-      ih ⟨((sub.append_left _).map FVarId.name).nodup unique, locals, result,
-        ok.2 ⟨alt, Array.mem_toList_iff.mp mem⟩ (by simp)⟩ within actual agrees frames
-    refine ⟨_, _, _, _, freeStep ?_ rfl next, exit, keeps⟩
+    refine Replay.prepend (ih ⟨((sub.append_left _).map FVarId.name).nodup unique, locals, result,
+        ok.2 ⟨alt, Array.mem_toList_iff.mp mem⟩ (by simp)⟩ actual agrees frames) ?_ rfl
     simp [executeStep, coreStep, looked, tagged, chosen]
   | call binder operands found body bound _ _ calleeIH tailIH =>
     intro actual agrees frames
     obtain ⟨⟨_, _, admissible⟩, rest⟩ := checked.letParts
     rw [binder, checkLet, Bool.and_eq_true] at admissible
     refine replayCall binder operands found body ?_ bound
-      (calleeIH (checkedDeclaration src found body) (by omega) [] (fun _ _ h => h))
-      (tailIH rest (by omega) actual agrees frames)
+      (calleeIH (checkedDeclaration src found body) [] (fun _ _ h => h))
+      (tailIH rest actual agrees frames)
     rw [FirBlueprint.Targets.CoreFragment.bindParams_arity bound, FirTalos.Concrete.evalArgs_size_of_ok operands]
     simpa [Array.isEmpty, Nat.pos_iff_ne_zero] using admissible.1
   | inc found updated headroom _ ih
@@ -178,18 +195,17 @@ private theorem replay {joins runtime env code final outcome bytes}
     obtain ⟨unique, locals, result, ok⟩ := checked
     rw [checkUnifiedCode, Bool.and_eq_true] at ok
     rw [codeBinders] at unique
-    obtain ⟨_, _, _, _, next, exit, keeps⟩ := ih ⟨unique, locals, result, ok.2⟩ within actual agrees frames
-    refine ⟨_, _, _, _, freeStep ?_ ?_ next, exit, keeps⟩
+    refine Replay.prepend (ih ⟨unique, locals, result, ok.2⟩ actual agrees frames) ?_ ?_
     · simp [executeStep, coreStep, lookupValue, found, updated]
     · first | rfl | simpa [LocalCharge, found] using headroom
   | jump found operands bound =>
-    intro actual agrees frames
+    intro actual agrees frames _
     refine ⟨1, _, actual, _, .step ?_ rfl (.refl _), SourceExit.transfer _ found, agrees⟩
     simp [executeStep, coreStep, agrees _ _ found, operands, bound]
   | pass _ outward ih =>
-    intro actual agrees frames
+    intro actual agrees frames allowed
     obtain ⟨n, lastEnv, lastJoins, control, steps, exit, keeps⟩ :=
-      ih checked.joinParts.1 within _ (actualJoinsExtend agrees _) frames
+      ih checked.joinParts.1 _ (actualJoinsExtend agrees _) frames (allowed.advance rfl)
     refine ⟨n + 1, lastEnv, lastJoins, control, freeStep rfl rfl steps, ?_,
       outerJoins (FirBlueprint.Targets.JoinFragment.joinNames checked.unique).1 keeps⟩
     have out : ∀ dest, _ ≠ JoinOutcome.transfer _ dest := fun dest eq =>
@@ -206,17 +222,35 @@ private theorem replay {joins runtime env code final outcome bytes}
         exact False.elim (out lastEnv (by rw [fvarId_eq_of_name_eq (beq_iff_eq.mp same)]))
       · exact found
   | «catch» _ _ enter body =>
-    intro actual agrees frames
+    intro actual agrees frames allowed
     obtain ⟨n, nextEnv, nextJoins, control, steps, exit, keeps⟩ :=
-      enter checked.joinParts.1 (by omega) _ (actualJoinsExtend agrees _) frames
+      enter checked.joinParts.1 _ (actualJoinsExtend agrees _) frames
+        ((allowed.reduce (by omega)).advance rfl)
     cases exit with
     | transfer _ found =>
       simp [Fir.LeanIR.Impure.findJoinPoint?] at found
       cases found
       obtain ⟨m, _, _, _, cont, last, visible⟩ :=
-        body checked.joinParts.2 (by omega) _
+        body checked.joinParts.2 _
           (outerJoins (FirBlueprint.Targets.JoinFragment.joinNames checked.unique).1 keeps) frames
+          (((allowed.reduce (by omega)).advance rfl).after steps.execSteps)
       exact ⟨n + m + 1, _, _, _, freeStep rfl rfl (steps.trans cont), last, visible⟩
+
+/-- Replay gives the exact sum of the charges of the interpreter steps,
+including the operations in nested calls. -/
+theorem UnifiedExecutionBudget.chargedYieldsUnder {name : Name} {decl body runtime env final value bytes}
+    (execution : UnifiedExecutionBudget program [] runtime env body final (.returned value) bytes)
+    (source : UnifiedProgram program entry) (found : program.findDecl? name = some decl)
+    (code : decl.value = .code body) (frames : List Frame)
+    (allowed : CanReplay bytes { program, runtime, env, frames, control := .code body }) :
+    ∃ count lastEnv lastJoins, ChargedSteps validationExternals LocalCharge count bytes
+      { program, runtime, env, frames, control := .code body }
+      { program, runtime := final, env := lastEnv, joins := lastJoins, frames, control := .yielded value } := by
+  obtain ⟨count, destEnv, destJoins, control, steps, exit, _⟩ :=
+    replay source execution (checkedDeclaration source found code) [] (fun _ _ h => h) frames allowed
+  change SourceExit [] (.returned value) destEnv control at exit
+  cases exit
+  exact ⟨count, _, destJoins, steps⟩
 
 /-- Replay gives the exact sum of the charges of the interpreter steps,
 including the operations in nested calls. -/
@@ -226,12 +260,8 @@ theorem UnifiedExecutionBudget.chargedYields {name : Name} {decl body runtime en
     (code : decl.value = .code body) (within : bytes < UInt32.size) (frames : List Frame) :
     ∃ count lastEnv lastJoins, ChargedSteps validationExternals LocalCharge count bytes
       { program, runtime, env, frames, control := .code body }
-      { program, runtime := final, env := lastEnv, joins := lastJoins, frames, control := .yielded value } := by
-  obtain ⟨count, destEnv, destJoins, control, steps, exit, _⟩ :=
-    replay source execution (checkedDeclaration source found code) within [] (fun _ _ h => h) frames
-  change SourceExit [] (.returned value) destEnv control at exit
-  cases exit
-  exact ⟨count, _, destJoins, steps⟩
+      { program, runtime := final, env := lastEnv, joins := lastJoins, frames, control := .yielded value } :=
+  execution.chargedYieldsUnder source found code frames (.inl within)
 
 /-- Replay a returning body with its exact final runtime. The final join
 environment can retain declarations that are no longer in lexical scope. -/
@@ -258,6 +288,25 @@ theorem UnifiedExecutionBudget.evaluates {name : Name} {decl body runtime env fi
 
 /-- Exactly saturated positive-arity calls enter the charged body without
 consulting or publishing a cached global. -/
+theorem UnifiedExecutionBudget.entryChargedUnder {name : Name} {decl body args runtime env final value bytes}
+    (execution : UnifiedExecutionBudget program [] runtime env body final (.returned value) bytes)
+    (source : UnifiedProgram program entry) (found : program.findDecl? name = some decl)
+    (code : decl.value = .code body) (positive : 0 < decl.params.size)
+    (bound : bindParams decl.params args = .ok env)
+    (allowed : CanReplay bytes (initialState program name args runtime)) :
+    ∃ count last, ChargedSteps validationExternals LocalCharge count bytes
+      (initialState program name args runtime) last ∧
+      executeStep validationExternals last = .done (ReturnedObservation final value) := by
+  have enter : executeStep validationExternals (initialState program name args runtime) =
+      .next { program, runtime, env, control := .code body } := by
+    rw [executeStep, FirBlueprint.Targets.CoreFragment.invokeSaturated
+      (state := initialState program name args runtime) rfl found positive bound, code]
+    rfl
+  obtain ⟨count, _, _, steps⟩ := execution.chargedYieldsUnder source found code [] (allowed.advance enter)
+  exact ⟨count + 1, _, freeStep enter rfl steps, rfl⟩
+
+/-- Exactly saturated positive-arity calls enter the charged body without
+consulting or publishing a cached global. -/
 theorem UnifiedExecutionBudget.entryCharged {name : Name} {decl body args runtime env final value bytes}
     (execution : UnifiedExecutionBudget program [] runtime env body final (.returned value) bytes)
     (source : UnifiedProgram program entry) (found : program.findDecl? name = some decl)
@@ -265,12 +314,8 @@ theorem UnifiedExecutionBudget.entryCharged {name : Name} {decl body args runtim
     (bound : bindParams decl.params args = .ok env) (within : bytes < UInt32.size) :
     ∃ count last, ChargedSteps validationExternals LocalCharge count bytes
       (initialState program name args runtime) last ∧
-      executeStep validationExternals last = .done (ReturnedObservation final value) := by
-  obtain ⟨count, _, _, steps⟩ := execution.chargedYields source found code within []
-  refine ⟨count + 1, _, freeStep ?_ rfl steps, rfl⟩
-  rw [executeStep, FirBlueprint.Targets.CoreFragment.invokeSaturated
-    (state := initialState program name args runtime) rfl found positive bound, code]
-  rfl
+      executeStep validationExternals last = .done (ReturnedObservation final value) :=
+  execution.entryChargedUnder source found code positive bound (.inl within)
 
 /-- Named evaluation after forgetting the per-step charges. -/
 theorem UnifiedExecutionBudget.entryEvaluates {name : Name} {decl body args runtime env final value bytes}

@@ -177,45 +177,55 @@ inductive ArrayExternalBudget (runtime : RuntimeState) :
       ArrayExternalBudget runtime ``Nat.add #[leftArg, rightArg]
         (semanticNaturalExternalResponse runtime (a + b)) (naturalAllocationBytes (a + b))
 
-/-- The allocated and read values are specified by the actual validation
-interpreter. The capacity premise is obtained from the concrete budget. -/
-theorem ArrayExternalBudget.sourceCall {runtime : RuntimeState} {name : Name}
+/-- The interpreter checks only the requested capacity, which can also
+be bounded by the allocation charge of this individual operation. -/
+theorem ArrayExternalBudget.sourceCallIf {runtime : RuntimeState} {name : Name}
     {args : Array Value} {response : ExternalResponse} {cost : Nat}
     (step : ArrayExternalBudget runtime name args response cost)
-    (types : Array Expr) (resultType : Expr) (within : cost < UInt32.size) :
+    (types : Array Expr) (resultType : Expr)
+    (within : cost < UInt32.size ∨
+      (name = ``Array.emptyWithCapacity → ∀ value n, args = #[.erased, value] →
+        NatArgument runtime value n → n < UInt32.size)) :
     validationExternals.call { name, args, paramTypes := types, resultType } runtime = .ok response := by
   cases step with
   | @empty _ capacity natural =>
     have budget := align8_ge (headerBytes + target.semanticSlotBytes * capacity)
     have capLe : capacity ≤ 4294967295 := by
-      change align8 (headerBytes + target.semanticSlotBytes * capacity) < 4294967296 at within
-      simp only [target] at within budget
-      omega
+      rcases within with within | localBound
+      · change align8 (headerBytes + target.semanticSlotBytes * capacity) < 4294967296 at within
+        simp only [target] at within budget
+        omega
+      · exact Nat.le_of_lt_succ (localBound rfl _ _ rfl natural)
     simp (config := { decide := true }) only [validationExternals, ↓reduceIte]
-    try change arrayEmptyWithCapacityExternal _ runtime = _
     simp [arrayEmptyWithCapacityExternal, readNat natural, Nat.not_lt_of_ge capLe,
       Bind.bind, Except.bind, pure, Except.pure, semanticEmptyArrayResponse, arrayExternalResponse]
   | push array ordinary unique spare changed =>
     simp (config := { decide := true }) only [validationExternals, ↓reduceIte]
-    try change arrayPushExternal _ runtime = _
     have write := changed
     rw [ordinary, unique] at write
     simp [arrayPushExternal, readArrayCell array, ordinary, unique, spare, write,
       Bind.bind, Except.bind, pure, Except.pure, arrayExternalResponse]
   | size array =>
     simp (config := { decide := true }) only [validationExternals, ↓reduceIte]
-    try change arraySizeExternal _ runtime = _
     simp [arraySizeExternal, readArrayCell array, Bind.bind, Except.bind, pure, Except.pure,
       semanticNaturalExternalResponse]
     simp only [literal]
     split <;> rfl
   | get array index fits retained =>
     simp (config := { decide := true }) only [validationExternals, ↓reduceIte]
-    try change arrayGetBangExternal _ runtime = _
     simp [arrayGetBangExternal, readArrayCell array, readNat index, retained,
       Bind.bind, Except.bind, pure, Except.pure, arrayExternalResponse]
   | add left right =>
     exact (FirBlueprint.Targets.validation_natAdd ⟨rfl, _, _, rfl, left, right⟩).1
+
+/-- The allocated and read values are specified by the actual validation
+interpreter. The capacity premise is obtained from the concrete budget. -/
+theorem ArrayExternalBudget.sourceCall {runtime : RuntimeState} {name : Name}
+    {args : Array Value} {response : ExternalResponse} {cost : Nat}
+    (step : ArrayExternalBudget runtime name args response cost)
+    (types : Array Expr) (resultType : Expr) (within : cost < UInt32.size) :
+    validationExternals.call { name, args, paramTypes := types, resultType } runtime = .ok response :=
+  step.sourceCallIf types resultType (.inl within)
 
 private theorem updateFields {rt after : RuntimeState} {cell : HeapCell} {loc : Location}
     (fields : AllObjectFields rt)

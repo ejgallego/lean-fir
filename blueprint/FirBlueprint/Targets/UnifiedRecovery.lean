@@ -48,7 +48,6 @@ private def Recovered (program : ImpureProgram) (obs : Observation) (fuel reserv
 private def AtFuel (program : ImpureProgram) (obs : Observation) (fuel : Nat) : Prop :=
   ∀ {reserve joins actual frames runtime env code},
     CheckedBody program joins code → RuntimeJoins joins actual →
-    reserve < UInt32.size →
     Running obs fuel reserve (atControl program runtime env actual frames (.code code)) →
     Recovered program obs fuel reserve joins frames runtime env code
 
@@ -61,13 +60,12 @@ label, recover the join body from the remaining fuel and reserve. -/
 private theorem recoverJoin {decl : LCNF.FunDecl .impure}
     (ih : ∀ n < fuel, AtFuel program obs n)
     (checked : CheckedBody program joins (.jp decl tail)) (visible : RuntimeJoins joins actual)
-    (fits : reserve < UInt32.size)
     (run : Running obs fuel reserve (atControl program runtime env actual frames (.code (.jp decl tail)))) :
     Recovered program obs fuel reserve joins frames runtime env (.jp decl tail) := by
   obtain ⟨after, _, eq, _, _, entered⟩ := run.advance (t :=
     atControl program runtime env ((decl.fvarId, decl) :: actual) frames (.code tail)) rfl
   obtain ⟨middle, outcome, cost, n, left, path, lt, le, exit⟩ :=
-    ih after (by omega) checked.joinParts.1 (actualJoinsExtend visible decl) (by omega) entered
+    ih after (by omega) checked.joinParts.1 (actualJoinsExtend visible decl) entered
   cases exit with
   | returned rest =>
     exact ⟨_, _, _, n, left, .pass path (by simp), by omega, by omega, .returned rest⟩
@@ -79,7 +77,7 @@ private theorem recoverJoin {decl : LCNF.FunDecl .impure}
       have eqDest : decl = dest := by simpa [Fir.LeanIR.Impure.findJoinPoint?] using found
       subst dest
       obtain ⟨_, _, _, _, _, body, shorter, room, last⟩ :=
-        ih n (by omega) checked.joinParts.2 outer (by omega) rest
+        ih n (by omega) checked.joinParts.2 outer rest
       exact ⟨_, _, _, _, _, .catch path body, by omega, by omega, last⟩
     · have outward : ∀ destination, UnifiedOutcome.transfer label destEnv ≠
           .transfer decl.fvarId destination := by
@@ -94,7 +92,6 @@ private theorem recoverCall {decl : LCNF.LetDecl .impure} {target : LCNF.Decl .i
     {args values calleeEnv body}
     (src : UnifiedProgram program entry) (ih : ∀ n < fuel, AtFuel program obs n)
     (tailOK : CheckedBody program joins tail) (visible : RuntimeJoins joins actual)
-    (fits : reserve < UInt32.size)
     (run : Running obs fuel reserve (atControl program runtime env actual frames (.code (.let decl tail))))
     (binder : decl.value = .fap target.name args)
     (operands : evalArgs env args = .ok values)
@@ -112,21 +109,20 @@ private theorem recoverCall {decl : LCNF.LetDecl .impure} {target : LCNF.Decl .i
       rw [executeStep, FirBlueprint.Targets.CoreFragment.invokeSaturated
         (state := staged) rfl found positive bound, code])
   obtain ⟨middle, outcome, cost, m, left, callee, lt, le, exit⟩ :=
-    ih n (by omega) (checkedDeclaration src found code) (fun _ _ h => h) (by omega) entered
+    ih n (by omega) (checkedDeclaration src found code) (fun _ _ h => h) entered
   cases exit with
   | transfer lookup => contradiction
   | @returned lastEnv lastJoins value rest =>
     obtain ⟨k, _, next, _, _, resumed⟩ := rest.advance (t :=
       atControl program middle (bind env decl.fvarId value) actual frames (.code tail)) rfl
     obtain ⟨final, result, bytes, f, r, cont, shorter, room, last⟩ :=
-      ih k (by omega) tailOK visible (by omega) resumed
+      ih k (by omega) tailOK visible resumed
     exact ⟨final, result, _, f, r, .call binder operands found code bound callee cont,
       by omega, by omega, last⟩
 
 private theorem recoverLet {decl : LCNF.LetDecl .impure}
     (src : UnifiedProgram program entry) (ih : ∀ n < fuel, AtFuel program obs n)
     (checked : CheckedBody program joins (.let decl tail)) (visible : RuntimeJoins joins actual)
-    (fits : reserve < UInt32.size)
     (run : Running obs fuel reserve (atControl program runtime env actual frames (.code (.let decl tail)))) :
     Recovered program obs fuel reserve joins frames runtime env (.let decl tail) := by
   obtain ⟨⟨locals, kind, admissible⟩, tailOK⟩ := checked.letParts
@@ -147,11 +143,12 @@ private theorem recoverLet {decl : LCNF.LetDecl .impure}
   have primitive (exec : ∃ middle value, UnifiedLetExecution program runtime env decl middle value cost) :
       Recovered program obs fuel reserve joins frames runtime env (.let decl tail) := by
     obtain ⟨middle, value, exec⟩ := exec
-    obtain ⟨count, path⟩ := exec.steps src (by omega) actual tail
-    obtain ⟨k, left, eq, le, rest⟩ := next.afterFirst step
-      (FirTalos.Correctness.ExecSteps.withFrameSuffix (suffix := frames) path)
+    obtain ⟨_, returned⟩ := run.success
+    have allowed : CapacitiesFit start := CapacitiesFit.of_return run.done returned
+    obtain ⟨count, path⟩ := exec.chargedStepsUnder src actual tail frames (.inr allowed)
+    obtain ⟨k, left, eq, le, rest⟩ := next.afterFirst step path.execSteps
     obtain ⟨final, result, bytes, f, r, cont, shorter, room, last⟩ :=
-      ih k (by omega) tailOK visible (by omega) rest
+      ih k (by omega) tailOK visible rest
     exact ⟨final, result, _, f, r, .letBind exec cont, by omega, by omega, last⟩
   by_cases call : ∃ name args, decl.value = .fap name args
   · obtain ⟨name, args, binder⟩ := call
@@ -162,7 +159,7 @@ private theorem recoverLet {decl : LCNF.LetDecl .impure}
       rw [binder] at admissible
       obtain ⟨target, calleeEnv, rfl, found, positive, bound⟩ := saturated admissible operands
       cases code : target.value with
-      | code body => exact recoverCall src ih tailOK visible fits run binder operands found code positive bound
+      | code body => exact recoverCall src ih tailOK visible run binder operands found code positive bound
       | extern metadata =>
         simp only [LetCharge, start, binder, found, code] at charge
         exact primitive ((charge values operands).derive binder operands found code)
@@ -178,10 +175,10 @@ private theorem recover (source : UnifiedProgram program entry) (obs : Observati
     AtFuel program obs fuel := by
   induction fuel using Nat.strongRecOn with
   | ind fuel ih =>
-    intro reserve joins actual frames runtime env body checked visible fits run
+    intro reserve joins actual frames runtime env body checked visible run
     cases body with
-    | «let» decl tail => exact recoverLet source ih checked visible fits run
-    | jp decl tail => exact recoverJoin ih checked visible fits run
+    | «let» decl tail => exact recoverLet source ih checked visible run
+    | jp decl tail => exact recoverJoin ih checked visible run
     | «return» id =>
       obtain ⟨value, found⟩ := requireSome run (lookup env id) (.unknownVar id)
         (by intro h; simp [atControl, coreStep, lookupValue, h])
@@ -221,7 +218,7 @@ private theorem recover (source : UnifiedProgram program entry) (obs : Observati
         atControl program runtime env actual frames (.code alt.getCode)) (by
           simp [atControl, executeStep, coreStep, looked, tagged, chosen])
       obtain ⟨final, result, bytes, f, r, cont, shorter, room, last⟩ :=
-        ih n (by omega) armOK visible (by omega) rest
+        ih n (by omega) armOK visible rest
       exact ⟨final, result, bytes, f, r, .cases ⟨v, tag, looked, tagged, chosen⟩ cont,
         by omega, by omega, last⟩
     | inc id amount check persistent tail _ =>
@@ -238,7 +235,7 @@ private theorem recover (source : UnifiedProgram program entry) (obs : Observati
       simp only [LocalCharge] at charge
       rw [codeBinders] at unique
       obtain ⟨final, result, bytes, f, r, cont, shorter, room, last⟩ :=
-        ih n (by omega) ⟨unique, locals, kind, ok⟩ visible (by omega) rest
+        ih n (by omega) ⟨unique, locals, kind, ok⟩ visible rest
       exact ⟨final, result, bytes, f, r,
         .inc found updated (fun l cell eq => charge.2 l cell (eq ▸ found)) cont,
         by omega, by omega, last⟩
@@ -255,7 +252,7 @@ private theorem recover (source : UnifiedProgram program entry) (obs : Observati
           simp [atControl, executeStep, coreStep, lookupValue, found, updated])
       rw [codeBinders] at unique
       obtain ⟨final, result, bytes, f, r, cont, shorter, room, last⟩ :=
-        ih n (by omega) ⟨unique, locals, kind, ok⟩ visible (by omega) rest
+        ih n (by omega) ⟨unique, locals, kind, ok⟩ visible rest
       exact ⟨final, result, bytes, f, r, .dec found updated cont, by omega, by omega, last⟩
     | _ =>
       obtain ⟨_, _, _, ok⟩ := checked
@@ -268,7 +265,8 @@ namespace FirBlueprint.Targets.UnifiedFragment
 open Recovery
 
 /-- Recover a charged derivation from a successful named interpreter run
-and local safety of its prefix. The observation exposes heap, world and
+and local safety of its prefix, for any reserve. Successful execution
+ensures each capacity fits. The observation exposes heap, world and
 trace. The existential final runtime also records internal state omitted
 by the observation, such as the fresh-location cursor. -/
 theorem unifiedExecution_of_runProgram
@@ -276,7 +274,6 @@ theorem unifiedExecution_of_runProgram
     (source : UnifiedProgram program entry)
     (found : program.findDecl? entry = some decl) (code : decl.value = .code body)
     (positive : 0 < decl.params.size) (bound : bindParams decl.params args = .ok env)
-    (fits : reserve < UInt32.size)
     (safe : SafeInvocation fuel reserve program entry args runtime)
     (done : runProgram fuel validationExternals program entry args runtime = .done obs)
     (returned : obs.outcome = .returned value) :
@@ -290,7 +287,7 @@ theorem unifiedExecution_of_runProgram
         (state := initialState program entry args runtime) rfl found positive bound, code]
       rfl)
   obtain ⟨final, outcome, cost, m, left, derivation, _, le, exit⟩ :=
-    recover source obs n (checkedDeclaration source found code) (fun _ _ h => h) (by omega) entered
+    recover source obs n (checkedDeclaration source found code) (fun _ _ h => h) entered
   cases exit with
   | transfer lookup => contradiction
   | @returned lastEnv actual v rest =>
