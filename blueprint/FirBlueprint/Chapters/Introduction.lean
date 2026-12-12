@@ -77,6 +77,10 @@ of source execution does the caller supply? Which Wasm module runs?
   * A successful named call with represented inputs, an installed provider and space for the whole body.
   * Compilation succeeds and the adapted export preserves that call, including its ordered effects.
 *
+  * {bpref "nat-fragment-raw"}[Canonical Nat calls on the caller's own arguments]
+  * Related runtimes, a valid cursor, the provider and representation only for parameters the body actually reads.
+  * The decoder and fuel decide source return. On return, the charge determines target success or the first unpaid request at positive gas.
+*
   * {bpref "nat-fragment-executable"}[The same fragment from mathematical inputs]
   * Two natural numbers, the host provider and a Talos fuel bound.
   * The runner returns the affine answer exactly for positive fuel and sufficient total space. The {bpref "nat-fragment-diagonal"}[four-let example] gives an exact input-width cutoff.

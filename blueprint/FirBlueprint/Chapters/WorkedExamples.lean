@@ -9,6 +9,8 @@ import FirBlueprint.Targets.Literal42NamedEntry
 import FirBlueprint.Targets.UInt64Identity
 import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.NatFragmentExample
+import FirBlueprint.Targets.NatFragmentCarry
+import FirBlueprint.Targets.NatFragmentForward
 import FirBlueprint.Targets.NatFragmentMultiStep
 import FirBlueprint.Targets.CoreFragmentUniversal
 import FirTalos.Correctness.FunctionExamples
@@ -1698,6 +1700,50 @@ the small costs and use the one-limb bounds for the carry examples.
 The address-space result is a symbolic bound in the model.
 :::
 
+
+
+### Unread arguments and forward references
+
+:::definition "nat-fragment-double-runner" (parent := "contracts") (uses := "nat-fragment-runner, nat-fragment-reads") (lean := "FirBlueprint.Targets.NatFragment.Double.prog, FirBlueprint.Targets.NatFragment.Double.read?") (autoDeps := false)
+The `twice` entry computes the sum of its first argument with itself.
+The runner prepares that natural and zero, then passes the supplied
+arbitrary Wasm value in the second slot.
+:::
+
+
+:::theorem "nat-fragment-double" (parent := "execution") (uses := "nat-fragment-double-runner, nat-fragment-source-rules, nat-fragment-backend-profile") (lean := "FirBlueprint.Targets.NatFragment.Double.source, FirBlueprint.Targets.NatFragment.Double.canonical, FirBlueprint.Targets.NatFragment.Double.used, FirBlueprint.Targets.NatFragment.Double.returns, FirBlueprint.Targets.NatFragment.Double.same, FirBlueprint.Targets.NatFragment.Double.cost, FirBlueprint.Targets.NatFragment.Double.fits, FirBlueprint.Targets.NatFragment.Double.invocation") (autoDeps := false)
+The source needs six fuel units and a natural first argument under
+the heap and first-pointer bounds. The second argument is arbitrary.
+From the initial store the compiled runner returns $`2n` precisely
+at positive gas when $`2n` has at most 268435388 limbs.
+:::
+:::proof "nat-fragment-double" (uses := "nat-fragment-source-domain, nat-fragment-export-independence, nat-fragment-executable, nat-fragment-rectangle, nat-add-space")
+Check the body and simplify its read list. Replace the second
+physical argument by the encoding of zero. Only the input and
+its double can allocate. Their widths differ by at most one limb,
+so a carry at the last affordable input width crosses the limit.
+:::
+
+
+:::definition "nat-fragment-forward-program" (parent := "contracts") (uses := "nat-fragment-reads, source-runtime-model") (lean := "FirBlueprint.Targets.NatFragment.Forward.prog, FirBlueprint.Targets.NatFragment.Forward.large, FirBlueprint.Targets.NatFragment.Forward.future, FirBlueprint.Targets.NatFragment.Forward.zero, FirBlueprint.Targets.NatFragment.Forward.finish, FirBlueprint.Targets.NatFragment.Forward.result") (autoDeps := false)
+Pass a pointer to the next free location in the empty heap. The
+first let materializes $`2^{63}`. The next adds the borrowed input
+to that literal.
+:::
+
+
+:::theorem "nat-fragment-forward" (parent := "execution") (uses := "nat-fragment-forward-program, nat-fragment-source-rules, nat-fragment-backend-profile") (lean := "FirBlueprint.Targets.NatFragment.Forward.source, FirBlueprint.Targets.NatFragment.Forward.canonical, FirBlueprint.Targets.NatFragment.Forward.rejected, FirBlueprint.Targets.NatFragment.Forward.returns") (autoDeps := false)
+The entry decoder fails even though the initial heap satisfies
+the cursor bound and the source returns $`2^{64}` at fuel seven.
+The offending input has no related word.
+:::
+:::proof "nat-fragment-forward" (uses := "nat-fragment-necessary, nat-fragment-admission, nat-add-realization")
+The literal allocates exactly the referenced location, so the two
+operands resolve to the same live natural by the time of the call.
+Replay the handler and the return, then apply the exact fuel bound.
+This explains the separate pointer premise in the
+{bpref "nat-fragment-source-domain"}[source criterion].
+:::
 
 
 ## Core fragment examples with constructors and recursion

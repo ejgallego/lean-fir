@@ -11,6 +11,7 @@ import FirBlueprint.Targets.NatAddImmediateEntry
 import FirBlueprint.Targets.NatAddPreservation
 import FirBlueprint.Targets.NatAddFuel
 import FirBlueprint.Targets.NatFragmentMonotone
+import FirBlueprint.Targets.NatFragmentDomain
 import FirBlueprint.RetainedInitializerScene
 import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.NatAddHygiene
@@ -2085,6 +2086,114 @@ end are monotone in each input.
 The theorem runs a Talos module with resolved imports. The
 {bpref "nat-fragment-wasm-bytes"}[closed binary theorem] has a separate
 domain and execution model.
+
+### Which inputs does the code actually read?
+
+Even if the final formula has zero coefficient for a parameter, an
+earlier addition might have read it. Its value then matters to source
+validation, the trace and the space budget. We therefore inspect
+operands throughout the body.
+
+:::definition "nat-fragment-reads" (parent := "contracts") (uses := "nat-fragment-profile, nat-add-input-domain, nat-fragment-values") (lean := "FirBlueprint.Targets.NatFragment.reads, FirBlueprint.Targets.NatFragment.Earlier, FirBlueprint.Targets.NatFragment.EntryProfile.Accepts, FirBlueprint.Targets.NatFragment.select, FirBlueprint.Targets.NatFragment.input?, FirBlueprint.Targets.NatFragment.decode?") (autoDeps := false)
+List every operand and the return variable. A read parameter must
+denote a natural, and `Earlier` requires any heap pointer in that
+slot to precede the entry cursor. The executable decoder looks up
+the entry, replacing each unread parameter by tagged zero before
+decoding the pair.
+:::
+
+
+:::theorem "nat-fragment-necessary" (parent := "execution") (uses := "nat-fragment-reads, nat-fragment-returns, concrete-runtime-relation") (lean := "FirBlueprint.Targets.NatFragment.earlier_of_related, FirBlueprint.Targets.NatFragment.Earlier.after, FirBlueprint.Targets.NatFragment.Earlier.pull, FirBlueprint.Targets.NatFragment.pair_lookup, FirBlueprint.Targets.NatFragment.EntryProfile.needs, FirBlueprint.Targets.NatFragment.EntryProfile.decode_iff, FirBlueprint.Targets.NatFragment.EntryProfile.decode_some") (autoDeps := false)
+If the borrowed pointers that are read precede the cursor, a source
+return implies decoding succeeds. Decoding succeeds exactly when each
+read parameter denotes a natural. Related object words automatically
+give the pointer bound.
+:::
+:::proof "nat-fragment-necessary" (uses := "nat-fragment-call-replay")
+Follow a borrowed name to its first read. Fresh lets cannot hide it.
+Invert the successful validation call there to recover its natural.
+Pull that fact back through every preceding allocation, which leaves
+the older location unchanged. An unused slot always decodes as zero.
+:::
+
+
+:::definition "nat-fragment-agreement" (parent := "contracts") (uses := "nat-fragment-reads, nat-fragment-returns, unified-program-meter") (lean := "FirBlueprint.Targets.NatFragment.Agree, FirBlueprint.Targets.NatFragment.SameReturn") (autoDeps := false)
+Two environments agree on the names read by a body. For a returning
+execution, transfer means preserving its observation at every fuel
+where it returns, including its charge whenever measured.
+:::
+
+
+:::theorem "nat-fragment-source-independence" (parent := "execution") (uses := "nat-fragment-agreement, nat-fragment-computation") (lean := "FirBlueprint.Targets.NatFragment.Agree.bind, FirBlueprint.Targets.NatFragment.SameReturn.step, FirBlueprint.Targets.NatFragment.EntryProfile.sameBody, FirBlueprint.Targets.NatFragment.EntryProfile.sameEntry, FirBlueprint.Targets.NatFragment.EntryProfile.transfer") (autoDeps := false)
+Changing unread arguments preserves each completed source return
+and its measured cost. In particular a formula evaluation with
+zero in those slots transfers back to the original arguments.
+:::
+:::proof "nat-fragment-source-independence" (uses := "nat-fragment-call-replay")
+Bind identical results in both environments. For an addition the
+lookups agree, so staging, the handler response, the restoration and
+all three charges agree. Prepend these steps and use the argument
+in both directions to transfer exact thresholds.
+:::
+
+
+:::theorem "nat-fragment-source-domain" (parent := "execution") (uses := "nat-fragment-reads, nat-fragment-computation") (lean := "FirBlueprint.Targets.NatFragment.EntryProfile.computeDecoded, FirBlueprint.Targets.NatFragment.EntryProfile.returns_iff") (autoDeps := false)
+Suppose existing heap locations and any read argument pointers
+precede the cursor. A named call returns a value precisely when its
+fuel reaches `neededFuel` and `decode?` succeeds. The decoded pair
+also gives the exact answer and charge.
+:::
+:::proof "nat-fragment-source-domain" (uses := "nat-fragment-necessary, nat-fragment-source-independence, nat-fragment-evaluation")
+Run the code on the selected pair, then transfer the evaluation.
+Conversely recover a decoded pair from any return and identify the
+observations by determinism to recover the fuel inequality.
+:::
+
+
+:::definition "nat-fragment-slots" (parent := "contracts") (uses := "nat-fragment-reads, nat-fragment-profile") (lean := "FirBlueprint.Targets.NatFragment.Slots.Equivalent, FirBlueprint.Targets.NatFragment.Slots.Aligned, FirBlueprint.Targets.NatFragment.Slots.Independent") (autoDeps := false)
+Compare local frames with the same stack, layout size and values
+in slots resolved for the remaining reads. Require body outcomes
+to agree, allowing different discarded locals on a thrown exception.
+:::
+
+
+:::theorem "nat-fragment-export-independence" (parent := "execution") (uses := "nat-fragment-slots, nat-fragment-profile") (lean := "FirBlueprint.Targets.NatFragment.Slots.Aligned.replace, FirBlueprint.Targets.NatFragment.Slots.Aligned.update, FirBlueprint.Targets.NatFragment.Slots.Independent.read, FirBlueprint.Targets.NatFragment.Slots.Independent.write, FirBlueprint.Targets.NatFragment.Slots.Independent.call, FirBlueprint.Targets.NatFragment.Slots.bodyIndependent, FirBlueprint.Targets.NatFragment.EntryProfile.aligned, FirBlueprint.Targets.NatFragment.EntryProfile.sameExport") (autoDeps := false)
+At the generated export, changing either unread argument leaves
+the entire `Wasm.run` result equal for any store, host, stack tail
+and fuel. This equality requires no source run or value relation.
+:::
+:::proof "nat-fragment-export-independence" (uses := "nat-fragment-compiler-acceptance")
+Induct over the generated layout. A read sees equal values, a write
+installs the same word, and a call receives the same stack and store.
+The export boundary discards local frames on exceptions. Distinct
+binder names identify the two parameter slots.
+:::
+
+
+:::definition "nat-fragment-correspondence" (parent := "contracts") (uses := "nat-fragment-source-domain, nat-fragment-first-unpaid, return-post, nat-add-runner") (lean := "FirBlueprint.Targets.NatFragment.SlotRel, FirBlueprint.Targets.NatFragment.RawOutcome, FirBlueprint.Targets.NatFragment.Correspondence") (autoDeps := false)
+Relate source and physical values only for parameters that occur
+in the read list. Pair the source return criterion with a prediction
+for the caller's store and arguments. At positive gas expect either
+a related return whose decoder reads the affine answer, or the
+exact unpaid request and cursor in the trapped store.
+:::
+
+
+:::theorem "nat-fragment-raw" (parent := "execution") (uses := "nat-fragment-correspondence, nat-fragment-source-rules, nat-fragment-backend-profile, concrete-runtime-relation") (lean := "FirBlueprint.Targets.NatFragment.EntryProfile.rawExport, FirBlueprint.Targets.NatFragment.RawOutcome.success, FirBlueprint.Targets.NatFragment.SlotRel.earlier, FirBlueprint.Targets.NatFragment.EntryProfile.correspondence, FirBlueprint.Targets.NatFragment.natFragmentRaw") (autoDeps := false)
+One validated compilation gives this correspondence for all related
+runtimes with a valid initial cursor, the installed provider and
+represented read arguments. Any source return determines the measured
+charge. Target success is then equivalent to positive gas and room
+for that charge from the current cursor.
+:::
+:::proof "nat-fragment-raw" (uses := "nat-fragment-necessary, nat-fragment-export-independence, nat-fragment-source-independence, nat-fragment-decoded-return, nat-fragment-exhaustion, nat-fragment-one-fuel, nat-add-immediate-entry")
+Use the entry decoder to obtain natural operands. Supply a checked
+zero word for each unread slot. Apply the return or exhaustion theorem
+to this pair and transfer the respective runs back to the actual arguments.
+The generated body stabilizes at gas one. The {bpref "nat-fragment-double"}[doubling
+example] needs no relation at all for its second slot.
+:::
+
 
 ## Acceptance and preservation for the Core fragment
 %%%
