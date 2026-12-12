@@ -100,7 +100,7 @@ variable {body : LCNF.Code .impure}
 theorem reach (path : PaidBody ctx source spec.sourceResultKind rt env code after v steps cost)
     (priced : Rooted.Priced code)
     (aligned : Focus spec source (sourceCodeState ctx rt env code) code reserve p)
-    (installed : p.store.host.externals = provider)
+    (installed : Rejects p.store.host.externals)
     (full : p.store.host.runtime.heap.heapCursor + reserve = wordModulus)
     (short : reserve < cost) :
     ∃ stop, first? ctx.program rt env p.store.host.runtime.heap.heapCursor code = some stop ∧
@@ -118,7 +118,7 @@ theorem reach (path : PaidBody ctx source spec.sourceResultKind rt env code afte
       · have step := executeStep_source_let source ctx rt next env decl tail out made
         obtain ⟨_,q,run,resumed,table,moved⟩ := directAdvance aligned supported fits made step
         have cursor := moved priced.1
-        obtain ⟨stop,found,overflow,trap⟩ := ih priced.2 resumed (table.trans installed)
+        obtain ⟨stop,found,overflow,trap⟩ := ih priced.2 resumed (by rw [table]; exact installed)
           (by omega) (by omega)
         refine ⟨stop,?_,overflow,trap.before run⟩
         rw [cursor] at found
@@ -138,7 +138,7 @@ theorem reach (path : PaidBody ctx source spec.sourceResultKind rt env code afte
     have h := predicted site response
     by_cases fits : shape.cost ≤ reserve
     · obtain ⟨_,_,q,run,resumed,table,moved⟩ := pureAdvance site kind response fits aligned
-      obtain ⟨stop,found,overflow,trap⟩ := ih priced.2 resumed (table.trans installed)
+      obtain ⟨stop,found,overflow,trap⟩ := ih priced.2 resumed (by rw [table]; exact installed)
         (by omega) (by omega)
       refine ⟨stop,?_,overflow,trap.before run⟩
       rw [moved] at found

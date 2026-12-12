@@ -30,7 +30,7 @@ theorem traps (body : Body program code)
     (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
     (root : spec.sourceResultKind = .tobject)
     (entry : LCNFEntryCondition spec source facts reserve rt env st w params)
-    (uses : st.host.externals = provider)
+    (uses : Rejects st.host.externals)
     (pred : predict? program rt env code = some result)
     (short : wordModulus < st.host.runtime.heap.heapCursor + result.bytes) :
     ∃ stop before msg,
@@ -85,7 +85,7 @@ theorem boundary (body : Body program code)
     (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
     (root : spec.sourceResultKind = .tobject)
     (entry : LCNFEntryCondition spec source facts reserve rt env st w params)
-    (uses : st.host.externals = provider)
+    (uses : Rejects st.host.externals)
     (pred : predict? program rt env code = some result) :
     Boundary spec rt env st params result := by
   have path := body.paid spec root agrees entry pred
@@ -128,7 +128,7 @@ theorem fromValidation (body : Body program code)
     (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
     (root : spec.sourceResultKind = .tobject)
     (entry : LCNFEntryCondition spec source facts reserve rt env st w params)
-    (uses : st.host.externals = provider)
+    (uses : Rejects st.host.externals)
     (nonempty : args.isEmpty = false)
     (bound : bindParams spec.sourceDeclaration.params args = .ok env)
     {fuel : Nat} (done : runProgram fuel validationExternals program spec.sourceDeclaration.name args rt =

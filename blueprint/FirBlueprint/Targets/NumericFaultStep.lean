@@ -91,11 +91,18 @@ theorem addition {a b : Nat} (rel : ConcreteRuntimeRel c w rt)
     binaryNaturalProvider,matchReq.name,name,lanes,decodeNaturalLane_refines rel.heap left u,
     decodeNaturalLane_refines rel.heap right v,failure,Bind.bind,Except.bind,Pure.pure,Except.pure]
 
-theorem deny (rel : ConcreteRuntimeRel c w rt)
-    (matchReq : ConcreteExternalRequestRel w creq req)
-    (called : source.call req rt = .ok (sh.response rt))
-    (ok : c.heap.AddressSpaceBudget 0) (short : ¬ c.heap.AddressSpaceBudget sh.cost) :
-    provider.call creq c = .error (.target (reason req.name c.heap.heapCursor sh.cost)) := by
+/-- A proof-side failure condition on the installed table. The usual
+result laws only specify paid requests. -/
+def Rejects (table : ConcreteExternalImpl) : Prop :=
+  ∀ {c : ConcreteRuntimeState} {w : RefinementWitness} {rt : RuntimeState}
+    {creq : ConcreteExternalRequest} {req : ExternalRequest} {sh : PureExternalResultShape},
+    ConcreteRuntimeRel c w rt → ConcreteExternalRequestRel w creq req →
+    source.call req rt = .ok (sh.response rt) →
+    c.heap.AddressSpaceBudget 0 → ¬ c.heap.AddressSpaceBudget sh.cost →
+    table.call creq c = .error (.target (reason req.name c.heap.heapCursor sh.cost))
+
+theorem rejects : Rejects provider := by
+  intro c w rt creq req sh rel matchReq called ok short
   have same {a : Answer} (eq : a.shape.response rt = sh.response rt) : a.shape.cost = sh.cost := by
     apply price_eq rt eq
     rw [a.kind]
@@ -143,7 +150,7 @@ theorem external {sh : PureExternalResultShape}
     (response : site.response = sh.response rt)
     (aligned : Focus spec source (sourceCodeState ctx rt env (.let decl tail))
       (.let decl tail) reserve p)
-    (uses : p.store.host.externals = provider)
+    (uses : Rejects p.store.host.externals)
     (short : wordModulus < p.store.host.runtime.heap.heapCursor + sh.cost) :
     Stops target.wasmModule hosts.env p p.store.host.runtime.heap.heapCursor rt.trace.size
       (requestError decl p.store.host.runtime.heap.heapCursor sh.cost) := by
@@ -161,14 +168,14 @@ theorem external {sh : PureExternalResultShape}
   have ok : source.call (op.request site.semanticArgs) rt = .ok (sh.response rt) := by
     rw [same,← response]; exact site.semanticCalled
   have budget := active.core.core.resources.current.budgetedPureExternal.1.2
-  have denied := deny ready.callerStateRelated.1 related ok (budget.weaken (Nat.zero_le _))
+  have denied := uses ready.callerStateRelated.1 related ok (budget.weaken (Nat.zero_le _))
     (fun h => (Nat.not_le_of_lt short) h.2)
   obtain ⟨hf,c,installed,law,run⟩ := ready.hostsSatisfy idx ready.inBounds
   rw [ready.contracted] at law
   cases Option.some.inj law
   have call := run st args
   change hf.invoke st args = externalStep op kind st args at call
-  simp only [externalStep,decoded,ConcreteExternalImpl.invoke,uses,denied,Bind.bind,Except.bind] at call
+  simp only [externalStep,decoded,ConcreteExternalImpl.invoke,denied,Bind.bind,Except.bind] at call
   have count : imp.params.length = args.length := by
     have length := (ready.argumentsRelated.ofKindsRefine site.argumentsRefine).physicalLength
     rw [ready.parameterCount,ready.parameterSignature,length]

@@ -187,7 +187,7 @@ theorem allCursors :
     row spec static.2.1 rfl noCache same valid ha hb
     ⟨NumericBody.integer,NumericBody.natural,NumericBody.scalar⟩
   have limit : maxImmediatePayload ≤ 4294967295 := by decide
-  have runs := boundary plan spec row.contextCaches root entry rfl
+  have runs := boundary plan spec row.contextCaches root entry rejects
     (calculated (ha.trans limit) (hb.trans limit))
   exact ⟨entry,runs.2.1,audit spec root ha hb valid runs⟩
 
