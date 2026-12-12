@@ -8,7 +8,7 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Local main `e1bc38474` includes retained reads and affine feedback. Mixed read trace refinement and scalar chain termination through `57f8971c6`. Next extend compiled scalar families. No production contracts changed. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Local main `96198ec06` includes mixed retained reads and scalar chain termination. Arbitrary reboxing and compiled count traps through `0412967bc`. Next distinguish allocation exhaustion from count overflow. No production contracts changed. |
 
 ## Active proof work
 

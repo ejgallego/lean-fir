@@ -12,7 +12,7 @@ import FirBlueprint.Targets.CapturedAffineHeader
 import FirBlueprint.Targets.CapturedSumIndex
 import FirBlueprint.Targets.CapturedRepeatedSum
 import FirBlueprint.Targets.UnifiedKnownBoxParamCompiled
-import FirBlueprint.Targets.UnifiedScalarFlowRebox
+import FirBlueprint.Targets.UnifiedScalarFlowRetention
 import FirBlueprint.Targets.UnifiedGetComparison
 import FirBlueprint.Targets.UnifiedArrayMany
 import FirBlueprint.Targets.CapturedAffineIterate
@@ -2033,6 +2033,125 @@ There is no remaining source return or space hypothesis.
 :::proof "scalar-rebox-run" (uses := "scalar-chain-run, typed-unbox-roundtrip")
 The scan finds two boxes. Even when both require physical allocation,
 the total charge is at most 80 bytes in the fresh store.
+:::
+
+### When a fresh box resets the count
+
+An increment near the limit can be harmless in a later round. For
+example, adding `2^32 - 2` twice to one ordinary box overflows, while
+adding it once to each of two fresh boxes leaves both counts representable.
+The two programs also spend different amounts of address space.
+
+:::definition "scalar-rounds" (parent := "contracts") (uses := "scalar-chain, scalar-rebox-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.entry, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.scalarId, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.boxId, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.param, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.pack, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.unpack, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.body, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.declaration, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.program, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.Allowed, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.Fits") (autoDeps := false)
+Each inner list gives the increments between one box and its matching
+unbox. The outer list orders the rounds. The final scalar is returned,
+including when the list is empty. A round fits when one plus its sum is
+strictly below `2^32`.
+:::
+
+:::theorem "scalar-rounds-admitted" (parent := "execution") (uses := "scalar-rounds, unified-program") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.scan_iff, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.hygienic, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.safety, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.signature, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.admitted") (autoDeps := false)
+For `UInt8`, `UInt32` and `UInt64` the compiler accepts every list of
+rounds, regardless of the amounts. The syntactic chain scan returns
+the number of rounds exactly when every round fits.
+:::
+:::proof "scalar-rounds-admitted" (uses := "scalar-chain, scalar-flow-local")
+Use descending even identifiers for scalars and odd identifiers for
+boxes. Induct on the two lists to establish fresh binders, operand
+kinds, scope and both closure and reuse checks. The scan starts each
+box at one, independent of all earlier counts.
+:::
+
+:::definition "scalar-rounds-state" (parent := "contracts") (uses := "scalar-rounds, typed-unbox-roundtrip") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.held, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.after, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.steps, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.Tagged, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.Safe") (autoDeps := false)
+A tagged source value leaves the runtime alone. Otherwise each round
+adds a live cell with count one plus the round sum. Count two lets per
+round and one instruction per increment.
+:::
+
+:::theorem "scalar-rounds-source" (parent := "execution") (uses := "scalar-rounds-state, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.fresh_held, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.inc_held, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.unbox_held, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.source_iff") (autoDeps := false)
+For all seven scalar kinds and any initial runtime, the raw source run
+returns exactly at or above the instruction count plus three. It returns
+the original bits and the computed heap, even after an oversized increment.
+:::
+:::proof "scalar-rounds-source" (uses := "typed-unbox-roundtrip")
+Track the newly inserted cell through each increment, read it back,
+and advance the machine to the next round. Entry, return and inspection
+of the terminal state account for the three remaining steps.
+:::
+
+:::theorem "scalar-rounds-meter" (parent := "execution") (uses := "scalar-rounds-state, unified-execution-budget") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.fits_of_guard, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.budget, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.safe_of_related, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.safe_iff, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.guard_iff, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.meter_iff") (autoDeps := false)
+For the three admitted kinds the meter requires the same fuel. Only
+`UInt64` needs every round to fit. A physical immediate costs zero,
+and every other box costs 40 bytes. In particular a large `UInt32`
+requires physical space while remaining tagged in the source.
+:::
+:::proof "scalar-rounds-meter" (uses := "scalar-rounds-source, scalar-rounds-admitted, unified-meter-at-fuel")
+Inspect the guards along the source prefix. The surviving ordinary
+cells also give the same count bounds from any final heap refinement.
+Conversely the bounds pay for each operation in the measured run.
+:::
+
+:::theorem "scalar-rounds-refinement" (parent := "execution") (uses := "scalar-rounds-state, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.compiled_iff") (autoDeps := false)
+With enough physical space, eventual return of the original bits from
+the fresh compiled export with the full runtime relation is equivalent
+to the count condition for the chosen kind.
+:::
+:::proof "scalar-rounds-refinement" (uses := "scalar-rounds-admitted, scalar-rounds-meter, unified-named-execution")
+Bind the single represented argument and apply the named execution
+theorem. In the reverse direction read the counts in the final heap.
+:::
+
+:::definition "scalar-overflow-path" (parent := "contracts") (uses := "unified-execution-budget, increment-import-harness") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Overflow, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.faultPost") (autoDeps := false)
+A failing prefix consists of charged lets and safe increments followed
+by an increment that overflows a live, nonpersistent heap cell. Record
+the attempted count and the runtime just before that instruction.
+:::
+
+:::theorem "scalar-overflow-export" (parent := "execution") (uses := "scalar-overflow-path, unified-program") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Overflow.compiled") (autoDeps := false)
+For an admitted compiled declaration, represented arguments and a
+related initial state with space for the prefix, the selected export
+traps at all sufficiently large fuels. The message and failure field
+report the attempted count and the physical runtime still represents
+the state before the attempt.
+:::
+:::proof "scalar-overflow-export" (uses := "increment-import-prefix, unified-entry-replay, unified-preservation")
+Recover the function, local slots and import indices from compilation.
+Propagate successful instructions up to the failing call and use the
+live ordinary header there. No property of the unreachable suffix is
+needed beyond compiler admission.
+:::
+
+:::theorem "scalar-rounds-trap" (parent := "execution") (uses := "scalar-rounds-state, scalar-overflow-path") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.before_increments, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.crossing, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.before_round, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.first_overflow, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.trap, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.split_increments, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.split_rounds") (autoDeps := false)
+For `UInt64`, split at the first failing round and the first failing
+increment in it. The actual compiled export traps on every payload
+provided the allocations through that round fit. Later rounds need
+no allocation reserve.
+:::
+:::proof "scalar-rounds-trap" (uses := "scalar-rounds-admitted, scalar-rounds-source, scalar-overflow-export, unified-source-acceptance")
+Decompose each failed sum at its first crossing. Charge 40 bytes
+for each earlier round and the current box. Execute the paid increments
+and stop at the crossing without reading the box again.
+:::
+
+:::theorem "scalar-rounds-success" (parent := "execution") (uses := "scalar-rounds") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.excludes_success, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.success_iff") (autoDeps := false)
+Given enough space for the list of rounds, some Wasm execution succeeds
+exactly when the kind is `UInt8` or `UInt32`, or every round fits.
+This test places no restriction on the return words or final store.
+:::
+:::proof "scalar-rounds-success" (uses := "scalar-rounds-refinement, scalar-rounds-trap")
+A successful execution would remain successful at a larger fuel that
+also exposes the first trap. Determinism excludes that possibility.
+:::
+
+:::theorem "increment-sequence-success" (parent := "execution") (uses := "increment-sequence, scalar-overflow-path") (lean := "FirBlueprint.Targets.UnifiedFragment.IncrementSequence.trapped, FirBlueprint.Targets.UnifiedFragment.IncrementSequence.success_iff") (autoDeps := false)
+For the program that returns the box itself, the entry scan characterizes
+actual Wasm success separately for every `UInt64` payload. On overflow
+the production export reports the attempted count and preserves the
+last paid runtime, for any suffix.
+:::
+:::proof "increment-sequence-success" (uses := "increment-sequence-bound, scalar-flow-count-iff, scalar-rounds-trap, scalar-overflow-export, scalar-rounds-success, unified-named-execution")
+The prefix up to the crossing is independent of the continuation.
+Use it with a return of the box and apply the named execution rule
+for the successful case. A single fresh box always fits.
 :::
 
 ### Applying the scan to captured code

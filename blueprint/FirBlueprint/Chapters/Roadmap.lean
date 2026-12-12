@@ -275,6 +275,12 @@ For a {bpref "scalar-chain-run"}[chain ending in the original scalar],
 the scan also proves source termination. A
 {bpref "scalar-rebox-run"}[two-box example] returns all input bits on
 each of the three integer ABIs supported by the unified checker.
+For {bpref "scalar-rounds-admitted"}[arbitrary rounds] the
+{bpref "scalar-rounds-source"}[raw source] can finish even when
+the {bpref "scalar-rounds-trap"}[compiled export traps]. With space
+for the boxes, {bpref "scalar-rounds-success"}[Wasm success] depends
+on each individual count only for `UInt64`. The same crossing explains
+{bpref "increment-sequence-success"}[failure when returning the box].
 The {bpref "unbox-admission-exclusion"}[structured
 admission rule] still excludes every unbox. The
 {bpref "unified-guarded-preservation"}[compiled theorem]
