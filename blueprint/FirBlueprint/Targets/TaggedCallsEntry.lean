@@ -29,25 +29,34 @@ theorem providerLaws (test : Test) :
   | plus => exact ⟨NatFragment.Provider.integer, NatFragment.Provider.natural, NatFragment.Provider.scalar⟩
   | _ => exact ⟨Signed.integer, Signed.natural, Signed.scalar⟩
 
-theorem prepare (row : Row test ctx sym fn target)
-    (spec : Export test ctx sym fn target hosts)
-    (same : spec.targetFunction = row.targetFunction) (ha : a ≤ 4294967295) (hb : b ≤ 4294967295) :
-    let start := initialStore sym target.wasmModule (handler test)
+theorem preparePair {p : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
+    {body : LCNF.Code .impure} {label : String} {provider : ConcreteExternalImpl} {cost : Nat}
+    (row : ConcreteGeneratedInternalDeclaration p d ctx body sym fn target)
+    (spec : ConcreteSupportedExport p ctx body sym fn target hosts label)
+    (same : spec.targetFunction = row.targetFunction)
+    (kinds : declarationParameterKinds? p d = some #[.tagged,.tagged])
+    (bound : bindParams d.params #[input a, input b] = .ok (inputs a b))
+    (noCache : sym.initializers = #[] ∧ LazyCacheValidationFacts sym)
+    (laws : provider.IntegerResultRefines impl ∧
+      FirTalos.Concrete.ConcreteExternalImpl.NaturalResultRefines provider impl ∧
+      FirTalos.Concrete.ConcreteExternalImpl.ScalarResultRefines provider impl)
+    (space : heapBase + (naturalAllocationBytes a + naturalAllocationBytes b + cost) ≤ wordModulus)
+    (ha : a ≤ 4294967295) (hb : b ≤ 4294967295) :
+    let start := initialStore sym target.wasmModule provider
     ∃ middle heap l r w,
       allocateNatural start.host.runtime.heap a = .ok (middle,l) ∧
       allocateNatural middle b = .ok (heap,r) ∧
       heap.heapCursor = heapBase + naturalAllocationBytes a + naturalAllocationBytes b ∧
       ValueRel w .tobject (.word32 l) (input a) ∧ ValueRel w .tobject (.word32 r) (input b) ∧
-      LCNFEntryCondition spec (implementation test) [] (price (answer test a b)) {}
+      LCNFEntryCondition spec impl [] cost {}
         (inputs a b) (replaceHeap start heap) w (params l r) := by
-  let start := initialStore sym target.wasmModule (handler test)
+  let start := initialStore sym target.wasmModule provider
   let wit := initialWitness (closureDispatch sym) (closureDescriptors sym)
-  let cost := price (answer test a b)
   have old : ConcreteRuntimeRel start.host.runtime wit {} :=
     ConcreteRuntimeRel.moduleInitial _ _ (cacheDeclarations sym)
   have room : start.host.runtime.heap.AddressSpaceBudget
       (naturalAllocationBytes a + naturalAllocationBytes b + cost) :=
-    ⟨show 0 < heapBase by decide, enough test ha hb⟩
+    ⟨show 0 < heapBase by decide, space⟩
   obtain ⟨middle, l, made, rest⟩ := old.heap.frontier.allocateNatural_eq_ok_of_budget a room (by omega)
   obtain ⟨w, ext, keep, rel, first⟩ := FirTalos.Concrete.ConcreteRuntimeRel.allocateNatural old made
   have small : a ≤ maxTaggedPayload := by unfold maxTaggedPayload; omega
@@ -70,20 +79,19 @@ theorem prepare (row : Row test ctx sym fn target)
   have tables : ClosureTablesAgree st next :=
     ⟨grow.closureDispatch.trans ext.closureDispatch,
      (grow.closureDescriptors.trans ext.closureDescriptors).symm⟩
-  have bound : bindParams (entry test).params #[input a, input b] = .ok (inputs a b) := rfl
   have repr : ConstructorArgumentsRelated next [.tagged,.tagged] (params l r).reverse
       [input a,input b] :=
     .cons (.word32 (tag (first.witnessExtension grow))) (.cons (.word32 (tag second)) .nil)
-  obtain ⟨ready, count⟩ := generatedEntryFrame row (signature test).2.1 bound repr
+  obtain ⟨ready, count⟩ := generatedEntryFrame row kinds bound repr
   have state : StateRelated fn {} (inputs a b) st (row.targetFunction.toLocals (params l r).reverse)
       next := ⟨last,rfl,ready.related⟩
   have cache : LazyCacheGlobalsRel next sym {} st := by
-    obtain ⟨none, checked⟩ := empty spec.lowered
+    obtain ⟨none, checked⟩ := noCache
     refine LazyCacheGlobalsRel.empty checked rfl (ConcreteGlobals.staticLayout_declare _) ?_ ?_ <;>
       simp [none]
   unfold LCNFEntryCondition
   rw [same]
-  refine ⟨count.symm, ⟨⟨⟨⟨state.withEmptyReuseCapacity, ?_, ?_, ?_⟩, providerLaws test⟩,
+  refine ⟨count.symm, ⟨⟨⟨⟨state.withEmptyReuseCapacity, ?_, ?_, ?_⟩, laws⟩,
     tables.descriptors⟩, cache, tables⟩, ClosureAllocationsAbiAligned.ofPersistent
     (ClosureAllocationsAbiAligned.initial ctx.program _ _) (ClosureAllocationsPersistent.trans keep more)⟩
   · intro _ _ _ _ h
@@ -91,7 +99,21 @@ theorem prepare (row : Row test ctx sym fn target)
   · obtain ⟨params, locals, _⟩ := function_preserves_signature row.functionAdapted
     simp [Wasm.Function.numParams, params] at count
     simp [ConcreteLocalFrameAligned, Wasm.Function.toLocals, locals, count]
-  · simpa [cost, st, replaceHeap, clearFailure] using left
+  · simpa [st, replaceHeap, clearFailure] using left
+
+theorem prepare (row : Row test ctx sym fn target)
+    (spec : Export test ctx sym fn target hosts)
+    (same : spec.targetFunction = row.targetFunction) (ha : a ≤ 4294967295) (hb : b ≤ 4294967295) :
+    let start := initialStore sym target.wasmModule (handler test)
+    ∃ middle heap l r w,
+      allocateNatural start.host.runtime.heap a = .ok (middle,l) ∧
+      allocateNatural middle b = .ok (heap,r) ∧
+      heap.heapCursor = heapBase + naturalAllocationBytes a + naturalAllocationBytes b ∧
+      ValueRel w .tobject (.word32 l) (input a) ∧ ValueRel w .tobject (.word32 r) (input b) ∧
+      LCNFEntryCondition spec (implementation test) [] (price (answer test a b)) {}
+        (inputs a b) (replaceHeap start heap) w (params l r) :=
+  preparePair row spec same (signature test).2.1 rfl (empty spec.lowered) (providerLaws test)
+    (enough test ha hb) ha hb
 
 /-! Decode the returned Wasm list at their actual arithmetic type. -/
 
