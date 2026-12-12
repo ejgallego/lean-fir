@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.CapturedSumPrediction
+import FirBlueprint.Targets.CapturedRepeatedSum
 
 /-! Run both captured list exports with their own real imports. Check the
 raw result just below the expected fuel threshold as well as the decoded answer.
@@ -29,3 +29,10 @@ run_cmd do
           let predicted := ListEntry.predictSum fuel xs
           unless actual == some predicted do
             throwError "sum on {xs} at {fuel} gave {repr actual}, expected {repr predicted}"
+        let many := ListEntry.repeat? p entry gas 2 xs
+        let expected := ListEntry.Receipt.returned xs.sum
+          (Fir.Wasm.Concrete.heapBase + ListEntry.bytes xs + 3 * sumBytes xs) (3 * xs.length)
+        unless ListEntry.inspect? many == some expected do
+          throwError "three calls on {xs} did not match {repr expected}"
+        let some .OutOfFuel := ListEntry.repeat? p entry (gas - 1) 2 xs
+          | throwError "a repeated call on {xs} ran below the minimum depth"
