@@ -8,7 +8,7 @@ import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
 import FirBlueprint.Targets.CapturedMeasured
 import FirBlueprint.Targets.UnifiedCapacity
-import FirBlueprint.Targets.UnifiedFactorialExport
+import FirBlueprint.Targets.UnifiedShowcase
 import FirBlueprint.Targets.UnifiedCachedOption
 import FirBlueprint.Targets.UnifiedMixedTrace
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
