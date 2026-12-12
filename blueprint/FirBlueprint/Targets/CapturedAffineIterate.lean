@@ -11,9 +11,11 @@ open FirBlueprint.Targets.CapturedCorePrograms FirBlueprint.Targets.UnifiedFragm
 open FirBlueprint.Targets.NatFragment
 open FirBlueprint.Targets.CapturedRealAlgorithms.Affine
 open FirBlueprint.Targets.CapturedRealAlgorithms.NaturalHost
+open FirBlueprint.Targets.UnifiedFragment.Captures
 open private RuntimeExtension RuntimeExtension.refl RuntimeExtension.trans
   RuntimeExtension.natural TemporaryNat.argument CellsBefore
   from FirBlueprint.Targets.CapturedRealAlgorithms
+open private Compiles from FirBlueprint.Targets.UnifiedArrayExtension
 
 namespace FirBlueprint.Targets.CapturedRealAlgorithms.Affine
 
@@ -164,5 +166,204 @@ theorem successful_iterations :
         st₂.host.runtime.trace.size = st₁.host.runtime.trace.size + 3 * count := trace₂
         _ = (st.host.runtime.trace.size + 3) + 3 * count := by rw [trace₁]
         _ = st.host.runtime.trace.size + 3 * (count + 1) := by omega
+
+/-- If the next invocation cannot pay for all three additions, expose the
+first actual failing host call and its exact allocation request. -/
+theorem failed_invocation {m : Wasm.Module} {env : Wasm.HostEnv Host}
+    {rt : RuntimeState} {w : RefinementWitness} {st : Wasm.Store Host}
+    {x y : Value} {a b : Nat} {left right : Word32}
+    (layout : AffineMachine.Layout m env) (ready : Ready rt w st)
+    (leftArg : NatArgument rt x a) (rightArg : NatArgument rt y b)
+    (leftRel : ValueRel w .tobject (.word32 left) x)
+    (rightRel : ValueRel w .tobject (.word32 right) y)
+    (short : wordModulus < st.host.runtime.heap.heapCursor + affineBytes a b) :
+    ∃ last msg, Prefix st left right last msg ∧
+      FailedAt st.host.runtime.heap.heapCursor a b last st.host.runtime.trace.size ∧
+      Wasm.run 1 m 3 st
+        [physicalOfLane (.word32 right), physicalOfLane (.word32 left)] env = .Trap last msg := by
+  obtain ⟨last, msg, calls, failed⟩ :=
+    prefix_of_short ready leftArg rightArg leftRel rightRel short
+  refine ⟨last, msg, calls, failed, ?_⟩
+  cases calls with
+  | first fault =>
+    exact AffineMachine.trapAtFirstAddition layout fault
+  | @second mid sum first lit fault =>
+    exact AffineMachine.trapAtSecondAddition layout first lit fault
+  | @third mid sum next plusOne first lit second fault =>
+    exact AffineMachine.trapAtThirdAddition layout first lit second fault
+
+/-- A finite sequence with `n` successful invocations followed by the
+first trapped invocation. -/
+inductive PhysicalFailAfter (m : Wasm.Module) (env : Wasm.HostEnv Host) :
+    Nat → Wasm.Store Host → Wasm.Value → Wasm.Value → Wasm.Store Host → String → Prop where
+  | fail {st right left terminal msg} :
+      Wasm.run 1 m 3 st [right, left] env = .Trap terminal msg →
+      PhysicalFailAfter m env 0 st right left terminal msg
+  | cons {n st mid terminal right left answer msg} :
+      Wasm.run 1 m 3 st [right, left] env = .Success [answer] mid →
+      PhysicalFailAfter m env n mid right answer terminal msg →
+      PhysicalFailAfter m env (n + 1) st right left terminal msg
+
+private theorem PhysicalIterate.failAfter {m : Wasm.Module} {env : Wasm.HostEnv Host}
+    {n : Nat} {st mid terminal : Wasm.Store Host} {right left current : Wasm.Value}
+    {msg : String}
+    (calls : PhysicalIterate m env n st right left mid current)
+    (fault : Wasm.run 1 m 3 mid [right, current] env = .Trap terminal msg) :
+    PhysicalFailAfter m env n st right left terminal msg := by
+  induction calls with
+  | zero => exact .fail fault
+  | @cons n st after mid right left answer current head tail ih =>
+    exact .cons head (ih fault)
+
+theorem repeatAffine_of_failedPrefix {m : Wasm.Module} {env : Wasm.HostEnv Host}
+    {n : Nat} {st terminal : Wasm.Store Host} {right left : Wasm.Value} {msg : String}
+    (failed : PhysicalFailAfter m env n st right left terminal msg) :
+    repeatAffine m env (n + 1) st right left = .Trap terminal msg := by
+  induction failed with
+  | fail fault => simp [repeatAffine, fault]
+  | @cons n st mid terminal right left answer msg head tail ih =>
+    change repeatAffine m env ((n + 1) + 1) st right left = .Trap terminal msg
+    rw [repeatAffine, head]
+    exact ih
+
+/-- The physical runner stops at the first failing call after the stated
+successful prefix. -/
+theorem repeatAffine_firstFailure {m : Wasm.Module} {env : Wasm.HostEnv Host}
+    {n : Nat} {st mid terminal : Wasm.Store Host} {right left current : Wasm.Value}
+    {msg : String}
+    (calls : PhysicalIterate m env n st right left mid current)
+    (fault : Wasm.run 1 m 3 mid [right, current] env = .Trap terminal msg) :
+    repeatAffine m env (n + 1) st right left = .Trap terminal msg := by
+  exact repeatAffine_of_failedPrefix (PhysicalIterate.failAfter calls fault)
+
+/-- After a verified successful prefix, lack of space makes the next
+invocation's exact first failed import observable in the compiled runner. -/
+theorem firstFailure_after_successful_iterations
+    {m : Wasm.Module} {env : Wasm.HostEnv Host}
+    {rt : RuntimeState} {w : RefinementWitness} {st : Wasm.Store Host}
+    {x y : Value} {a b : Nat} {left right : Word32} {count : Nat}
+    (layout : AffineMachine.Layout m env) (ready : Ready rt w st)
+    (leftArg : NatArgument rt x a) (rightArg : NatArgument rt y b)
+    (leftRel : ValueRel w .tobject (.word32 left) x)
+    (rightRel : ValueRel w .tobject (.word32 right) y)
+    (room : st.host.runtime.heap.heapCursor + iterateCost b a count ≤ wordModulus)
+    (short : wordModulus < st.host.runtime.heap.heapCursor + iterateCost b a count +
+      affineBytes (iterateValue b a count) b) :
+    ∃ last msg,
+      FailedAt (st.host.runtime.heap.heapCursor + iterateCost b a count)
+        (iterateValue b a count) b last
+        (st.host.runtime.trace.size + 3 * count) ∧
+      repeatAffine m env (count + 1) st
+        (physicalOfLane (.word32 right)) (physicalOfLane (.word32 left)) =
+        .Trap last msg := by
+  obtain ⟨finalRt, finalW, finalState, answer, value, calls,
+      _, finalReady, _, natural, repr, rightNatural, rightRepr,
+      cursor, events, _, _⟩ := successful_iterations count layout ready leftArg rightArg
+        leftRel rightRel room
+  have fails := failed_invocation layout finalReady natural rightNatural repr rightRepr (by
+    rw [cursor]
+    exact short)
+  obtain ⟨last, msg, _, failedAt, fault⟩ := fails
+  have stopped := repeatAffine_firstFailure calls fault
+  refine ⟨last, msg, ?_, stopped⟩
+  rw [← cursor, ← events]
+  exact failedAt
+
+/-- Initial argument bytes plus the charge of a repeated execution. -/
+def iterateInputBytes (a b count : Nat) : Nat :=
+  naturalAllocationBytes a + naturalAllocationBytes b + iterateCost b a count
+
+/-- Compile-time artifacts and the checked host environment determine this
+closed runner. Input allocation happens once; repeated calls reuse the same
+right physical word and feed each answer directly into the next call. -/
+def evaluateIterations? (sym : Fir.Wasm.Module) (target : FirTalos.AdaptedModule)
+    (hosts : ResolvedHosts) (count a b : Nat) : Option Nat := do
+  let start := initialStore sym target.wasmModule unifiedProvider
+  let (middle, left) ← (allocateNatural start.host.runtime.heap a).toOption
+  let (heap, right) ← (allocateNatural middle b).toOption
+  match repeatAffine target.wasmModule hosts.env count (replaceHeap start heap)
+      (physicalOfLane (.word32 right)) (physicalOfLane (.word32 left)) with
+  | .Success values final => decodeResult? final values
+  | _ => none
+
+theorem evaluateIterations_success {sym : Fir.Wasm.Module}
+    {target : FirTalos.AdaptedModule} {hosts : ResolvedHosts} {count a b : Nat}
+    (compiled : Compiles capturedAffineNat sym target hosts)
+    (room : heapBase + iterateInputBytes a b count ≤ wordModulus) :
+    evaluateIterations? sym target hosts count a b = some (iterateValue b a count) := by
+  obtain ⟨mid, heap, left, right, witness, first, second, cursor,
+      leftRel, rightRel, state, leftArg, rightArg⟩ :=
+    marshalPair sym target.wasmModule a b (iterateCost b a count) (by
+      simpa [iterateInputBytes, Nat.add_assoc] using room)
+  have ready : Ready (pairRuntime a b) witness (replaceHeap
+      (initialStore sym target.wasmModule unifiedProvider) heap) := by
+    refine ⟨state.related, state.clear, state.installed, state.tables.descriptors, ?_⟩
+    exact ⟨state.budget.cursorPositive, by
+      have enough := state.budget.endWithinAddressSpace
+      omega⟩
+  have remaining : heap.heapCursor + iterateCost b a count ≤ wordModulus := by
+    rw [cursor]
+    simpa [iterateInputBytes, Nat.add_assoc] using room
+  obtain ⟨finalRt, finalW, finalState, answer, value, _, _, _, _, _, _, _, _,
+      _, _, repeated, decoded⟩ :=
+    successful_iterations count (AffineMachine.capturedAffineLayout compiled) ready
+      leftArg rightArg leftRel rightRel remaining
+  simp only [evaluateIterations?, first, Except.toOption, Bind.bind,
+    Option.bind_some, second, repeated]
+  exact decoded
+
+/-- There is a compiled executable repeated runner for all natural inputs
+whose initial representation and requested successful prefix fit. -/
+theorem repeatExecutable :
+    ∃ sym target hosts, Compiles capturedAffineNat sym target hosts ∧
+      ∀ count a b, heapBase + iterateInputBytes a b count ≤ wordModulus →
+        evaluateIterations? sym target hosts count a b = some (iterateValue b a count) := by
+  obtain ⟨sym, target, hosts, compiled, _⟩ := affineExport
+  exact ⟨sym, target, hosts, compiled, fun count a b room =>
+    evaluateIterations_success compiled room⟩
+
+/-- At the exact first unaffordable repeated invocation, the top-level
+runner returns that trap's precise allocator failure after all earlier calls
+have succeeded. -/
+theorem repeatExecutable_firstFailure {sym : Fir.Wasm.Module}
+    {target : FirTalos.AdaptedModule} {hosts : ResolvedHosts} {count a b : Nat}
+    (compiled : Compiles capturedAffineNat sym target hosts)
+    (room : heapBase + iterateInputBytes a b count ≤ wordModulus)
+    (short : wordModulus < heapBase + iterateInputBytes a b count +
+      affineBytes (iterateValue b a count) b) :
+    ∃ last,
+      FailedAt (heapBase + naturalAllocationBytes a + naturalAllocationBytes b +
+        iterateCost b a count) (iterateValue b a count) b last
+        ((clearFailure (initialStore sym target.wasmModule unifiedProvider)).host.runtime.trace.size +
+          3 * count) ∧
+      evaluateIterations? sym target hosts (count + 1) a b = none := by
+  obtain ⟨mid, heap, left, right, witness, first, second, cursor,
+      leftRel, rightRel, state, leftArg, rightArg⟩ :=
+    marshalPair sym target.wasmModule a b (iterateCost b a count) (by
+      simpa [iterateInputBytes, Nat.add_assoc] using room)
+  have ready : Ready (pairRuntime a b) witness (replaceHeap
+      (initialStore sym target.wasmModule unifiedProvider) heap) := by
+    refine ⟨state.related, state.clear, state.installed, state.tables.descriptors, ?_⟩
+    exact ⟨state.budget.cursorPositive, by
+      have enough := state.budget.endWithinAddressSpace
+      omega⟩
+  have remaining : heap.heapCursor + iterateCost b a count ≤ wordModulus := by
+    rw [cursor]
+    simpa [iterateInputBytes, Nat.add_assoc] using room
+  have oneShort : wordModulus < heap.heapCursor + iterateCost b a count +
+      affineBytes (iterateValue b a count) b := by
+    rw [cursor]
+    simpa [iterateInputBytes, Nat.add_assoc] using short
+  obtain ⟨last, msg, failedAt, stopped⟩ :=
+    firstFailure_after_successful_iterations (AffineMachine.capturedAffineLayout compiled)
+      ready leftArg rightArg leftRel rightRel remaining oneShort
+  have failedCursor : heap.heapCursor + iterateCost b a count =
+      heapBase + naturalAllocationBytes a + naturalAllocationBytes b + iterateCost b a count := by
+    rw [cursor]
+  refine ⟨last, ?_, ?_⟩
+  · rw [← failedCursor]
+    simpa [replaceHeap] using failedAt
+  · simp only [evaluateIterations?, first, Except.toOption, Bind.bind,
+      Option.bind_some, second, stopped]
 
 end FirBlueprint.Targets.CapturedRealAlgorithms.Affine
