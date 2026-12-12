@@ -1550,8 +1550,8 @@ generalization; it does not add a checker-soundness premise to the direct
 ### Ordered milestones and exit criteria
 
 The {bpref "nat-add-executable"}[executable addition theorem] completes
-the fixed experiment via a direct proof of the generated body. The third
-step below concerns generalization through structured admission.
+the fixed experiment via a direct proof of the generated body.
+The third step below generalizes admission to the canonical fragment.
 
 1. *Construct the actual compiled package.* Use the existing
    {ref "nat-input-rules"}[check map] to prove
@@ -1565,12 +1565,11 @@ step below concerns generalization through structured admission.
    inputs from dead references, malformed layouts, wrong semantic families and
    bad arity. Exit: explicit input conditions and a proved entry construction;
    source decoding alone is not concrete heap validity.
-3. *Discharge the actual addition site's compiler obligations.* From the
-   maintained current-state facts, prove the
-   {bpref "nat-add-site"}[call-shape, result-kind and exact ABI-row evidence]
-   at the right source phase. Apply the {bpref "nat-runtime-implementation"}[provider theorem] with
-   the budget for the addition result. Exit: local admission follows internally from
-   the related state and primitive semantics, with no new readiness certificate.
+3. *Derive the call-site evidence.* The
+   {bpref "nat-fragment-admission"}[canonical fragment theorem] covers
+   the actual addition and all reached literal and return sites.
+   Its reconstruction uses the returning source suffix. The wider
+   {bpref "nat-add-site"}[validated-state question] remains open.
 4. *Prove compiler preservation for this capture.* Follow any supplied
    successful source execution and derive the actual selected export return
    with its ABI and full final-runtime relation. Exit:

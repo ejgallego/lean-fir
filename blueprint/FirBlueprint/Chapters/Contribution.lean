@@ -221,8 +221,8 @@ An open node is not automatically a ready Prove2Me task. A service's acceptance
 of a proof is a separate event from FIR consuming it. The existing
 {bpref "nat-add-realization"}[], {bpref "nat-add-admission"}[] and
 {bpref "nat-add-site"}[] example is distinct from the historical scalar tasks:
-its validation-to-call-shape and ABI input construction remains under statement
-review. General heap lazy-miss closure and the whole fault counterpart are too
+the {bpref "nat-fragment-admission"}[canonical slice] is checked. The
+wider validated-state construction remains under statement review. General heap lazy-miss closure and the whole fault counterpart are too
 broad for the first external contribution.
 
 # Stable identity and statement revisions
@@ -274,8 +274,8 @@ tag := "contribution-packet"
 
 Select an exact production use and a consequence that can be checked at its
 parent theorem. The checked {bpref "nat-add-compiled-package"}[static package]
-gives a starting point for the {bpref "nat-add-site"}[call-site
-evidence]. The fixed program already has a direct preservation proof.
+and {bpref "nat-fragment-admission"}[metered code admissions] establish
+a concrete case for the {bpref "nat-add-site"}[wider call-site question]. The fixed program already has a direct preservation proof.
 Candidate selection
 recorded in `ROOT-W6-20260928-100` was
 review, not assignment. Its three categories remain useful selection criteria:

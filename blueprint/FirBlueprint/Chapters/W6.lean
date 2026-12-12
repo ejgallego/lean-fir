@@ -6,6 +6,7 @@ import FirBlueprint.Contracts.SuccessfulExport
 import FirBlueprint.Targets.Admission
 import FirBlueprint.Targets.NatAdd
 import FirBlueprint.Targets.NatAddAdmission
+import FirBlueprint.Targets.NatFragmentNamed
 import FirBlueprint.Contracts.NatFragmentSupport
 import FirBlueprint.Targets.NatFragment
 import FirTalos.ConcreteRootedTerminal
@@ -901,8 +902,8 @@ compiled arguments, declaration metadata, successful source call, and resulting
 runtime/value. Natural argument decoding, the {name Fir.Wasm.AbiKind.tobject}`tobject` result ABI, and equality
 of parameter and argument ABI rows remain explicit inputs. The proof derives
 the canonical response required by admission and transports the existing
-runtime/result equations to it. Constructing the retained inputs is
-{bpref "nat-add-site"}[]; this conditional theorem does not finish that task.
+runtime/result equations to it. The {bpref "nat-fragment-admission"}[canonical fragment proof] constructs
+these inputs. The {bpref "nat-add-site"}[wider question] remains open.
 :::
 
 :::proof "nat-add-admission" (uses := "nat-add-realization")
@@ -1337,41 +1338,129 @@ not a definition of the external semantics. Prove supported-call coverage rather
 than making calls outside the current family impossible by specification.
 :::
 
-:::theorem "nat-add-site" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high")
-For a selected supported Nat-addition call and recursively validated current
-outcome, reconstruct the production external call shape, decoded natural
-arguments and {name Fir.Wasm.AbiKind.tobject}`tobject` result ABI, then obtain natural-result admission by
-applying {bpref "nat-add-admission"}[].
-Resolve its parameter/argument ABI-row equality requirement: the general call
-shape supplies directional refinement, which does not imply equality.
-Derive equality for an explicitly reviewed slice, or coordinate generalizing
-the production admission consumer. Do not claim all supported calls are covered
-by adding equality as an unexplained global precondition. The exact construction
-statement still needs review; no caller-supplied future target path is permitted.
+:::definition "code-step-admission" (parent := "contracts") (uses := "external-call-shape, abi-kinds-and-carriers") (lean := "FirTalos.Concrete.ConcreteStructuredCodeStepAdmission, FirTalos.Concrete.PureNaturalExternalSupported") (autoDeps := false)
+The code rule is indexed by the expected result kind, current runtime,
+environment, reuse facts, allocation charge and instruction. A pure
+natural external is one of its alternatives. That alternative needs an
+exact signature, the handler response, the post-call runtime, the
+returned source value and the cost of the natural result.
 :::
-:::proof "nat-add-site" (uses := "nat-add-admission, nat-add-admission-from-call, nat-add-source-staging, nat-add-response-from-external-step")
-First identify the source phase at which each premise is available. A successful
-let step gives {bpref "nat-add-source-staging"}[call staging], not the handler
-equation stored in `ExternalCallShape`. At an actual external request, the
-{bpref "nat-add-response-from-external-step"}[external-step theorem] derives
-that equation, response semantics and resumption from the successful source step.
-The {bpref "nat-add-admission-from-call"}[call-based admission theorem] can
-then recover the operands and cost once the compiler call shape is assembled.
 
-If admission must be established at the earlier let stage, prove the natural
-input domain from maintained semantic evidence and use
-{bpref "nat-add-realization"}[handler realization] to construct success there.
-The {bpref "nat-add-literal-prefix"}[two-literal source prefix] now does this
-for literal-produced operands, including heap-backed ones. It does not derive
-the compiler facts or cover arbitrary operand producers.
-The {bpref "nat-add-compiler-preservation"}[direct proof] uses the
-actual generated instructions. To exercise structured admission, use the
-same {bpref "nat-add-compiled-package"}[generated row] to reconstruct
-the call shape, object result and exact parameter and argument kinds.
-Alternatively, separate staging evidence from response evidence in the shared
-admission interface and establish the latter at the request step. That interface
-change needs proof-lane review; neither route is selected by this plan.
-Call-shape construction, the result kind and ABI-row equality remain open.
+
+:::definition "nat-fragment-profile" (parent := "contracts") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile") (lean := "FirBlueprint.Targets.NatFragment.EntryProfile, FirBlueprint.Targets.NatFragment.EntryProfile.bindings") (autoDeps := false)
+Record the two declarations in their original order, both parameter
+pairs, the entry body and its checked source and annotation judgments.
+The full binding list has the parameters followed by the body binders,
+each with kind `tobject`.
+:::
+
+
+:::theorem "nat-fragment-generated-row" (parent := "execution") (uses := "nat-fragment-profile, supported-function-package") (lean := "FirBlueprint.Targets.NatFragment.entryProfile, FirBlueprint.Targets.NatFragment.EntryProfile.resultKind, FirBlueprint.Targets.NatFragment.EntryProfile.generated") (autoDeps := false)
+The source and annotation judgments give a common profile. Its
+effective entry result is exactly `tobject`. After lowering, any
+generated row for that entry has this result and the profile's entire
+binding list.
+:::
+:::proof "nat-fragment-generated-row" (uses := "nat-fragment-compiler-acceptance")
+Match declaration orders using the difference between internal and
+external bodies. Show that the straight-line result selector can only
+read an object row. Identify the indexed function in the singleton
+symbolic module and expand its parameters and locals.
+:::
+
+
+:::theorem "nat-fragment-call-shape" (parent := "execution") (uses := "nat-fragment-profile, external-call-shape, nat-add-input-domain, code-step-admission") (lean := "FirBlueprint.Targets.NatFragment.EntryProfile.callShape, FirBlueprint.Targets.NatFragment.EntryProfile.addSupported") (autoDeps := false)
+At a canonical addition let, assume the two input locals and the
+destination have object kind and evaluation yields two natural values.
+Both argument compilers produce the two local reads in order. The
+argument and parameter rows are both `#[.tobject, .tobject]` and the
+result kind is `tobject`. The production natural external rule holds
+at the sum price.
+:::
+:::proof "nat-fragment-call-shape" (uses := "nat-add-realization, nat-add-admission")
+Look up the unique external and use its two retained annotations to
+compute its signature. Construct the exact response and resumption
+equations and apply the conditional admission theorem.
+:::
+
+
+:::definition "nat-fragment-returns" (parent := "contracts") (uses := "executable_evaluation, named-source-entry") (lean := "FirBlueprint.Targets.NatFragment.Returns") (autoDeps := false)
+A state evaluates with the validation handler to the specified
+observation, which has a returned value.
+:::
+
+
+:::theorem "nat-fragment-call-replay" (parent := "execution") (uses := "nat-fragment-returns, nat-fragment-profile, nat-add-input-domain") (lean := "FirBlueprint.Targets.NatFragment.Returns.next, FirBlueprint.Targets.NatFragment.Returns.noFault, FirBlueprint.Targets.NatFragment.EntryProfile.replayAdd") (autoDeps := false)
+At an addition on a returning execution, recover the evaluated
+operands and both natural meanings. The three actual transitions
+stage the request, produce the response and restore the caller with
+the sum bound to the destination.
+:::
+:::proof "nat-fragment-call-replay" (uses := "nat-add-success-domain")
+A returning execution passes to the next state and excludes a terminal
+fault. Apply this fact to both lookups and to the external request.
+Invert handler success and identify the canonical response. This uses
+the returning suffix at staging, before the handler has run.
+:::
+
+
+:::definition "nat-fragment-metered-sites" (parent := "contracts") (uses := "code-step-admission, unified-program-meter, executable_evaluation, source-fuel-runner") (lean := "FirBlueprint.Targets.NatFragment.SiteOK, FirBlueprint.Targets.NatFragment.advances, FirBlueprint.Targets.NatFragment.Admitted, FirBlueprint.Targets.NatFragment.AdmitsReturns") (autoDeps := false)
+The meter must accept every reached state. At a code control the
+production rule must hold at the measured charge for every choice of
+reuse facts. Count one transition per literal or return and three per
+addition. A named call also enters the body and inspects the terminal
+state. The named property fixes this fuel threshold for both runners,
+with one total charge for every sufficient fuel.
+:::
+
+
+:::theorem "nat-fragment-admitted-body" (parent := "execution") (uses := "nat-fragment-metered-sites, nat-fragment-returns, nat-fragment-profile") (lean := "FirBlueprint.Targets.NatFragment.Admitted.prepend, FirBlueprint.Targets.NatFragment.Admitted.ret, FirBlueprint.Targets.NatFragment.SiteOK.literal, FirBlueprint.Targets.NatFragment.EntryProfile.addSite, FirBlueprint.Targets.NatFragment.EntryProfile.admitted") (autoDeps := false)
+For any generated row and returning two-argument execution, the
+static count plus entry gives the exact number of transitions. Each
+reached code state is admitted. Every sufficient fuel produces the
+same metered result.
+:::
+:::proof "nat-fragment-admitted-body" (uses := "nat-fragment-generated-row, nat-fragment-call-shape, nat-fragment-call-replay, unified-meter-exact")
+Induct on the source rules. Keep track of object values bound to
+produced names. A return must read one of them. At each addition
+combine the recovered arguments with the three generated local kinds.
+Charge at the let, then prepend the request and resumption at zero
+additional cost. A natural literal uses the direct rule.
+:::
+
+
+:::theorem "nat-fragment-admission" (parent := "execution") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, nat-fragment-metered-sites, supported-export-package, symbolic-module-validation") (lean := "FirBlueprint.Targets.NatFragment.EntryProfile.admitsReturns, FirBlueprint.Targets.NatFragment.natFragmentAdmission") (autoDeps := false)
+For the canonical Nat fragment, fix a validated, adapted and resolved
+package supporting both compiler preservation and metered admission
+on every successful two-argument named source run. Admission needs
+no entry decoding premise. Preservation keeps its represented input,
+provider and space requirements.
+:::
+:::proof "nat-fragment-admission" (uses := "nat-fragment-admitted-body, source-run-fuel-threshold, nat-fragment-compiler-preservation, supported-export")
+Use the generated row and canonical export at the very outputs used by
+preservation. Apply the exact terminal path to characterize source
+fuel. Meter success implies the same raw return. The row equation
+identifies the expected ABI at every prefix.
+:::
+
+
+:::theorem "nat-add-site" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high")
+Beyond the canonical Nat fragment, reconstruct production admission
+for a supported Nat-addition site from the recursively validated
+current outcome and appropriate source evidence. Identify when
+directional ABI refinement suffices and where the production
+consumer requires exact argument and parameter rows. Determine
+which source invariant justifies response evidence at the let.
+:::
+:::proof "nat-add-site" (uses := "nat-fragment-admission, nat-add-admission-from-call, nat-add-source-staging, nat-add-response-from-external-step") (uses_intent := "auxiliary")
+The {bpref "nat-fragment-admission"}[checked fragment] settles the
+exact-row case for every code state reached on a returning validation
+run. It includes the retained capture and repeated additions. Its
+generated row supplies equality, and its source suffix supplies handler
+success. A current validated state in isolation need not supply that
+suffix. For the larger question, derive operand meanings at staging or
+separate the staging and response obligations. The uniform
+{bpref "admission-closure"}[draft] has a separate unbox counterexample.
 :::
 
 :::theorem "admission-closure" (parent := "frontier") (owner := "w6") (tags := "refuted, statement-review") (priority := "high") (lean := "FirBlueprint.Targets.admission_of_validation") (autoDeps := true)

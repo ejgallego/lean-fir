@@ -248,9 +248,10 @@ the natural operands and their live decoding from the successful call already
 stored in the {bpref "external-call-shape"}[call shape], once its name is
 identified as `Nat.add`. The result kind and row equality remain explicit.
 
-{bpref "nat-add-site"}[] tracks construction of the call shape and these ABI
-facts from the guarded validator/source-step boundary. Review either a slice that derives equality
-or a generalized production consumer. The global {bpref "external-admission"}[]
+The {bpref "nat-fragment-call-shape"}[canonical call construction]
+derives both rows from the retained external and the actual local
+kinds. The {bpref "nat-add-site"}[broader question] includes sites
+where only directional refinement is known. The global {bpref "external-admission"}[]
 must also derive operation coverage, compiled signatures, provenance, result
 ABI and exact cost. Those compiler facts do not belong inside the primitive
 source specification.
@@ -291,8 +292,11 @@ heap value across the second allocation. The
 {bpref "nat-add-literal-prefix"}[source-prefix theorem] reaches staging in three
 steps and derives handler success from that domain. It assumes the displayed
 literal/call syntax and distinct operand binder names, rather than a successful
-handler or a Nat decoding certificate. Actual declaration lookup, compiler
-metadata, ABI alignment and the Wasm execution are still to be connected.
+handler or a Nat decoding certificate. The {bpref "nat-fragment-admission"}[whole-fragment proof] takes
+the returning source suffix as evidence. At each reached addition,
+{bpref "nat-fragment-call-replay"}[replay] recovers the actual
+operands and response from that suffix. The local rule then applies
+at staging. No target execution is needed for this argument.
 
 Before freezing a contributor statement, settle the intended implementation
 and Int model, the request/domain metadata policy, coverage beyond the pure

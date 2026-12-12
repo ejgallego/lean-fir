@@ -81,9 +81,9 @@ every missing premise has a visible obligation and a path from its consumer.
 
 The existing Nat slice is a useful example: {bpref "nat-add-realization"}[]
 proves handler behavior, {bpref "nat-add-admission"}[] proves a conditional
-bridge, and {bpref "nat-add-site"}[] records the missing input construction.
-The immediate Blueprint task is to make that distinction understandable and
-queryable. Selecting its next lemma belongs to the FIR proof track below.
+bridge, and {bpref "nat-fragment-admission"}[] reconstructs its inputs
+for the canonical fragment. The {bpref "nat-add-site"}[wider problem]
+asks which facts can be recovered outside that fragment. Selecting its next lemma belongs to the FIR proof track below.
 
 The rendered chapters capture the branch subfamilies, maintained heap/caller
 relations, provenance transfer choices, external clauses, frontier cases and
@@ -436,24 +436,15 @@ The existing example slice is Nat addition in the actual validation interpreter.
 4. *Checked operand producer:* {bpref "nat-add-literal-prefix"}[] reaches staging
    after two literal bindings and derives the natural domain there, including
    heap-backed inputs. It supplies a source prefix, not compiler admission.
-5. *Open proof-design task:* {bpref "nat-add-site"}[] must reconstruct the
-   compiler facts and place response evidence at the correct phase. Review the
-   {ref "nat-add-phase-boundary"}[staging/admission alternatives], then resolve
-   directional ABI refinement versus the row equality required by admission.
-
-The general admission route can also be tested on the captured Nat-add let.
-It requires reconstructing the production call shape, `tobject` result and exact parameter/argument ABI-row
-equality from its generated metadata and maintained current-state relation.
-At staging, derive handler availability from the operand meanings; at the
-external step, obtain the handler equation from the successful source step.
-These alternatives must place the evidence where it is consumed.
-
-The exit criterion is a reviewed Nat-addition slice whose admission follows
-from the existing validated state and primitive semantics, without a new
-caller-supplied call-shape or canonical-response premise. A theorem count or
-a green conditional node does not establish this milestone. Blueprint-local
-proofs require W6 review and normal integration before becoming accepted
-production results.
+5. *Checked canonical fragment:* {bpref "nat-fragment-admission"}[]
+   uses the returning source suffix to justify handler success at the
+   {ref "nat-add-phase-boundary"}[staging boundary]. The generated
+   local kinds give exact ABI equality at every addition. Production
+   admission holds at the meter's charge for every reached code state.
+6. *Open generalization:* {bpref "nat-add-site"}[] asks for admission
+   beyond this fragment from a recursively validated current state.
+   Directional refinement alone cannot supply exact equality, and
+   source staging alone gives no response.
 
 ## Shared semantic decision: Int responses
 
