@@ -56,8 +56,7 @@ theorem returns_iff (fuel : Nat)
     obtain ⟨left, right⟩ := read_iff.mp read
     obtain ⟨_, _, _, measured⟩ := Captures.affineMeasured left right fresh
     obtain ⟨_, metered⟩ := (Static.measured_iff Static.captures.1
-      capturedAffineNat_unifiedProgram affineDecl.findDecl affineDecl.body
-      (by decide) (args := #[av, bv]) rfl returned).mpr done
+      capturedAffineNat_unifiedProgram returned).mpr done
     exact ⟨a, b, read, (measured.mp metered).1⟩
   · rintro ⟨a, b, read, enough⟩
     obtain ⟨left, right⟩ := read_iff.mp read

@@ -241,8 +241,7 @@ theorem returns_iff (fuel : Nat)
     obtain ⟨xs, spine⟩ := of_return fresh below done returned
     obtain ⟨_, _, _, measured⟩ := Captures.sumSpineMeasured spine fresh
     obtain ⟨_, metered⟩ := (Static.measured_iff Static.captures.2.2
-      capturedListSum_unifiedProgram sumDecl.findDecl sumDecl.body
-      (by decide) (args := #[input]) rfl returned).mpr done
+      capturedListSum_unifiedProgram returned).mpr done
     exact ⟨xs, read_iff.mpr spine, (measured.mp metered).1⟩
   · rintro ⟨xs, read, enough⟩
     obtain ⟨_, _, _, measured⟩ := Captures.sumSpineMeasured (read_iff.mp read) fresh

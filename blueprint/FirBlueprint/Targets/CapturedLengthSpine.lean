@@ -198,8 +198,7 @@ theorem returns_iff (fuel : Nat)
     obtain ⟨n, spine⟩ := of_return done returned
     obtain ⟨_, _, _, measured⟩ := Captures.spineMeasured spine fresh
     obtain ⟨_, metered⟩ := (Static.measured_iff Static.captures.2.1
-      capturedRecursiveLength_unifiedProgram recursiveLengthDecl.findDecl recursiveLengthDecl.body
-      (by decide) (args := #[input]) rfl returned).mpr done
+      capturedRecursiveLength_unifiedProgram returned).mpr done
     exact ⟨n, read_iff.mpr spine, (measured.mp metered).1⟩
   · rintro ⟨n, read, enough⟩
     obtain ⟨_, _, _, measured⟩ := Captures.spineMeasured (read_iff.mp read) fresh
