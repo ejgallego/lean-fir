@@ -68,14 +68,17 @@ def programFromBody (code : LCNF.Code .impure) : ImpureProgram := ⟨#[declarati
 
 def program (x : UInt64) : ImpureProgram := programFromBody (body x)
 
-/-- Accept only an adjacent literal, box, unbox sequence with matching
-semantic kinds and a return of the unboxed result. -/
+/-- Compare normalized LCNF type expressions by constant name and empty levels.
+This utility alone does not establish that a runtime value has this type. -/
 def sameType (actual expected : Expr) : Bool :=
   match actual, expected with
   | .const actualName actualLevels, .const expectedName expectedLevels =>
       actualName == expectedName && actualLevels.isEmpty && expectedLevels.isEmpty
   | _, _ => false
 
+/-- Accept only an adjacent UInt64 literal, matching box and unbox sequence,
+returned through its result binder. The literal is the source evidence used by
+the checker; a parameter type annotation is not treated as such evidence. -/
 def checkBody : LCNF.Code .impure → Bool
   | .let scalar (.let boxed (.let result (.return returned))) =>
       match scalar.value, boxed.value, result.value with
@@ -165,7 +168,7 @@ private theorem eval_box (spec : KnownRoundTrip) (input : Value) (runtime : Runt
       .ok ((boxed runtime spec.value).1, .value (boxed runtime spec.value).2) := by
   simp [evalLetValue, literalState, state, spec.boxedValue, lookupValue,
     inputEnv, scalarEnv, scalarValue, Fir.LeanIR.Impure.lookup, Fir.LeanIR.Impure.bind]
-  simp only [Bind.bind, Except.bind, Functor.map, Except.map, Pure.pure, Except.pure]
+  simp only [Bind.bind, Except.bind, Functor.map, Except.map]
   simp [box_eq]
 
 private theorem eval_unbox (spec : KnownRoundTrip) (input : Value) (runtime : RuntimeState) :
@@ -174,7 +177,7 @@ private theorem eval_unbox (spec : KnownRoundTrip) (input : Value) (runtime : Ru
   simp [evalLetValue, boxState, state, spec.resultValue, spec.resultType,
     lookupValue, inputEnv, scalarEnv, scalarValue, Fir.LeanIR.Impure.lookup,
     Fir.LeanIR.Impure.bind]
-  simp only [Bind.bind, Except.bind, Functor.map, Except.map, Pure.pure, Except.pure]
+  simp only [Bind.bind, Except.bind, Functor.map, Except.map]
   simp [unbox_boxed]
   rfl
 
@@ -207,8 +210,7 @@ private theorem sourceStep (spec : KnownRoundTrip) (input : Value) {before after
           .next (literalState spec input runtime) := by
         simp [executeStep, coreStep, bodyState, literalState, evalLetValue,
           sourceBody, spec.scalarValue, state, inputEnv, scalarEnv, scalarValue,
-          Fir.LeanIR.Impure.bind, Fir.LeanIR.Impure.literal, Fir.LeanIR.Impure.lookup,
-          lookupValue, Bind.bind, Except.bind,
+          Fir.LeanIR.Impure.bind, Fir.LeanIR.Impure.literal,
           Pure.pure, Except.pure]
       rw [transition] at step
       cases step
@@ -250,7 +252,7 @@ private theorem stage_guard (spec : KnownRoundTrip) (input : Value) {s next : Ma
   | body _ =>
       simp [StepGuard, LetGuard, bodyState, state, sourceBody, spec.scalarValue]
   | literal _ =>
-      simp [StepGuard, LetGuard, literalState, state, sourceBody, spec.boxedValue]
+      simp [StepGuard, LetGuard, literalState, state, spec.boxedValue]
   | box runtime =>
       change LetGuard (boxState spec input runtime) spec.result
       unfold LetGuard boxState state
@@ -300,24 +302,23 @@ private theorem sameType_eq {actual expected : Expr}
 private theorem checkBody_sound {code : LCNF.Code .impure}
     (accepted : checkBody code = true) :
     ∃ spec : KnownRoundTrip, code = sourceBody spec := by
-  cases code <;> try simp [checkBody] at accepted
+  cases code <;> simp [checkBody] at accepted
   rename_i scalar rest
-  cases rest <;> try simp [checkBody] at accepted
+  cases rest <;> try simp at accepted
   rename_i boxed rest
-  cases rest <;> try simp [checkBody] at accepted
+  cases rest <;> try simp at accepted
   rename_i result rest
-  cases rest <;> try simp [checkBody] at accepted
+  cases rest <;> simp at accepted
   rename_i returned
-  cases hScalarValue : scalar.value <;> try simp [checkBody, hScalarValue] at accepted
+  cases hScalarValue : scalar.value <;> simp [hScalarValue] at accepted
   rename_i literal
-  cases hLiteral : literal <;> try simp [checkBody, hScalarValue, hLiteral] at accepted
+  cases hLiteral : literal <;> simp [hLiteral] at accepted
   rename_i x
-  cases hBoxValue : boxed.value <;> try simp [checkBody, hScalarValue, hLiteral, hBoxValue] at accepted
+  cases hBoxValue : boxed.value <;> simp [hBoxValue] at accepted
   rename_i boxKind boxOperand _
-  cases hResultValue : result.value <;> try simp [checkBody, hScalarValue, hLiteral, hBoxValue, hResultValue] at accepted
+  cases hResultValue : result.value <;> simp [hResultValue] at accepted
   rename_i object _
-  simp [checkBody, hScalarValue, hLiteral, hBoxValue, hResultValue,
-    sameType, beq_iff_eq] at accepted
+  simp [sameType] at accepted
   rcases accepted with
     ⟨⟨⟨⟨⟨⟨hScalarType, hOperand⟩, hBoxType⟩, hBoxKind⟩, hObject⟩,
       hResultType⟩, hReturn⟩
@@ -411,7 +412,7 @@ def wrongKindBody (x : UInt32) : LCNF.Code .impure :=
 theorem unbox_check_rejects_wrong_kind (x : UInt32) :
     checkBody (wrongKindBody x) = false := by
   simp [checkBody, wrongKindBody, scalar32Decl, box32Decl,
-    unboxDecl, scalarId, boxedId, resultId, sameType]
+    unboxDecl, scalarId, boxedId, resultId]
 
 /- Unboxing an object parameter is outside this checker, regardless of its
 source annotation; its runtime boxed kind is not known from the ABI. -/
@@ -437,6 +438,6 @@ theorem roundTrip_extends_static (x : UInt64) :
       FirBlueprint.Targets.UnifiedFragment.Static.checkBody,
       FirBlueprint.Targets.UnifiedFragment.Static.checkValue,
       program, programFromBody, declaration, body, sourceBody, scalarDecl, boxDecl,
-      unboxDecl, scalarId, boxedId, resultId, sameType]
+      unboxDecl, scalarId, boxedId, resultId]
 
 end FirBlueprint.Targets.UnifiedFragment.KnownBox
