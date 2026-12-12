@@ -36,8 +36,10 @@ These are reviews of existing results, not a new proof of admission closure.
 The {ref "source-disposition-inventory"}[supporting evidence] retains the source
 census, exact fixtures and dated implementation records behind this inventory.
 
-The general successful-return assembly is {bpref "validated-return"}[]. Its missing admission
-proof is {bpref "admission-closure"}[]. The table makes that proof plan's
+The drafts for {bpref "validated-return"}[] and {bpref "admission-closure"}[]
+are refuted by the {bpref "successful-export-refuted"}[boxed] and
+{bpref "admission-closure-refuted"}[tagged] inputs respectively.
+The table makes the original plan's
 coverage reviewable: a graph node can cover several branches, and one branch
 can require several obligations. All twenty rows are represented here; the
 decomposition remains an authored plan until its statements and assembly are
@@ -259,7 +261,7 @@ source form to the central current-step relation.
 *
   * {name Fir.Wasm.RuntimeOp.unbox}`unbox`
   * The {bpref "typed-unbox-law"}[typed frame] justifies an actual read. The {bpref "typed-unbox-export"}[seven generated exports] recover the exact scalar bits.
-  * The {bpref "unbox-admission-exclusion"}[current step relation excludes every unbox]. Its universal typing premise fails on an unrelated heap. A repair needs typing at the reached operand and a rule that consumes it.
+  * A {bpref "admission-closure-refuted"}[validated root] fails admission even with a correct argument. The {bpref "reader-criterion"}[entry criterion] identifies the needed condition on successful reads.
 *
   * {name Fir.Wasm.RuntimeOp.isShared}`isShared`
   * Immediate, promoted, live/stale mapped heap cases; compiler-local typing and current relation derive successful call and result.
@@ -346,8 +348,7 @@ Uniform runtime laws and structural induction hypotheses have a different
 role from a per-program target execution certificate: production inversion
 constructs the plumbing and a successful source step selects its semantics.
 Those existing finite-return and budgeted composition results are useful
-ingredients for {bpref "admission-closure"}[], without establishing the
-validator-wide reverse implication themselves.
+ingredients for a successor to the refuted {bpref "admission-closure"}[].
 
 For resident typed Array reads, {name Fir.Wasm.Concrete.ResidentArrayObjectRel}`ResidentArrayObjectRel` supplies checked
 header, logical size, capacity and related elements. The complete wasm32

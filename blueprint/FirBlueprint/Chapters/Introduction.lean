@@ -47,7 +47,10 @@ encoding is fixed before execution. This claim does not assert that the source
 terminates on every input. The {bpref "compiler-return-preservation"}[intended
 public theorem] below makes its assumptions explicit; the
 {bpref "successful-export-property"}[current formal property] describes the
-existing body-level endpoint.
+existing body-level endpoint. The {bpref "successful-export-refuted"}[scalar
+reader counterexample] shows that validation and the current entry frame
+alone permit calls with the wrong boxed value. The intended theorem needs
+an independent input domain that accounts for the types of reached reads.
 
 A *capture* records the declarations and code at this LCNF boundary. The
 source machine executes that {bpref "lcnf_program_strata"}[captured program].

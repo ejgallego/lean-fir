@@ -71,12 +71,12 @@ roles:
   * Specify actual primitive request/response behavior and check adequacy and satisfiability for intended implementations.
 *
   * {bpref "admission-closure"}[]: {name FirBlueprint.Targets.admission_of_validation}`admission theorem`
-  * Direct proof hole constructing the current-step compiler law from the external contract and finite-runtime safety
-  * Review the statement and maintained heap-miss/schema-provenance relation before freezing a task.
+  * Refuted on a {bpref "admission-closure-refuted"}[well-typed reader]
+  * Redesign the step domain and read rule before assigning a proof.
 *
   * {bpref "validated-return"}[]: {name FirBlueprint.Targets.return_of_validation}`return assembly`
-  * Checked composition preserving exact observation and result ABI, with admission supplied by the visible hole
-  * Recheck consumers when either prerequisite changes; the composition does not establish the draft statements' provability.
+  * Local composition with a false premise and an {bpref "successful-export-refuted"}[independently refuted statement]
+  * Design and review a replacement entry contract.
 :::
 
 The external specification and admission theorem are draft statements under
@@ -261,7 +261,7 @@ registry is imposed by this experiment.
 
 A fixed-program instance keeps its statement identity when its proof route
 changes. The independent plan for {bpref "stored-export-instance"}[] may later
-be replaced by specialization of {bpref "validated-return"}[]. Review that the
+be replaced by specialization of a corrected successor to {bpref "validated-return"}[]. Review that the
 same quantified inputs, retained conditions, source runtime/observation and
 selected-ABI return property survive. Stronger initializer witnesses and the
 source application roundtrip remain separate theorems; the shared compiler

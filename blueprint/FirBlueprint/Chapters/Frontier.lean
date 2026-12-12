@@ -73,9 +73,9 @@ This is a current reading case, not a newly executed VBP status test.
 
 ## General assembly as a selected goal
 
-For {bpref "validated-return"}[], the composition is written and checked;
-the external specification and admission construction remain incomplete.
-A useful answer should identify what would advance this goal and why.
+For {bpref "validated-return"}[], the local composition typechecks but the
+{bpref "successful-export-refuted"}[entry counterexample] disproves the
+statement. The next action is a change of statement and proof strategy.
 
 :::table +header
 *
@@ -88,12 +88,12 @@ A useful answer should identify what would advance this goal and why.
   * Review clauses, implementation coverage and retained assumptions using the {ref "external-domains"}[external-domain account].
 *
   * {bpref "admission-closure"}[admission-closure]
-  * An elaborated theorem with a direct proof hole and an unsettled specification dependency
-  * Review its statement and develop the authored branch/invariant plan; a frozen contributor task is premature.
+  * The {bpref "admission-closure-refuted"}[validated reader] refutes the theorem.
+  * Revise the admission rule to consume typing at the reached operand.
 *
   * {bpref "validated-return"}[validated-return]
-  * Checked assembly using incomplete specification/proof ancestors
-  * Work on those prerequisites and recheck their consumer when they change; its existing body needs no independent proof task.
+  * The {bpref "successful-export-refuted"}[boxed argument] refutes the statement despite its local composition.
+  * Establish the needed input typing from an independent invocation domain and test that the new domain includes the well-typed reader.
 *
   * {bpref "provenance-closure"}[provenance-closure]
   * Prose target, now split into static coverage and semantic preservation plans
@@ -113,8 +113,8 @@ Lean associations.
 The concrete {bpref "stored-export-instance"}[] has a separate current proof
 route through program-specific admission and {bpref "conditional-return"}[].
 Its scope is every related admitted input of one fixed program. Later
-specialization of the general {bpref "validated-return"}[] is a planned proof
-replacement; a frontier must not add that unfinished theorem as the independent
+specialization of a corrected successor to {bpref "validated-return"}[] may
+supply an alternative proof. A frontier should avoid adding that proposal as the independent
 instance's prerequisite. The {ref "retained-example-boundary"}[concrete account]
 distinguishes existing source/initializer theorems from this open whole-export
 claim and finite execution validation.
@@ -240,7 +240,7 @@ Its selected-goal advice must cover all three components:
   * {bpref "rooted-steps"}[] retains world and ordered trace agreement once compiler admission and the entry/resource conditions are supplied.
 *
   * Successful returns
-  * {bpref "validated-return"}[] assembles the selected-ABI return contract; its external specification and admission construction remain incomplete.
+  * {bpref "validated-return"}[] uses an admitted premise and is refuted under the current entry conditions.
 *
   * Semantic faults
   * {bpref "conditional-fault"}[] consumes a fault-simulation certificate. {bpref "fault-closure"}[] must construct the fault evidence and executable trap from compiler validation and the maintained relation, including source/concrete external-failure agreement.
@@ -312,10 +312,10 @@ future implementation; no proofs or specifications were changed to run them.
   * Definition/statement design, with intended semantics and source; its sorry body is not an ordinary theorem proof task.
 *
   * Case 2: {bpref "admission-closure"}[admission-closure] as it stands
-  * A local proof hole and an unsettled specification coexist. Exploratory proof/design work is allowed; immutable external task publication is premature.
+  * A direct proof hole coexists with a checked refutation. Require a statement change before any proof assignment.
 *
   * Case 3: {bpref "validated-return"}[validated-return] as it stands
-  * A checked assembly with incomplete dependencies, linked to {bpref "external-spec"}[external-spec] and {bpref "admission-closure"}[admission-closure]; no independent task to rewrite its existing proof.
+  * A local composition links to the specification and admission holes. Show the independent refutation even if the body carries a local proof badge.
 *
   * Case 4: Provenance and heap targets as they stand
   * Formal statement/design work with authored routes and review notes. Complete graph prerequisites do not supply missing Lean signatures.

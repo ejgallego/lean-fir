@@ -228,10 +228,9 @@ relates the exact source fault to a source-classified concrete failure.
 The successful-return chain is entry validation, rooted simulation, terminal
 yield extraction and Talos execution adequacy. The existing conditional
 {bpref "conditional-return"}[] derives its target path and sufficient target
-fuel from source evaluation. Uniform compiler current-step admission still
-needs the construction documented in {bpref "admission-closure"}[].
-Finite-runtime safety remains an explicit hypothesis of the draft admission
-construction. The conditional-return endpoint directly retains admission,
+fuel from source evaluation. The {bpref "admission-closure-refuted"}[tagged reader]
+disproves the draft construction of uniform admission even with
+finite-runtime safety. The conditional-return endpoint directly retains admission,
 address-space safety and its entry conditions.
 Clients must not supply a future target path or simulation certificate.
 
@@ -593,13 +592,11 @@ The following interfaces govern the argument:
   source values and heaps to Wasm values and memory. The
   {bpref "successful-export-property"}[`P_success`] formalizes the existing
   compiler goal, using the named {bpref "lcnf-entry-condition"}[entry condition].
-  The property takes the actual external specification explicitly; neither
-  new definition uses the draft global specification. The conditional result and
-  open compiler premises remain at their existing catalog nodes. The checked
-  {bpref "conditional-return"}[] consumes uniform admission and address-space
-  laws. The {bpref "validated-return"}[validation assembly] uses the visible
-  {bpref "external-spec"}[external specification] and
-  {bpref "admission-closure"}[admission-construction] holes; the
+  The property takes the actual external specification explicitly.
+  The checked {bpref "conditional-return"}[] consumes uniform admission
+  and address-space laws. Two different inputs refute the drafts for
+  {bpref "admission-closure-refuted"}[admission] and
+  {bpref "successful-export-refuted"}[return]. The
   {bpref "stored-export-instance"}[selected whole-program instance] remains open.
 * *External operations.* The
   {bpref "external_request_protocol"}[`ExternalSpec` interface] permits a

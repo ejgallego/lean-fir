@@ -12,6 +12,7 @@ import FirBlueprint.Targets.CapturedForwardHead
 import FirBlueprint.Targets.UnifiedCapacity
 import FirBlueprint.Targets.UnifiedProductTrace
 import FirBlueprint.Targets.GuardWasmRuns
+import FirBlueprint.Targets.UnboxCriterion
 import FirBlueprint.Targets.UnboxAdmission
 import FirBlueprint.Targets.UnifiedPushDomain
 import FirBlueprint.Targets.UnboxBoundary
@@ -1123,6 +1124,106 @@ concrete boxing refinement. In the tagged case use the payload
 round trip. In the heap case read the newly allocated cell.
 The resulting operand meets the exact export criterion.
 :::
+
+## Two counterexamples to the validation argument
+
+The first fails at a well-typed read even though the generated reader
+works. The second rules out the proposed return theorem itself on a
+different input. Both examples use real compilations. They leave the
+{bpref "conditional-return"}[consumer of admission] intact.
+
+:::theorem "reader-finite-runtime" (parent := "execution") (uses := "typed-unbox-program, finite-runtime") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.noInitializers, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.cacheEmpty, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.onlyUnbox, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.finite") (autoDeps := false)
+For each scalar reader the generated module has no initializers
+and its sole runtime import is the selected unbox. The uniform
+finite-runtime condition holds for every external implementation.
+:::
+:::proof "reader-finite-runtime" (uses := "typed-unbox-compiler")
+The law ranges over validated residual states. A saturated closure
+call with a nonempty argument list to a unary declaration has no
+captures to increment. An ordinary increment would require a
+runtime import absent from this module.
+:::
+
+
+:::theorem "reader-address-safety" (parent := "execution") (uses := "typed-unbox-program, address-space") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.directFree, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.addressSafe") (autoDeps := false)
+With all external calls rejected, each generated reader satisfies
+the uniform address-space assumption even at zero remaining bytes.
+:::
+:::proof "reader-address-safety" (uses := "reader-finite-runtime")
+Invert the adapted code for each supported allocating direct let.
+Its runtime call would contradict the only available import.
+Pure external success is impossible and the remaining admissions
+require zero bytes.
+:::
+
+
+:::theorem "reader-entry-frame" (parent := "execution") (uses := "supported-function-package, concrete-runtime-relation, external_request_protocol, lcnf-entry-condition") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.rejects, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.ownershipFrame, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.rootFrame") (autoDeps := false)
+Rejecting all external calls implements any specification of successful
+responses. For a generated row with represented parameters and a
+validated cache layout, the initial store supplies the full entry
+frame with empty reuse facts and zero unused bytes.
+:::
+:::proof "reader-entry-frame" (uses := "entry-frame-bundle")
+Recover locals and arity from the generated row, combine them with
+the initial runtime and closure tables, and discharge all successful
+external clauses by contradiction. Install the initial cache and ABI facts.
+:::
+
+
+:::theorem "admission-closure-refuted" (parent := "execution") (uses := "typed-unbox-program, external_request_protocol, finite-runtime, admission-interface") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.seven, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.noAdmission, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.counterexample") (autoDeps := false)
+For every external specification the generated UInt32 reader validates,
+adapts and resolves, and meets the external and finite-runtime
+conditions. Uniform compiler current-step admission is false.
+:::
+:::proof "admission-closure-refuted" (uses := "typed-unbox-compiler, reader-entry-frame, reader-finite-runtime, unbox-admission-exclusion")
+Enter with tagged seven represented by i32 word 15. Construct the
+validated code root. The source takes a step binding UInt32 seven,
+so the uniform law would have to admit the unbox at some cost.
+The structured rule excludes every cost.
+:::
+
+
+:::theorem "reader-box-entry" (parent := "execution") (uses := "typed-unbox-program, supported-export-package, lcnf-entry-condition, executable_evaluation") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.scalarEntry, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.selectedKind, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.heapRead") (autoDeps := false)
+A concrete box step on any scalar supplies a full entry for the
+generated row and matching export. A heap-only scalar is read back
+by the source body even when its kind differs from the declared result.
+:::
+:::proof "reader-box-entry" (uses := "reader-entry-frame, reader-finite-runtime, typed-unbox-roundtrip, run_done_soundness")
+Spend the box budget in the initial store and transport the runtime,
+closure, cache and ownership facts to the resulting entry. Read the
+result kind from the sole declaration. Run the body with fuel three.
+:::
+
+
+:::theorem "successful-export-refuted" (parent := "execution") (uses := "successful-export-property, typed-unbox-program") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.notSuccessful, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.refutation") (autoDeps := false)
+For each scalar kind there exists a compiled supported export of that
+result kind for which `P_success` fails with rejecting externals,
+for every choice of the external specification.
+:::
+:::proof "successful-export-refuted" (uses := "typed-unbox-compiler, reader-finite-runtime, reader-address-safety, reader-box-entry, typed-unbox-export")
+Use a live UInt64 box containing seven, or a USize box for the UInt64
+reader. Apply the claimed result at its own fuel threshold. The
+physical relation would force the export ABI to equal that of the
+stored scalar. Distinct scalar kinds have distinct ABIs even when
+their Wasm lanes coincide.
+:::
+
+
+:::theorem "reader-criterion" (parent := "execution") (uses := "successful-export-property, typed-unbox-program, typed-unbox-frame, lcnf-entry-condition, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.body_iff, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.successfulEntry_iff, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.success_iff") (autoDeps := false)
+For any related entry and any external implementation, the exact
+body-level return guarantee holds if and only if a successful read of
+the input has the declared kind. With rejecting externals and aligned
+cache names, `P_success` is equivalent to that condition at every
+related entry. Failed reads impose no obligation.
+:::
+:::proof "reader-criterion" (uses := "source-run-completeness, typed-unbox-compiler, typed-unbox-spine, typed-unbox-export, reader-box-entry, reader-finite-runtime, reader-address-safety, reader-entry-frame")
+Invert body evaluation into lookup and unbox, using any sufficiently
+large fuel. In the forward construction apply the typed simulation
+to the given locals and recover the declared ABI from the physical
+result. Conversely every successful read gives a returned observation,
+whose required physical representation forces its kind.
+:::
+
 
 ## Discharging the guards by inspection
 

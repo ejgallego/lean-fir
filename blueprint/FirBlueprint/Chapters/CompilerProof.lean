@@ -155,8 +155,8 @@ The general proof must derive compiler admission and maintain the representation
 and heap facts internally. {bpref "successful-export-from-admission"}[] gives
 the checked conditional repackaging for an explicit external specification;
 {bpref "validated-return"}[] is a local assembly specialized to the draft
-external specification, while {bpref "external-spec"}[] and
-{bpref "admission-closure"}[] remain unfinished.
+external specification. Both its {bpref "admission-closure-refuted"}[admission]
+and {bpref "successful-export-refuted"}[return] statements are refuted.
 
 The independent instance proof can guide those general constructions. When the
 general theorem is available, the same fixed-program statement could instead
@@ -2020,10 +2020,10 @@ the compiled endpoint audit remains separate.
 
 Finally, the current {bpref "admission-closure"}[draft admission theorem]
 asks for a uniform law from external conformance and finite-runtime safety; it
-has no invariant hypothesis. This audit neither proves that statement possible
-nor silently replaces it. If the current allowed entries do not supply enough
-semantic information to initialize the proposed invariant, record the exact
-missing fact and review a versioned contract change. Do not add readiness,
+has no invariant hypothesis. The {bpref "admission-closure-refuted"}[tagged reader]
+disproves it. The {bpref "reader-criterion"}[exact entry criterion] for
+these readers identifies the successful unbox typing fact missing from
+the proposed domain. Do not add readiness,
 admission or a stronger entry condition while calling it the same result.
 
 # Why these invariants are needed
@@ -2212,8 +2212,8 @@ statement and the trust chapter explains its evidence.
   * Open. First construct this program's semantic facts and use the proved conditional consumer; the unfinished general theorem is not a prerequisite.
 *
   * {bpref "validated-return"}[]
-  * Eventually, $`\forall p,\ H(p)\Longrightarrow \FirSuccess{p}` for supported compiled exports.
-  * Local composition is checked, but the external specification and admission construction are explicit holes. $`H` is static supported-export/compilation evidence; compiler-owned admission must be derived.
+  * Refuted for supported compiled exports with unrestricted related entries.
+  * Local composition uses an admitted premise. Static compilation evidence allows the wrong-kind input.
 *
   * Faults, closed exports and resident linking
   * {bpref "conditional-fault"}[] proves a refined executable trap from a supplied certificate. {bpref "closed-export"}[] would combine prefixes, returns and faults; {bpref "resident-linking"}[] adds installed implementations.

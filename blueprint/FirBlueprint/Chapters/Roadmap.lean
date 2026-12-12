@@ -39,8 +39,8 @@ evaluation asks whether the graph can explain the argument and its holes.
 
 Start with {bpref "compiler-return-preservation"}[the intended public theorem]
 and its open status. Compare {bpref "validated-return"}[] with that goal,
-including its conclusion, retained execution assumptions, unfinished
-specification and admission proof.
+starting from the {bpref "successful-export-refuted"}[wrong-kind input]
+and the {bpref "admission-closure-refuted"}[valid step excluded by admission].
 The {ref "w6-invariant-design"}[invariant questions] are motivated by the
 guarded step proof, rather than introduced as an unexplained list of predicates.
 The formal slice already exposes {bpref "external-spec"}[] and
@@ -105,7 +105,7 @@ Evaluate these concrete cases, one at a time:
 * *Hole evidence:* preserve statement and proof gaps simultaneously, including
   direct and inherited evidence. A checked assembly with incomplete prerequisites
   must remain distinguishable from an admitted local proof.
-* *Selected-goal frontier:* explain what advances {bpref "validated-return"}[],
+* *Selected-goal frontier:* explain what a successor to {bpref "validated-return"}[] needs,
   why it matters, and whether statement design, proof, or consumer review remains.
   Retained resource assumptions must remain visible as conditions.
 * *Dependency meaning:* preserve authored/inferred origin, statement/proof axis
@@ -404,10 +404,9 @@ admission target or upgrade any program instance.
    that instance's input domain and conclusion. Reuse the already available
    stored source roundtrip when composing its later application result.
 
-The existing {bpref "validated-return"}[draft assembly] is one conditional
-route with unfinished external specification and admission dependencies. It
-must be compared with the public theorem's scope rather than treated as its
-completed formal statement. The {ref "public-theorem-obligations"}[interface
+The {bpref "validated-return"}[draft assembly] has a false conclusion
+under its current assumptions. Use the {bpref "reader-criterion"}[reader
+criterion] to test proposed input domains. The {ref "public-theorem-obligations"}[interface
 review] records the input-domain and resource-quantification differences.
 Closed equations may reduce with {tactic}`cbv`; semantic preservation and
 implementation/resource contracts still require their own proofs. A compiled
@@ -483,18 +482,17 @@ admission. External initializers, mutating operations and families outside the
 current pure admission inventory remain visible coverage work. The detailed
 contract review is the {ref "external-domains"}[external-domain chapter].
 
-## Close compiler admission and the selected endpoint
+## Redesign compiler admission and the selected endpoint
 
-{bpref "provenance-closure"}[] and {bpref "heap-miss-closure"}[] can advance as
-independent design strands under their owners. Together with external coverage
-and the other branches of the source-admission audit, they feed
-{bpref "admission-closure"}[]. The graph is a selected overview; the
-{ref "admission-coverage"}[twenty-branch inventory] gives the broader coverage.
+The {bpref "admission-closure"}[] draft excludes valid unboxes. Recover
+the simulation at the reached operand and maintain its typing through
+the surrounding program. The {ref "admission-coverage"}[twenty-branch
+inventory], {bpref "provenance-closure"}[] and {bpref "heap-miss-closure"}[]
+remain relevant to that work.
 
-The general successful-return assembly is {bpref "validated-return"}[]. Its
-composition is already written; completing admission and the specification must be followed
-by rechecking that composition at their reviewed statements. Address-space and
-finite-runtime conditions remain explicit execution assumptions.
+The {bpref "validated-return"}[] draft also allows ill-typed boxed
+inputs. Check a replacement against both counterexamples and separate
+source validity from the executable resource and installation contracts.
 
 The broader {bpref "closed-export"}[] also needs {bpref "fault-closure"}[].
 {bpref "resident-linking"}[] is a further implementation boundary. These are

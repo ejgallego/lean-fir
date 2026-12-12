@@ -216,6 +216,9 @@ The formal predicate fixes the supported export, an actual external
 specification and its implementation. It quantifies the external, finite-runtime,
 address-space and cache conditions, all entry data satisfying
 {bpref "lcnf-entry-condition"}[], and every successful source evaluation.
+For each scalar kind a {bpref "successful-export-refuted"}[generated reader]
+violates this property. The {bpref "reader-criterion"}[exact criterion]
+isolates the missing input condition for these readers.
 It has no dependency on the draft `FirBlueprint.Targets.externalSpec`.
 A complete status on this definition means that the property has been defined;
 it does not prove it for a program or close the
@@ -271,8 +274,8 @@ validated current outcome of this program; proving only the initializer's
 reached states does not discharge that uniform law. Static validator acceptance
 alone cannot supply these semantic premises.
 
-After {bpref "validated-return"}[] is complete, a future route may specialize
-that general theorem and discharge this program's premises. That planned route
+A future route may specialize a corrected successor to
+{bpref "validated-return"}[] and discharge this program's premises. That planned route
 does not form a current proof dependency. The statement, quantified input scope
 and retained conditions must stay the same when its proof route changes.
 :::
@@ -1372,38 +1375,34 @@ change needs proof-lane review; neither route is selected by this plan.
 Call-shape construction, the result kind and ABI-row equality remain open.
 :::
 
-:::theorem "admission-closure" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (lean := "FirBlueprint.Targets.admission_of_validation") (autoDeps := true)
-Construct the current-step admission law from production validation and the
-internal semantic relation for every successful guarded source step. Retain
-finite runtime and external execution contracts explicitly. The associated
-Lean theorem is admitted. Its type supplies the admission binder needed by
-{bpref "conditional-return"}[], but the draft needs mathematical review as
-schema provenance and heap-miss coverage evolve.
+:::theorem "admission-closure" (parent := "frontier") (owner := "w6") (tags := "refuted, statement-review") (priority := "high") (lean := "FirBlueprint.Targets.admission_of_validation") (autoDeps := true)
+*Refuted.* The draft asks for uniform current-step admission from
+external conformance and finite-runtime safety. A
+{bpref "admission-closure-refuted"}[validated UInt32 reader] disproves
+that implication even on a well-typed input, for every external
+specification. The admitted declaration is retained for comparison.
 :::
 :::proof "admission-closure" (uses := "case-admission, schema-admission-bridge, direct-admission, return-admission, lazy-admission, lazy-hit-admission, provenance-closure, heap-miss-closure, external-admission, direct-let-closure, closure-call-closure, object-field-closure, scalar-field-closure")
-Assemble the 20 branches mapped in the {ref "admission-coverage"}[Admission coverage chapter]. The authored
-plan now names direct-let, closure-call and field obligations as well as external,
+The original plan would assemble the 20 branches mapped in the
+{ref "admission-coverage"}[Admission coverage chapter]. It names
+direct-let, closure-call and field obligations as well as external,
 call/return and cache work. The schema bridge supplies the existing dispatch.
 Every audit row has an editorial mapping; that does not establish an exhaustive
 kernel-checked decomposition or preservation of the needed invariant across
 branches. Precise statements and maintained-relation design remain work.
 :::
 
-:::theorem "validated-return" (parent := "execution") (owner := "w6") (tags := "statement-review") (priority := "high") (uses := "successful-export-property") (lean := "FirBlueprint.Targets.return_of_validation") (autoDeps := true)
-This is the draft `Targets.externalSpec` specialization of the observation-facing
-conclusion of {bpref "successful-export-property"}[], with compiler admission
-supplied internally by {bpref "admission-closure"}[]. Its actual declaration
-fixes that admitted specification; it is not uniform over an arbitrary
-`actualExternalSpec`. This has a checked composition proof and incomplete
-dependencies. It retains primitive external semantics, finite-runtime safety,
-address-space safety, cache alignment, arity and the entry runtime relation.
-Its observation-facing conclusion preserves the source observation and the
-export-selected ABI; its proof constructs the result runtime from source evaluation.
-The incomplete {bpref "external-spec"}[] makes this a provisional specification;
-local formalization does not mean the compiler theorem is complete.
+:::theorem "validated-return" (parent := "execution") (owner := "w6") (tags := "refuted, statement-review") (priority := "high") (uses := "successful-export-property") (lean := "FirBlueprint.Targets.return_of_validation") (autoDeps := true)
+*Refuted.* The {bpref "successful-export-refuted"}[wrong-kind box]
+satisfies every premise but has no physical result at the required ABI.
+This applies to any choice of {bpref "external-spec"}[]. The local
+composition uses {bpref "admission-closure"}[], itself refuted on a
+well-typed input. Retain the declaration to compare its quantifiers
+with the {bpref "reader-criterion"}[exact single-reader criterion]
+and the {bpref "compiler-return-preservation"}[intended public theorem].
 At accepted VBP `19451b009`, this node's green/local-proof status and the code
 panel's “complete” badge do not certify dependency closure:
-{bpref "external-spec"}[] and {bpref "admission-closure"}[] remain open.
+{bpref "external-spec"}[] and {bpref "admission-closure"}[] contain holes.
 The {ref "frontier-cases"}[frontier acceptance brief] explains the work this
 selected goal should expose and the expected transitions when its prerequisites change.
 :::
