@@ -244,7 +244,10 @@ for a derivation within the chosen reserve. Without a chosen reserve,
 {bpref "unified-guards-exact"}[four local guards] characterize whether
 any charge exists. They concern unboxing, increments, Array push and
 Array read. The {bpref "unified-guarded-preservation"}[compiled theorem]
-then applies to every represented invocation with enough space. The
+then applies to every represented invocation with enough space.
+A {bpref "unified-static-guards"}[static scan] discharges all four guards
+for the {bpref "captured-raw-returns"}[three arithmetic and list captures].
+The
 {bpref "unified-meter-at-fuel"}[meter] recovers the exact charge even
 when it exceeds the Wasm32 address space. The
 {bpref "unified-capacity-meter"}[largest legal Array capacity] illustrates

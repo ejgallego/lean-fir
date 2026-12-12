@@ -6,7 +6,7 @@ import FirBlueprint.Targets.ArithFragmentPreservation
 import FirBlueprint.Targets.ArrayFragmentPreservation
 import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
-import FirBlueprint.Targets.CapturedMeasured
+import FirBlueprint.Targets.CapturedRawReturns
 import FirBlueprint.Targets.UnifiedCapacity
 import FirBlueprint.Targets.UnifiedProductTrace
 import FirBlueprint.Targets.UnifiedGuardedPreservation
@@ -824,6 +824,63 @@ larger than the immediate range must be a persistent promotion.
 For a source location, look up its live or dead cell. Live cells
 supply the checked limbs. A dead cell fails the live header read
 before the decoder can read its payload.
+:::
+
+## Discharging the guards by inspection
+
+:::definition "unified-static-scan" (parent := "contracts") (uses := "unified-program") (lean := "FirBlueprint.Targets.UnifiedFragment.Static.checkValue, FirBlueprint.Targets.UnifiedFragment.Static.checkBody, FirBlueprint.Targets.UnifiedFragment.Static.check") (autoDeps := false)
+Scan all code declarations, including join bodies and case arms.
+The scan permits returns, jumps, cases, join declarations, lets,
+decrements and unreachable code. It rejects unbox and named calls
+to Array push or retained read. Compiler admission is a separate check.
+:::
+
+:::theorem "unified-static-guards" (parent := "execution") (uses := "unified-static-scan, unified-run-guards, unified-program-meter, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Static.guards, FirBlueprint.Targets.UnifiedFragment.Static.measured_iff") (autoDeps := false)
+A passing program satisfies all four guards for every entry,
+argument array and initial runtime. For an admitted, saturated
+positive-arity invocation, any raw return is a measured return at
+the same fuel for some charge.
+:::
+:::proof "unified-static-guards" (uses := "unified-guards-exact")
+Maintain the check on the current code, the join environment and
+the code and joins saved by bind frames. Entering a declaration uses
+the program check. A returned value restores only checked continuations.
+No checked control can violate a guard.
+:::
+
+:::definition "unified-raw-export" (parent := "contracts") (uses := "unified-program, unified-measured-return, unified-invocation-safety, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Static.RawExport") (autoDeps := false)
+Fix one compiled export. Each saturated source return determines
+a full runtime, a sharp fuel threshold and a least allocation
+reserve. Any related store with that reserve and represented
+arguments realizes the same return relation.
+:::
+
+:::theorem "unified-static-export" (parent := "execution") (uses := "unified-static-scan, unified-raw-export, unified-program") (lean := "FirBlueprint.Targets.UnifiedFragment.Static.rawExport") (autoDeps := false)
+For a checked positive-arity entry with the specified ABI, a passing
+scan suffices for preservation from a raw return.
+:::
+:::proof "unified-static-export" (uses := "unified-static-guards, unified-guard-recovery, unified-measured-transfer, unified-measured-reserve, source-run-fuel-threshold, unified-named-execution")
+Arity gives a parameter binding. Recover the charged derivation
+using the static guards. Count the actual path to the terminal
+inspection and transfer its threshold to the meter. Instantiate
+the named export theorem at the recovered cost.
+:::
+
+:::theorem "captured-static-admission" (parent := "execution") (uses := "unified-static-scan, unified-program") (lean := "FirBlueprint.Targets.UnifiedFragment.Static.captures, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedAffineNat_unifiedProgram, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedRecursiveLength_unifiedProgram, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedListSum_unifiedProgram") (autoDeps := false)
+The affine, recursive length and list sum captures satisfy both
+unified admission and the static scan.
+:::
+
+:::theorem "captured-raw-returns" (parent := "execution") (uses := "unified-raw-export") (lean := "FirBlueprint.Targets.UnifiedFragment.Static.capturedReturns") (autoDeps := false)
+For each of those three captures every saturated raw return
+determines the cost and gives the export guarantee. This result
+does not require a natural-number or list-encoding premise.
+The input-specific theorems below identify the numerical answer
+and prove termination on their respective domains.
+:::
+:::proof "captured-raw-returns" (uses := "unified-static-export, captured-static-admission")
+Instantiate the static export theorem with the corresponding
+captured declaration, arity and ABI.
 :::
 
 ## Fuel and allocation for the Lean captures
