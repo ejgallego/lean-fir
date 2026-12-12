@@ -261,7 +261,10 @@ returns every input word unchanged and releases its Option and box.
 Larger inputs still have
 a {bpref "unified-factorial-fuel"}[source run] at the stated fuel. The
 {bpref "captured-metered-exports"}[captured recursive exports] have the
-same linear fuel threshold. Length needs no fresh space, while sum can
+same linear fuel threshold. The {bpref "captured-length-return"}[length
+export] needs no fresh space for any represented input on which the
+source returns. Its {bpref "captured-spine-reader"}[input test] ignores
+head values. Sum can
 allocate as the partial sums grow. The
 {bpref "resident-list-contiguous-agreement"}[contiguous layout] connects a
 mathematical list to both the source heap and decoded export.

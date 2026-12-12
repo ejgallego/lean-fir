@@ -6,7 +6,7 @@ import FirBlueprint.Targets.ArithFragmentPreservation
 import FirBlueprint.Targets.ArrayFragmentPreservation
 import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
-import FirBlueprint.Targets.CapturedRawReturns
+import FirBlueprint.Targets.CapturedLengthSpine
 import FirBlueprint.Targets.UnifiedCapacity
 import FirBlueprint.Targets.UnifiedProductTrace
 import FirBlueprint.Targets.UnifiedGuardedPreservation
@@ -928,6 +928,73 @@ space for the charges computed from the inputs.
 Apply export preservation to the metered result at the least completing
 fuel. Decoding the natural depends only on the returned value and observed
 heap. The heap bound removes the allocation charge for length.
+:::
+
+## Exact input domain of recursive length
+
+:::definition "captured-length-spine" (parent := "contracts") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.LengthSpine, FirBlueprint.Targets.CapturedRealAlgorithms.spineBytes, FirBlueprint.Targets.CapturedRealAlgorithms.LengthSpine.scan, FirBlueprint.Targets.CapturedRealAlgorithms.LengthSpine.read?") (autoDeps := false)
+Length inspects the tag at the current value. Zero ends the
+traversal. One requires a successful projection of field 1 and
+continues on that value. No head field is read. The executable
+test allows one more tag inspection than there are heap cells.
+The byte recurrence counts the literal and addition at each return.
+:::
+
+:::theorem "captured-spine-reader" (parent := "execution") (uses := "captured-length-spine, captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.EncodedNatList.toSpine, FirBlueprint.Targets.CapturedRealAlgorithms.LengthSpine.unique, FirBlueprint.Targets.CapturedRealAlgorithms.LengthSpine.le_heap, FirBlueprint.Targets.CapturedRealAlgorithms.LengthSpine.scan_iff, FirBlueprint.Targets.CapturedRealAlgorithms.LengthSpine.read_iff") (autoDeps := false)
+Every encoded natural list determines such a chain. A finite chain
+has a unique length bounded by the heap size. The executable test
+recognizes exactly these chains, including ones whose head fields
+are outside the natural-number domain.
+:::
+:::proof "captured-spine-reader"
+Field projection determines the next value. A repeated location
+would give that value two different remaining lengths. Thus the
+heap bound suffices, and induction on the inspection limit proves
+the test correct.
+:::
+
+:::theorem "captured-spine-cost" (parent := "execution") (uses := "captured-length-spine, captured-natural-costs, concrete-runtime-relation") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.lengthBytes_eq, FirBlueprint.Targets.CapturedRealAlgorithms.spineBytes_zero_iff, FirBlueprint.Targets.CapturedRealAlgorithms.LengthSpine.free") (autoDeps := false)
+The count alone determines the length charge. It is zero exactly
+within the immediate range. Every chain in a related heap whose
+cursor is within Wasm32 fits this range.
+:::
+:::proof "captured-spine-cost" (uses := "captured-spine-reader, natural-result-zero")
+Each recursive step adds one. Every semantic cell accounts for at
+least 32 bytes below the cursor, so the heap bound puts the final
+count in range.
+:::
+
+:::theorem "captured-spine-source" (parent := "execution") (uses := "captured-length-spine, source-fuel-runner, unified-measured-return") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.LengthSpine.of_return, FirBlueprint.Targets.CapturedRealAlgorithms.LengthSpine.returns_iff, FirBlueprint.Targets.UnifiedFragment.Captures.spineMeasured") (autoDeps := false)
+Any returned observation of recursive length requires a finite
+chain. If the allocation cursor exceeds every occupied location,
+the named call returns exactly when the test yields some $`n` and
+fuel is at least $`11n+5`. The meter reports the specified charge
+and the returned value represents $`n`.
+:::
+:::proof "captured-spine-source" (uses := "captured-spine-reader, captured-counted-rc, unified-static-guards, captured-static-admission, unified-measured-transfer")
+Invert the case split under arbitrary saved caller frames. On a
+nonempty cell, the tail projection and recursive invocation must
+succeed with less fuel. In the other direction, build the counted
+execution along that same chain. The scan discharges the guards,
+so every raw return is subject to the metered threshold.
+:::
+
+:::definition "captured-result-reader" (parent := "contracts") (uses := "natural-operand-decoder") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.decodeResult?") (autoDeps := false)
+Read a singleton i32 result as a natural in the final store.
+All other result shapes fail the test.
+:::
+
+:::theorem "captured-length-return" (parent := "execution") (uses := "captured-length-spine, captured-result-reader, concrete-runtime-relation, concrete-export-termination, return-post, unified-measured-return") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.decodedResult, FirBlueprint.Targets.CapturedRealAlgorithms.lengthFromReturn") (autoDeps := false)
+On any represented input where recursive length returns, one fixed
+export realizes the observation without any extra allocation space.
+The result reader on the actual Wasm values gives the same count
+as the source chain test.
+:::
+:::proof "captured-length-return" (uses := "captured-raw-returns, captured-spine-source, captured-spine-cost, natural-operand-decoding")
+Compare the metered return from the general compiled theorem with
+the one from the chain. Determinism identifies the returned natural
+and the zero charge. The physical result relation supplies the i32
+word for the checked decoder.
 :::
 
 # Replacing Nat imports with defined functions

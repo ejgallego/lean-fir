@@ -107,12 +107,17 @@ concrete cost of each intermediate natural, including every suffix sum in
 the recursive sum program.
 :::
 
-:::theorem "captured-zero-charge" (parent := "execution") (uses := "captured-natural-costs, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.naturalBytes_zero_iff, FirBlueprint.Targets.CapturedRealAlgorithms.affineBytes_zero_iff, FirBlueprint.Targets.CapturedRealAlgorithms.lengthBytes_zero_iff, FirBlueprint.Targets.CapturedRealAlgorithms.sumBytes_zero_iff") (autoDeps := false)
+:::theorem "natural-result-zero" (parent := "execution") (uses := "abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.naturalBytes_zero_iff") (autoDeps := false)
+A natural costs zero bytes precisely when it fits the Wasm32
+immediate payload. Promoted tags and heap naturals require a header.
+:::
+
+:::theorem "captured-zero-charge" (parent := "execution") (uses := "captured-natural-costs, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.affineBytes_zero_iff, FirBlueprint.Targets.CapturedRealAlgorithms.lengthBytes_zero_iff, FirBlueprint.Targets.CapturedRealAlgorithms.sumBytes_zero_iff") (autoDeps := false)
 For each of the three programs, the total charge is zero exactly when
 the mathematical result fits the Wasm32 immediate payload, at most
 $`2^{31}-1`.
 :::
-:::proof "captured-zero-charge"
+:::proof "captured-zero-charge" (uses := "natural-result-zero, captured-spine-cost")
 A promoted tag or a heap natural needs at least a header. All intermediate
 arithmetic results are bounded by the final one. For the list programs,
 induct on the list and compare the tail's result with the whole result.
@@ -123,7 +128,7 @@ An encoded list has at most as many elements as the source heap has
 entries. With a related heap whose cursor is within the Wasm32 address
 space, the captured length computation always has zero charge.
 :::
-:::proof "captured-length-zero" (uses := "captured-zero-charge")
+:::proof "captured-length-zero" (uses := "captured-spine-reader, captured-spine-cost")
 Two encodings from the same reference have the same length because a
 projection has a unique result. A repeated location would therefore have
 to represent both a list and a strictly shorter suffix. The distinct
