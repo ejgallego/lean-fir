@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.UnifiedScalarFlowRebox
+import FirBlueprint.Targets.UnifiedScalarFlowLimits
 
 /-! Compare the source interpreter and the actual generated scalar exports
 at both sides of the physical immediate limit and on the saturated box. -/
@@ -33,3 +33,45 @@ run_cmd do
       then 0 else 80
     unless last.host.runtime.heap.heapCursor == heapBase + extra do
       throwError "unexpected physical allocation for {repr x}"
+
+open FirBlueprint.Targets.UnifiedFragment.ScalarFlow
+
+run_cmd do
+  let full := UInt32.size - 2
+  for x in ([.uint8 255, .uint32 2147483647, .uint32 2147483648, .uint32 4294967295,
+      .uint64 0, .uint64 (2^64 - 1)] : List BoxedScalar) do
+    for rounds in ([[], [[]], [[full], [full]], [[2, 0, 7], [], [4], [3, 5]],
+        [[full, 1], []], [[], [full - 1, 1, 1], [4]], [[UInt32.size + 3]]] :
+        List (List (List Nat))) do
+      let p := Family.program x.kind rounds
+      let fuel := Family.steps rounds + 3
+      let .done obs := runProgram fuel validationExternals p Family.entry #[x.semanticValue] {}
+        | throwError "expected source return on {repr x} with rounds {rounds}"
+      unless obs.outcome == .returned x.semanticValue &&
+          obs.heap == (Family.after x {} rounds).heap do
+        throwError "wrong source observation on {repr x} with rounds {rounds}"
+      let .outOfFuel _ := runProgram (fuel - 1) validationExternals p Family.entry #[x.semanticValue] {}
+        | throwError "source returned too early"
+      let .ok c := checkUnifiedCompilation p
+        | throwError "failed to compile the generated rounds"
+      let some idx := c.target.wasmModule.findExport Family.entry.toString
+        | throwError "missing family export"
+      let args := [physicalOfLane x.lane]
+      let st := initialStore c.symbolic c.target.wasmModule unifiedProvider
+      let execution := Wasm.run 1 c.target.wasmModule idx st args c.hosts.env
+      let measure := measuredProgram fuel p Family.entry #[x.semanticValue] {}
+      let bounded := rounds.all fun ns => 1 + ns.sum < UInt32.size
+      if x.kind == .uint64 && !bounded then
+        let .Trap last _ := execution
+          | throwError "expected a real reference count trap on {rounds}"
+        unless last.host.failure?.isSome && measure.isNone do
+          throwError "missing failure at the count limit"
+      else
+        let .Success vs last := execution
+          | throwError "unexpected Wasm failure on {repr x} with rounds {rounds}"
+        let some (.done _, charge) := measure
+          | throwError "missing successful measurement"
+        let cost := rounds.length * UnboxFrame.Entry.bytes x
+        unless vs == args && charge == cost && last.host.failure?.isNone &&
+            last.host.runtime.heap.heapCursor == heapBase + cost do
+          throwError "incorrect result or allocation charge on {repr x} with rounds {rounds}"
