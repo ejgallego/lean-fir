@@ -12,6 +12,7 @@ open FirBlueprint.Targets.ArrayFragment
 open FirBlueprint.Contracts.UnifiedFragment
 open private validationExternals from Fir.Validation.LCNF
 open private emptyDecl pushDecl sizeDecl arrayDecl param arrayOperation arrayRequest
+  erasedWord
   from FirBlueprint.Targets.ArrayFragmentPreservation
 open private emptyStore from FirBlueprint.Targets.CoreFragmentPreservation
 
@@ -19,9 +20,28 @@ namespace FirBlueprint.Targets.UnifiedFragment.Capacity
 
 private def emptyOperation := arrayOperation ``Array.emptyWithCapacity emptyDecl
 private def pushOperation := arrayOperation ``Array.push pushDecl
+private def sizeOperation := arrayOperation ``Array.size sizeDecl
 
 private def zeroPayloadWord : Word32 :=
   Word32.encodeImmediate (0 : UInt64).toNat (by decide)
+private def onePayloadWord : Word32 := Word32.encodeImmediate 1 (by decide)
+
+private theorem Word32.eq_of_value_eq {left right : Word32}
+    (same : left.value = right.value) : left = right := by
+  cases left with
+  | mk leftValue leftBound =>
+    cases right with
+    | mk rightValue rightBound =>
+      simp_all
+
+private theorem encodeImmediateOfNat (capacity : Nat)
+    (fits : capacity ≤ maxImmediatePayload)
+    (small : (UInt64.ofNat capacity).toNat ≤ maxImmediatePayload)
+    (payloadToNat : (UInt64.ofNat capacity).toNat = capacity) :
+    Word32.encodeImmediate (UInt64.ofNat capacity).toNat small =
+      Word32.encodeImmediate capacity fits := by
+  apply Word32.eq_of_value_eq
+  simp [Word32.encodeImmediate, payloadToNat]
 
 private def emptySourceRequest : ExternalRequest :=
   { name := emptyOperation.name
@@ -92,6 +112,22 @@ private def pushConcreteRequest (receiver : Word32) : ConcreteExternalRequest :=
     resultKind := .tobject
     args := #[.word32 Word32.zero, .word32 receiver, .word32 zeroPayloadWord] }
 
+private def capacityPushConcreteRequest (receiver value : Word32) : ConcreteExternalRequest :=
+  { name := ``Array.push
+    paramTypes := pushOperation.paramTypes
+    resultType := pushOperation.resultType
+    paramKinds := #[.erased, .tobject, .tobject]
+    resultKind := .tobject
+    args := #[.word32 Word32.zero, .word32 receiver, .word32 value] }
+
+private def sizeConcreteRequest (receiver : Word32) : ConcreteExternalRequest :=
+  { name := ``Array.size
+    paramTypes := sizeOperation.paramTypes
+    resultType := sizeOperation.resultType
+    paramKinds := #[.erased, .tobject]
+    resultKind := .tobject
+    args := #[.word32 Word32.zero, .word32 receiver] }
+
 private theorem emptyKinds :
     emptyOperation.signature.params = #[.erased, .tobject] := by
   have typed : FirBlueprint.Contracts.ArrayFragment.CanonicalArrayDecl emptyDecl := by decide
@@ -107,6 +143,14 @@ private theorem pushKinds :
   change (arrayImport pushDecl).signature.params = _
   apply Array.toList_inj.mp
   simpa [pushDecl, arrayDecl, param, FirBlueprint.Contracts.ArrayFragment.arrayArity?] using shape
+
+private theorem sizeKinds :
+    sizeOperation.signature.params = #[.erased, .tobject] := by
+  have typed : FirBlueprint.Contracts.ArrayFragment.CanonicalArrayDecl sizeDecl := by decide
+  have shape := arrayImportLaneShape (decl := sizeDecl) typed
+  change (arrayImport sizeDecl).signature.params = _
+  apply Array.toList_inj.mp
+  simpa [sizeDecl, arrayDecl, param, FirBlueprint.Contracts.ArrayFragment.arrayArity?] using shape
 
 private theorem initialRelated :
     ConcreteRuntimeRel initial.host.runtime (initialWitness #[] #[]) ({} : RuntimeState) :=
@@ -223,6 +267,392 @@ private theorem zeroArrayArguments :
       [Value.erased, Value.object (.tagged 0)] := by
   have fits : (0 : UInt64).toNat ≤ maxImmediatePayload := by decide
   exact .erased (.cons (.tobject (.tagged (.immediate 0 fits))) .nil)
+
+private theorem capacityArrayArguments (capacity : Nat)
+    (fits : capacity ≤ maxImmediatePayload) :
+    ArrayArguments (initialWitness #[] #[]) true
+      [LaneValue.word32 Word32.zero,
+        LaneValue.word32 (Word32.encodeImmediate capacity fits)]
+      [Value.erased, Value.object (.tagged (UInt64.ofNat capacity))] := by
+  have payloadToNat : (UInt64.ofNat capacity).toNat = capacity := by
+    apply UInt64.toNat_ofNat_of_lt'
+    norm_num [maxImmediatePayload, UInt64.size] at fits ⊢
+    omega
+  have payloadFits : (UInt64.ofNat capacity).toNat ≤ maxImmediatePayload := by
+    simpa [payloadToNat] using fits
+  have encoded :
+      Word32.encodeImmediate (UInt64.ofNat capacity).toNat payloadFits =
+        Word32.encodeImmediate capacity fits := by
+    simp [Word32.encodeImmediate, payloadToNat]
+  rw [← encoded]
+  exact .erased (.cons (.tobject (.tagged (.immediate (UInt64.ofNat capacity) payloadFits))) .nil)
+
+private theorem positiveEmptyProviderReturns (capacity : Nat)
+    (fits : capacity ≤ maxImmediatePayload)
+    (budgeted : capacity ≤ 536870780) :
+    ∃ (response : ConcreteExternalResponse) (witness : RefinementWitness)
+      (receiver : Word32),
+      unifiedProvider.call
+        (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) initial.host.runtime =
+          .ok response ∧
+      response.value = .word32 receiver ∧
+      ConcreteExternalResponseRel (initialWitness #[] #[]) witness
+        (emptyOperation.request
+          #[.erased, .object (.tagged (UInt64.ofNat capacity))]) {} .tobject response
+        (semanticEmptyArrayResponse {} capacity) ∧
+      response.heap.AddressSpaceBudget 0 := by
+  have allocationBudget :
+      initial.host.runtime.heap.AddressSpaceBudget
+        (residentArrayAllocationBytes capacity) := by
+    exact (budget_iff capacity).mpr budgeted
+  have payloadToNat : (UInt64.ofNat capacity).toNat = capacity := by
+    apply UInt64.toNat_ofNat_of_lt'
+    norm_num [maxImmediatePayload, UInt64.size] at fits ⊢
+    omega
+  obtain ⟨response, witness, receiver, sourceCall, concreteCall,
+      responseRelated, responseValue, residualBudget⟩ :=
+    ArrayExternalBudget.refines
+      (step := .empty (.tagged (UInt64.ofNat capacity)))
+      (related := initialRelated)
+      (arguments := capacityArrayArguments capacity fits)
+      (types := emptyOperation.paramTypes) (type := emptyOperation.resultType)
+      (kinds := #[.erased, .tobject])
+      (natKinds := by intro name; contradiction)
+      (budget := allocationBudget) (fits := by rw [payloadToNat])
+  have installedCall : unifiedProvider.call
+      (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) initial.host.runtime =
+        .ok response := by
+    simpa [unifiedProvider, NatOperation.ofName, capacityEmptyRequest, arrayRequest,
+      emptyOperation, arrayOperation, emptyDecl] using concreteCall
+  have responseRelated' : ConcreteExternalResponseRel (initialWitness #[] #[]) witness
+      (emptyOperation.request #[.erased, .object (.tagged (UInt64.ofNat capacity))])
+      {} .tobject response (semanticEmptyArrayResponse {} capacity) := by
+    simpa [payloadToNat, FirTalos.ExternalOperation.request,
+      emptyOperation, arrayOperation, emptyDecl, param, arrayDecl]
+      using responseRelated
+  have remainingBudget : response.heap.AddressSpaceBudget 0 := by
+    rw [payloadToNat] at residualBudget
+    simpa using residualBudget
+  exact ⟨response, witness, receiver, installedCall, responseValue,
+    responseRelated', remainingBudget⟩
+
+private theorem positiveEmptyPushProviderReturns (capacity : Nat)
+    (fits : capacity ≤ maxImmediatePayload)
+    (budgeted : capacity ≤ 536870780) (positive : 0 < capacity) :
+    ∃ (emptyResponse pushResponse sizeResponse : ConcreteExternalResponse)
+      (emptyWitness pushWitness sizeWitness : RefinementWitness)
+      (receiver pushed length : Word32),
+      unifiedProvider.call
+        (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) initial.host.runtime =
+          .ok emptyResponse ∧
+      emptyResponse.value = .word32 receiver ∧
+      unifiedProvider.call (capacityPushConcreteRequest receiver
+        (Word32.encodeImmediate capacity fits))
+        (initial.host.runtime.applyExternalResponse
+          (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) emptyResponse) =
+            .ok pushResponse ∧
+      pushResponse.value = .word32 pushed ∧
+      unifiedProvider.call (sizeConcreteRequest pushed)
+        ((initial.host.runtime.applyExternalResponse
+          (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) emptyResponse).applyExternalResponse
+            (capacityPushConcreteRequest receiver (Word32.encodeImmediate capacity fits)) pushResponse) =
+          .ok sizeResponse ∧
+      sizeResponse.value = .word32 length ∧
+      length = onePayloadWord ∧
+      ConcreteRuntimeRel
+        (initial.host.runtime.applyExternalResponse
+          (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) emptyResponse)
+        emptyWitness
+        (semanticExternalRuntimeAfter
+          (emptyOperation.request #[.erased, .object (.tagged (UInt64.ofNat capacity))])
+          {} (semanticEmptyArrayResponse {} capacity)) ∧
+      ConcreteExternalResponseRel emptyWitness pushWitness
+        (pushOperation.request #[.erased, .object (.heap 0),
+          .object (.tagged (UInt64.ofNat capacity))])
+        (semanticExternalRuntimeAfter
+          (emptyOperation.request #[.erased, .object (.tagged (UInt64.ofNat capacity))])
+          {} (semanticEmptyArrayResponse {} capacity)) .tobject pushResponse
+        (arrayExternalResponse
+          { semanticExternalRuntimeAfter
+              (emptyOperation.request #[.erased, .object (.tagged (UInt64.ofNat capacity))])
+              {} (semanticEmptyArrayResponse {} capacity) with
+            heap := [(0, semanticArrayCell #[.object (.tagged (UInt64.ofNat capacity))] capacity)] }
+          (.object (.heap 0))) ∧
+      ConcreteExternalResponseRel pushWitness sizeWitness
+        (sizeOperation.request #[.erased, .object (.heap 0)])
+        (semanticExternalRuntimeAfter
+          (pushOperation.request #[.erased, .object (.heap 0),
+            .object (.tagged (UInt64.ofNat capacity))])
+          (semanticExternalRuntimeAfter
+            (emptyOperation.request #[.erased, .object (.tagged (UInt64.ofNat capacity))])
+            {} (semanticEmptyArrayResponse {} capacity))
+          (arrayExternalResponse
+            { semanticExternalRuntimeAfter
+                (emptyOperation.request #[.erased, .object (.tagged (UInt64.ofNat capacity))])
+                {} (semanticEmptyArrayResponse {} capacity) with
+              heap := [(0, semanticArrayCell #[.object (.tagged (UInt64.ofNat capacity))] capacity)] }
+            (.object (.heap 0)))) .tobject sizeResponse
+        (semanticNaturalExternalResponse
+          (semanticExternalRuntimeAfter
+            (pushOperation.request #[.erased, .object (.heap 0),
+              .object (.tagged (UInt64.ofNat capacity))])
+            (semanticExternalRuntimeAfter
+              (emptyOperation.request #[.erased, .object (.tagged (UInt64.ofNat capacity))])
+              {} (semanticEmptyArrayResponse {} capacity))
+            (arrayExternalResponse
+              { semanticExternalRuntimeAfter
+                  (emptyOperation.request #[.erased, .object (.tagged (UInt64.ofNat capacity))])
+                  {} (semanticEmptyArrayResponse {} capacity) with
+                heap := [(0, semanticArrayCell #[.object (.tagged (UInt64.ofNat capacity))] capacity)] }
+              (.object (.heap 0)))) 1) ∧
+      sizeResponse.heap.AddressSpaceBudget 0 := by
+  obtain ⟨emptyResponse, emptyWitness, receiver, emptyCall, emptyValue,
+      emptyResponseRel, emptyBudget⟩ :=
+    positiveEmptyProviderReturns capacity fits budgeted
+  let item : Value := .object (.tagged (UInt64.ofNat capacity))
+  let sourceEmptyRequest := emptyOperation.request #[.erased, item]
+  let sourceEmptyRuntime := semanticExternalRuntimeAfter sourceEmptyRequest {}
+    (semanticEmptyArrayResponse {} capacity)
+  let sourcePushRequest := pushOperation.request #[.erased, .object (.heap 0), item]
+  let sourceAfterPush : RuntimeState := { sourceEmptyRuntime with
+    heap := [(0, semanticArrayCell #[item] capacity)] }
+  let sourcePushResponse := arrayExternalResponse sourceAfterPush (.object (.heap 0))
+  let sourceAfterPushCall := semanticExternalRuntimeAfter sourcePushRequest
+    sourceEmptyRuntime sourcePushResponse
+  have payloadToNat : (UInt64.ofNat capacity).toNat = capacity := by
+    apply UInt64.toNat_ofNat_of_lt'
+    norm_num [maxImmediatePayload, UInt64.size] at fits ⊢
+    omega
+  have small : (UInt64.ofNat capacity).toNat ≤ maxImmediatePayload := by
+    simpa [payloadToNat] using fits
+  have encodedEq := encodeImmediateOfNat capacity fits small payloadToNat
+  have emptyRequestRelated : ConcreteExternalRequestRel (initialWitness #[] #[])
+      (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) sourceEmptyRequest := by
+    refine ⟨rfl, rfl, rfl, ?_, ?_, ?_, ?_⟩
+    · simp [capacityEmptyRequest, emptyOperation, arrayOperation,
+        emptyDecl, param, arrayDecl]
+    · simp [capacityEmptyRequest, sourceEmptyRequest,
+        FirTalos.ExternalOperation.request, emptyOperation]
+    · simp [capacityEmptyRequest, sourceEmptyRequest,
+        FirTalos.ExternalOperation.request, emptyOperation]
+    · intro i kind lane value hk hl hv
+      have bound : i < 2 := by
+        have := (Array.getElem?_eq_some_iff.mp hk).1
+        simpa [capacityEmptyRequest] using this
+      interval_cases i
+      · simp [capacityEmptyRequest, sourceEmptyRequest, item,
+          FirTalos.ExternalOperation.request, emptyOperation] at hk hl hv
+        subst kind
+        subst lane
+        subst value
+        exact .erased
+      · simp [capacityEmptyRequest, sourceEmptyRequest, item,
+          FirTalos.ExternalOperation.request, emptyOperation] at hk hl hv
+        subst kind
+        subst lane
+        subst value
+        rw [← encodedEq]
+        exact .tobject (.tagged (.immediate (UInt64.ofNat capacity) small))
+  have afterEmptyRelated := initialRelated.applyExternalResponse emptyRequestRelated
+    emptyResponseRel
+  have emptyArray : LiveArray sourceEmptyRuntime 0 (semanticArrayCell #[] capacity) #[] capacity := by
+    refine ⟨?_, rfl, rfl, ?_⟩
+    · simp [sourceEmptyRuntime, sourceEmptyRequest, item,
+        semanticExternalRuntimeAfter, semanticEmptyArrayResponse, arrayExternalResponse,
+        semanticArrayResult, semanticArrayCell, findCell?]
+    · simp
+  have receiverRelated : ValueRel emptyWitness .tobject (.word32 receiver)
+      (.object (.heap 0)) := by
+    simpa [capacityEmptyRequest, emptyValue, semanticEmptyArrayResponse, arrayExternalResponse,
+      semanticArrayResult] using afterEmptyRelated.2
+  have payloadFits : (UInt64.ofNat capacity).toNat ≤ maxImmediatePayload := by
+    exact small
+  have payloadWordRel : ValueRel emptyWitness .tobject
+      (.word32 (Word32.encodeImmediate capacity fits)) item := by
+    rw [← encodedEq]
+    exact .tobject (.tagged (.immediate (UInt64.ofNat capacity) payloadFits))
+  have pushArgs : ArrayArguments emptyWitness true
+      [.word32 Word32.zero, .word32 receiver,
+        .word32 (Word32.encodeImmediate capacity fits)]
+      [.erased, .object (.heap 0), item] :=
+    .erased (.cons receiverRelated (.cons payloadWordRel .nil))
+  have pushRequestRelated : ConcreteExternalRequestRel emptyWitness
+      (capacityPushConcreteRequest receiver (Word32.encodeImmediate capacity fits))
+      sourcePushRequest := by
+    refine ⟨rfl, rfl, rfl, ?_, ?_, ?_, ?_⟩
+    · simp [capacityPushConcreteRequest, pushOperation, arrayOperation,
+        pushDecl, param, arrayDecl]
+    · simp [capacityPushConcreteRequest, sourcePushRequest,
+        FirTalos.ExternalOperation.request, pushOperation]
+    · simp [capacityPushConcreteRequest, sourcePushRequest,
+        FirTalos.ExternalOperation.request, pushOperation]
+    · intro i kind lane value hk hl hv
+      have bound : i < 3 := by
+        have := (Array.getElem?_eq_some_iff.mp hk).1
+        simpa [capacityPushConcreteRequest] using this
+      interval_cases i
+      · simp [capacityPushConcreteRequest, sourcePushRequest, item,
+          FirTalos.ExternalOperation.request, pushOperation] at hk hl hv
+        subst kind
+        subst lane
+        subst value
+        exact .erased
+      · simp [capacityPushConcreteRequest, sourcePushRequest, item,
+          FirTalos.ExternalOperation.request, pushOperation] at hk hl hv
+        subst kind
+        subst lane
+        subst value
+        exact receiverRelated
+      · simp [capacityPushConcreteRequest, sourcePushRequest, item,
+          FirTalos.ExternalOperation.request, pushOperation] at hk hl hv
+        subst kind
+        subst lane
+        subst value
+        rw [← encodedEq]
+        exact .tobject (.tagged (.immediate (UInt64.ofNat capacity) payloadFits))
+  have changed : setCell sourceEmptyRuntime 0
+      { semanticArrayCell #[] capacity with object := .array #[item] capacity } =
+        .ok sourceAfterPush := by
+    simp [sourceAfterPush, sourceEmptyRuntime, sourceEmptyRequest, item, setCell,
+      replaceCell, semanticExternalRuntimeAfter, semanticEmptyArrayResponse,
+      arrayExternalResponse, semanticArrayResult, semanticArrayCell]
+  have pushStep : ArrayExternalBudget sourceEmptyRuntime ``Array.push
+      #[.erased, .object (.heap 0), item] sourcePushResponse 0 := by
+    exact .push emptyArray rfl rfl (by simpa using positive) changed
+  obtain ⟨pushResponse, pushWitness, pushed, _, concretePushCall,
+      pushResponseRel, pushValue, pushBudget⟩ :=
+    ArrayExternalBudget.refines pushStep afterEmptyRelated.1
+      pushArgs pushOperation.paramTypes pushOperation.resultType #[.erased, .tobject, .tobject]
+      (by intro name; contradiction) emptyBudget (by omega)
+  have installedPushCall : unifiedProvider.call
+      (capacityPushConcreteRequest receiver (Word32.encodeImmediate capacity fits))
+      (initial.host.runtime.applyExternalResponse
+        (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) emptyResponse) =
+        .ok pushResponse := by
+    simpa [unifiedProvider, NatOperation.ofName, capacityPushConcreteRequest,
+      pushOperation, arrayOperation, pushDecl, param, arrayDecl, arrayRequest] using concretePushCall
+  have pushResponseRel' : ConcreteExternalResponseRel emptyWitness pushWitness
+      sourcePushRequest sourceEmptyRuntime .tobject pushResponse sourcePushResponse := by
+    simpa [sourcePushRequest, sourceEmptyRuntime, item, pushOperation, arrayOperation,
+      FirTalos.ExternalOperation.request, pushDecl, param, arrayDecl] using pushResponseRel
+  have afterPushRelated := afterEmptyRelated.1.applyExternalResponse pushRequestRelated
+    pushResponseRel'
+  have pushedRelated : ValueRel pushWitness .tobject (.word32 pushed)
+      (.object (.heap 0)) := by
+    simpa [pushValue, capacityPushConcreteRequest, sourcePushResponse,
+      arrayExternalResponse] using afterPushRelated.2
+  have sizeArray : LiveArray sourceAfterPushCall 0
+      (semanticArrayCell #[item] capacity) #[item] capacity := by
+    refine ⟨?_, rfl, rfl, ?_⟩
+    · simp [sourceAfterPushCall, sourceAfterPush, sourcePushRequest, sourceEmptyRuntime,
+        sourcePushResponse, sourceEmptyRequest, item, semanticExternalRuntimeAfter,
+        semanticEmptyArrayResponse, arrayExternalResponse, semanticArrayResult,
+        semanticArrayCell, findCell?]
+    · simpa only [Array.size_singleton] using (Nat.succ_le_iff.mpr positive)
+  have sizeRequestRelated : ConcreteExternalRequestRel pushWitness (sizeConcreteRequest pushed)
+      (sizeOperation.request #[.erased, .object (.heap 0)]) := by
+    refine ⟨rfl, rfl, rfl, ?_, ?_, ?_, ?_⟩
+    · simp [sizeConcreteRequest, sizeOperation, arrayOperation, sizeDecl, param, arrayDecl]
+    · simp [sizeConcreteRequest, sizeOperation, arrayOperation, sizeDecl, param, arrayDecl,
+        sizeOperation, FirTalos.ExternalOperation.request]
+    · simp [sizeConcreteRequest, sizeOperation, arrayOperation, sizeDecl, param, arrayDecl,
+        FirTalos.ExternalOperation.request]
+    · intro i kind lane value hk hl hv
+      have bound : i < 2 := by
+        have := (Array.getElem?_eq_some_iff.mp hk).1
+        simpa [sizeConcreteRequest] using this
+      interval_cases i
+      · simp [sizeConcreteRequest, FirTalos.ExternalOperation.request] at hk hl hv
+        subst kind
+        subst lane
+        subst value
+        exact .erased
+      · simp [sizeConcreteRequest, FirTalos.ExternalOperation.request] at hk hl hv
+        subst kind
+        subst lane
+        subst value
+        exact pushedRelated
+  let sourceSizeRequest := sizeOperation.request #[.erased, .object (.heap 0)]
+  let sourceSizeResponse := semanticNaturalExternalResponse sourceAfterPushCall 1
+  have sizeStep : ArrayExternalBudget sourceAfterPushCall ``Array.size
+      #[.erased, .object (.heap 0)] sourceSizeResponse (naturalAllocationBytes 1) := by
+    simpa [sourceSizeResponse, Array.size_singleton] using
+      (ArrayExternalBudget.size sizeArray)
+  have zeroSizeCost : naturalAllocationBytes 1 = 0 := by
+    simp [naturalAllocationBytes, maxImmediatePayload, maxTaggedPayload]
+  have sizeBudget :
+      (ConcreteRuntimeState.applyExternalResponse
+        (capacityPushConcreteRequest receiver (Word32.encodeImmediate capacity fits))
+        (initial.host.runtime.applyExternalResponse
+          (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) emptyResponse)
+        pushResponse).heap.AddressSpaceBudget 0 := by
+    change pushResponse.heap.AddressSpaceBudget 0
+    simpa using pushBudget
+  obtain ⟨sizeResponse, sizeWitness, length, _, concreteSizeCall,
+      sizeResponseRel, sizeValue, sizeResidual⟩ :=
+    ArrayExternalBudget.refines sizeStep afterPushRelated.1
+      (.erased (.cons pushedRelated .nil)) sizeOperation.paramTypes sizeOperation.resultType
+      #[.erased, .tobject] (by intro name; contradiction) sizeBudget
+      (by rw [zeroSizeCost])
+  have installedSizeCall : unifiedProvider.call (sizeConcreteRequest pushed)
+      ((initial.host.runtime.applyExternalResponse
+        (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) emptyResponse).applyExternalResponse
+        (capacityPushConcreteRequest receiver (Word32.encodeImmediate capacity fits)) pushResponse) =
+        .ok sizeResponse := by
+    simpa [unifiedProvider, NatOperation.ofName, sizeConcreteRequest, sizeOperation,
+      erasedWord, Word32.ofUInt32, Word32.zero,
+      arrayOperation, sizeDecl, param, arrayDecl, arrayRequest] using concreteSizeCall
+  have sizeResponseRel' : ConcreteExternalResponseRel pushWitness sizeWitness
+      (sizeOperation.request #[.erased, .object (.heap 0)]) sourceAfterPushCall .tobject
+      sizeResponse sourceSizeResponse := by
+    simpa [sourceAfterPushCall, sourceSizeRequest, sourceSizeResponse, sourcePushRequest,
+      sourceEmptyRuntime, sourcePushResponse, sourceAfterPush, sourceEmptyRequest, item,
+      sizeOperation, pushOperation, emptyOperation, arrayOperation,
+      FirTalos.ExternalOperation.request, semanticExternalRuntimeAfter,
+      semanticEmptyArrayResponse, arrayExternalResponse, semanticArrayResult,
+      semanticArrayCell, semanticNaturalExternalResponse, sizeDecl, pushDecl, emptyDecl,
+      param, arrayDecl] using sizeResponseRel
+  let concreteAfterPush :=
+    (initial.host.runtime.applyExternalResponse
+      (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) emptyResponse).applyExternalResponse
+      (capacityPushConcreteRequest receiver (Word32.encodeImmediate capacity fits)) pushResponse
+  have pushedAddress : pushWitness.locations.lookup? 0 = some pushed := by
+    cases pushedRelated with
+    | tobject objectRel =>
+      cases objectRel with
+      | heap heapRel =>
+        cases heapRel with
+        | mapped found => exact found
+  have readSize : readResidentArraySize concreteAfterPush.heap pushed = .ok 1 := by
+    simpa only [Array.size_singleton] using
+      (afterPushRelated.1.heap.readResidentArraySize_refines pushedAddress
+        sizeArray.found sizeArray.live sizeArray.shape)
+  have allocatedOne : allocateNatural concreteAfterPush.heap 1 =
+      .ok (concreteAfterPush.heap, onePayloadWord) := by
+    simp [allocateNatural, encodeTagged, onePayloadWord, Word32.encodeImmediate,
+      maxImmediatePayload, maxTaggedPayload]
+  have exactConcreteSizeCall :
+      arrayExternalProvider.call
+        (arrayRequest ``Array.size sizeOperation.paramTypes sizeOperation.resultType
+          #[.erased, .tobject] [.word32 erasedWord, .word32 pushed]) concreteAfterPush =
+        .ok (concreteNaturalExternalResponse concreteAfterPush concreteAfterPush.heap onePayloadWord) := by
+    simp [arrayExternalProvider, arrayRequest, sizeOperation, arrayOperation,
+      readSize, allocatedOne, erasedWord, Bind.bind, Except.bind,
+      Pure.pure, Except.pure]
+  have concreteResponseEq : sizeResponse =
+      concreteNaturalExternalResponse concreteAfterPush concreteAfterPush.heap onePayloadWord := by
+    exact Except.ok.inj (concreteSizeCall.symm.trans exactConcreteSizeCall)
+  have exactSizeValue : sizeResponse.value = .word32 onePayloadWord := by
+    rw [concreteResponseEq]
+    rfl
+  have exactLength : length = onePayloadWord := by
+    have same := sizeValue.symm.trans exactSizeValue
+    cases same
+    rfl
+  exact ⟨emptyResponse, pushResponse, sizeResponse, emptyWitness, pushWitness,
+    sizeWitness, receiver, pushed, length, emptyCall, emptyValue, installedPushCall,
+    pushValue, installedSizeCall, sizeValue, exactLength, afterEmptyRelated.1,
+    pushResponseRel', sizeResponseRel', by simpa using sizeResidual⟩
 
 /-- The successful first call leaves the empty capacity-zero object at the
 frontier selected by the concrete allocator. Its response relation gives the
@@ -576,6 +1006,50 @@ private theorem pushHostAt :
   simp [ResolvedHosts.env, List.getElem?_map, hostAt, functionEq,
     signatureExact, pushOperation, arrayOperation]
 
+private def sizeSourceImport : Fir.Wasm.Import :=
+  generated.val.imports[2]'(by rw [generatedImportCount]; omega)
+
+private theorem sizeSourceImportAt :
+    generated.val.imports[2]? = some sizeSourceImport :=
+  Array.getElem?_eq_getElem (by rw [generatedImportCount]; omega)
+
+private theorem sizeSourceImportKey :
+    sizeSourceImport.key = .external ``Array.size := by
+  conv_lhs => cbv
+
+private theorem sizeHostAt :
+    compiledHosts.env.funcs[2]? = some (externalFn sizeOperation .tobject) := by
+  obtain ⟨types, kind, host, typesEq, resultEq, _, hostAt, functionEq⟩ :=
+    resolveHosts_external_at (index := 2) (sourceImport := sizeSourceImport)
+      compiledHosts_ok sizeSourceImportAt sizeSourceImportKey
+  have metadata : types = (⟨sizeOperation.paramTypes, sizeOperation.resultType⟩ : ExternalTypes) := by
+    have typesExact : sizeSourceImport.externalTypes? =
+        some ⟨sizeOperation.paramTypes, sizeOperation.resultType⟩ := by
+      conv_lhs => cbv
+      simp [sizeOperation, arrayOperation, sizeDecl, param, arrayDecl,
+        LCNF.ImpureType.erased, LCNF.ImpureType.tobject]
+    exact Option.some.inj (typesEq.symm.trans typesExact)
+  have resultKind : kind = .tobject := by
+    have resultsExact : sizeSourceImport.signature.results = #[.tobject] := by
+      conv_lhs => cbv
+    have singleton := resultEq.symm.trans resultsExact
+    exact Array.singleton_inj.mp singleton
+  have signatureExact : sizeSourceImport.signature = sizeOperation.signature := by
+    have params : sizeSourceImport.signature.params = sizeOperation.signature.params := by
+      conv_lhs => cbv
+      simpa [sizeOperation, arrayOperation] using sizeKinds.symm
+    have results : sizeSourceImport.signature.results = sizeOperation.signature.results := by
+      conv_lhs => cbv
+      simp [sizeOperation, arrayOperation, arrayImport]
+    cases h₁ : sizeSourceImport.signature with
+    | mk sourceParams sourceResults =>
+      cases h₂ : sizeOperation.signature with
+      | mk operationParams operationResults => simp_all
+  subst types
+  subst kind
+  simp [ResolvedHosts.env, List.getElem?_map, hostAt, functionEq,
+    signatureExact, sizeOperation, arrayOperation]
+
 private def compiledStart : Wasm.Store Host :=
   initialStore generated.val compiledTarget.wasmModule unifiedProvider
 
@@ -615,12 +1089,21 @@ private theorem pushTargetImportAt :
       some (FirTalos.importDecl pushSourceImport) :=
   FirTalos.Concrete.adaptedImport_at compiledTarget_ok pushSourceImportAt
 
+private theorem sizeTargetImportAt :
+    compiledTarget.wasmModule.imports[2]? =
+      some (FirTalos.importDecl sizeSourceImport) :=
+  FirTalos.Concrete.adaptedImport_at compiledTarget_ok sizeSourceImportAt
+
 private theorem emptySourceImportParameters :
     emptySourceImport.signature.params = #[.erased, .tobject] := by
   conv_lhs => cbv
 
 private theorem pushSourceImportParameters :
     pushSourceImport.signature.params = #[.erased, .tobject, .tobject] := by
+  conv_lhs => cbv
+
+private theorem sizeSourceImportParameters :
+    sizeSourceImport.signature.params = #[.erased, .tobject] := by
   conv_lhs => cbv
 
 private theorem emptyTargetImportArity :
@@ -631,9 +1114,17 @@ private theorem pushTargetImportArity :
     (FirTalos.importDecl pushSourceImport).params.length = 3 := by
   simp [FirTalos.importDecl, pushSourceImportParameters, FirTalos.abiKind]
 
+private theorem sizeTargetImportArity :
+    (FirTalos.importDecl sizeSourceImport).params.length = 2 := by
+  simp [FirTalos.importDecl, sizeSourceImportParameters, FirTalos.abiKind]
+
 private theorem emptyTargetImportResults :
     (FirTalos.importDecl emptySourceImport).results.length = 1 := by
   simp [FirTalos.importDecl, emptySourceImport, generated, FirTalos.abiKind]
+
+private theorem sizeTargetImportResults :
+    (FirTalos.importDecl sizeSourceImport).results.length = 1 := by
+  simp [FirTalos.importDecl, sizeSourceImport, generated, FirTalos.abiKind]
 
 private theorem importedRunReturn {fuel : Nat} {module : Wasm.Module} {env : Wasm.HostEnv Host}
     {index : Nat} {import_ : Wasm.ImportDecl} {host : Wasm.HostFn Host}
@@ -662,6 +1153,219 @@ private theorem importedRunTrap {fuel : Nat} {module : Wasm.Module} {env : Wasm.
 private def afterEmpty (response : ConcreteExternalResponse) : Wasm.Store Host :=
   replaceRuntime compiledStart
     (compiledStart.host.runtime.applyExternalResponse emptyConcreteRequest response)
+
+private def afterCapacityEmpty (capacity : Word32)
+    (response : ConcreteExternalResponse) : Wasm.Store Host :=
+  replaceRuntime compiledStart
+    (compiledStart.host.runtime.applyExternalResponse (capacityEmptyRequest capacity) response)
+
+private def afterCapacityPush (capacity receiver : Word32)
+    (emptyResponse pushResponse : ConcreteExternalResponse) : Wasm.Store Host :=
+  replaceRuntime (afterCapacityEmpty capacity emptyResponse)
+    ((afterCapacityEmpty capacity emptyResponse).host.runtime.applyExternalResponse
+      (capacityPushConcreteRequest receiver capacity) pushResponse)
+
+private def afterCapacitySize (capacity receiver pushed : Word32)
+    (emptyResponse pushResponse sizeResponse : ConcreteExternalResponse) : Wasm.Store Host :=
+  replaceRuntime (afterCapacityPush capacity receiver emptyResponse pushResponse)
+    ((afterCapacityPush capacity receiver emptyResponse pushResponse).host.runtime.applyExternalResponse
+      (sizeConcreteRequest pushed) sizeResponse)
+
+private theorem successfulArrayInvocation {st : Wasm.Store Host}
+    {operation : FirTalos.ExternalOperation} {request : ConcreteExternalRequest}
+    {lanes : List LaneValue} {args : List Wasm.Value}
+    {response : ConcreteExternalResponse} {value : Word32}
+    (installed : st.host.externals = unifiedProvider)
+    (requestEq : concreteExternalRequest operation .tobject lanes.toArray = request)
+    (decoded : decodePhysicalLanes 0 operation.signature.params.toList args = .ok lanes)
+    (called : unifiedProvider.call request st.host.runtime = .ok response)
+    (valueEq : response.value = .word32 value) :
+    (externalFn operation .tobject).invoke st args =
+      .Return [physicalOfLane (.word32 value)]
+        (replaceRuntime st (st.host.runtime.applyExternalResponse request response)) := by
+  have invoked : st.host.externals.invoke request st.host.runtime =
+      .ok (st.host.runtime.applyExternalResponse request response, response.value) := by
+    rw [installed]
+    change (do
+      let actual ← unifiedProvider.call request st.host.runtime
+      return (st.host.runtime.applyExternalResponse request actual, actual.value)) = _
+    simp [called]
+  have kindMatches : (ValueType.i32 == ValueType.i32) = true := by decide
+  change externalStep operation .tobject st args = _
+  simp only [externalStep, decoded, requestEq, invoked, valueEq,
+    AbiKind.valueType, LaneValue.valueType]
+  simp [kindMatches]
+
+private theorem capacityEmptyImportInvocation (capacity : Word32)
+    {response : ConcreteExternalResponse} {receiver : Word32}
+    (called : unifiedProvider.call (capacityEmptyRequest capacity) initial.host.runtime = .ok response)
+    (receiverEq : response.value = .word32 receiver) :
+    (externalFn emptyOperation .tobject).invoke compiledStart
+      [.i32 0, physicalOfLane (.word32 capacity)] =
+        .Return [physicalOfLane (.word32 receiver)] (afterCapacityEmpty capacity response) := by
+  have providerAtStart : unifiedProvider.call (capacityEmptyRequest capacity)
+      compiledStart.host.runtime = .ok response := by
+    exact (unifiedProvider_globalsIrrelevant (capacityEmptyRequest capacity)
+      compiledStart.host.runtime initial.host.runtime compiledStartHeap compiledStartWorld).trans called
+  have requestEq : concreteExternalRequest emptyOperation .tobject
+      [.word32 Word32.zero, .word32 capacity].toArray = capacityEmptyRequest capacity := by
+    simp only [concreteExternalRequest]
+    simp [capacityEmptyRequest, emptyOperation, arrayOperation, emptyDecl, param,
+      arrayDecl]
+    change emptyOperation.signature.params = #[.erased, .tobject]
+    exact emptyKinds
+  have params : emptyOperation.signature.params.toList = [.erased, .tobject] := by
+    simpa using congrArg Array.toList emptyKinds
+  have zeroWord : Word32.ofUInt32 (0 : UInt32) = Word32.zero := by
+    simpa [Word32.zero] using Word32.ofUInt32_ofNat_value Word32.zero
+  have decoded : decodePhysicalLanes 0 emptyOperation.signature.params.toList
+      [.i32 0, physicalOfLane (.word32 capacity)] =
+        .ok [.word32 Word32.zero, .word32 capacity] := by
+    rw [params]
+    simp [decodePhysicalLanes, decodePhysicalLane, physicalOfLane,
+      zeroWord, Word32.zero, AbiKind.valueType,
+      Bind.bind, Except.bind, Pure.pure, Except.pure]
+  have installed : compiledStart.host.externals = unifiedProvider := rfl
+  exact successfulArrayInvocation installed requestEq decoded providerAtStart receiverEq
+
+private theorem capacityEmptyImportRun {fuel : Nat} (capacity : Word32)
+    {response : ConcreteExternalResponse} {receiver : Word32}
+    (called : unifiedProvider.call (capacityEmptyRequest capacity) initial.host.runtime = .ok response)
+    (receiverEq : response.value = .word32 receiver) :
+    Wasm.run fuel compiledTarget.wasmModule 0 compiledStart
+      [physicalOfLane (.word32 capacity), .i32 0] compiledHosts.env =
+        .Success [physicalOfLane (.word32 receiver)] (afterCapacityEmpty capacity response) := by
+  apply importedRunReturn (imported := emptyTargetImportAt) (installed := emptyHostAt)
+    (arity := by simpa using emptyTargetImportArity)
+    (resultArity := emptyTargetImportResults)
+  simpa [List.reverse_cons] using capacityEmptyImportInvocation capacity called receiverEq
+
+private theorem capacityPushImportInvocation (capacity receiver : Word32)
+    {emptyResponse pushResponse : ConcreteExternalResponse} {pushed : Word32}
+    (called : unifiedProvider.call (capacityPushConcreteRequest receiver capacity)
+      (initial.host.runtime.applyExternalResponse (capacityEmptyRequest capacity) emptyResponse) =
+        .ok pushResponse)
+    (pushedEq : pushResponse.value = .word32 pushed) :
+    (externalFn pushOperation .tobject).invoke (afterCapacityEmpty capacity emptyResponse)
+      [.i32 0, physicalOfLane (.word32 receiver), physicalOfLane (.word32 capacity)] =
+        .Return [physicalOfLane (.word32 pushed)]
+          (afterCapacityPush capacity receiver emptyResponse pushResponse) := by
+  have beforeHeap : (afterCapacityEmpty capacity emptyResponse).host.runtime.heap =
+      (initial.host.runtime.applyExternalResponse (capacityEmptyRequest capacity) emptyResponse).heap := by
+    simp [afterCapacityEmpty, replaceRuntime, ConcreteRuntimeState.applyExternalResponse]
+  have beforeWorld : (afterCapacityEmpty capacity emptyResponse).host.runtime.world =
+      (initial.host.runtime.applyExternalResponse (capacityEmptyRequest capacity) emptyResponse).world := by
+    simp [afterCapacityEmpty, replaceRuntime, ConcreteRuntimeState.applyExternalResponse]
+  have providerAtCall : unifiedProvider.call (capacityPushConcreteRequest receiver capacity)
+      (afterCapacityEmpty capacity emptyResponse).host.runtime = .ok pushResponse := by
+    exact (unifiedProvider_globalsIrrelevant _ _ _ beforeHeap beforeWorld).trans called
+  have requestEq : concreteExternalRequest pushOperation .tobject
+      [.word32 Word32.zero, .word32 receiver, .word32 capacity].toArray =
+        capacityPushConcreteRequest receiver capacity := by
+    simp only [concreteExternalRequest]
+    simp [capacityPushConcreteRequest, pushOperation, arrayOperation, pushDecl, param,
+      arrayDecl]
+    change pushOperation.signature.params = #[.erased, .tobject, .tobject]
+    exact pushKinds
+  have params : pushOperation.signature.params.toList = [.erased, .tobject, .tobject] := by
+    simpa using congrArg Array.toList pushKinds
+  have zeroWord : Word32.ofUInt32 (0 : UInt32) = Word32.zero := by
+    simpa [Word32.zero] using Word32.ofUInt32_ofNat_value Word32.zero
+  have decoded : decodePhysicalLanes 0 pushOperation.signature.params.toList
+      [.i32 0, physicalOfLane (.word32 receiver), physicalOfLane (.word32 capacity)] =
+        .ok [.word32 Word32.zero, .word32 receiver, .word32 capacity] := by
+    rw [params]
+    simp [decodePhysicalLanes, decodePhysicalLane, physicalOfLane,
+      zeroWord, Word32.zero, AbiKind.valueType,
+      Bind.bind, Except.bind, Pure.pure, Except.pure]
+  have installed : (afterCapacityEmpty capacity emptyResponse).host.externals = unifiedProvider := by
+    rfl
+  exact successfulArrayInvocation installed requestEq decoded providerAtCall pushedEq
+
+private theorem capacityPushImportRun {fuel : Nat} (capacity receiver : Word32)
+    {emptyResponse pushResponse : ConcreteExternalResponse} {pushed : Word32}
+    (called : unifiedProvider.call (capacityPushConcreteRequest receiver capacity)
+      (initial.host.runtime.applyExternalResponse (capacityEmptyRequest capacity) emptyResponse) =
+        .ok pushResponse)
+    (pushedEq : pushResponse.value = .word32 pushed) :
+    Wasm.run fuel compiledTarget.wasmModule 1 (afterCapacityEmpty capacity emptyResponse)
+      [physicalOfLane (.word32 capacity), physicalOfLane (.word32 receiver), .i32 0]
+      compiledHosts.env =
+        .Success [physicalOfLane (.word32 pushed)]
+          (afterCapacityPush capacity receiver emptyResponse pushResponse) := by
+  apply importedRunReturn (imported := pushTargetImportAt) (installed := pushHostAt)
+    (arity := by simpa using pushTargetImportArity)
+    (resultArity := by simp [FirTalos.importDecl, pushSourceImport, generated, FirTalos.abiKind])
+  simpa [List.reverse_cons] using
+    capacityPushImportInvocation capacity receiver called pushedEq
+
+private theorem capacitySizeImportInvocation (capacity receiver pushed : Word32)
+    {emptyResponse pushResponse sizeResponse : ConcreteExternalResponse} {length : Word32}
+    (called : unifiedProvider.call (sizeConcreteRequest pushed)
+      (ConcreteRuntimeState.applyExternalResponse (capacityPushConcreteRequest receiver capacity)
+        (ConcreteRuntimeState.applyExternalResponse (capacityEmptyRequest capacity)
+          initial.host.runtime emptyResponse) pushResponse) =
+        .ok sizeResponse)
+    (lengthEq : sizeResponse.value = .word32 length) :
+    (externalFn sizeOperation .tobject).invoke
+      (afterCapacityPush capacity receiver emptyResponse pushResponse)
+      [.i32 0, physicalOfLane (.word32 pushed)] =
+        .Return [physicalOfLane (.word32 length)]
+          (afterCapacitySize capacity receiver pushed emptyResponse pushResponse sizeResponse) := by
+  let st := afterCapacityPush capacity receiver emptyResponse pushResponse
+  have beforeHeap : st.host.runtime.heap =
+      (ConcreteRuntimeState.applyExternalResponse (capacityPushConcreteRequest receiver capacity)
+        (ConcreteRuntimeState.applyExternalResponse (capacityEmptyRequest capacity)
+          initial.host.runtime emptyResponse) pushResponse).heap := by
+    simp [st, afterCapacityPush, afterCapacityEmpty, replaceRuntime,
+      ConcreteRuntimeState.applyExternalResponse]
+  have beforeWorld : st.host.runtime.world =
+      (ConcreteRuntimeState.applyExternalResponse (capacityPushConcreteRequest receiver capacity)
+        (ConcreteRuntimeState.applyExternalResponse (capacityEmptyRequest capacity)
+          initial.host.runtime emptyResponse) pushResponse).world := by
+    simp [st, afterCapacityPush, afterCapacityEmpty, replaceRuntime,
+      ConcreteRuntimeState.applyExternalResponse]
+  have providerAtCall : unifiedProvider.call (sizeConcreteRequest pushed) st.host.runtime =
+      .ok sizeResponse := by
+    exact (unifiedProvider_globalsIrrelevant _ _ _ beforeHeap beforeWorld).trans called
+  have requestEq : concreteExternalRequest sizeOperation .tobject
+      [.word32 Word32.zero, .word32 pushed].toArray = sizeConcreteRequest pushed := by
+    simp only [concreteExternalRequest]
+    simp [sizeConcreteRequest, sizeOperation, arrayOperation, sizeDecl, param, arrayDecl]
+    change sizeOperation.signature.params = #[.erased, .tobject]
+    exact sizeKinds
+  have params : sizeOperation.signature.params.toList = [.erased, .tobject] := by
+    simpa using congrArg Array.toList sizeKinds
+  have zeroWord : Word32.ofUInt32 (0 : UInt32) = Word32.zero := by
+    simpa [Word32.zero] using Word32.ofUInt32_ofNat_value Word32.zero
+  have decoded : decodePhysicalLanes 0 sizeOperation.signature.params.toList
+      [.i32 0, physicalOfLane (.word32 pushed)] =
+        .ok [.word32 Word32.zero, .word32 pushed] := by
+    rw [params]
+    simp [decodePhysicalLanes, decodePhysicalLane, physicalOfLane,
+      zeroWord, Word32.zero, AbiKind.valueType,
+      Bind.bind, Except.bind, Pure.pure, Except.pure]
+  have installed : st.host.externals = unifiedProvider := by rfl
+  exact successfulArrayInvocation installed requestEq decoded providerAtCall lengthEq
+
+private theorem capacitySizeImportRun {fuel : Nat} (capacity receiver pushed : Word32)
+    {emptyResponse pushResponse sizeResponse : ConcreteExternalResponse} {length : Word32}
+    (called : unifiedProvider.call (sizeConcreteRequest pushed)
+      (ConcreteRuntimeState.applyExternalResponse (capacityPushConcreteRequest receiver capacity)
+        (ConcreteRuntimeState.applyExternalResponse (capacityEmptyRequest capacity)
+          initial.host.runtime emptyResponse) pushResponse) =
+        .ok sizeResponse)
+    (lengthEq : sizeResponse.value = .word32 length) :
+    Wasm.run fuel compiledTarget.wasmModule 2
+      (afterCapacityPush capacity receiver emptyResponse pushResponse)
+      [physicalOfLane (.word32 pushed), .i32 0] compiledHosts.env =
+        .Success [physicalOfLane (.word32 length)]
+          (afterCapacitySize capacity receiver pushed emptyResponse pushResponse sizeResponse) := by
+  apply importedRunReturn (imported := sizeTargetImportAt) (installed := sizeHostAt)
+    (arity := by simpa using sizeTargetImportArity)
+    (resultArity := by simpa using sizeTargetImportResults)
+  simpa [List.reverse_cons] using
+    capacitySizeImportInvocation capacity receiver pushed called lengthEq
 
 private theorem emptyImportInvocation {response : ConcreteExternalResponse} {receiver : Word32}
     (called : unifiedProvider.call emptyConcreteRequest initial.host.runtime = .ok response)
