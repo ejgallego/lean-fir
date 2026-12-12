@@ -281,6 +281,10 @@ the {bpref "scalar-rounds-trap"}[compiled export traps]. With space
 for the boxes, {bpref "scalar-rounds-success"}[Wasm success] depends
 on each individual count only for `UInt64`. The same crossing explains
 {bpref "increment-sequence-success"}[failure when returning the box].
+The {bpref "scalar-forecast-exact"}[first-failure test] also covers
+unpaid allocations. One unit of Wasm fuel suffices to expose either
+fault or the returned bits. In {bpref "scalar-batch-exact"}[repeated
+calls on a shared store], only inputs that allocate consume space.
 The {bpref "unbox-admission-exclusion"}[structured
 admission rule] still excludes every unbox. The
 {bpref "unified-guarded-preservation"}[compiled theorem]
@@ -297,6 +301,8 @@ this distinction. Input-only bounds are proved for the
 {bpref "zero-push-run"}[compiled push traps] on the first write.
 An {bpref "array-capacity-trap"}[oversized immediate capacity] traps
 earlier, at allocation, with no external event.
+The {bpref "array-immediate-iff"}[whole export] succeeds for precisely
+the immediate capacities from 1 to 536,870,780 at positive gas.
 An {bpref "array-read-fresh"}[Array read] can instead retain the receiver as
 its fallback. Each such read consumes one reference count increment, even
 though the allocation cursor stays fixed. With

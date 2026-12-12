@@ -12,14 +12,14 @@ import FirBlueprint.Targets.CapturedAffineHeader
 import FirBlueprint.Targets.CapturedSumIndex
 import FirBlueprint.Targets.CapturedRepeatedSum
 import FirBlueprint.Targets.UnifiedKnownBoxParamCompiled
-import FirBlueprint.Targets.UnifiedScalarFlowRetention
+import FirBlueprint.Targets.UnifiedScalarFlowBatch
 import FirBlueprint.Targets.UnifiedGetComparison
 import FirBlueprint.Targets.UnifiedArrayMany
 import FirBlueprint.Targets.CapturedAffineIterate
 import FirBlueprint.Targets.CapturedForwardHead
 import FirBlueprint.Targets.UnifiedCapacity
-import FirBlueprint.Targets.UnifiedIncrementOverflowTrace
-import FirBlueprint.Targets.UnifiedCapacityRejection
+import FirBlueprint.Targets.UnifiedIncrementProductionTrace
+import FirBlueprint.Targets.UnifiedArrayBoundary
 import FirBlueprint.Targets.UnifiedProductTrace
 import FirBlueprint.Targets.GuardWasmRuns
 import FirBlueprint.Targets.BoxPressure
@@ -647,6 +647,32 @@ a fixed number of times, threading each receiver into the next call.
 Return the final size.
 :::
 
+:::definition "canonical-array-source" (parent := "contracts") (uses := "lcnf_phase_program") (lean := "FirBlueprint.Contracts.ArrayFragment.ArrayProgram, FirBlueprint.Contracts.ArrayFragment.ArrayDecl, FirBlueprint.Contracts.ArrayFragment.CanonicalArrayProgram, FirBlueprint.Contracts.ArrayFragment.CanonicalArrayDecl") (autoDeps := false)
+Check uniqueness of declarations and exports, entry lookup, binder
+scope and the arities of supported calls. The canonical annotations
+fix the object and erased parameters at each Array import.
+:::
+
+:::theorem "array-source-parameter-abi" (parent := "execution") (uses := "canonical-array-source") (lean := "FirBlueprint.Targets.ArrayFragment.codeParameterABI") (autoDeps := false)
+Code declarations of a canonical Array program retain the object
+parameters in the entry ABI.
+:::
+:::proof "array-source-parameter-abi"
+Use the canonical parameter types and retention of each object argument.
+:::
+
+:::theorem "array-push-many-checker" (parent := "execution") (uses := "array-push-many, canonical-array-source, unified-program") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayMany.manyArrayProgram, FirBlueprint.Targets.UnifiedFragment.ArrayMany.manyCanonicalArrayProgram, FirBlueprint.Targets.UnifiedFragment.ArrayMany.bodyChecker") (autoDeps := false)
+For any number of pushes the generated source is a canonical Array
+program and its body passes the unified checker in the actual entry
+parameter scope. Whole-program admission for arbitrary lengths remains
+open.
+:::
+:::proof "array-push-many-checker" (uses := "array-source-parameter-abi")
+Induct over the pushes to check the erased and object operands.
+Use the distinct numeric binder names to maintain scope, and recover
+the capacity operand's kind from the declaration parameter analysis.
+:::
+
 :::theorem "array-push-many-budget" (parent := "execution") (uses := "array-push-many") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayMany.manyPushSourceCall, FirBlueprint.Targets.UnifiedFragment.ArrayMany.manyPushProviderCall, FirBlueprint.Targets.UnifiedFragment.ArrayMany.manyBudget, FirBlueprint.Targets.UnifiedFragment.ArrayMany.manySourceRun") (autoDeps := false)
 When the requested number of pushes fits, one Array allocation covers
 the pushes. Add the cost of returning the size. For capacities through
@@ -1125,6 +1151,47 @@ Use the unbounded source run for the whole sequence and execute the
 import rows through the first failing call.
 :::
 
+:::definition "increment-production-layout" (parent := "contracts") (uses := "increment-sequence, increment-import-harness") (lean := "FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace.incrementBody, FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace.incrementCallsFrom, FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace.IncrementCallRow, FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace.IncrementCallRows, FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace.CompiledSequenceLayout") (autoDeps := false)
+The generated sequence keeps the box in a local. Each amount has an
+associated import index, which need not be consecutive or distinct.
+The layout records both local slots, the box call and the complete
+sequence ending in a return of the box.
+:::
+
+:::theorem "increment-production-rows" (parent := "execution") (uses := "increment-production-layout, supported-function-package") (lean := "FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace.CodeAdapted.incrementChain_eq, FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace.compiledSequenceLayout_of_adapted, FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace.concreteIncrementRow, FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace.concreteIncrementRows") (autoDeps := false)
+Given the input and box lookups and the compiler's adaptation equations,
+recover the instruction layout. The production resolver installs the
+matching typed increment operation at each selected import.
+:::
+:::proof "increment-production-rows" (uses := "increment-import-prefix")
+Invert the compiled box and the instruction sequence, then relate each
+runtime call index to the concrete resolver's function table.
+:::
+
+:::theorem "increment-production-call" (parent := "execution") (uses := "increment-production-layout") (lean := "FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace.wasmPrefixResolved, FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace.execResolvedIncrement_overflow, FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace.execResolvedIncrementLocalGet_overflow, FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace.compiledIncrementCall_overflow") (autoDeps := false)
+A successful physical prefix runs at depth one from the boxed local
+and leaves exactly the predicted heap. At a selected overflowing call
+on a live ordinary, nonpersistent box, the trap preserves the entire
+heap and its header. This local calculation assumes the box is present.
+:::
+:::proof "increment-production-call" (uses := "increment-production-rows, increment-import-prefix")
+Read the local before each operation and invert the resolved import.
+The explicit fault store changes the failure field while retaining
+the original heap.
+:::
+
+:::theorem "increment-production-prefix" (parent := "execution") (uses := "increment-production-layout") (lean := "FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace.compiledPrefixFirstOverflow") (autoDeps := false)
+Starting with a related ordinary box in the generated local, split
+the import indices alongside the amounts at the first overflow.
+Execution at depth one reaches the exact paid header, traps with
+the attempted count and retains that header and heap.
+:::
+:::proof "increment-production-prefix" (uses := "increment-production-call, increment-production-rows, increment-import-prefix")
+Use the header relation to pay the whole safe prefix. Split the
+resolver rows at the same position, execute the prefix and apply
+the failing call calculation to the resulting live header.
+:::
+
 :::theorem "zero-push-rejection" (parent := "execution") (uses := "unified-capacity-export, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.zeroPushProviderRejects") (autoDeps := false)
 At capacity zero the source grows the Array and returns one. The
 installed provider constructs a related empty Array, then rejects
@@ -1164,6 +1231,34 @@ eight bytes beyond the address space.
 Compute the end address from the initial cursor, header and slot count.
 Run the resolved allocation import and propagate the failure through the
 compiled body before the push can execute.
+:::
+
+:::theorem "array-positive-imports" (parent := "execution") (uses := "unified-capacity-export") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.positiveCapacityThreeImportsReturn") (autoDeps := false)
+For a positive immediate capacity through 536,870,780, the compiled
+module's three installed imports succeed in order at fuel 64. Each call
+starts on the store left by the preceding one. The final size is one.
+:::
+:::proof "array-positive-imports" (uses := "unified-capacity-boundary, unified-push-domain")
+Build the empty Array with its exact capacity, use the spare slot
+and apply the size operation. Match each provider response to the
+concrete import and its physical arguments.
+:::
+
+:::definition "array-immediate-runner" (parent := "contracts") (uses := "unified-capacity-export, unified-checked-acceptance") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.runImmediate") (autoDeps := false)
+Compile the one-push program, look up its export, encode the capacity
+as an immediate and run it from the actual initial module store.
+:::
+
+:::theorem "array-immediate-iff" (parent := "execution") (uses := "array-immediate-runner, numeric-depth-test") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.runImmediate_eq, FirBlueprint.Targets.UnifiedFragment.Capacity.immediate_depth, FirBlueprint.Targets.UnifiedFragment.Capacity.positive_immediate, FirBlueprint.Targets.UnifiedFragment.Capacity.immediate_success_iff") (autoDeps := false)
+For every immediate capacity, the compiled export succeeds exactly
+at positive gas and capacities from 1 through 536,870,780 inclusive.
+Success refines the source return of one. Zero gas yields fuel
+exhaustion. All positive gas settings produce the same outcome.
+:::
+:::proof "array-immediate-iff" (uses := "numeric-depth, unified-named-execution, unified-capacity-boundary, zero-push-run, array-capacity-trap")
+Check that each call in the generated function is an import.
+Bring the positive-capacity simulation down to depth one and use
+the same depth calculation to exclude success on either trap branch.
 :::
 
 :::definition "diagnostic-wasm-results" (parent := "contracts") (uses := "unified-failure-programs, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.start, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.input, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.charged, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.fault, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.Expected") (autoDeps := false)
@@ -2152,6 +2247,124 @@ last paid runtime, for any suffix.
 The prefix up to the crossing is independent of the continuation.
 Use it with a return of the box and apply the named execution rule
 for the successful case. A single fresh box always fits.
+:::
+
+### Which operation fails first?
+
+The arithmetic test checks space before looking at a round's increments.
+For example, after 107,374,155 heap boxes only one more box fits. A
+count overflow in that last box wins. Move the same increment into
+the next round and allocation fails before the count is inspected.
+
+:::definition "scalar-flat-entry" (parent := "contracts") (uses := "scalar-chain, unified-checked-acceptance") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Shallow, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.invoke?") (autoDeps := false)
+The entry consists of boxes, unboxes, checked increments and a return.
+Compile the program, select its named export and run it with one physical
+argument in a fresh store. Keep the entire Wasm outcome.
+:::
+
+:::theorem "scalar-flat-depth" (parent := "execution") (uses := "scalar-flat-entry, numeric-depth-test") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Shallow.layout, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.shallow_of_chain, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.shallow, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Shallow.depth, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.invoke_eq, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Shallow.gas, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Shallow.at_positive") (autoDeps := false)
+Every scanned chain and every generated list of rounds has depth one,
+including lists that overflow. Zero gas yields fuel exhaustion and all
+positive gas settings give the same result.
+:::
+:::proof "scalar-flat-depth" (uses := "numeric-depth, unified-source-acceptance, unified-entry-replay")
+Invert the adapted lets and increments to identify the local reads and
+writes. Resolve every call as an import. The return and optional
+unreachable instruction also pass the single-depth test.
+:::
+
+:::theorem "scalar-flat-execution" (parent := "execution") (uses := "scalar-flat-entry, scalar-rounds-state") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.chain_invoke, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.at_zero, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.returned, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.trapped") (autoDeps := false)
+One unit of gas suffices for any admitted matching scalar entry accepted
+by the scan if its allocations fit. For the generated family it also
+suffices to expose a count trap when the prefix fits.
+:::
+:::proof "scalar-flat-execution" (uses := "scalar-flat-depth, scalar-chain-run, scalar-rounds-refinement, scalar-rounds-trap")
+Use the result at a positive depth above the simulation threshold.
+Changing this depth to any positive number preserves the full outcome.
+:::
+
+:::definition "scalar-price-path" (parent := "contracts") (uses := "scalar-rounds, box-cursor-outcome") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.Unary, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.Price, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.RoundPath, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.spacePost, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.resultPost") (autoDeps := false)
+A unary import reads a local and calls the resolved host operation.
+A path tracks the cursor up to a return or an unpaid box, recording
+the last runtime. The space fault names the requested end address.
+:::
+
+:::theorem "scalar-price-cursor" (parent := "execution") (uses := "scalar-price-path, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.Unary.cursor, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.Unary.traps, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.pack_import, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.unpack_import, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.box_cursor, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.unbox_cursor, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.Price.cursor") (autoDeps := false)
+A successful compiled box advances the cursor by exactly its physical
+charge. An unbox leaves it fixed. A failed host call transfers its
+trap directly through the code for the let.
+:::
+:::proof "scalar-price-cursor" (uses := "box-allocation-boundary, typed-unbox-export, unified-preservation")
+Identify the argument slot and import from lowering. Compare two
+postconditions at a common execution fuel, one fixing the next store
+and the other giving its cursor. This recovers the exact movement
+from the simulation that only promised a remaining budget.
+:::
+
+:::theorem "scalar-first-unpaid" (parent := "execution") (uses := "scalar-price-path, scalar-rounds-state") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.RoundPath.wp, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.RoundPath.traps, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.round_path, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.exhausted") (autoDeps := false)
+If the earlier rounds fit and respect the count guards, a 40-byte
+request that crosses the address limit traps at any positive gas.
+The cursor and source heap still describe the earlier rounds. Nothing
+is assumed about the increments of the unpaid round or any later one.
+:::
+:::proof "scalar-first-unpaid" (uses := "scalar-price-cursor, box-exhaustion, scalar-rounds-meter, scalar-flat-depth")
+Track the cursor through each paid operation. Increments preserve it.
+Lift the allocator error through the generated import and use the
+depth theorem on the actual compiled entry.
+:::
+
+:::definition "scalar-forecast" (parent := "contracts") (uses := "scalar-rounds-state, scalar-price-path, scalar-overflow-path") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.Prediction, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.firstCount, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.forecastFrom, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.forecast, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.Explains, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.Matches") (autoDeps := false)
+The predictor starts with zero rounds paid. Each step checks the next
+allocation, then scans the amounts if the value is an ordinary box.
+It reports success, the unpaid round, or the failing round and increment
+with the prior and attempted counts. Positions start at zero.
+:::
+
+:::theorem "scalar-forecast-exact" (parent := "execution") (uses := "scalar-forecast, scalar-flat-entry") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.firstCount_spec, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.forecastFrom_spec, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.forecast_spec, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.forecast_correct, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.forecast_returned, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.price_limit, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.invoke_success_iff") (autoDeps := false)
+For all admitted payloads and all round lists the predictor describes
+the compiled run at every positive gas. Success at any specified gas
+requires and suffices that it is positive, that either the input fits
+a physical immediate or at most 107,374,156 rounds are requested, and
+that every `UInt64` round passes its own count check.
+:::
+:::proof "scalar-forecast-exact" (uses := "scalar-flat-execution, scalar-first-unpaid")
+Induct on the amount list to isolate the crossing, then on the rounds
+while maintaining the paid prefix. Use the corresponding export
+theorem in each branch. Subtract the 1,024 reserved bytes from the
+32-bit space and divide by 40 to obtain the exact round limit.
+:::
+
+:::definition "scalar-batch" (parent := "contracts") (uses := "scalar-forecast, scalar-price-path") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.call?, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.batch?, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.batchRun?, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.cost, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.batchAfter, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.CanRun, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.allocating") (autoDeps := false)
+Compile once and feed a list of scalar inputs to the same export
+at depth one. Keep the final store of each call as the next initial
+store. An input counts towards the allocation limit exactly when its
+boxes require physical storage.
+:::
+
+:::theorem "scalar-batch-transfer" (parent := "execution") (uses := "scalar-batch, scalar-price-path") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.RoundPath.returns, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.paid_call, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.call_requires") (autoDeps := false)
+A successful call on a related store requires room from the current
+cursor and the count condition. These hypotheses suffice to return
+the input bits, advance the cursor by exactly the total charge, and
+reestablish the full execution state for another invocation.
+:::
+:::proof "scalar-batch-transfer" (uses := "scalar-price-cursor, scalar-first-unpaid, scalar-rounds-trap, scalar-forecast-exact, scalar-flat-depth")
+Track the charged prefix through to the return using the same cursor
+invariant as for allocation failure. To prove necessity, run the
+arithmetic test from the current cursor and rule out each failure
+by determinism of the resolved export.
+:::
+
+:::theorem "scalar-batch-exact" (parent := "execution") (uses := "scalar-batch") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.batch_paid, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.batch_iff, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.cost_eq, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.batchRun_iff, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Family.batchRun_result") (autoDeps := false)
+For a batch of the declared kind the number of rounds times the
+number of allocating inputs must be at most 107,374,156. A nonempty
+`UInt64` batch additionally requires every round to fit. These
+conditions are necessary and sufficient. All returned bits, the
+cumulative cursor and the final runtime relation are determined.
+:::
+:::proof "scalar-batch-exact" (uses := "scalar-batch-transfer")
+Induct on the inputs, carrying the state and the remaining room.
+Each allocating input spends 40 bytes per round. Small and promoted
+`UInt32` inputs can occur in the same batch.
 :::
 
 ### Applying the scan to captured code
