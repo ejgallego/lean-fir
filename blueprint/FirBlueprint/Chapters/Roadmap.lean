@@ -271,6 +271,10 @@ increments and checks the count {bpref "scalar-flow-rebox-bound"}[separately
 for each box]. For straight-line code the {bpref "scalar-flow-entry-safe"}[entry scan]
 uses the physical parameters to establish binding and guards. For a sequence
 of increments its {bpref "scalar-flow-count-iff"}[count test] is exact.
+For a {bpref "scalar-chain-run"}[chain ending in the original scalar],
+the scan also proves source termination. A
+{bpref "scalar-rebox-run"}[two-box example] returns all input bits on
+each of the three integer ABIs supported by the unified checker.
 The {bpref "unbox-admission-exclusion"}[structured
 admission rule] still excludes every unbox. The
 {bpref "unified-guarded-preservation"}[compiled theorem]
@@ -287,7 +291,11 @@ this distinction. Input-only bounds are proved for the
 {bpref "zero-push-run"}[compiled push traps] on the first write.
 An {bpref "array-read-fresh"}[Array read] can instead retain the receiver as
 its fallback. Each such read consumes one reference count increment, even
-though the allocation cursor stays fixed.
+though the allocation cursor stays fixed. With
+{bpref "array-read-comparison"}[mixed indices], the trace locates the
+first unpaid fallback even if several immediate reads succeed after
+saturation. For {bpref "array-push-many-budget"}[push chains], the
+available slots determine how long the in-place update applies.
 For {bpref "unified-factorial-range"}[recursive factorial], the exact
 address budget covers inputs through 70,201. The
 {bpref "unified-showcase-range"}[mixed export] also covers this range,
@@ -320,7 +328,8 @@ The {bpref "affine-batch-width"}[sharp batch limits] explain how
 {bpref "affine-batch-stop"}[the next call fails] at maximal inputs.
 When each {bpref "affine-iteration-run"}[result becomes the next input],
 the two operands are allocated only once. The cumulative cost determines
-the {bpref "affine-iteration-trap"}[first failing iteration].
+the {bpref "affine-iteration-trap"}[first failing iteration] and the
+{bpref "affine-iteration-iff"}[success criterion] for every longer run.
 
 The
 {bpref "resident-list-contiguous-agreement"}[contiguous layout] connects a

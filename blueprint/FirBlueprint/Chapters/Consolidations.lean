@@ -12,12 +12,13 @@ import FirBlueprint.Targets.CapturedAffineHeader
 import FirBlueprint.Targets.CapturedSumIndex
 import FirBlueprint.Targets.CapturedRepeatedSum
 import FirBlueprint.Targets.UnifiedKnownBoxParamCompiled
-import FirBlueprint.Targets.UnifiedScalarFlowInstances
-import FirBlueprint.Targets.UnifiedGetExecutable
+import FirBlueprint.Targets.UnifiedScalarFlowRebox
+import FirBlueprint.Targets.UnifiedGetComparison
+import FirBlueprint.Targets.UnifiedArrayMany
 import FirBlueprint.Targets.CapturedAffineIterate
 import FirBlueprint.Targets.CapturedForwardHead
 import FirBlueprint.Targets.UnifiedCapacity
-import FirBlueprint.Targets.UnifiedIncrementFirstOverflow
+import FirBlueprint.Targets.UnifiedIncrementOverflowTrace
 import FirBlueprint.Targets.UnifiedCapacityRejection
 import FirBlueprint.Targets.UnifiedProductTrace
 import FirBlueprint.Targets.GuardWasmRuns
@@ -625,6 +626,34 @@ two-slot Array. The meter rejects the push on the fifth advance. Any
 derivation would replay at 12 fuel and contradict that rejection. At positive capacities replay gives the exact charge.
 :::
 
+### Filling an Array in place
+
+:::definition "array-push-many" (parent := "contracts") (uses := "unified-capacity-export") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayMany.entry, FirBlueprint.Targets.UnifiedFragment.ArrayMany.body, FirBlueprint.Targets.UnifiedFragment.ArrayMany.decl, FirBlueprint.Targets.UnifiedFragment.ArrayMany.program, FirBlueprint.Targets.UnifiedFragment.ArrayMany.programTwo, FirBlueprint.Targets.UnifiedFragment.ArrayMany.args") (autoDeps := false)
+Create an empty Array with the supplied capacity. Push the capacity value
+a fixed number of times, threading each receiver into the next call.
+Return the final size.
+:::
+
+:::theorem "array-push-many-budget" (parent := "execution") (uses := "array-push-many") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayMany.manyPushSourceCall, FirBlueprint.Targets.UnifiedFragment.ArrayMany.manyPushProviderCall, FirBlueprint.Targets.UnifiedFragment.ArrayMany.manyBudget, FirBlueprint.Targets.UnifiedFragment.ArrayMany.manySourceRun") (autoDeps := false)
+When the requested number of pushes fits, one Array allocation covers
+the pushes. Add the cost of returning the size. For capacities through
+536,870,780 the size is immediate and the source returns the push count.
+:::
+:::proof "array-push-many-budget" (uses := "unified-capacity-boundary")
+Induct on the remaining pushes. The receiver is live and unique with one
+more free slot at each step. Related provider inputs and a current heap
+budget suffice for the physical update.
+:::
+
+:::theorem "array-push-two-export" (parent := "execution") (uses := "array-push-many") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayMany.admittedTwo, FirBlueprint.Targets.UnifiedFragment.ArrayMany.capacityBoundSharp, FirBlueprint.Targets.UnifiedFragment.ArrayMany.twoPushAllCapacities") (autoDeps := false)
+The two-push program compiles and returns size two for every capacity
+from 2 through 536,870,780. One more slot exceeds the fresh address budget.
+:::
+:::proof "array-push-two-export" (uses := "array-push-many-budget, unified-named-execution")
+Check the two-push code and supply its budget to the named export
+theorem. The allocation formula establishes both adjacent capacities.
+:::
+
 :::theorem "unified-capacity-meter" (parent := "execution") (uses := "unified-capacity-export, unified-program-meter, unified-capacity-guard") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.oversized, FirBlueprint.Targets.UnifiedFragment.Capacity.capacityFit_iff, FirBlueprint.Targets.UnifiedFragment.Capacity.measured_iff, FirBlueprint.Targets.UnifiedFragment.Capacity.largest") (autoDeps := false)
 For every UInt64 capacity $`c` the meter returns successfully exactly
 when $`1 ≤ c < 2^{32}` and the fuel is at least 12. The charge is
@@ -1069,6 +1098,33 @@ installed host. Evaluate the generated export and read the header in the
 trap store to distinguish failure of the second increment from the first.
 :::
 
+:::definition "increment-import-harness" (parent := "contracts") (uses := "increment-sequence") (lean := "FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.applyPrefix, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.overflowError, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.overflowTrap, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementImport, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementFunction, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementExportModule, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.oneIncrementEnv, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementSequenceImports, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementSequenceHosts, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementSequenceCodeFrom, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementSequenceCode, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementSequenceFunction, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementSequenceModule, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementSequenceEnv, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.IncrementRows, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.failureStore, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.failureMessage") (autoDeps := false)
+Start with a physical box in local zero and run one imported increment
+per amount. The explicit test module uses the production increment host
+functions. It has no box allocation or result instruction.
+:::
+
+:::theorem "increment-import-prefix" (parent := "execution") (uses := "increment-import-harness") (lean := "FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.applyPrefix_boxed, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementReference_overflow, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementStep_overflow, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementStep_ok, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementSequenceCodeFrom_append, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.incrementSequenceRows, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.wasmPrefix, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.execImportedIncrement_overflow, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.wasmImportedIncrement_overflow, FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.firstOverflowCall") (autoDeps := false)
+A prefix that fits updates the ordinary box header by exactly the total
+of the amounts. At the crossing, the trap records the attempted count and
+the host retains the prefix heap.
+:::
+:::proof "increment-import-prefix" (uses := "increment-overflow-case")
+Match each local read and call with the corresponding import. Induct on
+the prefix, then execute the failing increment with the last paid header.
+:::
+
+:::theorem "increment-import-trap" (parent := "execution") (uses := "increment-import-harness") (lean := "FirBlueprint.Targets.UnifiedFragment.IncrementOverflowTrace.wasmSequenceFirstOverflow") (autoDeps := false)
+The source program returns for any suffix. Given a resident ordinary
+`UInt64` box, a safe prefix and a crossing increment, the Wasm harness
+traps before any suffix call. The starting physical count is supplied
+separately. This theorem leaves the compiler layout and linking open.
+:::
+:::proof "increment-import-trap" (uses := "increment-import-prefix, increment-sequence-bound")
+Use the unbounded source run for the whole sequence and execute the
+import rows through the first failing call.
+:::
+
 :::theorem "zero-push-rejection" (parent := "execution") (uses := "unified-capacity-export, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.zeroPushProviderRejects") (autoDeps := false)
 At capacity zero the source grows the Array and returns one. The
 installed provider constructs a related empty Array, then rejects
@@ -1225,6 +1281,57 @@ after $`2^{32}-2-e` successful calls.
 The fresh witness contains no promoted tags and maps the receiver
 to the base address. Thus each semantic answer determines its exact
 physical word. Apply the repeated-read theorem with this selection.
+:::
+
+### Changing indices while retaining earlier results
+
+:::definition "array-read-source" (parent := "contracts") (uses := "array-read-input") (lean := "FirBlueprint.Targets.UnifiedFragment.RetainedRead.sourceArgs, FirBlueprint.Targets.UnifiedFragment.RetainedRead.event, FirBlueprint.Targets.UnifiedFragment.RetainedRead.charge, FirBlueprint.Targets.UnifiedFragment.RetainedRead.traced, FirBlueprint.Targets.UnifiedFragment.RetainedRead.executeToEnd?, FirBlueprint.Targets.UnifiedFragment.RetainedRead.sourceReads?, FirBlueprint.Targets.UnifiedFragment.RetainedRead.misses") (autoDeps := false)
+Use the receiver as the fallback and feed a list of indices to the same entry.
+Each invocation starts with the entire runtime left by the preceding one.
+Count just those reads that select the fallback.
+:::
+
+:::theorem "array-read-source-run" (parent := "execution") (uses := "array-read-source") (lean := "FirBlueprint.Targets.UnifiedFragment.RetainedRead.sourceRetain, FirBlueprint.Targets.UnifiedFragment.RetainedRead.executeToEnd_sound, FirBlueprint.Targets.UnifiedFragment.RetainedRead.source_state, FirBlueprint.Targets.UnifiedFragment.RetainedRead.source_read, FirBlueprint.Targets.UnifiedFragment.RetainedRead.source_reads, FirBlueprint.Targets.UnifiedFragment.RetainedRead.misses_eq") (autoDeps := false)
+For any Array that fits its declared capacity, the source interpreter returns
+in six steps per call, even when the receiver's count passes the Wasm limit.
+Each miss adds one reference and every call records its arguments and result.
+:::
+:::proof "array-read-source-run" (uses := "array-read-selection")
+Evaluate the wrapper up to the external request. In range, retaining the
+tagged element leaves the heap alone. Otherwise update the receiver.
+Resume the continuation and thread the final state through the remaining
+calls. The number of increments is the number of out-of-range indices.
+:::
+
+:::definition "array-read-index-list" (parent := "contracts") (uses := "array-read-source, array-read-module") (lean := "FirBlueprint.Targets.UnifiedFragment.RetainedRead.runIndices, FirBlueprint.Targets.UnifiedFragment.RetainedRead.batch?, FirBlueprint.Targets.UnifiedFragment.RetainedRead.Active, FirBlueprint.Targets.UnifiedFragment.RetainedRead.FirstMiss, FirBlueprint.Targets.UnifiedFragment.RetainedRead.Agrees") (autoDeps := false)
+The Wasm runner forwards the physical store and retains each returned word.
+The first unaffordable read selects the fallback after the preceding
+misses have filled the reference count. In-range reads may still occur
+between the last successful increment and the trap.
+:::
+
+:::theorem "array-read-active" (parent := "execution") (uses := "array-read-index-list") (lean := "FirBlueprint.Targets.UnifiedFragment.RetainedRead.selection, FirBlueprint.Targets.UnifiedFragment.RetainedRead.start, FirBlueprint.Targets.UnifiedFragment.RetainedRead.Active.step, FirBlueprint.Targets.UnifiedFragment.RetainedRead.Active.stop, FirBlueprint.Targets.UnifiedFragment.RetainedRead.Active.finish, FirBlueprint.Targets.UnifiedFragment.RetainedRead.first_miss, FirBlueprint.Targets.UnifiedFragment.RetainedRead.Active.failAt") (autoDeps := false)
+Every successful prefix preserves the runtime relation, including the
+arguments and results in the trace. The first unpaid fallback traps
+without appending a successful event.
+:::
+:::proof "array-read-active" (uses := "array-read-domain, array-read-source-run, array-read-compiled, array-read-setup")
+Reuse the mapping of the receiver for each new request. The stored count
+tracks the number of misses and the typed request extends the trace
+relation. Split at the first missed increment that no longer fits.
+:::
+
+:::theorem "array-read-comparison" (parent := "execution") (uses := "array-read-index-list") (lean := "FirBlueprint.Targets.UnifiedFragment.RetainedRead.batch_starts, FirBlueprint.Targets.UnifiedFragment.RetainedRead.batch_success, FirBlueprint.Targets.UnifiedFragment.RetainedRead.batch_overflow, FirBlueprint.Targets.UnifiedFragment.RetainedRead.batch_iff, FirBlueprint.Targets.UnifiedFragment.RetainedRead.batch_trap_iff") (autoDeps := false)
+Once setup succeeds, the compiled batch returns exactly when the initial
+count plus the number of misses is below two to the power 32. The source
+and target return related values in order. If a retain overflows, the
+trace length locates the offending index. The source interpreter returns
+the receiver there with count exactly two to the power 32.
+:::
+:::proof "array-read-comparison" (uses := "array-read-active, array-read-source-run")
+Compare the two runs using the same successful prefix. On a trap relate
+the final physical runtime to the source state immediately before the
+unpaid read, then evaluate that read on the source alone.
 :::
 
 ## Typed unboxing for all scalar kinds
@@ -1860,6 +1967,55 @@ every 64-bit payload.
 :::proof "scalar-flow-count-iff" (uses := "scalar-flow-rebox-bound, increment-sequence-bound")
 The scan accepts precisely when the final count fits the header.
 Use the compiled sequence boundary for both directions.
+:::
+
+### Returning the original scalar
+
+:::definition "scalar-chain" (parent := "contracts") (uses := "scalar-flow-scan, typed-unbox-roundtrip") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Payload, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Carries, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.chain") (autoDeps := false)
+Follow one parameter through boxes, checked increments and matching
+unboxes up to a scalar return. The scan records the current binder and
+the count bound for the current box. On success it returns the number of
+boxes created. The semantic invariant also records the original payload.
+:::
+
+:::theorem "scalar-chain-budget" (parent := "execution") (uses := "scalar-chain") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Payload.fresh, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Payload.inc, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.unknown, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.checked, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.chain_budget") (autoDeps := false)
+A successful scan implies the straight-line guard check and constructs
+a complete charged return of the original scalar. The charge is the
+number of boxes times the cost of boxing that payload. This includes
+tagged source values that need a physical allocation.
+:::
+:::proof "scalar-chain-budget" (uses := "scalar-flow-local, typed-unbox-roundtrip")
+Start each box with count one. An increment changes the count in an
+ordinary cell and preserves the exact unbox result. The unbox puts that
+result in the next binder. The scan rejects any loss of the tracked fact
+before the final return.
+:::
+
+:::theorem "scalar-chain-run" (parent := "execution") (uses := "scalar-chain, unified-program") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.chain_runner") (autoDeps := false)
+For an admitted one-parameter entry with matching scalar input and result
+ABIs, a successful scan and enough space suffice. The source returns and
+the compiled export returns the original physical lane for every
+sufficiently large fuel allowance.
+:::
+:::proof "scalar-chain-run" (uses := "scalar-chain-budget, unified-named-execution, typed-unbox-export")
+Bind the represented parameter, then supply the derived execution budget
+to the named execution theorem. Scalar representation uniquely determines
+the result word.
+:::
+
+:::definition "scalar-rebox-example" (parent := "contracts") (uses := "scalar-chain") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.entry, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.param, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.pack, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.unpack, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.body, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.declaration, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.program") (autoDeps := false)
+Increment a first box by 4,294,967,294, unbox it, box the result and
+increment the second box by two. Return the final unboxed scalar.
+:::
+
+:::theorem "scalar-rebox-run" (parent := "execution") (uses := "scalar-rebox-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.two, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.admitted, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.compiled") (autoDeps := false)
+The unified checker admits the program for `UInt8`, `UInt32` and `UInt64`.
+Both machines return the original bits on every input of those types.
+There is no remaining source return or space hypothesis.
+:::
+:::proof "scalar-rebox-run" (uses := "scalar-chain-run, typed-unbox-roundtrip")
+The scan finds two boxes. Even when both require physical allocation,
+the total charge is at most 80 bytes in the fresh store.
 :::
 
 ### Applying the scan to captured code
@@ -2666,6 +2822,17 @@ the number of completed events. The evaluator returns no value.
 :::proof "affine-iteration-trap" (uses := "affine-iteration-run, affine-host-failure, affine-generated-execution")
 Propagate the failing host call through the generated body and then
 through the successful prefix, preserving the trap store.
+:::
+
+:::theorem "affine-iteration-iff" (parent := "execution") (uses := "affine-iteration") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.iterateValue_closedForm, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.iterateCost_recurrence, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.firstUnfitIteration, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.firstFailure_after_successful_iterations_for_more, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.repeatExecutable_failureAfterPrefix, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.evaluateIterations_iff") (autoDeps := false)
+After `n` calls the result is `2^n * a + (2^n - 1) * (b + 1)`.
+Given room for the original operands, the executable returns that value
+exactly when the cumulative cost fits the address space.
+:::
+:::proof "affine-iteration-iff" (uses := "affine-iteration-run, affine-iteration-trap")
+Extend the successful prefix by one step to derive the value and cost
+recurrences. If the total exceeds the limit, locate the first unpayable
+call and propagate its trap through every longer request.
 :::
 
 # Replacing Nat imports with defined functions

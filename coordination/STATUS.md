@@ -8,7 +8,7 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Local main `e87b8442d` includes arbitrary affine batches and scalar flow. Represented entry checks and retained Array reads through `a70e6bd3e`. Next relate the fallback trap to the raw source run. No production contracts changed. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Local main `e1bc38474` includes retained reads and affine feedback. Mixed read trace refinement and scalar chain termination through `57f8971c6`. Next extend compiled scalar families. No production contracts changed. |
 
 ## Active proof work
 
@@ -19,9 +19,9 @@ on `swarm/sum`, and the chapter associations in the integration worktree.
 
 | Lane | Lease | Goal |
 |---|---|---|
-| entry | `UnifiedNaturalEntry.lean`, `CapturedList{Encoding,Reads,Addition}.lean`, `CapturedAffineMachine*.lean`, `CapturedAffineSuccess*.lean`, `CapturedAffineIterate*.lean` | Feedback and first failing iteration through `83d5cd234` on `swarm/entry-success`. |
-| operands | `UnifiedKnownBox*.lean`, `UnifiedArrayMany*.lean` | Compiled parameter round trip through `331bd5967`. Check repeated Array pushes. |
-| resources | `UnifiedIncrement*.lean` | First compiled overflow through `98407ade1`. Generalize to arbitrary prefixes. |
+| entry | `UnifiedNaturalEntry.lean`, `CapturedList{Encoding,Reads,Addition}.lean`, `CapturedAffineMachine*.lean`, `CapturedAffineSuccess*.lean`, `CapturedAffineIterate*.lean` | Iteration budget equivalence through `f53932abf` on `swarm/entry-success`. |
+| operands | `UnifiedKnownBox*.lean`, `UnifiedArrayMany*.lean` | Capacity-bounded push chains through `f353fcdc3`. Generalize two-push compiler admission. |
+| resources | `UnifiedIncrement*.lean` | Arbitrary prefix in the Wasm import harness through `f183221b7`. Connect the production layout. |
 | challenge | `UnifiedCapacityRejection*.lean` | Compiled zero-capacity trap through `c1b19fb06`. Check allocation failure before the push. |
 
 ## Proof boundaries
