@@ -253,6 +253,10 @@ the offending operation and the {bpref "unified-last-accepted"}[last safe
 prefix]. The {bpref "unified-failure-boundary"}[counterexamples] show why
 the checks matter. In {bpref "diagnostic-wasm-runs"}[compiled examples]
 one failure gives a return at the wrong width and three give traps.
+The {bpref "increment-headroom"}[increment theorem] gives the exact
+count bound for one fresh box. At {bpref "zero-push-rejection"}[zero
+capacity] the source grows the Array while the installed provider
+rejects the push.
 The {bpref "typed-unbox-roundtrip"}[seven scalar round trips] use
 the actual operand. The {bpref "unbox-admission-exclusion"}[structured
 admission rule] still excludes every unbox. The
@@ -290,6 +294,11 @@ uses one level of Wasm nesting and at most
 {bpref "affine-total-bound"}[200 bytes including both inputs]. The
 {bpref "resident-list-contiguous-agreement"}[contiguous layout] connects a
 mathematical list to both the source heap and decoded export.
+The {bpref "captured-list-execution"}[fresh list runner] also constructs
+the input using the actual allocation hosts. For $`n` words it needs
+{bpref "captured-list-depth"}[$`3n+2` levels of Wasm nesting].
+The {bpref "captured-list-space"}[space bounds] count promotions of
+individual heads and partial sums separately.
 
 At the byte boundary, the {bpref "active-data-segment-adaptation"}[memory
 theorem] covers active data initialization. The

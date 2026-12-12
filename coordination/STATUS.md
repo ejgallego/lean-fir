@@ -8,20 +8,20 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Named-run replay, guarded recovery and mixed numeric execution checked through `b1fd70d21`. Next decision is how to state the general entry and resource premises. No production contracts changed. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Fresh module execution and exact fuel for affine, length and sum through `89b9030ee`. Next prove what happens when the input fits but suffix additions exhaust the heap. No production contracts changed. |
 
 ## Active proof work
 
 Each worker has a single lease under `blueprint/FirBlueprint/Targets/`
 in `.worktrees/swarm-<lane>` on `swarm/<lane>`. Astra owns integration,
-the affine cost and runner, and the chapter associations.
+the captured runners, their gas and space bounds, and the chapter associations.
 
 | Lane | Lease | Goal |
 |---|---|---|
-| entry | `UnifiedNaturalEntry.lean` | Construct the two physical operands and paid entry from the fresh module. |
+| entry | `UnifiedNaturalEntry.lean`, `CapturedList{Encoding,Reads,Addition}.lean` | Input construction and host steps for list recursion. |
 | operands | `UnifiedKnownBox*.lean` | Derive the unbox guard from source information and reject the wrong kind. |
-| resources | `UnifiedIncrement*.lean` | Prove the exact count bound and compiled result for variable increments. |
-| challenge | `UnifiedCapacityRejection*.lean` | Check zero capacity against the installed in-place Array provider. |
+| resources | `UnifiedIncrement*.lean` | Prove the exact count bound and compiled result for sequences of increments. |
+| challenge | `UnifiedCapacityRejection*.lean` | Prove the compiled zero-capacity trap for the installed in-place Array provider. |
 
 ## Proof boundaries
 

@@ -8,8 +8,11 @@ import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
 import FirBlueprint.Targets.CapturedLengthSpine
 import FirBlueprint.Targets.CapturedAffineDepth
+import FirBlueprint.Targets.CapturedListExecutable
 import FirBlueprint.Targets.CapturedForwardHead
 import FirBlueprint.Targets.UnifiedCapacity
+import FirBlueprint.Targets.UnifiedIncrement
+import FirBlueprint.Targets.UnifiedCapacityRejection
 import FirBlueprint.Targets.UnifiedProductTrace
 import FirBlueprint.Targets.GuardWasmRuns
 import FirBlueprint.Targets.BoxPressure
@@ -992,6 +995,32 @@ overflows leave a live count of $`2^{32}`. Every live represented
 count fits the 32-bit header, and the observation fixes the heap.
 :::
 
+:::definition "increment-boxed" (parent := "contracts") (uses := "unified-program") (lean := "FirBlueprint.Targets.UnifiedFragment.Increment.entry, FirBlueprint.Targets.UnifiedFragment.Increment.program, FirBlueprint.Targets.UnifiedFragment.Increment.body, FirBlueprint.Targets.UnifiedFragment.Increment.initialArgs, FirBlueprint.Targets.UnifiedFragment.Increment.finalRuntime") (autoDeps := false)
+Box a 64-bit input, increment its reference count by a fixed natural
+number $`k`, and return the box. Its initial count is one.
+:::
+
+:::theorem "increment-headroom" (parent := "execution") (uses := "increment-boxed, unified-execution-budget, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Increment.admitted, FirBlueprint.Targets.UnifiedFragment.Increment.rawReturns, FirBlueprint.Targets.UnifiedFragment.Increment.execution, FirBlueprint.Targets.UnifiedFragment.Increment.safeExport, FirBlueprint.Targets.UnifiedFragment.Increment.overflowBoundary") (autoDeps := false)
+The source returns for every amount and payload. The compiled export
+has a refined return on every payload when $`1+k < 2^{32}`. At or
+above the boundary no returned store can represent the final count.
+:::
+:::proof "increment-headroom" (uses := "unified-named-execution, unified-failure-boundary")
+The freshly allocated cell is the only possible receiver. Apply the
+count bound once to replay the increment. Conversely the heap relation
+would force the final live count into the 32-bit header.
+:::
+
+:::theorem "zero-push-rejection" (parent := "execution") (uses := "unified-capacity-export, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.zeroPushProviderRejects") (autoDeps := false)
+At capacity zero the source grows the Array and returns one. The
+installed provider constructs a related empty Array, then rejects
+the push at index zero with a field bounds error.
+:::
+:::proof "zero-push-rejection" (uses := "unified-capacity-boundary, unified-push-domain")
+Use the receiver returned by the empty allocation in the next request.
+Its capacity is still zero, so the first push has no writable slot.
+:::
+
 :::definition "diagnostic-wasm-results" (parent := "contracts") (uses := "unified-failure-programs, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.start, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.input, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.charged, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.fault, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.Expected") (autoDeps := false)
 Run each export at input $`2^{32}+3`. Use the module's actual initial
 store and host tables with a zeroed host heap extending 128 bytes
@@ -1537,6 +1566,15 @@ path of the specified length ending in a yielded value in the derived
 runtime. This count excludes entry and the terminal inspection.
 :::
 
+:::theorem "captured-raw-threshold" (parent := "execution") (uses := "unified-measured-return, source-fuel-runner, unified-program") (lean := "FirBlueprint.Targets.UnifiedFragment.Captures.MeasuredReturn.raw_iff") (autoDeps := false)
+For a statically guarded capture a measured return determines both
+the first terminal fuel and the only possible source observation.
+:::
+:::proof "captured-raw-threshold" (uses := "unified-static-guards, unified-static-export")
+Raise both runs to the larger fuel to identify their observations.
+The guard check then recovers the measured charge of the earlier run.
+:::
+
 :::theorem "captured-source-fuel" (parent := "execution") (uses := "captured-natural-costs, source-fuel-runner") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.CountedRC.entrySteps, FirBlueprint.Targets.CapturedRealAlgorithms.CountedRC.run_iff, FirBlueprint.Targets.UnifiedFragment.Captures.affineRun_iff, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.sourceRun_iff, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.Algorithm.sourceEvaluates") (autoDeps := false)
 For represented inputs on a source heap with all locations below the
 allocation cursor, the affine call needs exactly 15 fuel. Both recursive
@@ -1747,14 +1785,14 @@ returned word in the final heap. The outer runner first invokes the
 production compiler on its program argument.
 :::
 
-:::theorem "affine-fresh-execution" (parent := "execution") (uses := "affine-runner, unified-invocation-safety, captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.executable, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.threshold, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.stable, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.unique, FirBlueprint.Targets.UnifiedFragment.Captures.MeasuredReturn.raw_iff") (autoDeps := false)
+:::theorem "affine-fresh-execution" (parent := "execution") (uses := "affine-runner, unified-invocation-safety, captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.executable, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.threshold, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.stable, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.unique") (autoDeps := false)
 One compilation covers all pairs of unsigned 32-bit inputs. The raw
 interpreter returns exactly from fuel 15 onward. The body reserve is
 then sufficient exactly when it covers the measured charge. The
 concrete runner also has a least successful fuel and returns the
 same natural $`(a+b)+(a+1)` at every greater fuel.
 :::
-:::proof "affine-fresh-execution" (uses := "affine-total-bound, unified-natural-entry, captured-metered-exports, captured-result-decoding, unified-static-guards, source-fuel-runner")
+:::proof "affine-fresh-execution" (uses := "affine-total-bound, unified-natural-entry, captured-metered-exports, captured-result-decoding, captured-static-admission, captured-raw-threshold")
 Construct the initial state from the two input allocations and use
 the metered theorem to relate every successful source observation to
 the decoded target result. Wasm successes persist at larger fuel, so
@@ -1838,6 +1876,81 @@ $`n+n` starting at fuel 27. This heap has no concrete representation.
 The outer head points at the next free location. Adding zero to the
 inner value $`n` allocates that location. The outer addition reads
 the new object twice and releases it after allocating the answer.
+:::
+
+### Running length and sum from ordinary lists
+
+:::definition "captured-list-encoder" (parent := "contracts") (uses := "captured-natural-costs, address-space") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.Words, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.bytes, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.promotedSums, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.prepend?, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.encode?") (autoDeps := false)
+Start with the immediate empty list. For each cons, encode the tail
+first, allocate the natural head, and call the constructor host with
+the two words. A promoted head takes space in addition to the cell.
+:::
+
+:::theorem "captured-list-entry" (parent := "execution") (uses := "captured-list-encoder, concrete-runtime-relation, captured-sum-spine") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.fixtureEncodedNatList, FirBlueprint.Targets.CapturedRealAlgorithms.fixtureLocationsBeforeNext, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.encode, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.cursor, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.encode_iff") (autoDeps := false)
+For a list of unsigned 32-bit values the encoder succeeds exactly
+when the initial cursor plus the input charge fits the address space.
+The resulting store represents the source list. Any additional
+reserve included in the initial bound remains available for the call.
+:::
+:::proof "captured-list-entry" (uses := "unified-natural-entry")
+Each fresh source constructor preserves reads of the existing spine.
+On the target, keep the tail word related through the allocation of
+the head. The two successful allocation steps determine the final
+cursor, which also proves necessity of the input bound.
+:::
+
+:::theorem "captured-list-space" (parent := "execution") (uses := "captured-list-encoder, captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.input_eq, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.input_bounds, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum_tagged, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum_eq, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum_fits, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.uniform_iff, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.input_uniform_iff") (autoDeps := false)
+For $`n` cells, $`h` promoted heads and $`s` promoted nonempty suffix
+sums, the input costs $`48n+40h` bytes. When the input fits, summing
+requires another $`40s` bytes. The largest lengths for which every
+word list fits are 48,806,434 for length and 33,554,424 for sum.
+:::
+:::proof "captured-list-space" (uses := "captured-list-entry")
+The space occupied by constructors alone bounds the number of inputs.
+Hence the largest possible sum still fits the source tag range and
+each promoted result costs 40 bytes. Repeating the largest word
+promotes every head and every suffix sum, attaining both worst cases.
+:::
+
+:::definition "captured-list-layout" (parent := "contracts") (uses := "numeric-depth-test") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.listFn, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.branch, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.consCode, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.afterCall, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.nilCode, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.Layout, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.Unary") (autoDeps := false)
+Both exports test the empty tag, then the cons tag. The cons arm
+projects the tail and calls the same function. Sum also projects the
+head. After recursion each arm uses only local operations and imports.
+:::
+
+:::theorem "captured-list-depth" (parent := "execution") (uses := "captured-list-layout, concrete-runtime-relation") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.lengthLayout, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sumLayout, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.getTag_read, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.cons_read_projections, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.nil_fuel, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.cons_fuel, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.depth") (autoDeps := false)
+Given a represented list of length $`n` in a clean store, either
+generated function runs out of Wasm fuel exactly below $`3n+2`.
+This threshold holds even when an addition could fail for lack of
+space on the way back.
+:::
+:::proof "captured-list-depth"
+Check the lowered function, its adapted body and the resolved read
+imports. Tag and projection reads preserve the store. The empty
+branch needs two levels. Each cons adds one level for each of the
+two nested conditionals and one for the recursive call. An imported
+call can trap, but never consumes another level of nesting.
+:::
+
+:::definition "captured-list-runner" (parent := "contracts") (uses := "captured-list-encoder, unified-checked-acceptance, captured-result-reader, unified-invocation-safety") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.invoke?, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.evaluate?, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.Agreement") (autoDeps := false)
+Compile the program, encode the list in its fresh store, and run
+the named export. The raw invocation distinguishes a missing entry
+or failed encoding from a Wasm result. The evaluator then decodes
+the returned natural using the final store.
+:::
+
+:::theorem "captured-list-execution" (parent := "execution") (uses := "captured-list-runner, captured-list-space") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.agreement, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.Agreement.result, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.length, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.length_eq, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.listSum_eq, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.noRoom, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.length_eq_some, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.length_words, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum_words") (autoDeps := false)
+When the input and operation fit, both exports agree with the
+original Lean functions. At length $`n` the first source return takes
+$`11n+5` transitions and the first Wasm success takes $`3n+2` levels.
+For length, successful evaluation at a given fuel is equivalent to
+sufficient nesting and space for the input alone.
+:::
+:::proof "captured-list-execution" (uses := "captured-list-entry, captured-list-depth, captured-metered-exports, captured-result-decoding, captured-static-admission, captured-raw-threshold")
+Apply the measured export to the constructed input. Fuel monotonicity
+identifies every completed run with its successful result and store.
+The depth calculation supplies all smaller failures. Decode that same
+store and use induction on the original list to identify the answer.
 :::
 
 # Replacing Nat imports with defined functions
