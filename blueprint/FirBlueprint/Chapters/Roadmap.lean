@@ -471,6 +471,12 @@ The existing example slice is Nat addition in the actual validation interpreter.
    refinement] suffices to obtain a priced response at the ordinary
    object signature. Paying for it still requires a frame and space.
 
+The {ref "numeric-bodies"}[mixed-body proof] composes these decisions
+with natural literals and signed calls. The {bpref "numeric-recognition"}[source
+reader] determines the minimum fuel and complete return observation.
+{bpref "numeric-preservation"}[Preservation] uses the combined provider
+and an invocation-specific reserve.
+
 ## Shared semantic decision: Int responses
 
 The {bpref "signed-realization"}[four validation operations] now

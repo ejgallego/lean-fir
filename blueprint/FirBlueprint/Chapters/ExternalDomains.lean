@@ -2,7 +2,7 @@ import Verso
 import VersoManual
 import VersoBlueprint
 import FirBlueprint.Chapters.W6
-import FirBlueprint.Targets.TaggedCallsExport
+import FirBlueprint.Targets.NumericBodyExport
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -508,6 +508,97 @@ whose signed sum is minus 4294967296 with final cursor 1144.
 :::proof "tagged-executable" (uses := "tagged-generated")
 Substitute the two actual allocations and the raw run at the requested
 fuel. The singleton output and the last event give the two readings.
+:::
+
+
+# Calling several numeric imports in one body
+%%%
+tag := "numeric-bodies"
+%%%
+
+A single returned observation can depend on several different decoders.
+The same physical payload may be used as a natural in one request and
+as a signed integer in the next. The calculation below threads the
+actual source heap and environment through every binding. It predicts
+the whole observation and the space to reserve before executing Wasm.
+
+:::definition "numeric-dispatch" (parent := "contracts") (uses := "signed-provider, nat-rooted-handlers, external-site-admission") (lean := "FirBlueprint.Targets.NumericBody.source, FirBlueprint.Targets.NumericBody.provider, FirBlueprint.Targets.NumericBody.Agrees") (autoDeps := false)
+Dispatch natural addition to the addition implementation and the four
+signed names to the signed implementation. Source agreement asks for
+identical responses, including failures, on these five names.
+:::
+
+
+:::theorem "numeric-laws" (parent := "execution") (uses := "numeric-dispatch, concrete-runtime-relation, source-handler-inclusion") (lean := "FirBlueprint.Targets.NumericBody.agrees, FirBlueprint.Targets.NumericBody.included, FirBlueprint.Targets.NumericBody.integer, FirBlueprint.Targets.NumericBody.natural, FirBlueprint.Targets.NumericBody.scalar") (autoDeps := false)
+The restricted source agrees on this domain. Every successful response
+is also a validation response. The combined concrete table satisfies
+all three refinement laws for the restricted source.
+:::
+:::proof "numeric-laws" (uses := "signed-provider-laws, nat-rooted-refinement")
+The request relation preserves the name. Split on natural addition
+on both sides and use the matching provider law for each result family.
+:::
+
+
+:::definition "numeric-body" (parent := "contracts") (uses := "numeric-dispatch, external-site-checkers, abi-kind-refinement") (lean := "FirBlueprint.Targets.NumericBody.Producer, FirBlueprint.Targets.NumericBody.Body, FirBlueprint.Targets.NumericBody.Result, FirBlueprint.Targets.NumericBody.one?, FirBlueprint.Targets.NumericBody.predict?, FirBlueprint.Targets.NumericBody.named?") (autoDeps := false)
+A body is a sequence of natural literals at `tobject` and nonempty
+external lets at the five numeric names, followed by a variable return.
+Each import returns `tobject` and has wide parameters as in
+{bpref "external-site-wide"}[]. The predictor binds actual arguments,
+updates the source runtime and accumulates every result price, even
+for discarded values.
+:::
+
+
+:::definition "numeric-binding" (parent := "contracts") (uses := "numeric-body, residual-external-data, pure-paid-body") (lean := "FirBlueprint.Targets.NumericBody.Typed, FirBlueprint.Targets.NumericBody.Valid, FirBlueprint.Targets.NumericBody.Ready") (autoDeps := false)
+Successful compiled reads have semantically typed bindings whenever
+the source lookup succeeds. A ready producer preserves this invariant
+and residual validation. It contributes a known number of source steps
+and extends any paid derivation for the remaining body.
+:::
+
+
+:::theorem "numeric-step" (parent := "execution") (uses := "numeric-binding, numeric-dispatch") (lean := "FirBlueprint.Targets.NumericBody.Typed.extend, FirBlueprint.Targets.NumericBody.three, FirBlueprint.Targets.NumericBody.literalReady, FirBlueprint.Targets.NumericBody.callReady, FirBlueprint.Targets.NumericBody.Producer.ready, FirBlueprint.Targets.NumericBody.Producer.complete") (autoDeps := false)
+Every successful producer calculation is ready for an agreeing source
+implementation. Conversely a returning suffix forces the calculation
+to succeed, including reads of operands whose result is never used.
+:::
+:::proof "numeric-step" (uses := "external-site-response, external-site-wide, external-site-decision, pure-paid-numbers")
+At a call, validation supplies directional refinement and the exact
+destination read. Reconstruct the response from the operands, replay
+staging, invocation and binding, then insert the result in the typed
+environment. A literal takes just one advance.
+:::
+
+
+:::theorem "numeric-recognition" (parent := "execution") (uses := "numeric-body, numeric-binding, supported-function-package, source-fuel-runner") (lean := "FirBlueprint.Targets.NumericBody.Body.complete, FirBlueprint.Targets.NumericBody.Body.sound, FirBlueprint.Targets.NumericBody.Body.raw_iff, FirBlueprint.Targets.NumericBody.Body.named, FirBlueprint.Targets.NumericBody.readEntry, FirBlueprint.Targets.NumericBody.Body.recognizes") (autoDeps := false)
+For a supported function with selected result `tobject` and exactly
+its nonzero arity of arguments, a named return occurs precisely when
+prediction succeeds and fuel is sufficient. The threshold is three
+plus one per literal and three per call. The observation agrees in
+value, heap, world and trace. No target frame or input type hypothesis
+is needed for this source equivalence.
+:::
+:::proof "numeric-recognition" (uses := "numeric-step, source-run-fuel-threshold")
+Induct down the validated body. A missing return binding faults.
+Otherwise the return takes one advance and a terminal inspection.
+The named entry adds one more advance. In reverse, remove the
+determined prefix of a successful run at each producer.
+:::
+
+
+:::theorem "numeric-preservation" (parent := "execution") (uses := "numeric-body, numeric-dispatch, supported-export-package, lcnf-entry-condition, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.NumericBody.Body.preserves, FirBlueprint.Targets.NumericBody.Body.fromValidation, FirBlueprint.Targets.NumericBody.Body.agreement") (autoDeps := false)
+Use the entry frame with the actual bound parameters, the matching
+cache layout and enough reserve for the prediction. A named validation
+return then gives refined termination of the selected Wasm export.
+For the combined provider, successful prediction also gives equality
+of both FIR runners at every fuel, including suspended states.
+:::
+:::proof "numeric-preservation" (uses := "numeric-recognition, numeric-laws, pure-paid-export, source-handler-replay")
+Recover typed reads from the initial state relation. The prediction
+builds the whole paid derivation at its computed charge. Apply the
+export theorem and replay the successful restricted run under
+validation. No uniform address-space law is required.
 :::
 
 
