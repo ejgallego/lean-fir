@@ -14,6 +14,7 @@ import FirBlueprint.Targets.NatFragmentMonotone
 import FirBlueprint.Targets.NatFragmentDomain
 import FirBlueprint.Targets.NatFragmentRebind
 import FirBlueprint.Targets.NatFragmentGuardedReturn
+import FirBlueprint.Targets.NatFragmentBodyConverse
 import FirBlueprint.RetainedInitializerScene
 import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.NatAddHygiene
@@ -2302,6 +2303,79 @@ implementation. Spend the frame reserve along the admitted
 path and identify the result by determinism of the source run.
 The {bpref "nat-partial-double"}[partial doubling example]
 exercises this conclusion on a frame with one missing binding.
+:::
+
+
+## When the reservation is smaller than the allocation
+
+The frame promises a lower bound on free space. A failed
+reserve check alone leaves the Wasm outcome open. We can
+decide it from the cursor if the installed table also agrees
+on failures. This matters because the frame's refinement
+laws cover successful requests.
+
+:::definition "nat-table-compat" (parent := "contracts") (uses := "nat-rooted-handlers, binary-natural-provider") (lean := "FirBlueprint.Targets.NatFragment.Table.Compatible, FirBlueprint.Targets.NatFragment.Table.put, FirBlueprint.Targets.NatFragment.Table.HostPair, FirBlueprint.Targets.NatFragment.Table.Matches, FirBlueprint.Targets.NatFragment.Table.Pair, FirBlueprint.Targets.NatFragment.Table.Same, FirBlueprint.Targets.NatFragment.Table.install") (autoDeps := false)
+Compare the installed table with the strict provider at the
+generated addition request for every lane array and runtime.
+Require equality of the entire result. Relate host results,
+continuations and final results by changing just the table
+field in each store.
+:::
+
+
+:::theorem "nat-table-exchange" (parent := "execution") (uses := "nat-table-compat, nat-fragment-profile, nat-fragment-correspondence") (lean := "FirBlueprint.Targets.NatFragment.Table.normalized, FirBlueprint.Targets.NatFragment.Table.failure, FirBlueprint.Targets.NatFragment.Table.literalMatches, FirBlueprint.Targets.NatFragment.Table.addMatches, FirBlueprint.Targets.NatFragment.Table.Same.read, FirBlueprint.Targets.NatFragment.Table.Same.write, FirBlueprint.Targets.NatFragment.Table.Same.call, FirBlueprint.Targets.NatFragment.Table.body, FirBlueprint.Targets.NatFragment.Table.sameExport, FirBlueprint.Targets.NatFragment.Table.outcome") (autoDeps := false)
+The normalized provider is compatible. At any compatible
+table, calling the compiled export at any depth on arbitrary
+arguments agrees with installing that table in the result of
+the strict run. This preserves traps, messages and the caller
+stack tail, even without a source state.
+:::
+:::proof "nat-table-exchange" (uses := "nat-rooted-refinement, nat-fragment-compiler-acceptance, nat-fragment-export-independence")
+Resolve the literal and addition hosts. For the latter, compare
+the exact request after the host has checked its arguments.
+Lift equality through reads, writes and calls along the code
+layout, then through the function boundary.
+:::
+
+
+:::theorem "nat-body-physical" (parent := "execution") (uses := "nat-table-compat, nat-body-prediction, nat-body-slots, concrete-state-relation, source-handler-inclusion") (lean := "FirBlueprint.Targets.NatFragment.Body.runAt, FirBlueprint.Targets.NatFragment.Body.physical") (autoDeps := false)
+Given arity, state relatedness, a valid cursor, a compatible
+table and a successful prediction, a raw Wasm success occurs
+exactly at positive depth with enough space for the predicted
+bytes. At every positive depth the run satisfies the complete
+return or first unpaid request postcondition.
+:::
+:::proof "nat-body-physical" (uses := "nat-table-exchange, nat-fragment-raw, nat-fragment-one-fuel, nat-body-test, nat-body-layout")
+Recover the represented slots needed by the body. Run the
+strict export, exchange tables and use source determinism to
+identify the observation. Depth zero cannot return.
+:::
+
+
+:::definition "nat-body-classification" (parent := "contracts") (uses := "nat-body-prediction, nat-fragment-first-unpaid, concrete-export-termination, concrete-export-trap, return-post") (lean := "FirBlueprint.Targets.NatFragment.Body.scan?, FirBlueprint.Targets.NatFragment.Body.Classified") (autoDeps := false)
+Scan the demands from the current cursor. Outer absence
+means the entry or its inputs could not be decoded. Inner
+absence means all requests fit. Classification equates safety
+with both a clear scan and a decoded refined return. Its
+negation requires a failed scan and the corresponding trap.
+:::
+
+
+:::theorem "nat-body-boundary" (parent := "execution") (uses := "nat-body-classification, nat-table-compat, source-handler-inclusion, lcnf-entry-condition, unified-invocation-safety") (lean := "FirBlueprint.Targets.NatFragment.Body.scan_eq, FirBlueprint.Targets.NatFragment.Body.classify, FirBlueprint.Targets.NatFragment.Body.checked, FirBlueprint.Targets.NatFragment.Body.boundary") (autoDeps := false)
+Take a canonical entry with an addition implementation included
+in validation, a compatible table and an actual returning FIR
+body. Test source safety at the original fuel with all remaining
+address space. This classifies the export, including the first
+unpaid cursor and natural on failure, even with zero declared
+reserve.
+:::
+:::proof "nat-body-boundary" (uses := "nat-body-test, nat-body-physical, nat-fragment-exhaustion, source-meter-safety")
+Identify the scan from the recovered bindings. Its two cases
+give termination or a trap from depth one. Determinism
+excludes both together. The meter turns the cursor inequality
+into source safety for the given run. The
+{bpref "nat-pressure-entry"}[three-addition example] exercises
+all four possible outcomes.
 :::
 
 

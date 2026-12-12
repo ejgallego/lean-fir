@@ -228,6 +228,8 @@ The {bpref "nat-rooted-success"}[canonical Nat theorem] is vacuous.
 The {bpref "nat-uniform-incompatible"}[entry and uniform resource
 premises] cannot hold together. For a usable theorem, see the
 {bpref "nat-body-paid"}[guarded body theorem] with its own budget.
+The {bpref "nat-body-boundary"}[converse at actual free space]
+additionally requires agreement on generated import failures.
 A complete status on this definition means that the property has been defined;
 it does not prove it for a program or close the
 {bpref "compiler-return-preservation"}[intended public theorem].

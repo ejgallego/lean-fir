@@ -388,6 +388,9 @@ why import-local correctness alone does not supply the frame.
 The {bpref "nat-body-paid"}[guarded return theorem] now gives a
 computable fuel and reserve test on the actual entry environment,
 including {bpref "nat-partial-double"}[missing unused bindings].
+For a {bpref "nat-table-exchange"}[compatible table], the
+{bpref "nat-body-boundary"}[actual space test] decides refined return
+or the first trap, even on a {bpref "nat-pressure-entry"}[zero reservation].
 
 The entry frame bundles current state facts with installed-handler correctness
 laws, and the resource premises quantify over guarded steps. Expose each one's

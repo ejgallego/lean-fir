@@ -15,6 +15,7 @@ import FirBlueprint.Targets.NatFragmentShadow
 import FirBlueprint.Targets.NatFragmentProviderExamples
 import FirBlueprint.Targets.NatFragmentConstantRun
 import FirBlueprint.Targets.NatFragmentDoubleEntry
+import FirBlueprint.Targets.NatFragmentPressureEntry
 import FirBlueprint.Targets.NatFragmentMultiStep
 import FirBlueprint.Targets.CoreFragmentUniversal
 import FirTalos.Correctness.FunctionExamples
@@ -1814,6 +1815,50 @@ Remove the unread parameter and keep the first word. The
 predictor substitutes zero in the unread slot. Doubling crosses
 the immediate boundary exactly above 1073741823 and needs at
 most one limb throughout this input range.
+:::
+
+
+## Three possible traps on one entry
+
+:::definition "nat-pressure-store" (parent := "contracts") (uses := "nat-rooted-invocation, address-space") (lean := "FirBlueprint.Targets.NatFragment.Body.AtCursor, FirBlueprint.Targets.NatFragment.Body.consumed, FirBlueprint.Targets.NatFragment.Body.shifted") (autoDeps := false)
+Start with no live objects at an aligned cursor between the
+heap base and the wasm32 limit, inclusive. Use a zero-filled
+prefix of that length in the mathematical store.
+:::
+
+
+:::theorem "nat-pressure-shift" (parent := "execution") (uses := "nat-pressure-store, lcnf-entry-condition") (lean := "FirBlueprint.Targets.NatFragment.Body.emptyAt, FirBlueprint.Targets.NatFragment.Body.shift") (autoDeps := false)
+Moving the cursor this way preserves the initial frame with
+empty reuse facts and zero reservation, including both
+parameter words and the installed handler laws.
+:::
+:::proof "nat-pressure-shift" (uses := "nat-rooted-compile, nat-fragment-compiler-acceptance")
+Rebuild the frontier at the end of the prefix. There are no
+live cells, and the linked module has no cache initializers.
+:::
+
+
+:::definition "nat-pressure-requests" (parent := "contracts") (uses := "nat-fragment-plan, nat-rooted-invocation") (lean := "FirBlueprint.Targets.NatFragment.Multi.Profile, FirBlueprint.Targets.NatFragment.Multi.args, FirBlueprint.Targets.NatFragment.Multi.stop?") (autoDeps := false)
+Give both arguments of `(a + b) + (a + 1)` the largest immediate
+value, 2147483647. Compare free space with 40, 80 and 120 bytes
+in order, recording the first failing cursor and sum.
+:::
+
+
+:::theorem "nat-pressure-entry" (parent := "execution") (uses := "nat-pressure-requests, nat-pressure-store, nat-body-classification, nat-body-prediction, lcnf-entry-condition") (lean := "FirBlueprint.Targets.NatFragment.Multi.used, FirBlueprint.Targets.NatFragment.Multi.decoded, FirBlueprint.Targets.NatFragment.Multi.predict, FirBlueprint.Targets.NatFragment.Multi.scan, FirBlueprint.Targets.NatFragment.Multi.pressure") (autoDeps := false)
+Fix one compiled export, the two argument words and the FIR
+observation. The body needs fuel 12 and a safe reserve of 120.
+With zero bytes promised, the export returns 6442450942 exactly
+when at least 120 bytes remain. Below 40 it traps on 4294967294.
+From 40 through 79 it traps on 2147483648 after consuming 40.
+From 80 through 119 it traps on 6442450942 after consuming 80.
+:::
+:::proof "nat-pressure-entry" (uses := "nat-rooted-compile, nat-pressure-shift, nat-body-boundary, nat-fragment-multistep-run, source-meter-safety")
+Both parameters occur. The literal is immediate, and each
+addition promotes to a single limb. Evaluate the scan, vary
+the cursor in the frame and identify the same source
+observation by the fuel-12 run. The proof reasons about the
+array size symbolically.
 :::
 
 
