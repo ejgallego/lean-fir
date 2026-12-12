@@ -8,6 +8,7 @@ import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
 import FirBlueprint.Targets.CapturedMeasured
 import FirBlueprint.Targets.UnifiedCapacity
+import FirBlueprint.Targets.UnifiedFactorialExport
 import FirBlueprint.Targets.UnifiedCachedOption
 import FirBlueprint.Targets.UnifiedMixedTrace
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
@@ -123,7 +124,8 @@ into the unified judgment. Apply preservation to the supplied inputs.
 
 :::theorem "unified-showcase" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnified_5, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnified_word") (autoDeps := false)
 Factorial returns the represented mathematical result whenever its recursive
-allocation budget fits. For input five the export returns tagged 120, or `i32 241`.
+allocation budget fits. The {bpref "unified-factorial-range"}[exact initial range] ends at
+70,201. For input five the export returns tagged 120, or `i32 241`.
 A second export boxes a UInt64, manipulates a constructor, transfers through a
 join and runs the recursive computation. For every UInt64 input it returns the
 identical i64 word, including `0xfedcba9876543210`.
@@ -483,7 +485,7 @@ incompatibility theorem applies to this admitted body, and uniqueness
 identifies the exact state before publication.
 :::
 
-## Two exact input families
+## Exact costs for the mixed word and Array programs
 
 :::theorem "unified-mixed-trace" (parent := "execution") (uses := "unified-mixed-word, source-fuel-runner, unified-execution-budget, unified-program-meter, unified-invocation-safety") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedFinal, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedTrace, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedRun_iff, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedExact, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedMeasured_iff, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedReserve_iff") (autoDeps := false)
 For every `UInt64`, the 30th advance has yielded the input word. Reporting
@@ -543,6 +545,97 @@ positive capacity, eleven inspections reach a yielded value and the
 twelfth observes it. Meter the same path to obtain the exact charge.
 :::
 
+## Counting recursive factorial calls
+
+:::definition "unified-measured-return" (parent := "contracts") (uses := "unified-program-meter, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Captures.MeasuredReturn") (autoDeps := false)
+A measured return fixes a final observation, an exact charge and a
+least fuel bound. At each fuel level the meter reports a completed
+run exactly when the bound is met, with that observation and charge.
+:::
+
+:::theorem "unified-measured-reserve" (parent := "execution") (uses := "unified-measured-return, unified-invocation-safety") (lean := "FirBlueprint.Targets.UnifiedFragment.Captures.MeasuredReturn.reserve_iff") (autoDeps := false)
+At or above the fuel threshold, a reserve is sufficient exactly when
+it covers the charge.
+:::
+:::proof "unified-measured-reserve" (uses := "source-meter-safety, unified-meter-exact")
+The deterministic meter fixes the cost of the successful run.
+:::
+
+:::definition "unified-factorial-cost" (parent := "contracts") (uses := "unified-program, source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialResult, FirBlueprint.Targets.UnifiedFragment.Examples.factorialAllocationBytes") (autoDeps := false)
+The showcase's factorial compares the input to zero. At each positive
+input it subtracts one, recurses and multiplies on return. Writing
+$`A(x)` for the number of bytes allocated to return a natural $`x`,
+the total satisfies
+
+$$`C(0)=0,\qquad C(n+1)=A(n)+C(n)+A((n+1)!).`
+
+Comparisons and the two small literals allocate nothing. Each import
+adds an event to the source trace.
+:::
+
+:::theorem "unified-factorial-fuel" (parent := "execution") (uses := "unified-factorial-cost, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialRun_iff") (autoDeps := false)
+For any natural input represented in the source runtime, assume every
+allocated location precedes the fresh-location cursor. The named source
+run returns the specified observation exactly from $`18n+11` fuel onward.
+:::
+:::proof "unified-factorial-fuel" (uses := "source-run-fuel-threshold")
+In the base case the body makes nine advances. There are two literal
+bindings, three steps for the comparison, a join declaration, a jump,
+a case split and a return. Each successor adds eighteen advances.
+It uses those same nine steps, three each for subtraction and
+multiplication, and three to stage, enter and resume a recursive
+call. The outer invocation and the terminal inspection cost one each.
+:::
+
+:::theorem "unified-factorial-meter" (parent := "execution") (uses := "unified-execution-budget, unified-factorial-cost, unified-measured-return, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialExact, FirBlueprint.Targets.UnifiedFragment.Examples.factorialMeteredExport") (autoDeps := false)
+The result represents $`n!` and the meter charges exactly $`C(n)`.
+One compilation works for every related input with space for that
+charge. Its postcondition uses the same full runtime as the recurrence.
+:::
+:::proof "unified-factorial-meter" (uses := "unified-factorial-fuel, unified-meter-at-fuel, unified-named-execution")
+Match the recursive derivation to the runtime recurrence, then apply
+the fixed-fuel equivalence and named execution to that derivation.
+:::
+
+:::theorem "unified-factorial-costs" (parent := "execution") (uses := "unified-factorial-cost") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.FactorialBounds.costs, FirBlueprint.Targets.UnifiedFragment.Examples.factorialCost_mono, FirBlueprint.Targets.UnifiedFragment.Examples.factorialFree_iff") (autoDeps := false)
+The charge is nondecreasing. It is zero exactly through input 12.
+The last two totals needed to determine the Wasm32 cutoff are
+$`C(70201)=4294853840` and $`C(70202)=4294982488`.
+:::
+:::proof "unified-factorial-costs" (uses := "captured-zero-charge")
+Start with $`21!`, which uses two 64-bit limbs. Bound each successive
+product above and below by integers times a shared power of $`2^{64}`.
+When both bounds grow beyond two limbs, discard a low limb, rounding
+the lower bound down and the upper bound up. Advance only when the
+bounds certify a single limb count. Charge the exact aligned size at
+that width. The kernel checks the intermediate bounds, indices and
+totals in blocks of at most 4,096 advances.
+:::
+
+:::theorem "unified-factorial-budget" (parent := "execution") (uses := "unified-factorial-cost, concrete-runtime-relation, unified-invocation-safety") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialBudget_necessary, FirBlueprint.Targets.UnifiedFragment.Examples.factorialBudget_iff, FirBlueprint.Targets.UnifiedFragment.Examples.factorialSafe_limit") (autoDeps := false)
+With an initial cursor of 1,024 the address budget fits exactly when
+$`n ≤ 70201`. No cursor can accommodate the next charge. At sufficient
+fuel a larger input cannot have both a related entry state with space
+for the reserve and a safe source run at that reserve.
+:::
+:::proof "unified-factorial-budget" (uses := "unified-factorial-costs, unified-factorial-meter, unified-measured-reserve")
+Use monotonicity on either side of the two consecutive totals.
+On the source side the meter forces the same minimum charge.
+:::
+
+:::theorem "unified-factorial-range" (parent := "execution") (uses := "unified-factorial-cost, unified-measured-return, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialRange") (autoDeps := false)
+One validated factorial export in the standard initial store covers
+every natural input through 70,201. Supply the word $`2n+1`. The
+source result represents $`n!` and the adapted Wasm export
+terminates with its full return postcondition. The range is for the
+formal address budget. It gives no hardware or engine stack guarantee.
+:::
+:::proof "unified-factorial-range" (uses := "unified-factorial-budget, unified-factorial-meter")
+The input bound ensures an immediate representation and supplies
+the complete allocation budget. Use the actual compiler outputs
+to instantiate the initial runtime relation.
+:::
+
 ## Fuel and allocation for the Lean captures
 
 :::definition "captured-counted-rc" (parent := "contracts") (uses := "object-rc-preservation, executable_evaluation") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.CountedRC") (autoDeps := false)
@@ -567,12 +660,12 @@ return, and two for the projections or literal. Named entry and final
 inspection add two units in every case.
 :::
 
-:::theorem "captured-measured-runs" (parent := "execution") (uses := "captured-natural-costs, unified-program-meter, unified-invocation-safety") (lean := "FirBlueprint.Targets.UnifiedFragment.Captures.MeasuredReturn, FirBlueprint.Targets.UnifiedFragment.Captures.MeasuredReturn.reserve_iff, FirBlueprint.Targets.UnifiedFragment.Captures.affineMeasured, FirBlueprint.Targets.UnifiedFragment.Captures.lengthMeasured, FirBlueprint.Targets.UnifiedFragment.Captures.sumMeasured") (autoDeps := false)
+:::theorem "captured-measured-runs" (parent := "execution") (uses := "unified-measured-return, captured-natural-costs, unified-program-meter, unified-invocation-safety") (lean := "FirBlueprint.Targets.UnifiedFragment.Captures.affineMeasured, FirBlueprint.Targets.UnifiedFragment.Captures.lengthMeasured, FirBlueprint.Targets.UnifiedFragment.Captures.sumMeasured") (autoDeps := false)
 For each capture, at any total charge, the meter reports
 the exact result and charge at every completing bound. A reserve suffices
 there if and only if it covers the input's charge.
 :::
-:::proof "captured-measured-runs" (uses := "unified-capacity-necessity, captured-counted-rc, unified-entry-replay, unified-meter-exact, source-meter-resume")
+:::proof "captured-measured-runs" (uses := "unified-measured-reserve, unified-capacity-necessity, captured-counted-rc, unified-entry-replay, unified-meter-exact, source-meter-resume")
 Translate the RC derivation to the unified language. Use the counted
 path to fix the fuel threshold and charged replay to identify the total.
 :::
