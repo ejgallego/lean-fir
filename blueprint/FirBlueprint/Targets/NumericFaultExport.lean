@@ -33,12 +33,13 @@ theorem traps (body : Body program code)
     (uses : st.host.externals = provider)
     (pred : predict? program rt env code = some result)
     (short : wordModulus < st.host.runtime.heap.heapCursor + result.bytes) :
-    ∃ stop before err msg,
+    ∃ stop before msg,
       first? program rt env st.host.runtime.heap.heapCursor code = some stop ∧
       before.host.runtime.heap.heapCursor = stop.cursor ∧
+      before.host.runtime.trace.size = stop.completed ∧
       wordModulus < stop.cursor + stop.bytes ∧
       ∀ k, Wasm.run (k+1) target.wasmModule spec.targetFunctionIndex st params hosts.env =
-        .Trap (failed before err) msg := by
+        .Trap (failed before stop.error) msg := by
   have old := entry.2.cacheFrame.budget.2
   let slack := wordModulus - st.host.runtime.heap.heapCursor
   have full : st.host.runtime.heap.heapCursor + slack = wordModulus := by unfold slack; omega
@@ -47,16 +48,16 @@ theorem traps (body : Body program code)
     (spec.validatedCodeRoot_rootResult caches ready.2)
   have path := body.paid spec root agrees entry pred
   have flat := generatedDepth spec.toConcreteSupportedFunction path body.priced
-  obtain ⟨stop,found,overflow,_,q,err,msg,prefixPath,atEnd,trap⟩ :=
+  obtain ⟨stop,found,overflow,_,q,msg,prefixPath,atEnd,completed,trap⟩ :=
     reach path body.priced aligned uses full (by omega)
   rw [spec.contextProgram] at found
-  refine ⟨stop,q.store,err,msg,found,atEnd,overflow,?_⟩
+  refine ⟨stop,q.store,msg,found,atEnd,completed,overflow,?_⟩
   have initial := through prefixPath ⟨rfl,(Bool.and_eq_true_iff.mp flat).2⟩ trap
   intro k
   rw [Wasm.run_eq spec.notImport,spec.targetFunctionFound]
   have run : Wasm.exec (k+1) target.wasmModule st
       (spec.targetFunction.toLocals (params.take spec.targetFunction.numParams).reverse)
-      spec.targetFunction.body hosts.env = .Trap (failed q.store err) msg := by
+      spec.targetFunction.body hosts.env = .Trap (failed q.store stop.error) msg := by
     rw [← entry.1,List.take_length]
     exact initial k
   simp only [run]
@@ -75,8 +76,9 @@ def Boundary (spec : ConcreteSupportedExport program ctx code sym fn target host
   (∀ k vs last, run k = .Success vs last → result.post spec.sourceResultKind st last vs) ∧
   (∀ stop, scan = some stop →
     wordModulus < stop.cursor + stop.bytes ∧
-    ∃ before err msg, before.host.runtime.heap.heapCursor = stop.cursor ∧
-      ∀ k, run (k+1) = .Trap (failed before err) msg)
+    ∃ before msg, before.host.runtime.heap.heapCursor = stop.cursor ∧
+      before.host.runtime.trace.size = stop.completed ∧
+      ∀ k, run (k+1) = .Trap (failed before stop.error) msg)
 
 theorem boundary (body : Body program code)
     (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)
@@ -110,7 +112,7 @@ theorem boundary (body : Body program code)
         rw [(gas k).1,success] at done
         cases done
         exact post
-  · obtain ⟨stop,before,err,msg,scan,atEnd,overflow,run⟩ :=
+  · obtain ⟨stop,before,msg,scan,atEnd,completed,overflow,run⟩ :=
       traps body spec caches root entry uses pred (Nat.lt_of_not_ge fits)
     refine ⟨?_,by simp [scan,fits],?_,?_⟩
     · intro k
@@ -119,7 +121,7 @@ theorem boundary (body : Body program code)
       cases k <;> simp [zero,run] at h
     · intro actual h
       cases Option.some.inj (scan.symm.trans h)
-      exact ⟨overflow,_,_,_,atEnd,run⟩
+      exact ⟨overflow,_,_,atEnd,completed,run⟩
 
 theorem fromValidation (body : Body program code)
     (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)

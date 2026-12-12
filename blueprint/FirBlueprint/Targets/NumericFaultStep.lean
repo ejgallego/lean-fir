@@ -24,6 +24,52 @@ variable {ctx : Fir.Wasm.Context} {program : Fir.LeanIR.ImpureProgram}
 variable {req : ExternalRequest} {creq : ConcreteExternalRequest}
   {c : ConcreteRuntimeState} {sh : PureExternalResultShape}
 
+/-- Reconstruct the header check from the requested extent, even if the
+entire object is larger than wasm32. Tagged results cost at most 40. -/
+def reason (name : Name) (cursor bytes : Nat) : MemoryError :=
+  let count := (bytes - headerBytes) / Fir.Wasm.Concrete.target.semanticSlotBytes
+  if count < UInt32.size then .addressSpaceExhausted (cursor + bytes)
+  else .headerValueOverflow (if name = ``Nat.add then "natural limb count" else "integer limb count") count
+
+def requestError (decl : LCNF.LetDecl .impure) (cursor bytes : Nat) :=
+  match decl.value with
+  | .fap name _ => reason name cursor bytes
+  | _ => reason ``Nat.add cursor bytes
+
+theorem extent (n : Nat) :
+    (align8 (headerBytes + Fir.Wasm.Concrete.target.semanticSlotBytes * n) - headerBytes) /
+      Fir.Wasm.Concrete.target.semanticSlotBytes = n := by
+  change (((32 + 8*n + 7) / 8) * 8 - 32) / 8 = n
+  omega
+
+theorem small (name : Name) (cursor : Nat) {bytes : Nat} (h : bytes ≤ wordModulus) :
+    reason name cursor bytes = .addressSpaceExhausted (cursor + bytes) := by
+  have fit : (bytes - headerBytes) / Fir.Wasm.Concrete.target.semanticSlotBytes < UInt32.size := by
+    change (bytes - 32) / 8 < 4294967296
+    unfold wordModulus at h
+    omega
+  simp [reason,fit]
+
+theorem naturalError (heap : MemoryState) (n : Nat) :
+    NatAddRun.failedRequest heap n = reason ``Nat.add heap.heapCursor (naturalAllocationBytes n) := by
+  by_cases tagged : n ≤ maxTaggedPayload
+  · have fit : naturalAllocationBytes n ≤ wordModulus := by
+      rw [naturalAllocationBytes,ite_eq_left tagged]
+      split <;> decide
+    simp [NatAddRun.failedRequest,tagged,small _ _ fit]
+  · simp [NatAddRun.failedRequest,tagged,naturalAllocationBytes,reason,extent]
+
+theorem signedError (heap : MemoryState) (z : Int) (ne : name ≠ ``Nat.add) :
+    Signed.failed heap z = reason name heap.heapCursor (Signed.bytes z) := by
+  unfold Signed.failed Signed.bytes
+  cases h : Signed.tag? z with
+  | none => simp [reason,integerAllocationBytes,extent,ne]
+  | some n =>
+    have fit : naturalAllocationBytes n ≤ wordModulus := by
+      rw [naturalAllocationBytes,ite_eq_left (Signed.payloadBound h).1]
+      split <;> decide
+    simp [naturalError,small _ _ fit]
+
 theorem addition {a b : Nat} (rel : ConcreteRuntimeRel c w rt)
     (matchReq : ConcreteExternalRequestRel w creq req) (inputs : NatAddInputs req rt a b)
     (ok : c.heap.AddressSpaceBudget 0)
@@ -49,7 +95,7 @@ theorem deny (rel : ConcreteRuntimeRel c w rt)
     (matchReq : ConcreteExternalRequestRel w creq req)
     (called : source.call req rt = .ok (sh.response rt))
     (ok : c.heap.AddressSpaceBudget 0) (short : ¬ c.heap.AddressSpaceBudget sh.cost) :
-    ∃ err, provider.call creq c = .error (.target err) := by
+    provider.call creq c = .error (.target (reason req.name c.heap.heapCursor sh.cost)) := by
   have same {a : Answer} (eq : a.shape.response rt = sh.response rt) : a.shape.cost = sh.cost := by
     apply price_eq rt eq
     rw [a.kind]
@@ -60,31 +106,34 @@ theorem deny (rel : ConcreteRuntimeRel c w rt)
   · simp only [source,name,↓reduceIte] at called
     simp only [provider,matchReq.name,name,↓reduceIte]
     obtain ⟨a,b,input,eq⟩ := NatFragment.Provider.implements _ _ _ called
-    rw [← same (a := .natural (a+b)) eq.symm] at short
-    exact ⟨_,addition rel matchReq input ok short⟩
+    rw [← same (a := .natural (a+b)) eq.symm] at short ⊢
+    rw [addition rel matchReq input ok short,naturalError]
+    rfl
   · simp only [source,name,↓reduceIte] at called
     simp only [provider,matchReq.name,name,↓reduceIte]
     obtain ⟨op,named,z,input,eq⟩ := Signed.implements _ _ _ called
     have price : Signed.bytes z = sh.cost :=
       (signedShape_eq z rt).2.2.symm.trans
         (same (a := .integer z) ((signedShape_eq z rt).2.1.trans eq))
-    rw [← price] at short
+    rw [← price] at short ⊢
     rw [Signed.handler rel matchReq named input,Signed.exhausted rel.heap.frontier ok short]
-    exact ⟨_,rfl⟩
+    rw [signedError _ _ name]
+    rfl
 
 /-! Reach a failing import without assuming successful allocation or inventing a source fault. -/
 
 def Stops (m : Wasm.Module) (host : Wasm.HostEnv Host) (p : StructuredWasmState Host)
-    (cursor : Nat) : Prop :=
-  ∃ n q err msg,
+    (cursor completed : Nat) (err : MemoryError) : Prop :=
+  ∃ n q msg,
     FinitePath (StructuredWasmStep m host) n p q ∧
     q.store.host.runtime.heap.heapCursor = cursor ∧
+    q.store.host.runtime.trace.size = completed ∧
     Traps m host (failed q.store err) msg q
 
-theorem Stops.before {cursor : Nat} (path : FinitePath (StructuredWasmStep m host) n p q)
-    (later : Stops m host q cursor) : Stops m host p cursor := by
-  obtain ⟨_,_,_,_,tail,atEnd,trap⟩ := later
-  exact ⟨_,_,_,_,path.trans tail,atEnd,trap⟩
+theorem Stops.before {cursor completed : Nat} {err : MemoryError} (path : FinitePath (StructuredWasmStep m host) n p q)
+    (later : Stops m host q cursor completed err) : Stops m host p cursor completed err := by
+  obtain ⟨_,_,_,tail,atEnd,trap⟩ := later
+  exact ⟨_,_,_,path.trans tail,atEnd,trap⟩
 
 variable {body : LCNF.Code .impure}
   {spec : ConcreteSupportedFunction program ctx body sym fn target hosts}
@@ -96,7 +145,8 @@ theorem external {sh : PureExternalResultShape}
       (.let decl tail) reserve p)
     (uses : p.store.host.externals = provider)
     (short : wordModulus < p.store.host.runtime.heap.heapCursor + sh.cost) :
-    Stops target.wasmModule hosts.env p p.store.host.runtime.heap.heapCursor := by
+    Stops target.wasmModule hosts.env p p.store.host.runtime.heap.heapCursor rt.trace.size
+      (requestError decl p.store.host.runtime.heap.heapCursor sh.cost) := by
   obtain ⟨_,_,_,_,st,ls,_,_,active,_⟩ := aligned
   have focus := active.core.core.focus
   rw [focus.targetStoreEq] at uses short ⊢
@@ -111,7 +161,7 @@ theorem external {sh : PureExternalResultShape}
   have ok : source.call (op.request site.semanticArgs) rt = .ok (sh.response rt) := by
     rw [same,← response]; exact site.semanticCalled
   have budget := active.core.core.resources.current.budgetedPureExternal.1.2
-  obtain ⟨err,denied⟩ := deny ready.callerStateRelated.1 related ok (budget.weaken (Nat.zero_le _))
+  have denied := deny ready.callerStateRelated.1 related ok (budget.weaken (Nat.zero_le _))
     (fun h => (Nat.not_le_of_lt short) h.2)
   obtain ⟨hf,c,installed,law,run⟩ := ready.hostsSatisfy idx ready.inBounds
   rw [ready.contracted] at law
@@ -125,16 +175,20 @@ theorem external {sh : PureExternalResultShape}
     simp
   obtain ⟨msg,trap⟩ := immediate (ls := ls) (below := ls.values) (args := args)
     ready.targetStoreEq ready.targetControlEq ready.imported installed count call
-  refine ⟨_,_,err,msg,path,?_,?_⟩
+  refine ⟨_,_,msg,path,?_,?_,?_⟩
   · rw [ready.targetStoreEq]
-  · rw [ready.targetStoreEq]; exact trap
+  · rw [ready.targetStoreEq]; exact focus.stateRelated.1.trace.size
+  · rw [ready.targetStoreEq,requestError,site.valueEq]
+    simp only [FirTalos.ExternalOperation.request,ready.operationName] at trap
+    exact trap
 
 theorem literal {n : Nat}
     (op : decl.value = .lit (.nat n)) (kind : letValueKind decl = .ok .tobject)
     (aligned : Focus spec source (sourceCodeState ctx rt env (.let decl tail))
       (.let decl tail) reserve p)
     (short : wordModulus < p.store.host.runtime.heap.heapCursor + naturalAllocationBytes n) :
-    Stops target.wasmModule hosts.env p p.store.host.runtime.heap.heapCursor := by
+    Stops target.wasmModule hosts.env p p.store.host.runtime.heap.heapCursor rt.trace.size
+      (requestError decl p.store.host.runtime.heap.heapCursor (naturalAllocationBytes n)) := by
   obtain ⟨_,_,_,_,st,ls,_,_,active,_⟩ := aligned
   have focus := active.core.core.focus
   obtain ⟨code,tape,rest,slot,compiled,adapted,_,_,eq⟩ := CodeAdaptedWithSuffix.let_eq focus.adapted
@@ -160,7 +214,10 @@ theorem literal {n : Nat}
     obtain ⟨msg,trap⟩ := immediate (ls := ls) (args := []) (below := ls.values)
       (tape := .localSet slot :: rest) focus.targetStoreEq
       (by rw [focus.targetControlEq,eq]; rfl) imported installed params call
-    refine ⟨0,p,NatAddRun.failedRequest st.host.runtime.heap n,msg,.refl _,rfl,?_⟩
-    rw [focus.targetStoreEq]; exact trap
+    refine ⟨0,p,msg,.refl _,rfl,?_,?_⟩
+    · rw [focus.targetStoreEq]; exact focus.stateRelated.1.trace.size
+    rw [focus.targetStoreEq,requestError,op]
+    rw [naturalError] at trap
+    exact trap
 
 end FirBlueprint.Targets.NumericFault

@@ -25,6 +25,8 @@ structure Stop where
   binder : FVarId
   cursor : Nat
   bytes : Nat
+  completed : Nat
+  error : MemoryError
   deriving BEq
 
 def first? (program : Fir.LeanIR.ImpureProgram) (rt : RuntimeState) (env : Env) (cursor : Nat) :
@@ -33,7 +35,7 @@ def first? (program : Fir.LeanIR.ImpureProgram) (rt : RuntimeState) (env : Env) 
     let r ← one? program rt env decl
     if cursor + r.bytes ≤ wordModulus then
       first? program r.runtime (bind env decl.fvarId r.value) (cursor+r.bytes) tail
-    else return ⟨decl.fvarId,cursor,r.bytes⟩
+    else return ⟨decl.fvarId,cursor,r.bytes,rt.trace.size,requestError decl cursor r.bytes⟩
   | _ => none
 
 theorem measure {req : ExternalRequest} {sh : PureExternalResultShape}
@@ -102,7 +104,7 @@ theorem reach (path : PaidBody ctx source spec.sourceResultKind rt env code afte
     (full : p.store.host.runtime.heap.heapCursor + reserve = wordModulus)
     (short : reserve < cost) :
     ∃ stop, first? ctx.program rt env p.store.host.runtime.heap.heapCursor code = some stop ∧
-      wordModulus < stop.cursor + stop.bytes ∧ Stops target.wasmModule hosts.env p stop.cursor := by
+      wordModulus < stop.cursor + stop.bytes ∧ Stops target.wasmModule hosts.env p stop.cursor stop.completed stop.error := by
   induction path generalizing p reserve with
   | ret => omega
   | @direct rt env decl tail next out final result steps cost supported made _ ih =>
@@ -122,10 +124,14 @@ theorem reach (path : PaidBody ctx source spec.sourceResultKind rt env code afte
         rw [cursor] at found
         simpa [first?,h,show p.store.host.runtime.heap.heapCursor +
           directLetAllocationCost decl ≤ wordModulus by omega] using found
-      · refine ⟨⟨decl.fvarId,p.store.host.runtime.heap.heapCursor,directLetAllocationCost decl⟩,
-          ?_,by dsimp; omega,literal op kind aligned (by omega)⟩
-        simp [first?,h,show ¬ p.store.host.runtime.heap.heapCursor +
-          directLetAllocationCost decl ≤ wordModulus by omega]
+      · refine ⟨⟨decl.fvarId,p.store.host.runtime.heap.heapCursor,directLetAllocationCost decl,rt.trace.size,
+          requestError decl p.store.host.runtime.heap.heapCursor (directLetAllocationCost decl)⟩,
+          ?_,by dsimp; omega,?_⟩
+        · simp [first?,h,show ¬ p.store.host.runtime.heap.heapCursor +
+            directLetAllocationCost decl ≤ wordModulus by omega]
+        dsimp only
+        rw [price]
+        exact literal op kind aligned (by omega)
     · exact ((supported []).value_ne_fap name xs op).elim
   | @call rt env decl tail next out final result steps cost site shape kind response _ ih =>
     rw [Rooted.Priced] at priced
@@ -138,7 +144,8 @@ theorem reach (path : PaidBody ctx source spec.sourceResultKind rt env code afte
       rw [moved] at found
       simpa [first?,h,show p.store.host.runtime.heap.heapCursor + shape.cost ≤ wordModulus
         by omega] using found
-    · refine ⟨⟨decl.fvarId,p.store.host.runtime.heap.heapCursor,shape.cost⟩,?_,by dsimp; omega,
+    · refine ⟨⟨decl.fvarId,p.store.host.runtime.heap.heapCursor,shape.cost,rt.trace.size,
+        requestError decl p.store.host.runtime.heap.heapCursor shape.cost⟩,?_,by dsimp; omega,
         external site response aligned installed (by omega)⟩
       simp [first?,h,show ¬ p.store.host.runtime.heap.heapCursor + shape.cost ≤ wordModulus
         by omega]
