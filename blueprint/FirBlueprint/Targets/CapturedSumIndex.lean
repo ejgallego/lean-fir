@@ -36,14 +36,17 @@ theorem crossing_unique (xs : List Nat) {i j : Nat}
 private theorem faultLocation {xs : List Nat} {last : Wasm.Store Host}
     (failed : FailedAt (heapBase + bytes xs) xs last) :
     ∃ i, suffixEnd xs (i+1) ≤ wordModulus ∧ wordModulus < suffixEnd xs i ∧
+      last.host.runtime.trace.size + i + 1 = xs.length ∧
       last.host.runtime.heap.heapCursor = suffixEnd xs (i+1) ∧
       last.host.failure? = some (.runtime (.target (.memory (.addressSpaceExhausted (suffixEnd xs i))))) := by
-  obtain ⟨pre, x, tail, rfl, cursor, valid, exceeded, trap⟩ := failed
+  obtain ⟨pre, x, tail, rfl, events, cursor, valid, exceeded, trap⟩ := failed
   refine ⟨pre.length, ?_⟩
   have drop : (pre ++ x :: tail).drop (pre.length + 1) = tail := by
     rw [← List.drop_drop, List.drop_left]; rfl
   simp only [suffixEnd, drop, List.drop_left, sumBytes, ← Nat.add_assoc, ← cursor]
-  exact ⟨valid, exceeded, trivial, trap⟩
+  refine ⟨valid, exceeded, ?_, trivial, trap⟩
+  rw [List.length_append, List.length_cons]
+  omega
 
 private theorem trapCause {xs : List Nat} {last msg gas}
     (ran : invoke? capturedListSum ``sourceListSum gas xs = some (.Trap last msg)) :
@@ -67,13 +70,14 @@ request. The inequalities select a unique source position even when
 other additions are free or use more than one limb. -/
 theorem sum_trap_iff (xs : List Nat) (gas i : Nat) :
     (∃ last msg, invoke? capturedListSum ``sourceListSum gas xs = some (.Trap last msg) ∧
+      last.host.runtime.trace.size + i + 1 = xs.length ∧
       last.host.runtime.heap.heapCursor = suffixEnd xs (i+1) ∧
       last.host.failure? = some (.runtime (.target (.memory (.addressSpaceExhausted (suffixEnd xs i)))))) ↔
     3 * xs.length + 2 ≤ gas ∧ suffixEnd xs (i+1) ≤ wordModulus ∧ wordModulus < suffixEnd xs i := by
   constructor
-  · rintro ⟨last, msg, ran, cursor, fault⟩
+  · rintro ⟨last, msg, ran, _, cursor, fault⟩
     obtain ⟨depth, failed⟩ := trapCause ran
-    obtain ⟨j, fits, short, current, other⟩ := faultLocation failed
+    obtain ⟨j, fits, short, _, current, other⟩ := faultLocation failed
     rw [current] at cursor
     rw [other] at fault
     simp at fault
@@ -85,9 +89,9 @@ theorem sum_trap_iff (xs : List Nat) (gas i : Nat) :
     have unpaid := Nat.lt_of_lt_of_le short (suffixEnd_anti xs (Nat.zero_le i))
     rw [suffixEnd, List.drop_zero, Nat.add_assoc] at unpaid
     obtain ⟨last, msg, failed, raw⟩ := sumTrap room unpaid
-    obtain ⟨j, paid, exceeded, cursor, fault⟩ := faultLocation failed
+    obtain ⟨j, paid, exceeded, count, cursor, fault⟩ := faultLocation failed
     cases crossing_unique xs fits short paid exceeded
-    exact ⟨last, msg, by rw [raw, ite_eq_left depth], cursor, fault⟩
+    exact ⟨last, msg, by rw [raw, ite_eq_left depth], count, cursor, fault⟩
 
 open private replicate_bytes max_sum same_width from FirBlueprint.Targets.CapturedListWidth
 
@@ -97,6 +101,7 @@ needs forty-eight bytes. -/
 theorem firstOverflow64 (xs : List Nat)
     (shape : xs = List.replicate 31580635 18446744073709551615) :
     ∃ last msg, invoke? capturedListSum ``sourceListSum 94741907 xs = some (.Trap last msg) ∧
+      last.host.runtime.trace.size = 31580633 ∧
       last.host.runtime.heap.heapCursor = 4294967280 ∧
       last.host.failure? = some (.runtime (.target (.memory (.addressSpaceExhausted 4294967328)))) := by
   have ends : suffixEnd xs 2 = 4294967280 ∧ suffixEnd xs 1 = 4294967328 := by
@@ -111,7 +116,8 @@ theorem firstOverflow64 (xs : List Nat)
   have len : xs.length = 31580635 := by rw [shape, List.length_replicate]
   have result := (sum_trap_iff xs 94741907 1).mpr
     ⟨by rw [len], by rw [ends.1]; decide, by rw [ends.2]; decide⟩
-  simpa only [one_add_one_eq_two, ends.1, ends.2] using result
+  obtain ⟨last, msg, ran, count, cursor, fault⟩ := result
+  exact ⟨last, msg, ran, by omega, cursor.trans ends.1, by rwa [ends.2] at fault⟩
 
 
 end FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry

@@ -35,30 +35,32 @@ private theorem sumBytes_suffix (pre xs : List Nat) : sumBytes xs ≤ sumBytes (
     exact Nat.le_trans ih (Nat.le_add_right ..)
 
 /-- The exact suffix charge may require several limbs. The failing
-allocation leaves the cursor just after the successfully summed tail. -/
-def FailedAt (base : Nat) (xs : List Nat) (last : Wasm.Store Host) : Prop :=
+allocation leaves the cursor just after the successfully summed tail.
+Only the additions in that tail appear in the external trace. -/
+def FailedAt (base : Nat) (xs : List Nat) (last : Wasm.Store Host) (events : Nat := 0) : Prop :=
   ∃ pre x tail, xs = pre ++ x :: tail ∧
+    last.host.runtime.trace.size = events + tail.length ∧
     last.host.runtime.heap.heapCursor = base + sumBytes tail ∧
     last.host.runtime.heap.heapCursor ≤ wordModulus ∧
     let requested := last.host.runtime.heap.heapCursor + naturalAllocationBytes (x + tail.sum)
     wordModulus < requested ∧
     last.host.failure? = some (.runtime (.target (.memory (.addressSpaceExhausted requested))))
 
-theorem FailedAt.cons {base xs last} (err : FailedAt base xs last) (x : Nat) :
-    FailedAt base (x :: xs) last := by
+theorem FailedAt.cons {base xs last events} (err : FailedAt base xs last events) (x : Nat) :
+    FailedAt base (x :: xs) last events := by
   obtain ⟨pre, y, ys, rfl, facts⟩ := err
   exact ⟨x :: pre, y, ys, rfl, facts⟩
 
-theorem FailedAt.short {base xs last} (err : FailedAt base xs last) :
+theorem FailedAt.short {base xs last events} (err : FailedAt base xs last events) :
     wordModulus < base + sumBytes xs := by
-  obtain ⟨pre, y, ys, rfl, cursor, _, short, _⟩ := err
+  obtain ⟨pre, y, ys, rfl, _, cursor, _, short, _⟩ := err
   have bound := sumBytes_suffix pre (y :: ys)
   rw [sumBytes] at bound
   omega
 
-theorem FailedAt.promotion {base xs last} (err : FailedAt base xs last)
+theorem FailedAt.promotion {base xs last events} (err : FailedAt base xs last events)
     (tag : xs.sum ≤ maxTaggedPayload) : PromotionFailure base xs last := by
-  obtain ⟨pre, y, ys, rfl, cursor, paid, short, failure⟩ := err
+  obtain ⟨pre, y, ys, rfl, _, cursor, paid, short, failure⟩ := err
   rw [List.sum_append, List.sum_cons] at tag
   have price := naturalBytes_of_tagged (show y + ys.sum ≤ maxTaggedPayload by omega)
   rw [price] at short failure

@@ -32,8 +32,9 @@ def Outcome (m : Wasm.Module) (env : Wasm.HostEnv Host) (rt : RuntimeState)
     w.Extends next ∧ Ready after next last ∧ RuntimeExtension rt after ∧
     TemporaryNat rt.nextLocation after value xs.sum ∧
     ValueRel next .tobject (.word32 answer) value ∧
-    last.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor + sumBytes xs) ∨
-  (∃ last msg, run = .Trap last msg ∧ FailedAt st.host.runtime.heap.heapCursor xs last)
+    last.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor + sumBytes xs ∧
+    last.host.runtime.trace.size = st.host.runtime.trace.size + xs.length) ∨
+  (∃ last msg, run = .Trap last msg ∧ FailedAt st.host.runtime.heap.heapCursor xs last st.host.runtime.trace.size)
 
 theorem outcome (layout : Layout true m env) (imports : SumImports m env)
     (state : Ready rt w st)
@@ -47,7 +48,7 @@ theorem outcome (layout : Layout true m env) (imports : SumImports m env)
       (show getTag rt (.object (.tagged 0)) = .ok 0 by rfl)
     exact .inl ⟨rt, w, st, natWord 0 (by decide), .object (.tagged 0),
       nil layout imports read (immediate state 0 (by decide)), .refl _, state, RuntimeExtension.refl _,
-      TemporaryNat.tagged 0, immediateRelated w (by decide), rfl⟩
+      TemporaryNat.tagged 0, immediateRelated w (by decide), rfl, rfl⟩
   | cons n xs ih =>
     have tag : getTag rt input = .ok 1 := by cases list with | cons h => exact h
     have read := getTag_read state.related state.clean operand tag
@@ -56,24 +57,25 @@ theorem outcome (layout : Layout true m env) (imports : SumImports m env)
     unfold Outcome
     rw [List.length_cons, show 3 * (xs.length + 1) + 2 = 3 * xs.length + 2 + 3 by omega]
     rcases ih spine repr with
-      ⟨mid, midW, midSt, rhs, tmp, ran, ext, ready, growth, temp, rhsRel, cursor⟩ |
+      ⟨mid, midW, midSt, rhs, tmp, ran, ext, ready, growth, temp, rhsRel, cursor, events⟩ |
       ⟨last, msg, trap, failure⟩
     · have a := RuntimeExtension.natural growth state.related.heap.locationsBeforeNext natural
       rcases adds ready a (TemporaryNat.argument temp) (headRel.witnessExtension ext) rhsRel with
-        ⟨next, added, ans, call, grows, after, ansRel, used⟩ | ⟨last, msg, call, same, short, fault⟩
+        ⟨next, added, ans, call, grows, after, ansRel, used, pushed⟩ | ⟨last, msg, call, same, unchanged, short, fault⟩
       · have midFresh := ready.related.heap.locationsBeforeNext
         have allocated := additionExtension mid value tmp (n + xs.sum)
         obtain ⟨final, dec, frame, old⟩ := TemporaryNat.release (TemporaryNat.afterExtension temp midFresh allocated)
         have kept := TemporaryNat.survivesOlderRelease (additionTemporary mid value tmp (n + xs.sum))
           frame (TemporaryNat.heapBelow temp midFresh)
-        obtain ⟨last, released, valid, same⟩ := release after (rhsRel.witnessExtension grows) dec
+        obtain ⟨last, released, valid, same, trace⟩ := release after (rhsRel.witnessExtension grows) dec
         refine .inl ⟨final, next, last, ans, _, success layout imports read first second ran call released,
-          ext.trans grows, valid, ReleaseFrame.extension (RuntimeExtension.trans growth allocated) frame old, ?_, ansRel, ?_⟩
+          ext.trans grows, valid, ReleaseFrame.extension (RuntimeExtension.trans growth allocated) frame old, ?_, ansRel, ?_, ?_⟩
         · rw [List.sum_cons]
           exact TemporaryNat.lowerFloor kept (RuntimeExtension.next growth)
         · rw [same, used, cursor, sumBytes, Nat.add_assoc]
+        · rw [trace, pushed, events, Nat.add_assoc]
       · refine .inr ⟨last, msg, addTrap layout imports read first second ran call, [], n, xs, rfl,
-          same.trans cursor, ?_, ?_⟩
+          by rw [unchanged, events], same.trans cursor, ?_, ?_⟩
         · rw [same]
           exact ready.budget.endWithinAddressSpace
         · rw [same]

@@ -38,11 +38,12 @@ theorem release {v rt'} (state : Ready rt w st) (obj : ValueRel w .tobject (.wor
     (dec : decValue rt v 1 true = .ok rt') :
     ∃ after, (decrementFn 1 true none).invoke st [physicalOfLane (.word32 word)] =
       .Return [] after ∧ Ready rt' w after ∧
-        after.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor := by
+        after.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor ∧
+        after.host.runtime.trace = st.host.runtime.trace := by
   obtain ⟨heap, invoked, related, cursor, _⟩ :=
     decrementStep_of_refines_with_capacity (objectFields? := none) state.related obj
       state.descriptors dec
-  refine ⟨_, invoked, ⟨related, rfl, state.installed, state.descriptors, ?_⟩, cursor⟩
+  refine ⟨_, invoked, ⟨related, rfl, state.installed, state.descriptors, ?_⟩, cursor, rfl⟩
   exact ⟨cursor ▸ state.budget.cursorPositive, cursor ▸ state.budget.endWithinAddressSpace⟩
 
 theorem adds :
@@ -55,9 +56,11 @@ theorem adds :
       w.Extends next ∧ Ready (NatFragment.additionRuntime rt x y (a + b)) next last ∧
       ValueRel next .tobject (.word32 ans) (literal rt (.nat (a + b))).2 ∧
       last.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor +
-        naturalAllocationBytes (a + b)) ∨
+        naturalAllocationBytes (a + b) ∧
+      last.host.runtime.trace.size = st.host.runtime.trace.size + 1) ∨
     (∃ last msg, call = .Trap last msg ∧
       last.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor ∧
+      last.host.runtime.trace = st.host.runtime.trace ∧
       let requested := st.host.runtime.heap.heapCursor + naturalAllocationBytes (a + b)
       wordModulus < requested ∧
       last.host.failure? = some (.runtime (.target (.memory (.addressSpaceExhausted requested))))) := by
@@ -66,12 +69,14 @@ theorem adds :
     ⟨unpaid, trapEq⟩ | ⟨last, ans, next, call, cursor, bound, related, grows, val, clean, installed, desc⟩
   · have short : wordModulus < st.host.runtime.heap.heapCursor + naturalAllocationBytes (a + b) :=
       Nat.lt_of_not_ge (fun h => unpaid ⟨ready.budget.cursorPositive, h⟩)
-    exact .inr ⟨_, _, trapEq, rfl, short, rfl⟩
+    exact .inr ⟨_, _, trapEq, rfl, rfl, short, rfl⟩
   · have budget : last.host.runtime.heap.AddressSpaceBudget 0 := by
       have := ready.budget.cursorPositive
       exact ⟨by omega, bound⟩
-    exact .inl ⟨next, last, ans, call, grows,
+    refine .inl ⟨next, last, ans, call, grows,
       ⟨related, clean, installed, desc.trans (ready.descriptors.trans grows.closureDescriptors.symm),
-       budget⟩, val, cursor⟩
+       budget⟩, val, cursor, ?_⟩
+    rw [related.trace.size, ready.related.trace.size]
+    exact Array.size_push _
 
 end FirBlueprint.Targets.CapturedRealAlgorithms.NaturalHost

@@ -35,7 +35,14 @@ inductive Prefix (st : Wasm.Store Host) (l r : Word32) (last : Wasm.Store Host)
       (second : hostAdd mid l oneWord = .Return [physicalOfLane (.word32 q)] next)
       (fault : hostAdd next p q = .Trap last msg)
 
-def FailedAt (cursor a b : Nat) (last : Wasm.Store Host) : Prop :=
+/-- Number of completed imports before a failed addition. -/
+def paidBeforeFailure (cursor a b : Nat) : Nat :=
+  let first := cursor + naturalAllocationBytes (a + b)
+  if wordModulus < first then 0
+  else if wordModulus < first + naturalAllocationBytes (a + 1) then 1 else 2
+
+def FailedAt (cursor a b : Nat) (last : Wasm.Store Host) (events : Nat := 0) : Prop :=
+  last.host.runtime.trace.size = events + paidBeforeFailure cursor a b ∧
   ∃ n, firstUnpaid cursor (Multi.plan.demands a b) = some (last.host.runtime.heap.heapCursor, n) ∧
     last.host.runtime.heap.heapCursor ≤ wordModulus ∧
     let requested := last.host.runtime.heap.heapCursor + naturalAllocationBytes n
@@ -52,12 +59,14 @@ theorem prefix_of_short {rt w st a b x y l r}
     (state : Ready rt w st) (argA : NatArgument rt x a) (argB : NatArgument rt y b)
     (left : ValueRel w .tobject (.word32 l) x) (right : ValueRel w .tobject (.word32 r) y)
     (short : wordModulus < st.host.runtime.heap.heapCursor + affineBytes a b) :
-    ∃ last msg, Prefix st l r last msg ∧ FailedAt st.host.runtime.heap.heapCursor a b last := by
+    ∃ last msg, Prefix st l r last msg ∧
+      FailedAt st.host.runtime.heap.heapCursor a b last st.host.runtime.trace.size := by
   have valid : st.host.runtime.heap.heapCursor ≤ wordModulus := state.budget.endWithinAddressSpace
   rcases adds state argA argB left right with
-    ⟨w₁, mid, p, first, ext, ready, pr, cost⟩ | ⟨last, msg, fault, same, exceeded, failure⟩
+    ⟨w₁, mid, p, first, ext, ready, pr, cost, event⟩ | ⟨last, msg, fault, same, trace, exceeded, failure⟩
   case inr =>
-    refine ⟨last, msg, .first fault, a + b, ?_, same ▸ valid, ?_⟩
+    refine ⟨last, msg, .first fault, ?_, a + b, ?_, same ▸ valid, ?_⟩
+    · simp only [trace, paidBeforeFailure, ite_eq_left exceeded, Nat.add_zero]
     · rw [scan valid, firstUnpaid, same]
       exact ite_eq_right (Nat.not_le.mpr exceeded)
     · rw [same]
@@ -69,9 +78,10 @@ theorem prefix_of_short {rt w st a b x y l r}
   have one : NatArgument (NatFragment.additionRuntime rt x y (a + b)) (.object (.tagged 1)) 1 :=
     .tagged 1
   rcases adds ready again one (left.witnessExtension ext) (immediateRelated w₁ (n := 1) (by decide)) with
-    ⟨w₂, next, q, second, ext₂, after, qr, cost₂⟩ | ⟨last, msg, fault, same, exceeded, failure⟩
+    ⟨w₂, next, q, second, ext₂, after, qr, cost₂, event₂⟩ | ⟨last, msg, fault, same, trace, exceeded, failure⟩
   case inr =>
-    refine ⟨last, msg, .second first lit fault, a + 1, ?_, same ▸ fits, ?_⟩
+    refine ⟨last, msg, .second first lit fault, ?_, a + 1, ?_, same ▸ fits, ?_⟩
+    · simp only [trace, event, paidBeforeFailure, ← cost, ite_eq_right (Nat.not_lt.mpr fits), ite_eq_left exceeded]
     · rw [scan valid, firstUnpaid, same]
       simp only [← cost, ite_eq_left fits, firstUnpaid, ite_eq_right (Nat.not_le.mpr exceeded)]
     · rw [same]
@@ -84,11 +94,13 @@ theorem prefix_of_short {rt w st a b x y l r}
     (.object (.tagged 1)) (a + 1)
   rcases adds after (TemporaryNat.argument earlier) (TemporaryNat.argument later)
     (pr.witnessExtension ext₂) qr with
-    ⟨_, _, _, _, _, final, _, cost₃⟩ | ⟨last, msg, fault, same, exceeded, failure⟩
+    ⟨_, _, _, _, _, final, _, cost₃, _⟩ | ⟨last, msg, fault, same, trace, exceeded, failure⟩
   · have := final.budget.endWithinAddressSpace
     rw [affineBytes, show naturalAllocationBytes 1 = 0 by rfl] at short
     omega
-  · refine ⟨last, msg, .third first lit second fault, (a + b) + (a + 1), ?_, same ▸ paid, ?_⟩
+  · refine ⟨last, msg, .third first lit second fault, ?_, (a + b) + (a + 1), ?_, same ▸ paid, ?_⟩
+    · simp only [trace, event₂, event, paidBeforeFailure, ← cost, ← cost₂,
+        ite_eq_right (Nat.not_lt.mpr fits), ite_eq_right (Nat.not_lt.mpr paid), Nat.add_assoc]
     · rw [scan valid, firstUnpaid, same]
       simp only [← cost, ite_eq_left fits, firstUnpaid, ← cost₂, ite_eq_left paid, ite_eq_right (Nat.not_le.mpr exceeded)]
     · rw [same]
