@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.UnifiedScalarFlowRetention
+import FirBlueprint.Targets.UnifiedScalarFlowPredict
 
 /-! Compare the source interpreter and the actual generated scalar exports
 at both sides of the physical immediate limit and on the saturated box. -/
@@ -52,13 +52,12 @@ run_cmd do
         throwError "wrong source observation on {repr x} with rounds {rounds}"
       let .outOfFuel _ := runProgram (fuel - 1) validationExternals p Family.entry #[x.semanticValue] {}
         | throwError "source returned too early"
-      let .ok c := checkUnifiedCompilation p
-        | throwError "failed to compile the generated rounds"
-      let some idx := c.target.wasmModule.findExport Family.entry.toString
-        | throwError "missing family export"
       let args := [physicalOfLane x.lane]
-      let st := initialStore c.symbolic c.target.wasmModule unifiedProvider
-      let execution := Wasm.run 1 c.target.wasmModule idx st args c.hosts.env
+      let some .OutOfFuel := invoke? p Family.entry 0 x
+        | throwError "expected no entry at depth zero"
+      let some execution := invoke? p Family.entry 1 x
+        | throwError "missing compiled export"
+      let prediction := Family.forecast x 0 rounds
       let measure := measuredProgram fuel p Family.entry #[x.semanticValue] {}
       let bounded := rounds.all fun ns => 1 + ns.sum < UInt32.size
       if x.kind == .uint64 && !bounded then
@@ -66,6 +65,10 @@ run_cmd do
           | throwError "expected a real reference count trap on {rounds}"
         let attempted := if rounds == [[UInt32.size + 3]] then UInt32.size + 4 else UInt32.size
         let cells := if rounds.head? == some [] then 2 else 1
+        let step := if cells == 2 then 2 else if attempted == UInt32.size then 1 else 0
+        let prior := if step == 0 then 1 else UInt32.size - 1
+        unless prediction == .overflow (cells-1) step prior attempted do
+          throwError "incorrect crossing {repr prediction} for {rounds}"
         unless last.host.failure? == some (IncrementOverflowTrace.overflowTrap attempted) &&
             msg == IncrementOverflowTrace.failureMessage attempted && measure.isNone &&
             last.host.runtime.heap.heapCursor == heapBase + cells * 40 do
@@ -76,7 +79,7 @@ run_cmd do
         let some (.done _, charge) := measure
           | throwError "missing successful measurement"
         let cost := rounds.length * UnboxFrame.Entry.bytes x
-        unless vs == args && charge == cost && last.host.failure?.isNone &&
+        unless prediction == .returned && vs == args && charge == cost && last.host.failure?.isNone &&
             last.host.runtime.heap.heapCursor == heapBase + cost do
           throwError "incorrect result or allocation charge on {repr x} with rounds {rounds}"
 
@@ -98,3 +101,20 @@ run_cmd do
             msg == IncrementOverflowTrace.failureMessage attempted &&
             last.host.runtime.heap.heapCursor == heapBase + 40 do
           throwError "wrong boxed result failure on {ns}"
+
+-- Start the arithmetic scan at the last available 40-byte slot. No
+-- test allocates a four-gigabyte heap or constructs the full prefix.
+run_cmd do
+  let full := UInt32.size - 2
+  let paid := 107374155
+  let trouble := [full, 1]
+  let cases : List (BoxedScalar × List (List Nat) × Family.Prediction) :=
+    [(.uint64 7, [[full]], .returned),
+     (.uint64 7, [trouble, []], .overflow paid 1 (UInt32.size-1) UInt32.size),
+     (.uint64 7, [[], trouble], .space (paid+1)),
+     (.uint32 2147483648, [trouble, trouble], .space (paid+1)),
+     (.uint32 2147483647, [trouble, trouble], .returned),
+     (.uint8 255, [trouble, trouble], .returned)]
+  for (x, rounds, expected) in cases do
+    unless Family.forecast x paid rounds == expected do
+      throwError "wrong allocation or reference-count priority on {repr x}, {rounds}"
