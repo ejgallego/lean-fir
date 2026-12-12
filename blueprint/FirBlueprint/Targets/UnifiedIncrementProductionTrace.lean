@@ -40,6 +40,48 @@ def IncrementCallRows (module : Wasm.Module) (env : Wasm.HostEnv Host)
   List.Forall₂ (fun amount index => IncrementCallRow module env amount index)
     amounts indices
 
+private theorem incrementCallsFrom_append (objectIndex : Nat)
+    (left right : List Nat) :
+    incrementCallsFrom objectIndex (left ++ right) =
+      incrementCallsFrom objectIndex left ++ incrementCallsFrom objectIndex right := by
+  induction left with
+  | nil => simp [incrementCallsFrom]
+  | cons index rest ih =>
+      simp [incrementCallsFrom, ih, List.append_assoc]
+
+private theorem incrementBody_eq_calls (objectIndex : Nat)
+    (indices : List Nat) :
+    incrementBody objectIndex indices =
+      incrementCallsFrom objectIndex indices ++ [.localGet objectIndex, .ret] := by
+  induction indices with
+  | nil => rfl
+  | cons index rest ih =>
+      simp [incrementBody, incrementCallsFrom, ih, List.append_assoc]
+
+private theorem forall₂_prefix
+    {α β : Type} {relation : α → β → Prop}
+    {leftA restA : List α} {leftB restB : List β}
+    (rows : List.Forall₂ relation (leftA ++ restA) (leftB ++ restB))
+    (lengths : leftA.length = leftB.length) :
+    List.Forall₂ relation leftA leftB := by
+  induction leftA generalizing leftB restA restB with
+  | nil =>
+      cases leftB with
+      | nil => exact .nil
+      | cons value rest => simp at lengths
+  | cons value left ih =>
+      cases leftB with
+      | nil => simp at lengths
+      | cons other leftOther =>
+          have rows' : List.Forall₂ relation
+              (value :: (left ++ restA)) (other :: (leftOther ++ restB)) := by
+            simpa only [List.cons_append] using rows
+          have lengths' : left.length = leftOther.length := by
+            simp only [List.length_cons] at lengths
+            omega
+          cases rows' with
+          | cons head tail => exact .cons head (ih tail lengths')
+
 private theorem forall₂_singleton
     {α β : Type} {relation : α → β → Prop} {value : α} {indices : List β}
     (rows : List.Forall₂ relation [value] indices) :
@@ -240,11 +282,11 @@ the corresponding imported declaration and executable W6 host at that exact
 numeric slot. -/
 theorem concreteIncrementRows
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
-    {amounts indices : List Nat} {sourceModule : Fir.Wasm.Module}
+    {sourceAmounts amounts indices : List Nat} {sourceModule : Fir.Wasm.Module}
     {sourceFunction : Fir.Wasm.Function} {target : AdaptedModule}
     {hosts : FirTalos.Concrete.ResolvedHosts}
     (spec : ConcreteSupportedFunction program context
-      (IncrementSequence.body amounts) sourceModule sourceFunction target hosts)
+      (IncrementSequence.body sourceAmounts) sourceModule sourceFunction target hosts)
     (calls : List.Forall₂ (fun amount index =>
       callIndex? sourceModule (.runtime (.inc amount true)) = some index)
       amounts indices) :
@@ -508,5 +550,118 @@ theorem compiledIncrementCall_overflow
     count header imp tail objectRead emptyStack imported params results installed
     heapAddress read ordinary nonpersistent headerCount overflow
   exact ⟨trace, by rfl, by simpa [failureStore] using read⟩
+
+/-- Exact execution of the production compiled increment-body suffix through
+an arbitrary safe prefix and the first overflowing call. The crossing header
+is derived from the initial boxed UInt64 state; the concrete Wasm store reaches
+that paid header and the trap leaves the heap unchanged. -/
+theorem compiledPrefixFirstOverflow
+    {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
+    {amounts prefixAmounts suffix prefixIndices suffixIndices : List Nat}
+    {amount index : Nat} {sourceModule : Fir.Wasm.Module}
+    {sourceFunction : Fir.Wasm.Function} {target : AdaptedModule}
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    (spec : ConcreteSupportedFunction program context
+      (IncrementSequence.body amounts) sourceModule sourceFunction target hosts)
+    (layout : CompiledSequenceLayout sourceModule sourceFunction
+      spec.targetBody amounts)
+    (amountsSplit : amounts = prefixAmounts ++ amount :: suffix)
+    (indicesSplit : layout.incrementCallIndices = prefixIndices ++ index :: suffixIndices)
+    (prefixLengths : prefixAmounts.length = prefixIndices.length)
+    (store : Wasm.Store Host) (heap : MemoryState)
+    (bits : UInt32) (payload : UInt64) (header : Header) (count : Nat)
+    (heapAddress : (Word32.ofUInt32 bits).classify = .heap)
+    (boxed : BoxedObjectRel heap (Word32.ofUInt32 bits)
+      .uint64 (.uint64 payload) header)
+    (frontier : heap.FrontierInvariant)
+    (nonpersistent : header.persistent = false)
+    (headerCount : header.refCount.toNat = count)
+    (safePrefix : count + IncrementSequence.total prefixAmounts < UInt32.size)
+    (firstOverflow : ¬ count + IncrementSequence.total prefixAmounts + amount <
+      UInt32.size)
+    (locals : Wasm.Locals)
+    (objectRead : locals.get layout.objectIndex = some (.i32 bits))
+    (emptyStack : locals.values = []) :
+    ∃ priorHeap priorHeader finalStore,
+      applyPrefix (Word32.ofUInt32 bits) heap prefixAmounts = .ok priorHeap ∧
+      BoxedObjectRel priorHeap (Word32.ofUInt32 bits)
+        .uint64 (.uint64 payload) priorHeader ∧
+      priorHeader.refCount.toNat = count + IncrementSequence.total prefixAmounts ∧
+      Wasm.exec 1 target.wasmModule (replaceHeap store heap) locals
+        (incrementBody layout.objectIndex layout.incrementCallIndices) hosts.env =
+        .Trap (failureStore finalStore
+          (count + IncrementSequence.total prefixAmounts + amount))
+          (failureMessage
+            (count + IncrementSequence.total prefixAmounts + amount)) ∧
+      finalStore.host.runtime.heap = priorHeap ∧
+      finalStore.host.runtime.heap.readLiveHeader (Word32.ofUInt32 bits) =
+        .ok priorHeader := by
+  have allCalls : List.Forall₂ (fun amount callIndex =>
+      callIndex? sourceModule (.runtime (.inc amount true)) = some callIndex)
+      (prefixAmounts ++ amount :: suffix)
+      (prefixIndices ++ index :: suffixIndices) := by
+    rw [← amountsSplit, ← indicesSplit]
+    exact layout.incrementCalls
+  have prefixCalls := forall₂_prefix allCalls prefixLengths
+  have resolvedPrefix := concreteIncrementRows spec prefixCalls
+  have amountAt : amounts[prefixAmounts.length]? = some amount := by
+    rw [amountsSplit]
+    rw [List.getElem?_append_right (by omega :
+      prefixAmounts.length ≤ prefixAmounts.length)]
+    simp
+  have indexAt : layout.incrementCallIndices[prefixAmounts.length]? =
+      some index := by
+    rw [indicesSplit]
+    rw [List.getElem?_append_right (by omega :
+      prefixIndices.length ≤ prefixAmounts.length)]
+    simp [prefixLengths]
+  obtain ⟨priorHeap, prefixOperation, _priorFrontier, priorHeader,
+      priorBoxed, priorPersistent, priorCount⟩ :=
+    applyPrefix_boxed (Word32.ofUInt32 bits) heap payload header count
+      prefixAmounts boxed frontier nonpersistent headerCount safePrefix
+  have priorRead : priorHeap.readLiveHeader (Word32.ofUInt32 bits) =
+      .ok priorHeader := priorBoxed.headerRead
+  have priorOrdinary : priorHeader.isPromotedTag = false := by
+    have kindNe : (ObjectKind.boxed == ObjectKind.natural) = false := by decide
+    simp [Header.isPromotedTag, priorBoxed.headerKind, kindNe]
+  have initialHeapRead : (replaceHeap store heap).host.runtime.heap = heap := by
+    simp [replaceHeap]
+  let restCode := incrementCallsFrom layout.objectIndex suffixIndices ++
+    [.localGet layout.objectIndex, .ret]
+  let tail := .localGet layout.objectIndex :: .call index :: restCode
+  obtain ⟨finalStore, prefixRun, finalHeapEq⟩ :=
+    wasmPrefixResolved target.wasmModule hosts.env bits layout.objectIndex
+      prefixAmounts prefixIndices tail (replaceHeap store heap) heap priorHeap
+      locals resolvedPrefix objectRead emptyStack initialHeapRead prefixOperation
+  have priorStoreRead : finalStore.host.runtime.heap.readLiveHeader
+      (Word32.ofUInt32 bits) = .ok priorHeader := by
+    rw [finalHeapEq]
+    exact priorRead
+  have postObjectRead : ({locals with values := []}).get layout.objectIndex =
+      some (.i32 bits) := by
+    simpa [Wasm.Locals.get] using objectRead
+  have trace := compiledIncrementCall_overflow spec layout amountAt indexAt
+    finalStore {locals with values := []} bits
+    (count + IncrementSequence.total prefixAmounts) priorHeader restCode
+    postObjectRead (by rfl) heapAddress priorStoreRead priorOrdinary
+    priorPersistent priorCount firstOverflow
+  have tailShape : incrementCallsFrom layout.objectIndex
+      (index :: suffixIndices) ++ [.localGet layout.objectIndex, .ret] = tail := by
+    simp [tail, restCode, incrementCallsFrom, List.append_assoc]
+  have bodyRun : Wasm.exec 1 target.wasmModule (replaceHeap store heap) locals
+      (incrementBody layout.objectIndex layout.incrementCallIndices) hosts.env =
+      .Trap (failureStore finalStore
+        (count + IncrementSequence.total prefixAmounts + amount))
+        (failureMessage
+          (count + IncrementSequence.total prefixAmounts + amount)) := by
+    rw [incrementBody_eq_calls, indicesSplit, incrementCallsFrom_append]
+    rw [List.append_assoc]
+    rw [tailShape]
+    rw [prefixRun]
+    exact trace.1
+  have finalHeaderRead : finalStore.host.runtime.heap.readLiveHeader
+      (Word32.ofUInt32 bits) = .ok priorHeader := priorStoreRead
+  exact ⟨priorHeap, priorHeader, finalStore, prefixOperation, priorBoxed,
+    priorCount, bodyRun, finalHeapEq, finalHeaderRead⟩
 
 end FirBlueprint.Targets.UnifiedFragment.IncrementProductionTrace
