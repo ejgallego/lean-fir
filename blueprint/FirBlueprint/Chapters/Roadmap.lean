@@ -248,7 +248,10 @@ this distinction. Input-only bounds are proved for the
 {bpref "unified-mixed-trace"}[word round trip] and a
 {bpref "unified-capacity-boundary"}[variable-capacity push].
 For {bpref "unified-factorial-range"}[recursive factorial], the exact
-address budget covers inputs through 70,201. Larger inputs still have
+address budget covers inputs through 70,201. The
+{bpref "unified-showcase-range"}[mixed export] also covers this range,
+returns every input word unchanged and releases its Option and box.
+Larger inputs still have
 a {bpref "unified-factorial-fuel"}[source run] at the stated fuel. The
 {bpref "captured-metered-exports"}[captured recursive exports] have the
 same linear fuel threshold. Length needs no fresh space, while sum can

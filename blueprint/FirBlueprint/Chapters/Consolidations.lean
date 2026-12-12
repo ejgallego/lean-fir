@@ -127,8 +127,9 @@ Factorial returns the represented mathematical result whenever its recursive
 allocation budget fits. The {bpref "unified-factorial-range"}[exact initial range] ends at
 70,201. For input five the export returns tagged 120, or `i32 241`.
 A second export boxes a UInt64, manipulates a constructor, transfers through a
-join and runs the recursive computation. For every UInt64 input it returns the
-identical i64 word, including `0xfedcba9876543210`.
+join and runs the recursive computation at five. For every UInt64 input it
+returns the identical i64 word, including `0xfedcba9876543210`. The
+{bpref "unified-showcase-range"}[two-input theorem] varies both arguments.
 :::
 
 :::proof "unified-showcase" (uses := "unified-preservation, unified-checked-acceptance")
@@ -553,6 +554,18 @@ least fuel bound. At each fuel level the meter reports a completed
 run exactly when the bound is met, with that observation and charge.
 :::
 
+:::theorem "unified-measured-transfer" (parent := "execution") (uses := "unified-measured-return, unified-program, unified-execution-budget, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Captures.MeasuredReturn.of_run_iff") (autoDeps := false)
+For a bound positive-arity entry with a charged derivation, a sharp
+threshold for the named interpreter also gives a measured return at
+the same threshold and charge.
+:::
+:::proof "unified-measured-transfer" (uses := "unified-capacity-necessity, unified-entry-replay, unified-meter-exact, source-meter-resume")
+The return at the threshold supplies all required Array capacity
+checks. Replay the charged steps at any completing fuel level.
+Determinism fixes the cost, and erasing the meter rules out earlier
+completions.
+:::
+
 :::theorem "unified-measured-reserve" (parent := "execution") (uses := "unified-measured-return, unified-invocation-safety") (lean := "FirBlueprint.Targets.UnifiedFragment.Captures.MeasuredReturn.reserve_iff") (autoDeps := false)
 At or above the fuel threshold, a reserve is sufficient exactly when
 it covers the charge.
@@ -592,7 +605,7 @@ The result represents $`n!` and the meter charges exactly $`C(n)`.
 One compilation works for every related input with space for that
 charge. Its postcondition uses the same full runtime as the recurrence.
 :::
-:::proof "unified-factorial-meter" (uses := "unified-factorial-fuel, unified-meter-at-fuel, unified-named-execution")
+:::proof "unified-factorial-meter" (uses := "unified-factorial-fuel, unified-measured-transfer, unified-named-execution")
 Match the recursive derivation to the runtime recurrence, then apply
 the fixed-fuel equivalence and named execution to that derivation.
 :::
@@ -636,6 +649,51 @@ the complete allocation budget. Use the actual compiler outputs
 to instantiate the initial runtime relation.
 :::
 
+## Returning a word after recursion
+
+:::definition "unified-showcase-released" (parent := "contracts") (uses := "unified-factorial-cost, source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.args, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.answer, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.dead, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.optionCell, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.ProductReleased, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released") (autoDeps := false)
+The mixed entry accepts a word and a tagged natural. After the
+recursive call it drops the product and then the Option. The Option
+and its word box are dead, as is the product if it occupied a source
+heap cell. The two decrements preserve the external trace.
+:::
+
+:::theorem "unified-showcase-release" (parent := "execution") (uses := "unified-showcase-released, unified-factorial-cost") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.discardFactorial, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.factorialTrace, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.release, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.events") (autoDeps := false)
+For any two input words the decrements succeed and the final trace
+has $`3n+1` events for natural input $`n`. Releasing the recursive
+result preserves every cell from before the call.
+:::
+:::proof "unified-showcase-release" (uses := "unified-factorial-meter")
+A large final product occupies a fresh cell without children. Its
+release leaves the original Option and box live. The Option has one
+owned field, so its release recursively drops the box. Count the
+comparison in the base case and three calls per successor.
+:::
+
+:::theorem "unified-showcase-fuel" (parent := "execution") (uses := "unified-showcase-released, unified-execution-budget, unified-measured-return, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.execution, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.run_iff, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.measured") (autoDeps := false)
+The named source interpreter returns the input word exactly at
+fuel $`18n+24` and above. The meter charges the factorial cost plus
+80 bytes, including both caller allocations.
+:::
+:::proof "unified-showcase-fuel" (uses := "unified-showcase-release, unified-factorial-fuel, unified-factorial-meter, source-run-fuel-threshold, unified-measured-transfer")
+Ten advances reach the recursive body. Run it under the pending
+bind frame. Four advances restore the caller, drop the product,
+drop the Option and yield the word. Inspect the terminal state
+once and transfer the threshold to the meter.
+:::
+
+:::theorem "unified-showcase-range" (parent := "execution") (uses := "unified-showcase-released, unified-measured-return, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.budget_iff, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.range") (autoDeps := false)
+Choose one validated mixed export before supplying either input.
+The full charge fits at the initial cursor exactly for $`n` through
+70,201. Throughout that range the export returns the original i64
+bits, with its store related to the released source runtime.
+:::
+:::proof "unified-showcase-range" (uses := "unified-factorial-costs, unified-factorial-budget, unified-showcase-fuel, unified-named-execution")
+At the upper endpoint the extra 80 bytes still fit. Larger inputs
+already exceed the address space for factorial alone. Instantiate
+the initial store and read the i64 singleton from the return relation.
+:::
+
 ## Fuel and allocation for the Lean captures
 
 :::definition "captured-counted-rc" (parent := "contracts") (uses := "object-rc-preservation, executable_evaluation") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.CountedRC") (autoDeps := false)
@@ -665,7 +723,7 @@ For each capture, at any total charge, the meter reports
 the exact result and charge at every completing bound. A reserve suffices
 there if and only if it covers the input's charge.
 :::
-:::proof "captured-measured-runs" (uses := "unified-measured-reserve, unified-capacity-necessity, captured-counted-rc, unified-entry-replay, unified-meter-exact, source-meter-resume")
+:::proof "captured-measured-runs" (uses := "unified-measured-reserve, unified-measured-transfer, captured-counted-rc")
 Translate the RC derivation to the unified language. Use the counted
 path to fix the fuel threshold and charged replay to identify the total.
 :::
