@@ -108,24 +108,16 @@ theorem available {s} (guard : GuardsHold s) (fuel : Nat) :
       cases ExecResult.next.inj (step.symm.trans other)
       exact ⟨cost, charge, Nat.le_add_right .., by simpa using rest⟩
 
-
-
 variable {s : MachineState} {decl : LCNF.LetDecl .impure} {tail : LCNF.Code .impure}
   {cost : Nat}
 
 /-- A successful direct let always has a cost once the unbox
 compatibility check is available. -/
-theorem PendingCharge.direct {result}
-    (paid : PendingCharge s cost) (ctrl : s.control = .code (.let decl tail))
-    (direct : ∀ name args, decl.value ≠ .fap name args)
+theorem directCost {result}
+    (ctrl : s.control = .code (.let decl tail))
+    (guard : StepGuard s)
     (evaluated : evalLetValue s decl = .ok result) :
-    DirectCharge s decl cost := by
-  have equ (n : Nat) : LocalCharge s n ↔ DirectCharge s decl n := by
-    simp only [LocalCharge, ctrl, LetCharge]
-  apply (equ cost).mp
-  apply paid.resolve
-  intro guard
-  simp only [equ]
+    ∃ n, DirectCharge s decl n := by
   simp only [StepGuard, ctrl, LetGuard] at guard
   unfold DirectCharge
   cases binder : decl.value <;> try exact ⟨_, rfl⟩
@@ -142,8 +134,58 @@ theorem PendingCharge.direct {result}
         obtain ⟨after, value⟩ := data
         simp [evalLetValue, binder, read, alloc, Bind.bind, Except.bind, pure, Except.pure]
 
+theorem PendingCharge.direct {result}
+    (paid : PendingCharge s cost) (ctrl : s.control = .code (.let decl tail))
+    (direct : ∀ name args, decl.value ≠ .fap name args)
+    (evaluated : evalLetValue s decl = .ok result) :
+    DirectCharge s decl cost := by
+  have equ (n : Nat) : LocalCharge s n ↔ DirectCharge s decl n := by
+    simp only [LocalCharge, ctrl, LetCharge]
+  apply (equ cost).mp
+  apply paid.resolve
+  intro guard
+  simp only [equ]
+  exact directCost ctrl guard evaluated
+
 /-- Force the invocation immediately after the staging step. A fault
 there would contradict the returned outcome of the entire run. -/
+theorem externalCost {target : LCNF.Decl .impure}
+    {entry obs fuel value args values callee metadata}
+    (ctrl : s.control = .code (.let decl tail))
+    (src : UnifiedProgram s.program entry)
+    (guard : StepGuard s) (done : run fuel validationExternals s = .done obs)
+    (returned : obs.outcome = .returned value)
+    (binder : decl.value = .fap target.name args)
+    (operands : evalArgs s.env args = .ok values)
+    (found : s.program.findDecl? target.name = some target)
+    (positive : 0 < target.params.size) (bound : bindParams target.params values = .ok callee)
+    (external : target.value = .extern metadata) :
+    ∃ cost, ExternalInputs s.runtime target.name values cost := by
+  simp only [StepGuard, ctrl, LetGuard, binder] at guard
+  have room := guard target metadata values found external operands
+  have member := Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found)
+  obtain ⟨op, _, named, _⟩ := unifiedExternalImport src member external
+  let staged := { pushBindFrame s decl tail with control := .invokeName target.name values }
+  let waiting := { staged with env := callee, joins := [] }
+  let req := declarationRequest target values
+  have head : executeStep validationExternals s = .next staged := by
+    simp [executeStep, coreStep, ctrl, evalLetValue, binder, operands, staged, pushBindFrame,
+      Bind.bind, Except.bind, pure, Except.pure]
+  have enter := FirBlueprint.Targets.CoreFragment.invokeSaturated
+    (state := staged) rfl found positive bound
+  rw [external] at enter
+  have classified : coreStep staged = .external req waiting := enter
+  cases called : validationExternals.call req s.runtime with
+  | error f =>
+    have enough := SourceFuel.done_mono (more := fuel + 1 + 1) done (by omega)
+    rw [run, head] at enough
+    change run (fuel + 1) validationExternals staged = .done obs at enough
+    simp only [run, executeStep, classified, show waiting.runtime = s.runtime from rfl, called]
+      at enough
+    cases enough
+    contradiction
+  | ok response => exact externalInputs_of_call (req := req) named room called
+
 theorem PendingCharge.external {target : LCNF.Decl .impure}
     {entry obs fuel reserve args values callee metadata}
     (paid : PendingCharge s cost) (ctrl : s.control = .code (.let decl tail))
@@ -161,27 +203,8 @@ theorem PendingCharge.external {target : LCNF.Decl .impure}
   apply paid.resolve
   intro guard
   simp only [equ]
-  simp only [StepGuard, ctrl, LetGuard, binder] at guard
-  have room := guard target metadata values found external operands
-  have member := Array.mem_toList_iff.mpr (Array.mem_of_find?_eq_some found)
-  obtain ⟨op, _, named, _⟩ := unifiedExternalImport src member external
-  let staged := { pushBindFrame s decl tail with control := .invokeName target.name values }
-  let waiting := { staged with env := callee, joins := [] }
-  let req := declarationRequest target values
-  have head : executeStep validationExternals s = .next staged := by
-    simp [executeStep, coreStep, ctrl, evalLetValue, binder, operands, staged, pushBindFrame,
-      Bind.bind, Except.bind, pure, Except.pure]
-  obtain ⟨_, _, _, _, _, rest⟩ := run.advance head
-  have enter := FirBlueprint.Targets.CoreFragment.invokeSaturated
-    (state := staged) rfl found positive bound
-  rw [external] at enter
-  have classified : coreStep staged = .external req waiting := enter
-  cases called : validationExternals.call req s.runtime with
-  | error f =>
-    apply False.elim
-    apply rest.noFault (waiting := waiting) (fault := f)
-    simp only [executeStep, classified, show waiting.runtime = s.runtime from rfl, called]
-  | ok response => exact externalInputs_of_call (req := req) named room called
+  obtain ⟨_, returned⟩ := run.success
+  exact externalCost ctrl src guard run.done returned binder operands found positive bound external
 
 end Recovery
 
