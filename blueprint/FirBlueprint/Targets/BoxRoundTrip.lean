@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.BoxExport
+import FirBlueprint.Targets.BoxBoundary
 
 /-! Generated box and unbox exports composed at the intermediate store,
 for every scalar bit pattern and caller stack suffix. -/
@@ -39,7 +39,7 @@ theorem atKind (rt : RuntimeState) (x : BoxedScalar) :
                      have small : value.toNat < 256 := value.toBitVec.isLt
                      simp [maxTaggedPayload]; omega⟩
 
-theorem runWriter {kind ctx sym fn target hosts w rt} {st : Wasm.Store Host}
+theorem writerOutcome {kind ctx sym fn target hosts w rt} {st : Wasm.Store Host}
     (row : ConcreteGeneratedInternalDeclaration (program kind) (declaration kind)
       ctx (body kind) sym fn target)
     (spec : ConcreteSupportedExport (program kind) ctx (body kind) sym fn target hosts name.toString)
@@ -47,10 +47,9 @@ theorem runWriter {kind ctx sym fn target hosts w rt} {st : Wasm.Store Host}
     (x : BoxedScalar) (sk : x.kind = kind)
     (related : ConcreteRuntimeRel st.host.runtime w rt)
     (clear : st.host.failure? = none)
-    (budget : st.host.runtime.heap.AddressSpaceBudget (bytes x)) (tail : List Wasm.Value) :
-    ConcreteExportTerminatesWith hosts.env target.wasmModule name.toString st
-      (physicalOfLane x.lane :: tail)
-      (RefinedReturnPost (boxed rt x).1 (boxed rt x).2 (result x.kind) tail) := by
+    (valid : st.host.runtime.heap.AddressSpaceBudget 0) (tail : List Wasm.Value) :
+    OutcomeAt hosts target name.toString st [physicalOfLane x.lane] tail
+      (boxed rt x).1 (boxed rt x).2 (result x.kind) (bytes x) := by
   subst kind
   have mem := Array.mem_of_find?_eq_some spec.sourceDeclarationFound
   simp [program] at mem
@@ -74,12 +73,30 @@ theorem runWriter {kind ctx sym fn target hosts w rt} {st : Wasm.Store Host}
       (boxed rt x).1 (boxed rt x).2 (total (prices (env x)) (body x.kind)) := by
     simp only [body, total]
     exact .letValue (selected spec.toConcreteSupportedFunction mem) step (.ret (lookup_bind_self ..))
-  rw [← selectedResult]
-  exact ofSpine (params := [physicalOfLane x.lane]) spec derived
+  rw [← selectedResult, ← cost]
+  exact exactOutcome (params := [physicalOfLane x.lane]) spec derived
     (by rw [selectedResult]; exact atKind rt x)
     (by rw [same]; exact size.symm) ⟨related, clear, same.symm ▸ frame.related⟩ aligned
-    (by rw [cost]; exact budget) tail
+    valid tail
 
+theorem runWriter {kind ctx sym fn target hosts w rt} {st : Wasm.Store Host}
+    (row : ConcreteGeneratedInternalDeclaration (program kind) (declaration kind)
+      ctx (body kind) sym fn target)
+    (spec : ConcreteSupportedExport (program kind) ctx (body kind) sym fn target hosts name.toString)
+    (same : spec.targetFunction = row.targetFunction)
+    (x : BoxedScalar) (sk : x.kind = kind)
+    (related : ConcreteRuntimeRel st.host.runtime w rt)
+    (clear : st.host.failure? = none)
+    (budget : st.host.runtime.heap.AddressSpaceBudget (bytes x)) (tail : List Wasm.Value) :
+    ConcreteExportTerminatesWith hosts.env target.wasmModule name.toString st
+      (physicalOfLane x.lane :: tail)
+      (RefinedReturnPost (boxed rt x).1 (boxed rt x).2 (result x.kind) tail) := by
+  have outcomes := writerOutcome row spec same x sk related clear (budget.weaken (Nat.zero_le _)) tail
+  obtain ⟨i, exported, threshold, successes⟩ := outcomes.1.mp budget
+  refine ⟨i, exported, threshold, ?_⟩
+  intro fuel enough
+  obtain ⟨_, _, ran, post, _⟩ := successes fuel enough
+  exact ⟨_, _, ran, post⟩
 
 open UnifiedFragment.UnboxFrame
 

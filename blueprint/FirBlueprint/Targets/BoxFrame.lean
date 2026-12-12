@@ -48,13 +48,26 @@ theorem allocate {heap : MemoryState} {remaining cost : Nat} (rt : RuntimeState)
   exact budget.weaken (show scalarBoxAllocationBytes (boxed rt x).2 + (remaining - cost) ≤ remaining by
     rw [← eq]; omega)
 
-theorem runtimeLaw {p ctx src sym fn target hosts name labels}
+theorem simulate {p ctx src sym fn target hosts name labels rt middle locals decl value raw code st ls dest remaining w}
     (spec : ConcreteSupportedExport p ctx src sym fn target hosts name)
-    (bound : Bound) :
-    DirectLetRuntimeRefinesWithCost ctx sym fn labels target.wasmModule hosts.env
-      (BoxSupported ctx) (charge bound) (BoxFrame bound fn) := by
-  intro rt middle locals decl value raw code st ls dest remaining w supported fits inv step rel
-    compiled adapted written
+    (bound : Bound) (supported : BoxSupported ctx decl) (fits : charge bound decl ≤ remaining)
+    (inv : BoxFrame bound fn remaining rt locals st ls w)
+    (step : SourceLetResult ctx rt locals decl middle value)
+    (rel : StateRelated fn rt locals st ls w)
+    (compiled : compileLetValue ctx decl = .ok raw)
+    (adapted : FirTalos.instructions sym fn labels raw = .ok code)
+    (written : FirTalos.findFVar? (functionBindings fn) decl.fvarId = some dest) :
+    ∃ after updated next,
+      LetStepSimulates ctx fn target.wasmModule hosts.env decl code rt middle locals value
+        st after ls updated dest w next ∧
+      after.host.externals = st.host.externals ∧
+      after.host.closureDescriptors = st.host.closureDescriptors ∧
+      next.closureDescriptors = w.closureDescriptors ∧
+      BoxFrame bound fn (remaining - charge bound decl) middle (bind locals decl.fvarId value)
+        after updated next ∧
+      ∃ (x : BoxedScalar) (id : FVarId) (word : Word32), lookup locals id = some x.semanticValue ∧
+        charge bound decl = bound id ∧
+        boxScalar st.host.runtime.heap x = .ok (after.host.runtime.heap, word) := by
   obtain ⟨id, kind, resultKind, source, inferred, result, input, abi, output⟩ := supported
   obtain ⟨operand, found, _⟩ := sourceLetResult_box_eq source step
   obtain rfl := Except.ok.inj (compiled.symm.trans (compileLetValue_box source inferred input abi))
@@ -86,9 +99,21 @@ theorem runtimeLaw {p ctx src sym fn target hosts name labels}
     have lengths := FirTalos.Correctness.locals_lengths_of_set? stored
     refine ⟨replaceHeap st heap, updated, next, simulation, by simp [replaceHeap, clearFailure],
       by simp [replaceHeap, clearFailure], extension.closureDescriptors,
-      ⟨⟨lengths.1.trans inv.1.1.1, lengths.2.trans inv.1.1.2⟩, ?_⟩, ?_⟩
+      ⟨⟨⟨lengths.1.trans inv.1.1.1, lengths.2.trans inv.1.1.2⟩, ?_⟩, ?_⟩,
+      scalar, id, word, found, by rw [charge, source], allocated⟩
     · simpa [charge, source, replaceHeap, clearFailure] using rest
     · rw [eq]
       exact Covers.bindBox inv.2 _ _ _
+
+theorem runtimeLaw {p ctx src sym fn target hosts name labels}
+    (spec : ConcreteSupportedExport p ctx src sym fn target hosts name)
+    (bound : Bound) :
+    DirectLetRuntimeRefinesWithCost ctx sym fn labels target.wasmModule hosts.env
+      (BoxSupported ctx) (charge bound) (BoxFrame bound fn) := by
+  intro rt middle locals decl value raw code st ls dest remaining w supported fits inv step rel
+    compiled adapted written
+  obtain ⟨after, updated, next, sim, ext, table, desc, keep, _⟩ :=
+    simulate spec bound supported fits inv step rel compiled adapted written
+  exact ⟨after, updated, next, sim, ext, table, desc, keep⟩
 
 end FirBlueprint.Targets.AddressSpace
