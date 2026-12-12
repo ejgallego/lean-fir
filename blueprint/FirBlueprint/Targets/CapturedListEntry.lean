@@ -1,5 +1,5 @@
 import FirBlueprint.Targets.UnifiedNaturalEntry
-import FirBlueprint.Targets.CapturedRealAlgorithms
+import FirBlueprint.Targets.CapturedListEncoding
 
 /-! A concrete encoder for the two captured list functions. Each cons is
 allocated after its tail and its head, using the actual constructor host. -/
@@ -10,8 +10,6 @@ open FirBlueprint.Contracts.CoreFragment (ObjectConstructor)
 open FirBlueprint.Targets.UnifiedFragment
 open private consInfo natValue immediateRelated relatedWord
   from FirBlueprint.Targets.CoreFragmentPreservation
-open private fixtureRuntime fixtureInput fixtureNext
-  from FirBlueprint.Targets.CapturedRealAlgorithms
 
 namespace FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry
 
@@ -35,48 +33,38 @@ def encode? (start : Wasm.Store Host) : List Nat → Option (Wasm.Store Host × 
     let (st, tail) ← encode? start ns
     prepend? st n tail
 
-private theorem promote {s st w n reserve}
-    (state : ExecutionState unifiedProvider s st w (naturalAllocationBytes n + reserve))
-    (small : n ≤ maxTaggedPayload) :
-    ∃ heap word next, allocateNatural st.host.runtime.heap n = .ok (heap, word) ∧
-      w.Extends next ∧ ExecutionState unifiedProvider s (replaceHeap st heap) next reserve ∧
-      ValueRel next .tobject (.word32 word) (natValue n) := by
-  obtain ⟨heap, word, next, made, _, grow, after, val⟩ := marshal state
-  simp only [literal, small, ↓reduceIte] at after val
-  exact ⟨heap, word, next, made, grow, after, val⟩
-
 theorem prepend {ns st w tail n reserve}
-    (state : ExecutionState unifiedProvider (fixtureRuntime ns) st w
+    (state : ExecutionState unifiedProvider (image ns).1 st w
       (naturalAllocationBytes n + (constructorAllocationBytes consInfo + reserve)))
-    (related : ValueRel w .tobject (.word32 tail) (fixtureInput ns))
-    (small : n ≤ maxTaggedPayload) :
+    (related : ValueRel w .tobject (.word32 tail) (image ns).2) :
     ∃ after word next, prepend? st n tail = some (after, word) ∧
-      ExecutionState unifiedProvider (fixtureRuntime (n :: ns)) after next reserve ∧
-      ValueRel next .tobject (.word32 word) (fixtureInput (n :: ns)) := by
-  obtain ⟨heap, head, middle, made, extension, ready, h⟩ := promote state small
-  let fields := #[natValue n, fixtureInput ns]
+      ExecutionState unifiedProvider (image (n :: ns)).1 after next reserve ∧
+      ValueRel next .tobject (.word32 word) (image (n :: ns)).2 := by
+  obtain ⟨heap, head, middle, made, _, extension, ready, h⟩ := marshal state
+  let lit := literal (image ns).1 (.nat n)
+  let fields := #[lit.2, (image ns).2]
   have layout : ObjectConstructor consInfo fields.size :=
     show ObjectConstructor consInfo 2 by decide +kernel
   have operands : List.Forall₂ (fun word value =>
       ValueRel middle .tobject (.word32 word) value) [head, tail] fields.toList :=
     .cons h (.cons (related.witnessExtension extension) .nil)
-  have allocated := allocCtor_nonempty_eq (fixtureRuntime ns) consInfo fields rfl (by decide +kernel)
+  have allocated := allocCtor_nonempty_eq lit.1 consInfo fields rfl (by decide +kernel)
   obtain ⟨after, word, next, _, invoked, final, repr⟩ := ready.constructor
     (fieldKinds := #[.tobject, .tobject]) layout rfl operands allocated
   refine ⟨after, word, next, ?_, final, ?_⟩
   · simp only [List.map_cons, List.map_nil] at invoked
     simp only [prepend?, made, Except.toOption, Bind.bind, Option.bind_some, invoked]
     simp [physicalOfLane, Word32.ofUInt32_ofNat_value]
-  · simpa only [fixtureInput, fixtureNext] using relatedWord repr
+  · exact relatedWord repr
 
 /-- Start with a fresh module, including its own closure tables and globals.
 All allocation steps are performed by the executable encoder. -/
 theorem encode (sym : Fir.Wasm.Module) (m : Wasm.Module)
-    (xs : List Nat) (small : ∀ n ∈ xs, n ≤ maxTaggedPayload) {reserve : Nat}
+    (xs : List Nat) {reserve : Nat}
     (room : heapBase + (bytes xs + reserve) ≤ wordModulus) :
     ∃ st word w, encode? (initialStore sym m unifiedProvider) xs = some (st, word) ∧
-      ExecutionState unifiedProvider (fixtureRuntime xs) st w reserve ∧
-      ValueRel w .tobject (.word32 word) (fixtureInput xs) := by
+      ExecutionState unifiedProvider (image xs).1 st w reserve ∧
+      ValueRel w .tobject (.word32 word) (image xs).2 := by
   induction xs generalizing reserve with
   | nil =>
     have fits : heapBase + reserve ≤ wordModulus := by simpa [bytes] using room
@@ -85,10 +73,10 @@ theorem encode (sym : Fir.Wasm.Module) (m : Wasm.Module)
       immediateRelated _ (n := 0) (by decide)⟩
   | cons n ns ih =>
     obtain ⟨st, tail, w, encoded, state, related⟩ :=
-      ih (fun m mem => small m (by simp [mem]))
+      ih
         (reserve := naturalAllocationBytes n + (constructorAllocationBytes consInfo + reserve))
         (by simpa only [bytes, Nat.add_assoc] using room)
-    obtain ⟨after, word, next, step, ready, repr⟩ := prepend state related (small n (by simp))
+    obtain ⟨after, word, next, step, ready, repr⟩ := prepend state related
     exact ⟨after, word, next, by simp [encode?, encoded, step], ready, repr⟩
 
 end FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry

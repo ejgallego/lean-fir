@@ -56,7 +56,6 @@ private theorem prependCost {st after : Wasm.Store Host} {n : Nat} {tail word : 
 /-- Successful encoding fixes the consumed bytes. Apply sufficiency to
 the already encoded tail to recover the heap relation at the next cell. -/
 theorem cursor {sym m xs st word}
-    (small : ∀ n ∈ xs, n ≤ maxTaggedPayload)
     (made : encode? (initialStore sym m unifiedProvider) xs = some (st, word)) :
     st.host.runtime.heap.heapCursor = heapBase + bytes xs ∧
       heapBase + bytes xs ≤ wordModulus := by
@@ -68,26 +67,24 @@ theorem cursor {sym m xs st word}
   | cons n xs ih =>
     simp only [encode?, Bind.bind, Option.bind_eq_some_iff] at made
     obtain ⟨⟨mid, tail⟩, encoded, step⟩ := made
-    have remain : ∀ v ∈ xs, v ≤ maxTaggedPayload :=
-      fun v mem => small v (List.mem_cons_of_mem _ mem)
-    obtain ⟨cur, room⟩ := ih remain encoded
+    obtain ⟨cur, room⟩ := ih encoded
     obtain ⟨_, _, _, same, ready, _⟩ :=
-      encode sym m xs remain (reserve := 0) (by simpa using room)
+      encode sym m xs (reserve := 0) (by simpa using room)
     cases Option.some.inj (same.symm.trans encoded)
     obtain ⟨next, fits⟩ := prependCost ready.related step
     rw [cur, Nat.add_assoc, ← bytes] at next
     exact ⟨next, next ▸ fits⟩
 
 theorem encode_iff (sym : Fir.Wasm.Module) (m : Wasm.Module)
-    {xs} (small : ∀ n ∈ xs, n ≤ maxTaggedPayload) :
+    (xs : List Nat) :
     (encode? (initialStore sym m unifiedProvider) xs).isSome = true ↔
       heapBase + bytes xs ≤ wordModulus := by
   constructor
   · intro got
     obtain ⟨⟨st, word⟩, made⟩ := Option.isSome_iff_exists.mp got
-    exact (cursor small made).2
+    exact (cursor made).2
   · intro room
-    obtain ⟨_, _, _, made, _⟩ := encode sym m xs small (reserve := 0) (by simpa using room)
+    obtain ⟨_, _, _, made, _⟩ := encode sym m xs (reserve := 0) (by simpa using room)
     exact Option.isSome_iff_exists.mpr ⟨_, made⟩
 
 

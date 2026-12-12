@@ -12,7 +12,6 @@ open FirBlueprint.Contracts.UnifiedFragment
 open FirBlueprint.Targets.UnifiedFragment FirBlueprint.Targets.UnifiedFragment.ArrayExtension
 open private Compiles from FirBlueprint.Targets.UnifiedArrayExtension
 open private validationExternals from Fir.Validation.LCNF
-open private fixtureRuntime fixtureInput from FirBlueprint.Targets.CapturedRealAlgorithms
 
 namespace FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry
 
@@ -50,8 +49,8 @@ govern source transitions and target nesting respectively. The postcondition
 relates the very same final runtime and value to the returned Wasm store. -/
 def Agreement (program : ImpureProgram) (entry : Name) (xs : List Nat)
     (answer cost : Nat) : Prop :=
-  let args := #[fixtureInput xs]
-  let start := fixtureRuntime xs
+  let args := #[(image xs).2]
+  let start := (image xs).1
   let steps := 11 * xs.length + 5
   let limit := 3 * xs.length + 2
   ∃ final value values last,
@@ -79,7 +78,7 @@ theorem agreement {sym target hosts st word}
     (index : target.wasmModule.findExport entry.toString = some 6)
     (depth : ∀ gas, Wasm.run gas target.wasmModule 6 st [physicalOfLane (.word32 word)]
       hosts.env = .OutOfFuel ↔ gas < 3 * xs.length + 2)
-    (execution : Captures.NaturalExport program entry #[fixtureInput xs] (fixtureRuntime xs)
+    (execution : Captures.NaturalExport program entry #[(image xs).2] (image xs).1
       st [physicalOfLane (.word32 word)] target hosts answer (11 * xs.length + 5) cost) :
     Agreement program entry xs answer cost := by
   obtain ⟨final, value, natural, measured, idx, found, threshold, successes⟩ := execution
