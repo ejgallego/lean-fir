@@ -39,8 +39,26 @@ def unboxDecl : LCNF.LetDecl .impure :=
   { fvarId := resultId, binderName := resultId.name,
     type := LCNF.ImpureType.uint64, value := .unbox boxedId }
 
+structure KnownRoundTrip where
+  scalar : LCNF.LetDecl .impure
+  boxed : LCNF.LetDecl .impure
+  result : LCNF.LetDecl .impure
+  value : UInt64
+  scalarType : scalar.type = LCNF.ImpureType.uint64
+  scalarValue : scalar.value = .lit (.uint64 value)
+  boxedType : boxed.type = LCNF.ImpureType.tobject
+  boxedValue : boxed.value = .box LCNF.ImpureType.uint64 scalar.fvarId
+  resultType : result.type = LCNF.ImpureType.uint64
+  resultValue : result.value = .unbox boxed.fvarId
+
+def sourceBody (spec : KnownRoundTrip) : LCNF.Code .impure :=
+  .let spec.scalar <| .let spec.boxed <| .let spec.result <| .return spec.result.fvarId
+
 def body (x : UInt64) : LCNF.Code .impure :=
-  .let (scalarDecl x) <| .let boxDecl <| .let unboxDecl <| .return resultId
+  sourceBody
+    { scalar := scalarDecl x, boxed := boxDecl, result := unboxDecl, value := x,
+      scalarType := rfl, scalarValue := rfl, boxedType := rfl, boxedValue := rfl,
+      resultType := rfl, resultValue := rfl }
 
 def declaration (code : LCNF.Code .impure) : LCNF.Decl .impure :=
   { name := entry, type := LCNF.ImpureType.uint64, params := #[inputParam],
@@ -62,27 +80,15 @@ def checkBody : LCNF.Code .impure → Bool
   | .let scalar (.let boxed (.let result (.return returned))) =>
       match scalar.value, boxed.value, result.value with
       | .lit (.uint64 _), .box boxType operand, .unbox object =>
-          (scalar.fvarId == scalarId) &&
-          (scalar.binderName == scalarId.name) &&
           sameType scalar.type LCNF.ImpureType.uint64 &&
           (operand == scalar.fvarId) &&
-          (boxed.fvarId == boxedId) &&
-          (boxed.binderName == boxedId.name) &&
           sameType boxed.type LCNF.ImpureType.tobject &&
           sameType boxType LCNF.ImpureType.uint64 &&
           (object == boxed.fvarId) &&
-          (result.fvarId == resultId) &&
-          (result.binderName == resultId.name) &&
           sameType result.type LCNF.ImpureType.uint64 &&
           (returned == result.fvarId)
       | _, _, _ => false
   | _ => false
-
-def checkProgramBody (code : LCNF.Code .impure) : Bool := checkBody code
-
-theorem check_positive (x : UInt64) : checkProgramBody (body x) = true := by
-  simp [checkProgramBody, body, checkBody, scalarDecl, boxDecl, unboxDecl,
-    scalarId, boxedId, resultId, entry, sameType]
 
 def state (p : ImpureProgram) (runtime : RuntimeState) (control : Control)
     (env : Env := []) (frames : List Frame := []) : MachineState :=
@@ -92,44 +98,53 @@ def scalarValue (x : UInt64) : Value := .scalar (.uint64 x)
 
 def inputEnv (input : Value) : Env := Fir.LeanIR.Impure.bind [] inputId input
 
-def scalarEnv (input : Value) (x : UInt64) : Env :=
-  Fir.LeanIR.Impure.bind (inputEnv input) scalarId (scalarValue x)
+def scalarEnv (spec : KnownRoundTrip) (input : Value) : Env :=
+  Fir.LeanIR.Impure.bind (inputEnv input) spec.scalar.fvarId (scalarValue spec.value)
 
 def boxed (runtime : RuntimeState) (x : UInt64) : RuntimeState × Value :=
   (semanticBoxResult runtime (.uint64 x), .object (.heap runtime.nextLocation))
 
-def literalState (input : Value) (x : UInt64) (runtime : RuntimeState) : MachineState :=
-  state (program x) runtime (.code (.let boxDecl (.let unboxDecl (.return resultId))))
-    (scalarEnv input x) []
+def checkedProgram (spec : KnownRoundTrip) : ImpureProgram :=
+  programFromBody (sourceBody spec)
 
-def bodyState (input : Value) (x : UInt64) (runtime : RuntimeState) : MachineState :=
-  state (program x) runtime (.code (body x)) (inputEnv input) []
+def literalState (spec : KnownRoundTrip) (input : Value) (runtime : RuntimeState) : MachineState :=
+  state (checkedProgram spec) runtime
+    (.code (.let spec.boxed (.let spec.result (.return spec.result.fvarId))))
+    (scalarEnv spec input) []
 
-def boxState (input : Value) (x : UInt64) (runtime : RuntimeState) : MachineState :=
-  state (program x) (boxed runtime x).1 (.code (.let unboxDecl (.return resultId)))
-    (Fir.LeanIR.Impure.bind (scalarEnv input x) boxedId (boxed runtime x).2) []
+def bodyState (spec : KnownRoundTrip) (input : Value) (runtime : RuntimeState) : MachineState :=
+  state (checkedProgram spec) runtime (.code (sourceBody spec)) (inputEnv input) []
 
-def unboxedState (input : Value) (x : UInt64) (runtime : RuntimeState) : MachineState :=
-  state (program x) (boxed runtime x).1 (.code (.return resultId))
+def boxState (spec : KnownRoundTrip) (input : Value) (runtime : RuntimeState) : MachineState :=
+  state (checkedProgram spec) (boxed runtime spec.value).1
+    (.code (.let spec.result (.return spec.result.fvarId)))
+    (Fir.LeanIR.Impure.bind (scalarEnv spec input) spec.boxed.fvarId
+      (boxed runtime spec.value).2) []
+
+def unboxedState (spec : KnownRoundTrip) (input : Value) (runtime : RuntimeState) : MachineState :=
+  state (checkedProgram spec) (boxed runtime spec.value).1
+    (.code (.return spec.result.fvarId))
     (Fir.LeanIR.Impure.bind
-      (Fir.LeanIR.Impure.bind (scalarEnv input x) boxedId (boxed runtime x).2)
-      resultId (scalarValue x))
-    []
+      (Fir.LeanIR.Impure.bind (scalarEnv spec input) spec.boxed.fvarId
+        (boxed runtime spec.value).2)
+      spec.result.fvarId (scalarValue spec.value)) []
 
-def yieldedState (input : Value) (x : UInt64) (runtime : RuntimeState) : MachineState :=
-  state (program x) (boxed runtime x).1 (.yielded (scalarValue x))
+def yieldedState (spec : KnownRoundTrip) (input : Value) (runtime : RuntimeState) : MachineState :=
+  state (checkedProgram spec) (boxed runtime spec.value).1
+    (.yielded (scalarValue spec.value))
     (Fir.LeanIR.Impure.bind
-      (Fir.LeanIR.Impure.bind (scalarEnv input x) boxedId (boxed runtime x).2)
-      resultId (scalarValue x)) []
+      (Fir.LeanIR.Impure.bind (scalarEnv spec input) spec.boxed.fvarId
+        (boxed runtime spec.value).2)
+      spec.result.fvarId (scalarValue spec.value)) []
 
-inductive Stage (input : Value) (x : UInt64) : MachineState → Prop where
+inductive Stage (spec : KnownRoundTrip) (input : Value) : MachineState → Prop where
   | initial (runtime : RuntimeState) :
-      Stage input x (initialState (program x) entry #[input] runtime)
-  | body (runtime : RuntimeState) : Stage input x (bodyState input x runtime)
-  | literal (runtime : RuntimeState) : Stage input x (literalState input x runtime)
-  | box (runtime : RuntimeState) : Stage input x (boxState input x runtime)
-  | unboxed (runtime : RuntimeState) : Stage input x (unboxedState input x runtime)
-  | yielded (runtime : RuntimeState) : Stage input x (yieldedState input x runtime)
+      Stage spec input (initialState (checkedProgram spec) entry #[input] runtime)
+  | body (runtime : RuntimeState) : Stage spec input (bodyState spec input runtime)
+  | literal (runtime : RuntimeState) : Stage spec input (literalState spec input runtime)
+  | box (runtime : RuntimeState) : Stage spec input (boxState spec input runtime)
+  | unboxed (runtime : RuntimeState) : Stage spec input (unboxedState spec input runtime)
+  | yielded (runtime : RuntimeState) : Stage spec input (yieldedState spec input runtime)
 
 private theorem box_eq (runtime : RuntimeState) (x : UInt64) :
     Fir.LeanIR.Impure.box runtime LCNF.ImpureType.uint64 (.scalar (.uint64 x)) =
@@ -145,19 +160,20 @@ private theorem unbox_boxed (runtime : RuntimeState) (x : UInt64) :
     BoxedScalarKind.semanticType, semanticBoxResult, semanticBoxCell,
     unbox, getLiveCell, findCell?, Bind.bind, Except.bind, Pure.pure, Except.pure]
 
-private theorem eval_box (input : Value) (x : UInt64) (runtime : RuntimeState) :
-    evalLetValue (literalState input x runtime) boxDecl =
-      .ok ((boxed runtime x).1, .value (boxed runtime x).2) := by
-  simp [evalLetValue, literalState, state, boxDecl, lookupValue, inputEnv, scalarEnv, scalarValue,
-    Fir.LeanIR.Impure.lookup, Fir.LeanIR.Impure.bind]
+private theorem eval_box (spec : KnownRoundTrip) (input : Value) (runtime : RuntimeState) :
+    evalLetValue (literalState spec input runtime) spec.boxed =
+      .ok ((boxed runtime spec.value).1, .value (boxed runtime spec.value).2) := by
+  simp [evalLetValue, literalState, state, spec.boxedValue, lookupValue,
+    inputEnv, scalarEnv, scalarValue, Fir.LeanIR.Impure.lookup, Fir.LeanIR.Impure.bind]
   simp only [Bind.bind, Except.bind, Functor.map, Except.map, Pure.pure, Except.pure]
   simp [box_eq]
 
-private theorem eval_unbox (input : Value) (x : UInt64) (runtime : RuntimeState) :
-    evalLetValue (boxState input x runtime) unboxDecl =
-      .ok ((boxed runtime x).1, .value (scalarValue x)) := by
-  simp [evalLetValue, boxState, state, unboxDecl, lookupValue, inputEnv, scalarEnv, scalarValue,
-    Fir.LeanIR.Impure.lookup, Fir.LeanIR.Impure.bind]
+private theorem eval_unbox (spec : KnownRoundTrip) (input : Value) (runtime : RuntimeState) :
+    evalLetValue (boxState spec input runtime) spec.result =
+      .ok ((boxed runtime spec.value).1, .value (scalarValue spec.value)) := by
+  simp [evalLetValue, boxState, state, spec.resultValue, spec.resultType,
+    lookupValue, inputEnv, scalarEnv, scalarValue, Fir.LeanIR.Impure.lookup,
+    Fir.LeanIR.Impure.bind]
   simp only [Bind.bind, Except.bind, Functor.map, Except.map, Pure.pure, Except.pure]
   simp [unbox_boxed]
   rfl
@@ -170,26 +186,27 @@ private theorem valueStep {s : MachineState} {decl : LCNF.LetDecl .impure}
       .next { s with runtime, env := bind s.env decl.fvarId value, control := .code tail } := by
   simp [executeStep, coreStep, evaluated]
 
-private theorem sourceStep (input : Value) (x : UInt64) {before after : MachineState}
-    (stage : Stage input x before)
+private theorem sourceStep (spec : KnownRoundTrip) (input : Value) {before after : MachineState}
+    (stage : Stage spec input before)
     (step : executeStep validationExternals before = .next after) :
-    Stage input x after := by
+    Stage spec input after := by
   cases stage with
   | initial runtime =>
       have entered : executeStep validationExternals
-          (initialState (program x) entry #[input] runtime) =
-          .next (bodyState input x runtime) := by
-        simp [executeStep, coreStep, initialState, invokeDecl, program, programFromBody,
-          declaration, body, inputParam, inputId, bindParams, state, bodyState, inputEnv,
+          (initialState (checkedProgram spec) entry #[input] runtime) =
+          .next (bodyState spec input runtime) := by
+        simp [executeStep, coreStep, initialState, invokeDecl, checkedProgram,
+          programFromBody, declaration, sourceBody, inputParam, inputId,
+          bindParams, state, bodyState, inputEnv,
           Fir.LeanIR.Program.findDecl?, Fir.LeanIR.Impure.bind]
       rw [entered] at step
       cases step
       exact .body runtime
   | body runtime =>
-      have transition : executeStep validationExternals (bodyState input x runtime) =
-          .next (literalState input x runtime) := by
-        simp [executeStep, coreStep, bodyState, literalState, boxState, evalLetValue, body,
-          scalarDecl, boxDecl, unboxDecl, state, inputEnv, scalarEnv, scalarValue,
+      have transition : executeStep validationExternals (bodyState spec input runtime) =
+          .next (literalState spec input runtime) := by
+        simp [executeStep, coreStep, bodyState, literalState, evalLetValue,
+          sourceBody, spec.scalarValue, state, inputEnv, scalarEnv, scalarValue,
           Fir.LeanIR.Impure.bind, Fir.LeanIR.Impure.literal, Fir.LeanIR.Impure.lookup,
           lookupValue, Bind.bind, Except.bind,
           Pure.pure, Except.pure]
@@ -197,26 +214,26 @@ private theorem sourceStep (input : Value) (x : UInt64) {before after : MachineS
       cases step
       exact .literal runtime
   | literal runtime =>
-      have transition : executeStep validationExternals (literalState input x runtime) =
-          .next (boxState input x runtime) := by
-        have := valueStep (s := literalState input x runtime) (decl := boxDecl)
-          (tail := .let unboxDecl (.return resultId)) (eval_box input x runtime)
-        simpa [literalState, boxState, state, inputEnv, scalarEnv, boxDecl, unboxDecl] using this
+      have transition : executeStep validationExternals (literalState spec input runtime) =
+          .next (boxState spec input runtime) := by
+        have := valueStep (s := literalState spec input runtime) (decl := spec.boxed)
+          (tail := .let spec.result (.return spec.result.fvarId)) (eval_box spec input runtime)
+        simpa [literalState, boxState, state, inputEnv, scalarEnv] using this
       rw [transition] at step
       cases step
       exact .box runtime
   | box runtime =>
-      have transition : executeStep validationExternals (boxState input x runtime) =
-          .next (unboxedState input x runtime) := by
-        have := valueStep (s := boxState input x runtime) (decl := unboxDecl)
-          (tail := .return resultId) (eval_unbox input x runtime)
-        simpa [boxState, unboxedState, state, inputEnv, scalarEnv, unboxDecl] using this
+      have transition : executeStep validationExternals (boxState spec input runtime) =
+          .next (unboxedState spec input runtime) := by
+        have := valueStep (s := boxState spec input runtime) (decl := spec.result)
+          (tail := .return spec.result.fvarId) (eval_unbox spec input runtime)
+        simpa [boxState, unboxedState, state, inputEnv, scalarEnv] using this
       rw [transition] at step
       cases step
       exact .unboxed runtime
   | unboxed runtime =>
-      have transition : executeStep validationExternals (unboxedState input x runtime) =
-          .next (yieldedState input x runtime) := by
+      have transition : executeStep validationExternals (unboxedState spec input runtime) =
+          .next (yieldedState spec input runtime) := by
         simp [executeStep, coreStep, unboxedState, yieldedState, state, inputEnv, scalarEnv, scalarValue,
           lookupValue, Fir.LeanIR.Impure.lookup, Fir.LeanIR.Impure.bind]
       rw [transition] at step
@@ -225,43 +242,48 @@ private theorem sourceStep (input : Value) (x : UInt64) {before after : MachineS
   | yielded runtime =>
       simp [executeStep, coreStep, yieldedState, state, scalarValue] at step
 
-private theorem stage_guard (input : Value) (x : UInt64) {s next : MachineState}
-    (stage : Stage input x s) (step : executeStep validationExternals s = .next next) :
+private theorem stage_guard (spec : KnownRoundTrip) (input : Value) {s next : MachineState}
+    (stage : Stage spec input s) (step : executeStep validationExternals s = .next next) :
     StepGuard s := by
   cases stage with
   | initial _ => trivial
-  | body _ => trivial
-  | literal _ => trivial
+  | body _ =>
+      simp [StepGuard, LetGuard, bodyState, state, sourceBody, spec.scalarValue]
+  | literal _ =>
+      simp [StepGuard, LetGuard, literalState, state, sourceBody, spec.boxedValue]
   | box runtime =>
-      change LetGuard (boxState input x runtime) unboxDecl
-      unfold LetGuard boxState state unboxDecl
+      change LetGuard (boxState spec input runtime) spec.result
+      unfold LetGuard boxState state
+      rw [spec.resultValue]
       intro object found kind type
-      have found' : some (boxed runtime x).2 = some object := by
+      have found' : some (boxed runtime spec.value).2 = some object := by
         simpa [lookup, Fir.LeanIR.Impure.bind, scalarEnv, inputEnv] using found
-      have objectEq : object = (boxed runtime x).2 := (Option.some.inj found').symm
+      have objectEq : object = (boxed runtime spec.value).2 := (Option.some.inj found').symm
       subst object
+      have kindType : LCNF.ImpureType.uint64 = kind.semanticType :=
+        spec.resultType.symm.trans type
       have kindEq : kind = .uint64 := by
-        cases kind <;> first | rfl | exact absurd (congrArg Expr.constName! type) (by decide +kernel)
+        cases kind <;> first | rfl | exact absurd (congrArg Expr.constName! kindType) (by decide +kernel)
       subst kind
       exact (FirBlueprint.Targets.UnifiedFragment.unboxCompatible_iff
-        (unbox_boxed runtime x)).mpr
-        ⟨.uint64 x, rfl, rfl⟩
+        (unbox_boxed runtime spec.value)).mpr
+        ⟨.uint64 spec.value, rfl, rfl⟩
   | unboxed _ => trivial
   | yielded _ => trivial
 
-private theorem stage_of_steps (input : Value) (x : UInt64) (runtime : RuntimeState)
+private theorem stage_of_steps (spec : KnownRoundTrip) (input : Value)
     {count : Nat} {start current : MachineState}
     (path : ExecSteps validationExternals count start current)
-    (startStage : Stage input x start) : Stage input x current := by
+    (startStage : Stage spec input start) : Stage spec input current := by
   induction path with
   | refl _ => exact startStage
   | @step n first second last head tail ih =>
-      exact ih (sourceStep input x startStage head)
+      exact ih (sourceStep spec input startStage head)
 
-theorem guards (input : Value) (x : UInt64) (runtime : RuntimeState) :
-    GuardsHold (initialState (program x) entry #[input] runtime) := by
+theorem guards (spec : KnownRoundTrip) (input : Value) (runtime : RuntimeState) :
+    GuardsHold (initialState (checkedProgram spec) entry #[input] runtime) := by
   intro count current next path step
-  exact stage_guard input x (stage_of_steps input x runtime path (.initial runtime)) step
+  exact stage_guard spec input (stage_of_steps spec input path (.initial runtime)) step
 
 private theorem sameType_eq {actual expected : Expr}
     (accepted : sameType actual expected = true) : actual = expected := by
@@ -277,7 +299,7 @@ private theorem sameType_eq {actual expected : Expr}
 
 private theorem checkBody_sound {code : LCNF.Code .impure}
     (accepted : checkBody code = true) :
-    ∃ x, code = body x := by
+    ∃ spec : KnownRoundTrip, code = sourceBody spec := by
   cases code <;> try simp [checkBody] at accepted
   rename_i scalar rest
   cases rest <;> try simp [checkBody] at accepted
@@ -297,48 +319,78 @@ private theorem checkBody_sound {code : LCNF.Code .impure}
   simp [checkBody, hScalarValue, hLiteral, hBoxValue, hResultValue,
     sameType, beq_iff_eq] at accepted
   rcases accepted with
-    ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hScalarId, hScalarName⟩, hScalarType⟩, hOperand⟩,
-      hBoxId⟩, hBoxName⟩, hBoxType⟩, hBoxKind⟩, hObject⟩,
-      hResultId⟩, hResultName⟩, hResultType⟩, hReturn⟩
-  have hScalarTypeEq := sameType_eq hScalarType
-  have hBoxTypeEq := sameType_eq hBoxType
-  have hBoxKindEq := sameType_eq hBoxKind
-  have hResultTypeEq := sameType_eq hResultType
-  have hScalarDecl : scalar = scalarDecl x := by
-    cases scalar
-    simp_all [scalarDecl, scalarId, hScalarValue, hLiteral]
-  have hBoxDecl : boxed = boxDecl := by
-    cases boxed
-    simp_all [boxDecl, boxedId, hBoxValue, hBoxTypeEq, hBoxKindEq, hOperand]
-  have hResultDecl : result = unboxDecl := by
-    cases result
-    simp_all [unboxDecl, resultId, hResultValue, hResultTypeEq, hObject]
-  have hReturn' : returned = resultId := hReturn.trans hResultId
-  rw [hScalarDecl, hBoxDecl, hResultDecl, hReturn']
-  exact ⟨x, by simp [body, unboxDecl, resultId]⟩
+    ⟨⟨⟨⟨⟨⟨hScalarType, hOperand⟩, hBoxType⟩, hBoxKind⟩, hObject⟩,
+      hResultType⟩, hReturn⟩
+  have scalarTypeEq := sameType_eq hScalarType
+  have boxedTypeEq := sameType_eq hBoxType
+  have boxKindEq := sameType_eq hBoxKind
+  have resultTypeEq := sameType_eq hResultType
+  have scalarValueEq : scalar.value = .lit (.uint64 x) := by
+    simpa [hLiteral] using hScalarValue
+  have boxedValueEq : boxed.value = .box LCNF.ImpureType.uint64 scalar.fvarId := by
+    simpa [boxKindEq, hOperand] using hBoxValue
+  have resultValueEq : result.value = .unbox boxed.fvarId := by
+    simpa [hObject] using hResultValue
+  let spec : KnownRoundTrip :=
+    { scalar := scalar, boxed := boxed, result := result, value := x,
+      scalarType := scalarTypeEq, scalarValue := scalarValueEq,
+      boxedType := boxedTypeEq, boxedValue := boxedValueEq,
+      resultType := resultTypeEq, resultValue := resultValueEq }
+  refine ⟨spec, ?_⟩
+  simp [sourceBody, spec, hReturn]
 
 /-- Every body accepted by the source checker is safe in the corresponding
 one-entry program, for every object argument and starting runtime. -/
-theorem checkProgramBody_guards (code : LCNF.Code .impure)
-    (accepted : checkProgramBody code = true) (input : Value) (runtime : RuntimeState) :
+theorem checkBody_guards (code : LCNF.Code .impure)
+    (accepted : checkBody code = true) (input : Value) (runtime : RuntimeState) :
     GuardsHold (initialState (programFromBody code) entry #[input] runtime) := by
-  obtain ⟨x, rfl⟩ := checkBody_sound accepted
-  change GuardsHold (initialState (program x) entry #[input] runtime)
-  exact guards input x runtime
+  obtain ⟨spec, rfl⟩ := checkBody_sound accepted
+  exact guards spec input runtime
 
-theorem unbox_check_accepts (x : UInt64) :
-    checkProgramBody (body x) = true := by
-  simp [checkProgramBody, checkBody, body, scalarDecl, boxDecl, unboxDecl,
+theorem checkBody_accepts (x : UInt64) :
+    checkBody (body x) = true := by
+  simp [checkBody, body, sourceBody, scalarDecl, boxDecl, unboxDecl,
     scalarId, boxedId, resultId,
     sameType]
+
+def alphaScalarId : FVarId := ⟨`unfamiliarScalar⟩
+def alphaBoxedId : FVarId := ⟨`unfamiliarBoxed⟩
+def alphaResultId : FVarId := ⟨`unfamiliarResult⟩
+
+def alphaScalarDecl (x : UInt64) : LCNF.LetDecl .impure :=
+  { fvarId := alphaScalarId, binderName := `differentScalarBinder,
+    type := LCNF.ImpureType.uint64, value := .lit (.uint64 x) }
+
+def alphaBoxDecl : LCNF.LetDecl .impure :=
+  { fvarId := alphaBoxedId, binderName := `differentBoxBinder,
+    type := LCNF.ImpureType.tobject,
+    value := .box LCNF.ImpureType.uint64 alphaScalarId }
+
+def alphaUnboxDecl : LCNF.LetDecl .impure :=
+  { fvarId := alphaResultId, binderName := `differentResultBinder,
+    type := LCNF.ImpureType.uint64, value := .unbox alphaBoxedId }
+
+def alphaBody (x : UInt64) : LCNF.Code .impure :=
+  .let (alphaScalarDecl x) <| .let alphaBoxDecl <|
+    .let alphaUnboxDecl <| .return alphaResultId
+
+theorem checkBody_accepts_alpha (x : UInt64) : checkBody (alphaBody x) = true := by
+  simp [checkBody, alphaBody, alphaScalarDecl, alphaBoxDecl, alphaUnboxDecl,
+    alphaScalarId, alphaBoxedId, alphaResultId, sameType]
+
+/-- Arbitrary binder IDs and binder names are accepted, and the same generic
+checker theorem proves their generated entries guarded. -/
+theorem alphaRoundTrip_guards (x : UInt64) (input : Value) (runtime : RuntimeState) :
+    GuardsHold (initialState (programFromBody (alphaBody x)) entry #[input] runtime) :=
+  checkBody_guards (alphaBody x) (checkBody_accepts_alpha x) input runtime
 
 def mismatchedBody (x : UInt64) : LCNF.Code .impure :=
   .let (scalarDecl x) <| .let boxDecl <|
     .let { unboxDecl with type := LCNF.ImpureType.uint32 } <| .return resultId
 
 theorem unbox_check_rejects_mismatched (x : UInt64) :
-    checkProgramBody (mismatchedBody x) = false := by
-  simp [checkProgramBody, checkBody, mismatchedBody, scalarDecl, boxDecl, unboxDecl, scalarId, boxedId,
+    checkBody (mismatchedBody x) = false := by
+  simp [checkBody, mismatchedBody, scalarDecl, boxDecl, unboxDecl, scalarId, boxedId,
     resultId, sameType]
 
 def scalar32Decl (x : UInt32) : LCNF.LetDecl .impure :=
@@ -357,8 +409,8 @@ def wrongKindBody (x : UInt32) : LCNF.Code .impure :=
   .let (scalar32Decl x) <| .let box32Decl <| .let unboxDecl <| .return resultId
 
 theorem unbox_check_rejects_wrong_kind (x : UInt32) :
-    checkProgramBody (wrongKindBody x) = false := by
-  simp [checkProgramBody, checkBody, wrongKindBody, scalar32Decl, box32Decl,
+    checkBody (wrongKindBody x) = false := by
+  simp [checkBody, wrongKindBody, scalar32Decl, box32Decl,
     unboxDecl, scalarId, boxedId, resultId, sameType]
 
 /- Unboxing an object parameter is outside this checker, regardless of its
@@ -371,20 +423,20 @@ def parameterUnboxBody : LCNF.Code .impure :=
   .let parameterUnboxDecl <| .return resultId
 
 theorem parameter_unbox_rejected :
-    checkProgramBody parameterUnboxBody = false := by
-  simp [checkProgramBody, checkBody, parameterUnboxBody, parameterUnboxDecl]
+    checkBody parameterUnboxBody = false := by
+  simp [checkBody, parameterUnboxBody, parameterUnboxDecl]
 
 /- The accepted round trip contains an unbox, which the existing blanket
 static guard scan rejects. -/
 theorem roundTrip_extends_static (x : UInt64) :
-    checkProgramBody (body x) = true ∧
+    checkBody (body x) = true ∧
       FirBlueprint.Targets.UnifiedFragment.Static.check (program x) = false := by
   constructor
-  · exact unbox_check_accepts x
+  · exact checkBody_accepts x
   · simp [FirBlueprint.Targets.UnifiedFragment.Static.check,
       FirBlueprint.Targets.UnifiedFragment.Static.checkBody,
       FirBlueprint.Targets.UnifiedFragment.Static.checkValue,
-      program, programFromBody, declaration, body, scalarDecl, boxDecl,
+      program, programFromBody, declaration, body, sourceBody, scalarDecl, boxDecl,
       unboxDecl, scalarId, boxedId, resultId, sameType]
 
 end FirBlueprint.Targets.UnifiedFragment.KnownBox
