@@ -13,6 +13,7 @@ import FirBlueprint.Targets.NatFragmentCarry
 import FirBlueprint.Targets.NatFragmentForward
 import FirBlueprint.Targets.NatFragmentShadow
 import FirBlueprint.Targets.NatFragmentProviderExamples
+import FirBlueprint.Targets.NatFragmentConstantRun
 import FirBlueprint.Targets.NatFragmentMultiStep
 import FirBlueprint.Targets.CoreFragmentUniversal
 import FirTalos.Correctness.FunctionExamples
@@ -1792,6 +1793,30 @@ Substitute the two plans in the invocation theorem. The literal
 one costs zero. Each of the three additions in the second plan
 produces a promoted tag. A zero total would contradict these
 computed charges.
+:::
+
+
+## An unused import and a constant result
+
+:::definition "nat-constant-entry" (parent := "contracts") (uses := "nat-fragment-source-rules, nat-fragment-profile") (lean := "FirBlueprint.Targets.NatFragment.Constant.prog, FirBlueprint.Targets.NatFragment.Constant.shape") (autoDeps := false)
+The entry `seven` ignores both parameters, binds the literal
+seven and returns it. The module retains the addition declaration.
+:::
+
+
+:::theorem "nat-constant-run" (parent := "execution") (uses := "nat-constant-entry, unified-program-meter, address-space, nat-rooted-handlers") (lean := "FirBlueprint.Targets.NatFragment.Constant.source, FirBlueprint.Targets.NatFragment.Constant.canonical, FirBlueprint.Targets.NatFragment.Constant.layout, FirBlueprint.Targets.NatFragment.Constant.measured, FirBlueprint.Targets.NatFragment.Constant.invocation") (autoDeps := false)
+The named call on any two values and any runtime returns seven
+with zero charge exactly from fuel four. The generated Wasm export
+at index two returns i32 word 15 at every positive depth on any
+two slots and any store. Only the failure flag is cleared. Yet
+uniform address safety fails for the restricted addition handler.
+:::
+:::proof "nat-constant-run" (uses := "nat-rooted-compile, nat-fragment-one-fuel, nat-uniform-incompatible")
+Compute the source steps. Identify the symbolic row from the
+actual declaration and reduce adaptation, host resolution and
+depth-one Wasm execution in Lean. The immediate encoding of
+seven is twice seven plus one. Flat execution covers other
+depths, and the unused import permits the local addition test.
 :::
 
 

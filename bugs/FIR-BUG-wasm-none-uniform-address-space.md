@@ -32,7 +32,7 @@ With the repository's documented cache exports, run
 ```sh
 make talos-setup
 cd blueprint
-lake build FirBlueprint.Targets.BoxBudget
+lake build FirBlueprint.Targets.BoxBudget FirBlueprint.Targets.NatFragmentConstantRun
 ```
 
 ## Expected semantics
@@ -54,10 +54,28 @@ budget. `impossible_at_entry` applies to any positive charge at a
 validated root. `Writer.vacuity` constructs the counterexample for each
 scalar and its actual generated module.
 
+A second mechanism affects even bodies that allocate nothing.
+`AddressSpace.localCost` in `AddressSpaceLocal.lean` constructs a
+related core from any local adaptation and the frame resources.
+No proof of reachability from the body is required. In
+`NatFragmentLocal.lean`, `Provider.adaptedProbe` uses the two parameter
+slots, a fresh local and the retained addition import of any canonical
+Nat row. On 2147483647 and one this local code charges 40 bytes.
+
+`Provider.safety_iff` in `NatFragmentVacuity.lean` proves that for
+any source implementation providing addition, the law holds on these
+modules exactly when there is no concrete implementation of the three
+frame laws. `Provider.validation` excludes all entries under this law
+for the validation dispatcher. `Constant.invocation` in
+`NatFragmentConstantRun.lean` verifies an actual zero-cost export on
+arbitrary Wasm stores and argument pairs. It returns the immediate
+encoding of seven and clears the failure flag.
+
 ## Semantic impact
 
 Implications from the uniform premise, including `P_success`, are
-vacuously true on these writers. This does not refute the conditional
+vacuously true on these writers and on the entire canonical Nat
+fragment for the validation dispatcher. This does not refute the conditional
 simulation or imply that an actual call runs out of memory.
 
 ## Classification and triage
@@ -69,7 +87,8 @@ the operand-typing problems in the two unbox bug cards.
 
 Use a source-indexed charge and supply the budget at the actual entry.
 A successor to the uniform theorem needs a maintained relation between
-the run and the remaining budget.
+the run and the remaining budget. Restrict its code premise to
+reachable steps of the selected declaration.
 
 ## Upstream tracking
 

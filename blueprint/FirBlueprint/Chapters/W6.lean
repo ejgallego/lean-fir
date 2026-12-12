@@ -10,7 +10,7 @@ import FirBlueprint.Targets.NatFragmentNamed
 import FirBlueprint.Targets.NatFragmentEntryLaw
 import FirBlueprint.Targets.NatFragmentBudget
 import FirBlueprint.Targets.NatFragmentStrict
-import FirBlueprint.Targets.NatFragmentProviderEntry
+import FirBlueprint.Targets.NatFragmentVacuity
 import FirBlueprint.Contracts.NatFragmentSupport
 import FirBlueprint.Targets.NatFragment
 import FirTalos.ConcreteRootedTerminal
@@ -224,10 +224,10 @@ address-space and cache conditions, all entry data satisfying
 For each scalar kind a {bpref "successful-export-refuted"}[generated reader]
 violates this property. The {bpref "reader-criterion"}[exact criterion]
 isolates the missing input condition for these readers.
-The {bpref "nat-rooted-success"}[canonical Nat fragment] satisfies
-this property for the validation handler, retaining the property's
-uniform resource assumptions. It has no dependency on the draft
-`FirBlueprint.Targets.externalSpec`.
+The {bpref "nat-rooted-success"}[canonical Nat theorem] is vacuous.
+The {bpref "nat-uniform-incompatible"}[entry and uniform resource
+premises] cannot hold together. For a usable theorem, see the
+{bpref "nat-rooted-compile"}[generated entry] with its own budget.
 A complete status on this definition means that the property has been defined;
 it does not prove it for a program or close the
 {bpref "compiler-return-preservation"}[intended public theorem].
@@ -372,7 +372,9 @@ This law compares an admitted code step's recorded cost to the active
 frame's remaining bytes. It quantifies over all related frames, including
 the same one with its budget reduced to zero. Consequently it
 {bpref "address-space-zero"}[forces zero cost] on every admitted advancing
-code step in its domain. The {bpref "box-writer-vacuity"}[generated writer]
+code step in its domain. The law also covers
+{bpref "address-local-code"}[locally adapted code] outside the body.
+The {bpref "box-writer-vacuity"}[generated writer]
 exhibits the problem and the {bpref "box-local-preservation"}[boxing proof]
 uses resources for the actual invocation. The
 {bpref "box-exact-outcome"}[converse] locates the first unpaid allocation.
@@ -845,8 +847,9 @@ can select only a produced value.
 :::theorem "nat-rooted-success" (parent := "execution") (uses := "successful-export-property, nat-fragment-source-rules, nat-fragment-backend-profile, symbolic-module-validation") (lean := "FirBlueprint.Targets.NatFragment.Source.success, FirBlueprint.Targets.NatFragment.Source.compiledSuccess") (autoDeps := false)
 For each canonical Nat program, every supported export satisfies
 `P_success` for the validation handler and every external specification.
-One such package is constructed for the named entry. The property's
-uniform address-space assumption still applies.
+One such package is constructed for the named entry. The
+{bpref "nat-uniform-incompatible"}[incompatible premises] below
+make the implication vacuous, including for bodies of cost zero.
 :::
 :::proof "nat-rooted-success" (uses := "nat-rooted-returning, source-invariant-rooted-return, nat-fragment-admission")
 Use the preceding theorem on the return already quantified by
@@ -970,6 +973,61 @@ zero-cost named entry step from the meter and identify its tail
 with the selected body. Pay exactly that cost, transport the natural
 through observation equality and use the flat instruction sequence
 to remove the existential fuel threshold.
+:::
+
+
+## Why a free body can fail uniform address safety
+
+:::theorem "address-local-code" (parent := "execution") (uses := "address-space, entry-frame-bundle, code-step-admission") (lean := "FirBlueprint.Targets.AddressSpace.localCost") (autoDeps := false)
+Given the frame of a function, every advancing admitted step of
+any code compiled and adapted in its local context must cost zero
+under uniform address safety. The code need not occur in the
+function.
+:::
+:::proof "address-local-code" (uses := "address-space-zero")
+Use the entry resources with empty suspended stacks. Supply the
+adapted instructions and an empty suffix as the current control.
+The core relation asks for local adaptation. It has no premise
+relating the control to the declaration body.
+:::
+
+
+:::definition "nat-local-addition" (parent := "contracts") (uses := "nat-fragment-profile, entry-frame-bundle") (lean := "FirBlueprint.Targets.NatFragment.Provider.probe, FirBlueprint.Targets.NatFragment.Provider.Refines") (autoDeps := false)
+The test binding adds the two parameters into a chosen local.
+A concrete table implements the frame laws when it refines the
+integer, natural and scalar responses of a given source handler.
+:::
+
+
+:::theorem "nat-local-cost" (parent := "execution") (uses := "nat-local-addition, nat-source-shape, lcnf-entry-condition, address-space") (lean := "FirBlueprint.Targets.NatFragment.Provider.adaptedProbe, FirBlueprint.Targets.NatFragment.Provider.excludes") (autoDeps := false)
+For any canonical Nat row, a represented pair whose sum costs
+positive bytes rules out uniform address safety for an addition
+implementation. The actual row can consist solely of literals
+and a return.
+:::
+:::proof "nat-local-cost" (uses := "address-local-code, nat-fragment-generated-row, nat-fragment-compiler-acceptance, nat-rooted-paid, nat-source-progress")
+The source must return a local, so it has a fresh binder.
+Compile the test addition into that slot and return it. The
+module retains the addition import after the literal imports.
+The two inputs supply the source admission and its positive charge.
+:::
+
+
+:::theorem "nat-uniform-incompatible" (parent := "execution") (uses := "nat-local-addition, nat-fragment-source-rules, nat-fragment-backend-profile, address-space, lcnf-entry-condition, nat-source-shape") (lean := "FirBlueprint.Targets.NatFragment.Provider.installed, FirBlueprint.Targets.NatFragment.Provider.install, FirBlueprint.Targets.NatFragment.Provider.safety_iff, FirBlueprint.Targets.NatFragment.Provider.incompatible, FirBlueprint.Targets.NatFragment.Provider.noUniform, FirBlueprint.Targets.NatFragment.Provider.validation") (autoDeps := false)
+For a compiled canonical Nat program and a source handler
+providing addition, uniform address safety holds exactly when
+no concrete table implements the three frame laws. Consequently
+no entry can satisfy both assumptions of `P_success`, including
+with the full validation dispatcher. For the restricted source
+handler, the uniform law itself is false.
+:::
+:::proof "nat-uniform-incompatible" (uses := "nat-local-cost, nat-rooted-compile, nat-rooted-refinement, address-space-zero")
+If a table exists, install it in the generated frame on 2147483647
+and one. The local test would cost 40 bytes. Conversely, every
+related core supplies such a table through its current resources.
+The same extraction applies to the entry condition for arbitrary
+facts, runtime, parameters and reserve. No decision about existence
+of a table for the entire validation dispatcher is needed.
 :::
 
 

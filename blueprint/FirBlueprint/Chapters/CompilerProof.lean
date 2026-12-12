@@ -299,8 +299,11 @@ A Nat-specific domain may be narrower than the entries quantified by
 have its own scoped statement. The formal definition of `P_success` and its
 current conditional theorem remain unchanged. The
 {bpref "nat-rooted-returning"}[returning-body proof] recovers the actual
-operand facts from the given return. This lets the
-{bpref "nat-rooted-success"}[Nat theorem] cover the original entry domain.
+operand facts from the given return. The
+{bpref "nat-rooted-success"}[uniform Nat theorem] has
+{bpref "nat-uniform-incompatible"}[incompatible premises].
+The {bpref "nat-rooted-paid"}[invocation theorem] uses the
+recovered operands and the caller's own reserve.
 
 ### Prove acceptance separately from preservation
 
@@ -2323,7 +2326,7 @@ admission assumption used by the existing proof.
 *
   * {bpref "address-space"}[Address-space law]
   * Every admitted advancing code step in a related core fits its current retained budget.
-  * Its quantifiers force {bpref "address-space-zero"}[zero recorded cost]. The {bpref "box-writer-vacuity"}[writer] has enough bytes and violates the law.
+  * Its quantifiers force {bpref "address-space-zero"}[zero recorded cost]. The {bpref "box-writer-vacuity"}[writer] has enough bytes and violates the law. Even a {bpref "nat-constant-run"}[constant export] can fail it because the law admits unrelated code.
 *
   * Successful finite source evaluation
   * This particular invocation returns in the source machine.

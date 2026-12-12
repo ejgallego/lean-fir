@@ -53,7 +53,10 @@ alone permit calls with the wrong boxed value. The intended theorem needs
 an independent input domain that accounts for the types of reached reads.
 It also needs resources scoped to the invocation. The
 {bpref "box-writer-vacuity"}[boxing example] can pay for its allocation
-but fails the uniform address-space assumption.
+but fails the uniform address-space assumption. Even the
+{bpref "nat-constant-run"}[constant-seven export] fails it, since
+the law covers {bpref "address-local-code"}[locally adapted code]
+that the export never runs.
 
 A *capture* records the declarations and code at this LCNF boundary. The
 source machine executes that {bpref "lcnf_program_strata"}[captured program].

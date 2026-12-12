@@ -375,8 +375,10 @@ actually consumes. For a reusable general invariant route, prove
 {bpref "source-invariant-readiness"}[readiness law] separately. The
 {bpref "source-invariant-rooted-return"}[bridge to exact export return]
 now consumes these results. For the canonical Nat fragment the
-{bpref "nat-rooted-success"}[body theorem] retains the full entry domain.
-Its {bpref "nat-rooted-paid"}[invocation counterpart] uses the measured
+{bpref "nat-rooted-success"}[uniform theorem] is vacuous. Its
+{bpref "nat-uniform-incompatible"}[entry and address requirements]
+conflict even for a {bpref "nat-constant-run"}[free literal body].
+Use the {bpref "nat-rooted-paid"}[invocation theorem] with the measured
 charge and existing frame, including the frame's installed handler laws.
 The {bpref "nat-rooted-compile"}[generated entry] discharges those laws
 for a restricted addition implementation. Its
