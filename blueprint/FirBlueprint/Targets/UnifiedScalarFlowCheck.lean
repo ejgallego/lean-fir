@@ -45,6 +45,25 @@ def check (program : ImpureProgram) : Bool :=
 def Active (code : LCNF.Code .impure) (rt : RuntimeState) (env : Env) : Prop :=
   ∃ fact, Holds rt env fact ∧ checkBody fact code = true
 
+theorem Active.increment {rt env id amount check persist body rt'}
+    (active : Active (.inc id amount check persist body) rt env)
+    (step : (persist = true ∧ rt' = rt) ∨ (persist = false ∧ ∃ v, lookupValue env id = .ok v ∧
+        incValue rt v amount check = .ok rt')) :
+    Active body rt' env := by
+  obtain ⟨fact, h, passed⟩ := active
+  rw [checkBody, Bool.and_eq_true] at passed
+  refine ⟨_, ?_, passed.2⟩
+  have ok := passed.1
+  cases fact <;> simp only [checkInc, Bool.and_eq_true, beq_iff_eq] at ok <;> try contradiction
+  obtain ⟨rfl, _⟩ := ok
+  obtain ⟨v, found, bound⟩ := h
+  refine ⟨v, found, ?_⟩
+  rcases step with ⟨_, rfl⟩ | ⟨_, obj, got, increased⟩
+  · exact bound.weaken amount
+  · simp [lookupValue, found] at got
+    subst obj
+    exact bound.increase increased
+
 def policy {p : ImpureProgram} (ok : check p = true) : BlockPolicy p where
   start code := checkBody .unknown code = true
   active := Active
@@ -72,20 +91,7 @@ def policy {p : ImpureProgram} (ok : check p = true) : BlockPolicy p where
     rintro rt env cs alt ⟨_, _, passed⟩ mem
     rw [checkBody, Array.all_eq_true'] at passed
     exact passed ⟨_, Array.mem_toList_iff.mp mem⟩ (by simp)
-  increment := by
-    rintro rt env id amount checked persist body rt' ⟨fact, h, passed⟩ step
-    rw [checkBody, Bool.and_eq_true] at passed
-    refine ⟨_, ?_, passed.2⟩
-    have ok := passed.1
-    cases fact <;> simp only [checkInc, Bool.and_eq_true, beq_iff_eq] at ok <;> try contradiction
-    obtain ⟨rfl, _⟩ := ok
-    obtain ⟨v, found, bound⟩ := h
-    refine ⟨v, found, ?_⟩
-    rcases step with ⟨_, rfl⟩ | ⟨_, obj, got, increased⟩
-    · exact bound.weaken amount
-    · simp [lookupValue, found] at got
-      subst obj
-      exact bound.increase increased
+  increment := Active.increment
   remaining := by
     rintro rt env code body ⟨_, _, pass⟩ next other
     cases code <;> simp only [continuation?, Option.some.injEq] at next <;> try contradiction
@@ -94,16 +100,11 @@ def policy {p : ImpureProgram} (ok : check p = true) : BlockPolicy p where
       simp only [checkBody] at pass
       first | contradiction | exact pass
 
-/-- The scan certifies every initial runtime and all arguments. No ABI facts
-about the incoming environment are needed. -/
-theorem guards {p : ImpureProgram} (ok : check p = true)
-    (entry : Name) (args : Array Value) (runtime : RuntimeState) :
-    GuardsHold (initialState p entry args runtime) := by
-  intro _ s _ path _
+theorem Active.guard {s : MachineState} {code : LCNF.Code .impure}
+    (ctrl : s.control = .code code) (pass : Active code s.runtime s.env) : StepGuard s := by
+  obtain ⟨fact, h, passed⟩ := pass
   unfold StepGuard
-  cases ctrl : s.control <;> try trivial
-  rename_i code
-  obtain ⟨fact, h, passed⟩ := ((policy ok).reachable path).2 code ctrl
+  rw [ctrl]
   cases code <;> try trivial
   case «let» =>
     rw [checkBody, Bool.and_eq_true] at passed
@@ -120,6 +121,16 @@ theorem guards {p : ImpureProgram} (ok : check p = true)
     rw [found] at got
     cases got
     exact Nat.lt_of_le_of_lt (Nat.add_le_add_right (bound.bounded cell) _) small
+
+/-- The scan certifies every initial runtime and all arguments. No ABI facts
+about the incoming environment are needed. -/
+theorem guards {p : ImpureProgram} (ok : check p = true)
+    (entry : Name) (args : Array Value) (runtime : RuntimeState) :
+    GuardsHold (initialState p entry args runtime) := by
+  intro _ s _ path _
+  cases ctrl : s.control <;> try solve | simp [StepGuard, ctrl]
+  rename_i code
+  exact Active.guard ctrl (((policy ok).reachable path).2 code ctrl)
 
 theorem measured_iff {program entry args runtime fuel obs value}
     (checked : check program = true)
