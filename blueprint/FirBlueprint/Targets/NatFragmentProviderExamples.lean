@@ -50,7 +50,7 @@ theorem paid {fuel bytes result : Nat}
     (answer : (formula program entryName).answer.atPair a b = result)
     (positive : 0 < bytes) (space : heapBase + bytes ≤ wordModulus) :
     Paid program entryName a b fuel bytes result := by
-  obtain ⟨p, sym, target, hosts, ctx, fn, lower, valid, adapt, resolve, spec, _, _, calls⟩ :=
+  obtain ⟨p, sym, target, hosts, ctx, fn, lower, valid, adapt, resolve, spec, _, _, _, calls⟩ :=
     compile source canonical
   obtain ⟨l, r, final, value, entry, eval, free, returns⟩ := calls a b bytes left right space
   refine ⟨p, sym, target, hosts, ctx, fn, lower, valid, adapt, resolve,

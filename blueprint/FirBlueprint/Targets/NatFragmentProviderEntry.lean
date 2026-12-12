@@ -46,7 +46,8 @@ theorem compile (source : SourceProgram program entryName)
       lowerSupported program = .ok sym ∧ validateModule sym = .ok () ∧
       FirTalos.adapt sym = .ok target ∧ resolveHosts sym = .ok hosts ∧
       ∃ spec : ConcreteSupportedExport program ctx p.code sym fn target hosts entryName.toString,
-        spec.sourceDeclaration = p.entry ∧ spec.sourceResultKind = .tobject ∧ Calls p spec := by
+        spec.sourceDeclaration = p.entry ∧ spec.sourceResultKind = .tobject ∧
+        ctx.cachedDeclarations = cachedDeclarationNames program ∧ Calls p spec := by
   obtain ⟨p⟩ := entryProfile source canonical
   obtain ⟨sym, target, hosts, lower, valid, adapt, resolve, _⟩ :=
     natFragmentCompilerPreservation source canonical
@@ -65,7 +66,7 @@ theorem compile (source : SourceProgram program entryName)
       conv => lhs; rw [← p.entryNamed]
       exact row.canonicalExport root.programNamesUnique lower adapt }
   refine ⟨p, sym, target, hosts, ctx, fn, lower, valid, adapt, resolve, spec, rfl,
-    (p.generated lower row).1, ?_⟩
+    (p.generated lower row).1, row.contextCaches, ?_⟩
   intro a b reserve ha hb space
   obtain ⟨l, _, first, left⟩ := immediateNaturalInput .initial {} (witness sym) a ha
   obtain ⟨r, _, second, right⟩ := immediateNaturalInput .initial {} (witness sym) b hb
@@ -73,7 +74,7 @@ theorem compile (source : SourceProgram program entryName)
       (inputs p (immediateNaturalValue a) (immediateNaturalValue b))
       (initialStore sym target.wasmModule handler) (witness sym) (stack l r) :=
     entryFrame p row lower adapt first second space
-  obtain ⟨final, value, eval, free, paid⟩ := invoke source canonical p lower adapt spec
+  obtain ⟨final, value, eval, free, paid⟩ := invoke source canonical p spec
     row.contextCaches entry (by intro i cell h; cases h) left right
   exact ⟨l, r, final, value, entry, eval, free, paid⟩
 

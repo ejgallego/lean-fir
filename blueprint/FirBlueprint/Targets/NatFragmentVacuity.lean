@@ -60,7 +60,7 @@ theorem safety_iff (source : SourceProgram program entryName)
       ¬ ∃ table, Refines table impl := by
   constructor
   · rintro law ⟨table, laws⟩
-    obtain ⟨p, _, _, _, _, _, low, _, ad, res, spec, _, _, calls⟩ := compile source canonical
+    obtain ⟨p, _, _, _, _, _, low, _, ad, res, spec, _, _, _, calls⟩ := compile source canonical
     cases Except.ok.inj (lower.symm.trans low)
     cases Except.ok.inj (adapt.symm.trans ad)
     cases Except.ok.inj (resolve.symm.trans res)

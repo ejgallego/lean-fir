@@ -93,27 +93,43 @@ private theorem sameRet {id : FVarId}
         exact metered
 
 
-theorem EntryProfile.sameBody (p : EntryProfile program entryName)
+def AgreesOn (borrowed produced : FirBlueprint.Contracts.NatFragment.Scope)
+    (code : LCNF.Code .impure) (env other : Env) : Prop :=
+  ∀ id : FVarId, id.name ∈ borrowed ++ produced → id.name ∈ reads code →
+    lookup env id = lookup other id
+
+theorem AgreesOn.bind (eq : AgreesOn borrowed produced code env other) (id : FVarId) (v : Value) :
+    AgreesOn borrowed (id.name :: produced) code (bind env id v) (bind other id v) := by
+  intro x inside used
+  by_cases same : id.name = x.name
+  · simp [Fir.LeanIR.Impure.bind, lookup, same]
+  have old : x.name ∈ borrowed ++ produced := by
+    simpa [Ne.symm same] using inside
+  simp [Fir.LeanIR.Impure.bind, lookup, same, eq x old used]
+
+theorem EntryProfile.sameOn (p : EntryProfile program entryName)
     (valid : SourceCode borrowed produced code)
-    (ok : Returns obs (bodyState program rt env code)) (agree : Agree code env other) :
+    (ok : Returns obs (bodyState program rt env code)) (agree : AgreesOn borrowed produced code env other) :
     SameReturn obs (bodyState program rt env code) (bodyState program rt other code) := by
   induction valid generalizing env other rt with
-  | @ret produced id owned => exact sameRet ok (agree id (by simp [reads]))
+  | @ret produced id owned => exact sameRet ok (agree id (List.mem_append_right _ owned) (by simp [reads]))
   | @literal produced decl tail n op fresh next ih =>
     have step := literalBodyStep (program := program) (runtime := rt) (env := env) (tail := tail) op
-    have same : Agree tail env other := fun id mem => agree id (by simpa [reads, op] using mem)
+    have same : AgreesOn borrowed produced tail env other :=
+      fun id inside mem => agree id inside (by simpa [reads, op] using mem)
     refine SameReturn.step step (literalBodyStep op) ?_ (ih (ok.next step) (same.bind _ _))
     simp [localCharge?, letCharge?, directCharge?, bodyState, op]
-  | @add produced decl tail x y op _ _ fresh next ih =>
+  | @add produced decl tail x y op xOk yOk fresh next ih =>
     obtain ⟨l, r, a, b, _, _, args, left, right, stage, invoked, call, yielded, restore⟩ :=
       p.replayAdd op ok
-    have same : Agree tail env other := fun id mem => agree id (by simp [reads, op, mem])
+    have same : AgreesOn borrowed produced tail env other :=
+      fun id inside mem => agree id inside (by simp [reads, op, mem])
     have nextOK := ((ok.next stage).next call).next restore
     have rest := ih nextOK (same.bind _ _)
     have lx : lookup other x = some l :=
-      (agree x (by simp [reads, op])).symm.trans (pair_lookup args).1
+      (agree x xOk (by simp [reads, op])).symm.trans (pair_lookup args).1
     have ry : lookup other y = some r :=
-      (agree y (by simp [reads, op])).symm.trans (pair_lookup args).2
+      (agree y yOk (by simp [reads, op])).symm.trans (pair_lookup args).2
     have alt : Returns obs (bodyState program rt other (.let decl tail)) :=
       ⟨additionBodySteps p op lx ry left right rest.reached.1, ok.2⟩
     obtain ⟨l', r', a', b', _, _, args', left', right', stage', invoked', call', yielded', restore'⟩ :=
@@ -127,6 +143,12 @@ theorem EntryProfile.sameBody (p : EntryProfile program entryName)
     · simp only [localCharge?, letCharge?, bodyState, op, p.findExternal, p.externalValue, args, args']
     · simp [localCharge?, invoked, invoked']
     · simp [localCharge?, yielded, yielded']
+
+theorem EntryProfile.sameBody (p : EntryProfile program entryName)
+    (valid : SourceCode borrowed produced code)
+    (ok : Returns obs (bodyState program rt env code)) (agree : Agree code env other) :
+    SameReturn obs (bodyState program rt env code) (bodyState program rt other code) := by
+  exact p.sameOn valid ok (fun id _ used => agree id used)
 
 theorem EntryProfile.sameEntry (p : EntryProfile program entryName) {u v u' v' : Value}
     (ok : Returns obs (initialState program entryName #[u, v] rt))
