@@ -240,7 +240,11 @@ into runs on both machines. In the other direction, the
 {bpref "unified-interpreter-bridge"}[recovery theorem] reconstructs the
 derivation from an actual successful run. On that run,
 {bpref "unified-safety-converse"}[local safety] is necessary and sufficient
-for a derivation within the chosen reserve. The
+for a derivation within the chosen reserve. Without a chosen reserve,
+{bpref "unified-guards-exact"}[four local guards] characterize whether
+any charge exists. They concern unboxing, increments, Array push and
+Array read. The {bpref "unified-guarded-preservation"}[compiled theorem]
+then applies to every represented invocation with enough space. The
 {bpref "unified-meter-at-fuel"}[meter] recovers the exact charge even
 when it exceeds the Wasm32 address space. The
 {bpref "unified-capacity-meter"}[largest legal Array capacity] illustrates

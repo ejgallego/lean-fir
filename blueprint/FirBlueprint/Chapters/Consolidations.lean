@@ -9,6 +9,7 @@ import FirBlueprint.Targets.UnifiedFragmentInitialFailure
 import FirBlueprint.Targets.CapturedMeasured
 import FirBlueprint.Targets.UnifiedCapacity
 import FirBlueprint.Targets.UnifiedProductTrace
+import FirBlueprint.Targets.UnifiedGuardedPreservation
 import FirBlueprint.Targets.UnifiedCachedOption
 import FirBlueprint.Targets.UnifiedMixedTrace
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
@@ -281,6 +282,46 @@ lookup justifies the heap update. For a read, the selected object's
 representation and reference count justify the retain.
 :::
 
+:::definition "unified-run-guards" (parent := "contracts") (uses := "unified-program, source-runtime-model, executable_evaluation") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayRoom, FirBlueprint.Targets.UnifiedFragment.LetGuard, FirBlueprint.Targets.UnifiedFragment.StepGuard, FirBlueprint.Targets.UnifiedFragment.GuardsHold") (autoDeps := false)
+Consider every reachable source step that advances. Four checks
+concern the state just before the operation.
+
+* Unbox requires compatibility with the declared scalar kind.
+* An explicit increment must fit the 32-bit reference count.
+* A pushed Array must be ordinary and uniquely owned, with a spare slot.
+* When an Array read selects a heap reference, its count must allow
+  one more owner. This also applies to the fallback.
+
+These guards mention neither allocation charges nor an assumed return.
+:::
+
+:::theorem "unified-returned-inputs" (parent := "execution") (uses := "unified-run-guards, unified-invocation-safety, unified-program-meter") (lean := "FirBlueprint.Targets.UnifiedFragment.ExternalInputs.room, FirBlueprint.Targets.UnifiedFragment.Recovery.externalInputs_of_call, FirBlueprint.Targets.UnifiedFragment.externalCharge_of_call_iff") (autoDeps := false)
+For a supported external call that returns, the meter can assign a
+charge exactly when the two Array resource checks hold. Arithmetic
+and comparison require no additional operand hypotheses.
+:::
+:::proof "unified-returned-inputs" (uses := "unified-meter-exact")
+Invert the actual handler. Successful decoding gives both natural
+arguments, or the capacity, live Array receiver and index appropriate
+to the operation. Successful retain forces an object and liveness.
+Use the remaining resource checks to complete the input relation.
+Conversely the input relation implies both checks.
+:::
+
+:::theorem "unified-guard-recovery" (parent := "execution") (uses := "unified-run-guards, unified-program, unified-execution-budget, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedExecution_of_guards") (autoDeps := false)
+For a saturated positive-arity admitted entry, a raw return and the
+four guards suffice to recover a charged body derivation and the
+full runtime behind the observation. No reserve is supplied.
+:::
+:::proof "unified-guard-recovery" (uses := "unified-returned-inputs, unified-primitive-recovery, unified-let-replay, unified-capacity-necessity")
+Induct on available fuel. Temporarily defer the existence of a
+charge where only the guards are known. At a direct let, successful
+evaluation and the unbox guard determine the charge. At an external
+let, saturation forces the handler to run next. A fault would preclude
+the observed return, so its successful call supplies the missing
+operands. Each recovered step has an actual charge.
+:::
+
 :::theorem "unified-interpreter-bridge" (parent := "execution") (uses := "unified-program, unified-execution-budget, unified-invocation-safety, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedExecution_of_runProgram") (autoDeps := false)
 Suppose an exactly saturated, positive-arity named call to the admitted
 entry reports a returned value. If its prefix is safe with reserve
@@ -288,7 +329,7 @@ $`b`, there is a returning body derivation with charge at most
 $`b` and the same observation. This recovers the value, heap, world and
 ordered trace. The internal allocation cursor is existential.
 :::
-:::proof "unified-interpreter-bridge" (uses := "unified-primitive-recovery, unified-let-replay, unified-capacity-necessity")
+:::proof "unified-interpreter-bridge" (uses := "unified-returned-inputs, unified-primitive-recovery, unified-let-replay, unified-capacity-necessity")
 Induct on fuel, retaining the unconsumed suffix of the successful run.
 The suffix supplies the local capacity condition. For a primitive,
 replay its derived steps to identify the continuation in that suffix.
@@ -357,6 +398,31 @@ There is no upper bound on the byte count.
 Recover a derivation using the measured charge as the reserve. Since the
 original run finished, the recovered path fits in the same fuel. Replaying
 at that bound identifies the recovered charge with the measured one.
+:::
+
+:::theorem "unified-guards-exact" (parent := "execution") (uses := "unified-run-guards, unified-program, unified-program-meter, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.LocalCharge.guard, FirBlueprint.Targets.UnifiedFragment.GuardsHold.of_measured, FirBlueprint.Targets.UnifiedFragment.guards_iff_measured, FirBlueprint.Targets.UnifiedFragment.rejected_iff") (autoDeps := false)
+On the same successful call, the four guards are necessary and
+sufficient for the meter to succeed at some charge. If the meter
+rejects the return, there is a reachable advancing step where a
+guard fails. No larger reserve can repair that failure.
+:::
+:::proof "unified-guards-exact" (uses := "unified-guard-recovery, unified-meter-at-fuel, unified-meter-exact")
+Replay the recovered path at the given fuel. For necessity, follow
+any reachable prefix of the measured return to its next advance.
+The local charge there implies the guard. Determinism precludes
+a different outcome at that fuel.
+:::
+
+:::theorem "unified-guarded-preservation" (parent := "execution") (uses := "unified-run-guards, unified-program, unified-program-meter, unified-invocation-safety, source-fuel-runner, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedGuardedPreservation") (autoDeps := false)
+Compile once before the invocation. A guarded source return fixes a
+final runtime and the least sufficient reserve. For every related
+initial store with that much space and represented arguments, the
+export terminates with the full return relation.
+:::
+:::proof "unified-guarded-preservation" (uses := "unified-guard-recovery, unified-meter-at-fuel, source-meter-safety, unified-named-execution")
+Obtain the charge from the raw run, use meter determinism to show
+minimality, then specialize the compiled simulation to the supplied
+store and that charge.
 :::
 
 :::theorem "unified-safety-converse" (parent := "execution") (uses := "unified-program, unified-execution-budget, unified-invocation-safety, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.safeInvocation_iff_of_return") (autoDeps := false)
@@ -432,6 +498,16 @@ published result realizes the observation.
 Recover the body with the cache frame still on the stack. A successful
 return must consume this frame before the terminal inspection.
 Meter the recovered path at the original fuel to identify its cost.
+:::
+
+:::theorem "unified-cache-guards" (parent := "execution") (uses := "unified-run-guards, nullary_cache_semantics, unified-program-meter, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Nullary.miss_guards_iff, FirBlueprint.Targets.UnifiedFragment.Nullary.hit_guards") (autoDeps := false)
+A returning cold call to a nullary admitted entry passes the meter
+exactly when the four guards hold. A hit satisfies the guards
+without inspecting the declaration.
+:::
+:::proof "unified-cache-guards" (uses := "unified-cache-recovery, unified-cache-hit, unified-guard-recovery, unified-guards-exact")
+Recover the body under its publication frame and replay the
+publication. A cache hit needs only the zero-cost entry step.
 :::
 
 :::theorem "unified-cache-observation" (parent := "execution") (uses := "nullary_cache_semantics, source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.Nullary.observation_iff, FirBlueprint.Targets.UnifiedFragment.Nullary.observation_changes_iff") (autoDeps := false)
