@@ -36,7 +36,7 @@ theorem depth (layout : Layout summing m env)
       omega
   | cons n xs ih =>
     have tag : getTag runtime input = .ok 1 := by cases list with | cons h => exact h
-    obtain ⟨_, tailWord, _, headRead, tailRead, rest, represented⟩ :=
+    obtain ⟨_, tailWord, _, headRead, tailRead, rest, represented, _⟩ :=
       cons_read_projections related clean operand list
     have step := cons_fuel layout (getTag_read related clean operand tag) headRead tailRead
     rw [List.length_cons]
