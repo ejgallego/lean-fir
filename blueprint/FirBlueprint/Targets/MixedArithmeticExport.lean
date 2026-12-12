@@ -128,11 +128,11 @@ def Invocation (spec : Compiled ctx fn target hosts) (a b : Nat) : Prop :=
     allocateNatural start.host.runtime.heap a = .ok (middle,l) ∧
     allocateNatural middle b = .ok (heap,r) ∧
     heap.heapCursor = heapBase + naturalAllocationBytes a + naturalAllocationBytes b ∧
-    LCNFEntryCondition spec NumericBody.source [] result.bytes {} (inputs a b) st w (params l r) ∧
+    LCNFEntryCondition spec NumericBody.source [] 0 {} (inputs a b) st w (params l r) ∧
     Wasm.run 0 target.wasmModule 5 st (params l r) hosts.env = .OutOfFuel ∧
     ∀ gas, ∃ vs last,
       Wasm.run (gas+1) target.wasmModule 5 st (params l r) hosts.env = .Success vs last ∧
-      RefinedReturnPost result.runtime result.value .tobject [] last vs ∧
+      result.post .tobject st last vs ∧
       read? .add last vs = some (-↑(a+b))
 
 theorem invocation (layout : target.wasmModule = physical)
@@ -151,18 +151,20 @@ theorem invocation (layout : target.wasmModule = physical)
   have bound : bindParams spec.sourceDeclaration.params (parameters a b) = .ok (inputs a b) := by
     rw [decl]; rfl
   have predicted := (readEntry spec.toConcreteSupportedFunction bound).trans (calculated ha hb)
-  obtain ⟨agree,source,run⟩ := plan.agreement spec row.contextCaches root ready rfl bound predicted le_rfl
+  have budget := ready.2.cacheFrame.budget
+  have zero := (reprice spec ready).mpr (budget.weaken (Nat.zero_le _)).2
+  obtain ⟨agree,source,run⟩ := plan.agreement spec row.contextCaches root zero rfl bound predicted budget.2
   rw [decl] at predicted agree source
   rw [static.2.2.2] at source
   rw [layout,root] at run
   obtain ⟨idx,found,N,terminates⟩ := run
   have index : physical.findExport name.toString = some 5 := by simp [physical,Wasm.Module.findExport]
   cases Option.some.inj (index.symm.trans found)
-  refine ⟨predicted,agree,source,middle,heap,l,r,w,first,second,cursor,ready,?_⟩
+  refine ⟨predicted,agree,source,middle,heap,l,r,w,first,second,cursor,zero,?_⟩
   rw [layout]
   obtain ⟨vs,last,success,post⟩ := terminates (N+1) (by omega)
   rw [(atOne _ _ _ N).1] at success
-  refine ⟨(atOne _ _ _ 0).2,fun gas => ⟨vs,last,?_,post,decoded post⟩⟩
+  refine ⟨(atOne _ _ _ 0).2,fun gas => ⟨vs,last,?_,post,decoded post.1⟩⟩
   rwa [(atOne _ _ _ gas).1]
 
 theorem generated :

@@ -18,7 +18,6 @@ variable {program : Fir.LeanIR.ImpureProgram} {ctx : Fir.Wasm.Context}
   {op : FirTalos.ExternalOperation} {kind : AbiKind} {args : List Wasm.Value}
   {shape : PureExternalResultShape}
 
-
 theorem callEvidence {site : ExternalCallShape ctx impl rt env decl after val}
     {imp labels joins frames remainder rest targetFrames callIndex resultIndex}
     (ready : ConcreteStructuredExternalCallControl program ctx sym fn target hosts impl
@@ -29,7 +28,8 @@ theorem callEvidence {site : ExternalCallShape ctx impl rt env decl after val}
     (response : site.response = shape.response rt)
     (fits : shape.cost ≤ reserve) :
     ∃ store next word, ConcreteExternalCallEvidence op kind st args rt after val w store next word ∧
-      ConcreteBudgetedPureExternalFrame fn impl (reserve - shape.cost) after env store locals next := by
+      ConcreteBudgetedPureExternalFrame fn impl (reserve - shape.cost) after env store locals next ∧
+      store.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor + shape.cost := by
   obtain ⟨lanes, decoded, request⟩ := ready.decodeRequest
   have output : kind = shape.resultKind := by
     have eq := congrArg (fun results : Array AbiKind => results[0]?) ready.resultSignature
@@ -42,11 +42,11 @@ theorem callEvidence {site : ExternalCallShape ctx impl rt env decl after val}
   have ok : impl.call (op.request site.semanticArgs) rt = .ok (shape.response rt) := by
     rw [same, ← response]
     exact site.semanticCalled
-  obtain ⟨store, next, word, evidence, budget⟩ :=
+  obtain ⟨store, next, word, evidence, budget, cursor⟩ :=
     pureEvidence ready.callerStateRelated.1 frame decoded request output ok fits
   have call : ConcreteExternalCallEvidence op kind st args rt after val w store next word := by
     simpa only [site.nextRuntimeEq, site.sourceValueEq, response, ← same] using evidence
-  refine ⟨_, _, _, call, ⟨frame.1.1, budget⟩, ?_⟩
+  refine ⟨_, _, _, call, ⟨⟨frame.1.1, budget⟩, ?_⟩, cursor⟩
   rw [call.externalsPreserved]
   exact frame.2
 

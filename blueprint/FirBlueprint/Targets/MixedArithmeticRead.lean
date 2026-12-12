@@ -78,7 +78,7 @@ theorem inspect {c : ConcreteRuntimeState} {w : RefinementWitness}
 /-! Run the selected export and read both the result and the complete history. -/
 
 def execute? (target : FirTalos.AdaptedModule) (hosts : ResolvedHosts)
-    (gas a b : Nat) : Option (Int × List Int) := do
+    (gas a b : Nat) : Option (Int × List Int × Nat) := do
   let start := initialStore symbolic target.wasmModule NumericBody.provider
   let index ← target.wasmModule.findExport name.toString
   let (middle,l) ← (allocateNatural start.host.runtime.heap a).toOption
@@ -87,22 +87,26 @@ def execute? (target : FirTalos.AdaptedModule) (hosts : ResolvedHosts)
   | .Success vs last =>
     let returned ← read? .add last vs
     let recorded ← inspect? last.host.runtime
-    return (returned, recorded)
+    return (returned, recorded, last.host.runtime.heap.heapCursor)
   | _ => none
+
+def endCursor (a b : Nat) :=
+  heapBase + naturalAllocationBytes a + naturalAllocationBytes b + cost (a+b)
 
 theorem executes {spec : Compiled ctx fn target hosts} (layout : target.wasmModule = physical)
     (ha : a ≤ 4294967295) (hb : b ≤ 4294967295) (run : Invocation spec a b) (gas : Nat) :
     execute? target hosts gas a b =
-      if gas = 0 then none else some (-↑(a+b),history ↑(a+b)) := by
-  obtain ⟨_,_,_,middle,heap,l,r,w,first,second,_,_,zero,positive⟩ := run
+      if gas = 0 then none else some (-↑(a+b),history ↑(a+b),endCursor a b) := by
+  obtain ⟨_,_,_,middle,heap,l,r,w,first,second,start,_,zero,positive⟩ := run
   have found : target.wasmModule.findExport name.toString = some 5 := by
     rw [layout]; simp [physical,Wasm.Module.findExport]
   simp only [execute?,found,first,second,Except.toOption,Option.bind_eq_bind,Option.bind]
   cases gas with
   | zero => rw [zero]; rfl
   | succ k =>
-    obtain ⟨vs,last,success,⟨_,_,rel,_⟩,decoded⟩ := positive k
-    simp [success,decoded,inspect ha hb rel]
+    obtain ⟨vs,last,success,⟨⟨_,_,rel,_⟩,moved⟩,decoded⟩ := positive k
+    change last.host.runtime.heap.heapCursor = heap.heapCursor + cost (a+b) at moved
+    simp [success,decoded,inspect ha hb rel,moved,start,endCursor]
 
 theorem agreement :
     ∃ target hosts,
@@ -115,7 +119,7 @@ theorem agreement :
         Signed.Argument result.runtime result.value (-↑(a+b)) ∧
         result.runtime.nextLocation = count (a+b) ∧ result.bytes = cost (a+b) ∧
         ∀ gas, execute? target hosts gas a b =
-          if gas = 0 then none else some (-↑(a+b),history ↑(a+b)) := by
+          if gas = 0 then none else some (-↑(a+b),history ↑(a+b),endCursor a b) := by
   obtain ⟨t,hs,ctx,fn,ad,res,layout,spec,all⟩ := generated
   refine ⟨_,_,lowered,checked,ad,res,?_⟩
   intro a b ha hb

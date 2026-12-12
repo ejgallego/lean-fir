@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.RootedPureAdvance
+import FirBlueprint.Targets.RootedDirectCursor
 import FirBlueprint.Targets.SourceFuel
 
 /-! A source derivation using current compiler data and actual
@@ -21,7 +21,6 @@ variable {program : Fir.LeanIR.ImpureProgram} {ctx : Fir.Wasm.Context}
   {s t : MachineState} {physical : StructuredWasmState Host} {reserve : Nat}
   {op : FirTalos.ExternalOperation} {kind : AbiKind} {args : List Wasm.Value}
   {shape : PureExternalResultShape}
-
 
 inductive PaidBody (ctx : Fir.Wasm.Context) (impl : ExternalImpl) (root : AbiKind) :
     RuntimeState → Env → LCNF.Code .impure → RuntimeState → Value → Nat → Nat → Prop
@@ -56,7 +55,9 @@ theorem PaidBody.follow
       src.runtime = after ∧ executeStep impl src = .done (ReturnedObservation after val) ∧
       FinitePath (StructuredWasmStep target.wasmModule hosts.env) n physical last ∧
       ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt program sym target hosts impl
-        spec.sourceResultKind witness src last := by
+        spec.sourceResultKind witness src last ∧
+      (Priced body' → last.store.host.runtime.heap.heapCursor =
+        physical.store.host.runtime.heap.heapCursor + cost) := by
   induction path generalizing reserve physical with
   | @ret rt env id v actual read compiled compat typed =>
     have step := executeStep_source_return impl ctx rt env id v read
@@ -64,20 +65,26 @@ theorem PaidBody.follow
     obtain ⟨_, _, _, path, next, nextRoot, _⟩ :=
       related.advance_returnPreciseAtRoot_of_step rfl rooted
         (.ret compiled compat (fun eq => Option.some.inj (read.symm.trans eq) ▸ typed)) step
-    exact ⟨_, _, _, _, .step step (.refl _), rfl, rfl, path, .returned next nextRoot⟩
+    refine ⟨_, _, _, _, .step step (.refl _), rfl, rfl, path, .returned next nextRoot, ?_⟩
+    intro _
+    rw [next.yielded.targetStoreEq,related.core.core.focus.targetStoreEq,Nat.add_zero]
   | @direct rt env decl tail next v final result steps cost supported made _ ih =>
     have step := executeStep_source_let impl ctx rt next env decl tail v made
-    obtain ⟨_, _, _, facts, _, _, _, _, related, rooted⟩ := aligned
-    obtain ⟨_, _, _, _, _, _, _, _, _, prefixPath, _, next, root, _⟩ :=
-      related.advance_directLetAtRoot_of_step rooted (supported facts) (by omega) step
-    obtain ⟨_, _, _, _, src, final, done, later, terminal⟩ :=
-      ih (focus next root) (by omega)
-    exact ⟨_, _, _, _, .step step src, final, done, prefixPath.trans later, terminal⟩
+    obtain ⟨_,_,prefixPath,resumed,_,move⟩ := directAdvance aligned supported (by omega) made step
+    obtain ⟨_, _, _, _, src, final, done, later, terminal, cursor⟩ := ih resumed (by omega)
+    refine ⟨_, _, _, _, .step step src, final, done, prefixPath.trans later, terminal, ?_⟩
+    intro priced
+    rw [Priced] at priced
+    rw [cursor priced.2,move priced.1,Nat.add_assoc]
   | call site repr kind response _ ih =>
-    obtain ⟨prefixSteps, _, _, prefixPath, resumed⟩ :=
+    obtain ⟨prefixSteps, _, _, prefixPath, resumed, _, move⟩ :=
       pureAdvance site kind response (by omega) aligned
-    obtain ⟨_, _, _, _, src, final, done, later, terminal⟩ := ih resumed (by omega)
-    refine ⟨_, _, _, _, ?_, final, done, prefixPath.trans later, terminal⟩
+    obtain ⟨_, _, _, _, src, final, done, later, terminal, cursor⟩ := ih resumed (by omega)
+    refine ⟨_, _, _, _, ?_, final, done, prefixPath.trans later, terminal, ?_⟩
+    case refine_2 =>
+      intro priced
+      rw [Priced] at priced
+      rw [cursor priced.2,move,Nat.add_assoc]
     cases prefixSteps with | step first rest =>
       cases rest with | step second rest =>
         cases rest with | step third rest =>

@@ -45,21 +45,49 @@ theorem Body.named (body : Body program code)
     rw [spec.contextProgram] at eq
     simpa only [runProgram,run,start,Nat.succ_le_succ_iff] using eq
 
+theorem Body.priced (body : Body program code) : Rooted.Priced code := by
+  induction body with
+  | ret => trivial
+  | cons head _ ih =>
+    refine ⟨?_,ih⟩
+    cases head with
+    | lit op kind => exact .inl ⟨_,op,kind⟩
+    | call op _ _ _ _ _ _ => exact .inr ⟨_,_,op⟩
+
+/-- Only the free space in this store matters. The recorded reserve may even be zero. -/
+theorem reprice (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)
+    (entry : LCNFEntryCondition spec impl facts reserve rt env st w params) {bytes : Nat} :
+    LCNFEntryCondition spec impl facts bytes rt env st w params ↔
+      st.host.runtime.heap.heapCursor + bytes ≤ wordModulus := by
+  refine ⟨fun h => h.2.cacheFrame.budget.2, fun fits => ?_⟩
+  have frame := entry.2.cacheFrame
+  exact ⟨entry.1,frame.withBudget ⟨frame.budget.1,fits⟩,entry.2.2⟩
+
+def Result.post (result : Result) (kind : AbiKind) (initial last : Wasm.Store Host)
+    (values : List Wasm.Value) : Prop :=
+  RefinedReturnPost result.runtime result.value kind [] last values ∧
+  last.host.runtime.heap.heapCursor = initial.host.runtime.heap.heapCursor + result.bytes
+
 theorem Body.preserves (body : Body program code)
     (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)
     (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
     (root : spec.sourceResultKind = .tobject) (h : Agrees impl)
     (entry : LCNFEntryCondition spec impl facts reserve rt env st w params)
-    (calculated : predict? program rt env code = some result) (paid : result.bytes ≤ reserve) :
+    (calculated : predict? program rt env code = some result) (fits : st.host.runtime.heap.heapCursor + result.bytes ≤ wordModulus) :
     ConcreteExportTerminatesWith hosts.env target.wasmModule label st params
-      (RefinedReturnPost result.runtime result.value spec.sourceResultKind []) := by
+      (result.post spec.sourceResultKind st) := by
   have valid := spec.toConcreteSupportedFunction.rootAlignedValidationState root
   have typed : Typed ctx env := fun _ _ found =>
     entry.2.cacheFrame.stateRelated.stateRelated.semanticBindingAtAbi_of_getLocal spec.localsAligned found
   rw [← spec.contextProgram] at valid body calculated
   have path := (body.sound valid h calculated).2 typed
   rw [← root] at path
-  exact (path.exports spec caches entry paid).2
+  have enough := (reprice spec entry).mpr fits
+  obtain ⟨idx,found,n,run⟩ := (path.exportsWithCursor spec caches enough le_rfl).2
+  refine ⟨idx,found,n,?_⟩
+  intro fuel large
+  obtain ⟨vs,last,success,post,cursor⟩ := run fuel large
+  exact ⟨vs,last,success,post,cursor body.priced⟩
 
 theorem Body.fromValidation (body : Body program code)
     (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)
@@ -73,9 +101,9 @@ theorem Body.fromValidation (body : Body program code)
     ∃ result, predict? program rt env code = some result ∧ NatFragment.advances code + 2 ≤ fuel ∧
       obs = ReturnedObservation result.runtime v ∧
       runProgram fuel impl program spec.sourceDeclaration.name args rt = .done obs ∧
-      (result.bytes ≤ reserve →
+      (st.host.runtime.heap.heapCursor + result.bytes ≤ wordModulus →
         ConcreteExportTerminatesWith hosts.env target.wasmModule label st params
-          (RefinedReturnPost result.runtime v spec.sourceResultKind [])) := by
+          (result.post spec.sourceResultKind st)) := by
   obtain ⟨result,eq,count,rfl⟩ :=
     (body.named spec.toConcreteSupportedFunction root (impl := validationExternals)
       (fun _ _ _ => rfl) nonempty bound fuel obs).mp ⟨done,_,returned⟩
@@ -139,14 +167,14 @@ theorem Body.agreement (body : Body program code)
     (nonempty : args.isEmpty = false)
     (bound : bindParams spec.sourceDeclaration.params args = .ok env)
     (calculated : named? program spec.sourceDeclaration.name args rt = some result)
-    (paid : result.bytes ≤ reserve) :
+    (fits : st.host.runtime.heap.heapCursor + result.bytes ≤ wordModulus) :
     (∀ fuel, runProgram fuel validationExternals program spec.sourceDeclaration.name args rt =
       runProgram fuel source program spec.sourceDeclaration.name args rt) ∧
     (∀ fuel obs, runProgram fuel validationExternals program spec.sourceDeclaration.name args rt =
       .done obs ↔ NatFragment.advances code + 2 ≤ fuel ∧
         obs = ReturnedObservation result.runtime result.value) ∧
     ConcreteExportTerminatesWith hosts.env target.wasmModule label st params
-      (RefinedReturnPost result.runtime result.value spec.sourceResultKind []) := by
+      (result.post spec.sourceResultKind st) := by
   have arity : args.size = spec.sourceDeclaration.params.size := by
     by_contra ne
     simp [bindParams,Ne.symm ne] at bound
@@ -159,7 +187,7 @@ theorem Body.agreement (body : Body program code)
     (show final.outcome = .returned result.value from rfl) (fun _ => none) fuel).1.symm
   have ar : predict? program rt env code = some result :=
     (readEntry spec.toConcreteSupportedFunction bound).symm.trans calculated
-  refine ⟨same,?_,body.preserves spec caches root agrees entry ar paid⟩
+  refine ⟨same,?_,body.preserves spec caches root agrees entry ar fits⟩
   have valid := spec.toConcreteSupportedFunction.rootAlignedValidationState root
   rw [← spec.contextProgram] at valid body ar
   obtain ⟨last,path,terminal⟩ := (body.sound valid agrees ar).1

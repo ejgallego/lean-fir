@@ -22,7 +22,6 @@ variable {program : Fir.LeanIR.ImpureProgram} {ctx : Fir.Wasm.Context}
   {op : FirTalos.ExternalOperation} {kind : AbiKind} {args : List Wasm.Value}
   {shape : PureExternalResultShape}
 
-
 theorem pureAdvance
     (site : ExternalCallShape ctx impl rt env decl after val)
     (result : site.resultKind = shape.resultKind)
@@ -34,13 +33,15 @@ theorem pureAdvance
     ExecSteps impl 3 (sourceCodeState ctx rt env (.let decl tail)) resumed ∧
     ∃ prefixLength last, FinitePath (StructuredWasmStep target.wasmModule hosts.env)
       (prefixLength + 1 + 1) physical last ∧
-      Focus spec impl resumed tail (reserve - shape.cost) last := by
+      Focus spec impl resumed tail (reserve - shape.cost) last ∧
+      last.store.host.externals = physical.store.host.externals ∧
+      last.store.host.runtime.heap.heapCursor = physical.store.host.runtime.heap.heapCursor + shape.cost := by
   let s := sourceCodeState ctx rt env (.let decl tail)
   obtain ⟨entry, initial, entryW, facts, st, ls, tape, witness, current, rooted⟩ := aligned
   obtain ⟨args, op, kind, imp, idx, slot, prefixCode, rest, stage', calling, first, path, ready⟩ :=
     current.core.core.focus.advance_external_stage_of_shape spec site spec.localsAligned
   have old := current.core.core.resources
-  obtain ⟨store, next, word, evidence, frame⟩ :=
+  obtain ⟨store, next, word, evidence, frame, cursor⟩ :=
     callEvidence ready old.current.budgetedPureExternal result response fits
   obtain ⟨resume', binding, second, ran, dest⟩ := ready.advance_call evidence
   have scope := old.current.afterExternalCall (stepCost := shape.cost) frame dest.stateRelated evidence
@@ -72,6 +73,9 @@ theorem pureAdvance
     rfl
   rw [eq] at restore
   obtain ⟨last, _, write, active, finalRoot, _⟩ := bound.advance_codeAtRoot_of_step root restore
-  exact ⟨.step first (.step second (.step restore (.refl _))), _, last, (path.trans ran).trans write, focus active finalRoot⟩
+  refine ⟨.step first (.step second (.step restore (.refl _))), _, last,
+    (path.trans ran).trans write, focus active finalRoot, ?_⟩
+  rw [active.core.core.focus.targetStoreEq,current.core.core.focus.targetStoreEq]
+  exact ⟨evidence.externalsPreserved,cursor⟩
 
 end FirBlueprint.Targets.Rooted

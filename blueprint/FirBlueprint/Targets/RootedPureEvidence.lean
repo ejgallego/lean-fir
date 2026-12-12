@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.NatAddSpace
 import FirBlueprint.Targets.RootedSpine
 import FirTalos.ConcreteExternalCallRequest
 
@@ -19,6 +20,7 @@ variable {program : Fir.LeanIR.ImpureProgram} {ctx : Fir.Wasm.Context}
   {op : FirTalos.ExternalOperation} {kind : AbiKind} {args : List Wasm.Value}
   {shape : PureExternalResultShape}
 
+open private NatAddRun.cursorAt from FirBlueprint.Targets.NatAddSpace
 
 theorem pureEvidence {lanes : List LaneValue} {vs : Array Value}
     (rel : ConcreteRuntimeRel st.host.runtime w rt)
@@ -31,7 +33,8 @@ theorem pureEvidence {lanes : List LaneValue} {vs : Array Value}
     (fits : shape.cost ≤ reserve) :
     ∃ store next word, ConcreteExternalCallEvidence op kind st args rt
       (semanticExternalRuntimeAfter (op.request vs) rt (shape.response rt)) (shape.response rt).value
-      w store next word ∧ store.host.runtime.heap.AddressSpaceBudget (reserve - shape.cost) := by
+      w store next word ∧ store.host.runtime.heap.AddressSpaceBudget (reserve - shape.cost) ∧
+      store.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor + shape.cost := by
   cases shape with
   | integer i =>
     obtain ⟨heap, word, made, step, _, ext, runtime, value, budget, keep⟩ :=
@@ -39,18 +42,23 @@ theorem pureEvidence {lanes : List LaneValue} {vs : Array Value}
         frame.2.1 result called frame.1.2 fits
     refine ⟨_, _, _, ⟨step, ext, runtime, rfl, value, rfl,
       ⟨rfl, ext.closureDispatch, rfl, ext.closureDescriptors⟩, WitnessTransport.ofExtension ext, keep,
-      ?_, ?_, rfl, rfl, rfl⟩, budget⟩
+      ?_, ?_, rfl, rfl, rfl⟩, budget, ?_⟩
     · exact HeaderCapacityTransport.allocateInteger _ _ w _ _ rel.heap.frontier made
     · exact semanticIntegerExternalResponse_ordinaryPersistenceTransport _ rt i
+    · obtain ⟨_, _, _, allocated, _, eq⟩ := allocateInteger_decompose _ _ _ _ made
+      change heap.heapCursor = _ + integerAllocationBytes i
+      rw [eq]
+      exact NatAddRun.cursorAt rel.heap.frontier allocated
   | natural n =>
     obtain ⟨heap, word, next, made, step, _, ext, runtime, value, budget, keep⟩ :=
       naturalExternalStep_of_budget op kind st args lanes vs w rt impl n reserve decoded rel request
         frame.2.2.1 result called frame.1.2 fits
     refine ⟨_, _, _, ⟨step, ext, runtime, rfl, value, rfl,
       ⟨rfl, ext.closureDispatch, rfl, ext.closureDescriptors⟩, WitnessTransport.ofExtension ext, keep,
-      ?_, ?_, rfl, rfl, rfl⟩, budget⟩
+      ?_, ?_, rfl, rfl, rfl⟩, budget, ?_⟩
     · exact HeaderCapacityTransport.allocateNatural _ _ w _ _ rel.heap.frontier made
     · exact semanticNaturalExternalResponse_ordinaryPersistenceTransport _ rt n
+    · exact NatAddRun.cursor rel.heap.frontier made
   | scalar b =>
     obtain ⟨step, _, runtime, value⟩ :=
       scalarExternalStep op kind st args lanes vs w rt impl b decoded rel request frame.2.2.2
@@ -58,6 +66,6 @@ theorem pureEvidence {lanes : List LaneValue} {vs : Array Value}
     exact ⟨_, w, _, ⟨step, .refl w, runtime, rfl, value, rfl, ⟨rfl,rfl,rfl,rfl⟩,
       WitnessTransport.refl w, ClosureAllocationsPersistent.refl w,
       HeaderCapacityTransport.refl _ w, semanticScalarExternalResponse_ordinaryPersistenceTransport _ rt b,
-      rfl, rfl, rfl⟩, frame.1.2⟩
+      rfl, rfl, rfl⟩, frame.1.2, rfl⟩
 
 end FirBlueprint.Targets.Rooted
