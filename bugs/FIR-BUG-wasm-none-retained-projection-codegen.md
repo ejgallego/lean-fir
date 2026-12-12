@@ -46,6 +46,18 @@ def projectedLengthId : Lean.FVarId :=
   recursiveLengthDecl.params[0].fvarId
 ```
 
+Closing an executable runner over the affine capture also fails on that
+compiler. The runner itself compiles when it accepts the program as data.
+
+```lean
+import FirBlueprint.Targets.CapturedAffineDepth
+open FirBlueprint.Targets.CapturedCorePrograms
+open FirBlueprint.Targets.CapturedRealAlgorithms.Affine
+
+def closedRunner (gas : Nat) (a b : UInt32) : Option Nat :=
+  evaluate? capturedAffineNat gas a b
+```
+
 ## Exact commands
 
 First reproduce the retained project using its documented check script. Save
@@ -70,6 +82,11 @@ cd blueprint
 lake build FirBlueprint.Targets.CapturedCorePrograms
 lake env lean -R "$TMPDIR" "$TMPDIR/LengthProjectionProbe.lean"
 ```
+
+For the affine case use the same commands with
+`FirBlueprint.Targets.CapturedAffineDepth` and `AffineProjectionProbe.lean`.
+The failing declaration is `closedRunner`, with the same unknown join point
+and panic at `Lean.Compiler.LCNF.ExplicitBoxing:301:45`.
 
 ## Expected semantics
 
@@ -121,3 +138,10 @@ none
 ## Resolution and regression
 
 unresolved
+
+
+For the affine runner, `blueprint/Tests/CapturedAffine.lean` passes the
+checked definition's readback to `Affine.evaluate?`. The theorem
+`Affine.evaluate_eq` applies that same runner to the original capture.
+The executable checks include promotion on each input and a result above
+the wasm32 word range.
