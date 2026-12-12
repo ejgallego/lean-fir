@@ -37,6 +37,53 @@ private def emptyConcreteRequest : ConcreteExternalRequest :=
     resultKind := .tobject
     args := #[.word32 Word32.zero, .word32 zeroPayloadWord] }
 
+private def capacityEmptyRequest (capacity : Word32) : ConcreteExternalRequest :=
+  { name := ``Array.emptyWithCapacity
+    paramTypes := emptyOperation.paramTypes
+    resultType := emptyOperation.resultType
+    paramKinds := #[.erased, .tobject]
+    resultKind := .tobject
+    args := #[.word32 Word32.zero, .word32 capacity] }
+
+def firstTooLargeCapacity : Nat := 536870781
+
+def allocationHostFailure (requestedEnd : Nat) : HostFailure :=
+  .runtime (.target (.memory (.addressSpaceExhausted requestedEnd)))
+
+def allocationFailureMessage (requestedEnd : Nat) : String :=
+  s!"FIR concrete host failure: {repr (allocationHostFailure requestedEnd)}"
+
+private theorem residentArrayBytes_formula (capacity : Nat) :
+    residentArrayAllocationBytes capacity = 32 + 8 * capacity := by
+  unfold residentArrayAllocationBytes
+  have slotBytes : target.semanticSlotBytes = 8 := by decide
+  rw [slotBytes]
+  have header : headerBytes = 32 := rfl
+  rw [header]
+  exact align8_eq_of_mod_eq_zero (32 + 8 * capacity) (by omega)
+
+theorem firstTooLargeCapacity_fitsImmediate :
+    firstTooLargeCapacity ≤ maxImmediatePayload := by decide
+
+private theorem residentArrayEnd_tooLarge_of_minimum {capacity : Nat}
+    (minimum : firstTooLargeCapacity ≤ capacity) :
+    wordModulus < heapBase + residentArrayAllocationBytes capacity := by
+  rw [residentArrayBytes_formula]
+  norm_num [firstTooLargeCapacity, wordModulus, heapBase] at minimum ⊢
+  omega
+
+private theorem residentArrayEnd_fits_below_first {capacity : Nat}
+    (below : capacity < firstTooLargeCapacity) :
+    heapBase + residentArrayAllocationBytes capacity ≤ wordModulus := by
+  rw [residentArrayBytes_formula]
+  norm_num [firstTooLargeCapacity, wordModulus, heapBase] at below ⊢
+  omega
+
+private theorem firstTooLargeCapacity_requestEnd :
+    heapBase + residentArrayAllocationBytes firstTooLargeCapacity = wordModulus + 8 := by
+  rw [residentArrayBytes_formula]
+  norm_num [firstTooLargeCapacity, wordModulus, heapBase]
+
 private def pushConcreteRequest (receiver : Word32) : ConcreteExternalRequest :=
   { name := ``Array.push
     paramTypes := pushOperation.paramTypes
@@ -68,6 +115,107 @@ private theorem initialRelated :
 private theorem zeroAllocationBudget :
     initial.host.runtime.heap.AddressSpaceBudget (residentArrayAllocationBytes 0) := by
   exact (budget_iff 0).mpr (by omega)
+
+private theorem initialConcreteHeap : initial.host.runtime.heap = MemoryState.initial := by
+  rfl
+
+private theorem tooLargeResidentArrayAllocation (capacity : Nat)
+    (capacityFits : capacity < UInt32.size)
+    (tooLarge : wordModulus < heapBase + residentArrayAllocationBytes capacity) :
+    allocateResidentArray initial.host.runtime.heap #[] capacity =
+      .error (.target (.addressSpaceExhausted
+        (heapBase + residentArrayAllocationBytes capacity))) := by
+  rw [initialConcreteHeap]
+  have heapAligned : align8 MemoryState.initial.heapCursor = heapBase := by
+    apply align8_eq_of_mod_eq_zero
+    simp [MemoryState.initial, heapBase]
+  have requestedBytes :
+      align8 (headerBytes + target.semanticSlotBytes * capacity) =
+        residentArrayAllocationBytes capacity := rfl
+  have requestAligned :
+      align8 (residentArrayAllocationBytes capacity) =
+        residentArrayAllocationBytes capacity :=
+    align8_eq_of_mod_eq_zero _ (align8_mod _)
+  have requestLarge :
+      wordModulus < align8 MemoryState.initial.heapCursor +
+        align8 (align8 (headerBytes + target.semanticSlotBytes * capacity)) := by
+    rw [heapAligned, requestedBytes, requestAligned]
+    exact tooLarge
+  have notSmall :
+      ¬ align8 (headerBytes + target.semanticSlotBytes * capacity) < headerBytes := by
+    have minimum := align8_ge (headerBytes + target.semanticSlotBytes * capacity)
+    rw [requestedBytes] at minimum
+    omega
+  have notSmallAllocation : ¬ residentArrayAllocationBytes capacity < headerBytes := by
+    rw [← requestedBytes]
+    exact notSmall
+  have memoryAllocation :
+      MemoryState.initial.allocate (residentArrayAllocationBytes capacity) =
+        .error (.addressSpaceExhausted
+          (heapBase + residentArrayAllocationBytes capacity)) := by
+    unfold MemoryState.allocate
+    rw [ite_eq_right notSmallAllocation]
+    simp only [requestAligned, heapAligned]
+    rw [ite_eq_left tooLarge]
+    rfl
+  have allocationError :
+      MemoryState.initial.allocateObject .opaque
+        (target.semanticSlotBytes * capacity) false residentArrayMarker
+          0 (UInt32.ofNat capacity) 0 =
+        .error (.addressSpaceExhausted
+          (heapBase + residentArrayAllocationBytes capacity)) := by
+    unfold MemoryState.allocateObject
+    dsimp only
+    rw [requestedBytes, memoryAllocation]
+    rfl
+  unfold allocateResidentArray
+  have logicalSize : uint32Field "Array logical size" 0 = .ok (UInt32.ofNat 0) := by
+    simp [uint32Field]
+  have physicalCapacity :
+      uint32Field "Array capacity" capacity = .ok (UInt32.ofNat capacity) := by
+    simp [uint32Field, capacityFits]
+  simp only [Array.size_empty, Nat.zero_le, logicalSize, physicalCapacity, ite_true,
+    Bind.bind, Except.bind, Pure.pure, Except.pure]
+  simp [allocationError, liftMemory, ConcreteError.ofMemory]
+
+private theorem immediateCapacityFitsUInt32 (capacity : Nat)
+    (fits : capacity ≤ maxImmediatePayload) : capacity < UInt32.size := by
+  norm_num [maxImmediatePayload, UInt32.size] at fits ⊢
+  omega
+
+private theorem emptyTooLargeProviderRejects (capacity : Nat)
+    (fits : capacity ≤ maxImmediatePayload)
+    (minimum : firstTooLargeCapacity ≤ capacity) :
+    unifiedProvider.call
+      (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) initial.host.runtime =
+        .error (.target (.addressSpaceExhausted
+          (heapBase + residentArrayAllocationBytes capacity))) := by
+  have tooLarge := residentArrayEnd_tooLarge_of_minimum minimum
+  have payloadToNat : (UInt64.ofNat capacity).toNat = capacity := by
+    apply UInt64.toNat_ofNat_of_lt'
+    norm_num [maxImmediatePayload, UInt64.size] at fits ⊢
+    omega
+  have payloadFits : (UInt64.ofNat capacity).toNat ≤ maxImmediatePayload := by
+    simpa [payloadToNat] using fits
+  have decodedCapacity : decodeNaturalLane initial.host.runtime.heap
+      (.word32 (Word32.encodeImmediate capacity fits)) = .ok capacity := by
+    simpa [Word32.encodeImmediate, payloadToNat] using
+      (decodeNaturalLane_refines initialRelated.heap
+        (.tobject (.tagged (.immediate (UInt64.ofNat capacity) payloadFits)))
+        (.tagged (UInt64.ofNat capacity)))
+  have arrayCall : arrayExternalProvider.call
+      (arrayRequest ``Array.emptyWithCapacity emptyOperation.paramTypes
+        emptyOperation.resultType #[.erased, .tobject]
+        [.word32 Word32.zero, .word32 (Word32.encodeImmediate capacity fits)])
+      initial.host.runtime =
+        .error (.target (.addressSpaceExhausted
+          (heapBase + residentArrayAllocationBytes capacity))) := by
+    simp [arrayExternalProvider, arrayRequest, decodedCapacity,
+      tooLargeResidentArrayAllocation, tooLarge, immediateCapacityFitsUInt32 capacity fits,
+      emptyOperation, arrayOperation, emptyDecl, param, arrayDecl,
+      Word32.zero, Bind.bind, Except.bind, Pure.pure, Except.pure]
+  simpa [unifiedProvider, NatOperation.ofName, capacityEmptyRequest,
+    arrayRequest, emptyOperation, arrayOperation, emptyDecl] using arrayCall
 
 private theorem zeroArrayArguments :
     ArrayArguments (initialWitness #[] #[]) true
@@ -127,7 +275,7 @@ theorem zeroPushProviderRejects :
       .ok exactResponse := by
     simp [arrayExternalProvider, arrayRequest, decodedCapacity, allocated,
       exactResponse, emptyOperation, arrayOperation, emptyDecl, param, arrayDecl,
-      Word32.zero, Word32.ofUInt32, Bind.bind, Except.bind, Pure.pure, Except.pure]
+      Word32.zero, Bind.bind, Except.bind, Pure.pure, Except.pure]
   have responseEq : exactResponse = emptyResponse := by
     exact Except.ok.inj (exactCall.symm.trans concreteCall)
   have cursorEq : allocatedHeap.heapCursor = heapBase + residentArrayAllocationBytes 0 := by
@@ -526,7 +674,7 @@ private theorem emptyImportInvocation {response : ConcreteExternalResponse} {rec
       initial.host.runtime compiledStartHeap compiledStartWorld).trans called
   have requestEq : concreteExternalRequest emptyOperation .tobject
       [.word32 Word32.zero, .word32 zeroPayloadWord].toArray = emptyConcreteRequest := by
-    simp only [concreteExternalRequest, ConcreteExternalRequest.mk.injEq]
+    simp only [concreteExternalRequest]
     simp [emptyConcreteRequest, emptyOperation, arrayOperation]
     exact emptyKinds
   have decoded : decodePhysicalLanes 0 emptyOperation.signature.params.toList
@@ -536,7 +684,7 @@ private theorem emptyImportInvocation {response : ConcreteExternalResponse} {rec
       simpa using congrArg Array.toList emptyKinds
     rw [params]
     simp [decodePhysicalLanes, decodePhysicalLane, Word32.zero, zeroPayloadWord,
-      Word32.encodeImmediate, Word32.ofUInt32, AbiKind.valueType, FirTalos.abiKind,
+      Word32.encodeImmediate, Word32.ofUInt32, AbiKind.valueType,
       Bind.bind, Except.bind, Pure.pure, Except.pure]
   have invoked : compiledStart.host.externals.invoke emptyConcreteRequest
       compiledStart.host.runtime =
@@ -550,7 +698,7 @@ private theorem emptyImportInvocation {response : ConcreteExternalResponse} {rec
   change externalStep emptyOperation .tobject compiledStart [.i32 0, .i32 1] = _
   have kindMatches : (ValueType.i32 == ValueType.i32) = true := by decide
   simp only [externalStep, decoded, requestEq, invoked, receiverEq, afterEmpty,
-    FirTalos.abiKind, AbiKind.valueType, LaneValue.valueType]
+    AbiKind.valueType, LaneValue.valueType]
   simp [kindMatches]
 
 private theorem emptyImportRun {fuel : Nat} {response : ConcreteExternalResponse} {receiver : Word32}
@@ -564,6 +712,75 @@ private theorem emptyImportRun {fuel : Nat} {response : ConcreteExternalResponse
     (resultArity := emptyTargetImportResults)
   simpa [List.reverse_cons] using emptyImportInvocation called receiverEq
 
+private def failedBeforeEmpty (requestedEnd : Nat) : Wasm.Store Host :=
+  { clearFailure compiledStart with
+      host := { (clearFailure compiledStart).host with
+        failure? := some (allocationHostFailure requestedEnd) } }
+
+private theorem tooLargeEmptyImportInvocation (capacity : Nat)
+    (fits : capacity ≤ maxImmediatePayload)
+    (minimum : firstTooLargeCapacity ≤ capacity) :
+    (externalFn emptyOperation .tobject).invoke compiledStart
+      [.i32 0, physicalOfLane (.word32 (Word32.encodeImmediate capacity fits))] =
+        .Trap (failedBeforeEmpty (heapBase + residentArrayAllocationBytes capacity))
+          (allocationFailureMessage (heapBase + residentArrayAllocationBytes capacity)) := by
+  let word := Word32.encodeImmediate capacity fits
+  let requestedEnd := heapBase + residentArrayAllocationBytes capacity
+  have rejected := emptyTooLargeProviderRejects capacity fits minimum
+  have providerAtStart : unifiedProvider.call (capacityEmptyRequest word)
+      compiledStart.host.runtime =
+        .error (.target (.addressSpaceExhausted requestedEnd)) := by
+    exact (unifiedProvider_globalsIrrelevant (capacityEmptyRequest word)
+      compiledStart.host.runtime initial.host.runtime compiledStartHeap compiledStartWorld).trans
+      (by simpa [word, requestedEnd] using rejected)
+  have requestEq : concreteExternalRequest emptyOperation .tobject
+      [.word32 Word32.zero, .word32 word].toArray = capacityEmptyRequest word := by
+    simp only [concreteExternalRequest]
+    simp [capacityEmptyRequest, emptyOperation, arrayOperation, emptyDecl, param,
+      arrayDecl]
+    change emptyOperation.signature.params = #[.erased, .tobject]
+    exact emptyKinds
+  have params : emptyOperation.signature.params.toList = [.erased, .tobject] := by
+    simpa using congrArg Array.toList emptyKinds
+  have zeroWord : Word32.ofUInt32 (0 : UInt32) = Word32.zero := by
+    simpa [Word32.zero] using Word32.ofUInt32_ofNat_value Word32.zero
+  have decoded : decodePhysicalLanes 0 emptyOperation.signature.params.toList
+      [.i32 0, physicalOfLane (.word32 word)] =
+        .ok [.word32 Word32.zero, .word32 word] := by
+    rw [params]
+    simp [decodePhysicalLanes, decodePhysicalLane, physicalOfLane, zeroWord,
+      Word32.zero, AbiKind.valueType,
+      Bind.bind, Except.bind, Pure.pure, Except.pure]
+  have invoked : compiledStart.host.externals.invoke (capacityEmptyRequest word)
+      compiledStart.host.runtime =
+        .error (.target (.addressSpaceExhausted requestedEnd)) := by
+    change (do
+      let actual ← unifiedProvider.call (capacityEmptyRequest word)
+        compiledStart.host.runtime
+      return (compiledStart.host.runtime.applyExternalResponse
+        (capacityEmptyRequest word) actual, actual.value)) = _
+    simp [providerAtStart]
+  have failureEq :
+      (.runtime ((.target (.addressSpaceExhausted requestedEnd) : ConcreteError).toTrap)) =
+        allocationHostFailure requestedEnd := by
+    rfl
+  change externalStep emptyOperation .tobject compiledStart
+    [.i32 0, physicalOfLane (.word32 word)] = _
+  simp only [externalStep, decoded, requestEq, invoked, failureEq]
+  rfl
+
+private theorem tooLargeEmptyImportRun {fuel capacity : Nat}
+    (fits : capacity ≤ maxImmediatePayload)
+    (minimum : firstTooLargeCapacity ≤ capacity) :
+    Wasm.run fuel compiledTarget.wasmModule 0 compiledStart
+      [physicalOfLane (.word32 (Word32.encodeImmediate capacity fits)), .i32 0]
+      compiledHosts.env =
+        .Trap (failedBeforeEmpty (heapBase + residentArrayAllocationBytes capacity))
+          (allocationFailureMessage (heapBase + residentArrayAllocationBytes capacity)) := by
+  apply importedRunTrap (imported := emptyTargetImportAt) (installed := emptyHostAt)
+    (arity := by simpa using emptyTargetImportArity)
+  simpa [List.reverse_cons] using tooLargeEmptyImportInvocation capacity fits minimum
+
 private def failedAfterEmpty (response : ConcreteExternalResponse) : Wasm.Store Host :=
   { clearFailure (afterEmpty response) with
       host := { (clearFailure (afterEmpty response)).host with
@@ -573,8 +790,6 @@ private def zeroCapacityFailureMessage : String :=
   s!"FIR concrete host failure: {repr zeroCapacityPushFailure}"
 
 private theorem pushImportInvocation {response : ConcreteExternalResponse} {receiver : Word32}
-    (called : unifiedProvider.call emptyConcreteRequest initial.host.runtime = .ok response)
-    (receiverEq : response.value = .word32 receiver)
     (rejected : unifiedProvider.call (pushConcreteRequest receiver)
       (initial.host.runtime.applyExternalResponse emptyConcreteRequest response) =
         .error (.source (.objectFieldOutOfBounds 0 0))) :
@@ -599,7 +814,7 @@ private theorem pushImportInvocation {response : ConcreteExternalResponse} {rece
   have requestEq : concreteExternalRequest pushOperation .tobject
       [.word32 Word32.zero, .word32 receiver, .word32 zeroPayloadWord].toArray =
         pushConcreteRequest receiver := by
-    simp only [concreteExternalRequest, ConcreteExternalRequest.mk.injEq]
+    simp only [concreteExternalRequest]
     simp [pushConcreteRequest, pushOperation, arrayOperation]
     exact pushKinds
   have params : pushOperation.signature.params.toList = [.erased, .tobject, .tobject] := by
@@ -609,7 +824,7 @@ private theorem pushImportInvocation {response : ConcreteExternalResponse} {rece
       .ok [.word32 Word32.zero, .word32 receiver, .word32 zeroPayloadWord] := by
     rw [params]
     simp only [decodePhysicalLanes, decodePhysicalLane, physicalOfLane,
-      Word32.ofUInt32_ofNat_value, AbiKind.valueType, FirTalos.abiKind,
+      Word32.ofUInt32_ofNat_value, AbiKind.valueType,
       Bind.bind, Except.bind, Pure.pure, Except.pure]
     simp [Word32.zero, zeroPayloadWord, Word32.encodeImmediate, Word32.ofUInt32]
   have concreteCalled : (afterEmpty response).host.externals.call
@@ -632,12 +847,10 @@ private theorem pushImportInvocation {response : ConcreteExternalResponse} {rece
   change externalStep pushOperation .tobject (afterEmpty response)
     [.i32 0, physicalOfLane (.word32 receiver), .i32 1] = _
   rw [operationStep]
-  simp [externalFn, trap, clearFailure, failedAfterEmpty,
+  simp [trap, clearFailure, failedAfterEmpty,
     zeroCapacityFailureMessage, failureEq]
 
 private theorem pushImportRun {fuel : Nat} {response : ConcreteExternalResponse} {receiver : Word32}
-    (called : unifiedProvider.call emptyConcreteRequest initial.host.runtime = .ok response)
-    (receiverEq : response.value = .word32 receiver)
     (rejected : unifiedProvider.call (pushConcreteRequest receiver)
       (initial.host.runtime.applyExternalResponse emptyConcreteRequest response) =
         .error (.source (.objectFieldOutOfBounds 0 0))) :
@@ -646,7 +859,7 @@ private theorem pushImportRun {fuel : Nat} {response : ConcreteExternalResponse}
         .Trap (failedAfterEmpty response) zeroCapacityFailureMessage := by
   apply importedRunTrap (imported := pushTargetImportAt) (installed := pushHostAt)
     (arity := by simpa using pushTargetImportArity)
-  simpa [List.reverse_cons] using pushImportInvocation called receiverEq rejected
+  simpa [List.reverse_cons] using pushImportInvocation rejected
 
 private theorem execFallthroughStep {fuel : Nat} {m : Wasm.Module} {st : Wasm.Store Host}
     {locals : Wasm.Locals} {inst : Wasm.Instruction} {rest : Wasm.Program}
@@ -665,6 +878,55 @@ private theorem execTrapStep {fuel : Nat} {m : Wasm.Module} {st : Wasm.Store Hos
   rw [step]
 
 set_option maxHeartbeats 4500000 in
+private theorem compiledRunTooLargeCapacityTraps (capacity : Nat)
+    (fits : capacity ≤ maxImmediatePayload)
+    (minimum : firstTooLargeCapacity ≤ capacity) :
+    Wasm.run 64 compiledTarget.wasmModule 3 compiledStart
+      [physicalOfLane (.word32 (Word32.encodeImmediate capacity fits))]
+      compiledHosts.env =
+        .Trap (failedBeforeEmpty (heapBase + residentArrayAllocationBytes capacity))
+          (allocationFailureMessage (heapBase + residentArrayAllocationBytes capacity)) := by
+  have noImport : compiledTarget.wasmModule.imports[3]? = none := by
+    apply List.getElem?_eq_none
+    rw [compiledTargetImportCount]
+  have firstImportRun := tooLargeEmptyImportRun (fuel := 63) fits minimum
+  let startLocals : Wasm.Locals :=
+    { params := [physicalOfLane (.word32 (Word32.encodeImmediate capacity fits))]
+      locals := [.i32 0, .i32 0, .i32 0], values := [] }
+  have localEq : compiledFunction.toLocals
+      (([physicalOfLane (.word32 (Word32.encodeImmediate capacity fits))] : List Wasm.Value).take
+        compiledFunction.numParams).reverse = startLocals := by
+    simp [compiledFunction, startLocals, Wasm.Function.numParams,
+      Wasm.Function.toLocals, Wasm.ValueType.zero]
+  have bodyTrap : Wasm.exec 64 compiledTarget.wasmModule compiledStart startLocals
+      compiledFunction.body compiledHosts.env =
+        .Trap (failedBeforeEmpty (heapBase + residentArrayAllocationBytes capacity))
+          (allocationFailureMessage (heapBase + residentArrayAllocationBytes capacity)) := by
+    change Wasm.exec 64 compiledTarget.wasmModule compiledStart startLocals
+      [.const 0, .localGet 0, .call 0, .localSet 1,
+        .const 0, .localGet 1, .localGet 0, .call 1,
+        .localSet 2, .const 0, .localGet 2, .call 2,
+        .localSet 3, .localGet 3, .ret] compiledHosts.env = _
+    let afterConst : Wasm.Locals := { startLocals with values := [.i32 0] }
+    let firstArgs : Wasm.Locals := { startLocals with
+      values := [physicalOfLane (.word32 (Word32.encodeImmediate capacity fits)), .i32 0] }
+    rw [execFallthroughStep (st' := compiledStart) (locals' := afterConst)
+      (step := by rw [Wasm.execOne.eq_def])]
+    rw [execFallthroughStep (st' := compiledStart) (locals' := firstArgs)
+      (step := by
+        rw [Wasm.execOne.eq_def]
+        simp [Wasm.Locals.get, firstArgs, afterConst, startLocals])]
+    rw [execTrapStep
+      (final := failedBeforeEmpty (heapBase + residentArrayAllocationBytes capacity))
+      (message := allocationFailureMessage (heapBase + residentArrayAllocationBytes capacity))
+      (step := by
+        simp only [Wasm.execOne.eq_def, firstArgs, startLocals, firstImportRun])]
+  simp only [Wasm.run.eq_def, noImport, compiledTargetImportCount,
+    Nat.sub_self, compiledTargetFunctionAt]
+  rw [localEq]
+  rw [bodyTrap]
+
+set_option maxHeartbeats 4500000 in
 private theorem compiledRunTrap {response : ConcreteExternalResponse} {receiver : Word32}
     (called : unifiedProvider.call emptyConcreteRequest initial.host.runtime = .ok response)
     (receiverEq : response.value = .word32 receiver)
@@ -678,7 +940,7 @@ private theorem compiledRunTrap {response : ConcreteExternalResponse} {receiver 
     apply List.getElem?_eq_none
     rw [compiledTargetImportCount]
   have emptyRun := emptyImportRun (fuel := 63) called receiverEq
-  have pushRun := pushImportRun (fuel := 63) called receiverEq rejected
+  have pushRun := pushImportRun (fuel := 63) rejected
   let startLocals : Wasm.Locals :=
     { params := [.i32 1], locals := [.i32 0, .i32 0, .i32 0], values := [] }
   have localEq : compiledFunction.toLocals
@@ -756,7 +1018,7 @@ theorem zeroCapacityCompiledExportTraps :
         (initialStore compiled.symbolic compiled.target.wasmModule unifiedProvider)
         [physicalOfLane (.word32 zeroPayloadWord)] compiled.hosts.env =
           .Trap after message ∧
-      (after.host.failure? == some zeroCapacityPushFailure) = true ∧
+      after.host.failure? = some zeroCapacityPushFailure ∧
       after.host.runtime.heap.heapCursor = heapBase + residentArrayAllocationBytes 0 := by
   rcases zeroPushProviderRejects with
     ⟨_, response, _, receiver, called, receiverEq, _, _, _, cursorEq, rejected⟩
@@ -767,5 +1029,83 @@ theorem zeroCapacityCompiledExportTraps :
   · rfl
   · simpa [failedAfterEmpty, afterEmpty, replaceRuntime, clearFailure,
       ConcreteRuntimeState.applyExternalResponse] using cursorEq
+
+/-- Every immediate capacity at or beyond the first address-space overflow is
+rejected by the real `Array.emptyWithCapacity` import on the compiled export.
+The recorded failure includes the allocator's exact requested end. The trace
+and heap frontier remain initial, so execution traps at the first import,
+before the generated push call. -/
+theorem everyAddressSpaceExhaustingImmediateCompiledExportTraps (capacity : Nat)
+    (fits : capacity ≤ maxImmediatePayload)
+    (minimum : firstTooLargeCapacity ≤ capacity) :
+    ∃ compiled index after message,
+      checkUnifiedCompilation program = .ok compiled ∧
+      compiled.target.wasmModule.findExport entry.toString = some index ∧
+      Wasm.run 64 compiled.target.wasmModule index
+        (initialStore compiled.symbolic compiled.target.wasmModule unifiedProvider)
+        [physicalOfLane (.word32 (Word32.encodeImmediate capacity fits))]
+        compiled.hosts.env = .Trap after message ∧
+      message = allocationFailureMessage
+        (heapBase + residentArrayAllocationBytes capacity) ∧
+      after.host.failure? = some (allocationHostFailure
+        (heapBase + residentArrayAllocationBytes capacity)) ∧
+      after.host.runtime.heap.heapCursor = heapBase ∧
+      after.host.runtime.trace = #[] ∧
+      wordModulus < heapBase + residentArrayAllocationBytes capacity := by
+  let requestedEnd := heapBase + residentArrayAllocationBytes capacity
+  have ran := compiledRunTooLargeCapacityTraps capacity fits minimum
+  have cursorStart : compiledStart.host.runtime.heap.heapCursor = heapBase := by
+    rw [compiledStartHeap, initialConcreteHeap]
+    simp [MemoryState.initial, heapBase]
+  have traceStart : compiledStart.host.runtime.trace = #[] := by
+    rfl
+  have failureAfter : (failedBeforeEmpty requestedEnd).host.failure? =
+      some (allocationHostFailure requestedEnd) := rfl
+  have cursorAfter : (failedBeforeEmpty requestedEnd).host.runtime.heap.heapCursor =
+      heapBase := by
+    simpa [failedBeforeEmpty, clearFailure] using cursorStart
+  have traceAfter : (failedBeforeEmpty requestedEnd).host.runtime.trace = #[] := by
+    simpa [failedBeforeEmpty, clearFailure] using traceStart
+  refine ⟨compiled, 3, failedBeforeEmpty requestedEnd,
+    allocationFailureMessage requestedEnd, compiled_ok, compiledExportExact,
+    ?_, rfl, failureAfter, cursorAfter, traceAfter,
+    residentArrayEnd_tooLarge_of_minimum minimum⟩
+  simpa [compiled, compiledStart, requestedEnd] using ran
+
+/-- The first failing immediate capacity is positive, fits the source ABI,
+and is minimal for this one-push export's initial heap. -/
+theorem firstTooLargeCapacityFacts :
+    0 < firstTooLargeCapacity ∧
+    firstTooLargeCapacity ≤ maxImmediatePayload ∧
+    (∀ capacity, capacity < firstTooLargeCapacity →
+      heapBase + residentArrayAllocationBytes capacity ≤ wordModulus) ∧
+    heapBase + residentArrayAllocationBytes firstTooLargeCapacity = wordModulus + 8 := by
+  exact ⟨by decide, firstTooLargeCapacity_fitsImmediate,
+    (fun capacity below => residentArrayEnd_fits_below_first below),
+    firstTooLargeCapacity_requestEnd⟩
+
+/-- At the boundary, the compiled export reports the first overflowing end:
+2^32 + 8 bytes, with no preceding allocation or external trace event. -/
+theorem firstTooLargeCapacityCompiledExportTraps :
+    ∃ compiled index after message,
+      checkUnifiedCompilation program = .ok compiled ∧
+      compiled.target.wasmModule.findExport entry.toString = some index ∧
+      Wasm.run 64 compiled.target.wasmModule index
+        (initialStore compiled.symbolic compiled.target.wasmModule unifiedProvider)
+        [physicalOfLane (.word32
+          (Word32.encodeImmediate firstTooLargeCapacity firstTooLargeCapacity_fitsImmediate))]
+        compiled.hosts.env = .Trap after message ∧
+      message = allocationFailureMessage (wordModulus + 8) ∧
+      after.host.failure? = some (allocationHostFailure (wordModulus + 8)) ∧
+      after.host.runtime.heap.heapCursor = heapBase ∧
+      after.host.runtime.trace = #[] := by
+  obtain ⟨compiled, index, after, message, checked, exported, ran, messageEq,
+      failure, cursor, trace, _⟩ :=
+    everyAddressSpaceExhaustingImmediateCompiledExportTraps firstTooLargeCapacity
+      firstTooLargeCapacity_fitsImmediate (Nat.le_refl _)
+  refine ⟨compiled, index, after, message, checked, exported, ?_, ?_, ?_, cursor, trace⟩
+  · simpa only [firstTooLargeCapacity_requestEnd] using ran
+  · simpa only [firstTooLargeCapacity_requestEnd] using messageEq
+  · simpa only [firstTooLargeCapacity_requestEnd] using failure
 
 end FirBlueprint.Targets.UnifiedFragment.Capacity
