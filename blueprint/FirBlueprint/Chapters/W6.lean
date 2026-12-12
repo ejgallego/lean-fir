@@ -11,6 +11,7 @@ import FirBlueprint.Targets.NatFragmentEntryLaw
 import FirBlueprint.Targets.NatFragmentBudget
 import FirBlueprint.Targets.NatFragmentStrict
 import FirBlueprint.Targets.NatFragmentVacuity
+import FirBlueprint.Targets.RootedNumbers
 import FirBlueprint.Contracts.NatFragmentSupport
 import FirBlueprint.Targets.NatFragment
 import FirTalos.ConcreteRootedTerminal
@@ -906,6 +907,129 @@ actual declaration request. Construct the direct and external cases
 of the path, counting the two intermediate controls at zero. Apply
 the budget theorem. This use of the entry frame still requires its
 global handler-refinement fields.
+:::
+
+
+## Which argument kinds must agree?
+
+A source argument can have a more precise type than the parameter.
+For example, the declared parameter can accept both tagged and
+heap objects while the argument is known to be tagged. The
+original admission constructors and the underlying simulation
+use that information differently.
+
+:::theorem "pure-row-criterion" (parent := "execution") (uses := "external-call-shape, code-step-admission, signed-requests, abi-kind-refinement") (lean := "FirBlueprint.Targets.Rooted.rows, FirBlueprint.Targets.Rooted.natAdd_iff, FirBlueprint.Targets.Rooted.signed_iff") (autoDeps := false)
+Production pure admission forces equality of the argument and
+parameter rows at any call shape for that let. For a successful
+validation `Nat.add` site with `tobject` result this equality
+is sufficient. On the four signed operations the exact test
+also requires that the response be a heap integer response.
+:::
+:::proof "pure-row-criterion" (uses := "nat-add-admission-from-call, signed-admission")
+Recover a second call shape from admission. The let value
+fixes the name and argument list. Lookup fixes the declaration.
+Comparing signatures and compiled arguments gives equality.
+Apply the corresponding result-family criterion for sufficiency.
+:::
+
+
+:::definition "pure-response-shape" (parent := "contracts") (uses := "source-runtime-model, external-call-shape, address-space") (lean := "FirTalos.Concrete.PureExternalResultShape, FirTalos.Concrete.PureExternalResultShape.resultKind, FirTalos.Concrete.PureExternalResultShape.response, FirTalos.Concrete.PureExternalResultShape.cost, FirTalos.Concrete.ConcreteExternalCallEvidence") (autoDeps := false)
+A pure result shape fixes the result ABI, semantic response
+and physical price. Call evidence records the operation step
+and all transports needed to resume the caller.
+:::
+
+
+:::theorem "pure-response-host" (parent := "execution") (uses := "pure-response-shape, concrete-value-relation, concrete-runtime-relation, address-space") (lean := "FirTalos.Concrete.ConcreteStructuredExternalCallControl.decodeRequest, FirTalos.Concrete.integerExternalStep_of_budget, FirTalos.Concrete.naturalExternalStep_of_budget, FirTalos.Concrete.scalarExternalStep") (autoDeps := false)
+Staged control supplies the decoded request under directional
+refinement. The W6 host lemmas return the represented output
+of a pure scalar, natural or integer operation under their
+corresponding handler and budget assumptions.
+:::
+:::proof "pure-response-host" (uses := "abi-kind-refinement")
+Widen represented arguments at each parameter before decoding
+the physical lanes. The host steps use the respective response
+laws and, for allocating results, the checked allocator.
+:::
+
+
+:::theorem "pure-response-evidence" (parent := "execution") (uses := "external-call-shape, concrete-runtime-relation, lcnf-entry-condition, address-space") (lean := "FirBlueprint.Targets.Rooted.pureEvidence, FirBlueprint.Targets.Rooted.callEvidence") (autoDeps := false)
+Given an actual pure response of the declared kind and a
+budget covering its cost, the frame's three implementation
+laws supply the resolved host step, runtime and value
+refinement, witness extension, resource transports and
+residual frame. Directional argument refinement suffices.
+:::
+:::proof "pure-response-evidence" (uses := "pure-response-host")
+Use the staged control's argument relation at the declaration
+kinds. Decode the lanes there and identify the semantic
+request by the import signature. Apply the existing W6 rule
+for the response representation. An integer-shaped response
+allocates, a natural response may allocate, and a scalar
+preserves the witness.
+:::
+
+
+:::theorem "pure-response-advance" (parent := "execution") (uses := "external-call-shape, rooted-spine, address-space") (lean := "FirBlueprint.Targets.Rooted.pureAdvance") (autoDeps := false)
+From a validated body focus at such a site, construct all
+three source transitions and the generated Wasm path. The
+path takes the argument prefix length plus two steps. The
+continuation has the original root ABI and its residual budget.
+:::
+:::proof "pure-response-advance" (uses := "pure-response-evidence, rooted-step-matching")
+Stage using the representation-independent call shape.
+Cross the resolved import with its evidence and rebuild the
+resource scope over the same suspended stack. Invert let
+validation for the continuation and use the existing validated
+destination bind. The restored caller has the new local and
+the external's post-runtime.
+:::
+
+
+:::definition "pure-paid-body" (parent := "contracts") (uses := "external-call-shape, reuse-budgeted-direct, source-runtime-model, address-space") (lean := "FirBlueprint.Targets.Rooted.PaidBody") (autoDeps := false)
+Derive a body from direct lets, pure responses and a typed
+return. Count one advance per direct let and return, three
+per external let. Add the direct costs and the prices of the
+actual response representations. No source path is required
+as input.
+:::
+
+
+:::theorem "pure-paid-export" (parent := "execution") (uses := "pure-paid-body, rooted-spine, lcnf-entry-condition, return-post, concrete-export-termination") (lean := "FirBlueprint.Targets.Rooted.PaidBody.follow, FirBlueprint.Targets.Rooted.PaidBody.exports") (autoDeps := false)
+At a supported export with matching cache names and enough
+reserved bytes, the derivation determines the exact FIR
+observation and minimum fuel, one more than its advance
+count. The compiled export terminates with the refined value
+at its selected result ABI.
+:::
+:::proof "pure-paid-export" (uses := "pure-response-advance, direct-admission, rooted-terminal-extraction, source-run-fuel-threshold")
+Induct through the validated focus. Each step supplies its own
+source path and leaves the suffix price available. Extract
+the terminal yielded value, then use structured adequacy and
+the deterministic source fuel theorem.
+:::
+
+
+:::definition "signed-response-shape" (parent := "contracts") (uses := "signed-response, pure-response-shape") (lean := "FirBlueprint.Targets.Rooted.signedShape") (autoDeps := false)
+Classify a signed result by the response it produced. The
+tagged case uses the natural shape at the unsigned payload.
+:::
+
+
+:::theorem "pure-paid-numbers" (parent := "execution") (uses := "pure-paid-body, signed-response-shape, signed-requests, nat-add-contract, supported-export-package, lcnf-entry-condition") (lean := "FirBlueprint.Targets.Rooted.signedShape_eq, FirBlueprint.Targets.Rooted.object, FirBlueprint.Targets.Rooted.addStep, FirBlueprint.Targets.Rooted.signedStep, FirBlueprint.Targets.Rooted.signedExport") (autoDeps := false)
+For implementations satisfying the corresponding source
+clause, recover the actual operands and insert the exact
+addition or signed price into a derivation. For a single
+signed call returning its destination at `tobject`, the call
+shape and paid entry give FIR body fuel five and the refined
+export, including when the validation result is tagged.
+:::
+:::proof "pure-paid-numbers" (uses := "pure-paid-export, signed-realization, nat-add-realization")
+Use the handler law on the semantic response already stored
+in the call shape. For a signed value the tag decision fixes
+both response and allocation price. Its reference has the
+object-family ABI, so returning the bound destination takes
+one final source advance.
 :::
 
 
@@ -1835,6 +1959,10 @@ consumer requires exact argument and parameter rows. Determine
 which source invariant justifies response evidence at the let.
 :::
 :::proof "nat-add-site" (uses := "nat-fragment-admission, nat-add-admission-from-call, nat-add-source-staging, nat-add-response-from-external-step") (uses_intent := "auxiliary")
+The {bpref "pure-row-criterion"}[row criterion] proves the exact
+admission test once the call shape is known. The
+{bpref "pure-response-advance"}[simulation] uses only directional
+refinement. Constructing the shape remains a separate question.
 The {bpref "nat-fragment-admission"}[checked fragment] settles the
 exact-row case for every code state reached on a returning validation
 run. It includes the retained capture and repeated additions. Its

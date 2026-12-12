@@ -465,7 +465,10 @@ The existing example slice is Nat addition in the actual validation interpreter.
 6. *Open generalization:* {bpref "nat-add-site"}[] asks for admission
    beyond this fragment from a recursively validated current state.
    Directional refinement alone cannot supply exact equality, and
-   source staging alone gives no response.
+   source staging alone gives no response. The
+   {bpref "pure-row-criterion"}[criterion] resolves the row question
+   at an existing call shape. The {bpref "pure-paid-export"}[execution
+   proof] handles directional refinement at those sites.
 
 ## Shared semantic decision: Int responses
 

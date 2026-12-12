@@ -375,6 +375,12 @@ It derives the canonical response and constructs natural-result admission at
 {name Fir.Wasm.Concrete.naturalAllocationBytes}`naturalAllocationBytes` applied to $`x+y`. The general call shape provides directional
 argument refinement, which does not imply that row equality.
 
+The {bpref "pure-row-criterion"}[exact admission criterion] proves
+row equality necessary for production pure admission. The
+{bpref "pure-paid-export"}[execution theorem] instead accepts directional
+argument refinement. Its {bpref "pure-paid-numbers"}[signed application]
+also covers tagged results under the declared handler laws.
+
 The stronger {bpref "nat-add-admission-from-call"}[call-based theorem] derives
 the natural operands and their live decoding from the successful call already
 stored in the {bpref "external-call-shape"}[call shape], once its name is
