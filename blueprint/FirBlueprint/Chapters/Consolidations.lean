@@ -11,7 +11,8 @@ import FirBlueprint.Targets.CapturedAffineInputs
 import FirBlueprint.Targets.CapturedForwardHead
 import FirBlueprint.Targets.UnifiedCapacity
 import FirBlueprint.Targets.UnifiedProductTrace
-import FirBlueprint.Targets.UnifiedFailureExamples
+import FirBlueprint.Targets.GuardWasmRuns
+import FirBlueprint.Targets.UnboxAdmission
 import FirBlueprint.Targets.UnifiedPushDomain
 import FirBlueprint.Targets.UnboxBoundary
 import FirBlueprint.Targets.UnifiedCachedOption
@@ -987,6 +988,140 @@ source copy path.
 The unbox returns a 64-bit scalar at a 32-bit interface. Both
 overflows leave a live count of $`2^{32}`. Every live represented
 count fits the 32-bit header, and the observation fixes the heap.
+:::
+
+:::definition "diagnostic-wasm-results" (parent := "contracts") (uses := "unified-failure-programs, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.start, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.input, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.charged, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.fault, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.Expected") (autoDeps := false)
+Run each export at input $`2^{32}+3`. Use the module's actual initial
+store and host tables with a zeroed host heap extending 128 bytes
+beyond the base. Record the returned lanes or host failure and the
+allocation cursor.
+:::
+
+:::theorem "diagnostic-prefix-cost" (parent := "execution") (uses := "unified-failure-programs, diagnostic-wasm-results, unified-invocation-safety, unified-program-meter") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.prefixCost, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.lastReserve") (autoDeps := false)
+For every input the last accepted prefix costs 40 bytes before the
+wrong unbox or increment, 72 before the retained fallback and 80
+before the shared push. These are the least reserves for the prefixes.
+:::
+:::proof "diagnostic-prefix-cost" (uses := "unified-failure-indices, unified-last-accepted")
+Compute the prefix meter with the input word symbolic. Identify
+its charge with the least reserve from the first report.
+:::
+
+:::theorem "diagnostic-wasm-runs" (parent := "execution") (uses := "diagnostic-wasm-results, concrete-export-termination, return-post, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.ready, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.computed, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.consequences") (autoDeps := false)
+All four programs return in the source interpreter. At every Wasm
+fuel bound of at least 64 the wrong unbox returns the entire i64 word
+at the i32 interface. Both count overflows trap with the offending
+value $`2^{32}`. The shared push traps with `expectedObject`.
+Each cursor advance equals the last accepted prefix charge.
+None of these runs gives a refined return for the source observation.
+:::
+:::proof "diagnostic-wasm-runs" (uses := "unified-source-acceptance, unified-failure-indices, unified-failure-boundary, diagnostic-prefix-cost")
+Establish the empty heap relation and 1,024 bytes of address space.
+Reuse the compiler validation theorem, then kernel-reduce the actual
+adapted exports and resolved imports. Fuel monotonicity fixes each
+outcome. A trap excludes success and the returning case has the
+wrong result kind.
+:::
+
+## Typed unboxing for all scalar kinds
+
+:::theorem "unbox-admission-exclusion" (parent := "execution") (uses := "reuse-budgeted-direct, admission-interface") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.excluded, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.excludedReuse, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.excludedStep") (autoDeps := false)
+Neither the ownership nor the reuse direct family admits an unbox.
+No structured code step admission exists for a let that unboxes,
+for any cost, operand, heap or context.
+:::
+:::proof "unbox-admission-exclusion" (uses := "unified-unbox-domain")
+Invert the operation disjunctions. The only syntactically matching
+direct case needs the impossible universal premise. External and
+internal calls, cache access and effects have different syntax.
+:::
+
+:::definition "typed-unbox-frame" (parent := "contracts") (uses := "concrete-state-relation, direct-let-allocation-cost, unified-run-guards") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Reads, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Typed, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Resource, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Frame, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Selected, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.single, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Spine") (autoDeps := false)
+Mark the local identifiers and scalar kinds that a sequence of
+unboxes may read. For each marked pair require successful reads in
+the current environment to have that kind. The frame carries this
+property, local slot counts and a chosen condition on the concrete
+runtime, witness and remaining bytes. The declaration check supplies
+the compiler equations for a marked pair.
+:::
+
+:::theorem "typed-unbox-law" (parent := "execution") (uses := "typed-unbox-frame, supported-function-package") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.single_iff, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Typed.bindScalar, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.runtimeLaw, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.flat") (autoDeps := false)
+On a single successful read the frame's typing condition is exactly
+operand compatibility. For this class of declarations the production
+cost-indexed direct-let law holds, and each adapted read followed by
+its result binding is flat.
+:::
+:::proof "typed-unbox-law" (uses := "unified-unbox-domain")
+Resolve the compiler-selected object slot and invoke the typed host
+read. The read costs zero and preserves the concrete runtime and witness.
+Binding the scalar result preserves marked reads. A shadowing scalar
+cannot itself be unboxed successfully.
+:::
+
+:::theorem "typed-unbox-spine" (parent := "execution") (uses := "typed-unbox-frame, supported-export-package, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.spineExport") (autoDeps := false)
+A sequence of selected unboxes ending in a return, with a related
+entry and the typed frame, gives both a source evaluation and a
+refined export return with the caller's stack tail preserved.
+:::
+:::proof "typed-unbox-spine" (uses := "typed-unbox-law")
+Apply the cost-indexed sequence rule to the compiled body. It
+has no external calls. Use the export's exact return rule on the
+resulting execution proof.
+:::
+
+:::definition "typed-unbox-program" (parent := "contracts") (uses := "lcnf_phase_program, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.program, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.declaration, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.binder, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.body, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.env") (autoDeps := false)
+For each of UInt8, UInt16, UInt32, UInt64, USize, Float32 and Float,
+generate a unary object entry that unboxes its parameter at the
+chosen type and returns the scalar.
+:::
+
+:::theorem "typed-unbox-compiler" (parent := "execution") (uses := "typed-unbox-program, typed-unbox-frame, supported-export-package") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.compiler, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.sources, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.selected, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.rowExists") (autoDeps := false)
+Every entry passes the production support, lowering, validation,
+adaptation and resolution checks. The generated declaration and
+export agree on the function, and the actual binding is selected.
+:::
+:::proof "typed-unbox-compiler" (uses := "supported-function-package")
+Evaluate the finite compiler cases. Recover the declaration row
+from the pipeline and reconstruct the parameter and result slots
+from its local collection and refinement equations.
+:::
+
+:::theorem "typed-unbox-source" (parent := "execution") (uses := "typed-unbox-program, source-fuel-runner, typed-unbox-frame") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.spine, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.named, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.named_iff") (autoDeps := false)
+A named return occurs exactly for a successful semantic unbox
+and at least four inspections. The observation records the unchanged
+runtime and the value read. This read supplies the single-let sequence.
+:::
+:::proof "typed-unbox-source" (uses := "source-run-fuel-threshold")
+Reduce the entry and binding. A failed read yields a fault.
+Successful reads proceed through return and terminal inspection.
+:::
+
+:::theorem "typed-unbox-export" (parent := "execution") (uses := "typed-unbox-program, concrete-runtime-relation, physical-value-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.precise, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.exportOfRow, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.compiled") (autoDeps := false)
+Fix one compiled export per kind. For any represented operand and
+related initial store with a clear failure flag, a successful named
+return has a matching refined export return if and only if the
+operand is compatible. The physical result has the exact scalar bits
+and preserves any caller tail. No allocation reserve is needed.
+:::
+:::proof "typed-unbox-export" (uses := "typed-unbox-compiler, typed-unbox-spine, typed-unbox-source, unified-unbox-domain")
+Construct the entry frame from the generated parameter binding.
+Use the sequence theorem with the trivial resource condition.
+Inverting the scalar relation fixes both kind and bits. Conversely
+a refined return forces the observed scalar to have the declared kind.
+:::
+
+:::theorem "typed-unbox-roundtrip" (parent := "execution") (uses := "typed-unbox-program, concrete-runtime-relation, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.boxed, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.bytes, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.prepare, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.bytes_eq, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.host, FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry.roundTrip") (autoDeps := false)
+The host box operation on a fresh module store prepares a represented
+input for every bit pattern of all seven kinds. The named source
+and compiled unbox both recover the scalar, including floating-point
+NaN payloads. Preparation costs zero for taggable immediate payloads
+and 40 bytes otherwise.
+:::
+:::proof "typed-unbox-roundtrip" (uses := "typed-unbox-export, typed-unbox-source")
+Split the source boxing policy at the tagged bound and apply
+concrete boxing refinement. In the tagged case use the payload
+round trip. In the heap case read the newly allocated cell.
+The resulting operand meets the exact export criterion.
 :::
 
 ## Discharging the guards by inspection

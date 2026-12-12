@@ -23,9 +23,8 @@ branches consume.
 The {ref "fragment-atlas"}[fragment checkers] give precise answers on narrower
 source languages. {bpref "scalar-acceptance"}[Mixed scalar admission] checks
 representations. {bpref "reuse-capacity-validation"}[Tracked reuse admission]
-requires capacity provenance. The {bpref "unified-checked-acceptance"}[unified
-checker] still takes successful checked compilation, an equation discharged
-for the showcase and open for arbitrary unified source programs.
+requires capacity provenance. The {bpref "unified-source-acceptance"}[unified checker] derives successful
+compilation for every admitted source program.
 
 The inventory was reviewed against local source base FIR `93c2e7ec7`, including
 `ConcreteFinalLcnfTyping`, `ConcreteStructuredValidation`,
@@ -201,15 +200,15 @@ Fix a compilation context, reuse-capacity fact row and impure let declaration.
 `ReuseConstructorBoxSupported` at that context/fact row and the two context-indexed
 literal families `NaturalLiteralSupported` and `StringLiteralSupported`.
 The first branch combines facts-indexed reuse, aliases, immediate literals,
-read-only projection/sharing/unbox operations, nonempty constructors and
-supported scalar boxing. The latter branches add representation-polymorphic
+read-only operations, nonempty constructors and supported scalar boxing.
+Its unbox disjunct has no instances. The latter branches add representation-polymorphic
 Nat and allocating UTF-8 String literals. Membership retains each subfamily's
 compiler/result/representation conditions; it is not just a syntactic tag test.
 :::
 
 Row 2 is a family, not a single heap operation. {name FirTalos.Concrete.BudgetedDirectSupported}`BudgetedDirectSupported`
 combines aliases, immediate integer/{name USize}`USize` literals, arbitrary Nat literals,
-object/{name USize}`USize`/packed projections, supported integer boxing/unboxing, sharing,
+object/{name USize}`USize`/packed projections, supported integer boxing, an empty unbox disjunct, sharing,
 UTF-8 String literals and nonempty constructors.
 {name FirTalos.Concrete.OwnershipBudgetedDirectSupported}`OwnershipBudgetedDirectSupported` adds successful reset under the immutable
 descriptor agreement. The central `directLet` constructor instead consumes
@@ -259,8 +258,8 @@ source form to the central current-step relation.
   * Prove the actual representation policy supplies the exact effective result information. Float32/Float boxing is outside this implemented family.
 *
   * {name Fir.Wasm.RuntimeOp.unbox}`unbox`
-  * Source scalar-kind compatibility plus the relation derives descriptor/read, actual call and exact i32/i64 lane.
-  * Construct the scalar-kind compatibility fact from preserved producer evidence. Float32/Float unboxing is outside this implemented family.
+  * The {bpref "typed-unbox-law"}[typed frame] justifies an actual read. The {bpref "typed-unbox-export"}[seven generated exports] recover the exact scalar bits.
+  * The {bpref "unbox-admission-exclusion"}[current step relation excludes every unbox]. Its universal typing premise fails on an unrelated heap. A repair needs typing at the reached operand and a rule that consumes it.
 *
   * {name Fir.Wasm.RuntimeOp.isShared}`isShared`
   * Immediate, promoted, live/stale mapped heap cases; compiler-local typing and current relation derive successful call and result.

@@ -1199,7 +1199,11 @@ internally maintained producer/reuse evidence. Projection and unbox alignment,
 and reuse provenance, must be derived rather than assumed from Boolean
 validation. Address-space headroom remains a separate execution condition.
 This is the proposed closure of audit row 2 for its intended existing direct
-family; its exact signature needs review. Accepted reset and partial-application
+family. The {bpref "unbox-admission-exclusion"}[unbox exclusion] shows
+that the present direct family cannot cover even a correctly typed read.
+A {bpref "typed-unbox-law"}[runtime law using the current frame] works
+for this operation. Incorporating it into structured admission is open.
+Accepted reset and partial-application
 creation are absent from that central family. Their local operation proofs
 do not construct current-step admission: a wider closure needs an explicit
 admission/preservation route or a reviewed extension of the maintained relation

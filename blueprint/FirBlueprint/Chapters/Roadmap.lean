@@ -246,8 +246,11 @@ any charge exists. They concern unboxing, increments, Array push and
 Array read. The {bpref "unified-first-exact"}[diagnostic] identifies
 the offending operation and the {bpref "unified-last-accepted"}[last safe
 prefix]. The {bpref "unified-failure-boundary"}[counterexamples] show why
-the checks matter. In particular, {bpref "unified-unbox-domain"}[typed
-unboxing] must use the operand at the reached instruction. The
+the checks matter. In {bpref "diagnostic-wasm-runs"}[compiled examples]
+one failure gives a return at the wrong width and three give traps.
+The {bpref "typed-unbox-roundtrip"}[seven scalar round trips] use
+the actual operand. The {bpref "unbox-admission-exclusion"}[structured
+admission rule] still excludes every unbox. The
 {bpref "unified-guarded-preservation"}[compiled theorem]
 then applies to every represented invocation with enough space.
 A {bpref "unified-static-guards"}[static scan] discharges all four guards
