@@ -13,7 +13,7 @@ open FirBlueprint.Targets.CapturedCorePrograms FirBlueprint.Targets.CapturedObje
 open FirBlueprint.Targets.CapturedRealAlgorithms
 open FirBlueprint.Targets.UnifiedFragment.ArrayExtension
 open private validationExternals from Fir.Validation.LCNF
-open private affineSource spineSource sumSource TemporaryNat.argument
+open private affineSource spineSource sumSpineSource TemporaryNat.argument
   from FirBlueprint.Targets.CapturedRealAlgorithms
 open private ofRCExecution Compiles from FirBlueprint.Targets.UnifiedArrayExtension
 
@@ -120,17 +120,24 @@ theorem lengthMeasured (encoded : EncodedNatList runtime input xs)
   rw [lengthBytes_eq]
   exact spineMeasured encoded.toSpine fresh
 
-theorem sumMeasured (encoded : EncodedNatList runtime input xs)
+theorem sumSpineMeasured (encoded : SumSpine runtime input xs)
     (fresh : ∀ loc cell, findCell? runtime.heap loc = some cell → loc < runtime.nextLocation) :
     ∃ final value, NatArgument final value xs.sum ∧
       MeasuredReturn capturedListSum ``sourceListSum #[input] runtime final value
         (11 * xs.length + 5) (sumBytes xs) := by
-  obtain ⟨final, value, _, _, natural, proof⟩ := sumSource encoded fresh
+  obtain ⟨final, value, _, _, natural, proof⟩ := sumSpineSource encoded fresh
   refine ⟨final, value, TemporaryNat.argument natural, counted capturedListSum_unifiedProgram
     sumDecl.findDecl sumDecl.body (by decide) rfl ?_ proof⟩
   intro add found
   obtain rfl := Option.some.inj (found.symm.trans sumAddDecl.findDecl)
   exact ⟨by cbv, by cbv⟩
+
+theorem sumMeasured (encoded : EncodedNatList runtime input xs)
+    (fresh : ∀ loc cell, findCell? runtime.heap loc = some cell → loc < runtime.nextLocation) :
+    ∃ final value, NatArgument final value xs.sum ∧
+      MeasuredReturn capturedListSum ``sourceListSum #[input] runtime final value
+        (11 * xs.length + 5) (sumBytes xs) :=
+  sumSpineMeasured encoded.toSumSpine fresh
 
 /-- A fixed export covers every represented input to the entry. The
 meter identifies the least fuel and charge. The same final source runtime

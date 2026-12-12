@@ -590,6 +590,29 @@ theorem EncodedNatList.toSpine {runtime input xs}
   | nil => exact .nil rfl
   | cons tag _ tail _ _ rest => exact .cons tag tail rest
 
+/-- The sum case split accepts any terminal with tag zero. Each
+nonempty node needs a natural head as well as a readable tail. -/
+inductive SumSpine (runtime : RuntimeState) : Value → List Nat → Prop where
+  | nil (tag : getTag runtime input = .ok 0) : SumSpine runtime input []
+  | cons (tag : getTag runtime input = .ok 1)
+      (head : getObjectField runtime input 0 = .ok headValue)
+      (tail : getObjectField runtime input 1 = .ok tailValue)
+      (natural : NatArgument runtime headValue n)
+      (rest : SumSpine runtime tailValue ns) :
+      SumSpine runtime input (n :: ns)
+
+theorem EncodedNatList.toSumSpine {runtime input xs}
+    (list : EncodedNatList runtime input xs) : SumSpine runtime input xs := by
+  induction list with
+  | nil => exact .nil rfl
+  | cons tag head tail natural _ rest => exact .cons tag head tail natural rest
+
+theorem SumSpine.toSpine {runtime input xs}
+    (list : SumSpine runtime input xs) : LengthSpine runtime input xs.length := by
+  induction list with
+  | nil tag => exact .nil tag
+  | cons tag _ tail _ _ rest => exact .cons tag tail rest
+
 private abbrev CellsBefore (runtime : RuntimeState) : Prop :=
   ∀ location cell, findCell? runtime.heap location = some cell → location < runtime.nextLocation
 
@@ -911,16 +934,16 @@ private theorem lengthSource {runtime : RuntimeState} {input : Value} {xs : List
   rw [lengthBytes_eq]
   exact spineSource encoded.toSpine fresh
 
-private theorem sumSource {runtime : RuntimeState} {input : Value} {xs : List Nat}
-    (encoded : EncodedNatList runtime input xs) (fresh : CellsBefore runtime) :
+private theorem sumSpineSource {runtime : RuntimeState} {input : Value} {xs : List Nat}
+    (encoded : SumSpine runtime input xs) (fresh : CellsBefore runtime) :
     ∃ final result, RuntimeExtension runtime final ∧ CellsBefore final ∧
       TemporaryNat runtime.nextLocation final result xs.sum ∧
       CountedRC capturedListSum runtime [(sumDecl.params[0].fvarId, input)]
         (codeOf sumDecl) final result (sumBytes xs) (11 * xs.length + 3) := by
   induction encoded with
-  | nil =>
+  | nil tag =>
     exact ⟨runtime, .object (.tagged 0), .refl _, fresh, .tagged 0,
-      .caseOf ⟨_, 0, rfl, rfl, rfl⟩ (.literal (n := 0) rfl (.ret (lookup_bind_self ..)))⟩
+      .caseOf ⟨_, 0, rfl, tag, rfl⟩ (.literal (n := 0) rfl (.ret (lookup_bind_self ..)))⟩
   | @cons input headValue tailValue n ns tag head tail natural rest ih =>
     obtain ⟨middle, count, extension, middleFresh, countTemp, recursive⟩ := ih
     let added := NatFragment.additionRuntime middle headValue count (n + ns.sum)
@@ -939,6 +962,14 @@ private theorem sumSource {runtime : RuntimeState} {input : Value} {xs : List Na
     exact .add (target := sumAddDecl) rfl (evalTwo rfl rfl) sumAddDecl.findDecl rfl rfl
       (extension.natural fresh natural) countTemp.argument
       (.dec rfl released (.ret (lookup_bind_self ..)))
+
+private theorem sumSource {runtime : RuntimeState} {input : Value} {xs : List Nat}
+    (encoded : EncodedNatList runtime input xs) (fresh : CellsBefore runtime) :
+    ∃ final result, RuntimeExtension runtime final ∧ CellsBefore final ∧
+      TemporaryNat runtime.nextLocation final result xs.sum ∧
+      CountedRC capturedListSum runtime [(sumDecl.params[0].fvarId, input)]
+        (codeOf sumDecl) final result (sumBytes xs) (11 * xs.length + 3) :=
+  sumSpineSource encoded.toSumSpine fresh
 
 /-- A successful concrete export returns a related value representing the given
 natural. In particular the result may occupy a natural-number heap object. -/
