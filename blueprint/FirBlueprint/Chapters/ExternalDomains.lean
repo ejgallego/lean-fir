@@ -3,6 +3,7 @@ import VersoManual
 import VersoBlueprint
 import FirBlueprint.Chapters.W6
 import FirBlueprint.Targets.MixedArithmeticRead
+import FirBlueprint.Targets.NumericFaultExport
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -599,7 +600,7 @@ entry fact. The reverse implication reads the new budget.
 :::
 
 
-:::theorem "numeric-preservation" (parent := "execution") (uses := "numeric-body, numeric-dispatch, supported-export-package, lcnf-entry-condition, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.NumericBody.Result.post, FirBlueprint.Targets.NumericBody.Body.preserves, FirBlueprint.Targets.NumericBody.Body.fromValidation, FirBlueprint.Targets.NumericBody.Body.agreement") (autoDeps := false)
+:::theorem "numeric-preservation" (parent := "execution") (uses := "numeric-body, numeric-dispatch, supported-export-package, lcnf-entry-condition, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.NumericBody.Result.post, FirBlueprint.Targets.NumericBody.Body.paid, FirBlueprint.Targets.NumericBody.Body.preserves, FirBlueprint.Targets.NumericBody.Body.fromValidation, FirBlueprint.Targets.NumericBody.Body.agreement") (autoDeps := false)
 Use the entry frame with the actual bound parameters, the matching
 cache layout and enough physical space for the prediction. A named
 validation return gives refined termination of the selected Wasm export.
@@ -615,6 +616,100 @@ export theorem and replay the successful restricted run under
 validation. No uniform address-space law is required.
 :::
 
+
+## Finding the first unpaid binding
+
+:::definition "numeric-depth-test" (parent := "contracts") (uses := "numeric-body") (lean := "FirBlueprint.Targets.NumericBody.simple, FirBlueprint.Targets.NumericBody.singleDepth") (autoDeps := false)
+Check for a nonempty instruction list consisting of local reads
+and writes, constants, imported calls, returns and unreachable
+instructions.
+:::
+
+:::theorem "numeric-depth" (parent := "execution") (uses := "numeric-depth-test, pure-paid-body, pure-cursor-syntax, supported-function-package") (lean := "FirBlueprint.Targets.NumericBody.simpleArgs, FirBlueprint.Targets.NumericBody.layout, FirBlueprint.Targets.NumericBody.generatedDepth, FirBlueprint.Targets.NumericBody.singleDepth_run") (autoDeps := false)
+Every adapted numeric body with a paid derivation passes the test.
+Zero nesting fuel runs out. All positive limits give the same run.
+:::
+:::proof "numeric-depth" (uses := "numeric-preservation")
+Invert compilation of each binding. Argument lists emit local reads
+or constants, and the supported package identifies every call as
+an import. Induction on the resulting list rules out tail calls and
+shows that positive nesting limits are interchangeable.
+:::
+
+:::definition "numeric-scan" (parent := "contracts") (uses := "numeric-body, address-space") (lean := "FirBlueprint.Targets.NumericFault.Stop, FirBlueprint.Targets.NumericFault.first?") (autoDeps := false)
+Replay the predictor from a given cursor. Return the first binder,
+cursor and requested bytes whose sum of cursor and bytes exceeds
+the address limit. Interpret an empty scan only after successful
+source prediction.
+:::
+
+:::theorem "numeric-scan-prices" (parent := "execution") (uses := "numeric-scan, pure-paid-body") (lean := "FirBlueprint.Targets.NumericFault.measure, FirBlueprint.Targets.NumericFault.predicted, FirBlueprint.Targets.NumericFault.direct, FirBlueprint.Targets.NumericFault.clear") (autoDeps := false)
+The scan uses the actual binding prices. When the total fits,
+the scan finds no failing binding.
+:::
+:::proof "numeric-scan-prices" (uses := "numeric-step, numeric-space")
+Identify the response to each request and use uniqueness of its
+price. Remove the first charge from the available space and
+continue with the extended source environment.
+:::
+
+:::definition "numeric-stop" (parent := "contracts") (uses := "numeric-depth-test, numeric-scan") (lean := "FirBlueprint.Targets.NumericFault.Flat, FirBlueprint.Targets.NumericFault.Traps, FirBlueprint.Targets.NumericFault.failed, FirBlueprint.Targets.NumericFault.Stops") (autoDeps := false)
+A finite structured execution reaches the predicted cursor.
+Executing the remaining instructions there traps at every positive
+nesting limit with a memory failure recorded in the store.
+:::
+
+:::theorem "numeric-trap-path" (parent := "execution") (uses := "numeric-stop") (lean := "FirBlueprint.Targets.NumericFault.same, FirBlueprint.Targets.NumericFault.thread, FirBlueprint.Targets.NumericFault.through, FirBlueprint.Targets.NumericFault.immediate") (autoDeps := false)
+An imported failure traps immediately. The same trap propagates
+back along a finite path from a flat program with no pending frames.
+:::
+:::proof "numeric-trap-path" (uses := "numeric-depth")
+Invert each structured step and replay the instruction in the
+raw interpreter. The unexecuted suffix still passes the instruction
+test, even when it is empty.
+:::
+
+:::theorem "numeric-denial" (parent := "execution") (uses := "numeric-stop, numeric-dispatch") (lean := "FirBlueprint.Targets.NumericFault.addition, FirBlueprint.Targets.NumericFault.deny, FirBlueprint.Targets.NumericFault.literal, FirBlueprint.Targets.NumericFault.external") (autoDeps := false)
+The installed numeric provider rejects a request whose charge
+exceeds the remaining address space. Both an unpaid literal and
+an unpaid external binding lead to a physical trap.
+:::
+:::proof "numeric-denial" (uses := "numeric-trap-path, signed-boundary, nat-rooted-refinement")
+Decode the actual lanes and identify the allocation attempted by
+the handler. For an external call, run the argument instructions
+up to the import. For a literal, the import takes no arguments.
+:::
+
+:::theorem "numeric-first-trap" (parent := "execution") (uses := "numeric-stop, numeric-scan, lcnf-entry-condition") (lean := "FirBlueprint.Targets.NumericFault.reach, FirBlueprint.Targets.NumericFault.traps") (autoDeps := false)
+If the predicted total does not fit, the scan finds a binding.
+Every positive nesting limit produces the same Wasm trap at
+the predicted cursor.
+:::
+:::proof "numeric-first-trap" (uses := "numeric-denial, numeric-scan-prices, numeric-trap-path, numeric-preservation, numeric-depth")
+Set the reserve to all remaining bytes. Advance each affordable
+binding with its exact cursor change. At the first unaffordable
+binding, propagate the import failure back to the export entry.
+:::
+
+:::definition "numeric-boundary" (parent := "contracts") (uses := "numeric-body, numeric-scan, numeric-stop, return-post") (lean := "FirBlueprint.Targets.NumericFault.Boundary") (autoDeps := false)
+Raw success is equivalent to positive nesting fuel and sufficient
+space. Every success refines the source return and has the exact
+final cursor. An empty scan is equivalent to sufficient space.
+A reported binding locates the trap for every positive limit.
+:::
+
+:::theorem "numeric-exact" (parent := "execution") (uses := "numeric-boundary, numeric-dispatch, supported-export-package, lcnf-entry-condition") (lean := "FirBlueprint.Targets.NumericFault.boundary, FirBlueprint.Targets.NumericFault.fromValidation") (autoDeps := false)
+A named validation return with nonempty bound arguments gives
+the prediction, source fuel bound and exact Wasm boundary at a
+related entry with the combined provider installed. The initial
+recorded reserve may be zero.
+:::
+:::proof "numeric-exact" (uses := "numeric-recognition, numeric-preservation, numeric-scan-prices, numeric-first-trap, numeric-depth")
+Recover the source prediction. If the total fits, preservation
+at one sufficiently large limit determines all positive runs.
+Otherwise the first unpaid request rules out every success.
+The failure argument uses the actual provider implementation.
+:::
 
 ## Five imports in one generated export
 %%%
@@ -673,7 +768,7 @@ for later inspection.
 :::
 
 
-:::definition "mixed-invocation" (parent := "contracts") (uses := "mixed-prediction, numeric-dispatch, tagged-readback, lcnf-entry-condition") (lean := "FirBlueprint.Targets.MixedArithmetic.singleDepth, FirBlueprint.Targets.MixedArithmetic.parameters, FirBlueprint.Targets.MixedArithmetic.Invocation, FirBlueprint.Targets.MixedArithmetic.event?, FirBlueprint.Targets.MixedArithmetic.inspect?, FirBlueprint.Targets.MixedArithmetic.history, FirBlueprint.Targets.MixedArithmetic.endCursor, FirBlueprint.Targets.MixedArithmetic.execute?") (autoDeps := false)
+:::definition "mixed-invocation" (parent := "contracts") (uses := "mixed-prediction, numeric-depth-test, numeric-dispatch, tagged-readback, lcnf-entry-condition") (lean := "FirBlueprint.Targets.MixedArithmetic.parameters, FirBlueprint.Targets.MixedArithmetic.Invocation, FirBlueprint.Targets.MixedArithmetic.event?, FirBlueprint.Targets.MixedArithmetic.inspect?, FirBlueprint.Targets.MixedArithmetic.history, FirBlueprint.Targets.MixedArithmetic.endCursor, FirBlueprint.Targets.MixedArithmetic.execute?") (autoDeps := false)
 Prepare both arguments in the initial store. The runner resolves
 the export, invokes Wasm, checks five names in order and reads
 the result lanes using the final heap. The first event uses the
@@ -681,14 +776,14 @@ natural decoder. The other four use the signed decoder.
 :::
 
 
-:::theorem "mixed-run" (parent := "execution") (uses := "mixed-invocation, supported-export-package, return-post") (lean := "FirBlueprint.Targets.MixedArithmetic.singleDepth_run, FirBlueprint.Targets.MixedArithmetic.atOne, FirBlueprint.Targets.MixedArithmetic.enough, FirBlueprint.Targets.MixedArithmetic.decoded, FirBlueprint.Targets.MixedArithmetic.invocation, FirBlueprint.Targets.MixedArithmetic.generated") (autoDeps := false)
+:::theorem "mixed-run" (parent := "execution") (uses := "mixed-invocation, supported-export-package, return-post") (lean := "FirBlueprint.Targets.MixedArithmetic.atOne, FirBlueprint.Targets.MixedArithmetic.enough, FirBlueprint.Targets.MixedArithmetic.decoded, FirBlueprint.Targets.MixedArithmetic.invocation, FirBlueprint.Targets.MixedArithmetic.generated") (autoDeps := false)
 One compilation works for every input pair in range. The two
 source handlers agree at every fuel. The named source run
 finishes exactly from fuel 18. The raw Wasm run exhausts fuel at
 zero and satisfies the refined return postcondition at every
 positive nesting limit.
 :::
-:::proof "mixed-run" (uses := "mixed-compiler, mixed-cost, numeric-preservation, tagged-entry, numeric-laws")
+:::proof "mixed-run" (uses := "mixed-compiler, mixed-cost, numeric-depth, numeric-preservation, tagged-entry, numeric-laws")
 Build the entry from the tagged arguments and the combined
 provider laws. Start with a zero reserve and recover the actual
 space from the two input allocations. Apply agreement. Each
