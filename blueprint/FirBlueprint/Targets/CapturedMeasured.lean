@@ -44,11 +44,13 @@ private theorem counted {decl body env steps}
     (shape : ∀ {add}, program.findDecl? ``Nat.add = some add →
       add.params.map (·.type) = #[LCNF.ImpureType.tobject, LCNF.ImpureType.tobject] ∧
         add.type = LCNF.ImpureType.tobject)
-    (proof : CountedRC program runtime env body final value bytes steps)
-    (small : bytes < UInt32.size) :
+    (proof : CountedRC program runtime env body final value bytes steps) :
     MeasuredReturn program entry args runtime final value (steps + 2) bytes := by
   have execution := ofRCExecution shape proof.execution
-  obtain ⟨_, _, path, terminal⟩ := execution.entryCharged src found code positive bound small
+  have done := (proof.run_iff found code positive bound (fuel := steps + 2)
+    (obs := ReturnedObservation final value)).mpr ⟨Nat.le_refl _, rfl⟩
+  obtain ⟨_, _, path, terminal⟩ := execution.entryChargedUnder src found code positive bound
+    (.inr (CapacitiesFit.of_return done (result := value) rfl))
   intro fuel obs cost
   constructor
   · intro metered
@@ -76,39 +78,36 @@ theorem affineRun_iff (left : NatArgument runtime av a) (right : NatArgument run
 /-- No target-store assumptions. The affine body uses 13 advances for
 three additions, one literal, two releases and return. -/
 theorem affineMeasured (left : NatArgument runtime av a) (right : NatArgument runtime bv b)
-    (fresh : ∀ loc cell, findCell? runtime.heap loc = some cell → loc < runtime.nextLocation)
-    (small : affineBytes a b < UInt32.size) :
+    (fresh : ∀ loc cell, findCell? runtime.heap loc = some cell → loc < runtime.nextLocation) :
     ∃ final value, NatArgument final value ((a + b) + (a + 1)) ∧
       MeasuredReturn capturedAffineNat ``sourceAffineNat #[av, bv] runtime final value 15 (affineBytes a b) := by
   obtain ⟨final, value, natural, proof⟩ := affineSource left right fresh
   refine ⟨final, value, natural, counted capturedAffineNat_unifiedProgram affineDecl.findDecl
-    affineDecl.body (by decide) rfl ?_ proof small⟩
+    affineDecl.body (by decide) rfl ?_ proof⟩
   intro add found
   obtain rfl := Option.some.inj (found.symm.trans affineAddDecl.findDecl)
   exact ⟨by cbv, by cbv⟩
 
 theorem lengthMeasured (encoded : EncodedNatList runtime input xs)
-    (fresh : ∀ loc cell, findCell? runtime.heap loc = some cell → loc < runtime.nextLocation)
-    (small : lengthBytes xs < UInt32.size) :
+    (fresh : ∀ loc cell, findCell? runtime.heap loc = some cell → loc < runtime.nextLocation) :
     ∃ final value, NatArgument final value xs.length ∧
       MeasuredReturn capturedRecursiveLength ``sourceRecursiveLength #[input] runtime final value
         (11 * xs.length + 5) (lengthBytes xs) := by
   obtain ⟨final, value, _, _, natural, proof⟩ := lengthSource encoded fresh
   refine ⟨final, value, TemporaryNat.argument natural, counted capturedRecursiveLength_unifiedProgram
-    recursiveLengthDecl.findDecl recursiveLengthDecl.body (by decide) rfl ?_ proof small⟩
+    recursiveLengthDecl.findDecl recursiveLengthDecl.body (by decide) rfl ?_ proof⟩
   intro add found
   obtain rfl := Option.some.inj (found.symm.trans lengthAddDecl.findDecl)
   exact ⟨by cbv, by cbv⟩
 
 theorem sumMeasured (encoded : EncodedNatList runtime input xs)
-    (fresh : ∀ loc cell, findCell? runtime.heap loc = some cell → loc < runtime.nextLocation)
-    (small : sumBytes xs < UInt32.size) :
+    (fresh : ∀ loc cell, findCell? runtime.heap loc = some cell → loc < runtime.nextLocation) :
     ∃ final value, NatArgument final value xs.sum ∧
       MeasuredReturn capturedListSum ``sourceListSum #[input] runtime final value
         (11 * xs.length + 5) (sumBytes xs) := by
   obtain ⟨final, value, _, _, natural, proof⟩ := sumSource encoded fresh
   refine ⟨final, value, TemporaryNat.argument natural, counted capturedListSum_unifiedProgram
-    sumDecl.findDecl sumDecl.body (by decide) rfl ?_ proof small⟩
+    sumDecl.findDecl sumDecl.body (by decide) rfl ?_ proof⟩
   intro add found
   obtain rfl := Option.some.inj (found.symm.trans sumAddDecl.findDecl)
   exact ⟨by cbv, by cbv⟩
@@ -165,7 +164,7 @@ theorem affineExport :
   refine ⟨sym, target, hosts, compiled, ?_⟩
   intro a b runtime initial w av bv aw bw state left right leftWord rightWord
   obtain ⟨_, _, natural, measured⟩ :=
-    affineMeasured left right state.related.heap.locationsBeforeNext state.charge_lt
+    affineMeasured left right state.related.heap.locationsBeforeNext
   exact preserve state rfl (.cons (.word32 leftWord) (.cons (.word32 rightWord) .nil)) natural measured
 
 /-- No additional address space is required for the length export.
@@ -184,7 +183,6 @@ theorem lengthExport :
   intro xs runtime initial w input word state encoded operand
   have free := encoded.lengthBytes_zero state.related.heap state.budget.endWithinAddressSpace
   obtain ⟨_, _, natural, measured⟩ := lengthMeasured encoded state.related.heap.locationsBeforeNext
-    (by rw [free]; exact state.charge_lt)
   rw [free] at measured
   exact preserve state rfl (.cons (.word32 operand) .nil) natural measured
 
@@ -201,7 +199,7 @@ theorem sumExport :
   refine ⟨sym, target, hosts, compiled, ?_⟩
   intro xs runtime initial w input word state encoded operand
   obtain ⟨_, _, natural, measured⟩ :=
-    sumMeasured encoded state.related.heap.locationsBeforeNext state.charge_lt
+    sumMeasured encoded state.related.heap.locationsBeforeNext
   exact preserve state rfl (.cons (.word32 operand) .nil) natural measured
 
 end FirBlueprint.Targets.UnifiedFragment.Captures

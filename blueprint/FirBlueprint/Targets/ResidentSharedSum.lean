@@ -116,8 +116,7 @@ theorem sharedRun_iff {n fuel obs} (big : maxTaggedPayload < n) :
   unfold Body at proof
   exact proof.run_iff sumDecl.findDecl sumDecl.body (by decide) rfl
 
-theorem sharedMeasured {n : Nat} (big : maxTaggedPayload < n)
-    (fits : bytes n < UInt32.size) :
+theorem sharedMeasured {n : Nat} (big : maxTaggedPayload < n) :
     NatArgument (finish n) (ptr 149) (1 + (n + n)) ∧
       MeasuredReturn capturedListSum ``sourceListSum #[ptr 128] (start n)
         (finish n) (ptr 149) 38 (bytes n) := by
@@ -127,7 +126,7 @@ theorem sharedMeasured {n : Nat} (big : maxTaggedPayload < n)
     simp [sumBytes, bytes, show naturalAllocationBytes 0 = 0 from rfl]
   rw [cost] at proof
   refine ⟨.heap 149 _ _ rfl rfl, counted capturedListSum_unifiedProgram sumDecl.findDecl
-    sumDecl.body (by decide) rfl ?_ proof fits⟩
+    sumDecl.body (by decide) rfl ?_ proof⟩
   intro add found
   obtain rfl := Option.some.inj (found.symm.trans sumAddDecl.findDecl)
   exact ⟨by cbv, by cbv⟩

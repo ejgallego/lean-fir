@@ -162,12 +162,13 @@ theorem zeroUnsafe {fuel reserve : Nat} (enough : 5 ≤ fuel) :
 
 /-- Returning successfully under validation alone does not imply a
 unified derivation, even allowing a different final state and result. -/
-theorem zeroNoDerivation {runtime value bytes} (small : bytes < UInt32.size) :
+theorem zeroNoDerivation {runtime value bytes} :
     ¬UnifiedExecutionBudget program [] {} [(⟨`capacity⟩, .object (.tagged 0))]
       body runtime (.returned value) bytes := by
   intro execution
-  obtain ⟨_, _, steps, terminal⟩ := execution.entryCharged (decl := decl) (name := entry)
-    (args := args 0) admitted rfl rfl (by decide) rfl small
+  obtain ⟨_, _, steps, terminal⟩ := execution.entryChargedUnder (decl := decl) (name := entry)
+    (args := args 0) admitted rfl rfl (by decide) rfl
+    (.inr (CapacitiesFit.of_return zeroReturns (result := .object (.tagged 1)) rfl))
   have measured := steps.finished localCharge?_exact terminal (steps.count_lt_of_done zeroReturns)
   exact zeroUnsafe (fuel := 12) (reserve := bytes) (by decide)
     ((SourceMeter.sufficient_iff localCharge?_exact measured).mpr (Nat.le_refl _))
@@ -175,7 +176,7 @@ theorem zeroNoDerivation {runtime value bytes} (small : bytes < UInt32.size) :
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1400000 in
 theorem positiveRun {capacity : UInt64} (positive : 0 < capacity.toNat)
-    (fits : capacity.toNat ≤ 536870780) :
+    (fits : capacity.toNat ≤ 4294967295) :
     runProgram 12 validationExternals program entry (args capacity) {} =
       .done (ReturnedObservation (final capacity) (.object (.tagged 1))) := by
   have limit : ¬4294967295 < capacity.1.1.1 := by change ¬4294967295 < capacity.toNat; omega
@@ -187,10 +188,10 @@ theorem positiveRun {capacity : UInt64} (positive : 0 < capacity.toNat)
   rw [ite_eq_right (show ¬capacity.1.1.1 < 1 from Nat.not_lt_of_ge positive)]
   cbv
 
-/-- For every capacity in the initial address range, validation succeeds
+/-- For every capacity accepted by the handler, validation succeeds
 at 12 fuel. The exact conditions for safety concern both the argument and
 the allocation reserve. -/
-theorem capacityBoundary (capacity : UInt64) (fits : capacity.toNat ≤ 536870780)
+theorem capacityBoundary (capacity : UInt64) (fits : capacity.toNat ≤ 4294967295)
     {fuel reserve : Nat} (enough : 12 ≤ fuel) :
     (∃ result, runProgram fuel validationExternals program entry (args capacity) {} =
       .done (ReturnedObservation result (.object (.tagged 1)))) ∧
@@ -199,17 +200,102 @@ theorem capacityBoundary (capacity : UInt64) (fits : capacity.toNat ≤ 53687078
   by_cases positive : 0 < capacity.toNat
   · have done := SourceFuel.done_mono (positiveRun positive fits) enough
     refine ⟨⟨_, done⟩, ?_⟩
-    have small : residentArrayAllocationBytes capacity.toNat < UInt32.size := by
-      have budget := ((budget_iff _).mpr fits).endWithinAddressSpace
-      change 1024 + residentArrayAllocationBytes capacity.toNat ≤ UInt32.size at budget
-      omega
-    obtain ⟨_, _, steps, terminal⟩ := (onePush positive).entryCharged (decl := decl) (name := entry)
-      (args := args capacity) admitted rfl rfl (by decide) rfl small
+    obtain ⟨_, _, steps, terminal⟩ := (onePush positive).entryChargedUnder (decl := decl) (name := entry)
+      (args := args capacity) admitted rfl rfl (by decide) rfl
+      (.inr (CapacitiesFit.of_return done (result := .object (.tagged 1)) rfl))
     have measured := steps.finished localCharge?_exact terminal (steps.count_lt_of_done done)
     exact (SourceMeter.sufficient_iff localCharge?_exact measured).trans (and_iff_right positive).symm
   · have eq : capacity = 0 := UInt64.toNat_inj.mp (show capacity.toNat = 0 by omega)
     subst capacity
     exact ⟨⟨_, SourceFuel.done_mono zeroReturns enough⟩, iff_of_false
       (zeroUnsafe (by omega)) (fun h => positive h.1)⟩
+
+def rejected : Observation :=
+  { outcome := .fault (.externalFailure ``Array.emptyWithCapacity
+      "Array.emptyWithCapacity exceeds the Wasm32 capacity range")
+    heap := [], world := 0, trace := #[] }
+
+set_option maxRecDepth 8192 in
+/-- The fault is observed while invoking the first external. -/
+theorem oversized {capacity : UInt64} (large : 4294967295 < capacity.toNat) :
+    runProgram 3 validationExternals program entry (args capacity) {} = .done rejected := by
+  cbv
+  rw [ite_eq_left (show 4294967295 < capacity.1.1.1 from large)]
+  cbv
+
+/-- The local replay hypothesis is sharp even though a symbolic
+derivation exists at every positive capacity. -/
+theorem capacityFit_iff (capacity : UInt64) :
+    CapacitiesFit (initialState program entry (args capacity) {}) ↔ capacity.toNat ≤ 4294967295 := by
+  constructor
+  · intro fit
+    by_contra tooBig
+    have large := Nat.lt_of_not_ge tooBig
+    obtain ⟨_, _, steps, terminal⟩ := (onePush (capacity := capacity) (by omega)).entryChargedUnder
+      (decl := decl) (name := entry) (args := args capacity) admitted rfl rfl (by decide) rfl (.inr fit)
+    have impossible := (SourceFuel.result_iff steps.execSteps terminal).mp (oversized large)
+    cases impossible.2
+  · intro fits
+    obtain ⟨⟨_, done⟩, _⟩ := capacityBoundary capacity fits (reserve := 0) (Nat.le_refl _)
+    exact CapacitiesFit.of_return done (result := .object (.tagged 1)) rfl
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1400000 in
+private theorem tooEarly {capacity : UInt64} {obs : Observation} (positive : 0 < capacity.toNat)
+    (fits : capacity.toNat ≤ 4294967295) :
+    runProgram 11 validationExternals program entry (args capacity) {} ≠ .done obs := by
+  have limit : ¬4294967295 < capacity.1.1.1 := by change ¬4294967295 < capacity.toNat; omega
+  intro eq
+  cbv at eq
+  rw [ite_eq_right limit] at eq
+  cbv at eq
+  rw [ite_eq_left (show 0 < capacity.1.1.1 from positive)] at eq
+  cbv at eq
+  rw [ite_eq_right (show ¬capacity.1.1.1 < 1 from Nat.not_lt_of_ge positive)] at eq
+  cbv at eq
+  contradiction
+
+/-- Complete characterization of measured returns, including the range
+where the Array could never fit in the target address space. -/
+theorem measured_iff {capacity : UInt64} {fuel bytes : Nat} {obs : Observation} {value : Value}
+    (returned : obs.outcome = .returned value) :
+    measuredProgram fuel program entry (args capacity) {} = some (.done obs, bytes) ↔
+      0 < capacity.toNat ∧ capacity.toNat ≤ 4294967295 ∧ 12 ≤ fuel ∧
+        obs = ReturnedObservation (final capacity) (.object (.tagged 1)) ∧
+        bytes = residentArrayAllocationBytes capacity.toNat := by
+  constructor
+  · intro metered
+    obtain ⟨done, runtime, proof, _⟩ :=
+      (unifiedMeasured_atFuel_iff (decl := decl) admitted rfl rfl (by decide)
+        (env := [(⟨`capacity⟩, .object (.tagged capacity))]) rfl returned).mp metered
+    have fits := (capacityFit_iff _).mp (CapacitiesFit.of_return done returned)
+    have positive : 0 < capacity.toNat := by
+      by_contra h
+      have eq : capacity = 0 := UInt64.toNat_inj.mp (show capacity.toNat = 0 by omega)
+      subst capacity
+      exact zeroNoDerivation proof
+    have enough : 12 ≤ fuel := by
+      by_contra early
+      exact tooEarly positive fits (SourceFuel.done_mono done (by omega))
+    have same := RunResult.done.inj (done.symm.trans (SourceFuel.done_mono (positiveRun positive fits) enough))
+    obtain ⟨_, _, steps, terminal⟩ := (onePush positive).entryChargedUnder (decl := decl) (name := entry)
+      (args := args capacity) admitted rfl rfl (by decide) rfl (.inr (CapacitiesFit.of_return done returned))
+    have measured := steps.finished localCharge?_exact terminal (steps.count_lt_of_done done)
+    exact ⟨positive, fits, enough, same, congrArg Prod.snd (Option.some.inj (metered.symm.trans measured))⟩
+  · rintro ⟨positive, fits, enough, rfl, rfl⟩
+    cases returned
+    exact (unifiedMeasured_atFuel_iff (decl := decl) admitted rfl rfl (by decide)
+      (env := [(⟨`capacity⟩, .object (.tagged capacity))]) (value := .object (.tagged 1)) rfl rfl).mpr
+        ⟨SourceFuel.done_mono (positiveRun positive fits) enough, _, onePush positive, rfl⟩
+
+/-- At the largest legal capacity the charge exceeds eight full
+Wasm32 address spaces. The source meter still returns the exact cost. -/
+theorem largest :
+    measuredProgram 12 program entry (args 4294967295) {} =
+      some (.done (ReturnedObservation (final 4294967295) (.object (.tagged 1))), 34359738392) ∧
+    ¬initial.host.runtime.heap.AddressSpaceBudget 34359738392 := by
+  constructor
+  · exact (measured_iff (value := .object (.tagged 1)) rfl).mpr ⟨by decide, by decide, by decide, rfl, rfl⟩
+  · exact fun budget => (by decide : ¬4294967295 ≤ 536870780) ((budget_iff 4294967295).mp budget)
 
 end FirBlueprint.Targets.UnifiedFragment.Capacity

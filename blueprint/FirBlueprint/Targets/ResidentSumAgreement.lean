@@ -92,14 +92,14 @@ theorem overflowAgreement {wire decoded} (binary : ProductionBinary wire decoded
       (Algorithm.sum.final runtime overflowInput) (tagged overflowInput.sum) overflowInput.sum 80 OverflowPost := by
   refine ⟨.tagged 2147483649, ?_, addOutput (capturedListSumOverflowWasmBytes binary) ?_⟩
   · intro fuel obs cost
-    exact @sumMetered overflowInput _ _ overflowRead (by decide +kernel) fuel obs cost
+    exact @sumMetered overflowInput _ _ overflowRead fuel obs cost
   · rintro after out ⟨word, cursor, _, live⟩
     exact ⟨1208, 1168, 1248, word, payload_eq live (by decide +kernel), rfl, cursor, rfl⟩
 
 theorem twoLimbAgreement {wire decoded} (binary : ProductionBinary wire decoded) :
     Agreement decoded twoLimbStore (start (2^64)) (ptr 128) (finish (2^64))
       (ptr 149) (1 + (2^64 + 2^64)) 144 TwoLimbPost := by
-  have source := sharedMeasured (n := 2^64) (by decide +kernel) (by rw [twoLimbBytes]; decide)
+  have source := sharedMeasured (n := 2^64) (by decide +kernel)
   rw [twoLimbBytes] at source
   refine ⟨source.1, source.2, addOutput (capturedListSumTwoLimbReleaseWasmBytes binary) ?_⟩
   rintro after out ⟨word, cursor, _, live, _⟩
@@ -109,7 +109,7 @@ theorem carryAgreement {wire decoded} (binary : ProductionBinary wire decoded) :
     let n := 2^128 - 1
     Agreement decoded carryStore (start n) (ptr 128) (finish n)
       (ptr 149) (1 + (n + n)) 160 CarryPost := by
-  have source := sharedMeasured (n := 2^128 - 1) (by decide +kernel) (by rw [carryBytes]; decide)
+  have source := sharedMeasured (n := 2^128 - 1) (by decide +kernel)
   rw [carryBytes] at source
   refine ⟨source.1, source.2, addOutput (capturedListSumThreeLimbCarryWasmBytes binary) ?_⟩
   rintro after out ⟨word, cursor, _, live, _⟩

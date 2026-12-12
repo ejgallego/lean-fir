@@ -156,8 +156,7 @@ theorem sumRun_iff {mem : Wasm.Mem} {addr : UInt32} {fuel : Nat} {obs : Observat
 
 /-- Only promoted suffixes cost space for a list of immediate heads. -/
 theorem sumMetered {mem : Wasm.Mem} {addr : UInt32}
-    (read : readList? mem addr = some xs)
-    (fits : 40 * promotions xs < UInt32.size) :
+    (read : readList? mem addr = some xs) :
     MeasuredReturn capturedListSum ``sourceListSum #[sourceInput addr] (sourceRuntime mem addr xs.length)
       (Algorithm.sum.final (sourceRuntime mem addr xs.length) xs) (tagged xs.sum) (11 * xs.length + 5) (40 * promotions xs) := by
   have represented := readList?_iff.mp read
@@ -165,7 +164,7 @@ theorem sumMetered {mem : Wasm.Mem} {addr : UInt32}
   rw [promotedBytes represented] at proof
   intro fuel obs cost
   refine counted (args := #[sourceInput addr]) capturedListSum_unifiedProgram sumDecl.findDecl sumDecl.body
-    (by decide) rfl ?_ proof fits
+    (by decide) rfl ?_ proof
   intro add found
   obtain rfl := Option.some.inj (found.symm.trans sumAddDecl.findDecl)
   exact ⟨by cbv, by cbv⟩
@@ -191,7 +190,7 @@ theorem Algorithm.sourceResult (a : Algorithm) {mem : Wasm.Mem} {addr : UInt32}
     have proof := lengthTrace represented.encoded represented.length_fits
     refine ⟨fun {_ _} => proof.run_iff recursiveLengthDecl.findDecl recursiveLengthDecl.body
       (by decide) rfl, counted capturedRecursiveLength_unifiedProgram recursiveLengthDecl.findDecl
-      recursiveLengthDecl.body (by decide) rfl ?_ proof (by decide)⟩
+      recursiveLengthDecl.body (by decide) rfl ?_ proof⟩
     intro add found
     obtain rfl := Option.some.inj (found.symm.trans lengthAddDecl.findDecl)
     exact ⟨by cbv, by cbv⟩
@@ -199,7 +198,7 @@ theorem Algorithm.sourceResult (a : Algorithm) {mem : Wasm.Mem} {addr : UInt32}
     have free := (promotedBytes represented).symm.trans ((sumBytes_zero_iff _).mpr (bound rfl))
     refine ⟨fun {_ _} => sumRun_iff read, ?_⟩
     intro fuel obs cost
-    have measured := @sumMetered xs mem addr read (by rw [free]; decide) fuel obs cost
+    have measured := @sumMetered xs mem addr read fuel obs cost
     rw [free] at measured
     exact measured
 
