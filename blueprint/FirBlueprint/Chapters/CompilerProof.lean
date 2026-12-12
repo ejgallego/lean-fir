@@ -1199,17 +1199,35 @@ allocation. The production response relation supplies the new heap witness.
 Executing the external call then appends the event to each trace.
 :::
 
-The compiled proof of this step inherits one native bitvector assumption
-from FIR's existing 32-bit memory-word reassembly lemma, `assembleByte32`.
-The same assumption reaches the export-preservation theorem through this
-step. The regression checks the exact compiled inventory for both endpoints.
+The 32-bit memory round trip uses arithmetic reassembly of four
+bytes. On the current toolchain, `#print axioms` reports only
+`propext`, `Classical.choice` and `Quot.sound` for
+`LinearMemory.readUInt32_of_writeUInt32_eq_ok`, this import step
+and {bpref "nat-add-compiler-preservation"}[compiler preservation for addition].
 
-:::theorem "binary-natural-provider" (parent := "execution") (owner := "w6") (uses := "natural-import-handler-at, nat-add-input-domain, concrete-runtime-relation") (lean := "FirBlueprint.Targets.decodeNaturalLane_refines, FirBlueprint.Targets.binaryNaturalProvider_handlerAt") (autoDeps := false)
+:::definition "natural-operand-decoder" (parent := "contracts") (uses := "abi-kinds-and-carriers, concrete-runtime-relation") (lean := "FirBlueprint.Targets.decodeNaturalOperand, FirBlueprint.Targets.decodeNaturalLane") (autoDeps := false)
+The provider decodes a word as an immediate, a persistent promoted
+tag or a heap natural. For a heap reference it checks the live
+header before reading the payload.
+:::
+
+:::theorem "natural-operand-decoding" (parent := "execution") (uses := "natural-operand-decoder, nat-add-input-domain, concrete-runtime-relation") (lean := "FirBlueprint.Targets.decodeNaturalOperand_tagged, FirBlueprint.Targets.decodeNaturalOperand_natural, FirBlueprint.Targets.decodeNaturalLane_refines") (autoDeps := false)
+The checked decoder recovers each represented natural. For a
+tagged value it returns the payload. For a canonical natural
+allocation it recovers the mathematical value from the limbs.
+:::
+
+:::theorem "binary-natural-provider" (parent := "execution") (owner := "w6") (uses := "natural-import-handler-at, nat-add-input-domain, concrete-runtime-relation") (lean := "FirBlueprint.Targets.binaryNaturalProvider_handlerAt") (autoDeps := false)
 Let $`f : \mathbb N \to \mathbb N \to \mathbb N` be a binary operation. Suppose two related words
 represent naturals $`a` and $`b` in the current heaps. A provider configured
 with the request's name and the two-argument object ABI reads those words and
 satisfies the local handler law for $`f(a,b)`. Its decoder accepts immediate
 words, promoted tags and multi-limb natural objects.
+:::
+
+:::proof "binary-natural-provider" (uses := "natural-operand-decoding")
+Decode both operands before applying the binary operation and
+allocating its result under the handler law.
 :::
 
 :::theorem "nat-runtime-implementation" (parent := "execution") (owner := "w6") (uses := "natural-import-handler-at, nat-add-contract, concrete-runtime-relation") (lean := "FirBlueprint.Targets.natAddProvider_handlerAt, FirBlueprint.Targets.natAddProvider_handlerAt_of_call") (autoDeps := false)

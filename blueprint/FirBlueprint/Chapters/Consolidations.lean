@@ -8,7 +8,7 @@ import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
 import FirBlueprint.Targets.CapturedMeasured
 import FirBlueprint.Targets.UnifiedCapacity
-import FirBlueprint.Targets.UnifiedShowcase
+import FirBlueprint.Targets.UnifiedProductTrace
 import FirBlueprint.Targets.UnifiedCachedOption
 import FirBlueprint.Targets.UnifiedMixedTrace
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
@@ -692,6 +692,62 @@ bits, with its store related to the released source runtime.
 At the upper endpoint the extra 80 bytes still fit. Larger inputs
 already exceed the address space for factorial alone. Instantiate
 the initial store and read the i64 singleton from the return relation.
+:::
+
+## Inspecting products after return
+
+:::definition "unified-product-layout" (parent := "contracts") (uses := "source-runtime-model, unified-factorial-cost, unified-showcase-released") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.productCell, FirBlueprint.Targets.UnifiedFragment.Examples.products, FirBlueprint.Targets.UnifiedFragment.Examples.factorialValue, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.dropped, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.spent") (autoDeps := false)
+The first source heap product is $`21!`. Store each later product
+at the next location, newest first in the heap list. Dropping a
+heap result marks the newest product dead. The caller also marks
+the Option and its word box dead.
+:::
+
+:::theorem "unified-product-heap" (parent := "execution") (uses := "unified-product-layout, unified-factorial-cost, unified-showcase-released") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialTagged_iff, FirBlueprint.Targets.UnifiedFragment.Examples.factorialHeap, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.heap_eq, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.live, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.counts, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.all_dead_iff, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.product_lookup") (autoDeps := false)
+If every predecessor fits a source tag, the recursive call allocates
+exactly $`n-20` product cells, using truncated subtraction. After
+the mixed caller returns, exactly $`n-21` cells are live. They hold
+$`21!` through $`(n-1)!`. All cells are dead precisely for inputs
+up to 21.
+:::
+:::proof "unified-product-heap" (uses := "unified-showcase-release")
+Check the tag limit at 20 and 21 and use monotonicity on either
+side. Induct over factorial, appending one new cell at the cursor
+for each large product. The two releases change only the last
+product, if allocated, and the original pair at locations 0 and 1.
+:::
+
+:::theorem "unified-product-event" (parent := "execution") (uses := "unified-product-layout, unified-factorial-cost") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialEvent") (autoDeps := false)
+For $`1 ≤ j ≤ n` and tagged predecessors, multiplication $`j`
+appears at offset $`2n+j` from the start of the factorial trace.
+It returns the specified representation of $`j!`.
+:::
+:::proof "unified-product-event" (uses := "unified-product-heap, unified-showcase-release")
+Each recursive level adds two events before the inner call and one
+after it. The comparison at zero accounts for the first offset
+after all subtractions.
+:::
+
+:::definition "unified-product-reader" (parent := "contracts") (uses := "natural-operand-decoder, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.productWord?, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.inspectProduct?, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.ProductTrace") (autoDeps := false)
+At offset $`2n+j`, check for a multiplication returning an i32
+lane and decode that lane against the final concrete memory.
+A missing event, a decoder error and a successful read are distinct.
+:::
+
+:::theorem "unified-product-trace" (parent := "execution") (uses := "unified-product-reader, unified-showcase-released, concrete-runtime-relation, concrete-export-termination") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.inspect, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.persistent, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.traceRange") (autoDeps := false)
+In every sufficiently fuelled run of the mixed export throughout
+its initial range, all $`n` multiplication results still decode to
+their factorials with one exception. If $`n ≥ 21`, reading the final
+product reports a dead object at the very address in its event.
+Products 13 through 20 have persistent headers with zero reference
+count whenever those products occur.
+:::
+:::proof "unified-product-trace" (uses := "unified-product-event, unified-product-heap, natural-operand-decoding, unified-showcase-range")
+Transfer the indexed event to the concrete trace. A source tag
+larger than the immediate range must be a persistent promotion.
+For a source location, look up its live or dead cell. Live cells
+supply the checked limbs. A dead cell fails the live header read
+before the decoder can read its payload.
 :::
 
 ## Fuel and allocation for the Lean captures
