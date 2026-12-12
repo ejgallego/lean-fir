@@ -2,7 +2,7 @@ import Verso
 import VersoManual
 import VersoBlueprint
 import FirBlueprint.Chapters.W6
-import FirBlueprint.Targets.MixedArithmeticAudit
+import FirBlueprint.Targets.UnpaidUniversal
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -685,10 +685,17 @@ raw interpreter. The unexecuted suffix still passes the instruction
 test, even when it is empty.
 :::
 
-:::theorem "numeric-denial" (parent := "execution") (uses := "numeric-stop, numeric-dispatch") (lean := "FirBlueprint.Targets.NumericFault.addition, FirBlueprint.Targets.NumericFault.deny, FirBlueprint.Targets.NumericFault.literal, FirBlueprint.Targets.NumericFault.external") (autoDeps := false)
-The installed numeric provider rejects a request whose charge
-exceeds the remaining address space. Both an unpaid literal and
-an unpaid external binding lead to a physical trap.
+:::definition "numeric-rejection" (parent := "contracts") (uses := "numeric-dispatch, numeric-error, concrete-runtime-relation") (lean := "FirBlueprint.Targets.NumericFault.Rejects") (autoDeps := false)
+When the source request succeeds, its concrete operands are
+related and the requested allocation cannot fit, require the
+installed table to return the predicted memory error. This
+additional condition belongs to the proof of failure.
+:::
+
+:::theorem "numeric-denial" (parent := "execution") (uses := "numeric-stop, numeric-rejection") (lean := "FirBlueprint.Targets.NumericFault.addition, FirBlueprint.Targets.NumericFault.rejects, FirBlueprint.Targets.NumericFault.literal, FirBlueprint.Targets.NumericFault.external") (autoDeps := false)
+The combined provider satisfies the rejection condition. For
+any table satisfying it, both an unpaid literal and an unpaid
+external binding lead to a physical trap.
 :::
 :::proof "numeric-denial" (uses := "numeric-trap-path, numeric-error-exact, signed-boundary, nat-rooted-refinement")
 Decode the actual lanes and identify the allocation attempted by
@@ -696,7 +703,7 @@ the handler. For an external call, run the argument instructions
 up to the import. For a literal, the import takes no arguments.
 :::
 
-:::theorem "numeric-first-trap" (parent := "execution") (uses := "numeric-stop, numeric-scan, lcnf-entry-condition") (lean := "FirBlueprint.Targets.NumericFault.reach, FirBlueprint.Targets.NumericFault.traps") (autoDeps := false)
+:::theorem "numeric-first-trap" (parent := "execution") (uses := "numeric-stop, numeric-scan, numeric-rejection, lcnf-entry-condition") (lean := "FirBlueprint.Targets.NumericFault.reach, FirBlueprint.Targets.NumericFault.traps") (autoDeps := false)
 If the predicted total does not fit, the scan finds a binding.
 Every positive nesting limit produces the same Wasm trap at
 the predicted cursor with the predicted trace length and error.
@@ -715,17 +722,18 @@ A reported binding determines the cursor, trace length and
 recorded error at the trap for every positive limit.
 :::
 
-:::theorem "numeric-exact" (parent := "execution") (uses := "numeric-boundary, numeric-dispatch, supported-export-package, lcnf-entry-condition") (lean := "FirBlueprint.Targets.NumericFault.boundary, FirBlueprint.Targets.NumericFault.fromValidation") (autoDeps := false)
+:::theorem "numeric-exact" (parent := "execution") (uses := "numeric-boundary, numeric-rejection, supported-export-package, lcnf-entry-condition") (lean := "FirBlueprint.Targets.NumericFault.boundary, FirBlueprint.Targets.NumericFault.fromValidation") (autoDeps := false)
 A named validation return with nonempty bound arguments gives
 the prediction, source fuel bound and exact Wasm boundary at a
-related entry with the combined provider installed. The initial
-recorded reserve may be zero.
+related entry for any table satisfying the rejection condition
+and the usual result laws. The recorded reserve may be zero.
 :::
 :::proof "numeric-exact" (uses := "numeric-recognition, numeric-preservation, numeric-scan-prices, numeric-first-trap, numeric-depth")
 Recover the source prediction. If the total fits, preservation
 at one sufficiently large limit determines all positive runs.
 Otherwise the first unpaid request rules out every success.
-The failure argument uses the actual provider implementation.
+The paid prefix preserves the table, so its rejection condition
+still applies at the failing call.
 :::
 
 ## Five imports in one generated export
@@ -881,11 +889,123 @@ nesting limits. With 120 bytes free, a sum of `2147483647` fills
 the heap exactly. Increasing the sum by one makes `Int.sub` trap
 after three successful calls with requested end `4294967336`.
 :::
-:::proof "mixed-pressure-exact" (uses := "mixed-pressure-entry, mixed-pressure-scan, mixed-agreement, numeric-laws, numeric-exact")
+:::proof "mixed-pressure-exact" (uses := "mixed-pressure-entry, mixed-pressure-scan, mixed-agreement, numeric-laws, numeric-denial, numeric-exact")
 Apply the exact boundary using the combined provider. Decode the
 result and trace on success. On failure, identify the binding
 by its position in the fixed sequence of imports and read the
 address error from the host. Both edge cases reduce directly.
+:::
+
+## What must a handler do on exhaustion?
+%%%
+tag := "unpaid-requests"
+htmlSplit := .never
+%%%
+
+The entry condition supplies three laws about successful results.
+For a natural or integer they assume a successful allocation.
+Which additional behavior can a caller observe when the allocation
+would fail? Consider again the five separate exports with one
+import each.
+
+:::definition "unpaid-host" (parent := "contracts") (uses := "tagged-program, tagged-readback") (lean := "FirBlueprint.Targets.Unpaid.apply, FirBlueprint.Targets.Unpaid.host, FirBlueprint.Targets.Unpaid.resume, FirBlueprint.Targets.Unpaid.fault?") (autoDeps := false)
+Translate a provider response to a single lane or a host failure.
+Read the memory error, if any, from the trapped store.
+:::
+
+:::theorem "unpaid-inversion" (parent := "execution") (uses := "unpaid-host, supported-export-package") (lean := "FirBlueprint.Targets.Unpaid.invoke, FirBlueprint.Targets.Unpaid.raw, FirBlueprint.Targets.Unpaid.error_iff") (autoDeps := false)
+For any table and any physical argument words, the generated
+export traps with a given memory error exactly when the table
+returns that error on the actual request. This holds at every
+positive nesting limit and with any caller stack suffix.
+:::
+:::proof "unpaid-inversion" (uses := "tagged-compiler, tagged-kernel")
+Reduce the local reads and import call. A well-typed return
+continues with the local write and return. A lane mismatch is
+distinguishable from a memory error. Invert the remaining cases
+of the host failure translation.
+:::
+
+:::definition "unpaid-spec" (parent := "contracts") (uses := "numeric-dispatch, tagged-boundary") (lean := "FirBlueprint.Targets.Unpaid.Laws, FirBlueprint.Targets.Unpaid.Exact") (autoDeps := false)
+Keep the three result laws. Require all positive runs to have
+the refined return, trace and cursor when the request fits, and
+the specified address trap otherwise.
+:::
+
+:::theorem "unpaid-criterion" (parent := "execution") (uses := "unpaid-spec, numeric-rejection, concrete-runtime-relation") (lean := "FirBlueprint.Targets.Unpaid.request, FirBlueprint.Targets.Unpaid.denied, FirBlueprint.Targets.Unpaid.paid, FirBlueprint.Targets.Unpaid.exact_iff") (autoDeps := false)
+For represented inputs and a valid frontier, this behavior is
+equivalent to one conditional equation. If the result would not
+fit, the table must return address exhaustion with the requested
+end address on this request. No condition on unrelated failures
+is necessary. The combined provider satisfies the equation.
+:::
+:::proof "unpaid-criterion" (uses := "unpaid-inversion, numeric-denial, numeric-laws, tagged-boundary")
+Use the result laws to determine affordable responses. For
+unaffordable responses, necessity follows by reading a single
+trap at depth one. The equation then forces the complete trap
+at every positive depth.
+:::
+
+:::definition "unpaid-replacement" (parent := "contracts") (uses := "unpaid-spec, numeric-dispatch") (lean := "FirBlueprint.Targets.Unpaid.replaceError") (autoDeps := false)
+A test table replaces an address exhaustion error with a chosen
+word and leaves the heap unchanged. It forwards every other
+response. This table is confined to the proof.
+:::
+
+:::theorem "unpaid-arbitrary" (parent := "execution") (uses := "unpaid-replacement, numeric-rejection") (lean := "FirBlueprint.Targets.Unpaid.unchanged, FirBlueprint.Targets.Unpaid.dispatch, FirBlueprint.Targets.Unpaid.arbitrary, FirBlueprint.Targets.Unpaid.notRejects") (autoDeps := false)
+The test table satisfies all three result laws. At an unpaid
+call it violates the rejection condition and the generated
+export successfully returns the chosen word.
+:::
+:::proof "unpaid-arbitrary" (uses := "unpaid-inversion, tagged-boundary, numeric-laws, unpaid-criterion")
+Each result law fixes a successful response, so the replacement
+never affects a case covered by a law. For an unpaid call,
+reduce the combined provider to the corresponding allocator
+and evaluate the replacement branch.
+:::
+
+:::definition "unpaid-difference" (parent := "contracts") (uses := "unpaid-replacement, mixed-shifted, lcnf-entry-condition, return-post") (lean := "FirBlueprint.Targets.Unpaid.Difference") (autoDeps := false)
+Compare two entries for the same source run, arguments, initial
+runtime and zero reserve. The combined provider traps. The test
+table returns a chosen immediate, also visible in the trace,
+which disagrees with the source and violates return refinement.
+:::
+
+:::theorem "unpaid-separation" (parent := "execution") (uses := "unpaid-difference, supported-export-package") (lean := "FirBlueprint.Targets.Unpaid.widen, FirBlueprint.Targets.Unpaid.readWord, FirBlueprint.Targets.Unpaid.wrong, FirBlueprint.Targets.Unpaid.difference, FirBlueprint.Targets.Unpaid.difference_iff, FirBlueprint.Targets.Unpaid.attainable, FirBlueprint.Targets.Unpaid.separation") (autoDeps := false)
+For immediate inputs, this difference occurs exactly when the
+request cannot fit. Every chosen immediate gives a wrong result.
+At a valid cursor there is such an input pair exactly when fewer
+than 40 bytes remain and the operation is not `Int.ofNat`.
+:::
+:::proof "unpaid-separation" (uses := "unpaid-arbitrary, unpaid-inversion, mixed-pressure-entry, tagged-generated, tagged-readback, numeric-denial")
+Build both entries with the same generated frame. An unpaid
+answer lies outside the immediate range. Decode the chosen word
+in the result and in the new event. For the converse, a paid
+allocation precludes the first table's trap. The witnesses use
+`2147483647 + 1` for both additions, `−1` for negation and
+`0 − 1` for subtraction. Converting an immediate natural is free.
+:::
+
+:::definition "unpaid-universal" (parent := "contracts") (uses := "unpaid-spec, tagged-readback, return-post") (lean := "FirBlueprint.Targets.Unpaid.install, FirBlueprint.Targets.Unpaid.Safe, FirBlueprint.Targets.Unpaid.Total") (autoDeps := false)
+Vary just the installed table over implementations of the result
+laws. Partial correctness requires refinement on every success.
+Total correctness also requires success and the full trace and
+cursor postcondition at every positive nesting limit, with an
+arbitrary caller stack suffix.
+:::
+
+:::theorem "unpaid-robust" (parent := "execution") (uses := "unpaid-universal, lcnf-entry-condition, concrete-runtime-relation") (lean := "FirBlueprint.Targets.Unpaid.entry_iff, FirBlueprint.Targets.Unpaid.total_safe, FirBlueprint.Targets.Unpaid.robust") (autoDeps := false)
+For any related store and represented 32-bit payload pair, both
+properties are equivalent to having space for the actual result.
+At an existing entry, the three result laws characterize precisely
+which table replacements preserve the entry condition.
+:::
+:::proof "unpaid-robust" (uses := "unpaid-criterion, unpaid-arbitrary, unpaid-separation")
+With space, apply the paid branch uniformly. Without space,
+replace the error by the immediate zero. The export then returns
+a wrong value, contradicting even partial correctness.
+For entry transport, preserve each empty or populated cache slot,
+all reuse facts, the closure tables and the recorded budget.
 :::
 
 # What remains at the compiler boundary

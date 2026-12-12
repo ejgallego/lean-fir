@@ -486,6 +486,16 @@ With less space, the {bpref "mixed-pressure-exact"}[trap reader]
 recovers the failing binder from the number of completed calls
 and its charge from the reported end address.
 
+The {bpref "numeric-rejection"}[failure premise] matters for
+this converse. The {bpref "unpaid-criterion"}[one-import theorem]
+isolates the exact equation on the failing request.
+A {bpref "unpaid-separation"}[checked pair of tables] obeys the
+same three result laws, yet on exhaustion one traps and the
+other can return any chosen immediate with a matching trace.
+For all tables satisfying the result laws, even the weaker
+requirement that successful returns are correct has an
+{bpref "unpaid-robust"}[exact space criterion].
+
 ## Shared semantic decision: Int responses
 
 The {bpref "signed-realization"}[four validation operations] now
