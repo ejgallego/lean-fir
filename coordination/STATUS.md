@@ -8,21 +8,27 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Review and recursive target audit integrated at `692e1f40a`. Establish named-run preservation and discharge source safety for representative programs. No production contract changes. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Named-run replay, guarded recovery and mixed numeric execution checked through `b1fd70d21`. Next decision is how to state the general entry and resource premises. No production contracts changed. |
 
 ## Proof boundaries
 
 - [General return](../integration/talos/FirTalos/ConcreteRootedTerminal.lean)
-  consumes current-step admission. The external specification and admission
-  construction in [the draft](../blueprint/FirBlueprint/Targets/Admission.lean)
-  remain under statement review.
-- [Unified preservation](../blueprint/FirBlueprint/Targets/UnifiedRunPreservation.lean)
-  covers successful, saturated, positive-arity named calls to an admitted
-  entry. [Recovery](../blueprint/FirBlueprint/Targets/UnifiedRecovery.lean)
-  derives the charged path under [local source safety](../blueprint/FirBlueprint/Targets/UnifiedRunSafety.lean).
-  Establishing that safety for a family of inputs is a separate obligation.
-  [Replay](../blueprint/FirBlueprint/Targets/UnifiedNamedExecution.lean) also
-  connects an existing charged path to both executable machines.
+  consumes current-step admission. Keep [the draft](../blueprint/FirBlueprint/Targets/Admission.lean)
+  for comparison. [Unbox admission](../blueprint/FirBlueprint/Targets/UnboxRoot.lean)
+  and [export return](../blueprint/FirBlueprint/Targets/UnboxRefutation.lean)
+  have checked counterexamples. A replacement needs the actual operand
+  kind and a budget for this invocation. The [uniform resource premise](../blueprint/FirBlueprint/Targets/NatFragmentVacuity.lean)
+  is incompatible with a concrete validation entry throughout the canonical Nat fragment.
+- [Named replay](../blueprint/FirBlueprint/Targets/UnifiedNamedExecution.lean)
+  connects charged paths to both machines. [Guarded recovery](../blueprint/FirBlueprint/Targets/UnifiedGuardedPreservation.lean)
+  recovers the path on successful source runs under local unbox, increment,
+  push and array-read guards. [Captured programs](../blueprint/FirBlueprint/Targets/CapturedRawReturns.lean)
+  discharge the guards statically for affine arithmetic, list length and sum.
+- [Mixed numeric exports](../blueprint/FirBlueprint/Targets/NumericFaultExport.lean)
+  have an exact success and trap boundary. Result laws suffice for paid
+  requests. [Table replacement](../blueprint/FirBlueprint/Targets/UnpaidUniversal.lean)
+  shows why an exact failure claim needs a separate handler condition
+  on unpaid requests. The combined provider proves that condition.
 - [Resident linking and decoded execution](../blueprint/FirBlueprint/Chapters/Consolidations.lean)
   cover immediate arithmetic, active data segments, heap objects, bignums,
   recursive lists and bounded Arrays. Cycle 6–7 also identified closure
