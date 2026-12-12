@@ -32,7 +32,7 @@ From the repository root with the documented Lake cache exports, run
 ```sh
 make talos-setup
 cd blueprint
-lake build FirBlueprint.Targets.UnboxBoundary
+lake build FirBlueprint.Targets.UnboxRoot
 ```
 
 ## Expected semantics
@@ -53,6 +53,10 @@ In `blueprint/FirBlueprint/Targets/UnboxBoundary.lean`,
 `unboxSupported_empty` derives a contradiction from any instance.
 `UnboxFrame.excludedStep` in `UnboxAdmission.lean` excludes every
 constructor of `ConcreteStructuredCodeStepAdmission` for an unbox.
+`UnboxFrame.Entry.counterexample` in `UnboxRoot.lean` proves that this
+exclusion refutes `admission_of_validation` for any choice of external
+specification. The generated UInt32 reader validates with tagged seven
+as input, satisfies finite-runtime safety and takes the unbox step.
 
 ## Semantic impact
 

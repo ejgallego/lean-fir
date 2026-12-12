@@ -3,7 +3,9 @@ import FirTalos.ConcreteRootedTerminal
 /-!
 Blueprint-owned draft targets. Production modules must never import this module.
 The two explicit holes are associated with nodes in Chapters/W6.lean. They are
-specification/proof work, not accepted FIR results or immutable contribution tasks.
+retained for comparison. UnboxRoot and UnboxRefutation independently refute
+both theorem statements for every choice of externalSpec. Do not use these
+declarations as evidence or assign their proofs as contribution tasks.
 -/
 set_option autoImplicit false
 
@@ -23,8 +25,8 @@ noncomputable def externalSpec : ExternalSpec := by
 /-- Draft admission-construction target. The supported-function and recursively
 validated current-outcome guards live in the conclusion's `code` field.
 Finite runtime safety and primitive external semantics remain execution contracts.
-The present backend relation may need revision to cover heap misses and schema
-provenance; elaboration does not establish that this draft statement is provable. -/
+Refuted by UnifiedFragment.UnboxFrame.Entry.counterexample on a validated
+UInt32 reader with a well-typed argument. -/
 theorem admission_of_validation
     {program : Fir.LeanIR.ImpureProgram} {sourceModule : Fir.Wasm.Module}
     {targetModule : FirTalos.AdaptedModule} {hosts : ResolvedHosts} {externals : ExternalImpl}
@@ -65,7 +67,8 @@ include externalContract finiteRuntimeSafety addressSpaceSafety contextCaches pa
 
 /-- Checked assembly of the draft successful-return target. The admission premise
 is supplied by the visible open theorem above. All other production endpoint
-parameters and its exact observation/result ABI are preserved. -/
+parameters and its exact observation/result ABI are preserved.
+Refuted independently by UnifiedFragment.UnboxFrame.Entry.refutation. -/
 theorem return_of_validation
     (evaluation : ExecEvaluates externals
       (sourceCodeState context sourceRuntime sourceEnv code) observation)
