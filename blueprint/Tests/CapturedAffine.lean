@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.CapturedAffineInvoke
+import FirBlueprint.Targets.CapturedAffinePressure
 
 /-! Exercise the real readback, allocator, generated function and result decoder.
 Run with `lake env lean Tests/CapturedAffine.lean` from the built Blueprint.
@@ -33,3 +33,14 @@ run_cmd do
       | throwError "expected a real zero-gas invocation for {a}, {b}"
     unless (evaluateNat? program 0 a b).isNone do
       throwError "multi-limb affine export returned at depth zero"
+
+run_cmd do
+  let program ← liftCoreM <| Fir.Compiler.Lcnf.Reify.readDefinition ``capturedAffineNat
+  let mixed : List Batch.Args := [(0, 0), (2147483647, 1), (2^64, 3),
+    (2^128 - 1, 2^128), (2^32 - 1, 2^32 - 1), (7, 9), (0, 2^255)]
+  for pairs in [[], [Batch.filler], [Batch.crossing], mixed, mixed.reverse, mixed ++ mixed] do
+    for gas in [0, 1, 2] do
+      let prediction := Batch.predict gas Fir.Wasm.Concrete.heapBase 0 pairs
+      let actual := Batch.evaluate? program gas pairs
+      unless actual == some prediction do
+        throwError "affine sequence at {gas} gave {repr actual}, expected {repr prediction}"
