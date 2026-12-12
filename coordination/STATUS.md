@@ -8,21 +8,21 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Local main `96198ec06` includes mixed retained reads and scalar chain termination. Arbitrary reboxing and compiled count traps through `0412967bc`. Next distinguish allocation exhaustion from count overflow. No production contracts changed. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Local main `bb3d669be` includes arbitrary scalar rounds and count traps. Candidate through `db7cc3427` classifies whole immediate one-push exports and scalar batches at the exact address limit. No production contracts changed. |
 
-## Active proof work
+## Proof checkpoints
 
-Each worker has a single lease under `blueprint/FirBlueprint/Targets/`
+The four-hour campaign used one lease per worker under `blueprint/FirBlueprint/Targets/`
 in `.worktrees/swarm-<lane>` on `swarm/<lane>` unless noted below. Astra owns integration,
-the captured runners, `UnifiedScalarFlow*.lean` and `UnifiedGet*.lean` in `.worktrees/swarm-sum`
+the captured runners, `UnifiedScalarFlow*.lean`, `UnifiedArrayBoundary.lean` and `UnifiedGet*.lean` in `.worktrees/swarm-sum`
 on `swarm/sum`, and the chapter associations in the integration worktree.
 
 | Lane | Lease | Goal |
 |---|---|---|
 | entry | `UnifiedNaturalEntry.lean`, `CapturedList{Encoding,Reads,Addition}.lean`, `CapturedAffineMachine*.lean`, `CapturedAffineSuccess*.lean`, `CapturedAffineIterate*.lean` | Iteration budget equivalence through `f53932abf` on `swarm/entry-success`. |
-| operands | `UnifiedKnownBox*.lean`, `UnifiedArrayMany*.lean` | Capacity-bounded push chains through `f353fcdc3`. Generalize two-push compiler admission. |
-| resources | `UnifiedIncrement*.lean` | Arbitrary prefix in the Wasm import harness through `f183221b7`. Connect the production layout. |
-| challenge | `UnifiedCapacityRejection*.lean` | Compiled zero and oversized immediate capacity traps through `2a435c2df`. Classify the full range. |
+| operands | `UnifiedKnownBox*.lean`, `UnifiedArrayMany*.lean` | Source and body checks through `867393174`. Whole-program admission and compiled execution for arbitrary push counts remain open. |
+| resources | `UnifiedIncrement*.lean` | Resolved production prefix and exact trap heap through `d849807ba`, starting with the related boxed operand. |
+| challenge | `UnifiedCapacityRejection*.lean` | Positive import sequence through `2cb195717`. Root proved the full immediate capacity criterion in `69c6df8f0`. Promoted capacities remain open. |
 
 ## Proof boundaries
 
