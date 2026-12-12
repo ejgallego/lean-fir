@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.UnifiedScalarFlowLimits
+import FirBlueprint.Targets.UnifiedScalarFlowRetention
 
 /-! Compare the source interpreter and the actual generated scalar exports
 at both sides of the physical immediate limit and on the saturated box. -/
@@ -62,9 +62,13 @@ run_cmd do
       let measure := measuredProgram fuel p Family.entry #[x.semanticValue] {}
       let bounded := rounds.all fun ns => 1 + ns.sum < UInt32.size
       if x.kind == .uint64 && !bounded then
-        let .Trap last _ := execution
+        let .Trap last msg := execution
           | throwError "expected a real reference count trap on {rounds}"
-        unless last.host.failure?.isSome && measure.isNone do
+        let attempted := if rounds == [[UInt32.size + 3]] then UInt32.size + 4 else UInt32.size
+        let cells := if rounds.head? == some [] then 2 else 1
+        unless last.host.failure? == some (IncrementOverflowTrace.overflowTrap attempted) &&
+            msg == IncrementOverflowTrace.failureMessage attempted && measure.isNone &&
+            last.host.runtime.heap.heapCursor == heapBase + cells * 40 do
           throwError "missing failure at the count limit"
       else
         let .Success vs last := execution
@@ -75,3 +79,22 @@ run_cmd do
         unless vs == args && charge == cost && last.host.failure?.isNone &&
             last.host.runtime.heap.heapCursor == heapBase + cost do
           throwError "incorrect result or allocation charge on {repr x} with rounds {rounds}"
+
+run_cmd do
+  for a in ([0, 2^64 - 1] : List UInt64) do
+    for paid in ([[], [UInt32.size - 2], [4, 0, 17, 1]] : List (List Nat)) do
+      for extra in [0, 2^40] do
+        let n := UInt32.size - 1 - paid.sum + extra
+        let ns := paid ++ [n, 12345]
+        let .ok c := checkUnifiedCompilation (IncrementSequence.program ns)
+          | throwError "could not compile boxed result"
+        let some idx := c.target.wasmModule.findExport IncrementSequence.entry.toString
+          | throwError "missing boxed result export"
+        let st := initialStore c.symbolic c.target.wasmModule unifiedProvider
+        let .Trap last msg := Wasm.run 1 c.target.wasmModule idx st [.i64 a] c.hosts.env
+          | throwError "missing first overflow on {ns}"
+        let attempted := UInt32.size + extra
+        unless last.host.failure? == some (IncrementOverflowTrace.overflowTrap attempted) &&
+            msg == IncrementOverflowTrace.failureMessage attempted &&
+            last.host.runtime.heap.heapCursor == heapBase + 40 do
+          throwError "wrong boxed result failure on {ns}"
