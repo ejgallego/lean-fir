@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.CapturedListAddition
+import FirBlueprint.Targets.CapturedNaturalHost
 import FirBlueprint.Targets.CapturedSumMachine
 import FirBlueprint.Targets.CapturedSumState
 
@@ -22,34 +22,7 @@ variable {m : Wasm.Module} {env : Wasm.HostEnv Host} {rt : RuntimeState}
   {w : RefinementWitness} {st : Wasm.Store Host} {input : Value} {word : Word32}
   {xs : List Nat} {n : Nat}
 
-theorem adds :
-  ∀ {rt w st a b x y u v}, Ready rt w st →
-    NatArgument rt x a → NatArgument rt y b →
-    ValueRel w .tobject (.word32 u) x → ValueRel w .tobject (.word32 v) y →
-    let call := (externalFn natAddExternalOperation .tobject).invoke st
-      [physicalOfLane (.word32 u), physicalOfLane (.word32 v)]
-    (∃ next last ans, call = .Return [physicalOfLane (.word32 ans)] last ∧
-      w.Extends next ∧ Ready (NatFragment.additionRuntime rt x y (a + b)) next last ∧
-      ValueRel next .tobject (.word32 ans) (literal rt (.nat (a + b))).2 ∧
-      last.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor +
-        naturalAllocationBytes (a + b)) ∨
-    (∃ last msg, call = .Trap last msg ∧
-      last.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor ∧
-      let requested := st.host.runtime.heap.heapCursor + naturalAllocationBytes (a + b)
-      wordModulus < requested ∧
-      last.host.failure? = some (.runtime (.target (.memory (.addressSpaceExhausted requested))))) := by
-  intro rt w st a b x y u v ready left right ru rv
-  rcases additionHostDichotomy ready.related ready.installed ru rv left right ready.budget with
-    ⟨unpaid, trapEq⟩ | ⟨last, ans, next, call, cursor, bound, related, grows, val, clean, installed, desc⟩
-  · have short : wordModulus < st.host.runtime.heap.heapCursor + naturalAllocationBytes (a + b) :=
-      Nat.lt_of_not_ge (fun h => unpaid ⟨ready.budget.cursorPositive, h⟩)
-    exact .inr ⟨_, _, trapEq, rfl, short, rfl⟩
-  · have budget : last.host.runtime.heap.AddressSpaceBudget 0 := by
-      have := ready.budget.cursorPositive
-      exact ⟨by omega, bound⟩
-    exact .inl ⟨next, last, ans, call, grows,
-      ⟨related, clean, installed, desc.trans (ready.descriptors.trans grows.closureDescriptors.symm),
-       budget⟩, val, cursor⟩
+open FirBlueprint.Targets.CapturedRealAlgorithms.NaturalHost
 
 def Outcome (m : Wasm.Module) (env : Wasm.HostEnv Host) (rt : RuntimeState)
     (w : RefinementWitness) (st : Wasm.Store Host) (word : Word32) (xs : List Nat) : Prop :=
@@ -73,7 +46,7 @@ theorem outcome (layout : Layout true m env) (imports : SumImports m env)
     have read := getTag_read state.related state.clean operand
       (show getTag rt (.object (.tagged 0)) = .ok 0 by rfl)
     exact .inl ⟨rt, w, st, natWord 0 (by decide), .object (.tagged 0),
-      nil layout imports read (zero state), .refl _, state, RuntimeExtension.refl _,
+      nil layout imports read (immediate state 0 (by decide)), .refl _, state, RuntimeExtension.refl _,
       TemporaryNat.tagged 0, immediateRelated w (by decide), rfl⟩
   | cons n xs ih =>
     have tag : getTag rt input = .ok 1 := by cases list with | cons h => exact h

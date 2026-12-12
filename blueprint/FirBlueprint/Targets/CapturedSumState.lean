@@ -1,5 +1,4 @@
 import FirBlueprint.Targets.CapturedListCost
-import FirBlueprint.Targets.CapturedListReads
 
 /-! The recursive sum releases intermediate results. Both tagged and
 allocated source naturals are supported. Releasing a value preserves the
@@ -10,42 +9,6 @@ open FirTalos.Concrete FirTalos.Correctness
 open FirBlueprint.Targets.CapturedCorePrograms FirBlueprint.Targets.UnifiedFragment
 
 namespace FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine
-
-open private natValue natWord immediateRelated from FirBlueprint.Targets.CoreFragmentPreservation
-open private clearFailure_eq from FirBlueprint.Targets.CoreFragmentUniversal
-
-variable {before rt : RuntimeState} {w next : RefinementWitness} {st : Wasm.Store Host}
-  {word : Word32} {n : Nat}
-
-/-- The suffix sum can alter the trace and install new physical words.
-An existing natural head can still be decoded when recursion returns. -/
-structure Ready (rt : RuntimeState) (w : RefinementWitness) (st : Wasm.Store Host) : Prop where
-  related : ConcreteRuntimeRel st.host.runtime w rt
-  clean : st.host.failure? = none
-  installed : st.host.externals = unifiedProvider
-  descriptors : st.host.closureDescriptors = w.closureDescriptors
-  budget : st.host.runtime.heap.AddressSpaceBudget 0
-
-theorem zero (state : Ready rt w st) :
-    (naturalLiteralFn 0).invoke st [] =
-      .Return [physicalOfLane (.word32 (natWord 0 (by decide)))] st := by
-  let z := natWord 0 (by decide)
-  have same := clearFailure_eq state.clean
-  have allocated : allocateNatural st.host.runtime.heap 0 = .ok (st.host.runtime.heap, z) := by
-    rfl
-  simp only [naturalLiteralFn, naturalLiteralStep, same, allocated, replaceHeap]
-  rfl
-
-theorem release {v rt'} (state : Ready rt w st) (obj : ValueRel w .tobject (.word32 word) v)
-    (dec : decValue rt v 1 true = .ok rt') :
-    ∃ after, (decrementFn 1 true none).invoke st [physicalOfLane (.word32 word)] =
-      .Return [] after ∧ Ready rt' w after ∧
-        after.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor := by
-  obtain ⟨heap, invoked, related, cursor, _⟩ :=
-    decrementStep_of_refines_with_capacity (objectFields? := none) state.related obj
-      state.descriptors dec
-  refine ⟨_, invoked, ⟨related, rfl, state.installed, state.descriptors, ?_⟩, cursor⟩
-  exact ⟨cursor ▸ state.budget.cursorPositive, cursor ▸ state.budget.endWithinAddressSpace⟩
 
 def exhausted (cursor : Nat) : HostFailure :=
   .runtime (.target (.memory (.addressSpaceExhausted (cursor + 40))))

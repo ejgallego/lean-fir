@@ -13,7 +13,7 @@ open private Compiles from FirBlueprint.Targets.UnifiedArrayExtension
 
 namespace FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry
 
-open SumMachine
+open SumMachine NaturalHost
 
 theorem sumTrap {xs : List Nat}
     (room : heapBase + bytes xs ≤ wordModulus)
