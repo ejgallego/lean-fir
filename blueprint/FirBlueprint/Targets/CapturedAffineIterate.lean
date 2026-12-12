@@ -51,6 +51,63 @@ theorem iterateValue_recurrence (b a n : Nat) :
   rw [iterateValue_shift]
   exact iterateValue_step b n a
 
+theorem iterateValue_closedForm (b a : Nat) : ∀ n : Nat,
+    iterateValue b a n = 2 ^ n * a + (2 ^ n - 1) * (b + 1) := by
+  intro n
+  induction n with
+  | zero => simp [iterateValue]
+  | succ n ih =>
+    rw [iterateValue_recurrence, ih]
+    have powStep : 2 ^ (n + 1) = 2 ^ n * 2 := by rw [Nat.pow_succ]
+    have powMinus : 2 ^ (n + 1) - 1 = 2 * (2 ^ n - 1) + 1 := by
+      rw [powStep]
+      have positive : 1 ≤ 2 ^ n := by
+        have nonzero : 0 < 2 ^ n := Nat.pow_pos (by decide)
+        omega
+      have minusAdd : 2 ^ n - 1 + 1 = 2 ^ n := Nat.sub_add_cancel positive
+      omega
+    rw [powMinus, powStep]
+    simp only [affineStepValue]
+    ring
+
+theorem iterateCost_recurrence (b a : Nat) : ∀ n : Nat,
+    iterateCost b a (n + 1) =
+      iterateCost b a n + affineBytes (iterateValue b a n) b := by
+  intro n
+  induction n generalizing a with
+  | zero => simp [iterateCost, iterateValue]
+  | succ n ih =>
+    have step := ih (affineStepValue a b)
+    calc
+      iterateCost b a (n + 1 + 1) =
+          affineBytes a b + iterateCost b (affineStepValue a b) (n + 1) := rfl
+      _ = affineBytes a b +
+          (iterateCost b (affineStepValue a b) n +
+            affineBytes (iterateValue b (affineStepValue a b) n) b) := by rw [step]
+      _ = iterateCost b a (n + 1) + affineBytes (iterateValue b a (n + 1)) b := by
+        simp only [iterateCost, iterateValue_shift, Nat.add_assoc]
+
+/-- If the complete request is too large, some finite prefix fits and the
+next invocation is the first one whose full addition plan does not. -/
+theorem firstUnfitIteration (b a cursor count : Nat)
+    (valid : cursor ≤ wordModulus)
+    (short : wordModulus < cursor + iterateCost b a count) :
+    ∃ k, k < count ∧ cursor + iterateCost b a k ≤ wordModulus ∧
+      wordModulus < cursor + iterateCost b a k +
+        affineBytes (iterateValue b a k) b := by
+  induction count with
+  | zero => simp [iterateCost] at short; omega
+  | succ count ih =>
+    by_cases fits : cursor + iterateCost b a count ≤ wordModulus
+    · refine ⟨count, by omega, fits, ?_⟩
+      have short' := short
+      rw [iterateCost_recurrence b a count] at short'
+      simpa only [← Nat.add_assoc] using short'
+    · have previousShort : wordModulus < cursor + iterateCost b a count :=
+        Nat.lt_of_not_ge fits
+      obtain ⟨k, bound, paid, failed⟩ := ih previousShort
+      exact ⟨k, by omega, paid, failed⟩
+
 /-- Run the affine export repeatedly, passing the returned physical value
 directly into the next call and keeping the physical right operand fixed. -/
 def repeatAffine (m : Wasm.Module) (env : Wasm.HostEnv Host) :
@@ -222,7 +279,17 @@ theorem repeatAffine_of_failedPrefix {m : Wasm.Module} {env : Wasm.HostEnv Host}
   induction failed with
   | fail fault => simp [repeatAffine, fault]
   | @cons n st mid terminal right left answer msg head tail ih =>
-    change repeatAffine m env ((n + 1) + 1) st right left = .Trap terminal msg
+    rw [repeatAffine, head]
+    exact ih
+
+private theorem repeatAffine_of_failedPrefix_for_more {m : Wasm.Module}
+    {env : Wasm.HostEnv Host} {n : Nat} {st terminal : Wasm.Store Host}
+    {right left : Wasm.Value} {msg : String}
+    (failed : PhysicalFailAfter m env n st right left terminal msg) (extra : Nat) :
+    repeatAffine m env (extra + n + 1) st right left = .Trap terminal msg := by
+  induction failed with
+  | fail fault => simp [repeatAffine, fault]
+  | @cons n st mid terminal right left answer msg head tail ih =>
     rw [repeatAffine, head]
     exact ih
 
@@ -268,6 +335,45 @@ theorem firstFailure_after_successful_iterations
   refine ⟨last, msg, ?_, stopped⟩
   rw [← cursor, ← events]
   exact failedAt
+
+theorem firstFailure_after_successful_iterations_for_more
+    {m : Wasm.Module} {env : Wasm.HostEnv Host}
+    {rt : RuntimeState} {w : RefinementWitness} {st : Wasm.Store Host}
+    {x y : Value} {a b : Nat} {left right : Word32} {count requested : Nat}
+    (layout : AffineMachine.Layout m env) (ready : Ready rt w st)
+    (leftArg : NatArgument rt x a) (rightArg : NatArgument rt y b)
+    (leftRel : ValueRel w .tobject (.word32 left) x)
+    (rightRel : ValueRel w .tobject (.word32 right) y)
+    (room : st.host.runtime.heap.heapCursor + iterateCost b a count ≤ wordModulus)
+    (short : wordModulus < st.host.runtime.heap.heapCursor + iterateCost b a count +
+      affineBytes (iterateValue b a count) b)
+    (covers : count + 1 ≤ requested) :
+    ∃ last msg,
+      FailedAt (st.host.runtime.heap.heapCursor + iterateCost b a count)
+        (iterateValue b a count) b last
+        (st.host.runtime.trace.size + 3 * count) ∧
+      repeatAffine m env requested st
+        (physicalOfLane (.word32 right)) (physicalOfLane (.word32 left)) =
+        .Trap last msg := by
+  obtain ⟨finalRt, finalW, finalState, answer, value, calls,
+      _, finalReady, _, natural, repr, rightNatural, rightRepr,
+      cursor, events, _, _⟩ := successful_iterations count layout ready leftArg rightArg
+        leftRel rightRel room
+  have fails := failed_invocation layout finalReady natural rightNatural repr rightRepr (by
+    rw [cursor]
+    exact short)
+  obtain ⟨last, msg, _, failedAt, fault⟩ := fails
+  have failedCalls := PhysicalIterate.failAfter calls fault
+  let extra := requested - (count + 1)
+  have requestedEq : requested = extra + count + 1 := by
+    dsimp [extra]
+    omega
+  have stopped := repeatAffine_of_failedPrefix_for_more failedCalls extra
+  refine ⟨last, msg, ?_, ?_⟩
+  · rw [← cursor, ← events]
+    exact failedAt
+  · rw [requestedEq]
+    exact stopped
 
 /-- Initial argument bytes plus the charge of a repeated execution. -/
 def iterateInputBytes (a b count : Nat) : Nat :=
@@ -365,5 +471,84 @@ theorem repeatExecutable_firstFailure {sym : Fir.Wasm.Module}
     simpa [replaceHeap] using failedAt
   · simp only [evaluateIterations?, first, Except.toOption, Bind.bind,
       Option.bind_some, second, stopped]
+
+theorem repeatExecutable_failureAfterPrefix {sym : Fir.Wasm.Module}
+    {target : FirTalos.AdaptedModule} {hosts : ResolvedHosts}
+    {paid requested a b : Nat}
+    (compiled : Compiles capturedAffineNat sym target hosts)
+    (room : heapBase + iterateInputBytes a b paid ≤ wordModulus)
+    (short : wordModulus < heapBase + iterateInputBytes a b paid +
+      affineBytes (iterateValue b a paid) b)
+    (covers : paid + 1 ≤ requested) :
+    ∃ last,
+      FailedAt (heapBase + naturalAllocationBytes a + naturalAllocationBytes b +
+        iterateCost b a paid) (iterateValue b a paid) b last
+        ((clearFailure (initialStore sym target.wasmModule unifiedProvider)).host.runtime.trace.size +
+          3 * paid) ∧
+      evaluateIterations? sym target hosts requested a b = none := by
+  obtain ⟨mid, heap, left, right, witness, first, second, cursor,
+      leftRel, rightRel, state, leftArg, rightArg⟩ :=
+    marshalPair sym target.wasmModule a b (iterateCost b a paid) (by
+      simpa [iterateInputBytes, Nat.add_assoc] using room)
+  have ready : Ready (pairRuntime a b) witness (replaceHeap
+      (initialStore sym target.wasmModule unifiedProvider) heap) := by
+    refine ⟨state.related, state.clear, state.installed, state.tables.descriptors, ?_⟩
+    exact ⟨state.budget.cursorPositive, by
+      have enough := state.budget.endWithinAddressSpace
+      omega⟩
+  have remaining : heap.heapCursor + iterateCost b a paid ≤ wordModulus := by
+    rw [cursor]
+    simpa [iterateInputBytes, Nat.add_assoc] using room
+  have oneShort : wordModulus < heap.heapCursor + iterateCost b a paid +
+      affineBytes (iterateValue b a paid) b := by
+    rw [cursor]
+    simpa [iterateInputBytes, Nat.add_assoc] using short
+  obtain ⟨last, msg, failedAt, stopped⟩ :=
+    firstFailure_after_successful_iterations_for_more
+      (AffineMachine.capturedAffineLayout compiled) ready leftArg rightArg leftRel rightRel
+      remaining oneShort covers
+  have failedCursor : heap.heapCursor + iterateCost b a paid =
+      heapBase + naturalAllocationBytes a + naturalAllocationBytes b + iterateCost b a paid := by
+    rw [cursor]
+  refine ⟨last, ?_, ?_⟩
+  · rw [← failedCursor]
+    simpa [replaceHeap] using failedAt
+  · simp only [evaluateIterations?, first, Except.toOption, Bind.bind,
+      Option.bind_some, second, stopped]
+
+/-- With the two input objects already representable, the closed runner
+returns a value exactly when every requested invocation fits. -/
+theorem evaluateIterations_iff {sym : Fir.Wasm.Module}
+    {target : FirTalos.AdaptedModule} {hosts : ResolvedHosts} {count a b : Nat}
+    (compiled : Compiles capturedAffineNat sym target hosts)
+    (inputFits : heapBase + naturalAllocationBytes a + naturalAllocationBytes b ≤ wordModulus) :
+    evaluateIterations? sym target hosts count a b = some (iterateValue b a count) ↔
+      heapBase + iterateInputBytes a b count ≤ wordModulus := by
+  constructor
+  · intro ran
+    by_contra tooLarge
+    have cursorFits :
+        heapBase + naturalAllocationBytes a + naturalAllocationBytes b ≤ wordModulus := inputFits
+    have costShort : wordModulus <
+        (heapBase + naturalAllocationBytes a + naturalAllocationBytes b) +
+          iterateCost b a count := by
+      simp [iterateInputBytes, Nat.add_assoc] at tooLarge
+      omega
+    obtain ⟨paid, before, fits, fails⟩ :=
+      firstUnfitIteration b a
+        (heapBase + naturalAllocationBytes a + naturalAllocationBytes b) count
+        cursorFits costShort
+    have prefixRoom : heapBase + iterateInputBytes a b paid ≤ wordModulus := by
+      simpa [iterateInputBytes, Nat.add_assoc] using fits
+    have nextShort : wordModulus < heapBase + iterateInputBytes a b paid +
+        affineBytes (iterateValue b a paid) b := by
+      simpa [iterateInputBytes, Nat.add_assoc] using fails
+    have failed := repeatExecutable_failureAfterPrefix (paid := paid) (requested := count)
+      compiled prefixRoom nextShort (by omega)
+    have stopped := failed.choose_spec.2
+    have impossible : (none : Option Nat) = some (iterateValue b a count) :=
+      stopped.symm.trans ran
+    simp at impossible
+  · exact evaluateIterations_success compiled
 
 end FirBlueprint.Targets.CapturedRealAlgorithms.Affine
