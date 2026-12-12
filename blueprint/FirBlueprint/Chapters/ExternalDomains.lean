@@ -2,8 +2,7 @@ import Verso
 import VersoManual
 import VersoBlueprint
 import FirBlueprint.Chapters.W6
-import FirBlueprint.Targets.MixedArithmeticRead
-import FirBlueprint.Targets.NumericFaultExport
+import FirBlueprint.Targets.MixedArithmeticAudit
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -636,10 +635,27 @@ an import. Induction on the resulting list rules out tail calls and
 shows that positive nesting limits are interchangeable.
 :::
 
-:::definition "numeric-scan" (parent := "contracts") (uses := "numeric-body, address-space") (lean := "FirBlueprint.Targets.NumericFault.Stop, FirBlueprint.Targets.NumericFault.first?") (autoDeps := false)
-Replay the predictor from a given cursor. Return the first binder,
-cursor and requested bytes whose sum of cursor and bytes exceeds
-the address limit. Interpret an empty scan only after successful
+:::definition "numeric-error" (parent := "contracts") (uses := "numeric-body, address-space") (lean := "FirBlueprint.Targets.NumericFault.reason, FirBlueprint.Targets.NumericFault.requestError") (autoDeps := false)
+From the requested extent, subtract the header and divide by
+the slot width. If this count cannot fit the header field, report
+the field and count. Otherwise report the requested end address.
+:::
+
+:::theorem "numeric-error-exact" (parent := "execution") (uses := "numeric-error, numeric-dispatch") (lean := "FirBlueprint.Targets.NumericFault.extent, FirBlueprint.Targets.NumericFault.small, FirBlueprint.Targets.NumericFault.naturalError, FirBlueprint.Targets.NumericFault.signedError") (autoDeps := false)
+This calculation gives the exact memory error of an unpaid
+request, including objects larger than the entire address space.
+:::
+:::proof "numeric-error-exact" (uses := "signed-boundary")
+For a heap number, the header and each limb occupy whole slots.
+Recover the original count by division. An immediate or promoted
+tag is too small to overflow the header field.
+:::
+
+:::definition "numeric-scan" (parent := "contracts") (uses := "numeric-body, numeric-error, address-space") (lean := "FirBlueprint.Targets.NumericFault.Stop, FirBlueprint.Targets.NumericFault.first?") (autoDeps := false)
+Replay the predictor from a given cursor. Stop at the first
+binding that would exceed the address limit. Record its name,
+the cursor, requested bytes, trace length before the call and
+memory error. Interpret an empty scan only after successful
 source prediction.
 :::
 
@@ -674,7 +690,7 @@ The installed numeric provider rejects a request whose charge
 exceeds the remaining address space. Both an unpaid literal and
 an unpaid external binding lead to a physical trap.
 :::
-:::proof "numeric-denial" (uses := "numeric-trap-path, signed-boundary, nat-rooted-refinement")
+:::proof "numeric-denial" (uses := "numeric-trap-path, numeric-error-exact, signed-boundary, nat-rooted-refinement")
 Decode the actual lanes and identify the allocation attempted by
 the handler. For an external call, run the argument instructions
 up to the import. For a literal, the import takes no arguments.
@@ -683,7 +699,7 @@ up to the import. For a literal, the import takes no arguments.
 :::theorem "numeric-first-trap" (parent := "execution") (uses := "numeric-stop, numeric-scan, lcnf-entry-condition") (lean := "FirBlueprint.Targets.NumericFault.reach, FirBlueprint.Targets.NumericFault.traps") (autoDeps := false)
 If the predicted total does not fit, the scan finds a binding.
 Every positive nesting limit produces the same Wasm trap at
-the predicted cursor.
+the predicted cursor with the predicted trace length and error.
 :::
 :::proof "numeric-first-trap" (uses := "numeric-denial, numeric-scan-prices, numeric-trap-path, numeric-preservation, numeric-depth")
 Set the reserve to all remaining bytes. Advance each affordable
@@ -695,7 +711,8 @@ binding, propagate the import failure back to the export entry.
 Raw success is equivalent to positive nesting fuel and sufficient
 space. Every success refines the source return and has the exact
 final cursor. An empty scan is equivalent to sufficient space.
-A reported binding locates the trap for every positive limit.
+A reported binding determines the cursor, trace length and
+recorded error at the trap for every positive limit.
 :::
 
 :::theorem "numeric-exact" (parent := "execution") (uses := "numeric-boundary, numeric-dispatch, supported-export-package, lcnf-entry-condition") (lean := "FirBlueprint.Targets.NumericFault.boundary, FirBlueprint.Targets.NumericFault.fromValidation") (autoDeps := false)
@@ -809,6 +826,67 @@ integer still reads the original value even when it occupies a
 heap cell.
 :::
 
+
+## Reading the failing import from the trap
+
+Fix two immediate inputs, each at most `2147483647`. Start at
+any aligned cursor from `1024` through `4294967296` with no live
+objects. The allocator may have consumed an arbitrary prefix.
+There is no need to run an experiment with a four-gigabyte heap.
+
+:::definition "mixed-pressure" (parent := "contracts") (uses := "mixed-prediction, numeric-scan") (lean := "FirBlueprint.Targets.MixedArithmetic.blocked, FirBlueprint.Targets.MixedArithmetic.next, FirBlueprint.Targets.MixedArithmetic.chain, FirBlueprint.Targets.MixedArithmetic.site?, FirBlueprint.Targets.MixedArithmetic.pressure") (autoDeps := false)
+For a positive sum, divide remaining bytes by 40. The quotient
+counts affordable allocations. Add two to the index if the first
+two results fit immediate lanes. An index below five selects
+the first unpaid binding. A zero sum is always free.
+:::
+
+:::theorem "mixed-pressure-scan" (parent := "execution") (uses := "mixed-pressure, mixed-program") (lean := "FirBlueprint.Targets.MixedArithmetic.scanStep, FirBlueprint.Targets.MixedArithmetic.prices, FirBlueprint.Targets.MixedArithmetic.charges, FirBlueprint.Targets.MixedArithmetic.site_none, FirBlueprint.Targets.MixedArithmetic.scan, FirBlueprint.Targets.MixedArithmetic.site") (autoDeps := false)
+This formula agrees with the binding scan. The number of
+completed calls identifies the failing binder, and the error
+records the requested end address.
+:::
+:::proof "mixed-pressure-scan" (uses := "mixed-cost, numeric-error-exact")
+Calculate the five individual charges. Each is zero or 40.
+For positive sums the last three are always 40. Split according
+to how many such charges fit at the initial cursor.
+:::
+
+:::definition "mixed-shifted" (parent := "contracts") (uses := "mixed-program, nat-pressure-store") (lean := "FirBlueprint.Targets.MixedArithmetic.startAt, FirBlueprint.Targets.MixedArithmetic.lanes") (autoDeps := false)
+Keep the two immediate words and replace the initial heap by
+the empty live heap at the given cursor.
+:::
+
+:::theorem "mixed-pressure-entry" (parent := "execution") (uses := "mixed-shifted, numeric-dispatch, lcnf-entry-condition") (lean := "FirBlueprint.Targets.MixedArithmetic.encoded, FirBlueprint.Targets.MixedArithmetic.prepareAt") (autoDeps := false)
+Every such pair and cursor gives a generated entry with zero
+reserve for any table satisfying the three result laws.
+:::
+:::proof "mixed-pressure-entry" (uses := "mixed-compiler, nat-pressure-shift, tagged-entry")
+Encode the words in the generated parameter frame. The shifted
+heap has no live allocation obligations. The cache and closure
+tables are unchanged.
+:::
+
+:::definition "mixed-report" (parent := "contracts") (uses := "mixed-pressure, mixed-invocation") (lean := "FirBlueprint.Targets.MixedArithmetic.Report, FirBlueprint.Targets.MixedArithmetic.audit?, FirBlueprint.Targets.MixedArithmetic.expected") (autoDeps := false)
+On success, read the answer and all five events from memory.
+On an address trap, use the actual trace length to select the
+binding and subtract the cursor from the failing address to read
+the charge. The reader takes no source states or predictions.
+:::
+
+:::theorem "mixed-pressure-exact" (parent := "execution") (uses := "mixed-report, mixed-shifted, supported-export-package") (lean := "FirBlueprint.Targets.MixedArithmetic.audit, FirBlueprint.Targets.MixedArithmetic.allCursors, FirBlueprint.Targets.MixedArithmetic.edge") (autoDeps := false)
+One compilation handles every immediate pair and valid cursor.
+The reader returns exactly the predicted report at all positive
+nesting limits. With 120 bytes free, a sum of `2147483647` fills
+the heap exactly. Increasing the sum by one makes `Int.sub` trap
+after three successful calls with requested end `4294967336`.
+:::
+:::proof "mixed-pressure-exact" (uses := "mixed-pressure-entry, mixed-pressure-scan, mixed-agreement, numeric-laws, numeric-exact")
+Apply the exact boundary using the combined provider. Decode the
+result and trace on success. On failure, identify the binding
+by its position in the fixed sequence of imports and read the
+address error from the host. Both edge cases reduce directly.
+:::
 
 # What remains at the compiler boundary
 

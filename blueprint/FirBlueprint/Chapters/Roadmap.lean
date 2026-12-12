@@ -482,6 +482,9 @@ binding and the cursor of the actual trap on every overflow. In the
 and the Wasm reserve change at different thresholds. The
 {bpref "mixed-agreement"}[execution theorem] reads the full
 sequence of arithmetic results from the final heap.
+With less space, the {bpref "mixed-pressure-exact"}[trap reader]
+recovers the failing binder from the number of completed calls
+and its charge from the reported end address.
 
 ## Shared semantic decision: Int responses
 
