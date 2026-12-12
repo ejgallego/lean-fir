@@ -1,5 +1,4 @@
-import FirBlueprint.Targets.NatAddSpace
-import FirBlueprint.Targets.UnifiedFragmentExecution
+import FirBlueprint.Targets.UnifiedNaturalAllocation
 
 /-! Construct a concrete entry frame for two source-tagged natural inputs.
 
@@ -33,58 +32,13 @@ theorem prepareNaturalPair (sym : Fir.Wasm.Module) (target : Wasm.Module)
       ValueRel witness .tobject (.word32 left) (taggedNatural a) ∧
       ValueRel witness .tobject (.word32 right) (taggedNatural b) ∧
       ExecutionState unifiedProvider {} (replaceHeap start heap) witness cost := by
-  let start := initialStore sym target unifiedProvider
-  let initial := initialWitness (closureDispatch sym) (closureDescriptors sym)
-  have old : ConcreteRuntimeRel start.host.runtime initial {} :=
-    ConcreteRuntimeRel.moduleInitial _ _ (cacheDeclarations sym)
-  have room : start.host.runtime.heap.AddressSpaceBudget
-      (naturalAllocationBytes a + naturalAllocationBytes b + cost) :=
-    ⟨show 0 < heapBase by decide, space⟩
-  obtain ⟨middle, left, madeLeft, roomAfterLeft⟩ :=
-    old.heap.frontier.allocateNatural_eq_ok_of_budget a room (by omega)
-  obtain ⟨middleWitness, extendLeft, persistentLeft, afterLeft, leftRelated⟩ :=
-    ConcreteRuntimeRel.allocateNatural old madeLeft
-  have aTagged : a ≤ maxTaggedPayload := by
-    unfold maxTaggedPayload
-    omega
-  simp only [literal, aTagged, ↓reduceIte] at afterLeft leftRelated
-  have roomForRight : middle.AddressSpaceBudget
-      (naturalAllocationBytes b + cost) := by
-    simpa [Nat.add_assoc] using roomAfterLeft
-  obtain ⟨heap, right, madeRight, roomAfterRight⟩ :=
-    afterLeft.heap.frontier.allocateNatural_eq_ok_of_budget b roomForRight
-      (Nat.le_add_right _ _)
-  obtain ⟨witness, extendRight, persistentRight, afterRight, rightRelated⟩ :=
-    ConcreteRuntimeRel.allocateNatural afterLeft madeRight
-  have bTagged : b ≤ maxTaggedPayload := by
-    unfold maxTaggedPayload
-    omega
-  simp only [literal, bTagged, ↓reduceIte] at afterRight rightRelated
-  have leftCursor := NatAddRun.cursor old.heap.frontier madeLeft
-  have rightCursor := NatAddRun.cursor afterLeft.heap.frontier madeRight
-  have cursor : heap.heapCursor = heapBase + naturalAllocationBytes a +
-      naturalAllocationBytes b := by
-    rw [rightCursor]
-    change middle.heapCursor + naturalAllocationBytes b = _
-    rw [leftCursor]
-    rfl
-  have remaining : heap.AddressSpaceBudget cost := by
-    simpa [Nat.add_assoc] using roomAfterRight
-  let finalStore := replaceHeap start heap
-  have tables : ClosureTablesAgree finalStore witness :=
-    ⟨extendRight.closureDispatch.trans extendLeft.closureDispatch,
-      (extendRight.closureDescriptors.trans extendLeft.closureDescriptors).symm⟩
-  have finalRelated :
-      ConcreteRuntimeRel finalStore.host.runtime witness ({} : RuntimeState) := by
-    simpa [finalStore, replaceHeap, clearFailure] using afterRight
-  have finalObjects : AllObjectFields ({} : RuntimeState) := by
-    simp [AllObjectFields]
-  have finalBudget : finalStore.host.runtime.heap.AddressSpaceBudget cost := by
-    simpa [finalStore, replaceHeap] using remaining
-  refine ⟨middle, heap, left, right, witness, madeLeft, madeRight, cursor,
-    ?_, ?_, ?_⟩
-  · simpa [taggedNatural] using leftRelated.witnessExtension extendRight
-  · exact rightRelated
-  · exact ⟨finalRelated, finalObjects, rfl, rfl, tables, finalBudget⟩
+  obtain ⟨mid, heap, l, r, w, first, second, cur, left, right, state, _, _⟩ :=
+    marshalPair sym target a b cost space
+  have ta := Nat.le_trans ha (show 4294967295 ≤ maxTaggedPayload by decide)
+  have tb := Nat.le_trans hb (show 4294967295 ≤ maxTaggedPayload by decide)
+  refine ⟨mid, heap, l, r, w, first, second, cur, ?_, ?_, ?_⟩
+  · simpa [pairLeft, literal, ta, taggedNatural] using left
+  · simpa [pairRight, literal, ta, tb, taggedNatural] using right
+  · simpa [pairRuntime, literal, ta, tb] using state
 
 end FirBlueprint.Targets.UnifiedFragment

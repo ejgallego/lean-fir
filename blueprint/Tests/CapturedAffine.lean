@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.CapturedAffineDepth
+import FirBlueprint.Targets.CapturedAffineWidth
 
 /-! Exercise the real readback, allocator, generated function and result decoder.
 Run with `lake env lean Tests/CapturedAffine.lean` from the built Blueprint.
@@ -20,3 +20,14 @@ run_cmd do
       throwError "affine export on {a}, {b} returned {got}, expected {want}"
     unless (evaluate? program 0 a b).isNone do
       throwError "affine export on {a}, {b} returned at depth zero"
+
+  let big : List (Nat × Nat) :=
+    [(2^63 - 1, 0), (2^63, 1), (2^64 - 1, 2^64 - 1), (2^64, 0),
+     (2^129 - 1, 2^130 + 1), (2^255 + 3, 2^256 - 1)]
+  for (a, b) in big do
+    let want := sourceAffineNat a b
+    let got := evaluateNat? program 1 a b
+    unless got == some want do
+      throwError "multi-limb affine export on {a}, {b} returned {got}, expected {want}"
+    unless (evaluateNat? program 0 a b).isNone do
+      throwError "multi-limb affine export returned at depth zero"

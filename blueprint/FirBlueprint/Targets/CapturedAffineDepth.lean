@@ -67,9 +67,26 @@ theorem gas_eq {sym target hosts} (compiled : Compiles capturedAffineNat sym tar
 
 /-- Compile a program and run the named affine export. Accept the program
 as data so the executable can consume the reifier’s checked readback. -/
-def evaluate? (program : Fir.LeanIR.ImpureProgram) (gas : Nat) (a b : UInt32) : Option Nat := do
+def evaluateNat? (program : Fir.LeanIR.ImpureProgram) (gas a b : Nat) : Option Nat := do
   let compiled ← (checkUnifiedCompilation program).toOption
-  run? compiled.symbolic compiled.target compiled.hosts gas a.toNat b.toNat
+  run? compiled.symbolic compiled.target compiled.hosts gas a b
+
+theorem evaluateNat_eq (gas a b : Nat) (room : heapBase + totalBytes a b ≤ wordModulus) :
+    evaluateNat? capturedAffineNat gas a b =
+      if gas = 0 then none else some (sourceAffineNat a b) := by
+  obtain ⟨sym, target, hosts, compiled, correct⟩ := arbitrary
+  have check : checkUnifiedCompilation capturedAffineNat = .ok ⟨sym, target, hosts⟩ := by
+    simp [checkUnifiedCompilation, compiled.1, compiled.2.2.1, compiled.2.2.2,
+      Except.mapError, Bind.bind, Except.bind, pure, Except.pure]
+  simp only [evaluateNat?, check, Except.toOption, Bind.bind, Option.bind_some]
+  obtain ⟨_, _, limit, _, _, _, exactRun⟩ :=
+    correct a b room
+  have large := (exactRun (limit + 1) _).mpr ⟨Nat.le_succ _, rfl⟩
+  rw [gas_eq compiled, ite_eq_right (by omega)] at large
+  rw [gas_eq compiled gas, large]
+
+def evaluate? (program : Fir.LeanIR.ImpureProgram) (gas : Nat) (a b : UInt32) : Option Nat :=
+  evaluateNat? program gas a.toNat b.toNat
 
 /-- All input allocations and intermediate promotions fit. Exactly one
 positive level of interpreter nesting is sufficient, including on the
@@ -77,20 +94,11 @@ largest operands. The mathematical output may exceed 32 bits. -/
 theorem evaluate_eq (gas : Nat) (a b : UInt32) :
     evaluate? capturedAffineNat gas a b =
       if gas = 0 then none else some (sourceAffineNat a.toNat b.toNat) := by
-  obtain ⟨sym, target, hosts, compiled, correct⟩ := executable
-  have check : checkUnifiedCompilation capturedAffineNat = .ok ⟨sym, target, hosts⟩ := by
-    simp [checkUnifiedCompilation, compiled.1, compiled.2.2.1, compiled.2.2.2,
-      Except.mapError, Bind.bind, Except.bind, pure, Except.pure]
-  simp only [evaluate?, check, Except.toOption, Bind.bind, Option.bind_some]
-  obtain ⟨_, _, limit, _, _, _, exactRun⟩ :=
-    correct a.toNat b.toNat (Nat.le_of_lt_succ a.toNat_lt_size) (Nat.le_of_lt_succ b.toNat_lt_size)
-  have large := (exactRun (limit + 1) _).mpr ⟨Nat.le_succ _, rfl⟩
-  rw [gas_eq compiled, ite_eq_right (by omega)] at large
-  rw [gas_eq compiled gas, large]
+  exact evaluateNat_eq gas a.toNat b.toNat
+    (fits (Nat.le_of_lt_succ a.toNat_lt_size) (Nat.le_of_lt_succ b.toNat_lt_size))
 
 theorem maximumInput : evaluate? capturedAffineNat 1 4294967295 4294967295 = some 12884901886 := by
   rw [evaluate_eq]
   decide +kernel
-
 
 end FirBlueprint.Targets.CapturedRealAlgorithms.Affine

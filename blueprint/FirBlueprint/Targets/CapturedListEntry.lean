@@ -41,14 +41,9 @@ private theorem promote {s st w n reserve}
     ∃ heap word next, allocateNatural st.host.runtime.heap n = .ok (heap, word) ∧
       w.Extends next ∧ ExecutionState unifiedProvider s (replaceHeap st heap) next reserve ∧
       ValueRel next .tobject (.word32 word) (natValue n) := by
-  obtain ⟨heap, word, made, rest⟩ :=
-    state.related.heap.frontier.allocateNatural_eq_ok_of_budget n state.budget (Nat.le_add_right ..)
-  obtain ⟨next, grow, _, after, val⟩ := ConcreteRuntimeRel.allocateNatural state.related made
+  obtain ⟨heap, word, next, made, _, grow, after, val⟩ := marshal state
   simp only [literal, small, ↓reduceIte] at after val
-  have room : heap.AddressSpaceBudget reserve := by simpa using rest
-  exact ⟨_, _, _, made, grow, ⟨after, state.objects, state.installed, rfl,
-    ⟨grow.closureDispatch.trans state.tables.dispatch,
-     state.tables.descriptors.trans grow.closureDescriptors.symm⟩, room⟩, val⟩
+  exact ⟨heap, word, next, made, grow, after, val⟩
 
 theorem prepend {ns st w tail n reserve}
     (state : ExecutionState unifiedProvider (fixtureRuntime ns) st w
@@ -86,9 +81,7 @@ theorem encode (sym : Fir.Wasm.Module) (m : Wasm.Module)
   | nil =>
     have fits : heapBase + reserve ≤ wordModulus := by simpa [bytes] using room
     exact ⟨_, _, initialWitness (closureDispatch sym) (closureDescriptors sym), rfl,
-      ⟨ConcreteRuntimeRel.moduleInitial _ _ (cacheDeclarations sym),
-        by simp [fixtureRuntime, FirBlueprint.Targets.CoreFragment.AllObjectFields],
-        rfl, rfl, ⟨rfl, rfl⟩, ⟨show 0 < heapBase by decide, fits⟩⟩,
+      fresh sym m fits,
       immediateRelated _ (n := 0) (by decide)⟩
   | cons n ns ih =>
     obtain ⟨st, tail, w, encoded, state, related⟩ :=
@@ -97,6 +90,5 @@ theorem encode (sym : Fir.Wasm.Module) (m : Wasm.Module)
         (by simpa only [bytes, Nat.add_assoc] using room)
     obtain ⟨after, word, next, step, ready, repr⟩ := prepend state related (small n (by simp))
     exact ⟨after, word, next, by simp [encode?, encoded, step], ready, repr⟩
-
 
 end FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry

@@ -55,12 +55,34 @@ private theorem targetThreshold {sym : Fir.Wasm.Module} {target : FirTalos.Adapt
   obtain ⟨limit, _, result⟩ := threshold hit
   exact ⟨limit, result⟩
 
-private theorem tagged {n : Nat} (small : n ≤ 4294967295) :
-    NatArgument {} (taggedNatural n) n := by
-  have eq : (UInt64.ofNat n).toNat = n := by simp; omega
-  have arg := NatArgument.tagged (before := {}) (UInt64.ofNat n)
-  rw [eq] at arg
-  exact arg
+/-- An arbitrary pair of natural numbers may require heap objects on
+both sides of the comparison. The single bound pays for both inputs
+and all intermediate results. -/
+theorem arbitrary :
+    ∃ sym target hosts, Compiles capturedAffineNat sym target hosts ∧
+      ∀ a b : Nat, heapBase + totalBytes a b ≤ wordModulus →
+        let args := #[pairLeft a, pairRight a b]
+        ∃ final value limit,
+          NatArgument final value (sourceAffineNat a b) ∧
+          (∀ fuel obs, runProgram fuel validationExternals capturedAffineNat ``sourceAffineNat
+            args (pairRuntime a b) = .done obs ↔ 15 ≤ fuel ∧ obs = ReturnedObservation final value) ∧
+          (∀ fuel ≥ 15, ∀ reserve,
+            SafeInvocation fuel reserve capturedAffineNat ``sourceAffineNat args (pairRuntime a b) ↔
+              affineBytes a b ≤ reserve) ∧
+          (∀ gas n, run? sym target hosts gas a b = some n ↔
+            limit ≤ gas ∧ n = sourceAffineNat a b) := by
+  obtain ⟨sym, target, hosts, compiled, preserve⟩ := Captures.affineExport
+  refine ⟨sym, target, hosts, compiled, ?_⟩
+  intro a b room
+  obtain ⟨middle, heap, left, right, w, first, second, _, l, r, state, firstArg, secondArg⟩ :=
+    marshalPair sym target.wasmModule a b (affineBytes a b) room
+  obtain ⟨final, value, natural, measured, exportRuns⟩ :=
+    preserve state firstArg secondArg l r
+  obtain ⟨limit, exactRun⟩ :=
+    targetThreshold (target := target) (hosts := hosts) first second natural exportRuns
+  exact ⟨final, value, limit, natural,
+    fun _ _ => measured.raw_iff capturedAffineNat_unifiedProgram Static.captures.1,
+    fun _ enough _ => measured.reserve_iff enough, exactRun⟩
 
 /-- Compilation precedes the choice of inputs. No heap, encoding, safety or
 successful execution hypothesis is required. The source and target have
@@ -78,18 +100,13 @@ theorem executable :
               affineBytes a b ≤ reserve) ∧
           (∀ gas n, run? sym target hosts gas a b = some n ↔
             limit ≤ gas ∧ n = sourceAffineNat a b) := by
-  obtain ⟨sym, target, hosts, compiled, preserve⟩ := Captures.affineExport
+  obtain ⟨sym, target, hosts, compiled, correct⟩ := arbitrary
   refine ⟨sym, target, hosts, compiled, ?_⟩
   intro a b ha hb
-  obtain ⟨middle, heap, left, right, w, first, second, _, l, r, state⟩ :=
-    prepareNaturalPair sym target.wasmModule a b (affineBytes a b) (fits ha hb) ha hb
-  obtain ⟨final, value, natural, measured, exportRuns⟩ :=
-    preserve state (tagged ha) (tagged hb) l r
-  obtain ⟨limit, exactRun⟩ :=
-    targetThreshold (target := target) (hosts := hosts) first second natural exportRuns
-  exact ⟨final, value, limit, natural,
-    fun _ _ => measured.raw_iff capturedAffineNat_unifiedProgram Static.captures.1,
-    fun _ enough _ => measured.reserve_iff enough, exactRun⟩
+  have ta := Nat.le_trans ha (show 4294967295 ≤ maxTaggedPayload by decide)
+  have tb := Nat.le_trans hb (show 4294967295 ≤ maxTaggedPayload by decide)
+  simpa only [pairRuntime, pairLeft, pairRight, literal, ta, tb, ↓reduceIte, taggedNatural] using
+    correct a b (fits ha hb)
 
 end CapturedRealAlgorithms.Affine
 end FirBlueprint.Targets
