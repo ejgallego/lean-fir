@@ -238,9 +238,13 @@ For the {bpref "unified-program"}[unified fragment], source admission now
 {bpref "unified-named-execution"}[forward theorem] turns a charged derivation
 into runs on both machines. In the other direction, the
 {bpref "unified-interpreter-bridge"}[recovery theorem] reconstructs the
-derivation from an actual successful run with
-{bpref "unified-invocation-safety"}[local safety]. The {bpref "unified-meter-converse"}[meter]
-recovers the exact charge. Input-only bounds are proved for the
+derivation from an actual successful run. On that run,
+{bpref "unified-safety-converse"}[local safety] is necessary and sufficient
+for a derivation within the chosen reserve. The
+{bpref "unified-meter-at-fuel"}[meter] recovers the exact charge even
+when it exceeds the Wasm32 address space. The
+{bpref "unified-capacity-meter"}[largest legal Array capacity] illustrates
+this distinction. Input-only bounds are proved for the
 {bpref "unified-mixed-trace"}[word round trip] and a
 {bpref "unified-capacity-boundary"}[variable-capacity push]. The
 {bpref "captured-metered-exports"}[captured recursive exports] have the
