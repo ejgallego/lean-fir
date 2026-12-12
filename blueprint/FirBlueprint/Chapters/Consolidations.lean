@@ -7,12 +7,13 @@ import FirBlueprint.Targets.ArrayFragmentPreservation
 import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
 import FirBlueprint.Targets.CapturedLengthSpine
-import FirBlueprint.Targets.CapturedAffineWidth
-import FirBlueprint.Targets.CapturedSumBoundary
-import FirBlueprint.Targets.UnifiedKnownBox
+import FirBlueprint.Targets.CapturedAffineBoundary
+import FirBlueprint.Targets.CapturedSumIndex
+import FirBlueprint.Targets.CapturedRepeatedSum
+import FirBlueprint.Targets.UnifiedKnownBoxParam
 import FirBlueprint.Targets.CapturedForwardHead
 import FirBlueprint.Targets.UnifiedCapacity
-import FirBlueprint.Targets.UnifiedIncrement
+import FirBlueprint.Targets.UnifiedIncrementSequence
 import FirBlueprint.Targets.UnifiedCapacityRejection
 import FirBlueprint.Targets.UnifiedProductTrace
 import FirBlueprint.Targets.GuardWasmRuns
@@ -1012,6 +1013,25 @@ count bound once to replay the increment. Conversely the heap relation
 would force the final live count into the 32-bit header.
 :::
 
+:::definition "increment-sequence" (parent := "contracts") (uses := "increment-boxed") (lean := "FirBlueprint.Targets.UnifiedFragment.IncrementSequence.total, FirBlueprint.Targets.UnifiedFragment.IncrementSequence.incrementChain, FirBlueprint.Targets.UnifiedFragment.IncrementSequence.body, FirBlueprint.Targets.UnifiedFragment.IncrementSequence.declaration, FirBlueprint.Targets.UnifiedFragment.IncrementSequence.program, FirBlueprint.Targets.UnifiedFragment.IncrementSequence.initialArgs, FirBlueprint.Targets.UnifiedFragment.IncrementSequence.initialEnv") (autoDeps := false)
+Box an unsigned 64-bit parameter once. Apply a fixed list of
+natural increments to that same object and return the pointer.
+The list may be empty.
+:::
+
+:::theorem "increment-sequence-bound" (parent := "execution") (uses := "increment-sequence, unified-execution-budget, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.IncrementSequence.admitted, FirBlueprint.Targets.UnifiedFragment.IncrementSequence.sourceRawReturns, FirBlueprint.Targets.UnifiedFragment.IncrementSequence.execution, FirBlueprint.Targets.UnifiedFragment.IncrementSequence.compiledBoundary") (autoDeps := false)
+The source eventually returns for every payload and every list of
+increments. The compiled export satisfies the refined return
+property for all payloads exactly when one plus the total increment
+is strictly below $`2^{32}`.
+:::
+:::proof "increment-sequence-bound" (uses := "unified-named-execution, unified-failure-boundary")
+The remaining increments bound every intermediate count.
+Apply the checked execution theorem to this path. Conversely, a
+refining final heap must represent the source count in a 32-bit
+header. This converse does not identify a particular trap.
+:::
+
 :::theorem "zero-push-rejection" (parent := "execution") (uses := "unified-capacity-export, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.zeroPushProviderRejects") (autoDeps := false)
 At capacity zero the source grows the Array and returns one. The
 installed provider constructs a related empty Array, then rejects
@@ -1563,6 +1583,24 @@ unbox reads that cell, whose contents determine the scalar kind.
 This guard argument is independent of compiler acceptance.
 :::
 
+:::definition "known-box-parameter" (parent := "contracts") (uses := "known-box-test") (lean := "FirBlueprint.Targets.UnifiedFragment.KnownBoxParam.KnownParameterRoundTrip, FirBlueprint.Targets.UnifiedFragment.KnownBoxParam.sourceBody, FirBlueprint.Targets.UnifiedFragment.KnownBoxParam.programFromBody, FirBlueprint.Targets.UnifiedFragment.KnownBoxParam.representedScalar, FirBlueprint.Targets.UnifiedFragment.KnownBoxParam.checkParameterBody") (autoDeps := false)
+Accept a body that boxes its unsigned 64-bit parameter, unboxes
+the result at the same width, and returns it. Check the type of the
+parameter and the variable used by each instruction.
+:::
+
+:::theorem "known-box-parameter-guards" (parent := "execution") (uses := "known-box-parameter, unified-invocation-safety") (lean := "FirBlueprint.Targets.UnifiedFragment.KnownBoxParam.checkParameterBody_guards, FirBlueprint.Targets.UnifiedFragment.KnownBoxParam.guards, FirBlueprint.Targets.UnifiedFragment.KnownBoxParam.checkParameterBody_accepts, FirBlueprint.Targets.UnifiedFragment.KnownBoxParam.parameterRoundTrip_guards, FirBlueprint.Targets.UnifiedFragment.KnownBoxParam.checkParameterBody_rejects_wrong_kind, FirBlueprint.Targets.UnifiedFragment.KnownBoxParam.parameterRoundTrip_extends_static") (autoDeps := false)
+For every accepted body, providing a 64-bit scalar at entry suffices
+for the guards throughout the run. The checker accepts the example
+excluded by the general static scan and rejects its 32-bit variant
+with a 64-bit unbox.
+:::
+:::proof "known-box-parameter-guards" (uses := "unified-unbox-domain")
+Track the parameter through the initial binding and allocation.
+Reading the newly bound box recovers that scalar even if an earlier
+binding used the same identifier.
+:::
+
 :::theorem "captured-static-admission" (parent := "execution") (uses := "unified-static-scan, unified-program") (lean := "FirBlueprint.Targets.UnifiedFragment.Static.captures, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedAffineNat_unifiedProgram, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedRecursiveLength_unifiedProgram, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedListSum_unifiedProgram") (autoDeps := false)
 The affine, recursive length and list sum captures satisfy both
 unified admission and the static scan.
@@ -2037,7 +2075,8 @@ with no prior reservation for the next operation.
 :::theorem "captured-add-boundary" (parent := "execution") (uses := "captured-add-host, physical-value-relation") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.additionHostDichotomy, FirBlueprint.Targets.CapturedRealAlgorithms.NaturalHost.immediate, FirBlueprint.Targets.CapturedRealAlgorithms.NaturalHost.adds, FirBlueprint.Targets.CapturedRealAlgorithms.NaturalHost.release") (autoDeps := false)
 The actual addition import either returns a related natural and
 advances the cursor by its exact cost, or traps with the attempted
-end address. Releasing the temporary leaves the cursor unchanged.
+end address. Only success appends an external event. Releasing the
+temporary leaves the cursor and trace unchanged.
 :::
 :::proof "captured-add-boundary" (uses := "nat-add-space")
 Decode the two operands and reduce the provider call to natural
@@ -2050,7 +2089,7 @@ overflow of the limb count, leaving an address-space failure.
 Split the input into a prefix, a head and a tail. At failure the
 cursor equals the initial cursor plus the cost of summing the tail.
 Adding the head would exceed the address space. The failed store
-records that exact request.
+records that exact request and the events for the completed tail.
 :::
 
 :::theorem "captured-sum-outcome" (parent := "execution") (uses := "captured-sum-failure, captured-list-depth") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.nil, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.suffixTrap, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.addTrap, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.success, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.outcome, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.FailedAt.cons, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.FailedAt.short") (autoDeps := false)
@@ -2065,7 +2104,7 @@ result survives release of the older temporary. A trap bypasses
 the remaining instructions in both arms of every outer call.
 :::
 
-:::theorem "captured-sum-exact" (parent := "execution") (uses := "captured-list-runner, captured-sum-failure") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sumTrap, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum_eq_some, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum_all_iff") (autoDeps := false)
+:::theorem "captured-sum-exact" (parent := "execution") (uses := "captured-list-runner, captured-sum-failure") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sumOutcome, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sumTrap, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum_eq_some, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum_all_iff") (autoDeps := false)
 For any list of naturals a decoded answer exists exactly when the
 input and all partial sums fit and Wasm fuel is at least $`3n+2`.
 A failed encoder prevents invocation. If only a partial sum is too
@@ -2093,6 +2132,162 @@ A promoted suffix implies every longer suffix is promoted. The cursor
 therefore counts the successful 40-byte allocations from the right.
 Apply the formula to a repeated maximal element without constructing
 the list or the four-gigabyte store.
+:::
+
+### Predicting the result and identifying a trap
+
+:::definition "captured-suffix-end" (parent := "contracts") (uses := "captured-list-encoder, captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.suffixEnd") (autoDeps := false)
+At position $`i`, add the cost of summing the suffix beginning at
+that position to the cursor after encoding the entire input.
+:::
+
+:::theorem "captured-sum-index" (parent := "execution") (uses := "captured-suffix-end, captured-list-runner") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.suffixEnd_anti, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.crossing_unique, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum_trap_iff") (autoDeps := false)
+Write $`E_i` for that end address. With sufficient fuel, a trap at
+position $`i` occurs exactly when $`E_{i+1}` fits and $`E_i` does
+not. These addresses are the final cursor and the request in the
+trap. The trace contains exactly $`n-i-1` completed additions.
+:::
+:::proof "captured-sum-index" (uses := "captured-sum-exact")
+Dropping more heads never increases the suffix charge. This makes
+the crossing unique even across a sequence of free additions.
+Inspect the actual failed store after the successful suffix.
+:::
+
+:::definition "captured-width" (parent := "contracts") (uses := "nat-fragment-prices") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.Width") (autoDeps := false)
+Every input head fits in at most $`k` unsigned 64-bit limbs.
+:::
+
+:::theorem "captured-width-limits" (parent := "execution") (uses := "captured-width, captured-list-runner, address-space") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.length_width_iff, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum_width_iff, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum_uint64_iff") (autoDeps := false)
+For $`k > 0` and $`n` elements, every length call fits precisely
+when $`(80+8k)n` bytes are available. For sum the worst nonempty
+input needs $`(120+16k)n-8` bytes. Each call also requires
+$`3n+2` levels of nesting. For 64-bit inputs the uniform sum limit
+is 31,580,634 elements.
+:::
+:::proof "captured-width-limits" (uses := "captured-list-execution, captured-sum-exact, nat-fragment-rectangle")
+Repeat the largest allowed head. This maximizes both the input
+charge and each suffix sum. Every suffix with at least two elements
+needs one extra limb, since any candidate that fits has fewer than
+$`2^{64}` elements. The one-element suffix saves eight bytes.
+:::
+
+:::theorem "captured-overflow64" (parent := "execution") (uses := "captured-suffix-end, captured-list-runner") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.firstOverflow64") (autoDeps := false)
+With 31,580,635 maximal unsigned 64-bit heads, the generated sum
+traps at index one. There are 16 bytes left and the two-limb sum
+needs 48 bytes. The external trace has 31,580,633 entries.
+:::
+:::proof "captured-overflow64" (uses := "captured-sum-index, captured-width-limits")
+Evaluate the two adjacent suffix charges symbolically, then use
+the trap criterion at the exact fuel bound of 94,741,907.
+:::
+
+:::definition "captured-sum-predictor" (parent := "contracts") (uses := "captured-list-runner, captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.Receipt, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.inspect?, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.predictSum") (autoDeps := false)
+Price the input, check nesting fuel and fold over the additions
+from right to left. Keep the sum, cursor and event count on
+success, or the cursor and first failed request with its completed
+event count. The inspector reads these fields from a Wasm result.
+:::
+
+:::theorem "captured-sum-prediction" (parent := "execution") (uses := "captured-sum-predictor") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.inspect_sum") (autoDeps := false)
+For every natural list and gas limit the prediction agrees with
+the inspected result from the production compiler and interpreter.
+An unexpected trap or undecodable result is impossible.
+:::
+:::proof "captured-sum-prediction" (uses := "captured-sum-exact, captured-list-entry")
+On paid suffixes the fold maintains the mathematical sum,
+cursor and number of successful additions. The first rejected
+request fixes the result for every remaining outer call.
+:::
+
+:::definition "captured-repeated-sum" (parent := "contracts") (uses := "captured-list-runner, captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.repeatRun, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.repeat?, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.completed") (autoDeps := false)
+Compile once and marshal the list once. Keep its original word and
+pass the returned store to each new call. Stop at the first
+failure. When space runs out, division of the remaining budget by
+the positive cost of one sum gives the number of complete calls.
+:::
+
+:::theorem "captured-repeat-boundary" (parent := "execution") (uses := "captured-repeated-sum, captured-sum-failure") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.reuse, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.firstUnpaidCall, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.repeated, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.repeated_iff") (autoDeps := false)
+For a positive number $`r` of calls the space charge is the input
+cost plus $`r` times the sum cost. The gas threshold remains
+$`3n+2` per call. These conditions are necessary and sufficient
+for the last call to return the mathematical sum. On a trap after
+$`k` complete calls, the trace has $`kn` events plus those of the
+last successfully computed suffix.
+:::
+:::proof "captured-repeat-boundary" (uses := "captured-sum-outcome, captured-list-entry, captured-list-depth")
+Each successful call extends the witness and preserves every
+pre-existing list cell. Reuse the same input word under the
+extended relation. At the first call that cannot finish, apply the
+failed-suffix theorem with its actual starting cursor and trace.
+:::
+
+### Distinguishing affine entry and host failures
+
+:::definition "affine-raw-call" (parent := "contracts") (uses := "affine-runner") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.invoke?") (autoDeps := false)
+Keep the raw result of the named call. Failure before entering the
+module, exhausted nesting fuel and a trap are distinct outcomes.
+:::
+
+:::theorem "affine-start" (parent := "execution") (uses := "affine-raw-call, nat-fragment-runner") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.projection, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.invoke_iff, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.invoke_eq") (autoDeps := false)
+The call starts exactly when the two inputs fit. At zero gas the
+machine reports fuel exhaustion. Every positive gas gives the
+same raw result as gas one, including any trap. Decoding the
+successful return recovers the original evaluator.
+:::
+:::proof "affine-start" (uses := "affine-instructions, affine-natural-execution, natural-allocation-step, nat-fragment-inputs")
+The two encoders allocate the same inputs in the same order.
+The provider only matters after entry. Inspect the shallow generated
+body to transfer the depth bound before result decoding.
+:::
+
+:::definition "affine-unpaid" (parent := "contracts") (uses := "captured-add-host, nat-fragment-plan, nat-fragment-first-unpaid") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.hostAdd, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.oneWord, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Prefix, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.paidBeforeFailure, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.FailedAt") (autoDeps := false)
+A failed prefix consists of zero, one or two successful additions
+followed by a trap. Record the pre-request cursor, the requested
+end address and the number of completed additions in the trace.
+:::
+
+:::theorem "affine-host-failure" (parent := "execution") (uses := "affine-unpaid, captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.prefix_of_short") (autoDeps := false)
+Given represented operands and insufficient remaining space, the
+actual host calls stop at the first unaffordable addition. Its
+request agrees with the arithmetic allocation plan.
+:::
+:::proof "affine-host-failure" (uses := "captured-add-boundary, nat-fragment-diagonal")
+Follow the extensions of the operand relation across successful
+allocations. The literal one consumes no space, so moving it past
+the first addition preserves the failed request. Three successful
+allocations would put a valid cursor beyond the address limit.
+:::
+
+:::definition "affine-generated-layout" (parent := "contracts") (uses := "affine-raw-call") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.AffineMachine.affineBody, FirBlueprint.Targets.CapturedRealAlgorithms.AffineMachine.affineFunction, FirBlueprint.Targets.CapturedRealAlgorithms.AffineMachine.ImportAt, FirBlueprint.Targets.CapturedRealAlgorithms.AffineMachine.Layout") (autoDeps := false)
+The affine export is function three. Its imports are the literal
+one, the decrement operation and natural addition, in that order.
+It releases both intermediate sums after allocating the answer.
+:::
+
+:::theorem "affine-generated-execution" (parent := "execution") (uses := "affine-generated-layout, captured-add-host") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.AffineMachine.capturedAffineLayout, FirBlueprint.Targets.CapturedRealAlgorithms.AffineMachine.success, FirBlueprint.Targets.CapturedRealAlgorithms.AffineMachine.trapAtFirstAddition, FirBlueprint.Targets.CapturedRealAlgorithms.AffineMachine.trapAtSecondAddition, FirBlueprint.Targets.CapturedRealAlgorithms.AffineMachine.trapAtThirdAddition") (autoDeps := false)
+The production compiler produces this layout. A successful sequence
+of imports gives a singleton result at gas one. A trap at any one
+of the three additions propagates its actual store and message.
+:::
+:::proof "affine-generated-execution" (uses := "affine-natural-execution")
+Check the adapted function and resolved imports. Execute the local
+loads and stores with the physical stack in reverse argument order.
+At each call use its host equation to determine the next instruction.
+:::
+
+:::theorem "affine-exact-space" (parent := "execution") (uses := "affine-unpaid, affine-raw-call, affine-total") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Prefix.trap, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.affineTrap, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.evaluateNat_eq_some, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.rectangle, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.square, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.firstOverflow") (autoDeps := false)
+For arbitrary naturals the evaluator returns the mathematical
+answer exactly when gas is positive and the complete charge fits.
+For a rectangle of inputs it suffices to check the largest pair.
+The diagonal limit is 107,374,152 limbs. At the next width the two
+inputs fit and two additions complete. The last request exceeds the
+address limit by at least eight bytes.
+:::
+:::proof "affine-exact-space" (uses := "affine-start, affine-host-failure, affine-generated-execution, affine-exact-depth, affine-width, nat-fragment-diagonal")
+Separate failure to marshal from an unpaid addition. In the latter
+case propagate the failed host call through the generated function.
+For the diagonal, the first unpaid demand in the arithmetic plan
+gives both the final cursor and the exact requested end address.
 :::
 
 # Replacing Nat imports with defined functions

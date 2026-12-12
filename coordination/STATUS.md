@@ -8,20 +8,20 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Fresh module execution and exact fuel landed locally at `392a0c27f`. Arbitrary natural inputs and the exact list sum boundary through `bb48f5e65`. Next derive necessity of the affine space bound. No production contracts changed. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Fresh module execution, arbitrary natural inputs and the exact list sum boundary landed locally at `9adf05939`. Repeated sums, exact affine space and the diagonal trap through `0944a73bc`. Next recover physical results and traces for repeated affine calls. No production contracts changed. |
 
 ## Active proof work
 
 Each worker has a single lease under `blueprint/FirBlueprint/Targets/`
-in `.worktrees/swarm-<lane>` on `swarm/<lane>`. Astra owns integration,
+in `.worktrees/swarm-<lane>` on `swarm/<lane>` unless noted below. Astra owns integration,
 the captured runners and their gas and space bounds in `.worktrees/swarm-sum`
 on `swarm/sum`, and the chapter associations in the integration worktree.
 
 | Lane | Lease | Goal |
 |---|---|---|
-| entry | `UnifiedNaturalEntry.lean`, `CapturedList{Encoding,Reads,Addition}.lean`, `CapturedAffineMachine*.lean` | Input construction and host steps for list recursion, then affine machine execution. |
-| operands | `UnifiedKnownBox*.lean` | Derive the unbox guard from source information and reject the wrong kind. |
-| resources | `UnifiedIncrement*.lean` | Prove the exact count bound and compiled result for sequences of increments. |
+| entry | `UnifiedNaturalEntry.lean`, `CapturedList{Encoding,Reads,Addition}.lean`, `CapturedAffineMachine*.lean`, `CapturedAffineSuccess*.lean` | Machine execution through `c5ecbc56c`. Derive the successful store and trace on `swarm/entry-success`. |
+| operands | `UnifiedKnownBox*.lean` | Parameter checks through `754e3e198`. Prove compiled scalar results. |
+| resources | `UnifiedIncrement*.lean` | The sequence bound is proved through `08f23fcef`. Identify the physical overflow failure. |
 | challenge | `UnifiedCapacityRejection*.lean` | Prove the compiled zero-capacity trap for the installed in-place Array provider. |
 
 ## Proof boundaries
