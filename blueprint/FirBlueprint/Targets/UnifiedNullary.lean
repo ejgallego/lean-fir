@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.UnifiedMeasuredExecution
+import FirBlueprint.Targets.UnifiedGuardedPreservation
 import FirBlueprint.Targets.UnifiedGlobals
 
 /-! Exact named-source execution of a nullary entry. A cache hit skips
@@ -76,19 +76,17 @@ theorem missSteps
   rw [← Nat.zero_add bytes]
   exact ChargedSteps.step first rfl (path.trans cache)
 
-/-- Recover a body derivation up to its yield. The final cache step
-is forced by the outstanding frame, and the observation includes
-the changes made by recursive persistence. -/
-theorem recoverMiss
+private theorem recoverCold
     (source : UnifiedProgram program entry) (found : program.findDecl? entry = some decl)
     (code : decl.value = .code body) (empty : decl.params = #[])
     (miss : findGlobal? runtime.globals entry = none)
-    (safe : SafeInvocation fuel reserve program entry #[] runtime)
+    (safe : SafeThrough validationExternals Recovery.PendingCharge fuel
+      (initialState program entry #[] runtime) reserve)
     (done : runProgram fuel validationExternals program entry #[] runtime = .done obs)
     (returned : obs.outcome = .returned value) :
     ∃ final bytes, UnifiedExecutionBudget program [] runtime [] body final (.returned value) bytes ∧
       bytes ≤ reserve ∧ obs = ReturnedObservation (final.setGlobal entry value) value := by
-  have started : GuardedRun validationExternals LocalCharge obs fuel reserve
+  have started : GuardedRun validationExternals Recovery.PendingCharge obs fuel reserve
       (initialState program entry #[] runtime) := ⟨done, ⟨value, returned⟩, safe⟩
   obtain ⟨n, _, _, _, _, entered⟩ := started.advance (enter found code empty miss)
   obtain ⟨final, outcome, cost, m, left, derivation, _, le, exit⟩ :=
@@ -106,6 +104,20 @@ theorem recoverMiss
       subst obs
       cases returned
       exact ⟨final, cost, derivation, by omega, rfl⟩
+
+/-- Recover a body derivation up to its yield. The final cache step
+is forced by the outstanding frame, and the observation includes
+the changes made by recursive persistence. -/
+theorem recoverMiss
+    (source : UnifiedProgram program entry) (found : program.findDecl? entry = some decl)
+    (code : decl.value = .code body) (empty : decl.params = #[])
+    (miss : findGlobal? runtime.globals entry = none)
+    (safe : SafeInvocation fuel reserve program entry #[] runtime)
+    (done : runProgram fuel validationExternals program entry #[] runtime = .done obs)
+    (returned : obs.outcome = .returned value) :
+    ∃ final bytes, UnifiedExecutionBudget program [] runtime [] body final (.returned value) bytes ∧
+      bytes ≤ reserve ∧ obs = ReturnedObservation (final.setGlobal entry value) value := by
+  exact recoverCold source found code empty miss (Recovery.relax safe) done returned
 
 /-- A cold measured return consists of the ordinary interpreter run,
 a charged body derivation at exactly that cost, and publication. -/
@@ -133,6 +145,30 @@ theorem miss_iff
     obtain ⟨_, _, _, path⟩ := missSteps source found code empty miss execution
       (.inr (CapacitiesFit.of_return done returned))
     exact path.finished localCharge?_exact rfl (path.count_lt_of_done done)
+
+/-- The same local guards suffice on a cold invocation. The charge
+is recovered before the concluding publication. -/
+theorem miss_guards_iff
+    (source : UnifiedProgram program entry) (found : program.findDecl? entry = some decl)
+    (code : decl.value = .code body) (empty : decl.params = #[])
+    (miss : findGlobal? runtime.globals entry = none)
+    (done : runProgram fuel validationExternals program entry #[] runtime = .done obs)
+    (returned : obs.outcome = .returned value) :
+    GuardsHold (initialState program entry #[] runtime) ↔
+      ∃ bytes, measuredProgram fuel program entry #[] runtime = some (.done obs, bytes) := by
+  constructor
+  · intro guard
+    obtain ⟨_, safe⟩ := Recovery.available guard fuel
+    obtain ⟨final, cost, execution, _, same⟩ :=
+      recoverCold source found code empty miss safe done returned
+    exact ⟨cost, (miss_iff source found code empty miss returned).mpr ⟨done, final, execution, same⟩⟩
+  · rintro ⟨_, measured⟩
+    exact GuardsHold.of_measured measured returned
+
+/-- A hit satisfies the guards independently of the declaration. -/
+theorem hit_guards (cached : findGlobal? runtime.globals entry = some value) :
+    GuardsHold (initialState program entry #[] runtime) :=
+  GuardsHold.of_measured ((hit_iff (fuel := 2) cached).mpr ⟨by decide, rfl, rfl⟩) rfl
 
 /-- The observation omits global bindings. It changes precisely when
 marking the result persistent modifies the heap. -/

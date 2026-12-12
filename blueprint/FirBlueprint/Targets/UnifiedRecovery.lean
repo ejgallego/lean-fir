@@ -1,6 +1,6 @@
 import FirBlueprint.Targets.UnifiedInterpreter
 import FirBlueprint.Targets.UnifiedInversion
-import FirBlueprint.Targets.UnifiedRunSafety
+import FirBlueprint.Targets.UnifiedRunGuards
 
 /-! Recovering a charged body derivation from an actual successful run.
 Induct on available interpreter fuel. At each recursive boundary keep the
@@ -22,7 +22,7 @@ open private RuntimeJoins actualJoinsExtend selectedAlternative fvarId_eq_of_nam
 
 namespace FirBlueprint.Targets.UnifiedFragment.Recovery
 
-private abbrev Running := GuardedRun validationExternals LocalCharge
+private abbrev Running := GuardedRun validationExternals PendingCharge
 
 /-- At a transfer, all lexical destinations remain visible in the actual
 machine, which can retain additional joins installed along the path. -/
@@ -139,7 +139,7 @@ private theorem recoverLet {decl : LCNF.LetDecl .impure}
         evaluated] <;> exact ⟨_, rfl⟩
   obtain ⟨s, step⟩ := moves
   obtain ⟨n, cost, first, charge, bound, next⟩ := run.advance step
-  change LetCharge start decl cost at charge
+  change PendingCharge start cost at charge
   have primitive (exec : ∃ middle value, UnifiedLetExecution program runtime env decl middle value cost) :
       Recovered program obs fuel reserve joins frames runtime env (.let decl tail) := by
     obtain ⟨middle, value, exec⟩ := exec
@@ -161,14 +161,11 @@ private theorem recoverLet {decl : LCNF.LetDecl .impure}
       cases code : target.value with
       | code body => exact recoverCall src ih tailOK visible run binder operands found code positive bound
       | extern metadata =>
-        simp only [LetCharge, start, binder, found, code] at charge
-        exact primitive ((charge values operands).derive binder operands found code)
+        have inputs := charge.external (decl := decl) (tail := tail) rfl src run
+          binder operands found positive bound code
+        exact primitive (inputs.derive binder operands found code)
   · push Not at call
-    have direct : DirectCharge start decl cost := by
-      unfold LetCharge at charge
-      split at charge
-      · exact False.elim (call _ _ (by assumption))
-      · exact charge
+    have direct := charge.direct (tail := tail) rfl call evaluated
     exact primitive (direct.derive admissible call evaluated)
 
 private theorem recover (source : UnifiedProgram program entry) (obs : Observation) (fuel : Nat) :
@@ -232,12 +229,13 @@ private theorem recover (source : UnifiedProgram program entry) (obs : Observati
       obtain ⟨n, c, first, charge, _, rest⟩ := run.advance (t :=
         atControl program middle env actual frames (.code tail)) (by
           simp [atControl, executeStep, coreStep, lookupValue, found, updated])
-      simp only [LocalCharge] at charge
+      have resolved := charge.resolve (fun guard => ⟨0, rfl, guard⟩)
+      simp only [LocalCharge] at resolved
       rw [codeBinders] at unique
       obtain ⟨final, result, bytes, f, r, cont, shorter, room, last⟩ :=
         ih n (by omega) ⟨unique, locals, kind, ok⟩ visible rest
       exact ⟨final, result, bytes, f, r,
-        .inc found updated (fun l cell eq => charge.2 l cell (eq ▸ found)) cont,
+        .inc found updated (fun l cell eq => resolved.2 l cell (eq ▸ found)) cont,
         by omega, by omega, last⟩
     | dec id amount check persistent fields tail _ =>
       obtain ⟨unique, locals, kind, ok⟩ := checked
@@ -264,17 +262,13 @@ namespace FirBlueprint.Targets.UnifiedFragment
 
 open Recovery
 
-/-- Recover a charged derivation from a successful named interpreter run
-and local safety of its prefix, for any reserve. Successful execution
-ensures each capacity fits. The observation exposes heap, world and
-trace. The existential final runtime also records internal state omitted
-by the observation, such as the fresh-location cursor. -/
-theorem unifiedExecution_of_runProgram
+private theorem recoverEntry
     {program entry decl body args runtime env fuel reserve obs value}
     (source : UnifiedProgram program entry)
     (found : program.findDecl? entry = some decl) (code : decl.value = .code body)
     (positive : 0 < decl.params.size) (bound : bindParams decl.params args = .ok env)
-    (safe : SafeInvocation fuel reserve program entry args runtime)
+    (safe : SafeThrough validationExternals PendingCharge fuel
+      (initialState program entry args runtime) reserve)
     (done : runProgram fuel validationExternals program entry args runtime = .done obs)
     (returned : obs.outcome = .returned value) :
     ∃ final bytes, UnifiedExecutionBudget program [] runtime env body final (.returned value) bytes ∧
@@ -300,5 +294,40 @@ theorem unifiedExecution_of_runProgram
       subst obs
       cases returned
       exact ⟨final, cost, derivation, by omega, rfl⟩
+
+/-- Recover a charged derivation from a successful named interpreter run
+and local safety of its prefix, for any reserve. Successful execution
+ensures each capacity fits. The observation exposes heap, world and
+trace. The existential final runtime also records internal state omitted
+by the observation, such as the fresh-location cursor. -/
+theorem unifiedExecution_of_runProgram
+    {program entry decl body args runtime env fuel reserve obs value}
+    (source : UnifiedProgram program entry)
+    (found : program.findDecl? entry = some decl) (code : decl.value = .code body)
+    (positive : 0 < decl.params.size) (bound : bindParams decl.params args = .ok env)
+    (safe : SafeInvocation fuel reserve program entry args runtime)
+    (done : runProgram fuel validationExternals program entry args runtime = .done obs)
+    (returned : obs.outcome = .returned value) :
+    ∃ final bytes, UnifiedExecutionBudget program [] runtime env body final (.returned value) bytes ∧
+      bytes ≤ reserve ∧ obs = ReturnedObservation final value := by
+  exact recoverEntry source found code positive bound (relax safe) done returned
+
+/-- No prior reserve or input derivations are needed. The named run
+supplies all primitive operand domains, leaving only the four local
+representation and ownership guards. -/
+theorem unifiedExecution_of_guards
+    {program entry decl body args runtime env fuel obs value}
+    (source : UnifiedProgram program entry)
+    (found : program.findDecl? entry = some decl) (code : decl.value = .code body)
+    (positive : 0 < decl.params.size) (bound : bindParams decl.params args = .ok env)
+    (guard : GuardsHold (initialState program entry args runtime))
+    (done : runProgram fuel validationExternals program entry args runtime = .done obs)
+    (returned : obs.outcome = .returned value) :
+    ∃ final bytes, UnifiedExecutionBudget program [] runtime env body final (.returned value) bytes ∧
+      obs = ReturnedObservation final value := by
+  obtain ⟨_, safe⟩ := available guard fuel
+  obtain ⟨_, _, execution, _, same⟩ :=
+    recoverEntry source found code positive bound safe done returned
+  exact ⟨_, _, execution, same⟩
 
 end FirBlueprint.Targets.UnifiedFragment
