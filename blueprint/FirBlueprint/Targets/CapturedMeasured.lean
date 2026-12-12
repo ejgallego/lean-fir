@@ -13,7 +13,7 @@ open FirBlueprint.Targets.CapturedCorePrograms FirBlueprint.Targets.CapturedObje
 open FirBlueprint.Targets.CapturedRealAlgorithms
 open FirBlueprint.Targets.UnifiedFragment.ArrayExtension
 open private validationExternals from Fir.Validation.LCNF
-open private affineSource lengthSource sumSource TemporaryNat.argument
+open private affineSource spineSource sumSource TemporaryNat.argument
   from FirBlueprint.Targets.CapturedRealAlgorithms
 open private ofRCExecution Compiles from FirBlueprint.Targets.UnifiedArrayExtension
 
@@ -100,17 +100,25 @@ theorem affineMeasured (left : NatArgument runtime av a) (right : NatArgument ru
   obtain rfl := Option.some.inj (found.symm.trans affineAddDecl.findDecl)
   exact ⟨by cbv, by cbv⟩
 
-theorem lengthMeasured (encoded : EncodedNatList runtime input xs)
+theorem spineMeasured {n} (encoded : LengthSpine runtime input n)
     (fresh : ∀ loc cell, findCell? runtime.heap loc = some cell → loc < runtime.nextLocation) :
-    ∃ final value, NatArgument final value xs.length ∧
+    ∃ final value, NatArgument final value n ∧
       MeasuredReturn capturedRecursiveLength ``sourceRecursiveLength #[input] runtime final value
-        (11 * xs.length + 5) (lengthBytes xs) := by
-  obtain ⟨final, value, _, _, natural, proof⟩ := lengthSource encoded fresh
+        (11 * n + 5) (spineBytes n) := by
+  obtain ⟨final, value, _, _, natural, proof⟩ := spineSource encoded fresh
   refine ⟨final, value, TemporaryNat.argument natural, counted capturedRecursiveLength_unifiedProgram
     recursiveLengthDecl.findDecl recursiveLengthDecl.body (by decide) rfl ?_ proof⟩
   intro add found
   obtain rfl := Option.some.inj (found.symm.trans lengthAddDecl.findDecl)
   exact ⟨by cbv, by cbv⟩
+
+theorem lengthMeasured (encoded : EncodedNatList runtime input xs)
+    (fresh : ∀ loc cell, findCell? runtime.heap loc = some cell → loc < runtime.nextLocation) :
+    ∃ final value, NatArgument final value xs.length ∧
+      MeasuredReturn capturedRecursiveLength ``sourceRecursiveLength #[input] runtime final value
+        (11 * xs.length + 5) (lengthBytes xs) := by
+  rw [lengthBytes_eq]
+  exact spineMeasured encoded.toSpine fresh
 
 theorem sumMeasured (encoded : EncodedNatList runtime input xs)
     (fresh : ∀ loc cell, findCell? runtime.heap loc = some cell → loc < runtime.nextLocation) :

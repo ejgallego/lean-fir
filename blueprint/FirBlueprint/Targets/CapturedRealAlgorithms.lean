@@ -577,6 +577,19 @@ inductive EncodedNatList (runtime : RuntimeState) : Value → List Nat → Prop 
       (rest : EncodedNatList runtime tailValue ns) :
       EncodedNatList runtime input (n :: ns)
 
+/-- The captured length case split tests only tags zero and one.
+The nonempty branch projects just the tail. -/
+inductive LengthSpine (s : RuntimeState) : Value → Nat → Prop where
+  | nil (tag : getTag s input = .ok 0) : LengthSpine s input 0
+  | cons (tag : getTag s input = .ok 1) (tail : getObjectField s input 1 = .ok rest)
+      (next : LengthSpine s rest n) : LengthSpine s input (n + 1)
+
+theorem EncodedNatList.toSpine {runtime input xs}
+    (list : EncodedNatList runtime input xs) : LengthSpine runtime input xs.length := by
+  induction list with
+  | nil => exact .nil rfl
+  | cons tag _ tail _ _ rest => exact .cons tag tail rest
+
 private abbrev CellsBefore (runtime : RuntimeState) : Prop :=
   ∀ location cell, findCell? runtime.heap location = some cell → location < runtime.nextLocation
 
@@ -841,27 +854,35 @@ def lengthBytes : List Nat → Nat
   | [] => naturalAllocationBytes 0
   | _ :: xs => lengthBytes xs + (naturalAllocationBytes 1 + naturalAllocationBytes (xs.length + 1))
 
+/-- The length charge depends only on the number of tail projections. -/
+def spineBytes : Nat → Nat
+  | 0 => naturalAllocationBytes 0
+  | n + 1 => spineBytes n + (naturalAllocationBytes 1 + naturalAllocationBytes (n + 1))
+
+theorem lengthBytes_eq (xs : List Nat) : lengthBytes xs = spineBytes xs.length := by
+  induction xs <;> simp_all [lengthBytes, spineBytes]
+
 /-- Allocation charge along the captured recursive sum body. -/
 def sumBytes : List Nat → Nat
   | [] => naturalAllocationBytes 0
   | x :: xs => sumBytes xs + naturalAllocationBytes (x + xs.sum)
 
-private theorem lengthSource {runtime : RuntimeState} {input : Value} {xs : List Nat}
-    (encoded : EncodedNatList runtime input xs) (fresh : CellsBefore runtime) :
+private theorem spineSource {runtime : RuntimeState} {input : Value} {size : Nat}
+    (encoded : LengthSpine runtime input size) (fresh : CellsBefore runtime) :
     ∃ final result, RuntimeExtension runtime final ∧ CellsBefore final ∧
-      TemporaryNat runtime.nextLocation final result xs.length ∧
+      TemporaryNat runtime.nextLocation final result size ∧
       CountedRC capturedRecursiveLength runtime [(recursiveLengthDecl.params[0].fvarId, input)]
-        (codeOf recursiveLengthDecl) final result (lengthBytes xs) (11 * xs.length + 3) := by
+        (codeOf recursiveLengthDecl) final result (spineBytes size) (11 * size + 3) := by
   induction encoded with
-  | nil =>
+  | nil tag =>
     exact ⟨runtime, .object (.tagged 0), .refl _, fresh, .tagged 0,
-      .caseOf ⟨_, 0, rfl, rfl, rfl⟩ (.literal (n := 0) rfl (.ret (lookup_bind_self ..)))⟩
-  | @cons input headValue tailValue n ns tag head tail natural rest ih =>
+      .caseOf ⟨_, 0, rfl, tag, rfl⟩ (.literal (n := 0) rfl (.ret (lookup_bind_self ..)))⟩
+  | @cons input tailValue n tag tail rest ih =>
     obtain ⟨middle, count, extension, middleFresh, countTemp, recursive⟩ := ih
     let one := (literal middle (.nat 1)).1
     let oneValue := (literal middle (.nat 1)).2
-    let added := NatFragment.additionRuntime one count oneValue (ns.length + 1)
-    let result := (literal one (.nat (ns.length + 1))).2
+    let added := NatFragment.additionRuntime one count oneValue (n + 1)
+    let result := (literal one (.nat (n + 1))).2
     have middleToOne : RuntimeExtension middle one := literalExtension _ _
     have oneFresh : CellsBefore one := literalFresh _ _ middleFresh
     have oneToAdded : RuntimeExtension one added := additionExtension _ _ _ _
@@ -869,7 +890,7 @@ private theorem lengthSource {runtime : RuntimeState} {input : Value} {xs : List
     have countAtOne := countTemp.afterExtension middleFresh middleToOne
     have countAtAdded := countAtOne.afterExtension oneFresh oneToAdded
     obtain ⟨final, released, frame, old⟩ := countAtAdded.release
-    have kept := (additionTemporary one count oneValue (ns.length + 1)).survivesOlderRelease
+    have kept := (additionTemporary one count oneValue (n + 1)).survivesOlderRelease
       frame (countAtOne.heapBelow oneFresh)
     have preFinal := (extension.trans middleToOne).trans oneToAdded
     refine ⟨final, result, frame.extension preFinal old, frame.fresh addedFresh,
@@ -880,6 +901,15 @@ private theorem lengthSource {runtime : RuntimeState} {input : Value} {xs : List
     exact .add (target := lengthAddDecl) rfl (evalTwo rfl rfl) lengthAddDecl.findDecl rfl rfl
       countAtOne.argument (NatFragment.literalNatArgument middle 1)
       (.dec rfl released (.ret (lookup_bind_self ..)))
+
+private theorem lengthSource {runtime : RuntimeState} {input : Value} {xs : List Nat}
+    (encoded : EncodedNatList runtime input xs) (fresh : CellsBefore runtime) :
+    ∃ final result, RuntimeExtension runtime final ∧ CellsBefore final ∧
+      TemporaryNat runtime.nextLocation final result xs.length ∧
+      CountedRC capturedRecursiveLength runtime [(recursiveLengthDecl.params[0].fvarId, input)]
+        (codeOf recursiveLengthDecl) final result (lengthBytes xs) (11 * xs.length + 3) := by
+  rw [lengthBytes_eq]
+  exact spineSource encoded.toSpine fresh
 
 private theorem sumSource {runtime : RuntimeState} {input : Value} {xs : List Nat}
     (encoded : EncodedNatList runtime input xs) (fresh : CellsBefore runtime) :
