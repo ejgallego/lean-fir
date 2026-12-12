@@ -2,7 +2,7 @@ import Verso
 import VersoManual
 import VersoBlueprint
 import FirBlueprint.Chapters.W6
-import FirBlueprint.Targets.NumericBodyExport
+import FirBlueprint.Targets.MixedArithmeticRead
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -432,7 +432,7 @@ refinement supplies the call in the paid body.
 :::
 
 
-:::theorem "tagged-entry" (parent := "execution") (uses := "tagged-arithmetic, lcnf-entry-condition, concrete-value-relation") (lean := "FirBlueprint.Targets.TaggedCalls.providerLaws, FirBlueprint.Targets.TaggedCalls.enough, FirBlueprint.Targets.TaggedCalls.prepare") (autoDeps := false)
+:::theorem "tagged-entry" (parent := "execution") (uses := "tagged-arithmetic, lcnf-entry-condition, concrete-value-relation") (lean := "FirBlueprint.Targets.TaggedCalls.providerLaws, FirBlueprint.Targets.TaggedCalls.enough, FirBlueprint.Targets.TaggedCalls.preparePair, FirBlueprint.Targets.TaggedCalls.prepare") (autoDeps := false)
 Prepare both arguments on the initial heap, preserving their tagged
 representations. The resulting entry satisfies the full frame at the
 predicted price.
@@ -599,6 +599,102 @@ Recover typed reads from the initial state relation. The prediction
 builds the whole paid derivation at its computed charge. Apply the
 export theorem and replay the successful restricted run under
 validation. No uniform address-space law is required.
+:::
+
+
+## Five imports in one generated export
+%%%
+tag := "mixed-arithmetic"
+htmlSplit := .never
+%%%
+
+Take two natural payloads `a` and `b` between zero and `4294967295`
+inclusive. Write `z = a + b`. The entry adds them as naturals, converts
+the sum to an integer, negates it, subtracts the positive integer and
+adds that integer back. The final result is `−z`. Reading the intermediate
+values from the final store also tests that later calls preserve
+the earlier values.
+
+:::definition "mixed-program" (parent := "contracts") (uses := "numeric-body, tagged-program") (lean := "FirBlueprint.Targets.MixedArithmetic.step, FirBlueprint.Targets.MixedArithmetic.body, FirBlueprint.Targets.MixedArithmetic.mainDecl, FirBlueprint.Targets.MixedArithmetic.prog, FirBlueprint.Targets.MixedArithmetic.symbolic, FirBlueprint.Targets.MixedArithmetic.raw, FirBlueprint.Targets.MixedArithmetic.physical, FirBlueprint.Targets.MixedArithmetic.Compiled, FirBlueprint.Targets.MixedArithmetic.Generated") (autoDeps := false)
+The five imports occupy indices zero through four in execution
+order. The sole defined function has two tagged inputs, five
+object locals and one object result. Export lookup selects index five.
+:::
+
+
+:::theorem "mixed-compiler" (parent := "execution") (uses := "mixed-program, supported-export-package") (lean := "FirBlueprint.Targets.MixedArithmetic.producer, FirBlueprint.Targets.MixedArithmetic.plan, FirBlueprint.Targets.MixedArithmetic.static, FirBlueprint.Targets.MixedArithmetic.lowered, FirBlueprint.Targets.MixedArithmetic.checked, FirBlueprint.Targets.MixedArithmetic.translated, FirBlueprint.Targets.MixedArithmetic.wasmValid, FirBlueprint.Targets.MixedArithmetic.pipeline, FirBlueprint.Targets.MixedArithmetic.compiled") (autoDeps := false)
+The source body fits the numeric grammar. Supported lowering,
+symbolic validation, Talos adaptation and host resolution succeed.
+The selected function has the displayed physical body and result kind.
+:::
+:::proof "mixed-compiler" (uses := "tagged-compiler")
+Check lowering, the two validators and translation separately.
+Normalize the external names before checking import uniqueness.
+Use the pipeline equations to select the generated declaration
+and its export in one context.
+:::
+
+
+:::definition "mixed-prediction" (parent := "contracts") (uses := "mixed-program, numeric-body, signed-response-shape") (lean := "FirBlueprint.Targets.MixedArithmetic.issue, FirBlueprint.Targets.MixedArithmetic.issueInt, FirBlueprint.Targets.MixedArithmetic.s1, FirBlueprint.Targets.MixedArithmetic.s2, FirBlueprint.Targets.MixedArithmetic.s3, FirBlueprint.Targets.MixedArithmetic.s4, FirBlueprint.Targets.MixedArithmetic.s5, FirBlueprint.Targets.MixedArithmetic.cost, FirBlueprint.Targets.MixedArithmetic.count, FirBlueprint.Targets.MixedArithmetic.prediction, FirBlueprint.Targets.MixedArithmetic.events") (autoDeps := false)
+The five predicted states retain every event. The meter sums
+the response costs including the intermediate values. The location
+counter records source heap allocations, starting from zero.
+:::
+
+
+:::theorem "mixed-cost" (parent := "execution") (uses := "mixed-prediction, tagged-arithmetic") (lean := "FirBlueprint.Targets.MixedArithmetic.int_eq, FirBlueprint.Targets.MixedArithmetic.readable, FirBlueprint.Targets.MixedArithmetic.survives, FirBlueprint.Targets.MixedArithmetic.keep, FirBlueprint.Targets.MixedArithmetic.computed, FirBlueprint.Targets.MixedArithmetic.uncons, FirBlueprint.Targets.MixedArithmetic.calls, FirBlueprint.Targets.MixedArithmetic.bounded, FirBlueprint.Targets.MixedArithmetic.totalCost, FirBlueprint.Targets.MixedArithmetic.calculated, FirBlueprint.Targets.MixedArithmetic.value, FirBlueprint.Targets.MixedArithmetic.retained, FirBlueprint.Targets.MixedArithmetic.trace, FirBlueprint.Targets.MixedArithmetic.cursor") (autoDeps := false)
+The body predicts `−z` and a reserve of zero for `z = 0`,
+120 bytes for `1 ≤ z ≤ 2147483647` and 200 bytes above that.
+The source allocates no heap cells through `1073741824`,
+one through `2147483647`, two at `2147483648` and four above it.
+These figures exclude input preparation.
+:::
+:::proof "mixed-cost" (uses := "tagged-path, signed-realization, signed-boundary")
+The sum fits a source natural tag. Each signed magnitude fits
+one limb. Small negative integers still need promoted tags in
+wasm32. The doubled negative crosses the source boundary first.
+An allocation goes above all earlier heap keys, preserving the
+positive operand for subtraction and addition and every result
+for later inspection.
+:::
+
+
+:::definition "mixed-invocation" (parent := "contracts") (uses := "mixed-prediction, numeric-dispatch, tagged-readback, lcnf-entry-condition") (lean := "FirBlueprint.Targets.MixedArithmetic.singleDepth, FirBlueprint.Targets.MixedArithmetic.parameters, FirBlueprint.Targets.MixedArithmetic.Invocation, FirBlueprint.Targets.MixedArithmetic.event?, FirBlueprint.Targets.MixedArithmetic.inspect?, FirBlueprint.Targets.MixedArithmetic.history, FirBlueprint.Targets.MixedArithmetic.execute?") (autoDeps := false)
+Prepare both arguments in the initial store. The runner resolves
+the export, invokes Wasm, checks five names in order and reads
+the result lanes using the final heap. The first event uses the
+natural decoder. The other four use the signed decoder.
+:::
+
+
+:::theorem "mixed-run" (parent := "execution") (uses := "mixed-invocation, supported-export-package, return-post") (lean := "FirBlueprint.Targets.MixedArithmetic.singleDepth_run, FirBlueprint.Targets.MixedArithmetic.atOne, FirBlueprint.Targets.MixedArithmetic.enough, FirBlueprint.Targets.MixedArithmetic.decoded, FirBlueprint.Targets.MixedArithmetic.invocation, FirBlueprint.Targets.MixedArithmetic.generated") (autoDeps := false)
+One compilation works for every input pair in range. The two
+source handlers agree at every fuel. The named source run
+finishes exactly from fuel 18. The raw Wasm run exhausts fuel at
+zero and satisfies the refined return postcondition at every
+positive nesting limit.
+:::
+:::proof "mixed-run" (uses := "mixed-compiler, mixed-cost, numeric-preservation, tagged-entry, numeric-laws")
+Build the entry from the tagged arguments and the combined
+provider laws. Apply the numeric agreement theorem. Each
+successful import consumes three source transitions. At the target,
+all calls are imports and no instruction requests a tail call.
+Thus one level suffices for the entire straight-line body.
+:::
+
+
+:::theorem "mixed-agreement" (parent := "execution") (uses := "mixed-invocation, mixed-prediction, concrete-runtime-relation") (lean := "FirBlueprint.Targets.MixedArithmetic.inspect, FirBlueprint.Targets.MixedArithmetic.executes, FirBlueprint.Targets.MixedArithmetic.agreement") (autoDeps := false)
+For every positive nesting limit the runner returns `−z`
+and the list `[z, z, −z, −2z, −z]`. It returns no result at zero.
+The source conclusion identifies the complete return observation
+and the exact location counter.
+:::
+:::proof "mixed-agreement" (uses := "mixed-run, mixed-cost, natural-operand-decoding, signed-provider-laws")
+Match the five source events against the concrete trace.
+Use the retained value interpretations to decode each recorded
+lane in the same final heap. The second use of the positive
+integer still reads the original value even when it occupies a
+heap cell.
 :::
 
 

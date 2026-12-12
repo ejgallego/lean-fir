@@ -475,7 +475,11 @@ The {ref "numeric-bodies"}[mixed-body proof] composes these decisions
 with natural literals and signed calls. The {bpref "numeric-recognition"}[source
 reader] determines the minimum fuel and complete return observation.
 {bpref "numeric-preservation"}[Preservation] uses the combined provider
-and an invocation-specific reserve.
+and an invocation-specific reserve. In the
+{ref "mixed-arithmetic"}[five-import example] the source location count
+and the Wasm reserve change at different thresholds. The
+{bpref "mixed-agreement"}[execution theorem] reads the full
+sequence of arithmetic results from the final heap.
 
 ## Shared semantic decision: Int responses
 
