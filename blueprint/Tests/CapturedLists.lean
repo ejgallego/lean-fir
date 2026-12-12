@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.CapturedListRunner
+import FirBlueprint.Targets.CapturedListExecutable
 
 /-! Run both captured list exports with their own real imports. Check the
 raw result just below the expected fuel threshold as well as the decoded answer.

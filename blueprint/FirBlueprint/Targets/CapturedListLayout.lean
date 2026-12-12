@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.CapturedListRunner
+import FirBlueprint.Targets.UnifiedArrayExtension
 import FirBlueprint.Targets.NumericBodyDepth
 
 /-! The two captured list functions share the same two tag tests and one
@@ -90,6 +90,5 @@ theorem sumLayout {sym target hosts} (compiled : Compiles capturedListSum sym ta
   subst target hosts
   refine ⟨by cbv, rfl, rfl, ⟨⟨_, rfl, rfl, rfl⟩, rfl⟩, ⟨⟨_, rfl, rfl, rfl⟩, rfl⟩, ?_, rfl, rfl⟩
   intro _; exact ⟨⟨_, rfl, rfl, rfl⟩, rfl⟩
-
 
 end FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry

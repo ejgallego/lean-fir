@@ -1,5 +1,5 @@
 import FirBlueprint.Targets.CapturedListRunner
-import FirBlueprint.Targets.CapturedListEncoding
+import FirBlueprint.Targets.CapturedListDepth
 
 /-! Enter the captured recursive exports from ordinary Lean lists. -/
 
@@ -46,25 +46,42 @@ theorem length {xs} (small : Words xs) (room : heapBase + bytes xs ≤ wordModul
   obtain ⟨sym, target, hosts, compiled, preserve⟩ := Captures.lengthExport
   obtain ⟨st, word, w, encoded, state, repr⟩ :=
     encode sym target.wasmModule xs small.tagged (reserve := 0) (by simpa using room)
-  exact agreement capturedRecursiveLength_unifiedProgram Static.captures.2.1 compiled encoded
-    (preserve state (fixtureEncodedNatList xs small) repr)
+  have fixture := fixtureEncodedNatList xs small
+  obtain ⟨index, layout⟩ := lengthLayout compiled
+  exact agreement capturedRecursiveLength_unifiedProgram Static.captures.2.1 compiled encoded index
+    (depth layout state.related state.clear fixture repr) (preserve state fixture repr)
 
 theorem sum {xs} (small : Words xs) (room : heapBase + (bytes xs + sumBytes xs) ≤ wordModulus) :
     Agreement capturedListSum ``sourceListSum xs xs.sum (sumBytes xs) := by
   obtain ⟨sym, target, hosts, compiled, preserve⟩ := Captures.sumExport
   obtain ⟨st, word, w, encoded, state, repr⟩ :=
     encode sym target.wasmModule xs small.tagged (reserve := sumBytes xs) room
-  exact agreement capturedListSum_unifiedProgram Static.captures.2.2 compiled encoded
-    (preserve state (fixtureEncodedNatList xs small) repr)
+  have fixture := fixtureEncodedNatList xs small
+  obtain ⟨index, layout⟩ := sumLayout compiled
+  exact agreement capturedListSum_unifiedProgram Static.captures.2.2 compiled encoded index
+    (depth layout state.related state.clear fixture repr) (preserve state fixture repr)
 
-/-- For length, a successful evaluation exists exactly when the input fits,
-with the result fixed by the original Lean function. -/
-theorem length_iff {xs} (small : Words xs) (answer : Nat) :
-    (∃ gas, evaluate? capturedRecursiveLength ``sourceRecursiveLength gas xs = some answer) ↔
-      heapBase + bytes xs ≤ wordModulus ∧ answer = sourceRecursiveLength xs := by
+/-- For length the input must fit, and the threshold depends only on
+the spine. The original Lean function fixes the mathematical answer. -/
+theorem length_eq_some {xs} (small : Words xs) (gas answer : Nat) :
+    evaluate? capturedRecursiveLength ``sourceRecursiveLength gas xs = some answer ↔
+      heapBase + bytes xs ≤ wordModulus ∧ 3 * xs.length + 2 ≤ gas ∧
+        answer = sourceRecursiveLength xs := by
   by_cases room : heapBase + bytes xs ≤ wordModulus
-  · rw [(length small room).iff, length_eq, and_iff_right room]
+  · rw [(length small room).result, length_eq, and_iff_right room]
+    split <;> simp_all [eq_comm]
   · simp [room, evaluate?, noRoom small (Nat.lt_of_not_ge room)]
 
+theorem length_words (xs : List UInt32) (bound : xs.length ≤ 48806434) (gas : Nat) :
+    evaluate? capturedRecursiveLength ``sourceRecursiveLength gas (xs.map UInt32.toNat) =
+      if 3 * xs.length + 2 ≤ gas then some xs.length else none := by
+  have room := (input_uniform_iff _).mpr bound _ (words xs) (List.length_map ..)
+  simpa using (length (words xs) room).result gas
+
+theorem sum_words (xs : List UInt32) (bound : xs.length ≤ 33554424) (gas : Nat) :
+    evaluate? capturedListSum ``sourceListSum gas (xs.map UInt32.toNat) =
+      if 3 * xs.length + 2 ≤ gas then some (sourceListSum (xs.map UInt32.toNat)) else none := by
+  have room := sum_fits (words xs) (by simpa using bound)
+  simpa [listSum_eq] using (sum (words xs) room).result gas
 
 end FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry
