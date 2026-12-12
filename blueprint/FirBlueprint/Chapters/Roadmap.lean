@@ -469,22 +469,22 @@ The existing example slice is Nat addition in the actual validation interpreter.
 
 ## Shared semantic decision: Int responses
 
-W6/root have the request to reconcile validation's tagged small-Int responses
-with the present heap-only W6 contract. The recommended first acceptance case
-is {InlineLean.lean}`Int.ofNat 0`: response, heap effects, refinement and allocation cost must
-agree. The reviewed discrepancy is between a tagged small-Int validation
-response and an always-allocating W6 response. One option is a representation-aware
-W6 response/refinement and cost model, preserving validation behavior. Another
-is an explicit normalization bridge with observation and ownership proofs.
-The first is the review recommendation; the semantic owners must settle it.
-This decision is still open in this Blueprint; it does not block documenting
-the other obligations.
+The {bpref "signed-realization"}[four validation operations] now
+have an exact operand domain and response. The
+{bpref "signed-provider-laws"}[concrete implementation] handles
+both tags and heap integers with the existing result laws.
+The {bpref "signed-acceptance"}[zero and minus-one cases] check
+the different allocation effects. The
+{bpref "signed-boundary"}[invocation theorem] includes the
+decoded result, both traces, remaining space and exact failure.
 
-The {ref "external-int-response-boundary"}[Int representation decision] gives
-the discrepancy, checked example and implementation sources.
-{bpref "external-spec"}[] remains an explicit hole while this and the wider
-primitive coverage are reviewed. We must not make the specification reject
-successful supported calls just to obtain admission.
+The {bpref "signed-admission"}[production admission criterion]
+still excludes every signed 32-bit result on these aligned
+calls. W6 and root must decide how to admit the tagged branch.
+The current name restriction prevents treating it as a
+natural call. The {ref "external-int-response-boundary"}[representation
+review] records this boundary. The {bpref "external-spec"}[global
+specification] remains open beyond the individual families.
 
 ## Assemble the external contract and implementation coverage
 

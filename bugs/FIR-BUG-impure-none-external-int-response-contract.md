@@ -96,7 +96,21 @@ Do not declare the current validation implementation satisfies the heap-only
 contract, silently change its semantics, or rule out tagged responses in the
 Blueprint's primitive specification to make admission vacuous.
 
-No fix or committed production regression yet; both Lean probes above passed.
+On the 4.37 integration branch, `make blueprint-targets` checks
+[SignedSite](../blueprint/FirBlueprint/Targets/SignedSite.lean)
+and [SignedExamples](../blueprint/FirBlueprint/Targets/SignedExamples.lean).
+For aligned successful validation calls to `Int.ofNat`, `Int.neg`, `Int.add`
+and `Int.sub`, `Signed.admission` proves the current pure-external union
+admits some price exactly outside the signed 32-bit interval.
+
+The proof-side provider satisfies all three existing W6 result laws for
+those four operations. `Signed.boundary` proves the precise invocation
+condition and postcondition. Nonnegative signed tags are immediate.
+Negative signed tags have unsigned payloads above 2147483647 and
+consume 40 target bytes as promoted tags with no source allocation.
+Larger integers allocate ordinary limb objects. The zero and minus-one
+cases use actual dispatcher and provider calls. No shared admission
+rule has changed.
 
 ## Workaround
 

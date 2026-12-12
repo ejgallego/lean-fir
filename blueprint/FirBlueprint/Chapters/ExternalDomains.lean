@@ -2,6 +2,7 @@ import Verso
 import VersoManual
 import VersoBlueprint
 import FirBlueprint.Chapters.W6
+import FirBlueprint.Targets.SignedExamples
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -184,15 +185,146 @@ for zero. Validation's `encodeIntValue` uses a signed-32-bit tagged value when
 possible. The recorded {InlineLean.lean}`Int.ofNat 0` probe returned tagged zero, preserving
 heap and cursor, and could not equal any W6 canonical integer response.
 
-One option preserves validation behavior and makes the W6 response, refinement
-and cost model representation-aware. The alternative is an explicit
-normalization bridge with proofs about observations and ownership. The former
-is the review recommendation; W6/root own the decision. Its first acceptance
-case is {InlineLean.lean}`Int.ofNat 0`, aligning response, heap effects, refinement and cost.
+We can preserve validation behavior and refine both representations
+using the current handler laws. The {bpref "signed-admission"}[admission
+criterion] isolates the remaining production change. The proof here
+leaves the shared contracts intact. W6 and root still own that decision.
 The published [validation encoder](https://github.com/ejgallego/lean-fir/blob/8f4222cb2b540b20020fd1c246da968e772295d6/Fir/Validation/LCNF.lean#L232) and
 [W6 integer response](https://github.com/ejgallego/lean-fir/blob/8f4222cb2b540b20020fd1c246da968e772295d6/Fir/Wasm/Concrete/ExternalCorrectness.lean#L322) expose this difference. It prevents claiming
 that the current contract covers validation; it does not refute the conditional
 compiler theorem as stated.
+
+## Which integers can cross the boundary?
+
+:::definition "signed-response" (parent := "contracts") (uses := "source-runtime-model, semantic-natural-response, external_request_protocol") (lean := "FirBlueprint.Targets.Signed.small, FirBlueprint.Targets.Signed.tag?, FirBlueprint.Targets.Signed.signed, FirBlueprint.Targets.Signed.Argument, FirBlueprint.Targets.Signed.response") (autoDeps := false)
+An integer in the signed 32-bit interval has a tag whose low
+32 bits are its two's complement encoding. The semantic
+response for a tag is the natural response for its unsigned
+payload. All other results allocate an ordinary integer.
+Accept a tagged operand up to 4294967295 or a live heap integer.
+:::
+
+
+:::theorem "signed-validation-values" (parent := "execution") (uses := "signed-response") (lean := "FirBlueprint.Targets.Signed.tag_iff, FirBlueprint.Targets.Signed.none_iff, FirBlueprint.Targets.Signed.immediate, FirBlueprint.Targets.Signed.payloadBound, FirBlueprint.Targets.Signed.tagged, FirBlueprint.Targets.Signed.encode, FirBlueprint.Targets.Signed.matches_iff, FirBlueprint.Targets.Signed.decode, FirBlueprint.Targets.Signed.reusable") (autoDeps := false)
+Validation decodes exactly these arguments. Its encoder
+returns the specified value, heap, next location and world.
+The result is a valid operand after resumption. It agrees
+with some heap-only integer response exactly outside the
+signed 32-bit interval.
+:::
+:::proof "signed-validation-values" (uses := "semantic-natural-response, external_resumption")
+Invert the two signed constructors and bound the payload
+before converting to UInt64. A tag preserves heap and cursor.
+The other case puts a fresh integer at the head of the heap.
+The distinct reference constructors separate the responses.
+:::
+
+
+:::definition "signed-requests" (parent := "contracts") (uses := "signed-response, nat-add-input-domain, external_request_protocol") (lean := "FirBlueprint.Targets.Signed.Op, FirBlueprint.Targets.Signed.Op.name, FirBlueprint.Targets.Signed.Op.calc, FirBlueprint.Targets.Signed.Op.eval, FirBlueprint.Targets.Signed.Inputs, FirBlueprint.Targets.Signed.lookup?, FirBlueprint.Targets.Signed.source, FirBlueprint.Targets.Signed.contract") (autoDeps := false)
+`Int.ofNat` takes a natural, `Int.neg` one integer and
+`Int.add` and `Int.sub` two integers each. The relation fixes
+arity, mathematical operands and the complete response, with
+no metadata restriction. The source implementation runs the
+validation dispatcher on these names and rejects the rest.
+:::
+
+
+:::theorem "signed-realization" (parent := "execution") (uses := "signed-requests") (lean := "FirBlueprint.Targets.Signed.eval_iff, FirBlueprint.Targets.Signed.dispatcher, FirBlueprint.Targets.Signed.validation_iff, FirBlueprint.Targets.Signed.lookup_iff, FirBlueprint.Targets.Signed.source_iff, FirBlueprint.Targets.Signed.implements") (autoDeps := false)
+On these four names a successful validation call is equivalent
+to the stated operand and response relation. The restricted
+dispatcher realizes exactly the resulting contract.
+:::
+:::proof "signed-realization" (uses := "signed-validation-values, nat-add-success-domain")
+Reduce each dispatch branch at the supplied name. Separate
+wrong arity from a decoder fault. In the successful cases
+the arguments determine the integer passed to the encoder.
+:::
+
+
+:::definition "signed-provider" (parent := "contracts") (uses := "signed-requests, concrete-value-relation, natural-operand-decoder, address-space") (lean := "FirBlueprint.Targets.Signed.readPayload, FirBlueprint.Targets.Signed.read, FirBlueprint.Targets.Signed.Lanes, FirBlueprint.Targets.Signed.Op.physical, FirBlueprint.Targets.Signed.bytes, FirBlueprint.Targets.Signed.allocate, FirBlueprint.Targets.Signed.provider, FirBlueprint.Targets.Signed.failed") (autoDeps := false)
+Read immediate and promoted tags as signed payloads. For
+other heap addresses require the integer decoder. Use the
+natural allocator for tags and the signed limb allocator
+otherwise. Predict errors at the same representation, including
+the integer limb-count limit.
+:::
+
+
+:::theorem "signed-provider-laws" (parent := "execution") (uses := "signed-provider, concrete-runtime-relation, signed-requests") (lean := "FirBlueprint.Targets.Signed.readTagged, FirBlueprint.Targets.Signed.readHeap, FirBlueprint.Targets.Signed.read_refines, FirBlueprint.Targets.Signed.lanesOfIndex, FirBlueprint.Targets.Signed.lanes, FirBlueprint.Targets.Signed.physical_eq, FirBlueprint.Targets.Signed.handler, FirBlueprint.Targets.Signed.separate, FirBlueprint.Targets.Signed.integer, FirBlueprint.Targets.Signed.natural, FirBlueprint.Targets.Signed.scalar") (autoDeps := false)
+The concrete provider satisfies all three W6 result laws
+against the restricted implementation. It recovers the
+mathematical result at any related request in the domain.
+:::
+:::proof "signed-provider-laws" (uses := "signed-realization, natural-operand-decoding, nat-rooted-refinement")
+Read each argument using its actual related kind. The
+integer law applies when validation allocates. The natural
+law applies to tags, with the payload uniquely determined by
+the response. No operation here returns a scalar.
+:::
+
+
+:::definition "signed-paid" (parent := "contracts") (uses := "signed-provider, concrete-runtime-relation, refinement-witness, address-space") (lean := "FirBlueprint.Targets.Signed.Paid") (autoDeps := false)
+A paid invocation records the actual allocation, returned
+lane, pure external postcondition, persistence of closure
+allocations, residual budget, cursor equality and decoded integer.
+:::
+
+
+:::theorem "signed-boundary" (parent := "execution") (uses := "signed-paid, signed-requests, signed-response") (lean := "FirBlueprint.Targets.Signed.price, FirBlueprint.Targets.Signed.cursor, FirBlueprint.Targets.Signed.exhausted, FirBlueprint.Targets.Signed.invoke, FirBlueprint.Targets.Signed.boundary") (autoDeps := false)
+A related call with `tobject` result and valid initial cursor
+succeeds exactly when the price fits. A small nonnegative
+integer is free. A small negative one needs 40 bytes for its
+promoted tag, despite the unchanged semantic heap. Larger
+magnitudes use the aligned integer price. Every sufficient
+budget yields a paid invocation. Insufficient space gives
+the predicted allocator error.
+:::
+:::proof "signed-boundary" (uses := "signed-provider-laws, signed-validation-values, signed-realization, nat-add-run-boundary")
+Recover the operands and split on the signed tag test.
+Apply the corresponding budgeted invocation rule. Read the
+physical result back from the new runtime using its value
+relation. On failure expose the allocator's limb count and
+the first overflowing address.
+:::
+
+
+:::theorem "signed-admission" (parent := "execution") (uses := "signed-requests, signed-provider, external-call-shape") (lean := "FirBlueprint.Targets.Signed.family, FirBlueprint.Targets.Signed.excluded, FirBlueprint.Targets.Signed.admission") (autoDeps := false)
+At a successful validation site for one of the four names,
+assume a `tobject` result and equal argument and parameter
+kind rows. Some cost satisfies the current production
+`PureExternalSupported` union exactly when the result lies
+outside the signed 32-bit interval. In that case the integer
+rule admits the computed price.
+:::
+:::proof "signed-admission" (uses := "signed-realization, signed-validation-values")
+Build the existing integer constructor from the call shape
+in the heap case. A tag cannot equal a heap reference.
+Neither the natural nor the scalar name family contains any
+of the four operations, even when the response happens to
+coincide with a natural response.
+:::
+
+
+:::definition "signed-unary" (parent := "contracts") (uses := "signed-requests, signed-provider") (lean := "FirBlueprint.Targets.Signed.unary, FirBlueprint.Targets.Signed.physical") (autoDeps := false)
+Use one object argument and one object result for a unary
+validation request and its corresponding concrete call.
+:::
+
+
+:::theorem "signed-acceptance" (parent := "execution") (uses := "signed-unary, signed-paid") (lean := "FirBlueprint.Targets.Signed.unaryRel, FirBlueprint.Targets.Signed.zero, FirBlueprint.Targets.Signed.negativeOne, FirBlueprint.Targets.Signed.endpoints") (autoDeps := false)
+On any related runtimes with a valid cursor, `Int.ofNat 0`
+returns physical word one with unchanged heaps at zero cost.
+The heap-only price for zero is 40. With 40 bytes available
+`Int.neg 1` returns a tag of 4294967295 that reads as minus
+one. Both signed endpoints are tagged and each adjacent
+integer outside the interval uses a heap cell.
+:::
+:::proof "signed-acceptance" (uses := "signed-boundary, signed-validation-values")
+Instantiate the request relation with the encoded immediate
+operands. Evaluate the signed tag and limb equations at the
+four boundary values.
+:::
+
 
 # Realization includes availability on a stated domain
 
