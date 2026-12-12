@@ -7,13 +7,15 @@ import FirBlueprint.Targets.ArrayFragmentPreservation
 import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
 import FirBlueprint.Targets.CapturedLengthSpine
-import FirBlueprint.Targets.CapturedAffineBoundary
+import FirBlueprint.Targets.CapturedAffineBatchWidth
+import FirBlueprint.Targets.CapturedAffineHeader
 import FirBlueprint.Targets.CapturedSumIndex
 import FirBlueprint.Targets.CapturedRepeatedSum
-import FirBlueprint.Targets.UnifiedKnownBoxParam
+import FirBlueprint.Targets.UnifiedKnownBoxParamCompiled
+import FirBlueprint.Targets.UnifiedScalarFlowExamples
 import FirBlueprint.Targets.CapturedForwardHead
 import FirBlueprint.Targets.UnifiedCapacity
-import FirBlueprint.Targets.UnifiedIncrementSequence
+import FirBlueprint.Targets.UnifiedIncrementFirstOverflow
 import FirBlueprint.Targets.UnifiedCapacityRejection
 import FirBlueprint.Targets.UnifiedProductTrace
 import FirBlueprint.Targets.GuardWasmRuns
@@ -850,6 +852,22 @@ before the decoder can read its payload.
 
 ## Finding the first failed guard
 
+:::definition "unified-block-policy" (parent := "contracts") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.BlockPolicy") (autoDeps := false)
+A block policy gives an entry condition independent of the runtime and a
+condition for code in progress. A direct binding can carry facts about its
+result. A suspended continuation must be safe to resume with a fresh result.
+:::
+
+:::theorem "unified-block-preservation" (parent := "execution") (uses := "unified-block-policy, executable_evaluation") (lean := "FirBlueprint.Targets.UnifiedFragment.BlockPolicy.reachable") (autoDeps := false)
+Every policy holds at the current block of every reachable interpreter
+state, with any external handler. The program itself is unchanged.
+:::
+:::proof "unified-block-preservation"
+Record the entry condition for suspended bodies, jump destinations and
+saved jump environments. An ordinary value binding or increment uses its
+local preservation rule. Returning from a call restores the saved conditions.
+:::
+
 :::definition "unified-code-origin" (parent := "contracts") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.continuation?, FirBlueprint.Targets.UnifiedFragment.Origin") (autoDeps := false)
 A block originates in the program if it is a declaration body or
 comes from one by taking continuations, join bodies or case arms.
@@ -862,7 +880,7 @@ the program and every current code block originates in it. The
 handler is arbitrary. In an admitted program each such block has a
 lexical join environment in which it passes the body check.
 :::
-:::proof "unified-origin-reachable"
+:::proof "unified-origin-reachable" (uses := "unified-block-preservation")
 Carry the origin of saved continuations and their jump destinations
 along with the current code. An invocation starts a declaration,
 a jump takes a recorded destination and a return restores saved
@@ -1030,6 +1048,23 @@ The remaining increments bound every intermediate count.
 Apply the checked execution theorem to this path. Conversely, a
 refining final heap must represent the source count in a 32-bit
 header. This converse does not identify a particular trap.
+:::
+
+:::definition "increment-overflow-case" (parent := "contracts") (uses := "increment-sequence") (lean := "FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.amounts, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.overflowError, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.overflowFailure") (autoDeps := false)
+Start with count one, add $`2^{32}-2` and then add one. The second
+increment asks for the first count outside the header field.
+:::
+
+:::theorem "increment-overflow-run" (parent := "execution") (uses := "increment-overflow-case, unified-checked-acceptance") (lean := "FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.total, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.firstCount, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.attemptedCount, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.sourceReturns, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.sourceFinalReferenceCount, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.concreteHostFirstOverflow, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.installedHostFirstOverflow, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.compiledExportFirstOverflow") (autoDeps := false)
+FIR returns with count $`2^{32}` for every payload. On payload 4294967299,
+the compiled export traps on the second increment. The host records a
+reference-count header overflow at $`2^{32}`. The last header still
+contains $`2^{32}-1`.
+:::
+:::proof "increment-overflow-run" (uses := "increment-sequence-bound")
+Follow the source increments and inspect the failing operation in the
+installed host. Evaluate the generated export and read the header in the
+trap store to distinguish failure of the second increment from the first.
 :::
 
 :::theorem "zero-push-rejection" (parent := "execution") (uses := "unified-capacity-export, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.zeroPushProviderRejects") (autoDeps := false)
@@ -1600,6 +1635,78 @@ Track the parameter through the initial binding and allocation.
 Reading the newly bound box recovers that scalar even if an earlier
 binding used the same identifier.
 :::
+
+:::definition "known-box-parameter-instance" (parent := "contracts") (uses := "known-box-parameter") (lean := "FirBlueprint.Targets.UnifiedFragment.KnownBoxParamCompiled.spec, FirBlueprint.Targets.UnifiedFragment.KnownBoxParamCompiled.program, FirBlueprint.Targets.UnifiedFragment.KnownBoxParamCompiled.sourceDecl, FirBlueprint.Targets.UnifiedFragment.KnownBoxParamCompiled.sourceEnv") (autoDeps := false)
+Use a single unsigned 64-bit parameter and result, with a temporary
+heap box between them.
+:::
+
+:::theorem "known-box-parameter-run" (parent := "execution") (uses := "known-box-parameter-instance, unified-program, unified-execution-budget") (lean := "FirBlueprint.Targets.UnifiedFragment.KnownBoxParamCompiled.admitted, FirBlueprint.Targets.UnifiedFragment.KnownBoxParamCompiled.sourceBudget, FirBlueprint.Targets.UnifiedFragment.KnownBoxParamCompiled.compiledRunner") (autoDeps := false)
+For every 64-bit word the source charges one box allocation and the
+compiled export returns the original i64 word from a fresh store.
+The final store represents the source runtime and reports no failure.
+:::
+:::proof "known-box-parameter-run" (uses := "unified-named-execution, known-box-parameter-guards")
+Construct the operand relation from the actual scalar input. The box
+stores this scalar in a new live cell, which justifies unboxing at the
+declared width. Apply named execution with the resulting charge.
+:::
+
+### Following values through a block
+
+:::definition "scalar-flow-facts" (parent := "contracts") (uses := "source-runtime-model, unified-static-scan, known-box-test") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Fact, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.BoxAt, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Holds, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.literalFact, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.boxFact, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.unboxOK, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.checkLet, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.afterLet, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Continues") (autoDeps := false)
+Track one bound scalar or its box. A heap box must contain a live scalar
+of the recorded kind with reference count at most the recorded limit.
+A tagged box needs no count. An unbox requires the recorded variable
+and matching result type. Untracked bindings discard the fact.
+:::
+
+:::theorem "scalar-flow-local" (parent := "execution") (uses := "scalar-flow-facts, unified-run-guards") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.BoxAt.compatible, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.BoxAt.bounded, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.BoxAt.of_box, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.BoxAt.weaken, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.BoxAt.increase, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.letGuard, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.binding") (autoDeps := false)
+A fresh box has count at most one. Incrementing by an amount raises
+the bound by at most that amount. Each accepted binding satisfies the
+local guard and supplies its successor fact on success.
+:::
+:::proof "scalar-flow-local" (uses := "unified-unbox-domain")
+Split boxing into its tagged and heap cases. At an increment, inspect
+the live cell and its replacement, allowing persistent objects to stay
+unchanged. A successful compatible unbox recovers the actual scalar kind.
+:::
+
+:::definition "scalar-flow-scan" (parent := "contracts") (uses := "scalar-flow-facts, unified-block-policy") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.checkInc, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.afterInc, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.checkBody, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.check, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Active, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.policy") (autoDeps := false)
+Check every declaration, starting without assumptions about its parameters.
+Track literal values through boxing, increments and unboxing. Require the
+updated count bound to fit in 32 bits. Reset the fact at joins, branches,
+decrements and calls.
+:::
+
+:::theorem "scalar-flow-safe" (parent := "execution") (uses := "scalar-flow-scan, unified-run-guards, unified-program-meter") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.guards, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.measured_iff, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.of_static, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.of_known, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.refuses_wrong_kind, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.refuses_unverified_input") (autoDeps := false)
+The scan implies all run guards for arbitrary arguments and starting
+runtimes. For an admitted program and a returning observation, raw execution
+is equivalent to a measured run for some charge. The scan covers every
+previously accepted static program and every adjacent literal round trip.
+It rejects a wrong-width unbox and an unverified object parameter.
+:::
+:::proof "scalar-flow-safe" (uses := "scalar-flow-local, unified-block-preservation, unified-prefix-guard")
+Instantiate block preservation with the current fact and the scan of the
+remaining code. Lookup identifies the actual operand at each checked step.
+Use the count bound for increments and the scalar kind for unboxing.
+:::
+
+:::definition "scalar-flow-rebox" (parent := "contracts") (uses := "scalar-flow-scan, known-box-test") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.increments, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.twice") (autoDeps := false)
+Box an unsigned 64-bit literal, increment its count several times, unbox
+and box the result again. The second box has its own increment sequence.
+:::
+
+:::theorem "scalar-flow-rebox-bound" (parent := "execution") (uses := "scalar-flow-rebox") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.increments_iff, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.twice_iff") (autoDeps := false)
+The scan accepts this body exactly when one plus the sum of each
+sequence is strictly below $`2^{32}`. The two sums are independent.
+:::
+:::proof "scalar-flow-rebox-bound"
+Induct on the increments with an arbitrary incoming bound. Every prefix
+sum is bounded by the total, and the next box starts again at one.
+:::
+
+### Applying the scan to captured code
 
 :::theorem "captured-static-admission" (parent := "execution") (uses := "unified-static-scan, unified-program") (lean := "FirBlueprint.Targets.UnifiedFragment.Static.captures, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedAffineNat_unifiedProgram, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedRecursiveLength_unifiedProgram, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.capturedListSum_unifiedProgram") (autoDeps := false)
 The affine, recursive length and list sum captures satisfy both
@@ -2288,6 +2395,92 @@ Separate failure to marshal from an unpaid addition. In the latter
 case propagate the failed host call through the generated function.
 For the diagonal, the first unpaid demand in the arithmetic plan
 gives both the final cursor and the exact requested end address.
+:::
+
+### Calling the affine export in one live store
+
+:::definition "affine-live-call" (parent := "contracts") (uses := "affine-raw-call, affine-total") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.inputBytes, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.inputError, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.marshalAt, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.callAt") (autoDeps := false)
+Marshal each pair in order into the current heap. On success pass both
+physical words to the same module. Keep input errors distinct from a
+Wasm depth failure or a trap inside the function.
+:::
+
+:::theorem "affine-live-input" (parent := "execution") (uses := "affine-live-call, captured-add-host, address-space") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.marshalAt_ok, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.marshalAt_error, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.marshalAt_header, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.marshalAt_address") (autoDeps := false)
+If the inputs fit, both values are represented in the extended store
+and the trace is unchanged. Otherwise the first failed allocation
+determines the error. A limb count that exceeds its header field takes
+precedence over address exhaustion at that allocation.
+:::
+:::proof "affine-live-input" (uses := "unified-natural-entry")
+Thread the runtime and witness through the two allocations. Preserve the
+first operand across the second allocation. For a failed request, test
+the limb count at that cursor before the requested end address.
+:::
+
+:::definition "affine-live-success" (parent := "contracts") (uses := "affine-generated-layout, captured-add-host, captured-result-reader") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.SuccessOutcome") (autoDeps := false)
+A successful call at depth one preserves old locations and returns a
+represented natural that decodes to the source result. The successor
+state is ready for another invocation.
+:::
+
+:::theorem "affine-live-run" (parent := "execution") (uses := "affine-live-call, affine-live-success, affine-unpaid") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.successful_execution, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.callAt_depth, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.callAt_zero, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.callAt_error, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.callAt_trap") (autoDeps := false)
+After marshalling, depth zero runs out of fuel. All positive depths
+agree with depth one. With space for the additions, execution advances
+the cursor by their allocation cost and records three events. Otherwise
+the first unpaid demand determines the trap and the trace prefix.
+:::
+:::proof "affine-live-run" (uses := "affine-live-input, affine-generated-execution, affine-host-failure")
+Execute each addition and retain the result relation through subsequent
+allocations. Release the two temporaries in generated order. Both releases
+preserve the new result, the cursor and the event count.
+:::
+
+:::definition "affine-batch" (parent := "contracts") (uses := "affine-live-call, nat-fragment-plan") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.Args, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.Stop, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.Report, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.prepend, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.run?, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.evaluate?, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.predict, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.cost, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.answers, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.Completes") (autoDeps := false)
+Compile once and thread the returned store through a list of input
+pairs. The report contains the decoded answers up to the first stop.
+A separate arithmetic predictor uses only gas, the cursor, the event
+count and the remaining inputs.
+:::
+
+:::theorem "affine-batch-execution" (parent := "execution") (uses := "affine-batch, affine-total, address-space") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.fits, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.paid_prefix, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.complete, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.evaluate_eq, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.done_iff, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.completes_iff") (autoDeps := false)
+The predictor equals the executable report for every list of natural
+pairs and every gas allowance. Completion requires exactly enough space
+for the sum of all per-call costs, and positive gas unless the list is
+empty. The answers are the source values in order, with three events
+per completed call.
+:::
+:::proof "affine-batch-execution" (uses := "affine-live-run, affine-generated-execution")
+Induct on the pairs, keeping the live store as a variable. After a
+successful call the same invariant applies with the updated cursor
+and trace. At a failure return the previously decoded prefix.
+:::
+
+:::theorem "affine-batch-width" (parent := "execution") (uses := "affine-batch, affine-total") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.repeated_cost, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.rectangle_iff, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.maximum_width, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.width_iff, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.uint32_iff, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.uint64_iff") (autoDeps := false)
+For a rectangular domain the worst batch repeats the two largest inputs.
+With at most $`k` limbs per input, $`k>0`, the sharp cost per call is
+$`184+40k` bytes. With positive gas a fresh store always completes
+21,474,831 calls on 32-bit pairs or 19,173,956 calls on 64-bit pairs.
+:::
+:::proof "affine-batch-width" (uses := "affine-batch-execution, affine-total-bound, affine-width")
+Use monotonicity of the affine allocation plan. At the maximum
+$`k`-limb input, each of the three additions needs exactly one
+extra limb. Repeating this pair realizes the upper bound.
+:::
+
+:::definition "affine-batch-probes" (parent := "contracts") (uses := "affine-batch") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.filler, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.crossing") (autoDeps := false)
+Use a pair with a single 40-byte promotion to position the cursor.
+A second pair uses immediate inputs and promotes all three sums.
+:::
+
+:::theorem "affine-batch-stop" (parent := "execution") (uses := "affine-batch-probes, affine-batch") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.fillerCost, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.crossing_prediction, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.marshal_prediction, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.crossing_run, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.marshal_run, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.first_uint32, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.Batch.first_uint64") (autoDeps := false)
+Varying the prefix length makes any one of the three additions trap.
+A maximal 32-bit batch extended by one maximal pair fails to marshal its
+second operand. With maximal 64-bit pairs the first sum fills the heap
+exactly and the second sum traps.
+:::
+:::proof "affine-batch-stop" (uses := "affine-batch-execution, affine-batch-width")
+Factor out the paid prefix and evaluate only the last request. The
+trace counts the completed additions, including any from the final call.
 :::
 
 # Replacing Nat imports with defined functions

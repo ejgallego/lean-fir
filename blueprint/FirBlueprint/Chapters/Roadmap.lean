@@ -255,14 +255,20 @@ the checks matter. In {bpref "diagnostic-wasm-runs"}[compiled examples]
 one failure gives a return at the wrong width and three give traps.
 The {bpref "increment-headroom"}[increment theorem] gives the exact
 count bound for one fresh box, including
-{bpref "increment-sequence-bound"}[arbitrary increment sequences]. At {bpref "zero-push-rejection"}[zero
+{bpref "increment-sequence-bound"}[arbitrary increment sequences]. A {bpref "increment-overflow-run"}[compiled overflow]
+shows the last representable count still in the header after the trap.
+At {bpref "zero-push-rejection"}[zero
 capacity] the source grows the Array while the installed provider
 rejects the push.
 The {bpref "typed-unbox-roundtrip"}[seven scalar round trips] use
 the actual operand. A {bpref "known-box-guards"}[source check] follows
 a 64-bit literal through a box and unbox even after renaming.
 A {bpref "known-box-parameter-guards"}[second check] follows an
-actual scalar parameter through the same operations.
+real scalar parameter through the same operations, with a
+{bpref "known-box-parameter-run"}[compiled result] for every 64-bit word.
+A {bpref "scalar-flow-safe"}[forward scan] follows boxed values through
+increments and checks the count {bpref "scalar-flow-rebox-bound"}[separately
+for each box].
 The {bpref "unbox-admission-exclusion"}[structured
 admission rule] still excludes every unbox. The
 {bpref "unified-guarded-preservation"}[compiled theorem]
@@ -301,7 +307,13 @@ The {bpref "affine-natural-execution"}[arbitrary-precision version]
 uses the same fuel whenever its allocations fit, including
 {bpref "affine-width"}[all 64-bit pairs within 224 bytes].
 The {bpref "affine-exact-space"}[converse] identifies a trap at the
-third addition for equal inputs one limb over the diagonal limit. The
+third addition for equal inputs one limb over the diagonal limit.
+For {bpref "affine-batch-execution"}[a sequence of calls on the same store],
+the runner reports the completed answers before a failure.
+The {bpref "affine-batch-width"}[sharp batch limits] explain how
+{bpref "affine-batch-stop"}[the next call fails] at maximal inputs.
+
+The
 {bpref "resident-list-contiguous-agreement"}[contiguous layout] connects a
 mathematical list to both the source heap and decoded export.
 The {bpref "captured-list-execution"}[fresh list runner] also constructs
