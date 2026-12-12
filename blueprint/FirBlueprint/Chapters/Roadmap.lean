@@ -258,7 +258,9 @@ count bound for one fresh box. At {bpref "zero-push-rejection"}[zero
 capacity] the source grows the Array while the installed provider
 rejects the push.
 The {bpref "typed-unbox-roundtrip"}[seven scalar round trips] use
-the actual operand. The {bpref "unbox-admission-exclusion"}[structured
+the actual operand. A {bpref "known-box-guards"}[source check] follows
+a 64-bit literal through a box and unbox even after renaming.
+The {bpref "unbox-admission-exclusion"}[structured
 admission rule] still excludes every unbox. The
 {bpref "unified-guarded-preservation"}[compiled theorem]
 then applies to every represented invocation with enough space.
@@ -291,14 +293,20 @@ once the measured charge fits. For any two unsigned 32-bit inputs,
 the {bpref "affine-fresh-execution"}[fresh affine invocation] constructs
 the entry itself. The {bpref "affine-exact-depth"}[executable runner]
 uses one level of Wasm nesting and at most
-{bpref "affine-total-bound"}[200 bytes including both inputs]. The
+{bpref "affine-total-bound"}[200 bytes including both inputs].
+The {bpref "affine-natural-execution"}[arbitrary-precision version]
+uses the same fuel whenever its allocations fit, including
+{bpref "affine-width"}[all 64-bit pairs within 224 bytes]. The
 {bpref "resident-list-contiguous-agreement"}[contiguous layout] connects a
 mathematical list to both the source heap and decoded export.
 The {bpref "captured-list-execution"}[fresh list runner] also constructs
 the input using the actual allocation hosts. For $`n` words it needs
 {bpref "captured-list-depth"}[$`3n+2` levels of Wasm nesting].
 The {bpref "captured-list-space"}[space bounds] count promotions of
-individual heads and partial sums separately.
+individual heads and partial sums separately. For any natural inputs,
+the {bpref "captured-sum-exact"}[sum criterion] distinguishes input
+failure, insufficient fuel and a trap at the
+{bpref "captured-first-unpaid"}[first unpaid addition].
 
 At the byte boundary, the {bpref "active-data-segment-adaptation"}[memory
 theorem] covers active data initialization. The
