@@ -355,7 +355,10 @@ behavior] and a separately proved local source-$`I`/target-$`J` refinement law;
 and current invocation representation/resources. The first Nat acceptance
 subset returns a locally produced result, distinguishing its ownership check
 from the broader membership-typing grammar. Its body checker reflects these
-finite rules; operational soundness and compiler sufficiency remain open.
+finite rules. The {bpref "nat-source-sound"}[source theorem] covers
+arbitrary stored annotations. The {bpref "nat-fragment-guard-coverage"}[guard]
+and {bpref "nat-source-laws"}[production invariant laws] additionally
+use the canonical profile.
 
 For the addition application, combine preservation with the available source
 execution and decoding result. Installation and entry facts belong to the
@@ -371,8 +374,10 @@ actually consumes. For a reusable general invariant route, prove
 {bpref "source-invariant-preservation"}[preservation] and
 {bpref "source-invariant-readiness"}[readiness law] separately. Then review the
 {bpref "source-invariant-rooted-return"}[connection to exact export return].
-The existing finite-prefix machinery is available; this connection is not yet
-established by the Blueprint. These general obligations do not all become
+For the canonical Nat fragment, {bpref "nat-source-laws"}[the formal
+laws] now cover preservation and readiness with a typed initialization.
+A complete application still needs the exact entry comparison and
+the bridge from finite prefixes to the selected root return. These general obligations do not all become
 prerequisites of an independent direct proof for the fixed Nat capture.
 
 The entry frame bundles current state facts with installed-handler correctness

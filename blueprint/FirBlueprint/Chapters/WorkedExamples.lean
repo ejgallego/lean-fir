@@ -11,6 +11,7 @@ import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.NatFragmentExample
 import FirBlueprint.Targets.NatFragmentCarry
 import FirBlueprint.Targets.NatFragmentForward
+import FirBlueprint.Targets.NatFragmentShadow
 import FirBlueprint.Targets.NatFragmentMultiStep
 import FirBlueprint.Targets.CoreFragmentUniversal
 import FirTalos.Correctness.FunctionExamples
@@ -1743,6 +1744,29 @@ operands resolve to the same live natural by the time of the call.
 Replay the handler and the return, then apply the exact fuel bound.
 This explains the separate pointer premise in the
 {bpref "nat-fragment-source-domain"}[source criterion].
+:::
+
+
+### How much heap freshness does representation give?
+
+:::definition "nat-source-duplicate" (parent := "contracts") (uses := "source-heap-freshness, concrete-runtime-relation") (lean := "FirBlueprint.Targets.NatFragment.Source.Shadow.input, FirBlueprint.Targets.NatFragment.Source.Shadow.single, FirBlueprint.Targets.NatFragment.Source.Shadow.duplicate, FirBlueprint.Targets.NatFragment.Source.Shadow.x, FirBlueprint.Targets.NatFragment.Source.Shadow.y") (autoDeps := false)
+Prepare $`2^{63}` at location zero and a tagged zero. Append a
+second entry with key zero and arbitrary contents behind the live
+cell in the semantic heap list.
+:::
+
+
+:::theorem "nat-source-shadow" (parent := "execution") (uses := "nat-source-duplicate, nat-source-run, nat-add-outcomes") (lean := "FirBlueprint.Targets.NatFragment.Source.Shadow.same, FirBlueprint.Targets.NatFragment.Source.Shadow.notFresh, FirBlueprint.Targets.NatFragment.Source.Shadow.transport, FirBlueprint.Targets.NatFragment.Source.Shadow.invocation") (autoDeps := false)
+One compiled addition and one concrete store work for every
+hidden cell. Key uniqueness fails, yet the runtime remains related,
+the source invariant and return theorem hold, and the export
+terminates with a related sum.
+:::
+:::proof "nat-source-shadow" (uses := "nat-source-sound, nat-add-fragment-membership, nat-add-preparation, nat-add-run-boundary")
+The first entry wins every lookup at zero. At all other keys
+both lists give the same answer as well. The longer list meets the
+release bound at cursor 1064. Apply the source theorem with the
+lookup bound and pay 40 bytes for the result.
 :::
 
 

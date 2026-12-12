@@ -2378,8 +2378,11 @@ separates readiness from preservation. The Blueprint now tracks
 {bpref "source-invariant-entry"}[initialization],
 {bpref "source-invariant-preservation"}[preservation] and
 {bpref "source-invariant-readiness"}[local readiness] as distinct open results.
-The invariant must be chosen and these implications proved for the selected
-program. An arbitrary predicate parameter with assumed laws is only an interface.
+The {bpref "nat-source-invariant"}[Nat invariant] gives a concrete
+instance. Its {bpref "nat-source-laws"}[checked laws] include local
+readiness for every compatible focus and preservation through calls.
+Its initialization here uses two natural arguments. The broader
+entry contract needs a separate argument.
 
 The definition {bpref "hereditary-source-readiness"}[hereditary readiness]
 instead says that *every future finite source successor is ready*. Its

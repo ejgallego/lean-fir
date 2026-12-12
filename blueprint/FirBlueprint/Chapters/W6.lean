@@ -7,6 +7,7 @@ import FirBlueprint.Targets.Admission
 import FirBlueprint.Targets.NatAdd
 import FirBlueprint.Targets.NatAddAdmission
 import FirBlueprint.Targets.NatFragmentNamed
+import FirBlueprint.Targets.NatFragmentEntryLaw
 import FirBlueprint.Contracts.NatFragmentSupport
 import FirBlueprint.Targets.NatFragment
 import FirTalos.ConcreteRootedTerminal
@@ -433,9 +434,9 @@ The first contract is the conservative Nat subset below: borrowed operands
 are read nonconsumingly, let binders are fresh, and return selects a locally
 produced literal/add result. Returning a borrowed input requires a later
 ownership-transfer rule. The finite `SourceProgram` predicate supplies the
-fragment's shape and source rules. Operational soundness and their sufficiency
-for the general source-validity contract remain open; no all-LCNF validity
-theorem is claimed. Global admission, source
+fragment's shape and source rules. The
+{bpref "nat-source-sound"}[operational proof] covers this subset. Extending
+the contract to more general LCNF remains open. Global admission, source
 execution, implementation availability and future readiness are not evidence
 fields of this static judgment.
 :::
@@ -445,7 +446,7 @@ For fixed backend configuration $`B`, `BackendSupported` records the supported
 constructs, source-to-ABI annotations and calling conventions, closure/reuse
 policy and primitive import signatures. Its first Nat instance is exactly the
 {bpref "nat-fragment-backend-profile"}[structural profile below]. The
-{bpref "nat-fragment-guard-coverage"}[coverage obligation] connects these
+{bpref "nat-fragment-guard-coverage"}[coverage theorem] connects these
 requirements and source validity to the production support check. Successful
 lowering/adaptation/resolution, installed primitive correctness and run capacity
 are separate facts. General count,
@@ -470,8 +471,9 @@ returns its fresh result and satisfies this structural case. `SourceProgram`
 fixes this whole-program shape; `SourceCode` formalizes the
 literal/add/locally-owned-return rules independently of stored annotations.
 Its body checker is a finite membership test. Production annotation hygiene
-and type classification are separate static obligations, and semantic
-preservation through the interpreter phases remains open.
+and type classification are separate static obligations. The
+{bpref "nat-source-progress"}[source transition proof] follows each
+interpreter phase under the addition law.
 :::
 
 :::theorem "nat-fragment-body-check" (parent := "compiler") (owner := "w6") (uses := "nat-fragment-source-rules") (lean := "FirBlueprint.Contracts.NatFragment.checkSourceCode_iff") (autoDeps := false)
@@ -533,7 +535,8 @@ $$`\operatorname{WasmSupported}(p)\quad\Longleftrightarrow\quad
 These results hold uniformly over the entire finite source fragment, in either
 declaration order, independently of annotations or an invocation. They leave
 production declaration hygiene, ABI classification and operation support in
-`supportedDecl`; the canonical profile must still establish those checks.
+`supportedDecl`. The {bpref "nat-fragment-guard-coverage"}[guard theorem]
+establishes those checks for the canonical profile.
 :::
 :::proof "nat-fragment-support-split"
 Induct over the literal/add/return body rules for closure-flow and reuse safety,
@@ -541,37 +544,164 @@ then lift the result through either declaration order. Substitute both safety
 equations into the definition of `supportedProgram` to obtain the equivalence.
 :::
 
-:::theorem "nat-fragment-guard-coverage" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, wasm-support-check")
-For every program in the conservative Nat source fragment with the structural
-backend profile, derive the actual production guard:
-$$`\operatorname{SourceProgram}(p,e)\land
-\operatorname{CanonicalTObjectProgram}(p)
-\quad\Longrightarrow\quad\operatorname{WasmSupported}(p).`
-The premise describes independently recognizable syntax, semantic signatures,
-ownership rules and ABI annotations. The remaining conclusion requires the
-actual declaration checks after the checked support split. This proposed
-coverage theorem is open; a profile containing the guard itself would not
-establish it. Successful lowering and later pipeline stages belong to
-{bpref "compiler-input-acceptance"}[], and preservation belongs to the
-separate compiler theorem.
+:::theorem "nat-fragment-guard-coverage" (parent := "compiler") (owner := "w6") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, wasm-support-check") (lean := "FirBlueprint.Targets.NatFragment.entryProfile, FirBlueprint.Targets.NatFragment.EntryProfile.wasmSupported") (autoDeps := false)
+Every program satisfying `SourceProgram` and `CanonicalTObjectProgram`
+passes the production `WasmSupported` guard.
 :::
 :::proof "nat-fragment-guard-coverage" (uses := "nat-fragment-support-split")
-Apply the uniform support split, then establish `supportedDecl` for each source
-declaration. Relate canonical annotations to production type classification
-and hygiene, and recover the exact external call signature and supported body
-operations. These declaration-check connections remain open; closure-flow and
-reuse-capacity safety are already derived from `SourceProgram` itself.
+Extract a common profile in either declaration order. The object rows,
+hygiene, exact parameter lists and external signature establish both
+declaration checks. Apply the support split.
 :::
 
-:::definition "nat-fragment-entry-meaning" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "nat-add-input-domain, source-runtime-model")
-A source environment realizes a Nat scope and valuation when every scoped name
-looks up to a value related to its assigned natural by `NatArgument`. Require
-distinct heap locations, all below the current allocation cursor, so allocation
-preserves the old bindings' denotations. This is a proposed current-state
-condition, not future readiness. Concrete representation, ABI, ownership and
-resource obligations must be derived separately for the chosen invocation;
-this relation does not replace the existing entry frame.
+## A source invariant for the Nat fragment
+
+The source proof below allows arbitrary stored type annotations. The
+compiler proof adds the canonical annotation profile when deriving
+readiness. Both proofs use the actual small-step interpreter.
+
+:::definition "nat-source-shape" (parent := "contracts") (uses := "nat-fragment-source-rules, nat-add-contract") (lean := "FirBlueprint.Targets.NatFragment.Source.Shape, FirBlueprint.Targets.NatFragment.Source.Shape.paramsScope, FirBlueprint.Targets.NatFragment.Source.Position, FirBlueprint.Targets.NatFragment.Source.ProvidesAdd") (autoDeps := false)
+A source shape records the two successful declaration lookups,
+the actual body and formals, and its source judgment. A position
+counts the let binders traversed to reach a suffix. The handler
+law requires an exact semantic sum response on each valid addition
+request, including requests with arbitrary type metadata.
 :::
+
+
+:::theorem "nat-source-positions" (parent := "execution") (uses := "nat-source-shape") (lean := "FirBlueprint.Targets.NatFragment.Source.shape, FirBlueprint.Targets.NatFragment.Source.Position.checked, FirBlueprint.Targets.NatFragment.Source.provides") (autoDeps := false)
+Every accepted source program has a shape, each of its positions
+has a valid residual body, and the validation handler satisfies the
+required primitive law.
+:::
+:::proof "nat-source-positions" (uses := "nat-fragment-source-rules, nat-add-realization")
+Use distinct names to compute the two lookups, peel one source
+rule at each let, and project the checked dispatcher equation.
+:::
+
+
+:::definition "nat-fragment-entry-meaning" (parent := "contracts") (uses := "nat-add-input-domain, source-heap-freshness, nat-fragment-values") (lean := "FirBlueprint.Targets.NatFragment.Source.Denotes, FirBlueprint.Targets.NatFragment.Source.Realizes") (autoDeps := false)
+An environment denotes a valuation when every scoped name looks up
+to a value related to its natural by `NatArgument` and every found
+heap location precedes the cursor. The strict relation `Realizes`
+also requires distinct heap keys and a bound on all listed locations.
+The former suffices for execution. The latter is preserved from a
+fresh source heap.
+:::
+
+
+:::definition "nat-source-growth" (parent := "contracts") (uses := "nat-fragment-entry-meaning") (lean := "FirBlueprint.Targets.NatFragment.Source.Growth, FirBlueprint.Targets.NatFragment.Source.Local, FirBlueprint.Targets.NatFragment.Source.Bindings") (autoDeps := false)
+A growing runtime retains every lookup below the original cursor,
+including dead cells and missing entries. Each added location holds
+a live, nonpersistent natural above the tagging limit, with reference
+count one. Globals and world are unchanged, the old trace is a prefix,
+and freshness propagates. Bindings combine denotation with this frame
+and require every produced heap pointer to lie above or at the original
+cursor.
+:::
+
+
+:::theorem "nat-source-frame" (parent := "execution") (uses := "nat-source-growth, nat-fragment-formula, nat-source-shape") (lean := "FirBlueprint.Targets.NatFragment.Source.below, FirBlueprint.Targets.NatFragment.Source.freshLiteral, FirBlueprint.Targets.NatFragment.Source.Growth.refl, FirBlueprint.Targets.NatFragment.Source.Growth.append, FirBlueprint.Targets.NatFragment.Source.literalGrowth, FirBlueprint.Targets.NatFragment.Source.addGrowth, FirBlueprint.Targets.NatFragment.Source.Growth.retain, FirBlueprint.Targets.NatFragment.Source.Growth.localLiteral, FirBlueprint.Targets.NatFragment.Source.Growth.owned, FirBlueprint.Targets.NatFragment.Source.Denotes.realizes, FirBlueprint.Targets.NatFragment.Source.Denotes.pair, FirBlueprint.Targets.NatFragment.Source.Denotes.grow, FirBlueprint.Targets.NatFragment.Source.Denotes.bind, FirBlueprint.Targets.NatFragment.Source.Bindings.grow, FirBlueprint.Targets.NatFragment.Source.Bindings.bind, FirBlueprint.Targets.NatFragment.Source.Bindings.entry") (autoDeps := false)
+Literal allocation and the addition response grow the runtime.
+The parameter pair initializes the bindings. Growth preserves all
+scoped meanings, and binding the new value extends them. Given a fresh
+initial heap, each such denoting environment satisfies `Realizes`.
+:::
+:::proof "nat-source-frame" (uses := "nat-add-literal-domain, nat-fragment-write")
+A large literal adds just the old cursor. Split lookups there,
+below it and above it. For an addition the trace gains one event.
+An earlier lookup therefore survives even if both operands alias.
+Freshness rules out a duplicate when adding a cell.
+:::
+
+
+:::definition "nat-source-invariant" (parent := "contracts") (uses := "nat-source-shape, nat-source-growth, nat-fragment-formula, nat-fragment-metered-sites") (lean := "FirBlueprint.Targets.NatFragment.Source.result, FirBlueprint.Targets.NatFragment.Source.Predicts, FirBlueprint.Targets.NatFragment.Source.Invariant, FirBlueprint.Targets.NatFragment.Source.Holds, FirBlueprint.Targets.NatFragment.Source.stage, FirBlueprint.Targets.NatFragment.Source.resume, FirBlueprint.Targets.NatFragment.Source.Shape.externalEnv, FirBlueprint.Targets.NatFragment.Source.Advances, FirBlueprint.Targets.NatFragment.Source.Complete") (autoDeps := false)
+The five cases are entry, body, staged addition, resumed value and
+terminal yield. The suffix valuation predicts the original result.
+The staged call retains the caller bindings and the two operands.
+After the response, both the external environment and the saved caller
+have meanings in the new heap. The indices count remaining advances
+and charges. `Holds` hides those indices and the input values without
+quantifying over future executions.
+:::
+
+
+:::theorem "nat-source-progress" (parent := "execution") (uses := "nat-source-invariant, unified-program-meter") (lean := "FirBlueprint.Targets.NatFragment.Source.Shape.enter, FirBlueprint.Targets.NatFragment.Source.materialize, FirBlueprint.Targets.NatFragment.Source.operands, FirBlueprint.Targets.NatFragment.Source.Shape.prepare, FirBlueprint.Targets.NatFragment.Source.Shape.invoke, FirBlueprint.Targets.NatFragment.Source.Shape.analysis, FirBlueprint.Targets.NatFragment.Source.Shape.fuel, FirBlueprint.Targets.NatFragment.Source.Invariant.growth, FirBlueprint.Targets.NatFragment.Source.bodyProgress, FirBlueprint.Targets.NatFragment.Source.Invariant.progress, FirBlueprint.Targets.NatFragment.Source.Invariant.preserve") (autoDeps := false)
+Under the addition law an invariant state either yields its predicted
+locally produced natural or advances to another invariant state. An
+advance removes one transition and exactly its measured charge.
+No successful-return hypothesis is needed.
+:::
+:::proof "nat-source-progress" (uses := "nat-source-positions, nat-source-frame, nat-fragment-cost-analysis")
+Read operands by scope, compute the actual request with the stored
+declaration types, apply the handler law, then restore the saved
+environment. The let pays for the sum before invocation. Resumption
+grows the heap and restoration binds the result at zero further cost.
+:::
+
+
+:::definition "nat-source-run" (parent := "contracts") (uses := "nat-source-invariant, nat-fragment-computation") (lean := "FirBlueprint.Targets.NatFragment.Source.Sound") (autoDeps := false)
+Specify the state and the split of charges at every finite prefix,
+the exact return threshold and observation, and ownership of the
+result. A heap result has a new address and the exact ordinary cell
+for the predicted natural.
+:::
+
+
+:::theorem "nat-source-sound" (parent := "execution") (uses := "nat-source-run, nat-fragment-source-rules") (lean := "FirBlueprint.Targets.NatFragment.Source.Invariant.prefix, FirBlueprint.Targets.NatFragment.Source.Invariant.runToEnd, FirBlueprint.Targets.NatFragment.Source.Shape.sound, FirBlueprint.Targets.NatFragment.Source.sound") (autoDeps := false)
+`SourceProgram` suffices for this source theorem. Given two natural
+inputs, the lookup bound and an implementation of addition, all
+prefixes satisfy the invariant and the call returns at the predicted
+fuel with the predicted charge.
+:::
+:::proof "nat-source-sound" (uses := "nat-source-progress, source-run-fuel-threshold")
+Induct on the prefix to sum spent and remaining bytes, then on
+the advance count to force a terminal yield. Apply the deterministic
+fuel theorem at that yield. No backend profile enters the proof.
+:::
+
+
+:::theorem "nat-source-providers" (parent := "execution") (uses := "nat-source-shape, nat-source-invariant, unified-program-meter") (lean := "FirBlueprint.Targets.NatFragment.Source.Invariant.sameStep, FirBlueprint.Targets.NatFragment.Source.Invariant.sameRun, FirBlueprint.Targets.NatFragment.Source.providerIndependence") (autoDeps := false)
+Any two handlers satisfying the addition law give identical raw
+and metered results at every fuel on these inputs. This includes
+the complete suspended state on fuel exhaustion.
+:::
+:::proof "nat-source-providers" (uses := "nat-source-progress")
+All internal transitions are independent of the handler. At the
+only external transition both handlers return the prescribed response.
+Induct on fuel, retaining the invariant at the common successor.
+:::
+
+
+:::theorem "nat-source-ready" (parent := "execution") (uses := "nat-source-invariant, source-state-readiness, nat-fragment-backend-profile, nat-fragment-metered-sites") (lean := "FirBlueprint.Targets.NatFragment.Source.ofProfile, FirBlueprint.Targets.NatFragment.Source.Position.covered, FirBlueprint.Targets.NatFragment.Source.readyBody, FirBlueprint.Targets.NatFragment.Source.Invariant.ready, FirBlueprint.Targets.NatFragment.Source.uniqueRow, FirBlueprint.Targets.NatFragment.Source.Invariant.admission, FirBlueprint.Targets.NatFragment.Source.Invariant.readyAt") (autoDeps := false)
+For the canonical profile, an invariant state satisfies FIR's
+`ConcreteStructuredSourceReadyAt` at every compatible validated
+focus. The generated row also admits the exact metered charge.
+:::
+:::proof "nat-source-ready" (uses := "nat-fragment-generated-row, nat-fragment-call-shape, nat-source-frame")
+Every supported function in this singleton function table has the
+same source declaration, local rows and effective result kind.
+Transport those rows along the suffix. Derive the return type,
+literal support or addition call shape directly from the bindings
+and the actual compiler focus.
+:::
+
+
+:::theorem "nat-source-laws" (parent := "execution") (uses := "nat-source-invariant, source-invariant-laws, hereditary-source-readiness, nat-fragment-source-rules, nat-fragment-backend-profile") (lean := "FirBlueprint.Targets.NatFragment.Source.laws, FirBlueprint.Targets.NatFragment.Source.bodyEntry, FirBlueprint.Targets.NatFragment.Source.Holds.reachable, FirBlueprint.Targets.NatFragment.Source.canonicalSound, FirBlueprint.Targets.NatFragment.Source.entryLaws") (autoDeps := false)
+A validated compilation of each canonical Nat program has the
+production `ConcreteStructuredSourceInvariantLaws` for `Holds`.
+Two natural inputs and the lookup bound initialize it at named
+entry and at any entry body environment containing those bindings.
+Readiness at every reachable state follows.
+:::
+:::proof "nat-source-laws" (uses := "nat-source-progress, nat-source-ready, nat-source-sound, nat-fragment-compiler-preservation")
+Use local preservation and readiness for the two law fields.
+Initialize the valuation from the two parameter lookups. Run the
+prefix proof to derive hereditary readiness. This typed entry
+result leaves the comparison with the full `LCNFEntryCondition`
+separate.
+:::
+
 
 :::theorem "compilation-evidence-soundness" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "compilation-source-contract, compilation-backend-domain, compiler-runtime-interface, source-invariant-laws")
 For the first fragment, prove that finite structural/type/ownership evidence
@@ -584,8 +714,10 @@ LCNF evidence. Concrete simulation additionally combines compiler validation,
 current representation, installed-runtime refinement and separate resource
 laws. A record containing the desired semantic theorem is not checker
 evidence. The body checker's equivalence with the static rules establishes
-membership, while their operational soundness and the exact invariant theorem
-remain open; no universal all-LCNF result is asserted.
+membership. The {bpref "nat-source-sound"}[source theorem] and
+{bpref "nat-source-laws"}[production laws] establish the typed Nat case.
+A proof for the complete application domain must still account for
+entries outside the two-natural premise.
 :::
 :::proof "compilation-evidence-soundness" (uses := "nat-fragment-source-rules, nat-fragment-body-check, nat-fragment-backend-profile, nat-fragment-entry-meaning")
 Use syntax-directed rules for the selected Nat fragment and prove each rule's
@@ -601,8 +733,10 @@ For the chosen program and a concretely defined current-state predicate $`I`,
 derive $`I(\sigma_0)` for every entry allowed by the fixed successful-return
 contract. Derive it from the explicit input representation, initialization and
 reviewed implementation/resource facts; do not assume admission, hereditary
-readiness or future target execution. The concrete invariant and entry proof
-remain to be supplied.
+readiness or future target execution. The {bpref "nat-source-laws"}[typed Nat initialization] uses
+two natural arguments. The full entry contract does not state this
+condition, and even {bpref "nat-source-shadow"}[distinct heap keys]
+cannot be inferred from runtime representation alone.
 :::
 :::proof "source-invariant-entry"
 Expand the entry frame and identify the producer of each needed source fact.
@@ -620,7 +754,9 @@ construction for the intended initial inputs.
 :::proof "source-invariant-preservation"
 Follow the actual source transitions and preserve the specified current-state
 facts. Give every operation used by the selected program a preservation case;
-reuse the same invariant at calls and their continuations.
+reuse the same invariant at calls and their continuations. The
+{bpref "nat-source-progress"}[Nat proof] implements this construction
+for the typed source fragment.
 :::
 
 :::theorem "source-invariant-readiness" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "source-state-readiness")
@@ -633,6 +769,8 @@ do not hide a ready-made admission or target-execution certificate inside $`I`.
 Identify each semantic fact that validation does not establish. For an external
 call, separate operand production, handler realization, metadata and ABI
 alignment, and the source phase at which each fact is available.
+The {bpref "nat-source-ready"}[Nat case] discharges the universal
+focus quantifier for a single defined function.
 :::
 
 :::theorem "source-invariant-rooted-return" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "successful-export-property, source-invariant-laws")
