@@ -532,8 +532,10 @@ identified as `Nat.add`. The result kind and row equality remain explicit.
 
 The {bpref "nat-fragment-call-shape"}[canonical call construction]
 derives both rows from the retained external and the actual local
-kinds. The {bpref "nat-add-site"}[broader question] includes sites
-where only directional refinement is known. The global {bpref "external-admission"}[]
+kinds. The {bpref "nat-add-site"}[general criterion] inverts
+residual validation at any ordinary external addition. The
+{bpref "external-site-separation"}[five generated examples] even
+exclude the whole current-step judgment. The global {bpref "external-admission"}[]
 must also derive operation coverage, compiled signatures, provenance, result
 ABI and exact cost. Those compiler facts do not belong inside the primitive
 source specification.
@@ -559,13 +561,12 @@ record; it does not manufacture success from the earlier staging transition.
 Likewise, a `tobject` ABI fact allows many object shapes and does not by itself
 prove that a live heap object contains a natural number.
 
-There are two proof-design routes. Keep admission at staging and derive the
-natural domain from maintained semantic evidence, then apply handler
-realization; or give staging a weaker interface and construct response evidence
-at the actual external step. The latter changes shared proof interfaces and
-requires review. Both routes must retain compiler metadata, representation and
-resource conditions. Neither uses an unexplained future target execution as a
-premise.
+The {bpref "external-site-response"}[two-step proof] now obtains
+that equation from a returning suffix in any caller stack.
+The {bpref "external-site-decision"}[executable checks] determine
+which validated numeric sites admit the original rule and which
+support the directional execution proof. A change to shared
+admission interfaces would still need review.
 
 The first checked instance of the staging route uses two natural literals.
 {bpref "nat-add-literal-domain"}[Literal construction] establishes the operand

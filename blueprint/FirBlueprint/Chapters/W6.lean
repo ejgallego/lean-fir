@@ -11,7 +11,7 @@ import FirBlueprint.Targets.NatFragmentEntryLaw
 import FirBlueprint.Targets.NatFragmentBudget
 import FirBlueprint.Targets.NatFragmentStrict
 import FirBlueprint.Targets.NatFragmentVacuity
-import FirBlueprint.Targets.RootedNumbers
+import FirBlueprint.Targets.ExternalSiteCurrent
 import FirBlueprint.Contracts.NatFragmentSupport
 import FirBlueprint.Targets.NatFragment
 import FirTalos.ConcreteRootedTerminal
@@ -1409,7 +1409,8 @@ runtime/value. Natural argument decoding, the {name Fir.Wasm.AbiKind.tobject}`to
 of parameter and argument ABI rows remain explicit inputs. The proof derives
 the canonical response required by admission and transports the existing
 runtime/result equations to it. The {bpref "nat-fragment-admission"}[canonical fragment proof] constructs
-these inputs. The {bpref "nat-add-site"}[wider question] remains open.
+these inputs. The {bpref "nat-add-site"}[general criterion] identifies
+precisely when to expect admission at a returning external site.
 :::
 
 :::proof "nat-add-admission" (uses := "nat-add-realization")
@@ -1834,8 +1835,10 @@ initializer misses require coverage work. The precise statement and any
 necessary internal relation revisions remain open.
 :::
 :::proof "external-admission" (uses := "nat-add-site") (uses_intent := "auxiliary")
-Use the Nat validation/admission slice as an auxiliary construction trial;
-reusing its compiler facts for arbitrary contracted externals remains work.
+The {bpref "external-site-decision"}[checked numeric cases] show
+where two source steps and exact ABI rows enter. The
+{bpref "external-site-separation"}[generated counterexamples] rule
+out unconditional admission even for these names.
 Extract response semantics from the successful call and the implementation
 contract; reconstruct the operation family, argument compilation/signature,
 result ABI and exact cost required by the admission constructors. Their current
@@ -1950,30 +1953,178 @@ identifies the expected ABI at every prefix.
 :::
 
 
-:::theorem "nat-add-site" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high")
-Beyond the canonical Nat fragment, reconstruct production admission
-for a supported Nat-addition site from the recursively validated
-current outcome and appropriate source evidence. Identify when
-directional ABI refinement suffices and where the production
-consumer requires exact argument and parameter rows. Determine
-which source invariant justifies response evidence at the let.
+## Reconstructing an ordinary external call
+%%%
+tag := "reached-externals"
+%%%
+
+At a nonempty named call, the production validator and the source
+interpreter answer different questions. The validator determines what
+the compiler will pass. The source must first read the arguments and
+then advance through the handler. For the five numeric operations below
+we can test both questions before taking either step.
+
+:::definition "residual-external-data" (parent := "contracts") (uses := "supported-function-package, abi-kind-refinement") (lean := "FirTalos.Concrete.ConcreteStructuredValidatedCodeOutcome, FirTalos.Concrete.ConcreteStructuredAlignedValidationState, FirTalos.Concrete.DeclarationArgumentsSupported") (autoDeps := false)
+The current outcome contains the active residual validator with its
+agreement on local kinds and its destination layout. Declaration-aware
+argument validation keeps the raw producer kinds and the emitted kinds,
+including the normalization at a void parameter.
 :::
-:::proof "nat-add-site" (uses := "nat-fragment-admission, nat-add-admission-from-call, nat-add-source-staging, nat-add-response-from-external-step") (uses_intent := "auxiliary")
-The {bpref "pure-row-criterion"}[row criterion] proves the exact
-admission test once the call shape is known. The
-{bpref "pure-response-advance"}[simulation] uses only directional
-refinement. The {bpref "tagged-generated"}[generated calls] witness
-strict refinement on actual validated programs. Constructing the shape
-for arbitrary reached calls remains a separate question.
-The {bpref "nat-fragment-admission"}[checked fragment] settles the
-exact-row case for every code state reached on a returning validation
-run. It includes the retained capture and repeated additions. Its
-generated row supplies equality, and its source suffix supplies handler
-success. A current validated state in isolation need not supply that
-suffix. For the larger question, derive operand meanings at staging or
-separate the staging and response obligations. The uniform
-{bpref "admission-closure"}[draft] has a separate unbox counterexample.
+
+:::definition "external-site-rows" (parent := "contracts") (uses := "residual-external-data, external-call-shape") (lean := "FirBlueprint.Targets.ExternalSite.Rows, FirBlueprint.Targets.ExternalSite.Profile, FirBlueprint.Targets.ExternalSite.profile?, FirBlueprint.Targets.ExternalSite.Profile.directional, FirBlueprint.Targets.ExternalSite.Profile.exactObject, FirBlueprint.Targets.ExternalSite.exactObject, FirBlueprint.Targets.ExternalSite.directionalObject") (autoDeps := false)
+Read the raw, emitted and parameter rows from both argument compilers
+and the external signature. The directional test requires raw and emitted
+rows to agree, raw kinds to refine the parameter kinds, and the declared
+result to equal the selected result. The object tests additionally
+require a `tobject` result. The exact test also requires row equality
+with the parameters.
 :::
+
+
+:::theorem "external-site-static" (parent := "execution") (uses := "external-site-rows, residual-external-data") (lean := "FirBlueprint.Targets.ExternalSite.fold, FirBlueprint.Targets.ExternalSite.signature, FirBlueprint.Targets.ExternalSite.reconstruct, FirBlueprint.Targets.ExternalSite.Rows.computed, FirBlueprint.Targets.ExternalSite.currentRows") (autoDeps := false)
+At a validated nonempty external let the profile computation succeeds
+and returns precisely these rows and results. The actual destination
+read and both argument compilations are derived. Suspended callers
+need no additional restrictions.
+:::
+:::proof "external-site-static" (uses := "abi-kind-refinement")
+An external has no internal body that could force an erased parameter.
+Relate the signature fold to validation one parameter at a time,
+including void. Invert the named-call check, apply local agreement to
+the argument classification and use residual alignment at the let head.
+:::
+
+
+:::definition "external-site-source" (parent := "contracts") (uses := "source-runtime-model, external-call-shape") (lean := "FirBlueprint.Targets.ExternalSite.Advances, FirBlueprint.Targets.ExternalSite.Responds, FirBlueprint.Targets.ExternalSite.Shaped") (autoDeps := false)
+Distinguish two successive source advances, successful argument
+evaluation followed by a handler response, and existence of a production
+call shape with some result and subsequent runtime.
+:::
+
+
+:::theorem "external-site-response" (parent := "execution") (uses := "external-site-rows, external-site-source") (lean := "FirBlueprint.Targets.ExternalSite.stage, FirBlueprint.Targets.ExternalSite.request, FirBlueprint.Targets.ExternalSite.Rows.request, FirBlueprint.Targets.ExternalSite.Rows.advances_iff, FirBlueprint.Targets.ExternalSite.Rows.returning") (autoDeps := false)
+For any implementation at this ordinary site, two advances are
+equivalent to successful argument evaluation and response. A returning
+source suffix implies both.
+:::
+:::proof "external-site-response" (uses := "external-site-static, nat-add-source-staging")
+Validation gives exact arity, so the second step can neither build a
+partial application nor read a cached value. Parameter binding succeeds.
+A failed read or handler fault is terminal and contradicts a return.
+:::
+
+
+:::theorem "external-site-shape" (parent := "execution") (uses := "external-site-source, external-site-rows") (lean := "FirBlueprint.Targets.ExternalSite.Rows.unique, FirBlueprint.Targets.ExternalSite.Rows.shape_iff, FirBlueprint.Targets.ExternalSite.Rows.fixed, FirBlueprint.Targets.ExternalSite.Rows.bind") (autoDeps := false)
+The production call shape exists exactly when the directional test
+passes and the two steps advance. Their successful response fixes the
+result value and runtime for every such witness.
+:::
+:::proof "external-site-shape" (uses := "external-site-response, external-site-static")
+Compare function lookup, raw and declaration-aware compilation, the
+signature and the destination read against any proposed witness.
+Conversely use the test to reconcile the rows in the constructor.
+Determinism of the reads and the handler fixes the output indices.
+:::
+
+
+:::definition "external-site-admission" (parent := "contracts") (uses := "code-step-admission, source-state-readiness, external-site-rows") (lean := "FirBlueprint.Targets.ExternalSite.Numeric, FirBlueprint.Targets.ExternalSite.Admitted, FirBlueprint.Targets.ExternalSite.NaturalSite, FirBlueprint.Targets.ExternalSite.SignedSite, FirBlueprint.Targets.ExternalSite.Decision") (autoDeps := false)
+For `Nat.add`, `Int.ofNat`, `Int.neg`, `Int.add` and `Int.sub`, record
+the operand meaning and price of the actual response. A decision
+specifies source readiness by presence of a price and the central
+step judgment by equality to that price, for any reuse facts and
+enclosing result kind.
+:::
+
+
+:::theorem "external-site-dispatch" (parent := "execution") (uses := "external-site-admission, external-site-rows") (lean := "FirBlueprint.Targets.ExternalSite.Rows.source_iff, FirBlueprint.Targets.ExternalSite.Rows.central_iff, FirBlueprint.Targets.ExternalSite.price_eq, FirBlueprint.Targets.ExternalSite.Rows.price, FirBlueprint.Targets.ExternalSite.Rows.decide, FirBlueprint.Targets.ExternalSite.Rows.reject") (autoDeps := false)
+At a nonempty external let the only possible admission branch is the
+pure one. If it applies, every witness gives the same price.
+:::
+:::proof "external-site-dispatch" (uses := "external-site-shape, pure-response-shape")
+An internal body would contradict lookup of the external declaration.
+The lazy rule requires empty arguments. Direct and closure constructors
+have incompatible syntax. For unique cost, the response distinguishes
+heap integers from naturals, and decoding a natural recovers its value.
+Scalar costs vanish.
+:::
+
+
+:::theorem "nat-add-site" (parent := "compiler") (owner := "w6") (uses := "external-site-admission, residual-external-data, external-site-rows") (lean := "FirBlueprint.Targets.ExternalSite.Rows.natAdd_iff, FirBlueprint.Targets.ExternalSite.Rows.natural, FirBlueprint.Targets.ExternalSite.currentNat") (autoDeps := false)
+At any recursively validated nonempty external `Nat.add` let with
+a returning validation suffix, both source readiness and central
+step admission at some price hold exactly when the exact object test
+passes. Recover both natural operands and construct admission at the
+allocation price of their sum. No canonical program shape is assumed.
+:::
+:::proof "nat-add-site" (uses := "external-site-response, external-site-shape, external-site-dispatch, nat-add-admission-from-call, pure-row-criterion")
+The suffix supplies the two advances. Invert the successful validation
+response for the operands. Exact rows give the production natural
+constructor. In reverse, no scalar result admits this name, and the
+argument and signature rows of every admission must agree.
+:::
+
+
+:::theorem "signed-current-site" (parent := "execution") (uses := "external-site-admission, residual-external-data, signed-requests") (lean := "FirBlueprint.Targets.ExternalSite.Rows.admission_iff, FirBlueprint.Targets.ExternalSite.Rows.signed, FirBlueprint.Targets.ExternalSite.currentSigned") (autoDeps := false)
+The corresponding four signed calls require the exact object test and
+a result outside the signed 32-bit interval. A returning validation
+suffix supplies the operands and the exact signed price when admitted.
+:::
+:::proof "signed-current-site" (uses := "external-site-response, external-site-shape, signed-admission, pure-row-criterion")
+Fix the actual response before applying the signed criterion. The heap
+integer in an accepted response determines the mathematical integer
+even though the returned reference alone would leave it ambiguous.
+:::
+
+
+:::definition "external-site-checkers" (parent := "contracts") (uses := "external-site-rows, pure-response-shape, external-site-admission") (lean := "FirBlueprint.Targets.ExternalSite.Answer, FirBlueprint.Targets.ExternalSite.Answer.shape, FirBlueprint.Targets.ExternalSite.Answer.allowed, FirBlueprint.Targets.ExternalSite.compute?, FirBlueprint.Targets.ExternalSite.measure?, FirBlueprint.Targets.ExternalSite.admission?, FirBlueprint.Targets.ExternalSite.paid?, FirBlueprint.Targets.ExternalSite.Priced") (autoDeps := false)
+Evaluate the source arguments and decode them at the requested
+operation. The production checker returns a price only for an exact
+row and an allowed result representation. The second checker prices
+a response at a directional row, including signed tagged results.
+Neither checker reads target memory or tests the available reserve.
+:::
+
+
+:::theorem "external-site-decision" (parent := "execution") (uses := "external-site-checkers, residual-external-data") (lean := "FirBlueprint.Targets.ExternalSite.computed, FirBlueprint.Targets.ExternalSite.add, FirBlueprint.Targets.ExternalSite.signed, FirBlueprint.Targets.ExternalSite.Rows.checked, FirBlueprint.Targets.ExternalSite.Rows.paid_iff, FirBlueprint.Targets.ExternalSite.paid_of_admitted, FirBlueprint.Targets.ExternalSite.currentDecision") (autoDeps := false)
+At every validated nonempty external site for these five names,
+measurement succeeds exactly when the validation interpreter can
+advance twice. The first checker decides both production judgments
+at the exact price. The second characterizes object call shapes with
+the actual priced response. Every admitted price passes both checks.
+These equivalences also cover states without a returning suffix.
+:::
+:::proof "external-site-decision" (uses := "nat-add-site, signed-current-site, external-site-dispatch, external-site-shape, signed-realization, nat-add-realization")
+When the two steps advance, the decoded inputs reproduce the measured
+answer and cost. Otherwise a measured response would construct both
+steps. Use response determinism and price uniqueness for the converse
+at any proposed cost.
+:::
+
+
+:::theorem "external-site-wide" (parent := "execution") (uses := "external-site-checkers, residual-external-data") (lean := "FirBlueprint.Targets.ExternalSite.wide, FirBlueprint.Targets.ExternalSite.agree, FirBlueprint.Targets.ExternalSite.Rows.ofWide, FirBlueprint.Targets.ExternalSite.Rows.canonical, FirBlueprint.Targets.ExternalSite.canonical") (autoDeps := false)
+For an external with a `tobject` result, if each parameter is distinct
+from `object`, `tagged` and `erased`, every returning validation
+suffix at these numeric calls yields a price for directional execution.
+:::
+:::proof "external-site-wide" (uses := "external-site-static, external-site-response, external-site-decision")
+At these parameter kinds Lean compatibility implies directional
+refinement. No void normalization can occur. The result can refine
+only `tobject`, fixing the destination annotation.
+:::
+
+
+:::theorem "external-site-separation" (parent := "execution") (uses := "external-site-checkers, tagged-invocation, code-step-admission") (lean := "FirBlueprint.Targets.ExternalSite.separation") (autoDeps := false)
+All five generated programs distinguish the two checkers on every
+32-bit input pair. The production checker returns no price. No central
+step admission is possible, for any price, result kind or facts.
+The directional checker reports the exact observed result cost.
+:::
+:::proof "external-site-separation" (uses := "tagged-generated, external-site-decision, external-site-dispatch, tagged-path")
+Instantiate the decision at the prepared validated root. The strict
+argument rows exclude the only possible branch. The generated call
+shape and the response price supply the second check.
+:::
+
 
 :::theorem "admission-closure" (parent := "frontier") (owner := "w6") (tags := "refuted, statement-review") (priority := "high") (lean := "FirBlueprint.Targets.admission_of_validation") (autoDeps := true)
 *Refuted.* The draft asks for uniform current-step admission from

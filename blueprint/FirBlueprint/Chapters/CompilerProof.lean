@@ -1576,8 +1576,9 @@ The third step below generalizes admission to the canonical fragment.
 3. *Derive the call-site evidence.* The
    {bpref "nat-fragment-admission"}[canonical fragment theorem] covers
    the actual addition and all reached literal and return sites.
-   Its reconstruction uses the returning source suffix. The wider
-   {bpref "nat-add-site"}[validated-state question] remains open.
+   The {bpref "nat-add-site"}[general criterion] uses the returning
+   source suffix and recovers the exact static test at any validated
+   nonempty external addition.
 4. *Prove compiler preservation for this capture.* Follow any supplied
    successful source execution and derive the actual selected export return
    with its ABI and full final-runtime relation. Exit:

@@ -28,8 +28,8 @@ invariant; future specialization of the general theorem is a later proof route,
 not a prerequisite of that initial instance proof.
 The {bpref "nat-add-executable"}[addition runner] gives an example of a
 finished proof that exercises input preparation, generated execution
-and decoding. The {bpref "nat-add-site"}[structured admission question]
-concerns reuse beyond this direct execution proof.
+and decoding. The {bpref "nat-add-site"}[structured admission criterion]
+applies beyond this direct execution proof.
 Source success is a legitimate preservation antecedent;
 an assumed target path or unexplained compiler readiness is still a missing
 compiler proof.
@@ -221,8 +221,9 @@ An open node is not automatically a ready Prove2Me task. A service's acceptance
 of a proof is a separate event from FIR consuming it. The existing
 {bpref "nat-add-realization"}[], {bpref "nat-add-admission"}[] and
 {bpref "nat-add-site"}[] example is distinct from the historical scalar tasks:
-the {bpref "nat-fragment-admission"}[canonical slice] is checked. The
-wider validated-state construction remains under statement review. General heap lazy-miss closure and the whole fault counterpart are too
+both the {bpref "nat-fragment-admission"}[canonical slice] and the
+{bpref "external-site-decision"}[validated-state test] are checked.
+General heap lazy-miss closure and the whole fault counterpart are too
 broad for the first external contribution.
 
 # Stable identity and statement revisions
@@ -275,7 +276,7 @@ tag := "contribution-packet"
 Select an exact production use and a consequence that can be checked at its
 parent theorem. The checked {bpref "nat-add-compiled-package"}[static package]
 and {bpref "nat-fragment-admission"}[metered code admissions] establish
-a concrete case for the {bpref "nat-add-site"}[wider call-site question]. The fixed program already has a direct preservation proof.
+a concrete case for the {bpref "nat-add-site"}[general call-site criterion]. The fixed program already has a direct preservation proof.
 Candidate selection
 recorded in `ROOT-W6-20260928-100` was
 review, not assignment. Its three categories remain useful selection criteria:

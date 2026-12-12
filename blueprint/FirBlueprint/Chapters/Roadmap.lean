@@ -82,8 +82,9 @@ every missing premise has a visible obligation and a path from its consumer.
 The existing Nat slice is a useful example: {bpref "nat-add-realization"}[]
 proves handler behavior, {bpref "nat-add-admission"}[] proves a conditional
 bridge, and {bpref "nat-fragment-admission"}[] reconstructs its inputs
-for the canonical fragment. The {bpref "nat-add-site"}[wider problem]
-asks which facts can be recovered outside that fragment. Selecting its next lemma belongs to the FIR proof track below.
+for the canonical fragment. The {bpref "nat-add-site"}[general criterion]
+now decides admission at any validated ordinary external addition
+with a returning source suffix.
 
 The rendered chapters capture the branch subfamilies, maintained heap/caller
 relations, provenance transfer choices, external clauses, frontier cases and
@@ -462,13 +463,13 @@ The existing example slice is Nat addition in the actual validation interpreter.
    {ref "nat-add-phase-boundary"}[staging boundary]. The generated
    local kinds give exact ABI equality at every addition. Production
    admission holds at the meter's charge for every reached code state.
-6. *Open generalization:* {bpref "nat-add-site"}[] asks for admission
-   beyond this fragment from a recursively validated current state.
-   Directional refinement alone cannot supply exact equality, and
-   source staging alone gives no response. The
-   {bpref "pure-row-criterion"}[criterion] resolves the row question
-   at an existing call shape. The {bpref "pure-paid-export"}[execution
-   proof] handles directional refinement at those sites.
+6. *Checked generalization.* The {bpref "nat-add-site"}[site theorem]
+   derives the response from a returning suffix and decides admission
+   by the exact row test. The {bpref "external-site-decision"}[executable
+   checks] also handle nonreturning states, malformed operands and the
+   four signed operations. {bpref "external-site-wide"}[Directional
+   refinement] suffices to obtain a priced response at the ordinary
+   object signature. Paying for it still requires a frame and space.
 
 ## Shared semantic decision: Int responses
 
