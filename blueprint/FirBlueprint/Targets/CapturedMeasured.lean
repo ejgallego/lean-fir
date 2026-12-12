@@ -37,6 +37,31 @@ theorem MeasuredReturn.reserve_iff {fuel reserve : Nat}
     SafeInvocation fuel reserve program entry args runtime ↔ bytes ≤ reserve :=
   SourceMeter.sufficient_iff localCharge?_exact (result.mpr ⟨enough, rfl, rfl⟩)
 
+/-- Transfer a sharp interpreter threshold to the meter. An actual
+return at the threshold supplies the capacity bounds for replay. -/
+theorem MeasuredReturn.of_run_iff {decl body env}
+    (src : UnifiedProgram program entry)
+    (found : program.findDecl? entry = some decl) (code : decl.value = .code body)
+    (positive : 0 < decl.params.size) (bound : bindParams decl.params args = .ok env)
+    (execution : UnifiedExecutionBudget program [] runtime env body final (.returned value) bytes)
+    (raw : ∀ {fuel obs}, runProgram fuel validationExternals program entry args runtime = .done obs ↔
+      threshold ≤ fuel ∧ obs = ReturnedObservation final value) :
+    MeasuredReturn program entry args runtime final value threshold bytes := by
+  have done := (raw (fuel := threshold)
+    (obs := ReturnedObservation final value)).mpr ⟨Nat.le_refl _, rfl⟩
+  obtain ⟨_, _, path, terminal⟩ := execution.entryChargedUnder src found code positive bound
+    (.inr (CapacitiesFit.of_return done (result := value) rfl))
+  intro fuel obs cost
+  constructor
+  · intro metered
+    have done := SourceMeter.run_eq metered
+    obtain ⟨enough, same⟩ := raw.mp done
+    have replay := path.finished localCharge?_exact terminal (path.count_lt_of_done done)
+    exact ⟨enough, same, congrArg Prod.snd (Option.some.inj (metered.symm.trans replay))⟩
+  · rintro ⟨enough, rfl, rfl⟩
+    exact path.finished localCharge?_exact terminal
+      (path.count_lt_of_done (raw.mpr ⟨enough, rfl⟩))
+
 private theorem counted {decl body env steps}
     (src : UnifiedProgram program entry)
     (found : program.findDecl? entry = some decl) (code : decl.value = .code body)
@@ -46,21 +71,8 @@ private theorem counted {decl body env steps}
         add.type = LCNF.ImpureType.tobject)
     (proof : CountedRC program runtime env body final value bytes steps) :
     MeasuredReturn program entry args runtime final value (steps + 2) bytes := by
-  have execution := ofRCExecution shape proof.execution
-  have done := (proof.run_iff found code positive bound (fuel := steps + 2)
-    (obs := ReturnedObservation final value)).mpr ⟨Nat.le_refl _, rfl⟩
-  obtain ⟨_, _, path, terminal⟩ := execution.entryChargedUnder src found code positive bound
-    (.inr (CapacitiesFit.of_return done (result := value) rfl))
-  intro fuel obs cost
-  constructor
-  · intro metered
-    have done := SourceMeter.run_eq metered
-    obtain ⟨enough, same⟩ := (proof.run_iff found code positive bound).mp done
-    have replay := path.finished localCharge?_exact terminal (path.count_lt_of_done done)
-    exact ⟨enough, same, congrArg Prod.snd (Option.some.inj (metered.symm.trans replay))⟩
-  · rintro ⟨enough, rfl, rfl⟩
-    exact path.finished localCharge?_exact terminal
-      (path.count_lt_of_done ((proof.run_iff found code positive bound).mpr ⟨enough, rfl⟩))
+  exact MeasuredReturn.of_run_iff src found code positive bound (ofRCExecution shape proof.execution)
+    (fun {_ _} => proof.run_iff found code positive bound)
 
 variable {a b : Nat} {av bv : Value} {xs : List Nat} {input : Value}
 

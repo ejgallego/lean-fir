@@ -182,22 +182,12 @@ theorem factorialExact (n : Nat) {runtime : RuntimeState} {input : Value}
     factorialDerivation n fresh inputArg
   rw [exactResult]
   refine ⟨execution, natural, ?_⟩
-  intro fuel obs cost
+  apply MeasuredReturn.of_run_iff (decl := factorialDecl) factorialAdmitted rfl rfl
+    (by decide) rfl execution
+  intro fuel obs
   have raw := @factorialRun_iff n runtime input fuel obs fresh inputArg
   rw [exactResult] at raw
-  have metered (enough : 18 * n + 11 ≤ fuel) :
-      measuredProgram fuel showcaseProgram factorialName #[input] runtime =
-        some (.done (ReturnedObservation final value), factorialAllocationBytes n) := by
-    refine (unifiedMeasured_atFuel_iff (decl := factorialDecl) (body := codeOf factorialDecl)
-      (env := [(⟨`n⟩, input)]) (value := value) factorialAdmitted rfl rfl (by decide) rfl rfl).mpr
-      ⟨?_, final, execution, rfl⟩
-    exact (factorialRun_iff n fresh inputArg).mpr ⟨enough, by rw [exactResult]⟩
-  constructor
-  · intro done
-    obtain ⟨enough, same⟩ := raw.mp (SourceMeter.run_eq done)
-    exact ⟨enough, same, congrArg Prod.snd (Option.some.inj (done.symm.trans (metered enough)))⟩
-  · rintro ⟨enough, rfl, rfl⟩
-    exact metered enough
+  exact raw
 
 set_option maxRecDepth 8192 in
 /-- One compilation for every input and store meeting the ABI and
