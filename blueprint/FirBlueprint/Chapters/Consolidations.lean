@@ -7,7 +7,7 @@ import FirBlueprint.Targets.ArrayFragmentPreservation
 import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
 import FirBlueprint.Targets.CapturedLengthSpine
-import FirBlueprint.Targets.CapturedAffineInputs
+import FirBlueprint.Targets.CapturedAffineDepth
 import FirBlueprint.Targets.CapturedForwardHead
 import FirBlueprint.Targets.UnifiedCapacity
 import FirBlueprint.Targets.UnifiedProductTrace
@@ -1708,6 +1708,71 @@ for all three additions and the literal.
 Instantiate the measured theorem with the recovered operands. Supply
 the two physical arguments in reverse stack order.
 :::
+
+### Running the affine export from a fresh module
+
+:::definition "affine-total" (parent := "contracts") (uses := "captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.totalBytes, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.promotions") (autoDeps := false)
+Count both inputs and the three addition results that exceed the Wasm
+immediate range. The body also loads the literal one, which is immediate.
+The total charge includes marshalling before entry.
+:::
+
+:::theorem "affine-total-bound" (parent := "execution") (uses := "affine-total, address-space") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.totalBytes_eq, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.totalBytes_le, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.maximum, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.fits") (autoDeps := false)
+On unsigned 32-bit inputs each promotion costs 40 bytes. A fresh module
+has room for all five. Both inputs at their maximum attain the bound
+of 200 bytes.
+:::
+:::proof "affine-total-bound"
+All sums fit the source tag range. Each target allocation therefore
+costs either zero or the size of one promoted tag. Count these terms
+in the exact charge and evaluate it at the largest pair.
+:::
+
+:::theorem "unified-natural-entry" (parent := "execution") (uses := "concrete-runtime-relation, address-space, physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.taggedNatural, FirBlueprint.Targets.UnifiedFragment.prepareNaturalPair") (autoDeps := false)
+Given room for two unsigned 32-bit natural inputs and a further
+reserve, the actual allocator constructs both argument words and
+leaves the reserve available in the fresh module. The corresponding
+source runtime stays empty.
+:::
+:::proof "unified-natural-entry"
+Apply allocation refinement twice. Extend the first word’s
+representation through the second allocation and transport both
+closure tables along the witness extensions.
+:::
+
+:::definition "affine-runner" (parent := "contracts") (uses := "captured-result-reader, unified-checked-acceptance") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.run?, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.evaluate?") (autoDeps := false)
+Allocate both arguments in source order. Put the second argument on
+top of the Wasm stack, select the named affine export, and decode its
+returned word in the final heap. The outer runner first invokes the
+production compiler on its program argument.
+:::
+
+:::theorem "affine-fresh-execution" (parent := "execution") (uses := "affine-runner, unified-invocation-safety, captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.executable, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.threshold, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.stable, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.unique, FirBlueprint.Targets.UnifiedFragment.Captures.MeasuredReturn.raw_iff") (autoDeps := false)
+One compilation covers all pairs of unsigned 32-bit inputs. The raw
+interpreter returns exactly from fuel 15 onward. The body reserve is
+then sufficient exactly when it covers the measured charge. The
+concrete runner also has a least successful fuel and returns the
+same natural $`(a+b)+(a+1)` at every greater fuel.
+:::
+:::proof "affine-fresh-execution" (uses := "affine-total-bound, unified-natural-entry, captured-metered-exports, captured-result-decoding, unified-static-guards, source-fuel-runner")
+Construct the initial state from the two input allocations and use
+the metered theorem to relate every successful source observation to
+the decoded target result. Wasm successes persist at larger fuel, so
+any two successes agree at the larger of their fuel limits.
+:::
+
+:::theorem "affine-exact-depth" (parent := "execution") (uses := "affine-runner, numeric-depth-test") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.gas_eq, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.evaluate_eq, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.maximumInput") (autoDeps := false)
+The runner on the captured program returns no result at zero Wasm
+fuel. At any positive fuel it returns the value of the original Lean
+function. With both inputs at $`2^{32}-1` the result is 12884901886.
+:::
+:::proof "affine-exact-depth" (uses := "affine-fresh-execution, numeric-depth")
+Check the generated instruction sequence. All calls go to imports,
+so every positive nesting limit produces the same result. Choose a
+positive limit above the success threshold to identify that result.
+:::
+
+### Recovering the inputs of recursive sum
 
 :::definition "captured-sum-spine" (parent := "contracts") (uses := "source-runtime-model, nat-add-input-domain") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.SumSpine, FirBlueprint.Targets.CapturedRealAlgorithms.SumSpine.scan, FirBlueprint.Targets.CapturedRealAlgorithms.SumSpine.read?, FirBlueprint.Targets.CapturedRealAlgorithms.HeadsBefore") (autoDeps := false)
 The bounded reader follows tails to any value with tag zero and

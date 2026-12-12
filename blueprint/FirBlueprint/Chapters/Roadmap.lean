@@ -283,7 +283,11 @@ one after recursion. A {bpref "captured-forward-head"}[dangling head]
 shows why that reordering needs a location bound. The
 {bpref "captured-affine-return"}[affine export] recovers both arguments
 at the first addition. Both exports decode their actual Wasm result
-once the measured charge fits. The
+once the measured charge fits. For any two unsigned 32-bit inputs,
+the {bpref "affine-fresh-execution"}[fresh affine invocation] constructs
+the entry itself. The {bpref "affine-exact-depth"}[executable runner]
+uses one level of Wasm nesting and at most
+{bpref "affine-total-bound"}[200 bytes including both inputs]. The
 {bpref "resident-list-contiguous-agreement"}[contiguous layout] connects a
 mathematical list to both the source heap and decoded export.
 
