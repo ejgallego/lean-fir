@@ -17,6 +17,8 @@ open private arrayOperation from FirBlueprint.Targets.ArrayFragmentPreservation
 open private arrayRequest from FirBlueprint.Targets.ArrayFragmentPreservation
 open private ofArrayExecution from FirBlueprint.Targets.UnifiedArrayExtension
 open private validationExternals from Fir.Validation.LCNF
+open private FirBlueprint.Targets.CoreFragment.parameterRows
+  from FirBlueprint.Targets.CoreFragmentLowering
 
 namespace FirBlueprint.Targets.UnifiedFragment.ArrayMany.ArraySourcePrivate
 open private checkCallErasure isObjectArgument from FirBlueprint.Contracts.ArrayFragment
@@ -409,7 +411,7 @@ private theorem bodyAnnotations (n : Nat) :
   simp [body, letValue, obj, FirBlueprint.Contracts.CoreFragment.checkCoreAnnotations,
     pushChainAnnotations]
 
-private theorem manyArrayProgram (n : Nat) :
+theorem manyArrayProgram (n : Nat) :
     FirBlueprint.Contracts.ArrayFragment.ArrayProgram (program n) entry := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · simp [Fir.LeanIR.Program.NamesUnique, program, decl, entry, emptyDecl,
@@ -438,7 +440,7 @@ private theorem manyArrayProgram (n : Nat) :
         sizeDecl, arrayDecl, param, obj,
         arrayArity?]
 
-private theorem manyCanonicalArrayProgram (n : Nat) :
+theorem manyCanonicalArrayProgram (n : Nat) :
     FirBlueprint.Contracts.ArrayFragment.CanonicalArrayProgram (program n) := by
   intro target member
   change target ∈ [decl n, emptyDecl, pushDecl, sizeDecl] at member
@@ -457,7 +459,7 @@ private theorem manyCanonicalArrayProgram (n : Nat) :
       FirBlueprint.Contracts.ArrayFragment.arrayParamTypes,
       sizeDecl, arrayDecl, param, obj, arrayArity?]
 
-private theorem bodyChecker (n : Nat) (locals : LocalKinds)
+private theorem bodyCheckerOfCapacity (n : Nat) (locals : LocalKinds)
     (capacityObject : findLocalKind? locals ⟨`capacity⟩ = some .tobject) :
     checkUnifiedCode (program n) locals [] .tobject (body n) = true := by
   obtain ⟨letChecked, letSupported⟩ := emptyBindingChecked n locals capacityObject
@@ -478,6 +480,29 @@ private theorem bodyChecker (n : Nat) (locals : LocalKinds)
   rw [letSupportedRecord]
   exact pushChainChecker n n (insertLocal locals ⟨`empty⟩ .tobject) ⟨`empty⟩
     (by simp [Fir.Wasm.findLocalKind?_insertLocal]) capacityAfterEmpty
+
+private theorem entryParameterScope (n : Nat) :
+    ∃ locals, addSupportedDeclarationParams? (program n) (decl n) [] = some locals ∧
+      findLocalKind? locals ⟨`capacity⟩ = some .tobject := by
+  have member : decl n ∈ (program n).decls.toList := by simp [program]
+  have abi := FirBlueprint.Targets.ArrayFragment.codeParameterABI
+    (manyArrayProgram n) (manyCanonicalArrayProgram n) member (rfl : (decl n).value = .code (body n))
+  have rows := (FirBlueprint.Targets.CoreFragment.parameterRows abi []).1
+  have scope : addSupportedDeclarationParams? (program n) (decl n) [] =
+      some [(⟨`capacity⟩, .tobject)] := by
+    simpa [Fir.LeanIR.ImpureHygiene.paramIds, decl, param, obj,
+      FirBlueprint.Targets.NatFragment.objectRows, applyLocalKindInsertions,
+      insertLocal] using rows
+  exact ⟨[(⟨`capacity⟩, .tobject)], scope, by simp [findLocalKind?]⟩
+
+/-- The generated entry body passes checker admission in its source-derived
+parameter scope; its array operand is classified as an object by the actual
+code-parameter analysis. -/
+theorem bodyChecker (n : Nat) :
+    ∃ locals, addSupportedDeclarationParams? (program n) (decl n) [] = some locals ∧
+      checkUnifiedCode (program n) locals [] .tobject (body n) = true := by
+  obtain ⟨locals, rows, capacityObject⟩ := entryParameterScope n
+  exact ⟨locals, rows, bodyCheckerOfCapacity n locals capacityObject⟩
 
 private def item (capacity : UInt64) : Value := .object (.tagged capacity)
 
