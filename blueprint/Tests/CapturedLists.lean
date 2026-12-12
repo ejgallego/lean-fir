@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.CapturedListExecutable
+import FirBlueprint.Targets.CapturedSumPrediction
 
 /-! Run both captured list exports with their own real imports. Check the
 raw result just below the expected fuel threshold as well as the decoded answer.
@@ -23,3 +23,9 @@ run_cmd do
       let got := ListEntry.evaluate? p entry gas xs
       unless got == some (reference xs) do
         throwError "{entry} on {xs} returned {got}, expected {reference xs}"
+      if entry == ``sourceListSum then
+        for fuel in [gas - 1, gas, gas + 3] do
+          let actual := ListEntry.inspect? (ListEntry.invoke? p entry fuel xs)
+          let predicted := ListEntry.predictSum fuel xs
+          unless actual == some predicted do
+            throwError "sum on {xs} at {fuel} gave {repr actual}, expected {repr predicted}"
