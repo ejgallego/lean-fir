@@ -372,13 +372,12 @@ A selected capture proves the current-state facts and operations its simulation
 actually consumes. For a reusable general invariant route, prove
 {bpref "source-invariant-entry"}[initialization],
 {bpref "source-invariant-preservation"}[preservation] and
-{bpref "source-invariant-readiness"}[readiness law] separately. Then review the
-{bpref "source-invariant-rooted-return"}[connection to exact export return].
-For the canonical Nat fragment, {bpref "nat-source-laws"}[the formal
-laws] now cover preservation and readiness with a typed initialization.
-A complete application still needs the exact entry comparison and
-the bridge from finite prefixes to the selected root return. These general obligations do not all become
-prerequisites of an independent direct proof for the fixed Nat capture.
+{bpref "source-invariant-readiness"}[readiness law] separately. The
+{bpref "source-invariant-rooted-return"}[bridge to exact export return]
+now consumes these results. For the canonical Nat fragment the
+{bpref "nat-rooted-success"}[body theorem] retains the full entry domain.
+Its {bpref "nat-rooted-paid"}[invocation counterpart] uses the measured
+charge and existing frame, including the frame's installed handler laws.
 
 The entry frame bundles current state facts with installed-handler correctness
 laws, and the resource premises quantify over guarded steps. Expose each one's

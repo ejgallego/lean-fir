@@ -145,9 +145,9 @@ function and recursively validated current outcome of the program. This is
 stronger than a law only about the selected entry's reached states, and the
 local initializer proof is not a proof of that uniform law. The remaining code
 needs operation coverage, producer/use-site representation facts and preservation
-through nested heap misses. The existing source-invariant route is another candidate; the
-{ref "admission-assumption-audit"}[assumption audit] separates its available
-finite-prefix machinery from the still-open exact-return connection.
+through nested heap misses. The {bpref "source-invariant-rooted-return"}[invariant
+route] now supplies exact return once those laws and initialization are
+proved for the chosen program.
 
 These obligations motivate the {bpref "compiler-return-preservation"}[general
 return-preservation theorem]. Its input contract must include independently
@@ -297,10 +297,10 @@ proposed input-domain relation where possible and record rejected cases.
 A Nat-specific domain may be narrower than the entries quantified by
 `P_success`. Establishing return preservation for that domain must therefore
 have its own scoped statement. The formal definition of `P_success` and its
-current conditional theorem remain unchanged. The same domain comparison is
-required before applying the existing
-{bpref "source-invariant-rooted-return"}[body-return proof plan]; it is not
-automatically a theorem about a newly narrowed domain.
+current conditional theorem remain unchanged. The
+{bpref "nat-rooted-returning"}[returning-body proof] recovers the actual
+operand facts from the given return. This lets the
+{bpref "nat-rooted-success"}[Nat theorem] cover the original entry domain.
 
 ### Prove acceptance separately from preservation
 
@@ -2412,13 +2412,13 @@ It provides an existing route for carrying an invariant alongside compiler
 validation. The schema-indexed variant additionally follows constructor-schema
 transitions and agreement with the active witness.
 
-This endpoint is not the rooted successful-return theorem. In particular,
-{bpref "prefix-contract"}[finite-prefix correctness] does not itself constrain
-the terminal return value at the selected export ABI. The open
-{bpref "source-invariant-rooted-return"}[rooted-return connection] must preserve
-that ABI, exact source observation and actual executable export conclusion.
-No new standard-only trust claim is made for the invariant-route endpoints here;
-the compiled endpoint audit remains separate.
+Finite-prefix correctness alone leaves the terminal result open.
+The {bpref "source-invariant-rooted-steps"}[rooted simulation] additionally
+retains the selected ABI through each step. The
+{bpref "source-invariant-rooted-return"}[terminal bridge] extracts the
+exact observed return. In the canonical Nat case the
+{bpref "nat-rooted-paid"}[invocation theorem] also replaces uniform
+address safety by the actual charge fitting the entry reserve.
 
 Finally, the current {bpref "admission-closure"}[draft admission theorem]
 asks for a uniform law from external conformance and finite-runtime safety; it

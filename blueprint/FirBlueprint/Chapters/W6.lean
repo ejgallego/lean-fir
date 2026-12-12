@@ -8,6 +8,7 @@ import FirBlueprint.Targets.NatAdd
 import FirBlueprint.Targets.NatAddAdmission
 import FirBlueprint.Targets.NatFragmentNamed
 import FirBlueprint.Targets.NatFragmentEntryLaw
+import FirBlueprint.Targets.NatFragmentBudget
 import FirBlueprint.Contracts.NatFragmentSupport
 import FirBlueprint.Targets.NatFragment
 import FirTalos.ConcreteRootedTerminal
@@ -221,7 +222,10 @@ address-space and cache conditions, all entry data satisfying
 For each scalar kind a {bpref "successful-export-refuted"}[generated reader]
 violates this property. The {bpref "reader-criterion"}[exact criterion]
 isolates the missing input condition for these readers.
-It has no dependency on the draft `FirBlueprint.Targets.externalSpec`.
+The {bpref "nat-rooted-success"}[canonical Nat fragment] satisfies
+this property for the validation handler, retaining the property's
+uniform resource assumptions. It has no dependency on the draft
+`FirBlueprint.Targets.externalSpec`.
 A complete status on this definition means that the property has been defined;
 it does not prove it for a program or close the
 {bpref "compiler-return-preservation"}[intended public theorem].
@@ -384,8 +388,9 @@ separately from allocation address-space safety.
 The {ref "admission-assumption-audit"}[assumption audit] explains why proving a
 conditional consumer is different from constructing its premises. These nodes
 give the existing interfaces mathematical homes and keep their application
-obligations separate. The four open statements below are a proof plan for a
-concrete chosen invariant, not additional assumptions on an export caller.
+obligations separate. The {bpref "source-invariant-rooted-return"}[return bridge]
+now consumes the laws. A program proof still has to construct the laws
+and justify the domain at which it uses them.
 
 :::definition "entry-frame-bundle" (parent := "contracts") (uses := "concrete-state-relation, retained-reuse-facts") (lean := "FirTalos.Concrete.ConcreteReuseCapacityCacheAbiFrame, FirTalos.Concrete.ConcreteReuseCapacityPureExternalFrame") (autoDeps := false)
 The entry frame combines current source/target state representation, retained
@@ -773,21 +778,129 @@ The {bpref "nat-source-ready"}[Nat case] discharges the universal
 focus quantifier for a single defined function.
 :::
 
-:::theorem "source-invariant-rooted-return" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (uses := "successful-export-property, source-invariant-laws")
-Connect a concretely initialized and preserved source invariant, with its
-proved readiness law, to the unchanged successful-export property. Retain the
-selected export ABI, exact source observation and actual target export return,
-with the existing reviewed external and resource conditions. Do not replace
-that conclusion with finite-prefix correctness or add an unexplained invariant
-hypothesis to the application's entry condition. The precise bridge and its
-compiled trust audit remain open.
+## From source invariants to the actual export
+
+:::definition "source-invariant-initialized" (parent := "contracts") (uses := "lcnf-entry-condition") (lean := "FirBlueprint.Targets.Rooted.Initialized") (autoDeps := false)
+For a supported export, every invocation satisfying the original
+entry condition must establish the predicate at `sourceCodeState`.
+This is a proof obligation on the chosen predicate.
 :::
-:::proof "source-invariant-rooted-return" (uses := "source-invariant-entry, source-invariant-preservation, source-invariant-readiness")
-Review the existing invariant-based finite-prefix construction, then establish
-its connection to rooted terminal extraction and executable adequacy at the
-same selected export. Check the resulting statement against the existing
-successful-return property before associating a completed theorem.
+
+
+:::theorem "source-invariant-rooted-steps" (parent := "execution") (uses := "source-invariant-laws, rooted-execution-relation, ranked-trace-simulation, finite-runtime, address-space") (lean := "FirBlueprint.Targets.Rooted.advance, FirBlueprint.Targets.Rooted.simulation, FirBlueprint.Targets.Rooted.follow") (autoDeps := false)
+Current readiness and the resource laws give one ranked step retaining
+the selected root and precise returned kind. With invariant preservation,
+any finite prefix retains invariant membership, a possibly extended
+witness, the same root ABI and related observations.
 :::
+:::proof "source-invariant-rooted-steps" (uses := "rooted-step-matching")
+At a code focus combine readiness and finite-runtime safety into
+an admission for this step. Obtain its budget and invoke the rooted
+code transition. The other six focuses already retain their evidence.
+Pair the relation with the invariant and compose ranked paths.
+:::
+
+
+:::theorem "source-invariant-rooted-return" (parent := "execution") (tags := "conditional") (uses := "successful-export-property, source-invariant-laws, source-invariant-initialized") (lean := "FirBlueprint.Targets.Rooted.functionReturn, FirBlueprint.Targets.Rooted.exportReturn, FirBlueprint.Targets.Rooted.success") (autoDeps := false)
+Given the production source invariant laws and initialization on the
+full entry domain, `P_success` holds with the original external, resource
+and cache conditions. The invocation theorem needs membership just at
+the selected initial state. The internal function result also retains
+the caller operand tail and terminal invariant.
+:::
+:::proof "source-invariant-rooted-return" (uses := "source-invariant-rooted-steps, rooted-entry, rooted-terminal-extraction")
+Apply the rooted simulation to the successful source prefix. The empty
+source continuation identifies the result with the original ABI.
+Use structured yield adequacy to unwind any remaining labels, then
+the exact export index and the original source observation. The proof
+introduces no caller-supplied invariant in `P_success`.
+:::
+
+
+### Using the successful body run
+
+:::definition "nat-rooted-current" (parent := "contracts") (uses := "nat-fragment-profile, source-state-readiness") (lean := "FirBlueprint.Targets.NatFragment.Source.Current, FirBlueprint.Targets.NatFragment.Source.Along") (autoDeps := false)
+For every compiler context with the program and profile's exact
+local rows, require source admission at a code control for every
+reuse fact map. `Along` requires that fact at each finite prefix.
+:::
+
+
+:::theorem "nat-rooted-returning" (parent := "execution") (uses := "nat-rooted-current, nat-fragment-returns, hereditary-source-readiness") (lean := "FirBlueprint.Targets.NatFragment.Source.Along.before, FirBlueprint.Targets.NatFragment.Source.Along.ready, FirBlueprint.Targets.NatFragment.Source.returningReady, FirBlueprint.Targets.NatFragment.Source.selectedBody, FirBlueprint.Targets.NatFragment.Source.bodyReady") (autoDeps := false)
+For the canonical Nat fragment, a returning evaluation from the
+selected body implies hereditary readiness. This covers an arbitrary
+source environment, even one missing an unused argument.
+:::
+:::proof "nat-rooted-returning" (uses := "nat-fragment-call-replay, nat-source-ready, nat-fragment-generated-row")
+Identify the sole internal declaration and its body at every valid
+focus. Induct over the suffix, tracking types of produced values.
+Recover operands at each successful addition. The saved frame and
+external response lead back to the next suffix. The final return
+can select only a produced value.
+:::
+
+
+:::theorem "nat-rooted-success" (parent := "execution") (uses := "successful-export-property, nat-fragment-source-rules, nat-fragment-backend-profile, symbolic-module-validation") (lean := "FirBlueprint.Targets.NatFragment.Source.success, FirBlueprint.Targets.NatFragment.Source.compiledSuccess") (autoDeps := false)
+For each canonical Nat program, every supported export satisfies
+`P_success` for the validation handler and every external specification.
+One such package is constructed for the named entry. The property's
+uniform address-space assumption still applies.
+:::
+:::proof "nat-rooted-success" (uses := "nat-rooted-returning, source-invariant-rooted-return, nat-fragment-admission")
+Use the preceding theorem on the return already quantified by
+the property. Hereditary readiness follows from that run, so the
+existing hereditary invariant laws and the invocation bridge apply.
+No stronger entry assumption has been added.
+:::
+
+
+### Paying for just this invocation
+
+:::definition "rooted-spine" (parent := "contracts") (uses := "code-step-admission, rooted-execution-relation, lcnf-entry-condition") (lean := "FirBlueprint.Targets.Rooted.Spine, FirBlueprint.Targets.Rooted.Focus") (autoDeps := false)
+A source path has direct lets, pure external calls and a final return.
+Each item records its production support and source transitions.
+The validated focus retains the actual remaining bytes and the
+export's result kind.
+:::
+
+
+:::theorem "rooted-budget" (parent := "execution") (uses := "rooted-spine, address-space, return-post, concrete-export-termination") (lean := "FirBlueprint.Targets.Rooted.focus, FirBlueprint.Targets.Rooted.Spine.follow, FirBlueprint.Targets.Rooted.spineExport") (autoDeps := false)
+If the sum of those charges fits the entry reserve, a successful
+terminal state yields the exact export return. No uniform resource law
+is required. Alternatively, uniform address safety forces the entire
+sum to zero and also suffices for return.
+:::
+:::proof "rooted-budget" (uses := "rooted-entry, rooted-step-matching, rooted-terminal-extraction, address-space-zero")
+Keep the residual budget visible. Subtract the direct let cost or
+follow staging, host response and restoration to the reduced budget.
+The uniform alternative gives zero at each reached code focus by
+weakening its budget. Compose the paths and extract the terminal yield.
+:::
+
+
+:::definition "nat-rooted-route" (parent := "contracts") (uses := "rooted-spine, unified-program-meter, nat-fragment-metered-sites") (lean := "FirBlueprint.Targets.NatFragment.Source.Routed") (autoDeps := false)
+The path for the chosen implementation ends in the validation
+observation. Its price equals the validation meter at one more than
+the number of source body transitions.
+:::
+
+
+:::theorem "nat-rooted-paid" (parent := "execution") (uses := "nat-rooted-route, nat-source-shape, lcnf-entry-condition, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.NatFragment.Source.implementationSite, FirBlueprint.Targets.NatFragment.Source.routed, FirBlueprint.Targets.NatFragment.Source.bodyRoute, FirBlueprint.Targets.NatFragment.Source.paidReturn") (autoDeps := false)
+Given a canonical Nat program, a supported export with the program's
+cache table, an addition implementation and the actual entry frame,
+a returning validation run determines the charge. If it fits the
+frame, the adapted export terminates at the selected ABI with the same
+source observation. A positive charge rules out uniform address safety
+for that implementation.
+:::
+:::proof "nat-rooted-paid" (uses := "nat-fragment-call-shape, nat-fragment-call-replay, nat-rooted-returning, rooted-budget")
+Use the recovered operands to instantiate the handler law at the
+actual declaration request. Construct the direct and external cases
+of the path, counting the two intermediate controls at zero. Apply
+the budget theorem. This use of the entry frame still requires its
+global handler-refinement fields.
+:::
+
 
 :::definition "external-spec" (parent := "frontier") (owner := "w6") (tags := "open, statement-review") (priority := "high") (lean := "FirBlueprint.Targets.externalSpec") (autoDeps := true)
 The primitive request/response semantics required of successful external calls.
