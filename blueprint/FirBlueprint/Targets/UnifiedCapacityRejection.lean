@@ -1367,6 +1367,65 @@ private theorem capacitySizeImportRun {fuel : Nat} (capacity receiver pushed : W
   simpa [List.reverse_cons] using
     capacitySizeImportInvocation capacity receiver pushed called lengthEq
 
+/-- For every positive immediate capacity that fits the resident allocator,
+the actual compiled module's installed `emptyWithCapacity`, `push`, and `size`
+imports all return on their successive concrete stores. The final result is the
+one-element array size produced by the same provider sequence. -/
+theorem positiveCapacityThreeImportsReturn (capacity : Nat)
+    (fits : capacity ≤ maxImmediatePayload)
+    (budgeted : capacity ≤ 536870780) (positive : 0 < capacity) :
+    ∃ (emptyResponse pushResponse sizeResponse : ConcreteExternalResponse)
+      (receiver pushed length : Word32),
+      unifiedProvider.call
+        (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) initial.host.runtime =
+          .ok emptyResponse ∧
+      emptyResponse.value = .word32 receiver ∧
+      unifiedProvider.call (capacityPushConcreteRequest receiver
+        (Word32.encodeImmediate capacity fits))
+        (initial.host.runtime.applyExternalResponse
+          (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) emptyResponse) =
+            .ok pushResponse ∧
+      pushResponse.value = .word32 pushed ∧
+      unifiedProvider.call (sizeConcreteRequest pushed)
+        ((initial.host.runtime.applyExternalResponse
+          (capacityEmptyRequest (Word32.encodeImmediate capacity fits)) emptyResponse).applyExternalResponse
+            (capacityPushConcreteRequest receiver (Word32.encodeImmediate capacity fits)) pushResponse) =
+          .ok sizeResponse ∧
+      sizeResponse.value = .word32 length ∧
+      length = onePayloadWord ∧
+      Wasm.run 64 compiledTarget.wasmModule 0 compiledStart
+        [physicalOfLane (.word32 (Word32.encodeImmediate capacity fits)), .i32 0]
+        compiledHosts.env =
+          .Success [physicalOfLane (.word32 receiver)]
+            (afterCapacityEmpty (Word32.encodeImmediate capacity fits) emptyResponse) ∧
+      Wasm.run 64 compiledTarget.wasmModule 1
+        (afterCapacityEmpty (Word32.encodeImmediate capacity fits) emptyResponse)
+        [physicalOfLane (.word32 (Word32.encodeImmediate capacity fits)),
+          physicalOfLane (.word32 receiver), .i32 0] compiledHosts.env =
+          .Success [physicalOfLane (.word32 pushed)]
+            (afterCapacityPush (Word32.encodeImmediate capacity fits) receiver
+              emptyResponse pushResponse) ∧
+      Wasm.run 64 compiledTarget.wasmModule 2
+        (afterCapacityPush (Word32.encodeImmediate capacity fits) receiver
+          emptyResponse pushResponse)
+        [physicalOfLane (.word32 pushed), .i32 0] compiledHosts.env =
+          .Success [physicalOfLane (.word32 length)]
+            (afterCapacitySize (Word32.encodeImmediate capacity fits) receiver pushed
+              emptyResponse pushResponse sizeResponse) := by
+  obtain ⟨emptyResponse, pushResponse, sizeResponse, emptyWitness, pushWitness,
+      sizeWitness, receiver, pushed, length, emptyCall, emptyValue, pushCall, pushedValue,
+      sizeCall, sizeValue, exactLength, _, _, _, _⟩ :=
+    positiveEmptyPushProviderReturns capacity fits budgeted positive
+  have emptyRun := capacityEmptyImportRun (fuel := 64)
+    (Word32.encodeImmediate capacity fits) emptyCall emptyValue
+  have pushRun := capacityPushImportRun (fuel := 64)
+    (Word32.encodeImmediate capacity fits) receiver pushCall pushedValue
+  have sizeRun := capacitySizeImportRun (fuel := 64)
+    (Word32.encodeImmediate capacity fits) receiver pushed sizeCall sizeValue
+  exact ⟨emptyResponse, pushResponse, sizeResponse, receiver, pushed, length,
+    emptyCall, emptyValue, pushCall, pushedValue, sizeCall, sizeValue, exactLength,
+    emptyRun, pushRun, sizeRun⟩
+
 private theorem emptyImportInvocation {response : ConcreteExternalResponse} {receiver : Word32}
     (called : unifiedProvider.call emptyConcreteRequest initial.host.runtime = .ok response)
     (receiverEq : response.value = .word32 receiver) :
