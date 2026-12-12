@@ -1,4 +1,4 @@
-import Mathlib.Data.Nat.Factorial.Basic
+import FirBlueprint.Targets.FactorialArithmetic
 import FirBlueprint.Targets.UnifiedFragmentFunctions
 import FirBlueprint.Targets.UnifiedFragmentExternalValues
 import FirBlueprint.Targets.UnifiedFragmentObjectValues

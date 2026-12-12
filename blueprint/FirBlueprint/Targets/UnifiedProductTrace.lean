@@ -144,8 +144,8 @@ theorem persistent {rt w} (released : Released x k t)
     have tag := (factorialTagged_iff _).mpr small
     unfold maxTaggedPayload at tag
     rw [UInt64.toNat_ofNat_of_lt' (by change j.factorial < 18446744073709551616; omega)] at fits
-    exact absurd ((Nat.factorial_le large).trans fits)
-      (by decide +kernel : ¬ (13 : Nat).factorial ≤ maxImmediatePayload)
+    have small := (factorialImmediate_iff j).mp fits
+    omega
   | promoted mapped =>
     obtain ⟨header, headerRead, _, pers, rc, marker, _⟩ :=
       (related.heap.promoted _ _ mapped).header

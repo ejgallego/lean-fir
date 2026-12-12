@@ -1,5 +1,5 @@
 import FirBlueprint.Targets.ArithFragmentAcceptance
-import Mathlib.Data.Nat.Factorial.Basic
+import FirBlueprint.Targets.FactorialArithmetic
 import FirBlueprint.Targets.CoreFragmentUniversal
 
 /-! The concrete arithmetic import boundary for related final-LCNF calls. -/

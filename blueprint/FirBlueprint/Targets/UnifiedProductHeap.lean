@@ -12,14 +12,15 @@ open private natRequest from FirBlueprint.Targets.UnifiedFragmentExecution
 
 namespace FirBlueprint.Targets.UnifiedFragment.Examples
 
-theorem factorialTagged_iff (n : Nat) : n.factorial ≤ maxTaggedPayload ↔ n ≤ 20 := by
-  constructor
-  · intro small
-    by_contra h
-    exact (by decide +kernel : ¬ (21 : Nat).factorial ≤ maxTaggedPayload)
-      ((Nat.factorial_le (by omega : 21 ≤ n)).trans small)
-  · intro h
-    exact (Nat.factorial_le h).trans (by decide +kernel)
+theorem factorialTagged_iff (n : Nat) : n.factorial ≤ maxTaggedPayload ↔ n ≤ 20 :=
+  factorialFits_iff (by decide +kernel) (by decide +kernel) n
+
+theorem factorialImmediate_iff (n : Nat) : n.factorial ≤ maxImmediatePayload ↔ n ≤ 12 :=
+  factorialFits_iff (by decide +kernel) (by decide +kernel) n
+
+theorem factorialFree_iff_immediate (n : Nat) :
+    factorialAllocationBytes n = 0 ↔ n.factorial ≤ maxImmediatePayload :=
+  (factorialFree_iff n).trans (factorialImmediate_iff n).symm
 
 def productCell (offset : Nat) : HeapCell := { object := .natural (21 + offset).factorial }
 
