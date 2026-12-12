@@ -12,6 +12,8 @@ import FirBlueprint.Targets.NatAddPreservation
 import FirBlueprint.Targets.NatAddFuel
 import FirBlueprint.Targets.NatFragmentMonotone
 import FirBlueprint.Targets.NatFragmentDomain
+import FirBlueprint.Targets.NatFragmentRebind
+import FirBlueprint.Targets.NatFragmentGuardedReturn
 import FirBlueprint.RetainedInitializerScene
 import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.NatAddHygiene
@@ -2120,14 +2122,15 @@ the older location unchanged. An unused slot always decodes as zero.
 :::
 
 
-:::definition "nat-fragment-agreement" (parent := "contracts") (uses := "nat-fragment-reads, nat-fragment-returns, unified-program-meter") (lean := "FirBlueprint.Targets.NatFragment.Agree, FirBlueprint.Targets.NatFragment.SameReturn") (autoDeps := false)
-Two environments agree on the names read by a body. For a returning
+:::definition "nat-fragment-agreement" (parent := "contracts") (uses := "nat-fragment-reads, nat-fragment-returns, unified-program-meter") (lean := "FirBlueprint.Targets.NatFragment.Agree, FirBlueprint.Targets.NatFragment.AgreesOn, FirBlueprint.Targets.NatFragment.SameReturn") (autoDeps := false)
+Two environments agree on the names read by a body. For a suffix
+it suffices to compare only names already in scope. For a returning
 execution, transfer means preserving its observation at every fuel
 where it returns, including its charge whenever measured.
 :::
 
 
-:::theorem "nat-fragment-source-independence" (parent := "execution") (uses := "nat-fragment-agreement, nat-fragment-computation") (lean := "FirBlueprint.Targets.NatFragment.Agree.bind, FirBlueprint.Targets.NatFragment.SameReturn.step, FirBlueprint.Targets.NatFragment.EntryProfile.sameBody, FirBlueprint.Targets.NatFragment.EntryProfile.sameEntry, FirBlueprint.Targets.NatFragment.EntryProfile.transfer") (autoDeps := false)
+:::theorem "nat-fragment-source-independence" (parent := "execution") (uses := "nat-fragment-agreement, nat-fragment-computation") (lean := "FirBlueprint.Targets.NatFragment.Agree.bind, FirBlueprint.Targets.NatFragment.AgreesOn.bind, FirBlueprint.Targets.NatFragment.EntryProfile.sameOn, FirBlueprint.Targets.NatFragment.SameReturn.step, FirBlueprint.Targets.NatFragment.EntryProfile.sameBody, FirBlueprint.Targets.NatFragment.EntryProfile.sameEntry, FirBlueprint.Targets.NatFragment.EntryProfile.transfer") (autoDeps := false)
 Changing unread arguments preserves each completed source return
 and its measured cost. In particular a formula evaluation with
 zero in those slots transfers back to the original arguments.
@@ -2195,6 +2198,110 @@ zero word for each unread slot. Apply the return or exhaustion theorem
 to this pair and transfer the respective runs back to the actual arguments.
 The generated body stabilizes at gas one. The {bpref "nat-fragment-double"}[doubling
 example] needs no relation at all for its second slot.
+:::
+
+
+## Predicting an invocation from its entry environment
+
+A body starts with a local environment. Its parameter bindings
+may be incomplete, and it may already have entries for names
+that the code will bind. We can decide whether it returns from
+the bindings that the body reads before overwriting them.
+This gives a usable alternative to the
+{bpref "nat-uniform-incompatible"}[incompatible uniform premises].
+
+:::definition "nat-body-bindings" (parent := "contracts") (uses := "nat-fragment-reads, nat-fragment-computation, nat-fragment-profile") (lean := "FirBlueprint.Targets.NatFragment.Body.argument, FirBlueprint.Targets.NatFragment.Body.left, FirBlueprint.Targets.NatFragment.Body.right, FirBlueprint.Targets.NatFragment.Body.ReadsBound, FirBlueprint.Targets.NatFragment.Body.Prior, FirBlueprint.Targets.NatFragment.Body.Evaluates") (autoDeps := false)
+Recover each parameter by lookup, using an erased value for a
+missing binding. The decoder ignores unread parameters. For read
+parameters, distinguish presence from the requirement that a heap
+pointer precede the cursor. The evaluation records both the named
+call and the body at their respective fuel thresholds.
+:::
+
+
+:::theorem "nat-body-recover" (parent := "execution") (uses := "nat-body-bindings, nat-fragment-agreement, unified-program-meter") (lean := "FirBlueprint.Targets.NatFragment.Body.mustLookup, FirBlueprint.Targets.NatFragment.Body.boundOfReturn, FirBlueprint.Targets.NatFragment.Body.argBound, FirBlueprint.Targets.NatFragment.Body.boundOfDecode, FirBlueprint.Targets.NatFragment.Body.ReadsBound.agree, FirBlueprint.Targets.NatFragment.Body.measuredEntry, FirBlueprint.Targets.NatFragment.Body.evaluate, FirBlueprint.Targets.NatFragment.Body.recover, FirBlueprint.Targets.NatFragment.Body.returns_iff") (autoDeps := false)
+Given the heap lookup bound and the pointer bound for read
+arguments, a body returns exactly when decoding succeeds and fuel
+covers its advances plus the terminal inspection. A successful
+decode gives the named observation and price as well. The named
+call uses one extra fuel unit.
+:::
+:::proof "nat-body-recover" (uses := "nat-fragment-source-independence, nat-fragment-source-domain, nat-fragment-necessary, nat-fragment-call-replay")
+Trace each parameter to its first read. Freshness excludes any
+intervening write. Conversely, an erased placeholder fails natural
+decoding at a read. Compare the body environment with the parameter
+row on the in-scope reads, then remove the free entry transition.
+:::
+
+
+:::definition "nat-body-slots" (parent := "contracts") (uses := "nat-body-bindings, nat-fragment-correspondence, lcnf-entry-condition") (lean := "FirBlueprint.Targets.NatFragment.Body.Slots, FirBlueprint.Targets.NatFragment.Body.ParametersOnly") (autoDeps := false)
+Each present binding must be represented by its physical slot.
+A parameter-only environment contains no other visible names.
+:::
+
+
+:::theorem "nat-body-layout" (parent := "execution") (uses := "nat-body-slots, supported-export-package, concrete-state-relation") (lean := "FirBlueprint.Targets.NatFragment.Body.shape, FirBlueprint.Targets.NatFragment.Body.slot, FirBlueprint.Targets.NatFragment.Body.slots, FirBlueprint.Targets.NatFragment.Body.Slots.prior, FirBlueprint.Targets.NatFragment.Body.rebind") (autoDeps := false)
+The supported export has the entry name and two slots. Related
+locals imply the pointer bound at every read. With empty reuse
+facts we can replace the environment by a parameter-only one
+and the arguments by any two slots exactly when those slots
+represent the visible bindings.
+:::
+:::proof "nat-body-layout" (uses := "nat-fragment-generated-row, nat-fragment-compiler-acceptance, nat-fragment-necessary")
+Resolve positions zero and one in the complete local row. The
+argument stack reverses those slots. The replacement preserves
+both local lengths, all heap facts and the installed handler laws.
+:::
+
+
+:::theorem "nat-body-replay" (parent := "execution") (uses := "nat-body-bindings, source-handler-inclusion, nat-source-shape, lcnf-entry-condition") (lean := "FirBlueprint.Targets.NatFragment.Body.included, FirBlueprint.Targets.NatFragment.Body.path, FirBlueprint.Targets.NatFragment.Body.realizes, FirBlueprint.Targets.NatFragment.Body.runs_iff, FirBlueprint.Targets.NatFragment.Body.success_iff") (autoDeps := false)
+For an implementation providing addition whose successes agree with
+validation, the same body test decides successful return on every
+entry. The restricted addition implementation meets both conditions.
+:::
+:::proof "nat-body-replay" (uses := "source-handler-replay, nat-body-layout, nat-body-recover, nat-rooted-paid, nat-rooted-refinement")
+Transfer a successful implementation run by inclusion. In the
+opposite direction build the path of admitted steps with the
+chosen implementation, then transfer each prefix back by inclusion.
+:::
+
+
+:::definition "nat-body-prediction" (parent := "contracts") (uses := "nat-body-bindings, nat-fragment-formula, source-meter") (lean := "FirBlueprint.Targets.NatFragment.Body.Prediction, FirBlueprint.Targets.NatFragment.Body.predict?, FirBlueprint.Targets.NatFragment.Body.Exact") (autoDeps := false)
+Look up the declaration, read the environment and evaluate the
+formula. A prediction consists of the minimum body fuel, the
+charge and the numerical answer. Exactness relates all three to
+the interpreter and its metered execution.
+:::
+
+
+:::theorem "nat-body-test" (parent := "execution") (uses := "nat-body-prediction, nat-body-bindings, lcnf-entry-condition, source-handler-inclusion") (lean := "FirBlueprint.Targets.NatFragment.Body.predict_eq, FirBlueprint.Targets.NatFragment.Body.predict_iff, FirBlueprint.Targets.NatFragment.Body.exactBody, FirBlueprint.Targets.NatFragment.Body.meter") (autoDeps := false)
+With the preceding handler conditions, the interpreter returns
+a value exactly when a prediction exists within fuel. Its meter
+implements the source charge relation on all advances.
+:::
+:::proof "nat-body-test" (uses := "nat-body-replay, source-handler-replay, unified-meter-exact")
+Read the actual parameter identifiers from the declaration.
+Replay the successful path at every fuel. An advance of the
+restricted handler is also a validation advance, so local
+meter exactness applies unchanged.
+:::
+
+
+:::theorem "nat-body-paid" (parent := "execution") (uses := "nat-body-prediction, nat-rooted-invocation, source-guarded-run, unified-invocation-safety, source-handler-inclusion") (lean := "FirBlueprint.Targets.NatFragment.Body.prediction, FirBlueprint.Targets.NatFragment.Body.paid_iff, FirBlueprint.Targets.NatFragment.Body.preservation") (autoDeps := false)
+On the supported export with the program's cache row and full
+entry, a guarded return exists exactly when the prediction fits
+both fuel and reserve. Its byte count is the least safe reserve
+at every sufficient fuel. The actual observation determines a
+refined export return at the selected ABI, with the predicted
+decoded answer. Each positive Wasm depth suffices.
+:::
+:::proof "nat-body-paid" (uses := "nat-body-test, nat-body-recover, source-meter-safety, nat-rooted-compile, nat-rooted-paid")
+Evaluate the decoded pair and identify the price in the
+validation meter. Apply meter exactness to the caller's own
+implementation. Spend the frame reserve along the admitted
+path and identify the result by determinism of the source run.
+The {bpref "nat-partial-double"}[partial doubling example]
+exercises this conclusion on a frame with one missing binding.
 :::
 
 

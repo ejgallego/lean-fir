@@ -227,7 +227,7 @@ isolates the missing input condition for these readers.
 The {bpref "nat-rooted-success"}[canonical Nat theorem] is vacuous.
 The {bpref "nat-uniform-incompatible"}[entry and uniform resource
 premises] cannot hold together. For a usable theorem, see the
-{bpref "nat-rooted-compile"}[generated entry] with its own budget.
+{bpref "nat-body-paid"}[guarded body theorem] with its own budget.
 A complete status on this definition means that the property has been defined;
 it does not prove it for a program or close the
 {bpref "compiler-return-preservation"}[intended public theorem].
@@ -959,7 +959,7 @@ decode to the formula and occur at exactly the positive Wasm depths.
 :::
 
 
-:::theorem "nat-rooted-compile" (parent := "execution") (uses := "nat-rooted-invocation, nat-fragment-source-rules, nat-fragment-backend-profile, symbolic-module-validation") (lean := "FirBlueprint.Targets.UnifiedFragment.generatedEntryFrame, FirBlueprint.Targets.immediateNaturalInput, FirBlueprint.Targets.NatFragment.Provider.cacheFacts, FirBlueprint.Targets.NatFragment.Provider.entryFrame, FirBlueprint.Targets.NatFragment.Provider.bodyMeasure, FirBlueprint.Targets.NatFragment.Provider.invoke, FirBlueprint.Targets.NatFragment.Provider.compile") (autoDeps := false)
+:::theorem "nat-rooted-compile" (parent := "execution") (uses := "nat-rooted-invocation, nat-fragment-source-rules, nat-fragment-backend-profile, symbolic-module-validation") (lean := "FirBlueprint.Targets.UnifiedFragment.generatedEntryFrame, FirBlueprint.Targets.immediateNaturalInput, FirBlueprint.Targets.NatFragment.Provider.cacheFacts, FirBlueprint.Targets.NatFragment.Provider.entryFrame, FirBlueprint.Targets.NatFragment.Provider.bodyMeasure, FirBlueprint.Targets.NatFragment.Provider.decodeBody, FirBlueprint.Targets.NatFragment.Provider.invoke, FirBlueprint.Targets.NatFragment.Provider.compile") (autoDeps := false)
 Every canonical Nat program has a single generated and resolved
 export satisfying this invocation for every pair of immediate
 inputs and every reserve fitting above the initial cursor. The

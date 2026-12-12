@@ -385,6 +385,9 @@ for a restricted addition implementation. Its
 {bpref "nat-rooted-promotions"}[positive charges] exclude uniform safety.
 The {bpref "nat-rooted-strict"}[strict provider counterexample] explains
 why import-local correctness alone does not supply the frame.
+The {bpref "nat-body-paid"}[guarded return theorem] now gives a
+computable fuel and reserve test on the actual entry environment,
+including {bpref "nat-partial-double"}[missing unused bindings].
 
 The entry frame bundles current state facts with installed-handler correctness
 laws, and the resource premises quantify over guarded steps. Expose each one's

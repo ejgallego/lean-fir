@@ -14,6 +14,7 @@ import FirBlueprint.Targets.NatFragmentForward
 import FirBlueprint.Targets.NatFragmentShadow
 import FirBlueprint.Targets.NatFragmentProviderExamples
 import FirBlueprint.Targets.NatFragmentConstantRun
+import FirBlueprint.Targets.NatFragmentDoubleEntry
 import FirBlueprint.Targets.NatFragmentMultiStep
 import FirBlueprint.Targets.CoreFragmentUniversal
 import FirTalos.Correctness.FunctionExamples
@@ -1793,6 +1794,26 @@ Substitute the two plans in the invocation theorem. The literal
 one costs zero. Each of the three additions in the second plan
 produces a promoted tag. A zero total would contradict these
 computed charges.
+:::
+
+
+:::definition "nat-partial-env" (parent := "contracts") (uses := "nat-fragment-double-runner, nat-body-bindings") (lean := "FirBlueprint.Targets.NatFragment.Double.partialEnv, FirBlueprint.Targets.NatFragment.Double.price") (autoDeps := false)
+Bind only the first parameter of the doubling body. Reserve
+zero bytes through 1073741823 and 40 above it.
+:::
+
+
+:::theorem "nat-partial-double" (parent := "execution") (uses := "nat-partial-env, nat-body-prediction, nat-rooted-invocation") (lean := "FirBlueprint.Targets.NatFragment.Double.predict, FirBlueprint.Targets.NatFragment.Double.invocation") (autoDeps := false)
+One compiled doubling export works for every immediate input
+and every second Wasm value. The second source binding is absent.
+The body returns from fuel five with the stated charge. Every
+positive Wasm depth returns the decoded double.
+:::
+:::proof "nat-partial-double" (uses := "nat-body-layout, nat-body-paid, nat-rooted-compile, nat-fragment-double")
+Remove the unread parameter and keep the first word. The
+predictor substitutes zero in the unread slot. Doubling crosses
+the immediate boundary exactly above 1073741823 and needs at
+most one limb throughout this input range.
 :::
 
 

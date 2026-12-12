@@ -3,7 +3,7 @@ import VersoManual
 import VersoBlueprint
 import FirBlueprint.Notation
 import Fir.LeanIR.PassCorrectness
-import FirBlueprint.Targets.SourceMeter
+import FirBlueprint.Targets.ExternalReplay
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -529,6 +529,31 @@ Induct on the first fuel bound to split the run at its residual state.
 Induction on a charged path accounts for each advance and bounds the
 charge of every prefix. Resuming at a terminal state takes one inspection.
 :::
+
+:::definition "source-handler-inclusion" (parent := "contracts") (uses := "external_request_protocol") (lean := "FirBlueprint.Targets.ExternalReplay.Included") (autoDeps := false)
+Every successful response of the first external implementation
+is also a response of the second on the same request and runtime.
+They may differ on rejected calls.
+:::
+
+
+:::theorem "source-handler-replay" (parent := "execution") (uses := "source-handler-inclusion, executable_evaluation, source-meter") (lean := "FirBlueprint.Targets.ExternalReplay.Included.advance, FirBlueprint.Targets.ExternalReplay.terminal, FirBlueprint.Targets.ExternalReplay.Included.replay, FirBlueprint.Targets.ExternalReplay.Included.evaluates") (autoDeps := false)
+If the first implementation returns a value, the second has the
+same evaluation. For every fuel and every meter the two runners
+agree, including the complete suspended state at early exhaustion.
+:::
+:::proof "source-handler-replay" (uses := "source-run-completeness, run_done_soundness")
+An external error would end the path in a fault. Every external
+advance therefore transfers by inclusion. Induct along the returned
+path and stop at either the fuel bound or the terminal inspection.
+:::
+
+
+:::definition "source-guarded-run" (parent := "contracts") (uses := "source-prefix-safety, source-fuel-runner") (lean := "FirBlueprint.Targets.SourceSafety.GuardedRun") (autoDeps := false)
+A guarded run returns the specified observation with a value, and
+its advances are safe at the given fuel and reserve.
+:::
+
 
 :::definition "current_machine_theorem_boundary" (uses := "source-run-completeness, exec_steps_soundness") (autoDeps := false)
 These results connect the existing driver, its successful prefixes and
