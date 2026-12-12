@@ -355,8 +355,10 @@ Preserve the remaining-budget relation along the source invariant. The
 as soon as an admitted advancing code step in its domain has positive
 cost. Use a consumer scoped to the invocation for such programs.
 The {bpref "box-local-preservation"}[boxing theorem] illustrates the
-construction. Do not put readiness or the
-whole return theorem inside the resource condition.
+construction. Its {bpref "box-exact-outcome"}[sharp boundary] predicts
+both success and exhaustion. Repeated {bpref "uint32-promotion-pressure"}[UInt32
+calls] show why unchanged source heap size alone cannot bound the target.
+Do not put readiness or the whole return theorem inside the resource condition.
 :::
 
 The existing execution contracts remain useful conditional interfaces. This

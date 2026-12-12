@@ -366,7 +366,8 @@ the same one with its budget reduced to zero. Consequently it
 {bpref "address-space-zero"}[forces zero cost] on every admitted advancing
 code step in its domain. The {bpref "box-writer-vacuity"}[generated writer]
 exhibits the problem and the {bpref "box-local-preservation"}[boxing proof]
-uses resources for the actual invocation.
+uses resources for the actual invocation. The
+{bpref "box-exact-outcome"}[converse] locates the first unpaid allocation.
 
 :::
 

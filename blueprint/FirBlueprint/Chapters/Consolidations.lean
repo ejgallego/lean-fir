@@ -12,7 +12,7 @@ import FirBlueprint.Targets.CapturedForwardHead
 import FirBlueprint.Targets.UnifiedCapacity
 import FirBlueprint.Targets.UnifiedProductTrace
 import FirBlueprint.Targets.GuardWasmRuns
-import FirBlueprint.Targets.BoxRoundTrip
+import FirBlueprint.Targets.BoxPressure
 import FirBlueprint.Targets.UnboxCriterion
 import FirBlueprint.Targets.UnboxAdmission
 import FirBlueprint.Targets.UnifiedPushDomain
@@ -1286,7 +1286,7 @@ Track whether the returned variable was bound by a box.
 :::
 
 
-:::theorem "box-local-law" (parent := "execution") (uses := "box-local-prices, supported-export-package") (lean := "FirBlueprint.Targets.AddressSpace.Covers.bindBox, FirBlueprint.Targets.AddressSpace.allocate, FirBlueprint.Targets.AddressSpace.runtimeLaw, FirBlueprint.Targets.AddressSpace.prices_exact, FirBlueprint.Targets.AddressSpace.covered") (autoDeps := false)
+:::theorem "box-local-law" (parent := "execution") (uses := "box-local-prices, supported-export-package") (lean := "FirBlueprint.Targets.AddressSpace.Covers.bindBox, FirBlueprint.Targets.AddressSpace.allocate, FirBlueprint.Targets.AddressSpace.simulate, FirBlueprint.Targets.AddressSpace.runtimeLaw, FirBlueprint.Targets.AddressSpace.prices_exact, FirBlueprint.Targets.AddressSpace.covered") (autoDeps := false)
 The prices read from the initial environment cover every scalar
 operand. Coverage survives binding a box. The production cost-indexed
 direct-let simulation then preserves coverage and the unspent budget.
@@ -1325,19 +1325,152 @@ declared ABI, and run the actual export at every sufficient fuel.
 :::
 
 
-:::theorem "box-reader-pair" (parent := "execution") (uses := "box-writer, typed-unbox-program, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.AddressSpace.Writer.cost, FirBlueprint.Targets.AddressSpace.Writer.named, FirBlueprint.Targets.AddressSpace.Writer.atKind, FirBlueprint.Targets.AddressSpace.Writer.runWriter, FirBlueprint.Targets.AddressSpace.Writer.pair") (autoDeps := false)
+## When the writer exhausts memory
+
+The entry price predicts the outcome in both directions. Here a trap
+means that the target allocator reaches the wasm32 address limit during
+a successful FIR computation. The {bpref "fault-post"}[source-fault
+contract] concerns a different case.
+
+:::definition "concrete-export-trap" (parent := "contracts") (uses := "concrete-export-termination") (lean := "FirTalos.Concrete.ConcreteTrapsWith, FirTalos.Concrete.ConcreteExportTrapsWith") (autoDeps := false)
+Select the function by export name. At every sufficiently large
+fuel the Wasm run traps, retaining the final store and trap message
+for a specified postcondition.
+:::
+
+
+:::theorem "export-outcomes-disjoint" (parent := "execution") (uses := "concrete-export-trap, concrete-export-termination") (lean := "FirTalos.Concrete.ConcreteExportTerminatesWith.not_trapsWith") (autoDeps := false)
+For one invocation a terminating export and a trapping export
+are mutually exclusive, whatever their postconditions.
+:::
+:::proof "export-outcomes-disjoint"
+The export lookup fixes the index. Run at the larger of the two fuel
+thresholds and compare the two different result constructors.
+:::
+
+
+:::definition "box-cursor-outcome" (parent := "contracts") (uses := "box-local-prices, concrete-export-trap, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.AddressSpace.Tight, FirBlueprint.Targets.AddressSpace.limit, FirBlueprint.Targets.AddressSpace.outOfSpace, FirBlueprint.Targets.AddressSpace.exhaustedPost, FirBlueprint.Targets.AddressSpace.OutcomeAt") (autoDeps := false)
+Exact prices agree with each live scalar binding. A successful export
+advances the heap cursor by the sum of these charges. An unpaid call
+traps after all complete 40-byte blocks have been consumed. The
+structured failure records the next requested end address.
+:::
+
+
+:::theorem "box-allocation-boundary" (parent := "execution") (uses := "box-cursor-outcome, typed-unbox-roundtrip") (lean := "FirBlueprint.Targets.AddressSpace.Writer.cursor, FirBlueprint.Targets.AddressSpace.Writer.exhausted, FirBlueprint.Targets.AddressSpace.limit_step") (autoDeps := false)
+A successful concrete scalar box advances the aligned cursor by its
+price. If the cursor is valid but the price does not fit, the allocator
+reports address-space exhaustion at the cursor plus 40. The last
+reachable block boundary is invariant under successful boxes.
+:::
+:::proof "box-allocation-boundary" (uses := "typed-unbox-roundtrip")
+Split immediate, promoted and ordinary heap representations. Invert
+the allocation and payload write for both allocated cases. In the
+failing branch the requested end already exceeds the address limit.
+:::
+
+
+:::theorem "box-exhaustion" (parent := "execution") (uses := "box-cursor-outcome, box-local-prices, supported-export-package") (lean := "FirBlueprint.Targets.AddressSpace.Tight.bindObject, FirBlueprint.Targets.AddressSpace.firstTrap, FirBlueprint.Targets.AddressSpace.trapWP, FirBlueprint.Targets.AddressSpace.paidWP") (autoDeps := false)
+For a charged sequence the successful path spends exactly the
+recorded bytes. The failing path traps at its first unpaid host call,
+even with a nonempty continuation.
+:::
+:::proof "box-exhaustion" (uses := "box-allocation-boundary, box-local-law, box-spine-recovery")
+At a paid step read the concrete allocation from the simulation
+and transport the exact prices and cursor equation. At an unpaid
+step recover the compiled local load, apply the box import's trap
+contract and discharge the remaining Wasm continuation.
+:::
+
+
+:::theorem "box-exact-outcome" (parent := "execution") (uses := "box-cursor-outcome, box-local-prices, supported-export-package, executable_evaluation") (lean := "FirBlueprint.Targets.AddressSpace.exactOutcome, FirBlueprint.Targets.AddressSpace.boundary") (autoDeps := false)
+From a successful FIR evaluation of a sequence returning a boxed
+variable at the polymorphic object ABI, the entry charge fits if and
+only if the refined export returns with the predicted cursor. Failure
+to fit is equivalent to the predicted trap. Only a valid starting
+cursor, aligned related locals and the parameter count are needed.
+:::
+:::proof "box-exact-outcome" (uses := "box-exhaustion, export-outcomes-disjoint, box-spine-recovery")
+Recover the execution and the object shape from source evaluation.
+Lift the two body proofs through the adapter suffix. Disjointness
+supplies both converse implications.
+:::
+
+
+:::theorem "box-writer-source" (parent := "execution") (uses := "box-writer, box-local-prices, source-fuel-runner") (lean := "FirBlueprint.Targets.AddressSpace.Writer.cost, FirBlueprint.Targets.AddressSpace.Writer.named, FirBlueprint.Targets.AddressSpace.Writer.atKind") (autoDeps := false)
+The unary writer costs its input price. Its named source call returns
+the boxed result at fuel four and the value inhabits the effective
+ABI, including the narrower tagged and heap cases.
+:::
+:::proof "box-writer-source" (uses := "typed-unbox-roundtrip, box-local-law")
+Compute the lookup and source boxing step. For UInt8, the payload
+fits the tagged bound. Floating inputs always yield heap objects.
+:::
+
+:::theorem "box-writer-outcome" (parent := "execution") (uses := "box-cursor-outcome, box-writer, supported-export-package") (lean := "FirBlueprint.Targets.AddressSpace.Writer.writerOutcome") (autoDeps := false)
+The same two equivalences hold for the generated unary writer at
+every scalar kind, including the narrower tagged and heap result ABIs.
+:::
+:::proof "box-writer-outcome" (uses := "box-writer-compiler, box-exact-outcome, box-writer-source")
+Use the actual generated row, the source boxing equation, the
+entry price of the operand and the selected ABI for the boxed value.
+:::
+
+
+:::theorem "box-reader-pair" (parent := "execution") (uses := "box-writer, typed-unbox-program, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.AddressSpace.Writer.runWriter, FirBlueprint.Targets.AddressSpace.Writer.pair") (autoDeps := false)
 For each scalar kind, two fixed generated exports round-trip every
 bit pattern from any related runtime and clear store with the local
 box budget. Both named FIR calls run with fuel four each. The Wasm
 reader consumes the writer's actual output stack and store and
 restores the input lane and caller tail.
 :::
-:::proof "box-reader-pair" (uses := "box-writer-compiler, box-local-preservation, typed-unbox-export, typed-unbox-roundtrip")
+:::proof "box-reader-pair" (uses := "box-writer-compiler, box-writer-outcome, box-writer-source, typed-unbox-export, typed-unbox-roundtrip")
 Recover the writer's refined ABI, including the tagged UInt8 and
 heap floating cases. Its result widens to the reader's object input.
 Use the known box contents for compatibility and the physical return
 relation to recover the exact bits. The two modules run in sequence
 with their own host environments.
+:::
+
+
+## Repeated calls and the cost of promotion
+
+:::definition "box-batch" (parent := "contracts") (uses := "box-writer, typed-unbox-roundtrip") (lean := "FirBlueprint.Targets.AddressSpace.Writer.costOf, FirBlueprint.Targets.AddressSpace.Writer.stateAfter, FirBlueprint.Targets.AddressSpace.Writer.Batch, FirBlueprint.Targets.AddressSpace.Writer.promoted") (autoDeps := false)
+A batch consists of successful raw Wasm runs on a list of scalars.
+The caller consumes each result and uses the resulting store for the
+next call. Calls may have different fuels. Compute the sum of the
+box prices and fold source boxing over the same list. For UInt32
+the promotion test is whether the payload exceeds 2147483647.
+:::
+
+
+:::theorem "box-batch-criterion" (parent := "execution") (uses := "box-batch, box-cursor-outcome, concrete-runtime-relation") (lean := "FirBlueprint.Targets.AddressSpace.Writer.singleReturn, FirBlueprint.Targets.AddressSpace.Writer.batchResult, FirBlueprint.Targets.AddressSpace.Writer.batchExists, FirBlueprint.Targets.AddressSpace.Writer.compiledBatch") (autoDeps := false)
+Compile a writer once per kind. For any list of matching scalars,
+a batch from the initial store exists exactly when the charges plus
+1024 reserved bytes fit the address space. Every successful batch
+has the predicted cursor, clear failure channel and related final
+runtime. The next call has the same exact outcome criterion.
+:::
+:::proof "box-batch-criterion" (uses := "box-writer-outcome")
+Lift each observed success to common fuel with the export theorem.
+A trap contradicts that success. Induct on the successful runs to
+recover the charge and relation, and on the inputs to build runs
+when the total fits.
+:::
+
+
+:::theorem "uint32-promotion-pressure" (parent := "execution") (uses := "box-batch, concrete-export-trap, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.AddressSpace.Writer.uint32Cost, FirBlueprint.Targets.AddressSpace.Writer.uint32Box, FirBlueprint.Targets.AddressSpace.Writer.uint32Batch, FirBlueprint.Targets.AddressSpace.Writer.pressure") (autoDeps := false)
+FIR boxes every UInt32 as a tag and leaves its runtime unchanged.
+The generated writer accepts a batch exactly up to 107374156 promoted
+values, with any number of immediate values. At that limit the cursor
+is 4294967264. Another immediate succeeds without moving it. A larger
+payload traps, while the named source call still returns in four fuel
+units. These bounds describe the model's address space.
+:::
+:::proof "uint32-promotion-pressure" (uses := "box-batch-criterion, box-writer-source")
+Only promoted tags consume 40 bytes. At the maximum count 32
+bytes remain. Apply the next-call criterion and specialize the
+source and physical input equations for UInt32.
 :::
 
 
