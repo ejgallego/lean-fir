@@ -32,22 +32,22 @@ private theorem encodedNatList_object {runtime : RuntimeState} {value : Value} {
       cases encoded with
       | cons tag head tail natural rest =>
           simp [getObjectField, getConstructor, Bind.bind, Except.bind, pure, Except.pure,
-            throw, MonadExceptOf.throw, Except.error] at head
+            throw] at head
   | usize value =>
       cases encoded with
       | cons tag head tail natural rest =>
           simp [getObjectField, getConstructor, Bind.bind, Except.bind, pure, Except.pure,
-            throw, MonadExceptOf.throw, Except.error] at head
+            throw] at head
   | erased =>
       cases encoded with
       | cons tag head tail natural rest =>
           simp [getObjectField, getConstructor, Bind.bind, Except.bind, pure, Except.pure,
-            throw, MonadExceptOf.throw, Except.error] at head
+            throw] at head
   | reuseToken token =>
       cases encoded with
       | cons tag head tail natural rest =>
           simp [getObjectField, getConstructor, Bind.bind, Except.bind, pure, Except.pure,
-            throw, MonadExceptOf.throw, Except.error] at head
+            throw] at head
 
 /-- A successful semantic tag read is returned by the concrete getTag host in
 the full i64 lane. A clean host store remains unchanged. -/
@@ -78,10 +78,11 @@ theorem cons_read_projections {st : Wasm.Store Host} {w : RefinementWitness}
       (objectProjFn 1).invoke st [physicalOfLane (.word32 word)] =
         .Return [physicalOfLane (.word32 tailWord)] st ∧
       EncodedNatList runtime tailValue xs ∧
-      ValueRel w .tobject (.word32 tailWord) tailValue := by
+      ValueRel w .tobject (.word32 tailWord) tailValue ∧
+      ∃ headValue, NatArgument runtime headValue n ∧
+        ValueRel w .tobject (.word32 headWord) headValue := by
   cases list with
-  | cons tag head tail natural rest =>
-      rename_i headValue tailValue
+  | @cons _ headValue tailValue _ _ _ head tail natural rest =>
       obtain ⟨headRef, headEq⟩ := natArgument_object natural
       obtain ⟨tailRef, tailEq⟩ := encodedNatList_object rest
       obtain ⟨headWord, headRan, headRelated⟩ := objectProjectionHostStep related operand
@@ -89,9 +90,10 @@ theorem cons_read_projections {st : Wasm.Store Host} {w : RefinementWitness}
       obtain ⟨tailWord, tailRan, tailRelated⟩ := objectProjectionHostStep related operand
         (by simpa [tailEq] using tail)
       have clear := clearFailure_of_clean clean
-      refine ⟨headWord, tailWord, tailValue, ?_, ?_, rest, ?_⟩
+      refine ⟨headWord, tailWord, tailValue, ?_, ?_, rest, ?_, ?_⟩
       · simpa [clear] using headRan
       · simpa [clear] using tailRan
       · simpa [tailEq] using tailRelated
+      · exact ⟨headValue, natural, by simpa [headEq] using headRelated⟩
 
 end FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry
