@@ -33,6 +33,19 @@ def projectedCapacityId : Lean.FVarId :=
   | _ => default
 ```
 
+On 2026-12-12 the same failure reproduced independently of the retained
+initializer on the FIR Blueprint capture of recursive length. The following
+probe needs only its first parameter. The pinned compiler was
+`leanprover/lean4:v4.37.0-rc2` at `97c12b4b3a30da846df0acb6ea9bedffa21428ea`.
+
+```lean
+import FirBlueprint.Targets.CapturedCorePrograms
+open FirBlueprint.Targets.CapturedCorePrograms
+
+def projectedLengthId : Lean.FVarId :=
+  recursiveLengthDecl.params[0].fvarId
+```
+
 ## Exact commands
 
 First reproduce the retained project using its documented check script. Save
@@ -46,6 +59,18 @@ lake env lean ProjectionProbe.lean
 Both Lean Beam's module check and independent batch elaboration reproduce the
 failure. The batch command exits with status 1.
 
+For the recursive length probe, save the second snippet under
+`.deps/tmp/LengthProjectionProbe.lean` in a prepared FIR worktree. Run
+from that worktree's root with the usual FIR Lake cache exports.
+
+```sh
+export TMPDIR="$PWD/.deps/tmp"
+make talos-setup
+cd blueprint
+lake build FirBlueprint.Targets.CapturedCorePrograms
+lake env lean -R "$TMPDIR" "$TMPDIR/LengthProjectionProbe.lean"
+```
+
 ## Expected semantics
 
 Projecting an identifier or a let node from a closed checked declaration should
@@ -57,6 +82,9 @@ The frontend reported for all three definitions:
 `compiler IR check failed ... Error: unknown join point 'block_0'`.
 The isolated batch projection additionally reports an unreachable-code panic
 in `Lean.Compiler.LCNF.Code.explicitBoxing.tryCorrectLetDeclType`.
+
+The 4.37 probe reports the same unknown join point for
+`projectedLengthId` and the same panic at `Lean.Compiler.LCNF.ExplicitBoxing:301:45`.
 
 ## Proof or differential evidence
 
@@ -72,14 +100,19 @@ LCNF or emitted Wasm. It is not evidence of an unsound theorem.
 ## Classification and triage
 
 Reproducible upstream compiler/elaboration issue on the captured input.
-Minimization independent of the retained program remains to be done; the panic
-does not by itself identify the pass which first introduced the malformed IR.
+The independent length capture narrows the failure to compilation of a
+closed projection. The panic alone does not identify the first pass that
+introduced malformed IR.
 
 ## Workaround
 
 Keep these proof-only definitions noncomputable. The actual captured program
 and production lowering are unchanged; kernel reduction still checks the
 projection and call-shape equations.
+
+For the 4.37 length proof, marking the two machine-state abbreviations
+explicitly `noncomputable` avoids the panic. In that case a surrounding
+`noncomputable section` alone still emitted the panic even with exit code 0.
 
 ## Upstream tracking
 
