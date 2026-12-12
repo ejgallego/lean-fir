@@ -16,22 +16,14 @@ def promotions (a b : Nat) : Nat :=
 def totalBytes (a b : Nat) : Nat :=
   naturalAllocationBytes a + naturalAllocationBytes b + affineBytes a b
 
-private theorem slot {n : Nat} (tagged : n ≤ maxTaggedPayload) :
-    naturalAllocationBytes n = if maxImmediatePayload < n then 40 else 0 := by
-  rw [naturalAllocationBytes, ite_eq_left tagged]
-  split
-  · rw [ite_eq_right (by omega)]
-  · rw [ite_eq_left (by omega)]
-    decide
-
 theorem totalBytes_eq {a b : Nat} (ha : a ≤ 4294967295) (hb : b ≤ 4294967295) :
     totalBytes a b = 40 * promotions a b := by
   have limit : maxTaggedPayload = 9223372036854775807 := rfl
   have one : naturalAllocationBytes 1 = 0 := by decide
   unfold totalBytes affineBytes promotions
-  rw [one, slot (n := a) (by omega), slot (n := b) (by omega),
-    slot (n := a + b) (by omega), slot (n := a + 1) (by omega),
-    slot (n := (a + b) + (a + 1)) (by omega)]
+  rw [one, naturalBytes_of_tagged (n := a) (by omega), naturalBytes_of_tagged (n := b) (by omega),
+    naturalBytes_of_tagged (n := a + b) (by omega), naturalBytes_of_tagged (n := a + 1) (by omega),
+    naturalBytes_of_tagged (n := (a + b) + (a + 1)) (by omega)]
   simp only [List.countP_cons, List.countP_nil, decide_eq_true_eq, Nat.mul_add]
   have factor (p : Prop) [Decidable p] : 40 * (if p then 1 else 0 : Nat) = if p then 40 else 0 := by
     split <;> rfl

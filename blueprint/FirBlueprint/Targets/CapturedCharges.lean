@@ -10,6 +10,15 @@ open private FirBlueprint.Targets.CoreFragment.Examples.findCellListed
 
 namespace FirBlueprint.Targets.CapturedRealAlgorithms
 
+/-- A source tag either fits directly or occupies one promoted object. -/
+theorem naturalBytes_of_tagged {n : Nat} (tagged : n ≤ maxTaggedPayload) :
+    naturalAllocationBytes n = if maxImmediatePayload < n then 40 else 0 := by
+  rw [naturalAllocationBytes, ite_eq_left tagged]
+  split
+  · rw [ite_eq_right (by omega)]
+  · rw [ite_eq_left (by omega)]
+    decide
+
 theorem naturalBytes_zero_iff (n : Nat) :
     naturalAllocationBytes n = 0 ↔ n ≤ maxImmediatePayload := by
   have limits : maxImmediatePayload ≤ maxTaggedPayload := by decide
