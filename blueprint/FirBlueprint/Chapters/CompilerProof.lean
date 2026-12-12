@@ -10,6 +10,7 @@ import FirBlueprint.Targets.NatAddProvider
 import FirBlueprint.Targets.NatAddImmediateEntry
 import FirBlueprint.Targets.NatAddPreservation
 import FirBlueprint.Targets.NatAddFuel
+import FirBlueprint.Targets.NatFragmentMonotone
 import FirBlueprint.RetainedInitializerScene
 import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.NatAddHygiene
@@ -1828,9 +1829,11 @@ Here $`\operatorname{NatArg}` is the existing
 {name FirBlueprint.Targets.NatArgument}`NatArgument` relation. Freshness means
 that heap locations are distinct and every heap key is strictly below
 $`s.\mathrm{nextLocation}`: this component is now formalized as
-{bpref "source-heap-freshness"}[`SourceHeapFresh`]. The environment realization
-and general fragment judgment remain proposals. These are present-state facts; they mention no
-future execution. They ensure that allocating at the cursor cannot shadow an
+{bpref "source-heap-freshness"}[`SourceHeapFresh`]. The
+{bpref "nat-fragment-values"}[affine calculation] uses the lookup
+bound alone with a valuation specialized to the two inputs. The
+stronger freshness and scope conditions above are present-state facts.
+They ensure that allocating at the cursor cannot shadow an
 existing operand. The new cell then has a different location from every old
 cell, and advancing the cursor preserves freshness.
 
@@ -1852,7 +1855,7 @@ successful-export property.
 
 ### Return preservation for the fragment
 
-:::theorem "nat-fragment-compiler-preservation" (parent := "execution") (owner := "w6") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, symbolic-module-validation, named-source-entry, executable_evaluation, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.NatFragment.natFragmentCompilerPreservation") (autoDeps := false)
+:::theorem "nat-fragment-compiler-preservation" (parent := "execution") (owner := "w6") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, nat-fragment-prices, symbolic-module-validation, named-source-entry, executable_evaluation, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.NatFragment.natFragmentCompilerPreservation") (autoDeps := false)
 Given `SourceProgram p e` and `CanonicalTObjectProgram p`, production lowering,
 symbolic validation, adaptation and host resolution succeed for one choice of
 modules and hosts before any invocation is chosen.
@@ -1879,37 +1882,209 @@ execution. The generated export runs the related body and returns the
 represented value, heap, globals, world and trace.
 :::
 
-### The source-only realization condition
+### Computing the answer and every allocation
 
-A literal rule must produce the stated natural and preserve realization of
-all old variables. An addition rule must read two realized naturals, construct
-the actual request after lookup/arity processing, use the fixed primitive
-response clause and bind a result denoting their sum. A source handler's
-conformance and any availability needed by the chosen readiness argument are
-separate primitive laws; the validation handler already supplies them for this
-Nat instance. They are not facts established by syntax checking. The
-canonical response only allocates a fresh natural when needed and retains the
-world; the actual resumption appends its event. The return rule reads the
-realized natural. Freshness and the environment relation must survive every
-one of these transitions.
+For example, the {ref "nat-fragment-multistep-example"}[four-let program]
+has answer $`2a+b+1`. Its result alone does not determine the cost.
+Every let runs, including those whose result the program never reads.
 
-An addition let passes through call staging, request preparation, external
-resumption and the saved bind frame. The future invariant therefore needs
-explicit cases for these current controls and their saved environments; a
-rule about ordinary code alone is not a preservation theorem. The argument
-must handle arbitrary represented natural operands, not just the two-literal
-producer already proved. Old locals remain valid after allocating a result
-because of the explicit freshness condition, not because handler success is
-assumed.
+:::definition "nat-fragment-prices" (parent := "contracts") (uses := "nat-fragment-source-rules, nat-add-input-domain") (lean := "FirBlueprint.Targets.NatFragment.bindNatural, FirBlueprint.Targets.NatFragment.inputNaturals, FirBlueprint.Targets.NatFragment.allocationBytes, FirBlueprint.Targets.NatFragment.namedAllocationBytes, FirBlueprint.Targets.NatFragment.PreservesNamedExecution") (autoDeps := false)
+Assign meanings to both parameters by name. Each literal contributes
+its own allocation price. Each addition contributes the price of the
+sum of the two current meanings. Extend the valuation at the binder
+and continue. The named preservation property requires this body
+budget, related inputs and an installed addition provider.
+:::
 
-The {bpref "nat-fragment-body-check"}[body reflection theorem] supplies the
-finite structural derivation. The proved fragment theorem uses a concrete
-runtime relation, provider and budget. The proposed source-only realization
-condition belongs to the separate {bpref "compilation-evidence-soundness"}[evidence
-soundness] route. For the captured addition, the
-{bpref "nat-add-capture-totality"}[source execution] and
-{bpref "nat-add-capture-preservation"}[source-heap preservation] also provide
-evidence for the later encoded-sum application corollary.
+
+
+:::definition "nat-fragment-formula" (parent := "contracts") (uses := "nat-fragment-source-rules, nat-fragment-prices") (lean := "FirBlueprint.Targets.NatFragment.Form, FirBlueprint.Targets.NatFragment.Form.atPair, FirBlueprint.Targets.NatFragment.Form.plus, FirBlueprint.Targets.NatFragment.Formula, FirBlueprint.Targets.NatFragment.Formula.bytes, FirBlueprint.Targets.NatFragment.Formula.prepend, FirBlueprint.Targets.NatFragment.writeForm, FirBlueprint.Targets.NatFragment.inputForms, FirBlueprint.Targets.NatFragment.analyze, FirBlueprint.Targets.NatFragment.formula, FirBlueprint.Targets.NatFragment.specialize") (autoDeps := false)
+An affine form is a triple of naturals denoting $`ia+jb+c`. Start
+the parameters at $`a` and $`b`. A literal gives a constant and a
+sum adds triples componentwise. Record every bound expression in
+order and select the returned expression separately. Evaluate the
+recorded forms at the input pair to compute the total body price.
+The analysis assumes checked syntax. Its fallback for other programs
+has no correctness claim.
+:::
+
+
+
+:::theorem "nat-fragment-cost-analysis" (parent := "execution") (uses := "nat-fragment-formula, nat-fragment-profile") (lean := "FirBlueprint.Targets.NatFragment.Form.sum, FirBlueprint.Targets.NatFragment.specialize_write, FirBlueprint.Targets.NatFragment.specialize_input, FirBlueprint.Targets.NatFragment.analyzeBytes, FirBlueprint.Targets.NatFragment.EntryProfile.formula_eq, FirBlueprint.Targets.NatFragment.EntryProfile.formula_bytes") (autoDeps := false)
+For a checked profile, the sum of the prices of the analyzed
+forms equals the named body budget on every input pair.
+:::
+:::proof "nat-fragment-cost-analysis" (uses := "nat-fragment-source-rules")
+Evaluating the forms commutes with initializing the parameters,
+binding a result and adding two values. Use the source rules to
+follow all the binders in order, even after the last use of a value.
+:::
+
+
+
+:::definition "nat-fragment-values" (parent := "contracts") (uses := "nat-fragment-formula, nat-add-input-domain, source-runtime-model") (lean := "FirBlueprint.Targets.NatFragment.Below, FirBlueprint.Targets.NatFragment.Meanings") (autoDeps := false)
+Every successful heap lookup has a location strictly below the
+source allocation cursor. Every scoped identifier looks up to a
+value denoting its assigned form at the chosen inputs. The lookup
+condition suffices for this calculation even without a separate
+uniqueness condition for heap keys.
+:::
+
+
+
+:::theorem "nat-fragment-write" (parent := "execution") (uses := "nat-fragment-values, nat-fragment-profile") (lean := "FirBlueprint.Targets.NatFragment.Below.after, FirBlueprint.Targets.NatFragment.Meanings.write, FirBlueprint.Targets.NatFragment.EntryProfile.meanings, FirBlueprint.Targets.NatFragment.literalNatArgument, FirBlueprint.Targets.NatFragment.NatArgument.afterLiteral, FirBlueprint.Targets.NatFragment.NatArgument.transportHeap") (autoDeps := false)
+Two decoded natural arguments establish the value relation at
+entry when old locations lie below the cursor. Literal allocation
+preserves the old meanings and binds the new form to its value.
+The same reasoning applies to a sum with the literal's heap and
+next location.
+:::
+:::proof "nat-fragment-write" (uses := "nat-add-literal-domain")
+Tags leave the heap alone. Fresh allocation inserts a new head
+cell above every successful old lookup. Distinguish the newly bound
+identifier from the earlier ones and use the exact resulting heap.
+:::
+
+
+
+:::definition "nat-fragment-computation" (parent := "contracts") (uses := "nat-fragment-values, nat-fragment-metered-sites, unified-program-meter, source-fuel-runner") (lean := "FirBlueprint.Targets.NatFragment.Computes, FirBlueprint.Targets.NatFragment.neededFuel, FirBlueprint.Targets.NatFragment.EvaluatesFormula") (autoDeps := false)
+The source computation records the terminal path, final value
+meaning and total measured charge. The named result fixes the
+observation for both the ordinary interpreter and its metered
+version. Required fuel includes entry and terminal inspection.
+:::
+
+
+
+:::theorem "nat-fragment-evaluation" (parent := "execution") (uses := "nat-fragment-computation, nat-fragment-profile") (lean := "FirBlueprint.Targets.NatFragment.Computes.prepend, FirBlueprint.Targets.NatFragment.EntryProfile.computesBody, FirBlueprint.Targets.NatFragment.EntryProfile.evaluatesFormula") (autoDeps := false)
+Given two decoded inputs and the source cursor condition, the
+program returns a value denoting its affine answer. Both interpreters
+produce the specified observation exactly at or above the computed
+fuel threshold. The meter charges the price of the analyzed forms.
+:::
+:::proof "nat-fragment-evaluation" (uses := "nat-fragment-write, nat-fragment-call-replay, nat-add-realization, source-run-fuel-threshold")
+Induct over the source derivation using the evolving value relation.
+For addition, use handler availability to build the returning path,
+then recover the three transitions and identify the operands by
+uniqueness of decoding. The let pays once. Entry, request handling,
+resumption and return add no further bytes.
+:::
+
+
+
+:::theorem "nat-fragment-decoded-return" (parent := "execution") (uses := "nat-fragment-computation, nat-add-runner, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.NatFragment.decodedFormula, FirBlueprint.Targets.NatFragment.EntryProfile.exportFormula") (autoDeps := false)
+Under the representation and provider conditions, a budget for the
+analyzed forms suffices for both the source result and a related export
+return. The physical result word decodes to the affine answer.
+:::
+:::proof "nat-fragment-decoded-return" (uses := "nat-fragment-evaluation, nat-fragment-cost-analysis, nat-fragment-compiler-preservation, natural-operand-decoding")
+Derive the cursor condition from the concrete runtime relation. Feed
+the source theorem into preservation. Transfer the natural meaning
+using equality of observed heaps and decode the represented result.
+:::
+
+
+
+### Reading the failure boundary from the program
+
+:::definition "nat-fragment-first-unpaid" (parent := "contracts") (uses := "nat-fragment-formula, nat-add-outcomes") (lean := "FirBlueprint.Targets.NatFragment.firstUnpaid, FirBlueprint.Targets.NatFragment.Formula.demands, FirBlueprint.Targets.NatFragment.unpaidPost") (autoDeps := false)
+Inspect the computed naturals in binding order, charging each
+representation at the current cursor. Stop at the first one whose
+price exceeds the remaining address space. Record the pre-request
+cursor and the natural. The trap postcondition requires the same
+cursor and the allocator's structured failure, including the
+separate limb-count overflow check.
+:::
+
+
+
+:::theorem "nat-fragment-exhaustion" (parent := "execution") (uses := "nat-fragment-first-unpaid, nat-fragment-profile, concrete-export-trap, concrete-runtime-relation") (lean := "FirBlueprint.Targets.NatFragment.firstUnpaid_none, FirBlueprint.Targets.NatFragment.Formula.fits, FirBlueprint.Targets.NatFragment.wpUnpaid, FirBlueprint.Targets.NatFragment.EntryProfile.traps") (autoDeps := false)
+From a valid cursor the scan finishes without failure exactly
+when the total body cost fits. For any represented input pair with
+the provider installed, a failure prediction implies the actual
+generated export traps at that cursor with the predicted error.
+:::
+:::proof "nat-fragment-exhaustion" (uses := "nat-fragment-compiler-acceptance, nat-add-space, nat-add-host-outcome")
+Induct on the generated instruction sequence. Each paid import
+advances the cursor by its exact price and preserves the related
+local variables. At the first unpaid operation use the installed
+literal or addition host to derive a trap before the local write.
+Lift the body postcondition to the named export.
+:::
+
+
+
+:::theorem "nat-fragment-one-fuel" (parent := "execution") (uses := "nat-fragment-profile, concrete-export-termination") (lean := "FirBlueprint.Targets.NatFragment.EntryProfile.oneFuel") (autoDeps := false)
+Every positive Talos fuel gives the same raw export execution
+as fuel one. Fuel zero cannot yield success.
+:::
+:::proof "nat-fragment-one-fuel" (uses := "nat-fragment-compiler-acceptance")
+Inspect the actual local accesses, calls and return. Every call is
+an import. No instruction transfers to an internal tail call, and
+the function body is nonempty. The fuel bounds recursive nesting.
+:::
+
+
+
+:::definition "nat-fragment-runner" (parent := "contracts") (uses := "nat-fragment-first-unpaid, nat-add-runner") (lean := "FirBlueprint.Targets.NatFragment.inputEnd, FirBlueprint.Targets.NatFragment.prepare?, FirBlueprint.Targets.NatFragment.execute?, FirBlueprint.Targets.NatFragment.answer?, FirBlueprint.Targets.NatFragment.Formula.required, FirBlueprint.Targets.NatFragment.OutcomeAt") (autoDeps := false)
+Start with the module's initial store and allocate the two input
+naturals. The raw runner retains the actual Wasm result and store.
+The numeric projection decodes only a successful return. The required
+end includes 1024 reserved bytes, both inputs and every body price.
+The prediction distinguishes failed preparation, a trap in the body
+and a decoded success.
+:::
+
+
+
+:::theorem "nat-fragment-inputs" (parent := "execution") (uses := "nat-fragment-runner, concrete-runtime-relation, nat-add-input-domain") (lean := "FirBlueprint.Targets.NatFragment.prepare_fits, FirBlueprint.Targets.NatFragment.preparedPair") (autoDeps := false)
+Both input allocations succeed exactly when their end fits.
+They produce a shared refinement witness, a valid cursor at the
+computed end, two represented words and the installed provider.
+:::
+:::proof "nat-fragment-inputs" (uses := "nat-add-preparation, nat-add-space")
+Use the two successful allocation equations in the forward
+direction. For the converse use the checked preparation theorem
+with this generated module.
+:::
+
+
+
+:::theorem "nat-fragment-executable" (parent := "execution") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, nat-fragment-runner, nat-fragment-computation, symbolic-module-validation") (lean := "FirBlueprint.Targets.NatFragment.EntryProfile.outcome, FirBlueprint.Targets.NatFragment.EntryProfile.zero, FirBlueprint.Targets.NatFragment.EntryProfile.answer_iff, FirBlueprint.Targets.NatFragment.natFragmentExecutable") (autoDeps := false)
+One compilation works for every input pair. The runner returns
+a number exactly for positive Talos fuel and a required end of at
+most $`2^{32}`. That number is the affine answer. For positive fuel
+the full result also distinguishes failure of input preparation
+from the precise first unpaid body request. The source computation
+and the budget equation hold separately.
+:::
+:::proof "nat-fragment-executable" (uses := "nat-fragment-cost-analysis, nat-fragment-evaluation, nat-fragment-decoded-return, nat-fragment-exhaustion, nat-fragment-one-fuel, nat-fragment-inputs")
+Split first on preparation and then on the scan. Use the paid
+export theorem or the trap theorem on the prepared store. Transport
+the eventual result to any positive fuel by the nesting argument.
+Exclude zero fuel by the nonempty body.
+:::
+
+
+
+:::theorem "nat-fragment-rectangle" (parent := "execution") (uses := "nat-fragment-runner, nat-fragment-prices") (lean := "FirBlueprint.Targets.NatFragment.width_bound, FirBlueprint.Targets.NatFragment.width_pos, FirBlueprint.Targets.NatFragment.width_mono, FirBlueprint.Targets.NatFragment.price_eq, FirBlueprint.Targets.NatFragment.price_mono, FirBlueprint.Targets.NatFragment.Form.monotone, FirBlueprint.Targets.NatFragment.Formula.monotone, FirBlueprint.Targets.NatFragment.EntryProfile.rectangle") (autoDeps := false)
+A numeric answer at one pair guarantees an answer no larger than
+it at every componentwise smaller pair, using fuel one. The cost
+is also monotone. Above the immediate range a natural with $`w`
+limbs costs $`32+8w` bytes, including the one-limb promoted case.
+:::
+:::proof "nat-fragment-rectangle" (uses := "nat-fragment-executable")
+Characterize a positive width bound by the corresponding strict
+power bound. This makes width and hence price monotone. All the
+coefficients are nonnegative, so each price and the total required
+end are monotone in each input.
+:::
+
+
+
+The theorem runs a Talos module with resolved imports. The
+{bpref "nat-fragment-wasm-bytes"}[closed binary theorem] has a separate
+domain and execution model.
 
 ## Acceptance and preservation for the Core fragment
 %%%

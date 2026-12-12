@@ -8,6 +8,7 @@ import FirBlueprint.Targets.Literal42
 import FirBlueprint.Targets.Literal42NamedEntry
 import FirBlueprint.Targets.UInt64Identity
 import FirBlueprint.Targets.NatAddCapture
+import FirBlueprint.Targets.NatFragmentExample
 import FirBlueprint.Targets.NatFragmentMultiStep
 import FirBlueprint.Targets.CoreFragmentUniversal
 import FirTalos.Correctness.FunctionExamples
@@ -1658,6 +1659,46 @@ additions and return. The declaration and canonical annotation facts complete
 the premises of the fragment theorem. Specialize that theorem to the
 constructed program.
 :::
+
+:::definition "nat-fragment-plan" (parent := "contracts") (uses := "nat-fragment-formula, nat-fragment-runner") (lean := "FirBlueprint.Targets.NatFragment.multiStepProgram, FirBlueprint.Targets.NatFragment.Multi.plan, FirBlueprint.Targets.NatFragment.Multi.beforeLast") (autoDeps := false)
+The analysis records the answer $`2a+b+1` and the four forms for
+$`1`, $`a+b`, $`a+1` and $`2a+b+1`. The cursor before the final
+addition includes the input allocations and the two partial sums.
+The literal one is immediate.
+:::
+
+
+:::theorem "nat-fragment-diagonal" (parent := "execution") (uses := "nat-fragment-plan, nat-fragment-first-unpaid") (lean := "FirBlueprint.Targets.NatFragment.Multi.exactPlan, FirBlueprint.Targets.NatFragment.Multi.demands, FirBlueprint.Targets.NatFragment.Multi.required, FirBlueprint.Targets.NatFragment.Multi.diagonal, FirBlueprint.Targets.NatFragment.Multi.firstOver") (autoDeps := false)
+The analysis of this program is exactly the displayed plan. Its
+source fuel threshold is 13. For equal inputs the required end fits
+exactly when each input has at most 107374152 limbs. With 107374153
+limbs, the two inputs and partial sums fit. The final addition fails
+by at least eight bytes.
+:::
+:::proof "nat-fragment-diagonal" (uses := "nat-fragment-rectangle, nat-add-space")
+One entry, one literal, three transitions per addition, a return
+and a terminal inspection give 13. For input width $`w` the two
+partial sums have width at most $`w+1` and the final result at
+most $`w+2`. Five object headers and at most $`5w+4` limbs fit
+after the reserved prefix at the stated bound. Above it, even five
+objects each as wide as the input are too large.
+:::
+
+
+:::theorem "nat-fragment-multistep-run" (parent := "execution") (uses := "nat-fragment-plan, nat-fragment-runner") (lean := "FirBlueprint.Targets.NatFragment.Multi.invocation") (autoDeps := false)
+One generated export realizes this bound and the first unpaid trap.
+At Talos fuel one, inputs 10 and 15 give 36. Two copies of $`2^{31}-1`
+give 6442450942. Two copies of $`2^{64}-1` give 55340232221128654846.
+These are decoded naturals in the host-provider model.
+:::
+:::proof "nat-fragment-multistep-run" (uses := "nat-fragment-diagonal, nat-fragment-executable, nat-fragment-body-check")
+Apply the universal theorem at the checked program and substitute
+the plan. On the diagonal, the answer becomes $`3a+1`. Evaluate
+the small costs and use the one-limb bounds for the carry examples.
+The address-space result is a symbolic bound in the model.
+:::
+
+
 
 ## Core fragment examples with constructors and recursion
 %%%

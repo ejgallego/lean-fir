@@ -220,6 +220,10 @@ resolution. {bpref "nat-fragment-compiler-preservation"}[Fragment preservation]
 uses the represented inputs and installed provider with a budget for the
 whole body. The {bpref "nat-fragment-multistep-preservation"}[four-let example]
 applies that theorem to a program with the external declaration first.
+The {bpref "nat-fragment-executable"}[affine analysis and runner] also
+give an exact success criterion. The {bpref "nat-fragment-multistep-run"}[same
+example] reaches the predicted trap on the final addition just above
+the equal-input width bound.
 
 The Core fragment's {bpref "core-fragment-compiler-acceptance"}[acceptance
 theorem] adds constructor cases, construction, projection and direct calls
