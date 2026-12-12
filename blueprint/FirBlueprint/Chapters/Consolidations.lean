@@ -7,6 +7,8 @@ import FirBlueprint.Targets.ArrayFragmentPreservation
 import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
 import FirBlueprint.Targets.CapturedLengthSpine
+import FirBlueprint.Targets.CapturedAffineInputs
+import FirBlueprint.Targets.CapturedForwardHead
 import FirBlueprint.Targets.UnifiedCapacity
 import FirBlueprint.Targets.UnifiedProductTrace
 import FirBlueprint.Targets.UnifiedGuardedPreservation
@@ -779,16 +781,26 @@ heap result marks the newest product dead. The caller also marks
 the Option and its word box dead.
 :::
 
-:::theorem "unified-product-heap" (parent := "execution") (uses := "unified-product-layout, unified-factorial-cost, unified-showcase-released") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialTagged_iff, FirBlueprint.Targets.UnifiedFragment.Examples.factorialHeap, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.heap_eq, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.live, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.counts, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.all_dead_iff, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.product_lookup") (autoDeps := false)
+:::theorem "unified-factorial-payload" (parent := "execution") (uses := "unified-factorial-cost") (lean := "FirBlueprint.Targets.factorialFits_iff, FirBlueprint.Targets.UnifiedFragment.Examples.factorialImmediate_iff, FirBlueprint.Targets.UnifiedFragment.Examples.factorialTagged_iff, FirBlueprint.Targets.UnifiedFragment.Examples.factorialFree_iff_immediate") (autoDeps := false)
+A product fits the Wasm immediate payload exactly through $`12!`
+and the source tag exactly through $`20!`. The total allocation
+charge vanishes precisely when the final product fits an immediate.
+:::
+:::proof "unified-factorial-payload" (uses := "unified-factorial-costs")
+Bracket each payload limit by consecutive factorials and use
+monotonicity on both sides. Match the first threshold with the
+zero-cost range of the recurrence.
+:::
+
+:::theorem "unified-product-heap" (parent := "execution") (uses := "unified-product-layout, unified-factorial-cost, unified-showcase-released") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialHeap, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.heap_eq, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.live, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.counts, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.all_dead_iff, FirBlueprint.Targets.UnifiedFragment.Examples.Showcase.Released.product_lookup") (autoDeps := false)
 If every predecessor fits a source tag, the recursive call allocates
 exactly $`n-20` product cells, using truncated subtraction. After
 the mixed caller returns, exactly $`n-21` cells are live. They hold
 $`21!` through $`(n-1)!`. All cells are dead precisely for inputs
 up to 21.
 :::
-:::proof "unified-product-heap" (uses := "unified-showcase-release")
-Check the tag limit at 20 and 21 and use monotonicity on either
-side. Induct over factorial, appending one new cell at the cursor
+:::proof "unified-product-heap" (uses := "unified-showcase-release, unified-factorial-payload")
+Induct over factorial, appending one new cell at the cursor
 for each large product. The two releases change only the last
 product, if allocated, and the original pair at locations 0 and 1.
 :::
@@ -818,7 +830,7 @@ product reports a dead object at the very address in its event.
 Products 13 through 20 have persistent headers with zero reference
 count whenever those products occur.
 :::
-:::proof "unified-product-trace" (uses := "unified-product-event, unified-product-heap, natural-operand-decoding, unified-showcase-range")
+:::proof "unified-product-trace" (uses := "unified-product-event, unified-product-heap, unified-factorial-payload, natural-operand-decoding, unified-showcase-range")
 Transfer the indexed event to the concrete trace. A source tag
 larger than the immediate range must be a persistent promotion.
 For a source location, look up its live or dead cell. Live cells
@@ -984,17 +996,149 @@ Read a singleton i32 result as a natural in the final store.
 All other result shapes fail the test.
 :::
 
-:::theorem "captured-length-return" (parent := "execution") (uses := "captured-length-spine, captured-result-reader, concrete-runtime-relation, concrete-export-termination, return-post, unified-measured-return") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.decodedResult, FirBlueprint.Targets.CapturedRealAlgorithms.lengthFromReturn") (autoDeps := false)
+:::theorem "captured-result-decoding" (parent := "execution") (uses := "captured-result-reader, nat-add-input-domain, return-post") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.decodedResult") (autoDeps := false)
+A refined return of a natural at type `tobject` passes the result
+reader and gives exactly the mathematical natural.
+:::
+:::proof "captured-result-decoding" (uses := "natural-operand-decoding")
+The return relation fixes a single i32 lane. Decode its word using
+the heap relation in the final store.
+:::
+
+:::theorem "captured-length-return" (parent := "execution") (uses := "captured-length-spine, captured-result-reader, concrete-runtime-relation, concrete-export-termination, return-post, unified-measured-return") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.lengthFromReturn") (autoDeps := false)
 On any represented input where recursive length returns, one fixed
 export realizes the observation without any extra allocation space.
 The result reader on the actual Wasm values gives the same count
 as the source chain test.
 :::
-:::proof "captured-length-return" (uses := "captured-raw-returns, captured-spine-source, captured-spine-cost, natural-operand-decoding")
+:::proof "captured-length-return" (uses := "captured-raw-returns, captured-spine-source, captured-spine-cost, captured-result-decoding")
 Compare the metered return from the general compiled theorem with
 the one from the chain. Determinism identifies the returned natural
 and the zero charge. The physical result relation supplies the i32
 word for the checked decoder.
+:::
+
+## Recovering the operands of affine and sum
+
+:::definition "captured-decoded-run" (parent := "contracts") (uses := "captured-result-reader, unified-measured-return, unified-invocation-safety, concrete-runtime-relation, concrete-export-termination, return-post, nat-add-input-domain") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.DecodedRun") (autoDeps := false)
+One final runtime accounts for the observed return, natural value
+and exact meter. The source reserve is sufficient exactly when it
+covers the charge. Given that much address space, the export returns
+a physical result that decodes to the same natural.
+:::
+
+:::theorem "captured-decoded-export" (parent := "execution") (uses := "captured-decoded-run, unified-raw-export") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.decodedExport") (autoDeps := false)
+A compiled raw export with a natural result and a measured source
+specification satisfies this agreement. The initial representation
+can be fixed before the cost is known.
+:::
+:::proof "captured-decoded-export" (uses := "captured-result-decoding")
+Apply the specification to the metered observation supplied by the
+raw export. Equality of observations identifies both the source heap
+and the returned value. Supply the space bound to the compiled run
+and decode its actual result.
+:::
+
+:::theorem "captured-addition-required" (parent := "execution") (uses := "nat-add-input-domain, source-fuel-runner") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.additionRequired") (autoDeps := false)
+If a run returns after reaching a saturated external `Nat.add`
+binding, both operands denote naturals in the heap at that binding.
+:::
+:::proof "captured-addition-required" (uses := "nat-add-source-staging, nat-add-success-domain")
+Stage the call with its two evaluated operands. The handler cannot
+have failed, since a fault ends the run immediately. Invert the
+successful request to recover both natural arguments.
+:::
+
+:::definition "captured-affine-reader" (parent := "contracts") (uses := "nat-add-input-domain") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.read?") (autoDeps := false)
+Decode the two inputs in the starting heap with the validation
+handler’s natural decoder.
+:::
+
+:::theorem "captured-affine-source" (parent := "execution") (uses := "captured-affine-reader, source-fuel-runner, nat-add-input-domain") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.read_iff, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.of_return, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.returns_iff") (autoDeps := false)
+Every affine return determines both inputs. With all allocated
+locations below the fresh cursor, a return occurs exactly when the
+reader succeeds and at least 15 fuel units are available.
+:::
+:::proof "captured-affine-source" (uses := "captured-addition-required, captured-measured-runs, captured-static-admission, unified-static-guards")
+The first addition consumes both arguments before any allocation.
+Use the resulting naturals to instantiate the exact measured run,
+then apply the static check to transfer the threshold to the interpreter.
+:::
+
+:::theorem "captured-affine-return" (parent := "execution") (uses := "captured-affine-reader, captured-natural-costs, captured-decoded-run") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.affineFromReturn") (autoDeps := false)
+On represented inputs, a successful affine run determines $`a` and
+$`b`. Its compiled export decodes to $`(a+b)+(a+1)` with the charge
+for all three additions and the literal.
+:::
+:::proof "captured-affine-return" (uses := "captured-raw-returns, captured-decoded-export, captured-affine-source, captured-measured-runs")
+Instantiate the measured theorem with the recovered operands. Supply
+the two physical arguments in reverse stack order.
+:::
+
+:::definition "captured-sum-spine" (parent := "contracts") (uses := "source-runtime-model, nat-add-input-domain") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.SumSpine, FirBlueprint.Targets.CapturedRealAlgorithms.SumSpine.scan, FirBlueprint.Targets.CapturedRealAlgorithms.SumSpine.read?, FirBlueprint.Targets.CapturedRealAlgorithms.HeadsBefore") (autoDeps := false)
+The bounded reader follows tails to any value with tag zero and
+decodes each head in the initial heap. The head condition requires
+every heap reference read from field zero to precede the fresh cursor.
+:::
+
+:::theorem "captured-head-bounds" (parent := "execution") (uses := "captured-sum-spine, concrete-runtime-relation") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.projectedBefore, FirBlueprint.Targets.CapturedRealAlgorithms.headsBefore") (autoDeps := false)
+The heap relation implies the head condition. A heap
+reference in any readable constructor field lies below the cursor.
+:::
+:::proof "captured-head-bounds"
+Recover the represented constructor from the live receiver. The
+field relation maps the projected reference to a concrete address.
+The inverse map supplies the source cell and hence its location bound.
+:::
+
+:::theorem "captured-sum-reader" (parent := "execution") (uses := "captured-sum-spine, captured-length-spine, captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.EncodedNatList.toSumSpine, FirBlueprint.Targets.CapturedRealAlgorithms.SumSpine.toSpine, FirBlueprint.Targets.CapturedRealAlgorithms.SumSpine.scan_iff, FirBlueprint.Targets.CapturedRealAlgorithms.SumSpine.read_iff") (autoDeps := false)
+Every encoded natural list passes the sum reader. The reader accepts
+exactly the sum chains and recovers their elements. Forgetting the
+heads gives a length chain of the same size.
+:::
+:::proof "captured-sum-reader" (uses := "captured-spine-reader")
+Induct on the traversal bound. Each recursive step checks both
+projections and one natural decode. Distinct tail locations bound
+the required number of steps by the heap length plus one.
+:::
+
+:::theorem "captured-sum-source" (parent := "execution") (uses := "captured-sum-spine, source-fuel-runner, unified-measured-return, captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.SumSpine.of_return, FirBlueprint.Targets.CapturedRealAlgorithms.SumSpine.returns_iff, FirBlueprint.Targets.UnifiedFragment.Captures.sumSpineMeasured") (autoDeps := false)
+Assume every allocated location and each projected head reference
+precede the fresh cursor. The captured sum returns exactly when the
+reader yields $`xs` and fuel is at least $`11|xs|+5`. The meter
+charges for the partial sums computed from right to left.
+:::
+:::proof "captured-sum-source" (uses := "captured-sum-reader, captured-addition-required, captured-counted-rc, captured-static-admission, unified-static-guards, unified-measured-transfer")
+Invert the projections and recurse under the saved caller frames.
+Replay the counted tail call to reach the addition. Success supplies
+a natural head in the heap *after* recursion. The tail preserved all
+locations below the starting cursor, so the same decode succeeds in
+the original heap. The counted execution gives sufficiency and the
+exact threshold.
+:::
+
+:::theorem "captured-sum-return" (parent := "execution") (uses := "captured-sum-spine, captured-natural-costs, captured-decoded-run") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.sumFromReturn") (autoDeps := false)
+A returning sum on any represented input determines the list of
+naturals read from the initial heap. The compiled export returns
+their sum given space for the measured charge. The charge is zero
+exactly when the total fits an immediate.
+:::
+:::proof "captured-sum-return" (uses := "captured-raw-returns, captured-decoded-export, captured-head-bounds, captured-sum-source, captured-zero-charge")
+Obtain both location bounds from the representation. Apply the
+measured sum theorem to the recovered chain, then decode the
+physical output. Every partial sum is bounded by the total.
+:::
+
+:::theorem "captured-forward-head" (parent := "execution") (uses := "captured-sum-spine, concrete-runtime-relation, source-fuel-runner") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ForwardHead.start, FirBlueprint.Targets.CapturedRealAlgorithms.ForwardHead.finish, FirBlueprint.Targets.CapturedRealAlgorithms.ForwardHead.fresh, FirBlueprint.Targets.CapturedRealAlgorithms.ForwardHead.rejected, FirBlueprint.Targets.CapturedRealAlgorithms.ForwardHead.returns_iff") (autoDeps := false)
+Fresh allocation alone does not justify reading heads early. A
+two-node source heap passes the allocation bound but fails the
+reader. For every $`n` above the source tag limit the run returns
+$`n+n` starting at fuel 27. This heap has no concrete representation.
+:::
+:::proof "captured-forward-head" (uses := "captured-head-bounds, captured-counted-rc")
+The outer head points at the next free location. Adding zero to the
+inner value $`n` allocates that location. The outer addition reads
+the new object twice and releases it after allocating the answer.
 :::
 
 # Replacing Nat imports with defined functions

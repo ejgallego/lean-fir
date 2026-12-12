@@ -264,8 +264,13 @@ a {bpref "unified-factorial-fuel"}[source run] at the stated fuel. The
 same linear fuel threshold. The {bpref "captured-length-return"}[length
 export] needs no fresh space for any represented input on which the
 source returns. Its {bpref "captured-spine-reader"}[input test] ignores
-head values. Sum can
-allocate as the partial sums grow. The
+head values. The {bpref "captured-sum-return"}[sum export] recovers the
+heads from the initial heap, although the interpreter decodes each
+one after recursion. A {bpref "captured-forward-head"}[dangling head]
+shows why that reordering needs a location bound. The
+{bpref "captured-affine-return"}[affine export] recovers both arguments
+at the first addition. Both exports decode their actual Wasm result
+once the measured charge fits. The
 {bpref "resident-list-contiguous-agreement"}[contiguous layout] connects a
 mathematical list to both the source heap and decoded export.
 
