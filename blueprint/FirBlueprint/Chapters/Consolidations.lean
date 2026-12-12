@@ -8,6 +8,7 @@ import FirBlueprint.Targets.UnifiedFragmentShowcasePreservation
 import FirBlueprint.Targets.UnifiedFragmentInitialFailure
 import FirBlueprint.Targets.CapturedMeasured
 import FirBlueprint.Targets.UnifiedCapacity
+import FirBlueprint.Targets.UnifiedCachedOption
 import FirBlueprint.Targets.UnifiedMixedTrace
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
 import FirBlueprint.Targets.ResidentLinkerRefinement
@@ -385,6 +386,101 @@ admissible starting store that has room for the measured charge.
 :::
 :::proof "unified-measured-preservation" (uses := "unified-meter-exact, unified-run-preservation")
 Use the computed charge itself as the reserve in the named-call theorem.
+:::
+
+## What changes at a nullary entry
+
+The positive-arity hypothesis in the {bpref "unified-run-preservation"}[named-call
+theorem] excludes a real difference between the two entry protocols. On
+a cache miss the named call publishes its result after the body yields.
+The target runs the body directly.
+
+:::theorem "unified-cache-hit" (parent := "execution") (uses := "nullary_cache_semantics, unified-program-meter, named-source-entry") (lean := "FirBlueprint.Targets.UnifiedFragment.Nullary.hit_iff, FirBlueprint.Targets.UnifiedFragment.Nullary.published") (autoDeps := false)
+A call with no arguments that finds a cached result returns it at
+every fuel bound of at least two. The charge is zero. The lookup
+precedes declaration selection, so this needs no program admission.
+:::
+:::proof "unified-cache-hit" (uses := "source-run-fuel-threshold, unified-meter-exact")
+The first inspection yields the cached value and the second reports
+the observation. The runtime, including its trace, stays unchanged.
+:::
+
+:::theorem "unified-cache-miss" (parent := "execution") (uses := "nullary_cache_semantics, unified-program, unified-execution-budget, unified-capacity-guard, unified-program-meter, source-charged-steps") (lean := "FirBlueprint.Targets.UnifiedFragment.Nullary.missSteps, FirBlueprint.Targets.UnifiedFragment.Nullary.repeat_iff") (autoDeps := false)
+On a miss at an admitted nullary entry, suppose a returning body
+derivation satisfies either replay condition. If the body advances
+$`n` times, the first call needs $`n+3` fuel and charges exactly the
+body cost. Repeating the call with the published runtime needs two
+units and returns the same observation at zero charge.
+:::
+:::proof "unified-cache-miss" (uses := "unified-body-replay, unified-cache-hit, source-run-fuel-threshold, unified-meter-exact")
+Run the body under one pending cache frame. Entry and publication
+each advance once, then the final inspection reports the value.
+Publication first marks the result persistent and then records it
+under the entry name.
+:::
+
+:::theorem "unified-cache-recovery" (parent := "execution") (uses := "nullary_cache_semantics, unified-program, unified-execution-budget, unified-invocation-safety, unified-program-meter, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Nullary.recoverMiss, FirBlueprint.Targets.UnifiedFragment.Nullary.miss_iff") (autoDeps := false)
+On a cold successful call, safety recovers the body derivation before
+publication. A measured return at given fuel and cost is equivalent to
+a raw return at that fuel and a body derivation at that cost whose
+published result realizes the observation.
+:::
+:::proof "unified-cache-recovery" (uses := "unified-primitive-recovery, unified-capacity-necessity, unified-cache-miss, unified-meter-exact")
+Recover the body with the cache frame still on the stack. A successful
+return must consume this frame before the terminal inspection.
+Meter the recovered path at the original fuel to identify its cost.
+:::
+
+:::theorem "unified-cache-observation" (parent := "execution") (uses := "nullary_cache_semantics, source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.Nullary.observation_iff, FirBlueprint.Targets.UnifiedFragment.Nullary.observation_changes_iff") (autoDeps := false)
+Publication changes the returned observation exactly when the result
+points to a live heap cell that is not yet persistent. The observation
+omits the new global binding but includes the heap.
+:::
+:::proof "unified-cache-observation"
+Marking the root removes one live ordinary cell from the heap's count.
+Recursing through its owned fields can only decrease that count further.
+This argument also covers cycles and sharing.
+:::
+
+:::theorem "unified-cache-frame" (parent := "execution") (uses := "unified-execution-budget, nullary_cache_semantics, return-post, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.UnifiedLetExecution.globals, FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.globals, FirBlueprint.Targets.UnifiedFragment.UnifiedExecutionBudget.excludesPublication") (autoDeps := false)
+Every unified body derivation preserves the global table. After a
+miss, no concrete store satisfying the body's return postcondition
+can refine the published runtime, even with a different witness.
+:::
+:::proof "unified-cache-frame"
+Induct through calls and joins. Neither the primitive operations nor
+recursive releases change globals. A concrete slot initialized for the
+published entry would force the same entry in the body's global table,
+contradicting the miss.
+:::
+
+:::theorem "unified-cold-export" (parent := "execution") (uses := "unified-program, unified-program-meter, named-source-entry, nullary_cache_semantics, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Nullary.coldExport") (autoDeps := false)
+For each admitted nullary code entry, one compilation works for every
+cold measured return with a related initial store and enough space.
+The named machine reaches the published runtime. The export satisfies
+the postcondition for the body runtime. The same export cannot satisfy
+the postcondition for the published runtime.
+:::
+:::proof "unified-cold-export" (uses := "unified-cache-recovery, unified-cache-miss, unified-cache-frame, unified-source-acceptance, unified-preservation")
+Use the recovered derivation for both source replay and body
+preservation. If both target postconditions held, run the same export
+at a fuel bound large enough for both. Its deterministic result would
+contradict the global-table argument.
+:::
+
+:::theorem "unified-cached-option" (parent := "execution") (uses := "nullary_cache_semantics, unified-program-meter, source-runtime-model, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.CachedOption.admitted, FirBlueprint.Targets.UnifiedFragment.CachedOption.kind, FirBlueprint.Targets.UnifiedFragment.CachedOption.derivation, FirBlueprint.Targets.UnifiedFragment.CachedOption.publish, FirBlueprint.Targets.UnifiedFragment.CachedOption.changed, FirBlueprint.Targets.UnifiedFragment.CachedOption.first_iff, FirBlueprint.Targets.UnifiedFragment.CachedOption.next_iff, FirBlueprint.Targets.UnifiedFragment.CachedOption.compiled") (autoDeps := false)
+For every UInt64 literal, a nullary function boxes the word and
+returns it inside an Option. The first call needs seven units of fuel
+and 80 bytes. Publication makes both cells persistent with zero
+reference counts, changing the observation. The next call needs two
+units of fuel and no allocation. The compiled export realizes the two
+ordinary objects and cannot realize the published runtime.
+:::
+:::proof "unified-cached-option" (uses := "unified-cache-hit, unified-cache-miss, unified-cache-observation, unified-cold-export, unified-meter-replay")
+Compute the six advances before the first terminal inspection.
+The box and the constructor each cost 40 bytes. The general
+incompatibility theorem applies to this admitted body, and uniqueness
+identifies the exact state before publication.
 :::
 
 ## Two exact input families

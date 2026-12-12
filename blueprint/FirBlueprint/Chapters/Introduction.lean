@@ -267,13 +267,15 @@ source kinds share a Wasm carrier. The
 {bpref "uint64-identity-same-carrier-not-entry"}[entry diagnostic] shows that
 source return alone does not establish it.
 
-A {bpref "named-source-entry"}[named source invocation] first performs declaration
-entry and may also publish a nullary result in the source cache. The
+A {bpref "named-source-entry"}[named source invocation] with no arguments
+checks the cache before looking up the declaration. On a
+{bpref "unified-cache-hit"}[hit] it skips the body. The
 {bpref "uint64-identity-named-source-return"}[scalar identity's source path]
 preserves any initial source runtime; the source/target theorem requires that
 runtime to be related to the initial target store. The
 {bpref "literal42-named-cache-publication"}[nullary literal] publishes its
-result in that cache.
+result in that cache. Publishing a {bpref "unified-cached-option"}[boxed
+Option] also changes the heap visible in the observation.
 
 ## The LCNF boundary
 %%%

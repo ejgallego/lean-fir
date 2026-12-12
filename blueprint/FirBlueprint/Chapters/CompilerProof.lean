@@ -407,7 +407,11 @@ current full-runtime relation. Its
 {bpref "literal42-named-observation-diagnostic"}[equal projected observations]
 do not repair that mismatch. The first named-call domain therefore excludes
 nullary public entries while retaining the existing literal body theorem.
-Internal nullary calls still need their ordinary cache/persistence proofs.
+For the unified fragment the {bpref "unified-cold-export"}[general
+incompatibility theorem] now covers every admitted nullary code entry
+under its invocation conditions. The {bpref "unified-cached-option"}[boxed
+Option] also distinguishes the projected observations. Internal nullary
+calls still need their ordinary cache and persistence proofs.
 
 ### The first arithmetic endpoint
 
