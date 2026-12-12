@@ -1962,7 +1962,9 @@ which source invariant justifies response evidence at the let.
 The {bpref "pure-row-criterion"}[row criterion] proves the exact
 admission test once the call shape is known. The
 {bpref "pure-response-advance"}[simulation] uses only directional
-refinement. Constructing the shape remains a separate question.
+refinement. The {bpref "tagged-generated"}[generated calls] witness
+strict refinement on actual validated programs. Constructing the shape
+for arbitrary reached calls remains a separate question.
 The {bpref "nat-fragment-admission"}[checked fragment] settles the
 exact-row case for every code state reached on a returning validation
 run. It includes the retained capture and repeated additions. Its

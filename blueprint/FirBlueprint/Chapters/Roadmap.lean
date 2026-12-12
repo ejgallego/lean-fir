@@ -481,6 +481,11 @@ the different allocation effects. The
 {bpref "signed-boundary"}[invocation theorem] includes the
 decoded result, both traces, remaining space and exact failure.
 
+The {ref "tagged-calls"}[five generated examples] now exercise
+strict refinement on every 32-bit argument pair. Their
+{bpref "tagged-generated"}[actual runs] satisfy the paid theorem
+even though the exact-row test rules out every one of these sites.
+
 The {bpref "signed-admission"}[production admission criterion]
 still excludes every signed 32-bit result on these aligned
 calls. W6 and root must decide how to admit the tagged branch.

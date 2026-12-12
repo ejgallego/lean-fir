@@ -2,7 +2,7 @@ import Verso
 import VersoManual
 import VersoBlueprint
 import FirBlueprint.Chapters.W6
-import FirBlueprint.Targets.SignedExamples
+import FirBlueprint.Targets.TaggedCallsExport
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -366,6 +366,150 @@ The successful-return theorem already assumes successful source evaluation;
 this specification-adequacy review does not add global totality as a new
 premise. Source-handler realization also does not prove
 {bpref "resident-linking"}[] for the installed Wasm helpers.
+
+# Five generated calls with narrower argument kinds
+%%%
+tag := "tagged-calls"
+%%%
+
+Give two tagged inputs to a function whose import expects one or two
+`tobject` values. Returning the import result takes six units of FIR fuel
+from the named entry. The generated Wasm needs one unit of nesting depth.
+These programs exercise a strict case of the ABI rule. Every argument can
+be passed, yet no successful call here satisfies the production
+`PureExternalSupported` predicate.
+
+Consider payloads 4294967295 and 1. The first is a positive natural or
+signed minus one, depending on the operation. Preparing it costs 40 bytes.
+Both arguments are prepared even when the import only reads the first.
+The {bpref "tagged-executable"}[executable calculation] gives the following
+results, starting from the initial cursor 1024.
+
+* `Nat.add` returns 4294967296 and `Int.ofNat` returns 4294967295.
+  Each leaves the cursor at 1104.
+* `Int.neg` returns 1 and `Int.add` returns 0. Both leave it at 1064.
+* `Int.sub` returns minus two. Its promoted tag takes 40 more bytes,
+  bringing the cursor to 1104.
+
+:::definition "tagged-program" (parent := "contracts") (uses := "abi-kind-refinement, source-runtime-model") (lean := "FirBlueprint.Targets.TaggedCalls.Test, FirBlueprint.Targets.TaggedCalls.symbol, FirBlueprint.Targets.TaggedCalls.operands, FirBlueprint.Targets.TaggedCalls.program, FirBlueprint.Targets.TaggedCalls.entry, FirBlueprint.Targets.TaggedCalls.foreign, FirBlueprint.Targets.TaggedCalls.code, FirBlueprint.Targets.TaggedCalls.bindings, FirBlueprint.Targets.TaggedCalls.kinds, FirBlueprint.Targets.TaggedCalls.operation, FirBlueprint.Targets.TaggedCalls.physical") (autoDeps := false)
+Each test constructs impure IR with two borrowed `tagged` parameters,
+a single external call and a return at `tobject`. The physical entry
+uses two i32 parameters and one local. The import occupies slot zero.
+:::
+
+
+:::theorem "tagged-compiler" (parent := "execution") (uses := "tagged-program, supported-export-package") (lean := "FirBlueprint.Targets.TaggedCalls.compiler, FirBlueprint.Targets.TaggedCalls.compiled, FirBlueprint.Targets.TaggedCalls.compiledArgs, FirBlueprint.Targets.TaggedCalls.strict, FirBlueprint.Targets.TaggedCalls.layout, FirBlueprint.Targets.TaggedCalls.installed") (autoDeps := false)
+Each of the five programs passes lowering, validation, adaptation and
+host resolution. The selected export is function one. The argument
+row strictly refines the parameter row.
+:::
+:::proof "tagged-compiler" (uses := "abi-kind-refinement")
+Reduce the compiler checks on each closed input. Recover local kinds
+from the generated declaration and compute both argument compilations.
+Read the retained import types to identify the installed host.
+:::
+
+
+:::definition "tagged-arithmetic" (parent := "contracts") (uses := "tagged-program, signed-response-shape, nat-rooted-handlers, signed-provider") (lean := "FirBlueprint.Targets.TaggedCalls.input, FirBlueprint.Targets.TaggedCalls.inputs, FirBlueprint.Targets.TaggedCalls.request, FirBlueprint.Targets.TaggedCalls.implementation, FirBlueprint.Targets.TaggedCalls.handler, FirBlueprint.Targets.TaggedCalls.answer, FirBlueprint.Targets.TaggedCalls.result, FirBlueprint.Targets.TaggedCalls.price, FirBlueprint.Targets.TaggedCalls.expected") (autoDeps := false)
+Inputs range over unsigned 32-bit payloads. Addition on naturals and
+conversion from naturals read unsigned values. The remaining operations
+read signed two's-complement values. The predicted result costs zero
+bytes for 0 through 2147483647 and 40 bytes otherwise.
+:::
+
+
+:::theorem "tagged-path" (parent := "execution") (uses := "tagged-arithmetic, pure-paid-body, external-call-shape") (lean := "FirBlueprint.Targets.TaggedCalls.operands32, FirBlueprint.Targets.TaggedCalls.response, FirBlueprint.Targets.TaggedCalls.oneLimb, FirBlueprint.Targets.TaggedCalls.charge, FirBlueprint.Targets.TaggedCalls.site, FirBlueprint.Targets.TaggedCalls.path") (autoDeps := false)
+On every input pair in range both source implementations return the
+predicted response. The price is exact. Each call admits a paid body
+derivation and excludes production pure admission for every continuation,
+response and price.
+:::
+:::proof "tagged-path" (uses := "tagged-compiler, nat-add-success-domain, signed-realization, signed-boundary, pure-row-criterion")
+Each integer magnitude fits in a single limb. Construct the call shape
+from the actual local reads, signature and handler result. Row equality
+would contradict the two distinct ABI constructors. Directional
+refinement supplies the call in the paid body.
+:::
+
+
+:::theorem "tagged-entry" (parent := "execution") (uses := "tagged-arithmetic, lcnf-entry-condition, concrete-value-relation") (lean := "FirBlueprint.Targets.TaggedCalls.providerLaws, FirBlueprint.Targets.TaggedCalls.enough, FirBlueprint.Targets.TaggedCalls.prepare") (autoDeps := false)
+Prepare both arguments on the initial heap, preserving their tagged
+representations. The resulting entry satisfies the full frame at the
+predicted price.
+:::
+:::proof "tagged-entry" (uses := "tagged-compiler, nat-rooted-refinement, signed-provider-laws")
+Thread witness extension through two natural allocations. Each operand
+and the result cost at most 40 bytes. The generated parameter layout
+and empty cache supply the rest of the frame.
+:::
+
+
+:::definition "tagged-readback" (parent := "contracts") (uses := "tagged-arithmetic, return-post, address-space") (lean := "FirBlueprint.Targets.TaggedCalls.read?, FirBlueprint.Targets.TaggedCalls.last?, FirBlueprint.Targets.TaggedCalls.actual, FirBlueprint.Targets.TaggedCalls.allocate, FirBlueprint.Targets.TaggedCalls.failure, FirBlueprint.Targets.TaggedCalls.Success") (autoDeps := false)
+Read the first return lane and the last concrete event in the resulting
+heap using the operation's numeric interpretation. Success also records
+the exact appended event, caller remainder and final cursor.
+:::
+
+
+:::theorem "tagged-kernel" (parent := "execution") (uses := "tagged-readback, concrete-runtime-relation") (lean := "FirBlueprint.Targets.TaggedCalls.related, FirBlueprint.Targets.TaggedCalls.provider, FirBlueprint.Targets.TaggedCalls.primitive, FirBlueprint.Targets.TaggedCalls.kernel") (autoDeps := false)
+For represented inputs on any related store with the selected provider,
+zero fuel exhausts the interpreter. At every positive fuel the actual
+Wasm run reduces to one specified allocation or immediate encoding,
+preserving the caller remainder on return.
+:::
+:::proof "tagged-kernel" (uses := "tagged-compiler, natural-operand-decoding, signed-provider-laws")
+Decode the physical parameters at the declared import types. Reduce
+the installed function, then the local reads, call, write and return
+in the adapted entry. The host call consumes no further nesting depth.
+:::
+
+
+:::theorem "tagged-boundary" (parent := "execution") (uses := "tagged-readback, concrete-runtime-relation, address-space") (lean := "FirBlueprint.Targets.TaggedCalls.space, FirBlueprint.Targets.TaggedCalls.post, FirBlueprint.Targets.TaggedCalls.decoded, FirBlueprint.Targets.TaggedCalls.boundary") (autoDeps := false)
+With a valid cursor, a related store, represented 32-bit arguments and
+the specified handler, raw success is equivalent to positive depth and
+room for the predicted result. Every success satisfies both readbacks.
+At positive depth a shortfall traps at the initial cursor plus the price
+and leaves the runtime intact.
+:::
+:::proof "tagged-boundary" (uses := "tagged-kernel, tagged-path, signed-boundary, nat-add-run-boundary")
+The width bound rules out limb-count overflow. Apply the allocator
+lemmas to the exact response. The runtime relation decodes the returned
+word, and the newly appended event contains that very word.
+:::
+
+
+:::definition "tagged-invocation" (parent := "contracts") (uses := "tagged-readback, lcnf-entry-condition, concrete-export-termination") (lean := "FirBlueprint.Targets.TaggedCalls.Invocation") (autoDeps := false)
+One invocation combines exclusion at the validation site, named source
+execution, a prepared entry, refined export termination and raw runs at
+every nesting bound on any caller remainder.
+:::
+
+
+:::theorem "tagged-generated" (parent := "execution") (uses := "tagged-invocation, supported-export-package") (lean := "FirBlueprint.Targets.TaggedCalls.included, FirBlueprint.Targets.TaggedCalls.named, FirBlueprint.Targets.TaggedCalls.invocation, FirBlueprint.Targets.TaggedCalls.generated") (autoDeps := false)
+For each program a single checked export satisfies the invocation
+property on every pair of 32-bit payloads. The named validation run
+finishes exactly at fuel six or above, with the specified observation.
+:::
+:::proof "tagged-generated" (uses := "tagged-path, tagged-entry, source-handler-replay, pure-paid-export, tagged-boundary")
+Apply the paid export theorem at the generated frame. Replay the
+restricted dispatcher under validation, then account for the named
+entry step. The raw boundary gives the stronger target fuel and
+readback conclusions on the same initial store.
+:::
+
+
+:::theorem "tagged-executable" (parent := "execution") (uses := "tagged-readback, tagged-arithmetic") (lean := "FirBlueprint.Targets.TaggedCalls.execute?, FirBlueprint.Targets.TaggedCalls.prediction, FirBlueprint.Targets.TaggedCalls.executes, FirBlueprint.Targets.TaggedCalls.executable, FirBlueprint.Targets.TaggedCalls.examples") (autoDeps := false)
+The runner looks up the export, prepares both inputs and executes it.
+At zero fuel it returns no result. At positive fuel it reports the
+mathematical answer twice and the initial cursor plus both input prices
+and the result price. The examples include two copies of 2147483648
+whose signed sum is minus 4294967296 with final cursor 1144.
+:::
+:::proof "tagged-executable" (uses := "tagged-generated")
+Substitute the two actual allocations and the raw run at the requested
+fuel. The singleton output and the last event give the two readings.
+:::
+
 
 # What remains at the compiler boundary
 
