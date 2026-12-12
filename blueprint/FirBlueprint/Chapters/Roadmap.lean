@@ -243,7 +243,12 @@ derivation from an actual successful run. On that run,
 for a derivation within the chosen reserve. Without a chosen reserve,
 {bpref "unified-guards-exact"}[four local guards] characterize whether
 any charge exists. They concern unboxing, increments, Array push and
-Array read. The {bpref "unified-guarded-preservation"}[compiled theorem]
+Array read. The {bpref "unified-first-exact"}[diagnostic] identifies
+the offending operation and the {bpref "unified-last-accepted"}[last safe
+prefix]. The {bpref "unified-failure-boundary"}[counterexamples] show why
+the checks matter. In particular, {bpref "unified-unbox-domain"}[typed
+unboxing] must use the operand at the reached instruction. The
+{bpref "unified-guarded-preservation"}[compiled theorem]
 then applies to every represented invocation with enough space.
 A {bpref "unified-static-guards"}[static scan] discharges all four guards
 for the {bpref "captured-raw-returns"}[three arithmetic and list captures].

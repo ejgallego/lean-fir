@@ -11,7 +11,9 @@ import FirBlueprint.Targets.CapturedAffineInputs
 import FirBlueprint.Targets.CapturedForwardHead
 import FirBlueprint.Targets.UnifiedCapacity
 import FirBlueprint.Targets.UnifiedProductTrace
-import FirBlueprint.Targets.UnifiedGuardedPreservation
+import FirBlueprint.Targets.UnifiedFailureExamples
+import FirBlueprint.Targets.UnifiedPushDomain
+import FirBlueprint.Targets.UnboxBoundary
 import FirBlueprint.Targets.UnifiedCachedOption
 import FirBlueprint.Targets.UnifiedMixedTrace
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
@@ -838,6 +840,155 @@ supply the checked limbs. A dead cell fails the live header read
 before the decoder can read its payload.
 :::
 
+## Finding the first failed guard
+
+:::definition "unified-code-origin" (parent := "contracts") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.continuation?, FirBlueprint.Targets.UnifiedFragment.Origin") (autoDeps := false)
+A block originates in the program if it is a declaration body or
+comes from one by taking continuations, join bodies or case arms.
+The definition makes no claim that the block can be reached.
+:::
+
+:::theorem "unified-origin-reachable" (parent := "execution") (uses := "unified-code-origin, executable_evaluation, unified-program") (lean := "FirBlueprint.Targets.UnifiedFragment.Origin.reachable, FirBlueprint.Targets.UnifiedFragment.Origin.checked") (autoDeps := false)
+Starting from any named entry, every interpreter prefix preserves
+the program and every current code block originates in it. The
+handler is arbitrary. In an admitted program each such block has a
+lexical join environment in which it passes the body check.
+:::
+:::proof "unified-origin-reachable"
+Carry the origin of saved continuations and their jump destinations
+along with the current code. An invocation starts a declaration,
+a jump takes a recorded destination and a return restores saved
+code. Induct on the origin to recover the lexical check.
+:::
+
+:::definition "unified-violation" (parent := "contracts") (uses := "unified-run-guards") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.Failure, FirBlueprint.Targets.UnifiedFragment.Diagnostic.ExternalAt, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Violation, FirBlueprint.Targets.UnifiedFragment.Diagnostic.failure?") (autoDeps := false)
+Report the operand and type of a bad unbox, the arithmetic of an
+overflowing increment or retain, or the ownership or capacity of a
+failed push. Check ownership first if both push conditions fail.
+The evidence for a report refers to the control, environment and heap.
+:::
+
+:::theorem "unified-violation-exact" (parent := "execution") (uses := "unified-violation, unified-run-guards") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.failure?_iff, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Violation.report, FirBlueprint.Targets.UnifiedFragment.Diagnostic.violation_of_bad, FirBlueprint.Targets.UnifiedFragment.Diagnostic.report_iff") (autoDeps := false)
+A state produces no report exactly when its local guard holds.
+It produces a given report exactly when the corresponding violation
+holds, including the reported location or operand.
+:::
+:::proof "unified-violation-exact"
+Invert operand lookup, the Array header and the index calculation.
+A retained read selects the fallback on a miss. Each negative check
+supplies the data for one violation, which determines the report.
+:::
+
+:::definition "unified-first-failure" (parent := "contracts") (uses := "unified-violation, executable_evaluation") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.first?, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Clear, FirBlueprint.Targets.UnifiedFragment.Diagnostic.First") (autoDeps := false)
+Scan the validation run for the first violation at an advancing
+step. Its zero-based index counts earlier advances. A terminal
+inspection ends the scan without an additional guard check.
+:::
+
+:::theorem "unified-first-exact" (parent := "execution") (uses := "unified-first-failure, unified-run-guards, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.none_iff, FirBlueprint.Targets.UnifiedFragment.Diagnostic.some_iff, FirBlueprint.Targets.UnifiedFragment.Diagnostic.first_at, FirBlueprint.Targets.UnifiedFragment.Diagnostic.First.violates, FirBlueprint.Targets.UnifiedFragment.Diagnostic.none_iff_of_done") (autoDeps := false)
+The scan reports exactly the earliest violation within its fuel.
+A report at index $`n` persists at every fuel greater than $`n`.
+When the run finishes, absence of a report is equivalent to all
+reachable advancing steps satisfying their guards.
+:::
+:::proof "unified-first-exact" (uses := "unified-violation-exact")
+Induct on fuel, shifting the residual index by one on a clear
+advance. Determinism identifies all shorter prefixes. A terminal
+state has no further advance.
+:::
+
+:::theorem "unified-local-guard-cost" (parent := "execution") (uses := "unified-run-guards, unified-violation, unified-program, unified-program-meter, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Recovery.directCost, FirBlueprint.Targets.UnifiedFragment.Recovery.externalCost, FirBlueprint.Targets.UnifiedFragment.guard_iff_charge, FirBlueprint.Targets.UnifiedFragment.Diagnostic.step_iff") (autoDeps := false)
+On an admitted named run that returns, each advancing step has a
+charge exactly when its own guard holds. The other steps may fail
+their guards. This includes nullary entries and cache hits.
+:::
+:::proof "unified-local-guard-cost" (uses := "unified-origin-reachable, unified-returned-inputs, unified-violation-exact, unified-meter-exact, unified-guards-exact")
+Recover the lexical check for a reached let. A direct evaluation
+determines its cost. At a saturated external call the residual run
+must return, so handler success supplies the operands. In the other
+direction a local charge implies its guard.
+:::
+
+:::theorem "unified-prefix-guard" (parent := "execution") (uses := "unified-first-failure, unified-program, unified-program-meter, unified-invocation-safety, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.prefix_iff, FirBlueprint.Targets.UnifiedFragment.Diagnostic.prefix_reserve_iff, FirBlueprint.Targets.UnifiedFragment.Diagnostic.returning_iff, FirBlueprint.Targets.UnifiedFragment.Diagnostic.rejected_iff_first") (autoDeps := false)
+For any inspection bound on the same returning invocation,
+the meter accepts exactly when the scan finds no violation.
+Equivalently some reserve suffices for that prefix. No additional
+arity, binding or cache condition is required. At completing fuel
+the guards characterize a measured return.
+:::
+:::proof "unified-prefix-guard" (uses := "unified-first-exact, unified-local-guard-cost, source-meter-safety")
+Induct on the inspection bound independently of the return fuel.
+At an advance use the local equivalence and extend the path.
+At a terminal inspection both checks succeed.
+:::
+
+:::theorem "unified-last-accepted" (parent := "execution") (uses := "unified-first-failure, unified-program-meter, unified-invocation-safety, unified-program, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.last_accepted") (autoDeps := false)
+If the scan reports index $`n`, the meter at $`n` yields the state
+about to perform that operation and the least reserve for reaching it.
+This state witnesses the reported violation. The meter rejects at
+exactly the bounds greater than $`n`.
+:::
+:::proof "unified-last-accepted" (uses := "unified-prefix-guard, unified-first-exact, source-meter-safety")
+Read the accepted prefix immediately before failure. The interpreter
+is out of fuel at the indicated state. Apply the reserve equivalence
+there and persistence of the report at every longer prefix.
+:::
+
+:::theorem "unified-push-domain" (parent := "execution") (uses := "unified-run-guards, concrete-runtime-relation, unified-program") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.pushSuccess_iff, FirBlueprint.Targets.UnifiedFragment.Diagnostic.pushOwnershipFault, FirBlueprint.Targets.UnifiedFragment.Diagnostic.pushCapacityFault") (autoDeps := false)
+For a represented live Array and item with the push calling convention,
+the concrete provider succeeds exactly for an ordinary, uniquely owned
+Array with a spare slot. It reports `expectedObject` on an ownership
+failure and `objectFieldOutOfBounds` on a full ordinary unique Array.
+:::
+:::proof "unified-push-domain" (uses := "unified-array-extension")
+Read the represented header and length. The ownership test precedes
+the slot bound. In the remaining case use in-place push refinement.
+:::
+
+:::theorem "unified-unbox-domain" (parent := "execution") (uses := "source-runtime-model, unified-run-guards") (lean := "FirBlueprint.Targets.UnifiedFragment.unboxCompatible_iff, FirBlueprint.Targets.UnifiedFragment.unboxCounterexample, FirBlueprint.Targets.UnifiedFragment.unboxSupported_empty") (autoDeps := false)
+For a successful source unbox the guard is equivalent to the result
+having the selected scalar kind. The older Talos predicate
+`UnboxSupported` instead requires compatibility for every environment
+and heap. No declaration satisfies that requirement.
+:::
+:::proof "unified-unbox-domain"
+Invert the tagged and heap successes separately. For any proposed
+kind, bind the operand to a fresh live box of a different kind.
+Heap unbox returns the stored value. This refutes the universal
+premise even for code whose reached operands all have the right kind.
+:::
+
+:::definition "unified-failure-programs" (parent := "contracts") (uses := "unified-program, unified-violation") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.Scenario, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.entry, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.program, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.args, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.final, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.answer, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.resultKind, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.index, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.reason, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.fuelNeeded") (autoDeps := false)
+Box an input word. Read it at the wrong type, overflow its count by
+an increment, overflow by a retained fallback, or push it onto a
+shared Array with spare capacity.
+:::
+
+:::theorem "unified-failure-indices" (parent := "execution") (uses := "unified-failure-programs, unified-first-failure, unified-invocation-safety, source-fuel-runner, unified-capacity-boundary") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.admitted, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.returns, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.diagnostic, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.accepts_iff, FirBlueprint.Targets.UnifiedFragment.Diagnostic.capacityZero") (autoDeps := false)
+All four programs are admitted and return on every `UInt64` input.
+The unbox and increment fail at index two. The retained fallback
+and shared push fail at seven. Exactly the prefixes through these
+bounds admit a reserve. In the earlier zero-capacity program the
+first failure is the full push at index four.
+:::
+:::proof "unified-failure-indices" (uses := "unified-prefix-guard, unified-first-exact")
+Reduce each source run and the scan through its first report with
+the word left symbolic. Extend the result to arbitrary fuel.
+:::
+
+:::theorem "unified-failure-boundary" (parent := "execution") (uses := "unified-failure-programs, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.rcBound, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.entryKind, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.impossible, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.boundary") (autoDeps := false)
+For the wrong unbox and both overflows there are compiled exports
+with represented inputs and 1,024 bytes of reserve for which a
+refined target return is impossible. This covers every final runtime
+with the same source observation. The shared push takes a separate
+source copy path.
+:::
+:::proof "unified-failure-boundary" (uses := "unified-source-acceptance, unified-failure-indices")
+The unbox returns a 64-bit scalar at a 32-bit interface. Both
+overflows leave a live count of $`2^{32}`. Every live represented
+count fits the 32-bit header, and the observation fixes the heap.
+:::
+
 ## Discharging the guards by inspection
 
 :::definition "unified-static-scan" (parent := "contracts") (uses := "unified-program") (lean := "FirBlueprint.Targets.UnifiedFragment.Static.checkValue, FirBlueprint.Targets.UnifiedFragment.Static.checkBody, FirBlueprint.Targets.UnifiedFragment.Static.check") (autoDeps := false)
@@ -847,17 +998,15 @@ decrements and unreachable code. It rejects unbox and named calls
 to Array push or retained read. Compiler admission is a separate check.
 :::
 
-:::theorem "unified-static-guards" (parent := "execution") (uses := "unified-static-scan, unified-run-guards, unified-program-meter, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Static.guards, FirBlueprint.Targets.UnifiedFragment.Static.measured_iff") (autoDeps := false)
+:::theorem "unified-static-guards" (parent := "execution") (uses := "unified-static-scan, unified-run-guards, unified-program-meter, source-fuel-runner") (lean := "FirBlueprint.Targets.UnifiedFragment.Static.origin_checked, FirBlueprint.Targets.UnifiedFragment.Static.guards, FirBlueprint.Targets.UnifiedFragment.Static.measured_iff") (autoDeps := false)
 A passing program satisfies all four guards for every entry,
-argument array and initial runtime. For an admitted, saturated
-positive-arity invocation, any raw return is a measured return at
-the same fuel for some charge.
+argument array and initial runtime. For an admitted entry, any raw
+return is a measured return at the same fuel for some charge.
 :::
-:::proof "unified-static-guards" (uses := "unified-guards-exact")
-Maintain the check on the current code, the join environment and
-the code and joins saved by bind frames. Entering a declaration uses
-the program check. A returned value restores only checked continuations.
-No checked control can violate a guard.
+:::proof "unified-static-guards" (uses := "unified-origin-reachable, unified-prefix-guard")
+Induct on the origin of the current code to recover the scan of the
+block at hand. Its first instruction satisfies the guard. Apply the
+prefix characterization at the completing fuel.
 :::
 
 :::definition "unified-raw-export" (parent := "contracts") (uses := "unified-program, unified-measured-return, unified-invocation-safety, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Static.RawExport") (autoDeps := false)
