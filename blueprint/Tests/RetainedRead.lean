@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.UnifiedGetExecutable
+import FirBlueprint.Targets.UnifiedGetComparison
 
 /-! Run the generated Array reader at both sides of the capacity
 and reference-count boundaries. The fallback aliases the receiver. -/
@@ -32,3 +32,26 @@ run_cmd do
   for (capacity, extra) in [(2, 0), (3, full + 1), (536870781, 0), (UInt32.size, 0)] do
     unless (readMany? xs 1 capacity extra 0).isNone do
       throwError "invalid setup accepted at capacity {capacity}, extra {extra}"
+  -- One available retain, followed by three immediate results at a full header.
+  let mixed : List Small := [3, 1, 2, 0]
+  let some (.Success [.i32 1024, .i32 15, .i32 4294967295, .i32 1] done) :=
+      batch? xs mixed 8 (full - 1)
+    | throwError "expected the fallback and all three tagged elements"
+  unless done.host.runtime.trace.size == 4 && done.host.failure?.isNone do
+    throwError "wrong successful mixed trace"
+  for (indices, paid) in
+      ([(mixed ++ [3, 1, 2], 4), ([1, 2, 3, 3], 3), ([9, 8, 0, 7], 1)] :
+        List (List Small × Nat)) do
+    let some (.Trap last _) := batch? xs indices 8 (full - 1)
+      | throwError "the second fallback must trap"
+    unless last.host.failure? == some IncrementFirstOverflow.overflowFailure &&
+        last.host.runtime.trace.size == paid &&
+        last.host.runtime.heap.heapCursor == heapBase + residentArrayAllocationBytes 8 do
+      throwError "wrong state at the second fallback, expected {paid} paid calls"
+    let some (vs, after) := sourceReads? indices (source xs 8 (full - 1))
+      | throwError "the source interpreter should return through saturation"
+    let some cell := Fir.LeanIR.Impure.findCell? after.heap 0
+      | throwError "source receiver disappeared"
+    unless vs == indices.map (selectedValue xs) && after.trace == (indices.map (event xs)).toArray &&
+        cell.rc == full + misses xs indices && UInt32.size ≤ cell.rc do
+      throwError "wrong source count or trace after physical saturation"

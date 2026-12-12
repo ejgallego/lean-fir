@@ -107,18 +107,13 @@ def selectedValue (xs : Array Small) (index : Small) : Value :=
 def allowance (xs : Array Small) (index : Small) (extra : Nat) : Option Nat :=
   if index.val < xs.size then none else some (UInt32.size - 2 - extra)
 
-theorem ready (c : UnifiedCompilation) (xs : Array Small) (index : Small) {capacity extra : Nat}
-    (size : xs.size ≤ capacity) (room : heapBase + residentArrayAllocationBytes capacity ≤ wordModulus)
-    (count : 1 + extra < UInt32.size) :
-    ∃ st address w, prepare c xs capacity extra = some (st, address) ∧
-      Ready st w (request address address (encode index)) (selectedValue xs index)
-        (allowance xs index extra) ∧
-      w.promotedTags = [] ∧ w.locations.lookup? 0 = some address ∧ address.value = heapBase ∧
-      st.host.runtime.heap.heapCursor = heapBase + residentArrayAllocationBytes capacity ∧
-      st.host.runtime.trace.size = 0 := by
-  obtain ⟨st, addr, w, made, installed, related, receiver, tags, mapped, base, cursor, events⟩ :=
-    prepare_ok c xs size room count
-  refine ⟨st, addr, w, made, ⟨installed, _, related, ?_, ?_⟩, tags, mapped, base, cursor, events⟩
+theorem selection {xs : Array Small} {capacity extra : Nat}
+    {w : RefinementWitness} {addr : Word32} (index : Small)
+    (size : xs.size ≤ capacity) (count : 1 + extra < UInt32.size)
+    (receiver : ValueRel w .tobject (.word32 addr) (.object (.heap 0))) :
+    Selected (source xs capacity extra) w (request addr addr (encode index)) (selectedValue xs index) ∧
+      Credits (source xs capacity extra) (selectedValue xs index) (allowance xs index extra) := by
+  constructor
   · have arg : NatArgument (source xs capacity extra) (natValue index.val) index.val := by
       have small := Nat.lt_of_le_of_lt (Nat.le_of_lt_succ index.isLt)
         (by decide : maxImmediatePayload < UInt64.size)
@@ -138,6 +133,20 @@ theorem ready (c : UnifiedCompilation) (xs : Array Small) (index : Small) {capac
       rw [elements, Array.getElem?_map, Array.getElem?_eq_none (Nat.le_of_not_gt outside)]
       exact .ordinary {semanticArrayCell (elements xs) capacity with rc := 1 + extra}
         rfl rfl rfl (by change 1 + extra + (UInt32.size - 2 - extra) + 1 = UInt32.size; omega)
+
+theorem ready (c : UnifiedCompilation) (xs : Array Small) (index : Small) {capacity extra : Nat}
+    (size : xs.size ≤ capacity) (room : heapBase + residentArrayAllocationBytes capacity ≤ wordModulus)
+    (count : 1 + extra < UInt32.size) :
+    ∃ st address w, prepare c xs capacity extra = some (st, address) ∧
+      Ready st w (request address address (encode index)) (selectedValue xs index)
+        (allowance xs index extra) ∧
+      w.promotedTags = [] ∧ w.locations.lookup? 0 = some address ∧ address.value = heapBase ∧
+      st.host.runtime.heap.heapCursor = heapBase + residentArrayAllocationBytes capacity ∧
+      st.host.runtime.trace.size = 0 := by
+  obtain ⟨st, addr, w, made, installed, related, receiver, tags, mapped, base, cursor, events⟩ :=
+    prepare_ok c xs size room count
+  obtain ⟨read, credit⟩ := selection index size count receiver
+  exact ⟨st, addr, w, made, ⟨installed, _, related, read, credit⟩, tags, mapped, base, cursor, events⟩
 
 
 end FirBlueprint.Targets.UnifiedFragment.RetainedRead
