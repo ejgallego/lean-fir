@@ -57,7 +57,7 @@ theorem sum {xs} (small : Words xs) (room : heapBase + (bytes xs + sumBytes xs) 
   obtain ⟨st, word, w, encoded, state, repr⟩ :=
     encode sym target.wasmModule xs small.tagged (reserve := sumBytes xs) room
   have fixture := fixtureEncodedNatList xs small
-  obtain ⟨index, layout⟩ := sumLayout compiled
+  obtain ⟨index, layout, _⟩ := sumLayout compiled
   exact agreement capturedListSum_unifiedProgram Static.captures.2.2 compiled encoded index
     (depth layout state.related state.clear fixture repr) (preserve state fixture repr)
 
