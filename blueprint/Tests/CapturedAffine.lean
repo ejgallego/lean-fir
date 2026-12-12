@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.CapturedAffineWidth
+import FirBlueprint.Targets.CapturedAffineInvoke
 
 /-! Exercise the real readback, allocator, generated function and result decoder.
 Run with `lake env lean Tests/CapturedAffine.lean` from the built Blueprint.
@@ -29,5 +29,7 @@ run_cmd do
     let got := evaluateNat? program 1 a b
     unless got == some want do
       throwError "multi-limb affine export on {a}, {b} returned {got}, expected {want}"
+    let some .OutOfFuel := invoke? program 0 a b
+      | throwError "expected a real zero-gas invocation for {a}, {b}"
     unless (evaluateNat? program 0 a b).isNone do
       throwError "multi-limb affine export returned at depth zero"

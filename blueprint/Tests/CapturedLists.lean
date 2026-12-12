@@ -11,7 +11,7 @@ run_cmd do
   let cases : List (List Nat) :=
     [[], [0], [1, 2], [2147483647, 1], [2147483648, 0],
       [4294967295, 4294967295], [1, 2, 3, 4, 5], List.range 100,
-      [2^63 - 1, 1], [2^63, 2^64], [2^256 - 1, 2^255, 17, 2^129]]
+      [2^64 - 1, 2^64 - 1], [2^63 - 1, 1], [2^63, 2^64], [2^256 - 1, 2^255, 17, 2^129]]
   for (program, entry, reference) in
       [(``capturedRecursiveLength, ``sourceRecursiveLength, sourceRecursiveLength),
        (``capturedListSum, ``sourceListSum, sourceListSum)] do
