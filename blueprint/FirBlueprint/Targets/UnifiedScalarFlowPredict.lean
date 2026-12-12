@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.UnifiedScalarFlowExhaustion
+import FirBlueprint.Targets.UnifiedScalarFlowReuse
 
 /-! Predict the first failed allocation or increment without compiling.
 Both positions are zero-based. The current count is still intact
@@ -27,12 +27,12 @@ def firstCount (start : Nat) : List Nat → Option (Nat × Nat × Nat)
       (firstCount (start+n) ns).map fun (i, before, attempted) => (i+1, before, attempted)
     else some (0, start, start+n)
 
-def forecast (x : BoxedScalar) (seen : Nat) : List (List Nat) → Prediction
+def forecastFrom (base : Nat) (x : BoxedScalar) (seen : Nat) : List (List Nat) → Prediction
   | [] => .returned
   | ns :: more =>
-    if heapBase + (seen+1) * bytes x ≤ wordModulus then
+    if base + (seen+1) * bytes x ≤ wordModulus then
       match if x.kind = .uint64 then firstCount 1 ns else none with
-      | none => forecast x (seen+1) more
+      | none => forecastFrom base x (seen+1) more
       | some (i, before, attempted) => .overflow seen i before attempted
     else .space seen
 
@@ -63,33 +63,33 @@ theorem firstCount_spec (start : Nat) (room : start < UInt32.size) (ns : List Na
     · rw [ite_eq_right safe]
       exact ⟨[], h, t, rfl, rfl, rfl, room, rfl, Nat.le_of_not_gt safe⟩
 
-inductive Explains : BoxedScalar → List (List Nat) → Prediction → Prop where
-  | returned {x : BoxedScalar} {rounds : List (List Nat)} (room : heapBase + rounds.length * bytes x ≤ wordModulus)
-      (safe : x.kind ≠ .uint64 ∨ Fits rounds) : Explains x rounds .returned
+inductive Explains (base : Nat) : BoxedScalar → List (List Nat) → Prediction → Prop where
+  | returned {x : BoxedScalar} {rounds : List (List Nat)} (room : base + rounds.length * bytes x ≤ wordModulus)
+      (safe : x.kind ≠ .uint64 ∨ Fits rounds) : Explains base x rounds .returned
   | space {x : BoxedScalar} (safe : x.kind ≠ .uint64 ∨ Fits leading)
-      (large : bytes x = 40) (room : heapBase + leading.length * 40 ≤ wordModulus)
-      (short : wordModulus < heapBase + leading.length * 40 + 40) :
-      Explains x (leading ++ ns :: later) (.space leading.length)
+      (large : bytes x = 40) (room : base + leading.length * 40 ≤ wordModulus)
+      (short : wordModulus < base + leading.length * 40 + 40) :
+      Explains base x (leading ++ ns :: later) (.space leading.length)
   | overflow {a : UInt64} {paid : List Nat} (done : Fits leading) (room : 1 + paid.sum < UInt32.size)
       (bad : UInt32.size ≤ 1 + paid.sum + n)
-      (space : heapBase + (leading.length+1)*40 ≤ wordModulus) :
-      Explains (.uint64 a) (leading ++ (paid ++ n :: rest) :: later)
+      (space : base + (leading.length+1)*40 ≤ wordModulus) :
+      Explains base (.uint64 a) (leading ++ (paid ++ n :: rest) :: later)
         (.overflow leading.length paid.length (1 + paid.sum) (1 + paid.sum + n))
 
-private theorem forecast_aux (x : BoxedScalar) (leading rounds : List (List Nat))
+private theorem forecast_aux (base : Nat) (x : BoxedScalar) (leading rounds : List (List Nat))
     (safe : x.kind ≠ .uint64 ∨ Fits leading)
-    (room : heapBase + leading.length * bytes x ≤ wordModulus) :
-    Explains x (leading ++ rounds) (forecast x leading.length rounds) := by
+    (room : base + leading.length * bytes x ≤ wordModulus) :
+    Explains base x (leading ++ rounds) (forecastFrom base x leading.length rounds) := by
   induction rounds generalizing leading with
   | nil =>
-    rw [List.append_nil, forecast]
+    rw [List.append_nil, forecastFrom]
     exact .returned room safe
   | cons ns later ih =>
-    rw [forecast]
-    by_cases next : heapBase + (leading.length+1) * bytes x ≤ wordModulus
+    rw [forecastFrom]
+    by_cases next : base + (leading.length+1) * bytes x ≤ wordModulus
     · rw [ite_eq_left next]
       have go (pay : x.kind ≠ .uint64 ∨ 1 + ns.sum < UInt32.size) :
-          Explains x (leading ++ ns :: later) (forecast x (leading.length+1) later) := by
+          Explains base x (leading ++ ns :: later) (forecastFrom base x (leading.length+1) later) := by
         have good : x.kind ≠ .uint64 ∨ Fits (leading ++ [ns]) := by
           by_cases tag : x.kind ≠ .uint64
           · exact .inl tag
@@ -121,14 +121,25 @@ private theorem forecast_aux (x : BoxedScalar) (leading rounds : List (List Nat)
       have cost : bytes x = 40 := by
         rw [UnboxFrame.Entry.bytes_eq] at next ⊢
         split at next
-        · simp [heapBase, wordModulus] at next
+        · simp at next
+          rw [UnboxFrame.Entry.bytes_eq, ite_eq_left (by assumption)] at room
+          simp at room
+          omega
         · rename_i h; rw [ite_eq_right h]
       rw [cost] at next room
       exact .space safe cost room (by omega)
 
+
+theorem forecastFrom_spec {base : Nat} (valid : base ≤ wordModulus)
+    (x : BoxedScalar) (rounds : List (List Nat)) :
+    Explains base x rounds (forecastFrom base x 0 rounds) :=
+  forecast_aux base x [] rounds (.inr (by simp [Fits])) (by simpa)
+
+abbrev forecast := forecastFrom heapBase
+
 theorem forecast_spec (x : BoxedScalar) (rounds : List (List Nat)) :
-    Explains x rounds (forecast x 0 rounds) :=
-  forecast_aux x [] rounds (.inr (by simp [Fits])) (by simp [heapBase, wordModulus])
+    Explains heapBase x rounds (forecast x 0 rounds) :=
+  forecastFrom_spec (by decide) x rounds
 
 def Matches (x : BoxedScalar) (rounds : List (List Nat)) (gas : Nat) : Prediction → Prop
   | .returned =>

@@ -1,6 +1,6 @@
 import FirBlueprint.Targets.UnifiedScalarFlowCursor
 
-/-! Prefixes ending at the first exhausted allocation. Keep the
+/-! Prefixes ending at return or the first exhausted allocation. Keep the
 physical cursor and the related source runtime at the failing call. -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
@@ -24,21 +24,23 @@ inductive Price (env : Env) : LCNF.LetDecl .impure → Nat → Prop where
   | read (allowed : Allowed k) (arg : lookup env (boxId n) = some obj) :
       Price env (unpack k n) 0
 
-inductive Depletion (p : ImpureProgram) :
-    RuntimeState → Env → LCNF.Code .impure → Nat → RuntimeState → Prop where
+inductive RoundPath (p : ImpureProgram) :
+    RuntimeState → Env → LCNF.Code .impure → Nat → RuntimeState → Option Value → Prop where
+  | ret {id : FVarId} (arg : lookup env id = some v) :
+      RoundPath p rt env (.return id) 0 rt (some v)
   | stop {x : BoxedScalar} (allowed : Allowed x.kind)
       (arg : lookup env (scalarId (n+1)) = some x.semanticValue)
       (large : bytes x = 40) :
-      Depletion p rt env (.let (pack x.kind n) tail) 0 rt
+      RoundPath p rt env (.let (pack x.kind n) tail) 0 rt none
   | letBind (head : UnifiedLetExecution p rt env decl mid v used) (price : Price env decl used)
-      (rest : Depletion p mid (bind env decl.fvarId v) tail cost prior) :
-      Depletion p rt env (.let decl tail) (used + cost) prior
+      (rest : RoundPath p mid (bind env decl.fvarId v) tail cost prior result?) :
+      RoundPath p rt env (.let decl tail) (used + cost) prior result?
   | inc {id : FVarId} (arg : lookup env id = some v)
       (raised : incValue rt v n true = .ok next)
       (room : ∀ l c, v = .object (.heap l) → findCell? rt.heap l = some c →
         c.rc + n < UInt32.size)
-      (rest : Depletion p next env tail cost prior) :
-      Depletion p rt env (.inc id n true false tail) cost prior
+      (rest : RoundPath p next env tail cost prior result?) :
+      RoundPath p rt env (.inc id n true false tail) cost prior result?
 
 def spacePost (prior : RuntimeState) (cursor : Nat) (last : Wasm.Store Host)
     (msg : String) : Prop :=
@@ -80,23 +82,39 @@ private theorem inc_cursor {rt v amount next w word after} {st : Wasm.Store Host
   cases eq
   exact move
 
-private theorem Depletion.wp {p entry rootCtx rootCode sym rootFn target hosts exportName
-    rt env body bytes prior cursor}
+def resultPost (prior : RuntimeState) (cursor : Nat) (result? : Option Value) :
+    Wasm.Assertion Host :=
+  match result? with
+  | none => ConcreteFunctionFaultPost (spacePost prior cursor)
+  | some v => fun
+    | .Return last [word] => last.host.runtime.heap.heapCursor = cursor ∧
+        ∃ w k, ExecutionState unifiedProvider prior last w 0 ∧ PhysicalValueRel w k word v
+    | _ => False
+
+theorem RoundPath.wp {p entry rootCtx rootCode sym rootFn target hosts exportName
+    rt env body bytes prior cursor result?}
     (src : UnifiedProgram p entry)
     (root : ConcreteSupportedExport p rootCtx rootCode sym rootFn target hosts exportName)
-    (short : wordModulus < cursor + 40)
-    (fault : Depletion p rt env body bytes prior) :
+    (short : result? = none → wordModulus < cursor + 40)
+    (fault : RoundPath p rt env body bytes prior result?) :
     ∀ {ctx scope result fn labels code st ls w}, ctx.program = p →
       PreparedBody p ctx scope [] result body → LocalLayoutAligned ctx fn →
       CodeAdapted ctx sym fn labels body code →
       ExecutionState unifiedProvider rt st w bytes → LocalFrame fn w env ls →
       st.host.runtime.heap.heapCursor + bytes = cursor →
       ∀ suffix, Wasm.wp target.wasmModule (code ++ suffix)
-        (ConcreteFunctionFaultPost (spacePost prior cursor)) st ls hosts.env := by
+        (resultPost prior cursor result?) st ls hosts.env := by
   have valid := resolveHosts_satisfy_of_adapt root.adapted root.hostsResolved
   induction fault with
+  | ret arg =>
+    intro ctx scope result fn labels code st ls w prog ready layout ad state frame boundary suffix
+    obtain ⟨_, _, _, index, atSlot, rfl⟩ := CodeAdapted.return_eq layout ad
+    obtain ⟨word, read, repr⟩ := frame.read arg index atSlot
+    simp only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons, read, Wasm.wp_ret_cons, frame.empty]
+    exact ⟨boundary, w, _, state, repr⟩
   | @stop n env rt tail x allowed arg large =>
     intro ctx scope result fn labels code st ls w prog ready layout ad state frame boundary suffix
+    specialize short rfl
     obtain ⟨_, _, _, _, _, rc, _, ra, _, _, rfl⟩ := CodeAdapted.let_eq ad
     obtain ⟨k, call⟩ := pack_import allowed root.runtimeCallsAligned layout frame arg rc ra
     have failed := AddressSpace.Writer.exhausted (x := x)
@@ -124,7 +142,7 @@ private theorem Depletion.wp {p entry rootCtx rootCode sym rootFn target hosts e
     obtain ⟨imp, imported, hi, contract, params, count⟩ := root.runtimeCallsAligned called
     exact wp_effect_localGets (indices := [i]) (physicalArgs := [physicalOfLane (.word32 word)])
       (tail := ls.values) (.cons loaded .nil) imported valid hi contract params count invoked
-      (ih prog prepared layout compiled post frame (by rw [same, boundary]) suffix)
+      (ih short prog prepared layout compiled post frame (by rw [same, boundary]) suffix)
   | letBind step price rest ih =>
     intro ctx scope result fn labels code st ls w prog ready layout ad state frame boundary suffix
     obtain ⟨_, _, ann, admitted, selected, slot, prepared⟩ := ready.letParts
@@ -136,7 +154,7 @@ private theorem Depletion.wp {p entry rootCtx rootCode sym rootFn target hosts e
         valid step ann admitted selected rc ra state frame
     obtain ⟨ls', stored, frame'⟩ := frame.write grows index typed repr
     have move := price.cursor layout root.runtimeCallsAligned valid rc ra state.related frame ran
-    have more := ih prog prepared layout ⟨_, tc, ta⟩ post frame' (by
+    have more := ih short prog prepared layout ⟨_, tc, ta⟩ post frame' (by
       rw [move, Nat.add_assoc, boundary]) suffix
     rw [List.append_assoc, List.cons_append]
     apply ran
@@ -144,7 +162,7 @@ private theorem Depletion.wp {p entry rootCtx rootCode sym rootFn target hosts e
     rwa [← frame'.empty]
 
 /-- The selected export fails at the first unaffordable allocation. -/
-theorem Depletion.compiled {p entry sym target hosts decl body env rt bytes prior cursor
+theorem RoundPath.traps {p entry sym target hosts decl body env rt bytes prior cursor
     w st inputs physical kinds}
     (src : UnifiedProgram p entry)
     (lowered : lowerSupported p = .ok sym) (adapted : FirTalos.adapt sym = .ok target)
@@ -156,7 +174,7 @@ theorem Depletion.compiled {p entry sym target hosts decl body env rt bytes prio
     (state : ExecutionState unifiedProvider rt st w bytes)
     (boundary : st.host.runtime.heap.heapCursor + bytes = cursor)
     (short : wordModulus < cursor + 40)
-    (fault : Depletion p rt env body bytes prior) :
+    (fault : RoundPath p rt env body bytes prior none) :
     ConcreteExportTrapsWith hosts.env target.wasmModule entry.toString st physical.reverse
       (spacePost prior cursor) := by
   have name : decl.name = entry := beq_iff_eq.mp (Array.find?_some
@@ -171,7 +189,7 @@ theorem Depletion.compiled {p entry sym target hosts decl body env rt bytes prio
     (caller := caller) rfl rfl src.namesUnique lowered adapted found source abi
   obtain ⟨scope, ready⟩ := PreparedBody.entry src (row.toSupportedFunction root)
   obtain ⟨frame, size⟩ := generatedEntryFrame row params bound args
-  have trapped := fault.wp src root short row.contextProgram ready row.localsAligned row.bodyAdapted
+  have trapped := fault.wp src root (fun _ => short) row.contextProgram ready row.localsAligned row.bodyAdapted
     state frame boundary (functionTerminal sym fn)
   rw [← row.targetBodyEq] at trapped
   refine ⟨_, row.canonicalExport src.namesUnique lowered adapted, ?_⟩

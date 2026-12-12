@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.UnifiedScalarFlowPredict
+import FirBlueprint.Targets.UnifiedScalarFlowBatch
 
 /-! Compare the source interpreter and the actual generated scalar exports
 at both sides of the physical immediate limit and on the saturated box. -/
@@ -118,3 +118,24 @@ run_cmd do
   for (x, rounds, expected) in cases do
     unless Family.forecast x paid rounds == expected do
       throwError "wrong allocation or reference-count priority on {repr x}, {rounds}"
+
+-- Vary the payload between invocations of a single compiled export.
+run_cmd do
+  let full := UInt32.size - 2
+  let rows : List (BoxedScalarKind × List BoxedScalar × Nat) :=
+    [(.uint8, [.uint8 0, .uint8 255], 0),
+     (.uint32, [.uint32 2147483648, .uint32 1, .uint32 4294967295, .uint32 2147483647], 2),
+     (.uint64, [.uint64 0, .uint64 (2^64-1), .uint64 7], 3),
+     (.uint64, [], 0)]
+  for (k, xs, count) in rows do
+    for rounds in ([[], [[full], [], [full]], [[2, 0, 7], [4]], [[full, 1]]] :
+        List (List (List Nat))) do
+      let run := Family.batchRun? k rounds xs
+      if k == .uint64 && !xs.isEmpty && rounds == [[full, 1]] then
+        unless run.isNone do throwError "expected the batch to stop at the crossing"
+      else
+        let some (out, last) := run | throwError "missing batch result for {repr xs}"
+        unless out == xs.map (fun x => [physicalOfLane x.lane]) &&
+            last.host.runtime.heap.heapCursor == heapBase + rounds.length * count * 40 &&
+            last.host.failure?.isNone do
+          throwError "wrong cumulative cursor or returned payloads for {repr xs}"
