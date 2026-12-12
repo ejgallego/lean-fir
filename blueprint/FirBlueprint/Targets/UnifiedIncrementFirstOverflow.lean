@@ -66,8 +66,8 @@ theorem concreteHostFirstOverflow (heap : MemoryState) (object : Word32)
   simp only
   rw [read]
   simp only [Bind.bind, Except.bind, liftMemory]
-  rw [if_neg (by simp [ordinary])]
-  rw [if_neg (by simp [nonpersistent])]
+  rw [ite_eq_right (by simp [ordinary])]
+  rw [ite_eq_right (by simp [nonpersistent])]
   rw [prior, Nat.sub_add_cancel (by decide : 1 ≤ UInt32.size)]
   simp [uint32Field, overflowError]
 
