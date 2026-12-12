@@ -1803,7 +1803,7 @@ zero bytes through 1073741823 and 40 above it.
 :::
 
 
-:::theorem "nat-partial-double" (parent := "execution") (uses := "nat-partial-env, nat-body-prediction, nat-rooted-invocation") (lean := "FirBlueprint.Targets.NatFragment.Double.predict, FirBlueprint.Targets.NatFragment.Double.invocation") (autoDeps := false)
+:::theorem "nat-partial-double" (parent := "execution") (uses := "nat-partial-env, nat-body-prediction, nat-rooted-invocation") (lean := "FirBlueprint.Targets.NatFragment.Double.predict, FirBlueprint.Targets.NatFragment.Double.partialInvocation") (autoDeps := false)
 One compiled doubling export works for every immediate input
 and every second Wasm value. The second source binding is absent.
 The body returns from fuel five with the stated charge. Every

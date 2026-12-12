@@ -48,7 +48,7 @@ theorem predict (p : EntryProfile prog `twice) {n : Nat} (fits : n ≤ maxImmedi
   simp [Formula.bytes, Form.atPair, Nat.two_mul, price_eq, width, price, maxImmediatePayload]
   split_ifs <;> omega
 
-theorem invocation :
+theorem partialInvocation :
     ∃ p : EntryProfile prog `twice, ∃ sym target hosts ctx fn,
       lowerSupported prog = .ok sym ∧ validateModule sym = .ok () ∧
       FirTalos.adapt sym = .ok target ∧ resolveHosts sym = .ok hosts ∧
