@@ -289,6 +289,8 @@ this distinction. Input-only bounds are proved for the
 {bpref "unified-mixed-trace"}[word round trip] and a
 {bpref "unified-capacity-boundary"}[variable-capacity push]. At capacity zero the
 {bpref "zero-push-run"}[compiled push traps] on the first write.
+An {bpref "array-capacity-trap"}[oversized immediate capacity] traps
+earlier, at allocation, with no external event.
 An {bpref "array-read-fresh"}[Array read] can instead retain the receiver as
 its fallback. Each such read consumes one reference count increment, even
 though the allocation cursor stays fixed. With

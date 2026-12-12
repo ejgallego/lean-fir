@@ -22,7 +22,7 @@ on `swarm/sum`, and the chapter associations in the integration worktree.
 | entry | `UnifiedNaturalEntry.lean`, `CapturedList{Encoding,Reads,Addition}.lean`, `CapturedAffineMachine*.lean`, `CapturedAffineSuccess*.lean`, `CapturedAffineIterate*.lean` | Iteration budget equivalence through `f53932abf` on `swarm/entry-success`. |
 | operands | `UnifiedKnownBox*.lean`, `UnifiedArrayMany*.lean` | Capacity-bounded push chains through `f353fcdc3`. Generalize two-push compiler admission. |
 | resources | `UnifiedIncrement*.lean` | Arbitrary prefix in the Wasm import harness through `f183221b7`. Connect the production layout. |
-| challenge | `UnifiedCapacityRejection*.lean` | Compiled zero-capacity trap through `c1b19fb06`. Check allocation failure before the push. |
+| challenge | `UnifiedCapacityRejection*.lean` | Compiled zero and oversized immediate capacity traps through `2a435c2df`. Classify the full range. |
 
 ## Proof boundaries
 

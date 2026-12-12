@@ -626,6 +626,19 @@ two-slot Array. The meter rejects the push on the fifth advance. Any
 derivation would replay at 12 fuel and contradict that rejection. At positive capacities replay gives the exact charge.
 :::
 
+:::theorem "unified-capacity-meter" (parent := "execution") (uses := "unified-capacity-export, unified-program-meter, unified-capacity-guard") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.oversized, FirBlueprint.Targets.UnifiedFragment.Capacity.capacityFit_iff, FirBlueprint.Targets.UnifiedFragment.Capacity.measured_iff, FirBlueprint.Targets.UnifiedFragment.Capacity.largest") (autoDeps := false)
+For every UInt64 capacity $`c` the meter returns successfully exactly
+when $`1 ≤ c < 2^{32}` and the fuel is at least 12. The charge is
+$`32 + 8c` bytes. The largest accepted capacity costs 34,359,738,392
+bytes, well beyond the Wasm32 address space. Larger requests fault
+at the third inspection, even though a symbolic derivation still exists.
+:::
+:::proof "unified-capacity-meter" (uses := "unified-capacity-boundary, unified-meter-at-fuel, unified-capacity-necessity, unified-entry-replay")
+Compare replay with the fault at oversized capacity. For a legal,
+positive capacity, eleven inspections reach a yielded value and the
+twelfth observes it. Meter the same path to obtain the exact charge.
+:::
+
 ### Filling an Array in place
 
 :::definition "array-push-many" (parent := "contracts") (uses := "unified-capacity-export") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayMany.entry, FirBlueprint.Targets.UnifiedFragment.ArrayMany.body, FirBlueprint.Targets.UnifiedFragment.ArrayMany.decl, FirBlueprint.Targets.UnifiedFragment.ArrayMany.program, FirBlueprint.Targets.UnifiedFragment.ArrayMany.programTwo, FirBlueprint.Targets.UnifiedFragment.ArrayMany.args") (autoDeps := false)
@@ -652,19 +665,6 @@ from 2 through 536,870,780. One more slot exceeds the fresh address budget.
 :::proof "array-push-two-export" (uses := "array-push-many-budget, unified-named-execution")
 Check the two-push code and supply its budget to the named export
 theorem. The allocation formula establishes both adjacent capacities.
-:::
-
-:::theorem "unified-capacity-meter" (parent := "execution") (uses := "unified-capacity-export, unified-program-meter, unified-capacity-guard") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.oversized, FirBlueprint.Targets.UnifiedFragment.Capacity.capacityFit_iff, FirBlueprint.Targets.UnifiedFragment.Capacity.measured_iff, FirBlueprint.Targets.UnifiedFragment.Capacity.largest") (autoDeps := false)
-For every UInt64 capacity $`c` the meter returns successfully exactly
-when $`1 ≤ c < 2^{32}` and the fuel is at least 12. The charge is
-$`32 + 8c` bytes. The largest accepted capacity costs 34,359,738,392
-bytes, well beyond the Wasm32 address space. Larger requests fault
-at the third inspection, even though a symbolic derivation still exists.
-:::
-:::proof "unified-capacity-meter" (uses := "unified-capacity-boundary, unified-meter-at-fuel, unified-capacity-necessity, unified-entry-replay")
-Compare replay with the fault at oversized capacity. For a legal,
-positive capacity, eleven inspections reach a yielded value and the
-twelfth observes it. Meter the same path to obtain the exact charge.
 :::
 
 ## Counting recursive factorial calls
@@ -1147,6 +1147,23 @@ allocation advances the cursor.
 :::proof "zero-push-run" (uses := "zero-push-rejection")
 Execute the resolved imports in order. Pass the empty allocation's
 result to the next call and propagate the host trap through the body.
+:::
+
+:::definition "array-capacity-fault" (parent := "contracts") (uses := "unified-capacity-export") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.firstTooLargeCapacity, FirBlueprint.Targets.UnifiedFragment.Capacity.allocationHostFailure, FirBlueprint.Targets.UnifiedFragment.Capacity.allocationFailureMessage") (autoDeps := false)
+The first excessive capacity is 536,870,781. The allocation failure records
+the requested end address in both the structured error and the message.
+:::
+
+:::theorem "array-capacity-trap" (parent := "execution") (uses := "array-capacity-fault") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.firstTooLargeCapacity_fitsImmediate, FirBlueprint.Targets.UnifiedFragment.Capacity.firstTooLargeCapacityFacts, FirBlueprint.Targets.UnifiedFragment.Capacity.everyAddressSpaceExhaustingImmediateCompiledExportTraps, FirBlueprint.Targets.UnifiedFragment.Capacity.firstTooLargeCapacityCompiledExportTraps") (autoDeps := false)
+For every immediate capacity from 536,870,781 through 2,147,483,647 the
+compiled one-push export traps at the empty allocation. The cursor and
+trace remain initial. At the first such capacity the requested end is
+eight bytes beyond the address space.
+:::
+:::proof "array-capacity-trap" (uses := "unified-checked-acceptance, unified-capacity-boundary")
+Compute the end address from the initial cursor, header and slot count.
+Run the resolved allocation import and propagate the failure through the
+compiled body before the push can execute.
 :::
 
 :::definition "diagnostic-wasm-results" (parent := "contracts") (uses := "unified-failure-programs, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.start, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.input, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.charged, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.fault, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.Expected") (autoDeps := false)
