@@ -68,20 +68,31 @@ def Result.post (result : Result) (kind : AbiKind) (initial last : Wasm.Store Ho
   RefinedReturnPost result.runtime result.value kind [] last values ∧
   last.host.runtime.heap.heapCursor = initial.host.runtime.heap.heapCursor + result.bytes
 
-theorem Body.preserves (body : Body program code)
+theorem Body.paid (body : Body program code)
     (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)
-    (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
     (root : spec.sourceResultKind = .tobject) (h : Agrees impl)
     (entry : LCNFEntryCondition spec impl facts reserve rt env st w params)
-    (calculated : predict? program rt env code = some result) (fits : st.host.runtime.heap.heapCursor + result.bytes ≤ wordModulus) :
-    ConcreteExportTerminatesWith hosts.env target.wasmModule label st params
-      (result.post spec.sourceResultKind st) := by
+    (calculated : predict? program rt env code = some result) :
+    Rooted.PaidBody ctx impl spec.sourceResultKind rt env code result.runtime result.value
+      (NatFragment.advances code) result.bytes := by
   have valid := spec.toConcreteSupportedFunction.rootAlignedValidationState root
   have typed : Typed ctx env := fun _ _ found =>
     entry.2.cacheFrame.stateRelated.stateRelated.semanticBindingAtAbi_of_getLocal spec.localsAligned found
   rw [← spec.contextProgram] at valid body calculated
   have path := (body.sound valid h calculated).2 typed
   rw [← root] at path
+  exact path
+
+theorem Body.preserves (body : Body program code)
+    (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)
+    (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
+    (root : spec.sourceResultKind = .tobject) (h : Agrees impl)
+    (entry : LCNFEntryCondition spec impl facts reserve rt env st w params)
+    (calculated : predict? program rt env code = some result)
+    (fits : st.host.runtime.heap.heapCursor + result.bytes ≤ wordModulus) :
+    ConcreteExportTerminatesWith hosts.env target.wasmModule label st params
+      (result.post spec.sourceResultKind st) := by
+  have path := body.paid spec root h entry calculated
   have enough := (reprice spec entry).mpr fits
   obtain ⟨idx,found,n,run⟩ := (path.exportsWithCursor spec caches enough le_rfl).2
   refine ⟨idx,found,n,?_⟩

@@ -1,6 +1,7 @@
 import FirBlueprint.Targets.MixedArithmeticPredict
+import FirBlueprint.Targets.NumericBodyDepth
 
-/-! A decidable single-depth test for generated sequences of reads, imports and local writes. -/
+/-! Apply the single-depth theorem to the selected physical function. -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos.Concrete FirTalos.Correctness
@@ -14,58 +15,6 @@ namespace FirBlueprint.Targets.MixedArithmetic
 variable {ctx : Fir.Wasm.Context} {a b : Nat}
   {fn : Fir.Wasm.Function} {target : FirTalos.AdaptedModule}
   {hosts : ResolvedHosts}
-
-open private Flat Flat.cons Flat.imported NoTail NoTail.get NoTail.callSet
-  from FirBlueprint.Targets.NatFragmentFuel
-open FirBlueprint.Targets.NatFragment
-
-def singleDepth (m : Wasm.Module) : Wasm.Program → Bool
-  | [.ret] => true
-  | .localGet _ :: tail => singleDepth m tail
-  | .call idx :: .localSet _ :: tail => (m.imports[idx]?).isSome && singleDepth m tail
-  | _ => false
-
-private theorem depth {m : Wasm.Module} {p : Wasm.Program} (h : singleDepth m p = true) :
-    Flat m p ∧ NoTail m p := by
-  induction p using singleDepth.induct with
-  | case1 =>
-    constructor
-    · apply Flat.cons (by intros; simp only [Wasm.execOne.eq_def])
-      intro st ls env fuel
-      simp [Wasm.exec]
-    · unfold NoTail
-      intros
-      simp [Wasm.exec, Wasm.execOne.eq_def]
-  | case2 _ _ ih =>
-    rw [singleDepth] at h
-    exact ⟨Flat.cons (by intros; simp only [Wasm.execOne.eq_def]) (ih h).1,NoTail.get (ih h).2⟩
-  | case3 idx _ _ ih =>
-    rw [singleDepth, Bool.and_eq_true, Option.isSome_iff_exists] at h
-    obtain ⟨⟨imp,found⟩,next⟩ := h
-    exact ⟨Flat.imported found (Flat.cons (by intros; simp only [Wasm.execOne.eq_def]) (ih next).1),
-      NoTail.callSet (ih next).2⟩
-  | case4 => simp_all [singleDepth]
-
-theorem singleDepth_run {m : Wasm.Module} {idx : Nat} {f : Wasm.Function}
-    (absent : m.imports[idx]? = none) (defined : m.funcs[idx - m.imports.length]? = some f)
-    (test : singleDepth m f.body = true) (st : Wasm.Store Host) (args : List Wasm.Value)
-    (env : Wasm.HostEnv Host) (fuel : Nat) :
-    Wasm.run (fuel+1) m idx st args env = Wasm.run 1 m idx st args env ∧
-    Wasm.run 0 m idx st args env = .OutOfFuel := by
-  obtain ⟨flat,tail⟩ := depth test
-  unfold Flat at flat
-  constructor
-  · rw [Wasm.run_eq absent,Wasm.run_eq absent,defined]
-    simp only [flat]
-    cases run : Wasm.exec 1 m st
-      (f.toLocals (List.take f.numParams args).reverse) f.body env <;> try rfl
-    · rename_i depth _ _
-      cases depth <;> rfl
-    · exact (tail _ _ _ _ _ _ run).elim
-  · rw [Wasm.run_eq absent,defined]
-    cases h : f.body with
-    | nil => simp [h,singleDepth] at test
-    | cons i rest => simp [h,Wasm.exec,Wasm.execOne.eq_def]
 
 theorem atOne (st : Wasm.Store Host) (args : List Wasm.Value) (env : Wasm.HostEnv Host)
     (fuel : Nat) :
