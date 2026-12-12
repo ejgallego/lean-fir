@@ -51,6 +51,8 @@ successful unbox, including the unrelated environment above.
 In `blueprint/FirBlueprint/Targets/UnboxBoundary.lean`,
 `unboxCounterexample` supplies the witnesses for any identifier and kind.
 `unboxSupported_empty` derives a contradiction from any instance.
+`UnboxFrame.excludedStep` in `UnboxAdmission.lean` excludes every
+constructor of `ConcreteStructuredCodeStepAdmission` for an unbox.
 
 ## Semantic impact
 
@@ -68,7 +70,10 @@ at the step where the runtime and environment are known.
 
 ## Workaround
 
-none
+The Blueprint target `UnboxFrame.runtimeLaw` uses the existing
+`DirectLetRuntimeRefinesWithCost` interface with a typed source frame.
+`UnboxFrame.Entry.roundTrip` exercises all seven kinds on represented
+inputs. The central structured rule still needs a repair.
 
 ## Upstream tracking
 
