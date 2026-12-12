@@ -10,6 +10,7 @@ open Fir.LeanIR (ImpureProgram)
 open FirTalos.Concrete FirTalos.Correctness
 open FirBlueprint.Contracts.UnifiedFragment
 open FirBlueprint.Targets.UnifiedFragment.KnownBox
+open private sameType_eq from FirBlueprint.Targets.UnifiedKnownBox
 open private validationExternals from Fir.Validation.LCNF
 
 namespace FirBlueprint.Targets.UnifiedFragment.KnownBoxParam
@@ -110,14 +111,14 @@ inductive Stage (spec : KnownParameterRoundTrip) (x : UInt64) :
   | unboxed (runtime : RuntimeState) : Stage spec x (unboxedState spec x runtime)
   | yielded (runtime : RuntimeState) : Stage spec x (yieldedState spec x runtime)
 
-private theorem box_eq (runtime : RuntimeState) (x : UInt64) :
+theorem box_eq (runtime : RuntimeState) (x : UInt64) :
     Fir.LeanIR.Impure.box runtime LCNF.ImpureType.uint64 (representedScalar x) =
       .ok (boxed runtime x) := by
   simpa [boxed, representedScalar, BoxedScalar.semanticValue, BoxedScalar.kind,
     BoxedScalarKind.semanticType] using
     (semanticBox_split runtime (.uint64 x))
 
-private theorem unbox_boxed (runtime : RuntimeState) (x : UInt64) :
+theorem unbox_boxed (runtime : RuntimeState) (x : UInt64) :
     Fir.LeanIR.Impure.unbox (boxed runtime x).1 LCNF.ImpureType.uint64
       (boxed runtime x).2 = .ok (representedScalar x) := by
   simp [boxed, representedScalar, BoxedScalar.semanticValue, BoxedScalar.kind,
@@ -242,18 +243,6 @@ theorem guards (spec : KnownParameterRoundTrip) (x : UInt64)
       (initialState (checkedProgram spec) entry #[representedScalar x] runtime) := by
   intro count current next path step
   exact stage_guard spec x (stage_of_steps spec x path (.initial runtime)) step
-
-private theorem sameType_eq {actual expected : Expr}
-    (accepted : sameType actual expected = true) : actual = expected := by
-  cases actual with
-  | const actualName actualLevels =>
-    cases expected with
-    | const expectedName expectedLevels =>
-      simp [sameType, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at accepted
-      rcases accepted with ⟨⟨nameEq, rfl⟩, rfl⟩
-      rw [nameEq]
-    | _ => simp [sameType] at accepted
-  | _ => cases expected <;> simp [sameType] at accepted
 
 private theorem checkParameterBody_sound (parameter : LCNF.Param .impure)
     {code : LCNF.Code .impure} (accepted : checkParameterBody parameter code = true) :
