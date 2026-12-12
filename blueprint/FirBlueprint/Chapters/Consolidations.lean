@@ -12,6 +12,7 @@ import FirBlueprint.Targets.CapturedForwardHead
 import FirBlueprint.Targets.UnifiedCapacity
 import FirBlueprint.Targets.UnifiedProductTrace
 import FirBlueprint.Targets.GuardWasmRuns
+import FirBlueprint.Targets.BoxRoundTrip
 import FirBlueprint.Targets.UnboxCriterion
 import FirBlueprint.Targets.UnboxAdmission
 import FirBlueprint.Targets.UnifiedPushDomain
@@ -1222,6 +1223,121 @@ large fuel. In the forward construction apply the typed simulation
 to the given locals and recover the declared ABI from the physical
 result. Conversely every successful read gives a returned observation,
 whose required physical representation forces its kind.
+:::
+
+
+## Paying for a sequence of boxes
+
+A budget can be sufficient for the actual invocation even when the
+{bpref "address-space"}[uniform law] fails. The difference already
+appears in a unary function that boxes its argument and returns.
+
+:::theorem "address-space-zero" (parent := "execution") (uses := "address-space, admission-interface") (lean := "FirBlueprint.Targets.AddressSpace.weaken, FirBlueprint.Targets.AddressSpace.cost_eq_zero, FirBlueprint.Targets.AddressSpace.safety_iff, FirBlueprint.Targets.AddressSpace.impossible_at_entry") (autoDeps := false)
+The uniform address-space assumption forces every admitted advancing
+ordinary code step in the core relation to have zero recorded cost.
+It suffices to check this at zero budget. A single validated entry
+with a positive admitted charge disproves the assumption.
+:::
+:::proof "address-space-zero" (uses := "entry-frame-bundle")
+Reduce the active frame's budget without changing its heap, focus,
+machines or suspended callers. Transport and ABI facts are independent
+of the numeric index. The same step and admission still apply at zero,
+so the charge is at most zero. Conversely a zero charge fits any budget.
+:::
+
+
+:::definition "box-writer" (parent := "contracts") (uses := "lcnf_phase_program, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.AddressSpace.Writer.name, FirBlueprint.Targets.AddressSpace.Writer.input, FirBlueprint.Targets.AddressSpace.Writer.operand, FirBlueprint.Targets.AddressSpace.Writer.binder, FirBlueprint.Targets.AddressSpace.Writer.body, FirBlueprint.Targets.AddressSpace.Writer.declaration, FirBlueprint.Targets.AddressSpace.Writer.program, FirBlueprint.Targets.AddressSpace.Writer.result, FirBlueprint.Targets.AddressSpace.Writer.env") (autoDeps := false)
+The writer takes a scalar, boxes it, and returns the new binding.
+Its effective result ABI is tagged for UInt8, a heap object for the
+two floating types, and representation-polymorphic for the other kinds.
+:::
+
+
+:::theorem "box-writer-compiler" (parent := "execution") (uses := "box-writer, supported-export-package, generated-declaration-row") (lean := "FirBlueprint.Targets.AddressSpace.Writer.compiler, FirBlueprint.Targets.AddressSpace.Writer.sources, FirBlueprint.Targets.AddressSpace.Writer.selected, FirBlueprint.Targets.AddressSpace.Writer.rowExists, FirBlueprint.Targets.AddressSpace.Writer.cacheEmpty") (autoDeps := false)
+All seven writers pass the pipeline. Their generated rows supply
+the exact parameter and destination local kinds for boxing. The
+initializer table is empty.
+:::
+:::proof "box-writer-compiler" (uses := "supported-function-package")
+Check lowering, validation, adaptation and resolution. Recover
+the row and its compiler equations, including local refinement.
+:::
+
+
+:::theorem "box-writer-vacuity" (parent := "execution") (uses := "box-writer, address-space, lcnf-entry-condition, admission-interface") (lean := "FirBlueprint.Targets.AddressSpace.Writer.entry, FirBlueprint.Targets.AddressSpace.Writer.advances, FirBlueprint.Targets.AddressSpace.Writer.admitted, FirBlueprint.Targets.AddressSpace.Writer.vacuity") (autoDeps := false)
+For every scalar the generated writer has a related entry with
+40 available bytes. Its first let advances and has an admission
+charging 40. The uniform address-space law is false. Consequently
+an implication that assumes this law, such as `P_success`, gives
+no execution evidence for these writers with rejecting externals.
+:::
+:::proof "box-writer-vacuity" (uses := "box-writer-compiler, reader-entry-frame, address-space-zero, typed-unbox-roundtrip")
+Represent the scalar by its physical lane. Build the cache and ABI
+frame from the generated row and supply 40 bytes. Invert the compiled
+local bindings to obtain direct admission and apply the zero-cost theorem.
+:::
+
+
+:::definition "box-local-prices" (parent := "contracts") (uses := "typed-unbox-roundtrip, concrete-state-relation") (lean := "FirBlueprint.Targets.AddressSpace.Bound, FirBlueprint.Targets.AddressSpace.charge, FirBlueprint.Targets.AddressSpace.Covers, FirBlueprint.Targets.AddressSpace.BoxFrame, FirBlueprint.Targets.AddressSpace.prices, FirBlueprint.Targets.AddressSpace.total, FirBlueprint.Targets.AddressSpace.Boxes, FirBlueprint.Targets.AddressSpace.Spine, FirBlueprint.Targets.AddressSpace.returnsObject") (autoDeps := false)
+Assign a byte bound to each scalar variable. At entry read its value
+to price immediate boxes at zero and other boxes at 40. Sum charges
+over a straight-line sequence of supported boxes ending in a return.
+Track whether the returned variable was bound by a box.
+:::
+
+
+:::theorem "box-local-law" (parent := "execution") (uses := "box-local-prices, supported-export-package") (lean := "FirBlueprint.Targets.AddressSpace.Covers.bindBox, FirBlueprint.Targets.AddressSpace.allocate, FirBlueprint.Targets.AddressSpace.runtimeLaw, FirBlueprint.Targets.AddressSpace.prices_exact, FirBlueprint.Targets.AddressSpace.covered") (autoDeps := false)
+The prices read from the initial environment cover every scalar
+operand. Coverage survives binding a box. The production cost-indexed
+direct-let simulation then preserves coverage and the unspent budget.
+:::
+:::proof "box-local-law" (uses := "typed-unbox-roundtrip")
+A box result cannot itself be a scalar operand. Every other
+lookup is unchanged. Read the actual scalar using the physical
+relation and pay for its representation, preserving the remaining
+bytes. Apply the compiled boxing step and source determinism.
+:::
+
+
+:::theorem "box-spine-recovery" (parent := "execution") (uses := "box-local-prices, executable_evaluation") (lean := "FirBlueprint.Targets.AddressSpace.recover, FirBlueprint.Targets.AddressSpace.objectOfBox, FirBlueprint.Targets.AddressSpace.resultType") (autoDeps := false)
+A successful source evaluation determines a charged derivation at
+the sum of the assigned prices. A return of a variable written by
+a box has object shape, even in the presence of shadowing.
+:::
+:::proof "box-spine-recovery" (uses := "source-run-completeness, run_done_soundness")
+Invert lookup and boxing at the first step of a sufficiently long
+run. Recurse on the residual run. Track the object-valued variables
+through each binding and use the final lookup.
+:::
+
+
+:::theorem "box-local-preservation" (parent := "execution") (uses := "box-local-prices, supported-export-package, lcnf-entry-condition, return-post, concrete-export-termination") (lean := "FirBlueprint.Targets.AddressSpace.ofSpine, FirBlueprint.Targets.AddressSpace.preservation, FirBlueprint.Targets.AddressSpace.atEntry") (autoDeps := false)
+For a supported export returning a boxed variable at the polymorphic
+object ABI, its ordinary source return and a related entry with enough
+bytes for the entry prices imply the exact successful export conclusion.
+The proof also works with just related aligned locals, an arity check,
+a local budget and any caller tail.
+:::
+:::proof "box-local-preservation" (uses := "box-local-law, box-spine-recovery")
+Recover the charged execution and its result shape. Apply the
+cost-indexed simulation, use the semantic shape to recover the
+declared ABI, and run the actual export at every sufficient fuel.
+:::
+
+
+:::theorem "box-reader-pair" (parent := "execution") (uses := "box-writer, typed-unbox-program, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.AddressSpace.Writer.cost, FirBlueprint.Targets.AddressSpace.Writer.named, FirBlueprint.Targets.AddressSpace.Writer.atKind, FirBlueprint.Targets.AddressSpace.Writer.runWriter, FirBlueprint.Targets.AddressSpace.Writer.pair") (autoDeps := false)
+For each scalar kind, two fixed generated exports round-trip every
+bit pattern from any related runtime and clear store with the local
+box budget. Both named FIR calls run with fuel four each. The Wasm
+reader consumes the writer's actual output stack and store and
+restores the input lane and caller tail.
+:::
+:::proof "box-reader-pair" (uses := "box-writer-compiler, box-local-preservation, typed-unbox-export, typed-unbox-roundtrip")
+Recover the writer's refined ABI, including the tagged UInt8 and
+heap floating cases. Its result widens to the reader's object input.
+Use the known box contents for compatibility and the physical return
+relation to recover the exact bits. The two modules run in sequence
+with their own host environments.
 :::
 
 

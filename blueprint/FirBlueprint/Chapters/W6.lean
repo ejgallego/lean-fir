@@ -360,10 +360,13 @@ maintained invariant.
 :::
 
 :::definition "address-space" (parent := "contracts") (lean := "FirTalos.Concrete.ConcreteStructuredCurrentStepAddressSpaceSafety") (autoDeps := true)
-An admitted allocation still has to fit the physical wasm32 address space. This law
-checks an admitted operation's recorded cost against the current frame's
-remaining budget. It is an execution resource condition retained separately
-from semantic admission.
+This law compares an admitted code step's recorded cost to the active
+frame's remaining bytes. It quantifies over all related frames, including
+the same one with its budget reduced to zero. Consequently it
+{bpref "address-space-zero"}[forces zero cost] on every admitted advancing
+code step in its domain. The {bpref "box-writer-vacuity"}[generated writer]
+exhibits the problem and the {bpref "box-local-preservation"}[boxing proof]
+uses resources for the actual invocation.
 
 :::
 

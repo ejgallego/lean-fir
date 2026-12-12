@@ -51,6 +51,9 @@ existing body-level endpoint. The {bpref "successful-export-refuted"}[scalar
 reader counterexample] shows that validation and the current entry frame
 alone permit calls with the wrong boxed value. The intended theorem needs
 an independent input domain that accounts for the types of reached reads.
+It also needs resources scoped to the invocation. The
+{bpref "box-writer-vacuity"}[boxing example] can pay for its allocation
+but fails the uniform address-space assumption.
 
 A *capture* records the declarations and code at this LCNF boundary. The
 source machine executes that {bpref "lcnf_program_strata"}[captured program].

@@ -373,8 +373,10 @@ laws, and the resource premises quantify over guarded steps. Expose each one's
 justification. Neither a renamed admission hypothesis nor “all future states
 are ready” counts as discharging a compiler obligation. If initialization needs
 more than the current input contract, review the contract change explicitly.
-The new open nodes describe this work; they do not replace the existing uniform
-admission target or upgrade any program instance.
+The {bpref "address-space-zero"}[zero-cost consequence] rules out
+the current uniform resource premise for admitted positive charges.
+Use the {bpref "box-reader-pair"}[two generated exports] as a test of
+a replacement that pays for an actual invocation.
 
 ## From program instances to general correctness
 

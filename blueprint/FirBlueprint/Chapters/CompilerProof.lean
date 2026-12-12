@@ -350,11 +350,12 @@ bound, its scope and its connection to the current consumer remain open.
 :::
 :::proof "compiler-resource-adequacy"
 Calculate costs for the actual captured code and installed primitive behavior.
-Preserve the remaining-budget relation along the source invariant. The current
-resource interfaces quantify over guarded compiler focuses; a bound for one
-entry's reachable states does not establish that stronger uniform law. Prove
-the required uniform statement or review an execution-scoped consumer before
-claiming that the bound discharges its premises. Do not put readiness or the
+Preserve the remaining-budget relation along the source invariant. The
+{bpref "address-space-zero"}[uniform address-space law] is impossible
+as soon as an admitted advancing code step in its domain has positive
+cost. Use a consumer scoped to the invocation for such programs.
+The {bpref "box-local-preservation"}[boxing theorem] illustrates the
+construction. Do not put readiness or the
 whole return theorem inside the resource condition.
 :::
 
@@ -1923,8 +1924,8 @@ admission assumption used by the existing proof.
   * Retained as an explicit execution contract today. It is a quantified law, not merely a numeric bound checked at entry; derive it from reviewed input/resource bounds where possible.
 *
   * {bpref "address-space"}[Address-space law]
-  * Every guarded admitted step's exact allocation cost fits its current retained budget.
-  * Also retained as a quantified execution contract. An initial heap budget alone does not establish this law for an entire computation.
+  * Every admitted advancing code step in a related core fits its current retained budget.
+  * Its quantifiers force {bpref "address-space-zero"}[zero recorded cost]. The {bpref "box-writer-vacuity"}[writer] has enough bytes and violates the law.
 *
   * Successful finite source evaluation
   * This particular invocation returns in the source machine.
@@ -2103,6 +2104,8 @@ Consider a source step $`\sigma\FirSourceStep\sigma'` from a state related to
 $`\tau`. The current-step admission law supplies the semantic facts for the
 operation at this validated code point. A separate address-space law ensures
 that its admitted resource cost fits the current frame's remaining budget.
+For the uniform version this {bpref "address-space-zero"}[forces the charge
+to vanish].
 Under these laws, {bpref "rooted-step-matching"}[] derives
 
 $$`\begin{aligned}
