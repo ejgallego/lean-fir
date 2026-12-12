@@ -9,6 +9,7 @@ import FirBlueprint.Targets.NatAddTargetCall
 import FirBlueprint.Targets.NatAddProvider
 import FirBlueprint.Targets.NatAddImmediateEntry
 import FirBlueprint.Targets.NatAddPreservation
+import FirBlueprint.Targets.NatAddFuel
 import FirBlueprint.RetainedInitializerScene
 import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.NatAddHygiene
@@ -570,7 +571,7 @@ actual call operands and return are in scope, and all parameter, result and
 let annotations are the canonical object type. Extend the assumed empty-scope
 check to those scopes and combine both declarations' hygiene equations.
 No ABI-classification or support premise is used. The premise is exactly the
-closed instance of the open {bpref "nat-add-type-scope"}[type-scope obligation];
+closed instance of the checked {bpref "nat-add-type-scope"}[type-scope obligation];
 this conditional consumer does not prove that equation.
 :::
 
@@ -633,24 +634,23 @@ Apply the production external-use rule to the two captured argument
 positions. Each supplying parameter has the canonical non-sink type.
 :::
 
-:::theorem "nat-add-parameter-classification" (parent := "frontier") (owner := "w6") (tags := "open, statement-review, proof-interface") (uses := "nat-add-capture, abi-kinds-and-carriers")
-For the actual $`p_+`, prove that
+:::theorem "nat-add-parameter-classification" (parent := "frontier") (owner := "w6") (uses := "nat-add-capture, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.NatAddRun.parameters") (autoDeps := false)
+For the actual $`p_+`,
 {name Fir.Wasm.declarationParameterKinds?}`declarationParameterKinds?` returns
 `some #[.tobject, .tobject]` for each of `natAddDeclaration` and
 `natAddExternalDeclaration`. These exact rows are inputs to declaration
 support and lowering, not extra certificates for an invocation caller.
 :::
 :::proof "nat-add-parameter-classification" (uses := "nat-add-canonical-type-recognition, nat-add-entry-parameter-retention, nat-add-external-parameters-of-canonical-abi, nat-add-capture-shape") (uses_intent := "technical")
-Once canonical ABI recognition and both entry retention equations are
-discharged, use them to classify the entry. Apply the checked conditional
-external-row theorem to that same canonical ABI equation. The conditional
-theorem does not discharge canonical recognition or entry retention.
+Use both retention equations to keep the entry parameters and
+classify their declared types. Apply the conditional external-row
+theorem to the same canonical ABI equation.
 :::
 
 :::theorem "nat-add-external-parameters-of-canonical-abi" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "nat-add-capture, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.natAddExternalParameterKindsOfCanonicalAbi") (autoDeps := false)
 Assume `abiKind? LCNF.ImpureType.tobject = .ok (some .tobject)`.
 Then `declarationParameterKinds? natAddProgram natAddExternalDeclaration`
-returns `some #[.tobject, .tobject]`. This uses only the ABI part of the open
+returns `some #[.tobject, .tobject]`. This uses only the ABI part of the checked
 {bpref "nat-add-canonical-type-recognition"}[canonical-recognition obligation],
 with no erased-sink equation or source-entry retention premise.
 :::
@@ -660,26 +660,22 @@ checked external retention equations take the production classifier's
 non-erased branch for both parameters.
 :::
 
-:::theorem "nat-add-effective-result" (parent := "frontier") (owner := "w6") (tags := "open, statement-review, proof-interface") (uses := "nat-add-capture, abi-kinds-and-carriers")
-For each of `natAddDeclaration` and `natAddExternalDeclaration`, prove
+:::theorem "nat-add-effective-result" (parent := "frontier") (owner := "w6") (uses := "nat-add-capture, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.NatAddRun.result") (autoDeps := false)
+For each of `natAddDeclaration` and `natAddExternalDeclaration`,
 {name Fir.Wasm.effectiveDeclarationResultKind?}`effectiveDeclarationResultKind?`
 returns `some .tobject`. This establishes the production result selection used
 by the actual call and declaration lowering.
 :::
 :::proof "nat-add-effective-result" (uses := "nat-add-canonical-type-recognition, nat-add-external-result-of-canonical-abi, nat-add-capture-shape") (uses_intent := "technical")
-The checked conditional external-result theorem retains its declared result
-once canonical ABI recognition is supplied. For the source declaration, expose
-the private `straightLineResultKind?` equations for its actual let and return:
-classify the let, insert its local kind and retrieve that kind at return.
-Its initial local row uses declared ABI kinds, so the refined parameter-row
-theorem is not a prerequisite. These later traversal needs come from source
-review, separately from the measured ABI reduction boundary.
+The effective result of the actual let and return reduces by
+definition. Apply the conditional external result theorem with
+the canonical object classifier.
 :::
 
 :::theorem "nat-add-external-result-of-canonical-abi" (parent := "compiler") (owner := "w6") (tags := "conditional") (uses := "nat-add-capture, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.natAddExternalResultKindOfCanonicalAbi") (autoDeps := false)
 Assume `abiKind? LCNF.ImpureType.tobject = .ok (some .tobject)`.
 Then `effectiveDeclarationResultKind? natAddExternalDeclaration = some .tobject`.
-The canonical ABI premise remains part of the open
+The canonical ABI premise follows from the checked
 {bpref "nat-add-canonical-type-recognition"}[recognition obligation].
 :::
 :::proof "nat-add-external-result-of-canonical-abi" (uses := "nat-add-capture-shape")
@@ -697,9 +693,8 @@ Lean name `Nat.add`, parameter ABI
 are those two canonical object parameters and canonical object result.
 The kernel equation retains this name-to-string expression; the executable
 check reports its spelling as `"Nat.add"`.
-This conditional production equation identifies the import row; it installs
-no runtime implementation and leaves the
-{bpref "nat-add-canonical-type-recognition"}[ABI premise] open.
+The {bpref "nat-add-canonical-type-recognition"}[ABI theorem] supplies
+the premise. The runtime implementation is chosen separately.
 :::
 :::proof "nat-add-external-import-of-canonical-abi" (uses := "nat-add-capture-shape")
 Reduce production import construction at the captured name and type fields,
@@ -712,7 +707,7 @@ semantic name `Nat.add` by `Name.toString`.
 Assume `abiKind? LCNF.ImpureType.tobject = .ok (some .tobject)` and
 `exprScoped [] LCNF.ImpureType.tobject = true`. Then
 `supportedDecl natAddProgram natAddExternalDeclaration = true`.
-These premises remain open at {bpref "nat-add-canonical-type-recognition"}[]
+These premises follow from {bpref "nat-add-canonical-type-recognition"}[]
 and {bpref "nat-add-type-scope"}[].
 :::
 :::proof "nat-add-external-support-of-canonical-abi-and-scope" (uses := "nat-add-capture-shape, nat-add-hygiene-of-type-scope, nat-add-capture-static-checks")
@@ -740,7 +735,7 @@ Assume `abiKind? LCNF.ImpureType.tobject = .ok (some .tobject)`,
 `exprScoped [] LCNF.ImpureType.tobject = true`, and the two entry equations
 `erasedOnlyParameter natAddProgram natAddDeclaration parameter = false`
 for `natAddLeftParameter` and `natAddRightParameter`.
-Then `WasmSupported natAddProgram` holds. These four premises remain open in
+Then `WasmSupported natAddProgram` holds. These four premises follow from
 {bpref "nat-add-canonical-type-recognition"}[canonical ABI recognition],
 {bpref "nat-add-type-scope"}[type scope] and
 {bpref "nat-add-entry-parameter-retention"}[entry retention].
@@ -866,7 +861,7 @@ production indexed lookup
 `S.checkIndex.callSignature? (.declaration Nat.add)` returns `some imp.signature`.
 If also `abiKind? LCNF.ImpureType.tobject = .ok (some .tobject)`, that lookup
 returns exactly the signature with parameters `#[.tobject, .tobject]` and
-results `#[.tobject]`. The extra canonical equation remains the open
+results `#[.tobject]`. The extra canonical equation follows from the
 {bpref "nat-add-canonical-type-recognition"}[ABI-recognition obligation].
 :::
 :::proof "nat-add-validation-call-signature" (uses := "nat-add-generated-module, nat-add-external-import-of-canonical-abi")
@@ -1126,9 +1121,9 @@ Its checked validation discharges the function conjunct, leaving precisely
 emptiness of the source cache table.
 :::
 
-:::theorem "nat-add-symbolic-validation" (parent := "frontier") (owner := "w6") (tags := "open, statement-review, proof-interface") (uses := "nat-add-capture, symbolic-module-validation")
+:::theorem "nat-add-symbolic-validation" (parent := "frontier") (owner := "w6") (uses := "nat-add-capture, symbolic-module-validation") (lean := "FirBlueprint.Targets.NatAddRun.validation") (autoDeps := false)
 For every symbolic module $`S` returned by
-{name Fir.Wasm.lowerSupported}`lowerSupported` on $`p_+`, prove
+{name Fir.Wasm.lowerSupported}`lowerSupported` on $`p_+`,
 {name Fir.Wasm.validateModule}`validateModule` accepts it:
 `lowerSupported p₊ = .ok S → validateModule S = .ok ()`.
 This validates the same production output whose
@@ -1140,38 +1135,26 @@ calculation, then apply the checked validation equivalence. Production body
 and function checking are already discharged under those inputs.
 :::
 
-:::theorem "nat-add-compiled-package" (parent := "compiler") (owner := "w6") (tags := "open, statement-review") (priority := "high") (uses := "nat-add-capture, wasm-support-check, symbolic-module-validation, supported-export-package")
-For the actual captured $`p_+` and selected entry $`e_+`, prove the production
-support, parameter/result classification and lowering equations. Validate that
-same symbolic output, adapt it and resolve its imports under the fixed
-primitive policy, then construct the actual supported export package. The
-generated row, module $`M_+`, export $`\hat e_+` and result ABI $`A_+` must
-refer to those same pipeline outputs and be fixed before invocation arguments
-are chosen. These are static facts to prove once about the capture, not
-certificates supplied by an execution caller. Their exact equations remain open.
+:::theorem "nat-add-compiled-package" (parent := "compiler") (owner := "w6") (priority := "high") (uses := "nat-add-capture, wasm-support-check, symbolic-module-validation, supported-export-package") (lean := "FirBlueprint.Targets.NatAddRun.body, FirBlueprint.Targets.NatAddRun.packageExists") (autoDeps := false)
+For the actual capture $`p_+`, production support holds. There is a
+successful lowering whose output validates, adapts and resolves. The
+generated internal row and supported export select the same function.
+The source declaration is the captured entry, its effective result is
+`tobject` and the context cache table is empty. The package is fixed
+before invocation arguments are chosen.
 :::
-:::proof "nat-add-compiled-package" (uses := "nat-add-capture-shape, nat-add-capture-static-checks, nat-add-supported-lowering, nat-add-symbolic-validation")
-Use the closure-flow equation as the corresponding input to
-{name FirTalos.Concrete.ConcreteSupportedExport.exists_ofSupportedPipeline}`exists_ofSupportedPipeline`;
-closure flow and reuse safety also discharge the final two conjuncts of
-`supportedProgram`. The external retention equations remove erased refinement
-only after the declared ABI kinds are established. Use the supported-lowering
-and symbolic-validation results at the same $`S`, then construct adaptation,
-host resolution and export selection at those common outputs. Reuse the
-package-construction pattern from the scalar example where applicable. The
-tagged interface obligations are internal proof work, not new package or
-invocation premises. This fixed-capture proof does not require a general
-Nat-fragment checker or its soundness theorem.
+:::proof "nat-add-compiled-package" (uses := "nat-add-capture-shape, nat-add-supported-lowering, nat-add-symbolic-validation, nat-add-canonical-type-recognition, nat-add-cache-collector-empty, nat-add-adapted-call, nat-add-effective-result")
+Apply validation, adaptation and resolution to one lowered module.
+Use support and lowering to derive closure-flow safety. Construct an
+export for the entry and recover the generated row from its context.
+Use the row's canonical export to align the selected functions. Its
+effective result equation identifies the ABI.
 :::
 
-A fresh executable check of the actual capture on 2026-11-18 passes the
-production support guard, lowering, symbolic validation, Talos adaptation and
-concrete host resolution. Its one import is `lean.extern` / `Nat.add`; its
-selected export is `FirBlueprint.Targets.sourceNatAdd` at target index 1,
-with physical signature `(i32, i32) → i32` and semantic result ABI `tobject`.
-This is an executable witness for this capture's static pipeline. The
-unconditional kernel equations and export-package theorem above remain proof obligations, separately
-from runtime refinement, invocation resources and encoded-byte execution.
+The module imports `Nat.add` and exports `FirBlueprint.Targets.sourceNatAdd`
+at index 1 with physical signature `(i32, i32) → i32`. The
+{bpref "nat-add-parameter-classification"}[semantic parameter rows]
+explain why both i32 inputs are object words.
 
 ### What happens at the imported call?
 
@@ -1274,6 +1257,29 @@ Resolving the sole import selects the external-call wrapper for its name and
 signature.
 :::
 
+:::theorem "nat-add-primitive-return" (parent := "execution") (uses := "nat-add-capture-result, nat-add-input-domain, natural-import-handler-at, concrete-runtime-relation, return-post") (lean := "FirBlueprint.Targets.natAddPrimitiveReturnOfRelatedInputs") (autoDeps := false)
+On two represented naturals, a binary addition operation with object
+parameters returns a physical result from the installed provider whenever
+the sum charge fits. Its final runtime refines the source effects, with
+that charge deducted from the available bytes.
+:::
+:::proof "nat-add-primitive-return" (uses := "nat-runtime-implementation, natural-import-budgeted-step, nat-add-realization")
+Relate the ordered request and use validation to identify the response.
+Decode the physical lanes and apply the provider law with the budget.
+:::
+
+
+:::theorem "nat-add-installed-call" (parent := "execution") (uses := "nat-add-capture, concrete-export-termination") (lean := "FirBlueprint.Targets.natAddResolvedHostOfCanonicalAbi, FirBlueprint.Targets.natAddTargetExportOfPrimitiveCall") (autoDeps := false)
+Host resolution installs the expected addition function.
+A concrete primitive return yields the named export return in
+that very store with that same physical result.
+:::
+:::proof "nat-add-installed-call" (uses := "nat-add-adapted-call, binary-import-return")
+Read the resolved host at index zero. Use the actual adapted
+body and the binary call theorem with the two operands in stack order.
+:::
+
+
 :::theorem "nat-add-preservation-of-lowering" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "nat-add-capture, named-source-entry, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.natAddExportPreservationOfCanonicalAbiAndCacheEmpty") (autoDeps := false)
 Suppose production lowering succeeds on the retained capture, the classifier
 recognizes its canonical object ABI and the source cache table is empty.
@@ -1288,7 +1294,7 @@ returns a word representing $`v`. Its final store satisfies the return
 postcondition for $`r_f`, including the heap, globals, world, ordered trace
 and clear failure channel.
 :::
-:::proof "nat-add-preservation-of-lowering" (uses := "nat-add-adapted-call, binary-import-return, nat-runtime-implementation, natural-import-budgeted-step, nat-add-capture-totality")
+:::proof "nat-add-preservation-of-lowering" (uses := "nat-add-installed-call, nat-add-primitive-return, nat-add-capture-totality")
 Source determinism identifies the result and final runtime of the given
 execution. Resolve the addition import in the emitted module. The represented
 operands and available bytes give a concrete primitive return with the
@@ -1326,32 +1332,142 @@ object classifier equation and empty cache table. These facts fix the module
 and host environment before any invocation is chosen.
 :::
 
-The following existing target is the later application corollary. Its stronger
-arithmetic conclusion reuses the source theorem after compiler preservation.
+### What exactly can the compiled addition run?
 
-:::theorem "nat-add-export-instance" (parent := "execution") (owner := "w6") (tags := "open, statement-review") (uses := "nat-add-capture, nat-fragment-backend-profile, compiler-invocation-domain, concrete-export-termination, return-post")
-Compile the actual selected Nat-add capture once and fix its resulting module,
-export and ABI. For every pair of naturals $`a,b` and every invocation satisfying
-the reviewed representation and explicit resource conditions, calling that
-export terminates with a representation of $`a+b` and the specified final-runtime
-relation. Exhibit a concrete permitted invocation. No source-success,
-compiler-admission or future-readiness premise remains in this instance theorem.
-The capture is fixed; successful compilation, exact input bounds and the
-formal statement are still open.
+:::theorem "nat-add-named-iff" (parent := "execution") (uses := "nat-add-capture-result, named-source-entry, source-fuel-runner, nat-add-input-domain") (lean := "FirBlueprint.Targets.NatAddRun.recovered, FirBlueprint.Targets.NatAddRun.named_iff") (autoDeps := false)
+For any two source values a successful named return determines
+two decoded naturals and the canonical observation. The run produces
+that return exactly when the operands decode and fuel is at least six.
 :::
-:::proof "nat-add-export-instance" (uses := "nat-add-compiler-preservation, nat-add-capture-totality, nat-add-capture-runtime-effects")
-Apply compiler preservation to the successful source execution already proved
-from the two decoded inputs. Its returned source value denotes $`a+b`;
-compose that decoding fact with the preserved result relation, and use the
-checked source-runtime equations for the specified effects. Exhibit an input
-meeting the representation and resource domain. Later the same statement may
-also follow from
-{bpref "compiler-return-preservation"}[general preservation] and
-{bpref "compiler-input-acceptance"}[general acceptance]; those future
-specializations are prose links, not prerequisites of the first capture proof.
-Compare the typed input domain explicitly with `P_success` rather than claiming
-the broader property as a consequence of a narrower Nat theorem.
+:::proof "nat-add-named-iff" (uses := "nat-add-capture-entry-staging, nat-add-success-domain, nat-add-capture-totality, source-run-fuel-threshold, source-run-completeness")
+A failing external request cannot yield a returned observation.
+Invert the successful handler response to recover both inputs.
+Use the five machine transitions and terminal inspection for the
+exact fuel threshold.
 :::
+
+
+:::definition "nat-add-outcomes" (parent := "contracts") (uses := "return-post, nat-add-capture-result, natural-operand-decoder, binary-natural-provider") (lean := "FirBlueprint.Targets.NatAddRun.request, FirBlueprint.Targets.NatAddRun.failedRequest, FirBlueprint.Targets.NatAddRun.exhaustedPost, FirBlueprint.Targets.NatAddRun.sumPost, FirBlueprint.Targets.NatAddRun.decoded") (autoDeps := false)
+Record the concrete request in declaration order. A successful call
+retains the provider and advances the cursor by the result charge.
+The physical decoder reads a singleton word from the final store.
+On exhaustion the concrete failure records the requested end
+and the entire initial runtime is preserved. The underlying allocator
+also checks the limb count before allocating a large result.
+:::
+
+
+:::theorem "nat-add-space" (parent := "execution") (uses := "nat-add-input-domain, nat-add-outcomes, concrete-runtime-relation, physical-value-relation") (lean := "FirBlueprint.Targets.NatAddRun.cursor, FirBlueprint.Targets.NatAddRun.exhausted, FirBlueprint.Targets.NatAddRun.operandWidth, FirBlueprint.Targets.NatAddRun.sumWidth, FirBlueprint.Targets.NatAddRun.overflow") (autoDeps := false)
+The result price is the exact cursor increase. A represented operand
+has at most 536870907 limbs. A sum needs at most one more limb than
+the longer operand, so an unpaid sum reports address exhaustion,
+even though the allocator checks metadata width first.
+:::
+:::proof "nat-add-space" (uses := "natural-operand-decoding")
+Use the natural object's 32-bit allocation extent and the canonical
+base-$`2^{64}` expansion. Bound the sum by the next power of the
+base. Invert allocation separately for immediate words, promoted
+tags and ordinary limb arrays.
+:::
+
+
+:::theorem "nat-add-host-outcome" (parent := "execution") (uses := "nat-add-outcomes, nat-add-input-domain, concrete-export-trap, concrete-runtime-relation") (lean := "FirBlueprint.Targets.NatAddRun.primitive, FirBlueprint.Targets.NatAddRun.paidStep, FirBlueprint.Targets.NatAddRun.trapExport") (autoDeps := false)
+For represented operands the installed addition primitive follows
+the allocator result exactly. The paid call produces the refined
+postcondition. A primitive trap propagates through the generated
+export with its precise structured failure and unchanged runtime.
+:::
+:::proof "nat-add-host-outcome" (uses := "natural-operand-decoding, nat-add-space, nat-add-primitive-return, nat-add-adapted-call")
+Decode both physical lanes and execute the provider. Identify the
+paid result by determinism and the cursor equation. For a trap, read
+both locals and apply the installed host call before the result write.
+:::
+
+
+:::theorem "nat-add-run-boundary" (parent := "execution") (uses := "nat-add-outcomes, concrete-export-termination, concrete-export-trap, named-source-entry, source-fuel-runner") (lean := "FirBlueprint.Targets.NatAddRun.boundary, FirBlueprint.Targets.NatAddRun.raw") (autoDeps := false)
+For represented natural operands, the installed provider and a valid
+starting cursor, the sum price fits exactly when the export succeeds.
+Otherwise it traps at the requested end. Given a successful named
+source run on two represented objects, recover the operands and this
+criterion for existence of any successful target fuel. Every such
+success satisfies the same exact postcondition.
+:::
+:::proof "nat-add-run-boundary" (uses := "nat-add-named-iff, nat-add-host-outcome, nat-add-space, nat-add-canonical-type-recognition, nat-add-installed-call, export-outcomes-disjoint")
+Lift the primitive result or failure to the export. Recover the
+input domain from the source run and compare any observed target
+success with the specified outcome at a common larger fuel.
+:::
+
+
+:::theorem "nat-add-preparation" (parent := "execution") (uses := "nat-add-input-domain, concrete-runtime-relation, nat-add-outcomes") (lean := "FirBlueprint.Targets.NatAddRun.prepare, FirBlueprint.Targets.NatAddRun.readSum") (autoDeps := false)
+Starting with the module's initial store, allocate any two mathematical
+naturals whose combined input cost fits. The resulting operands are
+related under one witness. A successful addition postcondition decodes
+the returned word as their sum.
+:::
+:::proof "nat-add-preparation" (uses := "nat-add-space, nat-add-capture-totality, natural-operand-decoding, nat-add-literal-domain")
+Extend the witness twice and preserve the first input across the
+second literal using heap freshness. The final source value denotes
+the sum, so its physical representative decodes in the final heap.
+:::
+
+
+
+:::theorem "nat-add-export-instance" (parent := "execution") (uses := "nat-add-capture-result, nat-add-input-domain, source-fuel-runner, nat-add-outcomes, supported-export-package, concrete-export-termination") (lean := "FirBlueprint.Targets.NatAddRun.add, FirBlueprint.Targets.NatAddRun.exportInstance") (autoDeps := false)
+Fix one compiled package. For any represented naturals with the
+provider installed and room for the result, the named source run
+returns at fuel six and the generated export terminates with the
+related runtime and a result decoding to the sum. Starting from the
+initial store, both inputs can be prepared whenever the two input
+prices and the result price fit after the reserved prefix.
+:::
+:::proof "nat-add-export-instance" (uses := "nat-add-compiled-package, nat-add-run-boundary, nat-add-preparation, nat-add-capture-totality, source-run-fuel-threshold")
+Specialize the paid branch to the fixed export, then decode its
+returned word. For mathematical inputs, subtract the exact cursor
+cost of preparation to establish the remaining result budget.
+:::
+
+
+### Executable addition from mathematical inputs
+
+:::definition "nat-add-runner" (parent := "contracts") (uses := "nat-add-capture, nat-add-outcomes, natural-operand-decoder") (lean := "FirBlueprint.Targets.NatAddRun.read?, FirBlueprint.Targets.NatAddRun.run?, FirBlueprint.Targets.NatAddRun.required") (autoDeps := false)
+Allocate both inputs from the initial store with the addition provider.
+Invoke the selected export in stack order and decode its actual single
+result. The required end is 1024 plus the three allocation prices for
+the two inputs and their sum. The runner returns no number on failure.
+:::
+
+
+:::theorem "nat-add-runner-correct" (parent := "execution") (uses := "nat-add-runner, nat-add-outcomes") (lean := "FirBlueprint.Targets.NatAddRun.read_eq, FirBlueprint.Targets.NatAddRun.complete, FirBlueprint.Targets.NatAddRun.sound") (autoDeps := false)
+If the required end fits, all sufficiently large fuels yield the
+mathematical sum. Conversely, a numeric answer at any fuel implies
+that all three allocations fit and that the answer is the sum.
+:::
+:::proof "nat-add-runner-correct" (uses := "nat-add-export-instance, nat-add-preparation, nat-add-run-boundary, nat-add-space, natural-operand-decoding")
+Invert both allocator responses. The raw export success identifies
+the result postcondition. Uniqueness of operand decoding identifies
+the recovered values with the original mathematical inputs.
+:::
+
+
+:::theorem "nat-add-executable" (parent := "execution") (uses := "nat-add-runner, symbolic-module-validation") (lean := "FirBlueprint.Targets.NatAddRun.kernel, FirBlueprint.Targets.NatAddRun.fuelEq, FirBlueprint.Targets.NatAddRun.executable, FirBlueprint.Targets.NatAddRun.examples") (autoDeps := false)
+One fixed generated package returns a number precisely for positive
+Talos fuel and a required end at most $`2^{32}`. That number is the
+sum. At fuel one the same package computes 20 plus 22, $`2^{31}-1`
+plus one, and $`2^{64}-1` plus one. The last call needs 1112 bytes
+including the reserved prefix.
+:::
+:::proof "nat-add-executable" (uses := "nat-add-compiled-package, nat-add-adapted-call, nat-add-installed-call, nat-add-runner-correct")
+The six instructions share a nesting bound. Their sole call enters
+a host import. All positive bounds give the same run and zero cannot
+execute the body. Apply the eventual result at a positive bound and
+use the canonical limb widths at the carry boundary.
+:::
+
+
+
+The execution uses a semantic host import. The
+{bpref "nat-add-wasm-bytes"}[encoded binary question] remains separate.
 
 ## Compilation inputs and the first complete experiment
 %%%
@@ -1433,12 +1549,9 @@ generalization; it does not add a checker-soundness premise to the direct
 
 ### Ordered milestones and exit criteria
 
-With this first contract explicit, the next compiler action is
-{bpref "nat-add-canonical-type-recognition"}[canonical type recognition], then
-the remaining five tagged static obligations at their actual production
-outputs. Runtime-law proofs and entry/resource derivation can proceed
-independently; they are composed with compiler preservation when their
-interfaces agree.
+The {bpref "nat-add-executable"}[executable addition theorem] completes
+the fixed experiment via a direct proof of the generated body. The third
+step below concerns generalization through structured admission.
 
 1. *Construct the actual compiled package.* Use the existing
    {ref "nat-input-rules"}[check map] to prove
@@ -1467,7 +1580,7 @@ interfaces agree.
 5. *Compose the available application result when useful.* The checked
    {bpref "nat-add-capture-totality"}[source sum theorem] supplies successful
    execution and arithmetic meaning. Combine it with preservation to obtain
-   the later {bpref "nat-add-export-instance"}[all-input encoded-sum corollary]
+   the checked {bpref "nat-add-export-instance"}[all-input encoded-sum corollary]
    on the same representation/resource domain. This composition is not a
    prerequisite for preservation.
 6. *Generalize only the facts exercised.* Extract reusable source/backend
@@ -2198,11 +2311,11 @@ statement and the trust chapter explains its evidence.
 *
   * {bpref "nat-add-compiler-preservation"}[]
   * Every successful source invocation of the actual captured Nat program yields its actual compiled export's related value and full final runtime on the reviewed input/resource domain.
-  * The {bpref "nat-add-preservation-of-lowering"}[conditional theorem] handles the named entry, provider and generated return. Discharge its three static compilation hypotheses at this capture.
+  * The {bpref "nat-add-preservation-of-lowering"}[conditional theorem] handles the named entry, provider and generated return. The fixed capture discharges its three static compilation hypotheses.
 *
   * {bpref "nat-add-export-instance"}[]
   * The generated export returns the encoded sum for every permitted pair of naturals.
-  * Open later application corollary of compiler preservation and the checked source execution/decoding fact.
+  * Checked for represented inputs and for two initial allocations. The {bpref "nat-add-executable"}[runner] also proves the converse for any numeric answer.
 *
   * Captured initializer family, $`Q_{\mathrm{init}}`
   * A derived target path matches thirteen source steps and fresh-region publication; the fourteen-step companion restores the rooted validated caller.

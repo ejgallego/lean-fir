@@ -1584,11 +1584,11 @@ concrete Wasm entry relation or target capacity bound.
 *
   * Source
   * {bpref "nat-add-capture-totality"}[Exact five-transition named execution] and a returned sum from just two decoded inputs; {bpref "nat-add-capture-preservation"}[source old-cell/operand preservation and final freshness] under `SourceHeapFresh`; unconditional globals/world/one-event equations.
-  * Reuse these facts for the later encoded-sum corollary. Correspondence with the original Lean function needs its own semantic bridge.
+  * The encoded-sum theorem uses these facts. Correspondence with the original Lean function needs its own semantic bridge.
 *
   * Backend
   * The {bpref "nat-add-compiler-preservation"}[fixed-capture theorem] derives successful lowering, adaptation and host resolution. The {bpref "nat-add-generated-module"}[output theorem] identifies its function, import and export rows.
-  * Reuse the fixed compiled package for the encoded-sum corollary.
+  * The {bpref "nat-add-compiled-package"}[package] is independent of invocation inputs.
 *
   * Invocation
   * Exactly two arguments enter without an extra apply/cache continuation. Execution needs only their `NatArgument` facts; freshness is a separate source-preservation condition.
@@ -1627,8 +1627,11 @@ distinguishes immediate, promoted-tag and heap-natural results. The checked
 derives successful allocation and the remaining budget. The
 {bpref "nat-add-preservation-of-lowering"}[capture theorem] uses it to relate
 the actual export return to the supplied source execution. The checked static equations give
-{bpref "nat-add-compiler-preservation"}[preservation for the actual compiled output]. The source arithmetic theorem can then supply the
-{bpref "nat-add-export-instance"}[encoded-sum corollary].
+{bpref "nat-add-compiler-preservation"}[preservation for the actual compiled output]. The
+{bpref "nat-add-export-instance"}[encoded-sum theorem] also decodes the final word.
+The {bpref "nat-add-executable"}[runner] computes the carry from $`2^{64}-1`
+plus one at Talos fuel one. The two inputs and result bring the cursor
+to 1112, including the 1024-byte prefix.
 
 ## A multi-step Nat fragment program
 %%%

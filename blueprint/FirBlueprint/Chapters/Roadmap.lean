@@ -340,7 +340,10 @@ export in copies of the output. The
 instantiates the {bpref "nat-add-preservation-of-lowering"}[conditional result]
 with the actual lowering, canonical ABI and empty cache table. Invocation
 still requires represented operands, the installed provider and a budget for
-allocating the result.
+allocating the result. The {bpref "nat-add-compiled-package"}[package theorem]
+ties validation to those same outputs. The
+{bpref "nat-add-run-boundary"}[execution theorem] also determines the
+trap and unchanged runtime when the result does not fit.
 
 The contract now separates three modules: compiler input/output and
 preservation; the {bpref "compiler-runtime-interface"}[fixed primitive
@@ -389,11 +392,10 @@ a replacement that pays for an actual invocation.
    {bpref "core-fragment-compiler-acceptance"}[acceptance] and
    {bpref "core-fragment-universal-preservation"}[preservation] theorems.
    Use their premises and outputs to identify what a larger fragment needs.
-2. Combine {bpref "nat-add-compiler-preservation"}[checked preservation] with
-   the {bpref "nat-add-capture-totality"}[source arithmetic theorem] to obtain
-   the {bpref "nat-add-export-instance"}[encoded-sum corollary]. The
-   {ref "nat-add-capture-walkthrough"}[worked example] lists the assumptions on
-   each side of the call.
+2. The {bpref "nat-add-export-instance"}[encoded-sum theorem] composes
+   representation and source arithmetic with the fixed compilation. The
+   {bpref "nat-add-executable"}[runner] includes both input allocations.
+   The {ref "nat-add-capture-walkthrough"}[worked example] lists the assumptions.
 3. Use {bpref "compiler-named-entry-bridge"}[exactly saturated positive-arity
    entry] for the first named-call theorem. The
    {bpref "nullary-entry-compatibility"}[nullary policy] is an independent

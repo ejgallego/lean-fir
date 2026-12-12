@@ -238,12 +238,12 @@ Compilation success is a separate goal: the
 supported inputs produce a compiled package. Neither a support check nor a
 preservation theorem conditional on compilation proves that goal by itself.
 For the retained addition example, the
-{bpref "nat-add-preservation-of-lowering"}[preservation theorem] connects
-any successful named source call to the generated Wasm export, assuming
-successful lowering, canonical object ABI recognition and an empty source
-cache table. Proving those static facts for this capture is the next step.
-The {bpref "nat-add-immediate-entry"}[immediate-input example] gives a whole
-family of calls that satisfy its dynamic conditions.
+{bpref "nat-add-compiled-package"}[package theorem] fixes all compiler
+outputs. The {bpref "nat-add-export-instance"}[export theorem] applies to
+represented inputs with the addition provider installed and room for the
+sum. Starting from two mathematical naturals, the
+{bpref "nat-add-executable"}[executable runner] succeeds exactly when the
+three allocations fit after the reserved prefix and target fuel is positive.
 
 The current {bpref "successful-export-property"}[] is a defined proposition,
 not a proof of this public theorem. Its

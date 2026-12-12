@@ -26,11 +26,11 @@ program still covers all of its allowed inputs. Its independent route through
 the {ref "w6-proof-mechanism"}[conditional simulation] can guide the general
 invariant; future specialization of the general theorem is a later proof route,
 not a prerequisite of that initial instance proof.
-For the current Nat capture, prefer a bounded compiler obligation feeding
-{bpref "nat-add-compiler-preservation"}[preservation]: actual package construction
-or the actual addition site's compiler evidence. Reuse the checked source sum
-and identity results, and the reviewed stored roundtrip, when composing later
-application corollaries. Source success is a legitimate preservation antecedent;
+The {bpref "nat-add-executable"}[addition runner] gives an example of a
+finished proof that exercises input preparation, generated execution
+and decoding. The {bpref "nat-add-site"}[structured admission question]
+concerns reuse beyond this direct execution proof.
+Source success is a legitimate preservation antecedent;
 an assumed target path or unexplained compiler readiness is still a missing
 compiler proof.
 
@@ -273,11 +273,10 @@ tag := "contribution-packet"
 %%%
 
 Select an exact production use and a consequence that can be checked at its
-parent theorem. The current fixed Nat capture offers
-{bpref "nat-add-compiled-package"}[static package equations] and
-{bpref "nat-add-site"}[call-site evidence] as bounded obligations consumed by
-{bpref "nat-add-compiler-preservation"}[compiler preservation]. Neither requires
-a new proof of the captured source's arithmetic property. Candidate selection
+parent theorem. The checked {bpref "nat-add-compiled-package"}[static package]
+gives a starting point for the {bpref "nat-add-site"}[call-site
+evidence]. The fixed program already has a direct preservation proof.
+Candidate selection
 recorded in `ROOT-W6-20260928-100` was
 review, not assignment. Its three categories remain useful selection criteria:
 

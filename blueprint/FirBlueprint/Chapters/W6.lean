@@ -1364,15 +1364,10 @@ input domain from maintained semantic evidence and use
 The {bpref "nat-add-literal-prefix"}[two-literal source prefix] now does this
 for literal-produced operands, including heap-backed ones. It does not derive
 the compiler facts or cover arbitrary operand producers.
-For the first {bpref "nat-add-compiler-preservation"}[captured Nat preservation
-proof], specialize to the actual parameterized call in
-{bpref "nat-add-capture"}[] instead: reconstruct its call shape, `tobject`
-result and exact parameter/argument ABI-row equality from the generated row
-and reviewed current-state relation. Its checked
-{bpref "nat-add-capture-totality"}[source execution] and
-{bpref "nat-add-capture-preservation"}[source-heap preservation] are available
-source evidence. They neither supply those compiler metadata nor require the
-older literal prefix in this capture.
+The {bpref "nat-add-compiler-preservation"}[direct proof] uses the
+actual generated instructions. To exercise structured admission, use the
+same {bpref "nat-add-compiled-package"}[generated row] to reconstruct
+the call shape, object result and exact parameter and argument kinds.
 Alternatively, separate staging evidence from response evidence in the shared
 admission interface and establish the latter at the request step. That interface
 change needs proof-lane review; neither route is selected by this plan.

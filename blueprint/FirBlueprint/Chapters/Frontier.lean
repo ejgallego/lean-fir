@@ -57,17 +57,15 @@ The Nat capture has results at the source, compiler and emitted-byte boundaries.
   * The fixed-capture result discharges {bpref "nat-add-supported-lowering"}[successful lowering], {bpref "nat-add-canonical-type-recognition"}[canonical object ABI recognition] and {bpref "nat-add-cache-collector-empty"}[source cache emptiness]. Each invocation still supplies represented operands, the installed provider and space for the result.
 *
   * {bpref "nat-add-export-instance"}[Encoded-sum application corollary]
-  * The general encoded-sum application uses the source execution and decoding theorem on the permitted input domain.
+  * The {bpref "nat-add-executable"}[runner] prepares both inputs and returns the decoded sum exactly for positive fuel and sufficient total space.
 *
   * {bpref "nat-add-wasm-bytes"}[Closed immediate binary]
   * The production bytes decode to a zero-import module. The 20 plus 22 corollary proves its export returns i32 85 under the empty host.
 :::
 
-Successful source execution is the antecedent being preserved, rather than an
-unexplained admission/readiness certificate. The fixed-capture proof need not
-wait for a general Nat-fragment checker or {bpref "validated-return"}[general
-return assembly]. It must still prove the concrete entry, operation/invariant,
-implementation and resource facts it consumes. Its reviewed input domain does
+The direct proof uses the concrete instructions of the fixed capture. It
+bypasses the general {bpref "validated-return"}[return assembly].
+Its reviewed input domain does
 not automatically establish the broader `P_success`, faults or divergence.
 This is a current reading case, not a newly executed VBP status test.
 
