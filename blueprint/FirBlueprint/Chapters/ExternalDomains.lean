@@ -587,14 +587,28 @@ determined prefix of a successful run at each producer.
 :::
 
 
-:::theorem "numeric-preservation" (parent := "execution") (uses := "numeric-body, numeric-dispatch, supported-export-package, lcnf-entry-condition, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.NumericBody.Body.preserves, FirBlueprint.Targets.NumericBody.Body.fromValidation, FirBlueprint.Targets.NumericBody.Body.agreement") (autoDeps := false)
+:::theorem "numeric-space" (parent := "execution") (uses := "numeric-body, lcnf-entry-condition, address-space, pure-cursor-syntax") (lean := "FirBlueprint.Targets.NumericBody.Body.priced, FirBlueprint.Targets.NumericBody.reprice") (autoDeps := false)
+Every numeric body has the restricted syntax. Given any entry
+frame, the same state and witness admit a proposed reserve exactly
+when the initial cursor plus that reserve is at most 2³².
+:::
+:::proof "numeric-space" (uses := "numeric-step")
+Inspect each producer. Replace just the cache frame’s
+address budget, retaining the positive cursor and every other
+entry fact. The reverse implication reads the new budget.
+:::
+
+
+:::theorem "numeric-preservation" (parent := "execution") (uses := "numeric-body, numeric-dispatch, supported-export-package, lcnf-entry-condition, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.NumericBody.Result.post, FirBlueprint.Targets.NumericBody.Body.preserves, FirBlueprint.Targets.NumericBody.Body.fromValidation, FirBlueprint.Targets.NumericBody.Body.agreement") (autoDeps := false)
 Use the entry frame with the actual bound parameters, the matching
-cache layout and enough reserve for the prediction. A named validation
-return then gives refined termination of the selected Wasm export.
+cache layout and enough physical space for the prediction. A named
+validation return gives refined termination of the selected Wasm export.
+The final cursor is the initial cursor plus the predicted charge.
+The original frame can record a reserve of zero.
 For the combined provider, successful prediction also gives equality
 of both FIR runners at every fuel, including suspended states.
 :::
-:::proof "numeric-preservation" (uses := "numeric-recognition, numeric-laws, pure-paid-export, source-handler-replay")
+:::proof "numeric-preservation" (uses := "numeric-recognition, numeric-laws, numeric-space, pure-paid-export, source-handler-replay")
 Recover typed reads from the initial state relation. The prediction
 builds the whole paid derivation at its computed charge. Apply the
 export theorem and replay the successful restricted run under
@@ -659,7 +673,7 @@ for later inspection.
 :::
 
 
-:::definition "mixed-invocation" (parent := "contracts") (uses := "mixed-prediction, numeric-dispatch, tagged-readback, lcnf-entry-condition") (lean := "FirBlueprint.Targets.MixedArithmetic.singleDepth, FirBlueprint.Targets.MixedArithmetic.parameters, FirBlueprint.Targets.MixedArithmetic.Invocation, FirBlueprint.Targets.MixedArithmetic.event?, FirBlueprint.Targets.MixedArithmetic.inspect?, FirBlueprint.Targets.MixedArithmetic.history, FirBlueprint.Targets.MixedArithmetic.execute?") (autoDeps := false)
+:::definition "mixed-invocation" (parent := "contracts") (uses := "mixed-prediction, numeric-dispatch, tagged-readback, lcnf-entry-condition") (lean := "FirBlueprint.Targets.MixedArithmetic.singleDepth, FirBlueprint.Targets.MixedArithmetic.parameters, FirBlueprint.Targets.MixedArithmetic.Invocation, FirBlueprint.Targets.MixedArithmetic.event?, FirBlueprint.Targets.MixedArithmetic.inspect?, FirBlueprint.Targets.MixedArithmetic.history, FirBlueprint.Targets.MixedArithmetic.endCursor, FirBlueprint.Targets.MixedArithmetic.execute?") (autoDeps := false)
 Prepare both arguments in the initial store. The runner resolves
 the export, invokes Wasm, checks five names in order and reads
 the result lanes using the final heap. The first event uses the
@@ -676,7 +690,8 @@ positive nesting limit.
 :::
 :::proof "mixed-run" (uses := "mixed-compiler, mixed-cost, numeric-preservation, tagged-entry, numeric-laws")
 Build the entry from the tagged arguments and the combined
-provider laws. Apply the numeric agreement theorem. Each
+provider laws. Start with a zero reserve and recover the actual
+space from the two input allocations. Apply agreement. Each
 successful import consumes three source transitions. At the target,
 all calls are imports and no instruction requests a tail call.
 Thus one level suffices for the entire straight-line body.
@@ -684,8 +699,10 @@ Thus one level suffices for the entire straight-line body.
 
 
 :::theorem "mixed-agreement" (parent := "execution") (uses := "mixed-invocation, mixed-prediction, concrete-runtime-relation") (lean := "FirBlueprint.Targets.MixedArithmetic.inspect, FirBlueprint.Targets.MixedArithmetic.executes, FirBlueprint.Targets.MixedArithmetic.agreement") (autoDeps := false)
-For every positive nesting limit the runner returns `−z`
-and the list `[z, z, −z, −2z, −z]`. It returns no result at zero.
+For every positive nesting limit the runner returns `−z`,
+the list `[z, z, −z, −2z, −z]` and the final heap cursor.
+The cursor starts at 1024, adds 40 per input above `2147483647`
+and then the body charge. The runner returns no result at zero.
 The source conclusion identifies the complete return observation
 and the exact location counter.
 :::

@@ -475,7 +475,7 @@ The {ref "numeric-bodies"}[mixed-body proof] composes these decisions
 with natural literals and signed calls. The {bpref "numeric-recognition"}[source
 reader] determines the minimum fuel and complete return observation.
 {bpref "numeric-preservation"}[Preservation] uses the combined provider
-and an invocation-specific reserve. In the
+and the actual free space, even with zero initial reserve. In the
 {ref "mixed-arithmetic"}[five-import example] the source location count
 and the Wasm reserve change at different thresholds. The
 {bpref "mixed-agreement"}[execution theorem] reads the full

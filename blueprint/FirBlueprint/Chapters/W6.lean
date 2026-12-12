@@ -958,7 +958,8 @@ Given an actual pure response of the declared kind and a
 budget covering its cost, the frame's three implementation
 laws supply the resolved host step, runtime and value
 refinement, witness extension, resource transports and
-residual frame. Directional argument refinement suffices.
+residual frame. The actual heap cursor advances by precisely the
+response price. Directional argument refinement suffices.
 :::
 :::proof "pure-response-evidence" (uses := "pure-response-host")
 Use the staged control's argument relation at the declaration
@@ -975,6 +976,7 @@ From a validated body focus at such a site, construct all
 three source transitions and the generated Wasm path. The
 path takes the argument prefix length plus two steps. The
 continuation has the original root ABI and its residual budget.
+Staging and the destination write leave the cursor unchanged.
 :::
 :::proof "pure-response-advance" (uses := "pure-response-evidence, rooted-step-matching")
 Stage using the representation-independent call shape.
@@ -995,14 +997,37 @@ as input.
 :::
 
 
-:::theorem "pure-paid-export" (parent := "execution") (uses := "pure-paid-body, rooted-spine, lcnf-entry-condition, return-post, concrete-export-termination") (lean := "FirBlueprint.Targets.Rooted.PaidBody.follow, FirBlueprint.Targets.Rooted.PaidBody.exports") (autoDeps := false)
+:::definition "pure-cursor-syntax" (parent := "contracts") (uses := "pure-paid-body") (lean := "FirBlueprint.Targets.Rooted.LiteralOrCall, FirBlueprint.Targets.Rooted.Priced") (autoDeps := false)
+Restrict the direct lets of a paid body to natural literals
+at the ordinary object result kind. External calls still use
+the actual response shape. A final return is free.
+:::
+
+
+:::theorem "pure-literal-cursor" (parent := "execution") (uses := "pure-cursor-syntax, rooted-spine, address-space") (lean := "FirBlueprint.Targets.Rooted.storeDetermined, FirBlueprint.Targets.Rooted.literalCursor, FirBlueprint.Targets.Rooted.directAdvance") (autoDeps := false)
+Two let simulations for the same code, initial state and slot
+produce the same store. At a direct step of the restricted body,
+the validated successor therefore moves the cursor by exactly
+the natural literal cost.
+:::
+:::proof "pure-literal-cursor" (uses := "direct-admission")
+Choose an empty suffix and ask each continuation to identify its
+store. Compare the deterministic executions at a common fuel.
+Resolve the natural literal import in the given function, simulate
+its allocation and identify the store in the general direct rule.
+The direct admission excludes a named call.
+:::
+
+
+:::theorem "pure-paid-export" (parent := "execution") (uses := "pure-paid-body, pure-cursor-syntax, rooted-spine, lcnf-entry-condition, return-post, concrete-export-termination") (lean := "FirBlueprint.Targets.Rooted.PaidBody.follow, FirBlueprint.Targets.Rooted.PaidBody.exportsWithCursor, FirBlueprint.Targets.Rooted.PaidBody.exports") (autoDeps := false)
 At a supported export with matching cache names and enough
 reserved bytes, the derivation determines the exact FIR
 observation and minimum fuel, one more than its advance
 count. The compiled export terminates with the refined value
-at its selected result ABI.
+at its selected result ABI. For the restricted syntax the final
+store’s heap cursor is the initial cursor plus the entire charge.
 :::
-:::proof "pure-paid-export" (uses := "pure-response-advance, direct-admission, rooted-terminal-extraction, source-run-fuel-threshold")
+:::proof "pure-paid-export" (uses := "pure-response-advance, pure-literal-cursor, direct-admission, rooted-terminal-extraction, source-run-fuel-threshold")
 Induct through the validated focus. Each step supplies its own
 source path and leaves the suffix price available. Extract
 the terminal yielded value, then use structured adequacy and
