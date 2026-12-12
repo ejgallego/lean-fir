@@ -12,6 +12,7 @@ import FirBlueprint.Targets.NatFragmentExample
 import FirBlueprint.Targets.NatFragmentCarry
 import FirBlueprint.Targets.NatFragmentForward
 import FirBlueprint.Targets.NatFragmentShadow
+import FirBlueprint.Targets.NatFragmentProviderExamples
 import FirBlueprint.Targets.NatFragmentMultiStep
 import FirBlueprint.Targets.CoreFragmentUniversal
 import FirTalos.Correctness.FunctionExamples
@@ -1767,6 +1768,30 @@ The first entry wins every lookup at zero. At all other keys
 both lists give the same answer as well. The longer list meets the
 release bound at cursor 1064. Apply the source theorem with the
 lookup bound and pay 40 bytes for the result.
+:::
+
+
+## Positive charges at a generated entry
+
+:::definition "nat-rooted-example" (parent := "contracts") (uses := "nat-rooted-invocation, unified-program-meter, address-space-zero") (lean := "FirBlueprint.Targets.NatFragment.Provider.Paid") (autoDeps := false)
+Record a validated entry with its measured fuel threshold, a
+reserve equal to the charge, a decoded Wasm result and
+a proof excluding uniform address safety for the installed pair.
+:::
+
+
+:::theorem "nat-rooted-promotions" (parent := "execution") (uses := "nat-rooted-example, nat-add-capture, nat-fragment-plan") (lean := "FirBlueprint.Targets.NatFragment.Provider.paid, FirBlueprint.Targets.NatFragment.Provider.promotedAdd, FirBlueprint.Targets.NatFragment.Provider.promotedMulti") (autoDeps := false)
+Adding one to 2147483647 takes six source fuel units and 40
+target bytes. The four-binding example on two copies of 2147483647
+takes thirteen source fuel units and 120 bytes. The respective
+decoded results are 2147483648 and 6442450942 at every positive
+Wasm depth.
+:::
+:::proof "nat-rooted-promotions" (uses := "nat-rooted-compile, nat-add-fragment-membership, nat-fragment-diagonal")
+Substitute the two plans in the invocation theorem. The literal
+one costs zero. Each of the three additions in the second plan
+produces a promoted tag. A zero total would contradict these
+computed charges.
 :::
 
 

@@ -378,6 +378,11 @@ now consumes these results. For the canonical Nat fragment the
 {bpref "nat-rooted-success"}[body theorem] retains the full entry domain.
 Its {bpref "nat-rooted-paid"}[invocation counterpart] uses the measured
 charge and existing frame, including the frame's installed handler laws.
+The {bpref "nat-rooted-compile"}[generated entry] discharges those laws
+for a restricted addition implementation. Its
+{bpref "nat-rooted-promotions"}[positive charges] exclude uniform safety.
+The {bpref "nat-rooted-strict"}[strict provider counterexample] explains
+why import-local correctness alone does not supply the frame.
 
 The entry frame bundles current state facts with installed-handler correctness
 laws, and the resource premises quantify over guarded steps. Expose each one's

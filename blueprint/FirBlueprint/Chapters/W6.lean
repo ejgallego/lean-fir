@@ -9,6 +9,8 @@ import FirBlueprint.Targets.NatAddAdmission
 import FirBlueprint.Targets.NatFragmentNamed
 import FirBlueprint.Targets.NatFragmentEntryLaw
 import FirBlueprint.Targets.NatFragmentBudget
+import FirBlueprint.Targets.NatFragmentStrict
+import FirBlueprint.Targets.NatFragmentProviderEntry
 import FirBlueprint.Contracts.NatFragmentSupport
 import FirBlueprint.Targets.NatFragment
 import FirTalos.ConcreteRootedTerminal
@@ -899,6 +901,75 @@ actual declaration request. Construct the direct and external cases
 of the path, counting the two intermediate controls at zero. Apply
 the budget theorem. This use of the entry frame still requires its
 global handler-refinement fields.
+:::
+
+
+## Inhabiting the Nat entry frame
+
+A generated addition supplies precise ABI metadata. The entry
+frame asks about every related request, including requests that
+the generated import could never issue. This distinction affects
+which implementation can inhabit the frame.
+
+:::definition "nat-rooted-handlers" (parent := "contracts") (uses := "binary-natural-provider, nat-add-contract") (lean := "FirBlueprint.Targets.NatFragment.Provider.addOnly, FirBlueprint.Targets.NatFragment.Provider.normalize, FirBlueprint.Targets.NatFragment.Provider.handler, FirBlueprint.Targets.NatFragment.Provider.wrongResult") (autoDeps := false)
+Restrict source validation to `Nat.add`. On the concrete side,
+supply two `tobject` parameter kinds and the `tobject` result kind
+before calling the checked binary provider. Keep names, Lean types
+and argument lanes intact. The test request changes only the
+result kind of an addition to `uint64`.
+:::
+
+
+:::theorem "nat-rooted-strict" (parent := "execution") (uses := "nat-rooted-handlers, nat-source-shape, lcnf-entry-condition") (lean := "FirBlueprint.Targets.NatFragment.Provider.wrongRelated, FirBlueprint.Targets.NatFragment.Provider.strictFails") (autoDeps := false)
+For any source implementation that provides addition, the strict
+concrete provider fails the universal natural-result law in the
+entry frame. This is compatible with its import-local proof.
+:::
+:::proof "nat-rooted-strict" (uses := "nat-add-immediate-entry, nat-runtime-implementation")
+Use immediate zeros in the empty runtime. The request relation
+checks the argument kinds and the source result type, leaving the
+concrete result kind free. Allocation succeeds, yet the strict
+provider rejects the test request before decoding its inputs.
+:::
+
+
+:::theorem "nat-rooted-refinement" (parent := "execution") (uses := "nat-rooted-handlers, nat-source-shape, nat-add-contract, concrete-runtime-relation") (lean := "FirBlueprint.Targets.NatFragment.Provider.canonical, FirBlueprint.Targets.NatFragment.Provider.addition, FirBlueprint.Targets.NatFragment.Provider.implements, FirBlueprint.Targets.NatFragment.Provider.responseInj, FirBlueprint.Targets.NatFragment.Provider.integer, FirBlueprint.Targets.NatFragment.Provider.scalar, FirBlueprint.Targets.NatFragment.Provider.widen, FirBlueprint.Targets.NatFragment.Provider.normalized, FirBlueprint.Targets.NatFragment.Provider.natural") (autoDeps := false)
+The restricted source implementation provides addition and
+implements the exact addition specification. The concrete
+implementation satisfies the integer, scalar and natural laws.
+It agrees with the strict provider on every canonical request.
+:::
+:::proof "nat-rooted-refinement" (uses := "nat-add-success-domain, nat-runtime-implementation, nat-fragment-values")
+The response heap and value determine the returned natural.
+Neither a scalar nor the allocated integer response has the same
+shape. Widen each natural argument to the general object lane,
+then apply the checked binary handler at the declared signature.
+:::
+
+
+:::definition "nat-rooted-invocation" (parent := "contracts") (uses := "lcnf-entry-condition, nat-fragment-computation, nat-fragment-profile, nat-rooted-handlers, return-post, nat-add-runner, address-space") (lean := "FirBlueprint.Targets.NatFragment.Provider.inputs, FirBlueprint.Targets.NatFragment.Provider.witness, FirBlueprint.Targets.NatFragment.Provider.stack, FirBlueprint.Targets.NatFragment.Provider.Decoded, FirBlueprint.Targets.NatFragment.Provider.Calls") (autoDeps := false)
+Bind both parameters in declaration order and pass the physical
+words in reverse stack order. The invocation records the actual
+entry, the named run and its cost. When the reserve covers that
+cost, one final store and result list satisfy the return relation,
+decode to the formula and occur at exactly the positive Wasm depths.
+:::
+
+
+:::theorem "nat-rooted-compile" (parent := "execution") (uses := "nat-rooted-invocation, nat-fragment-source-rules, nat-fragment-backend-profile, symbolic-module-validation") (lean := "FirBlueprint.Targets.UnifiedFragment.generatedEntryFrame, FirBlueprint.Targets.immediateNaturalInput, FirBlueprint.Targets.NatFragment.Provider.cacheFacts, FirBlueprint.Targets.NatFragment.Provider.entryFrame, FirBlueprint.Targets.NatFragment.Provider.bodyMeasure, FirBlueprint.Targets.NatFragment.Provider.invoke, FirBlueprint.Targets.NatFragment.Provider.compile") (autoDeps := false)
+Every canonical Nat program has a single generated and resolved
+export satisfying this invocation for every pair of immediate
+inputs and every reserve fitting above the initial cursor. The
+body theorem also works in a related nonempty runtime given the
+entry and decoded operands.
+:::
+:::proof "nat-rooted-compile" (uses := "nat-rooted-refinement, nat-rooted-paid, nat-fragment-admission, nat-add-immediate-entry, nat-fragment-evaluation, nat-fragment-one-fuel, nat-fragment-decoded-return")
+Recover the two retained locals and empty cache layout from the
+generated row. Install the three implementation laws. Drop the
+zero-cost named entry step from the meter and identify its tail
+with the selected body. Pay exactly that cost, transport the natural
+through observation equality and use the flat instruction sequence
+to remove the existential fuel threshold.
 :::
 
 
