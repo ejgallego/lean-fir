@@ -1,0 +1,175 @@
+import FirBlueprint.Targets.NumericBodyRun
+
+/-! Named execution determines the whole return observation and suffices for the compiled export at the predicted budget. -/
+
+open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
+open FirTalos.Concrete FirTalos.Correctness
+open FirBlueprint.Contracts FirBlueprint.Targets.ExternalSite
+open private validationExternals from Fir.Validation.LCNF
+
+namespace FirBlueprint.Targets.NumericBody
+
+variable {ctx : Fir.Wasm.Context} {program : Fir.LeanIR.ImpureProgram}
+  {name : Name} {xs : Array (LCNF.Arg .impure)} {callee : LCNF.Decl .impure}
+  {decl : LCNF.LetDecl .impure} {code tail : LCNF.Code .impure}
+  {s t : MachineState} {impl : ExternalImpl} {obs : Observation} {v : Value}
+  {rt : RuntimeState} {env : Env} {id : FVarId} {n : Nat}
+
+variable {sym : Fir.Wasm.Module} {fn : Fir.Wasm.Function} {target : FirTalos.AdaptedModule}
+  {hosts : ResolvedHosts} {label : String} {args : Array Value}
+  {facts : ReuseCapacityFacts} {reserve : Nat} {params : List Wasm.Value}
+  {st : Wasm.Store Host} {w : RefinementWitness} {result : Result}
+
+theorem Body.named (body : Body program code)
+    (spec : ConcreteSupportedFunction program ctx code sym fn target hosts)
+    (root : spec.sourceResultKind = .tobject) (h : Agrees impl)
+    (nonempty : args.isEmpty = false)
+    (bound : bindParams spec.sourceDeclaration.params args = .ok env) (fuel : Nat) (obs : Observation) :
+    (runProgram fuel impl program spec.sourceDeclaration.name args rt = .done obs ∧
+        ∃ val, obs.outcome = .returned val) ↔
+      ∃ result, predict? program rt env code = some result ∧
+        NatFragment.advances code + 2 ≤ fuel ∧ obs = ReturnedObservation result.runtime result.value := by
+  have arity : spec.sourceDeclaration.params.size = args.size := by
+    by_contra ne
+    simp [bindParams,ne] at bound
+  have start : executeStep impl (initialState program spec.sourceDeclaration.name args rt) =
+      .next (sourceCodeState ctx rt env code) := by
+    simp [executeStep,coreStep,initialState,nonempty,invokeDecl,spec.sourceDeclarationFound,
+      arity,bound,spec.sourceDeclarationBody,sourceCodeState,spec.contextProgram]
+  have valid := spec.rootAlignedValidationState root
+  rw [← spec.contextProgram] at valid body
+  cases fuel with
+  | zero => simp [runProgram,run]
+  | succ k =>
+    have eq := body.raw_iff (ctx := ctx) (rt := rt) (env := env) valid h k obs
+    rw [spec.contextProgram] at eq
+    simpa only [runProgram,run,start,Nat.succ_le_succ_iff] using eq
+
+theorem Body.preserves (body : Body program code)
+    (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)
+    (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
+    (root : spec.sourceResultKind = .tobject) (h : Agrees impl)
+    (entry : LCNFEntryCondition spec impl facts reserve rt env st w params)
+    (calculated : predict? program rt env code = some result) (paid : result.bytes ≤ reserve) :
+    ConcreteExportTerminatesWith hosts.env target.wasmModule label st params
+      (RefinedReturnPost result.runtime result.value spec.sourceResultKind []) := by
+  have valid := spec.toConcreteSupportedFunction.rootAlignedValidationState root
+  have typed : Typed ctx env := fun _ _ found =>
+    entry.2.cacheFrame.stateRelated.stateRelated.semanticBindingAtAbi_of_getLocal spec.localsAligned found
+  rw [← spec.contextProgram] at valid body calculated
+  have path := (body.sound valid h calculated).2 typed
+  rw [← root] at path
+  exact (path.exports spec caches entry paid).2
+
+theorem Body.fromValidation (body : Body program code)
+    (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)
+    (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
+    (root : spec.sourceResultKind = .tobject) (h : Agrees impl)
+    (entry : LCNFEntryCondition spec impl facts reserve rt env st w params)
+    (nonempty : args.isEmpty = false)
+    (bound : bindParams spec.sourceDeclaration.params args = .ok env)
+    {fuel : Nat} (done : runProgram fuel validationExternals program spec.sourceDeclaration.name args rt =
+      .done obs) (returned : obs.outcome = .returned v) :
+    ∃ result, predict? program rt env code = some result ∧ NatFragment.advances code + 2 ≤ fuel ∧
+      obs = ReturnedObservation result.runtime v ∧
+      runProgram fuel impl program spec.sourceDeclaration.name args rt = .done obs ∧
+      (result.bytes ≤ reserve →
+        ConcreteExportTerminatesWith hosts.env target.wasmModule label st params
+          (RefinedReturnPost result.runtime v spec.sourceResultKind [])) := by
+  obtain ⟨result,eq,count,rfl⟩ :=
+    (body.named spec.toConcreteSupportedFunction root (impl := validationExternals)
+      (fun _ _ _ => rfl) nonempty bound fuel obs).mp ⟨done,_,returned⟩
+  have same := (body.named spec.toConcreteSupportedFunction root (rt := rt) h nonempty bound fuel _).mpr
+    ⟨result,eq,count,rfl⟩
+  cases returned
+  exact ⟨result,eq,count,rfl,same.1,body.preserves spec caches root h entry eq⟩
+
+end FirBlueprint.Targets.NumericBody
+
+/-! A source-only reader binds the arguments of a saturated non-nullary application. -/
+
+open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
+open FirTalos.Concrete FirTalos.Correctness
+open FirBlueprint.Contracts FirBlueprint.Targets.ExternalSite
+open private validationExternals from Fir.Validation.LCNF
+
+namespace FirBlueprint.Targets.NumericBody
+
+variable {ctx : Fir.Wasm.Context} {program : Fir.LeanIR.ImpureProgram}
+  {name : Name} {xs : Array (LCNF.Arg .impure)} {callee : LCNF.Decl .impure}
+  {decl : LCNF.LetDecl .impure} {code tail : LCNF.Code .impure}
+  {s t : MachineState} {impl : ExternalImpl} {obs : Observation} {v : Value}
+  {rt : RuntimeState} {env : Env} {id : FVarId} {n : Nat}
+
+variable {sym : Fir.Wasm.Module} {fn : Fir.Wasm.Function} {target : FirTalos.AdaptedModule}
+  {hosts : ResolvedHosts} {label : String} {args : Array Value}
+  {facts : ReuseCapacityFacts} {reserve : Nat} {params : List Wasm.Value}
+  {st : Wasm.Store Host} {w : RefinementWitness} {result : Result}
+
+def named? (program : Fir.LeanIR.ImpureProgram) (name : Name) (args : Array Value)
+    (rt : RuntimeState) : Option Result := do
+  let entry ← program.findDecl? name
+  let .code body := entry.value | none
+  let env ← (bindParams entry.params args).toOption
+  predict? program rt env body
+
+theorem readEntry (spec : ConcreteSupportedFunction program ctx code sym fn target hosts)
+    (bound : bindParams spec.sourceDeclaration.params args = .ok env) :
+    named? program spec.sourceDeclaration.name args rt = predict? program rt env code := by
+  simp [named?,spec.sourceDeclarationFound,spec.sourceDeclarationBody,bound,Except.toOption]
+
+theorem Body.recognizes (body : Body program code)
+    (spec : ConcreteSupportedFunction program ctx code sym fn target hosts)
+    (root : spec.sourceResultKind = .tobject) (h : Agrees impl)
+    (nonempty : args.isEmpty = false) (arity : args.size = spec.sourceDeclaration.params.size)
+    (fuel : Nat) (obs : Observation) :
+    (runProgram fuel impl program spec.sourceDeclaration.name args rt = .done obs ∧
+        ∃ val, obs.outcome = .returned val) ↔
+      ∃ result, named? program spec.sourceDeclaration.name args rt = some result ∧
+        NatFragment.advances code + 2 ≤ fuel ∧ obs = ReturnedObservation result.runtime result.value := by
+  obtain ⟨env,bound⟩ := bindParams_exists_of_size_eq _ _ arity.symm
+  rw [readEntry spec bound]
+  exact body.named spec root h nonempty bound fuel obs
+
+theorem Body.agreement (body : Body program code)
+    (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)
+    (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
+    (root : spec.sourceResultKind = .tobject)
+    (entry : LCNFEntryCondition spec source facts reserve rt env st w params)
+    (nonempty : args.isEmpty = false)
+    (bound : bindParams spec.sourceDeclaration.params args = .ok env)
+    (calculated : named? program spec.sourceDeclaration.name args rt = some result)
+    (paid : result.bytes ≤ reserve) :
+    (∀ fuel, runProgram fuel validationExternals program spec.sourceDeclaration.name args rt =
+      runProgram fuel source program spec.sourceDeclaration.name args rt) ∧
+    (∀ fuel obs, runProgram fuel validationExternals program spec.sourceDeclaration.name args rt =
+      .done obs ↔ NatFragment.advances code + 2 ≤ fuel ∧
+        obs = ReturnedObservation result.runtime result.value) ∧
+    ConcreteExportTerminatesWith hosts.env target.wasmModule label st params
+      (RefinedReturnPost result.runtime result.value spec.sourceResultKind []) := by
+  have arity : args.size = spec.sourceDeclaration.params.size := by
+    by_contra ne
+    simp [bindParams,Ne.symm ne] at bound
+  let final := ReturnedObservation result.runtime result.value
+  have done : runProgram (NatFragment.advances code + 2) source program
+      spec.sourceDeclaration.name args rt = .done final :=
+    ((body.recognizes spec.toConcreteSupportedFunction root agrees nonempty arity _ _).mpr
+      ⟨result,calculated,le_rfl,rfl⟩).1
+  have same (fuel : Nat) := (included.replay (run_done_sound _ _ _ _ done)
+    (show final.outcome = .returned result.value from rfl) (fun _ => none) fuel).1.symm
+  have ar : predict? program rt env code = some result :=
+    (readEntry spec.toConcreteSupportedFunction bound).symm.trans calculated
+  refine ⟨same,?_,body.preserves spec caches root agrees entry ar paid⟩
+  have valid := spec.toConcreteSupportedFunction.rootAlignedValidationState root
+  rw [← spec.contextProgram] at valid body ar
+  obtain ⟨last,path,terminal⟩ := (body.sound valid agrees ar).1
+  have start : executeStep source (initialState program spec.sourceDeclaration.name args rt) =
+      .next (sourceCodeState ctx rt env code) := by
+    simp [executeStep,coreStep,initialState,nonempty,invokeDecl,spec.sourceDeclarationFound,
+      ← arity,bound,spec.sourceDeclarationBody,sourceCodeState,spec.contextProgram]
+  intro fuel obs
+  unfold runProgram
+  rw [same]
+  exact SourceFuel.result_iff (.step start path) terminal
+
+end FirBlueprint.Targets.NumericBody
