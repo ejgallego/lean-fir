@@ -1,4 +1,5 @@
 import FirBlueprint.Targets.CapturedAffinePressure
+import FirBlueprint.Targets.CapturedAffineIterate
 
 /-! Exercise the real readback, allocator, generated function and result decoder.
 Run with `lake env lean Tests/CapturedAffine.lean` from the built Blueprint.
@@ -44,3 +45,13 @@ run_cmd do
       let actual := Batch.evaluate? program gas pairs
       unless actual == some prediction do
         throwError "affine sequence at {gas} gave {repr actual}, expected {repr prediction}"
+  let .ok c := FirBlueprint.Targets.UnifiedFragment.checkUnifiedCompilation program
+    | throwError "could not compile the captured affine export for iteration"
+  for (a, b) in mixed do
+    for n in [0, 1, 2, 7] do
+      let actual := evaluateIterations? c.symbolic c.target c.hosts n a b
+      let mut expected := a
+      for _ in [:n] do
+        expected := sourceAffineNat expected b
+      unless actual == some expected do
+        throwError "iteration {n} on {a}, {b} returned {actual}, expected {expected}"

@@ -263,12 +263,14 @@ rejects the push.
 The {bpref "typed-unbox-roundtrip"}[seven scalar round trips] use
 the actual operand. A {bpref "known-box-guards"}[source check] follows
 a 64-bit literal through a box and unbox even after renaming.
-A {bpref "known-box-parameter-guards"}[second check] follows an
+A {bpref "known-box-parameter-guards"}[second check] follows a
 real scalar parameter through the same operations, with a
 {bpref "known-box-parameter-run"}[compiled result] for every 64-bit word.
 A {bpref "scalar-flow-safe"}[forward scan] follows boxed values through
 increments and checks the count {bpref "scalar-flow-rebox-bound"}[separately
-for each box].
+for each box]. For straight-line code the {bpref "scalar-flow-entry-safe"}[entry scan]
+uses the physical parameters to establish binding and guards. For a sequence
+of increments its {bpref "scalar-flow-count-iff"}[count test] is exact.
 The {bpref "unbox-admission-exclusion"}[structured
 admission rule] still excludes every unbox. The
 {bpref "unified-guarded-preservation"}[compiled theorem]
@@ -281,7 +283,11 @@ when it exceeds the Wasm32 address space. The
 {bpref "unified-capacity-meter"}[largest legal Array capacity] illustrates
 this distinction. Input-only bounds are proved for the
 {bpref "unified-mixed-trace"}[word round trip] and a
-{bpref "unified-capacity-boundary"}[variable-capacity push].
+{bpref "unified-capacity-boundary"}[variable-capacity push]. At capacity zero the
+{bpref "zero-push-run"}[compiled push traps] on the first write.
+An {bpref "array-read-fresh"}[Array read] can instead retain the receiver as
+its fallback. Each such read consumes one reference count increment, even
+though the allocation cursor stays fixed.
 For {bpref "unified-factorial-range"}[recursive factorial], the exact
 address budget covers inputs through 70,201. The
 {bpref "unified-showcase-range"}[mixed export] also covers this range,
@@ -312,6 +318,9 @@ For {bpref "affine-batch-execution"}[a sequence of calls on the same store],
 the runner reports the completed answers before a failure.
 The {bpref "affine-batch-width"}[sharp batch limits] explain how
 {bpref "affine-batch-stop"}[the next call fails] at maximal inputs.
+When each {bpref "affine-iteration-run"}[result becomes the next input],
+the two operands are allocated only once. The cumulative cost determines
+the {bpref "affine-iteration-trap"}[first failing iteration].
 
 The
 {bpref "resident-list-contiguous-agreement"}[contiguous layout] connects a

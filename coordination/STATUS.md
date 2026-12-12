@@ -8,21 +8,21 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Local main `fd0111d17` includes the diagonal affine trap and repeated sums. Arbitrary affine batches and scalar flow through `9f7f5f8dc`. Next extend entry checks to represented operands. No production contracts changed. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Local main `e87b8442d` includes arbitrary affine batches and scalar flow. Represented entry checks and retained Array reads through `a70e6bd3e`. Next relate the fallback trap to the raw source run. No production contracts changed. |
 
 ## Active proof work
 
 Each worker has a single lease under `blueprint/FirBlueprint/Targets/`
 in `.worktrees/swarm-<lane>` on `swarm/<lane>` unless noted below. Astra owns integration,
-the captured runners and their gas and space bounds in `.worktrees/swarm-sum`
+the captured runners, `UnifiedScalarFlow*.lean` and `UnifiedGet*.lean` in `.worktrees/swarm-sum`
 on `swarm/sum`, and the chapter associations in the integration worktree.
 
 | Lane | Lease | Goal |
 |---|---|---|
-| entry | `UnifiedNaturalEntry.lean`, `CapturedList{Encoding,Reads,Addition}.lean`, `CapturedAffineMachine*.lean`, `CapturedAffineSuccess*.lean`, `CapturedAffineIterate*.lean` | Store and trace through `687b26023`. Feed each result into the next call on `swarm/entry-success`. |
+| entry | `UnifiedNaturalEntry.lean`, `CapturedList{Encoding,Reads,Addition}.lean`, `CapturedAffineMachine*.lean`, `CapturedAffineSuccess*.lean`, `CapturedAffineIterate*.lean` | Feedback and first failing iteration through `83d5cd234` on `swarm/entry-success`. |
 | operands | `UnifiedKnownBox*.lean`, `UnifiedArrayMany*.lean` | Compiled parameter round trip through `331bd5967`. Check repeated Array pushes. |
 | resources | `UnifiedIncrement*.lean` | First compiled overflow through `98407ade1`. Generalize to arbitrary prefixes. |
-| challenge | `UnifiedCapacityRejection*.lean` | Prove the compiled zero-capacity trap for the installed in-place Array provider. |
+| challenge | `UnifiedCapacityRejection*.lean` | Compiled zero-capacity trap through `c1b19fb06`. Check allocation failure before the push. |
 
 ## Proof boundaries
 
