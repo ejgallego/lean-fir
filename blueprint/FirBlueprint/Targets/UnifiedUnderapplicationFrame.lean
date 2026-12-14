@@ -97,7 +97,9 @@ theorem underapplication_preservesExecutionState
       PhysicalValueRel nextWitness resultKind (.i32 (UInt32.ofNat word.value))
         (.object (.heap runtime.nextLocation)) ∧
       witness.Extends nextWitness ∧
-      HeaderCapacityTransport store.host.runtime.heap next.host.runtime.heap witness := by
+      HeaderCapacityTransport store.host.runtime.heap next.host.runtime.heap witness ∧
+      nextWitness = witness.bindClosure runtime.nextLocation word target.name parameterKinds.size
+        (parameterKinds.extract 0 (captures.size + argumentKinds.size)) := by
   have failureClear : clearFailure store = store :=
     clearFailure_eq_self_of_failure_none state.clear
   have rows :=
@@ -135,11 +137,11 @@ theorem underapplication_preservesExecutionState
         parameterKinds.size := by
     rw [combinedSize]
     exact under
-  obtain ⟨next, word, nextWitness, invoked, nextState, resultRel, growth, capacity⟩ :=
+  obtain ⟨next, word, nextWitness, invoked, nextState, resultRel, growth, capacity, binding⟩ :=
     partialApply_preservesExecutionState state heapResult combinedOperands
       combinedUnder arityFits targetIdEq targetLookup descriptorIdEq descriptorLookup
   rw [combinedSize] at invoked
   exact ⟨physicalCaptures, next, word, nextWitness,
-    capturesAssembly, invoked, nextState, resultRel, growth, capacity⟩
+    capturesAssembly, invoked, nextState, resultRel, growth, capacity, binding⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

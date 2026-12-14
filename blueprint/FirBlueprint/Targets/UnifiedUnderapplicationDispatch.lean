@@ -1,3 +1,5 @@
+import FirBlueprint.Targets.ClosureArityBound
+import FirBlueprint.Targets.ClosurePrefixAlignment
 import FirBlueprint.Targets.UnifiedClosureConsumption
 import FirBlueprint.Targets.UnifiedUnderapplicationArguments
 import FirBlueprint.Targets.UnifiedUnderapplicationMatch
@@ -165,7 +167,6 @@ theorem compiledUnderapplication_dispatch
     (selectedTarget : target ∈ (context.closureCandidates?.getD context.program.decls).toList)
     (parameters : declarationParameterKinds? context.program target = some parameterKinds)
     (under : captures.size + site.argumentKinds.size < parameterKinds.size)
-    (arityFits : parameterKinds.size < UInt32.size)
     (heapResult : site.resultKind = .object ∨ site.resultKind = .tobject)
     (argumentsRefine : kindsRefine site.argumentKinds
       (parameterKinds.extract captures.size (captures.size + site.argumentKinds.size)) = true)
@@ -194,6 +195,7 @@ theorem compiledUnderapplication_dispatch
       ExecutionState provider
         (semanticClosureResult consumed target.name parameterKinds.size (captures ++ site.semanticArgs))
         next nextWitness reserve ∧
+      ClosureAllocationsAbiAligned context.program nextWitness ∧
       witness.Extends nextWitness ∧
       HeaderCapacityTransport initial.host.runtime.heap next.host.runtime.heap witness ∧
       ∀ (externals : ExternalImpl) (continuation : LCNF.Code .impure),
@@ -221,6 +223,7 @@ theorem compiledUnderapplication_dispatch
     related.resolve closureLookup closureFound closureKindAt
   obtain ⟨address, rfl, mapped⟩ := valueRel.heapAddress
   -- Recover every matcher from the adapted chain, then locate the first hit.
+  have arityFits := closureArity_fits state.related mapped found live objectEq
   obtain ⟨rows, rowsEq⟩ := spec.saturatedClosureCandidateAdapterResolver site adaptedCode
   obtain ⟨candidates, executed⟩ :=
     ClosureCandidateAdapterCase.executeAll_of_refines (closureIndex := closureIndex) rows
@@ -267,7 +270,7 @@ theorem compiledUnderapplication_dispatch
   rw [middleState.tables.dispatch] at targetIdEq
   rw [← middleState.tables.descriptors] at descriptorIdEq
   obtain ⟨physicalArgs, next, word, nextWitness, assembly, invoked, post, resultRel,
-      extension, lastTransport⟩ :=
+      extension, lastTransport, binding⟩ :=
     compiledUnderapplication_preservesExecutionState spec closureFound closureLocal
       assembledCode snapshot appRel refines site.argumentsCompiled site.argumentsEvaluated envRelated
       argumentsRefine under arityFits heapResult targetIdEq (targetLookupOfId targetIdEq)
@@ -279,7 +282,10 @@ theorem compiledUnderapplication_dispatch
   have chain := instructions_compileClosureDispatch _ generated closureFound resultFound
   rw [adaptedCode] at chain
   cases Except.ok.inj chain
-  refine ⟨next, updated, nextWitness, post, extension,
+  have nextAligned : ClosureAllocationsAbiAligned context.program nextWitness := by
+    rw [binding]
+    exact closurePrefix_bind_aligned aligned targetFound parameters under
+  refine ⟨next, updated, nextWitness, post, nextAligned, extension,
     MappedHeaderCapacityTransport.trans firstTransport lastTransport, ?_⟩
   intro externals continuation
   refine ⟨underapplicationSource site sourceClosure targetFound parameters under take

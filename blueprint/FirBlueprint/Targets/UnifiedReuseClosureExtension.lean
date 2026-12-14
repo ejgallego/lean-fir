@@ -128,7 +128,8 @@ theorem partialApply_preservesExecutionState
       PhysicalValueRel nextWitness resultKind (.i32 (UInt32.ofNat word.value))
         (.object (.heap runtime.nextLocation)) ∧
       witness.Extends nextWitness ∧
-      HeaderCapacityTransport store.host.runtime.heap next.host.runtime.heap witness := by
+      HeaderCapacityTransport store.host.runtime.heap next.host.runtime.heap witness ∧
+      nextWitness = witness.bindClosure runtime.nextLocation word function arity fieldKinds := by
   obtain ⟨captures, decoded, length, semanticLength, related⟩ := operands.decodePhysicalLanes 0
   have count : fieldKinds.size = captures.toArray.size := by simpa using length.symm
   have semanticCount : semantic.size = captures.toArray.size := by
@@ -165,7 +166,7 @@ theorem partialApply_preservesExecutionState
       cases objectEq
     · exact state.objects location cell ctor old objectEq
   refine ⟨_, word, _, invoked, ⟨post, fields, state.installed, clear, ?_, budget⟩,
-    result, growth, capacity⟩
+    result, growth, capacity, rfl⟩
   exact ⟨growth.closureDispatch.trans state.tables.dispatch,
     state.tables.descriptors.trans growth.closureDescriptors.symm⟩
 

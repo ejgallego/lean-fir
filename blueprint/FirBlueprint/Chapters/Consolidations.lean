@@ -36,6 +36,7 @@ import FirBlueprint.Targets.UnifiedUnderapplicationFrame
 import FirBlueprint.Targets.UnifiedClosureConsumption
 import FirBlueprint.Targets.UnifiedUnderapplicationArguments
 import FirBlueprint.Targets.UnifiedUnderapplicationDispatch
+import FirBlueprint.Targets.ClosureReadiness
 import FirBlueprint.Targets.ResidentLinkerRefinement
 import FirBlueprint.Targets.BinaryRoundTripUnconditional
 import FirBlueprint.Targets.NatFragmentWasmBytes
@@ -3517,6 +3518,13 @@ consumes the original closure and retains shared captures. The
 {bpref "unified-reuse-closure-underapplication-arguments"}[compiled arguments]
 run in the resulting store. The proof follows both machines through the
 binding of the new closure and leaves the continuation arbitrary.
+
+Two sufficient conditions make the remaining premises more concrete.
+The {bpref "unified-reuse-closure-ready"}[capture count bound] accounts
+for repeated references before the shared closure is consumed.
+The {bpref "unified-reuse-closure-operation-ids"}[table membership theorem]
+resolves both IDs for a partial application in the generated operations
+when the installed tables have representable indices.
 The {bpref "unified-reuse-closure-mixed-witness"}[mixed execution] exercises
 reset, retained reuse, PAP, underapplication, and saturation in one export.
 
@@ -3531,8 +3539,8 @@ The remaining induction needs an admission invariant relating each reached
 closure's origin, capture descriptor, and call arguments to the exact row in
 the selected compiler table. It must carry that invariant through reset,
 reuse, decrement, calls, and joins. It must also supply the retention
-capacity and table entries required at each application and establish ABI
-alignment for the newly allocated closures. For saturated calls the
+capacity and table entries required at each application and maintain ABI
+alignment across other heap updates. For saturated calls the
 {bpref "closure-call-closure"}[closed-ingress contract] still needs statement
 review and a derivation of `SaturatedClosureCallResolution.closedIngressTarget`
 from maintained source invariants.
@@ -3672,28 +3680,121 @@ values. Apply the capture and allocation theorem to these arguments, then
 compose the two stack computations in call order.
 :::
 
+:::theorem "unified-reuse-closure-retention-counts" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureRetainCapacity_of_counts") (autoDeps := false)
+For each live cell, add its current reference count to the number of times
+its location occurs among the values to retain. If every sum fits in a
+32-bit count, each increment along any successful prefix fits as well.
+:::
+
+:::proof "unified-reuse-closure-retention-counts"
+Track a cell backwards across a single retain and then across a prefix.
+Its count can grow by at most the number of references to that location
+in the prefix. The current occurrence accounts for the next increment.
+:::
+
+:::theorem "unified-reuse-closure-take" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.takeClosureApplication_exists") (autoDeps := false)
+A live closure with positive reference count or persistent status can be
+consumed if each of its captured heap references is live. This includes
+repeated references to the same location.
+:::
+
+:::proof "unified-reuse-closure-take"
+Persistence requires no update. Exclusive consumption frees the parent.
+For a shared closure, decreasing the parent count preserves liveness.
+Each subsequent retain preserves the liveness needed by the remaining fold.
+:::
+
+:::theorem "unified-reuse-closure-ready" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureApplication_ready") (autoDeps := false)
+Suppose a live closure is owned or persistent, its captured references are
+live, and each live cell's count plus its multiplicity among the captures
+fits in 32 bits. Then source consumption succeeds and the matcher has
+retention capacity after the parent decrement.
+:::
+
+:::proof "unified-reuse-closure-ready" (uses := "unified-reuse-closure-take, unified-reuse-closure-retention-counts")
+Apply the source consumption theorem. A parent decrement can only reduce
+the count used in the multiplicity bound. Other lookups are unchanged,
+so the same bound suffices at the start of the retain fold.
+:::
+
+:::theorem "unified-reuse-closure-table-membership" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.partialApply_mem_tables") (autoDeps := false)
+Each partial-application operation in the compiler's runtime operations
+contributes its function name and capture descriptor to the respective
+first-use tables.
+:::
+
+:::proof "unified-reuse-closure-table-membership"
+Induct over the collecting folds. An insertion preserves previous members
+and makes the current key available even when it was already present.
+:::
+
+:::theorem "unified-reuse-closure-table-ids" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureIds_of_membership") (autoDeps := false)
+If the target and capture descriptor are present and each table has at
+most two to the power 32 entries, both checked ID computations succeed.
+:::
+
+:::proof "unified-reuse-closure-table-ids"
+The first matching index is strictly below the table size. Thus even a
+table with exactly two to the power 32 entries has representable indices.
+:::
+
+:::theorem "unified-reuse-closure-operation-ids" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureIds_of_operation") (autoDeps := false)
+Suppose the witness carries the compiler's first-use tables and their
+indices fit in 32 bits. A partial application in the runtime operation
+list has both a target ID and a capture descriptor ID.
+:::
+
+:::proof "unified-reuse-closure-operation-ids" (uses := "unified-reuse-closure-table-membership, unified-reuse-closure-table-ids")
+Obtain both membership facts from the operation, rewrite through the
+installed tables and apply the checked index bound.
+:::
+
+:::theorem "unified-reuse-closure-arity" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureArity_fits") (autoDeps := false)
+The arity of a mapped live closure in a related runtime fits in 32 bits.
+:::
+
+:::proof "unified-reuse-closure-arity"
+The concrete heap relation supplies a closure whose metadata decodes
+successfully. Its arity is read from a 32-bit header field.
+:::
+
+:::theorem "unified-reuse-closure-prefix-alignment" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closurePrefix_bind_aligned") (autoDeps := false)
+Suppose closure allocation descriptors are aligned with the program ABI.
+For a known declaration with known parameter kinds, binding a new closure
+with a strict prefix of those kinds preserves alignment.
+:::
+
+:::proof "unified-reuse-closure-prefix-alignment"
+A strict prefix has the requested length. Each ABI kind refines itself,
+so the new descriptor satisfies the declaration's prefix condition.
+The witness update preserves the invariant for all other addresses.
+:::
+
 :::theorem "unified-reuse-closure-underapplication-dispatch" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledUnderapplication_dispatch") (autoDeps := false)
 Consider a nonempty closure application in a supported function whose
 let value compiles and adapts. Assume related locals, a valid result slot,
 a live source closure with a selected target, and ABI-aligned closure
 allocations. The arguments refine the next parameter slice and leave at
 least one parameter unfilled. Assume successful source consumption, capacity
-for shared retention, a fitting arity, a heap-capable result, successful
+for shared retention, a heap-capable result, successful
 target and combined descriptor resolution, and the allocation charge plus
 a reserve.
 
 The compiled let simulates the source call for every continuation. It binds
 the fresh closure containing the old captures followed by the evaluated
 arguments. The resulting execution state retains the reserve, extends the
-witness and preserves existing header capacities.
+witness, preserves existing header capacities and maintains ABI alignment
+for the next application.
 :::
 
-:::proof "unified-reuse-closure-underapplication-dispatch" (uses := "unified-reuse-closure-underapplication-match, unified-reuse-closure-consumption, unified-reuse-closure-underapplication-arguments")
+:::proof "unified-reuse-closure-underapplication-dispatch" (uses := "unified-reuse-closure-underapplication-match, unified-reuse-closure-consumption, unified-reuse-closure-underapplication-arguments, unified-reuse-closure-arity, unified-reuse-closure-prefix-alignment")
 The compiler and adapter recover the candidate chain. Resolve the closure
 local and identify the first matching branch. Its recorded successor is the
 store after closure consumption. Use the snapshot and name uniqueness to
 recover the target declaration and the capture ABI. Execute the combined
 argument prefix and the resolved partial-application import in that store.
+The live header gives the arity bound. The exact witness update binds the
+combined parameter prefix, preserving alignment.
 
 The source stages the application, allocates the larger closure and resumes
 the binding frame. On the Wasm side, the branch writes the local, the

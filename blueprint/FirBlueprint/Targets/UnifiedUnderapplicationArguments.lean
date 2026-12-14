@@ -84,7 +84,9 @@ theorem compiledUnderapplication_preservesExecutionState
       PhysicalValueRel nextWitness resultKind (.i32 (UInt32.ofNat word.value))
         (.object (.heap runtime.nextLocation)) ∧
       witness.Extends nextWitness ∧
-      HeaderCapacityTransport store.host.runtime.heap next.host.runtime.heap witness := by
+      HeaderCapacityTransport store.host.runtime.heap next.host.runtime.heap witness ∧
+      nextWitness = witness.bindClosure runtime.nextLocation word target.name parameterKinds.size
+        (parameterKinds.extract 0 (captures.size + argumentKinds.size)) := by
   obtain ⟨targetCaptures, targetArguments, capturesAdapted, argumentsAdapted, targetEq⟩ :=
     instructions_append_eq_ok combinedAdapted
   subst targetArgs
@@ -95,7 +97,7 @@ theorem compiledUnderapplication_preservesExecutionState
     constructorArgsReady_of_compileArgs spec.localsAligned argumentsCompiled
       argumentsAdapted argumentsEvaluated stateRelated
   obtain ⟨physicalCaptures, next, word, nextWitness,
-      capturesAssembly, invoked, nextState, resultRel, growth, capacity⟩ :=
+      capturesAssembly, invoked, nextState, resultRel, growth, capacity, binding⟩ :=
     underapplication_preservesExecutionState spec closureFound closureLocal
       capturesAdapted applicationFound applicationRelated captureKindsRefine
       newArguments argumentsRefine under arityFits heapResult targetIdEq
@@ -103,6 +105,6 @@ theorem compiledUnderapplication_preservesExecutionState
   exact ⟨physicalCaptures ++ physicalNewArgs, next, word, nextWitness,
     capturesAssembly.append
       (ClosureArgumentAssembly.ofConstructorArgsReady argumentsReady),
-    invoked, nextState, resultRel, growth, capacity⟩
+    invoked, nextState, resultRel, growth, capacity, binding⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
