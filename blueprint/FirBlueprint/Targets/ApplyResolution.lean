@@ -1,4 +1,5 @@
 import FirTalos.ConcreteReuseCapacityCacheCorrectness
+import FirTalos.ConcreteFinalLcnfTyping
 
 open Lean Lean.Compiler Fir.LeanIR.Impure Fir.Wasm FirTalos.Concrete
 
@@ -9,41 +10,6 @@ private theorem bindParams_exists_of_size_eq
     (arity : args.size = params.size) :
     ∃ env, bindParams params args = .ok env := by
   simp [bindParams, arity]
-
-private theorem optionListMapM_length_eq
-    {α β : Type} {f : α → Option β} {xs : List α} {ys : List β}
-    (mapped : xs.mapM f = some ys) : ys.length = xs.length := by
-  induction xs generalizing ys with
-  | nil =>
-      have ysEq : ys = [] := by simpa using mapped.symm
-      subst ys
-      rfl
-  | cons head tail ih =>
-      cases headResult : f head with
-      | none => simp [List.mapM_cons, headResult] at mapped
-      | some value =>
-          cases tailResult : tail.mapM f with
-          | none => simp [List.mapM_cons, headResult, tailResult] at mapped
-          | some values =>
-              have ysEq : ys = value :: values := by
-                simpa [List.mapM_cons, headResult, tailResult] using mapped.symm
-              subst ys
-              simp [ih tailResult]
-
-private theorem declarationParameterKinds?_size_eq
-    {program : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
-    {ks : Array AbiKind}
-    (known : declarationParameterKinds? program d = some ks) :
-    ks.size = d.params.size := by
-  unfold declarationParameterKinds? at known
-  rw [Array.mapM_eq_mapM_toList] at known
-  cases listKnown : d.params.toList.mapM (declarationParamKind? program d) with
-  | none => simp [listKnown] at known
-  | some listKinds =>
-      have ksEq : ks = listKinds.toArray := by
-        simpa [listKnown] using known.symm
-      rw [ksEq]
-      simpa using optionListMapM_length_eq listKnown
 
 /-- Construct a `SaturatedClosureCallResolution` directly from an actual
 saturated call site, a live heap closure cell whose arity matches the target
@@ -82,7 +48,7 @@ theorem projection_resolution
       _ = caps.size + site.args.size := by rw [site.semanticArgs_size]
       _ = caps.size + site.argumentKinds.size := by rw [site.argumentKinds_size]
       _ = ks.size := saturated
-      _ = d.params.size := declarationParameterKinds?_size_eq parameters
+      _ = d.params.size := declarationParameterKinds?_size_of_some parameters
   obtain ⟨calleeEnv, bound⟩ := bindParams_exists_of_size_eq arity
   exact ⟨{
     location := loc

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PapCompileInversion
 import FirBlueprint.Targets.RcPrefixSimulation
 import FirBlueprint.Targets.RcCallCells
 import FirBlueprint.Targets.RcCaptureTransport
@@ -43,7 +44,6 @@ theorem compiledPap_rc_prefix
     {params : Array AbiKind}
     (parameters : declarationParameterKinds? context.program target = some params)
     (fixedRefine : kindsRefine fields (params.extract 0 fields.size) = true)
-    (strict : captures.size < target.params.size)
     (adapted : CodeAdapted context sm sf labels
       (.let pap (rcPrefix pap.fvarId steps k)) code)
     (balance : rcBalance 1 steps = some owners)
@@ -57,6 +57,7 @@ theorem compiledPap_rc_prefix
       ((ClosureLayout.ofCaptures fields).allocationBytes + reserve)) :
     let middleEnv := bind env pap.fvarId (.object (.heap runtime.nextLocation))
     let created := semanticClosureResult runtime target.name target.params.size captures
+    captures.size < target.params.size ∧
     ∃ (before : RuntimeState) (store : Wasm.Store Host) (middleLocals : Wasm.Locals)
         (midWitness : RefinementWitness) (callBody : Wasm.Program),
       findCell? before.heap runtime.nextLocation =
@@ -82,6 +83,11 @@ theorem compiledPap_rc_prefix
             initial locals witness tail Q := by
   obtain ⟨papSource, bodySource, papCode, bodyCode, i', compiled, bodyCompiled, papAdapted,
       bodyAdapted, firstFound, codeEq⟩ := FirTalos.Concrete.CodeAdapted.let_eq adapted
+  obtain ⟨actual, _, _, _, found, _, fewer, _⟩ := papCompile_invert producer compiled
+  cases Option.some.inj (found.symm.trans targetFound)
+  have strict : captures.size < target.params.size := by
+    rw [evalArgs_size_of_ok evaluated]
+    exact fewer
   have compatible : ∀ ks, declarationParameterKinds? context.program target = some ks →
       kindsRefine fields (ks.extract 0 fields.size) = true := by
     intro ks h
@@ -110,7 +116,7 @@ theorem compiledPap_rc_prefix
       rcRun, rcWP⟩ :=
     rcPrefix_simulates spec resultCompiled kindOk bound middleRelated prefixAdapted
       inserted rfl rfl balance midState
-  refine ⟨before, store, middleLocals, midWitness, callBody, atCall, cursor, same,
+  refine ⟨strict, before, store, middleLocals, midWitness, callBody, atCall, cursor, same,
     callState, midAbi, grew, HeaderCapacityTransport.transAcross firstFrame
       (WitnessTransport.ofExtension grew) rcFrame, lengths', middleRelated, callBodyOk, ?_, ?_⟩
   · intro externals
@@ -217,11 +223,11 @@ theorem compiledPap_rc_underapply
             code
             initial locals witness tail Q := by
   have arity := declarationParameterKinds?_size_of_some parameters
-  obtain ⟨before, store, middleLocals, midWitness, callBody, atCall, cursor, same,
+  obtain ⟨_, before, store, middleLocals, midWitness, callBody, atCall, cursor, same,
       callState, midAbi, grew, firstFrame, lengths', middleRelated, callBodyOk,
       prefixRun, prefixWP⟩ :=
     compiledPap_rc_prefix spec producer targetFound kindEq resultCompiled heapResult row
-      evaluated arityFits parameters fixedRefine (by omega) adapted balance lengths envRelated
+      evaluated arityFits parameters fixedRefine adapted balance lengths envRelated
       aligned dispatch descriptors size state
   obtain ⟨callSource, tailSource, callCode, rest, j', callCompiled, tailCompiled,
       callAdapted, tailAdapted, secondFound, bodyEq⟩ :=

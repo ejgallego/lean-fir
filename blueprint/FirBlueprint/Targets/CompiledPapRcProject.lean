@@ -119,22 +119,11 @@ theorem compiledPap_rc_project
             code
             initial locals witness tail Q := by
   have arity := declarationParameterKinds?_size_of_some parameters
-  have positiveArgs : 0 < newKinds.size := by
-    have count {args : List (LCNF.Arg .impure)} {code : List Fir.Wasm.Instruction}
-        {ks : List AbiKind} (h : ConstructorArgsCompiled context args code ks) :
-        ks.length = args.length := by
-      induction h <;> simp_all only [List.length_cons, List.length_nil]
-    have length : newKinds.size = args.size := by
-      simpa using count (ConstructorArgsCompiled.ofCompileArgs newCompiled)
-    rw [length]
-    apply Nat.pos_of_ne_zero
-    intro zero
-    simp [Array.isEmpty, zero] at nonempty
-  obtain ⟨before, store, middleLocals, midWitness, callBody, atCall, cursor, same,
+  obtain ⟨strict, before, store, middleLocals, midWitness, callBody, atCall, cursor, same,
       callState, midAbi, grew, firstFrame, lengths', middleRelated, callBodyOk,
       prefixRun, prefixWP⟩ :=
     compiledPap_rc_prefix spec producer targetFound kindEq resultCompiled heapResult row
-      evaluated arityFits parameters fixedRefine (by omega) adapted balance lengths envRelated
+      evaluated arityFits parameters fixedRefine adapted balance lengths envRelated
       aligned dispatch descriptors size state
   obtain ⟨callSource, tailSource, callCode, rest, j', callCompiled, tailCompiled,
       callAdapted, tailAdapted, secondFound, bodyEq⟩ :=
@@ -198,7 +187,7 @@ theorem compiledPap_rc_project
   have binding := r.parametersBound
   rw [targetEq, captured, semantic] at binding
   refine ⟨value, r.calleeEnv, rest, consumed, next, updated, midWitness, binding, read,
-    position, ⟨by omega, before, prefixRun, taken⟩, old, ?_, (closureTake_frame taken).1.trans cursor, post, midAbi,
+    position, ⟨strict, before, prefixRun, taken⟩, old, ?_, (closureTake_frame taken).1.trans cursor, post, midAbi,
     grew.closureDispatch.trans dispatch, grew.closureDescriptors.trans descriptors,
     grew, HeaderCapacityTransport.transAcross firstFrame (WitnessTransport.ofExtension grew)
       step.capacityTransport, step.nextRelated.1, ⟨tailSource, tailCompiled, tailAdapted⟩, ?_⟩
