@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | `305fc861f` proves saturated dispatch, including consumption and the caller result, conditional on a capacity-preserving callee execution and the stated ABI, runtime and compiler premises. Discharge the callee premise for parameter returns. The separate site checkout measures `ea752c9e8`. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Workers 01–12 supplied the dispatcher proofs from `ea752c9e8`. Both reviews returned. Leases closed. Astra integrated and documented the combined result. W6 admission remains under review. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Projection bodies now give the actual parameter value and preserve the post-take runtime, witness and reserve (`063d9caf3`). The matched example and tests cover both slots (`01c10b7aa`). Compose this with a generated PAP and checked reference counts. The dedicated site checkout measures authored changes. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Workers 01–10 have isolated `blueprint/FirBlueprint/Targets/Return*.lean` leases from `71e22be25` through review handoff. Astra integrates selected proofs. The general W6 claim remains under statement review. |
 
 ## Proof checkpoints
 
