@@ -1,3 +1,5 @@
+import FirBlueprint.Targets.PairGeneratedRoot
+import FirBlueprint.Targets.PairRuntimeMembers
 import FirBlueprint.Targets.PairValidatedFocus
 import FirBlueprint.Targets.PairPapBoundary
 import FirBlueprint.Targets.PairFrameSafety
@@ -1611,4 +1613,158 @@ For the projection program, a name filter covers every creation site if and only
 
 :::proof "closure-origin-reachablecode" (uses := "closure-origin-stable, closure-origin-attained, closure-origin-admit, closure-origin-finite")
 For sufficiency, apply preservation after allocation and use both residual results. For necessity, run the schedule to its end. At this reached call, admission forces the selected target. The two initial transitions are outside the quantifier.
+:::
+
+# A validated entry outside the admission rules
+%%%
+tag := "closure-funded-entry"
+%%%
+
+The previous section identified a missing rule at the opening binding.
+That observation alone leaves a possibility that no validated compiler
+state ever reaches the binding. Here we construct the entry, supply the
+allocation budget and follow the result back to a decoded Wasm value.
+
+:::definition "closure-origin-family" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.symbolicModule") (autoDeps := false)
+For an arbitrary schedule the caller contains the corresponding list of count operations. The two generated functions determine the imported operations, the dispatch table and the closure descriptors.
+:::
+
+:::theorem "closure-origin-collector" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.collection_split, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCode_collectInstruction_abiWellFormed, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCode_collectInstruction_size_le, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.collect_tail") (autoDeps := false)
+Immediately before the count operations the compiler has collected exactly the partial application import. The schedule and the dispatch tail preserve ABI well-formedness and add at most one import per operation and eight for dispatch.
+:::
+
+:::proof "closure-origin-collector"
+Evaluate the projection and the initial capture. An insertion extends the import array by at most one and every count operation has a valid signature. For each of the two dispatch candidates inspect both matcher calls, the partial application and the projection.
+:::
+
+:::theorem "closure-origin-members" (parent := "execution") (uses := "closure-origin-family, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.mem_foldl_countCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.mem_foldl_dispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.mem_collectRuntimeOps_iff") (autoDeps := false)
+The runtime operations are exactly the eight fixed operations and the increments and decrements that actually occur in the schedule. Repeated occurrences need no new import.
+:::
+
+:::proof "closure-origin-members"
+Maintain agreement between the collector’s set of seen operations and its output. Follow the generated schedule and both dispatch branches. Membership persists through insertion and each encountered call contributes its key.
+:::
+
+:::theorem "closure-origin-lowered" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.lowered, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.collected_bounds, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.lowered_schedule") (autoDeps := false)
+Every invocation lowers to the specified symbolic module, with at most nine imports plus the schedule length.
+:::
+
+:::proof "closure-origin-lowered" (uses := "closure-origin-collector, closure-origin-functions, closure-origin-validatepair")
+Compose the three parts of the collector and discharge the ABI check. Evaluate declaration lowering with the empty cache and use the collected array length to bound imports.
+:::
+
+:::definition "closure-origin-rootargs" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.inputs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.allocation") (autoDeps := false)
+The initial Wasm operand stack places the second encoded input on top. Reserve the allocation size of a closure with one general object capture.
+:::
+
+:::theorem "closure-origin-reserve" (parent := "execution") (uses := "closure-origin-rootargs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.cache, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.allocated_budget") (autoDeps := false)
+Checked compilation gives a valid empty cache. The initial concrete store and witness support the exact forty-byte reserve and the source closure ABI.
+:::
+
+:::proof "closure-origin-reserve" (uses := "closure-origin-context")
+The lowerer uses the computed cache names as initializers. There are none. Instantiate the initial runtime relation with the one-capture layout.
+:::
+
+:::theorem "closure-origin-generatedrow" (parent := "execution") (uses := "closure-origin-trial, supported-export-package") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.generated_export") (autoDeps := false)
+A successful lowering, adaptation and host resolution provide the generated entry row and its supported main export together. They select the same target function and the caller has the general object result kind and no candidate filter.
+:::
+
+:::proof "closure-origin-generatedrow" (uses := "closure-origin-cover, closure-origin-locals")
+Use the compiler’s lowered declaration to construct the generated row, then use that row to build the export. Its source name selects the caller layout.
+:::
+
+:::theorem "closure-origin-rootlocals" (parent := "execution") (uses := "closure-origin-trial, closure-origin-rootargs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.rootSlots, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.rootOperands") (autoDeps := false)
+For any generated caller row, the first two locals hold the two encoded inputs in source order. The semantic parameters, physical stack and local bindings agree for every encodable pair.
+:::
+
+:::proof "closure-origin-rootlocals" (uses := "closure-origin-classify, closure-origin-pairing")
+Use the parameter classification to recover the exact slots. Reverse the operand stack, bind the semantic parameters and read positions zero and one of the target function’s initial locals.
+:::
+
+:::theorem "closure-origin-rootframe" (parent := "execution") (uses := "lcnf-entry-condition") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.ownershipFrame, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.rootFrame") (autoDeps := false)
+For a generated row with represented arguments and a validated cache, the ordinary initial store supplies the ABI frame at any reserve that fits the address space, using the external implementation that rejects requests.
+:::
+
+:::proof "closure-origin-rootframe"
+Construct the entry frame from parameter binding and the concrete runtime relation. Empty reuse facts leave no saved capacity obligations. Transport local alignment and cache validity to the adapted function.
+:::
+
+:::theorem "closure-origin-root" (parent := "execution") (uses := "closure-origin-trial, closure-origin-rootargs, lcnf-entry-condition") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.generated_entry") (autoDeps := false)
+Each checked compilation and encodable input pair gives an actual export entry satisfying the production entry condition with the one-capture reserve.
+:::
+
+:::proof "closure-origin-root" (uses := "closure-origin-reserve, closure-origin-generatedrow, closure-origin-rootlocals, closure-origin-rootframe")
+Obtain the generated row and supported export together, and transfer the parameter count and concrete frame along their target function equality.
+:::
+
+:::theorem "closure-origin-bodyrun" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialBody_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialBody_evaluates, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialBody_run_done_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialBody_run_outOfFuel_iff") (autoDeps := false)
+Starting at the entry body, the source evaluation returns the selected tag and post-call heap. Its fuel threshold is the schedule length plus seven.
+:::
+
+:::proof "closure-origin-bodyrun" (uses := "closure-origin-allocate, closure-origin-split, closure-origin-enter, closure-origin-deliver")
+Account for allocation, the count prefix and five transitions to the final yield. Observing the terminal state costs one more unit. Named invocation adds one transition before this body.
+:::
+
+:::theorem "closure-origin-onlygap" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.reached_finiteRuntimeSafe, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.reached_admission_failure_iff") (autoDeps := false)
+Every code state reached from entry satisfies finite runtime safety. In the unfiltered caller context, failure of source admission at such a state occurs exactly after one transition.
+:::
+
+:::proof "closure-origin-onlygap" (uses := "closure-origin-allocate, closure-origin-stable, closure-origin-creation, closure-origin-admit, closure-origin-finite, closure-origin-resolvepair")
+There is no code at the initial invocation. At the body the partial application cannot be a saturated call, so retention is vacuous even though admission fails. After allocation the residual invariant supplies both conclusions.
+:::
+
+:::theorem "closure-origin-laws" (parent := "execution") (uses := "closure-origin-trial, closure-origin-residual, source-invariant-laws") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_laws_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.invariant_after_creation_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.entry_obstruction") (autoDeps := false)
+After allocation, the existence of a preserved ready invariant is equivalent to readiness at the saturated call. The explicit residual invariant works whenever any invariant does. At named entry an invariant must also cover the opening binding.
+:::
+
+:::proof "closure-origin-laws" (uses := "closure-origin-stable, closure-origin-attained, closure-origin-split, closure-origin-focus, closure-origin-allocate")
+Every invariant containing the allocated state reaches the call by the count trace. Conversely all other residual states are ready and preservation holds. The named entry reaches the opening binding directly.
+:::
+
+:::theorem "closure-origin-reject" (parent := "execution") (uses := "closure-origin-trial, lcnf-entry-condition, admission-interface") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialBody_not_sourceReadyAt, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialBody_not_schemaSourceReadyAt, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.not_currentStepAdmission") (autoDeps := false)
+For any supported export of this body satisfying the entry condition on the two arguments with matching caches, neither ordinary nor schema-indexed readiness holds at the root. Uniform current-step admission fails too.
+:::
+
+:::proof "closure-origin-reject" (uses := "closure-origin-creation, closure-origin-allocate")
+Instantiate the supported export’s validated root. The actual source transition forces a let admission for partial application, which each of these judgments excludes.
+:::
+
+:::theorem "closure-origin-boundary" (parent := "execution") (uses := "closure-origin-trial, source-invariant-laws, admission-interface") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.creation_boundary") (autoDeps := false)
+For checked compilation and encodable inputs, the source body returns successfully. Neither the current admission theorem nor a preserved source-ready invariant containing the named start can justify that execution.
+:::
+
+:::proof "closure-origin-boundary" (uses := "closure-origin-root, closure-origin-bodyrun, closure-origin-reject, closure-origin-laws")
+Use the funded entry to instantiate the readiness obstruction and apply the entry transition. The body trace supplies the independent successful evaluation.
+:::
+
+:::theorem "closure-origin-representations" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physicalAnswer_cases, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physicalAnswer_eq_of_not_promoted, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physicalAnswer_eq_of_promotedTags_nil") (autoDeps := false)
+An object word related to the selected tag is either its immediate encoding or an address recorded as a promoted tag. Without a matching promotion the immediate word is forced.
+:::
+
+:::proof "closure-origin-representations"
+Inspect the tagged-reference alternatives. The immediate case gives the payload bound, and the promoted case supplies the witness lookup.
+:::
+
+:::theorem "closure-origin-decoding" (parent := "execution") (uses := "closure-origin-trial, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.refinedReturnPost_answer, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.refinedReturnPost_immediate_of_no_promoted_header, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.refinedReturnPost_immediate_of_odd, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.refinedReturnPost_promoted_witness") (autoDeps := false)
+The public postcondition clears the failure channel and returns a word that decodes to the selected tag. An odd word or the absence of live promoted tag headers forces immediate encoding. A successful allocation of a promoted tag can also realize the postcondition.
+:::
+
+:::proof "closure-origin-decoding" (uses := "closure-origin-representations")
+Follow the value relation into the concrete heap. A promoted tag has a live header and an even address. Extending the witness at a fresh promoted allocation preserves the semantic runtime. This last construction concerns the relation alone.
+:::
+
+:::theorem "closure-origin-decoded" (parent := "execution") (uses := "closure-origin-trial, closure-origin-rootargs, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checked_export_returns, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.decoded_result") (autoDeps := false)
+Given checked compilation, encodable inputs and room for nine imports plus the number of count operations in the index space, the export preserves every caller stack suffix and returns a word decoding to the chosen input. Named source execution takes the schedule length plus eight units of fuel.
+:::
+
+:::proof "closure-origin-decoded" (uses := "closure-origin-pair, closure-origin-lowered, closure-origin-decoding")
+Identify the lowered module to bound the number of imports. Apply the pair execution theorem to this schedule and decode the result using the public postcondition.
+:::
+
+:::theorem "closure-origin-funded" (parent := "execution") (uses := "closure-origin-example, lcnf-entry-condition, admission-interface, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.projection_boundary") (autoDeps := false)
+For each projection the compiler produces one module serving all encodable pairs. On the same forty-byte entry, the source returns and the exported Wasm result decodes to the selected input even though the current general admission and hereditary readiness requirements fail.
+:::
+
+:::proof "closure-origin-funded" (uses := "closure-origin-accepted, closure-origin-root, closure-origin-boundary, closure-origin-decoded")
+Use the checked increment and decrement schedule with a single owner at transfer. Assemble the entry, the counterexample to admission and the decoded export result for the very same compilation, arguments and store.
 :::
