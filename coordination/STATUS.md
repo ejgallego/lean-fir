@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | The two-let simulation connects a compiled PAP to immediate strict underapplication, including both result writes and the lifetime of each closure. The induction across intervening code, void captures and saturated calls remains open. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Workers 01–12 supplied the partial application and first-call proofs from `e3b70f224`. Their one-file leases end at handoff. Astra integrates the proofs and Blueprint associations after independent review. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | `139880f7c` connects the LCNF runner to the named Wasm export for a PAP, a checked count sequence and a strict underapplication whose result is returned. The fixed prefix can contain void arguments evaluating to erased. General intervening code, saturated calls and closure admission remain open. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Workers 01–16 supplied the reference-count and void-argument proofs from `8a3d97e0b`. Both read-only reviewers completed their groups and the file leases ended at handoff. Astra owns composition, Blueprint associations and integration. |
 
 ## Proof checkpoints
 

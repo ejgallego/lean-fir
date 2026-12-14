@@ -42,6 +42,11 @@ import FirBlueprint.Targets.ClosurePapCall
 import FirBlueprint.Targets.GeneratedUnderapplicationDispatch
 import FirBlueprint.Targets.CompiledPapCall
 import FirBlueprint.Targets.PapEntry
+import FirBlueprint.Targets.CompiledPapRcReturn
+import FirBlueprint.Targets.PapVoidCriterion
+import FirBlueprint.Targets.RcDecRelease
+import FirBlueprint.Targets.RcIncPrefix
+import FirBlueprint.Targets.RcImportTrace
 import FirBlueprint.Targets.ClosureEnlargedReadiness
 import FirBlueprint.Targets.ClosureReuseAlignment
 import FirBlueprint.Targets.ResidentLinkerRefinement
@@ -3536,10 +3541,24 @@ cannot contain heap references. Later in execution only
 {bpref "unified-reuse-closure-referenced-counts"}[captured locations]
 need extra count space.
 
-The {bpref "unified-reuse-closure-pap-dispatch"}[compiled PAP theorem]
-requires non-void parameters in the captured prefix. For a void parameter,
-the compiler can replace the argument with a zero lane. Extending the proof
-to that case requires relating the replacement to source evaluation.
+The {bpref "unified-reuse-closure-pap-rc-call"}[block simulation]
+allows a sequence of checked increments and decrements on the new closure
+before the call. The {bpref "unified-reuse-closure-rc-safe"}[count test]
+requires every intermediate count to stay positive and fit the header.
+A shared closure survives the call. Its nonpersistent captures gain one
+reference per occurrence. When the block returns the new closure, the
+{bpref "unified-reuse-closure-pap-rc-return"}[named export theorem]
+connects both runners from related entry arguments. The source fuel
+threshold is seven plus the number of count instructions.
+
+For a void parameter the compiler emits an erased zero. The
+{bpref "unified-reuse-closure-void-criterion"}[single argument criterion]
+explains why ordinary compilation can differ. The
+{bpref "unified-reuse-closure-pap-operands-void"}[normalized operand row]
+covers even a variable in a void position when it evaluates to the erased
+value. Other intervening code, arbitrary void values and saturated calls
+remain outside this result.
+
 The {bpref "unified-reuse-closure-pap-call"}[shape check after a PAP]
 connects the new cell to the shape check. A strict underapplication
 records the combined capture count. Saturation clears the result shape.
@@ -3820,7 +3839,7 @@ witness, preserves existing header capacities and maintains ABI alignment
 for the next application.
 :::
 
-:::proof "unified-reuse-closure-underapplication-dispatch" (uses := "unified-reuse-closure-underapplication-match, unified-reuse-closure-consumption, unified-reuse-closure-underapplication-arguments, unified-reuse-closure-arity, unified-reuse-closure-prefix-alignment")
+:::proof "unified-reuse-closure-underapplication-dispatch" (uses := "unified-reuse-closure-underapplication-match, unified-reuse-closure-consumption, unified-reuse-closure-underapplication-arguments, unified-reuse-closure-arity, unified-reuse-closure-prefix-alignment, unified-reuse-closure-call-three")
 The compiler and adapter recover the candidate chain. Resolve the closure
 local and identify the first matching branch. Its recorded successor is the
 store after closure consumption. Use the snapshot and name uniqueness to
@@ -4043,9 +4062,8 @@ arity and evaluation succeeds, it allocates the closure, binds its address
 and enters the continuation.
 :::
 
-:::proof "unified-reuse-closure-pap-source"
-Reduce the interpreter step using the argument and declaration lookups.
-The strict arity bound selects allocation at the current cursor.
+:::proof "unified-reuse-closure-pap-source" (uses := "unified-reuse-closure-pap-one")
+Use the single allocation transition as the source path for the let.
 :::
 
 :::theorem "unified-reuse-closure-pap-compile" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papCompile_invert") (autoDeps := false)
@@ -4076,10 +4094,9 @@ argument compilation emits the same code and kinds as ordinary argument
 compilation. Unfilled parameters may still be void.
 :::
 
-:::proof "unified-reuse-closure-pap-arguments"
-A successful partial argument check returns the ordinary argument for
-each such parameter. The two zipped prefixes have the full argument
-length, so induction gives the same instructions and descriptor.
+:::proof "unified-reuse-closure-pap-arguments" (uses := "unified-reuse-closure-void-fold")
+Every fixed parameter has a non-void kind. The condition on literal
+erased operands therefore holds for the entire prefix.
 :::
 
 :::theorem "unified-reuse-closure-pap-adapt" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papAdapt_invert") (autoDeps := false)
@@ -4148,11 +4165,9 @@ witness. The new state preserves ABI alignment, header capacities and
 the continuation's allocation reserve.
 :::
 
-:::proof "unified-reuse-closure-pap-dispatch" (uses := "unified-reuse-closure-pap-source, unified-reuse-closure-pap-compile, unified-reuse-closure-pap-parameters, unified-reuse-closure-pap-arguments, unified-reuse-closure-pap-adapt, unified-reuse-closure-pap-ids, unified-reuse-closure-pap-frame, unified-reuse-closure-pap-slot, unified-reuse-closure-pap-wp")
-Recover the compiler's argument row and the adapted import. Ordinary
-argument assembly supplies related operands. Resolve both IDs, allocate
-the closure and extend the witness with the refining descriptor. Pair
-the source step with the Wasm call and write at the recovered local index.
+:::proof "unified-reuse-closure-pap-dispatch" (uses := "unified-reuse-closure-pap-operands-regular, unified-reuse-closure-pap-dispatch-via")
+The non-void prefix realizes the required operands with the original
+arguments. Apply the general compiled PAP theorem with that witness.
 :::
 
 :::theorem "unified-reuse-closure-pap-initial" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papInitial_state") (autoDeps := false)
@@ -4239,6 +4254,390 @@ the capture bounds, and the concrete heap bounds all remaining counts.
 The generated call theorem now applies. Exclusive consumption identifies
 the old cell and cursor. Compose both source traces, both Wasm let rules
 and the two transports of existing header capacities.
+:::
+
+:::theorem "unified-reuse-closure-pap-one" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papSource_one") (autoDeps := false)
+A partial application with a known target, successful argument evaluation
+and fewer captures than parameters takes one source step.
+:::
+
+:::proof "unified-reuse-closure-pap-one"
+The interpreter allocates at the current cursor and writes the new
+reference into the let binding in the same transition.
+:::
+
+:::theorem "unified-reuse-closure-call-three" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.underapplicationSource_three") (autoDeps := false)
+A nonempty application that leaves parameters unfilled takes three
+source steps when the closure lookup, argument evaluation and consumption
+succeed for the selected declaration.
+:::
+
+:::proof "unified-reuse-closure-call-three"
+Stage the invocation with a bind frame. Consume the closure and allocate
+its replacement with the combined arguments. Pop the frame to resume
+the continuation.
+:::
+
+:::theorem "unified-reuse-closure-void-criterion" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papVoid_iff") (autoDeps := false)
+At a void parameter, successful partial argument compilation emits
+an erased zero. Ordinary argument compilation gives precisely this
+instruction and kind if and only if the argument is literally erased.
+:::
+
+:::proof "unified-reuse-closure-void-criterion"
+Inspect the parameter check and then the argument constructors.
+An ordinary local read emits a different instruction.
+:::
+
+:::theorem "unified-reuse-closure-void-fold" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papArguments_erasedSafe") (autoDeps := false)
+Suppose a successful partial argument fold has a checked parameter row
+of the declared length and the fixed prefix fits. If every void parameter
+in that prefix receives a literal erased argument, ordinary argument
+compilation produces the same code and kinds.
+:::
+
+:::proof "unified-reuse-closure-void-fold"
+At each position check the parameter kind. A void slot already contains
+the canonical operand. Otherwise the partial compiler keeps the ordinary
+operand. Induct through the zipped rows with the same accumulator.
+:::
+
+:::theorem "unified-reuse-closure-void-eval" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papVoid_eval_normalize") (autoDeps := false)
+For rows of equal length, replacing void arguments by literal erased
+arguments preserves evaluation if those arguments already evaluate to
+the erased value.
+:::
+
+:::proof "unified-reuse-closure-void-eval"
+Evaluate the rows together. Each replacement preserves the head result
+and each unchanged head propagates the same success or failure.
+:::
+
+:::theorem "unified-reuse-closure-void-canonical" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papVoid_normalize_erased") (autoDeps := false)
+Every void parameter paired with a normalized argument has a literal
+erased operand.
+:::
+
+:::proof "unified-reuse-closure-void-canonical"
+Follow the zipped pairs through the map that tests parameter kinds.
+:::
+
+:::theorem "unified-reuse-closure-void-compile" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papVoid_compile_normalize") (autoDeps := false)
+Canonicalizing the void arguments of a successfully compiled partial
+application preserves all its instructions and capture kinds.
+:::
+
+:::proof "unified-reuse-closure-void-compile"
+Success bounds the fixed prefix, so the normalized row has the original
+length. At a void parameter the compiler already emits the canonical
+lane. Transport the successful fold one pair at a time.
+:::
+
+:::theorem "unified-reuse-closure-pap-operands-regular" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papOperands_regular") (autoDeps := false)
+A non-void fixed prefix that evaluates successfully and compiles as
+ordinary arguments supplies the operand row for PAP simulation.
+:::
+
+:::proof "unified-reuse-closure-pap-operands-regular" (uses := "unified-reuse-closure-pap-parameters, unified-reuse-closure-pap-arguments")
+Recover the checked parameters from the partial fold. Agreement of
+the two compilers lets the original arguments witness the row.
+:::
+
+:::theorem "unified-reuse-closure-pap-operands-void" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papOperands_void") (autoDeps := false)
+Suppose the fixed arguments compile for partial application and evaluate
+successfully. If each argument in a void position evaluates to the erased
+value, a row of ordinary arguments produces the emitted instructions,
+capture kinds and source values. This includes variables in void slots.
+:::
+
+:::proof "unified-reuse-closure-pap-operands-void" (uses := "unified-reuse-closure-pap-parameters, unified-reuse-closure-void-compile, unified-reuse-closure-void-eval, unified-reuse-closure-void-canonical, unified-reuse-closure-void-fold")
+Use the normalized row as the witness. Partial compilation and evaluation
+are preserved. The normalized void arguments are literal erased arguments,
+so ordinary compilation now agrees as well.
+:::
+
+:::theorem "unified-reuse-closure-pap-dispatch-via" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_dispatch_via") (autoDeps := false)
+The compiled PAP let preserves the execution state, allocation reserve,
+ABI alignment and existing header capacities whenever an ordinary operand
+row realizes the emitted partial arguments and evaluates to the original
+captures. The same target, arity, refinement, result slot, installed table
+and space conditions as for a non-void prefix apply.
+:::
+
+:::proof "unified-reuse-closure-pap-dispatch-via" (uses := "unified-reuse-closure-pap-source, unified-reuse-closure-pap-compile, unified-reuse-closure-pap-parameters, unified-reuse-closure-pap-adapt, unified-reuse-closure-pap-ids, unified-reuse-closure-pap-frame, unified-reuse-closure-pap-slot, unified-reuse-closure-pap-wp")
+Recover the compiler's partial row and the adapted import. Use the
+witness row to assemble physical operands. Resolve both table indices,
+allocate the closure and extend the witness. Pair the source step with
+the Wasm call and write at the recovered local index.
+:::
+
+:::theorem "unified-reuse-closure-rc-inc-cell" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcInc_cell") (autoDeps := false)
+Incrementing a live nonpersistent cell adds the requested amount to its
+count and preserves the allocation cursor and every other lookup.
+:::
+
+:::proof "unified-reuse-closure-rc-inc-cell"
+Reduce the checked heap increment to an update at the known location.
+:::
+
+:::theorem "unified-reuse-closure-rc-inc-fits" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcInc_fits") (autoDeps := false)
+A bound on the new count at the known cell discharges the increment's
+capacity condition for that heap reference.
+:::
+
+:::proof "unified-reuse-closure-rc-inc-fits"
+The reference fixes the location and uniqueness of lookup fixes the cell.
+:::
+
+:::theorem "unified-reuse-closure-rc-dec-cell" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcDec_cell") (autoDeps := false)
+A checked decrement strictly smaller than the count of a live
+nonpersistent cell subtracts its amount, preserving the allocation
+cursor and every other lookup.
+:::
+
+:::proof "unified-reuse-closure-rc-dec-cell"
+Induct on the amount. Each executed unit starts above one, so the
+interpreter updates the count without releasing the cell.
+:::
+
+:::theorem "unified-reuse-closure-rc-release" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcDec_release") (autoDeps := false)
+For a live nonpersistent closure with positive count and no heap
+references in its captures, decrementing by its full count leaves a dead
+cell with count zero. The cursor and all other lookups are unchanged.
+:::
+
+:::proof "unified-reuse-closure-rc-release" (uses := "unified-reuse-closure-rc-dec-cell")
+Decrement to one, then process the final release. Traversing the
+captures performs no recursive heap releases.
+:::
+
+:::theorem "unified-reuse-closure-rc-source-prefix" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.incPrefix_steps") (autoDeps := false)
+On a live nonpersistent cell the source interpreter can execute a list
+of increments in one transition per instruction, with arbitrary joins,
+call frames and external implementation. It adds the sum to the count
+and preserves all other locations, globals, world, trace and cursor.
+:::
+
+:::proof "unified-reuse-closure-rc-source-prefix"
+Induct on the list and compose the heap updates. The source count
+is a natural number, so this calculation needs no machine word bound.
+:::
+
+:::theorem "unified-reuse-closure-rc-inc-effect" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcInc_effect") (autoDeps := false)
+Given a successful source increment within the count bound and a
+related object operand, an adapted checked increment simulates that
+effect and preserves execution state, header capacities and adaptation
+of the continuation.
+:::
+
+:::proof "unified-reuse-closure-rc-inc-effect"
+Recover the local and import indices from adaptation. Apply the resolved
+increment contract and transport the heap part of the execution state.
+:::
+
+:::theorem "unified-reuse-closure-rc-dec-effect" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcDec_effect") (autoDeps := false)
+Given a successful source decrement and a related object operand, an
+adapted checked decrement simulates that effect and preserves execution
+state, header capacities and adaptation of the continuation.
+:::
+
+:::proof "unified-reuse-closure-rc-dec-effect"
+Invert adaptation, use the resolved decrement contract and transport
+the execution state through the heap change.
+:::
+
+:::theorem "unified-reuse-closure-rc-flow" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcFlow_eq") (autoDeps := false)
+Prefixing a continuation with any sequence of checked increments and
+decrements on one variable leaves the compiler's closure shape test
+unchanged.
+:::
+
+:::proof "unified-reuse-closure-rc-flow"
+The shape analysis passes the same environment through both instructions.
+Induct over the prefix.
+:::
+
+:::theorem "unified-reuse-closure-rc-trace" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcImport_trace") (autoDeps := false)
+Adaptation of the sequence recovers one local index, a resolved runtime
+call index for each operation and the adapted continuation. The emitted
+prefix alternates reads of this local with the corresponding calls.
+:::
+
+:::proof "unified-reuse-closure-rc-trace"
+Recover the local slot once. At each instruction invert adaptation and
+use uniqueness of the slot to concatenate the read and call pairs.
+:::
+
+:::theorem "unified-reuse-closure-rc-split" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcBalance_append") (autoDeps := false)
+Checking two concatenated sequences gives the result of checking the
+first, then checking the second from the surviving count. Any failure
+in the first sequence persists.
+:::
+
+:::proof "unified-reuse-closure-rc-split"
+Induct on the first sequence and split on the guard at its head.
+:::
+
+:::theorem "unified-reuse-closure-rc-accounting" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcBalance_accounting") (autoDeps := false)
+Starting with a positive count that fits a 32-bit header, a successful
+scan ends in the same range. The final count plus all decrements equals
+the starting count plus all increments.
+:::
+
+:::proof "unified-reuse-closure-rc-accounting"
+In each branch the successful guard preserves the range. Add the head
+amount to the appropriate side of the induction equality.
+:::
+
+:::theorem "unified-reuse-closure-rc-safe" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcBalance_iff") (autoDeps := false)
+For an initially positive representable count, the scan succeeds exactly
+when every prefix leaves a mathematical count between one and the
+largest unsigned 32-bit integer, inclusive.
+:::
+
+:::proof "unified-reuse-closure-rc-safe" (uses := "unified-reuse-closure-rc-split, unified-reuse-closure-rc-accounting")
+Split a successful scan after any prefix and apply the accounting
+identity. Conversely, the bound for a single step proves its guard.
+The longer prefixes give the required bounds for the suffix.
+:::
+
+:::theorem "unified-reuse-closure-rc-simulation" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcPrefix_simulates") (autoDeps := false)
+For an adapted sequence acting on one related live nonpersistent cell,
+a successful count scan suffices to simulate the entire sequence.
+Each operation costs one source transition. The final cell has the
+computed count. The cursor, all other lookups, the continuation's reserve
+and the existing header capacities are preserved.
+:::
+
+:::proof "unified-reuse-closure-rc-simulation" (uses := "unified-reuse-closure-rc-inc-cell, unified-reuse-closure-rc-inc-fits, unified-reuse-closure-rc-dec-cell, unified-reuse-closure-rc-inc-effect, unified-reuse-closure-rc-dec-effect")
+Induct on the instructions. The guard ensures either a representable
+increment or a decrement that leaves an owner. Use the matching heap
+update and resolved host effect. Compose source steps forward and
+transport the continuation's Wasm postcondition backward.
+:::
+
+:::theorem "unified-reuse-closure-rc-exclusive" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.exclusiveParent_after_take") (autoDeps := false)
+Consuming a live nonpersistent closure with one owner leaves a dead
+cell with count zero. The cursor and every other lookup are unchanged.
+:::
+
+:::proof "unified-reuse-closure-rc-exclusive"
+The exclusive branch transfers the captures without retaining them.
+Apply the single-cell update at the parent's location.
+:::
+
+:::theorem "unified-reuse-closure-rc-shared" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.sharedParent_after_take") (autoDeps := false)
+Consuming a live nonpersistent closure with multiple owners removes
+one owner when the closure does not capture itself. The cursor stays
+fixed. Other live nonpersistent cells gain one reference per occurrence
+in the captures.
+:::
+
+:::proof "unified-reuse-closure-rc-shared" (uses := "unified-reuse-closure-shared-count, unified-reuse-closure-take-frame")
+The parent's occurrence count is zero. Specialize the shared count
+formula to the parent and to the other locations separately, and use
+the cursor equality for consumption.
+:::
+
+:::theorem "unified-reuse-closure-rc-alias" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.sharedCaptured_after_take") (autoDeps := false)
+When a live nonpersistent closure with multiple owners is consumed,
+each other live cell remains live. Persistent cells are unchanged and
+ordinary cells gain exactly their capture multiplicity.
+:::
+
+:::proof "unified-reuse-closure-rc-alias" (uses := "unified-reuse-closure-shared-count")
+The parent write leaves other cells untouched. Induct through the
+retain operations for persistent cells and use the exact count formula
+for ordinary cells.
+:::
+
+:::theorem "unified-reuse-closure-rc-cells" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcCall_cells") (autoDeps := false)
+For an owned live nonpersistent closure absent from its own captures,
+consumption leaves the parent live precisely when it had multiple
+owners. The other live cells change only for shared consumption, and
+then only by the multiplicity of each nonpersistent reference.
+:::
+
+:::proof "unified-reuse-closure-rc-cells" (uses := "unified-reuse-closure-rc-exclusive, unified-reuse-closure-rc-shared, unified-reuse-closure-rc-alias")
+Separate the one-owner and shared cases. In the shared case combine
+the parent update with the two possibilities for each other cell.
+:::
+
+:::theorem "unified-reuse-closure-rc-absent" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcCapture_notCaptured_of_none") (autoDeps := false)
+If every captured heap reference is live, a missing location cannot be
+among the captures.
+:::
+
+:::proof "unified-reuse-closure-rc-absent"
+A captured reference would give a successful lookup at that location.
+:::
+
+:::theorem "unified-reuse-closure-rc-transport" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcCapture_transport") (autoDeps := false)
+Changing only a location absent from the captures preserves liveness
+and the count bounds for all referenced cells.
+:::
+
+:::proof "unified-reuse-closure-rc-transport"
+Each referenced location differs from the changed one. Rewrite its
+lookup in both premises.
+:::
+
+:::theorem "unified-reuse-closure-rc-concat" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.appendSourceSteps") (autoDeps := false)
+Two consecutive source paths compose with the sum of their lengths.
+:::
+
+:::proof "unified-reuse-closure-rc-concat"
+Induct on the first path, keeping its initial transition at each step.
+:::
+
+:::theorem "unified-reuse-closure-pap-rc-call" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_underapply") (autoDeps := false)
+Consider an adapted PAP let, a checked sequence of increments and
+decrements on its result, and a nonempty call leaving some parameters
+unfilled. Assume the count scan succeeds from one, the target is selected,
+both argument rows evaluate and refine the corresponding parameter
+prefixes, and the first row has a PAP operand witness. Require the
+compiled heap result slots, related locals, installed tables, aligned
+witness, representable arity and import range, live captures with count
+space, and a reserve for both allocations.
+
+The continuation starts after four source transitions plus one per
+count instruction. The cursor advances by two. The second closure holds
+the combined captures. The first survives exactly when the scan ended
+above one. Every previously live cell has the predicted count, and any
+Wasm postcondition proved for the related continuation carries back
+to the whole block.
+:::
+
+:::proof "unified-reuse-closure-pap-rc-call" (uses := "unified-reuse-closure-pap-dispatch-via, unified-reuse-closure-rc-simulation, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-rc-absent, unified-reuse-closure-pap-fresh, unified-reuse-closure-rc-transport, unified-reuse-closure-referenced-counts, unified-reuse-closure-pap-slot, unified-reuse-closure-operation-count, unified-reuse-closure-rc-accounting, unified-reuse-closure-generated-dispatch, unified-reuse-closure-rc-cells, unified-reuse-closure-pap-one, unified-reuse-closure-call-three, unified-reuse-closure-rc-concat")
+Invert adaptation of the entire block. Simulate allocation and the count
+sequence, using freshness to keep the changed location out of the
+captures. Recover the selected call site and its generated dispatch.
+Combine the exact heap effects with both local writes. Concatenate the
+source paths and compose the Wasm continuation proofs.
+:::
+
+:::theorem "unified-reuse-closure-pap-rc-return" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_return") (autoDeps := false)
+Suppose a supported named export creates a closure, performs a checked
+count sequence on it, strictly underapplies it and returns the result.
+Start with a nonempty saturated source invocation and related Wasm
+parameters of the required length. Assume the successful scan, compiler
+and ABI conditions of the block theorem, enough initial space and erased
+source values at void capture positions.
+
+The source runner finishes exactly at fuel seven plus the length of the
+sequence, or at any larger fuel, with one determined observation. It
+returns the closure at location one with the combined arguments.
+The Wasm export terminates with the corresponding physical value above
+the unchanged caller stack tail.
+:::
+
+:::proof "unified-reuse-closure-pap-rc-return" (uses := "unified-reuse-closure-pap-entry, unified-reuse-closure-pap-operands-void, unified-reuse-closure-pap-rc-call, unified-reuse-closure-rc-concat, source-run-fuel-threshold")
+The initial witness excludes heap references from the first captures.
+Normalize the void operands and apply the block theorem. Count entry,
+creation, each count instruction, the three call transitions, return
+and the final observation. Resolve the return local using the final
+state relation. The exact return postcondition lifts through the
+function suffix and the named export lookup.
 :::
 
 :::theorem "unified-reuse-closure-mixed-witness" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reuseThenApply_source, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reuseThenApply_wasm") (autoDeps := false)
