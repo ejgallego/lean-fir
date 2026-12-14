@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | The compiled closure let at `253358c15` preserves ABI alignment. The generated-call proof recovers both IDs from lowering and derives consumption from capture bounds. General admission still requires a path invariant for argument compatibility, liveness, count space and entry tables. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Both supervised waves delivered their assigned closure proofs with two independent reviews each. The 01–06 leases from `88b2b8615` and 01–12 leases from `bd5c1c5f8` ended at handoff. Astra integrates the proofs and Blueprint associations. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | The two-let simulation connects a compiled PAP to immediate strict underapplication, including both result writes and the lifetime of each closure. The induction across intervening code, void captures and saturated calls remains open. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Workers 01–12 supplied the partial application and first-call proofs from `e3b70f224`. Their one-file leases end at handoff. Astra integrates the proofs and Blueprint associations after independent review. |
 
 ## Proof checkpoints
 
