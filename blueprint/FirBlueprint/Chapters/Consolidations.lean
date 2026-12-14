@@ -30,6 +30,7 @@ import FirBlueprint.Targets.UnboxBoundary
 import FirBlueprint.Targets.UnifiedCachedOption
 import FirBlueprint.Targets.UnifiedMixedTrace
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
+import FirBlueprint.Targets.UnifiedUnderapplicationBody
 import FirBlueprint.Targets.ResidentLinkerRefinement
 import FirBlueprint.Targets.BinaryRoundTripUnconditional
 import FirBlueprint.Targets.NatFragmentWasmBytes
@@ -3495,6 +3496,10 @@ witness. With this agreement and a heap-capable result ABI (`.object` or
 the unified runtime relation, the tail reserve, and existing reuse capacities.
 The {bpref "unified-reuse-closure-underapplication-candidate"}[underapplication row]
 identifies the exact matcher and the descriptor for the combined captures.
+Under program name uniqueness, the
+{bpref "unified-reuse-closure-underapplication-body"}[branch body theorem]
+also rules out a different body for the same matcher when all selected
+targets come from the program.
 The {bpref "unified-reuse-closure-mixed-witness"}[mixed execution] exercises
 reset, retained reuse, PAP, underapplication, and saturation in one export.
 
@@ -3540,6 +3545,25 @@ For a selected target, a nonempty ABI-compatible argument row that leaves
 parameters unfixed, and a heap-capable result ABI, the production candidate
 list contains the matcher for that target, arity, and old capture count. Its
 branch allocates a closure with the combined parameter prefix as its descriptor.
+:::
+
+:::theorem "unified-reuse-closure-underapplication-body" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.underapplicationCandidate_body_iff") (autoDeps := false)
+Suppose declaration names are unique and every selected closure target
+belongs to the program. Fix a selected target with known parameter kinds,
+nonempty ABI-compatible arguments that leave parameters unfixed, and a
+heap-capable result ABI. Among all emitted candidates, the matcher for this
+name, arity and capture count occurs with exactly one possible branch body.
+The body consists of the fixed-field loads, the supplied argument code,
+a `partialApply` call with the combined parameter prefix, and a store to
+the result local. Whether execution reaches this branch remains open.
+:::
+
+:::proof "unified-reuse-closure-underapplication-body" (uses := "unified-reuse-closure-underapplication-candidate")
+Invert the compiler's candidate enumeration. The matcher fixes the name
+and capture count. Name uniqueness recovers the declaration, so the
+parameter lookup gives the same ABI. Strict underapplication rules out
+a saturated call. Conversely, the candidate membership theorem supplies
+the branch with this body.
 :::
 
 :::theorem "unified-reuse-closure-mixed-witness" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reuseThenApply_source, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reuseThenApply_wasm") (autoDeps := false)
