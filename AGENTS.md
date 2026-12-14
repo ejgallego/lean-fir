@@ -28,6 +28,29 @@ These rules apply to every agent and worktree in this repository.
   lemma counts. If blocked, advance an independent obligation of the same theorem
   or report the blocker; do not manufacture wrappers or status chores.
 
+## Correctness by construction
+
+**Establish each invariant at its source. A failure outside the promised
+contract does not, by itself, create a requirement or a release gate.**
+
+- Name the consumer, supported operation or theorem, promised invariant and
+  component that owns it. Treat extending that contract as a design decision.
+- Establish invariants where values are constructed. Carry the evidence
+  forward and derive related outputs from the same typed value. For example,
+  `CheckedProgram` pairs a program with its `WellFormedAt` proof.
+- When evidence does not cross a boundary, check the specific guarantee
+  there. For example, an importer may need to reject missing resources
+  after a copy. Avoid duplicating the producer's semantics in a validator.
+- To justify a blocker, show how a supported operation can violate its
+  guarantee or give a counterexample satisfying the claim's hypotheses.
+  A theorem covers every input its hypotheses admit, even one the current
+  compiler never emits. Keep recording suspected discrepancies early.
+
+For example, swapping two snippet references by hand in generated Blueprint
+data probes the audit. It does not show that generation can produce the
+mismatch. If an author reorders declarations and a supported rebuild then
+shows the wrong code, trace the divergence and fix it where it arises.
+
 ## Worktrees and build state
 
 `main` is integration-only. Before editing, run `git status --short --branch`

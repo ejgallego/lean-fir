@@ -6,6 +6,10 @@ workaround. A new report starts as `candidate`; minimization and triage may
 then classify it as a compiler, FIR-semantics, validation-harness,
 Wasm-adapter, or upstream-drift issue.
 
+During triage, apply the [correctness by construction rules](../AGENTS.md#correctness-by-construction).
+Use the existing evidence and impact sections to distinguish what the
+experiment demonstrates from the guarantee a user or theorem relies on.
+
 Copy `_template.md` to a collision-resistant name of the form:
 
 ```text

@@ -116,8 +116,9 @@ loaders for one artifact ABI. See `docs/wasm-artifact-generation.md` for the
 selection guide and exact contract boundary.
 
 Parallel proof and Wasm work uses dedicated branches and worktrees with an
-integration-only `main`. See `AGENTS.md` for the normative rules and
-`docs/parallel-development.md` for the maintainer workflow.
+integration-only `main`. See the [project rules](AGENTS.md), including
+[correctness by construction](AGENTS.md#correctness-by-construction),
+and the [maintainer workflow](docs/parallel-development.md).
 
 ## Layout
 
