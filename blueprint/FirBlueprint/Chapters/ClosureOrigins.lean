@@ -2,7 +2,9 @@ import Verso
 import VersoManual
 import VersoBlueprint
 import FirBlueprint.Notation
-import FirBlueprint.Targets.CallMatcherCriterion
+import FirBlueprint.Targets.DispatchSaturated
+import FirBlueprint.Targets.DispatchTakeTotal
+import FirBlueprint.Targets.DispatchPhysicalRows
 import FirBlueprint.Targets.CallEnterForeign
 import FirBlueprint.Targets.CallShortInversion
 import FirBlueprint.Targets.CallEffectiveResult
@@ -462,3 +464,205 @@ These statements concern one source transfer and the generated matcher
 list for its target. Executing the selected body also requires the runtime
 relation, the captured-field conversions and the callee simulation. The
 {bpref "closure-call-closure"}[general admission question] remains open.
+
+# Running the selected branch
+%%%
+tag := "closure-dispatch-consumption"
+%%%
+
+A successful matcher can change the store. A unique closure becomes
+dead, while a shared closure releases a reference and retains its
+captures. The branch must read the capture snapshot and enter the
+callee in the store left by that operation.
+
+:::theorem "closure-origin-transfer" (parent := "execution") (uses := "closure-origin-witness") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reconstructed_consumption") (autoDeps := false)
+Given a reconstruction and a resolution at its site, the take in
+the resolution produces the observed runtime. Its callee environment,
+code and compiled dispatch instructions agree with the reconstruction.
+:::
+
+:::proof "closure-origin-transfer" (uses := "closure-origin-unique, closure-origin-take")
+Identify the two sites. Inverting the take fixes the location and
+payload. Declaration lookup and parameter binding then fix the callee.
+:::
+
+:::theorem "closure-origin-allmatchers" (parent := "execution") (uses := "closure-origin-refinement, closure-origin-gap") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.callRefinement_iff_dispatch_matcher_without_gap") (autoDeps := false)
+When program names are unique, the criterion for a selected target
+can search the entire dispatch table for its matcher.
+:::
+
+:::proof "closure-origin-allmatchers" (uses := "closure-origin-criterion")
+Any declaration emitting that matcher has the same name. Both are
+program declarations, so uniqueness identifies them.
+:::
+
+:::theorem "closure-origin-bracket" (parent := "execution") (uses := "core_step_function, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_source_bracket") (autoDeps := false)
+A resolved saturated call with a successful take adds exactly three
+steps to a callee execution that respects the saved frame. The statement
+allows arbitrary caller joins and pending frames.
+:::
+
+:::proof "closure-origin-bracket" (uses := "closure-origin-entry")
+Two steps stage the call and enter the body. After the body yields,
+one more step restores the caller's environment and joins, binding the result.
+:::
+
+:::theorem "closure-origin-resume" (parent := "execution") (uses := "finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_source_result") (autoDeps := false)
+A successful code result for the callee, in a coherent compiler
+context, gives the source call result for any continuation after the take.
+:::
+
+:::proof "closure-origin-resume" (uses := "closure-origin-bracket")
+Transport the result to the common source program. Protect the
+caller's frame while running the body, then use the three additional steps.
+:::
+
+:::theorem "closure-origin-ready" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_take_safe") (autoDeps := false)
+A positive count or persistence, together with live heap captures,
+suffices to take the closure. The allocation cursor, globals, trace and
+world are preserved.
+:::
+
+:::proof "closure-origin-ready" (uses := "unified-reuse-closure-take, unified-reuse-closure-take-frame")
+Use the live payload in the resolution to apply the take theorem.
+Its frame properties give the equalities outside the heap.
+:::
+
+:::theorem "closure-origin-capacity" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_capture_capacity") (autoDeps := false)
+Suppose each live cell's reference count plus its multiplicity
+among the captures is below the unsigned 32-bit limit. After decreasing
+the closure count there is room for the capture retains.
+:::
+
+:::proof "closure-origin-capacity" (uses := "unified-reuse-closure-retention-counts")
+The update preserves the count at every other location and can only
+lower it at the closure location. Apply the multiplicity bound to the
+intermediate heap. This also covers aliases.
+:::
+
+:::theorem "closure-origin-address" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_address") (autoDeps := false)
+In a related caller state for a supported function, the site and
+resolution determine valid binding indices and a concrete address for
+the closure. The result binding has the expected kind.
+:::
+
+:::proof "closure-origin-address"
+Use the local layout for both variables. Resolve the semantic
+closure in the local frame and read its address from the witness.
+:::
+
+:::theorem "closure-origin-instructions" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closure_site_compiledCode") (autoDeps := false)
+For an existing site, successful compilation of its let binding
+returns exactly the dispatch instructions for that site.
+:::
+
+:::proof "closure-origin-instructions" (uses := "unified-reuse-closure-compiled-site")
+Invert compilation and compare the resulting local and argument
+equations with the equations in the site.
+:::
+
+:::theorem "closure-origin-enumeration" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_enumeration") (autoDeps := false)
+For a supported caller, compiling and adapting the binding recovers
+the generated list of candidate cases at a mapped live closure. Assume
+agreement of the runtime and tables, a successful take and sufficient
+capacity for shared captures.
+:::
+
+:::proof "closure-origin-enumeration" (uses := "closure-origin-instructions")
+The site fixes the dispatch code. Invert adaptation to obtain the
+rows, then evaluate their matchers against the same initial store.
+:::
+
+:::theorem "closure-origin-first" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_first_match") (autoDeps := false)
+In an enumeration agreeing with the compiler and a related runtime
+and tables, a resolution at a mapped address determines a first hit.
+Earlier matchers return zero. The hit returns one and agrees on name,
+arity and capture count.
+:::
+
+:::proof "closure-origin-first"
+The resolved declaration supplies a candidate with that identity.
+Take the first matching entry and read its identity back from the
+matcher result.
+:::
+
+:::theorem "closure-origin-consumed" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_hit_state") (autoDeps := false)
+With a successful semantic take, mapped location and sufficient
+retention capacity, the selected hit records a related capture snapshot.
+The resulting store preserves header capacity and represents the consumed
+source runtime at the same allocation reserve.
+:::
+
+:::proof "closure-origin-consumed" (uses := "unified-reuse-closure-consumption")
+Identify the candidate's operation by its three matcher fields.
+Determinism equates its successor with the store given by the consumption
+theorem.
+:::
+
+:::theorem "closure-origin-rows" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturatedClosureCall_physicalArgs_split") (autoDeps := false)
+A related physical argument list splits at the capture count into
+separately related captured and supplied values. The kinds split at
+the same position.
+:::
+
+:::proof "closure-origin-rows"
+Split the argument relation at the semantic prefix length and use
+the arity equation to identify the two parameter slices.
+:::
+
+:::theorem "closure-origin-bindings" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_arguments_env") (autoDeps := false)
+The related arguments type the bound callee environment at the
+declaration's parameter kinds. The physical argument count is its arity.
+:::
+
+:::proof "closure-origin-bindings"
+Project the semantic typing facts from each related lane and apply
+the successful parameter binding. Count the physical lanes.
+:::
+
+:::theorem "closure-origin-write" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.dispatchResultLocal_set?_total") (autoDeps := false)
+For caller locals of the declared lengths, writing the resolved
+result slot succeeds, reads back the new value and preserves every other slot.
+:::
+
+:::proof "closure-origin-write"
+The binding index lies in the combined parameter and local ranges.
+Split on which range contains it and use the update laws there.
+:::
+
+:::definition "closure-origin-callee" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.SaturatedCallee") (autoDeps := false)
+The induction premise concerns a particular resolved declaration.
+For the translated index, a related store after taking the closure and
+a related argument list with the callee environment typed, it supplies
+a successful capacity-preserving declaration execution. Its source
+and caller contexts agree on program and cached declarations.
+:::
+
+:::theorem "closure-origin-dispatcher" (parent := "execution") (uses := "closure-origin-callee, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiled_saturated_dispatch") (autoDeps := false)
+Given a supported caller and a resolution, the compiled and adapted
+binding simulates the saturated source call and writes only the result
+slot. Assume the caller runtime, local layout, reuse facts and allocation
+descriptors agree, the take succeeds, the capture counts fit and the
+callee premise holds.
+:::
+
+:::proof "closure-origin-dispatcher" (uses := "closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-origin-first, closure-origin-consumed, closure-origin-bindings, closure-origin-write, closure-origin-resume")
+Recover the executable cases and select the first hit. Assemble
+the captures and supplied values in the resulting store. Invoke the
+callee with that store, then use its exact source result and the caller's
+result slot to resume the continuation. Compose the two capacity guarantees.
+:::
+
+:::theorem "closure-origin-simulation" (parent := "execution") (uses := "closure-origin-witness, closure-origin-callee, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reconstructed_saturated_dispatch") (autoDeps := false)
+From a reconstructed call in an adapted, supported caller, the full
+table's matcher and the absence of an object gap yield a resolution at
+the observed callee entry. With the related caller state, allocation
+alignment, local lengths, capture bound and callee premise, the enclosing
+binding simulates the source call.
+:::
+
+:::proof "closure-origin-simulation" (uses := "closure-origin-transfer, closure-origin-allmatchers, closure-origin-dispatcher")
+Use the selected table criterion to construct the resolution.
+Recover the exact take from the source steps. Apply the dispatch theorem
+with this runtime as the input to the callee.
+:::

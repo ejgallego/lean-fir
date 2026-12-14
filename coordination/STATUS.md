@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | `8e51fab5c` reconstructs a saturated internal call from two observed steps. The selected target emits the matcher and has no directional object gap exactly when the resolution exists. General admission remains under review. The site build in `.worktrees/integration-closure-site` separately measures `d0d5ed1ab`. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Workers 01–16 completed the call, ABI and matcher proofs from `d0d5ed1ab`. Both reviews returned. Leases closed. Astra integrated the stronger matcher equivalence and removed the unnecessary code-entry premise from the closure-take inversion. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | `305fc861f` proves saturated dispatch, including consumption and the caller result, conditional on a capacity-preserving callee execution and the stated ABI, runtime and compiler premises. Discharge the callee premise for parameter returns. The separate site checkout measures `ea752c9e8`. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Workers 01–12 supplied the dispatcher proofs from `ea752c9e8`. Both reviews returned. Leases closed. Astra integrated and documented the combined result. W6 admission remains under review. |
 
 ## Proof checkpoints
 
