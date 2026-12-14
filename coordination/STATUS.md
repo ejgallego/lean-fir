@@ -1,14 +1,15 @@
 # FIR live status
 
-Astra holds local FIR coordination and integration for the proof and Blueprint
-pass. Neon released the clean integration worktree at `989d90352` and paused
-on 2026-12-11. The FIR proof swarm starts from `12d48960f` on 2026-12-12.
+Astra owns local integration and Blueprint review. Neon coordinates the
+supervised proof workers. Automatic assignments remain on hold pending
+VBP navigation support and review of each FIR claim and consumer path.
 Remote publication and worktree cleanup still require separate authorization.
 
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Local main `bb3d669be` includes arbitrary scalar rounds and count traps. Candidate through `db7cc3427` classifies whole immediate one-push exports and scalar batches at the exact address limit. No production contracts changed. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | The first closure wave landed at `790fc2603`. The next proof connects consumption and compiled arguments to the underapplied let. Global admission, capture retention capacity and ABI alignment for subsequent calls remain open. |
+| Closure workers | Neon | `.worktrees/neon-closure-match` on `neon/closure-consumption` and `.worktrees/neon-closure-frame` on `neon/closure-arguments` | Delivered `UnifiedClosureConsumption.lean` and `UnifiedUnderapplicationArguments.lean` from base `790fc2603`. Both file leases ended at handoff. Astra integrates the dispatch proof and chapter. |
 
 ## Proof checkpoints
 
