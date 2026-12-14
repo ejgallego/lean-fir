@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | `139880f7c` connects the LCNF runner to the named Wasm export for a PAP, a checked count sequence and a strict underapplication whose result is returned. The fixed prefix can contain void arguments evaluating to erased. General intervening code, saturated calls and closure admission remain open. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Workers 01–16 supplied the reference-count and void-argument proofs from `8a3d97e0b`. Both read-only reviewers completed their groups and the file leases ended at handoff. Astra owns composition, Blueprint associations and integration. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Track the source declaration, arity and unsaturated prefix of live closures through the interpreter, starting at `1d2306483`. Keep the broader closed-ingress contract under statement review. Separate static name coverage, the host heap guarantee and ABI compatibility. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | For the origin proofs, Neon workers 01–16 each own one new module under `blueprint/FirBlueprint/Targets/` on the common definitions until handoff. Two read-only reviewers inspect their results. Astra owns the common definitions, composition and Blueprint associations. |
 
 ## Proof checkpoints
 
