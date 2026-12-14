@@ -62,10 +62,15 @@ def ControlOrigin (p : ImpureProgram) (names : Array Name) : Control → Prop
   | .invokeValue .. | .yielded .. => True
 
 structure StateOrigin (p : ImpureProgram) (names : Array Name) (s : MachineState) : Prop where
+  /-- The current program is the one whose names we checked. -/
   program : s.program = p
+  /-- All live closure payloads have covered origins. -/
   heap : ClosureHeap (ClosureOrigin p names) s.runtime.heap
+  /-- The pending instruction respects the selected names. -/
   control : ControlOrigin p names s.control
+  /-- Every stored join body is covered. -/
   joins : JoinOrigins p names s.joins
+  /-- Every saved continuation is covered. -/
   frames : ∀ frame ∈ s.frames, FrameOrigin p names frame
 
 def ResultOrigin (p : ImpureProgram) (names : Array Name) : CoreResult → Prop

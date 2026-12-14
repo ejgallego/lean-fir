@@ -10,19 +10,31 @@ open Fir.Wasm
 /-- A syntactic occurrence of a partial application, including code
 inside joins and case alternatives. -/
 inductive PapSite (fn : Name) : LCNF.Code .impure → Prop where
+  /-- The current binding partially applies the function. -/
   | here {decl : LCNF.LetDecl .impure} {args k} (atSite : decl.value = .pap fn args) :
       PapSite fn (.let decl k)
+  /-- Look in the continuation after a binding. -/
   | letTail {decl k} : PapSite fn k → PapSite fn (.let decl k)
+  /-- Look in the stored join body. -/
   | joinBody {decl : LCNF.FunDecl .impure} {k} : PapSite fn decl.value → PapSite fn (.jp decl k)
+  /-- Look in the continuation that can jump to the join. -/
   | joinTail {decl k} : PapSite fn k → PapSite fn (.jp decl k)
+  /-- Look in any case alternative. -/
   | branch {cs : LCNF.Cases .impure} {a} :
       a ∈ cs.alts → PapSite fn a.getCode → PapSite fn (.cases cs)
+  /-- Descend through an object write. -/
   | oset {x i y k} : PapSite fn k → PapSite fn (.oset x i y k)
+  /-- Descend through a word write. -/
   | uset {x i y k} : PapSite fn k → PapSite fn (.uset x i y k)
+  /-- Descend through a scalar write. -/
   | sset {x i offset y ty k} : PapSite fn k → PapSite fn (.sset x i offset y ty k)
+  /-- Descend through a tag update. -/
   | setTag {x tag k} : PapSite fn k → PapSite fn (.setTag x tag k)
+  /-- Descend through an increment. -/
   | inc {x n b p k} : PapSite fn k → PapSite fn (.inc x n b p k)
+  /-- Descend through a decrement. -/
   | dec {x n b p f k} : PapSite fn k → PapSite fn (.dec x n b p f k)
+  /-- Descend through a deletion. -/
   | del {x k} : PapSite fn k → PapSite fn (.del x k)
 
 variable {p : ImpureProgram} {filter : Option (Array Name)}
