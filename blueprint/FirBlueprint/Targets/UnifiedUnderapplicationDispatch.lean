@@ -61,7 +61,9 @@ private theorem partialApplicationLength
   by_contra h
   simp [partialApplyStep, h, trap] at invoked
 
-private theorem underapplicationSource
+/-- A strict underapplication stages the call, allocates the combined
+closure, then pops the pending bind frame. -/
+theorem underapplicationSource_three
     {context : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure} {sourceEnv : Env}
     (site : SaturatedClosureCallSite context decl sourceEnv)
     {target : LCNF.Decl .impure} {parameterKinds : Array AbiKind}
@@ -73,9 +75,13 @@ private theorem underapplicationSource
     (take : Fir.LeanIR.Impure.takeClosureApplication runtime location =
       .ok (consumed, target.name, parameterKinds.size, captures))
     (externals : ExternalImpl) (continuation : LCNF.Code .impure) :
-    SourceCallLetResult context externals runtime sourceEnv decl continuation
-      (semanticClosureResult consumed target.name parameterKinds.size (captures ++ site.semanticArgs))
-      (.object (.heap consumed.nextLocation)) := by
+    ExecSteps externals 3
+      { program := context.program, control := .code (.let decl continuation)
+        env := sourceEnv, runtime }
+      { program := context.program, control := .code continuation
+        env := bind sourceEnv decl.fvarId (.object (.heap consumed.nextLocation))
+        runtime := semanticClosureResult consumed target.name parameterKinds.size
+          (captures ++ site.semanticArgs) } := by
   have arity := declarationParameterKinds?_size_of_some parameters
   have fewer : (captures ++ site.semanticArgs).size < target.params.size := by
     rw [Array.size_append, site.semanticArgs_size, ← site.argumentKinds_size, ← arity]
@@ -105,7 +111,7 @@ private theorem underapplicationSource
     simp only [executeStep, coreStep, invokeClosure, sourceClosure, take, invokeDecl, targetFound,
       fewer, ite_true, alloc_closure_eq, arity]
     rfl
-  exact ⟨3, .step staged (.step allocated (.step (by simp [executeStep, coreStep]) (.refl _)))⟩
+  exact .step staged (.step allocated (.step (by simp [executeStep, coreStep]) (.refl _)))
 
 private theorem checkedIndex_lookup {α : Type} [BEq α] [LawfulBEq α]
     {table : Array α} {item : α} {index : Nat} {id : UInt32} {field : String}
@@ -288,8 +294,8 @@ theorem compiledUnderapplication_dispatch
   refine ⟨next, updated, nextWitness, post, nextAligned, extension,
     MappedHeaderCapacityTransport.trans firstTransport lastTransport, ?_⟩
   intro externals continuation
-  refine ⟨underapplicationSource site sourceClosure targetFound parameters under take
-    externals continuation, related, bound, ?_⟩
+  refine ⟨⟨3, underapplicationSource_three site sourceClosure targetFound parameters under take
+    externals continuation⟩, related, bound, ?_⟩
   -- Run the host import and carry the local write through the enclosing branches.
   obtain ⟨imp, imported, inBounds, contract, params, results⟩ :=
     partialApplicationContract spec callFound
