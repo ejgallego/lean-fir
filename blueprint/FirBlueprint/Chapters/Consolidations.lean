@@ -4599,9 +4599,10 @@ the scheduled count, every old lookup is unchanged and the remaining
 allocation budget is available to the continuation.
 :::
 
-:::proof "unified-reuse-closure-pap-rc-prefix" (uses := "unified-reuse-closure-pap-dispatch-via, unified-reuse-closure-rc-simulation, unified-reuse-closure-pap-one, unified-reuse-closure-rc-concat")
-Invert the adapted binding. Use the creation rule and then run the
-count sequence on the fresh cell. Compose the frame guarantees and
+:::proof "unified-reuse-closure-pap-rc-prefix" (uses := "unified-reuse-closure-pap-compile, unified-reuse-closure-pap-dispatch-via, unified-reuse-closure-rc-simulation, unified-reuse-closure-pap-one, unified-reuse-closure-rc-concat")
+Invert the adapted binding. Successful compilation requires a strict
+prefix and evaluation preserves its length. Use the creation rule and
+then run the count sequence on the fresh cell. Compose the frame guarantees and
 the two continuation proofs. The source takes one step for creation
 and one per count operation.
 :::

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.CheckedProjectionPair
 import FirBlueprint.Targets.ApplyPrefixABI
 import FirBlueprint.Targets.ApplyProjectionABI
 import FirBlueprint.Targets.ApplyArgumentEnv
@@ -1062,4 +1063,167 @@ Build the entry frame and exclude initial heap captures. The block
 proof determines the returned slot. Compare its source prefix with
 the singleton execution at the same step count to identify the entire
 runtime. Finish with the source fuel and Wasm export rules.
+:::
+
+
+# From compilation to a returned input
+%%%
+tag := "closure-projection-pipeline"
+%%%
+
+Which assumptions can a caller discharge just by compiling the program?
+First recover the generated export and its local variables. Then connect
+the accepted operands to the actual arguments. The last result specializes
+this reasoning to a pair of arbitrary immediate inputs.
+
+:::theorem "closure-origin-canonical" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.canonical_projection_export") (autoDeps := false)
+For a code declaration with one classified result, successful lowering, adaptation and host resolution together with safe closure flow determine a supported export. Its declaration context has the program cache, no candidate filter and the expected function index offset.
+:::
+
+:::proof "closure-origin-canonical"
+Use the lowered row at the named declaration. Recover its canonical export and combine the adapter index equation with the host and runtime call alignments.
+:::
+
+:::theorem "closure-origin-slots" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_generated_slots") (autoDeps := false)
+The generated local slots for a partial application and the later call result have their checked kinds even when a sequence of reference count operations separates the two bindings.
+:::
+
+:::proof "closure-origin-slots"
+Follow residual local alignment through the first binding. Count operations leave the local kind updates unchanged, so the second binding has its own aligned slot.
+:::
+
+:::theorem "closure-origin-operands" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_compiled_operands") (autoDeps := false)
+For a supported caller, the adapted body supplies compiled code and kinds for both argument arrays. The fixed prefix is strictly shorter than the target parameter list.
+:::
+
+:::proof "closure-origin-operands" (uses := "closure-origin-slots, unified-reuse-closure-pap-compile, unified-reuse-closure-rc-trace, unified-reuse-closure-compiled-site")
+Invert the two compiled bindings on opposite sides of the count sequence. The first names the target and checks the strict bound. The second compiles the supplied arguments.
+:::
+
+:::theorem "closure-origin-direct" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.direct_projection_parameters, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.direct_projection_effective_result, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.direct_projection_no_void_param, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.direct_projection_void_erased_vacuous") (autoDeps := false)
+A parameter return with a declared general object result and general object parameters has the same effective result and a uniform parameter row. No fixed argument is subject to the condition for a void slot.
+:::
+
+:::proof "closure-origin-direct" (uses := "closure-origin-precise, closure-origin-identity")
+Compute the parameter kinds for the return. A successful result lookup can only find the common kind. A missing lookup leaves the declared result in force. Each fixed slot belongs to the original parameter array.
+:::
+
+:::theorem "closure-origin-bindable" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.lookup_some_of_bindParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_ok_of_lookup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_ok_of_bindParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_ok_bind_of_bindParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_ok_pap_operands") (autoDeps := false)
+After successful parameter binding, every variable from the parameters has a value. Fixed arguments over these variables evaluate, as do supplied arguments that may also name the newly bound closure.
+:::
+
+:::proof "closure-origin-bindable"
+Induct along the bindings to preserve existence of a lookup. Lift existence through argument evaluation, allowing the additional binding for the second array.
+:::
+
+:::theorem "closure-origin-validation" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.focus_of_rcPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedLetDeclKind?_pap_inv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedLetDeclKind?_fvar_inv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_pap_rcPrefix_closureCall") (autoDeps := false)
+Program support exposes the parameter locals and the two operand checks at a partial application followed by count operations and a closure call.
+:::
+
+:::proof "closure-origin-validation"
+Extract the declaration check. Pass its validation context through the count operations and invert each binding in the local environment where it occurs.
+:::
+
+:::theorem "closure-origin-scope" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.fvar_arg_mem_params_of_mapM_supportedArgKind?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.fvar_arg_mem_params_or_eq_of_mapM_supportedArgKind?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedPartialApply_mapM_supportedArgKind?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedClosureCall_mapM_supportedArgKind?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.fvar_arg_mem_params_of_supportedPartialApply, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.fvar_arg_mem_params_or_eq_of_supportedClosureCall") (autoDeps := false)
+A variable accepted in the parameter environment names a parameter. With one extra local it can also name that local. These alternatives apply to the fixed and supplied arrays respectively.
+:::
+
+:::proof "closure-origin-scope"
+Invert the two support checks and extract the lookup for each variable. Trace successful lookups to an original parameter or to the added binding.
+:::
+
+:::theorem "closure-origin-evaluate" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_operands_evaluate") (autoDeps := false)
+The support check, classified entry row and successful invocation suffice to evaluate both operand arrays. At the second call every supplied variable names a parameter or the closure.
+:::
+
+:::proof "closure-origin-evaluate" (uses := "closure-origin-validation, closure-origin-scope, closure-origin-bindable")
+Identify validated parameter locals with the semantic parameter row. Use the two scope facts in their respective environments, then evaluate the operands.
+:::
+
+:::theorem "closure-origin-actual" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_argument_objects, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.entry_parameter_getLocal, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.entry_parameter_getLocal_tobject, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.entry_or_pap_argument_locals, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_argument_objects_of_entry_or_pap") (autoDeps := false)
+In a supported caller with a uniform general object input row, compiling supplied variables from the parameters and the closure produces only object kinds, provided the closure slot itself has an object kind.
+:::
+
+:::proof "closure-origin-actual"
+Use the generated parameter bindings and uniqueness of local names to recover each parameter kind. Compare the remaining lookup with the closure slot and follow argument compilation.
+:::
+
+:::theorem "closure-origin-suffix" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.homogeneous_suffix_refines") (autoDeps := false)
+A supplied row of object kinds refines the remaining slots of a uniform general object row when the counts match.
+:::
+
+:::proof "closure-origin-suffix"
+The length of the suffix is the supplied length. Every pair of corresponding kinds passes directional refinement.
+:::
+
+:::theorem "closure-origin-sizes" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compileArgs_size_of_ok, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.pipelineArity_eval_compile_iff") (autoDeps := false)
+With successful evaluation, compilation and parameter classification, saturation by source array sizes is equivalent to saturation by the capture and ABI row sizes.
+:::
+
+:::proof "closure-origin-sizes"
+Follow the compiler fold, which appends one kind per source argument. Use length preservation of evaluation and parameter classification.
+:::
+
+:::theorem "closure-origin-unbound" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.pipeline_entry_pap_fresh") (autoDeps := false)
+The closure binder is absent from the environment obtained by binding the supported caller's parameters.
+:::
+
+:::proof "closure-origin-unbound" (uses := "closure-origin-fresh")
+Program hygiene separates the new binder from every parameter. Apply the absence rule for parameter binding.
+:::
+
+:::theorem "closure-origin-pipeline" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_return") (autoDeps := false)
+Consider a checked program with safe closure flow, a nonempty related input row of general objects, and a caller that creates a partial application, adjusts its count, saturates it with variables and returns the result of a parameter projection. Under the general object type, count, arity, import and space bounds, the source returns the selected element of the combined arrays at exactly eight steps plus the count schedule. The Wasm export returns a related value and preserves any caller stack suffix.
+:::
+
+:::proof "closure-origin-pipeline" (uses := "closure-origin-canonical, closure-origin-operands, closure-origin-direct, closure-origin-evaluate, closure-origin-actual, closure-origin-suffix, closure-origin-sizes, closure-origin-unbound, closure-origin-partial, closure-origin-named")
+Construct the export from the pipeline equations. Recover both compiled arrays and their source evaluations. The strict prefix, the two refinements, the allocation size and the result kind now follow from the checks. Apply the named export result.
+:::
+
+:::theorem "closure-origin-flow" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_flow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_flow_program") (autoDeps := false)
+A nonempty suffix that exactly saturates a partial application passes the closure flow check across the count schedule. The whole program passes when each code body is this caller or a bare return.
+:::
+
+:::proof "closure-origin-flow" (uses := "unified-reuse-closure-rc-flow")
+Nonemptiness and saturation imply a strict prefix. Record its shape, retain it across the count operations and consume it at the matching call.
+:::
+
+:::theorem "closure-origin-live" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.pipelineLiveParam_not_erasedOnly, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.pipelineLiveParam_declarationParamKind?") (autoDeps := false)
+Supplying an entry parameter as a variable argument to the closure prevents its erasure. It keeps its direct ABI kind.
+:::
+
+:::proof "closure-origin-live"
+This occurrence rules out uses confined to erased parameters. The preceding count operations preserve that failure of the erasure test.
+:::
+
+:::theorem "closure-origin-forward" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.namedArgsForwardToErasedParameter_of_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.fvarForwardedToErasedParameter_pap_rc_apply_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.erasedOnlyParameter_pap_rc_apply_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.erasedOnlyParameter_pap_rc_apply_return_of_tobject, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.declarationParamKind?_pap_rc_apply_return_of_tobject") (autoDeps := false)
+A partial application of a bare return cannot forward a captured argument to an erased parameter when none of the captured parameter types is an erasure sink. In particular canonical object slots preserve the direct kinds of entry parameters.
+:::
+
+:::proof "closure-origin-forward"
+Inspect the forwarding test at each captured slot. The target returns immediately, the schedule adds no forwarding, and a call through a variable does not forward to a named parameter.
+:::
+
+:::theorem "closure-origin-pairing" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_two_inputs") (autoDeps := false)
+Two independently chosen immediate payloads give related source arguments and a reversed Wasm input stack. Distinct parameter names ensure that the first and second lookups return the intended payloads.
+:::
+
+:::proof "closure-origin-pairing"
+Encode each payload by doubling it and adding one. Bind the two parameters in order and use distinctness to retain the first lookup.
+:::
+
+:::theorem "closure-origin-chosen" (parent := "execution") (uses := "closure-origin-position") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_selected_at, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_selected_prefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_selected_suffix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_selected_first, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_selected_second") (autoDeps := false)
+When parameter names are distinct, a return witness selects the specified slot. For a pair split after one element it selects the capture or the supplied argument according to the returned parameter.
+:::
+
+:::proof "closure-origin-chosen"
+Uniqueness fixes the index. Index into the left array below its length and into the right array at the offset above it.
+:::
+
+:::theorem "closure-origin-pair" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_pair") (autoDeps := false)
+In a checked two-declaration object program, capture the first input, adjust the count, supply the second and return either parameter. For every pair of immediate payloads, accepted schedule and admissible import count, the source and Wasm results represent the chosen input. The source fuel cutoff is the schedule length plus eight. The final heap contains only the original closure cell with its remaining count and liveness.
+:::
+
+:::proof "closure-origin-pair" (uses := "closure-origin-pipeline, closure-origin-flow, closure-origin-live, closure-origin-forward, closure-origin-pairing, closure-origin-chosen, closure-origin-fresh")
+Derive safe flow and both parameter kinds. Bind the two immediate inputs, apply the checked execution result and use freshness to preserve evaluation of the second input. The unique selected position identifies the result. The single allocation fits with zero reserve.
 :::

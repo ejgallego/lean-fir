@@ -1,54 +1,86 @@
-import FirBlueprint.Targets.CompiledPapRcReturn
+import FirBlueprint.Targets.CompiledPapRcProjectionReturn
+import FirBlueprint.Targets.UnifiedFragmentAcceptance
 import Fir.LeanIR.InterpreterExamples
 
-/-! Distinguish the two sides of the argument split by their data. Check
-both the released and shared closure paths, with a caller stack suffix. -/
+/-! Distinct inputs expose permutations across capture and argument slots.
+Check both sides of the source fuel threshold and compare the result,
+heap ownership and caller stack suffix with the generated Wasm export.
+The signed-count oracle is independent of the schedule validator. -/
 
 open Lean Lean.Compiler Fir.LeanIR.Impure Fir.LeanIR.InterpreterExamples
 open Fir.Wasm.Concrete FirTalos.Concrete
+open FirBlueprint.Targets.UnifiedFragment
 open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
 namespace FirBlueprint.Tests.ClosureProjection
 
-private def program (first : Bool) (steps : List (Bool × Nat)) : Fir.LeanIR.ImpureProgram :=
+private def key (i : Nat) : FVarId := ⟨.num `slot i⟩
+
+private def program (arity fixed ret : Nat) (steps : List (Bool × Nat)) :
+    Fir.LeanIR.ImpureProgram :=
   let ty := LCNF.ImpureType.tobject
-  let target := decl `project #[param x ty, param y ty] ty
-    (.code (.return (if first then x else y)))
-  let entry := decl `main #[param u ty, param p ty] ty (.code <|
-    .let (letDecl c ty (.pap target.name #[.fvar u])) <|
+  let ps := (Array.range arity).map fun i => param (key i) ty
+  let slots : Array (LCNF.Arg .impure) := (Array.range arity).map fun i => .fvar (key i)
+  let target := decl `project ps ty (.code (.return (key ret)))
+  let entry := decl `main ps ty (.code <|
+    .let (letDecl c ty (.pap target.name (slots.extract 0 fixed))) <|
     rcPrefix c steps <|
-      .let (letDecl r ty (.fvar c #[.fvar p])) <|
+      .let (letDecl r ty (.fvar c (slots.extract fixed arity))) <|
       .return r)
   ⟨#[target, entry]⟩
 
+private def sequences : Nat → List (List (Bool × Nat))
+  | 0 => [[]]
+  | n + 1 => (sequences n).flatMap fun tail =>
+    [(true, 1), (false, 1), (true, 2), (false, 2)].map (· :: tail)
+
+private def oracle (steps : List (Bool × Nat)) : Option Nat := Id.run do
+  let mut count : Int := 1
+  for (increment, n) in steps do
+    count := count + if increment then Int.ofNat n else -Int.ofNat n
+    if count ≤ 0 || count ≥ 4294967296 then return none
+  return some count.toNat
+
 run_cmd do
-  for first in [true, false] do
-    for (steps, owners) in [
-        ([], 1), ([(true, 2), (false, 1)], 2), ([(true, 2), (false, 2)], 1)] do
-      let prog := program first steps
-      let a := Value.object (.tagged 2)
-      let b := Value.object (.tagged 3)
-      let .outOfFuel _ := runProgram (steps.length + 7) rejectExternals prog `main #[a, b]
-        | throwError "projection finished below the proved fuel threshold"
-      let .done obs := runProgram (steps.length + 8) rejectExternals prog `main #[a, b]
-        | throwError "source exhausted fuel"
-      let some old := findCell? obs.heap 0 | throwError "missing closure"
-      unless obs.outcome == .returned (if first then a else b) &&
-          old.live == (owners > 1) && old.rc == owners - 1 && obs.heap.length == 1 do
-        throwError "wrong source projection or ownership"
-      let .ok sm := Fir.Wasm.lowerSupported prog | throwError "lowering failed"
-      let .ok target := FirTalos.adapt sm | throwError "adaptation failed"
-      let m := target.wasmModule
-      let .ok hosts := resolveHosts sm | throwError "host resolution failed"
-      let some i := m.findExport "main" | throwError "missing main"
-      let .Success [.i32 bits, .i64 77] store := Wasm.run 64 m i (initialStore sm m)
-          [.i32 7, .i32 5, .i64 77] hosts.env
-        | throwError "target failed or changed the caller stack"
-      let heap := store.host.runtime.heap
-      let .ok header := Header.read heap.memory (Word32.ofUInt32 (UInt32.ofNat heapBase))
-        | throwError "cannot read closure header"
-      unless bits == (if first then 5 else 7) && header.live == old.live &&
-          header.refCount.toNat == old.rc && store.host.failure?.isNone do
-        throwError "wrong target projection or ownership"
+  let mut total : Nat := 0
+  let mut held : Nat := 0
+  for steps in (List.range 5).flatMap sequences do
+    let expected := oracle steps
+    unless expected == rcBalance 1 steps do throwError "bad balance"
+    let some owners := expected | do
+      held := held + 1
+      continue
+    for arity in [1,2,3,4] do
+      let inputs := (Array.range arity).map fun i => Value.object (.tagged (i + 2).toUInt64)
+      let stack := ((List.range arity).reverse.map fun i => Wasm.Value.i32 (2 * i + 5).toUInt32) ++ [.i64 77]
+      for fixed in [:arity] do
+        for ret in [:arity] do
+          let cfg := s!"arity {arity} fixed {fixed} ret {ret} steps {repr steps}"
+          let prog := program arity fixed ret steps
+          let .outOfFuel _ := runProgram (steps.length + 7) rejectExternals prog `main inputs
+            | throwError "{cfg} projection finished below the proved fuel threshold"
+          let .done obs := runProgram (steps.length + 8) rejectExternals prog `main inputs
+            | throwError "{cfg} source exhausted fuel"
+          let some old := findCell? obs.heap 0 | throwError "{cfg} missing closure"
+          unless obs.outcome == .returned (.object (.tagged (ret + 2).toUInt64)) &&
+              old.live == (owners > 1) && old.rc == owners - 1 && obs.heap.length == 1 do
+            throwError "{cfg} wrong source projection or ownership"
+          unless Fir.Wasm.supportedProgram prog do throwError "{cfg} unsupported"
+          let .ok compiled := checkUnifiedCompilation prog | throwError "{cfg} compilation failed"
+          let m := compiled.target.wasmModule
+          let some i := m.findExport "main" | throwError "{cfg} missing main"
+          let .Success [.i32 bits, .i64 77] store := Wasm.run 64 m i
+              (initialStore compiled.symbolic m) stack compiled.hosts.env
+            | throwError "{cfg} target failed or changed the caller stack"
+          let heap := store.host.runtime.heap
+          let .ok header := Header.read heap.memory (Word32.ofUInt32 (UInt32.ofNat heapBase))
+            | throwError "{cfg} cannot read closure header"
+          unless bits == (2 * ret + 5).toUInt32 && header.live == old.live &&
+              header.refCount.toNat == old.rc && store.host.failure?.isNone do
+            throwError "{cfg} wrong target projection or ownership"
+          total := total + 1
+  -- 116 valid schedules × (1² + 2² + 3² + 4²) split and result choices.
+  unless total == 3480 && held == 225 do
+    throwError "unexpected coverage of {total} cases and {held} excluded schedules"
 
 end FirBlueprint.Tests.ClosureProjection
