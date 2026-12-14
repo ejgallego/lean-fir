@@ -1,3 +1,6 @@
+import FirBlueprint.Targets.ReturnProjectionCallee
+import FirBlueprint.Targets.ReturnIdentityABI
+import FirBlueprint.Targets.ReturnPositive
 import Verso
 import VersoManual
 import VersoBlueprint
@@ -635,7 +638,8 @@ The induction premise concerns a particular resolved declaration.
 For the translated index, a related store after taking the closure and
 a related argument list with the callee environment typed, it supplies
 a successful capacity-preserving declaration execution. Its source
-and caller contexts agree on program and cached declarations.
+and caller contexts agree on program and cached declarations. The caller selects a
+postcondition on the resulting runtime, value, store and witness.
 :::
 
 :::theorem "closure-origin-dispatcher" (parent := "execution") (uses := "closure-origin-callee, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiled_saturated_dispatch") (autoDeps := false)
@@ -643,7 +647,7 @@ Given a supported caller and a resolution, the compiled and adapted
 binding simulates the saturated source call and writes only the result
 slot. Assume the caller runtime, local layout, reuse facts and allocation
 descriptors agree, the take succeeds, the capture counts fit and the
-callee premise holds.
+callee premise holds. The callee postcondition holds for the call result.
 :::
 
 :::proof "closure-origin-dispatcher" (uses := "closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-origin-first, closure-origin-consumed, closure-origin-bindings, closure-origin-write, closure-origin-resume")
@@ -665,4 +669,190 @@ binding simulates the source call.
 Use the selected table criterion to construct the resolution.
 Recover the exact take from the source steps. Apply the dispatch theorem
 with this runtime as the input to the callee.
+:::
+
+
+# Returning a parameter
+%%%
+tag := "closure-projections"
+%%%
+
+Consider a closure that captures the first of two arguments. A function
+returning its first parameter reads the saved value. A function returning
+its second parameter reads the value supplied at the call. The same
+argument works for a longer prefix and an arbitrary nonempty suffix.
+The matcher can change ownership before the function begins, so the
+runtime to preserve is the one at callee entry.
+
+:::theorem "closure-origin-generated" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_generated_row") (autoDeps := false)
+A resolved internal call has a generated declaration with a compiler
+context coherent with the caller. Assume unique program names, the
+program's actual cache list, successful lowering and adaptation.
+:::
+
+:::proof "closure-origin-generated"
+A successful effective result classification implies that the
+declared result has a direct ABI kind. Use the declaration lookup and
+the two pipeline equations to recover its generated row.
+:::
+
+:::theorem "closure-origin-checked" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_return_parameter") (autoDeps := false)
+For a supported function returning a variable, successful effective
+result classification implies that the parameter table contains the
+variable at a kind compatible with that result.
+:::
+
+:::proof "closure-origin-checked"
+Extract validation of the declaration from program support.
+Invert the return check in its initial local environment.
+:::
+
+:::theorem "closure-origin-local" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.generated_parameter_local") (autoDeps := false)
+A parameter found by validation compiles to a local read at the
+same kind in the generated function.
+:::
+
+:::proof "closure-origin-local"
+Identify the lowered parameter row, reverse it using uniqueness of
+names and extend the lookup over the remaining function locals.
+:::
+
+:::theorem "closure-origin-semantic" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.validated_semantic_parameters") (autoDeps := false)
+Given successful validation and parameter classification, folding the
+parameters with their computed kinds gives exactly the validated locals.
+:::
+
+:::proof "closure-origin-semantic"
+Induct on the parameters while following the two successful traversals.
+Both extend the accumulator with the same name and kind.
+:::
+
+:::theorem "closure-origin-kind" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameter_kind_at_index, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.findLocalKind?_semanticParameterLocalKinds_inv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameter_names_pairwise_of_binderNamesUnique") (autoDeps := false)
+Under name uniqueness, a parameter and kind at the same index
+determine a lookup in the semantic parameter table. Conversely every
+successful lookup comes from such an index, even without uniqueness.
+:::
+
+:::proof "closure-origin-kind"
+Track insertion through the zipped rows. Distinct names prevent a
+later entry from hiding a chosen parameter. Inverting lookup recovers
+an insertion at a matching name.
+:::
+
+:::theorem "closure-origin-value" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameter_value_at_index, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_parameter_value_capture, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_parameter_value_arg, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_parameter_value_at_index") (autoDeps := false)
+For distinct parameter names, successful binding gives the value at
+each index. At a resolved call, indices before the split read captures
+and the rest read supplied arguments with the prefix length subtracted.
+:::
+
+:::proof "closure-origin-value"
+Lookup survives every later binding to another name. Split the
+concatenation at the capture count and use the arity equation to
+bound the remaining index.
+:::
+
+:::theorem "closure-origin-lookup" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_lookup") (autoDeps := false)
+For a resolved call with unique parameter names, every variable
+found in the semantic parameter table has a value in the callee environment.
+:::
+
+:::proof "closure-origin-lookup" (uses := "closure-origin-kind, closure-origin-value")
+Recover the parameter index from its kind lookup, then read the
+corresponding capture or supplied argument.
+:::
+
+:::theorem "closure-origin-identity" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.straight_return_result, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.straight_return_identity_result, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.straight_return_proj_fst_result, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.straight_return_proj_snd_result, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.straight_return_two_param_result") (autoDeps := false)
+If the selected parameter's declared kind refines the declared
+result, straight-line result analysis returns that parameter kind.
+This includes the identity function and either projection of two
+distinct parameters with direct kinds.
+:::
+
+:::proof "closure-origin-identity"
+For a general object result the compiler consults the returned
+variable in the declared parameter table. For a more specific result
+the refinement hypothesis forces equality.
+:::
+
+:::definition "closure-origin-safe" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ProjectionSafe") (autoDeps := false)
+For the selected parameter, either its kind refines the effective
+result, the caller accepts the full object family whenever it expects
+an object, or the bound value already satisfies the caller's kind.
+:::
+
+:::theorem "closure-origin-typed" (parent := "execution") (uses := "closure-origin-safe, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_result_refines, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_value_at_result") (autoDeps := false)
+Given projection safety, compatibility with the callee result and
+a typed environment, the selected binding satisfies the caller's result
+kind.
+:::
+
+:::proof "closure-origin-typed" (uses := "closure-origin-diagnosis")
+Compose refinements when the inner one holds. Otherwise use the
+object gap to show that a general receiver accepts the actual kind,
+or use the evidence about the value itself.
+:::
+
+:::theorem "closure-origin-one" (parent := "execution") (uses := "finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameter_return_execSteps_inv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameter_return_execSteps_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameter_return_source") (autoDeps := false)
+A variable return reaches a yield in exactly one step when lookup
+succeeds. It preserves the runtime and environment. The yielded value
+is exactly the one found by lookup.
+:::
+
+:::proof "closure-origin-one"
+Invert the first step. A yield with no further frames admits no
+successor step. Conversely the lookup constructs that one step.
+:::
+
+:::theorem "closure-origin-body" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.adapted_parameter_return") (autoDeps := false)
+For a generated return of a parameter, a compiled local read and
+a source lookup in a related entry frame give the declaration body
+postcondition with unchanged store and the corresponding physical value.
+:::
+
+:::proof "closure-origin-body"
+Invert the adapted return. Resolve the local in the entry state,
+then use the return instruction rule with the recovered value.
+:::
+
+:::theorem "closure-origin-projection" (parent := "execution") (uses := "closure-origin-callee, closure-origin-safe") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_saturated_callee") (autoDeps := false)
+In a supported caller with the program's cache list, a resolved
+projection satisfying the safety condition meets the callee premise.
+The resulting runtime is the one at entry and the returned value is
+the selected parameter.
+:::
+
+:::proof "closure-origin-projection" (uses := "closure-origin-generated, closure-origin-checked, closure-origin-local, closure-origin-semantic, closure-origin-lookup, closure-origin-typed, closure-origin-body, closure-origin-one")
+Recover the generated row and align its parameter kinds with
+validation. Locate the binding, construct the physical entry frame
+and use the return proofs on both machines. The store, witness and
+header capacity are unchanged during the body.
+:::
+
+:::theorem "closure-origin-projected" (parent := "execution") (uses := "closure-origin-witness, closure-origin-safe, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reconstructed_projection_dispatch") (autoDeps := false)
+When the observed body returns a parameter, the saturated dispatch
+simulation determines the result. Given the matcher, absence of an
+object gap, projection safety and the caller's state, cache, layout and
+capacity conditions, the continuation gets that binding in the runtime
+after taking the closure. The witness is unchanged and the target
+execution state retains its allocation reserve.
+:::
+
+:::proof "closure-origin-projected" (uses := "closure-origin-simulation, closure-origin-projection")
+Instantiate the dispatch postcondition with equality of the runtime
+and witness, lookup of the returned value and preservation of the
+execution state. The projection proof discharges
+the callee premise. Transport the lookup to the observed environment.
+:::
+
+:::theorem "closure-origin-positive" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ProjectionExample.saturatedClosureCandidate_positive") (autoDeps := false)
+With both parameters classified as general objects, the two-argument
+projection applied to the same tagged two twice has a matcher for one
+capture. The source returns two and the generated Wasm export returns
+word five with no host failure and a related released closure.
+:::
+
+:::proof "closure-origin-positive"
+Evaluate the source, compiler and target on the concrete program.
+Read back the released header and descriptor, and construct the runtime
+witness and the tagged return relation.
 :::
