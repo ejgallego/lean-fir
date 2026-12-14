@@ -40,13 +40,15 @@ theorem saturated_source_result
 
 /-- The remaining induction premise is confined to the actual callee.
 Its arguments, index, runtime and store are those *after* the matcher.
-The caller derives assembly, dispatch, the return write and its WP. -/
+The caller derives assembly, dispatch, the return write and its WP.
+The postcondition records the callee facts that the caller can reuse. -/
 def SaturatedCallee
     {site : SaturatedClosureCallSite context decl env}
     (r : SaturatedClosureCallResolution context runtime site)
     (sm : Fir.Wasm.Module) (target : AdaptedModule) (hosts : FirTalos.Concrete.ResolvedHosts)
     (impl : ExternalImpl) (provider : ConcreteExternalImpl) (consumed : RuntimeState)
-    (witness : RefinementWitness) (reserve : Nat) : Prop :=
+    (witness : RefinementWitness) (reserve : Nat)
+    (post : RuntimeState → Value → Wasm.Store Host → RefinementWitness → Prop) : Prop :=
   ∀ (start : Wasm.Store Host) (ix : Nat) (args : List Wasm.Value),
     callIndex? sm (.declaration r.function) = some ix →
     ExecutionState provider consumed start witness reserve →
@@ -56,7 +58,7 @@ def SaturatedCallee
       r.parameterKinds.toList) r.calleeEnv →
     args.length = r.parameterKinds.size →
     ∃ callee sf tf next value after nextWitness physical,
-      DeclarationContextsCoherent context callee ∧
+      post next value after nextWitness ∧ DeclarationContextsCoherent context callee ∧
       CapacityPreservingSuccessfulDeclaration callee sm sf target.wasmModule hosts.env
         impl consumed next r.calleeEnv r.calleeCode tf ix start after witness nextWitness
         args.reverse site.resultKind value physical
@@ -87,9 +89,11 @@ theorem compiled_saturated_dispatch
     (take : Fir.LeanIR.Impure.takeClosureApplication runtime r.location =
       .ok (consumed, r.function, r.arity, r.captures))
     {impl : ExternalImpl}
-    (callee : SaturatedCallee r sm target hosts impl provider consumed witness reserve)
+    {post : RuntimeState → Value → Wasm.Store Host → RefinementWitness → Prop}
+    (callee : SaturatedCallee r sm target hosts impl provider consumed witness reserve post)
     (k : LCNF.Code .impure) :
     ∃ next value after, ∃ updated : Wasm.Locals, ∃ index nextWitness,
+      post next value after nextWitness ∧
       findFVar? (functionBindings sf) decl.fvarId = some index ∧
       (∀ i, i ≠ index → updated.get i = locals.get i) ∧
       ReuseCapacityCallLetStepSimulates facts (eraseReuseCapacityFact facts decl.fvarId)
@@ -113,7 +117,7 @@ theorem compiled_saturated_dispatch
     r.candidateArguments_of_identity site spec aligned closureFound ref generated member identity
       resultFound snapshot appRel live live.clearFailure
   obtain ⟨typed, count⟩ := saturated_arguments_env r argsRel
-  obtain ⟨ctx, calleeFn, tf, next, value, after, nextWitness, physical, contexts, run⟩ :=
+  obtain ⟨ctx, calleeFn, tf, next, value, after, nextWitness, physical, claimed, contexts, run⟩ :=
     callee selected.nextStore ix args indexEq middle argsRel typed count
   obtain ⟨updated, wrote, _, frame⟩ :=
     dispatchResultLocal_set?_total (decl := decl) physical resultFound paramLen localLen
@@ -121,7 +125,7 @@ theorem compiled_saturated_dispatch
   have dispatch := instructions_compileClosureDispatch _ generated closureFound resultFound
   rw [closure_site_compiledCode site compiled] at adapted
   rw [adapted] at dispatch
-  refine ⟨next, value, after, updated, ri, nextWitness, resultFound, frame, ?_⟩
+  refine ⟨next, value, after, updated, ri, nextWitness, claimed, resultFound, frame, ?_⟩
   rw [Except.ok.inj dispatch, splitEq]
   exact ReuseCapacityCallLetStepSimulates.ofSaturatedClosureDeclarationConsumed
     before selected suffix step related resultFound kindAt ref spec.hostsSatisfy misses
@@ -159,12 +163,13 @@ theorem reconstructed_saturated_dispatch
         ¬ CallGap site d (ks.extract fixed ks.size) →
         ∃ r : SaturatedClosureCallResolution context s.runtime site,
           r.calleeCode = body ∧ r.calleeEnv = t.env ∧
-          ∀ (impl : ExternalImpl) (k : LCNF.Code .impure),
+          ∀ (impl : ExternalImpl) (k : LCNF.Code .impure) (post : RuntimeState → Value → Wasm.Store Host → RefinementWitness → Prop),
           (∀ l cell, findCell? s.runtime.heap l = some cell → cell.live = true →
             cell.rc + r.captures.toList.countP
               (fun v => match v with | .object (.heap x) => x == l | _ => false) < UInt32.size) →
-          SaturatedCallee r sm target hosts impl provider t.runtime witness reserve →
+          SaturatedCallee r sm target hosts impl provider t.runtime witness reserve post →
           ∃ next value after, ∃ updated : Wasm.Locals, ∃ index nextWitness,
+            post next value after nextWitness ∧
             findFVar? (functionBindings sf) decl.fvarId = some index ∧
             (∀ i, i ≠ index → updated.get i = locals.get i) ∧
             ReuseCapacityCallLetStepSimulates facts (eraseReuseCapacityFact facts decl.fvarId)
@@ -184,7 +189,7 @@ theorem reconstructed_saturated_dispatch
     rw [← dispatch]
     simp [compileLetValue, letValueKind, site.valueEq, site.kindEq, site.closureCompiled,
       site.argumentsCompiled, site.nonempty, Bind.bind, Except.bind, pure, Except.pure]
-  exact ⟨r, bodyEq, envEq, fun _ k bound callee =>
+  exact ⟨r, bodyEq, envEq, fun _ k _ bound callee =>
     compiled_saturated_dispatch spec site r compiled adapted related state aligned
       paramLen localLen bound take callee k⟩
 
