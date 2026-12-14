@@ -14,21 +14,33 @@ ordinary non-persistent closure targeting `` `project `` with arity `2` and
 captured payload `#[q.left]`, header-representable reference count, liveness
 equivalent to a positive count, and no heap descendants. -/
 structure ClosureCellShape (cell : HeapCell) : Prop where
+  /-- The projection has arity two and captures only the left argument. -/
   object : cell.object = .closure `project 2 #[q.left]
+  /-- The cell participates in ordinary reference counting. -/
   persistent : cell.persistent = false
+  /-- The count fits the unsigned reference-count field. -/
   rcFits : cell.rc < UInt32.size
+  /-- Releasing the last owner marks the cell dead. -/
   liveIffPositive : cell.live = true ↔ 0 < cell.rc
+  /-- The tagged capture requires no recursive heap traversal. -/
   noHeapDescendants : ∀ loc, Value.object (.heap loc) ∉ cell.object.ownedValues.toList
 
 /-- Complete observable runtime ownership invariant for a residual state of `q`,
 stated directly via `findCell?` and the runtime fields. -/
 structure SingletonClosureRuntime (rt : RuntimeState) : Prop where
+  /-- The allocated closure occupies the first location. -/
   cellAtZero : ∃ cell, findCell? rt.heap 0 = some cell ∧ q.ClosureCellShape cell
+  /-- No other location can be looked up. -/
   uniqueLocation : ∀ loc, loc ≠ 0 → findCell? rt.heap loc = none
+  /-- The heap contains no duplicate entries. -/
   heapLength : rt.heap.length = 1
+  /-- The next allocation would use location one. -/
   nextLocation : rt.nextLocation = 1
+  /-- No global declarations have been cached. -/
   globals : rt.globals = []
+  /-- No external operation has advanced the world. -/
   world : rt.world = 0
+  /-- The invocation has emitted no events. -/
   trace : rt.trace = #[]
 
 theorem ClosureCellShape.live_eq_decide

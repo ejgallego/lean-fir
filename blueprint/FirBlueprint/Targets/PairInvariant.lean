@@ -11,11 +11,17 @@ open Fir.Wasm Fir.Wasm.Concrete
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram
 
 structure Invocation where
+  /-- Select the captured argument when true and the supplied argument otherwise. -/
   first : Bool
+  /-- Count operations between creation and application, in execution order. -/
   steps : List (Bool × Nat)
+  /-- Tagged payload captured by the closure. -/
   a : UInt64
+  /-- Tagged payload supplied at the call. -/
   b : UInt64
+  /-- Reference count immediately before transfer. -/
   owners : Nat
+  /-- Every intermediate count stays positive and fits the heap header. -/
   balanced : rcBalance 1 steps = some owners
 
 namespace Invocation
@@ -74,13 +80,19 @@ def finished : MachineState := { q.resumed with control := .yielded q.answer }
 /-- States after allocating the closure, including the complete caller
 continuation during transfer and the terminal yield. -/
 inductive Residual : MachineState → Prop where
+  /-- The remaining count operations still produce the agreed final count. -/
   | counts (n : Nat) (rest : List (Bool × Nat))
       (positive : 0 < n) (fits : n < UInt32.size)
       (remaining : rcBalance n rest = some q.owners) : Residual (q.counted n rest)
+  /-- The caller has saved its continuation and requested application. -/
   | pending : Residual q.pending
+  /-- The callee owns the arguments after transfer. -/
   | inside : Residual q.inside
+  /-- The callee has produced the selected argument. -/
   | yielded : Residual q.yielded
+  /-- The caller has bound the result and will return it. -/
   | resumed : Residual q.resumed
+  /-- The caller has yielded the final answer. -/
   | finished : Residual q.finished
 
 end Invocation

@@ -1,3 +1,9 @@
+import FirBlueprint.Targets.PairValidatedFocus
+import FirBlueprint.Targets.PairPapBoundary
+import FirBlueprint.Targets.PairFrameSafety
+import FirBlueprint.Targets.PairInitialWorld
+import FirBlueprint.Targets.PairOwnership
+import FirBlueprint.Targets.PairOrigin
 import FirBlueprint.Targets.PairProgramReturn
 import FirBlueprint.Targets.CheckedProjectionPair
 import FirBlueprint.Targets.ApplyPrefixABI
@@ -1382,4 +1388,227 @@ For either projection, one compilation serves every pair of immediate payloads w
 
 :::proof "closure-origin-concrete" (uses := "closure-origin-accepted, closure-origin-pair, closure-origin-adapter")
 The accepted module has ten imports, and the balanced schedule leaves one reference before the call. Apply the pair execution theorem to the two concrete declarations. The resulting runtime relation, clear failure channel and value relation give the public postcondition.
+:::
+
+# Source admission after closure creation
+%%%
+tag := "closure-admission-after-creation"
+%%%
+
+The previous result follows a concrete compilation all the way to its return.
+Where can the general simulation rules take over? Start with a two-argument
+projection and allow any count schedule that preserves a positive, representable
+count. The caller first creates a closure. We separate this step from the
+later application so that the last equivalence has a reachable converse.
+
+:::definition "closure-origin-trial" (parent := "execution") (uses := "closure-origin-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.source, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.callerContext, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.left, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.right, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.answer, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.args, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.start, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.parameters, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.callerEnv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.calleeEnv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.saved, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveHeap, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.consumed, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialBody, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.counted, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.pending, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.inside, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.yielded, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resumed, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.finished") (autoDeps := false)
+An invocation fixes the projection, two tagged arguments and a schedule that keeps the count positive and representable. It records both environments, the saved caller and the heap before and after transfer. The semantic arguments can be arbitrary tagged values. Encoding them in Wasm will require the immediate payload bound.
+:::
+
+:::definition "closure-origin-residual" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.Residual") (autoDeps := false)
+After allocation the machine either has a suffix of the count schedule to execute or is at one of five control points from invocation to the last yield. In the first case, executing the remaining count operations must give the prescribed final count.
+:::
+
+:::theorem "closure-origin-allocate" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.start_step, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialBody_step, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.invoke_execSteps") (autoDeps := false)
+Entry binds the two arguments in one step. The next step installs a live closure at location zero with count one, capturing the first argument.
+:::
+
+:::proof "closure-origin-allocate"
+Evaluate the entry lookup, bind the parameters and run the partial application in the empty heap. Neither step calls the external implementation.
+:::
+
+:::theorem "closure-origin-changes" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.incValue_liveHeap, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.decValue_liveHeap, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.counted_inc_next_invariant, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.counted_dec_next_invariant, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.coreStep_counted_inc, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.coreStep_counted_dec") (autoDeps := false)
+A successful suffix balance justifies the next count operation. It preserves positivity, the header bound and the balance equation for the tail.
+:::
+
+:::proof "closure-origin-changes"
+An increment passes the overflow test. A decrement releases fewer references than the current count. Updating the unique live cell leaves its payload and the continuation unchanged.
+:::
+
+:::theorem "closure-origin-split" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countTrace_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countTrace_split") (autoDeps := false)
+Every split of the schedule exposes a reachable intermediate count, with both a successful prefix balance and the required suffix balance.
+:::
+
+:::proof "closure-origin-split"
+Factor the count computation at the split. The singleton heap execution lemma takes one transition per operation and gives the same intermediate count.
+:::
+
+:::theorem "closure-origin-enter" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.owners_pos, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.coreStep_counted_nil, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.coreStep_pending") (autoDeps := false)
+When the count schedule ends, the application pushes the caller frame. The next step consumes one owner and enters the chosen projection.
+:::
+
+:::proof "closure-origin-enter"
+Positivity follows from the schedule. The capture is immediate, so taking the closure yields the two arguments in order without retaining any heap descendants. Bind both arguments in the callee.
+:::
+
+:::theorem "closure-origin-deliver" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.lookup_calleeEnv_x, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.lookup_calleeEnv_y, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.lookup_calleeEnv_selected, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.lookupValue_calleeEnv_selected, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.lookup_resumed_r, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.lookup_resumed_r_true, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.lookup_resumed_r_false, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.lookupValue_resumed_r, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.step_inside, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.step_yielded, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.step_resumed, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.step_finished") (autoDeps := false)
+The callee yields the chosen parameter. Resumption binds that value in the saved environment, and the final yield returns it with the post-call heap.
+:::
+
+:::proof "closure-origin-deliver"
+Check the two callee lookups and the fresh caller binding. Evaluate the return, frame pop, second return and terminal observation.
+:::
+
+:::theorem "closure-origin-stable" (parent := "execution") (uses := "closure-origin-residual") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.preserve, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.preserve_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.after_allocation") (autoDeps := false)
+Every successful transition preserves the residual invariant. Every execution from entry with at least two transitions reaches such a state.
+:::
+
+:::proof "closure-origin-stable" (uses := "closure-origin-allocate, closure-origin-changes, closure-origin-enter, closure-origin-deliver")
+The empty suffix forces the final count. Otherwise the next operation preserves the suffix equation. Follow the call and return transitions, and exclude a successor of the final yield. Induct on the trace after the first two steps.
+:::
+
+:::theorem "closure-origin-attained" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.reaches_call") (autoDeps := false)
+The call itself is reached in exactly two steps plus the length of the schedule.
+:::
+
+:::proof "closure-origin-attained" (uses := "closure-origin-allocate, closure-origin-split")
+Prepend the entry and allocation transitions to the count trace with empty suffix.
+:::
+
+:::definition "closure-origin-cell" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.ClosureCellShape, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.SingletonClosureRuntime") (autoDeps := false)
+A single cell occupies location zero. Its payload is the specified closure, its count fits the header, and the cell is live exactly when that count is positive. Its captured values contain no heap pointers.
+:::
+
+:::theorem "closure-origin-ownership" (parent := "execution") (uses := "closure-origin-residual, closure-origin-cell") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.ClosureCellShape.live_eq_decide, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.SingletonClosureRuntime.findCell_eq_some, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.SingletonClosureRuntime.heap_eq_singleton, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.owners_bounds, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveHeap_ownership, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.consumed_ownership, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_ownership") (autoDeps := false)
+Every residual heap satisfies the singleton description, including after the last owner is consumed.
+:::
+
+:::proof "closure-origin-ownership"
+Use the count bounds in the invariant before transfer. Afterwards, subtract one from the positive final count and compare the liveness bit with positivity. The dead cell stays in the heap.
+:::
+
+:::theorem "closure-origin-saved" (parent := "execution") (uses := "closure-origin-residual") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_env_heapRef_zero, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_env_lookup_heapRef_zero, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_frame_eq_saved, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_savedEnv_heapRef_zero, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_savedEnv_lookup_heapRef_zero, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_return_lookup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_yielded_value, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_saved_bind_return_lookup") (autoDeps := false)
+Heap references in the active and saved environments can only point to zero. A return reads the selected immediate, even when the caller still holds a reference to the closure.
+:::
+
+:::proof "closure-origin-saved"
+Inspect each environment and the only possible frame. The suspended return reads its fresh destination once the callee result is bound.
+:::
+
+:::theorem "closure-origin-dead" (parent := "execution") (uses := "closure-origin-residual") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_dead_cell_post_consumption, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_dead_cell_return_safety") (autoDeps := false)
+If the cell is dead then the schedule left one owner and transfer has occurred. Every remaining return and yield uses the selected immediate.
+:::
+
+:::proof "closure-origin-dead" (uses := "closure-origin-saved")
+Exclude the counting and pending states by liveness. In each remaining state use the return lookup or the yielded value. This argument allows a stale binding that execution never reads.
+:::
+
+:::theorem "closure-origin-origins" (parent := "execution") (uses := "closure-origin-residual, closure-origin-state") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_origin_of_contains, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_origin, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_origin_project") (autoDeps := false)
+Each residual state satisfies the origin invariant for every name list containing the projection, including the unfiltered and singleton choices.
+:::
+
+:::proof "closure-origin-origins"
+The remaining code and saved frame contain no creation sites. The sole possible live closure names the projection and carries one of its two arguments.
+:::
+
+:::theorem "closure-origin-world" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialExecutionState, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialArguments, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialWorld") (autoDeps := false)
+For encodable inputs, the initial store for the specified symbolic module and its empty witness supply the allocation budget for one capture. Both physical arguments correspond to their semantic inputs, and binding the parameters recovers the operands in order.
+:::
+
+:::proof "closure-origin-world"
+Use the empty runtime and the object layout to establish the reserve. Encode each payload by doubling it and adding one. Reverse the operand stack for parameter binding. This establishes initial data independently of whether that module was compiled for the schedule.
+:::
+
+:::theorem "closure-origin-cover" (parent := "execution") (uses := "closure-origin-trial, closure-origin-sites") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.supported, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.coverage_iff") (autoDeps := false)
+The pair program satisfies the Wasm support predicate. A name filter covers its creation sites exactly when it contains the projection.
+:::
+
+:::proof "closure-origin-cover" (uses := "closure-origin-validatepair, closure-origin-flow")
+The closure flow check accepts exact saturation across the count schedule. The caller opens with the sole partial application. The remaining operations and the projection introduce none.
+:::
+
+:::theorem "closure-origin-locals" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.lowered_functions, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.supported_rows") (autoDeps := false)
+Successful supported lowering yields exactly the projection and caller rows. Every supported function has the general object result kind and one of the corresponding declaration, code and local layouts.
+:::
+
+:::proof "closure-origin-locals" (uses := "closure-origin-functions, closure-origin-validatepair, closure-origin-results")
+Evaluate both lowering results and inspect membership in the function and declaration arrays. The names exclude either mismatched pairing.
+:::
+
+:::theorem "closure-origin-context" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.cachedDeclarationNames_source, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.localKinds_ne_projectRow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.context_eq_callerContext_with_joins, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.context_eq_callerContext") (autoDeps := false)
+At the aligned variable call the projection layout is impossible. The caller layout, program, cache and unrestricted candidate table fix the caller context up to its joins.
+:::
+
+:::proof "closure-origin-context"
+The call destination requires a local absent from the projection. No nullary calls occur. Compare the context fields, leaving the join list explicit until it is known empty.
+:::
+
+:::definition "closure-origin-callrow" (parent := "execution") (uses := "closure-origin-trial, closure-origin-classify, closure-origin-results") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.callSite, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.callResolution") (autoDeps := false)
+The call reads the closure from the caller and supplies the second object argument. Its resolution takes the captured first argument from location zero and binds both values to the projection parameters.
+:::
+
+:::theorem "closure-origin-resolvepair" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.callReady, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resolution_target") (autoDeps := false)
+The unfiltered call resolves. In any context for the same program, every resolution of this call on this heap selects the projection.
+:::
+
+:::proof "closure-origin-resolvepair" (uses := "closure-origin-callrow")
+The explicit site and resolution witness existence. Conversely, lookup forces location zero and the unique cell fixes the function name. Declaration lookup then fixes the target.
+:::
+
+:::definition "closure-origin-filter" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.selectedContext") (autoDeps := false)
+Restrict the closure candidate table to source declarations whose names occur in the selected array. Keep their source order and the full program for declaration lookup.
+:::
+
+:::theorem "closure-origin-selection" (parent := "execution") (uses := "closure-origin-trial, closure-origin-filter, closure-origin-sites") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resolution_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.selected_resolution") (autoDeps := false)
+For the caller layout, resolution is equivalent to the candidate table containing only source declarations and including the projection. For a table obtained by filtering, this reduces to coverage of the creation sites.
+:::
+
+:::proof "closure-origin-selection" (uses := "closure-origin-resolvepair, closure-origin-cover")
+Site provenance gives the first condition and the forced target gives the second. Conversely, reuse the unfiltered site and resolution with these membership facts. Filtering preserves provenance.
+:::
+
+:::theorem "closure-origin-retention" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.take_singleton, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveHeap_capture_bound, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.take_retainCapacity, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resolution_take, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resolution_capture_bound, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resolution_retainCapacity, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.let_finiteRuntimeSafe, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.apply_finiteRuntimeSafe") (autoDeps := false)
+Every saturated resolution on the live singleton heap can take the closure and retain its capture within the header bound. This gives finite runtime safety for a let on that heap.
+:::
+
+:::proof "closure-origin-retention" (uses := "closure-origin-capacity")
+The sole possible capture is immediate. Its multiplicity at each heap location is zero. Use the bound on the final count and the retain-capacity lemma after decrementing the owner.
+:::
+
+:::theorem "closure-origin-returns" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.inside_returnSemanticBinding, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resumed_returnSemanticBinding, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.inside_returnValueSafe, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resumed_returnValueSafe, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.inside_sourceAdmissionSafe, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resumed_sourceAdmissionSafe") (autoDeps := false)
+Both the projection return and the resumed caller return satisfy source admission at the general object kind.
+:::
+
+:::proof "closure-origin-returns"
+Read the selected parameter or the freshly bound destination. Both lookups give a tagged object, which has the required semantic kind.
+:::
+
+:::theorem "closure-origin-creation" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.pap_not_reuseBudgetedDirectSupported, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_not_reuseBudgetedDirectSupported, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.pap_not_sourceAdmissionSafeAt, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.pap_not_codeStepAdmission, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.pap_not_schemaCodeStepAdmission, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.pap_not_schemaSourceAdmissionSafeAt, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.body_not_codeStepAdmission, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.body_not_sourceAdmissionSafeAt") (autoDeps := false)
+The current direct, structured step and source admission judgments exclude a let that creates a partial application. The schema variants of the structured judgments also exclude it. In particular, the opening binding of this caller cannot use these rules.
+:::
+
+:::proof "closure-origin-creation"
+Inspect the let constructors. Direct operations exclude partial application, while the other routes require a different call form. Schema extensions concern field operations. This is a limit of the admission rules and makes no prediction of execution failure.
+:::
+
+:::theorem "closure-origin-admit" (parent := "execution") (uses := "closure-origin-residual, closure-origin-filter, closure-origin-sites") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.application_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_admission_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.filtered_admission, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.call_admission_iff") (autoDeps := false)
+At the saturated call, source admission is equivalent to resolution. For filtered candidates it is equivalent to coverage. That same coverage suffices at every residual code state.
+:::
+
+:::proof "closure-origin-admit" (uses := "closure-origin-returns, closure-origin-selection")
+The nonempty variable application cannot use a direct operation, named call, external or lazy cache rule. The other residual code states use ordinary count operations and safe returns.
+:::
+
+:::theorem "closure-origin-finite" (parent := "execution") (uses := "closure-origin-residual") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.residual_finite") (autoDeps := false)
+Finite runtime safety holds at every residual code state in any compiler context.
+:::
+
+:::proof "closure-origin-finite" (uses := "closure-origin-retention, closure-origin-changes")
+The suffix balance gives increment headroom for the unique heap cell. Use the retention result at the application. The other nodes impose no further finite runtime conditions.
+:::
+
+:::theorem "closure-origin-focus" (parent := "execution") (uses := "closure-origin-residual") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.focus_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.off_call_ready, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.unfiltered_focus") (autoDeps := false)
+At an aligned supported focus, admission requires candidate provenance and projection membership only at the application. Every other residual state satisfies the production readiness predicate. The unrestricted table suffices at every aligned residual focus.
+:::
+
+:::proof "closure-origin-focus" (uses := "closure-origin-locals, closure-origin-context, closure-origin-admit, closure-origin-selection")
+Recover the result kind and the two possible local layouts. At the application eliminate the projection layout by the missing destination local. The candidate criterion then applies without any assumption about joins.
+:::
+
+:::theorem "closure-origin-reachablecode" (parent := "execution") (uses := "closure-origin-trial, closure-origin-filter, closure-origin-sites") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.reachable_admission_iff") (autoDeps := false)
+For the projection program, a name filter covers every creation site if and only if every code state reached after at least two transitions satisfies source admission and finite runtime safety in the filtered caller context.
+:::
+
+:::proof "closure-origin-reachablecode" (uses := "closure-origin-stable, closure-origin-attained, closure-origin-admit, closure-origin-finite")
+For sufficiency, apply preservation after allocation and use both residual results. For necessity, run the schedule to its end. At this reached call, admission forces the selected target. The two initial transitions are outside the quantifier.
 :::

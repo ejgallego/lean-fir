@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Both projection programs now compile, validate, resolve and return for all immediate inputs with one balanced increment and decrement. Declarations lower for arbitrary count schedules. General admission remains open. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave L released. Sixteen workers and two reviewers. No shared changes or publication. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Projection programs preserve the residual invariant. Coverage characterizes admission and finite safety after allocation. Next, construct the validated root at creation. General W6 statements stay under review. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave M 01–16 at 1d850bbac reviewed. Two read-only reviewers. Worker leases closed. No publication or shared contract changes. |
 
 ## Proof checkpoints
 
