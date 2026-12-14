@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PairProgramReturn
 import FirBlueprint.Targets.CheckedProjectionPair
 import FirBlueprint.Targets.ApplyPrefixABI
 import FirBlueprint.Targets.ApplyProjectionABI
@@ -1226,4 +1227,159 @@ In a checked two-declaration object program, capture the first input, adjust the
 
 :::proof "closure-origin-pair" (uses := "closure-origin-pipeline, closure-origin-flow, closure-origin-live, closure-origin-forward, closure-origin-pairing, closure-origin-chosen, closure-origin-fresh")
 Derive safe flow and both parameter kinds. Bind the two immediate inputs, apply the checked execution result and use freshness to preserve evaluation of the second input. The unique selected position identifies the result. The single allocation fits with zero reserve.
+:::
+
+# A compiled program for both projections
+%%%
+tag := "closure-projection-program"
+%%%
+
+The previous result assumes successful compilation. We can now remove
+that premise for a concrete pair of programs. Both compile with the
+ordinary, unfiltered closure dispatcher. The source checks and the
+individual function equations allow any finite count schedule. From
+the import table onward we fix one increment followed by one decrement.
+
+:::definition "closure-origin-example" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.ty, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.capture, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.applyPair, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.body, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.entry, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.program, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.schedule") (autoDeps := false)
+The caller captures its first object parameter, adjusts the reference count, applies the closure to the second parameter and returns the result. A Boolean selects which parameter the callee returns. The concrete schedule increments once and decrements once.
+:::
+
+:::definition "closure-origin-expected" (parent := "execution") (uses := "closure-origin-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.projectRow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.partialOp, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.fieldOp, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.branches, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.dispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.countCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.entryRow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.operations, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.symbolic") (autoDeps := false)
+The expected symbolic module has two functions and ten runtime imports. Dispatch tests both declarations at both possible prefix lengths. A single capture layout suffices. These rows specify the output to compare with the production compiler.
+:::
+
+:::theorem "closure-origin-classify" (parent := "execution") (uses := "closure-origin-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.project_declarationParameterKinds?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.entry_declarationParameterKinds?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.project_addDeclarationParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.entry_addDeclarationParams") (autoDeps := false)
+For every count schedule both functions have two general object inputs. Adding parameters produces their local bindings in reverse order.
+:::
+
+:::proof "closure-origin-classify" (uses := "closure-origin-direct, closure-origin-forward, closure-origin-precise")
+The projection returns a parameter directly. The caller cannot forward either input to an erased slot. Compute the two parameter folds.
+:::
+
+:::theorem "closure-origin-results" (parent := "execution") (uses := "closure-origin-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.project_effective_result, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.entry_effective_result") (autoDeps := false)
+Both effective result kinds are general objects, independently of the chosen projection and count schedule.
+:::
+
+:::proof "closure-origin-results" (uses := "closure-origin-direct")
+Use the return rule for the projection. In the caller trace the result calculation through the bindings and the intervening count operations.
+:::
+
+:::theorem "closure-origin-validatebody" (parent := "execution") (uses := "closure-origin-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.supportedCodeWithJoins_rcPrefix_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.addSupportedDeclarationParams?_entry, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.supportedCodeWithJoins_body, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.supportedCode_body") (autoDeps := false)
+The caller body passes the supported code check for every count schedule. The prefix preserves the check when the closure is a general object local.
+:::
+
+:::proof "closure-origin-validatebody" (uses := "closure-origin-classify, closure-origin-forward")
+Compute the entry locals, check the partial application and exhibit a valid candidate for the supplied operand. Induct over the count operations to keep the environment fixed.
+:::
+
+:::theorem "closure-origin-validatepair" (parent := "execution") (uses := "closure-origin-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_cache, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_validated") (autoDeps := false)
+Neither function introduces a cache entry. Both pass source validation for every schedule, including schedules whose counts would fail during execution.
+:::
+
+:::proof "closure-origin-validatepair" (uses := "closure-origin-validatebody, closure-origin-results, closure-origin-unbound, closure-origin-precise")
+Count changes preserve scoping, binders, cache collection and the reuse check. Validate the return declaration and use the accepted caller body in the source validator.
+:::
+
+:::theorem "closure-origin-localrows" (parent := "execution") (uses := "closure-origin-example, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.collectLocals_body, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.refineNamedCallLocalKinds_body") (autoDeps := false)
+The compiler collects exactly two additional caller locals, for the closure and the result. Refinement leaves their order and kinds intact.
+:::
+
+:::proof "closure-origin-localrows"
+Both traversals skip the count operations and process the two bindings in order.
+:::
+
+:::theorem "closure-origin-tape" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.compileCode_rcPrefix") (autoDeps := false)
+Given a general object slot for the closure and compiled code for the continuation, compiling a count prefix prepends its load and runtime call for each operation.
+:::
+
+:::proof "closure-origin-tape"
+Induct on the schedule, applying the corresponding compiler equation for an increment or decrement.
+:::
+
+:::theorem "closure-origin-branches" (parent := "execution") (uses := "closure-origin-example, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.compileClosureDispatch_eq_dispatch") (autoDeps := false)
+With the two input rows, effective result kinds and no candidate filter, dispatch has exactly the four specified branches.
+:::
+
+:::proof "closure-origin-branches"
+Each declaration contributes a branch for a zero-length prefix and one for a single capture. Fold them in declaration order and reload the result local.
+:::
+
+:::theorem "closure-origin-functions" (parent := "execution") (uses := "closure-origin-example, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_project_lowered_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_entry_lowered_steps") (autoDeps := false)
+For either projection and any count schedule, lowering the two declarations produces the specified symbolic functions.
+:::
+
+:::proof "closure-origin-functions" (uses := "closure-origin-classify, closure-origin-results, closure-origin-localrows, closure-origin-tape, closure-origin-branches")
+Compile the parameter return. In the caller, use the checked parameter kinds to compile the capture. Insert the exact count sequence before the dispatch chain and return the resulting local.
+:::
+
+:::theorem "closure-origin-order" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_collected, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_wellFormed") (autoDeps := false)
+For the balanced schedule, traversal of both functions collects the ten specified runtime operations in first-use order. All ten satisfy the semantic ABI check.
+:::
+
+:::proof "closure-origin-order"
+Follow the compiler traversal through both arms of each conditional. Membership after insertion determines which operations have already been seen.
+:::
+
+:::theorem "closure-origin-lower" (parent := "execution") (uses := "closure-origin-example, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_lowered, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.projection_lowered") (autoDeps := false)
+Production lowering of the two-declaration program with the balanced schedule yields the expected module for either projection.
+:::
+
+:::proof "closure-origin-lower" (uses := "closure-origin-validatepair, closure-origin-functions, closure-origin-order")
+Combine the validation, cache, function and operation equations. Both declarations are code, so every import comes from the ordered runtime operations.
+:::
+
+:::theorem "closure-origin-keys" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_keys, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_names, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_prefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_operations") (autoDeps := false)
+The operation keys and printed import names are unique. The runtime import prefix and the operation checks both succeed.
+:::
+
+:::proof "closure-origin-keys"
+Read off the ten keys and their indexed names. Check the signatures in order.
+:::
+
+:::theorem "closure-origin-shape" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_shape") (autoDeps := false)
+Given the operation order, key, name, prefix and operation checks, the symbolic module passes the remaining shape checks.
+:::
+
+:::proof "closure-origin-shape"
+Verify both closure targets and the single descriptor, then check every operation against those tables. Both exports denote functions. There are no initializers, data segments or globals.
+:::
+
+:::theorem "closure-origin-valid" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_valid") (autoDeps := false)
+After the shape check, both symbolic functions pass operand stack validation and the empty cache passes initialization checks.
+:::
+
+:::proof "closure-origin-valid"
+The two projection choices give the same call index. Prove its lookup equations from the imports and declarations, then use them to evaluate the validator on each body.
+:::
+
+:::theorem "closure-origin-adapter" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_adapted") (autoDeps := false)
+Each validated symbolic module adapts to a Wasm module accepted by the physical validator.
+:::
+
+:::proof "closure-origin-adapter"
+Reduce the adapter over the two functions. Establish the exact printed export names and check the resulting module.
+:::
+
+:::theorem "closure-origin-resolver" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_resolved, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_resolved_keys, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.pair_resolved_length") (autoDeps := false)
+Each validated module resolves to ten concrete host functions with exactly the specified runtime keys in order.
+:::
+
+:::proof "closure-origin-resolver"
+Evaluate the resolver on the import prefix. Use preservation of import keys and count to identify the resulting host table.
+:::
+
+:::theorem "closure-origin-accepted" (parent := "execution") (uses := "closure-origin-example, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.projection_accepted") (autoDeps := false)
+For each projection, checked compilation succeeds and returns the expected symbolic module, a validated target and a concrete host table with ten ordered keys.
+:::
+
+:::proof "closure-origin-accepted" (uses := "closure-origin-lower, closure-origin-shape, closure-origin-order, closure-origin-keys, closure-origin-valid, closure-origin-adapter, closure-origin-resolver")
+Supply the collector and import checks to the shape proof. Validate the module, adapt it, resolve its imports and substitute all three successful results into the compilation driver.
+:::
+
+:::theorem "closure-origin-concrete" (parent := "execution") (uses := "closure-origin-example, closure-origin-expected, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.projection_program_returns") (autoDeps := false)
+For either projection, one compilation serves every pair of immediate payloads within the representation bound. The source returns the selected input at fuel ten and above and runs out below ten. The closure is dead with count zero. The generated main export satisfies the public return postcondition at the general object ABI for any caller stack suffix.
+:::
+
+:::proof "closure-origin-concrete" (uses := "closure-origin-accepted, closure-origin-pair, closure-origin-adapter")
+The accepted module has ten imports, and the balanced schedule leaves one reference before the call. Apply the pair execution theorem to the two concrete declarations. The resulting runtime relation, clear failure channel and value relation give the public postcondition.
 :::

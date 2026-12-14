@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PairProgram
 import FirBlueprint.Targets.CompiledPapRcProjectionReturn
 import FirBlueprint.Targets.UnifiedFragmentAcceptance
 import Fir.LeanIR.InterpreterExamples
@@ -82,5 +83,39 @@ run_cmd do
   -- 116 valid schedules × (1² + 2² + 3² + 4²) split and result choices.
   unless total == 3480 && held == 225 do
     throwError "unexpected coverage of {total} cases and {held} excluded schedules"
+
+-- Exercise the exact declarations and schedule used by the kernel proof.
+-- Include the largest immediate so the returned i32 can have its high bit set.
+run_cmd do
+  let values : List Nat := [0, 1, maxImmediatePayload]
+  for first in [true, false] do
+    let prog := PairProgram.program first PairProgram.schedule
+    let .ok compiled := checkUnifiedCompilation prog | throwError "pair rejected"
+    let expected := PairProgram.symbolic first
+    unless compiled.symbolic.functions == expected.functions &&
+        compiled.symbolic.runtimeOperations == expected.runtimeOperations &&
+        compiled.symbolic.imports == expected.imports &&
+        compiled.symbolic.exports == expected.exports &&
+        compiled.symbolic.closureDispatch == expected.closureDispatch &&
+        compiled.symbolic.closureDescriptors == expected.closureDescriptors &&
+        compiled.symbolic.initializers.isEmpty do
+      throwError "unexpected pair module"
+    let m := compiled.target.wasmModule
+    let some i := m.findExport "main" | throwError "missing pair export"
+    for a in values do
+      for b in values do
+        let actuals := #[Value.object (.tagged a.toUInt64), .object (.tagged b.toUInt64)]
+        let selected := if first then a else b
+        let .outOfFuel _ := runProgram 9 rejectExternals prog `main actuals
+          | throwError "pair returned too soon"
+        let .done obs := runProgram 10 rejectExternals prog `main actuals
+          | throwError "pair exhausted source fuel"
+        let stack := [Wasm.Value.i32 (2 * b + 1).toUInt32, .i32 (2 * a + 1).toUInt32, .i64 53]
+        let .Success [.i32 bits, .i64 53] store := Wasm.run 64 m i
+            (initialStore compiled.symbolic m) stack compiled.hosts.env
+          | throwError "pair execution failed or lost caller stack"
+        unless obs.outcome == .returned (.object (.tagged selected.toUInt64)) &&
+            bits == (2 * selected + 1).toUInt32 && store.host.failure?.isNone do
+          throwError "pair first={first} a={a} b={b} returned a different payload"
 
 end FirBlueprint.Tests.ClosureProjection
