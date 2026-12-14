@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | The same validated projection export returns a decoded result and falls outside uniform current-step admission. Next, follow allocation through the structured machine and check descriptor transport. General W6 statements stay under review. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave N 01–12 at 2f4d7ada5 reviewed. Two read-only reviewers. Worker leases closed. No publication or shared contract changes. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave O executes the generated load, call and store, proves initial descriptor persistence impossible and resumes validated simulation at the allocated heap. The general closure claim remains under statement review. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave O on `b24aff2d9` returned twelve independent files and two reviews. File leases closed. No contract, pin or publication changes. |
 
 ## Proof checkpoints
 

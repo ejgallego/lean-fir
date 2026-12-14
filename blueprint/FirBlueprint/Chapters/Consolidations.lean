@@ -4356,6 +4356,22 @@ are preserved. The normalized void arguments are literal erased arguments,
 so ordinary compilation now agrees as well.
 :::
 
+:::theorem "unified-reuse-closure-pap-allocation" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_allocation") (autoDeps := false)
+Suppose ordinary operands realize the emitted capture arguments and
+evaluate to the original captures. Given the checked target, arity,
+kind refinement, destination local, installed tables and allocation
+budget, executing the binding preserves the remaining reserve, ABI
+alignment and old header capacities. The word returned by the host is
+the one stored in the destination and used to extend the witness.
+:::
+
+:::proof "unified-reuse-closure-pap-allocation" (uses := "unified-reuse-closure-pap-source, unified-reuse-closure-pap-compile, unified-reuse-closure-pap-parameters, unified-reuse-closure-pap-adapt, unified-reuse-closure-pap-ids, unified-reuse-closure-pap-frame, unified-reuse-closure-pap-slot, unified-reuse-closure-pap-wp")
+Recover the compiler's partial row and the adapted import. Use the
+witness row to assemble physical operands. Resolve both table indices,
+allocate the closure and extend the witness. Pair the source step with
+the Wasm call and write at the recovered local index.
+:::
+
 :::theorem "unified-reuse-closure-pap-dispatch-via" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_dispatch_via") (autoDeps := false)
 The compiled PAP let preserves the execution state, allocation reserve,
 ABI alignment and existing header capacities whenever an ordinary operand
@@ -4364,11 +4380,9 @@ captures. The same target, arity, refinement, result slot, installed table
 and space conditions as for a non-void prefix apply.
 :::
 
-:::proof "unified-reuse-closure-pap-dispatch-via" (uses := "unified-reuse-closure-pap-source, unified-reuse-closure-pap-compile, unified-reuse-closure-pap-parameters, unified-reuse-closure-pap-adapt, unified-reuse-closure-pap-ids, unified-reuse-closure-pap-frame, unified-reuse-closure-pap-slot, unified-reuse-closure-pap-wp")
-Recover the compiler's partial row and the adapted import. Use the
-witness row to assemble physical operands. Resolve both table indices,
-allocate the closure and extend the witness. Pair the source step with
-the Wasm call and write at the recovered local index.
+:::proof "unified-reuse-closure-pap-dispatch-via" (uses := "unified-reuse-closure-pap-allocation")
+Retain the new frame and the continuation simulation from the allocation
+theorem. The client need not name the address or the individual local write.
 :::
 
 :::theorem "unified-reuse-closure-rc-inc-cell" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcInc_cell") (autoDeps := false)

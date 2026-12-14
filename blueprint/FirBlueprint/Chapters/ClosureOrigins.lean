@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PairCapturePath
 import FirBlueprint.Targets.PairGeneratedRoot
 import FirBlueprint.Targets.PairRuntimeMembers
 import FirBlueprint.Targets.PairValidatedFocus
@@ -1767,4 +1768,137 @@ For each projection the compiler produces one module serving all encodable pairs
 
 :::proof "closure-origin-funded" (uses := "closure-origin-accepted, closure-origin-root, closure-origin-boundary, closure-origin-decoded")
 Use the checked increment and decrement schedule with a single owner at transfer. Assemble the entry, the counterexample to admission and the decoded export result for the very same compilation, arguments and store.
+:::
+
+# Resuming validation after closure allocation
+%%%
+tag := "closure-capture-path"
+%%%
+
+:::theorem "closure-origin-descriptor" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveClosureDescriptor_of_liveHeapRel, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveHeap_closureDescriptor, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveHeap_not_closureAllocationsPersistent") (autoDeps := false)
+Every live closure in a related heap has an allocation descriptor in the witness. The projection closure at source address zero therefore rules out persistence from the empty allocation map.
+:::
+
+:::proof "closure-origin-descriptor"
+Read the closure case of the live cell relation, then specialize to the singleton heap. Persistence would put the same descriptor in the initial map, where the lookup fails.
+:::
+
+:::theorem "closure-origin-initialgap" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.validatedCodeOutcome_heapRel_and_closureAllocationsPersistent, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.counted_no_initial_outcome") (autoDeps := false)
+No validated code outcome indexed by the initial witness describes the caller during the reference count prefix. This holds for every remaining schedule and target state.
+:::
+
+:::proof "closure-origin-initialgap" (uses := "closure-origin-descriptor")
+Extract heap relatedness and backwards persistence from the outcome. The descriptor at address zero contradicts their conjunction.
+:::
+
+:::definition "closure-origin-callerrest" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.suffix") (autoDeps := false)
+After storing the closure the caller runs the reference count prefix, applies the closure to the second argument and returns the result.
+:::
+
+:::theorem "closure-origin-capturelet" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.callerEnv_eq_bind_capture, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_semanticClosureResult, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_sourceLetResult, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_letStepSimulates") (autoDeps := false)
+At the capture, a simulation of the call supplies the ordinary let simulation with the same target locals. The source binds the freshly allocated closure at address zero.
+:::
+
+:::proof "closure-origin-capturelet"
+Evaluate the singleton argument and identify the semantic allocation and binding. Combine the source let result with the target steps of the call simulation.
+:::
+
+:::theorem "closure-origin-cursor" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.partialApplyFn_return_replaceHeap, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.partialApplyFn_return_store_and_cursor") (autoDeps := false)
+A successful partial application replaces the heap while preserving globals and external state. At a valid allocation frontier it returns the old cursor and advances by the closure layout size.
+:::
+
+:::proof "closure-origin-cursor"
+Follow the successful decoding, allocation and capture writes. The object starts at the old frontier and the aligned layout already includes its header.
+:::
+
+:::theorem "closure-origin-captureslot" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.entryRow_binding_slots, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.set_capture_slot_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.set_capture_slot, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.adapted_entryRow_shape, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.entry_toLocals_set_capture") (autoDeps := false)
+The generated caller has two parameters and two locals. Installing a word at index two preserves the parameters, the operand stack and the other local.
+:::
+
+:::proof "closure-origin-captureslot"
+Compute the binding positions and adapted local layout. Index two selects the first nonparameter slot. Inspect the other three reads after the update.
+:::
+
+:::theorem "closure-origin-captureflat" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_flat") (autoDeps := false)
+The adapted operand load and partial application form a two-instruction sequence. Appending a local store gives a flat structured program.
+:::
+
+:::proof "closure-origin-captureflat"
+Adapt each instruction separately and use the runtime import classification for the call.
+:::
+
+:::theorem "closure-origin-capturecode" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_compileLetValue, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_result_local, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_compileArgs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_evalArgs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_regular, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_refines") (autoDeps := false)
+The capture reads the first parameter as an object, calls the partial application import and leaves an object for the closure binding. The operand agrees with the projection signature.
+:::
+
+:::proof "closure-origin-capturecode"
+Compute the local and argument lookups and the checked kinds of the two projection parameters. The captured singleton is a regular prefix.
+:::
+
+:::theorem "closure-origin-suffixvalid" (parent := "execution") (uses := "closure-origin-callerrest") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_continuation_aligned, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.rcSuffix_aligned") (autoDeps := false)
+Validation of the whole body gives aligned validation of the continuation after capture and after every prefix of count operations.
+:::
+
+:::proof "closure-origin-suffixvalid"
+Invert the leading let. Induct on the removed count operations, preserving the validation context in each branch.
+:::
+
+:::theorem "closure-origin-freshframe" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.rejectExternalsOwnershipFrame, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.rejectExternalsCacheAbiFrame, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.ownershipFrame_withValues, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.cacheAbiFrame_withValues") (autoDeps := false)
+For rejected externals and empty reuse facts, the state relation, local layout, table agreement, space, cache and closure ABI facts suffice for a cache frame. Changing the operand stack preserves such a frame.
+:::
+
+:::proof "closure-origin-freshframe"
+The external cases cannot succeed. Construct the ownership and cache fields, then observe that binding reads depend only on parameters and locals.
+:::
+
+:::theorem "closure-origin-emptycache" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.lazyCacheGlobalsRel_of_empty, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveHeap_cacheGlobalsRel, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.consumed_cacheGlobalsRel") (autoDeps := false)
+The live and consumed projection heaps have no cached globals. A store with the original host globals satisfies the cache relation for either heap.
+:::
+
+:::proof "closure-origin-emptycache"
+Use the empty initializer table and source globals to discharge the cache obligations. The initial static layout is preserved.
+:::
+
+:::theorem "closure-origin-restart" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.validatedCodeRestart") (autoDeps := false)
+A validated focus with empty caller stacks and a cache frame can start a validated code outcome indexed by its current heap, store and witness.
+:::
+
+:::proof "closure-origin-restart"
+Use the empty continuation relation and reflexive persistence at the new point of entry. This makes no assertion about allocations before that point.
+:::
+
+:::theorem "closure-origin-capturetape" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.collectRuntimeOps_head, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.callIndex_capture_symbolicModule, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.callIndex_capture, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_tape") (autoDeps := false)
+The capture always adapts to a load of local zero and a call to import zero. Both indices are independent of the later count operations.
+:::
+
+:::proof "closure-origin-capturetape" (uses := "closure-origin-lowered")
+The first runtime operation survives every later insertion. Its position determines the import index in the lowered module. Compute the adapted pair.
+:::
+
+:::theorem "closure-origin-installed" (parent := "execution") (uses := "closure-origin-callerrest, closure-origin-rootargs, lcnf-entry-condition") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.installed") (autoDeps := false)
+The address returned by the host is the word written into caller slot two and recorded for source address zero. The resulting execution state needs no remaining allocation reserve.
+:::
+
+:::proof "closure-origin-installed" (uses := "closure-origin-capturecode, unified-reuse-closure-pap-operands-regular, unified-reuse-closure-pap-allocation, unified-reuse-closure-pap-initial")
+Instantiate the allocation theorem with the generated local layout and evaluated operand. Identify the result index and retain the host return, local update and descriptor binding together.
+:::
+
+:::definition "closure-origin-checkpoint" (parent := "execution") (uses := "closure-origin-callerrest, closure-origin-rootargs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.Captured") (autoDeps := false)
+A capture checkpoint records a three-step structured execution from function entry, the word in slot two and the new heap cursor. The residual validation starts at the allocated heap with a changed witness.
+:::
+
+:::theorem "closure-origin-capturepath" (parent := "execution") (uses := "closure-origin-checkpoint, lcnf-entry-condition") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_path") (autoDeps := false)
+From the funded export entry and an import table fitting the index space, three Wasm instructions reach the checkpoint. Local two contains the heap base and the cursor has advanced forty bytes.
+:::
+
+:::proof "closure-origin-capturepath" (uses := "closure-origin-installed, closure-origin-captureslot, closure-origin-cursor, closure-origin-emptycache, closure-origin-freshframe, closure-origin-captureflat, closure-origin-capturelet, closure-origin-capturetape, closure-origin-allocate, closure-origin-suffixvalid, closure-origin-restart, closure-origin-initialgap")
+Split the adapted body at the first let and simulate the load, call and store. Identify the source successor by determinism. Rebuild the cache frame and resume validation there. The initial witness is impossible by descriptor persistence.
+:::
+
+:::theorem "closure-origin-checkedcapture" (parent := "execution") (uses := "closure-origin-checkpoint, closure-origin-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checked_capture, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.projection_capture") (autoDeps := false)
+Checked compilation and a schedule length plus nine within the index space give this checkpoint for all encodable pairs. Both projections with the increment and decrement schedule meet these hypotheses.
+:::
+
+:::proof "closure-origin-checkedcapture" (uses := "closure-origin-root, closure-origin-lowered, closure-origin-capturepath, closure-origin-accepted")
+Take the generated export and its entry frame, bound the import count by lowering, then specialize to the two checked compilations.
 :::
