@@ -31,6 +31,8 @@ import FirBlueprint.Targets.UnifiedCachedOption
 import FirBlueprint.Targets.UnifiedMixedTrace
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
 import FirBlueprint.Targets.UnifiedUnderapplicationBody
+import FirBlueprint.Targets.UnifiedUnderapplicationMatch
+import FirBlueprint.Targets.UnifiedUnderapplicationFrame
 import FirBlueprint.Targets.ResidentLinkerRefinement
 import FirBlueprint.Targets.BinaryRoundTripUnconditional
 import FirBlueprint.Targets.NatFragmentWasmBytes
@@ -3500,6 +3502,12 @@ Under program name uniqueness, the
 {bpref "unified-reuse-closure-underapplication-body"}[branch body theorem]
 also rules out a different body for the same matcher when all selected
 targets come from the program.
+For a mapped live closure with those hypotheses, the
+{bpref "unified-reuse-closure-underapplication-match"}[first matching guard]
+selects this body. Given a related pending application and related new
+arguments, the {bpref "unified-reuse-closure-underapplication-frame"}[capture reads and allocation]
+preserve the execution state. Connecting these steps still requires the
+argument code and the host protocol for retaining captured references.
 The {bpref "unified-reuse-closure-mixed-witness"}[mixed execution] exercises
 reset, retained reuse, PAP, underapplication, and saturation in one export.
 
@@ -3555,7 +3563,7 @@ heap-capable result ABI. Among all emitted candidates, the matcher for this
 name, arity and capture count occurs with exactly one possible branch body.
 The body consists of the fixed-field loads, the supplied argument code,
 a `partialApply` call with the combined parameter prefix, and a store to
-the result local. Whether execution reaches this branch remains open.
+the result local.
 :::
 
 :::proof "unified-reuse-closure-underapplication-body" (uses := "unified-reuse-closure-underapplication-candidate")
@@ -3564,6 +3572,44 @@ and capture count. Name uniqueness recovers the declaration, so the
 parameter lookup gives the same ABI. Strict underapplication rules out
 a saturated call. Conversely, the candidate membership theorem supplies
 the branch with this body.
+:::
+
+:::theorem "unified-reuse-closure-underapplication-match" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.firstUnderapplicationMatch") (autoDeps := false)
+Suppose the selected declarations come from a program with unique names.
+A live mapped closure names a selected target with known parameter kinds.
+Its nonempty, compatible arguments leave parameters unfixed and the result
+ABI can represent a heap object. Given runtime refinement, agreement of
+the closure tables and cases for the generated candidate list, the list
+splits at a first match. Every earlier guard returns zero. This guard
+returns one. Its source branch contains the fixed-field reads, argument code,
+partial-application call for the combined prefix and result store.
+:::
+
+:::proof "unified-reuse-closure-underapplication-match" (uses := "unified-reuse-closure-underapplication-body")
+Use the reverse direction of the body characterization to exhibit a row
+with the right matcher. Runtime refinement yields the first nonzero guard
+and identifies its name, arity and capture count. Apply the forward
+direction to this row to recover its body, even if the table repeats it.
+:::
+
+:::theorem "unified-reuse-closure-underapplication-frame" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.underapplication_preservesExecutionState") (autoDeps := false)
+For a supported function, assume a related pending closure application,
+the closure address in its local and a successful adaptation of the
+fixed-field reads. The old capture kinds and the related new arguments
+must refine successive slices of the parameter ABI, leaving at least one
+parameter unfilled. Assume a fitting arity, valid target and combined
+descriptor lookups, a heap-capable result ABI and an execution state with
+the allocation charge plus a reserve. The reads assemble physical captures.
+The host call on these captures followed by the new arguments returns an
+address related to the fresh closure and preserves the execution state
+with the reserve, extending the witness and transporting header capacities.
+:::
+
+:::proof "unified-reuse-closure-underapplication-frame" (uses := "unified-reuse-closure-pap-frame")
+Derive the physical capture list from the adapted reads, accounting for
+erased fields. Refine the new arguments to the next parameter slice.
+Append the operand relations and identify the two slices with the combined
+prefix before applying the partial-application allocation theorem.
 :::
 
 :::theorem "unified-reuse-closure-mixed-witness" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reuseThenApply_source, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reuseThenApply_wasm") (autoDeps := false)
