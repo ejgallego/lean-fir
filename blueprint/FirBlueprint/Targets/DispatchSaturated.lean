@@ -81,8 +81,7 @@ theorem compiled_saturated_dispatch
     (related : ReuseCapacityStateRelated facts sf runtime env initial locals witness)
     (state : ExecutionState provider runtime initial witness reserve)
     (aligned : ClosureAllocationsAbiAligned context.program witness)
-    (paramLen : locals.params.length = sf.params.size)
-    (localLen : locals.locals.length = sf.locals.size)
+    (lengths : (functionBindings sf).length = locals.params.length + locals.locals.length)
     (capacity : ∀ l cell, findCell? runtime.heap l = some cell → cell.live = true →
       cell.rc + r.captures.toList.countP
         (fun v => match v with | .object (.heap x) => x == l | _ => false) < UInt32.size)
@@ -120,7 +119,8 @@ theorem compiled_saturated_dispatch
   obtain ⟨ctx, calleeFn, tf, next, value, after, nextWitness, physical, claimed, contexts, run⟩ :=
     callee selected.nextStore ix args indexEq middle argsRel typed count
   obtain ⟨updated, wrote, _, frame⟩ :=
-    dispatchResultLocal_set?_total (decl := decl) physical resultFound paramLen localLen
+    resultLocal_set?_total (locals := locals) physical
+      (by rw [← lengths]; exact findFVar?_lt_length resultFound)
   have step := saturated_source_result r take contexts run.successful.sourceResult k
   have dispatch := instructions_compileClosureDispatch _ generated closureFound resultFound
   rw [closure_site_compiledCode site compiled] at adapted
@@ -191,6 +191,6 @@ theorem reconstructed_saturated_dispatch
       site.argumentsCompiled, site.nonempty, Bind.bind, Except.bind, pure, Except.pure]
   exact ⟨r, bodyEq, envEq, fun _ k _ bound callee =>
     compiled_saturated_dispatch spec site r compiled adapted related state aligned
-      paramLen localLen bound take callee k⟩
+      (by simp [functionBindings, paramLen, localLen]) bound take callee k⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

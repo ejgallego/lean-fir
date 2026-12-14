@@ -28,11 +28,13 @@ run_cmd do
       let prog := program first steps
       let a := Value.object (.tagged 2)
       let b := Value.object (.tagged 3)
+      let .outOfFuel _ := runProgram (steps.length + 7) rejectExternals prog `main #[a, b]
+        | throwError "projection finished below the proved fuel threshold"
       let .done obs := runProgram (steps.length + 8) rejectExternals prog `main #[a, b]
         | throwError "source exhausted fuel"
       let some old := findCell? obs.heap 0 | throwError "missing closure"
       unless obs.outcome == .returned (if first then a else b) &&
-          old.live == (owners > 1) && old.rc == owners - 1 do
+          old.live == (owners > 1) && old.rc == owners - 1 && obs.heap.length == 1 do
         throwError "wrong source projection or ownership"
       let .ok sm := Fir.Wasm.lowerSupported prog | throwError "lowering failed"
       let .ok target := FirTalos.adapt sm | throwError "adaptation failed"

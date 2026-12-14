@@ -4590,6 +4590,22 @@ Two consecutive source paths compose with the sum of their lengths.
 Induct on the first path, keeping its initial transition at each step.
 :::
 
+:::theorem "unified-reuse-closure-pap-rc-prefix" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_prefix") (autoDeps := false)
+For a supported caller, a strict partial application and a checked
+sequence of increments and decrements reach the continuation with one
+new location. Assume the operands, capture kinds, arity, tables, local
+layout and memory budget meet the creation rule. The new closure has
+the scheduled count, every old lookup is unchanged and the remaining
+allocation budget is available to the continuation.
+:::
+
+:::proof "unified-reuse-closure-pap-rc-prefix" (uses := "unified-reuse-closure-pap-dispatch-via, unified-reuse-closure-rc-simulation, unified-reuse-closure-pap-one, unified-reuse-closure-rc-concat")
+Invert the adapted binding. Use the creation rule and then run the
+count sequence on the fresh cell. Compose the frame guarantees and
+the two continuation proofs. The source takes one step for creation
+and one per count operation.
+:::
+
 :::theorem "unified-reuse-closure-pap-rc-call" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_underapply") (autoDeps := false)
 Consider an adapted PAP let, a checked sequence of increments and
 decrements on its result, and a nonempty call leaving some parameters
@@ -4608,10 +4624,9 @@ Wasm postcondition proved for the related continuation carries back
 to the whole block.
 :::
 
-:::proof "unified-reuse-closure-pap-rc-call" (uses := "unified-reuse-closure-pap-dispatch-via, unified-reuse-closure-rc-simulation, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-rc-absent, unified-reuse-closure-pap-fresh, unified-reuse-closure-rc-transport, unified-reuse-closure-referenced-counts, unified-reuse-closure-pap-slot, unified-reuse-closure-operation-count, unified-reuse-closure-rc-accounting, unified-reuse-closure-generated-dispatch, unified-reuse-closure-rc-cells, unified-reuse-closure-pap-one, unified-reuse-closure-call-three, unified-reuse-closure-rc-concat")
-Invert adaptation of the entire block. Simulate allocation and the count
-sequence, using freshness to keep the changed location out of the
-captures. Recover the selected call site and its generated dispatch.
+:::proof "unified-reuse-closure-pap-rc-call" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-rc-absent, unified-reuse-closure-pap-fresh, unified-reuse-closure-rc-transport, unified-reuse-closure-referenced-counts, unified-reuse-closure-pap-slot, unified-reuse-closure-operation-count, unified-reuse-closure-rc-accounting, unified-reuse-closure-generated-dispatch, unified-reuse-closure-rc-cells, unified-reuse-closure-call-three, unified-reuse-closure-rc-concat")
+Use the creation and count prefix. Freshness keeps the changed
+location out of the captures. Recover the selected call site and its generated dispatch.
 Combine the exact heap effects with both local writes. Concatenate the
 source paths and compose the Wasm continuation proofs.
 :::
