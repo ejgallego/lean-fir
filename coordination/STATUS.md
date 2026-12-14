@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | `b64661bce` discharges the no-injection premise for the validation host. The new closure origins chapter records the remaining coverage and entry assumptions. Keep the saturated call admission statement under review. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Workers 01–16 supplied the origin and handler modules under `blueprint/FirBlueprint/Targets/`. The two review lanes cover disjoint groups. The handler leases on `e1e3944b0` end at handoff. Astra integrates and checks the combined result. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | `8e51fab5c` reconstructs a saturated internal call from two observed steps. The selected target emits the matcher and has no directional object gap exactly when the resolution exists. General admission remains under review. The site build in `.worktrees/integration-closure-site` separately measures `d0d5ed1ab`. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Workers 01–16 completed the call, ABI and matcher proofs from `d0d5ed1ab`. Both reviews returned. Leases closed. Astra integrated the stronger matcher equivalence and removed the unnecessary code-entry premise from the closure-take inversion. |
 
 ## Proof checkpoints
 

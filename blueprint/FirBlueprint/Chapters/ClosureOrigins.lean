@@ -2,7 +2,10 @@ import Verso
 import VersoManual
 import VersoBlueprint
 import FirBlueprint.Notation
-import FirBlueprint.Targets.OriginValidationHost
+import FirBlueprint.Targets.CallMatcherCriterion
+import FirBlueprint.Targets.CallEnterForeign
+import FirBlueprint.Targets.CallShortInversion
+import FirBlueprint.Targets.CallEffectiveResult
 
 open Verso.Genre Verso.Genre.Manual Informal
 
@@ -164,3 +167,298 @@ ingress question] for the executions just described. It leaves two separate
 issues. A particular pruning algorithm must justify its site coverage, and
 a saturated call must meet the dispatcher's calling convention. Membership
 alone says nothing about the types of its arguments.
+
+# Reconstructing a saturated call
+%%%
+tag := "closure-entry-reconstruction"
+%%%
+
+Watch a let binding stage a closure invocation. If the machine next
+enters code, compare its stack with the one just after staging. An extra
+application frame means the caller supplied too many arguments. An
+unchanged stack identifies exact saturation. This lets us recover the
+split between captured and supplied arguments from two source steps.
+
+:::theorem "closure-origin-stage" (parent := "execution") (uses := "core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closure_stage_invert") (autoDeps := false)
+If a variable application in a let binding steps to a pending value
+invocation, the environment supplies the function and evaluation supplies
+a nonempty argument array. The sole change besides control is the saved
+binding frame, including the caller's joins.
+:::
+
+:::proof "closure-origin-stage"
+Invert the evaluation of the binding. Empty arguments would have
+returned the variable immediately. Successful evaluation preserves length.
+:::
+
+:::theorem "closure-origin-take" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.takeClosure_invert") (autoDeps := false)
+A successful take identifies a live cell at the supplied location with
+exactly the returned payload. The cell was persistent or had positive
+reference count.
+:::
+
+:::proof "closure-origin-take"
+Inspect the live lookup, the object tag and each ownership branch.
+A zero count on an ordinary cell raises a fault.
+:::
+
+:::theorem "closure-origin-invocation" (parent := "execution") (uses := "core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closure_invoke_invert, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.invokeDecl_code_invert") (autoDeps := false)
+If a pending invocation steps to code, a successful take supplied a
+function and captures. The corresponding declaration has that code body.
+It received at least its arity and bound the corresponding prefix.
+:::
+
+:::proof "closure-origin-invocation"
+Invert the closure invocation and then the named invocation. A fault,
+a freshly allocated partial application and a foreign request each have
+a different result from entry into code.
+:::
+
+:::theorem "closure-origin-short" (parent := "execution") (uses := "core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.invokeDecl_yielded_iff") (autoDeps := false)
+For a known declaration, direct invocation yields a value immediately
+exactly when the argument count is below arity.
+:::
+
+:::proof "closure-origin-short"
+In the short branch the machine allocates a closure. The other branch
+can enter code, request a host call or fault. A global cache hit takes
+place outside this invocation function.
+:::
+
+:::theorem "closure-origin-excess" (parent := "execution") (uses := "core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.invokeDecl_excess") (autoDeps := false)
+An internal call with extra arguments binds the prefix, clears joins
+and pushes an application frame containing the nonempty suffix.
+:::
+
+:::proof "closure-origin-excess"
+Split the argument array at the parameter count and use length to
+establish successful binding and to exclude the nullary cache case.
+:::
+
+:::theorem "closure-origin-saturation" (parent := "execution") (uses := "core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.invokeDecl_saturated_invert") (autoDeps := false)
+When an invocation enters code and preserves the frame stack, the
+number of arguments is exactly the arity. The new environment binds
+the entire array.
+:::
+
+:::proof "closure-origin-saturation" (uses := "closure-origin-invocation, closure-origin-excess")
+The code entry gives the lower bound. Any excess would increase the
+stack length by one. At equality the prefix is the whole array.
+:::
+
+:::theorem "closure-origin-entry" (parent := "execution") (uses := "core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.invokeDecl_exact_of_bindParams") (autoDeps := false)
+For a nonempty call to internal code whose full argument array binds
+successfully, the machine installs that environment, clears the joins
+and preserves the frames and runtime.
+:::
+
+:::proof "closure-origin-entry"
+Successful binding fixes the array length. The remaining suffix is
+empty, and the argument array excludes the nullary cache branch.
+:::
+
+:::theorem "closure-origin-foreign" (parent := "execution") (uses := "external_request_protocol, external_resumption") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.executeStep_invokeValue_exact_external") (autoDeps := false)
+After a successful take, an exactly saturated nonempty foreign call
+with a successful host response resumes with the corresponding external
+event recorded.
+:::
+
+:::proof "closure-origin-foreign"
+Reduce the external declaration entry to its request and waiting
+state, then substitute the successful host call in the executable step.
+:::
+
+:::theorem "closure-origin-parameters" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_parameterKinds") (autoDeps := false)
+Every declaration found in a supported program has a parameter kind
+array of the same length as its parameter array.
+:::
+
+:::proof "closure-origin-parameters"
+The support check successfully folds the parameters into the local
+environment. Each iteration supplies the classification needed by the
+compiler's parameter map.
+:::
+
+:::theorem "closure-origin-site" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closure_compiled_witness") (autoDeps := false)
+Given successful compilation, lookup and evaluation of a nonempty
+variable call, a matching result local and an optional name filter, a
+call site witnesses the exact dispatch instructions and semantic arguments.
+:::
+
+:::proof "closure-origin-site" (uses := "unified-reuse-closure-compiled-site, unified-reuse-closure-selection")
+Invert compilation for the result kind. Filtering establishes that
+all table entries belong to the program. Assemble the site with those
+facts and the supplied equations.
+:::
+
+:::definition "closure-origin-refinement" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CallRefinement") (autoDeps := false)
+The compiled argument kinds must refine the parameter suffix after
+the captures. The effective result kind must exist and refine the kind
+expected by the caller. The two comparisons follow the direction in
+which the values travel.
+:::
+
+:::theorem "closure-origin-resolution" (parent := "execution") (uses := "closure-origin-refinement, source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.resolution_iff_refinement") (autoDeps := false)
+For an internal call with known live payload, selected target,
+parameters, exact saturation and binding, a resolution exists exactly
+when the directional comparisons hold.
+:::
+
+:::proof "closure-origin-resolution"
+A resolution determines the same location, cell, declaration and kinds
+by uniqueness of lookup. Conversely insert the comparisons in the
+resolution with the given data.
+:::
+
+:::definition "closure-origin-witness" (parent := "execution") (uses := "closure-origin-refinement") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ReconstructedCall") (autoDeps := false)
+A reconstructed call ties one compiler site to one source transfer.
+It records the dispatch instructions, the heap take ending at the callee
+runtime, the selected declaration and body, the arity split and the
+callee environment. It characterizes when a resolution exists.
+:::
+
+:::theorem "closure-origin-reconstruction" (parent := "execution") (uses := "closure-origin-state, closure-origin-witness, core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reconstruct_call") (autoDeps := false)
+Suppose a supported program has the origin invariant and the table is
+selected by the corresponding optional filter. A compiled variable call
+with a matching result local first stages a value invocation, then enters
+code without another frame. These two source steps reconstruct the call.
+:::
+
+:::proof "closure-origin-reconstruction" (uses := "closure-origin-stage, closure-origin-take, closure-origin-invocation, closure-origin-saturation, closure-origin-entry, closure-origin-parameters, closure-origin-site, closure-origin-resolution")
+Invert staging to obtain the site inputs. Follow the take back to its
+live payload and use origin to identify the selected declaration. The
+frame comparison fixes the arity split. Internal entry fixes the runtime.
+The parameter check and binding leave precisely the two ABI comparisons.
+:::
+
+:::theorem "closure-origin-prefix" (parent := "execution") (uses := "closure-origin-sites, closure-origin-state, named-source-entry, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.validation_prefix_origin") (autoDeps := false)
+Every validation prefix from an empty heap and sufficiently applied
+entry in a supported program satisfies the invariant under site coverage.
+:::
+
+:::proof "closure-origin-prefix" (uses := "closure-origin-coverage, closure-origin-core, closure-origin-no-injection, external_resumption")
+Initialize the invariant and propagate it through internal steps and
+the validation host's responses.
+:::
+
+:::theorem "closure-origin-run" (parent := "execution") (uses := "closure-origin-sites, closure-origin-witness, core_step_function, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reconstruct_validation_call") (autoDeps := false)
+On the validation run, the same two-step reconstruction follows from
+program support, site coverage, the chosen filter, sufficient entry
+arguments, successful compilation and the result local.
+:::
+
+:::proof "closure-origin-run" (uses := "closure-origin-prefix, closure-origin-reconstruction")
+Apply the prefix invariant at the let binding and reconstruct from
+the two subsequent inspections.
+:::
+
+# Reading a dispatcher
+%%%
+tag := "closure-dispatcher-diagnosis"
+%%%
+
+The {bpref "unified-reuse-closure-candidate-boundary"}[missing matcher example]
+distinguishes declaration membership from the existence of a matching
+branch. Even when the branch exists, a proof about directional refinement
+has to account for the difference between the compiler's compatibility
+test and the types expected by a consumer.
+
+:::definition "closure-origin-matcher" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.HasCallMatcher") (autoDeps := false)
+The generated list for this declaration contains a test of the
+closure variable against the target name, arity and capture count.
+:::
+
+:::theorem "closure-origin-admission" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_matcher_iff") (autoDeps := false)
+At exact saturation with a strict capture prefix, compilation at
+that count succeeds exactly when the argument suffix is Lean-compatible
+and an effective, Lean-compatible result kind exists.
+:::
+
+:::proof "closure-origin-admission"
+Reduce the compiler's bounds and saturation tests. The remaining
+guards check the argument and result kinds. On success the body reads
+the captures, runs the argument code, calls the target and stores the result.
+:::
+
+:::theorem "closure-origin-table" (parent := "execution") (uses := "closure-origin-matcher") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_matcher_mem_iff") (autoDeps := false)
+With known parameter kinds, exact saturation and a strict prefix,
+the required matcher occurs in the declaration's list exactly when the
+compiler succeeds at the specified capture count.
+:::
+
+:::proof "closure-origin-table" (uses := "closure-origin-admission")
+The count belongs to the range searched by the compiler. Every
+successful branch records its own count, so no other count can provide
+that matcher.
+:::
+
+:::definition "closure-origin-gap" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectGap, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CallGap") (autoDeps := false)
+A gap occurs at an ordinary argument or the result when both kinds
+are object-like but differ, and the receiving kind is more specific
+than the general object kind. The argument index is relative to the
+uncaptured suffix.
+:::
+
+:::theorem "closure-origin-diagnosis" (parent := "execution") (uses := "closure-origin-gap") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.abiKind_leanCompatible_and_not_refines_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.kindsRefine_eq_false_iff_of_kindsLeanCompatible") (autoDeps := false)
+Among Lean-compatible kinds, failure of directional refinement is
+exactly an object gap. For compatible arrays it is witnessed at a common
+in-bounds index.
+:::
+
+:::proof "closure-origin-diagnosis"
+Check the scalar cases and locate a failed comparison in the zipped
+arrays. Compatibility gives both length equality and the comparison at
+the same index.
+:::
+
+:::theorem "closure-origin-criterion" (parent := "execution") (uses := "closure-origin-refinement, closure-origin-matcher, closure-origin-gap") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.callRefinement_iff_matcher_without_gap") (autoDeps := false)
+For a known parameter array and an exactly saturated strict prefix,
+directional refinement holds exactly when the matcher occurs and there
+is no gap.
+:::
+
+:::proof "closure-origin-criterion" (uses := "closure-origin-table, closure-origin-admission, closure-origin-diagnosis")
+Refinement implies compatibility. In the reverse direction, a failed
+refinement would identify a gap in either the argument suffix or the
+result, contradicting the hypothesis.
+:::
+
+:::theorem "closure-origin-broad" (parent := "execution") (uses := "closure-origin-refinement") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_candidate_iff_refinement") (autoDeps := false)
+If each object-like receiving slot expects the general object kind,
+success at the saturated capture count alone is equivalent to directional
+refinement.
+:::
+
+:::proof "closure-origin-broad" (uses := "closure-origin-admission")
+For these receivers every compatible object kind refines the expected
+kind. Non-object lanes already require equality.
+:::
+
+:::theorem "closure-origin-unique" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closure_site_unique, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closure_resolution_unique") (autoDeps := false)
+The site is unique for a fixed compiler context, binding and source
+environment. The resolution is unique for a fixed site and runtime.
+:::
+
+:::proof "closure-origin-unique"
+Equality of the binding fixes the closure variable and its arguments.
+Deterministic lookups, evaluation, compilation and parameter binding fix
+each remaining data field.
+:::
+
+:::theorem "closure-origin-decision" (parent := "execution") (uses := "closure-origin-witness, closure-origin-matcher, closure-origin-gap") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reconstructed_matcher_criterion") (autoDeps := false)
+For a reconstructed call, there is a unique compiler site. Its
+selected declaration has the entered body and an exact split of the
+parameter array. A unique resolution exists exactly when that declaration
+emits the matcher and no object gap occurs.
+:::
+
+:::proof "closure-origin-decision" (uses := "closure-origin-criterion, closure-origin-unique")
+Use the split to apply the matcher criterion, then the resolution
+equivalence stored in the reconstruction. Uniqueness excludes a second
+choice of site or resolution.
+:::
+
+These statements concern one source transfer and the generated matcher
+list for its target. Executing the selected body also requires the runtime
+relation, the captured-field conversions and the callee simulation. The
+{bpref "closure-call-closure"}[general admission question] remains open.
