@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | The first closure wave landed at `790fc2603`. The next proof connects consumption and compiled arguments to the underapplied let. Global admission, capture retention capacity and ABI alignment for subsequent calls remain open. |
-| Closure workers | Neon | `.worktrees/neon-closure-match` on `neon/closure-consumption` and `.worktrees/neon-closure-frame` on `neon/closure-arguments` | Delivered `UnifiedClosureConsumption.lean` and `UnifiedUnderapplicationArguments.lean` from base `790fc2603`. Both file leases ended at handoff. Astra integrates the dispatch proof and chapter. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Compiled underapplication landed at `88b2b8615`. Connect the generated closure tables, capture counts and successor ABI alignment to that simulation. The general admission theorem remains open. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Workers 01–06 delivered the readiness proofs with two read-only reviews. For the next wave, 01–12 each own one new closure proof file in `blueprint/FirBlueprint/Targets/` until handoff. Two reviewers read the results. Astra handles composition, the chapter and integration. |
 
 ## Proof checkpoints
 
