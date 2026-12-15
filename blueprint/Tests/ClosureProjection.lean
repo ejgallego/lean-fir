@@ -1,3 +1,5 @@
+import FirBlueprint.Targets.EmbedBase
+import FirBlueprint.Targets.WarmPlan
 import FirBlueprint.Targets.PairProgram
 import FirBlueprint.Targets.CompiledPapRcProjectionReturn
 import FirBlueprint.Targets.UnifiedFragmentAcceptance
@@ -12,6 +14,8 @@ open Lean Lean.Compiler Fir.LeanIR.Impure Fir.LeanIR.InterpreterExamples
 open Fir.Wasm.Concrete FirTalos.Concrete
 open FirBlueprint.Targets.UnifiedFragment
 open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
+
+open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
 
 namespace FirBlueprint.Tests.ClosureProjection
 
@@ -154,5 +158,69 @@ run_cmd do
           bits == (if first then 5 else 7) && store.host.failure?.isNone &&
           obs.outcome == .returned (.object (.tagged (if first then 2 else 3))) do
         throwError "wrong scheduled return or header for {repr steps}"
+
+      -- Sharing and independent promotions move the closure to different
+      -- addresses. Both must preserve the count and the two physical inputs.
+      let tag : UInt64 := 18446744073709551615
+      let args := #[Value.object (.tagged tag), .object (.tagged tag)]
+      let .done source := runProgram (steps.length + 8) rejectExternals prog `main args
+        | throwError "full-width source did not return"
+      let start := initialStore compiled.symbolic m
+      for share in [true, false] do
+        let .ok (heap, left, right) :=
+            ObjectBoundary.Shape.prepareTags start.host.runtime.heap share tag tag
+          | throwError "failed to prepare equal inputs"
+        let some cell := Word32.ofNat? heap.heapCursor | throwError "closure address overflow"
+        let stack := [Wasm.Value.i32 right.value.toUInt32, .i32 left.value.toUInt32, .i64 83]
+        let .Success [.i32 out, .i64 83] final := Wasm.run (64 + 2 * steps.length) m idx
+            (replaceHeap start heap) stack compiled.hosts.env
+          | throwError "equal full-width inputs failed"
+        let after := final.host.runtime.heap
+        let .ok header := Header.read after.memory cell | throwError "missing closure"
+        unless (left == right) == share && heap.heapCursor == heapBase + (if share then 40 else 80) &&
+            header.live == old.live && header.refCount.toNat == owners - 1 &&
+            source.outcome == .returned (.object (.tagged tag)) && final.host.failure?.isNone do
+          throwError "unexpected sharing, return or header"
+        for addr in [left, right, Word32.ofUInt32 out] do
+          let .ok value := readTag after addr | throwError "tag no longer readable"
+          unless value == tag do throwError "wrong equal payload"
+
+-- Exercise every strict split and result position with promoted arguments
+-- on either side of the split. Decode the whole original stack after return.
+run_cmd do
+  let tags : Array UInt64 := #[2147483648, 0, 18446744073709551615, 2147483647]
+  for steps in [[], [(true, 2)], [(true, 2), (false, 2)]] do
+    let some owners := oracle steps | throwError "invalid test schedule"
+    for arity in [1,2,3,4] do
+      let payloads := tags.extract 0 arity
+      let args := payloads.map fun t => Value.object (.tagged t)
+      for fixed in [:arity] do
+        for ret in [:arity] do
+          let cfg := s!"mixed row {arity}/{fixed}/{ret} {repr steps}"
+          let prog := program arity fixed ret steps
+          let some entry := prog.findDecl? `main | throwError "{cfg} missing entry"
+          let .done obs := runProgram (steps.length + 8) rejectExternals prog `main args
+            | throwError "{cfg} source exhausted fuel"
+          let .ok compiled := checkUnifiedCompilation prog | throwError "{cfg} failed compilation"
+          let m := compiled.target.wasmModule
+          let some idx := m.findExport "main" | throwError "{cfg} missing export"
+          let start := initialStore compiled.symbolic m
+          let some (heap, stack) := embedInputs? prog entry args start.host.runtime.heap
+            | throwError "{cfg} failed preparation"
+          let some cell := Word32.ofNat? heap.heapCursor | throwError "{cfg} closure address overflow"
+          let .Success [.i32 bits, .i64 17, .i32 29] final := Wasm.run 64 m idx
+              (replaceHeap start heap) (stack ++ [.i64 17, .i32 29]) compiled.hosts.env
+            | throwError "{cfg} failed target or changed suffix"
+          let after := final.host.runtime.heap
+          let .ok header := Header.read after.memory cell | throwError "{cfg} missing closure"
+          let .ok chosen := readTag after (Word32.ofUInt32 bits) | throwError "{cfg} invalid return"
+          unless stack.length == arity && chosen == payloads[ret]! &&
+              obs.outcome == .returned (.object (.tagged chosen)) && final.host.failure?.isNone &&
+              header.live == (owners > 1) && header.refCount.toNat == owners - 1 do
+            throwError "{cfg} result or ownership mismatch"
+          for v in stack.reverse, t in payloads do
+            let .i32 word := v | throwError "{cfg} expected a word"
+            let .ok decoded := readTag after (Word32.ofUInt32 word) | throwError "{cfg} lost input"
+            unless decoded == t do throwError "{cfg} wrong input"
 
 end FirBlueprint.Tests.ClosureProjection

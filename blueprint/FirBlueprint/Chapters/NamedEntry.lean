@@ -1,3 +1,8 @@
+import FirBlueprint.Targets.ScheduledExport
+import FirBlueprint.Targets.ScheduledWidth
+import FirBlueprint.Targets.ScheduledBound
+import FirBlueprint.Targets.ScheduledCapacity
+import FirBlueprint.Targets.PreparedProjection
 import FirBlueprint.Targets.EmbedExact
 import FirBlueprint.Targets.EmbedEntry
 import FirBlueprint.Targets.EmbedFresh
@@ -908,4 +913,306 @@ Select a positive-arity code declaration with a result in a checked, closure-flo
 
 :::proof "named-entry-embedexact" (uses := "named-entry-classify, named-entry-result, named-entry-rowtransport, named-entry-required, named-entry-embedtyped, named-entry-embedextent, named-entry-embedrows, named-entry-tagcache, unified-reuse-closure-pap-initial")
 For a successful entry, subtract the exact preparation cost from the final budget and recover the primitive laws from the frame. In the converse direction, prepare the row and transport the validated initial cache. Apply the return transport to this precise store and argument stack.
+:::
+
+# Projection after input preparation
+%%%
+tag := "prepared-projection"
+%%%
+
+:::theorem "named-entry-preparedprojection" (parent := "execution") (uses := "named-entry-embed, named-entry-rowbytes, named-entry-portable, semantic-value-at-abi, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.checked_prepared_projection") (autoDeps := false)
+In the checked projection family, start with a nonempty portable argument row
+of general objects at the declared ABI. Budget for input promotion, the closure
+and the requested reserve. Under the checked flow, saturation, shape, count
+and width hypotheses, preparation succeeds and execution selects the indicated
+position of the concatenated arguments. The source fuel cutoff remains eight
+plus the schedule length. Every original tag is readable in the final heap,
+as is the selected result whenever it is a tag.
+:::
+
+:::proof "named-entry-preparedprojection" (uses := "unified-reuse-closure-pap-initial, named-entry-embedrows, closure-origin-pipeline, named-entry-embedread, named-entry-warmread")
+Establish the initial execution state at the combined cost. Embedding the
+row preserves both closure tables and their alignment. Apply the projection
+theorem at the resulting store. Extend the row relation to the final witness
+and decode the inputs and any tagged result there.
+:::
+
+:::theorem "named-entry-pairdomain" (parent := "execution") (uses := "closure-origin-trial, named-entry-freshinputs, named-entry-embed, named-entry-tagstore, named-entry-rowbytes") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.freshInputs?_entry_domain, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.rowBytes_entry, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.embedInputs?_entry") (autoDeps := false)
+For a scheduled pair, the fresh encoder succeeds exactly when both payloads
+fit in immediate words. On every heap the general embedding coincides with
+independent tag preparation, placing the second word above the first.
+Their byte costs agree.
+:::
+
+:::proof "named-entry-pairdomain" (uses := "closure-origin-classify, named-entry-freshdomain, named-entry-embedpair")
+Use the actual entry parameter classifier. Apply the fresh domain criterion
+to both tags and reduce the two embedding steps in source order.
+:::
+
+:::theorem "named-entry-pairsharing" (parent := "execution") (uses := "closure-origin-trial, named-entry-tagstore, named-entry-embed, named-entry-freshinputs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.independent_vs_shared_equal_large_tag") (autoDeps := false)
+For equal promoted payloads on a valid frontier with space for two promotions,
+sharing and independent preparation both succeed. They produce different stacks
+and cursors, though the arguments have the same meaning. The fresh encoder fails.
+:::
+
+:::proof "named-entry-pairsharing" (uses := "named-entry-pairdomain, named-entry-tagstep")
+The first allocation is common. Sharing reuses its word. The independent
+encoder advances once more and supplies the second address at the top
+of the stack.
+:::
+
+:::theorem "named-entry-pairspace" (parent := "execution") (uses := "closure-origin-trial, named-entry-tagstore") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.prepareTags_addressSpaceBudget_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.prepareTags_closureReserve_iff") (autoDeps := false)
+At a valid frontier, preparing the pair and retaining a reserve is possible
+exactly when the initial budget covers the chosen input cost plus that reserve.
+A single captured argument needs a further forty bytes for the closure.
+:::
+
+:::proof "named-entry-pairspace" (uses := "named-entry-embedend, named-entry-tagstep")
+Work forward through the two encodings to construct the remaining budget.
+Conversely use the final positive cursor and the exact extent of each
+successful encoding to recover the initial budget. Count a shared tag once.
+:::
+
+:::theorem "named-entry-pairlimit" (parent := "execution") (uses := "closure-origin-trial, named-entry-tagstore") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.sharing_advantage_closureReserve, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.sharing_advantage_prepare_exhausted") (autoDeps := false)
+For two equal promoted tags, eighty available bytes but fewer than one
+hundred and twenty allow a forty-byte closure reserve only with sharing.
+With forty available bytes but fewer than eighty, independent preparation
+itself exhausts the address space.
+:::
+
+:::proof "named-entry-pairlimit" (uses := "named-entry-pairspace, named-entry-tagstep, named-entry-embedtrap")
+Compute the two input costs. In the smaller interval the first promotion
+succeeds and the second requests an address beyond the limit.
+:::
+
+:::theorem "named-entry-pairprepare" (parent := "execution") (uses := "closure-origin-trial, named-entry-tagstore, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_prepare") (autoDeps := false)
+For either sharing choice and any concrete provider, the compiled pair starts
+with enough space for both tags and the closure. Preparation gives the exact
+cursor, alias criterion, cache and closure table agreement, aligned allocations
+and two represented words with forty bytes left in the budget.
+:::
+
+:::proof "named-entry-pairprepare" (uses := "named-entry-inputcost, unified-reuse-closure-pap-initial, closure-origin-validatepair, named-entry-tagpair, named-entry-tagcache")
+The pair has no cache initializers. Establish the initial state at the worst
+required cost and transport its cache relation and alignment across preparation.
+:::
+
+:::theorem "named-entry-pairflow" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_closureFlowSafe") (autoDeps := false)
+Either selector and every scheduled pair pass the closure flow check.
+:::
+
+:::proof "named-entry-pairflow" (uses := "closure-origin-flow")
+Inspect both declarations. The caller follows the projection pattern and
+the callee immediately returns a parameter.
+:::
+
+
+# The scheduled entry and its inverse
+%%%
+tag := "scheduled-entry"
+%%%
+
+:::theorem "named-entry-pairbinding" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_parameters_bindParams_evalArgs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_callerEnv_evalArgs") (autoDeps := false)
+Binding the two inputs gives the caller parameters. After binding the
+closure, both arguments still evaluate to the same values. Binding the
+callee parameters gives the indicated callee environment.
+:::
+
+:::proof "named-entry-pairbinding"
+Evaluate the distinct variable lookups before and after the new binding,
+then evaluate the singleton and paired argument arrays.
+:::
+
+:::theorem "named-entry-pairlocals" (parent := "execution") (uses := "closure-origin-trial, physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_constructorArgumentsRelated_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_entry_envLocalsRelated_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_constructorArgumentsRelated_iff_envLocalsRelated") (autoDeps := false)
+The argument row relation, the two pointwise representation facts and
+the environment relation in the lowered entry frame are equivalent.
+:::
+
+:::proof "named-entry-pairlocals"
+Invert the two row constructors and the lookups for the two parameters.
+Conversely these lookups account for every binding in the environment.
+:::
+
+:::theorem "named-entry-pairentry" (parent := "execution") (uses := "closure-origin-trial, lcnf-entry-condition, supported-export-package") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_entry") (autoDeps := false)
+The checked pair supplies a supported main export returning a general
+object. A prepared state with the two represented arguments, the cache,
+alignment, forty bytes and the primitive refinement laws gives the exact
+first source step and the corresponding entry condition.
+:::
+
+:::proof "named-entry-pairentry" (uses := "named-entry-pairflow, closure-origin-classify, closure-origin-results, named-entry-checked")
+Specialize the checked entry rule with the parameter and result classifiers.
+The two bindings determine the environment.
+:::
+
+:::theorem "named-entry-pairinverse" (parent := "execution") (uses := "closure-origin-trial, lcnf-entry-condition, physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_entry_physicalValueRel, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_entry_iff") (autoDeps := false)
+For any supported export selecting the pair entry, the entry condition
+recovers both physical arguments. At the generated function index, the
+two representations and the current runtime, table, budget, cache, alignment
+and primitive refinement conditions are also sufficient.
+:::
+
+:::proof "named-entry-pairinverse" (uses := "closure-origin-locals, named-entry-required, named-entry-pairlocals, named-entry-frame")
+Recover the entry row from the two supported declarations and apply
+the local environment equivalence. In the reverse direction, identify
+the target function by adaptation and build its frame.
+:::
+
+:::theorem "named-entry-pairrun" (parent := "execution") (uses := "closure-origin-trial, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_run") (autoDeps := false)
+With an admissible import count, a checked pair runs from any aligned
+execution state over the empty source heap with matching closure tables,
+two represented arguments and forty bytes. Both machines return the selected
+value, and Wasm preserves any stack suffix. The source fuel threshold is
+eight plus the number of count operations.
+:::
+
+:::proof "named-entry-pairrun" (uses := "closure-origin-pipeline, named-entry-pairflow, closure-origin-classify, named-entry-pairbinding, closure-origin-chosen")
+Use the general projection theorem with one captured and one supplied
+argument. Evaluate the two arrays and specialize the selected position
+to the first or second parameter.
+:::
+
+:::theorem "named-entry-pairread" (parent := "execution") (uses := "closure-origin-trial, physical-value-relation, concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_readTag_readback, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_answer_ne_unselected") (autoDeps := false)
+After witness extension to a heap representing the consumed closure,
+both inputs and the represented answer decode to the corresponding tags.
+If the payloads differ, the answer cannot be the unselected word.
+:::
+
+:::proof "named-entry-pairread" (uses := "named-entry-warmread, named-entry-readback")
+Transport both input relations. Read the tags in the same heap and use
+uniqueness of the decoded payload. Semantic uniqueness also distinguishes
+the unselected word at a well-formed witness.
+:::
+
+
+# Reading the closure after transfer
+%%%
+tag := "scheduled-closure"
+%%%
+
+:::theorem "named-entry-pairdead" (parent := "execution") (uses := "closure-origin-trial, concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.deadHeader_closureMatchesStep_trap, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.consumed_dead_of_owners_eq_one") (autoDeps := false)
+With one owner before transfer, the mapped closure is canonically freed.
+A live-header read reports the dead address. Testing a closure match on
+that address traps for every candidate.
+:::
+
+:::proof "named-entry-pairdead"
+Use the dead-cell branch of heap refinement and read the canonical header.
+The match operation fails at the initial header check.
+:::
+
+:::theorem "named-entry-pairlive" (parent := "execution") (uses := "closure-origin-trial, concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.consumed_live_of_one_lt_owners") (autoDeps := false)
+With more than one owner, the mapped address has a live nonpersistent
+closure header. Its count is one less than before transfer, with the
+dispatch target, arity two and one captured field intact.
+:::
+
+:::proof "named-entry-pairlive" (uses := "unified-reuse-closure-rc-accounting, closure-origin-liveheader")
+Identify the consumed heap with the live heap at the decremented count.
+Read the header and recover the dispatch and descriptor entries.
+:::
+
+:::theorem "named-entry-pairheader" (parent := "execution") (uses := "closure-origin-trial, concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.consumed_header_cases, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.consumed_readLiveHeader_dead_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.consumed_deadCellRel_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.consumed_readLiveHeader_isOk_iff") (autoDeps := false)
+The mapped closure has exactly two possible outcomes. Observing a dead
+address is equivalent to having had one owner. A successful live-header
+read is equivalent to having had more than one.
+:::
+
+:::proof "named-entry-pairheader" (uses := "closure-origin-enter, named-entry-pairdead, named-entry-pairlive")
+The balance check keeps the count positive. Split on equality to one.
+The two header reads have incompatible outcomes.
+:::
+
+:::theorem "named-entry-pairstored" (parent := "execution") (uses := "closure-origin-trial, concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.consumed_stored_capture") (autoDeps := false)
+If the closure survives, projecting its first field as a general object
+succeeds. The field stores the captured word with zero high padding, and
+the word decodes to the original first payload even when the caller
+returned the second.
+:::
+
+:::proof "named-entry-pairstored" (uses := "named-entry-pairheader, named-entry-warmread")
+Recover the allocation descriptor at the live address. Refine the
+projection at its actual kind, widen to a general object, and inspect
+the two halves of the stored slot. Decode the word in the final heap.
+:::
+
+
+# How many imports can a schedule need?
+%%%
+tag := "scheduled-width"
+%%%
+
+:::definition "named-entry-alternating" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.alternatingSchedule") (autoDeps := false)
+For amounts from one through a chosen upper bound in increasing order,
+increment the count by that amount and immediately decrement it by the
+same amount.
+:::
+
+:::theorem "named-entry-alternatingcount" (parent := "execution") (uses := "named-entry-alternating") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.alternatingSchedule_rcBalance, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.alternatingSchedule_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.alternatingSchedule_eraseDups_length") (autoDeps := false)
+If one plus the largest amount fits the header, the alternating schedule
+is balanced and ends at one. All operations are distinct, so deduplication
+leaves twice as many operations as there are amounts.
+:::
+
+:::proof "named-entry-alternatingcount" (uses := "unified-reuse-closure-rc-split")
+Append one matched pair at a time. It returns the count to one, and
+neither direction at the next amount has occurred before.
+:::
+
+:::theorem "named-entry-excesswidth" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.exists_balanced_schedule_exceeding_width, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.exists_compiled_schedule_exceeding_width") (autoDeps := false)
+A balanced schedule can compile successfully while the symbolic module
+has more imports than the size of the 32-bit index space. Thus successful
+compilation and balance alone do not discharge the import bound in the
+execution proof.
+:::
+
+:::proof "named-entry-excesswidth" (uses := "named-entry-alternatingcount, closure-origin-scheduledreturn")
+Choose 2,147,483,645 amounts. The largest count fits. Twice the number
+of amounts plus the eight fixed imports exceeds the index space. Use the
+unconditional compilation part of the schedule theorem.
+:::
+
+:::theorem "named-entry-countspan" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.step_amount_le_of_prefix_range, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.step_amount_le_of_prefix_upper") (autoDeps := false)
+If every prefix count lies in an interval, every operation changes the
+count by at most the interval's width. A positive starting count that fits
+the header lets us take one as the lower endpoint.
+:::
+
+:::proof "named-entry-countspan" (uses := "unified-reuse-closure-rc-split, unified-reuse-closure-rc-accounting")
+Split immediately before and after each operation. Compare both prefix
+counts and use positivity for the one-sided bound.
+:::
+
+:::theorem "named-entry-spanwidth" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.steps_eraseDups_length_le_of_prefix_range, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.steps_eraseDups_length_le_of_prefix_range_pos, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.steps_eraseDups_length_le_of_prefix_upper, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.distinct_count_le_uint32_of_prefix_range, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_func_count_le_uint32_of_prefix_range, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.distinct_count_le_uint32_of_prefix_upper") (autoDeps := false)
+An interval of width d permits at most twice d plus two distinct count
+operations, including both directions at zero. Positive amounts alone
+permit at most twice d. In particular a span at most 2,147,483,643
+suffices for the import bound, independently of schedule length.
+:::
+
+:::proof "named-entry-spanwidth" (uses := "named-entry-countspan, closure-origin-amounts")
+Apply the distinct amount bounds in both directions. Add eight for
+the fixed imports and a further two when counting the defined functions.
+:::
+
+
+# A complete scheduled invocation
+%%%
+tag := "scheduled-invocation"
+%%%
+
+:::theorem "named-entry-scheduled" (parent := "execution") (uses := "closure-origin-trial, named-entry-tagstore, named-entry-embed, lcnf-entry-condition, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.projection_prepared_returns") (autoDeps := false)
+For every balanced schedule and either selector, compile once and prepare
+any two full-width tags, optionally sharing equal payloads. At the resulting
+entry the only remaining conditions are the three primitive refinement laws.
+Under the import bound the selected tag returns with every caller suffix
+preserved, and both inputs remain readable. The closure is released at one
+owner. Otherwise it retains the decremented count and a readable capture.
+:::
+
+:::proof "named-entry-scheduled" (uses := "closure-origin-physicalgap, closure-origin-physicalvalid, closure-origin-multiplicity, named-entry-pairentry, named-entry-pairprepare, named-entry-pairdomain, named-entry-pairinverse, named-entry-pairrun, named-entry-pairread, named-entry-pairheader, named-entry-pairstored")
+Construct the generated export and its entry before imposing the execution
+bound. Run from the prepared store. Use the final witness to decode both
+arguments and the result, inspect the header, and project the saved field
+when the closure survives.
 :::

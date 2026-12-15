@@ -1064,7 +1064,15 @@ the closure and apply the projection and dispatch proofs. Combine
 the four-step call with the prefix and compose the two frame guarantees.
 :::
 
-:::theorem "closure-origin-named" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_projection_return") (autoDeps := false)
+:::theorem "closure-origin-emptycapture" (parent := "execution") (uses := "concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.noHeapCaptures_of_empty") (autoDeps := false)
+Even if the concrete heap stores promoted tags, a related environment over an empty source heap cannot supply a source heap location to the capture array.
+:::
+
+:::proof "closure-origin-emptycapture"
+A captured location must come from a variable lookup. Its representation would map the location to a concrete address. The reverse heap relation would then exhibit a cell in the empty source heap.
+:::
+
+:::theorem "closure-origin-named" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_projection_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_projection_return_at") (autoDeps := false)
 A supported named export that runs this block and returns its
 result yields the selected argument on both machines. For related
 nonempty entry arguments, aligned function index, accepted schedule,
@@ -1072,13 +1080,18 @@ selected projection, checked operands, directional ABI conditions,
 cache agreement and sufficient space, the exact source fuel threshold
 is eight plus the schedule length. The target preserves the caller's
 stack suffix and represents the exact singleton heap.
+The concrete store may already represent tags. It must refine the
+empty source runtime, agree with the generated closure tables and
+satisfy closure ABI alignment.
 :::
 
-:::proof "closure-origin-named" (uses := "closure-origin-input, unified-reuse-closure-pap-entry, unified-reuse-closure-pap-operands-void, closure-origin-block, closure-origin-singleton, closure-origin-four, closure-origin-fuel, closure-origin-export")
+:::proof "closure-origin-named" (uses := "closure-origin-input, closure-origin-emptycapture, unified-reuse-closure-pap-initial, unified-reuse-closure-pap-operands-void, closure-origin-block, closure-origin-singleton, closure-origin-four, closure-origin-fuel, closure-origin-export")
 Build the entry frame and exclude initial heap captures. The block
 proof determines the returned slot. Compare its source prefix with
 the singleton execution at the same step count to identify the entire
 runtime. Finish with the source fuel and Wasm export rules.
+For the initial store, the byte bound establishes the runtime and
+alignment conditions.
 :::
 
 
@@ -1188,12 +1201,16 @@ The closure binder is absent from the environment obtained by binding the suppor
 Program hygiene separates the new binder from every parameter. Apply the absence rule for parameter binding.
 :::
 
-:::theorem "closure-origin-pipeline" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_return") (autoDeps := false)
+:::theorem "closure-origin-pipeline" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_return_at") (autoDeps := false)
 Consider a checked program with safe closure flow, a nonempty related input row of general objects, and a caller that creates a partial application, adjusts its count, saturates it with variables and returns the result of a parameter projection. Under the general object type, count, arity, import and space bounds, the source returns the selected element of the combined arrays at exactly eight steps plus the count schedule. The Wasm export returns a related value and preserves any caller stack suffix.
+This applies both at the initial store and after preparing inputs in
+a concrete store with the same closure tables, alignment and empty
+source runtime.
 :::
 
-:::proof "closure-origin-pipeline" (uses := "closure-origin-canonical, closure-origin-operands, closure-origin-direct, closure-origin-evaluate, closure-origin-actual, closure-origin-suffix, closure-origin-sizes, closure-origin-unbound, closure-origin-partial, closure-origin-named")
+:::proof "closure-origin-pipeline" (uses := "closure-origin-canonical, closure-origin-operands, closure-origin-direct, closure-origin-evaluate, closure-origin-actual, closure-origin-suffix, closure-origin-sizes, closure-origin-unbound, closure-origin-partial, closure-origin-named, unified-reuse-closure-pap-initial")
 Construct the export from the pipeline equations. Recover both compiled arrays and their source evaluations. The strict prefix, the two refinements, the allocation size and the result kind now follow from the checks. Apply the named export result.
+At the initial store discharge the extra conditions from the space bound.
 :::
 
 :::theorem "closure-origin-flow" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_flow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_flow_program") (autoDeps := false)
