@@ -11,14 +11,14 @@ open PairProgram
 
 variable (s : Shape)
 
-variable (a b : UInt64)
+variable (captured : Wasm.Value)
 
 /-- Resolve the four operations individually. An import does not consume
 any of the fuel supplied by the enclosing call instruction. -/
 theorem numeric_path {hosts : ResolvedHosts} {start live final : Wasm.Store Host}
     {addr x : Wasm.Value} (resolved : resolveHosts s.symbolic = .ok hosts)
-    (path : HostPath a start live final addr x) :
-    s.Calls a hosts.env start live final addr x := by
+    (path : HostPath captured start live final addr x) :
+    s.Calls captured hosts.env start live final addr x := by
   constructor
   · obtain ⟨slot, host, ins, outs⟩ := s.partialOp_slot
     exact fun f => s.run_unary_host resolved f slot host ins outs path.capture

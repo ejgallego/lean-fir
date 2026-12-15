@@ -48,14 +48,14 @@ theorem compiled_run (ha : a.toNat ≤ maxImmediatePayload) (hb : b.toNat ≤ ma
   rw [sym, phys]
   obtain ⟨live, final, addr, path, base, cursor, mapped, state, related, frame, same⟩ :=
     s.host_path a b provider ha
-  have calls := s.numeric_path a resolved path
+  have calls := s.numeric_path _ resolved path
   have consumed := consumed_executionState (a := a) (b := b) state frame same related
   obtain ⟨dead, released, _⟩ := consumed_closure_dead (a := a) (b := b) consumed mapped
   have post := fun tail => s.consumed_returnPost_of_executionState (a := a) hb tail consumed
   refine ⟨final, addr, s.physical_findExport_main, base, same.trans cursor, dead, released,
     (post []).2, fun tail => (post tail).1, ?_⟩
   intro env agree tail fuel
-  exact s.physical_run a (s.transfer_calls a calls agree)
+  exact s.physical_run _ (s.transfer_calls _ calls agree)
     (.i32 (UInt32.ofNat (b.toNat * 2 + 1))) tail fuel
 
 /-- Compile once, then run either binder layout on any two encodable tags.

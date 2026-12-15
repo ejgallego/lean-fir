@@ -13,16 +13,16 @@ open PairProgram
 
 variable (s : Shape)
 
-variable (a b : UInt64)
+variable (captured : Wasm.Value)
 
 /-- The internal call is inside two tests. The caller, both tests and the
 projection body must each receive positive fuel. After the four imports
 have been accounted for, the second operand is passed through unchanged. -/
 theorem physical_run {env : Wasm.HostEnv Host} {start live final : Wasm.Store Host}
-    {addr x : Wasm.Value} (calls : s.Calls a env start live final addr x)
+    {addr x : Wasm.Value} (calls : s.Calls captured env start live final addr x)
     (value : Wasm.Value) (tail : List Wasm.Value) (fuel : Nat) :
     Wasm.run fuel (s.physical s.symbolic) (s.symbolic.imports.size + 1) start
-      (value :: .i32 (UInt32.ofNat (a.toNat * 2 + 1)) :: tail) env =
+      (value :: captured :: tail) env =
     if fuel < 4 then .OutOfFuel else .Success (value :: tail) final := by
   by_cases low : fuel < 4
   · rw [ite_eq_left low]

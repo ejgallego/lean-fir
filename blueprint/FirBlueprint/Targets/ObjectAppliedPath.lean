@@ -24,7 +24,7 @@ theorem host_path (provider : ConcreteExternalImpl) (ha : a.toNat ≤ maxImmedia
     ∃ (live final : Wasm.Store Host) (addr : Word32),
       let w := (initialWitness s.symbolic.closureDispatch s.symbolic.closureDescriptors).bindClosure
         0 addr `project 2 #[.tobject]
-      HostPath a start live final (.i32 (UInt32.ofNat addr.value))
+      HostPath (.i32 (UInt32.ofNat (a.toNat * 2 + 1))) start live final (.i32 (UInt32.ofNat addr.value))
         (.i32 (UInt32.ofNat (a.toNat * 2 + 1))) ∧
       addr.value = heapBase ∧ live.host.runtime.heap.heapCursor = heapBase + 40 ∧
       w.locations.lookup? 0 = some addr ∧

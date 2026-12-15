@@ -10,7 +10,7 @@ open PairProgram
 
 variable (s : Shape)
 
-variable (a b : UInt64)
+variable (captured : Wasm.Value)
 
 /-- Import slots visited when a fresh one-capture closure is saturated. -/
 def liveSlots : List Nat :=
@@ -44,9 +44,9 @@ theorem run_liveSlots_eq {env₁ env₂ : Wasm.HostEnv Host}
 /-- Agreement on the four slots preserves this particular execution path.
 Resolution and module validation still check every import. -/
 theorem transfer_calls {env₁ env₂ : Wasm.HostEnv Host} {start live final : Wasm.Store Host}
-    {addr x : Wasm.Value} (path : s.Calls a env₁ start live final addr x)
+    {addr x : Wasm.Value} (path : s.Calls captured env₁ start live final addr x)
     (agree : ∀ i ∈ s.liveSlots, env₂.funcs[i]? = env₁.funcs[i]?) :
-    s.Calls a env₂ start live final addr x := by
+    s.Calls captured env₂ start live final addr x := by
   constructor
   · intro f
     rw [s.run_liveSlots_eq agree (by simp [liveSlots])]
