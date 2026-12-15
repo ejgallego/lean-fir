@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave T proves checked compilation and funded entry for all four receiver configurations. The parameter erasure argument covers a general result binder. The tagged binder still needs a proof of the host trace. General calls remain under review. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave T on `58cc3c9ab` supplied sixteen files for local review. Astra shortened the validation proofs and integrated the compiled execution argument. No contracts, pins or publication changes. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave U proves all four projections on encodable tags with arbitrary external provider and caller stack suffix. Exact source and Wasm fuel thresholds are eight and four. The general current-step admission claim remains under review. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave U on `01384f0fc` supplied fourteen files for integration. The compiled run retains the exact freed address, runtime relation and binder kind. No contracts, pins or publication changes. |
 
 ## Proof checkpoints
 

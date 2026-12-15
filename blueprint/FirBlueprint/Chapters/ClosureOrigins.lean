@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ObjectCompiledRun
 import FirBlueprint.Targets.ObjectPhysicalErasure
 import FirBlueprint.Targets.ObjectBoundaryReached
 import FirBlueprint.Targets.PairScheduleReturns
@@ -2847,4 +2848,173 @@ Suppose the host creates a closure, the first test misses, the next hits, and fi
 
 :::proof "closure-origin-receiverarm"
 Step through the nested tests. The selected arm passes the captured field and second input to the projection. Neither the underapplication index nor the remaining candidate code is consulted. This calculation still requires the results of the calls.
+:::
+
+# Executing the saturated branch after capture
+%%%
+tag := "closure-object-execution"
+%%%
+
+:::definition "closure-origin-hosttrace" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.HostPath") (autoDeps := false)
+The path through the host consists of an allocation, a failed zero-capture test, a successful one-capture test and a field read from the saved application. The last read uses the store after consumption.
+:::
+
+:::theorem "closure-origin-hostallocate" (parent := "execution") (uses := "closure-origin-receiverstates, closure-origin-receiverlayout, closure-origin-receivermodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.capture_host") (autoDeps := false)
+The first host call creates a live closure with the first tag as its sole capture. The updated witness binds source location zero to its address.
+:::
+
+:::proof "closure-origin-hostallocate" (uses := "closure-origin-receivershape, closure-origin-receiverwords, unified-reuse-closure-pap-frame, unified-reuse-closure-pap-initial, unified-reuse-closure-table-ids")
+Use the target and layout identifiers from the generated tables. The first input supplies the related field and the initial reserve pays for the allocation.
+:::
+
+:::theorem "closure-origin-hostaddress" (parent := "execution") (uses := "closure-origin-receiverlayout, closure-origin-receivermodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.capture_address") (autoDeps := false)
+The new closure starts at the initial heap frontier. Its descriptor records the projection, arity two and one general object field.
+:::
+
+:::proof "closure-origin-hostaddress" (uses := "closure-origin-cursor")
+Apply the cursor equation to the successful allocation and read the two bindings added to the witness. The new frontier is forty bytes beyond the old one.
+:::
+
+:::theorem "closure-origin-hosttests" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.closureMatches_zero_miss, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.closureMatches_one_hit") (autoDeps := false)
+The first test leaves the live closure untouched. The second test consumes its sole reference and saves a typed snapshot of the application.
+:::
+
+:::proof "closure-origin-hosttests" (uses := "closure-origin-retention, closure-origin-receiverenter")
+Compare the requested fixed count with the singleton capture. On the hit, use the semantic take and the retain capacity of the captured tag. The frontier stays fixed.
+:::
+
+:::theorem "closure-origin-hostfield" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.field_host_proj") (autoDeps := false)
+The projection host recovers the first argument from the saved application at the general object kind.
+:::
+
+:::proof "closure-origin-hostfield" (uses := "closure-origin-hostaddress")
+The descriptor fixes the field kind in the application relation. Project its zeroth field with the failure channel clear.
+:::
+
+:::theorem "closure-origin-hostencoding" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-receivermodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physicalValueRel_boundClosure_tagged_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.immediateEncoding_ui32_eq_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.immediateEncoding_wasmValue_eq_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.boundClosure_tagged_payload_eq_of_physicalValueRel, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.not_physicalValueRel_boundClosure_tagged_of_gt_maxImmediatePayload") (autoDeps := false)
+With exactly the initial witness extended by this closure, a physical tag exists precisely for an encodable payload. Its word uniquely determines that payload.
+:::
+
+:::proof "closure-origin-hostencoding" (uses := "closure-origin-receiverwords")
+Binding a closure adds no promoted tags. The remaining immediate encoding is injective because doubling and adding one stay within the word range.
+:::
+
+:::theorem "closure-origin-hostpath" (parent := "execution") (uses := "closure-origin-hosttrace, closure-origin-receiverlayout, closure-origin-receivermodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.host_path") (autoDeps := false)
+Every encodable first argument supplies the four host results. The saved field has exactly the original word, even after the closure has been consumed.
+:::
+
+:::proof "closure-origin-hostpath" (uses := "closure-origin-hostallocate, closure-origin-hostaddress, closure-origin-hosttests, closure-origin-hostfield, closure-origin-hostencoding")
+Thread the store and location map through both tests. Read the field from the saved application and use uniqueness of its immediate encoding.
+:::
+
+:::theorem "closure-origin-hostconsumed" (parent := "execution") (uses := "closure-origin-receiverstates, closure-origin-receivers") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.consumed_executionState, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.consumed_returnPost_of_executionState") (autoDeps := false)
+The post-match store represents the consumed source heap. For an encodable second input its immediate word satisfies the return relation at either binder kind and decodes to the same tag.
+:::
+
+:::proof "closure-origin-hostconsumed" (uses := "closure-origin-receiverwords")
+The match preserves the external provider, tables and heap frontier. The consumed source cell is a closure, so it adds no constructor-field obligation.
+:::
+
+:::theorem "closure-origin-hostreleased" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.consumed_closure_dead") (autoDeps := false)
+The old address has a canonical freed header with zero reference count. A subsequent match at that address traps with a dead-object error.
+:::
+
+:::proof "closure-origin-hostreleased"
+Use the mapped dead source cell to obtain its freed header. Bound its extent by the witness region, then evaluate the failing live-header read in the matcher.
+:::
+
+:::definition "closure-origin-hostslots" (parent := "execution") (uses := "closure-origin-receivers") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.liveSlots") (autoDeps := false)
+Only four import slots are needed. The first two are fixed. The last two move one position when the binder is tagged.
+:::
+
+:::definition "closure-origin-hostcalls" (parent := "execution") (uses := "closure-origin-receiverlayout, closure-origin-receivermodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.Calls") (autoDeps := false)
+The numeric form of the host path records the four Wasm calls on the actual module. Each import is callable at any fuel.
+:::
+
+:::theorem "closure-origin-hostunary" (parent := "execution") (uses := "closure-origin-receiverlayout, closure-origin-receiverimports, closure-origin-receivermodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.run_unary_host_tail, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.run_unary_host") (autoDeps := false)
+A resolved unary import with one result executes its host operation and preserves the remaining operand stack.
+:::
+
+:::proof "closure-origin-hostunary"
+Follow the operation to its runtime import and resolved host at the same index. The signature fixes the number of input and output words.
+:::
+
+:::theorem "closure-origin-hostindicesused" (parent := "execution") (uses := "closure-origin-receiverimports") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.partialOp_slot, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.closureMatchesZero_slot, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.closureMatchesOne_slot, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.fieldOp_slot, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.tagged_extra_partialApply_distinct") (autoDeps := false)
+The four used positions have the required unary signatures and host implementations. The extra tagged partial application is distinct from each operation on this path.
+:::
+
+:::proof "closure-origin-hostindicesused"
+Read the two operation tables at the indicated indices and check the resolver on each operation.
+:::
+
+:::theorem "closure-origin-hostnumeric" (parent := "execution") (uses := "closure-origin-hosttrace, closure-origin-hostcalls") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.numeric_path") (autoDeps := false)
+The recorded host effects imply the four numeric calls under the resolved host environment.
+:::
+
+:::proof "closure-origin-hostnumeric" (uses := "closure-origin-hostunary, closure-origin-hostindicesused")
+Apply unary import execution with the signature and position of each visited operation.
+:::
+
+:::theorem "closure-origin-hostagreement" (parent := "execution") (uses := "closure-origin-hostslots, closure-origin-hostcalls") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.run_liveSlots_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.transfer_calls") (autoDeps := false)
+Any host environment agreeing at the four visited positions preserves these calls.
+:::
+
+:::proof "closure-origin-hostagreement" (uses := "closure-origin-receivertape")
+Each position lies inside the import prefix. Execution consults only the corresponding host function. This property concerns this path alone, while module validation checks every import.
+:::
+
+:::theorem "closure-origin-hostcallee" (parent := "execution") (uses := "closure-origin-receiverlayout, closure-origin-receivermodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.callee_run, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.callee_run_zero") (autoDeps := false)
+With positive fuel the projection returns its second argument and preserves the stack suffix. At zero fuel its first local read cannot execute.
+:::
+
+:::proof "closure-origin-hostcallee"
+Locate the first internal function immediately beyond the import table. Evaluate its local read and return.
+:::
+
+:::theorem "closure-origin-hostentry" (parent := "execution") (uses := "closure-origin-receiverlayout, closure-origin-receivermodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physical_findExport_main, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physical_run_main_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physical_run_main_outOfFuel") (autoDeps := false)
+The entry export follows the projection. A body return pushes the result over the caller suffix, and exhaustion propagates unchanged.
+:::
+
+:::proof "closure-origin-hostentry"
+Look up the export and function, initialize the two local slots and split the two input words from the untouched stack suffix.
+:::
+
+:::theorem "closure-origin-hostlow" (parent := "execution") (uses := "closure-origin-branchtape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.dispatch_outOfFuel") (autoDeps := false)
+Below four units of fuel the caller runs out of fuel, given the import results and exhaustion of the projection at zero.
+:::
+
+:::proof "closure-origin-hostlow"
+For fuel zero the first local read fails. At one and two the selected nested bodies lack fuel. At three the internal call reaches the projection with none left.
+:::
+
+:::theorem "closure-origin-hosttape" (parent := "execution") (uses := "closure-origin-receiverlayout, closure-origin-receivermodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.entryTape_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.entryTape_run") (autoDeps := false)
+With the required calls supplied, the physical entry body returns the second word for all fuel bounds of at least four.
+:::
+
+:::proof "closure-origin-hosttape" (uses := "closure-origin-receivertape, closure-origin-receiverarm")
+Split the tape at the first candidate and substitute the indices for each binder layout into the dispatch calculation.
+:::
+
+:::theorem "closure-origin-hostfuel" (parent := "execution") (uses := "closure-origin-hostcalls, closure-origin-receiverlayout") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physical_run") (autoDeps := false)
+The four numeric host calls determine the entire exported run, including the exact fuel cutoff and the remaining stack.
+:::
+
+:::proof "closure-origin-hostfuel" (uses := "closure-origin-hostcallee, closure-origin-hostentry, closure-origin-hostlow, closure-origin-hosttape")
+Combine the two fuel cases with the projection result. Only the choice of branch and internal call depth matter for this bound.
+:::
+
+:::theorem "closure-origin-hostcompiled" (parent := "execution") (uses := "closure-origin-receiverstates, closure-origin-hostslots, closure-origin-receivermodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.compiled_run") (autoDeps := false)
+For either receiving parameter and either result binder, the compiled entry returns the second tag exactly from fuel four onward. The closure at the heap base has been released and the frontier has advanced by forty bytes.
+:::
+
+:::proof "closure-origin-hostcompiled" (uses := "closure-origin-receiveraccepted, closure-origin-hostpath, closure-origin-hostconsumed, closure-origin-hostreleased, closure-origin-hostnumeric, closure-origin-hostagreement, closure-origin-hostfuel, closure-origin-hostentry")
+Identify the checked module and the resolved imports. Supply the actual host path, transfer it along agreement at the four slots, and combine the precise run with the post-match heap relation.
+:::
+
+:::theorem "closure-origin-hostreturn" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-receiverstates, closure-origin-rootargs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.projection_returns") (autoDeps := false)
+All four programs compile. For any two encodable tags the source returns at fuel eight or above and the Wasm export returns at the effective binder kind. Both machines consume the closure.
+:::
+
+:::proof "closure-origin-hostreturn" (uses := "closure-origin-receiveraccepted, closure-origin-receiverrun, closure-origin-hostcompiled")
+Use the exact source fuel law. Select the generated host environment itself, take four as the Wasm threshold and retain the same final store, returned word and caller suffix at every greater fuel bound.
 :::

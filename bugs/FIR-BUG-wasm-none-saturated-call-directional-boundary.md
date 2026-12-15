@@ -33,7 +33,7 @@ cache environment in AGENTS.md for the direct Lake command.
 make talos-setup
 make blueprint-targets
 cd blueprint
-lake build FirBlueprint.Targets.ObjectPhysicalErasure
+lake build FirBlueprint.Targets.ObjectCompiledRun
 lake env lean Tests/ObjectBoundary.lean
 ```
 
@@ -72,9 +72,19 @@ proves that changing the receiving parameter alone preserves the physical
 module, hosts and initial store. With a general result binder, this gives
 Wasm return for all encodable inputs and any caller stack suffix.
 
-The executable test covers both binders, zero and the maximum immediate
-tag. In all sixteen cases it checks source exhaustion at seven and success
-at eight, Wasm exhaustion below four and success at four and sixty-four.
+[The complete run](../blueprint/FirBlueprint/Targets/ObjectCompiledRun.lean)
+now covers all four configurations on encodable tags. The two nested tests
+and the internal projection give a sharp Wasm fuel cutoff of four. The
+first test leaves the closure live, the second consumes it and the
+projection reads its saved field. The heap cursor advances by forty bytes,
+the original address is freed and the second tag is returned at the
+binder's effective kind. The result holds with arbitrary external
+providers and caller stack suffixes.
+
+The sixteen executable cases include zero and the maximum immediate tag.
+They check source exhaustion at seven and success at eight, Wasm exhaustion
+below four and success at four and sixty-four, and the canonical freed
+header at the original address.
 
 ## Semantic impact
 
