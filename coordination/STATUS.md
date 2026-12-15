@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave V constructs the positive-arity named entry and transports an invocation-specific body result at the actual terminal runtime. All four receiver annotations instantiate the bridge outside uniform admission. The general W6 domain and claims remain under review. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave V on `ff4fe76b1` supplied thirteen proof modules and two reviews. The generated entry retains the current store hypotheses, explicit primitive laws and byte reserve. No contract, pin or publication changes. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave W gives exact input and entry equivalences for checked positive calls. Physical representation alone cannot establish liveness. General W6 statements remain under review. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave W on `f2b31703e` supplied fourteen proof modules. Checked multiple promoted representations, rejection boundaries, fresh entry, readback and event counts. No contract, pin or publication changes. |
 
 ## Proof checkpoints
 
