@@ -3,6 +3,7 @@ import VersoManual
 import VersoBlueprint
 import FirBlueprint.Chapters.W6
 import FirBlueprint.Targets.UnpaidUniversal
+import FirBlueprint.Targets.TaggedCallsPromotion
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -485,15 +486,26 @@ every nesting bound on any caller remainder.
 :::
 
 
-:::theorem "tagged-generated" (parent := "execution") (uses := "tagged-invocation, supported-export-package") (lean := "FirBlueprint.Targets.TaggedCalls.included, FirBlueprint.Targets.TaggedCalls.named, FirBlueprint.Targets.TaggedCalls.invocation, FirBlueprint.Targets.TaggedCalls.generated") (autoDeps := false)
+:::theorem "tagged-named-run" (parent := "execution") (uses := "tagged-arithmetic, tagged-program, named-source-entry, lcnf-entry-condition, return-post") (lean := "FirBlueprint.Targets.TaggedCalls.included, FirBlueprint.Targets.TaggedCalls.named, FirBlueprint.Targets.TaggedCalls.namedInvocation") (autoDeps := false)
+For each of the five tagged calls and all input payloads of width at
+most 32 bits, the fifth advance reaches an unframed yield. Fuel six
+suffices to observe it. The generated export preserves any caller
+suffix and pays the exact result price above the two input allocations.
+:::
+:::proof "tagged-named-run" (uses := "tagged-entry, tagged-path, named-paid-body, source-handler-replay")
+The installed handler's successful responses agree with validation.
+Prepare the arguments, use the actual response to price the binding,
+and enter its body with both parameters bound.
+:::
+
+:::theorem "tagged-generated" (parent := "execution") (uses := "tagged-invocation, supported-export-package") (lean := "FirBlueprint.Targets.TaggedCalls.invocation, FirBlueprint.Targets.TaggedCalls.generated") (autoDeps := false)
 For each program a single checked export satisfies the invocation
 property on every pair of 32-bit payloads. The named validation run
 finishes exactly at fuel six or above, with the specified observation.
 :::
-:::proof "tagged-generated" (uses := "tagged-path, tagged-entry, source-handler-replay, pure-paid-export, tagged-boundary")
-Apply the paid export theorem at the generated frame. Replay the
-restricted dispatcher under validation, then account for the named
-entry step. The raw boundary gives the stronger target fuel and
+:::proof "tagged-generated" (uses := "tagged-named-run, tagged-compiler, tagged-path, tagged-boundary")
+Specialize the named result to the empty suffix for the export
+contract. The raw boundary gives the stronger target fuel and
 readback conclusions on the same initial store.
 :::
 
@@ -894,6 +906,22 @@ Apply the exact boundary using the combined provider. Decode the
 result and trace on success. On failure, identify the binding
 by its position in the fixed sequence of imports and read the
 address error from the host. Both edge cases reduce directly.
+:::
+
+:::theorem "tagged-promotion-boundary" (parent := "execution") (uses := "tagged-arithmetic, lcnf-entry-condition, return-post, address-space") (lean := "FirBlueprint.Targets.TaggedCalls.promotedNamed, FirBlueprint.Targets.TaggedCalls.promotionFrontiers, FirBlueprint.Targets.TaggedCalls.promotedBoundary") (autoDeps := false)
+Adding one to `2147483647` crosses the immediate range. The fresh
+frame admits a reservation of 39 bytes. That reservation cannot pay the
+40-byte charge, yet the machine has room and the export moves the
+cursor from 1024 to 1064. On an empty live heap at a valid shifted
+frontier, positive target fuel succeeds exactly when 40 bytes fit.
+With less space the host reports address exhaustion at the requested
+end address. The nearest valid failing frontier leaves 32 bytes.
+:::
+:::proof "tagged-promotion-boundary" (uses := "tagged-compiler, tagged-named-run, numeric-space, mixed-pressure-entry, tagged-boundary")
+Use the five advances to identify the state returned on fuel exhaustion.
+Weaken the recorded reserve on the same initial store. For shifted
+stores, apply the exact execution criterion and use eight-byte alignment
+to locate the last failing case.
 :::
 
 ## What must a handler do on exhaustion?

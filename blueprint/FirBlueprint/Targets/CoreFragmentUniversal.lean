@@ -639,7 +639,7 @@ namespace Examples
 
 open private FirBlueprint.Targets.CoreFragment.emptyStore
   natValue immediateRelated pairInfo someInfo consInfo
-  codeOf evalOne evalTwo pairSource listTag listTail EncodedList.lengthFits
+  codeOf evalOne evalTwo optionBodyTrace listTag listTail EncodedList.lengthFits
   natArgument zeroCostLiteral literalImmediate from FirBlueprint.Targets.CoreFragmentPreservation
 
 private theorem universalExampleRun {program : Fir.LeanIR.ImpureProgram} {entry : Name}
@@ -688,21 +688,6 @@ private theorem allocateExampleConstructor {runtime : RuntimeState} {initial : W
   exact ⟨before, word, nextWitness, ⟨related, wf, installed.trans state.installed, clear, budget⟩,
     FirBlueprint.Targets.CoreFragment.relatedWord result⟩
 
-private theorem optionSourceBody (isSome : Bool) :
-    CoreExecutionBudget optionPairProgram (optionInputRuntime isSome) [(⟨`input⟩, optionInput isSome)]
-      (codeOf optionPairProgram.decls[0]) (optionPairResultRuntime isSome)
-      (.object (.heap (optionInputRuntime isSome).nextLocation)) (constructorAllocationBytes pairInfo) := by
-  cases isSome
-  · refine .caseOf ⟨natValue 0, 0, rfl, rfl, rfl⟩
-      (.literal (n := 0) (bytes := constructorAllocationBytes pairInfo) rfl ?_)
-    exact .call (calleeBytes := constructorAllocationBytes pairInfo) (bytes := 0)
-      rfl (evalOne rfl) (target := optionPairProgram.decls[1]) rfl rfl (by decide +kernel) rfl
-      (pairSource (optionInputRuntime false) (natValue 0)) (.ret rfl)
-  · refine .caseOf ⟨optionInput true, 1, rfl, rfl, rfl⟩ (.proj rfl rfl rfl ?_)
-    exact .call (calleeBytes := constructorAllocationBytes pairInfo) (bytes := 0)
-      rfl (evalOne rfl) (target := optionPairProgram.decls[1]) rfl rfl (by decide +kernel) rfl
-      (pairSource (optionInputRuntime true) (natValue 7)) (.ret rfl)
-
 /-- Running the universal theorem on the two encoded inputs returns the
 pair `(7, 0)` for `some 7` and `(0, 0)` for `none`. -/
 theorem optionPairUniversalPreservation :
@@ -718,7 +703,7 @@ theorem optionPairUniversalPreservation :
       (by decide +kernel) (by decide +kernel)
   refine ⟨symbolic, target, hosts, lowered, validated, adapted, resolved, ?_⟩
   intro isSome
-  have source := optionSourceBody isSome
+  have source := optionBodyTrace isSome
   cases isSome
   · have capacity : exampleInitial.host.runtime.heap.AddressSpaceBudget (constructorAllocationBytes pairInfo) := by
       constructor <;> decide +kernel

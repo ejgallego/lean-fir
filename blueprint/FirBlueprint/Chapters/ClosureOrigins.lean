@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.SharedBox
 import FirBlueprint.Targets.ObjectCompiledRun
 import FirBlueprint.Targets.ObjectPhysicalErasure
 import FirBlueprint.Targets.ObjectBoundaryReached
@@ -1589,6 +1590,27 @@ Every saturated resolution on the live singleton heap can take the closure and r
 
 :::proof "closure-origin-retention" (uses := "closure-origin-capacity")
 The sole possible capture is immediate. Its multiplicity at each heap location is zero. Use the bound on the final count and the retain-capacity lemma after decrementing the owner.
+:::
+
+:::definition "shared-box-cells" (parent := "contracts") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.SharedBox.cells") (autoDeps := false)
+A second example makes the retain observable. A closure at location
+one captures a boxed unsigned 64-bit value at location zero. We track
+the two reference counts separately.
+:::
+
+:::theorem "shared-box-apply" (parent := "execution") (uses := "shared-box-cells, concrete-heap-relation") (lean := "FirBlueprint.Targets.SharedBox.take, FirBlueprint.Targets.SharedBox.applyShared") (autoDeps := false)
+For any payload, allocate the box and closure from the empty heap and
+give the closure a second owner. Taking the closure for application
+reduces its count from two to one and raises the box count from one
+to two. The concrete application carries the related capture and the
+take leaves the heap cursor unchanged.
+:::
+
+:::proof "shared-box-apply" (uses := "unified-reuse-closure-allocation-budget")
+Reserve space for both allocations, then extend the heap witness at
+each allocation. After sharing the parent, the only retain visits the
+box once. Its new count fits the header, so the take refinement applies.
+This covers the ownership transfer up to dispatch.
 :::
 
 :::theorem "closure-origin-returns" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.inside_returnSemanticBinding, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resumed_returnSemanticBinding, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.inside_returnValueSafe, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resumed_returnValueSafe, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.inside_sourceAdmissionSafe, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resumed_sourceAdmissionSafe") (autoDeps := false)

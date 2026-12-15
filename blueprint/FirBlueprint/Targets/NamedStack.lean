@@ -92,7 +92,30 @@ theorem internalRun_append_callerTail
           rw [hTail] at ran
           cases ran
 
-private theorem refinedReturnPost_append_tail
+/-- Lift an internal export while preserving its exact final store. The
+postcondition may also record resources such as the heap cursor. -/
+theorem export_append_callerTail
+    {env : Wasm.HostEnv Host} {m : Wasm.Module} {label : String}
+    {idx : Nat} {fn : Wasm.Function} {initial : Wasm.Store Host}
+    {parameters : List Wasm.Value} {P Q : Wasm.Store Host → List Wasm.Value → Prop}
+    (exported : m.findExport label = some idx)
+    (internal : m.imports[idx]? = none)
+    (found : m.funcs[idx - m.imports.length]? = some fn)
+    (arity : parameters.length = fn.numParams)
+    (run : ConcreteExportTerminatesWith env m label initial parameters P)
+    (tail : List Wasm.Value)
+    (lift : ∀ last vs, P last vs → Q last (vs ++ tail)) :
+    ConcreteExportTerminatesWith env m label initial (parameters ++ tail) Q := by
+  obtain ⟨index, lookup, bound, runs⟩ := run
+  have same : index = idx := Option.some.inj (lookup.symm.trans exported)
+  subst index
+  refine ⟨idx, exported, bound, ?_⟩
+  intro fuel enough
+  obtain ⟨vs, last, success, post⟩ := runs fuel enough
+  exact ⟨vs ++ tail, last, internalRun_append_callerTail internal found arity success tail,
+    lift last vs post⟩
+
+theorem refinedReturnPost_append_tail
     {rt : RuntimeState} {value : Fir.LeanIR.Impure.Value} {kind : AbiKind}
     {final : Wasm.Store Host} {vs : List Wasm.Value}
     (post : RefinedReturnPost rt value kind [] final vs)
@@ -129,15 +152,7 @@ theorem exportCallerSuffixTransport_at
     ConcreteExportTerminatesWith hosts.env module.wasmModule label initial
       (parameters ++ tail)
       (RefinedReturnPost rt value kind tail) := by
-  obtain ⟨functionIndex, foundExport, fuelBound, runs⟩ := terminates
-  have indexEq : functionIndex = spec.targetFunctionIndex :=
-    Option.some.inj (foundExport.symm.trans spec.exported)
-  subst indexEq
-  refine ⟨spec.targetFunctionIndex, spec.exported, fuelBound, ?_⟩
-  intro fuel enoughFuel
-  obtain ⟨vs, final, ran, post⟩ := runs fuel enoughFuel
-  exact ⟨vs ++ tail, final,
-    internalRun_append_callerTail spec.notImport spec.targetFunctionFound arity ran tail,
-    refinedReturnPost_append_tail post tail⟩
+  exact export_append_callerTail spec.exported spec.notImport spec.targetFunctionFound
+    arity terminates tail (fun _ _ post => refinedReturnPost_append_tail post tail)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry

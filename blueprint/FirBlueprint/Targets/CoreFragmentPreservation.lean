@@ -479,12 +479,11 @@ private theorem pairSource (runtime : RuntimeState) (arg : Value) :
     rfl (evalTwo rfl rfl)
     (allocCtor_nonempty_eq runtime pairInfo #[arg, natValue 0] rfl (by decide +kernel)) (.ret rfl)
 
-private theorem optionTrace (isSome : Bool) :
-    CoreEntryBudget optionPairProgram optionPairEntry #[optionInput isSome] (optionInputRuntime isSome)
-      (ReturnedObservation (optionPairResultRuntime isSome)
-        (.object (.heap (optionInputRuntime isSome).nextLocation))) (constructorAllocationBytes pairInfo) := by
-  let decl := optionPairProgram.decls[0]
-  refine ⟨decl, codeOf decl, [(⟨`input⟩, optionInput isSome)], _, _, rfl, rfl, by decide +kernel, rfl, ?_, rfl⟩
+private theorem optionBodyTrace (isSome : Bool) :
+    CoreExecutionBudget optionPairProgram (optionInputRuntime isSome)
+      [(⟨`input⟩, optionInput isSome)] (codeOf optionPairProgram.decls[0])
+      (optionPairResultRuntime isSome) (.object (.heap (optionInputRuntime isSome).nextLocation))
+      (constructorAllocationBytes pairInfo) := by
   cases isSome
   · refine .caseOf ⟨natValue 0, 0, rfl, rfl, rfl⟩
       (.literal (n := 0) (bytes := constructorAllocationBytes pairInfo) rfl ?_)
@@ -495,6 +494,13 @@ private theorem optionTrace (isSome : Bool) :
     exact .call (calleeBytes := constructorAllocationBytes pairInfo) (bytes := 0)
       rfl (evalOne rfl) (target := optionPairProgram.decls[1]) rfl rfl (by decide +kernel) rfl
       (pairSource (optionInputRuntime true) (natValue 7)) (.ret rfl)
+
+private theorem optionTrace (isSome : Bool) :
+    CoreEntryBudget optionPairProgram optionPairEntry #[optionInput isSome] (optionInputRuntime isSome)
+      (ReturnedObservation (optionPairResultRuntime isSome)
+        (.object (.heap (optionInputRuntime isSome).nextLocation))) (constructorAllocationBytes pairInfo) := by
+  let decl := optionPairProgram.decls[0]
+  exact ⟨decl, _, _, _, _, rfl, rfl, by decide +kernel, rfl, optionBodyTrace isSome, rfl⟩
 
 private theorem optionExport {initial : Wasm.Store Host} {word result : Word32}
     {after : Wasm.Store Host} {isSome : Bool} {witness nextWitness : RefinementWitness} {tag : Nat}

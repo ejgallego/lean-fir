@@ -20,23 +20,27 @@ variable {program : Fir.LeanIR.ImpureProgram} {ctx : Fir.Wasm.Context}
   {op : FirTalos.ExternalOperation} {kind : AbiKind} {args : List Wasm.Value}
   {shape : PureExternalResultShape}
 
-theorem PaidBody.exportsWithCursor {name : String} {steps cost : Nat}
+/-- Keep the source terminal state that witnesses the target postcondition.
+A named caller can prepend its entry step without reconstructing the
+runtime from a returned observation. -/
+theorem PaidBody.terminalExport {name : String} {steps cost : Nat}
     (spec : ConcreteSupportedExport program ctx body sym fn target hosts name)
     (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
     {facts params} (entry : LCNFEntryCondition spec impl facts reserve rt env st w params)
     (path : PaidBody ctx impl spec.sourceResultKind rt env body after val steps cost)
     (paid : cost ≤ reserve) :
-    (∀ fuel obs, run fuel impl (sourceCodeState ctx rt env body) = .done obs ↔
-      steps + 1 ≤ fuel ∧ obs = ReturnedObservation after val) ∧
-    ConcreteExportTerminatesWith hosts.env target.wasmModule name st params
-      (fun last values => RefinedReturnPost after val spec.sourceResultKind [] last values ∧
-        (Priced body → last.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor + cost)) := by
+    ∃ src, ExecSteps impl steps (sourceCodeState ctx rt env body) src ∧
+      src.runtime = after ∧ src.control = .yielded val ∧ src.frames = [] ∧
+      executeStep impl src = .done (ReturnedObservation after val) ∧
+      ConcreteExportTerminatesWith hosts.env target.wasmModule name st params
+        (fun last values => RefinedReturnPost after val spec.sourceResultKind [] last values ∧
+          (Priced body → last.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor + cost)) := by
   have aligned := focus (spec.validatedCodeRoot caches entry.2)
     (spec.validatedCodeRoot_rootResult caches entry.2)
   obtain ⟨src, count, last, _, steps, rfl, done, trace, terminal, cursor⟩ := path.follow aligned paid
-  refine ⟨fun _ _ => SourceFuel.result_iff steps done, spec.targetFunctionIndex, spec.exported, ?_⟩
   obtain ⟨control, empty, _⟩ := sourceExecReturned_terminal done
     (show (ReturnedObservation src.runtime val).outcome = .returned val from rfl)
+  refine ⟨src, steps, rfl, control, empty, done, spec.targetFunctionIndex, spec.exported, ?_⟩
   obtain ⟨_, _, _, _, _, _, _, yielded, frames⟩ :=
     terminal.terminalYield_of_control control empty
   have targetPath : FinitePath (StructuredWasmStep target.wasmModule hosts.env) count
@@ -54,6 +58,21 @@ theorem PaidBody.exportsWithCursor {name : String} {steps cost : Nat}
   · intro priced
     rw [← yielded.targetStoreEq]
     exact cursor priced
+
+theorem PaidBody.exportsWithCursor {name : String} {steps cost : Nat}
+    (spec : ConcreteSupportedExport program ctx body sym fn target hosts name)
+    (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
+    {facts params} (entry : LCNFEntryCondition spec impl facts reserve rt env st w params)
+    (path : PaidBody ctx impl spec.sourceResultKind rt env body after val steps cost)
+    (paid : cost ≤ reserve) :
+    (∀ fuel obs, run fuel impl (sourceCodeState ctx rt env body) = .done obs ↔
+      steps + 1 ≤ fuel ∧ obs = ReturnedObservation after val) ∧
+    ConcreteExportTerminatesWith hosts.env target.wasmModule name st params
+      (fun last values => RefinedReturnPost after val spec.sourceResultKind [] last values ∧
+        (Priced body → last.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor + cost)) := by
+  obtain ⟨_, trace, _, _, _, done, targetRun⟩ :=
+    path.terminalExport spec caches entry paid
+  exact ⟨fun _ _ => SourceFuel.result_iff trace done, targetRun⟩
 
 theorem PaidBody.exports {name : String} {steps cost : Nat}
     (spec : ConcreteSupportedExport program ctx body sym fn target hosts name)

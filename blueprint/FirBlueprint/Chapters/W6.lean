@@ -1019,10 +1019,10 @@ The direct admission excludes a named call.
 :::
 
 
-:::theorem "pure-paid-export" (parent := "execution") (uses := "pure-paid-body, pure-cursor-syntax, rooted-spine, lcnf-entry-condition, return-post, concrete-export-termination") (lean := "FirBlueprint.Targets.Rooted.PaidBody.follow, FirBlueprint.Targets.Rooted.PaidBody.exportsWithCursor, FirBlueprint.Targets.Rooted.PaidBody.exports") (autoDeps := false)
+:::theorem "pure-paid-export" (parent := "execution") (uses := "pure-paid-body, pure-cursor-syntax, rooted-spine, lcnf-entry-condition, return-post, concrete-export-termination") (lean := "FirBlueprint.Targets.Rooted.PaidBody.follow, FirBlueprint.Targets.Rooted.PaidBody.terminalExport, FirBlueprint.Targets.Rooted.PaidBody.exportsWithCursor, FirBlueprint.Targets.Rooted.PaidBody.exports") (autoDeps := false)
 At a supported export with matching cache names and enough
-reserved bytes, the derivation determines the exact FIR
-observation and minimum fuel, one more than its advance
+reserved bytes, the derivation determines the terminal runtime,
+the exact FIR observation and minimum fuel, one more than its advance
 count. The compiled export terminates with the refined value
 at its selected result ABI. For the restricted syntax the final
 store’s heap cursor is the initial cursor plus the entire charge.

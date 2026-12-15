@@ -231,6 +231,21 @@ theorem CoreExecutionBudget.evaluates {runtime final : RuntimeState} {env : Env}
   exact ⟨steps, yieldState program final finalEnv value, stepped, rfl⟩
 
 /-- A saturated invocation of a code declaration executes the charged body. -/
+theorem CoreExecutionBudget.entryTerminal {name : Name} {decl : LCNF.Decl .impure}
+    {args : Array Value} {runtime final : RuntimeState} {env : Env}
+    {code : LCNF.Code .impure} {value : Value} {bytes : Nat}
+    (found : program.findDecl? name = some decl)
+    (body : decl.value = .code code) (positive : 0 < decl.params.size)
+    (bound : bindParams decl.params args = .ok env)
+    (execution : CoreExecutionBudget program runtime env code final value bytes) :
+    ∃ n src, ExecSteps validationExternals (n + 1) (initialState program name args runtime) src ∧
+      src.runtime = final ∧ src.control = .yielded value ∧ src.frames = [] ∧
+      executeStep validationExternals src = .done (ReturnedObservation final value) := by
+  obtain ⟨steps, finalEnv, path⟩ := execution.yields
+  refine ⟨steps, _, .step ?_ path, rfl, rfl, rfl, rfl⟩
+  rw [executeStep, invokeSaturated (state := initialState program name args runtime) rfl found positive bound, body]
+  rfl
+
 theorem CoreExecutionBudget.entryEvaluates {name : Name} {decl : LCNF.Decl .impure}
     {args : Array Value} {runtime final : RuntimeState} {env : Env}
     {code : LCNF.Code .impure} {value : Value} {bytes : Nat}
@@ -240,9 +255,8 @@ theorem CoreExecutionBudget.entryEvaluates {name : Name} {decl : LCNF.Decl .impu
     (execution : CoreExecutionBudget program runtime env code final value bytes) :
     ExecEvaluates validationExternals (initialState program name args runtime)
       (ReturnedObservation final value) := by
-  apply NatFragment.prependStep _ execution.evaluates
-  rw [executeStep, invokeSaturated (state := initialState program name args runtime) rfl found positive bound, body]
-  rfl
+  obtain ⟨_, _, path, _, _, _, done⟩ := execution.entryTerminal found body positive bound
+  exact ⟨_, _, path, done⟩
 
 theorem literalHostStep {initial : Wasm.Store Host} {witness : RefinementWitness}
     {runtime : RuntimeState} {n bytes : Nat}

@@ -1,3 +1,5 @@
+import FirBlueprint.Targets.NamedPaid
+import FirBlueprint.Targets.NamedOption
 import FirBlueprint.Targets.ScheduledExport
 import FirBlueprint.Targets.ScheduledWidth
 import FirBlueprint.Targets.ScheduledBound
@@ -220,8 +222,8 @@ For an internal Wasm function given exactly its parameter prefix, any successful
 The interpreter splits the stack at the parameter count. Only the prefix initializes the locals. Inspect the successful exits, including the tail-call case where the machine truncates the results before restoring the suffix.
 :::
 
-:::theorem "named-entry-suffix" (parent := "execution") (uses := "return-post, supported-export-package, concrete-export-termination") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.exportCallerSuffixTransport_at") (autoDeps := false)
-A successful supported export with the correct parameter count and an empty caller suffix satisfies the corresponding return postcondition for every suffix.
+:::theorem "named-entry-suffix" (parent := "execution") (uses := "return-post, supported-export-package, concrete-export-termination") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.export_append_callerTail, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.refinedReturnPost_append_tail, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.exportCallerSuffixTransport_at") (autoDeps := false)
+An internal export preserves any property of the final store when the caller suffix is restored beneath its results. In particular, a successful supported export with the correct parameter count and an empty caller suffix satisfies the corresponding return postcondition for every suffix.
 :::
 
 :::proof "named-entry-suffix" (uses := "named-entry-stack")
@@ -252,6 +254,47 @@ The existing current-step laws suffice for the named result when the selected de
 Specialize the rooted theorem to the empty suffix to discharge the body premise. Transport the resulting postcondition along the named call.
 :::
 
+
+# What one invocation can pay for
+%%%
+tag := "named-paid"
+%%%
+
+A useful test for the named bridge is a call that allocates. The source
+observation alone forgets the allocation frontier. We can keep the
+machine state from the body derivation and use it twice, once to fix the
+fuel threshold and once to state what the target store represents.
+
+:::theorem "named-paid-body" (parent := "execution") (uses := "pure-paid-body, pure-cursor-syntax, lcnf-entry-condition, source-handler-inclusion, named-source-entry, return-post") (lean := "FirBlueprint.Targets.ExternalReplay.Included.steps, FirBlueprint.Targets.Rooted.PaidBody.named") (autoDeps := false)
+Suppose the named call takes one step into a priced body. A paid derivation
+of `n` body advances with a charge of `c` bytes, covered by the prepared
+entry, determines the full terminal runtime. A source interpreter that
+agrees on the successful requests returns exactly at fuel `n + 2` and
+above. For every caller suffix the Wasm export terminates with the
+related value above that suffix and advances its heap cursor by `c`.
+:::
+
+:::proof "named-paid-body" (uses := "pure-paid-export, source-handler-replay, source-run-fuel-threshold, named-entry-suffix")
+Replay each successful transition under the larger handler, preserving
+its successor state. Prepend the entry step and count the final inspection.
+The internal function consumes exactly its parameters, so restoring the
+caller suffix preserves the very store for which the cursor was proved.
+:::
+
+:::theorem "named-option-pair" (parent := "execution") (uses := "core-fragment-option-pair-preservation, named-source-entry, finite_machine_steps, return-post") (lean := "FirBlueprint.Targets.CoreFragment.CoreExecutionBudget.entryTerminal, FirBlueprint.Targets.CoreFragment.Examples.optionPairNamed") (autoDeps := false)
+For both option inputs the case split and helper call yield the pair
+in the actual terminal runtime. The number of body advances determines
+the least named fuel, and the export preserves every caller suffix.
+This example uses the Core execution budget. Its case split and internal
+call are outside the current paid body constructors.
+:::
+
+:::proof "named-option-pair" (uses := "core-fragment-universal-preservation, source-run-fuel-threshold, named-entry-suffix")
+Use the same charged source derivation for the terminal state and the
+universal Core theorem. Recover the internal function and parameter
+count from the lowering and adaptation layout. Append the suffix to
+the existing successful run without replaying the Wasm instructions.
+:::
 
 # A return outside uniform admission
 %%%
