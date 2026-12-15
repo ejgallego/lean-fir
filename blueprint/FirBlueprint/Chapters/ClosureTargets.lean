@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PapPadResult
 import FirBlueprint.Targets.PapFuelCost
 import FirBlueprint.Targets.PapFuelSource
 import FirBlueprint.Targets.PapResumeReturn
@@ -2306,4 +2307,303 @@ Substitute the two actual dispatch chains into the lowered
 entry. The full chain tests both rows of the caller and each
 earlier projection, then both target rows. The filtered chain
 tests just the target rows. Add two for the selected body.
+:::
+
+
+# When the caller comes first
+%%%
+tag := "pap-padding"
+%%%
+
+:::definition "closure-target-padmodule" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedModule") (autoDeps := false)
+Move the caller to the front of the filtered module. Insert
+renamed binary projections between it and the target. Export
+all functions in declaration order and retain the runtime tables.
+:::
+
+:::theorem "closure-target-padvalidate" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.validateSupported_of_wasmSupported") (autoDeps := false)
+Every supported source program passes executable validation.
+:::
+
+:::proof "closure-target-padvalidate"
+Apply the support test at each declaration. Code declarations
+also inherit the reuse capacity check from the program.
+:::
+
+:::theorem "closure-target-padlowerrows" (parent := "execution") (uses := "closure-target-earlier, closure-target-pair, closure-target-candidates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.renamedProject_lowered_with_candidates, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.project_lowered_with_candidates, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_entry_lowered_filtered, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_decls_lowered") (autoDeps := false)
+With no intervening declaration named project, the filtered
+caller lowers to its original two-branch row. Each projection
+lowers to a local read and return, preserving the declaration
+name. Lowering the array preserves its order.
+:::
+
+:::proof "closure-target-padlowerrows" (uses := "closure-target-earlierdepth")
+Use the exact entry equation. Compile the selected parameter
+under the two bindings and induct over the added declarations.
+:::
+
+:::theorem "closure-target-padops" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.collectRuntimeOps_entry_pad_eq_single, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.collectRuntimeOps_projectRow_cons, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.collectRuntimeOps_entry_pad_eq") (autoDeps := false)
+Return projections before or after an arbitrary caller contribute
+no operations. Moving them and adding further such projections
+preserves the collected runtime operations in order.
+:::
+
+:::proof "closure-target-padops"
+The collector may start with a different capacity. Relate its
+states by equality of the ordered array and agreement on set
+membership. A local read and return preserve both.
+:::
+
+:::theorem "closure-target-padimports" (parent := "execution") (uses := "closure-target-earlier, closure-target-pair, closure-target-candidates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.cachedDeclarationNames_resumeFilteredProgram, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.externalImports_filterMapM_of_all_code, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.externalImports_filterMapM_resumeFilteredProgram, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.lowerSupportedWithClosureTargets_resumeFilteredProgram_of_functions") (autoDeps := false)
+The extended source needs neither cached declarations nor
+external imports. Given validation, the lowered function array
+and agreement on collected operations with the filtered pair,
+the supported lowerer reuses all its runtime tables.
+:::
+
+:::proof "closure-target-padimports" (uses := "closure-target-count")
+The count operations and direct returns introduce no cache
+references. Traverse the code declarations and use the existing
+ABI check on the common operation list.
+:::
+
+:::theorem "closure-target-padlower" (parent := "execution") (uses := "closure-target-earlier, closure-target-padmodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_lower") (autoDeps := false)
+Without shadowing project, lowering the extended source against
+its scanned target names yields precisely the predicted module.
+:::
+
+:::proof "closure-target-padlower" (uses := "closure-target-earliersupport, closure-target-padvalidate, closure-target-padlowerrows, closure-target-padops, closure-target-padimports")
+Combine source validation, declaration lowering and the ordered
+collector equality. No uniqueness check is needed at this step.
+:::
+
+:::theorem "closure-target-padshape" (parent := "execution") (uses := "closure-target-padmodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPairModule_functionNames_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPairModule_shape") (autoDeps := false)
+Suppose the new names are distinct and avoid main and project.
+The extended module passes symbolic shape validation.
+:::
+
+:::proof "closure-target-padshape" (uses := "closure-target-padops, closure-target-keys, closure-target-prefixcheck, closure-target-tables")
+Check the combined name list and every export. Reuse the import
+keys, slot order and descriptor facts for the unchanged runtime
+operations.
+:::
+
+:::theorem "closure-target-padcaller" (parent := "execution") (uses := "closure-target-padmodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.validatePairRow_of_checkIndex, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.validatePairRow_of_checkIndex_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPairModule_checkIndex_callSignature?_runtime, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPairModule_checkIndex_callSignature?_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.validatePairRow_padded") (autoDeps := false)
+The filtered caller passes function validation in the new
+module as long as project is unshadowed. Only the signature
+lookups used by the caller have to be preserved.
+:::
+
+:::proof "closure-target-padcaller" (uses := "closure-target-declarations, closure-target-signatures, closure-target-flow")
+The declaration index still finds the target and the imports
+supply the same runtime signatures. Check capture, counts,
+dispatch and the final return in that context.
+:::
+
+:::theorem "closure-target-padprojects" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.validateFunction_projectRow_renamed, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.validateFunction_projectRow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.arrayForM_validateFunction_cons_padTail") (autoDeps := false)
+Each renamed projection validates in any symbolic module. A
+validated leading function can be followed by the intervening
+projections and the final target without a function check failure.
+:::
+
+:::proof "closure-target-padprojects"
+The two locals are distinct and both have the required object
+kind. Each return reads one of these locals and falls through
+nowhere. Traverse the suffix with this check.
+:::
+
+:::theorem "closure-target-padvalid" (parent := "execution") (uses := "closure-target-padmodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_valid") (autoDeps := false)
+Distinct new names avoiding main and project suffice for
+validation of the entire symbolic module.
+:::
+
+:::proof "closure-target-padvalid" (uses := "closure-target-padshape, closure-target-padcaller, closure-target-padprojects")
+Combine the shape and function checks. There are no lazy
+cache initializers to validate.
+:::
+
+
+# Relocating the internal call
+%%%
+tag := "pap-relocation"
+%%%
+
+:::definition "closure-target-padphysical" (parent := "execution") (uses := "closure-target-padmodule, closure-target-branchtape, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedBody, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedProjection, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical") (autoDeps := false)
+In the predicted physical module the caller is the first internal
+function. With n added projections, its target index is the import
+count plus n + 1. Each projection reads one of the two arguments.
+The export table uses the adapter's lookup by declaration name.
+:::
+
+:::theorem "closure-target-padindex" (parent := "execution") (uses := "closure-target-padmodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papPad_findImportTarget?_declaration, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papPad_functions_findIdx?_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papPad_findFunctionTarget?_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papPad_callIndex_project") (autoDeps := false)
+In the absence of project shadowing the call resolves at precisely
+that index. No runtime import can intercept the declaration call.
+:::
+
+:::proof "closure-target-padindex"
+Invert lookup in the runtime import array. Check the last
+function's name and rule out all earlier indices.
+:::
+
+:::theorem "closure-target-padnumeric" (parent := "execution") (uses := "closure-target-pair, closure-target-branchtape, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.instructions_pairDispatch_of_callIndices_module, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.instructions_pairDispatch_of_imports, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_numeric_of_imports") (autoDeps := false)
+For any module retaining the imports, the resolved target
+index alone determines the adapted caller body. It changes
+only the direct call inside the saturated branch.
+:::
+
+:::proof "closure-target-padnumeric" (uses := "closure-target-updates")
+Adapt the capture and count sequence using the retained slots.
+Assemble both branches with the supplied target index and
+append the local write and return.
+:::
+
+:::theorem "closure-target-padadaptrows" (parent := "execution") (uses := "closure-target-padmodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.adapt_renamed_projectRow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.adapt_padFunctions, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.globalDecls_padModule") (autoDeps := false)
+Given the adapted caller body, adaptation of the full array
+preserves the caller followed by the renamed projections and
+the final target. No globals are generated.
+:::
+
+:::proof "closure-target-padadaptrows" (uses := "closure-target-adapted")
+Apply the caller adaptation rule. Each remaining function reads
+a known parameter and needs no terminal suffix. Induct on the
+suffix and expand the empty cache.
+:::
+
+:::theorem "closure-target-padfunctions" (parent := "execution") (uses := "closure-target-padphysical, closure-target-padmodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_functions") (autoDeps := false)
+When the target name is fresh the adapter produces exactly the
+predicted function list, with the direct call at its new index.
+:::
+
+:::proof "closure-target-padfunctions" (uses := "closure-target-padindex, closure-target-padnumeric, closure-target-padadaptrows")
+Insert the relocated declaration lookup into the numeric caller
+equation and adapt the remaining functions in order.
+:::
+
+:::theorem "closure-target-padexports" (parent := "execution") (uses := "closure-target-padmodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pad_adapted_exports_cons, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pad_findExport_main, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pad_adapted_exports_eq_zipIdx, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pad_adapted_exports_eq") (autoDeps := false)
+The first public export resolves main to the import count. If
+names are fresh and distinct, the entire export list pairs names
+in order with successive function indices.
+:::
+
+:::proof "closure-target-padexports"
+The caller is first even if a later name prints the same way.
+For the full table use uniqueness of symbolic names to show that
+lookup returns each function's position before printing the name.
+:::
+
+:::theorem "closure-target-padbridge" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.adapt_ok_bridge, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resolveHosts_eq_of_imports_eq") (autoDeps := false)
+Successful adaptation implies both validation judgments and
+determines the functions and module fields constructed from
+the source. Validated symbolic modules with identical imports
+also resolve to identical host environments.
+:::
+
+:::proof "closure-target-padbridge"
+Inspect both checks and the function traversal in the adapter.
+After validation the resolver reads just the import array.
+:::
+
+:::theorem "closure-target-padaccept" (parent := "execution") (uses := "closure-target-padmodule, closure-target-padphysical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_adapt_iff") (autoDeps := false)
+For fresh distinct names, adaptation succeeds exactly when the
+predicted physical module validates. Every successful result has
+that physical module.
+:::
+
+:::proof "closure-target-padaccept" (uses := "closure-target-padvalid, closure-target-padfunctions, closure-target-padadaptrows, closure-target-padbridge")
+Substitute the validated symbolic module and adapted functions
+into the compiler. Reduce the remaining branch on physical
+validation, including the default fields of the actual record.
+:::
+
+
+# Which parts of the store move?
+%%%
+tag := "pap-relocation-run"
+%%%
+
+:::theorem "closure-target-padids" (parent := "execution") (uses := "closure-target-trace, closure-target-physical, named-entry-tagpair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_with_ids") (autoDeps := false)
+For either sharing policy on arbitrary tagged inputs, the
+original filtered execution supplies a trace with any replacement
+list of function identifiers. The refined return still holds.
+:::
+
+:::proof "closure-target-padids" (uses := "closure-target-prepare, closure-target-identity, closure-target-extend")
+Prepare the inputs and follow the original execution. Extend
+dispatch by the empty list and use the matcher operation to
+recover the unchanged dispatch table in the final store.
+:::
+
+:::theorem "closure-target-padstart" (parent := "execution") (uses := "closure-target-padmodule, closure-target-padphysical, closure-target-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_initial") (autoDeps := false)
+The new initial store differs from the original filtered one
+only in the list of function identifiers. Its length is the
+import count plus the number of intervening projections plus two.
+:::
+
+:::proof "closure-target-padstart"
+Expand both initial stores. The cache and host tables agree,
+and all unused Wasm tables and memories have their initial values.
+:::
+
+:::theorem "closure-target-padcallee" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.run_projFn_at_idx, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.run_projFn_after_prefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.run_pad_project_callee") (autoDeps := false)
+At the relocated position a binary projection exhausts at zero
+fuel and returns the selected physical word at every positive
+fuel. It leaves the store and the caller's stack suffix intact.
+:::
+
+:::proof "closure-target-padcallee"
+Split the function list at the target. Remove the import offset
+from the index, load the selected parameter and return it.
+:::
+
+:::theorem "closure-target-padmain" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.wasmModule_run_main0_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.wasmModule_run_main0_outOfFuel, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.wasmModule_run_main0_exact") (autoDeps := false)
+For a two-input caller with two local slots in the first
+internal position, an exact body threshold lifts to invocation
+at the import count, with an arbitrary stack suffix.
+:::
+
+:::proof "closure-target-padmain"
+Split the arguments from the suffix. Entry uses the same fuel
+as the body and propagates exhaustion or the single result.
+:::
+
+:::theorem "closure-target-padreplay" (parent := "execution") (uses := "closure-target-trace, closure-target-physical, closure-target-branchtape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ProjectionTrace.replay") (autoDeps := false)
+A filtered trace replays in any module with the same imports
+and the indicated behavior at the projection call. The relocated
+caller body returns at depth four and exhausts below four.
+:::
+
+:::proof "closure-target-padreplay" (uses := "closure-target-callslots, closure-target-body")
+Transfer host calls by import slot. Replay allocation, all
+count updates, the two tests and the field read, then invoke
+the relocated projection.
+:::
+
+:::theorem "closure-target-padrun" (parent := "execution") (uses := "closure-target-padphysical, closure-target-padmodule, closure-target-physical, named-entry-tagpair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_run") (autoDeps := false)
+The original and caller-first physical layouts produce the same
+word for every input pair and stack suffix at fuel four and
+above. Their final stores agree after replacing the function
+identifiers. Both exhaust below four. This comparison concerns
+the explicit layouts before deciding physical validation.
+:::
+
+:::proof "closure-target-padrun" (uses := "closure-target-padexports, closure-target-padstart, closure-target-padids, closure-target-padcallee, closure-target-padreplay, closure-target-padmain")
+Start the extended trace from the predicted initial store.
+Replay it using the last projection, and lift the resulting
+body computation to the first exported function.
+:::
+
+:::theorem "closure-target-padresult" (parent := "execution") (uses := "closure-target-earlier, closure-target-padmodule, closure-target-padphysical, closure-target-candidates, named-entry-tagpair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_export") (autoDeps := false)
+For balanced counts and fresh distinct names the compiler lowers
+and validates the symbolic module and resolves its hosts.
+Physical validation remains the condition for adaptation. Every
+successful adaptation gives a single main export working for
+all input tags and both sharing policies. The target threshold
+is four and the source threshold is the count length plus eight.
+:::
+
+:::proof "closure-target-padresult" (uses := "closure-target-accepted, closure-target-padlower, closure-target-padvalid, closure-target-padbridge, closure-target-padaccept, closure-target-padrun, closure-target-earliersource")
+Fix the compiler indices before choosing inputs. Resolve the
+unchanged imports and identify the physical module of any
+accepted compilation. Combine the two execution laws with the
+same source observation and physical return relation.
 :::

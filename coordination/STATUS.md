@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave AH establishes the exact interpreter fuel required at a related projection site, including failed tests and the selected body. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave AH on `c75191559` integrated fourteen coding assignments and two reviews. The earlier projections preserve source execution. Both lowered entries have explicit budgets. Full module execution for arbitrary earlier projections remains open. No contract, pin or publication changes. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave AI establishes the filtered caller-first export when its predicted physical module validates. The general return and named entry obligations remain open. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave AI on `e8c2b344e` used sixteen isolated coding lanes. The weekly Gemini quota display reached zero. No new assignments. Physical validation for arbitrary intervening projections remains open. No contract, pin or publication changes. |
 
 ## Proof checkpoints
 
