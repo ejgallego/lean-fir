@@ -1,3 +1,8 @@
+import FirBlueprint.Targets.PapResumeReturn
+import FirBlueprint.Targets.PapResumeOriginal
+import FirBlueprint.Targets.PapResumeMiss
+import FirBlueprint.Targets.PapResumeRetained
+import FirBlueprint.Targets.PapResumeConcrete
 import FirBlueprint.Targets.PapPathReachable
 import FirBlueprint.Targets.PapPathExcess
 import FirBlueprint.Targets.PapPathPost
@@ -1588,4 +1593,388 @@ origin. Bound reference counts including repeated captures. Resolve
 the ordinary cases and identify the filtered tape by ordered row
 filtering. The live matcher criterion and the two finite paths give
 the comparison with the same result load and continuation.
+:::
+
+
+# Does the live closure have a branch?
+%%%
+tag := "pap-live-matcher"
+%%%
+
+:::theorem "closure-target-livekinds" (parent := "execution") (uses := "closure-target-candidates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.takeClosure_decl_and_paramKinds_of_wasmSupported") (autoDeps := false)
+Taking a closure in a supported program under the origin invariant
+identifies a retained declaration and a parameter row of the closure's
+arity. The capture count lies strictly below that arity.
+:::
+
+:::proof "closure-target-livekinds" (uses := "closure-target-ingress, closure-origin-parameters")
+Recover the declaration from its live cell. Support gives the
+parameter classification with the correct length.
+:::
+
+:::theorem "closure-target-liveguard" (parent := "execution") (uses := "closure-target-candidates, closure-origin-matcher") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.mem_candidates_rows_iff_allDecls_of_takeClosure, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_branch_mem_candidates_iff_allDecls_of_takeClosure") (autoDeps := false)
+For that live matcher, each specific branch occurs in the filtered
+table exactly when it occurs in the full one. In particular either
+both tables have a branch or neither does.
+:::
+
+:::proof "closure-target-liveguard" (uses := "closure-target-ingress, closure-target-keep")
+The successful take supplies a retained name. Apply row membership
+to the guard for this name, arity and capture count.
+:::
+
+:::theorem "closure-target-liveslice" (parent := "execution") (uses := "closure-target-candidates, closure-origin-matcher, named-source-entry, finite_machine_steps, closure-origin-host") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_branch_mem_allDecls_iff_of_takeClosure, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_branch_mem_candidates_iff_of_takeClosure, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_branch_hit_of_execSteps_takeClosure") (autoDeps := false)
+With unique names, test the actual declaration at the actual
+capture count. For a reached closure with known parameter kinds,
+existence of a hit in either expansion is equivalent to a nonempty
+argument row fitting the remaining parameters, compatibility with
+that slice and the appropriate result check. The result check
+distinguishes partial application from saturation.
+:::
+
+:::proof "closure-target-liveslice" (uses := "closure-target-ingress, closure-target-rowexact, closure-target-liveguard")
+Use origin along the execution. A successful take gives the live name
+and capture count. An emitting declaration with this name must be
+the declaration found by lookup. Apply the single-declaration
+criterion there, then transfer membership between expansions.
+:::
+
+:::theorem "closure-target-exactbranch" (parent := "execution") (uses := "closure-origin-matcher") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.saturated_row_mem_target, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.mem_selected_candidates_iff_saturated") (autoDeps := false)
+A resolved saturated call has a branch that loads the saved fields,
+evaluates the arguments, calls the declaration and stores its result.
+With unique names every branch in the selected table carrying this
+guard is exactly that instruction list.
+:::
+
+:::proof "closure-target-exactbranch" (uses := "closure-origin-admission, closure-target-guard, closure-target-rowexact")
+Refinement gives compatibility at the saturated count. Generate
+that candidate and use uniqueness of the owner and of the row at
+the chosen count.
+:::
+
+:::theorem "closure-target-firstcase" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papResume_selected_properties_of_find?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papResume_selected_exists_filtered") (autoDeps := false)
+At the related live address a resolved saturated call has a first
+successful case in its generated expansion. It returns one and has
+the resolved function, arity and capture count. Filtering by a set
+containing this function selects that same case.
+:::
+
+:::proof "closure-target-firstcase" (uses := "closure-target-rowselection, closure-origin-first")
+Split the generated chain at the first positive test. The preceding
+zeros rule out an earlier selection. The chosen name survives.
+:::
+
+:::theorem "closure-target-stuck" (parent := "execution") (uses := "closure-target-comparison") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.structuredWasm_unreachable_no_step, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.structuredWasm_unreachable_finitePath_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dispatchComparison_miss_irreducible_paths") (autoDeps := false)
+On a common miss both paths end at configurations that have no
+successor in the structured semantics. Neither has halted with
+values. Any finite path starting there has length zero.
+:::
+
+:::proof "closure-target-stuck"
+Execution of the unreachable instruction cannot fall through. None
+of the other step rules applies at that instruction. Use the miss
+clause of the comparison, including the zero-test case.
+:::
+
+
+# From a callee run to a call
+%%%
+tag := "pap-call-return"
+%%%
+
+:::theorem "closure-target-lift" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.structuredWasmStep_no_successor_of_halted, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.finitePath_structuredWasmStep_append_frames") (autoDeps := false)
+A finite structured path whose final control has not halted admits
+the same number of transitions with any fixed frames appended below
+both endpoint stacks.
+:::
+
+:::proof "closure-target-lift"
+A halted state has no successor, so every intermediate state is
+also nonterminal in this sense. Inspect each step. Only the two
+top-level halt rules require the entire frame stack to be empty.
+:::
+
+:::theorem "closure-target-halt" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.finitePath_running_to_halted_inv") (autoDeps := false)
+A path from running code to a top-level halt has a last transition.
+Immediately before it the machine has either fallen through with the
+final values or is returning those values explicitly. Both cases
+have empty frame stacks.
+:::
+
+:::proof "closure-target-halt"
+Remove the last step of the finite path and invert the two possible
+rules that produce halted control.
+:::
+
+:::theorem "closure-target-callframe" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papResume_enterCall_step, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papResume_leaveCall_localSet_saved_path, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papResume_returnCall_localSet_saved_path") (autoDeps := false)
+Entering an internal function pops the reversed arguments and saves
+the caller's remaining stack. For a single result, either form of
+return followed by a local store takes two steps. The caller receives
+the first result word and recovers its own operand stack.
+:::
+
+:::proof "closure-target-callframe"
+Split the operands at the parameter count. On return the call
+frame retains one word, regardless of the callee's remaining stack.
+The local store removes it.
+:::
+
+:::theorem "closure-target-projectionsteps" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.functionEntry_eq_toLocals, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.structuredProjection_ret_path, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.structuredProjection_fallthrough_path, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.structuredProjection_functionEntry_ret_path, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.structuredProjection_functionEntry_fallthrough_path") (autoDeps := false)
+An indexed parameter read followed by an explicit return reaches
+halt in three steps. A read followed by fallthrough takes two.
+Function entry recovers the arguments in declaration order from
+their reversed stack prefix.
+:::
+
+:::proof "closure-target-projectionsteps"
+Reduce the parameter lookup in the initialized locals, execute
+the read, then follow the applicable control rules. Explicit return
+discards any remaining instructions.
+:::
+
+:::theorem "closure-target-callstore" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.call_and_store") (autoDeps := false)
+For a known internal function with the correct arity and one result,
+suppose a standalone execution halts with a value at the head of the
+stack. The corresponding call and result store take exactly two
+more transitions and restore the caller's stack.
+:::
+
+:::proof "closure-target-callstore" (uses := "closure-target-projectionsteps, closure-target-halt, closure-target-lift, closure-target-callframe")
+Enter the call, identify the final halt and lift the preceding
+path under the call frame. Replace the halt by return to the
+caller. Entry and the result store account for the difference.
+:::
+
+:::theorem "closure-target-exitlabels" (parent := "execution") (uses := "closure-target-frames") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.structuredWasmLeaveDispatchFramesFinitePath, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.structuredWasmReloadRestoredLocalFinitePath, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.structuredWasmLeaveDispatchFramesAndReloadFinitePath") (autoDeps := false)
+Leaving a nonempty nest of matcher labels takes one transition per
+test. The enclosing let reloads the stored word and writes it back
+in two more steps without changing the locals.
+:::
+
+:::proof "closure-target-exitlabels"
+Pop the replicated empty continuations down to the saved suffix.
+A successful local read followed by writing the same word restores
+that local, and the operand stack returns to its former height.
+:::
+
+:::definition "closure-target-testcount" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.testedCount") (autoDeps := false)
+Count candidates through the first successful test, including the
+success itself. With no success count the entire list.
+:::
+
+:::theorem "closure-target-savings" (parent := "execution") (uses := "closure-target-testcount, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.testedCount_append_cons_of_prefix_zero, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.testedCount_eq_length_of_all_zero, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureCandidates_testedCount_eq_filter_add_dropped_of_refines") (autoDeps := false)
+When the live function is retained, the difference in test counts
+equals the number of discarded tests among the rows visited in the
+original chain. This applies to misses as well as hits.
+:::
+
+:::proof "closure-target-savings" (uses := "closure-target-rowselection, closure-target-hitcost")
+Split at the first success if one exists. Count the rejected rows
+in the preceding prefix. When every test fails, partition the
+entire list instead.
+:::
+
+:::theorem "closure-target-paths" (parent := "execution") (uses := "closure-target-testcount") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resume_paths") (autoDeps := false)
+Suppose a selected case falls through in one execution with no
+outer frames and its result local contains a word. Both the original
+chain and the chain retaining this case reach the caller's continuation
+with the same locals and store. Each run takes the body length in
+steps, four transitions per visited test and two for the enclosing let.
+:::
+
+:::proof "closure-target-paths" (uses := "closure-target-lift, closure-target-resumecost, closure-target-exitlabels, closure-target-savings")
+Lift the single body execution under each nest of conditionals.
+Compose the two paths through label exit and reload the result slot.
+Use the failed prefix to compute the two test counts.
+:::
+
+
+# Returning through both dispatch chains
+%%%
+tag := "pap-dispatch-return"
+%%%
+
+:::definition "closure-target-induction" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.StructuredCallee") (autoDeps := false)
+The induction hypothesis covers the selected callee after closure
+consumption. It relates the source result to the returned word at the
+caller's result kind and provides witness transport, runtime refinement
+and one structured path from function entry to halt. It can pass a
+further postcondition to the caller.
+:::
+
+:::theorem "closure-target-adaptindex" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.saturatedClosure_targetFunction_of_adapt") (autoDeps := false)
+A declaration call with no competing import and a known symbolic
+row shape resolves after adaptation to an internal function with the
+expected parameter count and one result.
+:::
+
+:::proof "closure-target-adaptindex"
+Separate the import prefix from the function array, then transport
+the successful function lookup and the two lengths through adaptation.
+:::
+
+:::theorem "closure-target-internal" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.saturatedClosure_targetFunction_of_lowerWithClosureTargetFilter, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.saturatedClosure_targetFunction_of_lowerSupported, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.saturatedClosure_targetFunction_of_lowerSupportedWithClosureTargets, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.saturatedClosure_targetFunction_of_supportedFunction") (autoDeps := false)
+For a resolved call with unique program names, successful checked
+lowering and adaptation supply the index and signature facts for
+the numeric declaration call. This holds for ordinary and explicitly
+filtered lowering. A supported function supplies the ordinary case.
+:::
+
+:::proof "closure-target-internal" (uses := "closure-target-adaptindex")
+Recover the lowerer's declaration rows and show that the code
+declaration has no competing import. Validation gives parameter
+uniqueness. Compute the parameter and result lengths on its row.
+:::
+
+:::theorem "closure-target-assemblepath" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papResumeAssembly_withFrames") (autoDeps := false)
+At the selected case, given the related application snapshot,
+allocation alignment and local bindings, the adapted argument prefix
+takes one transition per instruction. It places the captured and new
+arguments in reverse order above the caller's operands, leaving the
+direct call and result store.
+:::
+
+:::proof "closure-target-assemblepath"
+Identify the candidate body from its exact matcher. Apply the
+structured argument assembly rule to its adapted prefix, retaining
+the continuation and arbitrary surrounding frames.
+:::
+
+:::theorem "closure-target-wpread" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_body_read") (autoDeps := false)
+For a declaration returning a variable, the exact return
+postcondition fixes the physical local read and forces the final
+store to equal the initial store.
+:::
+
+:::proof "closure-target-wpread"
+Invert compilation and adaptation to expose the indexed read and
+return. The weakest precondition excludes a failed read and identifies
+the returned word. The function's terminal suffix remains arbitrary.
+:::
+
+:::theorem "closure-target-wpcallee" (parent := "execution") (uses := "closure-target-induction, closure-origin-callee") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_structured_of_wp") (autoDeps := false)
+A projection satisfying the earlier callee hypothesis also supplies
+the structured callee run, with the same postcondition.
+:::
+
+:::proof "closure-target-wpcallee" (uses := "closure-target-wpread, closure-target-projectionsteps")
+The numeric lookup identifies the function. Read its argument from
+the exact postcondition and execute the three projection steps.
+Transport the source result between the coherent contexts.
+:::
+
+:::definition "closure-target-returnpair" (parent := "execution") (uses := "closure-target-testcount, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.DispatchReturn") (autoDeps := false)
+Compare the ordinary and filtered tapes for a let in a common
+module. Both must resume any caller suffix with the same result
+write, store and locals related to the source result. Require
+agreement on the first hit and four fewer transitions per removed
+test in the visited prefix.
+:::
+
+:::theorem "closure-target-resumed" (parent := "execution") (uses := "closure-target-returnpair, closure-target-induction") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.structured_dispatch") (autoDeps := false)
+For an ordinary supported caller with a resolved saturated
+application, retain the live function. Assume the aligned runtime
+and tables, the caller's local layout, space for retaining captured
+aliases and a successful source take. One callee hypothesis gives
+the complete comparison through return and the caller's let write.
+All indices refer to the same module.
+:::
+
+:::proof "closure-target-resumed" (uses := "closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-target-firstcase, closure-origin-consumed, closure-target-assemblepath, closure-target-internal, closure-origin-bindings, closure-target-callstore, closure-origin-instructions, closure-target-rowfilter, closure-target-rowcode, closure-target-sitecode, closure-target-savings, closure-target-paths, closure-origin-resume")
+Enumerate the generated cases and locate the first hit. Its store
+contains the application snapshot after the take. Assemble the
+physical arguments and recover the actual internal function. Use
+the callee result once and lift its call and write under both
+dispatch prefixes. Transfer the result relation to the updated
+caller and count the removed tests.
+:::
+
+:::theorem "closure-target-resumedprojection" (parent := "execution") (uses := "closure-target-returnpair, closure-target-candidates, closure-origin-safe") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_dispatch_return") (autoDeps := false)
+When the resolved callee is a safe parameter projection, the
+program's cache list is exact and the heap satisfies origin, the
+computed filter suffices. Require a positive count or persistence
+for the closure and liveness of heap captures, in addition to the
+state, alignment and capacity conditions. Both callers return to the
+continuation with the projected value. The source runtime after
+the take is also the runtime after the call.
+:::
+
+:::proof "closure-target-resumedprojection" (uses := "closure-origin-ready, closure-origin-projection, closure-target-wpcallee, closure-target-resumed")
+Use ownership and liveness to justify consumption. Origin keeps
+the target name. The existing projection proof supplies the callee
+postcondition and the single structured execution.
+:::
+
+
+# How many tests can disappear?
+%%%
+tag := "pap-earlier"
+%%%
+
+:::definition "closure-target-earlier" (parent := "execution") (uses := "closure-origin-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram") (autoDeps := false)
+Put the caller first, then any list of renamed binary projections,
+then the selected projection. Keep the caller's reference-count
+schedule unchanged.
+:::
+
+:::theorem "closure-target-earliernames" (parent := "execution") (uses := "closure-target-earlier, closure-target-scan, closure-target-candidates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.targets_resumeFilteredProgram, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.candidates_resumeFilteredProgram, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.namesUnique_resumeFilteredProgram, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.findDecl?_main_resumeFilteredProgram, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.findDecl?_project_resumeFilteredProgram") (autoDeps := false)
+Only the caller contributes a partial application site. If no
+intervening declaration is named project, the scan retains just
+the final projection. Fresh distinct names for the intervening
+declarations give unique program names.
+:::
+
+:::proof "closure-target-earliernames"
+Compute the scan on the caller, fold over the intervening return
+bodies, then filter the declaration list. Evaluate both named
+lookups in the same order.
+:::
+
+:::theorem "closure-target-earliersupport" (parent := "execution") (uses := "closure-target-earlier") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.wasmSupported_resumeFilteredProgram") (autoDeps := false)
+Provided no added name shadows project, these programs satisfy
+Wasm support for every schedule. This is a static check with no
+claim that an arbitrary sequence of updates succeeds.
+:::
+
+:::proof "closure-target-earliersupport" (uses := "closure-target-earliernames, closure-origin-results")
+Check the projections directly. For the caller, reuse hygiene and
+reuse-capacity validation. Identify the captured declaration,
+propagate its shape through the updates and check the application.
+:::
+
+:::definition "closure-target-earlierrows" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairCandidateRowFixed0, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairCandidateRowFixed1, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairCandidateRowsFor, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.matchesClosureRow") (autoDeps := false)
+For a binary projection of tagged objects the zero-capture row
+creates a partial application. The one-capture row invokes the
+declaration. Test each guard against a specified function, arity
+and capture count.
+:::
+
+:::definition "closure-target-earlierprefix" (parent := "execution") (uses := "closure-target-earlierrows") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.renamedProjectDecl, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.entryFirstPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projectFilteredPrefix") (autoDeps := false)
+The expected failed prefix contains both rows of the caller and
+each intervening declaration, then the partial application row of
+project. Only that last row precedes the hit after filtering.
+:::
+
+:::theorem "closure-target-earlieremit" (parent := "execution") (uses := "closure-target-earlierrows, closure-target-earlierprefix, closure-target-rowtest") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileClosureCandidatesForTarget_renamedProject, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileClosureCandidatesForTarget_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileClosureCandidatesForTarget_entry, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.extraRenamedProjects_candidateRows, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.extraRenamedProjects_row_properties") (autoDeps := false)
+Each preceding binary declaration emits exactly two rows at this
+call. For added projections with a different name, both fail the
+test for the live closure and both are discarded.
+:::
+
+:::proof "closure-target-earlieremit" (uses := "closure-origin-results")
+Compute the parameter kinds and effective result of each
+declaration. Expand the two legal capture counts. Concatenation
+adds two rows per declaration.
+:::
+
+:::theorem "closure-target-earliercost" (parent := "execution") (uses := "closure-target-earlier, closure-target-earlierprefix") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_unfiltered_prefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_filtered_savings") (autoDeps := false)
+With n added projections whose names differ from project, the
+ordinary chain has 2n + 3 failed tests before the first hit. The
+filtered chain has one. The saving is exactly 2n + 2 tests.
+:::
+
+:::proof "closure-target-earliercost" (uses := "closure-target-earliernames, closure-target-earlieremit, closure-target-rowfilter")
+Concatenate the caller's two rows, the intervening rows and the
+final pair. Compute the first matching position before and after
+discarding rows by name.
 :::

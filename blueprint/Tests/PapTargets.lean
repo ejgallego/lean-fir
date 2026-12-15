@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PapResumeConcrete
 import FirBlueprint.Targets.PapTargetPair
 import FirBlueprint.Targets.WarmPlan
 import FirBlueprint.Targets.EmbedBase
@@ -158,34 +159,40 @@ run_cmd do
         unless sample == reference.size do
           throwError "{label} ran a different number of cases"
 
--- Put main before project so both of its tests precede the selected
--- branch. The interpreter fuel here measures nesting depth.
+-- Each preceding binary declaration contributes two tests. The
+-- interpreter fuel measures nesting depth, independently of the
+-- exact number of transitions in the structured semantics.
 run_cmd do
-  for first in [true, false] do
-    let prog : Fir.LeanIR.ImpureProgram := ⟨#[PairProgram.entry [], PairProgram.project first]⟩
-    let args := #[Value.object (.tagged 11), .object (.tagged 23)]
-    let .done obs := runProgram 8 rejectExternals prog `main args | throwError "source timed out"
-    let .ok full := lowerSupported prog | throwError "ordinary lowering failed"
-    let .ok small := lowerSupportedWithClosureTargets prog (targets prog)
-      | throwError "filtered lowering failed"
-    for (fuel, sym) in [(6, full), (4, small)] do
-      let .ok target := FirTalos.adapt sym | throwError "adapter failed"
-      let .ok hosts := resolveHosts sym | throwError "host failed"
-      let m := target.wasmModule
-      let some idx := m.findExport "main" | throwError "no main"
-      let start := initialStore sym m
-      let some (heap, stack) :=
-        NamedEntry.embedInputs? prog (PairProgram.entry []) args start.host.runtime.heap
-        | throwError "encoding failed"
-      let ready := replaceHeap start heap
-      for i in [:fuel] do
-        let .OutOfFuel := Wasm.run i m idx ready stack hosts.env
-          | throwError "expected exhaustion at {i} below {fuel}"
-      let .Success [.i32 bits] st := Wasm.run fuel m idx ready stack hosts.env
-        | throwError "missing result at {fuel}"
-      let .ok tag := readTag st.host.runtime.heap (Word32.ofUInt32 bits)
-        | throwError "unreadable result"
-      unless tag == (if first then 11 else 23) && obs.outcome == .returned (.object (.tagged tag)) do
-        throwError "wrong projection after testing earlier candidates"
+  for n in [0, 1, 2, 5, 12, 24] do
+    for first in [true, false] do
+      let extra := (List.range n).map fun i => (Name.mkSimple s!"other{i}", !first)
+      let prog := resumeFilteredProgram first [] extra
+      unless supportedProgram prog && targets prog == #[`project] &&
+          (candidates prog).size == 1 do
+        throwError "incorrect program classification with {n} extra functions"
+      let args := #[Value.object (.tagged 11), .object (.tagged 23)]
+      let .done obs := runProgram 8 rejectExternals prog `main args | throwError "source timed out"
+      let .ok full := lowerSupported prog | throwError "ordinary lowering failed"
+      let .ok small := lowerSupportedWithClosureTargets prog (targets prog)
+        | throwError "filtered lowering failed"
+      for (fuel, sym) in [(6 + 2 * n, full), (4, small)] do
+        let .ok target := FirTalos.adapt sym | throwError "adapter failed"
+        let .ok hosts := resolveHosts sym | throwError "host failed"
+        let m := target.wasmModule
+        let some idx := m.findExport "main" | throwError "no main"
+        let start := initialStore sym m
+        let some (heap, stack) :=
+          NamedEntry.embedInputs? prog (PairProgram.entry []) args start.host.runtime.heap
+          | throwError "encoding failed"
+        let ready := replaceHeap start heap
+        for i in [:fuel] do
+          let .OutOfFuel := Wasm.run i m idx ready stack hosts.env
+            | throwError "expected exhaustion at {i} below {fuel}"
+        let .Success [.i32 bits] st := Wasm.run fuel m idx ready stack hosts.env
+          | throwError "missing result at {fuel}"
+        let .ok tag := readTag st.host.runtime.heap (Word32.ofUInt32 bits)
+          | throwError "unreadable result"
+        unless tag == (if first then 11 else 23) && obs.outcome == .returned (.object (.tagged tag)) do
+          throwError "wrong projection after testing earlier candidates"
 
 end FirBlueprint.Tests.PapTargets
