@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.WarmPlan
 import FirBlueprint.Targets.InputCanonical
 import FirBlueprint.Targets.ObjectBoundaryLayout
 
@@ -100,3 +101,41 @@ run_cmd do
           let .error (.deadObject released) := heap.readLiveHeader cell
             | throwError m!"{caseName} expected a released closure"
           unless released == cell do throwError m!"{caseName} wrong released address"
+      -- The third component is the cost before the 40-byte closure.
+      for (share, a, b, cost, shared) in ([
+          (false, 0, 2147483647, 0, false),
+          (false, 2147483647, 2147483647, 0, true),
+          (false, 2147483648, 0, 40, false),
+          (true, 0, 2147483648, 40, false),
+          (true, 2147483648, 2147483648, 40, true),
+          (false, 2147483648, 2147483648, 80, false),
+          (true, 18446744073709551615, 9223372036854775808, 80, false),
+          (true, 18446744073709551615, 18446744073709551615, 40, true),
+          (false, 18446744073709551615, 18446744073709551615, 80, false)
+        ] : List (Bool × UInt64 × UInt64 × Nat × Bool)) do
+        let caseName := s!"{label} share={share} a={a} b={b}"
+        let .ok (heap, x, y) := Shape.prepareTags start.host.runtime.heap share a b
+          | throwError m!"{caseName} failed to prepare"
+        unless (x == y) == shared && heap.heapCursor == heapBase + cost &&
+            Shape.inputBytes share a b == cost do throwError m!"{caseName} cost or sharing"
+        let args : Array Value := #[.object (.tagged a), .object (.tagged b)]
+        let .done obs := runProgram 8 rejectExternals s.source `main args
+          | throwError m!"{caseName} source failed"
+        unless obs.outcome == .returned (.object (.tagged b)) do throwError m!"{caseName} source"
+        let ready := replaceHeap start heap
+        let ret := Wasm.Value.i32 (UInt32.ofNat y.value)
+        let inputs := [ret, .i32 (UInt32.ofNat x.value), .i64 83]
+        let .OutOfFuel := Wasm.run 3 m idx ready inputs compiled.hosts.env
+          | throwError m!"{caseName} expected exhaustion at three"
+        let .Success result st := Wasm.run 4 m idx ready inputs compiled.hosts.env
+          | throwError m!"{caseName} target failed at four"
+        let final := st.host.runtime.heap
+        unless result == [ret, .i64 83] && st.host.failure?.isNone &&
+            final.heapCursor == heapBase + cost + 40 do throwError m!"{caseName} bad return"
+        let .ok a' := readTag final x | throwError m!"{caseName} lost capture"
+        let .ok b' := readTag final y | throwError m!"{caseName} lost parameter"
+        unless a == a' && b == b' do throwError m!"{caseName} payload mismatch"
+        let some cell := Word32.ofNat? heap.heapCursor | throwError m!"{caseName} bad address"
+        let .error (.deadObject released) := final.readLiveHeader cell
+          | throwError m!"{caseName} closure still live"
+        unless released == cell do throwError m!"{caseName} wrong released address"

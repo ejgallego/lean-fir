@@ -1,3 +1,6 @@
+import FirBlueprint.Targets.WarmCapacity
+import FirBlueprint.Targets.WarmAlias
+import FirBlueprint.Targets.WarmExport
 import FirBlueprint.Targets.InputCanonical
 import FirBlueprint.Targets.InputEffect
 import FirBlueprint.Targets.InputAllocation
@@ -539,4 +542,155 @@ A positive named code entry finishing with fuel $`f` and $`e` new events satisfi
 
 :::proof "named-entry-effects" (uses := "named-entry-enter, named-entry-silent, named-entry-trace, named-entry-step")
 Entry and terminal inspection cost one unit each without appending an event. Count events only in the intervening body advances. A successful terminal step reports the core result, so the internal path also recovers the observation.
+:::
+
+# Encoding full-width tags
+%%%
+tag := "encoding-full-width-tags"
+%%%
+
+:::definition "named-entry-tagstore" (parent := "execution") (uses := "physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.tagBytes, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.prepareTags, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.inputBytes") (autoDeps := false)
+The embedding encodes the first tag, then either reuses its word for an equal argument or encodes the second tag independently. Its byte count excludes the closure.
+:::
+
+:::theorem "named-entry-inputcost" (parent := "execution") (uses := "named-entry-tagstore") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.input_cost") (autoDeps := false)
+Counting the closure, two immediate tags cost forty bytes. The maximum of 120 bytes occurs exactly when both tags require promotion and the embedding encodes them separately.
+:::
+
+:::proof "named-entry-inputcost"
+Each large tag occupies an aligned header and eight payload bytes. Split on equality, sharing and the two immediate bounds.
+:::
+
+:::theorem "named-entry-tagstep" (parent := "execution") (uses := "named-entry-tagstore") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.encode_total_cost") (autoDeps := false)
+With sufficient space, encoding a single tag preserves the requested reserve. The immediate case leaves the entire heap unchanged. A promotion uses the previous cursor as its address.
+:::
+
+:::proof "named-entry-tagstep" (uses := "named-entry-promotion")
+Use the immediate encoding equation or allocate a persistent natural and write both halves of the payload.
+:::
+
+:::theorem "named-entry-tagframe" (parent := "execution") (uses := "concrete-runtime-relation, physical-value-relation, refinement-witness") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.warm_promote") (autoDeps := false)
+A successful encoding extends the witness and preserves the same semantic runtime. A budget on the resulting heap gives the corresponding execution state. The word is valid at both tag-compatible kinds.
+:::
+
+:::proof "named-entry-tagframe"
+Lift the heap relation, then carry globals, trace and closure tables through the extension. The host implementation is unchanged.
+:::
+
+:::theorem "named-entry-tagcache" (parent := "execution") (uses := "concrete-runtime-relation, refinement-witness") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.warm_cache") (autoDeps := false)
+Heap replacement preserves the lazy cache and closure allocation alignment under a witness extension that introduces no new closure descriptors.
+:::
+
+:::proof "named-entry-tagcache"
+Transport the cache using the unchanged global slots and layout. Every closure descriptor in the extended witness already had a compatible allocation.
+:::
+
+:::theorem "named-entry-tagpair" (parent := "execution") (uses := "named-entry-tagstore, physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.prepare_tags") (autoDeps := false)
+Given the computed input budget and a reserve, the embedding produces both argument words and carries the reserve forward. The words coincide exactly for equal tags that are immediate or deliberately shared.
+:::
+
+:::proof "named-entry-tagpair" (uses := "named-entry-tagstep, named-entry-tagframe, named-entry-readback")
+After the first encoding, reuse its witness or extend it a second time. Equal words imply equal semantic inputs. Two independent promotions use strictly increasing addresses.
+:::
+
+:::theorem "named-entry-tagaliases" (parent := "execution") (uses := "closure-origin-receiverstates, physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.promoted_pair_four_physical_aliases") (autoDeps := false)
+Encoding one large tag twice gives four distinct ordered pairs of argument words on the same heap. Each pair determines the same unique source argument array.
+:::
+
+:::proof "named-entry-tagaliases" (uses := "named-entry-promotion, named-entry-readback")
+Both persistent cells decode to the tag. Choose either representation in each position and use uniqueness of semantic readback for the reverse direction.
+:::
+
+
+# Execution with prepared arguments
+%%%
+tag := "execution-with-prepared-arguments"
+%%%
+
+:::theorem "named-entry-warmstart" (parent := "execution") (uses := "closure-origin-receivermodule, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.warm_initial") (autoDeps := false)
+The compiled receiver starts with the expected dispatch and descriptor tables, empty initializer list, valid cache and aligned witness at every fitting reserve.
+:::
+
+:::proof "named-entry-warmstart" (uses := "closure-origin-receivershape, closure-origin-receiverlowered, unified-reuse-closure-pap-initial")
+Identify the symbolic module using determinism of lowering. Its successful adaptation supplies the initial cache relation.
+:::
+
+:::theorem "named-entry-warmentry" (parent := "execution") (uses := "closure-origin-receiverstates, lcnf-entry-condition") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.warm_entry_iff") (autoDeps := false)
+For the generated receiver, entry at forty bytes is equivalent to representation of both arguments, a related current store with that reserve, cache and closure alignment, and the three installed primitive laws. The concrete stack lists the second argument first.
+:::
+
+:::proof "named-entry-warmentry" (uses := "named-entry-equivalence, closure-origin-receiverexport, closure-origin-receiverkinds")
+Specialize the bound-entry criterion to the generated caller row. Reverse the stack and invert its two parameter relations.
+:::
+
+:::theorem "named-entry-warmcapture" (parent := "execution") (uses := "closure-origin-receiverstates, physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.warm_capture") (autoDeps := false)
+The first import constructs a live singleton closure from any represented first argument. It binds location zero in an extension of the input witness.
+:::
+
+:::proof "named-entry-warmcapture" (uses := "unified-reuse-closure-table-ids, unified-reuse-closure-pap-frame")
+Resolve both table entries, then apply partial application with one represented capture and the forty-byte reserve.
+:::
+
+:::theorem "named-entry-warmcursor" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.warm_cursor") (autoDeps := false)
+Successful capture on a heap with a valid frontier allocates at that frontier and advances it by forty bytes. The extension records the location and the one-field closure descriptor.
+:::
+
+:::proof "named-entry-warmcursor" (uses := "closure-origin-cursor")
+Read the allocation address from the returned word and recover the natural cursor using its machine-word bound.
+:::
+
+:::theorem "named-entry-warmfailure" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.partialApplyStep_project_return_heapCursor_le, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.partialApplyStep_project_trap_addressSpaceExhausted") (autoDeps := false)
+Every returning capture needs forty bytes of address space. With a decoded word and both table entries available, insufficient space produces the precise address-space exhaustion trap at the aligned end address.
+:::
+
+:::proof "named-entry-warmfailure"
+Invert a successful allocation to bound its extent. For the failure equation, evaluate the layout, table lookups and allocator guard in order.
+:::
+
+:::theorem "named-entry-warmcapacity" (parent := "execution") (uses := "closure-origin-receiverstates, physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.capture_iff_fits") (autoDeps := false)
+On a related store with the installed tables and a represented capture, the first import returns if and only if forty bytes fit. The starting relation needs no positive reserve.
+:::
+
+:::proof "named-entry-warmcapacity" (uses := "named-entry-warmcapture, named-entry-warmfailure")
+Use the necessary extent for one direction. For the converse, install the available forty bytes in the execution state and apply the capture theorem.
+:::
+
+:::theorem "named-entry-warmapply" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.warm_application") (autoDeps := false)
+A miss followed by a hit consumes the singleton closure. Projecting the saved application yields a representation of the captured tag, even when several words could represent it.
+:::
+
+:::proof "named-entry-warmapply" (uses := "closure-origin-hosttests, closure-origin-hostconsumed")
+Recover the actual field kind from the application relation and show that it refines the requested object kind. The consuming step preserves the cursor.
+:::
+
+:::theorem "named-entry-warmread" (parent := "execution") (uses := "closure-origin-receiverstates, physical-value-relation, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physicalValueRel_tagged_readTag, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.warm_post") (autoDeps := false)
+After consumption, the original second word satisfies the selected return postcondition over any stack suffix. Reading that word gives its source tag.
+:::
+
+:::proof "named-entry-warmread" (uses := "closure-origin-receiverwords")
+Use the heap relation to read the represented tag and transport the value relation to the binder’s result kind.
+:::
+
+:::theorem "named-entry-warmdistinct" (parent := "execution") (uses := "refinement-witness, physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.tagged_word_ne_mapped_location") (autoDeps := false)
+No represented tag word can coincide with a mapped source heap location under a well-formed witness.
+:::
+
+:::proof "named-entry-warmdistinct" (uses := "closure-origin-receiverwords")
+Immediate words have the wrong classification. The witness separates promoted addresses from mapped locations.
+:::
+
+:::theorem "named-entry-warmrun" (parent := "execution") (uses := "closure-origin-receiverstates, closure-origin-hostslots, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.warm_run") (autoDeps := false)
+Given any represented input words, the compiled receiver succeeds exactly from four units of fuel and returns the second word unchanged. Both input tags remain readable and distinct from the freed closure. The inputs may alias each other.
+:::
+
+:::proof "named-entry-warmrun" (uses := "closure-origin-receiveraccepted, named-entry-warmcapture, named-entry-warmcursor, named-entry-warmapply, closure-origin-hostnumeric, closure-origin-hostagreement, closure-origin-hostfuel, closure-origin-hostreleased, named-entry-warmread, named-entry-warmdistinct")
+Use the extended witness to retain both operands across capture and consumption. Only the four visited import slots matter. The projection needs a representation of the saved field, so the proof never chooses a unique address for that field.
+:::
+
+:::theorem "named-entry-prepared" (parent := "execution") (uses := "named-entry-tagstore, closure-origin-receiverstates, lcnf-entry-condition, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.prepared_export") (autoDeps := false)
+For every receiver variant and every pair of unsigned 64-bit tags, the production encoder prepares an entry with room for the closure. The source returns the second tag from eight units of fuel. The compiled export returns its exact word from four, preserves the suffix and frees the closure. The final cursor includes precisely the preparation cost and forty bytes.
+:::
+
+:::proof "named-entry-prepared" (uses := "named-entry-inputcost, named-entry-warmstart, named-entry-tagpair, named-entry-tagcache, named-entry-warmentry, closure-origin-receiverrun, named-entry-warmrun")
+Start from the checked compilation and reserve at most 120 bytes. Prepare both arguments, transport the cache and instantiate the entry criterion with the rejecting provider. Compose the source result and the concrete run at the generated export index.
 :::
