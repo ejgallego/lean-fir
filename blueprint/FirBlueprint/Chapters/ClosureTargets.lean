@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PapPadAcceptance
 import FirBlueprint.Targets.PapPadResult
 import FirBlueprint.Targets.PapFuelCost
 import FirBlueprint.Targets.PapFuelSource
@@ -2606,4 +2607,73 @@ Fix the compiler indices before choosing inputs. Resolve the
 unchanged imports and identify the physical module of any
 accepted compilation. Combine the two execution laws with the
 same source observation and physical return relation.
+:::
+
+:::definition "closure-target-padprinted" (parent := "contracts") (uses := "closure-target-padexports") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPrintedExports") (autoDeps := false)
+Record the printed Wasm export names produced by adapting a padded
+filtered module: `"main"`, the printed names of the intervening
+declarations in declaration order, and `"project"`.
+:::
+
+:::theorem "closure-target-padinterface" (parent := "execution") (uses := "closure-target-padprinted, closure-target-padphysical, closure-target-padexports") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_funcSig?_internal, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_funcSig?_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_funcSig?_counts, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_proj_sigs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_export_names, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_exports_funcSig?_isSome, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_checkInterface_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_checkInterface_iff") (autoDeps := false)
+Every internal function in `paddedPhysical` has signature
+`[i32, i32] -> [i32]`, and every imported runtime slot matches its
+scheduled signature. Under distinct symbolic names disjoint from
+`` `main `` and `` `project ``, every export index resolves and
+physical interface validation succeeds if and only if
+`paddedPrintedExports` has no duplicates, failing with
+`"duplicate export name"` otherwise.
+:::
+
+:::proof "closure-target-padinterface" (uses := "closure-target-padexports")
+Index into the caller and projection list for each internal signature
+and reuse the import signature lemmas for the runtime slots. Use the
+positional export table to confirm every `funcIdx` resolves, leaving
+the duplicate-name test on `paddedPrintedExports`.
+:::
+
+:::theorem "closure-target-padbodyvalid" (parent := "execution") (uses := "closure-target-padphysical, closure-target-padinterface") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_entry_refs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_refs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedBody_checkBranchDepth, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_branchDepth, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_entry_types, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_checkFuncStraight") (autoDeps := false)
+Instruction references, branch-depth checking, and straight-line
+operand-stack typing succeed unconditionally for every function in
+`paddedPhysical`, independent of the export names.
+:::
+
+:::proof "closure-target-padbodyvalid" (uses := "closure-target-padinterface")
+Discharge the relocated caller body from the fixed projection import
+signatures, count import signatures, and relocated target slot
+`imports.size + (extras.length + 1)`. Every intervening and final
+projection body reuses the generic binary projection validation lemmas.
+:::
+
+:::theorem "closure-target-padaccepted" (parent := "execution") (uses := "closure-target-padresult, closure-target-padprinted, closure-target-padinterface, closure-target-padbodyvalid, closure-target-padaccept") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_validate_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_validate_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_adapt_iff_printed_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_adapt_of_printed_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_adapt_rejects_duplicate_printed, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_export_accepted") (autoDeps := false)
+Under symbolic name distinctness (disjoint from `` `main `` and
+`` `project ``), physical validation of `paddedPhysical` and Talos
+adaptation of `paddedModule` succeed if and only if
+`paddedPrintedExports` is duplicate-free. When printed export
+uniqueness holds, all four compiler stages succeed and discharge the
+open validation premise of `padded_export`; when it fails, symbolic
+validation still succeeds while physical validation and `FirTalos.adapt`
+reject the module with `"duplicate export name"`.
+:::
+
+:::proof "closure-target-padaccepted" (uses := "closure-target-padresult, closure-target-padinterface, closure-target-padbodyvalid, closure-target-padaccept")
+Combine `paddedPhysical_checkInterface_eq` with the unconditional body
+validation theorems inside `validate_function_module`, then compose
+with `padded_adapt_iff` and `padded_export`.
+:::
+
+:::theorem "closure-target-padcontrols" (parent := "execution") (uses := "closure-target-padaccepted, closure-target-padlower") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.positiveExtras, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.positiveExtras_printed_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.positive_printed_export_control, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dupNameA, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dupNameB, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.duplicatePrintedExtras, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dupNameA_ne_dupNameB, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dupNameA_printed, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dupNameB_printed, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.duplicatePrintedExtras_not_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.duplicate_printed_export_rejection_control, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_adapt_not_of_name_nodup_only") (autoDeps := false)
+Positive and duplicate-printed-name controls separate symbolic and
+physical acceptance for every balanced schedule. Two distinct helper
+names printing as `"helper0"` and `"helper1"` pass full adaptation,
+whereas two distinct macro-scoped names printing identically as
+`"a.b._hyg.0"` pass lowering and symbolic validation yet are rejected
+by Talos validation and `FirTalos.adapt` with `"duplicate export name"`.
+Thus symbolic `Name` distinctness alone does not imply adaptation.
+:::
+
+:::proof "closure-target-padcontrols" (uses := "closure-target-padaccepted, closure-target-padlower")
+Evaluate the printed names in the kernel and instantiate
+`padded_adapt_of_printed_nodup` on `positiveExtras` and
+`padded_adapt_rejects_duplicate_printed` on `duplicatePrintedExtras`.
 :::
