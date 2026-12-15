@@ -20,31 +20,49 @@ variable (q : Invocation)
 /-- The actual call indices, retaining one witness per scheduled operation,
 including repeated calls to the same host. -/
 structure ScheduleIndices (q : Invocation) where
+  /-- Matcher index before the first capture for the projection. -/
   projMatch0 : Nat
+  /-- Index of the partial application for the projection. -/
   projPartial : Nat
+  /-- Matcher index after one capture for the projection. -/
   projMatch1 : Nat
+  /-- Index of the captured field read for the projection. -/
   projField : Nat
+  /-- Matcher index before the first capture for the entry function. -/
   mainMatch0 : Nat
+  /-- Index of the partial application for the entry function. -/
   mainPartial : Nat
+  /-- Matcher index after one capture for the entry function. -/
   mainMatch1 : Nat
+  /-- Index of the captured field read for the entry function. -/
   mainField : Nat
+  /-- Update call indices in execution order. Repetitions are retained. -/
   counts : List Nat
+  /-- The compiler resolves the zero-capture matcher for the projection at this index. -/
   hProjMatch0 : callIndex? q.symbolicModule (.runtime (.closureMatches `project 2 0)) =
     some projMatch0
+  /-- The compiler resolves the partial application for the projection at this index. -/
   hProjPartial : callIndex? q.symbolicModule (.runtime (partialOp `project)) =
     some projPartial
+  /-- The compiler resolves the one-capture matcher for the projection at this index. -/
   hProjMatch1 : callIndex? q.symbolicModule (.runtime (.closureMatches `project 2 1)) =
     some projMatch1
+  /-- The compiler resolves the field projection for the projection at this index. -/
   hProjField : callIndex? q.symbolicModule (.runtime (fieldOp `project)) =
     some projField
+  /-- The compiler resolves the zero-capture matcher for the entry function at this index. -/
   hMainMatch0 : callIndex? q.symbolicModule (.runtime (.closureMatches `main 2 0)) =
     some mainMatch0
+  /-- The compiler resolves the partial application for the entry function at this index. -/
   hMainPartial : callIndex? q.symbolicModule (.runtime (partialOp `main)) =
     some mainPartial
+  /-- The compiler resolves the one-capture matcher for the entry function at this index. -/
   hMainMatch1 : callIndex? q.symbolicModule (.runtime (.closureMatches `main 2 1)) =
     some mainMatch1
+  /-- The compiler resolves the field projection for the entry function at this index. -/
   hMainField : callIndex? q.symbolicModule (.runtime (fieldOp `main)) =
     some mainField
+  /-- Pointwise lookup evidence for the entire update sequence. -/
   paired : List.Forall₂
     (fun step id => callIndex? q.symbolicModule
       (.runtime (if step.1 then .inc step.2 true else .dec step.2 true none)) = some id)

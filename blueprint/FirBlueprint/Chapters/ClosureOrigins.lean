@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ObjectBoundaryReached
 import FirBlueprint.Targets.PairScheduleReturns
 import FirBlueprint.Targets.PairNumericCheck
 import FirBlueprint.Targets.PairCountPath
@@ -2443,4 +2444,225 @@ For either projection and any schedule that keeps the closure live within the he
 
 :::proof "closure-origin-scheduledreturn" (uses := "closure-origin-physicalvalid, closure-origin-physicalgap, closure-origin-multiplicity, closure-origin-decoded, closure-origin-decoding")
 Supply physical validation to the compiler check before choosing the inputs. The exact import count gives the index bound. Use the checked pair execution and decode the word in its final store.
+:::
+
+# Where object-family calls exceed directional admission
+%%%
+tag := "closure-object-boundary"
+%%%
+
+:::definition "closure-origin-receivers" (parent := "execution") (uses := "closure-origin-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.receiver, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.kind, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.target, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.call, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.code, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.caller, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.source, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.ctx") (autoDeps := false)
+A binary function returns its second argument. The caller captures its first input, applies the closure to its second input and returns the result. Two independent choices determine whether the receiving parameter and the result binder require tagged values. The supplied local and both declared results have general object type.
+:::
+
+:::definition "closure-origin-receiverstates" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.pair, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.start, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.atCall, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.pending, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.inside, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.finished, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.entryBody") (autoDeps := false)
+Use two immediate tags, one capture and no intervening count operations. The named entry reaches the call with a live closure at location zero, then consumes it and enters the projection.
+:::
+
+:::definition "closure-origin-receiverrows" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.targetRow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.callCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.callerRow") (autoDeps := false)
+The expected symbolic rows include the generated closure dispatcher. Each effective result follows the type of the returned local.
+:::
+
+:::theorem "closure-origin-receiverkinds" (parent := "execution") (uses := "closure-origin-receivers") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.findDecl?_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.findDecl?_main, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.target_declarationParameterKinds?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.target_addDeclarationParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.target_effectiveDeclarationResultKind?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.caller_declarationParameterKinds?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.caller_addDeclarationParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.caller_effectiveDeclarationResultKind?") (autoDeps := false)
+Lookup finds exactly the two named declarations. The parameter kinds in the caller are general, while the callee’s second parameter has the chosen receiving kind. The callee and caller return kinds follow the parameter and binder choices respectively.
+:::
+
+:::proof "closure-origin-receiverkinds"
+Compute parameter insertion and effective result inference for each pair of annotations.
+:::
+
+:::theorem "closure-origin-receiversupport" (parent := "execution") (uses := "closure-origin-receivers") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.validated, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.supported") (autoDeps := false)
+All four programs pass source support validation.
+:::
+
+:::proof "closure-origin-receiversupport" (uses := "closure-origin-receiverkinds")
+Check each declaration, including the general arguments at the compatible call, and establish closure flow and reuse safety.
+:::
+
+:::theorem "closure-origin-receiverselection" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-receiverstates, closure-origin-sites") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.papCoverage_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.papCoverage_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.filteredCandidates_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.target_mem_filteredCandidates_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.target_mem_closureCandidates_of_coverage, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.target_mem_closureCandidates_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.initialArgs_sufficient") (autoDeps := false)
+A filter covers the program exactly when it includes the projection. Selecting just the projection retains that declaration. The entry receives enough arguments.
+:::
+
+:::proof "closure-origin-receiverselection"
+Inspect the sole partial application. The remaining call and returns contain no such allocation. Evaluate the selected declaration list and the arity of main.
+:::
+
+:::theorem "closure-origin-receiverentry" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.start_step, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.entryBody_step, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.reach_call") (autoDeps := false)
+For every source implementation the named entry reaches the application in exactly two transitions.
+:::
+
+:::proof "closure-origin-receiverentry"
+Bind both parameters, then allocate the singleton closure and bind its address.
+:::
+
+:::theorem "closure-origin-receiverenter" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.stage_step, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.take_closure, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.enter_step") (autoDeps := false)
+Staging the call and taking the closure enter the projection after two more transitions.
+:::
+
+:::proof "closure-origin-receiverenter"
+Read the argument in the caller, release the unique owner and bind the capture and the supplied argument in the callee.
+:::
+
+:::theorem "closure-origin-receiveryield" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.finish_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.coreStep_finished, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.runProgram_done_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.runProgram_outOfFuel_iff") (autoDeps := false)
+From the projection, three transitions yield the supplied tag. A seven-transition path from named entry gives a fuel threshold of eight.
+:::
+
+:::proof "closure-origin-receiveryield"
+Return to the saved frame, bind the result and yield it. Inspect the terminal observation and use determinism to characterize insufficient fuel.
+:::
+
+:::theorem "closure-origin-receiverrun" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.source_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.source_result") (autoDeps := false)
+All four programs return the second tag with the consumed heap at fuel eight and above. Below eight they run out of fuel.
+:::
+
+:::proof "closure-origin-receiverrun" (uses := "closure-origin-receiverentry, closure-origin-receiverenter, closure-origin-receiveryield")
+Concatenate the entry, staged transfer and return paths and apply the exact fuel criterion.
+:::
+
+:::theorem "closure-origin-receiverlocal" (parent := "execution") (uses := "closure-origin-receiverrows") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.checkedAbiKind_call, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.resultLocal_call, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.compileLetValue_call") (autoDeps := false)
+The result local has the binder kind. Compilation at the variable call produces the specified dispatcher.
+:::
+
+:::proof "closure-origin-receiverlocal"
+Look up the closure and supplied variable in the caller context, then specialize the variable-call lowering equation.
+:::
+
+:::definition "closure-origin-receiversite" (parent := "execution") (uses := "closure-origin-receiverlocal, closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.site") (autoDeps := false)
+The W6 site stores the heap reference, supplied argument, result kind and their actual lookup, evaluation and compilation equations.
+:::
+
+:::definition "closure-origin-receiverbranch" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.branchesFor") (autoDeps := false)
+Each declaration contributes a partial and a saturated alternative. A partial application uses the requested binder kind as its result kind.
+:::
+
+:::theorem "closure-origin-receiverdispatch" (parent := "execution") (uses := "closure-origin-receiverbranch, closure-origin-receiverrows") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.callCode_eq_dispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.callCode_eq_of_taggedBinder_eq") (autoDeps := false)
+The dispatcher contains all four alternatives. It is independent of the receiving parameter choice at fixed binder kind.
+:::
+
+:::proof "closure-origin-receiverdispatch" (uses := "closure-origin-receiverkinds")
+At zero captures, check the partial application. At one capture, both receiving kinds accept a general argument under object-family compatibility.
+:::
+
+:::definition "closure-origin-receiverimports" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.operations") (autoDeps := false)
+The capture uses a general result. The partial alternative for the projection can reuse that import only with a general binder.
+:::
+
+:::theorem "closure-origin-receiverorder" (parent := "execution") (uses := "closure-origin-receiverimports, closure-origin-receiverrows") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.collected, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.operations_wellFormed, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.operations_size") (autoDeps := false)
+The collector produces eight well-formed operations for a general binder and nine for a tagged binder.
+:::
+
+:::proof "closure-origin-receiverorder" (uses := "closure-origin-receiverdispatch")
+Follow first use through the nested branches. For a tagged binder the partial operation in the first alternative has a different key from the capture.
+:::
+
+:::theorem "closure-origin-receivertarget" (parent := "execution") (uses := "closure-origin-receiverrows") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.lower_target, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.source_cache") (autoDeps := false)
+The callee lowers to the indicated row, and neither function needs a cache entry.
+:::
+
+:::proof "closure-origin-receivertarget" (uses := "closure-origin-receiverkinds")
+Use the callee parameter bindings and effective result to compile the return. Inspect both bodies for cached calls.
+:::
+
+:::theorem "closure-origin-receiverlower" (parent := "execution") (uses := "closure-origin-receiverrows") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.lower_caller") (autoDeps := false)
+The caller lowers to the indicated row with the captured closure and the result as its two locals.
+:::
+
+:::proof "closure-origin-receiverlower" (uses := "closure-origin-receiverkinds, closure-origin-receiverlocal")
+Collect the locals, resolve the initial projection and append the compiled application and return.
+:::
+
+:::definition "closure-origin-receivermodule" (parent := "execution") (uses := "closure-origin-receiverrows, closure-origin-receiverimports") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.symbolic") (autoDeps := false)
+The predicted module contains the two functions, their exports and the runtime and closure tables generated from the operation list.
+:::
+
+:::theorem "closure-origin-receiverlowered" (parent := "execution") (uses := "closure-origin-receivermodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.lowered, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.generated_context") (autoDeps := false)
+Production lowering yields this module. The context used at the call agrees with the function bindings, cache and unrestricted candidate selection.
+:::
+
+:::proof "closure-origin-receiverlowered" (uses := "closure-origin-receiversupport, closure-origin-receivertarget, closure-origin-receiverlower, closure-origin-receiverorder")
+Substitute both declaration rows into the lowering traversal and apply the operation check. Read the local kinds in binding order.
+:::
+
+:::definition "closure-origin-receiverlayout" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-branchtape, closure-origin-numericproject") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.entryTape, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physical") (autoDeps := false)
+The predicted physical code uses the same word types for all four programs. The additional import for a tagged binder shifts subsequent numeric calls.
+:::
+
+:::theorem "closure-origin-receiverheap" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.atCall_ownership, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.atCall_take, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.atCall_resolution_take, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.released_ownership, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.atCall_capture_bound, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.atCall_retainCapacity, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.atCall_finiteRuntimeSafe") (autoDeps := false)
+The closure has one owner before the call. Its capture fits, the current step is finite and taking the closure leaves no live cells.
+:::
+
+:::proof "closure-origin-receiverheap" (uses := "closure-origin-ownership, closure-origin-retention")
+Apply the singleton heap and capture bounds to the tagged input. Inspect the cell after releasing its last owner.
+:::
+
+:::theorem "closure-origin-receiverorigin" (parent := "execution") (uses := "closure-origin-receiverstates, closure-origin-sites") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.atCall_closureOrigin, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.atCall_closureHeap, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.atCall_stateOrigin_of_contains, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.atCall_stateOrigin, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.released_closureHeap") (autoDeps := false)
+A selection containing the projection gives closure provenance at the call. After the take, the live-closure condition holds vacuously.
+:::
+
+:::proof "closure-origin-receiverorigin" (uses := "closure-origin-receiverheap")
+Identify the sole payload and its target. The remaining code contains no partial application and no live closure survives the transfer.
+:::
+
+:::theorem "closure-origin-receiverwords" (parent := "execution") (uses := "closure-origin-receivers") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physicalValueRel_tagged_immediate, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physicalValueRel_tagged_iff_word32, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physicalValueRel_tagged_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physicalValueRel_kind_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physicalValueRel_tobject_iff_tagged, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physicalValueRel_tagged_eq_immediate_of_not_promoted, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physicalValueRel_tagged_eq_immediate_of_odd, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.semanticValueAtAbi_tagged") (autoDeps := false)
+For a semantic tag the same physical word represents the value at either receiving kind. This includes promoted tags. An odd word under a well-formed witness must be the immediate encoding.
+:::
+
+:::proof "closure-origin-receiverwords"
+Invert physical refinement to recover the tag representation. Exclude a promoted address by its alignment or by the absence of a witness entry.
+:::
+
+:::theorem "closure-origin-receivertransfer" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.value_transfer") (autoDeps := false)
+The supplied tag satisfies the actual parameter and result binder requirements with no change to the physical arguments.
+:::
+
+:::proof "closure-origin-receivertransfer" (uses := "closure-origin-receiverwords")
+Use semantic typing of the two arguments to transport the row to the receiving kinds. Apply the representation equivalence to the result.
+:::
+
+:::theorem "closure-origin-receiverresolution" (parent := "execution") (uses := "closure-origin-receiverstates, closure-origin-refinement") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.bindParams_target, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.target_mem_candidates, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.resolution_iff_callRefinement") (autoDeps := false)
+With the known parameter row, resolution at this heap is equivalent to directional refinement at the split after one capture.
+:::
+
+:::proof "closure-origin-receiverresolution" (uses := "closure-origin-resolution")
+Establish the exact parameter binding and selected target. Instantiate the resolution criterion with the unique live payload.
+:::
+
+:::theorem "closure-origin-receiverrule" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.call_sourceAdmissionSafeAt_iff") (autoDeps := false)
+At this nonempty variable application the source admission rule requires a site and a resolution.
+:::
+
+:::proof "closure-origin-receiverrule"
+Eliminate all other constructors by the form of the let value. A site with a resolution suffices by the saturated rule.
+:::
+
+:::theorem "closure-origin-receivermatcher" (parent := "execution") (uses := "closure-origin-receiversite, closure-origin-matcher, closure-origin-refinement") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.target_hasCallMatcher, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.target_callRefinement_iff") (autoDeps := false)
+The saturated matcher is present in every case. Directional refinement holds exactly when both receivers are general.
+:::
+
+:::proof "closure-origin-receivermatcher" (uses := "closure-origin-receiverkinds, closure-origin-receiverdispatch")
+Locate the second candidate for the projection. A tagged parameter rejects the general argument kind. With a general parameter, a tagged result binder rejects the effective general result kind.
+:::
+
+:::theorem "closure-origin-receiveradmission" (parent := "execution") (uses := "closure-origin-receiversite, closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.callResolution_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.sourceAdmissionSafeAt_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.schemaAdmission_iff") (autoDeps := false)
+Both ordinary and schema-indexed admission hold exactly when the parameter and result binder are general.
+:::
+
+:::proof "closure-origin-receiveradmission" (uses := "closure-origin-unique, closure-origin-receiverresolution, closure-origin-receiverrule, closure-origin-receivermatcher")
+Uniqueness forces every reconstruction to use the same site. Apply the directional criterion. The schema-specific field rules do not apply to a variable call.
+:::
+
+:::theorem "closure-origin-receiverreconstruction" (parent := "execution") (uses := "closure-origin-receiverstates, closure-origin-witness") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.reconstructed") (autoDeps := false)
+The actual source transfer reconstructs the call, including its selected declaration and exact saturation.
+:::
+
+:::proof "closure-origin-receiverreconstruction" (uses := "closure-origin-reconstruction, closure-origin-receiversupport, closure-origin-receiverorigin, closure-origin-receiverlocal, closure-origin-receiverenter")
+Apply reconstruction at the live singleton with no target filter. Supply the two core inspections and the compiled result local.
+:::
+
+:::theorem "closure-origin-receiverboundary" (parent := "execution") (uses := "closure-origin-receiverstates, closure-origin-receivermodule, closure-origin-matcher, closure-origin-witness") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.reached_boundary") (autoDeps := false)
+When either receiver is tagged, the supported program lowers and the source returns. It reaches a finite saturated call with a generated matcher, but the current W6 source admission rule fails there.
+:::
+
+:::proof "closure-origin-receiverboundary" (uses := "closure-origin-receiversupport, closure-origin-receiverlowered, closure-origin-receiverentry, closure-origin-receiverheap, closure-origin-receiverreconstruction, closure-origin-receivermatcher, closure-origin-receiveradmission, closure-origin-receiverrun")
+Combine the reached call with the admission criterion. This isolates a restriction of the proof interface. The independent physical value argument explains why a successful execution can still carry the correct tag.
 :::

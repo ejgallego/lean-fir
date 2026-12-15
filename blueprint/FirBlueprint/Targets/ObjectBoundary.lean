@@ -12,7 +12,9 @@ open PairProgram
 /-- Vary the receiving parameter and result binder independently. The
 argument in the caller and the declared callee result stay general. -/
 structure Shape where
+  /-- Require a tagged value at the projection’s second parameter. -/
   taggedParam : Bool
+  /-- Require a tagged value where the caller binds the returned result. -/
   taggedBinder : Bool
 
 namespace Shape

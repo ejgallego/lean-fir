@@ -33,7 +33,7 @@ cache environment in AGENTS.md for the direct Lake command.
 make talos-setup
 make blueprint-targets
 cd blueprint
-lake build FirBlueprint.Targets.ObjectBoundary
+lake build FirBlueprint.Targets.ObjectBoundaryReached
 lake env lean Tests/ObjectBoundary.lean
 ```
 
@@ -58,11 +58,19 @@ and `targetResultRefines` require the directional test. A general object
 kind is compatible with a tagged kind but does not refine it. The fixed
 capture is a general object in all four cases.
 
+[The reached call](../blueprint/FirBlueprint/Targets/ObjectBoundaryReached.lean)
+proves support, lowering, finite safety at the call, reconstruction, the
+presence of the matcher and successful source return. Its theorem
+`reached_boundary` excludes ordinary source admission whenever either
+receiver is tagged. [The admission criterion](../blueprint/FirBlueprint/Targets/ObjectBoundaryMatcher.lean)
+shows that a constructor schema yields the same answer.
+The executable test checks compilation and Wasm return separately.
+
 ## Semantic impact
 
 This concerns the scope of the proposed `closure-call-closure` proof.
-The statement is under review. The example alone establishes neither a
-miscompilation nor satisfaction of every premise of a future public theorem.
+The statement is under review. The example identifies a limit of the current admission
+rule. The intended public theorem and its input domain remain under review.
 
 ## Classification and triage
 

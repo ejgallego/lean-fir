@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave R proves compilation and export return for arbitrary balanced projection schedules. The import width premise for execution counts distinct updates. General closure calls remain under statement review. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave R on `a98aa22e7` returned sixteen independent files and two reviews. File leases closed. No contract, pin or publication changes. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave S isolates a reached W6 admission gap for a general argument received as tagged or a tagged binder receiving a general result. Source return and symbolic lowering are proved. The four target executions are tests. The general claim remains under review. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave S on `cbadd9411` returned sixteen files and two reviews. File leases closed. See the [directional call card](../bugs/FIR-BUG-wasm-none-saturated-call-directional-boundary.md). |
 
 ## Proof checkpoints
 
