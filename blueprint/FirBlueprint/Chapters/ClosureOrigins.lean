@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PairNumericCheck
 import FirBlueprint.Targets.PairCountPath
 import FirBlueprint.Targets.PairCapturePath
 import FirBlueprint.Targets.PairGeneratedRoot
@@ -2067,4 +2068,193 @@ For both checked projections the header at the fifth Wasm step has two owners an
 
 :::proof "closure-origin-fifth" (uses := "closure-origin-accepted, closure-origin-countreturn, closure-origin-headerpath, closure-origin-decoding")
 Split the schedule just after the increment. Evaluate its balance and decode the result of the same compiled export using the return relation.
+:::
+
+# Checking the generated schedule
+%%%
+tag := "closure-schedule-check"
+%%%
+
+:::theorem "closure-origin-uniqueops" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.collected_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.importKeys_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.noDuplicate_importKeys") (autoDeps := false)
+The generated runtime operations and their import keys have no duplicates.
+:::
+
+:::proof "closure-origin-uniqueops"
+The collector extends its array only for a key absent from the accumulated set. Mapping the resulting operations to runtime keys preserves distinctness.
+:::
+
+:::theorem "closure-origin-uniquenames" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.import_names_unique") (autoDeps := false)
+Distinct import positions give distinct names.
+:::
+
+:::proof "closure-origin-uniquenames" (uses := "closure-origin-members")
+Classify the stems of the collected operations and recover the import index from each generated name.
+:::
+
+:::theorem "closure-origin-tables" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.symbolicModule_closureDispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.symbolicModule_closureDescriptors") (autoDeps := false)
+The dispatch table contains the projection followed by the entry point. Its sole capture descriptor describes one object.
+:::
+
+:::proof "closure-origin-tables" (uses := "closure-origin-collector")
+Count updates contribute neither a closure target nor a descriptor. Evaluate the remaining collector on the fixed operations.
+:::
+
+:::theorem "closure-origin-opchecks" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.validateOperations_ok, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.validateImportPrefix_ok, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.imports_filterMap_declaration?_eq_empty") (autoDeps := false)
+The runtime operations and their import prefix pass validation. No import stands for a declared function.
+:::
+
+:::proof "closure-origin-opchecks" (uses := "closure-origin-members, closure-origin-lowered")
+Use the collected ABI bounds and exclude operations that need a separate closure declaration. The indexed import map supplies each expected signature.
+:::
+
+:::theorem "closure-origin-tablelookup" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.mem_collectClosureDispatch_of_closureTarget?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.mem_collectClosureDescriptors_of_closureDescriptor?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.hashSetOfArray_collectClosureDispatch_contains, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.hashSetOfArray_collectClosureDescriptors_contains") (autoDeps := false)
+Every closure target or capture descriptor extracted from a runtime operation is found in the corresponding collected table and its lookup set.
+:::
+
+:::proof "closure-origin-tablelookup"
+Follow the insertion through the fold. A duplicate leaves the earlier occurrence in place. Transfer membership to the set built from the array.
+:::
+
+:::theorem "closure-origin-hostlookup" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkIndex_callSignature?_runtime, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkIndex_callSignature?_runtime_of_mem, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkIndex_callSignature?_step, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkIndex_callSignature?_inc, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkIndex_callSignature?_dec, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkIndex_callSignature?_fixed, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkIndex_callSignature?_partialOp, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkIndex_callSignature?_fieldOp, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkIndex_callSignature?_closureMatches") (autoDeps := false)
+The symbolic checker finds the correct signature for every scheduled update and every operation used by either dispatch arm.
+:::
+
+:::proof "closure-origin-hostlookup" (uses := "closure-origin-members")
+Locate each operation in the collected runtime table and evaluate the runtime case of the signature lookup.
+:::
+
+:::theorem "closure-origin-declchecks" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkIndex_callSignature_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkIndex_callSignature_main, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.lazyCacheInitializers_valid, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.projectRow_valid, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.functionNames_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.functionNames_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.functionNames_firstDuplicate") (autoDeps := false)
+The two declaration names are distinct and both signatures are available. The projection body and the empty lazy initializer list pass validation.
+:::
+
+:::proof "closure-origin-declchecks"
+Evaluate the fixed declarations independently of the import array, splitting on the selected parameter.
+:::
+
+:::theorem "closure-origin-hostorder" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resolved_schedule") (autoDeps := false)
+Given symbolic validation, host resolution succeeds and preserves the exact order of the import keys.
+:::
+
+:::proof "closure-origin-hostorder" (uses := "closure-origin-members")
+Classify each imported operation, establish that a resolver exists for it and carry the keys through the resolution loop.
+:::
+
+:::theorem "closure-origin-countflow" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkInstructions_countCode_stack, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkInstructions_countCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkInstructions_countCode_append_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkInstructions_countCode_append") (autoDeps := false)
+With the closure local and update signatures in scope, the count prefix preserves any incoming stack and contributes no branch exits.
+:::
+
+:::proof "closure-origin-countflow"
+Each load supplies exactly the object consumed by the following call. Induct over the schedule and compose with the remaining code.
+:::
+
+:::theorem "closure-origin-dispatchflow" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkInstructions_dispatch") (autoDeps := false)
+Given the local kinds and call signatures, the dispatcher checks from the empty stack to a single object.
+:::
+
+:::proof "closure-origin-dispatchflow"
+Check the partial and saturated arms for both declarations. Each returning arm writes the result local. The unmatched branch is unreachable.
+:::
+
+:::definition "closure-origin-checkcontext" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCheckContext") (autoDeps := false)
+The entry checker uses the generated index together with the two arguments, closure and result locals.
+:::
+
+:::theorem "closure-origin-entryflow" (parent := "execution") (uses := "closure-origin-checkcontext, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCheckContext_callSignature, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCheckContext_results, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCheckContext_labels, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCheckContext_localKind_u, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCheckContext_localKind_p, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCheckContext_localKind_c, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCheckContext_localKind_r, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.entryRow_collectLabels, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkInstructions_capture, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checkInstructions_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.validateEntryRow") (autoDeps := false)
+The entry body validates given the capture signature and the stack effects of its count and dispatch segments.
+:::
+
+:::proof "closure-origin-entryflow"
+Compute the local kinds and labels. Compose the capture store, the two intermediate stack effects and the final return.
+:::
+
+:::theorem "closure-origin-hostindices" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.runtimeOp_callIndex, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.instruction_call_runtime_of_callIndex, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.runtimeOp_call_adapt") (autoDeps := false)
+Every collected runtime operation has an in-bounds numeric index naming an import with its key and signature. A symbolic call adapts to a call at this index.
+:::
+
+:::proof "closure-origin-hostindices"
+Look up the runtime key in the generated imports and use the exact row at the resulting index.
+:::
+
+:::theorem "closure-origin-updateindices" (parent := "execution") (uses := "closure-origin-family, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCode_adapt_of_callIndices, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.schedule_countCode_adapt_symbolicModule, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCode_adapt_iff_callIndices") (autoDeps := false)
+Adapting the count segment succeeds exactly when each update has a call index. For the generated module the numeric sequence exists in schedule order.
+:::
+
+:::proof "closure-origin-updateindices" (uses := "closure-origin-members, closure-origin-hostindices, closure-origin-countindices")
+Pair each step with its import, preserving repeated occurrences. Conversely invert adaptation at each position to recover the required lookup.
+:::
+
+:::definition "closure-origin-branchtape" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.dispatchBranchTape, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.dispatchTape") (autoDeps := false)
+The numeric dispatcher nests the two candidate tests. A successful saturated call uses the declaration index following the imports, offset by one for the entry point.
+:::
+
+:::theorem "closure-origin-branchindices" (parent := "execution") (uses := "closure-origin-family, closure-origin-branchtape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.instructions_dispatch_of_callIndices, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.instructions_dispatch_symbolicModule, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.exists_instructions_dispatch_symbolicModule") (autoDeps := false)
+For the eight runtime lookups and the two declaration indices, adaptation yields exactly the numeric dispatcher.
+:::
+
+:::proof "closure-origin-branchindices" (uses := "closure-origin-hostindices, closure-origin-members, closure-origin-pairindices")
+Adapt the local accesses and calls in each branch. The generated runtime table supplies all eight lookups.
+:::
+
+:::definition "closure-origin-physical" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physicalModule") (autoDeps := false)
+For a supplied entry body the physical module has the generated imports, the projection and entry functions, and their two exports.
+:::
+
+:::theorem "closure-origin-adaptentry" (parent := "execution") (uses := "closure-origin-physical, closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.adapt_entryRow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.adapt_symbolicModule") (autoDeps := false)
+Given symbolic validation, successful entry translation and physical validation, the adapter produces this module.
+:::
+
+:::proof "closure-origin-adaptentry"
+Evaluate adaptation of the fixed projection, parameters and exports. Substitute the translated entry body and apply the physical check.
+:::
+
+:::theorem "closure-origin-multiplicity" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.runtimeOperations_size_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.imports_size_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.lowered_schedule_exact, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.runtimeOperations_size_le_unit, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.runtimeOperations_size_eq_ten_of_unit_both") (autoDeps := false)
+There are eight fixed imports and one more for each distinct direction and amount in the schedule. Unit updates need at most ten imports, exactly ten when both directions occur.
+:::
+
+:::proof "closure-origin-multiplicity" (uses := "closure-origin-uniqueops, closure-origin-members, closure-origin-lowered")
+The step operation map is injective and its image is disjoint from the eight dispatch operations. Compare the duplicate-free lists by membership and take lengths.
+:::
+
+:::theorem "closure-origin-schedulestructure" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.schedule_shape") (autoDeps := false)
+The symbolic module passes the complete shape check for every schedule in the family.
+:::
+
+:::proof "closure-origin-schedulestructure" (uses := "closure-origin-declchecks, closure-origin-uniqueops, closure-origin-uniquenames, closure-origin-tables, closure-origin-opchecks, closure-origin-tablelookup")
+Combine the name, key, prefix and declaration checks. For each collected operation look up any required target and descriptor in the generated tables.
+:::
+
+:::theorem "closure-origin-schedulevalid" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.entry_schedule_valid, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.schedule_valid") (autoDeps := false)
+The entry function and the entire symbolic module validate for either projection and every balanced schedule.
+:::
+
+:::proof "closure-origin-schedulevalid" (uses := "closure-origin-entryflow, closure-origin-countflow, closure-origin-dispatchflow, closure-origin-hostlookup, closure-origin-declchecks, closure-origin-schedulestructure")
+Instantiate the stack checks with the actual signature index. Combine both validated functions with the module shape and initializer checks.
+:::
+
+:::definition "closure-origin-indices" (parent := "execution") (uses := "closure-origin-family, closure-origin-branchtape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.ScheduleIndices, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.ScheduleIndices.body") (autoDeps := false)
+A numeric entry records the eight dispatch indices and a list of update indices paired pointwise with the schedule. Its code concatenates capture, updates, dispatch and return.
+:::
+
+:::theorem "closure-origin-numeric" (parent := "execution") (uses := "closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.numeric_schedule") (autoDeps := false)
+Every generated entry translates to the body of such an index assignment.
+:::
+
+:::proof "closure-origin-numeric" (uses := "closure-origin-branchindices, closure-origin-updateindices, closure-origin-hostindices, closure-origin-countlayout")
+Reuse the partial application index in the capture prefix. Append the adapted count and dispatch segments, then the store, load and return.
+:::
+
+:::theorem "closure-origin-physicalgap" (parent := "execution") (uses := "closure-origin-physical, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.schedule_accepted") (autoDeps := false)
+Physical validation of the indexed bodies suffices for checked compilation of the source, with the predicted symbolic module, import order and physical code.
+:::
+
+:::proof "closure-origin-physicalgap" (uses := "closure-origin-lowered, closure-origin-schedulevalid, closure-origin-hostorder, closure-origin-numeric, closure-origin-adaptentry")
+Choose the translated indices, apply the physical hypothesis to their body and compose adaptation with symbolic lowering and host resolution.
+:::
+
+:::theorem "closure-origin-distinctpath" (parent := "execution") (uses := "closure-origin-trial, closure-origin-checkpoint, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.distinct_count_path") (autoDeps := false)
+For checked compilation and encodable inputs, the capture checkpoint and export result follow when the distinct imports fit the index space. No bound on the number of repetitions is needed.
+:::
+
+:::proof "closure-origin-distinctpath" (uses := "closure-origin-multiplicity, closure-origin-root, closure-origin-capturepath, closure-origin-countreturn")
+Use the exact import count at the generated entry. Continue from capture through every update and both returns to obtain the refined result.
 :::
