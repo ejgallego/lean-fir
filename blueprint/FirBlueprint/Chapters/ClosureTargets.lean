@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PapLiftEquivalence
 import FirBlueprint.Targets.PapRunReturns
 import FirBlueprint.Targets.PapPhysicalInitial
 import FirBlueprint.Targets.PapPhysicalRun
@@ -759,13 +760,25 @@ The explicit return needs no extra terminal instruction. Adapt both
 functions and exports, then use the symbolic and physical checks.
 :::
 
+:::theorem "closure-target-entrylaw" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.wasmModule_run_main_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.wasmModule_run_main_outOfFuel") (autoDeps := false)
+In a module with two integer parameters and two integer locals at
+local function index one, the caller passes the body its full fuel
+budget. A single returned word lands above the original suffix.
+Exhaustion passes through unchanged.
+:::
+
+:::proof "closure-target-entrylaw"
+Subtract the import count from the external function index and
+unfold the internal call rule.
+:::
+
 :::theorem "closure-target-entry" (parent := "execution") (uses := "closure-target-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_findExport_main, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_run_main_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_run_main_outOfFuel") (autoDeps := false)
 The main export is the second defined slot. A return or fuel
 exhaustion in its body gives the corresponding invocation result,
 with the caller’s stack suffix preserved on return.
 :::
 
-:::proof "closure-target-entry"
+:::proof "closure-target-entry" (uses := "closure-target-entrylaw")
 Resolve the entry past the imports, unpack the two parameters,
 initialize both local slots and apply the body equation.
 :::
@@ -823,13 +836,24 @@ Use the numeric lookup to identify the import and resolved function.
 The interpreter takes one argument and appends the declared results.
 :::
 
+:::theorem "closure-target-calleelaw" (parent := "execution") (uses := "closure-origin-numericproject") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.module_project_callee_run, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.module_project_callee_run_zero") (autoDeps := false)
+A projection at local function index zero selects its parameter
+with one unit of fuel, independently of the import count. It
+exhausts with zero fuel.
+:::
+
+:::proof "closure-target-calleelaw"
+Read the function after the final import and evaluate its local
+read and return for each selector.
+:::
+
 :::theorem "closure-target-callee" (parent := "execution") (uses := "closure-target-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_callee_run, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_callee_run_zero") (autoDeps := false)
 The internal projection returns the chosen argument with one or
 more fuel units. With zero fuel it stops. Neither choice changes
 the store on success.
 :::
 
-:::proof "closure-target-callee"
+:::proof "closure-target-callee" (uses := "closure-target-calleelaw")
 The index after the imports selects the first defined function.
 Evaluate the selected parameter load and return.
 :::
@@ -863,6 +887,18 @@ Follow the two chosen conditional arms and the call into the
 projection. At low fuel stop at the first unavailable nested step.
 :::
 
+:::theorem "closure-target-body" (parent := "execution") (uses := "closure-target-runs, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_body") (autoDeps := false)
+When the indicated calls succeed and the callee selects the
+argument at positive fuel, the scheduled body exhausts below four
+units and returns at four or above. The fallback can be arbitrary.
+:::
+
+:::proof "closure-target-body" (uses := "closure-target-capture, closure-target-saturated")
+Thread the store through the capture and sequential count calls.
+The zero-capture miss and one-capture hit choose the saturated
+arm without entering the fallback.
+:::
+
 :::theorem "closure-target-cutoff" (parent := "execution") (uses := "closure-target-physical, closure-target-tape, closure-target-runs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_run") (autoDeps := false)
 Assume successful capture, count calls, matcher outcomes and field
 read at the indicated slots for every host fuel. The filtered export
@@ -871,7 +907,7 @@ field or the second parameter according to the selector and preserves
 the caller’s stack suffix.
 :::
 
-:::proof "closure-target-cutoff" (uses := "closure-target-entry, closure-target-callee, closure-target-capture, closure-target-saturated")
+:::proof "closure-target-cutoff" (uses := "closure-target-entry, closure-target-callee, closure-target-body")
 Move the capture and update prefix past the execution equation.
 The count calls are sequential at a common depth. The saturated
 branch and the internal projection determine the cutoff.
@@ -1058,7 +1094,13 @@ Identify the address by location zero. Apply the consumed-header
 cases and read the payload only in the live case.
 :::
 
-:::theorem "closure-target-identity" (parent := "execution") (uses := "closure-target-pair, closure-target-physical, closure-target-tape, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_run_ready") (autoDeps := false)
+:::definition "closure-target-trace" (parent := "execution") (uses := "closure-target-runs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ProjectionTrace") (autoDeps := false)
+A projection trace records the intermediate stores, the exact
+captured word, the update calls, and both matcher results. The
+field read returns the captured word from the final store.
+:::
+
+:::theorem "closure-target-identity" (parent := "execution") (uses := "closure-target-pair, closure-target-physical, closure-target-tape, closure-origin-indices, closure-target-trace") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_run_ready") (autoDeps := false)
 Given represented inputs, resolved hosts, the projection tables
 and forty bytes of reserve, the filtered export returns the exact
 selected word at fuel four and above. Smaller budgets exhaust.
@@ -1085,4 +1127,175 @@ identifies its code with the code used for the chosen inputs. Prepare
 the two words, run the export and inspect the consumed header and
 both surviving tag representations. The interpreter uses natural
 indices. Binary encoding is outside this claim.
+:::
+
+
+# What changes under relocation?
+%%%
+tag := "ordinary-relocation"
+%%%
+
+:::theorem "closure-target-ordinary" (parent := "execution") (uses := "closure-origin-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.physicalModule_findExport_main, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.physicalModule_run_main_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.physicalModule_run_main_outOfFuel, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.physicalModule_callee_run, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.physicalModule_callee_run_zero") (autoDeps := false)
+The ordinary caller and its projection sit immediately after the
+imports, with the projection first. Their entry and return rules
+are the same as for the shorter module.
+:::
+
+:::proof "closure-target-ordinary" (uses := "closure-target-entrylaw, closure-target-calleelaw")
+Instantiate the two internal function rules at the ordinary import
+count and inspect the main export.
+:::
+
+:::theorem "closure-target-suffix" (parent := "execution") (uses := "closure-target-pair, closure-origin-family, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.symbolicModule_imports_size_eq_pairModule_add_four, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.scheduleIndices_main_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.symbolicModule_suffix_import_slot_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.main_indices_disjoint_visited") (autoDeps := false)
+Four ordinary import slots lie beyond the filtered table. They
+are exactly the two matchers, partial application and field read
+for the unused entry branch. None occurs among the visited indices.
+:::
+
+:::proof "closure-target-suffix" (uses := "closure-target-domain, closure-target-trailing")
+Read the final four operations in order. Use uniqueness of the
+operation indices and the characterization of the filtered domain.
+:::
+
+:::theorem "closure-target-agreement" (parent := "execution") (uses := "closure-target-physical, closure-origin-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_imports_isPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_imports_getElem?_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredHosts_env_funcs_getElem?_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredHosts_env_funcs_isPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_run_import_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.run_import_slot_env_congr") (autoDeps := false)
+The filtered import list and its resolved host functions are
+prefixes of the ordinary lists. Calling a retained import on the
+same store and stack yields identical results in both modules.
+:::
+
+:::proof "closure-target-agreement" (uses := "closure-target-resolved")
+Identify the declaration and host function at each retained
+index. An imported call depends on that single host slot, even
+when it fails.
+:::
+
+:::theorem "closure-target-compiled" (parent := "execution") (uses := "closure-origin-family, closure-origin-physical, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pap_scheduleIndices_unique, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pap_schedule_checked_compilation, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pap_schedule_compilation_equations") (autoDeps := false)
+Any witness to the scheduled indices gives the exact ordinary code
+produced by checked compilation. Host resolution succeeds for the
+same symbolic module.
+:::
+
+:::proof "closure-target-compiled" (uses := "closure-origin-physicalgap, closure-origin-physicalvalid")
+The call lookups determine all fixed slots and every entry of the
+update list. Use uniqueness to identify the accepted code.
+:::
+
+:::theorem "closure-target-initial" (parent := "execution") (uses := "closure-target-physical, closure-origin-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ordinary_initialStore_eq_filtered_updated, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ordinary_initialStore_functionIds_ne_filtered") (autoDeps := false)
+Filtering changes two parts of the initial store. The ordinary
+dispatch table also names the entry function, and the ordinary
+function id list has four additional elements. All other fields
+agree.
+:::
+
+:::proof "closure-target-initial" (uses := "closure-target-suffix, closure-target-tables, closure-origin-tables")
+Compute both initial stores. The function id list ranges over
+imports and internal functions, so the two lengths differ.
+:::
+
+
+# Transporting the execution trace
+%%%
+tag := "projection-trace-transport"
+%%%
+
+:::theorem "closure-target-allocateid" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.allocateClosure_eq_of_closureTargetId_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.partialApplyStep_redispatch_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureTargetId_append_of_ok") (autoDeps := false)
+Appending dispatch entries preserves previously resolved target
+ids. Partial application therefore allocates the same bytes,
+including the target id, when the dispatch table grows. The
+function id list can change independently.
+:::
+
+:::proof "closure-target-allocateid"
+Follow name resolution through the original prefix. The allocator
+only consults dispatch to obtain the target id.
+:::
+
+:::theorem "closure-target-metadata" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureDispatchLookup_ext_of_prefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.readClosureMetadata_of_dispatchLookup_ext, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.readClosureMetadata_of_dispatchPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projectClosureCapture_of_dispatchLookup_ext") (autoDeps := false)
+If all previously defined lookups agree, each successful closure
+metadata read still succeeds with the same result. This also
+preserves a successful projection from a live closure.
+:::
+
+:::proof "closure-target-metadata"
+Use the target id in the stored header to recover the same name.
+Descriptors and capture bytes remain unchanged.
+:::
+
+:::theorem "closure-target-matchlift" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureMatches_redispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.takeClosureApplication_redispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureMatchesStep_return_inv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureMatchesStep_redispatch") (autoDeps := false)
+Preserving the metadata reads suffices to replay a successful
+matcher, including the consuming branch that saves an application.
+:::
+
+:::proof "closure-target-matchlift"
+Invert the match. The hit reads the same captures and performs
+the same release or decrement. A miss never consumes the object.
+:::
+
+:::theorem "closure-target-fieldlift" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureProjStep_return_eq_clearFailure_and_transfer, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureProjStep_trap_transfer_of_closureApplication_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureProjStep_return_redispatch") (autoDeps := false)
+Stores with the same saved application give the same projection
+result or the same failure for equal arguments, independent of the
+heap, dispatch table and function ids.
+:::
+
+:::proof "closure-target-fieldlift"
+Evaluate the projection from the snapshot. It clears an earlier
+failure, then returns the selected lane or records the new fault.
+:::
+
+:::theorem "closure-target-countlift" (parent := "execution") (uses := "closure-target-physical, closure-target-runs, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.incrementStep_return_closureDispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.decrementStep_return_closureDispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.countRuns_filteredPhysical_lift_redispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_count_step") (autoDeps := false)
+A count step commutes with changing dispatch and function ids.
+A filtered update sequence transfers to any caller implementing
+the indicated single steps on the changed stores.
+:::
+
+:::proof "closure-target-countlift" (uses := "closure-target-retainedslots, closure-target-countframe")
+Recover each concrete update from the successful import call.
+The checked updates use the heap and descriptors. Apply the
+single-step premise in order, preserving repeated calls.
+:::
+
+:::definition "closure-target-relocate" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.relocateStore") (autoDeps := false)
+Relocation replaces the dispatch table and function ids. It
+keeps the whole runtime, saved application, globals, failure
+state and external implementation.
+:::
+
+:::theorem "closure-target-extend" (parent := "execution") (uses := "closure-target-trace, closure-target-relocate, closure-target-physical, closure-target-tape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ProjectionTrace.extend") (autoDeps := false)
+A filtered trace whose projection name resolves remains a trace
+after appending any dispatch entries and replacing the list of
+function ids. The final store changes by the same relocation.
+:::
+
+:::proof "closure-target-extend" (uses := "closure-target-allocateid, closure-target-metadata, closure-target-matchlift, closure-target-fieldlift, closure-target-countlift")
+Follow the allocation, then lift the count sequence. The count
+steps retain dispatch, so the lookup extension still applies to
+both matches. Read the captured word from the saved application.
+:::
+
+:::theorem "closure-target-replay" (parent := "execution") (uses := "closure-target-trace, closure-target-physical, closure-target-tape, closure-origin-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ProjectionTrace.ordinary") (autoDeps := false)
+A filtered trace determines execution of the ordinary caller
+from the same store. Only the retained prefix of the ordinary
+host environment matters.
+:::
+
+:::proof "closure-target-replay" (uses := "closure-target-agreement, closure-target-suffix, closure-target-domain, closure-target-callslots, closure-target-ordinary, closure-target-body")
+Transfer every visited call and the sequence of count updates.
+Apply the common body calculation with the ordinary callee index
+and the longer fallback.
+:::
+
+:::theorem "closure-target-equivalence" (parent := "execution") (uses := "closure-target-pair, closure-target-relocate, closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_equivalence") (autoDeps := false)
+Both compiler paths return the exact same word at fuel four and
+above and exhaust below four. For all tag pairs and both sharing
+choices the final stores agree after relocation, including all
+linear memory and the saved application. Even the shorter host
+environment suffices to run the ordinary caller.
+:::
+
+:::proof "closure-target-equivalence" (uses := "closure-target-accepted, closure-target-compiled, closure-target-agreement, closure-target-initial, closure-target-prepare, closure-target-identity, closure-target-extend, closure-target-replay, closure-target-ordinary, closure-target-suffix")
+Choose the modules before the inputs. Prepare the same two words
+in both initial stores, lift the filtered trace to the ordinary
+tables and replay it. The return relation observes unchanged
+runtime data. No bound on the number of imports is needed for
+the interpreter.
 :::

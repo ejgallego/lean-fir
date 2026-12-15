@@ -79,12 +79,15 @@ run_cmd do
         | throwError "redundant filter rejected"
       unless small == same do
         throwError "redundant names changed the result"
+      let .ok retained := resolveHosts small | throwError "filtered resolution failed"
+      let mut reference : Array (MemoryState × UInt32 × Word32) := #[]
       for (label, sym) in [("ordinary", full), ("filtered", small), ("pruned", pruned)] do
         let .ok target := FirTalos.adapt sym | throwError "{label} adaptation failed"
         let .ok hosts := resolveHosts sym | throwError "{label} resolution failed"
         let m := target.wasmModule
         let some idx := m.findExport "main" | throwError "{label} missing main"
         let start := initialStore sym m
+        let mut sample := 0
         for (a, b) in inputs do
           let cfg := s!"{label} {first} {repr steps} {a} {b}"
           let args := #[Value.object (.tagged a), .object (.tagged b)]
@@ -130,5 +133,29 @@ run_cmd do
                 obs.outcome == .returned (.object (.tagged result)) && st.host.failure?.isNone &&
                 header.live == (owners > 1) && header.refCount.toNat == owners - 1 do
               throwError "{cfg} result or header mismatch"
+            -- A correct returned tag alone would miss differences in the
+            -- released header, saved capture or allocation history.
+            unless st.functionIds == List.range (sym.imports.size + 2) &&
+                st.host.closureDispatch == sym.closureDispatch do
+              throwError "{cfg} wrong function ids or dispatch table"
+            if label == "ordinary" then
+              -- Exercise the ordinary caller with just the retained host prefix.
+              let .Success [.i32 sameBits, .i64 83] trimmed :=
+                  Wasm.run 4 m idx ready startArgs retained.env
+                | throwError "{cfg} consulted the omitted hosts"
+              let other := trimmed.host.runtime.heap
+              unless bits == sameBits && after.heapCursor == other.heapCursor &&
+                  after.memory == other.memory do
+                throwError "{cfg} changed behaviour with the shorter host prefix"
+              reference := reference.push (after, bits, captured)
+            else
+              let some (baseline, word, field) := reference[sample]?
+                | throwError "{cfg} no corresponding ordinary execution"
+              unless after.heapCursor == baseline.heapCursor && after.memory == baseline.memory &&
+                  bits == word && captured == field do
+                throwError "{cfg} disagrees with ordinary execution"
+            sample := sample + 1
+        unless sample == reference.size do
+          throwError "{label} ran a different number of cases"
 
 end FirBlueprint.Tests.PapTargets
