@@ -163,36 +163,48 @@ run_cmd do
 -- interpreter fuel measures nesting depth, independently of the
 -- exact number of transitions in the structured semantics.
 run_cmd do
+  let cases : List (List (Bool × Nat) × UInt64 × UInt64) :=
+    [([], 11, 23), ([(true, 2), (false, 2)], 2147483648, 0),
+     ([(true, 2), (false, 1)], 0, 18446744073709551615)]
   for n in [0, 1, 2, 5, 12, 24] do
     for first in [true, false] do
       let extra := (List.range n).map fun i => (Name.mkSimple s!"other{i}", !first)
-      let prog := resumeFilteredProgram first [] extra
-      unless supportedProgram prog && targets prog == #[`project] &&
-          (candidates prog).size == 1 do
-        throwError "incorrect program classification with {n} extra functions"
-      let args := #[Value.object (.tagged 11), .object (.tagged 23)]
-      let .done obs := runProgram 8 rejectExternals prog `main args | throwError "source timed out"
-      let .ok full := lowerSupported prog | throwError "ordinary lowering failed"
-      let .ok small := lowerSupportedWithClosureTargets prog (targets prog)
-        | throwError "filtered lowering failed"
-      for (fuel, sym) in [(6 + 2 * n, full), (4, small)] do
-        let .ok target := FirTalos.adapt sym | throwError "adapter failed"
-        let .ok hosts := resolveHosts sym | throwError "host failed"
-        let m := target.wasmModule
-        let some idx := m.findExport "main" | throwError "no main"
-        let start := initialStore sym m
-        let some (heap, stack) :=
-          NamedEntry.embedInputs? prog (PairProgram.entry []) args start.host.runtime.heap
-          | throwError "encoding failed"
-        let ready := replaceHeap start heap
-        for i in [:fuel] do
-          let .OutOfFuel := Wasm.run i m idx ready stack hosts.env
-            | throwError "expected exhaustion at {i} below {fuel}"
-        let .Success [.i32 bits] st := Wasm.run fuel m idx ready stack hosts.env
-          | throwError "missing result at {fuel}"
-        let .ok tag := readTag st.host.runtime.heap (Word32.ofUInt32 bits)
-          | throwError "unreadable result"
-        unless tag == (if first then 11 else 23) && obs.outcome == .returned (.object (.tagged tag)) do
-          throwError "wrong projection after testing earlier candidates"
+      for (steps, a, b) in cases do
+        let prog := resumeFilteredProgram first steps extra
+        unless supportedProgram prog && targets prog == #[`project] &&
+            (candidates prog).size == 1 do
+          throwError "incorrect program classification with {n} extra functions"
+        let args := #[Value.object (.tagged a), .object (.tagged b)]
+        let .outOfFuel _ := runProgram (steps.length + 7) rejectExternals prog `main args
+          | throwError "source returned too early"
+        let .done obs := runProgram (steps.length + 8) rejectExternals prog `main args
+          | throwError "source timed out"
+        let .ok full := lowerSupported prog | throwError "ordinary lowering failed"
+        let .ok small := lowerSupportedWithClosureTargets prog (targets prog)
+          | throwError "filtered lowering failed"
+        for (fuel, sym) in [(6 + 2 * n, full), (4, small)] do
+          let cfg := s!"n={n} first={first} steps={steps} threshold={fuel}"
+          let .ok target := FirTalos.adapt sym | throwError "{cfg} adapter failed"
+          let .ok hosts := resolveHosts sym | throwError "{cfg} host failed"
+          let m := target.wasmModule
+          let some idx := m.findExport "main" | throwError "{cfg} no main"
+          let start := initialStore sym m
+          let some (heap, stack) :=
+            NamedEntry.embedInputs? prog (PairProgram.entry steps) args start.host.runtime.heap
+            | throwError "{cfg} encoding failed"
+          let [rhs, lhs] := stack | throwError "{cfg} wrong parameter count"
+          let ready := replaceHeap start heap
+          let operands := stack ++ [.i64 83]
+          for i in [:fuel] do
+            let .OutOfFuel := Wasm.run i m idx ready operands hosts.env
+              | throwError "{cfg} expected exhaustion at {i}"
+          for i in [fuel, fuel + 1] do
+            let .Success [.i32 bits, .i64 83] st := Wasm.run i m idx ready operands hosts.env
+              | throwError "{cfg} missing result or stack suffix at {i}"
+            let .ok tag := readTag st.host.runtime.heap (Word32.ofUInt32 bits)
+              | throwError "{cfg} unreadable result"
+            unless Wasm.Value.i32 bits == (if first then lhs else rhs) &&
+                tag == (if first then a else b) && obs.outcome == .returned (.object (.tagged tag)) do
+              throwError "{cfg} wrong projection after testing earlier candidates"
 
 end FirBlueprint.Tests.PapTargets

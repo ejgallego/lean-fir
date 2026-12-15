@@ -1,3 +1,5 @@
+import FirBlueprint.Targets.PapFuelCost
+import FirBlueprint.Targets.PapFuelSource
 import FirBlueprint.Targets.PapResumeReturn
 import FirBlueprint.Targets.PapResumeOriginal
 import FirBlueprint.Targets.PapResumeMiss
@@ -1977,4 +1979,331 @@ filtered chain has one. The saving is exactly 2n + 2 tests.
 Concatenate the caller's two rows, the intervening rows and the
 final pair. Compute the first matching position before and after
 discarding rows by name.
+:::
+
+
+# How much interpreter fuel does dispatch require?
+%%%
+tag := "pap-fuel"
+%%%
+
+:::definition "closure-target-threshold" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ExecThreshold") (autoDeps := false)
+An exact threshold specifies the interpreter outcome at every
+fuel. At and above the threshold it is the stated outcome.
+Below it the interpreter reports fuel exhaustion.
+:::
+
+:::theorem "closure-target-matchrun" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureCandidate_run_matcher, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureCandidate_nextStore_eq_of_matched_zero") (autoDeps := false)
+A resolved matcher calls its host import at any fuel, including
+zero, and leaves the rest of the operand stack intact. A failed
+match preserves the store when its failure field was clear.
+:::
+
+:::proof "closure-target-matchrun"
+Look up the host contract at the import index. The signature
+consumes one word and produces one word. A zero match clears
+only the failure field.
+:::
+
+:::theorem "closure-target-continueexec" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_append") (autoDeps := false)
+A prefix and its continuation run with the same fuel. Only
+fallthrough passes the new store and locals to the continuation.
+:::
+
+:::proof "closure-target-continueexec"
+Induct on the prefix and inspect the first instruction's result.
+:::
+
+:::theorem "closure-target-nomatchfuel" (parent := "execution") (uses := "closure-target-threshold") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_all_miss") (autoDeps := false)
+If the closure local holds the mapped address, the hosts meet
+their contracts and the failure field is clear, a chain of n misses
+traps at exactly n + 1 fuel. No following code executes.
+:::
+
+:::proof "closure-target-nomatchfuel" (uses := "closure-target-matchrun, closure-target-continueexec")
+The final unreachable instruction requires one unit. Each failed
+test preserves the store and enters the next conditional one
+level deeper. Both exhaustion and the trap propagate out.
+:::
+
+:::theorem "closure-target-matchfuel" (parent := "execution") (uses := "closure-target-threshold, closure-target-testcount") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_first_match") (autoDeps := false)
+Under the same lookup and host conditions, suppose the first
+match returns one. If its body falls through with unchanged
+operand stack at threshold b, the chain does so at b plus the
+number of tests through that match.
+:::
+
+:::proof "closure-target-matchfuel" (uses := "closure-target-matchrun, closure-target-savings")
+Evaluate the successful conditional and restore its operand stack.
+Induct back through the failed prefix. Each enclosing conditional
+adds one to the threshold, irrespective of the skipped suffix.
+:::
+
+
+# The budget inside the selected branch
+%%%
+tag := "pap-fuel-operands"
+%%%
+
+:::definition "closure-target-operand" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.TargetArgInstruction") (autoDeps := false)
+Relate an erased argument to a zero constant and a variable to
+the local read selected by the caller's bindings.
+:::
+
+:::theorem "closure-target-ordreads" (parent := "execution") (uses := "closure-target-operand") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.constructorArgs_target_forall₂, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.constructorArgs_target_mem_shape, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.constructorArgs_target_length, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.constructorArgs_target_per_position") (autoDeps := false)
+An adapted argument row has exactly one such instruction per
+source argument, in order. The symbolic code, ABI kinds and
+physical code all have the same length as the argument list.
+:::
+
+:::proof "closure-target-ordreads"
+Induct on compilation of the row. Invert adaptation of each
+singleton, then read the resulting relation at each position.
+:::
+
+:::theorem "closure-target-capreads" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureCaptureRows_adapted_mem_capture_instruction") (autoDeps := false)
+In a supported function every adapted capture row uses only
+zero constants, local reads and calls to imports.
+:::
+
+:::proof "closure-target-capreads"
+Split adaptation at field boundaries. Erased fields produce zero.
+For an actual projection the runtime operation resolves inside
+the import table.
+:::
+
+:::theorem "closure-target-allreads" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_arg_reads") (autoDeps := false)
+Alignment and the live application snapshot confine the whole
+argument prefix to these three kinds of instruction.
+:::
+
+:::proof "closure-target-allreads" (uses := "closure-target-capreads, closure-target-ordreads")
+Split the generated code into captures and ordinary arguments.
+The snapshot supplies the capture kinds and the site supplies
+the compiled ordinary arguments.
+:::
+
+:::theorem "closure-target-readfuel" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_succ_fallthrough_of_argReads, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_closureArgumentAssembly_withValues_append, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_closureArgumentAssembly_append") (autoDeps := false)
+A successful read sequence of these three kinds falls through
+identically at every positive fuel. An assembled argument row
+therefore pushes its words in reverse order above any stack
+and passes control to any continuation.
+:::
+
+:::proof "closure-target-readfuel" (uses := "closure-target-continueexec")
+Imported calls inspect no recursive function body. Compare
+each instruction at two positive budgets and use the finite
+execution supplied by argument assembly.
+:::
+
+:::theorem "closure-target-writefuel" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.locals_set?_eq_self_of_get, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.locals_values_of_set?") (autoDeps := false)
+A checked local write preserves the operand stack. Writing
+back the word just read leaves the entire local state unchanged.
+:::
+
+:::proof "closure-target-writefuel"
+Distinguish parameters from the remaining locals and use the
+index of the successful read in the corresponding list.
+:::
+
+:::theorem "closure-target-callfuel" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_call_localSet_of_run_success, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_call_localSet_of_run_outOfFuel") (autoDeps := false)
+At fuel f + 1 a call followed by a local store uses the callee's
+result at fuel f. It propagates exhaustion or stores the returned
+word above an unchanged caller stack when the write succeeds.
+:::
+
+:::proof "closure-target-callfuel" (uses := "closure-target-writefuel")
+Unfold the call. Move the checked write across the temporary
+operand stack and pop the returned word.
+:::
+
+:::theorem "closure-target-reloadfuel" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_reload_local_append, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_chain_reload_local_append") (autoDeps := false)
+At positive fuel the compiler's result reload and the enclosing
+let write cancel when the result local is readable, including
+after a prefix that falls through.
+:::
+
+:::proof "closure-target-reloadfuel" (uses := "closure-target-continueexec, closure-target-writefuel")
+Read the local, write back the same word and compose the two
+instructions with the prefix and continuation.
+:::
+
+:::theorem "closure-target-projectfuel" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_run_succ, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_run_zero") (autoDeps := false)
+An internal projection satisfying the declaration body contract
+returns its physical word at every positive fuel and exhausts at
+zero. Any caller stack suffix is preserved.
+:::
+
+:::proof "closure-target-projectfuel" (uses := "closure-target-wpread")
+Use the local read identified by the body proof. Split off the
+function arguments and execute the read followed by return.
+The return skips the terminal suffix.
+:::
+
+:::theorem "closure-target-branchfuel" (parent := "execution") (uses := "closure-target-threshold, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_body_threshold") (autoDeps := false)
+A selected projection body with assembled operands of the
+specified shape and a valid destination falls through at exactly
+two units of fuel.
+:::
+
+:::proof "closure-target-branchfuel" (uses := "closure-target-readfuel, closure-target-projectfuel, closure-target-callfuel")
+The argument prefix needs only positive fuel. One unit reaches
+the internal call with zero remaining, and two units suffice to
+return and write the result. At zero even the first instruction
+cannot run.
+:::
+
+:::theorem "closure-target-resumefuel" (parent := "execution") (uses := "closure-target-threshold") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_threshold_resume") (autoDeps := false)
+A chain with a positive fallthrough threshold and a readable
+result local resumes arbitrary code at the original fuel once
+that threshold is reached. Below it the continuation is skipped
+and execution exhausts.
+:::
+
+:::proof "closure-target-resumefuel" (uses := "closure-target-continueexec, closure-target-reloadfuel")
+Split at the chain boundary. On fallthrough cancel the reload
+and write. Otherwise propagate exhaustion.
+:::
+
+
+# Reading the budget from the compiler
+%%%
+tag := "pap-fuel-rank"
+%%%
+
+:::theorem "closure-target-rowrank" (parent := "execution") (uses := "closure-target-testcount, closure-target-earlierrows, closure-target-rowtest, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureCandidates_testedCount_eq_min_findIdx_matchesClosureRow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureCandidates_filter_map_source, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureCandidates_filter_testedCount_eq_min_findIdx_matchesClosureRow") (autoDeps := false)
+For a related live closure, count tests by locating the first
+matching source row and adding one, capped by the list length.
+The same formula applies after filtering the source rows by name.
+:::
+
+:::proof "closure-target-rowrank" (uses := "closure-target-rowmatch")
+The operation at each candidate matches precisely when its
+symbolic matcher names the live function, arity and capture count.
+Induct over the list and commute projection with filtering.
+:::
+
+:::definition "closure-target-rowbudget" (parent := "execution") (uses := "closure-target-earlierrows") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projectionDepth") (autoDeps := false)
+For a successful projection add two to the capped first-match
+count. This budget can be computed on symbolic rows alone.
+An all-miss trap has a separate threshold.
+:::
+
+:::definition "closure-target-fuelpair" (parent := "execution") (uses := "closure-target-rowbudget, closure-target-testcount, closure-target-rowtest, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.DispatchFuel") (autoDeps := false)
+Compare two compiled call sites inside one adapted module.
+Each resumes the same continuation from the same related state
+when given its own budget. The difference counts removed tests
+before the first match. The budgets cover dispatch and the
+enclosing write, excluding the continuation's own requirements.
+:::
+
+:::theorem "closure-target-fuelprojection" (parent := "execution") (uses := "closure-target-fuelpair, closure-target-candidates, closure-origin-safe") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_dispatch_fuel") (autoDeps := false)
+For a resolved saturated projection the ordinary call and the
+call restricted to scanned names satisfy this comparison. Assume
+a supported caller, related and aligned state, closure origin,
+correct cache and local layout, a safe take, sufficient count
+capacity and a safe projection.
+:::
+
+:::proof "closure-target-fuelprojection" (uses := "closure-origin-ready, closure-origin-projection, closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-target-firstcase, closure-origin-consumed, closure-target-allreads, closure-target-branchfuel, closure-target-writefuel, closure-target-matchfuel, closure-origin-instructions, closure-target-rowfilter, closure-target-rowcode, closure-target-sitecode, closure-target-savings, closure-target-rowrank, closure-origin-resume, closure-target-resumefuel")
+Origin retains the live name. Identify the same first success
+in both chains and use the application snapshot to assemble its
+operands. The projection proof supplies the source result and
+the internal function body. Lift its two-unit threshold through
+each prefix and read the counts off the generated rows.
+:::
+
+
+# Earlier declarations and exact costs
+%%%
+tag := "pap-fuel-earlier"
+%%%
+
+:::theorem "closure-target-extendsteps" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.execSteps_program_transfer") (autoDeps := false)
+Changing the program while preserving every successful
+declaration lookup preserves any finite sequence of nonterminal
+machine steps. Only the program field changes.
+:::
+
+:::proof "closure-target-extendsteps"
+Inspect the operations that consult declarations, including
+closure invocation. Transfer the resulting step or external
+request and induct along the execution.
+:::
+
+:::theorem "closure-target-earliersource" (parent := "execution") (uses := "closure-target-earlier, closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_runProgram_done_obs_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_runProgram_outOfFuel_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_runProgram_outOfFuel_of_lt, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_runProgram_exact_fuel") (autoDeps := false)
+Adding projections that do not shadow project leaves the
+source answer and fuel threshold unchanged. For n balanced
+count operations and arbitrary tagged inputs, execution returns
+the selected input at n + 8 fuel and exhausts below it.
+:::
+
+:::proof "closure-target-earliersource" (uses := "closure-target-earliernames, closure-target-extendsteps, closure-target-sourcefuel")
+Transfer the original trace using lookup agreement. The final
+return is unchanged. Transport each shorter prefix to identify
+the machine state at exhaustion.
+:::
+
+:::theorem "closure-target-earlierdispatch" (parent := "execution") (uses := "closure-target-earlier, closure-target-earlierprefix, closure-target-candidates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileClosureDispatch_resumeFilteredProgram_unfiltered, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileClosureDispatch_resumeFilteredProgram_projectFilter, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileClosureDispatch_resumeFilteredProgram_filtered") (autoDeps := false)
+Ordinary dispatch compiles to the full earlier prefix followed
+by the hit and a result reload. Scanning selects the singleton
+name filter and leaves one failed row before the hit.
+:::
+
+:::proof "closure-target-earlierdispatch" (uses := "closure-target-earliercost, closure-target-earliernames")
+Expand dispatch into its generated rows. Substitute the exact
+row decomposition for each candidate array.
+:::
+
+:::theorem "closure-target-earlierlet" (parent := "execution") (uses := "closure-target-earlier, closure-target-earlierprefix, closure-origin-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileLetValue_applyPair_eq_compileClosureDispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileLetValue_applyPair_resumeFilteredProgram_unfiltered, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileLetValue_applyPair_resumeFilteredProgram_filtered") (autoDeps := false)
+These are also the exact compiled let values at the pair
+application when the closure local is bound and the supplied
+argument has the tagged object kind.
+:::
+
+:::proof "closure-target-earlierlet" (uses := "closure-target-earlierdispatch")
+Compile the closure lookup and singleton argument, then apply
+the two dispatch equations.
+:::
+
+:::definition "closure-target-earlierctx" (parent := "execution") (uses := "closure-target-earlier, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeEntryContext, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeEntryRow") (autoDeps := false)
+The entry context records two parameters, the closure and the
+result local. Its expected function allocates the closure, performs
+the count updates, dispatches and returns the saved result.
+:::
+
+:::theorem "closure-target-earlierbindings" (parent := "execution") (uses := "closure-target-earlierctx") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.addDeclarationParams_entry_resumeFilteredProgram, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.refineNamedCallLocalKinds_body_resumeFilteredProgram, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeEntryContext_localKinds_c_p") (autoDeps := false)
+The parameter pass and named-call refinement yield exactly the
+specified local kinds in the extended program when project is
+unshadowed.
+:::
+
+:::proof "closure-target-earlierbindings" (uses := "closure-target-earliernames")
+Check the entry parameters and traverse the count prefix.
+The application through a variable needs no named-call update.
+:::
+
+:::theorem "closure-target-earlierentry" (parent := "execution") (uses := "closure-target-earlierctx") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileCode_entry_resumeFilteredProgram, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileCodeCore_entry_resumeFilteredProgram, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.lowerDeclWithClosureCandidates_entry_resumeFilteredProgram, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.lowerDecl_entry_resumeFilteredProgram") (autoDeps := false)
+Entry compilation and declaration lowering produce the specified
+row for arbitrary cache names and candidate arrays, including
+ordinary lowering.
+:::
+
+:::proof "closure-target-earlierentry" (uses := "closure-target-earlierbindings, closure-target-earlierlet, closure-origin-tape")
+Compile allocation, the count prefix, the application and return.
+Insert the computed bindings into the declaration compiler.
+:::
+
+:::theorem "closure-target-earlierdepth" (parent := "execution") (uses := "closure-target-earlier, closure-target-earlierprefix, closure-target-rowbudget, closure-origin-expected, closure-target-candidates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resume_lowered_depths") (autoDeps := false)
+With n earlier projections and no shadowing of project, the
+two lowered entries differ only in their candidate chain.
+The budgets for the live one-capture projection are 2n + 6
+and 4. This computes a local cost before module validation.
+:::
+
+:::proof "closure-target-earlierdepth" (uses := "closure-target-earlierentry, closure-target-earlierdispatch, closure-target-earliercost")
+Substitute the two actual dispatch chains into the lowered
+entry. The full chain tests both rows of the caller and each
+earlier projection, then both target rows. The filtered chain
+tests just the target rows. Add two for the selected body.
 :::

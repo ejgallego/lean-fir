@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave AG carries a saturated return through both matcher stacks in a common module and instantiates the result with a projection proof. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave AG on `82a2f0f0c` integrated fourteen coding assignments and two reviews. Both the proof and executable use the caller before the intervening projections. No contract, pin or publication changes. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave AH establishes the exact interpreter fuel required at a related projection site, including failed tests and the selected body. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave AH on `c75191559` integrated fourteen coding assignments and two reviews. The earlier projections preserve source execution. Both lowered entries have explicit budgets. Full module execution for arbitrary earlier projections remains open. No contract, pin or publication changes. |
 
 ## Proof checkpoints
 
