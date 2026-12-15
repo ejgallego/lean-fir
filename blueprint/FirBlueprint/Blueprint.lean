@@ -13,6 +13,7 @@ import FirBlueprint.Chapters.FragmentAtlas
 import FirBlueprint.Chapters.Consolidations
 import FirBlueprint.Chapters.ClosureOrigins
 import FirBlueprint.Chapters.NamedEntry
+import FirBlueprint.Chapters.ClosureTargets
 import FirBlueprint.Chapters.SemanticResearch
 import FirBlueprint.Chapters.W6
 import FirBlueprint.Chapters.Experiment
@@ -59,6 +60,8 @@ cited source results and proposed statements have distinct roles.
 {include 0 FirBlueprint.Chapters.ClosureOrigins}
 
 {include 0 FirBlueprint.Chapters.NamedEntry}
+
+{include 0 FirBlueprint.Chapters.ClosureTargets}
 
 {include 0 FirBlueprint.Chapters.SemanticResearch}
 

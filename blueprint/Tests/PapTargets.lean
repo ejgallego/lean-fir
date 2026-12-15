@@ -1,0 +1,92 @@
+import FirBlueprint.Targets.PapTargetPair
+import FirBlueprint.Targets.EmbedBase
+import FirBlueprint.Targets.UnifiedFragmentAcceptance
+import Fir.Wasm.Emit.ClosureDispatch
+
+/-! Compare the total selector with the emitter, then run the ordinary
+lowerer, the filtered lowerer and the emitter's post-lowering pruning pass.
+The last two paths have different contracts for stable metadata. -/
+
+open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
+open Fir.LeanIR.InterpreterExamples FirTalos.Concrete
+open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
+open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
+
+namespace FirBlueprint.Tests.PapTargets
+
+private def nested : Fir.LeanIR.ImpureProgram :=
+  let ty := PairProgram.ty
+  let site (name : Name) (k : LCNF.Code .impure) :=
+    LCNF.Code.let (letDecl c ty (.pap name #[.fvar u])) k
+  let body := LCNF.Code.jp (.mk j `j #[param p ty] ty (site `second (.return c))) <|
+    .cases (.mk ``Bool ty u #[
+      .ctorAlt falseInfo (site `first (.return c)),
+      .default (site `second (.return c))])
+  let projection (name : Name) := { PairProgram.project true with name }
+  ⟨#[projection `first, projection `second, decl `root #[param u ty] ty (.code body)]⟩
+
+run_cmd do
+  for (prog, expected) in [(nested, #[`second, `first]), (closureCallProgram, #[`first]),
+      (caseProgram, #[]), (joinProgram, #[])] do
+    unless targets prog == expected &&
+        Emit.ClosureDispatch.partialApplicationTargets prog == expected do
+      throwError "unexpected PAP target order"
+  unless (candidates nested).map (·.name) == #[`first, `second] do
+    throwError "candidate declarations were reordered"
+
+run_cmd do
+  let many := (List.replicate 8 [(true, 1), (false, 1)]).flatten
+  let schedules : List (List (Bool × Nat) × Nat) :=
+    [([], 1), ([(true, 0), (false, 0)], 1), ([(true, 2)], 3),
+     ([(true, 2), (false, 1)], 2), (many, 1), (many ++ [(true, 2)], 3)]
+  let inputs : List (UInt64 × UInt64) :=
+    [(0, 2147483647), (0, 2147483648), (2147483648, 0),
+     (2147483648, 2147483648), (18446744073709551615, 9223372036854775808)]
+  for (steps, owners) in schedules do
+    for first in [true, false] do
+      let prog := PairProgram.program first steps
+      let names := targets prog
+      unless names == #[`project] && Emit.ClosureDispatch.partialApplicationTargets prog == names do
+        throwError "wrong scheduled selection"
+      let .ok full := lowerSupported prog | throwError "ordinary lowering failed"
+      let .ok small := lowerSupportedWithClosureTargets prog names
+        | throwError "filtered lowering failed"
+      let .ok (pruned, stats) := Emit.ClosureDispatch.pruneClosedProgram prog full
+        | throwError "pruning failed"
+      unless stats.sourceTargets == names && stats.retainedCandidates == 2 &&
+          stats.removedCandidates == 2 && small.functions == pruned.functions &&
+          small.functions == #[PairProgram.projectRow first, pairRow steps] &&
+          small.runtimeOperations == pruned.runtimeOperations && small.imports == pruned.imports &&
+          small.imports.size == 4 + steps.eraseDups.length &&
+          full.imports.size == small.imports.size + 4 &&
+          full.closureDispatch == #[`project, `main] && pruned.closureDispatch == full.closureDispatch &&
+          small.closureDispatch == names && small.closureDescriptors == #[#[.tobject]] &&
+          pruned.closureDescriptors == small.closureDescriptors do
+        throwError "unexpected pruning or stable table change"
+      for (label, sym) in [("ordinary", full), ("filtered", small), ("pruned", pruned)] do
+        let .ok target := FirTalos.adapt sym | throwError "{label} adaptation failed"
+        let .ok hosts := resolveHosts sym | throwError "{label} resolution failed"
+        let m := target.wasmModule
+        let some idx := m.findExport "main" | throwError "{label} missing main"
+        let start := initialStore sym m
+        for (a, b) in inputs do
+          let cfg := s!"{label} {first} {repr steps} {a} {b}"
+          let args := #[Value.object (.tagged a), .object (.tagged b)]
+          let .done obs := runProgram (steps.length + 8) rejectExternals prog `main args
+            | throwError "{cfg} source exhausted fuel"
+          let some (heap, stack) :=
+              NamedEntry.embedInputs? prog (PairProgram.entry steps) args start.host.runtime.heap
+            | throwError "{cfg} input encoding failed"
+          let .Success [.i32 bits, .i64 83] st := Wasm.run (64 + steps.length * 2) m idx
+              (replaceHeap start heap) (stack ++ [.i64 83]) hosts.env
+            | throwError "{cfg} failed return or suffix"
+          let after := st.host.runtime.heap
+          let .ok result := readTag after (Word32.ofUInt32 bits) | throwError "{cfg} missing result"
+          let some addr := Word32.ofNat? heap.heapCursor | throwError "{cfg} bad address"
+          let .ok header := Header.read after.memory addr | throwError "{cfg} missing header"
+          unless result == (if first then a else b) &&
+              obs.outcome == .returned (.object (.tagged result)) && st.host.failure?.isNone &&
+              header.live == (owners > 1) && header.refCount.toNat == owners - 1 do
+            throwError "{cfg} result or header mismatch"
+
+end FirBlueprint.Tests.PapTargets
