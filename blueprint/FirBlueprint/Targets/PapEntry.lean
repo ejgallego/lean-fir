@@ -8,10 +8,10 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
 
 private theorem noInitialHeapArgs
-    {dispatch : ClosureDispatchTable} {descriptors : ClosureDescriptorTable}
+    {w : RefinementWitness} {heap : MemoryState} (empty : LiveHeapRel heap w {})
     {sf : Fir.Wasm.Function} {env : Env} {locals : Wasm.Locals}
     {args : List (LCNF.Arg .impure)} {values : List Value}
-    (envRelated : EnvLocalsRelated (initialWitness dispatch descriptors)
+    (envRelated : EnvLocalsRelated w
       (functionBindings sf) env locals)
     (evaluated : args.mapM (evalArg env) = .ok values)
     (loc : Location) :
@@ -45,8 +45,29 @@ private theorem noInitialHeapArgs
               subst v
               obtain ⟨_, _, _, _, _, _, related⟩ := envRelated found
               obtain ⟨_, _, mapped⟩ := related.heapAddress
-              contradiction
+              obtain ⟨_, hit, _⟩ := empty.concreteToSemantic _ _ mapped
+              cases hit
         · exact ih tail later
+
+/-- Concrete storage for promoted tags is compatible with an empty source
+heap. The reverse heap relation still excludes all source heap captures. -/
+theorem noHeapCaptures_of_empty
+    {w : RefinementWitness} {heap : MemoryState}
+    {sf : Fir.Wasm.Function} {env : Env} {locals : Wasm.Locals}
+    {args : Array (LCNF.Arg .impure)} {captures : Array Value}
+    (empty : LiveHeapRel heap w {})
+    (envRelated : EnvLocalsRelated w (functionBindings sf) env locals)
+    (evaluated : evalArgs env args = .ok captures) :
+    ∀ l, Value.object (.heap l) ∉ captures.toList := by
+  unfold evalArgs at evaluated
+  rw [Array.mapM_eq_mapM_toList] at evaluated
+  cases mapped : args.toList.mapM (evalArg env) with
+  | error err => simp [mapped] at evaluated
+  | ok values =>
+    rw [mapped] at evaluated
+    have eq : values.toArray = captures := Except.ok.inj evaluated
+    rw [← eq, List.toList_toArray]
+    exact noInitialHeapArgs empty envRelated mapped
 
 /-- At module entry, evaluated arguments from related locals cannot
 refer to heap cells. The initial witness has no mapped locations even
@@ -65,16 +86,6 @@ theorem papEntry_ready
     ClosureAllocationsAbiAligned program (initialWitness sm.closureDispatch sm.closureDescriptors) ∧
     ∀ l, Value.object (.heap l) ∉ captures.toList := by
   obtain ⟨state, aligned⟩ := papInitial_state sm wasm program provider reserve fits
-  refine ⟨state, aligned, ?_⟩
-  unfold evalArgs at evaluated
-  rw [Array.mapM_eq_mapM_toList] at evaluated
-  cases mapped : args.toList.mapM (evalArg env) with
-  | error err => simp [mapped] at evaluated
-  | ok values =>
-    rw [mapped] at evaluated
-    have eq : values.toArray = captures := Except.ok.inj evaluated
-    rw [← eq, List.toList_toArray]
-    exact noInitialHeapArgs envRelated mapped
-
+  exact ⟨state, aligned, noHeapCaptures_of_empty state.related.heap envRelated evaluated⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

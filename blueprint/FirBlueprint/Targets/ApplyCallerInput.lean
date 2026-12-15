@@ -20,16 +20,15 @@ theorem supportedExport_entry
     {label : String}
     {kinds : Array AbiKind}
     {actuals : Array Value}
-    {env : Env}
+    {env : Env} {w : RefinementWitness}
     {inputs : List Wasm.Value}
     (spec : ConcreteSupportedExport program context code sm sf module hosts label)
     (indexEq : spec.targetFunctionIndex = sm.imports.size + spec.sourceFunctionIndex)
     (known : declarationParameterKinds? program spec.sourceDeclaration = some kinds)
     (bound : bindParams spec.sourceDeclaration.params actuals = .ok env)
-    (argsRel : ConstructorArgumentsRelated
-      (initialWitness sm.closureDispatch sm.closureDescriptors)
+    (argsRel : ConstructorArgumentsRelated w
       kinds.toList inputs.reverse actuals.toList) :
-    EnvLocalsRelated (initialWitness sm.closureDispatch sm.closureDescriptors)
+    EnvLocalsRelated w
         (functionBindings sf) env (spec.targetFunction.toLocals inputs.reverse) ∧
       (functionBindings sf).length =
         (spec.targetFunction.toLocals inputs.reverse).params.length +
