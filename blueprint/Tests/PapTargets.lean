@@ -1,4 +1,5 @@
 import FirBlueprint.Targets.PapTargetPair
+import FirBlueprint.Targets.WarmPlan
 import FirBlueprint.Targets.EmbedBase
 import FirBlueprint.Targets.UnifiedFragmentAcceptance
 import Fir.Wasm.Emit.ClosureDispatch
@@ -89,26 +90,45 @@ run_cmd do
           let args := #[Value.object (.tagged a), .object (.tagged b)]
           let .done obs := runProgram (steps.length + 8) rejectExternals prog `main args
             | throwError "{cfg} source exhausted fuel"
-          let some (heap, stack) :=
+          let some (encoded, stack) :=
               NamedEntry.embedInputs? prog (PairProgram.entry steps) args start.host.runtime.heap
             | throwError "{cfg} input encoding failed"
-          let startArgs := stack ++ [.i64 83]
-          let ready := replaceHeap start heap
-          for fuel in [0, 1, 2, 3] do
-            let .OutOfFuel := Wasm.run fuel m idx ready startArgs hosts.env
-              | throwError "{cfg} unexpected result with fuel {fuel}"
-          let .Success [.i32 bits, .i64 83] st := Wasm.run 4 m idx ready startArgs hosts.env
-            | throwError "{cfg} failed return or suffix"
-          let [rhs, lhs] := stack | throwError "{cfg} wrong parameter order or count"
-          unless Wasm.Value.i32 bits == (if first then lhs else rhs) do
-            throwError "{cfg} returned a different representation"
-          let after := st.host.runtime.heap
-          let .ok result := readTag after (Word32.ofUInt32 bits) | throwError "{cfg} missing result"
-          let some addr := Word32.ofNat? heap.heapCursor | throwError "{cfg} bad address"
-          let .ok header := Header.read after.memory addr | throwError "{cfg} missing header"
-          unless result == (if first then a else b) &&
-              obs.outcome == .returned (.object (.tagged result)) && st.host.failure?.isNone &&
-              header.live == (owners > 1) && header.refCount.toNat == owners - 1 do
-            throwError "{cfg} result or header mismatch"
+          -- Distinct addresses carrying the same tag reveal a swapped return
+          -- even when both semantic values and both decoded results agree.
+          let mut cases := [("entry", encoded, stack)]
+          if a == b && a.toNat > maxImmediatePayload then
+            for share in [true, false] do
+              let .ok (heap, x, y) :=
+                  ObjectBoundary.Shape.prepareTags start.host.runtime.heap share a b
+                | throwError "{cfg} failed to promote both inputs"
+              unless (x == y) == share do throwError "{cfg} wrong sharing"
+              cases := (s!"share={share}", heap,
+                [Wasm.Value.i32 y.value.toUInt32, .i32 x.value.toUInt32]) :: cases
+          for (policy, heap, stack) in cases do
+            let cfg := s!"{cfg} {policy}"
+            let [rhs, lhs] := stack | throwError "{cfg} wrong parameter count"
+            let startArgs := stack ++ [.i64 83]
+            let ready := replaceHeap start heap
+            for fuel in [0, 1, 2, 3] do
+              let .OutOfFuel := Wasm.run fuel m idx ready startArgs hosts.env
+                | throwError "{cfg} unexpected result with fuel {fuel}"
+            let .Success [.i32 bits, .i64 83] st := Wasm.run 4 m idx ready startArgs hosts.env
+              | throwError "{cfg} failed return or suffix"
+            unless Wasm.Value.i32 bits == (if first then lhs else rhs) do
+              throwError "{cfg} returned a different representation"
+            let some snapshot := st.host.closureApplication? | throwError "{cfg} missing snapshot"
+            let #[.word32 captured] := snapshot.captures | throwError "{cfg} missing capture"
+            unless Wasm.Value.i32 captured.value.toUInt32 == lhs && snapshot.function == `project do
+              throwError "{cfg} the reported capture differs from the original argument"
+            let after := st.host.runtime.heap
+            let .ok result := readTag after (Word32.ofUInt32 bits) | throwError "{cfg} missing result"
+            let some addr := Word32.ofNat? heap.heapCursor | throwError "{cfg} bad address"
+            unless snapshot.object == addr && after.heapCursor == heap.heapCursor + 40 do
+              throwError "{cfg} allocation or snapshot address mismatch"
+            let .ok header := Header.read after.memory addr | throwError "{cfg} missing header"
+            unless result == (if first then a else b) &&
+                obs.outcome == .returned (.object (.tagged result)) && st.host.failure?.isNone &&
+                header.live == (owners > 1) && header.refCount.toNat == owners - 1 do
+              throwError "{cfg} result or header mismatch"
 
 end FirBlueprint.Tests.PapTargets

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PapRunReturns
 import FirBlueprint.Targets.PapPhysicalInitial
 import FirBlueprint.Targets.PapPhysicalRun
 import FirBlueprint.Targets.PapCheckFiltered
@@ -874,4 +875,214 @@ the caller’s stack suffix.
 Move the capture and update prefix past the execution equation.
 The count calls are sequential at a common depth. The saturated
 branch and the internal projection determine the cutoff.
+:::
+
+
+# Following the captured word
+%%%
+tag := "filtered-capture"
+%%%
+
+:::theorem "closure-target-sourcefuel" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunSource_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunSource_terminal, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunSource_runProgram_done_obs_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunSource_runProgram_outOfFuel_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunSource_runProgram_outOfFuel_of_lt") (autoDeps := false)
+A schedule of length n reaches the terminal source state in n + 7
+transitions. Observing the return costs one further step. Every
+smaller fuel budget exhausts at a state on the same trace.
+:::
+
+:::proof "closure-target-sourcefuel" (uses := "closure-origin-allocate, closure-origin-bodyrun")
+Prepend the entry step to the body trace and inspect the terminal
+transition. Determinism identifies both the observation and the
+state reached by a shorter run.
+:::
+
+:::theorem "closure-target-allocation" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRun_warm_capture") (autoDeps := false)
+With the projection tables installed and forty bytes available, the
+partial application accepts any represented left argument. It binds
+source location zero to the old cursor and advances it by forty
+bytes. The live closure has one owner.
+:::
+
+:::proof "closure-target-allocation" (uses := "named-entry-warmcursor")
+Refine allocation at the current cursor. Extend the witness with the
+new closure and retain both dispatch tables.
+:::
+
+:::theorem "closure-target-steps" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRun_incrementStep_liveHeap, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunDec_step") (autoDeps := false)
+A checked increment that fits the count word and a decrement that
+leaves an owner each establish the execution invariant at the new
+count. Neither operation moves the heap cursor.
+:::
+
+:::proof "closure-target-steps"
+Apply the concrete update rules to the live cell and transport the
+remaining execution invariants across heap replacement.
+:::
+
+:::theorem "closure-target-raw" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRun_partialApply_single_tobject_readClosureCapture") (autoDeps := false)
+For any successful partial application with one tagged object
+capture, the stored capture decodes to the very word passed to
+the host.
+:::
+
+:::proof "closure-target-raw"
+Invert the successful host invocation. Follow the write to the
+capture address through the remaining allocation writes.
+:::
+
+:::theorem "closure-target-incbytes" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunRawInc_readByte_outside_header, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunRawInc_readClosureCapture") (autoDeps := false)
+A successful increment leaves every byte outside the header
+unchanged. In particular it preserves each capture read.
+:::
+
+:::proof "closure-target-incbytes"
+Separate the header write from the capture address and lift the
+byte equalities through the lane reader.
+:::
+
+:::theorem "closure-target-decbytes" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.nonterminal_decrementReference_header_and_byteFrame, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.nonterminal_decrementStep_preserves_readClosureCapture") (autoDeps := false)
+For a live nonpersistent object, decrementing by less than its
+count changes the count in the header and preserves memory size
+and every byte outside the header. Capture reads therefore agree.
+:::
+
+:::proof "closure-target-decbytes"
+Induct on the decrement amount. Every intermediate update keeps
+a positive count, so no release can disturb the payload.
+:::
+
+:::theorem "closure-target-updateslots" (parent := "execution") (uses := "closure-target-pair, closure-target-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_run_inc_slot_tail, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_run_dec_slot_tail") (autoDeps := false)
+The retained increment and decrement indices execute the concrete
+host step with an arbitrary caller stack suffix at every fuel.
+:::
+
+:::proof "closure-target-updateslots" (uses := "closure-target-runtime")
+Resolve the import and match its one argument and empty result
+against the host step.
+:::
+
+:::theorem "closure-target-callslots" (parent := "execution") (uses := "closure-target-pair, closure-target-physical, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_run_projPartial_tail, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_run_projMatch0_tail, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_run_projMatch1_tail, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_run_projField_tail") (autoDeps := false)
+The partial application, both matches and the field projection use
+their retained import slots. Each consumes one word and returns
+one word above the unchanged stack suffix.
+:::
+
+:::proof "closure-target-callslots" (uses := "closure-target-retainedslots")
+Look up each runtime import at its relocated index and evaluate
+the host branch of the interpreter.
+:::
+
+:::theorem "closure-target-countframe" (parent := "execution") (uses := "closure-target-pair, closure-target-physical, closure-target-runs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_count_run_inv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_count_run_host_inv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_count_run_preserves_frame, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.countRuns_filteredPhysical_preserves_frame") (autoDeps := false)
+A successful sequence of scheduled count calls preserves both
+global stores, the external implementation, the heap cursor, both
+closure tables and the saved application.
+:::
+
+:::proof "closure-target-countframe"
+Invert a successful call to recover the concrete host invocation.
+The host only replaces the heap. Compose these frame properties
+along the sequence.
+:::
+
+:::theorem "closure-target-scheduled" (parent := "execution") (uses := "closure-target-pair, closure-target-runs, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pap_run_counts") (autoDeps := false)
+Suppose the single updates refine their count changes and preserve
+the cursor and first capture. The retained call sequence runs at
+every fuel, reaches the scheduled owner count and preserves the
+same cursor and capture.
+:::
+
+:::proof "closure-target-scheduled" (uses := "closure-target-retainedslots")
+Induct on the correspondence between updates and call indices.
+Balance supplies the strict bound needed at each step.
+:::
+
+
+# The consuming match and the returned word
+%%%
+tag := "filtered-return"
+%%%
+
+:::theorem "closure-target-matches" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pap_closureMatches_zero_miss, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pap_closureMatches_one_hit") (autoDeps := false)
+The zero-capture test misses without changing the store. The
+one-capture test succeeds, consumes an owner and records a related
+application for the projection.
+:::
+
+:::proof "closure-target-matches" (uses := "closure-origin-liveheader")
+Use the live closure and its descriptor to compute both matcher
+results. Retain the application and the frame of the successful
+consuming step.
+:::
+
+:::theorem "closure-target-snapshot" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureMatchesStep_singleTObject_snapshot, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureProjStep_singleTObject_of_match") (autoDeps := false)
+With a single tagged capture descriptor, a successful consuming
+match copies the stored word into the application. The following
+field projection returns those exact bits, even for the last owner.
+:::
+
+:::proof "closure-target-snapshot"
+Invert the successful match and decode the singleton capture from
+the pre-consumption heap. Read the saved application after the
+match.
+:::
+
+:::theorem "closure-target-field" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureProj_field_of_application") (autoDeps := false)
+The related application also supplies a projection step whose
+result represents the original left argument.
+:::
+
+:::proof "closure-target-field"
+Select the first related lane and transport its tagged value
+through physical encoding.
+:::
+
+:::theorem "closure-target-post" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pap_consumed_executionState, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pap_answer_physicalValueRel, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pap_consumed_returnPost") (autoDeps := false)
+The frame of the consuming step restores the execution invariant.
+Selecting between the represented capture and the right argument
+establishes the return relation for every caller suffix.
+:::
+
+:::proof "closure-target-post"
+Transport the runtime relation and the unchanged store components.
+Split on the selector to identify the source answer.
+:::
+
+:::theorem "closure-target-readback" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pap_consumed_stored_capture_at, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pap_run_end_state_at") (autoDeps := false)
+At the allocated address the last owner leaves a dead object.
+Otherwise the live closure has one fewer owner and its stored field
+still reads back the left tag. The input and result words decode
+in the final heap.
+:::
+
+:::proof "closure-target-readback" (uses := "named-entry-pairread, named-entry-pairheader, named-entry-pairstored")
+Identify the address by location zero. Apply the consumed-header
+cases and read the payload only in the live case.
+:::
+
+:::theorem "closure-target-identity" (parent := "execution") (uses := "closure-target-pair, closure-target-physical, closure-target-tape, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_run_ready") (autoDeps := false)
+Given represented inputs, resolved hosts, the projection tables
+and forty bytes of reserve, the filtered export returns the exact
+selected word at fuel four and above. Smaller budgets exhaust.
+The saved capture retains the first word for either selector.
+:::
+
+:::proof "closure-target-identity" (uses := "closure-target-cutoff, closure-target-allocation, closure-target-steps, closure-target-raw, closure-target-incbytes, closure-target-decbytes, closure-target-updateslots, closure-target-callslots, closure-target-countframe, closure-target-scheduled, closure-target-matches, closure-target-snapshot, closure-target-field, closure-target-post, named-entry-warmread, closure-origin-liveheader")
+Follow the capture bytes across the balanced updates into the
+saved application. Compare the exact and relational field reads
+by determinism. Supply the actual host runs to the fuel calculation.
+:::
+
+:::theorem "closure-target-returns" (parent := "execution") (uses := "closure-target-pair, closure-origin-trial, named-entry-tagpair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_projection_returns") (autoDeps := false)
+For either selector and any balanced schedule, one lowering,
+adaptation and host resolution works for every pair of 64-bit tags
+and either sharing choice. The filtered Talos export preserves the
+caller’s suffix and returns the selected physical word. Source fuel
+is the schedule length plus eight and target fuel is four.
+:::
+
+:::proof "closure-target-returns" (uses := "closure-target-sourcefuel, closure-target-accepted, closure-target-prepare, closure-target-identity, closure-target-readback")
+Choose the module before the input tags. Deterministic adaptation
+identifies its code with the code used for the chosen inputs. Prepare
+the two words, run the export and inspect the consumed header and
+both surviving tag representations. The interpreter uses natural
+indices. Binary encoding is outside this claim.
 :::
