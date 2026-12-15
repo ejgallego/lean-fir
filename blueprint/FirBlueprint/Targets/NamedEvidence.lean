@@ -172,25 +172,4 @@ theorem supportedExport_namedReturn_of_bodyTrace
   namedReturn_of_bodyTrace start incl trace done returned
     spec.exported spec.notImport spec.targetFunctionFound arity targetRun
 
-/-- Discharge the universal `onReturn`-style body premise (for any postcondition
-`P` indexed by the terminal runtime) from one concrete terminating body trace
-and its empty-suffix target proof, via step determinism. -/
-theorem onReturn_of_bodyTrace
-    {impl : ExternalImpl} {bodyState src : MachineState}
-    {n : Nat} {obs : Observation} {v : Value}
-    {env : Wasm.HostEnv Host} {m : Wasm.Module} {label : String}
-    {initial : Wasm.Store Host} {parameters : List Wasm.Value}
-    {P : RuntimeState → Wasm.Store Host → List Wasm.Value → Prop}
-    (trace : ExecSteps impl n bodyState src)
-    (done : executeStep impl src = .done obs)
-    (targetRun : ConcreteExportTerminatesWith env m label initial parameters (P src.runtime)) :
-    ∀ n' last,
-      ExecSteps impl n' bodyState last →
-      executeStep impl last = .done obs →
-      obs.outcome = .returned v →
-      ConcreteExportTerminatesWith env m label initial parameters (P last.runtime) := by
-  intro _ last steps' done' _
-  obtain ⟨_, rfl, _⟩ := execSteps_terminal_unique steps' done' trace done
-  exact targetRun
-
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry

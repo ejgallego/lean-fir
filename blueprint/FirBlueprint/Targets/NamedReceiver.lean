@@ -36,27 +36,27 @@ theorem receiver_bridge (s : Shape) :
   intro a b ha hb
   obtain ⟨row, spec, _, chosen, kind, entry⟩ := s.generated_entry a b checked ha hb
   obtain ⟨bound, _⟩ := s.rootOperands a b row ha hb
-  have ran := ((s.source_result a b rejectExternals 8).1
-    (ReturnedObservation (pair a b).consumed (.object (.tagged b)))).mpr ⟨le_rfl, rfl⟩
+  have bodySteps : ExecSteps rejectExternals 6 (s.entryBody a b) (s.finished a b) :=
+    objectBoundary_entryBody_steps s a b rejectExternals
   have start : sourceCodeState s.ctx {} (pair a b).parameters s.code = s.entryBody a b := by
     simp [sourceCodeState, Shape.entryBody, spec.contextProgram]
+  have done : executeStep rejectExternals (s.finished a b) =
+      .done (ReturnedObservation (pair a b).consumed (.object (.tagged b))) := by
+    simp [executeStep, s.coreStep_finished a b, PairProgram.Invocation.answer,
+      PairProgram.Invocation.right, ObjectBoundary.pair]
   have selected : spec.sourceDeclaration.name = `main := by rw [chosen]; rfl
   have positive : 0 < spec.sourceDeclaration.params.size := by
     rw [chosen]
     exact Nat.zero_lt_succ 1
   have binding : bindParams spec.sourceDeclaration.params (pair a b).args =
       .ok (pair a b).parameters := by rw [chosen]; exact bound
-  have bridge := @transport s.source `main s.ctx s.code compiled.symbolic s.callerRow
+  have bridge := @transport_of_bodyTrace s.source `main s.ctx s.code compiled.symbolic s.callerRow
     compiled.target compiled.hosts
   rw [mainPrinted] at bridge
-  have lift := bridge (v := .object (.tagged b)) spec
-    selected positive binding entry.1 (initial := initialStore compiled.symbolic compiled.target.wasmModule)
-    (ran := ran) (success := rfl)
-  refine ⟨spec, entry, (fails a b ha hb).2.1, kind, ?_⟩
-  have lifted := lift (by
-    intro n last path done _
-    rw [start] at path
-    obtain ⟨_, rfl, _⟩ := objectBoundary_entryBody_terminal_unique s a b _ path done
+  have targetEmpty : ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule
+      "main" (initialStore compiled.symbolic compiled.target.wasmModule) (pair a b).inputs
+      (fun last vs => RefinedReturnPost (s.finished a b).runtime (.object (.tagged b))
+        spec.sourceResultKind [] last vs ∧ True) := by
     obtain ⟨final, _, found, _, _, _, _, _, post, runs⟩ :=
       s.compiled_run a b ha hb checked rejectExternalImpl
     rw [kind]
@@ -64,10 +64,14 @@ theorem receiver_bridge (s : Shape) :
     intro fuel enough
     have ranTarget := runs compiled.hosts.env (fun _ _ => rfl) [] fuel
     rw [ite_eq_right (Nat.not_lt.mpr enough), List.append_nil] at ranTarget
-    exact ⟨_, final, ranTarget, post []⟩)
-  obtain ⟨n, last, body, named, done, _, _, _, _, post⟩ := lifted
-  rw [start] at body
-  obtain ⟨rfl, rfl, _⟩ := objectBoundary_entryBody_terminal_unique s a b _ body done
-  exact ⟨body, named, post⟩
+    exact ⟨_, final, ranTarget, post [], trivial⟩
+  obtain ⟨named, _, _, _, _, suffixes⟩ :=
+    bridge (v := .object (.tagged b)) (extra := fun _ => True) spec
+      selected positive binding entry.1 (start.symm ▸ bodySteps) done rfl targetEmpty
+  refine ⟨spec, entry, (fails a b ha hb).2.1, kind, bodySteps, named, fun tail => ?_⟩
+  obtain ⟨idx, found, fuelBound, run⟩ := suffixes tail
+  exact ⟨idx, found, fuelBound, fun fuel enough => by
+    obtain ⟨vs, final, ok, post, _⟩ := run fuel enough
+    exact ⟨vs, final, ok, post⟩⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
