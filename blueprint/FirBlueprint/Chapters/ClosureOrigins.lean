@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PairScheduleReturns
 import FirBlueprint.Targets.PairNumericCheck
 import FirBlueprint.Targets.PairCountPath
 import FirBlueprint.Targets.PairCapturePath
@@ -2257,4 +2258,189 @@ For checked compilation and encodable inputs, the capture checkpoint and export 
 
 :::proof "closure-origin-distinctpath" (uses := "closure-origin-multiplicity, closure-origin-root, closure-origin-capturepath, closure-origin-countreturn")
 Use the exact import count at the generated entry. Continue from capture through every update and both returns to obtain the refined result.
+:::
+
+# Validating the Wasm and returning the selected input
+%%%
+tag := "closure-physical-check"
+%%%
+
+:::theorem "closure-origin-physicalinterface" (parent := "execution") (uses := "closure-origin-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_project_sig, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_main_sig, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_interface") (autoDeps := false)
+The two function indices immediately after the imports both have two word parameters and one word result. The exported interface validates.
+:::
+
+:::proof "closure-origin-physicalinterface"
+Subtract the length of the import list at each index. Check the two distinct export names and the absence of a start function.
+:::
+
+:::theorem "closure-origin-physicalruntime" (parent := "execution") (uses := "closure-origin-physical, closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_runtime_sig") (autoDeps := false)
+A runtime call index gives the exact physical signature obtained by translating the operation’s parameter and result kinds.
+:::
+
+:::proof "closure-origin-physicalruntime"
+Recover the runtime import by its key and read its translated signature in the low part of the function index space.
+:::
+
+:::theorem "closure-origin-counttypes" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_count_types") (autoDeps := false)
+When each count call consumes one word with no result, checking the numeric count sequence before a continuation gives the same answer as checking that continuation alone.
+:::
+
+:::proof "closure-origin-counttypes"
+The load pushes one word and the call consumes it. Induction removes the update pairs without changing the stack or local initialization.
+:::
+
+:::theorem "closure-origin-capturetypes" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_capture_types, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_return_tail_types") (autoDeps := false)
+The capture prefix initializes local two. The final load, store, load and return leave the type checker with an empty stack and a return transfer.
+:::
+
+:::proof "closure-origin-capturetypes"
+Compute the capture with its unary signature and thread the initialized locals through the final store.
+:::
+
+:::theorem "closure-origin-partialtypes" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_partial_types, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_unreachable_types") (autoDeps := false)
+An underapplication with a unary word signature writes local three. The exhausted matcher list instead produces an unreachable state.
+:::
+
+:::proof "closure-origin-partialtypes"
+Evaluate the unary call and store, and check the unreachable instruction separately. Both checks produce explicit states.
+:::
+
+:::theorem "closure-origin-saturatedtypes" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_saturated_types") (autoDeps := false)
+The saturated arm type checks with a unary field operation and a binary declaration. Its result initializes local three.
+:::
+
+:::proof "closure-origin-saturatedtypes"
+Load the capture by calling the field operation, push the second input and consume both operands in the declaration call.
+:::
+
+:::theorem "closure-origin-matchtypes" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_match_types") (autoDeps := false)
+If both arms of a zero-result matcher check with empty stacks and no outgoing transfers, checking the continuation resumes with the original state.
+:::
+
+:::proof "closure-origin-matchtypes"
+Consume the condition word. The branches introduce no result types or outward transfers, and the merge restores the enclosing initialization set.
+:::
+
+:::theorem "closure-origin-physicaldepth" (parent := "execution") (uses := "closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_depth") (autoDeps := false)
+The numeric entry passes branch-depth validation at depth zero.
+:::
+
+:::proof "closure-origin-physicaldepth"
+Induct over the flat count prefix and descend through the nested candidate tests, increasing the label depth at each conditional.
+:::
+
+:::theorem "closure-origin-countrefs" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_refs_append, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_count_refs") (autoDeps := false)
+Reference checks compose under concatenation. The count tape uses only local two and its listed call targets.
+:::
+
+:::proof "closure-origin-countrefs"
+Split the recursive instruction traversal at concatenation and use the signature at each scheduled call index.
+:::
+
+:::theorem "closure-origin-branchrefs" (parent := "execution") (uses := "closure-origin-branchtape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_unreachable_refs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_branch_refs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_dispatch_refs") (autoDeps := false)
+With all ten call targets present, every nested dispatch instruction has valid references for a four-local frame.
+:::
+
+:::proof "closure-origin-branchrefs"
+Check each arm of a candidate with its continuation. Start with the unreachable tail and apply the candidate check twice.
+:::
+
+:::theorem "closure-origin-modulechecks" (parent := "execution") (uses := "closure-origin-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_validate") (autoDeps := false)
+Interface, instruction references, branch depths and function type checks suffice to validate the physical module.
+:::
+
+:::proof "closure-origin-modulechecks"
+The module has no tables, data, globals or heap types. Discharge the remaining validation loops using the reference cases and both function checks.
+:::
+
+:::definition "closure-origin-numericproject" (parent := "execution") (uses := "closure-origin-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.projectionFunc") (autoDeps := false)
+The first physical function loads one of its two parameters and returns it.
+:::
+
+:::theorem "closure-origin-projectchecks" (parent := "execution") (uses := "closure-origin-numericproject") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.projectionFunc_physicalRefs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.projectionFunc_checkBranchDepth, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.projectionFunc_checkTypes, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.projectionFunc_checkFuncStraight") (autoDeps := false)
+Either projection has valid references and depth and produces an explicit final type state accepted by the function checker.
+:::
+
+:::proof "closure-origin-projectchecks"
+Both choices load an initialized word. The return transfers to the function label with an empty operand stack.
+:::
+
+:::theorem "closure-origin-directions" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.steps_eraseDups_length_eq_directional, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.imports_size_eq_directional, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.steps_eraseDups_length_le_two_mul_distinct_amounts") (autoDeps := false)
+Count the distinct increment amounts and decrement amounts separately. Each magnitude contributes at most two imports.
+:::
+
+:::proof "closure-origin-directions" (uses := "closure-origin-multiplicity")
+Partition the duplicate-free steps by direction. Each resulting list of distinct amounts is contained in the list of all distinct amounts.
+:::
+
+:::theorem "closure-origin-amounts" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.steps_eraseDups_length_le_of_amount_le, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.steps_eraseDups_length_le_of_pos_amount_le, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.distinct_count_le_uint32_of_amount_le, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_func_count_le_uint32_of_amount_le, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.distinct_count_le_uint32_of_pos_amount_le, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_func_count_le_uint32_of_pos_amount_le, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.distinct_count_le_uint32_of_unit") (autoDeps := false)
+If all amounts are at most a given bound, each direction needs at most that bound plus one import. Positive amounts save one possible value per direction. Unit updates fit regardless of the number of repetitions.
+:::
+
+:::proof "closure-origin-amounts" (uses := "closure-origin-directions, closure-origin-multiplicity")
+Count subsets of the bounded natural numbers. Reserve eight slots for the fixed imports, and two more when also bounding the declaration indices.
+:::
+
+:::theorem "closure-origin-finaltypes" (parent := "execution") (uses := "closure-origin-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_entry_straight_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_entry_straight_reject_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_entry_straight") (autoDeps := false)
+After the type checker returns a state, the entry accepts a single compatible word or an unreachable state with an empty stack. Any other such state fails the result check.
+:::
+
+:::proof "closure-origin-finaltypes"
+Evaluate the arity check and the compatibility test for the sole word result, including the polymorphic stack type.
+:::
+
+:::theorem "closure-origin-stepindices" (parent := "execution") (uses := "closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_step_sigs") (autoDeps := false)
+Under the runtime signature lookup law each count index consumes one word without producing a result. Two positions use the same index exactly when their updates agree.
+:::
+
+:::proof "closure-origin-stepindices"
+Read both positions in the pointwise pairing. An equal index fixes the runtime key and thus direction and amount. Equal operations give identical lookups.
+:::
+
+:::theorem "closure-origin-physicalsize" (parent := "execution") (uses := "closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.ScheduleIndices.body_length, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.ScheduleIndices.body_allInstrs_length, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.repeated_steps_grow_code_preserve_imports, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.append_existing_steps_grow_code_preserve_imports") (autoDeps := false)
+The entry contains ten top-level instructions and thirty-six instructions counting nested arms, plus two per update in either measure. Repeating existing updates lengthens the code while preserving the number of imports.
+:::
+
+:::proof "closure-origin-physicalsize" (uses := "closure-origin-multiplicity")
+Count both arms recursively and use the pointwise pairing for the numeric updates. Appending existing steps preserves the set of distinct operations.
+:::
+
+:::theorem "closure-origin-branchtypes" (parent := "execution") (uses := "closure-origin-branchtape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_branch_types") (autoDeps := false)
+A complete candidate preserves the checker state before the continuation when its fallback checks with no results or outgoing transfers.
+:::
+
+:::proof "closure-origin-branchtypes" (uses := "closure-origin-partialtypes, closure-origin-saturatedtypes, closure-origin-matchtypes")
+First merge the saturated arm with the fallback, then merge that result with the partial application arm.
+:::
+
+:::theorem "closure-origin-entrytypes" (parent := "execution") (uses := "closure-origin-indices, closure-origin-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_entry_types") (autoDeps := false)
+The full entry produces an explicit final state with a return transfer, all four locals initialized and an empty operand stack.
+:::
+
+:::proof "closure-origin-entrytypes" (uses := "closure-origin-branchtypes, closure-origin-partialtypes, closure-origin-physicalruntime, closure-origin-physicalinterface, closure-origin-counttypes, closure-origin-capturetypes, closure-origin-stepindices")
+Check both candidates using their actual import and declaration signatures. Prepend the count sequence and capture, then use the exact return state. This rules out early success for an unhandled instruction.
+:::
+
+:::theorem "closure-origin-entryrefs" (parent := "execution") (uses := "closure-origin-indices, closure-origin-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_entry_refs") (autoDeps := false)
+Every instruction in the generated entry uses in-scope references, including the alternatives skipped at execution.
+:::
+
+:::proof "closure-origin-entryrefs" (uses := "closure-origin-physicalruntime, closure-origin-physicalinterface, closure-origin-stepindices, closure-origin-countrefs, closure-origin-branchrefs")
+Resolve all ten dispatch calls and every update. Compose the resulting reference checks with the fixed capture and return segments.
+:::
+
+:::theorem "closure-origin-physicalvalid" (parent := "execution") (uses := "closure-origin-indices, closure-origin-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.physical_schedule_valid") (autoDeps := false)
+Talos validates the physical module for every assignment of indices satisfying the compiler lookups.
+:::
+
+:::proof "closure-origin-physicalvalid" (uses := "closure-origin-physicalinterface, closure-origin-modulechecks, closure-origin-projectchecks, closure-origin-entryrefs, closure-origin-physicaldepth, closure-origin-entrytypes, closure-origin-finaltypes")
+Apply the interface check and the two sets of function checks. The final state of the entry meets the single-result return criterion.
+:::
+
+:::theorem "closure-origin-scheduledreturn" (parent := "execution") (uses := "closure-origin-trial, closure-origin-rootargs, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.projection_schedule_returns") (autoDeps := false)
+For either projection and any schedule that keeps the closure live within the header bound, compilation succeeds once for all input pairs. If the distinct imports fit, source execution returns at fuel equal to the schedule length plus eight and above. For encodable inputs the Wasm export preserves any caller stack suffix and returns a word decoding to the selected input.
+:::
+
+:::proof "closure-origin-scheduledreturn" (uses := "closure-origin-physicalvalid, closure-origin-physicalgap, closure-origin-multiplicity, closure-origin-decoded, closure-origin-decoding")
+Supply physical validation to the compiler check before choosing the inputs. The exact import count gives the index bound. Use the checked pair execution and decode the word in its final store.
 :::

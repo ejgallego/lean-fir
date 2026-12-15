@@ -118,4 +118,41 @@ run_cmd do
             bits == (2 * selected + 1).toUInt32 && store.host.failure?.isNone do
           throwError "pair first={first} a={a} b={b} returned a different payload"
 
+-- Distinguish repeated calls from new import rows. Exercise zero updates,
+-- the top of the live header range, and schedules longer than the small sweep.
+-- Keep decrements small since both interpreters iterate once per unit released.
+run_cmd do
+  let many := (List.replicate 32 [(true, 1), (false, 1)]).flatten
+  let cases : List (List (Bool × Nat) × Nat) :=
+    [([], 8), ([(true, 0), (false, 0)], 10),
+     ([(true, 4294967294)], 9), ([(true, 4294967294), (false, 1)], 10),
+     (many, 10), (many ++ [(true, 2)], 11),
+     ((List.range 16).flatMap fun n => [(true, n), (false, n)], 40)]
+  for (steps, width) in cases do
+    let some owners := oracle steps | throwError "invalid test schedule"
+    for first in [true, false] do
+      let prog := PairProgram.program first steps
+      let .ok compiled := checkUnifiedCompilation prog | throwError "scheduled pair rejected"
+      let m := compiled.target.wasmModule
+      let some f := m.funcs[1]? | throwError "missing scheduled entry"
+      unless m.imports.length == width && compiled.hosts.hosts.length == width &&
+          f.body.length == 10 + 2 * steps.length &&
+          f.body.allInstrs.length == 36 + 2 * steps.length do
+        throwError "unexpected physical layout for {repr steps}"
+      let inputs := #[Value.object (.tagged 2), .object (.tagged 3)]
+      let .done obs := runProgram (steps.length + 8) rejectExternals prog `main inputs
+        | throwError "scheduled source did not return"
+      let some old := findCell? obs.heap 0 | throwError "missing source closure"
+      let some idx := m.findExport "main" | throwError "missing scheduled export"
+      let .Success [.i32 bits, .i64 83] store := Wasm.run (64 + 2 * steps.length) m idx
+          (initialStore compiled.symbolic m) [.i32 7, .i32 5, .i64 83] compiled.hosts.env
+        | throwError "scheduled execution failed for {repr steps}"
+      let .ok hdr := Header.read store.host.runtime.heap.memory
+          (Word32.ofUInt32 (UInt32.ofNat heapBase)) | throwError "missing physical header"
+      unless old.rc == owners - 1 && old.live == (owners > 1) &&
+          hdr.live == old.live && hdr.refCount.toNat == old.rc &&
+          bits == (if first then 5 else 7) && store.host.failure?.isNone &&
+          obs.outcome == .returned (.object (.tagged (if first then 2 else 3))) do
+        throwError "wrong scheduled return or header for {repr steps}"
+
 end FirBlueprint.Tests.ClosureProjection
