@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PapCheckFiltered
 import FirBlueprint.Targets.PapScanAdmission
 import FirBlueprint.Targets.PapScanCall
 import FirBlueprint.Targets.PapScanLeast
@@ -332,4 +333,275 @@ exactly when it omits the caller and admits all those positions.
 Compare the two lowering results and their tables. Apply coverage at
 the reached states. For the converse use the actual reached call,
 which forces inclusion of the projection, and inspect the two names.
+:::
+
+
+# Which filters preserve the module?
+%%%
+tag := "filtered-equivalence"
+%%%
+
+:::theorem "closure-target-equivalent" (parent := "execution") (uses := "closure-target-scan") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.lowerWithClosureTargetFilter_eq_of_mem_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.lowerSupportedWithClosureTargets_eq_of_mem_iff") (autoDeps := false)
+Two target lists give the same lowering result if membership agrees
+on the names of all declarations in the program. This holds before
+and after checking support.
+:::
+
+:::proof "closure-target-equivalent"
+Filtering examines only the name of each declaration. Equal filtered
+arrays give identical lowering contexts and identical results.
+:::
+
+:::theorem "closure-target-redundant" (parent := "execution") (uses := "closure-target-pair, closure-origin-filter") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_lowered_of_papCoverage, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_lowered_of_minimal_context") (autoDeps := false)
+Any covering filter that omits the caller produces the same module.
+The same conclusion follows from admission and finite safety at all
+reached positions after allocation, with the caller excluded.
+:::
+
+:::proof "closure-target-redundant" (uses := "closure-target-equivalent, closure-target-sites, closure-target-admission, closure-target-lower")
+Coverage forces inclusion of the projection. For the second claim,
+recover the exact candidate array by the admission characterization.
+:::
+
+:::theorem "closure-target-trailing" (parent := "execution") (uses := "closure-target-pair, closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.symbolicModule_runtimeOperations_toList_eq_append, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_runtimeOperations_isPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.symbolicModule_imports_toList_eq_append, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_imports_isPrefix") (autoDeps := false)
+The filtered operations and imports are prefixes of the ordinary
+ones. In order, the omitted suffix handles the caller’s zero-capture
+match, partial application, one-capture match and field access.
+:::
+
+:::proof "closure-target-trailing" (uses := "closure-target-imports, closure-origin-members")
+Split the operation collector at the last declaration. The four
+additional operations are fresh. Indexed mapping preserves the prefix
+and numbers the remaining imports from its length.
+:::
+
+
+# Validation after filtering
+%%%
+tag := "filtered-validation"
+%%%
+
+:::theorem "closure-target-keys" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_importKeys_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_noDuplicate_importKeys, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_importNames_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_import_names_unique") (autoDeps := false)
+Both import keys and pairs of module and item names are unique.
+The indexed duplicate checks succeed.
+:::
+
+:::proof "closure-target-keys" (uses := "closure-target-imports, closure-target-count")
+Use uniqueness of the collected operations for keys. For printed
+names, recover the import index from the operation stem and suffix.
+:::
+
+:::theorem "closure-target-prefixcheck" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_validateOperations_ok, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_validateImportPrefix_ok, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_imports_filterMap_declaration?_eq_empty") (autoDeps := false)
+The operation validator and runtime import prefix check succeed.
+There are no declaration imports.
+:::
+
+:::proof "closure-target-prefixcheck" (uses := "closure-target-imports, closure-target-count")
+Check each allowed operation and traverse the indexed imports in
+order. Each row represents a runtime operation.
+:::
+
+:::theorem "closure-target-declarations" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_checkIndex_callSignature_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_checkIndex_callSignature_main, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_lazyCacheInitializersValid, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_lazyCacheInitializers_valid, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_projectRow_valid, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_functionNames_eq") (autoDeps := false)
+Both declarations have two object arguments and one object result.
+The lazy initializer check and projection body check succeed.
+:::
+
+:::proof "closure-target-declarations"
+Look up the two defined functions after skipping runtime imports.
+The initializer list is empty. The projection reads one parameter.
+:::
+
+:::theorem "closure-target-shape" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_shape") (autoDeps := false)
+The filtered module passes symbolic shape validation.
+:::
+
+:::proof "closure-target-shape" (uses := "closure-target-declarations, closure-target-keys, closure-target-prefixcheck, closure-target-tables, closure-origin-tablelookup")
+Use the same shape argument as for ordinary lowering. The collected
+operations determine both tables. Each table now has one entry and
+the module still exports both functions.
+:::
+
+:::theorem "closure-target-signatures" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.module_checkIndex_callSignature?_runtime_of_imports, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.module_checkIndex_callSignature?_runtime_of_mem, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_checkIndex_callSignature?_runtime, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_checkIndex_callSignature?_runtime_of_mem, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_checkIndex_callSignature?_fixed, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_checkIndex_callSignature?_step") (autoDeps := false)
+In a module whose imports are the indexed runtime operations, the
+checker finds a runtime signature exactly for members of that array.
+This covers every projection operation and each scheduled update.
+:::
+
+:::proof "closure-target-signatures" (uses := "closure-target-imports")
+Relate the index fold to membership in the operations list. Apply
+the lookup equation to the filtered collection.
+:::
+
+:::theorem "closure-target-flow" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.checkInstructions_pairDispatch") (autoDeps := false)
+Given the required local kinds and call signatures, the projection
+branches followed by the result load produce one object from the
+empty stack.
+:::
+
+:::proof "closure-target-flow"
+The fallback is unreachable. The two successful branches leave an
+empty stack before loading the result local.
+:::
+
+:::theorem "closure-target-valid" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.validatePairRow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_valid") (autoDeps := false)
+The filtered caller and the entire symbolic module pass validation
+for every balanced schedule.
+:::
+
+:::proof "closure-target-valid" (uses := "closure-target-shape, closure-target-declarations, closure-target-signatures, closure-target-flow, closure-origin-countflow, closure-origin-checkcontext")
+Reuse the unchanged local index. Check capture, every count update,
+the shortened dispatch and the return. Combine both body checks with
+shape and initializer validation.
+:::
+
+
+# Runtime slots and export indices
+%%%
+tag := "filtered-slots"
+%%%
+
+:::theorem "closure-target-resolved" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_imports_keys, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_resolved, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_resolved_keys_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_resolved_runtime_at") (autoDeps := false)
+If the module validates, its hosts resolve. For any successful
+resolution the host keys match the operation sequence and each slot
+contains the implementation of the operation collected there.
+:::
+
+:::proof "closure-target-resolved" (uses := "closure-target-imports, closure-target-count, closure-origin-members")
+Resolve the allowed operations pointwise. Import order carries keys,
+count and implementation lookup to the resolved array.
+:::
+
+:::theorem "closure-target-slot" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_runtimeOp_callIndex, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_instruction_call_runtime_of_callIndex, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_runtimeOp_call_adapt") (autoDeps := false)
+Each retained operation has an in-bounds call index with its own
+key and signature. Adaptation emits a call to that index.
+:::
+
+:::proof "closure-target-slot" (uses := "closure-target-imports")
+Find the operation in the indexed imports and read its row.
+The instruction adapter uses that same lookup.
+:::
+
+:::theorem "closure-target-exports" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_callIndex_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_callIndex_main, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_instruction_call_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_adapted_exports_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_adapted_exports") (autoDeps := false)
+The projection and caller indices are the number of imports and
+its successor. The projection call and both exports use these indices.
+:::
+
+:::proof "closure-target-exports"
+There are no declaration imports. Locate the two functions by name
+and add the import offset.
+:::
+
+:::theorem "closure-target-retainedslots" (parent := "execution") (uses := "closure-target-pair, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.retained_callIndex, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.retained_counts") (autoDeps := false)
+Every retained operation keeps its original numeric slot. In
+particular all count updates keep their slots, including repeated uses.
+:::
+
+:::proof "closure-target-retainedslots" (uses := "closure-target-trailing, closure-target-slot")
+The first matching import lies within the retained prefix. Extending
+the array cannot change this match. Apply the equality at each update.
+:::
+
+:::theorem "closure-target-implementation" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resolveHosts_runtime_at_callIndex, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resolveHosts_env_funcs_at_callIndex") (autoDeps := false)
+When concrete host resolution and a runtime call lookup succeed,
+the selected slot is in bounds. Its function and contract agree with
+the runtime operation.
+:::
+
+:::proof "closure-target-implementation"
+Read the import at the returned index, then apply positional
+resolution to the host function and contract arrays.
+:::
+
+:::theorem "closure-target-runtime" (parent := "execution") (uses := "closure-target-pair, closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_runtime") (autoDeps := false)
+Both modules resolve their hosts. Every retained operation calls the
+same concrete function at the same slot in the two environments.
+:::
+
+:::proof "closure-target-runtime" (uses := "closure-target-valid, closure-target-resolved, closure-target-slot, closure-target-retainedslots, closure-target-implementation, closure-origin-hostorder, closure-origin-schedulevalid")
+Resolve each validated module. Transport the lookup across the shared
+prefix and identify both functions by the same runtime operation.
+:::
+
+:::theorem "closure-target-physicalslots" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_adapt_imports_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_adaptedImports_length, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_adaptedImports_length_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_funcSig?_of_runtimeOp_at, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_funcSig?_slot, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_funcSig?_of_callIndex, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_funcSig?_partialOp, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_funcSig?_closureMatches, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_funcSig?_fieldOp, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_funcSig?_inc, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_funcSig?_dec, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_funcSig?_step, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_funcSig?_slot_cases") (autoDeps := false)
+For a physical module with the adapted imports, every import slot
+accepts one 32-bit word. Projection operations return one word and
+count operations return no values. The length is four plus the number
+of distinct updates.
+:::
+
+:::proof "closure-target-physicalslots" (uses := "closure-target-imports, closure-target-count")
+Read the operation at each slot and translate its symbolic signature.
+Classify the operation by membership in the collected array.
+:::
+
+
+# The shorter numeric caller
+%%%
+tag := "filtered-numeric"
+%%%
+
+:::definition "closure-target-branchtape" (parent := "execution") (uses := "closure-origin-branchtape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairDispatchTape") (autoDeps := false)
+The numeric dispatch consists of the projection branches with an
+unreachable fallback followed by a load of local three.
+:::
+
+:::theorem "closure-target-branchcode" (parent := "execution") (uses := "closure-target-pair, closure-target-branchtape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.instructions_pairRow_eq_entryRow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.instructions_pairDispatch_of_callIndices") (autoDeps := false)
+The shortened caller shares its local numbering with the original
+caller. Given the four runtime indices and the projection index,
+adaptation yields precisely the single declaration dispatch.
+:::
+
+:::proof "closure-target-branchcode" (uses := "closure-origin-branchtape")
+Induct on the instruction translation with equal parameter and
+local lists. Translate the projection branches and final load.
+:::
+
+:::theorem "closure-target-updates" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairRow_countCode_adapt_of_callIndices, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_countCode_adapt, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairRow_countCode_adapt_iff_callIndices") (autoDeps := false)
+A count sequence adapts exactly when every operation has a numeric
+index. For the scheduled updates this always holds. Each update emits
+a load of local two followed by its indexed call.
+:::
+
+:::proof "closure-target-updates" (uses := "closure-target-slot, closure-target-imports, closure-target-branchcode, closure-origin-updateindices")
+Use equality of the local tables to transfer the count translation.
+Obtain the required indices from membership in the filtered module.
+:::
+
+:::definition "closure-target-tape" (parent := "execution") (uses := "closure-target-pair, closure-target-branchtape, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredBody") (autoDeps := false)
+The filtered numeric caller retains the original capture and update
+indices and uses the new declaration offset in the projection branch.
+:::
+
+:::theorem "closure-target-numeric" (parent := "execution") (uses := "closure-target-pair, closure-target-tape, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_numeric") (autoDeps := false)
+Any index witness for the original schedule determines the exact
+adapted instructions of the filtered caller.
+:::
+
+:::proof "closure-target-numeric" (uses := "closure-target-retainedslots, closure-target-updates, closure-target-branchcode, closure-target-exports")
+Lookup is single valued, so the count indices obtained by adaptation
+agree with the original sequence. Concatenate capture, updates,
+dispatch and return.
+:::
+
+:::theorem "closure-target-separate" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.lowerSupported_ne_ok_pairModule, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.checkUnifiedCompilation_symbolic_ne_pairModule") (autoDeps := false)
+Neither ordinary lowering nor a successful ordinary compilation
+can have the filtered symbolic module as its result.
+:::
+
+:::proof "closure-target-separate" (uses := "closure-target-count, closure-origin-multiplicity")
+Ordinary compilation uses ordinary lowering. Its import count is
+four greater for the same schedule.
+:::
+
+:::theorem "closure-target-width" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_balanced_schedule_separating_filtered_width, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_invocation_separating_filtered_import_width") (autoDeps := false)
+There is a balanced schedule for which ordinary compilation succeeds
+with more than 2³² imports, while the filtered imports and both
+functions together fit in the index space.
+:::
+
+:::proof "closure-target-width" (uses := "closure-target-count, closure-target-lower, closure-origin-multiplicity, closure-origin-scheduledreturn, named-entry-alternatingcount")
+Alternate increments and decrements using 2,147,483,645 distinct
+amounts. There are 4,294,967,290 distinct updates. Adding six fits
+exactly and adding eight exceeds the bound. This arithmetic says
+nothing about failure of a run.
 :::

@@ -63,6 +63,21 @@ run_cmd do
           small.closureDispatch == names && small.closureDescriptors == #[#[.tobject]] &&
           pruned.closureDescriptors == small.closureDescriptors do
         throwError "unexpected pruning or stable table change"
+      unless small.imports == full.imports.extract 0 small.imports.size do
+        throwError "filter changed a retained import"
+      for op in small.runtimeOperations do
+        let some i := FirTalos.callIndex? small (.runtime op)
+          | throwError "missing filtered import"
+        unless FirTalos.callIndex? full (.runtime op) == some i do
+          throwError "filter changed an operation index"
+      for (name, offset) in [(`project, 0), (`main, 1)] do
+        unless FirTalos.callIndex? small (.declaration name) == some (small.imports.size + offset) &&
+            FirTalos.callIndex? full (.declaration name) == some (small.imports.size + offset + 4) do
+          throwError "wrong relocation of {name}"
+      let .ok same := lowerSupportedWithClosureTargets prog #[`other, `project, `project]
+        | throwError "redundant filter rejected"
+      unless small == same do
+        throwError "redundant names changed the result"
       for (label, sym) in [("ordinary", full), ("filtered", small), ("pruned", pruned)] do
         let .ok target := FirTalos.adapt sym | throwError "{label} adaptation failed"
         let .ok hosts := resolveHosts sym | throwError "{label} resolution failed"
