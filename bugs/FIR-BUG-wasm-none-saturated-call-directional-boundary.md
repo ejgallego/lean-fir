@@ -1,0 +1,85 @@
+---
+id: FIR-BUG-wasm-none-saturated-call-directional-boundary
+status: candidate
+classification: wasm-adapter
+lean-toolchain: leanprover/lean4:v4.37.0-rc2
+lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
+phase: wasm
+pass: none
+discovered-by: proof
+first-seen: 2026-12-15
+reproduction: blueprint/Tests/ObjectBoundary.lean
+regression: none
+---
+
+# Summary
+
+W6 asks for directional ABI refinement at a saturated call where the compiler accepts Lean-compatible object kinds.
+
+## Minimal reproduction
+
+Capture the first input in a binary projection returning its second input.
+The caller supplies that input through a general object local. Independently
+narrow the corresponding parameter or the caller's result binder to a tagged
+value. Use the two immediate tags 11 and 23. The closure originates inside
+the program and there are no external calls.
+
+## Exact commands
+
+From a checkout with the repository toolchain and dependencies, use the
+cache environment in AGENTS.md for the direct Lake command.
+
+```sh
+make talos-setup
+make blueprint-targets
+cd blueprint
+lake build FirBlueprint.Targets.ObjectBoundary
+lake env lean Tests/ObjectBoundary.lean
+```
+
+## Expected semantics
+
+Both executions should return the second tag. A proof route intended to
+cover all such applications would need to construct the call evidence
+for the actual callee and the value passed to it.
+
+## Actual behavior
+
+All four choices pass support and compilation and return 23 on both machines.
+The Wasm caller stack suffix survives. When the receiving parameter is
+tagged, the static argument kind is still general. When only the binder is
+tagged, the effective result of the callee is general.
+
+## Proof or differential evidence
+
+`compileClosureCandidateAt` uses object-family compatibility for the supplied
+arguments and callee result. `SaturatedClosureCallResolution.argumentsRefine`
+and `targetResultRefines` require the directional test. A general object
+kind is compatible with a tagged kind but does not refine it. The fixed
+capture is a general object in all four cases.
+
+## Semantic impact
+
+This concerns the scope of the proposed `closure-call-closure` proof.
+The statement is under review. The example alone establishes neither a
+miscompilation nor satisfaction of every premise of a future public theorem.
+
+## Classification and triage
+
+Candidate proof interface mismatch at the compiler and Talos boundary.
+The earlier compiler change in
+[FIR-BUG-wasm-none-generic-object-family-closure-call-admission](FIR-BUG-wasm-none-generic-object-family-closure-call-admission.md)
+deliberately permits these compatible calls. Any broader proof would need
+to justify the actual transferred values at the receiving kinds.
+
+## Workaround
+
+None. Keep the existing contracts and dispatcher unchanged.
+
+## Upstream tracking
+
+None.
+
+## Resolution and regression
+
+Unresolved. The executable fixture records the supported calls.
