@@ -1,6 +1,5 @@
 import FirBlueprint.Targets.CoreFragmentUniversal
-import FirBlueprint.Targets.NamedStack
-import FirBlueprint.Targets.SourceFuel
+import FirBlueprint.Targets.NamedEvidence
 
 /-! The two option branches reach the same call site through distinct
 paths. Neither branch calls an external source declaration. -/
@@ -56,17 +55,16 @@ theorem optionPairNamed :
   refine ⟨sym, target, hosts, low, valid, adapted, resolved, ?_⟩
   intro isSome rt args value
   obtain ⟨initial, word, ran⟩ := executions isSome
-  obtain ⟨n, src, steps, runtime, control, empty, done⟩ :=
+  obtain ⟨n, src, steps, runtime, _, _, done⟩ :=
     (optionBodyTrace isSome).entryTerminal (name := optionPairEntry)
       (decl := optionPairProgram.decls[0]) (args := #[optionInput isSome])
       rfl rfl (by decide +kernel) rfl
-  refine ⟨initial, word, n, src, ran, steps, runtime, control, empty, ?_, ?_⟩
-  · rw [runtime]
-    exact fun _ _ => SourceFuel.result_iff steps done
-  · intro tail
-    rw [runtime]
-    exact export_append_callerTail (parameters := [physicalOfLane (.word32 word)])
-      layout.exported layout.defined layout.found size.symm
-      ran.targetReturns tail (fun _ _ post => refinedReturnPost_append_tail post tail)
+  obtain ⟨control, empty, obsEq, runs, suffixes⟩ :=
+    namedReturn_of_entryTrace_plain (parameters := [physicalOfLane (.word32 word)])
+      steps done (show (ReturnedObservation (optionPairResultRuntime isSome) value).outcome =
+        .returned value from rfl)
+      layout.exported layout.defined layout.found size.symm (runtime ▸ ran.targetReturns)
+  rw [obsEq] at runs
+  exact ⟨initial, word, n, src, ran, steps, runtime, control, empty, runs, suffixes⟩
 
 end FirBlueprint.Targets.CoreFragment.Examples

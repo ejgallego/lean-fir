@@ -611,20 +611,24 @@ entry fact. The reverse implication reads the new budget.
 :::
 
 
-:::theorem "numeric-preservation" (parent := "execution") (uses := "numeric-body, numeric-dispatch, supported-export-package, lcnf-entry-condition, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.NumericBody.Result.post, FirBlueprint.Targets.NumericBody.Body.paid, FirBlueprint.Targets.NumericBody.Body.preserves, FirBlueprint.Targets.NumericBody.Body.fromValidation, FirBlueprint.Targets.NumericBody.Body.agreement") (autoDeps := false)
+:::theorem "numeric-preservation" (parent := "execution") (uses := "numeric-body, numeric-dispatch, supported-export-package, lcnf-entry-condition, concrete-export-termination, return-post, named-source-entry") (lean := "FirBlueprint.Targets.NumericBody.Result.post, FirBlueprint.Targets.NumericBody.Body.paid, FirBlueprint.Targets.NumericBody.Body.preserves, FirBlueprint.Targets.NumericBody.Body.namedPreserves, FirBlueprint.Targets.NumericBody.Body.fromValidationNamed, FirBlueprint.Targets.NumericBody.Body.fromValidation, FirBlueprint.Targets.NumericBody.Body.namedAgreement, FirBlueprint.Targets.NumericBody.Body.agreement") (autoDeps := false)
 Use the entry frame with the actual bound parameters, the matching
 cache layout and enough physical space for the prediction. A named
-validation return gives refined termination of the selected Wasm export.
-The final cursor is the initial cursor plus the predicted charge.
-The original frame can record a reserve of zero.
+validation return or successful prediction gives the full terminal
+source state (yielded value, empty frames and exact fuel threshold)
+together with refined termination of the selected Wasm export for
+every caller suffix. The final cursor is the initial cursor plus the
+predicted charge. The original frame can record a reserve of zero.
 For the combined provider, successful prediction also gives equality
 of both FIR runners at every fuel, including suspended states.
 :::
-:::proof "numeric-preservation" (uses := "numeric-recognition, numeric-laws, numeric-space, pure-paid-export, source-handler-replay")
+:::proof "numeric-preservation" (uses := "numeric-recognition, numeric-laws, numeric-space, pure-paid-export, named-paid-body, source-handler-replay")
 Recover typed reads from the initial state relation. The prediction
 builds the whole paid derivation at its computed charge. Apply the
-export theorem and replay the successful restricted run under
-validation. No uniform address-space law is required.
+shared named paid-body theorem (with handler inclusion for validation)
+to keep the terminal state, exact fuel threshold, caller suffix and
+exact cursor charge, and specialize to the empty suffix for the
+earlier export forms. No uniform address-space law is required.
 :::
 
 

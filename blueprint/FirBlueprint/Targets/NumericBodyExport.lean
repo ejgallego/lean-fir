@@ -1,4 +1,5 @@
 import FirBlueprint.Targets.NumericBodyRun
+import FirBlueprint.Targets.NamedPaid
 
 /-! Named execution determines the whole return observation and suffices for the compiled export at the predicted budget. -/
 
@@ -20,6 +21,18 @@ variable {sym : Fir.Wasm.Module} {fn : Fir.Wasm.Function} {target : FirTalos.Ada
   {facts : ReuseCapacityFacts} {reserve : Nat} {params : List Wasm.Value}
   {st : Wasm.Store Host} {w : RefinementWitness} {result : Result}
 
+private theorem namedEntryStep
+    (spec : ConcreteSupportedFunction program ctx code sym fn target hosts)
+    (nonempty : args.isEmpty = false)
+    (bound : bindParams spec.sourceDeclaration.params args = .ok env) :
+    executeStep impl (initialState program spec.sourceDeclaration.name args rt) =
+      .next (sourceCodeState ctx rt env code) := by
+  have arity : spec.sourceDeclaration.params.size = args.size := by
+    by_contra ne
+    simp [bindParams, ne] at bound
+  simp [executeStep, coreStep, initialState, nonempty, invokeDecl, spec.sourceDeclarationFound,
+    arity, bound, spec.sourceDeclarationBody, sourceCodeState, spec.contextProgram]
+
 theorem Body.named (body : Body program code)
     (spec : ConcreteSupportedFunction program ctx code sym fn target hosts)
     (root : spec.sourceResultKind = .tobject) (h : Agrees impl)
@@ -29,13 +42,7 @@ theorem Body.named (body : Body program code)
         ∃ val, obs.outcome = .returned val) ↔
       ∃ result, predict? program rt env code = some result ∧
         NatFragment.advances code + 2 ≤ fuel ∧ obs = ReturnedObservation result.runtime result.value := by
-  have arity : spec.sourceDeclaration.params.size = args.size := by
-    by_contra ne
-    simp [bindParams,ne] at bound
-  have start : executeStep impl (initialState program spec.sourceDeclaration.name args rt) =
-      .next (sourceCodeState ctx rt env code) := by
-    simp [executeStep,coreStep,initialState,nonempty,invokeDecl,spec.sourceDeclarationFound,
-      arity,bound,spec.sourceDeclarationBody,sourceCodeState,spec.contextProgram]
+  have start := namedEntryStep (impl := impl) (rt := rt) spec nonempty bound
   have valid := spec.rootAlignedValidationState root
   rw [← spec.contextProgram] at valid body
   cases fuel with
@@ -100,6 +107,78 @@ theorem Body.preserves (body : Body program code)
   obtain ⟨vs,last,success,post,cursor⟩ := run fuel large
   exact ⟨vs,last,success,post,cursor body.priced⟩
 
+/-- Named execution for a predicted numeric body: carries the full terminal
+machine state, exact least fuel, arbitrary caller stack suffix, and exact
+heap-cursor charge through the shared `PaidBody.named_at` bridge. -/
+theorem Body.namedPreserves (body : Body program code)
+    (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)
+    (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
+    (root : spec.sourceResultKind = .tobject) (h : Agrees impl)
+    (entry : LCNFEntryCondition spec impl facts reserve rt env st w params)
+    (nonempty : args.isEmpty = false)
+    (bound : bindParams spec.sourceDeclaration.params args = .ok env)
+    (calculated : predict? program rt env code = some result)
+    (fits : st.host.runtime.heap.heapCursor + result.bytes ≤ wordModulus) :
+    ∃ src,
+      ExecSteps impl (NatFragment.advances code + 1)
+        (initialState program spec.sourceDeclaration.name args rt) src ∧
+      src.runtime = result.runtime ∧
+      src.control = .yielded result.value ∧
+      src.frames = [] ∧
+      executeStep impl src = .done (ReturnedObservation result.runtime result.value) ∧
+      (∀ fuel obs,
+        runProgram fuel impl program spec.sourceDeclaration.name args rt = .done obs ↔
+          NatFragment.advances code + 2 ≤ fuel ∧
+            obs = ReturnedObservation result.runtime result.value) ∧
+      ∀ tail, ConcreteExportTerminatesWith hosts.env target.wasmModule label st (params ++ tail)
+        (fun last vs =>
+          RefinedReturnPost src.runtime result.value spec.sourceResultKind tail last vs ∧
+          last.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor + result.bytes) := by
+  have path := body.paid spec root h entry calculated
+  have enough := (reprice spec entry).mpr fits
+  have start := namedEntryStep (impl := impl) (rt := rt) spec.toConcreteSupportedFunction nonempty bound
+  exact path.named_at spec caches enough start (ExternalReplay.Included.refl impl) le_rfl body.priced
+
+/-- Recover the predictor result, full named terminal state, exact fuel
+threshold, arbitrary caller suffix, and exact paid cursor from a returning
+validation run. -/
+theorem Body.fromValidationNamed (body : Body program code)
+    (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)
+    (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
+    (root : spec.sourceResultKind = .tobject) (h : Agrees impl)
+    (entry : LCNFEntryCondition spec impl facts reserve rt env st w params)
+    (nonempty : args.isEmpty = false)
+    (bound : bindParams spec.sourceDeclaration.params args = .ok env)
+    {fuel : Nat} (done : runProgram fuel validationExternals program spec.sourceDeclaration.name args rt =
+      .done obs) (returned : obs.outcome = .returned v) :
+    ∃ result, predict? program rt env code = some result ∧ NatFragment.advances code + 2 ≤ fuel ∧
+      result.value = v ∧
+      obs = ReturnedObservation result.runtime v ∧
+      runProgram fuel impl program spec.sourceDeclaration.name args rt = .done obs ∧
+      (st.host.runtime.heap.heapCursor + result.bytes ≤ wordModulus →
+        ∃ src,
+          ExecSteps impl (NatFragment.advances code + 1)
+            (initialState program spec.sourceDeclaration.name args rt) src ∧
+          src.runtime = result.runtime ∧
+          src.control = .yielded v ∧
+          src.frames = [] ∧
+          executeStep impl src = .done obs ∧
+          (∀ k actual,
+            runProgram k impl program spec.sourceDeclaration.name args rt = .done actual ↔
+              NatFragment.advances code + 2 ≤ k ∧ actual = obs) ∧
+          ∀ tail, ConcreteExportTerminatesWith hosts.env target.wasmModule label st (params ++ tail)
+            (fun last vs =>
+              RefinedReturnPost src.runtime v spec.sourceResultKind tail last vs ∧
+              last.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor + result.bytes)) := by
+  obtain ⟨result, eq, count, rfl⟩ :=
+    (body.named spec.toConcreteSupportedFunction root (impl := validationExternals)
+      (fun _ _ _ => rfl) nonempty bound fuel obs).mp ⟨done, _, returned⟩
+  have same := (body.named spec.toConcreteSupportedFunction root (rt := rt) h nonempty bound fuel _).mpr
+    ⟨result, eq, count, rfl⟩
+  cases returned
+  exact ⟨result, eq, count, rfl, rfl, same.1,
+    body.namedPreserves spec caches root h entry nonempty bound eq⟩
+
 theorem Body.fromValidation (body : Body program code)
     (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)
     (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
@@ -115,13 +194,13 @@ theorem Body.fromValidation (body : Body program code)
       (st.host.runtime.heap.heapCursor + result.bytes ≤ wordModulus →
         ConcreteExportTerminatesWith hosts.env target.wasmModule label st params
           (result.post spec.sourceResultKind st)) := by
-  obtain ⟨result,eq,count,rfl⟩ :=
-    (body.named spec.toConcreteSupportedFunction root (impl := validationExternals)
-      (fun _ _ _ => rfl) nonempty bound fuel obs).mp ⟨done,_,returned⟩
-  have same := (body.named spec.toConcreteSupportedFunction root (rt := rt) h nonempty bound fuel _).mpr
-    ⟨result,eq,count,rfl⟩
-  cases returned
-  exact ⟨result,eq,count,rfl,same.1,body.preserves spec caches root h entry eq⟩
+  obtain ⟨result, eq, count, valEq, obsEq, same, named⟩ :=
+    body.fromValidationNamed spec caches root h entry nonempty bound done returned
+  refine ⟨result, eq, count, obsEq, same, fun fits => ?_⟩
+  obtain ⟨src, _, runtimeEq, _, _, _, _, exported⟩ := named fits
+  have empty := exported []
+  rw [runtimeEq, ← valEq, List.append_nil] at empty
+  exact empty
 
 end FirBlueprint.Targets.NumericBody
 
@@ -170,6 +249,53 @@ theorem Body.recognizes (body : Body program code)
   rw [readEntry spec bound]
   exact body.named spec root h nonempty bound fuel obs
 
+/-- Named agreement for the combined numeric provider: produces the full
+validation terminal state, exact fuel threshold, runner equality at every fuel,
+arbitrary caller stack suffix, and exact paid cursor from the predictor and
+real entry frame. -/
+theorem Body.namedAgreement (body : Body program code)
+    (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)
+    (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
+    (root : spec.sourceResultKind = .tobject)
+    (entry : LCNFEntryCondition spec source facts reserve rt env st w params)
+    (nonempty : args.isEmpty = false)
+    (bound : bindParams spec.sourceDeclaration.params args = .ok env)
+    (calculated : named? program spec.sourceDeclaration.name args rt = some result)
+    (fits : st.host.runtime.heap.heapCursor + result.bytes ≤ wordModulus) :
+    (∀ fuel, runProgram fuel validationExternals program spec.sourceDeclaration.name args rt =
+      runProgram fuel source program spec.sourceDeclaration.name args rt) ∧
+    ∃ src,
+      ExecSteps validationExternals (NatFragment.advances code + 1)
+        (initialState program spec.sourceDeclaration.name args rt) src ∧
+      src.runtime = result.runtime ∧
+      src.control = .yielded result.value ∧
+      src.frames = [] ∧
+      executeStep validationExternals src = .done (ReturnedObservation result.runtime result.value) ∧
+      (∀ fuel obs, runProgram fuel validationExternals program spec.sourceDeclaration.name args rt =
+        .done obs ↔ NatFragment.advances code + 2 ≤ fuel ∧
+          obs = ReturnedObservation result.runtime result.value) ∧
+      ∀ tail, ConcreteExportTerminatesWith hosts.env target.wasmModule label st (params ++ tail)
+        (fun last vs =>
+          RefinedReturnPost src.runtime result.value spec.sourceResultKind tail last vs ∧
+          last.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor + result.bytes) := by
+  have arity : args.size = spec.sourceDeclaration.params.size := by
+    by_contra ne
+    simp [bindParams, Ne.symm ne] at bound
+  let final := ReturnedObservation result.runtime result.value
+  have done : runProgram (NatFragment.advances code + 2) source program
+      spec.sourceDeclaration.name args rt = .done final :=
+    ((body.recognizes spec.toConcreteSupportedFunction root agrees nonempty arity _ _).mpr
+      ⟨result, calculated, le_rfl, rfl⟩).1
+  have same (fuel : Nat) := (included.replay (run_done_sound _ _ _ _ done)
+    (show final.outcome = .returned result.value from rfl) (fun _ => none) fuel).1.symm
+  have ar : predict? program rt env code = some result :=
+    (readEntry spec.toConcreteSupportedFunction bound).symm.trans calculated
+  have path := body.paid spec root agrees entry ar
+  have enough := (reprice spec entry).mpr fits
+  have start := namedEntryStep (impl := validationExternals) (rt := rt)
+    spec.toConcreteSupportedFunction nonempty bound
+  exact ⟨same, path.named_at spec caches enough start included le_rfl body.priced⟩
+
 theorem Body.agreement (body : Body program code)
     (spec : ConcreteSupportedExport program ctx code sym fn target hosts label)
     (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
@@ -186,29 +312,10 @@ theorem Body.agreement (body : Body program code)
         obs = ReturnedObservation result.runtime result.value) ∧
     ConcreteExportTerminatesWith hosts.env target.wasmModule label st params
       (result.post spec.sourceResultKind st) := by
-  have arity : args.size = spec.sourceDeclaration.params.size := by
-    by_contra ne
-    simp [bindParams,Ne.symm ne] at bound
-  let final := ReturnedObservation result.runtime result.value
-  have done : runProgram (NatFragment.advances code + 2) source program
-      spec.sourceDeclaration.name args rt = .done final :=
-    ((body.recognizes spec.toConcreteSupportedFunction root agrees nonempty arity _ _).mpr
-      ⟨result,calculated,le_rfl,rfl⟩).1
-  have same (fuel : Nat) := (included.replay (run_done_sound _ _ _ _ done)
-    (show final.outcome = .returned result.value from rfl) (fun _ => none) fuel).1.symm
-  have ar : predict? program rt env code = some result :=
-    (readEntry spec.toConcreteSupportedFunction bound).symm.trans calculated
-  refine ⟨same,?_,body.preserves spec caches root agrees entry ar fits⟩
-  have valid := spec.toConcreteSupportedFunction.rootAlignedValidationState root
-  rw [← spec.contextProgram] at valid body ar
-  obtain ⟨last,path,terminal⟩ := (body.sound valid agrees ar).1
-  have start : executeStep source (initialState program spec.sourceDeclaration.name args rt) =
-      .next (sourceCodeState ctx rt env code) := by
-    simp [executeStep,coreStep,initialState,nonempty,invokeDecl,spec.sourceDeclarationFound,
-      ← arity,bound,spec.sourceDeclarationBody,sourceCodeState,spec.contextProgram]
-  intro fuel obs
-  unfold runProgram
-  rw [same]
-  exact SourceFuel.result_iff (.step start path) terminal
+  obtain ⟨same, src, _, runtimeEq, _, _, _, runs, exported⟩ :=
+    body.namedAgreement spec caches root entry nonempty bound calculated fits
+  have empty := exported []
+  rw [runtimeEq, List.append_nil] at empty
+  exact ⟨same, runs, empty⟩
 
 end FirBlueprint.Targets.NumericBody

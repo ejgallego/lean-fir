@@ -230,12 +230,20 @@ An internal export preserves any property of the final store when the caller suf
 Export lookup fixes the internal function index. At every sufficient fuel apply the stack result and keep the same refinement witness and physical return word.
 :::
 
-:::theorem "named-entry-transport" (parent := "execution") (uses := "named-source-entry, return-post, concrete-export-termination, supported-export-package") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.transport") (autoDeps := false)
-Fix a named call with positive arity, a successful parameter binding and the correct target parameter count. Suppose every matching successful body path gives the export return at its actual terminal runtime with an empty caller suffix. A successful named run then gives the same return for every suffix. For a body path of $`n` advances, the named fuel threshold is $`n+2`.
+:::theorem "named-body-evidence" (parent := "execution") (uses := "named-source-entry, finite_machine_steps, source-handler-inclusion, return-post, concrete-export-termination, supported-export-package") (lean := "FirBlueprint.Targets.ExternalReplay.Included.steps, FirBlueprint.Targets.ExternalReplay.Included.refl, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.namedReturn_of_entryTrace, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.namedReturn_of_entryTrace_plain, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.namedReturn_of_bodyTrace, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.supportedExport_namedReturn_of_bodyTrace, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.onReturn_of_bodyTrace") (autoDeps := false)
+One concrete returning body trace of $`n` advances (equivalently an entry trace of $`n+1` advances), paired with an empty-suffix internal export proof at its actual terminal runtime and any store predicate, determines the unframed yield, the exact named fuel threshold $`n+2`, and export termination with that store predicate at every caller suffix. The same single trace also discharges the universal body-return premise via step determinism.
 :::
 
-:::proof "named-entry-transport" (uses := "named-entry-enter, named-entry-step, named-entry-fuel, named-entry-suffix")
-Remove the entry advance from the run, recover the full body path and prepend the advance again. Both paths end at the same state. Apply the body theorem there and restore the caller suffix. The fuel pays for entry, the body advances and the last inspection.
+:::proof "named-body-evidence" (uses := "named-entry-terminal, source-run-fuel-threshold, source-handler-replay, named-entry-suffix")
+Replay the body trace across handler inclusion, prepend the entry advance, extract the yielded control and empty frames from the terminal step, and apply the exact fuel threshold. Restore any caller suffix through the internal-export stack lemma while carrying the store predicate unchanged. For the universal body-return premise, equate any other terminating trace from the same body state to the given trace by determinism.
+:::
+
+:::theorem "named-entry-transport" (parent := "execution") (uses := "named-source-entry, return-post, concrete-export-termination, supported-export-package") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.transport_of_bodyTrace, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.transport_withStore, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.transport") (autoDeps := false)
+Fix a named call with positive arity, a successful parameter binding and the correct target parameter count. Either a single concrete returning body trace with an empty-suffix export proof (preserving any store predicate), or a family covering every matching successful body path, lifts to the same return for every caller suffix. For a body path of $`n` advances, the named fuel threshold is $`n+2`.
+:::
+
+:::proof "named-entry-transport" (uses := "named-entry-enter, named-entry-step, named-entry-fuel, named-body-evidence")
+For a concrete body trace, prepend the entry advance and apply the shared trace-transport lemma directly. For the observation-driven form, remove the entry advance from the run, recover the unique body path and apply the same trace lemma at that path. The fuel pays for entry, the body advances and the last inspection.
 :::
 
 :::theorem "named-entry-root" (parent := "execution") (uses := "lcnf-entry-condition, admission-interface, address-space, return-post, concrete-export-termination") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.terminatesWith_of_rootedExecSteps_tail") (autoDeps := false)
@@ -265,20 +273,19 @@ observation alone forgets the allocation frontier. We can keep the
 machine state from the body derivation and use it twice, once to fix the
 fuel threshold and once to state what the target store represents.
 
-:::theorem "named-paid-body" (parent := "execution") (uses := "pure-paid-body, pure-cursor-syntax, lcnf-entry-condition, source-handler-inclusion, named-source-entry, return-post") (lean := "FirBlueprint.Targets.ExternalReplay.Included.steps, FirBlueprint.Targets.Rooted.PaidBody.named") (autoDeps := false)
+:::theorem "named-paid-body" (parent := "execution") (uses := "pure-paid-body, pure-cursor-syntax, lcnf-entry-condition, source-handler-inclusion, named-source-entry, return-post") (lean := "FirBlueprint.Targets.Rooted.PaidBody.named_at, FirBlueprint.Targets.Rooted.PaidBody.named") (autoDeps := false)
 Suppose the named call takes one step into a priced body. A paid derivation
 of `n` body advances with a charge of `c` bytes, covered by the prepared
-entry, determines the full terminal runtime. A source interpreter that
-agrees on the successful requests returns exactly at fuel `n + 2` and
-above. For every caller suffix the Wasm export terminates with the
-related value above that suffix and advances its heap cursor by `c`.
+entry, determines the full terminal runtime at any supported export label.
+A source interpreter that agrees on the successful requests returns exactly
+at fuel `n + 2` and above. For every caller suffix the Wasm export terminates
+with the related value above that suffix and advances its heap cursor by `c`.
 :::
 
-:::proof "named-paid-body" (uses := "pure-paid-export, source-handler-replay, source-run-fuel-threshold, named-entry-suffix")
-Replay each successful transition under the larger handler, preserving
-its successor state. Prepend the entry step and count the final inspection.
-The internal function consumes exactly its parameters, so restoring the
-caller suffix preserves the very store for which the cursor was proved.
+:::proof "named-paid-body" (uses := "pure-paid-export, named-body-evidence")
+Extract the concrete body trace and empty-suffix priced export from the paid
+derivation, then apply the shared body-trace transport through the handler
+inclusion and entry transition.
 :::
 
 :::theorem "named-option-pair" (parent := "execution") (uses := "core-fragment-option-pair-preservation, named-source-entry, finite_machine_steps, return-post") (lean := "FirBlueprint.Targets.CoreFragment.CoreExecutionBudget.entryTerminal, FirBlueprint.Targets.CoreFragment.Examples.optionPairNamed") (autoDeps := false)
@@ -289,11 +296,11 @@ This example uses the Core execution budget. Its case split and internal
 call are outside the current paid body constructors.
 :::
 
-:::proof "named-option-pair" (uses := "core-fragment-universal-preservation, source-run-fuel-threshold, named-entry-suffix")
+:::proof "named-option-pair" (uses := "core-fragment-universal-preservation, named-body-evidence")
 Use the same charged source derivation for the terminal state and the
 universal Core theorem. Recover the internal function and parameter
-count from the lowering and adaptation layout. Append the suffix to
-the existing successful run without replaying the Wasm instructions.
+count from the lowering and adaptation layout, then apply the shared
+entry-trace transport without replaying the Wasm instructions.
 :::
 
 # A return outside uniform admission
