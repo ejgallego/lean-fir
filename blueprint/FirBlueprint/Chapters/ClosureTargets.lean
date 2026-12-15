@@ -1,3 +1,8 @@
+import FirBlueprint.Targets.PapPathReachable
+import FirBlueprint.Targets.PapPathExcess
+import FirBlueprint.Targets.PapPathPost
+import FirBlueprint.Targets.PapPathGap
+import FirBlueprint.Targets.PapPathUnder
 import FirBlueprint.Targets.PapLiftEquivalence
 import FirBlueprint.Targets.PapRunReturns
 import FirBlueprint.Targets.PapPhysicalInitial
@@ -1298,4 +1303,289 @@ in both initial stores, lift the filtered trace to the ordinary
 tables and replay it. The return relation observes unchanged
 runtime data. No bound on the number of imports is needed for
 the interpreter.
+:::
+
+
+# Which tests survive filtering?
+%%%
+tag := "pap-filtered-rows"
+%%%
+
+:::definition "closure-target-rowtest" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.keepRow") (autoDeps := false)
+Inspect a two-instruction guard ending in a closure match. Keep the
+row when the tested name occurs in the selected array. Reject any
+other form of guard.
+:::
+
+:::theorem "closure-target-rowfilter" (parent := "execution") (uses := "closure-target-rowtest, closure-target-candidates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.keepRow_matcher, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.keepRow_of_mem_compileClosureCandidatesForTarget, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureCandidateRows_filtered_eq_filter_keepRow") (autoDeps := false)
+Filtering the declarations before generating candidate rows has
+exactly the same effect as filtering the rows by the tested name.
+Order and multiplicity agree, even with repeated names.
+:::
+
+:::proof "closure-target-rowfilter" (uses := "closure-target-guard")
+Every row generated for one declaration tests its name. Keep or
+drop the entire block, then distribute the filter over concatenation.
+:::
+
+:::theorem "closure-target-rowcode" (parent := "execution") (uses := "closure-target-rows") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredClosureCandidateRows_eq_filteredCases_map_source, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.instructions_compileClosureDispatch_filteredCases") (autoDeps := false)
+Suppose the executable cases project to the ordinary rows and the
+row filter picks exactly the filtered expansion. With both local
+indices resolved, adapting the filtered dispatch yields the chain of
+retained cases followed by the same result load.
+:::
+
+:::proof "closure-target-rowcode"
+Commute projection with filtering by evaluating the guard of each
+case. Apply the instruction adaptation rule to the resulting list.
+:::
+
+:::theorem "closure-target-rowexact" (parent := "execution") (uses := "closure-origin-matcher") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileClosureCandidateAt_eq_some_of_mem_target_matcher, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_branch_mem_compileClosureCandidatesForTarget_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.targetRow_branch_unique_of_matcher") (autoDeps := false)
+Fix a declaration, its parameter kinds and a capture count. A branch
+with this matcher exists exactly for a nonempty argument list that
+fits the remaining parameters and is Lean-compatible with their kinds,
+provided the result check also succeeds. A partial application needs
+an object-like result. Saturation needs a compatible declaration
+result. For this declaration and count the branch is unique.
+:::
+
+:::proof "closure-target-rowexact" (uses := "closure-target-guard, closure-origin-admission")
+Read the count back from the matcher. Reconstruct the candidate at
+that index in each of the two allowed cases. Determinism of candidate
+construction fixes the branch.
+:::
+
+:::theorem "closure-target-rowunder" (parent := "execution") (uses := "closure-origin-matcher") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.underapplied_row_mem_iff") (autoDeps := false)
+For a strict underapplication with nonempty arguments, the complete
+row is determined by argument compatibility and an object-like
+result. It loads the saved fields, evaluates the arguments, allocates
+the longer partial application and stores it in the result local.
+:::
+
+:::proof "closure-target-rowunder" (uses := "closure-target-guard")
+Invert membership and identify the count and parameter kinds. Use
+the strict inequality to reduce the candidate compiler to its
+partial application branch in both directions.
+:::
+
+:::theorem "closure-target-rowexcess" (parent := "execution") (uses := "closure-origin-matcher") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureCandidateRow_bounds_of_mem_list, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureCandidateRow_not_mem_of_overapplication_list, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureCandidates_all_unmatched_of_overapplication_list") (autoDeps := false)
+Every emitted row has space for its arguments. If the live closure
+and the application together exceed its arity, every executable test
+in a chain for those argument kinds misses.
+:::
+
+:::proof "closure-target-rowexcess" (uses := "closure-target-guard")
+A successful test at a related address fixes the arity and capture
+count. The row bound at these indices contradicts overapplication.
+:::
+
+:::theorem "closure-target-rowmatch" (parent := "execution") (uses := "closure-origin-matcher") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureCandidate_matched_ne_zero_iff_sourceMatcher, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_closureCandidate_matched_ne_zero_iff_of_decls, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_closureCandidate_matched_ne_zero_iff") (autoDeps := false)
+At a related live closure, an executable test succeeds exactly when
+its guard names that closure with its arity and capture count. Hence
+a list representing a declaration expansion contains a hit exactly
+when some declaration emits that guard.
+:::
+
+:::proof "closure-target-rowmatch"
+Compute the match using the shared dispatch and descriptor tables.
+Pass through the projection of executable cases and membership in
+the concatenated rows in both directions.
+:::
+
+:::theorem "closure-target-rowselection" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureCandidates_filter_selection_of_refines, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureCandidates_find?_filter_eq_of_refines") (autoDeps := false)
+If the live name is retained, both chains miss together or select
+the same first matching case. In the latter case the shorter prefix
+is exactly the retained part of the original failed prefix.
+:::
+
+:::proof "closure-target-rowselection"
+Work from the head. Any positive match must test the live name and
+therefore survives. A failed head can be removed or retained without
+changing the first success.
+:::
+
+
+# Execution up to the selected body
+%%%
+tag := "pap-dispatch-paths"
+%%%
+
+:::definition "closure-target-frames" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dispatchFrames") (autoDeps := false)
+The first test saves the caller's continuation. Every subsequent
+test saves an empty continuation above it. With zero tests the
+continuation stays on the running tape.
+:::
+
+:::definition "closure-target-comparison" (parent := "execution") (uses := "closure-target-frames") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.DispatchComparison") (autoDeps := false)
+Compare two finite executions from the same store and locals. Both
+take three structured transitions per test, and the second executes
+at most as many tests. A hit reaches a common selected body and
+store. A miss reaches the unreachable instruction in the initial store.
+The enclosing labels record the tests taken by each execution.
+:::
+
+:::theorem "closure-target-misspath" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.structuredWasmResolvedClosureCandidateChainAllMissFinitePath") (autoDeps := false)
+If every candidate misses, a resolved chain reaches the unreachable
+instruction after exactly three structured transitions per candidate.
+This includes the empty chain.
+:::
+
+:::proof "closure-target-misspath"
+Execute the load, matcher call and conditional for each failed test.
+The first label saves the suffix and the remaining labels save empty
+tapes. None of the failed tests changes the store.
+:::
+
+:::theorem "closure-target-hitcost" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.list_length_eq_filter_add_filter_not, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papClosureDispatchHitPrefixStepCount_eq_filtered_add_dropped, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papClosureDispatchHitPrefixStepCount_lt_iff") (autoDeps := false)
+Dropping failed tests before a selected case saves three transitions
+per removed test on the way into its body. The saving is strict
+exactly when at least one such predecessor is removed.
+:::
+
+:::proof "closure-target-hitcost"
+Partition the failed prefix into the retained and discarded tests.
+Compare the two prefix lengths after counting the common hit.
+:::
+
+:::theorem "closure-target-hitpath" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papClosureDispatchSimultaneousHitPrefixFinitePaths") (autoDeps := false)
+Given a failed prefix and a successful next test, the original
+chain and the chain with filtered prefix and suffix enter the same
+body in the same store with the computed step difference.
+:::
+
+:::proof "closure-target-hitpath" (uses := "closure-target-hitcost")
+Run the selection rule twice. Filtering preserves failure of every
+predecessor. Count the enclosing labels separately for each run.
+:::
+
+:::theorem "closure-target-resumecost" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resolvedClosureCandidateChain_resumeFinitePath, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resolvedClosureCandidateChain_filtered_costComparison") (autoDeps := false)
+Suppose the selected body falls through with the same locals, store
+and stack in the same number of steps under both label stacks.
+Resuming the caller then saves four structured transitions per
+removed predecessor. The two body executions are explicit premises.
+:::
+
+:::proof "closure-target-resumecost" (uses := "closure-target-hitcost")
+Compose entry, body and label exit. Each failed predecessor also
+contributes one label to exit on the way back to the caller.
+:::
+
+:::theorem "closure-target-compare" (parent := "execution") (uses := "closure-target-comparison") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compare_dispatch") (autoDeps := false)
+For a retained live closure in a related store, the two resolved
+chains satisfy the comparison whenever the hit criterion describes
+existence of a positive test. The selected case is the first hit in
+the original list.
+:::
+
+:::proof "closure-target-compare" (uses := "closure-target-rowselection, closure-target-hitpath, closure-target-misspath")
+Split on the common selection. Use the miss path twice if no case
+matches. Otherwise compare the two prefixes up to the chosen body.
+:::
+
+
+# At a reachable application
+%%%
+tag := "pap-reached-dispatch"
+%%%
+
+:::theorem "closure-target-focused" (parent := "execution") (uses := "closure-origin-site, core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dispatch_focus") (autoDeps := false)
+At an aligned, focused variable application in the ordinary context,
+suppose two source steps stage an invocation and transfer control.
+These steps determine a live address, the local indices, the compiled
+and adapted code, and the source closure consumption. The result
+does not require saturation.
+:::
+
+:::proof "closure-target-focused" (uses := "closure-origin-stage, closure-origin-invocation, closure-origin-site")
+Split the adapted let at its result store. Invert staging and
+invocation, recover the compiled site and read the closure address
+from the related local.
+:::
+
+:::theorem "closure-target-ingress" (parent := "execution") (uses := "closure-target-candidates, closure-origin-host, named-source-entry, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.stateOrigin_targets_of_execSteps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.takeClosure_of_closureHeap_targets") (autoDeps := false)
+Start a supported program in an empty runtime with enough arguments
+and a host that injects no closures. At any reached state a successful
+closure take identifies a retained declaration of the right arity
+with strictly fewer captures than parameters.
+:::
+
+:::proof "closure-target-ingress" (uses := "closure-target-coverage, closure-origin-coverage, closure-origin-core, external_resumption, closure-origin-take")
+Propagate origin along the execution using coverage of the scanned
+sites. Invert the take and find the declaration in the filtered array.
+:::
+
+:::theorem "closure-target-adaptcases" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureMatchesCall_of_pipeline, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.saturatedClosureCandidateAdapterResolver_of_pipeline") (autoDeps := false)
+Successful adaptation and host resolution provide the matcher call
+contracts and a resolver for the candidate rows at a compiled site.
+:::
+
+:::proof "closure-target-adaptcases"
+Identify each imported matcher in the resolved environment. Apply
+the compiler's static candidate rule using the independence of
+argument code from surrounding labels.
+:::
+
+:::theorem "closure-target-executable" (parent := "execution") (uses := "closure-origin-site") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureDispatch_executableCandidates_of_adaptedDispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureDispatch_executableCandidates_of_compiled") (autoDeps := false)
+With a candidate resolver, related live cell, aligned tables and
+capacity for retaining shared captures, a successful source take
+determines executable cases. Their projected rows are the generated
+ones and their chain followed by the result load is the adapted code.
+:::
+
+:::proof "closure-target-executable" (uses := "closure-origin-instructions")
+Apply the resolver to the site. Execute its adapter cases in the
+related store and use determinism of instruction adaptation.
+:::
+
+:::definition "closure-target-selectedsite" (parent := "execution") (uses := "closure-target-candidates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.selectSite") (autoDeps := false)
+Replace the candidates of a call site by the selected declarations.
+The local lookup, argument compilation and evaluated values stay fixed.
+:::
+
+:::theorem "closure-target-sitecode" (parent := "execution") (uses := "closure-target-selectedsite") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileLetValue_selectSite") (autoDeps := false)
+Compiling the original let value under this restriction yields
+dispatch on the same argument code and kinds.
+:::
+
+:::proof "closure-target-sitecode"
+Unfold compilation using the restricted site's lookup and
+nonempty argument list.
+:::
+
+:::definition "closure-target-transport" (parent := "execution") (uses := "closure-target-selectedsite") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.selectResolution, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.unselectResolution") (autoDeps := false)
+Transport a resolution from the ordinary context when the filter
+covers all live closure names. In the other direction forget the
+restriction using membership in the original declaration array.
+:::
+
+:::theorem "closure-target-siteresolution" (parent := "execution") (uses := "closure-target-selectedsite") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resolution_iff_selectSite, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resolution_iff_selectSite_of_closureOrigin") (autoDeps := false)
+With coverage of live names, resolution exists in the restricted
+context exactly when it exists in the ordinary one. The heap origin
+invariant supplies this coverage.
+:::
+
+:::proof "closure-target-siteresolution" (uses := "closure-target-transport")
+Transport the witness in each direction. For a live closure read
+membership from its origin.
+:::
+
+:::theorem "closure-target-reached" (parent := "execution") (uses := "closure-target-candidates, closure-target-selectedsite, closure-target-comparison, closure-origin-host, named-source-entry, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.reachable_dispatch") (autoDeps := false)
+At a reachable focused application, replace the ordinary dispatch
+by the one selected from the program's partial applications. Assume
+source support, enough initial arguments, a host that injects no
+closures, local alignment, successful adaptation and resolution,
+related tables and space for every captured alias. If two source
+steps stage and perform the invocation, resolution is preserved in
+both directions. In the same Wasm module both tapes enter the same
+first matching body and store or both reach the unreachable instruction.
+The filtered execution takes no more tests. This comparison stops
+before executing the selected body or the unreachable instruction.
+:::
+
+:::proof "closure-target-reached" (uses := "closure-target-focused, closure-target-ingress, closure-origin-capacity, closure-target-adaptcases, closure-target-executable, closure-target-rowfilter, closure-target-rowcode, closure-target-rowmatch, closure-target-siteresolution, closure-target-sitecode, closure-target-compare")
+Recover the call from the two source steps and retain its name by
+origin. Bound reference counts including repeated captures. Resolve
+the ordinary cases and identify the filtered tape by ordered row
+filtering. The live matcher criterion and the two finite paths give
+the comparison with the same result load and continuation.
 :::
