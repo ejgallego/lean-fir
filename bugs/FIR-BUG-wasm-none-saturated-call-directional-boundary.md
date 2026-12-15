@@ -33,7 +33,7 @@ cache environment in AGENTS.md for the direct Lake command.
 make talos-setup
 make blueprint-targets
 cd blueprint
-lake build FirBlueprint.Targets.ObjectBoundaryReached
+lake build FirBlueprint.Targets.ObjectPhysicalErasure
 lake env lean Tests/ObjectBoundary.lean
 ```
 
@@ -64,7 +64,17 @@ presence of the matcher and successful source return. Its theorem
 `reached_boundary` excludes ordinary source admission whenever either
 receiver is tagged. [The admission criterion](../blueprint/FirBlueprint/Targets/ObjectBoundaryMatcher.lean)
 shows that a constructor schema yields the same answer.
-The executable test checks compilation and Wasm return separately.
+[Compiler acceptance](../blueprint/FirBlueprint/Targets/ObjectAccepted.lean)
+constructs the checked compilation and the entry condition for both
+encodable inputs. Capture itself is outside current-step admission even
+with the forty-byte reserve. [Parameter erasure](../blueprint/FirBlueprint/Targets/ObjectPhysicalErasure.lean)
+proves that changing the receiving parameter alone preserves the physical
+module, hosts and initial store. With a general result binder, this gives
+Wasm return for all encodable inputs and any caller stack suffix.
+
+The executable test covers both binders, zero and the maximum immediate
+tag. In all sixteen cases it checks source exhaustion at seven and success
+at eight, Wasm exhaustion below four and success at four and sixty-four.
 
 ## Semantic impact
 
