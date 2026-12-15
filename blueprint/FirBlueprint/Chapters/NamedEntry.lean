@@ -29,6 +29,7 @@ import FirBlueprint.Targets.NamedReceiver
 import FirBlueprint.Targets.NamedMeter
 import FirBlueprint.Targets.NamedTrace
 import FirBlueprint.Targets.NamedNullary
+import FirBlueprint.Targets.EffectfulNamedReturn
 import Verso
 import VersoManual
 import VersoBlueprint
@@ -1266,3 +1267,86 @@ bound. Run from the prepared store. Use the final witness to decode both
 arguments and the result, inspect the header, and project the saved field
 when the closure survives.
 :::
+
+
+# Effectful external calls under explicit pair refinement
+%%%
+tag := "named-effectful"
+%%%
+
+The existing compiler-frame packages cover pure externals whose source
+responses preserve `world`. To test the effectful seam of
+{bpref "compiler-return-preservation"}[] directly without changing shared W6
+runtime contracts, we compile a two-call program that invokes an external
+`tick : UInt64 → UInt64` twice in sequence and prove return preservation
+parametrically in any source/target handler pair satisfying a local
+pair-refinement law.
+
+:::definition "named-effectful-program" (parent := "execution") (uses := "source-runtime-model, external_request_protocol, concrete-runtime-relation") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.effectProgram, FirBlueprint.Targets.EffectfulNamedReturn.EffectfulHandlerRefines") (autoDeps := false)
+`effectProgram` declares an external `tick (x : UInt64) : UInt64` and a main
+function that binds `r := tick x`, binds `s := tick r`, and returns `s`.
+`EffectfulHandlerRefines J I` is the local pair-refinement law on `tick`: from
+any related concrete/source runtimes and a successful source call under `I`,
+the target handler `J` succeeds with a witness-extending
+`ConcreteExternalResponseRel` that allows arbitrary `world` updates and heap
+changes, with no purity assumption and no target-run premise.
+:::
+
+:::theorem "named-effectful-preservation" (parent := "execution") (uses := "named-effectful-program, concrete-export-termination, named-source-entry, return-post") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.compiled, FirBlueprint.Targets.EffectfulNamedReturn.effectful_return_preservation") (autoDeps := false)
+`effectProgram` compiles through `lowerSupported`, `validateModule`,
+`FirTalos.adapt`, and `FirTalos.Concrete.resolveHosts` to a physical module
+exporting `"main"` at index `1` with import `0` satisfying the concrete
+external contract for `tick`. For any handler pair `(I, J)` satisfying
+`EffectfulHandlerRefines J I`, any related `(rt, st, w)` with `J` installed,
+and any returning source run of `main` on `a : UInt64`, source evaluation takes
+exactly eight steps (least fuel `9`) and records both external events in order,
+and the compiled Wasm export terminates for every caller stack suffix `tail`
+with `RefinedReturnPost`, exact final `world`, and the exact ordered two-event
+concrete trace.
+:::
+
+:::proof "named-effectful-preservation" (uses := "named-body-evidence")
+Unwind the two source external calls from the returning run and apply
+`EffectfulHandlerRefines` at each call, threading the updated runtime relation
+and witness across both steps. Derive the target body weakest precondition
+directly from `externalStep_of_refines` and `wp_external_let`, then lift the
+empty-suffix export run to every caller stack suffix via
+`namedReturn_of_entryTrace` without assuming any target execution premise.
+:::
+
+:::theorem "named-effectful-counter" (parent := "execution") (uses := "named-effectful-preservation") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.counter_handler_refines, FirBlueprint.Targets.EffectfulNamedReturn.counter_not_pure, FirBlueprint.Targets.EffectfulNamedReturn.counter_effectful_invocation") (autoDeps := false)
+The world-reading and world-mutating counter handler `tick x ↦ x + world`
+with `world := world + 1` satisfies `EffectfulHandlerRefines`, is strictly
+outside pure world-preserving external frames, and instantiates
+`effectful_return_preservation` for arbitrary initial related runtimes and
+`a : UInt64`, advancing `world` by `2` and preserving the full runtime and
+ordered two-event trace across all caller suffixes.
+:::
+
+:::proof "named-effectful-counter" (uses := "named-effectful-preservation")
+Prove `EffectfulHandlerRefines` directly using `LiveHeapRel.auxiliary` for the
+unchanged heap and the matching world increments, witness non-purity at
+`(0, {})`, and instantiate `effectful_return_preservation` on the explicit
+nine-fuel source run.
+:::
+
+:::theorem "named-effectful-controls" (parent := "execution") (uses := "named-effectful-program, named-effectful-counter") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.nondeterministic_spec_insufficient, FirBlueprint.Targets.EffectfulNamedReturn.swapped_trace_rejected") (autoDeps := false)
+A shared nondeterministic specification does not suffice for return
+preservation: `counterSourceImpl` and `shiftedSourceImpl` (refined by
+`shiftedConcreteImpl`) both satisfy `tickNondetSpec`, yet installing
+`shiftedConcreteImpl` against `counterSourceImpl` violates `RefinedReturnPost`
+on `effectProgram` (returning `3` against source `1`). Moreover, swapping the
+two concrete external events at `(0, 0)` violates `ConcreteTraceRel`, showing
+that the postcondition enforces event order.
+:::
+
+:::proof "named-effectful-controls" (uses := "named-effectful-preservation")
+Run the compiled export at a common fuel bound sufficient for both the assumed
+counter postcondition and the derived shifted postcondition, and contradict
+`1 = 3` from determinism of `Wasm.run`. For trace order, inspect index `0` of
+`ConcreteTraceRel` to derive `1 = 0`.
+:::
+
+Lifting the general W6 compiler frame `ConcreteReuseCapacityCacheAbiFrame`
+itself from pure world-preserving external hooks to a general effectful
+handler hook remains a shared W6 contract change outside this local target.
