@@ -26,6 +26,18 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
 open PairProgram PairProgram.Invocation ObjectBoundary.Shape
 
+/-- The stores and successful host calls that determine the selected branch.
+Only the sequence of reference-count calls mentions a particular module. -/
+def ProjectionTrace (m : Wasm.Module) (env : Wasm.HostEnv Host) (ids : List Nat)
+    (start final : Wasm.Store Host) (a : Wasm.Value) : Prop :=
+  ∃ (addr : Wasm.Value) (live counted : Wasm.Store Host),
+    partialApplyStep `project 2 1 #[.tobject] .tobject start [a] = .Return [addr] live ∧
+    (∀ f, CountRuns m env addr f ids live counted) ∧
+    counted.host.closureDispatch = start.host.closureDispatch ∧
+    closureMatchesStep `project 2 0 counted [addr] = .Return [.i32 0] counted ∧
+    closureMatchesStep `project 2 1 counted [addr] = .Return [.i32 1] final ∧
+    closureProjStep `project 2 1 0 .tobject final [addr] = .Return [a] final
+
 /-- Follow the captured word itself, even when the two arguments denote the
 same tag at different heap addresses. The snapshot survives a last-owner match. -/
 theorem filtered_run_ready (q : Invocation) (i : ScheduleIndices q)
@@ -47,12 +59,13 @@ theorem filtered_run_ready (q : Invocation) (i : ScheduleIndices q)
       PhysicalValueRel w' .tobject (if q.first then a else b) q.answer ∧
       (∀ tail, RefinedReturnPost q.consumed q.answer .tobject tail final
         ((if q.first then a else b) :: tail)) ∧
+      ProjectionTrace (filteredPhysical q (filteredBody q i)) hosts.env i.counts st final a ∧
       ∀ tail fuel, Wasm.run fuel (filteredPhysical q (filteredBody q i))
         ((pairModule q).imports.size + 1) st (b :: a :: tail) hosts.env =
         if fuel < 4 then .OutOfFuel else .Success ((if q.first then a else b) :: tail) final := by
   obtain ⟨word, rfl, _⟩ :=
     physicalValueRel_tagged_readTag (flag := false) state.related.heap left
-  obtain ⟨addr, live, capture, base, size, liveState, _, ext, mapped, _, _, desc⟩ :=
+  obtain ⟨addr, live, capture, base, size, liveState, _, ext, mapped, _, liveD, desc⟩ :=
     papRun_warm_capture provider q st w _ state dispatch descriptors left
   obtain ⟨counted, after, same, bytes, counts⟩ := pap_run_counts q i
     (m := filteredPhysical q (filteredBody q i)) (env := hosts.env) (addr := addr)
@@ -70,7 +83,7 @@ theorem filtered_run_ready (q : Invocation) (i : ScheduleIndices q)
       exact ⟨next, filteredPhysical_run_dec_slot_tail q _ [] resolved call step,
         exec, cursor, nonterminal_decrementStep_preserves_readClosureCapture
           step read (count.symm ▸ lt) persist⟩)
-  obtain ⟨_, _, _, _, _, tables, _⟩ := countRuns_filteredPhysical_preserves_frame
+  obtain ⟨_, _, _, _, countedD, tables, _⟩ := countRuns_filteredPhysical_preserves_frame
     q _ resolved (retained_counts q i) (counts 0)
   have miss := pap_closureMatches_zero_miss q after mapped
   obtain ⟨final, app, ks, hit, saved, clear, appRel, related, frame, cursor⟩ :=
@@ -86,12 +99,13 @@ theorem filtered_run_ready (q : Invocation) (i : ScheduleIndices q)
   have second := PhysicalValueRel.witnessExtension ext right
   refine ⟨addr, final, _, base, ?_, pap_consumed_executionState q after frame cursor related,
     ext, mapped, ⟨app, saved, lane, laneAt, eq.symm⟩, pap_answer_physicalValueRel q hx second,
-    fun tail => pap_consumed_returnPost q tail related clear hx second, ?_⟩
+    fun tail => pap_consumed_returnPost q tail related clear hx second,
+    ⟨_, live, counted, capture, counts, countedD.trans (liveD.trans dispatch.symm),
+      miss, hit, field⟩, ?_⟩
   · rw [cursor, same, size, base]
   exact filtered_run q i (filteredPhysical_run_projPartial_tail q i _ [] resolved capture)
     counts (filteredPhysical_run_projMatch0_tail q i _ [] resolved miss)
     (filteredPhysical_run_projMatch1_tail q i _ [] resolved hit)
     (filteredPhysical_run_projField_tail q i _ [] resolved field)
-
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

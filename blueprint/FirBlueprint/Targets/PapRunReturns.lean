@@ -67,7 +67,7 @@ theorem filtered_projection_returns (first : Bool) (steps : List (Bool × Nat))
   obtain ⟨heap, x, y, w, prep, size, sharing, _, _, state, _, _, dispatch, desc,
     _, _, _, _, _, _, left, right, _⟩ :=
     filteredPhysical_prepareTags q (filteredBody q i) provider share
-  obtain ⟨addr, final, w', base, cursor, consumed, ext, mapped, saved, repr, post, run⟩ :=
+  obtain ⟨addr, final, w', base, cursor, consumed, ext, mapped, saved, repr, post, _, run⟩ :=
     filtered_run_ready q i resolved state dispatch desc left right
   obtain ⟨x', y', _, leftEq, rightEq, _, readX, readY, _, _, status⟩ :=
     pap_run_end_state_at q consumed ext mapped left right repr
@@ -81,6 +81,5 @@ theorem filtered_projection_returns (first : Bool) (steps : List (Bool × Nat))
   rcases status with ⟨last, _, dead⟩ | ⟨more, hdr, _, live, kind, _, _, refs, _⟩
   · exact .inl ⟨last, dead⟩
   · exact .inr ⟨more, hdr, live, kind, refs⟩
-
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
