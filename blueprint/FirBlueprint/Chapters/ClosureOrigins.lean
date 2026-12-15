@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PairCountPath
 import FirBlueprint.Targets.PairCapturePath
 import FirBlueprint.Targets.PairGeneratedRoot
 import FirBlueprint.Targets.PairRuntimeMembers
@@ -1901,4 +1902,169 @@ Checked compilation and a schedule length plus nine within the index space give 
 
 :::proof "closure-origin-checkedcapture" (uses := "closure-origin-root, closure-origin-lowered, closure-origin-capturepath, closure-origin-accepted")
 Take the generated export and its entry frame, bound the import count by lowering, then specialize to the two checked compilations.
+:::
+
+# From a live closure to the exported result
+%%%
+tag := "closure-counted-return"
+%%%
+
+:::theorem "closure-origin-countsupport" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.inc_supported, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.executeStep_counted_inc, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.dec_supported, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.executeStep_counted_dec") (autoDeps := false)
+A nonoverflowing increment and a decrement strictly below the current count satisfy the compiler’s ordinary effect predicates at the caller. Their source steps change only the count and the remaining code.
+:::
+
+:::proof "closure-origin-countsupport" (uses := "closure-origin-capturecode, closure-origin-changes")
+Recover the object local and look up the captured closure. The singleton heap makes the header bound the arithmetic bound on the new count. Evaluate the matching source instruction.
+:::
+
+:::theorem "closure-origin-liveheader" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveClosureHeader_of_liveHeapRel, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveHeap_header") (autoDeps := false)
+A related live heap exposes the physical closure header, its exact reference count, its single capture and the matching dispatch descriptor.
+:::
+
+:::proof "closure-origin-liveheader"
+Read the cell relation at location zero. Its closure case identifies the header fields and ties the object descriptor to the same address.
+:::
+
+:::theorem "closure-origin-slotaddress" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.slot_address, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.slot_address_value_eq_heapBase, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.slot_address_at_heapBase") (autoDeps := false)
+When caller slot two contains the heap base, the address assigned to source location zero has exactly that value and is classified as a heap pointer.
+:::
+
+:::proof "closure-origin-slotaddress"
+Read the environment relation at the closure binding. Its physical object representation fixes the word. Both address values fit the word size, so equality of their encodings gives equality of the addresses.
+:::
+
+:::theorem "closure-origin-countindices" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCode_adapt_nil, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCode_adapt_cons, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCode_adapt_length, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCode_adapt_getElem?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCode_adapt_getElem, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countCode_adapt") (autoDeps := false)
+The adapted reference count sequence has twice as many instructions as operations. Operation number i reads local two and calls the import selected for its direction and amount.
+:::
+
+:::proof "closure-origin-countindices"
+Split the head pair and recurse on the tail. Index the two instructions at twice the operation number and its successor.
+:::
+
+:::theorem "closure-origin-pairindices" (parent := "execution") (uses := "closure-origin-family") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.callIndex_project_symbolicModule, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.callIndex_main_symbolicModule, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.callIndex_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.callIndex_main, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.instruction_call_project, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.instruction_call_main, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.adapted_internal_functions, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.call_project_selects_internal, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.call_main_selects_internal, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.adapt_projectRow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.adapted_exports") (autoDeps := false)
+The internal calls of the lowered module select the projection and caller immediately after the imports, in that order. The adapted source map and exports identify the same functions.
+:::
+
+:::proof "closure-origin-pairindices" (uses := "closure-origin-lowered")
+Rule out declaration imports, then compute the two function searches. Transport the resulting indices through adaptation and compute the body of the projection.
+:::
+
+:::theorem "closure-origin-countlayout" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.entryRow_functionTerminal_nil, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.entryRow_body_adapted, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.capture_store_adapted, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.return_tail_adapted, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.entryRow_body_count_split, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.entryRow_body_count_split_exact") (autoDeps := false)
+Every split of the count schedule splits the generated body into the three capture instructions, both adapted count sequences, the dispatcher and a store to local three followed by a load and return.
+:::
+
+:::proof "closure-origin-countlayout" (uses := "closure-origin-pairindices, closure-origin-capturecode, closure-origin-capturetape")
+The capture alone is longer than the projection, so the supported caller selects the other internal function. Split its adaptation at each concatenation and compute the two fixed ends.
+:::
+
+:::theorem "closure-origin-countinversion" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.compileCode_inc_invert, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.compileCode_dec_invert, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.compileCode_rcPrefix_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.codeAdapted_rcPrefix_split, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.codeAdaptedWithSuffix_rcPrefix_split") (autoDeps := false)
+If the closure binding has object kind, adaptation of a count prefix followed by arbitrary code factors into the adapted counts and the adapted continuation. An existing suffix remains attached to the continuation.
+:::
+
+:::proof "closure-origin-countinversion"
+Invert compilation of either count operation. Induct on the prefix, split the adapter over concatenation and reattach any trailing instructions.
+:::
+
+:::theorem "closure-origin-pairfields" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resolution_captures, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resolution_targetResultKind, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resolution_calleeEnv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resolution_fields") (autoDeps := false)
+Every resolution at the pair call uses the closure at source location zero. It binds the captured and supplied values in order, selects the projection body and returns the object kind.
+:::
+
+:::proof "closure-origin-pairfields" (uses := "closure-origin-resolvepair, closure-origin-classify, closure-origin-results")
+Invert the two lookups and inspect the closure cell. Identify the selected declaration, then evaluate its parameter kinds, result, binding and body.
+:::
+
+:::theorem "closure-origin-projectcode" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.callee_row") (autoDeps := false)
+The generated callee row for the projection returns the chosen parameter. Its Wasm code loads local zero or one and returns.
+:::
+
+:::proof "closure-origin-projectcode" (uses := "closure-origin-locals, closure-origin-pairindices")
+Use the two possible lowered rows and the declaration name to identify the projection. Compute its adaptation and read the declaration body.
+:::
+
+:::theorem "closure-origin-countglobals" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.incCall_preserves_globals_externals_cursor, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.decCall_preserves_globals_externals_cursor, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.countRuntimeHost_preserves_globals_externals_cursor, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resolvedCountCall_preserves_globals_externals_cursor, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.callIndexCountCall_preserves_globals_externals_cursor") (autoDeps := false)
+Successful checked count operations preserve the allocation cursor, host and Wasm globals and installed externals. This holds even for the recursive decrement path, including a call resolved by its import index.
+:::
+
+:::proof "closure-origin-countglobals"
+Track the cursor through each header write and the fold over released children. Inspect the successful runtime calls and the mapping from the selected import to the resolved host function.
+:::
+
+:::theorem "closure-origin-callertape" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.compileLetValue_applyPair, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.compileLetValue_applyPair_eq_dispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.caller_tail_tape_of_unfiltered") (autoDeps := false)
+With unfiltered candidates, the adapted tail at the saturated call starts with the generated dispatcher. It then stores and reads slot three and returns, before any extra suffix.
+:::
+
+:::proof "closure-origin-callertape" (uses := "closure-origin-capturecode, closure-origin-branches, closure-origin-classify, closure-origin-results")
+Compile the supplied operand and identify the candidate chain. Invert adaptation of the binding and return, and compute their common local index.
+:::
+
+:::definition "closure-origin-atcode" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.AtCode") (autoDeps := false)
+A validated code state records the active function and witness. Both the active result and the result selected by the outer export have object kind. The latter is read from the checked stack of saved callers.
+:::
+
+:::theorem "closure-origin-callpath" (parent := "execution") (uses := "closure-origin-atcode, closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.enter_projection") (autoDeps := false)
+At the end of the count schedule a saturated application enters the selected projection with its two-instruction body. It retains the current witness and the original export result kind.
+:::
+
+:::proof "closure-origin-callpath" (uses := "closure-origin-selection, closure-origin-resolvepair, closure-origin-retention, closure-origin-enter, closure-origin-projectcode, closure-origin-pairfields")
+Resolve the unfiltered call and prove room for retaining the captured value. Stage the source push with no target steps, then enter the generated callee using the validated caller stack.
+:::
+
+:::theorem "closure-origin-bindpath" (parent := "execution") (uses := "closure-origin-atcode") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resume_projection") (autoDeps := false)
+The callee return takes two structured steps. A positive number of further steps restores the caller with the same witness and the original result kind.
+:::
+
+:::proof "closure-origin-bindpath" (uses := "closure-origin-returns, closure-origin-deliver")
+Admit the selected return from the parameter binding, use the checked return rule and discharge the saved bind. The empty source stack now identifies the original result kind.
+:::
+
+:::theorem "closure-origin-finishpath" (parent := "execution") (uses := "closure-origin-atcode, closure-origin-rootargs, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.finish_projection") (autoDeps := false)
+A structured path from the generated entry to the resumed caller suffices for termination of the exported function with the refined return postcondition, given the entry arity.
+:::
+
+:::proof "closure-origin-finishpath" (uses := "closure-origin-returns, closure-origin-deliver")
+Use the result binding to validate the last return. Pass the resulting yield and supported stack to the terminal bridge, which unwinds any remaining labels.
+:::
+
+:::definition "closure-origin-counting" (parent := "execution") (uses := "closure-origin-trial, closure-origin-callerrest") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.Counting") (autoDeps := false)
+During the count prefix, validation relates the current heap and code to the store and witness at the capture checkpoint. The current count and unexecuted suffix index the relation.
+:::
+
+:::theorem "closure-origin-countpath" (parent := "execution") (uses := "closure-origin-counting") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.Counting.advance") (autoDeps := false)
+Any prefix accepted by the balance test takes exactly two structured steps per operation. It leaves the witness, caller locals and target frames unchanged.
+:::
+
+:::proof "closure-origin-countpath" (uses := "closure-origin-countsupport")
+Induct on the prefix. Each successful test supplies the support needed by the validated increment or decrement rule. Add its two steps to the remaining path.
+:::
+
+:::theorem "closure-origin-remaining" (parent := "execution") (uses := "closure-origin-counting, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.Counting.remaining_code") (autoDeps := false)
+At every cut in the unfiltered schedule the current Wasm code starts with twice as many instructions as there are remaining count operations, followed by dispatch and the caller return sequence.
+:::
+
+:::proof "closure-origin-remaining" (uses := "closure-origin-countinversion, closure-origin-capturecode, closure-origin-callertape, closure-origin-countindices")
+Invert the remaining count prefix and the application. Read the resulting tape from the structured focus.
+:::
+
+:::theorem "closure-origin-headerpath" (parent := "execution") (uses := "closure-origin-checkpoint, closure-origin-counting") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.Counting.read_header, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.Captured.prefix_path") (autoDeps := false)
+After the initial three instructions and two more per executed operation, the live header at the heap base contains exactly the count computed by the source balance test. This holds at every split of the schedule.
+:::
+
+:::proof "closure-origin-headerpath" (uses := "closure-origin-slotaddress, closure-origin-liveheader, closure-origin-split, closure-origin-countpath")
+Follow the source and validated target to the same split. The unchanged local pins the witness address to the heap base. Read the count through the current heap relation.
+:::
+
+:::theorem "closure-origin-countreturn" (parent := "execution") (uses := "closure-origin-checkpoint, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.Captured.export, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checked_count_path") (autoDeps := false)
+The checkpoint suffices for a validated execution through saturation and both returns, with the generated unfiltered caller and object result. Checked compilation supplies the checkpoint under the schedule size and input bounds.
+:::
+
+:::proof "closure-origin-countreturn" (uses := "closure-origin-headerpath, closure-origin-callpath, closure-origin-bindpath, closure-origin-finishpath, closure-origin-countlayout, closure-origin-captureslot, closure-origin-checkedcapture")
+Use the last cut, enter the selected callee and resume the caller. The adapted caller has exactly two parameters. Apply the terminal bridge to the composed path.
+:::
+
+:::theorem "closure-origin-fifth" (parent := "execution") (uses := "closure-origin-example, closure-origin-rootargs, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.projection_counted") (autoDeps := false)
+For both checked projections the header at the fifth Wasm step has two owners and one captured field. The exported call returns a single word decoding to the chosen input for every encodable pair.
+:::
+
+:::proof "closure-origin-fifth" (uses := "closure-origin-accepted, closure-origin-countreturn, closure-origin-headerpath, closure-origin-decoding")
+Split the schedule just after the increment. Evaluate its balance and decode the result of the same compiled export using the return relation.
 :::
