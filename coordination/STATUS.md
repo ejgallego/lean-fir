@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave AB checks filtered validation, host slots and numeric relocation. Physical validation and execution remain separate. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave AB on `a6bf4313a` reviewed and integrated at `24a7c8b48`. Local proofs only. No contract, pin or publication changes. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave AC integrates physical validation and the conditional four-fuel cutoff. The individual host calls remain to be discharged. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave AC on `0baacea47` reviewed and integrated at `c0e0e2e0a`. Local proofs only. No contract, pin or publication changes. |
 
 ## Proof checkpoints
 

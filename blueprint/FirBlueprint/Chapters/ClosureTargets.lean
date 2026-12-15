@@ -1,3 +1,5 @@
+import FirBlueprint.Targets.PapPhysicalInitial
+import FirBlueprint.Targets.PapPhysicalRun
 import FirBlueprint.Targets.PapCheckFiltered
 import FirBlueprint.Targets.PapScanAdmission
 import FirBlueprint.Targets.PapScanCall
@@ -604,4 +606,272 @@ Alternate increments and decrements using 2,147,483,645 distinct
 amounts. There are 4,294,967,290 distinct updates. Adding six fits
 exactly and adding eight exceeds the bound. This arithmetic says
 nothing about failure of a run.
+:::
+
+
+# The filtered physical module
+%%%
+tag := "filtered-layout"
+%%%
+
+:::definition "closure-target-physical" (parent := "execution") (uses := "closure-target-pair, closure-origin-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical") (autoDeps := false)
+The filtered physical layout keeps both function signatures and
+the projection body. The caller body is a parameter. Adapt the
+shorter import list and place both exports immediately after it.
+:::
+
+:::theorem "closure-target-size" (parent := "execution") (uses := "closure-target-physical, closure-target-tape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredBody_length, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredBody_allInstrs_length, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredBody_length_eq_body_length, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.body_allInstrs_length_eq_filteredBody_add, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_quantitative_reduction") (autoDeps := false)
+For n updates the caller has 10 + 2n top-level instructions and
+22 + 2n instructions counting nested branches. Filtering removes
+four imports and fourteen nested instructions without changing the
+top-level count.
+:::
+
+:::proof "closure-target-size" (uses := "closure-target-physicalslots, closure-origin-physicalsize")
+Split the caller at the updates and the dispatch. Each update adds
+two instructions. Removing the caller alternative changes the size
+of the nested fallback alone.
+:::
+
+:::theorem "closure-target-bounds" (parent := "execution") (uses := "closure-target-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_imports_length, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_func_count_le_uint32_of_pos_amount_le, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_func_count_le_uint32_of_amount_le") (autoDeps := false)
+The filtered imports and both declared functions fit in the 32-bit
+index space when every amount lies between one and
+2,147,483,645 inclusive. Allowing zero reduces the sufficient maximum to
+2,147,483,644.
+:::
+
+:::proof "closure-target-bounds" (uses := "closure-target-count, closure-origin-amounts")
+The adapted import count equals the symbolic count. Bound the
+number of distinct updates by twice the number of possible amounts
+and include six fixed slots.
+:::
+
+:::theorem "closure-target-tight" (parent := "execution") (uses := "closure-target-physical, named-entry-alternating") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_filtered_func_count_tight, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_filtered_func_count_exceeding_uint32") (autoDeps := false)
+Alternating updates with 2,147,483,645 distinct positive amounts
+use the entire function index space. One further amount exceeds
+it by two slots. Both schedules end with one owner.
+:::
+
+:::proof "closure-target-tight" (uses := "closure-target-bounds, closure-target-count, named-entry-alternatingcount")
+Enumerate the positive amounts and both directions, then use the
+exact import count. The witnesses are symbolic.
+:::
+
+:::theorem "closure-target-range" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_func_count_le_uint32_of_prefix_range, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_func_count_le_uint32_of_prefix_range_pos, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_func_count_le_uint32_of_prefix_upper") (autoDeps := false)
+The same bounds apply to the span of reachable prefix counts.
+A uniform upper bound of 2,147,483,645 on these counts suffices
+even for schedules with zero updates.
+:::
+
+:::proof "closure-target-range" (uses := "closure-target-bounds, named-entry-countspan, named-entry-spanwidth")
+Each amount is a difference of two prefix counts. The lower
+endpoint can be taken to be one since the closure stays live.
+:::
+
+
+# Validation and adaptation
+%%%
+tag := "filtered-adaptation"
+%%%
+
+:::theorem "closure-target-interface" (parent := "execution") (uses := "closure-target-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_project_sig, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_main_sig, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_interface") (autoDeps := false)
+Both defined function slots have signature two words to one word.
+The physical interface passes validation for any caller body.
+:::
+
+:::proof "closure-target-interface" (uses := "closure-target-physicalslots")
+Look up each function just beyond the imported slots. The two
+export names are distinct and there is no start function.
+:::
+
+:::theorem "closure-target-fixed" (parent := "execution") (uses := "closure-target-physical, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_proj_sigs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_funcSig?_counts, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_callIndex?_slot_eq_iff") (autoDeps := false)
+The four fixed projection slots each take and return one word.
+Every update slot takes one word and returns nothing. Successful
+runtime lookups share a slot exactly when their operations agree.
+:::
+
+:::proof "closure-target-fixed" (uses := "closure-target-retainedslots, closure-target-physicalslots")
+Transfer the fixed and scheduled lookups from the original indices.
+Read the physical signatures. A slot identifies a single import.
+:::
+
+:::theorem "closure-target-domain" (parent := "execution") (uses := "closure-target-physical, closure-origin-indices") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_import_slot_iff_mem_visited, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_import_slot_iff_mem_visited") (autoDeps := false)
+The four projection indices together with the scheduled count
+indices cover exactly the import slots. This is a static statement
+about the indices in the caller.
+:::
+
+:::proof "closure-target-domain" (uses := "closure-target-retainedslots, closure-target-slot, closure-target-imports, closure-target-count")
+For an arbitrary slot, look up its unique operation and classify it
+as a fixed operation or one of the updates. Conversely each listed
+index comes from an import lookup.
+:::
+
+:::theorem "closure-target-types" (parent := "execution") (uses := "closure-target-physical, closure-target-tape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_entry_types") (autoDeps := false)
+Given the projection and count signatures, the full caller type
+check reaches a return with empty stack and the result local initialized.
+:::
+
+:::proof "closure-target-types" (uses := "closure-target-fixed, closure-origin-branchtypes, closure-origin-partialtypes, closure-origin-counttypes, closure-origin-capturetypes")
+Pass the empty stack through the capture and count sequence.
+Check both projection arms against the unreachable fallback, then
+check the final store, load and return.
+:::
+
+:::theorem "closure-target-refs" (parent := "execution") (uses := "closure-target-physical, closure-target-tape, closure-target-branchtape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_pairDispatch_refs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_entry_refs") (autoDeps := false)
+Given the projection and count signatures, every instruction in the
+caller uses valid references, including the unselected branches.
+:::
+
+:::proof "closure-target-refs" (uses := "closure-target-fixed, closure-origin-countrefs, closure-origin-branchrefs")
+Split the reference check at the count sequence. Use the fixed
+signatures for the projection branches and the four local slots.
+:::
+
+:::theorem "closure-target-depth" (parent := "execution") (uses := "closure-target-tape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredBody_checkBranchDepth") (autoDeps := false)
+Branch-depth validation succeeds from every initial depth.
+:::
+
+:::proof "closure-target-depth"
+Traverse the linear prefix and both nested conditionals. The
+fallback is unreachable and the final instructions add no branch.
+:::
+
+:::theorem "closure-target-validated" (parent := "execution") (uses := "closure-target-physical, closure-target-tape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_valid") (autoDeps := false)
+Talos validates the filtered physical module for any schedule
+index witness.
+:::
+
+:::proof "closure-target-validated" (uses := "closure-target-interface, closure-target-fixed, closure-target-refs, closure-target-types, closure-target-depth, closure-origin-projectchecks, closure-origin-finaltypes")
+Supply the projection and count signatures to both checks. Apply
+the function checks to the projection and caller, then combine
+these with the interface check.
+:::
+
+:::theorem "closure-target-adapted" (parent := "execution") (uses := "closure-target-physical, closure-target-tape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairRow_functionTerminal_nil, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.adapt_pairRow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.adapt_pairModule") (autoDeps := false)
+Given physical validation, adapting the filtered symbolic module
+produces exactly this physical layout with the predicted body.
+:::
+
+:::proof "closure-target-adapted" (uses := "closure-target-exports, closure-target-valid, closure-target-numeric, closure-origin-pairindices")
+The explicit return needs no extra terminal instruction. Adapt both
+functions and exports, then use the symbolic and physical checks.
+:::
+
+:::theorem "closure-target-entry" (parent := "execution") (uses := "closure-target-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_findExport_main, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_run_main_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_run_main_outOfFuel") (autoDeps := false)
+The main export is the second defined slot. A return or fuel
+exhaustion in its body gives the corresponding invocation result,
+with the caller’s stack suffix preserved on return.
+:::
+
+:::proof "closure-target-entry"
+Resolve the entry past the imports, unpack the two parameters,
+initialize both local slots and apply the body equation.
+:::
+
+:::theorem "closure-target-accepted" (parent := "execution") (uses := "closure-target-physical, closure-target-tape, closure-target-scan") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_accepted") (autoDeps := false)
+For any balanced schedule the selected lowering, adapter and
+concrete host resolver succeed. The resulting module has the
+predicted caller and export offset, with one host per retained
+import. There is no width premise for these pass results.
+:::
+
+:::proof "closure-target-accepted" (uses := "closure-target-lower, closure-target-valid, closure-target-resolved, closure-target-adapted, closure-target-validated, closure-target-entry, closure-target-size, closure-origin-numeric")
+Choose the ordinary numeric witness. Physical validation discharges
+the adapter premise. Combine the exact module equation with export
+lookup, resolved keys, host count and the instruction count.
+:::
+
+
+# Executing the filtered caller
+%%%
+tag := "filtered-execution"
+%%%
+
+:::theorem "closure-target-world" (parent := "execution") (uses := "closure-target-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pairModule_lazyCacheValidationFacts, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_initialStore_fields, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_initialWorld") (autoDeps := false)
+The initial store agrees with the empty source runtime, one target
+and one capture descriptor for any reserve that fits from the heap
+base. Cache and allocation alignment hold.
+:::
+
+:::proof "closure-target-world" (uses := "closure-target-tables, unified-reuse-closure-pap-initial")
+Compute the initial fields, use the empty cache and location map,
+and install the filtered closure tables.
+:::
+
+:::theorem "closure-target-prepare" (parent := "execution") (uses := "closure-target-physical, named-entry-tagpair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_prepareTags") (autoDeps := false)
+For any two unsigned 64-bit tags the initial store can encode both
+arguments and retain forty bytes for the closure. The words coincide
+exactly for equal tags that are immediate or deliberately shared.
+Both tags decode and the source arguments bind in order.
+:::
+
+:::proof "closure-target-prepare" (uses := "closure-target-world, named-entry-tagcache, named-entry-warmread, named-entry-pairbinding")
+Reserve the input cost and the closure together. Apply tag preparation,
+transport cache agreement and read the encoded arguments back.
+:::
+
+:::theorem "closure-target-unary" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.run_unary_runtime_host_tail") (autoDeps := false)
+A unary runtime import in a module with the adapted import list
+executes the resolved host function at any fuel. A successful host
+invocation of the declared return arity preserves every stack suffix.
+:::
+
+:::proof "closure-target-unary"
+Use the numeric lookup to identify the import and resolved function.
+The interpreter takes one argument and appends the declared results.
+:::
+
+:::theorem "closure-target-callee" (parent := "execution") (uses := "closure-target-physical") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_callee_run, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filteredPhysical_callee_run_zero") (autoDeps := false)
+The internal projection returns the chosen argument with one or
+more fuel units. With zero fuel it stops. Neither choice changes
+the store on success.
+:::
+
+:::proof "closure-target-callee"
+The index after the imports selects the first defined function.
+Evaluate the selected parameter load and return.
+:::
+
+:::definition "closure-target-runs" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CountRuns") (autoDeps := false)
+A sequence of count calls threads the store through the given
+indices at a fixed fuel, passing the closure address to each call
+and accepting no result values.
+:::
+
+:::theorem "closure-target-capture" (parent := "execution") (uses := "closure-target-runs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_capture_prefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_count_tape") (autoDeps := false)
+At positive fuel a successful capture puts the new address in local
+two. A sequence of count calls then leaves that local intact and
+passes its final store to the remaining code.
+:::
+
+:::proof "closure-target-capture"
+Reduce the capture prefix and induct on the sequence of calls.
+Each update reloads the same address.
+:::
+
+:::theorem "closure-target-saturated" (parent := "execution") (uses := "closure-origin-branchtape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dispatch_saturated_exec, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dispatchBranch_outOfFuel") (autoDeps := false)
+Given a miss at zero captures, a hit at one and a successful field
+read, the saturated branch returns the projection call’s result at
+fuel four or more when the callee succeeds. Lower fuel runs out
+when the callee exhausts at zero and the host calls succeed.
+:::
+
+:::proof "closure-target-saturated"
+Follow the two chosen conditional arms and the call into the
+projection. At low fuel stop at the first unavailable nested step.
+:::
+
+:::theorem "closure-target-cutoff" (parent := "execution") (uses := "closure-target-physical, closure-target-tape, closure-target-runs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_run") (autoDeps := false)
+Assume successful capture, count calls, matcher outcomes and field
+read at the indicated slots for every host fuel. The filtered export
+then runs out exactly below four fuel units. It returns the retrieved
+field or the second parameter according to the selector and preserves
+the caller’s stack suffix.
+:::
+
+:::proof "closure-target-cutoff" (uses := "closure-target-entry, closure-target-callee, closure-target-capture, closure-target-saturated")
+Move the capture and update prefix past the execution equation.
+The count calls are sequential at a common depth. The saturated
+branch and the internal projection determine the cutoff.
 :::

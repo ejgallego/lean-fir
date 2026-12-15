@@ -92,9 +92,16 @@ run_cmd do
           let some (heap, stack) :=
               NamedEntry.embedInputs? prog (PairProgram.entry steps) args start.host.runtime.heap
             | throwError "{cfg} input encoding failed"
-          let .Success [.i32 bits, .i64 83] st := Wasm.run (64 + steps.length * 2) m idx
-              (replaceHeap start heap) (stack ++ [.i64 83]) hosts.env
+          let startArgs := stack ++ [.i64 83]
+          let ready := replaceHeap start heap
+          for fuel in [0, 1, 2, 3] do
+            let .OutOfFuel := Wasm.run fuel m idx ready startArgs hosts.env
+              | throwError "{cfg} unexpected result with fuel {fuel}"
+          let .Success [.i32 bits, .i64 83] st := Wasm.run 4 m idx ready startArgs hosts.env
             | throwError "{cfg} failed return or suffix"
+          let [rhs, lhs] := stack | throwError "{cfg} wrong parameter order or count"
+          unless Wasm.Value.i32 bits == (if first then lhs else rhs) do
+            throwError "{cfg} returned a different representation"
           let after := st.host.runtime.heap
           let .ok result := readTag after (Word32.ofUInt32 bits) | throwError "{cfg} missing result"
           let some addr := Word32.ofNat? heap.heapCursor | throwError "{cfg} bad address"
