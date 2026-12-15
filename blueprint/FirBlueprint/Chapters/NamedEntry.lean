@@ -1,3 +1,13 @@
+import FirBlueprint.Targets.EmbedExact
+import FirBlueprint.Targets.EmbedEntry
+import FirBlueprint.Targets.EmbedFresh
+import FirBlueprint.Targets.EmbedCut
+import FirBlueprint.Targets.EmbedProjection
+import FirBlueprint.Targets.EmbedResult
+import FirBlueprint.Targets.EmbedNoHeap
+import FirBlueprint.Targets.EmbedRollback
+import FirBlueprint.Targets.EmbedTrap
+import FirBlueprint.Targets.EmbedSize
 import FirBlueprint.Targets.WarmCapacity
 import FirBlueprint.Targets.WarmAlias
 import FirBlueprint.Targets.WarmExport
@@ -693,4 +703,209 @@ For every receiver variant and every pair of unsigned 64-bit tags, the productio
 
 :::proof "named-entry-prepared" (uses := "named-entry-inputcost, named-entry-warmstart, named-entry-tagpair, named-entry-tagcache, named-entry-warmentry, closure-origin-receiverrun, named-entry-warmrun")
 Start from the checked compilation and reserve at most 120 bytes. Prepare both arguments, transport the cache and instantiate the entry criterion with the rejecting provider. Compose the source result and the concrete run at the generated export index.
+:::
+
+# Mixed argument lists
+%%%
+tag := "mixed-argument-lists"
+%%%
+
+:::definition "named-entry-portable" (parent := "execution") (uses := "source-value-forms") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.Portable") (autoDeps := false)
+A portable input needs no location from the caller’s heap. A full-width tag qualifies, even when the target needs a new cell for it. A heap object and a nonempty reuse token both require a location.
+:::
+
+:::definition "named-entry-rowbytes" (parent := "execution") (uses := "named-entry-tagstore, source-value-forms") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.argumentBytes, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.rowBytes") (autoDeps := false)
+Charge each occurrence of a large tag separately. The total counts the heap space needed to embed the arguments before reserving space for the function body.
+:::
+
+:::definition "named-entry-embed" (parent := "execution") (uses := "named-entry-basic, abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedLane?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedInputs?") (autoDeps := false)
+Look up the generated parameter kinds. Traverse the source arguments from left to right, using the production tag encoder or the scalar conversion. Push each resulting word onto the Wasm operand stack. A failed conversion or a length mismatch rejects the row.
+:::
+
+:::theorem "named-entry-embedsuffix" (parent := "execution") (uses := "named-entry-rowbytes, named-entry-embed") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.rowBytes_cons, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow?_suffix") (autoDeps := false)
+The byte charge adds at the head. Whatever the initial stack suffix, the encoder computes the same heap and pushes the same prefix, or fails independently of the suffix.
+:::
+
+:::proof "named-entry-embedsuffix"
+Induct on the kinds and split on the first encoding result. The success case reduces to associativity of stack concatenation.
+:::
+
+:::definition "named-entry-large" (parent := "execution") (uses := "named-entry-rowbytes") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.isLargeTag") (autoDeps := false)
+A tag needs a separate cell exactly when its payload exceeds the immediate bound.
+:::
+
+:::theorem "named-entry-rowcost" (parent := "execution") (uses := "named-entry-large, named-entry-rowbytes, named-entry-fresh, named-entry-portable") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.rowBytes_eq_mul_countP, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.rowBytes_eq_zero_and_portable_iff_freshEncodable, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.rowBytes_le_mul_length, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.rowBytes_append") (autoDeps := false)
+The cost is forty bytes per large tag, additive across concatenation and at most forty times the row length. On portable inputs, zero cost is equivalent to fresh encodability throughout.
+:::
+
+:::proof "named-entry-rowcost" (uses := "named-entry-embedsuffix")
+Compute the cost of each value by its constructor. Sum the indicator for a large tag and use nonnegativity to characterize a zero total.
+:::
+
+:::theorem "named-entry-embedtyped" (parent := "execution") (uses := "named-entry-embed, semantic-value-at-abi, named-entry-portable") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedLane?_typed, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow?_typed") (autoDeps := false)
+Every successful embedding has the declared arity, a semantic ABI type for each argument and no borrowed locations. The implication needs no heap invariant.
+:::
+
+:::proof "named-entry-embedtyped" (uses := "named-entry-basic")
+A successful tag branch fixes both kind and value form. Invert the basic conversion for every other successful lane, then induct on the row.
+:::
+
+:::theorem "named-entry-embedcut" (parent := "execution") (uses := "named-entry-embed") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow?_append, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow?_cut_unique, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow?_cut") (autoDeps := false)
+Cut a row after the same number of kinds and values. The composite computation factors through the unique intermediate heap and prefix, which has exactly the length of the cut.
+:::
+
+:::proof "named-entry-embedcut" (uses := "named-entry-embedsuffix")
+Induct on the first row and use suffix preservation to identify the pushed prefix. Cancel the common suffix to prove uniqueness.
+:::
+
+:::theorem "named-entry-embedfresh" (parent := "execution") (uses := "named-entry-embed, named-entry-fresh, named-entry-freshinputs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedLane?_fresh, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow?_fresh, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedInputs?_fresh") (autoDeps := false)
+On fresh-encodable values, the embedding preserves the heap and gives exactly the earlier stack, including rejection on an incompatible signature.
+:::
+
+:::proof "named-entry-embedfresh" (uses := "named-entry-embedsuffix, named-entry-refpick, named-entry-stackencoder")
+Compare the two conversions on one lane. Induct with the same accumulator on both sides, then restore the caller suffix.
+:::
+
+:::theorem "named-entry-embedpair" (parent := "execution") (uses := "named-entry-embed, named-entry-rowbytes, named-entry-tagstore, closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow?_objectBoundary_pair, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.rowBytes_objectBoundary_pair, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedInputs?_objectBoundary_caller") (autoDeps := false)
+On the two-argument receiver, the generic computation is exactly independent preparation of the two tags. It has the same heap, stack order and charge.
+:::
+
+:::proof "named-entry-embedpair" (uses := "closure-origin-receiverkinds")
+Select the two object-compatible parameters and unfold both calls to the tag encoder, including either failure branch.
+:::
+
+
+# An exact allocation budget
+%%%
+tag := "exact-allocation-budget"
+%%%
+
+:::theorem "named-entry-embedend" (parent := "execution") (uses := "named-entry-tagstore") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.encodeTagged_success_extent") (autoDeps := false)
+On a valid frontier within the address space, every successful tag encoding advances the cursor by exactly the predicted cost. The next frontier remains valid and within range.
+:::
+
+:::proof "named-entry-embedend"
+For an allocated tag, recover the object allocation and payload write. Read the bound from the allocator and the frontier invariant from the promoted object relation.
+:::
+
+:::theorem "named-entry-embedtrap" (parent := "execution") (uses := "named-entry-embed") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.encodeTagged_error_addressSpaceExhausted, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedLane?_tagged_none_of_addressSpaceExhausted, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedLane?_tobject_none_of_addressSpaceExhausted") (autoDeps := false)
+If fewer than forty bytes remain, a large tag raises address-space exhaustion at the aligned end address. Both tag-compatible input kinds reject it.
+:::
+
+:::proof "named-entry-embedtrap"
+Evaluate the allocator guard before either payload write and propagate its error through both branches.
+:::
+
+:::theorem "named-entry-embedtotal" (parent := "execution") (uses := "named-entry-embed, named-entry-rowbytes, semantic-value-at-abi, named-entry-portable") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedLane?_total") (autoDeps := false)
+Every typed portable value can be embedded when its own charge and the requested remaining reserve fit. The resulting heap has exactly that charge deducted and retains a valid frontier.
+:::
+
+:::proof "named-entry-embedtotal" (uses := "named-entry-tagstep, named-entry-embedend, named-entry-basiclaw")
+Use the production tag cost for an object value. Portability rules out a borrowed location. The remaining cases use the basic conversion on the unchanged heap.
+:::
+
+:::theorem "named-entry-embedextent" (parent := "execution") (uses := "named-entry-embed, named-entry-rowbytes") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow?_extent") (autoDeps := false)
+A successful row on a valid bounded frontier advances the cursor by the full row cost. This conclusion needs no estimate of the required space in advance.
+:::
+
+:::proof "named-entry-embedextent" (uses := "named-entry-embedsuffix, named-entry-embedend, named-entry-basiclaw")
+Recover the exact change for the first encoding and use the new bounded frontier for the induction hypothesis.
+:::
+
+:::theorem "named-entry-embedfit" (parent := "execution") (uses := "named-entry-embed, named-entry-portable, named-entry-rowbytes, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow?_reject, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow?_fits_iff") (autoDeps := false)
+A row can be prepared with a specified reserve exactly when its arguments are typed and portable and their total charge plus that reserve fits. A bad type or a borrowed location anywhere rejects the row, regardless of earlier allocations.
+:::
+
+:::proof "named-entry-embedfit" (uses := "named-entry-embedtyped, named-entry-embedextent, named-entry-embedtotal, named-entry-embedsuffix")
+For necessity, read the final cursor and undo the charge. For sufficiency, give the first lane enough space for every subsequent lane and the final reserve.
+:::
+
+:::theorem "named-entry-embedruntime" (parent := "execution") (uses := "named-entry-embed, physical-value-relation, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedLane?_runtime") (autoDeps := false)
+One successful encoding with a post-allocation reserve extends the witness, preserves closure allocations and yields a represented word for the argument. The semantic runtime stays fixed.
+:::
+
+:::proof "named-entry-embedruntime" (uses := "named-entry-tagframe, named-entry-basiclaw")
+A tag uses the execution-state transport for the production encoder. A basic lane leaves both the heap and the witness unchanged.
+:::
+
+:::theorem "named-entry-embedrows" (parent := "execution") (uses := "named-entry-embed, named-entry-portable, named-entry-rowbytes, concrete-runtime-relation, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow?_of_typed") (autoDeps := false)
+A typed portable row with sufficient initial space produces a related stack in reverse order. The new witness extends the old one, the caller retains its reserve and the semantic runtime is unchanged.
+:::
+
+:::proof "named-entry-embedrows" (uses := "named-entry-embedtotal, named-entry-embedruntime, named-entry-embedsuffix")
+Encode the head, then prepare the rest on its heap. Extend the head’s representation through the remainder of the computation and use suffix preservation to put it in the correct stack position.
+:::
+
+:::theorem "named-entry-embedread" (parent := "execution") (uses := "physical-value-relation, concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow_witnessExtension, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow_tagged_readTag, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.embedRow_tagged_readTag_witnessExtension") (autoDeps := false)
+Every tagged argument in a related row has a word at the corresponding parameter position. Reading that word gives the original tag, also after a witness extension with a related heap.
+:::
+
+:::proof "named-entry-embedread" (uses := "named-entry-warmread")
+Invert the row at the requested index. Only the two tag-compatible kinds are possible. Use their common readback result and transport the row through the extension.
+:::
+
+
+# Which inputs can enter a compiled function?
+%%%
+tag := "compiled-function-inputs"
+%%%
+
+:::definition "named-entry-available" (parent := "execution") (uses := "refinement-witness") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.TagAvailable") (autoDeps := false)
+A tag is available in a witness if it fits immediately or a concrete address for that payload has already been recorded. Other values impose no tag condition.
+:::
+
+:::theorem "named-entry-emptylocations" (parent := "execution") (uses := "refinement-witness, concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.liveHeapRel_empty_no_locations, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.liveHeapRel_empty_locations_nil") (autoDeps := false)
+An empty source heap forces the map of source locations to be empty. This allows separate concrete storage for promoted tags.
+:::
+
+:::proof "named-entry-emptylocations"
+Read the reverse direction of the live heap relation at a putative mapped address. There is no source cell to supply.
+:::
+
+:::theorem "named-entry-availablefresh" (parent := "execution") (uses := "named-entry-available, named-entry-portable, named-entry-fresh") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.portable_and_tagAvailable_initialWitness_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.encodeRef?_tagged_exists_iff_tagAvailable") (autoDeps := false)
+Availability is the exact success criterion for encoding a tag with an existing witness. At the initial witness, portability together with availability reduces to fresh encodability.
+:::
+
+:::proof "named-entry-availablefresh" (uses := "named-entry-refpick")
+Invert the tagged reference relation. An initial witness has no recorded promotions.
+:::
+
+:::theorem "named-entry-availableinputs" (parent := "execution") (uses := "named-entry-available, named-entry-portable, semantic-value-at-abi, physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.physicalValueRel_portable_of_no_locations, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.physicalValueRel_exists_iff_of_no_locations, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.constructorArgumentsRelated_exists_iff_of_no_locations") (autoDeps := false)
+With no mapped locations, an argument row is representable exactly when it is semantically typed, portable and has all its large tags available.
+:::
+
+:::proof "named-entry-availableinputs" (uses := "named-entry-availablefresh, named-entry-basiclaw, named-entry-encoded")
+A represented location would contradict the empty map. For a large tag use the recorded address, and for the remaining portable inputs use their ordinary lane representation.
+:::
+
+:::theorem "named-entry-availablerow" (parent := "execution") (uses := "named-entry-available, generated-declaration-row, named-entry-encoder") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.encodeStack?_exists_iff_paramBindings_of_liveHeapRel_empty") (autoDeps := false)
+After parameter binding on an empty source heap, a stack exists precisely when the generated bindings are typed and every argument is portable and available.
+:::
+
+:::proof "named-entry-availablerow" (uses := "named-entry-bindings, named-entry-encoded, named-entry-emptylocations, named-entry-availableinputs")
+Replace stack existence with the physical row relation. Convert its semantic part to the binding criterion of the generated declaration.
+:::
+
+:::theorem "named-entry-storeentry" (parent := "execution") (uses := "lcnf-entry-condition, supported-export-package, concrete-runtime-relation, named-entry-encoder") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.checked_store_entry_iff") (autoDeps := false)
+For a checked, closure-flow-safe positive code entry with a selected result, some stack enters at the supplied store and witness exactly when the parameter encoder succeeds and the current state, cache, closure and primitive obligations hold. Several stacks can qualify.
+:::
+
+:::proof "named-entry-storeentry" (uses := "named-entry-classify, named-entry-result, named-entry-generated, named-entry-equivalence, named-entry-encoded, named-entry-actuals, named-entry-enter")
+Select the declaration and generated export. Invert a bound entry to recover a represented row. Conversely use the represented row to construct the environment, named step and entry.
+:::
+
+:::theorem "named-entry-rowtransport" (parent := "execution") (uses := "supported-export-package, lcnf-entry-condition, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.checked_embed_return_transport") (autoDeps := false)
+For a represented row with a related runtime, aligned cache and closure state and installed primitive laws, the chosen export has the bound entry. A body result proved with an empty caller suffix then suffices for every suffix at the actual terminal runtime.
+:::
+
+:::proof "named-entry-rowtransport" (uses := "named-entry-checked, named-entry-transport")
+Use the checked entry to obtain the arity and the unique binding. The named-call transport preserves the terminal state and gives an exact source fuel threshold.
+:::
+
+:::theorem "named-entry-embedexact" (parent := "execution") (uses := "named-entry-embed, named-entry-portable, named-entry-rowbytes, lcnf-entry-condition, supported-export-package, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.checked_embedding_iff") (autoDeps := false)
+Select a positive-arity code declaration with a result in a checked, closure-flow-safe program. Starting from the initial store, the independent embedding produces a bound entry exactly for typed portable arguments, space for preparation and the requested reserve, and the three primitive result laws. Returning from the export still requires a body-level proof.
+:::
+
+:::proof "named-entry-embedexact" (uses := "named-entry-classify, named-entry-result, named-entry-rowtransport, named-entry-required, named-entry-embedtyped, named-entry-embedextent, named-entry-embedrows, named-entry-tagcache, unified-reuse-closure-pap-initial")
+For a successful entry, subtract the exact preparation cost from the final budget and recover the primitive laws from the frame. In the converse direction, prepare the row and transport the validated initial cache. Apply the return transport to this precise store and argument stack.
 :::

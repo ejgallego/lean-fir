@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.EmbedBase
 import FirBlueprint.Targets.WarmPlan
 import FirBlueprint.Targets.InputCanonical
 import FirBlueprint.Targets.ObjectBoundaryLayout
@@ -29,6 +30,62 @@ run_cmd do
       ([.uint64], [.usize 0]), ([.object], [.object (.tagged 1)]),
       ([.tobject], [.object (.tagged 2147483648)])] do
     unless (encode kinds values).isNone do throwError "accepted invalid fresh input"
+
+  -- Exercise the independent encoder with a large tag before and after the
+  -- mixed row. The arrival order fixes the addresses, the stack reverses it.
+  let start := MemoryState.initial
+  let large := Value.object (.tagged 18446744073709551615)
+  let kinds := .tagged :: ks ++ [.tobject]
+  let values := large :: vs ++ [large]
+  let suffix : List Wasm.Value := [.i64 83, .i32 29]
+  let .some (heap, mixed) := embedRow? start kinds values suffix
+    | throwError "mixed promotion failed"
+  let expected := Wasm.Value.i32 (UInt32.ofNat (heapBase + 40)) ::
+    words ++ [.i32 (UInt32.ofNat heapBase)] ++ suffix
+  unless heap.heapCursor == heapBase + 80 && rowBytes values == 80 && mixed == expected do
+    throwError "wrong mixed allocation or stack"
+  for (k, v) in ([(.object, Value.object (.heap 0)), (.reuseToken, .reuseToken (some 0)),
+      (.tobject, .object (.heap 0)), (.uint32, .scalar (.float32Bits 0)), (.object, large)] : List (AbiKind × Value)) do
+    unless (embedRow? start (kinds ++ [k]) (values ++ [v]) suffix).isNone do
+      throwError "accepted bad final argument"
+  unless (embedRow? start kinds (values ++ [large]) suffix).isNone &&
+      (embedRow? start (kinds ++ [.tagged]) values suffix).isNone do
+    throwError "accepted wrong arity after promotions"
+
+/-! The oracle fixes the raw non-allocating lanes and charges 40 bytes per
+large argument. Check every ordered triple, including repeated payloads. -/
+
+run_cmd do
+  let cases : List (AbiKind × Value × Option Wasm.Value) := [
+    (.erased, .erased, some (.i32 0)),
+    (.uint32, .scalar (.uint32 0xffffffff), some (.i32 0xffffffff)),
+    (.float, .scalar (.float64Bits 0x7ff8000000000037), some (.f64 0x7ff8000000000037)),
+    (.tobject, .object (.tagged 2147483647), some (.i32 0xffffffff)),
+    (.tagged, .object (.tagged 2147483648), none),
+    (.tobject, .object (.tagged 18446744073709551615), none)]
+  let suffix : List Wasm.Value := [.i64 91]
+  for a in cases do
+    for b in cases do
+      for c in cases do
+        let row := [a, b, c]
+        let values := row.map (·.2.1)
+        let some (heap, stack) :=
+          embedRow? MemoryState.initial (row.map (·.1)) values suffix
+          | throwError "rejected a valid triple"
+        let mut cursor := heapBase
+        let mut expected := suffix
+        for (_, v, raw) in row do
+          match raw with
+          | some x => expected := x :: expected
+          | none =>
+            let .object (.tagged n) := v | throwError "bad oracle"
+            let some addr := Word32.ofNat? cursor | throwError "bad cursor"
+            let .ok x := readTag heap addr | throwError "lost promotion"
+            unless n == x do throwError "wrong tag"
+            expected := .i32 (UInt32.ofNat cursor) :: expected
+            cursor := cursor + 40
+        unless cursor == heap.heapCursor && rowBytes values == cursor - heapBase &&
+            stack == expected do throwError "wrong triple allocation or stack"
 
 /-! Run the generated projection over persistent promoted tags. A source
 tag can have two physical representations in a single reachable heap.
@@ -122,9 +179,17 @@ run_cmd do
         let .done obs := runProgram 8 rejectExternals s.source `main args
           | throwError m!"{caseName} source failed"
         unless obs.outcome == .returned (.object (.tagged b)) do throwError m!"{caseName} source"
-        let ready := replaceHeap start heap
         let ret := Wasm.Value.i32 (UInt32.ofNat y.value)
-        let inputs := [ret, .i32 (UInt32.ofNat x.value), .i64 83]
+        let expected := [ret, .i32 (UInt32.ofNat x.value)]
+        let (ready, words) ← if share then
+            pure (replaceHeap start heap, expected)
+          else do
+            let some (h, xs) := embedInputs? s.source s.caller args start.host.runtime.heap
+              | throwError m!"{caseName} generic embedding failed"
+            unless xs == expected && h.heapCursor == heap.heapCursor do
+              throwError m!"{caseName} specialized and generic preparation disagree"
+            pure (replaceHeap start h, xs)
+        let inputs := words ++ [.i64 83]
         let .OutOfFuel := Wasm.run 3 m idx ready inputs compiled.hosts.env
           | throwError m!"{caseName} expected exhaustion at three"
         let .Success result st := Wasm.run 4 m idx ready inputs compiled.hosts.env

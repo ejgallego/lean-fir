@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave X prepares arbitrary pairs of 64-bit tags, constructs the selected entry and proves execution with the exact returned word. The general W6 statements remain under review. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave X on `bfb95bbb8` supplied twelve modules on capture, input representation and resources. No contract, pin or publication changes. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Wave Y gives an executable criterion for preparing typed portable arguments with an exact reserve. Export transport still needs the body result. General W6 statements remain under review. |
+| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | Wave Y on `f9d6d748a` supplied fourteen tasks and two reviews. Confirmed mixed rows, promotions and decoder readback. No contract, pin or publication changes. |
 
 ## Proof checkpoints
 
