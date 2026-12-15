@@ -8,15 +8,6 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
 
-private theorem constructorArgumentsRelated_semanticLength
-    {w : RefinementWitness} {kinds : List AbiKind}
-    {physicals : List Wasm.Value} {semantics : List Value}
-    (represented : ConstructorArgumentsRelated w kinds physicals semantics) :
-    semantics.length = kinds.length := by
-  induction represented with
-  | nil => rfl
-  | cons _ _ ih => simp [ih]
-
 private theorem sourceParamsSize
     {p : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
     {ctx : Fir.Wasm.Context} {body : LCNF.Code .impure}
@@ -63,7 +54,7 @@ theorem arity
     inputs.length = row.targetFunction.numParams := by
   have kindsSize : kinds.size = d.params.size := row.parameterKindsSize known
   have argsSize : args.size = d.params.size := by
-    have semLen := constructorArgumentsRelated_semanticLength represented
+    have semLen := represented.semanticLength
     simp only [Array.length_toList] at semLen
     exact semLen.trans kindsSize
   have inputsLen : inputs.length = d.params.size :=
