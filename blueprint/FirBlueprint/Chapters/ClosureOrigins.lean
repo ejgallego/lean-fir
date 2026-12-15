@@ -1,4 +1,5 @@
 import FirBlueprint.Targets.SharedBox
+import FirBlueprint.Targets.SharedBoxContinuation
 import FirBlueprint.Targets.ObjectCompiledRun
 import FirBlueprint.Targets.ObjectPhysicalErasure
 import FirBlueprint.Targets.ObjectBoundaryReached
@@ -1611,6 +1612,61 @@ Reserve space for both allocations, then extend the heap witness at
 each allocation. After sharing the parent, the only retain visits the
 box once. Its new count fits the header, so the take refinement applies.
 This covers the ownership transfer up to dispatch.
+:::
+
+:::definition "shared-box-continuation" (parent := "contracts") (uses := "shared-box-cells") (lean := "FirBlueprint.Targets.SharedBox.Continuation.releasedCells, FirBlueprint.Targets.SharedBox.Continuation.program, FirBlueprint.Targets.SharedBox.Continuation.continuation, FirBlueprint.Targets.SharedBox.Continuation.afterRelease") (autoDeps := false)
+Extend the shared boxed capture to a two-declaration program whose entry
+boxes a 64-bit payload, captures the heap box in `project`, shares the
+closure, and invokes it under a saved `.bind` continuation. After `project`
+returns the captured box, the continuation releases the remaining closure
+reference (`dec c 1`), producing `releasedCells` with location one dead and
+location zero live at count one, and then unboxes the returned box.
+:::
+
+:::theorem "shared-box-continuation-run" (parent := "execution") (uses := "shared-box-continuation, shared-box-apply, named-entry-dead, named-entry-pairdead") (lean := "FirBlueprint.Targets.SharedBox.Continuation.source_release, FirBlueprint.Targets.SharedBox.Continuation.source_unbox_after_release, FirBlueprint.Targets.SharedBox.Continuation.source_steps_with, FirBlueprint.Targets.SharedBox.Continuation.source_steps, FirBlueprint.Targets.SharedBox.Continuation.afterRelease_dead_local_vs_live_read, FirBlueprint.Targets.SharedBox.Continuation.continuation_refines") (autoDeps := false)
+For any 64-bit payload and second argument, source execution completes in
+eleven steps through the saved `.bind` continuation and returns the payload
+with `releasedCells`. Concretely from the empty heap, live closure matching
+succeeds both before take (`owners = 2`) and immediately after take
+(`owners = 1`), projecting the taken application recovers the non-sentinel
+heap box address, and concrete `decrementReference` yields a heap refining
+`releasedCells` with unchanged cursor. After release, the returned box
+remains live (`rc = 1`) and readable via `readBoxedScalar`, whereas the
+saved local `c` remains mapped and physically representable at `.object` and
+`.tobject` yet carries `DeadCellRel` and causes `readLiveHeader`,
+`closureMatches`, `closureMatchesStep`, `decrementReference`, and
+`readBoxedScalar` to fail with `.deadObject`. In particular, blanket
+saved-local liveness fails on this cleanly terminating continuation.
+:::
+
+:::proof "shared-box-continuation-run" (uses := "shared-box-apply, named-entry-dead, named-entry-pairdead")
+Compose `SharedBox.applyShared` with `ClosureApplicationRel.project_of_refines`,
+`LiveHeapRel.closureMatches_refines`,
+`LiveHeapRel.decrementReference_refines_with_capacity`, and
+`LiveHeapRel.readBoxedScalar_heap_refines` on the surviving box. Apply
+`liveHeapRel_dead_heap_still_mapped_and_representable`,
+`deadHeader_closureMatchesStep_trap`, `LiveHeapRel.decrementReference_deadObject`,
+and `LiveHeapRel.readBoxedScalar_deadObject` to the released closure cell.
+:::
+
+:::theorem "shared-box-controls" (parent := "execution") (uses := "shared-box-continuation-run, core-fragment-preservation-refuted, named-entry-dead") (lean := "FirBlueprint.Targets.SharedBox.Continuation.erased_and_dead_controls, FirBlueprint.Targets.SharedBox.Continuation.live_matcher_boundary") (autoDeps := false)
+Combining the shared-box continuation with the existing controls rules out
+blanket readiness from static admission or value representation alone:
+projecting an `.erased` constructor field fails `.tobject` return refinement
+despite static core admission; the erased sentinel word `0` is a no-op under
+capture retain and checked decrement unlike the heap box capture; physical representability of a saved
+local does not imply liveness; and changing `project`'s unused second
+parameter to `UInt64` preserves `supportedProgram` and the 11-step source
+evaluation while removing the compiled live matcher at capture count one.
+:::
+
+:::proof "shared-box-controls" (uses := "shared-box-continuation-run, core-fragment-preservation-refuted, named-entry-dead")
+Package `CoreFragment.Counterexample.refutesPreservation`, the sentinel
+ownership lemmas `retainClosureCapture_zero` and
+`decrementReferenceOnceFuel_sentinel`,
+`concreteRuntimeRel_heap_representable_not_implies_live`, and direct
+kernel evaluation of `supportedProgram`, `declarationParameterKinds?`, and
+`compileClosureCandidateAt` alongside `source_steps_with`.
 :::
 
 :::theorem "closure-origin-returns" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.inside_returnSemanticBinding, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resumed_returnSemanticBinding, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.inside_returnValueSafe, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resumed_returnValueSafe, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.inside_sourceAdmissionSafe, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.resumed_sourceAdmissionSafe") (autoDeps := false)
