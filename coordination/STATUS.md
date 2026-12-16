@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/tick-binding-review` | [Both counter proofs](../blueprint/FirBlueprint/Chapters/NamedEntry.lean) share response evidence and the host call. The direct proof uses a weakest precondition and the paid proof constructs a finite path. Keep the direct proof for inputs excluded by the paid entry frame. General return remains open. |
-| Named-call roadmap | Neon | `.worktrees/neon-scale-01` | [Counter binding](../blueprint/FirBlueprint/Targets/RootedPaidExternalExamples.lean) checkpoint `71cdac103` on `neon/tick-binding`. Next investigate generated entry evidence on `neon/counter-entry`. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/counter-entry-review` | [Both counter proofs](../blueprint/FirBlueprint/Chapters/NamedEntry.lean) share response evidence. The paid proof derives arity and the entry frame from the generated declaration. The body still follows a fixed pair of calls. Keep the direct proof for inputs excluded by the paid entry frame. General return remains open. |
+| Named-call roadmap | Neon | `.worktrees/neon-scale-01` | [Counter entry](../blueprint/FirBlueprint/Targets/RootedPaidExternalExamples.lean) checkpoint `cd8ab8e83` on `neon/counter-entry`. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
 
 ## Proof checkpoints
 

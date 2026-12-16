@@ -1515,26 +1515,40 @@ one where the source returns zero.
 The supported export for the two-call program has function index one,
 one parameter and two locals, all of kind `uint64`.
 :::
-:::proof "paid-external-export" (uses := "named-effectful-compiled")
-Use the checked compilation pipeline to recover the export and read
-the parameter, result and local kinds from the lowered function.
+:::proof "paid-external-export" (uses := "named-effectful-compiled, named-entry-generated")
+Recover the generated declaration and its export from the same
+compilation. The export selects the generated function. Read the
+parameter and local kinds from the lowered function.
 :::
 
-:::theorem "paid-external-counter" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, entry-frame-bundle, address-space, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_initial_via_paidExternal") (autoDeps := false)
+:::theorem "empty-globals-of-empty-layout" (parent := "contracts") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.empty_globals_of_empty_layout") (autoDeps := false)
+If the concrete runtime represents the source runtime and its static
+global layout is empty, the source has no global bindings.
+:::
+:::proof "empty-globals-of-empty-layout"
+The first source binding would require a matching concrete slot.
+An empty layout leaves no such slot.
+:::
+
+:::theorem "paid-external-counter" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, entry-frame-bundle, address-space, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal_of_layout, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_initial_via_paidExternal") (autoDeps := false)
 For related runtimes with the concrete counter installed, assume a clear
 failure channel, agreement of closure tables, ABI alignment of allocated
-closures, an address budget, empty source globals and empty concrete
-global layout. The two calls return at source fuel nine or more. The
-export preserves every caller suffix and the heap cursor, advances the
-world by two and appends exactly the two expected events to the original
+closures, an address budget and an empty concrete global layout.
+The source returns exactly when fuel is at least nine. The export
+preserves every caller suffix and the heap cursor, advances the world
+by two and appends exactly the two expected events to the original
 concrete trace. The generated initial store supplies all these entry
 facts at reserve zero.
 :::
-:::proof "paid-external-counter" (uses := "named-effectful-compiled, paid-external-export, named-effectful-pure-laws, paid-external-tick, paid-external-return, named-body-evidence")
-Construct the root focus using the conditional pure laws. Apply the tick
-rule twice, passing the first result and updated runtime into the second
-call. Keep the two concrete trace equations through the return, then
-lift the empty-suffix run to arbitrary caller stacks.
+:::proof "paid-external-counter" (uses := "named-effectful-compiled, named-entry-generated, named-entry-frame, empty-globals-of-empty-layout, named-effectful-pure-laws, paid-external-tick, paid-external-return, named-body-evidence")
+Derive empty source globals from the concrete layout. The generated
+declaration and export select the same function, so the entry frame
+and parameter count apply to that export. Use the conditional pure
+laws to build the frame. Apply the tick rule twice, passing the first
+result and updated runtime into the second call. The validated state
+after that call supplies the lookup and compatible kind of the return
+local. Keep both trace equations through the return, then lift the
+empty-suffix run to arbitrary caller stacks.
 :::
 
 ### Which stores can enter the proof?
@@ -1543,6 +1557,21 @@ The {bpref "named-effectful-counter"}[direct counter proof] needs only
 runtime relatedness and the installed handler. The two proofs share
 the {bpref "named-effectful-counter-response"}[response to a single call].
 They differ in what they require before the first instruction.
+
+:::theorem "witness-choice-tables-control" (parent := "contracts") (uses := "concrete-runtime-relation, entry-frame-bundle") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.witnessChoice_fixed_witness_tables_disagree") (autoDeps := false)
+Two witnesses can relate the same initial store to the empty source
+runtime and both satisfy closure allocation alignment, while only one
+agrees with the store's closure tables.
+:::
+:::proof "witness-choice-tables-control"
+Start with the module's dispatch and descriptor tables. Append one
+name to the witness's dispatch table, leaving the store unchanged.
+The empty heap still satisfies the allocation conditions, but the
+dispatch tables now have different lengths.
+:::
+
+The entry condition `Focus` allows a choice of witness. To exclude a
+store, we must rule out every such choice.
 
 :::theorem "concrete-runtime-no-address-budget" (parent := "contracts") (uses := "concrete-runtime-relation, address-space") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.concreteRuntimeRel_not_implies_addressSpaceBudget_zero") (autoDeps := false)
 A concrete runtime can represent the empty source state and still lack
@@ -1561,7 +1590,8 @@ the empty source state. The first has a cursor beyond the address limit,
 the second a pending failure, and the third one uninitialized global.
 In each case the export returns the input plus one, reaches world two
 and records both events for every caller suffix. No reserve gives the
-required entry `Focus` for the exhibited export and witness.
+required entry `Focus` for the exhibited export and store, regardless
+of the witness.
 :::
 :::proof "paid-external-counter-domain-separations" (uses := "paid-external-export, named-effectful-counter")
 Apply the direct proof to each store. Any proposed entry frame must
