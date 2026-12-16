@@ -30,6 +30,7 @@ import FirBlueprint.Targets.NamedMeter
 import FirBlueprint.Targets.NamedTrace
 import FirBlueprint.Targets.NamedNullary
 import FirBlueprint.Targets.EffectfulNamedReturn
+import FirBlueprint.Targets.RootedPaidExternalExamples
 import Verso
 import VersoManual
 import VersoBlueprint
@@ -1368,5 +1369,131 @@ shifted handler returns one.
 
 The pure external admission rule requires a response of the specified
 pure form. The three conditional laws alone cannot justify admitting an
-effectful response. A general proof still needs to account for resource use
-and preserve the live values needed by the continuation.
+effectful response.
+
+## How much space does one external call need?
+
+The {bpref "nat-uniform-incompatible"}[uniform address condition] fails
+even on addition. A caller with 40 bytes of headroom also has a proof of
+zero bytes of headroom. Asking a positive charge to fit every such bound
+would require it to fit zero. Instead, start with the reserve for this
+invocation, check the price of this response and give the remainder to
+the continuation.
+
+:::definition "paid-external-response" (parent := "contracts") (uses := "external_request_protocol, concrete-runtime-relation, address-space, retained-reuse-facts") (lean := "FirBlueprint.Targets.Rooted.PaidResponseAt, FirBlueprint.Targets.Rooted.PaidExternalHandler") (autoDeps := false)
+For a successful source response, `PaidResponseAt` relates the installed
+handler to that response. Given related requests and runtimes, the result
+kind, an available reserve and a cost within it, the handler must succeed.
+Its response extends the witness, preserves closure allocations and
+header capacity, transports ordinary cells and leaves headroom for
+`reserve - cost`. The client can require an additional property of this
+concrete response. `PaidExternalHandler` requires the law at every reserve
+for requests and result kinds in its domain, with a price computed from
+the source request, runtime and response.
+:::
+
+:::theorem "paid-external-advance" (parent := "execution") (uses := "paid-external-response, external-call-shape, rooted-spine, external-site-rows") (lean := "FirBlueprint.Targets.Rooted.paidExternalAdvance, FirBlueprint.Targets.Rooted.paidExternalAdvance_of_rows") (autoDeps := false)
+At a validated root external binding, assume the successful call shape,
+the local response law and a price within the current reserve. Three
+source steps and a finite generated Wasm path reach the continuation
+with the result bound, the updated runtime, the same handler and the
+remaining reserve. The concrete runtime is obtained by applying the
+recorded response. Its additional property survives the binding.
+
+For a nonempty argument list the second form reconstructs the layout from
+the current validation evidence. It requires the directional profile
+check, the external declaration and result kind, operand evaluation and
+the actual successful source call.
+:::
+:::proof "paid-external-advance" (uses := "external-site-static, rooted-step-matching")
+Stage the compiled arguments and decode the concrete request. Apply the
+law at the reserve carried by this focus. Use the resulting call evidence
+to run the host step and restore the validated continuation after the
+local write. The focus still carries the three conditional pure laws.
+The actual response law justifies the host call.
+:::
+
+:::theorem "paid-external-pure" (parent := "execution") (uses := "paid-external-response, pure-response-shape, rooted-spine, external-call-shape") (lean := "FirBlueprint.Targets.Rooted.PaidResponseAt.ofPureShape, FirBlueprint.Targets.Rooted.pureAdvance_via_paidExternal") (autoDeps := false)
+For a pure response of the declared kind, the original handler laws
+supply the response law with exact cursor displacement by the price.
+This recovers the {bpref "pure-response-advance"}[pure step] with its
+original hypotheses.
+:::
+:::proof "paid-external-pure" (uses := "pure-response-host, paid-external-advance")
+Use the allocation equation for each response shape to establish the
+cursor equation as the extra property. Apply the binding rule and
+project that property from the updated runtime.
+:::
+
+:::theorem "paid-external-return" (parent := "execution") (uses := "rooted-spine, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.Rooted.returnFocus, FirBlueprint.Targets.Rooted.terminalExport_of_rootedYield") (autoDeps := false)
+A validated return with a represented local of compatible kind yields a
+terminal state. Given the path from function entry, the terminal relation
+and the exact source return, a property of the final store can be carried
+into the export postcondition with empty caller suffix.
+:::
+:::proof "paid-external-return" (uses := "rooted-step-matching, rooted-terminal-extraction")
+Take the return step, extract the yielded state and finish the structured
+path. The final control steps leave the store unchanged.
+:::
+
+### A positive price and a zero price
+
+:::theorem "paid-external-promotion" (parent := "execution") (uses := "tagged-arithmetic, lcnf-entry-condition, paid-external-response, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_paidExternal_step, FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_paidExternal_export, FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_underpriced_fails_handler") (autoDeps := false)
+For `2147483647 + 1`, both inputs are immediate and the result needs
+40 bytes. The same fresh state satisfies the entry condition at 39
+and 40 bytes. Only the latter covers the charge. The binding spends
+all 40 bytes, the cursor moves from 1024 to 1064, and the export
+returns for every caller suffix. The least source fuel is six.
+
+Even allowing an arbitrary extra property, a uniform handler law that
+prices this request at 39 bytes is false.
+:::
+:::proof "paid-external-promotion" (uses := "tagged-compiler, tagged-entry, tagged-path, numeric-space, paid-external-pure, paid-external-advance, paid-external-return, named-body-evidence, mixed-pressure-entry")
+Prepare the operands, apply the pure response law at reserve 40 and
+finish the return. For the pricing contradiction choose a different
+heap with exactly 40 bytes left. Determinism fixes the same concrete
+response under either price. Allocation reaches the address limit,
+where the cheaper law would still promise one byte of headroom.
+:::
+
+The 39-byte entry at cursor 1024 illustrates a short certificate.
+The {bpref "tagged-promotion-boundary"}[physical exhaustion example]
+starts near the address limit.
+
+:::theorem "paid-external-tick" (parent := "execution") (uses := "named-effectful-program, paid-external-response, rooted-spine") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.counter_paidExternalHandler, FirBlueprint.Targets.RootedPaidExternalExamples.shifted_fails_paidExternalHandler, FirBlueprint.Targets.RootedPaidExternalExamples.tick_paidExternal_step") (autoDeps := false)
+The counter satisfies the handler law at zero cost. A validated tick
+binding reads its operand, adds the current world, increments that world
+and appends one concrete event without moving the cursor. The shifted
+implementation fails the law for any price payable at input zero on
+the initial runtime, even with no extra demand on the response.
+:::
+:::proof "paid-external-tick" (uses := "paid-external-advance, external-site-static")
+Use the unchanged heap to preserve the reserve. Reconstruct the tick
+request from the local read and the compiled signature. At the initial
+call the shifted target returns one where the source returns zero.
+:::
+
+:::theorem "paid-external-counter" (parent := "execution") (uses := "named-effectful-program, entry-frame-bundle, address-space, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_initial_via_paidExternal") (autoDeps := false)
+For related runtimes with the concrete counter installed, assume a clear
+failure channel, agreement of closure tables, ABI alignment of allocated
+closures, an address budget, empty source globals and empty concrete
+global layout. The two calls return at source fuel nine or more. The
+export preserves every caller suffix and the heap cursor, advances the
+world by two and appends exactly the two expected events to the original
+concrete trace. The generated initial store supplies all these entry
+facts at reserve zero.
+:::
+:::proof "paid-external-counter" (uses := "named-effectful-pure-laws, paid-external-tick, paid-external-return, named-body-evidence")
+Construct the root focus using the conditional pure laws. Apply the tick
+rule twice, passing the first result and updated runtime into the second
+call. Keep the two concrete trace equations through the return, then
+lift the empty-suffix run to arbitrary caller stacks.
+:::
+
+The {bpref "named-effectful-counter"}[direct counter proof] needs only
+runtime relatedness and the installed handler. The shared rule handles
+both examples, but using it here still strengthens the entry assumptions.
+For example, declare one unused concrete global of kind `uint64` and
+leave it uninitialized. This store can still represent the empty
+source globals. The direct proof applies, while the empty-layout
+hypothesis fails before the first tick.

@@ -529,17 +529,17 @@ example] and {bpref "named-entry-example"}[closure receiver] obtain the
 body proof in different ways. The receiver still uses a compiled run
 specific to that program.
 
-The next test is a single external binding whose result is read by its
-continuation. The {bpref "named-effectful-preservation"}[two-call proof]
-derives both Wasm calls for a fixed layout. A reusable rule should derive
-the request from the current operands, relate the actual response to the
-installed handler and reestablish the continuation's frame. Three checks
-distinguish a useful rule from one that assumes its conclusion.
+The {bpref "paid-external-advance"}[external binding rule] now serves
+both {bpref "paid-external-promotion"}[promoted addition] and the
+{bpref "paid-external-counter"}[two-call counter]. A price must fit
+the actual invocation reserve. Requiring it to fit every smaller bound
+would repeat the {bpref "nat-uniform-incompatible"}[uniform budget problem].
 
-* The {bpref "named-effectful-counter"}[counter] must run with its updated
-  world and ordered trace. The {bpref "named-effectful-pure-laws"}[shifted
-  handler] must fail the response obligation even though it satisfies the
-  three conditional pure result laws.
+* The {bpref "named-effectful-counter"}[direct counter proof] covers
+  more initial states. Can the shared proof preserve its entry domain,
+  including unrelated globals, while retaining the exact trace prefix?
+  The {bpref "paid-external-tick"}[shifted handler test] checks the
+  response law independently of the pure laws.
 * The {bpref "shared-box-continuation-run"}[saved caller] reads the box
   after releasing the closure. Require liveness for values that can still
   be read. The dead closure remains representable in a local. The concrete
