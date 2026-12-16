@@ -17,11 +17,12 @@ import FirBlueprint.Targets.RootedPaidExternalExamples
      `heapCursor = 1024` unchanged, and preserves caller stack sentinel `[.i64 77]`,
    - negative control: `shiftedConcreteImpl` returns `3` vs source `1` at `(0, 0)`,
    - domain regressions (low-memory fresh heaps): declared uninitialized global
-     `[(\`foreign, .uint64)]` (`Control.lean` witness) and dirty `failure? := some ...`
-     both succeed on the compiled export with `world = 2` and `failure?.isNone`.
+     `[(\`foreign, .uint64)]` (`Control.lean` witness), dirty `failure? := some ...`,
+     and nonempty prior concrete trace prefix `#[priorEv]` all succeed on the
+     compiled export preserving history, `world`, and `failure?.isNone`.
 3. Retention checks on `EffectfulNamedReturn.counter_effectful_invocation` and
-   `TaggedCalls.promotedBoundary`, plus `#print axioms` on all 27 core, extracted,
-   client, and domain-separation theorems. -/
+   `TaggedCalls.promotedBoundary`, plus `#print axioms` on all 29 core, extracted,
+   direct, client, and domain-separation theorems. -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete
@@ -181,12 +182,37 @@ run_cmd do
     | throwError "dirtyFailure store failed or disturbed caller stack"
   unless dfGot == 6 && dfFinal.host.failure?.isNone && dfFinal.host.runtime.world == 2 do
     throwError "unexpected dirtyFailure post-state"
+  -- Domain regression 3 (nonempty concrete trace prefix): prior concrete history is
+  -- preserved verbatim before both appended tick events.
+  let priorEv : ConcreteExternalEvent :=
+    (FirBlueprint.Targets.EffectfulNamedReturn.tickConcreteRequest 99).event (.word64 123)
+  let baseHist := initialStore sm2 m2 FirBlueprint.Targets.EffectfulNamedReturn.counterConcreteImpl
+  let histStore : _root_.Wasm.Store Host :=
+    { baseHist with
+      host := { baseHist.host with
+        runtime := { baseHist.host.runtime with world := 3, trace := #[priorEv] } } }
+  let .Success [.i64 histGot, .i64 77] histFinal :=
+      _root_.Wasm.run 64 m2 idx2 histStore [.i64 5, .i64 77] hosts2.env
+    | throwError "nonempty-history store failed or disturbed caller stack"
+  unless histGot == 12 && histFinal.host.failure?.isNone &&
+      histFinal.host.runtime.world == 5 && histFinal.host.runtime.heap.heapCursor == 1024 do
+    throwError "unexpected nonempty-history post-state"
+  match histFinal.host.runtime.trace.toList with
+  | [ev0, ev1, ev2] =>
+      unless ev0.name == `tick && ev1.name == `tick && ev2.name == `tick do
+        throwError "unexpected nonempty-history event names"
+      match ev0.args.toList, ev0.result, ev1.args.toList, ev1.result, ev2.args.toList, ev2.result with
+      | [.word64 99], .word64 123, [.word64 5], .word64 8, [.word64 8], .word64 12 => pure ()
+      | _, _, _, _, _, _ => throwError "nonempty-history trace prefix/events mismatch"
+  | _ => throwError "expected 3 concrete trace events on nonempty-history store"
 
 -- Direct counter client and physical frontier proof remain untouched
 #check @FirBlueprint.Targets.EffectfulNamedReturn.counter_effectful_invocation
 #check @FirBlueprint.Targets.TaggedCalls.promotedBoundary
 
--- Axiom audit for core, extracted, client, and domain-separation declarations
+-- Axiom audit for core, extracted, direct, client, and domain-separation declarations
+#print axioms FirBlueprint.Targets.EffectfulNamedReturn.effectful_return_preservation
+#print axioms FirBlueprint.Targets.EffectfulNamedReturn.counter_effectful_invocation
 #print axioms FirBlueprint.Targets.EffectfulNamedReturn.counterSourceImpl_satisfies_tickNondetSpec
 #print axioms FirBlueprint.Targets.EffectfulNamedReturn.counter_response_refines
 #print axioms FirBlueprint.Targets.EffectfulNamedReturn.counter_handler_refines

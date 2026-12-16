@@ -340,6 +340,46 @@ def tickExtra (cReq : ConcreteExternalRequest) (crt : ConcreteRuntimeState)
   ∀ a : UInt64, cReq.args = #[.word64 a] →
     cResp.value = .word64 (a + UInt64.ofNat crt.world)
 
+private theorem tickConcreteRequest_eq_of_rel {w : RefinementWitness}
+    {cReq : ConcreteExternalRequest} {arg : UInt64}
+    (hName : cReq.name = `tick)
+    (hPTypes : cReq.paramTypes = #[u64Type])
+    (hRType : cReq.resultType = u64Type)
+    (hRKind : cReq.resultKind = .uint64)
+    (hRel : ConcreteExternalRequestRel w cReq (tickRequest arg)) :
+    cReq = tickConcreteRequest arg := by
+  have hCKSize : cReq.paramKinds.size = 1 := by
+    have := hRel.paramTypesSize
+    rw [hPTypes] at this
+    exact this.symm
+  have hCASize : cReq.args.size = 1 := by
+    simpa [tickRequest] using hRel.argsSize
+  cases hReq : cReq with
+  | mk nm pTypes rType pKinds rKind args =>
+      simp only [hReq] at hName hPTypes hRType hRKind hCKSize hCASize hRel
+      subst hName hPTypes hRType hRKind
+      cases pKinds with
+      | mk kl =>
+          cases kl with
+          | nil => simp at hCKSize
+          | cons k0 kr =>
+              cases kr with
+              | cons _ _ => simp at hCKSize
+              | nil =>
+                  cases args with
+                  | mk al =>
+                      cases al with
+                      | nil => simp at hCASize
+                      | cons a0 ar =>
+                          cases ar with
+                          | cons _ _ => simp at hCASize
+                          | nil =>
+                              have hV : ValueRel w k0 a0 (.scalar (.uint64 arg)) :=
+                                hRel.arguments 0 k0 a0 (.scalar (.uint64 arg))
+                                  rfl rfl rfl
+                              cases hV with
+                              | uint64 => rfl
+
 /-- The strictly non-pure world-reading/mutating `counterConcreteImpl` /
 `counterSourceImpl` pair satisfies `PaidExternalHandler` at zero cost, reusing
 the below-frame response refinement `EffectfulNamedReturn.counter_response_refines`
@@ -365,70 +405,37 @@ theorem counter_paidExternalHandler :
           cases rest with
           | cons _ _ => simp [hArgs] at hArgsSize
           | nil =>
-              have hCArgsSize : cReq.args.size = 1 := by
-                simpa [hArgs] using hReq.argsSize
-              have hCKindsSize : cReq.paramKinds.size = 1 := by
-                simpa [hArgs] using hReq.paramKindsSize
-              cases hCArgs : cReq.args with
-              | mk cl =>
-                  cases cl with
-                  | nil => simp [hCArgs] at hCArgsSize
-                  | cons cv0 crest =>
-                      cases crest with
-                      | cons _ _ => simp [hCArgs] at hCArgsSize
-                      | nil =>
-                          cases hCKinds : cReq.paramKinds with
-                          | mk kl =>
-                              cases kl with
-                              | nil => simp [hCKinds] at hCKindsSize
-                              | cons k0 krest =>
-                                  cases krest with
-                                  | cons _ _ => simp [hCKinds] at hCKindsSize
-                                  | nil =>
-                                      cases v0 with
-                                      | scalar sc =>
-                                          cases sc with
-                                          | uint64 a =>
-                                              have hVRel : ValueRel w k0 cv0 (.scalar (.uint64 a)) :=
-                                                hReq.arguments 0 k0 cv0 (.scalar (.uint64 a))
-                                                  (by simp [hCKinds]) (by simp [hCArgs])
-                                                  (by simp [hArgs])
-                                              cases hVRel with
-                                              | uint64 =>
-                                                  have hReqEq : req = tickRequest a := by
-                                                    cases req
-                                                    simp only [tickRequest] at hName hPTypes hRType hArgs ⊢
-                                                    simp [hName, hPTypes, hRType, hArgs]
-                                                  have hcReqEq : cReq = tickConcreteRequest a := by
-                                                    have hcName : cReq.name = `tick := hReq.name.trans hName
-                                                    have hcPT : cReq.paramTypes = #[u64Type] :=
-                                                      hReq.paramTypes.trans hPTypes
-                                                    have hcRT : cReq.resultType = u64Type :=
-                                                      hReq.resultType.trans hRType
-                                                    cases cReq
-                                                    simp only [tickConcreteRequest] at hcName hcPT hcRT hCKinds hKind hCArgs ⊢
-                                                    simp [hcName, hcPT, hcRT, hCKinds, hKind, hCArgs]
-                                                  rw [hReqEq] at hCall
-                                                  obtain ⟨hSResp, hConc, hRespRel⟩ :=
-                                                    counter_response_refines hRt hCall
-                                                  refine ⟨{ value := .word64 (a + UInt64.ofNat crt.world)
-                                                            heap := crt.heap
-                                                            world := crt.world + 1 },
-                                                    ?_, rfl, ?_, ?_, hRespRel.world, hRespRel.value,
-                                                    rfl, rfl, ?_⟩
-                                                  · rw [hcReqEq]; exact hConc
-                                                  · simp [hSResp]
-                                                  · simp [hSResp]
-                                                  · intro a' hEq
-                                                    have hA : a' = a := by
-                                                      have := congrArg (fun arr => arr[0]?)
-                                                        (hEq.symm.trans hCArgs)
-                                                      simp at this
-                                                      exact this
-                                                    subst hA
-                                                    rfl
-                                          | _ => simp [counterSourceImpl, hName, hArgs] at hCall
-                                      | _ => simp [counterSourceImpl, hName, hArgs] at hCall
+              cases v0 with
+              | scalar sc =>
+                  cases sc with
+                  | uint64 a =>
+                      have hReqEq : req = tickRequest a := by
+                        cases req
+                        simp only [tickRequest] at hName hPTypes hRType hArgs ⊢
+                        simp [hName, hPTypes, hRType, hArgs]
+                      have hcReqEq : cReq = tickConcreteRequest a :=
+                        tickConcreteRequest_eq_of_rel (hReq.name.trans hName)
+                          (hReq.paramTypes.trans hPTypes) (hReq.resultType.trans hRType) hKind
+                          (hReqEq ▸ hReq)
+                      rw [hReqEq] at hCall
+                      obtain ⟨hSResp, hConc, hRespRel⟩ := counter_response_refines hRt hCall
+                      refine ⟨{ value := .word64 (a + UInt64.ofNat crt.world)
+                                heap := crt.heap
+                                world := crt.world + 1 },
+                        ?_, rfl, ?_, ?_, hRespRel.world, hRespRel.value, rfl, rfl, ?_⟩
+                      · rw [hcReqEq]; exact hConc
+                      · simp [hSResp]
+                      · simp [hSResp]
+                      · intro a' hEq
+                        rw [hcReqEq] at hEq
+                        have hA : a' = a := by
+                          have := congrArg (fun arr => arr[0]?) hEq
+                          simp [tickConcreteRequest] at this
+                          exact this.symm
+                        subst hA
+                        rfl
+                  | _ => simp [counterSourceImpl, hName, hArgs] at hCall
+              | _ => simp [counterSourceImpl, hName, hArgs] at hCall
 
 /-- Negative control: `shiftedConcreteImpl` (which satisfies all three legacy
 pure laws vacuously by `EffectfulNamedReturn.pure_laws_do_not_select_tick`)
@@ -577,46 +584,6 @@ theorem effectProgram_supported_export :
   exact ⟨sym, target, hosts, ctx, fn, hLow, hVal, hAdapt, hRes, hMod,
     spec', hCaches, hDecl', hResKind, hTargetIdx, hLocs,
     by rw [hFnEq]; rfl, by rw [hFnEq]; rfl⟩
-
-private theorem tickConcreteRequest_eq_of_rel {w : RefinementWitness}
-    {cReq : ConcreteExternalRequest} {arg : UInt64}
-    (hName : cReq.name = `tick)
-    (hPTypes : cReq.paramTypes = #[u64Type])
-    (hRType : cReq.resultType = u64Type)
-    (hRKind : cReq.resultKind = .uint64)
-    (hRel : ConcreteExternalRequestRel w cReq (tickRequest arg)) :
-    cReq = tickConcreteRequest arg := by
-  have hCKSize : cReq.paramKinds.size = 1 := by
-    have := hRel.paramTypesSize
-    rw [hPTypes] at this
-    exact this.symm
-  have hCASize : cReq.args.size = 1 := by
-    simpa [tickRequest] using hRel.argsSize
-  cases hReq : cReq with
-  | mk nm pTypes rType pKinds rKind args =>
-      simp only [hReq] at hName hPTypes hRType hRKind hCKSize hCASize hRel
-      subst hName hPTypes hRType hRKind
-      cases pKinds with
-      | mk kl =>
-          cases kl with
-          | nil => simp at hCKSize
-          | cons k0 kr =>
-              cases kr with
-              | cons _ _ => simp at hCKSize
-              | nil =>
-                  cases args with
-                  | mk al =>
-                      cases al with
-                      | nil => simp at hCASize
-                      | cons a0 ar =>
-                          cases ar with
-                          | cons _ _ => simp at hCASize
-                          | nil =>
-                              have hV : ValueRel w k0 a0 (.scalar (.uint64 arg)) :=
-                                hRel.arguments 0 k0 a0 (.scalar (.uint64 arg))
-                                  rfl rfl rfl
-                              cases hV with
-                              | uint64 => rfl
 
 /-- Single-call paid external step on `effectProgram` using `paidExternalAdvance_of_rows`:
 derives all static `ExternalCallShape` facts from `Focus`'s validated compiler

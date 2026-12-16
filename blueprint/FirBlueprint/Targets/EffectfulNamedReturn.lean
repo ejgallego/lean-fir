@@ -368,30 +368,50 @@ private theorem wpReturnLocal {m : _root_.Wasm.Module} {env : _root_.Wasm.HostEn
   rw [_root_.Wasm.wp_ret_cons, stack]
   rfl
 
-private theorem wpTickLet {hosts : FirTalos.Concrete.ResolvedHosts}
-    {initial final : _root_.Wasm.Store Host} {locals updated : _root_.Wasm.Locals}
-    {argSlot resSlot : Nat} {argVal resVal : _root_.Wasm.Value}
-    {rest : _root_.Wasm.Program} {post : _root_.Wasm.Assertion Host}
-    (hSat : hosts.env.Satisfies physicalModule hosts.spec)
-    (hContract : hosts.spec.contracts[0]? = some (externalContract tickOperation .uint64))
-    (hGet : locals.get argSlot = some argVal)
-    (hStack : locals.values = []) (hUpdStack : updated.values = [])
-    (hStep : externalStep tickOperation .uint64 initial [argVal] = .Return [resVal] final)
-    (hSet : locals.set? resSlot resVal = some updated)
-    (hRest : _root_.Wasm.wp physicalModule rest post final updated hosts.env) :
-    _root_.Wasm.wp physicalModule
-      (.localGet argSlot :: .call 0 :: .localSet resSlot :: rest)
-      post initial locals hosts.env := by
-  have hEmpty (l : _root_.Wasm.Locals) (hl : l.values = []) : { l with values := [] } = l := by
-    cases l; cases hl; rfl
-  rw [← hEmpty locals hStack]
-  have hGets : List.Forall₂ (fun idx val => locals.get idx = some val) [argSlot] [argVal] :=
-    .cons hGet .nil
-  have hMain := wp_external_let (module := physicalModule) (env := hosts.env) (spec := hosts.spec)
-    (id := 0) (imp := { module := "lean.extern", name := "tick", params := [.i64], results := [.i64] })
-    tickOperation .uint64 [] hGets rfl hSat (by decide) hContract rfl rfl hStep hSet
-    (hEmpty updated hUpdStack ▸ hRest)
-  simpa using hMain
+/-- Single below-frame concrete/semantic `tick` step for any handler pair
+`(I, J)` satisfying `EffectfulHandlerRefines J I`, consolidating the repeated
+`externalStep_of_refines` / `replaceRuntime` / `clearFailure` / `world` / `trace`
+derivations inside `effectful_return_preservation` without specializing to
+`counterConcreteImpl` or nonallocation. -/
+private theorem tickCallStep
+    {I : ExternalImpl} {J : ConcreteExternalImpl}
+    (hHandler : EffectfulHandlerRefines J I)
+    {rt : RuntimeState} {st : _root_.Wasm.Store Host} {w : RefinementWitness}
+    {arg : UInt64} {sResp : ExternalResponse}
+    (hRel : ConcreteRuntimeRel st.host.runtime w rt)
+    (hInstalled : st.host.externals = J)
+    (hCall : I.call (tickRequest arg) rt = .ok sResp) :
+    let rt' := semanticExternalRuntimeAfter (tickRequest arg) rt sResp
+    ∃ (w' : RefinementWitness) (cResp : ConcreteExternalResponse) (v : UInt64),
+      let st' := replaceRuntime st (st.host.runtime.applyExternalResponse (tickConcreteRequest arg) cResp)
+      cResp.value = .word64 v ∧
+      sResp.value = .scalar (.uint64 v) ∧
+      externalStep tickOperation .uint64 st [.i64 arg] = .Return [.i64 v] st' ∧
+      ConcreteRuntimeRel st'.host.runtime w' rt' ∧
+      st'.host.externals = J ∧
+      st'.host.failure? = none ∧
+      st'.host.runtime.world = sResp.world ∧
+      st'.host.runtime.trace = st.host.runtime.trace.push ((tickConcreteRequest arg).event (.word64 v)) := by
+  intro rt'
+  obtain ⟨w', cResp, hCCall, hRespRel⟩ := hHandler st.host.runtime w rt arg sResp hRel hCall
+  obtain ⟨v, hCLane, hSVal⟩ := valueRel_uint64_inv hRespRel.value
+  have hReqEq : tickOperation.request #[.scalar (.uint64 arg)] = tickRequest arg := rfl
+  have hCReqEq : concreteExternalRequest tickOperation .uint64 #[.word64 arg] =
+      tickConcreteRequest arg := rfl
+  obtain ⟨hStep, _, hRt', _⟩ :=
+    externalStep_of_refines tickOperation .uint64 st [.i64 arg] [.word64 arg]
+      #[.scalar (.uint64 arg)] w rt I w' cResp sResp
+      rfl hRel (by rw [hReqEq, hCReqEq]; exact tickRequestRel w arg)
+      (by rw [hCReqEq, hInstalled]; exact hCCall)
+      (by rw [hReqEq]; exact hCall)
+      (by rw [hReqEq]; exact hRespRel)
+  refine ⟨w', cResp, v, hCLane, hSVal, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simpa [hCLane, physicalOfLane, hCReqEq] using hStep
+  · simpa [replaceRuntime, hCReqEq, hReqEq, rt'] using hRt'
+  · simpa [replaceRuntime, clearFailure] using hInstalled
+  · simp [replaceRuntime, clearFailure]
+  · simpa [replaceRuntime, ConcreteRuntimeState.applyExternalResponse] using hRespRel.world
+  · simp [replaceRuntime, ConcreteRuntimeState.applyExternalResponse, hCLane]
 
 private theorem target_export_of_two_steps
     {hosts : FirTalos.Concrete.ResolvedHosts}
@@ -413,8 +433,18 @@ private theorem target_export_of_two_steps
   have hSet2 : l1.set? 2 (.i64 v2) = some l2 := rfl
   have hWp : _root_.Wasm.wp physicalModule physicalMain.body
       (ExactReturnControlPost st2 (.i64 v2)) st l0 hosts.env := by
-    apply wpTickLet hSat hContract (argSlot := 0) (resSlot := 1) rfl rfl rfl hStep1 hSet1
-    apply wpTickLet hSat hContract (argSlot := 1) (resSlot := 2) rfl rfl rfl hStep2 hSet2
+    let imp : _root_.Wasm.ImportDecl :=
+      { module := "lean.extern", name := "tick", params := [.i64], results := [.i64] }
+    have hGet0 : List.Forall₂ (fun idx val => l0.get idx = some val) [0] [.i64 a] :=
+      .cons rfl .nil
+    have hGet1 : List.Forall₂ (fun idx val => l1.get idx = some val) [1] [.i64 v1] :=
+      .cons rfl .nil
+    apply wp_external_let (module := physicalModule) (env := hosts.env) (spec := hosts.spec)
+      (id := 0) (imp := imp) tickOperation .uint64 [] hGet0 rfl hSat (by decide) hContract
+      rfl rfl hStep1 hSet1
+    apply wp_external_let (module := physicalModule) (env := hosts.env) (spec := hosts.spec)
+      (id := 0) (imp := imp) tickOperation .uint64 [] hGet1 rfl hSat (by decide) hContract
+      rfl rfl hStep2 hSet2
     exact wpReturnLocal (index := 2) rfl rfl
   have hTerm : _root_.Wasm.TerminatesWith hosts.env physicalModule 1 st [.i64 a]
       (ExactReturnPost st2 (.i64 v2) []) := by
@@ -494,70 +524,34 @@ theorem effectful_return_preservation
   obtain ⟨f2, _, hR2⟩ := run_succ_step (step1 I a rt) hR1
   obtain ⟨f3, sResp1, _, hCall1, hStep2, hR3⟩ :=
     run_external_returned (coreStep_invoke1 a rt) hR2 hRet
-  -- Apply local pair-refinement handler law at call 1
-  obtain ⟨w1, cResp1, hCCall1, hRespRel1⟩ := hHandler st.host.runtime w rt a sResp1 hRel hCall1
-  obtain ⟨v1, hCLane1, hSVal1⟩ := valueRel_uint64_inv hRespRel1.value
+  -- Concrete external step 1 via `tickCallStep`
   let rt1 := semanticExternalRuntimeAfter (tickRequest a) rt sResp1
+  obtain ⟨w1, cResp1, v1, _, hSVal1, hExtStep1, hRel1, hInst1, _, _, hTrace1⟩ :=
+    tickCallStep hHandler hRel hInstalled hCall1
+  let st1 := replaceRuntime st (st.host.runtime.applyExternalResponse (tickConcreteRequest a) cResp1)
   have hRes1Eq :
       resumeExternal (tickRequest a) (waiting1 a rt) sResp1 =
         { waiting1 a rt1 with control := .yielded (.scalar (.uint64 v1)) } := by
     simp [resumeExternal, MachineState.withValue, waiting1, rt1, semanticExternalRuntimeAfter,
       semanticExternalEvent, hSVal1]
   rw [hRes1Eq] at hR3 hStep2
-  -- Concrete external step 1
-  have hReqEq1 : tickOperation.request #[.scalar (.uint64 a)] = tickRequest a := rfl
-  have hCReqEq1 : concreteExternalRequest tickOperation .uint64 #[.word64 a] =
-      tickConcreteRequest a := rfl
-  have hExt1 := externalStep_of_refines tickOperation .uint64 st [.i64 a] [.word64 a]
-    #[.scalar (.uint64 a)] w rt I w1 cResp1 sResp1
-    rfl hRel (by rw [hReqEq1, hCReqEq1]; exact tickRequestRel w a)
-    (by rw [hCReqEq1, hInstalled]; exact hCCall1)
-    (by rw [hReqEq1]; exact hCall1)
-    (by rw [hReqEq1]; exact hRespRel1)
-  have hExtStep1 : externalStep tickOperation .uint64 st [.i64 a] =
-      .Return [.i64 v1]
-        (replaceRuntime st (st.host.runtime.applyExternalResponse (tickConcreteRequest a) cResp1)) := by
-    simpa [hCLane1, physicalOfLane, hCReqEq1] using hExt1.1
-  let st1 := replaceRuntime st (st.host.runtime.applyExternalResponse (tickConcreteRequest a) cResp1)
-  have hRel1 : ConcreteRuntimeRel st1.host.runtime w1 rt1 := by
-    simpa [st1, replaceRuntime, hCReqEq1, hReqEq1, rt1] using hExt1.2.2.1
-  have hInst1 : st1.host.externals = J := by
-    simpa [st1, replaceRuntime, clearFailure] using hInstalled
   -- Unwind source steps 3, 4, and external call 2
   obtain ⟨f4, _, hR4⟩ := run_succ_step (step3 I a v1 rt1) hR3
   obtain ⟨f5, _, hR5⟩ := run_succ_step (step4 I a v1 rt1) hR4
   obtain ⟨f6, sResp2, _, hCall2, hStep5, hR6⟩ :=
     run_external_returned (coreStep_invoke2 a v1 rt1) hR5 hRet
-  -- Apply local pair-refinement handler law at call 2
-  obtain ⟨w2, cResp2, hCCall2, hRespRel2⟩ := hHandler st1.host.runtime w1 rt1 v1 sResp2 hRel1 hCall2
-  obtain ⟨v2, hCLane2, hSVal2⟩ := valueRel_uint64_inv hRespRel2.value
+  -- Concrete external step 2 via `tickCallStep`
   let rt2 := semanticExternalRuntimeAfter (tickRequest v1) rt1 sResp2
+  obtain ⟨w2, cResp2, v2, _, hSVal2, hExtStep2, hRel2, _, hClear2, hWorld2, hTrace2⟩ :=
+    tickCallStep hHandler hRel1 hInst1 hCall2
+  let st2 := replaceRuntime st1
+    (st1.host.runtime.applyExternalResponse (tickConcreteRequest v1) cResp2)
   have hRes2Eq :
       resumeExternal (tickRequest v1) (waiting2 a v1 rt1) sResp2 =
         { waiting2 a v1 rt2 with control := .yielded (.scalar (.uint64 v2)) } := by
     simp [resumeExternal, MachineState.withValue, waiting2, rt2, semanticExternalRuntimeAfter,
       semanticExternalEvent, hSVal2]
   rw [hRes2Eq] at hR6 hStep5
-  -- Concrete external step 2
-  have hReqEq2 : tickOperation.request #[.scalar (.uint64 v1)] = tickRequest v1 := rfl
-  have hCReqEq2 : concreteExternalRequest tickOperation .uint64 #[.word64 v1] =
-      tickConcreteRequest v1 := rfl
-  have hExt2 := externalStep_of_refines tickOperation .uint64 st1 [.i64 v1] [.word64 v1]
-    #[.scalar (.uint64 v1)] w1 rt1 I w2 cResp2 sResp2
-    rfl hRel1 (by rw [hReqEq2, hCReqEq2]; exact tickRequestRel w1 v1)
-    (by rw [hCReqEq2, hInst1]; exact hCCall2)
-    (by rw [hReqEq2]; exact hCall2)
-    (by rw [hReqEq2]; exact hRespRel2)
-  have hExtStep2 : externalStep tickOperation .uint64 st1 [.i64 v1] =
-      .Return [.i64 v2]
-        (replaceRuntime st1 (st1.host.runtime.applyExternalResponse (tickConcreteRequest v1) cResp2)) := by
-    simpa [hCLane2, physicalOfLane, hCReqEq2] using hExt2.1
-  let st2 := replaceRuntime st1
-    (st1.host.runtime.applyExternalResponse (tickConcreteRequest v1) cResp2)
-  have hRel2 : ConcreteRuntimeRel st2.host.runtime w2 rt2 := by
-    simpa [st2, replaceRuntime, hCReqEq2, hReqEq2, rt2] using hExt2.2.2.1
-  have hClear2 : st2.host.failure? = none := by
-    simp [st2, replaceRuntime, clearFailure]
   -- Finish unwinding source steps 6, 7, 8
   obtain ⟨f7, _, hR7⟩ := run_succ_step (step6 I a v1 v2 rt2) hR6
   obtain ⟨f8, _, hR8⟩ := run_succ_step (step7 I a v1 v2 rt2) hR7
@@ -589,10 +583,8 @@ theorem effectful_return_preservation
       st2.host.runtime.world = sResp2.world ∧
       st2.host.runtime.trace =
         (st.host.runtime.trace.push ((tickConcreteRequest a).event (.word64 v1))).push
-          ((tickConcreteRequest v1).event (.word64 v2)) := by
-    refine ⟨?_, ?_⟩
-    · simpa [st2, replaceRuntime, ConcreteRuntimeState.applyExternalResponse] using hRespRel2.world
-    · simp [st2, st1, replaceRuntime, ConcreteRuntimeState.applyExternalResponse, hCLane1, hCLane2]
+          ((tickConcreteRequest v1).event (.word64 v2)) :=
+    ⟨hWorld2, by rw [hTrace2, hTrace1]⟩
   have hTargetEmpty :
       ConcreteExportTerminatesWith hosts.env physicalModule "main" st [.i64 a]
         (fun last vs =>
