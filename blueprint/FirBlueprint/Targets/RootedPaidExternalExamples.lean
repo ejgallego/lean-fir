@@ -1,0 +1,974 @@
+import FirBlueprint.Targets.RootedPaidExternal
+import FirBlueprint.Targets.TaggedCallsPromotion
+import FirBlueprint.Targets.EffectfulNamedReturn
+import FirTalos.ConcreteSupportedPipeline
+
+/-! Two structurally distinct real consumers of `Rooted.paidExternalAdvance`:
+
+1. **Positive-cost promoted `Nat.add 2147483647 + 1` (charge `40`, both operands
+   immediate)** on `TaggedCalls.program .plus`:
+   - `40` fits (`40 ≤ 40`), consumes the exact `40`-byte reserve into `0` at the
+     continuation `Focus`, moves `heapCursor` from `1024` to `1064`, and lifts
+     to `ConcreteExportTerminatesWith` across all caller stack suffixes;
+   - `39` (the actual `LCNFEntryCondition ... 39` certificate on the same fresh
+     store) fails the fit test `¬ (40 ≤ 39)`, while `TaggedCalls.promotedBoundary`
+     records the separate physical cutoff (`cursor + 40 ≤ wordModulus`).
+
+2. **Effectful world-mutating `tick` (`EffectfulNamedReturn.effectProgram`)**
+   under `counterSourceImpl` / `counterConcreteImpl`:
+   - `counter_paidExternalHandler` satisfies `PaidExternalHandler` via
+     `PaidResponseAt.ofNonAllocating`;
+   - `shifted_fails_paidExternalHandler` proves `shiftedConcreteImpl` fails the
+     local paid external condition even with trivial `extra := True`;
+   - `counter_effectful_via_paidExternal` chains two `paidExternalAdvance_of_rows`
+     steps (deriving static call-site layout directly from `Focus` via
+     `ExternalSite.currentRows`) + `returnFocus` + `terminalExport_of_rootedYield`
+     + `namedReturn_of_bodyTrace`,
+     preserving exact `world = rt.world + 2`, **literal concrete trace prefix
+     equality**, unchanged cursor, and arbitrary caller stack suffixes;
+   - `EffectfulNamedReturn.counter_effectful_invocation` is retained untouched. -/
+
+set_option autoImplicit false
+
+open private validationExternals from Fir.Validation.LCNF
+
+open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
+open Fir.LeanIR.InterpreterExamples FirTalos FirTalos.Concrete FirTalos.Correctness
+open FirBlueprint.Contracts
+open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
+open FirBlueprint.Targets.Rooted
+
+namespace FirBlueprint.Targets.RootedPaidExternalExamples
+
+/-! ### Client 1: Positive-cost promoted `Nat.add 2147483647 + 1` (charge 40 vs 39) -/
+
+/-- Exact `paidExternalAdvance` step on the promoted `Nat.add 2147483647 + 1`
+call in `TaggedCalls.program .plus`, reusing the existing compiled export,
+immediate-operand entry preparation (`heapCursor = 1024`), `TaggedCalls.site`,
+and `TaggedCalls.charge` (`40`), consuming `reserve = 40` into `0` at the
+continuation `Focus`, and proving exact cursor displacement `1024 + 40 = 1064`. -/
+theorem promotedNatAdd_paidExternal_step :
+    ∃ sym target hosts ctx fn,
+      lowerSupported (TaggedCalls.program .plus) = .ok sym ∧
+      validateModule sym = .ok () ∧
+      FirTalos.adapt sym = .ok target ∧
+      FirTalos.Concrete.resolveHosts sym = .ok hosts ∧
+      ∃ (_row : TaggedCalls.Row .plus ctx sym fn target)
+        (spec : TaggedCalls.Export .plus ctx sym fn target hosts),
+        let start := initialStore sym target.wasmModule (TaggedCalls.handler .plus)
+        let entryCode := TaggedCalls.code .plus
+        let env0 := TaggedCalls.inputs 2147483647 1
+        let afterRt := TaggedCalls.final .plus 2147483647 1 {}
+        let outVal := TaggedCalls.output .plus 2147483647 1 {}
+        let resumed := sourceCodeState ctx afterRt
+          (Fir.LeanIR.Impure.bind env0 TaggedCalls.out outVal) (.return TaggedCalls.out)
+        ∃ middle heap l r w,
+          let st := replaceHeap start heap
+          let physical := concreteStructuredFunctionEntry spec.targetFunction st
+            (TaggedCalls.params l r)
+          allocateNatural start.host.runtime.heap 2147483647 = .ok (middle, l) ∧
+          allocateNatural middle 1 = .ok (heap, r) ∧
+          heap.heapCursor = 1024 ∧
+          LCNFEntryCondition spec (TaggedCalls.implementation .plus) [] 40 {} env0
+            st w (TaggedCalls.params l r) ∧
+          LCNFEntryCondition spec (TaggedCalls.implementation .plus) [] 39 {} env0
+            st w (TaggedCalls.params l r) ∧
+          (TaggedCalls.result .plus 2147483647 1).cost = 40 ∧
+          ¬ ((TaggedCalls.result .plus 2147483647 1).cost ≤ 39) ∧
+          ExecSteps (TaggedCalls.implementation .plus) 3
+            (sourceCodeState ctx {} env0 entryCode) resumed ∧
+          ∃ prefixLength last,
+            FinitePath (StructuredWasmStep target.wasmModule hosts.env)
+              (prefixLength + 1 + 1) physical last ∧
+            Focus spec.toConcreteSupportedFunction (TaggedCalls.implementation .plus)
+              resumed (.return TaggedCalls.out) 0 last ∧
+            last.store.host.externals = st.host.externals ∧
+            last.store.host.runtime.heap.heapCursor = 1064 := by
+  obtain ⟨sym, target, hosts, ctx, fn, low, valid, ad, res, row, spec, same, _root, localEq⟩ :=
+    TaggedCalls.compiled .plus
+  have ha : 2147483647 ≤ 4294967295 := by decide
+  have hb : 1 ≤ 4294967295 := by decide
+  obtain ⟨middle, heap, l, r, w, first, second, cursor, _hl, _hr, ready⟩ :=
+    TaggedCalls.prepare row spec same ha hb
+  have atBase : heap.heapCursor = 1024 := cursor
+  have hCost : (TaggedCalls.result .plus 2147483647 1).cost = 40 := by
+    rw [TaggedCalls.charge .plus ha hb]
+    rfl
+  have hPrice40 : TaggedCalls.price (TaggedCalls.answer .plus 2147483647 1) = 40 := rfl
+  let st := replaceHeap (initialStore sym target.wasmModule (TaggedCalls.handler .plus)) heap
+  have ready40 : LCNFEntryCondition spec (TaggedCalls.implementation .plus) [] 40 {}
+      (TaggedCalls.inputs 2147483647 1) st w (TaggedCalls.params l r) := by
+    simpa only [hPrice40] using ready
+  have ready39 : LCNFEntryCondition spec (TaggedCalls.implementation .plus) [] 39 {}
+      (TaggedCalls.inputs 2147483647 1) st w (TaggedCalls.params l r) := by
+    refine (NumericBody.reprice spec ready40).mpr ?_
+    change heap.heapCursor + 39 ≤ wordModulus
+    rw [atBase]
+    decide
+  have aligned : Focus spec.toConcreteSupportedFunction (TaggedCalls.implementation .plus)
+      (sourceCodeState ctx {} (TaggedCalls.inputs 2147483647 1) (TaggedCalls.code .plus))
+      (TaggedCalls.code .plus) 40
+      (concreteStructuredFunctionEntry spec.targetFunction st (TaggedCalls.params l r)) :=
+    focus (spec.validatedCodeRoot row.contextCaches ready40.2)
+      (spec.validatedCodeRoot_rootResult row.contextCaches ready40.2)
+  obtain ⟨hKind, hCallImpl, _⟩ := TaggedCalls.response .plus {} ha hb
+  obtain ⟨site, hSiteKind, hSiteResp, _⟩ :=
+    TaggedCalls.site spec.contextProgram localEq hKind hCallImpl
+  have hPure := ready40.2.cacheFrame.1.1.2
+  have hFits : (TaggedCalls.result .plus 2147483647 1).cost ≤ 40 := by omega
+  have hAdv := paidExternalAdvance
+    (extra := fun _ crt cResp =>
+      cResp.heap.heapCursor = crt.heap.heapCursor + (TaggedCalls.result .plus 2147483647 1).cost)
+    (cost := (TaggedCalls.result .plus 2147483647 1).cost)
+    site
+    (by
+      rw [hSiteResp]
+      exact PaidResponseAt.ofPureShape hPure.1 hPure.2.1 hPure.2.2 hSiteKind)
+    hFits aligned
+  obtain ⟨hSrc, len, last, cReq, cResp, hPath, hNext, hExt, _, _, _, _, hRtAfter, _, hCur⟩ := hAdv
+  have hZero : 40 - (TaggedCalls.result .plus 2147483647 1).cost = 0 := by omega
+  rw [hZero] at hNext
+  have hCur1064 : last.store.host.runtime.heap.heapCursor = 1064 := by
+    rw [hRtAfter]
+    change cResp.heap.heapCursor = 1064
+    rw [hCur]
+    change heap.heapCursor + (TaggedCalls.result .plus 2147483647 1).cost = 1064
+    rw [atBase, hCost]
+  refine ⟨sym, target, hosts, ctx, fn, low, valid, ad, res, row, spec,
+    middle, heap, l, r, w, first, second, atBase, ready40, ready39, hCost, by omega,
+    hSrc, len, last, hPath, hNext, hExt, hCur1064⟩
+
+/-- Full named export execution for promoted `Nat.add 2147483647 + 1` (charge 40)
+assembled directly from `paidExternalAdvance` + `returnFocus` +
+`terminalExport_of_rootedYield` + `NamedEvidence.namedReturn_of_bodyTrace`,
+yielding exact fuel threshold `6` (`5 → .outOfFuel`) and arbitrary caller stack
+suffix preservation with exact final cursor `1064`. -/
+theorem promotedNatAdd_paidExternal_export :
+    ∃ sym target hosts ctx fn,
+      lowerSupported (TaggedCalls.program .plus) = .ok sym ∧
+      validateModule sym = .ok () ∧
+      FirTalos.adapt sym = .ok target ∧
+      FirTalos.Concrete.resolveHosts sym = .ok hosts ∧
+      ∃ spec : TaggedCalls.Export .plus ctx sym fn target hosts,
+        let start := initialStore sym target.wasmModule (TaggedCalls.handler .plus)
+        let args := #[TaggedCalls.input 2147483647, TaggedCalls.input 1]
+        ∃ middle heap l r w src,
+          let st := replaceHeap start heap
+          allocateNatural start.host.runtime.heap 2147483647 = .ok (middle, l) ∧
+          allocateNatural middle 1 = .ok (heap, r) ∧
+          heap.heapCursor = 1024 ∧
+          LCNFEntryCondition spec (TaggedCalls.implementation .plus) [] 40 {}
+            (TaggedCalls.inputs 2147483647 1) st w (TaggedCalls.params l r) ∧
+          LCNFEntryCondition spec (TaggedCalls.implementation .plus) [] 39 {}
+            (TaggedCalls.inputs 2147483647 1) st w (TaggedCalls.params l r) ∧
+          (TaggedCalls.result .plus 2147483647 1).cost = 40 ∧
+          ¬ ((TaggedCalls.result .plus 2147483647 1).cost ≤ 39) ∧
+          runProgram 5 validationExternals (TaggedCalls.program .plus)
+            TaggedCalls.name args {} = .outOfFuel src ∧
+          src.runtime = TaggedCalls.final .plus 2147483647 1 {} ∧
+          src.frames = [] ∧
+          (∀ fuel obs,
+            runProgram fuel validationExternals (TaggedCalls.program .plus)
+              TaggedCalls.name args {} = .done obs ↔
+              6 ≤ fuel ∧ obs = TaggedCalls.expected .plus 2147483647 1 {}) ∧
+          ∀ tail, ConcreteExportTerminatesWith hosts.env target.wasmModule
+            TaggedCalls.name.toString st (TaggedCalls.params l r ++ tail)
+            (fun last vs =>
+              RefinedReturnPost src.runtime (TaggedCalls.output .plus 2147483647 1 {})
+                .tobject tail last vs ∧
+              last.host.runtime.heap.heapCursor = 1064) := by
+  obtain ⟨sym, target, hosts, ctx, fn, low, valid, ad, res, row, spec, same, root, localEq⟩ :=
+    TaggedCalls.compiled .plus
+  have ha : 2147483647 ≤ 4294967295 := by decide
+  have hb : 1 ≤ 4294967295 := by decide
+  obtain ⟨middle, heap, l, r, w, first, second, cursor, _hl, _hr, ready⟩ :=
+    TaggedCalls.prepare row spec same ha hb
+  have atBase : heap.heapCursor = 1024 := cursor
+  have hCost : (TaggedCalls.result .plus 2147483647 1).cost = 40 := by
+    rw [TaggedCalls.charge .plus ha hb]
+    rfl
+  have hPrice40 : TaggedCalls.price (TaggedCalls.answer .plus 2147483647 1) = 40 := rfl
+  let st := replaceHeap (initialStore sym target.wasmModule (TaggedCalls.handler .plus)) heap
+  have ready40 : LCNFEntryCondition spec (TaggedCalls.implementation .plus) [] 40 {}
+      (TaggedCalls.inputs 2147483647 1) st w (TaggedCalls.params l r) := by
+    simpa only [hPrice40] using ready
+  have ready39 : LCNFEntryCondition spec (TaggedCalls.implementation .plus) [] 39 {}
+      (TaggedCalls.inputs 2147483647 1) st w (TaggedCalls.params l r) := by
+    refine (NumericBody.reprice spec ready40).mpr ?_
+    change heap.heapCursor + 39 ≤ wordModulus
+    rw [atBase]
+    decide
+  have aligned := focus (spec.validatedCodeRoot row.contextCaches ready40.2)
+    (spec.validatedCodeRoot_rootResult row.contextCaches ready40.2)
+  obtain ⟨hKind, hCallImpl, _⟩ := TaggedCalls.response .plus {} ha hb
+  obtain ⟨site, hSiteKind, hSiteResp, _⟩ :=
+    TaggedCalls.site spec.contextProgram localEq hKind hCallImpl
+  have hPure := ready40.2.cacheFrame.1.1.2
+  have hFits : (TaggedCalls.result .plus 2147483647 1).cost ≤ 40 := by omega
+  obtain ⟨hSrc3, len, mid, cReq, cResp, hPath1, hFocus1, _, _, _, _, _, hRtAfter, _, hCur⟩ :=
+    paidExternalAdvance
+      (extra := fun _ crt cResp =>
+        cResp.heap.heapCursor = crt.heap.heapCursor + (TaggedCalls.result .plus 2147483647 1).cost)
+      (cost := (TaggedCalls.result .plus 2147483647 1).cost)
+      site
+      (by
+        rw [hSiteResp]
+        exact PaidResponseAt.ofPureShape hPure.1 hPure.2.1 hPure.2.2 hSiteKind)
+      hFits aligned
+  have hOutLoc : getLocal ctx TaggedCalls.out = .ok (.localGet TaggedCalls.out, .tobject) := by
+    simp [getLocal, findLocalKind?, localEq, TaggedCalls.bindings,
+      TaggedCalls.out, TaggedCalls.x, TaggedCalls.y]
+  have hOutTyped : SemanticValueAtAbi spec.sourceResultKind
+      (TaggedCalls.output .plus 2147483647 1 {}) := by
+    rw [root]
+    exact .tobject _
+  obtain ⟨src, retCount, last, witness, hSrcRet, hRtEq, hDone, hPathRet, hTerm, hStoreEq⟩ :=
+    returnFocus (id := TaggedCalls.out) (actual := .tobject)
+      (by simp [lookup, Fir.LeanIR.Impure.bind, TaggedCalls.binder, TaggedCalls.out, TaggedCalls.output])
+      hOutLoc (by rw [root]; rfl) hOutTyped hFocus1
+  have hSrc4 : ExecSteps (TaggedCalls.implementation .plus) 4
+      (sourceCodeState ctx {} (TaggedCalls.inputs 2147483647 1) (TaggedCalls.code .plus)) src := by
+    cases hSrc3 with
+    | step s1 r1 =>
+      cases r1 with
+      | step s2 r2 =>
+        cases r2 with
+        | step s3 r3 =>
+          cases r3
+          exact .step s1 (.step s2 (.step s3 hSrcRet))
+  have hCur1064 : last.store.host.runtime.heap.heapCursor = 1064 := by
+    rw [hStoreEq, hRtAfter]
+    change cResp.heap.heapCursor = 1064
+    rw [hCur]
+    change heap.heapCursor + (TaggedCalls.result .plus 2147483647 1).cost = 1064
+    rw [atBase, hCost]
+  obtain ⟨_, _, hEmptyExport⟩ := terminalExport_of_rootedYield
+    (extra := fun st => st.host.runtime.heap.heapCursor = 1064)
+    spec ready40.1 hRtEq hDone (hPath1.trans hPathRet) hTerm hCur1064
+  have hStart : executeStep validationExternals
+      (initialState (TaggedCalls.program .plus) TaggedCalls.name
+        #[TaggedCalls.input 2147483647, TaggedCalls.input 1] {}) =
+      .next (sourceCodeState ctx {} (TaggedCalls.inputs 2147483647 1) (TaggedCalls.code .plus)) := by
+    simp only [sourceCodeState, spec.contextProgram]
+    rfl
+  obtain ⟨_, hSteps5, _, _, hEmpty, _, hRuns, hExported⟩ :=
+    namedReturn_of_bodyTrace hStart (TaggedCalls.included .plus) hSrc4 hDone
+      (show (ReturnedObservation (TaggedCalls.final .plus 2147483647 1 {})
+        (TaggedCalls.output .plus 2147483647 1 {})).outcome =
+        .returned (TaggedCalls.output .plus 2147483647 1 {}) from rfl)
+      spec.exported spec.notImport spec.targetFunctionFound ready40.1
+      (by simpa only [hRtEq] using hEmptyExport)
+  rw [root] at hExported
+  refine ⟨sym, target, hosts, ctx, fn, low, valid, ad, res, spec,
+    middle, heap, l, r, w, src, first, second, atBase, ready40, ready39, hCost, by omega,
+    SourceFuel.exhausted_iff.mpr hSteps5, hRtEq, hEmpty, hRuns, hExported⟩
+
+/-- Under-pricing negative control for Client 1: `PaidExternalHandler` rejects
+charging `39` bytes for the `40`-byte promoted `Nat.add 2147483647 + 1` call
+(for any postcondition `extra`), because at the attainable `wordModulus - 40`
+frontier (`reserve = 40`) the allocator moves `heapCursor` to `wordModulus`,
+falsifying `AddressSpaceBudget (40 - 39)`. -/
+theorem promotedNatAdd_underpriced_fails_handler
+    (extra : ConcreteExternalRequest → ConcreteRuntimeState → ConcreteExternalResponse → Prop) :
+    ¬ PaidExternalHandler
+      (fun req kind => req = TaggedCalls.request .plus 2147483647 1 ∧ kind = .tobject)
+      (TaggedCalls.handler .plus) (TaggedCalls.implementation .plus)
+      (fun _ _ _ => 39) extra := by
+  intro hLaw
+  obtain ⟨sym, target, hosts, ctx, fn, low, _, ad, res, row, spec, same, _, _⟩ :=
+    TaggedCalls.compiled .plus
+  have ha : 2147483647 ≤ maxImmediatePayload := by decide
+  have hb : 1 ≤ maxImmediatePayload := by decide
+  have haNat : 2147483647 ≤ 4294967295 := by decide
+  have hbNat : 1 ≤ 4294967295 := by decide
+  have entry := MixedArithmetic.prepareAt row spec (TaggedCalls.signature .plus).2.1 rfl
+    (TaggedCalls.empty low) same TaggedCalls.promotionFrontiers.1 ha hb
+    (TaggedCalls.providerLaws .plus)
+  let st := MixedArithmetic.startAt sym target.wasmModule (TaggedCalls.handler .plus)
+    (wordModulus - 40)
+  let w := NatFragment.Provider.witness sym
+  have hRt : ConcreteRuntimeRel st.host.runtime w {} :=
+    entry.2.cacheFrame.stateRelated.stateRelated.1
+  have hCost : (TaggedCalls.result .plus 2147483647 1).cost = 40 := by
+    rw [TaggedCalls.charge .plus haNat hbNat]
+    rfl
+  obtain ⟨hKind, hCallImpl, _⟩ := TaggedCalls.response .plus {} haNat hbNat
+  have hReqRel := TaggedCalls.related .plus (Unpaid.widen w ha) (Unpaid.widen w hb)
+  have hCurEq : st.host.runtime.heap.heapCursor = wordModulus - 40 := rfl
+  have hBudget40 : st.host.runtime.heap.AddressSpaceBudget 40 := by
+    refine ⟨?_, ?_⟩ <;> (rw [hCurEq]; unfold wordModulus; omega)
+  have hLaws := TaggedCalls.providerLaws .plus
+  obtain ⟨_, cResp1, hcCall1, _, _, _, _, _, hCur1⟩ :=
+    PaidResponseAt.ofPureShape
+      (req := TaggedCalls.request .plus 2147483647 1) (kind := .tobject)
+      (rt := {}) (reserve := 40) hLaws.1 hLaws.2.1 hLaws.2.2 hKind.symm
+      hRt hReqRel rfl hCallImpl hBudget40 (by omega)
+  obtain ⟨_, cResp2, hcCall2, _, _, _, _, hBudgetRem, _⟩ :=
+    hLaw (TaggedCalls.request .plus 2147483647 1) .tobject {}
+      ((TaggedCalls.result .plus 2147483647 1).response {}) 40
+      ⟨rfl, rfl⟩ hRt hReqRel rfl hCallImpl hBudget40 (by decide)
+  have hSameResp : cResp2 = cResp1 := Except.ok.inj (hcCall2.symm.trans hcCall1)
+  rw [hSameResp] at hBudgetRem
+  have hBound := hBudgetRem.2
+  rw [hCur1, hCurEq, hCost] at hBound
+  simp [wordModulus] at hBound
+
+/-! ### Client 2: Effectful world-mutating `tick` (`EffectfulNamedReturn.effectProgram`) -/
+
+open EffectfulNamedReturn
+
+/-- Admitted request predicate for `tick : UInt64 → UInt64`. -/
+def tickAdmits (req : ExternalRequest) (kind : AbiKind) : Prop :=
+  req.name = `tick ∧ req.paramTypes = #[u64Type] ∧ req.resultType = u64Type ∧ kind = .uint64
+
+/-- Handler-proved postcondition for `counterConcreteImpl` on `tick`:
+unchanged heap (zero cursor movement), `world` incremented by `1`, and exact
+wrapped `UInt64` output `a + UInt64.ofNat crt.world`. -/
+def tickExtra (cReq : ConcreteExternalRequest) (crt : ConcreteRuntimeState)
+    (cResp : ConcreteExternalResponse) : Prop :=
+  cResp.heap = crt.heap ∧
+  cResp.world = crt.world + 1 ∧
+  ∀ a : UInt64, cReq.args = #[.word64 a] →
+    cResp.value = .word64 (a + UInt64.ofNat crt.world)
+
+/-- The strictly non-pure world-reading/mutating `counterConcreteImpl` /
+`counterSourceImpl` pair satisfies `PaidExternalHandler` at zero cost. -/
+theorem counter_paidExternalHandler :
+    PaidExternalHandler tickAdmits counterConcreteImpl counterSourceImpl
+      (fun _ _ _ => 0) tickExtra := by
+  intro req kind rt sResp reserve ⟨hName, hPTypes, hRType, hKindEq⟩
+  subst hKindEq
+  apply PaidResponseAt.ofNonAllocating
+  intro crt w cReq hRt hReq hKind hCall
+  have hArgsSize : req.args.size = 1 := by
+    have h1 := hReq.paramTypesSize
+    rw [hReq.paramTypes, hPTypes] at h1
+    have h2 : cReq.paramKinds.size = 1 := by simpa using h1.symm
+    have h3 := hReq.paramKindsSize
+    simpa [h2] using h3.symm
+  cases hArgs : req.args with
+  | mk l =>
+      cases l with
+      | nil => simp [hArgs] at hArgsSize
+      | cons v0 rest =>
+          cases rest with
+          | cons _ _ => simp [hArgs] at hArgsSize
+          | nil =>
+              have hCArgsSize : cReq.args.size = 1 := by
+                simpa [hArgs] using hReq.argsSize
+              have hCKindsSize : cReq.paramKinds.size = 1 := by
+                simpa [hArgs] using hReq.paramKindsSize
+              cases hCArgs : cReq.args with
+              | mk cl =>
+                  cases cl with
+                  | nil => simp [hCArgs] at hCArgsSize
+                  | cons cv0 crest =>
+                      cases crest with
+                      | cons _ _ => simp [hCArgs] at hCArgsSize
+                      | nil =>
+                          cases hCKinds : cReq.paramKinds with
+                          | mk kl =>
+                              cases kl with
+                              | nil => simp [hCKinds] at hCKindsSize
+                              | cons k0 krest =>
+                                  cases krest with
+                                  | cons _ _ => simp [hCKinds] at hCKindsSize
+                                  | nil =>
+                                      cases v0 with
+                                      | scalar sc =>
+                                          cases sc with
+                                          | uint64 a =>
+                                              have hVRel : ValueRel w k0 cv0 (.scalar (.uint64 a)) :=
+                                                hReq.arguments 0 k0 cv0 (.scalar (.uint64 a))
+                                                  (by simp [hCKinds]) (by simp [hCArgs])
+                                                  (by simp [hArgs])
+                                              cases hVRel with
+                                              | uint64 =>
+                                                  have hOk : counterSourceImpl.call req rt =
+                                                      .ok { value := .scalar (.uint64 (a + UInt64.ofNat rt.world))
+                                                            heap := rt.heap
+                                                            nextLocation := rt.nextLocation
+                                                            world := rt.world + 1 } := by
+                                                    simp [counterSourceImpl, hName, hArgs]
+                                                  have hSResp : sResp =
+                                                      { value := .scalar (.uint64 (a + UInt64.ofNat rt.world))
+                                                        heap := rt.heap
+                                                        nextLocation := rt.nextLocation
+                                                        world := rt.world + 1 } :=
+                                                    Except.ok.inj (hCall.symm.trans hOk)
+                                                  have hcName : cReq.name = `tick :=
+                                                    hReq.name.trans hName
+                                                  refine ⟨{ value := .word64 (a + UInt64.ofNat crt.world)
+                                                            heap := crt.heap
+                                                            world := crt.world + 1 },
+                                                    ?_, rfl, ?_, ?_, ?_, ?_, rfl, rfl, ?_⟩
+                                                  · simp [counterConcreteImpl, hcName, hCArgs]
+                                                  · simp [hSResp]
+                                                  · simp [hSResp]
+                                                  · simp [hSResp, hRt.world]
+                                                  · rw [hSResp, hRt.world]
+                                                    exact .uint64
+                                                  · intro a' hEq
+                                                    have hA : a' = a := by
+                                                      have := congrArg (fun arr => arr[0]?)
+                                                        (hEq.symm.trans hCArgs)
+                                                      simp at this
+                                                      exact this
+                                                    subst hA
+                                                    rfl
+                                          | _ => simp [counterSourceImpl, hName, hArgs] at hCall
+                                      | _ => simp [counterSourceImpl, hName, hArgs] at hCall
+
+/-- Negative control: `shiftedConcreteImpl` (which satisfies all three legacy
+pure laws vacuously by `EffectfulNamedReturn.pure_laws_do_not_select_tick`)
+**fails** `PaidExternalHandler` for `tick` for **any** payable price
+(`price ≤ wordModulus - heapBase`) and **any** postcondition `extra`. -/
+theorem shifted_fails_paidExternalHandler
+    (price : ExternalRequest → RuntimeState → ExternalResponse → Nat)
+    (extra : ConcreteExternalRequest → ConcreteRuntimeState → ConcreteExternalResponse → Prop)
+    (hPayable :
+      price (tickRequest 0) {}
+        { value := .scalar (.uint64 0), heap := [], nextLocation := 0, world := 1 } ≤
+        wordModulus - heapBase) :
+    ¬ PaidExternalHandler tickAdmits shiftedConcreteImpl counterSourceImpl price extra := by
+  intro hLaw
+  let rt : RuntimeState := {}
+  let crt : ConcreteRuntimeState :=
+    { heap := MemoryState.initial, globals := ConcreteGlobals.declare [] }
+  let w := initialWitness #[] #[]
+  let sResp : ExternalResponse :=
+    { value := .scalar (.uint64 0), heap := [], nextLocation := 0, world := 1 }
+  have hRt : ConcreteRuntimeRel crt w rt := ConcreteRuntimeRel.moduleInitial #[] #[] []
+  have hReq : ConcreteExternalRequestRel w (tickConcreteRequest 0) (tickRequest 0) := by
+    refine {
+      name := rfl, paramTypes := rfl, resultType := rfl,
+      paramTypesSize := rfl, paramKindsSize := rfl, argsSize := rfl,
+      arguments := ?_ }
+    intro idx kind lane val hk hl hv
+    cases idx with
+    | zero =>
+        have hk0 : kind = .uint64 := Option.some.inj (hk.symm.trans rfl)
+        have hl0 : lane = .word64 0 := Option.some.inj (hl.symm.trans rfl)
+        have hv0 : val = .scalar (.uint64 0) := Option.some.inj (hv.symm.trans rfl)
+        subst hk0 hl0 hv0
+        exact .uint64
+    | succ _ => simp [tickConcreteRequest] at hk
+  have hCall : counterSourceImpl.call (tickRequest 0) rt = .ok sResp := rfl
+  let p := price (tickRequest 0) rt sResp
+  have hBudget : crt.heap.AddressSpaceBudget p := by
+    refine ⟨?_, ?_⟩
+    · change 0 < heapBase
+      decide
+    · change heapBase + p ≤ wordModulus
+      have hBase : heapBase ≤ wordModulus := by decide
+      have hP : p ≤ wordModulus - heapBase := hPayable
+      omega
+  obtain ⟨w', cResp, hcCall, hRespRel, _, _, _, _, _⟩ :=
+    hLaw (tickRequest 0) .uint64 rt sResp p ⟨rfl, rfl, rfl, rfl⟩
+      hRt hReq rfl hCall hBudget (Nat.le_refl p)
+  have hShifted : cResp = { value := .word64 1, heap := crt.heap, world := 1 } :=
+    Except.ok.inj (hcCall.symm.trans rfl)
+  have hVal := hRespRel.value
+  rw [hShifted] at hVal
+  cases hVal
+
+private theorem sameBoolRec (b : Bool) :
+    Bool.rec (motive := fun _ => Bool) true true b = true := by
+  cases b <;> rfl
+
+private theorem mainPrinted : (`main : Name).toString = "main" := by
+  unfold Name.toString Name.toStringWithToken
+  have render : ∀ escape : Bool, Name.toStringWithSep "." escape `main = "main" := by
+    intro escape
+    cases escape <;> cbv
+    simp only [sameBoolRec, ↓reduceIte]
+  exact render _
+
+private def effectMainSymFn : Fir.Wasm.Function :=
+  { name := `main
+    params := #[(x, .uint64)]
+    locals := #[(r, .uint64), (s, .uint64)]
+    results := #[.uint64]
+    body := [.localGet x, .call (.declaration `tick), .localSet r,
+             .localGet r, .call (.declaration `tick), .localSet s,
+             .localGet s, .ret] }
+
+private def effectSym : Fir.Wasm.Module :=
+  { imports := #[{
+      key := .external `tick
+      moduleName := "lean.extern"
+      itemName := (`tick : Name).toString
+      signature := { params := #[.uint64], results := #[.uint64] }
+      externalTypes? := some { params := #[u64Type], result := u64Type } }]
+    functions := #[effectMainSymFn]
+    exports := #[`main]
+    initializers := #[]
+    runtimeOperations := #[] }
+
+attribute [local cbv_opaque] Lean.Name.toString in
+private theorem effectProgram_lowered_eq : lowerSupported effectProgram = .ok effectSym := by
+  cbv
+
+/-- Production `ConcreteSupportedExport` handle for `EffectfulNamedReturn.effectProgram`
+at `"main"`, built directly via `ConcreteSupportedExport.exists_ofSupportedPipeline`
+from `EffectfulNamedReturn.compiled`. -/
+theorem effectProgram_supported_export :
+    ∃ sym target hosts ctx fn,
+      lowerSupported effectProgram = .ok sym ∧
+      validateModule sym = .ok () ∧
+      FirTalos.adapt sym = .ok target ∧
+      FirTalos.Concrete.resolveHosts sym = .ok hosts ∧
+      target.wasmModule = physicalModule ∧
+      ∃ spec : ConcreteSupportedExport effectProgram ctx mainBody sym fn target hosts "main",
+        ctx.cachedDeclarations = Fir.Wasm.cachedDeclarationNames effectProgram ∧
+        spec.sourceDeclaration = mainDecl ∧
+        spec.sourceResultKind = .uint64 ∧
+        spec.targetFunctionIndex = 1 ∧
+        ctx.localKinds = [(x, .uint64), (r, .uint64), (s, .uint64)] ∧
+        fn.params = #[(x, .uint64)] ∧
+        fn.locals = #[(r, .uint64), (s, .uint64)] := by
+  obtain ⟨sym, target, hosts, hLow, hVal, hAdapt, hRes, hMod, hExp, _, _⟩ := compiled
+  have hClosure : Fir.Wasm.closureFlowSafeProgram effectProgram = true := by cbv
+  obtain ⟨ctx, fn, spec, hCaches, hDecl⟩ :=
+    ConcreteSupportedExport.exists_ofSupportedPipeline
+      (declaration := mainDecl) (code := mainBody) (resultKind := .uint64)
+      hClosure hLow hAdapt hRes (by rfl) rfl (by cbv)
+  have hCast :
+      ∀ {nm : String}, mainDecl.name.toString = nm →
+        ∃ spec' : ConcreteSupportedExport effectProgram ctx mainBody sym fn target hosts nm,
+          spec'.sourceDeclaration = mainDecl := by
+    intro nm hEq
+    cases hEq
+    exact ⟨spec, hDecl⟩
+  obtain ⟨spec', hDecl'⟩ := hCast mainPrinted
+  have hSymEq : sym = effectSym := Except.ok.inj (hLow.symm.trans effectProgram_lowered_eq)
+  have hFnEq : fn = effectMainSymFn := by
+    have hFound : sym.functions[spec'.sourceFunctionIndex]? = some fn := spec'.sourceFunctionFound
+    generalize spec'.sourceFunctionIndex = idx at hFound
+    rw [hSymEq] at hFound
+    cases idx with
+    | zero =>
+        simp [effectSym] at hFound
+        exact hFound.symm
+    | succ k =>
+        simp [effectSym] at hFound
+  have hResKind : spec'.sourceResultKind = .uint64 := by
+    have hAt : fn.results[0]? = some spec'.sourceResultKind := spec'.sourceResultAt
+    generalize spec'.sourceResultKind = rk at hAt ⊢
+    rw [hFnEq] at hAt
+    exact Option.some.inj (hAt.symm.trans rfl)
+  have hTargetIdx : spec'.targetFunctionIndex = 1 := by
+    have hE := spec'.exported
+    exact Option.some.inj (hE.symm.trans hExp)
+  have hLocs : ctx.localKinds = [(x, .uint64), (r, .uint64), (s, .uint64)] := by
+    rw [spec'.localKindsExact, hFnEq]
+    rfl
+  exact ⟨sym, target, hosts, ctx, fn, hLow, hVal, hAdapt, hRes, hMod,
+    spec', hCaches, hDecl', hResKind, hTargetIdx, hLocs,
+    by rw [hFnEq]; rfl, by rw [hFnEq]; rfl⟩
+
+private theorem tickConcreteRequest_eq_of_rel {w : RefinementWitness}
+    {cReq : ConcreteExternalRequest} {arg : UInt64}
+    (hName : cReq.name = `tick)
+    (hPTypes : cReq.paramTypes = #[u64Type])
+    (hRType : cReq.resultType = u64Type)
+    (hRKind : cReq.resultKind = .uint64)
+    (hRel : ConcreteExternalRequestRel w cReq (tickRequest arg)) :
+    cReq = tickConcreteRequest arg := by
+  have hCKSize : cReq.paramKinds.size = 1 := by
+    have := hRel.paramTypesSize
+    rw [hPTypes] at this
+    exact this.symm
+  have hCASize : cReq.args.size = 1 := by
+    simpa [tickRequest] using hRel.argsSize
+  cases hReq : cReq with
+  | mk nm pTypes rType pKinds rKind args =>
+      simp only [hReq] at hName hPTypes hRType hRKind hCKSize hCASize hRel
+      subst hName hPTypes hRType hRKind
+      cases pKinds with
+      | mk kl =>
+          cases kl with
+          | nil => simp at hCKSize
+          | cons k0 kr =>
+              cases kr with
+              | cons _ _ => simp at hCKSize
+              | nil =>
+                  cases args with
+                  | mk al =>
+                      cases al with
+                      | nil => simp at hCASize
+                      | cons a0 ar =>
+                          cases ar with
+                          | cons _ _ => simp at hCASize
+                          | nil =>
+                              have hV : ValueRel w k0 a0 (.scalar (.uint64 arg)) :=
+                                hRel.arguments 0 k0 a0 (.scalar (.uint64 arg))
+                                  rfl rfl rfl
+                              cases hV with
+                              | uint64 => rfl
+
+/-- Single-call paid external step on `effectProgram` using `paidExternalAdvance_of_rows`:
+derives all static `ExternalCallShape` facts from `Focus`'s validated compiler
+state via `ExternalSite.currentRows` (shared by both call 1 `r := tick x` and
+call 2 `s := tick r`), advances `world` by `1`, keeps `heapCursor` unchanged,
+and preserves **literal concrete trace prefix equality**. -/
+theorem tick_paidExternal_step
+    {sym : Fir.Wasm.Module} {target : FirTalos.AdaptedModule}
+    {hosts : FirTalos.Concrete.ResolvedHosts}
+    {ctx : Fir.Wasm.Context} {fn : Fir.Wasm.Function}
+    {spec : ConcreteSupportedFunction effectProgram ctx mainBody sym fn target hosts}
+    {rt : RuntimeState} {env : Env} {dst argVar : FVarId} {tail : LCNF.Code .impure}
+    {arg : UInt64} {reserve : Nat} {physical : StructuredWasmState Host}
+    (hExt : physical.store.host.externals = counterConcreteImpl)
+    (hLook : lookup env argVar = some (.scalar (.uint64 arg)))
+    (aligned : Focus spec counterSourceImpl
+      (sourceCodeState ctx rt env (.let (letDecl dst u64Type (.fap `tick #[.fvar argVar])) tail))
+      (.let (letDecl dst u64Type (.fap `tick #[.fvar argVar])) tail) reserve physical) :
+    let v := arg + UInt64.ofNat rt.world
+    let nextRt := { rt with
+      world := rt.world + 1
+      trace := rt.trace.push (semanticExternalEvent (tickRequest arg) (.scalar (.uint64 v))) }
+    let resumed := sourceCodeState ctx nextRt
+      (Fir.LeanIR.Impure.bind env dst (.scalar (.uint64 v))) tail
+    ExecSteps counterSourceImpl 3
+      (sourceCodeState ctx rt env (.let (letDecl dst u64Type (.fap `tick #[.fvar argVar])) tail))
+      resumed ∧
+    ∃ prefixLength last,
+      FinitePath (StructuredWasmStep target.wasmModule hosts.env)
+        (prefixLength + 1 + 1) physical last ∧
+      Focus spec counterSourceImpl resumed tail reserve last ∧
+      last.store.host.externals = counterConcreteImpl ∧
+      last.store.host.runtime.world = physical.store.host.runtime.world + 1 ∧
+      last.store.host.runtime.trace =
+        physical.store.host.runtime.trace.push ((tickConcreteRequest arg).event (.word64 v)) ∧
+      last.store.host.runtime.heap.heapCursor = physical.store.host.runtime.heap.heapCursor := by
+  intro v nextRt resumed
+  have hFound : ctx.program.findDecl? `tick = some tickDecl := by
+    rw [spec.contextProgram]; rfl
+  have hRead : evalArgs env #[.fvar argVar] = .ok #[.scalar (.uint64 arg)] := by
+    simp [evalArgs, evalArg, hLook]
+  let sResp : ExternalResponse :=
+    { value := .scalar (.uint64 v), heap := rt.heap, nextLocation := rt.nextLocation,
+      world := rt.world + 1 }
+  have hReqEq : declarationExternalRequest tickDecl #[.scalar (.uint64 arg)] = tickRequest arg := by
+    simp [declarationExternalRequest, tickDecl, decl, param, tickRequest]
+  have hCalled : counterSourceImpl.call
+      (declarationExternalRequest tickDecl #[.scalar (.uint64 arg)]) rt = .ok sResp := by
+    rw [hReqEq]; rfl
+  have hLetKind : Fir.Wasm.letValueKind (letDecl dst u64Type (.fap `tick #[.fvar argVar])) =
+      .ok .uint64 := by cbv
+  have hDir : ∀ r : ExternalSite.Rows ctx
+      (letDecl dst u64Type (.fap `tick #[.fvar argVar])) `tick #[.fvar argVar] tickDecl,
+      r.profile.directional = true := by
+    intro row
+    have hSig : row.params = #[.uint64] ∧ row.result = .uint64 := by
+      have h1 := row.sig
+      have h2 : ExternalTypes.signature
+          { params := tickDecl.params.map (·.type), result := tickDecl.type } =
+          .ok { params := #[.uint64], results := #[.uint64] } := by cbv
+      have hEq := Except.ok.inj (h1.symm.trans h2)
+      have hP : row.params = #[.uint64] := congrArg Signature.params hEq
+      have hR : row.result = .uint64 := by
+        simpa using congrArg Signature.results hEq
+      exact ⟨hP, hR⟩
+    have hWide : row.params.toList.all ExternalSite.wide = true := by
+      rw [hSig.1]; rfl
+    obtain ⟨hSame, hRef⟩ := ExternalSite.agree row.lanes hWide
+    have hRawEq : row.raw = row.emitted := by simpa using congrArg List.toArray hSame
+    have hLen : row.raw.size = row.params.size := by
+      simpa [← hRawEq] using row.lanes.normalizedLength
+    have hDeclKind : row.declared = .uint64 :=
+      Except.ok.inj (row.annotation.symm.trans hLetKind)
+    simp only [ExternalSite.Profile.directional, ExternalSite.Rows.profile, kindsRefine,
+      ← Array.all_toList, Array.toList_zip, hLen, hRef, hDeclKind, hSig.2,
+      beq_iff_eq, Bool.and_eq_true]
+    simp [hRawEq]
+  have hLaw : PaidResponseAt (declarationExternalRequest tickDecl #[.scalar (.uint64 arg)])
+      .uint64 physical.store.host.externals counterSourceImpl rt sResp reserve 0 tickExtra := by
+    rw [hExt, hReqEq]
+    exact counter_paidExternalHandler (tickRequest arg) .uint64 rt sResp reserve
+      ⟨rfl, rfl, rfl, rfl⟩
+  obtain ⟨hSrc, len, last, cReq, cResp, hPath, hNext, hExt', hN, hP, hR, hK,
+      hRtAfter, ⟨w, _, hRtRel, hReqRel, _⟩, ⟨hHeapEq, hWorldEq, hValEq⟩⟩ :=
+    paidExternalAdvance_of_rows (extra := tickExtra) (cost := 0)
+      (decl := letDecl dst u64Type (.fap `tick #[.fvar argVar])) (tail := tail)
+      rfl hFound ⟨{ entries := [] }, rfl⟩ rfl hLetKind hDir hRead hCalled hLaw
+      (Nat.zero_le reserve) aligned
+  have hcReqEq : cReq = tickConcreteRequest arg :=
+    tickConcreteRequest_eq_of_rel hN (by simpa [tickDecl, decl, param] using hP) hR hK
+      (by simpa only [hReqEq] using hReqRel)
+  have hcVal : cResp.value = .word64 v := by
+    have h := hValEq arg (by rw [hcReqEq]; rfl)
+    rw [h, hRtRel.world]
+  have hNextRtEq :
+      semanticExternalRuntimeAfter (declarationExternalRequest tickDecl #[.scalar (.uint64 arg)])
+        rt sResp = nextRt := by
+    simp [semanticExternalRuntimeAfter, hReqEq, sResp, nextRt]
+  have hSubZero : reserve - 0 = reserve := Nat.sub_zero reserve
+  rw [hNextRtEq] at hSrc hNext
+  rw [hSubZero] at hNext
+  refine ⟨hSrc, len, last, hPath, hNext, hExt'.trans hExt, ?_, ?_, ?_⟩
+  · rw [hRtAfter]
+    exact hWorldEq
+  · simp [hRtAfter, ConcreteRuntimeState.applyExternalResponse, hcReqEq, hcVal]
+  · rw [hRtAfter]
+    exact congrArg MemoryState.heapCursor hHeapEq
+
+/-- End-to-end two-call effectful execution of `EffectfulNamedReturn.effectProgram`
+under `counterSourceImpl` / `counterConcreteImpl` proved 100% through two
+applications of `Rooted.paidExternalAdvance_of_rows` + `returnFocus` +
+`terminalExport_of_rootedYield` + `NamedEvidence.namedReturn_of_bodyTrace`.
+
+Retains exact `world = rt.world + 2`, **literal concrete trace prefix equality**,
+unchanged `heapCursor`, least source fuel threshold `9`, and arbitrary caller
+stack suffixes. Requires the six extra `Focus` entry invariants (`hClear`,
+`hTables`, `hAbi`, `hBudget`, `hGlobalsRt`, `hGlobalsSt`); `LazyCacheGlobalsRel`
+is derived internally and `Focus`'s three legacy pure-law slots are discharged
+via `EffectfulNamedReturn.pure_laws_do_not_select_tick`. The direct theorem
+`EffectfulNamedReturn.counter_effectful_invocation` (which needs none of those
+six `Focus` entry invariants) is retained untouched. -/
+theorem counter_effectful_via_paidExternal
+    {rt : RuntimeState} {st : Wasm.Store Host} {w : RefinementWitness}
+    {reserve : Nat} (a : UInt64)
+    (hExt : st.host.externals = counterConcreteImpl)
+    (hRt : ConcreteRuntimeRel st.host.runtime w rt)
+    (hClear : st.host.failure? = none)
+    (hTables : ClosureTablesAgree st w)
+    (hAbi : ClosureAllocationsAbiAligned effectProgram w)
+    (hBudget : st.host.runtime.heap.AddressSpaceBudget reserve)
+    (hGlobalsRt : rt.globals = [])
+    (hGlobalsSt : st.host.runtime.globals.staticLayout = []) :
+    let v1 := a + UInt64.ofNat rt.world
+    let v2 := v1 + UInt64.ofNat (rt.world + 1)
+    let rt1 : RuntimeState :=
+      { rt with
+        world := rt.world + 1
+        trace := rt.trace.push (semanticExternalEvent (tickRequest a) (.scalar (.uint64 v1))) }
+    let rt2 : RuntimeState :=
+      { rt1 with
+        world := rt.world + 2
+        trace := rt1.trace.push (semanticExternalEvent (tickRequest v1) (.scalar (.uint64 v2))) }
+    ∃ sym target hosts,
+      lowerSupported effectProgram = .ok sym ∧
+      validateModule sym = .ok () ∧
+      FirTalos.adapt sym = .ok target ∧
+      FirTalos.Concrete.resolveHosts sym = .ok hosts ∧
+      (∀ k actual,
+        runProgram k counterSourceImpl effectProgram `main #[.scalar (.uint64 a)] rt = .done actual ↔
+          9 ≤ k ∧ actual = ReturnedObservation rt2 (.scalar (.uint64 v2))) ∧
+      ∀ tail, ConcreteExportTerminatesWith hosts.env target.wasmModule "main" st
+        ([.i64 a] ++ tail)
+        (fun last vs =>
+          RefinedReturnPost rt2 (.scalar (.uint64 v2)) .uint64 tail last vs ∧
+          last.host.runtime.world = rt.world + 2 ∧
+          last.host.runtime.trace =
+            (st.host.runtime.trace.push ((tickConcreteRequest a).event (.word64 v1))).push
+              ((tickConcreteRequest v1).event (.word64 v2)) ∧
+          last.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor) := by
+  intro v1 v2 rt1 rt2
+  obtain ⟨sym, target, hosts, ctx, fn, hLow, hVal, hAdapt, hRes, hMod,
+      spec, hCaches, _hDecl, hResKind, _hIdx, hLocs, hParams, hLocals⟩ :=
+    effectProgram_supported_export
+  have hTargetFn : spec.targetFunction =
+      { params := [.i64], locals := [.i64, .i64], results := [.i64],
+        body := [.localGet 0, .call 0, .localSet 1,
+                 .localGet 1, .call 0, .localSet 2,
+                 .localGet 2, .ret] } := by
+    have hFound := spec.targetFunctionFound
+    have hExp := spec.exported
+    rw [hMod] at hExp hFound
+    have hIdx1 : spec.targetFunctionIndex = 1 := by
+      simp [physicalModule, Wasm.Module.findExport] at hExp
+      exact hExp.symm
+    rw [hIdx1] at hFound
+    exact Option.some.inj hFound.symm
+  have hArity : ([Wasm.Value.i64 a]).length = spec.targetFunction.numParams := by
+    simp [hTargetFn, Wasm.Function.numParams]
+  -- Build initial `Focus` at `reserve` (pure laws hold vacuously on `counterSourceImpl`).
+  have hStateRel : StateRelated fn rt (Fir.LeanIR.Impure.bind [] x (.scalar (.uint64 a))) st
+      (spec.targetFunction.toLocals ([Wasm.Value.i64 a]).reverse) w := by
+    refine ⟨hRt, hClear, ?_⟩
+    intro fvar semVal hLook
+    simp [lookup, Fir.LeanIR.Impure.bind] at hLook
+    rcases hLook with ⟨hNameEq, rfl⟩
+    have hFvar : fvar = x := by cases fvar; exact congrArg FVarId.mk hNameEq.symm
+    subst hFvar
+    refine ⟨0, .uint64, .i64 a, ?_, ?_, ?_, .word64 .uint64⟩
+    · simp [functionBindings, hParams, hLocals, findFVar?]
+    · simp [functionBindings, hParams, hLocals]
+    · simp [hTargetFn, Wasm.Function.toLocals, Wasm.Locals.get]
+  have hAlignedLoc : ConcreteLocalFrameAligned fn rt
+      (Fir.LeanIR.Impure.bind [] x (.scalar (.uint64 a))) st
+      (spec.targetFunction.toLocals ([Wasm.Value.i64 a]).reverse) w := by
+    simp [ConcreteLocalFrameAligned, hParams, hLocals, hTargetFn, Wasm.Function.toLocals]
+  have hInitEmpty : sym.initializers = #[] := by
+    rw [Except.ok.inj (hLow.symm.trans effectProgram_lowered_eq)]
+    rfl
+  have hCacheChecked : LazyCacheValidationFacts sym := by
+    refine ⟨by simp [hInitEmpty, listAllUnique], ?_⟩
+    intro decl hMem
+    simp [hInitEmpty] at hMem
+  have hCache : LazyCacheGlobalsRel w sym rt st := by
+    refine LazyCacheGlobalsRel.empty hCacheChecked hGlobalsRt
+      (by simpa [cacheDeclarations, hInitEmpty] using hGlobalsSt) ?_ ?_ <;>
+      simp [hInitEmpty]
+  have hPureVac := pure_laws_do_not_select_tick.1 st.host.externals
+  have hFrame : ConcreteReuseCapacityCacheAbiFrame ctx sym fn counterSourceImpl [] reserve
+      rt (Fir.LeanIR.Impure.bind [] x (.scalar (.uint64 a))) st
+      (spec.targetFunction.toLocals ([Wasm.Value.i64 a]).reverse) w :=
+    ⟨⟨⟨⟨⟨hStateRel.withEmptyReuseCapacity, (fun _ _ _ _ h => nomatch h), hAlignedLoc, hBudget⟩,
+        hPureVac⟩, hTables.descriptors⟩, hCache, hTables⟩,
+      by rw [spec.contextProgram]; exact hAbi⟩
+  have hFocus0 : Focus spec.toConcreteSupportedFunction counterSourceImpl
+      (sourceCodeState ctx rt (Fir.LeanIR.Impure.bind [] x (.scalar (.uint64 a))) mainBody)
+      mainBody reserve
+      (concreteStructuredFunctionEntry spec.targetFunction st [.i64 a]) :=
+    focus (spec.validatedCodeRoot hCaches hFrame)
+      (spec.validatedCodeRoot_rootResult hCaches hFrame)
+  -- Call 1: `r := tick x` via `tick_paidExternal_step` (`paidExternalAdvance_of_rows`)
+  obtain ⟨hSrc1, len1, mid1, hPath1, hFocus1, hExt1, hW1, hT1, hC1⟩ :=
+    tick_paidExternal_step
+      (dst := r) (argVar := x) (tail := .let (letDecl s u64Type (.fap `tick #[.fvar r])) (.return s))
+      (arg := a) hExt rfl hFocus0
+  -- Call 2: `s := tick r` via `tick_paidExternal_step` (`paidExternalAdvance_of_rows`)
+  obtain ⟨hSrc2, len2, mid2, hPath2, hFocus2, _hExt2, hW2, hT2, hC2⟩ :=
+    tick_paidExternal_step
+      (dst := s) (argVar := r) (tail := .return s) (arg := v1) hExt1
+      (by simp [lookup, Fir.LeanIR.Impure.bind]; rfl) hFocus1
+  have hRt2Match :
+      { rt1 with
+        world := rt1.world + 1
+        trace := rt1.trace.push
+          (semanticExternalEvent (tickRequest v1) (.scalar (.uint64 (v1 + UInt64.ofNat rt1.world)))) } =
+        rt2 := by
+    simp [rt1, rt2, v2, Nat.add_assoc]
+  rw [hRt2Match] at hSrc2 hFocus2
+  -- Return: `.return s` via `returnFocus`
+  have hSLoc : getLocal ctx s = .ok (.localGet s, .uint64) := by
+    simp [getLocal, findLocalKind?, hLocs, x, r, s]
+  obtain ⟨src, retCount, last, witness, hSrc3, hRtEq, hDone, hPath3, hTerm, hStore3⟩ :=
+    returnFocus (id := s) (val := .scalar (.uint64 v2)) (actual := .uint64)
+      (by simp only [lookup, Fir.LeanIR.Impure.bind, beq_self_eq_true, ↓reduceIte]; rfl)
+      hSLoc (by rw [hResKind]; rfl) (by rw [hResKind]; exact .uint64) hFocus2
+  -- Chain 3 + 3 + 1 = 7 body steps
+  have hBody7 : ExecSteps counterSourceImpl 7
+      (sourceCodeState ctx rt (Fir.LeanIR.Impure.bind [] x (.scalar (.uint64 a))) mainBody) src := by
+    cases hSrc1 with
+    | step a1 r1 =>
+      cases r1 with
+      | step a2 r2 =>
+        cases r2 with
+        | step a3 r3 =>
+          cases r3
+          cases hSrc2 with
+          | step b1 s1 =>
+            cases s1 with
+            | step b2 s2 =>
+              cases s2 with
+              | step b3 s3 =>
+                cases s3
+                exact .step a1 (.step a2 (.step a3 (.step b1 (.step b2 (.step b3 hSrc3)))))
+  have hExtraLast :
+      last.store.host.runtime.world = rt.world + 2 ∧
+      last.store.host.runtime.trace =
+        (st.host.runtime.trace.push ((tickConcreteRequest a).event (.word64 v1))).push
+          ((tickConcreteRequest v1).event (.word64 v2)) ∧
+      last.store.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor := by
+    rw [hStore3]
+    refine ⟨?_, ?_, ?_⟩
+    · rw [hW2, hW1]
+      change st.host.runtime.world + 1 + 1 = rt.world + 2
+      rw [hRt.world]
+    · rw [hT2, hT1]; rfl
+    · rw [hC2, hC1]; rfl
+  obtain ⟨_, _, hEmptyExport⟩ :=
+    terminalExport_of_rootedYield
+      (extra := fun s =>
+        s.host.runtime.world = rt.world + 2 ∧
+        s.host.runtime.trace =
+          (st.host.runtime.trace.push ((tickConcreteRequest a).event (.word64 v1))).push
+            ((tickConcreteRequest v1).event (.word64 v2)) ∧
+        s.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor)
+      spec hArity hRtEq hDone ((hPath1.trans hPath2).trans hPath3) hTerm hExtraLast
+  have hStart : executeStep counterSourceImpl
+      (initialState effectProgram `main #[.scalar (.uint64 a)] rt) =
+      .next (sourceCodeState ctx rt (Fir.LeanIR.Impure.bind [] x (.scalar (.uint64 a))) mainBody) := by
+    simp only [sourceCodeState, spec.contextProgram]
+    rfl
+  obtain ⟨_, _, _, _, _, _, hRuns, hExported⟩ :=
+    namedReturn_of_bodyTrace hStart (ExternalReplay.Included.refl counterSourceImpl)
+      hBody7 hDone
+      (show (ReturnedObservation rt2 (.scalar (.uint64 v2))).outcome =
+        .returned (.scalar (.uint64 v2)) from rfl)
+      spec.exported spec.notImport spec.targetFunctionFound hArity
+      (by simpa only [hRtEq] using hEmptyExport)
+  rw [hResKind, hRtEq] at hExported
+  exact ⟨sym, target, hosts, hLow, hVal, hAdapt, hRes, hRuns, hExported⟩
+
+/-- Zero-extra-hypothesis initial-store instantiation of
+`counter_effectful_via_paidExternal` at `reserve = 0`, showing every `Focus`
+premise is constructively satisfiable on `initialStore` while retaining both
+the exact source fuel threshold `9` and Wasm export termination across all
+caller stack suffixes. -/
+theorem counter_effectful_initial_via_paidExternal (a : UInt64) :
+    ∃ sym target hosts,
+      lowerSupported effectProgram = .ok sym ∧
+      validateModule sym = .ok () ∧
+      FirTalos.adapt sym = .ok target ∧
+      FirTalos.Concrete.resolveHosts sym = .ok hosts ∧
+      let st := initialStore sym target.wasmModule counterConcreteImpl
+      let v1 := a
+      let v2 := a + 1
+      let rt1 : RuntimeState :=
+        { world := 1
+          trace := #[semanticExternalEvent (tickRequest a) (.scalar (.uint64 v1))] }
+      let rt2 : RuntimeState :=
+        { rt1 with
+          world := 2
+          trace := rt1.trace.push (semanticExternalEvent (tickRequest v1) (.scalar (.uint64 v2))) }
+      (∀ k actual,
+        runProgram k counterSourceImpl effectProgram `main #[.scalar (.uint64 a)] {} =
+          .done actual ↔
+        9 ≤ k ∧ actual = ReturnedObservation rt2 (.scalar (.uint64 v2))) ∧
+      ∀ tail, ConcreteExportTerminatesWith hosts.env target.wasmModule "main" st
+        ([.i64 a] ++ tail)
+        (fun last vs =>
+          RefinedReturnPost rt2 (.scalar (.uint64 v2)) .uint64 tail last vs ∧
+          last.host.runtime.world = 2 ∧
+          last.host.runtime.trace =
+            #[(tickConcreteRequest a).event (.word64 v1),
+              (tickConcreteRequest v1).event (.word64 v2)] ∧
+          last.host.runtime.heap.heapCursor = 1024) := by
+  obtain ⟨sym, target, hosts, hLow, hVal, hAdapt, hRes, hMod, _, _, _⟩ := compiled
+  let st := initialStore sym target.wasmModule counterConcreteImpl
+  let w := initialWitness (closureDispatch sym) (closureDescriptors sym)
+  have hRt : ConcreteRuntimeRel st.host.runtime w ({} : RuntimeState) :=
+    ConcreteRuntimeRel.moduleInitial _ _ (cacheDeclarations sym)
+  have hInitEmpty : sym.initializers = #[] := by
+    rw [Except.ok.inj (hLow.symm.trans effectProgram_lowered_eq)]
+    rfl
+  have hStGlob : st.host.runtime.globals.staticLayout = [] := by
+    simp [st, initialStore, initialHost, ConcreteGlobals.staticLayout_declare,
+      cacheDeclarations, hInitEmpty]
+  have hBudget0 : st.host.runtime.heap.AddressSpaceBudget 0 := by
+    refine ⟨?_, ?_⟩
+    · simp [st, initialStore, initialHost, heapBase]
+    · simp [st, initialStore, initialHost, heapBase, wordModulus]
+  obtain ⟨sym', target', hosts', hLow', _, hAdapt', hRes', hRuns, hExported⟩ :=
+    counter_effectful_via_paidExternal (rt := {}) (st := st) (w := w) (reserve := 0) a
+      rfl hRt rfl ⟨rfl, rfl⟩ (ClosureAllocationsAbiAligned.initial _ _ _)
+      hBudget0 rfl hStGlob
+  have hSymEq : sym' = sym := Except.ok.inj (hLow'.symm.trans hLow)
+  subst sym'
+  have hTargetEq : target' = target := Except.ok.inj (hAdapt'.symm.trans hAdapt)
+  subst target'
+  have hHostsEq : hosts' = hosts := Except.ok.inj (hRes'.symm.trans hRes)
+  subst hosts'
+  refine ⟨sym, target, hosts, hLow, hVal, hAdapt, hRes, ?_, ?_⟩
+  · simpa [UInt64.add_zero] using hRuns
+  · dsimp only
+    intro tail
+    simpa [st, initialStore, initialHost, MemoryState.initial, heapBase, UInt64.add_zero] using
+      hExported tail
+
+end FirBlueprint.Targets.RootedPaidExternalExamples
