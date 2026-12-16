@@ -784,6 +784,31 @@ def tickNondetSpec (req : ExternalRequest) (rt : RuntimeState) (resp : ExternalR
   req.name = `tick ∧ resp.heap = rt.heap ∧ resp.nextLocation = rt.nextLocation ∧
     resp.world = rt.world + 1 ∧ ∃ n : UInt64, resp.value = .scalar (.uint64 n)
 
+/-- Every successful source counter call conforms to `tickNondetSpec`: it targets
+`tick`, leaves `heap` and `nextLocation` unchanged, increments `world` by `1`,
+and returns a `UInt64` scalar. -/
+theorem counterSourceImpl_satisfies_tickNondetSpec
+    (req : ExternalRequest) (rt : RuntimeState) (resp : ExternalResponse)
+    (hCall : counterSourceImpl.call req rt = .ok resp) :
+    tickNondetSpec req rt resp := by
+  unfold counterSourceImpl at hCall
+  dsimp only at hCall
+  split at hCall
+  · rename_i hName
+    cases hArg : (req.args[0]? : Option Value) with
+    | none => simp [hArg] at hCall
+    | some val =>
+        cases val with
+        | scalar sv =>
+            cases sv with
+            | uint64 n =>
+                simp only [hArg, Except.ok.injEq] at hCall
+                subst resp
+                exact ⟨beq_iff_eq.mp hName, rfl, rfl, rfl, ⟨_, rfl⟩⟩
+            | _ => simp [hArg] at hCall
+        | _ => simp [hArg] at hCall
+  · simp at hCall
+
 /-- A concrete handler satisfying the same nondeterministic specification as
 `counterSourceImpl`, but shifted by `+ 1` on each call. -/
 def shiftedConcreteImpl : ConcreteExternalImpl where
@@ -833,25 +858,8 @@ theorem nondeterministic_spec_insufficient :
       ¬ ConcreteExportTerminatesWith hosts.env target.wasmModule "main" st [.i64 0]
           (RefinedReturnPost rt2 (.scalar (.uint64 1)) .uint64 []) := by
   have hSpecCounter : ∀ req rt resp,
-      counterSourceImpl.call req rt = .ok resp → tickNondetSpec req rt resp := by
-    intro req rt resp hCall
-    unfold counterSourceImpl at hCall
-    dsimp only at hCall
-    split at hCall
-    · rename_i hName
-      cases hArg : (req.args[0]? : Option Value) with
-      | none => simp [hArg] at hCall
-      | some val =>
-          cases val with
-          | scalar sv =>
-              cases sv with
-              | uint64 n =>
-                  simp only [hArg, Except.ok.injEq] at hCall
-                  subst resp
-                  exact ⟨beq_iff_eq.mp hName, rfl, rfl, rfl, ⟨_, rfl⟩⟩
-              | _ => simp [hArg] at hCall
-          | _ => simp [hArg] at hCall
-    · simp at hCall
+      counterSourceImpl.call req rt = .ok resp → tickNondetSpec req rt resp :=
+    counterSourceImpl_satisfies_tickNondetSpec
   have hSpecShifted : ∀ req rt resp,
       shiftedSourceImpl.call req rt = .ok resp → tickNondetSpec req rt resp := by
     intro req rt resp hCall
@@ -985,7 +993,7 @@ theorem pure_laws_do_not_select_tick :
     ¬ EffectfulHandlerRefines shiftedConcreteImpl counterSourceImpl := by
   have changes {req : ExternalRequest} {rt : RuntimeState} {resp : ExternalResponse}
       (ok : counterSourceImpl.call req rt = .ok resp) : resp.world ≠ rt.world := by
-    have next := (nondeterministic_spec_insufficient.1 req rt resp ok).2.2.2.1
+    have next := (counterSourceImpl_satisfies_tickNondetSpec req rt resp ok).2.2.2.1
     rw [next]
     exact Nat.succ_ne_self _
   constructor
