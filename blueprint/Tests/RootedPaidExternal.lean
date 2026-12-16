@@ -108,6 +108,15 @@ run_cmd do
   let m2 := target2.wasmModule
   let some idx2 := m2.findExport "main"
     | throwError "missing main export for effectProgram"
+  let checkEvent (ev : ConcreteExternalEvent) (argVal resVal : UInt64) :
+      Elab.Command.CommandElabM Unit := do
+    unless ev.name == `tick && ev.paramKinds == #[.uint64] && ev.resultKind == .uint64 do
+      throwError "unexpected concrete event metadata"
+    match ev.args.toList, ev.result with
+    | [.word64 gotArg], .word64 gotRes =>
+        unless gotArg == argVal && gotRes == resVal do
+          throwError "concrete event payload mismatch"
+    | _, _ => throwError "unexpected concrete event lane shape"
   for (a, w0) in ([(0, 0), (5, 3), (18446744073709551615, 7)] : List (UInt64 × Nat)) do
     let rt0 : RuntimeState := { ({} : RuntimeState) with world := w0 }
     let v1 : UInt64 := a + UInt64.ofNat w0
@@ -138,15 +147,6 @@ run_cmd do
       throwError "effectProgram Wasm world mismatch"
     unless final2.host.runtime.heap.heapCursor == 1024 do
       throwError "effectProgram unexpectedly moved heapCursor"
-    let checkEvent (ev : ConcreteExternalEvent) (argVal resVal : UInt64) :
-        Elab.Command.CommandElabM Unit := do
-      unless ev.name == `tick && ev.paramKinds == #[.uint64] && ev.resultKind == .uint64 do
-        throwError "unexpected concrete event metadata"
-      match ev.args.toList, ev.result with
-      | [.word64 gotArg], .word64 gotRes =>
-          unless gotArg == argVal && gotRes == resVal do
-            throwError "concrete event payload mismatch"
-      | _, _ => throwError "unexpected concrete event lane shape"
     match final2.host.runtime.trace.toList with
     | [ev1, ev2] =>
         checkEvent ev1 a v1
@@ -199,11 +199,9 @@ run_cmd do
     throwError "unexpected nonempty-history post-state"
   match histFinal.host.runtime.trace.toList with
   | [ev0, ev1, ev2] =>
-      unless ev0.name == `tick && ev1.name == `tick && ev2.name == `tick do
-        throwError "unexpected nonempty-history event names"
-      match ev0.args.toList, ev0.result, ev1.args.toList, ev1.result, ev2.args.toList, ev2.result with
-      | [.word64 99], .word64 123, [.word64 5], .word64 8, [.word64 8], .word64 12 => pure ()
-      | _, _, _, _, _, _ => throwError "nonempty-history trace prefix/events mismatch"
+      checkEvent ev0 99 123
+      checkEvent ev1 5 8
+      checkEvent ev2 8 12
   | _ => throwError "expected 3 concrete trace events on nonempty-history store"
 
 -- Direct counter client and physical frontier proof remain untouched
