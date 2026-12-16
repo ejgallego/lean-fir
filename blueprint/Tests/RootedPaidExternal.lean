@@ -20,9 +20,12 @@ import FirBlueprint.Targets.RootedPaidExternalExamples
      `[(\`foreign, .uint64)]` (`Control.lean` witness), dirty `failure? := some ...`,
      and nonempty prior concrete trace prefix `#[priorEv]` all succeed on the
      compiled export preserving history, `world`, and `failure?.isNone`.
-3. Retention checks on `EffectfulNamedReturn.counter_effectful_invocation` and
-   `TaggedCalls.promotedBoundary`, plus `#print axioms` on all 29 core, extracted,
-   direct, client, and domain-separation theorems. -/
+3. Retention checks on `EffectfulNamedReturn.counter_effectful_invocation`,
+   `TaggedCalls.promotedBoundary`, the stronger `hGlobalsRt`-free
+   `counter_effectful_via_paidExternal_of_layout` core theorem, and the
+   fixed-witness `witnessChoice_fixed_witness_tables_disagree` control, plus
+   `#print axioms` on all 32 core, extracted, direct, client, domain-separation,
+   and witness-control theorems. -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete
@@ -171,6 +174,11 @@ run_cmd do
   unless ugGot == 6 && ugFinal.host.failure?.isNone && ugFinal.host.runtime.world == 2 &&
       ugFinal.host.runtime.globals.staticLayout == [(`foreign, .uint64)] do
     throwError "unexpected unusedGlobal post-state"
+  match ugFinal.host.runtime.trace.toList with
+  | [ev1, ev2] =>
+      checkEvent ev1 5 5
+      checkEvent ev2 5 6
+  | _ => throwError "unexpected unusedGlobal trace"
   -- Domain regression 2 (dirty failure channel): pre-existing failure? violates Focus's
   -- StateRelated yet is cleared by externalStep and runs cleanly on the direct domain.
   let dirtyFailureStore : _root_.Wasm.Store Host :=
@@ -182,6 +190,11 @@ run_cmd do
     | throwError "dirtyFailure store failed or disturbed caller stack"
   unless dfGot == 6 && dfFinal.host.failure?.isNone && dfFinal.host.runtime.world == 2 do
     throwError "unexpected dirtyFailure post-state"
+  match dfFinal.host.runtime.trace.toList with
+  | [ev1, ev2] =>
+      checkEvent ev1 5 5
+      checkEvent ev2 5 6
+  | _ => throwError "unexpected dirtyFailure trace"
   -- Domain regression 3 (nonempty concrete trace prefix): prior concrete history is
   -- preserved verbatim before both appended tick events.
   let priorEv : ConcreteExternalEvent :=
@@ -204,11 +217,29 @@ run_cmd do
       checkEvent ev2 8 12
   | _ => throwError "expected 3 concrete trace events on nonempty-history store"
 
--- Direct counter client and physical frontier proof remain untouched
+-- Direct counter client, physical frontier proof, stronger core theorem (no `hGlobalsRt`),
+-- compatibility wrapper, initial-store corollary, and fixed-witness vs store-exclusion control
 #check @FirBlueprint.Targets.EffectfulNamedReturn.counter_effectful_invocation
 #check @FirBlueprint.Targets.TaggedCalls.promotedBoundary
+#check @FirBlueprint.Targets.RootedPaidExternalExamples.empty_globals_of_empty_layout
+#check @FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal_of_layout
+#check @FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal
+#check @FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_initial_via_paidExternal
+#check @FirBlueprint.Targets.RootedPaidExternalExamples.witnessChoice_fixed_witness_tables_disagree
 
--- Axiom audit for core, extracted, direct, client, and domain-separation declarations
+-- Compile-time check that `counter_effectful_via_paidExternal_of_layout` takes no `rt.globals = []` premise
+example {rt : RuntimeState} {st : _root_.Wasm.Store Host} {w : RefinementWitness} {reserve : Nat}
+    (a : UInt64)
+    (hExt : st.host.externals = FirBlueprint.Targets.EffectfulNamedReturn.counterConcreteImpl)
+    (hRt : ConcreteRuntimeRel st.host.runtime w rt)
+    (hClear : st.host.failure? = none)
+    (hTables : ClosureTablesAgree st w)
+    (hAbi : ClosureAllocationsAbiAligned FirBlueprint.Targets.EffectfulNamedReturn.effectProgram w)
+    (hBudget : st.host.runtime.heap.AddressSpaceBudget reserve)
+    (hGlobalsSt : st.host.runtime.globals.staticLayout = []) :=
+  counter_effectful_via_paidExternal_of_layout a hExt hRt hClear hTables hAbi hBudget hGlobalsSt
+
+-- Axiom audit for core, extracted, direct, client, domain-separation, and witness-control declarations
 #print axioms FirBlueprint.Targets.EffectfulNamedReturn.effectful_return_preservation
 #print axioms FirBlueprint.Targets.EffectfulNamedReturn.counter_effectful_invocation
 #print axioms FirBlueprint.Targets.EffectfulNamedReturn.counterSourceImpl_satisfies_tickNondetSpec
@@ -232,11 +263,14 @@ run_cmd do
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.shifted_fails_paidExternalHandler
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.effectProgram_supported_export
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.tick_paidExternal_step
+#print axioms FirBlueprint.Targets.RootedPaidExternalExamples.empty_globals_of_empty_layout
+#print axioms FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal_of_layout
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_initial_via_paidExternal
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.concreteRuntimeRel_not_implies_addressSpaceBudget_zero
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.overLimitCursor_direct_but_no_paid_or_focus
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.dirtyFailure_direct_but_no_focus
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.unusedGlobal_direct_but_no_focus
+#print axioms FirBlueprint.Targets.RootedPaidExternalExamples.witnessChoice_fixed_witness_tables_disagree
 
 end FirBlueprint.Tests.RootedPaidExternal
