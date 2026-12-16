@@ -1301,17 +1301,25 @@ the target handler `J` succeeds with a witness-extending
 changes, with no purity assumption and no target-run premise.
 :::
 
-:::theorem "named-effectful-preservation" (parent := "execution") (uses := "named-effectful-program, concrete-export-termination, named-source-entry, return-post") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.compiled, FirBlueprint.Targets.EffectfulNamedReturn.effectful_return_preservation") (autoDeps := false)
-`effectProgram` compiles through `lowerSupported`, `validateModule`,
-`FirTalos.adapt`, and `FirTalos.Concrete.resolveHosts` to a physical module
-exporting `"main"` at index `1` with import `0` satisfying the concrete
-external contract for `tick`. For any handler pair `(I, J)` satisfying
-`EffectfulHandlerRefines J I`, any related `(rt, st, w)` with `J` installed,
-and any returning source run of `main` on `a : UInt64`, source evaluation takes
-exactly eight steps (least fuel `9`) and records both external events in order,
-and the compiled Wasm export terminates for every caller stack suffix `tail`
-with `RefinedReturnPost`, exact final `world`, and the exact ordered two-event
-concrete trace.
+:::theorem "named-effectful-compiled" (parent := "execution") (uses := "named-effectful-program") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.compiled") (autoDeps := false)
+The compiler lowers and validates `effectProgram`. Adaptation produces
+the physical module with export `"main"` at index one. Host resolution
+supplies a satisfying environment with the `tick` contract at import zero.
+:::
+:::proof "named-effectful-compiled"
+Compute the symbolic module and its adaptation. Inspect the export and
+the single resolved import, then check the host specification.
+:::
+
+:::theorem "named-effectful-preservation" (parent := "execution") (uses := "named-effectful-program, concrete-export-termination, named-source-entry, return-post") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.effectful_return_preservation") (autoDeps := false)
+Assume the physical module for the two-call program, a host environment
+satisfying its specification and the `tick` contract at import zero.
+Take a pair of handlers satisfying `EffectfulHandlerRefines`, related
+runtimes and the concrete handler installed. If the source returns on
+input `a : UInt64`, it takes exactly eight steps and needs at least nine
+units of fuel. For every caller stack suffix the export terminates with
+`RefinedReturnPost` and the final world of the second response. Both
+traces append the two events in order to their respective input traces.
 :::
 
 :::proof "named-effectful-preservation" (uses := "named-body-evidence")
@@ -1323,22 +1331,49 @@ empty-suffix export run to every caller stack suffix via
 `namedReturn_of_entryTrace` without assuming any target execution premise.
 :::
 
-:::theorem "named-effectful-counter" (parent := "execution") (uses := "named-effectful-preservation") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.counter_handler_refines, FirBlueprint.Targets.EffectfulNamedReturn.counter_not_pure, FirBlueprint.Targets.EffectfulNamedReturn.counter_effectful_invocation") (autoDeps := false)
-The counter returns `x + world` and increments `world` by one. Its two
-implementations satisfy `EffectfulHandlerRefines`. For any related
-initial runtimes with the concrete counter installed, and any 64-bit
-input, the compiled invocation advances the world by two and preserves
-the return relation and event order across every caller suffix.
+:::definition "named-effectful-handlers" (parent := "execution") (uses := "named-effectful-program") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.counterSourceImpl, FirBlueprint.Targets.EffectfulNamedReturn.counterConcreteImpl, FirBlueprint.Targets.EffectfulNamedReturn.tickNondetSpec, FirBlueprint.Targets.EffectfulNamedReturn.shiftedSourceImpl, FirBlueprint.Targets.EffectfulNamedReturn.shiftedConcreteImpl") (autoDeps := false)
+The counter returns the 64-bit sum of the input and the current world.
+The shifted pair adds one more. Both increment the world once.
+The source specification `tickNondetSpec` leaves the returned 64-bit
+value unspecified, while fixing the world change, heap and next location.
 :::
 
-:::proof "named-effectful-counter" (uses := "named-effectful-preservation")
-Prove `EffectfulHandlerRefines` directly using `LiveHeapRel.auxiliary` for the
-unchanged heap and the matching world increments, witness non-purity at
-`(0, {})`, and instantiate `effectful_return_preservation` on the explicit
+:::theorem "named-effectful-counter-spec" (parent := "execution") (uses := "named-effectful-handlers") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.counterSourceImpl_satisfies_tickNondetSpec") (autoDeps := false)
+Every successful source counter call meets `tickNondetSpec`.
+:::
+:::proof "named-effectful-counter-spec"
+Inspect the request name and first argument. Only a call to `tick`
+with a 64-bit scalar in that position can succeed. Reading the response
+gives the world increment even when we forget the precise result.
+:::
+
+:::theorem "named-effectful-counter-response" (parent := "execution") (uses := "named-effectful-handlers, concrete-runtime-relation") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.counter_response_refines") (autoDeps := false)
+Given related runtimes and a successful source counter call on the
+canonical `tick` request, the concrete counter succeeds with the matching
+value and world. The same witness relates the responses. This single
+call needs no address budget or compiler frame.
+:::
+:::proof "named-effectful-counter-response"
+Compute both responses. Equality of the incoming worlds gives matching
+sums and successors. The heaps and next location stay unchanged, so the
+original witness still relates the heaps.
+:::
+
+:::theorem "named-effectful-counter" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.counter_handler_refines, FirBlueprint.Targets.EffectfulNamedReturn.counter_not_pure, FirBlueprint.Targets.EffectfulNamedReturn.counter_effectful_invocation") (autoDeps := false)
+The two counter implementations satisfy `EffectfulHandlerRefines`.
+For any related initial runtimes with the concrete counter installed
+and any 64-bit input, the least source fuel is nine. The export advances
+the world by two, appends the two exact events to the concrete input
+trace and satisfies the return relation for every caller suffix.
+:::
+:::proof "named-effectful-counter" (uses := "named-effectful-counter-response, named-effectful-compiled, named-effectful-preservation")
+Use the single response to establish the handler law. The first call
+at input and world zero already changes the world. Supply the compiled
+module and host facts to the preservation theorem and exhibit the
 nine-fuel source run.
 :::
 
-:::theorem "named-effectful-controls" (parent := "execution") (uses := "named-effectful-program, named-effectful-counter") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.nondeterministic_spec_insufficient, FirBlueprint.Targets.EffectfulNamedReturn.swapped_trace_rejected") (autoDeps := false)
+:::theorem "named-effectful-controls" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, return-post") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.nondeterministic_spec_insufficient, FirBlueprint.Targets.EffectfulNamedReturn.swapped_trace_rejected") (autoDeps := false)
 `counterSourceImpl` and `shiftedSourceImpl` both satisfy `tickNondetSpec`.
 On input zero in the initial world, the source counter returns one after
 two calls. Installing `shiftedConcreteImpl`, which refines the shifted
@@ -1346,20 +1381,22 @@ source, gives three and violates `RefinedReturnPost`.
 Swapping the two concrete events also violates `ConcreteTraceRel`.
 :::
 
-:::proof "named-effectful-controls" (uses := "named-effectful-preservation")
+:::proof "named-effectful-controls" (uses := "named-effectful-counter-spec, named-effectful-compiled, named-effectful-preservation")
+Use the source counter specification and check the shifted implementation
+against the same specification. Apply preservation to the shifted pair.
 Run the compiled export at a common fuel bound sufficient for both the assumed
 counter postcondition and the derived shifted postcondition, and contradict
 `1 = 3` from determinism of `Wasm.run`. For trace order, inspect index `0` of
 `ConcreteTraceRel` to derive `1 = 0`.
 :::
 
-:::theorem "named-effectful-pure-laws" (parent := "execution") (uses := "named-effectful-program, named-effectful-controls") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.pure_laws_do_not_select_tick") (autoDeps := false)
+:::theorem "named-effectful-pure-laws" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.pure_laws_do_not_select_tick") (autoDeps := false)
 For the source counter, every target handler satisfies the conditional
 integer, natural and scalar result laws in the compiler frame. The shifted
 handler nevertheless fails `EffectfulHandlerRefines` for this counter.
 :::
 
-:::proof "named-effectful-pure-laws" (uses := "named-effectful-controls")
+:::proof "named-effectful-pure-laws" (uses := "named-effectful-counter-spec")
 Each law requires a successful source response with unchanged world.
 Every successful counter response increments it. Thus none of the
 three premises can hold. The effectful law applies at the very first
@@ -1460,20 +1497,30 @@ The 39-byte entry at cursor 1024 illustrates a short certificate.
 The {bpref "tagged-promotion-boundary"}[physical exhaustion example]
 starts near the address limit.
 
-:::theorem "paid-external-tick" (parent := "execution") (uses := "named-effectful-program, paid-external-response, rooted-spine") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.counter_paidExternalHandler, FirBlueprint.Targets.RootedPaidExternalExamples.shifted_fails_paidExternalHandler, FirBlueprint.Targets.RootedPaidExternalExamples.tick_paidExternal_step") (autoDeps := false)
+:::theorem "paid-external-tick" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, paid-external-response, rooted-spine") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.counter_paidExternalHandler, FirBlueprint.Targets.RootedPaidExternalExamples.shifted_fails_paidExternalHandler, FirBlueprint.Targets.RootedPaidExternalExamples.tick_paidExternal_step") (autoDeps := false)
 The counter satisfies the handler law at zero cost. A validated tick
 binding reads its operand, adds the current world, increments that world
 and appends one concrete event without moving the cursor. The shifted
 implementation fails the law for any price payable at input zero on
 the initial runtime, even with no extra demand on the response.
 :::
-:::proof "paid-external-tick" (uses := "paid-external-advance, external-site-static")
-Use the unchanged heap to preserve the reserve. Reconstruct the tick
-request from the local read and the compiled signature. At the initial
-call the shifted target returns one where the source returns zero.
+:::proof "paid-external-tick" (uses := "named-effectful-counter-response, paid-external-advance, external-site-static")
+Reconstruct the request from the local read and the compiled signature.
+Use the same single response as the direct proof. The unchanged heap
+preserves the reserve. At the initial call the shifted target returns
+one where the source returns zero.
 :::
 
-:::theorem "paid-external-counter" (parent := "execution") (uses := "named-effectful-program, entry-frame-bundle, address-space, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_initial_via_paidExternal") (autoDeps := false)
+:::theorem "paid-external-export" (parent := "execution") (uses := "named-effectful-program, supported-export-package") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.effectProgram_supported_export") (autoDeps := false)
+The supported export for the two-call program has function index one,
+one parameter and two locals, all of kind `uint64`.
+:::
+:::proof "paid-external-export" (uses := "named-effectful-compiled")
+Use the checked compilation pipeline to recover the export and read
+the parameter, result and local kinds from the lowered function.
+:::
+
+:::theorem "paid-external-counter" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, entry-frame-bundle, address-space, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_initial_via_paidExternal") (autoDeps := false)
 For related runtimes with the concrete counter installed, assume a clear
 failure channel, agreement of closure tables, ABI alignment of allocated
 closures, an address budget, empty source globals and empty concrete
@@ -1483,17 +1530,49 @@ world by two and appends exactly the two expected events to the original
 concrete trace. The generated initial store supplies all these entry
 facts at reserve zero.
 :::
-:::proof "paid-external-counter" (uses := "named-effectful-pure-laws, paid-external-tick, paid-external-return, named-body-evidence")
+:::proof "paid-external-counter" (uses := "named-effectful-compiled, paid-external-export, named-effectful-pure-laws, paid-external-tick, paid-external-return, named-body-evidence")
 Construct the root focus using the conditional pure laws. Apply the tick
 rule twice, passing the first result and updated runtime into the second
 call. Keep the two concrete trace equations through the return, then
 lift the empty-suffix run to arbitrary caller stacks.
 :::
 
+### Which stores can enter the proof?
+
 The {bpref "named-effectful-counter"}[direct counter proof] needs only
-runtime relatedness and the installed handler. The shared rule handles
-both examples, but using it here still strengthens the entry assumptions.
-For example, declare one unused concrete global of kind `uint64` and
-leave it uninitialized. This store can still represent the empty
-source globals. The direct proof applies, while the empty-layout
-hypothesis fails before the first tick.
+runtime relatedness and the installed handler. The two proofs share
+the {bpref "named-effectful-counter-response"}[response to a single call].
+They differ in what they require before the first instruction.
+
+:::theorem "concrete-runtime-no-address-budget" (parent := "contracts") (uses := "concrete-runtime-relation, address-space") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.concreteRuntimeRel_not_implies_addressSpaceBudget_zero") (autoDeps := false)
+A concrete runtime can represent the empty source state and still lack
+an address budget for every reserve, including zero.
+:::
+:::proof "concrete-runtime-no-address-budget"
+Place the cursor eight bytes beyond the word modulus and give the
+symbolic memory that length. Alignment and the lower bound hold, and
+there are no live objects. Even a zero reserve would require the cursor
+to be at most the modulus.
+:::
+
+:::theorem "paid-external-counter-domain-separations" (parent := "execution") (uses := "named-effectful-handlers, rooted-spine, address-space, entry-frame-bundle, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.overLimitCursor_direct_but_no_paid_or_focus, FirBlueprint.Targets.RootedPaidExternalExamples.dirtyFailure_direct_but_no_focus, FirBlueprint.Targets.RootedPaidExternalExamples.unusedGlobal_direct_but_no_focus") (autoDeps := false)
+For each 64-bit input there are three examples of stores representing
+the empty source state. The first has a cursor beyond the address limit,
+the second a pending failure, and the third one uninitialized global.
+In each case the export returns the input plus one, reaches world two
+and records both events for every caller suffix. No reserve gives the
+required entry `Focus` for the exhibited export and witness.
+:::
+:::proof "paid-external-counter-domain-separations" (uses := "paid-external-export, named-effectful-counter")
+Apply the direct proof to each store. Any proposed entry frame must
+use that same store. Project its budget, clear failure channel or
+global layout, respectively. The first store violates the
+budget for the same reason as the {bpref "concrete-runtime-no-address-budget"}[symbolic example].
+The second violates the frame condition before the call clears the
+failure. In the third case the module declares no cached globals, yet
+the store has a slot.
+:::
+
+These examples concern the inputs admitted by the theorem. The generated
+initial store still satisfies the stronger entry conditions. The first
+example is symbolic. The other two also run as Wasm regression tests.

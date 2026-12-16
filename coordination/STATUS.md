@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/paid-external-review` | [Paid external calls](../blueprint/FirBlueprint/Targets/RootedPaidExternal.lean) carry the invocation reserve into the continuation. Compare the direct counter's entry domain with the [two checked clients](../blueprint/FirBlueprint/Targets/RootedPaidExternalExamples.lean). General return remains open. |
-| Named-call roadmap | Neon | `.worktrees/neon-scale-01` | Paid binding checkpoint `c744ddc7e` on `neon/paid-external-step`. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/counter-domain-review` | [Both counter proofs](../blueprint/FirBlueprint/Chapters/NamedEntry.lean) share one response. Keep the direct proof for inputs excluded by the paid entry frame. General return remains open. |
+| Named-call roadmap | Neon | `.worktrees/neon-scale-01` | [Counter domain](../blueprint/FirBlueprint/Targets/RootedPaidExternalExamples.lean) checkpoint `b784d52f1` on `neon/counter-domain`. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
 
 ## Proof checkpoints
 

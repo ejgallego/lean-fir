@@ -535,9 +535,11 @@ both {bpref "paid-external-promotion"}[promoted addition] and the
 the actual invocation reserve. Requiring it to fit every smaller bound
 would repeat the {bpref "nat-uniform-incompatible"}[uniform budget problem].
 
-* The {bpref "named-effectful-counter"}[direct counter proof] covers
-  more initial states. Can the shared proof preserve its entry domain,
-  including unrelated globals, while retaining the exact trace prefix?
+* The {bpref "named-effectful-counter"}[direct counter proof] and the
+  paid proof share the {bpref "named-effectful-counter-response"}[single-call response].
+  The {bpref "paid-external-counter-domain-separations"}[three entry examples] show why the full frame excludes some direct inputs.
+  Can the two proofs also share the transition for a nonallocating call
+  while preserving the original trace and caller suffix?
   The {bpref "paid-external-tick"}[shifted handler test] checks the
   response law independently of the pure laws.
 * The {bpref "shared-box-continuation-run"}[saved caller] reads the box
