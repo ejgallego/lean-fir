@@ -232,7 +232,11 @@ Export lookup fixes the internal function index. At every sufficient fuel apply 
 :::
 
 :::theorem "named-body-evidence" (parent := "execution") (uses := "named-source-entry, finite_machine_steps, source-handler-inclusion, return-post, concrete-export-termination, supported-export-package") (lean := "FirBlueprint.Targets.ExternalReplay.Included.steps, FirBlueprint.Targets.ExternalReplay.Included.refl, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.namedReturn_of_entryTrace, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.namedReturn_of_entryTrace_plain, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.namedReturn_of_bodyTrace, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.supportedExport_namedReturn_of_bodyTrace") (autoDeps := false)
-One concrete returning body trace of $`n` advances (equivalently an entry trace of $`n+1` advances), paired with an empty-suffix internal export proof at its actual terminal runtime and any store predicate, determines the unframed yield, the exact named fuel threshold $`n+2`, and export termination with that store predicate at every caller suffix.
+Suppose entry takes one step into a body that returns after $`n` advances.
+The named execution reaches the same unframed yield after $`n+1` advances
+and observes it at fuel $`n+2`. Given the matching internal export proof
+with an empty caller suffix at that terminal runtime, the export returns
+above every caller suffix. Any proved property of its final store survives.
 :::
 
 :::proof "named-body-evidence" (uses := "named-entry-terminal, source-run-fuel-threshold, source-handler-replay, named-entry-suffix")
@@ -240,7 +244,13 @@ Replay the body trace across handler inclusion, prepend the entry advance, extra
 :::
 
 :::theorem "named-entry-transport" (parent := "execution") (uses := "named-source-entry, return-post, concrete-export-termination, supported-export-package") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.transport_of_bodyTrace, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.transport_withStore, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.transport") (autoDeps := false)
-Fix a named call with positive arity, a successful parameter binding and the correct target parameter count. Either a single concrete returning body trace with an empty-suffix export proof (preserving any store predicate), or a family covering every matching successful body path, lifts to the same return for every caller suffix. For a body path of $`n` advances, the named fuel threshold is $`n+2`.
+Fix a positive-arity named call with a successful parameter binding and
+the correct target parameter count. One returning body trace and its
+empty-suffix export proof suffice to establish the return for every caller
+suffix. Alternatively, start with a successful named source run and a
+proof for every matching returning body path. Both forms preserve the
+extra store predicate and give the same least fuel $`n+2` for $`n` body
+advances.
 :::
 
 :::proof "named-entry-transport" (uses := "named-entry-enter, named-entry-step, named-entry-fuel, named-body-evidence")
@@ -1274,18 +1284,16 @@ when the closure survives.
 tag := "named-effectful"
 %%%
 
-The existing compiler-frame packages cover pure externals whose source
-responses preserve `world`. To test the effectful seam of
-{bpref "compiler-return-preservation"}[] directly without changing shared W6
-runtime contracts, we compile a two-call program that invokes an external
-`tick : UInt64 → UInt64` twice in sequence and prove return preservation
-parametrically in any source/target handler pair satisfying a local
-pair-refinement law.
+What does the compiler need to know about an external call that changes
+the world? We test the {bpref "compiler-return-preservation"}[return
+claim] on a program that invokes `tick : UInt64 → UInt64` twice. The
+first call supplies both the argument and the world for the second.
+The proof relates each source response to the installed target handler’s response at each call.
 
 :::definition "named-effectful-program" (parent := "execution") (uses := "source-runtime-model, external_request_protocol, concrete-runtime-relation") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.effectProgram, FirBlueprint.Targets.EffectfulNamedReturn.EffectfulHandlerRefines") (autoDeps := false)
 `effectProgram` declares an external `tick (x : UInt64) : UInt64` and a main
 function that binds `r := tick x`, binds `s := tick r`, and returns `s`.
-`EffectfulHandlerRefines J I` is the local pair-refinement law on `tick`: from
+`EffectfulHandlerRefines J I` is the local pair-refinement law on `tick`. From
 any related concrete/source runtimes and a successful source call under `I`,
 the target handler `J` succeeds with a witness-extending
 `ConcreteExternalResponseRel` that allows arbitrary `world` updates and heap
@@ -1315,12 +1323,11 @@ empty-suffix export run to every caller stack suffix via
 :::
 
 :::theorem "named-effectful-counter" (parent := "execution") (uses := "named-effectful-preservation") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.counter_handler_refines, FirBlueprint.Targets.EffectfulNamedReturn.counter_not_pure, FirBlueprint.Targets.EffectfulNamedReturn.counter_effectful_invocation") (autoDeps := false)
-The world-reading and world-mutating counter handler `tick x ↦ x + world`
-with `world := world + 1` satisfies `EffectfulHandlerRefines`, is strictly
-outside pure world-preserving external frames, and instantiates
-`effectful_return_preservation` for arbitrary initial related runtimes and
-`a : UInt64`, advancing `world` by `2` and preserving the full runtime and
-ordered two-event trace across all caller suffixes.
+The counter returns `x + world` and increments `world` by one. Its two
+implementations satisfy `EffectfulHandlerRefines`. For any related
+initial runtimes with the concrete counter installed, and any 64-bit
+input, the compiled invocation advances the world by two and preserves
+the return relation and event order across every caller suffix.
 :::
 
 :::proof "named-effectful-counter" (uses := "named-effectful-preservation")
@@ -1331,13 +1338,11 @@ nine-fuel source run.
 :::
 
 :::theorem "named-effectful-controls" (parent := "execution") (uses := "named-effectful-program, named-effectful-counter") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.nondeterministic_spec_insufficient, FirBlueprint.Targets.EffectfulNamedReturn.swapped_trace_rejected") (autoDeps := false)
-A shared nondeterministic specification does not suffice for return
-preservation: `counterSourceImpl` and `shiftedSourceImpl` (refined by
-`shiftedConcreteImpl`) both satisfy `tickNondetSpec`, yet installing
-`shiftedConcreteImpl` against `counterSourceImpl` violates `RefinedReturnPost`
-on `effectProgram` (returning `3` against source `1`). Moreover, swapping the
-two concrete external events at `(0, 0)` violates `ConcreteTraceRel`, showing
-that the postcondition enforces event order.
+`counterSourceImpl` and `shiftedSourceImpl` both satisfy `tickNondetSpec`.
+On input zero in the initial world, the source counter returns one after
+two calls. Installing `shiftedConcreteImpl`, which refines the shifted
+source, gives three and violates `RefinedReturnPost`.
+Swapping the two concrete events also violates `ConcreteTraceRel`.
 :::
 
 :::proof "named-effectful-controls" (uses := "named-effectful-preservation")
@@ -1347,6 +1352,21 @@ counter postcondition and the derived shifted postcondition, and contradict
 `ConcreteTraceRel` to derive `1 = 0`.
 :::
 
-Lifting the general W6 compiler frame `ConcreteReuseCapacityCacheAbiFrame`
-itself from pure world-preserving external hooks to a general effectful
-handler hook remains a shared W6 contract change outside this local target.
+:::theorem "named-effectful-pure-laws" (parent := "execution") (uses := "named-effectful-program, named-effectful-controls") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.pure_laws_do_not_select_tick") (autoDeps := false)
+For the source counter, every target handler satisfies the conditional
+integer, natural and scalar result laws in the compiler frame. The shifted
+handler nevertheless fails `EffectfulHandlerRefines` for this counter.
+:::
+
+:::proof "named-effectful-pure-laws" (uses := "named-effectful-controls")
+Each law requires a successful source response with unchanged world.
+Every successful counter response increments it. Thus none of the
+three premises can hold. The effectful law applies at the very first
+call with input and world zero, where the source returns zero and the
+shifted handler returns one.
+:::
+
+The pure external admission rule requires a response of the specified
+pure form. The three conditional laws alone cannot justify admitting an
+effectful response. A general proof still needs to account for resource use
+and preserve the live values needed by the continuation.

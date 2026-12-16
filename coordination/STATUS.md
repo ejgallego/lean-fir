@@ -8,8 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | Named tagged calls and both option branches retain the terminal runtime and caller suffix. Shared boxed capture is checked through the take. General named return, closure admission and physical validation for arbitrary intervening projections remain open. |
-| Closure workers | Neon | `.worktrees/neon-scale-NN` on `neon/scale-NN` | No active coding leases. The named-call experiment used four read-only sketches. No contract or pin changes. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/4.37-realizations` | [Named execution](../blueprint/FirBlueprint/Targets/NamedEvidence.lean) shares entry, fuel and caller-stack reasoning. Review the external binding and its continuation next. General return remains open. |
+| Named-call roadmap | Neon | `.worktrees/neon-scale-01` | Reviewed through `6e7457bd8` on `neon/named-evidence`. Subsequent W6 work is separate. |
 
 ## Proof checkpoints
 
@@ -34,6 +34,14 @@ on `swarm/sum`, and the chapter associations in the integration worktree.
   have checked counterexamples. A replacement needs the actual operand
   kind and a budget for this invocation. The [uniform resource premise](../blueprint/FirBlueprint/Targets/NatFragmentVacuity.lean)
   is incompatible with a concrete validation entry throughout the canonical Nat fragment.
+- [Effectful calls](../blueprint/FirBlueprint/Targets/EffectfulNamedReturn.lean)
+  preserve ordered events for the two-call program under a local response
+  law. The frame's conditional pure laws admit even the mismatched handler.
+  The [roadmap](../blueprint/FirBlueprint/Chapters/Roadmap.lean) separates
+  the next external binding proof from saved-caller liveness and acceptance.
+- [Padded modules](../blueprint/FirBlueprint/Targets/PapPadAcceptance.lean)
+  require unique printed exports in addition to the symbolic name conditions.
+  This resolves physical validation for the stated family.
 - [Named replay](../blueprint/FirBlueprint/Targets/UnifiedNamedExecution.lean)
   connects charged paths to both machines. [Guarded recovery](../blueprint/FirBlueprint/Targets/UnifiedGuardedPreservation.lean)
   recovers the path on successful source runs under local unbox, increment,

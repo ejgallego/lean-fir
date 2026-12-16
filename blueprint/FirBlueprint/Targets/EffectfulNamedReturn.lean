@@ -14,8 +14,8 @@ Targets the effectful-handler seam of `compiler-return-preservation`:
   exact final `world`, exact ordered 2-event trace, and arbitrary caller stack
   suffix (via `NamedEvidence.namedReturn_of_entryTrace`).
 - Instantiates the theorem with a real world-reading and world-mutating counter
-  handler (`counterSourceImpl` / `counterConcreteImpl`) proved strictly outside
-  pure-external frames (`counter_not_pure`).
+  handler (`counterSourceImpl` / `counterConcreteImpl`) proved to change the
+  world on a successful call (`counter_not_pure`).
 - Includes two negative controls: a shared nondeterministic specification
   satisfied by mismatched handlers fails `RefinedReturnPost`
   (`nondeterministic_spec_insufficient`), and swapping the two recorded events
@@ -670,8 +670,7 @@ theorem counter_handler_refines :
     value := by rw [hRel.world]; exact .uint64
     world := by rw [hRel.world] }
 
-/-- `counterSourceImpl` genuinely mutates `world`, so no pure-external frame
-(`resp.world = rt.world`) can cover it. -/
+/-- `counterSourceImpl` has a successful response that changes the world. -/
 theorem counter_not_pure :
     ¬ (∀ req rt resp, counterSourceImpl.call req rt = .ok resp → resp.world = rt.world) := by
   intro hPure
@@ -974,6 +973,46 @@ theorem nondeterministic_spec_insufficient :
       cases vr1
       cases hVal2 with
       | word64 vr2 => cases vr2
+
+/-- The three pure result laws in the compiler frame are conditional.
+Every successful source tick changes the world, so even the shifted
+implementation satisfies all three laws while failing to refine tick. -/
+theorem pure_laws_do_not_select_tick :
+    (∀ J : ConcreteExternalImpl,
+      J.IntegerResultRefines counterSourceImpl ∧
+      FirTalos.Concrete.ConcreteExternalImpl.NaturalResultRefines J counterSourceImpl ∧
+      FirTalos.Concrete.ConcreteExternalImpl.ScalarResultRefines J counterSourceImpl) ∧
+    ¬ EffectfulHandlerRefines shiftedConcreteImpl counterSourceImpl := by
+  have changes {req : ExternalRequest} {rt : RuntimeState} {resp : ExternalResponse}
+      (ok : counterSourceImpl.call req rt = .ok resp) : resp.world ≠ rt.world := by
+    have next := (nondeterministic_spec_insufficient.1 req rt resp ok).2.2.2.1
+    rw [next]
+    exact Nat.succ_ne_self _
+  constructor
+  · intro J
+    refine ⟨?_, ?_, ?_⟩
+    · intro _ _ _ _ _ _ _ _ _ _ ok
+      exact False.elim (changes ok rfl)
+    · intro _ _ _ _ _ _ _ _ _ _ ok
+      exact False.elim (changes ok rfl)
+    · intro _ _ _ _ _ _ _ _ ok
+      exact False.elim (changes ok rfl)
+  · intro refines
+    let st : _root_.Wasm.Store Host :=
+      { physicalModule.initialStore (α := Host) with
+        host := { externals := shiftedConcreteImpl } }
+    have rel : ConcreteRuntimeRel st.host.runtime (initialWitness #[] #[]) ({} : RuntimeState) :=
+      ConcreteRuntimeRel.moduleInitial #[] #[] []
+    let resp : ExternalResponse :=
+      { value := .scalar (.uint64 0), heap := [], nextLocation := 0, world := 1 }
+    obtain ⟨_, concrete, call, related⟩ := refines _ _ _ 0 resp rel rfl
+    obtain ⟨v, lane, value⟩ := valueRel_uint64_inv related.value
+    have shifted : concrete = { value := .word64 1, heap := st.host.runtime.heap, world := 1 } :=
+      Except.ok.inj call.symm
+    rw [shifted] at lane
+    change Value.scalar (.uint64 0) = .scalar (.uint64 v) at value
+    cases value
+    exact (by decide : (1 : UInt64) ≠ 0) (LaneValue.word64.inj lane)
 
 /-- Swapping the two recorded external events at `(a = 0, world = 0)` violates
 `ConcreteTraceRel`: the return postcondition genuinely enforces ordered effects. -/

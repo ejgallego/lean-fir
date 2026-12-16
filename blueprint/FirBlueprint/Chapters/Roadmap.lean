@@ -518,6 +518,37 @@ compression roundtrip further needs the source/capture, ByteArray, resident
 and released-byte bridges in the {ref "retained-example-boundary"}[concrete
 account].
 
+## Which part of the proof should generalize next?
+
+The {bpref "named-body-evidence"}[named execution theorem] separates two
+jobs. The body proof supplies a returning trace and an export run for
+the same terminal runtime with an empty caller suffix. The shared theorem
+accounts for entry, fuel and the caller stack. The
+{bpref "named-paid-body"}[paid body], {bpref "named-option-pair"}[branching
+example] and {bpref "named-entry-example"}[closure receiver] obtain the
+body proof in different ways. The receiver still uses a compiled run
+specific to that program.
+
+The next test is a single external binding whose result is read by its
+continuation. The {bpref "named-effectful-preservation"}[two-call proof]
+derives both Wasm calls for a fixed layout. A reusable rule should derive
+the request from the current operands, relate the actual response to the
+installed handler and reestablish the continuation's frame. Three checks
+distinguish a useful rule from one that assumes its conclusion.
+
+* The {bpref "named-effectful-counter"}[counter] must run with its updated
+  world and ordered trace. The {bpref "named-effectful-pure-laws"}[shifted
+  handler] must fail the response obligation even though it satisfies the
+  three conditional pure result laws.
+* The {bpref "shared-box-continuation-run"}[saved caller] reads the box
+  after releasing the closure. Require liveness for values that can still
+  be read. The dead closure remains representable in a local. The concrete
+  heap proof leaves the compiled execution for arbitrary payloads open.
+* Keep {bpref "closure-target-padaccepted"}[adapter acceptance] separate.
+  For the padded family, distinct source names can still print identically.
+  The {bpref "closure-target-padcontrols"}[collision example] tests the
+  boundary where those names become Wasm exports.
+
 ## Nat call from semantics to admission
 
 The existing example slice is Nat addition in the actual validation interpreter.
