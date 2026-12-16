@@ -16,17 +16,26 @@ import FirTalos.ConcreteSupportedPipeline
 
 2. **Effectful world-mutating `tick` (`EffectfulNamedReturn.effectProgram`)**
    under `counterSourceImpl` / `counterConcreteImpl`:
-   - `counter_paidExternalHandler` satisfies `PaidExternalHandler` via
-     `PaidResponseAt.ofNonAllocating`;
+   - `counter_paidExternalHandler` satisfies `PaidExternalHandler` at zero cost
+     via `PaidResponseAt.ofNonAllocating` and the shared below-frame response
+     lemma `EffectfulNamedReturn.counter_response_refines`;
    - `shifted_fails_paidExternalHandler` proves `shiftedConcreteImpl` fails the
-     local paid external condition even with trivial `extra := True`;
+     local paid external condition for any payable price and any `extra`;
    - `counter_effectful_via_paidExternal` chains two `paidExternalAdvance_of_rows`
      steps (deriving static call-site layout directly from `Focus` via
      `ExternalSite.currentRows`) + `returnFocus` + `terminalExport_of_rootedYield`
      + `namedReturn_of_bodyTrace`,
      preserving exact `world = rt.world + 2`, **literal concrete trace prefix
      equality**, unchanged cursor, and arbitrary caller stack suffixes;
-   - `EffectfulNamedReturn.counter_effectful_invocation` is retained untouched. -/
+   - `EffectfulNamedReturn.counter_effectful_invocation` is retained untouched.
+
+3. **Checked domain separations (empty-heap `rt = {}` slice)**:
+   - `concreteRuntimeRel_not_implies_addressSpaceBudget_zero` pins the first
+     missing implication (`ConcreteRuntimeRel ↛ AddressSpaceBudget 0`);
+   - `overLimitCursor_direct_but_no_paid_or_focus`, `dirtyFailure_direct_but_no_focus`,
+     and `unusedGlobal_direct_but_no_focus` (`Control.lean` regression) prove
+     three independent obstructions where `counter_effectful_invocation` succeeds
+     yet `Focus` is uninhabited for every `reserve : Nat`. -/
 
 set_option autoImplicit false
 
@@ -332,7 +341,9 @@ def tickExtra (cReq : ConcreteExternalRequest) (crt : ConcreteRuntimeState)
     cResp.value = .word64 (a + UInt64.ofNat crt.world)
 
 /-- The strictly non-pure world-reading/mutating `counterConcreteImpl` /
-`counterSourceImpl` pair satisfies `PaidExternalHandler` at zero cost. -/
+`counterSourceImpl` pair satisfies `PaidExternalHandler` at zero cost, reusing
+the below-frame response refinement `EffectfulNamedReturn.counter_response_refines`
+so that `AddressSpaceBudget` obligations stay purely with clients. -/
 theorem counter_paidExternalHandler :
     PaidExternalHandler tickAdmits counterConcreteImpl counterSourceImpl
       (fun _ _ _ => 0) tickExtra := by
@@ -384,30 +395,30 @@ theorem counter_paidExternalHandler :
                                                   (by simp [hArgs])
                                               cases hVRel with
                                               | uint64 =>
-                                                  have hOk : counterSourceImpl.call req rt =
-                                                      .ok { value := .scalar (.uint64 (a + UInt64.ofNat rt.world))
-                                                            heap := rt.heap
-                                                            nextLocation := rt.nextLocation
-                                                            world := rt.world + 1 } := by
-                                                    simp [counterSourceImpl, hName, hArgs]
-                                                  have hSResp : sResp =
-                                                      { value := .scalar (.uint64 (a + UInt64.ofNat rt.world))
-                                                        heap := rt.heap
-                                                        nextLocation := rt.nextLocation
-                                                        world := rt.world + 1 } :=
-                                                    Except.ok.inj (hCall.symm.trans hOk)
-                                                  have hcName : cReq.name = `tick :=
-                                                    hReq.name.trans hName
+                                                  have hReqEq : req = tickRequest a := by
+                                                    cases req
+                                                    simp only [tickRequest] at hName hPTypes hRType hArgs ⊢
+                                                    simp [hName, hPTypes, hRType, hArgs]
+                                                  have hcReqEq : cReq = tickConcreteRequest a := by
+                                                    have hcName : cReq.name = `tick := hReq.name.trans hName
+                                                    have hcPT : cReq.paramTypes = #[u64Type] :=
+                                                      hReq.paramTypes.trans hPTypes
+                                                    have hcRT : cReq.resultType = u64Type :=
+                                                      hReq.resultType.trans hRType
+                                                    cases cReq
+                                                    simp only [tickConcreteRequest] at hcName hcPT hcRT hCKinds hKind hCArgs ⊢
+                                                    simp [hcName, hcPT, hcRT, hCKinds, hKind, hCArgs]
+                                                  rw [hReqEq] at hCall
+                                                  obtain ⟨hSResp, hConc, hRespRel⟩ :=
+                                                    counter_response_refines hRt hCall
                                                   refine ⟨{ value := .word64 (a + UInt64.ofNat crt.world)
                                                             heap := crt.heap
                                                             world := crt.world + 1 },
-                                                    ?_, rfl, ?_, ?_, ?_, ?_, rfl, rfl, ?_⟩
-                                                  · simp [counterConcreteImpl, hcName, hCArgs]
+                                                    ?_, rfl, ?_, ?_, hRespRel.world, hRespRel.value,
+                                                    rfl, rfl, ?_⟩
+                                                  · rw [hcReqEq]; exact hConc
                                                   · simp [hSResp]
                                                   · simp [hSResp]
-                                                  · simp [hSResp, hRt.world]
-                                                  · rw [hSResp, hRt.world]
-                                                    exact .uint64
                                                   · intro a' hEq
                                                     have hA : a' = a := by
                                                       have := congrArg (fun arr => arr[0]?)
@@ -970,5 +981,295 @@ theorem counter_effectful_initial_via_paidExternal (a : UInt64) :
     intro tail
     simpa [st, initialStore, initialHost, MemoryState.initial, heapBase, UInt64.add_zero] using
       hExported tail
+
+/-! ### Checked Domain Separations: Direct Counter Domain vs Frozen `PaidResponseAt` / `Focus`
+
+These theorems pin the first missing implication and three independent obstructions
+on the empty-heap (`rt = {}`) slice between the direct counter domain
+(`EffectfulNamedReturn.counter_effectful_invocation`: only `ConcreteRuntimeRel` and
+`st.host.externals = counterConcreteImpl`) and the frozen `RootedPaidExternal` stack
+(on non-empty heaps, `Focus` additionally demands `ClosureTablesAgree` and
+`ClosureAllocationsAbiAligned effectProgram` for live closures, while `rt.globals = []`
+already follows from `ConcreteRuntimeRel` together with `staticLayout = []`):
+
+1. **First missing implication (`PaidResponseAt` / `paidExternalEvidence` entry premise):**
+   `ConcreteRuntimeRel crt w rt` implies `0 < crt.heap.heapCursor` (`frontierBase`),
+   but does **not** imply `crt.heap.heapCursor ≤ wordModulus`, i.e., `AddressSpaceBudget 0`.
+2. **Second separation (`paidCallEvidence` / `StateRelated` layer):**
+   Even with `AddressSpaceBudget 0` and all other empty-heap frame invariants,
+   `counter_effectful_invocation` does not require `st.host.failure? = none`,
+   whereas `Focus` forces `st.host.failure? = none`.
+3. **Third separation (`Focus` / `LazyCacheGlobalsRel` layer — `Control.lean` regression):**
+   Even with `AddressSpaceBudget 0`, `failure? = none`, `ClosureTablesAgree`,
+   `ClosureAllocationsAbiAligned`, and `rt.globals = []`, a declared uninitialized concrete
+   global (`staticLayout = [(\`foreign, .uint64)]`) is admitted by `counter_effectful_invocation`
+   yet makes `Focus` uninhabited for every `reserve : Nat`. -/
+
+private def overLimitRuntime : ConcreteRuntimeState :=
+  { heap := { memory := Array.replicate (wordModulus + 8) 0, heapCursor := wordModulus + 8 }
+    globals := ConcreteGlobals.declare [] }
+
+private theorem overLimitRuntime_rel :
+    ConcreteRuntimeRel overLimitRuntime (initialWitness #[] #[]) ({} : RuntimeState) := by
+  have hInit := ConcreteRuntimeRel.moduleInitial #[] #[] []
+  have hFront : overLimitRuntime.heap.FrontierInvariant := by
+    refine ⟨?_, ?_, ?_⟩
+    · change (wordModulus + 8) % target.heapAlignment = 0
+      decide
+    · simp [overLimitRuntime]
+    · intro addr hLo hHi
+      simp [overLimitRuntime] at hLo hHi
+      omega
+  have hLive : LiveHeapRel overLimitRuntime.heap (initialWitness #[] #[]) ({} : RuntimeState) :=
+    { frontier := hFront
+      frontierBase := by
+        change heapBase ≤ wordModulus + 8
+        decide
+      witnessWellFormed := hInit.heap.witnessWellFormed
+      locationsBeforeNext := fun _ _ h => by simp [findCell?] at h
+      releaseFuelBound := by
+        change 0 * headerBytes ≤ wordModulus + 8
+        decide
+      descriptorsOwned := fun _ _ h => nomatch h
+      descriptorRegion := fun _ _ h => nomatch h
+      descriptorDisjoint := fun _ _ _ _ h => nomatch h
+      semanticToConcrete := fun _ _ h => by simp [findCell?] at h
+      concreteToSemantic := fun _ _ h => nomatch h
+      promoted := fun _ _ h => nomatch h }
+  exact ⟨hLive, hInit.globals, rfl, hInit.trace⟩
+
+/-- Purely symbolic witness for the first missing implication: `ConcreteRuntimeRel`
+does **not** imply `AddressSpaceBudget 0` (nor any `reserve : Nat`), because
+`LiveHeapRel` / `FrontierInvariant` carries no upper bound `heapCursor ≤ wordModulus`. -/
+theorem concreteRuntimeRel_not_implies_addressSpaceBudget_zero :
+    ∃ (crt : ConcreteRuntimeState) (w : RefinementWitness),
+      ConcreteRuntimeRel crt w ({} : RuntimeState) ∧
+      ∀ reserve : Nat, ¬ crt.heap.AddressSpaceBudget reserve := by
+  refine ⟨overLimitRuntime, initialWitness #[] #[], overLimitRuntime_rel, ?_⟩
+  intro reserve hBud
+  have hEnd := hBud.endWithinAddressSpace
+  change wordModulus + 8 + reserve ≤ wordModulus at hEnd
+  omega
+
+/-- Separation 1 (blocks applying `PaidResponseAt` / calling `paidExternalEvidence`
+via an uninhabited `AddressSpaceBudget` premise, AND makes `Focus` uninhabited):
+on the symbolic over-limit-cursor store (`heapCursor = wordModulus + 8`), every other
+`Focus` invariant (`failure? = none`, `ClosureTablesAgree`, `ClosureAllocationsAbiAligned`,
+empty `globals.staticLayout`) holds and `counter_effectful_invocation` gives full compiled
+execution for all inputs and caller suffixes, yet `AddressSpaceBudget reserve` and
+`Focus ... reserve` are both uninhabited for every `reserve : Nat`. -/
+theorem overLimitCursor_direct_but_no_paid_or_focus (a : UInt64) :
+    ∃ sym target hosts ctx fn,
+      ∃ (spec : ConcreteSupportedExport effectProgram ctx mainBody sym fn target hosts "main")
+        (st : _root_.Wasm.Store Host) (w : RefinementWitness),
+      lowerSupported effectProgram = .ok sym ∧
+      FirTalos.adapt sym = .ok target ∧
+      FirTalos.Concrete.resolveHosts sym = .ok hosts ∧
+      ConcreteRuntimeRel st.host.runtime w ({} : RuntimeState) ∧
+      st.host.externals = counterConcreteImpl ∧
+      st.host.failure? = none ∧
+      ClosureTablesAgree st w ∧
+      ClosureAllocationsAbiAligned effectProgram w ∧
+      st.host.runtime.globals.staticLayout = [] ∧
+      (∀ reserve : Nat, ¬ st.host.runtime.heap.AddressSpaceBudget reserve) ∧
+      (∀ reserve : Nat,
+        ¬ Focus spec.toConcreteSupportedFunction counterSourceImpl
+            (sourceCodeState ctx {} (Fir.LeanIR.Impure.bind [] x (.scalar (.uint64 a))) mainBody)
+            mainBody reserve
+            (concreteStructuredFunctionEntry spec.targetFunction st [.i64 a])) ∧
+      ∀ tail, ConcreteExportTerminatesWith hosts.env target.wasmModule "main" st
+        ([.i64 a] ++ tail)
+        (fun last vs =>
+          let rt1 : RuntimeState :=
+            { world := 1
+              trace := #[semanticExternalEvent (tickRequest a) (.scalar (.uint64 a))] }
+          let rt2 : RuntimeState :=
+            { rt1 with
+              world := 2
+              trace := rt1.trace.push
+                (semanticExternalEvent (tickRequest a) (.scalar (.uint64 (a + 1)))) }
+          RefinedReturnPost rt2 (.scalar (.uint64 (a + 1))) .uint64 tail last vs ∧
+          last.host.runtime.world = 2 ∧
+          last.host.runtime.trace =
+            #[(tickConcreteRequest a).event (.word64 a),
+              (tickConcreteRequest a).event (.word64 (a + 1))]) := by
+  obtain ⟨sym, target, hosts, ctx, fn, hLow, _, hAdapt, hRes, _, spec, _, _, _, _, _, _, _⟩ :=
+    effectProgram_supported_export
+  let st : _root_.Wasm.Store Host :=
+    { physicalModule.initialStore (α := Host) with
+      host := { externals := counterConcreteImpl
+                runtime := overLimitRuntime } }
+  let w := initialWitness #[] #[]
+  have hRt : ConcreteRuntimeRel st.host.runtime w ({} : RuntimeState) := overLimitRuntime_rel
+  have hNoBud : ∀ reserve : Nat, ¬ st.host.runtime.heap.AddressSpaceBudget reserve := by
+    intro reserve hBud
+    have hEnd := hBud.endWithinAddressSpace
+    change wordModulus + 8 + reserve ≤ wordModulus at hEnd
+    omega
+  obtain ⟨sym', target', hosts', hLow', _, hAdapt', hRes', _, hRun⟩ :=
+    counter_effectful_invocation ({} : RuntimeState) st w hRt rfl a
+  have hSymEq : sym' = sym := Except.ok.inj (hLow'.symm.trans hLow)
+  subst sym'
+  have hTargetEq : target' = target := Except.ok.inj (hAdapt'.symm.trans hAdapt)
+  subst target'
+  have hHostsEq : hosts' = hosts := Except.ok.inj (hRes'.symm.trans hRes)
+  subst hosts'
+  refine ⟨sym, target, hosts, ctx, fn, spec, st, w, hLow, hAdapt, hRes, hRt, rfl, rfl,
+    ⟨rfl, rfl⟩, ClosureAllocationsAbiAligned.initial _ _ _, rfl, hNoBud, ?_, ?_⟩
+  · intro reserve hFocus
+    rcases hFocus with ⟨_, _, _, _, st', _, _, _, hOut, _⟩
+    have hEq : st' = st := hOut.core.core.focus.targetStoreEq.symm
+    have hBud : st'.host.runtime.heap.AddressSpaceBudget reserve :=
+      hOut.core.core.resources.current.1.1.budget
+    rw [hEq] at hBud
+    exact hNoBud reserve hBud
+  · intro tail
+    simpa [st, overLimitRuntime, UInt64.add_zero] using hRun tail
+
+/-- Separation 2 (enters at `paidCallEvidence` / `StateRelated` inside `Focus`):
+even with `AddressSpaceBudget 0`, `ClosureTablesAgree`, `ClosureAllocationsAbiAligned`,
+and empty `globals.staticLayout`, a pre-existing `st.host.failure? = some ...` is
+admitted by `counter_effectful_invocation` (since `externalStep` clears failure via
+`replaceRuntime`) yet makes `Focus` uninhabited for every `reserve : Nat`. -/
+theorem dirtyFailure_direct_but_no_focus (a : UInt64) :
+    ∃ sym target hosts ctx fn,
+      ∃ (spec : ConcreteSupportedExport effectProgram ctx mainBody sym fn target hosts "main")
+        (st : _root_.Wasm.Store Host) (w : RefinementWitness),
+      lowerSupported effectProgram = .ok sym ∧
+      FirTalos.adapt sym = .ok target ∧
+      FirTalos.Concrete.resolveHosts sym = .ok hosts ∧
+      ConcreteRuntimeRel st.host.runtime w ({} : RuntimeState) ∧
+      st.host.externals = counterConcreteImpl ∧
+      st.host.runtime.heap.AddressSpaceBudget 0 ∧
+      ClosureTablesAgree st w ∧
+      ClosureAllocationsAbiAligned effectProgram w ∧
+      st.host.runtime.globals.staticLayout = [] ∧
+      st.host.failure? ≠ none ∧
+      (∀ reserve : Nat,
+        ¬ Focus spec.toConcreteSupportedFunction counterSourceImpl
+            (sourceCodeState ctx {} (Fir.LeanIR.Impure.bind [] x (.scalar (.uint64 a))) mainBody)
+            mainBody reserve
+            (concreteStructuredFunctionEntry spec.targetFunction st [.i64 a])) ∧
+      ∀ tail, ConcreteExportTerminatesWith hosts.env target.wasmModule "main" st
+        ([.i64 a] ++ tail)
+        (fun last vs =>
+          let rt1 : RuntimeState :=
+            { world := 1
+              trace := #[semanticExternalEvent (tickRequest a) (.scalar (.uint64 a))] }
+          let rt2 : RuntimeState :=
+            { rt1 with
+              world := 2
+              trace := rt1.trace.push
+                (semanticExternalEvent (tickRequest a) (.scalar (.uint64 (a + 1)))) }
+          RefinedReturnPost rt2 (.scalar (.uint64 (a + 1))) .uint64 tail last vs ∧
+          last.host.runtime.world = 2 ∧
+          last.host.runtime.trace =
+            #[(tickConcreteRequest a).event (.word64 a),
+              (tickConcreteRequest a).event (.word64 (a + 1))]) := by
+  obtain ⟨sym, target, hosts, ctx, fn, hLow, _, hAdapt, hRes, _, spec, _, _, _, _, _, _, _⟩ :=
+    effectProgram_supported_export
+  let st : _root_.Wasm.Store Host :=
+    { physicalModule.initialStore (α := Host) with
+      host := { externals := counterConcreteImpl
+                failure? := some (.arityMismatch 0 0) } }
+  let w := initialWitness #[] #[]
+  have hRt : ConcreteRuntimeRel st.host.runtime w ({} : RuntimeState) :=
+    ConcreteRuntimeRel.moduleInitial #[] #[] []
+  obtain ⟨sym', target', hosts', hLow', _, hAdapt', hRes', _, hRun⟩ :=
+    counter_effectful_invocation ({} : RuntimeState) st w hRt rfl a
+  have hSymEq : sym' = sym := Except.ok.inj (hLow'.symm.trans hLow)
+  subst sym'
+  have hTargetEq : target' = target := Except.ok.inj (hAdapt'.symm.trans hAdapt)
+  subst target'
+  have hHostsEq : hosts' = hosts := Except.ok.inj (hRes'.symm.trans hRes)
+  subst hosts'
+  refine ⟨sym, target, hosts, ctx, fn, spec, st, w, hLow, hAdapt, hRes, hRt, rfl,
+    ⟨by decide, by decide⟩, ⟨rfl, rfl⟩, ClosureAllocationsAbiAligned.initial _ _ _, rfl,
+    by simp [st], ?_, ?_⟩
+  · intro reserve hFocus
+    rcases hFocus with ⟨_, _, _, _, st', _, _, _, hOut, _⟩
+    have hEq : st' = st := hOut.core.core.focus.targetStoreEq.symm
+    have hClear : st'.host.failure? = none := hOut.core.core.focus.stateRelated.2.1
+    rw [hEq] at hClear
+    simp [st] at hClear
+  · intro tail
+    simpa [st, UInt64.add_zero] using hRun tail
+
+/-- Separation 3 (`Control.lean` regression — enters at `LazyCacheGlobalsRel.hostLayout`
+inside `Focus`): even when `AddressSpaceBudget 0`, `failure? = none`, `ClosureTablesAgree`,
+`ClosureAllocationsAbiAligned`, and `rt.globals = []` ALL hold, declaring one unused
+uninitialized concrete global `[(\`foreign, .uint64)]` is admitted by
+`counter_effectful_invocation` across all inputs and caller suffixes, yet makes `Focus`
+uninhabited for every `reserve : Nat`. -/
+theorem unusedGlobal_direct_but_no_focus (a : UInt64) :
+    ∃ sym target hosts ctx fn,
+      ∃ (spec : ConcreteSupportedExport effectProgram ctx mainBody sym fn target hosts "main")
+        (st : _root_.Wasm.Store Host) (w : RefinementWitness),
+      lowerSupported effectProgram = .ok sym ∧
+      FirTalos.adapt sym = .ok target ∧
+      FirTalos.Concrete.resolveHosts sym = .ok hosts ∧
+      ConcreteRuntimeRel st.host.runtime w ({} : RuntimeState) ∧
+      st.host.externals = counterConcreteImpl ∧
+      st.host.failure? = none ∧
+      ClosureTablesAgree st w ∧
+      ClosureAllocationsAbiAligned effectProgram w ∧
+      st.host.runtime.heap.AddressSpaceBudget 0 ∧
+      st.host.runtime.globals.staticLayout ≠ [] ∧
+      (∀ reserve : Nat,
+        ¬ Focus spec.toConcreteSupportedFunction counterSourceImpl
+            (sourceCodeState ctx {} (Fir.LeanIR.Impure.bind [] x (.scalar (.uint64 a))) mainBody)
+            mainBody reserve
+            (concreteStructuredFunctionEntry spec.targetFunction st [.i64 a])) ∧
+      ∀ tail, ConcreteExportTerminatesWith hosts.env target.wasmModule "main" st
+        ([.i64 a] ++ tail)
+        (fun last vs =>
+          let rt1 : RuntimeState :=
+            { world := 1
+              trace := #[semanticExternalEvent (tickRequest a) (.scalar (.uint64 a))] }
+          let rt2 : RuntimeState :=
+            { rt1 with
+              world := 2
+              trace := rt1.trace.push
+                (semanticExternalEvent (tickRequest a) (.scalar (.uint64 (a + 1)))) }
+          RefinedReturnPost rt2 (.scalar (.uint64 (a + 1))) .uint64 tail last vs ∧
+          last.host.runtime.world = 2 ∧
+          last.host.runtime.trace =
+            #[(tickConcreteRequest a).event (.word64 a),
+              (tickConcreteRequest a).event (.word64 (a + 1))]) := by
+  obtain ⟨sym, target, hosts, ctx, fn, hLow, _, hAdapt, hRes, _, spec, _, _, _, _, _, _, _⟩ :=
+    effectProgram_supported_export
+  let st : _root_.Wasm.Store Host :=
+    { physicalModule.initialStore (α := Host) with
+      host := { externals := counterConcreteImpl
+                runtime := { globals := ConcreteGlobals.declare [(`foreign, .uint64)] } } }
+  let w := initialWitness #[] #[]
+  have hRt : ConcreteRuntimeRel st.host.runtime w ({} : RuntimeState) :=
+    ConcreteRuntimeRel.moduleInitial #[] #[] [(`foreign, .uint64)]
+  have hInitEmpty : sym.initializers = #[] := by
+    rw [Except.ok.inj (hLow.symm.trans effectProgram_lowered_eq)]
+    rfl
+  obtain ⟨sym', target', hosts', hLow', _, hAdapt', hRes', _, hRun⟩ :=
+    counter_effectful_invocation ({} : RuntimeState) st w hRt rfl a
+  have hSymEq : sym' = sym := Except.ok.inj (hLow'.symm.trans hLow)
+  subst sym'
+  have hTargetEq : target' = target := Except.ok.inj (hAdapt'.symm.trans hAdapt)
+  subst target'
+  have hHostsEq : hosts' = hosts := Except.ok.inj (hRes'.symm.trans hRes)
+  subst hosts'
+  refine ⟨sym, target, hosts, ctx, fn, spec, st, w, hLow, hAdapt, hRes, hRt, rfl, rfl,
+    ⟨rfl, rfl⟩, ClosureAllocationsAbiAligned.initial _ _ _, ⟨by decide, by decide⟩,
+    ?_, ?_, ?_⟩
+  · intro hEq
+    change [(`foreign, AbiKind.uint64)] = [] at hEq
+    cases hEq
+  · intro reserve hFocus
+    rcases hFocus with ⟨_, _, _, _, st', _, _, _, hOut, _⟩
+    have hEq : st' = st := hOut.core.core.focus.targetStoreEq.symm
+    have hLayout : st'.host.runtime.globals.staticLayout = cacheDeclarations sym :=
+      hOut.core.core.resources.current.1.1.2.1.hostLayout
+    rw [hEq] at hLayout
+    simp [st, ConcreteGlobals.staticLayout_declare, cacheDeclarations, hInitEmpty] at hLayout
+  · intro tail
+    simpa [st, UInt64.add_zero] using hRun tail
 
 end FirBlueprint.Targets.RootedPaidExternalExamples

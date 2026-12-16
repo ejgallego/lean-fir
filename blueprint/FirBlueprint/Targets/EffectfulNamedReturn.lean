@@ -648,9 +648,27 @@ def counterConcreteImpl : ConcreteExternalImpl where
       | _ => .error (.source (.externalFailure req.name "expected word64"))
     else .error (.source (.externalFailure req.name "unknown external"))
 
-theorem counter_handler_refines :
-    EffectfulHandlerRefines counterConcreteImpl counterSourceImpl := by
-  intro crt w rt arg sResp hRel hCall
+/-- Below-frame concrete response and refinement law for `counterConcreteImpl` /
+`counterSourceImpl` on a single `tick` call: requires only `ConcreteRuntimeRel`
+and a successful source call (no `AddressSpaceBudget`, `failure? = none`, or
+compiler `Focus` invariants). Shared by both the direct `EffectfulHandlerRefines`
+proof (`counter_handler_refines`) and the paid-external handler proof. -/
+theorem counter_response_refines
+    {crt : ConcreteRuntimeState} {w : RefinementWitness} {rt : RuntimeState}
+    {arg : UInt64} {sResp : ExternalResponse}
+    (hRel : ConcreteRuntimeRel crt w rt)
+    (hCall : counterSourceImpl.call (tickRequest arg) rt = .ok sResp) :
+    let cResp : ConcreteExternalResponse :=
+      { value := .word64 (arg + UInt64.ofNat crt.world)
+        heap := crt.heap
+        world := crt.world + 1 }
+    sResp =
+      { value := .scalar (.uint64 (arg + UInt64.ofNat rt.world))
+        heap := rt.heap
+        nextLocation := rt.nextLocation
+        world := rt.world + 1 } ∧
+    counterConcreteImpl.call (tickConcreteRequest arg) crt = .ok cResp ∧
+    ConcreteExternalResponseRel w w (tickRequest arg) rt .uint64 cResp sResp := by
   have hOk : counterSourceImpl.call (tickRequest arg) rt =
       .ok { value := .scalar (.uint64 (arg + UInt64.ofNat rt.world))
             heap := rt.heap
@@ -662,13 +680,17 @@ theorem counter_handler_refines :
                        world := rt.world + 1 } :=
     Except.ok.inj (hCall.symm.trans hOk)
   subst hEq
-  refine ⟨w, { value := .word64 (arg + UInt64.ofNat crt.world), heap := crt.heap,
-               world := crt.world + 1 }, rfl, ?_⟩
-  exact {
+  refine ⟨rfl, rfl, {
     witnessExtension := .refl w
     heap := hRel.heap.auxiliary rfl rfl
     value := by rw [hRel.world]; exact .uint64
-    world := by rw [hRel.world] }
+    world := by rw [hRel.world] }⟩
+
+theorem counter_handler_refines :
+    EffectfulHandlerRefines counterConcreteImpl counterSourceImpl := by
+  intro crt w rt arg sResp hRel hCall
+  obtain ⟨_, hConc, hResp⟩ := counter_response_refines hRel hCall
+  exact ⟨w, _, hConc, hResp⟩
 
 /-- `counterSourceImpl` has a successful response that changes the world. -/
 theorem counter_not_pure :
