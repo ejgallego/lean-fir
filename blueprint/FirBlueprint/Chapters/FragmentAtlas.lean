@@ -55,7 +55,7 @@ The proof follows each charged step with its local representation and keeps the
 remaining allocation budget through calls and returns.
 :::
 
-:::theorem "scalar-word-and-branch" (parent := "execution") (lean := "FirBlueprint.Targets.ScalarFragment.Examples.uint64BoxRoundTripUniversalPreservation, FirBlueprint.Targets.ScalarFragment.Examples.boolScalarBranchUniversalPreservation") (autoDeps := false)
+:::theorem "scalar-word-and-branch" (parent := "execution") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.ScalarFragment.Examples.uint64BoxRoundTripUniversalPreservation, FirBlueprint.Targets.ScalarFragment.Examples.boolScalarBranchUniversalPreservation") (autoDeps := false)
 Boxing and unboxing preserves every bit of a UInt64. A Bool discriminator selects
 an i64 result, 73 for true and 41 for false.
 :::
@@ -136,7 +136,7 @@ locations all occur in the heap. Each heap entry accounts for at least 32
 bytes below the cursor, which puts the length in the immediate range.
 :::
 
-:::theorem "captured-list-algorithms" (parent := "execution") (uses := "captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.capturedAffineNat_preservation, FirBlueprint.Targets.CapturedRealAlgorithms.capturedRecursiveLength_preservation, FirBlueprint.Targets.CapturedRealAlgorithms.capturedListSum_preservation") (autoDeps := false)
+:::theorem "captured-list-algorithms" (parent := "execution") (uses := "captured-natural-costs") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.capturedAffineNat_preservation, FirBlueprint.Targets.CapturedRealAlgorithms.capturedRecursiveLength_preservation, FirBlueprint.Targets.CapturedRealAlgorithms.capturedListSum_preservation") (autoDeps := false)
 The `capturedAffineNat` export computes `(a+b)+(a+1)`. Two recursive Lean
 captures compute `xs.length` and `xs.sum` for every related finite list of
 naturals. Each theorem gives its own byte budget as a function of the input.
@@ -157,7 +157,7 @@ when needed. Decisions return unboxed UInt8 values. The simulation charges
 result allocation through recursive calls.
 :::
 
-:::theorem "recursive-arithmetic-examples" (parent := "execution") (lean := "FirBlueprint.Targets.ArithFragment.Examples.factorialCompilerPreservation, FirBlueprint.Targets.ArithFragment.Examples.triangularSumCompilerPreservation") (autoDeps := false)
+:::theorem "recursive-arithmetic-examples" (parent := "execution") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.ArithFragment.Examples.factorialCompilerPreservation, FirBlueprint.Targets.ArithFragment.Examples.triangularSumCompilerPreservation") (autoDeps := false)
 The recursive factorial export multiplies by each predecessor's result.
 The triangular-sum export adds instead. Both theorems use an input-dependent
 allocation budget for the intermediate naturals.
@@ -174,7 +174,7 @@ The dynamic Array provider covers `Array.emptyWithCapacity`, `Array.push`,
 header, unique receiver for mutation, capacity and the element or fallback selected by the index.
 :::
 
-:::theorem "array-build-read" (parent := "execution") (lean := "FirBlueprint.Targets.ArrayFragment.Examples.buildPushTwoSizePreservation, FirBlueprint.Targets.ArrayFragment.Examples.pushAndReadBackPreservation") (autoDeps := false)
+:::theorem "array-build-read" (parent := "execution") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.ArrayFragment.Examples.buildPushTwoSizePreservation, FirBlueprint.Targets.ArrayFragment.Examples.pushAndReadBackPreservation") (autoDeps := false)
 The `buildPushTwoSize` export reports size two after pushing two inputs.
 The `pushAndReadBack` export returns the element it just inserted.
 :::

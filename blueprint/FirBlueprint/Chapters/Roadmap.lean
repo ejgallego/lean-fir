@@ -149,7 +149,13 @@ compiler frontier. Live lane assignments follow the repository's coordination
 state and current user instructions. The milestones below explain the proof
 priorities and their consumers.
 
-## Complete the captured scalar instance
+Use the {ref "proof-task-selection"}[selection rule] when assigning work
+toward {bpref "compiler-return-preservation"}[general return preservation].
+The examples below exercise that argument. Review their
+{ref "program-proof-retirement"}[specialized proofs] as the relevant
+general results become available.
+
+## What the captured scalar instance establishes
 
 For the {bpref "uint64-identity-fixture"}[fixed captured identity],
 {bpref "uint64-identity-named-source-return"}[named source return] is proved for

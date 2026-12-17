@@ -1317,7 +1317,7 @@ constructs an entire class of permitted invocations. The preservation proof
 also applies to represented heap operands and to sums that require allocation.
 :::
 
-:::theorem "nat-add-compiler-preservation" (parent := "execution") (owner := "w6") (priority := "high") (uses := "nat-add-capture, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.natAddCompilerPreservation") (autoDeps := false)
+:::theorem "nat-add-compiler-preservation" (parent := "execution") (owner := "w6") (priority := "high") (uses := "nat-add-capture, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.natAddCompilerPreservation") (autoDeps := false)
 For the captured $`p_+` and its named entry $`e_+`, production lowering,
 adaptation and host resolution succeed once, fixing the module $`M_+`,
 export $`\hat e_+` and object ABI. For every invocation in the represented-input and current-heap
@@ -1421,7 +1421,7 @@ the sum, so its physical representative decodes in the final heap.
 
 
 
-:::theorem "nat-add-export-instance" (parent := "execution") (uses := "nat-add-capture-result, nat-add-input-domain, source-fuel-runner, nat-add-outcomes, supported-export-package, concrete-export-termination") (lean := "FirBlueprint.Targets.NatAddRun.add, FirBlueprint.Targets.NatAddRun.exportInstance") (autoDeps := false)
+:::theorem "nat-add-export-instance" (parent := "execution") (uses := "nat-add-capture-result, nat-add-input-domain, source-fuel-runner, nat-add-outcomes, supported-export-package, concrete-export-termination") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.NatAddRun.add, FirBlueprint.Targets.NatAddRun.exportInstance") (autoDeps := false)
 Fix one compiled package. For any represented naturals with the
 provider installed and room for the result, the named source run
 returns at fuel six and the generated export terminates with the
@@ -1446,7 +1446,7 @@ the two inputs and their sum. The runner returns no number on failure.
 :::
 
 
-:::theorem "nat-add-runner-correct" (parent := "execution") (uses := "nat-add-runner, nat-add-outcomes") (lean := "FirBlueprint.Targets.NatAddRun.read_eq, FirBlueprint.Targets.NatAddRun.complete, FirBlueprint.Targets.NatAddRun.sound") (autoDeps := false)
+:::theorem "nat-add-runner-correct" (parent := "execution") (uses := "nat-add-runner, nat-add-outcomes") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.NatAddRun.read_eq, FirBlueprint.Targets.NatAddRun.complete, FirBlueprint.Targets.NatAddRun.sound") (autoDeps := false)
 If the required end fits, all sufficiently large fuels yield the
 mathematical sum. Conversely, a numeric answer at any fuel implies
 that all three allocations fit and that the answer is the sum.
@@ -1458,7 +1458,7 @@ the recovered values with the original mathematical inputs.
 :::
 
 
-:::theorem "nat-add-executable" (parent := "execution") (uses := "nat-add-runner, symbolic-module-validation") (lean := "FirBlueprint.Targets.NatAddRun.kernel, FirBlueprint.Targets.NatAddRun.fuelEq, FirBlueprint.Targets.NatAddRun.executable, FirBlueprint.Targets.NatAddRun.examples") (autoDeps := false)
+:::theorem "nat-add-executable" (parent := "execution") (uses := "nat-add-runner, symbolic-module-validation") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.NatAddRun.kernel, FirBlueprint.Targets.NatAddRun.fuelEq, FirBlueprint.Targets.NatAddRun.executable, FirBlueprint.Targets.NatAddRun.examples") (autoDeps := false)
 One fixed generated package returns a number precisely for positive
 Talos fuel and a required end at most $`2^{32}`. That number is the
 sum. At fuel one the same package computes 20 plus 22, $`2^{31}-1`

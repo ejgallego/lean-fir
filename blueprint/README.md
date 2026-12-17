@@ -59,6 +59,54 @@ mathematical claims. Source, trust and artifact evidence remain with their
 production definitions and owner-maintained audits. The Blueprint distinguishes
 checked associations, rough obligations and explicitly dated source evidence.
 
+## Proof swarms and retirement
+
+From the root, use a site built with `make blueprint` at the reviewed
+revision. The coordinator can draft the mathematical part of an assignment
+from a direct proof citation of `compiler-return-preservation`.
+
+```sh
+python3 scripts/proof_swarm.py brief source-invariant-readiness \
+  --case 'External let binding' \
+  --domain 'All admitted sites, operands, continuations and remaining budgets' \
+  --consumer 'the source readiness argument at the next machine step' \
+  --evidence 'derive operand and response readiness from the invariant at every admitted site'
+```
+
+Use `--premise` in place of `--case` for a premise. Name the full domain,
+including resource conditions. The script checks the cited branch and
+required fields. It cannot approve the claim or verify the mathematics.
+Check statement validity and the actual dependency path before dispatch.
+For a missing branch, review the proposed change to the argument first.
+Supply the revision, owner, lease and publication boundary separately.
+The script neither launches workers nor rebuilds the site.
+
+```sh
+python3 scripts/proof_swarm.py queue
+python3 scripts/proof_swarm.py queue --all
+```
+
+Each row gives a review trigger, Blueprint label and site-relative link.
+The default lists specialized proofs for comparison once general return
+(`retire-after-return`) or the additional artifact bridge
+(`retire-after-linking`) covers them. Use `--all` to include
+`retain-control` and unresolved classifications (`review`). This is a
+curated inventory of tagged nodes. One node can cover several declarations.
+When adding a fixed-program proof, put both tags on the theorem, for example
+`(tags := "program-instance, retain-control")`. Preserve existing tags.
+
+Before retiring a route, inspect the claim and its clients. For example,
+from `blueprint/` run the following queries.
+
+```sh
+lake exe vbp query node-compact paid-external-counter
+lake exe vbp query used-by paid-external-counter
+```
+
+Check the actual Lean consumers too. The authored citations are incomplete
+as a call graph. Apply the [replacement criteria](FirBlueprint/Chapters/Contribution.lean)
+to each declaration and retain independent executable checks.
+
 ## CI and Pages publication
 
 The existing Talos CI job builds this package and checks its persisted Blueprint

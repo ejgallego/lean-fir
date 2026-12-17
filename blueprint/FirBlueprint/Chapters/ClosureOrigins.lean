@@ -1623,7 +1623,7 @@ reference (`dec c 1`), producing `releasedCells` with location one dead and
 location zero live at count one, and then unboxes the returned box.
 :::
 
-:::theorem "shared-box-continuation-run" (parent := "execution") (uses := "shared-box-continuation, shared-box-apply, named-entry-dead, named-entry-pairdead") (lean := "FirBlueprint.Targets.SharedBox.Continuation.source_release, FirBlueprint.Targets.SharedBox.Continuation.source_unbox_after_release, FirBlueprint.Targets.SharedBox.Continuation.source_steps_with, FirBlueprint.Targets.SharedBox.Continuation.source_steps, FirBlueprint.Targets.SharedBox.Continuation.afterRelease_dead_local_vs_live_read, FirBlueprint.Targets.SharedBox.Continuation.continuation_refines") (autoDeps := false)
+:::theorem "shared-box-continuation-run" (parent := "execution") (uses := "shared-box-continuation, shared-box-apply, named-entry-dead, named-entry-pairdead") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.SharedBox.Continuation.source_release, FirBlueprint.Targets.SharedBox.Continuation.source_unbox_after_release, FirBlueprint.Targets.SharedBox.Continuation.source_steps_with, FirBlueprint.Targets.SharedBox.Continuation.source_steps, FirBlueprint.Targets.SharedBox.Continuation.afterRelease_dead_local_vs_live_read, FirBlueprint.Targets.SharedBox.Continuation.continuation_refines") (autoDeps := false)
 For any 64-bit payload and second argument, source execution completes in
 eleven steps through the saved `.bind` continuation and returns the payload
 with `releasedCells`. Concretely from the empty heap, live closure matching
@@ -1649,7 +1649,7 @@ Compose `SharedBox.applyShared` with `ClosureApplicationRel.project_of_refines`,
 and `LiveHeapRel.readBoxedScalar_deadObject` to the released closure cell.
 :::
 
-:::theorem "shared-box-controls" (parent := "execution") (uses := "shared-box-continuation-run, core-fragment-preservation-refuted, named-entry-dead") (lean := "FirBlueprint.Targets.SharedBox.Continuation.erased_and_dead_controls, FirBlueprint.Targets.SharedBox.Continuation.live_matcher_boundary") (autoDeps := false)
+:::theorem "shared-box-controls" (parent := "execution") (uses := "shared-box-continuation-run, core-fragment-preservation-refuted, named-entry-dead") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.SharedBox.Continuation.erased_and_dead_controls, FirBlueprint.Targets.SharedBox.Continuation.live_matcher_boundary") (autoDeps := false)
 Combining the shared-box continuation with the existing controls rules out
 blanket readiness from static admission or value representation alone:
 projecting an `.erased` constructor field fails `.tobject` return refinement
@@ -2921,7 +2921,7 @@ Changing only the projection parameter preserves the generated Wasm module, host
 Use determinism of the checked compiler to identify both layouts. The equality of the resolved host lists uses the two validation results.
 :::
 
-:::theorem "closure-origin-receiverreturn" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-receiverstates, closure-origin-rootargs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.general_binder_return") (autoDeps := false)
+:::theorem "closure-origin-receiverreturn" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-receiverstates, closure-origin-rootargs") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.general_binder_return") (autoDeps := false)
 With a general binder, both parameter choices return the second tag on Wasm for encodable inputs. The caller stack suffix is preserved.
 :::
 
@@ -3106,7 +3106,7 @@ For either receiving parameter and either result binder, the compiled entry retu
 Identify the checked module and the resolved imports. Supply the actual host path, transfer it along agreement at the four slots, and combine the precise run with the post-match heap relation.
 :::
 
-:::theorem "closure-origin-hostreturn" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-receiverstates, closure-origin-rootargs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.projection_returns") (autoDeps := false)
+:::theorem "closure-origin-hostreturn" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-receiverstates, closure-origin-rootargs") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.projection_returns") (autoDeps := false)
 All four programs compile. For any two encodable tags the source returns at fuel eight or above and the Wasm export returns at the effective binder kind. Both machines consume the closure.
 :::
 

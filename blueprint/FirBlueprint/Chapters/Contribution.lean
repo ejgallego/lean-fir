@@ -21,18 +21,59 @@ assignment. Publishing an external task follows review of its exact statement
 and reproducible environment.
 
 Use the {ref "w6-theorem-menu"}[theorem menu] to identify the promised property
-and its current status before choosing an obligation. A proof for a selected
-program still covers all of its allowed inputs. Its independent route through
-the {ref "w6-proof-mechanism"}[conditional simulation] can guide the general
-invariant; future specialization of the general theorem is a later proof route,
-not a prerequisite of that initial instance proof.
-The {bpref "nat-add-executable"}[addition runner] gives an example of a
-finished proof that exercises input preparation, generated execution
-and decoding. The {bpref "nat-add-site"}[structured admission criterion]
-applies beyond this direct execution proof.
-Source success is a legitimate preservation antecedent;
-an assumed target path or unexplained compiler readiness is still a missing
-compiler proof.
+and its current status before choosing an obligation.
+
+# Choosing a proof task
+%%%
+tag := "proof-task-selection"
+%%%
+
+For each compiler proof assignment, name the general theorem, its consumer
+and **which premise the proof will discharge or which induction case it
+will establish**. Describe the quantified inputs and what would count as
+success at the consumer. At review, compare the old and new assumptions
+and check that the parent uses the result. If the intended parent is still
+prose, identify the missing composition step explicitly. A counterexample
+can settle a design question without proving the proposed theorem.
+
+For example, the {bpref "paid-external-counter"}[two-call counter] now uses
+the {bpref "named-entry-frame"}[general entry lemma] and derives
+{bpref "empty-globals-of-empty-layout"}[empty source globals].
+Its body still follows two particular calls. A general external binding
+case must explain how the {bpref "source-invariant-readiness"}[source invariant]
+supplies operands and a response for any admitted site and how to resume
+the arbitrary continuation with the remaining budget.
+
+# When to retire a specialized proof
+%%%
+tag := "program-proof-retirement"
+%%%
+
+A `program-instance` establishes or tests a claim for a selected program
+or a fixed set of examples. Even a proof for all inputs of one program
+can have this scope. The tags describe a review schedule for proof routes.
+They leave completion, mathematical dependencies and statement identity
+unchanged.
+
+* `retire-after-return` schedules comparison once a general return theorem
+  covers the same entry and runtime domain. Start with the
+  {bpref "uint64-identity-export-instance"}[identity export].
+* `retire-after-linking` also needs a bridge to the linked or decoded
+  artifact, as in the {bpref "nat-add-wasm-bytes"}[addition binary].
+  A theorem about the adapted module alone cannot replace it.
+* `retain-control` protects an independent check, stronger observation or
+  counterexample. The {bpref "named-effectful-counter"}[direct counter]
+  accepts stores excluded by the paid frame. The
+  {bpref "zero-push-run"}[zero-capacity trap] tests a fault boundary.
+
+Review each associated declaration separately. First specialize the
+general proof at the original statement. Check all allowed inputs, the
+result ABI, final runtime, effects, fuel and resource guarantees that the
+client promises. Keep any additional results and executable controls.
+Move proof consumers to the specialization before removing redundant
+helpers. Preserve public names and links still in use. A tag alone never
+authorizes deletion. Record the replacement and remove the scheduling
+tag when the independent route is gone.
 
 # Authority, holes and retained conditions
 %%%
@@ -185,9 +226,9 @@ $$`\mathrm{sorryAx}\in\mathcal A(d)\;\Longrightarrow\;
 Lean exposes the relevant footprint through {name Lean.collectAxioms}`Lean.collectAxioms`. This is a
 required status property, not a law proved by this chapter. BP-FIR-09 reproduced
 its violation for an unassociated admitted helper at VBP `19451b0`; the reviewed
-experimental PR475 review verified a correction for that case. The current
-package retains accepted VBP `19451b009`; named holes and Lean's proof evidence
-remain necessary when inspecting its known status limitation.
+PR475 candidate corrected that case. Consult the checked-in package
+manifest for the active VBP revision. Inspect named holes and Lean proof
+evidence when reviewing a completion claim.
 The separate review of `b2c83f7f`
 found lost simultaneous statement/proof-gap evidence. The
 {ref "pr475-status-cases"}[completion evidence cases] identify the tested
@@ -308,7 +349,8 @@ consumer. A precise Lean signature can be an outcome of that work. For example,
 input scope while its admission proof is designed. A fixed-statement proof
 submission additionally requires the following reproducible packet:
 
-1. Stable Blueprint label and exact intended parent consumer.
+1. Stable Blueprint label, exact parent consumer and the premise or
+   induction case identified by the {ref "proof-task-selection"}[selection rule].
 2. Exact Lean statement and imports, with a plain-language reading of every
    hypothesis and the conclusion.
 3. Immutable FIR commit, Lean toolchain and Talos/Blueprint dependency manifests

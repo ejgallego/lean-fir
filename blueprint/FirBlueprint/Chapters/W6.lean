@@ -2176,8 +2176,8 @@ composition uses {bpref "admission-closure"}[], itself refuted on a
 well-typed input. Retain the declaration to compare its quantifiers
 with the {bpref "reader-criterion"}[exact single-reader criterion]
 and the {bpref "compiler-return-preservation"}[intended public theorem].
-At accepted VBP `19451b009`, this node's green/local-proof status and the code
-panel's “complete” badge do not certify dependency closure:
+In the historical VBP `19451b009` evaluation, this node's local proof status
+and the code panel’s “complete” badge did not certify dependency closure.
 {bpref "external-spec"}[] and {bpref "admission-closure"}[] contain holes.
 The {ref "frontier-cases"}[frontier acceptance brief] explains the work this
 selected goal should expose and the expected transitions when its prerequisites change.

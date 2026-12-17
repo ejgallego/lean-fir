@@ -31,6 +31,8 @@ formal results. Run `make blueprint` to prepare the local Talos overlay, build
 the site, and verify its persisted data and local links. See the
 [Blueprint build notes](blueprint/README.md). Run `make blueprint-targets`
 to audit every target module except the explicit admission draft.
+Use the [proof brief and retirement queue](blueprint/README.md#proof-swarms-and-retirement)
+to plan general proof work and review specialized proofs.
 
 The [theorem comparison](blueprint/FirBlueprint/Chapters/Introduction.lean)
 distinguishes interpreter calls, charged body derivations and decoded binaries.

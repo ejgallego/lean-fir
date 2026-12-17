@@ -203,7 +203,7 @@ export terminates from the initial store and `parameters ++ callerTail` with
 caller tail. Source evaluation and target execution are conclusions.
 :::
 
-:::theorem "literal42-body-export-instance" (parent := "execution") (owner := "w6") (uses := "lcnf_phase_program, executable_evaluation, return-post, concrete-export-termination") (lean := "FirBlueprint.Targets.literal42ConcreteBodyExport") (autoDeps := false)
+:::theorem "literal42-body-export-instance" (parent := "execution") (owner := "w6") (uses := "lcnf_phase_program, executable_evaluation, return-post, concrete-export-termination") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.literal42ConcreteBodyExport") (autoDeps := false)
 Fix the existing hand-authored
 {name Fir.Wasm.abiLiteralProgram}`abiLiteralProgram`, its
 {name FirTalos.Correctness.abiLiteralCode}`abiLiteralCode`, and the existing
@@ -467,7 +467,7 @@ Exact body entry and parameter binding still require the target's ABI and
 runtime refinement premises.
 :::
 
-:::theorem "literal42-named-cache-publication" (parent := "execution") (owner := "w6") (uses := "named-source-entry, executable_evaluation") (lean := "FirBlueprint.Targets.literal42NamedEntrySteps, FirBlueprint.Targets.literal42NamedCachePublished") (autoDeps := false)
+:::theorem "literal42-named-cache-publication" (parent := "execution") (owner := "w6") (uses := "named-source-entry, executable_evaluation") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.literal42NamedEntrySteps, FirBlueprint.Targets.literal42NamedCachePublished") (autoDeps := false)
 For every source external implementation, `initialState abiLiteralProgram main #[]`
 reaches `literal42NamedFinalState` in exactly four successful executable steps.
 Its `literal42NamedPublishedRuntime` has globals
@@ -483,7 +483,7 @@ frame, calling `setGlobal` and leaving the yielded value with an empty frame
 stack. The immediate value leaves the heap unchanged.
 :::
 
-:::theorem "literal42-named-runtime-incompatibility" (parent := "execution") (owner := "w6") (uses := "return-post, concrete-runtime-relation") (lean := "FirBlueprint.Targets.literal42BodyPost_excludesNamedRuntime") (autoDeps := false)
+:::theorem "literal42-named-runtime-incompatibility" (parent := "execution") (owner := "w6") (uses := "return-post, concrete-runtime-relation") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.literal42BodyPost_excludesNamedRuntime") (autoDeps := false)
 If a target final store and result list satisfy
 `RefinedReturnPost {} (.object (.tagged 42)) .tobject []`, then no refinement
 witness relates that final store's concrete runtime to
@@ -498,7 +498,7 @@ for `main`. The body postcondition's reverse global relation would then require
 not remove these two global-table requirements.
 :::
 
-:::theorem "literal42-named-observation-diagnostic" (parent := "execution") (owner := "w6") (uses := "named-source-entry, executable_evaluation, machine_observation_projection") (lean := "FirBlueprint.Targets.literal42NamedEntryObservation") (autoDeps := false)
+:::theorem "literal42-named-observation-diagnostic" (parent := "execution") (owner := "w6") (uses := "named-source-entry, executable_evaluation, machine_observation_projection") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.literal42NamedEntryObservation") (autoDeps := false)
 For every source external implementation, the named literal invocation
 evaluates to `ReturnedObservation literal42NamedPublishedRuntime`
 of tagged 42. That observation equals `ReturnedObservation {}` of the same
@@ -671,7 +671,7 @@ looks up that binding. Neither step inspects its semantic value constructor.
 The nonnullary call adds no cache frame and the return changes no runtime field.
 :::
 
-:::theorem "uint64-identity-same-carrier-not-entry" (parent := "contracts") (owner := "w6") (uses := "uint64-identity-fixture, physical-argument-row, source-fuel-runner, source-value-forms") (lean := "FirBlueprint.Targets.uint64IdentitySameCarrierIsNotEntry") (autoDeps := false)
+:::theorem "uint64-identity-same-carrier-not-entry" (parent := "contracts") (owner := "w6") (uses := "uint64-identity-fixture, physical-argument-row, source-fuel-runner, source-value-forms") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.uint64IdentitySameCarrierIsNotEntry") (autoDeps := false)
 For every $`\varepsilon,r,x`, the source runner on `#[.usize x]` returns
 `ReturnedObservation r (.usize x)` with fuel three. Nevertheless, for every
 witness $`w` and physical argument list $`\vec q`,
@@ -1151,7 +1151,7 @@ entry state. We first prove the export theorem from the source body, then
 connect the named invocation to that body using the entry calculation above.
 Both the row and export package must refer to the same compiler outputs.
 
-:::theorem "uint64-identity-conditional-body-export" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "generated-declaration-row, uint64-identity-fixture, supported-export-package, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityConditionalBodyExport") (autoDeps := false)
+:::theorem "uint64-identity-conditional-body-export" (parent := "execution") (owner := "w6") (tags := "conditional, program-instance, retire-after-return") (uses := "generated-declaration-row, uint64-identity-fixture, supported-export-package, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityConditionalBodyExport") (autoDeps := false)
 Fix a generated internal-declaration row for $`p`, $`d` and the captured return
 body, and a concrete supported-export package at the same context $`C`,
 symbolic module $`M`, source function $`F` and adapted module $`T`. Its host
@@ -1194,7 +1194,7 @@ dynamic execution premise, target-function equality premise or
 `spec.sourceResultKind` premise is needed.
 :::
 
-:::theorem "uint64-identity-conditional-named-export" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "generated-declaration-row, uint64-identity-fixture, supported-export-package, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityConditionalNamedExport") (autoDeps := false)
+:::theorem "uint64-identity-conditional-named-export" (parent := "execution") (owner := "w6") (tags := "conditional, program-instance, retire-after-return") (uses := "generated-declaration-row, uint64-identity-fixture, supported-export-package, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityConditionalNamedExport") (autoDeps := false)
 Fix a generated internal-declaration row for the captured declaration $`d`
 and return body, and a concrete supported-export package for its canonical
 name `d.name.toString`. They share the program $`p`, context $`C`, symbolic
@@ -1229,7 +1229,7 @@ We can now state the execution result using only equations about the actual
 compiler pipeline. The construction above supplies the row and supported
 export needed by the intermediate execution lemmas.
 
-:::theorem "uint64-identity-conditional-pipeline-export" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, abi-kinds-and-carriers, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityConditionalPipelineExport") (autoDeps := false)
+:::theorem "uint64-identity-conditional-pipeline-export" (parent := "execution") (owner := "w6") (tags := "conditional, program-instance, retire-after-return") (uses := "uint64-identity-fixture, abi-kinds-and-carriers, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityConditionalPipelineExport") (autoDeps := false)
 Fix a symbolic module $`M`, adapted module $`T` and ABI kind $`\kappa`. Assume:
 
 * `lowerSupported p = .ok M`;
@@ -1263,7 +1263,7 @@ classification. Removing that redundant premise gives an execution theorem
 from three static equations. A further theorem below derives adaptation from
 symbolic validation.
 
-:::theorem "uint64-identity-export-of-classified-pipeline" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityExportOfClassifiedPipeline") (autoDeps := false)
+:::theorem "uint64-identity-export-of-classified-pipeline" (parent := "execution") (owner := "w6") (tags := "conditional, program-instance, retire-after-return") (uses := "uint64-identity-fixture, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityExportOfClassifiedPipeline") (autoDeps := false)
 Fix a symbolic module $`M` and adapted module $`T`. Assume:
 
 * `lowerSupported p = .ok M`;
@@ -1288,7 +1288,7 @@ Apply the pipeline-to-export theorem to the same modules and that derived
 fact. All execution conclusions and initial-state conditions are retained.
 :::
 
-:::theorem "uint64-identity-export-of-validated-lowering" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, symbolic-module-validation, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityExportOfValidatedLowering") (autoDeps := false)
+:::theorem "uint64-identity-export-of-validated-lowering" (parent := "execution") (owner := "w6") (tags := "conditional, program-instance, retire-after-return") (uses := "uint64-identity-fixture, symbolic-module-validation, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityExportOfValidatedLowering") (autoDeps := false)
 Fix a symbolic module $`M`. Assume `declarationParameterKinds? p d = some #[.uint64]`,
 `lowerSupported p = .ok M` and $`\operatorname{Valid}_{\mathrm{sym}}(M)`.
 There is an adapted module $`T` with `adapt M = .ok T` such that, for every
@@ -1339,7 +1339,7 @@ of that shape, including the target validator, and identify its unique output
 with $`T`.
 :::
 
-:::theorem "uint64-identity-target-run" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture") (lean := "FirBlueprint.Targets.uint64IdentityTargetRun") (autoDeps := false)
+:::theorem "uint64-identity-target-run" (parent := "execution") (owner := "w6") (tags := "conditional, program-instance, retain-control") (uses := "uint64-identity-fixture") (lean := "FirBlueprint.Targets.uint64IdentityTargetRun") (autoDeps := false)
 Assume the same classification, lowering and adaptation equations. Use the
 {ref "target-fuel-runner"}[executable target runner] notation introduced above.
 For every host type, store $`S`, host environment $`H`, input $`x` and natural number
@@ -1364,7 +1364,7 @@ source calculation uses two internal transitions and a terminal inspection;
 the target runner accounts for fuel differently. These are bounds for two
 executables, not a claim that their step counts agree.
 
-:::theorem "uint64-identity-export-from-related-runtime" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "uint64-identity-fixture, symbolic-module-validation, concrete-runtime-relation, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityExportFromRelatedRuntime") (autoDeps := false)
+:::theorem "uint64-identity-export-from-related-runtime" (parent := "execution") (owner := "w6") (tags := "conditional, program-instance, retire-after-return") (uses := "uint64-identity-fixture, symbolic-module-validation, concrete-runtime-relation, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityExportFromRelatedRuntime") (autoDeps := false)
 Fix a symbolic module $`M`. Assume `declarationParameterKinds? p d = some #[.uint64]`,
 `lowerSupported p = .ok M` and $`\operatorname{Valid}_{\mathrm{sym}}(M)`.
 There is an adapted module $`T` with `adapt M = .ok T` such that the following
@@ -1405,7 +1405,7 @@ The conditional theorem already gives execution for every input once the
 compiler checks are known. The fixed-capture theorem below proves those facts and selects the output
 modules before any invocation.
 
-:::theorem "uint64-identity-export-instance" (parent := "execution") (owner := "w6") (uses := "uint64-identity-fixture, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.uint64IdentityExportInstance") (autoDeps := false)
+:::theorem "uint64-identity-export-instance" (parent := "execution") (owner := "w6") (uses := "uint64-identity-fixture, executable_evaluation, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.uint64IdentityExportInstance") (autoDeps := false)
 For the fixed captured program $`p`, production lowering, adaptation and
 concrete host resolution succeed, yielding one symbolic module $`M`, adapted
 package $`T` and host package $`h` before the inputs are chosen. For every
@@ -1652,7 +1652,7 @@ places the imported `Nat.add` before the two-argument entry. The body first
 binds the literal 1, then binds $`a+b`, $`a+1` and their sum, and returns the
 last local. Both operands and intermediate results can be read by later lets.
 
-:::theorem "nat-fragment-multistep-preservation" (parent := "execution") (owner := "w6") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.NatFragment.multiStepNatFragmentCompilerPreservation") (autoDeps := false)
+:::theorem "nat-fragment-multistep-preservation" (parent := "execution") (owner := "w6") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.NatFragment.multiStepNatFragmentCompilerPreservation") (autoDeps := false)
 For this fixed program, production lowering and symbolic validation succeed.
 Adaptation and host resolution select a module and hosts before invocation.
 Every successful named source return is preserved by that generated export
@@ -1675,7 +1675,7 @@ The literal one is immediate.
 :::
 
 
-:::theorem "nat-fragment-diagonal" (parent := "execution") (uses := "nat-fragment-plan, nat-fragment-first-unpaid") (lean := "FirBlueprint.Targets.NatFragment.Multi.exactPlan, FirBlueprint.Targets.NatFragment.Multi.demands, FirBlueprint.Targets.NatFragment.Multi.required, FirBlueprint.Targets.NatFragment.Multi.diagonal, FirBlueprint.Targets.NatFragment.Multi.firstOver") (autoDeps := false)
+:::theorem "nat-fragment-diagonal" (parent := "execution") (uses := "nat-fragment-plan, nat-fragment-first-unpaid") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.NatFragment.Multi.exactPlan, FirBlueprint.Targets.NatFragment.Multi.demands, FirBlueprint.Targets.NatFragment.Multi.required, FirBlueprint.Targets.NatFragment.Multi.diagonal, FirBlueprint.Targets.NatFragment.Multi.firstOver") (autoDeps := false)
 The analysis of this program is exactly the displayed plan. Its
 source fuel threshold is 13. For equal inputs the required end fits
 exactly when each input has at most 107374152 limbs. With 107374153
@@ -1692,7 +1692,7 @@ objects each as wide as the input are too large.
 :::
 
 
-:::theorem "nat-fragment-multistep-run" (parent := "execution") (uses := "nat-fragment-plan, nat-fragment-runner") (lean := "FirBlueprint.Targets.NatFragment.Multi.invocation") (autoDeps := false)
+:::theorem "nat-fragment-multistep-run" (parent := "execution") (uses := "nat-fragment-plan, nat-fragment-runner") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.NatFragment.Multi.invocation") (autoDeps := false)
 One generated export realizes this bound and the first unpaid trap.
 At Talos fuel one, inputs 10 and 15 give 36. Two copies of $`2^{31}-1`
 give 6442450942. Two copies of $`2^{64}-1` give 55340232221128654846.
@@ -1737,7 +1737,7 @@ to that literal.
 :::
 
 
-:::theorem "nat-fragment-forward" (parent := "execution") (uses := "nat-fragment-forward-program, nat-fragment-source-rules, nat-fragment-backend-profile") (lean := "FirBlueprint.Targets.NatFragment.Forward.source, FirBlueprint.Targets.NatFragment.Forward.canonical, FirBlueprint.Targets.NatFragment.Forward.rejected, FirBlueprint.Targets.NatFragment.Forward.returns") (autoDeps := false)
+:::theorem "nat-fragment-forward" (parent := "execution") (uses := "nat-fragment-forward-program, nat-fragment-source-rules, nat-fragment-backend-profile") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.NatFragment.Forward.source, FirBlueprint.Targets.NatFragment.Forward.canonical, FirBlueprint.Targets.NatFragment.Forward.rejected, FirBlueprint.Targets.NatFragment.Forward.returns") (autoDeps := false)
 The entry decoder fails even though the initial heap satisfies
 the cursor bound and the source returns $`2^{64}` at fuel seven.
 The offending input has no related word.
@@ -1760,7 +1760,7 @@ cell in the semantic heap list.
 :::
 
 
-:::theorem "nat-source-shadow" (parent := "execution") (uses := "nat-source-duplicate, nat-source-run, nat-add-outcomes") (lean := "FirBlueprint.Targets.NatFragment.Source.Shadow.same, FirBlueprint.Targets.NatFragment.Source.Shadow.notFresh, FirBlueprint.Targets.NatFragment.Source.Shadow.transport, FirBlueprint.Targets.NatFragment.Source.Shadow.invocation") (autoDeps := false)
+:::theorem "nat-source-shadow" (parent := "execution") (uses := "nat-source-duplicate, nat-source-run, nat-add-outcomes") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.NatFragment.Source.Shadow.same, FirBlueprint.Targets.NatFragment.Source.Shadow.notFresh, FirBlueprint.Targets.NatFragment.Source.Shadow.transport, FirBlueprint.Targets.NatFragment.Source.Shadow.invocation") (autoDeps := false)
 One compiled addition and one concrete store work for every
 hidden cell. Key uniqueness fails, yet the runtime remains related,
 the source invariant and return theorem hold, and the export
@@ -1804,7 +1804,7 @@ zero bytes through 1073741823 and 40 above it.
 :::
 
 
-:::theorem "nat-partial-double" (parent := "execution") (uses := "nat-partial-env, nat-body-prediction, nat-rooted-invocation") (lean := "FirBlueprint.Targets.NatFragment.Double.predict, FirBlueprint.Targets.NatFragment.Double.partialInvocation") (autoDeps := false)
+:::theorem "nat-partial-double" (parent := "execution") (uses := "nat-partial-env, nat-body-prediction, nat-rooted-invocation") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.NatFragment.Double.predict, FirBlueprint.Targets.NatFragment.Double.partialInvocation") (autoDeps := false)
 One compiled doubling export works for every immediate input
 and every second Wasm value. The second source binding is absent.
 The body returns from fuel five with the stated charge. Every
@@ -1845,7 +1845,7 @@ in order, recording the first failing cursor and sum.
 :::
 
 
-:::theorem "nat-pressure-entry" (parent := "execution") (uses := "nat-pressure-requests, nat-pressure-store, nat-body-classification, nat-body-prediction, lcnf-entry-condition") (lean := "FirBlueprint.Targets.NatFragment.Multi.used, FirBlueprint.Targets.NatFragment.Multi.decoded, FirBlueprint.Targets.NatFragment.Multi.predict, FirBlueprint.Targets.NatFragment.Multi.scan, FirBlueprint.Targets.NatFragment.Multi.pressure") (autoDeps := false)
+:::theorem "nat-pressure-entry" (parent := "execution") (uses := "nat-pressure-requests, nat-pressure-store, nat-body-classification, nat-body-prediction, lcnf-entry-condition") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.NatFragment.Multi.used, FirBlueprint.Targets.NatFragment.Multi.decoded, FirBlueprint.Targets.NatFragment.Multi.predict, FirBlueprint.Targets.NatFragment.Multi.scan, FirBlueprint.Targets.NatFragment.Multi.pressure") (autoDeps := false)
 Fix one compiled export, the two argument words and the FIR
 observation. The body needs fuel 12 and a safe reserve of 120.
 With zero bytes promised, the export returns 6442450942 exactly
@@ -1870,7 +1870,7 @@ seven and returns it. The module retains the addition declaration.
 :::
 
 
-:::theorem "nat-constant-run" (parent := "execution") (uses := "nat-constant-entry, unified-program-meter, address-space, nat-rooted-handlers") (lean := "FirBlueprint.Targets.NatFragment.Constant.source, FirBlueprint.Targets.NatFragment.Constant.canonical, FirBlueprint.Targets.NatFragment.Constant.layout, FirBlueprint.Targets.NatFragment.Constant.measured, FirBlueprint.Targets.NatFragment.Constant.invocation") (autoDeps := false)
+:::theorem "nat-constant-run" (parent := "execution") (uses := "nat-constant-entry, unified-program-meter, address-space, nat-rooted-handlers") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.NatFragment.Constant.source, FirBlueprint.Targets.NatFragment.Constant.canonical, FirBlueprint.Targets.NatFragment.Constant.layout, FirBlueprint.Targets.NatFragment.Constant.measured, FirBlueprint.Targets.NatFragment.Constant.invocation") (autoDeps := false)
 The named call on any two values and any runtime returns seven
 with zero charge exactly from fuel four. The generated Wasm export
 at index two returns i32 word 15 at every positive depth on any
@@ -1898,7 +1898,7 @@ theorem] for their own declaration group. The `optionPair` proof constructs
 both input stores. The `listLength` theorem takes any related heap encoding
 a finite list under the stated invocation conditions.
 
-:::theorem "core-fragment-option-pair-preservation" (parent := "execution") (owner := "w6") (uses := "symbolic-module-validation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.CoreFragment.Examples.optionPairUniversalPreservation") (autoDeps := false)
+:::theorem "core-fragment-option-pair-preservation" (parent := "execution") (owner := "w6") (uses := "symbolic-module-validation, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.CoreFragment.Examples.optionPairUniversalPreservation") (autoDeps := false)
 The compiled `optionPair` export preserves the source return of the pair
 `(7, 0)` on encoded `some 7` and `(0, 0)` on encoded `none`. For each
 input, the theorem supplies a concrete entry store and argument word.
@@ -1913,7 +1913,7 @@ The charged derivation reserves one pair allocation. Apply universal
 preservation to each of the two runs.
 :::
 
-:::theorem "core-fragment-recursive-length-preservation" (parent := "execution") (owner := "w6") (uses := "symbolic-module-validation, core-fragment-all-object-fields, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.CoreFragment.Examples.recursiveLengthUniversalPreservation") (autoDeps := false)
+:::theorem "core-fragment-recursive-length-preservation" (parent := "execution") (owner := "w6") (uses := "symbolic-module-validation, core-fragment-all-object-fields, concrete-runtime-relation, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.CoreFragment.Examples.recursiveLengthUniversalPreservation") (autoDeps := false)
 For any finite encoded list of length $`n` in a related object-field heap,
 the compiled `listLength` export preserves the source return of $`n`.
 The input reference and word must be related, with the `Nat.add` provider
@@ -1967,7 +1967,7 @@ observation decoder. It is distinct from source/source `ObservationRel` and
 from the linear-memory witness in `RefinedReturnPost`.
 :::
 
-:::theorem "literal-export-example" (uses := "executable_evaluation, symbolic-related-post") (lean := "FirTalos.Correctness.abiLiteralMain_exec_correct") (autoDeps := false)
+:::theorem "literal-export-example" (uses := "executable_evaluation, symbolic-related-post") (tags := "program-instance, retain-control") (lean := "FirTalos.Correctness.abiLiteralMain_exec_correct") (autoDeps := false)
 For every source external implementation, the fixed literal program evaluates
 to tagged 42 and its adapted `main` export terminates with the corresponding
 `RelatedPost` at result kind `.tobject`. The source starts in the theorem's
@@ -1976,7 +1976,7 @@ store with no arguments. This is a theorem about that concrete example, not a
 universal input theorem or a claim about the concrete heap refinement.
 :::
 
-:::theorem "case-export-example" (uses := "executable_evaluation, case_selection_policy, symbolic-related-post") (lean := "FirTalos.Correctness.abiCaseMain_exec_correct") (autoDeps := false)
+:::theorem "case-export-example" (uses := "executable_evaluation, case_selection_policy, symbolic-related-post") (tags := "program-instance, retain-control") (lean := "FirTalos.Correctness.abiCaseMain_exec_correct") (autoDeps := false)
 The source constructs `Bool.true`, selects its true alternative and returns
 tagged 1; the false alternative would return tagged 0. For every source
 external implementation, this fixed program evaluates to `abiCaseTrueValue`, and its adapted `main` export terminates with the matching

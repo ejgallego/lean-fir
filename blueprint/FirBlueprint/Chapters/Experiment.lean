@@ -321,8 +321,8 @@ tag := "pr475-origin-evaluation"
 On 2026-10-05, a fresh isolated runtime tested PR475 head
 `25d9404bc2969da435786c89051d80f03b73ad11`, verified open and unmerged that day.
 This is historical candidate evidence. That evaluation's parent artifact used
-`b2c83f7f14d8d247783bd71421b1215ae2ac8916`; the current integration package
-retains accepted `19451b009e306e7436b82f4d9093c4d15f8cdfd8`.
+`b2c83f7f14d8d247783bd71421b1215ae2ac8916`; the integration package at the time
+used `19451b009e306e7436b82f4d9093c4d15f8cdfd8`.
 The consumer base was `daa74e6f29a91e0041d3ec6a8930f5266e652a69`; child commit
 `af94eb5276e407eec869ba2c532c9585078abb8e` changed only the Blueprint pin and
 manifest. Other package revisions and Lean 4.34.1 were unchanged.

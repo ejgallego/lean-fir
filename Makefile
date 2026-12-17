@@ -199,6 +199,7 @@ blueprint: talos-setup
 			python3 -B check-site.py _out/site/html-multi --base-path /lean-fir/
 
 blueprint-targets: talos-setup
+	@python3 -B scripts/test_proof_swarm.py
 	@python3 -B scripts/test_audit_blueprint_axioms.py
 	@bash scripts/quiet-run.sh blueprint-targets -- \
 		python3 scripts/audit_blueprint_axioms.py --build

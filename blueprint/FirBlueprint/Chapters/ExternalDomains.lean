@@ -486,7 +486,7 @@ every nesting bound on any caller remainder.
 :::
 
 
-:::theorem "tagged-named-run" (parent := "execution") (uses := "tagged-arithmetic, tagged-program, named-source-entry, lcnf-entry-condition, return-post") (lean := "FirBlueprint.Targets.TaggedCalls.included, FirBlueprint.Targets.TaggedCalls.named, FirBlueprint.Targets.TaggedCalls.namedInvocation") (autoDeps := false)
+:::theorem "tagged-named-run" (parent := "execution") (uses := "tagged-arithmetic, tagged-program, named-source-entry, lcnf-entry-condition, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.TaggedCalls.included, FirBlueprint.Targets.TaggedCalls.named, FirBlueprint.Targets.TaggedCalls.namedInvocation") (autoDeps := false)
 For each of the five tagged calls and all input payloads of width at
 most 32 bits, the fifth advance reaches an unframed yield. Fuel six
 suffices to observe it. The generated export preserves any caller
@@ -510,7 +510,7 @@ readback conclusions on the same initial store.
 :::
 
 
-:::theorem "tagged-executable" (parent := "execution") (uses := "tagged-readback, tagged-arithmetic") (lean := "FirBlueprint.Targets.TaggedCalls.execute?, FirBlueprint.Targets.TaggedCalls.prediction, FirBlueprint.Targets.TaggedCalls.executes, FirBlueprint.Targets.TaggedCalls.executable, FirBlueprint.Targets.TaggedCalls.examples") (autoDeps := false)
+:::theorem "tagged-executable" (parent := "execution") (uses := "tagged-readback, tagged-arithmetic") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.TaggedCalls.execute?, FirBlueprint.Targets.TaggedCalls.prediction, FirBlueprint.Targets.TaggedCalls.executes, FirBlueprint.Targets.TaggedCalls.executable, FirBlueprint.Targets.TaggedCalls.examples") (autoDeps := false)
 The runner looks up the export, prepares both inputs and executes it.
 At zero fuel it returns no result. At positive fuel it reports the
 mathematical answer twice and the initial cursor plus both input prices
@@ -817,7 +817,7 @@ natural decoder. The other four use the signed decoder.
 :::
 
 
-:::theorem "mixed-run" (parent := "execution") (uses := "mixed-invocation, supported-export-package, return-post") (lean := "FirBlueprint.Targets.MixedArithmetic.atOne, FirBlueprint.Targets.MixedArithmetic.enough, FirBlueprint.Targets.MixedArithmetic.decoded, FirBlueprint.Targets.MixedArithmetic.invocation, FirBlueprint.Targets.MixedArithmetic.generated") (autoDeps := false)
+:::theorem "mixed-run" (parent := "execution") (uses := "mixed-invocation, supported-export-package, return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.MixedArithmetic.atOne, FirBlueprint.Targets.MixedArithmetic.enough, FirBlueprint.Targets.MixedArithmetic.decoded, FirBlueprint.Targets.MixedArithmetic.invocation, FirBlueprint.Targets.MixedArithmetic.generated") (autoDeps := false)
 One compilation works for every input pair in range. The two
 source handlers agree at every fuel. The named source run
 finishes exactly from fuel 18. The raw Wasm run exhausts fuel at

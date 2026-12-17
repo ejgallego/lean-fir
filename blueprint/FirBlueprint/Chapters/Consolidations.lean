@@ -159,7 +159,7 @@ Translate the existing charged derivations for recursive lists and Arrays
 into the unified judgment. Apply preservation to the supplied inputs.
 :::
 
-:::theorem "unified-showcase" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnified_5, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnified_word") (autoDeps := false)
+:::theorem "unified-showcase" (parent := "execution") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.factorialUnified_5, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnifiedPreservation, FirBlueprint.Targets.UnifiedFragment.Examples.crossFeatureShowcaseUnified_word") (autoDeps := false)
 Factorial returns the represented mathematical result whenever its recursive
 allocation budget fits. The {bpref "unified-factorial-range"}[exact initial range] ends at
 70,201. For input five the export returns tagged 120, or `i32 241`.
@@ -174,7 +174,7 @@ Instantiate the compiler equations for the showcase. Its charged source runs
 give both the final runtime and the exact physical result for the chosen input.
 :::
 
-:::theorem "unified-box-roundtrip" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.uint64BoxRoundTripUnifiedPreservation") (autoDeps := false)
+:::theorem "unified-box-roundtrip" (parent := "execution") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.Examples.uint64BoxRoundTripUnifiedPreservation") (autoDeps := false)
 The standalone boxing export also preserves every UInt64 input under the unified
 argument and result relations.
 :::
@@ -273,7 +273,7 @@ Apply named replay and fuel completeness to the same derivation used in
 export preservation.
 :::
 
-:::theorem "unified-mixed-word" (parent := "execution") (uses := "source-fuel-runner, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedArrayScalarJoinRC_allInputs, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedArrayScalarJoinRC_unifiedEndToEnd") (autoDeps := false)
+:::theorem "unified-mixed-word" (parent := "execution") (uses := "source-fuel-runner, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedArrayScalarJoinRC_allInputs, FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedArrayScalarJoinRC_unifiedEndToEnd") (autoDeps := false)
 For every `UInt64` input the mixed Array program returns that word in
 both the named interpreter and a single compiled export. This includes
 `0xfedcba9876543210`. The two results refer to the same source runtime.
@@ -613,7 +613,7 @@ Reduce the 30-step run with the word left symbolic. Compare the terminal
 state with charged replay, then use exact metering at every completing bound.
 :::
 
-:::theorem "unified-mixed-export" (parent := "execution") (uses := "unified-mixed-trace, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedExport") (autoDeps := false)
+:::theorem "unified-mixed-export" (parent := "execution") (uses := "unified-mixed-trace, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayExtension.mixedExport") (autoDeps := false)
 One compiled export realizes the specified final runtime and returns
 the original word for all $`2^{64}` inputs.
 :::
@@ -621,7 +621,7 @@ the original word for all $`2^{64}` inputs.
 Use the exact derivation with the empty initial store and a 144-byte reserve.
 :::
 
-:::theorem "unified-capacity-export" (parent := "execution") (uses := "unified-program, unified-execution-budget, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.admitted, FirBlueprint.Targets.UnifiedFragment.Capacity.onePush, FirBlueprint.Targets.UnifiedFragment.Capacity.budget_iff, FirBlueprint.Targets.UnifiedFragment.Capacity.onePushAllCapacities") (autoDeps := false)
+:::theorem "unified-capacity-export" (parent := "execution") (uses := "unified-program, unified-execution-budget, concrete-runtime-relation, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.admitted, FirBlueprint.Targets.UnifiedFragment.Capacity.onePush, FirBlueprint.Targets.UnifiedFragment.Capacity.budget_iff, FirBlueprint.Targets.UnifiedFragment.Capacity.onePushAllCapacities") (autoDeps := false)
 One compiled entry creates an Array of the supplied capacity, pushes
 that input and returns size one. The proof covers every capacity from
 1 through 536,870,780. In the initial heap the address constraint is
@@ -703,7 +703,7 @@ more free slot at each step. Related provider inputs and a current heap
 budget suffice for the physical update.
 :::
 
-:::theorem "array-push-two-export" (parent := "execution") (uses := "array-push-many") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayMany.admittedTwo, FirBlueprint.Targets.UnifiedFragment.ArrayMany.capacityBoundSharp, FirBlueprint.Targets.UnifiedFragment.ArrayMany.twoPushAllCapacities") (autoDeps := false)
+:::theorem "array-push-two-export" (parent := "execution") (uses := "array-push-many") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.ArrayMany.admittedTwo, FirBlueprint.Targets.UnifiedFragment.ArrayMany.capacityBoundSharp, FirBlueprint.Targets.UnifiedFragment.ArrayMany.twoPushAllCapacities") (autoDeps := false)
 The two-push program compiles and returns size two for every capacity
 from 2 through 536,870,780. One more slot exceeds the fresh address budget.
 :::
@@ -1131,7 +1131,7 @@ Start with count one, add $`2^{32}-2` and then add one. The second
 increment asks for the first count outside the header field.
 :::
 
-:::theorem "increment-overflow-run" (parent := "execution") (uses := "increment-overflow-case, unified-checked-acceptance") (lean := "FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.total, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.firstCount, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.attemptedCount, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.sourceReturns, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.sourceFinalReferenceCount, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.concreteHostFirstOverflow, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.installedHostFirstOverflow, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.compiledExportFirstOverflow") (autoDeps := false)
+:::theorem "increment-overflow-run" (parent := "execution") (uses := "increment-overflow-case, unified-checked-acceptance") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.total, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.firstCount, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.attemptedCount, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.sourceReturns, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.sourceFinalReferenceCount, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.concreteHostFirstOverflow, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.installedHostFirstOverflow, FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow.compiledExportFirstOverflow") (autoDeps := false)
 FIR returns with count $`2^{32}` for every payload. On payload 4294967299,
 the compiled export traps on the second increment. The host records a
 reference-count header overflow at $`2^{32}`. The last header still
@@ -1211,7 +1211,7 @@ resolver rows at the same position, execute the prefix and apply
 the failing call calculation to the resulting live header.
 :::
 
-:::theorem "zero-push-rejection" (parent := "execution") (uses := "unified-capacity-export, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.zeroPushProviderRejects") (autoDeps := false)
+:::theorem "zero-push-rejection" (parent := "execution") (uses := "unified-capacity-export, concrete-runtime-relation") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.zeroPushProviderRejects") (autoDeps := false)
 At capacity zero the source grows the Array and returns one. The
 installed provider constructs a related empty Array, then rejects
 the push at index zero with a field bounds error.
@@ -1225,7 +1225,7 @@ Its capacity is still zero, so the first push has no writable slot.
 A zero-capacity push requests field zero in an object with no slots.
 :::
 
-:::theorem "zero-push-run" (parent := "execution") (uses := "zero-push-fault, unified-checked-acceptance") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.zeroCapacityCompiledExportTraps") (autoDeps := false)
+:::theorem "zero-push-run" (parent := "execution") (uses := "zero-push-fault, unified-checked-acceptance") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.zeroCapacityCompiledExportTraps") (autoDeps := false)
 The generated export traps at the push from the module's actual initial
 store. The failure records the field bounds error. Only the empty Array
 allocation advances the cursor.
@@ -1240,7 +1240,7 @@ The first excessive capacity is 536,870,781. The allocation failure records
 the requested end address in both the structured error and the message.
 :::
 
-:::theorem "array-capacity-trap" (parent := "execution") (uses := "array-capacity-fault") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.firstTooLargeCapacity_fitsImmediate, FirBlueprint.Targets.UnifiedFragment.Capacity.firstTooLargeCapacityFacts, FirBlueprint.Targets.UnifiedFragment.Capacity.everyAddressSpaceExhaustingImmediateCompiledExportTraps, FirBlueprint.Targets.UnifiedFragment.Capacity.firstTooLargeCapacityCompiledExportTraps") (autoDeps := false)
+:::theorem "array-capacity-trap" (parent := "execution") (uses := "array-capacity-fault") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.Capacity.firstTooLargeCapacity_fitsImmediate, FirBlueprint.Targets.UnifiedFragment.Capacity.firstTooLargeCapacityFacts, FirBlueprint.Targets.UnifiedFragment.Capacity.everyAddressSpaceExhaustingImmediateCompiledExportTraps, FirBlueprint.Targets.UnifiedFragment.Capacity.firstTooLargeCapacityCompiledExportTraps") (autoDeps := false)
 For every immediate capacity from 536,870,781 through 2,147,483,647 the
 compiled one-push export traps at the empty allocation. The cursor and
 trace remain initial. At the first such capacity the requested end is
@@ -1996,7 +1996,7 @@ Use a single unsigned 64-bit parameter and result, with a temporary
 heap box between them.
 :::
 
-:::theorem "known-box-parameter-run" (parent := "execution") (uses := "known-box-parameter-instance, unified-program, unified-execution-budget") (lean := "FirBlueprint.Targets.UnifiedFragment.KnownBoxParamCompiled.admitted, FirBlueprint.Targets.UnifiedFragment.KnownBoxParamCompiled.sourceBudget, FirBlueprint.Targets.UnifiedFragment.KnownBoxParamCompiled.compiledRunner") (autoDeps := false)
+:::theorem "known-box-parameter-run" (parent := "execution") (uses := "known-box-parameter-instance, unified-program, unified-execution-budget") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.KnownBoxParamCompiled.admitted, FirBlueprint.Targets.UnifiedFragment.KnownBoxParamCompiled.sourceBudget, FirBlueprint.Targets.UnifiedFragment.KnownBoxParamCompiled.compiledRunner") (autoDeps := false)
 For every 64-bit word the source charges one box allocation and the
 compiled export returns the original i64 word from a fresh store.
 The final store represents the source runtime and reports no failure.
@@ -2139,7 +2139,7 @@ Increment a first box by 4,294,967,294, unbox it, box the result and
 increment the second box by two. Return the final unboxed scalar.
 :::
 
-:::theorem "scalar-rebox-run" (parent := "execution") (uses := "scalar-rebox-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.two, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.admitted, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.compiled") (autoDeps := false)
+:::theorem "scalar-rebox-run" (parent := "execution") (uses := "scalar-rebox-example") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.two, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.admitted, FirBlueprint.Targets.UnifiedFragment.ScalarFlow.Rebox.compiled") (autoDeps := false)
 The unified checker admits the program for `UInt8`, `UInt32` and `UInt64`.
 Both machines return the original bits on every input of those types.
 There is no remaining source return or space hypothesis.
@@ -2393,7 +2393,7 @@ The affine, recursive length and list sum captures satisfy both
 unified admission and the static scan.
 :::
 
-:::theorem "captured-raw-returns" (parent := "execution") (uses := "unified-raw-export") (lean := "FirBlueprint.Targets.UnifiedFragment.Static.capturedReturns") (autoDeps := false)
+:::theorem "captured-raw-returns" (parent := "execution") (uses := "unified-raw-export") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.Static.capturedReturns") (autoDeps := false)
 For each of those three captures every saturated raw return
 determines the cost and gives the export guarantee. This result
 does not require a natural-number or list-encoding premise.
@@ -2448,7 +2448,7 @@ Translate the RC derivation to the unified language. Use the counted
 path to fix the fuel threshold and charged replay to identify the total.
 :::
 
-:::theorem "captured-metered-exports" (parent := "execution") (uses := "captured-natural-costs, unified-program-meter, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Captures.NaturalExport, FirBlueprint.Targets.UnifiedFragment.Captures.affineExport, FirBlueprint.Targets.UnifiedFragment.Captures.lengthExport, FirBlueprint.Targets.UnifiedFragment.Captures.sumExport") (autoDeps := false)
+:::theorem "captured-metered-exports" (parent := "execution") (uses := "captured-natural-costs, unified-program-meter, concrete-runtime-relation, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.Captures.NaturalExport, FirBlueprint.Targets.UnifiedFragment.Captures.affineExport, FirBlueprint.Targets.UnifiedFragment.Captures.lengthExport, FirBlueprint.Targets.UnifiedFragment.Captures.sumExport") (autoDeps := false)
 For each capture one compilation works for every represented input with
 a suitable starting store. The interpreter and adapted export agree on a
 natural result and the observed heap, world and trace. The length export
@@ -2524,7 +2524,7 @@ The return relation fixes a single i32 lane. Decode its word using
 the heap relation in the final store.
 :::
 
-:::theorem "captured-length-return" (parent := "execution") (uses := "captured-length-spine, captured-result-reader, concrete-runtime-relation, concrete-export-termination, return-post, unified-measured-return") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.lengthFromReturn") (autoDeps := false)
+:::theorem "captured-length-return" (parent := "execution") (uses := "captured-length-spine, captured-result-reader, concrete-runtime-relation, concrete-export-termination, return-post, unified-measured-return") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.lengthFromReturn") (autoDeps := false)
 On any represented input where recursive length returns, one fixed
 export realizes the observation without any extra allocation space.
 The result reader on the actual Wasm values gives the same count
@@ -2584,7 +2584,7 @@ Use the resulting naturals to instantiate the exact measured run,
 then apply the static check to transfer the threshold to the interpreter.
 :::
 
-:::theorem "captured-affine-return" (parent := "execution") (uses := "captured-affine-reader, captured-natural-costs, captured-decoded-run") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.affineFromReturn") (autoDeps := false)
+:::theorem "captured-affine-return" (parent := "execution") (uses := "captured-affine-reader, captured-natural-costs, captured-decoded-run") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.affineFromReturn") (autoDeps := false)
 On represented inputs, a successful affine run determines $`a` and
 $`b`. Its compiled export decodes to $`(a+b)+(a+1)` with the charge
 for all three additions and the literal.
@@ -2670,7 +2670,7 @@ source runtime. The generated body calls imports only, so the first
 positive fuel already gives the eventual result.
 :::
 
-:::theorem "affine-fresh-execution" (parent := "execution") (uses := "affine-runner, unified-invocation-safety, captured-natural-costs") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.executable, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.threshold, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.stable, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.unique") (autoDeps := false)
+:::theorem "affine-fresh-execution" (parent := "execution") (uses := "affine-runner, unified-invocation-safety, captured-natural-costs") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.Affine.executable, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.threshold, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.stable, FirBlueprint.Targets.CapturedRealAlgorithms.Affine.unique") (autoDeps := false)
 One compilation covers all pairs of unsigned 32-bit inputs. The raw
 interpreter returns exactly from fuel 15 onward. The body reserve is
 then sufficient exactly when it covers the measured charge. The
@@ -2752,7 +2752,7 @@ the original heap. The counted execution gives sufficiency and the
 exact threshold.
 :::
 
-:::theorem "captured-sum-return" (parent := "execution") (uses := "captured-sum-spine, captured-natural-costs, captured-decoded-run") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.sumFromReturn") (autoDeps := false)
+:::theorem "captured-sum-return" (parent := "execution") (uses := "captured-sum-spine, captured-natural-costs, captured-decoded-run") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.sumFromReturn") (autoDeps := false)
 A returning sum on any represented input determines the list of
 naturals read from the initial heap. The compiled export returns
 their sum given space for the measured charge. The charge is zero
@@ -2837,7 +2837,7 @@ or failed encoding from a Wasm result. The evaluator then decodes
 the returned natural using the final store.
 :::
 
-:::theorem "captured-list-execution" (parent := "execution") (uses := "captured-list-runner, captured-list-space") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.agreement, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.Agreement.result, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.length, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.length_eq, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.listSum_eq, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.noRoom, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.length_eq_some, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.length_words, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum_words") (autoDeps := false)
+:::theorem "captured-list-execution" (parent := "execution") (uses := "captured-list-runner, captured-list-space") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.agreement, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.Agreement.result, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.length, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.length_eq, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.listSum_eq, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.noRoom, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.length_eq_some, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.length_words, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.sum_words") (autoDeps := false)
 For any list of naturals, when the input and operation fit, both exports agree with the
 original Lean functions. At length $`n` the first source return takes
 $`11n+5` transitions and the first Wasm success takes $`3n+2` levels.
@@ -2879,7 +2879,7 @@ Adding the head would exceed the address space. The failed store
 records that exact request and the events for the completed tail.
 :::
 
-:::theorem "captured-sum-outcome" (parent := "execution") (uses := "captured-sum-failure, captured-list-depth") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.nil, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.suffixTrap, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.addTrap, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.success, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.outcome, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.FailedAt.cons, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.FailedAt.short") (autoDeps := false)
+:::theorem "captured-sum-outcome" (parent := "execution") (uses := "captured-sum-failure, captured-list-depth") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.nil, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.suffixTrap, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.addTrap, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.success, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.outcome, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.FailedAt.cons, FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry.SumMachine.FailedAt.short") (autoDeps := false)
 At depth $`3n+2` the generated sum either returns the mathematical
 sum with the exact final cursor or propagates the first failed
 allocation. In particular a trap implies that the charge did not fit.
@@ -3234,7 +3234,7 @@ Bounding the final sum bounds each intermediate addition. The evaluator succeeds
 at every call site, so the closed export leaves the store unchanged.
 :::
 
-:::theorem "resident-nat-add" (parent := "execution") (lean := "FirBlueprint.Targets.natAddResidentLinkedPreservation_unconditional, FirBlueprint.Targets.natAddResidentLinked_20_22_unconditional") (autoDeps := false)
+:::theorem "resident-nat-add" (parent := "execution") (tags := "program-instance, retire-after-linking") (lean := "FirBlueprint.Targets.natAddResidentLinkedPreservation_unconditional, FirBlueprint.Targets.natAddResidentLinked_20_22_unconditional") (autoDeps := false)
 For captured Nat.add the proof constructs the lowered and resident-linked
 modules, both validations, adaptation and export lookup. When the sum fits the
 immediate payload, the empty-host execution returns its tagged word. In
@@ -3277,7 +3277,7 @@ the body weakest precondition, so a body proof ending at the return yields
 termination for the defined entry with the encoder's dead suffix in place.
 :::
 
-:::theorem "nat-add-wasm-bytes" (parent := "execution") (uses := "wasm-binary-decoder") (lean := "FirBlueprint.Targets.BinaryRoundTrip.natAddWasmBytesPreservation_unconditional, FirBlueprint.Targets.BinaryRoundTrip.natAddWasmBytes_20_22_unconditional") (autoDeps := false)
+:::theorem "nat-add-wasm-bytes" (parent := "execution") (uses := "wasm-binary-decoder") (tags := "program-instance, retire-after-linking") (lean := "FirBlueprint.Targets.BinaryRoundTrip.natAddWasmBytesPreservation_unconditional, FirBlueprint.Targets.BinaryRoundTrip.natAddWasmBytes_20_22_unconditional") (autoDeps := false)
 Starting with the actual Nat.add capture, the theorem constructs successful
 `lowerSupported`, `ResidentLinker.linkModule` and `Fir.Wasm.Emit.encodeValidated`
 results. The bytes start with `00 61 73 6d 01 00 00 00`. The decoder finds the
@@ -3403,7 +3403,7 @@ equations at each visited location. Apply the induction hypothesis to
 the tail inside the same heap.
 :::
 
-:::theorem "resident-list-algorithms-wasm-bytes" (parent := "execution") (uses := "heap-allocating-resident-linking, captured-list-algorithms, resident-list-view") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLengthWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ProductionBinary.checkedDecOnce, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLength_7_5_wasmBytes, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSum_7_5_30_wasmBytes") (leanDocstring := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional") (autoDeps := false)
+:::theorem "resident-list-algorithms-wasm-bytes" (parent := "execution") (uses := "heap-allocating-resident-linking, captured-list-algorithms, resident-list-view") (tags := "program-instance, retire-after-linking") (lean := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLengthWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.ProductionBinary.checkedDecOnce, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedRecursiveLength_7_5_wasmBytes, FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSum_7_5_30_wasmBytes") (leanDocstring := "FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes.capturedListSumWasmBytes_unconditional") (autoDeps := false)
 Both captured functions compile to closed binaries that run under the
 empty host. For represented inputs with immediate results, the decoded
 exports leave the store unchanged. In the examples, length returns two
@@ -3465,7 +3465,7 @@ calling memories.
 These Cycle 6 slices extend the unified compiler proof and the closed
 resident binaries.
 
-:::theorem "resident-list-sum-bignum-release-wasm-bytes" (parent := "execution") (uses := "resident-list-algorithms-wasm-bytes, resident-bignum-nat-add-wasm-bytes") (lean := "FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumBignumReleaseWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumOverflowWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumTwoLimbReleaseWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumThreeLimbCarryWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.releaseWrapperLeafWasmBytes") (autoDeps := false)
+:::theorem "resident-list-sum-bignum-release-wasm-bytes" (parent := "execution") (uses := "resident-list-algorithms-wasm-bytes, resident-bignum-nat-add-wasm-bytes") (tags := "program-instance, retire-after-linking") (lean := "FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumBignumReleaseWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumOverflowWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumTwoLimbReleaseWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.capturedListSumThreeLimbCarryWasmBytes, FirBlueprint.Targets.ResidentListSumBignumWasmBytes.releaseWrapperLeafWasmBytes") (autoDeps := false)
 The captured recursive `List.sum` compiles to a closed production `.wasm`
 binary that runs under `Wasm.HostEnv.empty`. Summing `[1, 1, 2147483647]`
 promotes the inner sum to a heap natural and returns `2147483649`.
@@ -4670,7 +4670,7 @@ state relation. The exact return postcondition lifts through the
 function suffix and the named export lookup.
 :::
 
-:::theorem "unified-reuse-closure-mixed-witness" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reuseThenApply_source, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reuseThenApply_wasm") (autoDeps := false)
+:::theorem "unified-reuse-closure-mixed-witness" (parent := "execution") (uses := "return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reuseThenApply_source, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reuseThenApply_wasm") (autoDeps := false)
 A unique `Option.some` allocation is reset and reused before becoming the
 first capture of a partial application. An underapplication adds a capture.
 Saturation reads the replacement field and releases the two closures and
@@ -4695,7 +4695,7 @@ the export reaches `unreachable` because dispatch has no matcher for the
 callee with one fixed argument.
 :::
 
-:::theorem "resident-array-wasm-bytes" (parent := "execution") (uses := "wasm-binary-decoder, named-source-entry, executable_evaluation") (lean := "FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayProductionBinary, FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayWasmBytesPreservation") (autoDeps := false)
+:::theorem "resident-array-wasm-bytes" (parent := "execution") (uses := "wasm-binary-decoder, named-source-entry, executable_evaluation") (tags := "program-instance, retire-after-linking") (lean := "FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayProductionBinary, FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayWasmBytesPreservation") (autoDeps := false)
 Production lowering and resident linking compile two Array exports to one
 zero-import Wasm binary. Both exports call `Array.emptyWithCapacity` with a
 runtime capacity and push two runtime values. One returns `Array.size` and the
@@ -4775,7 +4775,7 @@ at that definition, including on the probe's calls to the selected ByteArray
 imports. Completing the target requires kernel-visible rewrite equations for
 the production pass.
 
-:::theorem "resident-bytearray-wasm-bytes-fixture" (parent := "execution") (lean := "FirBlueprint.Targets.ResidentByteArrayWasmBytes.residentByteArrayLowering, FirBlueprint.Targets.ResidentByteArrayWasmBytes.residentByteArrayReadSelection, FirBlueprint.Targets.ResidentByteArrayWasmBytes.residentByteArrayFixtureBinary, FirBlueprint.Targets.ResidentByteArrayWasmBytes.residentByteArrayWasmBytesPreservation") (autoDeps := false)
+:::theorem "resident-bytearray-wasm-bytes-fixture" (parent := "execution") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.ResidentByteArrayWasmBytes.residentByteArrayLowering, FirBlueprint.Targets.ResidentByteArrayWasmBytes.residentByteArrayReadSelection, FirBlueprint.Targets.ResidentByteArrayWasmBytes.residentByteArrayFixtureBinary, FirBlueprint.Targets.ResidentByteArrayWasmBytes.residentByteArrayWasmBytesPreservation") (autoDeps := false)
 Production lowering accepts two impure LCNF exports with runtime capacity and
 byte arguments. Evaluation of the resident linker supplies a concrete image.
 Lean checks that the image validates, encodes to version-1 Wasm bytes, and
@@ -4804,7 +4804,7 @@ Take the capacity whose header and slots occupy the whole wasm32 address
 space. The source returns two and the decoded export traps.
 :::
 
-:::theorem "resident-array-wasm-bytes-capacity-boundary" (parent := "execution") (uses := "resident-array-wasm-bytes") (lean := "FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayCapacityBoundary") (autoDeps := false)
+:::theorem "resident-array-wasm-bytes-capacity-boundary" (parent := "execution") (uses := "resident-array-wasm-bytes") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayCapacityBoundary") (autoDeps := false)
 At capacity `536870908`, the source size export pushes `7` and `9` and returns
 `2`. This capacity fits an immediate Nat. The 32-byte header and the 8-byte
 slots require exactly $`2^{32}` bytes, which overflows the resident helper's
@@ -4812,7 +4812,7 @@ slots require exactly $`2^{32}` bytes, which overflows the resident helper's
 and cannot terminate successfully under `Wasm.HostEnv.empty`.
 :::
 
-:::theorem "resident-array-bounded-universal-wasm-bytes" (parent := "execution") (uses := "resident-array-wasm-bytes") (lean := "FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayBoundedUniversalWasmBytes") (autoDeps := false)
+:::theorem "resident-array-bounded-universal-wasm-bytes" (parent := "execution") (uses := "resident-array-wasm-bytes") (tags := "program-instance, retire-after-linking") (lean := "FirBlueprint.Targets.ResidentArrayWasmBytes.residentArrayBoundedUniversalWasmBytes") (autoDeps := false)
 Both exports of the decoded zero-import production Array binary preserve the
 source interpreter's result for arbitrary immediate payloads, fallback values,
 and indices. The capacity budget requires the final allocator frontier to fit
@@ -4842,7 +4842,7 @@ The Float installer's `rewriteRuntimeInstruction` and
 to Lean's kernel.
 :::
 
-:::theorem "resident-float-wasm-bytes-fixture" (parent := "execution") (uses := "wasm-binary-decoder, symbolic-module-validation") (lean := "FirBlueprint.Targets.ResidentFloatWasmBytes.residentFloatBinaryStages, FirBlueprint.Targets.ResidentFloatWasmBytes.residentFloatWasmBytesPreservation") (autoDeps := false)
+:::theorem "resident-float-wasm-bytes-fixture" (parent := "execution") (uses := "wasm-binary-decoder, symbolic-module-validation") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.ResidentFloatWasmBytes.residentFloatBinaryStages, FirBlueprint.Targets.ResidentFloatWasmBytes.residentFloatWasmBytesPreservation") (autoDeps := false)
 A four-export impure LCNF program lowers successfully. The quoted linker image
 validates, adapts, encodes to Wasm bytes, and decodes with no imports. The source
 interpreter, with `Float.add` and `Float.mul` interpreted by Lean's logical

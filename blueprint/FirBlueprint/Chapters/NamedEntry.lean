@@ -300,7 +300,7 @@ derivation, then apply the shared body-trace transport through the handler
 inclusion and entry transition.
 :::
 
-:::theorem "named-option-pair" (parent := "execution") (uses := "core-fragment-option-pair-preservation, named-source-entry, finite_machine_steps, return-post") (lean := "FirBlueprint.Targets.CoreFragment.CoreExecutionBudget.entryTerminal, FirBlueprint.Targets.CoreFragment.Examples.optionPairNamed") (autoDeps := false)
+:::theorem "named-option-pair" (parent := "execution") (uses := "core-fragment-option-pair-preservation, named-source-entry, finite_machine_steps, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.CoreFragment.CoreExecutionBudget.entryTerminal, FirBlueprint.Targets.CoreFragment.Examples.optionPairNamed") (autoDeps := false)
 For both option inputs the case split and helper call yield the pair
 in the actual terminal runtime. The number of body advances determines
 the least named fuel, and the export preserves every caller suffix.
@@ -328,7 +328,7 @@ For all four receiver annotations the named execution takes seven advances and t
 Follow the capture, dispatch, entry and return steps. Compare each terminal path with this explicit path using executable determinism.
 :::
 
-:::theorem "named-entry-example" (parent := "execution") (uses := "closure-origin-receiverstates, lcnf-entry-condition, concrete-export-termination, admission-interface, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.receiver_bridge") (autoDeps := false)
+:::theorem "named-entry-example" (parent := "execution") (uses := "closure-origin-receiverstates, lcnf-entry-condition, concrete-export-termination, admission-interface, return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.receiver_bridge") (autoDeps := false)
 All four receiver annotations admit a real instance of the transport theorem for every pair of encodable tags with rejecting externals. The generated entry satisfies the forty-byte reserve. Uniform current-step admission fails for this program, yet the export returns at the actual terminal runtime for every caller suffix.
 :::
 
@@ -756,7 +756,7 @@ No represented tag word can coincide with a mapped source heap location under a 
 Immediate words have the wrong classification. The witness separates promoted addresses from mapped locations.
 :::
 
-:::theorem "named-entry-warmrun" (parent := "execution") (uses := "closure-origin-receiverstates, closure-origin-hostslots, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.warm_run") (autoDeps := false)
+:::theorem "named-entry-warmrun" (parent := "execution") (uses := "closure-origin-receiverstates, closure-origin-hostslots, return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.warm_run") (autoDeps := false)
 Given any represented input words, the compiled receiver succeeds exactly from four units of fuel and returns the second word unchanged. Both input tags remain readable and distinct from the freed closure. The inputs may alias each other.
 :::
 
@@ -1120,7 +1120,7 @@ the local environment equivalence. In the reverse direction, identify
 the target function by adaptation and build its frame.
 :::
 
-:::theorem "named-entry-pairrun" (parent := "execution") (uses := "closure-origin-trial, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_run") (autoDeps := false)
+:::theorem "named-entry-pairrun" (parent := "execution") (uses := "closure-origin-trial, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.scheduled_run") (autoDeps := false)
 With an admissible import count, a checked pair runs from any aligned
 execution state over the empty source heap with matching closure tables,
 two represented arguments and forty bytes. Both machines return the selected
@@ -1311,7 +1311,7 @@ Compute the symbolic module and its adaptation. Inspect the export and
 the single resolved import, then check the host specification.
 :::
 
-:::theorem "named-effectful-preservation" (parent := "execution") (uses := "named-effectful-program, concrete-export-termination, named-source-entry, return-post") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.effectful_return_preservation") (autoDeps := false)
+:::theorem "named-effectful-preservation" (parent := "execution") (uses := "named-effectful-program, concrete-export-termination, named-source-entry, return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.effectful_return_preservation") (autoDeps := false)
 Assume the physical module for the two-call program, a host environment
 satisfying its specification and the `tick` contract at import zero.
 Take a pair of handlers satisfying `EffectfulHandlerRefines`, related
@@ -1359,7 +1359,7 @@ sums and successors. The heaps and next location stay unchanged, so the
 original witness still relates the heaps.
 :::
 
-:::theorem "named-effectful-counter" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.counter_handler_refines, FirBlueprint.Targets.EffectfulNamedReturn.counter_not_pure, FirBlueprint.Targets.EffectfulNamedReturn.counter_effectful_invocation") (autoDeps := false)
+:::theorem "named-effectful-counter" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, concrete-export-termination, return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.counter_handler_refines, FirBlueprint.Targets.EffectfulNamedReturn.counter_not_pure, FirBlueprint.Targets.EffectfulNamedReturn.counter_effectful_invocation") (autoDeps := false)
 The two counter implementations satisfy `EffectfulHandlerRefines`.
 For any related initial runtimes with the concrete counter installed
 and any 64-bit input, the least source fuel is nine. The export advances
@@ -1373,7 +1373,7 @@ module and host facts to the preservation theorem and exhibit the
 nine-fuel source run.
 :::
 
-:::theorem "named-effectful-controls" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, return-post") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.nondeterministic_spec_insufficient, FirBlueprint.Targets.EffectfulNamedReturn.swapped_trace_rejected") (autoDeps := false)
+:::theorem "named-effectful-controls" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.nondeterministic_spec_insufficient, FirBlueprint.Targets.EffectfulNamedReturn.swapped_trace_rejected") (autoDeps := false)
 `counterSourceImpl` and `shiftedSourceImpl` both satisfy `tickNondetSpec`.
 On input zero in the initial world, the source counter returns one after
 two calls. Installing `shiftedConcreteImpl`, which refines the shifted
@@ -1390,7 +1390,7 @@ counter postcondition and the derived shifted postcondition, and contradict
 `ConcreteTraceRel` to derive `1 = 0`.
 :::
 
-:::theorem "named-effectful-pure-laws" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.pure_laws_do_not_select_tick") (autoDeps := false)
+:::theorem "named-effectful-pure-laws" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.EffectfulNamedReturn.pure_laws_do_not_select_tick") (autoDeps := false)
 For the source counter, every target handler satisfies the conditional
 integer, natural and scalar result laws in the compiler frame. The shifted
 handler nevertheless fails `EffectfulHandlerRefines` for this counter.
@@ -1475,7 +1475,7 @@ path. The final control steps leave the store unchanged.
 
 ### A positive price and a zero price
 
-:::theorem "paid-external-promotion" (parent := "execution") (uses := "tagged-arithmetic, lcnf-entry-condition, paid-external-response, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_paidExternal_step, FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_paidExternal_export, FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_underpriced_fails_handler") (autoDeps := false)
+:::theorem "paid-external-promotion" (parent := "execution") (uses := "tagged-arithmetic, lcnf-entry-condition, paid-external-response, concrete-export-termination, return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_paidExternal_step, FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_paidExternal_export, FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_underpriced_fails_handler") (autoDeps := false)
 For `2147483647 + 1`, both inputs are immediate and the result needs
 40 bytes. The same fresh state satisfies the entry condition at 39
 and 40 bytes. Only the latter covers the charge. The binding spends
@@ -1530,7 +1530,7 @@ The first source binding would require a matching concrete slot.
 An empty layout leaves no such slot.
 :::
 
-:::theorem "paid-external-counter" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, entry-frame-bundle, address-space, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal_of_layout, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_initial_via_paidExternal") (autoDeps := false)
+:::theorem "paid-external-counter" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, entry-frame-bundle, address-space, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal_of_layout, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_initial_via_paidExternal") (autoDeps := false)
 For related runtimes with the concrete counter installed, assume a clear
 failure channel, agreement of closure tables, ABI alignment of allocated
 closures, an address budget and an empty concrete global layout.
@@ -1584,7 +1584,7 @@ there are no live objects. Even a zero reserve would require the cursor
 to be at most the modulus.
 :::
 
-:::theorem "paid-external-counter-domain-separations" (parent := "execution") (uses := "named-effectful-handlers, rooted-spine, address-space, entry-frame-bundle, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.overLimitCursor_direct_but_no_paid_or_focus, FirBlueprint.Targets.RootedPaidExternalExamples.dirtyFailure_direct_but_no_focus, FirBlueprint.Targets.RootedPaidExternalExamples.unusedGlobal_direct_but_no_focus") (autoDeps := false)
+:::theorem "paid-external-counter-domain-separations" (parent := "execution") (uses := "named-effectful-handlers, rooted-spine, address-space, entry-frame-bundle, concrete-export-termination, return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.overLimitCursor_direct_but_no_paid_or_focus, FirBlueprint.Targets.RootedPaidExternalExamples.dirtyFailure_direct_but_no_focus, FirBlueprint.Targets.RootedPaidExternalExamples.unusedGlobal_direct_but_no_focus") (autoDeps := false)
 For each 64-bit input there are three examples of stores representing
 the empty source state. The first has a cursor beyond the address limit,
 the second a pending failure, and the third one uninitialized global.

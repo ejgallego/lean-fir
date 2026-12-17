@@ -1,8 +1,8 @@
 # FIR tooling: build, test and performance workflow
 
-This page connects maintained commands, Lean 4.34.1 build inputs and the
-remaining consolidation work. Exact package inventories stay in BUILD.json,
-and case inventories stay in their existing registries.
+Use the [root toolchain](../../lean-toolchain) and checked-in manifests.
+Exact package inventories stay in BUILD.json and case inventories in
+their existing registries.
 
 ## Build
 
@@ -126,17 +126,11 @@ speedup. See [BENCHMARKING.md](BENCHMARKING.md) for the existing contract.
 
 ## Retirement and next steps
 
-The old 4.33 setup/attestation scripts are already removed. The former RC2
-branch instructions have been replaced by current 4.34.1 commands in
-[the toolchain guide](../toolchain-4.34-lane.md).
-
-The obsolete `.github/workflows/lean-434-compat.yml`, which required RC2,
-has been removed under root's narrow lease. The three standalone 4.33
-metadata files under `integration/talos` have also been removed after W6
-confirmed the boundary and root released the hold. Tracked setup, trust and
-CI code use `tooling/talos-434` metadata for the active proof route. Proof
-sources, trust tests (including their synthetic old-project fixture), the
-current workflows and the active overlay are preserved.
+The [4.34 migration](../toolchain-4.34-lane.md) is historical. Use
+`make talos-setup` for the current overlay. Its
+[setup script](../../tooling/talos-435/setup.sh) still consumes legacy
+metadata and uses the `.deps/talos-434` scratch path. These directory
+names do not select the Lean version.
 
 The next consolidation work is:
 

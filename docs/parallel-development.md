@@ -5,82 +5,44 @@ resident-runtime generation concurrently from one shared final-impure semantic
 boundary. The root `AGENTS.md` contains the normative rules; this document
 explains the workflow for maintainers.
 
-## Worktree layout
+## Starting a proof swarm
 
-The repository root remains the `main` integration worktree:
+Check `git status --short --branch`, `git worktree list` and the
+[live roster](../coordination/STATUS.md). Root integrates on `main`.
+Give each writer an isolated worktree, exact base, branch and disjoint
+file lease. Keep mutable build state local and follow the cache, scratch
+and handoff rules in [AGENTS.md](../AGENTS.md).
 
-```text
-fir/                              main
-fir/.worktrees/proof-simpcase/    proof/simpcase
-fir/.worktrees/wasm-talos/        wasm/talos-runtime
-fir/.worktrees/wasm-generation/   wasm/generation
-fir/.worktrees/native-validation/ validation/interpreter-corpus
-```
-
-Each worktree has independent source, index, `.lake`, `.beam`, and `.deps`
-state. They share Git objects and branch references only.
-
-The initial provisioning commands are:
-
-```sh
-git worktree add .worktrees/proof-simpcase -b proof/simpcase main
-git worktree add .worktrees/wasm-talos -b wasm/talos-runtime main
-git worktree add .worktrees/wasm-generation -b wasm/generation main
-git worktree add .worktrees/native-validation \
-  -b validation/interpreter-corpus main
-```
-
-The W6 worktree owns concrete-runtime definitions and proofs. The W7 worktree
-owns resident helper generation, artifact linking, clients, and packaging.
-They must not share an index or mutable build state even when their current
-file sets do not overlap.
-
-At startup, an agent runs `git status --short --branch` and checks its lane
-against `AGENTS.md`. This deliberately remains a small human-auditable
-protocol. Add harness automation only for a repeated, mechanically detectable
-failure that the branch/worktree split does not already prevent.
-
-Agents send actionable assignments, blockers, decisions, and exact checkpoint
-handoffs directly to the owning session. The tracked `coordination/lanes/*.md`
-records can preserve important milestone details with the corresponding code.
-The retired mailbox is local history and requires no new messages or receipts.
+The coordinator prepares the [proof brief](../blueprint/README.md#proof-swarms-and-retirement)
+once per question against a single reviewed site. Size the swarm to
+independent proof obligations. Readers can challenge quantified domains,
+check consumer dependencies or construct a counterexample. Give the
+general case to one writer. A new example needs a specific question
+it can settle. At handoff, show what the general consumer can now derive
+and list remaining premises, including any moved into a structure.
 
 ## Integration loop
 
-An agent finishes a small vertical slice, commits it, then rebases its clean
-worktree on the current local `main`:
+During iteration, use `lean-beam sync FILE` on the edited module and build
+the focused proof cone. Keep stderr separate. Report exit status, `ok`,
+diagnostic counts and `readiness.save_ready`. Keep structured errors and
+omissions on failure. Request all severities only for targeted follow-up.
 
-```sh
-git rebase main
-make check
-```
+At a consumable checkpoint, run `git diff --check` against the reviewed base
+and `make check`. For Wasm or Talos, also run `make talos-setup` followed by
+`make talos-check`. For W7 artifacts, add
+`bash integration/talos/artifact/check.sh`. Coordinate full Blueprint builds
+and audits at integration. Share results with their exact commit.
 
-Both Wasm tracks additionally run:
-
-```sh
-make talos-check
-```
-
-W7 artifact slices also run:
-
-```sh
-bash integration/talos/artifact/check.sh
-```
-
-After reviewing the handoff, the integration owner advances `main`:
-
-```sh
-git merge --ff-only <feature-branch>
-```
-
-Branches affected by the slice then rebase on the advanced `main`. This
-produces frequent integration without merge commits or agents racing to modify
-an integration worktree.
+Rebase for a changed shared contract or when needed for fast-forward
+integration. Batch unrelated advances. Preserve the reviewed object if
+`main` moves and agree on a refreshed checkpoint. Root alone lands the
+exact reviewed clean commit with `git merge --ff-only <sha>`.
 
 ## Track boundaries
 
-The Lean proof track starts with the local `simpCase` transformation kernel,
-preservation theorems, and conformance of captured Lean 4.33 checkpoints.
+The Lean pass proof track covers local transformation kernels such as
+`simpCase`, preservation theorems and captured checkpoint conformance.
 
 W6 owns Talos/concrete runtime definitions, representation relations, compiler
 simulation, structured-fault proofs, and the theorem relating a stable

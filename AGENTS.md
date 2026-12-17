@@ -28,6 +28,20 @@ These rules apply to every agent and worktree in this repository.
   lemma counts. If blocked, advance an independent obligation of the same theorem
   or report the blocker; do not manufacture wrappers or status chores.
 
+## Compiler proof swarms
+
+- Before assigning proof work, name the general theorem, the precise premise
+  to discharge or induction case to prove, the quantified domain, the consumer
+  and the check that will demonstrate use. For general return, use the
+  [Blueprint brief](blueprint/README.md#proof-swarms-and-retirement) on the
+  coordinator's reviewed site. Share the revision and brief with workers.
+- At review, compare assumptions and inspect the consumer's compiled proof.
+  If composition is missing, say where. Record counterexamples, non-vacuity
+  witnesses and regression checks separately from general proof progress.
+- Tag new fixed-program theorem nodes with `program-instance` and a review
+  stage from the [contribution chapter](blueprint/FirBlueprint/Chapters/Contribution.lean).
+  Require a same-domain replacement before retiring any specialized proof.
+
 ## Correctness by construction
 
 **Establish each invariant at its source. A failure outside the promised

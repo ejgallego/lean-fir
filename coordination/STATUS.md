@@ -8,22 +8,17 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/counter-entry-review` | [Both counter proofs](../blueprint/FirBlueprint/Chapters/NamedEntry.lean) share response evidence. The paid proof derives arity and the entry frame from the generated declaration. The body still follows a fixed pair of calls. Keep the direct proof for inputs excluded by the paid entry frame. General return remains open. |
-| Named-call roadmap | Neon | `.worktrees/neon-scale-01` | [Counter entry](../blueprint/FirBlueprint/Targets/RootedPaidExternalExamples.lean) checkpoint `cd8ab8e83` on `neon/counter-entry`. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/proof-priorities` | Use the [general proof criterion and review queue](../blueprint/README.md#proof-swarms-and-retirement) for subsequent assignments. General return remains open. |
+| Named-call roadmap | Neon | `.worktrees/neon-scale-01` | Counter entry `cd8ab8e83` integrated in `3606175ae`. No active worker leases. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
 
 ## Proof checkpoints
 
-The four-hour campaign used one lease per worker under `blueprint/FirBlueprint/Targets/`
-in `.worktrees/swarm-<lane>` on `swarm/<lane>` unless noted below. Astra owns integration,
-the captured runners, `UnifiedScalarFlow*.lean`, `UnifiedArrayBoundary.lean` and `UnifiedGet*.lean` in `.worktrees/swarm-sum`
-on `swarm/sum`, and the chapter associations in the integration worktree.
-
-| Lane | Lease | Goal |
-|---|---|---|
-| entry | `UnifiedNaturalEntry.lean`, `CapturedList{Encoding,Reads,Addition}.lean`, `CapturedAffineMachine*.lean`, `CapturedAffineSuccess*.lean`, `CapturedAffineIterate*.lean` | Iteration budget equivalence through `f53932abf` on `swarm/entry-success`. |
-| operands | `UnifiedKnownBox*.lean`, `UnifiedArrayMany*.lean` | Source and body checks through `867393174`. Whole-program admission and compiled execution for arbitrary push counts remain open. |
-| resources | `UnifiedIncrement*.lean` | Resolved production prefix and exact trap heap through `d849807ba`, starting with the related boxed operand. |
-| challenge | `UnifiedCapacityRejection*.lean` | Positive import sequence through `2cb195717`. Root proved the full immediate capacity criterion in `69c6df8f0`. Promoted capacities remain open. |
+[Both counter proofs](../blueprint/FirBlueprint/Chapters/NamedEntry.lean)
+share response evidence. The paid proof derives arity and the entry frame
+from the generated declaration. The body still follows two fixed calls.
+Keep the direct proof for inputs excluded by the paid entry frame.
+The earlier four-hour campaign ended. Its lease table at `3606175ae`
+is historical.
 
 ## Proof boundaries
 
