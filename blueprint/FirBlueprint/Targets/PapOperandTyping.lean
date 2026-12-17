@@ -16,9 +16,11 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 box includes UInt64 regardless of its payload. A nullary constructor with
 no storage includes the Unit argument. -/
 inductive OperandProducer : LCNF.LetValue .impure → AbiKind → Prop where
+  /-- The scalar type forces allocation independently of the payload. -/
   | heapBox {ty : Expr} {x : FVarId}
       (heap : ∀ n, boxUsesTaggedRepresentation ty n = false) :
       OperandProducer (.box ty x) .object
+  /-- A storage-free constructor returns its tag directly. -/
   | immediate {info : LCNF.CtorInfo} {args : Array (LCNF.Arg .impure)}
       (empty : info.size = 0 ∧ info.usize = 0 ∧ info.ssize = 0) :
       OperandProducer (.ctor info args) .tagged
@@ -59,7 +61,9 @@ theorem OperandProducer.effect
 /-- A straight-line source prefix. Each binder is computed by the
 interpreter at the current control, including its actual input lookup. -/
 inductive OperandSteps (start : MachineState) : MachineState → LocalKinds → Prop where
+  /-- At entry no producer has executed. -/
   | nil : OperandSteps start start []
+  /-- Run a producer let and record its result ahead of any older binding. -/
   | step {s : MachineState} {kinds : LocalKinds} {d : LCNF.LetDecl .impure}
       {k : LCNF.Code .impure} {kind : AbiKind} {rt : RuntimeState} {v : Value}
       (prior : OperandSteps start s kinds)

@@ -1,112 +1,111 @@
 # FIR II · Wave D · Where do closure arguments get their types?
 
-**Goal.** Remove the caller's obligation to supply the `callee` premise of
-[typed_dispatch_both](../blueprint/FirBlueprint/Targets/PapRelocatedEntry.lean#L185)
-for a class of higher-order calls. The first case is an internal function
-partially applied in final impure LCNF. A named function receives that
-closure as a parameter and supplies exactly the missing arguments. The
-source enters the callee body with no extra application frame.
+[Source dispatch](../blueprint/FirBlueprint/Targets/PapSourceDispatch.lean)
+supplies the callee-typing premise of
+[the two-module dispatch theorem](../blueprint/FirBlueprint/Targets/PapRelocatedEntry.lean#L185)
+when a named function receives a partially applied function and calls it
+with exactly the missing arguments. The conclusion includes a source
+execution and the two conditional direct-body entries. The
+[Blueprint chapter](../blueprint/FirBlueprint/Chapters/ClosureTargets.lean)
+follows the argument under `pap-source-dispatch`.
 
-Keep the broad interpreter for diagnostics. Specify the smaller domain of
-the theorem using source formation and entry facts. The semantics of final
-LCNF were reconstructed. Validate proposed restrictions against real
-compiler output and keep [adequacy to original Lean](../blueprint/FirBlueprint/Chapters/SemanticResearch.lean)
-as a separate question.
+## D1 · Where precision comes from
 
-## D1 · Choose the source rule
+A `tobject` local can hold a heap object or a tagged immediate. The
+[captured UInt64 projection](../blueprint/Tests/CapturedClosureEntry.lean)
+motivates a rule for both the capture and the supplied operand. In the
+observed final LCNF the compiler boxes each at a coarser local kind than
+the boxed wrapper expects. The interpreter always heap-boxes a UInt64.
+An operation known only to return a `tobject` cannot justify that inference.
 
-Compare two ways to establish the required argument types on the same calls.
-First try a signature preserved from closure creation, with directional
-refinement at transfer. For a coarser local whose use requires a more
-precise kind, try carrying a fact about its actual value from the producer.
-Use [SemanticBindingAtUseSite](../integration/talos/FirTalos/ConcreteFinalLcnfTyping.lean#L58)
-to isolate exactly where that extra fact is needed. A compatible Wasm
-carrier alone cannot establish that a value is a heap reference.
+Keep the compiler and its dispatch table unchanged. On ordinary edges,
+check directional refinement. For narrower uses, recover a more precise
+kind from the operation that bound the variable. Check the raw argument
+before any lowering of a void slot to an erased argument. The proof has
+no rule converting an arbitrary source value into an erased value.
 
-**Decision.** Give the proposed implication, its quantified inputs, and a
-worked positive and negative trace. Identify who establishes each premise.
-Reject a rule that presupposes the eventual callee environment, a matcher
-hit or a target execution. If a genuine capture fails, locate the first
-disagreement between Lean's boxing pass, FIR's effective parameter kinds
-and actual source values before narrowing the domain.
+## D2 · Entry, production and allocation
 
-## D2 · Establish the captured prefix at allocation
+[SourceEntry and Capture](../blueprint/FirBlueprint/Targets/PapCaptureTyping.lean)
+start at the body of an internal declaration. The client supplies typed
+inputs at its effective kinds and their actual parameter bind.
+[OperandSteps](../blueprint/FirBlueprint/Targets/PapOperandTyping.lean)
+starts with no additional bindings. Each successful let computes a
+non-tagging box or a storage-free immediate constructor. The newest
+binding shadows an earlier one. A freely chosen precise environment
+after the last operation would move the obligation to the use site.
 
-At the [source partial application](../Fir/LeanIR/Interpreter.lean#L115),
-use the actual declaration lookup, parameter classification and evaluated
-captures. For a row of kinds `ks` and `k` captured values, establish
-`SemanticValuesAtAbi` for the first `k` kinds. Retain the function identity,
-arity and the open suffix. Check when a void slot is erased by lowering
-and what value the source really stores.
+`Capture.allocate` uses the target lookup, its effective row, the
+original operand list, directional refinement and successful reads.
+For any proper prefix, including the empty one, it proves the allocating
+source step, the live payload at that address and its typed prefix.
+The address is below the next allocation. No typing of other heap cells
+is required to prove this step.
 
-**Exit test.** Use [ClosureHeap.alloc](../blueprint/FirBlueprint/Targets/ClosureOrigin.lean#L32)
-or a justified extension to carry the prefix fact in a live closure. Check
-that the fact survives the intervening source steps used by D3. Existing
-origin evidence supplies a name and arity but leaves capture types open.
-The proof must allow arbitrary capture counts below arity in its domain.
+## D3 · Identity and the full row
 
-## D3 · Transfer the closure and type the supplied suffix
+[NamedHop](../blueprint/FirBlueprint/Targets/PapNamedTransfer.lean)
+checks the intermediary's arguments against its own effective row.
+An optional nonpersistent increment can retain the reference. Read the
+variable at any specified argument index and recover that same reference
+from the named bind under distinct parameter identifiers. Producer lets
+in the receiver may allocate above the cell but may not shadow the
+selected parameter.
 
-Prove that the named parameter refers to the very closure passed to it.
-Reuse [positional readback](../blueprint/FirBlueprint/Targets/NamedAlias.lean#L82)
-under binder hygiene. Connect the local read at the indirect call to the
-live heap payload. Track what survives a shared or last-owner take without
-assuming the parent stays live afterwards.
+Check the supplied arguments against the remaining kinds. Observe the
+two source steps that push the bind frame and enter code with that frame
+stack unchanged. Invert the take at the live address before release.
+The last-owner case can kill the parent. The shared case may retain
+captures. Success is observed, so this argument does not establish
+availability of those retains. Code entry and the unchanged frames
+[force saturation](../blueprint/FirBlueprint/Targets/CallSaturation.lean).
+The exact bind and the typed row in capture-first order follow.
 
-Independently type the actual supplied operands at the remaining kinds
-using [argument evaluation](../integration/talos/FirTalos/ConcreteFinalLcnfTyping.lean#L179)
-and the D1 rules. Require evidence for any narrowing at its point of origin.
+## D4 · What dispatch still requires
 
-**Exit test.** Combine both rows in capture-first order for the declaration
-actually invoked. Derive saturation and the binding equation from
-[source entry](../blueprint/FirBlueprint/Targets/CallSaturation.lean#L10).
-The full typed row must be an output. Preserve erased positions and show
-that changing the unused formal in the negative control blocks the derivation.
+[Parameter binding](../integration/talos/FirTalos/ConcreteFinalLcnfTyping.lean#L955)
+and [indexed lookup](../blueprint/FirBlueprint/Targets/ReturnKindAt.lean#L126)
+type each callback binding. The proof also identifies the closure, the
+take and the declaration in the same program. No target execution,
+matcher hit or unrelated physical argument row supplies these facts.
 
-## D4 · Consume the evidence in Wave C
+Wave C still needs a matching compiled site, typed caller locals,
+distinct callback parameters, unique declaration names, ordinary
+initial selection, heap origin for the scanned targets, object-like
+result annotations and space for reference counts. Each instance of
+`EntersDirectBody` requires its own lowering, adaptation, host and
+instruction equations, related store and physical bindings. Neither
+module borrows the other's indices.
 
-Apply [semanticEnv_of_bindParams](../integration/talos/FirTalos/ConcreteFinalLcnfTyping.lean#L955)
-to the D3 row and actual bind. Use [parameter_kind_at_index](../blueprint/FirBlueprint/Targets/ReturnKindAt.lean#L126)
-and the local typing judgment to recover each binding required by
-[typed_saturated_branch](../blueprint/FirBlueprint/Targets/PapTypedEntry.lean#L129).
-Pass this evidence to the two-module dispatch theorem. The existing
-[physical argument route](../blueprint/FirBlueprint/Targets/DispatchCalleeEnv.lean)
-already takes a resolved call and related physical operands. It cannot
-serve as a source derivation for this purpose.
+**Next experiment.** Start at the actual allocation in one module,
+carry the runtime relation through the named call and the receiver's
+next box, and construct the store required at dispatch. Test the same
+construction in the other module with different indices. The next
+boundary is capture reads, then the body, result and continuation.
 
-**Exit test.** Compare the old and new theorem signatures and inspect the
-compiled proof dependencies. One general consumer must use D2 and D3 and
-reach both direct bodies without a callee-typing hypothesis in disguise.
-List remaining premises, including caller typing, result annotations,
-capacity, adapted code and related stores. Proving the returned value fits
-its receiving use and executing the continuation belong to the next stage.
+## Reproduction and limits
 
-## Controls and review
+From `blueprint/` with the normal Talos setup and FIR cache environment,
+run the following checks.
 
-| Control | What would change the decision |
-| --- | --- |
-| [Captured UInt64 projection](../blueprint/Tests/CapturedClosureEntry.lean), polymorphic and Unit callbacks | A rule excludes a genuine wrapper, an erased argument or a tagged immediate. Retain the actual captured LCNF for comparison. |
-| Both Format captures | Requiring all operands to be objects excludes real erased slots. Recheck declaration and call-site kinds at the pinned compiler. |
-| [Mismatched unused parameter](../blueprint/Tests/LiveMatcherProbe.lean) | The source can still return 11. Admitting the mismatched call would let the compiler theorem promise a branch that is absent. |
-| Host-supplied closure | Keep ordinary compilation available when the producer is outside the closed program. |
-| [Relocated shared box](../blueprint/Tests/RelocatedEntry.lean) | Exercise independent indices, release, unbox and the caller stack suffix. Retain the executable test when the argument theorem succeeds. |
+```sh
+lake build FirBlueprint.Targets.PapSourceDispatch
+lake env lean Tests/PapSource.lean
+```
 
-Run D1 as design review. After choosing its rule, separate allocation
-from argument evaluation and review their shared row representation before
-the named transfer. Keep one owner for the D4 consumer. At each handoff
-state the premise removed, the next consumer, the counterexample checked
-and any change to the accepted domain. [FIR's proof review rules](../blueprint/README.md#proof-swarms-and-retirement)
-apply. Fixed programs are controls.
+[PapSource](../blueprint/Tests/PapSource.lean) instantiates the theorem for
+an arbitrary UInt64 with the closure at parameter index one, a raw erased
+slot, two heap boxes and an unused formal. Executions of both modules
+check the returned box and a saved stack suffix. A separate source control
+adds a competing closure of the same arity and tests both ownership cases.
+An incompatible unused formal still permits a source return, whereas
+the required refinement fails. [LiveMatcherProbe](../blueprint/Tests/LiveMatcherProbe.lean)
+exhibits the trap in both target modules.
 
-Use focused Lean checks while iterating. At the first authored checkpoint,
-check source links, statement and proof citations, and reverse users of
-`closure-target-relocated` against actual Lean dependencies. Track
-`compiler-return-preservation` separately. A conditional dispatch result
-can be complete while the compiler theorem remains open.
-
-Keep performance qualification independent. Compare the existing and
-candidate VBP versions on identical FIR sources in isolated checkouts.
-Separate Lean target compilation, chapter elaboration, site generation,
-checking, links and public queries. Compare fresh builds and the same
-authored edit with matched caches. Check the generated statement, source
-selection and browser proof panel before drawing a timing conclusion.
+[RelocatedEntry](../blueprint/Tests/RelocatedEntry.lean) has no named
+intermediary. It remains an independent test of relocation and return.
+Keep ordinary lowering available for opaque host closures. General
+underapplication chains, projections through dictionaries and arbitrary
+intervening effects remain outside this rule. Captures from the pinned
+Lean compiler test the proposed domain. The reconstructed LCNF semantics
+still require a separate [adequacy argument](../blueprint/FirBlueprint/Chapters/SemanticResearch.lean).

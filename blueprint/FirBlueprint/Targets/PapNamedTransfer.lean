@@ -76,7 +76,9 @@ variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
 /-- Pass the original reference directly or after a source retain.
 The latter makes shared takes reachable from a fresh allocation. -/
 inductive Pass (a : Capture s fn d ks caps) : MachineState → Prop where
+  /-- Forward the fresh reference with its original owner count. -/
   | direct : Pass a a.bound
+  /-- Run a nonpersistent increment on the actual allocation address. -/
   | retain {n : Nat} {check : Bool} {k : LCNF.Code .impure} {rt : RuntimeState}
       (control : a.bound.control = .code (.inc a.decl.fvarId n check false k))
       (inc : incLocation a.bound.runtime s.runtime.nextLocation n = .ok rt) :
@@ -99,39 +101,66 @@ private theorem Pass.transfer {before : MachineState}
 /-- A saturated named call. The bind here is that of the intermediary,
 before the callback is invoked. Its parameter can occur at any index. -/
 structure NamedHop (a : Capture s fn d ks caps) where
+  /-- Caller state immediately before the named call. -/
   before : MachineState
+  /-- Keep the allocated reference through any permitted retain. -/
   pass : Pass a before
+  /-- Let binding the result of the named call. -/
   decl : LCNF.LetDecl .impure
+  /-- Continuation saved in the caller’s bind frame. -/
   cont : LCNF.Code .impure
+  /-- Name called directly with the closure as an argument. -/
   name : Name
+  /-- Source argument syntax in call order. -/
   args : Array (LCNF.Arg .impure)
+  /-- Evaluated arguments to the intermediary. -/
   values : Array Value
+  /-- Declaration whose parameter will hold the reference. -/
   receiver : LCNF.Decl .impure
+  /-- Code in which the indirect application occurs. -/
   body : LCNF.Code .impure
+  /-- Environment at the start of the receiver body. -/
   env : Env
+  /-- Kinds inferred at the named call. -/
   actual : Array AbiKind
+  /-- Effective parameter row of the receiver. -/
   kinds : Array AbiKind
+  /-- Position used to track the closure, even among duplicate values. -/
   index : Nat
+  /-- The named call follows the allocation and optional retain. -/
   control : before.control = .code (.let decl cont)
+  /-- Tie the argument list to the actual named call. -/
   call : decl.value = .fap name args
+  /-- Read all arguments in the forwarding environment. -/
   read : evalArgs before.env args = .ok values
+  /-- Resolve the intermediary in the allocating program. -/
   found : s.program.findDecl? name = some receiver
+  /-- The intermediary has a source body. -/
   internal : receiver.value = .code body
+  /-- Parameter binding cannot shadow the selected position. -/
   distinct : (receiver.params.map (·.fvarId)).toList.Nodup
+  /-- Bind the complete named row at entry to the intermediary. -/
   bound : bindParams receiver.params values = .ok env
+  /-- Select kinds from the resolved receiver. -/
   params : declarationParameterKinds? s.program receiver = some kinds
+  /-- Include the newly allocated heap reference when classifying the call. -/
   classified : args.mapM (supportedArgKind?
     (insertLocal (a.extra ++ a.entry.locals) a.decl.fvarId .object)) = some actual
+  /-- Each named argument refines its receiving formal. -/
   fits : kindsRefine actual kinds = true
+  /-- The selected parameter exists. -/
   valid : index < receiver.params.size
+  /-- That argument reads the variable bound by the partial application. -/
   position : args[index]? = some (.fvar a.decl.fvarId)
 
+/-- The receiver variable at the forwarding position. -/
 def NamedHop.parameter (h : NamedHop a) : FVarId :=
   (h.receiver.params[h.index]'h.valid).fvarId
 
 private def NamedHop.pending (h : NamedHop a) : MachineState :=
   { pushBindFrame h.before h.decl h.cont with control := .invokeName h.name h.values }
 
+/-- The receiver state with the caller’s bind frame saved. -/
 def NamedHop.entry (h : NamedHop a) : MachineState :=
   { h.pending with control := .code h.body, env := h.env, joins := [] }
 

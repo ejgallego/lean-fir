@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.PapNamedTransfer
+import FirBlueprint.Targets.PapSourceDispatch
 import Fir.LeanIR.InterpreterExamples
 
 /-! Regression controls for the typed source route. No compiled behavior
@@ -6,6 +6,9 @@ is assumed. The UInt64 box has a coarser compiler local than its use. -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.LeanIR.Impure Fir.LeanIR.InterpreterExamples
 open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
+
+open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
+open FirTalos.Concrete FirTalos.Correctness
 
 namespace PapSourceTest
 
@@ -130,28 +133,78 @@ private def advance (st : MachineState) : MachineState :=
   | .next next => next
   | _ => st
 
+private def ctx (n : UInt64) : Fir.Wasm.Context :=
+  { program := (start n).program, cachedDeclarations := #[]
+    localKinds := [(x, .uint64), (j, .object), (z, .tobject), (r, .object)] }
+
+private def site (n : UInt64) :
+    SaturatedClosureCallSite (ctx n) applyDecl (ready n).env where
+  closureId := j
+  closureKind := .object
+  sourceClosure := .object (.heap (boxed n).runtime.nextLocation)
+  args := #[.fvar z]
+  argumentCode := [.localGet z]
+  argumentKinds := #[.tobject]
+  semanticArgs := #[.object (.heap (hop n).entry.runtime.nextLocation)]
+  resultKind := .object
+  valueEq := rfl
+  kindEq := rfl
+  closureCompiled := rfl
+  argumentsCompiled := rfl
+  argumentsEvaluated := by
+    simp [evalArgs, evalArg, ready, MachineState.continueWith, List.mapM_cons,
+      Bind.bind, Except.bind, Pure.pure, Except.pure]
+  nonempty := rfl
+  sourceLookup := rfl
+  resultCompiled := rfl
+  selectedTargetsFromProgram := fun h => h
+
 -- Parameter 1 is the closure. A second box in the receiver must preserve it.
 example (n : UInt64) :
-    ∃ fuel, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.CoreSteps
-      fuel (start n) (advance (pending n)) ∧
-      lookup (ready n).env j = some (.object (.heap (boxed n).runtime.nextLocation)) ∧
-      FirTalos.Concrete.SemanticValuesAtAbi kinds.toList
-        (caps n ++ #[Value.object (.heap (hop n).entry.runtime.nextLocation)]).toList := by
-  have ok := (hop n).enter (decl := applyDecl) (k := .return r) (body := .return y)
-    (pending := pending n) (t := advance (pending n))
-    (args := #[.fvar z]) (vs := #[.object (.heap (hop n).entry.runtime.nextLocation)])
-    (actual := #[.object]) (operands n) rfl rfl rfl
-    (by simp [supportedArgKind?, findLocalKind?, List.mapM_cons])
-    (by change kindsRefine #[.object] (kinds.extract 2 3) = true; decide +kernel)
-    (by simp [evalArgs, evalArg, ready, MachineState.continueWith, List.mapM_cons,
-      Bind.bind, Except.bind, Pure.pure, Except.pure])
-    rfl (by
-      simp [coreStep, ready, applyCode, MachineState.continueWith, evalLetValue, applyDecl,
-        letDecl, lookupValue, evalArgs, List.mapM_cons, evalArg, Bind.bind, Except.bind,
-        Pure.pure, Except.pure, pending, pushBindFrame]
-      rfl) (by rfl) (by rfl) (by rfl)
-  obtain ⟨⟨fuel, path⟩, _, hit, _, _, _, _, typed⟩ := ok
-  exact ⟨fuel, path, hit, typed⟩
+    (∃ fuel, NamedEntry.CoreSteps fuel (start n) (advance (pending n))) ∧
+    EntersDirectBody (site n) none (pending n).runtime (boxed n).runtime.nextLocation
+      target kinds 2 ∧
+    EntersDirectBody (selectSite (targets (ctx n).program) (site n))
+      (some (targets (ctx n).program)) (pending n).runtime (boxed n).runtime.nextLocation
+      target kinds 2 := by
+  refine source_dispatch_both (hop n) (site n)
+    (k := .return r) (body := .return y) (pending := pending n)
+    (t := advance (pending n)) (actual := #[.object]) (result := .object)
+    rfl (operands n) rfl rfl rfl ?_ ?_ ?_ rfl rfl rfl ?_ rfl ?_ ?_ ?_ rfl rfl rfl ?_
+  · change Array.mapM _ #[LCNF.Arg.fvar z] = _
+    simp [supportedArgKind?, findLocalKind?, List.mapM_cons]
+  · change kindsRefine #[.object] (kinds.extract 2 3) = true
+    decide +kernel
+  · simp [coreStep, ready, applyCode, MachineState.continueWith, evalLetValue, applyDecl,
+      letDecl, lookupValue, evalArgs, List.mapM_cons, evalArg, Bind.bind, Except.bind,
+      Pure.pure, Except.pure, pending, pushBindFrame]
+    rfl
+  · simp [target, decl, param, x, y, z]
+  · change [target, receiver, owner].Pairwise (fun a b => a.name ≠ b.name)
+    simp [target, receiver, owner, decl]
+  · intro l cell fn arity fixed hit alive payload
+    change findCell? [(2, _), (1, _), (0, _)] l = some cell at hit
+    simp only [findCell?] at hit
+    split_ifs at hit <;> cases hit <;> cases payload
+    all_goals
+      refine ⟨?_, target, rfl, rfl, by change 2 < 3; decide⟩
+      change (targets ⟨#[target, receiver, owner]⟩).contains `project = true
+      decide +kernel
+  · intro id kind found v hit
+    change findLocalKind? [(x, .uint64), (j, .object), (z, .tobject), (r, .object)] id = _ at found
+    change lookup [(z, _), (j, _), (x, _)] id = _ at hit
+    simp only [findLocalKind?] at found
+    simp only [lookup] at hit
+    split_ifs at found hit <;> cases found <;> cases hit <;> try constructor
+    all_goals
+      cases id
+      simp_all [x, j, z]
+      subst_vars
+      contradiction
+  · intro l cell hit alive
+    change findCell? [(2, _), (1, _), (0, _)] l = some cell at hit
+    simp only [findCell?] at hit
+    split_ifs at hit <;> cases hit <;> simp [caps, UInt32.size] <;> split <;> decide
 
 -- A preceding live target has the same arity and capture count. It
 -- returns the receiver's new box instead of the captured box.
@@ -179,5 +232,26 @@ run_cmd do
       unless old.live && old.rc == 1 && called.live == shared &&
           called.rc == (if shared then 1 else 0) do
         throwError "wrong cell or ownership case"
+
+-- Execute both actual modules for the parameterized proof fixture.
+-- This exercises lowering directly, independently of whole-program admission.
+run_cmd do
+  let prog := (start 0).program
+  for filter in [none, some (targets prog)] do
+    let .ok sm := lowerWithClosureTargetFilter prog filter
+      | throwError "source fixture did not lower"
+    let .ok targetModule := FirTalos.adapt sm | throwError "adapter failed"
+    let .ok hosts := resolveHosts sm | throwError "runtime resolution failed"
+    let m := targetModule.wasmModule
+    let some index := m.findExport "main" | throwError "missing entry"
+    for n in ([0, 7, UInt64.ofNat (UInt64.size - 1)] : List UInt64) do
+      let .Success [.i32 result, .i64 99] st :=
+          Wasm.run 128 m index (initialStore sm m) [.i64 n, .i64 99] hosts.env
+        | throwError "target failed or changed the stack suffix"
+      let some snap := st.host.closureApplication? | throwError "missing closure"
+      let .ok (.uint64 value) := Fir.Wasm.Concrete.readBoxedScalar st.host.runtime.heap
+          .uint64 (Fir.Wasm.Concrete.Word32.ofUInt32 result) | throwError "bad result box"
+      unless value == n && snap.function == `project && snap.captures.size == 2 &&
+          st.host.failure?.isNone do throwError "wrong value, target or capture count"
 
 end PapSourceTest
