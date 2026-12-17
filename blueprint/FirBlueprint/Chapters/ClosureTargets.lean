@@ -8,6 +8,7 @@ import FirBlueprint.Targets.PapResumeMiss
 import FirBlueprint.Targets.PapResumeRetained
 import FirBlueprint.Targets.PapResumeConcrete
 import FirBlueprint.Targets.PapPathReachable
+import FirBlueprint.Targets.PapRelocatedEntry
 import FirBlueprint.Targets.PapPathExcess
 import FirBlueprint.Targets.PapPathPost
 import FirBlueprint.Targets.PapPathGap
@@ -1680,6 +1681,97 @@ of the other step rules applies at that instruction. Use the miss
 clause of the comparison, including the zero-test case.
 :::
 
+
+# Which branch does each module enter?
+%%%
+tag := "pap-typed-dispatch"
+%%%
+
+The {bpref "closure-target-reached"}[comparison in one module] permits a
+common miss. To rule that out, follow the arguments into the environment
+the source callee actually received. To change modules, identify the
+function by name and read its numeric indices separately on each side.
+
+There is a reason to check the source premise here. The FIR interpreter
+can bind an unused parameter to a value of the wrong kind. The
+{bpref "shared-box-controls"}[mismatched projection] still returns its
+capture. In the pinned Lean compiler, `ExplicitBoxing` redirects a partial
+application to a boxed version when required. In `Tests/CapturedClosureEntry.lean`
+the original projection takes two `UInt64` arguments, the closure points
+to its boxed wrapper, and the caller boxes the second argument. This
+example motivates the premise. Its validity for every final LCNF program
+remains open.
+
+:::theorem "closure-target-typedargs" (parent := "execution") (uses := "precise-local-semantics, semantic-binding-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.arguments_of_typed_entry") (autoDeps := false)
+Assume a compiled call site with a typed caller environment. Suppose
+binding captures followed by supplied arguments to distinct parameters
+succeeds, and each resulting binding has its classified parameter kind.
+The supplied argument kinds are compatible with exactly the parameter
+suffix following the captures.
+:::
+
+:::proof "closure-target-typedargs" (uses := "named-entry-arguments, semantic-value-at-abi")
+Read argument $`i` in the caller. With $`k` captures the binding at
+parameter $`k+i` contains the same value. Two kinds of that value are
+compatible. This covers erased operands and does not require either
+annotation to refine the other.
+:::
+
+:::definition "closure-target-directrow" (parent := "execution") (uses := "closure-origin-matcher") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.directRow") (autoDeps := false)
+The saturated row tests the function name, arity and capture count.
+Its body projects the saved fields, reads the arguments, calls that
+declaration and stores the result.
+:::
+
+:::theorem "closure-target-typedbranch" (parent := "execution") (uses := "closure-target-directrow, closure-target-candidates, precise-local-semantics, semantic-binding-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.typed_saturated_branch") (autoDeps := false)
+Take the site's live closure under the closed origin invariant.
+Its source invocation enters internal code with unchanged frames.
+Assume the typed caller and callee bindings above, distinct parameter
+identifiers, a known parameter row, and object-family kinds for the
+callee result and the receiving local. The selected declaration is
+retained and emits the direct row at the actual capture count.
+:::
+
+:::proof "closure-target-typedbranch" (uses := "closure-origin-saturation, closure-target-ingress, closure-target-typedargs, closure-target-guard")
+The unchanged frame stack rules out excess arguments. Entry to code
+gives the binding equation. Origin recovers the retained name and
+arity. Use the suffix compatibility and the result kinds to construct
+the candidate at that count.
+:::
+
+:::definition "closure-target-directbody" (parent := "execution") (uses := "concrete-runtime-relation, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.EntersDirectBody") (autoDeps := false)
+For each successfully lowered, adapted and host-resolved module,
+assume the numeric dispatch for this site, a related store with the
+module's tables installed, the mapped closure and local slots, and
+no pending failure. Its header resolves through the installed table.
+A finite structured path enters the body containing the adapted operands,
+the internal function call and the result store. The path accommodates
+arbitrary caller operands, further instructions and enclosing frames.
+:::
+
+:::theorem "closure-target-relocated" (parent := "execution") (uses := "closure-target-directbody, closure-target-selectedsite, closure-target-scan, precise-local-semantics, semantic-binding-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.typed_dispatch_both") (autoDeps := false)
+Under the typed source-entry hypotheses, assume unique declaration
+names, ordinary initial selection and sufficient reference-count
+capacity for all captured aliases. Both ordinary lowering and lowering
+filtered by the partial-application scan enter the direct body for
+the same declaration and capture split. Each has its own header ID,
+matcher import, function index and number of failed tests.
+:::
+
+:::proof "closure-target-relocated" (uses := "closure-target-typedbranch, closure-origin-capacity, closure-target-adaptcases, closure-target-executable, closure-target-rowmatch, closure-target-rowselection, closure-target-rowexact")
+In each module construct the executable candidate list. The generated
+row rules out an all-zero list. The first successful matcher identifies
+the live declaration. Unique names and uniqueness at this capture
+count determine its body. Invert adaptation to recover the import
+and internal call, then execute the failed tests and the successful
+one. The remaining instructions sit in the saved labels.
+:::
+
+This result assumes a related store on each side. It stops before
+the capture reads execute. Constructing those stores from the two
+allocations and proving the callee return and continuation remain
+separate tasks. The test `Tests/RelocatedEntry.lean` exercises the
+whole return on a shared box with a saved release and unbox.
 
 # From a callee run to a call
 %%%
