@@ -1,0 +1,272 @@
+import FirBlueprint.Targets.PapCaptureTyping
+import FirBlueprint.Targets.CallSaturation
+import FirBlueprint.Targets.CallEnterExact
+import FirBlueprint.Targets.InputEffect
+import FirBlueprint.Targets.NamedAlias
+
+/-!
+# Passing the allocated closure through a named parameter
+
+Follow the raw argument at an arbitrary position. Reference counts may
+change before entry. Producer lets in the receiver may allocate new
+objects but may not shadow the parameter used for the indirect call.
+-/
+
+open Lean Lean.Compiler Fir.Wasm Fir.LeanIR.Impure FirTalos.Concrete
+
+namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
+
+open NamedEntry
+
+private theorem evalArgs_at {env : Env} {xs : Array (LCNF.Arg .impure)}
+    {vs : Array Value} {i : Nat} {x : FVarId} {v : Value}
+    (read : evalArgs env xs = .ok vs) (arg : xs[i]? = some (.fvar x))
+    (hit : lookup env x = some v) : vs[i]? = some v := by
+  have atIndex {as : List (LCNF.Arg .impure)} {bs : List Value} {j : Nat}
+      (mapped : as.mapM (evalArg env) = .ok bs)
+      (pos : as[j]? = some (.fvar x)) : bs[j]? = some v := by
+    induction as generalizing bs j with
+    | nil => cases pos
+    | cons a rest ih =>
+      cases head : evalArg env a <;> cases tail : rest.mapM (evalArg env) <;>
+        simp [List.mapM_cons, head, tail, Bind.bind, Except.bind, Pure.pure, Except.pure] at mapped
+      subst bs
+      cases j with
+      | zero =>
+        cases Option.some.inj pos
+        simp [evalArg, hit] at head
+        simp [head]
+      | succ j =>
+        simp only [List.getElem?_cons_succ] at pos ⊢
+        exact ih tail pos
+  unfold evalArgs at read
+  rw [Array.mapM_eq_mapM_toList] at read
+  cases h : xs.toList.mapM (evalArg env) with
+  | error => simp [h] at read
+  | ok vals =>
+    have eq : vals.toArray = vs := by simpa [h] using read
+    subst vs
+    simpa using atIndex h (j := i) (by simpa using arg)
+
+private theorem OperandSteps.before {start s stop : MachineState} {extra : LocalKinds}
+    (steps : OperandSteps start s extra) (tail : ∃ n, CoreSteps n s stop) :
+    ∃ n, CoreSteps n start stop := by
+  induction steps with
+  | nil => exact tail
+  | step _ control _ ok ih =>
+    obtain ⟨n, rest⟩ := tail
+    exact ih ⟨n + 1, .step (by simp [coreStep, control, ok, MachineState.continueWith]) rest⟩
+
+private theorem OperandSteps.frame {start s : MachineState} {extra : LocalKinds} {x : FVarId}
+    (steps : OperandSteps start s extra) (clear : findLocalKind? extra x = none) :
+    s.program = start.program ∧ lookup s.env x = lookup start.env x := by
+  induction steps with
+  | nil => exact ⟨rfl, rfl⟩
+  | step _ _ _ _ ih =>
+    simp only [findLocalKind?, beq_iff_eq] at clear
+    split at clear
+    · contradiction
+    · rename_i ne
+      exact ⟨(ih clear).1, by
+        simp [MachineState.continueWith, Fir.LeanIR.Impure.bind, lookup, ne, (ih clear).2]⟩
+
+variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
+  {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
+
+/-- Pass the original reference directly or after a source retain.
+The latter makes shared takes reachable from a fresh allocation. -/
+inductive Pass (a : Capture s fn d ks caps) : MachineState → Prop where
+  | direct : Pass a a.bound
+  | retain {n : Nat} {check : Bool} {k : LCNF.Code .impure} {rt : RuntimeState}
+      (control : a.bound.control = .code (.inc a.decl.fvarId n check false k))
+      (inc : incLocation a.bound.runtime s.runtime.nextLocation n = .ok rt) :
+      Pass a (a.bound.continueWith rt a.bound.env k)
+
+private theorem Pass.transfer {before : MachineState}
+    (pass : Pass a before)
+    (live : LivePap a.bound.runtime s.runtime.nextLocation fn d.params.size caps) :
+    (∃ n, CoreSteps n a.bound before) ∧ before.program = s.program ∧
+    lookup before.env a.decl.fvarId = some (.object (.heap s.runtime.nextLocation)) ∧
+    LivePap before.runtime s.runtime.nextLocation fn d.params.size caps := by
+  have hit : lookup a.bound.env a.decl.fvarId = some (.object (.heap s.runtime.nextLocation)) :=
+    lookup_bind_self _ _ _
+  cases pass with
+  | direct => exact ⟨⟨_, .refl _⟩, rfl, hit, live⟩
+  | retain control inc =>
+    refine ⟨⟨1, .step ?_ (.refl _)⟩, rfl, hit, live.retain inc⟩
+    simp [coreStep, control, lookupValue, hit, incValue, inc, MachineState.continueWith]
+
+/-- A saturated named call. The bind here is that of the intermediary,
+before the callback is invoked. Its parameter can occur at any index. -/
+structure NamedHop (a : Capture s fn d ks caps) where
+  before : MachineState
+  pass : Pass a before
+  decl : LCNF.LetDecl .impure
+  cont : LCNF.Code .impure
+  name : Name
+  args : Array (LCNF.Arg .impure)
+  values : Array Value
+  receiver : LCNF.Decl .impure
+  body : LCNF.Code .impure
+  env : Env
+  actual : Array AbiKind
+  kinds : Array AbiKind
+  index : Nat
+  control : before.control = .code (.let decl cont)
+  call : decl.value = .fap name args
+  read : evalArgs before.env args = .ok values
+  found : s.program.findDecl? name = some receiver
+  internal : receiver.value = .code body
+  distinct : (receiver.params.map (·.fvarId)).toList.Nodup
+  bound : bindParams receiver.params values = .ok env
+  params : declarationParameterKinds? s.program receiver = some kinds
+  classified : args.mapM (supportedArgKind?
+    (insertLocal (a.extra ++ a.entry.locals) a.decl.fvarId .object)) = some actual
+  fits : kindsRefine actual kinds = true
+  valid : index < receiver.params.size
+  position : args[index]? = some (.fvar a.decl.fvarId)
+
+def NamedHop.parameter (h : NamedHop a) : FVarId :=
+  (h.receiver.params[h.index]'h.valid).fvarId
+
+private def NamedHop.pending (h : NamedHop a) : MachineState :=
+  { pushBindFrame h.before h.decl h.cont with control := .invokeName h.name h.values }
+
+def NamedHop.entry (h : NamedHop a) : MachineState :=
+  { h.pending with control := .code h.body, env := h.env, joins := [] }
+
+/-- The named receiver starts with the effective kinds of its parameters.
+Derive their interpretation from the raw call, including the new heap reference. -/
+theorem NamedHop.caller (h : NamedHop a) :
+    SemanticEnvAtLocalKinds (semanticParameterLocalKinds h.receiver.params.toList
+      h.kinds.toList) h.entry.env := by
+  have before : h.before.env = a.bound.env := by
+    generalize eq : h.before = b
+    have pass := h.pass
+    rw [eq] at pass
+    cases pass <;> rfl
+  have typed : SemanticEnvAtLocalKinds
+      (insertLocal (a.extra ++ a.entry.locals) a.decl.fvarId .object) h.before.env := by
+    rw [before]
+    exact (a.preparation.extend a.entry.caller).bind_insertLocal .object
+  have values := (SemanticArgumentsAtAbi.ofKindsRefine typed h.classified h.fits).of_evalArgs h.read
+  exact values.semanticEnv_of_bindParams
+    (by rw [Array.length_toList, declarationParameterKinds?_size_of_some h.params]) h.bound
+
+private theorem chain {x y z : MachineState} {m n : Nat}
+    (first : CoreSteps m x y) (second : CoreSteps n y z) : ∃ l, CoreSteps l x z := by
+  induction first with
+  | refl => exact ⟨_, second⟩
+  | step head _ ih =>
+    obtain ⟨_, tail⟩ := ih second
+    exact ⟨_, .step head tail⟩
+
+/-- Follow the actual program and live address through allocation, an
+optional retain, the named call, parameter binding and producer lets.
+No lookup of the final callback is an input. -/
+theorem NamedHop.transfer (h : NamedHop a) {ready : MachineState} {extra : LocalKinds}
+    (steps : OperandSteps h.entry ready extra)
+    (clear : findLocalKind? extra h.parameter = none) :
+    (∃ n, CoreSteps n a.start ready) ∧ ready.program = s.program ∧
+    lookup ready.env h.parameter = some (.object (.heap s.runtime.nextLocation)) ∧
+    LivePap ready.runtime s.runtime.nextLocation fn d.params.size caps ∧
+    SemanticValuesAtAbi (ks.extract 0 caps.size).toList caps.toList := by
+  obtain ⟨allocStep, live, typed⟩ := a.allocate
+  obtain ⟨⟨_, retained⟩, program, hit, carried⟩ := h.pass.transfer live
+  have selected := evalArgs_at h.read h.position hit
+  have lookupAt := lookup_bindParams_getElem h.distinct h.bound h.index h.valid
+  rw [Array.getElem?_eq_getElem ((bindParams_size_eq h.bound).symm ▸ h.valid)] at selected
+  rw [Option.some.inj selected] at lookupAt
+  obtain ⟨programEq, frame⟩ := steps.frame clear
+  refine ⟨?_, programEq.trans program, frame.trans lookupAt, LivePap.prepare
+    (start := h.entry) carried steps, typed⟩
+  have nonempty : h.values.isEmpty = false := by
+    have lt : h.index < h.values.size := (bindParams_size_eq h.bound).symm ▸ h.valid
+    have ne : h.values ≠ #[] := by intro e; simp [e] at lt
+    simp [Array.isEmpty, ne]
+  have call : coreStep h.before = .next h.pending := by
+    simp [coreStep, h.control, evalLetValue, h.call, h.read, Bind.bind, Except.bind,
+      Pure.pure, Except.pure, pending, pushBindFrame]
+  have invoke : coreStep h.pending = .next h.entry := by
+    have found : h.pending.program.findDecl? h.name = some h.receiver := by
+      change h.before.program.findDecl? _ = _
+      rw [program, h.found]
+    have invoke := invokeDecl_exact_of_bindParams found h.internal h.bound nonempty
+    unfold coreStep
+    rw [show h.pending.control = .invokeName h.name h.values from rfl]
+    simpa only [entry, nonempty, Bool.false_eq_true, ↓reduceIte] using invoke
+  obtain ⟨_, prepared⟩ := steps.before ⟨_, .refl _⟩
+  exact a.preparation.before (chain (.step allocStep retained) (.step call (.step invoke prepared)))
+
+private theorem join_rows {args : Array Value}
+    (short : caps.size ≤ ks.size)
+    (left : SemanticValuesAtAbi (ks.extract 0 caps.size).toList caps.toList)
+    (right : SemanticValuesAtAbi (ks.extract caps.size ks.size).toList args.toList) :
+    SemanticValuesAtAbi ks.toList (caps ++ args).toList := by
+  have append {ks₁ ks₂ : List AbiKind} {xs ys : List Value}
+      (a : SemanticValuesAtAbi ks₁ xs) (b : SemanticValuesAtAbi ks₂ ys) :
+      SemanticValuesAtAbi (ks₁ ++ ks₂) (xs ++ ys) := by
+    induction a with
+    | nil => exact b
+    | cons head _ ih => exact .cons head ih
+  simpa only [← Array.toList_append, Array.extract_append_extract, Nat.zero_min,
+    Nat.max_eq_right short, Array.extract_size] using append left right
+
+/-- Recover the callback argument row and the actual bind at entry.
+The supplied binds are for the enclosing function and the intermediary.
+The indirect call is observed through two source steps, before and after
+pushing its bind frame. Its closure, target and payload are outputs. -/
+theorem NamedHop.enter (h : NamedHop a) {ready pending t : MachineState}
+    {decl : LCNF.LetDecl .impure} {k body : LCNF.Code .impure}
+    {args : Array (LCNF.Arg .impure)} {vs : Array Value}
+    {extra : LocalKinds} {actual : Array AbiKind}
+    (steps : OperandSteps h.entry ready extra)
+    (clear : findLocalKind? extra h.parameter = none)
+    (control : ready.control = .code (.let decl k))
+    (call : decl.value = .fvar h.parameter args)
+    (classified : args.mapM (supportedArgKind? (extra ++
+      semanticParameterLocalKinds h.receiver.params.toList h.kinds.toList)) = some actual)
+    (fits : kindsRefine actual (ks.extract caps.size ks.size) = true)
+    (read : evalArgs ready.env args = .ok vs)
+    (nonempty : args.isEmpty = false)
+    (push : coreStep ready = .next pending) (invoke : coreStep pending = .next t)
+    (entered : t.control = .code body) (same : t.frames = pending.frames) :
+    (∃ n, CoreSteps n a.start t) ∧ pending.program = s.program ∧
+    lookup ready.env h.parameter = some (.object (.heap s.runtime.nextLocation)) ∧
+    (∃ rt, takeClosureApplication pending.runtime s.runtime.nextLocation =
+      .ok (rt, fn, d.params.size, caps)) ∧
+    invokeClosure pending (.object (.heap s.runtime.nextLocation)) vs = .next t ∧
+    (caps ++ vs).size = d.params.size ∧ bindParams d.params (caps ++ vs) = .ok t.env ∧
+    SemanticValuesAtAbi ks.toList (caps ++ vs).toList := by
+  obtain ⟨⟨_, path⟩, prog, hit, live, left⟩ := h.transfer steps clear
+  have notEmpty : vs.isEmpty = false := by
+    simpa only [Array.isEmpty, evalArgs_size_of_ok read] using nonempty
+  have toCall : coreStep ready =
+      .next { pushBindFrame ready decl k with
+        control := .invokeValue (.object (.heap s.runtime.nextLocation)) vs } := by
+    simp [coreStep, control, evalLetValue, call, lookupValue, hit, read, notEmpty,
+      Bind.bind, Except.bind, Pure.pure, Except.pure, pushBindFrame]
+  have eq := CoreResult.next.inj (push.symm.trans toCall)
+  have pc : pending.control = .invokeValue (.object (.heap s.runtime.nextLocation)) vs :=
+    congrArg MachineState.control eq
+  have program := (congrArg MachineState.program eq).trans prog
+  have here : LivePap pending.runtime s.runtime.nextLocation fn d.params.size caps := by
+    rw [eq]
+    exact live
+  obtain ⟨loc, rt, name, n, fixed, atLoc, take, invokeDecl⟩ :=
+    closure_invoke_invert pc invoke
+  cases ObjectRef.heap.inj (Value.object.inj atLoc)
+  obtain ⟨nameEq, arityEq, fixedEq⟩ := here.take take
+  subst name n fixed
+  obtain ⟨target, found, _, arity, bound⟩ := invokeDecl_saturated_invert invokeDecl entered same
+  change pending.program.findDecl? _ = _ at found
+  rw [program, a.found] at found
+  cases found
+  have short : caps.size < ks.size := by
+    rw [declarationParameterKinds?_size_of_some a.params, evalArgs_size_of_ok a.read]
+    exact a.short
+  refine ⟨chain path (.step push (.step invoke (.refl _))), program, hit, ⟨_, take⟩, ?_,
+    arity, bound, join_rows short.le left (steps.values h.caller classified fits read)⟩
+  simpa only [coreStep, pc] using invoke
+
+end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

@@ -64,13 +64,36 @@ theorem LivePap.take {name : Name} {count : Nat} {fixed : Array Value}
   cases Option.some.inj (found.symm.trans hit)
   exact HeapObject.closure.inj (obj.symm.trans payload)
 
+/-- The only initial argument typing is for the enclosing function.
+The declaration and parameter row come from the same source program. -/
+structure SourceEntry (start : MachineState) where
+  name : Name
+  owner : LCNF.Decl .impure
+  body : LCNF.Code .impure
+  kinds : Array AbiKind
+  inputs : Array Value
+  found : start.program.findDecl? name = some owner
+  internal : owner.value = .code body
+  control : start.control = .code body
+  params : declarationParameterKinds? start.program owner = some kinds
+  bind : bindParams owner.params inputs = .ok start.env
+  typed : SemanticValuesAtAbi kinds.toList inputs.toList
+
+def SourceEntry.locals {start : MachineState} (e : SourceEntry start) : LocalKinds :=
+  semanticParameterLocalKinds e.owner.params.toList e.kinds.toList
+
+theorem SourceEntry.caller {start : MachineState} (e : SourceEntry start) :
+    SemanticEnvAtLocalKinds e.locals start.env :=
+  e.typed.semanticEnv_of_bindParams
+    (by rw [Array.length_toList, declarationParameterKinds?_size_of_some e.params]) e.bind
+
 /-- Source facts at the allocating let. Classification uses the actual
 declaration's effective parameters, including erased positions. -/
 structure Capture (s : MachineState) (fn : Name) (d : LCNF.Decl .impure)
     (ks : Array AbiKind) (caps : Array Value) where
   start : MachineState
   extra : LocalKinds
-  locals : LocalKinds
+  entry : SourceEntry start
   actual : Array AbiKind
   decl : LCNF.LetDecl .impure
   args : Array (LCNF.Arg .impure)
@@ -80,8 +103,7 @@ structure Capture (s : MachineState) (fn : Name) (d : LCNF.Decl .impure)
   pap : decl.value = .pap fn args
   found : s.program.findDecl? fn = some d
   params : declarationParameterKinds? s.program d = some ks
-  caller : SemanticEnvAtLocalKinds locals s.env
-  classified : args.mapM (supportedArgKind? (extra ++ locals)) = some actual
+  classified : args.mapM (supportedArgKind? (extra ++ entry.locals)) = some actual
   fits : kindsRefine actual (ks.extract 0 args.size) = true
   read : evalArgs s.env args = .ok caps
   short : args.size < d.params.size
@@ -106,6 +128,6 @@ theorem Capture.allocate (a : Capture s fn d ks caps) :
       Bind.bind, Except.bind, Pure.pure, Except.pure, bound, MachineState.continueWith]
   · simp [bound, MachineState.continueWith, alloc, findCell?]
   · rw [len]
-    exact a.preparation.values a.caller a.classified a.fits a.read
+    exact a.preparation.values a.entry.caller a.classified a.fits a.read
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

@@ -67,16 +67,21 @@ inductive OperandSteps (start : MachineState) : MachineState → LocalKinds → 
       (producer : OperandProducer d.value kind)
       (ok : evalLetValue s d = .ok (rt, .value v)) :
       OperandSteps start (s.continueWith rt (bind s.env d.fvarId v) k)
-        (insertLocal kinds d.fvarId kind)
+        ((d.fvarId, kind) :: kinds)
 
 variable {start s : MachineState} {extra : LocalKinds}
 
-/-- No additional kind is an assumption on the caller or the callee. -/
-theorem OperandSteps.typed (steps : OperandSteps start s extra) :
-    SemanticEnvAtLocalKinds extra s.env := by
+/-- The initial row is typed before the first producer runs. Newer
+bindings appear first, just as in the interpreter's environment. -/
+theorem OperandSteps.extend (steps : OperandSteps start s extra) {locals : LocalKinds}
+    (caller : SemanticEnvAtLocalKinds locals start.env) :
+    SemanticEnvAtLocalKinds (extra ++ locals) s.env := by
   induction steps with
-  | nil => intro x k h; cases h
-  | step _ _ producer ok ih => exact ih.bind_insertLocal (producer.effect ok).1
+  | nil => exact caller
+  | @step s kinds d _ _ _ _ _ _ producer ok ih =>
+    intro x k found v get
+    apply ih.bind_insertLocal (fvarId := d.fvarId) (producer.effect ok).1 x k _ get
+    simpa [Fir.Wasm.findLocalKind?_insertLocal, findLocalKind?] using found
 
 /-- Prefer the established producer kind and otherwise use the ordinary
 local row. In particular, successful evaluation is required even for a
@@ -84,27 +89,11 @@ binding whose semantic typing would be vacuous in the absence of a lookup. -/
 theorem OperandSteps.values (steps : OperandSteps start s extra)
     {locals : LocalKinds} {args : Array (LCNF.Arg .impure)}
     {actual expected : Array AbiKind} {vs : Array Value}
-    (caller : SemanticEnvAtLocalKinds locals s.env)
+    (caller : SemanticEnvAtLocalKinds locals start.env)
     (classified : args.mapM (supportedArgKind? (extra ++ locals)) = some actual)
     (fits : kindsRefine actual expected = true)
     (read : evalArgs s.env args = .ok vs) :
     SemanticValuesAtAbi expected.toList vs.toList := by
-  have typed : SemanticEnvAtLocalKinds (extra ++ locals) s.env := by
-    intro x kind found v get
-    have lookupAppend (row : LocalKinds) :
-        findLocalKind? (row ++ locals) x =
-          (findLocalKind? row x).orElse (fun _ => findLocalKind? locals x) := by
-      induction row with
-      | nil => rfl
-      | cons h t ih =>
-        simp only [List.cons_append, findLocalKind?]
-        split <;> simp [ih]
-    rw [lookupAppend] at found
-    cases precise : findLocalKind? extra x with
-    | none => exact caller x kind (by simpa [precise] using found) get
-    | some value =>
-      have eq : value = kind := by simpa [precise] using found
-      exact steps.typed x kind (eq ▸ precise) get
-  exact (SemanticArgumentsAtAbi.ofKindsRefine typed classified fits).of_evalArgs read
+  exact (SemanticArgumentsAtAbi.ofKindsRefine (steps.extend caller) classified fits).of_evalArgs read
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
