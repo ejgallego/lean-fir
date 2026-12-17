@@ -21,11 +21,15 @@ import FirBlueprint.Targets.RootedPaidExternalExamples
      and nonempty prior concrete trace prefix `#[priorEv]` all succeed on the
      compiled export preserving history, `world`, and `failure?.isNone`.
 3. Retention checks on `EffectfulNamedReturn.counter_effectful_invocation`,
-   `TaggedCalls.promotedBoundary`, the stronger `hGlobalsRt`-free
-   `counter_effectful_via_paidExternal_of_layout` core theorem, and the
-   fixed-witness `witnessChoice_fixed_witness_tables_disagree` control, plus
-   `#print axioms` on all 32 core, extracted, direct, client, domain-separation,
-   and witness-control theorems. -/
+   `TaggedCalls.promotedBoundary`, the returning-path external binding stack
+   (`paidExternalAdvance_of_returning(_wide)`, `returningExternalLet_then(_wide)`,
+   `returningExternalLet_return_export(_wide)`), parametric `effectProgram`
+   returning-path consumers, negative controls (`staging_does_not_imply_returning_or_responds`
+   and `DirectionalCounterexample.coarseTObject_to_preciseObject_refutes_dropping_dir`),
+   the stronger `hGlobalsRt`-free `counter_effectful_via_paidExternal_of_layout`
+   core theorem, and the fixed-witness `witnessChoice_fixed_witness_tables_disagree`
+   control, plus `#print axioms` on all 50 core, returning-path, extracted, direct,
+   client, negative-control, domain-separation, and witness-control theorems. -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete
@@ -218,14 +222,73 @@ run_cmd do
   | _ => throwError "expected 3 concrete trace events on nonempty-history store"
 
 -- Direct counter client, physical frontier proof, stronger core theorem (no `hGlobalsRt`),
--- compatibility wrapper, initial-store corollary, and fixed-witness vs store-exclusion control
+-- compatibility wrapper, initial-store corollary, returning-path external binding stack,
+-- negative controls (staging-vs-returning & directional ABI counterexample), and
+-- fixed-witness vs store-exclusion control
 #check @FirBlueprint.Targets.EffectfulNamedReturn.counter_effectful_invocation
 #check @FirBlueprint.Targets.TaggedCalls.promotedBoundary
+#check @FirBlueprint.Targets.Rooted.execSteps_split_of_done
+#check @FirBlueprint.Targets.Rooted.rows_directional_iff
+#check @FirBlueprint.Targets.Rooted.rows_directional_of_wide
+#check @FirBlueprint.Targets.Rooted.rows_semanticValuesAtAbi
+#check @FirBlueprint.Targets.Rooted.paidExternalAdvance_of_returning
+#check @FirBlueprint.Targets.Rooted.paidExternalAdvance_of_returning_wide
+#check @FirBlueprint.Targets.Rooted.returningExternalLet_then
+#check @FirBlueprint.Targets.Rooted.returningExternalLet_then_wide
+#check @FirBlueprint.Targets.Rooted.returningExternalLet_return_export
+#check @FirBlueprint.Targets.Rooted.returningExternalLet_return_export_wide
+#check @FirBlueprint.Targets.RootedPaidExternalExamples.DirectionalCounterexample.coarseTObject_to_preciseObject_refutes_dropping_dir
+#check @FirBlueprint.Targets.RootedPaidExternalExamples.effectProgram_body_returning_via_paidExternal
+#check @FirBlueprint.Targets.RootedPaidExternalExamples.effectProgram_returning_via_paidExternal
+#check @FirBlueprint.Targets.RootedPaidExternalExamples.staging_does_not_imply_returning_or_responds
 #check @FirBlueprint.Targets.RootedPaidExternalExamples.empty_globals_of_empty_layout
 #check @FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal_of_layout
 #check @FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal
 #check @FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_initial_via_paidExternal
 #check @FirBlueprint.Targets.RootedPaidExternalExamples.witnessChoice_fixed_witness_tables_disagree
+
+-- Compile-time specialization check: `paidExternalAdvance_of_returning_wide` drops
+-- `read`, `called`, `resKindEq`, and `dir`, and delivers both continuation `Focus`
+-- at `reserve - cost` and the strictly shorter residual source run `count - 3 < count`.
+example {program : Fir.LeanIR.ImpureProgram} {ctx : Fir.Wasm.Context}
+    {sym : Fir.Wasm.Module} {fn : Fir.Wasm.Function} {target : FirTalos.AdaptedModule}
+    {hosts : FirTalos.Concrete.ResolvedHosts} {impl : ExternalImpl} {rt : RuntimeState}
+    {env : Env} {decl : LCNF.LetDecl .impure} {body tail : LCNF.Code .impure}
+    {spec : ConcreteSupportedFunction program ctx body sym fn target hosts}
+    {physical : FirTalos.Correctness.StructuredWasmState Host} {reserve count : Nat}
+    {final : MachineState} {obs : Observation} {retVal : Value}
+    {name : Name} {xs : Array (LCNF.Arg .impure)} {callee : LCNF.Decl .impure}
+    {params : Array AbiKind} {resKind : AbiKind}
+    {admits : ExternalRequest → AbiKind → Prop}
+    {price : ExternalRequest → RuntimeState → ExternalResponse → Nat}
+    {extra : ConcreteExternalRequest → ConcreteRuntimeState → ConcreteExternalResponse → Prop}
+    (fap : decl.value = .fap name xs)
+    (found : ctx.program.findDecl? name = some callee)
+    (ext : ∃ metadata, callee.value = .extern metadata)
+    (nonempty : xs.isEmpty = false)
+    (sig : ExternalTypes.signature { params := callee.params.map (·.type), result := callee.type } =
+      .ok { params, results := #[resKind] })
+    (wideParams : params.toList.all FirBlueprint.Targets.ExternalSite.wide = true)
+    (wideResult : resKind ≠ .object ∧ resKind ≠ .tagged)
+    (steps : ExecSteps impl count (FirTalos.Correctness.sourceCodeState ctx rt env (.let decl tail)) final)
+    (done : executeStep impl final = .done obs)
+    (returned : obs.outcome = .returned retVal)
+    (handler : PaidExternalHandler admits physical.store.host.externals impl price extra)
+    (admitted : ∀ vs resp,
+      evalArgs env xs = .ok vs →
+      SemanticValuesAtAbi params.toList vs.toList →
+      impl.call (declarationExternalRequest callee vs) rt = .ok resp →
+      admits (declarationExternalRequest callee vs) resKind)
+    (payable : ∀ vs resp,
+      evalArgs env xs = .ok vs →
+      SemanticValuesAtAbi params.toList vs.toList →
+      impl.call (declarationExternalRequest callee vs) rt = .ok resp →
+      price (declarationExternalRequest callee vs) rt resp ≤ reserve)
+    (aligned : Focus spec impl
+      (FirTalos.Correctness.sourceCodeState ctx rt env (.let decl tail))
+      (.let decl tail) reserve physical) :=
+  paidExternalAdvance_of_returning_wide fap found ext nonempty sig wideParams wideResult
+    steps done returned handler admitted payable aligned
 
 -- Compile-time check that `counter_effectful_via_paidExternal_of_layout` takes no `rt.globals = []` premise
 example {rt : RuntimeState} {st : _root_.Wasm.Store Host} {w : RefinementWitness} {reserve : Nat}
@@ -239,7 +302,8 @@ example {rt : RuntimeState} {st : _root_.Wasm.Store Host} {w : RefinementWitness
     (hGlobalsSt : st.host.runtime.globals.staticLayout = []) :=
   counter_effectful_via_paidExternal_of_layout a hExt hRt hClear hTables hAbi hBudget hGlobalsSt
 
--- Axiom audit for core, extracted, direct, client, domain-separation, and witness-control declarations
+-- Axiom audit for core, returning-path external binding, extracted, direct, client,
+-- negative-control, domain-separation, and witness-control declarations
 #print axioms FirBlueprint.Targets.EffectfulNamedReturn.effectful_return_preservation
 #print axioms FirBlueprint.Targets.EffectfulNamedReturn.counter_effectful_invocation
 #print axioms FirBlueprint.Targets.EffectfulNamedReturn.counterSourceImpl_satisfies_tickNondetSpec
@@ -256,6 +320,21 @@ example {rt : RuntimeState} {st : _root_.Wasm.Store Host} {w : RefinementWitness
 #print axioms FirBlueprint.Targets.Rooted.pureAdvance_via_paidExternal
 #print axioms FirBlueprint.Targets.Rooted.returnFocus
 #print axioms FirBlueprint.Targets.Rooted.terminalExport_of_rootedYield
+#print axioms FirBlueprint.Targets.Rooted.execSteps_split_of_done
+#print axioms FirBlueprint.Targets.Rooted.rows_raw_eq_emitted_of_kindsRefine
+#print axioms FirBlueprint.Targets.Rooted.rows_directional_iff
+#print axioms FirBlueprint.Targets.Rooted.rows_declared_eq_result
+#print axioms FirBlueprint.Targets.Rooted.rows_directional_of_wide
+#print axioms FirBlueprint.Targets.Rooted.rows_directional_of_signature
+#print axioms FirBlueprint.Targets.Rooted.rows_semanticValuesAtAbi
+#print axioms FirBlueprint.Targets.Rooted.paidExternalAdvance_of_returning
+#print axioms FirBlueprint.Targets.Rooted.paidExternalAdvance_of_returning_wide
+#print axioms FirBlueprint.Targets.Rooted.returningExternalLet_then
+#print axioms FirBlueprint.Targets.Rooted.returningExternalLet_then_wide
+#print axioms FirBlueprint.Targets.Rooted.returningExternalLet_return_export
+#print axioms FirBlueprint.Targets.Rooted.focus_return_local_compatible
+#print axioms FirBlueprint.Targets.Rooted.returningExternalLet_return_export_wide
+#print axioms FirBlueprint.Targets.RootedPaidExternalExamples.DirectionalCounterexample.coarseTObject_to_preciseObject_refutes_dropping_dir
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_paidExternal_step
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_paidExternal_export
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_underpriced_fails_handler
@@ -264,9 +343,12 @@ example {rt : RuntimeState} {st : _root_.Wasm.Store Host} {w : RefinementWitness
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.effectProgram_supported_export
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.tick_paidExternal_step
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.empty_globals_of_empty_layout
+#print axioms FirBlueprint.Targets.RootedPaidExternalExamples.effectProgram_body_returning_via_paidExternal
+#print axioms FirBlueprint.Targets.RootedPaidExternalExamples.effectProgram_returning_via_paidExternal
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal_of_layout
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_initial_via_paidExternal
+#print axioms FirBlueprint.Targets.RootedPaidExternalExamples.staging_does_not_imply_returning_or_responds
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.concreteRuntimeRel_not_implies_addressSpaceBudget_zero
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.overLimitCursor_direct_but_no_paid_or_focus
 #print axioms FirBlueprint.Targets.RootedPaidExternalExamples.dirtyFailure_direct_but_no_focus
