@@ -8,15 +8,17 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/proof-priorities` | Use the [general proof criterion and review queue](../blueprint/README.md#proof-swarms-and-retirement) for subsequent assignments. General return remains open. |
-| Named-call roadmap | Neon | `.worktrees/neon-scale-01` | Counter entry `cd8ab8e83` integrated in `3606175ae`. No active worker leases. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-4.37-realizations` on `integration/external-binding-review` | Use the [general proof criterion and review queue](../blueprint/README.md#proof-swarms-and-retirement) for subsequent assignments. General return remains open. |
+| Named-call roadmap | Neon | `.worktrees/neon-scale-01` | Returning binding checkpoint `0ec09e72d` on `neon/external-binding` follows counter entry in `3606175ae`. No active worker leases. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
 
 ## Proof checkpoints
 
 [Both counter proofs](../blueprint/FirBlueprint/Chapters/NamedEntry.lean)
 share response evidence. The paid proof derives arity and the entry frame
-from the generated declaration. The body still follows two fixed calls.
-Keep the direct proof for inputs excluded by the paid entry frame.
+from the generated declaration. The [returning binding rule](../blueprint/FirBlueprint/Targets/RootedExternalBinding.lean)
+now supplies the residual execution and reserve for the second call.
+The two-call program is fixed. Keep the direct proof for inputs excluded
+by the paid entry frame.
 The earlier four-hour campaign ended. Its lease table at `3606175ae`
 is historical.
 
@@ -33,7 +35,9 @@ is historical.
   preserve ordered events for the two-call program under a local response
   law. The frame's conditional pure laws admit even the mismatched handler.
   The [roadmap](../blueprint/FirBlueprint/Chapters/Roadmap.lean) separates
-  the next external binding proof from saved-caller liveness and acceptance.
+  returning executions from readiness at arbitrary prefixes. The next
+  question is how to derive the signature, admitted domain and budget
+  conditions from a source invariant for more than one program.
 - [Padded modules](../blueprint/FirBlueprint/Targets/PapPadAcceptance.lean)
   require unique printed exports in addition to the symbolic name conditions.
   This resolves physical validation for the stated family.

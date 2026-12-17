@@ -286,9 +286,21 @@ example {program : Fir.LeanIR.ImpureProgram} {ctx : Fir.Wasm.Context}
       price (declarationExternalRequest callee vs) rt resp ≤ reserve)
     (aligned : Focus spec impl
       (FirTalos.Correctness.sourceCodeState ctx rt env (.let decl tail))
-      (.let decl tail) reserve physical) :=
-  paidExternalAdvance_of_returning_wide fap found ext nonempty sig wideParams wideResult
-    steps done returned handler admitted payable aligned
+      (.let decl tail) reserve physical) :
+    ∃ vs resp last,
+      let req := declarationExternalRequest callee vs
+      let resumed := FirTalos.Correctness.sourceCodeState ctx
+        (semanticExternalRuntimeAfter req rt resp)
+        (Fir.LeanIR.Impure.bind env decl.fvarId resp.value) tail
+      evalArgs env xs = .ok vs ∧ impl.call req rt = .ok resp ∧
+      count - 3 < count ∧ ExecSteps impl (count - 3) resumed final ∧
+      ExecEvaluates impl resumed obs ∧
+      Focus spec impl resumed tail (reserve - price req rt resp) last := by
+  obtain ⟨vs, resp, read, called, _, _, _, _, three, _, rest, eval,
+      _, last, _, _, _, nextFocus, _⟩ :=
+    paidExternalAdvance_of_returning_wide fap found ext nonempty sig wideParams wideResult
+      steps done returned handler admitted payable aligned
+  exact ⟨vs, resp, last, read, called, by omega, rest, eval, nextFocus⟩
 
 -- Compile-time check that `counter_effectful_via_paidExternal_of_layout` takes no `rt.globals = []` premise
 example {rt : RuntimeState} {st : _root_.Wasm.Store Host} {w : RefinementWitness} {reserve : Nat}

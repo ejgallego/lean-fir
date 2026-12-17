@@ -546,9 +546,15 @@ would repeat the {bpref "nat-uniform-incompatible"}[uniform budget problem].
   The {bpref "paid-external-counter-domain-separations"}[three entry examples] show why the full frame excludes some direct inputs.
   The paid proof obtains its {bpref "named-entry-frame"}[entry frame]
   from the {bpref "named-entry-generated"}[generated declaration].
-  Its body still follows two specific calls and a return.
-  Can the source invariant supply the next binding step for any
-  admitted external call?
+  The {bpref "paid-external-returning"}[returning binding rule]
+  carries the shorter source execution into an arbitrary continuation.
+  Both the {bpref "paid-external-returning-pair"}[two-call body] and the
+  {bpref "paid-external-returning-export"}[single-call export] use it.
+  A {bpref "paid-external-staged-rejection"}[staged call] can still
+  fail, and a {bpref "paid-external-direction-control"}[returning call]
+  can lack the required operand representation. Which source invariant
+  supplies the directional check, domain membership and a sufficient
+  budget at each admitted site?
   The {bpref "paid-external-tick"}[shifted handler test] checks the
   response law independently of the pure laws.
 * The {bpref "shared-box-continuation-run"}[saved caller] reads the box

@@ -807,8 +807,9 @@ satisfying `PaidExternalHandler tickAdmits`, ANY pricing function `price` with
 two-call total `c1 + c2 ≤ reserve`, ANY response postcondition `extra`, and ANY
 returning source body execution (`hSteps`, `hDone`, `hRet`).
 
-Chains two calls to `paidExternalAdvance_of_returning_wide` (peeling 3 steps and
-consuming `price` at each step: `count → count - 3 → count - 6`,
+Use `returningExternalLet_then_wide` for the first call and
+`paidExternalAdvance_of_returning_wide` for the second (peeling 3 steps
+and consuming `price` at each step: `count → count - 3 → count - 6`,
 `reserve → reserve - c1 → reserve - c1 - c2`) into `focus_return_local_compatible`
 + `returnFocus`, without assuming `counterSourceImpl` or hardcoding either call's
 response. -/
@@ -1310,9 +1311,9 @@ private theorem counterSourceImpl_effectProgram_evaluates (a : UInt64) (rt : Run
 
 /-- End-to-end two-call effectful execution of `EffectfulNamedReturn.effectProgram`
 under `counterSourceImpl` / `counterConcreteImpl`, proved as a direct
-specialization of `effectProgram_returning_via_paidExternal` (chaining two
-`paidExternalAdvance_of_returning_wide` steps and dropping both
-`tick_paidExternal_step` calls and manual `cases` trace-splicing).
+specialization of `effectProgram_returning_via_paidExternal`. The independent
+source execution supplies both responses. The paid proof uses the general
+binding rule and its continuation for the two calls.
 
 Retains the exact 7 premises (no `rt.globals = []`), exact `world = rt.world + 2`,
 **literal concrete trace prefix equality**, unchanged `heapCursor`, least source

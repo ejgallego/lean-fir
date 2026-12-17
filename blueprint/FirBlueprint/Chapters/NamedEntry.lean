@@ -1473,6 +1473,64 @@ Take the return step, extract the yielded state and finish the structured
 path. The final control steps leave the store unchanged.
 :::
 
+### What a returning execution tells us
+
+An external binding stages the arguments before the handler answers.
+If the whole source execution returns, we can recover the answer and
+continue from the very run that supplied it.
+
+:::theorem "paid-external-direction" (parent := "execution") (uses := "external-site-rows, abi-kind-refinement, rooted-spine, semantic-value-at-abi") (lean := "FirBlueprint.Targets.Rooted.rows_directional_iff, FirBlueprint.Targets.Rooted.rows_raw_eq_emitted_of_kindsRefine, FirBlueprint.Targets.Rooted.rows_declared_eq_result, FirBlueprint.Targets.Rooted.rows_directional_of_wide, FirBlueprint.Targets.Rooted.rows_directional_of_signature, FirBlueprint.Targets.Rooted.rows_semanticValuesAtAbi") (autoDeps := false)
+For a compiled external site, the directional check holds exactly when
+the raw kinds refine the parameter kinds and the binding annotation
+agrees with the result kind. At a compatible focus, successfully read
+arguments then have the semantic types required by the callee.
+A sufficient signature test excludes `object`, `tagged` and `erased`
+parameters and excludes `object` and `tagged` results.
+:::
+:::proof "paid-external-direction" (uses := "external-site-wide")
+The compiler's argument evidence makes the raw and emitted kinds
+agree under refinement. Type the raw values using the compiled reads
+and the related local environment, then transfer them to the parameters.
+For wide parameters, compatibility gives the required refinement.
+:::
+
+:::theorem "paid-external-returning" (parent := "execution") (uses := "paid-external-response, rooted-spine, external-site-rows, executable_evaluation, semantic-value-at-abi") (lean := "FirBlueprint.Targets.Rooted.paidExternalAdvance_of_returning, FirBlueprint.Targets.Rooted.paidExternalAdvance_of_returning_wide, FirBlueprint.Targets.Rooted.execSteps_split_of_done, FirBlueprint.Targets.Rooted.returningExternalLet_then, FirBlueprint.Targets.Rooted.returningExternalLet_then_wide") (autoDeps := false)
+Consider a nonempty external call in a let binding at a validated root
+focus. The continuation is arbitrary. Assume a returning source execution
+of `n` steps, the external declaration and directional check, and a paid
+handler law for the installed handler. For an actual successful call on
+typed arguments, establish membership in the handler domain and show
+that its price fits this invocation's reserve.
+
+Three steps bind the response. The remaining `n - 3` steps reach the
+same final source state with the same observation. The generated path
+reaches the corresponding focus with the handler unchanged and the
+price deducted. A proof for that shorter continuation can therefore
+finish the target path. The wide version uses the signature test above.
+:::
+:::proof "paid-external-returning" (uses := "external-site-static, external-site-response, paid-external-direction, paid-external-advance")
+Recover the compiled site from validation. A failed operand read or
+handler error would contradict the source return. Type the actual
+arguments, apply the handler law at the current reserve and take the
+paid step. Determinism identifies its source prefix with the first
+three steps of the supplied execution. Pass the residual execution
+and focus to the continuation proof and concatenate the target paths.
+:::
+
+:::theorem "paid-external-returning-export" (parent := "execution") (uses := "paid-external-response, supported-export-package, rooted-spine, executable_evaluation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.Rooted.returningExternalLet_return_export, FirBlueprint.Targets.Rooted.returningExternalLet_return_export_wide, FirBlueprint.Targets.Rooted.focus_return_local_compatible") (autoDeps := false)
+Suppose the body immediately returns the bound result. Start at the
+export's function entry with the correct arity and the returning binding
+hypotheses. Require that the compatible local result refines the export
+result kind. The body takes four source steps. The export with empty
+caller suffix satisfies the return relation and any store property
+derived from the response evidence.
+:::
+:::proof "paid-external-returning-export" (uses := "paid-external-returning, paid-external-return")
+Recover the return local and its compatibility from validation at
+the resumed focus. Run the return step, identify the terminal state
+by determinism and transfer the store property to the halted export.
+:::
+
 ### A positive price and a zero price
 
 :::theorem "paid-external-promotion" (parent := "execution") (uses := "tagged-arithmetic, lcnf-entry-condition, paid-external-response, concrete-export-termination, return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_paidExternal_step, FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_paidExternal_export, FirBlueprint.Targets.RootedPaidExternalExamples.promotedNatAdd_underpriced_fails_handler") (autoDeps := false)
@@ -1485,9 +1543,11 @@ returns for every caller suffix. The least source fuel is six.
 Even allowing an arbitrary extra property, a uniform handler law that
 prices this request at 39 bytes is false.
 :::
-:::proof "paid-external-promotion" (uses := "tagged-compiler, tagged-entry, tagged-path, numeric-space, paid-external-pure, paid-external-advance, paid-external-return, named-body-evidence, mixed-pressure-entry")
-Prepare the operands, apply the pure response law at reserve 40 and
-finish the return. For the pricing contradiction choose a different
+:::proof "paid-external-promotion" (uses := "tagged-compiler, tagged-entry, tagged-path, numeric-space, paid-external-pure, paid-external-advance, paid-external-returning-export, named-body-evidence, mixed-pressure-entry")
+The step test uses the explicit site. For the export, first construct
+the four source steps independently. Apply the wide binding and return
+rule with the pure response law at reserve 40, then account for named
+entry and the caller suffix. For the pricing contradiction choose a different
 heap with exactly 40 bytes left. Determinism fixes the same concrete
 response under either price. Allocation reaches the address limit,
 where the cheaper law would still promise one byte of headroom.
@@ -1504,7 +1564,7 @@ and appends one concrete event without moving the cursor. The shifted
 implementation fails the law for any price payable at input zero on
 the initial runtime, even with no extra demand on the response.
 :::
-:::proof "paid-external-tick" (uses := "named-effectful-counter-response, paid-external-advance, external-site-static")
+:::proof "paid-external-tick" (uses := "named-effectful-counter-response, paid-external-advance, external-site-static, paid-external-direction")
 Reconstruct the request from the local read and the compiled signature.
 Use the same single response as the direct proof. The unchanged heap
 preserves the reserve. At the initial call the shifted target returns
@@ -1530,6 +1590,25 @@ The first source binding would require a matching concrete slot.
 An empty layout leaves no such slot.
 :::
 
+:::theorem "paid-external-returning-pair" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, entry-frame-bundle, address-space, paid-external-response, executable_evaluation, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.effectProgram_body_returning_via_paidExternal, FirBlueprint.Targets.RootedPaidExternalExamples.effectProgram_returning_via_paidExternal") (autoDeps := false)
+Fix the two-call program but allow any source implementation and
+installed handler satisfying the paid tick law. Assume a successful
+source return, the entry conditions including the three conditional
+pure laws, and an empty concrete global layout. The reserve must cover
+the first price and the sum of the two prices on successive responses.
+
+The body takes seven steps. With named entry, the least source fuel
+is nine. The export preserves every caller suffix and any store property
+derived from the two related responses and their additional guarantees.
+:::
+:::proof "paid-external-returning-pair" (uses := "named-entry-generated, named-entry-frame, empty-globals-of-empty-layout, named-effectful-compiled, paid-external-returning, paid-external-return, named-body-evidence")
+Use the generated declaration to enter the body. Pass the first
+response, the remaining source steps and the reduced reserve to the
+second binding. Its argument is the first result. Subtract the first
+price from the sum bound and finish at the return local. Both calls
+use the same installed handler.
+:::
+
 :::theorem "paid-external-counter" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, entry-frame-bundle, address-space, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal_of_layout, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_initial_via_paidExternal") (autoDeps := false)
 For related runtimes with the concrete counter installed, assume a clear
 failure channel, agreement of closure tables, ABI alignment of allocated
@@ -1540,15 +1619,36 @@ by two and appends exactly the two expected events to the original
 concrete trace. The generated initial store supplies all these entry
 facts at reserve zero.
 :::
-:::proof "paid-external-counter" (uses := "named-effectful-compiled, named-entry-generated, named-entry-frame, empty-globals-of-empty-layout, named-effectful-pure-laws, paid-external-tick, paid-external-return, named-body-evidence")
-Derive empty source globals from the concrete layout. The generated
-declaration and export select the same function, so the entry frame
-and parameter count apply to that export. Use the conditional pure
-laws to build the frame. Apply the tick rule twice, passing the first
-result and updated runtime into the second call. The validated state
-after that call supplies the lookup and compatible kind of the return
-local. Keep both trace equations through the return, then lift the
-empty-suffix run to arbitrary caller stacks.
+:::proof "paid-external-counter" (uses := "paid-external-returning-pair, named-effectful-pure-laws, paid-external-tick")
+Construct the eight source steps independently with the counter handler.
+Specialize the two-call theorem at zero cost. The two response laws
+give the ordered events, world increments and unchanged cursor.
+:::
+
+### Two limits of the binding rule
+
+:::theorem "paid-external-staged-rejection" (parent := "execution") (uses := "named-effectful-program, rooted-spine, external-site-rows, external-site-source, executable_evaluation") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.staging_does_not_imply_returning_or_responds") (autoDeps := false)
+At the first tick on input zero, the rejecting source handler allows
+a validated focus and a directional site. The source stages the call
+and reaches the external request, yet no response succeeds and no
+execution from that focus returns.
+:::
+:::proof "paid-external-staged-rejection" (uses := "named-entry-generated, named-entry-frame, named-effectful-compiled, external-site-static, external-site-response")
+Construct the entry and the first source step. The handler rejects
+the resulting request. A returning execution would supply a response.
+:::
+
+:::theorem "paid-external-direction-control" (parent := "execution") (uses := "paid-external-response, external-site-rows, rooted-spine, semantic-value-at-abi, external-call-shape, executable_evaluation") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.DirectionalCounterexample.coarseTObject_to_preciseObject_refutes_dropping_dir") (autoDeps := false)
+A compiled call passes a tagged zero from a `tobject` local to an
+`object` parameter. There is a validated focus, a zero-price handler
+law and a four-step returning source body. Yet the operand lacks the
+required semantic type. No concrete request at that parameter kind
+relates to the source request, and the successful call shape fails.
+:::
+:::proof "paid-external-direction-control" (uses := "named-entry-generated, named-entry-frame, external-site-static, abi-kind-refinement")
+Build the export and its initial frame, then read the actual compiled
+kinds. The emitted kind is still `tobject`. The handler law applies
+only to related requests, so it cannot establish the missing relation.
 :::
 
 ### Which stores can enter the proof?
