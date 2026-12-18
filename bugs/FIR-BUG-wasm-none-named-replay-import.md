@@ -12,7 +12,9 @@ reproduction: blueprint/Tests/PapSource.lean
 regression: blueprint/Tests/PapSource.lean
 ---
 
-# Named call replay selected a different capture descriptor
+# Summary
+
+The named call replay selected a different capture descriptor.
 
 ## Minimal reproduction
 
