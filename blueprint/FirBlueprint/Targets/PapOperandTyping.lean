@@ -33,7 +33,7 @@ theorem OperandProducer.effect
     (producer : OperandProducer d.value kind)
     (ok : evalLetValue s d = .ok (rt, .value v)) :
     SemanticValueAtAbi kind v ∧
-      (rt = s.runtime ∨ ∃ obj, rt = (alloc s.runtime obj).1) := by
+      (rt = s.runtime ∨ ∃ ty arg, rt = (alloc s.runtime (.boxed ty arg)).1) := by
   generalize hv : d.value = rhs at producer
   unfold evalLetValue at ok
   rw [hv] at ok
@@ -45,7 +45,7 @@ theorem OperandProducer.effect
       cases arg <;> simp [read, box, heap, Bind.bind, Except.bind, Pure.pure, Except.pure] at ok
       all_goals
         obtain ⟨rfl, rfl⟩ := ok
-        exact ⟨.object, .inr ⟨.boxed ty _, rfl⟩⟩
+        exact ⟨.object, .inr ⟨ty, _, rfl⟩⟩
   | @immediate info args empty =>
     cases read : evalArgs s.env args with
     | error => simp [read, Bind.bind, Except.bind] at ok

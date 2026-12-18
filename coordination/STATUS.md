@@ -8,18 +8,20 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `integration/fir-ii-typed-callback` | [Wave D](../docs/fir-ii-source-typing.md) derives callback entry types through one named parameter. Next review the store construction at the call site. Apply the [general proof criterion](../blueprint/README.md#proof-swarms-and-retirement). |
+| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/callback-stores` | [Wave E](../docs/fir-ii-source-typing.md) constructs receiver stores. Next connect the numeric prefix. Apply the [general proof criterion](../blueprint/README.md#proof-swarms-and-retirement). |
 | Named-call roadmap | Neon | `.worktrees/neon-scale-01` | Returning binding checkpoint `0ec09e72d` on `neon/external-binding` follows counter entry in `3606175ae`. No active worker leases. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
 
 ## Proof checkpoints
 
-Wave C landed locally at `6bbe25de7`. The [dispatch proof](../blueprint/FirBlueprint/Targets/PapRelocatedEntry.lean#L185)
+Wave C landed locally at `6bbe25de7`. The [dispatch proof](../blueprint/FirBlueprint/Targets/PapRelocatedEntry.lean#L191)
 reaches the direct body in ordinary and filtered modules given typed source
 bindings and independently related stores. [Wave D](../blueprint/FirBlueprint/Targets/PapSourceDispatch.lean)
 derives those callee bindings from typed enclosing inputs, producer steps,
-a named transfer and observed saturated source entry. It preserves the
-separate origin and capacity conditions. Constructing the stores,
-executing the body and general return remain open.
+a named transfer and observed saturated source entry. [Wave E](../blueprint/FirBlueprint/Targets/PapReceiverStores.lean)
+propagates entry origin and extends each module’s witness through receiver
+boxes. [The host helpers](../blueprint/FirBlueprint/Targets/PapAllocationStores.lean)
+supply the earlier relation under capture, allocation and capacity conditions.
+The compiled prefix, body execution and general return remain open.
 
 [Both counter proofs](../blueprint/FirBlueprint/Chapters/NamedEntry.lean)
 share response evidence. The paid proof derives arity and the entry frame

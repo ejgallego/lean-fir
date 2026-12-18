@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.PapSourceDispatch
+import FirBlueprint.Targets.PapAllocationStores
 import Fir.LeanIR.InterpreterExamples
 
 /-! Regression controls for the typed source route. No compiled behavior
@@ -206,6 +206,17 @@ example (n : UInt64) :
     simp only [findCell?] at hit
     split_ifs at hit <;> cases hit <;> simp [caps, UInt32.size] <;> split <;> decide
 
+-- The post-PAP store remains a sufficient input even with an arbitrarily
+-- large payload in the receiver. No Boolean decision procedure for validation.
+open Fir.Wasm.Concrete in
+example (n : UInt64) {first : ConcreteRuntimeState} {heap : MemoryState}
+    {addr : Word32} {w : RefinementWitness}
+    (related : ConcreteRuntimeRel first w (hop n).before.runtime)
+    (ok : boxScalar first.heap (.uint64 n) = .ok (heap, addr)) :
+    ∃ next, w.Extends next ∧
+      ConcreteRuntimeRel { first with heap } next (pending n).runtime :=
+  (PhysicalBoxes.push (.uint64 n) .nil rfl ok).refines related
+
 -- A preceding live target has the same arity and capture count. It
 -- returns the receiver's new box instead of the captured box.
 run_cmd do
@@ -237,6 +248,8 @@ run_cmd do
 -- This exercises lowering directly, independently of whole-program admission.
 run_cmd do
   let prog := (start 0).program
+  unless (validateSupported prog).isOk && !closureFlowSafeProgram prog do
+    throwError "the named example no longer separates validation from closure flow"
   for filter in [none, some (targets prog)] do
     let .ok sm := lowerWithClosureTargetFilter prog filter
       | throwError "source fixture did not lower"
@@ -253,5 +266,56 @@ run_cmd do
           .uint64 (Fir.Wasm.Concrete.Word32.ofUInt32 result) | throwError "bad result box"
       unless value == n && snap.function == `project && snap.captures.size == 2 &&
           st.host.failure?.isNone do throwError "wrong value, target or capture count"
+
+-- Replay the host operations independently. Padding moves the closure's
+-- numeric ID. Both the host replay and actual module must keep its identity.
+open Fir.Wasm.Concrete in
+run_cmd do
+  for shared in [false, true] do
+    let earlier := { target with name := `unused }
+    let tail := if shared then LCNF.Code.inc c 1 false false code else code
+    let main := { owner with value := .code (.let boxDecl (.let makePap tail)) }
+    let prog : Fir.LeanIR.ImpureProgram := ⟨#[earlier, target, receiver, main]⟩
+    let .ok full := lowerSupported prog | throwError "ordinary lowering"
+    let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
+      | throwError "filtered lowering"
+    let mut ids := #[]
+    for sm in [full, early] do
+      let .ok adapted := FirTalos.adapt sm | throwError "adapter"
+      let .ok hosts := resolveHosts sm | throwError "hosts"
+      let m := adapted.wasmModule
+      let some index := m.findExport "main" | throwError "entry"
+      let init := initialStore sm m
+      let .ok (first, ptr) := boxScalar init.host.runtime.heap (.uint64 7)
+        | throwError "caller allocation"
+      let some (fields, result) := sm.imports.findSome? (fun i => match i.key with
+        | .runtime (.partialApply `project 3 2 fields result) => some (fields, result)
+        | _ => none) | throwError "PAP import"
+      let .Return [.i32 p] bound := partialApplyStep `project 3 2 fields result
+          (replaceHeap init first) [.i32 0, .i32 ptr.value.toUInt32]
+        | throwError "PAP allocation"
+      let before ← if shared then do
+          let .Return [] retained := incrementStep 1 false bound [.i32 p]
+            | throwError "retain"
+          pure retained
+        else pure bound
+      let .ok (last, fresh) := boxScalar before.host.runtime.heap (.uint64 7)
+        | throwError "receiver allocation"
+      let addr := Word32.ofUInt32 p
+      let .ok header := readClosureHeader last addr | throwError "lost closure"
+      unless header.refCount == (if shared then 2 else 1) && fresh != ptr &&
+          ClosureDispatchTable.lookup? sm.closureDispatch header.aux0 == some `project do throwError "wrong header"
+      ids := ids.push header.aux0
+      let .Return [.i32 1] _ := closureMatchesStep `project 3 2 (replaceHeap before last) [.i32 p]
+        | throwError "dispatch miss"
+      let .Success [.i32 result, .i64 99] st :=
+          Wasm.run 192 m index init [.i64 7, .i64 99] hosts.env | throwError "execution"
+      let some snap := st.host.closureApplication? | throwError "no call"
+      unless snap.object == addr && snap.function == `project && result == ptr.value.toUInt32 &&
+          (st.host.runtime.heap.readLiveHeader addr).isOk == shared do
+        throwError "host replay and Wasm disagree"
+    let #[a,b] := ids | throwError "missing module"
+    unless a != b do throwError "control did not relocate closure"
+    logInfo m!"named call shared={shared}, ordinary/filtered header IDs {a}/{b}"
 
 end PapSourceTest

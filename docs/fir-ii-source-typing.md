@@ -1,8 +1,8 @@
-# FIR II · Wave D · Where do closure arguments get their types?
+# FIR II · Waves D and E · Where do closure arguments get their types?
 
 [Source dispatch](../blueprint/FirBlueprint/Targets/PapSourceDispatch.lean)
 supplies the callee-typing premise of
-[the two-module dispatch theorem](../blueprint/FirBlueprint/Targets/PapRelocatedEntry.lean#L185)
+[the two-module dispatch theorem](../blueprint/FirBlueprint/Targets/PapRelocatedEntry.lean#L191)
 when a named function receives a partially applied function and calls it
 with exactly the missing arguments. The conclusion includes a source
 execution and the two conditional direct-body entries. The
@@ -77,11 +77,36 @@ result annotations and space for reference counts. Each instance of
 instruction equations, related store and physical bindings. Neither
 module borrows the other's indices.
 
-**Next experiment.** Start at the actual allocation in one module,
-carry the runtime relation through the named call and the receiver's
-next box, and construct the store required at dispatch. Test the same
-construction in the other module with different indices. The next
-boundary is capture reads, then the body, result and continuation.
+## E · Where the stores come from
+
+[Receiver dispatch](../blueprint/FirBlueprint/Targets/PapReceiverStores.lean)
+uses successful ordinary validation to recover program origin. It starts
+at internal entry with empty joins and frames. Any live closures already
+on the heap must have origin. The named fixture passes the validator
+even though the stronger closure flow check rejects its receiver.
+
+The direct and filtered paths share a source list of allocations.
+A storage-free constructor makes no change. A box records its type and
+value. Each module supplies successful concrete boxes for this list.
+Refinement extends the witness and preserves the closure pointer and
+both tables. The required runtime relation moves from the indirect call
+back to the named call, after any retain. The broader
+`source_dispatch_both` remains available without the entry restrictions.
+
+[Allocation](../blueprint/FirBlueprint/Targets/PapAllocationStores.lean)
+can supply that earlier relation. It starts with a related runtime at
+the partial application, a related physical capture row, table lookups,
+width bounds and successful allocation on the decoded lanes. It proves
+the host helper returns the mapped pointer and performs any permitted
+retain. The two proofs compose through `ReceiverStores`. The dispatch
+proof does not invoke this particular producer, so callers can also
+supply an independently established store.
+
+**Next experiment.** Connect these host operations to the adapted numeric
+prefix. In particular, derive the capture row from compiled operands and
+prove that the named parameter still reads the mapped address after the
+receiver boxes its input. The proofs do not guarantee allocation success,
+run the callback body or justify the reconstructed source semantics.
 
 ## Reproduction and limits
 
@@ -89,7 +114,7 @@ From `blueprint/` with the normal Talos setup and FIR cache environment,
 run the following checks.
 
 ```sh
-lake build FirBlueprint.Targets.PapSourceDispatch
+lake build FirBlueprint.Targets.PapAllocationStores
 lake env lean Tests/PapSource.lean
 ```
 
@@ -98,6 +123,9 @@ an arbitrary UInt64 with the closure at parameter index one, a raw erased
 slot, two heap boxes and an unused formal. Executions of both modules
 check the returned box and a saved stack suffix. A separate source control
 adds a competing closure of the same arity and tests both ownership cases.
+The padded named example compares host operations with actual executions
+for shared and last-owner calls. An unused declaration moves the callback
+from header ID one to zero under filtering.
 An incompatible unused formal still permits a source return, whereas
 the required refinement fails. [LiveMatcherProbe](../blueprint/Tests/LiveMatcherProbe.lean)
 exhibits the trap in both target modules.

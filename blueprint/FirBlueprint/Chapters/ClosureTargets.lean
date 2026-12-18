@@ -10,6 +10,7 @@ import FirBlueprint.Targets.PapResumeConcrete
 import FirBlueprint.Targets.PapPathReachable
 import FirBlueprint.Targets.PapRelocatedEntry
 import FirBlueprint.Targets.PapSourceDispatch
+import FirBlueprint.Targets.PapAllocationStores
 import FirBlueprint.Targets.PapPathExcess
 import FirBlueprint.Targets.PapPathPost
 import FirBlueprint.Targets.PapPathGap
@@ -1898,6 +1899,82 @@ last-owner consumption. Separate executions check a return value and
 a saved stack suffix. The theorem ends at entry. It does not build
 either store, establish that a call must succeed, or prove a return.
 Host-provided closures and longer chains require other arguments.
+
+## Which store reaches dispatch?
+
+:::theorem "pap-source-origin" (parent := "execution") (tags := "conditional") (uses := "pap-source-hop, pap-source-operands, closure-origin-payload, closure-target-scan") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.pending_origin") (autoDeps := false)
+Assume ordinary validation succeeds, incoming live closures have origin
+for the scanned names, and the enclosing function starts with empty
+joins and frames. Then all live closures still have origin immediately
+after the receiver pushes the indirect call. This includes older cells.
+:::
+
+:::proof "pap-source-origin" (uses := "closure-origin-coverage, closure-target-coverage, closure-origin-core, pap-source-forward")
+Use the declaration checks supplied by validation and coverage of the
+scanned sites. Propagate origin along the internal steps, including the
+last push. No whole-program closure flow check is required.
+:::
+
+:::definition "pap-source-stores" (parent := "execution") (uses := "pap-source-hop, concrete-runtime-relation, closure-target-directbody") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.replayBoxes, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PhysicalBoxes, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ReceiverStores, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.DispatchFrom") (autoDeps := false)
+Record receiver allocations as pairs of source types and values, newest
+first. Replay them oldest first. Each module must realize this list by
+successful physical boxes of matching non-tagging scalars, starting from
+its own related runtime at the named call. Dispatch still requires that
+the numeric closure local reads the address in that module.
+:::
+
+:::theorem "pap-source-boxes" (parent := "execution") (tags := "conditional") (uses := "pap-source-stores, pap-source-operands") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.boxes, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PhysicalBoxes.refines, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.EntersDirectBody.after_boxes") (autoDeps := false)
+A receiver prefix changes the source runtime only by such allocations.
+When the physical boxes succeed, they extend the refinement witness
+and supply the store relation needed by the direct entry path.
+:::
+
+:::proof "pap-source-boxes" (uses := "pap-source-values, concrete-runtime-relation")
+An immediate constructor leaves the runtime unchanged. Each box adds
+one source cell. Apply scalar boxing refinement at each physical
+allocation. Compose the extensions to preserve the older closure address
+and both lookup tables. This lets the path use the extended witness.
+:::
+
+:::definition "pap-source-retain" (parent := "execution") (uses := "pap-source-hop, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.RetainRoom, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PhysicalPass") (autoDeps := false)
+Pass the fresh reference directly, or execute the corresponding host
+increment. A count of one plus the increment must fit in a 32-bit word.
+:::
+
+:::theorem "pap-source-allocation" (parent := "execution") (tags := "conditional") (uses := "pap-source-retain, pap-source-stores, physical-argument-row") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.allocate_store") (autoDeps := false)
+Start with related runtimes at the partial application. Assume a related
+capture row, compatible object result, matching module tables and
+lookups, representable arity, retain room and successful allocation on
+the decoded lanes. The host returns the mapped address. After the
+optional retain, any matching physical receiver boxes supply the
+store premise at dispatch.
+:::
+
+:::proof "pap-source-allocation" (uses := "physical-argument-row, concrete-runtime-relation")
+Decode the related arguments to recover their lengths and lane types.
+The source capture is strictly short. Apply partial application
+refinement and use the fresh mapping for the optional increment.
+:::
+
+:::theorem "pap-source-receiver" (parent := "execution") (tags := "conditional") (uses := "pap-source-stores, pap-source-hop, pap-source-operands, closure-origin-payload, named-entry-internal") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiver_dispatch_both") (autoDeps := false)
+Keep the source, typing, module and capacity conditions of the named
+call. Replace pending heap origin by the entry conditions above.
+There is one source allocation list for both dispatchers. Each direct
+body is reached given its own receiver stores, adapted instructions,
+tables and local bindings.
+:::
+
+:::proof "pap-source-receiver" (uses := "pap-source-origin, pap-source-dispatch, pap-source-boxes")
+Derive pending origin and apply the typed source dispatch theorem.
+The named call and the indirect push preserve the runtime. Transfer
+each numeric path across the receiver allocations independently.
+:::
+
+The {bpref "pap-source-allocation"}[allocation theorem] can supply the
+input to this last result. The two results meet at the store predicate.
+The proof does not yet run the compiled prefix to establish the physical
+operations or the local read. In the padded test the ordinary and filtered
+headers use different IDs for the same callback.
 
 # From a callee run to a call
 %%%

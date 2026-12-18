@@ -75,9 +75,10 @@ body, including in a join or case arm. A filter must include the name at every
 such site. Without a filter we take the declaration names and require no scan.
 :::
 
-:::theorem "closure-origin-coverage" (parent := "execution") (uses := "closure-origin-control, closure-origin-sites") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.programOrigin_of_coverage") (autoDeps := false)
-For a program accepted by the Wasm support check, coverage of the partial
-application sites suffices for the program origin condition.
+:::theorem "closure-origin-coverage" (parent := "execution") (uses := "closure-origin-control, closure-origin-sites") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.programOrigin_of_supportedDecls, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.programOrigin_of_coverage") (autoDeps := false)
+If each declaration passes its support check, coverage of the partial
+application sites suffices for program origin. The stronger whole-program
+support condition supplies these checks as a special case.
 :::
 
 :::proof "closure-origin-coverage"

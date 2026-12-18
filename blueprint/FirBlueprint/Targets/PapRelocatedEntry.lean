@@ -53,8 +53,8 @@ private theorem decode_hit
 /-- The numeric locations of the matcher, capture reads and callee come
 from this module's adapter. Only the source declaration and argument split
 are fixed before choosing the module. -/
-def EntersDirectBody (site : SaturatedClosureCallSite ctx decl env)
-    (filter : Option (Array Name)) (runtime : RuntimeState) (loc : Location)
+def DispatchFrom (site : SaturatedClosureCallSite ctx decl env)
+    (filter : Option (Array Name)) (stores : ConcreteRuntimeState → RefinementWitness → Prop) (loc : Location)
     (d : LCNF.Decl .impure) (ks : Array AbiKind) (fixed : Nat) : Prop :=
   ∀ {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function} {labels : LabelContext}
     {m : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts} {code : Wasm.Program}
@@ -64,7 +64,7 @@ def EntersDirectBody (site : SaturatedClosureCallSite ctx decl env)
     FirTalos.adapt sm = .ok m → FirTalos.Concrete.resolveHosts sm = .ok hosts →
     instructions sm sf labels (compileClosureDispatch ctx decl.fvarId site.closureId
       site.resultKind site.argumentCode site.argumentKinds) = .ok code →
-    ConcreteRuntimeRel st.host.runtime w runtime →
+    stores st.host.runtime w →
     w.closureDispatch = st.host.closureDispatch →
     w.closureDescriptors = st.host.closureDescriptors →
     st.host.closureDispatch = sm.closureDispatch →
@@ -90,6 +90,12 @@ def EntersDirectBody (site : SaturatedClosureCallSite ctx decl env)
           ⟨st, .running { locals with values := tail } (code ++ rest), frames⟩
           ⟨after, .running { locals with values := tail } (args ++ [.call fi, .localSet ri]),
             List.replicate n (.label 0 tail []) ++ .label 0 tail (.localGet ri :: rest) :: frames⟩
+
+/-- Start the numeric dispatch with the runtime relation already established. -/
+def EntersDirectBody (site : SaturatedClosureCallSite ctx decl env)
+    (filter : Option (Array Name)) (runtime : RuntimeState) (loc : Location)
+    (d : LCNF.Decl .impure) (ks : Array AbiKind) (fixed : Nat) : Prop :=
+  DispatchFrom site filter (fun concrete w => ConcreteRuntimeRel concrete w runtime) loc d ks fixed
 
 private theorem numeric_body
     {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function} {labels : LabelContext}

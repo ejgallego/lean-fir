@@ -175,17 +175,15 @@ decreasing_by
     simp [LCNF.Cases.alts] at smaller ⊢
     omega
 
-/-- For a validated program only the names at PAP sites need to be
-accounted for by a static filter. In particular no condition remains
-on direct or indirect calls. -/
-theorem programOrigin_of_coverage
-    (accepted : WasmSupported p)
+/-- Origin only inspects the supported bodies and PAP sites. In particular
+it does not require the whole-program closure flow check. -/
+theorem programOrigin_of_supportedDecls
+    (accepted : p.decls.all (supportedDecl p) = true)
     (covered : PapCoverage p filter) :
     ProgramOrigin p (originNames p filter) := by
   intro fn decl code found body
   have mem : decl ∈ p.decls := Array.mem_of_find?_eq_some found
-  simp only [WasmSupported, supportedProgram, Bool.and_eq_true, Array.all_eq_true'] at accepted
-  have ok := accepted.1.1 decl mem
+  have ok := Array.all_eq_true'.mp accepted decl mem
   simp only [supportedDecl, body, Bool.and_eq_true] at ok
   have h := ok.2.2
   cases params : addSupportedDeclarationParams? p decl with
@@ -193,6 +191,14 @@ theorem programOrigin_of_coverage
   | some locals =>
     simp only [params, supportedCode] at h
     exact supportedCode_origin h (covered decl mem code body)
+
+/-- The original whole-program criterion supplies the declaration checks. -/
+theorem programOrigin_of_coverage
+    (accepted : WasmSupported p)
+    (covered : PapCoverage p filter) :
+    ProgramOrigin p (originNames p filter) := by
+  simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at accepted
+  exact programOrigin_of_supportedDecls accepted.1.1 covered
 
 /-- Keeping the whole declaration array needs no PAP scan. -/
 theorem programOrigin_unfiltered (accepted : WasmSupported p) :
