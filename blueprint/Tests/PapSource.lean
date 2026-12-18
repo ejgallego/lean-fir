@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.PapAllocationStores
+import FirBlueprint.Targets.PapCompiledPrefix
 import Fir.LeanIR.InterpreterExamples
 
 /-! Regression controls for the typed source route. No compiled behavior
@@ -162,15 +162,13 @@ private def site (n : UInt64) :
 -- Parameter 1 is the closure. A second box in the receiver must preserve it.
 example (n : UInt64) :
     (∃ fuel, NamedEntry.CoreSteps fuel (start n) (advance (pending n))) ∧
-    EntersDirectBody (site n) none (pending n).runtime (boxed n).runtime.nextLocation
-      target kinds 2 ∧
-    EntersDirectBody (selectSite (targets (ctx n).program) (site n))
-      (some (targets (ctx n).program)) (pending n).runtime (boxed n).runtime.nextLocation
-      target kinds 2 := by
-  refine source_dispatch_both (hop n) (site n)
+    PrefixDispatch (hop n) n (site n) none ∧
+    PrefixDispatch (hop n) n (selectSite (targets (ctx n).program) (site n))
+      (some (targets (ctx n).program)) := by
+  refine compiled_dispatch_both (hop n) (site n)
     (k := .return r) (body := .return y) (pending := pending n)
     (t := advance (pending n)) (actual := #[.object]) (result := .object)
-    rfl (operands n) rfl rfl rfl ?_ ?_ ?_ rfl rfl rfl ?_ rfl ?_ ?_ rfl rfl rfl ?_
+    rfl (operands n) rfl rfl rfl ?_ ?_ ?_ rfl rfl rfl ?_ rfl ?_ ?_ rfl rfl rfl ?_ n ?_ rfl
   · change Array.mapM _ #[LCNF.Arg.fvar z] = _
     simp [supportedArgKind?, findLocalKind?, List.mapM_cons]
   · change kindsRefine #[.object] (kinds.extract 2 3) = true
@@ -197,6 +195,8 @@ example (n : UInt64) :
     change findCell? [(2, _), (1, _), (0, _)] l = some cell at hit
     simp only [findCell?] at hit
     split_ifs at hit <;> cases hit <;> simp [caps, UInt32.size] <;> split <;> decide
+  · intro count check k h
+    cases h
 
 -- Source boxing accepts a scalar whose constructor disagrees with the supplied type.
 example : (box {} LCNF.ImpureType.uint64 (.scalar (.uint8 7))).isOk = true := rfl
@@ -284,7 +284,7 @@ run_cmd do
     let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
       | throwError "filtered lowering"
     let mut ids := #[]
-    for sm in [full, early] do
+    for (sm, filtered) in [(full, false), (early, true)] do
       let .ok adapted := FirTalos.adapt sm | throwError "adapter"
       let .ok hosts := resolveHosts sm | throwError "hosts"
       let m := adapted.wasmModule
@@ -292,9 +292,39 @@ run_cmd do
       let init := initialStore sm m
       let .ok (first, ptr) := boxScalar init.host.runtime.heap (.uint64 7)
         | throwError "caller allocation"
-      let some (fields, result) := sm.imports.findSome? (fun i => match i.key with
-        | .runtime (.partialApply `project 3 2 fields result) => some (fields, result)
-        | _ => none) | throwError "PAP import"
+      -- Check the two numeric shapes used in PrefixDispatch independently
+      -- of the physical replay. Resolve all calls afresh after filtering.
+      let subset := prog.decls.filter fun d => (targets prog).contains d.name
+      let here := {ctx 0 with program := prog, closureCandidates? := if filtered then some subset else none}
+      let caller := {here with localKinds := [(u,.uint64), (p,.tobject), (c,.object), (r,.object)]}
+      let .ok (raw, kinds) := compileArgs caller inputs | throwError "raw capture row"
+      let .ok (partialCode, row) := compilePartialArguments caller target inputs
+        | throwError "partial row"
+      let some call := FirTalos.callIndex? sm (.declaration `apply) | throwError "receiver index"
+      let some box := FirTalos.callIndex? sm (.runtime (.box .uint64 .tobject))
+        | throwError "box index"
+      let some fn := m.funcs[index - m.imports.length]? | throwError "caller"
+      let .localGet 0 :: .call b :: .localSet 1 :: .const 0 :: .localGet 1 ::
+          .call alloc :: .localSet 2 :: tail := fn.body | throwError "allocation prefix"
+      let some imp := sm.imports[alloc]? | throwError "PAP import"
+      let .runtime (.partialApply `project 3 2 fields result) := imp.key | throwError "wrong PAP"
+      unless b == box && raw == partialCode && kinds == row && row == fields &&
+          fields == #[.erased, .tobject] do throwError "wrong capture row or box import"
+      let args ← if shared then do
+          let .localGet 2 :: .call inc :: args := tail | throwError "retain code"
+          unless FirTalos.callIndex? sm (.runtime (.inc 1 false)) == some inc do
+            throwError "wrong retain import"
+          pure args
+        else pure tail
+      let .localGet 0 :: .localGet 2 :: .call id :: _ := args | throwError "named arguments"
+      unless id == call && call >= m.imports.length do throwError "wrong receiver index"
+      let some sf := sm.functions.find? (·.name == `apply) | throwError "symbolic receiver"
+      let some recv := m.funcs[call - m.imports.length]? | throwError "receiver"
+      let .localGet 0 :: .call b :: .localSet 2 :: .localGet 1 :: _ := recv.body
+        | throwError "receiver prefix"
+      let dispatch := compileClosureDispatch here r j .object [.localGet z] #[.tobject]
+      unless b == box && recv.numParams == 2 && (sf.body.drop 3).take dispatch.length == dispatch do
+        throwError "receiver dispatch mismatch"
       let .Return [.i32 p] bound := partialApplyStep `project 3 2 fields result
           (replaceHeap init first) [.i32 0, .i32 ptr.value.toUInt32]
         | throwError "PAP allocation"
@@ -307,6 +337,8 @@ run_cmd do
         | throwError "receiver allocation"
       let addr := Word32.ofUInt32 p
       let .ok header := readClosureHeader last addr | throwError "lost closure"
+      unless before.host.closureDescriptors.lookup? header.aux3 == some fields do
+        throwError "wrong descriptor"
       unless header.refCount == (if shared then 2 else 1) && fresh != ptr &&
           ClosureDispatchTable.lookup? sm.closureDispatch header.aux0 == some `project do throwError "wrong header"
       ids := ids.push header.aux0
