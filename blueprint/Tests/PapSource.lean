@@ -170,7 +170,7 @@ example (n : UInt64) :
   refine source_dispatch_both (hop n) (site n)
     (k := .return r) (body := .return y) (pending := pending n)
     (t := advance (pending n)) (actual := #[.object]) (result := .object)
-    rfl (operands n) rfl rfl rfl ?_ ?_ ?_ rfl rfl rfl ?_ rfl ?_ ?_ ?_ rfl rfl rfl ?_
+    rfl (operands n) rfl rfl rfl ?_ ?_ ?_ rfl rfl rfl ?_ rfl ?_ ?_ rfl rfl rfl ?_
   · change Array.mapM _ #[LCNF.Arg.fvar z] = _
     simp [supportedArgKind?, findLocalKind?, List.mapM_cons]
   · change kindsRefine #[.object] (kinds.extract 2 3) = true
@@ -182,14 +182,6 @@ example (n : UInt64) :
   · simp [target, decl, param, x, y, z]
   · change [target, receiver, owner].Pairwise (fun a b => a.name ≠ b.name)
     simp [target, receiver, owner, decl]
-  · intro l cell fn arity fixed hit alive payload
-    change findCell? [(2, _), (1, _), (0, _)] l = some cell at hit
-    simp only [findCell?] at hit
-    split_ifs at hit <;> cases hit <;> cases payload
-    all_goals
-      refine ⟨?_, target, rfl, rfl, by change 2 < 3; decide⟩
-      change (targets ⟨#[target, receiver, owner]⟩).contains `project = true
-      decide +kernel
   · intro id kind found v hit
     change findLocalKind? [(x, .uint64), (j, .object), (z, .tobject), (r, .object)] id = _ at found
     change lookup [(z, _), (j, _), (x, _)] id = _ at hit
@@ -206,16 +198,28 @@ example (n : UInt64) :
     simp only [findCell?] at hit
     split_ifs at hit <;> cases hit <;> simp [caps, UInt32.size] <;> split <;> decide
 
--- The post-PAP store remains a sufficient input even with an arbitrarily
--- large payload in the receiver. No Boolean decision procedure for validation.
+-- Source boxing accepts a scalar whose constructor disagrees with the supplied type.
+example : (box {} LCNF.ImpureType.uint64 (.scalar (.uint8 7))).isOk = true := rfl
+
+example : ¬ RepresentableBoxes [(LCNF.ImpureType.uint64, .scalar (.uint8 7))] := by
+  intro valid
+  obtain ⟨scalar, heap, eq⟩ := valid _ (List.mem_singleton_self _)
+  have value := congrArg Prod.snd eq
+  cases scalar <;> cases heap <;> cases value
+
+-- For arbitrary UInt64 payloads a byte reservation suffices. The predecessor
+-- runtime is before the named call. No box success or new address is assumed.
 open Fir.Wasm.Concrete in
-example (n : UInt64) {first : ConcreteRuntimeState} {heap : MemoryState}
-    {addr : Word32} {w : RefinementWitness}
+example (n : UInt64) {first : ConcreteRuntimeState} {w : RefinementWitness}
     (related : ConcreteRuntimeRel first w (hop n).before.runtime)
-    (ok : boxScalar first.heap (.uint64 n) = .ok (heap, addr)) :
-    ∃ next, w.Extends next ∧
-      ConcreteRuntimeRel { first with heap } next (pending n).runtime :=
-  (PhysicalBoxes.push (.uint64 n) .nil rfl ok).refines related
+    (room : first.heap.AddressSpaceBudget boxScalarAllocationBytes) :
+    ∃ last next, w.Extends next ∧ ConcreteRuntimeRel last next (pending n).runtime := by
+  have valid : RepresentableBoxes [(u64Type, .scalar (.uint64 n))] := by
+    intro x mem
+    obtain rfl := List.mem_singleton.mp mem
+    exact ⟨.uint64 n, rfl, rfl⟩
+  obtain ⟨last, run, _⟩ := PhysicalBoxes.of_budget related valid (reserve := 0) (by simpa using room)
+  exact ⟨last, run.refines related⟩
 
 -- A preceding live target has the same arity and capture count. It
 -- returns the receiver's new box instead of the captured box.

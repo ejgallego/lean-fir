@@ -65,6 +65,32 @@ theorem PhysicalBoxes.refines {first last : ConcreteRuntimeState} {w : Refinemen
     cases Except.ok.inj source
     exact ⟨next, ext.trans step, post⟩
 
+/-- The source type and value must agree on a physical non-tagging scalar.
+The source interpreter alone permits more inputs to a box. -/
+def RepresentableBoxes (xs : List (Expr × Value)) : Prop :=
+  ∀ x ∈ xs, ∃ scalar : BoxedScalar, scalar.kind.allowsTaggedRepresentation = false ∧
+    x = (scalar.kind.semanticType, scalar.semanticValue)
+
+/-- Construct the concrete receiver allocations with a uniform reservation
+per box. Earlier allocations supply the frontier for the next step. -/
+theorem PhysicalBoxes.of_budget {first : ConcreteRuntimeState} {w : RefinementWitness}
+    {rt : RuntimeState} {xs : List (Expr × Value)} (rel : ConcreteRuntimeRel first w rt)
+    (valid : RepresentableBoxes xs) {reserve : Nat}
+    (budget : first.heap.AddressSpaceBudget (reserve + xs.length * boxScalarAllocationBytes)) :
+    ∃ last, PhysicalBoxes first xs last ∧ last.heap.AddressSpaceBudget reserve := by
+  induction xs generalizing reserve with
+  | nil => exact ⟨first, .nil, by simpa using budget⟩
+  | cons x xs ih =>
+    obtain ⟨scalar, kind, rfl⟩ := valid x (by simp)
+    obtain ⟨mid, run, room⟩ := ih (reserve := reserve + boxScalarAllocationBytes)
+      (fun y mem => valid y (List.mem_cons_of_mem _ mem)) (by
+        simpa only [List.length_cons, Nat.succ_mul, Nat.add_assoc, Nat.add_comm,
+          Nat.add_left_comm] using budget)
+    obtain ⟨_, _, related⟩ := run.refines rel
+    obtain ⟨heap, addr, step, remaining⟩ :=
+      related.heap.frontier.boxScalar_eq_ok_of_budget scalar room (by omega)
+    exact ⟨_, .push scalar run kind step, by simpa using remaining⟩
+
 /-- A store before the named call and the physical operations in its receiver.
 The source log is common to both modules. The heaps are independent. -/
 def ReceiverStores (start : RuntimeState) (xs : List (Expr × Value))
@@ -165,10 +191,6 @@ theorem receiver_dispatch_both
     (entered : t.control = .code body) (same : t.frames = pending.frames)
     (distinct : (d.params.map (·.fvarId)).toList.Nodup)
     (ordinary : ctx.closureCandidates? = none) (unique : ctx.program.NamesUnique)
-    (accepted : validateSupported a.start.program = .ok ())
-    (heap : ClosureHeap (ClosureOrigin a.start.program (targets a.start.program))
-      a.start.runtime.heap)
-    (joins : a.start.joins = []) (frames : a.start.frames = [])
     (caller : SemanticEnvAtLocalKinds ctx.localKinds ready.env)
     (output : effectiveDeclarationResultKind? d = some result)
     (produces : result.isObjectLike = true)
@@ -182,11 +204,9 @@ theorem receiver_dispatch_both
         s.runtime.nextLocation d ks caps.size ∧
       DispatchFrom (selectSite (targets ctx.program) site) (some (targets ctx.program))
         (ReceiverStores h.before.runtime xs) s.runtime.nextLocation d ks caps.size := by
-  have origin := h.pending_origin steps clear push accepted heap joins frames
-  rw [program] at origin
   obtain ⟨path, full, filtered⟩ :=
     source_dispatch_both h site program steps clear control parameter classified fits
-      push invoke entered same distinct ordinary unique origin caller output produces expects space
+      push invoke entered same distinct ordinary unique caller output produces expects space
   obtain ⟨xs, boxes⟩ := steps.boxes
   have effect : pending.runtime = replayBoxes h.before.runtime xs :=
     (push_runtime site control push).trans boxes

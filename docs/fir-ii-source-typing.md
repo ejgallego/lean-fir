@@ -71,7 +71,7 @@ matcher hit or unrelated physical argument row supplies these facts.
 
 Wave C still needs a matching compiled site, typed caller locals,
 distinct callback parameters, unique declaration names, ordinary
-initial selection, heap origin for the scanned targets, object-like
+initial selection, origin of the called payload, object-like
 result annotations and space for reference counts. Each instance of
 `EntersDirectBody` requires its own lowering, adaptation, host and
 instruction equations, related store and physical bindings. Neither
@@ -80,9 +80,14 @@ module borrows the other's indices.
 ## E · Where the stores come from
 
 [Receiver dispatch](../blueprint/FirBlueprint/Targets/PapReceiverStores.lean)
-uses successful ordinary validation to recover program origin. It starts
-at internal entry with empty joins and frames. Any live closures already
-on the heap must have origin. The named fixture passes the validator
+needs origin only for the reference being called. Lift the allocating
+site through the producer lets to the enclosing declaration. This
+witnesses membership in the source scan. Neither prior heap origin nor
+validation is required for this argument.
+
+For consumers that do need origin of every live cell, a separate proof
+uses ordinary validation, origin of incoming live closures and empty
+joins and frames at internal entry. The named fixture passes validation
 even though the stronger closure flow check rejects its receiver.
 
 The direct and filtered paths share a source list of allocations.
@@ -90,23 +95,27 @@ A storage-free constructor makes no change. A box records its type and
 value. Each module supplies successful concrete boxes for this list.
 Refinement extends the witness and preserves the closure pointer and
 both tables. The required runtime relation moves from the indirect call
-back to the named call, after any retain. The broader
-`source_dispatch_both` remains available without the entry restrictions.
+back to the named call, after any retain. The independent
+`source_dispatch_both` still accepts directly related stores at dispatch.
 
 [Allocation](../blueprint/FirBlueprint/Targets/PapAllocationStores.lean)
 can supply that earlier relation. It starts with a related runtime at
 the partial application, a related physical capture row, table lookups,
 width bounds and successful allocation on the decoded lanes. It proves
 the host helper returns the mapped pointer and performs any permitted
-retain. The two proofs compose through `ReceiverStores`. The dispatch
+retain. If each receiver input has a matching physical non-tagging
+scalar, a byte budget after the retain suffices to build the receiver
+stores and leave the requested reserve. The two proofs compose through
+`ReceiverStores`. The dispatch
 proof does not invoke this particular producer, so callers can also
 supply an independently established store.
 
 **Next experiment.** Connect these host operations to the adapted numeric
 prefix. In particular, derive the capture row from compiled operands and
 prove that the named parameter still reads the mapped address after the
-receiver boxes its input. The proofs do not guarantee allocation success,
-run the callback body or justify the reconstructed source semantics.
+receiver boxes its input. The proofs still assume the partial application
+allocation succeeds.
+They do not run the callback body or justify the reconstructed source semantics.
 
 ## Reproduction and limits
 

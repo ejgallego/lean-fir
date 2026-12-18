@@ -18,7 +18,7 @@ reaches the direct body in ordinary and filtered modules given typed source
 bindings and independently related stores. [Wave D](../blueprint/FirBlueprint/Targets/PapSourceDispatch.lean)
 derives those callee bindings from typed enclosing inputs, producer steps,
 a named transfer and observed saturated source entry. [Wave E](../blueprint/FirBlueprint/Targets/PapReceiverStores.lean)
-propagates entry origin and extends each module’s witness through receiver
+derives origin at the allocation site and extends each witness through receiver
 boxes. [The host helpers](../blueprint/FirBlueprint/Targets/PapAllocationStores.lean)
 supply the earlier relation under capture, allocation and capacity conditions.
 The compiled prefix, body execution and general return remain open.

@@ -135,7 +135,7 @@ theorem typed_saturated_branch (site : SaturatedClosureCallSite ctx decl env)
     (take : takeClosureApplication s.runtime loc = .ok (consumed, fn, arity, caps))
     (source : invokeClosure s site.sourceClosure site.semanticArgs = .next t)
     (entered : t.control = .code body) (same : t.frames = s.frames)
-    (origin : ClosureHeap (ClosureOrigin ctx.program (targets ctx.program)) s.runtime.heap)
+    (origin : ClosureOrigin ctx.program (targets ctx.program) fn arity caps)
     (found : ctx.program.findDecl? fn = some d)
     (distinct : (d.params.map (·.fvarId)).toList.Nodup)
     (params : declarationParameterKinds? ctx.program d = some ks)
@@ -156,12 +156,15 @@ theorem typed_saturated_branch (site : SaturatedClosureCallSite ctx decl env)
   change s.program.findDecl? fn = some d' at actual
   rw [program, found] at actual
   cases actual
-  obtain ⟨_, _, strict, target, lookup, selected, size⟩ :=
-    takeClosure_of_closureHeap_targets origin take
+  obtain ⟨mem, target, lookup, arityEq, strict⟩ := origin
   cases Option.some.inj (found.symm.trans lookup)
   have name : d.name = fn := beq_iff_eq.mp
     (Array.find?_some (p := fun a : LCNF.Decl .impure => a.name == fn) found)
-  have count := (declarationParameterKinds?_size_of_some params).trans size
+  have selected : d ∈ candidates ctx.program := by
+    apply Array.mem_toList_iff.mp
+    apply (mem_filteredDecls_iff _ _ _).mpr
+    exact ⟨Array.mem_of_find?_eq_some found, name.symm ▸ Array.contains_iff_mem.mp mem⟩
+  have count := (declarationParameterKinds?_size_of_some params).trans arityEq.symm
   obtain ⟨sat, compatible⟩ := arguments_of_typed_entry site caller distinct params bind callee
   have lt := lt_of_lt_of_eq strict count.symm
   refine ⟨name, internal, count, sat.trans count, selected, ?_⟩

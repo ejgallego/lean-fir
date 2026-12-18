@@ -14,6 +14,32 @@ open FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
+/-- A PAP in the continuation is also a site in the enclosing function. -/
+theorem OperandSteps.occurrence {start stop : MachineState} {ext : LocalKinds}
+    {fn : Name} {code : LCNF.Code .impure}
+    (path : OperandSteps start stop ext) (control : stop.control = .code code)
+    (site : PapSite fn code) :
+    stop.program = start.program ∧ ∃ body, start.control = .code body ∧ PapSite fn body := by
+  induction path generalizing code with
+  | nil => exact ⟨rfl, code, control, site⟩
+  | step _ prior _ _ ih =>
+    simp only [MachineState.continueWith, Control.code.injEq] at control
+    subst code
+    exact ih prior (.letTail site)
+
+/-- The allocating function witnesses scan membership independently of
+any unrelated closures in the incoming heap. -/
+theorem Capture.pointwise {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
+    {ks : Array AbiKind} {caps : Array Value} (a : Capture s fn d ks caps) :
+    ClosureOrigin s.program (targets s.program) fn d.params.size caps := by
+  obtain ⟨prog, body, control, site⟩ := a.preparation.occurrence a.control (.here a.pap)
+  rw [a.entry.control] at control
+  cases control
+  refine ⟨?_, d, a.found, rfl, by rw [evalArgs_size_of_ok a.read]; exact a.short⟩
+  rw [prog, Array.contains_iff_mem, mem_targets_iff]
+  exact ⟨a.entry.owner, Array.mem_of_find?_eq_some a.entry.found,
+    a.entry.body, a.entry.internal, site⟩
+
 /-- For a closure passed through one named parameter, the observed source
 entry supplies the callee premise of both dispatch paths. The paths stop
 at the direct body. They make no claim about return or its continuation. -/
@@ -37,7 +63,6 @@ theorem source_dispatch_both
     (entered : t.control = .code body) (same : t.frames = pending.frames)
     (distinct : (d.params.map (·.fvarId)).toList.Nodup)
     (ordinary : ctx.closureCandidates? = none) (unique : ctx.program.NamesUnique)
-    (origin : ClosureHeap (ClosureOrigin ctx.program (targets ctx.program)) pending.runtime.heap)
     (caller : SemanticEnvAtLocalKinds ctx.localKinds ready.env)
     (output : effectiveDeclarationResultKind? d = some result)
     (produces : result.isObjectLike = true)
@@ -63,7 +88,8 @@ theorem source_dispatch_both
   have env := typed.semanticEnv_of_bindParams
     (by rw [Array.length_toList, declarationParameterKinds?_size_of_some a.params]) bound
   refine ⟨path, typed_dispatch_both site ordinary unique (prog.trans program) closure take
-    (by rw [closure]; exact source) entered same origin (program ▸ a.found)
+    (by rw [closure]; exact source) entered same (program ▸ a.pointwise)
+    (program ▸ a.found)
     distinct (program ▸ a.params) caller ?_ output produces expects space⟩
   intro i hi hk
   exact env.binding (parameter_kind_at_index names
