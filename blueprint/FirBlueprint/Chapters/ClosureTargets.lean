@@ -10,7 +10,7 @@ import FirBlueprint.Targets.PapResumeConcrete
 import FirBlueprint.Targets.PapPathReachable
 import FirBlueprint.Targets.PapRelocatedEntry
 import FirBlueprint.Targets.PapSourceDispatch
-import FirBlueprint.Targets.PapAllocationStores
+import FirBlueprint.Targets.PapCompiledPrefix
 import FirBlueprint.Targets.PapPathExcess
 import FirBlueprint.Targets.PapPathPost
 import FirBlueprint.Targets.PapPathGap
@@ -1987,11 +1987,66 @@ The named call and the indirect push preserve the runtime. Transfer
 each numeric path across the receiver allocations independently.
 :::
 
-The {bpref "pap-source-allocation"}[allocation theorem] can supply the
-input to this last result. The two results meet at the store predicate.
-The proof does not yet run the compiled prefix to establish the physical
-operations or the local read. In the padded test the ordinary and filtered
-headers use different IDs for the same callback.
+## From capture operands to the selected arm
+
+:::definition "pap-source-numeric" (parent := "execution") (uses := "pap-source-hop, pap-source-retain, pap-source-stores, physical-argument-row, closure-target-selectedsite, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PassCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiverBox, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.code, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PrefixDispatch") (autoDeps := false)
+Start immediately before the caller reads the captures. Each module
+supplies its own adapted instructions, indices, tables, related caller
+frame and readable operands. Raw and partial argument compilation must
+agree. The closure goes through a named call, directly or after a retain.
+The receiver boxes one UInt64 from a separate input and writes the
+result outside its parameters. Assume the partial allocation succeeds
+on the decoded lanes and leaves space for the box. The goal is a path
+from that caller frame to the selected direct arm.
+:::
+
+:::theorem "pap-source-steps" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, finite_machine_steps, pap-source-stores") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.readsAfterSet, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.importSet, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PhysicalPass.path, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.enterReceiver, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.boxPrefix") (autoDeps := false)
+Binding the closure preserves readability of the named arguments.
+Resolved host calls execute the allocation, optional increment and
+receiver box under the corresponding host results. The internal call
+saves the caller and binds the argument row in order. Writing the box
+preserves the closure parameter.
+:::
+
+:::proof "pap-source-steps" (uses := "pap-source-retain, concrete-runtime-relation")
+Separate reads of the updated slot from all other reads. Use the
+resolved import contracts for each host operation. Reverse the stack
+arguments on entry and use distinct indices for the final local write.
+:::
+
+:::theorem "pap-source-prefix" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-stores, pap-source-retain, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.reach") (autoDeps := false)
+Given room for the retain, execution reaches the end of the receiver
+box with a related store, the mapped pointer in the chosen parameter,
+an empty operand stack and the caller frame saved. Each instruction
+through the named call costs one step and the box costs three more.
+:::
+
+:::proof "pap-source-prefix" (uses := "pap-source-allocation, pap-source-steps, physical-argument-row")
+Derive the physical capture row from the compiled operands and initial
+frame. Use the {bpref "pap-source-allocation"}[allocation theorem] to obtain the host results. Execute
+these operations, reading the named arguments after binding the pointer.
+The retain preserves the allocation cursor. Apply the box budget and
+use the same physical allocation for the store proof and the execution.
+:::
+
+:::theorem "pap-source-compiled" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-hop, pap-source-operands, pap-source-retain, closure-target-selectedsite, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.DispatchFrom.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compiled_dispatch_both") (autoDeps := false)
+For a typed named transfer with observed saturated source entry and
+the matching single UInt64 allocation, take either compiled prefix.
+Ordinary and filtered execution each reach the direct arm for the
+same callback. Each failed match and the successful match add three
+steps apiece. The arm still has to load its arguments and make the call.
+:::
+
+:::proof "pap-source-compiled" (uses := "pap-source-prefix, pap-source-receiver")
+Recover the single allocation from the source cursor and heap. The
+parameter order and distinct names identify the numeric closure slot.
+Compose the prefix with the receiver path in each module independently.
+:::
+
+The padded example has two imports for the same target and arity.
+Only the call in the caller identifies the capture descriptor used
+by this execution. The test checks that descriptor in both modules.
+Proving the prefix shape from lowering alone remains open.
 
 # From a callee run to a call
 %%%

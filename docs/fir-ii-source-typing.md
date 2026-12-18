@@ -110,12 +110,36 @@ stores and leave the requested reserve. The two proofs compose through
 proof does not invoke this particular producer, so callers can also
 supply an independently established store.
 
-**Next experiment.** Connect these host operations to the adapted numeric
-prefix. In particular, derive the capture row from compiled operands and
-prove that the named parameter still reads the mapped address after the
-receiver boxes its input. The proofs still assume the partial application
-allocation succeeds.
-They do not run the callback body or justify the reconstructed source semantics.
+## Wave F. From the caller to the selected arm
+
+[NumericHop](../blueprint/FirBlueprint/Targets/PapNamedPrefix.lean)
+starts just before the capture reads. It requires a related caller
+frame, matching raw and partial argument compilation, readable operands,
+module-specific layout, table and adapter facts, successful physical
+closure allocation on the decoded lanes, retain capacity and enough
+bytes for one UInt64 box. The caller must supply the matching scalar
+in a slot distinct from the closure binder. The numeric instruction
+shapes remain hypotheses. We have no general extraction from lowering.
+
+[The path](../blueprint/FirBlueprint/Targets/PapNumericPrefix.lean)
+runs the operand loads, partial application, local binding, optional
+retain, named arguments, internal call and receiver box. It derives
+the capture relation, receiver store and closure local. For a source
+prefix with that same single allocation,
+[compiled_dispatch_both](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
+uses the Wave E receiver theorem to enter the selected arm in each
+module. The receiver stack is empty and the caller frame is saved.
+The broader source and store theorems remain available independently.
+
+The [replay regression](../bugs/FIR-BUG-wasm-none-named-replay-import.md)
+checks the import at the actual numeric call. Matching only the target
+and arity can select another capture descriptor.
+
+**Next experiment.** Carry the physical capture relation through the
+selected arm's field loads. Include erased lanes and distinguish the
+stored capture kinds from the callback parameter kinds. Callback
+execution, resumption and the adequacy of the reconstructed semantics
+remain separate obligations.
 
 ## Reproduction and limits
 
@@ -123,11 +147,11 @@ From `blueprint/` with the normal Talos setup and FIR cache environment,
 run the following checks.
 
 ```sh
-lake build FirBlueprint.Targets.PapAllocationStores
+lake build FirBlueprint.Targets.PapCompiledPrefix
 lake env lean Tests/PapSource.lean
 ```
 
-[PapSource](../blueprint/Tests/PapSource.lean) instantiates the theorem for
+[PapSource](../blueprint/Tests/PapSource.lean) instantiates the source side and obtains the conditional paths for
 an arbitrary UInt64 with the closure at parameter index one, a raw erased
 slot, two heap boxes and an unused formal. Executions of both modules
 check the returned box and a saved stack suffix. A separate source control
