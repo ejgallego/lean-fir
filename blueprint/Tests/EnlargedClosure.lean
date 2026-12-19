@@ -1,14 +1,9 @@
+import FirBlueprint.Targets.CheckedReapplyReturn
 import FirBlueprint.Targets.CompiledPapRcReturn
-import FirBlueprint.Targets.CompiledPapRcReapplyReturn
 import FirBlueprint.Targets.ClosureExportNames
-import FirBlueprint.Targets.NamedGenerated
-import FirBlueprint.Targets.LocalArgument
-import FirBlueprint.Targets.PapInitialState
-import FirBlueprint.Targets.PipelineActualKinds
 import FirBlueprint.Targets.PapTargets
 import Fir.LeanIR.InterpreterExamples
 import Fir.Wasm.Emit.ClosureDispatch
-import FirBlueprint.Targets.UnifiedFragmentAcceptance
 
 /-! Ownership across successive applications of a generated closure. -/
 
@@ -589,16 +584,18 @@ run_cmd do
 
 end EnlargedClosureTest
 
--- A concrete client of the wider export theorem. Returning the dead
--- address is consistent with the public postcondition for an object.
+-- Apply the checked entry theorem to the same mixed inputs under
+-- both ownership schedules. Exclusive calls return the released
+-- address. Shared calls leave the first parent with two owners.
 namespace ReapplyTest
 
 open Fir.Wasm.Concrete FirTalos FirTalos.Correctness
 open FirBlueprint.Targets.UnifiedFragment
 open FirBlueprint.Targets.ClosureExportNames
+
 attribute [local cbv_eval] projectPrinted mainPrinted
 set_option maxRecDepth 4096
-set_option maxHeartbeats 3000000
+set_option maxHeartbeats 5000000
 
 private def ty := LCNF.ImpureType.tobject
 private def project := decl `project #[param x LCNF.ImpureType.void, param y ty,
@@ -606,85 +603,96 @@ private def project := decl `project #[param x LCNF.ImpureType.void, param y ty,
 private def pap := letDecl c ty (.pap `project #[.erased])
 private def grow := letDecl j ty (.fvar c #[.fvar c])
 private def finish := letDecl r ty (.fvar j #[.fvar u])
-private def body := LCNF.Code.let pap (rcPrefix c [] (.let grow
-  (rcPrefix j [] (.let finish (.return r)))))
-private def entry := decl `main #[param u u64Type] ty (.code body)
-private def prog : Fir.LeanIR.ImpureProgram := ⟨#[project, entry]⟩
+private def incs (keep : Bool) : List (Bool × Nat) :=
+  if keep then [(true, 2), (false, 1)] else []
+private def body (keep : Bool) := LCNF.Code.let pap (rcPrefix c (incs keep) (.let grow
+  (rcPrefix j (incs keep) (.let finish (.return r)))))
+private def entry (keep : Bool) := decl `main #[param u u64Type] ty (.code (body keep))
+private def prog (keep : Bool) : Fir.LeanIR.ImpureProgram := ⟨#[project, entry keep]⟩
 
-private theorem released_parent_export :
-    ∃ compiled, checkUnifiedCompilation prog = .ok compiled ∧
+private theorem initial_row (keep) :
+    CallRowFits (prog keep) (entry keep) project c #[.uint64] #[.erased] #[.fvar c] := by
+  constructor
+  · intro pair member _
+    change pair ∈ [(param x LCNF.ImpureType.void, .erased)] at member
+    simp at member
+    subst pair
+    rfl
+  · intro params row paramsEq rowEq
+    have p : params = #[.erased, .tobject, .uint64] :=
+      Option.some.inj (paramsEq.symm.trans (by cases keep <;> cbv))
+    have r : row = #[.tobject] := Option.some.inj (rowEq.symm.trans (by cbv))
+    subst params row
+    refine ⟨?_, by decide +kernel⟩
+    intro fields fieldsEq
+    have f : fields = #[.erased] := Option.some.inj (fieldsEq.symm.trans (by cbv))
+    subst fields
+    exact (kindsRefine_iff_no_argument_gap (by decide +kernel)).mp (by decide +kernel)
+
+private theorem final_row (keep) :
+    RowFitsAt (prog keep) project
+      (insertLocal (insertLocal (semanticParameterLocalKinds (entry keep).params.toList
+        #[AbiKind.uint64].toList) c .tobject) j .tobject) 2 #[.fvar u] := by
+  intro params row paramsEq rowEq
+  have p : params = #[.erased, .tobject, .uint64] :=
+    Option.some.inj (paramsEq.symm.trans (by cases keep <;> cbv))
+  have r : row = #[.uint64] := Option.some.inj (rowEq.symm.trans (by cbv))
+  subst params row
+  decide +kernel
+
+private theorem either_parent_export (keep : Bool) :
+    ∃ compiled, checkUnifiedCompilation (prog keep) = .ok compiled ∧
     ∀ (provider : ConcreteExternalImpl) (n : UInt64),
       ∃ final next word,
         findCell? final.heap 0 =
-          some { semanticClosureCell `project 3 #[.erased] with rc := 0, live := false } ∧
-        (∀ externals fuel obs, runProgram fuel externals prog `main #[.scalar (.uint64 n)] =
-          .done obs ↔ 11 ≤ fuel ∧ obs = ReturnedObservation final (.object (.heap 0))) ∧
+          some { semanticClosureCell `project 3 #[.erased] with
+            rc := if keep then 2 else 0, live := keep } ∧
+        findCell? final.heap 1 =
+          some { semanticClosureCell `project 3 #[.erased, .object (.heap 0)] with
+            rc := if keep then 1 else 0, live := keep } ∧
+        (∀ externals fuel obs, runProgram fuel externals (prog keep) `main #[.scalar (.uint64 n)] =
+          .done obs ↔ (if keep then 15 else 11) ≤ fuel ∧ obs = ReturnedObservation final (.object (.heap 0))) ∧
         (∀ tail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule
           "main" (initialStore compiled.symbolic compiled.target.wasmModule provider)
           (.i64 n :: tail) (ExactReturnPost next word tail)) ∧
         ∀ tail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule
           "main" (initialStore compiled.symbolic compiled.target.wasmModule provider)
           (.i64 n :: tail) (RefinedReturnPost final (.object (.heap 0)) .tobject tail) := by
-  have ok : (match checkUnifiedCompilation prog with
+  have ok : (match checkUnifiedCompilation (prog keep) with
     | .ok result => decide (result.symbolic.imports.size ≤ UInt32.size)
-    | .error _ => false) = true := by cbv
-  cases checked : checkUnifiedCompilation prog with
+    | .error _ => false) = true := by cases keep <;> cbv
+  cases checked : checkUnifiedCompilation (prog keep) with
   | error _ => rw [checked] at ok; contradiction
   | ok compiled =>
     rw [checked] at ok
     have imports : compiled.symbolic.imports.size ≤ UInt32.size := of_decide_eq_true ok
     refine ⟨compiled, rfl, ?_⟩
     intro provider n
-    obtain ⟨ctx, sf, _, spec, source, _, _, full, index, _⟩ :=
-      NamedEntry.named_generated_export (p := prog) (name := `main) (d := entry) (body := body)
-        (declared := .tobject) (by decide +kernel) checked rfl rfl rfl
-    have targetFound : ctx.program.findDecl? project.name = some project := by
-      rw [spec.contextProgram]; rfl
-    have params : declarationParameterKinds? ctx.program project = some #[.erased, .tobject, .uint64] := by
-      rw [spec.contextProgram]; cbv
-    have known : declarationParameterKinds? prog spec.sourceDeclaration = some #[.uint64] := by
-      rw [source]; cbv
-    have slot := entry_parameter_getLocal (i := 0) (param := param u u64Type)
-      (kind := .uint64) spec.toConcreteSupportedFunction known (by rw [source]; rfl) rfl
-    obtain ⟨papSlot, _, _⟩ := projection_generated_slots (pap := pap) (decl := grow)
-      (steps := []) (k := rcPrefix j [] (.let finish (.return r))) (fixed := #[.erased])
-      (args := #[.fvar c]) (papKind := .tobject) (callKind := .tobject) (name := `project)
-      spec.toConcreteSupportedFunction rfl rfl rfl rfl
-    have fixed : compilePartialArguments ctx project #[.erased] =
-        .ok ([.i32Const .erased 0], #[.erased]) := by
-      unfold compilePartialArguments
-      rw [spec.contextProgram]
-      cbv
-    let bytes := (ClosureLayout.ofCaptures #[.erased]).allocationBytes +
-      ((ClosureLayout.ofCaptures #[.erased, .tobject]).allocationBytes + 0)
-    obtain ⟨state, aligned⟩ := papInitial_state compiled.symbolic compiled.target.wasmModule
-      ctx.program provider bytes (by decide +kernel)
-    have room : ReapplyRoom {} 1 1 #[.erased] #[.object (.heap 0)] := by
-      simp [ReapplyRoom, EnlargedCounts]
-    have result := compiledPap_rc_reapply_return (provider := provider) (reserve := 0) (runtime := {})
-      (target := project) (pap := pap) (decl := grow) (last := finish) (names := none)
-      (steps := []) (later := []) (owners := 1) (remaining := 1)
-      (papKind := .tobject) (callKind := .tobject) (lastKind := .tobject)
-      (args := #[.fvar c]) (lastArgs := #[.fvar u])
-      (env := [(u, .scalar (.uint64 n))]) (captures := #[.erased])
-      (values := #[.object (.heap 0)]) (lastValues := #[.scalar (.uint64 n)])
-      (id := y) (res := .tobject)
-      (actuals := #[.scalar (.uint64 n)]) (inputs := [.i64 n])
-      rfl targetFound rfl (.inr rfl) fixed (by
-        intro pair h
-        change pair ∈ [(param x LCNF.ImpureType.void, .erased)] at h
-        simp at h
-        subst pair
-        intro
-        rfl)
-      (by cbv) (by decide +kernel) params (by decide +kernel) full trivial rfl rfl
-      spec rfl (by rw [source]; cbv) index known (.cons (.word64 .uint64) .nil)
-      rfl rfl rfl (.inr rfl) (compileArgs_local papSlot) (by cbv) (by decide +kernel)
-      rfl rfl rfl (compileArgs_local slot) (by cbv) (by decide +kernel) (by decide +kernel)
-      rfl (by cbv) rfl (fun _ _ => .inr fun _ => rfl) room aligned rfl rfl imports state
-    obtain ⟨v, final, next, _, word, selected, _, _, dead, _, _, _, _, _, _, _, _, _,
-      threshold, _, exactRun, refined⟩ := result
-    have chosen : v = .object (.heap 0) := by
+    obtain ⟨_, env, captures, values, lastValues, bound, _, fixed, added, read,
+      value, final, next, _, word, selected, _, second, first, _, _, _, threshold, _, run, refined⟩ :=
+      checked_reapply_return (provider := provider) (reserve := 0)
+        (entry := entry keep) (target := project) (pap := pap) (decl := grow) (last := finish)
+        (steps := incs keep) (later := incs keep)
+        (owners := if keep then 2 else 1) (remaining := if keep then 2 else 1)
+        (entryKind := .tobject) (callKind := .tobject) (lastKind := .tobject)
+        (fixed := #[.erased]) (args := #[.fvar c]) (lastArgs := #[.fvar u])
+        (id := y) (inputKinds := #[.uint64])
+        (actuals := #[.scalar (.uint64 n)]) (inputs := [.i64 n])
+        checked (by cases keep <;> decide +kernel)
+        rfl rfl rfl rfl rfl rfl rfl rfl (.inr rfl) rfl (fun _ => rfl) rfl rfl
+        ⟨.tobject, rfl, rfl⟩ rfl rfl (initial_row keep) (final_row keep)
+        (by decide +kernel) (by cases keep <;> cbv) rfl (.cons (.word64 .uint64) .nil)
+        (by cases keep <;> rfl) (by cases keep <;> rfl)
+        (by unfold ReapplyEntryBudget; cases keep <;> decide +kernel)
+        (by decide +kernel) imports (by decide +kernel)
+    have envEq : env = [(u, .scalar (.uint64 n))] :=
+      Except.ok.inj (bound.symm.trans (by cbv))
+    subst env
+    have fixedEq : captures = #[.erased] := Except.ok.inj (fixed.symm.trans (by cbv))
+    have addedEq : values = #[.object (.heap 0)] := Except.ok.inj (added.symm.trans (by cbv))
+    have lastEq : lastValues = #[.scalar (.uint64 n)] := Except.ok.inj (read.symm.trans (by cbv))
+    subst captures values lastValues
+    have chosen : value = .object (.heap 0) := by
       obtain ⟨i, p, hp, hy, hv⟩ := selected.position
       have h : i < 3 := (Array.getElem?_eq_some_iff.mp hp).choose
       have cases : i = 0 ∨ i = 1 ∨ i = 2 := by omega
@@ -696,14 +704,14 @@ private theorem released_parent_export :
       · have : p = param z u64Type := (Option.some.inj hp).symm
         subst p
         exact ((by decide +kernel : z.name ≠ y.name) (congrArg FVarId.name hy)).elim
-    subst v
-    rw [source] at threshold
-    have kind : spec.sourceResultKind = .tobject := by
-      have selected := spec.sourceResultSelected
-      rw [source] at selected
-      exact Option.some.inj (selected.symm.trans (by cbv))
-    rw [spec.contextProgram, kind] at refined
-    rw [mainPrinted] at exactRun refined
-    exact ⟨final, next, word, dead, threshold, exactRun, refined (by cbv)⟩
+    subst value
+    refine ⟨final, next, word, ?_, ?_, ?_, ?_, ?_⟩
+    · cases keep <;> exact first
+    · cases keep <;> exact second
+    · cases keep <;> exact threshold
+    · rw [← mainPrinted]
+      exact run
+    · rw [← mainPrinted]
+      exact fun tail => (refined tail).mpr (by simp)
 
 end ReapplyTest

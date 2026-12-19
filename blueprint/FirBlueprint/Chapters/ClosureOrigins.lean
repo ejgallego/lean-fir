@@ -24,6 +24,7 @@ import FirBlueprint.Targets.TerminalReturn
 import FirBlueprint.Targets.ProjectedValue
 import FirBlueprint.Targets.CheckedProjectionPair
 import FirBlueprint.Targets.CheckedUnderapplicationReturn
+import FirBlueprint.Targets.CheckedReapplyReturn
 import FirBlueprint.Targets.ShortCallControl
 import FirBlueprint.Targets.ApplyPrefixABI
 import FirBlueprint.Targets.ApplyProjectionABI
@@ -1803,6 +1804,68 @@ declared refinement into the call kind. Apply the projection theorem to
 that frame. The continuation table gives compatibility for the final
 return. At the initial store the space bound supplies the remaining
 state conditions.
+:::
+
+:::definition "closure-origin-row-offset" (parent := "execution") (uses := "abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.RowFitsAt") (autoDeps := false)
+When both lookups succeed, the supplied argument kinds in the
+current table must refine the target parameters starting at the
+given offset. The offset counts erased positions too.
+:::
+
+:::definition "closure-origin-entry-budget" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ReapplyEntryBudget") (autoDeps := false)
+Suppose the first call passes its own receiver as an argument. The
+static count bound charges a surviving receiver for each occurrence
+after losing one owner. A shared second call also requires that
+the first receiver survive. With no occurrences, both tests hold.
+:::
+
+:::theorem "closure-origin-entry-criterion" (parent := "execution") (uses := "closure-origin-binder-uses, closure-origin-entry-budget, concrete-runtime-relation, unified-reuse-closure-reapply-room, unified-reuse-closure-enlarged-live") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reapply_entry_iff") (autoDeps := false)
+Start from a represented empty source heap and related locals. Evaluate
+the captures. Bind the first closure at address zero and evaluate the
+first call arguments. The two-call condition holds exactly when the
+count test holds for the number of uses of that binder. The combined
+captures remain live exactly when any use implies a surviving owner.
+:::
+
+:::proof "closure-origin-entry-criterion" (uses := "closure-origin-older, closure-origin-fresh-count, unified-reuse-closure-count-zero")
+Every captured address would precede zero. Only the new binding can
+supply address zero, so membership is equivalent to a positive use
+count. Substitute that count in the two conditions.
+:::
+
+:::theorem "closure-origin-checked-reapply" (parent := "execution") (uses := "closure-origin-row-fit, closure-origin-row-offset, closure-origin-entry-budget, closure-origin-binder-uses, closure-origin-selected-value, physical-value-relation, concrete-runtime-relation, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_reapply_return") (autoDeps := false)
+Consider a checked ordinary export with safe closure flow and nonempty
+related inputs. The caller creates a partial application, supplies too
+few arguments, saturates the new closure and returns the projection.
+Each call follows a checked ownership schedule and supplies a nonempty
+row. Check both rows against the actual target. The second starts
+after the fixed captures and the first argument row.
+
+Use a `tobject` initial binder, an `object` or `tobject` second binder
+and a final slot accepting the declared callback result by refinement.
+An object-like final slot must have kind `tobject`. Assume the count
+test, bounds on arity and imports and space for both closures.
+
+The exact fuel threshold is eleven plus the lengths of the two
+schedules. The selected parameter determines the source result.
+Both parent lookups are known, and the combined row survives exactly
+when use of the first binder implies that the first receiver survives.
+The physical return preserves every caller stack suffix. For a heap-only declaration the public return condition holds exactly
+when the value is a heap address. A tag-only declaration requires a
+tag. For all other compatible declared kinds the condition holds
+unconditionally.
+:::
+
+:::proof "closure-origin-checked-reapply" (uses := "named-entry-generated, closure-origin-object-operands, closure-origin-frame, closure-origin-local-step, closure-origin-argument-kinds, closure-origin-bindable, closure-origin-evaluate, closure-origin-returned-slot, closure-origin-sizes, closure-origin-entry-criterion, unified-reuse-closure-pap-initial, closure-origin-result-kind, closure-origin-reapply-export, closure-origin-compatible-export")
+Keep the generated entry frame. Classify the initial operands and
+extend the local table through both bindings. The count operations
+preserve this table. Read and compile the final arguments from it.
+Their offset follows from the actual sizes of the two earlier rows.
+
+Initialize the heap and translate the count test into the two-call
+condition. Apply the named export theorem, using the effective callback
+result. The final checked slot and the physical return give the precise
+criterion at the caller's declared kind.
 :::
 
 :::theorem "closure-origin-flow" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_flow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_flow_program") (autoDeps := false)

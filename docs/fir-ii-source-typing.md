@@ -852,11 +852,7 @@ these hand-built programs.
 The [single argument rule](../blueprint/FirBlueprint/Targets/LocalArgument.lean)
 reads the ABI kind from the resolved local. The pair example uses it
 for both the capture and the supplied argument, and both dispatcher
-policies use the same application equation. The
-[released parent test](../blueprint/Tests/EnlargedClosure.lean) uses it
-for the receiver passed as an object and the final scalar. Its kernel
-proof starts from checked compilation and covers every `UInt64` input
-and caller suffix. Its programs are hand-built LCNF.
+policies use the same application equation.
 
 The [two-call proof](../blueprint/FirBlueprint/Targets/CompiledPapRcReapply.lean)
 covers an adapted block in a supported function. Its source execution
@@ -877,6 +873,24 @@ unconditional survival recovers exactly the original joint budget.
 The exact final lookup equations show that the combined row
 stays live precisely when all older references in it start live and
 any first parent in it survives.
+
+The [checked entry proof](../blueprint/FirBlueprint/Targets/CheckedReapplyReturn.lean)
+starts with ordinary compilation and safe closure flow. The first
+binder has kind `tobject`. The second may be `object` or `tobject`.
+After both bindings, use the validator's local table to compile and
+read the final row. It must refine the actual callback parameters
+starting after both earlier rows. No prior heap addresses exist at
+entry. Counting references to the first binder in the first call
+therefore gives the entire liveness and count test. The wider block
+theorem remains available for nonempty initial heaps.
+
+The [self-application test](../blueprint/Tests/EnlargedClosure.lean)
+uses this entry proof for every `UInt64` input, provider and caller
+suffix. The hand-built LCNF returns the address of the first closure.
+With two exclusive calls it is already dead at return. The exact fuel
+threshold is eleven. With two shared calls the schedules add four steps. The
+first parent has count two and the second has count one at return.
+Both results satisfy the declared `tobject` return condition.
 
 The [compiler tests](../blueprint/Tests/CapturedClosureEntry.lean)
 also exercise five two-stage applications from Lean's final LCNF.
