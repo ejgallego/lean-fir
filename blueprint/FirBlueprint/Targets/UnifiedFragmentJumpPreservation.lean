@@ -10,8 +10,11 @@ namespace FirBlueprint.Targets.UnifiedFragment
 separates the caller's bindings from values being transferred to a join. -/
 structure LocalFrame (fn : Fir.Wasm.Function) (witness : Fir.Wasm.Concrete.RefinementWitness)
     (env : Env) (locals : Wasm.Locals) : Prop where
+  /-- Each successful source lookup has a related value at its compiled slot. -/
   related : FirTalos.Concrete.EnvLocalsRelated witness (functionBindings fn) env locals
+  /-- The parameter and local arrays together cover the binding list exactly. -/
   slots : locals.params.length + locals.locals.length = (functionBindings fn).length
+  /-- No intermediate value remains on the operand stack at this boundary. -/
   empty : locals.values = []
 
 theorem LocalFrame.read {fn witness env locals id value index kind}

@@ -12,10 +12,10 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
 
-/-- Execute the named export with a prepared concrete heap and related arguments. The source
+/-- Execute the named export with a prepared heap and entry frame. The source
 and Wasm return the selected argument with the same closure lifetime.
 The source fuel threshold includes entry, both bindings and return. -/
-theorem compiledPap_rc_projection_return_at
+theorem compiledPap_rc_projection_from_frame
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
     {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
     {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
@@ -51,11 +51,9 @@ theorem compiledPap_rc_projection_return_at
     {actuals : Array Value}
     (positive : actuals.isEmpty = false)
     (bound : bindParams spec.sourceDeclaration.params actuals = .ok env)
-    {inputs : List Wasm.Value} {inputKinds : Array AbiKind}
-    (indexEq : spec.targetFunctionIndex = sm.imports.size + spec.sourceFunctionIndex)
-    (known : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds)
-    (inputsRelated : ConstructorArgumentsRelated w
-      inputKinds.toList inputs.reverse actuals.toList)
+    {inputs : List Wasm.Value}
+    (inputSize : inputs.length = spec.targetFunction.numParams)
+    (frame : LocalFrame sf w env (spec.targetFunction.toLocals inputs.reverse))
     (balance : rcBalance 1 steps = some owners)
     (callKindEq : checkedAbiKind decl.type = .ok callKind)
     {id : FVarId} {res : AbiKind}
@@ -99,9 +97,7 @@ theorem compiledPap_rc_projection_return_at
         (ExactReturnPost next physical callerTail) := by
   obtain ⟨resultCompiled, callSlot, _⟩ :=
     projection_generated_slots spec.toConcreteSupportedFunction producer call kindEq callKindEq
-  obtain ⟨envRelated, lengths, inputSize⟩ :=
-    supportedExport_entry spec indexEq known bound inputsRelated
-  have noHeap := noHeapCaptures_of_empty state.related.heap envRelated evaluated
+  have noHeap := noHeapCaptures_of_empty state.related.heap frame.related evaluated
   have row := papOperands_void erased fixedCompiled evaluated
   obtain ⟨value, calleeEnv, rest, final, next, updated, nextWitness, _, _, position,
       ⟨strict, before, prefixRun, taken⟩, _, _, _, post, _, _, _, growth, _, related, returned, run⟩ :=
@@ -110,7 +106,7 @@ theorem compiledPap_rc_projection_return_at
       allowed call nonempty spec.bodyAdapted balance callKindEq callSlot projection
       effective result safe newCompiled arguments saturated newRefine
       (fun l h => (noHeap l h).elim) (fun l _ h => (noHeap l h).elim)
-      lengths envRelated aligned dispatch descriptors size state
+      frame.slots.symm frame.related aligned dispatch descriptors size state
   obtain ⟨source, exactTake⟩ := applyEntry_pap_rc_take_empty
     (k := .let decl (.return decl.fvarId)) producer targetFound evaluated strict balance noHeap
   have prefixSteps := prefixRun rejectExternals
@@ -212,10 +208,11 @@ theorem compiledPap_rc_projection_return
         (ExactReturnPost next physical callerTail) := by
   obtain ⟨state, aligned⟩ :=
     papInitial_state sm module.wasmModule context.program provider _ fits
-  exact compiledPap_rc_projection_return_at (names := names) (reserve := reserve)
+  obtain ⟨related, lengths, arity⟩ := supportedExport_entry spec indexEq known bound inputsRelated
+  exact compiledPap_rc_projection_from_frame (names := names) (reserve := reserve)
     producer targetFound kindEq heapResult fixedCompiled erased evaluated
     arityFits parameters fixedRefine candidates allowed call nonempty spec positive bound
-    indexEq known inputsRelated balance callKindEq projection effective
+    arity ⟨related, lengths.symm, rfl⟩ balance callKindEq projection effective
     result safe newCompiled arguments saturated newRefine size state aligned rfl rfl
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

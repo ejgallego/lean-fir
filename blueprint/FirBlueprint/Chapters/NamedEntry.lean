@@ -192,8 +192,11 @@ tag := "named-store"
 For a closure-flow-safe program accepted by the unified compiler, a named code declaration with a classified single result selects a generated row and a supported export. Both have the same function and effective result kind. The physical index adds the import count to the symbolic index.
 :::
 
-:::proof "named-entry-generated"
-Recover the declaration name from lookup and invert the three pipeline stages. Use the same lowered declaration to construct the row and its canonical export in the unfiltered context.
+:::proof "named-entry-generated" (uses := "closure-origin-canonical")
+Recover the declaration name from lookup. Invert the checked
+compilation to get ordinary lowering, adaptation and host resolution.
+The joint construction supplies the row and the export. Its exact
+context has no candidate filter.
 :::
 
 :::theorem "named-entry-actuals" (parent := "execution") (uses := "concrete-state-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.arity, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.entryEnv") (autoDeps := false)

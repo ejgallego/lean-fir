@@ -3,7 +3,7 @@ import FirBlueprint.Targets.PairAdaptation
 import FirBlueprint.Targets.PairInvariant
 import FirBlueprint.Targets.PairCoverage
 import FirBlueprint.Targets.PairSupportedRows
-import FirTalos.ConcreteSupportedPipeline
+import FirBlueprint.Targets.PipelineExport
 
 /-! Production-pipeline export construction for `PairProgram.Invocation`,
 retaining both the generated internal declaration witness and the supported
@@ -37,49 +37,24 @@ theorem generated_export
         spec.sourceResultKind = .tobject ∧
         ctx.closureCandidates? = none ∧
         fn = entryRow q.steps := by
-  have namesUnique := namesUnique_of_supportedPipeline lowered adapted
-  have ordinaryLowering : Fir.Wasm.lower q.source = .ok sym :=
-    LazyCacheGeneratedEnvironment.lower_of_lowerSupported lowered
   have found : q.source.findDecl? (entry q.steps).name = some (entry q.steps) := rfl
   have bodyEq : (entry q.steps).value = .code (body q.steps) := rfl
   have classified : Fir.Wasm.abiKind? (entry q.steps).type = .ok (some .tobject) :=
     abiKind?_tobject
-  obtain ⟨_, fn, _, ⟨loweredRow⟩⟩ :=
-    LoweredInternalDeclaration.exists_of_lower ordinaryLowering found bodyEq
-  let caller : Fir.Wasm.Context := {
-    program := q.source
-    localKinds := []
-    cachedDeclarations := Fir.Wasm.cachedDeclarationNames q.source }
-  obtain ⟨row⟩ :=
-    ConcreteGeneratedInternalDeclaration.exists_ofSupportedPipelineAtLoweredSingleResult
-      (caller := caller) rfl rfl namesUnique lowered adapted found loweredRow
-      (loweredRow.singleResult_of_abiKind classified)
   have entryNameStr : (entry q.steps).name.toString = "main" := mainPrinted
-  let spec : ConcreteSupportedExport q.source loweredRow.context (body q.steps) sym fn target
-      hosts "main" := {
-    row with
-    programSupported := q.supported
-    programNamesUnique := namesUnique
-    lowered
-    sourceDeclaration := entry q.steps
-    sourceDeclarationFound := row.declarationFound
-    sourceDeclarationBody := row.declarationBody
-    adapted
-    hostsResolved := resolved
-    hostsAligned := resolveHosts_aligned_of_adapt adapted resolved
-    runtimeCallsAligned := concreteRuntimeCallsAligned_ofPipeline adapted resolved
-    externalCallsAligned :=
-      concreteExternalCallsAligned_ofPipeline namesUnique lowered adapted resolved
-    exported := by
-      simpa [entryNameStr] using row.canonicalExport namesUnique lowered adapted }
+  rw [← entryNameStr]
+  obtain ⟨ctx, fn, row, spec, selected, sameFn, _, layout, _⟩ :=
+    canonical_generated_export
+      ((wasmSupported_iff_closureFlowSafe_of_lowerSupported lowered).mp q.supported)
+      lowered adapted resolved found bodyEq classified
   obtain ⟨hRes, hRows⟩ := q.supported_rows spec.toConcreteSupportedFunction
   have hFn : fn = entryRow q.steps := by
     rcases hRows with ⟨hProj, _, _, _⟩ | ⟨_, _, hEntryFn, _⟩
     · have hName : (entry q.steps).name = (project q.first).name :=
-        congrArg (·.name) hProj
+        congrArg (·.name) (selected.symm.trans hProj)
       change (`main : Name) = `project at hName
       exact absurd hName (by decide)
     · exact hEntryFn
-  exact ⟨loweredRow.context, fn, row, spec, rfl, rfl, hRes, rfl, hFn⟩
+  exact ⟨ctx, fn, row, spec, sameFn, selected, hRes, by rw [layout], hFn⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation

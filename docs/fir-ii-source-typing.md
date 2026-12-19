@@ -650,6 +650,26 @@ bindings and the caller result have general object kind. The call leaves
 at least one parameter unsupplied. The remaining parameter kinds and
 callback result need no additional restriction. The callback never runs.
 
+The [ordinary pipeline](../blueprint/FirBlueprint/Targets/PipelineExport.lean)
+selects the generated declaration and builds its supported export from that
+row. They share the exact function and effective result kind. The context
+contains the function bindings and program cache, with no joins or closure
+filter. The [named entry](../blueprint/FirBlueprint/Targets/NamedGenerated.lean)
+recovers the same evidence from a successful checked compilation.
+Both the short call and the saturated projection use it to turn the bound
+parameters and related inputs into the caller's initial local frame.
+
+The [projection proof](../blueprint/FirBlueprint/Targets/CompiledPapRcProjectionReturn.lean)
+also takes a prepared frame and the physical argument count at any store
+representing the empty runtime. Given a supported export and related
+inputs, the [index equation](../blueprint/FirBlueprint/Targets/ApplyCallerInput.lean)
+still constructs that frame. The index includes the imports. To see why
+the actual function matters, the [projection controls](../blueprint/Tests/ClosureProjection.lean)
+compile two exports with identical instructions and different arities.
+One consumes a single argument. The other consumes two. The remaining
+caller stack distinguishes them in either declaration order, both with
+and without an imported function.
+
 The [common operand proof](../blueprint/FirBlueprint/Targets/ObjectCallOperands.lean)
 allows mixed inputs. Before the closure is bound, each fixed argument
 at a void parameter must have erased kind. A literal or an erased input

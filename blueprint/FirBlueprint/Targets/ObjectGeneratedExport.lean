@@ -1,7 +1,7 @@
 import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.ObjectBoundaryReached
 import FirBlueprint.Targets.PairAdaptation
-import FirTalos.ConcreteSupportedPipeline
+import FirBlueprint.Targets.PipelineExport
 
 /-! Production-pipeline export construction for `ObjectBoundary.Shape`,
 retaining both the generated internal declaration witness and the supported
@@ -38,41 +38,16 @@ theorem generated_export
         ctx.closureCandidates? = none ∧
         ctx = s.ctx ∧
         fn = s.callerRow := by
-  have namesUnique := namesUnique_of_supportedPipeline lowered adapted
-  have ordinaryLowering : Fir.Wasm.lower s.source = .ok sym :=
-    LazyCacheGeneratedEnvironment.lower_of_lowerSupported lowered
   have found : s.source.findDecl? s.caller.name = some s.caller := s.findDecl?_main
   have bodyEq : s.caller.value = .code s.code := rfl
   have classified : Fir.Wasm.abiKind? s.caller.type = .ok (some .tobject) :=
     abiKind?_tobject
-  obtain ⟨_, fn, _, ⟨loweredRow⟩⟩ :=
-    LoweredInternalDeclaration.exists_of_lower ordinaryLowering found bodyEq
-  let callerCtx : Fir.Wasm.Context := {
-    program := s.source
-    localKinds := []
-    cachedDeclarations := Fir.Wasm.cachedDeclarationNames s.source }
-  obtain ⟨row⟩ :=
-    ConcreteGeneratedInternalDeclaration.exists_ofSupportedPipelineAtLoweredSingleResult
-      (caller := callerCtx) rfl rfl namesUnique lowered adapted found loweredRow
-      (loweredRow.singleResult_of_abiKind classified)
   have entryNameStr : s.caller.name.toString = "main" := mainPrinted
-  let spec : ConcreteSupportedExport s.source loweredRow.context s.code sym fn target
-      hosts "main" := {
-    row with
-    programSupported := s.supported
-    programNamesUnique := namesUnique
-    lowered
-    sourceDeclaration := s.caller
-    sourceDeclarationFound := row.declarationFound
-    sourceDeclarationBody := row.declarationBody
-    adapted
-    hostsResolved := resolved
-    hostsAligned := resolveHosts_aligned_of_adapt adapted resolved
-    runtimeCallsAligned := concreteRuntimeCallsAligned_ofPipeline adapted resolved
-    externalCallsAligned :=
-      concreteExternalCallsAligned_ofPipeline namesUnique lowered adapted resolved
-    exported := by
-      simpa [entryNameStr] using row.canonicalExport namesUnique lowered adapted }
+  rw [← entryNameStr]
+  obtain ⟨ctx, fn, row, spec, selected, sameFn, _, layout, _⟩ :=
+    canonical_generated_export
+      ((wasmSupported_iff_closureFlowSafe_of_lowerSupported lowered).mp s.supported)
+      lowered adapted resolved found bodyEq classified
   have hSym : sym = s.symbolic := Except.ok.inj (lowered.symm.trans s.lowered)
   have hFn : fn = s.callerRow := by
     have hFnMem : fn ∈ sym.functions := by
@@ -83,27 +58,19 @@ theorem generated_export
     have hFnCases : fn = s.targetRow ∨ fn = s.callerRow := by
       simpa [symbolic] using hFnMem
     rcases hFnCases with hTarget | hCaller
-    · have hName : fn.name = s.caller.name := spec.sourceFunctionName
+    · have hName : fn.name = s.caller.name :=
+        spec.sourceFunctionName.trans (congrArg (·.name) selected)
       rw [hTarget] at hName
       change (`project : Name) = `main at hName
       exact absurd hName (by decide)
     · exact hCaller
   have hRes : spec.sourceResultKind = kind s.taggedBinder := by
     have hResSel := spec.sourceResultSelected
-    change effectiveDeclarationResultKind? s.caller = some spec.sourceResultKind at hResSel
-    rw [s.caller_effectiveDeclarationResultKind?] at hResSel
+    rw [selected, s.caller_effectiveDeclarationResultKind?] at hResSel
     exact (Option.some.inj hResSel).symm
-  have hCtx : loweredRow.context = s.ctx := by
+  have hCtx : ctx = s.ctx := by
     rw [s.generated_context, ← hFn]
-    have hProg : loweredRow.context.program = s.source := spec.contextProgram
-    have hLoc : loweredRow.context.localKinds = functionBindings fn := spec.localKindsExact
-    have hJoins : loweredRow.context.joins = [] := rfl
-    have hCache : loweredRow.context.cachedDeclarations = cachedDeclarationNames s.source :=
-      row.contextCaches
-    have hCands : loweredRow.context.closureCandidates? = none := rfl
-    cases h : loweredRow.context
-    simp only [h] at hProg hLoc hJoins hCache hCands
-    simp only [hProg, hLoc, hJoins, hCache, hCands]
-  exact ⟨loweredRow.context, fn, row, spec, rfl, rfl, hRes, rfl, hCtx, hFn⟩
+    exact layout
+  exact ⟨ctx, fn, row, spec, sameFn, selected, hRes, by rw [layout], hCtx, hFn⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape

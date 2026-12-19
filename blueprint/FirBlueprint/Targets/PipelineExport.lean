@@ -5,10 +5,11 @@ open FirTalos (AdaptedModule adapt)
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-/-- Production pipeline export constructor retaining the exact unfiltered
-declaration-local context (`closureCandidates? = none`) and the canonical
-adapter function-index offset (`sourceModule.imports.size + spec.sourceFunctionIndex`). -/
-theorem canonical_projection_export
+/-- Retain the generated row when packaging an ordinary export. The exact
+declaration context records the function bindings, empty join environment,
+cache and absence of closure filtering. The selected result on the row may
+be more precise than the ABI classification of the declaration. -/
+theorem canonical_generated_export
     {program : Fir.LeanIR.ImpureProgram}
     {sourceModule : Fir.Wasm.Module}
     {target : AdaptedModule}
@@ -25,11 +26,17 @@ theorem canonical_projection_export
     (classified :
       Fir.Wasm.abiKind? declaration.type = .ok (some resultKind)) :
     ∃ context sourceFunction,
+      ∃ row : ConcreteGeneratedInternalDeclaration program declaration context code
+          sourceModule sourceFunction target,
       ∃ spec : ConcreteSupportedExport program context code sourceModule
           sourceFunction target hosts declaration.name.toString,
-      context.cachedDeclarations = Fir.Wasm.cachedDeclarationNames program ∧
         spec.sourceDeclaration = declaration ∧
-        context.closureCandidates? = none ∧
+        spec.targetFunction = row.targetFunction ∧
+        spec.sourceResultKind = row.sourceResultKind ∧
+        context = {
+          program
+          localKinds := functionBindings sourceFunction
+          cachedDeclarations := Fir.Wasm.cachedDeclarationNames program } ∧
         spec.targetFunctionIndex = sourceModule.imports.size + spec.sourceFunctionIndex := by
   have namesUnique := namesUnique_of_supportedPipeline lowered adapted
   have ordinaryLowering : Fir.Wasm.lower program = .ok sourceModule :=
@@ -61,7 +68,12 @@ theorem canonical_projection_export
     externalCallsAligned :=
       concreteExternalCallsAligned_ofPipeline namesUnique lowered adapted resolved
     exported := row.canonicalExport namesUnique lowered adapted }
-  exact ⟨loweredRow.context, sourceFunction, spec, row.contextCaches, rfl, rfl,
+  refine ⟨loweredRow.context, sourceFunction, row, spec, rfl, rfl, rfl, ?_,
     row.targetFunctionIndex_eq⟩
+  exact congrArg (fun ks => {
+    program
+    localKinds := ks
+    cachedDeclarations := Fir.Wasm.cachedDeclarationNames program : Fir.Wasm.Context })
+    row.localKindsExact
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

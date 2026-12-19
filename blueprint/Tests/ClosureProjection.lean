@@ -19,6 +19,41 @@ open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
 
 namespace FirBlueprint.Tests.ClosureProjection
 
+-- Two supported declarations compile to the same instructions. Arity
+-- determines how much of the stack belongs to the caller. Use distinct
+-- words and vary both the import offset and the declaration order.
+run_cmd do
+  let ty := LCNF.ImpureType.uint32
+  let one := decl `one #[param x ty] ty (.code (.return x))
+  let two := decl `two #[param y ty, param z ty] ty (.code (.return y))
+  let tick := decl `tick #[param u LCNF.ImpureType.uint64] LCNF.ImpureType.uint64
+    (.extern { entries := [] })
+  for (flip, imported) in [(false, false), (true, false), (false, true), (true, true)] do
+    let ds := if flip then #[two, one] else #[one, two]
+    let prog : Fir.LeanIR.ImpureProgram := ⟨if imported then ds.push tick else ds⟩
+    unless Fir.Wasm.supportedProgram prog && Fir.Wasm.closureFlowSafeProgram prog do
+      throwError "unsupported projection pair"
+    let .ok compiled := checkUnifiedCompilation prog | throwError "projection pair rejected"
+    let m := compiled.target.wasmModule
+    let offset := if imported then 1 else 0
+    unless m.imports.length == offset do throwError "unexpected import count"
+    for (d, pos, vals, answer, rest) in
+        [(one, if flip then 1 else 0, #[Value.scalar (.uint32 7)], (7 : UInt32), [Wasm.Value.i32 9]),
+         (two, if flip then 0 else 1, #[.scalar (.uint32 9), .scalar (.uint32 7)], 9, [])] do
+      let some idx := m.findExport d.name.toString | throwError "missing export {d.name}"
+      let some fn := m.funcs[pos]? | throwError "missing row {pos}"
+      unless idx == offset + pos && fn.numParams == vals.size && fn.results.length == 1 do
+        throwError "wrong export or signature for {d.name}"
+      let [.localGet 0, .ret] := fn.body | throwError "unexpected projection for {d.name}"
+      let .done obs := runProgram 3 rejectExternals prog d.name vals
+        | throwError "source exhausted fuel for {d.name}"
+      unless obs.outcome == .returned (.scalar (.uint32 answer)) do
+        throwError "unexpected source result for {d.name}"
+      let .Success stack st := Wasm.run 16 m idx (initialStore compiled.symbolic m)
+          [.i32 7, .i32 9, .i64 77] compiled.hosts.env | throwError "Wasm failed for {d.name}"
+      unless st.host.failure?.isNone && stack == .i32 answer :: (rest ++ [.i64 77]) do
+        throwError "wrong result or caller suffix for {d.name}"
+
 private def key (i : Nat) : FVarId := ⟨.num `slot i⟩
 
 private def program (arity fixed ret : Nat) (steps : List (Bool × Nat)) :

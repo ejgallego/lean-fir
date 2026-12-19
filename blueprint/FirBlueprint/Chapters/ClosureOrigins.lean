@@ -1058,6 +1058,13 @@ Exclude a gap at every receiving slot. For a uniform signature,
 use saturation to establish equal row lengths and check each pair.
 :::
 
+:::definition "closure-origin-frame" (parent := "execution") (uses := "physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.LocalFrame") (autoDeps := false)
+A local frame relates each source binding to the value in its Wasm
+slot. The parameters and locals together have the length of the
+function's binding list. The operand stack is empty. At entry the
+caller supplies the parameters in reverse stack order.
+:::
+
 :::theorem "closure-origin-layout" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedFunction_functionAdapted") (autoDeps := false)
 When the target function index is the symbolic row index offset by
 the number of imports, adaptation maps the symbolic function to the
@@ -1234,27 +1241,30 @@ Even if the concrete heap stores promoted tags, a related environment over an em
 The empty heap has frontier zero. No location is smaller.
 :::
 
-:::theorem "closure-origin-named" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_projection_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_projection_return_at") (autoDeps := false)
-A supported named export that runs this block and returns its
-result yields the selected argument on both machines. For related
-nonempty entry arguments, aligned function index, accepted schedule,
-selected projection, checked operands, directional ABI conditions
-and sufficient space, the exact source fuel threshold
-is eight plus the schedule length. The target preserves the caller's
-stack suffix and represents the exact singleton heap.
-The concrete store may already represent tags. It must refine the
-empty source runtime, agree with the generated closure tables and
-satisfy closure ABI alignment.
+:::theorem "closure-origin-named" (parent := "execution") (uses := "return-post, closure-origin-frame") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_projection_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_projection_from_frame") (autoDeps := false)
+A supported export that saturates a projection returns the selected
+argument on both machines. The source needs exactly eight units of fuel
+plus the length of the accepted count schedule. The target preserves
+the caller's stack suffix and represents the exact singleton heap.
+
+Assume nonempty bound arguments, the checked operands, directional
+ABI conditions and enough space. At a prepared store the proof takes an
+entry frame and the physical argument count. The store may already
+represent tags. It must refine the empty source runtime, agree with the
+generated closure tables and satisfy closure ABI alignment. At the
+initial store, related arguments and the aligned index suffice for entry.
 :::
 
 :::proof "closure-origin-named" (uses := "closure-origin-slots, closure-origin-input, closure-origin-emptycapture, unified-reuse-closure-pap-initial, unified-reuse-closure-pap-operands-void, closure-origin-block, closure-origin-singleton, closure-origin-four, closure-origin-fuel, closure-origin-export")
-Read the two result slots from the supported function. Build the entry
-frame and exclude initial heap captures. The block
-proof determines the returned slot. Compare its source prefix with
-the singleton execution at the same step count to identify the entire
-runtime. Finish with the source fuel and Wasm export rules.
-For the initial store, the byte bound establishes the runtime and
-alignment conditions.
+Read both result slots from the supported function. The entry frame
+excludes earlier heap captures because the source heap is empty.
+The block proof determines the returned slot. Compare its source prefix
+with the singleton execution at the same step count to identify the
+entire runtime. Finish with the source fuel and Wasm export rules.
+
+For an arbitrary supported export at the initial store, use the index
+equation to recover the entry frame. The byte bound establishes the
+remaining store and alignment conditions.
 :::
 
 
@@ -1269,12 +1279,20 @@ the accepted operands to the actual arguments. If the caller supplies too
 few arguments, it gets a larger closure. If the call saturates a projection,
 it gets one of the arguments back.
 
-:::theorem "closure-origin-canonical" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.canonical_projection_export") (autoDeps := false)
-For a code declaration with one classified result, successful lowering, adaptation and host resolution together with safe closure flow determine a supported export. Its declaration context has the program cache, no candidate filter and the expected function index offset.
+:::theorem "closure-origin-canonical" (parent := "execution") (uses := "supported-export-package") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.canonical_generated_export") (autoDeps := false)
+Assume safe closure flow, successful ordinary lowering, adaptation and
+host resolution. A code declaration with a classified result selects a
+generated row and a supported export together. Both select the same
+target function and effective result kind. The context has the exact
+function bindings, no joins, the program cache and no candidate filter.
+The target index adds the import count to the symbolic index.
 :::
 
 :::proof "closure-origin-canonical"
-Use the lowered row at the named declaration. Recover its canonical export and combine the adapter index equation with the host and runtime call alignments.
+Locate the declaration in ordinary lowering. Classifying its result
+justifies the single result slot. Build the export directly from the row
+and the module's host and call alignments. Read the binding list and the
+index equation from that same row.
 :::
 
 :::theorem "closure-origin-counted-slot" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcPrefix_call_slot") (autoDeps := false)
@@ -1540,12 +1558,13 @@ more than one owner and can absorb the indicated occurrences after
 losing one owner.
 :::
 
-:::proof "closure-origin-short-export" (uses := "closure-origin-canonical, closure-origin-object-operands, closure-origin-input, closure-origin-sizes, unified-reuse-closure-pap-rc-return, closure-origin-fresh-count, unified-reuse-closure-count-zero")
-Construct the export and its input frame from the compilation and
-input relation. Recover both argument rows and compare their combined
-length with the arity. The call stops before entering the callback.
-Use the named return theorem, then count references to the parent
-directly in the supplied source arguments.
+:::proof "closure-origin-short-export" (uses := "named-entry-generated, closure-origin-frame, closure-origin-object-operands, closure-origin-sizes, unified-reuse-closure-pap-rc-return, closure-origin-fresh-count, unified-reuse-closure-count-zero")
+Keep the generated row when selecting the export. Its parameter
+bindings and the related inputs give the entry frame and argument count.
+Compare the combined length of both argument rows with the arity.
+The call stops before entering the callback. Use the named return
+theorem, then count references to the parent directly in the supplied
+source arguments.
 :::
 
 :::theorem "closure-origin-short-control" (parent := "execution") (uses := "return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ShortCall.shared_return") (autoDeps := false)
@@ -1592,12 +1611,13 @@ stack suffix. This applies at the initial store and at a prepared
 store with the same closure tables, alignment and empty source runtime.
 :::
 
-:::proof "closure-origin-pipeline" (uses := "closure-origin-canonical, closure-origin-object-operands, closure-origin-sizes, closure-origin-result-kind, closure-origin-named, unified-reuse-closure-pap-initial")
-Construct the export and recover both argument rows. Their combined
-length establishes saturation. Compose the compiler's result
-refinement with the callback's declared refinement into the call
-kind. Apply the named export theorem. At the initial store the
-space bound supplies the remaining state conditions.
+:::proof "closure-origin-pipeline" (uses := "named-entry-generated, closure-origin-frame, closure-origin-object-operands, closure-origin-sizes, closure-origin-result-kind, closure-origin-named, unified-reuse-closure-pap-initial")
+The generated row gives the entry frame for the very function selected
+by the export. The combined length of the two argument rows establishes
+saturation. Compose the compiler's result refinement with the callback's
+declared refinement into the call kind. Apply the projection theorem to
+that frame. At the initial store the space bound supplies the remaining
+state conditions.
 :::
 
 :::theorem "closure-origin-flow" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_flow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_flow_program") (autoDeps := false)
@@ -2168,8 +2188,9 @@ The lowerer uses the computed cache names as initializers. There are none. Insta
 A successful lowering, adaptation and host resolution provide the generated entry row and its supported main export together. They select the same target function and the caller has the general object result kind and no candidate filter.
 :::
 
-:::proof "closure-origin-generatedrow" (uses := "closure-origin-cover, closure-origin-locals")
-Use the compiler’s lowered declaration to construct the generated row, then use that row to build the export. Its source name selects the caller layout.
+:::proof "closure-origin-generatedrow" (uses := "closure-origin-canonical, closure-origin-cover, closure-origin-locals")
+Obtain the row and export together. The caller and projection have
+distinct source names, so the supported row must be the caller.
 :::
 
 :::theorem "closure-origin-rootlocals" (parent := "execution") (uses := "closure-origin-trial, closure-origin-rootargs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.rootSlots, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.rootOperands") (autoDeps := false)
@@ -3303,8 +3324,10 @@ Compose the lowering, adaptation and resolution equations and retain the host or
 The generated entry is the caller row in the stated context. Its effective result kind is the binder kind.
 :::
 
-:::proof "closure-origin-receiverexport" (uses := "closure-origin-receiversupport, closure-origin-receiverkinds, closure-origin-receiverlowered")
-Locate the lowered internal declaration by name and construct its supported export. The projection has a different name. The local bindings, empty cache and unrestricted candidate set determine the context.
+:::proof "closure-origin-receiverexport" (uses := "closure-origin-canonical, closure-origin-receiversupport, closure-origin-receiverkinds, closure-origin-receiverlowered")
+The row paired with the export has the caller's name. This excludes
+the projection. Substitute the caller's function bindings in the exact
+generated context and read the effective kind from the selected result.
 :::
 
 :::theorem "closure-origin-receiverslots" (parent := "execution") (uses := "closure-origin-receiverrows, closure-origin-receiverstates, closure-origin-rootargs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.rootSlots, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.rootOperands") (autoDeps := false)

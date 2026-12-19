@@ -1,16 +1,13 @@
 import FirBlueprint.Targets.ObjectCallOperands
-import FirBlueprint.Targets.PipelineExport
+import FirBlueprint.Targets.NamedGenerated
 import FirBlueprint.Targets.PipelineArity
 import FirBlueprint.Targets.CompiledPapRcReturn
-import FirBlueprint.Targets.ApplyCallerInput
-import FirBlueprint.Targets.UnifiedReuseClosureExtension
+import FirBlueprint.Targets.UnifiedFragmentFunctions
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
-
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 /-- Strict underapplication from a checked ordinary compilation. The
 callback need not be a projection or even return. The source rows may
@@ -85,9 +82,8 @@ theorem checked_underapplication_return
         ∀ callerTail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule entry.name.toString
           (initialStore compiled.symbolic compiled.target.wasmModule provider) (inputs ++ callerTail)
           (ExactReturnPost next physical callerTail) := by
-  obtain ⟨lowered, _, adapted, resolved⟩ := compilationEquations checked
-  obtain ⟨context, sf, spec, _, entryEq, unfiltered, indexEq⟩ :=
-    canonical_projection_export flow lowered adapted resolved entryFound entryCode entryResult
+  obtain ⟨context, sf, row, spec, entryEq, sameFn, _, unfiltered, _, _⟩ :=
+    NamedEntry.named_generated_export flow checked entryFound entryCode entryResult
   have found : context.program.findDecl? target.name = some target := by
     rw [spec.contextProgram, targetFound]
   have known' : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds := by
@@ -97,8 +93,9 @@ theorem checked_underapplication_return
       fixedRefine, newRefine, bytes⟩ :=
     object_call_operands spec.toConcreteSupportedFunction producer call papType callType found
       nonempty (by rw [spec.contextProgram, entryEq]; exact typed) known' inputsRelated
-  obtain ⟨envRelated, lengths, inputSize⟩ :=
-    supportedExport_entry spec indexEq known' bound inputsRelated
+  obtain ⟨frame, inputSize⟩ :=
+    generatedEntryFrame row known (by rw [← entryEq]; exact bound) inputsRelated
+  rw [← sameFn] at frame inputSize
   have count : captures.size + newKinds.size = fixed.size + args.size := by
     rw [evalArgs_size_of_ok evaluated, compileArgs_size_of_ok newCompiled]
   have arity := declarationParameterKinds?_size_of_some parameters
@@ -107,15 +104,15 @@ theorem checked_underapplication_return
   have callResult := compiledPap_rc_return (provider := provider) (reserve := reserve)
     (names := none) producer found papType (.inr rfl) fixedCompiled erased
     evaluated arityFits parameters fixedRefine unfiltered trivial call nonempty spec
-    positive bound inputSize balance callType (.inr rfl) newCompiled arguments
-    strict newRefine lengths envRelated size (by
+    positive bound (by simpa using inputSize.symm) balance callType (.inr rfl) newCompiled arguments
+    strict newRefine frame.slots.symm frame.related size (by
       simpa only [ClosureLayout.ofCaptures, bytes, Array.size_extract, arity,
         count, Nat.min_eq_right under.le, Nat.min_eq_left under.le, Nat.sub_zero] using fits)
   rw [entryEq] at callResult bound
   have heap := (ConcreteRuntimeRel.moduleInitial compiled.symbolic.closureDispatch
     compiled.symbolic.closureDescriptors (cacheDeclarations compiled.symbolic)).heap
   have occurrences : values.toList.countP (retainsLocation 0) = binderUses pap.fvarId args :=
-    freshArgumentCount heap envRelated arguments
+    freshArgumentCount heap frame.related arguments
   have used : Value.object (.heap 0) ∈ values.toList ↔ 0 < binderUses pap.fvarId args := by
     rw [← occurrences, Nat.pos_iff_ne_zero, ne_eq, retainCount_eq_zero, not_not]
   simp only [used, occurrences] at callResult

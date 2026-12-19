@@ -1,16 +1,13 @@
 import FirBlueprint.Targets.ObjectCallOperands
-import FirBlueprint.Targets.PipelineExport
+import FirBlueprint.Targets.NamedGenerated
 import FirBlueprint.Targets.CallEffectiveResult
 import FirBlueprint.Targets.PipelineArity
 import FirBlueprint.Targets.CompiledPapRcProjectionReturn
-import FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
-
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 /-- From checked, unfiltered compilation and a prepared concrete store to exact execution. The only
 program shapes here are a single caller with a checked ownership
@@ -80,9 +77,8 @@ theorem checked_projection_return_at
         ∀ callerTail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule entry.name.toString
           start (inputs ++ callerTail)
           (ExactReturnPost next physical callerTail) := by
-  obtain ⟨lowered, _, adapted, resolved⟩ := compilationEquations checked
-  obtain ⟨context, sf, spec, _, entryEq, unfiltered, indexEq⟩ :=
-    canonical_projection_export flow lowered adapted resolved entryFound entryCode entryResult
+  obtain ⟨context, sf, row, spec, entryEq, sameFn, _, unfiltered, _, _⟩ :=
+    NamedEntry.named_generated_export flow checked entryFound entryCode entryResult
   have found : context.program.findDecl? target.name = some target := by
     rw [spec.contextProgram, targetFound]
   have known' : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds := by
@@ -96,10 +92,13 @@ theorem checked_projection_return_at
   obtain ⟨_, effective, refines⟩ := effectiveDeclarationResultKind?_of_abiKind? target declared
   have saturated := (pipelineArity_eval_compile_iff evaluated newCompiled parameters).mpr saturation
   rw [saturated] at newRefine
-  have callResult := compiledPap_rc_projection_return_at (provider := provider) (reserve := reserve)
+  obtain ⟨frame, inputSize⟩ :=
+    generatedEntryFrame row known (by rw [← entryEq]; exact bound) inputsRelated
+  rw [← sameFn] at frame inputSize
+  have callResult := compiledPap_rc_projection_from_frame (provider := provider) (reserve := reserve)
     (names := none) producer found papType (.inr rfl) fixedCompiled erased
     evaluated arityFits parameters fixedRefine unfiltered trivial call nonempty spec
-    positive bound indexEq known' inputsRelated balance callType
+    positive bound (by simpa using inputSize.symm) frame balance callType
     projection effective (FirTalos.Concrete.AbiKind.refines_trans refines result)
     (fun _ _ => .inr objectResult) newCompiled arguments
     saturated newRefine size (by simpa only [ClosureLayout.ofCaptures, bytes] using state)
