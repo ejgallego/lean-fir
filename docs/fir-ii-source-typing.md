@@ -127,7 +127,7 @@ retain, named arguments, internal call and receiver box. It derives
 the capture relation, receiver store and closure local. For a source
 prefix with that same single allocation,
 [compiled_dispatch_both](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
-uses the Wave E receiver theorem to enter the selected arm in each
+uses the source dispatch theorem to enter the selected arm in each
 module. The receiver stack is empty and the caller frame is saved.
 The broader source and store theorems remain available independently.
 
@@ -185,10 +185,39 @@ the run from an already prepared store, ordinary and filtered store
 equivalence, relocation before validation and the printed-name
 acceptance boundary as independent controls.
 
-**Next experiment.** Obtain the supplied operands from the receiver's
-locals and combine them with the captures. Callback execution,
-resumption and the adequacy of the reconstructed semantics remain
-separate obligations.
+## Wave I. Enter the adapted callback
+
+[Operand typing](../blueprint/FirBlueprint/Targets/PapOperandTyping.lean)
+locates every new object binding in the interval allocated by the
+receiver. When that interval has one element, the binding must point to
+the fresh box. The receiver now returns the actual local write and the
+witness for the physical box. The matcher extends this same witness.
+
+[Supplied operands](../blueprint/FirBlueprint/Targets/PapSuppliedOperands.lean)
+are checked by `readsBoxInputs`. Every variable must be an object
+produced by the receiver and map to its box destination. Erased arguments
+need no slot. The proof uses the compiler's argument row, the adapter and
+the source evaluation. It admits repeated reads. Other receivers still
+reach the capture boundary under the previous hypotheses.
+
+[Internal lookup](../blueprint/FirBlueprint/Targets/PapResumeIndex.lean)
+recovers the function and ordered parameter bindings from the selected
+module. The projection and resumption proofs share that lookup.
+[Callback entry](../blueprint/FirBlueprint/Targets/PapCallbackEntry.lean)
+uses the actual argument values, strengthens their types from the complete
+source row and executes the supplied instructions and call. The path
+starts at the original caller and ends before the first callback
+instruction. It saves the result write, dispatch labels and caller frames.
+The result holds separately for each module and its numeric indices.
+
+The source execution and numeric prefix shapes are still hypotheses.
+The slot check alone cannot prove the receiver was lowered from the
+given source. The executable fixtures exercise those shapes. They leave
+a closed Lean instantiation of the full numeric prefix open.
+
+**Next experiment.** Relate the actual callee environment and runtime to
+the source entry. Callback execution, resumption and the adequacy of the
+reconstructed semantics remain separate obligations.
 
 ## Reproduction and limits
 
@@ -209,7 +238,9 @@ The padded named example compares host operations with actual executions
 for shared and last-owner calls. An unused declaration moves the callback
 from header ID one to zero under filtering. Two distinct boxed payloads
 separated by an erased slot check capture order, child reference counts
-and the result in both modules.
+and the result in both modules. Another callback takes two reads
+of the fresh box separated by an erased argument. The static check
+rejects a parameter slot, a missing binding and a shadowing immediate.
 An incompatible unused formal still permits a source return, whereas
 the required refinement fails. [LiveMatcherProbe](../blueprint/Tests/LiveMatcherProbe.lean)
 exhibits the trap in both target modules.

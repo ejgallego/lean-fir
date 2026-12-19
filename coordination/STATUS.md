@@ -8,7 +8,7 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/allocation-cleanup` | [Wave H](../docs/fir-ii-source-typing.md) derives the allocation metadata. Next assemble the supplied operands. Apply the [general proof criterion](../blueprint/README.md#proof-swarms-and-retirement). |
+| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/callback-entry` | [Wave I](../docs/fir-ii-source-typing.md) enters the callback for fresh and erased operands. Next relate the callee state. Apply the [general proof criterion](../blueprint/README.md#proof-swarms-and-retirement). |
 | Named-call roadmap | Neon | `.worktrees/neon-scale-01` | Returning binding checkpoint `0ec09e72d` on `neon/external-binding` follows counter entry in `3606175ae`. No active worker leases. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
 
 ## Proof checkpoints
@@ -27,8 +27,10 @@ executes a given numeric prefix through one UInt64 box and both dispatchers.
 the captures from the saved application in both modules.
 [Wave H](../blueprint/FirBlueprint/Targets/ClosureAllocation.lean)
 recovers metadata from the allocation and shares the host return proof.
-Deriving the shapes from lowering, loading the supplied operands, callback execution
-and general return remain open.
+[Wave I](../blueprint/FirBlueprint/Targets/PapCallbackEntry.lean) joins
+the physical rows and enters the actual callback for fresh and erased
+operands. Deriving the shapes from lowering, callee-state correspondence,
+body execution and general return remain open.
 
 [Both counter proofs](../blueprint/FirBlueprint/Chapters/NamedEntry.lean)
 share response evidence. The paid proof derives arity and the entry frame
