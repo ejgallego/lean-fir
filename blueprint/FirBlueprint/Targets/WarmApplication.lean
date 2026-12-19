@@ -15,21 +15,6 @@ open PairProgram
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape
 
-private theorem clearFailure_eq_self {st : Wasm.Store Host}
-    (clear : st.host.failure? = none) :
-    clearFailure st = st := by
-  cases st
-  cases ‹Host›
-  dsimp only at clear
-  subst clear
-  rfl
-
-private theorem refines_tobject_of_valueRel_tagged
-    {w : RefinementWitness} {k : AbiKind} {lane : LaneValue} {payload : UInt64}
-    (related : ValueRel w k lane (.object (.tagged payload))) :
-    k.refines .tobject = true := by
-  cases related <;> rfl
-
 /-- From any live singleton closure state `(pair a b).liveHeap 1` with location
 `0` mapped at `addr`, the concrete host executes the zero-capture miss without
 changing `live`, consumes the closure on the one-capture hit into `final`,
@@ -55,21 +40,9 @@ theorem warm_application
   have miss := closureMatches_zero_miss (a := a) (b := b) state mapped
   obtain ⟨final, app, ks, hit, found, appRel, post, frame, same⟩ :=
     closureMatches_one_hit (a := a) (b := b) state mapped
-  have hSize : 0 < ks.size := by
-    rw [appRel.captureKindsSize]
-    simp
-  have hKindAt : ks[0]? = some ks[0] :=
-    Array.getElem?_eq_getElem hSize
-  obtain ⟨_, _, hCaptureRel⟩ :=
-    appRel.captures 0 ks[0] (pair a b).left hKindAt rfl
-  have hRefines : ks[0].refines .tobject = true :=
-    refines_tobject_of_valueRel_tagged hCaptureRel
-  obtain ⟨lane, hProj, hVal⟩ :=
-    closureProjStep_of_capture_refines
-      (fixed := 1) (index := 0) (actualKind := ks[0]) (expectedKind := .tobject)
-      (value := (pair a b).left)
-      found appRel rfl hKindAt hRefines rfl
-  rw [clearFailure_eq_self frame.failureClear] at hProj
+  obtain ⟨lane, _, hProj, hVal⟩ :=
+    PapTargets.snapshot_field (i := 0) (v := (pair a b).left) found appRel rfl (.tobject _)
+  rw [PapTargets.clearFailure_of_none frame.failureClear] at hProj
   have consumed := consumed_executionState state frame same post
   exact ⟨final, physicalOfLane lane, miss, hit, hProj, hVal, consumed, same⟩
 

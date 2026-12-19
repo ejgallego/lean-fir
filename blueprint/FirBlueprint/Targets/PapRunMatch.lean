@@ -1,5 +1,3 @@
-import Batteries.Tactic.OpenPrivate
-import FirBlueprint.Targets.WarmApplication
 import FirBlueprint.Targets.ObjectTestHost
 import FirBlueprint.Targets.PairRetention
 
@@ -20,9 +18,6 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
 open PairProgram PairProgram.Invocation
 
-open private clearFailure_eq_self
-  from FirBlueprint.Targets.WarmApplication
-
 /-- Testing the live singleton closure `q.liveHeap q.owners` at zero captures
 misses without altering the store, for any balanced owner count `q.owners ≥ 1`. -/
 theorem pap_closureMatches_zero_miss
@@ -42,7 +37,7 @@ theorem pap_closureMatches_zero_miss
       (expectedFunction := `project) (expectedArity := 2) (expectedFixed := 0)
       state.related state.tables.dispatch state.tables.descriptors.symm
       mapped rfl rfl rfl rfl
-  rwa [clearFailure_eq_self state.clear] at miss
+  rwa [clearFailure_of_none state.clear] at miss
 
 /-- Testing the live singleton closure `q.liveHeap q.owners` at one capture
 hits, records the application snapshot for `addr`, clears failure, consumes the

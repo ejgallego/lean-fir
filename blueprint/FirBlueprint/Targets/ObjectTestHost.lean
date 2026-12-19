@@ -1,4 +1,5 @@
 import FirBlueprint.Targets.ObjectPhysicalErasure
+import FirBlueprint.Targets.PapSnapshotField
 
 /-! Concrete host-step lemmas for the closure-dispatch matchers on the live
 singleton closure state `(pair a b).liveHeap 1`: a read-only miss at zero
@@ -13,15 +14,6 @@ open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 open PairProgram
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape
-
-private theorem clearFailure_eq_self {st : Wasm.Store Host}
-    (clear : st.host.failure? = none) :
-    clearFailure st = st := by
-  cases st
-  cases ‹Host›
-  dsimp only at clear
-  subst clear
-  rfl
 
 /-- Testing the live singleton closure at zero captures misses without altering
 the store. -/
@@ -41,7 +33,7 @@ theorem closureMatches_zero_miss
       (expectedFunction := `project) (expectedArity := 2) (expectedFixed := 0)
       state.related state.tables.dispatch state.tables.descriptors.symm
       mapped rfl rfl rfl rfl
-  rwa [clearFailure_eq_self state.clear] at miss
+  rwa [PapTargets.clearFailure_of_none state.clear] at miss
 
 /-- Testing the live singleton closure at one capture hits, records the
 application snapshot for `addr`, consumes the closure cell into

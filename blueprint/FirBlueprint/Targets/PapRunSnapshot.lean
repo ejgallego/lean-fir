@@ -1,21 +1,10 @@
-import Fir.Wasm.Concrete.ClosureRuntime
-import FirTalos.ConcreteRuntime
+import FirBlueprint.Targets.PapSnapshotField
 
 open Fir.Wasm
 open Fir.Wasm.Concrete
 open FirTalos.Concrete
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
-
-private theorem clearFailure_eq_self_of_failure_none
-    {store : Wasm.Store Host} (hFail : store.host.failure? = none) :
-    clearFailure store = store := by
-  have hHost : { store.host with failure? := none } = store.host := by
-    cases h : store.host
-    simp only [h] at hFail
-    simp only [hFail]
-  change { store with host := { store.host with failure? := none } } = store
-  rw [hHost]
 
 private theorem closureDescriptorTable_lookup_singleton_tobject
     {id : UInt32} {captureKinds : Array AbiKind}
@@ -256,7 +245,7 @@ theorem closureProjStep_singleTObject_of_match
       [.i32 (UInt32.ofNat addr.value)] =
       .Return [.i32 (UInt32.ofNat word.value)] final := by
   obtain ⟨hApp, hFail⟩ := closureMatchesStep_singleTObject_snapshot hMatch hDesc hRead
-  have hClear : clearFailure final = final := clearFailure_eq_self_of_failure_none hFail
+  have hClear : clearFailure final = final := clearFailure_of_none hFail
   unfold closureProjStep
   rw [hClear]
   simp only [hApp, Word32.ofUInt32_ofNat_value]
