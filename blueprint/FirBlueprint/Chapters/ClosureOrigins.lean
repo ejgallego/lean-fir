@@ -17,7 +17,9 @@ import FirBlueprint.Targets.PairFrameSafety
 import FirBlueprint.Targets.PairInitialWorld
 import FirBlueprint.Targets.PairOwnership
 import FirBlueprint.Targets.PairOrigin
-import FirBlueprint.Targets.PairProgramReturn
+import FirBlueprint.Targets.PairAcceptance
+import FirBlueprint.Targets.PairScheduleExport
+import FirBlueprint.Targets.ExportResult
 import FirBlueprint.Targets.CheckedProjectionPair
 import FirBlueprint.Targets.CheckedUnderapplicationReturn
 import FirBlueprint.Targets.ShortCallControl
@@ -1882,13 +1884,51 @@ For each projection, checked compilation succeeds and returns the expected symbo
 Supply the collector and import checks to the shape proof. Validate the module, adapt it, resolve its imports and substitute all three successful results into the compilation driver.
 :::
 
-:::theorem "closure-origin-concrete" (parent := "execution") (uses := "closure-origin-example, closure-origin-expected, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.projection_program_returns") (autoDeps := false)
-For either projection, one compilation serves every pair of immediate payloads within the representation bound. The source returns the selected input at fuel ten and above and runs out below ten. The closure is dead with count zero. The generated main export satisfies the public return postcondition at the general object ABI for any caller stack suffix.
+:::theorem "closure-origin-exact-post" (parent := "execution") (uses := "concrete-export-termination") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.exact_export_post_iff") (autoDeps := false)
+Suppose an export terminates with a specified store and a specified word
+above the caller's stack suffix. It terminates with any given postcondition
+exactly when that condition holds at this store and this entire stack.
 :::
 
-:::proof "closure-origin-concrete" (uses := "closure-origin-accepted, closure-origin-pair, closure-origin-adapter")
-The accepted module has ten imports, and the balanced schedule leaves one reference before the call. Apply the pair execution theorem to the two concrete declarations. The resulting runtime relation, clear failure channel and value relation give the public postcondition.
+:::proof "closure-origin-exact-post" (uses := "concrete-export-termination")
+Run both termination claims at a common sufficient fuel. Determinism
+identifies the final store and stack. Conversely, reuse each exact run
+above the original fuel threshold.
 :::
+
+:::theorem "closure-origin-represented-return" (parent := "execution") (uses := "return-post, semantic-value-at-abi, physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.represented_return_iff") (autoDeps := false)
+Assume a related runtime, a clear failure channel and a word representing
+the source value at some ABI kind. With this word above the caller's suffix,
+the public return condition at the expected kind holds exactly when the
+source value inhabits that kind.
+:::
+
+:::proof "closure-origin-represented-return" (uses := "physical-value-relation")
+A successful return gives a representation at the expected kind, hence a
+source value of that kind. In the other direction, use the source kind to
+transport the existing representation. Keep the runtime witness and word.
+:::
+
+:::theorem "closure-origin-concrete" (parent := "execution") (uses := "closure-origin-trial, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checked_export_returns") (autoDeps := false)
+Take either projection, any balanced count schedule and two encodable
+immediate tags. Assume checked compilation with an import count that fits
+the index space. For every external implementation, named execution returns
+the selected input at fuel eight plus the schedule length and above, and
+runs out below that threshold. The generated main export satisfies the
+general object return condition for every provider and caller stack suffix.
+:::
+
+:::proof "closure-origin-concrete" (uses := "closure-origin-pair, closure-origin-exact-post")
+Apply the pair execution theorem to the two declarations and the given
+schedule. Its exact result establishes the public condition using the final
+runtime witness, clear failure channel and representation of the selected input.
+:::
+
+For the {bpref "closure-origin-example"}[increment followed by a decrement],
+the {bpref "closure-origin-accepted"}[accepted module] has ten imports.
+One compilation serves all encodable payloads. The
+{bpref "closure-origin-concrete"}[schedule theorem] gives a source threshold
+of ten. The final call releases the closure.
 
 # Source admission after closure creation
 %%%
@@ -2353,12 +2393,16 @@ The public postcondition clears the failure channel and returns a word that deco
 Follow the value relation into the concrete heap. A promoted tag has a live header and an even address. Extending the witness at a fresh promoted allocation preserves the semantic runtime. This last construction concerns the relation alone.
 :::
 
-:::theorem "closure-origin-decoded" (parent := "execution") (uses := "closure-origin-trial, closure-origin-rootargs, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.checked_export_returns, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.decoded_result") (autoDeps := false)
-Given checked compilation, encodable inputs and room for nine imports plus the number of count operations in the index space, the export preserves every caller stack suffix and returns a word decoding to the chosen input. Named source execution takes the schedule length plus eight units of fuel.
+:::theorem "closure-origin-decoded" (parent := "execution") (uses := "closure-origin-trial, closure-origin-rootargs, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.decoded_result") (autoDeps := false)
+Given checked compilation, encodable inputs and room for nine imports
+plus the number of count operations in the index space, the export meets
+the public return condition. Its word above the caller's stack suffix
+decodes in the final heap to the chosen input.
 :::
 
-:::proof "closure-origin-decoded" (uses := "closure-origin-pair, closure-origin-lowered, closure-origin-decoding")
-Identify the lowered module to bound the number of imports. Apply the pair execution theorem to this schedule and decode the result using the public postcondition.
+:::proof "closure-origin-decoded" (uses := "closure-origin-concrete, closure-origin-lowered, closure-origin-decoding")
+Identify the lowered module to bound the number of imports. Apply the
+schedule theorem and decode the result using the public postcondition.
 :::
 
 :::theorem "closure-origin-funded" (parent := "execution") (uses := "closure-origin-example, lcnf-entry-condition, admission-interface, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.projection_boundary") (autoDeps := false)
@@ -3077,7 +3121,7 @@ Apply the interface check and the two sets of function checks. The final state o
 For either projection and any schedule that keeps the closure live within the header bound, compilation succeeds once for all input pairs. If the distinct imports fit, source execution returns at fuel equal to the schedule length plus eight and above. For encodable inputs the Wasm export preserves any caller stack suffix and returns a word decoding to the selected input.
 :::
 
-:::proof "closure-origin-scheduledreturn" (uses := "closure-origin-physicalvalid, closure-origin-physicalgap, closure-origin-multiplicity, closure-origin-decoded, closure-origin-decoding")
+:::proof "closure-origin-scheduledreturn" (uses := "closure-origin-physicalvalid, closure-origin-physicalgap, closure-origin-multiplicity, closure-origin-concrete, closure-origin-decoding")
 Supply physical validation to the compiler check before choosing the inputs. The exact import count gives the index bound. Use the checked pair execution and decode the word in its final store.
 :::
 
@@ -3465,16 +3509,20 @@ Use determinism of the checked compiler to identify both layouts. The equality o
 With a general binder, both parameter choices return the second tag on Wasm for encodable inputs. The caller stack suffix is preserved.
 :::
 
-:::proof "closure-origin-receiverreturn" (uses := "closure-origin-receivercompiled, closure-origin-decoded")
+:::proof "closure-origin-receiverreturn" (uses := "closure-origin-receivercompiled, closure-origin-concrete")
 Use the empty update schedule for the all-general program. Transfer its export theorem along the equalities of the physical module, hosts and initial store.
 :::
 
-:::theorem "closure-origin-receiverpost" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.refinedReturnPost_kind_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.refinedReturnPost_pair_answer") (autoDeps := false)
-The return relation for a semantic tag is unchanged by switching the result kind between general and tagged. The returned word still decodes to the second input.
+:::theorem "closure-origin-receiverpost" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-receiverstates, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.refinedReturnPost_pair_answer") (autoDeps := false)
+Suppose the public return condition holds for the second tag at either
+the general or the tagged kind. The failure channel is clear and the word
+above the caller's suffix decodes to this tag. It is the immediate encoding
+or points to a live promoted tag.
 :::
 
-:::proof "closure-origin-receiverpost" (uses := "closure-origin-receiverwords, closure-origin-decoding")
-Keep the same runtime witness and stack equation. The physical relation for the tag is equivalent at both kinds, including the case of promotion.
+:::proof "closure-origin-receiverpost" (uses := "closure-origin-represented-return, closure-origin-receiverwords, closure-origin-decoding")
+The second tag inhabits the general kind. Use the represented word to
+obtain the return condition at that kind, then apply the pair decoder.
 :::
 
 :::theorem "closure-origin-receiverarm" (parent := "execution") (uses := "closure-origin-branchtape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.dispatch_run") (autoDeps := false)

@@ -858,6 +858,34 @@ Both forms run with ordinary and persistent boxes. A scalar control
 reverses a balanced pair of edits. Releasing the sole owner first
 invalidates the address and the following increment fails in both models.
 
+### Which kind does the caller promise?
+
+The last closure call can write a general object local even when the
+export promises a tag. Both use one Wasm word. To obtain the public
+return condition, first identify the exact final store and stack.
+For a related runtime, a clear failure channel and a word already
+representing the source value, the remaining obligation is precisely
+`SemanticValueAtAbi` at the export's result kind. The two implications
+in [ExportResult](../blueprint/FirBlueprint/Targets/ExportResult.lean)
+allow the existing witness and word to be reused.
+
+For example, capture a tag, extend the closure with a second argument
+and project the capture on the third. The
+[execution test](../blueprint/Tests/ClosureProjection.lean) checks
+the general and tagged exports. They preserve the same caller suffix.
+A tag cannot satisfy the heap object return condition, regardless of
+the final store. This is the
+[admission distinction](../bugs/FIR-BUG-wasm-none-return-admission-refinement-direction.md)
+between compatible local and result kinds and a source value known to
+inhabit the promised kind.
+
+The [pair invocation](../blueprint/FirBlueprint/Targets/PairScheduleExport.lean)
+covers both projections for every balanced schedule, checked compilation
+with an admissible import count, encodable immediate inputs, provider
+and caller suffix. Specializing it to an increment and a decrement
+recovers the fuel-ten example. Arbitrary named exports still need a
+proof of the source result kind.
+
 ## Reproduction and limits
 
 Run `make blueprint-targets` from the repository root to build the

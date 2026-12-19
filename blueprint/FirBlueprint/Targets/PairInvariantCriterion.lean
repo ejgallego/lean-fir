@@ -1,6 +1,5 @@
 import FirBlueprint.Targets.PairValidatedFocus
 import FirBlueprint.Targets.PairInvariant
-import FirBlueprint.Targets.PairProgramReturn
 import FirTalos.ConcreteResumableWasm
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure

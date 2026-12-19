@@ -1,7 +1,8 @@
 import FirBlueprint.Targets.OriginCoverage
 import FirTalos.ConcreteSourceValidation
 import FirBlueprint.Targets.PairInvariant
-import FirBlueprint.Targets.PairProgramReturn
+import FirBlueprint.Targets.PairValidation
+import FirBlueprint.Targets.PipelineFlow
 import FirTalos.ConcreteResumableWasm
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure

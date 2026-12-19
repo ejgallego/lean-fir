@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ExportResult
 import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.PairInvariant
 import FirBlueprint.Targets.PairAdaptation
@@ -56,11 +57,7 @@ theorem checked_export_returns (q : Invocation) {compiled : UnifiedCompilation}
   obtain ⟨next, witness, physical, state, relation, _, _, exported⟩ := runPair provider
   rw [hAnswer] at relation
   rw [← mainPrinted]
-  obtain ⟨idx, found, threshold, runs⟩ := exported callerTail
-  refine ⟨idx, found, threshold, ?_⟩
-  intro fuel enough
-  obtain ⟨results, finalStore, ran, same, stack⟩ := runs fuel enough
-  subst finalStore
-  exact ⟨results, next, ran, witness, physical, state.related, state.clear, relation, stack⟩
+  apply (exact_export_post_iff (exported callerTail)).mpr
+  exact ⟨witness, physical, state.related, state.clear, relation, rfl⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation

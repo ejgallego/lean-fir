@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ExportResult
 import FirBlueprint.Targets.PhysicalWord
 import FirBlueprint.Targets.ScheduledPrepare
 import FirBlueprint.Targets.ScheduledInputs
@@ -105,11 +106,7 @@ theorem projection_prepared_returns (first : Bool) (steps : List (Bool × Nat))
       obtain rfl := Option.some.inj (mapped.symm.trans loc)
       exact .inr ⟨more, hdr, field, ok, tag, refs, projected, stored⟩
   intro tail
-  obtain ⟨idx, found, threshold, runs⟩ := exported tail
-  refine ⟨idx, found, threshold, ?_⟩
-  intro fuel enough
-  obtain ⟨stack, st, ran, sameStore, sameStack⟩ := runs fuel enough
-  subst st stack
-  exact ⟨_, _, ran, ⟨rfl, rfl⟩, w', _, post.related, post.clear, repr, rfl⟩
+  apply (exact_export_post_iff (exported tail)).mpr
+  exact ⟨⟨rfl, rfl⟩, w', _, post.related, post.clear, repr, rfl⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation

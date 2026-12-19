@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ExportResult
 import FirBlueprint.Targets.UnifiedFragmentPreservationCore
 import FirBlueprint.Targets.ObjectBoundaryValues
 import FirBlueprint.Targets.ObjectReturnKind
@@ -49,7 +50,7 @@ theorem warm_post
       bx = .i32 (UInt32.ofNat word.value) ∧
       readTag final.host.runtime.heap word = .ok b := by
   refine ⟨?_, physicalValueRel_tagged_readTag (flag := false) consumed.related.heap bxRel⟩
-  exact ⟨w, bx, consumed.related, consumed.clear,
-    (physicalValueRel_kind_iff w false s.taggedBinder b bx).mp bxRel, rfl⟩
+  exact (represented_return_iff consumed.related consumed.clear bxRel).mpr
+    (semanticValueAtAbi_tagged s.taggedBinder b)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape

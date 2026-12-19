@@ -2,7 +2,6 @@ import FirBlueprint.Targets.PairResidualAdmission
 import FirBlueprint.Targets.PairCallContext
 import FirBlueprint.Targets.PairSupportedRows
 import FirBlueprint.Targets.PairInvariant
-import FirBlueprint.Targets.PairProgramReturn
 import FirTalos.ConcreteResumableWasm
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure

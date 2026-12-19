@@ -775,7 +775,7 @@ The consuming step preserves the store frame and heap cursor.
 After consumption, the original second word satisfies the selected return postcondition over any stack suffix. Reading that word gives its source tag.
 :::
 
-:::proof "named-entry-warmread" (uses := "closure-origin-receiverwords")
+:::proof "named-entry-warmread" (uses := "closure-origin-receiverwords, closure-origin-represented-return")
 Use the heap relation to read the represented tag and transport the value relation to the binder’s result kind.
 :::
 
@@ -1306,9 +1306,10 @@ preserved, and both inputs remain readable. The closure is released at one
 owner. Otherwise it retains the decremented count and a readable capture.
 :::
 
-:::proof "named-entry-scheduled" (uses := "closure-origin-physicalgap, closure-origin-physicalvalid, closure-origin-multiplicity, named-entry-pairentry, named-entry-pairprepare, named-entry-pairdomain, named-entry-pairinverse, named-entry-pairrun, named-entry-pairread, named-entry-pairheader, named-entry-pairstored, closure-origin-word")
+:::proof "named-entry-scheduled" (uses := "closure-origin-exact-post, closure-origin-physicalgap, closure-origin-physicalvalid, closure-origin-multiplicity, named-entry-pairentry, named-entry-pairprepare, named-entry-pairdomain, named-entry-pairinverse, named-entry-pairrun, named-entry-pairread, named-entry-pairheader, named-entry-pairstored, closure-origin-word")
 Construct the generated export and its entry before imposing the execution
-bound. Run from the prepared store. Use the final witness to decode both
+bound. Run from the prepared store. Establish the public return condition
+at the exact final store and stack. Use the final witness to decode both
 arguments and the result, inspect the header, and project the saved field
 when the closure survives.
 :::
