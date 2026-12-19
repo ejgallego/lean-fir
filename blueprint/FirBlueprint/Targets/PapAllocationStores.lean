@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.ClosureAllocation
+import FirBlueprint.Targets.ClosureResources
 import FirBlueprint.Targets.ClosureTableIds
 import FirBlueprint.Targets.PapReceiverStores
 
@@ -6,8 +6,8 @@ import FirBlueprint.Targets.PapReceiverStores
 # Constructing the named call's store from a physical partial application
 
 Run the partial-application host helper and the optional reference increment.
-The caller supplies the physical capture lanes and a successful allocation,
-not a relation for any state after the allocation.
+The caller supplies the physical capture lanes, both table entries and
+enough space for the closure and the requested reserve.
 -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
@@ -56,28 +56,32 @@ private theorem Pass.realize {before : MachineState} {st : Wasm.Store Host}
         exact room n check k control)
     exact ⟨_, .retain control inc step, after⟩
 
-/-- Construct the pointer and store inputs of both receiver paths independently
-for each physical allocation. The decoded allocation determines both IDs, their
-lookups, the capture bound and the arity width. Return the actual
-pre-box relation so that each receiver can extend the very same witness. -/
+/-- Allocate the actual decoded lanes at the cursor and preserve the
+reserved bytes. Return the host call and the pre-box relation through any
+retain. Neither the post-heap nor the pointer is an input. -/
 theorem NamedHop.allocate_store (h : NamedHop a) (room : RetainRoom a)
     {initial : Wasm.Store Host} {w : RefinementWitness}
     {fields : Array AbiKind} {result : AbiKind} {args : List Wasm.Value}
-    {heap : MemoryState} {addr : Word32}
+    {reserve : Nat}
     (rel : ConcreteRuntimeRel initial.host.runtime w s.runtime)
     (kind : result = .object ∨ result = .tobject)
     (row : ConstructorArgumentsRelated w fields.toList args caps.toList)
     (dispatch : w.closureDispatch = initial.host.closureDispatch)
     (descriptors : w.closureDescriptors = initial.host.closureDescriptors)
-    (allocated : ∀ lanes, decodePhysicalLanes 0 fields.toList args = .ok lanes →
-      allocateClosure initial.host.runtime.heap initial.host.closureDispatch
-        initial.host.closureDescriptors fn d.params.size fields lanes.toArray = .ok (heap, addr)) :
-    ∃ post next,
+    (resources : ClosureResources initial.host.runtime.heap initial.host.closureDispatch
+      initial.host.closureDescriptors fn d.params.size fields reserve) :
+    let addr := closureAddress initial.host.runtime.heap
+    ∃ heap post next,
+      (∃ lanes, decodePhysicalLanes 0 fields.toList args = .ok lanes ∧
+        allocateClosure initial.host.runtime.heap initial.host.closureDispatch
+          initial.host.closureDescriptors fn d.params.size fields lanes.toArray = .ok (heap, addr)) ∧
+      heap.AddressSpaceBudget reserve ∧
       partialApplyStep fn d.params.size caps.size fields result initial args =
         .Return [.i32 (UInt32.ofNat addr.value)] (replaceHeap initial heap) ∧
       PhysicalPass a (replaceHeap initial heap) addr h.before post ∧
       w.Extends next ∧ next.locations.lookup? s.runtime.nextLocation = some addr ∧
       ConcreteRuntimeRel post.host.runtime next h.before.runtime := by
+  intro addr
   obtain ⟨lanes, decoded, n, m, vals⟩ := row.decodePhysicalLanes 0
   have length : args.length = caps.size := by simpa using row.physicalLength.trans m.symm
   have count : fields.size = lanes.toArray.size := by simp [n]
@@ -91,13 +95,17 @@ theorem NamedHop.allocate_store (h : NamedHop a) (room : RetainRoom a)
       rw [semantic]
       exact (Array.getElem?_eq_some_iff.mp laneAt).choose
     exact (values i k v caps[i] kindAt laneAt (Array.getElem?_eq_getElem hi)).physical_type
-  have alloc := allocated lanes decoded
-  obtain ⟨_, _, _, short, target, descriptor, arity⟩ := allocateClosure_guards alloc
+  have short : lanes.toArray.size < d.params.size := by
+    rw [← semantic, evalArgs_size_of_ok a.read]
+    exact a.short
+  obtain ⟨heap, alloc, budget⟩ := resources.allocate rel.heap.frontier count short typed
+  obtain ⟨_, _, target, descriptor⟩ := resources.ids
+  have arity := resources.width
   obtain ⟨ext, call, after, _, _⟩ := partialApplyStep_of_refines rel kind length decoded
     count semantic short target (targetLookupOfId target) descriptor (descriptorLookupOfId descriptor)
     dispatch descriptors arity (short.trans arity) typed values alloc
   have mapped := w.lookup_bindClosure_location s.runtime.nextLocation addr fn d.params.size fields
   obtain ⟨post, pass, related⟩ := h.pass.realize (st := replaceHeap initial heap) room after mapped
-  exact ⟨post, _, call, pass, ext, mapped, related⟩
+  exact ⟨heap, post, _, ⟨lanes, decoded, alloc⟩, budget, call, pass, ext, mapped, related⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

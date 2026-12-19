@@ -53,7 +53,7 @@ theorem allocateClosure_extent
       .ok (heap, word)) :
     word.value = align8 state.heapCursor ∧
     heap.heapCursor = word.value + (ClosureLayout.ofCaptures fields).allocationBytes ∧
-    heap.heapCursor ≤ wordModulus := by
+    heap.heapCursor ≤ wordModulus ∧ word.classify = .heap := by
   obtain ⟨tid, did, count, short, target, descriptor, width⟩ :=
     allocateClosure_guards allocated
   obtain ⟨middle, header, _, cursor⟩ := allocateClosure_decompose state heap dispatch descriptors
@@ -66,7 +66,7 @@ theorem allocateClosure_extent
     Nat.le_trans (Nat.le_add_right _ _) (align8_ge _)
   have aligned := align8_eq_of_mod_eq_zero _ (ClosureLayout.ofCaptures_aligned fields)
   rw [cursor, MemoryState.allocateObject_extent header, Nat.add_sub_of_le min, aligned]
-  refine ⟨h.addressValue, rfl, ?_⟩
+  refine ⟨h.addressValue, rfl, ?_, h.addressClass⟩
   have bound := h.endWithinAddressSpace
   rw [Nat.add_sub_of_le min, aligned, aligned] at bound
   exact bound

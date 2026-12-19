@@ -23,7 +23,7 @@ theorem partialApplyStep_project_return_heapCursor_le
       .Return result live) :
     st.host.runtime.heap.heapCursor + 40 ≤ wordModulus := by
   obtain ⟨_, _, _, _, _, alloc, _, _⟩ := partialApplyStep_return_iff.mp returned
-  obtain ⟨base, extent, bound⟩ := allocateClosure_extent alloc
+  obtain ⟨base, extent, bound, _⟩ := allocateClosure_extent alloc
   rw [extent, base] at bound
   exact Nat.le_trans (Nat.add_le_add_right (align8_ge _) 40) bound
 

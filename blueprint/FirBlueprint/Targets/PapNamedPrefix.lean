@@ -73,15 +73,12 @@ structure NumericHop (h : NamedHop a) (n : UInt64) where
   descriptors : w.closureDescriptors = initial.host.closureDescriptors
   installed : initial.host.closureDispatch = sm.closureDispatch
   layouts : initial.host.closureDescriptors = sm.closureDescriptors
-  addr : Word32
-  heap : MemoryState
-  allocated : ∀ args lanes, ConstructorArgsReady ls captures args →
-    decodePhysicalLanes 0 fields.toList args = .ok lanes →
-    allocateClosure initial.host.runtime.heap initial.host.closureDispatch
-      initial.host.closureDescriptors fn d.params.size fields lanes.toArray = .ok (heap, addr)
-  budget : heap.AddressSpaceBudget boxScalarAllocationBytes
+  resources : ClosureResources initial.host.runtime.heap initial.host.closureDispatch
+    initial.host.closureDescriptors fn d.params.size fields boxScalarAllocationBytes
 
 variable {h : NamedHop a} {n : UInt64}
+
+def NumericHop.addr (p : NumericHop h n) : Word32 := closureAddress p.initial.host.runtime.heap
 
 /-- The two facts used to call the receiver without a lowering assumption. -/
 def NumericHop.ReceiverCall (p : NumericHop h n) : Prop :=
@@ -165,9 +162,8 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
   obtain ⟨_, _, compiled, evaluated⟩ := actual _ _ p.partialArgs a.short.le
   obtain ⟨args, reads, count, row⟩ :=
     constructorArgsReady_of_compileArgs p.aligned compiled p.operands evaluated p.state
-  obtain ⟨st, w, call, pass, ext, mapped, related⟩ :=
-    h.allocate_store room p.state.1 p.supported row p.dispatch p.descriptors
-      (fun _ => p.allocated args _ reads)
+  obtain ⟨_, st, w, _, reserve, call, pass, ext, mapped, related⟩ :=
+    h.allocate_store room p.state.1 p.supported row p.dispatch p.descriptors p.resources
   let ptr := Wasm.Value.i32 (UInt32.ofNat p.addr.value)
   obtain ⟨bound, write⟩ := locals_set?_exists (value := ptr) p.fits
   let caller := {bound with values := p.ls.values}
@@ -191,9 +187,7 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
   obtain ⟨pre, post, left, right, rfl⟩ := shape
   rw [entry, List.append_assoc] at enter
   have budget : st.host.runtime.heap.AddressSpaceBudget boxScalarAllocationBytes := by
-    constructor <;> rw [cursor]
-    · exact p.budget.cursorPositive
-    · exact p.budget.endWithinAddressSpace
+    exact reserve.of_heapCursor_eq cursor
   obtain ⟨last, boxes, _⟩ :=
     PhysicalBoxes.of_budget related (reserve := 0) (receiverBox_valid n) (by simpa [receiverBox] using budget)
   let stack := StructuredWasmFrame.call p.receiver.results.length caller.values
