@@ -32,6 +32,17 @@ private def pap (drop erased : Bool) : Fir.LeanIR.ImpureProgram :=
   let body := LCNF.Code.let box <| .let (letDecl c objType (.pap `project #[fixed])) rest
   ⟨#[project, decl `main #[param u u64Type] u8Type (.code body)]⟩
 
+/-- Keep a separate reference for the observer. Destroy the closure
+before testing the remaining owner. The erased control transfers no box. -/
+private def balanced (erased : Bool) : Fir.LeanIR.ImpureProgram :=
+  let project := decl `project #[param x LCNF.ImpureType.void, param y obj] obj (.code (.return y))
+  let fixed := if erased then LCNF.Arg.erased else .fvar p
+  let release := LCNF.Code.let (letDecl r u8Type (.isShared p)) (.dec p 1 false false none (.return r))
+  let tail := LCNF.Code.let (letDecl c objType (.pap `project #[fixed])) <|
+    .dec c 1 false false none release
+  let body := LCNF.Code.let box (if erased then tail else .inc p 1 false false tail)
+  ⟨#[project, decl `main #[param u u64Type] u8Type (.code body)]⟩
+
 private def direct (erased : Bool) : Fir.LeanIR.ImpureProgram :=
   let store := decl `store #[param x LCNF.ImpureType.void] objType <| .code <|
     .let (letDecl y objType (.ctor single #[.fvar x])) (.return y)
@@ -57,6 +68,7 @@ private def supplied (erased : Bool) : Fir.LeanIR.ImpureProgram :=
 run_cmd do
   for erased in [true, false] do
     for (name, prog) in [("retain", pap false erased), ("drop", pap true erased),
+        ("balanced", balanced erased),
         ("direct", direct erased), ("sentinel", sentinel erased), ("supplied", supplied erased)] do
       let .done obs := runProgram 64 rejectExternals prog `main #[.scalar (.uint64 7)]
         | throwError "source timeout"

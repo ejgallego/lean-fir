@@ -58,6 +58,19 @@ select the erased kind for a void formal. In Fir/Wasm/Lower.lean,
 reads the original variable. All variants pass validateSupported,
 supportedProgram, checked compilation, adaptation and host resolution.
 
+### Separating ownership from the void argument
+
+In `balanced false`, increment p before capture, drop the closure,
+observe isShared p, then release p. The source releases the captured
+reference with the closure and returns 0. Both modules erase the
+capture. The extra reference survives and both return 1. The erased
+control omits the increment, captures a literal erased operand and
+returns 0 in all three executions. Both Wasm runs preserve the caller
+stack suffix and report no host failure.
+
+This variant needs neither application nor a read after the source's
+last release. It still places a live box in a void slot.
+
 ## Semantic impact
 
 The normal-return example challenges any claim based solely on that
