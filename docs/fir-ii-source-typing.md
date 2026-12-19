@@ -532,9 +532,31 @@ still needs the specified UInt64 effect. The lane equivalence does
 not allow substituting the two source types. The mixed input regression
 swaps them at the call, boxes the UInt64 and returns the USize.
 
-**Next experiment.** Compare the compiled direct and retained
-transfers through the same export proof. Check the parent and child
-counts and which box is returned in both lowerings.
+## Direct and retained transfers
+
+The caller either passes its fresh closure or increments it by one
+first. The [increment inversion](../blueprint/FirBlueprint/Targets/CountInversion.lean)
+recovers the actual continuation in both compiler branches, including
+the persistent case that emits no call. The count-prefix proof for
+pairs and the final-return proof now use the same inversion.
+
+The [dispatch proof](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
+exposes the take that produced the callback heap. Any ordinary live
+scalar box survives that operation with at least its previous count.
+This covers both the receiver allocation and the caller's older box.
+It does not require the captures to be distinct.
+
+The export regression combines the two ownership cases, the two
+returned locals and both filters for arbitrary UInt64 input and stack
+suffix. The example computes its own layout and import indices.
+A separate execution with a relocated closure checks the parent
+and child counts. In the shared case the parent survives and the
+child has two references. In the direct case the parent is consumed
+and the child has one.
+
+**Next experiment.** Derive the count bound and heap frame from
+one exact account of the retain fold, including repeated captures
+and parent aliasing.
 
 ## Reproduction and limits
 

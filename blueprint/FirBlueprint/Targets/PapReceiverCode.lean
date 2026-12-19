@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.CountInversion
 import FirBlueprint.Targets.CallSiteUnique
 import FirBlueprint.Targets.PapNamedPrefix
 import FirBlueprint.Targets.PapParameterFrame
@@ -50,6 +51,19 @@ theorem ExplicitReturn.bind {d : LCNF.LetDecl .impure} {k : LCNF.Code .impure}
           (compileCode_let val (finishCompileResult_eq_ok_iff.mpr rest)))
         rw [eq, List.getLast?_append, last]
         rfl
+
+/-- An ownership increment before a returning tail leaves the terminal
+instruction unchanged, including when the compiler omits the increment. -/
+theorem ExplicitReturn.inc {id : FVarId} {amount : Nat} {check persistent : Bool}
+    {k : LCNF.Code .impure} (tail : ExplicitReturn k) :
+    ExplicitReturn (.inc id amount check persistent k) := by
+  intro ctx tape compiled
+  obtain ⟨rest, ok, shape⟩ := compileCode_inc_invert compiled
+  split at shape
+  · exact shape.symm ▸ tail ok
+  · obtain ⟨_, _, _, rfl⟩ := shape
+    rw [List.getLast?_append, tail ok]
+    rfl
 
 theorem ExplicitReturn.last {program : Fir.LeanIR.ImpureProgram}
     {filter : Option (Array Name)} {sm : Fir.Wasm.Module} {name : Name}

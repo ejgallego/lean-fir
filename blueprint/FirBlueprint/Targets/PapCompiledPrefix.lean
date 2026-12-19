@@ -236,6 +236,27 @@ def CallbackState (t : MachineState) (q : LoadedArm) (sf : Fir.Wasm.Function)
     (ls : Wasm.Locals) : Prop :=
   FirTalos.Concrete.StateRelated sf t.runtime t.env q.after ls q.w
 
+/-- A successful closure take preserves every ordinary live scalar box.
+The parent cannot be this box. Even if the captures alias it, its
+reference count can only increase. -/
+theorem boxAfterTake {rt after : RuntimeState} {addr loc : Location}
+    {payload : BoxedScalar} {count : Nat}
+    {fn : Name} {arity : Nat} {fixed : Array Value}
+    (found : findCell? rt.heap addr = some {semanticBoxCell payload with rc := count})
+    (taken : takeClosureApplication rt loc = .ok (after, fn, arity, fixed)) :
+    ∃ rc, count ≤ rc ∧ findCell? after.heap addr =
+      some {semanticBoxCell payload with rc} := by
+  have different : addr ≠ loc := by
+    obtain ⟨cell, hit, _, obj, _⟩ := takeClosure_cases taken
+    rintro rfl
+    cases Option.some.inj (found.symm.trans hit)
+    contradiction
+  obtain ⟨⟨object, rc, persistent, live⟩, hit, alive, same, pers, le⟩ :=
+    (closureTake_frame taken).2 _ _ different found rfl
+  dsimp only at alive same pers
+  subst live object persistent
+  exact ⟨rc, le, hit⟩
+
 /-- Consumption cannot clear the freshly allocated receiver box. Even if
 a capture aliases this location, retaining it can only raise the count. -/
 theorem receiverBoxLive {rt after : RuntimeState} {n : UInt64} {loc : Location}
@@ -248,16 +269,7 @@ theorem receiverBoxLive {rt after : RuntimeState} {n : UInt64} {loc : Location}
       some (semanticBoxCell (.uint64 n)) := by
     simp [replayBoxes, receiverBox, alloc, findCell?]
     rfl
-  have different : rt.nextLocation ≠ loc := by
-    obtain ⟨cell, hit, _, obj, _⟩ := takeClosure_cases taken
-    rintro rfl
-    cases Option.some.inj (fresh.symm.trans hit)
-    contradiction
-  obtain ⟨⟨object, rc, persistent, live⟩, hit, alive, same, pers, le⟩ :=
-    (closureTake_frame taken).2 _ _ different fresh rfl
-  dsimp only at alive same pers
-  subst live object persistent
-  exact ⟨rc, le, hit⟩
+  exact boxAfterTake (payload := .uint64 n) (count := 1) fresh taken
 
 /-- Neither allocation nor the optional retain changes any older cell. -/
 theorem NamedHop.olderCell (h : NamedHop a) (n : UInt64)
@@ -301,7 +313,8 @@ open private push_runtime from FirBlueprint.Targets.PapReceiverStores
 /-- The source enters the callback. Both modules reach the selected arm
 and push its captures. A supplied row reading the fresh UInt64 box
 or erased slots then enters the actual adapted callback.
-Its initial locals and post-match store relate to the source state `t`. -/
+Its initial locals and post-match store relate to the source state `t`.
+Keep the actual take for clients that need to track older caller cells. -/
 theorem compiled_dispatch_both
     {s ready pending t : MachineState} {fn : Name} {d : LCNF.Decl .impure}
     {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
@@ -331,6 +344,8 @@ theorem compiled_dispatch_both
     (effect : pending.runtime = replayBoxes h.before.runtime (receiverBox n)) :
     (∃ n, NamedEntry.CoreSteps n a.start t) ∧
     CallbackSource ready t decl k d (caps ++ site.semanticArgs) body ∧
+    takeClosureApplication (replayBoxes h.before.runtime (receiverBox n)) s.runtime.nextLocation =
+      .ok (t.runtime, d.name, ks.size, caps) ∧
     (∃ rc, 1 ≤ rc ∧ findCell? t.runtime.heap h.before.runtime.nextLocation =
       some {semanticBoxCell (.uint64 n) with rc}) ∧
     PrefixDispatch h n site none
@@ -346,7 +361,7 @@ theorem compiled_dispatch_both
     rw [← push_runtime site control push, effect]
     rfl
   rw [effect] at paths take
-  refine ⟨path, callState, receiverBoxLive take, ?_, ?_⟩
+  refine ⟨path, callState, take, receiverBoxLive take, ?_, ?_⟩
   · intro p
     obtain ⟨left, _⟩ := paths (p.captureRoom space)
     exact left.prepend parameter room program unique distinct

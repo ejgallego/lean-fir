@@ -2309,13 +2309,14 @@ we keep the mapping of the closure's location to its original address.
 The mapping alone says nothing about liveness.
 :::
 
-:::theorem "pap-source-live-box" (parent := "execution") (uses := "pap-source-numeric, pap-source-stores") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiverBoxLive") (autoDeps := false)
-A successful closure take following the receiver's UInt64 allocation
-leaves the new box live with the same payload and a positive reference count.
+:::theorem "pap-source-live-box" (parent := "execution") (uses := "pap-source-numeric, pap-source-stores") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.boxAfterTake, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiverBoxLive") (autoDeps := false)
+A successful closure take preserves the payload of every live ordinary
+scalar box and cannot lower its reference count. In particular, the
+receiver's new UInt64 box stays live with a positive count.
 :::
 
 :::proof "pap-source-live-box" (uses := "unified-reuse-closure-take-frame")
-The fresh cell is a box. The take found a closure, so it used another
+The tracked cell is a box. The take found a closure, so it used another
 location. Apply the frame property at the box. Retaining captures can
 increase the count, so we keep the lower bound.
 :::
@@ -2358,7 +2359,8 @@ instruction costs one. When the receiver slot check passes, both
 paths extend through the supplied reads and internal call.
 At the first instruction the store and locals are related to the
 actual source runtime and environment. The source witness also
-identifies the saved bind frame. The final witness still maps the
+identifies the saved bind frame and the exact take that produced
+the callback heap. The final witness still maps the
 closure location to the address used for allocation. The
 {bpref "pap-source-live-box"}[fresh box stays live] even when the
 closure itself dies.
@@ -2529,15 +2531,17 @@ A source continuation has an explicit final return when every
 successful compilation ends with a return instruction.
 :::
 
-:::theorem "pap-source-explicit-last" (parent := "execution") (uses := "pap-source-explicit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ExplicitReturn.ret, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ExplicitReturn.bind, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ExplicitReturn.last, FirBlueprint.Targets.functionTerminalOfFinalReturn") (autoDeps := false)
-A direct return has this property and a let preserves it. In a
+:::theorem "pap-source-explicit-last" (parent := "execution") (uses := "pap-source-explicit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ExplicitReturn.ret, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ExplicitReturn.bind, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ExplicitReturn.inc, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ExplicitReturn.last, FirBlueprint.Targets.functionTerminalOfFinalReturn") (autoDeps := false)
+A direct return has this property. Both lets and increments preserve it. In a
 uniquely named program the corresponding lowered function ends in
 an explicit return. The adapter needs no extra terminal marker.
 :::
 
-:::proof "pap-source-explicit-last" (uses := "pap-source-project-code, pap-source-lowered")
+:::proof "pap-source-explicit-last" (uses := "pap-source-project-code, pap-source-lowered, closure-inc-inversion")
 Compilation reads the returned variable and emits a return. Each
 let prefixes its own instructions to a successfully compiled tail.
+The {bpref "closure-inc-inversion"}[increment rule] recovers that tail
+even when the increment emits no instructions.
 Apply the property to the recovered symbolic body. The adapter
 recognizes the final return when choosing the terminal suffix.
 :::
@@ -2746,7 +2750,9 @@ The regression in `Tests/PapSource.lean` composes
 {bpref "pap-source-resume-caller"}[the restored caller]. Its final
 return uses the general rule for a related code position. For every
 UInt64 input the interpreter returns either the captured box or
-the fresh receiver box, as specified by the return variable. In both
+the fresh receiver box, as specified by the return variable.
+The same proof handles a direct transfer and an increment by one
+before the named call. In both
 lowerings, running the exported `main` with sufficient fuel preserves
 the caller's stack suffix and returns a pointer. A
 {bpref "closure-origin-boxread"}[live box read] recovers the input.
@@ -2765,7 +2771,10 @@ The {bpref "pap-source-box-slot"}[box write] preserves the closure.
 The callback's result binder in turn preserves the
 {bpref "pap-source-survivor"}[receiver local]. The two boxes carry
 the same number. Their {bpref "pap-source-distinct-words"}[distinct addresses]
-show which one the receiver passed to the caller.
+show which one the receiver passed to the caller. For the captured
+box, the caller's original cell survives allocation and the optional
+increment. Apply the {bpref "pap-source-live-box"}[box rule] at the
+actual take to read its payload even when its count has increased.
 
 The mixed input test reorders two arguments with different i64
 values. The receiver boxes the UInt64 and returns the USize after

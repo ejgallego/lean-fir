@@ -2143,11 +2143,23 @@ Every split of the count schedule splits the generated body into the three captu
 The capture alone is longer than the projection, so the supported caller selects the other internal function. Split its adaptation at each concatenation and compute the two fixed ends.
 :::
 
-:::theorem "closure-origin-countinversion" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.compileCode_inc_invert, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.compileCode_dec_invert, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.compileCode_rcPrefix_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.codeAdapted_rcPrefix_split, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.codeAdaptedWithSuffix_rcPrefix_split") (autoDeps := false)
+:::theorem "closure-inc-inversion" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compileCode_inc_invert") (autoDeps := false)
+When compilation succeeds on an increment, its continuation compiled
+successfully. A persistent increment leaves exactly that continuation.
+Otherwise the compiler reads a local and calls the increment helper
+with the specified amount and check flag before continuing.
+:::
+
+:::proof "closure-inc-inversion"
+Inspect compilation of the tail. If it failed, the whole instruction
+would have failed. Only the ordinary case needs a successful local lookup.
+:::
+
+:::theorem "closure-origin-countinversion" (parent := "execution") (uses := "closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.compileCode_dec_invert, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.compileCode_rcPrefix_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.codeAdapted_rcPrefix_split, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.codeAdaptedWithSuffix_rcPrefix_split") (autoDeps := false)
 If the closure binding has object kind, adaptation of a count prefix followed by arbitrary code factors into the adapted counts and the adapted continuation. An existing suffix remains attached to the continuation.
 :::
 
-:::proof "closure-origin-countinversion"
+:::proof "closure-origin-countinversion" (uses := "closure-inc-inversion")
 Invert compilation of either count operation. Induct on the prefix, split the adapter over concatenation and reattach any trailing instructions.
 :::
 

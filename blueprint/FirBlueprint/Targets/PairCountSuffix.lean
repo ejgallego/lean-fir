@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.CountInversion
 import FirBlueprint.Targets.PairInvariant
 import FirTalos.ConcreteStructuredSimulation
 
@@ -18,38 +19,6 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.InterpreterExample
 open Fir.LeanIR.Impure FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation
-
-/-- Invert production compilation of a non-persistent `inc` node. -/
-theorem compileCode_inc_invert
-    {ctx : Fir.Wasm.Context} {objectId : FVarId} {amount : Nat} {check : Bool}
-    {objectKind : AbiKind} {k : LCNF.Code .impure}
-    {symbolic : List Fir.Wasm.Instruction}
-    (hLocal : getLocal ctx objectId = .ok (.localGet objectId, objectKind))
-    (hCompiled : compileCode ctx (.inc objectId amount check false k) = .ok symbolic) :
-    ∃ restCode,
-      compileCode ctx k = .ok restCode ∧
-        symbolic = [.localGet objectId, .call (.runtime (.inc amount check))] ++ restCode := by
-  have hCore := Fir.Wasm.finishCompileResult_eq_ok_iff.mp hCompiled
-  rw [Fir.Wasm.compileCodeCore.eq_def] at hCore
-  simp only at hCore
-  cases hRest : Fir.Wasm.compileCodeCore ctx k with
-  | none =>
-      rw [hRest] at hCore
-      cases hCore
-  | some restResult =>
-      cases restResult with
-      | error _ =>
-          rw [hRest] at hCore
-          cases hCore
-      | ok restCode =>
-          rw [hRest, hLocal] at hCore
-          change
-            some (Except.ok
-              ([.localGet objectId, .call (.runtime (.inc amount check))] ++ restCode)) =
-              some (Except.ok symbolic) at hCore
-          injection hCore with hEq
-          injection hEq with hEq
-          exact ⟨restCode, Fir.Wasm.finishCompileResult_eq_ok_iff.mpr hRest, hEq.symm⟩
 
 /-- Invert production compilation of a non-persistent `dec` node. -/
 theorem compileCode_dec_invert
@@ -104,7 +73,9 @@ theorem compileCode_rcPrefix_eq
       | true =>
           change compileCode ctx (.inc c n true false (rcPrefix c rest k)) = .ok symbolic
             at hCompiled
-          obtain ⟨midCode, hMidCompiled, rfl⟩ := compileCode_inc_invert hLocal hCompiled
+          obtain ⟨midCode, hMidCompiled, instruction, kind, row, rfl⟩ :=
+            compileCode_inc_invert hCompiled
+          cases Except.ok.inj (row.symm.trans hLocal)
           obtain ⟨restCode, hRestCompiled, rfl⟩ := ih hMidCompiled
           exact ⟨restCode, hRestCompiled, by simp [countCode]⟩
       | false =>
