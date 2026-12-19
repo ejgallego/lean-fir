@@ -28,9 +28,28 @@ private theorem collectEffectiveLocalKindUpdates_rcPrefix
           rw [collectEffectiveLocalKindUpdates]
           exact ih
 
+/-- A checked count prefix preserves local alignment. Its following
+closure call has a destination at the declared kind and leaves the same
+alignment available for the rest of the caller. -/
+theorem rcPrefix_call_slot
+    {context : Fir.Wasm.Context} {program : Fir.LeanIR.ImpureProgram}
+    {x : FVarId} {decl : LCNF.LetDecl .impure} {steps : List (Bool × Nat)}
+    {args : Array (LCNF.Arg .impure)} {kind : AbiKind} {k : LCNF.Code .impure}
+    (aligned : ConcreteResidualLocalAlignment context program (rcPrefix x steps (.let decl k)))
+    (call : decl.value = .fvar x args)
+    (checked : checkedAbiKind decl.type = .ok kind) :
+    getLocal context decl.fvarId = .ok (.localGet decl.fvarId, kind) ∧
+      ConcreteResidualLocalAlignment context program k := by
+  have atCall : ConcreteResidualLocalAlignment context program (.let decl k) :=
+    aligned.reindexCode (collectEffectiveLocalKindUpdates_rcPrefix program x steps (.let decl k)).symm
+  have effective : effectiveLetValueKind program decl = .ok kind := by
+    simp [effectiveLetValueKind, letValueKind, call, checked,
+      Bind.bind, Except.bind, pure, Except.pure]
+  exact ⟨atCall.letHead effective, atCall.letContinuation effective⟩
+
 /-- Both `let` destinations of a generated PAP–RC-prefix–closure-call pipeline
 resolve in the supported function's compiler context to `.localGet` at their
-declared ABI kinds. -/
+declared ABI kinds, preserving alignment for any continuation. -/
 theorem projection_generated_slots
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
     {pap decl : LCNF.LetDecl .impure} {steps : List (Bool × Nat)}
@@ -45,20 +64,13 @@ theorem projection_generated_slots
     (papKindEq : checkedAbiKind pap.type = .ok papKind)
     (callKindEq : checkedAbiKind decl.type = .ok callKind) :
     getLocal context pap.fvarId = .ok (.localGet pap.fvarId, papKind) ∧
-      getLocal context decl.fvarId = .ok (.localGet decl.fvarId, callKind) := by
+      getLocal context decl.fvarId = .ok (.localGet decl.fvarId, callKind) ∧
+      ConcreteResidualLocalAlignment context program k := by
   have aligned := spec.residualLocalAlignment
   have papEffective : effectiveLetValueKind program pap = .ok papKind := by
     simp [effectiveLetValueKind, letValueKind, producer, papKindEq,
       Bind.bind, Except.bind, pure, Except.pure]
   have papSlot := aligned.letHead papEffective
-  have afterPap := aligned.letContinuation papEffective
-  have atCall : ConcreteResidualLocalAlignment context program (.let decl k) :=
-    afterPap.reindexCode
-      (collectEffectiveLocalKindUpdates_rcPrefix program pap.fvarId steps (.let decl k)).symm
-  have callEffective : effectiveLetValueKind program decl = .ok callKind := by
-    simp [effectiveLetValueKind, letValueKind, call, callKindEq,
-      Bind.bind, Except.bind, pure, Except.pure]
-  have callSlot := atCall.letHead callEffective
-  exact ⟨papSlot, callSlot⟩
+  exact ⟨papSlot, rcPrefix_call_slot (aligned.letContinuation papEffective) call callKindEq⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

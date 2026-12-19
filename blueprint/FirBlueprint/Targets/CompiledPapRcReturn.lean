@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PipelineSlots
 import FirBlueprint.Targets.PapEntry
 import FirBlueprint.Targets.ApplyEntryFuel
 import FirBlueprint.Targets.ApplyExport
@@ -26,7 +27,6 @@ theorem compiledPap_rc_return
     (producer : pap.value = .pap target.name fixed)
     (targetFound : context.program.findDecl? target.name = some target)
     (kindEq : checkedAbiKind pap.type = .ok papKind)
-    (resultCompiled : getLocal context pap.fvarId = .ok (.localGet pap.fvarId, papKind))
     (heapResult : papKind = .object ∨ papKind = .tobject)
     {fixedCode : List Fir.Wasm.Instruction}
     (fixedCompiled : compilePartialArguments context target fixed = .ok (fixedCode, fields))
@@ -54,7 +54,6 @@ theorem compiledPap_rc_return
     (inputSize : inputs.length = spec.targetFunction.numParams)
     (balance : rcBalance 1 steps = some owners)
     (callKindEq : checkedAbiKind decl.type = .ok callKind)
-    (callSlot : getLocal context decl.fvarId = .ok (.localGet decl.fvarId, callKind))
     (heapCall : callKind = .object ∨ callKind = .tobject)
     (newCompiled : compileArgs context args = .ok (newCode, newKinds))
     (arguments : evalArgs (bind env pap.fvarId (.object (.heap 0))) args =
@@ -104,6 +103,8 @@ theorem compiledPap_rc_return
       ∀ callerTail, ConcreteExportTerminatesWith hosts.env module.wasmModule label
         (initialStore sm module.wasmModule provider) (inputs ++ callerTail)
         (ExactReturnPost next physical callerTail) := by
+  obtain ⟨resultCompiled, callSlot, _⟩ :=
+    projection_generated_slots spec.toConcreteSupportedFunction producer call kindEq callKindEq
   obtain ⟨state, aligned, noHeap⟩ :=
     papEntry_ready (program := context.program) (provider := provider) (wasm := module.wasmModule)
       fits envRelated evaluated

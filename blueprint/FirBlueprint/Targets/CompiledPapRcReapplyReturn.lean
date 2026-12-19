@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PipelineSlots
 import FirBlueprint.Targets.CompiledPapRcReapply
 import FirBlueprint.Targets.ApplyCallerInput
 import FirBlueprint.Targets.ApplyEntryFuel
@@ -25,7 +26,6 @@ theorem compiledPap_rc_reapply_return
     (producer : pap.value = .pap target.name fixed)
     (targetFound : context.program.findDecl? target.name = some target)
     (kindEq : checkedAbiKind pap.type = .ok papKind)
-    (resultCompiled : getLocal context pap.fvarId = .ok (.localGet pap.fvarId, papKind))
     (heapResult : papKind = .object ∨ papKind = .tobject)
     {fixedCode : List Fir.Wasm.Instruction}
     (fixedCompiled : compilePartialArguments context target fixed = .ok (fixedCode, fields))
@@ -63,7 +63,6 @@ theorem compiledPap_rc_reapply_return
     (balance : rcBalance 1 steps = some owners)
     (nextBalance : rcBalance 1 later = some remaining)
     (callKindEq : checkedAbiKind decl.type = .ok callKind)
-    (callSlot : getLocal context decl.fvarId = .ok (.localGet decl.fvarId, callKind))
     (heapCall : callKind = .object ∨ callKind = .tobject)
     (newCompiled : compileArgs context args = .ok (newCode, newKinds))
     (arguments : evalArgs (bind env pap.fvarId (.object (.heap runtime.nextLocation))) args =
@@ -73,7 +72,6 @@ theorem compiledPap_rc_reapply_return
     (again : last.value = .fvar decl.fvarId lastArgs)
     (positive : lastArgs.isEmpty = false)
     (lastKindEq : checkedAbiKind last.type = .ok lastKind)
-    (lastSlot : getLocal context last.fvarId = .ok (.localGet last.fvarId, lastKind))
     (lastCompiled : compileArgs context lastArgs = .ok (lastCode, lastKinds))
     (lastEvaluated : evalArgs (bind (bind env pap.fvarId (.object (.heap runtime.nextLocation)))
       decl.fvarId (.object (.heap (runtime.nextLocation + 1)))) lastArgs = .ok lastValues)
@@ -128,6 +126,9 @@ theorem compiledPap_rc_reapply_return
           .outOfFuel st) ↔ fuel < steps.length + later.length + 11) ∧
       ∀ callerTail, ConcreteExportTerminatesWith hosts.env module.wasmModule label
         initial (inputs ++ callerTail) (ExactReturnPost next physical callerTail) := by
+  obtain ⟨resultCompiled, callSlot, nextAligned⟩ :=
+    projection_generated_slots spec.toConcreteSupportedFunction producer call kindEq callKindEq
+  have lastSlot := (rcPrefix_call_slot nextAligned again lastKindEq).1
   obtain ⟨envRelated, lengths, inputSize⟩ := supportedExport_entry spec indexEq known bound inputsRelated
   have row := papOperands_void erased fixedCompiled evaluated
   obtain ⟨value, _, rest, final, next, updated, nextWitness, _, _, position,

@@ -106,7 +106,7 @@ theorem checked_projection_return_at
   have fresh := pipeline_entry_pap_fresh spec.toConcreteSupportedFunction bound'
   have known' : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds := by
     rw [entryEq, known]
-  obtain ⟨fixedCode, fields, newCode, newKinds, papSlot, fixedCompiled, callSlot,
+  obtain ⟨fixedCode, fields, newCode, newKinds, papSlot, fixedCompiled, _,
       newCompiled, _⟩ := projection_compiled_operands spec.toConcreteSupportedFunction
     producer found call nonempty papType callType
 
@@ -122,9 +122,9 @@ theorem checked_projection_return_at
   have erased := direct_projection_void_erased_vacuous targetKinds env fixed
   have bytes := (partial_prefix_compatible fixedCompiled parameters).1
   have callResult := compiledPap_rc_projection_return_at (provider := provider) (reserve := reserve)
-    (names := none) producer found papType papSlot (.inr rfl) fixedCompiled erased
+    (names := none) producer found papType (.inr rfl) fixedCompiled erased
     evaluated arityFits parameters fixedRefine unfiltered trivial call nonempty spec
-    positive bound' indexEq known' inputsRelated balance callType callSlot (by rw [spec.contextProgram]; exact caches)
+    positive bound' indexEq known' inputsRelated balance callType (by rw [spec.contextProgram]; exact caches)
     projection effective rfl (fun _ _ => .inr (fun _ => rfl)) newCompiled arguments
     saturated newRefine size (by simpa only [ClosureLayout.ofCaptures, bytes] using state)
     (by rw [spec.contextProgram]; exact aligned) dispatch descriptors

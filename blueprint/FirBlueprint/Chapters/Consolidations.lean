@@ -4763,9 +4763,10 @@ represents the combined row and the resulting store realizes the source
 take with the same reserve.
 :::
 
-:::proof "unified-reuse-closure-pap-rc-return" (uses := "unified-reuse-closure-pap-entry, unified-reuse-closure-pap-operands-void, unified-reuse-closure-pap-rc-call, closure-origin-fuel, closure-origin-export, closure-origin-capacity, unified-reuse-closure-consumption")
+:::proof "unified-reuse-closure-pap-rc-return" (uses := "closure-origin-slots, unified-reuse-closure-pap-entry, unified-reuse-closure-pap-operands-void, unified-reuse-closure-pap-rc-call, closure-origin-fuel, closure-origin-export, closure-origin-capacity, unified-reuse-closure-consumption")
 The initial witness excludes heap references from the first captures.
-Normalize the void operands and apply the block theorem. Creation and
+Recover both destinations from the generated layout, normalize the
+void operands and apply the block theorem. Creation and
 the three call transitions cost four steps plus the count edits. The
 entry fuel rule adds three. The export rule lifts the physical return
 through the block with the caller's suffix intact. For a subsequent hit,

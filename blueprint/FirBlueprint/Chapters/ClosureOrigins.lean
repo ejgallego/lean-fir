@@ -1187,9 +1187,11 @@ caller stack suffix. The final state retains the block's lookup facts
 for both parents and every older address.
 :::
 
-:::proof "closure-origin-reapply-export" (uses := "closure-origin-input, unified-reuse-closure-pap-operands-void, closure-origin-reapply, closure-origin-fuel, closure-origin-export")
-Recover the entry frame from the argument relation and normalize the
-void operands. Apply the two-call block to this frame. Its eight steps
+:::proof "closure-origin-reapply-export" (uses := "closure-origin-slots, closure-origin-counted-slot, closure-origin-input, unified-reuse-closure-pap-operands-void, closure-origin-reapply, closure-origin-fuel, closure-origin-export")
+Resolve the first two destinations at entry. The residual alignment
+after the first call supplies the final destination across the second
+count sequence. Recover the entry frame from the argument relation,
+normalize void operands and apply the two-call block. Its eight steps
 plus the count edits reach the final return. Invocation, return and
 observation cost one unit each. The final local supplies the physical
 word and the block lifts the return through both calls.
@@ -1216,8 +1218,9 @@ empty source runtime, agree with the generated closure tables and
 satisfy closure ABI alignment.
 :::
 
-:::proof "closure-origin-named" (uses := "closure-origin-input, closure-origin-emptycapture, unified-reuse-closure-pap-initial, unified-reuse-closure-pap-operands-void, closure-origin-block, closure-origin-singleton, closure-origin-four, closure-origin-fuel, closure-origin-export")
-Build the entry frame and exclude initial heap captures. The block
+:::proof "closure-origin-named" (uses := "closure-origin-slots, closure-origin-input, closure-origin-emptycapture, unified-reuse-closure-pap-initial, unified-reuse-closure-pap-operands-void, closure-origin-block, closure-origin-singleton, closure-origin-four, closure-origin-fuel, closure-origin-export")
+Read the two result slots from the supported function. Build the entry
+frame and exclude initial heap captures. The block
 proof determines the returned slot. Compare its source prefix with
 the singleton execution at the same step count to identify the entire
 runtime. Finish with the source fuel and Wasm export rules.
@@ -1244,12 +1247,28 @@ For a code declaration with one classified result, successful lowering, adaptati
 Use the lowered row at the named declaration. Recover its canonical export and combine the adapter index equation with the host and runtime call alignments.
 :::
 
-:::theorem "closure-origin-slots" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_generated_slots") (autoDeps := false)
-The generated local slots for a partial application and the later call result have their checked kinds even when a sequence of reference count operations separates the two bindings.
+:::theorem "closure-origin-counted-slot" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcPrefix_call_slot") (autoDeps := false)
+Suppose the remaining local layout is aligned at a sequence of count
+operations followed by a closure call. If the result type has a checked
+ABI kind, the destination resolves to a local of that kind. The layout
+after the call is still aligned for the rest of the caller.
 :::
 
-:::proof "closure-origin-slots"
-Follow residual local alignment through the first binding. Count operations leave the local kind updates unchanged, so the second binding has its own aligned slot.
+:::proof "closure-origin-counted-slot"
+Increments and decrements leave the collected local kinds unchanged.
+Use the effective kind of the call to read its destination and pass
+the remaining local alignment to the continuation.
+:::
+
+:::theorem "closure-origin-slots" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_generated_slots") (autoDeps := false)
+In a supported function, the slots for a partial application and the
+result of calling it have their checked kinds, even with count operations
+in between. The continuation retains its local alignment.
+:::
+
+:::proof "closure-origin-slots" (uses := "closure-origin-counted-slot")
+Resolve the first binding at the function root. Apply the call rule to
+the remaining layout after that binding.
 :::
 
 :::theorem "closure-origin-operands" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_compiled_operands") (autoDeps := false)

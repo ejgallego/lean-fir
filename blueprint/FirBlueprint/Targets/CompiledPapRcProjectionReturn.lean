@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PipelineSlots
 import FirBlueprint.Targets.CompiledPapRcProject
 import FirBlueprint.Targets.ApplyCallerInput
 import FirBlueprint.Targets.ApplyExport
@@ -27,7 +28,6 @@ theorem compiledPap_rc_projection_return_at
     (producer : pap.value = .pap target.name fixed)
     (targetFound : context.program.findDecl? target.name = some target)
     (kindEq : checkedAbiKind pap.type = .ok papKind)
-    (resultCompiled : getLocal context pap.fvarId = .ok (.localGet pap.fvarId, papKind))
     (heapResult : papKind = .object ∨ papKind = .tobject)
     {fixedCode : List Fir.Wasm.Instruction}
     (fixedCompiled : compilePartialArguments context target fixed = .ok (fixedCode, fields))
@@ -58,7 +58,6 @@ theorem compiledPap_rc_projection_return_at
       inputKinds.toList inputs.reverse actuals.toList)
     (balance : rcBalance 1 steps = some owners)
     (callKindEq : checkedAbiKind decl.type = .ok callKind)
-    (callSlot : getLocal context decl.fvarId = .ok (.localGet decl.fvarId, callKind))
     {id : FVarId} {res : AbiKind}
     (caches : context.cachedDeclarations = cachedDeclarationNames context.program)
     (projection : target.value = .code (.return id))
@@ -99,6 +98,8 @@ theorem compiledPap_rc_projection_return_at
       ∀ callerTail, ConcreteExportTerminatesWith hosts.env module.wasmModule label
         start (inputs ++ callerTail)
         (ExactReturnPost next physical callerTail) := by
+  obtain ⟨resultCompiled, callSlot, _⟩ :=
+    projection_generated_slots spec.toConcreteSupportedFunction producer call kindEq callKindEq
   obtain ⟨envRelated, lengths, inputSize⟩ :=
     supportedExport_entry spec indexEq known bound inputsRelated
   have noHeap := noHeapCaptures_of_empty state.related.heap envRelated evaluated
@@ -143,7 +144,6 @@ theorem compiledPap_rc_projection_return
     (producer : pap.value = .pap target.name fixed)
     (targetFound : context.program.findDecl? target.name = some target)
     (kindEq : checkedAbiKind pap.type = .ok papKind)
-    (resultCompiled : getLocal context pap.fvarId = .ok (.localGet pap.fvarId, papKind))
     (heapResult : papKind = .object ∨ papKind = .tobject)
     {fixedCode : List Fir.Wasm.Instruction}
     (fixedCompiled : compilePartialArguments context target fixed = .ok (fixedCode, fields))
@@ -175,7 +175,6 @@ theorem compiledPap_rc_projection_return
       inputKinds.toList inputs.reverse actuals.toList)
     (balance : rcBalance 1 steps = some owners)
     (callKindEq : checkedAbiKind decl.type = .ok callKind)
-    (callSlot : getLocal context decl.fvarId = .ok (.localGet decl.fvarId, callKind))
     {id : FVarId} {res : AbiKind}
     (caches : context.cachedDeclarations = cachedDeclarationNames context.program)
     (projection : target.value = .code (.return id))
@@ -216,9 +215,9 @@ theorem compiledPap_rc_projection_return
   obtain ⟨state, aligned⟩ :=
     papInitial_state sm module.wasmModule context.program provider _ fits
   exact compiledPap_rc_projection_return_at (names := names) (reserve := reserve)
-    producer targetFound kindEq resultCompiled heapResult fixedCompiled erased evaluated
+    producer targetFound kindEq heapResult fixedCompiled erased evaluated
     arityFits parameters fixedRefine candidates allowed call nonempty spec positive bound
-    indexEq known inputsRelated balance callKindEq callSlot caches projection effective
+    indexEq known inputsRelated balance callKindEq caches projection effective
     result safe newCompiled arguments saturated newRefine size state aligned rfl rfl
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

@@ -222,6 +222,18 @@ run_cmd do
           let .ok hosts := resolveHosts sm | throwError "hosts"
           let m := adapted.wasmModule
           let some index := m.findExport "main" | throwError "entry"
+          -- Resolve the three destinations in the actual generated caller
+          -- and check the corresponding writes after numeric adaptation.
+          let some sf := sm.functions[index - sm.imports.size]? | throwError "caller"
+          let some fn := m.funcs[index - m.imports.length]? | throwError "adapted caller"
+          unless sf.name == `main do throwError "wrong caller"
+          let bindings := FirTalos.Correctness.functionBindings sf
+          for (dest, pos) in [(c, 3), (j, 4), (r, 5)] do
+            unless findLocalKind? bindings dest == some .object &&
+                FirTalos.findFVar? bindings dest == some pos do
+              throwError "caller slot {pos}"
+            unless fn.body.any (fun | .localSet i => i == pos | _ => false) do
+              throwError "missing result write {pos}"
           let init := initialStore sm m
           let .ok (heap, pa) := boxScalar init.host.runtime.heap (.uint64 payload)
             | throwError "first box"

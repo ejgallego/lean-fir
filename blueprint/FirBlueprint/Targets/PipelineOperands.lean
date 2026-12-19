@@ -33,7 +33,7 @@ theorem projection_compiled_operands
       getLocal context decl.fvarId = .ok (.localGet decl.fvarId, callKind) ∧
       compileArgs context args = .ok (newCode, newKinds) ∧
       fixed.size < target.params.size := by
-  obtain ⟨papSlot, callSlot⟩ := projection_generated_slots spec producer call papType callType
+  obtain ⟨papSlot, callSlot, _⟩ := projection_generated_slots spec producer call papType callType
   obtain ⟨_, bodySource, _, bodyCode, _, papCompiled, bodyCompiled, _,
       bodyAdapted, _, _⟩ := FirTalos.Concrete.CodeAdapted.let_eq spec.bodyAdapted
   obtain ⟨callee, _, fixedCode, fields, lookupTarget, _, fixedLt,

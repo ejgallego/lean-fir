@@ -677,6 +677,14 @@ preserves any caller stack suffix. This proof and the one-call
 exports share the [entry fuel](../blueprint/FirBlueprint/Targets/ApplyEntryFuel.lean)
 and [return](../blueprint/FirBlueprint/Targets/ApplyExport.lean) rules.
 
+The one-call and two-call exports recover the destinations of the
+partial application and each call from the
+[generated local layout](../blueprint/FirBlueprint/Targets/PipelineSlots.lean).
+Count operations leave the local kinds unchanged. The residual layout
+after the first call supplies the destination of the second, even when
+a second sequence of count operations separates the two calls.
+The arbitrary block rules still accept their own local context.
+
 This statement assumes a supported export at the corresponding
 adapted index, a selected callback and compatible operand, ABI, cache,
 ownership and allocation facts. The handle requires ordinary lowering.
@@ -690,9 +698,11 @@ change the numeric target. The original auxiliary function calls an
 unknown closure parameter. Its module lowers and runs but fails the
 static closure flow check. The prepared variant creates an auxiliary
 closure locally, so the whole program passes the check and still moves
-the target. The test checks the exact source fuel threshold and both
-parents' counts. Preparing two extra owners in the initial state moves
-an increment out of the entry body and lowers the threshold by one.
+the target. For both lowerings the test checks the three symbolic
+destinations, their numeric slots and the corresponding Wasm writes.
+It also checks the exact source fuel threshold and both parents' counts.
+Preparing two extra owners in the initial state moves an increment out of
+the entry body and lowers the threshold by one.
 Both forms run with ordinary and persistent boxes. A scalar control
 reverses a balanced pair of edits. Releasing the sole owner first
 invalidates the address and the following increment fails in both models.
