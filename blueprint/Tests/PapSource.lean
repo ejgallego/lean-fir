@@ -179,10 +179,12 @@ private def site (n : UInt64) :
 example (n : UInt64) :
     (∃ fuel, NamedEntry.CoreSteps fuel (start n) (advance (pending n))) ∧
     PrefixDispatch (hop n) n (site n) none
-      (CallbackReady [(z, .object)] (site n).args (site n).semanticArgs .object) ∧
+      (CallbackReady [(z, .object)] (site n).args (site n).semanticArgs .object
+        (CallbackState (advance (pending n)))) ∧
     PrefixDispatch (hop n) n (selectSite (targets (ctx n).program) (site n))
       (some (targets (ctx n).program))
-      (CallbackReady [(z, .object)] (site n).args (site n).semanticArgs .object) := by
+      (CallbackReady [(z, .object)] (site n).args (site n).semanticArgs .object
+        (CallbackState (advance (pending n)))) := by
   refine compiled_dispatch_both (hop n) (site n)
     (k := .return r) (body := .return y) (pending := pending n)
     (t := advance (pending n)) (actual := #[.object]) (result := .object)
