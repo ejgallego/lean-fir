@@ -1,12 +1,12 @@
 import FirBlueprint.Targets.PapVoidOperands
-import FirBlueprint.Targets.PapNumericPrefix
+import FirBlueprint.Targets.PapImmediateWrites
 
 /-!
 # From physical capture operands to the receiver's indirect call
 
 Each module uses its own adapter output, table indices and initial state.
 Start before reading the captures, with a matching source and target frame.
-The receiver prefix consists of a single UInt64 box.
+The receiver boxes one UInt64, with checked immediate writes on either side.
 -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
@@ -97,12 +97,32 @@ def BoxedLocal (before : RuntimeState) (n : UInt64) (dst : Nat)
   ∃ next v, w.Extends next ∧ ConcreteRuntimeRel last next (replayBoxes before (receiverBox n)) ∧
     ls.get dst = some v ∧ PhysicalValueRel next .tobject v (.object (.heap before.nextLocation))
 
+/-- One allocating box surrounded by immediate assignments. Until the
+box, protect the scalar input. Afterwards protect the output instead.
+The closure parameter stays live throughout. -/
+def NumericHop.receiverPrefix (p : NumericHop h n) (code : Wasm.Program) : Prop :=
+  let bound := p.receiver.numParams + p.receiver.locals.length
+  ∃ pre post : Wasm.Program,
+    immediateWrites p.sm bound h.index p.input pre = true ∧
+    immediateWrites p.sm bound h.index p.dst post = true ∧
+    code = pre ++ .localGet p.input :: .call p.boxId :: .localSet p.dst :: post
+
+/-- The receiver keeps its frame size. The caller saved by the internal
+call contains the pointer written at the PAP binding and exactly the
+argument row read from those locals, above the original stack. -/
+def NumericHop.framesAtDispatch (p : NumericHop h n) (ls saved : Wasm.Locals) : Prop :=
+  ls.params.length + ls.locals.length = p.receiver.numParams + p.receiver.locals.length ∧
+  ∃ bound vs,
+    p.ls.set? p.slot (.i32 (UInt32.ofNat p.addr.value)) = some bound ∧
+    ConstructorArgsReady {bound with values := p.ls.values} p.named vs ∧
+    saved = {bound with values := vs.reverse ++ p.ls.values}
+
 /-- The receiver reaches the indirect call with a related store and the
 mapped address in its local. The caller continuation remains on the stack. -/
 theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
-    {body : Wasm.Program}
-    (entry : p.receiver.body =
-      .localGet p.input :: .call p.boxId :: .localSet p.dst :: body)
+    {front body : Wasm.Program}
+    (shape : p.receiverPrefix front)
+    (entry : p.receiver.body = front ++ body)
     (rest : Wasm.Program) (frames : List StructuredWasmFrame) :
     ∃ (post : Wasm.Store Host) (next : RefinementWitness) (ls saved : Wasm.Locals),
       ReceiverStores h.before.runtime (receiverBox n) post.host.runtime next ∧
@@ -114,8 +134,8 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
       post.host.closureDescriptors = p.sm.closureDescriptors ∧
       next.locations.lookup? s.runtime.nextLocation = some p.addr ∧
       ls.get h.index = some (.i32 (UInt32.ofNat p.addr.value)) ∧
-      ls.values = [] ∧ clearFailure post = post ∧
-      FinitePath (StructuredWasmStep p.m.wasmModule p.hosts.env) (p.code.length + 3)
+      ls.values = [] ∧ clearFailure post = post ∧ p.framesAtDispatch ls saved ∧
+      FinitePath (StructuredWasmStep p.m.wasmModule p.hosts.env) (p.code.length + front.length)
         ⟨p.initial, .running p.ls (p.code ++ rest), frames⟩
         ⟨post, .running ls body,
           .call p.receiver.results.length p.ls.values saved rest :: frames⟩ := by
@@ -140,41 +160,49 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
   have papPath := importSet (step := partialApplyStep fn d.params.size caps.size p.fields p.kind)
     (frames := frames) (rest := p.retain ++ (p.named ++ .call p.call :: rest))
     reads p.adapted p.resolved p.papIndex papContract count.symm rfl call write
-  obtain ⟨cursor, dispatch, layouts, retainPath⟩ :=
+  obtain ⟨cursor, dispatch, layouts, clean, retainPath⟩ :=
     pass.path (frames := frames) (rest := p.named ++ .call p.call :: rest)
       h.control p.adapted p.resolved p.retained update.1
   have enter := enterReceiver (st := st) (env := p.hosts.env) (frames := frames)
     (rest := rest) named p.internal p.found p.arity
-  rw [entry] at enter
+  obtain ⟨pre, post, left, right, rfl⟩ := shape
+  rw [entry, List.append_assoc] at enter
   have budget : st.host.runtime.heap.AddressSpaceBudget boxScalarAllocationBytes := by
     constructor <;> rw [cursor]
     · exact p.budget.cursorPositive
     · exact p.budget.endWithinAddressSpace
   obtain ⟨last, boxes, _⟩ :=
     PhysicalBoxes.of_budget related (reserve := 0) (receiverBox_valid n) (by simpa [receiverBox] using budget)
-  have fit : p.dst < (p.receiver.toLocals vs).params.length +
-      (p.receiver.toLocals vs).locals.length := by
-    simpa [Wasm.Function.toLocals, size] using p.valid
-  obtain ⟨heap, ls, _, eq, hit, boxed, written, boxPath⟩ :=
-    boxPrefix (rest := body) (frames := .call p.receiver.results.length caller.values
-      {caller with values := vs.reverse ++ caller.values} rest :: frames)
-      p.adapted p.resolved p.boxIndex boxes (read_param scalar) (read_param cap) fit (by
+  let stack := StructuredWasmFrame.call p.receiver.results.length caller.values
+    {caller with values := vs.reverse ++ caller.values} rest :: frames
+  have width : (p.receiver.toLocals vs).params.length + (p.receiver.toLocals vs).locals.length =
+      p.receiver.numParams + p.receiver.locals.length := by simp [Wasm.Function.toLocals, size]
+  obtain ⟨mid, count, ci, input, empty, before⟩ := immediateWrites_path
+    (rest := .localGet p.input :: .call p.boxId :: .localSet p.dst :: (post ++ body))
+    (frames := stack) p.adapted p.resolved (clean rfl) width left
+  obtain ⟨heap, out, _, eq, hit, boxed, written, same, boxPath⟩ :=
+    boxPrefix (rest := post ++ body) (frames := stack) p.adapted p.resolved p.boxIndex boxes
+      (input.trans (read_param scalar)) (ci.trans (read_param cap)) (count.symm ▸ p.valid) (by
         have lt := (List.getElem?_eq_some_iff.mp cap).choose
         exact Nat.ne_of_lt ((show h.index < p.receiver.numParams from size ▸ lt).trans_le p.localDst))
+  obtain ⟨ls, finalSize, closure, dst, values, finalPath⟩ := immediateWrites_path
+    (ls := {out with values := mid.values}) (st := replaceHeap st heap)
+    (rest := body) (frames := stack) p.adapted p.resolved rfl (same.trans count) right
   rw [← eq] at boxes
   obtain ⟨rt, val, next, growth, _, after, value, src⟩ :=
     FirTalos.Concrete.ConcreteRuntimeRel.boxScalar related boxed
   rw [semanticBox_heap_eq_of_tagged_disallowed _ _ rfl] at src
   cases Except.ok.inj src
-  refine ⟨replaceHeap st heap, w, {ls with values := []},
+  refine ⟨replaceHeap st heap, w, ls,
     {caller with values := vs.reverse ++ caller.values}, ⟨_, related, boxes⟩,
-    ⟨next, _, growth, after, written, .word32 value⟩, ext,
+    ⟨next, _, growth, after, dst.trans written, .word32 value⟩, ext,
     ext.closureDispatch.trans (p.dispatch.trans dispatch.symm),
     ext.closureDescriptors.trans (p.descriptors.trans layouts.symm),
-    dispatch.trans p.installed, layouts.trans p.layouts, mapped, hit, rfl, rfl, ?_⟩
-  have path := ((papPath.trans retainPath).trans enter).trans boxPath
+    dispatch.trans p.installed, layouts.trans p.layouts, mapped, closure.trans hit,
+    values.trans empty, rfl, ⟨finalSize, bound, vs, write, named, rfl⟩, ?_⟩
+  have path := ((((papPath.trans retainPath).trans enter).trans before).trans boxPath).trans finalPath
   simpa only [NumericHop.code, List.length_append, List.length_cons, List.length_nil,
     List.append_assoc, List.cons_append, List.nil_append, Nat.zero_add, Nat.add_assoc, Nat.add_left_comm,
-    Nat.add_comm, caller, Wasm.Function.toLocals] using path
+    Nat.add_comm, stack, caller, Wasm.Function.toLocals] using path
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

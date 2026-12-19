@@ -1,5 +1,6 @@
 import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.PapCallbackEntry
+import FirBlueprint.Targets.PapOperandTyping
 import FirBlueprint.Targets.PapFuelArguments
 
 /-!

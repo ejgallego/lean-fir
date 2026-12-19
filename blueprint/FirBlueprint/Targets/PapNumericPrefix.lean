@@ -146,25 +146,28 @@ theorem PhysicalPass.path {before : MachineState} {post : Wasm.Store Host}
     post.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor ∧
     post.host.closureDispatch = st.host.closureDispatch ∧
     post.host.closureDescriptors = st.host.closureDescriptors ∧
+    (clearFailure st = st → clearFailure post = post) ∧
     FinitePath (StructuredWasmStep m.wasmModule hosts.env) code.length
       ⟨st, .running ls (code ++ rest), frames⟩ ⟨post, .running ls rest, frames⟩ := by
   cases pass with
   | direct =>
     simp [PassCode, control] at compiled
     subst code
-    exact ⟨rfl, rfl, rfl, .refl _⟩
+    exact ⟨rfl, rfl, rfl, id, .refl _⟩
   | @retain n check _ _ post pc _ step =>
     simp only [PassCode, pc] at compiled
     obtain ⟨id, index, rfl⟩ := compiled
     have tables : post.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor ∧
         post.host.closureDispatch = st.host.closureDispatch ∧
-        post.host.closureDescriptors = st.host.closureDescriptors := by
+        post.host.closureDescriptors = st.host.closureDescriptors ∧
+        clearFailure post = post := by
       unfold incrementStep at step
       simp only at step
       split at step <;> cases step
       rename_i ok
-      exact ⟨incrementReference_heapCursor ok, rfl, rfl⟩
-    exact ⟨tables.1, tables.2.1, tables.2.2, ((ConstructorArgsReady.localGet hit .nil).finitePath ls.values).trans
+      exact ⟨incrementReference_heapCursor ok, rfl, rfl, rfl⟩
+    exact ⟨tables.1, tables.2.1, tables.2.2.1, fun _ => tables.2.2.2,
+      ((ConstructorArgsReady.localGet hit .nil).finitePath ls.values).trans
       (imported (step := incrementStep n check) adapted resolved index rfl rfl rfl step)⟩
 
 open private representedKind from FirTalos.ConcreteResolver
@@ -217,14 +220,16 @@ theorem boxPrefix {n : UInt64} {last : ConcreteRuntimeState}
       (replaceHeap st heap).host.runtime = last ∧ next.get ci = some ptr ∧
       boxScalar st.host.runtime.heap (.uint64 n) = .ok (heap, addr) ∧
       next.get dst = some (.i32 (UInt32.ofNat addr.value)) ∧
+      next.params.length + next.locals.length = ls.params.length + ls.locals.length ∧
       FinitePath (StructuredWasmStep m.wasmModule hosts.env) 3
         ⟨st, .running ls (.localGet src :: .call id :: .localSet dst :: rest), frames⟩
         ⟨replaceHeap st heap, .running {next with values := ls.values} rest, frames⟩ := by
   obtain ⟨heap, addr, eq, boxed, step⟩ := physicalBox_step run result
   let v := Wasm.Value.i32 (UInt32.ofNat addr.value)
   obtain ⟨next, write⟩ := locals_set?_exists (value := v) valid
+  obtain ⟨pm, lm⟩ := locals_lengths_of_set? write
   exact ⟨heap, next, addr, eq, ((localUpdate_of_set? write).2 fresh).trans atClosure,
-    boxed, (localUpdate_of_set? write).1,
+    boxed, (localUpdate_of_set? write).1, congrArg₂ Nat.add pm lm,
     importSet (step := boxStep .uint64 result) (.localGet read .nil)
       adapted resolved index rfl rfl rfl step write⟩
 

@@ -291,9 +291,9 @@ example (l : Location) :
   · cbv
   · exact .cons .erased (.cons .object .nil)
 
--- Validate the two source programs and inspect the code actually emitted
--- by each lowering. A zero input alone cannot distinguish a constant
--- from a read of the void parameter.
+-- Exercise literal and variable void captures with and without assignments
+-- around the receiver box. A promoted tag still works, but it takes an
+-- extra allocation and must fall outside the store-preserving proof.
 open Fir.Wasm.Concrete in
 run_cmd do
   for viaLocal in [false, true] do
@@ -301,35 +301,66 @@ run_cmd do
     let params := if viaLocal then #[param s LCNF.ImpureType.void, param u u64Type] else owner.params
     let build := letDecl c objType (.pap `project given)
     let main := decl `main params objType (.code <| .let boxDecl (.let build code))
-    let prog : Fir.LeanIR.ImpureProgram := ⟨#[target, receiver, main]⟩
-    unless (validateSupported prog).isOk && !closureFlowSafeProgram prog do
-      throwError "the named example no longer separates validation from closure flow"
-    for filter in [none, some (targets prog)] do
-      let .ok sm := lowerWithClosureTargetFilter prog filter | throwError "lowering"
-      let .ok adapted := FirTalos.adapt sm | throwError "adapter"
-      let .ok hosts := resolveHosts sm | throwError "runtime resolution"
-      let m := adapted.wasmModule
-      let some index := m.findExport "main" | throwError "entry"
-      let some fn := m.funcs[index - m.imports.length]? | throwError "main body"
-      let .localGet src :: .call _ :: .localSet dst :: .const 0 :: .localGet arg :: _ :=
-          fn.body | throwError "expected canonical erased capture"
-      unless src == (if viaLocal then 1 else 0) && dst == params.size && arg == dst do
-        throwError "wrong scalar or capture slot"
-      for n in ([0, 7, UInt64.ofNat (UInt64.size - 1)] : List UInt64) do
-        let argv := if viaLocal then #[Value.erased, .scalar (.uint64 n)] else #[.scalar (.uint64 n)]
-        let .done obs := runProgram 24 rejectExternals prog `main argv | throwError "source timeout"
-        unless obs.outcome == .returned (.object (.heap 0)) do throwError "wrong source result"
-        let stack := if viaLocal then [Wasm.Value.i64 n, .i32 0, .i64 99] else [.i64 n, .i64 99]
-        let .Success [.i32 result, .i64 99] st :=
-            Wasm.run 128 m index (initialStore sm m) stack hosts.env
-          | throwError "target failed or changed the stack suffix"
-        let some snap := st.host.closureApplication? | throwError "missing closure"
-        let #[.word32 zero, .word32 arg] := snap.captures | throwError "capture lanes"
-        let .ok (.uint64 value) := readBoxedScalar st.host.runtime.heap
-            .uint64 (Word32.ofUInt32 result) | throwError "bad result box"
-        unless value == n && snap.function == `project && zero == Word32.zero &&
-            snap.captureKinds == #[.erased, .tobject] && arg == Word32.ofUInt32 result &&
-            st.host.failure?.isNone do throwError "wrong value, target or capture row"
+    for pad in [none, some trueInfo, some {trueInfo with cidx := maxImmediatePayload},
+        some {trueInfo with cidx := maxImmediatePayload + 1}] do
+      let apply := match pad with
+        | none => receiver
+        | some info =>
+          let first := letDecl y taggedType (.ctor info #[])
+          let last := letDecl c taggedType (.ctor falseInfo #[])
+          {receiver with value := .code (.let first (.let freshBox (.let last applyCode)))}
+      let prog : Fir.LeanIR.ImpureProgram := ⟨#[target, apply, main]⟩
+      unless (validateSupported prog).isOk && !closureFlowSafeProgram prog do
+        throwError "the named example no longer separates validation from closure flow"
+      for filter in [none, some (targets prog)] do
+        let .ok sm := lowerWithClosureTargetFilter prog filter | throwError "lowering"
+        let .ok adapted := FirTalos.adapt sm | throwError "adapter"
+        let .ok hosts := resolveHosts sm | throwError "runtime resolution"
+        let m := adapted.wasmModule
+        let some index := m.findExport "main" | throwError "entry"
+        let some fn := m.funcs[index - m.imports.length]? | throwError "main body"
+        let .localGet src :: .call _ :: .localSet dst :: .const 0 :: .localGet arg :: _ :=
+            fn.body | throwError "expected canonical erased capture"
+        unless src == (if viaLocal then 1 else 0) && dst == params.size && arg == dst do
+          throwError "wrong scalar or capture slot"
+        let some id := FirTalos.callIndex? sm (.declaration `apply) | throwError "receiver call"
+        let some recv := m.funcs[id - m.imports.length]? | throwError "receiver body"
+        let some box := FirTalos.callIndex? sm (.runtime (.box .uint64 .tobject))
+          | throwError "box index"
+        let pre := if pad.isSome then 2 else 0
+        let .localGet 0 :: .call b :: .localSet out :: tail :=
+            recv.body.drop pre | throwError "receiver box"
+        unless b == box do throwError "unexpected receiver import"
+        let bound := recv.numParams + recv.locals.length
+        let left := recv.body.take pre
+        let right := tail.take pre
+        let bytes := pad.elim 0 constructorAllocationBytes
+        unless immediateWrites sm bound 1 0 left == (bytes == 0) &&
+            immediateWrites sm bound 1 out right do throwError "immediate assignment classification"
+        if pad.isSome then
+          let [.call _, .localSet k] := right | throwError "post-box assignment"
+          if immediateWrites sm bound k out right || immediateWrites sm bound 1 k right ||
+              immediateWrites sm k 1 out right then throwError "unprotected write"
+        let init := initialStore sm m
+        let allocated := 2 * boxScalarAllocationBytes + bytes +
+          (ClosureLayout.ofCaptures #[.erased, .tobject]).allocationBytes
+        for n in ([0, 7, UInt64.ofNat (UInt64.size - 1)] : List UInt64) do
+          let argv := if viaLocal then #[Value.erased, .scalar (.uint64 n)] else #[.scalar (.uint64 n)]
+          let .done obs := runProgram 24 rejectExternals prog `main argv | throwError "source timeout"
+          unless obs.outcome == .returned (.object (.heap 0)) do throwError "wrong source result"
+          let stack := if viaLocal then [Wasm.Value.i64 n, .i32 0, .i64 99] else [.i64 n, .i64 99]
+          let .Success [.i32 result, .i64 99] st :=
+              Wasm.run 128 m index init stack hosts.env
+            | throwError "target failed or changed the stack suffix"
+          unless st.host.runtime.heap.heapCursor == init.host.runtime.heap.heapCursor + allocated do
+            throwError "unexpected allocation in the receiver"
+          let some snap := st.host.closureApplication? | throwError "missing closure"
+          let #[.word32 zero, .word32 arg] := snap.captures | throwError "capture lanes"
+          let .ok (.uint64 value) := readBoxedScalar st.host.runtime.heap
+              .uint64 (Word32.ofUInt32 result) | throwError "bad result box"
+          unless value == n && snap.function == `project && zero == Word32.zero &&
+              snap.captureKinds == #[.erased, .tobject] && arg == Word32.ofUInt32 result &&
+              st.host.failure?.isNone do throwError "wrong value, target or capture row"
 
 -- Replay the host operations independently. Padding moves the closure's
 -- numeric ID. Both the host replay and actual module must keep its identity.

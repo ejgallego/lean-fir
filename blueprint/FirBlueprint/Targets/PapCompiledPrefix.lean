@@ -61,12 +61,12 @@ a property of that very endpoint. -/
 def PrefixDispatch (h : NamedHop a) (n : UInt64) (site : SaturatedClosureCallSite ctx decl env)
     (filter : Option (Array Name))
     (post : NumericHop h n → LoadedArm → Prop := fun _ _ => True) : Prop :=
-  ∀ (p : NumericHop h n) {sf : Fir.Wasm.Function} {code suffix : Wasm.Program} {ri : Nat},
+  ∀ (p : NumericHop h n) {sf : Fir.Wasm.Function} {front code suffix : Wasm.Program} {ri : Nat},
     lowerWithClosureTargetFilter ctx.program filter = .ok p.sm →
     sf.params.toList.map Prod.fst = h.receiver.params.toList.map (·.fvarId) →
     instructions p.sm sf [] (compileClosureDispatch ctx decl.fvarId site.closureId
       site.resultKind site.argumentCode site.argumentKinds) = .ok code →
-    p.receiver.body = .localGet p.input :: .call p.boxId :: .localSet p.dst :: (code ++ suffix) →
+    p.receiverPrefix front → p.receiver.body = front ++ (code ++ suffix) →
     findFVar? (functionBindings sf) decl.fvarId = some ri →
     ∀ (rest : Wasm.Program) (frames : List StructuredWasmFrame),
     ∃ (after : Wasm.Store Host) (ls saved : Wasm.Locals) (fi : Nat) (args : Wasm.Program)
@@ -75,13 +75,13 @@ def PrefixDispatch (h : NamedHop a) (n : UInt64) (site : SaturatedClosureCallSit
       instructions p.sm sf [] (compileFixedClosureFields site.closureId d ks.size caps.size ks ++
         site.argumentCode) = .ok args ∧
       ls.get h.index = some (.i32 (UInt32.ofNat p.addr.value)) ∧
-      ls.values = [] ∧
+      ls.values = [] ∧ p.framesAtDispatch ls saved ∧
       let start : StructuredWasmState Host :=
         ⟨p.initial, .running p.ls (p.code ++ rest), frames⟩
       let stack := List.replicate misses (StructuredWasmFrame.label 0 ls.values []) ++
         .label 0 ls.values (.localGet ri :: suffix) ::
           .call p.receiver.results.length p.ls.values saved rest :: frames
-      let cost := p.code.length + 3 + 3 * (misses + 1)
+      let cost := p.code.length + front.length + 3 * (misses + 1)
       FinitePath (StructuredWasmStep p.m.wasmModule p.hosts.env) cost start
         ⟨after, .running ls (args ++ [.call fi, .localSet ri]), stack⟩ ∧
       ∃ w consumed loads supplied vs,
@@ -124,9 +124,9 @@ private theorem prependWith
               (q.supplied ++ [.call q.fi, .localSet q.ri]), q.stack⟩ →
           post p q) :
     PrefixDispatch h n site filter post := by
-  intro p sf code suffix ri lowered names numeric entry result rest frames
+  intro p sf front code suffix ri lowered names numeric shape entry result rest frames
   obtain ⟨st,w₀,ls,saved,related,box,ext,dispatch,descriptors,installed,layouts,mapped,
-      hit,empty,clear,pre⟩ := p.reach room entry rest frames
+      hit,empty,clear,framesAt,pre⟩ := p.reach room shape entry rest frames
   obtain ⟨next,step,ready,finish⟩ := prepare p lowered related box
   have index := parameterIndex h sf names
   rw [← parameter] at index
@@ -145,7 +145,7 @@ private theorem prependWith
         .call p.receiver.results.length p.ls.values saved rest :: frames)
   rw [← List.append_assoc, ← split] at loaded
   have full := arm.trans loaded
-  refine ⟨after, ls, saved, fi, args, m, target, adapt, hit, empty, arm,
+  refine ⟨after, ls, saved, fi, args, m, target, adapt, hit, empty, framesAt, arm,
     w, consumed, loads, supplied, vs, (ext.trans step).trans growth, take, runtime, clean, fields,
     arguments, split, values, ?_, finish _ growth rfl target values arguments full⟩
   simpa only [empty, List.append_nil] using full

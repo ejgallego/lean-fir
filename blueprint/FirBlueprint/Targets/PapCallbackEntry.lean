@@ -1,5 +1,5 @@
 import FirBlueprint.Targets.PapResumeIndex
-import FirBlueprint.Targets.PapNumericPrefix
+import FirBlueprint.Targets.PapResumeCall
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
