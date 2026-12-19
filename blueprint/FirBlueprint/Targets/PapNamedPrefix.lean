@@ -38,7 +38,6 @@ structure NumericHop (h : NamedHop a) (n : UInt64) where
   partialArgs : compilePartialArguments ctx d a.args = .ok (raw, fields)
   operands : instructions sm caller labels raw = .ok captures
   kind : AbiKind
-  supported : kind = .object ∨ kind = .tobject
   pap : Nat
   papIndex : callIndex? sm (.runtime (.partialApply fn d.params.size caps.size fields kind)) =
     some pap
@@ -163,7 +162,7 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
   obtain ⟨args, reads, count, row⟩ :=
     constructorArgsReady_of_compileArgs p.aligned compiled p.operands evaluated p.state
   obtain ⟨_, st, w, _, reserve, call, pass, ext, mapped, related⟩ :=
-    h.allocate_store room p.state.1 p.supported row p.dispatch p.descriptors p.resources
+    h.allocate_store room p.state.1 row p.dispatch p.descriptors p.resources
   let ptr := Wasm.Value.i32 (UInt32.ofNat p.addr.value)
   obtain ⟨bound, write⟩ := locals_set?_exists (value := ptr) p.fits
   let caller := {bound with values := p.ls.values}
@@ -178,7 +177,7 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
   have scalar := readAt named p.scalar ((update.2 p.separate).trans p.read)
   have papPath := importSet (step := partialApplyStep fn d.params.size caps.size p.fields p.kind)
     (frames := frames) (rest := p.retain ++ (p.named ++ .call p.call :: rest))
-    reads p.adapted p.resolved p.papIndex papContract count.symm rfl call write
+    reads p.adapted p.resolved p.papIndex papContract count.symm rfl (call p.kind) write
   obtain ⟨cursor, dispatch, layouts, clean, retainPath⟩ :=
     pass.path (frames := frames) (rest := p.named ++ .call p.call :: rest)
       h.control p.adapted p.resolved p.retained update.1

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PapCallerCode
 import FirBlueprint.Targets.PapProjectionValidation
 import FirBlueprint.Targets.ReturnProjectionSafety
 import FirTalos.ConcreteResidualLocalAlignment
@@ -46,18 +47,18 @@ theorem projected_parameter {program : Fir.LeanIR.ImpureProgram} {name : Name}
       (fun p => (p.1.fvarId, p.2))) id = some kind ∧
       kind.leanCompatible result = true ∧ SemanticBindingAtAbi env id kind := by
   obtain ⟨⟨ps, add, params⟩, origin, _⟩ := lowered_member unique source lowered mem same
-  obtain ⟨_, compiled, locals⟩ := origin _ body
+  obtain ⟨compiled, locals⟩ := origin _ body
   obtain ⟨kind, found, code⟩ := projection_local_read compiled
-  obtain ⟨layout, empty⟩ := locals id rfl
-  rw [layout] at found
+  have empty := locals id rfl
+  change findLocalKind? (functionBindings sf) id = some kind at found
   have compatible := checked_projection (kind := kind) adapted mem out code
     (by simpa [empty, params] using addDeclarationParams_names_nodup add)
-    (by simpa [empty] using found)
+    (by simpa [functionBindings] using found)
   have typed : SemanticBindingAtAbi env id kind := by
     intro value hit
-    obtain ⟨_, slot, lane⟩ := findFVar?_kind_of_findLocalKind?
-      (findLocalKind?_append_eq_some (right := sf.locals.toList) found)
+    obtain ⟨_, slot, lane⟩ := findFVar?_kind_of_findLocalKind? found
     exact (related.resolve hit slot lane).choose_spec.2.semanticValueAtAbi
+  simp only [functionBindings, empty, Array.toList_empty, List.append_nil] at found
   refine ⟨?_, kind, row ▸ found, compatible, typed⟩
   obtain ⟨bound, mem, eq⟩ := findLocalKind?_eq_some_mem found
   rw [row] at mem
@@ -81,7 +82,7 @@ theorem lowered_projection
     ∃ i rest physical,
       fn.body = .localGet i :: .ret :: rest ∧ ls.get i = some physical ∧
       ∀ k, SemanticValueAtAbi k v ↔ PhysicalValueRel w k physical v := by
-  obtain ⟨_, compiled, _⟩ := (lowered_member unique source lowered mem same).2.1 _ body
+  obtain ⟨compiled, _⟩ := (lowered_member unique source lowered mem same).2.1 _ body
   obtain ⟨_, code, target⟩ := function_preserves_body adapt
   obtain ⟨i, slot, rfl⟩ := projection_instructions compiled code
   obtain ⟨j, _, val, atId, _, read, typed⟩ := related hit

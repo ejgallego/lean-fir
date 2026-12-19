@@ -61,10 +61,9 @@ reserved bytes. Return the host call and the pre-box relation through any
 retain. Neither the post-heap nor the pointer is an input. -/
 theorem NamedHop.allocate_store (h : NamedHop a) (room : RetainRoom a)
     {initial : Wasm.Store Host} {w : RefinementWitness}
-    {fields : Array AbiKind} {result : AbiKind} {args : List Wasm.Value}
+    {fields : Array AbiKind} {args : List Wasm.Value}
     {reserve : Nat}
     (rel : ConcreteRuntimeRel initial.host.runtime w s.runtime)
-    (kind : result = .object ∨ result = .tobject)
     (row : ConstructorArgumentsRelated w fields.toList args caps.toList)
     (dispatch : w.closureDispatch = initial.host.closureDispatch)
     (descriptors : w.closureDescriptors = initial.host.closureDescriptors)
@@ -76,8 +75,8 @@ theorem NamedHop.allocate_store (h : NamedHop a) (room : RetainRoom a)
         allocateClosure initial.host.runtime.heap initial.host.closureDispatch
           initial.host.closureDescriptors fn d.params.size fields lanes.toArray = .ok (heap, addr)) ∧
       heap.AddressSpaceBudget reserve ∧
-      partialApplyStep fn d.params.size caps.size fields result initial args =
-        .Return [.i32 (UInt32.ofNat addr.value)] (replaceHeap initial heap) ∧
+      (∀ result, partialApplyStep fn d.params.size caps.size fields result initial args =
+        .Return [.i32 (UInt32.ofNat addr.value)] (replaceHeap initial heap)) ∧
       PhysicalPass a (replaceHeap initial heap) addr h.before post ∧
       w.Extends next ∧ next.locations.lookup? s.runtime.nextLocation = some addr ∧
       ConcreteRuntimeRel post.host.runtime next h.before.runtime := by
@@ -101,11 +100,15 @@ theorem NamedHop.allocate_store (h : NamedHop a) (room : RetainRoom a)
   obtain ⟨heap, alloc, budget⟩ := resources.allocate rel.heap.frontier count short typed
   obtain ⟨_, _, target, descriptor⟩ := resources.ids
   have arity := resources.width
-  obtain ⟨ext, call, after, _, _⟩ := partialApplyStep_of_refines rel kind length decoded
+  -- Use the heap representation for allocation. The host operation ignores
+  -- its result annotation. Its output is a pointer even for a tagged PAP,
+  -- which cannot provide a semantic tagged-value relation.
+  obtain ⟨ext, call, after, _, _⟩ := partialApplyStep_of_refines (resultKind := .object)
+    rel (.inl rfl) length decoded
     count semantic short target (targetLookupOfId target) descriptor (descriptorLookupOfId descriptor)
     dispatch descriptors arity (short.trans arity) typed values alloc
   have mapped := w.lookup_bindClosure_location s.runtime.nextLocation addr fn d.params.size fields
   obtain ⟨post, pass, related⟩ := h.pass.realize (st := replaceHeap initial heap) room after mapped
-  exact ⟨heap, post, _, ⟨lanes, decoded, alloc⟩, budget, call, pass, ext, mapped, related⟩
+  exact ⟨heap, post, _, ⟨lanes, decoded, alloc⟩, budget, fun _ => call, pass, ext, mapped, related⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

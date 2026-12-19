@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosurePrefixAlignment
 import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.PapCaptureTyping
 import FirBlueprint.Targets.CallSaturation
@@ -224,19 +225,20 @@ theorem NamedHop.transfer (h : NamedHop a) {ready : MachineState} {extra : Local
   obtain ⟨_, prepared⟩ := steps.before ⟨_, .refl _⟩
   exact a.preparation.before (chain (.step allocStep retained) (.step call (.step invoke prepared)))
 
+private theorem append_typed {ks₁ ks₂ : List AbiKind} {xs ys : List Value}
+    (a : SemanticValuesAtAbi ks₁ xs) (b : SemanticValuesAtAbi ks₂ ys) :
+    SemanticValuesAtAbi (ks₁ ++ ks₂) (xs ++ ys) := by
+  induction a with
+  | nil => exact b
+  | cons head _ ih => exact .cons head ih
+
 private theorem join_rows {args : Array Value}
     (short : caps.size ≤ ks.size)
     (left : SemanticValuesAtAbi (ks.extract 0 caps.size).toList caps.toList)
     (right : SemanticValuesAtAbi (ks.extract caps.size ks.size).toList args.toList) :
     SemanticValuesAtAbi ks.toList (caps ++ args).toList := by
-  have append {ks₁ ks₂ : List AbiKind} {xs ys : List Value}
-      (a : SemanticValuesAtAbi ks₁ xs) (b : SemanticValuesAtAbi ks₂ ys) :
-      SemanticValuesAtAbi (ks₁ ++ ks₂) (xs ++ ys) := by
-    induction a with
-    | nil => exact b
-    | cons head _ ih => exact .cons head ih
   simpa only [← Array.toList_append, Array.extract_append_extract, Nat.zero_min,
-    Nat.max_eq_right short, Array.extract_size] using append left right
+    Nat.max_eq_right short, Array.extract_size] using append_typed left right
 
 /-- The continuation and binding actually established by the saturated
 call. Keep the continuation from the call site, including its join points. -/
@@ -267,6 +269,28 @@ theorem return_to_bind {t : MachineState} {id x : FVarId} {value : Value}
   refine .step (second := {t with control := .yielded value}) ?_ (.step ?_ (.refl _))
   · simp [coreStep, control, lookupValue, hit]
   · simp [coreStep, stack]
+
+/-- At the callback entry we can type parameter lookups using the
+original operands, before widening to the callback signature. Both
+lookup rows follow the same insertion order as the actual binding. -/
+theorem NamedHop.originEnv (h : NamedHop a)
+    {ready t : MachineState} {decl : LCNF.LetDecl .impure} {ctx : Fir.Wasm.Context}
+    {k body : LCNF.Code .impure} {extra : LocalKinds} {actual : Array AbiKind}
+    (site : SaturatedClosureCallSite ctx decl ready.env)
+    (steps : OperandSteps h.entry ready extra)
+    (classified : site.args.mapM (supportedArgKind? (extra ++
+      semanticParameterLocalKinds h.receiver.params.toList h.kinds.toList)) = some actual)
+    (source : CallbackSource ready t decl k d (caps ++ site.semanticArgs) body) :
+    SemanticEnvAtLocalKinds (semanticParameterLocalKinds d.params.toList
+      (a.actual.toList ++ actual.toList)) t.env := by
+  have left := a.preparation.values a.entry.caller a.classified (kindsRefine_refl _) a.read
+  have right := steps.values h.caller classified (kindsRefine_refl _) site.argumentsEvaluated
+  have typed : SemanticValuesAtAbi (a.actual.toList ++ actual.toList)
+      (caps ++ site.semanticArgs).toList := by
+    rw [Array.toList_append]
+    exact append_typed left right
+  refine typed.semanticEnv_of_bindParams ?_ source.bound
+  rw [typed.length, Array.length_toList, NamedEntry.bindParams_size_eq source.bound]
 
 /-- A returned parameter is bound at callback entry. Yield it and
 restore the receiver's saved environment and join points. -/

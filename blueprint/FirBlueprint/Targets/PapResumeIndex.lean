@@ -250,9 +250,9 @@ private theorem lowerDecl_origin
     sf.name = declaration.name ∧
       (∃ ps, addDeclarationParams program declaration = .ok ps ∧ sf.params.toList = ps.reverse) ∧
       (∀ body, declaration.value = .code body →
-        ∃ ctx : Fir.Wasm.Context, compileCode ctx body = .ok sf.body ∧
-        ∀ id, body = .return id →
-          ctx.localKinds = sf.params.toList ∧ sf.locals = #[]) ∧
+        compileCode { program, cachedDeclarations, closureCandidates?, localKinds :=
+          functionBindings sf } body = .ok sf.body ∧
+        ∀ id, body = .return id → sf.locals = #[]) ∧
       (∀ k, effectiveDeclarationResultKind? declaration = some k → sf.results = #[k]) := by
   unfold Fir.Wasm.lowerDeclWithClosureCandidates at lowered
   cases valueEq : declaration.value with
@@ -279,9 +279,19 @@ private theorem lowerDecl_origin
       refine ⟨rfl, ⟨_, paramsEq, by simp⟩, ?_, eff⟩
       intro code' eq
       cases eq
-      refine ⟨_, bodyEq, ?_⟩
+      refine ⟨?_, ?_⟩
+      · simpa only [functionBindings, List.toList_toArray] using bodyEq
       rintro id rfl
       simp [projection_locals localsEq refinedEq]
+
+/-- Reconstruct the canonical context from the lowering inputs and
+the parameter and local rows of the symbolic function. -/
+def loweredContext (program : Fir.LeanIR.ImpureProgram) (filter : Option (Array Name))
+    (sf : Fir.Wasm.Function) : Fir.Wasm.Context :=
+  { program, cachedDeclarations := Fir.Wasm.cachedDeclarationNames program
+    localKinds := functionBindings sf
+    closureCandidates? := filter.map fun names =>
+      program.decls.filter fun target => names.contains target.name }
 
 /-- Recover the compilation of a member by its source name, including
 the body. No assumption on selection of the closure target is needed. -/
@@ -295,9 +305,8 @@ theorem lowered_member
     (mem : sf ∈ sm.functions) (same : sf.name = d.name) :
     (∃ ps, addDeclarationParams program d = .ok ps ∧ sf.params.toList = ps.reverse) ∧
     (∀ body, d.value = .code body →
-      ∃ ctx : Fir.Wasm.Context, compileCode ctx body = .ok sf.body ∧
-        ∀ id, body = .return id →
-          ctx.localKinds = sf.params.toList ∧ sf.locals = #[]) ∧
+      compileCode (loweredContext program filter sf) body = .ok sf.body ∧
+        ∀ id, body = .return id → sf.locals = #[]) ∧
     (∀ k, effectiveDeclarationResultKind? d = some k → sf.results = #[k]) := by
   obtain ⟨functionsEq, _⟩ := lowerWithClosureTargetFilter_parts lowered
   have functionsList :
@@ -322,6 +331,30 @@ theorem lowered_member
   have eq := declaration_eq_of_namesUnique unique member targetMember (declName.symm.trans same)
   subst decl
   exact ⟨⟨ps, add, bindings⟩, body, out⟩
+
+/-- The function at the same index in the two modules adapts the actual
+compiled body. Keep the terminal suffix the adapter chose. -/
+theorem adapted_body {program : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
+    {filter : Option (Array Name)} {sm : Fir.Wasm.Module} {name : Name}
+    {m : AdaptedModule} {sf : Fir.Wasm.Function} {f : Wasm.Function} {i : Nat}
+    {code : LCNF.Code .impure}
+    (unique : program.NamesUnique) (source : program.findDecl? name = some d)
+    (body : d.value = .code code)
+    (lowered : lowerWithClosureTargetFilter program filter = .ok sm)
+    (adapted : FirTalos.adapt sm = .ok m)
+    (selected : sm.functions[i]? = some sf) (same : sf.name = d.name)
+    (entry : m.wasmModule.funcs[i]? = some f) :
+    ∃ target, CodeAdapted (loweredContext program filter sf) sm sf [] code target ∧
+      f.body = target ++ functionTerminal sm sf := by
+  obtain ⟨_, origin, _⟩ :=
+    lowered_member unique source lowered (Array.mem_of_getElem? selected) same
+  obtain ⟨_, run, layout⟩ := FirTalos.Correctness.adapt_preserves_module_layout adapted
+  have pick : sm.functions.toList[i]? = some sf := by simpa using selected
+  obtain ⟨_, fn, found⟩ := exceptListMapM_getElem?_eq_some run pick
+  rw [layout] at entry
+  cases Option.some.inj (found.symm.trans entry)
+  obtain ⟨_, numeric, eq⟩ := function_preserves_body fn
+  exact ⟨_, ⟨_, (origin _ body).1, numeric⟩, eq⟩
 
 private theorem parameter_bindings
     {program : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
