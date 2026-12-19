@@ -1905,11 +1905,39 @@ At the capture, a simulation of the call supplies the ordinary let simulation wi
 Evaluate the singleton argument and identify the semantic allocation and binding. Combine the source let result with the target steps of the call simulation.
 :::
 
+:::theorem "closure-origin-allocfacts" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.allocateClosure_guards, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.allocateClosure_extent") (autoDeps := false)
+A successful closure allocation resolves both table IDs. The descriptor
+has the right length, the captures form a proper prefix and the arity
+fits in a header word. The object starts at the aligned input cursor
+and the new cursor follows the entire layout within the address space.
+:::
+
+:::proof "closure-origin-allocfacts"
+Invert the length checks, table searches and checked arity conversion.
+Use these facts to decompose the allocation into the header allocation
+and field writes. The latter preserve the cursor. The layout already
+includes the header and padding.
+:::
+
+:::theorem "closure-origin-applystep" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.partialApplyStep_return_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.partialApplyStep_return_word") (autoDeps := false)
+The partial application host step returns exactly when the argument
+count agrees, the lanes decode, and closure allocation succeeds with
+the returned address and heap. The resulting store replaces the heap
+and clears the failure channel. A returned address word identifies the
+exact allocation even without a frontier invariant.
+:::
+
+:::proof "closure-origin-applystep"
+Split on the length test, decoding and allocation. Each failure traps.
+The word recovered from a successful result equals the allocation
+address by the round trip through its 32-bit encoding.
+:::
+
 :::theorem "closure-origin-cursor" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.partialApplyFn_return_replaceHeap, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.partialApplyFn_return_store_and_cursor") (autoDeps := false)
 A successful partial application replaces the heap while preserving globals and external state. At a valid allocation frontier it returns the old cursor and advances by the closure layout size.
 :::
 
-:::proof "closure-origin-cursor"
+:::proof "closure-origin-cursor" (uses := "closure-origin-applystep, closure-origin-allocfacts")
 Follow the successful decoding, allocation and capture writes. The object starts at the old frontier and the aligned layout already includes its header.
 :::
 
@@ -2959,7 +2987,7 @@ The path through the host consists of an allocation, a failed zero-capture test,
 The first host call creates a live closure with the first tag as its sole capture. The updated witness binds source location zero to its address.
 :::
 
-:::proof "closure-origin-hostallocate" (uses := "closure-origin-receivershape, closure-origin-receiverwords, unified-reuse-closure-pap-frame, unified-reuse-closure-pap-initial, unified-reuse-closure-table-ids")
+:::proof "closure-origin-hostallocate" (uses := "closure-origin-receivershape, closure-origin-receiverwords, unified-reuse-closure-pap-frame, unified-reuse-closure-pap-initial, unified-reuse-closure-table-ids, unified-reuse-closure-table-inverse")
 Use the target and layout identifiers from the generated tables. The first input supplies the related field and the initial reserve pays for the allocation.
 :::
 
@@ -2967,7 +2995,7 @@ Use the target and layout identifiers from the generated tables. The first input
 The new closure starts at the initial heap frontier. Its descriptor records the projection, arity two and one general object field.
 :::
 
-:::proof "closure-origin-hostaddress" (uses := "closure-origin-cursor")
+:::proof "closure-origin-hostaddress" (uses := "named-entry-warmcursor")
 Apply the cursor equation to the successful allocation and read the two bindings added to the witness. The new frontier is forty bytes beyond the old one.
 :::
 

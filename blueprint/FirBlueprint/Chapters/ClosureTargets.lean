@@ -614,7 +614,7 @@ Ordinary compilation uses ordinary lowering. Its import count is
 four greater for the same schedule.
 :::
 
-:::theorem "closure-target-width" (parent := "execution") (uses := "closure-target-pair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_balanced_schedule_separating_filtered_width, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_invocation_separating_filtered_import_width") (autoDeps := false)
+:::theorem "closure-target-width" (parent := "execution") (uses := "closure-target-pair") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_balanced_schedule_separating_filtered_width, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exists_invocation_separating_filtered_import_width") (autoDeps := false)
 There is a balanced schedule for which ordinary compilation succeeds
 with more than 2³² imports, while the filtered imports and both
 functions together fit in the index space.
@@ -881,6 +881,17 @@ indices at a fixed fuel, passing the closure address to each call
 and accepting no result values.
 :::
 
+:::theorem "closure-target-transfercounts" (parent := "execution") (uses := "closure-target-runs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CountRuns.transfer") (autoDeps := false)
+A sequence of reference-count calls replays on another module and host
+environment when each visited call agrees on all stores at the same
+fuel and address.
+:::
+
+:::proof "closure-target-transfercounts"
+Induct on the run. Transfer the first call and restrict agreement
+to the remaining indices.
+:::
+
 :::theorem "closure-target-capture" (parent := "execution") (uses := "closure-target-runs") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_capture_prefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.exec_count_tape") (autoDeps := false)
 At positive fuel a successful capture puts the new address in local
 two. A sequence of count calls then leaves that local intact and
@@ -977,7 +988,7 @@ capture, the stored capture decodes to the very word passed to
 the host.
 :::
 
-:::proof "closure-target-raw"
+:::proof "closure-target-raw" (uses := "closure-origin-applystep, closure-origin-allocfacts")
 Invert the successful host invocation. Follow the write to the
 capture address through the remaining allocation writes.
 :::
@@ -1132,7 +1143,7 @@ captured word, the update calls, and both matcher results. The
 field read returns the captured word from the final store.
 :::
 
-:::theorem "closure-target-identity" (parent := "execution") (uses := "closure-target-pair, closure-target-physical, closure-target-tape, closure-origin-indices, closure-target-trace") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_run_ready") (autoDeps := false)
+:::theorem "closure-target-identity" (parent := "execution") (uses := "closure-target-pair, closure-target-physical, closure-target-tape, closure-origin-indices, closure-target-trace") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_run_ready") (autoDeps := false)
 Given represented inputs, resolved hosts, the projection tables
 and forty bytes of reserve, the filtered export returns the exact
 selected word at fuel four and above. Smaller budgets exhaust.
@@ -1145,7 +1156,7 @@ saved application. Compare the exact and relational field reads
 by determinism. Supply the actual host runs to the fuel calculation.
 :::
 
-:::theorem "closure-target-returns" (parent := "execution") (uses := "closure-target-pair, closure-origin-trial, named-entry-tagpair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_projection_returns") (autoDeps := false)
+:::theorem "closure-target-returns" (parent := "execution") (uses := "closure-target-pair, closure-origin-trial, named-entry-tagpair") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.filtered_projection_returns") (autoDeps := false)
 For either selector and any balanced schedule, one lowering,
 adaptation and host resolution works for every pair of 64-bit tags
 and either sharing choice. The filtered Talos export preserves the
@@ -1237,7 +1248,7 @@ including the target id, when the dispatch table grows. The
 function id list can change independently.
 :::
 
-:::proof "closure-target-allocateid"
+:::proof "closure-target-allocateid" (uses := "closure-origin-applystep")
 Follow name resolution through the original prefix. The allocator
 only consults dispatch to obtain the target id.
 :::
@@ -1293,13 +1304,14 @@ state and external implementation.
 :::
 
 :::theorem "closure-target-extend" (parent := "execution") (uses := "closure-target-trace, closure-target-relocate, closure-target-physical, closure-target-tape") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ProjectionTrace.extend") (autoDeps := false)
-A filtered trace whose projection name resolves remains a trace
+A successful filtered projection trace remains a trace
 after appending any dispatch entries and replacing the list of
 function ids. The final store changes by the same relocation.
 :::
 
-:::proof "closure-target-extend" (uses := "closure-target-allocateid, closure-target-metadata, closure-target-matchlift, closure-target-fieldlift, closure-target-countlift")
-Follow the allocation, then lift the count sequence. The count
+:::proof "closure-target-extend" (uses := "closure-target-allocateid, closure-target-metadata, closure-target-matchlift, closure-target-fieldlift, closure-target-countlift, closure-origin-applystep, closure-origin-allocfacts")
+The successful capture itself supplies the target ID. Replay the
+allocation with this ID, then lift the count sequence. The count
 steps retain dispatch, so the lookup extension still applies to
 both matches. Read the captured word from the saved application.
 :::
@@ -1310,13 +1322,13 @@ from the same store. Only the retained prefix of the ordinary
 host environment matters.
 :::
 
-:::proof "closure-target-replay" (uses := "closure-target-agreement, closure-target-suffix, closure-target-domain, closure-target-callslots, closure-target-ordinary, closure-target-body")
+:::proof "closure-target-replay" (uses := "closure-target-agreement, closure-target-suffix, closure-target-domain, closure-target-callslots, closure-target-ordinary, closure-target-body, closure-target-transfercounts")
 Transfer every visited call and the sequence of count updates.
 Apply the common body calculation with the ordinary callee index
 and the longer fallback.
 :::
 
-:::theorem "closure-target-equivalence" (parent := "execution") (uses := "closure-target-pair, closure-target-relocate, closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_equivalence") (autoDeps := false)
+:::theorem "closure-target-equivalence" (parent := "execution") (uses := "closure-target-pair, closure-target-relocate, closure-origin-trial") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_equivalence") (autoDeps := false)
 Both compiler paths return the exact same word at fuel four and
 above and exhaust below four. For all tag pairs and both sharing
 choices the final stores agree after relocation, including all
@@ -1979,16 +1991,17 @@ increment. A count of one plus the increment must fit in a 32-bit word.
 
 :::theorem "pap-source-allocation" (parent := "execution") (tags := "conditional") (uses := "pap-source-retain, pap-source-stores, physical-argument-row") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.allocate_store") (autoDeps := false)
 Start with related runtimes at the partial application. Assume a related
-capture row, compatible object result, matching module tables and
-lookups, representable arity, retain room and successful allocation on
+capture row, compatible object result, matching module tables,
+retain room and successful allocation on
 the decoded lanes. The host returns the mapped address. After the
 optional retain, representable receiver boxes and space for them
 suffice to construct the store premise at dispatch.
 :::
 
-:::proof "pap-source-allocation" (uses := "physical-argument-row, concrete-runtime-relation, pap-source-boxes")
+:::proof "pap-source-allocation" (uses := "physical-argument-row, concrete-runtime-relation, pap-source-boxes, closure-origin-allocfacts, unified-reuse-closure-table-inverse")
 Decode the related arguments to recover their lengths and lane types.
-The source capture is strictly short. Apply partial application
+Recover the target, descriptor and arity bound from the allocation.
+The checked IDs look up the original entries. Apply partial application
 refinement and use the fresh mapping for the optional increment.
 Spend the receiver budget only after this operation.
 :::
@@ -2161,7 +2174,7 @@ test. The enclosing let reloads the stored word and writes it back
 in two more steps without changing the locals.
 :::
 
-:::proof "closure-target-exitlabels"
+:::proof "closure-target-exitlabels" (uses := "closure-target-writefuel")
 Pop the replicated empty continuations down to the saved suffix.
 A successful local read followed by writing the same word restores
 that local, and the operand stack returns to its former height.
@@ -2536,13 +2549,26 @@ Read the local, write back the same word and compose the two
 instructions with the prefix and continuation.
 :::
 
+:::theorem "closure-target-returnlocal" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.run_return_local") (autoDeps := false)
+Consider any internal function with one result and a body that reads
+a local and returns immediately. With the correct argument count and
+a successful read, it returns the value above any caller suffix at
+positive fuel and exhausts at zero fuel. The store is unchanged.
+:::
+
+:::proof "closure-target-returnlocal"
+Separate the parameters from the caller suffix. The first instruction
+requires positive fuel. The return consumes the retrieved value and
+skips all later instructions.
+:::
+
 :::theorem "closure-target-projectfuel" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_run_succ, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_run_zero") (autoDeps := false)
 An internal projection satisfying the declaration body contract
 returns its physical word at every positive fuel and exhausts at
 zero. Any caller stack suffix is preserved.
 :::
 
-:::proof "closure-target-projectfuel" (uses := "closure-target-wpread")
+:::proof "closure-target-projectfuel" (uses := "closure-target-wpread, closure-target-returnlocal")
 Use the local read identified by the body proof. Split off the
 function arguments and execute the read followed by return.
 The return skips the terminal suffix.
@@ -2957,7 +2983,7 @@ fuel and returns the selected physical word at every positive
 fuel. It leaves the store and the caller's stack suffix intact.
 :::
 
-:::proof "closure-target-padcallee"
+:::proof "closure-target-padcallee" (uses := "closure-target-returnlocal")
 Split the function list at the target. Remove the import offset
 from the index, load the selected parameter and return it.
 :::
@@ -2979,13 +3005,13 @@ and the indicated behavior at the projection call. The relocated
 caller body returns at depth four and exhausts below four.
 :::
 
-:::proof "closure-target-padreplay" (uses := "closure-target-callslots, closure-target-body")
+:::proof "closure-target-padreplay" (uses := "closure-target-callslots, closure-target-body, closure-target-transfercounts")
 Transfer host calls by import slot. Replay allocation, all
 count updates, the two tests and the field read, then invoke
 the relocated projection.
 :::
 
-:::theorem "closure-target-padrun" (parent := "execution") (uses := "closure-target-padphysical, closure-target-padmodule, closure-target-physical, named-entry-tagpair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_run") (autoDeps := false)
+:::theorem "closure-target-padrun" (parent := "execution") (uses := "closure-target-padphysical, closure-target-padmodule, closure-target-physical, named-entry-tagpair") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_run") (autoDeps := false)
 The original and caller-first physical layouts produce the same
 word for every input pair and stack suffix at fuel four and
 above. Their final stores agree after replacing the function
@@ -2999,7 +3025,7 @@ Replay it using the last projection, and lift the resulting
 body computation to the first exported function.
 :::
 
-:::theorem "closure-target-padresult" (parent := "execution") (uses := "closure-target-earlier, closure-target-padmodule, closure-target-padphysical, closure-target-candidates, named-entry-tagpair") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_export") (autoDeps := false)
+:::theorem "closure-target-padresult" (parent := "execution") (uses := "closure-target-earlier, closure-target-padmodule, closure-target-padphysical, closure-target-candidates, named-entry-tagpair") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_export") (autoDeps := false)
 For balanced counts and fresh distinct names the compiler lowers
 and validates the symbolic module and resolves its hosts.
 Physical validation remains the condition for adaptation. Every
@@ -3051,7 +3077,7 @@ signatures, count import signatures, and relocated target slot
 projection body reuses the generic binary projection validation lemmas.
 :::
 
-:::theorem "closure-target-padaccepted" (parent := "execution") (uses := "closure-target-padresult, closure-target-padprinted, closure-target-padinterface, closure-target-padbodyvalid, closure-target-padaccept") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_validate_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_validate_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_adapt_iff_printed_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_adapt_of_printed_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_adapt_rejects_duplicate_printed, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_export_accepted") (autoDeps := false)
+:::theorem "closure-target-padaccepted" (parent := "execution") (uses := "closure-target-padresult, closure-target-padprinted, closure-target-padinterface, closure-target-padbodyvalid, closure-target-padaccept") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_validate_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.paddedPhysical_validate_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_adapt_iff_printed_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_adapt_of_printed_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_adapt_rejects_duplicate_printed, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.padded_export_accepted") (autoDeps := false)
 Under symbolic name distinctness (disjoint from `` `main `` and
 `` `project ``), physical validation of `paddedPhysical` and Talos
 adaptation of `paddedModule` succeed if and only if

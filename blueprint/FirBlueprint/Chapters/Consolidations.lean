@@ -3790,6 +3790,17 @@ The first matching index is strictly below the table size. Thus even a
 table with exactly two to the power 32 entries has representable indices.
 :::
 
+:::theorem "unified-reuse-closure-table-inverse" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.targetLookupOfId, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.descriptorLookupOfId") (autoDeps := false)
+Whenever the checked target or descriptor ID computation succeeds,
+looking up that ID returns the original name or descriptor. The whole
+table need not fit in the index space.
+:::
+
+:::proof "unified-reuse-closure-table-inverse"
+The successful search identifies a matching element at an in-bounds
+index. The checked conversion preserves that index exactly.
+:::
+
 :::theorem "unified-reuse-closure-operation-ids" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureIds_of_operation") (autoDeps := false)
 Suppose the witness carries the compiler's first-use tables and their
 indices fit in 32 bits. A partial application in the runtime operation
@@ -3839,7 +3850,7 @@ witness, preserves existing header capacities and maintains ABI alignment
 for the next application.
 :::
 
-:::proof "unified-reuse-closure-underapplication-dispatch" (uses := "unified-reuse-closure-underapplication-match, unified-reuse-closure-consumption, unified-reuse-closure-underapplication-arguments, unified-reuse-closure-arity, unified-reuse-closure-prefix-alignment, unified-reuse-closure-call-three")
+:::proof "unified-reuse-closure-underapplication-dispatch" (uses := "unified-reuse-closure-underapplication-match, unified-reuse-closure-consumption, unified-reuse-closure-underapplication-arguments, unified-reuse-closure-arity, unified-reuse-closure-prefix-alignment, unified-reuse-closure-call-three, unified-reuse-closure-table-inverse")
 The compiler and adapter recover the candidate chain. Resolve the closure
 local and identify the first matching branch. Its recorded successor is the
 store after closure consumption. Use the snapshot and name uniqueness to
@@ -4365,7 +4376,7 @@ alignment and old header capacities. The word returned by the host is
 the one stored in the destination and used to extend the witness.
 :::
 
-:::proof "unified-reuse-closure-pap-allocation" (uses := "unified-reuse-closure-pap-source, unified-reuse-closure-pap-compile, unified-reuse-closure-pap-parameters, unified-reuse-closure-pap-adapt, unified-reuse-closure-pap-ids, unified-reuse-closure-pap-frame, unified-reuse-closure-pap-slot, unified-reuse-closure-pap-wp")
+:::proof "unified-reuse-closure-pap-allocation" (uses := "unified-reuse-closure-pap-source, unified-reuse-closure-pap-compile, unified-reuse-closure-pap-parameters, unified-reuse-closure-pap-adapt, unified-reuse-closure-pap-ids, unified-reuse-closure-pap-frame, unified-reuse-closure-pap-slot, unified-reuse-closure-pap-wp, unified-reuse-closure-table-inverse")
 Recover the compiler's partial row and the adapted import. Use the
 witness row to assemble physical operands. Resolve both table indices,
 allocate the closure and extend the witness. Pair the source step with

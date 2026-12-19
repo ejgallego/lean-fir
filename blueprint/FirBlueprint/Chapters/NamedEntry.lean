@@ -704,7 +704,7 @@ Specialize the bound-entry criterion to the generated caller row. Reverse the st
 The first import constructs a live singleton closure from any represented first argument. It binds location zero in an extension of the input witness.
 :::
 
-:::proof "named-entry-warmcapture" (uses := "unified-reuse-closure-table-ids, unified-reuse-closure-pap-frame")
+:::proof "named-entry-warmcapture" (uses := "unified-reuse-closure-table-ids, unified-reuse-closure-pap-frame, unified-reuse-closure-table-inverse")
 Resolve both table entries, then apply partial application with one represented capture and the forty-byte reserve.
 :::
 
@@ -712,15 +712,16 @@ Resolve both table entries, then apply partial application with one represented 
 Successful capture on a heap with a valid frontier allocates at that frontier and advances it by forty bytes. The extension records the location and the one-field closure descriptor.
 :::
 
-:::proof "named-entry-warmcursor" (uses := "closure-origin-cursor")
-Read the allocation address from the returned word and recover the natural cursor using its machine-word bound.
+:::proof "named-entry-warmcursor" (uses := "closure-origin-applystep, closure-origin-allocfacts")
+Recover the exact allocated word from the host result. The frontier
+is already aligned and the one-field layout occupies forty bytes.
 :::
 
 :::theorem "named-entry-warmfailure" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.partialApplyStep_project_return_heapCursor_le, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.partialApplyStep_project_trap_addressSpaceExhausted") (autoDeps := false)
 Every returning capture needs forty bytes of address space. With a decoded word and both table entries available, insufficient space produces the precise address-space exhaustion trap at the aligned end address.
 :::
 
-:::proof "named-entry-warmfailure"
+:::proof "named-entry-warmfailure" (uses := "closure-origin-applystep, closure-origin-allocfacts")
 Invert a successful allocation to bound its extent. For the failure equation, evaluate the layout, table lookups and allocator guard in order.
 :::
 

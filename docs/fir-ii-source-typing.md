@@ -100,8 +100,8 @@ back to the named call, after any retain. The independent
 
 [Allocation](../blueprint/FirBlueprint/Targets/PapAllocationStores.lean)
 can supply that earlier relation. It starts with a related runtime at
-the partial application, a related physical capture row, table lookups,
-width bounds and successful allocation on the decoded lanes. It proves
+the partial application, a related physical capture row, matching tables
+and successful allocation on the decoded lanes. It proves
 the host helper returns the mapped pointer and performs any permitted
 retain. If each receiver input has a matching physical non-tagging
 scalar, a byte budget after the retain suffices to build the receiver
@@ -155,6 +155,35 @@ covers any typed prefix, including the empty row. An erased slot emits
 zero. For other slots use the projection import of the current module.
 Both paths in `compiled_dispatch_both` now continue through these loads
 with the saved frames unchanged. No new caller premise is needed.
+
+## Wave H. Recover facts from allocation
+
+[Successful allocation](../blueprint/FirBlueprint/Targets/ClosureAllocation.lean)
+already identifies the target and descriptor, checks the arity and
+determines the extent of the object. The two checked IDs
+[look up their original entries](../blueprint/FirBlueprint/Targets/ClosureTableIds.lean).
+The caller no longer supplies the IDs, forward and inverse equations,
+or the arity bound in `NumericHop` or `NamedHop.allocate_store`. A
+successful projection trace also supplies its own target ID. A proof
+that allocation succeeds remains a separate obligation.
+
+The general host equation is shared by the raw capture, warm cursor,
+address-space and relocation proofs. The cold address calculation is
+an instance of the warm one. The [numeric local return](../blueprint/FirBlueprint/Targets/PapProjectionRun.lean)
+serves both the declaration-body proof and the two-input padded module.
+It covers arbitrary stack suffixes, code following the return and host types.
+Keep the fuel thresholds, byte-level readback and relocation controls
+when comparing these results with future general return proofs.
+
+The [projection family](../blueprint/FirBlueprint/Chapters/ClosureTargets.lean)
+has two return proofs scheduled for review. Replacing
+`filtered_projection_returns` or `padded_export` requires the exact
+source and target fuel thresholds, both sharing modes, physical word
+identity and the same compiler guarantees, including arbitrary permitted
+padding for the second theorem. Preserve the width counterexample,
+the run from an already prepared store, ordinary and filtered store
+equivalence, relocation before validation and the printed-name
+acceptance boundary as independent controls.
 
 **Next experiment.** Obtain the supplied operands from the receiver's
 locals and combine them with the captures. Callback execution,
