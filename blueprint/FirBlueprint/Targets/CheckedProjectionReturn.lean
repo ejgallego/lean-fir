@@ -1,15 +1,9 @@
-import FirBlueprint.Targets.PipelineFresh
+import FirBlueprint.Targets.ObjectCallOperands
 import FirBlueprint.Targets.PipelineExport
-import FirBlueprint.Targets.PipelineOperands
-import FirBlueprint.Targets.ProjectionOperandScope
 import FirBlueprint.Targets.PipelineDirect
-import FirBlueprint.Targets.PipelineActualKinds
-import FirBlueprint.Targets.PipelineABI
 import FirBlueprint.Targets.PipelineArity
 import FirBlueprint.Targets.CompiledPapRcProjectionReturn
-import FirBlueprint.Targets.ApplyPrefixABI
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
-import FirBlueprint.Targets.CallSupportedParams
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
@@ -17,16 +11,6 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
 open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
-
-private theorem projection_inputs_bound
-    {program : Fir.LeanIR.ImpureProgram} {entry : LCNF.Decl .impure}
-    {inputKinds : Array AbiKind} {actuals : Array Value} {inputs : List Wasm.Value}
-    {witness : RefinementWitness}
-    (known : declarationParameterKinds? program entry = some inputKinds)
-    (related : ConstructorArgumentsRelated witness inputKinds.toList inputs.reverse actuals.toList) :
-    ∃ env, bindParams entry.params actuals = .ok env := by
-  have count : actuals.size = inputKinds.size := by simpa using related.semanticLength
-  simp [bindParams, count.trans (declarationParameterKinds?_size_of_some known)]
 
 /-- From checked, unfiltered compilation and a prepared concrete store to exact execution. The only
 program shapes here are a single caller with a checked ownership
@@ -100,35 +84,27 @@ theorem checked_projection_return_at
     canonical_projection_export flow lowered adapted resolved entryFound entryCode entryResult
   have found : context.program.findDecl? target.name = some target := by
     rw [spec.contextProgram, targetFound]
-  obtain ⟨env, bound⟩ := projection_inputs_bound known inputsRelated
-  have bound' : bindParams spec.sourceDeclaration.params actuals = .ok env := by
-    rw [entryEq, bound]
-  have fresh := pipeline_entry_pap_fresh spec.toConcreteSupportedFunction bound'
   have known' : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds := by
     rw [entryEq, known]
-  obtain ⟨fixedCode, fields, newCode, newKinds, papSlot, fixedCompiled, _,
-      newCompiled, _⟩ := projection_compiled_operands spec.toConcreteSupportedFunction
-    producer found call nonempty papType callType
-
-  obtain ⟨scope, captures, values, evaluated, arguments⟩ :=
-    projection_operands_evaluate spec.programSupported entryFound entryCode producer call known bound
-  have parameters := direct_projection_parameters (program := context.program) projection targetKinds
+  obtain ⟨env, captures, values, fixedCode, fields, newCode, newKinds, params, bound, fresh,
+      evaluated, arguments, fixedCompiled, newCompiled, parameters, erased,
+      fixedRefine, newRefine, bytes⟩ :=
+    object_call_operands spec.toConcreteSupportedFunction producer call papType callType found
+      (by
+        rw [saturation, Array.extract_size]
+        exact fun p hp => declarationParamKind?_of_return projection (targetKinds p hp))
+      nonempty allVars saturation.le known' objects inputsRelated
   have effective := direct_projection_effective_result projection targetResult targetKinds
   have saturated := (pipelineArity_eval_compile_iff evaluated newCompiled parameters).mpr saturation
-  have newObjects := projection_argument_objects_of_entry_or_pap spec.toConcreteSupportedFunction
-    known' objects papSlot rfl newCompiled (by simpa using allVars) (by rw [entryEq]; exact scope)
-  have fixedRefine := partial_prefix_refines fixedCompiled parameters (by simp)
-  have newRefine := homogeneous_suffix_refines (by simp) newObjects saturated
-  have erased := direct_projection_void_erased_vacuous targetKinds env fixed
-  have bytes := (partial_prefix_compatible fixedCompiled parameters).1
+  rw [saturated] at newRefine
   have callResult := compiledPap_rc_projection_return_at (provider := provider) (reserve := reserve)
     (names := none) producer found papType (.inr rfl) fixedCompiled erased
     evaluated arityFits parameters fixedRefine unfiltered trivial call nonempty spec
-    positive bound' indexEq known' inputsRelated balance callType (by rw [spec.contextProgram]; exact caches)
+    positive bound indexEq known' inputsRelated balance callType (by rw [spec.contextProgram]; exact caches)
     projection effective rfl (fun _ _ => .inr (fun _ => rfl)) newCompiled arguments
     saturated newRefine size (by simpa only [ClosureLayout.ofCaptures, bytes] using state)
     (by rw [spec.contextProgram]; exact aligned) dispatch descriptors
-  rw [entryEq] at callResult
+  rw [entryEq] at callResult bound
   exact ⟨env, captures, values, bound, fresh, evaluated, arguments, callResult⟩
 
 /-- At the initial store the byte bound alone supplies the runtime invariants. -/

@@ -53,6 +53,25 @@ private theorem array_mapM_option_getElem?
       have hx' : xs.toList[i]? = some x := by simpa using hx
       simpa using list_mapM_option_getElem? hList hx' hf
 
+/-- Only the parameters reached by the call need the general object
+kind. Every subinterval of this prefix has the same classification in
+the compiler's effective kind row. -/
+theorem object_parameter_slice
+    {program : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
+    {params : Array AbiKind} {n lo hi : Nat}
+    (parameters : declarationParameterKinds? program d = some params)
+    (objects : ∀ p ∈ d.params.extract 0 n, declarationParamKind? program d p = some .tobject)
+    (ends : hi ≤ n) :
+    ∀ k ∈ params.extract lo hi, k = .tobject := by
+  have count := declarationParameterKinds?_size_of_some parameters
+  intro k hk
+  obtain ⟨i, h, rfl⟩ := Array.mem_extract_iff_getElem.mp hk
+  have index : lo + i < d.params.size := by omega
+  have found := objects d.params[lo + i]
+    (Array.mem_extract_iff_getElem.mpr ⟨lo + i, by omega, by simp⟩)
+  have read := array_mapM_option_getElem? parameters (Array.getElem?_eq_getElem index) found
+  exact Option.some.inj ((Array.getElem?_eq_getElem (by omega)).symm.trans read)
+
 /-- In a declaration whose body is a direct `.return id`, no parameter is
 forwarded to an erased sink, so `erasedOnlyParameter` is `false` for every
 parameter. Consequently, any parameter with a direct ABI kind `some kind`

@@ -2,24 +2,9 @@ import Batteries.Tactic.OpenPrivate
 import FirBlueprint.Targets.ApplyProjectionABI
 import FirBlueprint.Targets.ReturnIdentityABI
 
-/-!
-Direct-projection ABI lemmas for arbitrary-arity homogeneous `.tobject`
-targets (`d.value = .code (.return id)` with every parameter classified as
-`abiKind? p.type = .ok (some .tobject)`).
-
-These establish:
-1. `direct_projection_parameters`: effective parameter kinds equal
-   `Array.replicate d.params.size .tobject` (via
-   `ApplyProjectionABI.declarationParamKind?_of_return`).
-2. `direct_projection_effective_result`: `effectiveDeclarationResultKind? d = some .tobject`
-   whenever `abiKind? d.type = .ok (some .tobject)` (for arbitrary arity,
-   without assuming `effectiveDeclarationResultKind?` or that `id` is a
-   parameter).
-3. `direct_projection_no_void_param` and `direct_projection_void_erased_vacuous`:
-   no parameter of such a target has `checkedAbiKind? p.type = .ok none`, so
-   no void-parameter test is possible and the void-erased partial-application
-   obligation holds vacuously.
--/
+/-! A direct projection with general object parameters keeps its
+declared row and result kind. The separate fixed-argument rule only
+needs the declared kinds of the parameters reached so far. -/
 
 set_option autoImplicit false
 
@@ -82,23 +67,6 @@ private theorem declaredParameterKinds?_all_tobject
     (fun _ _ h => by simp [findLocalKind?] at h)
     (fun p hp => params p (Array.mem_toList_iff.mp hp))
 
-private theorem mem_of_mem_extract_toList
-    {α : Type} {xs : Array α} {start stop : Nat} {x : α}
-    (hMem : x ∈ (xs.extract start stop).toList) :
-    x ∈ xs := by
-  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hMem
-  have hi' : i < (xs.extract start stop).size := by
-    rwa [Array.length_toList] at hi
-  have hBound : start + i < xs.size := by
-    have hSize := hi'
-    rw [Array.size_extract] at hSize
-    omega
-  have hElem : (xs.extract start stop).toList[i]'hi = xs[start + i]'hBound := by
-    rw [Array.getElem_toList]
-    exact Array.getElem_extract hi'
-  rw [hElem]
-  exact Array.getElem_mem hBound
-
 /-- For any declaration of arbitrary arity whose body is a direct `.return id`
 and whose parameters all have direct ABI kind `.tobject`, no parameter is
 refined to `.erased`, so `declarationParameterKinds?` returns
@@ -142,30 +110,22 @@ theorem direct_projection_effective_result
       subst hk
       exact straight_return_result value declaredKind hLocals hFound rfl
 
-/-- When every parameter of `d` has direct ABI kind `.tobject`, no parameter can
-be classified as `void` (`checkedAbiKind? p.type = .ok none`), so no
-void-parameter test can fire on such a target. -/
-theorem direct_projection_no_void_param
-    {d : LCNF.Decl .impure}
-    (params : ∀ p ∈ d.params, abiKind? p.type = .ok (some .tobject))
-    {p : LCNF.Param .impure} (hp : p ∈ d.params) :
+/-- A parameter with a declared value kind cannot occupy a void slot. -/
+theorem value_parameter_not_void
+    {p : LCNF.Param .impure} {kind : AbiKind}
+    (direct : abiKind? p.type = .ok (some kind)) :
     checkedAbiKind? p.type ≠ .ok none := by
-  have hDirect : abiKind? p.type = .ok (some .tobject) := params p hp
-  simp [checkedAbiKind?, hDirect, pure, Except.pure]
+  simp [checkedAbiKind?, direct, pure, Except.pure]
 
-/-- Because no parameter of a homogeneous `.tobject` target is `void`, the
-void-parameter erased-argument premise required by partial-application entry
-theorems (such as `compiledPap_rc_projection_return`) holds vacuously for any
-prefix `fixed` and environment `env`. -/
-theorem direct_projection_void_erased_vacuous
-    {d : LCNF.Decl .impure}
-    (params : ∀ p ∈ d.params, abiKind? p.type = .ok (some .tobject))
-    (env : Env) (fixed : Array (LCNF.Arg .impure)) :
+/-- If each fixed operand goes to a parameter with a value kind,
+the void-argument condition holds in any environment. -/
+theorem value_prefix_void_erased_vacuous
+    {d : LCNF.Decl .impure} (env : Env) (fixed : Array (LCNF.Arg .impure))
+    (params : ∀ p ∈ d.params.extract 0 fixed.size, ∃ kind, abiKind? p.type = .ok (some kind)) :
     ∀ pair ∈ (d.params.extract 0 fixed.size).toList.zip fixed.toList,
       checkedAbiKind? pair.1.type = .ok none → evalArg env pair.2 = .ok .erased := by
   intro pair hMem hVoid
-  have hParamMem : pair.1 ∈ d.params :=
-    mem_of_mem_extract_toList (List.of_mem_zip hMem).1
-  exact absurd hVoid (direct_projection_no_void_param params hParamMem)
+  obtain ⟨_, direct⟩ := params pair.1 (Array.mem_toList_iff.mp (List.of_mem_zip hMem).1)
+  exact absurd hVoid (value_parameter_not_void direct)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

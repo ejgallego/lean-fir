@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureExactCount
 import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.PapInitialState
 import FirTalos.ConcreteClosureDispatch
@@ -40,6 +41,50 @@ theorem heapArgumentsBeforeNext {rt : RuntimeState}
           obtain ⟨_, hit, _⟩ := invariant.concreteToSemantic _ _ mapped
           exact invariant.locationsBeforeNext _ _ hit
     · exact ih later
+
+/-- Count occurrences in the supplied source arguments using the same
+name comparison as the interpreter's environment lookup. -/
+def binderUses (id : FVarId) (args : Array (LCNF.Arg .impure)) : Nat :=
+  args.toList.countP fun
+    | .fvar x => id.name == x.name
+    | _ => false
+
+/-- After binding a fresh allocation, only occurrences of its binder can
+contribute to its retain count. The prior heap and environment may be
+nonempty. No freshness condition on the binder name is needed. -/
+theorem freshArgumentCount
+    {rt : RuntimeState} {w : RefinementWitness} {heap : MemoryState}
+    {sf : Fir.Wasm.Function} {env : Env} {locals : Wasm.Locals}
+    {id : FVarId} {args : Array (LCNF.Arg .impure)} {values : Array Value}
+    (invariant : LiveHeapRel heap w rt)
+    (envRelated : EnvLocalsRelated w (functionBindings sf) env locals)
+    (evaluated : evalArgs (bind env id (.object (.heap rt.nextLocation))) args = .ok values) :
+    values.toList.countP (retainsLocation rt.nextLocation) = binderUses id args := by
+  have row := evaluatedArguments evaluated
+  unfold binderUses
+  generalize args.toList = xs, values.toList = vs at row ⊢
+  induction row with
+  | nil => rfl
+  | @cons a v _ _ head _ ih =>
+    rw [List.countP_cons, List.countP_cons, ih]
+    cases a with
+    | erased => cases head; rfl
+    | type _ h => nomatch h
+    | fvar x =>
+      by_cases same : id.name == x.name
+      · simp [evalArg, Fir.LeanIR.Impure.bind, lookup, same] at head
+        subst v
+        simp [retainsLocation, same]
+      · have old : evalArg env (.fvar x) = .ok v := by
+          simpa [evalArg, Fir.LeanIR.Impure.bind, lookup, same] using head
+        have single : evalArgs env #[.fvar x] = .ok #[v] := by
+          simp [evalArgs, Array.mapM_eq_mapM_toList, old]
+        have before := heapArgumentsBeforeNext invariant envRelated single
+        have absent : Value.object (.heap rt.nextLocation) ∉ [v] :=
+          fun mem => (Nat.lt_irrefl _) (before rt.nextLocation mem)
+        have zero := retainCount_eq_zero.mpr absent
+        simp only [List.countP_cons, List.countP_nil, Nat.zero_add] at zero
+        simp [zero, same]
 
 /-- Concrete storage for promoted tags is compatible with an empty source
 heap. The reverse heap relation still excludes all source heap captures. -/

@@ -642,6 +642,40 @@ live captures and a successful subsequent host match on the returned
 word. The match produces a related snapshot and preserves the reserve.
 The theorem starts from a supported export built by ordinary lowering.
 
+The [checked entry theorem](../blueprint/FirBlueprint/Targets/CheckedUnderapplicationReturn.lean)
+derives this export from a successful ordinary compilation and safe
+closure flow. It covers a caller with nonempty related general object
+inputs, a known partial application, a valid schedule of count edits and
+a nonempty call with variables. It requires the general object kind at
+the two bindings and caller result, and at the callback positions used
+so far. The call must leave at least one parameter unsupplied. The
+remaining parameters and callback result can have other kinds. No
+execution of the callback is needed.
+
+The [common operand proof](../blueprint/FirBlueprint/Targets/ObjectCallOperands.lean)
+also serves a call that saturates a projection. For the shorter call,
+the source threshold is seven steps plus the number of edits. To
+check that the returned word can be matched again, count occurrences of
+the binder in the supplied variables. If this count is positive, require
+at least two owners before the take and room below the 32-bit limit
+for all occurrences after subtracting one owner.
+
+The [export controls](../blueprint/Tests/ClosureRc.lean) include a callback
+with an unreachable body and one that takes and returns a final UInt64.
+The latter leaves that parameter unsupplied. They check the source fuel
+threshold, the physical captures and a follow-up match on the word
+returned by each lowering. The case with a variable in a void position
+continues to exercise the wider entry rule.
+
+A [fixed program](../blueprint/FirBlueprint/Targets/ShortCallControl.lean)
+also instantiates the theorem in Lean. Its callback has an unreachable
+body. The caller captures its first input, increments the parent count,
+then passes the parent as an argument to itself. Evaluation verifies
+the compilation once. For every pair of representable immediate inputs
+and every provider, the export returns a word accepted by the next
+match. The source captures the first input and the parent. This is a
+non-vacuity check for the short call theorem.
+
 The [two-call control](../blueprint/Tests/EnlargedClosure.lean) passes a
 closure as its own argument in hand-built LCNF. Both ordinary and
 filtered lowering agree with the interpreter. With one owner the
@@ -717,6 +751,8 @@ lake build FirBlueprint.Targets.PapProjectionReturn FirBlueprint.Targets.PapRece
 lake env lean Tests/PapSource.lean
 lake build FirBlueprint.Targets.CompiledPapRcReapplyReturn
 lake env lean Tests/EnlargedClosure.lean
+lake build FirBlueprint.Targets.ShortCallControl FirBlueprint.Targets.PapTargets
+lake env lean Tests/ClosureRc.lean
 lake env lean Tests/CapturedClosureEntry.lean
 # Independent diagnostic for the erasure cards
 lake env lean Tests/ErasureProbe.lean

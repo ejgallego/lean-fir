@@ -19,6 +19,8 @@ import FirBlueprint.Targets.PairOwnership
 import FirBlueprint.Targets.PairOrigin
 import FirBlueprint.Targets.PairProgramReturn
 import FirBlueprint.Targets.CheckedProjectionPair
+import FirBlueprint.Targets.CheckedUnderapplicationReturn
+import FirBlueprint.Targets.ShortCallControl
 import FirBlueprint.Targets.ApplyPrefixABI
 import FirBlueprint.Targets.ApplyProjectionABI
 import FirBlueprint.Targets.ApplyArgumentEnv
@@ -1229,15 +1231,16 @@ alignment conditions.
 :::
 
 
-# From compilation to a returned input
+# From compilation to a returned closure or input
 %%%
 tag := "closure-projection-pipeline"
 %%%
 
 Which assumptions can a caller discharge just by compiling the program?
 First recover the generated export and its local variables. Then connect
-the accepted operands to the actual arguments. The last result specializes
-this reasoning to a pair of arbitrary immediate inputs.
+the accepted operands to the actual arguments. If the caller supplies too
+few arguments, it gets a larger closure. If the call saturates a projection,
+it gets one of the arguments back.
 
 :::theorem "closure-origin-canonical" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.canonical_projection_export") (autoDeps := false)
 For a code declaration with one classified result, successful lowering, adaptation and host resolution together with safe closure flow determine a supported export. Its declaration context has the program cache, no candidate filter and the expected function index offset.
@@ -1279,12 +1282,27 @@ For a supported caller, the adapted body supplies compiled code and kinds for bo
 Invert the two compiled bindings on opposite sides of the count sequence. The first names the target and checks the strict bound. The second compiles the supplied arguments.
 :::
 
-:::theorem "closure-origin-direct" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.direct_projection_parameters, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.direct_projection_effective_result, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.direct_projection_no_void_param, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.direct_projection_void_erased_vacuous") (autoDeps := false)
-A parameter return with a declared general object result and general object parameters has the same effective result and a uniform parameter row. No fixed argument is subject to the condition for a void slot.
+:::theorem "closure-origin-direct" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.direct_projection_parameters, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.direct_projection_effective_result") (autoDeps := false)
+For a direct parameter return, general object parameters keep their
+declared kinds. If the declared result also has the general object kind,
+so does the effective result.
 :::
 
 :::proof "closure-origin-direct" (uses := "closure-origin-precise, closure-origin-identity")
-Compute the parameter kinds for the return. A successful result lookup can only find the common kind. A missing lookup leaves the declared result in force. Each fixed slot belongs to the original parameter array.
+No parameter is forwarded to an erased position. Every successful
+result lookup finds the common kind. A missing lookup leaves the
+declared result in force.
+:::
+
+:::theorem "closure-origin-value-prefix" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.value_parameter_not_void, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.value_prefix_void_erased_vacuous") (autoDeps := false)
+If the fixed arguments all go to parameters with a declared value
+kind, none has to be checked for erasure at a void position. Later
+parameters can have any kind.
+:::
+
+:::proof "closure-origin-value-prefix"
+A successful value classification excludes a void slot. For each
+fixed argument, read its parameter from the prefix of the declaration.
 :::
 
 :::theorem "closure-origin-bindable" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.lookup_some_of_bindParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_ok_of_lookup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_ok_of_bindParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_ok_bind_of_bindParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_ok_pap_operands") (autoDeps := false)
@@ -1327,12 +1345,16 @@ In a supported caller with a uniform general object input row, compiling supplie
 Use the generated parameter bindings and uniqueness of local names to recover each parameter kind. Compare the remaining lookup with the closure slot and follow argument compilation.
 :::
 
-:::theorem "closure-origin-suffix" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.homogeneous_suffix_refines") (autoDeps := false)
-A supplied row of object kinds refines the remaining slots of a uniform general object row when the counts match.
+:::theorem "closure-origin-suffix" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.object_parameter_slice, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.homogeneous_slice_refines") (autoDeps := false)
+A row of object arguments refines an equally long interval of general
+object parameters. If the effective kinds in a prefix are all general
+objects, this holds for every interval inside that prefix.
 :::
 
 :::proof "closure-origin-suffix"
-The length of the suffix is the supplied length. Every pair of corresponding kinds passes directional refinement.
+Read the effective kind at each index from the declaration's parameter
+map. Pair the supplied kinds with that interval and check refinement
+at each position. No later parameter enters the comparison.
 :::
 
 :::theorem "closure-origin-sizes" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compileArgs_size_of_ok, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.pipelineArity_eval_compile_iff") (autoDeps := false)
@@ -1351,6 +1373,80 @@ The closure binder is absent from the environment obtained by binding the suppor
 Program hygiene separates the new binder from every parameter. Apply the absence rule for parameter binding.
 :::
 
+:::theorem "closure-origin-object-operands" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.object_call_operands") (autoDeps := false)
+Consider a supported caller with related general object inputs. It
+creates a partial application, makes count edits and calls the closure
+with a nonempty row of variables. Assume that the rows fit and that the
+parameters reached so far have the general object kind. Both rows then
+evaluate and compile. Their kinds refine the corresponding parameter
+intervals, and the closure binder is fresh in the input environment.
+:::
+
+:::proof "closure-origin-object-operands" (uses := "closure-origin-unbound, closure-origin-operands, closure-origin-evaluate, unified-reuse-closure-pap-parameters, closure-origin-actual, closure-origin-value-prefix, closure-origin-partial, closure-origin-suffix, closure-origin-sizes")
+Bind the parameters and read the compiled instructions from the caller.
+Use scope to evaluate each operand. Each supplied variable is an input
+or the closure itself. Split the effective parameter prefix at the fixed
+argument count, then check the two intervals independently.
+:::
+
+:::definition "closure-origin-binder-uses" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.binderUses") (autoDeps := false)
+Count the supplied variables whose names match the closure binder.
+Every occurrence counts. Erased arguments contribute zero.
+:::
+
+:::theorem "closure-origin-fresh-count" (parent := "execution") (uses := "concrete-heap-relation, closure-origin-binder-uses, unified-reuse-closure-retains-location") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.freshArgumentCount") (autoDeps := false)
+After binding a new allocation in a represented environment, the
+number of references to its address among the evaluated arguments
+equals the number of occurrences of its binder. Older heap cells and
+shadowed names are allowed.
+:::
+
+:::proof "closure-origin-fresh-count" (uses := "closure-origin-evalargs, closure-origin-older, unified-reuse-closure-count-zero")
+Follow the evaluation of each argument. A matching name reads the new
+address. Every other variable still reads the old environment, where
+any heap reference lies strictly below the allocation frontier.
+:::
+
+:::theorem "closure-origin-short-export" (parent := "execution") (uses := "return-post, concrete-runtime-relation, physical-value-relation, closure-origin-binder-uses") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_underapplication_return") (autoDeps := false)
+Start with a checked ordinary compilation, safe closure flow and a
+nonempty row of related general object inputs. The caller creates a
+partial application, performs a valid count schedule, supplies a
+nonempty row of variables and returns the resulting closure. The two
+rows together are strictly shorter than the parameter list. Only the
+positions they occupy need general object kinds.
+
+Under the arity, import and space bounds, the source returns at exactly
+seven steps plus the schedule length. The Wasm export returns a related
+closure and preserves the caller's stack suffix. A subsequent match is
+guaranteed if the supplied row omits the parent or if the parent has
+more than one owner and can absorb the indicated occurrences after
+losing one owner.
+:::
+
+:::proof "closure-origin-short-export" (uses := "closure-origin-canonical, closure-origin-object-operands, closure-origin-input, closure-origin-sizes, unified-reuse-closure-pap-rc-return, closure-origin-fresh-count, unified-reuse-closure-count-zero")
+Construct the export and its input frame from the compilation and
+input relation. Recover both argument rows and compare their combined
+length with the arity. The call stops before entering the callback.
+Use the named return theorem, then count references to the parent
+directly in the supplied source arguments.
+:::
+
+:::theorem "closure-origin-short-control" (parent := "execution") (uses := "return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ShortCall.shared_return") (autoDeps := false)
+Consider a three-argument callback with an unreachable body.
+Capture the first input, give the parent a second owner and pass it
+as its own argument. For every pair of representable immediate inputs,
+the checked program returns a closure containing the first input and
+the parent. The source needs eight steps. The named export preserves
+any caller suffix, and its result passes the next closure match.
+:::
+
+:::proof "closure-origin-short-control" (uses := "closure-origin-short-export, closure-origin-pairing")
+Evaluate the compiler on this fixed program. Relate the two inputs
+and apply the short call theorem. The supplied row mentions the binder
+once, so two owners suffice. Reading back the captures identifies the
+first input and the parent at address zero.
+:::
+
 :::theorem "closure-origin-pipeline" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_return_at") (autoDeps := false)
 Consider a checked program with safe closure flow, a nonempty related input row of general objects, and a caller that creates a partial application, adjusts its count, saturates it with variables and returns the result of a parameter projection. Under the general object type, count, arity, import and space bounds, the source returns the selected element of the combined arrays at exactly eight steps plus the count schedule. The Wasm export returns a related value and preserves any caller stack suffix.
 This applies both at the initial store and after preparing inputs in
@@ -1358,9 +1454,12 @@ a concrete store with the same closure tables, alignment and empty
 source runtime.
 :::
 
-:::proof "closure-origin-pipeline" (uses := "closure-origin-canonical, closure-origin-operands, closure-origin-direct, closure-origin-evaluate, closure-origin-actual, closure-origin-suffix, closure-origin-sizes, closure-origin-unbound, closure-origin-partial, closure-origin-named, unified-reuse-closure-pap-initial")
-Construct the export from the pipeline equations. Recover both compiled arrays and their source evaluations. The strict prefix, the two refinements, the allocation size and the result kind now follow from the checks. Apply the named export result.
-At the initial store discharge the extra conditions from the space bound.
+:::proof "closure-origin-pipeline" (uses := "closure-origin-canonical, closure-origin-object-operands, closure-origin-precise, closure-origin-direct, closure-origin-sizes, closure-origin-named, unified-reuse-closure-pap-initial")
+Construct the export from the pipeline equations. The direct return
+keeps every declared parameter kind, so the same argument proof now
+covers the entire parameter list. Establish saturation and the result
+kind, then apply the named export theorem. At the initial store the
+space bound supplies the remaining state conditions.
 :::
 
 :::theorem "closure-origin-flow" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_flow, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_flow_program") (autoDeps := false)
