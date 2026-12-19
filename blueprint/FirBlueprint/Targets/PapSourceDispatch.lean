@@ -41,7 +41,8 @@ theorem Capture.pointwise {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
     a.entry.body, a.entry.internal, site⟩
 
 /-- For a closure passed through one named parameter, the observed source
-entry supplies the callee premise of both dispatch paths. The paths stop
+entry supplies the callee premise of both dispatch paths. Only the
+target paths require room to retain the captures. The paths stop
 at the direct body. They make no claim about return or its continuation. -/
 theorem source_dispatch_both
     {s ready pending t : MachineState} {fn : Name} {d : LCNF.Decl .impure}
@@ -66,18 +67,16 @@ theorem source_dispatch_both
     (caller : SemanticEnvAtLocalKinds ctx.localKinds ready.env)
     (output : effectiveDeclarationResultKind? d = some result)
     (produces : result.isObjectLike = true)
-    (expects : site.resultKind.isObjectLike = true)
-    (space : ∀ l c, findCell? pending.runtime.heap l = some c → c.live = true →
-      c.rc + caps.toList.countP (fun v => match v with
-        | .object (.heap x) => x == l | _ => false) < UInt32.size) :
+    (expects : site.resultKind.isObjectLike = true) :
     (∃ n, NamedEntry.CoreSteps n a.start t) ∧
     SemanticValuesAtAbi ks.toList (caps ++ site.semanticArgs).toList ∧
     CallbackSource ready t decl k d (caps ++ site.semanticArgs) body ∧
     takeClosureApplication pending.runtime s.runtime.nextLocation =
       .ok (t.runtime, d.name, ks.size, caps) ∧
-    EntersDirectBody site none pending.runtime s.runtime.nextLocation d ks caps ∧
-    EntersDirectBody (selectSite (targets ctx.program) site) (some (targets ctx.program))
-      pending.runtime s.runtime.nextLocation d ks caps := by
+    (CaptureRoom pending.runtime s.runtime.nextLocation caps →
+      EntersDirectBody site none pending.runtime s.runtime.nextLocation d ks caps ∧
+      EntersDirectBody (selectSite (targets ctx.program) site) (some (targets ctx.program))
+        pending.runtime s.runtime.nextLocation d ks caps) := by
   have call := site.valueEq
   rw [parameter] at call
   obtain ⟨path, _, _, take, callState, _, _, typed⟩ :=
@@ -91,7 +90,7 @@ theorem source_dispatch_both
   have env := typed.semanticEnv_of_bindParams
     (by rw [Array.length_toList, declarationParameterKinds?_size_of_some a.params]) callState.bound
   refine ⟨path, typed, callState, by rw [name, declarationParameterKinds?_size_of_some a.params]; exact take,
-    typed_dispatch_both site ordinary unique take callState.internal callState.bound
+    fun space => typed_dispatch_both site ordinary unique take callState.internal callState.bound
       (program ▸ a.pointwise)
     (program ▸ a.found)
     distinct (program ▸ a.params) caller ?_ output produces expects space⟩

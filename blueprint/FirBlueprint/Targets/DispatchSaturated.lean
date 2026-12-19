@@ -100,7 +100,7 @@ theorem compiled_saturated_dispatch
         runtime next env value initial after locals updated index witness nextWitness := by
   obtain ⟨ci, address, ri, closureFound, resultFound, kindAt, ref, mapped⟩ :=
     saturated_address spec site r related.stateRelated
-  have room := saturated_capture_capacity (captures := r.captures) r.cellFound r.cellLive capacity
+  have room := saturated_capture_capacity (captures := r.captures) r.cellFound r.cellLive (.of_bound capacity)
   obtain ⟨cases, generated⟩ := saturated_enumeration (closureIndex := ci)
     spec site r compiled adapted state.related state.tables.dispatch state.tables.descriptors.symm
     mapped room take

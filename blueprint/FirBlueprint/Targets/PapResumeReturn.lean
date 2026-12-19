@@ -91,7 +91,7 @@ theorem structured_dispatch
       impl runtime k initial locals post := by
   obtain ⟨ci, addr, ri, closureFound, resultFound, kindAt, read, mapped⟩ :=
     saturated_address spec site r related
-  have room := saturated_capture_capacity (captures := r.captures) r.cellFound r.cellLive capacity
+  have room := saturated_capture_capacity (captures := r.captures) r.cellFound r.cellLive (.of_bound capacity)
   obtain ⟨cs, generated⟩ := saturated_enumeration (closureIndex := ci)
     spec site r compiled adapted state.related state.tables.dispatch state.tables.descriptors.symm
     mapped room take

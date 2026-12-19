@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PapEntry
 import FirBlueprint.Targets.ClosureTakeFrame
 import FirBlueprint.Targets.PapSuppliedOperands
 import FirBlueprint.Targets.PapNamedPrefix
@@ -258,6 +259,43 @@ theorem receiverBoxLive {rt after : RuntimeState} {n : UInt64} {loc : Location}
   subst live object persistent
   exact ⟨rc, le, hit⟩
 
+/-- Neither allocation nor the optional retain changes any older cell. -/
+theorem NamedHop.olderCell (h : NamedHop a) (n : UInt64)
+    {l : Location} (older : l < s.runtime.nextLocation) :
+    findCell? (replayBoxes h.before.runtime (receiverBox n)).heap l =
+      findCell? s.runtime.heap l := by
+  have different := (Nat.ne_of_lt older).symm
+  have later : s.runtime.nextLocation + 1 ≠ l := (Nat.ne_of_lt (Nat.lt_succ_of_lt older)).symm
+  have frame : ∀ b, Pass a b →
+      findCell? (replayBoxes b.runtime (receiverBox n)).heap l = findCell? s.runtime.heap l := by
+    intro b pass
+    cases pass with
+    | direct =>
+      simp [replayBoxes, receiverBox, Capture.bound, MachineState.continueWith, alloc,
+        findCell?, different, later]
+    | retain _ inc =>
+      simp [incLocation, getLiveCell, setCell, Capture.bound, alloc, MachineState.continueWith,
+        findCell?, replaceCell, Bind.bind, Except.bind] at inc
+      subst_vars
+      simp [replayBoxes, receiverBox, MachineState.continueWith, alloc, findCell?, different, later]
+  exact frame _ h.pass
+
+/-- Budget only the referenced live cells in the original caller heap.
+An unrepresented source state may contain forward references. -/
+def InitialCaptureRoom (rt : RuntimeState) (caps : Array Value) : Prop :=
+  ∀ l cell, Value.object (.heap l) ∈ caps.toList → l < rt.nextLocation →
+    findCell? rt.heap l = some cell → cell.live = true →
+    cell.rc + caps.toList.countP (fun v => match v with
+      | .object (.heap x) => x == l | _ => false) < UInt32.size
+
+theorem NumericHop.captureRoom (p : NumericHop h n) (space : InitialCaptureRoom s.runtime caps) :
+    CaptureRoom (replayBoxes h.before.runtime (receiverBox n)) s.runtime.nextLocation caps := by
+  intro l cell mem found live
+  have older := heapArgumentsBeforeNext p.state.1.heap p.state.2.2 a.read l mem
+  rw [h.olderCell n older] at found
+  rw [ite_eq_right (Nat.ne_of_lt older)]
+  exact space l cell mem older found live
+
 open private push_runtime from FirBlueprint.Targets.PapReceiverStores
 
 /-- The source enters the callback. Both modules reach the selected arm
@@ -288,9 +326,7 @@ theorem compiled_dispatch_both
     (output : effectiveDeclarationResultKind? d = some result)
     (produces : result.isObjectLike = true)
     (expects : site.resultKind.isObjectLike = true)
-    (space : ∀ l c, findCell? pending.runtime.heap l = some c → c.live = true →
-      c.rc + caps.toList.countP (fun v => match v with
-        | .object (.heap x) => x == l | _ => false) < UInt32.size)
+    (space : InitialCaptureRoom s.runtime caps)
     (n : UInt64) (room : RetainRoom a)
     (effect : pending.runtime = replayBoxes h.before.runtime (receiverBox n)) :
     (∃ n, NamedEntry.CoreSteps n a.start t) ∧
@@ -303,17 +339,21 @@ theorem compiled_dispatch_both
     PrefixDispatch h n (selectSite (targets ctx.program) site) (some (targets ctx.program))
       (withWitness (CallbackReady extra site.args site.semanticArgs result (CallbackState t))
         NumericHop.mapped) := by
-  obtain ⟨path, typed, callState, take, left, right⟩ := source_dispatch_both h site program steps clear control
+  obtain ⟨path, typed, callState, take, paths⟩ := source_dispatch_both h site program steps clear control
     parameter classified fits push invoke entered same distinct ordinary unique caller output
-    produces expects space
+    produces expects
   have count : ready.runtime.nextLocation = h.before.runtime.nextLocation + 1 := by
     rw [← push_runtime site control push, effect]
     rfl
-  rw [effect] at left right take
-  exact ⟨path, callState, receiverBoxLive take,
-    left.prepend parameter room program unique distinct output steps count typed
-    (CallbackState t) (fun _ _ _ state => state _ _ take callState.bound),
-    right.prepend parameter room program unique distinct output steps count typed
-      (CallbackState t) (fun _ _ _ state => state _ _ take callState.bound)⟩
+  rw [effect] at paths take
+  refine ⟨path, callState, receiverBoxLive take, ?_, ?_⟩
+  · intro p
+    obtain ⟨left, _⟩ := paths (p.captureRoom space)
+    exact left.prepend parameter room program unique distinct
+      output steps count typed (CallbackState t) (fun _ _ _ state => state _ _ take callState.bound) p
+  · intro p
+    obtain ⟨_, right⟩ := paths (p.captureRoom space)
+    exact right.prepend parameter room program unique distinct
+      output steps count typed (CallbackState t) (fun _ _ _ state => state _ _ take callState.bound) p
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

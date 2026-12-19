@@ -1782,7 +1782,7 @@ the internal function call and the result store. The path accommodates
 arbitrary caller operands, further instructions and enclosing frames.
 :::
 
-:::theorem "closure-target-relocated" (parent := "execution") (uses := "closure-target-directbody, closure-target-selectedsite, closure-target-scan, precise-local-semantics, semantic-binding-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.typed_dispatch_both") (autoDeps := false)
+:::theorem "closure-target-relocated" (parent := "execution") (uses := "closure-target-directbody, closure-target-selectedsite, closure-target-scan, precise-local-semantics, semantic-binding-at-abi, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.typed_dispatch_both") (autoDeps := false)
 Given the take, an internal declaration and the typed parameter
 binding above, assume unique declaration
 names, ordinary initial selection and sufficient reference-count
@@ -1930,15 +1930,15 @@ declaration. Its body witnesses membership in the scan. The source lookup
 and the number of evaluated arguments supply the remaining facts.
 :::
 
-:::theorem "pap-source-dispatch" (parent := "execution") (tags := "conditional") (uses := "pap-source-hop, pap-source-operands, named-entry-internal, closure-target-directbody, closure-target-selectedsite, closure-target-scan, precise-local-semantics, pap-source-callback") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.source_dispatch_both") (autoDeps := false)
+:::theorem "pap-source-dispatch" (parent := "execution") (tags := "conditional") (uses := "pap-source-hop, pap-source-operands, named-entry-internal, closure-target-directbody, closure-target-selectedsite, closure-target-scan, precise-local-semantics, pap-source-callback, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.source_dispatch_both") (autoDeps := false)
 At this source call assume a matching compiled site, typed caller
 locals, unique declaration names and distinct callback parameters.
-Keep the ordinary initial selection, object-like result kinds and
-reference-count capacity.
+Keep the ordinary initial selection and object-like result kinds.
 Then the source reaches the observed entry with the entire argument
 row typed at the callback's formal kinds. Keep the binding and the
-take at this entry for both lowerings. In each module, given
-its adapted code and related store, dispatch enters the direct body
+take at this entry for both lowerings. For the target paths also require
+{bpref "closure-origin-room"}[space to retain the captures]. Given its
+adapted code and related store, each module enters the direct body
 for the same function and capture count.
 :::
 
@@ -2041,7 +2041,7 @@ for the optional increment.
 Keep the resulting runtime relation for the receiver.
 :::
 
-:::theorem "pap-source-receiver" (parent := "execution") (tags := "conditional") (uses := "pap-source-stores, pap-source-hop, pap-source-operands, named-entry-internal") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiver_dispatch_both") (autoDeps := false)
+:::theorem "pap-source-receiver" (parent := "execution") (tags := "conditional") (uses := "pap-source-stores, pap-source-hop, pap-source-operands, named-entry-internal, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiver_dispatch_both") (autoDeps := false)
 Keep the source, typing, module and capacity conditions of the named
 call. No condition on other live closures is needed. There is one
 source allocation list for both dispatchers. Each direct
@@ -2307,9 +2307,38 @@ location. Apply the frame property at the box. Retaining captures can
 increase the count, so we keep the lower bound.
 :::
 
-:::theorem "pap-source-compiled" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-hop, pap-source-operands, pap-source-retain, pap-source-ready, closure-target-selectedsite, finite_machine_steps, pap-source-callback") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.DispatchFrom.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.EntersDirectBody.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compiled_dispatch_both") (autoDeps := false)
+:::definition "pap-source-initial-room" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.InitialCaptureRoom") (autoDeps := false)
+Before allocation, check the counts of live cells referenced by
+the captures below the allocation frontier. Each count plus its
+multiplicity in the capture row must fit in 32 bits.
+:::
+
+:::theorem "pap-source-older-cell" (parent := "execution") (uses := "pap-source-hop, pap-source-stores") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.olderCell") (autoDeps := false)
+Allocating and optionally retaining the closure, then boxing the
+receiver input, leaves every cell below the original frontier unchanged.
+:::
+
+:::proof "pap-source-older-cell"
+The first allocation and its optional increment touch only the
+original frontier. The receiver allocates at the next location.
+:::
+
+:::theorem "pap-source-capture-room" (parent := "execution") (uses := "pap-source-numeric, pap-source-initial-room, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.captureRoom") (autoDeps := false)
+For a represented caller the initial bound supplies the matcher's
+capture bound at dispatch.
+:::
+
+:::proof "pap-source-capture-room" (uses := "closure-origin-older, pap-source-older-cell")
+The original arguments give only older references. Their cells
+are unchanged and none is the newly allocated parent.
+:::
+
+:::theorem "pap-source-compiled" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-hop, pap-source-operands, pap-source-retain, pap-source-ready, closure-target-selectedsite, finite_machine_steps, pap-source-callback, pap-source-initial-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.DispatchFrom.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.EntersDirectBody.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compiled_dispatch_both") (autoDeps := false)
 For a typed named transfer with observed saturated source entry and
 the matching single UInt64 allocation, take either compiled prefix.
+Check the {bpref "pap-source-initial-room"}[capture counts] in the caller
+before allocation. A separate bound pays for any increment on the
+closure itself.
 Both modules reach the direct arm for the same callback and load the
 captures. Each match attempt costs three steps. Each adapted load
 instruction costs one. When the receiver slot check passes, both
@@ -2326,7 +2355,9 @@ The earlier route from receiver stores alone still reaches the
 capture boundary without that check.
 :::
 
-:::proof "pap-source-compiled" (uses := "pap-source-prefix, pap-source-dispatch, pap-source-allocate, pap-source-loads, pap-source-reads, pap-source-callentry, pap-source-receiver-index, pap-source-live-box")
+:::proof "pap-source-compiled" (uses := "pap-source-prefix, pap-source-dispatch, pap-source-allocate, pap-source-loads, pap-source-reads, pap-source-callentry, pap-source-receiver-index, pap-source-live-box, pap-source-capture-room")
+Use each represented caller to establish the
+{bpref "pap-source-capture-room"}[capture bound] for its own dispatch.
 Use {bpref "pap-source-receiver-index"}[receiver lookup] in each lowering.
 The separate prefix rule also accepts direct evidence of an internal
 call and its arity. Use the parameter order to locate the closure.

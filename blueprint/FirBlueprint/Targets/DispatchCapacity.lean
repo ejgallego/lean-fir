@@ -4,21 +4,33 @@ open Fir.LeanIR.Impure
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-/-- Static alias-multiplicity bounds on every live cell in `rt` transfer to the
-intermediate runtime obtained by decrementing a shared closure's reference count,
-providing the `ClosureRetainCapacity` premise needed for closure dispatch.
-First-match heap lookup is handled directly without assuming heap key uniqueness
-or disjointness between `loc` and `captures`. -/
+/-- The concrete retention check visits heap references in the capture
+row. Count repeats. If the parent occurs in the row, its decrement has
+already happened by the time the first retain runs. -/
+def CaptureRoom (rt : RuntimeState) (loc : Location) (captures : Array Value) : Prop :=
+  ∀ l cell, Value.object (.heap l) ∈ captures.toList →
+    findCell? rt.heap l = some cell → cell.live = true →
+    (if l = loc then cell.rc - 1 else cell.rc) +
+      captures.toList.countP (fun v => match v with | .object (.heap x) => x == l | _ => false) <
+        UInt32.size
+
+/-- Clients with a uniform bound on the live heap can discard the
+membership test and the credit for the parent. -/
+theorem CaptureRoom.of_bound {rt : RuntimeState} {loc : Location} {captures : Array Value}
+    (bound : ∀ l cell, findCell? rt.heap l = some cell → cell.live = true →
+      cell.rc + captures.toList.countP (fun v => match v with
+        | .object (.heap x) => x == l | _ => false) < UInt32.size) :
+    CaptureRoom rt loc captures := by
+  intro l cell _ found live
+  exact Nat.lt_of_le_of_lt (Nat.add_le_add_right (by split <;> omega) _) (bound l cell found live)
+
+/-- First-match heap lookup transfers the count bound to the actual
+intermediate runtime, even if keys repeat or the closure captures itself. -/
 theorem saturated_capture_capacity
     {rt : RuntimeState} {loc : Location} {parent : HeapCell} {captures : Array Value}
     (found : findCell? rt.heap loc = some parent)
     (live : parent.live = true)
-    (bound : ∀ l cell,
-      findCell? rt.heap l = some cell →
-      cell.live = true →
-      cell.rc +
-        captures.toList.countP (fun v => match v with | .object (.heap x) => x == l | _ => false) <
-          UInt32.size) :
+    (bound : CaptureRoom rt loc captures) :
     ∀ parentRuntime,
       setCell rt loc { parent with rc := parent.rc - 1 } = .ok parentRuntime →
         Fir.Wasm.Concrete.ClosureRetainCapacity parentRuntime captures.toList := by
@@ -28,15 +40,18 @@ theorem saturated_capture_capacity
   rw [setEq] at setOk
   cases Except.ok.inj setOk
   apply closureRetainCapacity_of_counts
-  intro l cell foundAfter liveAfter
+  intro l cell member foundAfter liveAfter
   by_cases hEq : l = loc
   · subst l
     rw [targetEq] at foundAfter
     cases Option.some.inj foundAfter
-    have parentBound := bound loc parent found live
-    exact Nat.lt_of_le_of_lt (Nat.add_le_add_right (Nat.sub_le parent.rc 1) _) parentBound
+    specialize bound loc parent member found live
+    rw [ite_eq_left rfl] at bound
+    exact bound
   · have foundBefore : findCell? rt.heap l = some cell :=
       (frameEq l hEq).symm.trans foundAfter
-    exact bound l cell foundBefore liveAfter
+    specialize bound l cell member foundBefore liveAfter
+    rw [ite_eq_right hEq] at bound
+    exact bound
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

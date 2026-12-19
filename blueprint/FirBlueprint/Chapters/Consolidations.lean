@@ -3733,8 +3733,8 @@ compose the two stack computations in call order.
 :::
 
 :::theorem "unified-reuse-closure-retention-counts" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureRetainCapacity_of_counts") (autoDeps := false)
-For each live cell, add its current reference count to the number of times
-its location occurs among the values to retain. If every sum fits in a
+For each live cell referenced by the row, add its count to the number
+of occurrences among the values to retain. If every sum fits in a
 32-bit count, each increment along any successful prefix fits as well.
 :::
 
@@ -3756,17 +3756,16 @@ For a shared closure, decreasing the parent count preserves liveness.
 Each subsequent retain preserves the liveness needed by the remaining fold.
 :::
 
-:::theorem "unified-reuse-closure-ready" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureApplication_ready") (autoDeps := false)
-Suppose a live closure is owned or persistent, its captured references are
-live, and each live cell's count plus its multiplicity among the captures
-fits in 32 bits. Then source consumption succeeds and the matcher has
-retention capacity after the parent decrement.
+:::theorem "unified-reuse-closure-ready" (parent := "execution") (uses := "source-runtime-model, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureApplication_ready") (autoDeps := false)
+Suppose a live closure is owned or persistent, its captured references
+are live and it has room for their multiplicities after the parent
+decrement. Then source consumption succeeds and the matcher has
+retention capacity after that decrement.
 :::
 
-:::proof "unified-reuse-closure-ready" (uses := "unified-reuse-closure-take, unified-reuse-closure-retention-counts")
-Apply the source consumption theorem. A parent decrement can only reduce
-the count used in the multiplicity bound. Other lookups are unchanged,
-so the same bound suffices at the start of the retain fold.
+:::proof "unified-reuse-closure-ready" (uses := "unified-reuse-closure-take, closure-origin-capacity")
+Use the live references for source consumption. Apply the capture
+bound at the parent update to justify the matcher's static condition.
 :::
 
 :::theorem "unified-reuse-closure-table-membership" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.partialApply_mem_tables") (autoDeps := false)
@@ -4034,16 +4033,16 @@ differs from the fresh address. Split the occurrence count over append.
 :::
 
 :::theorem "unified-reuse-closure-enlarged-ready" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.enlargedClosure_ready") (autoDeps := false)
-In the store after consumption, suppose the allocation address is fresh and
-all old and new captured references are live. Each live count plus the two
-capture multiplicities fits in 32 bits. Then the enlarged closure can be
-consumed and meets the matcher's retention capacity condition.
+In the store after consumption, suppose the allocation address is fresh
+and all old and new captured references are live. For each referenced
+cell, its count plus both multiplicities fits in 32 bits. The enlarged
+closure can be consumed and meets the matcher's retention condition.
 :::
 
 :::proof "unified-reuse-closure-enlarged-ready" (uses := "unified-reuse-closure-capture-frame, unified-reuse-closure-ready")
-Use the allocation frame for referenced cells. The fresh cell starts with
-one reference and cannot occur in either input. Other unreferenced cells
-keep their counts. These facts give the readiness bound in the new heap.
+The allocation frame preserves each referenced cell. None can
+be the fresh parent. Split each multiplicity over the two arrays
+and apply the readiness theorem.
 :::
 
 :::theorem "unified-reuse-closure-generated-dispatch" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.generatedUnderapplication_dispatch") (autoDeps := false)

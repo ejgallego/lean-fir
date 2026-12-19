@@ -482,9 +482,42 @@ their words, and the live read checks the returned payload. This
 covers a local return after a projecting callback. General code after
 the store still needs its own continuation proof.
 
-**Next experiment.** Bound retain counts for live cells actually
-referenced by the captures. Exercise repeated references and the
-difference between a shared closure and its last owner.
+## Which cells need room for an increment?
+
+The [source dispatch proof](../blueprint/FirBlueprint/Targets/PapSourceDispatch.lean)
+now delivers its source path, typed row, binding and take before asking
+for reference-count space. For the two target paths,
+[CaptureRoom](../blueprint/FirBlueprint/Targets/DispatchCapacity.lean)
+checks live heap references in the capture row. Repeated occurrences
+add up. The parent is decremented before the retains, so if the row
+contains the parent, use the decremented count for that location.
+This case matters for the raw theorem, which admits cyclic heaps.
+
+For a compiled named transfer, check the older referenced cells in
+the caller, before allocation. Each target supplies a representation
+of that caller. A heap argument comes from a mapped local, and the
+[reverse heap relation](../blueprint/FirBlueprint/Targets/PapEntry.lean)
+puts its source cell below the original frontier. The new closure
+therefore cannot capture itself. Its allocation, any increment on it
+and the receiver allocation leave those earlier cells unchanged.
+This argument uses no assumption about unrelated heap cells or
+acyclicity of the original heap.
+
+Three obligations remain distinct. The theorem observes a successful
+source call. The physical increment on the new closure needs its own
+bound. The matcher theorem still asks for static capacity after a
+parent decrement even in cases where no retains run. In particular
+the bound is sufficient and can be conservative for exclusive or
+persistent objects.
+
+The raw tests cover a parent at the count limit and a repeated child
+with an erased field between its two occurrences. Both retains can
+fit exactly. With one less free increment, the second occurrence
+violates the matcher's concrete capacity condition.
+
+**Next experiment.** Compare the compiled direct and retained
+transfers through the same export proof. Check the parent and child
+counts and which box is returned in both lowerings.
 
 ## Reproduction and limits
 

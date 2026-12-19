@@ -14,7 +14,8 @@ theorem enlargedClosure_ready
     (argsLive : ∀ l, Value.object (.heap l) ∈ args.toList →
       ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
     (fresh : findCell? runtime.heap runtime.nextLocation = none)
-    (bounds : ∀ loc c, findCell? runtime.heap loc = some c → c.live = true →
+    (bounds : ∀ loc c, Value.object (.heap loc) ∈ (captures ++ args).toList →
+      findCell? runtime.heap loc = some c → c.live = true →
       c.rc + (captures.toList.countP fun v => match v with
         | .object (.heap l) => l == loc
         | _ => false) + (args.toList.countP fun v => match v with
@@ -35,34 +36,15 @@ theorem enlargedClosure_ready
   · intro l mem
     obtain ⟨c, _, found, live, _⟩ := frame l mem
     exact ⟨c, found, live⟩
-  intro loc c found live
-  by_cases mem : Value.object (.heap loc) ∈ (captures ++ args).toList
-  · obtain ⟨other, old, kept, _, same⟩ := frame loc mem
-    cases Option.some.inj (kept.symm.trans found)
-    erw [same]
-    exact bounds _ _ old live
-  have zero : ((captures ++ args).toList.countP fun v => match v with
-      | .object (.heap l) => l == loc
-      | _ => false) = 0 := by
-    apply List.countP_eq_zero.mpr
-    intro v member
-    cases v <;> try exact Bool.false_ne_true
-    next ref =>
-      cases ref with
-      | heap l =>
-        intro eq
-        cases eq_of_beq (show (l == loc) = true from eq)
-        exact mem member
-      | tagged => exact Bool.false_ne_true
-  erw [zero, Nat.add_zero]
-  by_cases eq : runtime.nextLocation = loc
-  · subst loc
-    cases Option.some.inj (inserted.symm.trans found)
-    exact (show 1 < UInt32.size by decide)
-  · have old : findCell? runtime.heap loc = some c := by
-      simpa [semanticClosureResult, findCell?, eq] using found
-    have := bounds _ _ old live
-    omega
-
+  intro loc c mem found live
+  obtain ⟨other, old, kept, _, same⟩ := frame loc mem
+  cases Option.some.inj (kept.symm.trans found)
+  have different : loc ≠ runtime.nextLocation := by
+    intro eq
+    rw [eq, fresh] at old
+    cases old
+  rw [ite_eq_right different]
+  erw [same]
+  exact bounds _ _ mem old live
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

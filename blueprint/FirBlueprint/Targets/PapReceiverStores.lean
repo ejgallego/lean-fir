@@ -202,9 +202,7 @@ theorem receiver_dispatch_both
     (output : effectiveDeclarationResultKind? d = some result)
     (produces : result.isObjectLike = true)
     (expects : site.resultKind.isObjectLike = true)
-    (space : ∀ l c, findCell? pending.runtime.heap l = some c → c.live = true →
-      c.rc + caps.toList.countP (fun v => match v with
-        | .object (.heap x) => x == l | _ => false) < UInt32.size) :
+    (space : CaptureRoom pending.runtime s.runtime.nextLocation caps) :
     (∃ n, NamedEntry.CoreSteps n a.start t) ∧
     ∃ xs, pending.runtime = replayBoxes h.before.runtime xs ∧
       DispatchFrom site none (ReceiverStores h.before.runtime xs)
@@ -212,9 +210,10 @@ theorem receiver_dispatch_both
       DispatchFrom (selectSite (targets ctx.program) site) (some (targets ctx.program))
         (ReceiverStores h.before.runtime xs)
         (replayBoxes h.before.runtime xs) s.runtime.nextLocation d ks caps := by
-  obtain ⟨path, _, _, _, full, filtered⟩ :=
+  obtain ⟨path, _, _, _, paths⟩ :=
     source_dispatch_both h site program steps clear control parameter classified fits
-      push invoke entered same distinct ordinary unique caller output produces expects space
+      push invoke entered same distinct ordinary unique caller output produces expects
+  obtain ⟨full, filtered⟩ := paths space
   obtain ⟨xs, boxes⟩ := steps.boxes
   have effect : pending.runtime = replayBoxes h.before.runtime xs :=
     (push_runtime site control push).trans boxes

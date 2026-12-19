@@ -87,7 +87,7 @@ theorem reachable_dispatch
   obtain ⟨⟨cell, found, live, obj⟩, kept, strict, _⟩ :=
     takeClosure_of_closureHeap_targets reached.heap take
   have value := closure.symm.trans heap
-  have room := saturated_capture_capacity found live (capacity _ _ _ _ caps take value)
+  have room := saturated_capture_capacity found live (.of_bound (capacity _ _ _ _ caps take value))
   obtain ⟨cs, rows, _, numericEq⟩ :=
     closureDispatch_executableCandidates_of_compiled site
       (saturatedClosureCandidateAdapterResolver_of_pipeline adapted resolved) compiled numeric

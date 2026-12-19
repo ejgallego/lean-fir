@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.NatAddAdapted
+import FirBlueprint.Targets.AdapterReturn
 import Fir.Wasm.Emit.ClosureDispatch
 import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.CallRefinement
@@ -240,10 +240,15 @@ private theorem entryPaths (keepBox : Bool) (n : UInt64) :
       simp_all [x, j, z]
       subst_vars
       contradiction
-  · intro l cell hit alive
-    change findCell? [(2, _), (1, _), (0, _)] l = some cell at hit
-    simp only [findCell?] at hit
-    split_ifs at hit <;> cases hit <;> simp [caps, UInt32.size] <;> split <;> decide
+  · intro l cell _ older hit _
+    change l < 1 at older
+    have zero : l = 0 := Nat.lt_one_iff.mp older
+    subst l
+    change findCell? [(0, _)] 0 = some cell at hit
+    simp [findCell?] at hit
+    subst cell
+    change 1 + 1 < UInt32.size
+    decide +kernel
   · intro count check k h
     cases h
 
@@ -690,6 +695,58 @@ private theorem checkExport (keepBox : Bool) (early : Bool) (n : UInt64) (stack 
     simpa [results, num] using run fuel enough
 
 end Compiled
+
+-- Raw semantic heaps can alias the parent. The represented caller
+-- theorem separately rules this out for allocations it just made.
+namespace CaptureCounts
+
+private def limit : Nat := UInt32.size - 1
+private def self : Array Value := #[.object (.heap 0)]
+private def cycle : RuntimeState :=
+  { heap := [(0, { object := .closure `project 2 self, rc := limit })], nextLocation := 1 }
+
+-- The decrement happens first. A blanket bound before the decrement
+-- would reject this successful take at the largest count.
+example : CaptureRoom cycle 0 self := by
+  intro l cell mem found _
+  simp [self] at mem
+  subst l
+  cases Option.some.inj found
+  decide +kernel
+
+example : takeClosureApplication cycle 0 = .ok (cycle, `project, 2, self) := by rfl
+
+private def repeated : Array Value := #[.object (.heap 1), .erased, .object (.heap 1)]
+private def child (rc : Nat) : HeapCell := { object := .boxed u64Type (.scalar (.uint64 19)), rc }
+private def heapAt (owners rc : Nat) : RuntimeState :=
+  { heap := [(0, { object := .closure `project 4 repeated, rc := owners }), (1, child rc)]
+    nextLocation := 2 }
+
+-- Two retains fit exactly. The erased entry contributes nothing.
+example : CaptureRoom (heapAt 2 (limit - 2)) 0 repeated := by
+  intro l cell mem found _
+  simp [repeated] at mem
+  subst l
+  cases Option.some.inj found
+  decide +kernel
+
+example : takeClosureApplication (heapAt 2 (limit - 2)) 0 =
+    .ok (heapAt 1 limit, `project, 4, repeated) := by rfl
+
+example : ¬ CaptureRoom (heapAt 2 (limit - 1)) 0 repeated := by
+  intro room
+  have bad := room 1 (child (limit - 1)) (by simp [repeated]) rfl rfl
+  exact (by decide +kernel : ¬ (limit - 1 + 2 < UInt32.size)) bad
+
+-- With just one slot left the second retain violates the concrete
+-- capacity condition, even though source reference counts use Nat.
+example : ¬ Fir.Wasm.Concrete.ClosureRetainCapacity
+    (heapAt 1 (limit - 1)) repeated.toList := by
+  intro room
+  have bad := room [.object (.heap 1), .erased] 1 [] (heapAt 1 limit) (child limit) rfl rfl rfl rfl
+  exact (by decide +kernel : ¬ (limit + 1 < UInt32.size)) bad
+
+end CaptureCounts
 
 -- The production criterion fails on this same entry for every n.
 -- This is independent of its restriction on the fixed capture descriptor.

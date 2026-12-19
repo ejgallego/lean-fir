@@ -560,16 +560,23 @@ Use the live payload in the resolution to apply the take theorem.
 Its frame properties give the equalities outside the heap.
 :::
 
-:::theorem "closure-origin-capacity" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_capture_capacity") (autoDeps := false)
-Suppose each live cell's reference count plus its multiplicity
-among the captures is below the unsigned 32-bit limit. After decreasing
-the closure count there is room for the capture retains.
+:::definition "closure-origin-room" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CaptureRoom") (autoDeps := false)
+For each live heap cell referenced by the captures, count all its
+occurrences. Add this multiplicity to the cell's reference count,
+allowing for the decrement if the cell is the parent itself. Require
+the sum to fit in 32 bits.
+:::
+
+:::theorem "closure-origin-capacity" (parent := "execution") (uses := "source-runtime-model, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_capture_capacity") (autoDeps := false)
+Suppose the live closure has {bpref "closure-origin-room"}[room for
+its captures]. After decrementing the parent, each retain in the
+matcher has room for its increment.
 :::
 
 :::proof "closure-origin-capacity" (uses := "unified-reuse-closure-retention-counts")
-The update preserves the count at every other location and can only
-lower it at the closure location. Apply the multiplicity bound to the
-intermediate heap. This also covers aliases.
+A lookup at the parent finds the decremented count. Any other
+lookup is unchanged. Apply the multiplicity bound to the intermediate
+heap. Only references in the capture row can cause increments.
 :::
 
 :::theorem "closure-origin-address" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_address") (autoDeps := false)
@@ -1082,12 +1089,24 @@ the closure and apply the projection and dispatch proofs. Combine
 the four-step call with the prefix and compose the two frame guarantees.
 :::
 
+:::theorem "closure-origin-older" (parent := "execution") (uses := "concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.heapArgumentsBeforeNext") (autoDeps := false)
+When the heap and local environment have concrete representations,
+every heap reference in the evaluated argument row lies below
+the source allocation frontier. This alone does not imply liveness.
+:::
+
+:::proof "closure-origin-older" (uses := "closure-origin-evalargs")
+A heap argument comes from a variable lookup. Its physical word
+identifies a mapped location. The reverse heap relation supplies
+a source cell and places it below the frontier.
+:::
+
 :::theorem "closure-origin-emptycapture" (parent := "execution") (uses := "concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.noHeapCaptures_of_empty") (autoDeps := false)
 Even if the concrete heap stores promoted tags, a related environment over an empty source heap cannot supply a source heap location to the capture array.
 :::
 
-:::proof "closure-origin-emptycapture" (uses := "closure-origin-evalargs")
-A captured location must come from a variable lookup. Its representation would map the location to a concrete address. The reverse heap relation would then exhibit a cell in the empty source heap.
+:::proof "closure-origin-emptycapture" (uses := "closure-origin-older")
+The empty heap has frontier zero. No location is smaller.
 :::
 
 :::theorem "closure-origin-named" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_projection_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_projection_return_at") (autoDeps := false)

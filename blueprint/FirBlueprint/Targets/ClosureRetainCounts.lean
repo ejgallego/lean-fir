@@ -86,13 +86,14 @@ private theorem foldlM_retainOwnedValue_cell_bound
       cases hMatch : (match v with | .object (.heap l) => l == loc | _ => false) <;>
         simp [hMatch] at startRc ⊢ <;> omega
 
-/-- Static alias-multiplicity bounds on every live cell in `rt` suffice for
+/-- Static alias-multiplicity bounds on live cells mentioned in the row suffice for
 `ClosureRetainCapacity rt values`: each successful retain prefix increases a
 location's reference count by at most the number of prior occurrences of that
 location, leaving room for the current occurrence's increment. -/
 theorem closureRetainCapacity_of_counts
     {rt : RuntimeState} {values : List Value}
     (bound : ∀ loc cell,
+      Value.object (.heap loc) ∈ values →
       findCell? rt.heap loc = some cell →
       cell.live = true →
       cell.rc +
@@ -102,7 +103,8 @@ theorem closureRetainCapacity_of_counts
   intro prior location suffix before cell' valuesEq folded foundBefore liveBefore
   obtain ⟨cell, foundStart, liveEq, rcLe⟩ := foldlM_retainOwnedValue_cell_bound folded foundBefore
   have liveStart : cell.live = true := liveEq ▸ liveBefore
-  have staticBound := bound location cell foundStart liveStart
+  have member : Value.object (.heap location) ∈ values := by simp [valuesEq]
+  have staticBound := bound location cell member foundStart liveStart
   have countSplit :
       values.countP (fun v => match v with | .object (.heap l) => l == location | _ => false) =
         prior.countP (fun v => match v with | .object (.heap l) => l == location | _ => false) +

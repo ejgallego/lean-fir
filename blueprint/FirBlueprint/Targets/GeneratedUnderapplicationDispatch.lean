@@ -78,7 +78,7 @@ theorem generatedUnderapplication_dispatch
           sourceEnv (.object (.heap consumed.nextLocation)) initial next locals updated
           resultIndex witness nextWitness := by
   obtain ⟨⟨consumed, taken⟩, capacity⟩ :=
-    closureApplication_ready found live objectEq owned capturesLive bounds
+    closureApplication_ready found live objectEq owned capturesLive (.of_bound bounds)
   obtain ⟨cursor, _⟩ := closureTake_frame taken
   obtain ⟨id, call⟩ := underapplication_callIndex spec site compiled adaptedCode
     selectedTarget parameters under heapResult argumentsRefine resultFound

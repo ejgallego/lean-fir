@@ -141,9 +141,7 @@ private theorem run_direct_row (site : SaturatedClosureCallSite ctx decl env)
     (selected : d ∈ (ctx.closureCandidates?.getD ctx.program.decls).toList)
     (row : directRow site d ks caps.size ∈ compileClosureCandidatesForTarget
       ctx.program decl.fvarId site.closureId site.resultKind site.argumentCode site.argumentKinds d)
-    (space : ∀ l c, findCell? rt.heap l = some c → c.live = true →
-      c.rc + caps.toList.countP (fun v => match v with
-        | .object (.heap x) => x == l | _ => false) < UInt32.size) :
+    (space : CaptureRoom rt loc caps) :
     EntersDirectBody site filter rt loc d ks caps := by
   intro sm sf labels m hosts code st w locals addr ci ri lowered adapted resolved numeric
     related dispatch descriptors installed layouts mapped closure result read clear
@@ -228,9 +226,7 @@ theorem typed_dispatch_both (site : SaturatedClosureCallSite ctx decl env)
     (output : effectiveDeclarationResultKind? d = some result)
     (produces : result.isObjectLike = true)
     (expects : site.resultKind.isObjectLike = true)
-    (space : ∀ l c, findCell? rt.heap l = some c → c.live = true →
-      c.rc + caps.toList.countP (fun v => match v with
-        | .object (.heap x) => x == l | _ => false) < UInt32.size) :
+    (space : CaptureRoom rt loc caps) :
     EntersDirectBody site none rt loc d ks caps ∧
     EntersDirectBody (selectSite (targets ctx.program) site) (some (targets ctx.program))
       rt loc d ks caps := by

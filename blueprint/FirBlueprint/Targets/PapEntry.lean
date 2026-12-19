@@ -7,16 +7,16 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-/-- Concrete storage for promoted tags is compatible with an empty source
-heap. The reverse heap relation still excludes all source heap captures. -/
-theorem noHeapCaptures_of_empty
+/-- Heap-valued arguments read from represented locals refer to cells
+allocated before the current frontier, including dead cells. -/
+theorem heapArgumentsBeforeNext {rt : RuntimeState}
     {w : RefinementWitness} {heap : MemoryState}
     {sf : Fir.Wasm.Function} {env : Env} {locals : Wasm.Locals}
     {args : Array (LCNF.Arg .impure)} {captures : Array Value}
-    (empty : LiveHeapRel heap w {})
+    (invariant : LiveHeapRel heap w rt)
     (envRelated : EnvLocalsRelated w (functionBindings sf) env locals)
     (evaluated : evalArgs env args = .ok captures) :
-    ∀ l, Value.object (.heap l) ∉ captures.toList := by
+    ∀ l, Value.object (.heap l) ∈ captures.toList → l < rt.nextLocation := by
   have row := evaluatedArguments evaluated
   generalize args.toList = xs, captures.toList = vs at row ⊢
   intro loc
@@ -37,9 +37,22 @@ theorem noHeapCaptures_of_empty
           subst v
           obtain ⟨_, _, _, _, _, _, related⟩ := envRelated found
           obtain ⟨_, _, mapped⟩ := related.heapAddress
-          obtain ⟨_, hit, _⟩ := empty.concreteToSemantic _ _ mapped
-          cases hit
+          obtain ⟨_, hit, _⟩ := invariant.concreteToSemantic _ _ mapped
+          exact invariant.locationsBeforeNext _ _ hit
     · exact ih later
+
+/-- Concrete storage for promoted tags is compatible with an empty source
+heap. The reverse heap relation still excludes all source heap captures. -/
+theorem noHeapCaptures_of_empty
+    {w : RefinementWitness} {heap : MemoryState}
+    {sf : Fir.Wasm.Function} {env : Env} {locals : Wasm.Locals}
+    {args : Array (LCNF.Arg .impure)} {captures : Array Value}
+    (empty : LiveHeapRel heap w {})
+    (envRelated : EnvLocalsRelated w (functionBindings sf) env locals)
+    (evaluated : evalArgs env args = .ok captures) :
+    ∀ l, Value.object (.heap l) ∉ captures.toList := by
+  intro l mem
+  exact Nat.not_lt_zero l (heapArgumentsBeforeNext empty envRelated evaluated l mem)
 
 /-- At module entry, evaluated arguments from related locals cannot
 refer to heap cells. The initial witness has no mapped locations even
