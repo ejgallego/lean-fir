@@ -6,6 +6,7 @@ import FirBlueprint.Targets.PapProjectionReturn
 import FirBlueprint.Targets.BoxedRead
 import FirTalos.Correctness.StructuredWasmAdequacy
 import Fir.LeanIR.InterpreterExamples
+import FirBlueprint.Targets.PapReceiverCode
 
 /-! Source and host execution of a PAP through an intermediary. The
 UInt64 box has a coarser compiler local than its use. Check both target
@@ -16,6 +17,7 @@ open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
 open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 open FirTalos.Concrete FirTalos.Correctness
+open FirTalos (findFVar? functionTerminal)
 
 namespace PapSourceTest
 
@@ -265,20 +267,15 @@ private def tailCode : Wasm.Program := [.localSet 3, .localGet 3, .ret]
 private def dispatch (early : Bool) :=
   compileClosureDispatch (receiverCtx early) r j .object [.localGet z] #[.tobject]
 
--- Calculate all fixed indices, table lookups and instruction shapes once.
+-- Compute the table entries and remaining operand and index facts once.
 -- The two modules differ in both their import and function indices.
 private def rows (early : Bool) : Prop :=
   match artifact early with
   | none => False
   | some (sm,m,_) =>
-    match sm.functions[2]?, sm.functions[1]?, m.wasmModule.funcs[1]?, m.wasmModule.funcs[2]? with
-    | some caller, some sf, some recv, some entry =>
-      functionBindings caller = mainBindings ∧
-      caller.params.size = 1 ∧ caller.locals.size = 3 ∧
-      caller.name = `main ∧ caller.body.getLast? = some .ret ∧
-      sf.params.toList.map Prod.fst = [x,j] ∧
-      FirTalos.findFVar? (functionBindings sf) r = some 3 ∧
-      readsBoxInputs [(z,.object)] sf 2 #[.fvar z] = true ∧
+    match sm.functions[2]?, m.wasmModule.funcs[1]?, m.wasmModule.funcs[2]? with
+    | some caller, some recv, some entry =>
+      caller.name = `main ∧
       compilePartialArguments (ownerCtx early) target inputs = .ok ([.i32Const .erased 0,.localGet p], fields) ∧
       FirTalos.instructions sm caller [] [.i32Const .erased 0,.localGet p] = .ok [.const 0,.localGet 1] ∧
       FirTalos.callIndex? sm (.runtime (.partialApply `project 3 2 fields .object)) = some (papId early) ∧
@@ -293,16 +290,14 @@ private def rows (early : Bool) : Prop :=
       m.wasmModule.findExport "main" = some (m.wasmModule.imports.length + 2) ∧
       entry.locals = [.i32, .i32, .i32] ∧
       closureTargetId sm.closureDispatch `project = .ok 0 ∧
-      closureDescriptorId sm.closureDescriptors fields = .ok 1 ∧
-      FirTalos.instructions sm sf [] (dispatch early) =
-        .ok ((recv.body.drop 3).dropLast.dropLast.dropLast) ∧
-      recv.body = receiverPrefix ++ ((recv.body.drop 3).dropLast.dropLast.dropLast ++ tailCode)
-    | _,_,_,_ => False
+      closureDescriptorId sm.closureDescriptors fields = .ok 1
+    | _,_,_ => False
 
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1000000 in
 private theorem builds (early : Bool) : rows early := by
-  cases early <;> cbv <;> exact ⟨rfl, rfl, rfl, trivial⟩
+  cases early <;> cbv <;> repeat' first | rfl | apply And.intro
+
 open private findFVar?_kind_of_findLocalKind? from FirTalos.ConcreteReuseCapacityCacheCorrectness
 
 private theorem aligned {caller : Fir.Wasm.Function}
@@ -424,9 +419,19 @@ private theorem checksReturn (early : Bool) (n : UInt64) (stack : List Wasm.Valu
   | ok hosts =>
   simp only [l, a, res, Except.toOption, Bind.bind, Option.bind, Pure.pure] at built
   split at built
-  · rename_i caller sf recv entry hCaller hSf hRecv hEntry
-    obtain ⟨bindings, paramSize, localSize, mainName, finalRet, params, ri, reads, partialRow, adapted, papIndex, compiled, named, namedIndex,
-      sub, boxIndex, len, loc, out, num, results, exported, zeroes, tid, did, numeric, receiverBody⟩ := built
+  · rename_i caller recv entry hCaller hRecv hEntry
+    obtain ⟨mainName, partialRow, adapted, papIndex, compiled, named, namedIndex,
+      sub, boxIndex, len, loc, out, num, results, exported, zeroes, tid, did⟩ := built
+    have unique : (ctx n).program.NamesUnique := by
+      change [target, receiver, owner].Pairwise (fun a b => a.name ≠ b.name)
+      simp [target, receiver, owner, decl]
+    obtain ⟨ps, ls⟩ := lowered_layout (d := owner) (name := `main) (code := entryCode)
+      unique rfl l (Array.mem_of_getElem? hCaller) mainName rfl
+      [(u,.uint64)] [(p,.tobject), (c,.object), (r,.object)] (by cbv) (by cbv)
+    have bindings : functionBindings caller = mainBindings := by
+      rw [functionBindings, ps, ls]; rfl
+    have paramSize : caller.params.size = 1 := by rw [← Array.length_toList, ps]; rfl
+    have localSize : caller.locals.size = 3 := by rw [← Array.length_toList, ls]; rfl
     obtain ⟨heap, word, w, boxedStep, reserve, table, layouts, state⟩ :=
       firstBox sm m bindings n stack
     let v : NumericHop (hop n) n := {
@@ -447,36 +452,29 @@ private theorem checksReturn (early : Bool) (n : UInt64) (stack : List Wasm.Valu
       ls := frame n word stack, w, state, fits := by change 2 < 1 + 3; decide, read := rfl
       dispatch := table, descriptors := layouts, installed := rfl, layouts := rfl
       resources := ⟨by decide, ⟨_, _, tid, did⟩, reserve⟩ }
-    have unique : (ctx n).program.NamesUnique := by
-      change [target, receiver, owner].Pairwise (fun a b => a.name ≠ b.name)
-      simp [target, receiver, owner, decl]
     obtain ⟨raw, origin, entryEq⟩ := adapted_body (program := program) (d := owner) (name := `main) (code := entryCode)
       unique rfl rfl l a hCaller mainName hEntry
-    rw [FirBlueprint.Targets.functionTerminalOfFinalReturn sm caller finalRet,
+    have explicit : ExplicitReturn entryCode := by
+      repeat' apply ExplicitReturn.bind
+      exact ExplicitReturn.ret
+    rw [FirBlueprint.Targets.functionTerminalOfFinalReturn sm caller
+          (explicit.last (d := owner) (name := `main) unique rfl rfl l
+          (Array.mem_of_getElem? hCaller) mainName),
       List.append_nil] at entryEq
+    have cache : cachedDeclarationNames program = #[] := by cbv
     have context : loweredContext program (filterFor early) caller = ownerCtx early := by
-      have cache : cachedDeclarationNames program = #[] := by cbv
       unfold loweredContext
       rw [bindings, cache]
       rfl
     rw [context] at origin
-    obtain ⟨value, _, introCode, _, i, box, more, emitted, rest, dst, rfl⟩ :=
-      CodeAdapted.let_eq origin
-    have introEq : introCode = [.localGet 0,.call 0] := by
-      have expected : compileLetValue (ownerCtx early) boxDecl =
-          .ok [.localGet u, .call (.runtime (.box .uint64 .tobject))] := rfl
-      cases Except.ok.inj (expected.symm.trans box)
-      have first : FirTalos.findFVar? (caller.params.toList ++ caller.locals.toList) u = some 0 := by
-        change FirTalos.findFVar? (functionBindings caller) u = some 0
-        rw [bindings]; rfl
-      have row : FirTalos.instructions sm caller [] [.localGet u, .call (.runtime (.box .uint64 .tobject))] =
-          .ok [.localGet 0,.call 0] := by
-        simp [FirTalos.instructions, FirTalos.instruction, first, boxIndex]
-        rfl
-      exact Except.ok.inj (emitted.symm.trans row)
-    have dstEq : i = 1 := by rw [bindings] at dst; exact Option.some.inj dst.symm
+    have boxedValue : compileLetValue (ownerCtx early) boxDecl =
+        .ok [.localGet u, .call (.runtime (.box .uint64 .tobject))] := rfl
+    have first : findFVar? (functionBindings caller) u = some 0 := by rw [bindings]; rfl
+    have toSlot : findFVar? (functionBindings caller) p = some 1 := by rw [bindings]; rfl
+    obtain ⟨_, more, introEq⟩ := boxCode (k := .let makePap code)
+      boxedValue first boxIndex toSlot origin
     obtain ⟨j, tail, slot, continuation, rfl⟩ :=
-      NumericHop.callerCode (p := v) (ck := .object) rfl rfl ⟨_,more,rest⟩
+      NumericHop.callerCode (p := v) (ck := .object) rfl rfl more
     have index : j = 3 := by
       change FirTalos.findFVar? (functionBindings caller) r = some j at slot
       rw [bindings] at slot
@@ -486,7 +484,7 @@ private theorem checksReturn (early : Bool) (n : UInt64) (stack : List Wasm.Valu
       CodeAdapted.return_eq (result := r) v.aligned continuation
     cases Option.some.inj (slot.symm.trans pos)
     have mainBody : entry.body = [.localGet 0,.call 0,.localSet 1] ++ v.code ++ tailCode := by
-      rw [entryEq, introEq, dstEq]
+      rw [entryEq, introEq]
       rfl
     refine ⟨v, l, entry, hEntry, num, results, exported, mainBody, ?_, ⟨heap, word, boxedStep, rfl, rfl⟩, ?_⟩
     · have row : entry.body = [.localGet 0,.call 0,.localSet 1] ++ v.code ++ tailCode := mainBody
@@ -504,7 +502,47 @@ private theorem checksReturn (early : Bool) (n : UInt64) (stack : List Wasm.Valu
         (.localGet read .nil) a res boxIndex rfl rfl rfl ran wrote
     have shape : v.receiverPrefix receiverPrefix := ⟨[], [], rfl, rfl, rfl⟩
     obtain ⟨toCallback, source, ordinary, filtered⟩ := entryPaths n
-    let code := (recv.body.drop 3).dropLast.dropLast.dropLast
+    obtain ⟨sf, atR, sameR, params, rawR, bodyR, compiledR⟩ := v.receiverOrigin unique l
+    have memR : sf ∈ sm.functions := Array.mem_of_getElem? atR
+    obtain ⟨pr, lr⟩ := lowered_layout (d := receiver) (name := `apply) (code := body)
+      unique rfl l memR sameR rfl [(x,.uint64), (j,.object)] [(z,.tobject), (r,.object)]
+      (by cbv) (by cbv)
+    have layoutR : functionBindings sf = (ctx 0).localKinds := by
+      rw [functionBindings, pr, lr]; rfl
+    change recv.body = rawR ++ functionTerminal sm sf at compiledR
+    have direct : ExplicitReturn body := by
+      repeat' apply ExplicitReturn.bind
+      exact ExplicitReturn.ret
+    rw [FirBlueprint.Targets.functionTerminalOfFinalReturn sm sf
+          (direct.last (d := receiver) (name := `apply) unique rfl rfl l
+          memR sameR),
+      List.append_nil] at compiledR
+    have contextR : loweredContext program (filterFor early) sf = receiverCtx early := by
+      unfold loweredContext
+      rw [layoutR, cache]
+      rfl
+    change CodeAdapted (loweredContext program (filterFor early) sf) sm sf [] body rawR at bodyR
+    rw [contextR] at bodyR
+    have scalar : findFVar? (functionBindings sf) x = some 0 := by rw [layoutR]; rfl
+    have boxedDst : findFVar? (functionBindings sf) z = some 2 := by rw [layoutR]; rfl
+    have reads : readsBoxInputs [(z,.object)] sf 2 #[.fvar z] = true := by
+      simp [readsBoxInputs, boxedDst, findLocalKind?]
+    have fresh : compileLetValue (receiverCtx early) freshBox =
+        .ok [.localGet x, .call (.runtime (.box .uint64 .tobject))] := rfl
+    obtain ⟨call, adaptedCall, prefixEq⟩ := boxCode (k := applyCode)
+      fresh scalar boxIndex boxedDst bodyR
+    have foundCall : ∃ code i, FirTalos.instructions sm sf [] (dispatch early) = .ok code ∧
+        findFVar? (functionBindings sf) r = some i ∧
+        call = code ++ [.localSet i, .localGet i, .ret] := by
+      cases early
+      · exact dispatchReturning (site n) adaptedCall
+      · exact dispatchReturning (selectSite (targets (ctx n).program) (site n)) adaptedCall
+    obtain ⟨code, i, numeric, ri, sameCall⟩ := foundCall
+    have actual : i = 3 := by rw [layoutR] at ri; exact Option.some.inj ri.symm
+    subst i
+    have receiverBody : recv.body = receiverPrefix ++ (code ++ tailCode) := by
+      rw [compiledR, prefixEq, sameCall]
+      rfl
     cases early
     case' false =>
       have reached := NumericHop.Dispatch.project (ordinary v) rfl unique source
@@ -1092,5 +1130,50 @@ run_cmd do
           for (address, expected) in [(ptr, b), (arg, a)] do
             let .ok (.uint64 n) := readBoxedScalar heap .uint64 address | throwError "missing box"
             unless n == expected do throwError "wrong payload"
+
+-- Both boxes hold 19. Check the pointer as well as the payload. The
+-- supported program returns either the callback result or the box that
+-- survived in the receiver. Rebinding z overwrites the latter. Rebinding
+-- j instead collides with a formal and the adapter rejects the module.
+open Fir.Wasm.Concrete in
+run_cmd do
+  for (dst, result) in [(r,r), (r,z), (z,z), (j,j)] do
+    let b := letDecl dst objType (.fvar j #[.fvar z])
+    let recv := { receiver with value := .code (.let freshBox (.let b (.return result))) }
+    let prog : Fir.LeanIR.ImpureProgram := ⟨#[target, recv, owner]⟩
+    let fresh := dst == r && result == z
+    let .done obs := runProgram 32 rejectExternals prog `main #[.scalar (.uint64 19)]
+      | throwError "receiver source exhausted"
+    unless obs.outcome == .returned (.object (.heap (if fresh then 2 else 0))) do
+      throwError "wrong source receiver local"
+    if dst == r then
+      unless (validateSupported prog).isOk do throwError "rejected distinct binder"
+    else
+      let .error (.unsupportedCode `apply) := validateSupported prog
+        | throwError "expected source binder rejection"
+    for filter in [none, some (targets prog)] do
+      let .ok sm := lowerWithClosureTargetFilter prog filter | throwError "raw lowering"
+      if dst == j then
+        let .error (.invalidModule (.duplicateLocal `apply id)) := FirTalos.adapt sm
+          | throwError "expected parameter collision"
+        unless id == j do throwError "wrong duplicate local"
+        continue
+      let .ok adapted := FirTalos.adapt sm | throwError "receiver adapter"
+      let .ok hosts := resolveHosts sm | throwError "receiver hosts"
+      let m := adapted.wasmModule
+      let some idx := m.findExport "main" | throwError "receiver export"
+      let init := initialStore sm m
+      let .Success [.i32 bits, .i64 99] st :=
+          Wasm.run 192 m idx init [.i64 19, .i64 99] hosts.env
+        | throwError "receiver did not return"
+      let some snap := st.host.closureApplication? | throwError "missing receiver dispatch"
+      let #[.word32 _, .word32 captured] := snap.captures | throwError "capture row"
+      let addr := Word32.ofUInt32 bits
+      let supplied := snap.object.value + (ClosureLayout.ofCaptures snap.captureKinds).allocationBytes
+      let .ok (.uint64 n) := readBoxedScalar st.host.runtime.heap .uint64 addr
+        | throwError "missing receiver box"
+      unless n == 19 && st.host.failure?.isNone && captured.value != supplied &&
+          addr.value == (if fresh then supplied else captured.value) do
+        throwError "wrong receiver address or payload"
 
 end PapSourceTest

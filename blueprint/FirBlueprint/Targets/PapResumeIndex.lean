@@ -19,6 +19,21 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
+/-- Locate the symbolic function selected by the adapter, before
+mapping the internal functions or subtracting the host import count. -/
+theorem symbolicIndex {sm : Fir.Wasm.Module} {name : Name} {ix : Nat}
+    (target : FirTalos.findFunctionTarget? sm name = some ix) :
+    sm.imports.size ≤ ix ∧
+      ∃ sf, sm.functions[ix - sm.imports.size]? = some sf ∧ sf.name = name := by
+  unfold FirTalos.findFunctionTarget? at target
+  cases idxEq : sm.functions.findIdx? (·.name == name) with
+  | none => simp [idxEq] at target
+  | some idx =>
+    simp only [idxEq, Option.map_some, Option.some.injEq] at target
+    obtain ⟨bound, same, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp idxEq
+    rw [← target]
+    exact ⟨by omega, sm.functions[idx], by simp, beq_iff_eq.mp same⟩
+
 /-- A successful function lookup identifies an actual adapted definition,
 with its exact symbolic origin and numeric index, independently of imports
 of the same name. -/
@@ -30,28 +45,12 @@ theorem adapted_internal_function
       ∃ sf ∈ sm.functions, sf.name = name ∧
         ∃ fn, FirTalos.function sm sf = .ok fn ∧
           target.wasmModule.funcs[ix - target.wasmModule.imports.length]? = some fn := by
-  unfold FirTalos.findFunctionTarget? at functionTarget
-  cases idxEq : sm.functions.findIdx? (·.name == name) with
-  | none =>
-      simp [idxEq] at functionTarget
-  | some idx =>
-      simp only [idxEq, Option.map_some, Option.some.injEq] at functionTarget
-      obtain ⟨inBounds, matchesName, _⟩ :=
-        Array.findIdx?_eq_some_iff_getElem.mp idxEq
-      let sf := sm.functions[idx]
-      have sfMem : sf ∈ sm.functions := Array.getElem_mem inBounds
-      have sfName : sf.name = name := beq_iff_eq.mp matchesName
-      have sfFoundList : sm.functions.toList[idx]? = some sf := by
-        simp [sf]
-      obtain ⟨functions, functionsAdapted, targetLayout⟩ :=
-        FirTalos.Correctness.adapt_preserves_module_layout adapted
-      have importCount : target.wasmModule.imports.length = sm.imports.size :=
-        FirTalos.Correctness.adapt_preserves_import_count adapted
-      obtain ⟨fn, fnAdapted, fnFoundList⟩ :=
-        exceptListMapM_getElem?_eq_some functionsAdapted sfFoundList
-      refine ⟨by rw [importCount, ← functionTarget]; omega, sf, sfMem, sfName, fn, fnAdapted, ?_⟩
-      rw [importCount, ← functionTarget, targetLayout]
-      simpa using fnFoundList
+  obtain ⟨bound, sf, hit, same⟩ := symbolicIndex functionTarget
+  have pick : sm.functions.toList[ix - sm.imports.size]? = some sf := by simpa using hit
+  obtain ⟨_, functions, layout⟩ := FirTalos.Correctness.adapt_preserves_module_layout adapted
+  obtain ⟨fn, row, found⟩ := exceptListMapM_getElem?_eq_some functions pick
+  rw [FirTalos.Correctness.adapt_preserves_import_count adapted, layout]
+  exact ⟨bound, sf, Array.mem_of_getElem? hit, same, fn, row, found⟩
 
 /--
 Recover the concrete Wasm non-import bound, target function row, parameter
@@ -252,7 +251,9 @@ private theorem lowerDecl_origin
       (∀ body, declaration.value = .code body →
         compileCode { program, cachedDeclarations, closureCandidates?, localKinds :=
           functionBindings sf } body = .ok sf.body ∧
-        ∀ id, body = .return id → sf.locals = #[]) ∧
+        ∃ raw locals, collectLocals [] body = .ok raw ∧
+          refineNamedCallLocalKinds program raw body = .ok locals ∧
+          sf.locals.toList = locals.reverse) ∧
       (∀ k, effectiveDeclarationResultKind? declaration = some k → sf.results = #[k]) := by
   unfold Fir.Wasm.lowerDeclWithClosureCandidates at lowered
   cases valueEq : declaration.value with
@@ -281,8 +282,7 @@ private theorem lowerDecl_origin
       cases eq
       refine ⟨?_, ?_⟩
       · simpa only [functionBindings, List.toList_toArray] using bodyEq
-      rintro id rfl
-      simp [projection_locals localsEq refinedEq]
+      exact ⟨_, _, localsEq, refinedEq, by simp⟩
 
 /-- Reconstruct the canonical context from the lowering inputs and
 the parameter and local rows of the symbolic function. -/
@@ -295,7 +295,7 @@ def loweredContext (program : Fir.LeanIR.ImpureProgram) (filter : Option (Array 
 
 /-- Recover the compilation of a member by its source name, including
 the body. No assumption on selection of the closure target is needed. -/
-theorem lowered_member
+private theorem lowered_rows
     {program : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
     {filter : Option (Array Name)} {sm : Fir.Wasm.Module} {name : Name}
     {sf : Fir.Wasm.Function}
@@ -306,7 +306,9 @@ theorem lowered_member
     (∃ ps, addDeclarationParams program d = .ok ps ∧ sf.params.toList = ps.reverse) ∧
     (∀ body, d.value = .code body →
       compileCode (loweredContext program filter sf) body = .ok sf.body ∧
-        ∀ id, body = .return id → sf.locals = #[]) ∧
+        ∃ raw locals, collectLocals [] body = .ok raw ∧
+          refineNamedCallLocalKinds program raw body = .ok locals ∧
+          sf.locals.toList = locals.reverse) ∧
     (∀ k, effectiveDeclarationResultKind? d = some k → sf.results = #[k]) := by
   obtain ⟨functionsEq, _⟩ := lowerWithClosureTargetFilter_parts lowered
   have functionsList :
@@ -331,6 +333,52 @@ theorem lowered_member
   have eq := declaration_eq_of_namesUnique unique member targetMember (declName.symm.trans same)
   subst decl
   exact ⟨⟨ps, add, bindings⟩, body, out⟩
+
+/-- The compiled body, parameter row and result type belong to the source
+declaration. For a direct return there are no local slots. -/
+theorem lowered_member
+    {program : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
+    {filter : Option (Array Name)} {sm : Fir.Wasm.Module} {name : Name}
+    {sf : Fir.Wasm.Function}
+    (unique : program.NamesUnique)
+    (source : program.findDecl? name = some d)
+    (lowered : lowerWithClosureTargetFilter program filter = .ok sm)
+    (mem : sf ∈ sm.functions) (same : sf.name = d.name) :
+    (∃ ps, addDeclarationParams program d = .ok ps ∧ sf.params.toList = ps.reverse) ∧
+    (∀ body, d.value = .code body →
+      compileCode (loweredContext program filter sf) body = .ok sf.body ∧
+        ∀ id, body = .return id → sf.locals = #[]) ∧
+    (∀ k, effectiveDeclarationResultKind? d = some k → sf.results = #[k]) := by
+  obtain ⟨params, code, out⟩ := lowered_rows unique source lowered mem same
+  refine ⟨params, fun k body => ?_, out⟩
+  obtain ⟨compiled, raw, locals, get, update, eq⟩ := code k body
+  refine ⟨compiled, ?_⟩
+  rintro id rfl
+  simpa [projection_locals get update] using eq
+
+/-- Recover both halves of the adapter's local layout from the source declaration,
+including refinements made for internal named calls. -/
+theorem lowered_layout
+    {program : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
+    {filter : Option (Array Name)} {sm : Fir.Wasm.Module} {name : Name}
+    {sf : Fir.Wasm.Function}
+    (unique : program.NamesUnique)
+    (source : program.findDecl? name = some d)
+    (lowered : lowerWithClosureTargetFilter program filter = .ok sm)
+    (mem : sf ∈ sm.functions) (same : sf.name = d.name)
+    {code : LCNF.Code .impure} (body : d.value = .code code)
+    (param : LocalKinds) (localRow : LocalKinds)
+    (params : addDeclarationParams program d = .ok param.reverse)
+    (collect : (do
+        let raw ← collectLocals [] code
+        refineNamedCallLocalKinds program raw code) = .ok localRow.reverse) :
+    sf.params.toList = param ∧ sf.locals.toList = localRow := by
+  obtain ⟨⟨_, add, names⟩, origin, _⟩ := lowered_rows unique source lowered mem same
+  obtain ⟨_, _, _, get, update, row⟩ := origin _ body
+  rw [get] at collect
+  rw [← Except.ok.inj (params.symm.trans add)] at names
+  rw [← Except.ok.inj (collect.symm.trans update)] at row
+  simpa using And.intro names row
 
 /-- The function at the same index in the two modules adapts the actual
 compiled body. Keep the terminal suffix the adapter chose. -/

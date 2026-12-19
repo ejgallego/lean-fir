@@ -36,6 +36,15 @@ theorem parameterIndex {i : Nat}
   obtain ⟨v, hit, eq⟩ := Option.map_eq_some_iff.mp indexed
   exact findFVar?_append_eq_some_of_getElem? ids hit (congrArg FVarId.name eq)
 
+/-- Zipping the compiler's parameter kinds preserves the source names in order. -/
+theorem parameterNames
+    (bindings : sf.params.toList = (ps.toList.zip ks.toList).map fun p => (p.1.fvarId, p.2))
+    (size : ps.toList.length = ks.toList.length) :
+    sf.params.toList.map Prod.fst = ps.toList.map (·.fvarId) := by
+  rw [bindings, List.map_map]
+  simpa only [List.map_map, Function.comp_def] using
+    congrArg (List.map fun p : LCNF.Param .impure => p.fvarId) (List.map_fst_zip size.le)
+
 /-- The same row initializes the source environment and the adapted
 function's locals. This relates every lookup, including erased parameters. -/
 theorem envOfParams
@@ -46,10 +55,7 @@ theorem envOfParams
     FirTalos.Concrete.EnvLocalsRelated w (functionBindings sf) callee (fn.toLocals physical) := by
   have size : ps.toList.length = ks.toList.length := by
     simpa [NamedEntry.bindParams_size_eq bound] using row.semanticLength
-  have names : sf.params.toList.map Prod.fst = ps.toList.map (·.fvarId) := by
-    rw [bindings, List.map_map]
-    simpa only [List.map_map, Function.comp_def] using
-      congrArg (List.map fun p : LCNF.Param .impure => p.fvarId) (List.map_fst_zip size.le)
+  have names := parameterNames bindings size
   intro x value hit
   obtain ⟨p, mem, same⟩ := (lookup_bindParams_iff bound).mp ⟨value, hit⟩
   have eq : p.fvarId = x := congrArg FVarId.mk same
