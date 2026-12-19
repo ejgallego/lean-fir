@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.AdapterReturn
 import FirBlueprint.Targets.PapPhysicalAdapt
 
 /-! Function-list adaptation and global-declaration emptiness for padded
@@ -17,12 +18,7 @@ private theorem renamed_projectRow_functionTerminal_nil
     FirTalos.functionTerminal sym0 { projectRow choice with name := name } = [] := by
   have hLast : ({ projectRow choice with name := name } : Fir.Wasm.Function).body.getLast? =
       some .ret := rfl
-  unfold FirTalos.functionTerminal
-  dsimp only
-  rw [hLast]
-  split
-  · split <;> rfl
-  · rfl
+  exact functionTerminalOfFinalReturn _ _ hLast
 
 private theorem renamed_projectRow_instructions
     (sym0 : Fir.Wasm.Module) (name : Name) (choice : Bool) :

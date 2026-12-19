@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.NatAddPreservation
+import FirBlueprint.Targets.NatAdd
 
 /-! Exact address-space cost of the allocator used by the Nat.add provider. -/
 

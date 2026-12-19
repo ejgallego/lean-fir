@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.AdapterReturn
 import FirBlueprint.Targets.NameSpelling
 import FirBlueprint.Targets.ResidentLinkFacts
 import FirBlueprint.Targets.NatAddResidentLinked
@@ -1231,11 +1232,6 @@ private def observedWasm : Wasm.Module := by
     Term.synthesizeSyntheticMVarsNoPostponing
     (← getMainGoal).assign (← instantiateMVars witness)
 
-private theorem terminal_ret (m : Fir.Wasm.Module) (f : Function)
-    (last : f.body.getLast? = some .ret) : FirTalos.functionTerminal m f = [] := by
-  simp only [FirTalos.functionTerminal, last, ite_self]
-  split <;> rfl
-
 set_option maxHeartbeats 150000 in
 set_option maxRecDepth 8192 in
 private theorem entryInstructions (kind : AbiKind) :
@@ -1253,7 +1249,7 @@ private theorem entryEquation (kind : AbiKind) (h : AbiKind.tobject.leanCompatib
     FirTalos.function (linkedCandidate kind) (linkedEntry kind) =
       .ok (natAddResidentEntry cold cold) := by
   dsimp only
-  rw [FirTalos.function, entryInstructions kind, terminal_ret _ _ (by rfl)]
+  rw [FirTalos.function, entryInstructions kind, functionTerminalOfFinalReturn _ _ (by rfl)]
   simp only [Bind.bind, Except.bind, List.append_nil, pure, Except.pure]
   congr 2
   change [FirTalos.abiKind kind] = [.i32]

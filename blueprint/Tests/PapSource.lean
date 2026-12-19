@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.NatAddAdapted
+import FirBlueprint.Targets.AdapterReturn
 import Fir.Wasm.Emit.ClosureDispatch
 import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.CallRefinement

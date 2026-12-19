@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.AdapterReturn
 import FirBlueprint.Targets.PapPhysicalLayout
 import FirBlueprint.Targets.PairScheduleAdapter
 
@@ -25,12 +26,7 @@ theorem pairRow_functionTerminal_nil (sym : Fir.Wasm.Module) (steps : List (Bool
     dsimp only
     rw [List.getLast?_append_of_ne_nil _ (by simp)]
     rfl
-  unfold FirTalos.functionTerminal
-  dsimp only
-  rw [hLast]
-  split
-  · split <;> rfl
-  · rfl
+  exact functionTerminalOfFinalReturn _ _ hLast
 
 /-- Adapting `pairRow steps` in any symbolic module from an adapted body
 `body` yields the exact physical caller function with no terminal suffix. -/

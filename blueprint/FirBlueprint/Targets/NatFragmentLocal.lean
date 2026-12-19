@@ -1,6 +1,6 @@
 import FirBlueprint.Targets.AddressSpaceLocal
 import FirBlueprint.Targets.NatFragmentProviderEntry
-import FirBlueprint.Targets.NatAddAdapted
+import FirBlueprint.Targets.AdapterReturn
 
 /-! Any fragment row can locally adapt one addition of the two
 parameters into an existing fresh local. The actual body need

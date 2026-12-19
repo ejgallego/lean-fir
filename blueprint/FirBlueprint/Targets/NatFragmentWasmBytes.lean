@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.AdapterReturn
 import FirBlueprint.Targets.ClosedBinary
 import FirBlueprint.Targets.ResidentLinkerRefinement
 
@@ -216,12 +217,6 @@ private theorem sectionSizes (p : EntryProfile program entryName) (k : AbiKind)
     simpa [small, functionRows] using code
   · change 5 < 2 ^ 32; decide
 
-private theorem terminalOfRet {f : Fir.Wasm.Function} (m : Fir.Wasm.Module)
-    (last : f.body.getLast? = some .ret) : FirTalos.functionTerminal m f = [] := by
-  unfold FirTalos.functionTerminal
-  simp only [last, ite_self]
-  split <;> rfl
-
 private theorem entryLast {borrowed produced code} (h : SourceCode borrowed produced code) :
     ((symbolicBody code).map replaceLiteral).getLast? = some .ret := by
   induction h with
@@ -258,7 +253,7 @@ private theorem decodedTransport (p : EntryProfile program entryName) (k : AbiKi
       ∃ g, decoded.funcs[i]? = some g ∧ RowTransport f g := by
     obtain ⟨fn', prog, flow, hf', _, _, hbody, hg⟩ := row i f hf
     obtain rfl := Option.some.inj (hf'.symm.trans hfn)
-    rw [terminalOfRet _ last, List.append_nil] at hbody
+    rw [functionTerminalOfFinalReturn _ _ last, List.append_nil] at hbody
     obtain ⟨pre, fin⟩ := ends
     exact ⟨_, hg, portable, pre, _, _, fin, by rw [← hbody, fin, List.append_assoc]; rfl⟩
   obtain ⟨hport, hpre⟩ := entryTape layout

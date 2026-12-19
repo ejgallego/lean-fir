@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.BinaryNaturalRequest
 import FirBlueprint.Contracts.BinaryImportReturn
 import FirBlueprint.Targets.NatAddAdapted
 import FirTalos.ConcreteResolver
@@ -15,15 +16,6 @@ open FirTalos.Concrete
 open private resolveImports from FirTalos.ConcreteResolver
 
 namespace FirBlueprint.Targets
-
-/-- The source types and semantic signature selected by the actual retained
-Nat-add external. This is metadata for the production resolver, independent
-of any implementation of the external operation. -/
-def natAddExternalOperation : FirTalos.ExternalOperation := {
-  name := ``Nat.add
-  paramTypes := #[LCNF.ImpureType.tobject, LCNF.ImpureType.tobject]
-  resultType := LCNF.ImpureType.tobject
-  signature := { params := #[.tobject, .tobject], results := #[.tobject] } }
 
 /-- Every successful production resolution of this capture installs exactly
 the concrete external host selected by its retained source metadata at slot

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.BinaryNaturalRequest
 import FirBlueprint.Targets.ArrayFragmentPreservation
 import FirBlueprint.Targets.UnifiedFragmentShowcaseAcceptance
 import FirBlueprint.Targets.NatAddProvider
@@ -156,7 +157,6 @@ theorem natProviderRefines
       exact FirTalos.Concrete.ConcreteRuntimeRel.scalarExternalResponse related sourceRequest (.uint8 b)
     · simpa [evaluated, naturalBytes, concreteScalarExternalResponse] using budget
 
-open private binaryNaturalRequestRelated from FirBlueprint.Targets.NatAddPreservation
 open private FirBlueprint.Targets.CoreFragment.AllObjectFields.literal from FirBlueprint.Targets.CoreFragmentUniversal
 
 /-- Execute the resolved binary host, including physical decoding, trace

@@ -1,5 +1,7 @@
 import FirBlueprint.Targets.NatFragmentLowering
-import FirBlueprint.Targets.NatAddTargetCall
+import FirBlueprint.Targets.NatAddValidationStack
+import FirTalos.ConcreteResolver
+import FirTalos.Adapter
 import FirBlueprint.Targets.SymbolicValidatorEquations
 import FirTalos.Correctness.Locals
 import Std.Data.String.ToNat

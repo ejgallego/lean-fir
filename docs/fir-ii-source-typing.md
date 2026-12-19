@@ -430,6 +430,14 @@ in a return also account for the absence of an extra terminal marker.
 The export check still computes parameter and local kinds, operand
 rows, import indices and table entries for this program.
 
+The [return rule](../blueprint/FirBlueprint/Targets/AdapterReturn.lean)
+uses the symbolic body and the resolved indices. It applies to the receiver,
+the pair and object programs, and the captured addition example. The
+[binary request proof](../blueprint/FirBlueprint/Targets/BinaryNaturalRequest.lean)
+uses operation metadata and the two represented arguments. Neither step
+needs preservation of a particular compiled addition. This lets the PAP
+proofs import the rules independently of that example.
+
 A callback's formal parameters may be less precise than the values
 used to call it. [The operand proof](../blueprint/FirBlueprint/Targets/PapNamedTransfer.lean)
 types the bound environment using the captured and supplied operands

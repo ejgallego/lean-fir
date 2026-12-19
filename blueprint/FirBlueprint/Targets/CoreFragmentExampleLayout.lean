@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.BinaryNaturalRequest
 import FirBlueprint.Targets.CoreFragmentAcceptance
 
 open Lean Lean.Compiler Fir.Wasm FirTalos.Concrete

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.BinaryNaturalRequest
 import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.NatAddProvider
 import FirBlueprint.Targets.NatAddTargetCall
@@ -18,39 +19,6 @@ namespace FirBlueprint.Targets
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure FirTalos
 open FirTalos.Concrete FirTalos.Correctness
-
-private theorem binaryNaturalRequestRelated
-    (operation : ExternalOperation) (witness : RefinementWitness)
-    (leftWord rightWord : Word32) (leftValue rightValue : Value)
-    (parameterCount : operation.paramTypes.size = 2)
-    (parameterKinds : operation.signature.params = #[.tobject, .tobject])
-    (leftRelated : ValueRel witness .tobject (.word32 leftWord) leftValue)
-    (rightRelated : ValueRel witness .tobject (.word32 rightWord) rightValue) :
-    ConcreteExternalRequestRel witness
-      (concreteExternalRequest operation .tobject #[.word32 leftWord, .word32 rightWord])
-      (operation.request #[leftValue, rightValue]) := by
-  refine {
-    name := rfl
-    paramTypes := rfl
-    resultType := rfl
-    paramTypesSize := by simpa [concreteExternalRequest, parameterKinds] using parameterCount
-    paramKindsSize := by simp [concreteExternalRequest, parameterKinds, ExternalOperation.request]
-    argsSize := rfl
-    arguments := ?_ }
-  intro index kind lane value kindFound laneFound valueFound
-  cases index with
-  | zero =>
-      simp [concreteExternalRequest, parameterKinds, ExternalOperation.request] at kindFound laneFound valueFound
-      subst kind lane value
-      exact leftRelated
-  | succ index =>
-      cases index with
-      | zero =>
-          simp [concreteExternalRequest, parameterKinds, ExternalOperation.request] at kindFound laneFound valueFound
-          subst kind lane value
-          exact rightRelated
-      | succ index =>
-          simp [concreteExternalRequest, parameterKinds] at kindFound
 
 private theorem natAddNamedObservation
     (runtime : RuntimeState) (leftValue rightValue : Value) (left right : Nat)

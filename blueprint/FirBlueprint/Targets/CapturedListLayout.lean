@@ -1,6 +1,6 @@
 import FirBlueprint.Targets.UnifiedArrayExtension
 import FirBlueprint.Targets.NumericBodyDepth
-import FirBlueprint.Targets.NatAddTargetCall
+import FirBlueprint.Targets.BinaryNaturalRequest
 
 /-! The two captured list functions share the same two tag tests and one
 recursive call. The length function projects only the tail, while sum

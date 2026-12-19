@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.BinaryNaturalRequest
 import FirBlueprint.Targets.CapturedListReads
 import FirBlueprint.Targets.NatAddSpace
 import FirBlueprint.Targets.NatFragmentExecution
@@ -13,7 +14,6 @@ open FirBlueprint.Targets.CoreFragment
 open FirBlueprint.Targets.NatFragment
 open FirBlueprint.Targets.UnifiedFragment
 open FirBlueprint.Targets.CapturedRealAlgorithms
-open private binaryNaturalRequestRelated from FirBlueprint.Targets.NatAddPreservation
 
 namespace FirBlueprint.Targets.CapturedRealAlgorithms.ListEntry
 

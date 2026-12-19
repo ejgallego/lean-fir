@@ -1,5 +1,5 @@
 import FirBlueprint.Targets.UnifiedArrayExtension
-import FirBlueprint.Targets.NatAddTargetCall
+import FirBlueprint.Targets.BinaryNaturalRequest
 
 open Lean Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos.Concrete FirTalos.Correctness

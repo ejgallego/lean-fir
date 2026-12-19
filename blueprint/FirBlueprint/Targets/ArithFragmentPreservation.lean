@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.BinaryNaturalRequest
 import FirBlueprint.Targets.ArithFragmentAcceptance
 import FirBlueprint.Targets.FactorialArithmetic
 import FirBlueprint.Targets.CoreFragmentUniversal
@@ -1143,9 +1144,6 @@ private theorem arithCaseRun {program : Fir.LeanIR.ImpureProgram} {symbolic : Fi
         simp [ScalarValue.toUInt64, ScalarValue.rawBits] at eq
         apply wpScalarReturn loaded frame.empty (encoded.trans eq) fits
         simpa only [List.append_nil] using ran
-
-open private binaryNaturalRequestRelated
-  from FirBlueprint.Targets.NatAddPreservation
 
 private def arithOperation (op : NatOperation) : FirTalos.ExternalOperation :=
   { name := op.name

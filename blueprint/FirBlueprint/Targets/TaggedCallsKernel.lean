@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.BinaryNaturalRequest
 import FirBlueprint.Targets.TaggedCallsEntry
 import FirBlueprint.Targets.SignedExamples
 
@@ -12,8 +13,6 @@ namespace FirBlueprint.Targets.TaggedCalls
 variable {test : Test} {ctx : Fir.Wasm.Context} {sym : Fir.Wasm.Module}
   {target : FirTalos.AdaptedModule} {hosts : ResolvedHosts} {fn : Fir.Wasm.Function}
   {rt : RuntimeState} {env : Env} {impl : ExternalImpl} {a b : Nat}
-
-open private binaryNaturalRequestRelated from FirBlueprint.Targets.NatAddPreservation
 
 variable {w : RefinementWitness} {st : Wasm.Store Host} {l r : Word32}
 

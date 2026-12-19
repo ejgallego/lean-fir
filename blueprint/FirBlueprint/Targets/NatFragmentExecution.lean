@@ -1,5 +1,6 @@
+import FirBlueprint.Targets.BinaryNaturalRequest
 import FirBlueprint.Targets.NatFragmentLowering
-import FirBlueprint.Targets.NatAddPreservation
+import FirBlueprint.Targets.NatAddProvider
 
 /-! Source transitions and the concrete allocation budget for the Nat fragment. -/
 
@@ -7,7 +8,6 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
 open private validationExternals from Fir.Validation.LCNF
 open private naturalLiteral_domain from FirBlueprint.Targets.NatAdd
-open private binaryNaturalRequestRelated from FirBlueprint.Targets.NatAddPreservation
 
 namespace FirBlueprint.Targets.NatFragment
 

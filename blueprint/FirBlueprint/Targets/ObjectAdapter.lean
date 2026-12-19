@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.AdapterReturn
 import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.ObjectBoundaryReached
 
@@ -23,25 +24,13 @@ private theorem abiKind_tobject : FirTalos.abiKind .tobject = .i32 := rfl
 private theorem abiKind_kind (b : Bool) : FirTalos.abiKind (kind b) = .i32 := by
   cases b <;> rfl
 
-private theorem functionTerminal_eq_nil_of_getLast?_ret
-    (sym : Fir.Wasm.Module) (fn : Fir.Wasm.Function)
-    (hLast : fn.body.getLast? = some .ret) :
-    FirTalos.functionTerminal sym fn = [] := by
-  unfold FirTalos.functionTerminal
-  dsimp only
-  split
-  · split
-    · rw [hLast]
-    · rfl
-  · rfl
-
 private theorem targetRow_functionTerminal_nil (s : Shape) (sym : Fir.Wasm.Module) :
     FirTalos.functionTerminal sym s.targetRow = [] :=
-  functionTerminal_eq_nil_of_getLast?_ret sym s.targetRow rfl
+  functionTerminalOfFinalReturn sym s.targetRow rfl
 
 private theorem callerRow_functionTerminal_nil (s : Shape) (sym : Fir.Wasm.Module) :
     FirTalos.functionTerminal sym s.callerRow = [] := by
-  apply functionTerminal_eq_nil_of_getLast?_ret
+  apply functionTerminalOfFinalReturn
   have hBody :
       s.callerRow.body =
         ([.localGet u, .call (.runtime (partialOp `project)), .localSet c] ++ s.callCode) ++

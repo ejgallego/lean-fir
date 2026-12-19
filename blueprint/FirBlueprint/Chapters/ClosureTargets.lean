@@ -12,7 +12,7 @@ import FirBlueprint.Targets.PapRelocatedEntry
 import FirBlueprint.Targets.PapSourceDispatch
 import FirBlueprint.Targets.PapProjectionReturn
 import FirBlueprint.Targets.PapReceiverCode
-import FirBlueprint.Targets.NatAddAdapted
+import FirBlueprint.Targets.AdapterReturn
 import FirBlueprint.Targets.PapPathExcess
 import FirBlueprint.Targets.PapPathPost
 import FirBlueprint.Targets.PapPathGap

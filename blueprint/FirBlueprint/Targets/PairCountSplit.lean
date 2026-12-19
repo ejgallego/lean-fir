@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.AdapterReturn
 import FirBlueprint.Targets.PairCallIndex
 import FirBlueprint.Targets.PairInvariant
 import FirBlueprint.Targets.PairScheduleLowered
@@ -18,18 +19,6 @@ open Fir.LeanIR.Impure FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation
 
-private theorem functionTerminal_of_last_ret
-    (sym : Fir.Wasm.Module) (fn : Fir.Wasm.Function)
-    (hLast : fn.body.getLast? = some .ret) :
-    functionTerminal sym fn = [] := by
-  unfold functionTerminal
-  dsimp only
-  split
-  · split
-    · rw [hLast]
-    · rfl
-  · rfl
-
 private theorem countCode_append_eq (pre rest : List (Bool × Nat)) :
     countCode (pre ++ rest) = countCode pre ++ countCode rest := by
   simp only [countCode, List.flatMap_append]
@@ -40,7 +29,7 @@ variable (q : Invocation)
 validation terminal marker to its adapted body. -/
 theorem entryRow_functionTerminal_nil (sym : Fir.Wasm.Module) :
     functionTerminal sym (entryRow q.steps) = [] := by
-  apply functionTerminal_of_last_ret
+  apply functionTerminalOfFinalReturn
   unfold entryRow
   dsimp only
   rw [List.getLast?_append_of_ne_nil _ (by decide)]
