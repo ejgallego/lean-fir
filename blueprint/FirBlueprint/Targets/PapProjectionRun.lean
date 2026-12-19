@@ -23,6 +23,17 @@ private theorem execOne_zero_localGet
     Wasm.execOne 0 m st s (.localGet j) host = .OutOfFuel := by
   rw [Wasm.execOne.eq_def]
 
+/-- No local read can run at zero fuel, even with an incomplete stack. -/
+theorem run_localGet_zero {α : Type} {m : Wasm.Module} {fn : Wasm.Function}
+    {ix j : Nat} {rest : Wasm.Program}
+    (notImport : m.imports[ix]? = none)
+    (found : m.funcs[ix - m.imports.length]? = some fn)
+    (shape : fn.body = .localGet j :: rest)
+    (stack : List Wasm.Value) (st : Wasm.Store α) (host : Wasm.HostEnv α) :
+    Wasm.run 0 m ix st stack host = .OutOfFuel := by
+  rw [Wasm.run_eq notImport, found]
+  simp only [shape, Wasm.exec, execOne_zero_localGet]
+
 /-- An internal function that reads a local and returns it succeeds at
 every positive fuel. Code after the return cannot affect the outcome. -/
 theorem run_return_local {α : Type} {m : Wasm.Module} {fn : Wasm.Function}
@@ -35,10 +46,10 @@ theorem run_return_local {α : Type} {m : Wasm.Module} {fn : Wasm.Function}
     (fuel : Nat) (st : Wasm.Store α) (tail : List Wasm.Value) (host : Wasm.HostEnv α) :
     Wasm.run fuel m ix st (args.reverse ++ tail) host =
       if fuel = 0 then .OutOfFuel else .Success (v :: tail) st := by
-  rw [Wasm.run_eq notImport, found]
   cases fuel with
-  | zero => simp only [shape, Wasm.exec, execOne_zero_localGet, ↓reduceIte]
+  | zero => exact run_localGet_zero notImport found shape _ _ _
   | succ fuel =>
+    rw [Wasm.run_eq notImport, found]
     have count : args.reverse.length = fn.numParams := by rw [List.length_reverse, len]
     simp only [List.take_left' count, List.drop_left' count, List.reverse_reverse, shape,
       Wasm.exec, execOne_localGet_succ _ _ _ _ _ _ _ read, execOne_ret_succ, single,
