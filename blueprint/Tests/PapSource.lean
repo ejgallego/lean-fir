@@ -1,9 +1,10 @@
+import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.CallRefinement
 import FirBlueprint.Targets.PapCompiledPrefix
 import Fir.LeanIR.InterpreterExamples
 
-/-! Regression controls for the typed source route. No compiled behavior
-is assumed. The UInt64 box has a coarser compiler local than its use. -/
+/-! Regression controls for the typed source route and actual compiled
+prefix. The UInt64 box has a coarser compiler local than its use. -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.LeanIR.Impure Fir.LeanIR.InterpreterExamples
 open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
@@ -176,7 +177,7 @@ private def site (n : UInt64) :
   selectedTargetsFromProgram := fun h => h
 
 -- Parameter 1 is the closure. A second box in the receiver must preserve it.
-example (n : UInt64) :
+private theorem entryPaths (n : UInt64) :
     (∃ fuel, NamedEntry.CoreSteps fuel (start n) (advance (pending n))) ∧
     PrefixDispatch (hop n) n (site n) none
       (CallbackReady [(z, .object)] (site n).args (site n).semanticArgs .object
@@ -217,6 +218,232 @@ example (n : UInt64) :
     split_ifs at hit <;> cases hit <;> simp [caps, UInt32.size] <;> split <;> decide
   · intro count check k h
     cases h
+
+namespace Compiled
+
+open Fir.Wasm.Concrete
+private def program := (start 0).program
+
+private def filterFor (early : Bool) := if early then some (targets program) else none
+
+
+private def artifact (early : Bool) := do
+  let sm ← (lowerWithClosureTargetFilter program (filterFor early)).toOption
+  let m ← (FirTalos.adapt sm).toOption
+  let hosts ← (resolveHosts sm).toOption
+  pure (sm,m,hosts)
+
+open FirBlueprint.Targets.ClosureExportNames
+
+private theorem applyPrinted : (`apply : Name).toString = "apply" := by
+  apply namePrinted
+  intro escape
+  cases escape <;> cbv
+  simp only [sameBoolRec, ↓reduceIte]
+
+attribute [local cbv_eval] projectPrinted applyPrinted mainPrinted
+
+private def receiverCtx (early : Bool) :=
+  { ctx 0 with closureCandidates? := (filterFor early).map fun (ns : Array Name) =>
+      program.decls.filter fun d => ns.contains d.name }
+
+private def mainBindings : LocalKinds := [(u,.uint64), (p,.tobject), (c,.object), (r,.object)]
+
+private def ownerCtx (early : Bool) := { receiverCtx early with localKinds := mainBindings }
+
+private def fields : Array AbiKind := #[.erased, .tobject]
+private def papId (early : Bool) := if early then 5 else 7
+private def receiverId (early : Bool) := if early then 7 else 9
+private def receiverPrefix : Wasm.Program := [.localGet 0, .call 0, .localSet 2]
+private def tailCode : Wasm.Program := [.localSet 3, .localGet 3, .ret]
+private def dispatch (early : Bool) :=
+  compileClosureDispatch (receiverCtx early) r j .object [.localGet z] #[.tobject]
+
+-- Calculate all fixed indices, table lookups and instruction shapes once.
+-- The two modules differ in both their import and function indices.
+private def rows (early : Bool) : Prop :=
+  match artifact early with
+  | none => False
+  | some (sm,m,_) =>
+    match sm.functions[2]?, sm.functions[1]?, m.wasmModule.funcs[1]?, m.wasmModule.funcs[2]? with
+    | some caller, some sf, some recv, some entry =>
+      functionBindings caller = mainBindings ∧
+      sf.params.toList.map Prod.fst = [x,j] ∧
+      FirTalos.findFVar? (functionBindings sf) r = some 3 ∧
+      readsBoxInputs [(z,.object)] sf 2 #[.fvar z] = true ∧
+      compilePartialArguments (ownerCtx early) target inputs = .ok ([.i32Const .erased 0,.localGet p], fields) ∧
+      FirTalos.instructions sm caller [] [.i32Const .erased 0,.localGet p] = .ok [.const 0,.localGet 1] ∧
+      FirTalos.callIndex? sm (.runtime (.partialApply `project 3 2 fields .object)) = some (papId early) ∧
+      compileDeclarationArguments (ownerCtx early) receiver #[.fvar u,.fvar c] =
+        .ok ([.localGet u, .localGet c], #[.uint64, .object]) ∧
+      FirTalos.instructions sm caller [] [.localGet u, .localGet c] = .ok [.localGet 0,.localGet 2] ∧
+      FirTalos.callIndex? sm (.declaration `apply) = some (receiverId early) ∧
+      receiverId early - m.wasmModule.imports.length = 1 ∧
+      FirTalos.callIndex? sm (.runtime (.box .uint64 .tobject)) = some 0 ∧
+      recv.numParams = 2 ∧ recv.locals.length = 2 ∧
+      closureTargetId sm.closureDispatch `project = .ok 0 ∧
+      closureDescriptorId sm.closureDescriptors fields = .ok 1 ∧
+      entry.body = [.localGet 0,.call 0,.localSet 1,.const 0,.localGet 1,.call (papId early),
+        .localSet 2,.localGet 0,.localGet 2,.call (receiverId early)] ++ tailCode ∧
+      FirTalos.instructions sm sf [] (dispatch early) =
+        .ok ((recv.body.drop 3).dropLast.dropLast.dropLast) ∧
+      recv.body = receiverPrefix ++ ((recv.body.drop 3).dropLast.dropLast.dropLast ++ tailCode)
+    | _,_,_,_ => False
+
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 1000000 in
+private theorem builds (early : Bool) : rows early := by
+  cases early <;> cbv <;> exact ⟨rfl, rfl, rfl, trivial⟩
+open private findFVar?_kind_of_findLocalKind? from FirTalos.ConcreteReuseCapacityCacheCorrectness
+
+private theorem aligned {caller : Fir.Wasm.Function}
+    (early : Bool) (bindings : functionBindings caller = mainBindings) :
+    LocalLayoutAligned (ownerCtx early) caller := by
+  intro id k hit
+  unfold getLocal at hit
+  split at hit <;> rename_i result
+  · cases Except.ok.inj hit
+    rw [bindings]
+    exact findFVar?_kind_of_findLocalKind? result
+  · contradiction
+
+private def frame (n : UInt64) (word : Word32) (stack : List Wasm.Value) : Wasm.Locals :=
+  ⟨[.i64 n], [.i32 (UInt32.ofNat word.value), .i32 0, .i32 0], stack⟩
+
+private theorem firstBox (sm : Fir.Wasm.Module) (m : FirTalos.AdaptedModule)
+    {caller : Fir.Wasm.Function} (bindings : functionBindings caller = mainBindings)
+    (n : UInt64) (stack : List Wasm.Value) :
+    let init := initialStore sm m.wasmModule
+    ∃ heap word w,
+      boxScalar init.host.runtime.heap (.uint64 n) = .ok (heap, word) ∧
+      heap.AddressSpaceBudget ((ClosureLayout.ofCaptures fields).allocationBytes +
+        boxScalarAllocationBytes) ∧
+      w.closureDispatch = sm.closureDispatch ∧ w.closureDescriptors = sm.closureDescriptors ∧
+      FirTalos.Concrete.StateRelated caller (boxed n).runtime (boxed n).env
+        (replaceHeap init heap) (frame n word stack) w := by
+  intro init
+  have startRel : ConcreteRuntimeRel init.host.runtime
+      (initialWitness sm.closureDispatch sm.closureDescriptors) {} :=
+    ConcreteRuntimeRel.moduleInitial _ _ (cacheDeclarations sm)
+  have budget : init.host.runtime.heap.AddressSpaceBudget 128 := by
+    constructor
+    · change 0 < heapBase
+      decide +kernel
+    · change heapBase + 128 ≤ wordModulus
+      decide +kernel
+  obtain ⟨heap, word, step, reserve⟩ :=
+    startRel.heap.frontier.boxScalar_eq_ok_of_budget (.uint64 n) budget (by decide)
+  obtain ⟨rt, v, w, ext, _, related, physical, source⟩ :=
+    FirTalos.Concrete.ConcreteRuntimeRel.boxScalar startRel step
+  rw [semanticBox_heap_eq_of_tagged_disallowed _ _ rfl] at source
+  cases Except.ok.inj source
+  refine ⟨heap, word, w, step, reserve, ext.closureDispatch, ext.closureDescriptors, related, rfl, ?_⟩
+  intro id value hit
+  rw [bindings]
+  change lookup [(p, .object (.heap 0)), (u, .scalar (.uint64 n))] id = some value at hit
+  simp only [lookup, beq_iff_eq] at hit
+  split at hit
+  · rename_i same
+    have sameId : p = id := congrArg FVarId.mk same
+    subst id
+    cases hit
+    exact ⟨1, .tobject, _, rfl, rfl, rfl, .word32 physical⟩
+  · split at hit
+    · rename_i same
+      have sameId : u = id := congrArg FVarId.mk same
+      subst id
+      cases hit
+      exact ⟨0, .uint64, _, rfl, rfl, rfl, .word64 .uint64⟩
+    · contradiction
+
+-- Start just after the caller boxes its argument. Require the path to
+-- reach the actual callback body with the source state at the same point.
+private def prefixRun (n : UInt64) (early : Bool) (stack : List Wasm.Value)
+    (frames : List StructuredWasmFrame) : Prop :=
+  ∃ v : NumericHop (hop n) n,
+    lowerWithClosureTargetFilter program (filterFor early) = .ok v.sm ∧
+    (∃ entry, v.m.wasmModule.funcs[2]? = some entry ∧
+      entry.body = [.localGet 0,.call 0,.localSet 1] ++ v.code ++ tailCode) ∧
+    (∃ heap word,
+      let init := initialStore v.sm v.m.wasmModule
+      boxScalar init.host.runtime.heap (.uint64 n) = .ok (heap,word) ∧
+      v.initial = replaceHeap init heap ∧ v.ls = frame n word stack) ∧
+    ∃ cost sf fn st ls w saved,
+      sf ∈ v.sm.functions ∧ sf.name = `project ∧ FirTalos.function v.sm sf = .ok fn ∧
+      FirTalos.Concrete.StateRelated sf (advance (pending n)).runtime
+        (advance (pending n)).env st ls w ∧
+      FinitePath (StructuredWasmStep v.m.wasmModule v.hosts.env) cost
+        ⟨v.initial, .running v.ls (v.code ++ tailCode), frames⟩
+        ⟨st, .running ls fn.body, saved ++ frames⟩
+
+-- No module, site, allocation or local-read assumptions. Exercise both
+-- halves of entryPaths on an arbitrary UInt64 and preserved caller stack.
+example (early : Bool) (n : UInt64) (stack : List Wasm.Value)
+    (frames : List StructuredWasmFrame) : prefixRun n early stack frames := by
+  have built := builds early
+  unfold rows artifact at built
+  cases l : lowerWithClosureTargetFilter program (filterFor early) with
+  | error _ => simp [l, Except.toOption] at built
+  | ok sm =>
+  cases a : FirTalos.adapt sm with
+  | error _ => simp [l, a, Except.toOption] at built
+  | ok m =>
+  cases res : resolveHosts sm with
+  | error _ => simp [l, a, res, Except.toOption] at built
+  | ok hosts =>
+  simp only [l, a, res, Except.toOption, Bind.bind, Option.bind, Pure.pure] at built
+  split at built
+  · rename_i caller sf recv entry hCaller hSf hRecv hEntry
+    obtain ⟨bindings, params, ri, reads, partialRow, adapted, papIndex, compiled, named, namedIndex,
+      sub, boxIndex, len, loc, tid, did, mainBody, numeric, receiverBody⟩ := built
+    obtain ⟨heap, word, w, boxedStep, reserve, table, layouts, state⟩ :=
+      firstBox sm m bindings n stack
+    let v : NumericHop (hop n) n := {
+      sm, m, hosts, adapted := a, resolved := res, caller
+      ctx := ownerCtx early, program := rfl, aligned := aligned early bindings
+      labels := [], raw := [.i32Const .erased 0, .localGet p], fields
+      captures := [.const 0, .localGet 1], partialArgs := partialRow, operands := adapted
+      kind := .object, supported := .inl rfl, pap := papId early, papIndex
+      slot := 2, binder := by rw [bindings]; rfl
+      retain := [], retained := rfl, named := [.localGet 0, .localGet 2]
+      namedArgs := ⟨_, _, compiled, named⟩, call := receiverId early, namedIndex
+      receiver := recv, found := by rw [sub]; exact hRecv
+      input := 0, inputSlot := 0, scalar := rfl, separate := by decide
+      boxId := 0, boxKind := .tobject, boxIndex, dst := 2
+      valid := by rw [len, loc]; decide
+      localDst := len.le
+      initial := replaceHeap (initialStore sm m.wasmModule) heap
+      ls := frame n word stack, w, state, fits := by change 2 < 1 + 3; decide, read := rfl
+      dispatch := table, descriptors := layouts, installed := rfl, layouts := rfl
+      resources := ⟨by decide, ⟨_, _, tid, did⟩, reserve⟩ }
+    refine ⟨v, l, ⟨entry, hEntry, mainBody⟩, ⟨heap, word, boxedStep, rfl, rfl⟩, ?_⟩
+    have shape : v.receiverPrefix receiverPrefix := ⟨[], [], rfl, rfl, rfl⟩
+    obtain ⟨_, ordinary, filtered⟩ := entryPaths n
+    let code := (recv.body.drop 3).dropLast.dropLast.dropLast
+    cases early
+    case' false =>
+      have reached := ordinary v (sf := sf) (ri := 3) (code := code) l params numeric shape
+        receiverBody ri tailCode frames
+    case' true =>
+      have reached := filtered v (sf := sf) (ri := 3) (code := code) l params numeric shape
+        receiverBody ri tailCode frames
+    all_goals
+      obtain ⟨after,ls,saved,fi,_,misses,_,_,_,_,_,_,w',_,loads,supplied,vs,
+        _,_,_,_,_,_,_,_,_,_,finish⟩ := reached
+      obtain ⟨_,args,_,src,mem,same,_,_,fn,row,_,_,_,_,_,related,path⟩ := finish reads
+      let ret : StructuredWasmFrame := .call 1 ls.values
+        {ls with values := (vs ++ args).reverse ++ ls.values} [.localSet 3]
+      let pendingFrames := ret :: List.replicate misses (.label 0 ls.values []) ++
+        [.label 0 ls.values (.localGet 3 :: tailCode),
+         .call v.receiver.results.length v.ls.values saved tailCode]
+      let cost := v.code.length + receiverPrefix.length + 3 * (misses + 1) +
+        loads.length + supplied.length + 1
+      refine ⟨cost, src, fn, after, fn.toLocals (vs ++ args), w', pendingFrames,
+        mem, same, row, related, ?_⟩
+      simpa only [pendingFrames, ret, List.cons_append, List.append_assoc, List.nil_append] using path
+  · contradiction
+
+end Compiled
 
 -- The production criterion fails on this same entry for every n.
 -- This is independent of its restriction on the fixed capture descriptor.
