@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.DispatchCapacity
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
 import Fir.Wasm.Concrete.BoxingCorrectness
 import Fir.Wasm.Concrete.ClosureApplicationCorrectness
@@ -26,21 +27,13 @@ theorem take (v : UInt64) :
     ∀ rt, setCell (cells v 2 1) 1 (parent 1) = .ok rt →
       ClosureRetainCapacity rt [.object (.heap 0)] := by
   refine ⟨rfl, ?_⟩
-  intro rt eq
-  have same : cells v 1 1 = rt := Except.ok.inj
-    ((show setCell (cells v 2 1) 1 (parent 1) = .ok (cells v 1 1) from rfl).symm.trans eq)
-  subst rt
-  intro prior loc suffix before cell split fold found _
-  cases prior with
-  | cons => simp at split
-  | nil =>
-    simp only [List.nil_append, List.cons.injEq, Value.object.injEq, ObjectRef.heap.injEq] at split
-    rcases split with ⟨rfl, _⟩
-    have old : cells v 1 1 = before := Except.ok.inj fold
-    subst before
-    have child : cell = boxCell v 1 := Option.some.inj (found.symm.trans rfl)
-    rw [child]
-    exact (by decide : 1 + 1 < UInt32.size)
+  apply saturated_capture_capacity (rt := cells v 2 1) (loc := 1)
+    (parent := parent 2) (captures := #[.object (.heap 0)]) rfl
+  intro loc cell mem found _
+  simp at mem
+  subst loc
+  cases Option.some.inj found
+  exact (by decide : 1 + 1 < UInt32.size)
 
 private abbrev dispatch : ClosureDispatchTable := #[`project]
 private abbrev descriptors : ClosureDescriptorTable := #[#[.tobject]]

@@ -561,23 +561,34 @@ Use the live payload in the resolution to obtain a successful take.
 The exact effect preserves all four fields outside the heap.
 :::
 
-:::definition "closure-origin-room" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CaptureRoom") (autoDeps := false)
-For each live heap cell referenced by the captures, count all its
-occurrences. Add this multiplicity to the cell's reference count,
-allowing for the decrement if the cell is the parent itself. Require
-the sum to fit in 32 bits.
+:::definition "closure-origin-room" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retain-demand") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CaptureRoom") (autoDeps := false)
+Check the live cells referenced in the capture row. Account for the
+parent decrement before computing the available room. A repeated
+ordinary reference costs one increment per occurrence, while a repeated
+persistent reference needs one spare increment in total.
+:::
+
+:::theorem "closure-origin-uniform-room" (parent := "execution") (uses := "closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CaptureRoom.of_bound") (autoDeps := false)
+A bound on the count plus the full multiplicity for every live cell
+gives room for the captures.
+:::
+
+:::proof "closure-origin-uniform-room" (uses := "unified-reuse-closure-demand-bound")
+Restrict the bound to referenced cells. The parent decrement cannot
+increase a count and the full multiplicity covers either demand.
 :::
 
 :::theorem "closure-origin-capacity" (parent := "execution") (uses := "source-runtime-model, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_capture_capacity") (autoDeps := false)
-Suppose the live closure has {bpref "closure-origin-room"}[room for
-its captures]. After decrementing the parent, each retain in the
-matcher has room for its increment.
+Given the parent lookup and {bpref "closure-origin-room"}[room for
+its captures], updating the parent to its decremented count establishes
+the matcher's prefix condition. The implication does not require a live
+parent. Taking the closure itself still does.
 :::
 
 :::proof "closure-origin-capacity" (uses := "unified-reuse-closure-retention-counts")
-A lookup at the parent finds the decremented count. Any other
-lookup is unchanged. Apply the multiplicity bound to the intermediate
-heap. Only references in the capture row can cause increments.
+After the update the parent keeps its liveness and persistence flags.
+Other addresses keep their original lookups. Apply the initial count
+criterion to the updated heap.
 :::
 
 :::theorem "closure-origin-address" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_address") (autoDeps := false)
@@ -687,7 +698,7 @@ descriptors agree, the take succeeds, the capture counts fit and the
 callee premise holds. The callee postcondition holds for the call result.
 :::
 
-:::proof "closure-origin-dispatcher" (uses := "closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-origin-first, closure-origin-consumed, closure-origin-bindings, closure-origin-write, closure-origin-resume, closure-origin-instructions, closure-origin-room")
+:::proof "closure-origin-dispatcher" (uses := "closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-origin-first, closure-origin-consumed, closure-origin-bindings, closure-origin-write, closure-origin-resume, closure-origin-instructions, closure-origin-uniform-room")
 Recover the executable cases and select the first hit. Assemble
 the captures and supplied values in the resulting store. Invoke the
 callee with that store, then use its exact source result and the caller's
@@ -1625,7 +1636,7 @@ Site provenance gives the first condition and the forced target gives the second
 Every saturated resolution on the live singleton heap can take the closure and retain its capture within the header bound. This gives finite runtime safety for a let on that heap.
 :::
 
-:::proof "closure-origin-retention" (uses := "closure-origin-capacity")
+:::proof "closure-origin-retention" (uses := "closure-origin-capacity, closure-origin-uniform-room")
 The sole possible capture is immediate. Its multiplicity at each heap location is zero. Use the bound on the final count and the retain-capacity lemma after decrementing the owner.
 :::
 
@@ -1635,7 +1646,7 @@ one captures a boxed unsigned 64-bit value at location zero. We track
 the two reference counts separately.
 :::
 
-:::theorem "shared-box-apply" (parent := "execution") (uses := "shared-box-cells, concrete-heap-relation") (lean := "FirBlueprint.Targets.SharedBox.take, FirBlueprint.Targets.SharedBox.applyShared") (autoDeps := false)
+:::theorem "shared-box-apply" (parent := "execution") (uses := "shared-box-cells, concrete-heap-relation") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.SharedBox.take, FirBlueprint.Targets.SharedBox.applyShared") (autoDeps := false)
 For any payload, allocate the box and closure from the empty heap and
 give the closure a second owner. Taking the closure for application
 reduces its count from two to one and raises the box count from one
@@ -1643,10 +1654,10 @@ to two. The concrete application carries the related capture and the
 take leaves the heap cursor unchanged.
 :::
 
-:::proof "shared-box-apply" (uses := "unified-reuse-closure-allocation-budget")
-Reserve space for both allocations, then extend the heap witness at
-each allocation. After sharing the parent, the only retain visits the
-box once. Its new count fits the header, so the take refinement applies.
+:::proof "shared-box-apply" (uses := "unified-reuse-closure-allocation-budget, closure-origin-capacity")
+Reserve the two allocations and extend the witness at each step.
+The capture row contains exactly one reference to the box. Apply the
+general bound after the parent decrement, then refine the shared take.
 This covers the ownership transfer up to dispatch.
 :::
 

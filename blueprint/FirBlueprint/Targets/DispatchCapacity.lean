@@ -5,14 +5,13 @@ open Fir.LeanIR.Impure
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
 /-- The concrete retention check visits heap references in the capture
-row. Count repeats. If the parent occurs in the row, its decrement has
+row. Repeats accumulate only on ordinary cells. The parent decrement has
 already happened by the time the first retain runs. -/
 def CaptureRoom (rt : RuntimeState) (loc : Location) (captures : Array Value) : Prop :=
   ∀ l cell, Value.object (.heap l) ∈ captures.toList →
     findCell? rt.heap l = some cell → cell.live = true →
     (if l = loc then cell.rc - 1 else cell.rc) +
-      captures.toList.countP (fun v => match v with | .object (.heap x) => x == l | _ => false) <
-        UInt32.size
+      retainDemand captures.toList l cell.persistent < UInt32.size
 
 /-- Clients with a uniform bound on the live heap can discard the
 membership test and the credit for the parent. -/
@@ -21,15 +20,15 @@ theorem CaptureRoom.of_bound {rt : RuntimeState} {loc : Location} {captures : Ar
       cell.rc + captures.toList.countP (fun v => match v with
         | .object (.heap x) => x == l | _ => false) < UInt32.size) :
     CaptureRoom rt loc captures := by
-  intro l cell _ found live
-  exact Nat.lt_of_le_of_lt (Nat.add_le_add_right (by split <;> omega) _) (bound l cell found live)
+  intro l cell member found live
+  apply Nat.lt_of_le_of_lt _ (bound l cell found live)
+  exact Nat.add_le_add (by split <;> omega) (retainDemand_le member _)
 
 /-- First-match heap lookup transfers the count bound to the actual
 intermediate runtime, even if keys repeat or the closure captures itself. -/
 theorem saturated_capture_capacity
     {rt : RuntimeState} {loc : Location} {parent : HeapCell} {captures : Array Value}
     (found : findCell? rt.heap loc = some parent)
-    (live : parent.live = true)
     (bound : CaptureRoom rt loc captures) :
     ∀ parentRuntime,
       setCell rt loc { parent with rc := parent.rc - 1 } = .ok parentRuntime →
@@ -45,7 +44,7 @@ theorem saturated_capture_capacity
   · subst l
     rw [targetEq] at foundAfter
     cases Option.some.inj foundAfter
-    specialize bound loc parent member found live
+    specialize bound loc parent member found liveAfter
     rw [ite_eq_left rfl] at bound
     exact bound
   · have foundBefore : findCell? rt.heap l = some cell :=

@@ -488,10 +488,20 @@ The [source dispatch proof](../blueprint/FirBlueprint/Targets/PapSourceDispatch.
 now delivers its source path, typed row, binding and take before asking
 for reference-count space. For the two target paths,
 [CaptureRoom](../blueprint/FirBlueprint/Targets/DispatchCapacity.lean)
-checks live heap references in the capture row. Repeated occurrences
-add up. The parent is decremented before the retains, so if the row
-contains the parent, use the decremented count for that location.
-This case matters for the raw theorem, which admits cyclic heaps.
+checks the live cells referenced in the capture row. At an ordinary
+cell reserve one increment per occurrence. The parent is decremented
+before the retains, so use that decremented count if the parent
+occurs in the row. This case matters on cyclic heaps.
+
+Every check of a persistent reference sees the same count. Reserve
+just one increment, even when a partial application joins two rows
+that both contain this reference. The
+[initial count condition](../blueprint/FirBlueprint/Targets/ClosureRetainCounts.lean)
+suffices at every successful prefix. If the entire fold succeeds,
+this bound is also necessary for the matcher condition. Split at the
+last occurrence of each address to recover the bound. A missing first
+reference can make a later full cell unreachable, so necessity does
+depend on successful traversal.
 
 For a compiled named transfer, check the older referenced cells in
 the caller, before allocation. Each target supplies a representation
@@ -513,7 +523,19 @@ persistent objects.
 The raw tests cover a parent at the count limit and a repeated child
 with an erased field between its two occurrences. Both retains can
 fit exactly. With one less free increment, the second occurrence
-violates the matcher's concrete capacity condition.
+violates the matcher's concrete capacity condition. With a persistent
+child the same one spare increment suffices. At the maximum count,
+source retention still succeeds but the matcher condition fails.
+These boundary states exercise the raw predicates.
+
+[The executable control](../blueprint/Tests/PapSource.lean) creates a
+box through the runtime allocator. One variant marks the box persistent
+before the call. The caller acquires a second reference and captures
+the same argument on either side of an erased slot. In ordinary and
+filtered modules the direct transfer leaves the ordinary count at two
+and sharing raises it to four. The marked box stays at zero. The test
+compares the returned pointer, payload, capture order, parent lifetime
+and caller stack suffix.
 
 ## Recovering the scalar argument
 
@@ -577,9 +599,11 @@ duplicates. A claim about every entry in the underlying list still
 needs its own argument. The raw tests also cover a dead first match
 and a source count exceeding the Wasm representation.
 
-**Next experiment.** Determine how much room for increments the
-concrete prefix check requires for repeated persistent references.
-Preserve the existing callers with a uniform bound.
+**Next experiment.** Remove the remaining conversions through bounds
+on the entire heap. Check which dispatch proofs can use the capture
+row directly. For a later underapplication, account for both the
+references already retained and any new captures before promising
+capacity for another take.
 
 ## Reproduction and limits
 

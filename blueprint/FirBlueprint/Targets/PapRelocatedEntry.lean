@@ -146,7 +146,7 @@ private theorem run_direct_row (site : SaturatedClosureCallSite ctx decl env)
   intro sm sf labels m hosts code st w locals addr ci ri lowered adapted resolved numeric
     related dispatch descriptors installed layouts mapped closure result read clear
   obtain ⟨cell, hit, live, obj, _⟩ := takeClosure_invert take
-  have room := saturated_capture_capacity hit live space
+  have room := saturated_capture_capacity hit space
   obtain ⟨cs, rows, tape⟩ := closureDispatch_executableCandidates_of_adaptedDispatch site
     (saturatedClosureCandidateAdapterResolver_of_pipeline adapted resolved) numeric
     related dispatch descriptors mapped hit live obj room take closure result

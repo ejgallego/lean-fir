@@ -843,6 +843,62 @@ example : takeClosureApplication (orphan false true 1) 0 =
 example : takeClosureApplication (orphan false true 2) 0 =
     .error (.deadObject 1) := by rfl
 
+-- Every occurrence of a persistent cell sees the original count.
+-- These are raw states. The executable test uses markPersistent, which
+-- sets the count to zero.
+private def frozenAt (owners rc : Nat) : RuntimeState :=
+  { heap := [(0, { object := .closure `project 4 repeated, rc := owners }),
+             (1, { child rc with persistent := true })], nextLocation := 2 }
+
+-- One spare increment is enough for two occurrences.
+example : CaptureRoom (frozenAt 2 (limit - 1)) 0 repeated := by
+  intro loc cell mem found _
+  simp [repeated] at mem
+  subst loc
+  cases Option.some.inj found
+  decide +kernel
+
+example : Fir.Wasm.Concrete.ClosureRetainCapacity
+    (frozenAt 1 (limit - 1)) repeated.toList := by
+  apply (closureRetainCapacity_iff_counts (after := frozenAt 1 (limit - 1)) rfl).mpr
+  intro loc cell mem found _
+  simp [repeated] at mem
+  subst loc
+  cases Option.some.inj found
+  decide +kernel
+
+-- No spare increment. The source succeeds but the W6 condition fails.
+example : takeClosureApplication (frozenAt 2 limit) 0 =
+    .ok (frozenAt 1 limit, `project, 4, repeated) := by rfl
+
+example : ¬ Fir.Wasm.Concrete.ClosureRetainCapacity (frozenAt 1 limit) repeated.toList := by
+  intro room
+  have bound := (closureRetainCapacity_iff_counts (after := frozenAt 1 limit) rfl).mp room
+  have bad := bound 1 { child limit with persistent := true } (by simp [repeated]) rfl rfl
+  exact (by decide +kernel : ¬ (limit + 1 < UInt32.size)) bad
+
+-- The converse needs reachability. A missing first capture prevents
+-- the checked prefix from reaching the full ordinary cell.
+private def blocked : List Value := [.object (.heap 2), .object (.heap 1)]
+
+example : ¬ RetainCounts (heapAt 1 limit) blocked := by
+  intro room
+  have bad := room 1 (child limit) (by simp [blocked]) rfl rfl
+  exact (by decide +kernel : ¬ (limit + 1 < UInt32.size)) bad
+
+example : Fir.Wasm.Concrete.ClosureRetainCapacity (heapAt 1 limit) blocked := by
+  intro prior l rest before cell split ran found _
+  cases prior with
+  | nil =>
+    simp [blocked] at split
+    cases split.1
+    cases ran
+    cases found
+  | cons v tail =>
+    simp only [blocked, List.cons_append, List.cons.injEq] at split
+    cases split.1
+    cases ran
+
 end CaptureCounts
 
 -- The production criterion fails on this same entry for every n.
@@ -1106,6 +1162,64 @@ run_cmd do
     let #[a,b] := ids | throwError "missing module"
     unless a != b do throwError "control did not relocate closure"
     logInfo m!"named call shared={shared}, ordinary/filtered header IDs {a}/{b}"
+
+-- The incoming argument occurs twice. Acquire the second reference
+-- before allocating the closure. Both retained edges point to the same
+-- cell and only an ordinary child gains references on a shared take.
+open Fir.Wasm.Concrete in
+run_cmd do
+  let d := decl `project #[param x objType, param s LCNF.ImpureType.void,
+      param y objType, param z objType] objType (.code (.return y))
+  let pap := letDecl c objType (.pap `project #[.fvar p, .erased, .fvar p])
+  for shared in [false, true] do
+    let main := decl `main #[param u u64Type, param p objType] objType
+      (.code (.inc p 1 true false (.let pap (passCode shared))))
+    let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, receiver false, main]⟩
+    let .ok full := lowerSupported prog | throwError "duplicate capture lowering"
+    let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
+      | throwError "duplicate capture filtered lowering"
+    for sm in [full, early] do
+      let .ok () := validateModule sm | throwError "invalid duplicate capture module"
+      let .ok adapted := FirTalos.adapt sm | throwError "adapter"
+      let .ok hosts := resolveHosts sm | throwError "hosts"
+      let m := adapted.wasmModule
+      let some index := m.findExport "main" | throwError "missing entry"
+      let init := initialStore sm m
+      let payload := (18446744073709551615 : UInt64)
+      let (rt, ref) := alloc {} (.boxed u64Type (.scalar (.uint64 payload)))
+      let .ok (heap, ptr) := boxScalar init.host.runtime.heap (.uint64 payload)
+        | throwError "input allocation"
+      for frozen in [false, true] do
+        let v := Value.object ref
+        let initial := if frozen then rt.markPersistent v else rt
+        let .ok input := (if frozen then markPersistent heap ptr else .ok heap)
+          | throwError "persistent argument"
+        let .done obs := runProgram 24 rejectExternals prog `main #[.scalar (.uint64 7), v] initial
+          | throwError "source exhausted"
+        let some child := findCell? obs.heap 0 | throwError "missing source argument"
+        let some parent := findCell? obs.heap 1 | throwError "missing source closure"
+        let expected : Nat := if frozen then 0 else if shared then 4 else 2
+        unless obs.outcome == .returned v && child.live && child.persistent == frozen &&
+            child.rc == expected && parent.live == shared && parent.rc == (if shared then 1 else 0) do
+          throwError "wrong source ownership, shared={shared}, persistent={frozen}"
+        let .Success [.i32 result, .i64 99] st := Wasm.run 256 m index (replaceHeap init input)
+            [.i32 ptr.value.toUInt32, .i64 7, .i64 99] hosts.env
+          | throwError "duplicate capture execution or stack suffix"
+        let some snap := st.host.closureApplication? | throwError "missing snapshot"
+        let #[.word32 left, .word32 zero, .word32 right] := snap.captures
+          | throwError "wrong capture count"
+        let finalHeap := st.host.runtime.heap
+        let .ok hdr := finalHeap.readLiveHeader ptr | throwError "missing target argument"
+        let .ok (.uint64 n) := readBoxedScalar finalHeap .uint64 ptr | throwError "unboxing"
+        unless snap.function == `project && snap.arity == 4 && st.host.failure?.isNone &&
+            snap.captureKinds == #[.object, .erased, .object] &&
+            left == ptr && right == ptr && zero == Word32.zero && result == ptr.value.toUInt32 &&
+            n == payload && hdr.refCount.toNat == expected && hdr.persistent == frozen do
+          throwError "wrong duplicate capture, shared={shared}, persistent={frozen}"
+        match finalHeap.readLiveHeader snap.object with
+        | .ok header => unless shared && header.refCount == 1 do throwError "shared parent count"
+        | .error (.deadObject _) => if shared then throwError "dead shared parent"
+        | _ => throwError "closure header"
 
 -- Two distinct captures straddle an erased slot. Loading either the first
 -- capture or the receiver's new box instead of the last must change the result.

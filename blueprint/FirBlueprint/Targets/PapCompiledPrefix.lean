@@ -297,8 +297,7 @@ An unrepresented source state may contain forward references. -/
 def InitialCaptureRoom (rt : RuntimeState) (caps : Array Value) : Prop :=
   ∀ l cell, Value.object (.heap l) ∈ caps.toList → l < rt.nextLocation →
     findCell? rt.heap l = some cell → cell.live = true →
-    cell.rc + caps.toList.countP (fun v => match v with
-      | .object (.heap x) => x == l | _ => false) < UInt32.size
+    cell.rc + retainDemand caps.toList l cell.persistent < UInt32.size
 
 theorem NumericHop.captureRoom (p : NumericHop h n) (space : InitialCaptureRoom s.runtime caps) :
     CaptureRoom (replayBoxes h.before.runtime (receiverBox n)) s.runtime.nextLocation caps := by

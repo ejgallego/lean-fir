@@ -1624,7 +1624,7 @@ The filtered execution takes no more tests. This comparison stops
 before executing the selected body or the unreachable instruction.
 :::
 
-:::proof "closure-target-reached" (uses := "closure-target-focused, closure-target-ingress, closure-origin-capacity, closure-target-adaptcases, closure-target-executable, closure-target-rowfilter, closure-target-rowcode, closure-target-rowmatch, closure-target-siteresolution, closure-target-sitecode, closure-target-compare")
+:::proof "closure-target-reached" (uses := "closure-target-focused, closure-target-ingress, closure-origin-capacity, closure-target-adaptcases, closure-target-executable, closure-target-rowfilter, closure-target-rowcode, closure-target-rowmatch, closure-target-siteresolution, closure-target-sitecode, closure-target-compare, closure-origin-uniform-room")
 Recover the call from the two source steps and retain its name by
 origin. Bound reference counts including repeated captures. Resolve
 the ordinary cases and identify the filtered tape by ordered row
@@ -2321,10 +2321,10 @@ location. Apply the frame property at the box. Retaining captures can
 increase the count, so we keep the lower bound.
 :::
 
-:::definition "pap-source-initial-room" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.InitialCaptureRoom") (autoDeps := false)
-Before allocation, check the counts of live cells referenced by
-the captures below the allocation frontier. Each count plus its
-multiplicity in the capture row must fit in 32 bits.
+:::definition "pap-source-initial-room" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retain-demand") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.InitialCaptureRoom") (autoDeps := false)
+Before allocation, check live cells named by the captures below
+the allocation frontier. Reserve one unit for a persistent cell
+and the full multiplicity for an ordinary cell.
 :::
 
 :::theorem "pap-source-older-cell" (parent := "execution") (uses := "pap-source-hop, pap-source-stores") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.olderCell") (autoDeps := false)
@@ -3022,7 +3022,7 @@ the complete comparison through return and the caller's let write.
 All indices refer to the same module.
 :::
 
-:::proof "closure-target-resumed" (uses := "closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-target-firstcase, closure-origin-consumed, closure-target-assemblepath, closure-target-internal, closure-origin-bindings, closure-target-callstore, closure-origin-instructions, closure-target-rowfilter, closure-target-rowcode, closure-target-sitecode, closure-target-savings, closure-target-paths, closure-origin-resume")
+:::proof "closure-target-resumed" (uses := "closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-target-firstcase, closure-origin-consumed, closure-target-assemblepath, closure-target-internal, closure-origin-bindings, closure-target-callstore, closure-origin-instructions, closure-target-rowfilter, closure-target-rowcode, closure-target-sitecode, closure-target-savings, closure-target-paths, closure-origin-resume, closure-origin-uniform-room")
 Enumerate the generated cases and locate the first hit. Its store
 contains the application snapshot after the take. Assemble the
 physical arguments and recover the actual internal function. Use
@@ -3359,7 +3359,7 @@ correct cache and local layout, a safe take, sufficient count
 capacity and a safe projection.
 :::
 
-:::proof "closure-target-fuelprojection" (uses := "closure-origin-ready, closure-origin-projection, closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-target-firstcase, closure-origin-consumed, closure-target-allreads, closure-target-branchfuel, closure-target-writefuel, closure-target-matchfuel, closure-origin-instructions, closure-target-rowfilter, closure-target-rowcode, closure-target-sitecode, closure-target-savings, closure-target-rowrank, closure-origin-resume, closure-target-resumefuel")
+:::proof "closure-target-fuelprojection" (uses := "closure-origin-ready, closure-origin-projection, closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-target-firstcase, closure-origin-consumed, closure-target-allreads, closure-target-branchfuel, closure-target-writefuel, closure-target-matchfuel, closure-origin-instructions, closure-target-rowfilter, closure-target-rowcode, closure-target-sitecode, closure-target-savings, closure-target-rowrank, closure-origin-resume, closure-target-resumefuel, closure-origin-uniform-room")
 Origin retains the live name. Identify the same first success
 in both chains and use the application snapshot to assemble its
 operands. The projection proof supplies the source result and

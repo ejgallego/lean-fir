@@ -25,7 +25,7 @@ theorem closureApplication_ready
     (∀ parent, setCell rt location { cell with rc := cell.rc - 1 } = .ok parent →
       ClosureRetainCapacity parent captures.toList) :=
   ⟨takeClosureApplication_exists found live objectEq owned capturesLive,
-    saturated_capture_capacity found live bounds⟩
+    saturated_capture_capacity found bounds⟩
 
 /-- A generated partial-application operation has both checked ids whenever
 the installed tables are the compiler's first-use tables and fit Wasm32. -/

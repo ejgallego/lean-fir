@@ -20,6 +20,17 @@ def retainsLocation (loc : Location) : Value → Bool
   | .object (.heap l) => l == loc
   | _ => false
 
+/-- Absence of the reference is equivalent to zero multiplicity.
+Other values, including reuse tokens, do not retain the address. -/
+theorem retainCount_eq_zero {values : List Value} {loc : Location} :
+    values.countP (retainsLocation loc) = 0 ↔ .object (.heap loc) ∉ values := by
+  have hit (v : Value) : retainsLocation loc v = true ↔ v = .object (.heap loc) := by
+    cases v with
+    | object ref => cases ref <;> simp [retainsLocation]
+    | _ => simp [retainsLocation]
+  simp [List.countP_eq_zero, hit]
+  exact ⟨fun h mem => h _ mem rfl, fun h _ mem eq => h (eq ▸ mem)⟩
+
 private theorem retain_effect {before after : RuntimeState} {v : Value}
     (ok : retainOwnedValue before v = .ok after) :
     after = {before with heap := after.heap} ∧

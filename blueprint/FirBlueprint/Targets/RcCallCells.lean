@@ -30,17 +30,7 @@ theorem rcCall_cells
   cases Option.some.inj (hit.symm.trans found)
   refine ⟨?_, ?_⟩
   · have effect := cells location
-    have zero : captures.toList.countP (retainsLocation location) = 0 := by
-      apply List.countP_eq_zero.mpr
-      intro v mem eq
-      cases v with
-      | object ref =>
-        cases ref with
-        | tagged => cases eq
-        | heap l =>
-          cases (show l = location from beq_iff_eq.mp eq)
-          exact absent mem
-      | _ => cases eq
+    have zero := retainCount_eq_zero.mpr absent
     have owned := pos ordinary
     by_cases only : parent.rc = 1
     · simpa [found, ordinary, only] using effect

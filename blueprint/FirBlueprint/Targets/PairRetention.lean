@@ -78,7 +78,7 @@ theorem take_retainCapacity (q : Invocation) :
     (rt := q.liveHeap q.owners) (loc := 0)
     (parent := { semanticClosureCell `project 2 #[q.left] with rc := q.owners })
     (captures := #[q.left])
-    rfl rfl (.of_bound q.liveHeap_capture_bound)
+    rfl (.of_bound q.liveHeap_capture_bound)
 
 /-- Any saturated closure call resolution on `q.liveHeap q.owners` resolves to
 location `0` and consumes it via `applyEntry_take_singleton` into `q.consumed`. -/
@@ -120,7 +120,7 @@ theorem resolution_retainCapacity (q : Invocation)
       setCell (q.liveHeap q.owners) resolution.location
           { resolution.cell with rc := resolution.cell.rc - 1 } = .ok parentRuntime) :
     ClosureRetainCapacity parentRuntime resolution.captures.toList :=
-  saturated_capture_capacity resolution.cellFound resolution.cellLive
+  saturated_capture_capacity resolution.cellFound
     (.of_bound (q.resolution_capture_bound resolution)) parentRuntime parentSet
 
 /-- Current-step finite runtime safety from `ConcreteStructuredValidation` holds

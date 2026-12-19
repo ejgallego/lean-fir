@@ -3732,16 +3732,60 @@ values. Apply the capture and allocation theorem to these arguments, then
 compose the two stack computations in call order.
 :::
 
-:::theorem "unified-reuse-closure-retention-counts" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureRetainCapacity_of_counts") (autoDeps := false)
-For each live cell referenced by the row, add its count to the number
-of occurrences among the values to retain. If every sum fits in a
-32-bit count, each increment along any successful prefix fits as well.
+:::theorem "unified-reuse-closure-count-zero" (parent := "execution") (uses := "unified-reuse-closure-retains-location") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.retainCount_eq_zero") (autoDeps := false)
+An address occurs zero times in the retain count exactly when the
+list contains no object reference to that address.
+:::
+
+:::proof "unified-reuse-closure-count-zero"
+Inspect each kind of value. Only a heap object at this address
+passes the test. Use the zero-count criterion for a list.
+:::
+
+:::definition "unified-reuse-closure-retain-demand" (parent := "execution") (uses := "unified-reuse-closure-retains-location") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.retainDemand") (autoDeps := false)
+At a referenced location the matcher needs one spare increment for
+a persistent cell. For an ordinary cell it needs as many increments
+as there are references to that address in the row.
+:::
+
+:::theorem "unified-reuse-closure-demand-bound" (parent := "execution") (uses := "unified-reuse-closure-retain-demand") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.retainDemand_le") (autoDeps := false)
+For a referenced address the required room is at most its multiplicity.
+:::
+
+:::proof "unified-reuse-closure-demand-bound" (uses := "unified-reuse-closure-count-zero")
+A reference in the row rules out zero multiplicity. One unit thus
+suffices to cover the persistent case.
+:::
+
+:::definition "unified-reuse-closure-retain-counts" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retain-demand") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.RetainCounts") (autoDeps := false)
+For every address mentioned in the row, look up the first matching
+cell in the initial heap. If it is live, require that adding the
+specified number of increments to its count fits in 32 bits.
+:::
+
+:::theorem "unified-reuse-closure-retention-counts" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retain-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureRetainCapacity_of_counts") (autoDeps := false)
+The initial count bound suffices for the matcher's increment check
+at every successful prefix. The rest of the row may still fail.
 :::
 
 :::proof "unified-reuse-closure-retention-counts" (uses := "unified-reuse-closure-exact-count")
-Apply the retain formula to the prefix. A live cell there was live
-at the start. Its count has grown by at most the number of earlier
-occurrences, and the current occurrence leaves room for one increment.
+Read the lookup formula backwards to recover the initial live cell.
+For an ordinary cell, the earlier references and this one together
+fit within the total multiplicity. On a persistent cell every check
+sees the same count.
+:::
+
+:::theorem "unified-reuse-closure-retention-exact" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retain-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureRetainCapacity_iff_counts") (autoDeps := false)
+If retaining the entire row succeeds, the matcher's prefix condition
+is equivalent to the initial count bound. A missing reference can
+otherwise stop the fold before it reaches a later full cell.
+:::
+
+:::proof "unified-reuse-closure-retention-exact" (uses := "unified-reuse-closure-retention-counts, unified-reuse-closure-exact-count, unified-reuse-closure-count-zero")
+For necessity, split the row at the last occurrence of the address.
+Success supplies a successful prefix, and no further references
+remain in the suffix. The bound at this step covers the full demand.
+The prefix argument gives sufficiency.
 :::
 
 :::theorem "unified-reuse-closure-take" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.takeClosureApplication_exists") (autoDeps := false)
@@ -3757,8 +3801,8 @@ Each subsequent retain preserves the liveness needed by the remaining fold.
 :::
 
 :::theorem "unified-reuse-closure-ready" (parent := "execution") (uses := "source-runtime-model, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureApplication_ready") (autoDeps := false)
-Suppose a live closure is owned or persistent, its captured references
-are live and it has room for their multiplicities after the parent
+Suppose a live closure is owned or persistent, all its captured
+references are live and the capture row has room after the parent
 decrement. Then source consumption succeeds and the matcher has
 retention capacity after that decrement.
 :::
@@ -4043,17 +4087,17 @@ Each referenced cell has a lookup before allocation, so its address
 differs from the fresh address. Split the occurrence count over append.
 :::
 
-:::theorem "unified-reuse-closure-enlarged-ready" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.enlargedClosure_ready") (autoDeps := false)
-In the store after consumption, suppose the allocation address is fresh
-and all old and new captured references are live. For each referenced
-cell, its count plus both multiplicities fits in 32 bits. The enlarged
-closure can be consumed and meets the matcher's retention condition.
+:::theorem "unified-reuse-closure-enlarged-ready" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retain-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.enlargedClosure_ready") (autoDeps := false)
+After consumption, suppose the next address is fresh and the old and
+new captures are live. Check the initial counts on the concatenation.
+Then the enlarged closure can be consumed and meets the matcher's
+retention condition.
 :::
 
 :::proof "unified-reuse-closure-enlarged-ready" (uses := "unified-reuse-closure-capture-frame, unified-reuse-closure-ready")
-The allocation frame preserves each referenced cell. None can
-be the fresh parent. Split each multiplicity over the two arrays
-and apply the readiness theorem.
+The allocation frame preserves each referenced cell. None can be the
+fresh parent. Apply readiness to the combined row. A persistent cell
+in both slices needs just one spare increment.
 :::
 
 :::theorem "unified-reuse-closure-generated-dispatch" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.generatedUnderapplication_dispatch") (autoDeps := false)
@@ -4069,7 +4113,7 @@ leaves the cursor in place for the new closure. The resulting witness
 retains the generated tables and ABI alignment.
 :::
 
-:::proof "unified-reuse-closure-generated-dispatch" (uses := "unified-reuse-closure-ready, unified-reuse-closure-take-frame, unified-reuse-closure-static-call, unified-reuse-closure-import-origin, unified-reuse-closure-lower-tables, unified-reuse-closure-table-sizes, unified-reuse-closure-operation-ids, unified-reuse-closure-underapplication-dispatch")
+:::proof "unified-reuse-closure-generated-dispatch" (uses := "unified-reuse-closure-ready, unified-reuse-closure-take-frame, unified-reuse-closure-static-call, unified-reuse-closure-import-origin, unified-reuse-closure-lower-tables, unified-reuse-closure-table-sizes, unified-reuse-closure-operation-ids, unified-reuse-closure-underapplication-dispatch, closure-origin-uniform-room")
 Recover the call index from the adapted branch and trace its import back to
 the collected operations. Lowering supplies both first-use tables, and their
 size bounds make the two IDs representable. The count bound supplies source
@@ -4563,7 +4607,7 @@ multiple owners. Every other cell keeps its fields except for the
 multiplicity added to ordinary counts by shared consumption.
 :::
 
-:::proof "unified-reuse-closure-rc-cells" (uses := "unified-reuse-closure-shared-count")
+:::proof "unified-reuse-closure-rc-cells" (uses := "unified-reuse-closure-shared-count, unified-reuse-closure-count-zero")
 Success gives a live parent with positive count. Its multiplicity is
 zero by absence. Specialize the lookup formula first at the parent
 and then at every other address.
