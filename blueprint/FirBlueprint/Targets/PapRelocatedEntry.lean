@@ -1,4 +1,5 @@
 import FirBlueprint.Targets.PapTypedEntry
+import FirBlueprint.Targets.PapSnapshotField
 import FirBlueprint.Targets.DispatchTargetIdentity
 import FirBlueprint.Targets.PapPathReachable
 import FirBlueprint.Targets.PapResumeIndex
@@ -50,12 +51,23 @@ private theorem decode_hit
         exact ⟨h, rfl, lookup.trans (congrArg some ok.1.1), ok.1.2, ok.2⟩
     · contradiction
 
+/-- The matcher keeps a snapshot even when the last reference is consumed.
+The witness may have grown during the receiver's operand evaluation. -/
+def Matched (rt : RuntimeState) (loc : Location) (fn : Name) (arity : Nat)
+    (caps : Array Value) (addr : Word32) (w : RefinementWitness) (after : Wasm.Store Host) : Prop :=
+  ∃ next consumed app kinds, w.Extends next ∧
+    Fir.LeanIR.Impure.takeClosureApplication rt loc = .ok (consumed, fn, arity, caps) ∧
+    after.host.closureApplication? = some app ∧
+    ClosureApplicationRel next app addr fn arity kinds caps ∧
+    ConcreteRuntimeRel after.host.runtime next consumed ∧ clearFailure after = after
+
 /-- The numeric locations of the matcher, capture reads and callee come
 from this module's adapter. Only the source declaration and argument split
 are fixed before choosing the module. -/
 def DispatchFrom (site : SaturatedClosureCallSite ctx decl env)
-    (filter : Option (Array Name)) (stores : ConcreteRuntimeState → RefinementWitness → Prop) (loc : Location)
-    (d : LCNF.Decl .impure) (ks : Array AbiKind) (fixed : Nat) : Prop :=
+    (filter : Option (Array Name)) (stores : ConcreteRuntimeState → RefinementWitness → Prop)
+    (runtime : RuntimeState) (loc : Location)
+    (d : LCNF.Decl .impure) (ks : Array AbiKind) (caps : Array Value) : Prop :=
   ∀ {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function} {labels : LabelContext}
     {m : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts} {code : Wasm.Program}
     {st : Wasm.Store Host} {w : RefinementWitness} {locals : Wasm.Locals}
@@ -77,14 +89,15 @@ def DispatchFrom (site : SaturatedClosureCallSite ctx decl env)
     ∃ h mi fi args after n,
       readClosureHeader st.host.runtime.heap addr = .ok h ∧
       ClosureDispatchTable.lookup? sm.closureDispatch h.aux0 = some d.name ∧
-      h.aux1.toNat = ks.size ∧ h.aux2.toNat = fixed ∧
-      callIndex? sm (.runtime (.closureMatches d.name ks.size fixed)) = some mi ∧
-      hosts.spec.contracts[mi]? = some (closureMatchesContract d.name ks.size fixed) ∧
+      h.aux1.toNat = ks.size ∧ h.aux2.toNat = caps.size ∧
+      callIndex? sm (.runtime (.closureMatches d.name ks.size caps.size)) = some mi ∧
+      hosts.spec.contracts[mi]? = some (closureMatchesContract d.name ks.size caps.size) ∧
       findFunctionTarget? sm d.name = some fi ∧
-      instructions sm sf labels (compileFixedClosureFields site.closureId d ks.size fixed ks ++
+      instructions sm sf labels (compileFixedClosureFields site.closureId d ks.size caps.size ks ++
         site.argumentCode) = .ok args ∧
-      closureMatchesStep d.name ks.size fixed st [.i32 (UInt32.ofNat addr.value)] =
+      closureMatchesStep d.name ks.size caps.size st [.i32 (UInt32.ofNat addr.value)] =
         .Return [.i32 1] after ∧
+      Matched runtime loc d.name ks.size caps addr w after ∧
       ∀ (tail : List Wasm.Value) (rest : Wasm.Program) (frames : List StructuredWasmFrame),
         FinitePath (StructuredWasmStep m.wasmModule hosts.env) (3 * (n + 1))
           ⟨st, .running { locals with values := tail } (code ++ rest), frames⟩
@@ -94,8 +107,8 @@ def DispatchFrom (site : SaturatedClosureCallSite ctx decl env)
 /-- Start the numeric dispatch with the runtime relation already established. -/
 def EntersDirectBody (site : SaturatedClosureCallSite ctx decl env)
     (filter : Option (Array Name)) (runtime : RuntimeState) (loc : Location)
-    (d : LCNF.Decl .impure) (ks : Array AbiKind) (fixed : Nat) : Prop :=
-  DispatchFrom site filter (fun concrete w => ConcreteRuntimeRel concrete w runtime) loc d ks fixed
+    (d : LCNF.Decl .impure) (ks : Array AbiKind) (caps : Array Value) : Prop :=
+  DispatchFrom site filter (fun concrete w => ConcreteRuntimeRel concrete w runtime) runtime loc d ks caps
 
 private theorem numeric_body
     {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function} {labels : LabelContext}
@@ -131,7 +144,7 @@ private theorem run_direct_row (site : SaturatedClosureCallSite ctx decl env)
     (space : ∀ l c, findCell? rt.heap l = some c → c.live = true →
       c.rc + caps.toList.countP (fun v => match v with
         | .object (.heap x) => x == l | _ => false) < UInt32.size) :
-    EntersDirectBody site filter rt loc d ks caps.size := by
+    EntersDirectBody site filter rt loc d ks caps := by
   intro sm sf labels m hosts code st w locals addr ci ri lowered adapted resolved numeric
     related dispatch descriptors installed layouts mapped closure result read clear
   obtain ⟨cell, hit, live, obj, _⟩ := takeClosure_invert take
@@ -168,13 +181,21 @@ private theorem run_direct_row (site : SaturatedClosureCallSite ctx decl env)
   have paid := chosen.operation
   rw [name, arity, fixed] at matcher contract paid
   rw [one] at paid
+  obtain ⟨post, app, kinds, step, saved, snapshot, runtime, _, _, frame⟩ :=
+    closureMatchesStep_hit_of_refines (expectedFunction := d.name)
+      (expectedArity := ks.size) (expectedFixed := caps.size) related dispatch descriptors
+      mapped hit live obj (by simp) room take
+  have same : post = chosen.nextStore := (Wasm.HostResult.Return.inj (step.symm.trans paid)).2
+  subst post
   have test := related.heap.closureMatches_refines mapped hit live obj d.name ks.size caps.size
   rw [dispatch, descriptors, installed, layouts] at test
   simp only [beq_self_eq_true, Bool.and_self, ↓reduceIte] at test
   obtain ⟨h, header, lookup, size, count⟩ := decode_hit test
   refine ⟨h, chosen.matcherIndex, fi, operands, chosen.nextStore, before.length,
     header, lookup, size, count,
-    matcher, contract, callee, fields, paid, ?_⟩
+    matcher, contract, callee, fields, paid,
+    ⟨w, consumed, app, kinds, .refl _, take, saved, snapshot, runtime,
+      clearFailure_of_none frame.failureClear⟩, ?_⟩
   intro tail rest frames
   have run := structuredWasmResolvedClosureCandidateChainSelectedPrefixFinitePath
     (tail := tail) (rest := .localGet ri :: rest) (frames := frames)
@@ -212,9 +233,9 @@ theorem typed_dispatch_both (site : SaturatedClosureCallSite ctx decl env)
     (space : ∀ l c, findCell? s.runtime.heap l = some c → c.live = true →
       c.rc + caps.toList.countP (fun v => match v with
         | .object (.heap x) => x == l | _ => false) < UInt32.size) :
-    EntersDirectBody site none s.runtime loc d ks caps.size ∧
+    EntersDirectBody site none s.runtime loc d ks caps ∧
     EntersDirectBody (selectSite (targets ctx.program) site) (some (targets ctx.program))
-      s.runtime loc d ks caps.size := by
+      s.runtime loc d ks caps := by
   obtain ⟨rfl, internal, rfl, _, retained, row⟩ :=
     typed_saturated_branch site program closure take source entered same origin found distinct
       params caller callee output produces expects

@@ -71,9 +71,9 @@ theorem source_dispatch_both
       c.rc + caps.toList.countP (fun v => match v with
         | .object (.heap x) => x == l | _ => false) < UInt32.size) :
     (∃ n, NamedEntry.CoreSteps n a.start t) ∧
-    EntersDirectBody site none pending.runtime s.runtime.nextLocation d ks caps.size ∧
+    EntersDirectBody site none pending.runtime s.runtime.nextLocation d ks caps ∧
     EntersDirectBody (selectSite (targets ctx.program) site) (some (targets ctx.program))
-      pending.runtime s.runtime.nextLocation d ks caps.size := by
+      pending.runtime s.runtime.nextLocation d ks caps := by
   have call := site.valueEq
   rw [parameter] at call
   obtain ⟨path, prog, hit, ⟨_, take⟩, source, _, bound, typed⟩ :=

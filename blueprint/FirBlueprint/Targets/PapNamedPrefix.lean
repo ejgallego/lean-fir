@@ -106,6 +106,7 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
     (rest : Wasm.Program) (frames : List StructuredWasmFrame) :
     ∃ (post : Wasm.Store Host) (next : RefinementWitness) (ls saved : Wasm.Locals),
       ReceiverStores h.before.runtime (receiverBox n) post.host.runtime next ∧
+      p.w.Extends next ∧
       next.closureDispatch = post.host.closureDispatch ∧
       next.closureDescriptors = post.host.closureDescriptors ∧
       post.host.closureDispatch = p.sm.closureDispatch ∧
@@ -158,7 +159,7 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
         exact Nat.ne_of_lt ((show h.index < p.receiver.numParams from size ▸ lt).trans_le p.localDst))
   rw [← eq] at related
   refine ⟨replaceHeap st heap, w, {ls with values := []},
-    {caller with values := vs.reverse ++ caller.values}, related,
+    {caller with values := vs.reverse ++ caller.values}, related, ext,
     ext.closureDispatch.trans (p.dispatch.trans dispatch.symm),
     ext.closureDescriptors.trans (p.descriptors.trans layouts.symm),
     dispatch.trans p.installed, layouts.trans p.layouts, mapped, hit, rfl, rfl, ?_⟩

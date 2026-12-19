@@ -103,17 +103,24 @@ theorem EntersDirectBody.after_boxes
     {ctx : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure} {env : Env}
     {site : SaturatedClosureCallSite ctx decl env} {filter : Option (Array Name)}
     {start rt : RuntimeState} {xs : List (Expr × Value)} {loc : Location}
-    {d : LCNF.Decl .impure} {ks : Array AbiKind} {fixed : Nat}
-    (path : EntersDirectBody site filter rt loc d ks fixed)
+    {d : LCNF.Decl .impure} {ks : Array AbiKind} {caps : Array Value}
+    (path : EntersDirectBody site filter rt loc d ks caps)
     (effect : rt = replayBoxes start xs) :
-    DispatchFrom site filter (ReceiverStores start xs) loc d ks fixed := by
+    DispatchFrom site filter (ReceiverStores start xs) (replayBoxes start xs) loc d ks caps := by
   intro sm sf labels m hosts code st w locals addr ci ri lowered adapted resolved numeric
-    stores dispatch descriptors installed layouts mapped
+    stores dispatch descriptors installed layouts mapped closure result read clear
   obtain ⟨first, rel, run⟩ := stores
   obtain ⟨next, ext, post⟩ := run.refines rel
   rw [← effect] at post
-  exact path lowered adapted resolved numeric post (ext.closureDispatch.trans dispatch)
+  obtain ⟨header, mi, fi, args, after, n, live, name, arity, count, matcher, contract, callee,
+      fields, paid, ⟨final, consumed, app, kinds, growth, take, saved, snapshot, runtime, clean⟩,
+      reached⟩ := path lowered adapted resolved numeric post (ext.closureDispatch.trans dispatch)
     (ext.closureDescriptors.trans descriptors) installed layouts (ext.locations _ _ mapped)
+    closure result read clear
+  rw [effect] at take
+  exact ⟨header, mi, fi, args, after, n, live, name, arity, count, matcher, contract, callee,
+    fields, paid, ⟨final, consumed, app, kinds, ext.trans growth, take, saved, snapshot, runtime,
+      clean⟩, reached⟩
 
 private theorem internal_origin {p : ImpureProgram} {x y : MachineState} {n : Nat}
     (program : ProgramOrigin p (targets p))
@@ -201,9 +208,10 @@ theorem receiver_dispatch_both
     (∃ n, NamedEntry.CoreSteps n a.start t) ∧
     ∃ xs, pending.runtime = replayBoxes h.before.runtime xs ∧
       DispatchFrom site none (ReceiverStores h.before.runtime xs)
-        s.runtime.nextLocation d ks caps.size ∧
+        (replayBoxes h.before.runtime xs) s.runtime.nextLocation d ks caps ∧
       DispatchFrom (selectSite (targets ctx.program) site) (some (targets ctx.program))
-        (ReceiverStores h.before.runtime xs) s.runtime.nextLocation d ks caps.size := by
+        (ReceiverStores h.before.runtime xs)
+        (replayBoxes h.before.runtime xs) s.runtime.nextLocation d ks caps := by
   obtain ⟨path, full, filtered⟩ :=
     source_dispatch_both h site program steps clear control parameter classified fits
       push invoke entered same distinct ordinary unique caller output produces expects space
