@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.BoxedRead
 import FirBlueprint.Targets.SharedBox
 import Fir.Wasm.Concrete.ClosureProjectionCorrectness
 import FirBlueprint.Targets.ScheduledHeader
@@ -332,45 +333,6 @@ theorem afterRelease_dead_local_vs_live_read (v : UInt64) (arg : Value) :
   subst cell
   cases live
 
-private theorem liveHeapRel_boxed_header
-    {state : MemoryState} {w : RefinementWitness} {rt : RuntimeState}
-    {loc : Location} {addr : Word32} {v : UInt64} {n : Nat}
-    (related : LiveHeapRel state w rt)
-    (mapped : w.locations.lookup? loc = some addr)
-    (found : findCell? rt.heap loc = some (boxCell v n)) :
-    w.descriptors.lookup? addr = some (.boxed .uint64) ∧
-    addr.classify = .heap ∧
-    ∃ hdr : Header,
-      state.readLiveHeader addr = .ok hdr ∧
-      hdr.kind = .boxed ∧
-      hdr.live = true ∧
-      hdr.persistent = false ∧
-      hdr.refCount.toNat = n := by
-  obtain ⟨cell, found', cellRel⟩ := related.concreteToSemantic loc addr mapped
-  rw [found] at found'
-  cases Option.some.inj found'
-  have liveRel : LiveCellRel state w addr (boxCell v n) := cellRel.live_of_eq_true rfl
-  cases liveRel with
-  | constructor _ objEq _ _ _ _ _ _ => cases objEq
-  | natural _ objEq _ _ _ _ => cases objEq
-  | integer _ objEq _ _ _ _ => cases objEq
-  | string _ objEq _ _ _ _ => cases objEq
-  | array _ objEq _ _ _ _ => cases objEq
-  | closure cRel =>
-      cases cRel with
-      | closure objEq _ _ _ _ _ _ _ _ _ => cases objEq
-  | boxed desc objEq objRel rcEq persEq hLive =>
-      rename_i bKind bScalar bHdr
-      have kindEq : bKind = .uint64 := by
-        cases bKind <;> simp [boxCell, semanticBoxCell, BoxedScalarKind.semanticType,
-          BoxedScalar.kind, LCNF.ImpureType.uint8, LCNF.ImpureType.uint16,
-          LCNF.ImpureType.uint32, LCNF.ImpureType.uint64, LCNF.ImpureType.usize,
-          LCNF.ImpureType.float32, LCNF.ImpureType.float] at objEq
-        rfl
-      subst kindEq
-      have facts := MemoryState.PrefixExtension.readLiveHeader_facts state addr bHdr objRel.headerRead
-      exact ⟨desc, facts.1, ⟨bHdr, objRel.headerRead, objRel.headerKind, facts.2.2.1, persEq, rcEq⟩⟩
-
 private theorem closureApplication_project_heap0
     {w : RefinementWitness} {application : ClosureApplication}
     {addr cap : Word32} {kinds : Array AbiKind}
@@ -488,8 +450,8 @@ theorem continuation_refines (v : UInt64) :
     hTakenRel.decrementReference_refines_with_capacity hAddrMap true (source_release v)
   have hCursor : released.heapCursor = shared.heapCursor :=
     hDecCursor.trans hTakeCursor
-  obtain ⟨hCapDesc, hCapClass, hdr, hCapHdr, hCapKind, hCapLive, hCapPers, hCapRcNat⟩ :=
-    liveHeapRel_boxed_header hReleasedRel hCapMap rfl
+  obtain ⟨_, hCapClass, hReadBox, hdr, hCapHdr, hCapKind, hCapLive, hCapPers, hCapRcNat⟩ :=
+    liveBoxRead (scalar := .uint64 v) (n := 1) (persistent := false) hReleasedRel hCapMap rfl
   have hCapNeZero : cap ≠ Word32.zero := by
     intro hZero
     subst hZero
@@ -497,18 +459,6 @@ theorem continuation_refines (v : UInt64) :
   have hCapRc : hdr.refCount = 1 := by
     apply UInt32.toNat_inj.mp
     simpa using hCapRcNat
-  obtain ⟨scalar, hReadBox, hScalarEq, hScalarValRel⟩ :=
-    hReleasedRel.readBoxedScalar_heap_refines (kind := .uint64) hCapMap hCapDesc
-      (source_unbox_after_release v)
-  have hScalarIsV : scalar = .uint64 v := by
-    cases scalar with
-    | uint64 w64 =>
-        simp [BoxedScalar.semanticValue] at hScalarEq
-        subst hScalarEq
-        rfl
-    | uint8 _ | uint16 _ | uint32 _ | usize _ | float32 _ | float _ =>
-        simp [BoxedScalar.semanticValue] at hScalarEq
-  subst hScalarIsV
   obtain ⟨addr', hAddrMap', hDeadRel, hDeadHdr, hObjRepr, hTobjRepr⟩ :=
     liveHeapRel_dead_heap_still_mapped_and_representable hReleasedRel
       (loc := 1) (cell := deadParent) rfl rfl
@@ -546,7 +496,7 @@ theorem continuation_refines (v : UInt64) :
     hMatchShared, hTake, hTakenRel, hMatchTaken, hProj, hCapValRel,
     hDec, hReleasedRel, hCursor,
     ⟨hdr, hCapHdr, hCapKind, hCapLive, hCapPers, hCapRc⟩,
-    hReadBox, hScalarValRel,
+    hReadBox, BoxedScalar.valueRel w (.uint64 v),
     hDeadRel, hDeadHdr, hObjRepr, hTobjRepr,
     hMatchDead, hMatchStepDead, hDecDead, hUnboxDead⟩
 
