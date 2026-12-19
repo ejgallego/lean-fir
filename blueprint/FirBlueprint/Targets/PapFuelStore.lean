@@ -23,48 +23,6 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
-private theorem list_set_eq_self_of_getElem?_eq_some
-    {α : Type*} {xs : List α} {i : Nat} {v : α}
-    (h : xs[i]? = some v) :
-    xs.set i v = xs := by
-  induction xs generalizing i with
-  | nil =>
-      simp at h
-  | cons x xs ih =>
-      cases i with
-      | zero =>
-          simp only [List.getElem?_cons_zero, Option.some.injEq] at h
-          subst h
-          rfl
-      | succ i =>
-          simp only [List.getElem?_cons_succ] at h
-          simp only [List.set_cons_succ, ih h]
-
-/-- If `locals.get ri = some v`, then writing `v` back to slot `ri` succeeds
-and leaves `locals` unchanged. -/
-theorem locals_set?_eq_self_of_get
-    {locals : Wasm.Locals} {ri : Nat} {v : Wasm.Value}
-    (hGet : locals.get ri = some v) :
-    locals.set? ri v = some locals := by
-  cases locals with
-  | mk params locs vals =>
-      unfold Wasm.Locals.get at hGet
-      unfold Wasm.Locals.set?
-      by_cases hParam : ri < params.length
-      · simp only [hParam, ↓reduceIte] at hGet ⊢
-        have hSet : params.set ri v = params :=
-          list_set_eq_self_of_getElem?_eq_some hGet
-        simp only [hSet]
-      · by_cases hLoc : ri - params.length < locs.length
-        · have hSum : ri < params.length + locs.length := by omega
-          simp only [hParam, hSum, ↓reduceIte] at hGet ⊢
-          have hSet : locs.set (ri - params.length) v = locs :=
-            list_set_eq_self_of_getElem?_eq_some hGet
-          simp only [hSet]
-        · have hNotSum : ¬ ri < params.length + locs.length := by omega
-          simp only [hParam, hNotSum, ↓reduceIte] at hGet
-          cases hGet
-
 /-- Checked local updates (`Wasm.Locals.set?`) preserve the operand stack. -/
 theorem locals_values_of_set?
     {locals updated : Wasm.Locals} {ri : Nat} {v : Wasm.Value}

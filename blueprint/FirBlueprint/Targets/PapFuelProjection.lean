@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PapProjectionRun
 import FirBlueprint.Targets.PapResumeRead
 
 open FirTalos FirTalos.Concrete FirTalos.Correctness
@@ -5,27 +6,6 @@ open Fir.Wasm.Concrete
 open Lean Lean.Compiler Fir.Wasm Fir.LeanIR.Impure
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
-
-private theorem execOne_localGet_succ
-    {α : Type} (fuel : Nat) (m : Wasm.Module) (st : Wasm.Store α)
-    (s : Wasm.Locals) (j : Nat) (v : Wasm.Value) (host : Wasm.HostEnv α)
-    (hget : s.get j = some v) :
-    Wasm.execOne (fuel + 1) m st s (.localGet j) host =
-      .Fallthrough st { s with values := v :: s.values } := by
-  rw [Wasm.execOne.eq_def]
-  simp only [hget]
-
-private theorem execOne_ret_succ
-    {α : Type} (fuel : Nat) (m : Wasm.Module) (st : Wasm.Store α)
-    (s : Wasm.Locals) (host : Wasm.HostEnv α) :
-    Wasm.execOne (fuel + 1) m st s .ret host = .Return st s.values := by
-  rw [Wasm.execOne.eq_def]
-
-private theorem execOne_zero_localGet
-    {α : Type} (m : Wasm.Module) (st : Wasm.Store α)
-    (s : Wasm.Locals) (j : Nat) (host : Wasm.HostEnv α) :
-    Wasm.execOne 0 m st s (.localGet j) host = .OutOfFuel := by
-  rw [Wasm.execOne.eq_def]
 
 /-- Under ordinary in-module function lookup, any projection declaration body
 (`DeclarationBodyWP` for `.return id`) succeeds at every positive fuel
@@ -45,14 +25,9 @@ theorem projection_run_succ
     (tail : List Wasm.Value) (fuel : Nat) :
     Wasm.run (fuel + 1) m ix start (args.reverse ++ tail) host =
       .Success (physical :: tail) finish := by
-  have single : fn.results.length = 1 := wp.2.1
-  obtain ⟨sameStore, len, j, rest, shape, read⟩ := projection_body_read wp
-  have revLen : args.reverse.length = fn.numParams := by
-    rw [List.length_reverse, len]
-  rw [Wasm.run_eq notImport, found]
-  simp only [List.take_left' revLen, List.drop_left' revLen, List.reverse_reverse, shape,
-    Wasm.exec, execOne_localGet_succ _ _ _ _ _ _ _ read, execOne_ret_succ, single,
-    List.take_succ_cons, List.take_zero, List.singleton_append, sameStore]
+  obtain ⟨same, len, j, rest, shape, read⟩ := projection_body_read wp
+  subst finish
+  exact run_return_local notImport found shape len wp.2.1 read (fuel + 1) start tail host
 
 /-- Under the same ordinary in-module function lookup, any projection
 declaration body runs out of fuel at fuel `0`. -/
@@ -68,8 +43,7 @@ theorem projection_run_zero
     (found : m.funcs[ix - m.imports.length]? = some fn)
     (tail : List Wasm.Value) :
     Wasm.run 0 m ix start (args.reverse ++ tail) host = .OutOfFuel := by
-  obtain ⟨_, _, j, rest, shape, _⟩ := projection_body_read wp
-  rw [Wasm.run_eq notImport, found]
-  simp only [shape, Wasm.exec, execOne_zero_localGet]
+  obtain ⟨_, len, j, rest, shape, read⟩ := projection_body_read wp
+  exact run_return_local notImport found shape len wp.2.1 read 0 start tail host
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

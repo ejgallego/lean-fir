@@ -55,11 +55,6 @@ private theorem paddedPhysical_imports_length
     (paddedPhysical q i extras).imports.length = (pairModule q).imports.size :=
   pairModule_adaptedImports_length q
 
-private theorem paddedPhysical_funcs_length
-    (q : Invocation) (i : ScheduleIndices q) (extras : List (Name × Bool)) :
-    (paddedPhysical q i extras).funcs.length = extras.length + 2 := by
-  simp [paddedPhysical]
-
 /-- Every internal function in `paddedPhysical q i extras` has physical
 signature `[.i32, .i32] -> [.i32]`. -/
 theorem paddedPhysical_funcSig?_internal

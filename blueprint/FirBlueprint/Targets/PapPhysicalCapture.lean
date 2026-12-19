@@ -37,6 +37,18 @@ inductive CountRuns (m : Wasm.Module) (env : Wasm.HostEnv Host)
       CountRuns m env addr fuel js s' last →
       CountRuns m env addr fuel (j :: js) s last
 
+/-- Reference-count calls replay wherever the individual host runs agree. -/
+theorem CountRuns.transfer {m m' : Wasm.Module} {env env' : Wasm.HostEnv Host}
+    {addr : Wasm.Value} {f : Nat} {ids : List Nat} {s last : Wasm.Store Host}
+    (runs : CountRuns m env addr f ids s last)
+    (agree : ∀ j ∈ ids, ∀ st, Wasm.run f m j st [addr] env = Wasm.run f m' j st [addr] env') :
+    CountRuns m' env' addr f ids s last := by
+  induction runs with
+  | nil => exact .nil _
+  | cons step _ ih =>
+    exact .cons ((agree _ List.mem_cons_self _).symm.trans step)
+      (ih fun _ mem => agree _ (List.mem_cons_of_mem _ mem))
+
 /-- Executing the lowered count tape `(ids.flatMap fun j => [.localGet 2, .call j])`
 threads the store according to `CountRuns` while preserving the locals and empty
 value stack for the continuation `rest`. -/

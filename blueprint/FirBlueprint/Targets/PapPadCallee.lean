@@ -1,4 +1,4 @@
-import Interpreter.Wasm.Semantics.Lemmas
+import FirBlueprint.Targets.PapProjectionRun
 import FirBlueprint.Targets.PairInvariant
 
 /-! Exact fuel-sensitive semantics of calling a two-argument projection callee
@@ -8,27 +8,6 @@ padded pair modules `mainFn b :: extras.map (fun e => projFn e.2) ++ [projFn q.f
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
 open Fir.LeanIR.InterpreterExamples PairProgram PairProgram.Invocation
-
-private theorem execOne_localGet_succ
-    {α : Type} (fuel : Nat) (m : Wasm.Module) (st : Wasm.Store α)
-    (s : Wasm.Locals) (j : Nat) (v : Wasm.Value) (host : Wasm.HostEnv α)
-    (hget : s.get j = some v) :
-    Wasm.execOne (fuel + 1) m st s (.localGet j) host =
-      .Fallthrough st { s with values := v :: s.values } := by
-  rw [Wasm.execOne.eq_def]
-  simp only [hget]
-
-private theorem execOne_ret_succ
-    {α : Type} (fuel : Nat) (m : Wasm.Module) (st : Wasm.Store α)
-    (s : Wasm.Locals) (host : Wasm.HostEnv α) :
-    Wasm.execOne (fuel + 1) m st s .ret host = .Return st s.values := by
-  rw [Wasm.execOne.eq_def]
-
-private theorem execOne_zero_localGet
-    {α : Type} (m : Wasm.Module) (st : Wasm.Store α)
-    (s : Wasm.Locals) (j : Nat) (host : Wasm.HostEnv α) :
-    Wasm.execOne 0 m st s (.localGet j) host = .OutOfFuel := by
-  rw [Wasm.execOne.eq_def]
 
 /-- Running a two-argument projection function `projFn choice` at in-module
 slot `idx` (function index `m.imports.length + idx`) returns `.OutOfFuel` at
@@ -46,34 +25,10 @@ theorem run_projFn_at_idx
       else .Success ((if choice then x else y) :: tail) st := by
   have hNotImport : m.imports[m.imports.length + idx]? = none :=
     List.getElem?_eq_none (Nat.le_add_right m.imports.length idx)
-  rw [Wasm.run_eq hNotImport, Nat.add_sub_cancel_left, hFunc]
-  cases fuel with
-  | zero =>
-    simp only [Wasm.exec, execOne_zero_localGet, ↓reduceIte]
-  | succ k =>
-    cases choice with
-    | false =>
-      have hget :
-          ({ params := [x, y], locals := [], values := [] } : Wasm.Locals).get 1 = some y := by
-        simp [Wasm.Locals.get]
-      simp only [Wasm.Function.numParams, Wasm.Function.toLocals,
-        List.length_cons, List.length_nil,
-        List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero,
-        List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append,
-        List.map_nil, Bool.false_eq_true, ↓reduceIte,
-        Wasm.exec, execOne_localGet_succ _ _ _ _ _ _ _ hget, execOne_ret_succ,
-        Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false]
-    | true =>
-      have hget :
-          ({ params := [x, y], locals := [], values := [] } : Wasm.Locals).get 0 = some x := by
-        simp [Wasm.Locals.get]
-      simp only [Wasm.Function.numParams, Wasm.Function.toLocals,
-        List.length_cons, List.length_nil,
-        List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero,
-        List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append,
-        List.map_nil, ↓reduceIte,
-        Wasm.exec, execOne_localGet_succ _ _ _ _ _ _ _ hget, execOne_ret_succ,
-        Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false]
+  have slot := hFunc
+  rw [← Nat.add_sub_cancel_left m.imports.length idx] at slot
+  apply run_return_local (args := [x,y]) hNotImport slot rfl rfl rfl _ fuel st tail host
+  cases choice <;> rfl
 
 /-- Running a two-argument projection function `projFn choice` placed
 immediately after an arbitrary prefix `prefixFns` (and before any `suffixFns`)

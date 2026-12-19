@@ -41,28 +41,30 @@ private theorem list_set_eq_self_of_getElem?_eq_some
           simp only [List.getElem?_cons_succ] at h
           simp only [List.set_cons_succ, ih h]
 
-private theorem locals_set?_eq_self_of_get
-    {locals : Wasm.Locals} {index : Nat} {value : Wasm.Value}
-    (hget : locals.get index = some value) :
-    locals.set? index value = some locals := by
+/-- If `locals.get ri = some v`, then writing `v` back to slot `ri` succeeds
+and leaves `locals` unchanged. -/
+theorem locals_set?_eq_self_of_get
+    {locals : Wasm.Locals} {ri : Nat} {v : Wasm.Value}
+    (hGet : locals.get ri = some v) :
+    locals.set? ri v = some locals := by
   cases locals with
   | mk params locs vals =>
-      unfold Wasm.Locals.get at hget
+      unfold Wasm.Locals.get at hGet
       unfold Wasm.Locals.set?
-      by_cases hParam : index < params.length
-      · simp only [hParam, ↓reduceIte] at hget ⊢
-        have hSet : params.set index value = params :=
-          list_set_eq_self_of_getElem?_eq_some hget
+      by_cases hParam : ri < params.length
+      · simp only [hParam, ↓reduceIte] at hGet ⊢
+        have hSet : params.set ri v = params :=
+          list_set_eq_self_of_getElem?_eq_some hGet
         simp only [hSet]
-      · by_cases hLoc : index - params.length < locs.length
-        · have hSum : index < params.length + locs.length := by omega
-          simp only [hParam, hSum, ↓reduceIte] at hget ⊢
-          have hSet : locs.set (index - params.length) value = locs :=
-            list_set_eq_self_of_getElem?_eq_some hget
+      · by_cases hLoc : ri - params.length < locs.length
+        · have hSum : ri < params.length + locs.length := by omega
+          simp only [hParam, hSum, ↓reduceIte] at hGet ⊢
+          have hSet : locs.set (ri - params.length) v = locs :=
+            list_set_eq_self_of_getElem?_eq_some hGet
           simp only [hSet]
-        · have hNotSum : ¬ index < params.length + locs.length := by omega
-          simp only [hParam, hNotSum, ↓reduceIte] at hget
-          cases hget
+        · have hNotSum : ¬ ri < params.length + locs.length := by omega
+          simp only [hParam, hNotSum, ↓reduceIte] at hGet
+          cases hGet
 
 /-- Exiting `n > 0` enclosing closure-dispatch frames from an empty body takes
 exact `n` structured Wasm transitions, restores `locals.values` as the operand

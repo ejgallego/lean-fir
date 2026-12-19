@@ -13,17 +13,6 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
 open PairProgram PairProgram.Invocation ObjectBoundary.Shape
 
-private theorem transfer_counts {m m' : Wasm.Module} {env env' : Wasm.HostEnv Host}
-    {addr : Wasm.Value} {f : Nat} {ids : List Nat} {s last : Wasm.Store Host}
-    (runs : CountRuns m env addr f ids s last)
-    (agree : ∀ j ∈ ids, ∀ st, Wasm.run f m j st [addr] env = Wasm.run f m' j st [addr] env') :
-    CountRuns m' env' addr f ids s last := by
-  induction runs with
-  | nil => exact .nil _
-  | cons step _ ih =>
-    exact .cons ((agree _ List.mem_cons_self _).symm.trans step)
-      (ih fun _ mem => agree _ (List.mem_cons_of_mem _ mem))
-
 /-- The ordinary caller can use any host environment agreeing with the
 ordinary resolution on the retained prefix. The four omitted imports
 are never called along this trace. -/
@@ -61,7 +50,7 @@ theorem ProjectionTrace.ordinary (q : Invocation) (i : ScheduleIndices q)
     · intro f
       rw [← move _ (by simp)]
       exact filteredPhysical_run_projPartial_tail q i _ [] filtered capture f
-    · exact fun f => transfer_counts (counts f)
+    · exact fun f => (counts f).transfer
         (fun j mem st => move j (List.mem_append_right _ mem) f st addr)
     · intro f
       rw [← move _ (by simp)]
