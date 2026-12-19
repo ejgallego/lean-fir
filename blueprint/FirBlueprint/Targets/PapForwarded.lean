@@ -17,6 +17,21 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 namespace PapTargets
 open NamedEntry
 
+/-- Both UInt64 and USize use a Wasm i64. This test concerns the bit pattern.
+It does not permit boxing a USize as a UInt64 in the source semantics. -/
+def I64Argument (v : Option Value) (n : UInt64) : Prop :=
+  v = some (.scalar (.uint64 n)) ∨ v = some (.usize n)
+
+private theorem i64_of_related {w : RefinementWitness} {k : AbiKind}
+    {v : Value} {word : Wasm.Value} {n : UInt64}
+    (related : PhysicalValueRel w k word v) :
+    v = .scalar (.uint64 n) ∨ v = .usize n ↔ word = .i64 n := by
+  cases related with
+  | word64 rel => cases rel <;> simp
+  | word32 rel => cases rel <;> simp
+  | float32Bits rel => cases rel; simp
+  | float64Bits rel => cases rel; simp
+
 private theorem rowReady {env : Env} {f : FVarId} {v : Value}
     {ls : Wasm.Locals} {slot : Nat} {w : RefinementWitness} {sf : Fir.Wasm.Function}
     {xs : List (LCNF.Arg .impure)} {vs : List Value} {code : Wasm.Program}
@@ -25,19 +40,29 @@ private theorem rowReady {env : Env} {f : FVarId} {v : Value}
     (room : slot < ls.params.length + ls.locals.length)
     (row : List.Forall₂ (TargetArgInstruction sf) xs code)
     (read : List.Forall₂ (fun a v' => evalArg (bind env f v) a = .ok v') xs vs) :
-    ∃ values, ConstructorArgsReady ls code values := by
+    (∃ values, ConstructorArgsReady ls code values) ∧
+    ∀ l, v = .object (.heap l) → ∀ (i : Nat) (n : UInt64), I64Argument vs[i]? n ↔
+      ∃ j, code[i]? = some (.localGet j) ∧ j ≠ slot ∧ ls.get j = some (.i64 n) := by
   induction row generalizing vs with
-  | nil => exact ⟨_, .nil⟩
+  | nil =>
+    cases read
+    exact ⟨⟨_, .nil⟩, by simp [I64Argument]⟩
   | cons head _ ih =>
     obtain ⟨y, _, eq, tail, rfl⟩ := List.forall₂_cons_left_iff.mp read
-    obtain ⟨_, ready⟩ := ih tail
+    obtain ⟨⟨_, ready⟩, later⟩ := ih tail
     cases head with
-    | erased => exact ⟨_, .erased ready⟩
+    | erased =>
+      cases eq
+      refine ⟨⟨_, .erased ready⟩, ?_⟩
+      intro l ptr i n
+      cases i with
+      | zero => simp [I64Argument]
+      | succ i => exact later l ptr i n
     | @fvar id i found =>
       have hit : lookup (bind env f v) id = some y := by
         cases h : lookup (bind env f v) id <;> simp [evalArg, h] at eq
         exact congrArg some eq
-      rcases (lookup_bind_iff env f v id).mp ⟨y, hit⟩ with same | ⟨_, old⟩
+      by_cases same : f.name = id.name
       · have sameId : f = id := congrArg FVarId.mk same
         subst id
         cases Option.some.inj (binder.symm.trans found)
@@ -47,16 +72,31 @@ private theorem rowReady {env : Env} {f : FVarId} {v : Value}
           · exact ⟨_, List.getElem?_eq_getElem (by assumption)⟩
           · exact ⟨_, List.getElem?_eq_getElem (by omega)⟩
         obtain ⟨_, prior⟩ := avail
-        exact ⟨_, .localGet prior ready⟩
-      · obtain ⟨_, _, _, index, _, prior, _⟩ := state old
+        refine ⟨⟨_, .localGet prior ready⟩, ?_⟩
+        intro l ptr k n
+        cases k with
+        | zero =>
+          rw [lookup_bind_self, Option.some.injEq] at hit
+          simp [I64Argument, ← hit, ptr]
+        | succ k => exact later l ptr k n
+      · have old : lookup env id = some y := by
+          simpa [Fir.LeanIR.Impure.bind, Fir.LeanIR.Impure.lookup, same] using hit
+        obtain ⟨_, _, word, index, _, prior, related⟩ := state old
         cases Option.some.inj (index.symm.trans found)
-        exact ⟨_, .localGet prior ready⟩
+        refine ⟨⟨_, .localGet prior ready⟩, ?_⟩
+        intro l ptr k n
+        cases k with
+        | zero =>
+          have ne := findFVar?_ne_of_name_ne _ (Ne.symm same) index binder
+          simpa [-Wasm.Locals.get, I64Argument, ne, prior] using i64_of_related (n := n) related
+        | succ k => exact later l ptr k n
 
 variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
   {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
 
 /-- Identify the instruction at the tracked argument and justify the
-whole row against the caller's locals before setting the new slot. -/
+whole row against the caller's locals before setting the new slot.
+An i64 argument reads its bits from a different slot, and conversely. -/
 theorem NamedHop.forwarded (h : NamedHop a)
     {ctx : Fir.Wasm.Context} {kinds : Array AbiKind} {code : List Fir.Wasm.Instruction}
     {sf : Fir.Wasm.Function} {sm : Fir.Wasm.Module} {labels : LabelContext}
@@ -66,7 +106,10 @@ theorem NamedHop.forwarded (h : NamedHop a)
     (room : slot < ls.params.length + ls.locals.length)
     (compiled : compileDeclarationArguments ctx h.receiver h.args = .ok (code, kinds))
     (adapt : instructions sm sf labels code = .ok named) :
-    named[h.index]? = some (.localGet slot) ∧ ∃ old, ConstructorArgsReady ls named old := by
+    named[h.index]? = some (.localGet slot) ∧
+    (∃ old, ConstructorArgsReady ls named old) ∧
+    ∀ (i : Nat) (n : UInt64), I64Argument h.values[i]? n ↔
+      ∃ j, named[i]? = some (.localGet j) ∧ j ≠ slot ∧ ls.get j = some (.i64 n) := by
   let normalized := normalizePapArgs h.receiver.params.toList h.args.toList
   have len : h.receiver.params.toList.length = h.args.toList.length := by
     rw [Array.length_toList, Array.length_toList, ← bindParams_size_eq h.bound,
@@ -108,6 +151,10 @@ theorem NamedHop.forwarded (h : NamedHop a)
   have eval : evalArgs h.before.env normalized.toArray = .ok h.values := by
     rw [papVoid_eval_normalize _ _ _ len values, Array.toArray_toList, h.read]
   rw [h.pass.envEq] at eval
-  exact ⟨read, rowReady state binder room row (evaluatedArguments eval)⟩
+  obtain ⟨prior, lane⟩ := rowReady state binder room row (evaluatedArguments eval)
+  refine ⟨read, prior, ?_⟩
+  intro i n
+  rw [← Array.getElem?_toList]
+  exact lane s.runtime.nextLocation rfl i n
 end PapTargets
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

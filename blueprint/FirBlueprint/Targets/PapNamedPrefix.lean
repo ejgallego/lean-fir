@@ -54,9 +54,7 @@ structure NumericHop (h : NamedHop a) (n : UInt64) where
   receiver : Wasm.Function
   found : m.wasmModule.funcs[call - m.wasmModule.imports.length]? = some receiver
   input : Nat
-  inputSlot : Nat
-  scalar : named[input]? = some (.localGet inputSlot)
-  separate : inputSlot ≠ slot
+  inputValue : I64Argument h.values[input]? n
   boxId : Nat
   boxKind : AbiKind
   boxIndex : callIndex? sm (.runtime (.box .uint64 boxKind)) = some boxId
@@ -66,7 +64,6 @@ structure NumericHop (h : NamedHop a) (n : UInt64) where
   w : RefinementWitness
   state : FirTalos.Concrete.StateRelated caller s.runtime s.env initial ls w
   fits : slot < ls.params.length + ls.locals.length
-  read : ls.get inputSlot = some (.i64 n)
   dispatch : w.closureDispatch = initial.host.closureDispatch
   descriptors : w.closureDescriptors = initial.host.closureDescriptors
   installed : initial.host.closureDispatch = sm.closureDispatch
@@ -179,12 +176,13 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
   have update : LocalUpdate p.ls caller p.slot ptr := by
     exact localUpdate_of_set? (after := bound) write
   obtain ⟨_, _, compiledNamed, adaptedNamed⟩ := p.namedArgs
-  obtain ⟨passes, old, prior⟩ :=
+  obtain ⟨passes, ⟨old, prior⟩, lane⟩ :=
     h.forwarded p.state.2.2 p.binder p.fits compiledNamed adaptedNamed
   obtain ⟨vs, named⟩ := readsAfterSet prior update
   have size := (readLength named).trans callee.2
   have cap := readAt named passes update.1
-  have scalar := readAt named p.scalar ((update.2 p.separate).trans p.read)
+  obtain ⟨_, instruction, separate, word⟩ := (lane p.input n).mp p.inputValue
+  have scalar := readAt named instruction ((update.2 separate).trans word)
   have papPath := importSet (step := partialApplyStep fn d.params.size caps.size p.fields p.kind)
     (frames := frames) (rest := p.retain ++ (p.named ++ .call p.call :: rest))
     reads p.adapted p.resolved p.papIndex papContract count.symm rfl (call p.kind) write

@@ -479,10 +479,10 @@ private theorem checksReturn (keepBox : Bool) (early : Bool) (n : UInt64) (stack
       retain := [], retained := rfl, named := [.localGet 0, .localGet 2]
       namedArgs := ⟨_, _, compiled, named⟩, call := receiverId early, namedIndex
       receiver := recv, found := by rw [sub]; exact hRecv
-      input := 0, inputSlot := 0, scalar := rfl, separate := by decide
+      input := 0, inputValue := Or.inl rfl
       boxId := 0, boxKind := .tobject, boxIndex, dst := 2
       initial := replaceHeap (initialStore sm m.wasmModule) heap
-      ls := frame n word stack, w, state, fits := size.validIndex binder, read := rfl
+      ls := frame n word stack, w, state, fits := size.validIndex binder
       dispatch := table, descriptors := layouts, installed := rfl, layouts := rfl
       resources := ⟨by decide, ⟨_, _, tid, did⟩, reserve⟩ }
     obtain ⟨raw, origin, entryEq⟩ := adapted_body (program := program keepBox) (d := owner) (name := `main) (code := entryCode)
@@ -1284,6 +1284,38 @@ run_cmd do
       unless n == 19 && st.host.failure?.isNone && captured.value != supplied &&
           addr.value == (if fresh then supplied else captured.value) do
         throwError "wrong receiver address or payload"
+
+-- USize and UInt64 share a lane. Swap their positions at the named
+-- call and return the USize after the callback. The box must still
+-- read the UInt64 argument, which has a different bit pattern.
+open Fir.Wasm.Concrete in
+run_cmd do
+  let recv := decl `apply #[param s usizeType, param j objType, param x u64Type]
+    usizeType (.code (.let freshBox (.let applyDecl (.return s))))
+  let call := letDecl r usizeType (.fap `apply #[.fvar s, .fvar c, .fvar u])
+  let main := decl `main #[param u u64Type, param s usizeType] usizeType
+    (.code (.let boxDecl (.let makePap (.let call (.return r)))))
+  let prog : Fir.LeanIR.ImpureProgram := ⟨#[target, recv, main]⟩
+  let .ok _ := validateSupported prog | throwError "mixed i64 validation"
+  let size : UInt64 := 0xfedcba9876543210
+  let .done obs := runProgram 32 rejectExternals prog `main #[.scalar (.uint64 19), .usize size]
+    | throwError "mixed i64 source"
+  unless obs.outcome == .returned (.usize size) do throwError "wrong source lane"
+  for filter in [none, some (targets prog)] do
+    let .ok sm := lowerWithClosureTargetFilter prog filter | throwError "mixed i64 lowering"
+    let .ok adapted := FirTalos.adapt sm | throwError "mixed i64 adaptation"
+    let .ok hosts := resolveHosts sm | throwError "mixed i64 hosts"
+    let m := adapted.wasmModule
+    let some idx := m.findExport "main" | throwError "mixed i64 export"
+    let .Success [.i64 result, .i32 42] st :=
+        Wasm.run 192 m idx (initialStore sm m) [.i64 size, .i64 19, .i32 42] hosts.env
+      | throwError "mixed i64 target"
+    unless result == size do throwError "wrong target lane"
+    let some snap := st.host.closureApplication? | throwError "missing mixed i64 dispatch"
+    let fresh := snap.object.value + (ClosureLayout.ofCaptures snap.captureKinds).allocationBytes
+    let .ok (.uint64 payload) := readBoxedScalar st.host.runtime.heap .uint64
+        (Word32.ofUInt32 (UInt32.ofNat fresh)) | throwError "mixed i64 box"
+    unless payload == 19 && st.host.failure?.isNone do throwError "wrong boxed argument"
 
 -- A raw receiver may try to write the box into the closure parameter
 -- or scalar input. Neither is a supported fresh binder. Distinguish

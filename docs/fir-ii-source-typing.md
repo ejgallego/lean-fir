@@ -515,6 +515,23 @@ with an erased field between its two occurrences. Both retains can
 fit exactly. With one less free increment, the second occurrence
 violates the matcher's concrete capacity condition.
 
+## Recovering the scalar argument
+
+The [named argument proof](../blueprint/FirBlueprint/Targets/PapForwarded.lean)
+works in both directions. An evaluated UInt64 or USize at a given index
+corresponds exactly to a read at that position of the same i64 from
+a slot other than the newly bound closure. The proof follows the
+normalized argument list. An erased operand cannot carry that word.
+At the closure binding a previous scalar in the slot would be stale.
+Every other successful lookup uses the original caller's representation.
+
+The [numeric prefix](../blueprint/FirBlueprint/Targets/PapNamedPrefix.lean)
+therefore takes the source argument observation in place of a physical
+slot, instruction, separation proof and old read. The receiver box
+still needs the specified UInt64 effect. The lane equivalence does
+not allow substituting the two source types. The mixed input regression
+swaps them at the call, boxes the UInt64 and returns the USize.
+
 **Next experiment.** Compare the compiled direct and retained
 transfers through the same export proof. Check the parent and child
 counts and which box is returned in both lowerings.

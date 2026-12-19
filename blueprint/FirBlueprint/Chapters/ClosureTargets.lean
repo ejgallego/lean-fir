@@ -2064,10 +2064,17 @@ constructor, then writes an in-bounds local. Protect two live slots.
 The same unprotected slot may be written more than once.
 :::
 
-:::definition "pap-source-numeric" (parent := "execution") (uses := "pap-source-immediate, pap-source-hop, pap-source-retain, pap-source-resources, pap-source-stores, physical-argument-row, closure-target-selectedsite, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PassCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiverBox, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.addr, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.ReceiverCall, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.code, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.receiverPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.framesAtDispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.LoadedArm, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.Dispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PrefixDispatch") (autoDeps := false)
+:::definition "pap-source-i64" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.I64Argument") (autoDeps := false)
+A named argument carries a given Wasm i64 if its evaluated value is
+a UInt64 or a USize with those bits. The distinction between the two
+source types still matters to a box operation.
+:::
+
+:::definition "pap-source-numeric" (parent := "execution") (uses := "pap-source-i64, pap-source-immediate, pap-source-hop, pap-source-retain, pap-source-resources, pap-source-stores, physical-argument-row, closure-target-selectedsite, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PassCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiverBox, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.addr, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.ReceiverCall, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.code, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.receiverPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.framesAtDispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.LoadedArm, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.Dispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PrefixDispatch") (autoDeps := false)
 Start immediately before the caller reads the captures. Each module
 supplies its own adapted instructions, indices, tables, related caller
-frame and a separate readable scalar. Use the capture instructions emitted by
+frame and a position carrying the {bpref "pap-source-i64"}[required bits]
+in the evaluated named arguments. Use the capture instructions emitted by
 partial application. At a void position they can differ from raw
 argument reads. The closure goes through a named call, directly or
 after a retain.
@@ -2137,17 +2144,22 @@ compilation reads a local. The partial application instead writes a zero
 lane. The proof uses the value of that variable to justify the replacement.
 A live box at a void position would fail this typing premise.
 
-:::theorem "pap-source-forwarded" (parent := "execution") (uses := "pap-source-hop, physical-argument-row, concrete-state-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.forwarded") (autoDeps := false)
+:::theorem "pap-source-forwarded" (parent := "execution") (uses := "pap-source-hop, physical-argument-row, concrete-state-relation, pap-source-i64") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.forwarded") (autoDeps := false)
 Given related caller locals and an in-bounds slot for the fresh
 binding, the adapted named arguments read that slot at the closure
 position. All reads are possible even before writing the pointer.
+A position carries the requested i64 exactly when the instruction
+there reads a different slot containing that word.
 :::
 
-:::proof "pap-source-forwarded" (uses := "pap-source-canonical, pap-source-forward, named-entry-binding-domain")
+:::proof "pap-source-forwarded" (uses := "pap-source-canonical, pap-source-forward, physical-value-relation")
 A void position evaluates to an erased value. The fresh heap
 reference therefore survives normalization. For every variable,
 invert the successful lookup after binding. Either the old local
 already exists or the instruction reads the slot about to be written.
+In the first case the value relation identifies the physical lane.
+In the second the new value is a heap pointer, even if the old slot
+held an i64.
 :::
 
 :::theorem "pap-source-receiver-index" (parent := "execution") (uses := "pap-source-numeric") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.internal_call_index, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.receiverCall") (autoDeps := false)
@@ -2192,7 +2204,8 @@ Use the capture types from the source allocation and the
 {bpref "pap-source-canonical"}[canonical row] to read the actual
 operands from the initial frame. Use the {bpref "pap-source-allocation"}[allocation theorem] to obtain the host results. Execute
 these operations. Use the {bpref "pap-source-forwarded"}[forwarding proof]
-to read the named arguments after binding the pointer.
+to read the named arguments after binding the pointer. The scalar
+slot and its separation from the pointer follow from the evaluated row.
 The retain preserves the allocation cursor and clears the failure
 channel. Execute the {bpref "pap-source-writes"}[checked writes] on either
 side of the box. Apply the box budget and
@@ -2753,6 +2766,11 @@ The callback's result binder in turn preserves the
 {bpref "pap-source-survivor"}[receiver local]. The two boxes carry
 the same number. Their {bpref "pap-source-distinct-words"}[distinct addresses]
 show which one the receiver passed to the caller.
+
+The mixed input test reorders two arguments with different i64
+values. The receiver boxes the UInt64 and returns the USize after
+the callback. Both modules preserve the stack suffix and expose
+the expected box payload.
 
 A second program returns a box that the caller kept to itself.
 The projected box contains a different payload. With a shared or a
