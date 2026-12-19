@@ -1,3 +1,4 @@
+import FirTalos.ConcreteFinalLcnfTyping
 import FirTalos.ConcreteReuseCapacityCacheCorrectness
 import FirTalos.Adapter
 import Batteries.Tactic.OpenPrivate
@@ -16,6 +17,40 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
+
+/-- A successful function lookup identifies an actual adapted definition,
+with its exact symbolic origin and numeric index, independently of imports
+of the same name. -/
+theorem adapted_internal_function
+    {sm : Fir.Wasm.Module} {target : AdaptedModule} {ix : Nat} {name : Name}
+    (adapted : FirTalos.adapt sm = .ok target)
+    (functionTarget : FirTalos.findFunctionTarget? sm name = some ix) :
+    target.wasmModule.imports.length ≤ ix ∧
+      ∃ sf ∈ sm.functions, sf.name = name ∧
+        ∃ fn, FirTalos.function sm sf = .ok fn ∧
+          target.wasmModule.funcs[ix - target.wasmModule.imports.length]? = some fn := by
+  unfold FirTalos.findFunctionTarget? at functionTarget
+  cases idxEq : sm.functions.findIdx? (·.name == name) with
+  | none =>
+      simp [idxEq] at functionTarget
+  | some idx =>
+      simp only [idxEq, Option.map_some, Option.some.injEq] at functionTarget
+      obtain ⟨inBounds, matchesName, _⟩ :=
+        Array.findIdx?_eq_some_iff_getElem.mp idxEq
+      let sf := sm.functions[idx]
+      have sfMem : sf ∈ sm.functions := Array.getElem_mem inBounds
+      have sfName : sf.name = name := beq_iff_eq.mp matchesName
+      have sfFoundList : sm.functions.toList[idx]? = some sf := by
+        simp [sf]
+      obtain ⟨functions, functionsAdapted, targetLayout⟩ :=
+        FirTalos.Correctness.adapt_preserves_module_layout adapted
+      have importCount : target.wasmModule.imports.length = sm.imports.size :=
+        FirTalos.Correctness.adapt_preserves_import_count adapted
+      obtain ⟨fn, fnAdapted, fnFoundList⟩ :=
+        exceptListMapM_getElem?_eq_some functionsAdapted sfFoundList
+      refine ⟨by rw [importCount, ← functionTarget]; omega, sf, sfMem, sfName, fn, fnAdapted, ?_⟩
+      rw [importCount, ← functionTarget, targetLayout]
+      simpa using fnFoundList
 
 /--
 Recover the concrete Wasm non-import bound, target function row, parameter
@@ -54,32 +89,10 @@ theorem saturatedClosure_targetFunction_of_adapt
       FirTalos.findFunctionTarget? sm r.function) = some ix at callFound
     rw [noImport] at callFound
     exact callFound
-  unfold FirTalos.findFunctionTarget? at functionTarget
-  cases idxEq : sm.functions.findIdx? (·.name == r.function) with
-  | none =>
-      simp [idxEq] at functionTarget
-  | some idx =>
-      simp only [idxEq, Option.map_some, Option.some.injEq] at functionTarget
-      obtain ⟨inBounds, matchesName, _⟩ :=
-        Array.findIdx?_eq_some_iff_getElem.mp idxEq
-      let sf := sm.functions[idx]
-      have sfMem : sf ∈ sm.functions := Array.getElem_mem inBounds
-      have sfName : sf.name = r.function := beq_iff_eq.mp matchesName
-      have sfFoundList : sm.functions.toList[idx]? = some sf := by
-        simp [sf]
-      have ⟨hParams, hResults⟩ := rowShape sf sfMem sfName
-      obtain ⟨functions, functionsAdapted, targetLayout⟩ :=
-        FirTalos.Correctness.adapt_preserves_module_layout adapted
-      have importCount : target.wasmModule.imports.length = sm.imports.size :=
-        FirTalos.Correctness.adapt_preserves_import_count adapted
-      obtain ⟨fn, fnAdapted, fnFoundList⟩ :=
-        exceptListMapM_getElem?_eq_some functionsAdapted sfFoundList
-      have signature := FirTalos.Correctness.function_preserves_signature fnAdapted
-      refine ⟨by rw [importCount, ← functionTarget]; omega, fn, ?_, ?_, ?_⟩
-      · rw [importCount, ← functionTarget, targetLayout]
-        simpa using fnFoundList
-      · simp [Wasm.Function.numParams, signature.1, hParams]
-      · simp [signature.2.2, hResults]
+  obtain ⟨bound, sf, mem, name, fn, row, found⟩ := adapted_internal_function adapted functionTarget
+  obtain ⟨n, one⟩ := rowShape sf mem name
+  have sig := function_preserves_signature row
+  exact ⟨bound, fn, found, by simp [Wasm.Function.numParams, sig.1, n], by simp [sig.2.2, one]⟩
 
 private theorem lowerWithClosureTargetFilter_parts
     {program : Fir.LeanIR.ImpureProgram}
@@ -213,7 +226,7 @@ private theorem findImportTarget?_eq_none_of_lowerWithClosureTargetFilter
                 rw [bodyEq] at externalValue
                 contradiction
 
-private theorem lowerDeclWithClosureCandidates_name
+private theorem lowerDecl_origin
     {program : Fir.LeanIR.ImpureProgram}
     {cachedDeclarations : Array Name}
     {closureCandidates? : Option (Array (LCNF.Decl .impure))}
@@ -221,7 +234,9 @@ private theorem lowerDeclWithClosureCandidates_name
     {sf : Fir.Wasm.Function}
     (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
       closureCandidates? declaration = .ok (some sf)) :
-    sf.name = declaration.name := by
+    sf.name = declaration.name ∧
+      (∃ ps, addDeclarationParams program declaration = .ok ps ∧ sf.params.toList = ps.reverse) ∧
+      (∀ k, effectiveDeclarationResultKind? declaration = some k → sf.results = #[k]) := by
   unfold Fir.Wasm.lowerDeclWithClosureCandidates at lowered
   cases valueEq : declaration.value with
   | extern _ =>
@@ -254,7 +269,10 @@ private theorem lowerDeclWithClosureCandidates_name
                       | some kind =>
                           simp only [effEq, pure, Except.pure,
                             Except.ok.injEq, Option.some.injEq] at lowered
-                          rw [← lowered]
+                          subst sf
+                          exact ⟨rfl, ⟨_, rfl, by simp⟩, fun k eq => by
+                            cases eq
+                            rfl⟩
                       | none =>
                           simp only [effEq] at lowered
                           cases resEq : Fir.Wasm.resultKinds declaration.type with
@@ -262,107 +280,27 @@ private theorem lowerDeclWithClosureCandidates_name
                           | ok results =>
                               simp only [resEq, pure, Except.pure,
                                 Except.ok.injEq, Option.some.injEq] at lowered
-                              rw [← lowered]
+                              subst sf
+                              exact ⟨rfl, ⟨_, rfl, by simp⟩, fun _ eq => by
+                                contradiction⟩
 
-private theorem lowerDeclWithClosureCandidates_rowShape
-    {program : Fir.LeanIR.ImpureProgram}
-    {cachedDeclarations : Array Name}
-    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
-    {declaration : LCNF.Decl .impure}
-    {sf : Fir.Wasm.Function}
-    {parameterKinds : Array AbiKind}
-    {resultKind : AbiKind}
-    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
-      closureCandidates? declaration = .ok (some sf))
-    (paramUnique : Fir.Wasm.declarationParameterIdsUnique declaration = true)
-    (parametersKnown :
-      Fir.Wasm.declarationParameterKinds? program declaration = some parameterKinds)
-    (targetResult :
-      Fir.Wasm.effectiveDeclarationResultKind? declaration = some resultKind) :
-    sf.params.size = parameterKinds.size ∧ sf.results.size = 1 := by
-  unfold Fir.Wasm.lowerDeclWithClosureCandidates at lowered
-  cases valueEq : declaration.value with
-  | extern _ =>
-      simp [valueEq, pure, Except.pure] at lowered
-  | code code =>
-      simp only [valueEq, Bind.bind, Except.bind] at lowered
-      cases paramsEq : Fir.Wasm.addDeclarationParams program declaration with
-      | error _ => simp [paramsEq] at lowered
-      | ok paramLocals =>
-          simp only [paramsEq] at lowered
-          cases localsEq : Fir.Wasm.collectLocals [] code with
-          | error _ => simp [localsEq] at lowered
-          | ok rawLocals =>
-              simp only [localsEq] at lowered
-              cases refinedEq :
-                  Fir.Wasm.refineNamedCallLocalKinds program rawLocals code with
-              | error _ => simp [refinedEq] at lowered
-              | ok bodyLocals =>
-                  simp only [refinedEq] at lowered
-                  cases bodyEq :
-                      Fir.Wasm.compileCode {
-                        program := program
-                        localKinds := paramLocals.reverse ++ bodyLocals.reverse
-                        cachedDeclarations := cachedDeclarations
-                        closureCandidates? := closureCandidates? } code with
-                  | error _ => simp [bodyEq] at lowered
-                  | ok body =>
-                      simp only [bodyEq, targetResult, pure, Except.pure,
-                        Except.ok.injEq, Option.some.injEq] at lowered
-                      have namesNodup := declarationParameterNamesNodup paramUnique
-                      unfold Fir.Wasm.declarationParameterKinds? at parametersKnown
-                      rw [Array.mapM_eq_mapM_toList] at parametersKnown
-                      cases listKnown :
-                          declaration.params.toList.mapM
-                            (Fir.Wasm.declarationParamKind? program declaration) with
-                      | none => simp [listKnown] at parametersKnown
-                      | some listKinds =>
-                          have kindsEq : parameterKinds = listKinds.toArray := by
-                            simpa [listKnown] using parametersKnown.symm
-                          have folded := declarationParamFold_exact
-                            (program := program) (declaration := declaration)
-                            (params := declaration.params.toList) (kinds := listKinds)
-                            (locals := []) namesNodup (by simp) listKnown
-                          unfold Fir.Wasm.addDeclarationParams at paramsEq
-                          change declaration.params.foldlM
-                              (declarationParamStep program declaration) [] =
-                            .ok paramLocals at paramsEq
-                          rw [← Array.foldlM_toList, folded] at paramsEq
-                          have localsEq' :
-                              paramLocals =
-                                ((declaration.params.toList.zip listKinds).map
-                                  (fun pair => (pair.fst.fvarId, pair.snd))).reverse := by
-                            simpa using (Except.ok.inj paramsEq).symm
-                          have lenKinds : listKinds.length = declaration.params.toList.length := by
-                            have go : ∀ (ps : List (LCNF.Param .impure)) (ks : List AbiKind),
-                                ps.mapM (Fir.Wasm.declarationParamKind? program declaration) =
-                                  some ks → ks.length = ps.length := by
-                              intro ps
-                              induction ps with
-                              | nil =>
-                                  intro ks h
-                                  simp only [List.mapM_nil, pure,
-                                    Option.some.injEq] at h
-                                  subst ks
-                                  rfl
-                              | cons p rest ih =>
-                                  intro ks h
-                                  cases hp : Fir.Wasm.declarationParamKind? program declaration p with
-                                  | none => simp [List.mapM_cons, hp] at h
-                                  | some k =>
-                                      cases hr : rest.mapM
-                                          (Fir.Wasm.declarationParamKind? program declaration) with
-                                      | none => simp [List.mapM_cons, hp, hr] at h
-                                      | some ks' =>
-                                          simp only [List.mapM_cons, hp, hr, Bind.bind,
-                                            Option.bind_some, pure,
-                                            Option.some.injEq] at h
-                                          subst ks
-                                          simp [ih ks' hr]
-                            exact go declaration.params.toList listKinds listKnown
-                          subst sf
-                          subst parameterKinds
-                          simp [localsEq', lenKinds]
+private theorem parameter_bindings
+    {program : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
+    {ks : Array AbiKind} {ps : LocalKinds}
+    (distinct : (d.params.toList.map (·.fvarId.name)).Nodup)
+    (known : declarationParameterKinds? program d = some ks)
+    (add : addDeclarationParams program d = .ok ps) :
+    ps.reverse = (d.params.toList.zip ks.toList).map fun p => (p.1.fvarId, p.2) := by
+  unfold declarationParameterKinds? at known
+  rw [Array.mapM_eq_mapM_toList] at known
+  cases eq : d.params.toList.mapM (declarationParamKind? program d) with
+  | none => simp [eq] at known
+  | some kinds =>
+    have same : ks = kinds.toArray := by simpa [eq] using known.symm
+    have fold := declarationParamFold_exact (locals := []) distinct (by simp) eq
+    change d.params.foldlM (declarationParamStep program d) [] = .ok ps at add
+    rw [← Array.foldlM_toList, fold] at add
+    simp [same, ← Except.ok.inj add]
 
 private theorem declarationParameterIdsUnique_of_validateSupported
     {program : Fir.LeanIR.ImpureProgram}
@@ -390,6 +328,58 @@ private theorem declarationParameterIdsUnique_of_validateSupported
   unfold Fir.Wasm.supportedDecl at supported
   simp only [Bool.and_eq_true] at supported
   exact supported.2.1.1
+
+/-- Recover a callback's exact parameter bindings, result and internal
+function in either lowering from its source row and function lookup.
+This requires no full closure-call resolution or imported call index. -/
+theorem lowered_internal_function
+    {program : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
+    {ks : Array AbiKind} {result : AbiKind} {filter : Option (Array Name)}
+    {sm : Fir.Wasm.Module} {target : AdaptedModule} {ix : Nat} {name : Name}
+    (unique : program.NamesUnique)
+    (source : program.findDecl? name = some d)
+    (distinct : (d.params.toList.map (·.fvarId.name)).Nodup)
+    (known : declarationParameterKinds? program d = some ks)
+    (output : effectiveDeclarationResultKind? d = some result)
+    (lowered : lowerWithClosureTargetFilter program filter = .ok sm)
+    (adapted : FirTalos.adapt sm = .ok target)
+    (index : FirTalos.findFunctionTarget? sm d.name = some ix) :
+    target.wasmModule.imports.length ≤ ix ∧
+      ∃ sf ∈ sm.functions, sf.name = d.name ∧
+        sf.params.toList = (d.params.toList.zip ks.toList).map (fun p => (p.1.fvarId, p.2)) ∧
+        sf.results = #[result] ∧ ∃ fn, FirTalos.function sm sf = .ok fn ∧
+          target.wasmModule.funcs[ix - target.wasmModule.imports.length]? = some fn ∧
+          fn.numParams = ks.size ∧ fn.results.length = 1 := by
+  obtain ⟨bound, sf, mem, same, fn, row, found⟩ := adapted_internal_function adapted index
+  obtain ⟨functionsEq, _⟩ := lowerWithClosureTargetFilter_parts lowered
+  have functionsList :
+      program.decls.toList.filterMapM
+          (Fir.Wasm.lowerDeclWithClosureCandidates program
+            (Fir.Wasm.cachedDeclarationNames program)
+            (filter.map fun names =>
+              program.decls.filter fun target => names.contains target.name)) =
+        .ok sm.functions.toList := by
+    rw [← Array.toList_filterMapM, functionsEq]
+    rfl
+  have targetMember : d ∈ program.decls.toList := by
+    obtain ⟨_, index, inBounds, selected, _⟩ :=
+      Array.find?_eq_some_iff_getElem.mp source
+    have member : d ∈ program.decls := by
+      rw [← selected]
+      exact Array.getElem_mem inBounds
+    simpa using member
+  obtain ⟨decl, member, origin⟩ :=
+    exceptListFilterMapM_source_of_mem functionsList (show sf ∈ sm.functions.toList by simpa using mem)
+  obtain ⟨declName, ⟨ps, add, bindings⟩, out⟩ := lowerDecl_origin origin
+  have eq := declaration_eq_of_namesUnique unique member targetMember (declName.symm.trans same)
+  subst decl
+  have params := bindings.trans (parameter_bindings distinct known add)
+  have arity := congrArg List.length params
+  have size := declarationParameterKinds?_size_of_some known
+  simp [size] at arity
+  have sig := function_preserves_signature row
+  exact ⟨bound, sf, mem, same, params, out _ output, fn, row, found,
+    by simp [Wasm.Function.numParams, sig.1, arity, size], by simp [sig.2.2, out _ output]⟩
 
 /--
 Discharge both generated-source row facts directly from real production lowering
@@ -421,38 +411,13 @@ theorem saturatedClosure_targetFunction_of_lowerWithClosureTargetFilter
   have noImport : FirTalos.findImportTarget? sm (.declaration r.function) = none :=
     findImportTarget?_eq_none_of_lowerWithClosureTargetFilter
       namesUnique lowered r.targetFound r.bodyEq
-  obtain ⟨functionsEq, _⟩ := lowerWithClosureTargetFilter_parts lowered
-  have functionsList :
-      ctx.program.decls.toList.filterMapM
-          (Fir.Wasm.lowerDeclWithClosureCandidates ctx.program
-            (Fir.Wasm.cachedDeclarationNames ctx.program)
-            (closureTargets?.map fun names =>
-              ctx.program.decls.filter fun target => names.contains target.name)) =
-        .ok sm.functions.toList := by
-    rw [← Array.toList_filterMapM, functionsEq]
-    rfl
-  have targetMember : r.target ∈ ctx.program.decls.toList := by
-    obtain ⟨_, index, inBounds, selected, _⟩ :=
-      Array.find?_eq_some_iff_getElem.mp r.targetFound
-    have member : r.target ∈ ctx.program.decls := by
-      rw [← selected]
-      exact Array.getElem_mem inBounds
-    simpa using member
-  have rowShape : ∀ sf ∈ sm.functions, sf.name = r.function →
-      sf.params.size = r.parameterKinds.size ∧ sf.results.size = 1 := by
-    intro sf sfMem sfName
-    have sfListMem : sf ∈ sm.functions.toList := by simpa using sfMem
-    obtain ⟨sourceDecl, sourceDeclMem, loweredDecl⟩ :=
-      exceptListFilterMapM_source_of_mem functionsList sfListMem
-    have sourceDeclName : sourceDecl.name = r.function :=
-      (lowerDeclWithClosureCandidates_name loweredDecl).symm.trans sfName
-    have declEq : sourceDecl = r.target :=
-      declaration_eq_of_namesUnique namesUnique sourceDeclMem targetMember
-        (sourceDeclName.trans r.targetName.symm)
-    subst declEq
-    exact lowerDeclWithClosureCandidates_rowShape loweredDecl
-      paramUnique r.parametersKnown r.targetResult
-  exact saturatedClosure_targetFunction_of_adapt r adapted callFound noImport rowShape
+  change (FirTalos.findImportTarget? sm (.declaration r.function) <|>
+    FirTalos.findFunctionTarget? sm r.function) = some ix at callFound
+  rw [noImport, ← r.targetName] at callFound
+  obtain ⟨bound, _, _, _, _, _, fn, _, found, arity, one⟩ :=
+    lowered_internal_function namesUnique r.targetFound (declarationParameterNamesNodup paramUnique)
+      r.parametersKnown r.targetResult lowered adapted callFound
+  exact ⟨bound, fn, found, arity, one⟩
 
 /--
 Corollary for ordinary supported lowering `Fir.Wasm.lowerSupported`, requiring
