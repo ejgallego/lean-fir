@@ -4722,8 +4722,8 @@ The continuation starts after four source transitions plus one per
 count instruction. The cursor advances by two. The second closure holds
 the combined captures. The first survives exactly when the scan ended
 above one. Every older lookup has the predicted result. The source can
-take the fresh closure immediately without changing any lookup for
-a captured address. The caller retains its number of local slots.
+take the fresh closure immediately. No capture names this fresh
+closure. The caller retains its number of local slots.
 The initial test characterizes when
 all its captures are live and satisfy the dispatch bound. Any Wasm
 postcondition proved for the related continuation carries back to the

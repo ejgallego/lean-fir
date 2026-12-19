@@ -652,22 +652,29 @@ controls make no claim about what Lean itself emits.
 
 The [two-call proof](../blueprint/FirBlueprint/Targets/CompiledPapRcReapply.lean)
 covers an adapted block in a supported function. Its first call
-underapplies the closure. Its second call immediately saturates the
-result and projects a parameter. The first result-slot write preserves
-the caller width. The first call also proves that the source can take
-the new closure and that the initial ownership condition guarantees
-the required room. This lets the [same projection step](../blueprint/FirBlueprint/Targets/CompiledProjectionStep.lean)
-handle both the initial and enlarged closure. The chosen position ranges
-over the original captures and both argument rows. The source takes
-eight steps plus the initial count schedule. The Wasm result is a
-continuation proof for ordinary supported lowering.
+underapplies the closure. Its second call saturates the result and
+projects a parameter. Each call can follow a checked count schedule
+on its own closure. All captured addresses predate the second allocation,
+so edits to the new parent preserve the room and liveness of its
+captures. An empty second schedule gives immediate application.
+
+The first result-slot write preserves the caller width. The
+[same projection step](../blueprint/FirBlueprint/Targets/CompiledProjectionStep.lean)
+handles the initial and enlarged closures. The selected parameter
+ranges over the original captures and both argument rows. The
+source takes eight steps plus both count schedules. The result
+includes exact lookups for both parents and all older addresses.
+The Wasm proof transports the continuation through ordinary supported
+lowering.
 
 A second control uses three distinct boxes with equal payloads. The
 first appears twice around an erased slot and again in the next row.
-Returning a parameter from each row tests the actual address. A
-dispatch before the allocation in declaration order forces filtered
-lowering to change the numeric target. The test also shares the second
-closure, a case outside the immediate second take proved here.
+Returning a parameter from each row tests the actual address. An
+earlier dispatch in declaration order forces filtered lowering to
+change the numeric target. The test checks the exact source fuel
+threshold and both parents' counts. A scalar control reverses a
+balanced pair of edits. Releasing the sole owner first invalidates
+the address and the following increment fails in both models.
 
 ## Reproduction and limits
 

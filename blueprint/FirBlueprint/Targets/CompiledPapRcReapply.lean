@@ -6,10 +6,10 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-/-- Apply the result of an underapplication, saturating a projection
-callback. Both calls use the same target and the same input ownership
-budget. The resulting lookup identifies the projected argument across
-all three rows. Heap references from the two captured rows stay live. -/
+/-- Apply an enlarged closure to saturate a projection callback.
+Allow a checked count schedule on each parent. The initial ownership
+condition suffices for both calls. Each parent loses one owner on
+consumption and the older cells record the effects of both takes. -/
 theorem compiledPap_rc_reapply
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
     {sourceCode : LCNF.Code .impure} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
@@ -43,9 +43,11 @@ theorem compiledPap_rc_reapply
     {last : LCNF.LetDecl .impure} {lastArgs : Array (LCNF.Arg .impure)}
     {lastKinds : Array AbiKind} {lastCode : List Fir.Wasm.Instruction}
     {lastValues : Array Value} {lastKind : AbiKind}
+    {later : List (Bool × Nat)} {remaining : Nat}
     (adapted : CodeAdapted context sm sf labels
-      (.let pap (rcPrefix pap.fvarId steps (.let decl (.let last k)))) code)
+      (.let pap (rcPrefix pap.fvarId steps (.let decl (rcPrefix decl.fvarId later (.let last k))))) code)
     (balance : rcBalance 1 steps = some owners)
+    (nextBalance : rcBalance 1 later = some remaining)
     (callKindEq : checkedAbiKind decl.type = .ok callKind)
     (callSlot : getLocal context decl.fvarId = .ok (.localGet decl.fvarId, callKind))
     (heapCall : callKind = .object ∨ callKind = .tobject)
@@ -94,6 +96,16 @@ theorem compiledPap_rc_reapply
         (captures ++ values ++ lastValues)[i]? = some value) ∧
       (∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
         ∃ c, findCell? final.heap l = some c ∧ c.live = true) ∧
+      findCell? final.heap (runtime.nextLocation + 1) =
+        some { semanticClosureCell target.name target.params.size (captures ++ values) with
+          rc := remaining - 1, live := decide (1 < remaining) } ∧
+      findCell? final.heap runtime.nextLocation =
+        some (cellAfterTake remaining (captures ++ values) runtime.nextLocation
+          { semanticClosureCell target.name target.params.size captures with
+            rc := owners - 1, live := decide (1 < owners) }) ∧
+      (∀ l, l < runtime.nextLocation → findCell? final.heap l =
+        ((findCell? runtime.heap l).map (cellAfterTake owners captures l)).map
+          (cellAfterTake remaining (captures ++ values) l)) ∧
       final.nextLocation = runtime.nextLocation + 2 ∧
       ExecutionState provider final next nextWitness reserve ∧
       ClosureAllocationsAbiAligned context.program nextWitness ∧
@@ -104,42 +116,65 @@ theorem compiledPap_rc_reapply
       FirTalos.Concrete.StateRelated sf final finalEnv next updated nextWitness ∧
       CodeAdapted context sm sf labels k rest ∧
       ∀ (externals : ExternalImpl),
-        (ExecSteps externals (steps.length + 8)
-          { program := context.program, control := .code (.let pap (rcPrefix pap.fvarId steps (.let decl (.let last k))))
+        (ExecSteps externals (steps.length + 4 + later.length + 4)
+          { program := context.program
+            control := .code (.let pap (rcPrefix pap.fvarId steps
+              (.let decl (rcPrefix decl.fvarId later (.let last k)))))
             env, runtime }
           { program := context.program, control := .code k, env := finalEnv, runtime := final }) ∧
         ∀ tail Q,
           FirTalos.Concrete.CodeWP context sm sf labels module.wasmModule hosts.env
             final finalEnv k rest next updated nextWitness tail Q →
           FirTalos.Concrete.CodeWP context sm sf labels module.wasmModule hosts.env
-            runtime env (.let pap (rcPrefix pap.fvarId steps (.let decl (.let last k))))
-            code
-            initial locals witness tail Q := by
+            runtime env (.let pap (rcPrefix pap.fvarId steps
+              (.let decl (rcPrefix decl.fvarId later (.let last k)))))
+            code initial locals witness tail Q := by
   obtain ⟨refs, bound⟩ := room.first (heapArgumentsBeforeNext state.related.heap envRelated evaluated)
-  obtain ⟨tailCode, before, store, frame, w, _, _, ⟨after, taken, same⟩, ready, hit, cursor,
+  obtain ⟨tailCode, before, store, frame, w, first, older, ⟨_, _, absent⟩, ready, hit, cursor,
       callState, abi, tables, desc, grew, firstFrame, width, related, tailAdapted, firstRun⟩ :=
     compiledPap_rc_underapply spec producer targetFound kindEq resultCompiled heapResult row
       evaluated arityFits parameters fixedRefine candidates allowed call nonempty adapted
       balance callKindEq callSlot heapCall newCompiled arguments under newRefine refs bound
       lengths envRelated aligned dispatch descriptors size state
+  -- Editing only the enlarged parent cannot touch its captures.
+  have kindOk : callKind.refines .tobject = true := by
+    rcases heapCall with rfl | rfl <;> rfl
+  obtain ⟨middle, current, body, atCall, cursor', same, currentState, countFrame,
+      callAdapted, countRun, countWP⟩ :=
+    rcPrefix_simulates spec callSlot kindOk (by simp [lookupValue]) related.2.2
+      tailAdapted hit rfl rfl nextBalance callState
   obtain ⟨live, capacity⟩ := ready.mp room
+  obtain ⟨refsNow, capacityNow⟩ := rcCapture_transport same absent live capacity
+  have owned := (rcBalance_accounting Nat.zero_lt_one (by decide) nextBalance).1
+  obtain ⟨after, taken⟩ := takeClosureApplication_exists atCall rfl rfl (.inl owned) refsNow
+  obtain ⟨finalParent, children⟩ := rcCall_cells atCall rfl taken absent
   obtain ⟨value, calleeEnv, rest, next, updated, binding, read, position, post,
       stepFrame, shared, adaptedTail, run⟩ :=
     compiledProjection_step spec targetFound parameters candidates allowed again positive
-      tailAdapted lastKindEq lastSlot caches projection effective result safe lastCompiled
-      lastEvaluated saturated lastRefine (lookup_bind_self _ _ _) hit rfl rfl taken capacity
-      width related.2.2 abi callState
+      callAdapted lastKindEq lastSlot caches projection effective result safe lastCompiled
+      lastEvaluated saturated lastRefine (lookup_bind_self _ _ _) atCall rfl rfl taken capacityNow
+      width related.2.2 abi currentState
+  -- Compose both frame guarantees with the intervening count edits.
   refine ⟨value, calleeEnv, rest, after, next, updated, w, binding, read, position, ?_,
-    (closureTake_frame taken).1.trans cursor, post, abi, tables, desc, grew,
-    HeaderCapacityTransport.transAcross firstFrame (WitnessTransport.ofExtension grew) stepFrame,
+    finalParent, ?_, ?_, (closureTake_frame taken).1.trans (cursor'.trans cursor),
+    post, abi, tables, desc, grew, HeaderCapacityTransport.transAcross firstFrame
+      (WitnessTransport.ofExtension grew)
+      (HeaderCapacityTransport.transAcross countFrame (WitnessTransport.refl w) stepFrame),
     shared, adaptedTail, ?_⟩
   · intro l m
-    rw [same l m]
-    exact live l m
+    have ne : l ≠ runtime.nextLocation + 1 := fun e => absent (e ▸ m)
+    obtain ⟨c, found, active⟩ := refsNow l m
+    obtain ⟨c', h, live', _⟩ := (closureTake_frame taken).2 l c ne found active
+    exact ⟨c', h, live'⟩
+  · have ne := Nat.ne_of_lt (Nat.lt_succ_self runtime.nextLocation)
+    rw [children _ ne, same _ ne, first, Option.map_some]
+  · intro l h
+    have ne := Nat.ne_of_lt (Nat.lt_succ_of_lt h)
+    rw [children _ ne, same _ ne, older _ h]
   intro externals
   obtain ⟨firstSource, firstWP⟩ := firstRun externals
   obtain ⟨lastSource, lastWP⟩ := run externals
-  exact ⟨appendSourceSteps (m := steps.length + 4) (n := 4) firstSource (lastSource [] []),
-    fun tail Q h => firstWP tail Q (lastWP tail Q h)⟩
+  exact ⟨appendSourceSteps (appendSourceSteps firstSource (countRun externals)) (lastSource [] []),
+    fun tail Q h => firstWP tail Q (countWP tail Q (lastWP tail Q h))⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

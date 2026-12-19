@@ -130,7 +130,8 @@ theorem compiledPap_rc_prefix
 /-- Execute a creation and an underapplication separated by a finite
 sequence of increments and decrements on the new closure. Recover each
 let and the intervening imports from adaptation of the entire program.
-The final heap records every older lookup. Read off the exact conditions
+The final heap records every older lookup. No capture names the new
+parent, so its count can be edited independently. Read off the conditions
 for liveness and capacity of the enlarged row from the original heap. -/
 theorem compiledPap_rc_underapply
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
@@ -198,8 +199,7 @@ theorem compiledPap_rc_underapply
         (findCell? runtime.heap l).map (cellAfterTake owners captures l)) ∧
       (∃ after, Fir.LeanIR.Impure.takeClosureApplication final (runtime.nextLocation + 1) =
           .ok (after, target.name, target.params.size, captures ++ values) ∧
-        ∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
-          findCell? after.heap l = findCell? final.heap l) ∧
+        Value.object (.heap (runtime.nextLocation + 1)) ∉ (captures ++ values).toList) ∧
       (EnlargedRoom runtime owners captures values ↔
         (∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
           ∃ cell, findCell? final.heap l = some cell ∧ cell.live = true) ∧
@@ -289,17 +289,13 @@ theorem compiledPap_rc_underapply
     table, desc, grew.trans growth, HeaderCapacityTransport.transAcross firstFrame
       (WitnessTransport.ofExtension grew) lastFrame,
     lengths'.trans width.symm, (secondStep rejectExternals k).2.2.1, ⟨tailSource, tailCompiled, tailAdapted⟩, ?_⟩
-  · obtain ⟨direct, _, _, frame⟩ :=
+  · obtain ⟨direct, _⟩ :=
       papExclusive_take consumed target.name target.params.size (captures ++ values)
-    rw [← atNext]
+    rw [atNext] at direct
     refine ⟨_, direct, ?_⟩
-    intro l mem
+    intro mem
     rw [Array.toList_append, List.mem_append] at mem
-    have earlier : l < runtime.nextLocation + 1 :=
-      mem.elim (fun h => Nat.lt_succ_of_lt (fixedOld l h)) (suppliedOld l)
-    have ne : l ≠ consumed.nextLocation := by rw [atNext]; exact Nat.ne_of_lt earlier
-    rw [frame l ne]
-    simp [final, semanticClosureResult, findCell?, Ne.symm ne]
+    exact Nat.lt_irrefl _ (mem.elim (fun h => Nat.lt_succ_of_lt (fixedOld _ h)) (suppliedOld _))
   · simp [final, semanticClosureResult, findCell?, atNext]
   · exact congrArg Nat.succ atNext
   intro externals

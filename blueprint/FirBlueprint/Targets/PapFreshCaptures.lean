@@ -35,9 +35,7 @@ theorem papFresh_captures
     intro l ne
     rw [same l ne]
     simp [semanticClosureResult, findCell?, Ne.symm ne]
-  obtain ⟨live, counts⟩ := rcCapture_transport
-    (P := fun l c => c.rc + retainDemand captures.toList l c.persistent < UInt32.size)
-    frame absent refs bounds
+  obtain ⟨live, counts⟩ := rcCapture_transport frame absent refs bounds
   refine ⟨absent, live, ?_⟩
   intro l c member found active
   rw [ite_eq_right (show l ≠ runtime.nextLocation from fun e => absent (e ▸ member))]

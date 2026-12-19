@@ -1137,28 +1137,31 @@ identifies a mapped location. The reverse heap relation supplies
 a source cell and places it below the frontier.
 :::
 
-:::theorem "closure-origin-reapply" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-enlarged-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply") (autoDeps := false)
-Create a partial application, run a checked ownership schedule on it,
-supply too few arguments and immediately saturate the resulting closure.
-The target returns a parameter. Require ordinary supported lowering,
-an adapted block, selected target, compatible operands and result,
-the cache and table conditions, related initial states with space for
-both allocations, and the initial ownership condition for the combined
-captures.
+:::theorem "closure-origin-reapply" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-enlarged-room, unified-reuse-closure-child-count") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply") (autoDeps := false)
+Create a partial application, supply too few arguments and saturate
+the enlarged closure. Each call may follow a sequence of increments and
+decrements on its own closure, checked from one owner. The target returns
+a parameter. Require ordinary supported lowering, an adapted block,
+selected target, compatible operands and result, the cache and table
+conditions, related initial states with space for both allocations, and
+the initial ownership condition for the combined captures.
 
 Eight source transitions plus one per count operation bind the value
-at the selected position across all three rows. Heap references in the
-first two rows remain live. The compiled block establishes the caller
-postcondition whenever the related continuation does.
+at the selected position across all three rows. References in the first
+two rows remain live. Each take consumes one owner. A shared take
+increments every ordinary child once per occurrence, including the first
+closure if the second call captures it. The compiled block establishes
+the caller postcondition whenever the related continuation does.
 :::
 
-:::proof "closure-origin-reapply" (uses := "unified-reuse-closure-enlarged-first, closure-origin-older, unified-reuse-closure-pap-rc-call, closure-origin-projection-step, unified-reuse-closure-take-frame, unified-reuse-closure-rc-concat")
-The first row predates the first allocation. Restrict the initial
-condition to run the first call. Its result supplies the new local,
-the preserved caller width and a successful take. The same initial
-condition supplies room and liveness at the second call. Apply the
-projection step and compose the source paths and continuation proofs.
-The exclusive take leaves every captured lookup unchanged.
+:::proof "closure-origin-reapply" (uses := "unified-reuse-closure-enlarged-first, closure-origin-older, unified-reuse-closure-pap-rc-call, unified-reuse-closure-rc-simulation, unified-reuse-closure-rc-transport, unified-reuse-closure-rc-accounting, unified-reuse-closure-take, unified-reuse-closure-rc-cells, closure-origin-projection-step, unified-reuse-closure-take-frame, unified-reuse-closure-rc-concat")
+Restrict the initial condition to the first row and run the first call.
+It supplies the new local, the caller width and the fact that no capture
+names the enlarged closure. Therefore changing its count preserves the
+room and liveness established for the combined row. The checked balance
+leaves a positive count. Take the closure and apply the projection step.
+Compose the two lookup effects on older cells, the source paths and
+the Wasm continuation proofs.
 :::
 
 :::theorem "closure-origin-emptycapture" (parent := "execution") (uses := "concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.noHeapCaptures_of_empty") (autoDeps := false)
