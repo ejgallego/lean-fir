@@ -1,62 +1,10 @@
+import FirBlueprint.Targets.NamedAlias
 import FirBlueprint.Targets.CompiledPapRcProjectionReturn
 
 open Lean Lean.Compiler Fir.LeanIR.Impure Fir.Wasm Fir.Wasm.Concrete
 open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
-
-private theorem lookup_some_bind_self (env : Env) {x y : FVarId} (v : Value)
-    (hName : y.name = x.name) :
-    lookup (bind env x v) y = some v := by
-  have hEq : x.name = y.name := hName.symm
-  change lookup ((x, v) :: env) y = some v
-  simp [lookup, hEq]
-
-private theorem lookup_some_bind (env : Env) (x : FVarId) (v : Value) {y : FVarId}
-    (hSome : ∃ w, lookup env y = some w) :
-    ∃ w', lookup (bind env x v) y = some w' := by
-  by_cases hEq : x.name = y.name
-  · exact ⟨v, lookup_some_bind_self env v hEq.symm⟩
-  · obtain ⟨w, hw⟩ := hSome
-    refine ⟨w, ?_⟩
-    change lookup ((x, v) :: env) y = some w
-    simp [lookup, hEq, hw]
-
-private theorem lookup_some_foldl_bind
-    (pairs : List (LCNF.Param .impure × Value)) (acc : Env) {y : FVarId}
-    (hInit : ∃ w, lookup acc y = some w) :
-    ∃ w', lookup (pairs.foldl (fun env pair => bind env pair.fst.fvarId pair.snd) acc) y =
-      some w' := by
-  induction pairs generalizing acc with
-  | nil => exact hInit
-  | cons pair rest ih =>
-      simp only [List.foldl_cons]
-      exact ih (bind acc pair.fst.fvarId pair.snd)
-        (lookup_some_bind acc pair.fst.fvarId pair.snd hInit)
-
-private theorem lookup_some_foldl_bind_of_mem
-    (pairs : List (LCNF.Param .impure × Value)) (acc : Env) {y : FVarId}
-    {pair : LCNF.Param .impure × Value}
-    (hMem : pair ∈ pairs) (hName : pair.fst.fvarId.name = y.name) :
-    ∃ w, lookup (pairs.foldl (fun env pair => bind env pair.fst.fvarId pair.snd) acc) y =
-      some w := by
-  induction pairs generalizing acc with
-  | nil => cases hMem
-  | cons head tail ih =>
-      simp only [List.foldl_cons]
-      rcases List.mem_cons.mp hMem with rfl | hTail
-      · exact lookup_some_foldl_bind tail (bind acc pair.fst.fvarId pair.snd)
-          ⟨pair.snd, lookup_some_bind_self acc pair.snd hName.symm⟩
-      · exact ih (bind acc head.fst.fvarId head.snd) hTail
-
-private theorem bindParams_size_eq'
-    {params : Array (LCNF.Param .impure)} {actuals : Array Value} {env : Env}
-    (bound : bindParams params actuals = .ok env) :
-    params.size = actuals.size := by
-  unfold bindParams at bound
-  split at bound
-  · next hEq => exact beq_iff_eq.mp hEq
-  · cases bound
 
 /-- In an environment produced by `bindParams params actuals`, any variable
 whose name matches some parameter in `params` resolves to a value (without
@@ -67,24 +15,7 @@ theorem lookup_some_of_bindParams
     (bound : bindParams params actuals = .ok env)
     (inParams : ∃ p ∈ params.toList, p.fvarId.name = x.name) :
     ∃ v, lookup env x = some v := by
-  have hSize : params.size = actuals.size := bindParams_size_eq' bound
-  have hEnv :
-      env = (params.toList.zip actuals.toList).foldl
-        (fun env pair => bind env pair.fst.fvarId pair.snd) [] := by
-    unfold bindParams at bound
-    have hBeq : (params.size == actuals.size) = true := beq_iff_eq.mpr hSize
-    rw [ite_eq_left hBeq] at bound
-    exact (Except.ok.inj bound).symm
-  obtain ⟨p, hpMem, hpName⟩ := inParams
-  have hLenLe : params.toList.length ≤ actuals.toList.length := by
-    simpa using Nat.le_of_eq hSize
-  have hpMap : p ∈ (params.toList.zip actuals.toList).map Prod.fst := by
-    rw [List.map_fst_zip hLenLe]
-    exact hpMem
-  obtain ⟨pair, hPairMem, hPairFst⟩ := List.mem_map.mp hpMap
-  rw [hEnv]
-  exact lookup_some_foldl_bind_of_mem (params.toList.zip actuals.toList) [] hPairMem
-    (hPairFst.symm ▸ hpName)
+  exact (lookup_bindParams_iff bound).mpr inParams
 
 private theorem list_mapM_evalArg_ok
     {env : Env} {args : List (LCNF.Arg .impure)}
@@ -141,9 +72,8 @@ theorem evalArgs_ok_bind_of_bindParams
     ∃ values, evalArgs (bind env x v) args = .ok values := by
   apply evalArgs_ok_of_lookup
   intro y hy
-  rcases inScope y hy with hEq | hParam
-  · exact ⟨v, lookup_some_bind_self env v hEq⟩
-  · exact lookup_some_bind env x v (lookup_some_of_bindParams bound hParam)
+  rw [lookup_bind_iff, lookup_bindParams_iff bound, eq_comm (a := x.name)]
+  exact inScope y hy
 
 /-- Both fixed PAP arguments (referencing entry parameters) and supplied call
 arguments after `bind env papId (.object (.heap 0))` (referencing the fresh PAP

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.NamedAlias
 import Fir.LeanIR.Interpreter
 
 /-!
@@ -10,14 +11,6 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 open Lean
 open Lean.Compiler
 open Fir.LeanIR.Impure
-
-private theorem bindParams_exists_of_size_eq
-    (params : Array (LCNF.Param .impure)) (args : Array Value)
-    (hSize : params.size = args.size) :
-    ∃ env : Env, bindParams params args = .ok env := by
-  refine ⟨(params.toList.zip args.toList).foldl
-    (fun env pair => bind env pair.fst.fvarId pair.snd) [], ?_⟩
-  simp [bindParams, hSize]
 
 /--
 Over-saturated declaration entry (`target.params.size < args.size`) on a code
@@ -53,8 +46,7 @@ theorem invokeDecl_excess
   have hArgsNonEmpty : args.isEmpty = false := by
     have hNe : args.size ≠ 0 := Nat.ne_of_gt (Nat.lt_of_le_of_lt (Nat.zero_le _) hExcess)
     simp [Array.isEmpty, hNe]
-  obtain ⟨env, hBind⟩ := bindParams_exists_of_size_eq target.params
-    (args.extract 0 target.params.size) hPrefixSize
+  obtain ⟨env, hBind⟩ := NamedEntry.bindParams_iff_size.mpr hPrefixSize.symm
   refine ⟨env, hBind, hSuffixNonEmpty, ?_⟩
   simp [invokeDecl, hFind, hNotUnder, hBind, hSuffixNonEmpty, hArgsNonEmpty, hBody]
 

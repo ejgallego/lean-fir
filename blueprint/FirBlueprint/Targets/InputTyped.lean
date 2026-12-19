@@ -11,28 +11,6 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
 
-private theorem nodup_of_map {α β : Type} (f : α → β) {xs : List α}
-    (h : (xs.map f).Nodup) : xs.Nodup := by
-  induction xs with
-  | nil => exact List.nodup_nil
-  | cons x xs ih =>
-      simp only [List.map_cons, List.nodup_cons] at h
-      refine List.nodup_cons.mpr ⟨?_, ih h.2⟩
-      intro hmem
-      exact h.1 (List.mem_map.mpr ⟨x, hmem, rfl⟩)
-
-private theorem paramFVarIds_nodup_of_namesNodup
-    {params : Array (LCNF.Param .impure)}
-    (hnames : (params.toList.map (·.fvarId.name)).Nodup) :
-    (params.map (·.fvarId)).toList.Nodup := by
-  rw [Array.toList_map]
-  have hcomp :
-      (params.toList.map (·.fvarId)).map FVarId.name =
-        params.toList.map (·.fvarId.name) := by
-    simp [List.map_map, Function.comp_def]
-  rw [← hcomp] at hnames
-  exact nodup_of_map FVarId.name hnames
-
 private theorem semanticValuesAtAbi_iff_forall_getElem
     {ks : List AbiKind} {vs : List Value} (hlen : ks.length = vs.length) :
     SemanticValuesAtAbi ks vs ↔
@@ -74,7 +52,7 @@ theorem lookup_bindParams_of_parameterIdsUnique
     (i : Nat) (hi : i < d.params.size) :
     lookup env d.params[i].fvarId =
       some (args[i]'((bindParams_size_eq hbind).symm ▸ hi)) :=
-  lookup_bindParams_getElem (paramFVarIds_nodup_of_namesNodup
+  lookup_bindParams_getElem (distinct_parameter_ids
     (declarationParameterNamesNodup huniq)) hbind i hi
 
 /-- Purely semantic entry typing equivalence for any generated internal

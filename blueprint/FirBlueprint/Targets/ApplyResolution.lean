@@ -1,15 +1,10 @@
+import FirBlueprint.Targets.NamedAlias
 import FirTalos.ConcreteReuseCapacityCacheCorrectness
 import FirTalos.ConcreteFinalLcnfTyping
 
 open Lean Lean.Compiler Fir.LeanIR.Impure Fir.Wasm FirTalos.Concrete
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
-
-private theorem bindParams_exists_of_size_eq
-    {params : Array (LCNF.Param .impure)} {args : Array Value}
-    (arity : args.size = params.size) :
-    ∃ env, bindParams params args = .ok env := by
-  simp [bindParams, arity]
 
 /-- Construct a `SaturatedClosureCallResolution` directly from an actual
 saturated call site, a live heap closure cell whose arity matches the target
@@ -49,7 +44,7 @@ theorem projection_resolution
       _ = caps.size + site.argumentKinds.size := by rw [site.argumentKinds_size]
       _ = ks.size := saturated
       _ = d.params.size := declarationParameterKinds?_size_of_some parameters
-  obtain ⟨calleeEnv, bound⟩ := bindParams_exists_of_size_eq arity
+  obtain ⟨calleeEnv, bound⟩ := NamedEntry.bindParams_iff_size.mpr arity
   exact ⟨{
     location := loc
     cell := cell

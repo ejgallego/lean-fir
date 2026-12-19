@@ -1,24 +1,9 @@
+import FirBlueprint.Targets.NamedAlias
 import Fir.LeanIR.Interpreter
 
 open Lean Lean.Compiler Fir.LeanIR.Impure
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
-
-private theorem bindParams_exists_of_size_eq
-    {params : Array (LCNF.Param .impure)} {args : Array Value}
-    (arity : args.size = params.size) :
-    ∃ env, bindParams params args = .ok env := by
-  simp [bindParams, arity]
-
-private theorem args_size_eq_params_size_of_bindParams
-    {params : Array (LCNF.Param .impure)} {args : Array Value} {env : Env}
-    (bound : bindParams params args = .ok env) :
-    args.size = params.size := by
-  unfold bindParams at bound
-  split at bound
-  · rename_i h
-    exact (beq_iff_eq.mp h).symm
-  · contradiction
 
 /-- Exact declaration entry with caller-supplied bound environment: when `fn`
 resolves to a code declaration `target`, `bindParams` succeeds with `env`, and
@@ -34,7 +19,7 @@ theorem invokeDecl_exact_of_bindParams
     invokeDecl s fn args =
       .next { s with control := .code body, env, joins := [] } := by
   have arity : args.size = target.params.size :=
-    args_size_eq_params_size_of_bindParams bound
+    NamedEntry.bindParams_size_eq bound
   have notUnder : ¬ args.size < target.params.size := by
     omega
   have callArgsEq : args.extract 0 target.params.size = args := by
@@ -60,7 +45,7 @@ theorem invokeDecl_exact
       bindParams target.params args = .ok env ∧
       invokeDecl s fn args =
         .next { s with control := .code body, env, joins := [] } := by
-  obtain ⟨env, bound⟩ := bindParams_exists_of_size_eq arity
+  obtain ⟨env, bound⟩ := NamedEntry.bindParams_iff_size.mpr arity
   exact ⟨env, bound, invokeDecl_exact_of_bindParams found bodyEq bound nonempty⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

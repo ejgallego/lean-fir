@@ -1,67 +1,10 @@
+import FirBlueprint.Targets.NamedAlias
 import FirTalos.ConcreteReuseCapacityCacheCorrectness
 
 open Lean Lean.Compiler Fir.LeanIR.Impure Fir.Wasm
 open FirTalos.Concrete
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
-
-/-- Folding parameter bindings whose names are all distinct from `target.name`
-leaves `lookup · target` unchanged. -/
-private theorem lookup_foldl_bind_of_not_mem
-    (pairs : List (LCNF.Param .impure × Value)) (acc : Env) (target : FVarId)
-    (hNotMem : target.name ∉ pairs.map (fun pair => pair.fst.fvarId.name)) :
-    lookup (pairs.foldl (fun env pair => bind env pair.fst.fvarId pair.snd) acc) target =
-      lookup acc target := by
-  induction pairs generalizing acc with
-  | nil => rfl
-  | cons head tail ih =>
-    simp only [List.map_cons, List.mem_cons, not_or] at hNotMem
-    obtain ⟨hNe, hTail⟩ := hNotMem
-    simp only [List.foldl_cons]
-    rw [ih (bind acc head.fst.fvarId head.snd) hTail]
-    have hNe' : head.fst.fvarId.name ≠ target.name := Ne.symm hNe
-    unfold Fir.LeanIR.Impure.bind
-    simp [lookup, hNe']
-
-/-- When the parameter names in `pairs` are duplicate-free, folding `bind`
-over `pairs` maps the `i`-th parameter to the `i`-th value regardless of the
-initial accumulator `acc`. -/
-private theorem lookup_foldl_bind_of_getElem?
-    (pairs : List (LCNF.Param .impure × Value)) (acc : Env)
-    {i : Nat} {param : LCNF.Param .impure} {v : Value}
-    (hNodup : (pairs.map (fun pair => pair.fst.fvarId.name)).Nodup)
-    (hAt : pairs[i]? = some (param, v)) :
-    lookup (pairs.foldl (fun env pair => bind env pair.fst.fvarId pair.snd) acc) param.fvarId =
-      some v := by
-  induction pairs generalizing acc i with
-  | nil => simp at hAt
-  | cons head tail ih =>
-    simp only [List.map_cons, List.nodup_cons] at hNodup
-    obtain ⟨hFresh, hTailNodup⟩ := hNodup
-    cases i with
-    | zero =>
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at hAt
-      cases hAt
-      simp only [List.foldl_cons]
-      rw [lookup_foldl_bind_of_not_mem tail (bind acc param.fvarId v) param.fvarId hFresh]
-      exact lookup_bind_self acc param.fvarId v
-    | succ _ =>
-      simp only [List.getElem?_cons_succ] at hAt
-      simp only [List.foldl_cons]
-      exact ih (bind acc head.fst.fvarId head.snd) hTailNodup hAt
-
-/-- Successful `bindParams` forces the parameter and value arrays to have the
-same size. -/
-private theorem bindParams_size_eq
-    {params : Array (LCNF.Param .impure)}
-    {values : Array Value}
-    {env : Env}
-    (hBound : bindParams params values = .ok env) :
-    params.size = values.size := by
-  unfold bindParams at hBound
-  split at hBound
-  · next hEq => exact beq_iff_eq.mp hEq
-  · contradiction
 
 /-- Under `bindParams params values = .ok env` with duplicate-free parameter
 names, looking up the `i`-th parameter in `env` yields the `i`-th bound value
@@ -78,37 +21,10 @@ theorem parameter_value_at_index
     (hParam : params[i]? = some param)
     (hVal : values[i]? = some v) :
     lookup env param.fvarId = some v := by
-  have hSize : params.size = values.size := bindParams_size_eq hBound
-  have hEnv :
-      env = (params.toList.zip values.toList).foldl
-        (fun env pair => bind env pair.fst.fvarId pair.snd) [] := by
-    unfold bindParams at hBound
-    have hBeq : (params.size == values.size) = true := beq_iff_eq.mpr hSize
-    rw [ite_eq_left hBeq] at hBound
-    exact (Except.ok.inj hBound).symm
-  have hLenEq : params.toList.length = values.toList.length := by
-    simpa using hSize
-  have hMapEq :
-      (params.toList.zip values.toList).map (fun pair => pair.fst.fvarId.name) =
-        params.toList.map (·.fvarId.name) := by
-    conv_rhs => rw [← List.map_fst_zip (l₁ := params.toList) (l₂ := values.toList) (Nat.le_of_eq hLenEq)]
-    rw [List.map_map]
-    rfl
-  have hPairsNodup :
-      ((params.toList.zip values.toList).map (fun pair => pair.fst.fvarId.name)).Nodup := by
-    rw [hMapEq]
-    exact hNodup
-  have hParamLt : i < params.size := (getElem?_eq_some_iff.mp hParam).choose
-  have hParamEq : params[i] = param := (getElem?_eq_some_iff.mp hParam).choose_spec
-  have hValLt : i < values.size := (getElem?_eq_some_iff.mp hVal).choose
-  have hValEq : values[i] = v := (getElem?_eq_some_iff.mp hVal).choose_spec
-  have hZipLt : i < (params.toList.zip values.toList).length := by
-    simp [hParamLt, hValLt]
-  have hZipAt : (params.toList.zip values.toList)[i]? = some (param, v) := by
-    rw [getElem?_pos (params.toList.zip values.toList) i hZipLt, List.getElem_zip]
-    exact congrArg some (Prod.ext hParamEq hValEq)
-  rw [hEnv]
-  exact lookup_foldl_bind_of_getElem? (params.toList.zip values.toList) [] hPairsNodup hZipAt
+  obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp hParam
+  obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp hVal
+  exact NamedEntry.lookup_bindParams_getElem (NamedEntry.distinct_parameter_ids hNodup)
+    hBound i hi
 
 /-- For a resolved saturated closure call with duplicate-free target parameter
 names, every parameter slot in the capture prefix (`i < r.captures.size`)
@@ -149,7 +65,7 @@ theorem saturated_parameter_value_arg
     ∃ (hArg : i - r.captures.size < site.semanticArgs.size),
       lookup r.calleeEnv param.fvarId = some site.semanticArgs[i - r.captures.size] := by
   have hSize : r.target.params.size = r.captures.size + site.semanticArgs.size := by
-    simpa [Array.size_append] using bindParams_size_eq r.parametersBound
+    simpa [Array.size_append] using (NamedEntry.bindParams_size_eq r.parametersBound).symm
   have hLtParams : i < r.target.params.size := (getElem?_eq_some_iff.mp hParam).choose
   have hArg : i - r.captures.size < site.semanticArgs.size := by omega
   have hVal :

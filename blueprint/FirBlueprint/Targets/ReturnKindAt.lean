@@ -5,20 +5,6 @@ open FirTalos.Concrete
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-private theorem mem_zip_fst {α β : Type} {as : List α} {bs : List β} {a : α} {b : β}
-    (member : (a, b) ∈ as.zip bs) : a ∈ as := by
-  induction as generalizing bs with
-  | nil => simp at member
-  | cons head _ ih =>
-      cases bs with
-      | nil => simp at member
-      | cons _ _ =>
-          simp only [List.zip_cons_cons, List.mem_cons] at member
-          rcases member with headEq | tailMem
-          · cases headEq
-            exact List.mem_cons_self
-          · exact List.mem_cons_of_mem head (ih tailMem)
-
 private theorem pairwise_zip_of_left {α β : Type} {R : α → α → Prop}
     {as : List α} {bs : List β}
     (distinct : as.Pairwise R) :
@@ -33,20 +19,13 @@ private theorem pairwise_zip_of_left {α β : Type} {R : α → α → Prop}
           rw [List.zip_cons_cons, List.pairwise_cons]
           refine ⟨?_, ih distinct.2⟩
           intro y hy
-          exact distinct.1 y.fst (mem_zip_fst hy)
+          exact distinct.1 y.fst (List.of_mem_zip hy).1
 
 private theorem getElem?_zip_eq_some_iff {α β : Type}
     (as : List α) (bs : List β) (i : Nat) (a : α) (b : β) :
     (as.zip bs)[i]? = some (a, b) ↔ as[i]? = some a ∧ bs[i]? = some b := by
-  induction as generalizing bs i with
-  | nil => simp
-  | cons _ _ ih =>
-      cases bs with
-      | nil => simp
-      | cons _ bs =>
-          cases i with
-          | zero => simp
-          | succ i => simpa using ih bs i
+  rw [List.zip_eq_zipWith, List.getElem?_zipWith]
+  cases as[i]? <;> cases bs[i]? <;> simp
 
 private theorem findLocalKind?_foldl_insertLocal_of_avoids
     (pairs : List (LCNF.Param .impure × AbiKind))

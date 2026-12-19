@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.NamedAlias
 import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.CompiledPapRcReturn
 
@@ -99,22 +100,6 @@ theorem evalArgs_bind_of_lookup_none
     (evalArgs_fvar_fresh_of_lookup_none evaluated unbound)]
   exact evaluated
 
-private theorem lookup_foldl_bind_none
-    (pairs : List (LCNF.Param .impure × Value)) (env : Env) (x : FVarId)
-    (initNone : lookup env x = none)
-    (fresh : ∀ pair ∈ pairs, pair.fst.fvarId.name ≠ x.name) :
-    lookup (pairs.foldl (fun env pair => bind env pair.fst.fvarId pair.snd) env) x = none := by
-  induction pairs generalizing env with
-  | nil => exact initNone
-  | cons pair rest ih =>
-      simp only [List.foldl]
-      apply ih
-      · have hne : pair.fst.fvarId.name ≠ x.name := fresh pair (List.mem_cons_self ..)
-        rw [lookup_bind_of_ne_name env pair.snd (Ne.symm hne)]
-        exact initNone
-      · intro q hq
-        exact fresh q (List.mem_cons_of_mem _ hq)
-
 /-- In an environment constructed by `bindParams params actuals`, any variable
 whose name is disjoint from `params` is unbound. -/
 theorem lookup_none_of_bindParams
@@ -123,12 +108,10 @@ theorem lookup_none_of_bindParams
     (bound : bindParams params actuals = .ok env)
     (notParam : ∀ p ∈ params.toList, p.fvarId.name ≠ x.name) :
     lookup env x = none := by
-  unfold bindParams at bound
-  split at bound
-  · cases Except.ok.inj bound
-    apply lookup_foldl_bind_none _ [] x rfl
-    intro pair hPair
-    exact notParam pair.fst (List.of_mem_zip hPair).1
-  · cases bound
+  cases eq : lookup env x with
+  | none => rfl
+  | some v =>
+    obtain ⟨p, mem, same⟩ := (lookup_bindParams_iff (x := x) bound).mp ⟨v, eq⟩
+    exact False.elim (notParam p mem same)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
