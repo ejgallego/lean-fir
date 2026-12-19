@@ -148,7 +148,7 @@ theorem compiledPap_rc_project
   have positive : 0 < owners := (rcBalance_accounting Nat.zero_lt_one (by decide) balance).1
   obtain ⟨consumed, taken⟩ :=
     takeClosureApplication_exists atCall rfl rfl (.inl positive) callRefs
-  obtain ⟨old, children⟩ := rcCall_cells atCall rfl rfl positive rfl taken absent
+  obtain ⟨old, children⟩ := rcCall_cells atCall rfl taken absent
   obtain ⟨r, location, captured, fn, sizeEq, targetEq, body⟩ :=
     projection_resolution site atCall rfl (by rw [arity]; rfl) closure targetFound selected
       parameters (by rw [kinds]; exact saturated) (by rw [kinds]; exact newRefine)
@@ -191,12 +191,12 @@ theorem compiledPap_rc_project
     grew.closureDispatch.trans dispatch, grew.closureDescriptors.trans descriptors,
     grew, HeaderCapacityTransport.transAcross firstFrame (WitnessTransport.ofExtension grew)
       step.capacityTransport, step.nextRelated.1, ⟨tailSource, tailCompiled, tailAdapted⟩, ?_⟩
-  · intro l c found live
+  · intro l c found _
     have earlier := state.related.heap.locationsBeforeNext _ _ found
     have prior : findCell? before.heap l = some c := by
       rw [same l (Nat.ne_of_lt earlier)]
       simp [semanticClosureResult, findCell?, Nat.ne_of_gt earlier, found]
-    exact children l c (Nat.ne_of_lt earlier) prior live
+    exact children l c (Nat.ne_of_lt earlier) prior
   intro externals
   constructor
   · rw [show steps.length + 5 = 1 + steps.length + 4 by omega]

@@ -223,10 +223,11 @@ Invert the evaluation of the binding. Empty arguments would have
 returned the variable immediately. Successful evaluation preserves length.
 :::
 
-:::theorem "closure-origin-take" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.takeClosure_invert") (autoDeps := false)
+:::theorem "closure-origin-take" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.takeClosure_invert, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.takeClosure_cases") (autoDeps := false)
 A successful take identifies a live cell at the supplied location with
 exactly the returned payload. The cell was persistent or had positive
-reference count.
+reference count. The result records which operation ran, including the
+intermediate heap before a shared parent retained its captures.
 :::
 
 :::proof "closure-origin-take"
@@ -555,9 +556,9 @@ suffices to take the closure. The allocation cursor, globals, trace and
 world are preserved.
 :::
 
-:::proof "closure-origin-ready" (uses := "unified-reuse-closure-take, unified-reuse-closure-take-frame")
-Use the live payload in the resolution to apply the take theorem.
-Its frame properties give the equalities outside the heap.
+:::proof "closure-origin-ready" (uses := "unified-reuse-closure-take, unified-reuse-closure-shared-count")
+Use the live payload in the resolution to obtain a successful take.
+The exact effect preserves all four fields outside the heap.
 :::
 
 :::definition "closure-origin-room" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CaptureRoom") (autoDeps := false)
@@ -686,7 +687,7 @@ descriptors agree, the take succeeds, the capture counts fit and the
 callee premise holds. The callee postcondition holds for the call result.
 :::
 
-:::proof "closure-origin-dispatcher" (uses := "closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-origin-first, closure-origin-consumed, closure-origin-bindings, closure-origin-write, closure-origin-resume")
+:::proof "closure-origin-dispatcher" (uses := "closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-origin-first, closure-origin-consumed, closure-origin-bindings, closure-origin-write, closure-origin-resume, closure-origin-instructions, closure-origin-room")
 Recover the executable cases and select the first hit. Assemble
 the captures and supplied values in the resulting store. Invoke the
 callee with that store, then use its exact source result and the caller's
@@ -1082,7 +1083,7 @@ the continuation receives the chosen argument. The remaining count
 determines whether the captures acquire extra references.
 :::
 
-:::proof "closure-origin-block" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-rc-absent, unified-reuse-closure-pap-fresh, unified-reuse-closure-rc-transport, unified-reuse-closure-referenced-counts, unified-reuse-closure-rc-accounting, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, closure-origin-assemble, closure-origin-projection, closure-origin-dispatcher, closure-origin-position, closure-origin-four")
+:::proof "closure-origin-block" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-rc-absent, unified-reuse-closure-pap-fresh, unified-reuse-closure-rc-transport, unified-reuse-closure-referenced-counts, unified-reuse-closure-rc-accounting, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, closure-origin-assemble, closure-origin-projection, closure-origin-dispatcher, closure-origin-position, closure-origin-four, unified-reuse-closure-take, unified-reuse-closure-take-frame")
 Run the common creation prefix. Recover the selected site and its
 resolution. Derive retention capacity from the live captures, take
 the closure and apply the projection and dispatch proofs. Combine

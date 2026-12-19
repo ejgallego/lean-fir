@@ -37,7 +37,7 @@ import FirBlueprint.Targets.UnifiedClosureConsumption
 import FirBlueprint.Targets.UnifiedUnderapplicationArguments
 import FirBlueprint.Targets.UnifiedUnderapplicationDispatch
 import FirBlueprint.Targets.ClosureReadiness
-import FirBlueprint.Targets.ClosureSharedCount
+import FirBlueprint.Targets.ClosureTakeFrame
 import FirBlueprint.Targets.ClosurePapCall
 import FirBlueprint.Targets.GeneratedUnderapplicationDispatch
 import FirBlueprint.Targets.CompiledPapCall
@@ -3738,10 +3738,10 @@ of occurrences among the values to retain. If every sum fits in a
 32-bit count, each increment along any successful prefix fits as well.
 :::
 
-:::proof "unified-reuse-closure-retention-counts"
-Track a cell backwards across a single retain and then across a prefix.
-Its count can grow by at most the number of references to that location
-in the prefix. The current occurrence accounts for the next increment.
+:::proof "unified-reuse-closure-retention-counts" (uses := "unified-reuse-closure-exact-count")
+Apply the retain formula to the prefix. A live cell there was live
+at the start. Its count has grown by at most the number of earlier
+occurrences, and the current occurrence leaves room for one increment.
 :::
 
 :::theorem "unified-reuse-closure-take" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.takeClosureApplication_exists") (autoDeps := false)
@@ -3983,32 +3983,43 @@ parent, every live cell stays live with the same object and persistence
 flag, and its reference count cannot decrease.
 :::
 
-:::proof "unified-reuse-closure-take-frame"
-Separate the persistent, exclusive and shared cases. Only the shared case
-needs an induction over the retains. Each retain preserves the cursor
-and may increase the count of one live cell.
+:::proof "unified-reuse-closure-take-frame" (uses := "unified-reuse-closure-shared-count")
+Read the allocation cursor from the unchanged fields. Away from the
+parent the only possible change is an increase in the count.
 :::
 
-:::theorem "unified-reuse-closure-exact-count" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.retainFold_exact_count") (autoDeps := false)
-After a successful retain fold, a live nonpersistent cell has gained exactly
-one reference per occurrence of its location. Its other fields agree.
+:::definition "unified-reuse-closure-retains-location" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.retainsLocation") (autoDeps := false)
+A value contributes to the retain count of an address exactly when
+it is an object reference to that address. Erased values, tagged
+objects and reuse tokens contribute nothing.
+:::
+
+:::theorem "unified-reuse-closure-exact-count" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retains-location") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.retainFold_effect") (autoDeps := false)
+A successful sequence of retains changes only the heap. At each
+location the first matching ordinary cell gains one reference per
+occurrence of its address. Persistent cells stay unchanged and missing
+locations stay missing. This holds even if a key occurs twice in the heap.
 :::
 
 :::proof "unified-reuse-closure-exact-count"
-Split the fold at its head. Only a heap reference to this cell increments
-its count. The updated cell is still live and nonpersistent for the tail.
+A single retain either leaves the state alone or replaces the first
+cell at the retained address. Compose these updates by induction on
+the list. Erased values and tagged objects contribute zero.
 :::
 
-:::theorem "unified-reuse-closure-shared-count" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureTake_shared_count") (autoDeps := false)
-When a shared nonpersistent closure is consumed, subtract one from its
-own count, then add the number of occurrences of each live nonpersistent
-cell in the captures to that cell's count. This includes the parent itself.
+:::theorem "unified-reuse-closure-shared-count" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retains-location") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureTake_effect") (autoDeps := false)
+Taking a closure preserves every field outside the heap. A persistent
+parent leaves all lookups unchanged. An exclusive parent becomes dead
+at count zero and its children keep their counts. For a shared parent,
+subtract one from its count before retaining the captures. Each ordinary
+cell then gains its multiplicity, including the parent if it occurs
+among the captures.
 :::
 
-:::proof "unified-reuse-closure-shared-count" (uses := "unified-reuse-closure-exact-count")
-Invert successful consumption to isolate the decrement and the retain fold.
-For the parent use the updated lookup. At a different address the old
-lookup still holds. Apply the exact count formula in each case.
+:::proof "unified-reuse-closure-shared-count" (uses := "closure-origin-take, unified-reuse-closure-exact-count")
+Recover the live parent and its ownership branch from the successful
+take. Either write changes only the first matching cell. In the
+shared case apply the retain formula to the heap after the decrement.
 :::
 
 :::theorem "unified-reuse-closure-reuse-alignment" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureReuse_aligned") (autoDeps := false)
@@ -4197,10 +4208,9 @@ evaluated arguments contain no heap references. In particular the
 capture liveness and per-reference count requirements are vacuous there.
 :::
 
-:::proof "unified-reuse-closure-pap-entry" (uses := "unified-reuse-closure-pap-initial")
-Induct on argument evaluation. An erased argument cannot be a heap
-reference. A variable yielding a heap reference would have a physical
-address in the initial witness, whose location map is empty.
+:::proof "unified-reuse-closure-pap-entry" (uses := "unified-reuse-closure-pap-initial, closure-origin-emptycapture")
+Obtain the initial state and alignment, then apply the empty-heap
+argument bound to the evaluated captures in that state.
 :::
 
 :::theorem "unified-reuse-closure-live-count" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.liveCount_fits") (autoDeps := false)
@@ -4540,51 +4550,23 @@ update and resolved host effect. Compose source steps forward and
 transport the continuation's Wasm postcondition backward.
 :::
 
-:::theorem "unified-reuse-closure-rc-exclusive" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.exclusiveParent_after_take") (autoDeps := false)
-Consuming a live nonpersistent closure with one owner leaves a dead
-cell with count zero. The cursor and every other lookup are unchanged.
+:::definition "unified-reuse-closure-child-count" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retains-location") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.cellAfterTake") (autoDeps := false)
+For a child of an ordinary closure, leave the cell unchanged if the
+closure has one owner or the child is persistent. Otherwise add the
+number of captures referring to the child to its count.
 :::
 
-:::proof "unified-reuse-closure-rc-exclusive"
-The exclusive branch transfers the captures without retaining them.
-Apply the single-cell update at the parent's location.
+:::theorem "unified-reuse-closure-rc-cells" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-child-count") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcCall_cells") (autoDeps := false)
+Suppose a take succeeds on an ordinary parent absent from its own
+captures. It loses one reference and remains live exactly when it had
+multiple owners. Every other cell keeps its fields except for the
+multiplicity added to ordinary counts by shared consumption.
 :::
 
-:::theorem "unified-reuse-closure-rc-shared" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.sharedParent_after_take") (autoDeps := false)
-Consuming a live nonpersistent closure with multiple owners removes
-one owner when the closure does not capture itself. The cursor stays
-fixed. Other live nonpersistent cells gain one reference per occurrence
-in the captures.
-:::
-
-:::proof "unified-reuse-closure-rc-shared" (uses := "unified-reuse-closure-shared-count, unified-reuse-closure-take-frame")
-The parent's occurrence count is zero. Specialize the shared count
-formula to the parent and to the other locations separately, and use
-the cursor equality for consumption.
-:::
-
-:::theorem "unified-reuse-closure-rc-alias" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.sharedCaptured_after_take") (autoDeps := false)
-When a live nonpersistent closure with multiple owners is consumed,
-each other live cell remains live. Persistent cells are unchanged and
-ordinary cells gain exactly their capture multiplicity.
-:::
-
-:::proof "unified-reuse-closure-rc-alias" (uses := "unified-reuse-closure-shared-count")
-The parent write leaves other cells untouched. Induct through the
-retain operations for persistent cells and use the exact count formula
-for ordinary cells.
-:::
-
-:::theorem "unified-reuse-closure-rc-cells" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcCall_cells") (autoDeps := false)
-For an owned live nonpersistent closure absent from its own captures,
-consumption leaves the parent live precisely when it had multiple
-owners. The other live cells change only for shared consumption, and
-then only by the multiplicity of each nonpersistent reference.
-:::
-
-:::proof "unified-reuse-closure-rc-cells" (uses := "unified-reuse-closure-rc-exclusive, unified-reuse-closure-rc-shared, unified-reuse-closure-rc-alias")
-Separate the one-owner and shared cases. In the shared case combine
-the parent update with the two possibilities for each other cell.
+:::proof "unified-reuse-closure-rc-cells" (uses := "unified-reuse-closure-shared-count")
+Success gives a live parent with positive count. Its multiplicity is
+zero by absence. Specialize the lookup formula first at the parent
+and then at every other address.
 :::
 
 :::theorem "unified-reuse-closure-rc-absent" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcCapture_notCaptured_of_none") (autoDeps := false)

@@ -1,113 +1,90 @@
-import FirBlueprint.Targets.ClosureReadiness
+import Fir.LeanIR.Runtime
 
 open Fir.LeanIR.Impure
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-/-- A single successful `retainOwnedValue` preserves a live non-persistent cell's
-metadata and increases its reference count by `1` if and only if the retained
-value is a heap reference to `loc`. -/
-private theorem retainOwnedValue_exact_cell
-    {before after : RuntimeState} {value : Value} {loc : Location} {cell : HeapCell}
-    (step : retainOwnedValue before value = .ok after)
-    (found : findCell? before.heap loc = some cell)
-    (live : cell.live = true)
-    (nonPersistent : cell.persistent = false) :
-    findCell? after.heap loc =
-      some { cell with
-        rc := cell.rc +
-          if (match value with | .object (.heap l) => l == loc | _ => false) then 1 else 0 } := by
-  have cellAddZero : { cell with rc := cell.rc + 0 } = cell := by
-    cases cell
-    simp
-  cases value with
+private def added (cell : HeapCell) (n : Nat) : HeapCell :=
+  if cell.persistent then cell else {cell with rc := cell.rc + n}
+
+private theorem added_zero (cell : HeapCell) : added cell 0 = cell := by
+  simp [added]
+
+private theorem added_add (cell : HeapCell) (n m : Nat) :
+    added (added cell n) m = added cell (n + m) := by
+  cases p : cell.persistent <;> simp [added, p, Nat.add_assoc]
+
+/-- Only an object reference to this address contributes to a retain.
+In particular, a reuse token does not contribute. -/
+def retainsLocation (loc : Location) : Value → Bool
+  | .object (.heap l) => l == loc
+  | _ => false
+
+private theorem retain_effect {before after : RuntimeState} {v : Value}
+    (ok : retainOwnedValue before v = .ok after) :
+    after = {before with heap := after.heap} ∧
+    ∀ l, findCell? after.heap l = (findCell? before.heap l).map
+      fun c => added c (if retainsLocation l v then 1 else 0) := by
+  cases v with
   | object ref =>
     cases ref with
-    | tagged _ =>
-      cases step
-      simpa [cellAddZero] using found
-    | heap l =>
-      unfold retainOwnedValue incLocation getLiveCell at step
-      cases hit : findCell? before.heap l with
-      | none =>
-        simp [hit, Bind.bind, Except.bind] at step
+    | tagged _ => cases ok; simp [retainsLocation, added_zero]
+    | heap addr =>
+      unfold retainOwnedValue incLocation getLiveCell at ok
+      cases found : findCell? before.heap addr with
+      | none => simp [found, Bind.bind, Except.bind] at ok
       | some c =>
-        cases hLive : c.live with
-        | false =>
-          simp [hit, hLive, Bind.bind, Except.bind] at step
+        cases live : c.live with
+        | false => simp [found, live, Bind.bind, Except.bind] at ok
         | true =>
-          cases hPers : c.persistent with
+          cases pers : c.persistent with
           | true =>
-            simp [hit, hLive, hPers, Bind.bind, Except.bind, pure, Except.pure] at step
-            subst step
-            have hNe : l ≠ loc := by
-              intro hEq
-              subst hEq
-              rw [hit] at found
-              cases Option.some.inj found
-              rw [hPers] at nonPersistent
-              cases nonPersistent
-            simpa [hNe, cellAddZero] using found
+            simp [found, live, pers, Bind.bind, Except.bind, pure, Except.pure] at ok
+            subst after
+            refine ⟨rfl, fun l => ?_⟩
+            by_cases same : addr = l
+            · subst l; simp [found, added, pers]
+            · simp [retainsLocation, same, added_zero]
           | false =>
-            simp only [hit, hLive, hPers, ↓reduceIte, Bool.false_eq_true,
-              Bind.bind, Except.bind] at step
-            obtain ⟨result, setEq, targetEq, frameEq, _⟩ :=
-              Fir.LeanIR.Impure.setCell_spec_of_find before l c { c with rc := c.rc + 1 } hit
-            simp only [hLive, hPers] at setEq
-            rw [setEq] at step
-            cases Except.ok.inj step
-            by_cases hEq : l = loc
-            · subst hEq
-              rw [hit] at found
-              cases Option.some.inj found
-              simpa using targetEq
-            · rw [frameEq loc (Ne.symm hEq)]
-              simpa [hEq, cellAddZero] using found
-  | usize _ | scalar _ | erased | reuseToken _ =>
-    cases step
-    simpa [cellAddZero] using found
+            simp only [found, live, pers, ↓reduceIte, Bool.false_eq_true,
+              Bind.bind, Except.bind] at ok
+            obtain ⟨mid, write, hit, frame, _, next, globals, world, trace⟩ :=
+              setCell_spec_of_find before addr c {c with rc := c.rc + 1} found
+            simp only [live, pers] at write
+            cases Except.ok.inj (write.symm.trans ok)
+            refine ⟨?_, fun l => ?_⟩
+            · rw [← next, ← globals, ← world, ← trace]
+            by_cases same : addr = l
+            · subst l; simp [retainsLocation, found, hit, added, pers]
+            · rw [frame _ (Ne.symm same)]
+              simp [retainsLocation, same, added_zero]
+  | _ => cases ok; simp [retainsLocation, added_zero]
 
-/-- Folding `retainOwnedValue` over a list of values increases a live
-non-persistent cell's reference count by the exact number of heap references to
-`loc` in `values`, without any uniqueness or disjointness assumptions. -/
-theorem retainFold_exact_count
-    {values : List Value} {before after : RuntimeState} {loc : Location} {cell : HeapCell}
-    (folded : values.foldlM retainOwnedValue before = .ok after)
-    (found : findCell? before.heap loc = some cell)
-    (live : cell.live = true)
-    (nonPersistent : cell.persistent = false) :
-    findCell? after.heap loc =
-      some { cell with
-        rc := cell.rc +
-          values.countP (fun v => match v with | .object (.heap l) => l == loc | _ => false) } := by
-  induction values generalizing before cell with
+/-- Retaining a list changes only the heap. Each ordinary cell gains
+exactly its multiplicity, persistent cells stay unchanged and absent
+locations stay absent. No heap well-formedness assumption is needed. -/
+theorem retainFold_effect {before after : RuntimeState} {values : List Value}
+    (ok : values.foldlM retainOwnedValue before = .ok after) :
+    after = {before with heap := after.heap} ∧
+    ∀ l, findCell? after.heap l = (findCell? before.heap l).map fun c =>
+      if c.persistent then c else { c with rc := c.rc + values.countP (retainsLocation l) } := by
+  change _ ∧ ∀ l, findCell? after.heap l =
+    (findCell? before.heap l).map fun c => added c (values.countP (retainsLocation l))
+  induction values generalizing before with
   | nil =>
-    cases folded
-    have cellAddZero : { cell with rc := cell.rc + 0 } = cell := by
-      cases cell
-      simp
-    simpa [cellAddZero] using found
-  | cons v rest ih =>
-    simp only [List.foldlM_cons, Bind.bind, Except.bind] at folded
+    cases ok
+    simp [added_zero]
+  | cons v vs ih =>
+    simp only [List.foldlM_cons, Bind.bind, Except.bind] at ok
     cases step : retainOwnedValue before v with
-    | error _ =>
-      rw [step] at folded
-      cases folded
+    | error => rw [step] at ok; cases ok
     | ok mid =>
-      rw [step] at folded
-      let delta := if (match v with | .object (.heap l) => l == loc | _ => false) then 1 else 0
-      have midFound : findCell? mid.heap loc = some { cell with rc := cell.rc + delta } :=
-        retainOwnedValue_exact_cell step found live nonPersistent
-      have afterFound := ih folded midFound live nonPersistent
-      have rcEq :
-          cell.rc + delta +
-              rest.countP (fun v => match v with | .object (.heap l) => l == loc | _ => false) =
-            cell.rc +
-              (v :: rest).countP
-                (fun v => match v with | .object (.heap l) => l == loc | _ => false) := by
-        simp only [delta, List.countP_cons]
-        cases (match v with | .object (.heap l) => l == loc | _ => false) <;> simp
-        omega
-      simpa [rcEq] using afterFound
+      rw [step] at ok
+      obtain ⟨first, cells⟩ := retain_effect step
+      obtain ⟨last, rest⟩ := ih ok
+      refine ⟨last.trans ?_, fun l => ?_⟩
+      · rw [first]
+      · rw [rest, cells, Option.map_map, List.countP_cons]
+        simp only [Function.comp_def, added_add, Nat.add_comm (if retainsLocation l v then 1 else 0)]
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

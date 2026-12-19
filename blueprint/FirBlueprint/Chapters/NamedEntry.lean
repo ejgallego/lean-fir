@@ -156,8 +156,8 @@ Extract a path from the completed run and apply the exact fuel bound. Compare ev
 An internal advance preserves the world and trace. Resuming a successful external request appends its name, arguments and actual result as one event and takes the world from the response. A terminal step reports the current world and trace.
 :::
 
-:::proof "named-entry-event"
-Follow each heap operation through the core transition. The allocation and reference-count operations leave both fields unchanged, including recursive release. Only resumption constructs an event.
+:::proof "named-entry-event" (uses := "unified-reuse-closure-shared-count")
+Follow each heap operation through the core transition. The allocation and reference-count operations leave both fields unchanged, including recursive release. A closure take changes only the heap. Only resumption constructs an event.
 :::
 
 :::theorem "named-entry-trace" (parent := "execution") (uses := "finite_machine_steps, source-fuel-runner, source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.execSteps_trace_decomposition, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.execEvaluates_trace_decomposition, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.run_done_trace_decomposition") (autoDeps := false)

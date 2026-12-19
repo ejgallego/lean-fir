@@ -554,9 +554,32 @@ and child counts. In the shared case the parent survives and the
 child has two references. In the direct case the parent is consumed
 and the child has one.
 
-**Next experiment.** Derive the count bound and heap frame from
-one exact account of the retain fold, including repeated captures
-and parent aliasing.
+## Ownership through a closure call
+
+[The retain fold](../blueprint/FirBlueprint/Targets/ClosureExactCount.lean)
+gives an exact lookup after any successful prefix. A missing key
+stays missing, a persistent cell stays unchanged and an ordinary cell
+gains one reference per occurrence. Reading the formula backwards
+gives the live cell and count bound needed for the next increment.
+
+[The take](../blueprint/FirBlueprint/Targets/ClosureTakeFrame.lean)
+identifies which operation ran. A persistent parent needs no writes.
+The last owner transfers the captures and leaves a dead parent.
+A shared parent loses one reference before its children are retained,
+even when it occurs among them. All three branches preserve the
+allocation cursor, globals, world and trace. This gives the frame for
+the return proof and the world and trace equalities for internal calls.
+For a fresh parent, absence from the captures gives multiplicity zero.
+The compiled call and projection proofs use this specialization.
+
+The formula describes the first matching key, even on heaps with
+duplicates. A claim about every entry in the underlying list still
+needs its own argument. The raw tests also cover a dead first match
+and a source count exceeding the Wasm representation.
+
+**Next experiment.** Determine how much room for increments the
+concrete prefix check requires for repeated persistent references.
+Preserve the existing callers with a uniform bound.
 
 ## Reproduction and limits
 

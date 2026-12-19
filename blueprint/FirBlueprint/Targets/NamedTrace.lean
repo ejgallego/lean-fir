@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureTakeFrame
 import FirBlueprint.Targets.SourceFuel
 
 open Lean Lean.Compiler Fir.LeanIR.Impure
@@ -172,61 +173,14 @@ private theorem deleteValue_sameWorldTrace {r r' : RuntimeState} {v : Value}
       | tagged _ => simp at h
   | usize _ | scalar _ | reuseToken _ => simp at h
 
-private theorem retainOwnedValue_sameWorldTrace {r r' : RuntimeState} {v : Value}
-    (h : retainOwnedValue r v = .ok r') : SameWorldTrace r r' := by
-  unfold retainOwnedValue at h
-  cases v with
-  | object ref =>
-      cases ref with
-      | heap _ =>
-          simp only at h
-          exact incLocation_sameWorldTrace h
-      | tagged _ =>
-          simp only [Except.ok.injEq] at h
-          subst h
-          exact .refl
-  | usize _ | scalar _ | erased | reuseToken _ =>
-      simp only [Except.ok.injEq] at h
-      subst h
-      exact .refl
-
 private theorem takeClosureApplication_sameWorldTrace {r r' : RuntimeState} {loc : Location}
     {name : Name} {arity : Nat} {fixed : Array Value}
     (h : takeClosureApplication r loc = .ok (r', name, arity, fixed)) :
     SameWorldTrace r r' := by
-  unfold Fir.LeanIR.Impure.takeClosureApplication at h
-  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure,
-    throw] at h
-  cases hcell : getLiveCell r loc with
-  | error _ => simp [hcell] at h
-  | ok cell =>
-      simp only [hcell] at h
-      cases hobj : cell.object with
-      | closure _ _ fx =>
-          simp only [hobj] at h
-          split at h
-          · cases h; exact .refl
-          · split at h
-            · cases h
-            · split at h
-              · split at h
-                · cases h
-                · rename_i _ hset
-                  simp only [Except.ok.injEq, Prod.mk.injEq] at h
-                  rcases h with ⟨rfl, _, _, _⟩
-                  exact setCell_sameWorldTrace hset
-              · split at h
-                · cases h
-                · rename_i _ hset
-                  split at h
-                  · cases h
-                  · rename_i _ hfold
-                    simp only [Except.ok.injEq, Prod.mk.injEq] at h
-                    rcases h with ⟨rfl, _, _, _⟩
-                    exact (setCell_sameWorldTrace hset).trans
-                      (array_foldlM_sameWorldTrace (fun _ _ _ => retainOwnedValue_sameWorldTrace) fx hfold)
-      | ctor _ | boxed _ _ | string _ | natural _ | integer _ | byteArray _ | array _ _ | «opaque» _ =>
-          simp [hobj] at h
+  have same := (closureTake_effect h).1
+  have world := congrArg RuntimeState.world same
+  have trace := congrArg RuntimeState.trace same
+  exact ⟨world, trace⟩
 
 private theorem literal_sameWorldTrace (r : RuntimeState) (lit : LCNF.LitValue) :
     SameWorldTrace r (literal r lit).1 := by

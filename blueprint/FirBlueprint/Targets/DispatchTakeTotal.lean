@@ -30,7 +30,8 @@ theorem saturated_take_safe
       consumed.world = rt.world := by
   obtain ⟨consumed, hTake⟩ :=
     takeClosureApplication_exists r.cellFound r.cellLive r.cellObjectEq rcOrPersistent capturesLive
-  have aux := takeClosureApplication_runtimeAux hTake
-  exact ⟨consumed, hTake, (closureTake_frame hTake).1, aux.globals, aux.trace, aux.world⟩
+  refine ⟨consumed, hTake, ?_⟩
+  rw [(closureTake_effect hTake).1]
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

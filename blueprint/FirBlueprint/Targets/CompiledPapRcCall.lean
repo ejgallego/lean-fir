@@ -268,7 +268,7 @@ theorem compiledPap_rc_underapply
       callRefs capacity midAbi (grew.closureDispatch.trans dispatch)
       (grew.closureDescriptors.trans descriptors) operationCount budget
   rw [arity] at taken
-  obtain ⟨old, children⟩ := rcCall_cells atCall rfl rfl positive rfl taken absent
+  obtain ⟨old, children⟩ := rcCall_cells atCall rfl taken absent
   have atNext : consumed.nextLocation = runtime.nextLocation + 1 := nextCursor.trans cursor
   rw [semantic, arity] at post
   rw [semantic, arity, atNext] at secondStep
@@ -277,12 +277,12 @@ theorem compiledPap_rc_underapply
       (WitnessTransport.ofExtension grew) lastFrame,
     (secondStep rejectExternals k).2.2.1, ⟨tailSource, tailCompiled, tailAdapted⟩, ?_⟩
   · simp [semanticClosureResult, findCell?, atNext, old]
-  · intro l c found live
+  · intro l c found _
     have earlier := state.related.heap.locationsBeforeNext _ _ found
     have prior : findCell? before.heap l = some c := by
       rw [same l (Nat.ne_of_lt earlier)]
       simp [semanticClosureResult, findCell?, Nat.ne_of_gt earlier, found]
-    have unchanged := children l c (Nat.ne_of_lt earlier) prior live
+    have unchanged := children l c (Nat.ne_of_lt earlier) prior
     have ne : runtime.nextLocation + 1 ≠ l := Nat.ne_of_gt (Nat.lt_succ_of_lt earlier)
     simpa [semanticClosureResult, findCell?, atNext, ne] using unchanged
   · simp [semanticClosureResult, findCell?, atNext]

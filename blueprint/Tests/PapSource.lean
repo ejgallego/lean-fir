@@ -809,6 +809,40 @@ example : ¬ Fir.Wasm.Concrete.ClosureRetainCapacity
   have bad := room [.object (.heap 1), .erased] 1 [] (heapAt 1 limit) (child limit) rfl rfl rfl rfl
   exact (by decide +kernel : ¬ (limit + 1 < UInt32.size)) bad
 
+-- Source counts need not fit a Wasm word.
+example : takeClosureApplication (heapAt 2 (limit - 1)) 0 =
+    .ok (heapAt 1 UInt32.size, `project, 4, repeated) := by rfl
+
+example : takeClosureApplication (heapAt 0 1) 0 =
+    .error (.referenceCountUnderflow 0) := by rfl
+
+-- A persistent capture is never incremented, even at the limit.
+-- Lookups select the first cell when a raw heap repeats a key.
+private def shadowed (owners : Nat) (alive : Bool) : RuntimeState :=
+  { heap := [(0, { object := .closure `project 4 repeated, rc := owners }),
+             (1, { child limit with persistent := true, live := alive }), (1, child 7)]
+    nextLocation := 2 }
+
+example : takeClosureApplication (shadowed 2 true) 0 =
+    .ok (shadowed 1 true, `project, 4, repeated) := by rfl
+
+example : takeClosureApplication (shadowed 2 false) 0 =
+    .error (.deadObject 1) := by rfl
+
+-- A persistent or exclusively owned closure bypasses the retain fold.
+private def orphan (persistent live : Bool) (rc : Nat) : RuntimeState :=
+  { heap := [(0, { object := .closure `project 4 repeated, persistent, live, rc })]
+    nextLocation := 1 }
+
+example : takeClosureApplication (orphan true true 0) 0 =
+    .ok (orphan true true 0, `project, 4, repeated) := by rfl
+
+example : takeClosureApplication (orphan false true 1) 0 =
+    .ok (orphan false false 0, `project, 4, repeated) := by rfl
+
+example : takeClosureApplication (orphan false true 2) 0 =
+    .error (.deadObject 1) := by rfl
+
 end CaptureCounts
 
 -- The production criterion fails on this same entry for every n.

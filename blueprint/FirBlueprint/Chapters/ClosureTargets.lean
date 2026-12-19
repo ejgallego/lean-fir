@@ -1912,7 +1912,7 @@ binds to the observed environment. The take yields the runtime at
 that same code entry, even when it destroys the closure.
 :::
 
-:::proof "pap-source-enter" (uses := "pap-source-forward, pap-source-values, closure-origin-invocation, closure-origin-saturation")
+:::proof "pap-source-enter" (uses := "pap-source-forward, pap-source-values, closure-origin-invocation, closure-origin-saturation, closure-origin-take")
 Identify the payload by the live cell immediately before the take.
 The last owner may release the cell. The unchanged frame stack
 rules out excess application. Read the suffix at the call site and
@@ -2315,7 +2315,7 @@ scalar box and cannot lower its reference count. In particular, the
 receiver's new UInt64 box stays live with a positive count.
 :::
 
-:::proof "pap-source-live-box" (uses := "unified-reuse-closure-take-frame")
+:::proof "pap-source-live-box" (uses := "unified-reuse-closure-take-frame, closure-origin-take")
 The tracked cell is a box. The take found a closure, so it used another
 location. Apply the frame property at the box. Retaining captures can
 increase the count, so we keep the lower bound.
