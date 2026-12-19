@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.CompiledPapRcReturn
 
 open Lean Lean.Compiler Fir.LeanIR.Impure Fir.Wasm Fir.Wasm.Concrete
@@ -60,25 +61,6 @@ theorem evalArgs_bind_unchanged (env : Env) (x : FVarId) (v : Value)
   rw [Array.mapM_eq_mapM_toList, Array.mapM_eq_mapM_toList]
   rw [list_mapM_evalArg_bind_unchanged env x v args.toList fresh]
 
-private theorem list_mapM_evalArg_mem_ok
-    {env : Env} {args : List (LCNF.Arg .impure)} {values : List Value}
-    (evaluated : args.mapM (evalArg env) = .ok values)
-    {arg : LCNF.Arg .impure} (mem : arg ∈ args) :
-    ∃ val, evalArg env arg = .ok val := by
-  induction args generalizing values with
-  | nil => cases mem
-  | cons head rest ih =>
-      rw [List.mapM_cons] at evaluated
-      cases hHead : evalArg env head with
-      | error _ => simp [hHead, Bind.bind, Except.bind] at evaluated
-      | ok headVal =>
-          cases hTail : rest.mapM (evalArg env) with
-          | error _ => simp [hHead, hTail, Bind.bind, Except.bind] at evaluated
-          | ok _ =>
-              rcases List.mem_cons.mp mem with rfl | later
-              · exact ⟨headVal, hHead⟩
-              · exact ih hTail later
-
 /-- Every argument in a successfully evaluated argument array succeeds under
 `evalArg`: `.erased` arguments yield `.erased` and each `.fvar y` resolves in
 `env`. -/
@@ -87,11 +69,8 @@ theorem evalArg_mem_of_evalArgs_ok
     (evaluated : evalArgs env args = .ok values)
     {arg : LCNF.Arg .impure} (mem : arg ∈ args.toList) :
     ∃ val, evalArg env arg = .ok val := by
-  unfold evalArgs at evaluated
-  rw [Array.mapM_eq_mapM_toList] at evaluated
-  cases mapped : args.toList.mapM (evalArg env) with
-  | error _ => simp [mapped] at evaluated
-  | ok _ => exact list_mapM_evalArg_mem_ok mapped mem
+  exact List.exists_mapM_eq_ok_iff.mp
+    ⟨_, List.mapM_eq_ok_iff_forall₂.mpr (evaluatedArguments evaluated)⟩ arg mem
 
 /-- Automatic freshness: if `evalArgs env args = .ok values` and `x` is unbound
 in `env`, then every `.fvar y` in `args` has `y.name ≠ x.name`. Erased arguments

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.PapCaptureTyping
 import FirBlueprint.Targets.CallSaturation
 import FirBlueprint.Targets.CallEnterExact
@@ -22,31 +23,18 @@ private theorem evalArgs_at {env : Env} {xs : Array (LCNF.Arg .impure)}
     {vs : Array Value} {i : Nat} {x : FVarId} {v : Value}
     (read : evalArgs env xs = .ok vs) (arg : xs[i]? = some (.fvar x))
     (hit : lookup env x = some v) : vs[i]? = some v := by
-  have atIndex {as : List (LCNF.Arg .impure)} {bs : List Value} {j : Nat}
-      (mapped : as.mapM (evalArg env) = .ok bs)
-      (pos : as[j]? = some (.fvar x)) : bs[j]? = some v := by
-    induction as generalizing bs j with
-    | nil => cases pos
-    | cons a rest ih =>
-      cases head : evalArg env a <;> cases tail : rest.mapM (evalArg env) <;>
-        simp [List.mapM_cons, head, tail, Bind.bind, Except.bind, Pure.pure, Except.pure] at mapped
-      subst bs
-      cases j with
-      | zero =>
-        cases Option.some.inj pos
-        simp [evalArg, hit] at head
-        simp [head]
-      | succ j =>
-        simp only [List.getElem?_cons_succ] at pos ⊢
-        exact ih tail pos
-  unfold evalArgs at read
-  rw [Array.mapM_eq_mapM_toList] at read
-  cases h : xs.toList.mapM (evalArg env) with
-  | error => simp [h] at read
-  | ok vals =>
-    have eq : vals.toArray = vs := by simpa [h] using read
-    subst vs
-    simpa using atIndex h (j := i) (by simpa using arg)
+  have row := evaluatedArguments read
+  rw [← Array.getElem?_toList] at arg ⊢
+  generalize xs.toList = as, vs.toList = bs at row arg ⊢
+  induction row generalizing i with
+  | nil => cases arg
+  | cons head _ ih =>
+    cases i with
+    | zero =>
+      cases Option.some.inj arg
+      simp [evalArg, hit] at head
+      simp [head]
+    | succ i => exact ih (i := i) arg
 
 private theorem OperandSteps.before {start s stop : MachineState} {extra : LocalKinds}
     (steps : OperandSteps start s extra) (tail : ∃ n, CoreSteps n s stop) :

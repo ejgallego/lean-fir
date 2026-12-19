@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.CallSaturation
 import FirBlueprint.Targets.CallInvokeInversion
 import FirBlueprint.Targets.NamedAlias
@@ -30,30 +31,23 @@ private theorem typed_args {ctx : Fir.Wasm.Context} {env : Env}
     {kinds : List AbiKind} {vs : List Value}
     (typed : SemanticEnvAtLocalKinds ctx.localKinds env)
     (compiled : ConstructorArgsCompiled ctx args code kinds)
-    (read : args.mapM (evalArg env) = .ok vs) :
+    (read : List.Forall₂ (fun a v => evalArg env a = .ok v) args vs) :
     SemanticValuesAtAbi kinds vs := by
   induction compiled generalizing vs with
-  | nil =>
-    cases Except.ok.inj (show (Except.ok [] : Except RuntimeFault (List Value)) = .ok vs from read)
-    exact .nil
-  | @erased args _ _ _ ih =>
-    cases tail : args.mapM (evalArg env) with
-    | error _ => simp [List.mapM_cons, evalArg, tail, Bind.bind, Except.bind] at read
-    | ok rest =>
-      have eq : vs = .erased :: rest := by
-        simpa [List.mapM_cons, evalArg, tail, Bind.bind, Except.bind, pure, Except.pure] using read.symm
-      exact eq.symm ▸ SemanticValuesAtAbi.cons .erased (ih tail)
+  | nil => cases read; exact .nil
+  | erased _ ih =>
+    cases read with
+    | cons head tail =>
+      cases head
+      exact .cons .erased (ih tail)
   | @fvar x kind args _ _ found _ ih =>
-    cases value : lookup env x with
-    | none => simp [List.mapM_cons, evalArg, value, Bind.bind, Except.bind] at read
-    | some v =>
-      cases tail : args.mapM (evalArg env) with
-      | error _ => simp [List.mapM_cons, evalArg, value, tail, Bind.bind, Except.bind] at read
-      | ok rest =>
-        have eq : vs = v :: rest := by
-          simpa [List.mapM_cons, evalArg, value, tail, Bind.bind, Except.bind, pure, Except.pure]
-            using read.symm
-        subst vs
+    cases read with
+    | cons head tail =>
+      cases value : lookup env x with
+      | none => simp [evalArg, value] at head
+      | some v =>
+        simp [evalArg, value] at head
+        subst v
         exact .cons (typed.binding found value) (ih tail)
 
 private theorem typed_index {ks : List AbiKind} {vs : List Value}
@@ -80,16 +74,8 @@ theorem arguments_of_typed_entry (site : SaturatedClosureCallSite ctx decl env)
       SemanticBindingAtAbi entry d.params[i].fvarId ks[i]) :
     caps.size + site.argumentKinds.size = ks.size ∧
     kindsLeanCompatible site.argumentKinds (ks.extract caps.size ks.size) = true := by
-  have read := site.argumentsEvaluated
-  unfold evalArgs at read
-  rw [Array.mapM_eq_mapM_toList] at read
-  have evaluated : site.args.toList.mapM (evalArg env) = .ok site.semanticArgs.toList := by
-    cases h : site.args.toList.mapM (evalArg env) with
-    | error e => simp [h] at read
-    | ok vs =>
-      have arr : vs.toArray = site.semanticArgs := by simpa [h] using read
-      simp [← arr]
-  have types := typed_args caller (ConstructorArgsCompiled.ofCompileArgs site.argumentsCompiled) evaluated
+  have types := typed_args caller (ConstructorArgsCompiled.ofCompileArgs site.argumentsCompiled)
+    (evaluatedArguments site.argumentsEvaluated)
   have count := declarationParameterKinds?_size_of_some params
   have bound := NamedEntry.bindParams_size_eq bind
   rw [Array.size_append] at bound

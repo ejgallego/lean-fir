@@ -1,43 +1,10 @@
+import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.ClosureControlOrigin
 
 open Lean Lean.Compiler Fir.LeanIR.Impure
 open Fir.LeanIR (ImpureProgram)
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
-
-private theorem evalArgs_size {env : Env} {args : Array (LCNF.Arg .impure)}
-    {values : Array Value} (h : evalArgs env args = .ok values) :
-    values.size = args.size := by
-  unfold evalArgs at h
-  rw [Array.mapM_eq_mapM_toList] at h
-  cases hlist : args.toList.mapM (evalArg env) with
-  | error _ => simp [hlist, Functor.map, Except.map] at h
-  | ok ys =>
-    simp only [hlist, Functor.map, Except.map] at h
-    cases h
-    have hlen : ∀ (xs : List (LCNF.Arg .impure)) (ys : List Value),
-        xs.mapM (evalArg env) = .ok ys → ys.length = xs.length := by
-      intro xs
-      induction xs with
-      | nil =>
-        intro ys hys
-        simp [List.mapM_nil, pure, Except.pure] at hys
-        subst hys
-        rfl
-      | cons x xs ih =>
-        intro ys hys
-        simp only [List.mapM_cons, Bind.bind, Except.bind] at hys
-        cases hx : evalArg env x with
-        | error _ => simp [hx] at hys
-        | ok _ =>
-          simp only [hx] at hys
-          cases hxs : xs.mapM (evalArg env) with
-          | error _ => simp [hxs] at hys
-          | ok vs =>
-            simp [hxs, pure, Except.pure] at hys
-            subst hys
-            simp [ih vs hxs]
-    simpa using hlen args.toList ys hlist
 
 theorem evalLet_origin_call
     {s : MachineState} {names : Array Name} {decl : LCNF.LetDecl .impure}
@@ -56,7 +23,12 @@ theorem evalLet_origin_call
     | ok vals =>
       rw [evaluated] at eval
       cases eval
-      rw [evalArgs_size evaluated]
+      have size : values.size = args.size := by
+        rw [← Array.length_toList, ← Array.length_toList]
+        have row := evaluatedArguments evaluated
+        generalize args.toList = xs, values.toList = vs at row ⊢
+        induction row <;> simp_all only [List.length_nil, List.length_cons]
+      rw [size]
       exact covered
   | _ =>
     simp only [hval, Bind.bind, Except.bind, pure, Except.pure, throw, throwThe,

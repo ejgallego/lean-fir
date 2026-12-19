@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.RootedPaidExternal
 
 /-! Returning-path external binding induction case over `Rooted.Focus`.
@@ -193,18 +194,6 @@ private theorem semanticValuesAtAbi_of_refines
           simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at ref
           exact .cons (hHead.ofRefines ref.1) (ih len ref.2)
 
-private theorem evalArgs_toList_mapM
-    {env : Env} {xs : Array (LCNF.Arg .impure)} {vs : Array Value}
-    (read : evalArgs env xs = .ok vs) :
-    xs.toList.mapM (evalArg env) = .ok vs.toList := by
-  unfold evalArgs at read
-  rw [Array.mapM_eq_mapM_toList] at read
-  cases hList : xs.toList.mapM (evalArg env) with
-  | error e => simp [hList] at read
-  | ok l =>
-      have hArr : l.toArray = vs := by simpa [hList] using read
-      simp [← hArr]
-
 /-- Recover `SemanticValuesAtAbi r.params.toList vs.toList` directly from the
 live `Focus` state relation, `r.rawCompiled`, directional `kindsRefine`, and
 successful argument evaluation `evalArgs env xs = .ok vs` (no target run). -/
@@ -226,7 +215,7 @@ theorem rows_semanticValuesAtAbi
   obtain ⟨_, _, _, _, _, _, _, _, current, _⟩ := aligned
   have hCompiled := ConstructorArgsCompiled.ofCompileArgs r.rawCompiled
   have hRaw := hCompiled.semanticValuesAtAbi spec.localsAligned
-    (evalArgs_toList_mapM read) current.core.core.focus.stateRelated
+    (List.mapM_eq_ok_iff_forall₂.mpr (evaluatedArguments read)) current.core.core.focus.stateRelated
   simp only [kindsRefine, Bool.and_eq_true, beq_iff_eq] at hRef
   have hLen : r.raw.toList.length = r.params.toList.length := by
     simpa using hRef.1
