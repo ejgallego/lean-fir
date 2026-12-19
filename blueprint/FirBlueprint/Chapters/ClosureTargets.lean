@@ -2025,7 +2025,14 @@ each numeric path across the receiver allocations independently.
 
 ## From capture operands to the selected arm
 
-:::definition "pap-source-numeric" (parent := "execution") (uses := "pap-source-hop, pap-source-retain, pap-source-stores, physical-argument-row, closure-target-selectedsite, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PassCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiverBox, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.code, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.LoadedArm, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PrefixDispatch") (autoDeps := false)
+:::definition "pap-source-immediate" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.immediateWrites") (autoDeps := false)
+Check the actual instructions for a sequence of assignments. Each
+pair pushes a constant or calls the import for a small storage-free
+constructor, then writes an in-bounds local. Protect two live slots.
+The same unprotected slot may be written more than once.
+:::
+
+:::definition "pap-source-numeric" (parent := "execution") (uses := "pap-source-immediate, pap-source-hop, pap-source-retain, pap-source-stores, physical-argument-row, closure-target-selectedsite, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PassCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiverBox, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.code, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.receiverPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.framesAtDispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.LoadedArm, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PrefixDispatch") (autoDeps := false)
 Start immediately before the caller reads the captures. Each module
 supplies its own adapted instructions, indices, tables, related caller
 frame and readable operands. Use the capture instructions emitted by
@@ -2033,7 +2040,10 @@ partial application. At a void position they can differ from raw
 argument reads. The closure goes through a named call, directly or
 after a retain.
 The receiver boxes one UInt64 from a separate input and writes the
-result outside its parameters. Assume the partial allocation succeeds
+result outside its parameters. Allow {bpref "pap-source-immediate"}[immediate assignments]
+on either side. Protect the closure throughout, the scalar before
+the box and the newly written pointer afterwards.
+Assume the partial allocation succeeds
 on the decoded lanes and leaves space for the box. The goal is a path
 from that caller frame through the selected arm's capture loads.
 Keep the store, witness, stack, bindings and remaining instructions
@@ -2055,6 +2065,24 @@ resolved import contracts for each host operation. Reverse the stack
 arguments on entry and use distinct indices for the final local write.
 :::
 
+:::theorem "pap-source-writes" (parent := "execution") (tags := "conditional") (uses := "pap-source-immediate, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.immediateWrites_path") (autoDeps := false)
+In an adapted module with resolved hosts and a clear failure channel,
+the checked assignments preserve the store, operand stack, frame size
+and both protected reads. The exact step count is the instruction count.
+:::
+
+:::proof "pap-source-writes" (uses := "pap-source-steps")
+Execute two instructions at a time. A constant leaves the store alone.
+For a nullary constructor, use the {bpref "pap-source-steps"}[import and store step].
+The tag fits in an immediate word, so encoding it leaves the heap
+unchanged. The destination check preserves both reads for the induction.
+:::
+
+The largest immediate tag is 2,147,483,647. Its successor can still run successfully,
+but the runtime allocates a promoted tag. In the named example that
+single change raises total allocation from 128 to 168 bytes.
+The proof of unchanged storage stops at the smaller tag.
+
 :::theorem "pap-source-canonical" (parent := "execution") (uses := "source-runtime-model, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papOperands_typed") (autoDeps := false)
 Suppose the fixed operands evaluate successfully, the resulting values
 have the effective types of the leading parameters, and partial argument
@@ -2075,20 +2103,24 @@ lane. The proof uses the value of that variable to justify the replacement.
 A live box at a void position would fail this typing premise.
 
 :::theorem "pap-source-prefix" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-stores, pap-source-retain, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.BoxedLocal, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.reach") (autoDeps := false)
-Given room for the retain, execution reaches the end of the receiver
-box with a related store, the mapped pointer in the chosen parameter,
+Given room for the retain, execution reaches the dispatch after the receiver
+assignments with a related store, the mapped pointer in the chosen parameter,
 an empty operand stack and the caller frame saved. The witness extends
 the one at the start of the prefix. A further extension relates the
-new local to the location allocated by the source box. Each instruction
-through the named call costs one step and the box costs three more.
+new local to the location allocated by the source box. The receiver
+keeps its frame size. The saved caller contains the newly bound pointer
+and the actual argument row above its original stack. Count every
+instruction through the call, three for the box and two per assignment.
 :::
 
-:::proof "pap-source-prefix" (uses := "pap-source-allocation, pap-source-steps, pap-source-boxes, physical-argument-row, pap-source-allocate, pap-source-canonical")
+:::proof "pap-source-prefix" (uses := "pap-source-writes, pap-source-allocation, pap-source-steps, pap-source-boxes, physical-argument-row, pap-source-allocate, pap-source-canonical")
 Use the capture types from the source allocation and the
 {bpref "pap-source-canonical"}[canonical row] to read the actual
 operands from the initial frame. Use the {bpref "pap-source-allocation"}[allocation theorem] to obtain the host results. Execute
 these operations, reading the named arguments after binding the pointer.
-The retain preserves the allocation cursor. Apply the box budget and
+The retain preserves the allocation cursor and clears the failure
+channel. Execute the {bpref "pap-source-writes"}[checked writes] on either
+side of the box. Apply the box budget and
 use the very same physical allocation for the store proof, the
 numeric write and the readback of the fresh word.
 :::

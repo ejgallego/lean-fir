@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.CallRefinement
 import FirBlueprint.Targets.PapCompiledPrefix
 import Fir.LeanIR.InterpreterExamples
 
@@ -214,6 +215,23 @@ example (n : UInt64) :
     split_ifs at hit <;> cases hit <;> simp [caps, UInt32.size] <;> split <;> decide
   · intro count check k h
     cases h
+
+-- The production criterion fails on this same entry for every n.
+-- This is independent of its restriction on the fixed capture descriptor.
+example (n : UInt64) :
+    ¬ Nonempty (SaturatedClosureCallResolution (ctx n) (ready n).runtime (site n)) := by
+  intro witness
+  have criterion : CallRefinement (site n) target kinds 2 := by
+    have iff := resolution_iff_refinement (site n) (rt := (ready n).runtime)
+      (loc := 1) (fn := `project) (arity := 3) (fixed := caps n)
+      (target := target) (ks := kinds) (body := .return y)
+      (callee := (advance (pending n)).env)
+      rfl rfl rfl rfl rfl (capture n).params rfl rfl rfl rfl (by
+        change target ∈ [target,receiver,owner]
+        exact List.mem_cons_self)
+    exact iff.mp witness
+  have bad : kindsRefine #[.tobject] (kinds.extract 2 3) = false := by decide +kernel
+  exact Bool.false_ne_true (bad.symm.trans criterion.1)
 
 -- Source boxing accepts a scalar whose constructor disagrees with the supplied type.
 example : (box {} LCNF.ImpureType.uint64 (.scalar (.uint8 7))).isOk = true := rfl

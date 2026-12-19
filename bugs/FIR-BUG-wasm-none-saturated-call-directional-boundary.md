@@ -111,3 +111,19 @@ None.
 ## Resolution and regression
 
 Unresolved. The executable fixture records the supported calls.
+
+## Named receiver with an allocated operand
+
+[PapSource](../blueprint/Tests/PapSource.lean) separates the same two
+requirements for a named receiver. The fresh UInt64 box is a heap
+object for every payload. The local compiler kind is `.tobject` and
+the receiving formal is `.object`. Applying `resolution_iff_refinement`
+at this exact source call proves that no `SaturatedClosureCallResolution`
+exists, even with the target selected and parameters bound. Independently,
+the descriptor for the fixed capture fails `ClosureAllocationAbiCompatible`.
+The proof recovers the narrower kind from the source allocation. Under
+the numeric prefix hypotheses it reaches the callback. This is a coverage gap in the proof.
+Both compiled executions in the test return the expected box.
+
+Run `make blueprint-targets` for the complete control, including both
+lowerings and the original positional argument tests.

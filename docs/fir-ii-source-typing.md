@@ -236,8 +236,23 @@ cards separate these hand-built examples from claims about Lean output.
 They pass the initial supported-program check and fail the stronger
 unified-program check. Successful compilation alone leaves this open.
 
-**Next experiment.** Allow immediate assignments before the receiver
-box and relate the actual callee environment and runtime to
+## Wave L. Receiver assignments and saved frames
+
+The [assignment check](../blueprint/FirBlueprint/Targets/PapImmediateWrites.lean)
+recognizes constant writes and imports for small storage-free constructors.
+It resolves the call against the actual module. The proof protects the
+closure and the input before the box, then the closure and the box
+destination. The same unprotected local can be overwritten. This guard
+suffices for executing the numeric prefix. It leaves correspondence
+with the source lets as a separate obligation.
+
+[Dispatch](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
+records the receiver frame size and the exact saved caller locals.
+Each assignment costs two steps. Empty sequences on both sides
+recover the previous three-step box. Neither this count nor the
+presence of a saved frame proves that the callback returns.
+
+**Next experiment.** Relate the actual callee environment and runtime to
 the source entry. Callback execution, resumption and the adequacy of the
 reconstructed semantics remain separate obligations.
 
@@ -258,7 +273,11 @@ an arbitrary UInt64 with the closure at parameter index one, a raw erased
 slot, two heap boxes and an unused formal. Executions of both modules
 check the returned box and a saved stack suffix. A variable in the
 same erased slot exercises distinct raw and partial instructions.
-The regression checks the emitted constant directly. A separate source control
+The regression checks the emitted constant directly. Both capture
+forms also run with nullary constructors before and after the box.
+At the immediate tag limit the whole program uses 128 bytes. The
+next tag needs 40 more bytes and fails the assignment check while
+still returning the same value. A separate source control
 adds a competing closure of the same arity and tests both ownership cases.
 The padded named example compares host operations with actual executions
 for shared and last-owner calls. An unused declaration moves the callback
