@@ -3034,10 +3034,9 @@ caller and count the removed tests.
 
 :::theorem "closure-target-resumedprojection" (parent := "execution") (uses := "closure-target-returnpair, closure-target-candidates, closure-origin-safe, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_dispatch_return") (autoDeps := false)
 When the resolved callee is a safe parameter projection
-and the heap satisfies origin, the
-computed filter suffices. Require a positive count or persistence
-for the closure and liveness of heap captures, in addition to the
-state, alignment and room for the resolved captures. Both callers return to the
+and the heap satisfies origin, the computed filter suffices. Require
+a positive count or persistence, plus live heap captures for a shared
+ordinary closure. Assume the state, alignment and room conditions. Both callers return to the
 continuation with the projected value. The source runtime after
 the take is also the runtime after the call.
 :::
@@ -3356,8 +3355,9 @@ enclosing write, excluding the continuation's own requirements.
 For a resolved saturated projection the ordinary call and the
 call restricted to scanned names satisfy this comparison. Assume
 a supported caller, related and aligned state, closure origin,
-correct local layout, a safe take, room for the resolved
-captures and a safe projection.
+correct local layout, a positive count or persistence, room for
+the resolved captures and a safe projection. Only a shared ordinary
+closure needs live captures for the take.
 :::
 
 :::proof "closure-target-fuelprojection" (uses := "closure-origin-ready, closure-origin-projection, closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-target-firstcase, closure-origin-consumed, closure-target-allreads, closure-target-branchfuel, closure-target-writefuel, closure-target-matchfuel, closure-origin-instructions, closure-target-rowfilter, closure-target-rowcode, closure-target-sitecode, closure-target-savings, closure-target-rowrank, closure-origin-resume, closure-target-resumefuel, closure-origin-write, closure-origin-bindings")

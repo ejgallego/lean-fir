@@ -58,7 +58,7 @@ theorem compiledPap_rc_project
     (saturated : captures.size + newKinds.size = params.size)
     (newRefine : kindsRefine newKinds
       (params.extract captures.size params.size) = true)
-    (refs : ∀ l, Value.object (.heap l) ∈ captures.toList →
+    (refs : 1 < owners → ∀ l, Value.object (.heap l) ∈ captures.toList →
       ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
     (bounds : RetainCounts runtime captures.toList)
     (lengths : (functionBindings sf).length = locals.params.length + locals.locals.length)
@@ -115,10 +115,14 @@ theorem compiledPap_rc_project
     compiledPap_rc_prefix spec producer targetFound kindEq resultCompiled heapResult row
       evaluated arityFits parameters fixedRefine adapted balance lengths envRelated
       aligned dispatch descriptors size state
-  obtain ⟨absent, callRefs, capacity⟩ := papFresh_captures (heapNext_empty state.related.heap) refs bounds same
+  have fixedOld := heapArgumentsBeforeNext state.related.heap envRelated evaluated
+  have absent : Value.object (.heap runtime.nextLocation) ∉ captures.toList :=
+    fun h => Nat.lt_irrefl _ (fixedOld _ h)
+  obtain ⟨preserve, capacity⟩ := papFresh_captures absent bounds same
   have positive : 0 < owners := (rcBalance_accounting Nat.zero_lt_one (by decide) balance).1
   obtain ⟨consumed, taken⟩ :=
-    takeClosureApplication_exists atCall rfl rfl (.inl positive) callRefs
+    (takeClosureApplication_iff atCall rfl rfl).mpr
+      ⟨.inl positive, fun _ many => preserve (refs many)⟩
   obtain ⟨old, children⟩ := rcCall_cells atCall rfl taken absent
   obtain ⟨value, calleeEnv, rest, next, updated, binding, read, position, post, frame,
       related, tailAdapted, run⟩ :=

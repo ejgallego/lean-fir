@@ -98,4 +98,63 @@ theorem retainFold_effect {before after : RuntimeState} {values : List Value}
       · rw [rest, cells, Option.map_map, List.countP_cons]
         simp only [Function.comp_def, added_add, Nat.add_comm (if retainsLocation l v then 1 else 0)]
 
+private theorem retain_exists_iff {rt : RuntimeState} {v : Value} :
+    (∃ after, retainOwnedValue rt v = .ok after) ↔
+      ∀ l, v = .object (.heap l) → ∃ c, findCell? rt.heap l = some c ∧ c.live = true := by
+  cases v with
+  | object ref =>
+    cases ref with
+    | tagged _ => simp [retainOwnedValue]
+    | heap l =>
+      simp only [retainOwnedValue, incLocation, getLiveCell]
+      cases found : findCell? rt.heap l with
+      | none => simp [found, Bind.bind, Except.bind]
+      | some c =>
+        cases live : c.live with
+        | false => simp [found, live, Bind.bind, Except.bind]
+        | true =>
+          obtain ⟨next, write, _⟩ :=
+            setCell_spec_of_find rt l c {c with rc := c.rc + 1} found
+          cases frozen : c.persistent with
+          | true => simp [found, live, frozen, Bind.bind, Except.bind, pure, Except.pure]
+          | false =>
+            simp only [live, frozen] at write
+            simp [found, live, frozen, write, Bind.bind, Except.bind]
+  | _ => simp [retainOwnedValue]
+
+/-- A retain scan succeeds exactly when every referenced heap location
+is live at the start. Repeated references do not affect liveness. -/
+theorem retainFold_iff {rt : RuntimeState} {values : List Value} :
+    (∃ after, values.foldlM retainOwnedValue rt = .ok after) ↔
+      ∀ l, Value.object (.heap l) ∈ values → ∃ c, findCell? rt.heap l = some c ∧ c.live = true := by
+  induction values generalizing rt with
+  | nil => simp [pure, Except.pure]
+  | cons v vs ih =>
+    have head := retain_exists_iff (rt := rt) (v := v)
+    simp only [List.foldlM_cons, Bind.bind, Except.bind]
+    cases step : retainOwnedValue rt v with
+    | error e =>
+      constructor
+      · rintro ⟨_, impossible⟩
+        cases impossible
+      intro all
+      obtain ⟨_, ok⟩ := head.mpr fun l eq => all l (List.mem_cons.mpr (.inl eq.symm))
+      rw [step] at ok
+      cases ok
+    | ok mid =>
+      have same (l) :
+          (∃ c, findCell? mid.heap l = some c ∧ c.live = true) ↔
+            ∃ c, findCell? rt.heap l = some c ∧ c.live = true := by
+        rw [(retain_effect step).2]
+        cases findCell? rt.heap l with
+        | none => simp
+        | some c => cases h : c.persistent <;> simp [added, h]
+      rw [ih]
+      constructor
+      · intro tail l mem
+        rcases List.mem_cons.mp mem with eq | later
+        · exact head.mp ⟨_, step⟩ l eq.symm
+        · exact (same l).mp (tail l later)
+      · exact fun all l mem => (same l).mpr (all l (List.mem_cons_of_mem _ mem))
+
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

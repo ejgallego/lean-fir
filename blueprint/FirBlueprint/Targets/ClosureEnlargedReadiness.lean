@@ -5,16 +5,11 @@ open Lean Fir.Wasm.Concrete Fir.LeanIR.Impure
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-/-- After consumption and before allocation, check the old and new
-captures as a single row. The count premise reserves a single increment
-for a persistent cell in both slices. -/
+/-- The fresh receiver has one owner and transfers the combined captures.
+The matcher still needs count room for each referenced live cell. -/
 theorem enlargedClosure_ready
     {runtime : RuntimeState} {fn : Name} {arity : Nat} {captures args : Array Value}
-    (capturesLive : ∀ l, Value.object (.heap l) ∈ captures.toList →
-      ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
-    (argsLive : ∀ l, Value.object (.heap l) ∈ args.toList →
-      ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
-    (fresh : findCell? runtime.heap runtime.nextLocation = none)
+    (absent : Value.object (.heap runtime.nextLocation) ∉ (captures ++ args).toList)
     (bounds : RetainCounts runtime (captures ++ args).toList) :
     let next := semanticClosureResult runtime fn arity (captures ++ args)
     let cell := semanticClosureCell fn arity (captures ++ args)
@@ -26,13 +21,9 @@ theorem enlargedClosure_ready
   let cell := semanticClosureCell fn arity (captures ++ args)
   have inserted : findCell? next.heap runtime.nextLocation = some cell := by
     simp [next, semanticClosureResult, findCell?, cell]
-  have refs (l) (mem : Value.object (.heap l) ∈ (captures ++ args).toList) :
-      ∃ c, findCell? runtime.heap l = some c ∧ c.live = true := by
-    rw [Array.toList_append, List.mem_append] at mem
-    exact mem.elim (capturesLive l) (argsLive l)
-  obtain ⟨_, live, room⟩ :=
-    papFresh_captures (fn := fn) (arity := arity) (after := next) fresh refs bounds
-      (fun _ _ => rfl)
-  exact closureApplication_ready inserted rfl rfl (.inl Nat.zero_lt_one) live room
+  obtain ⟨_, room⟩ :=
+    papFresh_captures (fn := fn) (arity := arity) (after := next) absent bounds (fun _ _ => rfl)
+  exact closureApplication_ready inserted rfl rfl (.inl Nat.zero_lt_one)
+    (by simp [semanticClosureCell]) room
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

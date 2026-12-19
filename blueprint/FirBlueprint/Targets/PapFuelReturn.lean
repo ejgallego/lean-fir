@@ -88,7 +88,7 @@ theorem projection_dispatch_fuel
     (ordinary : context.closureCandidates? = none)
     (origin : ClosureHeap (ClosureOrigin context.program (targets context.program)) runtime.heap)
     (owned : 0 < r.cell.rc ∨ r.cell.persistent = true)
-    (capturesLive : ∀ l, Value.object (.heap l) ∈ r.captures.toList →
+    (capturesLive : r.cell.persistent = false → 1 < r.cell.rc → ∀ l, Value.object (.heap l) ∈ r.captures.toList →
       ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
     {id : FVarId} (body : r.calleeCode = .return id)
     (safe : ProjectionSafe r id)

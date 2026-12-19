@@ -15,28 +15,26 @@ theorem heapNext_empty {heap w rt} (related : LiveHeapRel heap w rt) :
   | some c => exact (Nat.lt_irrefl _ (related.locationsBeforeNext _ c h)).elim
 
 /-- A fresh PAP and subsequent edits to its header leave previously
-captured cells untouched. Membership rules out the fresh address.
-The caller can budget once on the heap before allocation. -/
+captured cells untouched if the row excludes the new address. Count
+bounds are unconditional. Only a shared take needs the liveness proof. -/
 theorem papFresh_captures
     {runtime after : RuntimeState} {fn : Name} {arity : Nat} {captures : Array Value}
-    (fresh : findCell? runtime.heap runtime.nextLocation = none)
-    (refs : ∀ l, Value.object (.heap l) ∈ captures.toList →
-      ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
+    (absent : Value.object (.heap runtime.nextLocation) ∉ captures.toList)
     (bounds : RetainCounts runtime captures.toList)
     (same : ∀ l, l ≠ runtime.nextLocation → findCell? after.heap l =
       findCell? (semanticClosureResult runtime fn arity captures).heap l) :
-    Value.object (.heap runtime.nextLocation) ∉ captures.toList ∧
-    (∀ l, Value.object (.heap l) ∈ captures.toList →
-      ∃ c, findCell? after.heap l = some c ∧ c.live = true) ∧
+    ((∀ l, Value.object (.heap l) ∈ captures.toList →
+      ∃ c, findCell? runtime.heap l = some c ∧ c.live = true) →
+      ∀ l, Value.object (.heap l) ∈ captures.toList →
+        ∃ c, findCell? after.heap l = some c ∧ c.live = true) ∧
     CaptureRoom after runtime.nextLocation captures := by
-  have absent := rcCapture_notCaptured_of_none refs fresh
   have frame : ∀ l, l ≠ runtime.nextLocation → findCell? after.heap l =
       findCell? runtime.heap l := by
     intro l ne
     rw [same l ne]
     simp [semanticClosureResult, findCell?, Ne.symm ne]
-  obtain ⟨live, counts⟩ := rcCapture_transport frame absent refs bounds
-  refine ⟨absent, live, ?_⟩
+  obtain ⟨live, counts⟩ := rcCapture_transport frame absent bounds
+  refine ⟨live, ?_⟩
   intro l c member found active
   rw [ite_eq_right (show l ≠ runtime.nextLocation from fun e => absent (e ▸ member))]
   exact counts l c member found active

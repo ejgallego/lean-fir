@@ -114,7 +114,7 @@ theorem compiledPap_rc_return
     compiledPap_rc_underapply spec.toConcreteSupportedFunction producer targetFound kindEq resultCompiled heapResult row
       evaluated arityFits parameters fixedRefine candidates allowed call nonempty spec.bodyAdapted balance
       callKindEq callSlot heapCall newCompiled arguments under newRefine
-      (fun l h => (noHeap l h).elim) (fun l _ h => (noHeap l h).elim)
+      (fun _ l h => (noHeap l h).elim) (fun l _ h => (noHeap l h).elim)
       lengths envRelated aligned rfl rfl size state
   obtain ⟨physical, repr, exportRun⟩ := generated_projection_export
     spec inputSize related returned (lookup_bind_self _ _ _) callSlot (run rejectExternals).2

@@ -7,8 +7,8 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-/-- A live owned closure with live captured references and enough count space
-for all occurrences can be consumed. The same bound supplies the concrete
+/-- The source take needs live captures only for a shared ordinary receiver.
+The separate count bound supplies the concrete
 matcher's retention condition after the parent decrement, including aliases. -/
 theorem closureApplication_ready
     {rt : RuntimeState} {location : Location} {cell : HeapCell}
@@ -17,14 +17,14 @@ theorem closureApplication_ready
     (live : cell.live = true)
     (objectEq : cell.object = .closure function arity captures)
     (owned : 0 < cell.rc ∨ cell.persistent = true)
-    (capturesLive : ∀ l, Value.object (.heap l) ∈ captures.toList →
+    (capturesLive : cell.persistent = false → 1 < cell.rc → ∀ l, Value.object (.heap l) ∈ captures.toList →
       ∃ c, findCell? rt.heap l = some c ∧ c.live = true)
     (bounds : CaptureRoom rt location captures) :
     (∃ after, Fir.LeanIR.Impure.takeClosureApplication rt location =
       .ok (after, function, arity, captures)) ∧
     (∀ parent, setCell rt location { cell with rc := cell.rc - 1 } = .ok parent →
       ClosureRetainCapacity parent captures.toList) :=
-  ⟨takeClosureApplication_exists found live objectEq owned capturesLive,
+  ⟨(takeClosureApplication_iff found live objectEq).mpr ⟨owned, capturesLive⟩,
     saturated_capture_capacity found bounds⟩
 
 /-- A generated partial-application operation has both checked ids whenever

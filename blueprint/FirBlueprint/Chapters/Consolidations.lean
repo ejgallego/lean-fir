@@ -3799,27 +3799,40 @@ remain in the suffix. The bound at this step covers the full demand.
 The prefix argument gives sufficiency.
 :::
 
-:::theorem "unified-reuse-closure-take" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.takeClosureApplication_exists") (autoDeps := false)
-A live closure with positive reference count or persistent status can be
-consumed if each of its captured heap references is live. This includes
-repeated references to the same location.
+:::theorem "unified-reuse-closure-retain-iff" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.retainFold_iff") (autoDeps := false)
+Retaining a row succeeds exactly when every heap address it mentions
+is live in the initial heap. Repetition can increase reference counts
+without changing this test.
 :::
 
-:::proof "unified-reuse-closure-take"
-Persistence requires no update. Exclusive consumption frees the parent.
-For a shared closure, decreasing the parent count preserves liveness.
-Each subsequent retain preserves the liveness needed by the remaining fold.
+:::proof "unified-reuse-closure-retain-iff"
+A single retain checks liveness at its address and preserves the set
+of live addresses. Induct on the row. In the reverse direction, a
+successful scan supplies each lookup before the corresponding retain.
+:::
+
+:::theorem "unified-reuse-closure-take" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.takeClosureApplication_iff") (autoDeps := false)
+A live closure can be consumed exactly when it is persistent, has one
+owner, or has several owners and every heap capture is live. This is
+a condition on the take itself. Reading the result later can still fail.
+:::
+
+:::proof "unified-reuse-closure-take" (uses := "unified-reuse-closure-retain-iff")
+A persistent closure needs no update. An ordinary closure with no
+owner faults. An exclusive take frees the parent and transfers the row.
+Only a shared ordinary take scans it. Decrementing that parent preserves
+liveness at every location, including the parent itself.
 :::
 
 :::theorem "unified-reuse-closure-ready" (parent := "execution") (uses := "source-runtime-model, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureApplication_ready") (autoDeps := false)
-Suppose a live closure is owned or persistent, all its captured
-references are live and the capture row has room after the parent
-decrement. Then source consumption succeeds and the matcher has
+Suppose a live closure is owned or persistent. A shared ordinary
+closure needs live heap captures. Given room after the parent
+decrement, source consumption succeeds and the matcher has
 retention capacity after that decrement.
 :::
 
 :::proof "unified-reuse-closure-ready" (uses := "unified-reuse-closure-take, closure-origin-capacity")
-Use the live references for source consumption. Apply the capture
+Use the exact take criterion for source consumption. Apply the capture
 bound at the parent update to justify the matcher's static condition.
 :::
 
@@ -4090,16 +4103,14 @@ alignment rule at the initial binding and induct over the rebinding list.
 :::
 
 :::theorem "unified-reuse-closure-enlarged-ready" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retain-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.enlargedClosure_ready") (autoDeps := false)
-After consumption, suppose the next address is fresh and the old and
-new captures are live. Check the initial counts on the concatenation.
-Then the enlarged closure can be consumed and meets the matcher's
-retention condition.
+Suppose the combined row excludes the allocation address and satisfies
+the initial count bounds. The enlarged closure can be consumed and
+meets the matcher's retention condition, even with dead captures.
 :::
 
 :::proof "unified-reuse-closure-enlarged-ready" (uses := "unified-reuse-closure-pap-fresh, unified-reuse-closure-ready")
-Split membership between the two rows. Apply the fresh allocation
-lemma to their concatenation and use the resulting live cells and
-count bound to obtain the two dispatch premises.
+The new closure has one owner. It transfers its captures without
+retaining them. Transport the count bound to its allocation heap.
 :::
 
 :::theorem "unified-reuse-closure-generated-dispatch" (parent := "execution") (uses := "concrete-runtime-relation, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.generatedUnderapplication_dispatch") (autoDeps := false)
@@ -4284,16 +4295,14 @@ address strictly below that cursor.
 :::
 
 :::theorem "unified-reuse-closure-pap-fresh" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retain-counts, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papFresh_captures") (autoDeps := false)
-Assume the allocation cursor is unused and the heap captures are
-live and satisfy the retention bound. After allocating the PAP and editing
-only its header, the fresh address is absent from the captures.
-The captured cells stay live and have room for dispatch.
+Assume the row excludes the allocation address and satisfies the
+retention bound. Allocating the PAP and editing only its header
+preserves the bound. If the row was live, it stays live.
 :::
 
-:::proof "unified-reuse-closure-pap-fresh" (uses := "unified-reuse-closure-rc-absent, unified-reuse-closure-rc-transport, unified-reuse-closure-retain-demand")
-A live reference cannot name the unused address. Each
-referenced cell therefore keeps the same lookup through allocation
-and the header edits. Transport the count inequality with the cell,
+:::proof "unified-reuse-closure-pap-fresh" (uses := "unified-reuse-closure-rc-transport, unified-reuse-closure-retain-demand")
+Each referenced cell keeps the same lookup through allocation and
+the header edits. Transport the count inequality with the cell,
 including its persistence flag. No reference uses the parent credit.
 :::
 
@@ -4660,14 +4669,14 @@ A captured reference would give a successful lookup at that location.
 :::
 
 :::theorem "unified-reuse-closure-rc-transport" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcCapture_transport") (autoDeps := false)
-Editing an uncaptured address preserves liveness of all referenced
-cells and any pointwise property of those cells. The property may
-depend on the address and the cell's persistence flag.
+Editing an uncaptured address preserves a pointwise property of
+the referenced cells, whether or not the whole row is live. It
+also preserves liveness of the row when given.
 :::
 
 :::proof "unified-reuse-closure-rc-transport"
 Each referenced location differs from the changed one. Rewrite its
-lookup in both premises.
+lookup separately for the property and for liveness.
 :::
 
 :::theorem "unified-reuse-closure-rc-concat" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.appendSourceSteps") (autoDeps := false)
@@ -4762,8 +4771,9 @@ unfilled. Assume the count scan succeeds from one, the target is selected,
 both argument rows evaluate and refine the corresponding parameter
 prefixes, and the first row has a PAP operand witness. Require the
 compiled heap result slots, related locals, installed tables, aligned
-witness, representable arity and import range, live captures with room
-on the initial heap, and a reserve for both allocations.
+witness, representable arity and import range, count room on the
+initial heap, and a reserve for both allocations. Only a scan ending
+above one needs live captures.
 
 The continuation starts after four source transitions plus one per
 count instruction. The cursor advances by two. The second closure holds
@@ -4777,10 +4787,10 @@ postcondition proved for the related continuation carries back to the
 whole block.
 :::
 
-:::proof "unified-reuse-closure-pap-rc-call" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-pap-fresh, unified-reuse-closure-operation-count, unified-reuse-closure-rc-accounting, unified-reuse-closure-take, unified-reuse-closure-strict-step, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, unified-reuse-closure-cursor-empty, closure-origin-older, unified-reuse-closure-enlarged-criterion, unified-reuse-closure-pap-exclusive")
-Use the creation and count prefix. Freshness keeps the changed
-location out of the captures. The positive owner count and live
-captures give a source take. Apply the strict call rule to that take.
+:::proof "unified-reuse-closure-pap-rc-call" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-pap-fresh, unified-reuse-closure-operation-count, unified-reuse-closure-rc-accounting, unified-reuse-closure-take, unified-reuse-closure-strict-step, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, closure-origin-older, unified-reuse-closure-enlarged-criterion, unified-reuse-closure-pap-exclusive")
+Use the creation and count prefix. The evaluated operands name only
+earlier cells. The owner count determines whether a take requires
+live captures. Apply the strict call rule to that take.
 Bound the addresses of each evaluated row in its own environment.
 Use the exact heap effects to apply the initial test. The second parent
 has one owner, so a further source take transfers its captures directly.

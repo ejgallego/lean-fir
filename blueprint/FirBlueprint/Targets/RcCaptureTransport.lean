@@ -19,7 +19,7 @@ theorem rcCapture_notCaptured_of_none
   rw [absent] at hFound
   cases hFound
 
-/-- A change at an uncaptured address preserves liveness and every
+/-- A change at an uncaptured address preserves liveness when given, and every
 pointwise property of live captured cells. In particular it preserves
 a bound which depends on the cell's persistence flag. -/
 theorem rcCapture_transport
@@ -27,18 +27,18 @@ theorem rcCapture_transport
     {P : Location → HeapCell → Prop}
     (same : ∀ x, x ≠ l → findCell? after.heap x = findCell? before.heap x)
     (notCaptured : Value.object (.heap l) ∉ captures.toList)
-    (refs : ∀ loc, Value.object (.heap loc) ∈ captures.toList →
-      ∃ c, findCell? before.heap loc = some c ∧ c.live = true)
     (bounds : ∀ loc c, Value.object (.heap loc) ∈ captures.toList →
       findCell? before.heap loc = some c → c.live = true →
       P loc c) :
-    (∀ loc, Value.object (.heap loc) ∈ captures.toList →
+    ((∀ loc, Value.object (.heap loc) ∈ captures.toList →
+      ∃ c, findCell? before.heap loc = some c ∧ c.live = true) →
+      ∀ loc, Value.object (.heap loc) ∈ captures.toList →
       ∃ c, findCell? after.heap loc = some c ∧ c.live = true) ∧
     (∀ loc c, Value.object (.heap loc) ∈ captures.toList →
       findCell? after.heap loc = some c → c.live = true →
       P loc c) := by
   refine ⟨?_, ?_⟩
-  · intro loc hMem
+  · intro refs loc hMem
     have hNe : loc ≠ l := fun hEq => notCaptured (hEq ▸ hMem)
     obtain ⟨c, hFound, hLive⟩ := refs loc hMem
     exact ⟨c, (same loc hNe).trans hFound, hLive⟩

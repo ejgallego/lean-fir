@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureApplicationTotal
 import FirBlueprint.Targets.AdapterReturn
 import Fir.Wasm.Emit.ClosureDispatch
 import FirBlueprint.Targets.ClosureExportNames
@@ -842,6 +843,15 @@ example : takeClosureApplication (orphan false true 1) 0 =
 
 example : takeClosureApplication (orphan false true 2) 0 =
     .error (.deadObject 1) := by rfl
+
+-- Both missing references are ignored exactly for the two transfer
+-- cases. This tests necessity as well as sufficiency for arbitrary counts.
+example (p : Bool) (rc : Nat) :
+    (∃ after, takeClosureApplication (orphan p true rc) 0 =
+      .ok (after, `project, 4, repeated)) ↔ p = true ∨ rc = 1 := by
+  let receiver : HeapCell := { object := .closure `project 4 repeated, persistent := p, rc }
+  rw [takeClosureApplication_iff (cell := receiver) rfl rfl rfl]
+  cases p <;> simp [receiver, repeated, orphan, findCell?, List.mem_cons] <;> omega
 
 -- Every occurrence of a persistent cell sees the original count.
 -- These are raw states. The executable test uses markPersistent, which

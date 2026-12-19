@@ -568,13 +568,13 @@ caller's frame while running the body, then use the three additional steps.
 :::
 
 :::theorem "closure-origin-ready" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_take_safe") (autoDeps := false)
-A positive count or persistence, together with live heap captures,
-suffices to take the closure. The allocation cursor, globals, trace and
-world are preserved.
+A positive count or persistence suffices to take a resolved closure
+provided a shared ordinary closure has live heap captures. The allocation
+cursor, globals, trace and world are preserved.
 :::
 
 :::proof "closure-origin-ready" (uses := "unified-reuse-closure-take, unified-reuse-closure-shared-count")
-Use the live payload in the resolution to obtain a successful take.
+Apply the take criterion to the live receiver in the resolution.
 The exact effect preserves all four fields outside the heap.
 :::
 
@@ -1191,17 +1191,17 @@ and compose the continuation with the call.
 A generated partial application, checked count operations and a
 saturated projection reach the continuation after five source steps
 plus the count schedule. The sole allocation is the parent. Under
-the creation, selection, ABI and state conditions, require
-liveness and room for the captures before allocation. The continuation
+the creation, selection, ABI and state conditions, require count room
+before allocation. Only a shared parent needs live captures. The continuation
 receives the chosen argument with its parameter kind. The remaining count
 determines whether the captures acquire extra references.
 :::
 
-:::proof "closure-origin-block" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-pap-fresh, unified-reuse-closure-rc-accounting, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, closure-origin-projection-step, unified-reuse-closure-take, unified-reuse-closure-take-frame, unified-reuse-closure-cursor-empty")
-Run the creation prefix. The represented heap leaves the allocation
-cursor unused. Transfer the capacity bound from the live captures,
-obtain the take and apply the four-step projection result. Compose
-both source paths and both frame guarantees.
+:::proof "closure-origin-block" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-pap-fresh, unified-reuse-closure-rc-accounting, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, closure-origin-projection-step, unified-reuse-closure-take, unified-reuse-closure-take-frame, closure-origin-older")
+Run the creation prefix. The evaluated arguments refer only to
+earlier cells. Transfer the capacity bound, justify consumption
+at the final owner count and apply the four-step projection result.
+Compose both source paths and both frame guarantees.
 :::
 
 :::theorem "closure-origin-older" (parent := "execution") (uses := "concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.heapArgumentsBeforeNext") (autoDeps := false)

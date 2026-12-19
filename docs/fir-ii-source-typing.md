@@ -596,6 +596,19 @@ the return proof and the world and trace equalities for internal calls.
 For a fresh parent, absence from the captures gives multiplicity zero.
 The compiled call and projection proofs use this specialization.
 
+[The success criterion](../blueprint/FirBlueprint/Targets/ClosureApplicationTotal.lean)
+separates taking a live closure from using its captures. A persistent
+parent or one ordinary owner transfers the row without checking it. A
+shared ordinary parent needs every heap reference live. Zero ordinary
+owners fault. Both directions follow from the exact success criterion
+for the retain fold. In particular, repeating a dead address cannot
+turn a failed scan into a successful one.
+
+The counted strict call and projection derive absence of the fresh
+parent from evaluation in a represented environment. They need capture
+liveness only if the owner count exceeds one. Count bounds remain
+separate because the matcher asks for them even on a transfer.
+
 The formula describes the first matching key, even on heaps with
 duplicates. A claim about every entry in the underlying list still
 needs its own argument. The raw tests also cover a dead first match
@@ -632,7 +645,10 @@ count bound. It accounts for any retains performed by the first take.
 An ordinary address occurring twice in the first row and once in the
 second needs room for five increments on a shared first take and three
 on an exclusive one. The supplied arguments may also mention the
-first closure. In that case it must survive the first take.
+first closure. To guarantee a live combined row it must then survive
+the first take. The immediate exclusive take of the enlarged closure
+still succeeds if the first closure died. Sharing the enlarged closure
+before taking it makes the dead address observable.
 
 At [export entry](../blueprint/FirBlueprint/Targets/CompiledPapRcReturn.lean)
 there are no older heap cells. The return and an immediate exclusive
@@ -646,7 +662,9 @@ The [checked entry theorem](../blueprint/FirBlueprint/Targets/CheckedUnderapplic
 derives this export from a successful ordinary compilation and safe
 closure flow. The caller has nonempty related inputs, a known partial
 application, a valid schedule of count edits and a nonempty call. Both
-bindings and the caller result have general object kind. The call leaves
+bindings have general object kind. The caller declares its own result
+kind. The returned closure meets that kind exactly when the export
+does not require a tag. The call leaves
 at least one parameter unsupplied. The remaining parameter kinds and
 callback result need no additional restriction. The callback never runs.
 

@@ -104,7 +104,7 @@ theorem compiledPap_rc_projection_from_frame
       resultCompiled heapResult row evaluated arityFits parameters fixedRefine candidates
       allowed call nonempty spec.bodyAdapted balance callKindEq callSlot projection
       effective result safe newCompiled arguments saturated newRefine
-      (fun l h => (noHeap l h).elim) (fun l _ h => (noHeap l h).elim)
+      (fun _ l h => (noHeap l h).elim) (fun l _ h => (noHeap l h).elim)
       frame.slots.symm frame.related aligned dispatch descriptors size state
   obtain ⟨source, exactTake⟩ := applyEntry_pap_rc_take_empty
     (k := .let decl (.return decl.fvarId)) producer targetFound evaluated strict balance noHeap

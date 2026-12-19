@@ -178,7 +178,7 @@ theorem compiledPap_rc_underapply
     (under : captures.size + newKinds.size < params.size)
     (newRefine : kindsRefine newKinds
       (params.extract captures.size (captures.size + newKinds.size)) = true)
-    (refs : ∀ l, Value.object (.heap l) ∈ captures.toList →
+    (refs : 1 < owners → ∀ l, Value.object (.heap l) ∈ captures.toList →
       ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
     (bounds : RetainCounts runtime captures.toList)
     (lengths : (functionBindings sf).length = locals.params.length + locals.locals.length)
@@ -237,10 +237,14 @@ theorem compiledPap_rc_underapply
     compiledPap_rc_prefix spec producer targetFound kindEq resultCompiled heapResult row
       evaluated arityFits parameters fixedRefine adapted balance lengths envRelated
       aligned dispatch descriptors size state
-  obtain ⟨absent, callRefs, capacity⟩ :=
-    papFresh_captures (heapNext_empty state.related.heap) refs bounds same
+  have fixedOld := heapArgumentsBeforeNext state.related.heap envRelated evaluated
+  have absent : Value.object (.heap runtime.nextLocation) ∉ captures.toList :=
+    fun h => Nat.lt_irrefl _ (fixedOld _ h)
+  obtain ⟨preserve, capacity⟩ := papFresh_captures absent bounds same
   have positive : 0 < owners := (rcBalance_accounting Nat.zero_lt_one (by decide) balance).1
-  obtain ⟨consumed, taken⟩ := takeClosureApplication_exists atCall rfl rfl (.inl positive) callRefs
+  obtain ⟨consumed, taken⟩ :=
+    (takeClosureApplication_iff atCall rfl rfl).mpr
+      ⟨.inl positive, fun _ many => preserve (refs many)⟩
   have operationCount := (runtimeOperations_le_imports
     (LazyCacheGeneratedEnvironment.lower_of_lowerSupported spec.lowered)).trans size
   obtain ⟨rest, next, updated, nextWitness, nextCursor, post, abi, table, desc, growth,
@@ -263,7 +267,6 @@ theorem compiledPap_rc_underapply
     have ne : runtime.nextLocation + 1 ≠ l := Nat.ne_of_gt (Nat.lt_succ_of_lt earlier)
     simp [final, semanticClosureResult, findCell?, atNext, ne,
       children l (Nat.ne_of_lt earlier), same l (Nat.ne_of_lt earlier), Nat.ne_of_gt earlier]
-  have fixedOld := heapArgumentsBeforeNext state.related.heap envRelated evaluated
   have suppliedOld := heapArgumentsBeforeNext callState.related.heap middleRelated arguments
   rw [cursor] at suppliedOld
   have ready := enlargedRoom_iff fixedOld (fun l m => Nat.le_of_lt_succ (suppliedOld l m))

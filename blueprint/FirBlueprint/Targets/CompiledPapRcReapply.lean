@@ -141,7 +141,7 @@ theorem compiledPap_rc_reapply
       callState, abi, tables, desc, grew, firstFrame, width, related, tailAdapted, firstRun⟩ :=
     compiledPap_rc_underapply spec producer targetFound kindEq resultCompiled heapResult row
       evaluated arityFits parameters fixedRefine candidates allowed call nonempty adapted
-      balance callKindEq callSlot heapCall newCompiled arguments under newRefine refs bound
+      balance callKindEq callSlot heapCall newCompiled arguments under newRefine (fun _ => refs) bound
       lengths envRelated aligned dispatch descriptors size state
   -- Editing only the enlarged parent cannot touch its captures.
   have kindOk : callKind.refines .tobject = true := by
@@ -151,9 +151,11 @@ theorem compiledPap_rc_reapply
     rcPrefix_simulates spec callSlot kindOk (by simp [lookupValue]) related.2.2
       tailAdapted hit rfl rfl nextBalance callState
   obtain ⟨live, capacity⟩ := ready.mp room
-  obtain ⟨refsNow, capacityNow⟩ := rcCapture_transport same absent live capacity
+  obtain ⟨preserve, capacityNow⟩ := rcCapture_transport same absent capacity
   have owned := (rcBalance_accounting Nat.zero_lt_one (by decide) nextBalance).1
-  obtain ⟨after, taken⟩ := takeClosureApplication_exists atCall rfl rfl (.inl owned) refsNow
+  have refsNow := preserve live
+  obtain ⟨after, taken⟩ :=
+    (takeClosureApplication_iff atCall rfl rfl).mpr ⟨.inl owned, fun _ _ => refsNow⟩
   obtain ⟨finalParent, children⟩ := rcCall_cells atCall rfl taken absent
   obtain ⟨value, calleeEnv, rest, next, updated, binding, read, position, post,
       stepFrame, shared, adaptedTail, run⟩ :=
