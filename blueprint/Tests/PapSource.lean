@@ -77,6 +77,21 @@ example (n : UInt64) :
     FirTalos.Concrete.SemanticValuesAtAbi [.erased, .object] (caps n).toList :=
   (capture n).allocate.2.2
 
+-- The stronger W6 condition on allocations excludes this descriptor,
+-- even on the unpadded program with the exact same target definition.
+example :
+    ¬ ClosureAllocationAbiCompatible (start 0).program `project 3 #[.erased, .tobject] := by
+  rintro ⟨d,ks,find,params,_,refines⟩
+  have found : (start 0).program.findDecl? `project = some target := rfl
+  rw [found] at find
+  cases find
+  have typed : declarationParameterKinds? (start 0).program target = some kinds :=
+    (capture 0).params
+  rw [typed] at params
+  cases params
+  have fail : kindsRefine #[.erased, .tobject] (kinds.extract 0 2) = false := by decide +kernel
+  exact Bool.false_ne_true (fail.symm.trans refines)
+
 private def hop (n : UInt64) : NamedHop (capture n) where
   before := (capture n).bound
   pass := .direct
@@ -342,16 +357,69 @@ run_cmd do
       unless header.refCount == (if shared then 2 else 1) && fresh != ptr &&
           ClosureDispatchTable.lookup? sm.closureDispatch header.aux0 == some `project do throwError "wrong header"
       ids := ids.push header.aux0
-      let .Return [.i32 1] _ := closureMatchesStep `project 3 2 (replaceHeap before last) [.i32 p]
+      let .Return [.i32 1] matched := closureMatchesStep `project 3 2 (replaceHeap before last) [.i32 p]
         | throwError "dispatch miss"
       let .Success [.i32 result, .i64 99] st :=
           Wasm.run 192 m index init [.i64 7, .i64 99] hosts.env | throwError "execution"
-      let some snap := st.host.closureApplication? | throwError "no call"
-      unless snap.object == addr && snap.function == `project && result == ptr.value.toUInt32 &&
-          (st.host.runtime.heap.readLiveHeader addr).isOk == shared do
-        throwError "host replay and Wasm disagree"
+      for finish in [matched, st] do
+        let some snap := finish.host.closureApplication? | throwError "no call"
+        let #[.word32 zero, .word32 arg] := snap.captures | throwError "wrong lane layout"
+        let .Return [.i32 value] _ := closureProjStep `project 3 2 1
+            (closureProjectionKind .object) finish [.i32 p] | throwError "projection failed"
+        let heap := finish.host.runtime.heap
+        let .ok child := heap.readLiveHeader ptr | throwError "lost captured box"
+        unless snap.object == addr && snap.function == `project && snap.arity == 3 &&
+            snap.captureKinds == fields && zero == Word32.zero && arg == ptr &&
+            !(snap.project addr `project 3 2 1 .object).isOk && value == result &&
+            result == ptr.value.toUInt32 && finish.host.failure?.isNone &&
+            child.refCount == (if shared then 2 else 1) &&
+            (heap.readLiveHeader addr).isOk == shared do
+          throwError "wrong projection, descriptor or ownership"
     let #[a,b] := ids | throwError "missing module"
     unless a != b do throwError "control did not relocate closure"
     logInfo m!"named call shared={shared}, ordinary/filtered header IDs {a}/{b}"
+
+-- Two distinct captures straddle an erased slot. Loading either the first
+-- capture or the receiver's new box instead of the last must change the result.
+open Fir.Wasm.Concrete in
+run_cmd do
+  let v : FVarId := ⟨`v⟩
+  let d := decl `project #[param x objType, param s LCNF.ImpureType.void,
+      param y objType, param z objType] objType (.code (.return y))
+  let second := letDecl y LCNF.ImpureType.tobject (.box u64Type v)
+  let pap := letDecl c objType (.pap `project #[.fvar p, .erased, .fvar y])
+  for shared in [false, true] do
+    let tail := if shared then LCNF.Code.inc c 1 false false code else code
+    let main := decl `main #[param u u64Type, param v u64Type] objType (.code <|
+      .let boxDecl <| .let second <| .let pap tail)
+    let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, receiver, main]⟩
+    let .ok full := lowerSupported prog | throwError "ordinary lowering"
+    let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
+      | throwError "filtered lowering"
+    for sm in [full, early] do
+      let .ok adapted := FirTalos.adapt sm | throwError "adapter"
+      let .ok hosts := resolveHosts sm | throwError "hosts"
+      let m := adapted.wasmModule
+      let some index := m.findExport "main" | throwError "missing entry"
+      for (a,b) in ([(0, 7), (18446744073709551615, 0)] : List (UInt64 × UInt64)) do
+        let .done obs := runProgram 24 rejectExternals prog `main
+            #[.scalar (.uint64 a), .scalar (.uint64 b)] | throwError "source exhausted"
+        unless obs.outcome == .returned (.object (.heap 1)) do throwError "source capture order"
+        let .Success [.i32 result, .i64 99] st := Wasm.run 256 m index (initialStore sm m)
+            [.i64 b, .i64 a, .i64 99] hosts.env | throwError "execution or caller suffix"
+        let some snap := st.host.closureApplication? | throwError "no call"
+        let #[.word32 left, .word32 zero, .word32 right] := snap.captures
+          | throwError "wrong capture count"
+        let heap := st.host.runtime.heap
+        unless snap.function == `project && snap.arity == 4 && st.host.failure?.isNone &&
+            snap.captureKinds == #[.tobject, .erased, .tobject] &&
+            zero == Word32.zero && left != right && right.value.toUInt32 == result &&
+            (heap.readLiveHeader snap.object).isOk == shared do
+          throwError "wrong capture order, ownership or result"
+        for (ptr, expected) in [(left, a), (right, b)] do
+          let .ok (.uint64 n) := readBoxedScalar heap .uint64 ptr | throwError "missing box"
+          let .ok child := heap.readLiveHeader ptr | throwError "lost box"
+          unless n == expected && child.refCount == (if shared then 2 else 1) do
+            throwError "wrong payload or child reference count"
 
 end PapSourceTest

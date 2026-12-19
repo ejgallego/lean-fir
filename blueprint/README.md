@@ -41,7 +41,10 @@ Codex skill is optional; it is not a contributor prerequisite.
 `make blueprint-targets` compiles and audits every target module
 under `FirBlueprint/Targets/` except the explicit draft `FirBlueprint.Targets.Admission`.
 The audit allows only `propext`, `Classical.choice` and
-`Quot.sound`. CI runs this audit after building the Blueprint. To check the
+`Quot.sound`. The same target runs the [source and host controls](Tests/PapSource.lean),
+[relocation tests](Tests/RelocatedEntry.lean) and a
+[closure captured by the Lean compiler](Tests/CapturedClosureEntry.lean).
+CI runs these checks after building the Blueprint. To check the
 draft too, run `python3 scripts/audit_blueprint_axioms.py --build --all-targets`
 from the repository root. This stricter check should fail while the specification
 and admission holes remain open.

@@ -30,7 +30,7 @@ help:
 		'  make check              full repository gate' \
 		'  make talos-check        Talos proof gate (after talos-setup)' \
 		'  make blueprint          build and verify the compiler correctness Blueprint' \
-		'  make blueprint-targets  build and axiom-audit non-draft Blueprint targets' \
+		'  make blueprint-targets  audit non-draft Blueprint targets and test closure calls' \
 		'  coordination/STATUS.md   live lane status'
 
 build:
@@ -205,3 +205,12 @@ blueprint-targets: talos-setup
 	@python3 -B scripts/test_audit_blueprint_axioms.py
 	@bash scripts/quiet-run.sh blueprint-targets -- \
 		python3 scripts/audit_blueprint_axioms.py --build
+	@set -eu; \
+		export TMPDIR="$(CURDIR)/.deps/tmp"; \
+		mkdir -p "$$TMPDIR"; \
+		cd blueprint; \
+		bash ../scripts/quiet-run.sh closure-test-deps -- \
+			lake build +Fir.Compiler.LCNF +Fir.Wasm.Emit.ClosureDispatch; \
+		for test in PapSource RelocatedEntry CapturedClosureEntry; do \
+			bash ../scripts/quiet-run.sh "closure-$$test" -- lake env lean "Tests/$$test.lean"; \
+		done
