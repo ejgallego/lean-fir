@@ -1222,11 +1222,17 @@ are nonempty and together with the captures fill the parameter row
 exactly. Each call may follow a sequence of increments and
 decrements on its own closure, checked from one owner. The target returns
 a parameter. Require ordinary supported lowering, an adapted block,
-selected target, compatible operands and result, the table
-conditions, related initial states with space for both allocations, and
-the count budget. Require liveness for the captures each shared
-call retains.
+a selected target and matching dispatch tables. Start in related
+states with space for both allocations. Assume the static count bound
+and liveness for the captures each shared call retains.
 
+Both closure binders have `object` or `tobject` slots. Each row of
+operand kinds refines its slice of the target parameters. The target's
+effective result kind refines the final call slot. The selected parameter
+kind must refine that result kind, or the final slot must be
+`tobject` whenever it is object-like.
+
+The source starts and ends with an empty join environment and no frames.
 Eight source transitions plus one per count operation bind the value
 at the selected position across all three rows, with the kind recorded
 for the parameter. The combined row stays live exactly when all its
@@ -1237,7 +1243,7 @@ closure if the second call captures it. The compiled block establishes
 the caller postcondition whenever the related continuation does.
 :::
 
-:::proof "closure-origin-reapply" (uses := "unified-reuse-closure-reapply-guards, closure-origin-sizes, unified-reuse-closure-enlarged-first, closure-origin-older, unified-reuse-closure-pap-rc-call, unified-reuse-closure-rc-simulation, unified-reuse-closure-rc-transport, unified-reuse-closure-rc-accounting, unified-reuse-closure-take, unified-reuse-closure-rc-cells, closure-origin-projection-step, unified-reuse-closure-take-frame, unified-reuse-closure-rc-concat")
+:::proof "closure-origin-reapply" (uses := "closure-origin-sizes, unified-reuse-closure-enlarged-first, closure-origin-older, unified-reuse-closure-pap-rc-call, unified-reuse-closure-rc-simulation, unified-reuse-closure-rc-transport, unified-reuse-closure-rc-accounting, unified-reuse-closure-take, unified-reuse-closure-rc-cells, closure-origin-projection-step, unified-reuse-closure-take-frame, unified-reuse-closure-rc-concat")
 Evaluation and compilation preserve the row lengths. The nonempty last
 row means the first call leaves at least one parameter unsupplied.
 Separate the count bound and the two liveness implications. Restrict
@@ -1272,8 +1278,8 @@ operand, result and layout conditions of the two-call block,
 including erased values in void capture positions. Require the adapted
 function index, nonempty bound arguments with related inputs, and an
 initial runtime represented by the store with space for both allocations.
-Require room for the count changes and live captures for each
-shared receiver.
+Assume the static count bound even for transfers. Each shared receiver
+also needs live captures.
 
 The exact source fuel threshold is eleven plus the lengths of both
 schedules. Below it the runner exhausts its fuel. At or above it the
@@ -1282,8 +1288,8 @@ rows. The Wasm export returns its physical representation above any
 caller stack suffix. The final state retains the block's lookup facts
 for both parents and every older address. The combined row is live
 exactly under the block's survival condition. When the selected
-parameter kind refines the effective result kind, every suffix also admits the
-public return condition at that kind.
+parameter kind refines the effective result kind of the export,
+every suffix also admits the public return condition at that kind.
 :::
 
 :::proof "closure-origin-reapply-export" (uses := "closure-origin-selected-export, closure-origin-slots, closure-origin-counted-slot, closure-origin-input, unified-reuse-closure-pap-operands-void, closure-origin-reapply, closure-origin-fuel, closure-origin-export")

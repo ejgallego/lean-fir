@@ -138,7 +138,7 @@ theorem compiledPap_rc_reapply
       compileArgs_size_of_ok lastCompiled, declarationParameterKinds?_size_of_some parameters]
     exact arity
   have earlier := heapArgumentsBeforeNext state.related.heap envRelated evaluated
-  obtain ⟨counts, refs, second⟩ := (reapplyRoom_iff earlier).mp room
+  obtain ⟨counts, refs, second⟩ := room
   obtain ⟨tailCode, before, store, frame, w, first, older, ⟨_, _, absent⟩, canRetain, ready, hit, cursor,
       callState, abi, tables, desc, grew, firstFrame, width, related, tailAdapted, firstRun⟩ :=
     compiledPap_rc_underapply spec producer targetFound kindEq resultCompiled heapResult row

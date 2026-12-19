@@ -19,7 +19,7 @@ def EnlargedRoom (rt : RuntimeState) (owners : Nat) (fixed supplied : Array Valu
       (cellAfterTake owners fixed l c).rc +
         retainDemand (fixed ++ supplied).toList l c.persistent < UInt32.size
 
-/-- The concrete matcher checks counts only at live references. A
+/-- The static dispatch bound charges live references even on a transfer. A
 supplied reference to an exclusively consumed parent costs nothing.
 The row may contain missing keys or dead cells. -/
 def EnlargedCounts (rt : RuntimeState) (owners : Nat) (fixed supplied : Array Value) : Prop :=
@@ -160,32 +160,23 @@ theorem enlargedRoom_iff
     intro m
     simpa [parent] using live _ (here.mpr m)
 
-/-- A shared second receiver scans both rows, so the full budget is
-required. A transfer needs room only for live references and requires
-liveness of the first row only if the first receiver is shared. -/
+/-- The dispatch proof uses a static count bound. Each shared take
+also needs live references for the row it will actually retain. -/
 def ReapplyRoom (rt : RuntimeState) (owners remaining : Nat) (fixed supplied : Array Value) : Prop :=
-  if 1 < remaining then EnlargedRoom rt owners fixed supplied
-  else EnlargedCounts rt owners fixed supplied ∧
+  EnlargedCounts rt owners fixed supplied ∧
     (1 < owners → ∀ l, Value.object (.heap l) ∈ fixed.toList →
-      ∃ c, findCell? rt.heap l = some c ∧ c.live = true)
+      ∃ c, findCell? rt.heap l = some c ∧ c.live = true) ∧
+    (1 < remaining → EnlargedLive rt owners fixed supplied)
 
-/-- Factor the budget into one count bound and the two guarded source
-obligations. This form can be applied directly to the two takes. -/
-theorem reapplyRoom_iff
+/-- For an already allocated fixed row, adding unconditional survival
+to the two scan obligations recovers exactly the previous budget. -/
+theorem enlargedRoom_iff_reapply_live
     {rt : RuntimeState} {owners remaining : Nat} {fixed supplied : Array Value}
     (earlier : ∀ l, Value.object (.heap l) ∈ fixed.toList → l < rt.nextLocation) :
-    ReapplyRoom rt owners remaining fixed supplied ↔
-      EnlargedCounts rt owners fixed supplied ∧
-      (1 < owners → ∀ l, Value.object (.heap l) ∈ fixed.toList →
-        ∃ c, findCell? rt.heap l = some c ∧ c.live = true) ∧
-      (1 < remaining → EnlargedLive rt owners fixed supplied) := by
-  unfold ReapplyRoom
-  split
-  · rename_i shared
-    rw [enlargedRoom_split]
-    exact ⟨fun ⟨live, counts⟩ => ⟨counts, fun _ => live.first earlier, fun _ => live⟩,
-      fun ⟨counts, _, live⟩ => ⟨live shared, counts⟩⟩
-  · rename_i unique
-    simp [unique]
+    EnlargedRoom rt owners fixed supplied ↔
+      ReapplyRoom rt owners remaining fixed supplied ∧ EnlargedLive rt owners fixed supplied := by
+  rw [enlargedRoom_split]
+  exact ⟨fun ⟨live, counts⟩ => ⟨⟨counts, fun _ => live.first earlier, fun _ => live⟩, live⟩,
+    fun ⟨room, live⟩ => ⟨live, room.1⟩⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

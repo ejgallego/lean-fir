@@ -6,7 +6,8 @@ open Lean Fir.Wasm.Concrete Fir.LeanIR.Impure
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
 /-- The fresh receiver has one owner and transfers the combined captures.
-The matcher still needs count room for each referenced live cell. -/
+The W6 refinement lemma assumes count room for each referenced live cell
+even when the host skips the retain loop. -/
 theorem enlargedClosure_ready
     {runtime : RuntimeState} {fn : Name} {arity : Nat} {captures args : Array Value}
     (absent : Value.object (.heap runtime.nextLocation) ∉ (captures ++ args).toList)

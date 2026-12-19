@@ -617,7 +617,11 @@ any caller local.
 The counted strict call and projection derive absence of the fresh
 parent from evaluation in a represented environment. They need capture
 liveness only if the owner count exceeds one. Count bounds remain
-separate because the matcher asks for them even on a transfer.
+separate. The W6 refinement lemma
+[`LiveHeapRel.takeClosureApplication_refines`](../Fir/Wasm/Concrete/ClosureApplicationCorrectness.lean)
+assumes capacity even on a transfer. The
+[host](../Fir/Wasm/Concrete/ClosureRuntime.lean) skips the retain loop
+on that path.
 
 The formula describes the first matching key, even on heaps with
 duplicates. A claim about every entry in the underlying list still
@@ -661,10 +665,16 @@ retain prefix. If a dead reference precedes a full live cell, the
 static bound still checks the full cell. The ordered predicate never
 reaches it. This distinction matters on transfers that skip the scan.
 
-An ordinary address occurring twice in the first row and once in the
-second needs room for five increments on a shared first take and three
-on an exclusive one. The supplied arguments may also mention the
-first closure. To guarantee a live combined row it must then survive
+For an ordinary address occurring twice in the first row and once in
+the second, the static bound charges five increments on a shared first
+take and three on an exclusive one. The
+[count-limit tests](../blueprint/Tests/EnlargedClosure.lean) arrange
+for that child to reach the largest 32-bit count before the second
+call. An exclusive second take succeeds. A shared second take adds
+three to the unbounded source count and traps on the first host
+increment. The proof excludes this overflow.
+
+The supplied arguments may also mention the first closure. To guarantee a live combined row it must then survive
 the first take. The immediate exclusive take of the enlarged closure
 still succeeds if the first closure died. Sharing the enlarged closure
 before taking it makes the dead address observable.
@@ -849,7 +859,8 @@ proof starts from checked compilation and covers every `UInt64` input
 and caller suffix. Its programs are hand-built LCNF.
 
 The [two-call proof](../blueprint/FirBlueprint/Targets/CompiledPapRcReapply.lean)
-covers an adapted block in a supported function. Its first call
+covers an adapted block in a supported function. Its source execution
+starts and ends with empty join and frame stacks. Its first call
 underapplies the closure. Its second call saturates the result and
 projects a parameter. Each call can follow a checked count schedule
 on its own closure. All captured addresses predate the second allocation,
@@ -861,9 +872,21 @@ The [two-call condition](../blueprint/FirBlueprint/Targets/EnlargedRoom.lean)
 therefore asks for live references in the original row when the first
 receiver is shared, and in the enlarged row when the second is shared.
 The static count bounds for the generated match still apply in both
-cases. The exact final lookup equations show that the combined row
+cases. Since the initial captures predate the first allocation, adding
+unconditional survival recovers exactly the original joint budget.
+The exact final lookup equations show that the combined row
 stays live precisely when all older references in it start live and
 any first parent in it survives.
+
+The [compiler tests](../blueprint/Tests/CapturedClosureEntry.lean)
+also exercise five two-stage applications from Lean's final LCNF.
+They project each of the three arguments and include erased slots and
+a shared second receiver. The two calls occur in separate functions.
+The tests replay the actual closure shape passed at each named call
+and check each receiving body with that information. The program-level
+flow check starts each declaration with an empty table. Successful
+compilation and these local checks alone do not establish the flow
+premise for a named export.
 
 For example, let the first call pass its only receiver as an argument.
 The enlarged closure can store that released pointer. A second call

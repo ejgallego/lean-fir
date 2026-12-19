@@ -83,7 +83,11 @@ example : EnlargedRoom (older (limit - 1) true) 2 #[x0, .erased, x0] #[x0] := by
 -- It is safe to transfer the new row, but a shared take would scan it.
 example : ReapplyRoom {} 1 1 #[.erased] #[x0] ∧
     ¬ ReapplyRoom {} 1 2 #[.erased] #[x0] := by
-  simp [ReapplyRoom, EnlargedRoom, EnlargedCounts, x0]
+  simp [ReapplyRoom, EnlargedLive, EnlargedCounts, x0]
+
+example : ¬ EnlargedRoom {} 1 #[.erased] #[x0] := by
+  rw [enlargedRoom_iff_reapply_live (remaining := 1) (by simp)]
+  simp [EnlargedLive, x0]
 
 private def released : RuntimeState :=
   { heap := [(0, { object := .boxed u64Type (.scalar (.uint64 7)), rc := 0, live := false })]
@@ -94,14 +98,17 @@ private def released : RuntimeState :=
 example (owners remaining : Nat) :
     ReapplyRoom released owners remaining #[x0] #[.erased] ↔
       owners ≤ 1 ∧ remaining ≤ 1 := by
-  rw [reapplyRoom_iff (by simp [x0, released])]
-  simp [EnlargedCounts, EnlargedLive, released, x0, findCell?]
+  simp [ReapplyRoom, EnlargedCounts, EnlargedLive, released, x0, findCell?]
 
 example (owners remaining : Nat) :
     ReapplyRoom released owners remaining #[.erased] #[x0] ↔ remaining ≤ 1 := by
-  rw [reapplyRoom_iff (by simp [released])]
-  simp [EnlargedCounts, EnlargedLive, released, x0, findCell?]
+  simp [ReapplyRoom, EnlargedCounts, EnlargedLive, released, x0, findCell?]
 
+-- Even with two exclusive takes, the static count bound charges
+-- an older live cell for all occurrences in the enlarged closure.
+example : ¬ ReapplyRoom (older limit false) 1 1 #[x0] #[.erased] := by
+  simp [ReapplyRoom, EnlargedCounts, older, x0, findCell?, cellAfterTake,
+    retainDemand, retainsLocation, limit, UInt32.size]
 
 -- A hand-built call passes the first closure as its own argument.
 -- With no extra reference the enlarged closure stores a dead pointer.
@@ -366,9 +373,35 @@ run_cmd do
             let expected := if id == x then a else if id == v then other else last
             let answer := if id == x then pa else if id == v then pb else pd
             unless obs.outcome == .returned expected do throwError "source projection"
-            let .Success [.i32 value, .i64 99] st := Wasm.run 512 m index start
-                [.i32 pd.value.toUInt32, .i32 pb.value.toUInt32, .i32 pa.value.toUInt32, .i64 99]
-                hosts.env | throwError "host execution or caller suffix"
+            let stack := [Wasm.Value.i32 pd.value.toUInt32, .i32 pb.value.toUInt32,
+              .i32 pa.value.toUInt32, .i64 99]
+            -- The proof budgets every live occurrence, even for a
+            -- second call that transfers its row. Reach the maximum
+            -- count exactly at the first take using real increments.
+            if prepared && !frozen && id == z then
+              let fill := limit - 3 - (if firstShared then 2 else 0)
+              let .ok crowded := incValue initial a fill true | throwError "crowded source box"
+              let .Return [] refilled := incrementStep fill true start [.i32 pa.value.toUInt32]
+                | throwError "crowded host box"
+              let .done high := runProgram threshold rejectExternals prog `main
+                #[a, other, last] crowded | throwError "crowded timeout"
+              let some src := findCell? high.heap 0 | throwError "lost source box"
+              unless high.outcome == .returned last && src.rc == limit + (if secondShared then 3 else 0) do
+                throwError "wrong unbounded count"
+              let runHigh := Wasm.run 512 m index refilled stack hosts.env
+              if secondShared then
+                let .Trap failed _ := runHigh | throwError "missing overflow"
+                unless failed.host.failure? ==
+                    some (.runtime (.target (.memory (.headerValueOverflow "reference count" UInt32.size)))) do
+                  throwError "wrong count fault"
+              else
+                let .Success [.i32 got, .i64 99] done := runHigh | throwError "exclusive transfer"
+                let .ok header := done.host.runtime.heap.readLiveHeader pa | throwError "lost box"
+                unless done.host.failure?.isNone && got == pd.value.toUInt32 &&
+                    header.refCount.toNat == limit do
+                  throwError "exclusive transfer changed the full count"
+            let .Success [.i32 value, .i64 99] st := Wasm.run 512 m index start stack hosts.env
+              | throwError "host execution or caller suffix"
             unless st.host.failure?.isNone && value == answer.value.toUInt32 do
               throwError "wrong projection"
             let some snap := st.host.closureApplication? | throwError "snapshot"
