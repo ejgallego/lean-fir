@@ -2328,6 +2328,8 @@ In a uniquely named program, a symbolic function in the lowered
 module with the name of a looked-up declaration comes from that
 declaration. Recover the parameter bindings, the compiled code for an
 internal body and the result row when its effective kind is known.
+A bare return adds no locals. Its compiler context contains precisely
+the function parameters.
 :::
 
 :::proof "pap-source-lowered"
@@ -2336,9 +2338,9 @@ identifies the declaration. Invert its successful parameter, local and
 body compilation. The target filter only changes candidate selection.
 :::
 
-:::theorem "pap-source-project-code" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_instructions") (autoDeps := false)
-Compilation and adaptation of a return of a local produce a local
-read followed by a return. The index is the one found in the symbolic
+:::theorem "pap-source-project-code" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_local_read, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_instructions") (autoDeps := false)
+Successful compilation of a local return witnesses a binder kind
+and emits a read followed by a return. Adaptation resolves the read. The index is the one found in the symbolic
 function bindings.
 :::
 
@@ -2370,6 +2372,33 @@ checks local references throughout each function. Locate the emitted
 read in that traversal and recover the successful bounds check.
 :::
 
+:::theorem "pap-source-project-check" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.addDeclarationParams_names_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.checked_projection") (autoDeps := false)
+Compiler insertion gives parameters with distinct names. For an
+adapted function with distinct local names, a single result and a
+body that reads and returns a local, the local's kind passes the
+compiler's compatibility test for that result.
+:::
+
+:::proof "pap-source-project-check"
+Insertion replaces an older binding of the same name. With distinct
+names, the validator's index agrees with list lookup. The adapter
+validated this function, so the stack at its return passed the
+symbolic result check.
+:::
+
+:::theorem "pap-source-project-parameter" (parent := "execution") (uses := "concrete-state-relation, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projected_parameter") (autoDeps := false)
+At a related entry with the generated parameter row, a lowered
+projection returns a parameter. Recover its name, its exact kind in
+the row, compatibility with the function result and semantic typing
+of the binding at that parameter kind.
+:::
+
+:::proof "pap-source-project-parameter" (uses := "pap-source-lowered, pap-source-project-code, pap-source-project-check")
+A bare return introduces no locals. The compiler's successful read
+therefore selects a parameter. The checked return gives compatibility
+and the related local supplies semantic typing.
+:::
+
 :::theorem "pap-source-project-word" (parent := "execution") (uses := "concrete-state-relation, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.lowered_projection") (autoDeps := false)
 If a source lookup succeeds in a projecting callback, related locals
 supply the word returned by its adapted body. At each ABI kind the
@@ -2397,14 +2426,17 @@ the same word.
 
 :::theorem "pap-source-project" (parent := "execution") (tags := "conditional") (uses := "pap-source-ready, pap-source-callback, pap-source-numeric, pap-source-supplied, semantic-value-at-abi, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.Dispatch.project") (autoDeps := false)
 Take either dispatch path with the source callback state, matching
-lowered instructions and successful supplied-operand check. For a
-returned parameter the source reaches the saved binding. Wasm writes
-the related word and reaches the receiver's reload. The witness is
-the one at callback entry, after the take.
+lowered instructions and successful supplied-operand check. If the
+body returns a variable, it names a parameter. The source reaches the
+saved binding. Wasm writes the related word and reaches the receiver's
+reload. For an object-family result this word represents the value at
+the broad object kind, using the witness after the take.
 :::
 
-:::proof "pap-source-project" (uses := "pap-source-project-source, pap-source-project-bound, pap-source-project-bind")
-Use the actual callback frame and the path to its first instruction.
+:::proof "pap-source-project" (uses := "pap-source-project-source, pap-source-project-bound, pap-source-project-bind, pap-source-project-parameter, closure-origin-typed")
+Use the compiler lookup to justify the source projection. Combine
+the binder type with return compatibility to recover the broad
+object kind. A heap-only use needs more evidence about this value.
 Validation justifies the result index because dispatch ends in a reload.
 Once the result is saved, leave one label per failed match and the
 label of the selected arm. The receiver's caller remains on the stack.

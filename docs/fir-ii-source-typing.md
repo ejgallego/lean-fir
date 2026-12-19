@@ -369,9 +369,32 @@ valid in the receiver that contains the sequence. This argument needs no
 identity between the symbolic function used to resolve an index and the
 numeric receiver. The lower-level frame lemma still accepts a bound directly.
 
-**Next experiment.** Derive parameter membership from successful lowering.
-Identify what establishes semantic typing at the declared result kind.
-Keep the concrete export separate from proofs about arbitrary continuations.
+## Wave U. Which kind did the projection establish?
+
+A bare return introduces no local. Successful compilation therefore
+selects a binder from the parameter row. Its name suffices to recover
+a value from the source binding, even with repeated parameter names.
+The exact position of a value can still require distinct names.
+
+The [symbolic check](../blueprint/FirBlueprint/Targets/PapProjectionValidation.lean)
+runs before adaptation. Compiler insertion yields distinct names, so
+the validator's index and the compiler's list lookup agree. The return
+passes Lean compatibility. Related locals supply semantic typing at
+the selected binder kind. Together these establish the broad object
+representation for an object-family result. In the exported example
+the binder itself gives the stronger heap fact needed to decode the box.
+
+[PapSource](../blueprint/Tests/PapSource.lean) also builds a callback by
+hand that returns a tagged immediate from a `tobject` parameter through
+an `object` result. The source returns tag one. Ordinary lowering, early
+filtering and late pruning all return word three. This refutes a heap-only
+inference from compatibility. It makes no claim about what Lean emits.
+Raw projections of a byte and a void parameter through the same result
+type fail the symbolic stack check during adaptation.
+
+**Next experiment.** Resume the original caller with a surviving
+local and an updated result slot. Keep the receiver's separate
+local preservation obligation explicit.
 
 ## Reproduction and limits
 

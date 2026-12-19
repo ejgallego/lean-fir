@@ -781,13 +781,13 @@ bound the remaining index.
 :::
 
 :::theorem "closure-origin-lookup" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_lookup") (autoDeps := false)
-For a resolved call with unique parameter names, every variable
+For a resolved call, every variable
 found in the semantic parameter table has a value in the callee environment.
 :::
 
-:::proof "closure-origin-lookup" (uses := "closure-origin-kind, closure-origin-value")
-Recover the parameter index from its kind lookup, then read the
-corresponding capture or supplied argument.
+:::proof "closure-origin-lookup" (uses := "closure-origin-kind, named-entry-binding-domain")
+Recover a parameter from the kind lookup. The domain of the binding
+contains its name even when another parameter shares that name.
 :::
 
 :::theorem "closure-origin-identity" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.straight_return_result, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.straight_return_identity_result, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.straight_return_proj_fst_result, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.straight_return_proj_snd_result, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.straight_return_two_param_result") (autoDeps := false)
