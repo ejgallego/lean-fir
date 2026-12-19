@@ -12,7 +12,8 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 /-- A named export runs the two closure applications, including both
 ownership schedules, from any represented initial runtime. Return the
 selected argument to any caller with the exact source fuel threshold
-and the lookup effects of both takes. -/
+and the lookup effects of both takes. The combined captures remain
+live exactly when the initial survival test holds. -/
 theorem compiledPap_rc_reapply_return
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
     {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
@@ -84,7 +85,7 @@ theorem compiledPap_rc_reapply_return
     (safe : ∀ kind, findLocalKind? (semanticParameterLocalKinds target.params.toList
       params.toList) id = some kind → kind.refines res = true ∨
         (lastKind.isObjectLike = true → lastKind = .tobject))
-    (room : EnlargedRoom runtime owners captures values)
+    (room : ReapplyRoom runtime owners remaining captures values)
     (aligned : ClosureAllocationsAbiAligned context.program witness)
     (dispatch : witness.closureDispatch = sm.closureDispatch)
     (descriptors : witness.closureDescriptors = sm.closureDescriptors)
@@ -96,8 +97,9 @@ theorem compiledPap_rc_reapply_return
     ∃ (value : Value) (final : RuntimeState) (next : Wasm.Store Host)
         (nextWitness : RefinementWitness) (physical : Wasm.Value),
       ProjectedValue context.program target id (captures ++ values ++ lastValues) value ∧
-      (∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
-        ∃ c, findCell? final.heap l = some c ∧ c.live = true) ∧
+      (EnlargedLive runtime owners captures values ↔
+        ∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
+          ∃ c, findCell? final.heap l = some c ∧ c.live = true) ∧
       findCell? final.heap (runtime.nextLocation + 1) =
         some { semanticClosureCell target.name target.params.size (captures ++ values) with
           rc := remaining - 1, live := decide (1 < remaining) } ∧

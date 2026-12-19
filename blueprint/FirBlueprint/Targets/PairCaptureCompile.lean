@@ -1,4 +1,5 @@
 import Batteries.Tactic.OpenPrivate
+import FirBlueprint.Targets.LocalArgument
 import FirBlueprint.Targets.PairInvariant
 import FirBlueprint.Targets.PairCallerLowering
 import FirBlueprint.Targets.PairKinds
@@ -98,10 +99,9 @@ theorem capture_compileArgs
     (q : Invocation) {ctx : Fir.Wasm.Context}
     (hLocals : ctx.localKinds = functionBindings (entryRow q.steps)) :
     compileArgs ctx #[.fvar u] = .ok ([.localGet u], #[.tobject]) := by
-  have hArg := compileArg_u q hLocals
-  unfold compileArgs
-  rw [← Array.foldlM_toList]
-  simp only [List.foldlM_cons, List.foldlM_nil, hArg, Bind.bind, Except.bind, pure, Except.pure]
+  apply compileArgs_local
+  unfold getLocal
+  rw [hLocals]
   rfl
 
 /-- Evaluating the fixed capture argument `#[.fvar u]` in `q.parameters`

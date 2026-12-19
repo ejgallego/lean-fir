@@ -16,25 +16,6 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
 open Fir.LeanIR.InterpreterExamples PairProgram
 
-private theorem getLocal_of_findLocalKind?
-    (ctx : Fir.Wasm.Context) (fvarId : FVarId) (kind : AbiKind)
-    (hFind : findLocalKind? ctx.localKinds fvarId = some kind) :
-    getLocal ctx fvarId = .ok (.localGet fvarId, kind) := by
-  unfold getLocal
-  rw [hFind]
-
-private theorem compileArgs_singleton_fvar
-    (ctx : Fir.Wasm.Context) (fvarId : FVarId) (kind : AbiKind)
-    (hFind : findLocalKind? ctx.localKinds fvarId = some kind) :
-    compileArgs ctx #[.fvar fvarId] = .ok ([.localGet fvarId], #[kind]) := by
-  unfold compileArgs
-  rw [← Array.foldlM_toList]
-  have hArg : compileArg ctx (.fvar fvarId) = .ok ([.localGet fvarId], kind) := by
-    simp only [compileArg, hFind]
-  simp only [List.foldlM_cons, List.foldlM_nil, hArg,
-    Bind.bind, Except.bind, pure, Except.pure, List.nil_append]
-  rfl
-
 /-- Unfiltered closure dispatch on `resumeFilteredProgram first steps extras`
 (`ctx.closureCandidates? = none`) compiles to `compileClosureCandidateChain`
 over `entryFirstPrefix extras ++ [pairCandidateRowFixed1 `project]` followed by
@@ -92,21 +73,6 @@ theorem compileClosureDispatch_resumeFilteredProgram_filtered
   rw [hCandidates]
   unfold candidates
   rw [targets_resumeFilteredProgram]
-
-/-- For any compiler context whose `localKinds` binds `c` to some ABI kind and
-`p` to `.tobject`, `compileLetValue` on `PairProgram.applyPair` reduces exactly
-to `compileClosureDispatch`. -/
-theorem compileLetValue_applyPair_eq_compileClosureDispatch
-    (ctx : Fir.Wasm.Context) {closureKind : AbiKind}
-    (hC : findLocalKind? ctx.localKinds c = some closureKind)
-    (hP : findLocalKind? ctx.localKinds p = some .tobject) :
-    compileLetValue ctx PairProgram.applyPair =
-      .ok (compileClosureDispatch ctx r c .tobject [.localGet p] #[.tobject]) :=
-  compileLetValue_fvar_dispatch ctx r c ty #[.fvar p] .tobject closureKind
-    [.localGet p] #[.tobject] rfl
-    (getLocal_of_findLocalKind? ctx c closureKind hC)
-    (compileArgs_singleton_fvar ctx p .tobject hP)
-    rfl
 
 /-- Unfiltered `compileLetValue` for `PairProgram.applyPair` on
 `resumeFilteredProgram first steps extras` compiles to

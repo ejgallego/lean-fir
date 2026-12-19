@@ -4753,6 +4753,25 @@ combined row demands at least as much space as the first row, including
 the single check for a repeated persistent address.
 :::
 
+:::definition "unified-reuse-closure-reapply-room" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-enlarged-room, unified-reuse-closure-enlarged-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ReapplyRoom") (autoDeps := false)
+A shared second call needs the joint condition on the combined row.
+Otherwise check the count budget and require the original captures to
+be live only for a shared first call.
+:::
+
+:::theorem "unified-reuse-closure-reapply-guards" (parent := "execution") (uses := "unified-reuse-closure-reapply-room, unified-reuse-closure-enlarged-live, unified-reuse-closure-enlarged-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reapplyRoom_iff") (autoDeps := false)
+Suppose all initial captures precede the first allocation. The two-call
+condition is equivalent to the count test and two implications. A shared
+first call needs live initial captures. A shared second call needs
+survival of the combined row.
+:::
+
+:::proof "unified-reuse-closure-reapply-guards" (uses := "unified-reuse-closure-enlarged-split, unified-reuse-closure-enlarged-first")
+If the second receiver is shared, split the joint condition. Survival
+of the combined row then guarantees that the initial captures are live.
+Otherwise the second implication holds because its premise is false.
+:::
+
 :::theorem "unified-reuse-closure-enlarged-criterion" (parent := "execution") (uses := "unified-reuse-closure-enlarged-live, unified-reuse-closure-enlarged-counts, unified-reuse-closure-child-count, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.enlargedRoom_iff") (autoDeps := false)
 Suppose the first captures refer only to older addresses and the
 arguments may also refer to the first parent. Given the exact lookups

@@ -1216,7 +1216,7 @@ identifies a mapped location. The reverse heap relation supplies
 a source cell and places it below the frontier.
 :::
 
-:::theorem "closure-origin-reapply" (parent := "execution") (uses := "closure-origin-selected-value, concrete-runtime-relation, unified-reuse-closure-enlarged-room, unified-reuse-closure-child-count") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply") (autoDeps := false)
+:::theorem "closure-origin-reapply" (parent := "execution") (uses := "closure-origin-selected-value, concrete-runtime-relation, unified-reuse-closure-reapply-room, unified-reuse-closure-enlarged-live, unified-reuse-closure-child-count") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply") (autoDeps := false)
 Create a partial application and call it twice. Both argument rows
 are nonempty and together with the captures fill the parameter row
 exactly. Each call may follow a sequence of increments and
@@ -1224,28 +1224,31 @@ decrements on its own closure, checked from one owner. The target returns
 a parameter. Require ordinary supported lowering, an adapted block,
 selected target, compatible operands and result, the table
 conditions, related initial states with space for both allocations, and
-the initial ownership condition for the combined captures.
+the count budget. Require liveness for the captures each shared
+call retains.
 
 Eight source transitions plus one per count operation bind the value
 at the selected position across all three rows, with the kind recorded
-for the parameter. References in the first
-two rows remain live. Each take consumes one owner. A shared take
+for the parameter. The combined row stays live exactly when all its
+older references start live and any parent it captures survives the
+first take. Each take consumes one owner. A shared take
 increments every ordinary child once per occurrence, including the first
 closure if the second call captures it. The compiled block establishes
 the caller postcondition whenever the related continuation does.
 :::
 
-:::proof "closure-origin-reapply" (uses := "unified-reuse-closure-enlarged-split, closure-origin-sizes, unified-reuse-closure-enlarged-first, closure-origin-older, unified-reuse-closure-pap-rc-call, unified-reuse-closure-rc-simulation, unified-reuse-closure-rc-transport, unified-reuse-closure-rc-accounting, unified-reuse-closure-take, unified-reuse-closure-rc-cells, closure-origin-projection-step, unified-reuse-closure-take-frame, unified-reuse-closure-rc-concat")
+:::proof "closure-origin-reapply" (uses := "unified-reuse-closure-reapply-guards, closure-origin-sizes, unified-reuse-closure-enlarged-first, closure-origin-older, unified-reuse-closure-pap-rc-call, unified-reuse-closure-rc-simulation, unified-reuse-closure-rc-transport, unified-reuse-closure-rc-accounting, unified-reuse-closure-take, unified-reuse-closure-rc-cells, closure-origin-projection-step, unified-reuse-closure-take-frame, unified-reuse-closure-rc-concat")
 Evaluation and compilation preserve the row lengths. The nonempty last
 row means the first call leaves at least one parameter unsupplied.
-Split the initial condition into liveness and capacity, restrict both
-to the first row and run the first call.
+Separate the count bound and the two liveness implications. Restrict
+the count bound to the first row and run the first call.
 It supplies the new local, the caller width and the fact that no capture
 names the enlarged closure. Therefore changing its count preserves the
-room and liveness established for the combined row. The checked balance
-leaves a positive count. Take the closure and apply the projection step.
-Compose the two lookup effects on older cells, the source paths and
-the Wasm continuation proofs.
+count bound and the live flag at each captured address. The checked
+balance leaves a positive count. Only a shared second receiver needs
+live captures. Apply the projection step. Each lookup at a captured
+address preserves its live flag through the last take. Compose the
+lookup effects, the source paths and the Wasm continuation proofs.
 :::
 
 :::theorem "closure-origin-selected-export" (parent := "execution") (uses := "closure-origin-selected-value, physical-value-relation, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ProjectedValue.exported") (autoDeps := false)
@@ -1261,7 +1264,7 @@ the required source type. Transport the existing representation at
 the final store of the exact execution.
 :::
 
-:::theorem "closure-origin-reapply-export" (parent := "execution") (uses := "closure-origin-selected-value, concrete-runtime-relation, unified-reuse-closure-enlarged-room, unified-reuse-closure-child-count, physical-value-relation, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply_return") (autoDeps := false)
+:::theorem "closure-origin-reapply-export" (parent := "execution") (uses := "closure-origin-selected-value, concrete-runtime-relation, unified-reuse-closure-reapply-room, unified-reuse-closure-enlarged-live, unified-reuse-closure-child-count, physical-value-relation, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply_return") (autoDeps := false)
 Suppose an ordinary supported export creates a partial application,
 underapplies it, saturates the result and returns the selected parameter.
 Both calls may have checked count schedules. Assume the selection,
@@ -1269,15 +1272,17 @@ operand, result and layout conditions of the two-call block,
 including erased values in void capture positions. Require the adapted
 function index, nonempty bound arguments with related inputs, and an
 initial runtime represented by the store with space for both allocations.
-The initial ownership condition covers both calls.
+Require room for the count changes and live captures for each
+shared receiver.
 
 The exact source fuel threshold is eleven plus the lengths of both
 schedules. Below it the runner exhausts its fuel. At or above it the
 source returns the argument at the selected position across the three
 rows. The Wasm export returns its physical representation above any
 caller stack suffix. The final state retains the block's lookup facts
-for both parents and every older address. When the selected parameter
-kind refines the effective result kind, every suffix also admits the
+for both parents and every older address. The combined row is live
+exactly under the block's survival condition. When the selected
+parameter kind refines the effective result kind, every suffix also admits the
 public return condition at that kind.
 :::
 
@@ -1542,6 +1547,16 @@ objects, this holds for every interval inside that prefix.
 Read the effective kind at each index from the declaration's parameter
 map. Pair the supplied kinds with that interval and check refinement
 at each position. No later parameter enters the comparison.
+:::
+
+:::theorem "closure-origin-local-argument" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compileArgs_local") (autoDeps := false)
+If the compiler resolves a local to a slot and an ABI kind, compiling
+the singleton argument row emits just the read and returns that kind.
+:::
+
+:::proof "closure-origin-local-argument"
+Use the compiler equation for one local argument and evaluate one step
+of the argument fold from the empty instruction and kind rows.
 :::
 
 :::theorem "closure-origin-sizes" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compileArgs_size_of_ok, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.pipelineArity_eval_compile_iff") (autoDeps := false)
@@ -2623,7 +2638,7 @@ Adapt each instruction separately and use the runtime import classification for 
 The capture reads the first parameter as an object, calls the partial application import and leaves an object for the closure binding. The operand agrees with the projection signature.
 :::
 
-:::proof "closure-origin-capturecode"
+:::proof "closure-origin-capturecode" (uses := "closure-origin-local-argument")
 Compute the local and argument lookups and the checked kinds of the two projection parameters. The captured singleton is a regular prefix.
 :::
 
@@ -2792,11 +2807,23 @@ Successful checked count operations preserve the allocation cursor, host and Was
 Track the cursor through each header write and the fold over released children. Inspect the successful runtime calls and the mapping from the selected import to the resolved host function.
 :::
 
-:::theorem "closure-origin-callertape" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.compileLetValue_applyPair, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.compileLetValue_applyPair_eq_dispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.caller_tail_tape_of_unfiltered") (autoDeps := false)
+:::theorem "closure-origin-pair-application" (parent := "execution") (uses := "closure-origin-example") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileLetValue_applyPair_eq_compileClosureDispatch") (autoDeps := false)
+In any compiler context with a slot for the closure and a tagged
+object slot for the argument, the pair application compiles to
+the generated dispatcher on a single read of the argument.
+:::
+
+:::proof "closure-origin-pair-application" (uses := "closure-origin-local-argument")
+Use the two slot lookups and the singleton argument equation in the
+compiler rule for a variable call. This leaves the candidate selection
+open for both the filtered and the full table.
+:::
+
+:::theorem "closure-origin-callertape" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.compileLetValue_applyPair_eq_dispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.caller_tail_tape_of_unfiltered") (autoDeps := false)
 With unfiltered candidates, the adapted tail at the saturated call starts with the generated dispatcher. It then stores and reads slot three and returns, before any extra suffix.
 :::
 
-:::proof "closure-origin-callertape" (uses := "closure-origin-capturecode, closure-origin-branches, closure-origin-classify, closure-origin-results")
+:::proof "closure-origin-callertape" (uses := "closure-origin-pair-application, closure-origin-capturecode, closure-origin-branches, closure-origin-classify, closure-origin-results")
 Compile the supplied operand and identify the candidate chain. Invert adaptation of the binding and return, and compute their common local index.
 :::
 

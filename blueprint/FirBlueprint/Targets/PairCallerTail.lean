@@ -7,36 +7,32 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open Fir.LeanIR.InterpreterExamples FirTalos FirTalos.Concrete FirTalos.Correctness
 open FirBlueprint.Contracts FirBlueprint.Targets.UnifiedFragment
 
+namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
+
+open PairProgram
+
+/-- For any compiler context whose `localKinds` binds `c` to some ABI kind and
+`p` to `.tobject`, `compileLetValue` on `PairProgram.applyPair` reduces exactly
+to `compileClosureDispatch`. -/
+theorem compileLetValue_applyPair_eq_compileClosureDispatch
+    (ctx : Fir.Wasm.Context) {closureKind : AbiKind}
+    (hC : findLocalKind? ctx.localKinds c = some closureKind)
+    (hP : findLocalKind? ctx.localKinds p = some .tobject) :
+    compileLetValue ctx PairProgram.applyPair =
+      .ok (compileClosureDispatch ctx r c .tobject [.localGet p] #[.tobject]) :=
+  compileLetValue_fvar_dispatch ctx r c ty #[.fvar p] .tobject closureKind
+    [.localGet p] #[.tobject] rfl
+    (by unfold getLocal; rw [hC])
+    (compileArgs_local (by unfold getLocal; rw [hP]))
+    rfl
+
+end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
+
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation
 
 variable (q : Invocation)
   {ctx : Fir.Wasm.Context} {sym : Fir.Wasm.Module} {target : AdaptedModule}
   {hosts : FirTalos.Concrete.ResolvedHosts}
-
-
-/-- The runtime argument is the second parameter of the caller. -/
-theorem compileLetValue_applyPair
-    {ctx : Fir.Wasm.Context} {sym : Fir.Wasm.Module}
-    {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
-    (spec : ConcreteSupportedFunction q.source ctx (body q.steps) sym (entryRow q.steps)
-      target hosts) :
-    compileLetValue ctx applyPair =
-      .ok (compileClosureDispatch ctx r c .tobject [.localGet p] #[.tobject]) := by
-  have hKind : letValueKind applyPair = .ok .tobject := rfl
-  have hVal : applyPair.value = .fvar c #[.fvar p] := rfl
-  have hId : applyPair.fvarId = r := rfl
-  have hC := q.capture_result_local spec.localKindsExact
-  have hP : compileArgs ctx #[.fvar p] = .ok ([.localGet p], #[.tobject]) := by
-    have single : compileArg ctx (.fvar p) = .ok ([.localGet p], .tobject) := by
-      unfold compileArg
-      rw [spec.localKindsExact]
-      rfl
-    unfold compileArgs
-    rw [← Array.foldlM_toList]
-    simp [single, Bind.bind, Except.bind, pure, Except.pure]
-  unfold compileLetValue
-  simp only [hKind, hVal, hId, hC, hP, Bind.bind, Except.bind]
-  rfl
 
 /-- When the context uses the unfiltered candidate list (`ctx.closureCandidates? = none`),
 `compileLetValue ctx applyPair` produces the exact four-branch `PairProgram.dispatch`
@@ -48,7 +44,8 @@ theorem compileLetValue_applyPair_eq_dispatch
       target hosts)
     (hCandidates : ctx.closureCandidates? = none) :
     compileLetValue ctx applyPair = .ok dispatch := by
-  rw [q.compileLetValue_applyPair spec]
+  rw [PapTargets.compileLetValue_applyPair_eq_compileClosureDispatch ctx (closureKind := .tobject)
+    (by rw [spec.localKindsExact]; rfl) (by rw [spec.localKindsExact]; rfl)]
   rw [compileClosureDispatch_eq_dispatch ctx q.first q.steps spec.contextProgram hCandidates
     (project_declarationParameterKinds? q.first q.steps)
     (entry_declarationParameterKinds? q.first q.steps)

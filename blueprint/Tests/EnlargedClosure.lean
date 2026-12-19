@@ -1,6 +1,14 @@
 import FirBlueprint.Targets.CompiledPapRcReturn
+import FirBlueprint.Targets.CompiledPapRcReapplyReturn
+import FirBlueprint.Targets.ClosureExportNames
+import FirBlueprint.Targets.NamedGenerated
+import FirBlueprint.Targets.LocalArgument
+import FirBlueprint.Targets.PapInitialState
+import FirBlueprint.Targets.PipelineActualKinds
 import FirBlueprint.Targets.PapTargets
 import Fir.LeanIR.InterpreterExamples
+import Fir.Wasm.Emit.ClosureDispatch
+import FirBlueprint.Targets.UnifiedFragmentAcceptance
 
 /-! Ownership across successive applications of a generated closure. -/
 
@@ -71,6 +79,30 @@ example : EnlargedRoom (older (limit - 1) true) 2 #[x0, .erased, x0] #[x0] := by
   rw [repeatBound]
   decide +kernel
 
+-- An exclusive first take can release the pointer just supplied.
+-- It is safe to transfer the new row, but a shared take would scan it.
+example : ReapplyRoom {} 1 1 #[.erased] #[x0] ∧
+    ¬ ReapplyRoom {} 1 2 #[.erased] #[x0] := by
+  simp [ReapplyRoom, EnlargedRoom, EnlargedCounts, x0]
+
+private def released : RuntimeState :=
+  { heap := [(0, { object := .boxed u64Type (.scalar (.uint64 7)), rc := 0, live := false })]
+    nextLocation := 1 }
+
+-- Moving a dead older cell from the fixed row to the supplied row
+-- removes the first scan's obligation, while retaining the second.
+example (owners remaining : Nat) :
+    ReapplyRoom released owners remaining #[x0] #[.erased] ↔
+      owners ≤ 1 ∧ remaining ≤ 1 := by
+  rw [reapplyRoom_iff (by simp [x0, released])]
+  simp [EnlargedCounts, EnlargedLive, released, x0, findCell?]
+
+example (owners remaining : Nat) :
+    ReapplyRoom released owners remaining #[.erased] #[x0] ↔ remaining ≤ 1 := by
+  rw [reapplyRoom_iff (by simp [released])]
+  simp [EnlargedCounts, EnlargedLive, released, x0, findCell?]
+
+
 -- A hand-built call passes the first closure as its own argument.
 -- With no extra reference the enlarged closure stores a dead pointer.
 -- An exclusive take transfers it. A shared take tries to retain it.
@@ -94,21 +126,45 @@ run_cmd do
     let base := letDecl c ty (.pap `project #[.erased])
     let grow := letDecl j ty (.fvar c #[.fvar c])
     let finish := letDecl r ty (.fvar j #[.fvar u])
-    for finalUse in [none, some false, some true] do
+    -- Force dispatch before main so filtering relocates the real target.
+    let unused := decl `unused d.params ty (.code (.return y))
+    let echo := decl `echo #[param x ty] ty (.code (.return x))
+    let seed := letDecl c ty (.pap `echo #[])
+    let probe := decl `dispatch #[param u u64Type] ty
+      (.code (.let seed (.let grow (.return j))))
+    for (finalUse, scheduled) in [(none, false), (some false, false), (some true, false),
+        (some false, true), (some true, true)] do
+      -- Include the exact guarded prefixes used by the block proof.
+      let firstSteps := [(true, 2), (false, if shared then 1 else 2)]
+      let lastSteps := [(true, 3), (false, if finalUse == some true then 2 else 3)]
       let call := LCNF.Code.let finish (.return r)
       let next : LCNF.Code .impure := match finalUse with
         | none => .return j
-        | some false => call
-        | some true => .inc j 1 false false call
+        | some keep => if scheduled then rcPrefix j lastSteps call
+            else if keep then .inc j 1 false false call else call
       let tail := LCNF.Code.let grow next
-      let enter := if shared then LCNF.Code.inc c 1 false false tail else tail
+      let enter := if scheduled then rcPrefix c firstSteps tail
+        else if shared then LCNF.Code.inc c 1 false false tail else tail
       let main := decl `main #[param u u64Type] ty (.code (.let base enter))
-      let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, main]⟩
-      let .done obs := runProgram 25 rejectExternals prog `main #[.scalar (.uint64 7)] prior
-        | throwError "source timeout"
+      let prog : Fir.LeanIR.ImpureProgram :=
+        if scheduled then ⟨#[unused, d, echo, probe, main]⟩ else ⟨#[d, main]⟩
+      unless closureFlowSafeProgram prog && (FirBlueprint.Targets.UnifiedFragment.checkUnifiedCompilation prog).isOk do
+        throwError "checked self-application"
+      let execute := fun fuel => runProgram fuel rejectExternals prog `main #[.scalar (.uint64 7)] prior
+      let .done obs := execute 25 | throwError "source timeout"
       let some parent := findCell? obs.heap loc | throwError "first closure"
       let some child := findCell? obs.heap (loc + 1) | throwError "enlarged closure"
       let blocked := !shared && finalUse == some true
+      if scheduled then
+        unless rcBalance 1 firstSteps == some (if shared then 2 else 1) &&
+            rcBalance 1 lastSteps == some (if finalUse == some true then 2 else 1) do
+          throwError "self-application count balance"
+        unless blocked do
+          let threshold := 11 + firstSteps.length + lastSteps.length
+          let .outOfFuel saved := execute (threshold - 1) | throwError "early self-application"
+          let .done resumed := run 1 rejectExternals saved | throwError "final transition"
+          let .done exactRun := execute threshold | throwError "self-application cutoff"
+          unless obs == resumed && obs == exactRun do throwError "self-application result changed"
       let expected := if blocked then Outcome.fault (.deadObject loc)
         else .returned (.object (.heap (if finalUse.isNone then loc + 1 else loc)))
       let firstRC : Nat := if shared then (if finalUse == some true then 2 else 1) else 0
@@ -123,7 +179,12 @@ run_cmd do
           throwError "changed older box in source"
       let .ok full := lowerSupported prog | throwError "full"
       let .ok early := lowerSupportedWithClosureTargets prog (targets prog) | throwError "early"
-      for sm in [full, early] do
+      let .ok (late, _) := Emit.ClosureDispatch.pruneClosedProgram prog full | throwError "late"
+      let .ok ordinary := closureTargetId full.closureDispatch `project | throwError "target"
+      let .ok filtered := closureTargetId early.closureDispatch `project | throwError "target"
+      unless (!scheduled || ordinary != filtered) && late.closureDispatch == full.closureDispatch do
+        throwError "expected a relocated target only under early filtering"
+      for sm in [full, early, late] do
         let .ok () := validateModule sm | throwError "validation"
         let .ok adapted := FirTalos.adapt sm | throwError "adapter"
         let .ok hosts := resolveHosts sm | throwError "hosts"
@@ -494,3 +555,122 @@ run_cmd do
             throwError "wrong grandparent or scalar payload"
 
 end EnlargedClosureTest
+
+-- A concrete client of the wider export theorem. Returning the dead
+-- address is consistent with the public postcondition for an object.
+namespace ReapplyTest
+
+open Fir.Wasm.Concrete FirTalos FirTalos.Correctness
+open FirBlueprint.Targets.UnifiedFragment
+open FirBlueprint.Targets.ClosureExportNames
+attribute [local cbv_eval] projectPrinted mainPrinted
+set_option maxRecDepth 4096
+set_option maxHeartbeats 3000000
+
+private def ty := LCNF.ImpureType.tobject
+private def project := decl `project #[param x LCNF.ImpureType.void, param y ty,
+  param z u64Type] ty (.code (.return y))
+private def pap := letDecl c ty (.pap `project #[.erased])
+private def grow := letDecl j ty (.fvar c #[.fvar c])
+private def finish := letDecl r ty (.fvar j #[.fvar u])
+private def body := LCNF.Code.let pap (rcPrefix c [] (.let grow
+  (rcPrefix j [] (.let finish (.return r)))))
+private def entry := decl `main #[param u u64Type] ty (.code body)
+private def prog : Fir.LeanIR.ImpureProgram := ⟨#[project, entry]⟩
+
+private theorem released_parent_export :
+    ∃ compiled, checkUnifiedCompilation prog = .ok compiled ∧
+    ∀ (provider : ConcreteExternalImpl) (n : UInt64),
+      ∃ final next word,
+        findCell? final.heap 0 =
+          some { semanticClosureCell `project 3 #[.erased] with rc := 0, live := false } ∧
+        (∀ externals fuel obs, runProgram fuel externals prog `main #[.scalar (.uint64 n)] =
+          .done obs ↔ 11 ≤ fuel ∧ obs = ReturnedObservation final (.object (.heap 0))) ∧
+        (∀ tail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule
+          "main" (initialStore compiled.symbolic compiled.target.wasmModule provider)
+          (.i64 n :: tail) (ExactReturnPost next word tail)) ∧
+        ∀ tail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule
+          "main" (initialStore compiled.symbolic compiled.target.wasmModule provider)
+          (.i64 n :: tail) (RefinedReturnPost final (.object (.heap 0)) .tobject tail) := by
+  have ok : (match checkUnifiedCompilation prog with
+    | .ok result => decide (result.symbolic.imports.size ≤ UInt32.size)
+    | .error _ => false) = true := by cbv
+  cases checked : checkUnifiedCompilation prog with
+  | error _ => rw [checked] at ok; contradiction
+  | ok compiled =>
+    rw [checked] at ok
+    have imports : compiled.symbolic.imports.size ≤ UInt32.size := of_decide_eq_true ok
+    refine ⟨compiled, rfl, ?_⟩
+    intro provider n
+    obtain ⟨ctx, sf, _, spec, source, _, _, full, index, _⟩ :=
+      NamedEntry.named_generated_export (p := prog) (name := `main) (d := entry) (body := body)
+        (declared := .tobject) (by decide +kernel) checked rfl rfl rfl
+    have targetFound : ctx.program.findDecl? project.name = some project := by
+      rw [spec.contextProgram]; rfl
+    have params : declarationParameterKinds? ctx.program project = some #[.erased, .tobject, .uint64] := by
+      rw [spec.contextProgram]; cbv
+    have known : declarationParameterKinds? prog spec.sourceDeclaration = some #[.uint64] := by
+      rw [source]; cbv
+    have slot := entry_parameter_getLocal (i := 0) (param := param u u64Type)
+      (kind := .uint64) spec.toConcreteSupportedFunction known (by rw [source]; rfl) rfl
+    obtain ⟨papSlot, _, _⟩ := projection_generated_slots (pap := pap) (decl := grow)
+      (steps := []) (k := rcPrefix j [] (.let finish (.return r))) (fixed := #[.erased])
+      (args := #[.fvar c]) (papKind := .tobject) (callKind := .tobject) (name := `project)
+      spec.toConcreteSupportedFunction rfl rfl rfl rfl
+    have fixed : compilePartialArguments ctx project #[.erased] =
+        .ok ([.i32Const .erased 0], #[.erased]) := by
+      unfold compilePartialArguments
+      rw [spec.contextProgram]
+      cbv
+    let bytes := (ClosureLayout.ofCaptures #[.erased]).allocationBytes +
+      ((ClosureLayout.ofCaptures #[.erased, .tobject]).allocationBytes + 0)
+    obtain ⟨state, aligned⟩ := papInitial_state compiled.symbolic compiled.target.wasmModule
+      ctx.program provider bytes (by decide +kernel)
+    have room : ReapplyRoom {} 1 1 #[.erased] #[.object (.heap 0)] := by
+      simp [ReapplyRoom, EnlargedCounts]
+    have result := compiledPap_rc_reapply_return (provider := provider) (reserve := 0) (runtime := {})
+      (target := project) (pap := pap) (decl := grow) (last := finish) (names := none)
+      (steps := []) (later := []) (owners := 1) (remaining := 1)
+      (papKind := .tobject) (callKind := .tobject) (lastKind := .tobject)
+      (args := #[.fvar c]) (lastArgs := #[.fvar u])
+      (env := [(u, .scalar (.uint64 n))]) (captures := #[.erased])
+      (values := #[.object (.heap 0)]) (lastValues := #[.scalar (.uint64 n)])
+      (id := y) (res := .tobject)
+      (actuals := #[.scalar (.uint64 n)]) (inputs := [.i64 n])
+      rfl targetFound rfl (.inr rfl) fixed (by
+        intro pair h
+        change pair ∈ [(param x LCNF.ImpureType.void, .erased)] at h
+        simp at h
+        subst pair
+        intro
+        rfl)
+      (by cbv) (by decide +kernel) params (by decide +kernel) full trivial rfl rfl
+      spec rfl (by rw [source]; cbv) index known (.cons (.word64 .uint64) .nil)
+      rfl rfl rfl (.inr rfl) (compileArgs_local papSlot) (by cbv) (by decide +kernel)
+      rfl rfl rfl (compileArgs_local slot) (by cbv) (by decide +kernel) (by decide +kernel)
+      rfl (by cbv) rfl (fun _ _ => .inr fun _ => rfl) room aligned rfl rfl imports state
+    obtain ⟨v, final, next, _, word, selected, _, _, dead, _, _, _, _, _, _, _, _, _,
+      threshold, _, exactRun, refined⟩ := result
+    have chosen : v = .object (.heap 0) := by
+      obtain ⟨i, p, hp, hy, hv⟩ := selected.position
+      have h : i < 3 := (Array.getElem?_eq_some_iff.mp hp).choose
+      have cases : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+      rcases cases with rfl | rfl | rfl
+      · have : p = param x LCNF.ImpureType.void := (Option.some.inj hp).symm
+        subst p
+        exact ((by decide +kernel : x.name ≠ y.name) (congrArg FVarId.name hy)).elim
+      · exact (Option.some.inj hv).symm
+      · have : p = param z u64Type := (Option.some.inj hp).symm
+        subst p
+        exact ((by decide +kernel : z.name ≠ y.name) (congrArg FVarId.name hy)).elim
+    subst v
+    rw [source] at threshold
+    have kind : spec.sourceResultKind = .tobject := by
+      have selected := spec.sourceResultSelected
+      rw [source] at selected
+      exact Option.some.inj (selected.symm.trans (by cbv))
+    rw [spec.contextProgram, kind] at refined
+    rw [mainPrinted] at exactRun refined
+    exact ⟨final, next, word, dead, threshold, exactRun, refined (by cbv)⟩
+
+end ReapplyTest

@@ -3410,13 +3410,13 @@ Expand dispatch into its generated rows. Substitute the exact
 row decomposition for each candidate array.
 :::
 
-:::theorem "closure-target-earlierlet" (parent := "execution") (uses := "closure-target-earlier, closure-target-earlierprefix, closure-origin-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileLetValue_applyPair_eq_compileClosureDispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileLetValue_applyPair_resumeFilteredProgram_unfiltered, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileLetValue_applyPair_resumeFilteredProgram_filtered") (autoDeps := false)
+:::theorem "closure-target-earlierlet" (parent := "execution") (uses := "closure-target-earlier, closure-target-earlierprefix, closure-origin-example") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileLetValue_applyPair_resumeFilteredProgram_unfiltered, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileLetValue_applyPair_resumeFilteredProgram_filtered") (autoDeps := false)
 These are also the exact compiled let values at the pair
 application when the closure local is bound and the supplied
 argument has the tagged object kind.
 :::
 
-:::proof "closure-target-earlierlet" (uses := "closure-target-earlierdispatch")
+:::proof "closure-target-earlierlet" (uses := "closure-origin-pair-application, closure-target-earlierdispatch")
 Compile the closure lookup and singleton argument, then apply
 the two dispatch equations.
 :::

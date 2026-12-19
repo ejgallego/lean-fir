@@ -9,8 +9,8 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
 /-- Apply an enlarged closure to saturate a projection callback.
 Allow a checked count schedule on each parent. The initial ownership
-condition suffices for both calls. Each parent loses one owner on
-consumption and the older cells record the effects of both takes. -/
+condition checks liveness only for rows retained by a shared receiver.
+The result characterizes survival and records both count changes. -/
 theorem compiledPap_rc_reapply
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
     {sourceCode : LCNF.Code .impure} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
@@ -73,7 +73,7 @@ theorem compiledPap_rc_reapply
     (safe : ∀ kind, findLocalKind? (semanticParameterLocalKinds target.params.toList
       params.toList) id = some kind → kind.refines res = true ∨
         (lastKind.isObjectLike = true → lastKind = .tobject))
-    (room : EnlargedRoom runtime owners captures values)
+    (room : ReapplyRoom runtime owners remaining captures values)
     (lengths : (functionBindings sf).length = locals.params.length + locals.locals.length)
     (envRelated : EnvLocalsRelated witness (functionBindings sf) env locals)
     (aligned : ClosureAllocationsAbiAligned context.program witness)
@@ -92,8 +92,9 @@ theorem compiledPap_rc_reapply
       bindParams target.params (captures ++ values ++ lastValues) = .ok calleeEnv ∧
       lookup calleeEnv id = some value ∧
       ProjectedValue context.program target id (captures ++ values ++ lastValues) value ∧
-      (∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
-        ∃ c, findCell? final.heap l = some c ∧ c.live = true) ∧
+      (EnlargedLive runtime owners captures values ↔
+        ∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
+          ∃ c, findCell? final.heap l = some c ∧ c.live = true) ∧
       findCell? final.heap (runtime.nextLocation + 1) =
         some { semanticClosureCell target.name target.params.size (captures ++ values) with
           rc := remaining - 1, live := decide (1 < remaining) } ∧
@@ -137,12 +138,12 @@ theorem compiledPap_rc_reapply
       compileArgs_size_of_ok lastCompiled, declarationParameterKinds?_size_of_some parameters]
     exact arity
   have earlier := heapArgumentsBeforeNext state.related.heap envRelated evaluated
-  obtain ⟨alive, counts⟩ := enlargedRoom_split.mp room
+  obtain ⟨counts, refs, second⟩ := (reapplyRoom_iff earlier).mp room
   obtain ⟨tailCode, before, store, frame, w, first, older, ⟨_, _, absent⟩, canRetain, ready, hit, cursor,
       callState, abi, tables, desc, grew, firstFrame, width, related, tailAdapted, firstRun⟩ :=
     compiledPap_rc_underapply spec producer targetFound kindEq resultCompiled heapResult row
       evaluated arityFits parameters fixedRefine candidates allowed call nonempty adapted
-      balance callKindEq callSlot heapCall newCompiled arguments under newRefine (fun _ => alive.first earlier)
+      balance callKindEq callSlot heapCall newCompiled arguments under newRefine refs
       (counts.first earlier)
       lengths envRelated aligned dispatch descriptors size state
   -- Editing only the enlarged parent cannot touch its captures.
@@ -152,13 +153,12 @@ theorem compiledPap_rc_reapply
       callAdapted, countRun, countWP⟩ :=
     rcPrefix_simulates spec callSlot kindOk (by simp [lookupValue]) related.2.2
       tailAdapted hit rfl rfl nextBalance callState
-  have live := ready.mp alive
   have capacity := canRetain.mp counts
   obtain ⟨preserve, capacityNow⟩ := rcCapture_transport same absent capacity
   have owned := (rcBalance_accounting Nat.zero_lt_one (by decide) nextBalance).1
-  have refsNow := preserve live
   obtain ⟨after, taken⟩ :=
-    (takeClosureApplication_iff atCall rfl rfl).mpr ⟨.inl owned, fun _ _ => refsNow⟩
+    (takeClosureApplication_iff atCall rfl rfl).mpr
+      ⟨.inl owned, fun _ many => preserve (ready.mp (second many))⟩
   obtain ⟨finalParent, children⟩ := rcCall_cells atCall rfl taken absent
   obtain ⟨value, calleeEnv, rest, next, updated, binding, read, position, post,
       stepFrame, shared, adaptedTail, run⟩ :=
@@ -173,11 +173,17 @@ theorem compiledPap_rc_reapply
       (WitnessTransport.ofExtension grew)
       (HeaderCapacityTransport.transAcross countFrame (WitnessTransport.refl w) stepFrame),
     shared, adaptedTail, ?_⟩
-  · intro l m
+  · refine ready.trans ?_
+    apply forall_congr'
+    intro l
+    apply forall_congr'
+    intro m
     have ne : l ≠ runtime.nextLocation + 1 := fun e => absent (e ▸ m)
-    obtain ⟨c, found, active⟩ := refsNow l m
-    obtain ⟨c', h, live', _⟩ := (closureTake_frame taken).2 l c ne found active
-    exact ⟨c', h, live'⟩
+    rw [children _ ne, same _ ne]
+    cases findCell? before.heap l with
+    | none => simp
+    | some c =>
+      by_cases h : remaining = 1 ∨ c.persistent = true <;> simp [cellAfterTake, h]
   · have ne := Nat.ne_of_lt (Nat.lt_succ_self runtime.nextLocation)
     rw [children _ ne, same _ ne, first, Option.map_some]
   · intro l h

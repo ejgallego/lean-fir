@@ -839,6 +839,15 @@ faults when it tries to retain that pointer. Keeping the original live
 makes both paths succeed. The interpreter and both lowerings agree on
 these hand-built programs.
 
+The [single argument rule](../blueprint/FirBlueprint/Targets/LocalArgument.lean)
+reads the ABI kind from the resolved local. The pair example uses it
+for both the capture and the supplied argument, and both dispatcher
+policies use the same application equation. The
+[released parent test](../blueprint/Tests/EnlargedClosure.lean) uses it
+for the receiver passed as an object and the final scalar. Its kernel
+proof starts from checked compilation and covers every `UInt64` input
+and caller suffix. Its programs are hand-built LCNF.
+
 The [two-call proof](../blueprint/FirBlueprint/Targets/CompiledPapRcReapply.lean)
 covers an adapted block in a supported function. Its first call
 underapplies the closure. Its second call saturates the result and
@@ -846,6 +855,22 @@ projects a parameter. Each call can follow a checked count schedule
 on its own closure. All captured addresses predate the second allocation,
 so edits to the new parent preserve the room and liveness of its
 captures. An empty second schedule gives immediate application.
+
+A shared receiver retains its captures. A sole owner transfers them.
+The [two-call condition](../blueprint/FirBlueprint/Targets/EnlargedRoom.lean)
+therefore asks for live references in the original row when the first
+receiver is shared, and in the enlarged row when the second is shared.
+The static count bounds for the generated match still apply in both
+cases. The exact final lookup equations show that the combined row
+stays live precisely when all older references in it start live and
+any first parent in it survives.
+
+For example, let the first call pass its only receiver as an argument.
+The enlarged closure can store that released pointer. A second call
+with one owner can project it. A shared second call would try to
+retain it and fail. The export theorem covers the first execution.
+A physical representation alone gives no guarantee that a subsequent
+dereference succeeds.
 
 The first result-slot write preserves the caller width. The
 [same projection step](../blueprint/FirBlueprint/Targets/CompiledProjectionStep.lean)
