@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PhysicalWord
 import FirBlueprint.Targets.PairInvariant
 import FirBlueprint.Targets.PairKinds
 import FirBlueprint.Targets.InputCanonical
@@ -13,15 +14,6 @@ open NamedEntry ObjectBoundary.Shape
 private theorem entry_kinds (q : Invocation) :
     declarationParameterKinds? q.source (entry q.steps) = some #[.tobject, .tobject] :=
   entry_declarationParameterKinds? q.first q.steps
-
-private theorem physicalOfLane_word32_ne {w₁ w₂ : Word32} (hNe : w₁ ≠ w₂) :
-    physicalOfLane (.word32 w₁) ≠ physicalOfLane (.word32 w₂) := by
-  intro hEq
-  have hU32 : UInt32.ofNat w₁.value = UInt32.ofNat w₂.value :=
-    Wasm.Value.i32.inj hEq
-  have hWord : w₁ = w₂ := by
-    simpa only [Word32.ofUInt32_ofNat_value] using congrArg Word32.ofUInt32 hU32
-  exact hNe hWord
 
 /-- Fresh input encoding for a scheduled `PairProgram.Invocation` entry succeeds
 precisely when both tagged payloads fit in wasm32 immediate words. -/
@@ -145,7 +137,7 @@ theorem independent_vs_shared_equal_large_tag (q : Invocation) (heap : MemorySta
     have hVal := congrArg Word32.value hEq
     omega
   have hPhysNe : physicalOfLane (.word32 y) ≠ physicalOfLane (.word32 x) :=
-    physicalOfLane_word32_ne (Ne.symm hXY)
+    fun eq => hXY (word32_of_i32_eq eq).symm
   have hStackNe :
       [physicalOfLane (.word32 y), physicalOfLane (.word32 x)] ≠
         [physicalOfLane (.word32 x), physicalOfLane (.word32 x)] := by

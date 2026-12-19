@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PhysicalWord
 import FirBlueprint.Targets.WarmRun
 import FirBlueprint.Targets.WarmEntry
 import FirBlueprint.Targets.WarmPreparation
@@ -71,12 +72,8 @@ theorem prepared_export :
   obtain ⟨final, addr, found, whereAt, size, dead, _, ⟨u, ux, _, readX⟩,
       ⟨v, vy, _, readY⟩, post, run⟩ :=
     s.warm_run checked ready dispatch descriptors a b left right
-  have convert (j k : Word32) (h : Wasm.Value.i32 (UInt32.ofNat j.value) =
-      .i32 (UInt32.ofNat k.value)) : j = k := by
-    simpa only [Word32.ofUInt32_ofNat_value] using
-      congrArg Word32.ofUInt32 (Wasm.Value.i32.inj h)
-  obtain rfl := convert x u ux
-  obtain rfl := convert y v vy
+  obtain rfl := word32_of_i32_eq (x := x) ux
+  obtain rfl := word32_of_i32_eq (x := y) vy
   have runs := run compiled.hosts.env (fun _ _ => rfl)
   refine ⟨final, addr, whereAt, dead, size.trans (congrArg (· + 40) cursor),
     readX, readY, runs, ?_⟩

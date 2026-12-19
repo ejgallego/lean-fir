@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PhysicalWord
 import FirBlueprint.Targets.ObjectBoundaryValues
 
 /-! Physical distinctness between any tagged-value word (immediate or promoted,
@@ -11,13 +12,6 @@ open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 open PairProgram
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape
-
-private theorem word32_eq_of_i32_eq {left right : Word32}
-    (h : Wasm.Value.i32 (UInt32.ofNat left.value) = Wasm.Value.i32 (UInt32.ofNat right.value)) :
-    left = right := by
-  have hU32 : UInt32.ofNat left.value = UInt32.ofNat right.value := Wasm.Value.i32.inj h
-  have hWord := congrArg Word32.ofUInt32 hU32
-  simpa only [Word32.ofUInt32_ofNat_value] using hWord
 
 /-- Under any well-formed refinement witness `w`, a physical `i32` word related
 to a semantic tagged value `.object (.tagged tag)` at `kind flag` (either
@@ -33,7 +27,7 @@ theorem tagged_word_ne_mapped_location
     word ≠ addr := by
   obtain ⟨word', vEq, taggedRel⟩ :=
     (physicalValueRel_tagged_iff_word32 w flag tag (.i32 (UInt32.ofNat word.value))).mp related
-  have hWord : word = word' := word32_eq_of_i32_eq vEq
+  have hWord : word = word' := word32_of_i32_eq vEq
   subst hWord
   cases taggedRel with
   | immediate _ fits =>

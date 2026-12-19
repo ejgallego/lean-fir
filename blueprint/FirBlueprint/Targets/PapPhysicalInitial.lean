@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PhysicalWord
 import FirBlueprint.Targets.WarmPost
 import FirBlueprint.Targets.ScheduledRelation
 import FirBlueprint.Targets.PapPhysicalLayout
@@ -30,10 +31,7 @@ private theorem readTag_of_physical_tagged
     (hRel : PhysicalValueRel w .tobject (physicalOfLane (.word32 word)) (.object (.tagged tag))) :
     readTag heap word = .ok tag := by
   obtain ⟨x, eq, decoded⟩ := physicalValueRel_tagged_readTag (flag := false) hHeap hRel
-  have same : word = x := by
-    simpa only [Word32.ofUInt32_ofNat_value] using
-      congrArg Word32.ofUInt32 (Wasm.Value.i32.inj eq)
-  rwa [same]
+  rwa [word32_of_i32_eq eq]
 
 /-- `pairModule q` has no lazy-cache initializers, so its cache validation
 facts hold unconditionally without assuming lowering or adaptation. -/

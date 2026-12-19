@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PhysicalWord
 import FirBlueprint.Targets.PairInvariant
 import FirBlueprint.Targets.WarmPost
 import FirBlueprint.Targets.InputReadback
@@ -22,23 +23,6 @@ private theorem scheduled_answer_eq_tagged (q : Invocation) :
     q.answer = .object (.tagged (if q.first then q.a else q.b)) := by
   cases h : q.first <;>
     simp only [Invocation.answer, Invocation.left, Invocation.right, h, Bool.false_eq_true, ↓reduceIte]
-
-private theorem scheduled_word32_eq_of_i32_eq {w₁ w₂ : Word32}
-    (h : (Wasm.Value.i32 (UInt32.ofNat w₁.value) : Wasm.Value) =
-      .i32 (UInt32.ofNat w₂.value)) :
-    w₁ = w₂ := by
-  have hUi : UInt32.ofNat w₁.value = UInt32.ofNat w₂.value := Wasm.Value.i32.inj h
-  have hNat := congrArg UInt32.toNat hUi
-  have hLt₁ : w₁.value < UInt32.size := by
-    simpa [wordModulus] using w₁.isLt
-  have hLt₂ : w₂.value < UInt32.size := by
-    simpa [wordModulus] using w₂.isLt
-  have hVal : w₁.value = w₂.value := by
-    simpa [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hLt₁, Nat.mod_eq_of_lt hLt₂] using hNat
-  cases w₁
-  cases w₂
-  simp only [Word32.mk.injEq]
-  exact hVal
 
 private theorem scheduled_left_ne_right_of_ne (q : Invocation) (hNe : q.a ≠ q.b) :
     q.left ≠ q.right := by
@@ -106,11 +90,11 @@ theorem scheduled_readTag_readback
   | false =>
       simp only [hFirst, Bool.false_eq_true, ↓reduceIte] at hValEq ⊢
       rw [hOutEq, hLhsEq] at hValEq
-      exact scheduled_word32_eq_of_i32_eq hValEq
+      exact word32_of_i32_eq hValEq
   | true =>
       simp only [hFirst, ↓reduceIte] at hValEq ⊢
       rw [hOutEq, hRhsEq] at hValEq
-      exact scheduled_word32_eq_of_i32_eq hValEq
+      exact word32_of_i32_eq hValEq
 
 /-- Witness-level non-aliasing under any well-formed extended witness `w2`:
 when `q.a ≠ q.b`, the `.tobject` physical output refining `q.answer` cannot

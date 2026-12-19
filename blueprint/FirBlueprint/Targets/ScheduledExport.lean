@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PhysicalWord
 import FirBlueprint.Targets.ScheduledPrepare
 import FirBlueprint.Targets.ScheduledInputs
 import FirBlueprint.Targets.ScheduledStored
@@ -92,12 +93,8 @@ theorem projection_prepared_returns (first : Bool) (steps : List (Bool × Nat))
     q.scheduled_run checked (by rw [count]; exact width) ready abi dispatch descriptors left right
   obtain ⟨u, v, word, ux, vy, rfl, readX, readY, read, different⟩ :=
     q.scheduled_readTag_readback left right ext post.related.heap repr
-  have convert (j k : Word32) (h : physicalOfLane (.word32 j) =
-      .i32 (UInt32.ofNat k.value)) : j = k := by
-    simpa only [Word32.ofUInt32_ofNat_value] using
-      congrArg Word32.ofUInt32 (Wasm.Value.i32.inj h)
-  obtain rfl := convert x u ux
-  obtain rfl := convert y v vy
+  obtain rfl := word32_of_i32_eq (x := x) ux
+  obtain rfl := word32_of_i32_eq (x := y) vy
   obtain ⟨addr, mapped, cases⟩ := q.consumed_header_cases post.related.heap
   refine ⟨returned, cutoff, final, word, addr, w', post, readX, readY, read,
     fun ne => (different ne).1, mapped, ?_, ?_⟩

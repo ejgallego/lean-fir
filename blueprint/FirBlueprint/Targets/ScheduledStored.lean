@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PhysicalWord
 import FirBlueprint.Targets.ScheduledHeader
 import FirBlueprint.Targets.PairHeader
 import FirBlueprint.Targets.WarmPost
@@ -159,11 +160,6 @@ private theorem scheduledStored_valueRel_tagged
       | tagged taggedRel =>
           exact ⟨_, rfl, by decide, taggedRel⟩
 
-private theorem scheduledStored_word_of_ui32_eq {w1 w2 : Word32}
-    (h : UInt32.ofNat w1.value = UInt32.ofNat w2.value) : w1 = w2 := by
-  have h' := congrArg Word32.ofUInt32 h
-  simpa only [Word32.ofUInt32_ofNat_value] using h'
-
 /-- Project the surviving closure field and read both halves of the stored
 slot. The word in that slot represents the original captured tag. -/
 theorem consumed_stored_capture
@@ -210,7 +206,7 @@ theorem consumed_stored_capture
   obtain ⟨word', hwEq, hreadTag⟩ :=
     ObjectBoundary.Shape.physicalValueRel_tagged_readTag (flag := false) related (hphys false)
   have hwordEq : word = word' :=
-    scheduledStored_word_of_ui32_eq (Wasm.Value.i32.inj hwEq)
+    word32_of_i32_eq hwEq
   subst hwordEq
   refine ⟨addr, word, locLookup, hword, ?_, ?_, hprojTobj, taggedRel, hphys, hreadTag⟩
   · simpa [closureCaptureAddress] using hu32

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PhysicalWord
 import Fir.Wasm.Concrete.PromotedTagCorrectness
 import FirTalos.ConcreteRuntime
 
@@ -64,18 +65,6 @@ private theorem encodeTagged_promoted_of_capacity
     rw [middleExtent, freshAddress]
   · exact middleBudget.of_heapCursor_eq rfl
 
-private theorem wasm_i32_ne_of_word32_ne
-    {word₁ word₂ : Word32} (different : word₁ ≠ word₂) :
-    Wasm.Value.i32 (UInt32.ofNat word₁.value) ≠
-      Wasm.Value.i32 (UInt32.ofNat word₂.value) := by
-  intro equal
-  have uintEq : UInt32.ofNat word₁.value = UInt32.ofNat word₂.value :=
-    Wasm.Value.i32.inj equal
-  have wordEq : word₁ = word₂ := by
-    have lifted := congrArg Word32.ofUInt32 uintEq
-    simpa [Word32.ofUInt32_ofNat_value] using lifted
-  exact different wordEq
-
 /-- Two successive production `encodeTagged` calls for any out-of-range tagged
 payload allocate two distinct concrete heap words that both refine the same
 semantic tagged value under a common well-formed final witness and live-heap
@@ -129,7 +118,7 @@ theorem encodeTagged_nonunique_physical_representations
       ValueRel w₂ .tobject (.word32 word₁) (.object (.tagged payload)) :=
     val₁.witnessExtension ext₂
   exact ⟨heap₁, heap₂, word₁, word₂, w₂,
-    encoded₁, encoded₂, wordsNe, wasm_i32_ne_of_word32_ne wordsNe,
+    encoded₁, encoded₂, wordsNe, fun eq => wordsNe (word32_of_i32_eq eq),
     ext₁.trans ext₂, persist₁.trans persist₂, related₂.witnessWellFormed,
     related₂,
     .word32 val₁Final,

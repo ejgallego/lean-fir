@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PhysicalWord
 import Fir.Wasm.Concrete.ClosureRuntime
 import Fir.Wasm.Concrete.NaturalAllocationCorrectness
 import FirTalos.ConcreteRuntime
@@ -117,8 +118,7 @@ theorem partialApplyStep_return_word
       next = replaceHeap st heap := by
   obtain ⟨caps, heap, word, _, decoded, alloc, result, state⟩ :=
     partialApplyStep_return_iff.mp step
-  have eq := congrArg Word32.ofUInt32 (Wasm.Value.i32.inj (List.cons.inj result).1)
-  rw [Word32.ofUInt32_ofNat_value, Word32.ofUInt32_ofNat_value] at eq
+  have eq := word32_of_i32_eq (List.cons.inj result).1
   exact ⟨caps, heap, decoded, eq.symm ▸ alloc, state⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

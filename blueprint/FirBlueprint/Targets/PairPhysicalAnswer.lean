@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PhysicalWord
 import FirBlueprint.Targets.PairInvariant
 import FirTalos.ConcreteRuntime
 import FirTalos.ConcreteDeclarationCorrectness
@@ -18,12 +19,6 @@ private theorem answer_eq_tagged (q : Invocation) :
     q.answer = .object (.tagged (if q.first then q.a else q.b)) := by
   cases h : q.first <;> simp [Invocation.answer, Invocation.left, Invocation.right, h]
 
-private theorem ui32_ofNat_word_toNat (word : Word32) :
-    (UInt32.ofNat word.value).toNat = word.value := by
-  have isLt : word.value < UInt32.size := by
-    simpa [wordModulus] using word.isLt
-  simp [Nat.mod_eq_of_lt isLt]
-
 private theorem heap_word_ne_immediate_i32 (word : Word32) (payload : UInt64)
     (isHeap : word.classify = .heap) :
     (Wasm.Value.i32 (UInt32.ofNat word.value) : Wasm.Value) ≠
@@ -31,7 +26,7 @@ private theorem heap_word_ne_immediate_i32 (word : Word32) (payload : UInt64)
   intro eq
   injection eq with uiEq
   have toNatEq := congrArg UInt32.toNat uiEq
-  rw [ui32_ofNat_word_toNat] at toNatEq
+  rw [word32_toNat] at toNatEq
   have oddVal : word.value % 2 = 1 := by
     rw [toNatEq]
     simp only [UInt32.toNat_ofNat']
@@ -193,7 +188,7 @@ theorem refinedReturnPost_immediate_of_odd
   · refine ⟨failureClear, ?_, fits⟩
     rw [vEq, wordVal]
   · have wordOdd : word.value % 2 = 1 := by
-      rw [vEq, ui32_ofNat_word_toNat] at odd
+      rw [vEq, word32_toNat] at odd
       exact odd
     have neZero : word.value ≠ 0 := by omega
     have isImm : word.classify = .immediate := by

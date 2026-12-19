@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PhysicalWord
 import FirBlueprint.Targets.InputPromotion
 import FirBlueprint.Targets.InputReadback
 import FirBlueprint.Targets.ObjectBoundary
@@ -18,15 +19,6 @@ open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape
 
-private theorem word32_eq_of_wasm_i32_eq
-    {w₁ w₂ : Word32}
-    (eq : Wasm.Value.i32 (UInt32.ofNat w₁.value) =
-      Wasm.Value.i32 (UInt32.ofNat w₂.value)) :
-    w₁ = w₂ := by
-  have uintEq : UInt32.ofNat w₁.value = UInt32.ofNat w₂.value :=
-    Wasm.Value.i32.inj eq
-  simpa [Word32.ofUInt32_ofNat_value] using congrArg Word32.ofUInt32 uintEq
-
 private theorem readTag_of_promoted_physical
     {heap : MemoryState} {w : RefinementWitness} {rt : RuntimeState}
     {word : Word32} {payload : UInt64}
@@ -38,7 +30,7 @@ private theorem readTag_of_promoted_physical
   generalize hv : Wasm.Value.i32 (UInt32.ofNat word.value) = v at rel
   cases rel with
   | word32 valueRel =>
-      have hw : _ = word := word32_eq_of_wasm_i32_eq hv.symm
+      have hw : _ = word := word32_of_i32_eq hv.symm
       subst hw
       cases valueRel with
       | tagged taggedRel =>

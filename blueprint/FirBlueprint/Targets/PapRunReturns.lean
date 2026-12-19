@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PhysicalWord
 import FirBlueprint.Targets.PapPhysicalCheck
 import FirBlueprint.Targets.PapPhysicalInitial
 import FirBlueprint.Targets.PapRunExecution
@@ -71,11 +72,8 @@ theorem filtered_projection_returns (first : Bool) (steps : List (Bool × Nat))
     filtered_run_ready q i resolved state dispatch desc left right
   obtain ⟨x', y', _, leftEq, rightEq, _, readX, readY, _, _, status⟩ :=
     pap_run_end_state_at q consumed ext mapped left right repr
-  have wordEq {u v : Word32} (eq : physicalOfLane (.word32 u) =
-      Wasm.Value.i32 (UInt32.ofNat v.value)) : u = v := by
-    simpa using congrArg Word32.ofUInt32 (Wasm.Value.i32.inj eq)
-  cases wordEq leftEq
-  cases wordEq rightEq
+  cases word32_of_i32_eq (x := x) leftEq
+  cases word32_of_i32_eq (x := y) rightEq
   refine ⟨heap, x, y, addr, final, prep, sharing, base.trans size, cursor, saved,
     readX, readY, ?_, post, run⟩
   rcases status with ⟨last, _, dead⟩ | ⟨more, hdr, _, live, kind, _, _, refs, _⟩

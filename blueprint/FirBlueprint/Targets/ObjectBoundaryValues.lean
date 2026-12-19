@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PhysicalWord
 import FirBlueprint.Targets.ObjectBoundary
 
 /-! Physical value refinement and ABI transport across the `.tobject` / `.tagged`
@@ -9,12 +10,6 @@ open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 open PairProgram
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape
-
-private theorem ui32_ofNat_word_toNat (word : Word32) :
-    (UInt32.ofNat word.value).toNat = word.value := by
-  have isLt : word.value < UInt32.size := by
-    simpa [wordModulus] using word.isLt
-  simp [Nat.mod_eq_of_lt isLt]
 
 /-- Any 31-bit immediate payload `b` is related to `.object (.tagged b)` at
 `kind flag` (both `.tobject` and `.tagged`, hence `kind s.taggedParam` and
@@ -127,7 +122,7 @@ theorem physicalValueRel_tagged_eq_immediate_of_odd
   · have rawEq : raw = UInt32.ofNat address.value := Wasm.Value.i32.inj vEq
     have isHeap : address.classify = .heap := valid.promotedHeap b address found
     have wordOdd : address.value % 2 = 1 := by
-      rw [rawEq, ui32_ofNat_word_toNat] at odd
+      rw [rawEq, word32_toNat] at odd
       exact odd
     have neZero : address.value ≠ 0 := by omega
     have isImm : address.classify = .immediate := by
