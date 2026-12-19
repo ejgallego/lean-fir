@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PapVoidOperands
 import FirBlueprint.Targets.PapNumericPrefix
 
 /-!
@@ -17,7 +18,7 @@ variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
   {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
 
 /-- Static adapter data and pre-allocation inputs of one compiled call.
-The PAP operands have the same code and kinds as raw argument compilation.
+The PAP uses the actual partial-argument compiler, including erased slots.
 The named call reads the closure at the tracked argument position. -/
 structure NumericHop (h : NamedHop a) (n : UInt64) where
   sm : Fir.Wasm.Module
@@ -33,7 +34,6 @@ structure NumericHop (h : NamedHop a) (n : UInt64) where
   raw : List Fir.Wasm.Instruction
   fields : Array AbiKind
   captures : Wasm.Program
-  compiled : compileArgs ctx a.args = .ok (raw, fields)
   partialArgs : compilePartialArguments ctx d a.args = .ok (raw, fields)
   operands : instructions sm caller labels raw = .ok captures
   kind : AbiKind
@@ -119,8 +119,11 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
         ⟨p.initial, .running p.ls (p.code ++ rest), frames⟩
         ⟨post, .running ls body,
           .call p.receiver.results.length p.ls.values saved rest :: frames⟩ := by
+  have params : declarationParameterKinds? p.ctx.program d = some ks := p.program.symm ▸ a.params
+  have actual := papOperands_typed params a.allocate.2.2 p.partialArgs a.read
+  obtain ⟨_, _, compiled, evaluated⟩ := actual _ _ p.partialArgs a.short.le
   obtain ⟨args, reads, count, row⟩ :=
-    constructorArgsReady_of_compileArgs p.aligned p.compiled p.operands a.read p.state
+    constructorArgsReady_of_compileArgs p.aligned compiled p.operands evaluated p.state
   obtain ⟨st, w, call, pass, ext, mapped, related⟩ :=
     h.allocate_store room p.state.1 p.supported row p.dispatch p.descriptors
       (fun _ => p.allocated args _ reads)

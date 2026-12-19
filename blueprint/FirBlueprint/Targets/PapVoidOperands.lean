@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.CompiledPap
 import FirBlueprint.Targets.PapVoidEnv
 import FirBlueprint.Targets.PapVoidFold
@@ -41,5 +42,66 @@ theorem papOperands_void
   rw [size]
   simpa only [normalized, List.toList_toArray] using papVoid_normalize_erased ps fixed.toList
 
+private theorem erasedPrefix {prog : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
+    {env : Env} {ps : List (LCNF.Param .impure)} {ks : List AbiKind}
+    {args : List (LCNF.Arg .impure)} {vs : List Value}
+    (params : List.Forall₂ (fun p k => declarationParamKind? prog d p = some k) ps ks)
+    (typed : SemanticValuesAtAbi (ks.take args.length) vs)
+    (read : List.Forall₂ (fun a v => evalArg env a = .ok v) args vs) :
+    ∀ pair ∈ (ps.take args.length).zip args,
+      checkedAbiKind? pair.1.type = .ok none → evalArg env pair.2 = .ok .erased := by
+  induction params generalizing args vs with
+  | nil => simp
+  | @cons p k ps ks kind _ ih =>
+    cases args with
+    | nil => simp
+    | cons a args =>
+      obtain ⟨v, rest, h, hs, rfl⟩ := List.forall₂_cons_left_iff.mp read
+      simp only [List.length_cons, List.take_succ_cons] at typed ⊢
+      cases typed with
+      | cons head tail =>
+        intro pair mem
+        rcases List.mem_cons.mp mem with rfl | mem
+        · intro void
+          change checkedAbiKind? p.type = .ok none at void
+          have erased : k = .erased := by
+            unfold checkedAbiKind? at void
+            unfold declarationParamKind? at kind
+            cases abi : abiKind? p.type with
+            | error _ => rw [abi] at void; cases void
+            | ok t =>
+              rw [abi] at void kind
+              cases t with
+              | some _ => cases void
+              | none => exact (Option.some.inj kind).symm
+          subst k
+          cases head
+          exact h
+        · exact ih tail hs pair mem
+
+/-- Semantic typing supplies the void-slot premise of `papOperands_void`.
+In particular a captured variable need not compile as a literal zero
+under raw argument compilation. -/
+theorem papOperands_typed
+    {ctx : Fir.Wasm.Context} {d : LCNF.Decl .impure} {ks fields : Array AbiKind}
+    {env : Env} {args : Array (LCNF.Arg .impure)} {caps : Array Value}
+    {code : List Instruction}
+    (params : declarationParameterKinds? ctx.program d = some ks)
+    (typed : SemanticValuesAtAbi (ks.extract 0 caps.size).toList caps.toList)
+    (compiled : compilePartialArguments ctx d args = .ok (code, fields))
+    (read : evalArgs env args = .ok caps) :
+    PapOperands ctx d args env caps fields := by
+  apply papOperands_void _ compiled read
+  unfold declarationParameterKinds? at params
+  rw [Array.mapM_eq_mapM_toList] at params
+  cases k : d.params.toList.mapM (declarationParamKind? ctx.program d) with
+  | none => simp [k] at params
+  | some kinds =>
+    have keq : ks = kinds.toArray := by simpa [k] using params.symm
+    rw [evalArgs_size_of_ok read] at typed
+    simp only [keq, Array.toList_extract, List.extract_eq_take_drop,
+      List.toList_toArray, Nat.sub_zero, List.drop_zero] at typed ⊢
+    simpa using erasedPrefix (List.mapM_eq_some_iff_forall₂.mp k)
+      (args := args.toList) (by simpa using typed) (evaluatedArguments read)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
