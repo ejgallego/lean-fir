@@ -47,7 +47,8 @@ theorem invokeDecl_code_invert
       s.program.findDecl? fn = some target ∧
       target.value = .code body ∧
       target.params.size ≤ args.size ∧
-      bindParams target.params (args.extract 0 target.params.size) = .ok t.env := by
+      bindParams target.params (args.extract 0 target.params.size) = .ok t.env ∧
+      t.runtime = s.runtime := by
   unfold invokeDecl at invoke
   cases hFind : s.program.findDecl? fn with
   | none =>
@@ -78,6 +79,6 @@ theorem invokeDecl_code_invert
                 dsimp only at invoke
                 cases invoke
                 cases nextControl
-                exact ⟨target, rfl, hVal, hGe, hBind⟩
+                exact ⟨target, rfl, hVal, hGe, hBind, rfl⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

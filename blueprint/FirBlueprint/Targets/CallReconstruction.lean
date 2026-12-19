@@ -4,7 +4,6 @@ import FirBlueprint.Targets.CallStageInversion
 import FirBlueprint.Targets.CallTakeInversion
 import FirBlueprint.Targets.CallSupportedParams
 import FirBlueprint.Targets.CallCompiledWitness
-import FirBlueprint.Targets.CallEnterExact
 import FirBlueprint.Targets.CallValidationPrefix
 
 open Lean Lean.Compiler Fir.LeanIR.Impure Fir.Wasm
@@ -57,23 +56,17 @@ theorem reconstruct_call
     (entered : t.control = .code body)
     (same : t.frames = mid.frames) :
     ReconstructedCall context decl code s t body := by
-  obtain ⟨lookup, eval, nonempty, supplied, midEq⟩ :=
+  obtain ⟨lookup, eval, nonempty, _, midEq⟩ :=
     closure_stage_invert start value stage pending
   obtain ⟨site, source, values, _, _, dispatch⟩ :=
     closure_compiled_witness value nonempty compiled lookup eval resultLocal selection
   obtain ⟨loc, consumed, fn, arity, fixed, closure, take, call⟩ :=
     closure_invoke_invert pending step
-  obtain ⟨target, actual, internal, size, bound⟩ :=
+  obtain ⟨target, actual, internal, size, bound, runtimeEq⟩ :=
     invokeDecl_saturated_invert call entered same
   have found : context.program.findDecl? fn = some target := by
     rw [← origin.program]
     simpa only [midEq] using actual
-  have nonemptyArgs : (fixed ++ vs).isEmpty = false := by
-    have n : vs.size ≠ 0 := by simpa [Array.isEmpty] using supplied
-    have m : (fixed ++ vs).size ≠ 0 := by rw [Array.size_append]; omega
-    simpa [Array.isEmpty] using m
-  have forward := invokeDecl_exact_of_bindParams actual internal bound nonemptyArgs
-  have runtimeEq := congrArg MachineState.runtime (CoreResult.next.inj (call.symm.trans forward))
   have takeEq : takeClosureApplication s.runtime loc = .ok (t.runtime, fn, arity, fixed) := by
     rw [runtimeEq]
     simpa only [midEq] using take

@@ -115,11 +115,6 @@ theorem importSet {op : RuntimeOp} {id slot : Nat} {v : Wasm.Value}
     (imported (results := [v]) adapted resolved index contract arity outs ran)).trans
     (.single (papResume_localSet_step write))
 
-theorem read_param {fn : Wasm.Function} {i : Nat} {v : Wasm.Value}
-    (found : vs[i]? = some v) : (fn.toLocals vs).get i = some v := by
-  have lt := (List.getElem?_eq_some_iff.mp found).choose
-  simpa only [Wasm.Function.toLocals, Wasm.Locals.get, lt, ↓reduceIte] using found
-
 variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
   {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
 

@@ -64,7 +64,7 @@ theorem coreStep_initialState_code_iff
           simp [t] at hCtrl
       | none =>
           rw [hGlob] at hStep
-          obtain ⟨d, hFind, hVal, hSize, hBind⟩ :=
+          obtain ⟨d, hFind, hVal, hSize, hBind, _⟩ :=
             invokeDecl_saturated_invert hStep rfl rfl
           have hCache := invokeDecl_nullary_cache hFind hVal hEmpty hSize hBind
           have hFrames :=
@@ -73,7 +73,7 @@ theorem coreStep_initialState_code_iff
     · have hNonEmpty : args.isEmpty = false := Bool.eq_false_iff.mpr hEmpty
       have hInvoke : invokeDecl s name args = .next t := by
         simpa [coreStep, s, initialState, hNonEmpty] using hStep
-      obtain ⟨d, hFind, hVal, hSize, hBind⟩ :=
+      obtain ⟨d, hFind, hVal, hSize, hBind, _⟩ :=
         invokeDecl_saturated_invert hInvoke rfl rfl
       have hPos : 0 < d.params.size := by
         have hArgsNe : args.size ≠ 0 := by

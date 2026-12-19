@@ -1,6 +1,4 @@
 import FirBlueprint.Targets.EvaluatedArguments
-import FirBlueprint.Targets.CallSaturation
-import FirBlueprint.Targets.CallInvokeInversion
 import FirBlueprint.Targets.NamedAlias
 import FirBlueprint.Targets.PapPathIngress
 import FirBlueprint.Targets.PapPathGap
@@ -106,42 +104,32 @@ def directRow (site : SaturatedClosureCallSite ctx decl env)
    compileFixedClosureFields site.closureId d ks.size fixed ks ++ site.argumentCode ++
      [.call (.declaration d.name), .localSet decl.fvarId])
 
-/-- A source closure entering code without an extra frame gives the
-actual capture split. Check the parameter bindings in the environment
-that entry produced. The two result annotations use Lean's object family.
+/-- Use the bound parameter row to select a direct branch. Callers
+recover the binding once, at the source entry. The result annotations
+use Lean's object family.
 
 No requirement that all parameters are objects, or that a matcher,
 resolution, numeric target index, or target execution already exists. -/
 theorem typed_saturated_branch (site : SaturatedClosureCallSite ctx decl env)
-    {s t : MachineState} {body : LCNF.Code .impure} {loc : Location}
-    {consumed : RuntimeState} {fn : Name} {arity : Nat} {caps : Array Value}
+    {calleeEnv : Env} {fn : Name} {arity : Nat} {caps : Array Value}
     {d : LCNF.Decl .impure} {ks : Array AbiKind} {result : AbiKind}
-    (program : s.program = ctx.program)
-    (closure : site.sourceClosure = .object (.heap loc))
-    (take : takeClosureApplication s.runtime loc = .ok (consumed, fn, arity, caps))
-    (source : invokeClosure s site.sourceClosure site.semanticArgs = .next t)
-    (entered : t.control = .code body) (same : t.frames = s.frames)
+    (bind : bindParams d.params (caps ++ site.semanticArgs) = .ok calleeEnv)
     (origin : ClosureOrigin ctx.program (targets ctx.program) fn arity caps)
     (found : ctx.program.findDecl? fn = some d)
     (distinct : (d.params.map (·.fvarId)).toList.Nodup)
     (params : declarationParameterKinds? ctx.program d = some ks)
     (caller : SemanticEnvAtLocalKinds ctx.localKinds env)
     (callee : ∀ (i : Nat) (hi : i < d.params.size) (hk : i < ks.size),
-      SemanticBindingAtAbi t.env d.params[i].fvarId ks[i])
+      SemanticBindingAtAbi calleeEnv d.params[i].fvarId ks[i])
     (output : effectiveDeclarationResultKind? d = some result)
     (produces : result.isObjectLike = true)
     (expects : site.resultKind.isObjectLike = true) :
-    d.name = fn ∧ d.value = .code body ∧ ks.size = arity ∧
+    d.name = fn ∧ ks.size = arity ∧
     caps.size + site.argumentKinds.size = arity ∧
     d ∈ candidates ctx.program ∧
     directRow site d ks caps.size ∈ compileClosureCandidatesForTarget
       ctx.program decl.fvarId site.closureId site.resultKind site.argumentCode
         site.argumentKinds d := by
-  rw [closure, invokeClosure, take] at source
-  obtain ⟨d', actual, internal, _, bind⟩ := invokeDecl_saturated_invert source entered same
-  change s.program.findDecl? fn = some d' at actual
-  rw [program, found] at actual
-  cases actual
   obtain ⟨mem, target, lookup, arityEq, strict⟩ := origin
   cases Option.some.inj (found.symm.trans lookup)
   have name : d.name = fn := beq_iff_eq.mp
@@ -153,7 +141,7 @@ theorem typed_saturated_branch (site : SaturatedClosureCallSite ctx decl env)
   have count := (declarationParameterKinds?_size_of_some params).trans arityEq.symm
   obtain ⟨sat, compatible⟩ := arguments_of_typed_entry site caller distinct params bind callee
   have lt := lt_of_lt_of_eq strict count.symm
-  refine ⟨name, internal, count, sat.trans count, selected, ?_⟩
+  refine ⟨name, count, sat.trans count, selected, ?_⟩
   apply (mem_compileClosureCandidatesForTarget_iff _ _ _ _ _ _ _ _).mpr
   exact ⟨ks, caps.size, params, site.argumentKinds_nonempty, lt, sat.le,
     saturated_matcher_eq_some _ _ _ _ _ _ _ _ lt sat compatible result output

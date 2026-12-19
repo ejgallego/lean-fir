@@ -13,8 +13,9 @@ theorem invokeDecl_saturated_invert
     (entered : t.control = .code body)
     (same : t.frames = s.frames) :
     ∃ target, s.program.findDecl? fn = some target ∧ target.value = .code body ∧
-      args.size = target.params.size ∧ bindParams target.params args = .ok t.env := by
-  obtain ⟨target, found, value, lower, bound⟩ := invokeDecl_code_invert call entered
+      args.size = target.params.size ∧ bindParams target.params args = .ok t.env ∧
+      t.runtime = s.runtime := by
+  obtain ⟨target, found, value, lower, bound, runtime⟩ := invokeDecl_code_invert call entered
   have eq : args.size = target.params.size := by
     refine Nat.le_antisymm ?_ lower
     apply Nat.le_of_not_gt
@@ -23,7 +24,7 @@ theorem invokeDecl_saturated_invert
     have different := congrArg MachineState.frames (CoreResult.next.inj (call.symm.trans excess))
     have impossible := congrArg List.length (same.symm.trans different)
     simp at impossible
-  refine ⟨target, found, value, eq, ?_⟩
+  refine ⟨target, found, value, eq, ?_, runtime⟩
   simpa [← eq] using bound
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

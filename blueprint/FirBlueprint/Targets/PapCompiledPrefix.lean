@@ -18,28 +18,6 @@ variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
   {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
   {ctx : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure} {env : Env}
 
-open private findFVar?_append_eq_some_of_getElem? from FirTalos.ConcreteReuseCapacityCacheCorrectness
-
-private theorem parameterIndex (h : NamedHop a) (sf : Fir.Wasm.Function)
-    (names : sf.params.toList.map Prod.fst = h.receiver.params.toList.map (·.fvarId)) :
-    findFVar? (functionBindings sf) h.parameter = some h.index := by
-  have distinct : (sf.params.toList.map Prod.fst).Nodup := by
-    rw [names]
-    simpa using h.distinct
-  have ids : (sf.params.toList.map (·.fst.name)).Nodup := by
-    simpa only [List.map_map, Function.comp_def] using
-      distinct.map (f := FVarId.name) (fun _ _ eq => congrArg FVarId.mk eq)
-  have indexed : (sf.params.toList.map Prod.fst)[h.index]? = some h.parameter := by
-    rw [names, List.getElem?_map, Array.getElem?_toList, Array.getElem?_eq_getElem h.valid]
-    rfl
-  rw [List.getElem?_map] at indexed
-  cases hit : sf.params.toList[h.index]? with
-  | none => simp [hit] at indexed
-  | some pair =>
-    obtain ⟨id,k⟩ := pair
-    simp [hit] at indexed
-    exact findFVar?_append_eq_some_of_getElem? ids hit (congrArg FVarId.name indexed)
-
 /-- Data at the boundary between reading the captures and the supplied
 operands. Keep the exact witness, instruction suffix and surrounding stack
 so that the next step must continue the same execution. -/
@@ -122,13 +100,18 @@ private theorem prependWith
           FinitePath (StructuredWasmStep p.m.wasmModule p.hosts.env) q.paid q.start
             ⟨q.after, .running {q.ls with values := q.vs.reverse ++ q.ls.values}
               (q.supplied ++ [.call q.fi, .localSet q.ri]), q.stack⟩ →
-          post p q) :
+          ∀ consumed,
+            takeClosureApplication (replayBoxes h.before.runtime (receiverBox n))
+              s.runtime.nextLocation = .ok (consumed, d.name, ks.size, caps) →
+            ConcreteRuntimeRel q.after.host.runtime q.w consumed → q.after.host.failure? = none →
+            post p q) :
     PrefixDispatch h n site filter post := by
   intro p sf front code suffix ri lowered names numeric shape entry result rest frames
   obtain ⟨st,w₀,ls,saved,related,box,ext,dispatch,descriptors,installed,layouts,mapped,
       hit,empty,clear,framesAt,pre⟩ := p.reach room shape entry rest frames
   obtain ⟨next,step,ready,finish⟩ := prepare p lowered related box
-  have index := parameterIndex h sf names
+  have index : findFVar? (functionBindings sf) h.parameter = some h.index :=
+    parameterIndex h.distinct names h.valid
   rw [← parameter] at index
   obtain ⟨_,_,fi,args,after,m,_,_,_,_,_,_,target,adapt,_,
       ⟨w, consumed, app, kinds, growth, take, found, snapshot, runtime, clean⟩,run⟩ :=
@@ -147,7 +130,8 @@ private theorem prependWith
   have full := arm.trans loaded
   refine ⟨after, ls, saved, fi, args, m, target, adapt, hit, empty, framesAt, arm,
     w, consumed, loads, supplied, vs, (ext.trans step).trans growth, take, runtime, clean, fields,
-    arguments, split, values, ?_, finish _ growth rfl target values arguments full⟩
+    arguments, split, values, ?_, finish _ growth rfl target values arguments full
+      consumed take runtime (congrArg (fun st => st.host.failure?) clean.symm)⟩
   simpa only [empty, List.append_nil] using full
 
 /-- Dispatchers parameterized by the original receiver store still reach
@@ -158,13 +142,14 @@ theorem DispatchFrom.prepend
     (parameter : site.closureId = h.parameter) (room : RetainRoom a) :
     PrefixDispatch h n site filter :=
   prependWith path parameter room fun _ {_ _ _} _ stores _ =>
-    ⟨_, .refl _, stores, fun _ _ _ _ _ _ _ => trivial⟩
+    ⟨_, .refl _, stores, fun _ _ _ _ _ _ _ _ _ _ _ => trivial⟩
 
 /-- The newly allocated local remains related under the post-match witness.
 When the supplied instructions read this box or erased slots, the callback
 runs up to the first instruction of its body. -/
 def CallbackReady (extra : LocalKinds) (args : Array (LCNF.Arg .impure))
     (actual : Array Value) (result : AbiKind)
+    (post : LoadedArm → Fir.Wasm.Function → Wasm.Locals → Prop)
     (p : NumericHop h n) (q : LoadedArm) : Prop :=
   (∃ v, q.ls.get p.dst = some v ∧
     PhysicalValueRel q.w .tobject v (.object (.heap h.before.runtime.nextLocation))) ∧
@@ -172,7 +157,7 @@ def CallbackReady (extra : LocalKinds) (args : Array (LCNF.Arg .impure))
     BoxOperands p.dst h.before.runtime.nextLocation q.supplied actual.toList ∧
     ∃ args, ConstructorArgsReady q.ls q.supplied args ∧
       CallbackEntry p.m p.hosts.env p.sm q.after q.w q.ls d ks result caps actual
-        q.vs args q.fi q.supplied [.localSet q.ri] q.stack q.start q.paid)
+        q.vs args q.fi q.supplied [.localSet q.ri] q.stack q.start q.paid (post q))
 
 /-- Use the witness for the actual box operation before dispatch. Its
 extension through the matcher supplies the physical argument read. -/
@@ -187,28 +172,46 @@ theorem EntersDirectBody.prepend {result : AbiKind}
     (output : effectiveDeclarationResultKind? d = some result)
     (steps : OperandSteps h.entry ready extra)
     (count : ready.runtime.nextLocation = h.before.runtime.nextLocation + 1)
-    (typed : SemanticValuesAtAbi ks.toList (caps ++ site.semanticArgs).toList) :
-    PrefixDispatch h n site filter (CallbackReady extra site.args site.semanticArgs result) := by
+    (typed : SemanticValuesAtAbi ks.toList (caps ++ site.semanticArgs).toList)
+    (post : LoadedArm → Fir.Wasm.Function → Wasm.Locals → Prop)
+    (finish : ∀ q sf ls, (∀ rt callee,
+        takeClosureApplication (replayBoxes h.before.runtime (receiverBox n))
+          s.runtime.nextLocation = .ok (rt, d.name, ks.size, caps) →
+        bindParams d.params (caps ++ site.semanticArgs) = .ok callee →
+        FirTalos.Concrete.StateRelated sf rt callee q.after ls q.w) → post q sf ls) :
+    PrefixDispatch h n site filter (CallbackReady extra site.args site.semanticArgs result post) := by
   apply prependWith (stores := fun c w => ConcreteRuntimeRel c w
     (replayBoxes h.before.runtime (receiverBox n))) path parameter room
   intro p last w ls lowered _ box
   obtain ⟨next,v,ext,rel,read,val⟩ := box
   refine ⟨next, ext, rel, ?_⟩
-  intro q growth localEq target captured adapted loaded
+  intro q growth localEq target captured adapted loaded consumed take runtime clean
   have localRead : q.ls.get p.dst = some v := localEq.symm ▸ read
   have value := val.witnessExtension growth
   refine ⟨⟨v, localRead, value⟩, ?_⟩
   intro inputs
   have supplied := readsBoxInputs.operands site steps count adapted inputs
   obtain ⟨args, _, ready, suffix⟩ := supplied.reads localRead value
-  exact ⟨supplied, args, ready, enterCallback unique (program ▸ a.found) distinct (program ▸ a.params)
-    output lowered p.adapted target typed captured ready suffix loaded⟩
+  refine ⟨supplied, args, ready, enterCallback unique (program ▸ a.found) distinct (program ▸ a.params)
+    output lowered p.adapted target typed captured ready suffix loaded (post q) ?_⟩
+  intro sf ls locals
+  apply finish q sf ls
+  intro rt callee taken bind
+  cases Except.ok.inj (take.symm.trans taken)
+  exact ⟨runtime, clean, locals _ bind⟩
+
+/-- Source runtime and bindings at the actual callback entry, for the
+specific store and witness reached by this module's dispatcher. -/
+def CallbackState (t : MachineState) (q : LoadedArm) (sf : Fir.Wasm.Function)
+    (ls : Wasm.Locals) : Prop :=
+  FirTalos.Concrete.StateRelated sf t.runtime t.env q.after ls q.w
 
 open private push_runtime from FirBlueprint.Targets.PapReceiverStores
 
 /-- The source enters the callback. Both modules reach the selected arm
 and push its captures. A supplied row reading the fresh UInt64 box
-or erased slots then enters the actual adapted callback. -/
+or erased slots then enters the actual adapted callback.
+Its initial locals and post-match store relate to the source state `t`. -/
 theorem compiled_dispatch_both
     {s ready pending t : MachineState} {fn : Name} {d : LCNF.Decl .impure}
     {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
@@ -239,17 +242,19 @@ theorem compiled_dispatch_both
     (n : UInt64) (room : RetainRoom a)
     (effect : pending.runtime = replayBoxes h.before.runtime (receiverBox n)) :
     (∃ n, NamedEntry.CoreSteps n a.start t) ∧
-    PrefixDispatch h n site none (CallbackReady extra site.args site.semanticArgs result) ∧
+    PrefixDispatch h n site none (CallbackReady extra site.args site.semanticArgs result (CallbackState t)) ∧
     PrefixDispatch h n (selectSite (targets ctx.program) site) (some (targets ctx.program))
-      (CallbackReady extra site.args site.semanticArgs result) := by
-  obtain ⟨path,typed,left,right⟩ := source_dispatch_both h site program steps clear control
+      (CallbackReady extra site.args site.semanticArgs result (CallbackState t)) := by
+  obtain ⟨path, typed, bound, take, left, right⟩ := source_dispatch_both h site program steps clear control
     parameter classified fits push invoke entered same distinct ordinary unique caller output
     produces expects space
   have count : ready.runtime.nextLocation = h.before.runtime.nextLocation + 1 := by
     rw [← push_runtime site control push, effect]
     rfl
-  rw [effect] at left right
-  exact ⟨path, left.prepend parameter room program unique distinct output steps count typed,
-    right.prepend parameter room program unique distinct output steps count typed⟩
+  rw [effect] at left right take
+  exact ⟨path, left.prepend parameter room program unique distinct output steps count typed
+    (CallbackState t) (fun _ _ _ state => state _ _ take bound),
+    right.prepend parameter room program unique distinct output steps count typed
+      (CallbackState t) (fun _ _ _ state => state _ _ take bound)⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

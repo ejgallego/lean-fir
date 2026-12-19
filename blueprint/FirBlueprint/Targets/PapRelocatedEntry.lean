@@ -210,34 +210,32 @@ and closed dispatches to their first matching direct-call bodies. Each
 module supplies its own adaptation, store, bindings, and continuation.
 Only the selected declaration and the source split are shared. -/
 theorem typed_dispatch_both (site : SaturatedClosureCallSite ctx decl env)
-    {s t : MachineState} {body : LCNF.Code .impure} {loc : Location}
+    {rt : RuntimeState} {calleeEnv : Env} {body : LCNF.Code .impure} {loc : Location}
     {consumed : RuntimeState} {fn : Name} {arity : Nat} {caps : Array Value}
     {d : LCNF.Decl .impure} {ks : Array AbiKind} {result : AbiKind}
     (ordinary : ctx.closureCandidates? = none) (unique : ctx.program.NamesUnique)
-    (program : s.program = ctx.program)
-    (closure : site.sourceClosure = .object (.heap loc))
-    (take : Fir.LeanIR.Impure.takeClosureApplication s.runtime loc =
+    (take : Fir.LeanIR.Impure.takeClosureApplication rt loc =
       .ok (consumed, fn, arity, caps))
-    (source : invokeClosure s site.sourceClosure site.semanticArgs = .next t)
-    (entered : t.control = .code body) (same : t.frames = s.frames)
+    (internal : d.value = .code body)
+    (bind : bindParams d.params (caps ++ site.semanticArgs) = .ok calleeEnv)
     (origin : ClosureOrigin ctx.program (targets ctx.program) fn arity caps)
     (found : ctx.program.findDecl? fn = some d)
     (distinct : (d.params.map (·.fvarId)).toList.Nodup)
     (params : declarationParameterKinds? ctx.program d = some ks)
     (caller : SemanticEnvAtLocalKinds ctx.localKinds env)
     (callee : ∀ (i : Nat) (hi : i < d.params.size) (hk : i < ks.size),
-      SemanticBindingAtAbi t.env d.params[i].fvarId ks[i])
+      SemanticBindingAtAbi calleeEnv d.params[i].fvarId ks[i])
     (output : effectiveDeclarationResultKind? d = some result)
     (produces : result.isObjectLike = true)
     (expects : site.resultKind.isObjectLike = true)
-    (space : ∀ l c, findCell? s.runtime.heap l = some c → c.live = true →
+    (space : ∀ l c, findCell? rt.heap l = some c → c.live = true →
       c.rc + caps.toList.countP (fun v => match v with
         | .object (.heap x) => x == l | _ => false) < UInt32.size) :
-    EntersDirectBody site none s.runtime loc d ks caps ∧
+    EntersDirectBody site none rt loc d ks caps ∧
     EntersDirectBody (selectSite (targets ctx.program) site) (some (targets ctx.program))
-      s.runtime loc d ks caps := by
-  obtain ⟨rfl, internal, rfl, _, retained, row⟩ :=
-    typed_saturated_branch site program closure take source entered same origin found distinct
+      rt loc d ks caps := by
+  obtain ⟨rfl, rfl, _, retained, row⟩ :=
+    typed_saturated_branch site bind origin found distinct
       params caller callee output produces expects
   have all : d ∈ (ctx.closureCandidates?.getD ctx.program.decls).toList := by
     rw [ordinary, Option.getD_none, Array.mem_toList_iff]

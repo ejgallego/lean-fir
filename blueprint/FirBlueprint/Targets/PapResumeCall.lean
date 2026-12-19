@@ -17,6 +17,12 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
 open FirTalos.Concrete
 
+/-- Reading the initial local at a parameter position yields its argument. -/
+theorem read_param {vs : List Wasm.Value} {fn : Wasm.Function} {i : Nat} {v : Wasm.Value}
+    (found : vs[i]? = some v) : (fn.toLocals vs).get i = some v := by
+  have lt := (List.getElem?_eq_some_iff.mp found).choose
+  simpa only [Wasm.Function.toLocals, Wasm.Locals.get, lt, ↓reduceIte] using found
+
 /-- Entering an in-module structured Wasm call pops `args.reverse` from the
 caller's operand stack, initializes the callee's locals with `args`, and pushes
 the exact `.call` continuation frame onto `frames`. -/

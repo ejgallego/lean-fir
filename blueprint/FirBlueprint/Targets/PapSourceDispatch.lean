@@ -72,24 +72,26 @@ theorem source_dispatch_both
         | .object (.heap x) => x == l | _ => false) < UInt32.size) :
     (∃ n, NamedEntry.CoreSteps n a.start t) ∧
     SemanticValuesAtAbi ks.toList (caps ++ site.semanticArgs).toList ∧
+    bindParams d.params (caps ++ site.semanticArgs) = .ok t.env ∧
+    takeClosureApplication pending.runtime s.runtime.nextLocation =
+      .ok (t.runtime, d.name, ks.size, caps) ∧
     EntersDirectBody site none pending.runtime s.runtime.nextLocation d ks caps ∧
     EntersDirectBody (selectSite (targets ctx.program) site) (some (targets ctx.program))
       pending.runtime s.runtime.nextLocation d ks caps := by
   have call := site.valueEq
   rw [parameter] at call
-  obtain ⟨path, prog, hit, ⟨_, take⟩, source, _, bound, typed⟩ :=
+  obtain ⟨path, _, _, take, internal, _, _, bound, typed⟩ :=
     h.enter steps clear control call classified fits site.argumentsEvaluated site.nonempty
       push invoke entered same
-  have lookup := site.sourceLookup
-  rw [parameter, hit] at lookup
-  have closure := (Option.some.inj lookup).symm
+  have name : d.name = fn := beq_iff_eq.mp
+    (Array.find?_some (p := fun a : LCNF.Decl .impure => a.name == fn) a.found)
   have names : d.params.toList.Pairwise (fun p q => p.fvarId.name ≠ q.fvarId.name) := by
     rw [Array.toList_map, List.Nodup, List.pairwise_map] at distinct
     exact distinct.imp fun ne eq => ne (congrArg FVarId.mk eq)
   have env := typed.semanticEnv_of_bindParams
     (by rw [Array.length_toList, declarationParameterKinds?_size_of_some a.params]) bound
-  refine ⟨path, typed, typed_dispatch_both site ordinary unique (prog.trans program) closure take
-    (by rw [closure]; exact source) entered same (program ▸ a.pointwise)
+  refine ⟨path, typed, bound, by rw [name, declarationParameterKinds?_size_of_some a.params]; exact take,
+    typed_dispatch_both site ordinary unique take internal bound (program ▸ a.pointwise)
     (program ▸ a.found)
     distinct (program ▸ a.params) caller ?_ output produces expects space⟩
   intro i hi hk

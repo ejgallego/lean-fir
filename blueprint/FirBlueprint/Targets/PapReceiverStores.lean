@@ -212,7 +212,7 @@ theorem receiver_dispatch_both
       DispatchFrom (selectSite (targets ctx.program) site) (some (targets ctx.program))
         (ReceiverStores h.before.runtime xs)
         (replayBoxes h.before.runtime xs) s.runtime.nextLocation d ks caps := by
-  obtain ⟨path, _, full, filtered⟩ :=
+  obtain ⟨path, _, _, _, full, filtered⟩ :=
     source_dispatch_both h site program steps clear control parameter classified fits
       push invoke entered same distinct ordinary unique caller output produces expects space
   obtain ⟨xs, boxes⟩ := steps.boxes

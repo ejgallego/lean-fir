@@ -250,8 +250,9 @@ theorem NamedHop.enter (h : NamedHop a) {ready pending t : MachineState}
     (entered : t.control = .code body) (same : t.frames = pending.frames) :
     (∃ n, CoreSteps n a.start t) ∧ pending.program = s.program ∧
     lookup ready.env h.parameter = some (.object (.heap s.runtime.nextLocation)) ∧
-    (∃ rt, takeClosureApplication pending.runtime s.runtime.nextLocation =
-      .ok (rt, fn, d.params.size, caps)) ∧
+    takeClosureApplication pending.runtime s.runtime.nextLocation =
+      .ok (t.runtime, fn, d.params.size, caps) ∧
+    d.value = .code body ∧
     invokeClosure pending (.object (.heap s.runtime.nextLocation)) vs = .next t ∧
     (caps ++ vs).size = d.params.size ∧ bindParams d.params (caps ++ vs) = .ok t.env ∧
     SemanticValuesAtAbi ks.toList (caps ++ vs).toList := by
@@ -275,15 +276,16 @@ theorem NamedHop.enter (h : NamedHop a) {ready pending t : MachineState}
   cases ObjectRef.heap.inj (Value.object.inj atLoc)
   obtain ⟨nameEq, arityEq, fixedEq⟩ := here.take take
   subst name n fixed
-  obtain ⟨target, found, _, arity, bound⟩ := invokeDecl_saturated_invert invokeDecl entered same
+  obtain ⟨target, found, internal, arity, bound, runtime⟩ := invokeDecl_saturated_invert invokeDecl entered same
   change pending.program.findDecl? _ = _ at found
   rw [program, a.found] at found
   cases found
   have short : caps.size < ks.size := by
     rw [declarationParameterKinds?_size_of_some a.params, evalArgs_size_of_ok a.read]
     exact a.short
-  refine ⟨chain path (.step push (.step invoke (.refl _))), program, hit, ⟨_, take⟩, ?_,
+  refine ⟨chain path (.step push (.step invoke (.refl _))), program, hit, ?_, internal, ?_,
     arity, bound, join_rows short.le left (steps.values h.caller classified fits read)⟩
-  simpa only [coreStep, pc] using invoke
+  · rw [runtime]; exact take
+  · simpa only [coreStep, pc] using invoke
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

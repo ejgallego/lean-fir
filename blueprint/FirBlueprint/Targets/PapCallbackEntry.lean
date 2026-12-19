@@ -1,5 +1,4 @@
-import FirBlueprint.Targets.PapResumeIndex
-import FirBlueprint.Targets.PapResumeCall
+import FirBlueprint.Targets.PapParameterFrame
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
@@ -15,13 +14,16 @@ variable {prog : Fir.LeanIR.ImpureProgram} {name : Name}
   {frames : List StructuredWasmFrame} {start : StructuredWasmState Host} {paid : Nat}
 
 /-- The actual callback row and full path into its body. The count
-includes the path already paid at the capture boundary. All caller frames remain under the new call frame. -/
+includes the path already paid at the capture boundary. All caller frames remain
+under the new call frame. The postcondition inspects this same callee
+and its initial locals. -/
 def CallbackEntry (m : AdaptedModule) (env : Wasm.HostEnv Host) (sm : Fir.Wasm.Module)
     (st : Wasm.Store Host) (w : RefinementWitness) (ls : Wasm.Locals)
     (d : LCNF.Decl .impure) (ks : Array AbiKind) (result : AbiKind)
     (caps actual : Array Value) (captured args : List Wasm.Value)
     (idx : Nat) (supplied rest : Wasm.Program) (frames : List StructuredWasmFrame)
-    (start : StructuredWasmState Host) (paid : Nat) : Prop :=
+    (start : StructuredWasmState Host) (paid : Nat)
+    (post : Fir.Wasm.Function → Wasm.Locals → Prop := fun _ _ => True) : Prop :=
     ∃ sf ∈ sm.functions, sf.name = d.name ∧
       sf.params.toList = (d.params.toList.zip ks.toList).map (fun p => (p.1.fvarId, p.2)) ∧
       sf.results = #[result] ∧ ∃ fn, FirTalos.function sm sf = .ok fn ∧
@@ -29,6 +31,7 @@ def CallbackEntry (m : AdaptedModule) (env : Wasm.HostEnv Host) (sm : Fir.Wasm.M
         m.wasmModule.funcs[idx - m.wasmModule.imports.length]? = some fn ∧
         fn.numParams = ks.size ∧ fn.results.length = 1 ∧
         ConstructorArgumentsRelated w ks.toList (captured ++ args) (caps ++ actual).toList ∧
+        post sf (fn.toLocals (captured ++ args)) ∧
         FinitePath (StructuredWasmStep m.wasmModule env) (paid + supplied.length + 1) start
           ⟨st, .running (fn.toLocals (captured ++ args)) fn.body,
             .call 1 ls.values {ls with values := (captured ++ args).reverse ++ ls.values}
@@ -54,8 +57,11 @@ theorem enterCallback
     (suffix : ConstructorArgumentsRelated w right args actual.toList)
     (loaded : FinitePath (StructuredWasmStep m.wasmModule env) paid start
       ⟨st, .running {ls with values := captured.reverse ++ ls.values}
-        (supplied ++ .call idx :: rest), frames⟩) :
-    CallbackEntry m env sm st w ls d ks result caps actual captured args idx supplied rest frames start paid := by
+        (supplied ++ .call idx :: rest), frames⟩)
+    (post : Fir.Wasm.Function → Wasm.Locals → Prop := fun _ _ => True)
+    (finish : ∀ sf ls, (∀ callee, bindParams d.params (caps ++ actual) = .ok callee →
+      FirTalos.Concrete.EnvLocalsRelated w (functionBindings sf) callee ls) → post sf ls := by intros; trivial) :
+    CallbackEntry m env sm st w ls d ks result caps actual captured args idx supplied rest frames start paid post := by
   unfold CallbackEntry
   have names : (d.params.toList.map (·.fvarId.name)).Nodup := by
     rw [Array.toList_map] at distinct
@@ -67,8 +73,10 @@ theorem enterCallback
     (by simpa only [Array.toList_append] using typed : SemanticValuesAtAbi ks.toList _)
   have count : (captured ++ args).length = fn.numParams := by
     rw [related.physicalLength, Array.length_toList, arity]
-  refine ⟨sf, mem, same, params, res, fn, row, bound, found, arity, one, ?_, ?_⟩
-  · simpa only [Array.toList_append] using related
+  have related : ConstructorArgumentsRelated w ks.toList (captured ++ args) (caps ++ actual).toList := by
+    simpa only [Array.toList_append] using related
+  refine ⟨sf, mem, same, params, res, fn, row, bound, found, arity, one, related, ?_, ?_⟩
+  · exact finish sf _ fun _ bind => envOfParams distinct params bind related
   · have step := papResume_enterCall_step (locals := ls) (env := env) (m := m.wasmModule)
       (st := st) (rest := rest) (frames := frames) bound found count
     rw [one] at step
