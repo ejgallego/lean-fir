@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.PairAcceptance
 import FirBlueprint.Targets.PairProgram
 import FirBlueprint.Targets.CheckedProjectionPair
@@ -8,7 +9,7 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram
 
 open Fir.LeanIR.InterpreterExamples
-open private mainPrinted from FirBlueprint.Targets.PairAdaptation
+open FirBlueprint.Targets.ClosureExportNames (mainPrinted)
 
 /-- One successful compilation per projection serves every admissible pair
 of immediate inputs and every caller stack. The increment and decrement

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.PairInvariant
 import FirBlueprint.Targets.PairAdaptation
 import FirBlueprint.Targets.CheckedProjectionPair
@@ -8,7 +9,7 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation
 
 open Fir.LeanIR.InterpreterExamples
-open private mainPrinted from FirBlueprint.Targets.PairAdaptation
+open FirBlueprint.Targets.ClosureExportNames (mainPrinted)
 
 private theorem answer_eq (q : Invocation) :
     Value.object (.tagged (if q.first then q.a else q.b)) = q.answer := by

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.PapTargetPair
 import FirTalos.Correctness.Adapter
 
@@ -10,26 +11,7 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
 open PairProgram PairProgram.Invocation
 
-private theorem sameBoolRec (b : Bool) :
-    Bool.rec (motive := fun _ => Bool) true true b = true := by
-  cases b <;> rfl
-
-private theorem namePrinted {n : Name} {s : String}
-    (render : ∀ escape : Bool, Name.toStringWithSep "." escape n = s) : n.toString = s := by
-  unfold Name.toString Name.toStringWithToken
-  exact render _
-
-private theorem projectPrinted : (`project : Name).toString = "project" := by
-  apply namePrinted
-  intro escape
-  cases escape <;> cbv
-  simp only [sameBoolRec, ↓reduceIte]
-
-private theorem mainPrinted : (`main : Name).toString = "main" := by
-  apply namePrinted
-  intro escape
-  cases escape <;> cbv
-  simp only [sameBoolRec, ↓reduceIte]
+open FirBlueprint.Targets.ClosureExportNames (mainPrinted projectPrinted)
 
 private theorem findImportTarget?_pairModule_declaration
     (q : PairProgram.Invocation) (name : Name) :

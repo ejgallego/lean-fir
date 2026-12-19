@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.ScheduledRelation
 import FirBlueprint.Targets.ScheduledEntry
 import FirBlueprint.Targets.CheckedProjectionReturn
@@ -8,7 +9,7 @@ open FirBlueprint.Contracts FirBlueprint.Targets.UnifiedFragment
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation
 
-open private mainPrinted from FirBlueprint.Targets.PairAdaptation
+open FirBlueprint.Targets.ClosureExportNames (mainPrinted)
 
 /-- A represented input pair suffices for exact execution. In particular
 the caller may share an allocation across two equal tags. -/

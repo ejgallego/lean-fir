@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.NamedTransport
 import FirBlueprint.Targets.NamedObjectTerminal
 
@@ -8,7 +9,7 @@ open FirBlueprint.Contracts FirBlueprint.Targets.UnifiedFragment
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
 
 open ObjectBoundary PairProgram
-open private mainPrinted from FirBlueprint.Targets.PairAdaptation
+open FirBlueprint.Targets.ClosureExportNames (mainPrinted)
 
 /-- All four receiver annotations supply real named invocations outside
 uniform admission. Use only the empty-suffix body result to recover the

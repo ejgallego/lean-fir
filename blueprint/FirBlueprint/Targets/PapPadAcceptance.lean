@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.PapPadResult
 import FirBlueprint.Targets.PapPhysicalCheck
 import Batteries.Tactic.OpenPrivate
@@ -518,14 +519,7 @@ theorem padded_export_accepted (first : Bool) (steps : List (Bool × Nat))
 
 /-! ### Positive and duplicate-printed-name rejection controls -/
 
-private theorem sameBoolRec (b : Bool) :
-    Bool.rec (motive := fun _ => Bool) true true b = true := by
-  cases b <;> rfl
-
-private theorem namePrinted {n : Name} {s : String}
-    (render : ∀ escape : Bool, Name.toStringWithSep "." escape n = s) : n.toString = s := by
-  unfold Name.toString Name.toStringWithToken
-  exact render _
+open FirBlueprint.Targets.ClosureExportNames (sameBoolRec namePrinted)
 
 /-- Positive padding control with two distinct helper declarations whose
 printed names `"helper0"`, `"helper1"` are distinct from `"main"` and `"project"`. -/

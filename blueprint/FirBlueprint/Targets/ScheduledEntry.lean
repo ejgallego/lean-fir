@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.PairValidation
 import FirBlueprint.Targets.NamedChecked
 import FirBlueprint.Targets.PairInvariant
@@ -17,7 +18,7 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram
 
 open NamedEntry
 
-open private mainPrinted from FirBlueprint.Targets.PairAdaptation
+open FirBlueprint.Targets.ClosureExportNames (mainPrinted)
 
 /-- Every scheduled pair program passes the closure-flow safety check,
 independently of the selection bit `q.first` and RC schedule `q.steps`. -/

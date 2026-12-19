@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.ObjectBoundaryReached
 import FirBlueprint.Targets.PairAdaptation
 import FirTalos.ConcreteSupportedPipeline
@@ -13,7 +14,7 @@ open PairProgram
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape
 
-open private mainPrinted from FirBlueprint.Targets.PairAdaptation
+open FirBlueprint.Targets.ClosureExportNames (mainPrinted)
 
 variable (s : Shape)
 
