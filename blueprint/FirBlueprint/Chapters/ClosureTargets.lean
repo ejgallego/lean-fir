@@ -2019,10 +2019,10 @@ and alignment can only advance it.
 
 :::theorem "pap-source-allocation" (parent := "execution") (tags := "conditional") (uses := "pap-source-retain, pap-source-stores, physical-argument-row, pap-source-resources") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.allocate_store") (autoDeps := false)
 Start with related runtimes at the partial application. Assume a related
-capture row, compatible object result, matching module tables,
+capture row, matching module tables,
 retain room and the input resource checks. Allocation succeeds on
 the decoded lanes, leaving the requested reserve. The host returns
-the mapped address.
+the mapped address for every result annotation.
 After the optional retain, the resulting runtime represents the
 source runtime at the named call. The extended witness maps the new
 closure location to the address just returned.
@@ -2032,7 +2032,10 @@ closure location to the address just returned.
 Decode the related arguments to recover their lengths and lane types.
 Apply the {bpref "pap-source-resources"}[resource bound] to these lanes.
 The checked IDs look up the original entries. Apply partial application
-refinement and use the fresh mapping for the optional increment.
+refinement at the heap object kind. The host operation ignores the
+annotation, so this execution works for every annotation. This does
+not give the address a tagged representation. Use the fresh mapping
+for the optional increment.
 Keep the resulting runtime relation for the receiver.
 :::
 
@@ -2265,13 +2268,16 @@ row supplies the {bpref "pap-source-parameters"}[local relation] for
 any environment bound from these arguments.
 :::
 
-:::definition "pap-source-ready" (parent := "execution") (uses := "pap-source-numeric, pap-source-supplied, pap-source-callentry, concrete-state-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CallbackReady, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CallbackState") (autoDeps := false)
+:::definition "pap-source-ready" (parent := "execution") (uses := "pap-source-numeric, pap-source-supplied, pap-source-callentry, concrete-state-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CallbackReady, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CallbackState, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.mapped, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.withWitness") (autoDeps := false)
 At the capture boundary the destination still holds the fresh word
 under the witness for the matched store. When the slot check passes,
 require the supplied operand relation and the full path into the body.
 The callback postcondition refers to the function and locals reached
 by that path. At a source entry it asks for the
 {bpref "concrete-state-relation"}[state relation] at this witness.
+A further condition can record a fact about this same witness. Here
+we keep the mapping of the closure's location to its original address.
+The mapping alone says nothing about liveness.
 :::
 
 :::theorem "pap-source-compiled" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-hop, pap-source-operands, pap-source-retain, pap-source-ready, closure-target-selectedsite, finite_machine_steps, pap-source-callback") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.DispatchFrom.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.EntersDirectBody.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compiled_dispatch_both") (autoDeps := false)
@@ -2283,7 +2289,9 @@ instruction costs one. When the receiver slot check passes, both
 paths extend through the supplied reads and internal call.
 At the first instruction the store and locals are related to the
 actual source runtime and environment. The source witness also
-identifies the saved bind frame. The next section continues from
+identifies the saved bind frame. The final witness still maps the
+closure location to the address used for allocation.
+The next section continues from
 these two states when the callback returns a parameter.
 The earlier route from receiver stores alone still reaches the
 capture boundary without that check.
@@ -2303,7 +2311,8 @@ the path. Determinism of the take identifies the runtime. The match
 leaves the failure channel clear, and the parameter binding relates
 all initial locals that the source can read.
 The saved frames include the result write and dispatch
-labels above the original caller.
+labels above the original caller. Witness extension through the
+receiver and the take preserves the address mapping.
 :::
 
 ## What comes back from a projection?
@@ -2313,21 +2322,37 @@ interpreter looks up a name. The adapted function reads a numbered
 local. We need the same value on both paths, even if entering the
 callback consumed the last reference to the closure.
 
+:::theorem "pap-source-return-bind" (parent := "execution") (uses := "core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.return_to_bind") (autoDeps := false)
+A variable return with a successful lookup and a pending let binding
+takes two internal steps. The continuation sees the saved environment
+extended by that value, the saved join points and the remaining stack.
+:::
+
+:::proof "pap-source-return-bind"
+The return yields the value. The next step pops exactly the bind frame.
+:::
+
 :::theorem "pap-source-project-source" (parent := "execution") (uses := "pap-source-callback") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CallbackSource.project") (autoDeps := false)
 When the returned name occurs among the parameters, the callback
 yields its bound value and resumes the receiver in two internal steps.
 :::
 
-:::proof "pap-source-project-source" (uses := "named-entry-binding-domain")
+:::proof "pap-source-project-source" (uses := "named-entry-binding-domain, pap-source-return-bind")
 Use the domain of the successful binding to obtain the lookup.
 The first step yields its value. The second consumes the saved frame.
 :::
 
-:::theorem "pap-source-lowered" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.lowered_member") (autoDeps := false)
+:::definition "pap-source-lowering-context" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.loweredContext") (autoDeps := false)
+Use the program's cached names and the symbolic function's parameters
+followed by its locals. A filter restricts the closure candidates in
+declaration order.
+:::
+
+:::theorem "pap-source-lowered" (parent := "execution") (uses := "pap-source-lowering-context") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.lowered_member") (autoDeps := false)
 In a uniquely named program, a symbolic function in the lowered
 module with the name of a looked-up declaration comes from that
-declaration. Recover the parameter bindings, the compiled code for an
-internal body and the result row when its effective kind is known.
+declaration. Recover the parameter bindings, the body compiled in
+this exact context and the result row when its effective kind is known.
 A bare return adds no locals. Its compiler context contains precisely
 the function parameters.
 :::
@@ -2336,6 +2361,34 @@ the function parameters.
 Trace membership back through the lowering pass. Name uniqueness
 identifies the declaration. Invert its successful parameter, local and
 body compilation. The target filter only changes candidate selection.
+:::
+
+:::theorem "pap-source-adapted-body" (parent := "execution") (uses := "pap-source-lowering-context") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.adapted_body") (autoDeps := false)
+In a uniquely named program, select an internal declaration and
+its symbolic function by name. After successful lowering and
+adaptation, the Wasm function at the same index has the adapted
+source body followed by the adapter's terminal instructions.
+:::
+
+:::proof "pap-source-adapted-body" (uses := "pap-source-lowered")
+Recover the symbolic body from its declaration. Adaptation maps
+functions in order. Identify the selected row and split off its
+terminal instructions.
+:::
+
+:::theorem "pap-source-caller-code" (parent := "execution") (uses := "pap-source-numeric") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.captureCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.namedCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.callerCode") (autoDeps := false)
+Suppose the actual adapted code begins at the partial application.
+Match its result kind to the import and resolve the closure local.
+The code starts with the specified capture, optional retain and named
+call. Next come the store to the named result slot and the adapted
+continuation, with the same enclosing labels.
+:::
+
+:::proof "pap-source-caller-code"
+Split the two let bindings and any intervening increment. The
+forwarded argument rules out a nullary cached call. Deterministic
+argument compilation, import resolution and local lookup identify
+the instructions and slots.
 :::
 
 :::theorem "pap-source-project-code" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_local_read, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_instructions") (autoDeps := false)
@@ -2431,6 +2484,7 @@ body returns a variable, it names a parameter. The source reaches the
 saved binding. Wasm writes the related word and reaches the receiver's
 reload. For an object-family result this word represents the value at
 the broad object kind, using the witness after the take.
+Any extra fact requested about the dispatch witness holds at this exit.
 :::
 
 :::proof "pap-source-project" (uses := "pap-source-project-source, pap-source-project-bound, pap-source-project-bind, pap-source-project-parameter, closure-origin-typed")
@@ -2442,7 +2496,73 @@ Once the result is saved, leave one label per failed match and the
 label of the selected arm. The receiver's caller remains on the stack.
 :::
 
-:::theorem "pap-source-project-tail" (parent := "execution") (tags := "conditional") (uses := "pap-source-callback, pap-source-operands, pap-source-hop, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.savedCaller, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.returning_projection, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.tail_returns") (autoDeps := false)
+## Which caller locals survive?
+
+The receiver can return its result immediately. The caller need not
+do so. To resume its code, we need to know what happened to the other
+locals while the two calls were running.
+
+:::theorem "pap-source-producer" (parent := "execution") (uses := "pap-source-hop, pap-source-operands, pap-source-callback, precise-local-semantics") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.originEnv") (autoDeps := false)
+At a bound callback entry, classify the supplied operands and keep the
+original capture kinds. The environment satisfies the parameter row
+formed from these two lists, even if the signature accepts a wider
+kind. For example, a heap box can pass through a parameter which also
+accepts immediate values.
+:::
+
+:::proof "pap-source-producer" (uses := "pap-source-values")
+Type both operand lists at their own kinds and concatenate them.
+The successful parameter binding fixes the length. Inserting kinds
+and values in the same order makes their lookups agree, even when
+a name repeats.
+:::
+
+:::definition "pap-source-restored" (parent := "execution") (uses := "pap-source-hop") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.restored") (autoDeps := false)
+Resume the caller at its continuation, with the returned value bound
+in its saved environment. Keep the runtime after the callback.
+:::
+
+:::theorem "pap-source-saved" (parent := "execution") (uses := "pap-source-operands, pap-source-hop") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.preserved, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.savedCaller") (autoDeps := false)
+The producer lets preserve the program and stack. In the receiver
+the first pending binding therefore remembers the caller's environment,
+continuation and join points, above its original stack.
+:::
+
+:::proof "pap-source-saved"
+Induct over the producer lets on either side of the call.
+Neither allocating the closure nor retaining a reference pushes a frame.
+:::
+
+:::theorem "pap-source-tail-yield" (parent := "execution") (uses := "finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.tail_yield") (autoDeps := false)
+From the receiver reload a direct return takes four Wasm steps.
+The result word is ready for the next frame. All frames are preserved.
+:::
+
+:::proof "pap-source-tail-yield" (uses := "pap-source-project-steps, closure-target-exitlabels")
+Reload and store the result, then read and return it.
+:::
+
+:::theorem "pap-source-resume-caller" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-ready, pap-source-restored, pap-source-operands, physical-value-relation, concrete-state-relation, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.tailFocus") (autoDeps := false)
+Suppose the receiver returns the result of the indirect call directly.
+Use the saved frames, the related runtime with no pending failure,
+the extended witness with the original closure address and the
+receiver read. Require aligned caller dimensions, an object-family
+closure local, the resolved result slot, a word related at that slot's
+kind and adapted continuation code. After two source and six target
+steps the caller is ready to execute this continuation with related
+locals.
+:::
+
+:::proof "pap-source-resume-caller" (uses := "pap-source-saved, pap-source-return-bind, pap-source-tail-yield")
+Transport the original environment across the witness extension
+and bind the allocated address. The write preserves local array lengths.
+This reconstructs the saved caller at the return. The general bind
+frame rule then writes the result and restores the caller's environment,
+join points and code. The saved closure local remains related even after
+its last owner was consumed. A dereference would need a liveness proof.
+:::
+
+:::theorem "pap-source-project-tail" (parent := "execution") (tags := "conditional") (uses := "pap-source-callback, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.finish_caller, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.returning_projection, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.tail_returns") (autoDeps := false)
 When receiver and caller both return their new binding, the source
 needs six steps from callback entry to finish with an empty outer
 stack. From the receiver reload the corresponding Wasm tails take
@@ -2450,24 +2570,32 @@ eight steps to reach the outer returning state. Wasm permits arbitrary
 outer frames and stack suffixes.
 :::
 
-:::proof "pap-source-project-tail" (uses := "source-run-prefix, pap-source-project-steps, closure-target-callframe, closure-target-exitlabels")
-The producer lets, allocation and optional retain preserve the
-original frames. Run the internal prefix with any external implementation,
-then restore the two bindings. On Wasm, reload the receiver slot,
-store and return it, restore the caller, write its slot and return
-the word above the original stack.
+:::proof "pap-source-project-tail" (uses := "source-run-prefix, pap-source-return-bind, pap-source-tail-yield, pap-source-project-steps, closure-target-callframe")
+Run the internal prefix with any external implementation and restore
+both bindings. On Wasm the caller follows its store with a load and
+return. This short path needs no relation for the other locals.
 :::
 
 The regression in `Tests/PapSource.lean` composes
 {bpref "pap-source-compiled"}[entry] with
 {bpref "pap-source-project"}[resumption] and
-{bpref "pap-source-project-tail"}[both tails]. For every UInt64 input
-the interpreter returns the captured box. In both lowerings, running
-the exported `main` with sufficient fuel preserves the caller's stack
-suffix and returns a pointer. A {bpref "closure-origin-boxread"}[live
-box read] recovers the input. This example checks the concrete rows by
-reduction. General prefix generation, result typing for other programs
-and arbitrary continuations remain open.
+{bpref "pap-source-resume-caller"}[the restored caller]. Its final
+return uses the general rule for a related code position. For every
+UInt64 input the interpreter returns the captured box. In both
+lowerings, running the exported `main` with sufficient fuel preserves
+the caller's stack suffix and returns a pointer. A
+{bpref "closure-origin-boxread"}[live box read] recovers the input.
+The test takes the {bpref "pap-source-adapted-body"}[actual function body]
+and splits the {bpref "pap-source-caller-code"}[caller instructions]
+after the initial box. It uses the {bpref "pap-source-producer"}[operand kind]
+to recover the heap pointer. The receiver instructions and several
+individual indices still come from the concrete program.
+
+A second program returns a box that the caller kept to itself.
+The projected box contains a different payload. With a shared or a
+consumed closure, all three lowering modes return the caller's own box.
+This check includes a tagged partial application. It observes a host
+execution without claiming a tagged value relation for the closure.
 
 The padded example has two imports for the same target and arity.
 Only the call in the caller identifies the capture descriptor used

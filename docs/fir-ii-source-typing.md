@@ -381,8 +381,9 @@ runs before adaptation. Compiler insertion yields distinct names, so
 the validator's index and the compiler's list lookup agree. The return
 passes Lean compatibility. Related locals supply semantic typing at
 the selected binder kind. Together these establish the broad object
-representation for an object-family result. In the exported example
-the binder itself gives the stronger heap fact needed to decode the box.
+representation for an object-family result. The exported example also needs
+a heap pointer to decode the box. Wave W recovers this fact from the
+operand that produced it.
 
 [PapSource](../blueprint/Tests/PapSource.lean) also builds a callback by
 hand that returns a tagged immediate from a `tobject` parameter through
@@ -392,9 +393,49 @@ inference from compatibility. It makes no claim about what Lean emits.
 Raw projections of a byte and a void parameter through the same result
 type fail the symbolic stack check during adaptation.
 
-**Next experiment.** Resume the original caller with a surviving
-local and an updated result slot. Keep the receiver's separate
-local preservation obligation explicit.
+## Wave V. What survives the two calls?
+
+The caller may need a local it never passed to either callee. The
+[return proof](../blueprint/FirBlueprint/Targets/PapProjectionReturn.lean)
+keeps the original closure address in the witness after the receiver
+has taken the closure. Even a dead closure can still have this mapping.
+Reading the heap through it would require separate liveness evidence.
+
+For a receiver that immediately returns the new binding, six Wasm
+steps from its reload and two source steps from its return restore
+the original caller. The proof transports the saved environment,
+reconstructs its closure binding and uses the general bind frame rule
+to resume at an adapted continuation. This needs aligned dimensions,
+an object-family closure local, the result slot and a word related at
+the caller's result kind. The shorter direct return proof still covers
+callers for which we have no relation on the other locals.
+
+## Wave W. Where did the instructions and pointer come from?
+
+[Function selection](../blueprint/FirBlueprint/Targets/PapResumeIndex.lean)
+now supplies the actual compilation context. Matching function indices
+in successful lowering and adaptation recover the body and its terminal
+instructions. At a partial application, the [caller proof](../blueprint/FirBlueprint/Targets/PapCallerCode.lean)
+identifies the capture, optional increment, named call, result slot
+and remaining adapted code. It still takes the argument compiler rows,
+call indices, result annotation and closure lookup as inputs.
+
+A callback's formal parameters may be less precise than the values
+used to call it. [The operand proof](../blueprint/FirBlueprint/Targets/PapNamedTransfer.lean)
+types the bound environment using the captured and supplied operands
+before widening. Both rows follow the same insertion order. This
+recovers the heap fact for the captured box in the export test.
+
+A second program keeps a distinct box in the caller. Across ordinary
+lowering, early filtering and late pruning, the host returns the saved
+pointer and its original payload. The test varies ownership and the
+closure annotation, including a tagged annotation. The allocation
+operation ignores that annotation. A heap pointer still does not
+satisfy a tagged representation requirement.
+
+**Next experiment.** Derive the receiver instructions from the
+compiler. Determine which locals must survive to resume the receiver
+itself before relaxing its immediate return.
 
 ## Reproduction and limits
 

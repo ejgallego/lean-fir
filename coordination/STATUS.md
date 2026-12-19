@@ -8,7 +8,7 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/checked-projection` | [Wave U](../docs/fir-ii-source-typing.md) recovers the projected binder and checks its result kind. Next restore the saved caller environment. Apply the [general proof criterion](../blueprint/README.md#proof-swarms-and-retirement). |
+| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/caller-frame` | [Waves V and W](../docs/fir-ii-source-typing.md) recover the adapted caller and resume it after a direct receiver return. Next derive the receiver instructions. Apply the [general proof criterion](../blueprint/README.md#proof-swarms-and-retirement). |
 | Named-call roadmap | Neon | `.worktrees/neon-scale-01` | Returning binding checkpoint `0ec09e72d` on `neon/external-binding` follows counter entry in `3606175ae`. No active worker leases. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
 
 ## Proof checkpoints
@@ -50,9 +50,11 @@ still assumes numeric instruction shapes, a matching source execution,
 installed tables and sufficient resources.
 [Wave U](../blueprint/FirBlueprint/Targets/PapProjectionValidation.lean)
 recovers the binder kind and the compatibility test at a projection.
-Object-family results have a broad representation. A caller expecting
-a heap pointer needs a separate precision argument. The local relation
-after resumption and arbitrary continuations remain open.
+Object-family results have a broad representation. The [caller proof](../blueprint/FirBlueprint/Targets/PapCallerCode.lean)
+now splits the adapted body. Operand types recover the heap precision
+in the export test. The [return proof](../blueprint/FirBlueprint/Targets/PapProjectionReturn.lean)
+resumes the caller when the receiver returns directly. Arbitrary
+receiver continuations remain open.
 
 [Both counter proofs](../blueprint/FirBlueprint/Chapters/NamedEntry.lean)
 share response evidence. The paid proof derives arity and the entry frame
