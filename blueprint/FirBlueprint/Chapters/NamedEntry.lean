@@ -736,8 +736,9 @@ Use the necessary extent for one direction. For the converse, install the availa
 A miss followed by a hit consumes the singleton closure. Projecting the saved application yields a representation of the captured tag, even when several words could represent it.
 :::
 
-:::proof "named-entry-warmapply" (uses := "closure-origin-hosttests, closure-origin-hostconsumed")
-Recover the actual field kind from the application relation and show that it refines the requested object kind. The consuming step preserves the cursor.
+:::proof "named-entry-warmapply" (uses := "closure-origin-hosttests, closure-origin-hostconsumed, pap-source-snapshot")
+Project the first captured tag from the application saved by the hit.
+The consuming step preserves the cursor.
 :::
 
 :::theorem "named-entry-warmread" (parent := "execution") (uses := "closure-origin-receiverstates, physical-value-relation, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physicalValueRel_tagged_readTag, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.warm_post") (autoDeps := false)

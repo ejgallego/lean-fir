@@ -2983,7 +2983,7 @@ Compare the requested fixed count with the singleton capture. On the hit, use th
 The projection host recovers the first argument from the saved application at the general object kind.
 :::
 
-:::proof "closure-origin-hostfield" (uses := "closure-origin-hostaddress")
+:::proof "closure-origin-hostfield" (uses := "closure-origin-hostaddress, pap-source-snapshot")
 The descriptor fixes the field kind in the application relation. Project its zeroth field with the failure channel clear.
 :::
 

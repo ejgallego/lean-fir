@@ -1078,14 +1078,29 @@ the pre-consumption heap. Read the saved application after the
 match.
 :::
 
+:::theorem "pap-source-snapshot" (parent := "execution") (uses := "semantic-value-at-abi, physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.semantic_projection, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.snapshot_field") (autoDeps := false)
+A successful match saves the captured lanes. Given a related snapshot
+and a capture typed at the formal parameter kind, projection at the
+emitted kind returns the very lane saved at that index. Its physical
+value represents the capture at the formal kind.
+:::
+
+:::proof "pap-source-snapshot"
+The snapshot relates the lane at its stored kind. Classify the same
+source value at both kinds. The stored kind supports the projection
+that the compiler emits, even when the formal kind is more precise.
+Read the indexed lane and transport its representation using the
+formal type. The closure header may already have been released.
+:::
+
 :::theorem "closure-target-field" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.closureProj_field_of_application") (autoDeps := false)
 The related application also supplies a projection step whose
 result represents the original left argument.
 :::
 
-:::proof "closure-target-field"
-Select the first related lane and transport its tagged value
-through physical encoding.
+:::proof "closure-target-field" (uses := "pap-source-snapshot")
+Specialize the saved projection to the first tagged operand. The
+host failure channel is already clear.
 :::
 
 :::theorem "closure-target-post" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pap_consumed_executionState, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pap_answer_physicalValueRel, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pap_consumed_returnPost") (autoDeps := false)
@@ -1742,11 +1757,13 @@ arity. Use the suffix compatibility and the result kinds to construct
 the candidate at that count.
 :::
 
-:::definition "closure-target-directbody" (parent := "execution") (uses := "concrete-runtime-relation, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.EntersDirectBody") (autoDeps := false)
+:::definition "closure-target-directbody" (parent := "execution") (uses := "concrete-runtime-relation, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Matched, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.EntersDirectBody") (autoDeps := false)
 For each successfully lowered, adapted and host-resolved module,
 assume the numeric dispatch for this site, a related store with the
 module's tables installed, the mapped closure and local slots, and
 no pending failure. Its header resolves through the installed table.
+The successful match saves the captured values and relates the
+resulting store to the source after taking the closure application.
 A finite structured path enters the body containing the adapted operands,
 the internal function call and the result store. The path accommodates
 arbitrary caller operands, further instructions and enclosing frames.
@@ -1767,13 +1784,14 @@ row rules out an all-zero list. The first successful matcher identifies
 the live declaration. Unique names and uniqueness at this capture
 count determine its body. Invert adaptation to recover the import
 and internal call, then execute the failed tests and the successful
-one. The remaining instructions sit in the saved labels.
+one. The host refinement for that same hit identifies its store and
+snapshot. The remaining instructions sit in the saved labels.
 :::
 
 This result assumes a related store on each side. It stops before
-the capture reads execute. Constructing those stores from the two
-allocations and proving the callee return and continuation remain
-separate tasks. The test `Tests/RelocatedEntry.lean` exercises the
+the capture reads execute. The {bpref "pap-source-compiled"}[named transfer]
+below supplies the stores and runs the reads for one receiver shape.
+The callee return and continuation remain separate tasks. The test `Tests/RelocatedEntry.lean` exercises the
 whole return on a shared box with a saved release and unbox.
 
 # Where do the callback's argument types come from?
@@ -1933,7 +1951,9 @@ Record receiver allocations as pairs of source types and values, newest
 first. Replay them oldest first. Each module must realize this list by
 successful physical boxes of matching non-tagging scalars, starting from
 its own related runtime at the named call. Dispatch still requires that
-the numeric closure local reads the address in that module.
+the numeric closure local reads the address in that module. The
+match records the same source application and a possibly extended
+witness after the boxes.
 :::
 
 :::theorem "pap-source-boxes" (parent := "execution") (tags := "conditional") (uses := "pap-source-stores, pap-source-operands") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.boxes, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PhysicalBoxes.refines, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PhysicalBoxes.of_budget, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.EntersDirectBody.after_boxes") (autoDeps := false)
@@ -1997,7 +2017,7 @@ agree. The closure goes through a named call, directly or after a retain.
 The receiver boxes one UInt64 from a separate input and writes the
 result outside its parameters. Assume the partial allocation succeeds
 on the decoded lanes and leaves space for the box. The goal is a path
-from that caller frame to the selected direct arm.
+from that caller frame through the selected arm's capture loads.
 :::
 
 :::theorem "pap-source-steps" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, finite_machine_steps, pap-source-stores") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.readsAfterSet, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.importSet, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PhysicalPass.path, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.enterReceiver, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.boxPrefix") (autoDeps := false)
@@ -2017,7 +2037,8 @@ arguments on entry and use distinct indices for the final local write.
 :::theorem "pap-source-prefix" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-stores, pap-source-retain, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.reach") (autoDeps := false)
 Given room for the retain, execution reaches the end of the receiver
 box with a related store, the mapped pointer in the chosen parameter,
-an empty operand stack and the caller frame saved. Each instruction
+an empty operand stack and the caller frame saved. The witness extends
+the one at the start of the prefix. Each instruction
 through the named call costs one step and the box costs three more.
 :::
 
@@ -2029,18 +2050,36 @@ The retain preserves the allocation cursor. Apply the box budget and
 use the same physical allocation for the store proof and the execution.
 :::
 
+:::theorem "pap-source-loads" (parent := "execution") (tags := "conditional") (uses := "semantic-value-at-abi, physical-argument-row, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.assembleCaptures") (autoDeps := false)
+Given a related application, the saved closure address in the local,
+a clear failure channel and typed captures, the adapted field reads
+assemble a row representing the captured prefix of the parameter list.
+The code contains no internal call.
+:::
+
+:::proof "pap-source-loads" (uses := "pap-source-snapshot")
+Induct on the number of fields, beginning with an empty row. Append a
+constant zero for an erased field. Otherwise the adapter identifies
+the projection import. Use the saved lane at this index and the host
+contract to execute the projection without changing the store.
+:::
+
 :::theorem "pap-source-compiled" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-hop, pap-source-operands, pap-source-retain, closure-target-selectedsite, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.DispatchFrom.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compiled_dispatch_both") (autoDeps := false)
 For a typed named transfer with observed saturated source entry and
 the matching single UInt64 allocation, take either compiled prefix.
 Ordinary and filtered execution each reach the direct arm for the
-same callback. Each failed match and the successful match add three
-steps apiece. The arm still has to load its arguments and make the call.
+same callback. Each match attempt takes three steps. Both arms then
+push the typed captures in source order, one step per adapted load
+instruction. The supplied operands and the internal call remain.
 :::
 
-:::proof "pap-source-compiled" (uses := "pap-source-prefix, pap-source-receiver")
+:::proof "pap-source-compiled" (uses := "pap-source-prefix, pap-source-receiver, pap-source-allocate, pap-source-loads")
 Recover the single allocation from the source cursor and heap. The
 parameter order and distinct names identify the numeric closure slot.
 Compose the prefix with the receiver path in each module independently.
+The allocation supplies the source types. Assemble the fields from
+the matched snapshot and execute the resulting code with all the
+dispatch labels and the caller frame still in place.
 :::
 
 The padded example has two imports for the same target and arity.

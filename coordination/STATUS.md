@@ -8,12 +8,12 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/named-prefix` | [Wave F](../docs/fir-ii-source-typing.md) runs the named prefix. Next prove capture reads. Apply the [general proof criterion](../blueprint/README.md#proof-swarms-and-retirement). |
+| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/snapshot-loads` | [Wave G](../docs/fir-ii-source-typing.md) executes the capture loads. Next assemble the supplied operands. Apply the [general proof criterion](../blueprint/README.md#proof-swarms-and-retirement). |
 | Named-call roadmap | Neon | `.worktrees/neon-scale-01` | Returning binding checkpoint `0ec09e72d` on `neon/external-binding` follows counter entry in `3606175ae`. No active worker leases. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
 
 ## Proof checkpoints
 
-Wave C landed locally at `6bbe25de7`. The [dispatch proof](../blueprint/FirBlueprint/Targets/PapRelocatedEntry.lean#L191)
+Wave C landed locally at `6bbe25de7`. The [dispatch proof](../blueprint/FirBlueprint/Targets/PapRelocatedEntry.lean#L212)
 reaches the direct body in ordinary and filtered modules given typed source
 bindings and independently related stores. [Wave D](../blueprint/FirBlueprint/Targets/PapSourceDispatch.lean)
 derives those callee bindings from typed enclosing inputs, producer steps,
@@ -23,7 +23,9 @@ boxes. [The host helpers](../blueprint/FirBlueprint/Targets/PapAllocationStores.
 supply the earlier relation under capture, allocation and capacity conditions.
 [Wave F](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
 executes a given numeric prefix through one UInt64 box and both dispatchers.
-Deriving the shapes from lowering, direct argument loads, callback execution
+[Wave G](../blueprint/FirBlueprint/Targets/PapSnapshotLoads.lean) loads
+the captures from the saved application in both modules. Deriving the
+shapes from lowering, loading the supplied operands, callback execution
 and general return remain open.
 
 [Both counter proofs](../blueprint/FirBlueprint/Chapters/NamedEntry.lean)

@@ -135,11 +135,31 @@ The [replay regression](../bugs/FIR-BUG-wasm-none-named-replay-import.md)
 checks the import at the actual numeric call. Matching only the target
 and arity can select another capture descriptor.
 
-**Next experiment.** Carry the physical capture relation through the
-selected arm's field loads. Include erased lanes and distinguish the
-stored capture kinds from the callback parameter kinds. Callback
-execution, resumption and the adequacy of the reconstructed semantics
-remain separate obligations.
+## Wave G. From a hit to its arguments
+
+The successful host match yields a saved application and a runtime
+related to the source after taking the closure. The closure header
+itself can be dead by then. The dispatch predicates now carry the
+actual captures, and `DispatchFrom` names the runtime at the match.
+The predicates retain the path to the selected arm.
+
+[Projection](../blueprint/FirBlueprint/Targets/PapSnapshotField.lean)
+uses the same source value at the stored and formal kinds. For instance,
+a stored `.tobject` need not refine a formal `.object` directly. It can
+support the emitted projection, and the source type proves that the
+result represents the value at the formal kind. The pair, object and
+warm-call proofs share this argument.
+
+[Assembly](../blueprint/FirBlueprint/Targets/PapSnapshotLoads.lean)
+covers any typed prefix, including the empty row. An erased slot emits
+zero. For other slots use the projection import of the current module.
+Both paths in `compiled_dispatch_both` now continue through these loads
+with the saved frames unchanged. No new caller premise is needed.
+
+**Next experiment.** Obtain the supplied operands from the receiver's
+locals and combine them with the captures. Callback execution,
+resumption and the adequacy of the reconstructed semantics remain
+separate obligations.
 
 ## Reproduction and limits
 
@@ -158,7 +178,9 @@ check the returned box and a saved stack suffix. A separate source control
 adds a competing closure of the same arity and tests both ownership cases.
 The padded named example compares host operations with actual executions
 for shared and last-owner calls. An unused declaration moves the callback
-from header ID one to zero under filtering.
+from header ID one to zero under filtering. Two distinct boxed payloads
+separated by an erased slot check capture order, child reference counts
+and the result in both modules.
 An incompatible unused formal still permits a source return, whereas
 the required refinement fails. [LiveMatcherProbe](../blueprint/Tests/LiveMatcherProbe.lean)
 exhibits the trap in both target modules.
