@@ -90,3 +90,13 @@ None.
 
 Unresolved. Keep the synthetic probe separate from the supported execution
 suite. A stronger checker could legitimately reject the example.
+
+## Supplied void argument, 2026-12-19
+
+In `blueprint/Tests/ErasureProbe.lean`, the supplied case captures a box
+and applies the closure to a box in a void slot. Project ignores that
+argument. FIR returns sharing bit 0. Ordinary and filtered Wasm trap at
+unreachable. Changing the supplied operand to literal erased gives 0 on
+all three executions. Both pass supportedProgram and checked compilation
+and fail checkUnifiedProgram. This is a supplied-argument mismatch, distinct
+from canonicalization of a fixed argument during allocation.
