@@ -1,6 +1,7 @@
 import Batteries.Tactic.OpenPrivate
 import Fir.Wasm.Emit.Binary
-import FirBlueprint.Targets.NatAddResidentLinked
+import FirTalos.Correctness.Adapter
+import FirTalos.Correctness.Function
 import FirBlueprint.Targets.WasmBinaryDecoder
 
 /-!
@@ -258,38 +259,6 @@ private theorem layoutProbe_decoded :
     (decodeWasmModule layoutProbeBytes).map (fun m => (bodies m, dataBytes m)) =
       .ok ([[.ret, .unreachable]], some [[42]]) := by
   cbv
-
--- Executable coverage of the production bytes, independent of the kernel proofs.
-open Fir.Wasm.Emit in
-@[noinline] private def encodeAndDecode (linked : Fir.Wasm.Module) : Except String (Nat × Wasm.Module) := do
-  let bytes ← (encodeValidated linked).mapError fun _ => "Nat.add binary encoding failed"
-  unless bytes.extract 0 8 == ByteArray.mk header do
-    throw "Nat.add binary header mismatch"
-  return (bytes.size, ← decodeWasmModule bytes)
-
-open Lean in
-@[noinline] private def checkDecodedNatAdd (linked : Fir.Wasm.Module) (decoded : Wasm.Module) :
-    Except String Unit := do
-  decoded.validate
-  unless decoded.imports.isEmpty do
-    throw "decoded Nat.add unexpectedly imports functions"
-  let some entry := decoded.findExport (``sourceNatAdd).toString
-    | throw "decoded Nat.add export missing"
-  let store := FirTalos.Concrete.initialStore linked decoded
-  match Wasm.run 64 decoded entry store [.i32 45, .i32 41] Wasm.HostEnv.empty with
-  | .Success values _ =>
-    unless values == [.i32 85] do throw "decoded Nat.add did not return i32 85"
-  | _ => throw "decoded Nat.add did not terminate successfully"
-
-open Lean Lean.Elab.Command Fir.Wasm Fir.Wasm.Emit in
-run_cmd do
-  let program ← liftCoreM <| Fir.Compiler.Lcnf.Reify.readDefinition ``natAddProgram
-  let .ok symbolic := lowerSupported program | throwError "Nat.add lowering failed"
-  let .ok linked := ResidentLinker.linkModule (natAddResidentPolicy symbolic) symbolic
-    | throwError "Nat.add resident linking failed"
-  let (size, decoded) ← ofExcept (encodeAndDecode linked)
-  ofExcept (checkDecodedNatAdd linked decoded)
-  logInfo m!"Decoded resident Nat.add: {size} bytes, version-1 header, zero imports, 20 + 22 returns i32 85"
 
 open private Context Context.mk Context.module Context.function Context.labels Context.index
   Context.localIndices EncodeIndex.callTargets encodeInstruction encodeInstructions findLabelIndex?

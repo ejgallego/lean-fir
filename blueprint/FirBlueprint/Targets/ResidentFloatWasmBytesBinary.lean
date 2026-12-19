@@ -1,3 +1,6 @@
+import FirBlueprint.Targets.WasmDecoderEquations
+import FirBlueprint.Targets.NameSpelling
+import FirBlueprint.Targets.ClosedBinary
 import FirBlueprint.Targets.ResidentFloatWasmBytesModule
 
 /-! Exact adaptation, encoding, and decoding certificates for the resident Float fixture. -/
@@ -6,8 +9,8 @@ namespace FirBlueprint.Targets.ResidentFloatWasmBytes
 
 open Lean Fir.Wasm Fir.Wasm.Emit WasmBinaryDecoder
 
-open private toString_eval from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
-open private checkedRows from FirBlueprint.Targets.ResidentArrayWasmBytesBinary
+open FirBlueprint.Targets.NameSpelling
+open FirBlueprint.Targets.BinaryRoundTrip.ClosedBinary
 
 attribute [local cbv_eval] toString_eval
 
@@ -76,10 +79,8 @@ section Encode
 
 open private buildEncodeIndex buildLocalIndex EncodeIndex.mk EncodeIndex.callTargets
   EncodeIndex.functionTargets encodeFunctionBody from Fir.Wasm.Emit.Binary
-open private closedLookups localLookup from FirBlueprint.Targets.BinaryRoundTripUnconditional
 open private encodeInstructions_cons concat_cons encodeValidated_sections emittedSections emittedChoices
   from FirBlueprint.Targets.BinaryRoundTrip
-open private appendBytes from FirBlueprint.Targets.ResidentArrayWasmBytesBinary
 
 attribute [local cbv_eval] appendBytes List.toList_toArray List.size_toArray
   encodeInstructions_cons concat_cons
@@ -161,18 +162,9 @@ end Encode
 
 section Decode
 
+open FirBlueprint.Targets.WasmDecoderEquations
 open private decodeInstr_unreachable decodeInstr_ret decodeInstr_i32 decodeInstr_load8U
   from FirBlueprint.Targets.BinaryRoundTrip
-open private decodeInstr_eqz decodeInstr_eq decodeInstr_ne decodeInstr_ltU
-  decodeInstr_add decodeInstr_sub decodeInstr_mul decodeInstr_and decodeInstr_shrU
-  decodeInstr_orI64 decodeInstr_shlI64 decodeInstr_wrapI64 decodeInstr_extendUI32
-  decodeInstr_br decodeInstr_call decodeInstr_localGet decodeInstr_localSet
-  decodeInstr_globalGet decodeInstr_globalSet decodeInstr_load32 decodeInstr_store32
-  decodeInstr_constI64 decodeInstr_memorySize decodeInstr_memoryGrow
-  from FirBlueprint.Targets.BinaryRoundTripUnconditional
-open private decodeInstr_brIf decodeInstr_load64 decodeInstr_store64 decodeInstr_gtU
-  decodeInstr_leU decodeInstr_geU decodeInstr_or decodeInstr_shl decodeInstr_drop
-  from FirBlueprint.Targets.ResidentArrayWasmBytesBinary
 
 attribute [local cbv_opaque] decodeInstr
 attribute [local cbv_eval] decodeInstr_unreachable decodeInstr_ret decodeInstr_i32 decodeInstr_load8U
@@ -185,25 +177,8 @@ attribute [local cbv_eval] decodeInstr_unreachable decodeInstr_ret decodeInstr_i
   decodeInstr_brIf decodeInstr_load64 decodeInstr_store64 decodeInstr_gtU
   decodeInstr_leU decodeInstr_geU decodeInstr_or decodeInstr_shl decodeInstr_drop
 
-open private readMemArg from FirBlueprint.Targets.WasmBinaryDecoder
-
-@[local cbv_eval] private theorem decodeInstr_store8 (input : List UInt8) :
-    decodeInstr 0x3a input = (Wasm.Instruction.store8 <$> readMemArg) input := rfl
-
-@[local cbv_eval] private theorem decodeInstr_store16 (input : List UInt8) :
-    decodeInstr 0x3b input = (Wasm.Instruction.store16 <$> readMemArg) input := rfl
-
-@[local cbv_eval] private theorem decodeInstr_f64Add (input : List UInt8) :
-    decodeInstr 0xa0 input = .ok (.f64Add, input) := rfl
-
-@[local cbv_eval] private theorem decodeInstr_f64Mul (input : List UInt8) :
-    decodeInstr 0xa2 input = .ok (.f64Mul, input) := rfl
-
-@[local cbv_eval] private theorem decodeInstr_i64ReinterpretF64 (input : List UInt8) :
-    decodeInstr 0xbd input = .ok (.i64ReinterpretF64, input) := rfl
-
-@[local cbv_eval] private theorem decodeInstr_f64ReinterpretI64 (input : List UInt8) :
-    decodeInstr 0xbf input = .ok (.f64ReinterpretI64, input) := rfl
+attribute [local cbv_eval] decodeInstr_store8 decodeInstr_store16 decodeInstr_f64Add
+  decodeInstr_f64Mul decodeInstr_i64ReinterpretF64 decodeInstr_f64ReinterpretI64
 
 theorem decodedFromProduction : decodeWasmModule bytes = .ok decoded := by cbv
 

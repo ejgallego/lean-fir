@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.BinaryRoundTripUnconditional
+import FirBlueprint.Targets.ClosedBinary
 import FirBlueprint.Targets.ResidentLinkerRefinement
 
 /-! Preservation from immediate Nat source programs to decoded production Wasm bytes. -/
@@ -111,8 +111,7 @@ private theorem entryTape {bindings source borrowed produced code tape}
     exact ⟨by plainStep; plainStep; apply Portable.call; plainStep; exact tail,
       ⟨_ :: _ :: _ :: _ :: pre, by rw [last]; rfl⟩⟩
 
-open private closedLookups localLookup closedFit controlsFit controlFits
-  from FirBlueprint.Targets.BinaryRoundTripUnconditional
+open FirBlueprint.Targets.BinaryRoundTrip.ClosedBinary
 open private IndexAgreement.mk signatures globalRows memoryExportName small
   from FirBlueprint.Targets.BinaryRoundTrip
 

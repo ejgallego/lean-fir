@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.NameSpelling
 import FirBlueprint.Targets.ResidentFloatWasmBytesBinary
 
 /-! Source interpretation and decoded execution of the resident Float binary. -/
@@ -6,7 +7,7 @@ namespace FirBlueprint.Targets.ResidentFloatWasmBytes
 
 open Fir.LeanIR.Impure
 open Fir.Wasm.Concrete
-open private toString_eval from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
+open FirBlueprint.Targets.NameSpelling
 
 attribute [local cbv_eval] toString_eval
 

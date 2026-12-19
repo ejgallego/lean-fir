@@ -1,3 +1,6 @@
+import FirBlueprint.Targets.WasmDecoderEquations
+import FirBlueprint.Targets.NameSpelling
+import FirBlueprint.Targets.ClosedBinary
 import FirBlueprint.Targets.ResidentArrayWasmBytesModule
 
 /-! Exact encoder and decoder certificates for the resident Array fixture. -/
@@ -26,20 +29,18 @@ def decoded : Wasm.Module := by
     Elab.Term.synthesizeSyntheticMVarsNoPostponing
     (← Elab.Tactic.getMainGoal).assign (← instantiateMVars witness)
 
-open private toString_eval from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
+open FirBlueprint.Targets.NameSpelling
 attribute [local cbv_eval] toString_eval
 
 section Encode
 
 open private buildEncodeIndex buildLocalIndex EncodeIndex.mk EncodeIndex.callTargets
   EncodeIndex.functionTargets from Fir.Wasm.Emit.Binary
-open private closedLookups localLookup from FirBlueprint.Targets.BinaryRoundTripUnconditional
+open FirBlueprint.Targets.BinaryRoundTrip.ClosedBinary
 open private encodeInstructions_cons concat_cons encodeValidated_sections emittedSections emittedChoices
   from FirBlueprint.Targets.BinaryRoundTrip
 open private encodeFunctionBody from Fir.Wasm.Emit.Binary
-@[local cbv_eval] private theorem appendBytes (a b : Array UInt8) :
-    Array.append a b = (a.toList ++ b.toList).toArray :=
-  Array.toList_inj.mp Array.toList_append
+attribute [local cbv_eval] appendBytes
 
 attribute [local cbv_eval] List.toList_toArray List.size_toArray
   encodeInstructions_cons concat_cons
@@ -102,12 +103,6 @@ private def codeRows : List Bytes := by
       throwError "could not encode Array function rows"
     (← Elab.Tactic.getMainGoal).assign (toExpr rows)
 
-private theorem checkedRows {α β ε : Type} {fs : List α} {bs : List β} {encode : α → Except ε β}
-    (rows : List.Forall₂ (fun f b => encode f = .ok b) fs bs) : fs.mapM encode = .ok bs := by
-  induction rows with
-  | nil => rfl
-  | cons checked _ ih => simp only [List.mapM_cons, checked, ih, Bind.bind, Except.bind, pure, Except.pure]
-
 set_option maxHeartbeats 6000000 in
 set_option cbv.maxSteps 10000000 in
 private theorem encodedRows :
@@ -130,16 +125,9 @@ end Encode
 
 section Decode
 
+open FirBlueprint.Targets.WasmDecoderEquations
 open private decodeInstr_unreachable decodeInstr_ret decodeInstr_i32
   from FirBlueprint.Targets.BinaryRoundTrip
-open private decodeInstr_eqz decodeInstr_eq decodeInstr_ne decodeInstr_ltU
-  decodeInstr_add decodeInstr_sub decodeInstr_mul decodeInstr_and decodeInstr_shrU
-  decodeInstr_orI64 decodeInstr_shlI64 decodeInstr_wrapI64 decodeInstr_extendUI32
-  decodeInstr_br decodeInstr_call decodeInstr_localGet decodeInstr_localSet
-  decodeInstr_globalGet decodeInstr_globalSet decodeInstr_load32 decodeInstr_store32
-  decodeInstr_constI64 decodeInstr_memorySize decodeInstr_memoryGrow
-  from FirBlueprint.Targets.BinaryRoundTripUnconditional
-open private readMemArg from FirBlueprint.Targets.WasmBinaryDecoder
 
 attribute [local cbv_opaque] decodeInstr
 attribute [local cbv_eval] decodeInstr_unreachable decodeInstr_ret decodeInstr_i32
@@ -150,32 +138,9 @@ attribute [local cbv_eval] decodeInstr_unreachable decodeInstr_ret decodeInstr_i
   decodeInstr_globalGet decodeInstr_globalSet decodeInstr_load32 decodeInstr_store32
   decodeInstr_constI64 decodeInstr_memorySize decodeInstr_memoryGrow
 
-@[local cbv_eval] private theorem decodeInstr_brIf (input : List UInt8) :
-    decodeInstr 0x0d input = (Wasm.Instruction.br_if <$> decodeU32) input := rfl
-
-@[local cbv_eval] private theorem decodeInstr_load64 (input : List UInt8) :
-    decodeInstr 0x29 input = (Wasm.Instruction.load64 <$> readMemArg) input := rfl
-
-@[local cbv_eval] private theorem decodeInstr_store64 (input : List UInt8) :
-    decodeInstr 0x37 input = (Wasm.Instruction.store64 <$> readMemArg) input := rfl
-
-@[local cbv_eval] private theorem decodeInstr_gtU (input : List UInt8) :
-    decodeInstr 0x4b input = .ok (.gtU, input) := rfl
-
-@[local cbv_eval] private theorem decodeInstr_leU (input : List UInt8) :
-    decodeInstr 0x4d input = .ok (.leU, input) := rfl
-
-@[local cbv_eval] private theorem decodeInstr_geU (input : List UInt8) :
-    decodeInstr 0x4f input = .ok (.geU, input) := rfl
-
-@[local cbv_eval] private theorem decodeInstr_or (input : List UInt8) :
-    decodeInstr 0x72 input = .ok (.or, input) := rfl
-
-@[local cbv_eval] private theorem decodeInstr_shl (input : List UInt8) :
-    decodeInstr 0x74 input = .ok (.shl, input) := rfl
-
-@[local cbv_eval] private theorem decodeInstr_drop (input : List UInt8) :
-    decodeInstr 0x1a input = .ok (.drop, input) := rfl
+attribute [local cbv_eval] decodeInstr_brIf decodeInstr_load64 decodeInstr_store64
+  decodeInstr_gtU decodeInstr_leU decodeInstr_geU decodeInstr_or decodeInstr_shl
+  decodeInstr_drop
 
 set_option maxHeartbeats 6000000 in
 set_option cbv.maxSteps 10000000 in

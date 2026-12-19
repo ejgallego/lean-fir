@@ -1,4 +1,6 @@
-import FirBlueprint.Targets.ResidentArrayWasmBytesBinary
+import FirBlueprint.Targets.NameSpelling
+import FirBlueprint.Targets.ResidentLinkFacts
+import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytesModule
 
 /-! Production lowering and resident linking for the Float and UInt64 round trips. -/
 
@@ -48,8 +50,8 @@ def program : Fir.LeanIR.ImpureProgram := ⟨declarations.toArray⟩
 def policy : ResidentLinker.Policy := {
   steps := #[.allocator, .scalarBoxesAvailable, .floatAvailable] }
 
-open private toString_eval moduleValidOfRows from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
-open private validateRows from FirBlueprint.Targets.ResidentListAlgorithmsWasmBytesModule
+open FirBlueprint.Targets.NameSpelling
+open FirBlueprint.Targets.ResidentLinkFacts
 
 attribute [local cbv_eval] toString_eval
 attribute [local cbv_opaque] Std.HashMap.insert Std.HashMap.insertIfNew Std.HashMap.emptyWithCapacity

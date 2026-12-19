@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.NameSpelling
 import FirBlueprint.Targets.ResidentArithZeroImportBinary
 import FirBlueprint.Targets.ResidentArithZeroImportChecks
 import FirBlueprint.Targets.ResidentArithZeroImportExamples
@@ -8,7 +9,7 @@ import FirBlueprint.Targets.ResidentArithZeroImportRoundTrip
 open Lean Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit
 open FirBlueprint.Contracts.ArithFragment FirBlueprint.Targets.ArithFragment.Examples
 open FirBlueprint.Targets.WasmBinaryDecoder
-open private toString_eval from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
+open FirBlueprint.Targets.NameSpelling
 
 namespace FirBlueprint.Targets.ResidentArithZeroImport
 

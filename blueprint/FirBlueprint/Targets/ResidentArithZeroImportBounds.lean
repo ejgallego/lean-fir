@@ -1,10 +1,12 @@
+import FirBlueprint.Targets.ClosedBinary
+import FirBlueprint.Targets.NameSpelling
+import FirBlueprint.Targets.Common
 import FirBlueprint.Targets.ResidentArithZeroImportPrograms
-import FirBlueprint.Targets.BinaryRoundTripUnconditional
 open Lean Fir.Wasm Fir.Wasm.Emit
 open FirBlueprint.Targets.BinaryRoundTrip
 open private IndexAgreement IndexAgreement.mk from FirBlueprint.Targets.BinaryRoundTrip
-open private localLookup closedLookups closedFit controlFits controlsFit from FirBlueprint.Targets.BinaryRoundTripUnconditional
-open private toString_eval from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
+open FirBlueprint.Targets.BinaryRoundTrip.ClosedBinary
+open FirBlueprint.Targets.NameSpelling
 attribute [local cbv_eval] toString_eval instructionByteBound.eq_def instructionsByteBound.eq_def controlFits.eq_def controlsFit.eq_def
 namespace FirBlueprint.Targets.ResidentArithZeroImport
 set_option maxHeartbeats 500000

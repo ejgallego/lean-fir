@@ -1,3 +1,6 @@
+import FirBlueprint.Targets.ClosedBinary
+import FirBlueprint.Targets.NameSpelling
+import FirBlueprint.Targets.ResidentLinkFacts
 import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes
 
 /-! Production linking of the captured list sum with arbitrary-precision arithmetic. -/
@@ -24,18 +27,14 @@ open FirBlueprint.Targets.ResidentBignumNatAddWasmBytes
 open private validatePolicy availableCallSiteRewrites applyStepsPlanned checkPostconditions
   transform applySteps applyStep applyPersistentPlan requiresMaterializedBodies
   rewriteProbeName rewriteProbeLabel from Fir.Wasm.Emit.ResidentLinker
-open private toString_eval moduleValidOfRows pruneGraph explore explore_correct callGraph callMap mapLookup
-  applySteps_append spellingNatadd spellingNatsub spellingNatdecEq spellingNatdecLt
-  spellingNatdecLe spellingIntofNat spellingIntdecLt spellingIntnatAbs spellingIntsub
-  spellingIntadd spellingIntdecLe spellingIntnegSucc spellingIntneg spellingIntdecEq
-  from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
-open private planTargets planningView validateRows
+open FirBlueprint.Targets.NameSpelling
+open FirBlueprint.Targets.ResidentLinkFacts
+open private planTargets planningView
   from FirBlueprint.Targets.ResidentListAlgorithmsWasmBytesModule
 open private IndexAgreement IndexAgreement.mk checkedFunctions functionRows cost_le_sum
   emitted_moduleChoices moduleChain assembleModule binarySections encodeValidated_sections
   decodeModule_encodeValidated_layout from FirBlueprint.Targets.BinaryRoundTrip
-open private localLookup closedLookups closedFit controlFits controlsFit from
-  FirBlueprint.Targets.BinaryRoundTripUnconditional
+open FirBlueprint.Targets.BinaryRoundTrip.ClosedBinary
 open private EncodeIndex.callTargets EncodeIndex.functionTargets buildEncodeIndex
   from Fir.Wasm.Emit.Binary
 open private assembleExtra functionTerminalFits terminalFits_agrees from

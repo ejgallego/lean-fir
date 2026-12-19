@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.NameSpelling
 import FirBlueprint.Targets.ResidentBignumNatAddWasmBytesModule
 
 set_option autoImplicit false
@@ -15,8 +16,9 @@ open private linkedCandidate from FirBlueprint.Targets.NatAddResidentLinkedUncon
 
 section Installation
 
-open private toString_eval spellingNatadd checkedRow4 checkedRow19 checkedRow21 checkedRow22
-  from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
+open FirBlueprint.Targets.NameSpelling
+open private checkedRow4 checkedRow19 checkedRow21 checkedRow22 from
+  FirBlueprint.Targets.NatAddResidentLinkedUnconditional
 open private linkedView from FirBlueprint.Targets.BinaryRoundTripUnconditional
 open private magnitude validator carry from FirBlueprint.Targets.ResidentBignumNatAddWasmBytesModule
 

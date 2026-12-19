@@ -1,3 +1,5 @@
+import FirBlueprint.Targets.NameSpelling
+import FirBlueprint.Targets.ResidentLinkFacts
 import FirBlueprint.Targets.ResidentArrayWasmBytesModule
 
 /-! Production lowering and resident linking for two dynamic ByteArray exports. -/
@@ -43,8 +45,8 @@ def policy : ResidentLinker.Policy := {
   steps := #[.allocator, .numericAvailable, .byteArraysAvailable]
   publicExports := some #[sizeEntry, readEntry, ResidentAllocator.frontierName] }
 
-open private toString_eval moduleValidOfRows from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
-open private validateRows from FirBlueprint.Targets.ResidentListAlgorithmsWasmBytesModule
+open FirBlueprint.Targets.NameSpelling
+open FirBlueprint.Targets.ResidentLinkFacts
 
 attribute [local cbv_opaque] Std.HashMap.insert Std.HashMap.insertIfNew Std.HashMap.emptyWithCapacity
   Std.HashSet.insert Std.HashSet.emptyWithCapacity

@@ -142,19 +142,19 @@ private theorem inlineBoxImmediate (n : Nat) (fits : n ≤ maxImmediatePayload) 
     Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right n (by decide)) shifted64),
     Nat.mod_eq_of_lt shifted64, bit, Nat.mod_eq_of_lt encoded32]
 
-/-- On immediate inputs whose sum also fits, the inlined caller completes
-without consulting either cold branch or touching the store. -/
-private theorem natAddResidentEntryTerminates
+/-- The inlined addition depends on neither the cold branches nor
+the type index attached by the binary decoder. -/
+private theorem natAddImmediateBody
     {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
-    {store : Wasm.Store host} {entry : Nat} {nonImmediate overflow : Wasm.Program}
-    (noImport : module.imports[entry]? = none)
-    (found : module.funcs[entry - module.imports.length]? =
-      some (natAddResidentEntry nonImmediate overflow))
+    {store : Wasm.Store host} (nonImmediate overflow : Wasm.Program)
+    (typeIdx : Option Nat)
     (left right : Nat) (sumFits : left + right ≤ maxImmediatePayload) :
-    Wasm.TerminatesWith env module entry store
-      [natAddImmediateWord right (by omega), natAddImmediateWord left (by omega)]
-      (fun final values => final = store ∧
-        values = [natAddImmediateWord (left + right) sumFits]) := by
+    let f := { natAddResidentEntry nonImmediate overflow with typeIdx }
+    let args := [natAddImmediateWord right (by omega), natAddImmediateWord left (by omega)]
+    Wasm.wp module f.body
+      (FunctionBodyPost f args (fun final values => final = store ∧
+        values = [natAddImmediateWord (left + right) sumFits]))
+      store (f.toLocals (args.take f.numParams).reverse) env := by
   have leftFits : left ≤ maxImmediatePayload := by omega
   have rightFits : right ≤ maxImmediatePayload := by omega
   have leftTag : 1 &&& UInt32.ofNat (Word32.encodeImmediate left leftFits).value = 1 := by
@@ -171,8 +171,8 @@ private theorem natAddResidentEntryTerminates
     · change left + right < 4294967296
       unfold maxImmediatePayload at sumFits
       omega
-  apply terminatesWith_of_wp_body_at noImport found
-  simp only [natAddResidentEntry, Wasm.Function.numParams, Wasm.Function.toLocals,
+  intro f args
+  simp only [f, args, natAddResidentEntry, Wasm.Function.numParams, Wasm.Function.toLocals,
     Wasm.ValueType.zero, List.map_cons, List.map_nil, natAddImmediateWord,
     FirTalos.Concrete.ResidentPrimitives.immediateNaturalPairTest,
     List.cons_append, List.nil_append, List.length_cons, List.length_nil,
@@ -197,6 +197,22 @@ private theorem natAddResidentEntryTerminates
   rw [ite_eq_left (show (1 : UInt32) ≠ 0 by decide)]
   simp [Wasm.Function.numParams, FunctionBodyPost]
   simpa using inlineBoxImmediate (left + right) sumFits
+
+/-- On immediate inputs whose sum also fits, the inlined caller completes
+without consulting either cold branch or touching the store. -/
+private theorem natAddResidentEntryTerminates
+    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
+    {store : Wasm.Store host} {entry : Nat} {nonImmediate overflow : Wasm.Program}
+    (noImport : module.imports[entry]? = none)
+    (found : module.funcs[entry - module.imports.length]? =
+      some (natAddResidentEntry nonImmediate overflow))
+    (left right : Nat) (sumFits : left + right ≤ maxImmediatePayload) :
+    Wasm.TerminatesWith env module entry store
+      [natAddImmediateWord right (by omega), natAddImmediateWord left (by omega)]
+      (fun final values => final = store ∧
+        values = [natAddImmediateWord (left + right) sumFits]) := by
+  apply terminatesWith_of_wp_body_at noImport found
+  exact natAddImmediateBody nonImmediate overflow none left right sumFits
 
 /-- The immediate source representation, paired with `natAddImmediateWord`
 on the Wasm side. -/

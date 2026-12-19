@@ -1,5 +1,7 @@
+import FirBlueprint.Targets.ResidentLinkFacts
+import FirBlueprint.Targets.NameSpelling
+import FirBlueprint.Targets.ClosedBinary
 import FirBlueprint.Targets.ResidentHeapObjectWasmBytesExecution
-import FirBlueprint.Targets.BinaryRoundTripUnconditional
 import FirBlueprint.Targets.Common
 
 /-! Static certificates for the exact production linker and serialized image. -/
@@ -13,8 +15,8 @@ open BinaryRoundTrip
 open private roundTripIR helperIR from FirBlueprint.Targets.ScalarFragmentLowering
 open private getTagCallSiteRewrite inlineGetTagObjectLocal inlineGetTagResultLocal
   objectProjectionFunction from Fir.Wasm.Emit.ResidentRuntime
-open private toString_eval moduleValidOfRows from
-  FirBlueprint.Targets.NatAddResidentLinkedUnconditional
+open FirBlueprint.Targets.NameSpelling
+open FirBlueprint.Targets.ResidentLinkFacts
 
 set_option maxRecDepth 8192
 set_option pp.maxSteps 180
@@ -82,16 +84,6 @@ attribute [local cbv_eval] toString_eval
 
 section SymbolicValidation
 
-private theorem validateRows (m : Fir.Wasm.Module) (rows : List Fir.Wasm.Function)
-    (each : ∀ f ∈ rows, validateFunction m f = .ok ()) :
-    rows.forM (validateFunction m) = .ok () := by
-  induction rows with
-  | nil => rfl
-  | cons f fs ih =>
-    simp only [List.forM_eq_forM, List.forM_cons, each f (List.mem_cons_self ..),
-      Bind.bind, Except.bind]
-    exact ih fun g h => each g (List.mem_cons_of_mem _ h)
-
 attribute [local cbv_opaque] Std.HashMap.insert Std.HashMap.insertIfNew Std.HashMap.emptyWithCapacity
   Std.HashSet.insert Std.HashSet.emptyWithCapacity
 attribute [local cbv_eval] Std.HashMap.get?_insert Std.HashMap.get?_emptyWithCapacity
@@ -116,8 +108,7 @@ theorem linkedValid : validateModule linked = .ok () := by
 end SymbolicValidation
 
 open private IndexAgreement IndexAgreement.mk from FirBlueprint.Targets.BinaryRoundTrip
-open private localLookup closedLookups closedFit controlFits controlsFit from
-  FirBlueprint.Targets.BinaryRoundTripUnconditional
+open FirBlueprint.Targets.BinaryRoundTrip.ClosedBinary
 
 private theorem linkedDistinct : (linked.functions.toList.map Fir.Wasm.Function.name).Nodup := by
   apply of_decide_eq_true

@@ -1,3 +1,5 @@
+import FirBlueprint.Targets.ClosedBinary
+import FirBlueprint.Targets.NameSpelling
 import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytesModule
 import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytesExecution
 
@@ -10,12 +12,11 @@ open Lean Fir.Wasm Fir.Wasm.Emit Fir.Wasm.Concrete
 open FirTalos.Concrete FirTalos.Correctness BinaryRoundTrip ResidentBignumNatAddWasmBytes
 open FirBlueprint.Targets.CapturedCorePrograms FirBlueprint.Targets.CapturedRealAlgorithms
 
-open private toString_eval from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
+open FirBlueprint.Targets.NameSpelling
 open private IndexAgreement IndexAgreement.mk checkedFunctions functionRows cost_le_sum
   emitted_moduleChoices moduleChain assembleModule binarySections encodeValidated_sections
   encoderFunctionFlow decodeModule_encodeValidated_layout from FirBlueprint.Targets.BinaryRoundTrip
-open private localLookup closedLookups closedFit controlFits controlsFit from
-  FirBlueprint.Targets.BinaryRoundTripUnconditional
+open FirBlueprint.Targets.BinaryRoundTrip.ClosedBinary
 open private assemble Sections Sections.imports Sections.memories from FirBlueprint.Targets.WasmBinaryDecoder
 
 attribute [local cbv_opaque] Std.HashMap.insert Std.HashMap.insertIfNew Std.HashMap.emptyWithCapacity

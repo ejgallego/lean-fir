@@ -1,8 +1,9 @@
+import FirBlueprint.Targets.Common
+import FirBlueprint.Targets.NameSpelling
 import FirBlueprint.Targets.ResidentArithZeroImportPrograms
-import FirBlueprint.Targets.NatAddResidentLinkedUnconditional
 
 open Lean Fir.Wasm Fir.Wasm.Emit
-open private toString_eval from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
+open FirBlueprint.Targets.NameSpelling
 open private rewriteInstructionsBatch rewriteInstructionBatch from Fir.Wasm.Emit.ResidentLinker
 
 namespace FirBlueprint.Targets.ResidentArithZeroImport

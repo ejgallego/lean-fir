@@ -1,3 +1,5 @@
+import FirBlueprint.Targets.NameSpelling
+import FirBlueprint.Targets.ClosedBinary
 import FirBlueprint.Targets.Common
 import FirBlueprint.Targets.BinaryRoundTripUnconditional
 import FirBlueprint.Targets.ResidentBignumNatAddWasmBytesTransport
@@ -11,9 +13,9 @@ open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit
 open Fir.LeanIR.Impure
 open FirTalos.Concrete FirTalos.Concrete.ResidentNat
 
-open private linkedCandidate linkedByProduction validated_symbolicNatAdd linkedAdapted observedWasm
-  toString_eval spellingNatadd symbolicNatAdd
-  from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
+open FirBlueprint.Targets.NameSpelling
+open private linkedCandidate linkedByProduction validated_symbolicNatAdd linkedAdapted
+  observedWasm symbolicNatAdd from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
 open private linkedView natAddBytes natAddDecoded natAdd_decode natAdd_byteSize
   natAdd_artifactHeader natAdd_decodedImports natAdd_decodedExport natAddColdBranch
   from FirBlueprint.Targets.BinaryRoundTripUnconditional
@@ -95,7 +97,6 @@ theorem initialAllocator (linked : Fir.Wasm.Module) :
     ResidentAllocatorRel MemoryState.initial (FirTalos.Concrete.initialStore linked decoded) 0 :=
   ResidentAllocatorRel.initial rfl rfl
 
-
 section Installation
 
 attribute [local cbv_eval] spellingNatadd toString_eval
@@ -158,7 +159,6 @@ private def magnitudeHigh (kind : AbiKind) :
   naturalLimbNotImport := rfl
   naturalLimbInstalled := rfl
 
-
 private def magnitude (kind : AbiKind) :
     NaturalMagnitudeInstallation (linkedCandidate kind) adapted :=
   ⟨magnitudeCounts kind, magnitudeLow kind, magnitudeHigh kind⟩
@@ -216,10 +216,8 @@ attribute [local cbv_eval] Std.HashMap.get?_insert Std.HashMap.get?_emptyWithCap
 
 -- Array's kernel append iterates using dependent natural indices. Work on
 -- its list representation when reducing an encoder that builds large payloads.
-@[local cbv_eval] private theorem appendBytes (a b : Array UInt8) :
-    Array.append a b = (a.toList ++ b.toList).toArray := by
-  apply Array.toList_inj.mp
-  exact Array.toList_append
+open FirBlueprint.Targets.BinaryRoundTrip.ClosedBinary
+attribute [local cbv_eval] appendBytes
 
 attribute [local cbv_eval] List.toList_toArray List.size_toArray
 
@@ -254,7 +252,7 @@ attribute [local cbv_opaque] image
 @[local cbv_eval] private theorem imageData : image.dataSegments = #[] := rfl
 
 open private EncodeIndex.mk EncodeIndex.callTargets EncodeIndex.functionTargets from Fir.Wasm.Emit.Binary
-open private linkedDistinct closedLookups localLookup from FirBlueprint.Targets.BinaryRoundTripUnconditional
+open private linkedDistinct from FirBlueprint.Targets.BinaryRoundTripUnconditional
 
 -- Reuse the checked adapter lookups in place of reducing hash-table internals.
 private noncomputable def callTargets : Std.HashMap CallTarget Nat :=
@@ -284,7 +282,6 @@ attribute [local cbv_opaque] buildEncodeIndex buildLocalIndex callTargets export
     (buildLocalIndex f).get? name =
       FirTalos.findFVar? (f.params.toList ++ f.locals.toList) ⟨name⟩ :=
   localLookup f ⟨name⟩
-
 
 open private checkedFlow checkedFunctions encoderFunctionFlow emittedSections emittedChoices
   encodeValidated_sections from FirBlueprint.Targets.BinaryRoundTrip

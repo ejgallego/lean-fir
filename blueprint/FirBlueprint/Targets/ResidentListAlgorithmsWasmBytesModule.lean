@@ -1,5 +1,8 @@
+import FirBlueprint.Targets.NameSpelling
+import FirBlueprint.Targets.ResidentLinkFacts
+import FirBlueprint.Targets.ClosedBinary
+import FirBlueprint.Targets.Common
 import FirBlueprint.Targets.CapturedRealAlgorithms
-import FirBlueprint.Targets.BinaryRoundTripUnconditional
 import FirBlueprint.Targets.ResidentBignumNatAddWasmBytesTransport
 import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytesMemory
 
@@ -38,12 +41,9 @@ def sumPolicy : ResidentLinker.Policy := Algorithm.sum.policy
 open private validatePolicy availableCallSiteRewrites applyStepsPlanned checkPostconditions
   transform applySteps applyStep applyPersistentPlan requiresMaterializedBodies
   rewriteProbeName rewriteProbeLabel from Fir.Wasm.Emit.ResidentLinker
-open private toString_eval moduleValidOfRows pruneGraph explore explore_correct callGraph mapLookup
-  recollect callMap applySteps_append from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
-open private spellingNatadd spellingNatsub spellingNatdecEq spellingNatdecLt spellingNatdecLe
-  spellingIntofNat spellingIntdecLt spellingIntnatAbs spellingIntsub spellingIntadd
-  spellingIntdecLe spellingIntnegSucc spellingIntneg spellingIntdecEq
-  from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
+open FirBlueprint.Targets.NameSpelling
+open FirBlueprint.Targets.ResidentLinkFacts
+
 open private validateLazyCacheInitializers from Fir.Wasm.Validate
 
 attribute [local cbv_opaque] Std.HashMap.insert Std.HashMap.insertIfNew Std.HashMap.emptyWithCapacity
@@ -246,15 +246,6 @@ private theorem Algorithm.pruned (a : Algorithm) :
     (fun i v empty => explore_correct (callGraph a.unpruned.functions) 500 a.exports.toList []
       a.reachable (callMap a.unpruned.functions) i v empty (fun n _ => mapLookup _ n) visit)]
   cases a <;> cbv
-
-private theorem validateRows (m : Fir.Wasm.Module) (rows : List Function)
-    (each : ∀ f ∈ rows, validateFunction m f = .ok ()) :
-    rows.forM (validateFunction m) = .ok () := by
-  induction rows with
-  | nil => rfl
-  | cons f fs ih =>
-    simp only [List.forM_eq_forM, List.forM_cons, each f (List.mem_cons_self ..), Bind.bind, Except.bind]
-    exact ih fun g h => each g (List.mem_cons_of_mem _ h)
 
 theorem Algorithm.valid (a : Algorithm) : validateModule a.linked = .ok () := by
   refine moduleValidOfRows _ (by cases a <;> cbv) (by cases a <;> cbv)

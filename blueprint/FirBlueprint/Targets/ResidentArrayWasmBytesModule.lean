@@ -1,3 +1,5 @@
+import FirBlueprint.Targets.NameSpelling
+import FirBlueprint.Targets.ResidentLinkFacts
 import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytesModule
 import FirBlueprint.Targets.WasmBinaryDecoder
 
@@ -60,15 +62,10 @@ def policy : ResidentLinker.Policy := {
 open private validatePolicy availableCallSiteRewrites applyStepsPlanned checkPostconditions
   transform applySteps applyStep applyPersistentPlan requiresMaterializedBodies
   rewriteProbeName rewriteProbeLabel from Fir.Wasm.Emit.ResidentLinker
-open private toString_eval moduleValidOfRows pruneGraph explore explore_correct callGraph mapLookup
-  recollect callMap applySteps_append from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
-open private planTargets planningView validateRows
+open FirBlueprint.Targets.NameSpelling
+open FirBlueprint.Targets.ResidentLinkFacts
+open private planTargets planningView
   from FirBlueprint.Targets.ResidentListAlgorithmsWasmBytesModule
-
-open private spellingNatadd spellingNatsub spellingNatdecEq spellingNatdecLt spellingNatdecLe
-  spellingIntofNat spellingIntdecLt spellingIntnatAbs spellingIntsub spellingIntadd
-  spellingIntdecLe spellingIntnegSucc spellingIntneg spellingIntdecEq
-  from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
 
 attribute [local cbv_eval] spellingNatadd spellingNatsub spellingNatdecEq spellingNatdecLt
   spellingNatdecLe spellingIntofNat spellingIntdecLt spellingIntnatAbs spellingIntsub
@@ -281,8 +278,6 @@ private theorem symbolicValid : validateModule symbolic = .ok () := by
   simp only [symbolic, List.toList_toArray, List.mem_cons, List.not_mem_nil, or_false] at h
   rcases h with rfl | rfl <;> as_aux_lemma => cbv
 
-open private emptyRefine from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
-
 private theorem noRewrites :
     availableCallSiteRewrites policy.steps symbolic = #[] := by cbv
 
@@ -350,7 +345,6 @@ attribute [local cbv_opaque] collectRuntimeOps plannedHelpers planRow
 @[local cbv_eval] private theorem planHeaderSize : planRow 0 = planHeaders[0]! := rfl
 @[local cbv_eval] private theorem planHeaderRead : planRow 1 = planHeaders[1]! := rfl
 @[local cbv_eval] private theorem planHeaderProbe : planRow 2 = planHeaders[2]! := rfl
-
 
 private theorem planned :
     applyStepsPlanned policy.steps.toList #[] (prepare symbolic) = .ok unpruned := by

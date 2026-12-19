@@ -1,10 +1,10 @@
+import FirBlueprint.Targets.ResidentLinkFacts
 import FirBlueprint.Targets.ResidentLinkerRefinementSymbolic
 import FirBlueprint.Targets.ResidentLinkerRefinementExecution
-import FirBlueprint.Targets.NatAddResidentLinkedUnconditional
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Emit
 open FirBlueprint.Contracts.NatFragment
-open private emptyRefine from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
+open FirBlueprint.Targets.ResidentLinkFacts
 open private validatePolicy availableCallSiteRewrites applySteps checkPostconditions
   from Fir.Wasm.Emit.ResidentLinker
 

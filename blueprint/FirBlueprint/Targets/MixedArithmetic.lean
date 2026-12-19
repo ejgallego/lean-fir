@@ -1,5 +1,5 @@
+import FirBlueprint.Targets.NameSpelling
 import FirBlueprint.Targets.NumericBodyExport
-import FirBlueprint.Targets.NatAddResidentLinkedUnconditional
 
 /-! Apply all five imports in sequence. For z = a+b, the last two results are -2z and -z. -/
 
@@ -91,8 +91,8 @@ theorem translated : symbolic.functions.toList.mapM (FirTalos.function symbolic)
 
 /-! Reduce rendered import names before checking the validator’s duplicate table. -/
 
-open private FirBlueprint.Targets.toString_eval from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
-attribute [local cbv_eval] FirBlueprint.Targets.toString_eval
+open FirBlueprint.Targets.NameSpelling
+attribute [local cbv_eval] toString_eval
 
 theorem checked : validateModule symbolic = .ok () := by cbv
 

@@ -1,3 +1,5 @@
+import FirBlueprint.Targets.NameSpelling
+import FirBlueprint.Targets.ResidentLinkFacts
 import FirBlueprint.Targets.ResidentHeapObjectWasmBytesLink
 import FirBlueprint.Targets.ScalarFragmentUniversal
 import FirBlueprint.Targets.ScalarFragmentAcceptance
@@ -133,8 +135,8 @@ open Lean Fir.Wasm Fir.Wasm.Emit
 open private validatePolicy availableCallSiteRewrites applyStepsPlanned checkPostconditions
   transform from Fir.Wasm.Emit.ResidentLinker
 open private getTagCallSiteRewrite from Fir.Wasm.Emit.ResidentRuntime
-open private toString_eval pruneGraph explore explore_correct callGraph mapLookup recollect
-  callMap from FirBlueprint.Targets.NatAddResidentLinkedUnconditional
+open FirBlueprint.Targets.NameSpelling
+open FirBlueprint.Targets.ResidentLinkFacts
 open private entrySymbolic helperSymbolic projectionSymbolic ctorSymbolic from
   FirBlueprint.Targets.ResidentHeapObjectWasmBytesLink
 
