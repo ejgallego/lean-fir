@@ -1,10 +1,13 @@
 import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.CallRefinement
-import FirBlueprint.Targets.PapCompiledPrefix
+import FirBlueprint.Targets.PapProjectionReturn
+import FirBlueprint.Targets.BoxedRead
+import FirTalos.Correctness.StructuredWasmAdequacy
 import Fir.LeanIR.InterpreterExamples
 
-/-! Regression controls for the typed source route and actual compiled
-prefix. The UInt64 box has a coarser compiler local than its use. -/
+/-! Source and host execution of a PAP through an intermediary. The
+UInt64 box has a coarser compiler local than its use. Check both target
+filters through exported execution, including the returned payload. -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.LeanIR.Impure Fir.LeanIR.InterpreterExamples
 open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
@@ -179,6 +182,8 @@ private def site (n : UInt64) :
 -- Parameter 1 is the closure. A second box in the receiver must preserve it.
 private theorem entryPaths (n : UInt64) :
     (∃ fuel, NamedEntry.CoreSteps fuel (start n) (advance (pending n))) ∧
+    CallbackSource (ready n) (advance (pending n)) applyDecl (.return r) target
+      (caps n ++ (site n).semanticArgs) (.return y) ∧
     PrefixDispatch (hop n) n (site n) none
       (CallbackReady [(z, .object)] (site n).args (site n).semanticArgs .object
         (CallbackState (advance (pending n)))) ∧
@@ -226,11 +231,10 @@ private def program := (start 0).program
 
 private def filterFor (early : Bool) := if early then some (targets program) else none
 
-
 private def artifact (early : Bool) := do
   let sm ← (lowerWithClosureTargetFilter program (filterFor early)).toOption
   let m ← (FirTalos.adapt sm).toOption
-  let hosts ← (resolveHosts sm).toOption
+  let hosts ← (FirTalos.Concrete.resolveHosts sm).toOption
   pure (sm,m,hosts)
 
 open FirBlueprint.Targets.ClosureExportNames
@@ -280,7 +284,10 @@ private def rows (early : Bool) : Prop :=
       FirTalos.callIndex? sm (.declaration `apply) = some (receiverId early) ∧
       receiverId early - m.wasmModule.imports.length = 1 ∧
       FirTalos.callIndex? sm (.runtime (.box .uint64 .tobject)) = some 0 ∧
-      recv.numParams = 2 ∧ recv.locals.length = 2 ∧
+      recv.numParams = 2 ∧ recv.locals.length = 2 ∧ recv.results.length = 1 ∧
+      entry.numParams = 1 ∧ entry.results.length = 1 ∧
+      m.wasmModule.findExport "main" = some (m.wasmModule.imports.length + 2) ∧
+      entry.locals = [.i32, .i32, .i32] ∧
       closureTargetId sm.closureDispatch `project = .ok 0 ∧
       closureDescriptorId sm.closureDescriptors fields = .ok 1 ∧
       entry.body = [.localGet 0,.call 0,.localSet 1,.const 0,.localGet 1,.call (papId early),
@@ -356,30 +363,50 @@ private theorem firstBox (sm : Fir.Wasm.Module) (m : FirTalos.AdaptedModule)
       exact ⟨0, .uint64, _, rfl, rfl, rfl, .word64 .uint64⟩
     · contradiction
 
--- Start just after the caller boxes its argument. Require the path to
--- reach the actual callback body with the source state at the same point.
-private def prefixRun (n : UInt64) (early : Bool) (stack : List Wasm.Value)
+-- Keep the callback entry visible in the path from the first caller
+-- instruction through both returns, including the intermediate witness.
+private def returnPath (n : UInt64) (early : Bool) (stack : List Wasm.Value)
     (frames : List StructuredWasmFrame) : Prop :=
   ∃ v : NumericHop (hop n) n,
     lowerWithClosureTargetFilter program (filterFor early) = .ok v.sm ∧
-    (∃ entry, v.m.wasmModule.funcs[2]? = some entry ∧
-      entry.body = [.localGet 0,.call 0,.localSet 1] ++ v.code ++ tailCode) ∧
+    ∃ entry, v.m.wasmModule.funcs[2]? = some entry ∧ entry.numParams = 1 ∧
+      entry.results.length = 1 ∧
+      v.m.wasmModule.findExport "main" = some (v.m.wasmModule.imports.length + 2) ∧
+      entry.body = [.localGet 0,.call 0,.localSet 1] ++ v.code ++ tailCode ∧
+      FinitePath (StructuredWasmStep v.m.wasmModule v.hosts.env) 3
+        ⟨initialStore v.sm v.m.wasmModule,
+          .running {entry.toLocals [.i64 n] with values := stack} entry.body, frames⟩
+        ⟨v.initial, .running v.ls (v.code ++ tailCode), frames⟩ ∧
     (∃ heap word,
       let init := initialStore v.sm v.m.wasmModule
       boxScalar init.host.runtime.heap (.uint64 n) = .ok (heap,word) ∧
       v.initial = replaceHeap init heap ∧ v.ls = frame n word stack) ∧
-    ∃ cost sf fn st ls w saved,
+    let t := advance (pending n)
+    let old := Value.object (.heap (start n).runtime.nextLocation)
+    (∃ count, NamedEntry.CoreSteps count (start n) t) ∧
+    NamedEntry.CoreSteps 2 t (resumeReceiver (ready n) t applyDecl (.return r) old) ∧
+    ∃ cost sf fn st ls w saved ret, ∃ receiverLocals callerLocals : Wasm.Locals, ∃ physical,
       sf ∈ v.sm.functions ∧ sf.name = `project ∧ FirTalos.function v.sm sf = .ok fn ∧
       FirTalos.Concrete.StateRelated sf (advance (pending n)).runtime
         (advance (pending n)).env st ls w ∧
       FinitePath (StructuredWasmStep v.m.wasmModule v.hosts.env) cost
         ⟨v.initial, .running v.ls (v.code ++ tailCode), frames⟩
+        ⟨st, .running ls fn.body, saved ++ frames⟩ ∧
+      PhysicalValueRel w .object physical old ∧
+      receiverLocals.get 3 = some physical ∧
+      FinitePath (StructuredWasmStep v.m.wasmModule v.hosts.env) ret
         ⟨st, .running ls fn.body, saved ++ frames⟩
+        ⟨st, .running {receiverLocals with values := []} (.localGet 3 :: tailCode),
+          .call v.receiver.results.length v.ls.values callerLocals tailCode :: frames⟩ ∧
+      FinitePath (StructuredWasmStep v.m.wasmModule v.hosts.env) 8
+        ⟨st, .running {receiverLocals with values := []} (.localGet 3 :: tailCode),
+          .call v.receiver.results.length v.ls.values callerLocals tailCode :: frames⟩
+        ⟨st, .returning (physical :: stack), frames⟩
 
 -- No module, site, allocation or local-read assumptions. Exercise both
--- halves of entryPaths on an arbitrary UInt64 and preserved caller stack.
-example (early : Bool) (n : UInt64) (stack : List Wasm.Value)
-    (frames : List StructuredWasmFrame) : prefixRun n early stack frames := by
+-- dispatch routes of entryPaths on an arbitrary UInt64 and preserved caller stack.
+private theorem checksReturn (early : Bool) (n : UInt64) (stack : List Wasm.Value)
+    (frames : List StructuredWasmFrame) : returnPath n early stack frames := by
   have built := builds early
   unfold rows artifact at built
   cases l : lowerWithClosureTargetFilter program (filterFor early) with
@@ -388,14 +415,14 @@ example (early : Bool) (n : UInt64) (stack : List Wasm.Value)
   cases a : FirTalos.adapt sm with
   | error _ => simp [l, a, Except.toOption] at built
   | ok m =>
-  cases res : resolveHosts sm with
+  cases res : FirTalos.Concrete.resolveHosts sm with
   | error _ => simp [l, a, res, Except.toOption] at built
   | ok hosts =>
   simp only [l, a, res, Except.toOption, Bind.bind, Option.bind, Pure.pure] at built
   split at built
   · rename_i caller sf recv entry hCaller hSf hRecv hEntry
     obtain ⟨bindings, params, ri, reads, partialRow, adapted, papIndex, compiled, named, namedIndex,
-      sub, boxIndex, len, loc, tid, did, mainBody, numeric, receiverBody⟩ := built
+      sub, boxIndex, len, loc, out, num, results, exported, zeroes, tid, did, mainBody, numeric, receiverBody⟩ := built
     obtain ⟨heap, word, w, boxedStep, reserve, table, layouts, state⟩ :=
       firstBox sm m bindings n stack
     let v : NumericHop (hop n) n := {
@@ -416,32 +443,103 @@ example (early : Bool) (n : UInt64) (stack : List Wasm.Value)
       ls := frame n word stack, w, state, fits := by change 2 < 1 + 3; decide, read := rfl
       dispatch := table, descriptors := layouts, installed := rfl, layouts := rfl
       resources := ⟨by decide, ⟨_, _, tid, did⟩, reserve⟩ }
-    refine ⟨v, l, ⟨entry, hEntry, mainBody⟩, ⟨heap, word, boxedStep, rfl, rfl⟩, ?_⟩
+    refine ⟨v, l, entry, hEntry, num, results, exported, mainBody, ?_, ⟨heap, word, boxedStep, rfl, rfl⟩, ?_⟩
+    · have row : entry.body = [.localGet 0,.call 0,.localSet 1] ++ v.code ++ tailCode := mainBody
+      let startLocals := ({entry.toLocals [.i64 n] with values := stack} : Wasm.Locals)
+      have wrote : startLocals.set? 1 (.i32 (UInt32.ofNat word.value)) = some (frame n word stack) := by
+        simp only [startLocals, Wasm.Function.toLocals, zeroes]
+        rfl
+      have read : startLocals.get 0 = some (.i64 n) := rfl
+      have ran : boxStep .uint64 .tobject (initialStore sm m.wasmModule) [.i64 n] =
+          .Return [.i32 (UInt32.ofNat word.value)]
+            (replaceHeap (initialStore sm m.wasmModule) heap) := by
+        simp [boxStep, clearFailure, decodeBoxedScalar, boxedStep, replaceHeap]
+      rw [row]
+      exact importSet (step := boxStep .uint64 .tobject) (rest := v.code ++ tailCode)
+        (.localGet read .nil) a res boxIndex rfl rfl rfl ran wrote
     have shape : v.receiverPrefix receiverPrefix := ⟨[], [], rfl, rfl, rfl⟩
-    obtain ⟨_, ordinary, filtered⟩ := entryPaths n
+    obtain ⟨toCallback, source, ordinary, filtered⟩ := entryPaths n
     let code := (recv.body.drop 3).dropLast.dropLast.dropLast
+    have member : ∃ q ∈ target.params.toList, q.fvarId.name = y.name :=
+      ⟨param y objType, by simp [target, decl], rfl⟩
+    have unique : (ctx n).program.NamesUnique := by
+      change [target, receiver, owner].Pairwise (fun a b => a.name ≠ b.name)
+      simp [target, receiver, owner, decl]
     cases early
     case' false =>
-      have reached := ordinary v (sf := sf) (ri := 3) (code := code) l params numeric shape
-        receiverBody ri tailCode frames
+      have reached := NumericHop.Dispatch.project (ordinary v) rfl unique source member
+        (sf := sf) (ri := 3) (code := code) l params numeric shape receiverBody ri reads
+        tailCode frames
     case' true =>
-      have reached := filtered v (sf := sf) (ri := 3) (code := code) l params numeric shape
-        receiverBody ri tailCode frames
+      have reached := NumericHop.Dispatch.project (filtered v) rfl unique source member
+        (sf := sf) (ri := 3) (code := code) l params numeric shape receiverBody ri reads
+        tailCode frames
     all_goals
-      obtain ⟨after,ls,saved,fi,_,misses,_,_,_,_,_,_,w',_,loads,supplied,vs,
-        _,_,_,_,_,_,_,_,_,_,finish⟩ := reached
-      obtain ⟨_,args,_,src,mem,same,_,_,fn,row,_,_,_,_,_,related,path⟩ := finish reads
-      let ret : StructuredWasmFrame := .call 1 ls.values
-        {ls with values := (vs ++ args).reverse ++ ls.values} [.localSet 3]
-      let pendingFrames := ret :: List.replicate misses (.label 0 ls.values []) ++
-        [.label 0 ls.values (.localGet 3 :: tailCode),
-         .call v.receiver.results.length v.ls.values saved tailCode]
-      let cost := v.code.length + receiverPrefix.length + 3 * (misses + 1) +
-        loads.length + supplied.length + 1
-      refine ⟨cost, src, fn, after, fn.toLocals (vs ++ args), w', pendingFrames,
-        mem, same, row, related, ?_⟩
-      simpa only [pendingFrames, ret, List.cons_append, List.append_assoc, List.nil_append] using path
+      obtain ⟨value,hit,steps,after,ls,saved,w',physical,next,misses,loads,supplied,
+        _,_,_,_,_,layout,rep,_,get,src,fn,callee,inner,mem,same,row,related,path,resumed⟩ := reached
+      have old : lookup (advance (pending n)).env y =
+          some (.object (.heap (start n).runtime.nextLocation)) := by rfl
+      cases Option.some.inj (old.symm.trans hit)
+      refine ⟨toCallback,steps,_,src,fn,after,callee,w',inner,_,next,saved,physical,
+        mem,same,row,related,path,(rep .object).mp .object,get,resumed,?_⟩
+      have fits : 3 < saved.params.length + saved.locals.length := by
+        obtain ⟨_,bound,_,write,_,rfl⟩ := layout
+        obtain ⟨pm,lm⟩ := locals_lengths_of_set? write
+        change 3 < bound.params.length + bound.locals.length
+        rw [pm,lm]
+        exact Nat.lt_succ_self _
+      rw [show v.receiver.results.length = 1 from out]
+      exact tail_returns get fits
   · contradiction
+
+-- Connect the same path to the actual exported function. This uses the
+-- adapter's adequacy proof, including Wasm.run's caller suffix convention.
+private theorem checkExport (early : Bool) (n : UInt64) (stack : List Wasm.Value) :
+    let t := advance (pending n)
+    let old := Value.object (.heap (start n).runtime.nextLocation)
+    (∃ count, ∀ impl fuel, count ≤ fuel →
+      runProgram fuel impl program `main #[.scalar (.uint64 n)] =
+        .done (observe t (.returned old))) ∧
+    ∃ sm m hosts idx bound st bits,
+      lowerWithClosureTargetFilter program (filterFor early) = .ok sm ∧
+      FirTalos.adapt sm = .ok m ∧ FirTalos.Concrete.resolveHosts sm = .ok hosts ∧
+      m.wasmModule.findExport "main" = some idx ∧ st.host.failure? = none ∧
+      readBoxedScalar st.host.runtime.heap .uint64 (Word32.ofUInt32 bits) = .ok (.uint64 n) ∧
+      ∀ fuel, bound ≤ fuel → Wasm.run fuel m.wasmModule idx
+        (initialStore sm m.wasmModule) (.i64 n :: stack) hosts.env =
+        .Success (.i32 bits :: stack) st := by
+  intro t old
+  obtain ⟨v, l, entry, found, num, results, exported, _, pre, _, ⟨count, toCallback⟩, returned, cost, sf, fn, st, ls,
+    w, saved, ret, receiverLocals, callerLocals, physical, _, _, _, rel, path, related,
+    _, resume, finish⟩ := checksReturn early n [] []
+  refine ⟨⟨count + 1 + (2 + 4), ?_⟩, ?_⟩
+  · intro impl fuel enough
+    have initial : coreStep (initialState program `main #[.scalar (.uint64 n)]) =
+        .next (start n) := rfl
+    exact returning_projection impl (.step initial toCallback) (decl := applyDecl)
+      returned (id := r) ((hop n).savedCaller (operands n)) enough
+  let m := v.m.wasmModule
+  let i := m.imports.length + 2
+  have internal : m.imports[i]? = none := List.getElem?_eq_none (by unfold i; omega)
+  have atIndex : m.funcs[i - m.imports.length]? = some entry := by
+    simpa [i] using found
+  have startEq := functionEntry_eq_toLocals entry (initialStore v.sm m) [.i64 n] stack num.symm
+  have entered : FinitePath (StructuredWasmStep m v.hosts.env) 3
+      (StructuredWasmState.functionEntry entry (initialStore v.sm m) (.i64 n :: stack))
+      ⟨v.initial, .running v.ls (v.code ++ tailCode), []⟩ := by
+    rw [show Wasm.Value.i64 n :: stack = [Wasm.Value.i64 n].reverse ++ stack from rfl, startEq]
+    exact pre
+  have complete := (((entered.trans path).trans resume).trans finish).trans
+    (FinitePath.single .haltReturn)
+  obtain ⟨bound, run⟩ := StructuredWasmStep.finitePath_run_of_adapt v.adapted internal atIndex complete
+  obtain ⟨addr, rfl, mapped⟩ := related.heapAddress
+  obtain ⟨_, _, decoded, _⟩ := liveBoxRead (scalar := .uint64 n) (persistent := false) (n := 1)
+    rel.1.heap mapped (by rfl)
+  refine ⟨v.sm, v.m, v.hosts, i, bound, st, UInt32.ofNat addr.value, l, v.adapted, v.resolved, exported, rel.2.1, ?_, ?_⟩
+  · rw [Word32.ofUInt32_ofNat_value]
+    exact decoded
+  · intro fuel enough
+    simpa [results, num] using run fuel enough
 
 end Compiled
 
