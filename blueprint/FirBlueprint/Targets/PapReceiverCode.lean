@@ -8,7 +8,7 @@ import FirBlueprint.Targets.PapResumeRead
 
 Read the receiver at the index used by the call. Split its instructions
 at a box and a saturated closure let. The suffix after each binding can
-be arbitrary. The last rule specializes the suffix to a direct return.
+be arbitrary. The last rule identifies the local selected by a final return.
 -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
@@ -123,18 +123,18 @@ theorem dispatchCode {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module} {sf : Fir.W
   rw [closure_site_compiledCode site compiled] at row
   exact ⟨code, ri, rest, row, pos, ⟨_, next, tail⟩, rfl⟩
 
-/-- In a direct return of this binder the load uses the store's index. -/
+/-- A returning receiver stores the callback result and loads the selected local. -/
 theorem dispatchReturning {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
     {labels : LabelContext} {decl : LCNF.LetDecl .impure}
-    {env : Env} {target : Wasm.Program}
+    {id : FVarId} {env : Env} {target : Wasm.Program}
     (site : SaturatedClosureCallSite ctx decl env)
-    (adapted : CodeAdapted ctx sm sf labels (.let decl (.return decl.fvarId)) target) :
-    ∃ code ri, instructions sm sf labels (compileClosureDispatch ctx decl.fvarId
+    (adapted : CodeAdapted ctx sm sf labels (.let decl (.return id)) target) :
+    ∃ code ri j, instructions sm sf labels (compileClosureDispatch ctx decl.fvarId
         site.closureId site.resultKind site.argumentCode site.argumentKinds) = .ok code ∧
       findFVar? (functionBindings sf) decl.fvarId = some ri ∧
-      target = code ++ [.localSet ri, .localGet ri, .ret] := by
+      findFVar? (functionBindings sf) id = some j ∧
+      target = code ++ [.localSet ri, .localGet j, .ret] := by
   obtain ⟨code, ri, _, row, idx, ⟨_, compiled, tail⟩, rfl⟩ := dispatchCode site adapted
-  obtain ⟨_, slot, rfl⟩ := projection_instructions compiled tail
-  cases Option.some.inj (idx.symm.trans slot)
-  exact ⟨code, ri, row, idx, rfl⟩
+  obtain ⟨j, slot, rfl⟩ := projection_instructions compiled tail
+  exact ⟨code, ri, j, row, idx, slot, rfl⟩
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

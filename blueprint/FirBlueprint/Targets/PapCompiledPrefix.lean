@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureTakeFrame
 import FirBlueprint.Targets.PapSuppliedOperands
 import FirBlueprint.Targets.PapNamedPrefix
 import FirBlueprint.Targets.PapSnapshotLoads
@@ -6,7 +7,8 @@ import FirBlueprint.Targets.PapSnapshotLoads
 # Executing a named transfer and both relocated dispatchers
 
 The initial frame and the numeric shapes are inputs. The receiver store,
-closure address lookup and local value at dispatch are consequences.
+closure address lookup and local value at dispatch follow. The take
+preserves the fresh box even when it consumes the closure.
 -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
@@ -233,6 +235,29 @@ def CallbackState (t : MachineState) (q : LoadedArm) (sf : Fir.Wasm.Function)
     (ls : Wasm.Locals) : Prop :=
   FirTalos.Concrete.StateRelated sf t.runtime t.env q.after ls q.w
 
+/-- Consumption cannot clear the freshly allocated receiver box. Even if
+a capture aliases this location, retaining it can only raise the count. -/
+theorem receiverBoxLive {rt after : RuntimeState} {n : UInt64} {loc : Location}
+    {fn : Name} {arity : Nat} {fixed : Array Value}
+    (taken : takeClosureApplication (replayBoxes rt (receiverBox n)) loc =
+        .ok (after, fn, arity, fixed)) :
+    ∃ rc, 1 ≤ rc ∧ findCell? after.heap rt.nextLocation =
+      some {semanticBoxCell (.uint64 n) with rc} := by
+  have fresh : findCell? (replayBoxes rt (receiverBox n)).heap rt.nextLocation =
+      some (semanticBoxCell (.uint64 n)) := by
+    simp [replayBoxes, receiverBox, alloc, findCell?]
+    rfl
+  have different : rt.nextLocation ≠ loc := by
+    obtain ⟨cell, hit, _, obj, _⟩ := takeClosure_cases taken
+    rintro rfl
+    cases Option.some.inj (fresh.symm.trans hit)
+    contradiction
+  obtain ⟨⟨object, rc, persistent, live⟩, hit, alive, same, pers, le⟩ :=
+    (closureTake_frame taken).2 _ _ different fresh rfl
+  dsimp only at alive same pers
+  subst live object persistent
+  exact ⟨rc, le, hit⟩
+
 open private push_runtime from FirBlueprint.Targets.PapReceiverStores
 
 /-- The source enters the callback. Both modules reach the selected arm
@@ -270,6 +295,8 @@ theorem compiled_dispatch_both
     (effect : pending.runtime = replayBoxes h.before.runtime (receiverBox n)) :
     (∃ n, NamedEntry.CoreSteps n a.start t) ∧
     CallbackSource ready t decl k d (caps ++ site.semanticArgs) body ∧
+    (∃ rc, 1 ≤ rc ∧ findCell? t.runtime.heap h.before.runtime.nextLocation =
+      some {semanticBoxCell (.uint64 n) with rc}) ∧
     PrefixDispatch h n site none
       (withWitness (CallbackReady extra site.args site.semanticArgs result (CallbackState t))
         NumericHop.mapped) ∧
@@ -283,7 +310,8 @@ theorem compiled_dispatch_both
     rw [← push_runtime site control push, effect]
     rfl
   rw [effect] at left right take
-  exact ⟨path, callState, left.prepend parameter room program unique distinct output steps count typed
+  exact ⟨path, callState, receiverBoxLive take,
+    left.prepend parameter room program unique distinct output steps count typed
     (CallbackState t) (fun _ _ _ state => state _ _ take callState.bound),
     right.prepend parameter room program unique distinct output steps count typed
       (CallbackState t) (fun _ _ _ state => state _ _ take callState.bound)⟩

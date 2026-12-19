@@ -2,7 +2,7 @@ import FirTalos.ConcreteCompilerCorrectness
 import FirTalos.Correctness.Exports
 
 /-!
-# Local reads in validated functions
+# Local reads and writes in validated functions
 
 Talos checks every instruction, including those under labels. Recover the
 check on a particular instruction from successful validation. In particular
@@ -66,6 +66,19 @@ private theorem validLocal {m : Wasm.Module} {f : Wasm.Function} {i : Instructio
 
 open Lean Fir.Wasm FirTalos FirTalos.Correctness FirTalos.Concrete
 
+/-- Validation checks both reads and writes in a real adapted function.
+Membership in the top-level program suffices for either bound. -/
+theorem adapted_local_in_bounds {sm : Fir.Wasm.Module} {m : AdaptedModule}
+    {f : Wasm.Function} {index i : Nat} {op : Wasm.Instruction}
+    (ok : adapt sm = .ok m) (member : m.wasmModule.funcs[index]? = some f)
+    (top : op ∈ f.body) (localOp : op = .localGet i ∨ op = .localSet i) :
+    i < f.numParams + f.locals.length := by
+  have all : op ∈ f.body.allInstrs := by
+    rw [Wasm.Program.allInstrs, List.mem_flatMap]
+    exact ⟨⟨_, top⟩, List.mem_attach _ _, .head _⟩
+  exact Wasm.Instruction.checkLocalRefs_ok _ _ _ localOp
+    (validLocal (adapt_target_valid ok) (List.mem_of_getElem? member) all)
+
 /-- A symbolic local read at the end of an adapted sequence has a valid
 slot in the function containing that sequence. The symbolic function
 used to resolve the read need not itself be the containing function. -/
@@ -82,10 +95,6 @@ theorem adapted_read_in_bounds {sm : Fir.Wasm.Module} {m : AdaptedModule} {f : W
   simp [instructions, instruction, idx] at get
   cases Except.ok.inj get
   have top : Wasm.Instruction.localGet ri ∈ f.body := by simp [entry]
-  have all : Wasm.Instruction.localGet ri ∈ f.body.allInstrs := by
-    rw [Wasm.Program.allInstrs, List.mem_flatMap]
-    exact ⟨⟨_, top⟩, List.mem_attach _ _, .head _⟩
-  exact Wasm.Instruction.checkLocalRefs_ok _ _ _ (.inl rfl)
-    (validLocal (adapt_target_valid ok) (List.mem_of_getElem? member) all)
+  exact adapted_local_in_bounds ok member top (.inl rfl)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

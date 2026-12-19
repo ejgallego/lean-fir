@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PapValidatedRead
 import FirBlueprint.Targets.PapForwarded
 import FirBlueprint.Targets.PapParameterFrame
 import FirBlueprint.Targets.PapImmediateWrites
@@ -60,8 +61,6 @@ structure NumericHop (h : NamedHop a) (n : UInt64) where
   boxKind : AbiKind
   boxIndex : callIndex? sm (.runtime (.box .uint64 boxKind)) = some boxId
   dst : Nat
-  valid : dst < receiver.numParams + receiver.locals.length
-  localDst : receiver.numParams ≤ dst
   initial : Wasm.Store Host
   ls : Wasm.Locals
   w : RefinementWitness
@@ -113,11 +112,22 @@ def BoxedLocal (before : RuntimeState) (n : UInt64) (dst : Nat)
   ∃ next v, w.Extends next ∧ ConcreteRuntimeRel last next (replayBoxes before (receiverBox n)) ∧
     ls.get dst = some v ∧ PhysicalValueRel next .tobject v (.object (.heap before.nextLocation))
 
+/-- The closure occupies its actual parameter index. A distinct producer
+cannot overwrite it, even if its destination is itself a parameter. -/
+theorem NamedHop.distinctBoxSlot (h : NamedHop a)
+    {sf : Fir.Wasm.Function} {dst : Nat} {box : FVarId}
+    (names : sf.params.toList.map Prod.fst = h.receiver.params.toList.map (·.fvarId))
+    (different : h.parameter.name ≠ box.name)
+    (slot : findFVar? (functionBindings sf) box = some dst) :
+    h.index ≠ dst :=
+  findFVar?_ne_of_name_ne _ different (parameterIndex h.distinct names h.valid) slot
+
 /-- One allocating box surrounded by immediate assignments. Until the
 box, protect the scalar input. Afterwards protect the output instead.
-The closure parameter stays live throughout. -/
+The closure parameter stays in its original slot throughout. -/
 def NumericHop.receiverPrefix (p : NumericHop h n) (code : Wasm.Program) : Prop :=
   let bound := p.receiver.numParams + p.receiver.locals.length
+  h.index ≠ p.dst ∧
   ∃ pre post : Wasm.Program,
     immediateWrites p.sm bound h.index p.input pre = true ∧
     immediateWrites p.sm bound h.index p.dst post = true ∧
@@ -183,7 +193,9 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
       h.control p.adapted p.resolved p.retained update.1
   have enter := enterReceiver (st := st) (env := p.hosts.env) (frames := frames)
     (rest := rest) named callee.1 p.found callee.2
-  obtain ⟨pre, post, left, right, rfl⟩ := shape
+  obtain ⟨protectedSlot, pre, post, left, right, rfl⟩ := shape
+  have dstBound := adapted_local_in_bounds p.adapted p.found
+    (show Wasm.Instruction.localSet p.dst ∈ p.receiver.body by simp [entry]) (.inr rfl)
   rw [entry, List.append_assoc] at enter
   have budget : st.host.runtime.heap.AddressSpaceBudget boxScalarAllocationBytes := by
     exact reserve.of_heapCursor_eq cursor
@@ -198,9 +210,7 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
     (frames := stack) p.adapted p.resolved (clean rfl) width left
   obtain ⟨heap, out, _, eq, hit, boxed, written, same, boxPath⟩ :=
     boxPrefix (rest := post ++ body) (frames := stack) p.adapted p.resolved p.boxIndex boxes
-      (input.trans (read_param scalar)) (ci.trans (read_param cap)) (count.symm ▸ p.valid) (by
-        have lt := (List.getElem?_eq_some_iff.mp cap).choose
-        exact Nat.ne_of_lt ((show h.index < p.receiver.numParams from size ▸ lt).trans_le p.localDst))
+      (input.trans (read_param scalar)) (ci.trans (read_param cap)) (count.symm ▸ dstBound) protectedSlot
   obtain ⟨ls, finalSize, closure, dst, values, finalPath⟩ := immediateWrites_path
     (ls := {out with values := mid.values}) (st := replaceHeap st heap)
     (rest := body) (frames := stack) p.adapted p.resolved rfl (same.trans count) right

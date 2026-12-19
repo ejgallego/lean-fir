@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.AdapterReturn
+import FirBlueprint.Targets.NatAddAdapted
 import Fir.Wasm.Emit.ClosureDispatch
 import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.CallRefinement
@@ -10,7 +10,8 @@ import FirBlueprint.Targets.PapReceiverCode
 
 /-! Source and host execution of a PAP through an intermediary. The
 UInt64 box has a coarser compiler local than its use. Check both target
-filters through exported execution, including the returned payload. -/
+filters through exported execution. The returned address distinguishes
+the two boxes even when they carry the same payload. -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.LeanIR.Impure Fir.LeanIR.InterpreterExamples
 open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
@@ -25,9 +26,12 @@ private def target := decl `project
   #[param x LCNF.ImpureType.void, param y objType, param z objType] objType (.code (.return y))
 private def applyDecl := letDecl r objType (.fvar j #[.fvar z])
 private def freshBox := letDecl z LCNF.ImpureType.tobject (.box u64Type x)
-private def applyCode : LCNF.Code .impure := .let applyDecl (.return r)
-private def body : LCNF.Code .impure := .let freshBox applyCode
-private def receiver := decl `apply #[param x u64Type, param j objType] objType (.code body)
+-- Select either the receiver box or the callback result for the final read.
+private def selected (keepBox : Bool) := if keepBox then z else r
+
+private def applyCode (keepBox : Bool) : LCNF.Code .impure := .let applyDecl (.return (selected keepBox))
+private def body (keepBox : Bool) : LCNF.Code .impure := .let freshBox (applyCode keepBox)
+private def receiver (keepBox : Bool) := decl `apply #[param x u64Type, param j objType] objType (.code (body keepBox))
 private def kinds : Array AbiKind := #[.erased, .object, .object]
 private def inputs : Array (LCNF.Arg .impure) := #[.erased, .fvar p]
 private def boxDecl := letDecl p LCNF.ImpureType.tobject (.box u64Type u)
@@ -36,22 +40,22 @@ private def invoke := letDecl r objType (.fap `apply #[.fvar u, .fvar c])
 private def code : LCNF.Code .impure := .let invoke (.return r)
 private def entryCode : LCNF.Code .impure := .let boxDecl (.let makePap code)
 private def owner := decl `main #[param u u64Type] objType (.code entryCode)
-private def start (n : UInt64) : MachineState :=
-  { program := ⟨#[target, receiver, owner]⟩
+private def start (keepBox : Bool) (n : UInt64) : MachineState :=
+  { program := ⟨#[target, receiver keepBox, owner]⟩
     control := .code (.let boxDecl (.let makePap code))
     env := [(u, .scalar (.uint64 n))] }
-private def boxed (n : UInt64) : MachineState :=
-  (start n).continueWith (alloc {} (.boxed u64Type (.scalar (.uint64 n)))).1
-    (bind (start n).env p (.object (.heap (start n).runtime.nextLocation))) (.let makePap code)
-private def caps (n : UInt64) : Array Value :=
-  #[.erased, .object (.heap (start n).runtime.nextLocation)]
+private def boxed (keepBox : Bool) (n : UInt64) : MachineState :=
+  (start keepBox n).continueWith (alloc {} (.boxed u64Type (.scalar (.uint64 n)))).1
+    (bind (start keepBox n).env p (.object (.heap (start keepBox n).runtime.nextLocation))) (.let makePap code)
+private def caps (keepBox : Bool) (n : UInt64) : Array Value :=
+  #[.erased, .object (.heap (start keepBox n).runtime.nextLocation)]
 
 example : boxResultKind u64Type .tobject = .tobject := rfl
 example : kindsRefine #[.erased, .tobject] (kinds.extract 0 2) = false := by decide +kernel
 example : kindsRefine #[.object, .object] (kinds.extract 0 2) = false := by decide +kernel
 
-private def capture (n : UInt64) : Capture (boxed n) `project target kinds (caps n) where
-  start := start n
+private def capture (keepBox : Bool) (n : UInt64) : Capture (boxed keepBox n) `project target kinds (caps keepBox n) where
+  start := start keepBox n
   extra := [(p, .object)]
   entry := {
     name := `main, owner, body := entryCode, kinds := #[.uint64]
@@ -65,8 +69,8 @@ private def capture (n : UInt64) : Capture (boxed n) `project target kinds (caps
   decl := makePap
   args := inputs
   cont := code
-  preparation := .step (d := boxDecl) (k := .let makePap code) (s := start n)
-    (v := .object (.heap (start n).runtime.nextLocation))
+  preparation := .step (d := boxDecl) (k := .let makePap code) (s := start keepBox n)
+    (v := .object (.heap (start keepBox n).runtime.nextLocation))
     (rt := (alloc {} (.boxed u64Type (.scalar (.uint64 n)))).1)
     .nil rfl (.heapBox boxUsesTaggedRepresentation_uint64) rfl
   control := rfl
@@ -82,36 +86,36 @@ private def capture (n : UInt64) : Capture (boxed n) `project target kinds (caps
     MachineState.continueWith, caps, Bind.bind, Except.bind, Pure.pure, Except.pure]
   short := by decide
 
-example (n : UInt64) :
-    FirTalos.Concrete.SemanticValuesAtAbi [.erased, .object] (caps n).toList :=
-  (capture n).allocate.2.2
+example (keepBox : Bool) (n : UInt64) :
+    FirTalos.Concrete.SemanticValuesAtAbi [.erased, .object] (caps keepBox n).toList :=
+  (capture keepBox n).allocate.2.2
 
 -- The stronger W6 condition on allocations excludes this descriptor,
 -- even on the unpadded program with the exact same target definition.
-example :
-    ¬ ClosureAllocationAbiCompatible (start 0).program `project 3 #[.erased, .tobject] := by
+example (keepBox : Bool) :
+    ¬ ClosureAllocationAbiCompatible (start keepBox 0).program `project 3 #[.erased, .tobject] := by
   rintro ⟨d,ks,find,params,_,refines⟩
-  have found : (start 0).program.findDecl? `project = some target := rfl
+  have found : (start keepBox 0).program.findDecl? `project = some target := rfl
   rw [found] at find
   cases find
-  have typed : declarationParameterKinds? (start 0).program target = some kinds :=
-    (capture 0).params
+  have typed : declarationParameterKinds? (start keepBox 0).program target = some kinds :=
+    (capture keepBox 0).params
   rw [typed] at params
   cases params
   have fail : kindsRefine #[.erased, .tobject] (kinds.extract 0 2) = false := by decide +kernel
   exact Bool.false_ne_true (fail.symm.trans refines)
 
-private def hop (n : UInt64) : NamedHop (capture n) where
-  before := (capture n).bound
+private def hop (keepBox : Bool) (n : UInt64) : NamedHop (capture keepBox n) where
+  before := (capture keepBox n).bound
   pass := .direct
   decl := invoke
   cont := .return r
   name := `apply
   args := #[.fvar u, .fvar c]
-  values := #[.scalar (.uint64 n), .object (.heap (boxed n).runtime.nextLocation)]
-  receiver := receiver
-  body := body
-  env := [(j, .object (.heap (boxed n).runtime.nextLocation)), (x, .scalar (.uint64 n))]
+  values := #[.scalar (.uint64 n), .object (.heap (boxed keepBox n).runtime.nextLocation)]
+  receiver := receiver keepBox
+  body := body keepBox
+  env := [(j, .object (.heap (boxed keepBox n).runtime.nextLocation)), (x, .scalar (.uint64 n))]
   actual := #[.uint64, .object]
   kinds := #[.uint64, .object]
   params := by
@@ -132,44 +136,49 @@ private def hop (n : UInt64) : NamedHop (capture n) where
   internal := rfl
   distinct := by simp [receiver, decl, param, x, j]
   bound := rfl
-  valid := by decide
+  valid := by change 1 < 2; decide
   position := rfl
 
-private def ready (n : UInt64) : MachineState :=
-  let st := (hop n).entry
+private def ready (keepBox : Bool) (n : UInt64) : MachineState :=
+  let st := (hop keepBox n).entry
   st.continueWith (alloc st.runtime (.boxed u64Type (.scalar (.uint64 n)))).1
-    (bind st.env z (.object (.heap st.runtime.nextLocation))) applyCode
+    (bind st.env z (.object (.heap st.runtime.nextLocation))) (applyCode keepBox)
 
-private theorem operands (n : UInt64) :
-    OperandSteps (hop n).entry (ready n) ([(z, .object)]) :=
-  .step (d := freshBox) (k := applyCode) (s := (hop n).entry)
-    (v := .object (.heap (hop n).entry.runtime.nextLocation))
-    (rt := (alloc (hop n).entry.runtime (.boxed u64Type (.scalar (.uint64 n)))).1)
+private theorem operands (keepBox : Bool) (n : UInt64) :
+    OperandSteps (hop keepBox n).entry (ready keepBox n) ([(z, .object)]) :=
+  .step (d := freshBox) (k := applyCode keepBox) (s := (hop keepBox n).entry)
+    (v := .object (.heap (hop keepBox n).entry.runtime.nextLocation))
+    (rt := (alloc (hop keepBox n).entry.runtime (.boxed u64Type (.scalar (.uint64 n)))).1)
     .nil rfl (.heapBox boxUsesTaggedRepresentation_uint64) rfl
 
-private def pending (n : UInt64) : MachineState :=
-  { pushBindFrame (ready n) applyDecl (.return r) with
-    control := .invokeValue (.object (.heap (boxed n).runtime.nextLocation))
-      #[.object (.heap (hop n).entry.runtime.nextLocation)] }
+private def pending (keepBox : Bool) (n : UInt64) : MachineState :=
+  { pushBindFrame (ready keepBox n) applyDecl (.return (selected keepBox)) with
+    control := .invokeValue (.object (.heap (boxed keepBox n).runtime.nextLocation))
+      #[.object (.heap (hop keepBox n).entry.runtime.nextLocation)] }
 
 private def advance (st : MachineState) : MachineState :=
   match coreStep st with
   | .next next => next
   | _ => st
 
-private def ctx (n : UInt64) : Fir.Wasm.Context :=
-  { program := (start n).program, cachedDeclarations := #[]
+private def ctx (keepBox : Bool) (n : UInt64) : Fir.Wasm.Context :=
+  { program := (start keepBox n).program, cachedDeclarations := #[]
     localKinds := [(x, .uint64), (j, .object), (z, .tobject), (r, .object)] }
 
-private def site (n : UInt64) :
-    SaturatedClosureCallSite (ctx n) applyDecl (ready n).env where
+-- Both filters share the same data and differ only in the candidate set.
+private def filteredCtx (keepBox : Bool) (n : UInt64) (filter : Option (Array Name)) :=
+  { ctx keepBox n with closureCandidates? := filter.map fun ns : Array Name =>
+      (ctx keepBox n).program.decls.filter fun d => ns.contains d.name }
+
+private def site (keepBox : Bool) (n : UInt64) (filter : Option (Array Name) := none) :
+    SaturatedClosureCallSite (filteredCtx keepBox n filter) applyDecl (ready keepBox n).env where
   closureId := j
   closureKind := .object
-  sourceClosure := .object (.heap (boxed n).runtime.nextLocation)
+  sourceClosure := .object (.heap (boxed keepBox n).runtime.nextLocation)
   args := #[.fvar z]
   argumentCode := [.localGet z]
   argumentKinds := #[.tobject]
-  semanticArgs := #[.object (.heap (hop n).entry.runtime.nextLocation)]
+  semanticArgs := #[.object (.heap (hop keepBox n).entry.runtime.nextLocation)]
   resultKind := .object
   valueEq := rfl
   kindEq := rfl
@@ -181,24 +190,34 @@ private def site (n : UInt64) :
   nonempty := rfl
   sourceLookup := rfl
   resultCompiled := rfl
-  selectedTargetsFromProgram := fun h => h
+  selectedTargetsFromProgram := by
+    intro candidate mem
+    cases filter with
+    | none => exact mem
+    | some names =>
+      simp only [filteredCtx, Option.map_some, Option.getD_some, Array.toList_filter,
+        List.mem_filter] at mem
+      exact mem.1
 
 -- Parameter 1 is the closure. A second box in the receiver must preserve it.
-private theorem entryPaths (n : UInt64) :
-    (∃ fuel, NamedEntry.CoreSteps fuel (start n) (advance (pending n))) ∧
-    CallbackSource (ready n) (advance (pending n)) applyDecl (.return r) target
-      (caps n ++ (site n).semanticArgs) (.return y) ∧
-    PrefixDispatch (hop n) n (site n) none
-      (withWitness (CallbackReady [(z, .object)] (site n).args (site n).semanticArgs .object
-        (CallbackState (advance (pending n)))) NumericHop.mapped) ∧
-    PrefixDispatch (hop n) n (selectSite (targets (ctx n).program) (site n))
-      (some (targets (ctx n).program))
-      (withWitness (CallbackReady [(z, .object)] (site n).args (site n).semanticArgs .object
-        (CallbackState (advance (pending n)))) NumericHop.mapped) := by
-  refine compiled_dispatch_both (hop n) (site n)
-    (k := .return r) (body := .return y) (pending := pending n)
-    (t := advance (pending n)) (actual := #[.object]) (result := .object)
-    rfl (operands n) rfl rfl rfl ?_ ?_ ?_ rfl rfl rfl ?_ rfl ?_ ?_ rfl rfl rfl ?_ n ?_ rfl
+private theorem entryPaths (keepBox : Bool) (n : UInt64) :
+    (∃ fuel, NamedEntry.CoreSteps fuel (start keepBox n) (advance (pending keepBox n))) ∧
+    CallbackSource (ready keepBox n) (advance (pending keepBox n)) applyDecl (.return (selected keepBox)) target
+      (caps keepBox n ++ (site keepBox n).semanticArgs) (.return y) ∧
+    (∃ rc, 1 ≤ rc ∧ findCell? (advance (pending keepBox n)).runtime.heap
+      (hop keepBox n).before.runtime.nextLocation =
+      some {Fir.Wasm.Concrete.semanticBoxCell (.uint64 n) with rc}) ∧
+    PrefixDispatch (hop keepBox n) n (site keepBox n) none
+      (withWitness (CallbackReady [(z, .object)] (site keepBox n).args (site keepBox n).semanticArgs .object
+        (CallbackState (advance (pending keepBox n)))) NumericHop.mapped) ∧
+    PrefixDispatch (hop keepBox n) n (selectSite (targets (ctx keepBox n).program) (site keepBox n))
+      (some (targets (ctx keepBox n).program))
+      (withWitness (CallbackReady [(z, .object)] (site keepBox n).args (site keepBox n).semanticArgs .object
+        (CallbackState (advance (pending keepBox n)))) NumericHop.mapped) := by
+  refine compiled_dispatch_both (hop keepBox n) (site keepBox n)
+    (k := .return (selected keepBox)) (body := .return y) (pending := pending keepBox n)
+    (t := advance (pending keepBox n)) (actual := #[.object]) (result := .object)
+    rfl (operands keepBox n) rfl rfl rfl ?_ ?_ ?_ rfl rfl rfl ?_ rfl ?_ ?_ rfl rfl rfl ?_ n ?_ rfl
   · change Array.mapM _ #[LCNF.Arg.fvar z] = _
     simp [supportedArgKind?, findLocalKind?, List.mapM_cons]
   · change kindsRefine #[.object] (kinds.extract 2 3) = true
@@ -208,7 +227,7 @@ private theorem entryPaths (n : UInt64) :
       Pure.pure, Except.pure, pending, pushBindFrame]
     rfl
   · simp [target, decl, param, x, y, z]
-  · change [target, receiver, owner].Pairwise (fun a b => a.name ≠ b.name)
+  · change [target, receiver keepBox, owner].Pairwise (fun a b => a.name ≠ b.name)
     simp [target, receiver, owner, decl]
   · intro id kind found v hit
     change findLocalKind? [(x, .uint64), (j, .object), (z, .tobject), (r, .object)] id = _ at found
@@ -231,12 +250,12 @@ private theorem entryPaths (n : UInt64) :
 namespace Compiled
 
 open Fir.Wasm.Concrete
-private def program := (start 0).program
+private def program (keepBox : Bool) := (start keepBox 0).program
 
-private def filterFor (early : Bool) := if early then some (targets program) else none
+private def filterFor (keepBox : Bool) (early : Bool) := if early then some (targets (program keepBox)) else none
 
-private def artifact (early : Bool) := do
-  let sm ← (lowerWithClosureTargetFilter program (filterFor early)).toOption
+private def artifact (keepBox : Bool) (early : Bool) := do
+  let sm ← (lowerWithClosureTargetFilter (program keepBox) (filterFor keepBox early)).toOption
   let m ← (FirTalos.adapt sm).toOption
   let hosts ← (FirTalos.Concrete.resolveHosts sm).toOption
   pure (sm,m,hosts)
@@ -251,41 +270,44 @@ private theorem applyPrinted : (`apply : Name).toString = "apply" := by
 
 attribute [local cbv_eval] projectPrinted applyPrinted mainPrinted
 
-private def receiverCtx (early : Bool) :=
-  { ctx 0 with closureCandidates? := (filterFor early).map fun (ns : Array Name) =>
-      program.decls.filter fun d => ns.contains d.name }
+private def receiverCtx (keepBox : Bool) (early : Bool) :=
+  filteredCtx keepBox 0 (filterFor keepBox early)
 
 private def mainBindings : LocalKinds := [(u,.uint64), (p,.tobject), (c,.object), (r,.object)]
 
-private def ownerCtx (early : Bool) := { receiverCtx early with localKinds := mainBindings }
+private def ownerCtx (keepBox : Bool) (early : Bool) := { receiverCtx keepBox early with localKinds := mainBindings }
 
 private def fields : Array AbiKind := #[.erased, .tobject]
 private def papId (early : Bool) := if early then 5 else 7
 private def receiverId (early : Bool) := if early then 7 else 9
 private def receiverPrefix : Wasm.Program := [.localGet 0, .call 0, .localSet 2]
 private def tailCode : Wasm.Program := [.localSet 3, .localGet 3, .ret]
-private def dispatch (early : Bool) :=
-  compileClosureDispatch (receiverCtx early) r j .object [.localGet z] #[.tobject]
+private def selectedSlot (keepBox : Bool) := if keepBox then 2 else 3
+private def receiverTail (keepBox : Bool) : Wasm.Program :=
+  [.localSet 3, .localGet (selectedSlot keepBox), .ret]
+private def selectedLocation (keepBox : Bool) (n : UInt64) : Location :=
+  if keepBox then (hop keepBox n).entry.runtime.nextLocation
+  else (start keepBox n).runtime.nextLocation
 
 -- Compute the table entries and remaining operand and index facts once.
 -- The two modules differ in both their import and function indices.
-private def rows (early : Bool) : Prop :=
-  match artifact early with
+private def rows (keepBox : Bool) (early : Bool) : Prop :=
+  match artifact keepBox early with
   | none => False
   | some (sm,m,_) =>
     match sm.functions[2]?, m.wasmModule.funcs[1]?, m.wasmModule.funcs[2]? with
     | some caller, some recv, some entry =>
       caller.name = `main ∧
-      compilePartialArguments (ownerCtx early) target inputs = .ok ([.i32Const .erased 0,.localGet p], fields) ∧
+      compilePartialArguments (ownerCtx keepBox early) target inputs = .ok ([.i32Const .erased 0,.localGet p], fields) ∧
       FirTalos.instructions sm caller [] [.i32Const .erased 0,.localGet p] = .ok [.const 0,.localGet 1] ∧
       FirTalos.callIndex? sm (.runtime (.partialApply `project 3 2 fields .object)) = some (papId early) ∧
-      compileDeclarationArguments (ownerCtx early) receiver #[.fvar u,.fvar c] =
+      compileDeclarationArguments (ownerCtx keepBox early) (receiver keepBox) #[.fvar u,.fvar c] =
         .ok ([.localGet u, .localGet c], #[.uint64, .object]) ∧
       FirTalos.instructions sm caller [] [.localGet u, .localGet c] = .ok [.localGet 0,.localGet 2] ∧
       FirTalos.callIndex? sm (.declaration `apply) = some (receiverId early) ∧
       receiverId early - m.wasmModule.imports.length = 1 ∧
       FirTalos.callIndex? sm (.runtime (.box .uint64 .tobject)) = some 0 ∧
-      recv.numParams = 2 ∧ recv.locals.length = 2 ∧ recv.results.length = 1 ∧
+      recv.results.length = 1 ∧
       entry.numParams = 1 ∧ entry.results.length = 1 ∧
       m.wasmModule.findExport "main" = some (m.wasmModule.imports.length + 2) ∧
       entry.locals = [.i32, .i32, .i32] ∧
@@ -295,14 +317,14 @@ private def rows (early : Bool) : Prop :=
 
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1000000 in
-private theorem builds (early : Bool) : rows early := by
-  cases early <;> cbv <;> repeat' first | rfl | apply And.intro
+private theorem builds (keepBox : Bool) (early : Bool) : rows keepBox early := by
+  cases keepBox <;> cases early <;> cbv <;> repeat' first | rfl | apply And.intro
 
 open private findFVar?_kind_of_findLocalKind? from FirTalos.ConcreteReuseCapacityCacheCorrectness
 
-private theorem aligned {caller : Fir.Wasm.Function}
+private theorem aligned (keepBox : Bool) {caller : Fir.Wasm.Function}
     (early : Bool) (bindings : functionBindings caller = mainBindings) :
-    LocalLayoutAligned (ownerCtx early) caller := by
+    LocalLayoutAligned (ownerCtx keepBox early) caller := by
   intro id k hit
   unfold getLocal at hit
   split at hit <;> rename_i result
@@ -314,7 +336,7 @@ private theorem aligned {caller : Fir.Wasm.Function}
 private def frame (n : UInt64) (word : Word32) (stack : List Wasm.Value) : Wasm.Locals :=
   ⟨[.i64 n], [.i32 (UInt32.ofNat word.value), .i32 0, .i32 0], stack⟩
 
-private theorem firstBox (sm : Fir.Wasm.Module) (m : FirTalos.AdaptedModule)
+private theorem firstBox (keepBox : Bool) (sm : Fir.Wasm.Module) (m : FirTalos.AdaptedModule)
     {caller : Fir.Wasm.Function} (bindings : functionBindings caller = mainBindings)
     (n : UInt64) (stack : List Wasm.Value) :
     let init := initialStore sm m.wasmModule
@@ -323,7 +345,7 @@ private theorem firstBox (sm : Fir.Wasm.Module) (m : FirTalos.AdaptedModule)
       heap.AddressSpaceBudget ((ClosureLayout.ofCaptures fields).allocationBytes +
         boxScalarAllocationBytes) ∧
       w.closureDispatch = sm.closureDispatch ∧ w.closureDescriptors = sm.closureDescriptors ∧
-      FirTalos.Concrete.StateRelated caller (boxed n).runtime (boxed n).env
+      FirTalos.Concrete.StateRelated caller (boxed keepBox n).runtime (boxed keepBox n).env
         (replaceHeap init heap) (frame n word stack) w := by
   intro init
   have startRel : ConcreteRuntimeRel init.host.runtime
@@ -362,10 +384,10 @@ private theorem firstBox (sm : Fir.Wasm.Module) (m : FirTalos.AdaptedModule)
 
 -- Keep the callback entry visible in the path from the first caller
 -- instruction through both returns, including the intermediate witness.
-private def returnPath (n : UInt64) (early : Bool) (stack : List Wasm.Value)
+private def returnPath (keepBox : Bool) (n : UInt64) (early : Bool) (stack : List Wasm.Value)
     (frames : List StructuredWasmFrame) : Prop :=
-  ∃ v : NumericHop (hop n) n,
-    lowerWithClosureTargetFilter program (filterFor early) = .ok v.sm ∧
+  ∃ v : NumericHop (hop keepBox n) n,
+    lowerWithClosureTargetFilter (program keepBox) (filterFor keepBox early) = .ok v.sm ∧
     ∃ entry, v.m.wasmModule.funcs[2]? = some entry ∧ entry.numParams = 1 ∧
       entry.results.length = 1 ∧
       v.m.wasmModule.findExport "main" = some (v.m.wasmModule.imports.length + 2) ∧
@@ -378,37 +400,41 @@ private def returnPath (n : UInt64) (early : Bool) (stack : List Wasm.Value)
       let init := initialStore v.sm v.m.wasmModule
       boxScalar init.host.runtime.heap (.uint64 n) = .ok (heap,word) ∧
       v.initial = replaceHeap init heap ∧ v.ls = frame n word stack) ∧
-    let t := advance (pending n)
-    let old := Value.object (.heap (start n).runtime.nextLocation)
-    (∃ count, NamedEntry.CoreSteps count (start n) t) ∧
-    NamedEntry.CoreSteps 2 t (resumeReceiver (ready n) t applyDecl (.return r) old) ∧
-    NamedEntry.CoreSteps 2 (resumeReceiver (ready n) t applyDecl (.return r) old)
-      ((hop n).restored t old) ∧
+    let t := advance (pending keepBox n)
+    let old := Value.object (.heap (start keepBox n).runtime.nextLocation)
+    (∃ count, NamedEntry.CoreSteps count (start keepBox n) t) ∧
+    NamedEntry.CoreSteps 2 t (resumeReceiver (ready keepBox n) t applyDecl (.return (selected keepBox)) old) ∧
+    NamedEntry.CoreSteps 2 (resumeReceiver (ready keepBox n) t applyDecl (.return (selected keepBox)) old)
+      ((hop keepBox n).restored t (.object (.heap (selectedLocation keepBox n)))) ∧
     ∃ cost sf fn st ls w saved ret, ∃ receiverLocals callerLocals : Wasm.Locals, ∃ physical,
       sf ∈ v.sm.functions ∧ sf.name = `project ∧ FirTalos.function v.sm sf = .ok fn ∧
-      FirTalos.Concrete.StateRelated sf (advance (pending n)).runtime
-        (advance (pending n)).env st ls w ∧
+      FirTalos.Concrete.StateRelated sf (advance (pending keepBox n)).runtime
+        (advance (pending keepBox n)).env st ls w ∧
       FinitePath (StructuredWasmStep v.m.wasmModule v.hosts.env) cost
         ⟨v.initial, .running v.ls (v.code ++ tailCode), frames⟩
         ⟨st, .running ls fn.body, saved ++ frames⟩ ∧
-      PhysicalValueRel w .object physical old ∧
-      receiverLocals.get 3 = some physical ∧
+      (∃ rc, 1 ≤ rc ∧ findCell? t.runtime.heap (selectedLocation keepBox n) =
+        some {semanticBoxCell (.uint64 n) with rc}) ∧
+      PhysicalValueRel w .object physical (.object (.heap (selectedLocation keepBox n))) ∧
+      receiverLocals.get (selectedSlot keepBox) = some physical ∧
+      (∃ callback, receiverLocals.get 3 = some callback ∧ PhysicalValueRel w .object callback old ∧
+        (keepBox = true → physical ≠ callback)) ∧
       FinitePath (StructuredWasmStep v.m.wasmModule v.hosts.env) ret
         ⟨st, .running ls fn.body, saved ++ frames⟩
-        ⟨st, .running {receiverLocals with values := []} (.localGet 3 :: tailCode),
+        ⟨st, .running {receiverLocals with values := []} (.localGet 3 :: receiverTail keepBox),
           .call v.receiver.results.length v.ls.values callerLocals tailCode :: frames⟩ ∧
       FinitePath (StructuredWasmStep v.m.wasmModule v.hosts.env) 8
-        ⟨st, .running {receiverLocals with values := []} (.localGet 3 :: tailCode),
+        ⟨st, .running {receiverLocals with values := []} (.localGet 3 :: receiverTail keepBox),
           .call v.receiver.results.length v.ls.values callerLocals tailCode :: frames⟩
         ⟨st, .returning (physical :: stack), frames⟩
 
 -- No module, site, allocation or local-read assumptions. Exercise both
 -- dispatch routes of entryPaths on an arbitrary UInt64 and preserved caller stack.
-private theorem checksReturn (early : Bool) (n : UInt64) (stack : List Wasm.Value)
-    (frames : List StructuredWasmFrame) : returnPath n early stack frames := by
-  have built := builds early
+private theorem checksReturn (keepBox : Bool) (early : Bool) (n : UInt64) (stack : List Wasm.Value)
+    (frames : List StructuredWasmFrame) : returnPath keepBox n early stack frames := by
+  have built := builds keepBox early
   unfold rows artifact at built
-  cases l : lowerWithClosureTargetFilter program (filterFor early) with
+  cases l : lowerWithClosureTargetFilter (program keepBox) (filterFor keepBox early) with
   | error _ => simp [l, Except.toOption] at built
   | ok sm =>
   cases a : FirTalos.adapt sm with
@@ -421,9 +447,9 @@ private theorem checksReturn (early : Bool) (n : UInt64) (stack : List Wasm.Valu
   split at built
   · rename_i caller recv entry hCaller hRecv hEntry
     obtain ⟨mainName, partialRow, adapted, papIndex, compiled, named, namedIndex,
-      sub, boxIndex, len, loc, out, num, results, exported, zeroes, tid, did⟩ := built
-    have unique : (ctx n).program.NamesUnique := by
-      change [target, receiver, owner].Pairwise (fun a b => a.name ≠ b.name)
+      sub, boxIndex, out, num, results, exported, zeroes, tid, did⟩ := built
+    have unique : (ctx keepBox n).program.NamesUnique := by
+      change [target, receiver keepBox, owner].Pairwise (fun a b => a.name ≠ b.name)
       simp [target, receiver, owner, decl]
     obtain ⟨ps, ls⟩ := lowered_layout (d := owner) (name := `main) (code := entryCode)
       unique rfl l (Array.mem_of_getElem? hCaller) mainName rfl
@@ -433,26 +459,28 @@ private theorem checksReturn (early : Bool) (n : UInt64) (stack : List Wasm.Valu
     have paramSize : caller.params.size = 1 := by rw [← Array.length_toList, ps]; rfl
     have localSize : caller.locals.size = 3 := by rw [← Array.length_toList, ls]; rfl
     obtain ⟨heap, word, w, boxedStep, reserve, table, layouts, state⟩ :=
-      firstBox sm m bindings n stack
-    let v : NumericHop (hop n) n := {
+      firstBox keepBox sm m bindings n stack
+    have size : ConcreteLocalFrameAligned caller (boxed keepBox n).runtime (boxed keepBox n).env
+        (replaceHeap (initialStore sm m.wasmModule) heap) (frame n word stack) w :=
+      ⟨paramSize.symm, localSize.symm⟩
+    have binder : findFVar? (functionBindings caller) c = some 2 := by rw [bindings]; rfl
+    let v : NumericHop (hop keepBox n) n := {
       sm, m, hosts, adapted := a, resolved := res, caller
-      ctx := ownerCtx early, program := rfl, aligned := aligned early bindings
+      ctx := ownerCtx keepBox early, program := rfl, aligned := aligned keepBox early bindings
       labels := [], raw := [.i32Const .erased 0, .localGet p], fields
       captures := [.const 0, .localGet 1], partialArgs := partialRow, operands := adapted
       kind := .object, pap := papId early, papIndex
-      slot := 2, binder := by rw [bindings]; rfl
+      slot := 2, binder
       retain := [], retained := rfl, named := [.localGet 0, .localGet 2]
       namedArgs := ⟨_, _, compiled, named⟩, call := receiverId early, namedIndex
       receiver := recv, found := by rw [sub]; exact hRecv
       input := 0, inputSlot := 0, scalar := rfl, separate := by decide
       boxId := 0, boxKind := .tobject, boxIndex, dst := 2
-      valid := by rw [len, loc]; decide
-      localDst := len.le
       initial := replaceHeap (initialStore sm m.wasmModule) heap
-      ls := frame n word stack, w, state, fits := by change 2 < 1 + 3; decide, read := rfl
+      ls := frame n word stack, w, state, fits := size.validIndex binder, read := rfl
       dispatch := table, descriptors := layouts, installed := rfl, layouts := rfl
       resources := ⟨by decide, ⟨_, _, tid, did⟩, reserve⟩ }
-    obtain ⟨raw, origin, entryEq⟩ := adapted_body (program := program) (d := owner) (name := `main) (code := entryCode)
+    obtain ⟨raw, origin, entryEq⟩ := adapted_body (program := program keepBox) (d := owner) (name := `main) (code := entryCode)
       unique rfl rfl l a hCaller mainName hEntry
     have explicit : ExplicitReturn entryCode := by
       repeat' apply ExplicitReturn.bind
@@ -461,13 +489,13 @@ private theorem checksReturn (early : Bool) (n : UInt64) (stack : List Wasm.Valu
           (explicit.last (d := owner) (name := `main) unique rfl rfl l
           (Array.mem_of_getElem? hCaller) mainName),
       List.append_nil] at entryEq
-    have cache : cachedDeclarationNames program = #[] := by cbv
-    have context : loweredContext program (filterFor early) caller = ownerCtx early := by
+    have cache : cachedDeclarationNames (program keepBox) = #[] := by cbv
+    have context : loweredContext (program keepBox) (filterFor keepBox early) caller = ownerCtx keepBox early := by
       unfold loweredContext
       rw [bindings, cache]
       rfl
     rw [context] at origin
-    have boxedValue : compileLetValue (ownerCtx early) boxDecl =
+    have boxedValue : compileLetValue (ownerCtx keepBox early) boxDecl =
         .ok [.localGet u, .call (.runtime (.box .uint64 .tobject))] := rfl
     have first : findFVar? (functionBindings caller) u = some 0 := by rw [bindings]; rfl
     have toSlot : findFVar? (functionBindings caller) p = some 1 := by rw [bindings]; rfl
@@ -500,104 +528,128 @@ private theorem checksReturn (early : Bool) (n : UInt64) (stack : List Wasm.Valu
       rw [row]
       exact importSet (step := boxStep .uint64 .tobject) (rest := v.code ++ tailCode)
         (.localGet read .nil) a res boxIndex rfl rfl rfl ran wrote
-    have shape : v.receiverPrefix receiverPrefix := ⟨[], [], rfl, rfl, rfl⟩
-    obtain ⟨toCallback, source, ordinary, filtered⟩ := entryPaths n
+    obtain ⟨toCallback, source, liveBox, ordinary, filtered⟩ := entryPaths keepBox n
     obtain ⟨sf, atR, sameR, params, rawR, bodyR, compiledR⟩ := v.receiverOrigin unique l
     have memR : sf ∈ sm.functions := Array.mem_of_getElem? atR
-    obtain ⟨pr, lr⟩ := lowered_layout (d := receiver) (name := `apply) (code := body)
+    obtain ⟨pr, lr⟩ := lowered_layout (d := receiver keepBox) (name := `apply) (code := body keepBox)
       unique rfl l memR sameR rfl [(x,.uint64), (j,.object)] [(z,.tobject), (r,.object)]
       (by cbv) (by cbv)
-    have layoutR : functionBindings sf = (ctx 0).localKinds := by
+    have layoutR : functionBindings sf = (ctx keepBox 0).localKinds := by
       rw [functionBindings, pr, lr]; rfl
     change recv.body = rawR ++ functionTerminal sm sf at compiledR
-    have direct : ExplicitReturn body := by
+    have direct : ExplicitReturn (body keepBox) := by
       repeat' apply ExplicitReturn.bind
       exact ExplicitReturn.ret
     rw [FirBlueprint.Targets.functionTerminalOfFinalReturn sm sf
-          (direct.last (d := receiver) (name := `apply) unique rfl rfl l
+          (direct.last (d := receiver keepBox) (name := `apply) unique rfl rfl l
           memR sameR),
       List.append_nil] at compiledR
-    have contextR : loweredContext program (filterFor early) sf = receiverCtx early := by
+    have contextR : loweredContext (program keepBox) (filterFor keepBox early) sf = receiverCtx keepBox early := by
       unfold loweredContext
       rw [layoutR, cache]
       rfl
-    change CodeAdapted (loweredContext program (filterFor early) sf) sm sf [] body rawR at bodyR
+    change CodeAdapted (loweredContext (program keepBox) (filterFor keepBox early) sf) sm sf [] (body keepBox) rawR at bodyR
     rw [contextR] at bodyR
     have scalar : findFVar? (functionBindings sf) x = some 0 := by rw [layoutR]; rfl
     have boxedDst : findFVar? (functionBindings sf) z = some 2 := by rw [layoutR]; rfl
+    have shape : v.receiverPrefix receiverPrefix :=
+      ⟨(hop keepBox n).distinctBoxSlot params (by change j.name ≠ z.name; decide) boxedDst,
+        [], [], rfl, rfl, rfl⟩
     have reads : readsBoxInputs [(z,.object)] sf 2 #[.fvar z] = true := by
       simp [readsBoxInputs, boxedDst, findLocalKind?]
-    have fresh : compileLetValue (receiverCtx early) freshBox =
+    have fresh : compileLetValue (receiverCtx keepBox early) freshBox =
         .ok [.localGet x, .call (.runtime (.box .uint64 .tobject))] := rfl
-    obtain ⟨call, adaptedCall, prefixEq⟩ := boxCode (k := applyCode)
+    obtain ⟨call, adaptedCall, prefixEq⟩ := boxCode (k := applyCode keepBox)
       fresh scalar boxIndex boxedDst bodyR
-    have foundCall : ∃ code i, FirTalos.instructions sm sf [] (dispatch early) = .ok code ∧
-        findFVar? (functionBindings sf) r = some i ∧
-        call = code ++ [.localSet i, .localGet i, .ret] := by
-      cases early
-      · exact dispatchReturning (site n) adaptedCall
-      · exact dispatchReturning (selectSite (targets (ctx n).program) (site n)) adaptedCall
-    obtain ⟨code, i, numeric, ri, sameCall⟩ := foundCall
+    let chosen := site keepBox n (filterFor keepBox early)
+    obtain ⟨code, i, j, numeric, ri, readSlot, sameCall⟩ :=
+      dispatchReturning (id := selected keepBox) chosen adaptedCall
     have actual : i = 3 := by rw [layoutR] at ri; exact Option.some.inj ri.symm
     subst i
-    have receiverBody : recv.body = receiverPrefix ++ (code ++ tailCode) := by
+    have actualRead : j = selectedSlot keepBox := by
+      rw [layoutR] at readSlot
+      cases keepBox <;> exact Option.some.inj readSlot.symm
+    subst j
+    have receiverBody : recv.body = receiverPrefix ++ (code ++ receiverTail keepBox) := by
       rw [compiledR, prefixEq, sameCall]
       rfl
-    cases early
-    case' false =>
-      have reached := NumericHop.Dispatch.project (ordinary v) rfl unique source
-        (sf := sf) (ri := 3) (code := code) l params numeric shape receiverBody ri reads
-        tailCode frames
-    case' true =>
-      have reached := NumericHop.Dispatch.project (filtered v) rfl unique source
-        (sf := sf) (ri := 3) (code := code) l params numeric shape receiverBody ri reads
-        tailCode frames
-    all_goals
-      obtain ⟨value,hit,_,steps,after,ls,saved,w',physical,next,misses,loads,supplied,
-        _,_,runtime,clear,growth,mapped,layout,_,broad,_,get,src,fn,callee,inner,mem,same,row,related,path,resumed⟩ := reached
-      have old : lookup (advance (pending n)).env y =
-          some (.object (.heap (start n).runtime.nextLocation)) := by rfl
-      cases Option.some.inj (old.symm.trans hit)
+    -- Select a dispatch once and use the same return proof in both cases.
+    have pathFor : PrefixDispatch (hop keepBox n) n chosen (filterFor keepBox early)
+        (withWitness (CallbackReady [(z, .object)] chosen.args chosen.semanticArgs .object
+          (CallbackState (advance (pending keepBox n)))) NumericHop.mapped) := by
+      cases early
+      · exact ordinary
+      · exact filtered
+    have reached := NumericHop.Dispatch.project (pathFor v) rfl unique source
+      (sf := sf) (ri := 3) (code := code) l params numeric shape receiverBody ri reads
+      tailCode frames
+    obtain ⟨value,hit,_,steps,after,ls,saved,w',physical,next,misses,loads,supplied,
+      _,_,runtime,clear,growth,mapped,layout,_,broad,boxRead,write,get,src,fn,callee,inner,mem,same,row,related,path,resumed⟩ := reached
+    have old : lookup (advance (pending keepBox n)).env y =
+        some (.object (.heap (start keepBox n).runtime.nextLocation)) := by rfl
+    cases Option.some.inj (old.symm.trans hit)
 
-      have size : ConcreteLocalFrameAligned v.caller (boxed n).runtime (boxed n).env
-          v.initial v.ls v.w := ⟨paramSize.symm, localSize.symm⟩
-      have producer := (hop n).originEnv (site n) (operands n)
-        (actual := #[.object]) (by
-          change Array.mapM _ #[LCNF.Arg.fvar z] = _
-          simp [supportedArgKind?, findLocalKind?, List.mapM_cons]) source
-      have returned := (broad rfl).ofSemanticValueAtAbi (producer y .object rfl hit)
-      obtain ⟨callerSteps, _, suffix, written, focus⟩ :=
-        NumericHop.tailFocus (p := v) (t := advance (pending n)) (decl := applyDecl)
-          (ck := .object) (frames := frames) toCallback (operands n)
-          runtime clear growth layout mapped rfl (.inl rfl) rfl slot returned get size (CodeAdapted.withSuffix (targetSuffix := []) continuation)
-      refine ⟨toCallback,steps,callerSteps,_,src,fn,after,callee,w',inner,_,next,saved,physical,
-        mem,same,row,related,path,returned,get,resumed,?_⟩
-      rw [show v.receiver.results.length = 1 from out]
-      obtain ⟨_,_,_,last,_,_,finish,yielded,_,_,stackEq⟩ :=
-        ConcreteStructuredCodeFocus.advance_return (module := v.m.wasmModule)
-          (hostEnv := v.hosts.env) (externals := rejectExternals)
-          (result := r) v.aligned (by rfl) focus
-      -- Address uniqueness at this heap value, without assuming tagged uniqueness.
-      obtain ⟨addr, rfl, oldAddr⟩ := returned.heapAddress
-      obtain ⟨_, rfl, fresh⟩ := yielded.valueRelated.heapAddress
-      cases Option.some.inj (oldAddr.symm.trans fresh)
-      have eq : last = ⟨after, .returning (.i32 (UInt32.ofNat addr.value) :: v.ls.values), frames⟩ := by
-        change last.frames = frames at stackEq
-        rw [← stackEq, ← suffix, ← yielded.targetControlEq, ← yielded.targetStoreEq]
-      rw [eq] at finish
-      exact written.trans finish
+    have producer := (hop keepBox n).originEnv (site keepBox n) (operands keepBox n)
+      (actual := #[.object]) (by
+        change Array.mapM _ #[LCNF.Arg.fvar z] = _
+        simp [supportedArgKind?, findLocalKind?, List.mapM_cons]) source
+    have callback := (broad rfl).ofSemanticValueAtAbi (producer y .object rfl hit)
+    -- The fresh word comes from the pre-write local at the post-take
+    -- witness. The write itself supplies the callback word.
+    have survivor : ∃ output,
+        PhysicalValueRel w' .object output (.object (.heap (selectedLocation keepBox n))) ∧
+        next.get (selectedSlot keepBox) = some output ∧
+        lookup (bind (ready keepBox n).env applyDecl.fvarId
+          (.object (.heap (start keepBox n).runtime.nextLocation))) (selected keepBox) =
+          some (.object (.heap (selectedLocation keepBox n))) ∧
+        (keepBox = true → output ≠ physical) := by
+      obtain ⟨found, word, read, rel⟩ := survivingLocal
+        (env := (ready keepBox n).env) (by decide : z.name ≠ r.name)
+        boxedDst ri write boxRead (by rfl)
+        (.object (.heap (start keepBox n).runtime.nextLocation))
+      cases keepBox
+      · exact ⟨physical, callback, get, rfl, by simp⟩
+      · have fresh := rel.ofSemanticValueAtAbi (expected := .object) .object
+        exact ⟨word, fresh, read, found, fun _ =>
+          differentHeapWords runtime.heap.witnessWellFormed (by change (2 : Nat) ≠ 0; decide)
+            fresh callback⟩
+    obtain ⟨output, returned, read, bound, different⟩ := survivor
+    obtain ⟨callerSteps, _, suffix, written, focus⟩ :=
+      NumericHop.tailFocus (p := v) (t := advance (pending keepBox n)) (decl := applyDecl)
+        (ck := .object) (frames := frames) toCallback (operands keepBox n)
+        runtime clear growth layout mapped rfl (.inl rfl) rfl slot returned get read bound size
+        (CodeAdapted.withSuffix (targetSuffix := []) continuation)
+    refine ⟨toCallback,steps,callerSteps,_,src,fn,after,callee,w',inner,_,next,saved,output,
+      mem,same,row,related,path,?_,returned,read,⟨physical,get,callback,different⟩,resumed,?_⟩
+    · cases keepBox
+      · exact ⟨1, le_rfl, rfl⟩
+      · exact liveBox
+    rw [show v.receiver.results.length = 1 from out]
+    obtain ⟨_,_,_,last,_,_,finish,yielded,_,_,stackEq⟩ :=
+      ConcreteStructuredCodeFocus.advance_return (module := v.m.wasmModule)
+        (hostEnv := v.hosts.env) (externals := rejectExternals)
+        (result := r) v.aligned (by rfl) focus
+    -- Address uniqueness at this heap value, without assuming tagged uniqueness.
+    obtain ⟨addr, rfl, oldAddr⟩ := returned.heapAddress
+    obtain ⟨_, rfl, fresh⟩ := yielded.valueRelated.heapAddress
+    cases Option.some.inj (oldAddr.symm.trans fresh)
+    have eq : last = ⟨after, .returning (.i32 (UInt32.ofNat addr.value) :: v.ls.values), frames⟩ := by
+      change last.frames = frames at stackEq
+      rw [← stackEq, ← suffix, ← yielded.targetControlEq, ← yielded.targetStoreEq]
+    rw [eq] at finish
+    exact written.trans finish
   · contradiction
 
 -- Connect the same path to the actual exported function. This uses the
 -- adapter's adequacy proof, including Wasm.run's caller suffix convention.
-private theorem checkExport (early : Bool) (n : UInt64) (stack : List Wasm.Value) :
-    let t := advance (pending n)
-    let old := Value.object (.heap (start n).runtime.nextLocation)
+private theorem checkExport (keepBox : Bool) (early : Bool) (n : UInt64) (stack : List Wasm.Value) :
+    let t := advance (pending keepBox n)
+    let old := Value.object (.heap (selectedLocation keepBox n))
     (∃ count, ∀ impl fuel, count ≤ fuel →
-      runProgram fuel impl program `main #[.scalar (.uint64 n)] =
+      runProgram fuel impl (program keepBox) `main #[.scalar (.uint64 n)] =
         .done (observe t (.returned old))) ∧
     ∃ sm m hosts idx bound st bits,
-      lowerWithClosureTargetFilter program (filterFor early) = .ok sm ∧
+      lowerWithClosureTargetFilter (program keepBox) (filterFor keepBox early) = .ok sm ∧
       FirTalos.adapt sm = .ok m ∧ FirTalos.Concrete.resolveHosts sm = .ok hosts ∧
       m.wasmModule.findExport "main" = some idx ∧ st.host.failure? = none ∧
       readBoxedScalar st.host.runtime.heap .uint64 (Word32.ofUInt32 bits) = .ok (.uint64 n) ∧
@@ -606,13 +658,13 @@ private theorem checkExport (early : Bool) (n : UInt64) (stack : List Wasm.Value
         .Success (.i32 bits :: stack) st := by
   intro t old
   obtain ⟨v, l, entry, found, num, results, exported, _, pre, _, ⟨count, toCallback⟩, returned, callerSteps, cost, sf, fn, st, ls,
-    w, saved, ret, receiverLocals, callerLocals, physical, _, _, _, rel, path, related,
-    _, resume, finish⟩ := checksReturn early n [] []
+    w, saved, ret, receiverLocals, callerLocals, physical, _, _, _, rel, path, ⟨rc, _, live⟩, related,
+    _, _, resume, finish⟩ := checksReturn keepBox early n [] []
   refine ⟨⟨count + 1 + (2 + 4), ?_⟩, ?_⟩
   · intro impl fuel enough
-    have initial : coreStep (initialState program `main #[.scalar (.uint64 n)]) =
-        .next (start n) := rfl
-    exact finish_caller (env := (hop n).before.env) (joins := (hop n).before.joins) impl (.step initial toCallback) (decl := applyDecl)
+    have initial : coreStep (initialState (program keepBox) `main #[.scalar (.uint64 n)]) =
+        .next (start keepBox n) := rfl
+    exact finish_caller (env := (hop keepBox n).before.env) (joins := (hop keepBox n).before.joins) impl (.step initial toCallback) (decl := applyDecl)
       returned (id := r) callerSteps enough
   let m := v.m.wasmModule
   let i := m.imports.length + 2
@@ -629,8 +681,8 @@ private theorem checkExport (early : Bool) (n : UInt64) (stack : List Wasm.Value
     (FinitePath.single .haltReturn)
   obtain ⟨bound, run⟩ := StructuredWasmStep.finitePath_run_of_adapt v.adapted internal atIndex complete
   obtain ⟨addr, rfl, mapped⟩ := related.heapAddress
-  obtain ⟨_, _, decoded, _⟩ := liveBoxRead (scalar := .uint64 n) (persistent := false) (n := 1)
-    rel.1.heap mapped (by rfl)
+  obtain ⟨_, _, decoded, _⟩ := liveBoxRead (scalar := .uint64 n) (persistent := false) (n := rc)
+    rel.1.heap mapped live
   refine ⟨v.sm, v.m, v.hosts, i, bound, st, UInt32.ofNat addr.value, l, v.adapted, v.resolved, exported, rel.2.1, ?_, ?_⟩
   · rw [Word32.ofUInt32_ofNat_value]
     exact decoded
@@ -642,15 +694,15 @@ end Compiled
 -- The production criterion fails on this same entry for every n.
 -- This is independent of its restriction on the fixed capture descriptor.
 example (n : UInt64) :
-    ¬ Nonempty (SaturatedClosureCallResolution (ctx n) (ready n).runtime (site n)) := by
+    ¬ Nonempty (SaturatedClosureCallResolution (ctx false n) (ready false n).runtime (site false n)) := by
   intro witness
-  have criterion : CallRefinement (site n) target kinds 2 := by
-    have iff := resolution_iff_refinement (site n) (rt := (ready n).runtime)
-      (loc := 1) (fn := `project) (arity := 3) (fixed := caps n)
+  have criterion : CallRefinement (site false n) target kinds 2 := by
+    have iff := resolution_iff_refinement (site false n) (rt := (ready false n).runtime)
+      (loc := 1) (fn := `project) (arity := 3) (fixed := caps false n)
       (target := target) (ks := kinds) (body := .return y)
-      (callee := (advance (pending n)).env)
-      rfl rfl rfl rfl rfl (capture n).params rfl rfl rfl rfl (by
-        change target ∈ [target,receiver,owner]
+      (callee := (advance (pending false n)).env)
+      rfl rfl rfl rfl rfl (capture false n).params rfl rfl rfl rfl (by
+        change target ∈ [target,(receiver false),owner]
         exact List.mem_cons_self)
     exact iff.mp witness
   have bad : kindsRefine #[.tobject] (kinds.extract 2 3) = false := by decide +kernel
@@ -669,9 +721,9 @@ example : ¬ RepresentableBoxes [(LCNF.ImpureType.uint64, .scalar (.uint8 7))] :
 -- runtime is before the named call. No box success or new address is assumed.
 open Fir.Wasm.Concrete in
 example (n : UInt64) {first : ConcreteRuntimeState} {w : RefinementWitness}
-    (related : ConcreteRuntimeRel first w (hop n).before.runtime)
+    (related : ConcreteRuntimeRel first w (hop false n).before.runtime)
     (room : first.heap.AddressSpaceBudget boxScalarAllocationBytes) :
-    ∃ last next, w.Extends next ∧ ConcreteRuntimeRel last next (pending n).runtime := by
+    ∃ last next, w.Extends next ∧ ConcreteRuntimeRel last next (pending false n).runtime := by
   have valid : RepresentableBoxes [(u64Type, .scalar (.uint64 n))] := by
     intro x mem
     obtain rfl := List.mem_singleton.mp mem
@@ -692,7 +744,7 @@ run_cmd do
       let selected := if bad then
           { target with params := target.params.set! 2 (param z u64Type) }
         else target
-      let prog : Fir.LeanIR.ImpureProgram := ⟨#[other, selected, receiver, main]⟩
+      let prog : Fir.LeanIR.ImpureProgram := ⟨#[other, selected, receiver false, main]⟩
       let some ks := declarationParameterKinds? prog selected | throwError "missing row"
       unless kindsRefine #[.object] (ks.extract 2 ks.size) == !bad do
         throwError "unused incompatible parameter passed classification"
@@ -745,11 +797,11 @@ run_cmd do
     for pad in [none, some trueInfo, some {trueInfo with cidx := maxImmediatePayload},
         some {trueInfo with cidx := maxImmediatePayload + 1}] do
       let apply := match pad with
-        | none => receiver
+        | none => (receiver false)
         | some info =>
           let first := letDecl y taggedType (.ctor info #[])
           let last := letDecl c taggedType (.ctor falseInfo #[])
-          {receiver with value := .code (.let first (.let freshBox (.let last applyCode)))}
+          {(receiver false) with value := .code (.let first (.let freshBox (.let last (applyCode false))))}
       let prog : Fir.LeanIR.ImpureProgram := ⟨#[target, apply, main]⟩
       unless (validateSupported prog).isOk && !closureFlowSafeProgram prog do
         throwError "the named example no longer separates validation from closure flow"
@@ -811,7 +863,7 @@ run_cmd do
     let earlier := { target with name := `unused }
     let tail := if shared then LCNF.Code.inc c 1 false false code else code
     let main := { owner with value := .code (.let boxDecl (.let makePap tail)) }
-    let prog : Fir.LeanIR.ImpureProgram := ⟨#[earlier, target, receiver, main]⟩
+    let prog : Fir.LeanIR.ImpureProgram := ⟨#[earlier, target, receiver false, main]⟩
     let .ok full := lowerSupported prog | throwError "ordinary lowering"
     let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
       | throwError "filtered lowering"
@@ -827,7 +879,7 @@ run_cmd do
       -- Check the two numeric shapes used in PrefixDispatch independently
       -- of the physical replay. Resolve all calls afresh after filtering.
       let subset := prog.decls.filter fun d => (targets prog).contains d.name
-      let here := {ctx 0 with program := prog, closureCandidates? := if filtered then some subset else none}
+      let here := {ctx false 0 with program := prog, closureCandidates? := if filtered then some subset else none}
       let caller := {here with localKinds := [(u,.uint64), (p,.tobject), (c,.object), (r,.object)]}
       let .ok (raw, kinds) := compileArgs caller inputs | throwError "raw capture row"
       let .ok (partialCode, row) := compilePartialArguments caller target inputs
@@ -855,7 +907,7 @@ run_cmd do
       let .localGet 0 :: .call b :: .localSet dst :: .localGet 1 :: _ := recv.body
         | throwError "receiver prefix"
       let extra := [(z, AbiKind.object)]
-      let row := (site 0).args
+      let row := (site false 0).args
       unless dst == 2 && readsBoxInputs extra sf dst row &&
           !readsBoxInputs extra sf 1 row && !readsBoxInputs [] sf dst row &&
           !readsBoxInputs ((z, .tagged) :: extra) sf dst row do
@@ -915,7 +967,7 @@ run_cmd do
     let tail := if shared then LCNF.Code.inc c 1 false false code else code
     let main := decl `main #[param u u64Type, param v u64Type] objType (.code <|
       .let boxDecl <| .let second <| .let pap tail)
-    let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, receiver, main]⟩
+    let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, receiver false, main]⟩
     let .ok full := lowerSupported prog | throwError "ordinary lowering"
     let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
       | throwError "filtered lowering"
@@ -961,7 +1013,7 @@ run_cmd do
     for shared in [false, true] do
       let tail := if shared then LCNF.Code.inc c 1 false false code else code
       let main := { owner with value := .code (.let pap tail) }
-      let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, receiver, main]⟩
+      let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, receiver false, main]⟩
       let .done obs := runProgram 24 rejectExternals prog `main #[.scalar (.uint64 19)]
         | throwError "source exhausted"
       unless obs.outcome == .returned (.object (.heap 1)) do throwError "source supplied box"
@@ -1004,7 +1056,7 @@ run_cmd do
   let d := decl `project #[param x objType, param y LCNF.ImpureType.void, param z objType]
     objType (.code (.return z))
   let call := letDecl r objType (.fvar j args)
-  let recv := { receiver with value := .code (.let freshBox (.let call (.return r))) }
+  let recv := { (receiver false) with value := .code (.let freshBox (.let call (.return r))) }
   let pap := letDecl c objType (.pap `project #[])
   let main := {owner with value := .code (.let pap code)}
   let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, recv, main]⟩
@@ -1023,7 +1075,7 @@ run_cmd do
     let some id := FirTalos.findFunctionTarget? sm `apply | throwError "missing receiver"
     let some f := m.funcs[id - m.imports.length]? | throwError "receiver index"
     let .localGet 0 :: .call _ :: .localSet dst :: _ := f.body | throwError "box prefix"
-    let .ok (ops, _) := compileArgs {ctx 0 with program := prog} args | throwError "mixed row"
+    let .ok (ops, _) := compileArgs {ctx false 0 with program := prog} args | throwError "mixed row"
     let .ok [Wasm.Instruction.localGet first, .const 0, .localGet last] :=
         FirTalos.instructions sm sf [] ops | throwError "mixed operand instructions"
     unless readsBoxInputs [(z, .object)] sf dst args && first == dst && last == dst do
@@ -1049,7 +1101,7 @@ run_cmd do
   let main := {owner with value := .code (.let wrap (.let makePap code))}
   let cb := decl `project #[param x LCNF.ImpureType.void, param y LCNF.ImpureType.tobject,
     param z objType] objType (.code (.return y))
-  let prog : Fir.LeanIR.ImpureProgram := ⟨#[cb, receiver, main]⟩
+  let prog : Fir.LeanIR.ImpureProgram := ⟨#[cb, receiver false, main]⟩
   let .done obs := runProgram 24 rejectExternals prog `main #[.scalar (.uint64 7)]
     | throwError "source timeout"
   unless obs.outcome == .returned (.object (.tagged 1)) do throwError "source tag"
@@ -1096,7 +1148,7 @@ run_cmd do
       let tail := if shared then LCNF.Code.inc c 1 false false call else call
       let main := decl `main #[param u u64Type, param v u64Type] objType (.code <|
         .let keep <| .let boxDecl <| .let closure tail)
-      let prog : Fir.LeanIR.ImpureProgram := ⟨#[target, receiver, main]⟩
+      let prog : Fir.LeanIR.ImpureProgram := ⟨#[target, receiver false, main]⟩
       let .ok full := lowerSupported prog | throwError "ordinary lowering"
       let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
         | throwError "filtered lowering"
@@ -1139,7 +1191,7 @@ open Fir.Wasm.Concrete in
 run_cmd do
   for (dst, result) in [(r,r), (r,z), (z,z), (j,j)] do
     let b := letDecl dst objType (.fvar j #[.fvar z])
-    let recv := { receiver with value := .code (.let freshBox (.let b (.return result))) }
+    let recv := { (receiver false) with value := .code (.let freshBox (.let b (.return result))) }
     let prog : Fir.LeanIR.ImpureProgram := ⟨#[target, recv, owner]⟩
     let fresh := dst == r && result == z
     let .done obs := runProgram 32 rejectExternals prog `main #[.scalar (.uint64 19)]
@@ -1175,5 +1227,21 @@ run_cmd do
       unless n == 19 && st.host.failure?.isNone && captured.value != supplied &&
           addr.value == (if fresh then supplied else captured.value) do
         throwError "wrong receiver address or payload"
+
+-- A raw receiver may try to write the box into the closure parameter
+-- or scalar input. Neither is a supported fresh binder. Distinguish
+-- source rejection from the adapter's check on the full local table.
+run_cmd do
+  for id in [j,x] do
+    let bx := letDecl id LCNF.ImpureType.tobject (.box u64Type x)
+    let recv := { (receiver false) with value := .code (.let bx (.return id)) }
+    let prog : Fir.LeanIR.ImpureProgram := ⟨#[target, recv, owner]⟩
+    let .error (.unsupportedCode `apply) := validateSupported prog
+      | throwError "expected box binder rejection"
+    for filter in [none, some (targets prog)] do
+      let .ok sm := lowerWithClosureTargetFilter prog filter | throwError "box binder lowering"
+      let .error (.invalidModule (.duplicateLocal `apply duplicate)) := FirTalos.adapt sm
+        | throwError "expected box parameter collision"
+      unless duplicate == id do throwError "wrong box parameter"
 
 end PapSourceTest

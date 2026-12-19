@@ -2072,7 +2072,7 @@ partial application. At a void position they can differ from raw
 argument reads. The closure goes through a named call, directly or
 after a retain.
 The receiver boxes one UInt64 from a separate input and writes the
-result outside its parameters. Allow {bpref "pap-source-immediate"}[immediate assignments]
+result in a slot distinct from the closure parameter. Allow {bpref "pap-source-immediate"}[immediate assignments]
 on either side. Protect the closure throughout, the scalar before
 the box and the newly written pointer afterwards.
 Check the two selected IDs, arity and initial space for the closure
@@ -2163,7 +2163,20 @@ resolved index. The source bind fixes the count and normalization
 preserves it, including void slots.
 :::
 
+:::theorem "pap-source-local-bound" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.adapted_local_in_bounds") (autoDeps := false)
+Every top-level local read or write in an adapted function names
+a slot within its parameter and local arrays.
+:::
+
+:::proof "pap-source-local-bound"
+Successful adaptation includes Talos validation. Its local check
+visits every instruction. Embed the operation in that traversal and
+use the check for the corresponding read or write.
+:::
+
 :::theorem "pap-source-prefix" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-stores, pap-source-retain, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.BoxedLocal, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.reach") (autoDeps := false)
+The receiver's actual store instruction supplies its
+{bpref "pap-source-local-bound"}[slot bound].
 Given room for the retain, execution reaches the dispatch after the receiver
 assignments with a related store, the mapped pointer in the chosen parameter,
 an empty operand stack and the caller frame saved. The witness extends
@@ -2174,7 +2187,7 @@ and the actual argument row above its original stack. Count every
 instruction through the call, three for the box and two per assignment.
 :::
 
-:::proof "pap-source-prefix" (uses := "pap-source-writes, pap-source-allocation, pap-source-steps, pap-source-boxes, physical-argument-row, pap-source-allocate, pap-source-canonical, pap-source-forwarded")
+:::proof "pap-source-prefix" (uses := "pap-source-writes, pap-source-allocation, pap-source-steps, pap-source-boxes, physical-argument-row, pap-source-allocate, pap-source-canonical, pap-source-forwarded, pap-source-local-bound")
 Use the capture types from the source allocation and the
 {bpref "pap-source-canonical"}[canonical row] to read the actual
 operands from the initial frame. Use the {bpref "pap-source-allocation"}[allocation theorem] to obtain the host results. Execute
@@ -2283,6 +2296,17 @@ we keep the mapping of the closure's location to its original address.
 The mapping alone says nothing about liveness.
 :::
 
+:::theorem "pap-source-live-box" (parent := "execution") (uses := "pap-source-numeric, pap-source-stores") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiverBoxLive") (autoDeps := false)
+A successful closure take following the receiver's UInt64 allocation
+leaves the new box live with the same payload and a positive reference count.
+:::
+
+:::proof "pap-source-live-box" (uses := "unified-reuse-closure-take-frame")
+The fresh cell is a box. The take found a closure, so it used another
+location. Apply the frame property at the box. Retaining captures can
+increase the count, so we keep the lower bound.
+:::
+
 :::theorem "pap-source-compiled" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-hop, pap-source-operands, pap-source-retain, pap-source-ready, closure-target-selectedsite, finite_machine_steps, pap-source-callback") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.DispatchFrom.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.EntersDirectBody.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compiled_dispatch_both") (autoDeps := false)
 For a typed named transfer with observed saturated source entry and
 the matching single UInt64 allocation, take either compiled prefix.
@@ -2293,14 +2317,16 @@ paths extend through the supplied reads and internal call.
 At the first instruction the store and locals are related to the
 actual source runtime and environment. The source witness also
 identifies the saved bind frame. The final witness still maps the
-closure location to the address used for allocation.
+closure location to the address used for allocation. The
+{bpref "pap-source-live-box"}[fresh box stays live] even when the
+closure itself dies.
 The next section continues from
 these two states when the callback returns a parameter.
 The earlier route from receiver stores alone still reaches the
 capture boundary without that check.
 :::
 
-:::proof "pap-source-compiled" (uses := "pap-source-prefix, pap-source-dispatch, pap-source-allocate, pap-source-loads, pap-source-reads, pap-source-callentry, pap-source-receiver-index")
+:::proof "pap-source-compiled" (uses := "pap-source-prefix, pap-source-dispatch, pap-source-allocate, pap-source-loads, pap-source-reads, pap-source-callentry, pap-source-receiver-index, pap-source-live-box")
 Use {bpref "pap-source-receiver-index"}[receiver lookup] in each lowering.
 The separate prefix rule also accepts direct evidence of an internal
 call and its arity. Use the parameter order to locate the closure.
@@ -2419,6 +2445,16 @@ then use the same index in both function arrays. The parameter kinds
 have the same length as the source parameter row.
 :::
 
+:::theorem "pap-source-box-slot" (parent := "execution") (uses := "pap-source-hop") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.distinctBoxSlot") (autoDeps := false)
+In the recovered parameter order, a box binder with a different name
+from the forwarded parameter resolves to a different slot.
+:::
+
+:::proof "pap-source-box-slot" (uses := "pap-source-parameters")
+Locate the parameter by its index. Two distinct names cannot have
+the same first matching position in the ordered bindings.
+:::
+
 :::theorem "pap-source-box-code" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.boxCode") (autoDeps := false)
 Suppose a let compiles to a local read and a box operation before
 the store. Given the two local indices and the box import, the
@@ -2434,14 +2470,14 @@ indices and the call index.
 :::theorem "pap-source-dispatch-code" (parent := "execution") (uses := "unified-reuse-closure-compiled-site") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dispatchCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dispatchReturning") (autoDeps := false)
 At a saturated closure site, split the numeric let into the adapted
 dispatch, the store to the selected binder slot and the continuation.
-If the continuation returns that binder immediately, it reads the
-same slot and returns.
+If the continuation returns a local, recover its read index too.
+It may differ from the store index.
 :::
 
 :::proof "pap-source-dispatch-code" (uses := "closure-origin-instructions, pap-source-project-code")
 Identify the dispatch by successful compilation of the site. The
-store and the direct return resolve the same identifier in the same
-ordered bindings.
+store and the return resolve their own identifiers in the same ordered
+bindings. Returning the new binder gives the same index twice.
 :::
 
 :::definition "pap-source-explicit" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ExplicitReturn") (autoDeps := false)
@@ -2479,10 +2515,9 @@ even when the symbolic function used to resolve the read is supplied
 separately.
 :::
 
-:::proof "pap-source-project-bound"
-Successful adaptation includes Talos validation. Its instruction loop
-checks local references throughout each function. Locate the emitted
-read in that traversal and recover the successful bounds check.
+:::proof "pap-source-project-bound" (uses := "pap-source-local-bound")
+Split off the final symbolic read. Its resolved index occurs in the
+adapted body, so the general slot bound applies.
 :::
 
 :::theorem "pap-source-project-check" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.addDeclarationParams_names_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.checked_projection") (autoDeps := false)
@@ -2544,7 +2579,9 @@ body returns a variable, it names a parameter. The source reaches the
 saved binding. Wasm writes the related word and reaches the receiver's
 reload. For an object-family result this word represents the value at
 the broad object kind, using the witness after the take.
-Any extra fact requested about the dispatch witness holds at this exit.
+The pre-write locals still identify the receiver box under that same
+witness. The path records the actual result write. Any extra fact
+requested about the dispatch witness holds at this exit.
 :::
 
 :::proof "pap-source-project" (uses := "pap-source-project-source, pap-source-project-bound, pap-source-project-bind, pap-source-project-parameter, closure-origin-typed")
@@ -2593,20 +2630,43 @@ Induct over the producer lets on either side of the call.
 Neither allocating the closure nor retaining a reference pushes a frame.
 :::
 
+:::theorem "pap-source-survivor" (parent := "execution") (uses := "physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.survivingLocal") (autoDeps := false)
+A source binding and its matching Wasm word survive a write through
+a different name. The word keeps its relation at the current witness.
+:::
+
+:::proof "pap-source-survivor"
+The lookup skips the new binding. The two resolved names occupy
+different positions, so the local write preserves the selected word.
+:::
+
+:::theorem "pap-source-distinct-words" (parent := "execution") (uses := "physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.differentHeapWords") (autoDeps := false)
+Two heap values at different locations have different physical words
+under one well-formed witness, even when their payloads agree.
+:::
+
+:::proof "pap-source-distinct-words"
+Recover the mapped address for each heap value. Equal words would
+give equal addresses and hence equal locations by injectivity.
+:::
+
 :::theorem "pap-source-tail-yield" (parent := "execution") (uses := "finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.tail_yield") (autoDeps := false)
-From the receiver reload a direct return takes four Wasm steps.
-The result word is ready for the next frame. All frames are preserved.
+From the receiver reload, returning a selected local takes four Wasm
+steps. The selected word is ready for the next frame. All frames survive.
 :::
 
 :::proof "pap-source-tail-yield" (uses := "pap-source-project-steps, closure-target-exitlabels")
-Reload and store the result, then read and return it.
+Reload and store the callback result, then read the selected slot
+and return its word. The two slots can coincide.
 :::
 
 :::theorem "pap-source-resume-caller" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-ready, pap-source-restored, pap-source-operands, physical-value-relation, concrete-state-relation, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.tailFocus") (autoDeps := false)
-Suppose the receiver returns the result of the indirect call directly.
+Suppose the receiver returns a local after the indirect call.
+Identify its value in the source environment extended by the callback
+result. Locate both the stored word and the selected word in Wasm.
 Use the saved frames, the related runtime with no pending failure,
 the extended witness with the original closure address and the
-receiver read. Require aligned caller dimensions, an object-family
+selected read. Require aligned caller dimensions, an object-family
 closure local, the resolved result slot, a word related at that slot's
 kind and adapted continuation code. After two source and six target
 steps the caller is ready to execute this continuation with related
@@ -2641,7 +2701,8 @@ The regression in `Tests/PapSource.lean` composes
 {bpref "pap-source-project"}[resumption] and
 {bpref "pap-source-resume-caller"}[the restored caller]. Its final
 return uses the general rule for a related code position. For every
-UInt64 input the interpreter returns the captured box. In both
+UInt64 input the interpreter returns either the captured box or
+the fresh receiver box, as specified by the return variable. In both
 lowerings, running the exported `main` with sufficient fuel preserves
 the caller's stack suffix and returns a pointer. A
 {bpref "closure-origin-boxread"}[live box read] recovers the input.
@@ -2650,11 +2711,17 @@ and splits the {bpref "pap-source-caller-code"}[caller instructions]
 after the initial box. It uses the {bpref "pap-source-producer"}[operand kind]
 to recover the heap pointer. The {bpref "pap-source-receiver-body"}[receiver] uses the same
 {bpref "pap-source-box-code"}[box rule] as the caller. We recover
-the {bpref "pap-source-dispatch-code"}[dispatch and direct return]
+the {bpref "pap-source-dispatch-code"}[dispatch and selected return]
 from the site without taking a slice of the numeric body. Both
 functions have {bpref "pap-source-explicit-last"}[explicit returns].
 The test still computes the argument rows, several indices and
 the table and export entries for each lowering.
+
+The {bpref "pap-source-box-slot"}[box write] preserves the closure.
+The callback's result binder in turn preserves the
+{bpref "pap-source-survivor"}[receiver local]. The two boxes carry
+the same number. Their {bpref "pap-source-distinct-words"}[distinct addresses]
+show which one the receiver passed to the caller.
 
 A second program returns a box that the caller kept to itself.
 The projected box contains a different payload. With a shared or a

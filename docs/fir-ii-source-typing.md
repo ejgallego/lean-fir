@@ -458,9 +458,33 @@ closure annotation, including a tagged annotation. The allocation
 operation ignores that annotation. A heap pointer still does not
 satisfy a tagged representation requirement.
 
-**Next experiment.** Return a live receiver local distinct from the
-callback result. Check the physical slot, its semantic value and its
-liveness after the closure take before generalizing the continuation.
+## Returning a different receiver local
+
+The [receiver](../blueprint/FirBlueprint/Targets/PapReceiverCode.lean)
+resolves the result binder and the return variable independently.
+For a direct return the two lookups coincide. For a different variable,
+the source binding survives the let and the corresponding Wasm slot
+keeps its word. Successful adaptation bounds the store index. The
+ordered bindings separate the new box slot from the forwarded closure
+parameter, without requiring every write to follow the parameters.
+
+The [compiled prefix](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
+also recovers the live box after the closure take. The box and the
+closure occupy distinct cells. Taking the closure can increase the
+box's reference count, so the proof keeps a positive lower bound and
+the payload. The [return proof](../blueprint/FirBlueprint/Targets/PapProjectionReturn.lean)
+transports the box word across the result write and uses the selected
+word in the same six Wasm and two source steps as the direct case.
+
+The export regression exercises both choices for every UInt64. Both
+boxes hold that same input. Injectivity of the location map separates
+their words, and the live read checks the returned payload. This
+covers a local return after a projecting callback. General code after
+the store still needs its own continuation proof.
+
+**Next experiment.** Bound retain counts for live cells actually
+referenced by the captures. Exercise repeated references and the
+difference between a shared closure and its last owner.
 
 ## Reproduction and limits
 
@@ -468,7 +492,7 @@ From `blueprint/` with the normal Talos setup and FIR cache environment,
 run the following checks.
 
 ```sh
-lake build FirBlueprint.Targets.PapCompiledPrefix
+lake build FirBlueprint.Targets.PapProjectionReturn FirBlueprint.Targets.PapReceiverCode
 lake env lean Tests/PapSource.lean
 lake env lean Tests/CapturedClosureEntry.lean
 # Independent diagnostic for the erasure cards
