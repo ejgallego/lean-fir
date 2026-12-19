@@ -26,6 +26,7 @@ private inductive Callback
   | projection
   | unreachableBody
   | scalarResult
+  | heapResult
   deriving BEq, Repr
 
 -- Both inputs are live. Change just the fixed operand, keeping the
@@ -55,8 +56,12 @@ private def program (body : Callback) (selfArg : Bool) (steps : List (Bool × Na
   let fixed := if body == .withVoid then LCNF.ImpureType.void else first
   let input := if body == .withVoid then LCNF.ImpureType.erased else first
   let last := if body == .scalarResult then u64Type else ty
-  ShortCall.program steps (if selfArg then c else p)
+  let base := ShortCall.program steps (if selfArg then c else p)
     (if body == .unreachableBody then .unreach ty else .return z) fixed input last
+  -- The call slot stays general when the export promises a heap object.
+  if body == .heapResult then
+    { base with decls := base.decls.modify 1 fun entry => { entry with type := objType } }
+  else base
 
 example (literal : Bool) (steps : List (Bool × Nat)) :
     let fixed : LCNF.Arg .impure := if literal then .erased else .fvar u
@@ -191,7 +196,8 @@ run_cmd do
         `main args (steps.length + 8)
       unless obs.outcome == .returned (.object (.tagged (if first then 11 else 42))) do
         throwError "wrong projection after resumption"
-    for body in [Callback.withVoid, .literalVoid, .precise, .projection, .unreachableBody, .scalarResult] do
+    for body in [Callback.withVoid, .literalVoid, .precise, .projection, .unreachableBody,
+        .scalarResult, .heapResult] do
       for selfArg in [false, true] do
         let void := body == .withVoid || body == .literalVoid
         if selfArg && (void || owners == 1) then continue
@@ -228,6 +234,11 @@ run_cmd do
           let .ok () := validateModule sm | throwError "validation {cfg}"
           let m := artifact.target.wasmModule
           let some i := m.findExport "main" | throwError "missing main export"
+          let some sf := sm.functions[i - sm.imports.size]? | throwError "missing main row"
+          let resultKind : AbiKind := if body == .heapResult then .object else .tobject
+          unless sf.name == `main && sf.results == #[resultKind] &&
+              findLocalKind? (FirTalos.Correctness.functionBindings sf) r == some .tobject do
+            throwError "wrong result slot or export kind for {cfg}"
           -- Arguments are reversed on the stack. The last operand belongs to the caller.
           let .Success [.i32 bits, .i64 77] store := Wasm.run 64 m i (initialStore sm m)
               [.i32 85, .i32 first, .i64 77] artifact.hosts.env

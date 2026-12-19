@@ -37,7 +37,7 @@ theorem scheduled_run (q : Invocation) {compiled : UnifiedCompilation}
     change ∀ t ∈ #[param x ty, param y ty], _
     simp
     exact ⟨rfl, rfl⟩
-  obtain ⟨env, captures, values, bindEq, _, evaluated, arguments, value, next, witness, out,
+  obtain ⟨_, env, captures, values, bindEq, _, evaluated, arguments, value, next, witness, out,
       position, post, ext, relation, returned, cutoff, exported⟩ :=
     checked_projection_return_at (entryKind := .tobject) (callKind := .tobject)
       (reserve := 0) (entry := entry q.steps) (target := project q.first)

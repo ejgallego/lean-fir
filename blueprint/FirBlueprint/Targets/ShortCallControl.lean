@@ -57,6 +57,9 @@ theorem shared_return :
           (∀ tail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule
             "main" (initialStore compiled.symbolic compiled.target.wasmModule provider)
             (inputs ++ tail) (ExactReturnPost next word tail)) ∧
+          (∀ tail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule
+            "main" (initialStore compiled.symbolic compiled.target.wasmModule provider)
+            (inputs ++ tail) (RefinedReturnPost final (.object (.heap 1)) .tobject tail)) ∧
           (closureMatchesFn `triple 3 2).invoke next [word] = .Return [.i32 1] following := by
   have verified : (match checkUnifiedCompilation shared with
     | .ok result => decide (result.symbolic.imports.size ≤ UInt32.size)
@@ -74,8 +77,8 @@ theorem shared_return :
     obtain ⟨_, pos, _, related, entry, first, _, _⟩ := projection_two_inputs compiled.symbolic
       (p₁ := param u ty) (p₂ := param p ty) (by decide) a b ha hb
     obtain ⟨env, captures, values, bound, _, fixed, added, final, next, _, word,
-      cell, _, ⟨_, _, matchNext⟩, _, _, _, threshold, exported⟩ :=
-      checked_underapplication_return (entry := shared.decls[1]) (target := shared.decls[0])
+      cell, _, ⟨_, _, matchNext⟩, _, _, _, threshold, exported, refined⟩ :=
+      checked_underapplication_return (entryKind := .tobject) (entry := shared.decls[1]) (target := shared.decls[0])
         (pap := letDecl c ty (.pap `triple #[.fvar u]))
         (decl := letDecl r ty (.fvar c #[.fvar c]))
         (fixed := #[.fvar u]) (args := #[.fvar c]) (steps := [(true, 1)]) (owners := 2)
@@ -93,7 +96,7 @@ theorem shared_return :
         (known := by cbv) pos related
         (balance := rfl) (arityFits := by decide) size (fits := by decide)
     obtain ⟨_, _, following, _, _, _, matched, _⟩ := matchNext (by decide +kernel)
-    refine ⟨final, next, word, following, ?_, threshold, ?_, ?_⟩
+    refine ⟨final, next, word, following, ?_, threshold, ?_, ?_, ?_⟩
     · have inputsEq := Except.ok.inj (bound.symm.trans entry)
       subst env
       have capturesEq := Except.ok.inj (fixed.symm.trans first)
@@ -105,6 +108,8 @@ theorem shared_return :
       exact cell
     · rw [← mainPrinted]
       exact exported
+    · rw [← mainPrinted]
+      exact fun tail => (refined tail).mpr (by intro e; cases e)
     · rw [Array.size_append, evalArgs_size_of_ok fixed, evalArgs_size_of_ok added] at matched
       exact matched
 

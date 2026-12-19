@@ -190,6 +190,7 @@ compiled instructions and operand evaluations from the supported caller.
 The supplied arguments can be evaluated after binding any receiver. Only
 the invocation using that receiver determines its actual location.
 Both underapplication and saturation use the same parameter interval.
+The same validated table continues past the call binding.
 No result or body shape of the callback is needed. -/
 theorem classified_call_operands
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
@@ -221,14 +222,18 @@ theorem classified_call_operands
         checkedAbiKind? pair.1.type = .ok none → evalArg env pair.2 = .ok .erased) ∧
       kindsRefine fields (params.extract 0 fields.size) = true ∧
       kindsRefine newKinds (params.extract captures.size (captures.size + newKinds.size)) = true ∧
-      fields.size = fixed.size := by
+      fields.size = fixed.size ∧
+      ∀ kind, checkedAbiKind decl.type = .ok kind →
+        CheckedLocals program context spec.sourceResultKind
+          (insertLocal (insertLocal (semanticParameterLocalKinds spec.sourceDeclaration.params.toList
+            inputKinds.toList) pap.fvarId .tobject) decl.fvarId kind) k := by
   obtain ⟨env, bound⟩ := related_inputs_bound known inputsRelated
   have fresh := pipeline_entry_pap_fresh spec bound
   obtain ⟨locals, added, layout⟩ := CheckedLocals.entry spec
   rw [validated_semantic_parameters added known] at layout
   obtain ⟨_, kind, _, fixedFound, afterPap⟩ := layout.capture producer
   cases Except.ok.inj (papType.symm.trans kind)
-  obtain ⟨_, newCode, newKinds, _, _, sourceRow, newCompiled, _⟩ := afterPap.counts.call call
+  obtain ⟨_, newCode, newKinds, callKind, _, sourceRow, newCompiled, rest⟩ := afterPap.counts.call call
   obtain ⟨fixedCode, fields, fixedCompiled, fits⟩ := compiled_capture spec producer targetFound
   obtain ⟨params, _, parameters, _⟩ := papParameters_of_partial fixedCompiled
   obtain ⟨width, compatible⟩ := partial_prefix_compatible fixedCompiled parameters
@@ -242,9 +247,12 @@ theorem classified_call_operands
   have precise := noGap fields fixedRow
   rw [← width] at precise
   rw [← evalArgs_size_of_ok evaluated, ← compileArgs_size_of_ok newCompiled] at refines
-  exact ⟨env, captures, fixedCode, fields, newCode, newKinds, params, bound, fresh,
+  refine ⟨env, captures, fixedCode, fields, newCode, newKinds, params, bound, fresh,
     evaluated, supplied, fixedCompiled, newCompiled, parameters,
     validated_void_captures typedEnv evaluated typed.1,
-    (kindsRefine_iff_no_argument_gap compatible).mpr precise, refines, width⟩
+    (kindsRefine_iff_no_argument_gap compatible).mpr precise, refines, width, ?_⟩
+  intro k' annotated
+  cases Except.ok.inj (callKind.symm.trans annotated)
+  exact rest
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

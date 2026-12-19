@@ -10,7 +10,9 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
 
 /-- Prepare the arguments and run a checked saturated projection. The byte
 bound includes both input promotion and the closure. Every input tag
-remains readable. The selected value also decodes if it is a tag. -/
+remains readable. The selected value also decodes if it is a tag.
+The public return postcondition requires a shape check only for a
+precise object result. -/
 theorem checked_prepared_projection
     {program : Fir.LeanIR.ImpureProgram} {compiled : UnifiedCompilation}
     {entry target : LCNF.Decl .impure} {pap decl : LCNF.LetDecl .impure}
@@ -77,23 +79,28 @@ theorem checked_prepared_projection
         (∀ externals fuel,
           (∃ state, runProgram fuel externals program entry.name actuals =
             .outOfFuel state) ↔ fuel < steps.length + 8) ∧
-        ∀ callerTail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule entry.name.toString
+        (∀ callerTail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule entry.name.toString
           (replaceHeap start heap) (inputs ++ callerTail)
-          (ExactReturnPost next physical callerTail) := by
+          (ExactReturnPost next physical callerTail)) ∧
+        ∀ tail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule entry.name.toString
+          (replaceHeap start heap) (inputs ++ tail) (RefinedReturnPost final value entryKind tail) ↔
+          (entryKind = .object → ∃ l, value = .object (.heap l)) ∧
+          (entryKind = .tagged → ∃ n, value = .object (.tagged n)) := by
   obtain ⟨initial, abi⟩ :=
     papInitial_state compiled.symbolic compiled.target.wasmModule program provider _ fits
   obtain ⟨heap, inputs, w, encoded, cursor, ext, keep, ready, row⟩ :=
     embedRow?_of_typed typed portable initial
   refine ⟨heap, inputs, by unfold embedInputs?; rw [known]; exact encoded,
     cursor, ?_⟩
-  obtain ⟨env, captures, values, bound, fresh, captured, supplied, value, next, witness,
+  obtain ⟨compatible, env, captures, values, bound, fresh, captured, supplied, value, next, witness,
       physical, selected, state, grows, repr, returned, cutoff, exported⟩ :=
     checked_projection_return_at (reserve := reserve) checked flow entryFound entryCode
       entryResult producer call papType callType objectResult targetFound projection targetResult
       nonempty rowFits saturation known positive row balance arityFits size
       ready (abi.ofPersistent keep) ext.closureDispatch ext.closureDescriptors
   refine ⟨env, captures, values, bound, fresh, captured, supplied, value, next, witness,
-    physical, selected, state, ?_, ?_, repr, returned, cutoff, exported⟩
+    physical, selected, state, ?_, ?_, repr, returned, cutoff, exported,
+    fun tail => compatible_export_iff compatible state.related state.clear repr (exported tail)⟩
   · intro i tag h
     obtain ⟨_, word, _, _, atIndex, read⟩ :=
       embedRow_tagged_readTag_witnessExtension row grows state.related.heap

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.CallArgumentGap
 import FirTalos.ConcreteCompilerCorrectness
 
 /-! Stability of represented entry inputs (`ConstructorArgumentsRelated`) under
@@ -45,6 +46,29 @@ private theorem semanticValueAtAbi_tagged_iff {v : Value} :
     exact ⟨_, rfl⟩
   · rintro ⟨_, rfl⟩
     exact .tagged
+
+/-- In a compatible slot, only a precise object result needs a check
+on the returned value. The scalar and general object cases are automatic. -/
+theorem compatible_return_iff
+    {actual expected : AbiKind} {value : Value}
+    (compatible : actual.leanCompatible expected = true)
+    (typed : SemanticValueAtAbi actual value) :
+    SemanticValueAtAbi expected value ↔
+      (expected = .object → ∃ l, value = .object (.heap l)) ∧
+      (expected = .tagged → ∃ n, value = .object (.tagged n)) := by
+  constructor
+  · intro result
+    exact ⟨fun eq => semanticValueAtAbi_object_iff.mp (eq ▸ result),
+      fun eq => semanticValueAtAbi_tagged_iff.mp (eq ▸ result)⟩
+  · rintro ⟨heap, tag⟩
+    by_cases precise : actual.refines expected = true
+    · exact typed.ofRefines precise
+    obtain ⟨_, obj, specific, _⟩ :=
+      (abiKind_leanCompatible_and_not_refines_iff actual expected).mp
+        ⟨compatible, Bool.eq_false_iff.mpr precise⟩
+    cases expected <;> simp [AbiKind.isObjectLike] at obj specific
+    · exact semanticValueAtAbi_object_iff.mpr (heap rfl)
+    · exact semanticValueAtAbi_tagged_iff.mpr (tag rfl)
 
 private theorem semanticValuesAtAbi_append_iff
     {ks₁ ks₂ : List AbiKind} {vs₁ vs₂ : List Value}

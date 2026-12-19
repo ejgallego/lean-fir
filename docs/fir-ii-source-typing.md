@@ -883,8 +883,28 @@ The [pair invocation](../blueprint/FirBlueprint/Targets/PairScheduleExport.lean)
 covers both projections for every balanced schedule, checked compilation
 with an admissible import count, encodable immediate inputs, provider
 and caller suffix. Specializing it to an increment and a decrement
-recovers the fuel-ten example. Arbitrary named exports still need a
-proof of the source result kind.
+recovers the fuel-ten example.
+
+The [terminal return proof](../blueprint/FirBlueprint/Targets/TerminalReturn.lean)
+uses the validation table after the call to identify the returned slot.
+The compiler checks this slot against the effective function result.
+That result refines the declaration. Together these give compatibility
+between the slot and the declared result, even if the two kinds differ.
+
+For a [prepared projection](../blueprint/FirBlueprint/Targets/PreparedProjection.lean)
+this settles scalar results and the general object kind. A heap-only
+result requires the selected value to be a heap reference. A tag-only
+result requires a tag. Both directions hold for every caller stack suffix.
+For a [strict underapplication](../blueprint/FirBlueprint/Targets/CheckedUnderapplicationReturn.lean)
+the result is always a newly allocated closure. The public condition
+therefore holds exactly when the export does not promise a tag. The
+[execution controls](../blueprint/Tests/ClosureRc.lean) keep the call
+slot general and check both general and heap-only exports.
+
+These results describe the value returned by a completed execution.
+To establish a precise result before running a projection, a caller
+can use the kind of the selected parameter or evidence about its value.
+Tracking that evidence across further calls remains a separate step.
 
 ## Reproduction and limits
 

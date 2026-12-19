@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.TerminalReturn
 import FirBlueprint.Targets.ObjectCallOperands
 import FirBlueprint.Targets.NamedGenerated
 import FirBlueprint.Targets.CallEffectiveResult
@@ -14,7 +15,8 @@ program shapes here are a single caller with a checked ownership
 schedule and a plain parameter return. The arguments can have mixed
 kinds. The selected value comes from the combined rows. The compiler
 may refine the callback result. Scalars retain their exact kind and
-object results use the general object kind at the call. -/
+object results use the general object kind at the call. The validated
+slot is compatible with the declared return kind. -/
 theorem checked_projection_return_at
     {program : Fir.LeanIR.ImpureProgram} {compiled : UnifiedCompilation}
     {entry target : LCNF.Decl .impure} {pap decl : LCNF.LetDecl .impure}
@@ -52,6 +54,7 @@ theorem checked_projection_return_at
     (aligned : ClosureAllocationsAbiAligned program w)
     (dispatch : w.closureDispatch = compiled.symbolic.closureDispatch)
     (descriptors : w.closureDescriptors = compiled.symbolic.closureDescriptors) :
+    callKind.leanCompatible entryKind = true ∧
     ∃ (env : Env) (captures values : Array Value),
       bindParams entry.params actuals = .ok env ∧
       lookup env pap.fvarId = none ∧
@@ -85,9 +88,12 @@ theorem checked_projection_return_at
     rw [entryEq, known]
   obtain ⟨env, captures, fixedCode, fields, newCode, newKinds, params, bound, fresh,
       evaluated, supplied, fixedCompiled, newCompiled, parameters, erased,
-      fixedRefine, newRefine, bytes⟩ :=
+      fixedRefine, newRefine, bytes, rest⟩ :=
     classified_call_operands spec.toConcreteSupportedFunction producer call papType found
       (by rw [spec.contextProgram, entryEq]; exact rowFits) known' inputsRelated
+  have compatible := (rest _ callType).returned (declared := entryKind) spec.sourceResultSelected (by
+    rw [entryEq]
+    exact entryResult)
   obtain ⟨values, arguments⟩ := supplied (.object (.heap 0))
   obtain ⟨_, declared, result⟩ := targetResult
   obtain ⟨_, effective, refines⟩ := effectiveDeclarationResultKind?_of_abiKind? target declared
@@ -105,7 +111,7 @@ theorem checked_projection_return_at
     saturated newRefine size (by simpa only [ClosureLayout.ofCaptures, bytes] using state)
     (by rw [spec.contextProgram]; exact aligned) dispatch descriptors
   rw [entryEq] at callResult bound
-  exact ⟨env, captures, values, bound, fresh, evaluated, arguments, callResult⟩
+  exact ⟨compatible, env, captures, values, bound, fresh, evaluated, arguments, callResult⟩
 
 /-- At the initial store the byte bound alone supplies the runtime invariants. -/
 theorem checked_projection_return
@@ -171,9 +177,9 @@ theorem checked_projection_return
           (ExactReturnPost next physical callerTail) := by
   obtain ⟨state, aligned⟩ :=
     papInitial_state compiled.symbolic compiled.target.wasmModule program provider _ fits
-  exact checked_projection_return_at (reserve := reserve) checked flow entryFound entryCode
+  exact (checked_projection_return_at (reserve := reserve) checked flow entryFound entryCode
     entryResult producer call papType callType objectResult targetFound projection targetResult
     nonempty rowFits saturation known positive inputsRelated balance arityFits size
-    state aligned rfl rfl
+    state aligned rfl rfl).2
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

@@ -1021,16 +1021,21 @@ object. Budget for input promotion, the closure and the requested reserve. Under
 and width hypotheses, preparation succeeds and execution selects the indicated
 position of the concatenated arguments. The source fuel cutoff remains eight
 plus the schedule length. Every original tag is readable in the final heap,
-as is the selected result whenever it is a tag.
+as is the selected result whenever it is a tag. For every caller suffix,
+the public postcondition at the declared result kind holds exactly when
+a heap-only result selects a heap reference and a tag-only result selects
+a tag.
 :::
 
-:::proof "named-entry-preparedprojection" (uses := "unified-reuse-closure-pap-initial, named-entry-embedrows, closure-origin-pipeline, named-entry-embedread, named-entry-warmread")
+:::proof "named-entry-preparedprojection" (uses := "closure-origin-compatible-export, unified-reuse-closure-pap-initial, named-entry-embedrows, closure-origin-pipeline, named-entry-embedread, named-entry-warmread")
 Establish the initial execution state at the combined cost. Embedding the
 row preserves both closure tables and their alignment. Apply the projection
 theorem at the resulting store. Extend the row relation to the final witness
 and decode the input tags there. If the result is a tag, the value
 relation forces the call kind to be object-like. The general object
-representation then lets us read the tag from the final heap.
+representation then lets us read the tag from the final heap. Apply the
+export criterion to the compatible slot, the exact run and its final
+runtime relation.
 :::
 
 :::theorem "named-entry-pairdomain" (parent := "execution") (uses := "closure-origin-trial, named-entry-freshinputs, named-entry-embed, named-entry-tagstore, named-entry-rowbytes") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.freshInputs?_entry_domain, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.rowBytes_entry, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.embedInputs?_entry") (autoDeps := false)

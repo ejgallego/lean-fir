@@ -20,6 +20,7 @@ import FirBlueprint.Targets.PairOrigin
 import FirBlueprint.Targets.PairAcceptance
 import FirBlueprint.Targets.PairScheduleExport
 import FirBlueprint.Targets.ExportResult
+import FirBlueprint.Targets.TerminalReturn
 import FirBlueprint.Targets.CheckedProjectionPair
 import FirBlueprint.Targets.CheckedUnderapplicationReturn
 import FirBlueprint.Targets.ShortCallControl
@@ -1570,14 +1571,15 @@ Compare the supplied kinds with the corresponding interval of
 general object parameters.
 :::
 
-:::theorem "closure-origin-object-operands" (parent := "execution") (uses := "closure-origin-row-fit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.classified_call_operands") (autoDeps := false)
+:::theorem "closure-origin-object-operands" (parent := "execution") (uses := "closure-origin-checked-locals, closure-origin-row-fit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.classified_call_operands") (autoDeps := false)
 Consider a supported caller with related inputs. It creates a partial
 application, makes count edits and uses the closure with an argument
 row that may be empty. If the rows fit at the capture count, both compile.
 The fixed row evaluates on entry. The supplied row evaluates after
 binding any receiver value, including a closure at a nonzero address.
 Their kinds refine the corresponding parameter intervals,
-and the closure binder is fresh in the input environment.
+and the closure binder is fresh in the input environment. The checked
+table for the continuation includes the new result slot.
 :::
 
 :::proof "closure-origin-object-operands" (uses := "closure-origin-unbound, closure-origin-operands, closure-origin-local-step, closure-origin-semantic, closure-origin-bindable, closure-origin-evaluate, unified-reuse-closure-pap-parameters, closure-origin-argument-kinds, closure-origin-related-inputs, closure-origin-void, closure-origin-partial, closure-origin-fields, closure-origin-diagnosis, closure-origin-sizes")
@@ -1610,6 +1612,45 @@ address. Every other variable still reads the old environment, where
 any heap reference lies strictly below the allocation frontier.
 :::
 
+:::theorem "closure-origin-returned-slot" (parent := "execution") (uses := "closure-origin-checked-locals, abi-lean-compatibility") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CheckedLocals.returned") (autoDeps := false)
+When a checked return reads the most recently bound local, the slot kind
+is compatible with the declared result of the enclosing function. This
+holds even if lowering selected a more precise result.
+:::
+
+:::proof "closure-origin-returned-slot" (uses := "closure-origin-result-kind, closure-origin-typed")
+Return validation identifies the local and checks it against the effective
+result. The last insertion determines the lookup. If the declaration and
+the effective result differ, the declaration accepts the full object family.
+:::
+
+:::theorem "closure-origin-return-shape" (parent := "execution") (uses := "semantic-value-at-abi, abi-lean-compatibility") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.compatible_return_iff") (autoDeps := false)
+Take a source value typed at a slot compatible with the expected kind.
+To inhabit the expected kind, the value must be a heap reference when
+that kind is heap-only and a tag when it is tag-only. These two implications
+suffice for every ABI kind.
+:::
+
+:::proof "closure-origin-return-shape" (uses := "closure-origin-diagnosis")
+Directional refinement transports the typing directly. If refinement fails,
+compatibility leaves only the two precise object kinds. Invert the value
+typing for the necessary shape and use its constructor for sufficiency.
+:::
+
+:::theorem "closure-origin-compatible-export" (parent := "execution") (uses := "return-post, concrete-export-termination, physical-value-relation, abi-lean-compatibility") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compatible_export_iff") (autoDeps := false)
+Suppose an export returns an exact word and stack suffix in a related
+store with a clear failure channel. The word represents the source value
+at a compatible slot. The public postcondition at the expected kind holds
+exactly when a heap-only result gets a heap reference and a tag-only result
+gets a tag. Scalars and the general object kind need no additional evidence.
+:::
+
+:::proof "closure-origin-compatible-export" (uses := "closure-origin-exact-post, closure-origin-represented-return, closure-origin-return-shape")
+Evaluate the postcondition at the exact store and stack. The represented
+word gives the source typing at the slot. Apply the shape criterion to
+the remaining obligation at the expected kind.
+:::
+
 :::theorem "closure-origin-short-export" (parent := "execution") (uses := "return-post, concrete-runtime-relation, physical-value-relation, closure-origin-binder-uses, closure-origin-row-fit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_underapplication_return") (autoDeps := false)
 Start with a checked ordinary compilation, safe closure flow and a
 nonempty row of related inputs. The caller creates a partial
@@ -1621,19 +1662,23 @@ callback result need no extra restriction.
 
 Under the arity, import and space bounds, the source returns at exactly
 seven steps plus the schedule length. The Wasm export returns a related
-closure and preserves the caller's stack suffix. A subsequent match is
+closure and preserves the caller's stack suffix. Its public return
+condition holds precisely when the declared result does not require a tag.
+A subsequent match is
 guaranteed if the supplied row omits the parent or if the parent has
 more than one owner and can absorb the indicated occurrences after
 losing one owner.
 :::
 
-:::proof "closure-origin-short-export" (uses := "named-entry-generated, closure-origin-frame, closure-origin-object-operands, closure-origin-sizes, unified-reuse-closure-pap-rc-return, closure-origin-fresh-count, unified-reuse-closure-count-zero")
+:::proof "closure-origin-short-export" (uses := "closure-origin-returned-slot, closure-origin-compatible-export, named-entry-generated, closure-origin-frame, closure-origin-object-operands, closure-origin-sizes, unified-reuse-closure-pap-rc-return, closure-origin-fresh-count, unified-reuse-closure-count-zero")
 Keep the generated row when selecting the export. Its parameter
 bindings and the related inputs give the entry frame and argument count.
 Compare the combined length of both argument rows with the arity.
 The call stops before entering the callback. Use the named return
 theorem, then count references to the parent directly in the supplied
-source arguments.
+source arguments. Validation connects the call slot to the declared result.
+The new closure is a heap reference, so it meets the heap-only requirement
+and cannot be a tag.
 :::
 
 :::theorem "closure-origin-short-control" (parent := "execution") (uses := "return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ShortCall.shared_return") (autoDeps := false)
@@ -1642,7 +1687,8 @@ Capture the first input, give the parent a second owner and pass it
 as its own argument. For every pair of representable immediate inputs,
 the checked program returns a closure containing the first input and
 the parent. The source needs eight steps. The named export preserves
-any caller suffix, and its result passes the next closure match.
+any caller suffix, meets the general object return condition and passes
+the next closure match.
 :::
 
 :::proof "closure-origin-short-control" (uses := "closure-origin-short-export, closure-origin-pairing, closure-origin-object-row-fit")
@@ -1678,14 +1724,17 @@ the selected element at exactly eight steps plus the schedule length.
 The Wasm export returns a related value and preserves the caller's
 stack suffix. This applies at the initial store and at a prepared
 store with the same closure tables, alignment and empty source runtime.
+The prepared execution also exposes compatibility of the returned local
+with the declared result.
 :::
 
-:::proof "closure-origin-pipeline" (uses := "named-entry-generated, closure-origin-frame, closure-origin-object-operands, closure-origin-sizes, closure-origin-result-kind, closure-origin-named, unified-reuse-closure-pap-initial")
+:::proof "closure-origin-pipeline" (uses := "closure-origin-returned-slot, named-entry-generated, closure-origin-frame, closure-origin-object-operands, closure-origin-sizes, closure-origin-result-kind, closure-origin-named, unified-reuse-closure-pap-initial")
 The generated row gives the entry frame for the very function selected
 by the export. The combined length of the two argument rows establishes
 saturation. Compose the compiler's result refinement with the callback's
 declared refinement into the call kind. Apply the projection theorem to
-that frame. At the initial store the space bound supplies the remaining
+that frame. The continuation table gives compatibility for the final
+return. At the initial store the space bound supplies the remaining
 state conditions.
 :::
 

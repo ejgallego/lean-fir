@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.TerminalReturn
 import FirBlueprint.Targets.ObjectCallOperands
 import FirBlueprint.Targets.NamedGenerated
 import FirBlueprint.Targets.PipelineArity
@@ -12,20 +13,22 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 /-- Strict underapplication from a checked ordinary compilation. The
 callback need not be a projection or even return. The source rows may
 include scalar and erased kinds. The supplied arguments must fit at the
-actual capture count, independently of any other viable call site. -/
+actual capture count, independently of any other viable call site.
+The returned closure inhabits the declared kind exactly when the
+export does not require a tag. -/
 theorem checked_underapplication_return
     {program : Fir.LeanIR.ImpureProgram} {compiled : UnifiedCompilation}
     {entry target : LCNF.Decl .impure} {pap decl : LCNF.LetDecl .impure}
     {fixed args : Array (LCNF.Arg .impure)}
     {steps : List (Bool × Nat)} {owners reserve : Nat}
     {actuals : Array Value} {inputs : List Wasm.Value} {inputKinds : Array AbiKind}
-    {provider : ConcreteExternalImpl}
+    {entryKind : AbiKind} {provider : ConcreteExternalImpl}
     (checked : checkUnifiedCompilation program = .ok compiled)
     (flow : closureFlowSafeProgram program = true)
     (entryFound : program.findDecl? entry.name = some entry)
     (entryCode : entry.value = .code
       (.let pap (rcPrefix pap.fvarId steps (.let decl (.return decl.fvarId)))))
-    (entryResult : abiKind? entry.type = .ok (some .tobject))
+    (entryResult : abiKind? entry.type = .ok (some entryKind))
     (producer : pap.value = .pap target.name fixed)
     (call : decl.value = .fvar pap.fvarId args)
     (papType : checkedAbiKind pap.type = .ok .tobject)
@@ -79,9 +82,12 @@ theorem checked_underapplication_return
         (∀ externals fuel obs,
           runProgram fuel externals program entry.name actuals = .done obs ↔
             steps.length + 7 ≤ fuel ∧ obs = ReturnedObservation final value) ∧
-        ∀ callerTail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule entry.name.toString
+        (∀ callerTail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule entry.name.toString
           (initialStore compiled.symbolic compiled.target.wasmModule provider) (inputs ++ callerTail)
-          (ExactReturnPost next physical callerTail) := by
+          (ExactReturnPost next physical callerTail)) ∧
+        ∀ tail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule entry.name.toString
+          (initialStore compiled.symbolic compiled.target.wasmModule provider) (inputs ++ tail)
+          (RefinedReturnPost final value entryKind tail) ↔ entryKind ≠ .tagged := by
   obtain ⟨context, sf, row, spec, entryEq, sameFn, _, unfiltered, _, _⟩ :=
     NamedEntry.named_generated_export flow checked entryFound entryCode entryResult
   have found : context.program.findDecl? target.name = some target := by
@@ -90,9 +96,12 @@ theorem checked_underapplication_return
     rw [entryEq, known]
   obtain ⟨env, captures, fixedCode, fields, newCode, newKinds, params, bound, fresh,
       evaluated, supplied, fixedCompiled, newCompiled, parameters, erased,
-      fixedRefine, newRefine, bytes⟩ :=
+      fixedRefine, newRefine, bytes, rest⟩ :=
     classified_call_operands spec.toConcreteSupportedFunction producer call papType found
       (by rw [spec.contextProgram, entryEq]; exact typed) known' inputsRelated
+  have compatible := (rest _ callType).returned (declared := entryKind) spec.sourceResultSelected (by
+    rw [entryEq]
+    exact entryResult)
   obtain ⟨values, arguments⟩ := supplied (.object (.heap 0))
   obtain ⟨frame, inputSize⟩ :=
     generatedEntryFrame row known (by rw [← entryEq]; exact bound) inputsRelated
@@ -117,6 +126,12 @@ theorem checked_underapplication_return
   have used : Value.object (.heap 0) ∈ values.toList ↔ 0 < binderUses pap.fvarId args := by
     rw [← occurrences, Nat.pos_iff_ne_zero, ne_eq, retainCount_eq_zero, not_not]
   simp only [used, occurrences] at callResult
-  exact ⟨env, captures, values, bound, fresh, evaluated, arguments, callResult⟩
+  obtain ⟨final, next, witness, physical, cell, location, use, post, grows, repr, run, exportRun⟩ :=
+    callResult
+  refine ⟨env, captures, values, bound, fresh, evaluated, arguments, final, next, witness, physical,
+    cell, location, use, post, grows, repr, run, exportRun, ?_⟩
+  intro tail
+  rw [compatible_export_iff compatible post.related post.clear repr (exportRun tail)]
+  simp
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
