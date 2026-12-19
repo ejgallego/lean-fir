@@ -71,6 +71,7 @@ theorem source_dispatch_both
       c.rc + caps.toList.countP (fun v => match v with
         | .object (.heap x) => x == l | _ => false) < UInt32.size) :
     (∃ n, NamedEntry.CoreSteps n a.start t) ∧
+    SemanticValuesAtAbi ks.toList (caps ++ site.semanticArgs).toList ∧
     EntersDirectBody site none pending.runtime s.runtime.nextLocation d ks caps ∧
     EntersDirectBody (selectSite (targets ctx.program) site) (some (targets ctx.program))
       pending.runtime s.runtime.nextLocation d ks caps := by
@@ -87,7 +88,7 @@ theorem source_dispatch_both
     exact distinct.imp fun ne eq => ne (congrArg FVarId.mk eq)
   have env := typed.semanticEnv_of_bindParams
     (by rw [Array.length_toList, declarationParameterKinds?_size_of_some a.params]) bound
-  refine ⟨path, typed_dispatch_both site ordinary unique (prog.trans program) closure take
+  refine ⟨path, typed, typed_dispatch_both site ordinary unique (prog.trans program) closure take
     (by rw [closure]; exact source) entered same (program ▸ a.pointwise)
     (program ▸ a.found)
     distinct (program ▸ a.params) caller ?_ output produces expects space⟩

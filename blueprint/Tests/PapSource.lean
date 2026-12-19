@@ -177,9 +177,9 @@ private def site (n : UInt64) :
 -- Parameter 1 is the closure. A second box in the receiver must preserve it.
 example (n : UInt64) :
     (∃ fuel, NamedEntry.CoreSteps fuel (start n) (advance (pending n))) ∧
-    PrefixDispatch (hop n) n (site n) none ∧
+    PrefixDispatch (hop n) n (site n) none (CallbackReady (site n).semanticArgs .object) ∧
     PrefixDispatch (hop n) n (selectSite (targets (ctx n).program) (site n))
-      (some (targets (ctx n).program)) := by
+      (some (targets (ctx n).program)) (CallbackReady (site n).semanticArgs .object) := by
   refine compiled_dispatch_both (hop n) (site n)
     (k := .return r) (body := .return y) (pending := pending n)
     (t := advance (pending n)) (actual := #[.object]) (result := .object)

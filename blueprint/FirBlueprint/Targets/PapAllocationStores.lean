@@ -58,8 +58,8 @@ private theorem Pass.realize {before : MachineState} {st : Wasm.Store Host}
 
 /-- Construct the pointer and store inputs of both receiver paths independently
 for each physical allocation. The decoded allocation determines both IDs, their
-lookups, the capture bound and the arity width. For representable receiver boxes, a byte budget
-suffices to construct the remaining store and preserve the reserve. -/
+lookups, the capture bound and the arity width. Return the actual
+pre-box relation so that each receiver can extend the very same witness. -/
 theorem NamedHop.allocate_store (h : NamedHop a) (room : RetainRoom a)
     {initial : Wasm.Store Host} {w : RefinementWitness}
     {fields : Array AbiKind} {result : AbiKind} {args : List Wasm.Value}
@@ -77,11 +77,7 @@ theorem NamedHop.allocate_store (h : NamedHop a) (room : RetainRoom a)
         .Return [.i32 (UInt32.ofNat addr.value)] (replaceHeap initial heap) ∧
       PhysicalPass a (replaceHeap initial heap) addr h.before post ∧
       w.Extends next ∧ next.locations.lookup? s.runtime.nextLocation = some addr ∧
-      ∀ xs reserve, RepresentableBoxes xs →
-        post.host.runtime.heap.AddressSpaceBudget
-          (reserve + xs.length * boxScalarAllocationBytes) →
-        ∃ last, PhysicalBoxes post.host.runtime xs last ∧
-          ReceiverStores h.before.runtime xs last next ∧ last.heap.AddressSpaceBudget reserve := by
+      ConcreteRuntimeRel post.host.runtime next h.before.runtime := by
   obtain ⟨lanes, decoded, n, m, vals⟩ := row.decodePhysicalLanes 0
   have length : args.length = caps.size := by simpa using row.physicalLength.trans m.symm
   have count : fields.size = lanes.toArray.size := by simp [n]
@@ -102,9 +98,6 @@ theorem NamedHop.allocate_store (h : NamedHop a) (room : RetainRoom a)
     dispatch descriptors arity (short.trans arity) typed values alloc
   have mapped := w.lookup_bindClosure_location s.runtime.nextLocation addr fn d.params.size fields
   obtain ⟨post, pass, related⟩ := h.pass.realize (st := replaceHeap initial heap) room after mapped
-  refine ⟨post, _, call, pass, ext, mapped, ?_⟩
-  intro xs reserve valid budget
-  obtain ⟨last, run, free⟩ := PhysicalBoxes.of_budget related valid budget
-  exact ⟨last, run, ⟨_, related, run⟩, free⟩
+  exact ⟨post, _, call, pass, ext, mapped, related⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

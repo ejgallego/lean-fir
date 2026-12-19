@@ -187,8 +187,10 @@ theorem receiverBox_valid (n : UInt64) : RepresentableBoxes (receiverBox n) := b
 
 private theorem physicalBox_step {n : UInt64} {last : ConcreteRuntimeState}
     (run : PhysicalBoxes st.host.runtime (receiverBox n) last) (kind : AbiKind) :
-    ∃ heap v, (replaceHeap st heap).host.runtime = last ∧
-      boxStep .uint64 kind st [.i64 n] = .Return [v] (replaceHeap st heap) := by
+    ∃ heap addr, (replaceHeap st heap).host.runtime = last ∧
+      boxScalar st.host.runtime.heap (.uint64 n) = .ok (heap, addr) ∧
+      boxStep .uint64 kind st [.i64 n] =
+        .Return [.i32 (UInt32.ofNat addr.value)] (replaceHeap st heap) := by
   generalize eq : receiverBox n = xs at run
   cases run with
   | nil => cases eq
@@ -197,7 +199,7 @@ private theorem physicalBox_step {n : UInt64} {last : ConcreteRuntimeState}
     cases prev
     have val := congrArg Prod.snd pair
     cases scalar <;> cases val
-    exact ⟨heap, .i32 (UInt32.ofNat addr.value), rfl, by
+    exact ⟨heap, addr, rfl, boxed, by
       simp [boxStep, clearFailure, decodeBoxedScalar, boxed, replaceHeap]⟩
 
 /-- The receiver reads its scalar parameter and boxes it. The local write
@@ -211,13 +213,18 @@ theorem boxPrefix {n : UInt64} {last : ConcreteRuntimeState}
     (run : PhysicalBoxes st.host.runtime (receiverBox n) last)
     (read : ls.get src = some (.i64 n)) (atClosure : ls.get ci = some ptr)
     (valid : dst < ls.params.length + ls.locals.length) (fresh : ci ≠ dst) :
-    ∃ (heap : MemoryState) (next : Wasm.Locals), (replaceHeap st heap).host.runtime = last ∧ next.get ci = some ptr ∧
+    ∃ (heap : MemoryState) (next : Wasm.Locals) (addr : Word32),
+      (replaceHeap st heap).host.runtime = last ∧ next.get ci = some ptr ∧
+      boxScalar st.host.runtime.heap (.uint64 n) = .ok (heap, addr) ∧
+      next.get dst = some (.i32 (UInt32.ofNat addr.value)) ∧
       FinitePath (StructuredWasmStep m.wasmModule hosts.env) 3
         ⟨st, .running ls (.localGet src :: .call id :: .localSet dst :: rest), frames⟩
         ⟨replaceHeap st heap, .running {next with values := ls.values} rest, frames⟩ := by
-  obtain ⟨heap, v, eq, step⟩ := physicalBox_step run result
+  obtain ⟨heap, addr, eq, boxed, step⟩ := physicalBox_step run result
+  let v := Wasm.Value.i32 (UInt32.ofNat addr.value)
   obtain ⟨next, write⟩ := locals_set?_exists (value := v) valid
-  exact ⟨heap, next, eq, ((localUpdate_of_set? write).2 fresh).trans atClosure,
+  exact ⟨heap, next, addr, eq, ((localUpdate_of_set? write).2 fresh).trans atClosure,
+    boxed, (localUpdate_of_set? write).1,
     importSet (step := boxStep .uint64 result) (.localGet read .nil)
       adapted resolved index rfl rfl rfl step write⟩
 

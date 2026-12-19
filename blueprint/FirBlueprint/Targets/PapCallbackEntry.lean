@@ -14,6 +14,27 @@ variable {prog : Fir.LeanIR.ImpureProgram} {name : Name}
   {captured args : List Wasm.Value} {ls : Wasm.Locals} {supplied rest : Wasm.Program}
   {frames : List StructuredWasmFrame}
 
+/-- The actual callback row and exact transition from a loaded capture
+prefix to its body. All caller frames remain under the new call frame. -/
+def CallbackEntry (m : AdaptedModule) (env : Wasm.HostEnv Host) (sm : Fir.Wasm.Module)
+    (st : Wasm.Store Host) (w : RefinementWitness) (ls : Wasm.Locals)
+    (d : LCNF.Decl .impure) (ks : Array AbiKind) (result : AbiKind)
+    (caps actual : Array Value) (captured args : List Wasm.Value)
+    (idx : Nat) (supplied rest : Wasm.Program) (frames : List StructuredWasmFrame) : Prop :=
+    ∃ sf ∈ sm.functions, sf.name = d.name ∧
+      sf.params.toList = (d.params.toList.zip ks.toList).map (fun p => (p.1.fvarId, p.2)) ∧
+      sf.results = #[result] ∧ ∃ fn, FirTalos.function sm sf = .ok fn ∧
+        m.wasmModule.imports.length ≤ idx ∧
+        m.wasmModule.funcs[idx - m.wasmModule.imports.length]? = some fn ∧
+        fn.numParams = ks.size ∧ fn.results.length = 1 ∧
+        ConstructorArgumentsRelated w ks.toList (captured ++ args) (caps ++ actual).toList ∧
+        FinitePath (StructuredWasmStep m.wasmModule env) (supplied.length + 1)
+          ⟨st, .running {ls with values := captured.reverse ++ ls.values}
+            (supplied ++ .call idx :: rest), frames⟩
+          ⟨st, .running (fn.toLocals (captured ++ args)) fn.body,
+            .call 1 ls.values {ls with values := (captured ++ args).reverse ++ ls.values}
+              rest :: frames⟩
+
 /-- After the captured row is on the stack, evaluate the supplied
 operands and enter the callback selected in this module. The ABI
 derivation uses the semantic typing of the full source argument row.
@@ -32,19 +53,8 @@ theorem enterCallback
     (headRow : ConstructorArgumentsRelated w left captured caps.toList)
     (ready : ConstructorArgsReady ls supplied args)
     (suffix : ConstructorArgumentsRelated w right args actual.toList) :
-    ∃ sf ∈ sm.functions, sf.name = d.name ∧
-      sf.params.toList = (d.params.toList.zip ks.toList).map (fun p => (p.1.fvarId, p.2)) ∧
-      sf.results = #[result] ∧ ∃ fn, FirTalos.function sm sf = .ok fn ∧
-        m.wasmModule.imports.length ≤ idx ∧
-        m.wasmModule.funcs[idx - m.wasmModule.imports.length]? = some fn ∧
-        fn.numParams = ks.size ∧ fn.results.length = 1 ∧
-        ConstructorArgumentsRelated w ks.toList (captured ++ args) (caps ++ actual).toList ∧
-        FinitePath (StructuredWasmStep m.wasmModule env) (supplied.length + 1)
-          ⟨st, .running {ls with values := captured.reverse ++ ls.values}
-            (supplied ++ .call idx :: rest), frames⟩
-          ⟨st, .running (fn.toLocals (captured ++ args)) fn.body,
-            .call 1 ls.values {ls with values := (captured ++ args).reverse ++ ls.values}
-              rest :: frames⟩ := by
+    CallbackEntry m env sm st w ls d ks result caps actual captured args idx supplied rest frames := by
+  unfold CallbackEntry
   have names : (d.params.toList.map (·.fvarId.name)).Nodup := by
     rw [Array.toList_map] at distinct
     simpa only [List.map_map, Function.comp_def] using
@@ -62,5 +72,31 @@ theorem enterCallback
     rw [one] at step
     apply (ready.finitePath (captured.reverse ++ ls.values)).trans
     exact .single (by simpa only [List.reverse_append, List.append_assoc] using step)
+
+/-- Operand programs reading the freshly bound receiver local or an
+erased lane, in any order and with any multiplicity. This relates source
+operands to instructions alone. It assumes no physical values. -/
+inductive BoxOperands (dst : Nat) (loc : Location) : Wasm.Program → List Value → Prop where
+  | nil : BoxOperands dst loc [] []
+  | fresh {code : Wasm.Program} {xs : List Value} : BoxOperands dst loc code xs →
+      BoxOperands dst loc (.localGet dst :: code) (.object (.heap loc) :: xs)
+  | erased {code : Wasm.Program} {xs : List Value} : BoxOperands dst loc code xs →
+      BoxOperands dst loc (.const 0 :: code) (.erased :: xs)
+
+/-- Execute the read obligations from one observed binding. The result
+kinds can be strengthened at callback entry using its semantic row. -/
+theorem BoxOperands.reads {dst : Nat} {loc : Location} {xs : List Value} {v : Wasm.Value}
+    (operands : BoxOperands dst loc supplied xs)
+    (read : ls.get dst = some v) (value : PhysicalValueRel w .tobject v (.object (.heap loc))) :
+    ∃ args kinds, ConstructorArgsReady ls supplied args ∧
+      ConstructorArgumentsRelated w kinds args xs := by
+  induction operands with
+  | nil => exact ⟨[], [], .nil, .nil⟩
+  | fresh _ ih =>
+    obtain ⟨_, _, ready, vals⟩ := ih
+    exact ⟨_, _, .localGet read ready, .cons value vals⟩
+  | erased _ ih =>
+    obtain ⟨_, _, ready, vals⟩ := ih
+    exact ⟨_, _, .erased ready, .cons (.word32 .erased) vals⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

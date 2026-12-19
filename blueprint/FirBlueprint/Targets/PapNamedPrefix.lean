@@ -90,6 +90,13 @@ variable {h : NamedHop a} {n : UInt64}
 def NumericHop.code (p : NumericHop h n) : Wasm.Program :=
   p.captures ++ .call p.pap :: .localSet p.slot :: (p.retain ++ p.named ++ [.call p.call])
 
+/-- The local written by the receiver holds the physical value of
+the new source allocation under a witness for the resulting runtime. -/
+def BoxedLocal (before : RuntimeState) (n : UInt64) (dst : Nat)
+    (last : ConcreteRuntimeState) (w : RefinementWitness) (ls : Wasm.Locals) : Prop :=
+  ∃ next v, w.Extends next ∧ ConcreteRuntimeRel last next (replayBoxes before (receiverBox n)) ∧
+    ls.get dst = some v ∧ PhysicalValueRel next .tobject v (.object (.heap before.nextLocation))
+
 /-- The receiver reaches the indirect call with a related store and the
 mapped address in its local. The caller continuation remains on the stack. -/
 theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
@@ -99,6 +106,7 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
     (rest : Wasm.Program) (frames : List StructuredWasmFrame) :
     ∃ (post : Wasm.Store Host) (next : RefinementWitness) (ls saved : Wasm.Locals),
       ReceiverStores h.before.runtime (receiverBox n) post.host.runtime next ∧
+      BoxedLocal h.before.runtime n p.dst post.host.runtime next ls ∧
       p.w.Extends next ∧
       next.closureDispatch = post.host.closureDispatch ∧
       next.closureDescriptors = post.host.closureDescriptors ∧
@@ -113,7 +121,7 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
           .call p.receiver.results.length p.ls.values saved rest :: frames⟩ := by
   obtain ⟨args, reads, count, row⟩ :=
     constructorArgsReady_of_compileArgs p.aligned p.compiled p.operands a.read p.state
-  obtain ⟨st, w, call, pass, ext, mapped, build⟩ :=
+  obtain ⟨st, w, call, pass, ext, mapped, related⟩ :=
     h.allocate_store room p.state.1 p.supported row p.dispatch p.descriptors
       (fun _ => p.allocated args _ reads)
   let ptr := Wasm.Value.i32 (UInt32.ofNat p.addr.value)
@@ -139,20 +147,25 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
     constructor <;> rw [cursor]
     · exact p.budget.cursorPositive
     · exact p.budget.endWithinAddressSpace
-  obtain ⟨last, boxes, related, _⟩ :=
-    build _ 0 (receiverBox_valid n) (by simpa [receiverBox] using budget)
+  obtain ⟨last, boxes, _⟩ :=
+    PhysicalBoxes.of_budget related (reserve := 0) (receiverBox_valid n) (by simpa [receiverBox] using budget)
   have fit : p.dst < (p.receiver.toLocals vs).params.length +
       (p.receiver.toLocals vs).locals.length := by
     simpa [Wasm.Function.toLocals, size] using p.valid
-  obtain ⟨heap, ls, eq, hit, boxPath⟩ :=
+  obtain ⟨heap, ls, _, eq, hit, boxed, written, boxPath⟩ :=
     boxPrefix (rest := body) (frames := .call p.receiver.results.length caller.values
       {caller with values := vs.reverse ++ caller.values} rest :: frames)
       p.adapted p.resolved p.boxIndex boxes (read_param scalar) (read_param cap) fit (by
         have lt := (List.getElem?_eq_some_iff.mp cap).choose
         exact Nat.ne_of_lt ((show h.index < p.receiver.numParams from size ▸ lt).trans_le p.localDst))
-  rw [← eq] at related
+  rw [← eq] at boxes
+  obtain ⟨rt, val, next, growth, _, after, value, src⟩ :=
+    FirTalos.Concrete.ConcreteRuntimeRel.boxScalar related boxed
+  rw [semanticBox_heap_eq_of_tagged_disallowed _ _ rfl] at src
+  cases Except.ok.inj src
   refine ⟨replaceHeap st heap, w, {ls with values := []},
-    {caller with values := vs.reverse ++ caller.values}, related, ext,
+    {caller with values := vs.reverse ++ caller.values}, ⟨_, related, boxes⟩,
+    ⟨next, _, growth, after, written, .word32 value⟩, ext,
     ext.closureDispatch.trans (p.dispatch.trans dispatch.symm),
     ext.closureDescriptors.trans (p.descriptors.trans layouts.symm),
     dispatch.trans p.installed, layouts.trans p.layouts, mapped, hit, rfl, rfl, ?_⟩
