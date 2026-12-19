@@ -63,12 +63,9 @@ theorem enterCallback
       FirTalos.Concrete.EnvLocalsRelated w (functionBindings sf) callee ls) → post sf ls := by intros; trivial) :
     CallbackEntry m env sm st w ls d ks result caps actual captured args idx supplied rest frames start paid post := by
   unfold CallbackEntry
-  have names : (d.params.toList.map (·.fvarId.name)).Nodup := by
-    rw [Array.toList_map] at distinct
-    simpa only [List.map_map, Function.comp_def] using
-      distinct.map (f := FVarId.name) (fun _ _ eq => congrArg FVarId.mk eq)
-  obtain ⟨bound, sf, mem, same, params, res, fn, row, found, arity, one⟩ :=
-    lowered_internal_function unique source names known output lowered adapted index
+  obtain ⟨bound, sf, mem, same, params, fn, row, found, arity, results⟩ :=
+    lowered_internal_function unique source (distinct_parameter_names distinct) known lowered adapted index
+  obtain ⟨res, one⟩ := results _ output
   have related := (headRow.append suffix).ofSemanticValuesAtAbi
     (by simpa only [Array.toList_append] using typed : SemanticValuesAtAbi ks.toList _)
   have count : (captured ++ args).length = fn.numParams := by

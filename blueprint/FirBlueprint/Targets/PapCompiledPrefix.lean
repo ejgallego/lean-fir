@@ -36,10 +36,10 @@ structure LoadedArm where
 
 /-- A successful dispatch reads all captures. A consumer may also request
 a property of that very endpoint. -/
-def PrefixDispatch (h : NamedHop a) (n : UInt64) (site : SaturatedClosureCallSite ctx decl env)
-    (filter : Option (Array Name))
-    (post : NumericHop h n → LoadedArm → Prop := fun _ _ => True) : Prop :=
-  ∀ (p : NumericHop h n) {sf : Fir.Wasm.Function} {front code suffix : Wasm.Program} {ri : Nat},
+def NumericHop.Dispatch {h : NamedHop a} {n : UInt64} (p : NumericHop h n)
+    (site : SaturatedClosureCallSite ctx decl env) (filter : Option (Array Name))
+    (post : LoadedArm → Prop := fun _ => True) : Prop :=
+  ∀ {sf : Fir.Wasm.Function} {front code suffix : Wasm.Program} {ri : Nat},
     lowerWithClosureTargetFilter ctx.program filter = .ok p.sm →
     sf.params.toList.map Prod.fst = h.receiver.params.toList.map (·.fvarId) →
     instructions p.sm sf [] (compileClosureDispatch ctx decl.fvarId site.closureId
@@ -75,7 +75,13 @@ def PrefixDispatch (h : NamedHop a) (n : UInt64) (site : SaturatedClosureCallSit
         FinitePath (StructuredWasmStep p.m.wasmModule p.hosts.env) (cost + loads.length) start
           ⟨after, .running {ls with values := vs.reverse} (supplied ++ [.call fi, .localSet ri]),
             stack⟩ ∧
-        post p ⟨sf, after, ls, w, fi, ri, supplied, vs, stack, start, cost + loads.length⟩
+        post ⟨sf, after, ls, w, fi, ri, supplied, vs, stack, start, cost + loads.length⟩
+
+/-- The prefix result for every module and every caller meeting the input conditions. -/
+def PrefixDispatch (h : NamedHop a) (n : UInt64) (site : SaturatedClosureCallSite ctx decl env)
+    (filter : Option (Array Name))
+    (post : NumericHop h n → LoadedArm → Prop := fun _ _ => True) : Prop :=
+  ∀ p : NumericHop h n, p.Dispatch site filter (post p)
 
 variable {h : NamedHop a} {n : UInt64} {site : SaturatedClosureCallSite ctx decl env}
   {filter : Option (Array Name)}
@@ -84,11 +90,13 @@ variable {h : NamedHop a} {n : UInt64} {site : SaturatedClosureCallSite ctx decl
 Choose once at the receiver boundary, before invoking the matcher. -/
 private theorem prependWith
     {stores : ConcreteRuntimeState → RefinementWitness → Prop}
-    {post : NumericHop h n → LoadedArm → Prop}
+    {post : LoadedArm → Prop}
+    (p : NumericHop h n)
+    (call : lowerWithClosureTargetFilter ctx.program filter = .ok p.sm → p.ReceiverCall)
     (path : DispatchFrom site filter stores
       (replayBoxes h.before.runtime (receiverBox n)) s.runtime.nextLocation d ks caps)
     (parameter : site.closureId = h.parameter) (room : RetainRoom a)
-    (prepare : ∀ (p : NumericHop h n) {last w ls},
+    (prepare : ∀ {last w ls},
       lowerWithClosureTargetFilter ctx.program filter = .ok p.sm →
       ReceiverStores h.before.runtime (receiverBox n) last w →
       BoxedLocal h.before.runtime n p.dst last w ls →
@@ -104,12 +112,12 @@ private theorem prependWith
             takeClosureApplication (replayBoxes h.before.runtime (receiverBox n))
               s.runtime.nextLocation = .ok (consumed, d.name, ks.size, caps) →
             ConcreteRuntimeRel q.after.host.runtime q.w consumed → q.after.host.failure? = none →
-            post p q) :
-    PrefixDispatch h n site filter post := by
-  intro p sf front code suffix ri lowered names numeric shape entry result rest frames
+            post q) :
+    p.Dispatch site filter post := by
+  intro sf front code suffix ri lowered names numeric shape entry result rest frames
   obtain ⟨st,w₀,ls,saved,related,box,ext,dispatch,descriptors,installed,layouts,mapped,
-      hit,empty,clear,framesAt,pre⟩ := p.reach room shape entry rest frames
-  obtain ⟨next,step,ready,finish⟩ := prepare p lowered related box
+      hit,empty,clear,framesAt,pre⟩ := p.reach room (call lowered) shape entry rest frames
+  obtain ⟨next,step,ready,finish⟩ := prepare lowered related box
   have index : findFVar? (functionBindings sf) h.parameter = some h.index :=
     parameterIndex h.distinct names h.valid
   rw [← parameter] at index
@@ -135,13 +143,15 @@ private theorem prependWith
   simpa only [empty, List.append_nil] using full
 
 /-- Dispatchers parameterized by the original receiver store still reach
-the load boundary without requiring a witness for the new operand. -/
+the load boundary without requiring a witness for the new operand.
+This variant has no program equality or name uniqueness assumption.
+It takes the two receiver-call facts directly. -/
 theorem DispatchFrom.prepend
     (path : DispatchFrom site filter (ReceiverStores h.before.runtime (receiverBox n))
       (replayBoxes h.before.runtime (receiverBox n)) s.runtime.nextLocation d ks caps)
     (parameter : site.closureId = h.parameter) (room : RetainRoom a) :
-    PrefixDispatch h n site filter :=
-  prependWith path parameter room fun _ {_ _ _} _ stores _ =>
+    ∀ p : NumericHop h n, p.ReceiverCall → p.Dispatch site filter :=
+  fun p call => prependWith p (fun _ => call) path parameter room fun {_ _ _} _ stores _ =>
     ⟨_, .refl _, stores, fun _ _ _ _ _ _ _ _ _ _ _ => trivial⟩
 
 /-- The newly allocated local remains related under the post-match witness.
@@ -180,9 +190,12 @@ theorem EntersDirectBody.prepend {result : AbiKind}
         bindParams d.params (caps ++ site.semanticArgs) = .ok callee →
         FirTalos.Concrete.StateRelated sf rt callee q.after ls q.w) → post q sf ls) :
     PrefixDispatch h n site filter (CallbackReady extra site.args site.semanticArgs result post) := by
+  intro p
   apply prependWith (stores := fun c w => ConcreteRuntimeRel c w
-    (replayBoxes h.before.runtime (receiverBox n))) path parameter room
-  intro p last w ls lowered _ box
+    (replayBoxes h.before.runtime (receiverBox n)))
+    p (fun lowered => p.receiverCall (program.symm ▸ unique) (by rw [program]; exact lowered))
+    path parameter room
+  intro last w ls lowered _ box
   obtain ⟨next,v,ext,rel,read,val⟩ := box
   refine ⟨next, ext, rel, ?_⟩
   intro q growth localEq target captured adapted loaded consumed take runtime clean

@@ -329,27 +329,28 @@ private theorem declarationParameterIdsUnique_of_validateSupported
   simp only [Bool.and_eq_true] at supported
   exact supported.2.1.1
 
-/-- Recover a callback's exact parameter bindings, result and internal
+/-- Recover exact parameter bindings, optional result facts and the internal
 function in either lowering from its source row and function lookup.
 This requires no full closure-call resolution or imported call index. -/
 theorem lowered_internal_function
     {program : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
-    {ks : Array AbiKind} {result : AbiKind} {filter : Option (Array Name)}
+    {ks : Array AbiKind} {filter : Option (Array Name)}
     {sm : Fir.Wasm.Module} {target : AdaptedModule} {ix : Nat} {name : Name}
     (unique : program.NamesUnique)
     (source : program.findDecl? name = some d)
     (distinct : (d.params.toList.map (·.fvarId.name)).Nodup)
     (known : declarationParameterKinds? program d = some ks)
-    (output : effectiveDeclarationResultKind? d = some result)
     (lowered : lowerWithClosureTargetFilter program filter = .ok sm)
     (adapted : FirTalos.adapt sm = .ok target)
     (index : FirTalos.findFunctionTarget? sm d.name = some ix) :
     target.wasmModule.imports.length ≤ ix ∧
       ∃ sf ∈ sm.functions, sf.name = d.name ∧
         sf.params.toList = (d.params.toList.zip ks.toList).map (fun p => (p.1.fvarId, p.2)) ∧
-        sf.results = #[result] ∧ ∃ fn, FirTalos.function sm sf = .ok fn ∧
+        ∃ fn, FirTalos.function sm sf = .ok fn ∧
           target.wasmModule.funcs[ix - target.wasmModule.imports.length]? = some fn ∧
-          fn.numParams = ks.size ∧ fn.results.length = 1 := by
+          fn.numParams = ks.size ∧
+          (∀ k, effectiveDeclarationResultKind? d = some k →
+            sf.results = #[k] ∧ fn.results.length = 1) := by
   obtain ⟨bound, sf, mem, same, fn, row, found⟩ := adapted_internal_function adapted index
   obtain ⟨functionsEq, _⟩ := lowerWithClosureTargetFilter_parts lowered
   have functionsList :
@@ -378,8 +379,28 @@ theorem lowered_internal_function
   have size := declarationParameterKinds?_size_of_some known
   simp [size] at arity
   have sig := function_preserves_signature row
-  exact ⟨bound, sf, mem, same, params, out _ output, fn, row, found,
-    by simp [Wasm.Function.numParams, sig.1, arity, size], by simp [sig.2.2, out _ output]⟩
+  refine ⟨bound, sf, mem, same, params, fn, row, found,
+    by simp [Wasm.Function.numParams, sig.1, arity, size], ?_⟩
+  exact fun k output => ⟨out k output, by simp [sig.2.2, out k output]⟩
+
+/-- An internal source declaration has no competing import in either
+lowering. Its direct call therefore resolves to the adapted definition. -/
+theorem internal_call_index
+    {program : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
+    {body : LCNF.Code .impure} {filter : Option (Array Name)}
+    {sm : Fir.Wasm.Module} {ix : Nat} {name : Name}
+    (unique : program.NamesUnique)
+    (lowered : lowerWithClosureTargetFilter program filter = .ok sm)
+    (source : program.findDecl? name = some d)
+    (internal : d.value = .code body)
+    (call : callIndex? sm (.declaration name) = some ix) :
+    findFunctionTarget? sm d.name = some ix := by
+  have noImport := findImportTarget?_eq_none_of_lowerWithClosureTargetFilter unique lowered source internal
+  have same : d.name = name := beq_iff_eq.mp
+    (Array.find?_some (p := fun a : LCNF.Decl .impure => a.name == name) source)
+  change (findImportTarget? sm (.declaration name) <|> findFunctionTarget? sm name) = some ix at call
+  rw [noImport, ← same] at call
+  exact call
 
 /--
 Discharge both generated-source row facts directly from real production lowering
@@ -408,15 +429,11 @@ theorem saturatedClosure_targetFunction_of_lowerWithClosureTargetFilter
         target.wasmModule.funcs[ix - target.wasmModule.imports.length]? = some fn ∧
         fn.numParams = r.parameterKinds.size ∧
         fn.results.length = 1 := by
-  have noImport : FirTalos.findImportTarget? sm (.declaration r.function) = none :=
-    findImportTarget?_eq_none_of_lowerWithClosureTargetFilter
-      namesUnique lowered r.targetFound r.bodyEq
-  change (FirTalos.findImportTarget? sm (.declaration r.function) <|>
-    FirTalos.findFunctionTarget? sm r.function) = some ix at callFound
-  rw [noImport, ← r.targetName] at callFound
-  obtain ⟨bound, _, _, _, _, _, fn, _, found, arity, one⟩ :=
+  have index := internal_call_index namesUnique lowered r.targetFound r.bodyEq callFound
+  obtain ⟨bound, _, _, _, _, fn, _, found, arity, results⟩ :=
     lowered_internal_function namesUnique r.targetFound (declarationParameterNamesNodup paramUnique)
-      r.parametersKnown r.targetResult lowered adapted callFound
+      r.parametersKnown lowered adapted index
+  have one := (results _ r.targetResult).2
   exact ⟨bound, fn, found, arity, one⟩
 
 /--

@@ -12,18 +12,23 @@ variable {ps : Array (LCNF.Param .impure)} {args : Array Value} {callee : Env}
   {sf : Fir.Wasm.Function} {fn : Wasm.Function} {physical : List Wasm.Value}
   {ks : Array AbiKind} {w : RefinementWitness}
 
+theorem distinct_parameter_names (distinct : (ps.map (·.fvarId)).toList.Nodup) :
+    (ps.toList.map (·.fvarId.name)).Nodup := by
+  rw [Array.toList_map] at distinct
+  simpa only [List.map_map, Function.comp_def] using
+    distinct.map (f := FVarId.name) (fun _ _ eq => congrArg FVarId.mk eq)
+
 /-- A parameter keeps its positional index in the presence of later locals. -/
 theorem parameterIndex {i : Nat}
     (distinct : (ps.map (·.fvarId)).toList.Nodup)
     (names : sf.params.toList.map Prod.fst = ps.toList.map (·.fvarId))
     (hi : i < ps.size) :
     findFVar? (functionBindings sf) ps[i].fvarId = some i := by
-  have unique : (sf.params.toList.map Prod.fst).Nodup := by
-    rw [names]
-    simpa using distinct
   have ids : (sf.params.toList.map (·.fst.name)).Nodup := by
-    simpa only [List.map_map, Function.comp_def] using
-      unique.map (f := FVarId.name) (fun _ _ eq => congrArg FVarId.mk eq)
+    have eq := congrArg (List.map FVarId.name) names
+    simp only [List.map_map, Function.comp_def] at eq
+    rw [eq]
+    exact distinct_parameter_names distinct
   have indexed : (sf.params.toList.map Prod.fst)[i]? = some ps[i].fvarId := by
     rw [names, List.getElem?_map, Array.getElem?_toList, Array.getElem?_eq_getElem hi]
     rfl

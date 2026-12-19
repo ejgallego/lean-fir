@@ -152,22 +152,23 @@ private def NamedHop.pending (h : NamedHop a) : MachineState :=
 def NamedHop.entry (h : NamedHop a) : MachineState :=
   { h.pending with control := .code h.body, env := h.env, joins := [] }
 
+theorem Pass.envEq {b : MachineState} (pass : Pass a b) : b.env = a.bound.env := by
+  cases pass <;> rfl
+
+theorem NamedHop.valuesTyped (h : NamedHop a) :
+    SemanticValuesAtAbi h.kinds.toList h.values.toList := by
+  have typed : SemanticEnvAtLocalKinds
+      (insertLocal (a.extra ++ a.entry.locals) a.decl.fvarId .object) h.before.env := by
+    rw [h.pass.envEq]
+    exact (a.preparation.extend a.entry.caller).bind_insertLocal .object
+  exact (SemanticArgumentsAtAbi.ofKindsRefine typed h.classified h.fits).of_evalArgs h.read
+
 /-- The named receiver starts with the effective kinds of its parameters.
 Derive their interpretation from the raw call, including the new heap reference. -/
 theorem NamedHop.caller (h : NamedHop a) :
     SemanticEnvAtLocalKinds (semanticParameterLocalKinds h.receiver.params.toList
       h.kinds.toList) h.entry.env := by
-  have before : h.before.env = a.bound.env := by
-    generalize eq : h.before = b
-    have pass := h.pass
-    rw [eq] at pass
-    cases pass <;> rfl
-  have typed : SemanticEnvAtLocalKinds
-      (insertLocal (a.extra ++ a.entry.locals) a.decl.fvarId .object) h.before.env := by
-    rw [before]
-    exact (a.preparation.extend a.entry.caller).bind_insertLocal .object
-  have values := (SemanticArgumentsAtAbi.ofKindsRefine typed h.classified h.fits).of_evalArgs h.read
-  exact values.semanticEnv_of_bindParams
+  exact h.valuesTyped.semanticEnv_of_bindParams
     (by rw [Array.length_toList, declarationParameterKinds?_size_of_some h.params]) h.bound
 
 private theorem chain {x y z : MachineState} {m n : Nat}

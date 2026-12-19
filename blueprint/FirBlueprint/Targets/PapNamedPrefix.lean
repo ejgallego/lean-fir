@@ -1,4 +1,5 @@
-import FirBlueprint.Targets.PapVoidOperands
+import FirBlueprint.Targets.PapForwarded
+import FirBlueprint.Targets.PapParameterFrame
 import FirBlueprint.Targets.PapImmediateWrites
 
 /-!
@@ -19,7 +20,7 @@ variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
 
 /-- Static adapter data and pre-allocation inputs of one compiled call.
 The PAP uses the actual partial-argument compiler, including erased slots.
-The named call reads the closure at the tracked argument position. -/
+The named argument compiler determines the instructions read at the call. -/
 structure NumericHop (h : NamedHop a) (n : UInt64) where
   sm : Fir.Wasm.Module
   m : AdaptedModule
@@ -48,13 +49,10 @@ structure NumericHop (h : NamedHop a) (n : UInt64) where
   named : Wasm.Program
   namedArgs : ∃ code kinds, compileDeclarationArguments ctx h.receiver h.args = .ok (code, kinds) ∧
     instructions sm caller labels code = .ok named
-  passes : named[h.index]? = some (.localGet slot)
   call : Nat
   namedIndex : callIndex? sm (.declaration h.name) = some call
-  internal : m.wasmModule.imports.length ≤ call
   receiver : Wasm.Function
   found : m.wasmModule.funcs[call - m.wasmModule.imports.length]? = some receiver
-  arity : named.length = receiver.numParams
   input : Nat
   inputSlot : Nat
   scalar : named[input]? = some (.localGet inputSlot)
@@ -70,7 +68,6 @@ structure NumericHop (h : NamedHop a) (n : UInt64) where
   w : RefinementWitness
   state : FirTalos.Concrete.StateRelated caller s.runtime s.env initial ls w
   fits : slot < ls.params.length + ls.locals.length
-  available : ∃ old, ConstructorArgsReady ls named old
   read : ls.get inputSlot = some (.i64 n)
   dispatch : w.closureDispatch = initial.host.closureDispatch
   descriptors : w.closureDescriptors = initial.host.closureDescriptors
@@ -85,6 +82,29 @@ structure NumericHop (h : NamedHop a) (n : UInt64) where
   budget : heap.AddressSpaceBudget boxScalarAllocationBytes
 
 variable {h : NamedHop a} {n : UInt64}
+
+/-- The two facts used to call the receiver without a lowering assumption. -/
+def NumericHop.ReceiverCall (p : NumericHop h n) : Prop :=
+  p.m.wasmModule.imports.length ≤ p.call ∧ p.named.length = p.receiver.numParams
+
+/-- A real lowering with unique names supplies both facts, even when
+the receiver has no effective result kind. -/
+theorem NumericHop.receiverCall (p : NumericHop h n) {filter : Option (Array Name)}
+    (unique : s.program.NamesUnique)
+    (lowered : lowerWithClosureTargetFilter s.program filter = .ok p.sm) :
+    p.ReceiverCall := by
+  have index := internal_call_index unique lowered h.found h.internal p.namedIndex
+  obtain ⟨bound, _, _, _, _, _, _, hit, arity, _⟩ :=
+    lowered_internal_function unique h.found (distinct_parameter_names h.distinct)
+      h.params lowered p.adapted index
+  cases Option.some.inj (p.found.symm.trans hit)
+  obtain ⟨_, _, compiled, adapted⟩ := p.namedArgs
+  have len := constructorArgs_target_length
+    (ConstructorArgsCompiled.ofCompileArgs (declarationArguments_normalized compiled)) adapted
+  have size : h.args.size = h.receiver.params.size :=
+    (evalArgs_size_of_ok h.read).symm.trans (NamedEntry.bindParams_size_eq h.bound)
+  exact ⟨bound, by simpa [arity, declarationParameterKinds?_size_of_some h.params,
+    normalizePapArgs_length, size] using len⟩
 
 /-- The instruction prefix through the in-module call, before its continuation. -/
 def NumericHop.code (p : NumericHop h n) : Wasm.Program :=
@@ -120,6 +140,7 @@ def NumericHop.framesAtDispatch (p : NumericHop h n) (ls saved : Wasm.Locals) : 
 /-- The receiver reaches the indirect call with a related store and the
 mapped address in its local. The caller continuation remains on the stack. -/
 theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
+    (callee : p.ReceiverCall)
     {front body : Wasm.Program}
     (shape : p.receiverPrefix front)
     (entry : p.receiver.body = front ++ body)
@@ -152,10 +173,12 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
   let caller := {bound with values := p.ls.values}
   have update : LocalUpdate p.ls caller p.slot ptr := by
     exact localUpdate_of_set? (after := bound) write
-  obtain ⟨old, prior⟩ := p.available
+  obtain ⟨_, _, compiledNamed, adaptedNamed⟩ := p.namedArgs
+  obtain ⟨passes, old, prior⟩ :=
+    h.forwarded p.state.2.2 p.binder p.fits compiledNamed adaptedNamed
   obtain ⟨vs, named⟩ := readsAfterSet prior update
-  have size := (readLength named).trans p.arity
-  have cap := readAt named p.passes update.1
+  have size := (readLength named).trans callee.2
+  have cap := readAt named passes update.1
   have scalar := readAt named p.scalar ((update.2 p.separate).trans p.read)
   have papPath := importSet (step := partialApplyStep fn d.params.size caps.size p.fields p.kind)
     (frames := frames) (rest := p.retain ++ (p.named ++ .call p.call :: rest))
@@ -164,7 +187,7 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
     pass.path (frames := frames) (rest := p.named ++ .call p.call :: rest)
       h.control p.adapted p.resolved p.retained update.1
   have enter := enterReceiver (st := st) (env := p.hosts.env) (frames := frames)
-    (rest := rest) named p.internal p.found p.arity
+    (rest := rest) named callee.1 p.found callee.2
   obtain ⟨pre, post, left, right, rfl⟩ := shape
   rw [entry, List.append_assoc] at enter
   have budget : st.host.runtime.heap.AddressSpaceBudget boxScalarAllocationBytes := by

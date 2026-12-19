@@ -69,24 +69,24 @@ private theorem list_zip_map_fst
   | x :: xs, z :: zs => by
       simp [list_zip_map_fst f xs zs]
 
-private theorem list_foldlM_map_except
-    {α β ε : Type}
-    {f : α → α}
+private theorem fold_map_step
+    {α β γ ε : Type}
+    {f : α → γ}
     {step : β → α → Except ε β}
-    (hstep : ∀ acc x acc', step acc x = .ok acc' → step acc (f x) = .ok acc') :
+    {next : β → γ → Except ε β}
+    (hstep : ∀ acc x acc', step acc x = .ok acc' → next acc (f x) = .ok acc') :
     ∀ (xs : List α) (init res : β),
       xs.foldlM step init = .ok res →
-      (xs.map f).foldlM step init = .ok res
+      (xs.map f).foldlM next init = .ok res
   | [], _, _, h => h
   | x :: xs, init, res, h => by
       simp only [List.foldlM_cons, List.map_cons, Bind.bind, Except.bind] at h ⊢
       cases hx : step init x with
-      | error _ =>
-          simp [hx] at h
-      | ok next =>
+      | error _ => simp [hx] at h
+      | ok acc =>
           rw [hx] at h
-          rw [hstep init x next hx]
-          exact list_foldlM_map_except hstep xs next res h
+          rw [hstep init x acc hx]
+          exact fold_map_step hstep xs acc res h
 
 /-- Replacing every argument at a `void` target parameter position with
 `LCNF.Arg.erased` preserves `compilePartialArguments` identically (both emitted
@@ -122,7 +122,7 @@ theorem papVoid_compile_normalize
         simp only [← Array.foldlM_toList] at h ⊢
         simp only [Array.toList_zip] at h ⊢
         rw [list_zip_map_snd, list_zip_map_fst]
-        refine list_foldlM_map_except ?_ _ _ _ h
+        refine fold_map_step ?_ _ _ _ h
         intro acc pair acc' hstep
         rcases pair with ⟨⟨param, arg⟩, expected⟩
         cases hpart : compilePartialArgument context param expected arg with
@@ -134,5 +134,35 @@ theorem papVoid_compile_normalize
             rw [hpart] at hstep
             erw [hpartNorm]
             exact hstep
+
+/-- Normalizing void operands exposes the exact argument reads of a full
+declaration call. Both the code and the ABI row are preserved. -/
+theorem declarationArguments_normalized
+    {ctx : Fir.Wasm.Context} {d : LCNF.Decl .impure} {args : Array (LCNF.Arg .impure)}
+    {code : List Fir.Wasm.Instruction} {ks : Array AbiKind}
+    (compiled : compileDeclarationArguments ctx d args = .ok (code, ks)) :
+    compileArgs ctx (normalizePapArgs d.params.toList args.toList).toArray = .ok (code, ks) := by
+  unfold compileDeclarationArguments at compiled
+  by_cases eq : args.size != d.params.size
+  · simp [eq, throw, throwThe, MonadExceptOf.throw, Bind.bind, Except.bind] at compiled
+  simp only [eq, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind] at compiled
+  unfold compileArgs normalizePapArgs
+  simp only [← Array.foldlM_toList, Array.toList_zip] at compiled ⊢
+  refine fold_map_step ?_ _ _ _ compiled
+  rintro ⟨front,kinds⟩ ⟨param,arg⟩ acc success
+  cases expected : checkedDeclarationParamKind ctx.program d param with
+  | error _ => simp [expected] at success
+  | ok kind =>
+    cases read : compileArg ctx arg with
+    | error _ => simp [expected, compileDeclarationArgument, read, Bind.bind, Except.bind] at success
+    | ok pair =>
+      cases check : checkedAbiKind? param.type with
+      | error _ => simp [expected, compileDeclarationArgument, read, check, Bind.bind, Except.bind] at success
+      | ok k =>
+        cases k <;>
+          simp [expected, compileDeclarationArgument, read, check, Bind.bind, Except.bind, Pure.pure, Except.pure,
+            throw, throwThe, MonadExceptOf.throw] at success ⊢ <;>
+          split at success <;> try contradiction
+        all_goals first | exact success | simpa [compileArg] using success
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
