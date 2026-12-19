@@ -1,3 +1,5 @@
+import FirTalos.ConcreteSupportedExportCorrectness
+import FirBlueprint.Targets.RcFlowTail
 import FirBlueprint.Targets.ApplyArgumentEnv
 
 open Lean Lean.Compiler Fir.LeanIR.Impure Fir.Wasm

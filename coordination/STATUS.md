@@ -8,7 +8,7 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/generated-entry` | [Closure calls](../docs/fir-ii-source-typing.md#when-the-result-is-another-closure) retain the generated row at checked entry. Review arbitrary export frames and the two-call boundary next. Apply the [general proof criterion](../blueprint/README.md#proof-swarms-and-retirement). |
+| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/bound-locals` | [Closure calls](../docs/fir-ii-source-typing.md#when-the-result-is-another-closure) use the classified argument rows at any receiver location. Review local layout through repeated calls and the result kind at the export next. |
 | Named-call roadmap | Neon | `.worktrees/neon-scale-01` | Returning binding checkpoint `0ec09e72d` on `neon/external-binding` follows counter entry in `3606175ae`. No active worker leases. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
 
 ## Proof checkpoints

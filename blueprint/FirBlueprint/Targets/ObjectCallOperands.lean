@@ -4,7 +4,9 @@ import FirBlueprint.Targets.InputStable
 import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.PipelineFresh
 import FirBlueprint.Targets.PipelineOperands
-import FirBlueprint.Targets.ProjectionOperandScope
+import FirBlueprint.Targets.PipelineValues
+import FirBlueprint.Targets.PipelineValidateArgs
+import FirBlueprint.Targets.ReturnParameterKinds
 import FirBlueprint.Targets.PipelineDirect
 import FirBlueprint.Targets.PipelineActualKinds
 import FirBlueprint.Targets.PipelineABI
@@ -224,10 +226,12 @@ private theorem related_inputs_bound
   simp [bindParams, count.trans (declarationParameterKinds?_size_of_some known)]
 
 /-- For a generated PAP and one nonempty argument row, recover the
-operand evaluations and compiled instructions from the supported caller.
+compiled instructions and operand evaluations from the supported caller.
+The supplied arguments can be evaluated after binding any receiver. Only
+the invocation using that receiver determines its actual location.
 Both underapplication and saturation use the same parameter interval.
 No result or body shape of the callback is needed. -/
-theorem object_call_operands
+theorem object_call_operands_at
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
     {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
     {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
@@ -247,11 +251,11 @@ theorem object_call_operands
     (known : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds)
     (inputsRelated : ConstructorArgumentsRelated w
       inputKinds.toList inputs.reverse actuals.toList) :
-    ∃ env captures values fixedCode fields newCode newKinds params,
+    ∃ env captures fixedCode fields newCode newKinds params,
       bindParams spec.sourceDeclaration.params actuals = .ok env ∧
       lookup env pap.fvarId = none ∧
       evalArgs env fixed = .ok captures ∧
-      evalArgs (bind env pap.fvarId (.object (.heap 0))) args = .ok values ∧
+      (∀ v, ∃ values, evalArgs (bind env pap.fvarId v) args = .ok values) ∧
       compilePartialArguments context target fixed = .ok (fixedCode, fields) ∧
       compileArgs context args = .ok (newCode, newKinds) ∧
       declarationParameterKinds? context.program target = some params ∧
@@ -264,22 +268,22 @@ theorem object_call_operands
   have fresh := pipeline_entry_pap_fresh spec bound
   obtain ⟨fixedCode, fields, newCode, newKinds, papSlot, fixedCompiled, _, newCompiled, fits⟩ :=
     projection_compiled_operands spec producer targetFound call nonempty papType callType
-  obtain ⟨_, captures, values, evaluated, arguments⟩ :=
-    projection_operands_evaluate spec.programSupported spec.sourceDeclarationFound
-      spec.sourceDeclarationBody producer call known bound
   obtain ⟨params, _, parameters, _⟩ := papParameters_of_partial fixedCompiled
   obtain ⟨width, compatible⟩ := partial_prefix_compatible fixedCompiled parameters
   have typedEnv := (semanticValuesAtAbi_of_constructorArgumentsRelated inputsRelated).semanticEnv_of_bindParams
     (by simpa using (declarationParameterKinds?_size_of_some known).symm) bound
   obtain ⟨entry, fixedFound, sourceRow⟩ :=
     validated_call_arguments spec producer call known papSlot newCompiled
+  have boundLocals := LocalsBound.of_bindParams bound inputKinds
+  obtain ⟨captures, evaluated⟩ := fixedFound.elim fun _ h => boundLocals.evalArgs h
+  have supplied := fun v => (boundLocals.insert pap.fvarId .tobject v).evalArgs sourceRow
   have fixedRow := validated_capture_kinds entry fixedFound typed.1 fixedCompiled fits.le
   obtain ⟨noGap, refines⟩ := typed.2 params newKinds parameters sourceRow
   have precise := noGap fields fixedRow
   rw [← width] at precise
   rw [← evalArgs_size_of_ok evaluated, ← compileArgs_size_of_ok newCompiled] at refines
-  exact ⟨env, captures, values, fixedCode, fields, newCode, newKinds, params, bound, fresh,
-    evaluated, arguments, fixedCompiled, newCompiled, parameters,
+  exact ⟨env, captures, fixedCode, fields, newCode, newKinds, params, bound, fresh,
+    evaluated, supplied, fixedCompiled, newCompiled, parameters,
     validated_void_captures typedEnv evaluated typed.1,
     (kindsRefine_iff_no_argument_gap compatible).mpr precise, refines, width⟩
 

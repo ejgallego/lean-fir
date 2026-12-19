@@ -64,12 +64,23 @@ example : EnlargedRoom (older (limit - 1) true) 2 #[x0, .erased, x0] #[x0] := by
 -- With an extra reference both paths return the original live closure.
 open Fir.Wasm.Concrete in
 run_cmd do
-  let d := decl `project #[param x LCNF.ImpureType.void, param y objType,
-    param z u64Type] objType (.code (.return y))
-  let base := letDecl c objType (.pap `project #[.erased])
-  let grow := letDecl j objType (.fvar c #[.fvar c])
-  let finish := letDecl r objType (.fvar j #[.fvar u])
-  for shared in [false, true] do
+  -- Repeat the self-reference with a live box at location zero.
+  -- Reading a constant receiver address would return the box instead.
+  let payload : UInt64 := 0xfedcba9876543210
+  let box := HeapObject.boxed u64Type (.scalar (.uint64 payload))
+  let (occupied, _) := alloc {} box
+  for (shared, offset, broad) in
+      [false, true].flatMap fun shared => [false, true].flatMap fun offset =>
+        [false, true].map fun broad => (shared, offset, broad) do
+    let prior : RuntimeState := if offset then occupied else {}
+    let loc := prior.nextLocation
+    let ty := if broad then LCNF.ImpureType.tobject else objType
+    let kind := if broad then AbiKind.tobject else .object
+    let d := decl `project #[param x LCNF.ImpureType.void, param y ty,
+      param z u64Type] ty (.code (.return y))
+    let base := letDecl c ty (.pap `project #[.erased])
+    let grow := letDecl j ty (.fvar c #[.fvar c])
+    let finish := letDecl r ty (.fvar j #[.fvar u])
     for finalUse in [none, some false, some true] do
       let call := LCNF.Code.let finish (.return r)
       let next : LCNF.Code .impure := match finalUse with
@@ -78,21 +89,25 @@ run_cmd do
         | some true => .inc j 1 false false call
       let tail := LCNF.Code.let grow next
       let enter := if shared then LCNF.Code.inc c 1 false false tail else tail
-      let main := decl `main #[param u u64Type] objType (.code (.let base enter))
+      let main := decl `main #[param u u64Type] ty (.code (.let base enter))
       let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, main]⟩
-      let .done obs := runProgram 25 rejectExternals prog `main #[.scalar (.uint64 7)]
+      let .done obs := runProgram 25 rejectExternals prog `main #[.scalar (.uint64 7)] prior
         | throwError "source timeout"
-      let some parent := findCell? obs.heap 0 | throwError "first closure"
-      let some child := findCell? obs.heap 1 | throwError "enlarged closure"
+      let some parent := findCell? obs.heap loc | throwError "first closure"
+      let some child := findCell? obs.heap (loc + 1) | throwError "enlarged closure"
       let blocked := !shared && finalUse == some true
-      let expected := if blocked then Outcome.fault (.deadObject 0)
-        else .returned (.object (.heap (if finalUse.isNone then 1 else 0)))
+      let expected := if blocked then Outcome.fault (.deadObject loc)
+        else .returned (.object (.heap (if finalUse.isNone then loc + 1 else loc)))
       let firstRC : Nat := if shared then (if finalUse == some true then 2 else 1) else 0
       let secondRC : Nat := if blocked then 2 else if finalUse == some false then 0 else 1
       unless obs.outcome == expected && parent.rc == firstRC && parent.live == shared &&
           child.rc == secondRC && child.live == (secondRC != 0) &&
-          child.object == .closure `project 3 #[.erased, x0] do
+          child.object == .closure `project 3 #[.erased, .object (.heap loc)] do
         throwError "unexpected source result at {shared}/{repr finalUse}"
+      if offset then
+        let some saved := findCell? obs.heap 0 | throwError "lost older box in source"
+        unless saved.live && saved.rc == 1 && saved.object == box do
+          throwError "changed older box in source"
       let .ok full := lowerSupported prog | throwError "full"
       let .ok early := lowerSupportedWithClosureTargets prog (targets prog) | throwError "early"
       for sm in [full, early] do
@@ -102,6 +117,11 @@ run_cmd do
         let m := adapted.wasmModule
         let some index := m.findExport "main" | throwError "no main"
         let init := initialStore sm m
+        let (init, olderBox) ← if offset then do
+            let .ok (heap, ptr) := boxScalar init.host.runtime.heap (.uint64 payload)
+              | throwError "box before self-application"
+            pure (replaceHeap init heap, some ptr)
+          else pure (init, none)
         let start := init.host.runtime.heap.heapCursor
         let some first := Word32.ofNat? start | throwError "first address"
         let some second := Word32.ofNat? (start + (ClosureLayout.ofCaptures #[.erased]).allocationBytes)
@@ -119,6 +139,11 @@ run_cmd do
               throwError "wrong returned closure"
             pure (st, [Wasm.Value.i32 bits])
         let heap := st.host.runtime.heap
+        if let some ptr := olderBox then
+          let .ok hdr := heap.readLiveHeader ptr | throwError "lost older box in host"
+          let .ok (.uint64 n) := readBoxedScalar heap .uint64 ptr | throwError "changed box type"
+          unless ptr != first && hdr.refCount.toNat == 1 && n == payload do
+            throwError "changed older box in host"
         for (ptr, rc) in [(first, firstRC), (second, secondRC)] do
           match heap.readLiveHeader ptr with
           | .ok h => unless h.kind == .closure && rc != 0 && h.refCount.toNat == rc do
@@ -136,7 +161,7 @@ run_cmd do
           let some snap := consumed.host.closureApplication? | throwError "snapshot"
           let #[.word32 zero, .word32 saved] := snap.captures | throwError "snapshot lanes"
           unless snap.object == second && snap.function == `project && snap.arity == 3 &&
-              snap.captureKinds == #[.erased, .object] &&
+              snap.captureKinds == #[.erased, kind] &&
               zero == Word32.zero && saved == first do
             throwError "wrong enlarged application or payload"
 

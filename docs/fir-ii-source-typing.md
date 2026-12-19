@@ -677,6 +677,22 @@ works. A live object does not. This matters even if the emitted word
 is zero because the source stores the actual value in the closure.
 The proof derives that value from the typed parameter environment.
 
+[Coverage of the locals](../blueprint/FirBlueprint/Targets/PipelineValues.lean)
+separates finding a value from using it at the required kind.
+Binding the parameters covers the first table. Each new binding extends
+coverage, including repeated names. The same rule reads a classified
+row after any number of such extensions. Both checked callers still
+require an empty initial source runtime. That is where they specialize
+the receiver to location zero.
+
+The [self-application test](../blueprint/Tests/EnlargedClosure.lean)
+also starts with a live box at source location zero. The closure
+passes itself to the first call. Its address must be the new one.
+Successful calls check the snapshot. The fault case checks the
+address of the dead closure. Both paths leave the old box intact.
+Successful operand lookup alone gives
+no guarantee that a pointer remains live after a reference count edit.
+
 The compiler checks the fixed row for ABI compatibility. Only
 object kinds can disagree with the direction required by the proof.
 For each precise object receiver the actual kind must agree. A tagged

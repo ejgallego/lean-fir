@@ -1,9 +1,7 @@
 import FirBlueprint.Targets.NamedAlias
 import FirBlueprint.Targets.EvaluatedArguments
-import FirBlueprint.Targets.CompiledPapRcReturn
 
-open Lean Lean.Compiler Fir.LeanIR.Impure Fir.Wasm Fir.Wasm.Concrete
-open FirTalos FirTalos.Concrete FirTalos.Correctness
+open Lean Lean.Compiler Fir.LeanIR.Impure Fir.Wasm
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 

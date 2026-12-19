@@ -1350,12 +1350,22 @@ A successful value classification excludes a void slot. For each
 fixed argument, read its parameter from the prefix of the declaration.
 :::
 
-:::theorem "closure-origin-bindable" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.lookup_some_of_bindParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_ok_of_lookup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_ok_of_bindParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_ok_bind_of_bindParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_ok_pap_operands") (autoDeps := false)
-After successful parameter binding, every variable from the parameters has a value. Fixed arguments over these variables evaluate, as do supplied arguments that may also name the newly bound closure.
+:::definition "closure-origin-bound-locals" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.LocalsBound") (autoDeps := false)
+A source environment covers a table of local kinds if every variable
+with a kind in that table has a value in the environment. Coverage
+alone says nothing about the representation of that value.
 :::
 
-:::proof "closure-origin-bindable" (uses := "named-entry-binding-domain")
-Apply the domain equivalence to each parameter name. Lift existence through argument evaluation, allowing the additional binding for the second array.
+:::theorem "closure-origin-bindable" (parent := "execution") (uses := "closure-origin-bound-locals") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.LocalsBound.of_bindParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.LocalsBound.insert") (autoDeps := false)
+Binding parameters covers the classified parameter locals. Extending
+both the table and the environment preserves coverage for any value,
+even when the new binding shadows an old one.
+:::
+
+:::proof "closure-origin-bindable" (uses := "named-entry-binding-domain, closure-origin-kind")
+Trace each original kind lookup back to a parameter and use the
+domain of parameter binding. After insertion, the new name has a
+value by construction. All other names keep their earlier values.
 :::
 
 :::theorem "closure-origin-validation" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.focus_of_rcPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedLetDeclKind?_pap_inv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedLetDeclKind?_fvar_inv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_pap_rcPrefix_closureCall") (autoDeps := false)
@@ -1366,20 +1376,27 @@ Program support exposes the parameter locals and the two operand checks at a par
 Extract the declaration check. Pass its validation context through the count operations and invert each binding in the local environment where it occurs.
 :::
 
-:::theorem "closure-origin-scope" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.fvar_arg_mem_params_of_mapM_supportedArgKind?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.fvar_arg_mem_params_or_eq_of_mapM_supportedArgKind?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedPartialApply_mapM_supportedArgKind?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedClosureCall_mapM_supportedArgKind?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.fvar_arg_mem_params_of_supportedPartialApply, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.fvar_arg_mem_params_or_eq_of_supportedClosureCall") (autoDeps := false)
-A variable accepted in the parameter environment names a parameter. With one extra local it can also name that local. These alternatives apply to the fixed and supplied arrays respectively.
+:::theorem "closure-origin-scope" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedPartialApply_mapM_supportedArgKind?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedClosureCall_mapM_supportedArgKind?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.findLocalKind?_of_mapM_supportedArgKind?") (autoDeps := false)
+Supported partial applications and closure calls classify every
+operand in their respective local tables. Each variable in a
+classified row has a kind in the table used for that row.
 :::
 
 :::proof "closure-origin-scope"
-Invert the two support checks and extract the lookup for each variable. Trace successful lookups to an original parameter or to the added binding.
+Invert each support check. A successful traversal yields a
+successful lookup for each variable, including repeated occurrences.
 :::
 
-:::theorem "closure-origin-evaluate" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_operands_evaluate") (autoDeps := false)
-The support check, classified entry row and successful invocation suffice to evaluate both operand arrays. At the second call every supplied variable names a parameter or the closure.
+:::theorem "closure-origin-evaluate" (parent := "execution") (uses := "closure-origin-bound-locals") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_ok_of_lookup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.LocalsBound.evalArgs") (autoDeps := false)
+An operand row evaluates whenever all its variables resolve. In
+particular, every classified row evaluates in any environment
+covering the local table used to classify it.
 :::
 
-:::proof "closure-origin-evaluate" (uses := "closure-origin-validation, closure-origin-scope, closure-origin-bindable")
-Identify validated parameter locals with the semantic parameter row. Use the two scope facts in their respective environments, then evaluate the operands.
+:::proof "closure-origin-evaluate" (uses := "closure-origin-scope")
+A variable reads its value by coverage. An erased operand succeeds
+without a lookup. Lift these successes through the traversal of the
+row in source order.
 :::
 
 :::theorem "closure-origin-entry-kinds" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.validated_entry_locals") (autoDeps := false)
@@ -1505,17 +1522,20 @@ Compare the supplied kinds with the corresponding interval of
 general object parameters.
 :::
 
-:::theorem "closure-origin-object-operands" (parent := "execution") (uses := "closure-origin-row-fit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.object_call_operands") (autoDeps := false)
+:::theorem "closure-origin-object-operands" (parent := "execution") (uses := "closure-origin-row-fit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.object_call_operands_at") (autoDeps := false)
 Consider a supported caller with related inputs. It creates a partial
 application, makes count edits and calls the closure with a nonempty
-row of arguments. If the rows fit at the capture count, both evaluate
-and compile. Their kinds refine the corresponding parameter intervals,
+row of arguments. If the rows fit at the capture count, both compile.
+The fixed row evaluates on entry. The supplied row evaluates after
+binding any receiver value, including a closure at a nonzero address.
+Their kinds refine the corresponding parameter intervals,
 and the closure binder is fresh in the input environment.
 :::
 
-:::proof "closure-origin-object-operands" (uses := "closure-origin-unbound, closure-origin-operands, closure-origin-evaluate, unified-reuse-closure-pap-parameters, closure-origin-argument-kinds, closure-origin-related-inputs, closure-origin-void, closure-origin-partial, closure-origin-fields, closure-origin-diagnosis, closure-origin-sizes")
-Bind the parameters and recover both operand evaluations. The
-represented inputs type this environment, so a capture at a void
+:::proof "closure-origin-object-operands" (uses := "closure-origin-unbound, closure-origin-operands, closure-origin-bindable, closure-origin-evaluate, unified-reuse-closure-pap-parameters, closure-origin-argument-kinds, closure-origin-related-inputs, closure-origin-void, closure-origin-partial, closure-origin-fields, closure-origin-diagnosis, closure-origin-sizes")
+Use the classified rows from the caller. Binding the parameters
+covers the first table. Insert the receiver to cover the second.
+The represented inputs type the first environment, so a capture at a void
 position evaluates to the erased value. The compiler establishes
 compatibility of the fixed prefix. Its field kinds agree with the
 source row, so the absence of an object gap gives refinement. Read

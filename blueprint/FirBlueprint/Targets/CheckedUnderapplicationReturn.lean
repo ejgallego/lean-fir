@@ -88,11 +88,12 @@ theorem checked_underapplication_return
     rw [spec.contextProgram, targetFound]
   have known' : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds := by
     rw [entryEq, known]
-  obtain ⟨env, captures, values, fixedCode, fields, newCode, newKinds, params, bound, fresh,
-      evaluated, arguments, fixedCompiled, newCompiled, parameters, erased,
+  obtain ⟨env, captures, fixedCode, fields, newCode, newKinds, params, bound, fresh,
+      evaluated, supplied, fixedCompiled, newCompiled, parameters, erased,
       fixedRefine, newRefine, bytes⟩ :=
-    object_call_operands spec.toConcreteSupportedFunction producer call papType callType found
+    object_call_operands_at spec.toConcreteSupportedFunction producer call papType callType found
       nonempty (by rw [spec.contextProgram, entryEq]; exact typed) known' inputsRelated
+  obtain ⟨values, arguments⟩ := supplied (.object (.heap 0))
   obtain ⟨frame, inputSize⟩ :=
     generatedEntryFrame row known (by rw [← entryEq]; exact bound) inputsRelated
   rw [← sameFn] at frame inputSize
