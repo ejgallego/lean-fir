@@ -720,9 +720,23 @@ a second sequence of count operations separates the two calls.
 The arbitrary block rules still accept their own local context.
 
 This statement assumes a supported export at the corresponding
-adapted index, a selected callback and compatible operand, ABI, cache,
+adapted index, a selected callback and compatible operand, ABI,
 ownership and allocation facts. The handle requires ordinary lowering.
 A successful filtered execution alone cannot supply it.
+
+A [direct parameter return](../blueprint/FirBlueprint/Targets/ReturnCodeWP.lean)
+reads just one local. The generated row still carries the program's
+actual lazy cache table. For the [callee proof](../blueprint/FirBlueprint/Targets/ReturnProjectionCallee.lean)
+use its local bindings with the caller's table. The lookup is identical
+and the contexts agree on both the program and the cache. Thus a caller
+no longer needs to prove a separate cache equation for a projection.
+Calls that read a lazy constant still need the right cache slot.
+
+The [projection tests](../blueprint/Tests/ClosureProjection.lean) include a
+module with a separate export that reads a lazy 64-bit constant. A
+projection runs before or after initialization, on both lowerings.
+The tests inspect both Wasm globals and the host slot, then read the
+constant again.
 
 A second control uses three distinct boxes with equal payloads. The
 first appears twice around an erased slot and again in the next row.

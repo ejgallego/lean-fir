@@ -739,15 +739,16 @@ The matcher can change ownership before the function begins, so the
 runtime to preserve is the one at callee entry.
 
 :::theorem "closure-origin-generated" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_generated_row") (autoDeps := false)
-A resolved internal call has a generated declaration with a compiler
-context coherent with the caller. Assume unique program names, the
-program's actual cache list, successful lowering and adaptation.
+A resolved internal call has a generated declaration row. Assume
+unique program names, successful lowering and adaptation. The row
+carries the generated local layout and the program's cache table.
 :::
 
 :::proof "closure-origin-generated"
 A successful effective result classification implies that the
 declared result has a direct ABI kind. Use the declaration lookup and
-the two pipeline equations to recover its generated row.
+the two pipeline equations to select the row with the program's
+computed cache table. The caller need not supply its cache list.
 :::
 
 :::theorem "closure-origin-checked" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_return_parameter") (autoDeps := false)
@@ -861,15 +862,17 @@ successor step. Conversely the lookup constructs that one step.
 For a generated return of a parameter, a compiled local read and
 a source lookup in a related entry frame give the declaration body
 postcondition with unchanged store and the corresponding physical value.
+This holds in every context giving the same lookup for that variable.
 :::
 
 :::proof "closure-origin-body"
 Invert the adapted return. Resolve the local in the entry state,
 then use the return instruction rule with the recovered value.
+Its only use of the context is to read that local.
 :::
 
 :::theorem "closure-origin-projection" (parent := "execution") (uses := "closure-origin-callee, closure-origin-safe") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_saturated_callee") (autoDeps := false)
-In a supported caller with the program's cache list, a resolved
+In a supported caller, a resolved
 projection satisfying the safety condition meets the callee premise.
 The resulting runtime is the one at entry and the returned value is
 the selected parameter.
@@ -877,15 +880,17 @@ the selected parameter.
 
 :::proof "closure-origin-projection" (uses := "closure-origin-generated, closure-origin-checked, closure-origin-local, closure-origin-semantic, closure-origin-lookup, closure-origin-typed, closure-origin-body, closure-origin-one")
 Recover the generated row and align its parameter kinds with
-validation. Locate the binding, construct the physical entry frame
-and use the return proofs on both machines. The store, witness and
+validation. Locate the binding and construct the physical entry frame.
+For the body proof, keep the generated locals and use the caller's
+cache list. This gives coherent contexts and leaves the returned
+variable's lookup unchanged. The store, witness and
 header capacity are unchanged during the body.
 :::
 
 :::theorem "closure-origin-projected" (parent := "execution") (uses := "closure-origin-witness, closure-origin-safe, concrete-runtime-relation, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reconstructed_projection_dispatch") (autoDeps := false)
 When the observed body returns a parameter, the saturated dispatch
 simulation determines the result. Given the matcher, absence of an
-object gap, projection safety and the caller's state, cache and layout
+object gap, projection safety and the caller's state and layout
 conditions, assume room for the resolved captures. The continuation
 gets that binding in the runtime after taking the closure. The
 witness is unchanged and the target
@@ -1098,7 +1103,7 @@ then lift it through the body and apply the export entry rule.
 Consider an adapted let that saturates a projection through a closure
 in a caller local. Assume a successful source take and room for its
 captures, the selected target and compatible argument and result kinds,
-the cache and layout conditions, and related states. Four source steps
+the local layout and related states. Four source steps
 bind the projected value. Its parameter position selects the same value
 from the captures followed by the arguments. The compiled call carries
 the continuation proof back to the let with the same reserve.
@@ -1116,7 +1121,7 @@ and compose the continuation with the call.
 A generated partial application, checked count operations and a
 saturated projection reach the continuation after five source steps
 plus the count schedule. The sole allocation is the parent. Under
-the creation, selection, cache, ABI and state conditions, require
+the creation, selection, ABI and state conditions, require
 liveness and room for the captures before allocation. The continuation
 receives the chosen argument. The remaining count
 determines whether the captures acquire extra references.
@@ -1147,7 +1152,7 @@ are nonempty and together with the captures fill the parameter row
 exactly. Each call may follow a sequence of increments and
 decrements on its own closure, checked from one owner. The target returns
 a parameter. Require ordinary supported lowering, an adapted block,
-selected target, compatible operands and result, the cache and table
+selected target, compatible operands and result, the table
 conditions, related initial states with space for both allocations, and
 the initial ownership condition for the combined captures.
 
@@ -1175,7 +1180,7 @@ the Wasm continuation proofs.
 Suppose an ordinary supported export creates a partial application,
 underapplies it, saturates the result and returns the selected parameter.
 Both calls may have checked count schedules. Assume the selection,
-operand, result, cache and layout conditions of the two-call block,
+operand, result and layout conditions of the two-call block,
 including erased values in void capture positions. Require the adapted
 function index, nonempty bound arguments with related inputs, and an
 initial runtime represented by the store with space for both allocations.
@@ -1211,8 +1216,8 @@ The empty heap has frontier zero. No location is smaller.
 A supported named export that runs this block and returns its
 result yields the selected argument on both machines. For related
 nonempty entry arguments, aligned function index, accepted schedule,
-selected projection, checked operands, directional ABI conditions,
-cache agreement and sufficient space, the exact source fuel threshold
+selected projection, checked operands, directional ABI conditions
+and sufficient space, the exact source fuel threshold
 is eight plus the schedule length. The target preserves the caller's
 stack suffix and represents the exact singleton heap.
 The concrete store may already represent tags. It must refine the

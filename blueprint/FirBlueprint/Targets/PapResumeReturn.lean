@@ -168,7 +168,6 @@ theorem projection_dispatch_return
     (capacity : CaptureRoom runtime r.location r.captures)
     (ordinary : context.closureCandidates? = none)
     (origin : ClosureHeap (ClosureOrigin context.program (targets context.program)) runtime.heap)
-    (caches : context.cachedDeclarations = cachedDeclarationNames context.program)
     (owned : 0 < r.cell.rc ∨ r.cell.persistent = true)
     (live : ∀ l, Value.object (.heap l) ∈ r.captures.toList →
       ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
@@ -187,7 +186,7 @@ theorem projection_dispatch_return
   obtain ⟨next, take, cursor, globals, trace, world⟩ := saturated_take_safe r owned live
   have kept := (origin r.location r.cell r.function r.arity r.captures
     r.cellFound r.cellLive r.cellObjectEq).1
-  have wp := projection_saturated_callee spec r caches body safe impl provider next witness reserve
+  have wp := projection_saturated_callee spec r body safe impl provider next witness reserve
   exact ⟨next, take, cursor, globals, trace, world,
     structured_dispatch spec site r compiled adapted related state aligned lengths capacity take
       ordinary _ kept (projection_structured_of_wp r body wp) k⟩

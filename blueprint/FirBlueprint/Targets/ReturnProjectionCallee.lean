@@ -40,7 +40,6 @@ theorem projection_saturated_callee
     {sf : Fir.Wasm.Function}
     (spec : ConcreteSupportedFunction program context caller sm sf target hosts)
     (r : SaturatedClosureCallResolution context runtime site)
-    (caches : context.cachedDeclarations = cachedDeclarationNames context.program)
     {id : FVarId}
     (body : r.calleeCode = .return id)
     (safe : ProjectionSafe r id)
@@ -52,7 +51,11 @@ theorem projection_saturated_callee
   have supported : WasmSupported context.program := spec.contextProgram.symm ▸ spec.programSupported
   have unique : context.program.NamesUnique := spec.contextProgram.symm ▸ spec.programNamesUnique
   have lower : lowerSupported context.program = .ok sm := by rw [spec.contextProgram, spec.lowered]
-  obtain ⟨callee, fn, coherent, ⟨row⟩⟩ := saturated_generated_row r caches unique lower spec.adapted
+  obtain ⟨generated, fn, ⟨row⟩⟩ := saturated_generated_row r unique lower spec.adapted
+  -- Use the generated locals for the return and the caller's cache for coherence.
+  let callee := {generated with cachedDeclarations := context.cachedDeclarations}
+  have coherent : DeclarationContextsCoherent context callee :=
+    ⟨row.contextProgram.symm, rfl⟩
   rw [body] at row
   have declaration := r.bodyEq.trans (congrArg LCNF.DeclValue.code body)
   obtain ⟨locals, kind, added, found, fits⟩ :=
@@ -75,7 +78,7 @@ theorem projection_saturated_callee
     ?_, WitnessTransport.refl _, HeaderCapacityTransport.refl _ _⟩
   rw [body]
   exact ⟨(parameter_return_source _ _ _ _ _ _ _).mpr ⟨rfl, read⟩, row.notImport, row.targetFunctionFound,
-    wp, state.related, state.clear, repr.ofSemanticValueAtAbi typedValue⟩
+    wp callee rfl, state.related, state.clear, repr.ofSemanticValueAtAbi typedValue⟩
 
 /-- The observed callee entry for a projection determines the *entire*
 result of the enclosing call. The continuation receives the parameter's
@@ -86,7 +89,6 @@ theorem reconstructed_projection_dispatch
     {hosts : FirTalos.Concrete.ResolvedHosts}
     (spec : ConcreteSupportedFunction program context caller sm sf target hosts)
     {s t : MachineState} {id : FVarId}
-    (caches : context.cachedDeclarations = cachedDeclarationNames context.program)
     {labels : LabelContext} {source : List Fir.Wasm.Instruction} {code : Wasm.Program}
     (call : ReconstructedCall context decl source s t (.return id))
     (adapted : instructions sm sf labels source = .ok code)
@@ -127,7 +129,7 @@ theorem reconstructed_projection_dispatch
   obtain ⟨r, body, envEq, dispatch⟩ := ready matcher noGap
   refine ⟨r, body, envEq, ?_⟩
   intro impl k capacity safe
-  have callee := projection_saturated_callee spec r caches body safe impl provider
+  have callee := projection_saturated_callee spec r body safe impl provider
     t.runtime witness reserve
   obtain ⟨next, value, after, updated, index, nextWitness, ⟨same, read, kept, final⟩, rest⟩ :=
     dispatch impl k _ capacity callee

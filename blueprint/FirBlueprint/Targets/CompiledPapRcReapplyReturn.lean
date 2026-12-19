@@ -78,7 +78,6 @@ theorem compiledPap_rc_reapply_return
     (arity : fixed.size + args.size + lastArgs.size = target.params.size)
     (lastRefine : kindsRefine lastKinds (params.extract (captures ++ values).size params.size) = true)
     {id : FVarId} {res : AbiKind}
-    (caches : context.cachedDeclarations = cachedDeclarationNames context.program)
     (projection : target.value = .code (.return id))
     (effective : effectiveDeclarationResultKind? target = some res)
     (result : res.refines lastKind = true)
@@ -138,7 +137,7 @@ theorem compiledPap_rc_reapply_return
       resultCompiled heapResult row evaluated arityFits parameters fixedRefine candidates
       allowed call nonempty spec.bodyAdapted balance nextBalance callKindEq callSlot
       heapCall newCompiled arguments newRefine again positive lastKindEq lastSlot
-      lastCompiled lastEvaluated arity lastRefine caches projection effective result safe
+      lastCompiled lastEvaluated arity lastRefine projection effective result safe
       room lengths envRelated aligned dispatch descriptors size state
   obtain ⟨physical, repr, exportRun⟩ := generated_projection_export
     spec inputSize related returned (lookup_bind_self _ _ _) lastSlot (run rejectExternals).2

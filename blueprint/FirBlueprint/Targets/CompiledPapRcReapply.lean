@@ -67,7 +67,6 @@ theorem compiledPap_rc_reapply
     (arity : fixed.size + args.size + lastArgs.size = target.params.size)
     (lastRefine : kindsRefine lastKinds (params.extract (captures ++ values).size params.size) = true)
     {id : FVarId} {res : AbiKind}
-    (caches : context.cachedDeclarations = cachedDeclarationNames context.program)
     (projection : target.value = .code (.return id))
     (effective : effectiveDeclarationResultKind? target = some res)
     (result : res.refines lastKind = true)
@@ -160,7 +159,7 @@ theorem compiledPap_rc_reapply
   obtain ⟨value, calleeEnv, rest, next, updated, binding, read, position, post,
       stepFrame, shared, adaptedTail, run⟩ :=
     compiledProjection_step spec targetFound parameters candidates allowed again positive
-      callAdapted lastKindEq lastSlot caches projection effective result safe lastCompiled
+      callAdapted lastKindEq lastSlot projection effective result safe lastCompiled
       lastEvaluated saturated lastRefine (lookup_bind_self _ _ _) atCall rfl rfl taken capacityNow
       width related.2.2 abi currentState
   -- Compose both frame guarantees with the intervening count edits.

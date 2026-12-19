@@ -8,7 +8,9 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 /-- A compiler-generated internal declaration whose body is a direct return
 resolves its local index and physical result through `CodeAdapted.return_eq`
 and `StateRelated.resolve`, yielding both physical value refinement and a
-complete `DeclarationBodyWP` for any concrete host environment. -/
+complete `DeclarationBodyWP` in every context that gives the same
+lookup for the returned variable. Other locals, joins and caches
+play no part in this instruction. -/
 theorem adapted_parameter_return
     {p : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
     {ctx : Fir.Wasm.Context} {id : FVarId}
@@ -23,8 +25,9 @@ theorem adapted_parameter_return
     (hosts : Wasm.HostEnv Host) :
     ∃ physical,
       PhysicalValueRel w kind physical v ∧
-        DeclarationBodyWP ctx sm sf target.wasmModule hosts rt env (.return id)
-          row.targetFunction st st w args.reverse physical := by
+        ∀ run : Fir.Wasm.Context, getLocal run id = getLocal ctx id →
+          DeclarationBodyWP run sm sf target.wasmModule hosts rt env (.return id)
+            row.targetFunction st st w args.reverse physical := by
   obtain ⟨actualKind, resultIndex, actualCompiled, resultFound, kindAt, bodyEq⟩ :=
     CodeAdapted.return_eq row.localsAligned row.bodyAdapted
   rw [localCompiled] at actualCompiled
@@ -33,10 +36,12 @@ theorem adapted_parameter_return
   subst actualKind
   obtain ⟨physical, targetLookup, valueRelated⟩ :=
     stateRelated.resolve sourceLookup resultFound kindAt
-  refine ⟨physical, valueRelated, by simpa using arity.symm, row.singleResult,
+  refine ⟨physical, valueRelated, ?_⟩
+  intro run same
+  refine ⟨by simpa using arity.symm, row.singleResult,
     row.targetBody, row.targetBodyEq, ?_⟩
   rw [bodyEq, List.reverse_reverse]
-  exact codeWP_return_to_exactControlPost localCompiled resultFound kindAt
+  exact codeWP_return_to_exactControlPost (same.trans localCompiled) resultFound kindAt
     sourceLookup stateRelated targetLookup
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

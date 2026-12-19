@@ -59,7 +59,6 @@ theorem compiledPap_rc_projection_return_at
     (balance : rcBalance 1 steps = some owners)
     (callKindEq : checkedAbiKind decl.type = .ok callKind)
     {id : FVarId} {res : AbiKind}
-    (caches : context.cachedDeclarations = cachedDeclarationNames context.program)
     (projection : target.value = .code (.return id))
     (effective : effectiveDeclarationResultKind? target = some res)
     (result : res.refines callKind = true)
@@ -108,7 +107,7 @@ theorem compiledPap_rc_projection_return_at
       ⟨strict, before, prefixRun, taken⟩, _, _, _, post, _, _, _, growth, _, related, returned, run⟩ :=
     compiledPap_rc_project spec.toConcreteSupportedFunction producer targetFound kindEq
       resultCompiled heapResult row evaluated arityFits parameters fixedRefine candidates
-      allowed call nonempty spec.bodyAdapted balance callKindEq callSlot caches projection
+      allowed call nonempty spec.bodyAdapted balance callKindEq callSlot projection
       effective result safe newCompiled arguments saturated newRefine
       (fun l h => (noHeap l h).elim) (fun l _ h => (noHeap l h).elim)
       lengths envRelated aligned dispatch descriptors size state
@@ -176,7 +175,6 @@ theorem compiledPap_rc_projection_return
     (balance : rcBalance 1 steps = some owners)
     (callKindEq : checkedAbiKind decl.type = .ok callKind)
     {id : FVarId} {res : AbiKind}
-    (caches : context.cachedDeclarations = cachedDeclarationNames context.program)
     (projection : target.value = .code (.return id))
     (effective : effectiveDeclarationResultKind? target = some res)
     (result : res.refines callKind = true)
@@ -217,7 +215,7 @@ theorem compiledPap_rc_projection_return
   exact compiledPap_rc_projection_return_at (names := names) (reserve := reserve)
     producer targetFound kindEq heapResult fixedCompiled erased evaluated
     arityFits parameters fixedRefine candidates allowed call nonempty spec positive bound
-    indexEq known inputsRelated balance callKindEq caches projection effective
+    indexEq known inputsRelated balance callKindEq projection effective
     result safe newCompiled arguments saturated newRefine size state aligned rfl rfl
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

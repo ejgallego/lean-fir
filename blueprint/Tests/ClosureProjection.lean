@@ -223,4 +223,62 @@ run_cmd do
             let .ok decoded := readTag after (Word32.ofUInt32 word) | throwError "{cfg} lost input"
             unless decoded == t do throwError "{cfg} wrong input"
 
+-- A different export reads a lazy constant. The projection must preserve
+-- the flag, value and host slot both before and after initialization.
+open Fir.Wasm in
+run_cmd do
+  let n : UInt64 := 0xfedcba9876543210
+  let value := decl `constant #[] u64Type (.code <|
+    .let (letDecl x u64Type (.lit (.uint64 n))) (.return x))
+  let warm := decl `warm #[] u64Type (.code <|
+    .let (letDecl y u64Type (.fap `constant #[])) (.return y))
+  for ret in [0, 1] do
+    let base := program 2 1 ret []
+    let prog : Fir.LeanIR.ImpureProgram := ⟨#[value, warm] ++ base.decls⟩
+    unless cachedDeclarationNames prog == #[`constant] && closureFlowSafeProgram prog do
+      throwError "projection cache or flow"
+    let .done obs := runProgram 12 rejectExternals prog `warm #[] | throwError "initializer"
+    unless obs.outcome == .returned (.scalar (.uint64 n)) do throwError "source cache"
+    let inputs : Array Value := #[.object (.tagged 2), .object (.tagged 3)]
+    for globals in [[], [(`constant, Value.scalar (.uint64 n))]] do
+      let initial : RuntimeState := { globals }
+      let .outOfFuel _ := runProgram 7 rejectExternals prog `main inputs initial
+        | throwError "projection finished early"
+      let .done projection := runProgram 8 rejectExternals prog `main inputs initial
+        | throwError "source projection"
+      unless projection.outcome == .returned inputs[ret]! do throwError "source result"
+    let .ok ordinary := lowerSupported prog | throwError "ordinary projection"
+    let .ok filtered := lowerSupportedWithClosureTargets prog #[`project]
+      | throwError "filtered projection"
+    for sm in [ordinary, filtered] do
+      unless sm.initializers == #[`constant] do throwError "cache table"
+      let .ok () := validateModule sm | throwError "validation"
+      let .ok adapted := FirTalos.adapt sm | throwError "adapter"
+      let .ok hosts := resolveHosts sm | throwError "hosts"
+      let m := adapted.wasmModule
+      let some index := m.findExport "main" | throwError "entry"
+      let some init := m.findExport "warm" | throwError "cache reader"
+      let cold := initialStore sm m
+      let .Success [.i64 raw] hot := Wasm.run 128 m init cold [] hosts.env
+        | throwError "initialize"
+      unless raw == n do throwError "wrong constant"
+      for (start, ready) in [(cold, false), (hot, true)] do
+        let .Success [.i32 bits, .i64 87] after := Wasm.run 128 m index start
+            [.i32 7, .i32 5, .i64 87] hosts.env | throwError "cache projection"
+        unless bits == (if ret == 0 then 5 else 7) && after.host.failure?.isNone do
+          throwError "wrong projection with lazy globals"
+        for st in [start, after] do
+          let [slot] := st.host.runtime.globals | throwError "cache slot"
+          let initialized := match slot.value? with
+            | some (.word64 v) => ready && v == n
+            | none => !ready
+            | _ => false
+          unless slot.name == `constant && slot.kind == .uint64 && initialized &&
+              st.globals.globals[0]? == some (.i32 (if ready then 1 else 0)) &&
+              st.globals.globals[1]? == some (.i64 (if ready then n else 0)) do
+            throwError "projection disturbed the initializer"
+        let .Success [.i64 read] _ := Wasm.run 128 m init after [] hosts.env
+          | throwError "cache after projection"
+        unless read == n do throwError "changed constant"
+
 end FirBlueprint.Tests.ClosureProjection

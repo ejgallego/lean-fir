@@ -80,7 +80,7 @@ theorem checked_projection_return_at
           start (inputs ++ callerTail)
           (ExactReturnPost next physical callerTail) := by
   obtain ⟨lowered, _, adapted, resolved⟩ := compilationEquations checked
-  obtain ⟨context, sf, spec, caches, entryEq, unfiltered, indexEq⟩ :=
+  obtain ⟨context, sf, spec, _, entryEq, unfiltered, indexEq⟩ :=
     canonical_projection_export flow lowered adapted resolved entryFound entryCode entryResult
   have found : context.program.findDecl? target.name = some target := by
     rw [spec.contextProgram, targetFound]
@@ -100,7 +100,7 @@ theorem checked_projection_return_at
   have callResult := compiledPap_rc_projection_return_at (provider := provider) (reserve := reserve)
     (names := none) producer found papType (.inr rfl) fixedCompiled erased
     evaluated arityFits parameters fixedRefine unfiltered trivial call nonempty spec
-    positive bound indexEq known' inputsRelated balance callType (by rw [spec.contextProgram]; exact caches)
+    positive bound indexEq known' inputsRelated balance callType
     projection effective rfl (fun _ _ => .inr (fun _ => rfl)) newCompiled arguments
     saturated newRefine size (by simpa only [ClosureLayout.ofCaptures, bytes] using state)
     (by rw [spec.contextProgram]; exact aligned) dispatch descriptors

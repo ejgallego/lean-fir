@@ -46,7 +46,6 @@ theorem compiledPap_rc_project
     (callKindEq : checkedAbiKind decl.type = .ok callKind)
     (callSlot : getLocal context decl.fvarId = .ok (.localGet decl.fvarId, callKind))
     {id : FVarId} {res : AbiKind}
-    (caches : context.cachedDeclarations = cachedDeclarationNames context.program)
     (projection : target.value = .code (.return id))
     (effective : effectiveDeclarationResultKind? target = some res)
     (result : res.refines callKind = true)
@@ -125,7 +124,7 @@ theorem compiledPap_rc_project
   obtain ⟨value, calleeEnv, rest, next, updated, binding, read, position, post, frame,
       related, tailAdapted, run⟩ :=
     compiledProjection_step spec targetFound parameters candidates allowed call nonempty
-      callBodyOk callKindEq callSlot caches projection effective result safe newCompiled
+      callBodyOk callKindEq callSlot projection effective result safe newCompiled
       arguments saturated newRefine (lookup_bind_self _ _ _) atCall rfl rfl taken capacity
       lengths' middleRelated midAbi callState
   refine ⟨value, calleeEnv, rest, consumed, next, updated, midWitness, binding, read,

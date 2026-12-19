@@ -33,11 +33,9 @@ private theorem declared_abiKind?_of_effectiveDeclarationResultKind?
   | some declared =>
       exact ⟨declared, abiKind?_eq_ok_some_of_directAbiKind? hDirect⟩
 
-/-- Any resolved saturated closure call in a lowered and adapted module has an
-exact generated internal declaration row and a declaration-local callee context
-coherent with the caller context. The declared ABI result classification is
-recovered directly from `r.targetResult` via `effectiveDeclarationResultKind?_eq_none_iff`
-and `directAbiKind?`, so no separate ABI or row hypothesis is needed. -/
+/-- Recover the generated row from the target declaration and the
+ordinary pipeline. The selector uses the module's own cache table.
+The resolving caller need not have that table. -/
 theorem saturated_generated_row
     {ctx : Fir.Wasm.Context}
     {decl : LCNF.LetDecl .impure}
@@ -47,17 +45,18 @@ theorem saturated_generated_row
     {target : AdaptedModule}
     {site : SaturatedClosureCallSite ctx decl env}
     (r : SaturatedClosureCallResolution ctx rt site)
-    (caches : ctx.cachedDeclarations = cachedDeclarationNames ctx.program)
     (unique : ctx.program.NamesUnique)
     (lowered : lowerSupported ctx.program = .ok sm)
     (adapted : FirTalos.adapt sm = .ok target) :
     ∃ callee sf,
-      DeclarationContextsCoherent ctx callee ∧
-        Nonempty (ConcreteGeneratedInternalDeclaration ctx.program r.target
-          callee r.calleeCode sm sf target) := by
+      Nonempty (ConcreteGeneratedInternalDeclaration ctx.program r.target
+        callee r.calleeCode sm sf target) := by
   obtain ⟨declared, resultClassified⟩ :=
     declared_abiKind?_of_effectiveDeclarationResultKind? r.targetResult
-  exact ConcreteGeneratedInternalDeclaration.exists_ofSupportedPipeline
-    rfl caches unique lowered adapted r.targetFound r.bodyEq resultClassified
+  obtain ⟨callee, sf, _, row⟩ :=
+    ConcreteGeneratedInternalDeclaration.exists_ofSupportedPipeline
+      (caller := {ctx with cachedDeclarations := cachedDeclarationNames ctx.program})
+      rfl rfl unique lowered adapted r.targetFound r.bodyEq resultClassified
+  exact ⟨callee, sf, row⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

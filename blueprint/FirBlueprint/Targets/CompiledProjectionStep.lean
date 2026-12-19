@@ -40,7 +40,6 @@ theorem compiledProjection_step
     (callKindEq : checkedAbiKind decl.type = .ok callKind)
     (callSlot : getLocal context decl.fvarId = .ok (.localGet decl.fvarId, callKind))
     {id : FVarId} {res : AbiKind}
-    (caches : context.cachedDeclarations = cachedDeclarationNames context.program)
     (projection : target.value = .code (.return id))
     (effective : effectiveDeclarationResultKind? target = some res)
     (result : res.refines callKind = true)
@@ -120,7 +119,7 @@ theorem compiledProjection_step
     ⟨⟨state.related, state.clear, envRelated⟩, by
       intro _ _ h
       simp [findReuseCapacityEvidence?] at h⟩
-  have callee := projection_saturated_callee spec r caches body safety
+  have callee := projection_saturated_callee spec r body safety
     rejectExternals provider consumed w reserve
   obtain ⟨final, value, next, updated, ri, nextWitness, ⟨sameRuntime, read, kept, post⟩,
       resultFound, _, step⟩ :=
