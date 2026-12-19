@@ -7,20 +7,15 @@ open Fir.LeanIR (ImpureProgram)
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
-
-/-- In a declaration whose source returns a local, the exact WP
-determines the physical read and the store. A terminal suffix
-after the return can be left arbitrary. -/
-theorem projection_body_read
+/-- Recover the exact return instructions at any label depth, before
+a terminal suffix is added. -/
+theorem projection_instructions
     {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
-    {m : Wasm.Module} {host : Wasm.HostEnv Host} {rt : RuntimeState}
-    {env : Env} {id : FVarId} {fn : Wasm.Function} {st finish : Wasm.Store Host}
-    {w : RefinementWitness} {args : List Wasm.Value} {v : Wasm.Value}
-    (wp : DeclarationBodyWP ctx sm sf m host rt env (.return id) fn st finish w
-      args.reverse v) :
-    finish = st ∧ args.length = fn.numParams ∧
-      ∃ j rest, fn.body = .localGet j :: .ret :: rest ∧ (fn.toLocals args).get j = some v := by
-  obtain ⟨len, _, tape, shape, ⟨symbolic, compiled, adapted⟩, _, run⟩ := wp
+    {id : FVarId} {symbolic : List Fir.Wasm.Instruction} {code : Wasm.Program}
+    {labels : LabelContext}
+    (compiled : compileCode ctx (.return id) = .ok symbolic)
+    (adapted : instructions sm sf labels symbolic = .ok code) :
+    ∃ j, findFVar? (functionBindings sf) id = some j ∧ code = [.localGet j, .ret] := by
   have core := Fir.Wasm.finishCompileResult_eq_ok_iff.mp compiled
   rw [Fir.Wasm.compileCodeCore.eq_def] at core
   simp only at core
@@ -37,12 +32,27 @@ theorem projection_body_read
     cases index : findFVar? (sf.params.toList ++ sf.locals.toList) id <;>
       simp [index] at adapted
     obtain rfl := Except.ok.inj adapted
-    rw [List.reverse_reverse, Wasm.wp_localGet_cons] at run
-    rename_i j
-    cases read : (fn.toLocals args).get j <;>
-      simp [Wasm.Locals.get] at read <;>
-      simp [Wasm.Locals.get, read, Wasm.wp_ret_cons, ExactReturnControlPost] at run
-    obtain ⟨rfl, rfl⟩ := run
-    exact ⟨rfl, by simpa using len, j, _, shape, read⟩
+    exact ⟨_, index, rfl⟩
+
+/-- In a declaration whose source returns a local, the exact WP
+determines the physical read and the store. A terminal suffix
+after the return can be left arbitrary. -/
+theorem projection_body_read
+    {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
+    {m : Wasm.Module} {host : Wasm.HostEnv Host} {rt : RuntimeState}
+    {env : Env} {id : FVarId} {fn : Wasm.Function} {st finish : Wasm.Store Host}
+    {w : RefinementWitness} {args : List Wasm.Value} {v : Wasm.Value}
+    (wp : DeclarationBodyWP ctx sm sf m host rt env (.return id) fn st finish w
+      args.reverse v) :
+    finish = st ∧ args.length = fn.numParams ∧
+      ∃ j rest, fn.body = .localGet j :: .ret :: rest ∧ (fn.toLocals args).get j = some v := by
+  obtain ⟨len, _, tape, shape, ⟨symbolic, compiled, adapted⟩, _, run⟩ := wp
+  obtain ⟨j, _, rfl⟩ := projection_instructions compiled adapted
+  rw [List.reverse_reverse, Wasm.wp_localGet_cons] at run
+  cases read : (fn.toLocals args).get j <;>
+    simp [Wasm.Locals.get] at read <;>
+    simp [Wasm.Locals.get, read, Wasm.wp_ret_cons, ExactReturnControlPost] at run
+  obtain ⟨rfl, rfl⟩ := run
+  exact ⟨rfl, by simpa using len, j, _, shape, read⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

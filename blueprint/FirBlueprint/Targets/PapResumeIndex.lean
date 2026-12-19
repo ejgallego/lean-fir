@@ -236,6 +236,8 @@ private theorem lowerDecl_origin
       closureCandidates? declaration = .ok (some sf)) :
     sf.name = declaration.name ∧
       (∃ ps, addDeclarationParams program declaration = .ok ps ∧ sf.params.toList = ps.reverse) ∧
+      (∀ body, declaration.value = .code body →
+      ∃ ctx : Fir.Wasm.Context, compileCode ctx body = .ok sf.body) ∧
       (∀ k, effectiveDeclarationResultKind? declaration = some k → sf.results = #[k]) := by
   unfold Fir.Wasm.lowerDeclWithClosureCandidates at lowered
   cases valueEq : declaration.value with
@@ -270,9 +272,12 @@ private theorem lowerDecl_origin
                           simp only [effEq, pure, Except.pure,
                             Except.ok.injEq, Option.some.injEq] at lowered
                           subst sf
-                          exact ⟨rfl, ⟨_, rfl, by simp⟩, fun k eq => by
+                          refine ⟨rfl, ⟨_, rfl, by simp⟩, ?_, fun k eq => by
                             cases eq
                             rfl⟩
+                          intro body eq
+                          cases eq
+                          exact ⟨_, bodyEq⟩
                       | none =>
                           simp only [effEq] at lowered
                           cases resEq : Fir.Wasm.resultKinds declaration.type with
@@ -281,8 +286,48 @@ private theorem lowerDecl_origin
                               simp only [resEq, pure, Except.pure,
                                 Except.ok.injEq, Option.some.injEq] at lowered
                               subst sf
-                              exact ⟨rfl, ⟨_, rfl, by simp⟩, fun _ eq => by
+                              refine ⟨rfl, ⟨_, rfl, by simp⟩, ?_, fun _ eq => by
                                 contradiction⟩
+                              intro body eq
+                              cases eq
+                              exact ⟨_, bodyEq⟩
+
+/-- Recover the compilation of a member by its source name, including
+the body. No assumption on selection of the closure target is needed. -/
+theorem lowered_member
+    {program : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
+    {filter : Option (Array Name)} {sm : Fir.Wasm.Module} {name : Name}
+    {sf : Fir.Wasm.Function}
+    (unique : program.NamesUnique)
+    (source : program.findDecl? name = some d)
+    (lowered : lowerWithClosureTargetFilter program filter = .ok sm)
+    (mem : sf ∈ sm.functions) (same : sf.name = d.name) :
+    (∃ ps, addDeclarationParams program d = .ok ps ∧ sf.params.toList = ps.reverse) ∧
+    (∀ body, d.value = .code body → ∃ ctx : Fir.Wasm.Context, compileCode ctx body = .ok sf.body) ∧
+    (∀ k, effectiveDeclarationResultKind? d = some k → sf.results = #[k]) := by
+  obtain ⟨functionsEq, _⟩ := lowerWithClosureTargetFilter_parts lowered
+  have functionsList :
+      program.decls.toList.filterMapM
+          (Fir.Wasm.lowerDeclWithClosureCandidates program
+            (Fir.Wasm.cachedDeclarationNames program)
+            (filter.map fun names =>
+              program.decls.filter fun target => names.contains target.name)) =
+        .ok sm.functions.toList := by
+    rw [← Array.toList_filterMapM, functionsEq]
+    rfl
+  have targetMember : d ∈ program.decls.toList := by
+    obtain ⟨_, index, inBounds, selected, _⟩ :=
+      Array.find?_eq_some_iff_getElem.mp source
+    have member : d ∈ program.decls := by
+      rw [← selected]
+      exact Array.getElem_mem inBounds
+    simpa using member
+  obtain ⟨decl, member, origin⟩ :=
+    exceptListFilterMapM_source_of_mem functionsList (show sf ∈ sm.functions.toList by simpa using mem)
+  obtain ⟨declName, ⟨ps, add, bindings⟩, body, out⟩ := lowerDecl_origin origin
+  have eq := declaration_eq_of_namesUnique unique member targetMember (declName.symm.trans same)
+  subst decl
+  exact ⟨⟨ps, add, bindings⟩, body, out⟩
 
 private theorem parameter_bindings
     {program : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
@@ -352,28 +397,7 @@ theorem lowered_internal_function
           (∀ k, effectiveDeclarationResultKind? d = some k →
             sf.results = #[k] ∧ fn.results.length = 1) := by
   obtain ⟨bound, sf, mem, same, fn, row, found⟩ := adapted_internal_function adapted index
-  obtain ⟨functionsEq, _⟩ := lowerWithClosureTargetFilter_parts lowered
-  have functionsList :
-      program.decls.toList.filterMapM
-          (Fir.Wasm.lowerDeclWithClosureCandidates program
-            (Fir.Wasm.cachedDeclarationNames program)
-            (filter.map fun names =>
-              program.decls.filter fun target => names.contains target.name)) =
-        .ok sm.functions.toList := by
-    rw [← Array.toList_filterMapM, functionsEq]
-    rfl
-  have targetMember : d ∈ program.decls.toList := by
-    obtain ⟨_, index, inBounds, selected, _⟩ :=
-      Array.find?_eq_some_iff_getElem.mp source
-    have member : d ∈ program.decls := by
-      rw [← selected]
-      exact Array.getElem_mem inBounds
-    simpa using member
-  obtain ⟨decl, member, origin⟩ :=
-    exceptListFilterMapM_source_of_mem functionsList (show sf ∈ sm.functions.toList by simpa using mem)
-  obtain ⟨declName, ⟨ps, add, bindings⟩, out⟩ := lowerDecl_origin origin
-  have eq := declaration_eq_of_namesUnique unique member targetMember (declName.symm.trans same)
-  subst decl
+  obtain ⟨⟨ps, add, bindings⟩, _, out⟩ := lowered_member unique source lowered mem same
   have params := bindings.trans (parameter_bindings distinct known add)
   have arity := congrArg List.length params
   have size := declarationParameterKinds?_size_of_some known

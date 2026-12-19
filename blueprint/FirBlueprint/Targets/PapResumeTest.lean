@@ -25,6 +25,18 @@ private theorem localGet_step
   rw [Wasm.execOne.eq_def]
   simp only [hget]
 
+/-- Execute a projection up to the transfer of control to the saved
+continuation. The terminal suffix is skipped. -/
+theorem projection_returning {α : Type}
+    {m : Wasm.Module} {env : Wasm.HostEnv α} {st : Wasm.Store α}
+    {ls : Wasm.Locals} {j : Nat} {v : Wasm.Value}
+    {tail : Wasm.Program} {frames : List StructuredWasmFrame}
+    (read : ls.get j = some v) :
+    FinitePath (StructuredWasmStep m env) 2
+      ⟨st, .running ls (.localGet j :: .ret :: tail), frames⟩
+      ⟨st, .returning (v :: ls.values), frames⟩ :=
+  .cons (localGet_step read) (.single .beginReturn)
+
 private theorem toLocals_get_param
     (fn : Wasm.Function) (args : List Wasm.Value) (j : Nat) (v : Wasm.Value)
     (hlen : args.length = fn.numParams) (hj : j < fn.numParams)
@@ -53,9 +65,7 @@ theorem structuredProjection_ret_path (suffix : Wasm.Program)
     FinitePath (StructuredWasmStep m env) 3
       ⟨st, .running locals (.localGet j :: .ret :: suffix), []⟩
       ⟨st, .halted (v :: locals.values), []⟩ :=
-  .cons (localGet_step hget)
-    (.cons .beginReturn
-      (.cons .haltReturn (.refl _)))
+  (projection_returning hget).trans (.single .haltReturn)
 
 /-- Structured execution of a fallthrough projection body `[.localGet j]` from
 arbitrary callee `locals` halts in exactly 2 steps (`atomic` `.localGet j`,
