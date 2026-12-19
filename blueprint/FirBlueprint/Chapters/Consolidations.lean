@@ -3900,7 +3900,8 @@ The compiled let simulates the source call for every continuation. It binds
 the fresh closure containing the old captures followed by the evaluated
 arguments. The resulting execution state retains the reserve, extends the
 witness, preserves existing header capacities and maintains ABI alignment
-for the next application.
+for the next application. The caller has the same number of local
+slots, counting both parameters and declared locals.
 :::
 
 :::proof "unified-reuse-closure-underapplication-dispatch" (uses := "unified-reuse-closure-underapplication-match, unified-reuse-closure-consumption, unified-reuse-closure-underapplication-arguments, unified-reuse-closure-arity, unified-reuse-closure-prefix-alignment, unified-reuse-closure-call-three, unified-reuse-closure-table-inverse")
@@ -3916,7 +3917,8 @@ The source stages the application, allocates the larger closure and resumes
 the binding frame. On the Wasm side, the branch writes the local, the
 dispatch reloads it and the enclosing let writes the same value again.
 Fallthrough through the earlier branches preserves the continuation's
-stack tail. These steps establish `CallLetStepSimulates`.
+stack tail. The successful write preserves the lengths of both local
+arrays. These steps establish `CallLetStepSimulates`.
 :::
 
 :::theorem "unified-reuse-closure-compiled-site" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureSite_of_compile") (autoDeps := false)
@@ -4111,7 +4113,8 @@ of a persistent address share the same check for one free count.
 
 The call simulates the source let for every continuation. Consumption
 leaves the cursor in place for the new closure. The resulting witness
-retains the generated tables and ABI alignment.
+retains the generated tables and ABI alignment. The total number of
+caller slots is unchanged.
 :::
 
 :::proof "unified-reuse-closure-generated-dispatch" (uses := "unified-reuse-closure-ready, unified-reuse-closure-take-frame, unified-reuse-closure-static-call, unified-reuse-closure-import-origin, unified-reuse-closure-lower-tables, unified-reuse-closure-table-sizes, unified-reuse-closure-operation-ids, unified-reuse-closure-underapplication-dispatch")
@@ -4676,6 +4679,19 @@ just before the take. Its decremented count plus the number of such
 arguments must fit the header.
 :::
 
+:::theorem "unified-reuse-closure-enlarged-first" (parent := "execution") (uses := "unified-reuse-closure-enlarged-room, unified-reuse-closure-retain-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.EnlargedRoom.first") (autoDeps := false)
+Suppose all heap addresses in the first row precede the allocation
+cursor. The initial condition for the combined row already guarantees
+liveness and room for the first row.
+:::
+
+:::proof "unified-reuse-closure-enlarged-first" (uses := "unified-reuse-closure-child-count, unified-reuse-closure-retain-demand")
+Restrict the condition to the first row. The first take can only
+increase the counts of older cells or leave them unchanged. The
+combined row demands at least as much space as the first row, including
+the single check for a repeated persistent address.
+:::
+
 :::theorem "unified-reuse-closure-enlarged-criterion" (parent := "execution") (uses := "unified-reuse-closure-enlarged-room, unified-reuse-closure-child-count, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.enlargedRoom_iff") (autoDeps := false)
 Suppose the first captures refer only to older addresses and the
 arguments can also refer to the first parent. Assume the exact
@@ -4706,7 +4722,9 @@ The continuation starts after four source transitions plus one per
 count instruction. The cursor advances by two. The second closure holds
 the combined captures. The first survives exactly when the scan ended
 above one. Every older lookup has the predicted result. The source can
-take the fresh closure immediately. The initial test characterizes when
+take the fresh closure immediately without changing any lookup for
+a captured address. The caller retains its number of local slots.
+The initial test characterizes when
 all its captures are live and satisfy the dispatch bound. Any Wasm
 postcondition proved for the related continuation carries back to the
 whole block.
@@ -4718,6 +4736,8 @@ location out of the captures. Recover the selected call site and its generated d
 Bound the addresses of each evaluated row in its own environment.
 Use the exact heap effects to apply the initial test. The second parent
 has one owner, so a further source take transfers its captures directly.
+Both rows refer only to earlier addresses. Use the width preserved by
+the generated dispatch to carry the caller layout to the next let.
 Concatenate the source paths and compose the Wasm continuation proofs.
 :::
 

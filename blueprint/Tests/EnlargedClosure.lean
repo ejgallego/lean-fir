@@ -140,4 +140,112 @@ run_cmd do
               zero == Word32.zero && saved == first do
             throwError "wrong enlarged application or payload"
 
+-- Equal payloads make the pointer observations essential. The first
+-- box occurs twice in the first row and again in the second row. An
+-- unused earlier callback moves the target id under filtered lowering.
+open Fir.Wasm.Concrete in
+run_cmd do
+  let b : FVarId := ⟨`b⟩
+  let v : FVarId := ⟨`v⟩
+  let w : FVarId := ⟨`w⟩
+  let callback := #[param x objType, param s LCNF.ImpureType.void, param y objType,
+    param v objType, param w objType, param z objType]
+  let unused := decl `unused callback objType (.code (.return w))
+  let fixed : Array AbiKind := #[.object, .erased, .object]
+  let extended := fixed ++ #[.object, .object]
+  let pap := letDecl c objType (.pap `project #[.fvar p, .erased, .fvar p])
+  let grow := letDecl j objType (.fvar c #[.fvar b, .fvar p])
+  let finish := letDecl r objType (.fvar j #[.fvar u])
+  -- Put a matching call before the allocation so that the first-use
+  -- table sees the unused candidate before the real target.
+  let probe := decl `dispatch #[param j objType, param u objType] objType
+    (.code (.let finish (.return r)))
+  let payload := (18446744073709551615 : UInt64)
+  let box := HeapObject.boxed u64Type (.scalar (.uint64 payload))
+  let (rt, a0) := alloc {} box
+  let (rt, b0) := alloc rt box
+  let (rt, d0) := alloc rt box
+  let a := Value.object a0
+  let other := Value.object b0
+  let last := Value.object d0
+  for id in [x, v, z] do
+    let d := decl `project callback objType (.code (.return id))
+    for firstShared in [false, true] do
+      for secondShared in [false, true] do
+        let endCall := LCNF.Code.let finish (.return r)
+        let after := if secondShared then LCNF.Code.inc j 1 false false endCall else endCall
+        let call := LCNF.Code.let grow after
+        let before := if firstShared then LCNF.Code.inc c 1 false false call else call
+        let main := decl `main #[param p objType, param b objType, param u objType] objType
+          (.code (.inc p 2 true false (.let pap before)))
+        let prog : Fir.LeanIR.ImpureProgram := ⟨#[unused, d, probe, main]⟩
+        let .ok full := lowerSupported prog | throwError "ordinary lowering"
+        let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
+          | throwError "filtered lowering"
+        let .ok ordinary := closureTargetId full.closureDispatch `project | throwError "target"
+        let .ok filtered := closureTargetId early.closureDispatch `project | throwError "target"
+        unless ordinary != filtered do throwError "target not relocated"
+        for sm in [full, early] do
+          let .ok () := validateModule sm | throwError "validation"
+          let .ok adapted := FirTalos.adapt sm | throwError "adapter"
+          let .ok hosts := resolveHosts sm | throwError "hosts"
+          let m := adapted.wasmModule
+          let some index := m.findExport "main" | throwError "entry"
+          let init := initialStore sm m
+          let .ok (heap, pa) := boxScalar init.host.runtime.heap (.uint64 payload)
+            | throwError "first box"
+          let .ok (heap, pb) := boxScalar heap (.uint64 payload) | throwError "second box"
+          let .ok (heap, pd) := boxScalar heap (.uint64 payload) | throwError "third box"
+          let some first := Word32.ofNat? heap.heapCursor | throwError "first address"
+          let some second := Word32.ofNat?
+              (heap.heapCursor + (ClosureLayout.ofCaptures fixed).allocationBytes)
+            | throwError "second address"
+          for frozen in [false, true] do
+            let initial := if frozen then rt.markPersistent a else rt
+            let .ok input := (if frozen then markPersistent heap pa else .ok heap)
+              | throwError "persistent argument"
+            let .done obs := runProgram 24 rejectExternals prog `main #[a, other, last] initial
+              | throwError "source timeout"
+            let expected := if id == x then a else if id == v then other else last
+            let answer := if id == x then pa else if id == v then pb else pd
+            unless obs.outcome == .returned expected do throwError "source projection"
+            let .Success [.i32 value, .i64 99] st := Wasm.run 512 m index (replaceHeap init input)
+                [.i32 pd.value.toUInt32, .i32 pb.value.toUInt32, .i32 pa.value.toUInt32, .i64 99]
+                hosts.env | throwError "host execution or caller suffix"
+            unless st.host.failure?.isNone && value == answer.value.toUInt32 do
+              throwError "wrong projection"
+            let some snap := st.host.closureApplication? | throwError "snapshot"
+            let #[.word32 left, .word32 zero, .word32 right, .word32 mid, .word32 repeatA] :=
+              snap.captures | throwError "capture lanes"
+            unless snap.object == second && snap.function == `project && snap.arity == 6 &&
+                snap.captureKinds == extended && left == pa && zero == Word32.zero &&
+                right == pa && mid == pb && repeatA == pa && pa != pb && pb != pd && pa != pd do
+              throwError "wrong snapshot"
+            let out := st.host.runtime.heap
+            let countA : Nat := if frozen then 0 else
+              3 + (if firstShared then 2 else 0) + (if secondShared then 3 else 0)
+            let countB : Nat := if secondShared then 2 else 1
+            for (l, ptr, rc, persistent) in
+                [(0, pa, countA, frozen), (1, pb, countB, false), (2, pd, 1, false)] do
+              let some child := findCell? obs.heap l | throwError "source child"
+              let .ok hdr := out.readLiveHeader ptr | throwError "host child"
+              let .ok (.uint64 n) := readBoxedScalar out .uint64 ptr | throwError "payload"
+              unless child.live && child.persistent == persistent && child.rc == rc && n == payload &&
+                  hdr.refCount.toNat == rc && hdr.persistent == persistent do
+                throwError "box ownership at {l} with shared={firstShared}/{secondShared}, persistent={frozen}"
+            for (l, ptr, live, kinds, row) in
+                [(3, first, firstShared, fixed, #[a, .erased, a]),
+                 (4, second, secondShared, extended, #[a, .erased, a, other, a])] do
+              let some child := findCell? obs.heap l | throwError "source closure"
+              unless child.live == live && child.rc == (if live then 1 else 0) &&
+                  child.object == .closure `project 6 row do throwError "source closure {l}"
+              match out.readLiveHeader ptr with
+              | .ok hdr =>
+                unless live && hdr.kind == .closure && hdr.refCount == 1 &&
+                    ClosureDispatchTable.lookup? sm.closureDispatch hdr.aux0 == some `project &&
+                    st.host.closureDescriptors.lookup? hdr.aux3 == some kinds do
+                  throwError "host closure {l}"
+              | .error (.deadObject _) => if live then throwError "lost closure {l}"
+              | _ => throwError "invalid closure pointer"
+
 end EnlargedClosureTest

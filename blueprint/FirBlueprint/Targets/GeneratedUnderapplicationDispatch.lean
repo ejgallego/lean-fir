@@ -68,6 +68,8 @@ theorem generatedUnderapplication_dispatch
       ClosureAllocationsAbiAligned context.program nextWitness ∧
       witness.Extends nextWitness ∧
       HeaderCapacityTransport initial.host.runtime.heap next.host.runtime.heap witness ∧
+      updated.params.length + updated.locals.length =
+        locals.params.length + locals.locals.length ∧
       ∀ (externals : ExternalImpl) (continuation : LCNF.Code .impure),
         FirTalos.Concrete.CallLetStepSimulates context sf module.wasmModule hosts.env
           externals decl continuation code runtime
@@ -91,14 +93,14 @@ theorem generatedUnderapplication_dispatch
     closureIds_of_operation member table descriptorsEq
       (by rw [table]; exact targetCount.trans size)
       (by rw [descriptorsEq]; exact fieldCount.trans size)
-  obtain ⟨next, updated, nextWitness, post, abi, extendsWitness, frame, sim⟩ :=
+  obtain ⟨next, updated, nextWitness, post, abi, extendsWitness, frame, width, sim⟩ :=
     compiledUnderapplication_dispatch spec site compiled adaptedCode selectedTarget parameters
       under heapResult argumentsRefine sourceClosure resultFound resultValid envRelated found
       live objectEq capacity taken aligned targetOk descriptorOk state
   exact ⟨consumed, next, updated, nextWitness, taken, cursor,
     extendsWitness.closureDispatch.trans dispatch,
     extendsWitness.closureDescriptors.trans descriptors,
-    post, abi, extendsWitness, frame, sim⟩
+    post, abi, extendsWitness, frame, width, sim⟩
 
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

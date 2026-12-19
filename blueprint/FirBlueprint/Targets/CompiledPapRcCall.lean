@@ -197,7 +197,9 @@ theorem compiledPap_rc_underapply
       (∀ l, l < runtime.nextLocation → findCell? final.heap l =
         (findCell? runtime.heap l).map (cellAfterTake owners captures l)) ∧
       (∃ after, Fir.LeanIR.Impure.takeClosureApplication final (runtime.nextLocation + 1) =
-        .ok (after, target.name, target.params.size, captures ++ values)) ∧
+          .ok (after, target.name, target.params.size, captures ++ values) ∧
+        ∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
+          findCell? after.heap l = findCell? final.heap l) ∧
       (EnlargedRoom runtime owners captures values ↔
         (∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
           ∃ cell, findCell? final.heap l = some cell ∧ cell.live = true) ∧
@@ -211,6 +213,7 @@ theorem compiledPap_rc_underapply
       nextWitness.closureDescriptors = sm.closureDescriptors ∧
       witness.Extends nextWitness ∧
       HeaderCapacityTransport initial.host.runtime.heap next.host.runtime.heap witness ∧
+      (functionBindings sf).length = updated.params.length + updated.locals.length ∧
       FirTalos.Concrete.StateRelated sf final finalEnv next updated nextWitness ∧
       CodeAdapted context sm sf labels k rest ∧
       ∀ (externals : ExternalImpl),
@@ -255,7 +258,7 @@ theorem compiledPap_rc_underapply
     by rw [kinds]; exact callState
   have positive : 0 < owners := (rcBalance_accounting Nat.zero_lt_one (by decide) balance).1
   obtain ⟨consumed, next, updated, nextWitness, taken, nextCursor, table, desc, post,
-      abi, growth, lastFrame, secondStep⟩ :=
+      abi, growth, lastFrame, width, secondStep⟩ :=
     generatedUnderapplication_dispatch spec site callCompiled callAdapted selected parameters
       (by rw [kinds]; exact under) (by rw [resultKind]; exact heapCall)
       (by rw [kinds]; exact newRefine) closure secondSlot valid middleRelated
@@ -285,9 +288,18 @@ theorem compiledPap_rc_underapply
   refine ⟨rest, final, next, updated, nextWitness, parent, older, ?_, ready, ?_, ?_, post, abi,
     table, desc, grew.trans growth, HeaderCapacityTransport.transAcross firstFrame
       (WitnessTransport.ofExtension grew) lastFrame,
-    (secondStep rejectExternals k).2.2.1, ⟨tailSource, tailCompiled, tailAdapted⟩, ?_⟩
-  · rw [← atNext]
-    exact ⟨_, (papExclusive_take consumed target.name target.params.size (captures ++ values)).1⟩
+    lengths'.trans width.symm, (secondStep rejectExternals k).2.2.1, ⟨tailSource, tailCompiled, tailAdapted⟩, ?_⟩
+  · obtain ⟨direct, _, _, frame⟩ :=
+      papExclusive_take consumed target.name target.params.size (captures ++ values)
+    rw [← atNext]
+    refine ⟨_, direct, ?_⟩
+    intro l mem
+    rw [Array.toList_append, List.mem_append] at mem
+    have earlier : l < runtime.nextLocation + 1 :=
+      mem.elim (fun h => Nat.lt_succ_of_lt (fixedOld l h)) (suppliedOld l)
+    have ne : l ≠ consumed.nextLocation := by rw [atNext]; exact Nat.ne_of_lt earlier
+    rw [frame l ne]
+    simp [final, semanticClosureResult, findCell?, Ne.symm ne]
   · simp [final, semanticClosureResult, findCell?, atNext]
   · exact congrArg Nat.succ atNext
   intro externals

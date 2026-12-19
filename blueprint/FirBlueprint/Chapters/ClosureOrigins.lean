@@ -24,6 +24,7 @@ import FirBlueprint.Targets.ApplyProjectionABI
 import FirBlueprint.Targets.ApplyArgumentEnv
 import FirBlueprint.Targets.ApplyArgRefinement
 import FirBlueprint.Targets.CompiledPapRcProjectionReturn
+import FirBlueprint.Targets.CompiledPapRcReapply
 import FirBlueprint.Targets.ReturnProjectionCallee
 import FirBlueprint.Targets.ReturnIdentityABI
 import FirBlueprint.Targets.ReturnPositive
@@ -1089,6 +1090,24 @@ Resolve the local, use the return rule for the exact physical value,
 then lift it through the body and apply the export entry rule.
 :::
 
+:::theorem "closure-origin-projection-step" (parent := "execution") (uses := "concrete-runtime-relation, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledProjection_step") (autoDeps := false)
+Consider an adapted let that saturates a projection through a closure
+in a caller local. Assume a successful source take and room for its
+captures, the selected target and compatible argument and result kinds,
+the cache and layout conditions, and related states. Four source steps
+bind the projected value. Its parameter position selects the same value
+from the captures followed by the arguments. The compiled call carries
+the continuation proof back to the let with the same reserve.
+:::
+
+:::proof "closure-origin-projection-step" (uses := "unified-reuse-closure-selection, unified-reuse-closure-compiled-site, closure-origin-assemble, closure-origin-projection, closure-origin-dispatcher, closure-origin-position, closure-origin-four")
+Recover the site from compilation of the let and resolve its target.
+Use the result check to justify the projection body. Saturated dispatch
+supplies the actual result slot, related state and frame guarantee.
+Match the slot to the enclosing let, identify the parameter position
+and compose the continuation with the call.
+:::
+
 :::theorem "closure-origin-block" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-retain-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_project") (autoDeps := false)
 A generated partial application, checked count operations and a
 saturated projection reach the continuation after five source steps
@@ -1099,12 +1118,11 @@ receives the chosen argument. The remaining count
 determines whether the captures acquire extra references.
 :::
 
-:::proof "closure-origin-block" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-pap-fresh, unified-reuse-closure-rc-accounting, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, closure-origin-assemble, closure-origin-projection, closure-origin-dispatcher, closure-origin-position, closure-origin-four, unified-reuse-closure-take, unified-reuse-closure-take-frame, unified-reuse-closure-cursor-empty")
-Run the common creation prefix. Recover the selected site and its
-resolution. The represented heap leaves the allocation cursor unused.
-Transfer the capacity bound from the live captures, take
-the closure and apply the projection and dispatch proofs. Combine
-the four-step call with the prefix and compose the two frame guarantees.
+:::proof "closure-origin-block" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-pap-fresh, unified-reuse-closure-rc-accounting, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, closure-origin-projection-step, unified-reuse-closure-take, unified-reuse-closure-take-frame, unified-reuse-closure-cursor-empty")
+Run the creation prefix. The represented heap leaves the allocation
+cursor unused. Transfer the capacity bound from the live captures,
+obtain the take and apply the four-step projection result. Compose
+both source paths and both frame guarantees.
 :::
 
 :::theorem "closure-origin-older" (parent := "execution") (uses := "concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.heapArgumentsBeforeNext") (autoDeps := false)
@@ -1117,6 +1135,30 @@ the source allocation frontier. This alone does not imply liveness.
 A heap argument comes from a variable lookup. Its physical word
 identifies a mapped location. The reverse heap relation supplies
 a source cell and places it below the frontier.
+:::
+
+:::theorem "closure-origin-reapply" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-enlarged-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply") (autoDeps := false)
+Create a partial application, run a checked ownership schedule on it,
+supply too few arguments and immediately saturate the resulting closure.
+The target returns a parameter. Require ordinary supported lowering,
+an adapted block, selected target, compatible operands and result,
+the cache and table conditions, related initial states with space for
+both allocations, and the initial ownership condition for the combined
+captures.
+
+Eight source transitions plus one per count operation bind the value
+at the selected position across all three rows. Heap references in the
+first two rows remain live. The compiled block establishes the caller
+postcondition whenever the related continuation does.
+:::
+
+:::proof "closure-origin-reapply" (uses := "unified-reuse-closure-enlarged-first, closure-origin-older, unified-reuse-closure-pap-rc-call, closure-origin-projection-step, unified-reuse-closure-take-frame, unified-reuse-closure-rc-concat")
+The first row predates the first allocation. Restrict the initial
+condition to run the first call. Its result supplies the new local,
+the preserved caller width and a successful take. The same initial
+condition supplies room and liveness at the second call. Apply the
+projection step and compose the source paths and continuation proofs.
+The exclusive take leaves every captured lookup unchanged.
 :::
 
 :::theorem "closure-origin-emptycapture" (parent := "execution") (uses := "concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.noHeapCaptures_of_empty") (autoDeps := false)

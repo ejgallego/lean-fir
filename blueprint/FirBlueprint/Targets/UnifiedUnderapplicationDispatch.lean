@@ -171,6 +171,8 @@ theorem compiledUnderapplication_dispatch
       ClosureAllocationsAbiAligned context.program nextWitness ∧
       witness.Extends nextWitness ∧
       HeaderCapacityTransport initial.host.runtime.heap next.host.runtime.heap witness ∧
+      updated.params.length + updated.locals.length =
+        locals.params.length + locals.locals.length ∧
       ∀ (externals : ExternalImpl) (continuation : LCNF.Code .impure),
         FirTalos.Concrete.CallLetStepSimulates context sf module.wasmModule hosts.env
           externals decl continuation code runtime
@@ -259,7 +261,9 @@ theorem compiledUnderapplication_dispatch
     rw [binding]
     exact closurePrefix_bind_aligned aligned targetFound parameters under
   refine ⟨next, updated, nextWitness, post, nextAligned, extension,
-    MappedHeaderCapacityTransport.trans firstTransport lastTransport, ?_⟩
+    MappedHeaderCapacityTransport.trans firstTransport lastTransport, ?_, ?_⟩
+  · obtain ⟨ps, ls⟩ := locals_lengths_of_set? resultSet
+    rw [ps, ls]
   intro externals continuation
   refine ⟨⟨3, underapplicationSource_three site sourceClosure targetFound parameters under take
     externals continuation⟩, related, bound, ?_⟩

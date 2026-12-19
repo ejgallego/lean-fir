@@ -108,7 +108,7 @@ theorem compiledPap_rc_return
       fits envRelated evaluated
   have row := papOperands_void erased fixedCompiled evaluated
   obtain ⟨rest, final, next, updated, nextWitness, _, _, follow, nextRoom, combined, cursor, post, _, _, _,
-      growth, _, related, returned, run⟩ :=
+      growth, _, _, related, returned, run⟩ :=
     compiledPap_rc_underapply spec.toConcreteSupportedFunction producer targetFound kindEq resultCompiled heapResult row
       evaluated arityFits parameters fixedRefine candidates allowed call nonempty spec.bodyAdapted balance
       callKindEq callSlot heapCall newCompiled arguments under newRefine
@@ -120,7 +120,7 @@ theorem compiledPap_rc_return
   subst kind
   obtain ⟨physical, read, repr⟩ := related.resolve (lookup_bind_self _ _ _) found kindAt
   refine ⟨final, next, nextWitness, physical, combined, cursor, ?_, post, growth, repr, ?_, ?_⟩
-  · obtain ⟨after, take⟩ := follow
+  · obtain ⟨after, take, _⟩ := follow
     refine ⟨after, take, ?_⟩
     intro parentBound
     obtain ⟨refs, room⟩ := nextRoom.mp ⟨parentBound, fun l lt => (Nat.not_lt_zero l lt).elim⟩

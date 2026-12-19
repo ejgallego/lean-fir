@@ -650,10 +650,24 @@ address. A shared second call faults while retaining it. An increment
 before the first call restores a live return in both cases. These
 controls make no claim about what Lean itself emits.
 
-**Next experiment.** Carry the result through an actual second compiled
-call. Check the updated local lengths, target selection and the live
-captured values at the continuation. A successful host match alone
-does not establish the callback body or its return.
+The [two-call proof](../blueprint/FirBlueprint/Targets/CompiledPapRcReapply.lean)
+covers an adapted block in a supported function. Its first call
+underapplies the closure. Its second call immediately saturates the
+result and projects a parameter. The first result-slot write preserves
+the caller width. The first call also proves that the source can take
+the new closure and that the initial ownership condition guarantees
+the required room. This lets the [same projection step](../blueprint/FirBlueprint/Targets/CompiledProjectionStep.lean)
+handle both the initial and enlarged closure. The chosen position ranges
+over the original captures and both argument rows. The source takes
+eight steps plus the initial count schedule. The Wasm result is a
+continuation proof for ordinary supported lowering.
+
+A second control uses three distinct boxes with equal payloads. The
+first appears twice around an erased slot and again in the next row.
+Returning a parameter from each row tests the actual address. A
+dispatch before the allocation in declaration order forces filtered
+lowering to change the numeric target. The test also shares the second
+closure, a case outside the immediate second take proved here.
 
 ## Reproduction and limits
 
@@ -663,6 +677,7 @@ run the following checks.
 ```sh
 lake build FirBlueprint.Targets.PapProjectionReturn FirBlueprint.Targets.PapReceiverCode
 lake env lean Tests/PapSource.lean
+lake env lean Tests/EnlargedClosure.lean
 lake env lean Tests/CapturedClosureEntry.lean
 # Independent diagnostic for the erasure cards
 lake env lean Tests/ErasureProbe.lean

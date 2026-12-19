@@ -19,6 +19,32 @@ def EnlargedRoom (rt : RuntimeState) (owners : Nat) (fixed supplied : Array Valu
       (cellAfterTake owners fixed l c).rc +
         retainDemand (fixed ++ supplied).toList l c.persistent < UInt32.size
 
+/-- The same initial budget suffices for the first take. Restrict
+membership to the fixed row, drop the later occurrences and use
+monotonicity of live counts under the first transfer. -/
+theorem EnlargedRoom.first
+    {rt : RuntimeState} {owners : Nat} {fixed supplied : Array Value}
+    (room : EnlargedRoom rt owners fixed supplied)
+    (earlier : ∀ l, Value.object (.heap l) ∈ fixed.toList → l < rt.nextLocation) :
+    (∀ l, Value.object (.heap l) ∈ fixed.toList →
+      ∃ c, findCell? rt.heap l = some c ∧ c.live = true) ∧
+    RetainCounts rt fixed.toList := by
+  have each (l) (m : Value.object (.heap l) ∈ fixed.toList) :=
+    room.2 l (earlier _ m) (by rw [Array.toList_append]; exact List.mem_append_left _ m)
+  constructor
+  · intro l m
+    obtain ⟨c, found, live, _⟩ := each l m
+    exact ⟨c, found, live⟩
+  · intro l c m found _
+    obtain ⟨other, lookup, _, bound⟩ := each l m
+    cases Option.some.inj (lookup.symm.trans found)
+    apply Nat.lt_of_le_of_lt _ bound
+    apply Nat.add_le_add
+    · unfold cellAfterTake
+      split <;> simp
+    · simp [retainDemand, Array.toList_append, List.countP_append]
+      split <;> omega
+
 /-- The input budget characterizes the liveness and count premises of
 the next dispatch. The first row predates both closures. The supplied
 arguments can also mention the first parent. -/

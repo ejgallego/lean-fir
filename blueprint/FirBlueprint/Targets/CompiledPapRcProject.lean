@@ -1,8 +1,5 @@
 import FirBlueprint.Targets.CompiledPapRcCall
-import FirBlueprint.Targets.ReturnProjectionCallee
-import FirBlueprint.Targets.ApplyResolution
-import FirBlueprint.Targets.ApplySource
-import FirBlueprint.Targets.ApplyPosition
+import FirBlueprint.Targets.CompiledProjectionStep
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
@@ -114,71 +111,28 @@ theorem compiledPap_rc_project
             runtime env (.let pap (rcPrefix pap.fvarId steps (.let decl k)))
             code
             initial locals witness tail Q := by
-  have arity := declarationParameterKinds?_size_of_some parameters
   obtain ⟨strict, before, store, middleLocals, midWitness, callBody, atCall, cursor, same,
       callState, midAbi, grew, firstFrame, lengths', middleRelated, callBodyOk,
       prefixRun, prefixWP⟩ :=
     compiledPap_rc_prefix spec producer targetFound kindEq resultCompiled heapResult row
       evaluated arityFits parameters fixedRefine adapted balance lengths envRelated
       aligned dispatch descriptors size state
-  obtain ⟨callSource, tailSource, callCode, rest, j', callCompiled, tailCompiled,
-      callAdapted, tailAdapted, secondFound, bodyEq⟩ :=
-    FirTalos.Concrete.CodeAdapted.let_eq callBodyOk
-  obtain ⟨selected, members⟩ := closureSelection_of_lookup candidates targetFound allowed
-  obtain ⟨site, _, argsEq, closure, semantic, resultKind, _⟩ :=
-    closureSite_of_compile call nonempty callCompiled (lookup_bind_self _ _ _) arguments
-      callKindEq callSlot (fun {_} h => members _ h)
-  have siteArgs := site.argumentsCompiled
-  rw [argsEq, newCompiled] at siteArgs
-  have kinds : site.argumentKinds = newKinds :=
-    (congrArg Prod.snd (Except.ok.inj siteArgs)).symm
   obtain ⟨absent, callRefs, capacity⟩ := papFresh_captures (heapNext_empty state.related.heap) refs bounds same
   have positive : 0 < owners := (rcBalance_accounting Nat.zero_lt_one (by decide) balance).1
   obtain ⟨consumed, taken⟩ :=
     takeClosureApplication_exists atCall rfl rfl (.inl positive) callRefs
   obtain ⟨old, children⟩ := rcCall_cells atCall rfl taken absent
-  obtain ⟨r, location, captured, fn, sizeEq, targetEq, body⟩ :=
-    projection_resolution site atCall rfl (by rw [arity]; rfl) closure targetFound selected
-      parameters (by rw [kinds]; exact saturated) (by rw [kinds]; exact newRefine)
-      projection effective (by rw [resultKind]; exact result)
-  have rowEq : r.parameterKinds = params := by
-    have h := r.parametersKnown
-    rw [targetEq, parameters] at h
-    exact (Option.some.inj h).symm
-  have safety : ProjectionSafe r id := by
-    intro kind found
-    have h := r.targetResult
-    rw [targetEq, effective] at h
-    rw [targetEq, rowEq] at found
-    rw [← Option.some.inj h, resultKind]
-    exact (safe kind found).imp_right Or.inl
-  have take : takeClosureApplication before r.location =
-      .ok (consumed, r.function, r.arity, r.captures) := by
-    rw [location, fn, sizeEq, arity, captured]
-    exact taken
-  have related : ReuseCapacityStateRelated [] sf before
-      (bind env pap.fvarId (.object (.heap runtime.nextLocation))) store middleLocals midWitness :=
-    ⟨⟨callState.related, callState.clear, middleRelated⟩, by
-      intro _ _ h
-      simp [findReuseCapacityEvidence?] at h⟩
-  have callee := projection_saturated_callee spec r caches body safety
-    rejectExternals provider consumed midWitness reserve
-  obtain ⟨final, value, next, updated, ri, nextWitness, ⟨sameRuntime, read, kept, post⟩,
-      resultFound, _, step⟩ :=
-    compiled_saturated_dispatch spec site r callCompiled callAdapted related callState
-      midAbi lengths' (by rw [captured, location]; exact capacity) take callee k
-  subst final nextWitness
-  cases Option.some.inj (resultFound.symm.trans secondFound)
-  have supported : WasmSupported context.program := spec.contextProgram.symm ▸ spec.programSupported
-  have position := (projection_position_concat_iff r supported body).mp read
-  rw [targetEq, captured, semantic] at position
-  have binding := r.parametersBound
-  rw [targetEq, captured, semantic] at binding
-  refine ⟨value, r.calleeEnv, rest, consumed, next, updated, midWitness, binding, read,
+  obtain ⟨value, calleeEnv, rest, next, updated, binding, read, position, post, frame,
+      related, tailAdapted, run⟩ :=
+    compiledProjection_step spec targetFound parameters candidates allowed call nonempty
+      callBodyOk callKindEq callSlot caches projection effective result safe newCompiled
+      arguments saturated newRefine (lookup_bind_self _ _ _) atCall rfl rfl taken capacity
+      lengths' middleRelated midAbi callState
+  refine ⟨value, calleeEnv, rest, consumed, next, updated, midWitness, binding, read,
     position, ⟨strict, before, prefixRun, taken⟩, old, ?_, (closureTake_frame taken).1.trans cursor, post, midAbi,
     grew.closureDispatch.trans dispatch, grew.closureDescriptors.trans descriptors,
     grew, HeaderCapacityTransport.transAcross firstFrame (WitnessTransport.ofExtension grew)
-      step.capacityTransport, step.nextRelated.1, ⟨tailSource, tailCompiled, tailAdapted⟩, ?_⟩
+      frame, related, tailAdapted, ?_⟩
   · intro l c found _
     have earlier := state.related.heap.locationsBeforeNext _ _ found
     have prior : findCell? before.heap l = some c := by
@@ -186,14 +140,10 @@ theorem compiledPap_rc_project
       simp [semanticClosureResult, findCell?, Nat.ne_of_gt earlier, found]
     simpa only [prior, Option.map_some] using children l (Nat.ne_of_lt earlier)
   intro externals
+  obtain ⟨source, wp⟩ := run externals
   constructor
   · rw [show steps.length + 5 = 1 + steps.length + 4 by omega]
-    exact appendSourceSteps (prefixRun externals)
-      (projection_source_four site r take body read externals k [] [])
-  · intro tail Q continued
-    apply prefixWP tail Q
-    rw [bodyEq]
-    exact FirTalos.Concrete.codeWP_callLet callCompiled callAdapted resultFound
-      step.ordinary continued
+    exact appendSourceSteps (prefixRun externals) (source [] [])
+  · exact fun tail Q h => prefixWP tail Q (wp tail Q h)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
