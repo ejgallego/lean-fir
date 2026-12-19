@@ -11,6 +11,8 @@ import FirBlueprint.Targets.PapPathReachable
 import FirBlueprint.Targets.PapRelocatedEntry
 import FirBlueprint.Targets.PapSourceDispatch
 import FirBlueprint.Targets.PapProjectionReturn
+import FirBlueprint.Targets.PapReceiverCode
+import FirBlueprint.Targets.NatAddAdapted
 import FirBlueprint.Targets.PapPathExcess
 import FirBlueprint.Targets.PapPathPost
 import FirBlueprint.Targets.PapPathGap
@@ -2234,7 +2236,7 @@ the binding determines the slot and the interval determines the value.
 At an erased argument both representations are fixed.
 :::
 
-:::theorem "pap-source-parameters" (parent := "execution") (uses := "physical-argument-row, concrete-state-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameterIndex, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.read_param, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.envOfParams") (autoDeps := false)
+:::theorem "pap-source-parameters" (parent := "execution") (uses := "physical-argument-row, concrete-state-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameterIndex, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.read_param, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.envOfParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameterNames") (autoDeps := false)
 Let the symbolic parameter row pair distinct source identifiers with
 their formal kinds. Bind the semantic arguments and initialize Wasm
 locals from the related physical row. Every successful lookup in the
@@ -2242,7 +2244,8 @@ source environment now has a related value in its assigned local.
 :::
 
 :::proof "pap-source-parameters" (uses := "named-entry-binding-domain, named-entry-arguments, named-entry-arity, concrete-runtime-relation")
-Use the binding domain to find a parameter at some index. Distinctness
+The two rows have the same length, so pairing them preserves every
+parameter name in order. Use the binding domain to find the index. Distinctness
 fixes both its semantic value and its local index, even when additional
 locals follow the parameters. Resolve the physical argument at that
 index and read it back from the initial locals. Erased lanes keep
@@ -2348,13 +2351,14 @@ followed by its locals. A filter restricts the closure candidates in
 declaration order.
 :::
 
-:::theorem "pap-source-lowered" (parent := "execution") (uses := "pap-source-lowering-context") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.lowered_member") (autoDeps := false)
+:::theorem "pap-source-lowered" (parent := "execution") (uses := "pap-source-lowering-context") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.lowered_member, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.lowered_layout") (autoDeps := false)
 In a uniquely named program, a symbolic function in the lowered
 module with the name of a looked-up declaration comes from that
 declaration. Recover the parameter bindings, the body compiled in
 this exact context and the result row when its effective kind is known.
-A bare return adds no locals. Its compiler context contains precisely
-the function parameters.
+The compiler collects the body locals and refines their kinds for
+named calls. Reading the two reversed lists in declaration order
+gives the function’s parameters and locals. A bare return adds no locals.
 :::
 
 :::proof "pap-source-lowered"
@@ -2400,6 +2404,62 @@ function bindings.
 :::proof "pap-source-project-code"
 Invert the local lookup in the source compiler, then the numeric
 lookup in the adapter. Both must succeed.
+:::
+
+:::theorem "pap-source-receiver-body" (parent := "execution") (uses := "pap-source-numeric, pap-source-lowering-context") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.receiverOrigin") (autoDeps := false)
+Suppose the named hop uses the lowered module of a program with
+unique declaration names. At the call index, recover the symbolic
+receiver, its parameter names in source order and the adaptation of
+its body. The numeric body also includes the adapter’s terminal suffix.
+:::
+
+:::proof "pap-source-receiver-body" (uses := "pap-source-receiver-index, closure-target-adaptorigin, pap-source-adapted-body, pap-source-lowered, pap-source-parameters")
+The call resolves internally. Subtract the preserved import count,
+then use the same index in both function arrays. The parameter kinds
+have the same length as the source parameter row.
+:::
+
+:::theorem "pap-source-box-code" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.boxCode") (autoDeps := false)
+Suppose a let compiles to a local read and a box operation before
+the store. Given the two local indices and the box import, the
+adapted code starts with that read, call and store. The remaining
+instructions adapt the source continuation.
+:::
+
+:::proof "pap-source-box-code"
+Split the let. The successful adapter lookups determine both local
+indices and the call index.
+:::
+
+:::theorem "pap-source-dispatch-code" (parent := "execution") (uses := "unified-reuse-closure-compiled-site") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dispatchCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dispatchReturning") (autoDeps := false)
+At a saturated closure site, split the numeric let into the adapted
+dispatch, the store to the selected binder slot and the continuation.
+If the continuation returns that binder immediately, it reads the
+same slot and returns.
+:::
+
+:::proof "pap-source-dispatch-code" (uses := "closure-origin-instructions, pap-source-project-code")
+Identify the dispatch by successful compilation of the site. The
+store and the direct return resolve the same identifier in the same
+ordered bindings.
+:::
+
+:::definition "pap-source-explicit" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ExplicitReturn") (autoDeps := false)
+A source continuation has an explicit final return when every
+successful compilation ends with a return instruction.
+:::
+
+:::theorem "pap-source-explicit-last" (parent := "execution") (uses := "pap-source-explicit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ExplicitReturn.ret, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ExplicitReturn.bind, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.ExplicitReturn.last, FirBlueprint.Targets.functionTerminalOfFinalReturn") (autoDeps := false)
+A direct return has this property and a let preserves it. In a
+uniquely named program the corresponding lowered function ends in
+an explicit return. The adapter needs no extra terminal marker.
+:::
+
+:::proof "pap-source-explicit-last" (uses := "pap-source-project-code, pap-source-lowered")
+Compilation reads the returned variable and emits a return. Each
+let prefixes its own instructions to a successfully compiled tail.
+Apply the property to the recovered symbolic body. The adapter
+recognizes the final return when choosing the terminal suffix.
 :::
 
 :::theorem "pap-source-project-steps" (parent := "execution") (uses := "finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_returning") (autoDeps := false)
@@ -2588,8 +2648,13 @@ the caller's stack suffix and returns a pointer. A
 The test takes the {bpref "pap-source-adapted-body"}[actual function body]
 and splits the {bpref "pap-source-caller-code"}[caller instructions]
 after the initial box. It uses the {bpref "pap-source-producer"}[operand kind]
-to recover the heap pointer. The receiver instructions and several
-individual indices still come from the concrete program.
+to recover the heap pointer. The {bpref "pap-source-receiver-body"}[receiver] uses the same
+{bpref "pap-source-box-code"}[box rule] as the caller. We recover
+the {bpref "pap-source-dispatch-code"}[dispatch and direct return]
+from the site without taking a slice of the numeric body. Both
+functions have {bpref "pap-source-explicit-last"}[explicit returns].
+The test still computes the argument rows, several indices and
+the table and export entries for each lowering.
 
 A second program returns a box that the caller kept to itself.
 The projected box contains a different payload. With a shared or a
@@ -2726,10 +2791,10 @@ and one structured path from function entry to halt. It can pass a
 further postcondition to the caller.
 :::
 
-:::theorem "closure-target-adaptorigin" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.adapted_internal_function") (autoDeps := false)
-A successful function lookup in an adapted module identifies the
-symbolic definition of that name and its actual numeric function.
-Its index lies beyond the imports.
+:::theorem "closure-target-adaptorigin" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.adapted_internal_function, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.symbolicIndex") (autoDeps := false)
+Subtract the import count from a successful function lookup. The
+result indexes a symbolic definition of that name. If adaptation
+succeeds, it also indexes the corresponding numeric function.
 :::
 
 :::proof "closure-target-adaptorigin"

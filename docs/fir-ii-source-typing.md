@@ -420,11 +420,28 @@ identifies the capture, optional increment, named call, result slot
 and remaining adapted code. It still takes the argument compiler rows,
 call indices, result annotation and closure lookup as inputs.
 
+The [receiver proof](../blueprint/FirBlueprint/Targets/PapReceiverCode.lean)
+recovers the symbolic receiver from the actual call index. The
+declaration supplies the parameter order and the compiler supplies
+the refined local kinds. Both functions use the same box rule. The
+adapted indirect let splits at the compiled dispatch, followed by its
+store and the actual adapted continuation. The source lets ending
+in a return also account for the absence of an extra terminal marker.
+The export check still computes parameter and local kinds, operand
+rows, import indices and table entries for this program.
+
 A callback's formal parameters may be less precise than the values
 used to call it. [The operand proof](../blueprint/FirBlueprint/Targets/PapNamedTransfer.lean)
 types the bound environment using the captured and supplied operands
 before widening. Both rows follow the same insertion order. This
 recovers the heap fact for the captured box in the export test.
+
+The two boxes can contain the same number. The executable receiver
+test therefore checks which address comes back. A fresh result binder
+preserves the other slot. Reusing the earlier local name overwrites
+that slot under raw lowering, even with successful adaptation. Reusing
+a parameter name instead leads to a duplicate local in the symbolic
+module. The supported source validator rejects both repeated binders.
 
 A second program keeps a distinct box in the caller. Across ordinary
 lowering, early filtering and late pruning, the host returns the saved
@@ -433,9 +450,9 @@ closure annotation, including a tagged annotation. The allocation
 operation ignores that annotation. A heap pointer still does not
 satisfy a tagged representation requirement.
 
-**Next experiment.** Derive the receiver instructions from the
-compiler. Determine which locals must survive to resume the receiver
-itself before relaxing its immediate return.
+**Next experiment.** Return a live receiver local distinct from the
+callback result. Check the physical slot, its semantic value and its
+liveness after the closure take before generalizing the continuation.
 
 ## Reproduction and limits
 
