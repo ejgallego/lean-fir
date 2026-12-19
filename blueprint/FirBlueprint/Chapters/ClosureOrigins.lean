@@ -24,7 +24,7 @@ import FirBlueprint.Targets.ApplyProjectionABI
 import FirBlueprint.Targets.ApplyArgumentEnv
 import FirBlueprint.Targets.ApplyArgRefinement
 import FirBlueprint.Targets.CompiledPapRcProjectionReturn
-import FirBlueprint.Targets.CompiledPapRcReapply
+import FirBlueprint.Targets.CompiledPapRcReapplyReturn
 import FirBlueprint.Targets.ReturnProjectionCallee
 import FirBlueprint.Targets.ReturnIdentityABI
 import FirBlueprint.Targets.ReturnPositive
@@ -1067,8 +1067,9 @@ the runtime unchanged. On the exclusive path the entry is released.
 :::
 
 :::theorem "closure-origin-fuel" (parent := "execution") (uses := "finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_entry_execSteps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_entry_fuel, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_entry_outOfFuel_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_entry_outOfFuel_exists_iff") (autoDeps := false)
-For a nonempty bound invocation, suppose the body reaches a final
-variable return in a given number of steps and that lookup succeeds.
+Start in any source runtime with a nonempty argument row that binds
+successfully. Suppose the body reaches a variable return in a given
+number of steps and the final lookup succeeds.
 The runner needs exactly three more units of fuel. Smaller budgets
 stop on the corresponding prefix of the same execution.
 :::
@@ -1079,10 +1080,11 @@ uses the last unit of fuel. Split the path at any earlier budget.
 :::
 
 :::theorem "closure-origin-export" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.generated_projection_export") (autoDeps := false)
-Given a related final frame and a compiled local read, a proof
-that lifts the final return through the body yields termination of
-the named Wasm export with the corresponding physical value and
-any caller stack suffix preserved.
+Suppose the export has the required number of input words. Given
+a related final frame and a compiled local read, lift the final return
+through the body to its entry state. This suffices for termination of
+the named Wasm export with the corresponding physical value and any
+caller stack suffix preserved. The initial source heap may be nonempty.
 :::
 
 :::proof "closure-origin-export"
@@ -1138,8 +1140,9 @@ a source cell and places it below the frontier.
 :::
 
 :::theorem "closure-origin-reapply" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-enlarged-room, unified-reuse-closure-child-count") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply") (autoDeps := false)
-Create a partial application, supply too few arguments and saturate
-the enlarged closure. Each call may follow a sequence of increments and
+Create a partial application and call it twice. Both argument rows
+are nonempty and together with the captures fill the parameter row
+exactly. Each call may follow a sequence of increments and
 decrements on its own closure, checked from one owner. The target returns
 a parameter. Require ordinary supported lowering, an adapted block,
 selected target, compatible operands and result, the cache and table
@@ -1154,7 +1157,9 @@ closure if the second call captures it. The compiled block establishes
 the caller postcondition whenever the related continuation does.
 :::
 
-:::proof "closure-origin-reapply" (uses := "unified-reuse-closure-enlarged-first, closure-origin-older, unified-reuse-closure-pap-rc-call, unified-reuse-closure-rc-simulation, unified-reuse-closure-rc-transport, unified-reuse-closure-rc-accounting, unified-reuse-closure-take, unified-reuse-closure-rc-cells, closure-origin-projection-step, unified-reuse-closure-take-frame, unified-reuse-closure-rc-concat")
+:::proof "closure-origin-reapply" (uses := "closure-origin-sizes, unified-reuse-closure-enlarged-first, closure-origin-older, unified-reuse-closure-pap-rc-call, unified-reuse-closure-rc-simulation, unified-reuse-closure-rc-transport, unified-reuse-closure-rc-accounting, unified-reuse-closure-take, unified-reuse-closure-rc-cells, closure-origin-projection-step, unified-reuse-closure-take-frame, unified-reuse-closure-rc-concat")
+Evaluation and compilation preserve the row lengths. The nonempty last
+row means the first call leaves at least one parameter unsupplied.
 Restrict the initial condition to the first row and run the first call.
 It supplies the new local, the caller width and the fact that no capture
 names the enlarged closure. Therefore changing its count preserves the
@@ -1162,6 +1167,32 @@ room and liveness established for the combined row. The checked balance
 leaves a positive count. Take the closure and apply the projection step.
 Compose the two lookup effects on older cells, the source paths and
 the Wasm continuation proofs.
+:::
+
+:::theorem "closure-origin-reapply-export" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-enlarged-room, unified-reuse-closure-child-count, physical-value-relation, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply_return") (autoDeps := false)
+Suppose an ordinary supported export creates a partial application,
+underapplies it, saturates the result and returns the selected parameter.
+Both calls may have checked count schedules. Assume the selection,
+operand, result, cache and layout conditions of the two-call block,
+including erased values in void capture positions. Require the adapted
+function index, nonempty bound arguments with related inputs, and an
+initial runtime represented by the store with space for both allocations.
+The initial ownership condition covers both calls.
+
+The exact source fuel threshold is eleven plus the lengths of both
+schedules. Below it the runner exhausts its fuel. At or above it the
+source returns the argument at the selected position across the three
+rows. The Wasm export returns its physical representation above any
+caller stack suffix. The final state retains the block's lookup facts
+for both parents and every older address.
+:::
+
+:::proof "closure-origin-reapply-export" (uses := "closure-origin-input, unified-reuse-closure-pap-operands-void, closure-origin-reapply, closure-origin-fuel, closure-origin-export")
+Recover the entry frame from the argument relation and normalize the
+void operands. Apply the two-call block to this frame. Its eight steps
+plus the count edits reach the final return. Invocation, return and
+observation cost one unit each. The final local supplies the physical
+word and the block lifts the return through both calls.
 :::
 
 :::theorem "closure-origin-emptycapture" (parent := "execution") (uses := "concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.noHeapCaptures_of_empty") (autoDeps := false)

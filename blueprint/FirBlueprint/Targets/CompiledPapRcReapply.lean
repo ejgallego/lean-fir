@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PipelineArity
 import FirBlueprint.Targets.CompiledPapRcCall
 import FirBlueprint.Targets.CompiledProjectionStep
 
@@ -54,7 +55,6 @@ theorem compiledPap_rc_reapply
     (newCompiled : compileArgs context args = .ok (newCode, newKinds))
     (arguments : evalArgs (bind env pap.fvarId (.object (.heap runtime.nextLocation))) args =
       .ok values)
-    (under : captures.size + newKinds.size < params.size)
     (newRefine : kindsRefine newKinds
       (params.extract captures.size (captures.size + newKinds.size)) = true)
     (again : last.value = .fvar decl.fvarId lastArgs)
@@ -64,7 +64,7 @@ theorem compiledPap_rc_reapply
     (lastCompiled : compileArgs context lastArgs = .ok (lastCode, lastKinds))
     (lastEvaluated : evalArgs (bind (bind env pap.fvarId (.object (.heap runtime.nextLocation)))
       decl.fvarId (.object (.heap (runtime.nextLocation + 1)))) lastArgs = .ok lastValues)
-    (saturated : (captures ++ values).size + lastKinds.size = params.size)
+    (arity : fixed.size + args.size + lastArgs.size = target.params.size)
     (lastRefine : kindsRefine lastKinds (params.extract (captures ++ values).size params.size) = true)
     {id : FVarId} {res : AbiKind}
     (caches : context.cachedDeclarations = cachedDeclarationNames context.program)
@@ -129,6 +129,15 @@ theorem compiledPap_rc_reapply
             runtime env (.let pap (rcPrefix pap.fvarId steps
               (.let decl (rcPrefix decl.fvarId later (.let last k)))))
             code initial locals witness tail Q := by
+  have under : captures.size + newKinds.size < params.size := by
+    rw [evalArgs_size_of_ok evaluated, compileArgs_size_of_ok newCompiled,
+      declarationParameterKinds?_size_of_some parameters, ← arity]
+    have ne : lastArgs.size ≠ 0 := by simpa [Array.isEmpty] using positive
+    omega
+  have saturated : (captures ++ values).size + lastKinds.size = params.size := by
+    rw [Array.size_append, evalArgs_size_of_ok evaluated, evalArgs_size_of_ok arguments,
+      compileArgs_size_of_ok lastCompiled, declarationParameterKinds?_size_of_some parameters]
+    exact arity
   obtain ⟨refs, bound⟩ := room.first (heapArgumentsBeforeNext state.related.heap envRelated evaluated)
   obtain ⟨tailCode, before, store, frame, w, first, older, ⟨_, _, absent⟩, ready, hit, cursor,
       callState, abi, tables, desc, grew, firstFrame, width, related, tailAdapted, firstRun⟩ :=

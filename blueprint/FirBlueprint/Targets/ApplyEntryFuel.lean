@@ -83,39 +83,39 @@ private theorem projection_entry_start_step
     {body : LCNF.Code .impure} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
     {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {label : String} {externals : ExternalImpl}
-    {actuals : Array Value} {env : Env}
+    {initial : RuntimeState} {actuals : Array Value} {env : Env}
     (spec : ConcreteSupportedExport program context body sm sf module hosts label)
     (positive : actuals.isEmpty = false)
     (bound : bindParams spec.sourceDeclaration.params actuals = .ok env) :
     executeStep externals
-      (initialState program spec.sourceDeclaration.name actuals) =
-      .next { program := context.program, control := .code body, env, runtime := {} } := by
+      (initialState program spec.sourceDeclaration.name actuals initial) =
+      .next { program := context.program, control := .code body, env, runtime := initial } := by
   have arity : spec.sourceDeclaration.params.size = actuals.size := by
     by_contra ne
     simp [bindParams, ne] at bound
   simp [executeStep, coreStep, initialState, positive, invokeDecl, spec.sourceDeclarationFound,
     arity, bound, spec.sourceDeclarationBody, spec.contextProgram]
 
-/-- Entry invocation of a supported export with nonempty actuals enters the
-declaration body in one step and, given an `n`-step execution to a return
-statement, reaches the terminal yielded state in `n + 2` steps. -/
+/-- Invoke a supported export on nonempty actuals in any initial runtime.
+Entry takes one step. An `n`-step body ending at a variable return reaches
+the terminal yield in `n + 2` steps from invocation. -/
 theorem projection_entry_execSteps
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
     {body : LCNF.Code .impure} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
     {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {label : String} {externals : ExternalImpl} {n : Nat}
-    {actuals : Array Value} {env finalEnv : Env}
+    {initial : RuntimeState} {actuals : Array Value} {env finalEnv : Env}
     {id : FVarId} {final : RuntimeState} {value : Value}
     (spec : ConcreteSupportedExport program context body sm sf module hosts label)
     (positive : actuals.isEmpty = false)
     (bound : bindParams spec.sourceDeclaration.params actuals = .ok env)
     (steps : ExecSteps externals n
-      { program := context.program, control := .code body, env, runtime := {} }
+      { program := context.program, control := .code body, env, runtime := initial }
       { program := context.program, control := .code (.return id),
         env := finalEnv, runtime := final })
     (returned : lookup finalEnv id = some value) :
     ExecSteps externals (n + 2)
-      (initialState program spec.sourceDeclaration.name actuals)
+      (initialState program spec.sourceDeclaration.name actuals initial)
       { program := context.program, control := .yielded value,
         env := finalEnv, runtime := final } := by
   let yielded : MachineState :=
@@ -126,7 +126,7 @@ theorem projection_entry_execSteps
         env := finalEnv, runtime := final } = .next yielded := by
     simp [executeStep, coreStep, lookupValue, returned, yielded]
   have bodySteps : ExecSteps externals (n + 1)
-      { program := context.program, control := .code body, env, runtime := {} }
+      { program := context.program, control := .code body, env, runtime := initial }
       yielded :=
     FirTalos.Concrete.execSteps_trans_exact steps (.step retStep (.refl yielded))
   exact .step (projection_entry_start_step spec positive bound) bodySteps
@@ -139,18 +139,18 @@ theorem projection_entry_fuel
     {body : LCNF.Code .impure} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
     {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {label : String} {externals : ExternalImpl} {n : Nat}
-    {actuals : Array Value} {env finalEnv : Env}
+    {initial : RuntimeState} {actuals : Array Value} {env finalEnv : Env}
     {id : FVarId} {final : RuntimeState} {value : Value}
     (spec : ConcreteSupportedExport program context body sm sf module hosts label)
     (positive : actuals.isEmpty = false)
     (bound : bindParams spec.sourceDeclaration.params actuals = .ok env)
     (steps : ExecSteps externals n
-      { program := context.program, control := .code body, env, runtime := {} }
+      { program := context.program, control := .code body, env, runtime := initial }
       { program := context.program, control := .code (.return id),
         env := finalEnv, runtime := final })
     (returned : lookup finalEnv id = some value) :
     ∀ fuel obs,
-      runProgram fuel externals program spec.sourceDeclaration.name actuals = .done obs ↔
+      runProgram fuel externals program spec.sourceDeclaration.name actuals initial = .done obs ↔
         n + 3 ≤ fuel ∧ obs = ReturnedObservation final value := by
   intro fuel obs
   exact FirBlueprint.Targets.SourceFuel.result_iff
@@ -165,21 +165,21 @@ theorem projection_entry_outOfFuel_iff
     {body : LCNF.Code .impure} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
     {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {label : String} {externals : ExternalImpl} {n : Nat}
-    {actuals : Array Value} {env finalEnv : Env}
+    {initial : RuntimeState} {actuals : Array Value} {env finalEnv : Env}
     {id : FVarId} {final : RuntimeState} {value : Value}
     (spec : ConcreteSupportedExport program context body sm sf module hosts label)
     (positive : actuals.isEmpty = false)
     (bound : bindParams spec.sourceDeclaration.params actuals = .ok env)
     (steps : ExecSteps externals n
-      { program := context.program, control := .code body, env, runtime := {} }
+      { program := context.program, control := .code body, env, runtime := initial }
       { program := context.program, control := .code (.return id),
         env := finalEnv, runtime := final })
     (returned : lookup finalEnv id = some value) :
     ∀ fuel state,
-      runProgram fuel externals program spec.sourceDeclaration.name actuals = .outOfFuel state ↔
+      runProgram fuel externals program spec.sourceDeclaration.name actuals initial = .outOfFuel state ↔
         fuel < n + 3 ∧
         ExecSteps externals fuel
-          (initialState program spec.sourceDeclaration.name actuals) state ∧
+          (initialState program spec.sourceDeclaration.name actuals initial) state ∧
         ExecSteps externals (n + 2 - fuel) state
           { program := context.program, control := .yielded value,
             env := finalEnv, runtime := final } := by
@@ -194,18 +194,18 @@ theorem projection_entry_outOfFuel_exists_iff
     {body : LCNF.Code .impure} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
     {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {label : String} {externals : ExternalImpl} {n : Nat}
-    {actuals : Array Value} {env finalEnv : Env}
+    {initial : RuntimeState} {actuals : Array Value} {env finalEnv : Env}
     {id : FVarId} {final : RuntimeState} {value : Value}
     (spec : ConcreteSupportedExport program context body sm sf module hosts label)
     (positive : actuals.isEmpty = false)
     (bound : bindParams spec.sourceDeclaration.params actuals = .ok env)
     (steps : ExecSteps externals n
-      { program := context.program, control := .code body, env, runtime := {} }
+      { program := context.program, control := .code body, env, runtime := initial }
       { program := context.program, control := .code (.return id),
         env := finalEnv, runtime := final })
     (returned : lookup finalEnv id = some value) :
     ∀ fuel,
-      (∃ state, runProgram fuel externals program spec.sourceDeclaration.name actuals =
+      (∃ state, runProgram fuel externals program spec.sourceDeclaration.name actuals initial =
         .outOfFuel state) ↔
         fuel < n + 3 := by
   intro fuel

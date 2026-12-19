@@ -667,14 +667,35 @@ includes exact lookups for both parents and all older addresses.
 The Wasm proof transports the continuation through ordinary supported
 lowering.
 
+The [named export theorem](../blueprint/FirBlueprint/Targets/CompiledPapRcReapplyReturn.lean)
+starts with related arguments and a store representing the initial
+runtime, which may already contain objects. The export body starts
+at the PAP. The source needs eleven units of fuel plus both schedules.
+Below that threshold it runs out of fuel. Otherwise it returns the
+selected argument. Wasm returns its physical representation and
+preserves any caller stack suffix. This proof and the one-call
+exports share the [entry fuel](../blueprint/FirBlueprint/Targets/ApplyEntryFuel.lean)
+and [return](../blueprint/FirBlueprint/Targets/ApplyExport.lean) rules.
+
+This statement assumes a supported export at the corresponding
+adapted index, a selected callback and compatible operand, ABI, cache,
+ownership and allocation facts. The handle requires ordinary lowering.
+A successful filtered execution alone cannot supply it.
+
 A second control uses three distinct boxes with equal payloads. The
 first appears twice around an erased slot and again in the next row.
 Returning a parameter from each row tests the actual address. An
 earlier dispatch in declaration order forces filtered lowering to
-change the numeric target. The test checks the exact source fuel
-threshold and both parents' counts. A scalar control reverses a
-balanced pair of edits. Releasing the sole owner first invalidates
-the address and the following increment fails in both models.
+change the numeric target. The original auxiliary function calls an
+unknown closure parameter. Its module lowers and runs but fails the
+static closure flow check. The prepared variant creates an auxiliary
+closure locally, so the whole program passes the check and still moves
+the target. The test checks the exact source fuel threshold and both
+parents' counts. Preparing two extra owners in the initial state moves
+an increment out of the entry body and lowers the threshold by one.
+Both forms run with ordinary and persistent boxes. A scalar control
+reverses a balanced pair of edits. Releasing the sole owner first
+invalidates the address and the following increment fails in both models.
 
 ## Reproduction and limits
 
@@ -684,6 +705,7 @@ run the following checks.
 ```sh
 lake build FirBlueprint.Targets.PapProjectionReturn FirBlueprint.Targets.PapReceiverCode
 lake env lean Tests/PapSource.lean
+lake build FirBlueprint.Targets.CompiledPapRcReapplyReturn
 lake env lean Tests/EnlargedClosure.lean
 lake env lean Tests/CapturedClosureEntry.lean
 # Independent diagnostic for the erasure cards

@@ -13,7 +13,7 @@ theorem generated_projection_export
     {body : LCNF.Code .impure} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
     {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {label : String} {inputs : List Wasm.Value}
-    {env finalEnv : Env} {final : RuntimeState}
+    {env finalEnv : Env} {initial final : RuntimeState}
     {initialStore next : Wasm.Store Host} {updated : Wasm.Locals}
     {initialWitness nextWitness : RefinementWitness}
     {id : FVarId} {rest : Wasm.Program} {value : Value} {kind : AbiKind}
@@ -27,7 +27,7 @@ theorem generated_projection_export
       CodeWP context sm sf [] module.wasmModule hosts.env
         final finalEnv (.return id) rest next updated nextWitness tail Q →
       CodeWP context sm sf [] module.wasmModule hosts.env
-        {} env body spec.targetBody initialStore
+        initial env body spec.targetBody initialStore
         (spec.targetFunction.toLocals inputs.reverse) initialWitness tail Q) :
     ∃ physical,
       PhysicalValueRel nextWitness kind physical value ∧

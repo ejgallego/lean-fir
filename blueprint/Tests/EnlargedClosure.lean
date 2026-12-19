@@ -160,6 +160,13 @@ run_cmd do
   -- table sees the unused candidate before the real target.
   let probe := decl `dispatch #[param j objType, param u objType] objType
     (.code (.let finish (.return r)))
+  -- Calling an unknown parameter is outside the static flow check.
+  -- A local PAP supplies a known receiver while still forcing an early
+  -- dispatch before main. Its callback is different from the real one.
+  let echo := decl `echo #[param x objType] objType (.code (.return x))
+  let seed := letDecl j objType (.pap `echo #[])
+  let seeded := decl `dispatch #[param u objType] objType
+    (.code (.let seed (.let finish (.return r))))
   let payload := (18446744073709551615 : UInt64)
   let box := HeapObject.boxed u64Type (.scalar (.uint64 payload))
   let (rt, a0) := alloc {} box
@@ -173,7 +180,11 @@ run_cmd do
   -- parent can retain more than one owner after the call.
   for id in [x, v, z] do
     let d := decl `project callback objType (.code (.return id))
-    for (firstShared, scheduled) in [(false, false), (true, false), (false, true), (true, true)] do
+    -- In the prepared cases the named entry begins with the PAP itself.
+    -- Give the first box its two extra owners before invoking the export.
+    for (firstShared, scheduled, prepared) in
+        [(false, false, false), (true, false, false), (false, true, false),
+         (true, true, false), (false, true, true), (true, true, true)] do
       for secondShared in [false, true] do
         let firstSteps := [(true, 3), (false, if firstShared then 1 else 3)]
         let secondSteps := [(true, 4), (false, if secondShared then 1 else 4)]
@@ -191,9 +202,14 @@ run_cmd do
           else if firstShared then LCNF.Code.inc c 1 false false call else call
         let edits := if scheduled then firstSteps.length + secondSteps.length
           else keptFirst + keptSecond
+        let body := LCNF.Code.let pap before
         let main := decl `main #[param p objType, param b objType, param u objType] objType
-          (.code (.inc p 2 true false (.let pap before)))
-        let prog : Fir.LeanIR.ImpureProgram := ⟨#[unused, d, probe, main]⟩
+          (.code (if prepared then body else .inc p 2 true false body))
+        let dynamic : Fir.LeanIR.ImpureProgram := ⟨#[unused, d, probe, main]⟩
+        let known : Fir.LeanIR.ImpureProgram := ⟨#[unused, d, echo, seeded, main]⟩
+        if closureFlowSafeProgram dynamic || !closureFlowSafeProgram known then
+          throwError "expected only the known receiver to pass closure flow"
+        let prog := if prepared then known else dynamic
         let .ok full := lowerSupported prog | throwError "ordinary lowering"
         let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
           | throwError "filtered lowering"
@@ -219,15 +235,27 @@ run_cmd do
             let initial := if frozen then rt.markPersistent a else rt
             let .ok input := (if frozen then markPersistent heap pa else .ok heap)
               | throwError "persistent argument"
-            -- The two calls require eight transitions plus the edits.
-            -- Add the input increment, invocation, return and observation.
+            let start := replaceHeap init input
+            let (initial, start) ← if prepared then do
+                let .ok ready := incValue initial a 2 true | throwError "source input"
+                let .Return [] store := incrementStep 2 true start [.i32 pa.value.toUInt32]
+                  | throwError "host input"
+                let .ok header := store.host.runtime.heap.readLiveHeader pa
+                  | throwError "prepared input"
+                unless store.host.failure?.isNone && header.refCount.toNat == (if frozen then 0 else 3) do
+                  throwError "prepared count"
+                pure (ready, store)
+              else pure (initial, start)
+            -- Two calls, invocation, return and observation cost 11. Only
+            -- the original cases execute an extra increment inside main.
+            let threshold := edits + if prepared then 11 else 12
             let run := fun n => runProgram n rejectExternals prog `main #[a, other, last] initial
-            let .outOfFuel _ := run (11 + edits) | throwError "source finished early"
-            let .done obs := run (12 + edits) | throwError "source timeout"
+            let .outOfFuel _ := run (threshold - 1) | throwError "source finished early"
+            let .done obs := run threshold | throwError "source timeout"
             let expected := if id == x then a else if id == v then other else last
             let answer := if id == x then pa else if id == v then pb else pd
             unless obs.outcome == .returned expected do throwError "source projection"
-            let .Success [.i32 value, .i64 99] st := Wasm.run 512 m index (replaceHeap init input)
+            let .Success [.i32 value, .i64 99] st := Wasm.run 512 m index start
                 [.i32 pd.value.toUInt32, .i32 pb.value.toUInt32, .i32 pa.value.toUInt32, .i64 99]
                 hosts.env | throwError "host execution or caller suffix"
             unless st.host.failure?.isNone && value == answer.value.toUInt32 do

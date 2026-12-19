@@ -4763,13 +4763,12 @@ represents the combined row and the resulting store realizes the source
 take with the same reserve.
 :::
 
-:::proof "unified-reuse-closure-pap-rc-return" (uses := "unified-reuse-closure-pap-entry, unified-reuse-closure-pap-operands-void, unified-reuse-closure-pap-rc-call, unified-reuse-closure-rc-concat, source-run-fuel-threshold, closure-origin-capacity, unified-reuse-closure-consumption")
+:::proof "unified-reuse-closure-pap-rc-return" (uses := "unified-reuse-closure-pap-entry, unified-reuse-closure-pap-operands-void, unified-reuse-closure-pap-rc-call, closure-origin-fuel, closure-origin-export, closure-origin-capacity, unified-reuse-closure-consumption")
 The initial witness excludes heap references from the first captures.
-Normalize the void operands and apply the block theorem. Count entry,
-creation, each count instruction, the three call transitions, return
-and the final observation. Resolve the return local using the final
-state relation. The exact return postcondition lifts through the
-function suffix and the named export lookup. For a subsequent hit,
+Normalize the void operands and apply the block theorem. Creation and
+the three call transitions cost four steps plus the count edits. The
+entry fuel rule adds three. The export rule lifts the physical return
+through the block with the caller's suffix intact. For a subsequent hit,
 the initial heap is empty, so only the first parent can occur as a
 heap argument. Apply the block criterion and the capacity lemma.
 Use the mapped address of the returned word in the consuming matcher.

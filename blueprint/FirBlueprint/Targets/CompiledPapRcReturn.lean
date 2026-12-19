@@ -1,5 +1,6 @@
 import FirBlueprint.Targets.PapEntry
-import FirBlueprint.Targets.SourceFuel
+import FirBlueprint.Targets.ApplyEntryFuel
+import FirBlueprint.Targets.ApplyExport
 import FirBlueprint.Targets.CompiledPapRcCall
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
@@ -114,12 +115,9 @@ theorem compiledPap_rc_return
       callKindEq callSlot heapCall newCompiled arguments under newRefine
       (fun l h => (noHeap l h).elim) (fun l _ h => (noHeap l h).elim)
       lengths envRelated aligned rfl rfl size state
-  obtain ⟨kind, index, localEq, found, kindAt, rfl⟩ :=
-    CodeAdapted.return_eq spec.localsAligned returned
-  have eq := (Prod.mk.inj (Except.ok.inj (localEq.symm.trans callSlot))).2
-  subst kind
-  obtain ⟨physical, read, repr⟩ := related.resolve (lookup_bind_self _ _ _) found kindAt
-  refine ⟨final, next, nextWitness, physical, combined, cursor, ?_, post, growth, repr, ?_, ?_⟩
+  obtain ⟨physical, repr, exportRun⟩ := generated_projection_export
+    spec inputSize related returned (lookup_bind_self _ _ _) callSlot (run rejectExternals).2
+  refine ⟨final, next, nextWitness, physical, combined, cursor, ?_, post, growth, repr, ?_, exportRun⟩
   · obtain ⟨after, take, _⟩ := follow
     refine ⟨after, take, ?_⟩
     intro parentBound
@@ -129,33 +127,6 @@ theorem compiledPap_rc_return
       post mapped combined rfl rfl (saturated_capture_capacity combined room) take
     exact ⟨refs, address, following, app, kinds, mapped, by rw [word]; exact hit, rest⟩
   · intro externals
-    have prefixSteps := (run externals).1
-    let finalEnv := bind (bind env pap.fvarId (.object (.heap 0)))
-      decl.fvarId (.object (.heap 1))
-    let yielded : MachineState :=
-      { program := context.program, control := .yielded (.object (.heap 1))
-        env := finalEnv, runtime := final }
-    have step : executeStep externals
-        { program := context.program, control := .code (.return decl.fvarId)
-          env := finalEnv, runtime := final } = .next yielded := by
-      simp [executeStep, coreStep, lookupValue, finalEnv, yielded]
-    have bodySteps := appendSourceSteps prefixSteps (.step step (.refl yielded))
-    have arity : spec.sourceDeclaration.params.size = actuals.size := by
-      by_contra ne
-      simp [bindParams, ne] at bound
-    have start : executeStep externals
-        (initialState program spec.sourceDeclaration.name actuals) =
-        .next { program := context.program,
-                control := .code (.let pap (rcPrefix pap.fvarId steps (.let decl (.return decl.fvarId)))),
-                env, runtime := {} } := by
-      simp [executeStep, coreStep, initialState, positive, invokeDecl, spec.sourceDeclarationFound,
-        arity, bound, spec.sourceDeclarationBody, spec.contextProgram]
-    exact fun _ _ => FirBlueprint.Targets.SourceFuel.result_iff
-      (.step start bodySteps) (obs := ReturnedObservation final (.object (.heap 1))) rfl
-  · intro callerTail
-    refine ⟨_, spec.exported, ?_⟩
-    apply spec.toConcreteSupportedFunction.terminatesWithExactCore inputSize
-    exact (run rejectExternals).2 [] _ (codeWP_return_to_exactControlPost
-      callSlot found kindAt (lookup_bind_self _ _ _) related read)
+    exact projection_entry_fuel spec positive bound (run externals).1 (lookup_bind_self _ _ _)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
