@@ -693,6 +693,21 @@ address of the dead closure. Both paths leave the old box intact.
 Successful operand lookup alone gives
 no guarantee that a pointer remains live after a reference count edit.
 
+[Checked locals](../blueprint/FirBlueprint/Targets/PipelineOperands.lean)
+carry the current validator table through each binding and count edit.
+The original table determines the argument kinds. Inserting the
+result gives the next table. This derives argument compilation
+directly, even for an empty row. Capture compilation still uses the
+first adapted instruction sequence because void fields can change
+the stored kinds.
+
+An empty argument row on a local copies the value. The
+[copy control](../blueprint/Tests/ClosureProjection.lean) returns
+the closure or calls the copy with a high-bit scalar. Both allocate
+just one closure. Only the nonempty call consumes it. The execution
+proofs for underapplication and saturation still require a nonempty
+call, even though their common operand proof accepts either case.
+
 The compiler checks the fixed row for ABI compatibility. Only
 object kinds can disagree with the direction required by the proof.
 For each precise object receiver the actual kind must agree. A tagged

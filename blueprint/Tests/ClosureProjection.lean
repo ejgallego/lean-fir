@@ -54,6 +54,58 @@ run_cmd do
       unless st.host.failure?.isNone && stack == .i32 answer :: (rest ++ [.i64 77]) do
         throwError "wrong result or caller suffix for {d.name}"
 
+-- The empty row is a copy. Only the following nonempty call may
+-- consume the receiver. Vary its kind and read both argument positions.
+open Fir.Wasm in
+run_cmd do
+  let hi : UInt64 := 0xfedcba9876543210
+  let lo : UInt64 := 0x8000000000000001
+  for ty in [objType, LCNF.ImpureType.tobject] do
+    for first in [false, true] do
+      let d := decl `pick #[param x u64Type, param y u64Type] u64Type
+        (.code (.return (if first then x else y)))
+      let base := letDecl c ty (.pap `pick #[.fvar p])
+      let copy := letDecl j ty (.fvar c #[])
+      let finish := letDecl r u64Type (.fvar j #[.fvar u])
+      for applyLast in [false, true] do
+        let k := if applyLast then LCNF.Code.let finish (.return r) else .return j
+        let main := decl `entry #[param p u64Type, param u u64Type]
+          (if applyLast then u64Type else ty) (.code (.let base (.let copy k)))
+        let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, main]⟩
+        unless supportedProgram prog do throwError "empty-row copy is outside the supported fragment"
+        let .ok compiled := checkUnifiedCompilation prog | throwError "rejected empty-row copy"
+        let .done obs := runProgram 20 rejectExternals prog `entry
+            #[.scalar (.uint64 hi), .scalar (.uint64 lo)] | throwError "source timeout"
+        let some cell := findCell? obs.heap 0 | throwError "missing PAP"
+        let payload := if first then hi else lo
+        let answer := if applyLast then Value.scalar (.uint64 payload) else .object (.heap 0)
+        unless obs.outcome == .returned answer && cell.live == !applyLast &&
+            cell.rc == (if applyLast then 0 else 1) &&
+            cell.object == .closure `pick 2 #[.scalar (.uint64 hi)] &&
+            (findCell? obs.heap 1).isNone do throwError "copy changed source receiver"
+        let m := compiled.target.wasmModule
+        let some index := m.findExport "entry" | throwError "missing copy export"
+        let init := initialStore compiled.symbolic m
+        let start := init.host.runtime.heap.heapCursor
+        let some addr := Word32.ofNat? start | throwError "copy address"
+        let .Success [word, .i32 37] st := Wasm.run 256 m index init
+            [.i64 lo, .i64 hi, .i32 37] compiled.hosts.env | throwError "copy export or suffix"
+        let heap := st.host.runtime.heap
+        let result := if applyLast then Wasm.Value.i64 payload else .i32 addr.value.toUInt32
+        unless st.host.failure?.isNone && word == result &&
+            heap.heapCursor == start + (ClosureLayout.ofCaptures #[.uint64]).allocationBytes do
+          throwError "unexpected result or allocation count"
+        if applyLast then
+          let .error (.deadObject _) := heap.readLiveHeader addr | throwError "receiver not consumed"
+          let some snap := st.host.closureApplication? | throwError "missing application"
+          unless snap.object == addr && snap.function == `pick && snap.arity == 2 &&
+              snap.captureKinds == #[.uint64] do throwError "wrong receiver"
+        else
+          let .ok hdr := heap.readLiveHeader addr | throwError "copy consumed the receiver"
+          unless hdr.kind == .closure && hdr.refCount.toNat == 1 && st.host.closureApplication?.isNone do
+            throwError "empty row dispatched or changed ownership"
+
+
 private def key (i : Nat) : FVarId := ⟨.num `slot i⟩
 
 private def program (arity fixed ret : Nat) (steps : List (Bool × Nat)) :

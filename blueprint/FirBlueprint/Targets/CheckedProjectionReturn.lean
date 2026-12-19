@@ -86,8 +86,8 @@ theorem checked_projection_return_at
   obtain ⟨env, captures, fixedCode, fields, newCode, newKinds, params, bound, fresh,
       evaluated, supplied, fixedCompiled, newCompiled, parameters, erased,
       fixedRefine, newRefine, bytes⟩ :=
-    object_call_operands_at spec.toConcreteSupportedFunction producer call papType callType found
-      nonempty (by rw [spec.contextProgram, entryEq]; exact rowFits) known' inputsRelated
+    classified_call_operands spec.toConcreteSupportedFunction producer call papType found
+      (by rw [spec.contextProgram, entryEq]; exact rowFits) known' inputsRelated
   obtain ⟨values, arguments⟩ := supplied (.object (.heap 0))
   obtain ⟨_, declared, result⟩ := targetResult
   obtain ⟨_, effective, refines⟩ := effectiveDeclarationResultKind?_of_abiKind? target declared

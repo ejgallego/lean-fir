@@ -28,6 +28,13 @@ private theorem collectEffectiveLocalKindUpdates_rcPrefix
           rw [collectEffectiveLocalKindUpdates]
           exact ih
 
+/-- Count edits have no binder slots of their own. -/
+theorem rcPrefix_alignment {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
+    {x : FVarId} {steps : List (Bool × Nat)} {tail : LCNF.Code .impure}
+    (aligned : ConcreteResidualLocalAlignment context program (rcPrefix x steps tail)) :
+    ConcreteResidualLocalAlignment context program tail :=
+  aligned.reindexCode (collectEffectiveLocalKindUpdates_rcPrefix program x steps tail).symm
+
 /-- A checked count prefix preserves local alignment. Its following
 closure call has a destination at the declared kind and leaves the same
 alignment available for the rest of the caller. -/
@@ -41,7 +48,7 @@ theorem rcPrefix_call_slot
     getLocal context decl.fvarId = .ok (.localGet decl.fvarId, kind) ∧
       ConcreteResidualLocalAlignment context program k := by
   have atCall : ConcreteResidualLocalAlignment context program (.let decl k) :=
-    aligned.reindexCode (collectEffectiveLocalKindUpdates_rcPrefix program x steps (.let decl k)).symm
+    rcPrefix_alignment aligned
   have effective : effectiveLetValueKind program decl = .ok kind := by
     simp [effectiveLetValueKind, letValueKind, call, checked,
       Bind.bind, Except.bind, pure, Except.pure]

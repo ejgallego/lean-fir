@@ -7,15 +7,6 @@ open Lean Lean.Compiler Fir.LeanIR.Impure Fir.Wasm FirTalos FirTalos.Concrete Fi
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-private theorem supportedDecl_of_findDecl?
-    {program : Fir.LeanIR.ImpureProgram} {fn : Name} {decl : LCNF.Decl .impure}
-    (hSup : WasmSupported program) (hFind : program.findDecl? fn = some decl) :
-    supportedDecl program decl = true := by
-  simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at hSup
-  obtain ⟨_, i, hi, hGet, _⟩ := Array.find?_eq_some_iff_getElem.mp hFind
-  rw [← hGet]
-  exact Array.all_eq_true.mp hSup.1.1 i hi
-
 /-- Residual validation passes unchanged through any finite `rcPrefix` of
 non-persistent `inc`/`dec` steps on `x`, keeping the exact same local row. -/
 theorem focus_of_rcPrefix
@@ -99,50 +90,5 @@ theorem supportedLetDeclKind?_fvar_inv
         cases Option.some.inj hKind
         exact ⟨rfl, hCC⟩
       · cases hKind
-
-/-- Extract the declaration-parameter local row, `pap` binding kind,
-`supportedPartialApply`, and `supportedClosureCall` (at the post-`pap` local row
-`insertLocal locals pap.fvarId papKind`, preserved across `rcPrefix`) directly
-from `WasmSupported program`. No closure matcher for `name` is assumed. -/
-theorem supported_pap_rcPrefix_closureCall
-    {program : Fir.LeanIR.ImpureProgram}
-    {entry : LCNF.Decl .impure}
-    {pap decl : LCNF.LetDecl .impure}
-    {steps : List (Bool × Nat)}
-    {k : LCNF.Code .impure}
-    {name : Name}
-    {fixed args : Array (LCNF.Arg .impure)}
-    (hSup : WasmSupported program)
-    (hFind : program.findDecl? entry.name = some entry)
-    (hBody : entry.value = .code (.let pap (rcPrefix pap.fvarId steps (.let decl k))))
-    (hPap : pap.value = .pap name fixed)
-    (hCall : decl.value = .fvar pap.fvarId args) :
-    ∃ locals papKind callKind,
-      addSupportedDeclarationParams? program entry = some locals ∧
-      supportedLetDeclKind? program locals pap = some papKind ∧
-      supportedPartialApply program locals papKind name fixed = true ∧
-      supportedClosureCall program (insertLocal locals pap.fvarId papKind)
-        callKind pap.fvarId args = true := by
-  have hDecl := supportedDecl_of_findDecl? hSup hFind
-  simp only [supportedDecl, Bool.and_eq_true] at hDecl
-  have hMatch := hDecl.2.2
-  rw [hBody] at hMatch
-  cases hParams : addSupportedDeclarationParams? program entry with
-  | none => simp [hParams] at hMatch
-  | some locals =>
-      rw [hParams] at hMatch
-      dsimp only at hMatch
-      have hFocus0 :
-          ConcreteStructuredValidationFocus program [] locals
-            (effectiveDeclarationResultKind? entry) [] []
-            (.let pap (rcPrefix pap.fvarId steps (.let decl k))) :=
-        ⟨hMatch⟩
-      obtain ⟨papKind, hPapKind, hFocus1⟩ := hFocus0.let_eq
-      have hFocus2 := focus_of_rcPrefix hFocus1
-      obtain ⟨callKind, hCallKind, _⟩ := hFocus2.let_eq
-      have hPA := (supportedLetDeclKind?_pap_inv hPap hPapKind).2
-      have hCC := (supportedLetDeclKind?_fvar_inv hCall hCallKind).2
-      exact ⟨locals, papKind, callKind, rfl, hPapKind, hPA, hCC⟩
-
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

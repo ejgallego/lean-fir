@@ -5,10 +5,8 @@ import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.PipelineFresh
 import FirBlueprint.Targets.PipelineOperands
 import FirBlueprint.Targets.PipelineValues
-import FirBlueprint.Targets.PipelineValidateArgs
 import FirBlueprint.Targets.ReturnParameterKinds
 import FirBlueprint.Targets.PipelineDirect
-import FirBlueprint.Targets.PipelineActualKinds
 import FirBlueprint.Targets.PipelineABI
 import FirBlueprint.Targets.PipelineArity
 import FirBlueprint.Targets.ApplyPrefixABI
@@ -18,44 +16,6 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
-
-/-- The entry locals agree with the compiler. Before the binding the
-fixed arguments have a row of kinds. After the binding the supplied row
-has exactly the kinds emitted by argument compilation. Intermediate
-count edits introduce no variables. -/
-theorem validated_call_arguments
-    {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
-    {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
-    {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
-    {inputKinds : Array AbiKind} {papKind : AbiKind}
-    {pap decl : LCNF.LetDecl .impure} {k : LCNF.Code .impure}
-    {steps : List (Bool × Nat)} {name : Name}
-    {fixed args : Array (LCNF.Arg .impure)}
-    {code : List Fir.Wasm.Instruction} {kinds : Array AbiKind}
-    (spec : ConcreteSupportedFunction program context
-      (.let pap (rcPrefix pap.fvarId steps (.let decl k))) sm sf module hosts)
-    (producer : pap.value = .pap name fixed)
-    (call : decl.value = .fvar pap.fvarId args)
-    (known : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds)
-    (slot : getLocal context pap.fvarId = .ok (.localGet pap.fvarId, papKind))
-    (compiled : compileArgs context args = .ok (code, kinds)) :
-    let locals := semanticParameterLocalKinds spec.sourceDeclaration.params.toList inputKinds.toList
-    ConcreteStructuredValidationLocalsAgree context locals ∧
-    (∃ raw, fixed.mapM (supportedArgKind? locals) = some raw) ∧
-    args.mapM (supportedArgKind? (insertLocal locals pap.fvarId papKind)) = some kinds := by
-  obtain ⟨locals, kind, _, added, valid, fixedSupported, supported⟩ :=
-    supported_pap_rcPrefix_closureCall spec.programSupported
-      spec.sourceDeclarationFound spec.sourceDeclarationBody producer call
-  obtain ⟨checked, found⟩ := supportedClosureCall_mapM_supportedArgKind? supported
-  have entry : ConcreteStructuredValidationLocalsAgree context locals := validated_entry_locals spec added
-  have binding := spec.residualLocalAlignment.letHead (supportedLetDeclKind?_effectiveLetValueKind valid)
-  have aligned : ConcreteStructuredValidationLocalsAgree context (insertLocal locals pap.fvarId kind) :=
-    ConcreteStructuredValidationLocalsAgree.insert entry binding
-  obtain ⟨_, same⟩ := ConcreteStructuredValidationLocalsAgree.compileArgs_of_supported aligned found
-  cases (Prod.mk.inj (Except.ok.inj (same.symm.trans compiled))).2
-  rw [← validated_semantic_parameters added known,
-      (Prod.mk.inj (Except.ok.inj (slot.symm.trans binding))).2]
-  exact ⟨entry, supportedPartialApply_mapM_supportedArgKind? fixedSupported, found⟩
 
 /-- The compiler records exactly the source operand kinds when a void
 parameter receives an erased argument. Only the normalized row needs
@@ -225,28 +185,26 @@ private theorem related_inputs_bound
   have count : actuals.size = inputKinds.size := by simpa using related.semanticLength
   simp [bindParams, count.trans (declarationParameterKinds?_size_of_some known)]
 
-/-- For a generated PAP and one nonempty argument row, recover the
+/-- For a generated PAP and one argument row, recover the
 compiled instructions and operand evaluations from the supported caller.
 The supplied arguments can be evaluated after binding any receiver. Only
 the invocation using that receiver determines its actual location.
 Both underapplication and saturation use the same parameter interval.
 No result or body shape of the callback is needed. -/
-theorem object_call_operands_at
+theorem classified_call_operands
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
     {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
     {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {target : LCNF.Decl .impure} {pap decl : LCNF.LetDecl .impure}
     {fixed args : Array (LCNF.Arg .impure)} {k : LCNF.Code .impure}
-    {steps : List (Bool × Nat)} {w : RefinementWitness} {callKind : AbiKind}
+    {steps : List (Bool × Nat)} {w : RefinementWitness}
     {actuals : Array Value} {inputs : List Wasm.Value} {inputKinds : Array AbiKind}
     (spec : ConcreteSupportedFunction program context
       (.let pap (rcPrefix pap.fvarId steps (.let decl k))) sm sf module hosts)
     (producer : pap.value = .pap target.name fixed)
     (call : decl.value = .fvar pap.fvarId args)
     (papType : checkedAbiKind pap.type = .ok .tobject)
-    (callType : checkedAbiKind decl.type = .ok callKind)
     (targetFound : context.program.findDecl? target.name = some target)
-    (nonempty : args.isEmpty = false)
     (typed : CallRowFits context.program spec.sourceDeclaration target pap.fvarId inputKinds fixed args)
     (known : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds)
     (inputsRelated : ConstructorArgumentsRelated w
@@ -266,18 +224,20 @@ theorem object_call_operands_at
       fields.size = fixed.size := by
   obtain ⟨env, bound⟩ := related_inputs_bound known inputsRelated
   have fresh := pipeline_entry_pap_fresh spec bound
-  obtain ⟨fixedCode, fields, newCode, newKinds, papSlot, fixedCompiled, _, newCompiled, fits⟩ :=
-    projection_compiled_operands spec producer targetFound call nonempty papType callType
+  obtain ⟨locals, added, layout⟩ := CheckedLocals.entry spec
+  rw [validated_semantic_parameters added known] at layout
+  obtain ⟨_, kind, _, fixedFound, afterPap⟩ := layout.capture producer
+  cases Except.ok.inj (papType.symm.trans kind)
+  obtain ⟨_, newCode, newKinds, _, _, sourceRow, newCompiled, _⟩ := afterPap.counts.call call
+  obtain ⟨fixedCode, fields, fixedCompiled, fits⟩ := compiled_capture spec producer targetFound
   obtain ⟨params, _, parameters, _⟩ := papParameters_of_partial fixedCompiled
   obtain ⟨width, compatible⟩ := partial_prefix_compatible fixedCompiled parameters
   have typedEnv := (semanticValuesAtAbi_of_constructorArgumentsRelated inputsRelated).semanticEnv_of_bindParams
     (by simpa using (declarationParameterKinds?_size_of_some known).symm) bound
-  obtain ⟨entry, fixedFound, sourceRow⟩ :=
-    validated_call_arguments spec producer call known papSlot newCompiled
   have boundLocals := LocalsBound.of_bindParams bound inputKinds
   obtain ⟨captures, evaluated⟩ := fixedFound.elim fun _ h => boundLocals.evalArgs h
   have supplied := fun v => (boundLocals.insert pap.fvarId .tobject v).evalArgs sourceRow
-  have fixedRow := validated_capture_kinds entry fixedFound typed.1 fixedCompiled fits.le
+  have fixedRow := validated_capture_kinds layout.agrees fixedFound typed.1 fixedCompiled fits.le
   obtain ⟨noGap, refines⟩ := typed.2 params newKinds parameters sourceRow
   have precise := noGap fields fixedRow
   rw [← width] at precise

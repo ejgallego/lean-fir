@@ -772,14 +772,26 @@ the two pipeline equations to select the row with the program's
 computed cache table. The caller need not supply its cache list.
 :::
 
+:::theorem "closure-origin-declaration-check" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_validation_focus") (autoDeps := false)
+For each code declaration found in a supported program, validation
+constructs a parameter table and accepts the body in that table
+with the declaration's effective result.
+:::
+
+:::proof "closure-origin-declaration-check"
+Select the declaration check from program support. If parameter
+checking failed the body could not have passed. Its successful
+branch is precisely the initial code check.
+:::
+
 :::theorem "closure-origin-checked" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_return_parameter") (autoDeps := false)
 For a supported function returning a variable, successful effective
 result classification implies that the parameter table contains the
 variable at a kind compatible with that result.
 :::
 
-:::proof "closure-origin-checked"
-Extract validation of the declaration from program support.
+:::proof "closure-origin-checked" (uses := "closure-origin-declaration-check")
+Recover the body check and substitute the effective result.
 Invert the return check in its initial local environment.
 :::
 
@@ -1295,6 +1307,16 @@ and the module's host and call alignments. Read the binding list and the
 index equation from that same row.
 :::
 
+:::theorem "closure-origin-count-alignment" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcPrefix_alignment") (autoDeps := false)
+A sequence of reference count edits preserves the alignment of
+all remaining binder slots.
+:::
+
+:::proof "closure-origin-count-alignment"
+Neither an increment nor a decrement contributes a binder.
+Induction on the sequence preserves the list of local updates.
+:::
+
 :::theorem "closure-origin-counted-slot" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcPrefix_call_slot") (autoDeps := false)
 Suppose the remaining local layout is aligned at a sequence of count
 operations followed by a closure call. If the result type has a checked
@@ -1302,8 +1324,8 @@ ABI kind, the destination resolves to a local of that kind. The layout
 after the call is still aligned for the rest of the caller.
 :::
 
-:::proof "closure-origin-counted-slot"
-Increments and decrements leave the collected local kinds unchanged.
+:::proof "closure-origin-counted-slot" (uses := "closure-origin-count-alignment")
+Pass local alignment through the count operations.
 Use the effective kind of the call to read its destination and pass
 the remaining local alignment to the continuation.
 :::
@@ -1319,12 +1341,17 @@ Resolve the first binding at the function root. Apply the call rule to
 the remaining layout after that binding.
 :::
 
-:::theorem "closure-origin-operands" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_compiled_operands") (autoDeps := false)
-For a supported caller, the adapted body supplies compiled code and kinds for both argument arrays. The fixed prefix is strictly shorter than the target parameter list.
+:::theorem "closure-origin-operands" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiled_capture") (autoDeps := false)
+For a supported caller starting with a partial application,
+the named target determines a compiled capture prefix and its
+field kinds. The prefix is strictly shorter than the parameter
+list, regardless of what follows the binding.
 :::
 
-:::proof "closure-origin-operands" (uses := "closure-origin-slots, unified-reuse-closure-pap-compile, unified-reuse-closure-rc-trace, unified-reuse-closure-compiled-site")
-Invert the two compiled bindings on opposite sides of the count sequence. The first names the target and checks the strict bound. The second compiles the supplied arguments.
+:::proof "closure-origin-operands" (uses := "unified-reuse-closure-pap-compile")
+Read the first binding from the adapted body. Invert its lowering
+and identify the target by the declaration lookup. This also
+retains the compiler's treatment of void positions.
 :::
 
 :::theorem "closure-origin-direct" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.direct_projection_parameters, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.direct_projection_effective_result") (autoDeps := false)
@@ -1368,12 +1395,15 @@ domain of parameter binding. After insertion, the new name has a
 value by construction. All other names keep their earlier values.
 :::
 
-:::theorem "closure-origin-validation" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.focus_of_rcPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedLetDeclKind?_pap_inv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedLetDeclKind?_fvar_inv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_pap_rcPrefix_closureCall") (autoDeps := false)
-Program support exposes the parameter locals and the two operand checks at a partial application followed by count operations and a closure call.
+:::theorem "closure-origin-validation" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.focus_of_rcPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedLetDeclKind?_pap_inv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedLetDeclKind?_fvar_inv") (autoDeps := false)
+Validation passes the same local table through any prefix of
+reference count edits. A partial application or a call through
+a variable exposes its declared result kind and its operand check.
 :::
 
 :::proof "closure-origin-validation"
-Extract the declaration check. Pass its validation context through the count operations and invert each binding in the local environment where it occurs.
+Each count edit checks its continuation in the original table.
+Invert the two binding rules in the table where each one occurs.
 :::
 
 :::theorem "closure-origin-scope" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedPartialApply_mapM_supportedArgKind?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedClosureCall_mapM_supportedArgKind?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.findLocalKind?_of_mapM_supportedArgKind?") (autoDeps := false)
@@ -1422,20 +1452,36 @@ select the indexed binding. For the second claim, follow the compiler
 through the variable lookups in the given context.
 :::
 
-:::theorem "closure-origin-argument-kinds" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.validated_call_arguments") (autoDeps := false)
-In a supported caller, the compiler agrees with the input locals.
-They classify the fixed arguments. Classify the supplied arguments using the
-entry parameters and the additional closure binding. The result is
-exactly the kind array emitted by argument compilation, even after
-a sequence of reference count edits.
+:::definition "closure-origin-checked-locals" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CheckedLocals") (autoDeps := false)
+At a position in the source code, keep the table used by the
+validator. Its current variables agree with the compiler's slots,
+and each remaining binding has a slot at its effective kind.
 :::
 
-:::proof "closure-origin-argument-kinds" (uses := "closure-origin-entry-kinds, closure-origin-validation, closure-origin-scope, closure-origin-semantic")
-The supported partial application classifies its operands in the
-original locals. Recover the validated call and the kind of its binder. Extend
-agreement on the parameter locals by that binding. The count edits
-introduce no variables. Compiling the checked arguments therefore
-gives the same kinds as the source lookups.
+:::theorem "closure-origin-local-step" (parent := "execution") (uses := "closure-origin-checked-locals") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CheckedLocals.entry, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CheckedLocals.step, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CheckedLocals.counts") (autoDeps := false)
+A supported function starts with checked locals. A binding supplies
+its validated kind, the destination slot and checked locals for the
+continuation. Count edits leave the table unchanged.
+:::
+
+:::proof "closure-origin-local-step" (uses := "closure-origin-declaration-check, closure-origin-entry-kinds, closure-origin-count-alignment, closure-origin-validation")
+Pair the initial body check with the parameter slots and residual
+alignment. At a binding, the validated kind is the effective kind.
+Read its slot and insert that same kind into the current table.
+For count edits, advance both validation and alignment.
+:::
+
+:::theorem "closure-origin-argument-kinds" (parent := "execution") (uses := "closure-origin-checked-locals") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CheckedLocals.capture, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CheckedLocals.call") (autoDeps := false)
+At any checked binding, classify the operands before inserting
+the new result. For a call through a variable, argument compilation
+produces exactly that row of kinds. The rule also covers the empty
+row used to copy a local.
+:::
+
+:::proof "closure-origin-argument-kinds" (uses := "closure-origin-local-step, closure-origin-validation, closure-origin-scope")
+Recover the declaration kind and the supported operands from
+the binding check. Agreement on the current locals compiles the
+call arguments directly. Keep the extended table for the next step.
 :::
 
 :::theorem "closure-origin-suffix" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.object_parameter_slice, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.homogeneous_slice_refines") (autoDeps := false)
@@ -1522,18 +1568,19 @@ Compare the supplied kinds with the corresponding interval of
 general object parameters.
 :::
 
-:::theorem "closure-origin-object-operands" (parent := "execution") (uses := "closure-origin-row-fit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.object_call_operands_at") (autoDeps := false)
+:::theorem "closure-origin-object-operands" (parent := "execution") (uses := "closure-origin-row-fit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.classified_call_operands") (autoDeps := false)
 Consider a supported caller with related inputs. It creates a partial
-application, makes count edits and calls the closure with a nonempty
-row of arguments. If the rows fit at the capture count, both compile.
+application, makes count edits and uses the closure with an argument
+row that may be empty. If the rows fit at the capture count, both compile.
 The fixed row evaluates on entry. The supplied row evaluates after
 binding any receiver value, including a closure at a nonzero address.
 Their kinds refine the corresponding parameter intervals,
 and the closure binder is fresh in the input environment.
 :::
 
-:::proof "closure-origin-object-operands" (uses := "closure-origin-unbound, closure-origin-operands, closure-origin-bindable, closure-origin-evaluate, unified-reuse-closure-pap-parameters, closure-origin-argument-kinds, closure-origin-related-inputs, closure-origin-void, closure-origin-partial, closure-origin-fields, closure-origin-diagnosis, closure-origin-sizes")
-Use the classified rows from the caller. Binding the parameters
+:::proof "closure-origin-object-operands" (uses := "closure-origin-unbound, closure-origin-operands, closure-origin-local-step, closure-origin-semantic, closure-origin-bindable, closure-origin-evaluate, unified-reuse-closure-pap-parameters, closure-origin-argument-kinds, closure-origin-related-inputs, closure-origin-void, closure-origin-partial, closure-origin-fields, closure-origin-diagnosis, closure-origin-sizes")
+Identify the parameter table at entry. Follow the partial application
+and count edits to the call. Binding the parameters
 covers the first table. Insert the receiver to cover the second.
 The represented inputs type the first environment, so a capture at a void
 position evaluates to the erased value. The compiler establishes
