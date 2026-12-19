@@ -22,10 +22,13 @@ def program (steps : List (Bool × Nat)) (arg : FVarId) (body : LCNF.Code .impur
       .return r)
   { decls := #[target, entry] }
 
-/-- The parent has two owners when passed as its own argument. -/
-def shared : Fir.LeanIR.ImpureProgram :=
+/-- Pass the closure as its own argument, optionally keeping a second owner. -/
+def selfProgram (keep : Bool) : Fir.LeanIR.ImpureProgram :=
   let ty := LCNF.ImpureType.tobject
-  program [(true, 1)] c (.unreach ty) ty ty ty
+  program (if keep then [(true, 1)] else []) c (.unreach ty) ty ty ty
+
+/-- The parent has two owners when passed as its own argument. -/
+def shared : Fir.LeanIR.ImpureProgram := selfProgram true
 
 private theorem triplePrinted : (`triple : Name).toString = "triple" := by
   apply namePrinted
@@ -39,9 +42,10 @@ set_option maxHeartbeats 3000000
 
 /-- The callback body cannot return. For every admissible pair of
 immediates the named export returns a closure containing the first input
-and its shared parent. The next matcher accepts the returned word. -/
-theorem shared_return :
-    ∃ compiled, checkUnifiedCompilation shared = .ok compiled ∧
+and the parent address. The next matcher accepts the returned word
+even if the first take released that parent. -/
+theorem self_return (keep : Bool) :
+    ∃ compiled, checkUnifiedCompilation (selfProgram keep) = .ok compiled ∧
       ∀ (provider : ConcreteExternalImpl) (a b : UInt64),
         a.toNat ≤ maxImmediatePayload → b.toNat ≤ maxImmediatePayload →
         let actuals : Array Value := #[.object (.tagged a), .object (.tagged b)]
@@ -51,9 +55,10 @@ theorem shared_return :
             (following : Wasm.Store Host),
           findCell? final.heap 1 = some (semanticClosureCell `triple 3
             #[.object (.tagged a), .object (.heap 0)]) ∧
+          (keep = true ↔ ∃ cell, findCell? final.heap 0 = some cell ∧ cell.live = true) ∧
           (∀ externals fuel obs,
-            runProgram fuel externals shared `main actuals = .done obs ↔
-              8 ≤ fuel ∧ obs = ReturnedObservation final (.object (.heap 1))) ∧
+            runProgram fuel externals (selfProgram keep) `main actuals = .done obs ↔
+              (if keep then 8 else 7) ≤ fuel ∧ obs = ReturnedObservation final (.object (.heap 1))) ∧
           (∀ tail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule
             "main" (initialStore compiled.symbolic compiled.target.wasmModule provider)
             (inputs ++ tail) (ExactReturnPost next word tail)) ∧
@@ -61,10 +66,10 @@ theorem shared_return :
             "main" (initialStore compiled.symbolic compiled.target.wasmModule provider)
             (inputs ++ tail) (RefinedReturnPost final (.object (.heap 1)) .tobject tail)) ∧
           (closureMatchesFn `triple 3 2).invoke next [word] = .Return [.i32 1] following := by
-  have verified : (match checkUnifiedCompilation shared with
+  have verified : (match checkUnifiedCompilation (selfProgram keep) with
     | .ok result => decide (result.symbolic.imports.size ≤ UInt32.size)
-    | .error _ => false) = true := by cbv
-  cases checked : checkUnifiedCompilation shared with
+    | .error _ => false) = true := by cases keep <;> cbv
+  cases checked : checkUnifiedCompilation (selfProgram keep) with
   | error _ =>
     rw [checked] at verified
     contradiction
@@ -77,35 +82,41 @@ theorem shared_return :
     obtain ⟨_, pos, _, related, entry, first, _, _⟩ := projection_two_inputs compiled.symbolic
       (p₁ := param u ty) (p₂ := param p ty) (by decide) a b ha hb
     obtain ⟨env, captures, values, bound, _, fixed, added, final, next, _, word,
-      cell, _, ⟨_, _, matchNext⟩, _, _, _, threshold, exported, refined⟩ :=
-      checked_underapplication_return (entryKind := .tobject) (entry := shared.decls[1]) (target := shared.decls[0])
+      cell, _, ⟨_, _, live, matchNext⟩, _, _, _, threshold, exported, refined⟩ :=
+      checked_underapplication_return (entryKind := .tobject) (entry := (selfProgram keep).decls[1]'(by change 1 < 2; decide))
+        (target := (selfProgram keep).decls[0]'(by change 0 < 2; decide))
         (pap := letDecl c ty (.pap `triple #[.fvar u]))
         (decl := letDecl r ty (.fvar c #[.fvar c]))
-        (fixed := #[.fvar u]) (args := #[.fvar c]) (steps := [(true, 1)]) (owners := 2)
+        (fixed := #[.fvar u]) (args := #[.fvar c]) (steps := if keep then [(true, 1)] else [])
+        (owners := if keep then 2 else 1)
         (provider := provider) (reserve := 0) (actuals := actuals) (inputs := inputs)
         (inputKinds := #[.tobject, .tobject])
-        checked (by decide +kernel)
+        checked (by cases keep <;> decide +kernel)
         (entryFound := rfl) (entryCode := rfl) (entryResult := rfl)
         (producer := rfl) (call := rfl) (papType := rfl) (callType := rfl)
         (targetFound := rfl) (typed := object_call_row_fits (by
           intro arg h
           change arg ∈ #[param x ty, param y ty] at h
           simp at h
-          rcases h with rfl | rfl <;> cbv) (by simp) (by simp) (by decide))
-        (nonempty := rfl) (under := by decide)
-        (known := by cbv) pos related
-        (balance := rfl) (arityFits := by decide) size (fits := by decide)
-    obtain ⟨_, _, following, _, _, _, matched, _⟩ := matchNext (by decide +kernel)
-    refine ⟨final, next, word, following, ?_, threshold, ?_, ?_, ?_⟩
-    · have inputsEq := Except.ok.inj (bound.symm.trans entry)
-      subst env
-      have capturesEq := Except.ok.inj (fixed.symm.trans first)
-      have valueEq : values = #[.object (.heap 0)] := by
-        apply Except.ok.inj (ε := RuntimeFault)
-        rw [← added]
-        simp [evalArgs, Array.mapM_eq_mapM_toList, evalArg, letDecl]
-      rw [capturesEq, valueEq] at cell
-      exact cell
+          rcases h with rfl | rfl <;> cbv) (by simp) (by simp) (by change 1 + 1 ≤ 3; decide))
+        (nonempty := rfl) (under := by change 1 + 1 < 3; decide)
+        (known := by cases keep <;> cbv) pos related
+        (balance := by cases keep <;> rfl) (arityFits := by change 3 < UInt32.size; decide) size (fits := by decide)
+    obtain ⟨_, following, _, _, _, matched, _⟩ := matchNext (by cases keep <;> decide +kernel)
+    have inputsEq := Except.ok.inj (bound.symm.trans entry)
+    subst env
+    have capturesEq := Except.ok.inj (fixed.symm.trans first)
+    have valueEq : values = #[.object (.heap 0)] := by
+      apply Except.ok.inj (ε := RuntimeFault)
+      rw [← added]
+      simp [evalArgs, Array.mapM_eq_mapM_toList, evalArg, letDecl]
+    rw [capturesEq, valueEq] at cell live
+    refine ⟨final, next, word, following, cell, ?_, ?_, ?_, ?_, ?_⟩
+    · have iff : keep = true ↔
+          (0 < binderUses c #[.fvar c] → 1 < (if keep then 2 else 1)) := by
+        cases keep <;> decide +kernel
+      simpa [letDecl] using iff.trans live
+    · cases keep <;> exact threshold
     · rw [← mainPrinted]
       exact exported
     · rw [← mainPrinted]

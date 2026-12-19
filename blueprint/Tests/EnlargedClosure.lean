@@ -33,6 +33,19 @@ example : ¬ EnlargedRoom {} limit #[.erased] #[x0, x0] := by
   rw [first]
   decide +kernel
 
+-- The same two occurrences cost nothing after an exclusive take.
+-- Conversely a surviving first parent may run out of count capacity.
+example : EnlargedCounts {} 1 #[.erased] #[x0, x0] ∧
+    ¬ EnlargedLive {} 1 #[.erased] #[x0, x0] := by
+  simp [EnlargedCounts, EnlargedLive, x0]
+
+example : EnlargedLive {} limit #[.erased] #[x0, x0] ∧
+    ¬ EnlargedCounts {} limit #[.erased] #[x0, x0] := by
+  have live : EnlargedLive {} limit #[.erased] #[x0, x0] :=
+    ⟨fun _ => by decide +kernel, fun l lt => (Nat.not_lt_zero l lt).elim⟩
+  exact ⟨live, fun fits => (by rw [first]; decide +kernel :
+    ¬ EnlargedRoom {} limit #[.erased] #[x0, x0]) (enlargedRoom_split.mpr ⟨live, fits⟩)⟩
+
 -- A shared first take retains both copies. The next check sees three.
 -- A persistent child is unchanged by the first take.
 private def older (rc : Nat) (frozen : Bool) : RuntimeState :=

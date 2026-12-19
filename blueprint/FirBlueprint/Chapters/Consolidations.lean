@@ -4717,10 +4717,33 @@ just before the take. Its decremented count plus the number of such
 arguments must fit the header.
 :::
 
-:::theorem "unified-reuse-closure-enlarged-first" (parent := "execution") (uses := "unified-reuse-closure-enlarged-room, unified-reuse-closure-retain-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.EnlargedRoom.first") (autoDeps := false)
-Suppose all heap addresses in the first row precede the allocation
-cursor. The initial condition for the combined row already guarantees
-liveness and room for the first row.
+:::definition "unified-reuse-closure-enlarged-live" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.EnlargedLive") (autoDeps := false)
+For every older address in the combined row, require a live cell.
+If the supplied arguments include the parent, require that it has
+more than one owner before the first take.
+:::
+
+:::definition "unified-reuse-closure-enlarged-counts" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-child-count, unified-reuse-closure-retains-location, unified-reuse-closure-retain-demand") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.EnlargedCounts") (autoDeps := false)
+Budget only for live cells. For each older live cell, charge the
+combined row after accounting for the first take. A captured parent
+needs room for its occurrences only if it survives the first take.
+:::
+
+:::theorem "unified-reuse-closure-enlarged-split" (parent := "execution") (uses := "unified-reuse-closure-enlarged-room, unified-reuse-closure-enlarged-live, unified-reuse-closure-enlarged-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.enlargedRoom_split") (autoDeps := false)
+The joint condition holds exactly when both separate tests pass.
+:::
+
+:::proof "unified-reuse-closure-enlarged-split"
+A successful lookup determines one cell at each address. Combine the
+liveness witness with the bound at that same cell. For the parent,
+survival supplies the premise of its count bound.
+:::
+
+:::theorem "unified-reuse-closure-enlarged-first" (parent := "execution") (uses := "unified-reuse-closure-enlarged-live, unified-reuse-closure-enlarged-counts, unified-reuse-closure-retain-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.EnlargedLive.first, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.EnlargedCounts.first") (autoDeps := false)
+Suppose the first row refers only to addresses below the allocation
+cursor. Liveness of the combined row gives liveness of the first row.
+The count bound for the combined row gives the first count bound
+independently of liveness.
 :::
 
 :::proof "unified-reuse-closure-enlarged-first" (uses := "unified-reuse-closure-child-count, unified-reuse-closure-retain-demand")
@@ -4730,12 +4753,13 @@ combined row demands at least as much space as the first row, including
 the single check for a repeated persistent address.
 :::
 
-:::theorem "unified-reuse-closure-enlarged-criterion" (parent := "execution") (uses := "unified-reuse-closure-enlarged-room, unified-reuse-closure-child-count, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.enlargedRoom_iff") (autoDeps := false)
+:::theorem "unified-reuse-closure-enlarged-criterion" (parent := "execution") (uses := "unified-reuse-closure-enlarged-live, unified-reuse-closure-enlarged-counts, unified-reuse-closure-child-count, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.enlargedRoom_iff") (autoDeps := false)
 Suppose the first captures refer only to older addresses and the
-arguments can also refer to the first parent. Assume the exact
-post-call lookups for the parent and every older address. The initial
-test is equivalent to liveness of every combined capture and the count
-premise for dispatch at the next address.
+arguments may also refer to the first parent. Given the exact lookups
+after the first take and allocation, the initial liveness test is
+equivalent to liveness of all combined captures. The count test is
+equivalent to the dispatch bound at the new address, even with a
+dead capture.
 :::
 
 :::proof "unified-reuse-closure-enlarged-criterion" (uses := "unified-reuse-closure-count-zero, unified-reuse-closure-retain-demand")
@@ -4769,7 +4793,7 @@ The new closure has one owner and transfers both rows directly.
 Use the call rule to place the local write before the continuation.
 :::
 
-:::theorem "unified-reuse-closure-pap-rc-call" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-retain-counts, unified-reuse-closure-enlarged-room, unified-reuse-closure-child-count, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_underapply") (autoDeps := false)
+:::theorem "unified-reuse-closure-pap-rc-call" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-retain-counts, unified-reuse-closure-enlarged-live, unified-reuse-closure-enlarged-counts, unified-reuse-closure-child-count, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_underapply") (autoDeps := false)
 Consider an adapted PAP let, a checked sequence of increments and
 decrements on its result, and a nonempty call leaving some parameters
 unfilled. Assume the count scan succeeds from one, the target is selected,
@@ -4786,8 +4810,8 @@ the combined captures. The first survives exactly when the scan ended
 above one. Every older lookup has the predicted result. The source can
 take the fresh closure immediately. No capture names this fresh
 closure. The caller retains its number of local slots.
-The initial test characterizes when
-all its captures are live and satisfy the dispatch bound. Any Wasm
+The initial tests separately characterize liveness of the
+combined row and its dispatch bound. Any Wasm
 postcondition proved for the related continuation carries back to the
 whole block.
 :::
@@ -4817,10 +4841,10 @@ returns the closure at location one with the combined arguments.
 The Wasm export terminates with the corresponding physical value above
 the unchanged caller stack tail.
 
-The source can take the result. If the arguments mention location zero,
-suppose its first parent survives and its remaining count plus those
-occurrences fits the header. Then the captures are live and invoking the
-matching host function on the returned word succeeds. The snapshot
+The source can take the result. The combined row is live exactly when
+the arguments omit location zero or its parent survives. Matching the
+returned word also succeeds for a released parent. Only a captured
+parent that survives needs room for the extra occurrences. The snapshot
 represents the combined row and the resulting store realizes the source
 take with the same reserve.
 :::
@@ -4833,7 +4857,8 @@ the three call transitions cost four steps plus the count edits. The
 entry fuel rule adds three. The export rule lifts the physical return
 through the block with the caller's suffix intact. For a subsequent hit,
 the initial heap is empty, so only the first parent can occur as a
-heap argument. Apply the block criterion and the capacity lemma.
+heap argument. Read liveness from its survival. Use only the count
+test to establish the capacity premise of the matcher.
 Use the mapped address of the returned word in the consuming matcher.
 :::
 

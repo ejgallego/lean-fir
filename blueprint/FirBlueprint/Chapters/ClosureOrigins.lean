@@ -1235,10 +1235,11 @@ closure if the second call captures it. The compiled block establishes
 the caller postcondition whenever the related continuation does.
 :::
 
-:::proof "closure-origin-reapply" (uses := "closure-origin-sizes, unified-reuse-closure-enlarged-first, closure-origin-older, unified-reuse-closure-pap-rc-call, unified-reuse-closure-rc-simulation, unified-reuse-closure-rc-transport, unified-reuse-closure-rc-accounting, unified-reuse-closure-take, unified-reuse-closure-rc-cells, closure-origin-projection-step, unified-reuse-closure-take-frame, unified-reuse-closure-rc-concat")
+:::proof "closure-origin-reapply" (uses := "unified-reuse-closure-enlarged-split, closure-origin-sizes, unified-reuse-closure-enlarged-first, closure-origin-older, unified-reuse-closure-pap-rc-call, unified-reuse-closure-rc-simulation, unified-reuse-closure-rc-transport, unified-reuse-closure-rc-accounting, unified-reuse-closure-take, unified-reuse-closure-rc-cells, closure-origin-projection-step, unified-reuse-closure-take-frame, unified-reuse-closure-rc-concat")
 Evaluation and compilation preserve the row lengths. The nonempty last
 row means the first call leaves at least one parameter unsupplied.
-Restrict the initial condition to the first row and run the first call.
+Split the initial condition into liveness and capacity, restrict both
+to the first row and run the first call.
 It supplies the new local, the caller width and the fact that no capture
 names the enlarged closure. Therefore changing its count preserves the
 room and liveness established for the combined row. The checked balance
@@ -1708,10 +1709,10 @@ Under the arity, import and space bounds, the source returns at exactly
 seven steps plus the schedule length. The Wasm export returns a related
 closure and preserves the caller's stack suffix. Its public return
 condition holds precisely when the declared result does not require a tag.
-A subsequent match is
-guaranteed if the supplied row omits the parent or if the parent has
-more than one owner and can absorb the indicated occurrences after
-losing one owner.
+The captures are live exactly when the supplied row omits the
+parent or the count schedule leaves it more than one owner. A subsequent
+host match can also succeed after the parent dies. It suffices to
+check the count bound only for a surviving captured parent.
 :::
 
 :::proof "closure-origin-short-export" (uses := "closure-origin-returned-slot, closure-origin-compatible-export, named-entry-generated, closure-origin-frame, closure-origin-object-operands, closure-origin-sizes, unified-reuse-closure-pap-rc-return, closure-origin-fresh-count, unified-reuse-closure-count-zero")
@@ -1725,22 +1726,22 @@ The new closure is a heap reference, so it meets the heap-only requirement
 and cannot be a tag.
 :::
 
-:::theorem "closure-origin-short-control" (parent := "execution") (uses := "return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ShortCall.shared_return") (autoDeps := false)
+:::theorem "closure-origin-short-control" (parent := "execution") (uses := "return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ShortCall.self_return") (autoDeps := false)
 Consider a three-argument callback with an unreachable body.
-Capture the first input, give the parent a second owner and pass it
-as its own argument. For every pair of representable immediate inputs,
-the checked program returns a closure containing the first input and
-the parent. The source needs eight steps. The named export preserves
-any caller suffix, meets the general object return condition and passes
-the next closure match.
+Capture the first input and pass the closure as its own argument.
+For every pair of representable immediate inputs the checked program
+returns a closure containing that input and the parent address.
+Keeping an extra owner makes the source take eight steps and leaves
+the parent live. Without it the source takes seven steps and releases
+the parent. Both exports preserve any caller suffix, meet the general
+object return condition and pass the next closure match.
 :::
 
 :::proof "closure-origin-short-control" (uses := "closure-origin-short-export, closure-origin-pairing, closure-origin-object-row-fit")
-Evaluate the compiler on this fixed program. Relate the two inputs
-and use the general object kinds to establish the argument condition.
-Apply the short call theorem. The supplied row mentions the binder
-once, so two owners suffice. Reading back the captures identifies the
-first input and the parent at address zero.
+Evaluate the compiler in both cases. Relate the two inputs and use
+the general object kinds to establish the argument condition. The
+supplied row mentions the parent once. Apply the short call theorem
+to read off its liveness and the successful match separately.
 :::
 
 :::theorem "closure-origin-result-kind" (parent := "execution") (uses := "abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.effectiveDeclarationResultKind?_of_abiKind?") (autoDeps := false)

@@ -901,27 +901,35 @@ example : ¬ Fir.Wasm.Concrete.ClosureRetainCapacity (frozenAt 1 limit) repeated
   have bad := bound 1 { child limit with persistent := true } (by simp [repeated]) rfl rfl
   exact (by decide +kernel : ¬ (limit + 1 < UInt32.size)) bad
 
--- The converse needs reachability. A missing first capture prevents
--- the checked prefix from reaching the full ordinary cell.
+-- The W6 predicate only tests reachable prefixes. A missing or released
+-- first capture blocks the check at the second, full ordinary cell.
 private def blocked : List Value := [.object (.heap 2), .object (.heap 1)]
 
-example : ¬ RetainCounts (heapAt 1 limit) blocked := by
+private def blockedHeap (missing : Bool) : RuntimeState :=
+  let rt := heapAt 1 limit
+  if missing then rt else
+    { rt with heap := (2, { child 0 with live := false }) :: rt.heap, nextLocation := 3 }
+
+example (missing : Bool) : ¬ RetainCounts (blockedHeap missing) blocked := by
   intro room
-  have bad := room 1 (child limit) (by simp [blocked]) rfl rfl
+  have bad := room 1 (child limit) (by simp [blocked]) (by cases missing <;> rfl) rfl
   exact (by decide +kernel : ¬ (limit + 1 < UInt32.size)) bad
 
-example : Fir.Wasm.Concrete.ClosureRetainCapacity (heapAt 1 limit) blocked := by
-  intro prior l rest before cell split ran found _
+example (missing : Bool) : Fir.Wasm.Concrete.ClosureRetainCapacity (blockedHeap missing) blocked := by
+  intro prior l rest before cell split ran found live
   cases prior with
   | nil =>
     simp [blocked] at split
     cases split.1
     cases ran
-    cases found
+    cases missing
+    · cases found
+      cases live
+    · cases found
   | cons v tail =>
     simp only [blocked, List.cons_append, List.cons.injEq] at split
     cases split.1
-    cases ran
+    cases missing <;> cases ran
 
 end CaptureCounts
 

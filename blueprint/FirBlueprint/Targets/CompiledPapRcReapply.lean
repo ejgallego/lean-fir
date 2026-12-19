@@ -136,12 +136,14 @@ theorem compiledPap_rc_reapply
     rw [Array.size_append, evalArgs_size_of_ok evaluated, evalArgs_size_of_ok arguments,
       compileArgs_size_of_ok lastCompiled, declarationParameterKinds?_size_of_some parameters]
     exact arity
-  obtain ⟨refs, bound⟩ := room.first (heapArgumentsBeforeNext state.related.heap envRelated evaluated)
-  obtain ⟨tailCode, before, store, frame, w, first, older, ⟨_, _, absent⟩, ready, hit, cursor,
+  have earlier := heapArgumentsBeforeNext state.related.heap envRelated evaluated
+  obtain ⟨alive, counts⟩ := enlargedRoom_split.mp room
+  obtain ⟨tailCode, before, store, frame, w, first, older, ⟨_, _, absent⟩, canRetain, ready, hit, cursor,
       callState, abi, tables, desc, grew, firstFrame, width, related, tailAdapted, firstRun⟩ :=
     compiledPap_rc_underapply spec producer targetFound kindEq resultCompiled heapResult row
       evaluated arityFits parameters fixedRefine candidates allowed call nonempty adapted
-      balance callKindEq callSlot heapCall newCompiled arguments under newRefine (fun _ => refs) bound
+      balance callKindEq callSlot heapCall newCompiled arguments under newRefine (fun _ => alive.first earlier)
+      (counts.first earlier)
       lengths envRelated aligned dispatch descriptors size state
   -- Editing only the enlarged parent cannot touch its captures.
   have kindOk : callKind.refines .tobject = true := by
@@ -150,7 +152,8 @@ theorem compiledPap_rc_reapply
       callAdapted, countRun, countWP⟩ :=
     rcPrefix_simulates spec callSlot kindOk (by simp [lookupValue]) related.2.2
       tailAdapted hit rfl rfl nextBalance callState
-  obtain ⟨live, capacity⟩ := ready.mp room
+  have live := ready.mp alive
+  have capacity := canRetain.mp counts
   obtain ⟨preserve, capacityNow⟩ := rcCapture_transport same absent capacity
   have owned := (rcBalance_accounting Nat.zero_lt_one (by decide) nextBalance).1
   have refsNow := preserve live

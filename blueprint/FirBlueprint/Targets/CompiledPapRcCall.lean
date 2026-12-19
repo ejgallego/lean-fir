@@ -202,10 +202,11 @@ theorem compiledPap_rc_underapply
       (∃ after, Fir.LeanIR.Impure.takeClosureApplication final (runtime.nextLocation + 1) =
           .ok (after, target.name, target.params.size, captures ++ values) ∧
         Value.object (.heap (runtime.nextLocation + 1)) ∉ (captures ++ values).toList) ∧
-      (EnlargedRoom runtime owners captures values ↔
-        (∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
-          ∃ cell, findCell? final.heap l = some cell ∧ cell.live = true) ∧
+      (EnlargedCounts runtime owners captures values ↔
         CaptureRoom final (runtime.nextLocation + 1) (captures ++ values)) ∧
+      (EnlargedLive runtime owners captures values ↔
+        ∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
+          ∃ cell, findCell? final.heap l = some cell ∧ cell.live = true) ∧
       findCell? final.heap (runtime.nextLocation + 1) =
         some (semanticClosureCell target.name target.params.size (captures ++ values)) ∧
       final.nextLocation = runtime.nextLocation + 2 ∧
@@ -269,7 +270,7 @@ theorem compiledPap_rc_underapply
   have ready := enlargedRoom_iff (supplied := values) fixedOld
     (fun l m => Nat.le_of_lt_succ (earlier l (by rw [Array.toList_append]; exact List.mem_append_right _ m)))
     parent older
-  refine ⟨rest, final, next, updated, nextWitness, parent, older, ?_, ready, ?_, ?_, post, abi,
+  refine ⟨rest, final, next, updated, nextWitness, parent, older, ?_, ready.1, ready.2, ?_, ?_, post, abi,
     table, desc, grew.trans growth, HeaderCapacityTransport.transAcross firstFrame
       (WitnessTransport.ofExtension grew) lastFrame,
     width, related, tailAdapted, ?_⟩

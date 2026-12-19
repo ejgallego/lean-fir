@@ -13,8 +13,9 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 named Wasm export both return the second fresh closure. Entry rules
 out heap captures of the first closure, so no reference-count bounds
 on captured locations are required. The fresh result can always be
-taken on the source side. The extra condition on the first parent
-suffices for live captures and a matched host step on the returned word. -/
+taken on the source side. Survival of the first parent exactly decides
+liveness if it is captured. A subsequent host match needs count room
+only when this parent is captured and survives. -/
 theorem compiledPap_rc_return
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
     {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
@@ -80,10 +81,11 @@ theorem compiledPap_rc_return
       final.nextLocation = 2 ∧
       (∃ after, Fir.LeanIR.Impure.takeClosureApplication final 1 =
         .ok (after, target.name, target.params.size, captures ++ values) ∧
-        ((Value.object (.heap 0) ∈ values.toList →
-            1 < owners ∧ owners - 1 + values.toList.countP (retainsLocation 0) < UInt32.size) →
-          (∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
+        ((Value.object (.heap 0) ∈ values.toList → 1 < owners) ↔
+          ∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
             ∃ cell, findCell? final.heap l = some cell ∧ cell.live = true) ∧
+        ((Value.object (.heap 0) ∈ values.toList → 1 < owners →
+            owners - 1 + values.toList.countP (retainsLocation 0) < UInt32.size) →
           ∃ address following application kinds,
             nextWitness.locations.lookup? 1 = some address ∧
             (closureMatchesFn target.name target.params.size (captures ++ values).size).invoke
@@ -109,7 +111,7 @@ theorem compiledPap_rc_return
     papEntry_ready (program := context.program) (provider := provider) (wasm := module.wasmModule)
       fits envRelated evaluated
   have row := papOperands_void erased fixedCompiled evaluated
-  obtain ⟨rest, final, next, updated, nextWitness, _, _, follow, nextRoom, combined, cursor, post, _, _, _,
+  obtain ⟨rest, final, next, updated, nextWitness, _, _, follow, counts, alive, combined, cursor, post, _, _, _,
       growth, _, _, related, returned, run⟩ :=
     compiledPap_rc_underapply spec.toConcreteSupportedFunction producer targetFound kindEq resultCompiled heapResult row
       evaluated arityFits parameters fixedRefine candidates allowed call nonempty spec.bodyAdapted balance
@@ -120,13 +122,14 @@ theorem compiledPap_rc_return
     spec inputSize related returned (lookup_bind_self _ _ _) callSlot (run rejectExternals).2
   refine ⟨final, next, nextWitness, physical, combined, cursor, ?_, post, growth, repr, ?_, exportRun⟩
   · obtain ⟨after, take, _⟩ := follow
-    refine ⟨after, take, ?_⟩
+    refine ⟨after, take, ?_, ?_⟩
+    · exact Iff.trans ⟨fun h => ⟨h, fun l lt => (Nat.not_lt_zero l lt).elim⟩, fun h => h.1⟩ alive
     intro parentBound
-    obtain ⟨refs, room⟩ := nextRoom.mp ⟨parentBound, fun l lt => (Nat.not_lt_zero l lt).elim⟩
+    have room := counts.mp ⟨parentBound, fun l _ lt => (Nat.not_lt_zero l lt).elim⟩
     obtain ⟨address, word, mapped⟩ := repr.heapAddress
     obtain ⟨following, app, kinds, hit, rest⟩ := closureMatch_preservesExecutionState
       post mapped combined rfl rfl (saturated_capture_capacity combined room) take
-    exact ⟨refs, address, following, app, kinds, mapped, by rw [word]; exact hit, rest⟩
+    exact ⟨address, following, app, kinds, mapped, by rw [word]; exact hit, rest⟩
   · intro externals
     exact projection_entry_fuel spec positive bound (run externals).1 (lookup_bind_self _ _ _)
 

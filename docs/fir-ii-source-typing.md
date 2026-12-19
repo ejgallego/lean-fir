@@ -649,9 +649,18 @@ stays at zero while the ordinary box still gains a reference.
 
 Consider a freshly allocated ordinary closure followed by edits to
 its reference count and a call with too few arguments. The next
-allocation holds both rows. [The initial condition](../blueprint/FirBlueprint/Targets/EnlargedRoom.lean)
-is equivalent to liveness of the combined captures and the dispatch
-count bound. It accounts for any retains performed by the first take.
+allocation holds both rows. [The initial tests](../blueprint/FirBlueprint/Targets/EnlargedRoom.lean)
+answer two separate questions. `EnlargedLive` says every capture in the
+new row is live. `EnlargedCounts` says the live cells have room for the
+increments charged by `CaptureRoom`, taking earlier retains into account.
+The original `EnlargedRoom` is equivalent to their conjunction.
+
+The count test exactly characterizes this static bound. The underlying
+W6 capacity predicate checks only positions reachable by a successful
+retain prefix. If a dead reference precedes a full live cell, the
+static bound still checks the full cell. The ordered predicate never
+reaches it. This distinction matters on transfers that skip the scan.
+
 An ordinary address occurring twice in the first row and once in the
 second needs room for five increments on a shared first take and three
 on an exclusive one. The supplied arguments may also mention the
@@ -662,11 +671,20 @@ before taking it makes the dead address observable.
 
 At [export entry](../blueprint/FirBlueprint/Targets/CompiledPapRcReturn.lean)
 there are no older heap cells. The return and an immediate exclusive
-source take need no extra premise. If the first closure occurs in the
-arguments, require survival and room for those occurrences to establish
-live captures and a successful subsequent host match on the returned
-word. The match produces a related snapshot and preserves the reserve.
+source take need no extra premise. If the supplied arguments include
+the first closure, its survival exactly decides whether the row is
+live. For a subsequent host match, check its count only if it survives.
+The match produces a related snapshot and preserves the reserve even
+if the parent is dead. The snapshot records a pointer. Reading through
+it is a separate operation.
 The theorem starts from a supported export built by ordinary lowering.
+
+[The self-argument control](../blueprint/FirBlueprint/Targets/ShortCallControl.lean)
+proves both cases for arbitrary immediate inputs and caller suffixes.
+Without an increment the parent dies and the program takes seven source
+steps. With one increment the parent survives and it takes eight. Both
+checked exports return the enlarged closure and match it. These programs
+are hand-built LCNF. Upstream production is a separate question.
 
 The [checked entry theorem](../blueprint/FirBlueprint/Targets/CheckedUnderapplicationReturn.lean)
 derives this export from a successful ordinary compilation and safe

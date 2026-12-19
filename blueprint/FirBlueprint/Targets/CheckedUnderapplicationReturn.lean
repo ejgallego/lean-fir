@@ -62,10 +62,11 @@ theorem checked_underapplication_return
         final.nextLocation = 2 ∧
         (∃ after, Fir.LeanIR.Impure.takeClosureApplication final 1 =
           .ok (after, target.name, target.params.size, captures ++ values) ∧
-          ((0 < binderUses pap.fvarId args →
-              1 < owners ∧ owners - 1 + binderUses pap.fvarId args < UInt32.size) →
-            (∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
+          ((0 < binderUses pap.fvarId args → 1 < owners) ↔
+            ∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
               ∃ cell, findCell? final.heap l = some cell ∧ cell.live = true) ∧
+          ((0 < binderUses pap.fvarId args → 1 < owners →
+              owners - 1 + binderUses pap.fvarId args < UInt32.size) →
             ∃ address following application kinds,
               nextWitness.locations.lookup? 1 = some address ∧
               (closureMatchesFn target.name target.params.size (captures ++ values).size).invoke
