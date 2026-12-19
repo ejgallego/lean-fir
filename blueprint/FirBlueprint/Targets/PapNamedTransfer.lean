@@ -230,6 +230,39 @@ private theorem join_rows {args : Array Value}
   simpa only [← Array.toList_append, Array.extract_append_extract, Nat.zero_min,
     Nat.max_eq_right short, Array.extract_size] using append left right
 
+/-- The continuation and binding actually established by the saturated
+call. Keep the continuation from the call site, including its join points. -/
+structure CallbackSource (ready t : MachineState) (decl : LCNF.LetDecl .impure)
+    (k : LCNF.Code .impure) (d : LCNF.Decl .impure) (args : Array Value)
+    (body : LCNF.Code .impure) : Prop where
+  internal : d.value = .code body
+  control : t.control = .code body
+  bound : bindParams d.params args = .ok t.env
+  stack : t.frames = (pushBindFrame ready decl k).frames
+
+/-- Resume the receiver at the binding following the indirect call. -/
+def resumeReceiver (ready t : MachineState) (decl : LCNF.LetDecl .impure)
+    (k : LCNF.Code .impure) (value : Value) : MachineState :=
+  {t with
+    control := .code k
+    env := bind ready.env decl.fvarId value
+    joins := ready.joins
+    frames := ready.frames}
+
+/-- A returned parameter is bound at callback entry. Yield it and
+restore the receiver's saved environment and join points. -/
+theorem CallbackSource.project
+    {ready t : MachineState} {decl : LCNF.LetDecl .impure}
+    {k : LCNF.Code .impure} {d : LCNF.Decl .impure} {args : Array Value} {id : FVarId}
+    (source : CallbackSource ready t decl k d args (.return id))
+    (member : ∃ p ∈ d.params.toList, p.fvarId.name = id.name) :
+    ∃ value, lookup t.env id = some value ∧
+      NamedEntry.CoreSteps 2 t (resumeReceiver ready t decl k value) := by
+  obtain ⟨value, hit⟩ := (lookup_bindParams_iff source.bound).mpr member
+  refine ⟨value, hit, .step (second := {t with control := .yielded value}) ?_ (.step ?_ (.refl _))⟩
+  · simp [coreStep, source.control, lookupValue, hit]
+  · simp [coreStep, source.stack, pushBindFrame, resumeReceiver]
+
 /-- Recover the callback argument row and the actual bind at entry.
 The supplied binds are for the enclosing function and the intermediary.
 The indirect call is observed through two source steps, before and after
@@ -253,9 +286,9 @@ theorem NamedHop.enter (h : NamedHop a) {ready pending t : MachineState}
     lookup ready.env h.parameter = some (.object (.heap s.runtime.nextLocation)) ∧
     takeClosureApplication pending.runtime s.runtime.nextLocation =
       .ok (t.runtime, fn, d.params.size, caps) ∧
-    d.value = .code body ∧
+    CallbackSource ready t decl k d (caps ++ vs) body ∧
     invokeClosure pending (.object (.heap s.runtime.nextLocation)) vs = .next t ∧
-    (caps ++ vs).size = d.params.size ∧ bindParams d.params (caps ++ vs) = .ok t.env ∧
+    (caps ++ vs).size = d.params.size ∧
     SemanticValuesAtAbi ks.toList (caps ++ vs).toList := by
   obtain ⟨⟨_, path⟩, prog, hit, live, left⟩ := h.transfer steps clear
   have notEmpty : vs.isEmpty = false := by
@@ -284,8 +317,9 @@ theorem NamedHop.enter (h : NamedHop a) {ready pending t : MachineState}
   have short : caps.size < ks.size := by
     rw [declarationParameterKinds?_size_of_some a.params, evalArgs_size_of_ok a.read]
     exact a.short
-  refine ⟨chain path (.step push (.step invoke (.refl _))), program, hit, ?_, internal, ?_,
-    arity, bound, join_rows short.le left (steps.values h.caller classified fits read)⟩
+  refine ⟨chain path (.step push (.step invoke (.refl _))), program, hit, ?_,
+    ⟨internal, entered, bound, by rw [same, eq]⟩, ?_,
+    arity, join_rows short.le left (steps.values h.caller classified fits read)⟩
   · rw [runtime]; exact take
   · simpa only [coreStep, pc] using invoke
 

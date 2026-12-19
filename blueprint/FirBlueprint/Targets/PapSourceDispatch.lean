@@ -72,7 +72,7 @@ theorem source_dispatch_both
         | .object (.heap x) => x == l | _ => false) < UInt32.size) :
     (∃ n, NamedEntry.CoreSteps n a.start t) ∧
     SemanticValuesAtAbi ks.toList (caps ++ site.semanticArgs).toList ∧
-    bindParams d.params (caps ++ site.semanticArgs) = .ok t.env ∧
+    CallbackSource ready t decl k d (caps ++ site.semanticArgs) body ∧
     takeClosureApplication pending.runtime s.runtime.nextLocation =
       .ok (t.runtime, d.name, ks.size, caps) ∧
     EntersDirectBody site none pending.runtime s.runtime.nextLocation d ks caps ∧
@@ -80,7 +80,7 @@ theorem source_dispatch_both
       pending.runtime s.runtime.nextLocation d ks caps := by
   have call := site.valueEq
   rw [parameter] at call
-  obtain ⟨path, _, _, take, internal, _, _, bound, typed⟩ :=
+  obtain ⟨path, _, _, take, callState, _, _, typed⟩ :=
     h.enter steps clear control call classified fits site.argumentsEvaluated site.nonempty
       push invoke entered same
   have name : d.name = fn := beq_iff_eq.mp
@@ -89,9 +89,10 @@ theorem source_dispatch_both
     rw [Array.toList_map, List.Nodup, List.pairwise_map] at distinct
     exact distinct.imp fun ne eq => ne (congrArg FVarId.mk eq)
   have env := typed.semanticEnv_of_bindParams
-    (by rw [Array.length_toList, declarationParameterKinds?_size_of_some a.params]) bound
-  refine ⟨path, typed, bound, by rw [name, declarationParameterKinds?_size_of_some a.params]; exact take,
-    typed_dispatch_both site ordinary unique take internal bound (program ▸ a.pointwise)
+    (by rw [Array.length_toList, declarationParameterKinds?_size_of_some a.params]) callState.bound
+  refine ⟨path, typed, callState, by rw [name, declarationParameterKinds?_size_of_some a.params]; exact take,
+    typed_dispatch_both site ordinary unique take callState.internal callState.bound
+      (program ▸ a.pointwise)
     (program ▸ a.found)
     distinct (program ▸ a.params) caller ?_ output produces expects space⟩
   intro i hi hk

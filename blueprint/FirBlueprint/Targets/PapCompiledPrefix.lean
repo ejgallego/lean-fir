@@ -255,19 +255,20 @@ theorem compiled_dispatch_both
     (n : UInt64) (room : RetainRoom a)
     (effect : pending.runtime = replayBoxes h.before.runtime (receiverBox n)) :
     (∃ n, NamedEntry.CoreSteps n a.start t) ∧
+    CallbackSource ready t decl k d (caps ++ site.semanticArgs) body ∧
     PrefixDispatch h n site none (CallbackReady extra site.args site.semanticArgs result (CallbackState t)) ∧
     PrefixDispatch h n (selectSite (targets ctx.program) site) (some (targets ctx.program))
       (CallbackReady extra site.args site.semanticArgs result (CallbackState t)) := by
-  obtain ⟨path, typed, bound, take, left, right⟩ := source_dispatch_both h site program steps clear control
+  obtain ⟨path, typed, callState, take, left, right⟩ := source_dispatch_both h site program steps clear control
     parameter classified fits push invoke entered same distinct ordinary unique caller output
     produces expects space
   have count : ready.runtime.nextLocation = h.before.runtime.nextLocation + 1 := by
     rw [← push_runtime site control push, effect]
     rfl
   rw [effect] at left right take
-  exact ⟨path, left.prepend parameter room program unique distinct output steps count typed
-    (CallbackState t) (fun _ _ _ state => state _ _ take bound),
+  exact ⟨path, callState, left.prepend parameter room program unique distinct output steps count typed
+    (CallbackState t) (fun _ _ _ state => state _ _ take callState.bound),
     right.prepend parameter room program unique distinct output steps count typed
-      (CallbackState t) (fun _ _ _ state => state _ _ take bound)⟩
+      (CallbackState t) (fun _ _ _ state => state _ _ take callState.bound)⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
