@@ -13,18 +13,11 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 variable {context : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure}
   {env : Env} {rt : RuntimeState}
 
-/-- Compatible object representations can disagree directionally when
-the consumer demands one precise member of the object family. -/
-def ObjectGap (actual expected : AbiKind) : Prop :=
-  actual.isObjectLike = true ∧ expected.isObjectLike = true ∧
-    expected ≠ .tobject ∧ actual ≠ expected
-
 /-- A witness identifies either an ordinary argument index or the
 result slot. Captured fields are outside this suffix test. -/
 def CallGap (site : SaturatedClosureCallSite context decl env)
     (target : LCNF.Decl .impure) (expected : Array AbiKind) : Prop :=
-  (∃ (i : Nat) (hi : i < site.argumentKinds.size) (hj : i < expected.size),
-    ObjectGap site.argumentKinds[i] expected[i]) ∨
+  ArgumentGap site.argumentKinds expected ∨
   (∃ result, effectiveDeclarationResultKind? target = some result ∧ ObjectGap result site.resultKind)
 
 /-- Search the chosen declaration's entire list, including its
@@ -52,17 +45,14 @@ theorem callRefinement_iff_matcher_without_gap
     have comp := kindsLeanCompatible_of_kindsRefine args
     refine ⟨⟨comp, result, found, AbiKind.leanCompatible_of_refines fits⟩, ?_⟩
     rintro (arg | ⟨other, otherEq, gap⟩)
-    · have bad := (kindsRefine_eq_false_iff_of_kindsLeanCompatible comp).mpr arg
-      simp [args] at bad
+    · exact (kindsRefine_iff_no_argument_gap comp).mp args arg
     · have eq := Option.some.inj (otherEq.symm.trans found)
       subst other
       have bad := ((abiKind_leanCompatible_and_not_refines_iff _ _).mpr gap).2
       simp [fits] at bad
   · rintro ⟨⟨comp, result, found, ok⟩, good⟩
     refine ⟨?_, result, found, ?_⟩
-    · apply Bool.eq_true_of_not_eq_false
-      exact fun bad =>
-        good (.inl ((kindsRefine_eq_false_iff_of_kindsLeanCompatible comp).mp bad))
+    · exact (kindsRefine_iff_no_argument_gap comp).mpr fun gap => good (.inl gap)
     · apply Bool.eq_true_of_not_eq_false
       exact fun bad => good (.inr ⟨result, found,
         (abiKind_leanCompatible_and_not_refines_iff _ _).mp ⟨ok, bad⟩⟩)

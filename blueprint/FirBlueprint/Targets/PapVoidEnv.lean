@@ -21,45 +21,26 @@ theorem normalizePapArgs_length
     (normalizePapArgs ps args).length = min ps.length args.length := by
   simp [normalizePapArgs]
 
-private theorem mapM_evalArg_normalizePapArgs
-    (env : Env)
-    (ps : List (LCNF.Param .impure)) (args : List (LCNF.Arg .impure))
-    (hLen : ps.length = args.length)
-    (hVoid : ∀ pair ∈ ps.zip args,
-      checkedAbiKind? pair.1.type = .ok none → evalArg env pair.2 = .ok .erased) :
-    (normalizePapArgs ps args).mapM (evalArg env) = args.mapM (evalArg env) := by
-  induction ps generalizing args with
-  | nil =>
-      cases args with
-      | nil => rfl
-      | cons _ _ => simp at hLen
-  | cons p ps ih =>
-      cases args with
-      | nil => simp at hLen
-      | cons a args =>
-          simp only [List.length_cons, Nat.succ.injEq] at hLen
-          have hHead :
-              evalArg env (match checkedAbiKind? p.type with | .ok none => .erased | _ => a) =
-                evalArg env a := by
-            cases hAbi : checkedAbiKind? p.type with
-            | error _ => rfl
-            | ok kind? =>
-                cases kind? with
-                | none =>
-                    have hEval : evalArg env a = .ok .erased := hVoid (p, a) (by simp) hAbi
-                    exact hEval.symm
-                | some _ => rfl
-          have hTail :
-              (normalizePapArgs ps args).mapM (evalArg env) = args.mapM (evalArg env) := by
-            apply ih args hLen
-            intro pair hMem hAbi
-            exact hVoid pair (List.mem_cons_of_mem (p, a) hMem) hAbi
-          simp only [normalizePapArgs, List.zip_cons_cons, List.map_cons, List.mapM_cons]
-          change
-            (evalArg env (match checkedAbiKind? p.type with | .ok none => .erased | _ => a) >>=
-              fun hd => (normalizePapArgs ps args).mapM (evalArg env) >>= fun tl => pure (hd :: tl)) =
-            (evalArg env a >>= fun hd => args.mapM (evalArg env) >>= fun tl => pure (hd :: tl))
-          rw [hHead, hTail]
+/-- A read of a fixed row is unchanged by void normalization if it
+already agrees with reading an erased literal at each void slot. -/
+theorem mapM_normalizePapArgs {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type}
+    (read : LCNF.Arg .impure → m α)
+    {ps : List (LCNF.Param .impure)} {args : List (LCNF.Arg .impure)}
+    (len : ps.length = args.length)
+    (same : ∀ pair ∈ ps.zip args, checkedAbiKind? pair.1.type = .ok none →
+      read pair.2 = read .erased) :
+    (normalizePapArgs ps args).mapM read = args.mapM read := by
+  have eq : (normalizePapArgs ps args).map read = ((ps.zip args).map Prod.snd).map read := by
+    rw [normalizePapArgs, List.map_map, List.map_map]
+    apply List.map_congr_left
+    intro pair mem
+    simp only [Function.comp_apply]
+    split
+    · exact (same pair mem (by assumption)).symm
+    · rfl
+  rw [List.map_snd_zip (Nat.le_of_eq len.symm)] at eq
+  simpa only [List.mapM_map, Function.id_comp] using
+    congrArg (List.mapM (m := m) (id (α := m α))) eq
 
 /-- Normalizing arguments at `void` parameter positions to `.erased` preserves
 argument evaluation whenever the original arguments at those positions already
@@ -72,7 +53,7 @@ theorem papVoid_eval_normalize
       checkedAbiKind? pair.1.type = .ok none → evalArg env pair.2 = .ok .erased) :
     evalArgs env (normalizePapArgs ps args).toArray = evalArgs env args.toArray := by
   simp only [evalArgs, List.mapM_toArray]
-  rw [mapM_evalArg_normalizePapArgs env ps args hLen hVoid]
+  rw [mapM_normalizePapArgs (evalArg env) hLen hVoid]
 
 /-- After `normalizePapArgs`, every parameter whose ABI kind is `void` is paired
 with `.erased`. -/

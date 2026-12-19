@@ -657,13 +657,21 @@ works. A live object does not. This matters even if the emitted word
 is zero because the source stores the actual value in the closure.
 The proof derives that value from the typed parameter environment.
 
-Object-like fixed parameters must have general object kind. After the
-closure is bound, the supplied arguments must refine the parameter
-interval that starts at the actual capture count.
-A match at another offset would be insufficient. These comparisons in
-`CallRowFits` are conditional on successful source lookups. Support
-and argument compilation establish both lookups. No separate hypothesis
-about the emitted instructions is needed.
+The compiler checks the fixed row for ABI compatibility. Only
+object kinds can disagree with the direction required by the proof.
+For each precise object receiver the actual kind must agree. A tagged
+input therefore works at a tagged parameter. A general object input
+can still compile there, but the declaration alone cannot establish
+the stronger relation. Empty initial heaps still preclude related
+inputs requiring a heap address.
+
+After the closure is bound, the supplied arguments must refine the
+parameter interval starting at the actual capture count. A match at
+another offset would be insufficient. The comparisons in `CallRowFits`
+are conditional on successful source lookups. Validation provides
+these lookups. Normalizing the operands at void slots preserves their
+kinds and recovers the emitted capture descriptor. No separate
+assumption about emitted instructions is needed.
 
 For a [saturated projection](../blueprint/FirBlueprint/Targets/CheckedProjectionReturn.lean),
 the combined rows cover all parameters. Either row can supply the
@@ -677,7 +685,7 @@ caller can read every input tag and any tagged result after the call.
 
 The [projection controls](../blueprint/Tests/ClosureProjection.lean) put
 a UInt64 with its high bit set in either row, then return each parameter
-in turn. A supplied tag can have a more precise kind than the callback's
+in turn. A tag in either row can have a more precise kind than the callback's
 declared result. Both lowerings must preserve the caller's stack and
 the parent count. The general object pair is still a special case.
 

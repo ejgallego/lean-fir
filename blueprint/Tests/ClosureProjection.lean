@@ -282,14 +282,14 @@ run_cmd do
         unless read == n do throwError "changed constant"
 
 -- Place a scalar on either side of the capture boundary and return
--- each operand in turn. A supplied tag can also refine the call result.
+-- each operand in turn. A tag from either row can refine the call result.
 open Fir.Wasm in
 run_cmd do
   let n : UInt64 := 0xfedcba9876543210
   let general := LCNF.ImpureType.tobject
   let scalar := Value.scalar (.uint64 n)
   let tag := Value.object (.tagged 42)
-  for (front, precise) in [(true, false), (false, false), (true, true)] do
+  for (front, precise) in [(true, false), (false, false), (true, true), (false, true)] do
     let obj := if precise then taggedType else general
     let first := if front then u64Type else obj
     let second := if front then obj else u64Type

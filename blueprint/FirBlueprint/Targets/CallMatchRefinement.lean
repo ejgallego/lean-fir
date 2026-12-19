@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.CallArgumentGap
 import FirBlueprint.Targets.CallMatcherAdmission
 import FirBlueprint.Targets.CallRefinement
 
@@ -18,12 +19,11 @@ private theorem refines_of_leanCompatible_tobject
     (compatible : actual.leanCompatible expected = true)
     (expectedObjectLike : expected.isObjectLike = true → expected = .tobject) :
     actual.refines expected = true := by
-  simp only [AbiKind.leanCompatible, Bool.or_eq_true, Bool.and_eq_true] at compatible
-  rcases compatible with refined | ⟨actualObj, expectedObj⟩
-  · exact refined
-  · have expectedEq : expected = .tobject := expectedObjectLike expectedObj
-    subst expectedEq
-    cases actual <;> simp [AbiKind.isObjectLike] at actualObj <;> simp [AbiKind.refines]
+  apply Bool.eq_true_of_not_eq_false
+  intro failed
+  obtain ⟨_, obj, precise, _⟩ :=
+    (abiKind_leanCompatible_and_not_refines_iff _ _).mp ⟨compatible, failed⟩
+  exact precise (expectedObjectLike obj)
 
 /--
 Convert row-wise compiler compatibility (`kindsLeanCompatible`) into directional
@@ -36,15 +36,8 @@ theorem kindsRefine_of_leanCompatible_tobject
     (expectedObjectLike :
       ∀ k ∈ expected.toList, k.isObjectLike = true → k = .tobject) :
     kindsRefine actual expected = true := by
-  simp only [kindsLeanCompatible, Bool.and_eq_true] at compatible
-  simp only [kindsRefine, Bool.and_eq_true]
-  refine ⟨compatible.1, ?_⟩
-  rw [Array.all_eq_true] at compatible ⊢
-  intro index indexLt
-  have hPair := compatible.2 index indexLt
-  have hSndMem : ((actual.zip expected)[index]'indexLt).snd ∈ expected.toList :=
-    Array.mem_toList_iff.mpr (Array.of_mem_zip (Array.getElem_mem indexLt)).2
-  exact refines_of_leanCompatible_tobject hPair (expectedObjectLike _ hSndMem)
+  apply (kindsRefine_iff_no_argument_gap compatible).mpr
+  exact no_argument_gap_of_tobject fun k hk => expectedObjectLike k (Array.mem_toList_iff.mpr hk)
 
 /-- Exact saturation aligns compiler acceptance with the stronger
 proof-side ABI requirements when every expected object-like slot

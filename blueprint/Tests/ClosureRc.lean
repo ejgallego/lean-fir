@@ -19,6 +19,7 @@ namespace FirBlueprint.Tests.ClosureRc
 
 private inductive Callback
   | withVoid
+  | precise
   | literalVoid
   | projection
   | unreachableBody
@@ -48,8 +49,9 @@ private def program (body : Callback) (selfArg : Bool) (steps : List (Bool × Na
     Fir.LeanIR.ImpureProgram :=
   if body == .literalVoid then voidCall .erased steps else
   let ty := LCNF.ImpureType.tobject
-  let fixed := if body == .withVoid then LCNF.ImpureType.void else ty
-  let input := if body == .withVoid then LCNF.ImpureType.erased else ty
+  let first := if body == .precise then taggedType else ty
+  let fixed := if body == .withVoid then LCNF.ImpureType.void else first
+  let input := if body == .withVoid then LCNF.ImpureType.erased else first
   let last := if body == .scalarResult then u64Type else ty
   ShortCall.program steps (if selfArg then c else p)
     (if body == .unreachableBody then .unreach ty else .return z) fixed input last
@@ -85,9 +87,67 @@ example (literal : Bool) (steps : List (Bool × Nat)) :
     cases Option.some.inj (known.symm.trans types)
     cases Option.some.inj (supplied.symm.trans actual)
     constructor
-    · change ∀ k ∈ #[AbiKind.erased], k.isObjectLike = true → k = .tobject
+    · intro fields _
+      apply no_argument_gap_of_tobject
+      change ∀ k ∈ #[AbiKind.erased], k.isObjectLike = true → k = .tobject
       simp [AbiKind.isObjectLike]
     · decide +kernel
+
+-- The two callers differ only in the first input annotation. Both
+-- compile. Only a tagged local rules out a gap at the tagged formal.
+private def tagCall (precise : Bool) : Fir.LeanIR.ImpureProgram :=
+  let ty := LCNF.ImpureType.tobject
+  ShortCall.program [(true, 1)] p (.return z) taggedType (if precise then taggedType else ty) ty
+
+example (precise : Bool) :
+    let prog := tagCall precise
+    let kind := if precise then AbiKind.tagged else .tobject
+    CallRowFits prog (getElem prog.decls 1 (Nat.lt_succ_self 1))
+      (getElem prog.decls 0 (Nat.zero_lt_succ 1)) c #[kind, .tobject] #[.fvar u] #[.fvar p] ↔
+      precise = true := by
+  intro prog kind
+  let locals := semanticParameterLocalKinds
+    (getElem prog.decls 1 (Nat.lt_succ_self 1)).params.toList [kind, .tobject]
+  have params : declarationParameterKinds? prog (getElem prog.decls 0 (Nat.zero_lt_succ 1)) =
+      some #[.tagged, .tobject, .tobject] := by cases precise <;> cbv
+  have fixed : #[LCNF.Arg.fvar u].mapM (supportedArgKind? locals) = some #[kind] := by
+    cases precise <;> cbv
+  have added : #[LCNF.Arg.fvar p].mapM (supportedArgKind? (insertLocal locals c .tobject)) =
+      some #[.tobject] := by cases precise <;> cbv
+  constructor
+  · intro h
+    have noGap := (h.2 _ _ params added).1 _ fixed
+    cases precise
+    · have mismatch : ObjectGap .tobject .tagged := by simp [ObjectGap, AbiKind.isObjectLike]
+      exact False.elim (noGap ⟨0, by decide, by decide, mismatch⟩)
+    · rfl
+  · intro positive
+    subst precise
+    unfold CallRowFits
+    constructor
+    · intro pair mem void
+      change pair ∈ [(param x taggedType, LCNF.Arg.fvar u)] at mem
+      simp at mem
+      subst pair
+      cases void
+    intro expected row found supplied
+    cases Option.some.inj (found.symm.trans params)
+    cases Option.some.inj (supplied.symm.trans added)
+    constructor
+    · intro fields classified
+      cases Option.some.inj (classified.symm.trans fixed)
+      rintro ⟨i, hi, hj, _, _, _, different⟩
+      change i < 1 at hi
+      obtain rfl : i = 0 := by omega
+      exact different rfl
+    · decide +kernel
+
+run_cmd do
+  for precise in [false, true] do
+    let prog := tagCall precise
+    unless closureFlowSafeProgram prog && (checkUnifiedCompilation prog).isOk &&
+        (lowerSupportedWithClosureTargets prog (targets prog)).isOk do
+      throwError "tagged capture must compile in both callers"
 
 #guard rcBalance 1 [(false, 1), (true, 1)] = none
 #guard rcBalance 1 [(true, UInt32.size - 1), (false, 1)] = none
@@ -101,7 +161,7 @@ run_cmd do
       ([(true, 1), (false, 1), (true, 2)], 3)] do
     unless rcBalance 1 steps == some owners do
       throwError "wrong count for {repr steps}"
-    for body in [Callback.withVoid, .literalVoid, .projection, .unreachableBody, .scalarResult] do
+    for body in [Callback.withVoid, .literalVoid, .precise, .projection, .unreachableBody, .scalarResult] do
       for selfArg in [false, true] do
         let void := body == .withVoid || body == .literalVoid
         if selfArg && (void || owners == 1) then continue
@@ -122,12 +182,13 @@ run_cmd do
             old.live == (owners > 1) && old.rc == owners - 1 do
           throwError "wrong source closure or ownership for {cfg}"
         unless closureFlowSafeProgram prog do throwError "closure flow {cfg}"
+        let kind : AbiKind := if void then .erased else if body == .precise then .tagged else .tobject
         if !void then
           let some triple := prog.findDecl? `triple | throwError "missing callback"
           let some main := prog.findDecl? `main | throwError "missing main"
           let last : AbiKind := if body == .scalarResult then .uint64 else .tobject
-          unless declarationParameterKinds? prog triple == some #[.tobject, .tobject, last] &&
-              declarationParameterKinds? prog main == some #[.tobject, .tobject] do
+          unless declarationParameterKinds? prog triple == some #[kind, .tobject, last] &&
+              declarationParameterKinds? prog main == some #[kind, .tobject] do
             throwError "unexpected effective parameters for {cfg}"
         let .ok compiled := checkUnifiedCompilation prog | throwError "checked compilation {cfg}"
         let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
@@ -154,7 +215,7 @@ run_cmd do
             throwError "wrong target ownership for {cfg}"
           let read := projectClosureCapture heap store.host.closureDispatch store.host.closureDescriptors
             object `triple 3 2
-          let .ok (.word32 a) := read 0 (if void then .erased else .tobject)
+          let .ok (.word32 a) := read 0 kind
             | throwError "missing fixed capture {cfg}"
           let .ok (.word32 b) := read 1 .tobject | throwError "missing second capture"
           let added : UInt32 := if selfArg then UInt32.ofNat heapBase else 85
@@ -214,7 +275,9 @@ example (front shared : Bool) :
   cases Option.some.inj (known.symm.trans types)
   cases Option.some.inj (supplied.symm.trans actual)
   constructor
-  · intro k hk
+  · intro fields _
+    apply no_argument_gap_of_tobject
+    intro k hk
     cases front
     · change k ∈ #[AbiKind.tobject] at hk
       simp at hk

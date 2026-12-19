@@ -66,33 +66,6 @@ private theorem partial_foldlM_list_inv
           · simp [hLen]
           · simp [List.zip_cons_cons, List.all_cons, hCompat, hAll]
 
-private theorem list_map_snd_zip_of_length_eq
-    {α β : Type} {xs : List α} {ys : List β} (h : xs.length = ys.length) :
-    (xs.zip ys).map Prod.snd = ys := by
-  induction xs generalizing ys with
-  | nil =>
-      cases ys with
-      | nil => rfl
-      | cons _ _ => simp at h
-  | cons _ xs ih =>
-      cases ys with
-      | nil => simp at h
-      | cons _ _ =>
-          simp only [List.length_cons, Nat.succ.injEq] at h
-          simp [List.zip_cons_cons, ih h]
-
-private theorem abiKind_refines_of_leanCompatible_tobject
-    {actual expected : AbiKind}
-    (compat : actual.leanCompatible expected = true)
-    (coarse : expected.isObjectLike = true → expected = .tobject) :
-    actual.refines expected = true := by
-  simp only [AbiKind.leanCompatible, Bool.or_eq_true, Bool.and_eq_true] at compat
-  rcases compat with hRef | ⟨hActObj, hExpObj⟩
-  · exact hRef
-  · have hEq : expected = .tobject := coarse hExpObj
-    subst hEq
-    cases actual <;> simp_all [AbiKind.isObjectLike, AbiKind.refines]
-
 /-- Successful compilation of partial-application arguments produces one capture
 kind per fixed argument (including `void`/erased parameter lanes), each
 Lean-compatible with the corresponding prefix of `declarationParameterKinds?`. -/
@@ -139,35 +112,10 @@ theorem partial_prefix_compatible
         ((((target.params.extract 0 fixed.size).zip fixed).zip (ks.extract 0 fixed.size)).toList).map
           Prod.snd = (ks.extract 0 fixed.size).toList := by
       rw [Array.toList_zip]
-      apply list_map_snd_zip_of_length_eq
+      apply List.map_snd_zip
       rw [Array.length_toList, Array.length_toList, hZip1Size, hKsExtractSize]
     rw [hMapSnd] at hAll
     rw [← Array.all_toList, Array.toList_zip]
     simpa [hFieldsEq] using hAll
-
-/-- Directional ABI refinement holds for a compiled partial-application prefix
-when every object-like expected parameter kind in that prefix is `.tobject`.
-Without this coarseness hypothesis, Lean object-family compatibility does not
-automatically imply directional refinement (e.g., `.tobject` vs `.object`). -/
-theorem partial_prefix_refines
-    {context : Fir.Wasm.Context}
-    {target : LCNF.Decl .impure}
-    {fixed : Array (LCNF.Arg .impure)}
-    {code : List Fir.Wasm.Instruction}
-    {fields ks : Array AbiKind}
-    (h : compilePartialArguments context target fixed = .ok (code, fields))
-    (parameters : declarationParameterKinds? context.program target = some ks)
-    (coarseExpected : ∀ k ∈ ks.extract 0 fields.size, k.isObjectLike = true → k = .tobject) :
-    kindsRefine fields (ks.extract 0 fields.size) = true := by
-  have hCompat := (partial_prefix_compatible h parameters).2
-  simp only [kindsLeanCompatible, Bool.and_eq_true] at hCompat
-  simp only [kindsRefine, Bool.and_eq_true]
-  refine ⟨hCompat.1, ?_⟩
-  rw [Array.all_eq_true] at hCompat ⊢
-  intro i hi
-  have hPair := hCompat.2 i hi
-  have hMem : (fields.zip (ks.extract 0 fields.size))[i].2 ∈ ks.extract 0 fields.size :=
-    (Array.of_mem_zip (Array.getElem_mem hi)).2
-  exact abiKind_refines_of_leanCompatible_tobject hPair (coarseExpected _ hMem)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

@@ -25,26 +25,17 @@ theorem abiKind_leanCompatible_and_not_refines_iff (a b : AbiKind) :
     simp [AbiKind.leanCompatible, AbiKind.refines, AbiKind.isObjectLike] <;>
     decide
 
-private theorem exists_false_of_not_forall_true
-    {n : Nat} (p : (i : Nat) → i < n → Bool)
-    (h : ¬ ∀ i (hi : i < n), p i hi = true) :
-    ∃ (i : Nat) (hi : i < n), p i hi = false := by
-  induction n with
-  | zero =>
-      exact False.elim (h fun _ hi => False.elim (Nat.not_lt_zero _ hi))
-  | succ k ih =>
-      cases hp : p k (Nat.lt_succ_self k) with
-      | false => exact ⟨k, Nat.lt_succ_self k, hp⟩
-      | true =>
-          have hSub : ¬ ∀ i (hi : i < k), p i (Nat.lt_succ_of_lt hi) = true := by
-            intro hAll
-            apply h
-            intro i hi
-            cases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with
-            | inl hlt => exact hAll i hlt
-            | inr heq => subst heq; exact hp
-          obtain ⟨i, hi, hFalse⟩ := ih (fun i hi => p i (Nat.lt_succ_of_lt hi)) hSub
-          exact ⟨i, Nat.lt_succ_of_lt hi, hFalse⟩
+/-- Compatible object representations can disagree directionally when
+the consumer demands one precise member of the object family. -/
+def ObjectGap (actual expected : AbiKind) : Prop :=
+  actual.isObjectLike = true ∧ expected.isObjectLike = true ∧
+    expected ≠ .tobject ∧ actual ≠ expected
+
+/-- A source or compiled row disagrees with a precise object receiver
+at a position present in both rows. Length and scalar compatibility
+are checked separately by the compiler. -/
+def ArgumentGap (actual expected : Array AbiKind) : Prop :=
+  ∃ (i : Nat) (hi : i < actual.size) (hj : i < expected.size), ObjectGap actual[i] expected[i]
 
 /-- Given `kindsLeanCompatible a b = true`, directional array refinement fails
 if and only if some index witnesses a non-refining object-family pair (distinct
@@ -58,43 +49,38 @@ theorem kindsRefine_eq_false_iff_of_kindsLeanCompatible
           b[i] ≠ .tobject ∧ a[i] ≠ b[i] := by
   simp only [kindsLeanCompatible, Bool.and_eq_true] at compat
   obtain ⟨hSizeBool, hAllCompat⟩ := compat
-  have hSize : a.size = b.size := beq_iff_eq.mp hSizeBool
-  have hCompatAt : ∀ i (hi : i < a.size) (hj : i < b.size),
-      a[i].leanCompatible b[i] = true := by
-    intro i hi hj
-    have hZipLt : i < (a.zip b).size := by
-      rw [Array.size_zip]
-      exact Nat.lt_min.mpr ⟨hi, hj⟩
-    have hPair := (Array.all_eq_true.mp hAllCompat) i hZipLt
-    simpa [Array.getElem_zip] using hPair
   simp only [kindsRefine, hSizeBool, Bool.true_and]
   constructor
-  · intro hAllFalse
-    have hNotAll : ¬ ((a.zip b).all (fun pair => pair.fst.refines pair.snd) = true) :=
-      Bool.eq_false_iff.mp hAllFalse
-    rw [Array.all_eq_true] at hNotAll
-    obtain ⟨i, hZipLt, hRefZipFalse⟩ :=
-      exists_false_of_not_forall_true
-        (fun i hZipLt => (a.zip b)[i].fst.refines (a.zip b)[i].snd) hNotAll
-    have hi : i < a.size := by
-      have hMin : i < min a.size b.size := by simpa [Array.size_zip] using hZipLt
-      exact Nat.lt_of_lt_of_le hMin (Nat.min_le_left _ _)
-    have hj : i < b.size := hSize ▸ hi
-    have hRefFalse : a[i].refines b[i] = false := by
-      simpa [Array.getElem_zip] using hRefZipFalse
-    have hGap := (abiKind_leanCompatible_and_not_refines_iff a[i] b[i]).mp
-      ⟨hCompatAt i hi hj, hRefFalse⟩
-    exact ⟨i, hi, hj, hGap⟩
-  · rintro ⟨i, hi, hj, hObjA, hObjB, hNeTobj, hNe⟩
-    have hRefFalse : a[i].refines b[i] = false :=
-      ((abiKind_leanCompatible_and_not_refines_iff a[i] b[i]).mpr
-        ⟨hObjA, hObjB, hNeTobj, hNe⟩).2
-    apply Bool.eq_false_iff.mpr
-    intro hAllTrue
-    have hZipLt : i < (a.zip b).size := by
-      rw [Array.size_zip]
-      exact Nat.lt_min.mpr ⟨hi, hj⟩
-    have hPair := (Array.all_eq_true.mp hAllTrue) i hZipLt
-    simp [Array.getElem_zip, hRefFalse] at hPair
+  · intro failed
+    obtain ⟨i, bound, refused⟩ := Array.all_eq_false.mp failed
+    have lt := Nat.lt_min.mp (by simpa only [Array.size_zip] using bound :
+      i < min a.size b.size)
+    refine ⟨i, lt.1, lt.2, ?_⟩
+    apply (abiKind_leanCompatible_and_not_refines_iff _ _).mp
+    have ok := Array.all_eq_true.mp hAllCompat i bound
+    simpa only [Array.getElem_zip] using And.intro ok (Bool.eq_false_iff.mpr refused)
+  · rintro ⟨i, hi, hj, gap⟩
+    have failed := ((abiKind_leanCompatible_and_not_refines_iff _ _).mpr gap).2
+    have bound : i < (a.zip b).size := by rw [Array.size_zip]; exact Nat.lt_min.mpr ⟨hi, hj⟩
+    apply Array.all_eq_false.mpr
+    refine ⟨i, bound, ?_⟩
+    simpa only [Array.getElem_zip] using Bool.eq_false_iff.mp failed
+
+/-- Once the compiler has checked compatibility, excluding an object
+gap is necessary and sufficient for directional refinement. -/
+theorem kindsRefine_iff_no_argument_gap {actual expected : Array AbiKind}
+    (compatible : kindsLeanCompatible actual expected = true) :
+    kindsRefine actual expected = true ↔ ¬ ArgumentGap actual expected := by
+  have bad : kindsRefine actual expected = false ↔ ArgumentGap actual expected :=
+    kindsRefine_eq_false_iff_of_kindsLeanCompatible compatible
+  rw [← bad]
+  cases kindsRefine actual expected <;> decide
+
+/-- General object receivers rule out an object gap for every source row. -/
+theorem no_argument_gap_of_tobject {actual expected : Array AbiKind}
+    (coarse : ∀ k ∈ expected, k.isObjectLike = true → k = .tobject) :
+    ¬ ArgumentGap actual expected := by
+  rintro ⟨i, _, hj, _, object, precise, _⟩
+  exact precise (coarse _ (Array.getElem_mem hj) object)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

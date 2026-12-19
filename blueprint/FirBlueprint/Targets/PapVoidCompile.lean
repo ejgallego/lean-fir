@@ -1,3 +1,5 @@
+import FirBlueprint.Targets.PapParameterKinds
+import FirBlueprint.Targets.PapVoidFold
 import FirBlueprint.Targets.PapVoidEnv
 
 open Lean Lean.Compiler Fir.Wasm
@@ -60,15 +62,6 @@ private theorem list_zip_map_snd
   | x :: xs, y :: ys => by
       simp [list_zip_map_snd f xs ys]
 
-private theorem list_zip_map_fst
-    {α β γ : Type} (f : α → β) :
-    ∀ (xs : List α) (zs : List γ),
-      (xs.map f).zip zs = (xs.zip zs).map fun pair => (f pair.1, pair.2)
-  | [], _ => rfl
-  | _ :: _, [] => rfl
-  | x :: xs, z :: zs => by
-      simp [list_zip_map_fst f xs zs]
-
 private theorem fold_map_step
     {α β γ ε : Type}
     {f : α → γ}
@@ -121,7 +114,7 @@ theorem papVoid_compile_normalize
         rw [hexp] at h
         simp only [← Array.foldlM_toList] at h ⊢
         simp only [Array.toList_zip] at h ⊢
-        rw [list_zip_map_snd, list_zip_map_fst]
+        rw [list_zip_map_snd, List.zip_map_left]
         refine fold_map_step ?_ _ _ _ h
         intro acc pair acc' hstep
         rcases pair with ⟨⟨param, arg⟩, expected⟩
@@ -134,6 +127,31 @@ theorem papVoid_compile_normalize
             rw [hpart] at hstep
             erw [hpartNorm]
             exact hstep
+
+/-- After normalizing the fixed arguments, ordinary argument compilation
+reproduces both the partial application's code and its field kinds.
+A variable at a void slot can change the instruction sequence before
+normalization. -/
+theorem normalized_compile_args
+    {context : Fir.Wasm.Context} {target : LCNF.Decl .impure}
+    {fixed : Array (LCNF.Arg .impure)}
+    {argCode : List Fir.Wasm.Instruction} {fields : Array AbiKind}
+    (compiled : compilePartialArguments context target fixed = .ok (argCode, fields))
+    (fits : fixed.size ≤ target.params.size) :
+    compileArgs context
+      (normalizePapArgs (target.params.extract 0 fixed.size).toList fixed.toList).toArray =
+      .ok (argCode, fields) := by
+  let ps := (target.params.extract 0 fixed.size).toList
+  let normalized := (normalizePapArgs ps fixed.toList).toArray
+  have size : normalized.size = fixed.size := by
+    simp [normalized, normalizePapArgs_length, ps]
+    omega
+  have success : compilePartialArguments context target normalized = .ok (argCode, fields) :=
+    papVoid_compile_normalize compiled
+  obtain ⟨params, checked, _, paramSize⟩ := papParameters_of_partial compiled
+  apply papArguments_erasedSafe success checked (by rw [size]; exact fits) paramSize
+  rw [size]
+  simpa only [normalized, List.toList_toArray] using papVoid_normalize_erased ps fixed.toList
 
 /-- Normalizing void operands exposes the exact argument reads of a full
 declaration call. Both the code and the ABI row are preserved. -/

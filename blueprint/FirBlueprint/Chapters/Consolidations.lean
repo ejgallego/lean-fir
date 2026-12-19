@@ -4376,15 +4376,28 @@ the canonical operand. Otherwise the partial compiler keeps the ordinary
 operand. Induct through the zipped rows with the same accumulator.
 :::
 
+:::theorem "unified-reuse-closure-void-read" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.mapM_normalizePapArgs") (autoDeps := false)
+Pair equal-length parameter and argument rows. If each argument at
+a void slot gives the same read as an erased literal, normalizing
+those slots preserves the ordered sequence of reads. This applies
+both to evaluation and to kind lookup.
+:::
+
+:::proof "unified-reuse-closure-void-read"
+Read the paired operands before and after normalization. At every
+position the two reads agree. Sequencing these identical lists in a
+lawful monad gives the same result.
+:::
+
 :::theorem "unified-reuse-closure-void-eval" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papVoid_eval_normalize") (autoDeps := false)
 For rows of equal length, replacing void arguments by literal erased
 arguments preserves evaluation if those arguments already evaluate to
 the erased value.
 :::
 
-:::proof "unified-reuse-closure-void-eval"
-Evaluate the rows together. Each replacement preserves the head result
-and each unchanged head propagates the same success or failure.
+:::proof "unified-reuse-closure-void-eval" (uses := "unified-reuse-closure-void-read")
+Use source evaluation as the read. Evaluating the erased literal
+gives the erased value in every environment.
 :::
 
 :::theorem "unified-reuse-closure-void-canonical" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papVoid_normalize_erased") (autoDeps := false)
@@ -4407,6 +4420,18 @@ length. At a void parameter the compiler already emits the canonical
 lane. Transport the successful fold one pair at a time.
 :::
 
+:::theorem "unified-reuse-closure-void-normalized" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.normalized_compile_args") (autoDeps := false)
+When the prefix fits and partial application compiles, ordinary
+compilation of the normalized row reproduces the emitted instructions
+and capture kinds.
+:::
+
+:::proof "unified-reuse-closure-void-normalized" (uses := "unified-reuse-closure-pap-parameters, unified-reuse-closure-void-compile, unified-reuse-closure-void-canonical, unified-reuse-closure-void-fold")
+Recover the checked parameter row. Normalization preserves its fixed
+prefix length and the partial compilation. Each void slot now holds
+a literal erased operand, so ordinary compilation agrees.
+:::
+
 :::theorem "unified-reuse-closure-pap-operands-regular" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papOperands_regular") (autoDeps := false)
 A non-void fixed prefix that evaluates successfully and compiles as
 ordinary arguments supplies the operand row for PAP simulation.
@@ -4424,10 +4449,9 @@ value, a row of ordinary arguments produces the emitted instructions,
 capture kinds and source values. This includes variables in void slots.
 :::
 
-:::proof "unified-reuse-closure-pap-operands-void" (uses := "unified-reuse-closure-pap-parameters, unified-reuse-closure-void-compile, unified-reuse-closure-void-eval, unified-reuse-closure-void-canonical, unified-reuse-closure-void-fold")
-Use the normalized row as the witness. Partial compilation and evaluation
-are preserved. The normalized void arguments are literal erased arguments,
-so ordinary compilation now agrees as well.
+:::proof "unified-reuse-closure-pap-operands-void" (uses := "unified-reuse-closure-void-eval, unified-reuse-closure-void-normalized")
+Use the normalized row as the witness. It evaluates to the original
+captures and compiles as ordinary arguments to the required code.
 :::
 
 :::theorem "unified-reuse-closure-pap-allocation" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_allocation") (autoDeps := false)

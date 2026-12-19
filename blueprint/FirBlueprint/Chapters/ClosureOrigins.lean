@@ -430,17 +430,17 @@ successful branch records its own count, so no other count can provide
 that matcher.
 :::
 
-:::definition "closure-origin-gap" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectGap, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CallGap") (autoDeps := false)
-A gap occurs at an ordinary argument or the result when both kinds
-are object-like but differ, and the receiving kind is more specific
-than the general object kind. The argument index is relative to the
-uncaptured suffix.
+:::definition "closure-origin-gap" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectGap, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ArgumentGap, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CallGap") (autoDeps := false)
+An object gap occurs when two object-like kinds differ and the
+receiver requires a precise kind. For a row, a common index witnesses
+the gap. For a saturated call, check the uncaptured argument suffix
+and the result. For a partial application, check the fixed prefix.
 :::
 
-:::theorem "closure-origin-diagnosis" (parent := "execution") (uses := "closure-origin-gap") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.abiKind_leanCompatible_and_not_refines_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.kindsRefine_eq_false_iff_of_kindsLeanCompatible") (autoDeps := false)
+:::theorem "closure-origin-diagnosis" (parent := "execution") (uses := "closure-origin-gap") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.abiKind_leanCompatible_and_not_refines_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.kindsRefine_eq_false_iff_of_kindsLeanCompatible, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.kindsRefine_iff_no_argument_gap") (autoDeps := false)
 Among Lean-compatible kinds, failure of directional refinement is
-exactly an object gap. For compatible arrays it is witnessed at a common
-in-bounds index.
+exactly an object gap. Compatible rows refine in the required direction
+if and only if no such index exists.
 :::
 
 :::proof "closure-origin-diagnosis"
@@ -461,15 +461,25 @@ refinement would identify a gap in either the argument suffix or the
 result, contradicting the hypothesis.
 :::
 
-:::theorem "closure-origin-broad" (parent := "execution") (uses := "closure-origin-refinement") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_candidate_iff_refinement") (autoDeps := false)
+:::theorem "closure-origin-coarse" (parent := "execution") (uses := "closure-origin-gap") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.no_argument_gap_of_tobject") (autoDeps := false)
+If every object-like receiver has the general object kind, no
+argument row can have an object gap with that receiver row.
+:::
+
+:::proof "closure-origin-coarse"
+A witness would select a precise object receiver in the row.
+:::
+
+:::theorem "closure-origin-broad" (parent := "execution") (uses := "closure-origin-refinement") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.kindsRefine_of_leanCompatible_tobject, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_candidate_iff_refinement") (autoDeps := false)
 If each object-like receiving slot expects the general object kind,
 success at the saturated capture count alone is equivalent to directional
 refinement.
 :::
 
-:::proof "closure-origin-broad" (uses := "closure-origin-admission")
-For these receivers every compatible object kind refines the expected
-kind. Non-object lanes already require equality.
+:::proof "closure-origin-broad" (uses := "closure-origin-admission, closure-origin-coarse, closure-origin-diagnosis")
+The general receivers rule out a gap in the argument row. The same
+reasoning applies to the result. Compatibility therefore implies
+refinement on both sides of the call.
 :::
 
 :::theorem "closure-origin-unique" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closure_site_unique, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closure_resolution_unique") (autoDeps := false)
@@ -1000,16 +1010,15 @@ differs from the fresh name. Erased arguments do not read a name.
 Use the domain of the parameter binding to rule out a lookup of the fresh name.
 :::
 
-:::theorem "closure-origin-partial" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.partial_prefix_compatible, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.partial_prefix_refines") (autoDeps := false)
+:::theorem "closure-origin-partial" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.partial_prefix_compatible") (autoDeps := false)
 Compiling partial arguments produces as many descriptor kinds as
 arguments. They are compatible with the matching parameter prefix.
-They refine that prefix when every object receiver there is general.
 :::
 
 :::proof "closure-origin-partial"
 Follow the zipped compiler fold and recover each individual
-compatibility check. On the stated receivers, each successful check
-implies directional refinement.
+compatibility check. The second projection of the zip gives the same
+prefix because the compiler checks its length.
 :::
 
 :::theorem "closure-origin-precise" (parent := "execution") (uses := "closure-origin-safe") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.declarationParamKind?_of_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameterKind_at_index_of_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameterKinds_of_two_param_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projectionSafe_of_return_param, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projectionSafe_of_two_param_return") (autoDeps := false)
@@ -1377,14 +1386,16 @@ through the variable lookups in the given context.
 :::
 
 :::theorem "closure-origin-argument-kinds" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.validated_call_arguments") (autoDeps := false)
-In a supported caller, classify the supplied arguments using the
+In a supported caller, the compiler agrees with the input locals.
+They classify the fixed arguments. Classify the supplied arguments using the
 entry parameters and the additional closure binding. The result is
 exactly the kind array emitted by argument compilation, even after
 a sequence of reference count edits.
 :::
 
 :::proof "closure-origin-argument-kinds" (uses := "closure-origin-entry-kinds, closure-origin-validation, closure-origin-scope, closure-origin-semantic")
-Recover the validated call and the kind of its binder. Extend
+The supported partial application classifies its operands in the
+original locals. Recover the validated call and the kind of its binder. Extend
 agreement on the parameter locals by that binding. The count edits
 introduce no variables. Compiling the checked arguments therefore
 gives the same kinds as the source lookups.
@@ -1432,13 +1443,29 @@ its local kind with its actual binding. The only value of erased
 kind is the erased value.
 :::
 
-:::definition "closure-origin-row-fit" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CallRowFits") (autoDeps := false)
+:::theorem "closure-origin-fields" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.validated_capture_kinds") (autoDeps := false)
+Suppose validation agrees with the generated locals and classifies
+the fixed arguments. At void positions require erased kind. Then
+successful partial compilation records exactly those source kinds
+as the capture descriptor.
+:::
+
+:::proof "closure-origin-fields" (uses := "unified-reuse-closure-void-read, unified-reuse-closure-void-normalized")
+Normalize the fixed row. This preserves the source kinds even when
+a variable read becomes a literal. Agreement on locals identifies
+the ordinary compile of the normalized row with those kinds. Its
+instructions and kinds are exactly the ones emitted by the partial
+compiler.
+:::
+
+:::definition "closure-origin-row-fit" (parent := "execution") (uses := "closure-origin-gap") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CallRowFits") (autoDeps := false)
 Check each fixed operand at a void parameter before binding the
 closure. It must have erased kind in the caller's parameter environment.
-Among the effective kinds of the fixed parameters, object-like kinds
-must be general objects. Check the supplied arguments after binding
-the closure. Their kinds must refine the parameter interval starting
-at the capture count.
+The fixed kinds must have no object gap with the parameter prefix.
+For example, a tagged input fits a tagged parameter. A general object
+input gives too little information, even if its current value is a tag.
+Check the supplied arguments after binding the closure. Their kinds
+must refine the parameter interval starting at the capture count.
 
 The comparisons use successful source lookups. A separate support
 argument establishes that the lookups succeed.
@@ -1450,8 +1477,9 @@ general objects. Any row of variables then fits at the capture count
 if the two rows together fit within the arity.
 :::
 
-:::proof "closure-origin-object-row-fit" (uses := "closure-origin-kind, closure-origin-suffix, closure-origin-value-prefix")
-None of the fixed parameters is void. Trace each successful lookup
+:::proof "closure-origin-object-row-fit" (uses := "closure-origin-kind, closure-origin-suffix, closure-origin-value-prefix, closure-origin-coarse")
+No fixed parameter is void or requires a precise object.
+Trace each successful lookup
 to the binder or an input parameter. Its kind is object-like.
 Compare the supplied kinds with the corresponding interval of
 general object parameters.
@@ -1465,13 +1493,14 @@ and compile. Their kinds refine the corresponding parameter intervals,
 and the closure binder is fresh in the input environment.
 :::
 
-:::proof "closure-origin-object-operands" (uses := "closure-origin-unbound, closure-origin-operands, closure-origin-evaluate, unified-reuse-closure-pap-parameters, closure-origin-argument-kinds, closure-origin-related-inputs, closure-origin-void, closure-origin-partial, closure-origin-sizes")
+:::proof "closure-origin-object-operands" (uses := "closure-origin-unbound, closure-origin-operands, closure-origin-evaluate, unified-reuse-closure-pap-parameters, closure-origin-argument-kinds, closure-origin-related-inputs, closure-origin-void, closure-origin-partial, closure-origin-fields, closure-origin-diagnosis, closure-origin-sizes")
 Bind the parameters and recover both operand evaluations. The
 represented inputs type this environment, so a capture at a void
-position evaluates to the erased value. Read the target kinds
-from the compiled partial application and the supplied kinds from
-the validated caller. These are the lookups needed to compare the
-two intervals. The number of captures is the length of the fixed row.
+position evaluates to the erased value. The compiler establishes
+compatibility of the fixed prefix. Its field kinds agree with the
+source row, so the absence of an object gap gives refinement. Read
+the supplied kinds from the validated caller and compare them at
+the actual capture count.
 :::
 
 :::definition "closure-origin-binder-uses" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.binderUses") (autoDeps := false)
