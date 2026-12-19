@@ -45,18 +45,25 @@ private theorem OperandSteps.before {start s stop : MachineState} {extra : Local
     obtain ⟨n, rest⟩ := tail
     exact ih ⟨n + 1, .step (by simp [coreStep, control, ok, MachineState.continueWith]) rest⟩
 
-private theorem OperandSteps.frame {start s : MachineState} {extra : LocalKinds} {x : FVarId}
-    (steps : OperandSteps start s extra) (clear : findLocalKind? extra x = none) :
-    s.program = start.program ∧ lookup s.env x = lookup start.env x := by
+/-- Producer lets preserve both the source program and the caller stack. -/
+theorem OperandSteps.preserved {first last : MachineState} {extra : LocalKinds}
+    (steps : OperandSteps first last extra) :
+    last.program = first.program ∧ last.frames = first.frames := by
   induction steps with
   | nil => exact ⟨rfl, rfl⟩
+  | step _ _ _ _ ih => exact ih
+
+private theorem OperandSteps.frame {start s : MachineState} {extra : LocalKinds} {x : FVarId}
+    (steps : OperandSteps start s extra) (clear : findLocalKind? extra x = none) :
+    lookup s.env x = lookup start.env x := by
+  induction steps with
+  | nil => rfl
   | step _ _ _ _ ih =>
     simp only [findLocalKind?, beq_iff_eq] at clear
     split at clear
     · contradiction
     · rename_i ne
-      exact ⟨(ih clear).1, by
-        simp [MachineState.continueWith, Fir.LeanIR.Impure.bind, lookup, ne, (ih clear).2]⟩
+      simp [MachineState.continueWith, Fir.LeanIR.Impure.bind, lookup, ne, ih clear]
 
 variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
   {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
@@ -195,7 +202,8 @@ theorem NamedHop.transfer (h : NamedHop a) {ready : MachineState} {extra : Local
   have lookupAt := lookup_bindParams_getElem h.distinct h.bound h.index h.valid
   rw [Array.getElem?_eq_getElem ((bindParams_size_eq h.bound).symm ▸ h.valid)] at selected
   rw [Option.some.inj selected] at lookupAt
-  obtain ⟨programEq, frame⟩ := steps.frame clear
+  have programEq := steps.preserved.1
+  have frame := steps.frame clear
   refine ⟨?_, programEq.trans program, frame.trans lookupAt, LivePap.prepare
     (start := h.entry) carried steps, typed⟩
   have nonempty : h.values.isEmpty = false := by
@@ -249,6 +257,17 @@ def resumeReceiver (ready t : MachineState) (decl : LCNF.LetDecl .impure)
     joins := ready.joins
     frames := ready.frames}
 
+/-- Return a local to the actual pending binder, preserving the remaining
+stack. Neither the call kind nor the origin of the local matters. -/
+theorem return_to_bind {t : MachineState} {id x : FVarId} {value : Value}
+    {k : LCNF.Code .impure} {env : Env} {joins : JoinEnv} {frames}
+    (control : t.control = .code (.return id)) (hit : lookup t.env id = some value)
+    (stack : t.frames = .bind x k env joins :: frames) :
+    CoreSteps 2 t {t with control := .code k, env := bind env x value, joins, frames} := by
+  refine .step (second := {t with control := .yielded value}) ?_ (.step ?_ (.refl _))
+  · simp [coreStep, control, lookupValue, hit]
+  · simp [coreStep, stack]
+
 /-- A returned parameter is bound at callback entry. Yield it and
 restore the receiver's saved environment and join points. -/
 theorem CallbackSource.project
@@ -259,9 +278,7 @@ theorem CallbackSource.project
     ∃ value, lookup t.env id = some value ∧
       NamedEntry.CoreSteps 2 t (resumeReceiver ready t decl k value) := by
   obtain ⟨value, hit⟩ := (lookup_bindParams_iff source.bound).mpr member
-  refine ⟨value, hit, .step (second := {t with control := .yielded value}) ?_ (.step ?_ (.refl _))⟩
-  · simp [coreStep, source.control, lookupValue, hit]
-  · simp [coreStep, source.stack, pushBindFrame, resumeReceiver]
+  exact ⟨value, hit, return_to_bind source.control hit source.stack⟩
 
 /-- Recover the callback argument row and the actual bind at entry.
 The supplied binds are for the enclosing function and the intermediary.

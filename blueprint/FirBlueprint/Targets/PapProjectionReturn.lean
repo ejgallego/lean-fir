@@ -7,14 +7,15 @@ import FirBlueprint.Targets.PapResumeRead
 import FirBlueprint.Targets.PapResumeTest
 import FirBlueprint.Targets.PapResumeExit
 import FirBlueprint.Targets.SourceFuel
+import Fir.LeanIR.Passes.AlphaEqvCode
 
 /-!
 # Returning a projected parameter through a named receiver
 
 Invert the actual lowered body and read its adapted local. Follow the saved
 call frame and leave the failed match labels. Both sides stop before the
-receiver continuation. Separate tail lemmas cover the case where receiver
-and caller simply return their bindings.
+receiver continuation. Reconstruct the caller bind frame when the receiver
+returns directly. The caller may continue with any adapted code.
 -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
@@ -143,8 +144,9 @@ other locals after the result write is needed. -/
 theorem NumericHop.Dispatch.project
     {extra : LocalKinds} {result : AbiKind} {id : FVarId}
     {ready : MachineState} {k : LCNF.Code .impure}
+    {keep : NumericHop h n → RefinementWitness → Prop}
     (run : p.Dispatch site filter
-      (CallbackReady extra site.args site.semanticArgs result (CallbackState t) p))
+      (withWitness (CallbackReady extra site.args site.semanticArgs result (CallbackState t)) keep p))
     (program : s.program = ctx.program) (unique : ctx.program.NamesUnique)
     (source : CallbackSource ready t decl k d (caps ++ site.semanticArgs) (.return id))
     {sf : Fir.Wasm.Function} {front code suffix : Wasm.Program} {ri : Nat}
@@ -166,7 +168,7 @@ theorem NumericHop.Dispatch.project
         = .ok loads ∧
       instructions p.sm sf [] site.argumentCode = .ok supplied ∧
       ConcreteRuntimeRel after.host.runtime w t.runtime ∧ after.host.failure? = none ∧
-      p.w.Extends w ∧ p.framesAtDispatch ls saved ∧
+      p.w.Extends w ∧ keep p w ∧ p.framesAtDispatch ls saved ∧
       (∀ k, SemanticValueAtAbi k value ↔ PhysicalValueRel w k physical value) ∧
       (result.isObjectLike = true → PhysicalValueRel w .tobject physical value) ∧
       ls.set? ri physical = some updated ∧ updated.get ri = some physical ∧
@@ -183,7 +185,8 @@ theorem NumericHop.Dispatch.project
         ⟨after, .running {updated with values := []} (.localGet ri :: suffix),
           .call p.receiver.results.length p.ls.values saved rest :: frames⟩ := by
   obtain ⟨after,ls,saved,fi,_,misses,_,_,_,empty,frame,_,w,_,loads,supplied,vs,
-    ext,_,_,_,capCode,argCode,_,_,_,finish⟩ := run lowered params numeric shape entry idx rest frames
+    ext,_,_,_,capCode,argCode,_,_,_,finish,kept⟩ :=
+      run lowered params numeric shape entry idx rest frames
   obtain ⟨_,_,_,called⟩ := finish.2 reads
   have origin := called
   obtain ⟨sf, mem, same, row, out, _, _, _, _, _, _, _, state, _⟩ := origin
@@ -206,7 +209,7 @@ theorem NumericHop.Dispatch.project
   let inner := call :: List.replicate misses (.label 0 ls.values []) ++
     [.label 0 ls.values (.localGet ri :: suffix),
      .call p.receiver.results.length p.ls.values saved rest]
-  refine ⟨after,ls,saved,w,physical,next,misses,loads,supplied,capCode,argCode,rel,clear,ext,
+  refine ⟨after,ls,saved,w,physical,next,misses,loads,supplied,capCode,argCode,rel,clear,ext,kept,
     frame,rep,broad,write,get,target,callback,callee,inner,mem,same,adapt,state,?_⟩
   simp only [inner, List.cons_append, List.append_assoc, List.nil_append]
   refine ⟨path, ?_⟩
@@ -215,6 +218,19 @@ theorem NumericHop.Dispatch.project
   exact exit
 
 end
+
+/-- The receiver reloads the projected word, stores it and returns it.
+The rule leaves any outer call frames untouched. -/
+theorem tail_yield {m : Wasm.Module} {env : Wasm.HostEnv Host} {after : Wasm.Store Host}
+    {receiver : Wasm.Locals} {i : Nat} {value : Wasm.Value}
+    {frames : List StructuredWasmFrame} (get : receiver.get i = some value) :
+    FinitePath (StructuredWasmStep m env) 4
+      ⟨after, .running {receiver with values := []}
+        [.localGet i, .localSet i, .localGet i, .ret], frames⟩
+      ⟨after, .returning [value], frames⟩ := by
+  have reload := structuredWasmReloadRestoredLocalFinitePath (m := m) (env := env) (after := after)
+    (locals := {receiver with values := []}) (k := [.localGet i,.ret]) (frames := frames) get
+  exact reload.trans (projection_returning (ls := {receiver with values := []}) get)
 
 /-- The receiver saves the reloaded result and returns it. The enclosing
 caller stores and returns it in turn. Their slots can be different. -/
@@ -229,20 +245,12 @@ theorem tail_returns {m : Wasm.Module} {env : Wasm.HostEnv Host} {after : Wasm.S
       ⟨after, .returning (value :: stack), frames⟩ := by
   let saved := {caller with values := stack}
   obtain ⟨next, set⟩ := locals_set?_exists (locals := saved) (value := value) (index := j) fits
-  have reload := structuredWasmReloadRestoredLocalFinitePath (m := m) (env := env) (after := after)
-    (locals := {receiver with values := []}) (k := [.localGet i,.ret])
-    (frames := .call 1 stack caller [.localSet j,.localGet j,.ret] :: frames) get
-  have returned := reload.trans (projection_returning (ls := {receiver with values := []}) get)
-  have written := returned.trans (papResume_returnCall_localSet_saved_path
+  have yielded := tail_yield (m := m) (env := env) (after := after)
+    (frames := .call 1 stack caller [.localSet j, .localGet j, .ret] :: frames) get
+  have written := yielded.trans (papResume_returnCall_localSet_saved_path
     (savedValues := caller.values) set)
   exact written.trans (projection_returning (ls := {next with values := stack})
     (localUpdate_of_set? set).1)
-
-private theorem OperandSteps.frames {first last : MachineState} {extra : LocalKinds}
-    (steps : OperandSteps first last extra) : last.frames = first.frames := by
-  induction steps with
-  | nil => rfl
-  | step _ _ _ _ ih => exact ih
 
 /-- After the receiver runs its producer lets, the saved frame still
 contains the caller's continuation. The allocation and optional retain
@@ -256,8 +264,101 @@ theorem NamedHop.savedCaller
     generalize hb : h.before = first
     have pass := hb ▸ h.pass
     cases pass <;> rfl
-  rw [steps.frames, ← a.preparation.frames, ← frames]
+  rw [steps.preserved.2, ← a.preparation.preserved.2, ← frames]
   rfl
+
+section
+
+variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
+  {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
+  {h : NamedHop a} {n : UInt64} {p : NumericHop h n}
+
+private theorem core_program {first last : MachineState} {count : Nat}
+    (steps : NamedEntry.CoreSteps count first last) : last.program = first.program := by
+  induction steps with
+  | refl => rfl
+  | @step count first second last head _ ih =>
+    have eq := Fir.LeanIR.Passes.AlphaEqv.coreStep_preserves_program first
+    rw [head] at eq
+    exact ih.trans eq
+
+/-- The original continuation and lexical state, with the returned value
+inserted and the runtime from the callback. -/
+def NamedHop.restored (h : NamedHop a) (t : MachineState) (v : Value) : MachineState :=
+  {t with
+    control := .code h.cont
+    env := bind h.before.env h.decl.fvarId v
+    joins := h.before.joins, frames := a.start.frames}
+
+/-- Cross the receiver's return and bind the result in the original
+caller. No fact about irrelevant receiver locals is required. -/
+theorem NumericHop.tailFocus
+    {ready t : MachineState} {decl : LCNF.LetDecl .impure} {extra : LocalKinds}
+    {after : Wasm.Store Host} {w : RefinementWitness}
+    {ls saved receiver : Wasm.Locals} {i j : Nat} {physical : Wasm.Value} {value : Value}
+    {kind ck : AbiKind} {rest : Wasm.Program} {frames : List StructuredWasmFrame}
+    (path : ∃ m, NamedEntry.CoreSteps m a.start t)
+    (steps : OperandSteps h.entry ready extra)
+    (rel : ConcreteRuntimeRel after.host.runtime w t.runtime) (clear : after.host.failure? = none)
+    (growth : p.w.Extends w) (layout : p.framesAtDispatch ls saved)
+    (mapped : p.mapped w)
+    (closure : Fir.Wasm.getLocal p.ctx a.decl.fvarId = .ok (.localGet a.decl.fvarId, ck))
+    (closureKind : ck = .object ∨ ck = .tobject)
+    (result : Fir.Wasm.getLocal p.ctx h.decl.fvarId = .ok (.localGet h.decl.fvarId, kind))
+    (slot : findFVar? (functionBindings p.caller) h.decl.fvarId = some j)
+    (repr : PhysicalValueRel w kind physical value)
+    (get : receiver.get i = some physical)
+    (size : ConcreteLocalFrameAligned p.caller s.runtime s.env p.initial p.ls p.w)
+    (continuation : CodeAdaptedWithSuffix p.ctx p.sm p.caller p.labels h.cont rest) :
+    NamedEntry.CoreSteps 2 (resumeReceiver ready t decl (.return decl.fvarId) value)
+      (h.restored t value) ∧
+    ∃ next : Wasm.Locals, next.values = p.ls.values ∧
+      FinitePath (StructuredWasmStep p.m.wasmModule p.hosts.env) 6
+        ⟨after, .running {receiver with values := []} [.localGet i, .localSet i, .localGet i, .ret],
+          .call 1 p.ls.values saved (.localSet j :: rest) :: frames⟩
+        ⟨after, .running next rest, frames⟩ ∧
+      ConcreteStructuredCodeFocus p.ctx p.sm p.caller p.labels t.runtime
+        (bind h.before.env h.decl.fvarId value) h.cont after next rest w (h.restored t value)
+        ⟨after, .running next rest, frames⟩ := by
+  obtain ⟨_, index, ckAt⟩ := p.aligned closure
+  cases Option.some.inj (p.binder.symm.trans index)
+  obtain ⟨_, found, lane⟩ := p.aligned result
+  cases Option.some.inj (slot.symm.trans found)
+  let source := resumeReceiver ready t decl (.return decl.fvarId) value
+  let yielding := {source with control := Control.yielded value}
+  have stack := h.savedCaller (ready := ready) steps
+  have pre : ConcreteStructuredBindFrameFocus p.ctx p.sm p.caller p.labels t.runtime
+      h.before.env value h.decl.fvarId h.cont h.before.joins a.start.frames after saved
+      p.ls.values rest frames [] w kind physical j yielding
+      ⟨after, .returning [physical], .call 1 p.ls.values saved (.localSet j :: rest) :: frames⟩ := by
+    refine ⟨?_, rfl, rfl, stack, rfl, rfl, rfl, continuation, ?_, ?_, slot, lane, repr⟩
+    · exact (core_program path.choose_spec).trans
+        (a.preparation.preserved.1.symm.trans p.program.symm)
+    · obtain ⟨_, bound, _, store, _, rfl⟩ := layout
+      have pointer : PhysicalValueRel w ck (.i32 (UInt32.ofNat p.addr.value))
+          (.object (.heap s.runtime.nextLocation)) := by
+        rcases closureKind with rfl | rfl
+        · exact .word32 (.object (.mapped mapped))
+        · exact .word32 (.tobject (.heap (.mapped mapped)))
+      rw [h.pass.envEq]
+      exact ⟨rel, clear, FirTalos.Concrete.EnvLocalsRelated.bind p.state.2.2 p.binder ckAt
+        (localUpdate_of_set? store) growth pointer⟩
+    · obtain ⟨_, _, _, store, _, rfl⟩ := layout
+      obtain ⟨hp, hl⟩ := locals_lengths_of_set? store
+      exact ⟨hp.trans size.1, hl.trans size.2⟩
+  obtain ⟨last, stop, updated, next, step, write, _, suffix, focus, _, _, framesEq⟩ :=
+    pre.advance (module := p.m.wasmModule) (hostEnv := p.hosts.env) (externals := rejectExternals)
+  have pop : coreStep yielding = .next (h.restored t value) := by
+    simp [yielding, source, resumeReceiver, coreStep, stack, NamedHop.restored]
+  cases ExecResult.next.inj ((NamedEntry.executeStep_of_coreStep_next rejectExternals pop).symm.trans step)
+  have done : stop = ⟨after, .running next rest, frames⟩ := by
+    change stop.frames = frames at framesEq
+    rw [← framesEq, ← focus.targetControlEq, ← focus.targetStoreEq]
+  subst stop
+  exact ⟨return_to_bind (id := decl.fvarId) rfl (by simp [resumeReceiver]) stack,
+    next, by rw [suffix], (tail_yield get).trans write, focus⟩
+
+end
 
 /-- An internal prefix runs identically with every external implementation. -/
 private theorem corePrefix {first last : MachineState} {n : Nat} (impl : ExternalImpl)
@@ -266,15 +367,22 @@ private theorem corePrefix {first last : MachineState} {n : Nat} (impl : Externa
   | refl => exact .refl _
   | step head _ ih => exact .step (NamedEntry.executeStep_of_coreStep_next impl head) ih
 
-/-- The receiver returns its binding and the outer caller does the same.
-The two saved environments, join points and names need not coincide. -/
-private theorem source_returns {ready t : MachineState} {decl : LCNF.LetDecl .impure}
-    {v : Value} {env : Env} {joins : JoinEnv} {id : FVarId}
-    (impl : ExternalImpl)
-    (stack : ready.frames = [.bind id (.return id) env joins]) :
-    run 4 impl (resumeReceiver ready t decl (.return decl.fvarId) v) =
-      .done (observe t (.returned v)) := by
-  simp [run, executeStep, coreStep, resumeReceiver, lookupValue, stack, observe]
+/-- Complete the two direct returns from the actual callback and
+receiver steps. The caller has no further pending frame. -/
+theorem finish_caller {first ready t : MachineState} {decl : LCNF.LetDecl .impure}
+    {v : Value} {env : Env} {joins : JoinEnv} {id : FVarId} {n fuel : Nat}
+    (impl : ExternalImpl) (path : NamedEntry.CoreSteps n first t)
+    (resume : NamedEntry.CoreSteps 2 t (resumeReceiver ready t decl (.return decl.fvarId) v))
+    (caller : NamedEntry.CoreSteps 2 (resumeReceiver ready t decl (.return decl.fvarId) v)
+      {t with control := .code (.return id), env := bind env id v, joins, frames := []})
+    (enough : n + (2 + 4) ≤ fuel) :
+    run fuel impl first = .done (observe t (.returned v)) := by
+  apply FirBlueprint.Targets.SourceFuel.done_mono _ enough
+  rw [FirBlueprint.Targets.SourceFuel.run_after_steps (corePrefix impl path),
+      FirBlueprint.Targets.SourceFuel.run_after_steps (corePrefix impl resume)]
+  change run (2 + 2) _ _ = _
+  rw [FirBlueprint.Targets.SourceFuel.run_after_steps (corePrefix impl caller)]
+  simp [run, executeStep, coreStep, lookupValue, observe]
 
 /-- After execution reaches a projecting callback, the only
 remaining source work is two steps into its receiver and four to finish. -/
@@ -285,9 +393,7 @@ theorem returning_projection {first ready t : MachineState} {decl : LCNF.LetDecl
     (stack : ready.frames = [.bind id (.return id) env joins])
     (enough : n + (2 + 4) ≤ fuel) :
     run fuel impl first = .done (observe t (.returned v)) := by
-  apply FirBlueprint.Targets.SourceFuel.done_mono _ enough
-  rw [FirBlueprint.Targets.SourceFuel.run_after_steps (corePrefix impl path),
-      FirBlueprint.Targets.SourceFuel.run_after_steps (corePrefix impl resume)]
-  exact source_returns impl stack
+  exact finish_caller (id := id) (env := env) (joins := joins) impl path resume
+    (return_to_bind (id := decl.fvarId) rfl (by simp [resumeReceiver]) stack) enough
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

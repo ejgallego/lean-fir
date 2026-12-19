@@ -186,12 +186,12 @@ private theorem entryPaths (n : UInt64) :
     CallbackSource (ready n) (advance (pending n)) applyDecl (.return r) target
       (caps n ++ (site n).semanticArgs) (.return y) ∧
     PrefixDispatch (hop n) n (site n) none
-      (CallbackReady [(z, .object)] (site n).args (site n).semanticArgs .object
-        (CallbackState (advance (pending n)))) ∧
+      (withWitness (CallbackReady [(z, .object)] (site n).args (site n).semanticArgs .object
+        (CallbackState (advance (pending n)))) NumericHop.mapped) ∧
     PrefixDispatch (hop n) n (selectSite (targets (ctx n).program) (site n))
       (some (targets (ctx n).program))
-      (CallbackReady [(z, .object)] (site n).args (site n).semanticArgs .object
-        (CallbackState (advance (pending n)))) := by
+      (withWitness (CallbackReady [(z, .object)] (site n).args (site n).semanticArgs .object
+        (CallbackState (advance (pending n)))) NumericHop.mapped) := by
   refine compiled_dispatch_both (hop n) (site n)
     (k := .return r) (body := .return y) (pending := pending n)
     (t := advance (pending n)) (actual := #[.object]) (result := .object)
@@ -273,6 +273,9 @@ private def rows (early : Bool) : Prop :=
     match sm.functions[2]?, sm.functions[1]?, m.wasmModule.funcs[1]?, m.wasmModule.funcs[2]? with
     | some caller, some sf, some recv, some entry =>
       functionBindings caller = mainBindings ∧
+      caller.params.size = 1 ∧ caller.locals.size = 3 ∧
+      compileCode (ownerCtx early) (.return r) = .ok [.localGet r,.ret] ∧
+      FirTalos.instructions sm caller [] [.localGet r,.ret] = .ok [.localGet 3,.ret] ∧
       sf.params.toList.map Prod.fst = [x,j] ∧
       FirTalos.findFVar? (functionBindings sf) r = some 3 ∧
       readsBoxInputs [(z,.object)] sf 2 #[.fvar z] = true ∧
@@ -386,6 +389,8 @@ private def returnPath (n : UInt64) (early : Bool) (stack : List Wasm.Value)
     let old := Value.object (.heap (start n).runtime.nextLocation)
     (∃ count, NamedEntry.CoreSteps count (start n) t) ∧
     NamedEntry.CoreSteps 2 t (resumeReceiver (ready n) t applyDecl (.return r) old) ∧
+    NamedEntry.CoreSteps 2 (resumeReceiver (ready n) t applyDecl (.return r) old)
+      ((hop n).restored t old) ∧
     ∃ cost sf fn st ls w saved ret, ∃ receiverLocals callerLocals : Wasm.Locals, ∃ physical,
       sf ∈ v.sm.functions ∧ sf.name = `project ∧ FirTalos.function v.sm sf = .ok fn ∧
       FirTalos.Concrete.StateRelated sf (advance (pending n)).runtime
@@ -422,7 +427,7 @@ private theorem checksReturn (early : Bool) (n : UInt64) (stack : List Wasm.Valu
   simp only [l, a, res, Except.toOption, Bind.bind, Option.bind, Pure.pure] at built
   split at built
   · rename_i caller sf recv entry hCaller hSf hRecv hEntry
-    obtain ⟨bindings, params, ri, reads, partialRow, adapted, papIndex, compiled, named, namedIndex,
+    obtain ⟨bindings, paramSize, localSize, compiledTail, numericTail, params, ri, reads, partialRow, adapted, papIndex, compiled, named, namedIndex,
       sub, boxIndex, len, loc, out, num, results, exported, zeroes, tid, did, mainBody, numeric, receiverBody⟩ := built
     obtain ⟨heap, word, w, boxedStep, reserve, table, layouts, state⟩ :=
       firstBox sm m bindings n stack
@@ -475,22 +480,41 @@ private theorem checksReturn (early : Bool) (n : UInt64) (stack : List Wasm.Valu
         tailCode frames
     all_goals
       obtain ⟨value,hit,⟨kind,found,_,typed⟩,steps,after,ls,saved,w',physical,next,misses,loads,supplied,
-        _,_,_,_,_,layout,_,broad,_,get,src,fn,callee,inner,mem,same,row,related,path,resumed⟩ := reached
+        _,_,runtime,clear,growth,mapped,layout,_,broad,_,get,src,fn,callee,inner,mem,same,row,related,path,resumed⟩ := reached
       change some AbiKind.object = some kind at found
       cases Option.some.inj found
       have old : lookup (advance (pending n)).env y =
           some (.object (.heap (start n).runtime.nextLocation)) := by rfl
       cases Option.some.inj (old.symm.trans hit)
-      refine ⟨toCallback,steps,_,src,fn,after,callee,w',inner,_,next,saved,physical,
-        mem,same,row,related,path,(broad rfl).ofSemanticValueAtAbi typed,get,resumed,?_⟩
-      have fits : 3 < saved.params.length + saved.locals.length := by
-        obtain ⟨_,bound,_,write,_,rfl⟩ := layout
-        obtain ⟨pm,lm⟩ := locals_lengths_of_set? write
-        change 3 < bound.params.length + bound.locals.length
-        rw [pm,lm]
-        exact Nat.lt_succ_self _
+
+      have size : ConcreteLocalFrameAligned v.caller (boxed n).runtime (boxed n).env
+          v.initial v.ls v.w := ⟨paramSize.symm, localSize.symm⟩
+      have slot : FirTalos.findFVar? (functionBindings caller) r = some 3 := by
+        rw [bindings]
+        rfl
+      have continuation : CodeAdaptedWithSuffix v.ctx v.sm v.caller [] (hop n).cont
+          [.localGet 3, .ret] := ⟨_, [], ⟨_,compiledTail,numericTail⟩,rfl⟩
+      have returned := (broad rfl).ofSemanticValueAtAbi typed
+      obtain ⟨callerSteps, _, suffix, written, focus⟩ :=
+        NumericHop.tailFocus (p := v) (t := advance (pending n)) (decl := applyDecl)
+          (ck := .object) (frames := frames) toCallback (operands n)
+          runtime clear growth layout mapped rfl (.inl rfl) rfl slot returned get size continuation
+      refine ⟨toCallback,steps,callerSteps,_,src,fn,after,callee,w',inner,_,next,saved,physical,
+        mem,same,row,related,path,returned,get,resumed,?_⟩
       rw [show v.receiver.results.length = 1 from out]
-      exact tail_returns get fits
+      obtain ⟨_,_,_,last,_,_,finish,yielded,_,_,stackEq⟩ :=
+        ConcreteStructuredCodeFocus.advance_return (module := v.m.wasmModule)
+          (hostEnv := v.hosts.env) (externals := rejectExternals)
+          (result := r) v.aligned (by rfl) focus
+      -- Address uniqueness at this heap value, without assuming tagged uniqueness.
+      obtain ⟨addr, rfl, oldAddr⟩ := returned.heapAddress
+      obtain ⟨_, rfl, fresh⟩ := yielded.valueRelated.heapAddress
+      cases Option.some.inj (oldAddr.symm.trans fresh)
+      have eq : last = ⟨after, .returning (.i32 (UInt32.ofNat addr.value) :: v.ls.values), frames⟩ := by
+        change last.frames = frames at stackEq
+        rw [← stackEq, ← suffix, ← yielded.targetControlEq, ← yielded.targetStoreEq]
+      rw [eq] at finish
+      exact written.trans finish
   · contradiction
 
 -- Connect the same path to the actual exported function. This uses the
@@ -510,15 +534,15 @@ private theorem checkExport (early : Bool) (n : UInt64) (stack : List Wasm.Value
         (initialStore sm m.wasmModule) (.i64 n :: stack) hosts.env =
         .Success (.i32 bits :: stack) st := by
   intro t old
-  obtain ⟨v, l, entry, found, num, results, exported, _, pre, _, ⟨count, toCallback⟩, returned, cost, sf, fn, st, ls,
+  obtain ⟨v, l, entry, found, num, results, exported, _, pre, _, ⟨count, toCallback⟩, returned, callerSteps, cost, sf, fn, st, ls,
     w, saved, ret, receiverLocals, callerLocals, physical, _, _, _, rel, path, related,
     _, resume, finish⟩ := checksReturn early n [] []
   refine ⟨⟨count + 1 + (2 + 4), ?_⟩, ?_⟩
   · intro impl fuel enough
     have initial : coreStep (initialState program `main #[.scalar (.uint64 n)]) =
         .next (start n) := rfl
-    exact returning_projection impl (.step initial toCallback) (decl := applyDecl)
-      returned (id := r) ((hop n).savedCaller (operands n)) enough
+    exact finish_caller (env := (hop n).before.env) (joins := (hop n).before.joins) impl (.step initial toCallback) (decl := applyDecl)
+      returned (id := r) callerSteps enough
   let m := v.m.wasmModule
   let i := m.imports.length + 2
   have internal : m.imports[i]? = none := List.getElem?_eq_none (by unfold i; omega)
@@ -986,5 +1010,47 @@ run_cmd do
     let .error (.invalidModule (.stackMismatch name [.object] [actual])) :=
         FirTalos.adapt sm | throwError "expected incompatible result"
     unless name == `main && actual == kind do throwError "wrong rejected binder"
+
+-- Return a live local held only by the caller. The projected box, closure
+-- and receiver's new box all have different addresses from the survivor.
+open Fir.Wasm.Concrete in
+run_cmd do
+  let v : FVarId := ⟨`v⟩
+  let keep := letDecl y LCNF.ImpureType.tobject (.box u64Type v)
+  for shared in [false, true] do
+    let call := LCNF.Code.let invoke (.return y)
+    let tail := if shared then LCNF.Code.inc c 1 false false call else call
+    let main := decl `main #[param u u64Type, param v u64Type] objType (.code <|
+      .let keep <| .let boxDecl <| .let makePap tail)
+    let prog : Fir.LeanIR.ImpureProgram := ⟨#[target, receiver, main]⟩
+    let .ok full := lowerSupported prog | throwError "ordinary lowering"
+    let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
+      | throwError "filtered lowering"
+    let .ok (late, _) := Emit.ClosureDispatch.pruneClosedProgram prog full
+      | throwError "late pruning"
+    for (a,b) in ([(0, 7), (18446744073709551615, 0)] : List (UInt64 × UInt64)) do
+      let .done obs := runProgram 24 rejectExternals prog `main
+          #[.scalar (.uint64 a), .scalar (.uint64 b)] | throwError "source timeout"
+      let some parent := findCell? obs.heap 2 | throwError "missing closure"
+      unless obs.outcome == .returned (.object (.heap 0)) && parent.live == shared &&
+          parent.rc == (if shared then 1 else 0) do throwError "source caller or ownership"
+      for sm in [full, early, late] do
+        let .ok adapted := FirTalos.adapt sm | throwError "adapter"
+        let .ok hosts := resolveHosts sm | throwError "hosts"
+        let m := adapted.wasmModule
+        let some index := m.findExport "main" | throwError "entry"
+        let .Success [.i32 result, .i64 99] st := Wasm.run 256 m index (initialStore sm m)
+            [.i64 b, .i64 a, .i64 99] hosts.env | throwError "execution or caller suffix"
+        let some snap := st.host.closureApplication? | throwError "no application"
+        let #[.word32 zero, .word32 arg] := snap.captures | throwError "wrong lanes"
+        let heap := st.host.runtime.heap
+        let ptr := Word32.ofUInt32 result
+        let .ok header := heap.readLiveHeader ptr | throwError "lost caller local"
+        unless ptr != arg && ptr != snap.object && header.refCount == 1 &&
+            snap.function == `project && zero == Word32.zero && st.host.failure?.isNone &&
+            (heap.readLiveHeader snap.object).isOk == shared do throwError "wrong caller or take"
+        for (address, expected) in [(ptr, b), (arg, a)] do
+          let .ok (.uint64 n) := readBoxedScalar heap .uint64 address | throwError "missing box"
+          unless n == expected do throwError "wrong payload"
 
 end PapSourceTest
