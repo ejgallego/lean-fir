@@ -2,7 +2,7 @@
 
 [Source dispatch](../blueprint/FirBlueprint/Targets/PapSourceDispatch.lean)
 supplies the callee-typing premise of
-[the two-module dispatch theorem](../blueprint/FirBlueprint/Targets/PapRelocatedEntry.lean#L191)
+[the two-module dispatch theorem](../blueprint/FirBlueprint/Targets/PapRelocatedEntry.lean#L212)
 when a named function receives a partially applied function and calls it
 with exactly the missing arguments. The conclusion includes a source
 execution and the two conditional direct-body entries. The
@@ -101,7 +101,7 @@ back to the named call, after any retain. The independent
 [Allocation](../blueprint/FirBlueprint/Targets/PapAllocationStores.lean)
 can supply that earlier relation. It starts with a related runtime at
 the partial application, a related physical capture row, matching tables
-and successful allocation on the decoded lanes. It proves
+and the input resource bounds described in Wave O. It proves
 the host helper returns the mapped pointer and performs any permitted
 retain. If each receiver input has a matching physical non-tagging
 scalar, a byte budget after the retain suffices to build the receiver
@@ -114,10 +114,9 @@ supply an independently established store.
 
 [NumericHop](../blueprint/FirBlueprint/Targets/PapNamedPrefix.lean)
 starts just before the capture reads. It requires a related caller
-frame, the emitted partial argument row, readable operands,
-module-specific layout, table and adapter facts, successful physical
-closure allocation on the decoded lanes, retain capacity and enough
-bytes for one UInt64 box. The caller must supply the matching scalar
+frame, emitted partial and named argument rows, module-specific
+layout, table and adapter facts, retain capacity and the bounds
+for allocating the closure and one UInt64 box. The caller must supply the matching scalar
 in a slot distinct from the closure binder. The numeric instruction
 shapes remain hypotheses. We have no general extraction from lowering.
 
@@ -162,10 +161,10 @@ with the saved frames unchanged. No new caller premise is needed.
 already identifies the target and descriptor, checks the arity and
 determines the extent of the object. The two checked IDs
 [look up their original entries](../blueprint/FirBlueprint/Targets/ClosureTableIds.lean).
-The caller no longer supplies the IDs, forward and inverse equations,
-or the arity bound in `NumericHop` or `NamedHop.allocate_store`. A
-successful projection trace also supplies its own target ID. A proof
-that allocation succeeds remains a separate obligation.
+This lets any successful projection trace supply its own target ID.
+Wave H used an allocation equation as input. Wave O builds that
+equation from the selected lookups, arity bound and budget. Neither
+direction requires the caller to prove inverse table lookups.
 
 The general host equation is shared by the raw capture, warm cursor,
 address-space and relocation proofs. The cold address calculation is
@@ -212,8 +211,8 @@ The result holds separately for each module and its numeric indices.
 
 The source execution and numeric prefix shapes are still hypotheses.
 The slot check alone cannot prove the receiver was lowered from the
-given source. The executable fixtures exercise those shapes. They leave
-a closed Lean instantiation of the full numeric prefix open.
+given source. Wave P checks the shapes by reduction on one program
+and uses them to instantiate the full numeric prefix.
 
 ## Wave K. Void positions in actual captures
 
@@ -271,10 +270,61 @@ callback. The state relation uses the function, locals, store and
 witness of that very execution. The two modules may use different
 indices and witnesses.
 
-**Next experiment.** Derive the caller's closure read and argument
-availability from compilation and the source bindings. Numeric shapes
-and source entry remain hypotheses. Callback execution, resumption and
-the adequacy of the reconstructed semantics remain separate obligations.
+## Wave N. How the pointer reaches the receiver
+
+The [forwarding proof](../blueprint/FirBlueprint/Targets/PapForwarded.lean)
+connects the named argument compiler to the source bind. A void
+argument must evaluate to the erased value. In particular the position
+containing the new closure cannot be void. Its compiled instruction
+therefore reads the binder's local. Every other read is either another
+use of that local or a lookup in the related caller frame. This proves
+availability before the write, even though the slot acquires its new
+value only at the write.
+
+The [receiver lookup](../blueprint/FirBlueprint/Targets/PapNamedPrefix.lean)
+uses uniqueness to exclude a shadowing import. Its parameter count
+follows from lowering, adaptation and the full source bind. It needs
+no result kind. The two-module theorem supplies both facts. For callers
+that already have a numeric module, the prefix rule can still take these
+two facts directly without a lowering derivation.
+
+## Wave O. What must fit before allocation?
+
+[ClosureResources](../blueprint/FirBlueprint/Targets/ClosureResources.lean)
+asks for a representable arity, the two selected IDs and a budget for
+the closure layout and the desired reserve. These checks are independent
+of the decoded payload. From a related runtime and arguments,
+[allocation](../blueprint/FirBlueprint/Targets/PapAllocationStores.lean)
+constructs the heap and address and proves the reserve remains. The
+prefix spends that reserve on one UInt64 box. Conversely, any successful
+allocation with that reserve recovers the input checks. This direction
+also identifies the old address with the aligned input cursor.
+
+## Wave P. A concrete use of the general theorem
+
+The example in [PapSource](../blueprint/Tests/PapSource.lean) supplies
+the actual ordinary and filtered lowerings, adapted modules and resolved
+hosts. The index of the allocation import changes from 7 to 5 and the
+receiver's index from 9 to 7. For any UInt64 input, stack suffix and
+outer frames, the proof starts immediately after the first box in the
+caller. It identifies that heap by boxing in the initial store. It then
+runs the generated prefix and reaches the related callback state in
+either module. This checks that the numeric premises can all hold at
+once. It does not execute the caller's first three instructions.
+
+The [compiler test](../blueprint/Tests/CapturedClosureEntry.lean)
+separately compiles six Lean entries. Compare the source result and
+three lowerings against Lean on three input pairs. Repeat each host
+execution with a wrapper that records the closure's live reference count
+at successful matches. A single use consumes the last reference.
+Repeated use takes the same pointer from two references to one, then
+releases it. Check the caller suffix, the final capture row and erased
+lanes on the original executions.
+
+**Next experiment.** Identify the lowered body of a callback returning
+one parameter. Relate its return value at the actual result kind and
+follow it into the saved receiver. Source entry, numeric instruction
+shapes and installation still constrain the general prefix theorem.
 
 ## Reproduction and limits
 
@@ -284,6 +334,7 @@ run the following checks.
 ```sh
 lake build FirBlueprint.Targets.PapCompiledPrefix
 lake env lean Tests/PapSource.lean
+lake env lean Tests/CapturedClosureEntry.lean
 # Independent diagnostic for the erasure cards
 lake env lean Tests/ErasureProbe.lean
 ```

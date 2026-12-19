@@ -1934,8 +1934,8 @@ Evaluate the singleton argument and identify the semantic allocation and binding
 :::theorem "closure-origin-allocfacts" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.allocateClosure_guards, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.allocateClosure_extent") (autoDeps := false)
 A successful closure allocation resolves both table IDs. The descriptor
 has the right length, the captures form a proper prefix and the arity
-fits in a header word. The object starts at the aligned input cursor
-and the new cursor follows the entire layout within the address space.
+fits in a header word. The word at the aligned input cursor classifies as a heap pointer.
+The new cursor follows the entire layout within the address space.
 :::
 
 :::proof "closure-origin-allocfacts"
@@ -3122,8 +3122,9 @@ Each position lies inside the import prefix. Execution consults only the corresp
 With positive fuel the projection returns its second argument and preserves the stack suffix. At zero fuel its first local read cannot execute.
 :::
 
-:::proof "closure-origin-hostcallee"
-Locate the first internal function immediately beyond the import table. Evaluate its local read and return.
+:::proof "closure-origin-hostcallee" (uses := "closure-target-calleelaw")
+Locate the first internal function immediately beyond the import table.
+Use the {bpref "closure-target-calleelaw"}[projection rule] with the second selector.
 :::
 
 :::theorem "closure-origin-hostentry" (parent := "execution") (uses := "closure-origin-receiverlayout, closure-origin-receivermodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physical_findExport_main, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physical_run_main_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physical_run_main_outOfFuel") (autoDeps := false)

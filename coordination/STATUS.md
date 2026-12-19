@@ -8,7 +8,7 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/callee-state` | [Wave M](../docs/fir-ii-source-typing.md) relates both compiled callback entries to the source state. Next discharge caller operand premises from compilation and entry evidence. Apply the [general proof criterion](../blueprint/README.md#proof-swarms-and-retirement). |
+| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/forwarded` | [Waves N–P](../docs/fir-ii-source-typing.md) derive argument reads, receiver arity and closure allocation, then test both lowerings. Next follow the callback return. Apply the [general proof criterion](../blueprint/README.md#proof-swarms-and-retirement). |
 | Named-call roadmap | Neon | `.worktrees/neon-scale-01` | Returning binding checkpoint `0ec09e72d` on `neon/external-binding` follows counter entry in `3606175ae`. No active worker leases. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
 
 ## Proof checkpoints
@@ -29,13 +29,23 @@ the captures from the saved application in both modules.
 recovers metadata from the allocation and shares the host return proof.
 [Wave I](../blueprint/FirBlueprint/Targets/PapCallbackEntry.lean) joins
 the physical rows and enters the actual callback for fresh and erased
-operands. Deriving the shapes from lowering, callee-state correspondence,
-body execution and general return remain open.
+operands.
 [Wave J](../blueprint/FirBlueprint/Targets/ObjectCompiledRun.lean)
 recovers the cold projection from the warm run. [Wave K](../blueprint/FirBlueprint/Targets/PapVoidOperands.lean)
 covers variables in void positions when their values are erased.
 The [erasure probe](../blueprint/Tests/ErasureProbe.lean) records
 hand-built examples outside this boundary.
+
+[Wave L](../blueprint/FirBlueprint/Targets/PapImmediateWrites.lean)
+preserves live operands across checked writes around the box.
+[Wave M](../blueprint/FirBlueprint/Targets/PapParameterFrame.lean)
+relates the actual callback locals and store to the source entry.
+[Waves N–P](../docs/fir-ii-source-typing.md) derive the named argument
+reads, receiver lookup and closure allocation. Both lowerings of a
+concrete example reach the callback after the caller's first box.
+The general theorem still assumes numeric instruction shapes, a matching
+source execution, installed tables and sufficient resources. Callback
+execution and general return remain open.
 
 [Both counter proofs](../blueprint/FirBlueprint/Chapters/NamedEntry.lean)
 share response evidence. The paid proof derives arity and the entry frame
