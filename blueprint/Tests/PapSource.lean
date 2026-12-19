@@ -422,4 +422,55 @@ run_cmd do
           unless n == expected && child.refCount == (if shared then 2 else 1) do
             throwError "wrong payload or child reference count"
 
+-- A zero-length prefix emits no loads. An erased-only prefix emits
+-- a constant and owns no child. Both callbacks return the supplied box.
+open Fir.Wasm.Concrete in
+run_cmd do
+  for erased in [false, true] do
+    let args : Array (LCNF.Arg .impure) := if erased then #[.erased] else #[]
+    let params := if erased then #[param x LCNF.ImpureType.void] else #[]
+    let d := decl `project (params.push (param z objType)) objType (.code (.return z))
+    let expected : Array AbiKind := if erased then #[.erased] else #[]
+    let emitted := compileFixedClosureFields j d (args.size + 1) args.size (expected.push .object)
+    unless emitted == (if erased then [.i32Const .erased 0] else []) do
+      throwError "unexpected projection for an empty or erased prefix"
+    let pap := letDecl c objType (.pap `project args)
+    for shared in [false, true] do
+      let tail := if shared then LCNF.Code.inc c 1 false false code else code
+      let main := { owner with value := .code (.let pap tail) }
+      let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, receiver, main]⟩
+      let .done obs := runProgram 24 rejectExternals prog `main #[.scalar (.uint64 19)]
+        | throwError "source exhausted"
+      unless obs.outcome == .returned (.object (.heap 1)) do throwError "source supplied box"
+      let .ok full := lowerSupported prog | throwError "ordinary lowering"
+      let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
+        | throwError "filtered lowering"
+      for sm in [full, early] do
+        let .ok adapted := FirTalos.adapt sm | throwError "adapter"
+        let .ok hosts := resolveHosts sm | throwError "hosts"
+        let m := adapted.wasmModule
+        let some index := m.findExport "main" | throwError "entry"
+        let init := initialStore sm m
+        let .Success [.i32 result, .i64 99] st :=
+            Wasm.run 192 m index init [.i64 19, .i64 99] hosts.env
+          | throwError "empty or erased invocation"
+        let some snap := st.host.closureApplication? | throwError "no call"
+        let heap := st.host.runtime.heap
+        let .ok (.uint64 n) := readBoxedScalar heap .uint64 (Word32.ofUInt32 result)
+          | throwError "lost supplied box"
+        let .ok parent := Header.read heap.memory snap.object | throwError "missing parent"
+        let .ok child := heap.readLiveHeader (Word32.ofUInt32 result) | throwError "lost box"
+        let next := init.host.runtime.heap.heapCursor + (ClosureLayout.ofCaptures expected).allocationBytes
+        unless snap.object.value == init.host.runtime.heap.heapCursor &&
+            (Word32.ofUInt32 result).value == next && heap.heapCursor == next + boxScalarAllocationBytes &&
+            parent.refCount == (if shared then 1 else 0) && child.refCount == 1 do
+          throwError "wrong allocation extent or reference count"
+        unless n == 19 && snap.function == `project && snap.arity == args.size + 1 &&
+            snap.captureKinds == expected && snap.captures.size == args.size &&
+            (heap.readLiveHeader snap.object).isOk == shared && st.host.failure?.isNone do
+          throwError "wrong prefix, result or ownership"
+        if erased then
+          let #[.word32 zero] := snap.captures | throwError "erased lane"
+          unless zero == Word32.zero do throwError "nonzero erased word"
+
 end PapSourceTest
