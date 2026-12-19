@@ -252,9 +252,29 @@ Each assignment costs two steps. Empty sequences on both sides
 recover the previous three-step box. Neither this count nor the
 presence of a saved frame proves that the callback returns.
 
-**Next experiment.** Relate the actual callee environment and runtime to
-the source entry. Callback execution, resumption and the adequacy of the
-reconstructed semantics remain separate obligations.
+## Wave M. The same callback state
+
+The [binding domain](../blueprint/FirBlueprint/Targets/NamedAlias.lean)
+characterizes every successful lookup, even when parameters repeat.
+Distinct identifiers let us recover the value at a particular position.
+[Parameter initialization](../blueprint/FirBlueprint/Targets/PapParameterFrame.lean)
+uses the actual formal row and the physical arguments to relate that
+lookup to the initial Wasm local.
+
+One inversion of the observed source invocation gives both the bind
+and the runtime after taking the closure. Selection consumes the bind
+directly. At the matched arm, the take determines that same runtime.
+When the operand check succeeds, the two paths in
+[`compiled_dispatch_both`](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
+each establish `FirTalos.Concrete.StateRelated` at the start of the
+callback. The state relation uses the function, locals, store and
+witness of that very execution. The two modules may use different
+indices and witnesses.
+
+**Next experiment.** Derive the caller's closure read and argument
+availability from compilation and the source bindings. Numeric shapes
+and source entry remain hypotheses. Callback execution, resumption and
+the adequacy of the reconstructed semantics remain separate obligations.
 
 ## Reproduction and limits
 

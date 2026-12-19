@@ -238,6 +238,7 @@ A zero count on an ordinary cell raises a fault.
 If a pending invocation steps to code, a successful take supplied a
 function and captures. The corresponding declaration has that code body.
 It received at least its arity and bound the corresponding prefix.
+The named invocation preserves the runtime produced by the take.
 :::
 
 :::proof "closure-origin-invocation"
@@ -262,7 +263,7 @@ An internal call with extra arguments binds the prefix, clears joins
 and pushes an application frame containing the nonempty suffix.
 :::
 
-:::proof "closure-origin-excess"
+:::proof "closure-origin-excess" (uses := "named-entry-arity")
 Split the argument array at the parameter count and use length to
 establish successful binding and to exclude the nullary cache case.
 :::
@@ -270,7 +271,7 @@ establish successful binding and to exclude the nullary cache case.
 :::theorem "closure-origin-saturation" (parent := "execution") (uses := "core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.invokeDecl_saturated_invert") (autoDeps := false)
 When an invocation enters code and preserves the frame stack, the
 number of arguments is exactly the arity. The new environment binds
-the entire array.
+the entire array and entering the declaration preserves the runtime.
 :::
 
 :::proof "closure-origin-saturation" (uses := "closure-origin-invocation, closure-origin-excess")
@@ -284,7 +285,7 @@ successfully, the machine installs that environment, clears the joins
 and preserves the frames and runtime.
 :::
 
-:::proof "closure-origin-entry"
+:::proof "closure-origin-entry" (uses := "named-entry-arity")
 Successful binding fixes the array length. The remaining suffix is
 empty, and the argument array excludes the nullary cache branch.
 :::
@@ -356,10 +357,11 @@ with a matching result local first stages a value invocation, then enters
 code without another frame. These two source steps reconstruct the call.
 :::
 
-:::proof "closure-origin-reconstruction" (uses := "closure-origin-stage, closure-origin-take, closure-origin-invocation, closure-origin-saturation, closure-origin-entry, closure-origin-parameters, closure-origin-site, closure-origin-resolution")
+:::proof "closure-origin-reconstruction" (uses := "closure-origin-stage, closure-origin-take, closure-origin-invocation, closure-origin-saturation, closure-origin-parameters, closure-origin-site, closure-origin-resolution")
 Invert staging to obtain the site inputs. Follow the take back to its
 live payload and use origin to identify the selected declaration. The
-frame comparison fixes the arity split. Internal entry fixes the runtime.
+frame comparison fixes the arity split. The same inversion identifies
+the callee runtime with the result of the take.
 The parameter check and binding leave precisely the two ABI comparisons.
 :::
 
@@ -772,7 +774,7 @@ each index. At a resolved call, indices before the split read captures
 and the rest read supplied arguments with the prefix length subtracted.
 :::
 
-:::proof "closure-origin-value"
+:::proof "closure-origin-value" (uses := "named-entry-arguments, named-entry-arity")
 Lookup survives every later binding to another name. Split the
 concatenation at the capture count and use the arity equation to
 bound the remaining index.
@@ -927,7 +929,7 @@ arity and compatible directional argument and result refinements has
 a resolution at that target and body.
 :::
 
-:::proof "closure-origin-assemble"
+:::proof "closure-origin-assemble" (uses := "named-entry-arity")
 Saturation and the length equations for compiled and evaluated
 arguments give the exact arity required by parameter binding. Use the
 binding and the given table and cell equations to form the resolution.
@@ -950,10 +952,10 @@ evaluation unchanged if the name was absent. A name outside the entry
 parameter list is absent after successful parameter binding.
 :::
 
-:::proof "closure-origin-fresh" (uses := "closure-origin-evalargs")
+:::proof "closure-origin-fresh" (uses := "closure-origin-evalargs, named-entry-binding-domain")
 Every variable read by the old evaluation had a binding, so it
 differs from the fresh name. Erased arguments do not read a name.
-Induct over argument evaluation and the entry binding fold.
+Use the domain of the parameter binding to rule out a lookup of the fresh name.
 :::
 
 :::theorem "closure-origin-partial" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.partial_prefix_compatible, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.partial_prefix_refines") (autoDeps := false)
@@ -1157,8 +1159,8 @@ Compute the parameter kinds for the return. A successful result lookup can only 
 After successful parameter binding, every variable from the parameters has a value. Fixed arguments over these variables evaluate, as do supplied arguments that may also name the newly bound closure.
 :::
 
-:::proof "closure-origin-bindable"
-Induct along the bindings to preserve existence of a lookup. Lift existence through argument evaluation, allowing the additional binding for the second array.
+:::proof "closure-origin-bindable" (uses := "named-entry-binding-domain")
+Apply the domain equivalence to each parameter name. Lift existence through argument evaluation, allowing the additional binding for the second array.
 :::
 
 :::theorem "closure-origin-validation" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.focus_of_rcPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedLetDeclKind?_pap_inv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedLetDeclKind?_fvar_inv, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_pap_rcPrefix_closureCall") (autoDeps := false)

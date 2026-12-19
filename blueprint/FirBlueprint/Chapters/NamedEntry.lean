@@ -62,15 +62,27 @@ domain of permitted inputs and a body simulation on that domain.
 tag := "named-binding"
 %%%
 
-:::theorem "named-entry-arity" (parent := "execution") (uses := "named_call_arity_split") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.bindParams_size_eq") (autoDeps := false)
-A successful binding has one argument for every parameter.
+:::theorem "named-entry-arity" (parent := "execution") (uses := "named_call_arity_split") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.bindParams_size_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.bindParams_iff_size") (autoDeps := false)
+Parameter binding succeeds exactly when the argument and parameter counts agree.
 :::
 
 :::proof "named-entry-arity"
-The length check precedes the fold that extends the environment. A mismatch returns an error.
+The length check precedes the fold that extends the environment. A mismatch returns an error. At equal lengths the fold always returns an environment.
 :::
 
-:::theorem "named-entry-arguments" (parent := "execution") (uses := "named-entry-arity, wasm-support-check") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.lookup_bindParams_getElem, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.wasmSupported_decl_param_fvarIds_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.lookup_bindParams_of_wasmSupported, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.bindParams_args_injective, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.bindParams_args_injective_of_wasmSupported") (autoDeps := false)
+:::theorem "named-entry-binding-domain" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.lookup_bind_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.lookup_bindParams_iff") (autoDeps := false)
+After a successful parameter bind, a variable has a value exactly when
+its name occurs in the parameter row. Even repeated names satisfy
+this equivalence. Determining the value at an index needs more.
+:::
+
+:::proof "named-entry-binding-domain" (uses := "named-entry-arity")
+A single binding adds its name to the domain. Fold over the zipped
+parameters and arguments starting with the empty environment.
+Their equal lengths ensure that the zip includes every parameter.
+:::
+
+:::theorem "named-entry-arguments" (parent := "execution") (uses := "named-entry-arity, wasm-support-check") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.distinct_parameter_ids, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.lookup_bindParams_getElem, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.wasmSupported_decl_param_fvarIds_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.lookup_bindParams_of_wasmSupported, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.bindParams_args_injective, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.bindParams_args_injective_of_wasmSupported") (autoDeps := false)
 In a supported declaration the environment recovers each argument at its parameter identifier. Two argument arrays bound to the same environment must coincide.
 :::
 

@@ -1753,19 +1753,17 @@ declaration and stores the result.
 :::
 
 :::theorem "closure-target-typedbranch" (parent := "execution") (uses := "closure-target-directrow, closure-target-candidates, closure-origin-payload, precise-local-semantics, semantic-binding-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.typed_saturated_branch") (autoDeps := false)
-Take the site's live closure. Only its own payload needs origin
-for the scanned names.
-Its source invocation enters internal code with unchanged frames.
+Start from a payload with origin for the scanned names and a binding
+of the captures followed by the supplied values to the callee environment.
 Assume the typed caller and callee bindings above, distinct parameter
 identifiers, a known parameter row, and object-family kinds for the
 callee result and the receiving local. The selected declaration is
 retained and emits the direct row at the actual capture count.
 :::
 
-:::proof "closure-target-typedbranch" (uses := "closure-origin-saturation, closure-target-order, closure-target-typedargs, closure-target-guard")
-The unchanged frame stack rules out excess arguments. Entry to code
-gives the binding equation. Origin recovers the retained name and
-arity. Use the suffix compatibility and the result kinds to construct
+:::proof "closure-target-typedbranch" (uses := "closure-target-order, closure-target-typedargs, closure-target-guard")
+Origin recovers the retained name and arity. The binding fixes
+the argument count. Use the suffix compatibility and the result kinds to construct
 the candidate at that count.
 :::
 
@@ -1782,7 +1780,8 @@ arbitrary caller operands, further instructions and enclosing frames.
 :::
 
 :::theorem "closure-target-relocated" (parent := "execution") (uses := "closure-target-directbody, closure-target-selectedsite, closure-target-scan, precise-local-semantics, semantic-binding-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.typed_dispatch_both") (autoDeps := false)
-Under the typed source-entry hypotheses, assume unique declaration
+Given the take, an internal declaration and the typed parameter
+binding above, assume unique declaration
 names, ordinary initial selection and sufficient reference-count
 capacity for all captured aliases. Both ordinary lowering and lowering
 filtered by the partial-application scan enter the direct body for
@@ -1898,7 +1897,8 @@ Suppose the indirect call through the selected parameter pushes
 its bind frame and enters code without adding another frame.
 The callback receives the captures first and the supplied values
 second. The whole row has the declaration's effective kinds and
-binds to the observed environment.
+binds to the observed environment. The take yields the runtime at
+that same code entry, even when it destroys the closure.
 :::
 
 :::proof "pap-source-enter" (uses := "pap-source-forward, pap-source-values, closure-origin-invocation, closure-origin-saturation")
@@ -1925,7 +1925,8 @@ locals, unique declaration names and distinct callback parameters.
 Keep the ordinary initial selection, object-like result kinds and
 reference-count capacity.
 Then the source reaches the observed entry with the entire argument
-row typed at the callback's formal kinds. In each module, given
+row typed at the callback's formal kinds. Keep the binding and the
+take at this entry for both lowerings. In each module, given
 its adapted code and related store, dispatch enters the direct body
 for the same function and capture count.
 :::
@@ -2174,6 +2175,21 @@ the binding determines the slot and the interval determines the value.
 At an erased argument both representations are fixed.
 :::
 
+:::theorem "pap-source-parameters" (parent := "execution") (uses := "physical-argument-row, concrete-state-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameterIndex, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.read_param, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.envOfParams") (autoDeps := false)
+Let the symbolic parameter row pair distinct source identifiers with
+their formal kinds. Bind the semantic arguments and initialize Wasm
+locals from the related physical row. Every successful lookup in the
+source environment now has a related value in its assigned local.
+:::
+
+:::proof "pap-source-parameters" (uses := "named-entry-binding-domain, named-entry-arguments, named-entry-arity, concrete-runtime-relation")
+Use the binding domain to find a parameter at some index. Distinctness
+fixes both its semantic value and its local index, even when additional
+locals follow the parameters. Resolve the physical argument at that
+index and read it back from the initial locals. Erased lanes keep
+their positions.
+:::
+
 :::theorem "pap-source-callentry" (parent := "execution") (tags := "conditional") (uses := "physical-argument-row, semantic-value-at-abi, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CallbackEntry, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.enterCallback") (autoDeps := false)
 Given a successful lowering and adaptation, identify the callback
 by function lookup under unique declaration and parameter names and a
@@ -2184,17 +2200,22 @@ adapted body. The cost increases by one step per supplied instruction
 and one for the call. Preserve the caller's suffix and outer frames.
 :::
 
-:::proof "pap-source-callentry" (uses := "closure-target-loweredrow, closure-target-callframe, concrete-runtime-relation")
+:::proof "pap-source-callentry" (uses := "closure-target-loweredrow, closure-target-callframe, concrete-runtime-relation, pap-source-parameters")
 Join the physical rows in source order and use the full semantic row
 to recover the formal kinds. The lengths now give the exact arity.
 Execute the remaining reads, then pop the reversed row into the
-callee's parameters and save the caller's continuation.
+callee's parameters and save the caller's continuation. The same
+row supplies the {bpref "pap-source-parameters"}[local relation] for
+any environment bound from these arguments.
 :::
 
-:::definition "pap-source-ready" (parent := "execution") (uses := "pap-source-numeric, pap-source-supplied, pap-source-callentry") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CallbackReady") (autoDeps := false)
+:::definition "pap-source-ready" (parent := "execution") (uses := "pap-source-numeric, pap-source-supplied, pap-source-callentry, concrete-state-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CallbackReady, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CallbackState") (autoDeps := false)
 At the capture boundary the destination still holds the fresh word
 under the witness for the matched store. When the slot check passes,
 require the supplied operand relation and the full path into the body.
+The callback postcondition refers to the function and locals reached
+by that path. At a source entry it asks for the
+{bpref "concrete-state-relation"}[state relation] at this witness.
 :::
 
 :::theorem "pap-source-compiled" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-hop, pap-source-operands, pap-source-retain, pap-source-ready, closure-target-selectedsite, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.DispatchFrom.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.EntersDirectBody.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compiled_dispatch_both") (autoDeps := false)
@@ -2204,6 +2225,9 @@ Both modules reach the direct arm for the same callback and load the
 captures. Each match attempt costs three steps. Each adapted load
 instruction costs one. When the receiver slot check passes, both
 paths extend through the supplied reads and internal call.
+At the first instruction the store and locals are related to the
+actual source runtime and environment. Execution of the body and
+resumption of the caller remain open.
 The earlier route from receiver stores alone still reaches the
 capture boundary without that check.
 :::
@@ -2215,7 +2239,10 @@ the match preserves the new local, even when the closure dies.
 Load the captures from the saved application. The single source
 allocation identifies the remaining reads. Use the source entry's
 argument types and the adapted function in each module to finish
-the path. The saved frames include the result write and dispatch
+the path. Determinism of the take identifies the runtime. The match
+leaves the failure channel clear, and the parameter binding relates
+all initial locals that the source can read.
+The saved frames include the result write and dispatch
 labels above the original caller.
 :::
 
