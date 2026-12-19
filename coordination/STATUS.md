@@ -8,7 +8,7 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/forwarded` | [Waves N–P](../docs/fir-ii-source-typing.md) derive argument reads, receiver arity and closure allocation, then test both lowerings. Next follow the callback return. Apply the [general proof criterion](../blueprint/README.md#proof-swarms-and-retirement). |
+| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/projected-return` | [Waves Q–T](../docs/fir-ii-source-typing.md) return a projected parameter through dispatch and test an exported execution. Next derive the parameter and result typing premises. Apply the [general proof criterion](../blueprint/README.md#proof-swarms-and-retirement). |
 | Named-call roadmap | Neon | `.worktrees/neon-scale-01` | Returning binding checkpoint `0ec09e72d` on `neon/external-binding` follows counter entry in `3606175ae`. No active worker leases. Hold W6 candidate `51b5fdd91` separately. Its reachable-step premise still forces admission at zero cost. |
 
 ## Proof checkpoints
@@ -41,11 +41,14 @@ preserves live operands across checked writes around the box.
 [Wave M](../blueprint/FirBlueprint/Targets/PapParameterFrame.lean)
 relates the actual callback locals and store to the source entry.
 [Waves N–P](../docs/fir-ii-source-typing.md) derive the named argument
-reads, receiver lookup and closure allocation. Both lowerings of a
-concrete example reach the callback after the caller's first box.
-The general theorem still assumes numeric instruction shapes, a matching
-source execution, installed tables and sufficient resources. Callback
-execution and general return remain open.
+reads, receiver lookup and closure allocation.
+[Waves Q–T](../blueprint/FirBlueprint/Targets/PapProjectionReturn.lean)
+follow a returned parameter through the saved receiver binding. Both
+lowerings in [PapSource](../blueprint/Tests/PapSource.lean) reach the
+exported result and recover the original boxed input. The general theorem
+still assumes numeric instruction shapes, a matching source execution,
+installed tables and sufficient resources. Result typing and arbitrary
+continuations remain open.
 
 [Both counter proofs](../blueprint/FirBlueprint/Chapters/NamedEntry.lean)
 share response evidence. The paid proof derives arity and the entry frame

@@ -1639,6 +1639,18 @@ reference (`dec c 1`), producing `releasedCells` with location one dead and
 location zero live at count one, and then unboxes the returned box.
 :::
 
+:::theorem "closure-origin-boxread" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.liveBoxRead") (autoDeps := false)
+A live source box and its mapped address determine the physical
+payload, descriptor and header. The source supplies the reference
+count and persistence flag.
+:::
+
+:::proof "closure-origin-boxread"
+Use the live heap relation at the mapped address. The source
+constructor selects the boxed case. Its semantic scalar fixes the
+payload and its header gives the count and flag.
+:::
+
 :::theorem "shared-box-continuation-run" (parent := "execution") (uses := "shared-box-continuation, shared-box-apply, named-entry-dead, named-entry-pairdead") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.SharedBox.Continuation.source_release, FirBlueprint.Targets.SharedBox.Continuation.source_unbox_after_release, FirBlueprint.Targets.SharedBox.Continuation.source_steps_with, FirBlueprint.Targets.SharedBox.Continuation.source_steps, FirBlueprint.Targets.SharedBox.Continuation.afterRelease_dead_local_vs_live_read, FirBlueprint.Targets.SharedBox.Continuation.continuation_refines") (autoDeps := false)
 For any 64-bit payload and second argument, source execution completes in
 eleven steps through the saved `.bind` continuation and returns the payload
@@ -1655,7 +1667,7 @@ saved local `c` remains mapped and physically representable at `.object` and
 saved-local liveness fails on this cleanly terminating continuation.
 :::
 
-:::proof "shared-box-continuation-run" (uses := "shared-box-apply, named-entry-dead, named-entry-pairdead")
+:::proof "shared-box-continuation-run" (uses := "shared-box-apply, named-entry-dead, named-entry-pairdead, closure-origin-boxread")
 Compose `SharedBox.applyShared` with `ClosureApplicationRel.project_of_refines`,
 `LiveHeapRel.closureMatches_refines`,
 `LiveHeapRel.decrementReference_refines_with_capacity`, and

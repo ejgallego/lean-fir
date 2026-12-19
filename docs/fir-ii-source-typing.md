@@ -306,11 +306,11 @@ The example in [PapSource](../blueprint/Tests/PapSource.lean) supplies
 the actual ordinary and filtered lowerings, adapted modules and resolved
 hosts. The index of the allocation import changes from 7 to 5 and the
 receiver's index from 9 to 7. For any UInt64 input, stack suffix and
-outer frames, the proof starts immediately after the first box in the
+outer frames, the original proof began immediately after the first box in the
 caller. It identifies that heap by boxing in the initial store. It then
 runs the generated prefix and reaches the related callback state in
 either module. This checks that the numeric premises can all hold at
-once. It does not execute the caller's first three instructions.
+once. Wave S below also executes the initial box and both returns.
 
 The [compiler test](../blueprint/Tests/CapturedClosureEntry.lean)
 separately compiles six Lean entries. Compare the source result and
@@ -321,10 +321,57 @@ Repeated use takes the same pointer from two references to one, then
 releases it. Check the caller suffix, the final capture row and erased
 lanes on the original executions.
 
-**Next experiment.** Identify the lowered body of a callback returning
-one parameter. Relate its return value at the actual result kind and
-follow it into the saved receiver. Source entry, numeric instruction
-shapes and installation still constrain the general prefix theorem.
+## Waves Q and R. Returning a parameter
+
+The [projection proof](../blueprint/FirBlueprint/Targets/PapProjectionReturn.lean)
+continues from the two states reached at callback entry. The source witness
+records the actual bind frame. If the body returns a parameter, its name has
+a value in the bound environment. Two internal steps yield that value and
+restore the receiver with its original join points.
+
+The adapted body reads a local and begins a return. The following two
+steps restore the saved receiver and write its result slot. The remaining
+labels cost one step per missed candidate plus one for the selected arm.
+The proof stops at the receiver reload. It preserves the post-take store
+and identifies the returned word at exactly the kinds supported by the
+source value. A declared result kind alone supplies no such proof here.
+Other locals after assignment may need separate reasoning.
+
+When receiver and caller both return their bindings, the remaining source
+path takes four steps with an empty outer stack. The Wasm tail takes eight
+steps from the reload to the caller's returning state. The result slot
+in the caller must fit and the receiver must return one word. The general
+dispatch and entry rules still support non-projecting bodies.
+
+## Wave S. An exported execution
+
+The test [PapSource](../blueprint/Tests/PapSource.lean) now supplies
+the entire path for one program family. For each UInt64 input and either
+target filter, the proof locates the actual `main` export, executes the
+initial box and the two calls, resumes both bindings and applies structured
+machine adequacy. With sufficient fuel, `runProgram` returns the captured
+source box. `Wasm.run` returns its mapped pointer above the original stack
+suffix, with the failure channel clear. Reading the box in the final heap
+recovers the input. The [live box rule](../blueprint/FirBlueprint/Targets/BoxedRead.lean)
+also replaces a private inversion in the shared capture continuation.
+
+This test uses concrete instruction rows checked by reduction. Its
+arbitrary-stack and arbitrary-frame intermediate result retains the old
+entry check. A successful read of the returned box does not establish a
+general exported observation relation or equivalence to Lean execution.
+
+## Wave T. Deriving room for the receiver result
+
+The [validated read rule](../blueprint/FirBlueprint/Targets/PapValidatedRead.lean)
+uses the local reference check already performed by Talos. The last
+instruction of the generated dispatch is a reload. Its index is therefore
+valid in the receiver that contains the sequence. This argument needs no
+identity between the symbolic function used to resolve an index and the
+numeric receiver. The lower-level frame lemma still accepts a bound directly.
+
+**Next experiment.** Derive parameter membership from successful lowering.
+Identify what establishes semantic typing at the declared result kind.
+Keep the concrete export separate from proofs about arbitrary continuations.
 
 ## Reproduction and limits
 
