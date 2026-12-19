@@ -13,9 +13,9 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 /-- Strict underapplication from a checked ordinary compilation. The
-callback need not be a projection or even return. Only the parameters reached
-so far need the general object kind. The remaining parameters have no
-role in extending the closure. -/
+callback need not be a projection or even return. The source rows may
+include scalar and erased kinds. The supplied arguments must fit at the
+actual capture count, independently of any other viable call site. -/
 theorem checked_underapplication_return
     {program : Fir.LeanIR.ImpureProgram} {compiled : UnifiedCompilation}
     {entry target : LCNF.Decl .impure} {pap decl : LCNF.LetDecl .impure}
@@ -34,13 +34,10 @@ theorem checked_underapplication_return
     (papType : checkedAbiKind pap.type = .ok .tobject)
     (callType : checkedAbiKind decl.type = .ok .tobject)
     (targetFound : program.findDecl? target.name = some target)
-    (targetKinds : ∀ p ∈ target.params.extract 0 (fixed.size + args.size),
-      declarationParamKind? program target p = some .tobject)
     (nonempty : args.isEmpty = false)
-    (allVars : ∀ a ∈ args, ∃ x, a = .fvar x)
+    (typed : CallRowFits program entry target pap.fvarId inputKinds fixed.size args)
     (under : fixed.size + args.size < target.params.size)
     (known : declarationParameterKinds? program entry = some inputKinds)
-    (objects : ∀ kind ∈ inputKinds.toList, kind = .tobject)
     (positive : actuals.isEmpty = false)
     (inputsRelated : ConstructorArgumentsRelated
       (initialWitness compiled.symbolic.closureDispatch compiled.symbolic.closureDescriptors)
@@ -99,8 +96,7 @@ theorem checked_underapplication_return
       evaluated, arguments, fixedCompiled, newCompiled, parameters, erased,
       fixedRefine, newRefine, bytes⟩ :=
     object_call_operands spec.toConcreteSupportedFunction producer call papType callType found
-      (by rw [spec.contextProgram]; exact targetKinds) nonempty allVars under.le
-      known' objects inputsRelated
+      nonempty (by rw [spec.contextProgram, entryEq]; exact typed) known' inputsRelated
   obtain ⟨envRelated, lengths, inputSize⟩ :=
     supportedExport_entry spec indexEq known' bound inputsRelated
   have count : captures.size + newKinds.size = fixed.size + args.size := by

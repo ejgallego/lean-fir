@@ -1342,12 +1342,41 @@ The support check, classified entry row and successful invocation suffice to eva
 Identify validated parameter locals with the semantic parameter row. Use the two scope facts in their respective environments, then evaluate the operands.
 :::
 
-:::theorem "closure-origin-actual" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_argument_objects, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.entry_parameter_getLocal, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.entry_parameter_getLocal_tobject, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.entry_or_pap_argument_locals, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_argument_objects_of_entry_or_pap") (autoDeps := false)
-In a supported caller with a uniform general object input row, compiling supplied variables from the parameters and the closure produces only object kinds, provided the closure slot itself has an object kind.
+:::theorem "closure-origin-entry-kinds" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.validated_entry_locals") (autoDeps := false)
+In a supported function, every parameter lookup made by validation
+agrees with the generated local and its kind.
 :::
 
-:::proof "closure-origin-actual"
-Use the generated parameter bindings and uniqueness of local names to recover each parameter kind. Compare the remaining lookup with the closure slot and follow argument compilation.
+:::proof "closure-origin-entry-kinds"
+Read the bindings from the lowered declaration. Lowering reverses
+the list of parameter bindings. Distinct names preserve the lookup
+under reversal, and the remaining locals follow the parameters.
+:::
+
+:::theorem "closure-origin-actual" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_argument_objects, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.entry_parameter_getLocal") (autoDeps := false)
+The parameter at any given index has its declared effective kind in
+the generated function. Independently, compiling a row of variables
+that resolve to object-like locals gives only object-like kinds.
+:::
+
+:::proof "closure-origin-actual" (uses := "closure-origin-entry-kinds, closure-origin-semantic, closure-origin-kind")
+Identify the validated parameter list with the semantic list and
+select the indexed binding. For the second claim, follow the compiler
+through the variable lookups in the given context.
+:::
+
+:::theorem "closure-origin-argument-kinds" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.validated_call_arguments") (autoDeps := false)
+In a supported caller, classify the supplied arguments using the
+entry parameters and the additional closure binding. The result is
+exactly the kind array emitted by argument compilation, even after
+a sequence of reference count edits.
+:::
+
+:::proof "closure-origin-argument-kinds" (uses := "closure-origin-entry-kinds, closure-origin-validation, closure-origin-scope, closure-origin-semantic")
+Recover the validated call and the kind of its binder. Extend
+agreement on the parameter locals by that binding. The count edits
+introduce no variables. Compiling the checked arguments therefore
+gives the same kinds as the source lookups.
 :::
 
 :::theorem "closure-origin-suffix" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.object_parameter_slice, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.homogeneous_slice_refines") (autoDeps := false)
@@ -1378,20 +1407,41 @@ The closure binder is absent from the environment obtained by binding the suppor
 Program hygiene separates the new binder from every parameter. Apply the absence rule for parameter binding.
 :::
 
-:::theorem "closure-origin-object-operands" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.object_call_operands") (autoDeps := false)
-Consider a supported caller with related general object inputs. It
-creates a partial application, makes count edits and calls the closure
-with a nonempty row of variables. Assume that the rows fit and that the
-parameters reached so far have the general object kind. Both rows then
-evaluate and compile. Their kinds refine the corresponding parameter
-intervals, and the closure binder is fresh in the input environment.
+:::definition "closure-origin-row-fit" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CallRowFits") (autoDeps := false)
+The fixed parameters carry values. Among their effective kinds,
+object-like kinds must be general objects. The supplied arguments
+must refine the parameter interval starting at the capture count.
+
+The comparisons use successful source lookups. A separate support
+argument establishes that the lookups succeed.
 :::
 
-:::proof "closure-origin-object-operands" (uses := "closure-origin-unbound, closure-origin-operands, closure-origin-evaluate, unified-reuse-closure-pap-parameters, closure-origin-actual, closure-origin-value-prefix, closure-origin-partial, closure-origin-suffix, closure-origin-sizes")
-Bind the parameters and read the compiled instructions from the caller.
-Use scope to evaluate each operand. Each supplied variable is an input
-or the closure itself. Split the effective parameter prefix at the fixed
-argument count, then check the two intervals independently.
+:::theorem "closure-origin-object-row-fit" (parent := "execution") (uses := "closure-origin-row-fit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.object_call_row_fits") (autoDeps := false)
+Suppose the input kinds and the parameter kinds reached so far are
+general objects. Any row of variables then fits at the capture count
+if the two rows together fit within the arity.
+:::
+
+:::proof "closure-origin-object-row-fit" (uses := "closure-origin-kind, closure-origin-suffix")
+Trace each successful variable lookup to the binder or an input
+parameter. Its kind is object-like. Compare the supplied kinds with
+the corresponding interval of general object parameters.
+:::
+
+:::theorem "closure-origin-object-operands" (parent := "execution") (uses := "closure-origin-row-fit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.object_call_operands") (autoDeps := false)
+Consider a supported caller with related inputs. It creates a partial
+application, makes count edits and calls the closure with a nonempty
+row of arguments. If the rows fit at the capture count, both evaluate
+and compile. Their kinds refine the corresponding parameter intervals,
+and the closure binder is fresh in the input environment.
+:::
+
+:::proof "closure-origin-object-operands" (uses := "closure-origin-unbound, closure-origin-operands, closure-origin-evaluate, unified-reuse-closure-pap-parameters, closure-origin-argument-kinds, closure-origin-value-prefix, closure-origin-partial, closure-origin-sizes")
+Bind the parameters and recover both operand evaluations. Read
+the target kinds from the compiled partial application and the
+supplied kinds from the validated caller. These are precisely the
+lookups needed to compare the two intervals. The number of captures
+is the length of the fixed row.
 :::
 
 :::definition "closure-origin-binder-uses" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.binderUses") (autoDeps := false)
@@ -1412,13 +1462,14 @@ address. Every other variable still reads the old environment, where
 any heap reference lies strictly below the allocation frontier.
 :::
 
-:::theorem "closure-origin-short-export" (parent := "execution") (uses := "return-post, concrete-runtime-relation, physical-value-relation, closure-origin-binder-uses") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_underapplication_return") (autoDeps := false)
+:::theorem "closure-origin-short-export" (parent := "execution") (uses := "return-post, concrete-runtime-relation, physical-value-relation, closure-origin-binder-uses, closure-origin-row-fit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_underapplication_return") (autoDeps := false)
 Start with a checked ordinary compilation, safe closure flow and a
-nonempty row of related general object inputs. The caller creates a
-partial application, performs a valid count schedule, supplies a
-nonempty row of variables and returns the resulting closure. The two
-rows together are strictly shorter than the parameter list. Only the
-positions they occupy need general object kinds.
+nonempty row of related inputs. The caller creates a partial
+application, performs a valid count schedule, supplies a nonempty
+argument row and returns the resulting closure. The two rows fit at
+the capture count and together leave at least one parameter unused.
+Either row can contain scalars. The remaining parameters and the
+callback result need no extra restriction.
 
 Under the arity, import and space bounds, the source returns at exactly
 seven steps plus the schedule length. The Wasm export returns a related
@@ -1445,9 +1496,10 @@ the parent. The source needs eight steps. The named export preserves
 any caller suffix, and its result passes the next closure match.
 :::
 
-:::proof "closure-origin-short-control" (uses := "closure-origin-short-export, closure-origin-pairing")
+:::proof "closure-origin-short-control" (uses := "closure-origin-short-export, closure-origin-pairing, closure-origin-object-row-fit")
 Evaluate the compiler on this fixed program. Relate the two inputs
-and apply the short call theorem. The supplied row mentions the binder
+and use the general object kinds to establish the argument condition.
+Apply the short call theorem. The supplied row mentions the binder
 once, so two owners suffice. Reading back the captures identifies the
 first input and the parent at address zero.
 :::
@@ -1459,10 +1511,10 @@ a concrete store with the same closure tables, alignment and empty
 source runtime.
 :::
 
-:::proof "closure-origin-pipeline" (uses := "closure-origin-canonical, closure-origin-object-operands, closure-origin-precise, closure-origin-direct, closure-origin-sizes, closure-origin-named, unified-reuse-closure-pap-initial")
+:::proof "closure-origin-pipeline" (uses := "closure-origin-canonical, closure-origin-object-operands, closure-origin-object-row-fit, closure-origin-precise, closure-origin-direct, closure-origin-sizes, closure-origin-named, unified-reuse-closure-pap-initial")
 Construct the export from the pipeline equations. The direct return
-keeps every declared parameter kind, so the same argument proof now
-covers the entire parameter list. Establish saturation and the result
+keeps every declared parameter kind. The general object kinds establish
+the argument condition across the entire parameter list. Establish saturation and the result
 kind, then apply the named export theorem. At the initial store the
 space bound supplies the remaining state conditions.
 :::

@@ -644,25 +644,35 @@ The theorem starts from a supported export built by ordinary lowering.
 
 The [checked entry theorem](../blueprint/FirBlueprint/Targets/CheckedUnderapplicationReturn.lean)
 derives this export from a successful ordinary compilation and safe
-closure flow. It covers a caller with nonempty related general object
-inputs, a known partial application, a valid schedule of count edits and
-a nonempty call with variables. It requires the general object kind at
-the two bindings and caller result, and at the callback positions used
-so far. The call must leave at least one parameter unsupplied. The
-remaining parameters and callback result can have other kinds. No
-execution of the callback is needed.
+closure flow. The caller has nonempty related inputs, a known partial
+application, a valid schedule of count edits and a nonempty call. Both
+bindings and the caller result have general object kind. The call leaves
+at least one parameter unsupplied. The remaining parameter kinds and
+callback result need no additional restriction. The callback never runs.
 
 The [common operand proof](../blueprint/FirBlueprint/Targets/ObjectCallOperands.lean)
-also serves a call that saturates a projection. For the shorter call,
+allows mixed inputs. The fixed parameters carry values. Their effective
+object-like kinds must be general objects. The supplied arguments must
+refine the parameter interval that starts at the actual capture count.
+A match at another offset would be insufficient. These comparisons in
+`CallRowFits` are conditional on successful source lookups. Support
+and argument compilation establish both lookups. No separate hypothesis
+about the emitted instructions is needed.
+
+For the projection theorem, the general object kinds and the restriction
+to variables establish the same condition. For the shorter call,
 the source threshold is seven steps plus the number of edits. To
 check that the returned word can be matched again, count occurrences of
-the binder in the supplied variables. If this count is positive, require
+the binder in the supplied arguments. If this count is positive, require
 at least two owners before the take and room below the 32-bit limit
 for all occurrences after subtracting one owner.
 
 The [export controls](../blueprint/Tests/ClosureRc.lean) include a callback
 with an unreachable body and one that takes and returns a final UInt64.
-The latter leaves that parameter unsupplied. They check the source fuel
+The latter leaves that parameter unsupplied. Other cases move a UInt64
+with its high bit set between a capture and a supplied argument. They
+check its full value and the order of the two lanes after a match, with
+both shared and exclusive parents. The controls check the source fuel
 threshold, the physical captures and a follow-up match on the word
 returned by each lowering. The case with a variable in a void position
 continues to exercise the wider entry rule.

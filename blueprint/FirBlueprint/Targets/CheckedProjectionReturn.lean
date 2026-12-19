@@ -90,10 +90,10 @@ theorem checked_projection_return_at
       evaluated, arguments, fixedCompiled, newCompiled, parameters, erased,
       fixedRefine, newRefine, bytes⟩ :=
     object_call_operands spec.toConcreteSupportedFunction producer call papType callType found
-      (by
+      nonempty (object_call_row_fits (by
         rw [saturation, Array.extract_size]
         exact fun p hp => declarationParamKind?_of_return projection (targetKinds p hp))
-      nonempty allVars saturation.le known' objects inputsRelated
+        allVars objects saturation.le) known' inputsRelated
   have effective := direct_projection_effective_result projection targetResult targetKinds
   have saturated := (pipelineArity_eval_compile_iff evaluated newCompiled parameters).mpr saturation
   rw [saturated] at newRefine

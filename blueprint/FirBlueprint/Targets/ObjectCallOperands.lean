@@ -13,6 +13,123 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
+/-- The actual supplied row is exactly the one obtained from the entry
+parameters and the binding of the partial application. Intermediate
+count edits introduce no variables. -/
+theorem validated_call_arguments
+    {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
+    {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
+    {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {inputKinds : Array AbiKind} {papKind : AbiKind}
+    {pap decl : LCNF.LetDecl .impure} {k : LCNF.Code .impure}
+    {steps : List (Bool × Nat)} {name : Name}
+    {fixed args : Array (LCNF.Arg .impure)}
+    {code : List Fir.Wasm.Instruction} {kinds : Array AbiKind}
+    (spec : ConcreteSupportedFunction program context
+      (.let pap (rcPrefix pap.fvarId steps (.let decl k))) sm sf module hosts)
+    (producer : pap.value = .pap name fixed)
+    (call : decl.value = .fvar pap.fvarId args)
+    (known : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds)
+    (slot : getLocal context pap.fvarId = .ok (.localGet pap.fvarId, papKind))
+    (compiled : compileArgs context args = .ok (code, kinds)) :
+    args.mapM (supportedArgKind? (insertLocal
+      (semanticParameterLocalKinds spec.sourceDeclaration.params.toList inputKinds.toList)
+      pap.fvarId papKind)) = some kinds := by
+  obtain ⟨locals, kind, _, added, valid, _, supported⟩ :=
+    supported_pap_rcPrefix_closureCall spec.programSupported
+      spec.sourceDeclarationFound spec.sourceDeclarationBody producer call
+  obtain ⟨checked, found⟩ := supportedClosureCall_mapM_supportedArgKind? supported
+  have binding := spec.residualLocalAlignment.letHead (supportedLetDeclKind?_effectiveLetValueKind valid)
+  have aligned : ConcreteStructuredValidationLocalsAgree context (insertLocal locals pap.fvarId kind) :=
+    ConcreteStructuredValidationLocalsAgree.insert (validated_entry_locals spec added) binding
+  obtain ⟨_, same⟩ := ConcreteStructuredValidationLocalsAgree.compileArgs_of_supported aligned found
+  cases (Prod.mk.inj (Except.ok.inj (same.symm.trans compiled))).2
+  rw [← validated_semantic_parameters added known,
+      (Prod.mk.inj (Except.ok.inj (slot.symm.trans binding))).2]
+  exact found
+
+/-- Source conditions at the actual capture count. Fixed parameters carry
+values. Object-like captures have the general object kind. The new row
+refines the parameter interval immediately after the captures.
+
+The two lookups are conditional here. In a supported caller,
+`papParameters_of_partial` and `validated_call_arguments` supply them.
+This condition alone does not establish support. -/
+def CallRowFits (program : Fir.LeanIR.ImpureProgram) (entry target : LCNF.Decl .impure)
+    (binder : FVarId) (inputs : Array AbiKind) (fixed : Nat)
+    (args : Array (LCNF.Arg .impure)) : Prop :=
+  (∀ p ∈ target.params.extract 0 fixed, ∃ k, abiKind? p.type = .ok (some k)) ∧
+  let locals := semanticParameterLocalKinds entry.params.toList inputs.toList
+  ∀ params row,
+    declarationParameterKinds? program target = some params →
+    args.mapM (supportedArgKind? (insertLocal locals binder .tobject)) = some row →
+    (∀ k ∈ params.extract 0 fixed, k.isObjectLike = true → k = .tobject) ∧
+    kindsRefine row (params.extract fixed (fixed + args.size)) = true
+
+private theorem objectRow
+    {ps : Array (LCNF.Param .impure)} {inputs kinds : Array AbiKind} {x : FVarId}
+    {args : Array (LCNF.Arg .impure)}
+    (allVars : ∀ a ∈ args, ∃ y, a = .fvar y)
+    (objects : ∀ kind ∈ inputs.toList, kind = .tobject)
+    (row : args.mapM (supportedArgKind?
+      (insertLocal (semanticParameterLocalKinds ps.toList inputs.toList) x .tobject)) =
+      some kinds) :
+    kinds.size = args.size ∧ ∀ k ∈ kinds.toList, k.isObjectLike = true := by
+  let f := supportedArgKind? (insertLocal
+    (semanticParameterLocalKinds ps.toList inputs.toList) x .tobject)
+  change args.mapM f = some kinds at row
+  rw [Array.mapM_eq_mapM_toList] at row
+  cases result : args.toList.mapM f with
+  | none => simp [result] at row
+  | some ks =>
+    have eq : ks.toArray = kinds := by simpa [result] using row
+    subst kinds
+    obtain ⟨same, paired⟩ := List.forall₂_iff_get.mp (List.mapM_eq_some_iff_forall₂.mp result)
+    refine ⟨by simpa using same.symm, ?_⟩
+    rw [List.toList_toArray]
+    intro k hk
+    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hk
+    have lt : i < args.toList.length := by rwa [same]
+    have atIndex := paired i lt hi
+    simp only [List.get_eq_getElem] at atIndex
+    obtain ⟨id, named⟩ := allVars _ (Array.mem_toList_iff.mp (List.getElem_mem lt))
+    rw [named] at atIndex
+    simp only [f, supportedArgKind?, Fir.Wasm.findLocalKind?_insertLocal] at atIndex
+    split at atIndex
+    · rw [← Option.some.inj atIndex]
+      rfl
+    · obtain ⟨j, _, _, _, selected⟩ := findLocalKind?_semanticParameterLocalKinds_inv atIndex
+      rw [objects _ (Array.mem_toList_iff.mpr (Array.mem_of_getElem? selected))]
+      rfl
+
+/-- When inputs and reached parameters are general objects, supplying
+variables suffices. No restriction is placed on the unused tail. -/
+theorem object_call_row_fits
+    {program : Fir.LeanIR.ImpureProgram} {entry target : LCNF.Decl .impure}
+    {inputs : Array AbiKind} {binder : FVarId} {fixed : Nat} {args : Array (LCNF.Arg .impure)}
+    (targetKinds : ∀ p ∈ target.params.extract 0 (fixed + args.size),
+      declarationParamKind? program target p = some .tobject)
+    (allVars : ∀ a ∈ args, ∃ y, a = .fvar y)
+    (objects : ∀ kind ∈ inputs.toList, kind = .tobject)
+    (fits : fixed + args.size ≤ target.params.size) :
+    CallRowFits program entry target binder inputs fixed args := by
+  constructor
+  · intro p hp
+    obtain ⟨i, h, rfl⟩ := Array.mem_extract_iff_getElem.mp hp
+    have found := targetKinds _ (Array.mem_extract_iff_getElem.mpr ⟨i, by omega, rfl⟩)
+    unfold declarationParamKind? at found
+    split at found
+    · cases found
+    · exact ⟨_, by assumption⟩
+    · cases found
+  intro locals params row expected supplied
+  obtain ⟨len, kinds⟩ := objectRow allVars objects supplied
+  have arity := declarationParameterKinds?_size_of_some expected
+  refine ⟨fun k hk _ => object_parameter_slice expected targetKinds (by omega) k hk, ?_⟩
+  rw [← len]
+  exact homogeneous_slice_refines (object_parameter_slice expected targetKinds (by omega)) kinds
+    (by omega)
+
 private theorem related_inputs_bound
     {program : Fir.LeanIR.ImpureProgram} {entry : LCNF.Decl .impure}
     {inputKinds : Array AbiKind} {actuals : Array Value} {inputs : List Wasm.Value}
@@ -23,7 +140,7 @@ private theorem related_inputs_bound
   have count : actuals.size = inputKinds.size := by simpa using related.semanticLength
   simp [bindParams, count.trans (declarationParameterKinds?_size_of_some known)]
 
-/-- For a generated PAP and one nonempty variable row, recover the
+/-- For a generated PAP and one nonempty argument row, recover the
 operand evaluations and compiled instructions from the supported caller.
 Both underapplication and saturation use the same parameter interval.
 No result or body shape of the callback is needed. -/
@@ -42,13 +159,9 @@ theorem object_call_operands
     (papType : checkedAbiKind pap.type = .ok .tobject)
     (callType : checkedAbiKind decl.type = .ok .tobject)
     (targetFound : context.program.findDecl? target.name = some target)
-    (targetKinds : ∀ p ∈ target.params.extract 0 (fixed.size + args.size),
-      declarationParamKind? context.program target p = some .tobject)
     (nonempty : args.isEmpty = false)
-    (allVars : ∀ a ∈ args, ∃ x, a = .fvar x)
-    (fits : fixed.size + args.size ≤ target.params.size)
+    (typed : CallRowFits context.program spec.sourceDeclaration target pap.fvarId inputKinds fixed.size args)
     (known : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds)
-    (objects : ∀ kind ∈ inputKinds.toList, kind = .tobject)
     (inputsRelated : ConstructorArgumentsRelated w
       inputKinds.toList inputs.reverse actuals.toList) :
     ∃ env captures values fixedCode fields newCode newKinds params,
@@ -68,30 +181,18 @@ theorem object_call_operands
   have fresh := pipeline_entry_pap_fresh spec bound
   obtain ⟨fixedCode, fields, newCode, newKinds, papSlot, fixedCompiled, _, newCompiled, _⟩ :=
     projection_compiled_operands spec producer targetFound call nonempty papType callType
-  obtain ⟨scope, captures, values, evaluated, arguments⟩ :=
+  obtain ⟨_, captures, values, evaluated, arguments⟩ :=
     projection_operands_evaluate spec.programSupported spec.sourceDeclarationFound
       spec.sourceDeclarationBody producer call known bound
-  obtain ⟨params, _, parameters, arity⟩ := papParameters_of_partial fixedCompiled
+  obtain ⟨params, _, parameters, _⟩ := papParameters_of_partial fixedCompiled
   have width := (partial_prefix_compatible fixedCompiled parameters).1
-  have counts : captures.size + newKinds.size = fixed.size + args.size := by
-    rw [evalArgs_size_of_ok evaluated, compileArgs_size_of_ok newCompiled]
-  have present : ∀ p ∈ target.params.extract 0 fixed.size, ∃ kind, abiKind? p.type = .ok (some kind) := by
-    intro p hp
-    obtain ⟨i, h, rfl⟩ := Array.mem_extract_iff_getElem.mp hp
-    have found := targetKinds _ (Array.mem_extract_iff_getElem.mpr ⟨i, by omega, rfl⟩)
-    unfold declarationParamKind? at found
-    split at found
-    · cases found
-    · exact ⟨_, by assumption⟩
-    · cases found
-  have newObjects := projection_argument_objects_of_entry_or_pap spec
-    known objects papSlot rfl newCompiled (by simpa using allVars) scope
+  have sourceRow := validated_call_arguments spec producer call known papSlot newCompiled
+  obtain ⟨coarse, refines⟩ := typed.2 params newKinds parameters sourceRow
+  rw [← width] at coarse
+  rw [← evalArgs_size_of_ok evaluated, ← compileArgs_size_of_ok newCompiled] at refines
   exact ⟨env, captures, values, fixedCode, fields, newCode, newKinds, params, bound, fresh,
     evaluated, arguments, fixedCompiled, newCompiled, parameters,
-    value_prefix_void_erased_vacuous env fixed present,
-    partial_prefix_refines fixedCompiled parameters
-      (fun k hk _ => object_parameter_slice parameters targetKinds (by omega) k hk),
-    homogeneous_slice_refines (object_parameter_slice parameters targetKinds counts.le)
-      newObjects (by omega), width⟩
+    value_prefix_void_erased_vacuous env fixed typed.1,
+    partial_prefix_refines fixedCompiled parameters coarse, refines, width⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

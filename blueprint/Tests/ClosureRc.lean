@@ -6,7 +6,8 @@ import Fir.LeanIR.InterpreterExamples
 Wasm export. Keep the variable in a void position as a wider control.
 Only the first two parameter kinds matter. The callback can return an
 object, have an unreachable body or expect and return a final UInt64.
-The new closure can also capture its shared parent as the second argument. -/
+The new closure can also capture its shared parent as the second argument.
+Exercise a high-bit UInt64 in both the fixed and supplied positions. -/
 
 open Lean Lean.Compiler Fir.LeanIR.Impure Fir.LeanIR.InterpreterExamples
 open Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete
@@ -108,5 +109,109 @@ run_cmd do
           let #[.word32 left, .word32 right] := snap.captures | throwError "snapshot lanes {cfg}"
           unless snap.object == object && left == a && right == b do
             throwError "wrong snapshot {cfg}"
+
+-- Move a full-width scalar between the two supplied positions.
+-- Leaving the scalar in the third position would never touch its lane.
+private def mixedTarget (front : Bool) : LCNF.Decl .impure :=
+  let ty := LCNF.ImpureType.tobject
+  let first := if front then u64Type else ty
+  let second := if front then ty else u64Type
+  decl `mixed #[param x first, param y second, param z ty] ty (.code (.unreach ty))
+
+private def mixedEntry (front shared : Bool) : LCNF.Decl .impure :=
+  let ty := LCNF.ImpureType.tobject
+  let first := if front then u64Type else ty
+  let second := if front then ty else u64Type
+  decl `main #[param u first, param p second] ty (.code <|
+    .let (letDecl c ty (.pap (mixedTarget front).name #[.fvar u])) <|
+    rcPrefix c (if shared then [(true, 1)] else []) <|
+      .let (letDecl r ty (.fvar c #[.fvar p])) <|
+      .return r)
+
+private def mixed (front shared : Bool) : Fir.LeanIR.ImpureProgram :=
+  ⟨#[mixedTarget front, mixedEntry front shared]⟩
+
+private def mixedKinds (front : Bool) : Array AbiKind :=
+  if front then #[.uint64, .tobject] else #[.tobject, .uint64]
+
+example (front shared : Bool) :
+    let prog := mixed front shared
+    CallRowFits prog (mixedEntry front shared) (mixedTarget front) c (mixedKinds front) 1 #[.fvar p] := by
+  intro prog
+  constructor
+  · intro arg h
+    change arg ∈ #[param x (if front then u64Type else LCNF.ImpureType.tobject)] at h
+    simp at h
+    subst arg
+    cases front
+    · exact ⟨.tobject, rfl⟩
+    · exact ⟨.uint64, rfl⟩
+  intro locals params row known supplied
+  have types : declarationParameterKinds? prog (mixedTarget front) =
+      some (mixedKinds front ++ #[.tobject]) := by cases front <;> cases shared <;> cbv
+  have actual : #[LCNF.Arg.fvar p].mapM (supportedArgKind? (insertLocal locals c .tobject)) =
+      some #[if front then .tobject else .uint64] := by cases front <;> cases shared <;> cbv
+  cases Option.some.inj (known.symm.trans types)
+  cases Option.some.inj (supplied.symm.trans actual)
+  constructor
+  · intro k hk
+    cases front
+    · change k ∈ #[AbiKind.tobject] at hk
+      simp at hk
+      exact fun _ => hk
+    · change k ∈ #[AbiKind.uint64] at hk
+      simp at hk
+      subst k
+      intro h
+      contradiction
+  · cases front <;> decide +kernel
+
+run_cmd do
+  let n : UInt64 := 0xfedcba9876543210
+  let scalar := Value.scalar (.uint64 n)
+  let tag := Value.object (.tagged 42)
+  for front in [false, true] do
+    for shared in [false, true] do
+      let prog := mixed front shared
+      let kinds := mixedKinds front
+      let inputs := if front then #[scalar, tag] else #[tag, scalar]
+      let stack : List Wasm.Value := if front then [.i32 85, .i64 n] else [.i64 n, .i32 85]
+      let fuel := if shared then 8 else 7
+      let .outOfFuel _ := runProgram (fuel - 1) rejectExternals prog `main inputs
+        | throwError "mixed source finished early"
+      let .done obs := runProgram fuel rejectExternals prog `main inputs
+        | throwError "mixed source timeout"
+      let some parent := findCell? obs.heap 0 | throwError "mixed parent"
+      let some child := findCell? obs.heap 1 | throwError "mixed result"
+      unless obs.outcome == .returned (.object (.heap 1)) && parent.live == shared &&
+          child.live && child.object == .closure `mixed 3 inputs do
+        throwError "mixed captures or ownership"
+      unless closureFlowSafeProgram prog &&
+          declarationParameterKinds? prog (mixedEntry front shared) == some kinds &&
+          declarationParameterKinds? prog (mixedTarget front) == some (kinds ++ #[.tobject]) do
+        throwError "mixed flow or effective kinds"
+      let .ok ordinary := checkUnifiedCompilation prog | throwError "mixed compilation"
+      let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
+        | throwError "mixed filtered"
+      let .ok adapted := FirTalos.adapt early | throwError "mixed adapter"
+      let .ok resolved := FirTalos.Concrete.resolveHosts early | throwError "mixed hosts"
+      for artifact in [ordinary, ⟨early, adapted, resolved⟩] do
+        let sm := artifact.symbolic
+        let .ok () := validateModule sm | throwError "mixed validation"
+        let m := artifact.target.wasmModule
+        let some i := m.findExport "main" | throwError "mixed entry"
+        let .Success [.i32 bits, .i64 77] store := Wasm.run 64 m i (initialStore sm m)
+            (stack ++ [.i64 77]) artifact.hosts.env | throwError "mixed export"
+        let .Return [.i32 1] next := closureMatchesStep `mixed 3 2 store [.i32 bits]
+          | throwError "mixed match"
+        let some snap := next.host.closureApplication? | throwError "mixed snapshot"
+        let .ok header := Header.read store.host.runtime.heap.memory
+            (Word32.ofUInt32 (UInt32.ofNat heapBase)) | throwError "mixed header"
+        unless header.live == shared && store.host.failure?.isNone &&
+            snap.captureKinds == kinds && snap.object == Word32.ofUInt32 bits do
+          throwError "mixed descriptor or ownership"
+        let #[.word64 a, .word32 b] := (if front then snap.captures else snap.captures.reverse)
+          | throwError "mixed lane order"
+        unless a == n && b.value == 85 do throwError "mixed payload"
 
 end FirBlueprint.Tests.ClosureRc

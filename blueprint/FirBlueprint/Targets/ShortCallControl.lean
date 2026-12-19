@@ -84,13 +84,13 @@ theorem shared_return :
         checked (by decide +kernel)
         (entryFound := rfl) (entryCode := rfl) (entryResult := rfl)
         (producer := rfl) (call := rfl) (papType := rfl) (callType := rfl)
-        (targetFound := rfl) (targetKinds := by
+        (targetFound := rfl) (typed := object_call_row_fits (by
           intro arg h
           change arg ∈ #[param x ty, param y ty] at h
           simp at h
-          rcases h with rfl | rfl <;> cbv)
-        (nonempty := rfl) (allVars := by simp) (under := by decide)
-        (known := by cbv) (objects := by simp) pos related
+          rcases h with rfl | rfl <;> cbv) (by simp) (by simp) (by decide))
+        (nonempty := rfl) (under := by decide)
+        (known := by cbv) pos related
         (balance := rfl) (arityFits := by decide) size (fits := by decide)
     obtain ⟨_, _, following, _, _, _, matched, _⟩ := matchNext (by decide +kernel)
     refine ⟨final, next, word, following, ?_, threshold, ?_, ?_⟩
