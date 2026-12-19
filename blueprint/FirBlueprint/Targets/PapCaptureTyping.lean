@@ -32,7 +32,7 @@ theorem LivePap.prepare {start s : MachineState} {extra : LocalKinds}
   | nil => exact live
   | @step s _ _ _ _ rt v _ _ producer ok ih =>
     change LivePap rt loc fn arity caps
-    rcases (producer.effect ok).2 with rfl | ⟨ty, arg, rfl⟩
+    rcases (producer.effect ok).2 with ⟨rfl,_⟩ | ⟨ty, arg, rfl,_⟩
     · exact ih
     · obtain ⟨c, hit, alive, payload⟩ := ih.cell
       refine ⟨Nat.lt_succ_of_lt ih.below, c, ?_, alive, payload⟩

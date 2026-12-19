@@ -33,7 +33,9 @@ theorem OperandProducer.effect
     (producer : OperandProducer d.value kind)
     (ok : evalLetValue s d = .ok (rt, .value v)) :
     SemanticValueAtAbi kind v ∧
-      (rt = s.runtime ∨ ∃ ty arg, rt = (alloc s.runtime (.boxed ty arg)).1) := by
+      ((rt = s.runtime ∧ kind = .tagged) ∨
+        ∃ ty arg, rt = (alloc s.runtime (.boxed ty arg)).1 ∧
+          v = .object (.heap s.runtime.nextLocation)) := by
   generalize hv : d.value = rhs at producer
   unfold evalLetValue at ok
   rw [hv] at ok
@@ -45,7 +47,7 @@ theorem OperandProducer.effect
       cases arg <;> simp [read, box, heap, Bind.bind, Except.bind, Pure.pure, Except.pure] at ok
       all_goals
         obtain ⟨rfl, rfl⟩ := ok
-        exact ⟨.object, .inr ⟨ty, _, rfl⟩⟩
+        exact ⟨.object, .inr ⟨ty, _, rfl, rfl⟩⟩
   | @immediate info args empty =>
     cases read : evalArgs s.env args with
     | error => simp [read, Bind.bind, Except.bind] at ok
@@ -54,7 +56,7 @@ theorem OperandProducer.effect
       · simp [read, allocCtor, n, empty.1, empty.2.1, empty.2.2, Bind.bind, Except.bind,
           Pure.pure, Except.pure] at ok
         obtain ⟨rfl, rfl⟩ := ok
-        exact ⟨.tagged, .inl rfl⟩
+        exact ⟨.tagged, .inl ⟨rfl, rfl⟩⟩
       · simp [read, allocCtor, n, Bind.bind, Except.bind, throw, MonadExcept.throw,
           throwThe, MonadExceptOf.throw] at ok
 
@@ -74,6 +76,35 @@ inductive OperandSteps (start : MachineState) : MachineState → LocalKinds → 
         ((d.fvarId, kind) :: kinds)
 
 variable {start s : MachineState} {extra : LocalKinds}
+
+/-- Every object introduced by the prefix lies in its allocation
+interval. Look up the newest binding, even when a name was reused. -/
+theorem OperandSteps.object_range (steps : OperandSteps start s extra) :
+    start.runtime.nextLocation ≤ s.runtime.nextLocation ∧
+    ∀ x, findLocalKind? extra x = some .object →
+      ∃ l, start.runtime.nextLocation ≤ l ∧ l < s.runtime.nextLocation ∧
+        lookup s.env x = some (.object (.heap l)) := by
+  induction steps with
+  | nil => exact ⟨le_rfl, fun _ h => by cases h⟩
+  | @step prior kinds d _ kind rt v _ _ producer ok ih =>
+    have effect := (producer.effect ok).2
+    have mono : prior.runtime.nextLocation ≤ rt.nextLocation := by
+      rcases effect with ⟨rfl,_⟩ | ⟨_, _, rfl, _⟩
+      · exact le_rfl
+      · exact Nat.le_succ _
+    refine ⟨ih.1.trans mono, ?_⟩
+    intro x found
+    simp only [findLocalKind?, beq_iff_eq] at found
+    split at found
+    · rename_i eq
+      rcases effect with ⟨_,rfl⟩ | ⟨_, _, rfl, rfl⟩
+      · cases found
+      · exact ⟨_, ih.1, Nat.lt_succ_self _, by
+          simp [MachineState.continueWith, Fir.LeanIR.Impure.bind, lookup, eq]⟩
+    · rename_i ne
+      obtain ⟨l, lo, hi, hit⟩ := ih.2 x found
+      exact ⟨l, lo, hi.trans_le mono, by
+        simp [MachineState.continueWith, Fir.LeanIR.Impure.bind, lookup, ne, hit]⟩
 
 /-- The initial row is typed before the first producer runs. Newer
 bindings appear first, just as in the interpreter's environment. -/

@@ -177,9 +177,11 @@ private def site (n : UInt64) :
 -- Parameter 1 is the closure. A second box in the receiver must preserve it.
 example (n : UInt64) :
     (∃ fuel, NamedEntry.CoreSteps fuel (start n) (advance (pending n))) ∧
-    PrefixDispatch (hop n) n (site n) none (CallbackReady (site n).semanticArgs .object) ∧
+    PrefixDispatch (hop n) n (site n) none
+      (CallbackReady [(z, .object)] (site n).args (site n).semanticArgs .object) ∧
     PrefixDispatch (hop n) n (selectSite (targets (ctx n).program) (site n))
-      (some (targets (ctx n).program)) (CallbackReady (site n).semanticArgs .object) := by
+      (some (targets (ctx n).program))
+      (CallbackReady [(z, .object)] (site n).args (site n).semanticArgs .object) := by
   refine compiled_dispatch_both (hop n) (site n)
     (k := .return r) (body := .return y) (pending := pending n)
     (t := advance (pending n)) (actual := #[.object]) (result := .object)
@@ -335,8 +337,14 @@ run_cmd do
       unless id == call && call >= m.imports.length do throwError "wrong receiver index"
       let some sf := sm.functions.find? (·.name == `apply) | throwError "symbolic receiver"
       let some recv := m.funcs[call - m.imports.length]? | throwError "receiver"
-      let .localGet 0 :: .call b :: .localSet 2 :: .localGet 1 :: _ := recv.body
+      let .localGet 0 :: .call b :: .localSet dst :: .localGet 1 :: _ := recv.body
         | throwError "receiver prefix"
+      let extra := [(z, AbiKind.object)]
+      let row := (site 0).args
+      unless dst == 2 && readsBoxInputs extra sf dst row &&
+          !readsBoxInputs extra sf 1 row && !readsBoxInputs [] sf dst row &&
+          !readsBoxInputs ((z, .tagged) :: extra) sf dst row do
+        throwError "wrong box destination, parameter or shadowed binding"
       let dispatch := compileClosureDispatch here r j .object [.localGet z] #[.tobject]
       unless b == box && recv.numParams == 2 && (sf.body.drop 3).take dispatch.length == dispatch do
         throwError "receiver dispatch mismatch"
@@ -472,5 +480,47 @@ run_cmd do
         if erased then
           let #[.word32 zero] := snap.captures | throwError "erased lane"
           unless zero == Word32.zero do throwError "nonzero erased word"
+
+-- Supply an erased argument between two reads of the same new local.
+-- The previous fixture has an erased capture. This one has no captures.
+open Fir.Wasm.Concrete in
+run_cmd do
+  let args : Array (LCNF.Arg .impure) := #[.fvar z, .erased, .fvar z]
+  let d := decl `project #[param x objType, param y LCNF.ImpureType.void, param z objType]
+    objType (.code (.return z))
+  let call := letDecl r objType (.fvar j args)
+  let recv := { receiver with value := .code (.let freshBox (.let call (.return r))) }
+  let pap := letDecl c objType (.pap `project #[])
+  let main := {owner with value := .code (.let pap code)}
+  let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, recv, main]⟩
+  let .done obs := runProgram 24 rejectExternals prog `main #[.scalar (.uint64 31)]
+    | throwError "source exhausted"
+  unless obs.outcome == .returned (.object (.heap 1)) do throwError "source mixed row"
+  let .ok full := lowerSupported prog | throwError "ordinary lowering"
+  let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
+    | throwError "filtered lowering"
+  for sm in [full, early] do
+    let .ok adapted := FirTalos.adapt sm | throwError "adapter"
+    let .ok hosts := resolveHosts sm | throwError "hosts"
+    let m := adapted.wasmModule
+    let some index := m.findExport "main" | throwError "entry"
+    let some sf := sm.functions.find? (·.name == `apply) | throwError "receiver"
+    let some id := FirTalos.findFunctionTarget? sm `apply | throwError "missing receiver"
+    let some f := m.funcs[id - m.imports.length]? | throwError "receiver index"
+    let .localGet 0 :: .call _ :: .localSet dst :: _ := f.body | throwError "box prefix"
+    let .ok (ops, _) := compileArgs {ctx 0 with program := prog} args | throwError "mixed row"
+    let .ok [Wasm.Instruction.localGet first, .const 0, .localGet last] :=
+        FirTalos.instructions sm sf [] ops | throwError "mixed operand instructions"
+    unless readsBoxInputs [(z, .object)] sf dst args && first == dst && last == dst do
+      throwError "misaligned repeated box"
+    let .Success [.i32 result, .i64 99] st :=
+        Wasm.run 192 m index (initialStore sm m) [.i64 31, .i64 99] hosts.env
+      | throwError "mixed invocation or caller suffix"
+    let .ok (.uint64 n) := readBoxedScalar st.host.runtime.heap .uint64 (Word32.ofUInt32 result)
+      | throwError "missing result"
+    let some snap := st.host.closureApplication? | throwError "no application"
+    unless n == 31 && snap.function == `project && snap.arity == 3 &&
+        snap.captures.isEmpty && st.host.failure?.isNone do
+      throwError "wrong mixed callback or result"
 
 end PapSourceTest

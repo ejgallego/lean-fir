@@ -30,7 +30,7 @@ theorem OperandSteps.boxes {start ready : MachineState} {extra : LocalKinds}
   | @step s _ _ _ _ rt v _ _ producer ok ih =>
     obtain ⟨xs, prev⟩ := ih
     change ∃ ys, rt = replayBoxes start.runtime ys
-    rcases (producer.effect ok).2 with rfl | ⟨ty, arg, rfl⟩
+    rcases (producer.effect ok).2 with ⟨rfl,_⟩ | ⟨ty, arg, rfl,_⟩
     · exact ⟨xs, prev⟩
     · exact ⟨(ty, arg) :: xs, by rw [prev]; rfl⟩
 
