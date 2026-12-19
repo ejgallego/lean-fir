@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import json
 import unittest
 from unittest.mock import patch
 
@@ -36,23 +37,34 @@ class ProofSwarmTests(unittest.TestCase):
         self.run_cli("brief", "branch", "--case", "call", *fields[2:], fails=True)
         self.run_cli("brief", "branch", "--case", " ", *fields, fails=True)
 
-    @patch.object(swarm, "query")
-    def test_queue_separates_controls_and_holds(self, query):
+    @patch.object(swarm, "MANIFEST")
+    def test_queue_separates_controls_and_holds(self, path):
         later = "retire-after-return"
         cases = {"control": ["retain-control"], "mixed": [later, "retain-control"],
                  "unknown": [], "held": [later, "statement-review"], "false": [later, "refuted"],
                  "binary": ["retire-after-linking"], "entry": ["conditional", later]}
-        query.return_value = {"labels": [
-            {"label": name, "tags": ["program-instance", *tags], "href": name + "/"}
-            for name, tags in cases.items()
-        ]}
+        manifest = {"previews": [], "nodes": []}
+        for name, tags in cases.items():
+            label = f"«{name}»"
+            entry = {"label": label, "authoredLabel": name,
+                     "tags": ["program-instance", *tags], "href": name + "/"}
+            if name == "entry":
+                manifest["nodes"].append({"label": label, "primaryKey": None, "bodyless": entry})
+            else:
+                key = label + "--statement"
+                manifest["previews"].append(dict(entry, key=key))
+                manifest["nodes"].append({"label": label, "primaryKey": key})
+        # The second facet is a distinct display resource of the same theorem.
+        manifest["previews"].append(dict(manifest["previews"][-1],
+                                         key="«binary»--proof", href="proof/"))
+        path.open.side_effect = lambda: StringIO(json.dumps(manifest))
         self.assertEqual(self.run_cli("queue").splitlines(), [
             "retire-after-linking\tbinary\tbinary/", "retire-after-return\tentry\tentry/"])
-        query.assert_called_once_with("labels", "--tag", "program-instance")
         full = self.run_cli("queue", "--all")
         self.assertIn("retain-control\tcontrol\t", full)
         self.assertEqual(full.count("review\t"), 4)
-        query.return_value = {"labels": []}
+        self.assertEqual(len(full.splitlines()), len(cases))
+        manifest["nodes"].clear()
         self.run_cli("queue", fails=True)
 
 

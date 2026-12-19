@@ -195,6 +195,8 @@ blueprint: talos-setup
 		LAKE_ARTIFACT_CACHE=false LAKE_RESTORE_ARTIFACTS=false \
 			bash ../scripts/quiet-run.sh blueprint -- lake exe vbp build; \
 		bash ../scripts/quiet-run.sh blueprint-check -- lake exe vbp check; \
+		bash ../scripts/quiet-run.sh blueprint-retirement-queue -- \
+			python3 -B ../scripts/proof_swarm.py queue --all; \
 		bash ../scripts/quiet-run.sh blueprint-links -- \
 			python3 -B check-site.py _out/site/html-multi --base-path /lean-fir/
 

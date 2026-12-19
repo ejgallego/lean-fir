@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 
 BLUEPRINT = Path(__file__).resolve().parents[1] / "blueprint"
+MANIFEST = BLUEPRINT / "_out/site/html-multi/-verso-data/blueprint-manifest.json"
 GOAL = "compiler-return-preservation"
 
 
@@ -19,11 +20,26 @@ def query(*args):
     return json.loads(result.stdout)
 
 
+def program_instances(manifest):
+    """Follow VBP's node metadata selection once, including bodyless nodes."""
+    previews = {entry["key"]: entry for entry in manifest["previews"]}
+    for node in manifest["nodes"]:
+        key = node["primaryKey"]
+        entry = previews[key] if key is not None else node["bodyless"]
+        if entry["label"] != node["label"]:
+            raise ValueError(f"Wrong metadata for {node['label']}")
+        if "program-instance" in entry["tags"]:
+            yield entry
+
+
 def queue(include_controls):
-    rows = query("labels", "--tag", "program-instance")["labels"]
+    # Compact label queries omit href. Take tags and links from the same
+    # selected resource without one manifest reload per theorem.
+    with MANIFEST.open() as stream:
+        rows = list(program_instances(json.load(stream)))
     if not rows:
         raise ValueError("No program instances found. Check the site revision and rebuild if stale.")
-    for row in sorted(rows, key=lambda r: r["label"]):
+    for row in sorted(rows, key=lambda r: r["authoredLabel"]):
         tags = set(row["tags"])
         stages = tags & {"retire-after-return", "retire-after-linking", "retain-control"}
         held = tags & {"refuted", "open", "statement-review", "proposal", "active-design"}
@@ -32,7 +48,9 @@ def queue(include_controls):
         else:
             stage = stages.pop()
         if include_controls or stage.startswith("retire-"):
-            print(stage, row["label"], row["href"], sep="\t")
+            if not row["href"]:
+                raise ValueError(f"No site link for {row['authoredLabel']}")
+            print(stage, row["authoredLabel"], row["href"], sep="\t")
 
 
 def brief(args):

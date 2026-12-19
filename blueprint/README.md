@@ -86,7 +86,10 @@ python3 scripts/proof_swarm.py queue
 python3 scripts/proof_swarm.py queue --all
 ```
 
-Each row gives a review trigger, Blueprint label and site-relative link.
+Each row gives a review trigger, authored Blueprint label and site-relative
+link. The queue reads the generated manifest once and follows each node's
+selected metadata, including bodyless occurrences. The compact list query
+can omit links. `make blueprint` exercises the full queue on the built site.
 The default lists specialized proofs for comparison once general return
 (`retire-after-return`) or the additional artifact bridge
 (`retire-after-linking`) covers them. Use `--all` to include
