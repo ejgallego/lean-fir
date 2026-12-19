@@ -135,7 +135,7 @@ theorem compiledPap_then_underapply
       ((ClosureLayout.ofCaptures
         (params.extract 0 (captures.size + site.argumentKinds.size))).allocationBytes + reserve) :=
     by rw [kinds]; exact midState
-  obtain ⟨next, updated, nextWitness, cursor, table, desc, post,
+  obtain ⟨next, updated, nextWitness, cursor, _, table, desc, post,
       abi, growth, lastFrame, _, secondStep⟩ :=
     generatedUnderapplication_dispatch spec site callCompiled callAdapted selected parameters
       (by rw [kinds]; exact under) (by rw [resultKind]; exact heapCall)

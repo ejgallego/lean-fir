@@ -2512,12 +2512,38 @@ Use the checked increment and decrement schedule with a single owner at transfer
 tag := "closure-capture-path"
 %%%
 
-:::theorem "closure-origin-descriptor" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveClosureDescriptor_of_liveHeapRel, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveHeap_closureDescriptor, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveHeap_not_closureAllocationsPersistent") (autoDeps := false)
-Every live closure in a related heap has an allocation descriptor in the witness. The projection closure at source address zero therefore rules out persistence from the empty allocation map.
+:::theorem "closure-origin-represented" (parent := "execution") (uses := "concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.representedClosure") (autoDeps := false)
+A live closure in a represented heap has a mapped address, an
+allocation descriptor and a decoder for every capture. The descriptor
+records the same target, arity and number of captures as the source.
 :::
 
-:::proof "closure-origin-descriptor"
-Read the closure case of the live cell relation, then specialize to the singleton heap. Persistence would put the same descriptor in the initial map, where the lookup fails.
+:::proof "closure-origin-represented"
+The source lookup gives a concrete cell. Liveness rules out a released
+cell and the object shape selects the closure case. Read its decoder
+at the same target and row.
+:::
+
+:::theorem "closure-origin-capture-addresses" (parent := "execution") (uses := "concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureCapturesBeforeNext") (autoDeps := false)
+Every heap address captured by a live represented closure precedes
+the allocation cursor. The referenced cell itself may be dead.
+:::
+
+:::proof "closure-origin-capture-addresses" (uses := "closure-origin-represented")
+Pick an occurrence and decode its slot at the recorded kind. Both
+object kinds that can represent a heap address give a location mapping.
+The heap relation supplies a source cell below the cursor.
+:::
+
+:::theorem "closure-origin-descriptor" (parent := "execution") (uses := "closure-origin-trial") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveHeap_closureDescriptor, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveHeap_not_closureAllocationsPersistent") (autoDeps := false)
+In the projection example, the live closure at source address zero
+has one capture. Its descriptor rules out persistence from the empty
+allocation map at every reference count.
+:::
+
+:::proof "closure-origin-descriptor" (uses := "closure-origin-represented")
+Specialize the decoder to the singleton heap. Persistence would put
+its descriptor in the initial map, where the lookup fails.
 :::
 
 :::theorem "closure-origin-initialgap" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.validatedCodeOutcome_heapRel_and_closureAllocationsPersistent, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.counted_no_initial_outcome") (autoDeps := false)

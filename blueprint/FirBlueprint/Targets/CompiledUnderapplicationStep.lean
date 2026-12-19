@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PapExclusiveTake
 import FirBlueprint.Targets.ClosureSelection
 import FirBlueprint.Targets.ClosureCompiledSite
 import FirBlueprint.Targets.GeneratedUnderapplicationDispatch
@@ -12,7 +13,8 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 The successful source take fixes the parent and captures. The three
 source steps preserve the join environment and outer frames. The
 generated dispatch allocates the enlarged closure at the same frontier
-and carries the proof of the remaining code back through the let. -/
+and carries the proof of the remaining code back through the let.
+The row excludes its own address and can be taken immediately. -/
 theorem compiledUnderapplication_step
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
     {sourceCode : LCNF.Code .impure} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
@@ -61,6 +63,10 @@ theorem compiledUnderapplication_step
     ∃ (rest : Wasm.Program) (next : Wasm.Store Host) (updated : Wasm.Locals)
         (nextWitness : RefinementWitness),
       consumed.nextLocation = before.nextLocation ∧
+      (∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
+        l < consumed.nextLocation) ∧
+      (∃ after, takeClosureApplication final consumed.nextLocation =
+        .ok (after, target.name, target.params.size, captures ++ values)) ∧
       ExecutionState provider final next nextWitness reserve ∧
       ClosureAllocationsAbiAligned context.program nextWitness ∧
       nextWitness.closureDispatch = sm.closureDispatch ∧
@@ -96,13 +102,17 @@ theorem compiledUnderapplication_step
   obtain ⟨j, slot, _, valid, _⟩ :=
     papResult_slot (decl := decl) (locals := locals) spec callSlot lengths
   cases Option.some.inj (slot.symm.trans secondFound)
-  obtain ⟨next, updated, nextWitness, cursor, table, desc, post, abi, growth, frame, width, step⟩ :=
+  obtain ⟨next, updated, nextWitness, cursor, earlier, table, desc, post, abi, growth, frame, width, step⟩ :=
     generatedUnderapplication_dispatch spec site callCompiled callAdapted selected parameters
       (by rw [kinds]; exact under) (by rw [resultKind]; exact heapCall)
       (by rw [kinds]; exact newRefine) closure slot valid envRelated taken capacity aligned
       dispatch descriptors size (by rw [kinds]; exact state)
   rw [semantic, arity] at post step
-  refine ⟨rest, next, updated, nextWitness, cursor, post, abi, table, desc, growth, frame,
+  rw [semantic] at earlier
+  obtain ⟨direct, _⟩ :=
+    papExclusive_take consumed target.name target.params.size (captures ++ values)
+  refine ⟨rest, next, updated, nextWitness, cursor, earlier, ⟨_, direct⟩, post, abi, table,
+    desc, growth, frame,
     lengths.trans width.symm, (step rejectExternals k).2.2.1,
     ⟨tailSource, tailCompiled, tailAdapted⟩, ?_⟩
   intro externals

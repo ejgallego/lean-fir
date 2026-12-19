@@ -604,6 +604,16 @@ owners fault. Both directions follow from the exact success criterion
 for the retain fold. In particular, repeating a dead address cannot
 turn a failed scan into a successful one.
 
+[The decoder](../blueprint/FirBlueprint/Targets/ClosureAddresses.lean)
+for a live closure relates every stored capture to its physical slot.
+A captured heap address therefore has a mapping and a cell below the
+allocation cursor. The cell can already be dead. A missing cell at the
+cursor, as in the raw transfer example, is impossible in this relation.
+Generated dispatch combines this fact with the bound on new operands.
+The strict call returns the bound on the whole row and a successful
+exclusive take of the enlarged closure. This holds for a receiver in
+any caller local.
+
 The counted strict call and projection derive absence of the fresh
 parent from evaluation in a represented environment. They need capture
 liveness only if the owner count exceeds one. Count bounds remain

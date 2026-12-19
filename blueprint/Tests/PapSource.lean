@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureAddresses
 import FirBlueprint.Targets.ClosureApplicationTotal
 import FirBlueprint.Targets.AdapterReturn
 import Fir.Wasm.Emit.ClosureDispatch
@@ -851,7 +852,20 @@ example (p : Bool) (rc : Nat) :
       .ok (after, `project, 4, repeated)) ↔ p = true ∨ rc = 1 := by
   let receiver : HeapCell := { object := .closure `project 4 repeated, persistent := p, rc }
   rw [takeClosureApplication_iff (cell := receiver) rfl rfl rfl]
-  cases p <;> simp [receiver, repeated, orphan, findCell?, List.mem_cons] <;> omega
+  cases p <;> simp [receiver, repeated, orphan, findCell?, List.mem_cons]
+  omega
+
+-- A raw transfer may ignore a missing reference at the allocation
+-- cursor. Such a closure cannot be live in a represented source heap.
+open Fir.Wasm.Concrete in
+example (heap : MemoryState) (w : RefinementWitness) (p : Bool) (rc : Nat) :
+    ¬ LiveHeapRel heap w (orphan p true rc) := by
+  intro related
+  let receiver : HeapCell := { object := .closure `project 4 repeated, persistent := p, rc }
+  have lt := closureCapturesBeforeNext (loc := 0) (cell := receiver)
+    (fn := `project) (arity := 4) (captures := repeated) related rfl rfl rfl
+    1 (by simp [repeated])
+  exact Nat.lt_irrefl 1 lt
 
 -- Every occurrence of a persistent cell sees the original count.
 -- These are raw states. The executable test uses markPersistent, which

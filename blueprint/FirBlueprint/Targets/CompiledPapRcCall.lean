@@ -5,7 +5,6 @@ import FirBlueprint.Targets.EnlargedRoom
 import FirBlueprint.Targets.PapEntry
 import FirBlueprint.Targets.CompiledPap
 import FirBlueprint.Targets.PapFreshCaptures
-import FirBlueprint.Targets.PapExclusiveTake
 import FirBlueprint.Targets.PapVoidOperands
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
@@ -247,7 +246,7 @@ theorem compiledPap_rc_underapply
       ⟨.inl positive, fun _ many => preserve (refs many)⟩
   have operationCount := (runtimeOperations_le_imports
     (LazyCacheGeneratedEnvironment.lower_of_lowerSupported spec.lowered)).trans size
-  obtain ⟨rest, next, updated, nextWitness, nextCursor, post, abi, table, desc, growth,
+  obtain ⟨rest, next, updated, nextWitness, nextCursor, earlier, direct, post, abi, table, desc, growth,
       lastFrame, width, related, tailAdapted, step⟩ :=
     compiledUnderapplication_step spec targetFound parameters candidates allowed call nonempty
       callBodyOk callKindEq callSlot heapCall newCompiled arguments under newRefine
@@ -256,7 +255,7 @@ theorem compiledPap_rc_underapply
       operationCount callState
   obtain ⟨old, children⟩ := rcCall_cells atCall rfl taken absent
   have atNext : consumed.nextLocation = runtime.nextLocation + 1 := nextCursor.trans cursor
-  rw [atNext] at step related
+  rw [atNext] at earlier direct step related
   let final := semanticClosureResult consumed target.name target.params.size (captures ++ values)
   have parent : findCell? final.heap runtime.nextLocation =
       some { semanticClosureCell target.name target.params.size captures with
@@ -267,21 +266,15 @@ theorem compiledPap_rc_underapply
     have ne : runtime.nextLocation + 1 ≠ l := Nat.ne_of_gt (Nat.lt_succ_of_lt earlier)
     simp [final, semanticClosureResult, findCell?, atNext, ne,
       children l (Nat.ne_of_lt earlier), same l (Nat.ne_of_lt earlier), Nat.ne_of_gt earlier]
-  have suppliedOld := heapArgumentsBeforeNext callState.related.heap middleRelated arguments
-  rw [cursor] at suppliedOld
-  have ready := enlargedRoom_iff fixedOld (fun l m => Nat.le_of_lt_succ (suppliedOld l m))
+  have ready := enlargedRoom_iff (supplied := values) fixedOld
+    (fun l m => Nat.le_of_lt_succ (earlier l (by rw [Array.toList_append]; exact List.mem_append_right _ m)))
     parent older
   refine ⟨rest, final, next, updated, nextWitness, parent, older, ?_, ready, ?_, ?_, post, abi,
     table, desc, grew.trans growth, HeaderCapacityTransport.transAcross firstFrame
       (WitnessTransport.ofExtension grew) lastFrame,
     width, related, tailAdapted, ?_⟩
-  · obtain ⟨direct, _⟩ :=
-      papExclusive_take consumed target.name target.params.size (captures ++ values)
-    rw [atNext] at direct
-    refine ⟨_, direct, ?_⟩
-    intro mem
-    rw [Array.toList_append, List.mem_append] at mem
-    exact Nat.lt_irrefl _ (mem.elim (fun h => Nat.lt_succ_of_lt (fixedOld _ h)) (suppliedOld _))
+  · obtain ⟨after, takenAgain⟩ := direct
+    exact ⟨after, takenAgain, fun m => Nat.lt_irrefl _ (earlier _ m)⟩
   · simp [final, semanticClosureResult, findCell?, atNext]
   · exact congrArg Nat.succ atNext
   intro externals

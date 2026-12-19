@@ -4124,18 +4124,21 @@ An ordinary address needs space for each occurrence. All occurrences
 of a persistent address share the same check for one free count.
 
 The call simulates the source let for every continuation. Consumption
-leaves the cursor in place for the new closure. The resulting witness
+leaves the cursor in place for the new closure. Every address in the
+combined row predates that allocation. The resulting witness
 retains the generated tables and ABI alignment. The total number of
 caller slots is unchanged.
 :::
 
-:::proof "unified-reuse-closure-generated-dispatch" (uses := "closure-origin-take, closure-origin-capacity, unified-reuse-closure-take-frame, unified-reuse-closure-static-call, unified-reuse-closure-import-origin, unified-reuse-closure-lower-tables, unified-reuse-closure-table-sizes, unified-reuse-closure-operation-ids, unified-reuse-closure-underapplication-dispatch")
+:::proof "unified-reuse-closure-generated-dispatch" (uses := "closure-origin-capture-addresses, closure-origin-older, closure-origin-take, closure-origin-capacity, unified-reuse-closure-take-frame, unified-reuse-closure-static-call, unified-reuse-closure-import-origin, unified-reuse-closure-lower-tables, unified-reuse-closure-table-sizes, unified-reuse-closure-operation-ids, unified-reuse-closure-underapplication-dispatch")
 Recover the call index from the adapted branch and trace its import back
 to the collected operations. Lowering supplies both first-use tables,
 and their size bounds make the two IDs representable. Invert the given
 take to recover the live parent and its capture row. The room bound
-gives the matcher its capacity. Apply the compiled let theorem and transport the
-table equalities through the witness extension.
+gives the matcher its capacity. Decode the stored row and use the
+caller's locals for the new arguments. Both rows name earlier cells.
+Apply the compiled let theorem and transport the table equalities
+through the witness extension.
 :::
 
 :::theorem "unified-reuse-closure-pap-source" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papSource_step") (autoDeps := false)
@@ -4754,13 +4757,15 @@ Three source transitions bind the new closure and restore the surrounding
 joins and frames. The compiled call preserves the table alignment and
 slot count, extends the witness and establishes the continuation at the
 new local. Any postcondition proved for that continuation carries back
-to the let, with its caller stack suffix.
+to the let, with its caller stack suffix. The enlarged row names only
+earlier addresses. The caller can take the new closure immediately.
 :::
 
-:::proof "unified-reuse-closure-strict-step" (uses := "unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-pap-slot, unified-reuse-closure-generated-dispatch, unified-reuse-closure-call-three")
+:::proof "unified-reuse-closure-strict-step" (uses := "unified-reuse-closure-pap-exclusive, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-pap-slot, unified-reuse-closure-generated-dispatch, unified-reuse-closure-call-three")
 Read the site and continuation from the adapted let. Reconcile the
 compiled argument kinds and the result index with the caller's locals.
 Apply generated dispatch and the three source steps to the same take.
+The new closure has one owner and transfers both rows directly.
 Use the call rule to place the local write before the continuation.
 :::
 
@@ -4787,14 +4792,13 @@ postcondition proved for the related continuation carries back to the
 whole block.
 :::
 
-:::proof "unified-reuse-closure-pap-rc-call" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-pap-fresh, unified-reuse-closure-operation-count, unified-reuse-closure-rc-accounting, unified-reuse-closure-take, unified-reuse-closure-strict-step, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, closure-origin-older, unified-reuse-closure-enlarged-criterion, unified-reuse-closure-pap-exclusive")
+:::proof "unified-reuse-closure-pap-rc-call" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-pap-fresh, unified-reuse-closure-operation-count, unified-reuse-closure-rc-accounting, unified-reuse-closure-take, unified-reuse-closure-strict-step, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, closure-origin-older, unified-reuse-closure-enlarged-criterion")
 Use the creation and count prefix. The evaluated operands name only
 earlier cells. The owner count determines whether a take requires
 live captures. Apply the strict call rule to that take.
-Bound the addresses of each evaluated row in its own environment.
-Use the exact heap effects to apply the initial test. The second parent
-has one owner, so a further source take transfers its captures directly.
-Both rows refer only to earlier addresses. Use the width preserved by
+The strict call gives a bound for both rows and a successful next take.
+Restrict that bound to the supplied row. Use the exact heap effects
+to apply the initial test. Use the width preserved by
 the generated dispatch to carry the caller layout to the next let.
 Concatenate the source paths and compose the Wasm continuation proofs.
 :::
