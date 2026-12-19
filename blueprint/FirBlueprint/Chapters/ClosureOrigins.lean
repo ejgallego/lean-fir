@@ -1819,7 +1819,7 @@ after losing one owner. A shared second call also requires that
 the first receiver survive. With no occurrences, both tests hold.
 :::
 
-:::theorem "closure-origin-entry-criterion" (parent := "execution") (uses := "closure-origin-binder-uses, closure-origin-entry-budget, concrete-runtime-relation, unified-reuse-closure-reapply-room, unified-reuse-closure-enlarged-live") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reapply_entry_iff") (autoDeps := false)
+:::theorem "closure-origin-entry-criterion" (parent := "execution") (uses := "closure-origin-binder-uses, closure-origin-entry-budget, concrete-heap-relation, unified-reuse-closure-reapply-room, unified-reuse-closure-enlarged-live") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reapply_entry_iff") (autoDeps := false)
 Start from a represented empty source heap and related locals. Evaluate
 the captures. Bind the first closure at address zero and evaluate the
 first call arguments. The two-call condition holds exactly when the
