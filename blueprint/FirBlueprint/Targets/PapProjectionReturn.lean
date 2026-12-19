@@ -1,3 +1,6 @@
+import FirBlueprint.Targets.PapProjectionValidation
+import FirBlueprint.Targets.ReturnProjectionSafety
+import FirTalos.ConcreteResidualLocalAlignment
 import FirBlueprint.Targets.PapValidatedRead
 import FirBlueprint.Targets.PapCompiledPrefix
 import FirBlueprint.Targets.PapResumeRead
@@ -18,6 +21,47 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
+
+open private findFVar?_kind_of_findLocalKind? from FirTalos.ConcreteReuseCapacityCacheCorrectness
+open private findLocalKind?_eq_some_mem from FirTalos.ConcreteResidualLocalAlignment
+
+/-- The parameter row at this callback entry suffices to recover a returned
+name. A bare return cannot introduce any body locals. -/
+theorem projected_parameter {program : Fir.LeanIR.ImpureProgram} {name : Name}
+    {filter : Option (Array Name)} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
+    {d : LCNF.Decl .impure} {ks : Array AbiKind} {id : FVarId}
+    {st : Wasm.Store Host} {ls : Wasm.Locals} {w : RefinementWitness}
+    {rt : RuntimeState} {env : Env}
+    {m : AdaptedModule} {result : AbiKind}
+    (adapted : FirTalos.adapt sm = .ok m) (out : sf.results = #[result])
+    (related : FirTalos.Concrete.StateRelated sf rt env st ls w)
+    (unique : program.NamesUnique) (source : program.findDecl? name = some d)
+    (lowered : lowerWithClosureTargetFilter program filter = .ok sm)
+    (mem : sf ∈ sm.functions) (same : sf.name = d.name)
+    (row : sf.params.toList = (d.params.toList.zip ks.toList).map (fun p => (p.1.fvarId, p.2)))
+    (body : d.value = .code (.return id)) :
+    (∃ p ∈ d.params.toList, p.fvarId.name = id.name) ∧
+    ∃ kind, findLocalKind? ((d.params.toList.zip ks.toList).map
+      (fun p => (p.1.fvarId, p.2))) id = some kind ∧
+      kind.leanCompatible result = true ∧ SemanticBindingAtAbi env id kind := by
+  obtain ⟨⟨ps, add, params⟩, origin, _⟩ := lowered_member unique source lowered mem same
+  obtain ⟨_, compiled, locals⟩ := origin _ body
+  obtain ⟨kind, found, code⟩ := projection_local_read compiled
+  obtain ⟨layout, empty⟩ := locals id rfl
+  rw [layout] at found
+  have compatible := checked_projection (kind := kind) adapted mem out code
+    (by simpa [empty, params] using addDeclarationParams_names_nodup add)
+    (by simpa [empty] using found)
+  have typed : SemanticBindingAtAbi env id kind := by
+    intro value hit
+    obtain ⟨_, slot, lane⟩ := findFVar?_kind_of_findLocalKind?
+      (findLocalKind?_append_eq_some (right := sf.locals.toList) found)
+    exact (related.resolve hit slot lane).choose_spec.2.semanticValueAtAbi
+  refine ⟨?_, kind, row ▸ found, compatible, typed⟩
+  obtain ⟨bound, mem, eq⟩ := findLocalKind?_eq_some_mem found
+  rw [row] at mem
+  obtain ⟨⟨p, _⟩, zip, pair⟩ := List.mem_map.mp mem
+  exact ⟨p, (List.of_mem_zip zip).1, (congrArg (fun u => u.1.name) pair).trans eq⟩
 
 /-- A source lookup in a projection body determines the numeric read and
 the returned word. Its representation at any requested kind is equivalent
@@ -103,7 +147,6 @@ theorem NumericHop.Dispatch.project
       (CallbackReady extra site.args site.semanticArgs result (CallbackState t) p))
     (program : s.program = ctx.program) (unique : ctx.program.NamesUnique)
     (source : CallbackSource ready t decl k d (caps ++ site.semanticArgs) (.return id))
-    (member : ∃ param ∈ d.params.toList, param.fvarId.name = id.name)
     {sf : Fir.Wasm.Function} {front code suffix : Wasm.Program} {ri : Nat}
     (lowered : lowerWithClosureTargetFilter ctx.program filter = .ok p.sm)
     (params : sf.params.toList.map Prod.fst = h.receiver.params.toList.map (·.fvarId))
@@ -114,6 +157,9 @@ theorem NumericHop.Dispatch.project
     (reads : readsBoxInputs extra sf p.dst site.args = true)
     (rest : Wasm.Program) (frames : List StructuredWasmFrame) :
     ∃ value, lookup t.env id = some value ∧
+      (∃ kind, findLocalKind? ((d.params.toList.zip ks.toList).map
+        (fun p => (p.1.fvarId, p.2))) id = some kind ∧
+        kind.leanCompatible result = true ∧ SemanticValueAtAbi kind value) ∧
       NamedEntry.CoreSteps 2 t (resumeReceiver ready t decl k value) ∧
     ∃ after ls saved w physical updated misses, ∃ loads supplied : Wasm.Program,
       instructions p.sm sf [] (compileFixedClosureFields site.closureId d ks.size caps.size ks)
@@ -122,6 +168,7 @@ theorem NumericHop.Dispatch.project
       ConcreteRuntimeRel after.host.runtime w t.runtime ∧ after.host.failure? = none ∧
       p.w.Extends w ∧ p.framesAtDispatch ls saved ∧
       (∀ k, SemanticValueAtAbi k value ↔ PhysicalValueRel w k physical value) ∧
+      (result.isObjectLike = true → PhysicalValueRel w .tobject physical value) ∧
       ls.set? ri physical = some updated ∧ updated.get ri = some physical ∧
       let cost := p.code.length + front.length + 3 * (misses + 1)
       ∃ target callback callee inner,
@@ -135,22 +182,32 @@ theorem NumericHop.Dispatch.project
         FinitePath (StructuredWasmStep p.m.wasmModule p.hosts.env) (4 + (misses + 1)) mid
         ⟨after, .running {updated with values := []} (.localGet ri :: suffix),
           .call p.receiver.results.length p.ls.values saved rest :: frames⟩ := by
-  obtain ⟨value, hit, advance⟩ := source.project member
-  refine ⟨value, hit, advance, ?_⟩
   obtain ⟨after,ls,saved,fi,_,misses,_,_,_,empty,frame,_,w,_,loads,supplied,vs,
     ext,_,_,_,capCode,argCode,_,_,_,finish⟩ := run lowered params numeric shape entry idx rest frames
   obtain ⟨_,_,_,called⟩ := finish.2 reads
+  have origin := called
+  obtain ⟨sf, mem, same, row, out, _, _, _, _, _, _, _, state, _⟩ := origin
+  obtain ⟨member, kind, found, compatible, typed⟩ :=
+    projected_parameter p.adapted out state unique (program ▸ a.found) lowered mem same row
+      source.internal
+  obtain ⟨value, hit, advance⟩ := source.project member
+  refine ⟨value, hit, ⟨_, found, compatible, typed hit⟩, advance, ?_⟩
   unfold compileClosureDispatch at numeric
   have room := adapted_read_in_bounds p.adapted p.found entry numeric idx
   have fit : ri < ls.params.length + ls.locals.length := frame.1.symm ▸ room
   obtain ⟨rel,clear,physical,next,rep,write,get,target,callback,callee,call,
     mem,same,adapt,state,path,returned⟩ :=
     called.project unique (program ▸ a.found) lowered (fun _ _ proof => proof) source.internal hit fit
+  have broad (obj : result.isObjectLike = true) : PhysicalValueRel w .tobject physical value := by
+    have outer : result.refines .tobject = true := by
+      cases result <;> first | rfl | contradiction
+    exact (rep _).mp ((typed hit).ofRefines
+      (projection_result_refines compatible outer (.inr (fun _ => rfl))))
   let inner := call :: List.replicate misses (.label 0 ls.values []) ++
     [.label 0 ls.values (.localGet ri :: suffix),
      .call p.receiver.results.length p.ls.values saved rest]
   refine ⟨after,ls,saved,w,physical,next,misses,loads,supplied,capCode,argCode,rel,clear,ext,
-    frame,rep,write,get,target,callback,callee,inner,mem,same,adapt,state,?_⟩
+    frame,rep,broad,write,get,target,callback,callee,inner,mem,same,adapt,state,?_⟩
   simp only [inner, List.cons_append, List.append_assoc, List.nil_append]
   refine ⟨path, ?_⟩
   have exit := returned.trans (structuredWasmLeaveReplicatedClosureLabelsFinitePath misses)

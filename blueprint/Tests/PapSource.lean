@@ -1,3 +1,4 @@
+import Fir.Wasm.Emit.ClosureDispatch
 import FirBlueprint.Targets.ClosureExportNames
 import FirBlueprint.Targets.CallRefinement
 import FirBlueprint.Targets.PapProjectionReturn
@@ -460,28 +461,28 @@ private theorem checksReturn (early : Bool) (n : UInt64) (stack : List Wasm.Valu
     have shape : v.receiverPrefix receiverPrefix := ⟨[], [], rfl, rfl, rfl⟩
     obtain ⟨toCallback, source, ordinary, filtered⟩ := entryPaths n
     let code := (recv.body.drop 3).dropLast.dropLast.dropLast
-    have member : ∃ q ∈ target.params.toList, q.fvarId.name = y.name :=
-      ⟨param y objType, by simp [target, decl], rfl⟩
     have unique : (ctx n).program.NamesUnique := by
       change [target, receiver, owner].Pairwise (fun a b => a.name ≠ b.name)
       simp [target, receiver, owner, decl]
     cases early
     case' false =>
-      have reached := NumericHop.Dispatch.project (ordinary v) rfl unique source member
+      have reached := NumericHop.Dispatch.project (ordinary v) rfl unique source
         (sf := sf) (ri := 3) (code := code) l params numeric shape receiverBody ri reads
         tailCode frames
     case' true =>
-      have reached := NumericHop.Dispatch.project (filtered v) rfl unique source member
+      have reached := NumericHop.Dispatch.project (filtered v) rfl unique source
         (sf := sf) (ri := 3) (code := code) l params numeric shape receiverBody ri reads
         tailCode frames
     all_goals
-      obtain ⟨value,hit,steps,after,ls,saved,w',physical,next,misses,loads,supplied,
-        _,_,_,_,_,layout,rep,_,get,src,fn,callee,inner,mem,same,row,related,path,resumed⟩ := reached
+      obtain ⟨value,hit,⟨kind,found,_,typed⟩,steps,after,ls,saved,w',physical,next,misses,loads,supplied,
+        _,_,_,_,_,layout,_,broad,_,get,src,fn,callee,inner,mem,same,row,related,path,resumed⟩ := reached
+      change some AbiKind.object = some kind at found
+      cases Option.some.inj found
       have old : lookup (advance (pending n)).env y =
           some (.object (.heap (start n).runtime.nextLocation)) := by rfl
       cases Option.some.inj (old.symm.trans hit)
       refine ⟨toCallback,steps,_,src,fn,after,callee,w',inner,_,next,saved,physical,
-        mem,same,row,related,path,(rep .object).mp .object,get,resumed,?_⟩
+        mem,same,row,related,path,(broad rfl).ofSemanticValueAtAbi typed,get,resumed,?_⟩
       have fits : 3 < saved.params.length + saved.locals.length := by
         obtain ⟨_,bound,_,write,_,rfl⟩ := layout
         obtain ⟨pm,lm⟩ := locals_lengths_of_set? write
@@ -941,5 +942,49 @@ run_cmd do
     unless n == 31 && snap.function == `project && snap.arity == 3 &&
         snap.captures.isEmpty && st.host.failure?.isNone do
       throwError "wrong mixed callback or result"
+
+-- A hand-built callback. The broad parameter carries a tagged value through
+-- a precise result annotation. Compatibility alone cannot prove a heap result.
+example : SemanticValueAtAbi .tobject (.object (.tagged 1)) ∧
+    ¬ SemanticValueAtAbi .object (.object (.tagged 1)) :=
+  ⟨.tobject _, fun h => by cases h⟩
+
+run_cmd do
+  let wrap := letDecl p taggedType (.ctor trueInfo #[])
+  let main := {owner with value := .code (.let wrap (.let makePap code))}
+  let cb := decl `project #[param x LCNF.ImpureType.void, param y LCNF.ImpureType.tobject,
+    param z objType] objType (.code (.return y))
+  let prog : Fir.LeanIR.ImpureProgram := ⟨#[cb, receiver, main]⟩
+  let .done obs := runProgram 24 rejectExternals prog `main #[.scalar (.uint64 7)]
+    | throwError "source timeout"
+  unless obs.outcome == .returned (.object (.tagged 1)) do throwError "source tag"
+  let .ok full := lowerSupported prog | throwError "ordinary lowering"
+  let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
+    | throwError "filtered lowering"
+  let .ok (late, _) := Emit.ClosureDispatch.pruneClosedProgram prog full
+    | throwError "late pruning"
+  for sm in [full, early, late] do
+    let some sf := sm.functions.find? (·.name == `project) | throwError "missing callback"
+    unless sf.params.map Prod.snd == #[.erased, .tobject, .object] &&
+        sf.results == #[.object] do throwError "unexpected callback kinds"
+    let .ok adapted := FirTalos.adapt sm | throwError "adapter"
+    let .ok hosts := resolveHosts sm | throwError "hosts"
+    let m := adapted.wasmModule
+    let some index := m.findExport "main" | throwError "entry"
+    let .Success [.i32 bits, .i64 99] st :=
+        Wasm.run 192 m index (initialStore sm m) [.i64 7, .i64 99] hosts.env
+      | throwError "execution"
+    unless bits == 3 && st.host.failure?.isNone do throwError "expected encoded tag"
+
+-- Same Wasm lane, incompatible FIR kinds. Exercise the raw lowering and
+-- assert which check actually rejects each return.
+run_cmd do
+  for (ty, kind) in [(u8Type, AbiKind.uint8), (LCNF.ImpureType.void, .erased)] do
+    let d := decl `main #[param x ty] objType (.code (.return x))
+    let prog : Fir.LeanIR.ImpureProgram := ⟨#[d]⟩
+    let .ok sm := lower prog | throwError "raw lowering"
+    let .error (.invalidModule (.stackMismatch name [.object] [actual])) :=
+        FirTalos.adapt sm | throwError "expected incompatible result"
+    unless name == `main && actual == kind do throwError "wrong rejected binder"
 
 end PapSourceTest
