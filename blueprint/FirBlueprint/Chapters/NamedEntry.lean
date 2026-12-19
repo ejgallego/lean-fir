@@ -403,8 +403,8 @@ Successful supported lowering and closure-flow safety give the support judgment.
 For a declaration in that program, either the declared result is void and the effective result is absent, or the effective kind refines the single declared result.
 :::
 
-:::proof "named-entry-result"
-Inspect the effective-result computation. An effective kind requires a successful single-result classification. For the other direction, the support check eliminates classification errors.
+:::proof "named-entry-result" (uses := "closure-origin-result-kind")
+Apply the result refinement theorem to a classified return. An effective kind requires a successful single-result classification. For the other direction, the support check eliminates classification errors.
 :::
 
 :::theorem "named-entry-bindings" (parent := "execution") (uses := "generated-declaration-row, semantic-binding-at-abi, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.lookup_bindParams_of_parameterIdsUnique, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.semanticValuesAtAbi_iff_paramBindings") (autoDeps := false)
@@ -996,10 +996,11 @@ For a successful entry, subtract the exact preparation cost from the final budge
 tag := "prepared-projection"
 %%%
 
-:::theorem "named-entry-preparedprojection" (parent := "execution") (uses := "named-entry-embed, named-entry-rowbytes, named-entry-portable, semantic-value-at-abi, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.checked_prepared_projection") (autoDeps := false)
-In the checked projection family, start with a nonempty portable argument row
-of general objects at the declared ABI. Budget for input promotion, the closure
-and the requested reserve. Under the checked flow, saturation, shape, count
+:::theorem "named-entry-preparedprojection" (parent := "execution") (uses := "closure-origin-row-fit, named-entry-embed, named-entry-rowbytes, named-entry-portable, semantic-value-at-abi, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.checked_prepared_projection") (autoDeps := false)
+Start with a nonempty portable row at the declared ABI. The two argument
+rows fit at the capture count and the callback result refines the call
+kind. The call can return a scalar or use the general object kind for an
+object. Budget for input promotion, the closure and the requested reserve. Under the checked flow, saturation, shape, count
 and width hypotheses, preparation succeeds and execution selects the indicated
 position of the concatenated arguments. The source fuel cutoff remains eight
 plus the schedule length. Every original tag is readable in the final heap,
@@ -1010,7 +1011,9 @@ as is the selected result whenever it is a tag.
 Establish the initial execution state at the combined cost. Embedding the
 row preserves both closure tables and their alignment. Apply the projection
 theorem at the resulting store. Extend the row relation to the final witness
-and decode the inputs and any tagged result there.
+and decode the input tags there. If the result is a tag, the value
+relation forces the call kind to be object-like. The general object
+representation then lets us read the tag from the final heap.
 :::
 
 :::theorem "named-entry-pairdomain" (parent := "execution") (uses := "closure-origin-trial, named-entry-freshinputs, named-entry-embed, named-entry-tagstore, named-entry-rowbytes") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.freshInputs?_entry_domain, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.rowBytes_entry, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.embedInputs?_entry") (autoDeps := false)
@@ -1142,9 +1145,9 @@ value, and Wasm preserves any stack suffix. The source fuel threshold is
 eight plus the number of count operations.
 :::
 
-:::proof "named-entry-pairrun" (uses := "closure-origin-pipeline, named-entry-pairflow, closure-origin-classify, named-entry-pairbinding, closure-origin-chosen")
-Use the general projection theorem with one captured and one supplied
-argument. Evaluate the two arrays and specialize the selected position
+:::proof "named-entry-pairrun" (uses := "closure-origin-pipeline, closure-origin-precise, closure-origin-object-row-fit, named-entry-pairflow, closure-origin-classify, named-entry-pairbinding, closure-origin-chosen")
+The two general object parameters establish the argument condition.
+Use the projection theorem with one captured and one supplied argument. Evaluate the two arrays and specialize the selected position
 to the first or second parameter.
 :::
 

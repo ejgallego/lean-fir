@@ -1,6 +1,6 @@
 import FirBlueprint.Targets.ObjectCallOperands
 import FirBlueprint.Targets.PipelineExport
-import FirBlueprint.Targets.PipelineDirect
+import FirBlueprint.Targets.CallEffectiveResult
 import FirBlueprint.Targets.PipelineArity
 import FirBlueprint.Targets.CompiledPapRcProjectionReturn
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
@@ -14,14 +14,16 @@ open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureE
 
 /-- From checked, unfiltered compilation and a prepared concrete store to exact execution. The only
 program shapes here are a single caller with a checked ownership
-schedule and a plain parameter return. All inputs to the second call
-are variables. The value comes from the chosen position in the
-concatenation of the two argument arrays. -/
+schedule and a plain parameter return. The arguments can have mixed
+kinds. The selected value comes from the combined rows. The compiler
+may refine the callback result. Scalars retain their exact kind and
+object results use the general object kind at the call. -/
 theorem checked_projection_return_at
     {program : Fir.LeanIR.ImpureProgram} {compiled : UnifiedCompilation}
     {entry target : LCNF.Decl .impure} {pap decl : LCNF.LetDecl .impure}
     {fixed args : Array (LCNF.Arg .impure)} {id : FVarId}
     {steps : List (Bool × Nat)} {owners reserve : Nat}
+    {entryKind callKind : AbiKind}
     {actuals : Array Value} {inputs : List Wasm.Value} {inputKinds : Array AbiKind}
     {provider : ConcreteExternalImpl} {start : Wasm.Store Host} {w : RefinementWitness}
     (checked : checkUnifiedCompilation program = .ok compiled)
@@ -29,20 +31,19 @@ theorem checked_projection_return_at
     (entryFound : program.findDecl? entry.name = some entry)
     (entryCode : entry.value = .code
       (.let pap (rcPrefix pap.fvarId steps (.let decl (.return decl.fvarId)))))
-    (entryResult : abiKind? entry.type = .ok (some .tobject))
+    (entryResult : abiKind? entry.type = .ok (some entryKind))
     (producer : pap.value = .pap target.name fixed)
     (call : decl.value = .fvar pap.fvarId args)
     (papType : checkedAbiKind pap.type = .ok .tobject)
-    (callType : checkedAbiKind decl.type = .ok .tobject)
+    (callType : checkedAbiKind decl.type = .ok callKind)
+    (objectResult : callKind.isObjectLike = true → callKind = .tobject)
     (targetFound : program.findDecl? target.name = some target)
     (projection : target.value = .code (.return id))
-    (targetResult : abiKind? target.type = .ok (some .tobject))
-    (targetKinds : ∀ p ∈ target.params, abiKind? p.type = .ok (some .tobject))
+    (targetResult : ∃ kind, abiKind? target.type = .ok (some kind) ∧ kind.refines callKind = true)
     (nonempty : args.isEmpty = false)
-    (allVars : ∀ a ∈ args, ∃ x, a = .fvar x)
+    (rowFits : CallRowFits program entry target pap.fvarId inputKinds fixed.size args)
     (saturation : fixed.size + args.size = target.params.size)
     (known : declarationParameterKinds? program entry = some inputKinds)
-    (objects : ∀ kind ∈ inputKinds.toList, kind = .tobject)
     (positive : actuals.isEmpty = false)
     (inputsRelated : ConstructorArgumentsRelated w
       inputKinds.toList inputs.reverse actuals.toList)
@@ -69,7 +70,7 @@ theorem checked_projection_return_at
           (captures ++ values)[i]? = some value) ∧
         ExecutionState provider final next nextWitness reserve ∧
         w.Extends nextWitness ∧
-        PhysicalValueRel nextWitness .tobject physical value ∧
+        PhysicalValueRel nextWitness callKind physical value ∧
         (∀ externals fuel obs,
           runProgram fuel externals program entry.name actuals = .done obs ↔
             steps.length + 8 ≤ fuel ∧ obs = ReturnedObservation final value) ∧
@@ -90,18 +91,17 @@ theorem checked_projection_return_at
       evaluated, arguments, fixedCompiled, newCompiled, parameters, erased,
       fixedRefine, newRefine, bytes⟩ :=
     object_call_operands spec.toConcreteSupportedFunction producer call papType callType found
-      nonempty (object_call_row_fits (by
-        rw [saturation, Array.extract_size]
-        exact fun p hp => declarationParamKind?_of_return projection (targetKinds p hp))
-        allVars objects saturation.le) known' inputsRelated
-  have effective := direct_projection_effective_result projection targetResult targetKinds
+      nonempty (by rw [spec.contextProgram, entryEq]; exact rowFits) known' inputsRelated
+  obtain ⟨_, declared, result⟩ := targetResult
+  obtain ⟨_, effective, refines⟩ := effectiveDeclarationResultKind?_of_abiKind? target declared
   have saturated := (pipelineArity_eval_compile_iff evaluated newCompiled parameters).mpr saturation
   rw [saturated] at newRefine
   have callResult := compiledPap_rc_projection_return_at (provider := provider) (reserve := reserve)
     (names := none) producer found papType (.inr rfl) fixedCompiled erased
     evaluated arityFits parameters fixedRefine unfiltered trivial call nonempty spec
     positive bound indexEq known' inputsRelated balance callType
-    projection effective rfl (fun _ _ => .inr (fun _ => rfl)) newCompiled arguments
+    projection effective (FirTalos.Concrete.AbiKind.refines_trans refines result)
+    (fun _ _ => .inr objectResult) newCompiled arguments
     saturated newRefine size (by simpa only [ClosureLayout.ofCaptures, bytes] using state)
     (by rw [spec.contextProgram]; exact aligned) dispatch descriptors
   rw [entryEq] at callResult bound
@@ -113,6 +113,7 @@ theorem checked_projection_return
     {entry target : LCNF.Decl .impure} {pap decl : LCNF.LetDecl .impure}
     {fixed args : Array (LCNF.Arg .impure)} {id : FVarId}
     {steps : List (Bool × Nat)} {owners reserve : Nat}
+    {entryKind callKind : AbiKind}
     {actuals : Array Value} {inputs : List Wasm.Value} {inputKinds : Array AbiKind}
     {provider : ConcreteExternalImpl}
     (checked : checkUnifiedCompilation program = .ok compiled)
@@ -120,20 +121,19 @@ theorem checked_projection_return
     (entryFound : program.findDecl? entry.name = some entry)
     (entryCode : entry.value = .code
       (.let pap (rcPrefix pap.fvarId steps (.let decl (.return decl.fvarId)))))
-    (entryResult : abiKind? entry.type = .ok (some .tobject))
+    (entryResult : abiKind? entry.type = .ok (some entryKind))
     (producer : pap.value = .pap target.name fixed)
     (call : decl.value = .fvar pap.fvarId args)
     (papType : checkedAbiKind pap.type = .ok .tobject)
-    (callType : checkedAbiKind decl.type = .ok .tobject)
+    (callType : checkedAbiKind decl.type = .ok callKind)
+    (objectResult : callKind.isObjectLike = true → callKind = .tobject)
     (targetFound : program.findDecl? target.name = some target)
     (projection : target.value = .code (.return id))
-    (targetResult : abiKind? target.type = .ok (some .tobject))
-    (targetKinds : ∀ p ∈ target.params, abiKind? p.type = .ok (some .tobject))
+    (targetResult : ∃ kind, abiKind? target.type = .ok (some kind) ∧ kind.refines callKind = true)
     (nonempty : args.isEmpty = false)
-    (allVars : ∀ a ∈ args, ∃ x, a = .fvar x)
+    (rowFits : CallRowFits program entry target pap.fvarId inputKinds fixed.size args)
     (saturation : fixed.size + args.size = target.params.size)
     (known : declarationParameterKinds? program entry = some inputKinds)
-    (objects : ∀ kind ∈ inputKinds.toList, kind = .tobject)
     (positive : actuals.isEmpty = false)
     (inputsRelated : ConstructorArgumentsRelated
       (initialWitness compiled.symbolic.closureDispatch compiled.symbolic.closureDescriptors)
@@ -159,7 +159,7 @@ theorem checked_projection_return
           (captures ++ values)[i]? = some value) ∧
         ExecutionState provider final next nextWitness reserve ∧
         (initialWitness compiled.symbolic.closureDispatch compiled.symbolic.closureDescriptors).Extends nextWitness ∧
-        PhysicalValueRel nextWitness .tobject physical value ∧
+        PhysicalValueRel nextWitness callKind physical value ∧
         (∀ externals fuel obs,
           runProgram fuel externals program entry.name actuals = .done obs ↔
             steps.length + 8 ≤ fuel ∧ obs = ReturnedObservation final value) ∧
@@ -172,8 +172,8 @@ theorem checked_projection_return
   obtain ⟨state, aligned⟩ :=
     papInitial_state compiled.symbolic compiled.target.wasmModule program provider _ fits
   exact checked_projection_return_at (reserve := reserve) checked flow entryFound entryCode
-    entryResult producer call papType callType targetFound projection targetResult targetKinds
-    nonempty allVars saturation known objects positive inputsRelated balance arityFits size
+    entryResult producer call papType callType objectResult targetFound projection targetResult
+    nonempty rowFits saturation known positive inputsRelated balance arityFits size
     state aligned rfl rfl
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

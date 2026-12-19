@@ -16,6 +16,7 @@ theorem checked_prepared_projection
     {entry target : LCNF.Decl .impure} {pap decl : LCNF.LetDecl .impure}
     {fixed args : Array (LCNF.Arg .impure)} {id : FVarId}
     {steps : List (Bool × Nat)} {owners reserve : Nat}
+    {entryKind callKind : AbiKind}
     {actuals : Array Value} {inputKinds : Array AbiKind}
     {provider : ConcreteExternalImpl}
     (checked : checkUnifiedCompilation program = .ok compiled)
@@ -23,20 +24,19 @@ theorem checked_prepared_projection
     (entryFound : program.findDecl? entry.name = some entry)
     (entryCode : entry.value = .code
       (.let pap (rcPrefix pap.fvarId steps (.let decl (.return decl.fvarId)))))
-    (entryResult : abiKind? entry.type = .ok (some .tobject))
+    (entryResult : abiKind? entry.type = .ok (some entryKind))
     (producer : pap.value = .pap target.name fixed)
     (call : decl.value = .fvar pap.fvarId args)
     (papType : checkedAbiKind pap.type = .ok .tobject)
-    (callType : checkedAbiKind decl.type = .ok .tobject)
+    (callType : checkedAbiKind decl.type = .ok callKind)
+    (objectResult : callKind.isObjectLike = true → callKind = .tobject)
     (targetFound : program.findDecl? target.name = some target)
     (projection : target.value = .code (.return id))
-    (targetResult : abiKind? target.type = .ok (some .tobject))
-    (targetKinds : ∀ p ∈ target.params, abiKind? p.type = .ok (some .tobject))
+    (targetResult : ∃ kind, abiKind? target.type = .ok (some kind) ∧ kind.refines callKind = true)
     (nonempty : args.isEmpty = false)
-    (allVars : ∀ a ∈ args, ∃ x, a = .fvar x)
+    (rowFits : CallRowFits program entry target pap.fvarId inputKinds fixed.size args)
     (saturation : fixed.size + args.size = target.params.size)
     (known : declarationParameterKinds? program entry = some inputKinds)
-    (objects : ∀ kind ∈ inputKinds.toList, kind = .tobject)
     (positive : actuals.isEmpty = false)
     (typed : SemanticValuesAtAbi inputKinds.toList actuals.toList)
     (portable : ∀ v ∈ actuals.toList, Portable v)
@@ -70,7 +70,7 @@ theorem checked_prepared_projection
         (∀ tag, value = .object (.tagged tag) →
           ∃ word : Word32, physical = .i32 (UInt32.ofNat word.value) ∧
             readTag next.host.runtime.heap word = .ok tag) ∧
-        PhysicalValueRel nextWitness .tobject physical value ∧
+        PhysicalValueRel nextWitness callKind physical value ∧
         (∀ externals fuel obs,
           runProgram fuel externals program entry.name actuals = .done obs ↔
             steps.length + 8 ≤ fuel ∧ obs = ReturnedObservation final value) ∧
@@ -89,8 +89,8 @@ theorem checked_prepared_projection
   obtain ⟨env, captures, values, bound, fresh, captured, supplied, value, next, witness,
       physical, selected, state, grows, repr, returned, cutoff, exported⟩ :=
     checked_projection_return_at (reserve := reserve) checked flow entryFound entryCode
-      entryResult producer call papType callType targetFound projection targetResult targetKinds
-      nonempty allVars saturation known objects positive row balance arityFits size
+      entryResult producer call papType callType objectResult targetFound projection targetResult
+      nonempty rowFits saturation known positive row balance arityFits size
       ready (abi.ofPersistent keep) ext.closureDispatch ext.closureDescriptors
   refine ⟨env, captures, values, bound, fresh, captured, supplied, value, next, witness,
     physical, selected, state, ?_, ?_, repr, returned, cutoff, exported⟩
@@ -101,6 +101,8 @@ theorem checked_prepared_projection
     exact ⟨word, atIndex, read⟩
   · intro tag eq
     rw [eq] at repr
+    have obj : callKind.isObjectLike = true := by cases repr.semanticValueAtAbi <;> rfl
+    rw [objectResult obj] at repr
     exact ObjectBoundary.Shape.physicalValueRel_tagged_readTag (flag := false)
       state.related.heap repr
 

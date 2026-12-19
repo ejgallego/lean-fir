@@ -150,14 +150,14 @@ theorem object_call_operands
     {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     {target : LCNF.Decl .impure} {pap decl : LCNF.LetDecl .impure}
     {fixed args : Array (LCNF.Arg .impure)} {k : LCNF.Code .impure}
-    {steps : List (Bool × Nat)} {w : RefinementWitness}
+    {steps : List (Bool × Nat)} {w : RefinementWitness} {callKind : AbiKind}
     {actuals : Array Value} {inputs : List Wasm.Value} {inputKinds : Array AbiKind}
     (spec : ConcreteSupportedFunction program context
       (.let pap (rcPrefix pap.fvarId steps (.let decl k))) sm sf module hosts)
     (producer : pap.value = .pap target.name fixed)
     (call : decl.value = .fvar pap.fvarId args)
     (papType : checkedAbiKind pap.type = .ok .tobject)
-    (callType : checkedAbiKind decl.type = .ok .tobject)
+    (callType : checkedAbiKind decl.type = .ok callKind)
     (targetFound : context.program.findDecl? target.name = some target)
     (nonempty : args.isEmpty = false)
     (typed : CallRowFits context.program spec.sourceDeclaration target pap.fvarId inputKinds fixed.size args)

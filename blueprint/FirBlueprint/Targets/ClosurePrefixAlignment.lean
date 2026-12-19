@@ -1,13 +1,10 @@
+import FirBlueprint.Targets.CallEffectiveResult
 import FirTalos.ConcreteReuseCapacityCacheCorrectness
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
-
-/-- Every `AbiKind` refines itself directly under `AbiKind.refines`. -/
-theorem abiKind_refines_refl (kind : AbiKind) : kind.refines kind = true := by
-  cases kind <;> rfl
 
 /-- Pointwise ABI refinement is reflexive on any array of `AbiKind`s. -/
 theorem kindsRefine_refl (kinds : Array AbiKind) : kindsRefine kinds kinds = true := by

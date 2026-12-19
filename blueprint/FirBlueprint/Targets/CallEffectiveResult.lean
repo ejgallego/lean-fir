@@ -6,8 +6,9 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 open Lean.Compiler
 open Fir.Wasm
 
-private theorem abiKind_refines_refl (k : AbiKind) : k.refines k = true := by
-  cases k <;> rfl
+/-- Every `AbiKind` refines itself directly under `AbiKind.refines`. -/
+theorem abiKind_refines_refl (kind : AbiKind) : kind.refines kind = true := by
+  cases kind <;> rfl
 
 private theorem abiKind?_eq_ok_some_of_checkedAbiKind
     {type : Lean.Expr} {k : AbiKind}
@@ -26,7 +27,9 @@ private theorem abiKind?_eq_ok_some_of_checkedAbiKind
           cases hChecked
           rfl
 
-private theorem effectiveDeclarationResultKind?_of_abiKind?
+/-- The compiler can keep the declared result kind or select a more
+precise one. Both cases satisfy the declared ABI. -/
+theorem effectiveDeclarationResultKind?_of_abiKind?
     (d : LCNF.Decl .impure) {k : AbiKind}
     (hKind : abiKind? d.type = .ok (some k)) :
     ∃ actual, effectiveDeclarationResultKind? d = some actual ∧ actual.refines k = true := by

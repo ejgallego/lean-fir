@@ -51,12 +51,6 @@ theorem declarationParameterKinds_of_checked
       kinds.size = d.params.size :=
   supported_parameterKinds (wasmSupported_of_checked flow checked) found
 
-private theorem checkedAbiKind_of_abiKind?_some
-    {type : Expr} {k : AbiKind}
-    (hAbi : abiKind? type = .ok (some k)) :
-    checkedAbiKind type = .ok k := by
-  simp [checkedAbiKind, abiKind, hAbi, Bind.bind, Except.bind, Pure.pure, Except.pure]
-
 /-- A non-`none` effective declaration result determines a classified declared
 ABI kind that the effective kind refines. -/
 theorem abiKind?_of_effectiveResult_some
@@ -73,7 +67,7 @@ theorem abiKind?_of_effectiveResult_some
           simp [effectiveDeclarationResultKind?, hAbi] at effective
       | some declared =>
           obtain ⟨actual, hActual, hRef⟩ :=
-            effective_result_of_checked d (checkedAbiKind_of_abiKind?_some hAbi)
+            effectiveDeclarationResultKind?_of_abiKind? d hAbi
           have hEq : eff = actual := Option.some.inj (effective.symm.trans hActual)
           exact ⟨declared, rfl, hEq ▸ hRef⟩
 
@@ -92,7 +86,7 @@ theorem effectiveResult_ne_none_iff_abiKind?_some
         exact ⟨declared, hAbi⟩
   · rintro ⟨declared, hAbi⟩ hNone
     obtain ⟨actual, hActual, _⟩ :=
-      effective_result_of_checked d (checkedAbiKind_of_abiKind?_some hAbi)
+      effectiveDeclarationResultKind?_of_abiKind? d hAbi
     rw [hNone] at hActual
     cases hActual
 

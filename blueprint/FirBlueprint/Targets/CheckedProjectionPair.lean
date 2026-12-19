@@ -104,10 +104,16 @@ theorem checked_projection_pair
     projection_two_inputs compiled.symbolic distinct a b ha hb
   obtain ⟨env, captures, values, bindEq, fresh, evaluated, arguments, value, next, witness, physical,
       position, state, _, relation, returned, cutoff, exported⟩ :=
-    checked_projection_return (reserve := 0) (provider := provider) checked flow entryFound entryCode
+    checked_projection_return (entryKind := .tobject) (callKind := .tobject) (reserve := 0)
+      (provider := provider) checked flow entryFound entryCode
       (by rw [entryType]; rfl) producer call (by rw [papType]; rfl) (by rw [declType]; rfl)
-      targetFound projection (by rw [targetType]; rfl) targetKinds rfl
-      (by simp) saturated known (by simp) positive related balance
+      (fun _ => rfl) targetFound projection ⟨.tobject, by rw [targetType]; rfl, rfl⟩ rfl
+      (object_call_row_fits (by
+        intro t ht
+        obtain ⟨i, _, rfl⟩ := Array.mem_extract_iff_getElem.mp ht
+        exact declarationParamKind?_of_return projection (targetKinds _ (Array.getElem_mem _)))
+        (by simp) (by simp) saturated.le)
+      saturated known positive related balance
       (by rw [targetParams]; change 2 < UInt32.size; decide) size
       (by rw [show (#[LCNF.Arg.fvar p.fvarId] : Array (LCNF.Arg .impure)).size = 1 from rfl]
           decide)

@@ -281,4 +281,62 @@ run_cmd do
           | throwError "cache after projection"
         unless read == n do throwError "changed constant"
 
+-- Place a scalar on either side of the capture boundary and return
+-- each operand in turn. A supplied tag can also refine the call result.
+open Fir.Wasm in
+run_cmd do
+  let n : UInt64 := 0xfedcba9876543210
+  let general := LCNF.ImpureType.tobject
+  let scalar := Value.scalar (.uint64 n)
+  let tag := Value.object (.tagged 42)
+  for (front, precise) in [(true, false), (false, false), (true, true)] do
+    let obj := if precise then taggedType else general
+    let first := if front then u64Type else obj
+    let second := if front then obj else u64Type
+    let inputs := if front then #[scalar, tag] else #[tag, scalar]
+    let stack : List Wasm.Value := if front then [.i32 85, .i64 n] else [.i64 n, .i32 85]
+    for retScalar in [true, false] do
+      let ty := if retScalar then u64Type else general
+      let result := if retScalar then scalar else tag
+      let target := decl `select #[param x first, param y second] ty
+        (.code (.return (if retScalar == front then x else y)))
+      let actual := if retScalar then AbiKind.uint64 else if precise then .tagged else .tobject
+      unless effectiveDeclarationResultKind? target == some actual do
+        throwError "mixed result selection"
+      for shared in [false, true] do
+        let cfg := s!"front={front}, precise={precise}, scalar={retScalar}, shared={shared}"
+        let entry := decl `main #[param u first, param p second] ty (.code <|
+          .let (letDecl c general (.pap target.name #[.fvar u])) <|
+          rcPrefix c (if shared then [(true, 1)] else []) <|
+            .let (letDecl r ty (.fvar c #[.fvar p])) <|
+            .return r)
+        let prog : Fir.LeanIR.ImpureProgram := ⟨#[target, entry]⟩
+        unless closureFlowSafeProgram prog do throwError "{cfg} closure flow"
+        let fuel := if shared then 9 else 8
+        let .outOfFuel _ := runProgram (fuel - 1) rejectExternals prog `main inputs
+          | throwError "{cfg} finished early"
+        let .done obs := runProgram fuel rejectExternals prog `main inputs
+          | throwError "{cfg} source timeout"
+        let some old := findCell? obs.heap 0 | throwError "{cfg} parent"
+        unless obs.outcome == .returned result && old.live == shared &&
+            old.rc == (if shared then 1 else 0) do
+          throwError "{cfg} wrong source result or ownership"
+        let .ok ordinary := checkUnifiedCompilation prog | throwError "{cfg} compile"
+        let .ok filtered := lowerSupportedWithClosureTargets prog #[target.name]
+          | throwError "{cfg} filtered"
+        let .ok adapted := FirTalos.adapt filtered | throwError "{cfg} adapter"
+        let .ok hosts := resolveHosts filtered | throwError "{cfg} hosts"
+        for compiled in [ordinary, ⟨filtered, adapted, hosts⟩] do
+          let sm := compiled.symbolic
+          let .ok () := validateModule sm | throwError "{cfg} validation"
+          let m := compiled.target.wasmModule
+          let some i := m.findExport "main" | throwError "{cfg} entry"
+          let .Success [word, .i64 77] store := Wasm.run 128 m i (initialStore sm m)
+              (stack ++ [.i64 77]) compiled.hosts.env | throwError "{cfg} execution or caller stack"
+          let .ok header := Header.read store.host.runtime.heap.memory
+              (Word32.ofUInt32 (UInt32.ofNat heapBase)) | throwError "{cfg} physical parent"
+          unless word == (if retScalar then .i64 n else .i32 85) &&
+              header.live == old.live && header.refCount.toNat == old.rc &&
+              store.host.failure?.isNone do throwError "{cfg} result or ownership"
+
 end FirBlueprint.Tests.ClosureProjection

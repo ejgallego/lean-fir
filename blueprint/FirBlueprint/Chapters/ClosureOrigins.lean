@@ -1504,18 +1504,38 @@ once, so two owners suffice. Reading back the captures identifies the
 first input and the parent at address zero.
 :::
 
-:::theorem "closure-origin-pipeline" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_return_at") (autoDeps := false)
-Consider a checked program with safe closure flow, a nonempty related input row of general objects, and a caller that creates a partial application, adjusts its count, saturates it with variables and returns the result of a parameter projection. Under the general object type, count, arity, import and space bounds, the source returns the selected element of the combined arrays at exactly eight steps plus the count schedule. The Wasm export returns a related value and preserves any caller stack suffix.
-This applies both at the initial store and after preparing inputs in
-a concrete store with the same closure tables, alignment and empty
-source runtime.
+:::theorem "closure-origin-result-kind" (parent := "execution") (uses := "abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.effectiveDeclarationResultKind?_of_abiKind?") (autoDeps := false)
+If a declaration has a single result kind, the compiler selects a
+result kind that refines it. This applies to any body.
 :::
 
-:::proof "closure-origin-pipeline" (uses := "closure-origin-canonical, closure-origin-object-operands, closure-origin-object-row-fit, closure-origin-precise, closure-origin-direct, closure-origin-sizes, closure-origin-named, unified-reuse-closure-pap-initial")
-Construct the export from the pipeline equations. The direct return
-keeps every declared parameter kind. The general object kinds establish
-the argument condition across the entire parameter list. Establish saturation and the result
-kind, then apply the named export theorem. At the initial store the
+:::proof "closure-origin-result-kind"
+The compiler keeps the declared kind unless its analysis finds a more
+precise alternative and verifies refinement. Keeping the declared kind
+also works because every kind refines itself.
+:::
+
+:::theorem "closure-origin-pipeline" (parent := "execution") (uses := "return-post, closure-origin-row-fit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_return_at") (autoDeps := false)
+Start with a checked compilation, safe closure flow and a nonempty
+row of related inputs. The caller creates a partial application,
+adjusts its count, saturates it with a nonempty argument row and
+returns the result of a parameter projection. Both rows fit at the
+capture count. The callback's declared result refines the call kind.
+Object results use the general object kind at the call. A scalar
+can be returned from either row.
+
+Under the count, arity, import and space bounds, the source returns
+the selected element at exactly eight steps plus the schedule length.
+The Wasm export returns a related value and preserves the caller's
+stack suffix. This applies at the initial store and at a prepared
+store with the same closure tables, alignment and empty source runtime.
+:::
+
+:::proof "closure-origin-pipeline" (uses := "closure-origin-canonical, closure-origin-object-operands, closure-origin-sizes, closure-origin-result-kind, closure-origin-named, unified-reuse-closure-pap-initial")
+Construct the export and recover both argument rows. Their combined
+length establishes saturation. Compose the compiler's result
+refinement with the callback's declared refinement into the call
+kind. Apply the named export theorem. At the initial store the
 space bound supplies the remaining state conditions.
 :::
 
@@ -1563,8 +1583,8 @@ Uniqueness fixes the index. Index into the left array below its length and into 
 In a checked two-declaration object program, capture the first input, adjust the count, supply the second and return either parameter. For every pair of immediate payloads, accepted schedule and admissible import count, the source and Wasm results represent the chosen input. The source fuel cutoff is the schedule length plus eight. The final heap contains only the original closure cell with its remaining count and liveness.
 :::
 
-:::proof "closure-origin-pair" (uses := "closure-origin-pipeline, closure-origin-flow, closure-origin-live, closure-origin-forward, closure-origin-pairing, closure-origin-chosen, closure-origin-fresh")
-Derive safe flow and both parameter kinds. Bind the two immediate inputs, apply the checked execution result and use freshness to preserve evaluation of the second input. The unique selected position identifies the result. The single allocation fits with zero reserve.
+:::proof "closure-origin-pair" (uses := "closure-origin-pipeline, closure-origin-precise, closure-origin-object-row-fit, closure-origin-flow, closure-origin-live, closure-origin-forward, closure-origin-pairing, closure-origin-chosen, closure-origin-fresh")
+Derive safe flow and use the two general object kinds to check the argument rows. Bind the two immediate inputs, apply the checked execution result and use freshness to preserve evaluation of the second input. The unique selected position identifies the result. The single allocation fits with zero reserve.
 :::
 
 # A compiled program for both projections

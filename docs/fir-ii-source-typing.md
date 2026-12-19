@@ -659,9 +659,24 @@ A match at another offset would be insufficient. These comparisons in
 and argument compilation establish both lookups. No separate hypothesis
 about the emitted instructions is needed.
 
-For the projection theorem, the general object kinds and the restriction
-to variables establish the same condition. For the shorter call,
-the source threshold is seven steps plus the number of edits. To
+For a [saturated projection](../blueprint/FirBlueprint/Targets/CheckedProjectionReturn.lean),
+the combined rows cover all parameters. Either row can supply the
+selected result. The compiler's effective result kind refines the
+callback's declared result kind, which must refine the call kind.
+Object results use the general object kind at the call. A scalar keeps
+its exact kind. These rules apply at the initial store and after
+[input preparation](../blueprint/FirBlueprint/Targets/PreparedProjection.lean).
+The prepared store must still represent an empty source runtime. The
+caller can read every input tag and any tagged result after the call.
+
+The [projection controls](../blueprint/Tests/ClosureProjection.lean) put
+a UInt64 with its high bit set in either row, then return each parameter
+in turn. A supplied tag can have a more precise kind than the callback's
+declared result. Both lowerings must preserve the caller's stack and
+the parent count. The general object pair is still a special case.
+
+For the shorter call, the source threshold is seven steps plus the
+number of edits. To
 check that the returned word can be matched again, count occurrences of
 the binder in the supplied arguments. If this count is positive, require
 at least two owners before the take and room below the 32-bit limit

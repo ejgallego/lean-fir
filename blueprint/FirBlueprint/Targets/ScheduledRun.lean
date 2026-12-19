@@ -39,12 +39,20 @@ theorem scheduled_run (q : Invocation) {compiled : UnifiedCompilation}
     exact ⟨rfl, rfl⟩
   obtain ⟨env, captures, values, bindEq, _, evaluated, arguments, value, next, witness, out,
       position, post, ext, relation, returned, cutoff, exported⟩ :=
-    checked_projection_return_at (reserve := 0) (entry := entry q.steps) (target := project q.first)
+    checked_projection_return_at (entryKind := .tobject) (callKind := .tobject)
+      (reserve := 0) (entry := entry q.steps) (target := project q.first)
       (pap := capture) (decl := applyPair) (fixed := #[.fvar u]) (args := #[.fvar p])
       (id := if q.first then x else y) (steps := q.steps) (actuals := q.args)
       (inputs := [rhs, lhs]) checked q.scheduled_closureFlowSafe rfl rfl rfl rfl rfl rfl rfl
-      rfl rfl rfl kinds rfl (by simp) rfl (entry_declarationParameterKinds? q.first q.steps)
-      (by simp) rfl (.cons left (.cons right .nil)) q.balanced
+      (fun _ => rfl) rfl rfl ⟨.tobject, rfl, rfl⟩ rfl
+      (object_call_row_fits (by
+        intro t ht
+        obtain ⟨i, _, rfl⟩ := Array.mem_extract_iff_getElem.mp ht
+        exact declarationParamKind?_of_return (id := if q.first then x else y)
+          rfl (kinds _ (Array.getElem_mem _)))
+        (by simp) (by simp) (show 2 ≤ 2 from Nat.le_refl _))
+      rfl (entry_declarationParameterKinds? q.first q.steps)
+      rfl (.cons left (.cons right .nil)) q.balanced
       (show 2 < UInt32.size by decide) size state aligned dispatch descriptors
   obtain ⟨bound, _, _, first, _⟩ := q.scheduled_parameters_bindParams_evalArgs
   obtain ⟨_, _, _, _, _, second, _⟩ := q.scheduled_callerEnv_evalArgs
