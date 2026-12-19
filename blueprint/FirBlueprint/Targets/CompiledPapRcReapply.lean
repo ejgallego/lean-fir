@@ -159,7 +159,7 @@ theorem compiledPap_rc_reapply
       stepFrame, shared, adaptedTail, run⟩ :=
     compiledProjection_step spec targetFound parameters candidates allowed again positive
       callAdapted lastKindEq lastSlot projection effective result safe lastCompiled
-      lastEvaluated saturated lastRefine (lookup_bind_self _ _ _) atCall rfl rfl taken capacityNow
+      lastEvaluated saturated lastRefine (lookup_bind_self _ _ _) taken capacityNow
       width related.2.2 abi currentState
   -- Compose both frame guarantees with the intervening count edits.
   refine ⟨value, calleeEnv, rest, after, next, updated, w, binding, read, position, ?_,

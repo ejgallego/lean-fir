@@ -774,6 +774,25 @@ address. A shared second call faults while retaining it. An increment
 before the first call restores a live return in both cases. These
 controls make no claim about what Lean itself emits.
 
+A [strict application](../blueprint/FirBlueprint/Targets/CompiledUnderapplicationStep.lean)
+can start at any closure local. A successful take determines the live
+parent, target and captures for both this step and a saturated projection.
+Three source transitions bind the enlarged closure without disturbing
+surrounding joins or frames. On the target side the rule consumes the
+actual argument code, local write and adapted continuation. The
+[immediate two-let rule](../blueprint/FirBlueprint/Targets/CompiledPapCall.lean)
+also covers arbitrary target code after the bindings. Its exclusive
+take needs no liveness hypothesis for the captured addresses. The
+concrete matcher still requires count headroom for live references.
+
+A [three-call test](../blueprint/Tests/EnlargedClosure.lean) starts with
+an erased field and adds a scalar, the original closure and another
+scalar in turn. If the first call released the original, the third
+call can still transfer its pointer exclusively. A shared third call
+faults when it tries to retain that pointer. Keeping the original live
+makes both paths succeed. The interpreter and both lowerings agree on
+these hand-built programs.
+
 The [two-call proof](../blueprint/FirBlueprint/Targets/CompiledPapRcReapply.lean)
 covers an adapted block in a supported function. Its first call
 underapplies the closure. Its second call saturates the result and

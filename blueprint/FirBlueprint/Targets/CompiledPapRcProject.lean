@@ -124,7 +124,7 @@ theorem compiledPap_rc_project
       related, tailAdapted, run⟩ :=
     compiledProjection_step spec targetFound parameters candidates allowed call nonempty
       callBodyOk callKindEq callSlot projection effective result safe newCompiled
-      arguments saturated newRefine (lookup_bind_self _ _ _) atCall rfl rfl taken capacity
+      arguments saturated newRefine (lookup_bind_self _ _ _) taken capacity
       lengths' middleRelated midAbi callState
   refine ⟨value, calleeEnv, rest, consumed, next, updated, midWitness, binding, read,
     position, ⟨strict, before, prefixRun, taken⟩, old, ?_, (closureTake_frame taken).1.trans cursor, post, midAbi,

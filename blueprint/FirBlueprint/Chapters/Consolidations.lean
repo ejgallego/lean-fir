@@ -41,6 +41,7 @@ import FirBlueprint.Targets.ClosureTakeFrame
 import FirBlueprint.Targets.ClosurePapCall
 import FirBlueprint.Targets.GeneratedUnderapplicationDispatch
 import FirBlueprint.Targets.CompiledPapCall
+import FirBlueprint.Targets.CompiledUnderapplicationStep
 import FirBlueprint.Targets.PapEntry
 import FirBlueprint.Targets.CompiledPapRcReturn
 import FirBlueprint.Targets.PapVoidCriterion
@@ -4106,8 +4107,8 @@ Consider the compiled underapplied let with a selected target, compatible
 arguments, a heap-capable result, aligned closure descriptors, related
 locals and sufficient allocation budget. Assume the runtime carries the
 generated tables and there are at most two to the power 32 runtime operations.
-The closure is live and owned or persistent, its captured references are live,
-and the captured addresses have room after the parent decrement.
+Assume a successful source take. The captured addresses have room
+after the parent decrement.
 An ordinary address needs space for each occurrence. All occurrences
 of a persistent address share the same check for one free count.
 
@@ -4117,12 +4118,12 @@ retains the generated tables and ABI alignment. The total number of
 caller slots is unchanged.
 :::
 
-:::proof "unified-reuse-closure-generated-dispatch" (uses := "unified-reuse-closure-ready, unified-reuse-closure-take-frame, unified-reuse-closure-static-call, unified-reuse-closure-import-origin, unified-reuse-closure-lower-tables, unified-reuse-closure-table-sizes, unified-reuse-closure-operation-ids, unified-reuse-closure-underapplication-dispatch")
+:::proof "unified-reuse-closure-generated-dispatch" (uses := "closure-origin-take, closure-origin-capacity, unified-reuse-closure-take-frame, unified-reuse-closure-static-call, unified-reuse-closure-import-origin, unified-reuse-closure-lower-tables, unified-reuse-closure-table-sizes, unified-reuse-closure-operation-ids, unified-reuse-closure-underapplication-dispatch")
 Recover the call index from the adapted branch and trace its import back
 to the collected operations. Lowering supplies both first-use tables,
-and their size bounds make the two IDs representable. Ownership and
-capture liveness justify the source take. The room bound gives the
-matcher its capacity. Apply the compiled let theorem and transport the
+and their size bounds make the two IDs representable. Invert the given
+take to recover the live parent and its capture row. The room bound
+gives the matcher its capacity. Apply the compiled let theorem and transport the
 table equalities through the witness extension.
 :::
 
@@ -4311,8 +4312,9 @@ consumption at the head of the heap, where no retain fold runs.
 Follow a compiled PAP let immediately by a nonempty call of its result.
 Assume the PAP conditions, a selected target, refining new arguments,
 strict underapplication, a heap-capable call result and space for both
-closures plus the continuation. Before allocation, the captured heap
-references are live and satisfy the retention bound.
+closures plus the continuation. Before allocation, require the retention
+bound for the live cells referenced by captures. Some addresses may
+already be dead. The code after the two bindings is arbitrary.
 
 The first cell ends dead. The next address contains the larger closure
 with the old captures followed by the new arguments. The cursor advances
@@ -4320,13 +4322,12 @@ twice. The source reaches the continuation with both bindings, and the
 Wasm proof transports its weakest precondition across both local writes.
 :::
 
-:::proof "unified-reuse-closure-pap-underapply" (uses := "unified-reuse-closure-pap-dispatch, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-pap-fresh, unified-reuse-closure-operation-count, unified-reuse-closure-pap-slot, unified-reuse-closure-generated-dispatch, unified-reuse-closure-pap-exclusive, unified-reuse-closure-cursor-empty")
+:::proof "unified-reuse-closure-pap-underapply" (uses := "unified-reuse-closure-pap-dispatch, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-operation-count, unified-reuse-closure-pap-slot, unified-reuse-closure-generated-dispatch, unified-reuse-closure-pap-exclusive, closure-origin-older")
 Use the PAP simulation to obtain the updated locals and aligned witness.
-Recover the selected call site from the new binding. The represented
-heap leaves the cursor unused, so allocation preserves the retention
-bound on the captured addresses.
-The generated call theorem now applies. Exclusive consumption identifies
-the old cell and cursor. Compose both source traces, both Wasm let rules
+Recover the selected site. Every captured address predates the
+allocation, so its lookup and count bound are unchanged. An exclusive
+take transfers the captures without retaining them. Use this take to
+execute the generated call. Compose both source traces, both Wasm let rules
 and the two transports of existing header capacities.
 :::
 
@@ -4343,7 +4344,8 @@ reference into the let binding in the same transition.
 :::theorem "unified-reuse-closure-call-three" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.underapplicationSource_three") (autoDeps := false)
 A nonempty application that leaves parameters unfilled takes three
 source steps when the closure lookup, argument evaluation and consumption
-succeed for the selected declaration.
+succeed for the selected declaration. The surrounding join environment
+and frame stack are restored.
 :::
 
 :::proof "unified-reuse-closure-call-three"
@@ -4732,6 +4734,27 @@ including the possibility of absence. No reference can name the new
 parent, so its decrement gives no credit.
 :::
 
+:::theorem "unified-reuse-closure-strict-step" (parent := "execution") (uses := "concrete-runtime-relation, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledUnderapplication_step") (autoDeps := false)
+Consider a nonempty call through a closure local with too few arguments
+for saturation. Assume an adapted let, a selected declaration, compatible
+argument kinds, a heap-capable result slot and a successful source take.
+Require the related state, aligned tables, runtime operation bound and
+room for the captured references and enlarged closure.
+
+Three source transitions bind the new closure and restore the surrounding
+joins and frames. The compiled call preserves the table alignment and
+slot count, extends the witness and establishes the continuation at the
+new local. Any postcondition proved for that continuation carries back
+to the let, with its caller stack suffix.
+:::
+
+:::proof "unified-reuse-closure-strict-step" (uses := "unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-pap-slot, unified-reuse-closure-generated-dispatch, unified-reuse-closure-call-three")
+Read the site and continuation from the adapted let. Reconcile the
+compiled argument kinds and the result index with the caller's locals.
+Apply generated dispatch and the three source steps to the same take.
+Use the call rule to place the local write before the continuation.
+:::
+
 :::theorem "unified-reuse-closure-pap-rc-call" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-retain-counts, unified-reuse-closure-enlarged-room, unified-reuse-closure-child-count, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_underapply") (autoDeps := false)
 Consider an adapted PAP let, a checked sequence of increments and
 decrements on its result, and a nonempty call leaving some parameters
@@ -4754,9 +4777,10 @@ postcondition proved for the related continuation carries back to the
 whole block.
 :::
 
-:::proof "unified-reuse-closure-pap-rc-call" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-pap-fresh, unified-reuse-closure-pap-slot, unified-reuse-closure-operation-count, unified-reuse-closure-rc-accounting, unified-reuse-closure-generated-dispatch, unified-reuse-closure-rc-cells, unified-reuse-closure-call-three, unified-reuse-closure-rc-concat, unified-reuse-closure-cursor-empty, closure-origin-older, unified-reuse-closure-enlarged-criterion, unified-reuse-closure-pap-exclusive")
+:::proof "unified-reuse-closure-pap-rc-call" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-pap-fresh, unified-reuse-closure-operation-count, unified-reuse-closure-rc-accounting, unified-reuse-closure-take, unified-reuse-closure-strict-step, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, unified-reuse-closure-cursor-empty, closure-origin-older, unified-reuse-closure-enlarged-criterion, unified-reuse-closure-pap-exclusive")
 Use the creation and count prefix. Freshness keeps the changed
-location out of the captures. Recover the selected call site and its generated dispatch.
+location out of the captures. The positive owner count and live
+captures give a source take. Apply the strict call rule to that take.
 Bound the addresses of each evaluated row in its own environment.
 Use the exact heap effects to apply the initial test. The second parent
 has one owner, so a further source take transfers its captures directly.

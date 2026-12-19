@@ -21,7 +21,7 @@ theorem compiledProjection_step
     {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
     (spec : ConcreteSupportedFunction program context sourceCode sm sf module hosts)
     {labels : LabelContext} {target : LCNF.Decl .impure}
-    {sourceEnv : Env} {closureId : FVarId} {loc : Location} {cell : HeapCell}
+    {sourceEnv : Env} {closureId : FVarId} {loc : Location}
     {captures : Array Value} {provider : ConcreteExternalImpl} {before consumed : RuntimeState}
     {store : Wasm.Store Host} {locals : Wasm.Locals} {w : RefinementWitness} {reserve : Nat}
     {k : LCNF.Code .impure} {code : Wasm.Program}
@@ -52,9 +52,6 @@ theorem compiledProjection_step
     (newRefine : kindsRefine newKinds
       (params.extract captures.size params.size) = true)
     (closureLookup : lookup sourceEnv closureId = some (.object (.heap loc)))
-    (atCall : findCell? before.heap loc = some cell)
-    (live : cell.live = true)
-    (shape : cell.object = .closure target.name target.params.size captures)
     (taken : takeClosureApplication before loc =
       .ok (consumed, target.name, target.params.size, captures))
     (capacity : CaptureRoom before loc captures)
@@ -95,6 +92,7 @@ theorem compiledProjection_step
   rw [argsEq, newCompiled] at siteArgs
   have kinds : site.argumentKinds = newKinds :=
     (congrArg Prod.snd (Except.ok.inj siteArgs)).symm
+  obtain ⟨_, atCall, live, shape, _⟩ := takeClosure_cases taken
   obtain ⟨r, location, captured, fn, sizeEq, targetEq, body⟩ :=
     projection_resolution site atCall live (by rw [arity]; exact shape) closure targetFound selected
       parameters (by rw [kinds]; exact saturated) (by rw [kinds]; exact newRefine)

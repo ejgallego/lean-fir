@@ -12,7 +12,7 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
 
 /-- Execute an underapplied let using the compiler's installed tables and a
-pre-call bound for the captures. The generated import supplies both IDs. Consumption
+successful source take. The generated import supplies both IDs. Consumption
 leaves the allocation cursor in place and the new witness retains the tables. -/
 theorem generatedUnderapplication_dispatch
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
@@ -28,7 +28,7 @@ theorem generatedUnderapplication_dispatch
     (adaptedCode : instructions sm sf labels source = .ok code)
     {provider : ConcreteExternalImpl} {runtime : RuntimeState}
     {initial : Wasm.Store Host} {locals : Wasm.Locals} {witness : RefinementWitness}
-    {location : Location} {cell : HeapCell}
+    {location : Location} {consumed : RuntimeState}
     {captures : Array Value} {reserve : Nat}
     (selectedTarget : target ∈ (context.closureCandidates?.getD context.program.decls).toList)
     (parameters : declarationParameterKinds? context.program target = some parameterKinds)
@@ -40,12 +40,8 @@ theorem generatedUnderapplication_dispatch
     (resultFound : findFVar? (functionBindings sf) decl.fvarId = some resultIndex)
     (resultValid : resultIndex < locals.params.length + locals.locals.length)
     (envRelated : EnvLocalsRelated witness (functionBindings sf) sourceEnv locals)
-    (found : findCell? runtime.heap location = some cell)
-    (live : cell.live = true)
-    (objectEq : cell.object = .closure target.name parameterKinds.size captures)
-    (owned : 0 < cell.rc ∨ cell.persistent = true)
-    (capturesLive : ∀ l, Value.object (.heap l) ∈ captures.toList →
-      ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
+    (taken : takeClosureApplication runtime location =
+      .ok (consumed, target.name, target.params.size, captures))
     (bounds : CaptureRoom runtime location captures)
     (aligned : ClosureAllocationsAbiAligned context.program witness)
     (dispatch : witness.closureDispatch = sm.closureDispatch)
@@ -55,10 +51,8 @@ theorem generatedUnderapplication_dispatch
       ((ClosureLayout.ofCaptures
         (parameterKinds.extract 0 (captures.size + site.argumentKinds.size))).allocationBytes +
         reserve)) :
-    ∃ (consumed : RuntimeState) (next : Wasm.Store Host) (updated : Wasm.Locals)
+    ∃ (next : Wasm.Store Host) (updated : Wasm.Locals)
         (nextWitness : RefinementWitness),
-      Fir.LeanIR.Impure.takeClosureApplication runtime location =
-        .ok (consumed, target.name, parameterKinds.size, captures) ∧
       consumed.nextLocation = runtime.nextLocation ∧
       nextWitness.closureDispatch = sm.closureDispatch ∧
       nextWitness.closureDescriptors = sm.closureDescriptors ∧
@@ -76,8 +70,9 @@ theorem generatedUnderapplication_dispatch
           (semanticClosureResult consumed target.name parameterKinds.size (captures ++ site.semanticArgs))
           sourceEnv (.object (.heap consumed.nextLocation)) initial next locals updated
           resultIndex witness nextWitness := by
-  obtain ⟨⟨consumed, taken⟩, capacity⟩ :=
-    closureApplication_ready found live objectEq owned capturesLive bounds
+  rw [← declarationParameterKinds?_size_of_some parameters] at taken
+  obtain ⟨cell, found, live, objectEq, _⟩ := takeClosure_cases taken
+  have capacity := saturated_capture_capacity found bounds
   obtain ⟨cursor, _⟩ := closureTake_frame taken
   obtain ⟨id, call⟩ := underapplication_callIndex spec site compiled adaptedCode
     selectedTarget parameters under heapResult argumentsRefine resultFound
@@ -97,7 +92,7 @@ theorem generatedUnderapplication_dispatch
     compiledUnderapplication_dispatch spec site compiled adaptedCode selectedTarget parameters
       under heapResult argumentsRefine sourceClosure resultFound resultValid envRelated found
       live objectEq capacity taken aligned targetOk descriptorOk state
-  exact ⟨consumed, next, updated, nextWitness, taken, cursor,
+  exact ⟨next, updated, nextWitness, cursor,
     extendsWitness.closureDispatch.trans dispatch,
     extendsWitness.closureDescriptors.trans descriptors,
     post, abi, extendsWitness, frame, width, sim⟩

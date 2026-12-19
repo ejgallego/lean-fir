@@ -1,8 +1,11 @@
+import FirBlueprint.Targets.CompiledUnderapplicationStep
 import FirBlueprint.Targets.PapCompileInversion
 import FirBlueprint.Targets.RcPrefixSimulation
 import FirBlueprint.Targets.EnlargedRoom
 import FirBlueprint.Targets.PapEntry
-import FirBlueprint.Targets.CompiledPapCall
+import FirBlueprint.Targets.CompiledPap
+import FirBlueprint.Targets.PapFreshCaptures
+import FirBlueprint.Targets.PapExclusiveTake
 import FirBlueprint.Targets.PapVoidOperands
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
@@ -228,48 +231,28 @@ theorem compiledPap_rc_underapply
             runtime env (.let pap (rcPrefix pap.fvarId steps (.let decl k)))
             code
             initial locals witness tail Q := by
-  have arity := declarationParameterKinds?_size_of_some parameters
   obtain ⟨_, before, store, middleLocals, midWitness, callBody, atCall, cursor, same,
       callState, midAbi, grew, firstFrame, lengths', middleRelated, callBodyOk,
       prefixRun, prefixWP⟩ :=
     compiledPap_rc_prefix spec producer targetFound kindEq resultCompiled heapResult row
       evaluated arityFits parameters fixedRefine adapted balance lengths envRelated
       aligned dispatch descriptors size state
-  obtain ⟨callSource, tailSource, callCode, rest, j', callCompiled, tailCompiled,
-      callAdapted, tailAdapted, secondFound, bodyEq⟩ :=
-    FirTalos.Concrete.CodeAdapted.let_eq callBodyOk
-  obtain ⟨selected, members⟩ := closureSelection_of_lookup candidates targetFound allowed
-  obtain ⟨site, _, argsEq, closure, semantic, resultKind, _⟩ :=
-    closureSite_of_compile call nonempty callCompiled (lookup_bind_self _ _ _) arguments
-      callKindEq callSlot (fun {_} h => members _ h)
-  have siteArgs := site.argumentsCompiled
-  rw [argsEq, newCompiled] at siteArgs
-  have kinds : site.argumentKinds = newKinds :=
-    (congrArg Prod.snd (Except.ok.inj siteArgs)).symm
-  obtain ⟨absent, callRefs, capacity⟩ := papFresh_captures (heapNext_empty state.related.heap) refs bounds same
-  obtain ⟨j, secondSlot, _, valid, _⟩ :=
-    papResult_slot (decl := decl) (locals := middleLocals) spec callSlot lengths'
-  cases Option.some.inj (secondSlot.symm.trans secondFound)
+  obtain ⟨absent, callRefs, capacity⟩ :=
+    papFresh_captures (heapNext_empty state.related.heap) refs bounds same
+  have positive : 0 < owners := (rcBalance_accounting Nat.zero_lt_one (by decide) balance).1
+  obtain ⟨consumed, taken⟩ := takeClosureApplication_exists atCall rfl rfl (.inl positive) callRefs
   have operationCount := (runtimeOperations_le_imports
     (LazyCacheGeneratedEnvironment.lower_of_lowerSupported spec.lowered)).trans size
-  have budget : ExecutionState provider before store midWitness
-      ((ClosureLayout.ofCaptures
-        (params.extract 0 (captures.size + site.argumentKinds.size))).allocationBytes + reserve) :=
-    by rw [kinds]; exact callState
-  have positive : 0 < owners := (rcBalance_accounting Nat.zero_lt_one (by decide) balance).1
-  obtain ⟨consumed, next, updated, nextWitness, taken, nextCursor, table, desc, post,
-      abi, growth, lastFrame, width, secondStep⟩ :=
-    generatedUnderapplication_dispatch spec site callCompiled callAdapted selected parameters
-      (by rw [kinds]; exact under) (by rw [resultKind]; exact heapCall)
-      (by rw [kinds]; exact newRefine) closure secondSlot valid middleRelated
-      atCall rfl (by rw [arity]; rfl) (.inl positive)
-      callRefs capacity midAbi (grew.closureDispatch.trans dispatch)
-      (grew.closureDescriptors.trans descriptors) operationCount budget
-  rw [arity] at taken
+  obtain ⟨rest, next, updated, nextWitness, nextCursor, post, abi, table, desc, growth,
+      lastFrame, width, related, tailAdapted, step⟩ :=
+    compiledUnderapplication_step spec targetFound parameters candidates allowed call nonempty
+      callBodyOk callKindEq callSlot heapCall newCompiled arguments under newRefine
+      (lookup_bind_self _ _ _) taken capacity lengths' middleRelated midAbi
+      (grew.closureDispatch.trans dispatch) (grew.closureDescriptors.trans descriptors)
+      operationCount callState
   obtain ⟨old, children⟩ := rcCall_cells atCall rfl taken absent
   have atNext : consumed.nextLocation = runtime.nextLocation + 1 := nextCursor.trans cursor
-  rw [semantic, arity] at post
-  rw [semantic, arity, atNext] at secondStep
+  rw [atNext] at step related
   let final := semanticClosureResult consumed target.name target.params.size (captures ++ values)
   have parent : findCell? final.heap runtime.nextLocation =
       some { semanticClosureCell target.name target.params.size captures with
@@ -288,7 +271,7 @@ theorem compiledPap_rc_underapply
   refine ⟨rest, final, next, updated, nextWitness, parent, older, ?_, ready, ?_, ?_, post, abi,
     table, desc, grew.trans growth, HeaderCapacityTransport.transAcross firstFrame
       (WitnessTransport.ofExtension grew) lastFrame,
-    lengths'.trans width.symm, (secondStep rejectExternals k).2.2.1, ⟨tailSource, tailCompiled, tailAdapted⟩, ?_⟩
+    width, related, tailAdapted, ?_⟩
   · obtain ⟨direct, _⟩ :=
       papExclusive_take consumed target.name target.params.size (captures ++ values)
     rw [atNext] at direct
@@ -299,19 +282,10 @@ theorem compiledPap_rc_underapply
   · simp [final, semanticClosureResult, findCell?, atNext]
   · exact congrArg Nat.succ atNext
   intro externals
-  have second := secondStep externals k
   constructor
-  · have take := taken
-    rw [← arity] at take
-    have applyCall := underapplicationSource_three site closure targetFound parameters
-      (by rw [kinds]; exact under) take externals k
-    rw [semantic, arity, atNext] at applyCall
-    rw [show steps.length + 4 = 1 + steps.length + 3 by omega]
-    exact appendSourceSteps (prefixRun externals) applyCall
+  · rw [show steps.length + 4 = 1 + steps.length + 3 by omega]
+    exact appendSourceSteps (prefixRun externals) ((step externals).1 [] [])
   · intro tail Q continued
-    apply prefixWP tail Q
-    rw [bodyEq]
-    exact FirTalos.Concrete.codeWP_callLet callCompiled callAdapted secondSlot second continued
-
+    exact prefixWP tail Q ((step externals).2 tail Q continued)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

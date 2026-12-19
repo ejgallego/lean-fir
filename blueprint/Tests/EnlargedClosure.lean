@@ -2,7 +2,7 @@ import FirBlueprint.Targets.CompiledPapRcReturn
 import FirBlueprint.Targets.PapTargets
 import Fir.LeanIR.InterpreterExamples
 
-/-! Ownership across two applications of a generated closure. -/
+/-! Ownership across successive applications of a generated closure. -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.LeanIR.Impure Fir.LeanIR.InterpreterExamples
 open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
@@ -379,5 +379,105 @@ run_cmd do
         unless st.host.failure?.isNone && value == n && snap.object == second &&
             snap.function == `select && snap.captureKinds == #[.erased, .uint64] do
           throwError "wrong scalar result or descriptor"
+
+-- The second call captures the first closure, even if it was released.
+-- Only the shared third take retains its captures. The exclusive take
+-- transfers the dead pointer untouched. Use a nonzero allocation frontier
+-- and observe each descriptor, the full scalar lanes and the caller suffix.
+open Fir.Wasm.Concrete in
+run_cmd do
+  let last : FVarId := ⟨`last⟩
+  let decls := #[param x LCNF.ImpureType.void, param y u64Type, param z objType,
+    param s u64Type, param p objType]
+  let d := decl `keep decls objType (.code (.return p))
+  let base := letDecl c objType (.pap `keep #[.erased])
+  let grow := letDecl j objType (.fvar c #[.fvar u])
+  let again := letDecl r objType (.fvar j #[.fvar c])
+  let finish := letDecl last objType (.fvar r #[.fvar p])
+  let n : UInt64 := 0xf23456789abcdef0
+  let other : UInt64 := 0x80000000deadbeef
+  let (prior, _) := alloc {} (.boxed u64Type (.scalar (.uint64 7)))
+  let args := #[Value.scalar (.uint64 n), .scalar (.uint64 other)]
+  let layouts : Array (Array AbiKind) := #[#[.erased], #[.erased, .uint64],
+    #[.erased, .uint64, .object], #[.erased, .uint64, .object, .uint64]]
+  for kept in [false, true] do
+    for shared in [false, true] do
+      let call := LCNF.Code.let finish (.return last)
+      let tail := LCNF.Code.let again (if shared then .inc r 1 false false call else call)
+      let first := LCNF.Code.let grow (.inc j 1 false false tail)
+      let body := LCNF.Code.let base (if kept then .inc c 1 false false first else first)
+      let main := decl `main #[param u u64Type, param p u64Type] objType (.code body)
+      let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, main]⟩
+      let blocked := !kept && shared
+      let fuel := 14 + kept.toNat + shared.toNat - (if blocked then 3 else 0)
+      let .done obs := runProgram fuel rejectExternals prog `main args prior
+        | throwError "short source budget {kept}/{shared}"
+      let expected := if blocked then Outcome.fault (.deadObject 1)
+        else .returned (.object (.heap 4))
+      unless obs.outcome == expected do throwError "third take {repr obs.outcome}"
+      unless blocked do
+        let some final := findCell? obs.heap 4 | throwError "missing source result"
+        unless final.object == .closure `keep 5
+            #[.erased, .scalar (.uint64 n), .object (.heap 1), .scalar (.uint64 other)] do
+          throwError "wrong source capture order"
+      for spent in [:fuel] do
+        let .outOfFuel saved := runProgram spent rejectExternals prog `main args prior
+          | throwError "early finish at {spent}/{fuel} for {kept}/{shared}"
+        let .done resumed := run (fuel - spent) rejectExternals saved
+          | throwError "resume at {spent}"
+        unless resumed == obs do throwError "changed observation after resuming"
+      let .ok full := lowerSupported prog | throwError "full chain"
+      let .ok early := lowerSupportedWithClosureTargets prog (targets prog) | throwError "filtered chain"
+      for sm in [full, early] do
+        let .ok () := validateModule sm | throwError "validation"
+        let .ok adapted := FirTalos.adapt sm | throwError "adapter"
+        let .ok hosts := resolveHosts sm | throwError "hosts"
+        let m := adapted.wasmModule
+        let some index := m.findExport "main" | throwError "no main"
+        let initial := initialStore sm m
+        let .ok (heap, old) := boxScalar initial.host.runtime.heap (.uint64 7)
+          | throwError "earlier box"
+        let start := replaceHeap initial heap
+        let mut offset := heap.heapCursor
+        let mut addresses := #[]
+        for row in layouts do
+          let some ptr := Word32.ofNat? offset | throwError "chain address"
+          addresses := addresses.push ptr
+          offset := offset + (ClosureLayout.ofCaptures row).allocationBytes
+        let #[original, _, _, result] := addresses | throwError "addresses"
+        let execution := Wasm.run 512 m index start [.i64 other, .i64 n, .i64 99] hosts.env
+        if blocked then
+          let .Trap st _ := execution | throwError "retained released grandparent"
+          unless st.host.failure? == some (.runtime (.source (.address (.deadObject original)))) do
+            throwError "wrong grandparent fault"
+        else
+          let .Success [.i32 bits, .i64 99] st := execution | throwError "wrong chain stack"
+          let out := st.host.runtime.heap
+          let .ok earlier := out.readLiveHeader old | throwError "earlier object"
+          unless st.host.failure?.isNone && Word32.ofUInt32 bits == result &&
+              out.heapCursor == offset && earlier.refCount.toNat == 1 do
+            throwError "wrong enlarged result"
+          let counts := #[if kept then 1 + shared.toNat else 0, 1, shared.toNat, 1]
+          for i in [:4] do
+            let some cell := findCell? obs.heap (i+1) | throwError "missing parent"
+            let some rc := counts[i]? | throwError "count"
+            let some ptr := addresses[i]? | throwError "address"
+            unless cell.rc == rc && cell.live == (rc != 0) do throwError "source owner {i}"
+            match out.readLiveHeader ptr with
+            | .ok h =>
+              unless rc != 0 && h.kind == .closure && h.refCount.toNat == rc &&
+                  ClosureDispatchTable.lookup? sm.closureDispatch h.aux0 == some `keep &&
+                  st.host.closureDescriptors.lookup? h.aux3 == layouts[i]? do
+                throwError "wrong descriptor or owners at {i}"
+            | .error (.deadObject _) => unless rc == 0 do throwError "lost parent"
+            | _ => throwError "bad header"
+          let .Return [.i32 1] matched := closureMatchesStep `keep 5 4 st [.i32 bits]
+            | throwError "cannot consume final closure"
+          let some snap := matched.host.closureApplication? | throwError "missing snapshot"
+          let #[.word32 zero, .word64 a, .word32 ptr, .word64 b] := snap.captures
+            | throwError "wrong final lanes"
+          unless snap.object == result && some snap.captureKinds == layouts[3]? &&
+              zero == Word32.zero && a == n && ptr == original && b == other do
+            throwError "wrong grandparent or scalar payload"
 
 end EnlargedClosureTest

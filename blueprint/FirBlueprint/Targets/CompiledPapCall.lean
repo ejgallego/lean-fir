@@ -2,7 +2,7 @@ import FirBlueprint.Targets.CompiledPap
 import FirBlueprint.Targets.ClosureSelection
 import FirBlueprint.Targets.ClosureCompiledSite
 import FirBlueprint.Targets.PapExclusiveTake
-import FirBlueprint.Targets.PapFreshCaptures
+import FirBlueprint.Targets.PapEntry
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
@@ -13,7 +13,8 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 /-- A compiled PAP followed by an immediate strict underapplication.
 The old closure is consumed exclusively, the new one is allocated at
 the next location, and the two Wasm prefixes transport the continuation
-through both local writes. Only referenced cells need count headroom. -/
+through both local writes. Only referenced live cells need count headroom.
+The exclusive take does not inspect the liveness of captured references. -/
 theorem compiledPap_then_underapply
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
     {sourceCode : LCNF.Code .impure} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
@@ -58,8 +59,6 @@ theorem compiledPap_then_underapply
     (under : captures.size + newKinds.size < params.size)
     (newRefine : kindsRefine newKinds
       (params.extract captures.size (captures.size + newKinds.size)) = true)
-    (refs : ∀ l, Value.object (.heap l) ∈ captures.toList →
-      ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
     (bounds : RetainCounts runtime captures.toList)
     (lengths : (functionBindings sf).length = locals.params.length + locals.locals.length)
     (envRelated : EnvLocalsRelated witness (functionBindings sf) env locals)
@@ -117,14 +116,16 @@ theorem compiledPap_then_underapply
   have kinds : site.argumentKinds = newKinds :=
     (congrArg Prod.snd (Except.ok.inj siteArgs)).symm
   have arity := declarationParameterKinds?_size_of_some parameters
-  have liveCell : findCell?
-      (semanticClosureResult runtime target.name target.params.size captures).heap
-      runtime.nextLocation = some (semanticClosureCell target.name target.params.size captures) := by
-    simp [semanticClosureResult, findCell?]
-  obtain ⟨_, midRefs, capacity⟩ :=
-    papFresh_captures (fn := target.name) (arity := target.params.size)
-      (after := semanticClosureResult runtime target.name target.params.size captures)
-      (heapNext_empty state.related.heap) refs bounds (fun _ _ => rfl)
+  have earlier := heapArgumentsBeforeNext state.related.heap envRelated evaluated
+  have capacity : CaptureRoom (semanticClosureResult runtime target.name target.params.size captures)
+      runtime.nextLocation captures := by
+    intro l c member found active
+    have ne := Nat.ne_of_lt (earlier l member)
+    simp [semanticClosureResult, findCell?, Ne.symm ne] at found
+    rw [ite_eq_right ne]
+    exact bounds l c member found active
+  obtain ⟨exclusive, _, _, _⟩ :=
+    papExclusive_take runtime target.name target.params.size captures
   obtain ⟨j, secondSlot, _, valid, _⟩ :=
     papResult_slot (decl := decl) (locals := middleLocals) spec callSlot lengths'
   have operationCount := (runtimeOperations_le_imports
@@ -134,32 +135,20 @@ theorem compiledPap_then_underapply
       ((ClosureLayout.ofCaptures
         (params.extract 0 (captures.size + site.argumentKinds.size))).allocationBytes + reserve) :=
     by rw [kinds]; exact midState
-  obtain ⟨consumed, next, updated, nextWitness, taken, cursor, table, desc, post,
+  obtain ⟨next, updated, nextWitness, cursor, table, desc, post,
       abi, growth, lastFrame, _, secondStep⟩ :=
     generatedUnderapplication_dispatch spec site callCompiled callAdapted selected parameters
       (by rw [kinds]; exact under) (by rw [resultKind]; exact heapCall)
       (by rw [kinds]; exact newRefine) closure secondSlot valid middleRelated
-      liveCell rfl (by rw [arity]; rfl) (.inl Nat.zero_lt_one)
-      midRefs capacity midAbi (grew.closureDispatch.trans dispatch)
+      exclusive capacity midAbi (grew.closureDispatch.trans dispatch)
       (grew.closureDescriptors.trans descriptors) operationCount midCallState
-  obtain ⟨exclusive, dead, _, _⟩ :=
-    papExclusive_take runtime target.name target.params.size captures
-  rw [arity, exclusive] at taken
-  have consumedEq := congrArg Prod.fst (Except.ok.inj taken)
-  dsimp only at consumedEq
-  have old : findCell? consumed.heap runtime.nextLocation =
-      some { semanticClosureCell target.name target.params.size captures with rc := 0, live := false } := by
-    rw [← consumedEq]
-    exact dead
-  have atNext : consumed.nextLocation = runtime.nextLocation + 1 := cursor
-  rw [semantic, arity] at post
-  rw [semantic, arity, atNext] at secondStep
+  rw [semantic, arity] at post secondStep
   refine ⟨i, j, _, next, updated, nextWitness, ?_, ?_, ?_, post, abi,
     table, desc, grew.trans growth, HeaderCapacityTransport.transAcross firstFrame
       (WitnessTransport.ofExtension grew) lastFrame, ?_⟩
-  · simp [semanticClosureResult, findCell?, atNext, old]
-  · simp [semanticClosureResult, findCell?, atNext]
-  · exact congrArg Nat.succ atNext
+  · simp [semanticClosureResult, findCell?]
+  · simp [semanticClosureResult, findCell?]
+  · rfl
   intro externals k
   have first := firstStep externals (.let decl k)
   have second := secondStep externals k

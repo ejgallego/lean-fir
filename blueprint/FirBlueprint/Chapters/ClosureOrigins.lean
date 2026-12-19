@@ -1178,8 +1178,9 @@ parameter kind. The compiled call carries
 the continuation proof back to the let with the same reserve.
 :::
 
-:::proof "closure-origin-projection-step" (uses := "unified-reuse-closure-selection, unified-reuse-closure-compiled-site, closure-origin-assemble, closure-origin-projection, closure-origin-dispatcher, closure-origin-position, closure-origin-four")
-Recover the site from compilation of the let and resolve its target.
+:::proof "closure-origin-projection-step" (uses := "closure-origin-take, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, closure-origin-assemble, closure-origin-projection, closure-origin-dispatcher, closure-origin-position, closure-origin-four")
+Invert the source take to locate the live parent and identify its
+captures. Recover the site from compilation of the let and resolve its target.
 Use the result check to justify the projection body. Saturated dispatch
 supplies the actual result slot, related state and frame guarantee.
 Match the slot to the enclosing let, identify the parameter position

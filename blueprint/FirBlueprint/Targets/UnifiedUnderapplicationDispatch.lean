@@ -63,7 +63,7 @@ private theorem partialApplicationLength
   simp [partialApplyStep, h, trap] at invoked
 
 /-- A strict underapplication stages the call, allocates the combined
-closure, then pops the pending bind frame. -/
+closure, then restores the caller’s join environment and outer frames. -/
 theorem underapplicationSource_three
     {context : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure} {sourceEnv : Env}
     (site : SaturatedClosureCallSite context decl sourceEnv)
@@ -75,11 +75,13 @@ theorem underapplicationSource_three
     (under : captures.size + site.argumentKinds.size < parameterKinds.size)
     (take : Fir.LeanIR.Impure.takeClosureApplication runtime location =
       .ok (consumed, target.name, parameterKinds.size, captures))
-    (externals : ExternalImpl) (continuation : LCNF.Code .impure) :
+    (externals : ExternalImpl) (continuation : LCNF.Code .impure)
+    (joins : JoinEnv) (frames : List Frame) :
     ExecSteps externals 3
       { program := context.program, control := .code (.let decl continuation)
-        env := sourceEnv, runtime }
+        env := sourceEnv, runtime, joins, frames }
       { program := context.program, control := .code continuation
+        joins, frames
         env := bind sourceEnv decl.fvarId (.object (.heap consumed.nextLocation))
         runtime := semanticClosureResult consumed target.name parameterKinds.size
           (captures ++ site.semanticArgs) } := by
@@ -92,21 +94,21 @@ theorem underapplicationSource_three
   have staged :
       executeStep externals {
           program := context.program, control := .code (.let decl continuation)
-          env := sourceEnv, runtime := runtime } =
+          env := sourceEnv, runtime, joins, frames } =
         .next {
           program := context.program, control := .invokeValue site.sourceClosure site.semanticArgs
-          env := sourceEnv, frames := [.bind decl.fvarId continuation sourceEnv []]
+          env := sourceEnv, joins, frames := .bind decl.fvarId continuation sourceEnv joins :: frames
           runtime := runtime } := by
     simp [executeStep, coreStep, evalLetValue, lookupValue, site.valueEq, site.sourceLookup,
       site.argumentsEvaluated, nonempty, pushBindFrame, Bind.bind, Except.bind, pure, Except.pure]
   have allocated :
       executeStep externals {
           program := context.program, control := .invokeValue site.sourceClosure site.semanticArgs
-          env := sourceEnv, frames := [.bind decl.fvarId continuation sourceEnv []]
+          env := sourceEnv, joins, frames := .bind decl.fvarId continuation sourceEnv joins :: frames
           runtime := runtime } =
         .next {
           program := context.program, control := .yielded (.object (.heap consumed.nextLocation))
-          env := sourceEnv, frames := [.bind decl.fvarId continuation sourceEnv []]
+          env := sourceEnv, joins, frames := .bind decl.fvarId continuation sourceEnv joins :: frames
           runtime := semanticClosureResult consumed target.name parameterKinds.size
             (captures ++ site.semanticArgs) } := by
     simp only [executeStep, coreStep, invokeClosure, sourceClosure, take, invokeDecl, targetFound,
@@ -266,7 +268,7 @@ theorem compiledUnderapplication_dispatch
     rw [ps, ls]
   intro externals continuation
   refine ⟨⟨3, underapplicationSource_three site sourceClosure targetFound parameters under take
-    externals continuation⟩, related, bound, ?_⟩
+    externals continuation [] []⟩, related, bound, ?_⟩
   -- Run the host import and carry the local write through the enclosing branches.
   obtain ⟨imp, imported, inBounds, contract, params, results⟩ :=
     partialApplicationContract spec callFound
