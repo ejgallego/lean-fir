@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.SourceFuel
 import FirBlueprint.Targets.ObjectBoundaryEntry
 import FirBlueprint.Targets.ObjectBoundaryTransfer
 import FirBlueprint.Targets.ObjectBoundaryYield
@@ -29,7 +30,10 @@ theorem source_result (a b : UInt64) (impl : ExternalImpl) (fuel : Nat) :
       8 ≤ fuel ∧ obs = ReturnedObservation (pair a b).consumed (.object (.tagged b))) ∧
     ((∃ st, runProgram fuel impl s.source `main (pair a b).args = .outOfFuel st) ↔
       fuel < 8) :=
-  ⟨s.runProgram_done_iff a b impl (s.source_steps a b impl) fuel,
-    s.runProgram_outOfFuel_iff a b impl (s.source_steps a b impl) fuel⟩
+  let steps := s.source_steps a b impl
+  have done : executeStep impl (s.finished a b) =
+      .done (ReturnedObservation (pair a b).consumed (pair a b).answer) := by
+    simp [executeStep, s.coreStep_finished a b]
+  ⟨fun _ => SourceFuel.result_iff steps done, SourceFuel.exhausted_exists_iff steps done⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape

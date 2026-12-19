@@ -106,6 +106,17 @@ After a deterministic advance, the remaining executable path reaches the same st
 The first transition of any nonempty path agrees with the given one. A terminal observation at the starting state would contradict that advance. Unfold the runner once for the fuel equation.
 :::
 
+:::theorem "named-entry-saturated" (parent := "execution") (uses := "named-source-entry, executable_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.executeStep_initialState_saturated") (autoDeps := false)
+A successful binding for a positive-arity code declaration puts the
+machine in its body in one executable step, for every initial runtime
+and external implementation.
+:::
+
+:::proof "named-entry-saturated" (uses := "named-entry-first, named-entry-step")
+The binding and positive arity select the direct entry case.
+This internal step makes no external request.
+:::
+
 :::theorem "named-entry-relational" (parent := "execution") (uses := "core_step_graph_relation, finite_machine_steps, unbounded_finite_execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.steps_succ_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.steps_done_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.diverges_iff") (autoDeps := false)
 An internal step also transfers finite paths, terminal observations and divergence under any relational external specification.
 :::
@@ -132,7 +143,7 @@ Split the first charge from the remainder. For the relational converse, prepend 
 For exact positive entry the local meter spends one unit of interpreter fuel and zero allocation bytes before starting the body. The charged path retains the terminal state and total byte count.
 :::
 
-:::proof "named-entry-cost" (uses := "named-entry-meter, named-entry-first, named-entry-step")
+:::proof "named-entry-cost" (uses := "named-entry-meter, named-entry-saturated")
 The invocation control has zero local charge. The binding selects the body transition, so the zero-charge rule applies with the original runtime.
 :::
 
@@ -140,8 +151,11 @@ The invocation control has zero local charge. The binding selects the body trans
 Two terminating executable paths from the same state with the same external implementation agree on length, last state and observation. A successful return has yielded control and no remaining frames.
 :::
 
-:::proof "named-entry-terminal"
-Compare the paths one advance at a time. A done result cannot also advance. At the final state inspect the control that produced the successful observation.
+:::proof "named-entry-terminal" (uses := "source-run-prefix, source-run-resume")
+Stop at each path's last state. Each count is below the other path's
+completion threshold, so the counts agree. There are zero advances
+left between the two states. Inspect the final control to identify
+the returned value and the observation.
 :::
 
 :::theorem "named-entry-fuel" (parent := "execution") (uses := "source-fuel-runner, executable_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.run_done_unique_terminal, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.run_done_returned_unique_terminal") (autoDeps := false)
@@ -1525,12 +1539,12 @@ reaches the corresponding focus with the handler unchanged and the
 price deducted. A proof for that shorter continuation can therefore
 finish the target path. The wide version uses the signature test above.
 :::
-:::proof "paid-external-returning" (uses := "external-site-static, external-site-response, paid-external-direction, paid-external-advance")
+:::proof "paid-external-returning" (uses := "external-site-static, external-site-response, paid-external-direction, paid-external-advance, source-run-prefix, source-run-resume")
 Recover the compiled site from validation. A failed operand read or
 handler error would contradict the source return. Type the actual
 arguments, apply the handler law at the current reserve and take the
-paid step. Determinism identifies its source prefix with the first
-three steps of the supplied execution. Pass the residual execution
+paid step. Stopping after the three advances of this prefix gives
+the state on the supplied execution. Pass the residual execution
 and focus to the continuation proof and concatenate the target paths.
 :::
 

@@ -45,6 +45,10 @@ The audit allows only `propext`, `Classical.choice` and
 [ownership across two applications](Tests/EnlargedClosure.lean),
 [relocation tests](Tests/RelocatedEntry.lean) and a
 [closure captured by the Lean compiler](Tests/CapturedClosureEntry.lean).
+It also checks [resumption at every fuel cut](Tests/ClosureRc.lean),
+[mixed projection returns](Tests/ClosureProjection.lean),
+[object annotations](Tests/ObjectBoundary.lean) and
+[target selection under filtering and pruning](Tests/PapTargets.lean).
 CI runs these checks after building the Blueprint. To check the
 draft too, run `python3 scripts/audit_blueprint_axioms.py --build --all-targets`
 from the repository root. This stricter check should fail while the specification

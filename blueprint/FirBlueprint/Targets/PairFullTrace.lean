@@ -3,9 +3,9 @@ import FirBlueprint.Targets.PairInvoke
 import FirBlueprint.Targets.PairCountTrace
 import FirBlueprint.Targets.PairTransfer
 import FirBlueprint.Targets.PairResume
-import FirBlueprint.Targets.SourceFuel
+import FirTalos.ConcreteArrayExternal
 
-/-! Full source execution trace, evaluation, and exact fuel cutoff from
+/-! Full source execution trace and evaluation from
 `q.initialBody` for every `PairProgram.Invocation`. -/
 
 open Fir.LeanIR.Impure
@@ -46,38 +46,5 @@ theorem initialBody_evaluates (impl : ExternalImpl) :
     ExecEvaluates impl q.initialBody (ReturnedObservation q.consumed q.answer) :=
   ⟨q.steps.length + 6, q.finished, q.initialBody_steps impl, by
     simp [executeStep, q.step_finished]⟩
-
-/-- Exact fuel cutoff for `run` from `q.initialBody` to finish with an
-observation: it succeeds with `obs` if and only if at least `q.steps.length + 7`
-fuel is provided and `obs = ReturnedObservation q.consumed q.answer`. -/
-theorem initialBody_run_done_iff (impl : ExternalImpl) (fuel : Nat) (obs : Observation) :
-    run fuel impl q.initialBody = .done obs ↔
-      q.steps.length + 7 ≤ fuel ∧ obs = ReturnedObservation q.consumed q.answer :=
-  FirBlueprint.Targets.SourceFuel.result_iff (q.initialBody_steps impl) (by
-    simp [executeStep, q.step_finished])
-
-/-- Exact fuel exhaustion cutoff for `run` from `q.initialBody`: it runs out of
-fuel if and only if strictly fewer than `q.steps.length + 7` fuel is provided. -/
-theorem initialBody_run_outOfFuel_iff (impl : ExternalImpl) (fuel : Nat) :
-    (∃ state, run fuel impl q.initialBody = .outOfFuel state) ↔
-      fuel < q.steps.length + 7 := by
-  cases hRun : run fuel impl q.initialBody with
-  | done obs =>
-      have ⟨hGe, _⟩ := (q.initialBody_run_done_iff impl fuel obs).mp hRun
-      constructor
-      · rintro ⟨_, h⟩
-        cases h
-      · intro hLt
-        omega
-  | outOfFuel state =>
-      constructor
-      · intro _
-        by_contra hGe
-        have hDone := (q.initialBody_run_done_iff impl fuel
-          (ReturnedObservation q.consumed q.answer)).mpr ⟨by omega, rfl⟩
-        rw [hRun] at hDone
-        cases hDone
-      · intro _
-        exact ⟨state, rfl⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation

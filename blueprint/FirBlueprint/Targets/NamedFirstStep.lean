@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.NamedSteps
 import FirBlueprint.Targets.NamedAlias
 import FirBlueprint.Targets.CallSaturation
 
@@ -100,5 +101,20 @@ theorem coreStep_initialState_code_iff
       simp
     simp only [coreStep, initialState, hArgsNonEmpty, Bool.false_eq_true, ↓reduceIte,
       invokeDecl, hFind, hNotLt, hExtract, hBind, hExtra, hParamsNonEmpty, Bool.and_self, hVal]
+
+/-- A saturated call to a positive-arity declaration enters its code
+in one executable step, independently of the external implementation. -/
+theorem executeStep_initialState_saturated
+    {impl : ExternalImpl} {program : Fir.LeanIR.ImpureProgram} {name : Name}
+    {decl : LCNF.Decl .impure} {body : LCNF.Code .impure}
+    {args : Array Value} {runtime : RuntimeState} {env : Env}
+    (found : program.findDecl? name = some decl)
+    (code : decl.value = .code body)
+    (positive : 0 < decl.params.size)
+    (bound : bindParams decl.params args = .ok env) :
+    executeStep impl (initialState program name args runtime) =
+      .next { program, runtime, env, control := .code body } :=
+  executeStep_of_coreStep_next _
+    (coreStep_initialState_code_iff.mpr ⟨_, found, code, positive, bound⟩)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry

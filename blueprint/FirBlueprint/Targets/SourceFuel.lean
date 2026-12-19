@@ -66,6 +66,52 @@ theorem result_iff {actual : Observation} (steps : ExecSteps impl count start fi
   · rintro ⟨enough, rfl⟩
     exact done_iff.mpr ⟨_, enough, _, steps, terminal⟩
 
+/-- Stop anywhere along a known path. The runner exposes the exact
+intermediate state, including frames and globals. The remaining advances
+lead to the original final state, even when it is not terminal. -/
+theorem exhausted_before (steps : ExecSteps impl count start final) (le : fuel ≤ count) :
+    ∃ mid, run fuel impl start = .outOfFuel mid ∧ ExecSteps impl (count - fuel) mid final := by
+  cases h : run fuel impl start with
+  | done obs =>
+    have late := done_mono h le
+    rw [exhausted_iff.mpr steps] at late
+    contradiction
+  | outOfFuel mid =>
+    refine ⟨mid, rfl, exhausted_iff.mp ?_⟩
+    rw [← run_after_steps (exhausted_iff.mp h), Nat.add_sub_of_le le]
+    exact exhausted_iff.mpr steps
+
+/-- A terminal path separates all exhausted runs from all completed
+ones. The observation may be a return or a fault. -/
+theorem exhausted_exists_iff (steps : ExecSteps impl count start final)
+    (terminal : executeStep impl final = .done obs) :
+    (∃ mid, run fuel impl start = .outOfFuel mid) ↔ fuel < count + 1 := by
+  constructor
+  · rintro ⟨mid, short⟩
+    apply Nat.lt_of_not_ge
+    intro enough
+    have done : run fuel impl start = .done obs := (result_iff steps terminal).mpr ⟨enough, rfl⟩
+    rw [short] at done
+    contradiction
+  · intro short
+    obtain ⟨mid, ran, _⟩ := exhausted_before steps (Nat.le_of_lt_succ short)
+    exact ⟨mid, ran⟩
+
+/-- Characterize a particular exhausted run and its exact suffix.
+Equality of observations alone would lose the intermediate machine state. -/
+theorem exhausted_at_iff {mid : MachineState} (steps : ExecSteps impl count start final)
+    (terminal : executeStep impl final = .done obs) :
+    run fuel impl start = .outOfFuel mid ↔ fuel < count + 1 ∧
+      ExecSteps impl fuel start mid ∧ ExecSteps impl (count - fuel) mid final := by
+  constructor
+  · intro ran
+    have short := (exhausted_exists_iff steps terminal).mp ⟨mid, ran⟩
+    obtain ⟨other, eq, rest⟩ := exhausted_before steps (Nat.le_of_lt_succ short)
+    cases RunResult.outOfFuel.inj (eq.symm.trans ran)
+    exact ⟨short, exhausted_iff.mp ran, rest⟩
+  · rintro ⟨_, taken, _⟩
+    exact exhausted_iff.mpr taken
+
 /-- A finite executable evaluation gives the very same observation at
 every sufficiently large fuel bound, including for a fault observation. -/
 theorem evaluates_iff_eventually_done :

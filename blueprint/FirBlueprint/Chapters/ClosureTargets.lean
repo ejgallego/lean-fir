@@ -950,16 +950,15 @@ branch and the internal projection determine the cutoff.
 tag := "filtered-capture"
 %%%
 
-:::theorem "closure-target-sourcefuel" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunSource_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunSource_terminal, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunSource_runProgram_done_obs_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunSource_runProgram_outOfFuel_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunSource_runProgram_outOfFuel_of_lt") (autoDeps := false)
+:::theorem "closure-target-sourcefuel" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunSource_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRunSource_terminal") (autoDeps := false)
 A schedule of length n reaches the terminal source state in n + 7
-transitions. Observing the return costs one further step. Every
-smaller fuel budget exhausts at a state on the same trace.
+transitions. The terminal step returns the selected input and
+the heap after the call.
 :::
 
 :::proof "closure-target-sourcefuel" (uses := "closure-origin-allocate, closure-origin-bodyrun")
-Prepend the entry step to the body trace and inspect the terminal
-transition. Determinism identifies both the observation and the
-state reached by a shorter run.
+Prepend the entry step to the body trace and inspect the yield
+with an empty continuation.
 :::
 
 :::theorem "closure-target-allocation" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.papRun_warm_capture") (autoDeps := false)
@@ -1167,8 +1166,9 @@ caller’s suffix and returns the selected physical word. Source fuel
 is the schedule length plus eight and target fuel is four.
 :::
 
-:::proof "closure-target-returns" (uses := "closure-target-sourcefuel, closure-target-accepted, closure-target-prepare, closure-target-identity, closure-target-readback, closure-origin-word")
-Choose the module before the input tags. Deterministic adaptation
+:::proof "closure-target-returns" (uses := "closure-target-sourcefuel, closure-target-accepted, closure-target-prepare, closure-target-identity, closure-target-readback, closure-origin-word, source-run-fuel-threshold, source-run-resume")
+Apply the general completion and exhaustion criteria to the source
+trace. Choose the module before the input tags. Deterministic adaptation
 identifies its code with the code used for the chosen inputs. Prepare
 the two words, run the export and inspect the consumed header and
 both surviving tag representations. The interpreter uses natural
@@ -3386,14 +3386,14 @@ closure invocation. Transfer the resulting step or external
 request and induct along the execution.
 :::
 
-:::theorem "closure-target-earliersource" (parent := "execution") (uses := "closure-target-earlier, closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_runProgram_done_obs_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_runProgram_outOfFuel_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_runProgram_outOfFuel_of_lt, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_runProgram_exact_fuel") (autoDeps := false)
+:::theorem "closure-target-earliersource" (parent := "execution") (uses := "closure-target-earlier, closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_runProgram_done_obs_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_runProgram_outOfFuel_of_lt, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.resumeFilteredProgram_runProgram_exact_fuel") (autoDeps := false)
 Adding projections that do not shadow project leaves the
 source answer and fuel threshold unchanged. For n balanced
 count operations and arbitrary tagged inputs, execution returns
 the selected input at n + 8 fuel and exhausts below it.
 :::
 
-:::proof "closure-target-earliersource" (uses := "closure-target-earliernames, closure-target-extendsteps, closure-target-sourcefuel")
+:::proof "closure-target-earliersource" (uses := "closure-target-earliernames, closure-target-extendsteps, closure-target-sourcefuel, source-run-prefix, source-run-fuel-threshold, source-run-resume")
 Transfer the original trace using lookup agreement. The final
 return is unchanged. Transport each shorter prefix to identify
 the machine state at exhaustion.

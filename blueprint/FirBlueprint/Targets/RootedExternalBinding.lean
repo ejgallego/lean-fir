@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.SourceFuel
 import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.RootedPaidExternal
 
@@ -43,19 +44,9 @@ theorem execSteps_split_of_done
     (steps : ExecSteps impl n start final)
     (done : executeStep impl final = .done obs) :
     k ≤ n ∧ ExecSteps impl (n - k) mid final := by
-  induction pref generalizing n with
-  | refl =>
-      exact ⟨Nat.zero_le n, by simpa using steps⟩
-  | step head tail ih =>
-      cases steps with
-      | refl =>
-          rw [head] at done
-          cases done
-      | step h rest =>
-          rw [head] at h
-          cases h
-          obtain ⟨hle, hrest⟩ := ih rest
-          exact ⟨Nat.succ_le_succ hle, by simpa [Nat.succ_sub_succ] using hrest⟩
+  obtain ⟨short, _, rest⟩ :=
+    (SourceFuel.exhausted_at_iff steps done).mp (SourceFuel.exhausted_iff.mpr pref)
+  exact ⟨Nat.le_of_lt_succ short, rest⟩
 
 /-! ### Directional ABI derivations over `ExternalSite.Rows` -/
 

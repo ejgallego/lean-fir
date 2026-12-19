@@ -13,19 +13,6 @@ open FirBlueprint.Contracts FirBlueprint.Targets.UnifiedFragment
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
 
-private theorem executeStep_initialState_saturated
-    {impl : ExternalImpl} {program : ImpureProgram} {name : Name}
-    {decl : LCNF.Decl .impure} {body : LCNF.Code .impure}
-    {args : Array Value} {runtime : RuntimeState} {env : Env}
-    (found : program.findDecl? name = some decl)
-    (code : decl.value = .code body)
-    (positive : 0 < decl.params.size)
-    (bound : bindParams decl.params args = .ok env) :
-    executeStep impl (initialState program name args runtime) =
-      .next { program, runtime, env, control := .code body } :=
-  executeStep_of_coreStep_next _
-    (coreStep_initialState_code_iff.mpr ⟨_, found, code, positive, bound⟩)
-
 /-- A single advancing transition whose meter charge is `0` shifts
 `SourceMeter.measure` by one unit of fuel with the exact same result,
 including rejection, exhaustion with its full residual state, terminal

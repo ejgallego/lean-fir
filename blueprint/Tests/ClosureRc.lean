@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PairProgram
 import FirBlueprint.Targets.ShortCallControl
 import FirBlueprint.Targets.PapTargets
 import Fir.LeanIR.InterpreterExamples
@@ -7,7 +8,8 @@ Wasm export. Compare erased and live operands at the same void position.
 Only the first two parameter kinds matter. The callback can return an
 object, have an unreachable body or expect and return a final UInt64.
 The new closure can also capture its shared parent as the second argument.
-Exercise a high-bit UInt64 in both the fixed and supplied positions. -/
+Exercise a high-bit UInt64 in both the fixed and supplied positions.
+Resume all shorter source runs, including inside a projection and at a fault. -/
 
 open Lean Lean.Compiler Fir.LeanIR.Impure Fir.LeanIR.InterpreterExamples
 open Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete
@@ -155,12 +157,40 @@ run_cmd do
 #guard binderUses c #[.fvar c, .erased, .fvar p, .fvar c] = 2
 #guard binderUses c #[.fvar p, .erased] = 0
 
+-- A cut can leave a pending continuation or a live shared closure.
+-- Resume the actual saved state and compare the full observation.
+private def checkCuts (cfg : String) (prog : Fir.LeanIR.ImpureProgram)
+    (entry : Name) (actuals : Array Value) (fuel : Nat) :
+    Elab.Command.CommandElabM Observation := do
+  let .done obs := runProgram fuel rejectExternals prog entry actuals
+    | throwError "{cfg} exhausted at {fuel}"
+  for spent in [:fuel] do
+    let .outOfFuel saved := runProgram spent rejectExternals prog entry actuals
+      | throwError "{cfg} finished at {spent} before {fuel}"
+    let .outOfFuel _ := run (fuel - spent - 1) rejectExternals saved
+      | throwError "{cfg} resumed too early at {spent}"
+    let .done resumed := run (fuel - spent) rejectExternals saved
+      | throwError "{cfg} failed to resume at {spent}"
+    unless resumed == obs do throwError "{cfg} changed observation after {spent} steps"
+  return obs
+
+run_cmd do
+  let args := #[Value.object (.tagged 11), .object (.tagged 42), .object (.tagged 7)]
+  let obs ← checkCuts "unreachable callback" ShortCall.shared `triple args 2
+  unless obs.outcome == .fault .unreachable do throwError "expected an unreachable callback"
+
 run_cmd do
   for (steps, owners) in [
       ([], 1), ([(true, 2), (false, 1)], 2), ([(true, 2), (false, 2)], 1),
       ([(true, 1), (false, 1), (true, 2)], 3)] do
     unless rcBalance 1 steps == some owners do
       throwError "wrong count for {repr steps}"
+    for first in [true, false] do
+      let args := #[Value.object (.tagged 11), .object (.tagged 42)]
+      let obs ← checkCuts s!"projection {first}/{repr steps}" (PairProgram.program first steps)
+        `main args (steps.length + 8)
+      unless obs.outcome == .returned (.object (.tagged (if first then 11 else 42))) do
+        throwError "wrong projection after resumption"
     for body in [Callback.withVoid, .literalVoid, .precise, .projection, .unreachableBody, .scalarResult] do
       for selfArg in [false, true] do
         let void := body == .withVoid || body == .literalVoid
@@ -171,10 +201,7 @@ run_cmd do
           #[if body == .withVoid then .erased else .object (.tagged 11), .object (.tagged 42)]
         let payload := if void then actuals.set! 0 .erased else
           if selfArg then actuals.set! 1 (.object (.heap 0)) else actuals
-        let .outOfFuel _ := runProgram (steps.length + 6) rejectExternals prog `main actuals
-          | throwError "source finished too early for {cfg}"
-        let .done obs := runProgram (steps.length + 7) rejectExternals prog `main actuals
-          | throwError "source exhausted its predicted fuel for {cfg}"
+        let obs ← checkCuts cfg prog `main actuals (steps.length + 7)
         let some old := findCell? obs.heap 0 | throwError "missing source parent"
         let some combined := findCell? obs.heap 1 | throwError "missing combined closure"
         unless obs.outcome == .returned (.object (.heap 1)) &&
@@ -300,10 +327,7 @@ run_cmd do
       let inputs := if front then #[scalar, tag] else #[tag, scalar]
       let stack : List Wasm.Value := if front then [.i32 85, .i64 n] else [.i64 n, .i32 85]
       let fuel := if shared then 8 else 7
-      let .outOfFuel _ := runProgram (fuel - 1) rejectExternals prog `main inputs
-        | throwError "mixed source finished early"
-      let .done obs := runProgram fuel rejectExternals prog `main inputs
-        | throwError "mixed source timeout"
+      let obs ← checkCuts s!"mixed {front}/{shared}" prog `main inputs fuel
       let some parent := findCell? obs.heap 0 | throwError "mixed parent"
       let some child := findCell? obs.heap 1 | throwError "mixed result"
       unless obs.outcome == .returned (.object (.heap 1)) && parent.live == shared &&

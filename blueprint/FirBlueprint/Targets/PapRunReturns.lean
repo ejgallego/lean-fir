@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.SourceFuel
 import FirBlueprint.Targets.PhysicalWord
 import FirBlueprint.Targets.PapPhysicalCheck
 import FirBlueprint.Targets.PapPhysicalInitial
@@ -59,7 +60,10 @@ theorem filtered_projection_returns (first : Bool) (steps : List (Bool × Nat))
     filtered_accepted template
   refine ⟨target, hosts, lower, adapt, resolved, count, found, ?_⟩
   intro a b q
-  refine ⟨papRunSource_runProgram_done_obs_iff q, papRunSource_runProgram_outOfFuel_iff q, ?_⟩
+  refine ⟨fun impl _ _ => SourceFuel.result_iff (papRunSource_steps q impl)
+      (papRunSource_terminal q impl),
+    fun impl _ => SourceFuel.exhausted_exists_iff (papRunSource_steps q impl)
+      (papRunSource_terminal q impl), ?_⟩
   intro provider share
   obtain ⟨i, target', _, _, adapt', same, _⟩ := filtered_accepted q
   have eq : target = target' := Except.ok.inj (adapt.symm.trans adapt')

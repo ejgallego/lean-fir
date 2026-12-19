@@ -211,6 +211,7 @@ blueprint-targets: talos-setup
 		cd blueprint; \
 		bash ../scripts/quiet-run.sh closure-test-deps -- \
 			lake build +Fir.Compiler.LCNF +Fir.Wasm.Emit.ClosureDispatch; \
-		for test in PapSource EnlargedClosure RelocatedEntry CapturedClosureEntry; do \
+		for test in PapSource EnlargedClosure RelocatedEntry CapturedClosureEntry \
+				ClosureRc ClosureProjection ObjectBoundary PapTargets; do \
 			bash ../scripts/quiet-run.sh "closure-$$test" -- lake env lean "Tests/$$test.lean"; \
 		done

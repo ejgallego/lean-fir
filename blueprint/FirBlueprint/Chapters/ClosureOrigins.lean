@@ -969,10 +969,10 @@ continuation in exactly four source steps with its caller frames and joins
 restored and the result bound. This determines the state at step four.
 :::
 
-:::proof "closure-origin-four" (uses := "closure-origin-bracket")
+:::proof "closure-origin-four" (uses := "closure-origin-bracket, source-run-prefix")
 Insert the single variable return between entry and resumption.
-Two executions of equal length from the same state and with the same
-external implementation have the same endpoint.
+The runner at fuel four exposes the unique endpoint of the four
+advances for this external implementation.
 :::
 
 :::theorem "closure-origin-assemble" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_resolution") (autoDeps := false)
@@ -1101,9 +1101,11 @@ The runner needs exactly three more units of fuel. Smaller budgets
 stop on the corresponding prefix of the same execution.
 :::
 
-:::proof "closure-origin-fuel" (uses := "source-run-fuel-threshold")
-Prepend invocation and append the return step. Observing the yield
-uses the last unit of fuel. Split the path at any earlier budget.
+:::proof "closure-origin-fuel" (uses := "source-run-fuel-threshold, source-run-resume, named-entry-arity, named-entry-saturated")
+The nonempty inputs bind successfully, so their number is the
+positive arity of the declaration. Enter its body in one step.
+Append the return step and spend one unit observing the yield.
+The general cutoff identifies the saved state at every earlier budget.
 :::
 
 :::theorem "closure-origin-export" (parent := "execution") (uses := "return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.generated_projection_export") (autoDeps := false)
@@ -2194,12 +2196,14 @@ Each checked compilation and encodable input pair gives an actual export entry s
 Obtain the generated row and supported export together, and transfer the parameter count and concrete frame along their target function equality.
 :::
 
-:::theorem "closure-origin-bodyrun" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialBody_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialBody_evaluates, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialBody_run_done_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialBody_run_outOfFuel_iff") (autoDeps := false)
-Starting at the entry body, the source evaluation returns the selected tag and post-call heap. Its fuel threshold is the schedule length plus seven.
+:::theorem "closure-origin-bodyrun" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialBody_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.initialBody_evaluates") (autoDeps := false)
+Starting at the entry body, the source evaluation reaches the final
+yield in six steps plus the length of the schedule. The observation
+records the selected tag and the heap after the call.
 :::
 
 :::proof "closure-origin-bodyrun" (uses := "closure-origin-allocate, closure-origin-split, closure-origin-enter, closure-origin-deliver")
-Account for allocation, the count prefix and five transitions to the final yield. Observing the terminal state costs one more unit. Named invocation adds one transition before this body.
+Account for allocation, the count prefix and five transitions to the final yield. Inspect the terminal state to read the observation.
 :::
 
 :::theorem "closure-origin-onlygap" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.reached_finiteRuntimeSafe, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.reached_admission_failure_iff") (autoDeps := false)
@@ -3046,19 +3050,19 @@ Staging the call and taking the closure enter the projection after two more tran
 Read the argument in the caller, release the unique owner and bind the capture and the supplied argument in the callee.
 :::
 
-:::theorem "closure-origin-receiveryield" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.finish_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.coreStep_finished, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.runProgram_done_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.runProgram_outOfFuel_iff") (autoDeps := false)
-From the projection, three transitions yield the supplied tag. A seven-transition path from named entry gives a fuel threshold of eight.
+:::theorem "closure-origin-receiveryield" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.finish_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.coreStep_finished") (autoDeps := false)
+From the projection, three transitions yield the supplied tag. An inspection of that state returns the observation.
 :::
 
 :::proof "closure-origin-receiveryield"
-Return to the saved frame, bind the result and yield it. Inspect the terminal observation and use determinism to characterize insufficient fuel.
+Return to the saved frame, bind the result and yield it. The empty continuation makes the yield terminal.
 :::
 
 :::theorem "closure-origin-receiverrun" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.source_steps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.source_result") (autoDeps := false)
 All four programs return the second tag with the consumed heap at fuel eight and above. Below eight they run out of fuel.
 :::
 
-:::proof "closure-origin-receiverrun" (uses := "closure-origin-receiverentry, closure-origin-receiverenter, closure-origin-receiveryield")
+:::proof "closure-origin-receiverrun" (uses := "closure-origin-receiverentry, closure-origin-receiverenter, closure-origin-receiveryield, source-run-fuel-threshold, source-run-resume")
 Concatenate the entry, staged transfer and return paths and apply the exact fuel criterion.
 :::
 

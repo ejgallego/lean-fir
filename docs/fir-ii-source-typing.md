@@ -750,6 +750,19 @@ preserves any caller stack suffix. This proof and the one-call
 exports share the [entry fuel](../blueprint/FirBlueprint/Targets/ApplyEntryFuel.lean)
 and [return](../blueprint/FirBlueprint/Targets/ApplyExport.lean) rules.
 
+All three return paths use the same positive-arity
+[named invocation](../blueprint/FirBlueprint/Targets/NamedFirstStep.lean).
+Binding determines the arity, so this also covers nonempty actuals
+without an extra size assumption. A nullary entry can observe the
+global cache or leave a cache frame and is outside this argument.
+
+[SourceFuel](../blueprint/FirBlueprint/Targets/SourceFuel.lean) supplies
+the cutoff for every interpreter path. Stopping after any prefix gives
+the full machine state from which the remaining steps reach the original
+endpoint. Inspecting a terminal state costs one more unit, including
+when it reports a fault. The [resumption checks](../blueprint/Tests/ClosureRc.lean)
+split real calls at every earlier budget and compare the complete observation.
+
 The one-call and two-call exports recover the destinations of the
 partial application and each call from the
 [generated local layout](../blueprint/FirBlueprint/Targets/PipelineSlots.lean).
@@ -796,17 +809,16 @@ invalidates the address and the following increment fails in both models.
 
 ## Reproduction and limits
 
-From `blueprint/` with the normal Talos setup and FIR cache environment,
-run the following checks.
+Run `make blueprint-targets` from the repository root to build the
+proof dependencies, audit the axioms and run the
+[closure regressions](../blueprint/README.md#fir-authoring-and-review).
+The [Makefile](../Makefile) lists the same tests that CI runs.
+
+After that build, use the FIR cache environment in `blueprint/` to
+repeat one test or inspect the erasure counterexamples independently.
 
 ```sh
-lake build FirBlueprint.Targets.PapProjectionReturn FirBlueprint.Targets.PapReceiverCode
-lake env lean Tests/PapSource.lean
-lake build FirBlueprint.Targets.CompiledPapRcReapplyReturn
-lake env lean Tests/EnlargedClosure.lean
-lake build FirBlueprint.Targets.ShortCallControl FirBlueprint.Targets.PapTargets
 lake env lean Tests/ClosureRc.lean
-lake env lean Tests/CapturedClosureEntry.lean
 # Independent diagnostic for the erasure cards
 lake env lean Tests/ErasureProbe.lean
 ```

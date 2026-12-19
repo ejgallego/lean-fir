@@ -391,6 +391,22 @@ consume its $`k` advances and use one of the remaining $`n-k` units to
 inspect the last state. The same witness works for every larger bound.
 :::
 
+:::theorem "source-run-resume" (uses := "source-fuel-runner, finite_machine_steps") (lean := "FirBlueprint.Targets.SourceFuel.exhausted_before, FirBlueprint.Targets.SourceFuel.exhausted_exists_iff, FirBlueprint.Targets.SourceFuel.exhausted_at_iff") (autoDeps := false)
+Suppose a path advances $`n` times. Stop after $`k ≤ n` advances.
+The runner gives a state from which the remaining $`n - k` steps reach
+the same endpoint, including the heap, globals and continuation.
+If the next inspection ends the run, precisely the budgets below
+$`n + 1` exhaust. This includes paths ending in a fault.
+:::
+
+:::proof "source-run-resume" (uses := "source-run-prefix, source-run-fuel-threshold")
+The budget $`n` reaches the endpoint without inspecting it. A shorter
+run cannot have finished, since completion persists at larger budgets.
+Split the full run at the saved state. Executing the remainder
+determines the endpoint. A terminal inspection rules out exhaustion
+at any larger budget.
+:::
+
 # Correspondence results
 %%%
 tag := "source-correspondence-results"

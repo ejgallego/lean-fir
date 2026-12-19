@@ -26,24 +26,14 @@ theorem execSteps_terminal_unique
     (steps₂ : ExecSteps impl n₂ start last₂)
     (done₂ : executeStep impl last₂ = .done obs₂) :
     n₁ = n₂ ∧ last₁ = last₂ ∧ obs₁ = obs₂ := by
-  induction steps₁ generalizing n₂ with
-  | refl s =>
-    cases steps₂ with
-    | refl _ =>
-      exact ⟨rfl, rfl, ExecResult.done.inj (done₁.symm.trans done₂)⟩
-    | step head₂ _ =>
-      rw [done₁] at head₂
-      cases head₂
-  | step head₁ _ ih =>
-    cases steps₂ with
-    | refl _ =>
-      rw [head₁] at done₂
-      cases done₂
-    | step head₂ tail₂ =>
-      rw [head₁] at head₂
-      cases head₂
-      obtain ⟨countEq, lastEq, obsEq⟩ := ih done₁ tail₂
-      exact ⟨congrArg Nat.succ countEq, lastEq, obsEq⟩
+  obtain ⟨first, _, rest⟩ := (SourceFuel.exhausted_at_iff steps₂ done₂).mp
+    (SourceFuel.exhausted_iff.mpr steps₁)
+  have second := (SourceFuel.exhausted_exists_iff steps₁ done₁).mp
+    ⟨_, SourceFuel.exhausted_iff.mpr steps₂⟩
+  obtain rfl := Nat.le_antisymm (Nat.le_of_lt_succ first) (Nat.le_of_lt_succ second)
+  rw [Nat.sub_self] at rest
+  cases rest
+  exact ⟨rfl, rfl, ExecResult.done.inj (done₁.symm.trans done₂)⟩
 
 /-- A terminal executable step whose observation reports `.returned v` can only
 arise from an unframed `.yielded v` state, and its observation is

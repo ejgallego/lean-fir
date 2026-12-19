@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.SourceFuel
 import FirBlueprint.Targets.DispatchSourceEntry
 
 open Lean Lean.Compiler Fir.LeanIR.Impure Fir.Wasm
@@ -9,16 +10,8 @@ theorem execSteps_same_count
     {impl : ExternalImpl} {n : Nat} {start s₁ s₂ : MachineState}
     (h₁ : ExecSteps impl n start s₁) (h₂ : ExecSteps impl n start s₂) :
     s₁ = s₂ := by
-  induction h₁ with
-  | refl _ =>
-      cases h₂
-      rfl
-  | step head₁ _ ih =>
-      cases h₂ with
-      | step head₂ tail₂ =>
-          rw [head₁] at head₂
-          cases head₂
-          exact ih tail₂
+  exact RunResult.outOfFuel.inj ((FirBlueprint.Targets.SourceFuel.exhausted_iff.mpr h₁).symm.trans
+    (FirBlueprint.Targets.SourceFuel.exhausted_iff.mpr h₂))
 
 /-- Exact four-step source execution for a resolved saturated closure call whose
 callee body is a parameter projection `.return id`: two steps enter the callee

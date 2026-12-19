@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.SourceFuel
 import FirBlueprint.Targets.PapResumeFiltered
 import FirBlueprint.Targets.PapRunSource
 
@@ -386,38 +387,6 @@ theorem resumeFilteredProgram_runProgram_done_obs_iff
     (resumeFilteredProgram_steps q extras hNotProject impl)
     rfl
 
-/-- Exact `runProgram` fuel exhaustion cutoff for `resumeFilteredProgram`:
-it runs out of fuel if and only if strictly fewer than `q.steps.length + 8`
-fuel units are provided. -/
-theorem resumeFilteredProgram_runProgram_outOfFuel_iff
-    (q : PairProgram.Invocation) (extras : List (Name × Bool))
-    (hNotProject : `project ∉ extras.map Prod.fst)
-    (impl : ExternalImpl) (fuel : Nat) :
-    (∃ state,
-      runProgram fuel impl (resumeFilteredProgram q.first q.steps extras) `main q.args {} =
-        .outOfFuel state) ↔
-      fuel < q.steps.length + 8 := by
-  cases hRun : runProgram fuel impl (resumeFilteredProgram q.first q.steps extras) `main q.args {} with
-  | done obs =>
-    have ⟨hGe, _⟩ :=
-      (resumeFilteredProgram_runProgram_done_obs_iff q extras hNotProject impl fuel obs).mp hRun
-    constructor
-    · rintro ⟨_, h⟩
-      cases h
-    · intro hLt
-      omega
-  | outOfFuel state =>
-    constructor
-    · intro _
-      by_contra hGe
-      have hDone :=
-        (resumeFilteredProgram_runProgram_done_obs_iff q extras hNotProject impl fuel
-          (ReturnedObservation q.consumed q.answer)).mpr ⟨by omega, rfl⟩
-      rw [hRun] at hDone
-      cases hDone
-    · intro _
-      exact ⟨state, rfl⟩
-
 /-- Whenever `fuel < q.steps.length + 8`, `runProgram` on `resumeFilteredProgram`
 exhausts fuel at the program-transferred state reached in `fuel` steps from
 `q.start`. -/
@@ -430,7 +399,9 @@ theorem resumeFilteredProgram_runProgram_outOfFuel_of_lt
       ExecSteps impl fuel q.start state ∧
       runProgram fuel impl (resumeFilteredProgram q.first q.steps extras) `main q.args {} =
         .outOfFuel { state with program := resumeFilteredProgram q.first q.steps extras } := by
-  obtain ⟨state, hSteps, _⟩ := papRunSource_runProgram_outOfFuel_of_lt q impl hlt
+  obtain ⟨state, ran, _⟩ :=
+    SourceFuel.exhausted_before (papRunSource_steps q impl) (Nat.le_of_lt_succ hlt)
+  have hSteps := SourceFuel.exhausted_iff.mp ran
   have hAgree := findDecl?_pairProgram_to_resumeFilteredProgram q.first q.steps extras hNotProject
   have hSteps' := (execSteps_program_transfer hAgree impl rfl hSteps).2
   exact ⟨state, hSteps, FirBlueprint.Targets.SourceFuel.exhausted_iff.mpr hSteps'⟩
