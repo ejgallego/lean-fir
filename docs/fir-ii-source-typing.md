@@ -493,9 +493,11 @@ cell reserve one increment per occurrence. The parent is decremented
 before the retains, so use that decremented count if the parent
 occurs in the row. This case matters on cyclic heaps.
 
-Every check of a persistent reference sees the same count. Reserve
-just one increment, even when a partial application joins two rows
-that both contain this reference. The
+The W6 proof asks for one spare increment on a persistent reference,
+even when a partial application joins two rows containing it. The
+runtime [skips the update](../Fir/Wasm/Concrete/Runtime.lean#L323-L337).
+The [persistent case](../Fir/Wasm/Concrete/OwnershipFrameCorrectness.lean#L2338)
+already proves this with no count bound. The
 [initial count condition](../blueprint/FirBlueprint/Targets/ClosureRetainCounts.lean)
 suffices at every successful prefix. If the entire fold succeeds,
 this bound is also necessary for the matcher condition. Split at the
@@ -523,9 +525,9 @@ persistent objects.
 The raw tests cover a parent at the count limit and a repeated child
 with an erased field between its two occurrences. Both retains can
 fit exactly. With one less free increment, the second occurrence
-violates the matcher's concrete capacity condition. With a persistent
+violates the matcher's capacity premise. With a persistent
 child the same one spare increment suffices. At the maximum count,
-source retention still succeeds but the matcher condition fails.
+source retention still succeeds but the premise fails.
 These boundary states exercise the raw predicates.
 
 [The executable control](../blueprint/Tests/PapSource.lean) creates a
@@ -603,7 +605,7 @@ and a source count exceeding the Wasm representation.
 requires headroom only at addresses in the resolved capture row.
 The check credits the parent decrement. It charges each ordinary
 occurrence, and one free increment for a persistent cell because the
-matcher checks the same count each time. With a successful retain
+W6 proof checks the same count each time. With a successful retain
 fold the corresponding static bound is also necessary for the
 [concrete capacity predicate](../blueprint/FirBlueprint/Targets/ClosureRetainCounts.lean).
 A failed prefix can make a later check unreachable.
@@ -620,9 +622,38 @@ shared take, the repeated ordinary count grows from two to four and
 the new box goes from one to two. A repeated persistent pointer
 stays at zero while the ordinary box still gains a reference.
 
-**Next experiment.** For an underapplication, account for the first
-take and the supplied arguments before promising room to take the
-enlarged closure. The second row may repeat an earlier reference.
+### When the result is another closure
+
+Consider a freshly allocated ordinary closure followed by edits to
+its reference count and a call with too few arguments. The next
+allocation holds both rows. [The initial condition](../blueprint/FirBlueprint/Targets/EnlargedRoom.lean)
+is equivalent to liveness of the combined captures and the dispatch
+count bound. It accounts for any retains performed by the first take.
+An ordinary address occurring twice in the first row and once in the
+second needs room for five increments on a shared first take and three
+on an exclusive one. The supplied arguments may also mention the
+first closure. In that case it must survive the first take.
+
+At [export entry](../blueprint/FirBlueprint/Targets/CompiledPapRcReturn.lean)
+there are no older heap cells. The return and an immediate exclusive
+source take need no extra premise. If the first closure occurs in the
+arguments, require survival and room for those occurrences to establish
+live captures and a successful subsequent host match on the returned
+word. The match produces a related snapshot and preserves the reserve.
+The theorem starts from a supported export built by ordinary lowering.
+
+The [two-call control](../blueprint/Tests/EnlargedClosure.lean) passes a
+closure as its own argument in hand-built LCNF. Both ordinary and
+filtered lowering agree with the interpreter. With one owner the
+first closure dies. An exclusive second call can return its dead
+address. A shared second call faults while retaining it. An increment
+before the first call restores a live return in both cases. These
+controls make no claim about what Lean itself emits.
+
+**Next experiment.** Carry the result through an actual second compiled
+call. Check the updated local lengths, target selection and the live
+captured values at the continuation. A successful host match alone
+does not establish the callback body or its return.
 
 ## Reproduction and limits
 

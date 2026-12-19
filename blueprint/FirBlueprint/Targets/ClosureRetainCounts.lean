@@ -6,9 +6,9 @@ open Fir.Wasm.Concrete (ClosureRetainCapacity)
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-/-- Room required at a referenced address. The matcher checks for one free
-increment even on persistent cells. Those checks all see the same
-count, whereas ordinary references accumulate. -/
+/-- Room required by `ClosureRetainCapacity`. That premise checks one free
+increment even on persistent cells. Their count stays the same because
+`incrementReference` skips the update. Ordinary references accumulate. -/
 def retainDemand (values : List Value) (loc : Location) (persistent : Bool) : Nat :=
   if persistent then 1 else values.countP (retainsLocation loc)
 

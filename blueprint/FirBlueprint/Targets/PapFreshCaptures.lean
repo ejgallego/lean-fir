@@ -1,19 +1,25 @@
 import FirBlueprint.Targets.RcCaptureTransport
 import FirBlueprint.Targets.DispatchCapacity
-import Fir.Wasm.Concrete.GlobalCorrectness
+import Fir.Wasm.Concrete.HeapRefinement
 import Fir.Wasm.Concrete.ClosureAllocationCorrectness
 
 open Lean Fir.Wasm.Concrete Fir.LeanIR.Impure
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
+/-- The allocation cursor is unused, even if the heap has dead cells. -/
+theorem heapNext_empty {heap w rt} (related : LiveHeapRel heap w rt) :
+    findCell? rt.heap rt.nextLocation = none := by
+  cases h : findCell? rt.heap rt.nextLocation with
+  | none => rfl
+  | some c => exact (Nat.lt_irrefl _ (related.locationsBeforeNext _ c h)).elim
+
 /-- A fresh PAP and subsequent edits to its header leave previously
 captured cells untouched. Membership rules out the fresh address.
 The caller can budget once on the heap before allocation. -/
 theorem papFresh_captures
-    {concrete : ConcreteRuntimeState} {witness : RefinementWitness}
     {runtime after : RuntimeState} {fn : Name} {arity : Nat} {captures : Array Value}
-    (related : ConcreteRuntimeRel concrete witness runtime)
+    (fresh : findCell? runtime.heap runtime.nextLocation = none)
     (refs : ∀ l, Value.object (.heap l) ∈ captures.toList →
       ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
     (bounds : RetainCounts runtime captures.toList)
@@ -23,10 +29,7 @@ theorem papFresh_captures
     (∀ l, Value.object (.heap l) ∈ captures.toList →
       ∃ c, findCell? after.heap l = some c ∧ c.live = true) ∧
     CaptureRoom after runtime.nextLocation captures := by
-  have absent := rcCapture_notCaptured_of_none (l := runtime.nextLocation) refs (by
-    cases h : findCell? runtime.heap runtime.nextLocation with
-    | none => rfl
-    | some c => exact (Nat.lt_irrefl _ (related.heap.locationsBeforeNext _ c h)).elim)
+  have absent := rcCapture_notCaptured_of_none refs fresh
   have frame : ∀ l, l ≠ runtime.nextLocation → findCell? after.heap l =
       findCell? runtime.heap l := by
     intro l ne

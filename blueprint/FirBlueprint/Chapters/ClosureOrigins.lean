@@ -564,8 +564,9 @@ The exact effect preserves all four fields outside the heap.
 :::definition "closure-origin-room" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retain-demand") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CaptureRoom") (autoDeps := false)
 Check the live cells referenced in the capture row. Account for the
 parent decrement before computing the available room. A repeated
-ordinary reference costs one increment per occurrence, while a repeated
-persistent reference needs one spare increment in total.
+ordinary reference costs one increment per occurrence. For a persistent
+reference the proof reserves one increment in total. The runtime skips
+the update on a persistent cell.
 :::
 
 :::theorem "closure-origin-uniform-room" (parent := "execution") (uses := "closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CaptureRoom.of_bound") (autoDeps := false)
@@ -1098,9 +1099,10 @@ receives the chosen argument. The remaining count
 determines whether the captures acquire extra references.
 :::
 
-:::proof "closure-origin-block" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-pap-fresh, unified-reuse-closure-rc-accounting, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, closure-origin-assemble, closure-origin-projection, closure-origin-dispatcher, closure-origin-position, closure-origin-four, unified-reuse-closure-take, unified-reuse-closure-take-frame")
+:::proof "closure-origin-block" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-pap-fresh, unified-reuse-closure-rc-accounting, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, closure-origin-assemble, closure-origin-projection, closure-origin-dispatcher, closure-origin-position, closure-origin-four, unified-reuse-closure-take, unified-reuse-closure-take-frame, unified-reuse-closure-cursor-empty")
 Run the common creation prefix. Recover the selected site and its
-resolution. Derive retention capacity from the live captures, take
+resolution. The represented heap leaves the allocation cursor unused.
+Transfer the capacity bound from the live captures, take
 the closure and apply the projection and dispatch proofs. Combine
 the four-step call with the prefix and compose the two frame guarantees.
 :::

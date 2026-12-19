@@ -132,7 +132,7 @@ theorem compiledPap_rc_project
   rw [argsEq, newCompiled] at siteArgs
   have kinds : site.argumentKinds = newKinds :=
     (congrArg Prod.snd (Except.ok.inj siteArgs)).symm
-  obtain ⟨absent, callRefs, capacity⟩ := papFresh_captures state.related refs bounds same
+  obtain ⟨absent, callRefs, capacity⟩ := papFresh_captures (heapNext_empty state.related.heap) refs bounds same
   have positive : 0 < owners := (rcBalance_accounting Nat.zero_lt_one (by decide) balance).1
   obtain ⟨consumed, taken⟩ :=
     takeClosureApplication_exists atCall rfl rfl (.inl positive) callRefs
@@ -184,7 +184,7 @@ theorem compiledPap_rc_project
     have prior : findCell? before.heap l = some c := by
       rw [same l (Nat.ne_of_lt earlier)]
       simp [semanticClosureResult, findCell?, Nat.ne_of_gt earlier, found]
-    exact children l c (Nat.ne_of_lt earlier) prior
+    simpa only [prior, Option.map_some] using children l (Nat.ne_of_lt earlier)
   intro externals
   constructor
   · rw [show steps.length + 5 = 1 + steps.length + 4 by omega]

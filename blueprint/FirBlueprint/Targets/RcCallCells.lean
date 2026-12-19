@@ -24,8 +24,8 @@ theorem rcCall_cells
     (absent : Value.object (.heap location) ∉ captures.toList) :
     findCell? after.heap location =
       some { parent with rc := parent.rc - 1, live := decide (1 < parent.rc) } ∧
-    ∀ loc cell, loc ≠ location → findCell? before.heap loc = some cell →
-      findCell? after.heap loc = some (cellAfterTake parent.rc captures loc cell) := by
+    ∀ loc, loc ≠ location → findCell? after.heap loc =
+      (findCell? before.heap loc).map (cellAfterTake parent.rc captures loc) := by
   obtain ⟨_, actual, hit, live, pos, cells⟩ := closureTake_effect taken
   cases Option.some.inj (hit.symm.trans found)
   refine ⟨?_, ?_⟩
@@ -36,8 +36,11 @@ theorem rcCall_cells
     · simpa [found, ordinary, only] using effect
     · have many : 1 < parent.rc := by omega
       simpa [found, ordinary, only, many, zero, live] using effect
-  · intro l c other start
-    by_cases only : parent.rc = 1 <;>
-      simpa [cellAfterTake, start, ordinary, only, other] using cells l
+  · intro l other
+    rw [cells]
+    cases findCell? before.heap l with
+    | none => rfl
+    | some c =>
+      by_cases only : parent.rc = 1 <;> simp [cellAfterTake, ordinary, only, other]
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

@@ -1,12 +1,13 @@
-import FirBlueprint.Targets.ClosureCaptureFrame
+import FirBlueprint.Targets.ClosureReadiness
+import FirBlueprint.Targets.PapFreshCaptures
 
 open Lean Fir.Wasm.Concrete Fir.LeanIR.Impure
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
 /-- After consumption and before allocation, check the old and new
-captures as a single row. A persistent cell in both slices requires
-just one spare increment for the next application. -/
+captures as a single row. The count premise reserves a single increment
+for a persistent cell in both slices. -/
 theorem enlargedClosure_ready
     {runtime : RuntimeState} {fn : Name} {arity : Nat} {captures args : Array Value}
     (capturesLive : ∀ l, Value.object (.heap l) ∈ captures.toList →
@@ -25,19 +26,13 @@ theorem enlargedClosure_ready
   let cell := semanticClosureCell fn arity (captures ++ args)
   have inserted : findCell? next.heap runtime.nextLocation = some cell := by
     simp [next, semanticClosureResult, findCell?, cell]
-  have frame := closureCapture_frame (fn := fn) (arity := arity) capturesLive argsLive fresh
-  refine closureApplication_ready inserted rfl rfl (.inl Nat.zero_lt_one) ?_ ?_
-  · intro l mem
-    obtain ⟨c, _, found, live, _⟩ := frame l mem
-    exact ⟨c, found, live⟩
-  intro loc c mem found live
-  obtain ⟨other, old, kept, _, _⟩ := frame loc mem
-  cases Option.some.inj (kept.symm.trans found)
-  have different : loc ≠ runtime.nextLocation := by
-    intro eq
-    rw [eq, fresh] at old
-    cases old
-  rw [ite_eq_right different]
-  exact bounds _ _ mem old live
+  have refs (l) (mem : Value.object (.heap l) ∈ (captures ++ args).toList) :
+      ∃ c, findCell? runtime.heap l = some c ∧ c.live = true := by
+    rw [Array.toList_append, List.mem_append] at mem
+    exact mem.elim (capturesLive l) (argsLive l)
+  obtain ⟨_, live, room⟩ :=
+    papFresh_captures (fn := fn) (arity := arity) (after := next) fresh refs bounds
+      (fun _ _ => rfl)
+  exact closureApplication_ready inserted rfl rfl (.inl Nat.zero_lt_one) live room
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

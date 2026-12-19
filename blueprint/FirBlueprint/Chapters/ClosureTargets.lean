@@ -2324,8 +2324,8 @@ increase the count, so we keep the lower bound.
 
 :::definition "pap-source-initial-room" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retain-demand") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.InitialCaptureRoom") (autoDeps := false)
 Before allocation, check live cells named by the captures below
-the allocation frontier. Reserve one unit for a persistent cell
-and the full multiplicity for an ordinary cell.
+the allocation frontier. The matcher proof asks for one spare unit
+on persistent cells and the full multiplicity on ordinary cells.
 :::
 
 :::theorem "pap-source-older-cell" (parent := "execution") (uses := "pap-source-hop, pap-source-stores") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.olderCell") (autoDeps := false)

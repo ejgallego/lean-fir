@@ -4,8 +4,8 @@ open Fir.LeanIR.Impure
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-/-- The concrete retention check visits heap references in the capture
-row. Repeats accumulate only on ordinary cells. The parent decrement has
+/-- The retention premise considers heap references in the capture row.
+Repeats accumulate only on ordinary cells. The parent decrement has
 already happened by the time the first retain runs. -/
 def CaptureRoom (rt : RuntimeState) (loc : Location) (captures : Array Value) : Prop :=
   ∀ l cell, Value.object (.heap l) ∈ captures.toList →

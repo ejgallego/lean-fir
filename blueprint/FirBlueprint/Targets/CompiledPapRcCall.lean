@@ -1,6 +1,7 @@
 import FirBlueprint.Targets.PapCompileInversion
 import FirBlueprint.Targets.RcPrefixSimulation
-import FirBlueprint.Targets.RcCallCells
+import FirBlueprint.Targets.EnlargedRoom
+import FirBlueprint.Targets.PapEntry
 import FirBlueprint.Targets.CompiledPapCall
 import FirBlueprint.Targets.PapVoidOperands
 
@@ -129,7 +130,8 @@ theorem compiledPap_rc_prefix
 /-- Execute a creation and an underapplication separated by a finite
 sequence of increments and decrements on the new closure. Recover each
 let and the intervening imports from adaptation of the entire program.
-The final heap records the exact outcome at every previously live cell. -/
+The final heap records every older lookup. Read off the exact conditions
+for liveness and capacity of the enlarged row from the original heap. -/
 theorem compiledPap_rc_underapply
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
     {sourceCode : LCNF.Code .impure} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
@@ -192,8 +194,14 @@ theorem compiledPap_rc_underapply
       findCell? final.heap runtime.nextLocation =
         some { semanticClosureCell target.name target.params.size captures with
           rc := owners - 1, live := decide (1 < owners) } ∧
-      (∀ l cell, findCell? runtime.heap l = some cell → cell.live = true →
-        findCell? final.heap l = some (cellAfterTake owners captures l cell)) ∧
+      (∀ l, l < runtime.nextLocation → findCell? final.heap l =
+        (findCell? runtime.heap l).map (cellAfterTake owners captures l)) ∧
+      (∃ after, Fir.LeanIR.Impure.takeClosureApplication final (runtime.nextLocation + 1) =
+        .ok (after, target.name, target.params.size, captures ++ values)) ∧
+      (EnlargedRoom runtime owners captures values ↔
+        (∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
+          ∃ cell, findCell? final.heap l = some cell ∧ cell.live = true) ∧
+        CaptureRoom final (runtime.nextLocation + 1) (captures ++ values)) ∧
       findCell? final.heap (runtime.nextLocation + 1) =
         some (semanticClosureCell target.name target.params.size (captures ++ values)) ∧
       final.nextLocation = runtime.nextLocation + 2 ∧
@@ -235,7 +243,7 @@ theorem compiledPap_rc_underapply
   rw [argsEq, newCompiled] at siteArgs
   have kinds : site.argumentKinds = newKinds :=
     (congrArg Prod.snd (Except.ok.inj siteArgs)).symm
-  obtain ⟨absent, callRefs, capacity⟩ := papFresh_captures state.related refs bounds same
+  obtain ⟨absent, callRefs, capacity⟩ := papFresh_captures (heapNext_empty state.related.heap) refs bounds same
   obtain ⟨j, secondSlot, _, valid, _⟩ :=
     papResult_slot (decl := decl) (locals := middleLocals) spec callSlot lengths'
   cases Option.some.inj (secondSlot.symm.trans secondFound)
@@ -259,20 +267,28 @@ theorem compiledPap_rc_underapply
   have atNext : consumed.nextLocation = runtime.nextLocation + 1 := nextCursor.trans cursor
   rw [semantic, arity] at post
   rw [semantic, arity, atNext] at secondStep
-  refine ⟨rest, _, next, updated, nextWitness, ?_, ?_, ?_, ?_, post, abi,
+  let final := semanticClosureResult consumed target.name target.params.size (captures ++ values)
+  have parent : findCell? final.heap runtime.nextLocation =
+      some { semanticClosureCell target.name target.params.size captures with
+        rc := owners - 1, live := decide (1 < owners) } := by
+    simp [final, semanticClosureResult, findCell?, atNext, old]
+  have older (l) (earlier : l < runtime.nextLocation) : findCell? final.heap l =
+      (findCell? runtime.heap l).map (cellAfterTake owners captures l) := by
+    have ne : runtime.nextLocation + 1 ≠ l := Nat.ne_of_gt (Nat.lt_succ_of_lt earlier)
+    simp [final, semanticClosureResult, findCell?, atNext, ne,
+      children l (Nat.ne_of_lt earlier), same l (Nat.ne_of_lt earlier), Nat.ne_of_gt earlier]
+  have fixedOld := heapArgumentsBeforeNext state.related.heap envRelated evaluated
+  have suppliedOld := heapArgumentsBeforeNext callState.related.heap middleRelated arguments
+  rw [cursor] at suppliedOld
+  have ready := enlargedRoom_iff fixedOld (fun l m => Nat.le_of_lt_succ (suppliedOld l m))
+    parent older
+  refine ⟨rest, final, next, updated, nextWitness, parent, older, ?_, ready, ?_, ?_, post, abi,
     table, desc, grew.trans growth, HeaderCapacityTransport.transAcross firstFrame
       (WitnessTransport.ofExtension grew) lastFrame,
     (secondStep rejectExternals k).2.2.1, ⟨tailSource, tailCompiled, tailAdapted⟩, ?_⟩
-  · simp [semanticClosureResult, findCell?, atNext, old]
-  · intro l c found _
-    have earlier := state.related.heap.locationsBeforeNext _ _ found
-    have prior : findCell? before.heap l = some c := by
-      rw [same l (Nat.ne_of_lt earlier)]
-      simp [semanticClosureResult, findCell?, Nat.ne_of_gt earlier, found]
-    have unchanged := children l c (Nat.ne_of_lt earlier) prior
-    have ne : runtime.nextLocation + 1 ≠ l := Nat.ne_of_gt (Nat.lt_succ_of_lt earlier)
-    simpa [semanticClosureResult, findCell?, atNext, ne] using unchanged
-  · simp [semanticClosureResult, findCell?, atNext]
+  · rw [← atNext]
+    exact ⟨_, (papExclusive_take consumed target.name target.params.size (captures ++ values)).1⟩
+  · simp [final, semanticClosureResult, findCell?, atNext]
   · exact congrArg Nat.succ atNext
   intro externals
   have second := secondStep externals k

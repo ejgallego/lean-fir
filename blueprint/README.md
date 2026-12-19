@@ -42,6 +42,7 @@ Codex skill is optional; it is not a contributor prerequisite.
 under `FirBlueprint/Targets/` except the explicit draft `FirBlueprint.Targets.Admission`.
 The audit allows only `propext`, `Classical.choice` and
 `Quot.sound`. The same target runs the [source and host controls](Tests/PapSource.lean),
+[ownership across two applications](Tests/EnlargedClosure.lean),
 [relocation tests](Tests/RelocatedEntry.lean) and a
 [closure captured by the Lean compiler](Tests/CapturedClosureEntry.lean).
 CI runs these checks after building the Blueprint. To check the

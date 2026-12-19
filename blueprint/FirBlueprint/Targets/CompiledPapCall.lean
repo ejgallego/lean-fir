@@ -124,7 +124,7 @@ theorem compiledPap_then_underapply
   obtain ⟨_, midRefs, capacity⟩ :=
     papFresh_captures (fn := target.name) (arity := target.params.size)
       (after := semanticClosureResult runtime target.name target.params.size captures)
-      state.related refs bounds (fun _ _ => rfl)
+      (heapNext_empty state.related.heap) refs bounds (fun _ _ => rfl)
   obtain ⟨j, secondSlot, _, valid, _⟩ :=
     papResult_slot (decl := decl) (locals := middleLocals) spec callSlot lengths'
   have operationCount := (runtimeOperations_le_imports
