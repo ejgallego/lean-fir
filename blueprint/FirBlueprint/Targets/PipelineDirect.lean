@@ -118,12 +118,12 @@ theorem value_parameter_not_void
   simp [checkedAbiKind?, direct, pure, Except.pure]
 
 /-- If each fixed operand goes to a parameter with a value kind,
-the void-argument condition holds in any environment. -/
-theorem value_prefix_void_erased_vacuous
-    {d : LCNF.Decl .impure} (env : Env) (fixed : Array (LCNF.Arg .impure))
+any obligation restricted to a void slot is vacuous. -/
+theorem value_prefix_void_vacuous
+    {d : LCNF.Decl .impure} (P : LCNF.Arg .impure → Prop) (fixed : Array (LCNF.Arg .impure))
     (params : ∀ p ∈ d.params.extract 0 fixed.size, ∃ kind, abiKind? p.type = .ok (some kind)) :
     ∀ pair ∈ (d.params.extract 0 fixed.size).toList.zip fixed.toList,
-      checkedAbiKind? pair.1.type = .ok none → evalArg env pair.2 = .ok .erased := by
+      checkedAbiKind? pair.1.type = .ok none → P pair.2 := by
   intro pair hMem hVoid
   obtain ⟨_, direct⟩ := params pair.1 (Array.mem_toList_iff.mp (List.of_mem_zip hMem).1)
   exact absurd hVoid (value_parameter_not_void direct)

@@ -8,16 +8,25 @@ exact heap-vs-tagged specialization conditions from `.tobject`. -/
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos.Concrete FirTalos.Correctness
 
-namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
+namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-private theorem semanticValuesAtAbi_of_related
-    {w : RefinementWitness} {ks : List AbiKind}
-    {physicals : List Wasm.Value} {vs : List Value}
-    (related : ConstructorArgumentsRelated w ks physicals vs) :
-    SemanticValuesAtAbi ks vs := by
+/-- Erase physical lanes and refinement witnesses from a related argument row to
+obtain source-semantic typing at the same ABI kinds. This covers every ABI kind
+uniformly, including `.erased`, because `PhysicalValueRel` at `.erased` already
+witnesses the semantic `.erased` value. -/
+theorem semanticValuesAtAbi_of_constructorArgumentsRelated
+    {witness : RefinementWitness}
+    {kinds : List AbiKind}
+    {physicals : List Wasm.Value}
+    {semanticValues : List Value}
+    (related :
+      ConstructorArgumentsRelated witness kinds physicals semanticValues) :
+    SemanticValuesAtAbi kinds semanticValues := by
   induction related with
   | nil => exact .nil
   | cons head _ ih => exact .cons head.semanticValueAtAbi ih
+
+namespace NamedEntry
 
 private theorem semanticValueAtAbi_object_iff {v : Value} :
     SemanticValueAtAbi .object v ↔ ∃ location, v = .object (.heap location) := by
@@ -109,7 +118,7 @@ theorem inputs_reclassify_iff_of_extends
     (ext : w.Extends w') :
     ConstructorArgumentsRelated w' ks' physicals vs ↔
       SemanticValuesAtAbi ks' vs :=
-  ⟨semanticValuesAtAbi_of_related, inputs_reclassify_of_extends related ext⟩
+  ⟨semanticValuesAtAbi_of_constructorArgumentsRelated, inputs_reclassify_of_extends related ext⟩
 
 /-- Reclassifying a `.tobject`-represented physical value to exact `.object`
 under any witness extension `w.Extends w'` holds if and only if the source value
@@ -150,7 +159,7 @@ theorem inputs_tobject_to_object_iff_of_extends
       ∃ location, v = .object (.heap location) := by
   rw [inputs_reclassify_iff_of_extends related ext, semanticValuesAtAbi_append_iff hlen]
   have ⟨leftTyped, restTyped⟩ :=
-    (semanticValuesAtAbi_append_iff hlen).mp (semanticValuesAtAbi_of_related related)
+    (semanticValuesAtAbi_append_iff hlen).mp (semanticValuesAtAbi_of_constructorArgumentsRelated related)
   cases restTyped with
   | cons _ rightTyped =>
       constructor
@@ -175,7 +184,7 @@ theorem inputs_tobject_to_tagged_iff_of_extends
       ∃ payload, v = .object (.tagged payload) := by
   rw [inputs_reclassify_iff_of_extends related ext, semanticValuesAtAbi_append_iff hlen]
   have ⟨leftTyped, restTyped⟩ :=
-    (semanticValuesAtAbi_append_iff hlen).mp (semanticValuesAtAbi_of_related related)
+    (semanticValuesAtAbi_append_iff hlen).mp (semanticValuesAtAbi_of_constructorArgumentsRelated related)
   cases restTyped with
   | cons _ rightTyped =>
       constructor
@@ -185,4 +194,6 @@ theorem inputs_tobject_to_tagged_iff_of_extends
       · intro isTagged
         exact ⟨leftTyped, .cons (semanticValueAtAbi_tagged_iff.mpr isTagged) rightTyped⟩
 
-end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
+end NamedEntry
+
+end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

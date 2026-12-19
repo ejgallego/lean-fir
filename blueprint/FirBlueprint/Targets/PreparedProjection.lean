@@ -34,7 +34,7 @@ theorem checked_prepared_projection
     (projection : target.value = .code (.return id))
     (targetResult : ∃ kind, abiKind? target.type = .ok (some kind) ∧ kind.refines callKind = true)
     (nonempty : args.isEmpty = false)
-    (rowFits : CallRowFits program entry target pap.fvarId inputKinds fixed.size args)
+    (rowFits : CallRowFits program entry target pap.fvarId inputKinds fixed args)
     (saturation : fixed.size + args.size = target.params.size)
     (known : declarationParameterKinds? program entry = some inputKinds)
     (positive : actuals.isEmpty = false)

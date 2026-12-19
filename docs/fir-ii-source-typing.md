@@ -651,9 +651,15 @@ at least one parameter unsupplied. The remaining parameter kinds and
 callback result need no additional restriction. The callback never runs.
 
 The [common operand proof](../blueprint/FirBlueprint/Targets/ObjectCallOperands.lean)
-allows mixed inputs. The fixed parameters carry values. Their effective
-object-like kinds must be general objects. The supplied arguments must
-refine the parameter interval that starts at the actual capture count.
+allows mixed inputs. Before the closure is bound, each fixed argument
+at a void parameter must have erased kind. A literal or an erased input
+works. A live object does not. This matters even if the emitted word
+is zero because the source stores the actual value in the closure.
+The proof derives that value from the typed parameter environment.
+
+Object-like fixed parameters must have general object kind. After the
+closure is bound, the supplied arguments must refine the parameter
+interval that starts at the actual capture count.
 A match at another offset would be insufficient. These comparisons in
 `CallRowFits` are conditional on successful source lookups. Support
 and argument compilation establish both lookups. No separate hypothesis
@@ -676,11 +682,10 @@ declared result. Both lowerings must preserve the caller's stack and
 the parent count. The general object pair is still a special case.
 
 For the shorter call, the source threshold is seven steps plus the
-number of edits. To
-check that the returned word can be matched again, count occurrences of
-the binder in the supplied arguments. If this count is positive, require
-at least two owners before the take and room below the 32-bit limit
-for all occurrences after subtracting one owner.
+number of edits. To check that the returned word can be matched again,
+count occurrences of the binder in the supplied arguments. If this
+count is positive, require at least two owners before the take and room
+below the 32-bit limit for all occurrences after subtracting one owner.
 
 The [export controls](../blueprint/Tests/ClosureRc.lean) include a callback
 with an unreachable body and one that takes and returns a final UInt64.
@@ -689,8 +694,9 @@ with its high bit set between a capture and a supplied argument. They
 check its full value and the order of the two lanes after a match, with
 both shared and exclusive parents. The controls check the source fuel
 threshold, the physical captures and a follow-up match on the word
-returned by each lowering. The case with a variable in a void position
-continues to exercise the wider entry rule.
+returned by each lowering. At a void parameter the controls check
+both a literal and a variable of erased kind. They also show that a
+variable of general object kind fails the source condition.
 
 A [fixed program](../blueprint/FirBlueprint/Targets/ShortCallControl.lean)
 also instantiates the theorem in Lean. Its callback has an unreachable

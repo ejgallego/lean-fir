@@ -427,7 +427,7 @@ For the reverse direction, locate each distinct identifier in the parameter pref
 A represented input row remains represented when the witness extends. Under that extension, the same words represent the same arguments at a new ABI row exactly when the arguments satisfy its semantic typing.
 :::
 
-:::proof "named-entry-retype"
+:::proof "named-entry-retype" (uses := "closure-origin-related-inputs")
 Transport every physical representation along the extension. For each new kind, apply semantic reclassification to the existing lane. In the converse direction forget the physical representation.
 :::
 
@@ -435,7 +435,7 @@ Transport every physical representation along the extension. For each new kind, 
 A general object argument can be read at a precise heap kind exactly when the source reference is a heap location. The corresponding criterion for the tagged kind is a tagged source value. This applies within a longer argument row.
 :::
 
-:::proof "named-entry-precise" (uses := "named-entry-retype")
+:::proof "named-entry-precise" (uses := "named-entry-retype, closure-origin-related-inputs")
 Split the row at that argument and specialize semantic reclassification. The neighboring elements retain their existing types.
 :::
 

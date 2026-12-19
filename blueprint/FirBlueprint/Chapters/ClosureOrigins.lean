@@ -665,12 +665,23 @@ Split the argument relation at the semantic prefix length and use
 the arity equation to identify the two parameter slices.
 :::
 
+:::theorem "closure-origin-related-inputs" (parent := "execution") (uses := "physical-value-relation, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.semanticValuesAtAbi_of_constructorArgumentsRelated") (autoDeps := false)
+Every related row of physical and source arguments gives a source
+value of the corresponding kind in each position. In particular,
+an erased lane represents the erased source value.
+:::
+
+:::proof "closure-origin-related-inputs"
+Induct along the relation. Each lane carries the required semantic
+typing, including those that occupy a machine word but carry no data.
+:::
+
 :::theorem "closure-origin-bindings" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_arguments_env") (autoDeps := false)
 The related arguments type the bound callee environment at the
 declaration's parameter kinds. The physical argument count is its arity.
 :::
 
-:::proof "closure-origin-bindings"
+:::proof "closure-origin-bindings" (uses := "closure-origin-related-inputs")
 Project the semantic typing facts from each related lane and apply
 the successful parameter binding. Count the physical lanes.
 :::
@@ -1299,10 +1310,10 @@ result lookup finds the common kind. A missing lookup leaves the
 declared result in force.
 :::
 
-:::theorem "closure-origin-value-prefix" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.value_parameter_not_void, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.value_prefix_void_erased_vacuous") (autoDeps := false)
+:::theorem "closure-origin-value-prefix" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.value_parameter_not_void, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.value_prefix_void_vacuous") (autoDeps := false)
 If the fixed arguments all go to parameters with a declared value
-kind, none has to be checked for erasure at a void position. Later
-parameters can have any kind.
+kind, every condition restricted to void positions holds vacuously.
+Later parameters can have any kind.
 :::
 
 :::proof "closure-origin-value-prefix"
@@ -1407,10 +1418,27 @@ The closure binder is absent from the environment obtained by binding the suppor
 Program hygiene separates the new binder from every parameter. Apply the absence rule for parameter binding.
 :::
 
+:::theorem "closure-origin-void" (parent := "execution") (uses := "semantic-value-at-abi, source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.validated_argument_value, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.validated_void_captures") (autoDeps := false)
+In a typed environment, each successfully read operand has its
+validated kind. If the fixed operands at void parameters have
+erased kind, each evaluates to the erased source value. An erased
+literal and a variable bound at erased kind both qualify.
+:::
+
+:::proof "closure-origin-void" (uses := "closure-origin-fresh")
+Read each operand from the successful evaluation of the row. A
+literal gives the erased value directly. For a variable, combine
+its local kind with its actual binding. The only value of erased
+kind is the erased value.
+:::
+
 :::definition "closure-origin-row-fit" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.CallRowFits") (autoDeps := false)
-The fixed parameters carry values. Among their effective kinds,
-object-like kinds must be general objects. The supplied arguments
-must refine the parameter interval starting at the capture count.
+Check each fixed operand at a void parameter before binding the
+closure. It must have erased kind in the caller's parameter environment.
+Among the effective kinds of the fixed parameters, object-like kinds
+must be general objects. Check the supplied arguments after binding
+the closure. Their kinds must refine the parameter interval starting
+at the capture count.
 
 The comparisons use successful source lookups. A separate support
 argument establishes that the lookups succeed.
@@ -1422,10 +1450,11 @@ general objects. Any row of variables then fits at the capture count
 if the two rows together fit within the arity.
 :::
 
-:::proof "closure-origin-object-row-fit" (uses := "closure-origin-kind, closure-origin-suffix")
-Trace each successful variable lookup to the binder or an input
-parameter. Its kind is object-like. Compare the supplied kinds with
-the corresponding interval of general object parameters.
+:::proof "closure-origin-object-row-fit" (uses := "closure-origin-kind, closure-origin-suffix, closure-origin-value-prefix")
+None of the fixed parameters is void. Trace each successful lookup
+to the binder or an input parameter. Its kind is object-like.
+Compare the supplied kinds with the corresponding interval of
+general object parameters.
 :::
 
 :::theorem "closure-origin-object-operands" (parent := "execution") (uses := "closure-origin-row-fit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.object_call_operands") (autoDeps := false)
@@ -1436,12 +1465,13 @@ and compile. Their kinds refine the corresponding parameter intervals,
 and the closure binder is fresh in the input environment.
 :::
 
-:::proof "closure-origin-object-operands" (uses := "closure-origin-unbound, closure-origin-operands, closure-origin-evaluate, unified-reuse-closure-pap-parameters, closure-origin-argument-kinds, closure-origin-value-prefix, closure-origin-partial, closure-origin-sizes")
-Bind the parameters and recover both operand evaluations. Read
-the target kinds from the compiled partial application and the
-supplied kinds from the validated caller. These are precisely the
-lookups needed to compare the two intervals. The number of captures
-is the length of the fixed row.
+:::proof "closure-origin-object-operands" (uses := "closure-origin-unbound, closure-origin-operands, closure-origin-evaluate, unified-reuse-closure-pap-parameters, closure-origin-argument-kinds, closure-origin-related-inputs, closure-origin-void, closure-origin-partial, closure-origin-sizes")
+Bind the parameters and recover both operand evaluations. The
+represented inputs type this environment, so a capture at a void
+position evaluates to the erased value. Read the target kinds
+from the compiled partial application and the supplied kinds from
+the validated caller. These are the lookups needed to compare the
+two intervals. The number of captures is the length of the fixed row.
 :::
 
 :::definition "closure-origin-binder-uses" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.binderUses") (autoDeps := false)

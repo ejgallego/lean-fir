@@ -62,17 +62,6 @@ theorem evalArgs_bind_unchanged (env : Env) (x : FVarId) (v : Value)
   rw [Array.mapM_eq_mapM_toList, Array.mapM_eq_mapM_toList]
   rw [list_mapM_evalArg_bind_unchanged env x v args.toList fresh]
 
-/-- Every argument in a successfully evaluated argument array succeeds under
-`evalArg`: `.erased` arguments yield `.erased` and each `.fvar y` resolves in
-`env`. -/
-theorem evalArg_mem_of_evalArgs_ok
-    {env : Env} {args : Array (LCNF.Arg .impure)} {values : Array Value}
-    (evaluated : evalArgs env args = .ok values)
-    {arg : LCNF.Arg .impure} (mem : arg ∈ args.toList) :
-    ∃ val, evalArg env arg = .ok val := by
-  exact List.exists_mapM_eq_ok_iff.mp
-    ⟨_, List.mapM_eq_ok_iff_forall₂.mpr (evaluatedArguments evaluated)⟩ arg mem
-
 /-- Automatic freshness: if `evalArgs env args = .ok values` and `x` is unbound
 in `env`, then every `.fvar y` in `args` has `y.name ≠ x.name`. Erased arguments
 in `args` require no lookup in `env` and vacuously satisfy the condition. -/

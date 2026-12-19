@@ -35,7 +35,7 @@ theorem checked_underapplication_return
     (callType : checkedAbiKind decl.type = .ok .tobject)
     (targetFound : program.findDecl? target.name = some target)
     (nonempty : args.isEmpty = false)
-    (typed : CallRowFits program entry target pap.fvarId inputKinds fixed.size args)
+    (typed : CallRowFits program entry target pap.fvarId inputKinds fixed args)
     (under : fixed.size + args.size < target.params.size)
     (known : declarationParameterKinds? program entry = some inputKinds)
     (positive : actuals.isEmpty = false)

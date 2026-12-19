@@ -3,7 +3,7 @@ import FirBlueprint.Targets.PapTargets
 import Fir.LeanIR.InterpreterExamples
 
 /-! Run the same closure block through the source interpreter and the named
-Wasm export. Keep the variable in a void position as a wider control.
+Wasm export. Compare erased and live operands at the same void position.
 Only the first two parameter kinds matter. The callback can return an
 object, have an unreachable body or expect and return a final UInt64.
 The new closure can also capture its shared parent as the second argument.
@@ -19,19 +19,75 @@ namespace FirBlueprint.Tests.ClosureRc
 
 private inductive Callback
   | withVoid
+  | literalVoid
   | projection
   | unreachableBody
   | scalarResult
   deriving BEq, Repr
 
+-- Both inputs are live. Change just the fixed operand, keeping the
+-- formal void. The source condition must distinguish the two programs.
+private def voidTarget : LCNF.Decl .impure :=
+  let ty := LCNF.ImpureType.tobject
+  decl `triple #[param x LCNF.ImpureType.void, param y ty, param z ty] ty (.code (.return z))
+
+private def voidEntry (fixed : LCNF.Arg .impure) (steps : List (Bool × Nat)) :
+    LCNF.Decl .impure :=
+  let ty := LCNF.ImpureType.tobject
+  decl `main #[param u ty, param p ty] ty (.code <|
+    .let (letDecl c ty (.pap voidTarget.name #[fixed])) <|
+    rcPrefix c steps <|
+      .let (letDecl r ty (.fvar c #[.fvar p])) <|
+      .return r)
+
+private def voidCall (fixed : LCNF.Arg .impure) (steps : List (Bool × Nat)) :
+    Fir.LeanIR.ImpureProgram :=
+  ⟨#[voidTarget, voidEntry fixed steps]⟩
+
 private def program (body : Callback) (selfArg : Bool) (steps : List (Bool × Nat)) :
     Fir.LeanIR.ImpureProgram :=
+  if body == .literalVoid then voidCall .erased steps else
   let ty := LCNF.ImpureType.tobject
   let fixed := if body == .withVoid then LCNF.ImpureType.void else ty
   let input := if body == .withVoid then LCNF.ImpureType.erased else ty
   let last := if body == .scalarResult then u64Type else ty
   ShortCall.program steps (if selfArg then c else p)
     (if body == .unreachableBody then .unreach ty else .return z) fixed input last
+
+example (literal : Bool) (steps : List (Bool × Nat)) :
+    let fixed : LCNF.Arg .impure := if literal then .erased else .fvar u
+    CallRowFits (voidCall fixed steps) (voidEntry fixed steps) voidTarget c
+      #[.tobject, .tobject] #[fixed] #[.fvar p] ↔ literal = true := by
+  intro fixed
+  constructor
+  · intro h
+    have erased := h.1 (param x LCNF.ImpureType.void, fixed)
+      (List.mem_cons_self ..) rfl
+    cases literal
+    · change some AbiKind.tobject = some AbiKind.erased at erased
+      cases erased
+    · rfl
+  · intro positive
+    subst literal
+    unfold CallRowFits
+    intro locals
+    constructor
+    · intro pair mem _
+      change pair ∈ [(param x LCNF.ImpureType.void, LCNF.Arg.erased)] at mem
+      simp at mem
+      subst pair
+      rfl
+    intro params row known supplied
+    have types : declarationParameterKinds? (voidCall fixed steps) voidTarget =
+        some #[.erased, .tobject, .tobject] := by cbv
+    have actual : #[LCNF.Arg.fvar p].mapM (supportedArgKind? (insertLocal locals c .tobject)) =
+        some #[.tobject] := by cbv
+    cases Option.some.inj (known.symm.trans types)
+    cases Option.some.inj (supplied.symm.trans actual)
+    constructor
+    · change ∀ k ∈ #[AbiKind.erased], k.isObjectLike = true → k = .tobject
+      simp [AbiKind.isObjectLike]
+    · decide +kernel
 
 #guard rcBalance 1 [(false, 1), (true, 1)] = none
 #guard rcBalance 1 [(true, UInt32.size - 1), (false, 1)] = none
@@ -45,15 +101,16 @@ run_cmd do
       ([(true, 1), (false, 1), (true, 2)], 3)] do
     unless rcBalance 1 steps == some owners do
       throwError "wrong count for {repr steps}"
-    for body in [Callback.withVoid, .projection, .unreachableBody, .scalarResult] do
+    for body in [Callback.withVoid, .literalVoid, .projection, .unreachableBody, .scalarResult] do
       for selfArg in [false, true] do
-        if selfArg && (body == .withVoid || owners == 1) then continue
+        let void := body == .withVoid || body == .literalVoid
+        if selfArg && (void || owners == 1) then continue
         let cfg := s!"{repr body}/{selfArg}/{repr steps}"
         let prog := program body selfArg steps
-        let void := body == .withVoid
         let actuals : Array Value :=
-          #[if void then .erased else .object (.tagged 11), .object (.tagged 42)]
-        let payload := if selfArg then actuals.set! 1 (.object (.heap 0)) else actuals
+          #[if body == .withVoid then .erased else .object (.tagged 11), .object (.tagged 42)]
+        let payload := if void then actuals.set! 0 .erased else
+          if selfArg then actuals.set! 1 (.object (.heap 0)) else actuals
         let .outOfFuel _ := runProgram (steps.length + 6) rejectExternals prog `main actuals
           | throwError "source finished too early for {cfg}"
         let .done obs := runProgram (steps.length + 7) rejectExternals prog `main actuals
@@ -75,7 +132,7 @@ run_cmd do
         let .ok compiled := checkUnifiedCompilation prog | throwError "checked compilation {cfg}"
         let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
           | throwError "filtered lowering {cfg}"
-        let first : UInt32 := if void then 0 else 23
+        let first : UInt32 := if body == .withVoid then 0 else 23
         let .ok adapted := FirTalos.adapt early | throwError "filtered adapter {cfg}"
         let .ok resolved := resolveHosts early | throwError "filtered host resolution {cfg}"
         for artifact in [compiled, ⟨early, adapted, resolved⟩] do
@@ -101,7 +158,7 @@ run_cmd do
             | throwError "missing fixed capture {cfg}"
           let .ok (.word32 b) := read 1 .tobject | throwError "missing second capture"
           let added : UInt32 := if selfArg then UInt32.ofNat heapBase else 85
-          unless a.value == first.toNat && b.value == added.toNat do
+          unless a.value == (if void then 0 else first.toNat) && b.value == added.toNat do
             throwError "wrong capture payload for {cfg}"
           let .Return [.i32 1] matched := closureMatchesStep `triple 3 2 store [.i32 bits]
             | throwError "returned closure did not match {cfg}"
@@ -136,17 +193,20 @@ private def mixedKinds (front : Bool) : Array AbiKind :=
 
 example (front shared : Bool) :
     let prog := mixed front shared
-    CallRowFits prog (mixedEntry front shared) (mixedTarget front) c (mixedKinds front) 1 #[.fvar p] := by
+    CallRowFits prog (mixedEntry front shared) (mixedTarget front) c (mixedKinds front) #[.fvar u] #[.fvar p] := by
   intro prog
+  unfold CallRowFits
+  intro locals
   constructor
-  · intro arg h
+  · apply value_prefix_void_vacuous (fun a => supportedArgKind? locals a = some .erased) #[.fvar u]
+    intro arg h
     change arg ∈ #[param x (if front then u64Type else LCNF.ImpureType.tobject)] at h
     simp at h
     subst arg
     cases front
     · exact ⟨.tobject, rfl⟩
     · exact ⟨.uint64, rfl⟩
-  intro locals params row known supplied
+  intro params row known supplied
   have types : declarationParameterKinds? prog (mixedTarget front) =
       some (mixedKinds front ++ #[.tobject]) := by cases front <;> cases shared <;> cbv
   have actual : #[LCNF.Arg.fvar p].mapM (supportedArgKind? (insertLocal locals c .tobject)) =
