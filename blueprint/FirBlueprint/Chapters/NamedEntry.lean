@@ -445,7 +445,7 @@ Decode the physical lane. Distinguish immediates, heap addresses and zero sentin
 The converse fails even in a reachable heap. For any tag above the immediate range and enough space for two promotions, two successive encodings give distinct words for that tag at one well-formed final witness. Both words work at the tagged and general object kinds.
 :::
 
-:::proof "named-entry-promotion"
+:::proof "named-entry-promotion" (uses := "closure-origin-word")
 The allocator advances by one aligned promoted payload on each call. Transport the first representation through the second allocation and use the fresh address for the other. The empty initial heap supplies a concrete instance.
 :::
 
@@ -674,7 +674,7 @@ After the first encoding, reuse its witness or extend it a second time. Equal wo
 Encoding one large tag twice gives four distinct ordered pairs of argument words on the same heap. Each pair determines the same unique source argument array.
 :::
 
-:::proof "named-entry-tagaliases" (uses := "named-entry-promotion, named-entry-readback")
+:::proof "named-entry-tagaliases" (uses := "named-entry-promotion, named-entry-readback, closure-origin-word")
 Both persistent cells decode to the tag. Choose either representation in each position and use uniqueness of semantic readback for the reverse direction.
 :::
 
@@ -739,7 +739,7 @@ A miss followed by a hit consumes the singleton closure. Projecting the saved ap
 
 :::proof "named-entry-warmapply" (uses := "closure-origin-hosttests, closure-origin-hostconsumed, pap-source-snapshot")
 Project the first captured tag from the application saved by the hit.
-The consuming step preserves the cursor.
+The consuming step preserves the store frame and heap cursor.
 :::
 
 :::theorem "named-entry-warmread" (parent := "execution") (uses := "closure-origin-receiverstates, physical-value-relation, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.physicalValueRel_tagged_readTag, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.warm_post") (autoDeps := false)
@@ -754,7 +754,7 @@ Use the heap relation to read the represented tag and transport the value relati
 No represented tag word can coincide with a mapped source heap location under a well-formed witness.
 :::
 
-:::proof "named-entry-warmdistinct" (uses := "closure-origin-receiverwords")
+:::proof "named-entry-warmdistinct" (uses := "closure-origin-receiverwords, closure-origin-word")
 Immediate words have the wrong classification. The witness separates promoted addresses from mapped locations.
 :::
 
@@ -770,7 +770,7 @@ Use the extended witness to retain both operands across capture and consumption.
 For every receiver variant and every pair of unsigned 64-bit tags, the production encoder prepares an entry with room for the closure. The source returns the second tag from eight units of fuel. The compiled export returns its exact word from four, preserves the suffix and frees the closure. The final cursor includes precisely the preparation cost and forty bytes.
 :::
 
-:::proof "named-entry-prepared" (uses := "named-entry-inputcost, named-entry-warmstart, named-entry-tagpair, named-entry-tagcache, named-entry-warmentry, closure-origin-receiverrun, named-entry-warmrun")
+:::proof "named-entry-prepared" (uses := "named-entry-inputcost, named-entry-warmstart, named-entry-tagpair, named-entry-tagcache, named-entry-warmentry, closure-origin-receiverrun, named-entry-warmrun, closure-origin-word")
 Start from the checked compilation and reserve at most 120 bytes. Prepare both arguments, transport the cache and instantiate the entry criterion with the rejecting provider. Compose the source result and the concrete run at the generated export index.
 :::
 
@@ -1019,7 +1019,7 @@ sharing and independent preparation both succeed. They produce different stacks
 and cursors, though the arguments have the same meaning. The fresh encoder fails.
 :::
 
-:::proof "named-entry-pairsharing" (uses := "named-entry-pairdomain, named-entry-tagstep")
+:::proof "named-entry-pairsharing" (uses := "named-entry-pairdomain, named-entry-tagstep, closure-origin-word")
 The first allocation is common. Sharing reuses its word. The independent
 encoder advances once more and supplies the second address at the top
 of the stack.
@@ -1142,7 +1142,7 @@ both inputs and the represented answer decode to the corresponding tags.
 If the payloads differ, the answer cannot be the unselected word.
 :::
 
-:::proof "named-entry-pairread" (uses := "named-entry-warmread, named-entry-readback")
+:::proof "named-entry-pairread" (uses := "named-entry-warmread, named-entry-readback, closure-origin-word")
 Transport both input relations. Read the tags in the same heap and use
 uniqueness of the decoded payload. Semantic uniqueness also distinguishes
 the unselected word at a well-formed witness.
@@ -1194,7 +1194,7 @@ the word decodes to the original first payload even when the caller
 returned the second.
 :::
 
-:::proof "named-entry-pairstored" (uses := "named-entry-pairheader, named-entry-warmread")
+:::proof "named-entry-pairstored" (uses := "named-entry-pairheader, named-entry-warmread, closure-origin-word")
 Recover the allocation descriptor at the live address. Refine the
 projection at its actual kind, widen to a general object, and inspect
 the two halves of the stored slot. Decode the word in the final heap.
@@ -1274,7 +1274,7 @@ preserved, and both inputs remain readable. The closure is released at one
 owner. Otherwise it retains the decremented count and a readable capture.
 :::
 
-:::proof "named-entry-scheduled" (uses := "closure-origin-physicalgap, closure-origin-physicalvalid, closure-origin-multiplicity, named-entry-pairentry, named-entry-pairprepare, named-entry-pairdomain, named-entry-pairinverse, named-entry-pairrun, named-entry-pairread, named-entry-pairheader, named-entry-pairstored")
+:::proof "named-entry-scheduled" (uses := "closure-origin-physicalgap, closure-origin-physicalvalid, closure-origin-multiplicity, named-entry-pairentry, named-entry-pairprepare, named-entry-pairdomain, named-entry-pairinverse, named-entry-pairrun, named-entry-pairread, named-entry-pairheader, named-entry-pairstored, closure-origin-word")
 Construct the generated export and its entry before imposing the execution
 bound. Run from the prepared store. Use the final witness to decode both
 arguments and the result, inspect the header, and project the saved field

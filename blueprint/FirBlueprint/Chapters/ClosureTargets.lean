@@ -1164,7 +1164,7 @@ caller’s suffix and returns the selected physical word. Source fuel
 is the schedule length plus eight and target fuel is four.
 :::
 
-:::proof "closure-target-returns" (uses := "closure-target-sourcefuel, closure-target-accepted, closure-target-prepare, closure-target-identity, closure-target-readback")
+:::proof "closure-target-returns" (uses := "closure-target-sourcefuel, closure-target-accepted, closure-target-prepare, closure-target-identity, closure-target-readback, closure-origin-word")
 Choose the module before the input tags. Deterministic adaptation
 identifies its code with the code used for the chosen inputs. Prepare
 the two words, run the export and inspect the consumed header and

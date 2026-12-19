@@ -1,5 +1,7 @@
 import FirBlueprint.Targets.SharedBox
 import FirBlueprint.Targets.SharedBoxContinuation
+import FirBlueprint.Targets.ObjectAppliedPath
+import FirBlueprint.Targets.ObjectFieldHost
 import FirBlueprint.Targets.ObjectCompiledRun
 import FirBlueprint.Targets.ObjectPhysicalErasure
 import FirBlueprint.Targets.ObjectBoundaryReached
@@ -1848,11 +1850,22 @@ An object word related to the selected tag is either its immediate encoding or a
 Inspect the tagged-reference alternatives. The immediate case gives the payload bound, and the promoted case supplies the witness lookup.
 :::
 
+:::theorem "closure-origin-word" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.word32_toNat, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.word32_of_i32_eq") (autoDeps := false)
+Encoding a 32-bit word in a Wasm lane preserves its numeric value.
+Equal lanes therefore identify the same word. Two different words
+can still represent the same source tag.
+:::
+
+:::proof "closure-origin-word"
+Recover the original word by decoding the unsigned payload of the lane.
+Applying this inverse to both sides of an equality gives the result.
+:::
+
 :::theorem "closure-origin-decoding" (parent := "execution") (uses := "closure-origin-trial, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.refinedReturnPost_answer, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.refinedReturnPost_immediate_of_no_promoted_header, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.refinedReturnPost_immediate_of_odd, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.refinedReturnPost_promoted_witness") (autoDeps := false)
 The public postcondition clears the failure channel and returns a word that decodes to the selected tag. An odd word or the absence of live promoted tag headers forces immediate encoding. A successful allocation of a promoted tag can also realize the postcondition.
 :::
 
-:::proof "closure-origin-decoding" (uses := "closure-origin-representations")
+:::proof "closure-origin-decoding" (uses := "closure-origin-representations, closure-origin-word")
 Follow the value relation into the concrete heap. A promoted tag has a live header and an even address. Extending the witness at a fresh promoted allocation preserves the semantic runtime. This last construction concerns the relation alone.
 :::
 
@@ -1927,7 +1940,7 @@ and clears the failure channel. A returned address word identifies the
 exact allocation even without a frontier invariant.
 :::
 
-:::proof "closure-origin-applystep"
+:::proof "closure-origin-applystep" (uses := "closure-origin-word")
 Split on the length test, decoding and allocation. Each failure traps.
 The word recovered from a successful result equals the allocation
 address by the round trip through its 32-bit encoding.
@@ -2733,7 +2746,7 @@ Identify the sole payload and its target. The remaining code contains no partial
 For a semantic tag the same physical word represents the value at either receiving kind. This includes promoted tags. An odd word under a well-formed witness must be the immediate encoding.
 :::
 
-:::proof "closure-origin-receiverwords"
+:::proof "closure-origin-receiverwords" (uses := "closure-origin-word")
 Invert physical refinement to recover the tag representation. Exclude a promoted address by its alignment or by the absence of a witness entry.
 :::
 
@@ -2987,8 +3000,9 @@ The path through the host consists of an allocation, a failed zero-capture test,
 The first host call creates a live closure with the first tag as its sole capture. The updated witness binds source location zero to its address.
 :::
 
-:::proof "closure-origin-hostallocate" (uses := "closure-origin-receivershape, closure-origin-receiverwords, unified-reuse-closure-pap-frame, unified-reuse-closure-pap-initial, unified-reuse-closure-table-ids, unified-reuse-closure-table-inverse")
-Use the target and layout identifiers from the generated tables. The first input supplies the related field and the initial reserve pays for the allocation.
+:::proof "closure-origin-hostallocate" (uses := "closure-origin-receivershape, closure-origin-receiverwords, unified-reuse-closure-pap-initial, named-entry-warmcapture")
+Initialize the witness and reserve forty bytes. The first input is
+an immediate, so the warm allocation applies to its exact word.
 :::
 
 :::theorem "closure-origin-hostaddress" (parent := "execution") (uses := "closure-origin-receiverlayout, closure-origin-receivermodule") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.capture_address") (autoDeps := false)
@@ -3027,16 +3041,20 @@ Binding a closure adds no promoted tags. The remaining immediate encoding is inj
 Every encodable first argument supplies the four host results. The saved field has exactly the original word, even after the closure has been consumed.
 :::
 
-:::proof "closure-origin-hostpath" (uses := "closure-origin-hostallocate, closure-origin-hostaddress, closure-origin-hosttests, closure-origin-hostfield, closure-origin-hostencoding")
-Thread the store and location map through both tests. Read the field from the saved application and use uniqueness of its immediate encoding.
+:::proof "closure-origin-hostpath" (uses := "closure-origin-hostallocate, closure-origin-hostaddress, named-entry-warmapply, closure-origin-hostencoding")
+Use the live singleton and its address to apply the warm match and
+projection. Its frame relates the two stores. The initial witness
+forces the projected word to equal the first input.
 :::
 
 :::theorem "closure-origin-hostconsumed" (parent := "execution") (uses := "closure-origin-receiverstates, closure-origin-receivers") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.consumed_executionState, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.consumed_returnPost_of_executionState") (autoDeps := false)
 The post-match store represents the consumed source heap. For an encodable second input its immediate word satisfies the return relation at either binder kind and decodes to the same tag.
 :::
 
-:::proof "closure-origin-hostconsumed" (uses := "closure-origin-receiverwords")
-The match preserves the external provider, tables and heap frontier. The consumed source cell is a closure, so it adds no constructor-field obligation.
+:::proof "closure-origin-hostconsumed" (uses := "closure-origin-receiverwords, named-entry-warmread, closure-origin-word")
+The match preserves the provider, tables and heap frontier. The consumed
+closure adds no constructor fields. Apply the warm return result to
+the immediate second input and identify its exact word.
 :::
 
 :::theorem "closure-origin-hostreleased" (parent := "execution") (uses := "closure-origin-receiverstates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.consumed_closure_dead") (autoDeps := false)
@@ -3131,8 +3149,12 @@ Combine the two fuel cases with the projection result. Only the choice of branch
 For either receiving parameter and either result binder, the compiled entry returns the second tag exactly from fuel four onward. The closure at the heap base has been released and the frontier has advanced by forty bytes.
 :::
 
-:::proof "closure-origin-hostcompiled" (uses := "closure-origin-receiveraccepted, closure-origin-hostpath, closure-origin-hostconsumed, closure-origin-hostreleased, closure-origin-hostnumeric, closure-origin-hostagreement, closure-origin-hostfuel, closure-origin-hostentry")
-Identify the checked module and the resolved imports. Supply the actual host path, transfer it along agreement at the four slots, and combine the precise run with the post-match heap relation.
+:::proof "closure-origin-hostcompiled" (uses := "named-entry-warmstart, named-entry-warmrun, closure-origin-receiverwords, closure-origin-word")
+Start the checked module with a forty-byte reserve at the heap base.
+Both immediate inputs are represented in the initial witness. The warm
+run then gives the exact cutoff, released cell and caller suffix for
+every host environment agreeing at the four visited slots. Recover
+the second word from the returned lane.
 :::
 
 :::theorem "closure-origin-hostreturn" (parent := "execution") (uses := "closure-origin-receivers, closure-origin-receiverstates, closure-origin-rootargs") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape.projection_returns") (autoDeps := false)
