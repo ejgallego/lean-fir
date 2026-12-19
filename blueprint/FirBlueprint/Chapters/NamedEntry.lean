@@ -1489,7 +1489,7 @@ arguments then have the semantic types required by the callee.
 A sufficient signature test excludes `object`, `tagged` and `erased`
 parameters and excludes `object` and `tagged` results.
 :::
-:::proof "paid-external-direction" (uses := "external-site-wide")
+:::proof "paid-external-direction" (uses := "external-site-wide, closure-origin-evalargs")
 The compiler's argument evidence makes the raw and emitted kinds
 agree under refinement. Type the raw values using the compiled reads
 and the related local environment, then transfer them to the parameters.

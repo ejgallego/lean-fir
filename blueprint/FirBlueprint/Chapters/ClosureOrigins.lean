@@ -933,13 +933,24 @@ arguments give the exact arity required by parameter binding. Use the
 binding and the given table and cell equations to form the resolution.
 :::
 
+:::theorem "closure-origin-evalargs" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.evaluatedArguments") (autoDeps := false)
+When source argument evaluation succeeds, each operand evaluates to
+the value at the same position in the result. Repeated variables and
+erased arguments each occupy a position.
+:::
+
+:::proof "closure-origin-evalargs"
+Read the successful array traversal as a list traversal and pair each
+operation with its result in order.
+:::
+
 :::theorem "closure-origin-fresh" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArg_bind_unchanged, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_bind_unchanged, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArg_mem_of_evalArgs_ok, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_fvar_fresh_of_lookup_none, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.evalArgs_bind_of_lookup_none, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.lookup_none_of_bindParams") (autoDeps := false)
 Binding the fresh closure leaves an already successful argument
 evaluation unchanged if the name was absent. A name outside the entry
 parameter list is absent after successful parameter binding.
 :::
 
-:::proof "closure-origin-fresh"
+:::proof "closure-origin-fresh" (uses := "closure-origin-evalargs")
 Every variable read by the old evaluation had a binding, so it
 differs from the fresh name. Erased arguments do not read a name.
 Induct over argument evaluation and the entry binding fold.
@@ -1073,7 +1084,7 @@ the four-step call with the prefix and compose the two frame guarantees.
 Even if the concrete heap stores promoted tags, a related environment over an empty source heap cannot supply a source heap location to the capture array.
 :::
 
-:::proof "closure-origin-emptycapture"
+:::proof "closure-origin-emptycapture" (uses := "closure-origin-evalargs")
 A captured location must come from a variable lookup. Its representation would map the location to a concrete address. The reverse heap relation would then exhibit a cell in the empty source heap.
 :::
 

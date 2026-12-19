@@ -1739,7 +1739,7 @@ The supplied argument kinds are compatible with exactly the parameter
 suffix following the captures.
 :::
 
-:::proof "closure-target-typedargs" (uses := "named-entry-arguments, semantic-value-at-abi")
+:::proof "closure-target-typedargs" (uses := "named-entry-arguments, semantic-value-at-abi, closure-origin-evalargs")
 Read argument $`i` in the caller. With $`k` captures the binding at
 parameter $`k+i` contains the same value. Two kinds of that value are
 compatible. This covers erased operands and does not require either
@@ -1885,7 +1885,7 @@ and the exact live payload. There is a source execution from the
 enclosing entry to this point.
 :::
 
-:::proof "pap-source-forward" (uses := "pap-source-allocate, pap-source-values, named-entry-arguments, closure-origin-entry, precise-call-entry")
+:::proof "pap-source-forward" (uses := "pap-source-allocate, pap-source-values, named-entry-arguments, closure-origin-entry, precise-call-entry, closure-origin-evalargs")
 Read the argument at its original position, then read back the same
 position after binding the receiver's parameters. The retain changes
 only metadata. Each later allocation is above the recorded address.
@@ -2028,8 +2028,10 @@ each numeric path across the receiver allocations independently.
 :::definition "pap-source-numeric" (parent := "execution") (uses := "pap-source-hop, pap-source-retain, pap-source-stores, physical-argument-row, closure-target-selectedsite, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PassCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiverBox, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.code, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.LoadedArm, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PrefixDispatch") (autoDeps := false)
 Start immediately before the caller reads the captures. Each module
 supplies its own adapted instructions, indices, tables, related caller
-frame and readable operands. Raw and partial argument compilation must
-agree. The closure goes through a named call, directly or after a retain.
+frame and readable operands. Use the capture instructions emitted by
+partial application. At a void position they can differ from raw
+argument reads. The closure goes through a named call, directly or
+after a retain.
 The receiver boxes one UInt64 from a separate input and writes the
 result outside its parameters. Assume the partial allocation succeeds
 on the decoded lanes and leaves space for the box. The goal is a path
@@ -2053,6 +2055,25 @@ resolved import contracts for each host operation. Reverse the stack
 arguments on entry and use distinct indices for the final local write.
 :::
 
+:::theorem "pap-source-canonical" (parent := "execution") (uses := "source-runtime-model, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papOperands_typed") (autoDeps := false)
+Suppose the fixed operands evaluate successfully, the resulting values
+have the effective types of the leading parameters, and partial argument
+compilation succeeds. Some ordinary argument row then has those same
+values and produces exactly the emitted instructions and capture kinds.
+:::
+
+:::proof "pap-source-canonical" (uses := "closure-origin-evalargs, unified-reuse-closure-pap-operands-void")
+Pair each fixed operand with its evaluated value and formal parameter.
+A void parameter has erased kind, so typing forces that value to be
+erased. Apply the {bpref "unified-reuse-closure-pap-operands-void"}[normalization theorem]
+at precisely these positions.
+:::
+
+For example, the caller can capture a variable of void type. Raw argument
+compilation reads a local. The partial application instead writes a zero
+lane. The proof uses the value of that variable to justify the replacement.
+A live box at a void position would fail this typing premise.
+
 :::theorem "pap-source-prefix" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-stores, pap-source-retain, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.BoxedLocal, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.reach") (autoDeps := false)
 Given room for the retain, execution reaches the end of the receiver
 box with a related store, the mapped pointer in the chosen parameter,
@@ -2062,9 +2083,10 @@ new local to the location allocated by the source box. Each instruction
 through the named call costs one step and the box costs three more.
 :::
 
-:::proof "pap-source-prefix" (uses := "pap-source-allocation, pap-source-steps, pap-source-boxes, physical-argument-row")
-Derive the physical capture row from the compiled operands and initial
-frame. Use the {bpref "pap-source-allocation"}[allocation theorem] to obtain the host results. Execute
+:::proof "pap-source-prefix" (uses := "pap-source-allocation, pap-source-steps, pap-source-boxes, physical-argument-row, pap-source-allocate, pap-source-canonical")
+Use the capture types from the source allocation and the
+{bpref "pap-source-canonical"}[canonical row] to read the actual
+operands from the initial frame. Use the {bpref "pap-source-allocation"}[allocation theorem] to obtain the host results. Execute
 these operations, reading the named arguments after binding the pointer.
 The retain preserves the allocation cursor. Apply the box budget and
 use the very same physical allocation for the store proof, the
@@ -2113,7 +2135,7 @@ instructions read the fresh box or push erased zeros. A related word in
 that local suffices for the whole physical row.
 :::
 
-:::proof "pap-source-reads" (uses := "pap-source-fresh, closure-target-ordreads")
+:::proof "pap-source-reads" (uses := "pap-source-fresh, closure-target-ordreads, closure-origin-evalargs")
 The allocation interval has one element. Align source arguments with
 adapted instructions and use the actual source evaluation. At a variable
 the binding determines the slot and the interval determines the value.

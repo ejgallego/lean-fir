@@ -114,7 +114,7 @@ supply an independently established store.
 
 [NumericHop](../blueprint/FirBlueprint/Targets/PapNamedPrefix.lean)
 starts just before the capture reads. It requires a related caller
-frame, matching raw and partial argument compilation, readable operands,
+frame, the emitted partial argument row, readable operands,
 module-specific layout, table and adapter facts, successful physical
 closure allocation on the decoded lanes, retain capacity and enough
 bytes for one UInt64 box. The caller must supply the matching scalar
@@ -215,7 +215,29 @@ The slot check alone cannot prove the receiver was lowered from the
 given source. The executable fixtures exercise those shapes. They leave
 a closed Lean instantiation of the full numeric prefix open.
 
-**Next experiment.** Relate the actual callee environment and runtime to
+## Wave K. Void positions in actual captures
+
+The [argument trace](../blueprint/FirBlueprint/Targets/EvaluatedArguments.lean)
+pairs operands with values once. The allocation proof supplies the
+semantic types of the captured prefix. At a void formal the only typed
+value is erased. [Normalization](../blueprint/FirBlueprint/Targets/PapVoidOperands.lean)
+can therefore select an equivalent ordinary row for the instructions
+that partial compilation emitted. The original raw instructions may
+differ. For a captured variable, one sequence reads a local and the
+other produces a constant zero. The caller proof keeps the actual
+compiler equation and drops the raw-code equality.
+
+The [erasure probe](../blueprint/Tests/ErasureProbe.lean) records why the
+semantic premise matters. Passing a live box through a void capture can
+change the sharing bit observed in FIR from the one Wasm returns.
+The [void operand](../bugs/FIR-BUG-wasm-none-observable-void-operand.md)
+and [checked decrement](../bugs/FIR-BUG-wasm-none-erased-projection-checked-dec.md)
+cards separate these hand-built examples from claims about Lean output.
+They pass the initial supported-program check and fail the stronger
+unified-program check. Successful compilation alone leaves this open.
+
+**Next experiment.** Allow immediate assignments before the receiver
+box and relate the actual callee environment and runtime to
 the source entry. Callback execution, resumption and the adequacy of the
 reconstructed semantics remain separate obligations.
 
@@ -227,12 +249,16 @@ run the following checks.
 ```sh
 lake build FirBlueprint.Targets.PapCompiledPrefix
 lake env lean Tests/PapSource.lean
+# Independent diagnostic for the erasure cards
+lake env lean Tests/ErasureProbe.lean
 ```
 
 [PapSource](../blueprint/Tests/PapSource.lean) instantiates the source side and obtains the conditional paths for
 an arbitrary UInt64 with the closure at parameter index one, a raw erased
 slot, two heap boxes and an unused formal. Executions of both modules
-check the returned box and a saved stack suffix. A separate source control
+check the returned box and a saved stack suffix. A variable in the
+same erased slot exercises distinct raw and partial instructions.
+The regression checks the emitted constant directly. A separate source control
 adds a competing closure of the same arity and tests both ownership cases.
 The padded named example compares host operations with actual executions
 for shared and last-owner calls. An unused declaration moves the callback
