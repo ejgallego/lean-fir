@@ -7,15 +7,12 @@ open Fir.LeanIR (ImpureProgram)
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
-/-- Recover the exact return instructions at any label depth, before
-a terminal suffix is added. -/
-theorem projection_instructions
-    {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
-    {id : FVarId} {symbolic : List Fir.Wasm.Instruction} {code : Wasm.Program}
-    {labels : LabelContext}
-    (compiled : compileCode ctx (.return id) = .ok symbolic)
-    (adapted : instructions sm sf labels symbolic = .ok code) :
-    ∃ j, findFVar? (functionBindings sf) id = some j ∧ code = [.localGet j, .ret] := by
+/-- The compiler emits a read only after finding the returned name. -/
+theorem projection_local_read {ctx : Fir.Wasm.Context} {id : FVarId}
+    {symbolic : List Fir.Wasm.Instruction}
+    (compiled : compileCode ctx (.return id) = .ok symbolic) :
+    ∃ kind, findLocalKind? ctx.localKinds id = some kind ∧
+      symbolic = [.localGet id, .ret] := by
   have core := Fir.Wasm.finishCompileResult_eq_ok_iff.mp compiled
   rw [Fir.Wasm.compileCodeCore.eq_def] at core
   simp only at core
@@ -27,12 +24,23 @@ theorem projection_instructions
   | some kind =>
     simp only [Fir.Wasm.getLocal, found] at core
     change some (Except.ok ([.localGet id, .ret] : List Fir.Wasm.Instruction)) = some (Except.ok symbolic) at core
-    obtain rfl := Except.ok.inj (Option.some.inj core)
-    simp only [instructions, instruction] at adapted
-    cases index : findFVar? (sf.params.toList ++ sf.locals.toList) id <;>
-      simp [index] at adapted
-    obtain rfl := Except.ok.inj adapted
-    exact ⟨_, index, rfl⟩
+    exact ⟨kind, rfl, (Except.ok.inj (Option.some.inj core)).symm⟩
+
+/-- Recover the exact return instructions at any label depth, before
+a terminal suffix is added. -/
+theorem projection_instructions
+    {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
+    {id : FVarId} {symbolic : List Fir.Wasm.Instruction} {code : Wasm.Program}
+    {labels : LabelContext}
+    (compiled : compileCode ctx (.return id) = .ok symbolic)
+    (adapted : instructions sm sf labels symbolic = .ok code) :
+    ∃ j, findFVar? (functionBindings sf) id = some j ∧ code = [.localGet j, .ret] := by
+  obtain ⟨_, _, rfl⟩ := projection_local_read compiled
+  simp only [instructions, instruction] at adapted
+  cases index : findFVar? (sf.params.toList ++ sf.locals.toList) id <;>
+    simp [index] at adapted
+  obtain rfl := Except.ok.inj adapted
+  exact ⟨_, index, rfl⟩
 
 /-- In a declaration whose source returns a local, the exact WP
 determines the physical read and the store. A terminal suffix

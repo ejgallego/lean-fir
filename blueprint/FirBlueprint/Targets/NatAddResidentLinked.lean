@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ExceptBind
 import FirBlueprint.Targets.NatAddCompilation
 import FirBlueprint.Targets.NatAddValidatedModule
 import Fir.Wasm.Emit.ResidentLinker
@@ -32,13 +33,6 @@ open FirTalos.Concrete (Host)
 and exports the entry with the resident allocator interface. -/
 def natAddResidentPolicy (symbolic : Fir.Wasm.Module) : ResidentLinker.Policy :=
   ResidentLinker.closedApplicationAvailablePolicy symbolic #[``sourceNatAdd]
-
-private theorem exceptBindOk {ε α β : Type} {step : Except ε α}
-    {next : α → Except ε β} {result : β} (ok : step >>= next = .ok result) :
-    ∃ value, step = .ok value ∧ next value = .ok result := by
-  cases step with
-  | error error => cases ok
-  | ok value => exact ⟨value, rfl, ok⟩
 
 /-- A successful production link validates its result and closes every
 function import. The result also owns the resident linear memory. -/

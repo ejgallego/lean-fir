@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ExceptBind
 import FirTalos.ConcreteFinalLcnfTyping
 import FirTalos.ConcreteReuseCapacityCacheCorrectness
 import FirTalos.Adapter
@@ -226,6 +227,18 @@ private theorem findImportTarget?_eq_none_of_lowerWithClosureTargetFilter
                 rw [bodyEq] at externalValue
                 contradiction
 
+private theorem projection_locals {p : Fir.LeanIR.ImpureProgram} {id : FVarId} {raw locals : LocalKinds}
+    (rawEq : collectLocals [] (.return id) = .ok raw)
+    (localEq : refineNamedCallLocalKinds p raw (.return id) = .ok locals) :
+    locals = [] := by
+  unfold collectLocals at rawEq
+  rw [collectLocalKindInsertions.eq_def] at rawEq
+  have rawNil : raw = [] := Except.ok.inj rawEq.symm
+  subst raw
+  unfold refineNamedCallLocalKinds at localEq
+  rw [collectEffectiveLocalKindUpdates.eq_def] at localEq
+  exact Except.ok.inj localEq.symm
+
 private theorem lowerDecl_origin
     {program : Fir.LeanIR.ImpureProgram}
     {cachedDeclarations : Array Name}
@@ -237,60 +250,38 @@ private theorem lowerDecl_origin
     sf.name = declaration.name ∧
       (∃ ps, addDeclarationParams program declaration = .ok ps ∧ sf.params.toList = ps.reverse) ∧
       (∀ body, declaration.value = .code body →
-      ∃ ctx : Fir.Wasm.Context, compileCode ctx body = .ok sf.body) ∧
+        ∃ ctx : Fir.Wasm.Context, compileCode ctx body = .ok sf.body ∧
+        ∀ id, body = .return id →
+          ctx.localKinds = sf.params.toList ∧ sf.locals = #[]) ∧
       (∀ k, effectiveDeclarationResultKind? declaration = some k → sf.results = #[k]) := by
   unfold Fir.Wasm.lowerDeclWithClosureCandidates at lowered
   cases valueEq : declaration.value with
   | extern _ =>
       simp [valueEq, pure, Except.pure] at lowered
   | code code =>
-      simp only [valueEq, Bind.bind, Except.bind] at lowered
-      cases paramsEq : Fir.Wasm.addDeclarationParams program declaration with
-      | error _ => simp [paramsEq] at lowered
-      | ok paramLocals =>
-          simp only [paramsEq] at lowered
-          cases localsEq : Fir.Wasm.collectLocals [] code with
-          | error _ => simp [localsEq] at lowered
-          | ok rawLocals =>
-              simp only [localsEq] at lowered
-              cases refinedEq :
-                  Fir.Wasm.refineNamedCallLocalKinds program rawLocals code with
-              | error _ => simp [refinedEq] at lowered
-              | ok bodyLocals =>
-                  simp only [refinedEq] at lowered
-                  cases bodyEq :
-                      Fir.Wasm.compileCode {
-                        program := program
-                        localKinds := paramLocals.reverse ++ bodyLocals.reverse
-                        cachedDeclarations := cachedDeclarations
-                        closureCandidates? := closureCandidates? } code with
-                  | error _ => simp [bodyEq] at lowered
-                  | ok body =>
-                      simp only [bodyEq] at lowered
-                      cases effEq : Fir.Wasm.effectiveDeclarationResultKind? declaration with
-                      | some kind =>
-                          simp only [effEq, pure, Except.pure,
-                            Except.ok.injEq, Option.some.injEq] at lowered
-                          subst sf
-                          refine ⟨rfl, ⟨_, rfl, by simp⟩, ?_, fun k eq => by
-                            cases eq
-                            rfl⟩
-                          intro body eq
-                          cases eq
-                          exact ⟨_, bodyEq⟩
-                      | none =>
-                          simp only [effEq] at lowered
-                          cases resEq : Fir.Wasm.resultKinds declaration.type with
-                          | error _ => simp [resEq] at lowered
-                          | ok results =>
-                              simp only [resEq, pure, Except.pure,
-                                Except.ok.injEq, Option.some.injEq] at lowered
-                              subst sf
-                              refine ⟨rfl, ⟨_, rfl, by simp⟩, ?_, fun _ eq => by
-                                contradiction⟩
-                              intro body eq
-                              cases eq
-                              exact ⟨_, bodyEq⟩
+      simp only [valueEq] at lowered
+      obtain ⟨params, paramsEq, lowered⟩ := exceptBindOk lowered
+      obtain ⟨raw, localsEq, lowered⟩ := exceptBindOk lowered
+      obtain ⟨locals, refinedEq, lowered⟩ := exceptBindOk lowered
+      obtain ⟨body, bodyEq, lowered⟩ := exceptBindOk lowered
+      have out : ∃ results, sf = Fir.Wasm.Function.mk declaration.name
+          params.reverse.toArray results locals.reverse.toArray body ∧
+          ∀ k, effectiveDeclarationResultKind? declaration = some k → results = #[k] := by
+        split at lowered
+        · simp only [pure, Except.pure, Bind.bind, Except.bind, Except.ok.injEq] at lowered
+          exact ⟨_, Option.some.inj lowered.symm, fun _ eq => by grind⟩
+        · split at lowered
+          · simp only [pure, Except.pure, Bind.bind, Except.bind, Except.ok.injEq] at lowered
+            exact ⟨_, Option.some.inj lowered.symm, fun _ eq => by grind⟩
+          · contradiction
+      obtain ⟨_, result, eff⟩ := out
+      subst sf
+      refine ⟨rfl, ⟨_, paramsEq, by simp⟩, ?_, eff⟩
+      intro code' eq
+      cases eq
+      refine ⟨_, bodyEq, ?_⟩
+      rintro id rfl
+      simp [projection_locals localsEq refinedEq]
 
 /-- Recover the compilation of a member by its source name, including
 the body. No assumption on selection of the closure target is needed. -/
@@ -303,7 +294,10 @@ theorem lowered_member
     (lowered : lowerWithClosureTargetFilter program filter = .ok sm)
     (mem : sf ∈ sm.functions) (same : sf.name = d.name) :
     (∃ ps, addDeclarationParams program d = .ok ps ∧ sf.params.toList = ps.reverse) ∧
-    (∀ body, d.value = .code body → ∃ ctx : Fir.Wasm.Context, compileCode ctx body = .ok sf.body) ∧
+    (∀ body, d.value = .code body →
+      ∃ ctx : Fir.Wasm.Context, compileCode ctx body = .ok sf.body ∧
+        ∀ id, body = .return id →
+          ctx.localKinds = sf.params.toList ∧ sf.locals = #[]) ∧
     (∀ k, effectiveDeclarationResultKind? d = some k → sf.results = #[k]) := by
   obtain ⟨functionsEq, _⟩ := lowerWithClosureTargetFilter_parts lowered
   have functionsList :

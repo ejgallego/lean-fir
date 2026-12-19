@@ -36,7 +36,7 @@ theorem lowered_projection
     ∃ i rest physical,
       fn.body = .localGet i :: .ret :: rest ∧ ls.get i = some physical ∧
       ∀ k, SemanticValueAtAbi k v ↔ PhysicalValueRel w k physical v := by
-  obtain ⟨_, compiled⟩ := (lowered_member unique source lowered mem same).2.1 _ body
+  obtain ⟨_, compiled, _⟩ := (lowered_member unique source lowered mem same).2.1 _ body
   obtain ⟨_, code, target⟩ := function_preserves_body adapt
   obtain ⟨i, slot, rfl⟩ := projection_instructions compiled code
   obtain ⟨j, _, val, atId, _, read, typed⟩ := related hit

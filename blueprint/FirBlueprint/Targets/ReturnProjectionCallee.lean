@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.NamedAlias
 import FirBlueprint.Targets.ReturnGeneratedRow
 import FirBlueprint.Targets.ReturnSupport
 import FirBlueprint.Targets.ReturnLocalAlignment
@@ -19,27 +20,17 @@ variable {context : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure}
   {site : SaturatedClosureCallSite context decl env}
   {sm : Fir.Wasm.Module} {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
 
-/-- Lookup cannot fail for a validated parameter. The value comes
-from the captured prefix or the newly supplied suffix. -/
+/-- Lookup needs only membership in the bound row. The value at a
+particular position can still depend on distinctness. -/
 theorem projection_lookup
     (r : SaturatedClosureCallResolution context runtime site)
     {id : FVarId} {kind : AbiKind}
-    (unique : declarationParameterIdsUnique r.target = true)
     (found : findLocalKind? (semanticParameterLocalKinds r.target.params.toList
       r.parameterKinds.toList) id = some kind) :
     ∃ value, lookup r.calleeEnv id = some value := by
   obtain ⟨i, param, atIndex, eq, _⟩ := findLocalKind?_semanticParameterLocalKinds_inv found
-  have inj : ∀ a b : FVarId, a.name = b.name → a = b := by
-    rintro ⟨a⟩ ⟨b⟩ h
-    cases h
-    rfl
-  have same := inj _ _ eq
-  subst id
-  have nd := declarationParameterNamesNodup unique
-  by_cases lt : i < r.captures.size
-  · exact ⟨_, saturated_parameter_value_capture r nd atIndex lt⟩
-  · obtain ⟨_, read⟩ := saturated_parameter_value_arg r nd atIndex (Nat.le_of_not_gt lt)
-    exact ⟨_, read⟩
+  apply (lookup_bindParams_iff r.parametersBound).mpr
+  exact ⟨param, by simpa using (Array.mem_of_getElem? atIndex), eq⟩
 
 /-- A generated parameter projection needs no induction hypothesis for
 its body. The compiler row fixes the local and the numeric callee index.
@@ -68,7 +59,7 @@ theorem projection_saturated_callee
     supported_return_parameter supported r.targetFound declaration r.targetResult
   have localEq := generated_parameter_local row added found
   rw [validated_semantic_parameters added r.parametersKnown] at found
-  obtain ⟨value, read⟩ := projection_lookup r row.parameterIdsUnique found
+  obtain ⟨value, read⟩ := projection_lookup r found
   intro start ix args indexEq state related typed _
   have typedValue := projection_value_at_result r safe found fits typed read
   obtain ⟨frame, arity⟩ := generatedEntryFrame row r.parametersKnown r.parametersBound related
