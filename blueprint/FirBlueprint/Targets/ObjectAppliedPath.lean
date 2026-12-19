@@ -1,6 +1,5 @@
 import FirBlueprint.Targets.ObjectCaptureHost
-import FirBlueprint.Targets.ObjectTestHost
-import FirBlueprint.Targets.ObjectFieldHost
+import FirBlueprint.Targets.WarmApplication
 import FirBlueprint.Targets.ObjectCaptureAddress
 import FirBlueprint.Targets.ObjectTagOnly
 import FirBlueprint.Targets.ObjectHostPath
@@ -35,12 +34,11 @@ theorem host_path (provider : ConcreteExternalImpl) (ha : a.toNat ≤ maxImmedia
   obtain ⟨live, addr, w, capture, state, rfl⟩ := s.capture_host provider a b ha
   obtain ⟨base, cursor, mapped, _⟩ := s.capture_address (word := addr)
     (provider := provider) (args := [.i32 (UInt32.ofNat (a.toNat * 2 + 1))]) (live := live) capture
-  have miss := closureMatches_zero_miss (a := a) (b := b) state mapped
-  obtain ⟨final, app, ks, hit, found, related, post, frame, same⟩ :=
-    closureMatches_one_hit (a := a) (b := b) state mapped
-  obtain ⟨_, x, proj, repr⟩ := field_host_proj (a := a) (b := b) found related frame.failureClear
+  obtain ⟨final, x, miss, hit, proj, repr, consumed, frame, same⟩ :=
+    warm_application (a := a) (b := b) state mapped
   have hx := ((s.physicalValueRel_boundClosure_tagged_iff addr false x a).mp repr).2
   subst x
-  exact ⟨live, final, addr, ⟨capture, miss, hit, proj⟩, base, cursor, mapped, state, post, frame, same⟩
+  exact ⟨live, final, addr, ⟨capture, miss, hit, proj⟩, base, cursor, mapped, state,
+    consumed.related, frame, same⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape

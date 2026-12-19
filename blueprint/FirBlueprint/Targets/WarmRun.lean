@@ -3,7 +3,8 @@ import FirBlueprint.Targets.WarmCapture
 import FirBlueprint.Targets.WarmCursor
 import FirBlueprint.Targets.WarmApplication
 import FirBlueprint.Targets.WarmPost
-import FirBlueprint.Targets.ObjectCompiledRun
+import FirBlueprint.Targets.ObjectPhysicalRun
+import FirBlueprint.Targets.ObjectConsumedHeader
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open Fir.LeanIR.InterpreterExamples FirTalos FirTalos.Concrete FirTalos.Correctness
 open FirBlueprint.Contracts FirBlueprint.Targets.UnifiedFragment
@@ -57,7 +58,7 @@ theorem warm_run {compiled : UnifiedCompilation}
     warm_capture provider a b start w ax state dispatch descriptors left
   obtain ⟨base, cursor, mapped, _⟩ :=
     warm_cursor w (word := addr) state.related.heap.frontier capture
-  obtain ⟨final, x, miss, hit, proj, _, consumed, same⟩ :=
+  obtain ⟨final, x, miss, hit, proj, _, consumed, _, same⟩ :=
     warm_application (a := a) (b := b) allocated mapped
   have path : HostPath ax start live final (.i32 (UInt32.ofNat addr.value)) x :=
     ⟨capture, miss, hit, proj⟩

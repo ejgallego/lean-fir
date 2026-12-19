@@ -1,5 +1,6 @@
 import FirBlueprint.Targets.ClosureTableIds
-import FirBlueprint.Targets.ObjectCaptureHost
+import FirBlueprint.Targets.ObjectBoundary
+import FirBlueprint.Targets.UnifiedFragmentPreservationCore
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos.Concrete FirTalos.Correctness
@@ -8,7 +9,6 @@ open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 open PairProgram
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape
-
 
 /-- Executing the `partialApply` host step for `` `project `` from any warm
 `ExecutionState` with 40 bytes of allocation reserve, the shape's closure tables,

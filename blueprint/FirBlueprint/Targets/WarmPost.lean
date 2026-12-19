@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.ObjectConsumeFrame
+import FirBlueprint.Targets.UnifiedFragmentPreservationCore
 import FirBlueprint.Targets.ObjectBoundaryValues
 import FirBlueprint.Targets.ObjectReturnKind
 

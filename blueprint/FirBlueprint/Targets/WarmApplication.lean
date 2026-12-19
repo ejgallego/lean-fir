@@ -20,8 +20,8 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBound
 changing `live`, consumes the closure on the one-capture hit into `final`,
 projects capture `0` at `.tobject` from the saved application snapshot with a
 value refining `(pair a b).left`, preserves `ExecutionState` for
-`(pair a b).consumed` under the same witness `w`, and keeps the heap cursor
-unchanged. -/
+`(pair a b).consumed` under the same witness `w`, and preserves the store frame
+and heap cursor. -/
 theorem warm_application
     {provider : ConcreteExternalImpl} {a b : UInt64}
     {live : Wasm.Store Host} {w : RefinementWitness} {addr : Word32}
@@ -36,6 +36,7 @@ theorem warm_application
         .Return [x] final ∧
       PhysicalValueRel w .tobject x (pair a b).left ∧
       ExecutionState provider (pair a b).consumed final w 0 ∧
+      ClosureMatchStoreFrame live final ∧
       final.host.runtime.heap.heapCursor = live.host.runtime.heap.heapCursor := by
   have miss := closureMatches_zero_miss (a := a) (b := b) state mapped
   obtain ⟨final, app, ks, hit, found, appRel, post, frame, same⟩ :=
@@ -44,6 +45,6 @@ theorem warm_application
     PapTargets.snapshot_field (i := 0) (v := (pair a b).left) found appRel rfl (.tobject _)
   rw [PapTargets.clearFailure_of_none frame.failureClear] at hProj
   have consumed := consumed_executionState state frame same post
-  exact ⟨final, physicalOfLane lane, miss, hit, hProj, hVal, consumed, same⟩
+  exact ⟨final, physicalOfLane lane, miss, hit, hProj, hVal, consumed, frame, same⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape

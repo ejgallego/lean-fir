@@ -1,7 +1,6 @@
-import FirBlueprint.Targets.ObjectAppliedPath
-import FirBlueprint.Targets.ObjectPhysicalRun
-import FirBlueprint.Targets.ObjectConsumedHeader
-import FirBlueprint.Targets.ObjectConsumeFrame
+import FirBlueprint.Targets.WarmInitial
+import FirBlueprint.Targets.WarmRun
+import FirBlueprint.Targets.PhysicalWord
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open Fir.LeanIR.InterpreterExamples FirTalos.Concrete FirTalos.Correctness
 open FirBlueprint.Contracts FirBlueprint.Targets.UnifiedFragment
@@ -13,8 +12,6 @@ open PairProgram
 variable (s : Shape)
 
 variable (a b : UInt64)
-
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 /-- The selected export executes with a sharp fuel cutoff. The one live
 closure becomes a freed cell, even though its captured field was passed
@@ -39,24 +36,15 @@ theorem compiled_run (ha : a.toNat ≤ maxImmediatePayload) (hb : b.toNat ≤ ma
         ∀ tail fuel, Wasm.run fuel m (compiled.symbolic.imports.size + 1) start
           ((pair a b).inputs ++ tail) env =
           if fuel < 4 then .OutOfFuel else .Success (result :: tail) final := by
-  obtain ⟨cl, found, sym, phys, _⟩ := s.accepted
-  have eq : cl = compiled := Except.ok.inj (found.symm.trans checked)
-  subst cl
-  have resolved := (compilationEquations checked).2.2.2
-  rw [sym] at resolved
-  dsimp only
-  rw [sym, phys]
-  obtain ⟨live, final, addr, path, base, cursor, mapped, state, related, frame, same⟩ :=
-    s.host_path a b provider ha
-  have calls := s.numeric_path _ resolved path
-  have consumed := consumed_executionState (a := a) (b := b) state frame same related
-  obtain ⟨dead, released, _⟩ := consumed_closure_dead (a := a) (b := b) consumed mapped
-  have post := fun tail => s.consumed_returnPost_of_executionState (a := a) hb tail consumed
-  refine ⟨final, addr, s.physical_findExport_main, base, same.trans cursor, dead, released,
-    (post []).2, fun tail => (post tail).1, ?_⟩
-  intro env agree tail fuel
-  exact s.physical_run _ (s.transfer_calls _ calls agree)
-    (.i32 (UInt32.ofNat (b.toNat * 2 + 1))) tail fuel
+  obtain ⟨state, dispatch, descriptors, cursor, _⟩ :=
+    s.warm_initial checked provider 40 (by decide)
+  obtain ⟨final, addr, entry, atBase, extent, dead, released, _, ⟨word, eq, _, read⟩, post, run⟩ :=
+    s.warm_run checked state dispatch descriptors a b
+      (physicalValueRel_tagged_immediate _ false a ha)
+      (physicalValueRel_tagged_immediate _ false b hb)
+  cases word32_of_i32_eq (x := Word32.encodeImmediate b.toNat hb) eq
+  exact ⟨final, addr, entry, atBase.trans cursor, extent.trans (congrArg (· + 40) cursor),
+    dead, released, read, post, run⟩
 
 /-- Compile once, then run either binder layout on any two encodable tags.
 The result is related at the caller's effective ABI. No admission, target

@@ -1,7 +1,6 @@
 import FirBlueprint.Targets.ObjectPhysicalErasure
-import FirBlueprint.Targets.ObjectBoundaryValues
-import FirBlueprint.Targets.ObjectReturnKind
-import FirBlueprint.Targets.UnifiedFragmentPreservationCore
+import FirBlueprint.Targets.PhysicalWord
+import FirBlueprint.Targets.WarmPost
 
 /-! Post-consumption `ExecutionState` frame transport and shape-parametric
 `RefinedReturnPost` / `readTag` derivation after `closureMatches` consumes the
@@ -21,15 +20,6 @@ private theorem allObjectFields_consumed (a b : UInt64) :
   simp only [pair, Invocation.consumed, List.mem_singleton, Prod.mk.injEq] at member
   rcases member with ⟨_, rfl⟩
   simp [semanticClosureCell] at objectEq
-
-private theorem readTag_encodeImmediate (heap : MemoryState) (b : UInt64)
-    (hb : b.toNat ≤ maxImmediatePayload) :
-    readTag heap (Word32.encodeImmediate b.toNat hb) = .ok b := by
-  unfold readTag
-  rw [Word32.classify_encodeImmediate]
-  simp only [Word32.decode_encodeImmediate]
-  change Except.ok (UInt64.ofNat b.toNat) = Except.ok b
-  rw [UInt64.ofNat_toNat]
 
 /-- Transport `ExecutionState` across a closure-consuming match step that
 preserves the store frame and heap cursor while refining `(pair a b).consumed`
@@ -67,9 +57,9 @@ theorem consumed_returnPost_of_executionState
     RefinedReturnPost (pair a b).consumed (pair a b).answer (kind s.taggedBinder)
       tail next (.i32 (UInt32.ofNat (b.toNat * 2 + 1)) :: tail) ∧
     readTag next.host.runtime.heap (Word32.encodeImmediate b.toNat hb) = .ok b := by
-  refine ⟨?_, readTag_encodeImmediate next.host.runtime.heap b hb⟩
-  exact ⟨w, .i32 (UInt32.ofNat (b.toNat * 2 + 1)), consumed.related, consumed.clear,
-    physicalValueRel_tagged_immediate w s.taggedBinder b hb, rfl⟩
-
+  obtain ⟨post, word, eq, read⟩ :=
+    s.warm_post tail consumed (physicalValueRel_tagged_immediate w false b hb)
+  cases word32_of_i32_eq (x := Word32.encodeImmediate b.toNat hb) eq
+  exact ⟨post, read⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape
