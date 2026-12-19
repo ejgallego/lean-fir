@@ -1,4 +1,4 @@
-import FirTalos.ConcreteRuntime
+import FirBlueprint.Targets.ClosureAllocation
 
 /-! Heap-cursor exhaustion bound for concrete `partialApplyStep` on `project`.
 
@@ -14,54 +14,6 @@ open Lean Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape
 
-private theorem allocateClosure_heapCursor_le
-    {state heap : MemoryState} {dispatch : ClosureDispatchTable}
-    {descriptors : ClosureDescriptorTable}
-    {function : Name} {arity : Nat}
-    {fields : Array AbiKind} {captures : Array LaneValue}
-    {word : Word32}
-    (allocated : allocateClosure state dispatch descriptors function arity fields captures =
-      .ok (heap, word)) :
-    state.heapCursor + (ClosureLayout.ofCaptures fields).allocationBytes ≤ wordModulus := by
-  unfold allocateClosure at allocated
-  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure,
-    throw, throwThe, MonadExceptOf.throw] at allocated
-  split at allocated <;> try contradiction
-  split at allocated <;> try contradiction
-  cases hTarget : closureTargetId dispatch function <;> rw [hTarget] at allocated <;>
-    try contradiction
-  cases hDesc : closureDescriptorId descriptors fields <;> rw [hDesc] at allocated <;>
-    try contradiction
-  cases hArity : uint32Field "closure arity" arity <;> rw [hArity] at allocated <;>
-    try contradiction
-  cases hFixed : uint32Field "closure fixed count" captures.size <;> rw [hFixed] at allocated <;>
-    try contradiction
-  dsimp only at allocated
-  cases hObj : state.allocateObject .closure
-      ((ClosureLayout.ofCaptures fields).allocationBytes - headerBytes) false
-      _ _ _ _ with
-  | error _ =>
-      rw [hObj] at allocated
-      simp [liftMemory] at allocated
-  | ok pair =>
-      rcases pair with ⟨middle, address⟩
-      obtain ⟨raw, hAlloc, _, _, _⟩ :=
-        MemoryState.allocateObject_header state middle .closure
-          ((ClosureLayout.ofCaptures fields).allocationBytes - headerBytes) false
-          _ _ _ _ address hObj
-      have post := MemoryState.allocate_spec state raw _ address hAlloc
-      have hMin : headerBytes ≤ (ClosureLayout.ofCaptures fields).allocationBytes :=
-        Nat.le_trans (Nat.le_add_right _ _) (align8_ge _)
-      have hSub :
-          headerBytes + ((ClosureLayout.ofCaptures fields).allocationBytes - headerBytes) =
-            (ClosureLayout.ofCaptures fields).allocationBytes :=
-        Nat.add_sub_of_le hMin
-      have hEnd := post.endWithinAddressSpace
-      rw [post.addressValue, hSub, align8_align8] at hEnd
-      have hCursor := align8_ge state.heapCursor
-      have hBytes := align8_ge (ClosureLayout.ofCaptures fields).allocationBytes
-      omega
-
 /-- Any successful concrete `partialApplyStep` for `project` capturing one
 `.tobject` requires at least 40 bytes of wasm32 address-space headroom at
 `st.host.runtime.heap.heapCursor`. -/
@@ -70,26 +22,10 @@ theorem partialApplyStep_project_return_heapCursor_le
     (returned : partialApplyStep `project 2 1 #[.tobject] .tobject st [ax] =
       .Return result live) :
     st.host.runtime.heap.heapCursor + 40 ≤ wordModulus := by
-  unfold partialApplyStep at returned
-  simp only [List.length_cons, List.length_nil, Nat.zero_add, ↓reduceIte] at returned
-  cases hDecode : decodePhysicalLanes 0 #[.tobject].toList [ax] with
-  | error _ =>
-      rw [hDecode] at returned
-      simp [trap] at returned
-  | ok captures =>
-      rw [hDecode] at returned
-      dsimp only at returned
-      cases hAlloc : allocateClosure (clearFailure st).host.runtime.heap
-          (clearFailure st).host.closureDispatch
-          (clearFailure st).host.closureDescriptors `project 2 #[.tobject]
-          captures.toArray with
-      | error _ =>
-          rw [hAlloc] at returned
-          simp [trap] at returned
-      | ok pair =>
-          rcases pair with ⟨_, _⟩
-          have hLe := allocateClosure_heapCursor_le hAlloc
-          simpa [clearFailure, ClosureLayout.ofCaptures, headerBytes, target, align8] using hLe
+  obtain ⟨_, _, _, _, _, alloc, _, _⟩ := partialApplyStep_return_iff.mp returned
+  obtain ⟨base, extent, bound⟩ := allocateClosure_extent alloc
+  rw [extent, base] at bound
+  exact Nat.le_trans (Nat.add_le_add_right (align8_ge _) 40) bound
 
 /-- When the captured operand is an `i32` lane and the closure tables resolve
 `project` and `#[.tobject]`, a heap cursor lacking 40 bytes traps specifically

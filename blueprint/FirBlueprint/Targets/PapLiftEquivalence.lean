@@ -76,9 +76,7 @@ theorem projection_equivalence (first : Bool) (steps : List (Bool × Nat))
   obtain ⟨_, final, _, _, _, _, _, _, _, _, post, trace, run⟩ :=
     filtered_run_ready q i filtered state dispatch desc left right
   have lifted := ProjectionTrace.extend q i filtered trace #[`main]
-    (List.range (q.symbolicModule.imports.size + 2)) (by
-      rw [dispatch]
-      exact ⟨0, by simp [closureTargetId, ClosureDispatchTable.resolve?, uint32Field]⟩)
+    (List.range (q.symbolicModule.imports.size + 2))
   dsimp only at lifted
   rw [dispatch] at lifted
   refine ⟨heap, x, y, final, prep, ?_, fun tail => ⟨post tail, post tail⟩,

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureTableIds
 import FirBlueprint.Targets.ClosureArityBound
 import FirBlueprint.Targets.ClosurePrefixAlignment
 import FirBlueprint.Targets.UnifiedClosureConsumption
@@ -112,40 +113,6 @@ theorem underapplicationSource_three
       fewer, ite_true, alloc_closure_eq, arity]
     rfl
   exact .step staged (.step allocated (.step (by simp [executeStep, coreStep]) (.refl _)))
-
-private theorem checkedIndex_lookup {α : Type} [BEq α] [LawfulBEq α]
-    {table : Array α} {item : α} {index : Nat} {id : UInt32} {field : String}
-    (found : table.findIdx? (· == item) = some index)
-    (encoded : uint32Field field index = .ok id) : table[id.toNat]? = some item := by
-  obtain ⟨bound, eq, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp found
-  obtain ⟨fits, rfl⟩ := uint32Field_success _ _ _ encoded
-  rw [UInt32.toNat_ofNat_of_lt' fits, Array.getElem?_eq_getElem bound, eq_of_beq eq]
-
-private theorem targetLookupOfId {table : ClosureDispatchTable} {fn : Name} {id : UInt32}
-    (resolved : closureTargetId table fn = .ok id) :
-    table.lookup? id = some fn := by
-  unfold closureTargetId at resolved
-  cases h : table.resolve? fn with
-  | none => simp [h, throw, throwThe, MonadExceptOf.throw] at resolved
-  | some index =>
-    rw [h] at resolved
-    exact checkedIndex_lookup (index := index) (field := "closure target id") h resolved
-
-private theorem descriptorLookupOfId {table : ClosureDescriptorTable}
-    {fields : Array AbiKind} {id : UInt32}
-    (resolved : closureDescriptorId table fields = .ok id) :
-    table.lookup? id = some fields := by
-  let : LawfulBEq AbiKind := {
-    eq_of_beq := by
-      intro a b h
-      cases a <;> cases b <;> first | rfl | contradiction
-    rfl := by intro a; cases a <;> rfl }
-  unfold closureDescriptorId at resolved
-  cases h : table.resolve? fields with
-  | none => simp [h, throw, throwThe, MonadExceptOf.throw] at resolved
-  | some index =>
-    rw [h] at resolved
-    exact checkedIndex_lookup (index := index) (field := "closure capture descriptor id") h resolved
 
 open private declaration_eq_of_programNamesUnique
   from FirTalos.ConcreteReuseCapacityCacheCorrectness

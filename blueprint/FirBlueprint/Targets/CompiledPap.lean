@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureTableIds
 import FirBlueprint.Targets.GeneratedUnderapplicationDispatch
 import FirBlueprint.Targets.PapSourceStep
 import FirBlueprint.Targets.PapCompileInversion
@@ -14,8 +15,6 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
 
-open private targetLookupOfId descriptorLookupOfId
-  from FirBlueprint.Targets.UnifiedUnderapplicationDispatch
 
 /-- The compiler's partial-argument fold is represented by ordinary argument
 code for a row that evaluates to the same captures. This lets a void lane

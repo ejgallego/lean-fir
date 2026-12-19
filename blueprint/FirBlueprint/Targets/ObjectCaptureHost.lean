@@ -1,6 +1,5 @@
 import FirBlueprint.Targets.ObjectPhysicalErasure
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
-import FirBlueprint.Targets.UnifiedUnderapplicationDispatch
 import FirBlueprint.Targets.PapInitialState
 import FirBlueprint.Targets.ClosureTableIds
 import FirBlueprint.Targets.ObjectModuleShape
@@ -16,8 +15,6 @@ open PairProgram
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape
 
 open private closureDispatch_eq closureDescriptors_eq from FirBlueprint.Targets.ObjectModuleShape
-open private targetLookupOfId descriptorLookupOfId
-  from FirBlueprint.Targets.UnifiedUnderapplicationDispatch
 
 /-- Executing the `partialApply` host step for `` `project `` at module entry
 allocates the singleton live closure cell `(pair a b).liveHeap 1` and binds

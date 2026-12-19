@@ -1,6 +1,4 @@
-import Fir.Wasm.Concrete.ClosureRuntime
-import Fir.Wasm.Concrete.ClosureAllocationCorrectness
-import FirTalos.ConcreteRuntime
+import FirBlueprint.Targets.ClosureAllocation
 
 /-! Exact byte-level closure-capture recovery from a successful concrete
 `partialApplyStep` invocation with a single `.tobject` capture. -/
@@ -8,79 +6,6 @@ import FirTalos.ConcreteRuntime
 open Lean Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
-
-private theorem partialApplyStep_single_tobject_decompose
-    {function : Name} {arity : Nat} {resultKind : AbiKind}
-    {st live : Wasm.Store Host} {bits v : UInt32}
-    (step : partialApplyStep function arity 1 #[.tobject] resultKind st [.i32 bits] =
-      .Return [.i32 v] live) :
-    ∃ heap word,
-      allocateClosure st.host.runtime.heap st.host.closureDispatch
-        st.host.closureDescriptors function arity #[.tobject]
-        #[.word32 (Word32.ofUInt32 bits)] = .ok (heap, word) ∧
-      v = UInt32.ofNat word.value ∧
-      word = Word32.ofUInt32 v ∧
-      live = replaceHeap st heap := by
-  unfold partialApplyStep at step
-  dsimp only at step
-  have hDecode : decodePhysicalLanes 0 #[.tobject].toList [.i32 bits] =
-      .ok [.word32 (Word32.ofUInt32 bits)] := rfl
-  simp only [List.length_singleton, ↓reduceIte, hDecode] at step
-  cases hAlloc : allocateClosure (clearFailure st).host.runtime.heap
-      (clearFailure st).host.closureDispatch
-      (clearFailure st).host.closureDescriptors function arity #[.tobject]
-      #[.word32 (Word32.ofUInt32 bits)] with
-  | error failure =>
-      rw [hAlloc] at step
-      simp [trap] at step
-  | ok pair =>
-      rcases pair with ⟨heap, word⟩
-      rw [hAlloc] at step
-      simp only [Wasm.HostResult.Return.injEq, List.cons.injEq,
-        Wasm.Value.i32.injEq, and_true] at step
-      rcases step with ⟨hv, hLive⟩
-      have hAlloc' : allocateClosure st.host.runtime.heap st.host.closureDispatch
-          st.host.closureDescriptors function arity #[.tobject]
-          #[.word32 (Word32.ofUInt32 bits)] = .ok (heap, word) := by
-        simpa [clearFailure] using hAlloc
-      have hWord : word = Word32.ofUInt32 v := by
-        rw [← hv, Word32.ofUInt32_ofNat_value]
-      refine ⟨heap, word, hAlloc', hv.symm, hWord, ?_⟩
-      simpa [replaceHeap, clearFailure] using hLive.symm
-
-private theorem allocateClosure_single_tobject_guards
-    {state heap : MemoryState} {dispatch : ClosureDispatchTable}
-    {descriptors : ClosureDescriptorTable}
-    {function : Name} {arity : Nat} {captureWord addr : Word32}
-    (allocated : allocateClosure state dispatch descriptors function arity
-      #[.tobject] #[.word32 captureWord] = .ok (heap, addr)) :
-    ∃ targetId descriptorId,
-      (#[LaneValue.word32 captureWord]).size < arity ∧
-      closureTargetId dispatch function = .ok targetId ∧
-      closureDescriptorId descriptors #[.tobject] = .ok descriptorId ∧
-      arity < UInt32.size := by
-  unfold allocateClosure at allocated
-  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure,
-    throw, throwThe, MonadExceptOf.throw] at allocated
-  split at allocated <;> try contradiction
-  split at allocated <;> try contradiction
-  rename_i hLt
-  cases hTarget : closureTargetId dispatch function with
-  | error _ => rw [hTarget] at allocated; contradiction
-  | ok targetId =>
-      rw [hTarget] at allocated
-      cases hDesc : closureDescriptorId descriptors #[.tobject] with
-      | error _ => rw [hDesc] at allocated; contradiction
-      | ok descriptorId =>
-          rw [hDesc] at allocated
-          cases hArity : uint32Field "closure arity" arity with
-          | error _ => rw [hArity] at allocated; contradiction
-          | ok arityField =>
-              unfold uint32Field at hArity
-              split at hArity
-              · rename_i hArityLt
-                exact ⟨targetId, descriptorId, hLt, rfl, rfl, hArityLt⟩
-              · contradiction
 
 private theorem allocateClosure_single_tobject_readClosureCapture
     {state heap : MemoryState} {dispatch : ClosureDispatchTable}
@@ -90,13 +15,9 @@ private theorem allocateClosure_single_tobject_readClosureCapture
       #[.tobject] #[.word32 captureWord] = .ok (heap, addr)) :
     heap.memory.readClosureCapture (closureCaptureAddress addr.value 0) .tobject =
       .ok (.word32 captureWord) := by
-  obtain ⟨targetId, descriptorId, hCapturesLt, hTarget, hDesc, hArityFits⟩ :=
-    allocateClosure_single_tobject_guards allocated
-  have hCount : (#[.tobject] : Array AbiKind).size =
-      (#[.word32 captureWord] : Array LaneValue).size := rfl
-  have hFixedFits : (#[.word32 captureWord] : Array LaneValue).size < UInt32.size := by
-    show 1 < UInt32.size
-    decide
+  obtain ⟨targetId, descriptorId, hCount, hCapturesLt, hTarget, hDesc, hArityFits⟩ :=
+    allocateClosure_guards allocated
+  have hFixedFits := hCapturesLt.trans hArityFits
   obtain ⟨middle, hObj, hWrite, _⟩ :=
     allocateClosure_decompose state heap dispatch descriptors function arity
       #[.tobject] #[.word32 captureWord] addr targetId descriptorId
@@ -165,13 +86,9 @@ theorem papRun_partialApply_single_tobject_readClosureCapture
     live.host.runtime.heap.memory.readClosureCapture
       (closureCaptureAddress addr.value 0) .tobject =
       .ok (.word32 (Word32.ofUInt32 bits)) := by
-  obtain ⟨heap, word, hAlloc, _, hWord, hLive⟩ :=
-    partialApplyStep_single_tobject_decompose step
-  have hAddr : word = addr := by
-    simpa [Word32.ofUInt32_ofNat_value] using hWord
-  subst hAddr
-  subst hLive
-  exact allocateClosure_single_tobject_readClosureCapture hAlloc
-
+  obtain ⟨caps, heap, decoded, alloc, rfl⟩ := partialApplyStep_return_word step
+  have eq : caps = [.word32 (Word32.ofUInt32 bits)] := (Except.ok.inj decoded).symm
+  subst caps
+  exact allocateClosure_single_tobject_readClosureCapture alloc
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

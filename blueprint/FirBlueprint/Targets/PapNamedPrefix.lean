@@ -72,17 +72,10 @@ structure NumericHop (h : NamedHop a) (n : UInt64) where
   fits : slot < ls.params.length + ls.locals.length
   available : ∃ old, ConstructorArgsReady ls named old
   read : ls.get inputSlot = some (.i64 n)
-  targetId : UInt32
-  descriptorId : UInt32
-  target : closureTargetId initial.host.closureDispatch fn = .ok targetId
-  lookup : initial.host.closureDispatch.lookup? targetId = some fn
-  descriptor : closureDescriptorId initial.host.closureDescriptors fields = .ok descriptorId
-  layout : initial.host.closureDescriptors.lookup? descriptorId = some fields
   dispatch : w.closureDispatch = initial.host.closureDispatch
   descriptors : w.closureDescriptors = initial.host.closureDescriptors
   installed : initial.host.closureDispatch = sm.closureDispatch
   layouts : initial.host.closureDescriptors = sm.closureDescriptors
-  width : d.params.size < UInt32.size
   addr : Word32
   heap : MemoryState
   allocated : ∀ args lanes, ConstructorArgsReady ls captures args →
@@ -121,8 +114,8 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
   obtain ⟨args, reads, count, row⟩ :=
     constructorArgsReady_of_compileArgs p.aligned p.compiled p.operands a.read p.state
   obtain ⟨st, w, call, pass, ext, mapped, build⟩ :=
-    h.allocate_store room p.state.1 p.supported row p.target p.lookup p.descriptor
-      p.layout p.dispatch p.descriptors p.width (fun _ => p.allocated args _ reads)
+    h.allocate_store room p.state.1 p.supported row p.dispatch p.descriptors
+      (fun _ => p.allocated args _ reads)
   let ptr := Wasm.Value.i32 (UInt32.ofNat p.addr.value)
   obtain ⟨bound, write⟩ := locals_set?_exists (value := ptr) p.fits
   let caller := {bound with values := p.ls.values}

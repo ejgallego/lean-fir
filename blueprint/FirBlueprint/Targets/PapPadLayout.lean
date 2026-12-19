@@ -72,9 +72,7 @@ theorem projection_with_ids (q : Invocation) (i : ScheduleIndices q)
     filteredPhysical_prepareTags q (filteredBody q i) provider share
   obtain ⟨_, final, _, _, _, _, _, _, _, _, post, trace, run⟩ :=
     filtered_run_ready q i resolved state dispatch desc left right
-  have lifted := ProjectionTrace.extend q i resolved trace #[] ids (by
-    rw [dispatch]
-    exact ⟨0, by simp [closureTargetId, ClosureDispatchTable.resolve?, uint32Field]⟩)
+  have lifted := ProjectionTrace.extend q i resolved trace #[] ids
   have last : final.host.closureDispatch = #[`project] := by
     obtain ⟨addr, live, counted, _, _, same, _, hit, _⟩ := trace
     rw [← dispatch, ← same]

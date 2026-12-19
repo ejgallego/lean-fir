@@ -1,3 +1,5 @@
+import FirBlueprint.Targets.ClosureAllocation
+import FirBlueprint.Targets.ClosureTableIds
 import FirBlueprint.Targets.PapReceiverStores
 
 /-!
@@ -55,24 +57,18 @@ private theorem Pass.realize {before : MachineState} {st : Wasm.Store Host}
     exact ⟨_, .retain control inc step, after⟩
 
 /-- Construct the pointer and store inputs of both receiver paths independently
-for each physical allocation. The capture count and strict underapplication
-follow from the source. For representable receiver boxes, a byte budget
+for each physical allocation. The decoded allocation determines both IDs, their
+lookups, the capture bound and the arity width. For representable receiver boxes, a byte budget
 suffices to construct the remaining store and preserve the reserve. -/
 theorem NamedHop.allocate_store (h : NamedHop a) (room : RetainRoom a)
     {initial : Wasm.Store Host} {w : RefinementWitness}
     {fields : Array AbiKind} {result : AbiKind} {args : List Wasm.Value}
     {heap : MemoryState} {addr : Word32}
-    {targetId descriptorId : UInt32}
     (rel : ConcreteRuntimeRel initial.host.runtime w s.runtime)
     (kind : result = .object ∨ result = .tobject)
     (row : ConstructorArgumentsRelated w fields.toList args caps.toList)
-    (target : closureTargetId initial.host.closureDispatch fn = .ok targetId)
-    (lookup : initial.host.closureDispatch.lookup? targetId = some fn)
-    (descriptor : closureDescriptorId initial.host.closureDescriptors fields = .ok descriptorId)
-    (layout : initial.host.closureDescriptors.lookup? descriptorId = some fields)
     (dispatch : w.closureDispatch = initial.host.closureDispatch)
     (descriptors : w.closureDescriptors = initial.host.closureDescriptors)
-    (arity : d.params.size < UInt32.size)
     (allocated : ∀ lanes, decodePhysicalLanes 0 fields.toList args = .ok lanes →
       allocateClosure initial.host.runtime.heap initial.host.closureDispatch
         initial.host.closureDescriptors fn d.params.size fields lanes.toArray = .ok (heap, addr)) :
@@ -99,12 +95,11 @@ theorem NamedHop.allocate_store (h : NamedHop a) (room : RetainRoom a)
       rw [semantic]
       exact (Array.getElem?_eq_some_iff.mp laneAt).choose
     exact (values i k v caps[i] kindAt laneAt (Array.getElem?_eq_getElem hi)).physical_type
-  have short : lanes.toArray.size < d.params.size := by
-    rw [← semantic, evalArgs_size_of_ok a.read]
-    exact a.short
+  have alloc := allocated lanes decoded
+  obtain ⟨_, _, _, short, target, descriptor, arity⟩ := allocateClosure_guards alloc
   obtain ⟨ext, call, after, _, _⟩ := partialApplyStep_of_refines rel kind length decoded
-    count semantic short target lookup descriptor layout dispatch descriptors arity
-    (short.trans arity) typed values (allocated lanes decoded)
+    count semantic short target (targetLookupOfId target) descriptor (descriptorLookupOfId descriptor)
+    dispatch descriptors arity (short.trans arity) typed values alloc
   have mapped := w.lookup_bindClosure_location s.runtime.nextLocation addr fn d.params.size fields
   obtain ⟨post, pass, related⟩ := h.pass.realize (st := replaceHeap initial heap) room after mapped
   refine ⟨post, _, call, pass, ext, mapped, ?_⟩

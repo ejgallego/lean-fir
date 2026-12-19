@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PairCaptureStore
 import FirBlueprint.Targets.UnifiedReuseClosureExtension
 import FirBlueprint.Targets.WarmCursor
 

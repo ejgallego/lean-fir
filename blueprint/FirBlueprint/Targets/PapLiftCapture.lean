@@ -1,5 +1,4 @@
-import Fir.Wasm.Concrete.ClosureRuntime
-import FirTalos.ConcreteRuntime
+import FirBlueprint.Targets.ClosureAllocation
 
 /-! Dispatch-table independence for concrete partial-application closure allocation
 (`partialApplyStep`) and prefix stability for `closureTargetId`. -/
@@ -34,31 +33,10 @@ theorem partialApplyStep_redispatch_return
     partialApplyStep name arity fixed kinds result
         { st with functionIds := funcs, host := { st.host with closureDispatch := d } } args =
       .Return res { next with functionIds := funcs, host := { next.host with closureDispatch := d } } := by
-  unfold partialApplyStep at hStep ⊢
-  simp only [clearFailure] at hStep ⊢
-  by_cases hLen : args.length = fixed
-  · simp only [hLen, ↓reduceIte] at hStep ⊢
-    cases hDec : decodePhysicalLanes 0 kinds.toList args with
-    | error failure =>
-        simp only [hDec, trap] at hStep
-        cases hStep
-    | ok captures =>
-        simp only [hDec] at hStep ⊢
-        rw [allocateClosure_eq_of_closureTargetId_eq
-          st.host.runtime.heap d st.host.closureDispatch st.host.closureDescriptors
-          name arity kinds captures.toArray hTarget]
-        cases hAlloc : allocateClosure st.host.runtime.heap st.host.closureDispatch
-            st.host.closureDescriptors name arity kinds captures.toArray with
-        | error failure =>
-            simp only [hAlloc, trap] at hStep
-            cases hStep
-        | ok pair =>
-            rcases pair with ⟨heap, word⟩
-            simp only [hAlloc] at hStep
-            cases hStep
-            rfl
-  · simp only [hLen, ↓reduceIte, trap] at hStep
-    cases hStep
+  obtain ⟨caps, heap, addr, len, decoded, alloc, rfl, rfl⟩ := partialApplyStep_return_iff.mp hStep
+  apply partialApplyStep_return_iff.mpr
+  refine ⟨caps, heap, addr, len, decoded, ?_, rfl, rfl⟩
+  exact (allocateClosure_eq_of_closureTargetId_eq _ _ _ _ _ _ _ _ hTarget).trans alloc
 
 private theorem resolve?_append_of_some
     (base extra : ClosureDispatchTable) (name : Name) (idx : Nat)

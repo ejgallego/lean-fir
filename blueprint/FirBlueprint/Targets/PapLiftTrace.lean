@@ -26,8 +26,7 @@ theorem ProjectionTrace.extend (q : Invocation) (i : ScheduleIndices q)
     (resolved : resolveHosts (pairModule q) = .ok hosts)
     (trace : ProjectionTrace (filteredPhysical q (filteredBody q i)) hosts.env i.counts
       start final a)
-    (extra : ClosureDispatchTable) (funcs : List Nat)
-    (id : ∃ n, closureTargetId start.host.closureDispatch `project = .ok n) :
+    (extra : ClosureDispatchTable) (funcs : List Nat) :
     let d := start.host.closureDispatch ++ extra
     ProjectionTrace (filteredPhysical q (filteredBody q i)) hosts.env i.counts
       (relocateStore d funcs start) (relocateStore d funcs final) a := by
@@ -42,7 +41,8 @@ theorem ProjectionTrace.extend (q : Invocation) (i : ScheduleIndices q)
   refine ⟨addr, relocateStore d funcs live, relocateStore d funcs counted, ?_, ?_, rfl,
     closureMatchesStep_redispatch metadataEq miss, closureMatchesStep_redispatch metadataEq hit,
     closureProjStep_return_redispatch _ _ _ _ _ _ _ field d funcs⟩
-  · obtain ⟨n, ok⟩ := id
+  · obtain ⟨_, _, _, _, _, alloc, _, _⟩ := partialApplyStep_return_iff.mp capture
+    obtain ⟨n, _, _, _, ok, _, _⟩ := allocateClosure_guards alloc
     exact partialApplyStep_redispatch_return _ _ d funcs _ _ _ _ _ _ _ capture
       ((closureTargetId_append_of_ok _ extra _ n ok).trans ok.symm)
   · intro f
