@@ -189,7 +189,8 @@ theorem projection_dispatch_return
   have wp := projection_saturated_callee spec r body safe impl provider next witness reserve
   exact ⟨next, take, cursor, globals, trace, world,
     structured_dispatch spec site r compiled adapted related state aligned lengths capacity take
-      ordinary _ kept (projection_structured_of_wp r body wp) k⟩
+      ordinary _ kept (projection_structured_of_wp r body
+        (wp.mono (fun _ _ _ _ post => post.2))) k⟩
 
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

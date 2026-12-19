@@ -67,8 +67,7 @@ theorem compiledProjection_step
       let finalEnv := bind sourceEnv decl.fvarId value
       bindParams target.params (captures ++ values) = .ok calleeEnv ∧
       lookup calleeEnv id = some value ∧
-      (∃ (i : Nat) (param : LCNF.Param .impure), target.params[i]? = some param ∧ param.fvarId = id ∧
-        (captures ++ values)[i]? = some value) ∧
+      ProjectedValue context.program target id (captures ++ values) value ∧
       ExecutionState provider consumed next w reserve ∧
       HeaderCapacityTransport store.host.runtime.heap next.host.runtime.heap w ∧
       FirTalos.Concrete.StateRelated sf consumed finalEnv next updated w ∧
@@ -121,7 +120,7 @@ theorem compiledProjection_step
       simp [findReuseCapacityEvidence?] at h⟩
   have callee := projection_saturated_callee spec r body safety
     rejectExternals provider consumed w reserve
-  obtain ⟨final, value, next, updated, ri, nextWitness, ⟨sameRuntime, read, kept, post⟩,
+  obtain ⟨final, value, next, updated, ri, nextWitness, ⟨typed, sameRuntime, read, kept, post⟩,
       resultFound, _, step⟩ :=
     compiled_saturated_dispatch spec site r callCompiled callAdapted related state
       aligned lengths (by rw [captured, location]; exact capacity) take callee k
@@ -130,9 +129,10 @@ theorem compiledProjection_step
   have supported : WasmSupported context.program := spec.contextProgram.symm ▸ spec.programSupported
   have position := (projection_position_concat_iff r supported body).mp read
   rw [targetEq, captured, semantic] at position
+  rw [targetEq] at typed
   have binding := r.parametersBound
   rw [targetEq, captured, semantic] at binding
-  refine ⟨value, r.calleeEnv, rest, next, updated, binding, read, position, post,
+  refine ⟨value, r.calleeEnv, rest, next, updated, binding, read, ⟨position, typed⟩, post,
     step.capacityTransport, step.nextRelated.1, ⟨tailSource, tailCompiled, tailAdapted⟩, ?_⟩
   intro externals
   refine ⟨projection_source_four site r take body read externals k, ?_⟩

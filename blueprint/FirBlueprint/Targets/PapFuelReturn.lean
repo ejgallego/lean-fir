@@ -166,7 +166,7 @@ theorem projection_dispatch_fuel
   refine ⟨consumed, take, cursor, globals, trace, world, ci, ri, addr, _, _, next,
     value, final, updated, w', physical, cs, generated, ?_, ?_,
     compileLetValue_selectSite names site, small,
-    fullEq, rfl, first.trans second.symm, ?_, ?_, claimed,
+    fullEq, rfl, first.trans second.symm, ?_, ?_, claimed.2,
     saturated_source_result r take ⟨rfl, rfl⟩ result k,
     resultFound, wrote, other, repr, related.bindAfterTransport run.witnessTransport
       run.successful.runtimeRelated run.successful.failureClear resultFound kindAt repr wrote, ?_⟩

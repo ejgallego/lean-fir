@@ -75,8 +75,7 @@ theorem compiledPap_rc_project
       let finalEnv := bind middleEnv decl.fvarId value
       bindParams target.params (captures ++ values) = .ok calleeEnv ∧
       lookup calleeEnv id = some value ∧
-      (∃ (i : Nat) (param : LCNF.Param .impure), target.params[i]? = some param ∧ param.fvarId = id ∧
-        (captures ++ values)[i]? = some value) ∧
+      ProjectedValue context.program target id (captures ++ values) value ∧
       (captures.size < target.params.size ∧ ∃ before, (∀ impl, ExecSteps impl (1 + steps.length)
         { program := context.program, control := .code (.let pap (rcPrefix pap.fvarId steps (.let decl k)))
           env, runtime }

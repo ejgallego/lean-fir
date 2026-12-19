@@ -54,39 +54,46 @@ run_cmd do
       unless st.host.failure?.isNone && stack == .i32 answer :: (rest ++ [.i64 77]) do
         throwError "wrong result or caller suffix for {d.name}"
 
--- The call slot has the general object kind. Return the same tagged
--- input through either a general export or a more specific tagged one.
+-- The call slot is always general. Vary the selected parameter and
+-- the declared result independently. The value is a tag even when
+-- the static comparison alone cannot establish the narrower result.
 open Fir.Wasm in
 run_cmd do
   let ty := LCNF.ImpureType.tobject
-  let callback := decl `project #[param x ty, param y ty, param z ty] ty (.code (.return x))
   let pap := letDecl c ty (.pap `project #[.fvar x])
   let grow := letDecl j ty (.fvar c #[.fvar y])
   let finish := letDecl r ty (.fvar j #[.fvar z])
   let body := LCNF.Code.let pap (.let grow (.let finish (.return r)))
-  for (expected, kind) in [(ty, AbiKind.tobject), (taggedType, .tagged)] do
-    let main := decl `entry #[param x ty, param y ty, param z ty] expected (.code body)
-    let prog : Fir.LeanIR.ImpureProgram := ⟨#[callback, main]⟩
-    unless supportedProgram prog && effectiveDeclarationResultKind? main == some kind do
-      throwError "unsupported or unexpected export kind"
-    let .ok compiled := checkUnifiedCompilation prog | throwError "check failed"
-    let .ok () := validateModule compiled.symbolic | throwError "module rejected"
-    let .done obs := runProgram 25 rejectExternals prog `entry
-        #[.object (.tagged 0), .object (.tagged 1), .object (.tagged 2)] | throwError "source timeout"
-    unless obs.outcome == .returned (.object (.tagged 0)) do throwError "source did not return a tag"
-    let m := compiled.target.wasmModule
-    let some index := m.findExport "entry" | throwError "no export"
-    let some sf := compiled.symbolic.functions[index - compiled.symbolic.imports.size]?
-      | throwError "missing entry row"
-    unless sf.name == `entry && sf.results == #[kind] &&
-        findLocalKind? (FirTalos.Correctness.functionBindings sf) r == some .tobject do
-      throwError "wrong slot or export kind"
-    let .Success [.i32 1, .i64 37] st := Wasm.run 256 m index (initialStore compiled.symbolic m)
-        [.i32 5, .i32 3, .i32 1, .i64 37] compiled.hosts.env | throwError "wrong stack"
-    unless st.host.failure?.isNone do throwError "host failure"
-    let some snap := st.host.closureApplication? | throwError "missing second call"
-    unless snap.function == `project && snap.arity == 3 &&
-        snap.captureKinds == #[.tobject, .tobject] do throwError "wrong enlarged receiver"
+  for (arg, slot) in [(ty, AbiKind.tobject), (taggedType, .tagged)] do
+    for (expected, kind) in [(ty, AbiKind.tobject), (taggedType, .tagged)] do
+      let callback := decl `project #[param x arg, param y ty, param z ty] ty (.code (.return x))
+      let main := decl `entry #[param x arg, param y ty, param z ty] expected (.code body)
+      let prog : Fir.LeanIR.ImpureProgram := ⟨#[callback, main]⟩
+      let selected := projectedKind? prog callback x
+      unless selected == some slot &&
+          selected.any (·.refines kind) == (kind == .tobject || slot == .tagged) do
+        throwError "wrong projected kind or static return test"
+      unless supportedProgram prog && closureFlowSafeProgram prog &&
+          effectiveDeclarationResultKind? main == some kind do
+        throwError "unsupported or unexpected export kind"
+      let .ok compiled := checkUnifiedCompilation prog | throwError "check failed"
+      let .ok () := validateModule compiled.symbolic | throwError "module rejected"
+      let .done obs := runProgram 25 rejectExternals prog `entry
+          #[.object (.tagged 0), .object (.tagged 1), .object (.tagged 2)] | throwError "source timeout"
+      unless obs.outcome == .returned (.object (.tagged 0)) do throwError "source did not return a tag"
+      let m := compiled.target.wasmModule
+      let some index := m.findExport "entry" | throwError "no export"
+      let some sf := compiled.symbolic.functions[index - compiled.symbolic.imports.size]?
+        | throwError "missing entry row"
+      unless sf.name == `entry && sf.results == #[kind] &&
+          findLocalKind? (FirTalos.Correctness.functionBindings sf) r == some .tobject do
+        throwError "wrong slot or export kind"
+      let .Success [.i32 1, .i64 37] st := Wasm.run 256 m index (initialStore compiled.symbolic m)
+          [.i32 5, .i32 3, .i32 1, .i64 37] compiled.hosts.env | throwError "wrong stack"
+      unless st.host.failure?.isNone do throwError "host failure"
+      let some snap := st.host.closureApplication? | throwError "missing second call"
+      unless snap.function == `project && snap.arity == 3 &&
+          snap.captureKinds == #[slot, .tobject] do throwError "wrong enlarged receiver"
 
 -- The returned tag cannot satisfy the same postcondition at the heap
 -- object kind. This rules out deriving a semantic coercion from word size.

@@ -95,8 +95,7 @@ theorem compiledPap_rc_reapply_return
           reserve))) :
     ∃ (value : Value) (final : RuntimeState) (next : Wasm.Store Host)
         (nextWitness : RefinementWitness) (physical : Wasm.Value),
-      (∃ (i : Nat) (param : LCNF.Param .impure), target.params[i]? = some param ∧ param.fvarId = id ∧
-        (captures ++ values ++ lastValues)[i]? = some value) ∧
+      ProjectedValue context.program target id (captures ++ values ++ lastValues) value ∧
       (∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
         ∃ c, findCell? final.heap l = some c ∧ c.live = true) ∧
       findCell? final.heap (runtime.nextLocation + 1) =
@@ -123,8 +122,11 @@ theorem compiledPap_rc_reapply_return
       (∀ externals fuel,
         (∃ st, runProgram fuel externals program spec.sourceDeclaration.name actuals runtime =
           .outOfFuel st) ↔ fuel < steps.length + later.length + 11) ∧
-      ∀ callerTail, ConcreteExportTerminatesWith hosts.env module.wasmModule label
-        initial (inputs ++ callerTail) (ExactReturnPost next physical callerTail) := by
+      (∀ callerTail, ConcreteExportTerminatesWith hosts.env module.wasmModule label
+        initial (inputs ++ callerTail) (ExactReturnPost next physical callerTail)) ∧
+      ((projectedKind? context.program target id).any (·.refines spec.sourceResultKind) = true →
+        ∀ tail, ConcreteExportTerminatesWith hosts.env module.wasmModule label
+          initial (inputs ++ tail) (RefinedReturnPost final value spec.sourceResultKind tail)) := by
   obtain ⟨resultCompiled, callSlot, nextAligned⟩ :=
     projection_generated_slots spec.toConcreteSupportedFunction producer call kindEq callKindEq
   have lastSlot := (rcPrefix_call_slot nextAligned again lastKindEq).1
@@ -143,7 +145,8 @@ theorem compiledPap_rc_reapply_return
     spec inputSize related returned (lookup_bind_self _ _ _) lastSlot (run rejectExternals).2
   rw [show steps.length + later.length + 11 = steps.length + 4 + later.length + 4 + 3 by omega]
   refine ⟨value, final, next, nextWitness, physical, position, live, second, first,
-    older, cursor, post, abi, table, desc, growth, frame, repr, ?_, ?_, exportRun⟩
+    older, cursor, post, abi, table, desc, growth, frame, repr, ?_, ?_, exportRun,
+    fun fits tail => position.exported fits post.related post.clear repr (exportRun tail)⟩
   · intro externals
     exact projection_entry_fuel spec entry bound (run externals).1 (lookup_bind_self _ _ _)
   · intro externals

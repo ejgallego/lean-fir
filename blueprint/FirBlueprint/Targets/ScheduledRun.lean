@@ -38,7 +38,7 @@ theorem scheduled_run (q : Invocation) {compiled : UnifiedCompilation}
     simp
     exact ⟨rfl, rfl⟩
   obtain ⟨_, env, captures, values, bindEq, _, evaluated, arguments, value, next, witness, out,
-      position, post, ext, relation, returned, cutoff, exported⟩ :=
+      projectionResult, post, ext, relation, returned, cutoff, exported⟩ :=
     checked_projection_return_at (entryKind := .tobject) (callKind := .tobject)
       (reserve := 0) (entry := entry q.steps) (target := project q.first)
       (pap := capture) (decl := applyPair) (fixed := #[.fvar u]) (args := #[.fvar p])
@@ -61,6 +61,7 @@ theorem scheduled_run (q : Invocation) {compiled : UnifiedCompilation}
   have captured : #[q.left] = captures := Except.ok.inj (first.symm.trans evaluated)
   have supplied : #[q.right] = values := Except.ok.inj (second.symm.trans arguments)
   subst captures values
+  have position := projectionResult.position
   have selected : value = q.answer := by
     have ps : (project q.first).params = #[param x ty, param y ty] := rfl
     unfold answer

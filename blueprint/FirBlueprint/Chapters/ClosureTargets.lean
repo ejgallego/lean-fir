@@ -3042,10 +3042,10 @@ continuation with the projected value. The source runtime after
 the take is also the runtime after the call.
 :::
 
-:::proof "closure-target-resumedprojection" (uses := "closure-origin-ready, closure-origin-projection, closure-target-wpcallee, closure-target-resumed")
+:::proof "closure-target-resumedprojection" (uses := "closure-origin-callee-weaken, closure-origin-ready, closure-origin-projection, closure-target-wpcallee, closure-target-resumed")
 Use ownership and liveness to justify consumption. Origin keeps
-the target name. The existing projection proof supplies the callee
-postcondition and the single structured execution.
+the target name. Weaken the projection postcondition to the facts
+needed for resumption and reuse the single structured execution.
 :::
 
 

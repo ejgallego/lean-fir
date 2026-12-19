@@ -81,8 +81,7 @@ theorem compiledPap_rc_projection_from_frame
         nextLocation := 1 }
     ∃ (value : Value) (next : Wasm.Store Host) (nextWitness : RefinementWitness)
         (physical : Wasm.Value),
-      (∃ (i : Nat) (param : LCNF.Param .impure), target.params[i]? = some param ∧ param.fvarId = id ∧
-        (captures ++ values)[i]? = some value) ∧
+      ProjectedValue context.program target id (captures ++ values) value ∧
       ExecutionState provider final next nextWitness reserve ∧
       w.Extends nextWitness ∧
       PhysicalValueRel nextWitness callKind physical value ∧
@@ -192,8 +191,7 @@ theorem compiledPap_rc_projection_return
         nextLocation := 1 }
     ∃ (value : Value) (next : Wasm.Store Host) (nextWitness : RefinementWitness)
         (physical : Wasm.Value),
-      (∃ (i : Nat) (param : LCNF.Param .impure), target.params[i]? = some param ∧ param.fvarId = id ∧
-        (captures ++ values)[i]? = some value) ∧
+      ProjectedValue context.program target id (captures ++ values) value ∧
       ExecutionState provider final next nextWitness reserve ∧
       (initialWitness sm.closureDispatch sm.closureDescriptors).Extends nextWitness ∧
       PhysicalValueRel nextWitness callKind physical value ∧

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ProjectedValue
 import FirBlueprint.Targets.NamedAlias
 import FirBlueprint.Targets.ReturnGeneratedRow
 import FirBlueprint.Targets.ReturnSupport
@@ -19,6 +20,22 @@ variable {context : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure}
   {env : Env} {runtime consumed : RuntimeState}
   {site : SaturatedClosureCallSite context decl env}
   {sm : Fir.Wasm.Module} {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
+
+/-- A caller may use any consequence of the callee's postcondition.
+Only the post changes. The represented argument row and actual call remain. -/
+theorem SaturatedCallee.mono
+    {r : SaturatedClosureCallResolution context runtime site}
+    {impl : ExternalImpl} {provider : ConcreteExternalImpl}
+    {w : RefinementWitness} {reserve : Nat}
+    {P Q : RuntimeState → Value → Wasm.Store Host → RefinementWitness → Prop}
+    (run : SaturatedCallee r sm target hosts impl provider consumed w reserve P)
+    (weaken : ∀ next value after witness,
+      P next value after witness → Q next value after witness) :
+    SaturatedCallee r sm target hosts impl provider consumed w reserve Q := by
+  intro start ix args indexEq ready related typed count
+  obtain ⟨_, _, _, _, _, _, _, _, post, same, done⟩ :=
+    run start ix args indexEq ready related typed count
+  exact ⟨_, _, _, _, _, _, _, _, weaken _ _ _ _ post, same, done⟩
 
 /-- Lookup needs only membership in the bound row. The value at a
 particular position can still depend on distinctness. -/
@@ -46,7 +63,10 @@ theorem projection_saturated_callee
     (impl : ExternalImpl) (provider : ConcreteExternalImpl) (consumed : RuntimeState)
     (witness : RefinementWitness) (reserve : Nat) :
     SaturatedCallee r sm target hosts impl provider consumed witness reserve
-      (fun next value after w => next = consumed ∧ lookup r.calleeEnv id = some value ∧
+      (fun next value after w =>
+      (∃ kind, projectedKind? context.program r.target id = some kind ∧
+        SemanticValueAtAbi kind value) ∧
+      next = consumed ∧ lookup r.calleeEnv id = some value ∧
         w = witness ∧ ExecutionState provider next after w reserve) := by
   have supported : WasmSupported context.program := spec.contextProgram.symm ▸ spec.programSupported
   have unique : context.program.NamesUnique := spec.contextProgram.symm ▸ spec.programNamesUnique
@@ -60,6 +80,8 @@ theorem projection_saturated_callee
   have declaration := r.bodyEq.trans (congrArg LCNF.DeclValue.code body)
   obtain ⟨locals, kind, added, found, fits⟩ :=
     supported_return_parameter supported r.targetFound declaration r.targetResult
+  have selected : projectedKind? context.program r.target id = some kind := by
+    simp [projectedKind?, added, found]
   have localEq := generated_parameter_local row added found
   rw [validated_semantic_parameters added r.parametersKnown] at found
   obtain ⟨value, read⟩ := projection_lookup r found
@@ -74,7 +96,8 @@ theorem projection_saturated_callee
   have call := row.callIndexEq
   rw [r.targetName, indexEq] at call
   obtain rfl := Option.some.inj call
-  refine ⟨callee, fn, row.targetFunction, consumed, value, start, witness, physical, ⟨rfl, read, rfl, state⟩, coherent,
+  refine ⟨callee, fn, row.targetFunction, consumed, value, start, witness, physical,
+    ⟨⟨kind, selected, typed.binding found read⟩, rfl, read, rfl, state⟩, coherent,
     ?_, WitnessTransport.refl _, HeaderCapacityTransport.refl _ _⟩
   rw [body]
   exact ⟨(parameter_return_source _ _ _ _ _ _ _).mpr ⟨rfl, read⟩, row.notImport, row.targetFunctionFound,
@@ -131,7 +154,7 @@ theorem reconstructed_projection_dispatch
   intro impl k capacity safe
   have callee := projection_saturated_callee spec r body safe impl provider
     t.runtime witness reserve
-  obtain ⟨next, value, after, updated, index, nextWitness, ⟨same, read, kept, final⟩, rest⟩ :=
+  obtain ⟨next, value, after, updated, index, nextWitness, ⟨_, same, read, kept, final⟩, rest⟩ :=
     dispatch impl k _ capacity callee
   rw [envEq] at read
   exact ⟨next, value, after, updated, index, nextWitness, same, read, kept, final, rest⟩

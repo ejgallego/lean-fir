@@ -901,10 +901,18 @@ therefore holds exactly when the export does not promise a tag. The
 [execution controls](../blueprint/Tests/ClosureRc.lean) keep the call
 slot general and check both general and heap-only exports.
 
-These results describe the value returned by a completed execution.
-To establish a precise result before running a projection, a caller
-can use the kind of the selected parameter or evidence about its value.
-Tracking that evidence across further calls remains a separate step.
+A [projection](../blueprint/FirBlueprint/Targets/ProjectedValue.lean)
+also carries the kind found in the callee's parameter table. The callee
+already receives a typed argument at that position. Storing the word in
+a general object slot leaves this fact intact. If the parameter kind
+refines the declared result, the prepared projection satisfies the public
+condition for every caller suffix. The [two-call proof](../blueprint/FirBlueprint/Targets/CompiledPapRcReapplyReturn.lean)
+uses the same argument for the effective result of a generated export.
+
+This comparison is sufficient. A general object parameter can still
+receive a tag. The [projection controls](../blueprint/Tests/ClosureProjection.lean)
+vary the two kinds independently and check the returned tag even when
+the parameter alone cannot establish the promised shape.
 
 ## Reproduction and limits
 

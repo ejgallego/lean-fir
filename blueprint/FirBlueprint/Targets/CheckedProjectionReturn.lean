@@ -66,8 +66,7 @@ theorem checked_projection_return_at
           nextLocation := 1 }
       ∃ (value : Value) (next : Wasm.Store Host) (nextWitness : RefinementWitness)
           (physical : Wasm.Value),
-        (∃ (i : Nat) (param : LCNF.Param .impure), target.params[i]? = some param ∧ param.fvarId = id ∧
-          (captures ++ values)[i]? = some value) ∧
+        ProjectedValue program target id (captures ++ values) value ∧
         ExecutionState provider final next nextWitness reserve ∧
         w.Extends nextWitness ∧
         PhysicalValueRel nextWitness callKind physical value ∧
@@ -110,6 +109,7 @@ theorem checked_projection_return_at
     (fun _ _ => .inr objectResult) newCompiled arguments
     saturated newRefine size (by simpa only [ClosureLayout.ofCaptures, bytes] using state)
     (by rw [spec.contextProgram]; exact aligned) dispatch descriptors
+  rw [spec.contextProgram] at callResult
   rw [entryEq] at callResult bound
   exact ⟨compatible, env, captures, values, bound, fresh, evaluated, arguments, callResult⟩
 
@@ -161,8 +161,7 @@ theorem checked_projection_return
           nextLocation := 1 }
       ∃ (value : Value) (next : Wasm.Store Host) (nextWitness : RefinementWitness)
           (physical : Wasm.Value),
-        (∃ (i : Nat) (param : LCNF.Param .impure), target.params[i]? = some param ∧ param.fvarId = id ∧
-          (captures ++ values)[i]? = some value) ∧
+        ProjectedValue program target id (captures ++ values) value ∧
         ExecutionState provider final next nextWitness reserve ∧
         (initialWitness compiled.symbolic.closureDispatch compiled.symbolic.closureDescriptors).Extends nextWitness ∧
         PhysicalValueRel nextWitness callKind physical value ∧

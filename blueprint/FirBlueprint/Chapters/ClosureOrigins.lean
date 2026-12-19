@@ -21,6 +21,7 @@ import FirBlueprint.Targets.PairAcceptance
 import FirBlueprint.Targets.PairScheduleExport
 import FirBlueprint.Targets.ExportResult
 import FirBlueprint.Targets.TerminalReturn
+import FirBlueprint.Targets.ProjectedValue
 import FirBlueprint.Targets.CheckedProjectionPair
 import FirBlueprint.Targets.CheckedUnderapplicationReturn
 import FirBlueprint.Targets.ShortCallControl
@@ -907,16 +908,39 @@ then use the return instruction rule with the recovered value.
 Its only use of the context is to read that local.
 :::
 
-:::theorem "closure-origin-projection" (parent := "execution") (uses := "closure-origin-callee, closure-origin-safe") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_saturated_callee") (autoDeps := false)
+:::definition "closure-origin-selected-kind" (parent := "execution") (uses := "abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projectedKind?") (autoDeps := false)
+Build the parameter table used by validation and look up the variable
+returned by the projection. This reads the parameter kind before the
+caller stores the result in a possibly less precise slot.
+:::
+
+:::definition "closure-origin-selected-value" (parent := "execution") (uses := "closure-origin-selected-kind, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ProjectedValue") (autoDeps := false)
+The selected value occurs in the argument row at the position of the
+returned parameter. It inhabits the kind recorded for that parameter.
+:::
+
+:::theorem "closure-origin-callee-weaken" (parent := "execution") (uses := "closure-origin-callee") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.SaturatedCallee.mono") (autoDeps := false)
+A saturated callee also establishes any consequence of its postcondition.
+:::
+
+:::proof "closure-origin-callee-weaken" (uses := "closure-origin-callee")
+Reuse the execution on the same inputs. Apply the implication to its
+postcondition at the actual runtime, result, store and witness.
+:::
+
+:::theorem "closure-origin-projection" (parent := "execution") (uses := "closure-origin-selected-kind, semantic-value-at-abi, closure-origin-callee, closure-origin-safe") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_saturated_callee") (autoDeps := false)
 In a supported caller, a resolved
 projection satisfying the safety condition meets the callee premise.
 The resulting runtime is the one at entry and the returned value is
-the selected parameter.
+the selected parameter. The value inhabits the kind found in the
+parameter table.
 :::
 
 :::proof "closure-origin-projection" (uses := "closure-origin-generated, closure-origin-checked, closure-origin-local, closure-origin-semantic, closure-origin-lookup, closure-origin-typed, closure-origin-body, closure-origin-one")
 Recover the generated row and align its parameter kinds with
-validation. Locate the binding and construct the physical entry frame.
+validation. The typed argument bindings at entry give the semantic kind
+at the very same lookup that identifies the physical parameter local.
+Construct the physical entry frame.
 For the body proof, keep the generated locals and use the caller's
 cache list. This gives coherent contexts and leaves the returned
 variable's lookup unchanged. The store, witness and
@@ -1143,13 +1167,14 @@ Resolve the local, use the return rule for the exact physical value,
 then lift it through the body and apply the export entry rule.
 :::
 
-:::theorem "closure-origin-projection-step" (parent := "execution") (uses := "concrete-runtime-relation, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledProjection_step") (autoDeps := false)
+:::theorem "closure-origin-projection-step" (parent := "execution") (uses := "closure-origin-selected-value, concrete-runtime-relation, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledProjection_step") (autoDeps := false)
 Consider an adapted let that saturates a projection through a closure
 in a caller local. Assume a successful source take and room for its
 captures, the selected target and compatible argument and result kinds,
 the local layout and related states. Four source steps
 bind the projected value. Its parameter position selects the same value
-from the captures followed by the arguments. The compiled call carries
+from the captures followed by the arguments. The value retains its
+parameter kind. The compiled call carries
 the continuation proof back to the let with the same reserve.
 :::
 
@@ -1161,13 +1186,13 @@ Match the slot to the enclosing let, identify the parameter position
 and compose the continuation with the call.
 :::
 
-:::theorem "closure-origin-block" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-retain-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_project") (autoDeps := false)
+:::theorem "closure-origin-block" (parent := "execution") (uses := "closure-origin-selected-value, concrete-runtime-relation, unified-reuse-closure-retain-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_project") (autoDeps := false)
 A generated partial application, checked count operations and a
 saturated projection reach the continuation after five source steps
 plus the count schedule. The sole allocation is the parent. Under
 the creation, selection, ABI and state conditions, require
 liveness and room for the captures before allocation. The continuation
-receives the chosen argument. The remaining count
+receives the chosen argument with its parameter kind. The remaining count
 determines whether the captures acquire extra references.
 :::
 
@@ -1190,7 +1215,7 @@ identifies a mapped location. The reverse heap relation supplies
 a source cell and places it below the frontier.
 :::
 
-:::theorem "closure-origin-reapply" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-enlarged-room, unified-reuse-closure-child-count") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply") (autoDeps := false)
+:::theorem "closure-origin-reapply" (parent := "execution") (uses := "closure-origin-selected-value, concrete-runtime-relation, unified-reuse-closure-enlarged-room, unified-reuse-closure-child-count") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply") (autoDeps := false)
 Create a partial application and call it twice. Both argument rows
 are nonempty and together with the captures fill the parameter row
 exactly. Each call may follow a sequence of increments and
@@ -1201,7 +1226,8 @@ conditions, related initial states with space for both allocations, and
 the initial ownership condition for the combined captures.
 
 Eight source transitions plus one per count operation bind the value
-at the selected position across all three rows. References in the first
+at the selected position across all three rows, with the kind recorded
+for the parameter. References in the first
 two rows remain live. Each take consumes one owner. A shared take
 increments every ordinary child once per occurrence, including the first
 closure if the second call captures it. The compiled block establishes
@@ -1220,7 +1246,20 @@ Compose the two lookup effects on older cells, the source paths and
 the Wasm continuation proofs.
 :::
 
-:::theorem "closure-origin-reapply-export" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-enlarged-room, unified-reuse-closure-child-count, physical-value-relation, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply_return") (autoDeps := false)
+:::theorem "closure-origin-selected-export" (parent := "execution") (uses := "closure-origin-selected-value, physical-value-relation, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ProjectedValue.exported") (autoDeps := false)
+Suppose the exported word represents the selected value and the final
+runtime is related and free of failure. If the projected parameter kind
+refines the promised kind, the exact return satisfies the public result
+condition with the same caller suffix.
+:::
+
+:::proof "closure-origin-selected-export" (uses := "closure-origin-exact-post, closure-origin-represented-return")
+Read the parameter kind from the selection evidence. Refinement gives
+the required source type. Transport the existing representation at
+the final store of the exact execution.
+:::
+
+:::theorem "closure-origin-reapply-export" (parent := "execution") (uses := "closure-origin-selected-value, concrete-runtime-relation, unified-reuse-closure-enlarged-room, unified-reuse-closure-child-count, physical-value-relation, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply_return") (autoDeps := false)
 Suppose an ordinary supported export creates a partial application,
 underapplies it, saturates the result and returns the selected parameter.
 Both calls may have checked count schedules. Assume the selection,
@@ -1235,17 +1274,20 @@ schedules. Below it the runner exhausts its fuel. At or above it the
 source returns the argument at the selected position across the three
 rows. The Wasm export returns its physical representation above any
 caller stack suffix. The final state retains the block's lookup facts
-for both parents and every older address.
+for both parents and every older address. When the selected parameter
+kind refines the effective result kind, every suffix also admits the
+public return condition at that kind.
 :::
 
-:::proof "closure-origin-reapply-export" (uses := "closure-origin-slots, closure-origin-counted-slot, closure-origin-input, unified-reuse-closure-pap-operands-void, closure-origin-reapply, closure-origin-fuel, closure-origin-export")
+:::proof "closure-origin-reapply-export" (uses := "closure-origin-selected-export, closure-origin-slots, closure-origin-counted-slot, closure-origin-input, unified-reuse-closure-pap-operands-void, closure-origin-reapply, closure-origin-fuel, closure-origin-export")
 Resolve the first two destinations at entry. The residual alignment
 after the first call supplies the final destination across the second
 count sequence. Recover the entry frame from the argument relation,
 normalize void operands and apply the two-call block. Its eight steps
 plus the count edits reach the final return. Invocation, return and
 observation cost one unit each. The final local supplies the physical
-word and the block lifts the return through both calls.
+word and the block lifts the return through both calls. Use the selected
+parameter kind to refine that exact return when the comparison succeeds.
 :::
 
 :::theorem "closure-origin-emptycapture" (parent := "execution") (uses := "concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.noHeapCaptures_of_empty") (autoDeps := false)
@@ -1256,9 +1298,10 @@ Even if the concrete heap stores promoted tags, a related environment over an em
 The empty heap has frontier zero. No location is smaller.
 :::
 
-:::theorem "closure-origin-named" (parent := "execution") (uses := "return-post, closure-origin-frame") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_projection_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_projection_from_frame") (autoDeps := false)
+:::theorem "closure-origin-named" (parent := "execution") (uses := "closure-origin-selected-value, return-post, closure-origin-frame") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_projection_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_projection_from_frame") (autoDeps := false)
 A supported export that saturates a projection returns the selected
-argument on both machines. The source needs exactly eight units of fuel
+argument on both machines and records its parameter kind. The source
+needs exactly eight units of fuel
 plus the length of the accepted count schedule. The target preserves
 the caller's stack suffix and represents the exact singleton heap.
 
@@ -1710,7 +1753,7 @@ precise alternative and verifies refinement. Keeping the declared kind
 also works because every kind refines itself.
 :::
 
-:::theorem "closure-origin-pipeline" (parent := "execution") (uses := "return-post, closure-origin-row-fit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_return_at") (autoDeps := false)
+:::theorem "closure-origin-pipeline" (parent := "execution") (uses := "closure-origin-selected-value, return-post, closure-origin-row-fit") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_return, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_projection_return_at") (autoDeps := false)
 Start with a checked compilation, safe closure flow and a nonempty
 row of related inputs. The caller creates a partial application,
 adjusts its count, saturates it with a nonempty argument row and
@@ -1721,6 +1764,7 @@ can be returned from either row.
 
 Under the count, arity, import and space bounds, the source returns
 the selected element at exactly eight steps plus the schedule length.
+It inhabits the kind of the projected parameter.
 The Wasm export returns a related value and preserves the caller's
 stack suffix. This applies at the initial store and at a prepared
 store with the same closure tables, alignment and empty source runtime.

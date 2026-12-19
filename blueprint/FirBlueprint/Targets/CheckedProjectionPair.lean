@@ -103,7 +103,7 @@ theorem checked_projection_pair
   obtain ⟨_, positive, _, related, bound, capture, supplied, _⟩ :=
     projection_two_inputs compiled.symbolic distinct a b ha hb
   obtain ⟨env, captures, values, bindEq, fresh, evaluated, arguments, value, next, witness, physical,
-      position, state, _, relation, returned, cutoff, exported⟩ :=
+      projectionResult, state, _, relation, returned, cutoff, exported⟩ :=
     checked_projection_return (entryKind := .tobject) (callKind := .tobject) (reserve := 0)
       (provider := provider) checked flow entryFound entryCode
       (by rw [entryType]; rfl) producer call (by rw [papType]; rfl) (by rw [declType]; rfl)
@@ -117,6 +117,7 @@ theorem checked_projection_pair
       (by rw [targetParams]; change 2 < UInt32.size; decide) size
       (by rw [show (#[LCNF.Arg.fvar p.fvarId] : Array (LCNF.Arg .impure)).size = 1 from rfl]
           decide)
+  have position := projectionResult.position
   rw [params, bound] at bindEq
   cases bindEq
   rw [capture] at evaluated

@@ -91,8 +91,7 @@ theorem compiledPap_rc_reapply
       let finalEnv := bind nextEnv last.fvarId value
       bindParams target.params (captures ++ values ++ lastValues) = .ok calleeEnv ∧
       lookup calleeEnv id = some value ∧
-      (∃ (i : Nat) (param : LCNF.Param .impure), target.params[i]? = some param ∧ param.fvarId = id ∧
-        (captures ++ values ++ lastValues)[i]? = some value) ∧
+      ProjectedValue context.program target id (captures ++ values ++ lastValues) value ∧
       (∀ l, Value.object (.heap l) ∈ (captures ++ values).toList →
         ∃ c, findCell? final.heap l = some c ∧ c.live = true) ∧
       findCell? final.heap (runtime.nextLocation + 1) =

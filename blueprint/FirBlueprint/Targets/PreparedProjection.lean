@@ -63,8 +63,7 @@ theorem checked_prepared_projection
           nextLocation := 1 }
       ∃ (value : Value) (next : Wasm.Store Host) (nextWitness : RefinementWitness)
           (physical : Wasm.Value),
-        (∃ (i : Nat) (param : LCNF.Param .impure), target.params[i]? = some param ∧ param.fvarId = id ∧
-          (captures ++ values)[i]? = some value) ∧
+        ProjectedValue program target id (captures ++ values) value ∧
         ExecutionState provider final next nextWitness reserve ∧
         (∀ (i : Nat) (tag : UInt64), actuals[i]? = some (.object (.tagged tag)) →
           ∃ word : Word32, inputs.reverse[i]? = some (.i32 (UInt32.ofNat word.value)) ∧
@@ -82,10 +81,13 @@ theorem checked_prepared_projection
         (∀ callerTail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule entry.name.toString
           (replaceHeap start heap) (inputs ++ callerTail)
           (ExactReturnPost next physical callerTail)) ∧
-        ∀ tail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule entry.name.toString
+        (∀ tail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule entry.name.toString
           (replaceHeap start heap) (inputs ++ tail) (RefinedReturnPost final value entryKind tail) ↔
           (entryKind = .object → ∃ l, value = .object (.heap l)) ∧
-          (entryKind = .tagged → ∃ n, value = .object (.tagged n)) := by
+          (entryKind = .tagged → ∃ n, value = .object (.tagged n))) ∧
+        ((projectedKind? program target id).any (·.refines entryKind) = true →
+          ∀ tail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule entry.name.toString
+            (replaceHeap start heap) (inputs ++ tail) (RefinedReturnPost final value entryKind tail)) := by
   obtain ⟨initial, abi⟩ :=
     papInitial_state compiled.symbolic compiled.target.wasmModule program provider _ fits
   obtain ⟨heap, inputs, w, encoded, cursor, ext, keep, ready, row⟩ :=
@@ -100,7 +102,8 @@ theorem checked_prepared_projection
       ready (abi.ofPersistent keep) ext.closureDispatch ext.closureDescriptors
   refine ⟨env, captures, values, bound, fresh, captured, supplied, value, next, witness,
     physical, selected, state, ?_, ?_, repr, returned, cutoff, exported,
-    fun tail => compatible_export_iff compatible state.related state.clear repr (exported tail)⟩
+    fun tail => compatible_export_iff compatible state.related state.clear repr (exported tail),
+    fun fits tail => selected.exported fits state.related state.clear repr (exported tail)⟩
   · intro i tag h
     obtain ⟨_, word, _, _, atIndex, read⟩ :=
       embedRow_tagged_readTag_witnessExtension row grows state.related.heap

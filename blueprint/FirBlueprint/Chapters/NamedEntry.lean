@@ -1013,7 +1013,7 @@ For a successful entry, subtract the exact preparation cost from the final budge
 tag := "prepared-projection"
 %%%
 
-:::theorem "named-entry-preparedprojection" (parent := "execution") (uses := "closure-origin-row-fit, named-entry-embed, named-entry-rowbytes, named-entry-portable, semantic-value-at-abi, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.checked_prepared_projection") (autoDeps := false)
+:::theorem "named-entry-preparedprojection" (parent := "execution") (uses := "closure-origin-selected-value, closure-origin-row-fit, named-entry-embed, named-entry-rowbytes, named-entry-portable, semantic-value-at-abi, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.checked_prepared_projection") (autoDeps := false)
 Start with a nonempty portable row at the declared ABI. The two argument
 rows fit at the capture count and the callback result refines the call
 kind. The call can return a scalar or use the general object kind for an
@@ -1024,10 +1024,11 @@ plus the schedule length. Every original tag is readable in the final heap,
 as is the selected result whenever it is a tag. For every caller suffix,
 the public postcondition at the declared result kind holds exactly when
 a heap-only result selects a heap reference and a tag-only result selects
-a tag.
+a tag. A sufficient static test is that the projected parameter kind
+refines the declared result kind, even if the call slot is more general.
 :::
 
-:::proof "named-entry-preparedprojection" (uses := "closure-origin-compatible-export, unified-reuse-closure-pap-initial, named-entry-embedrows, closure-origin-pipeline, named-entry-embedread, named-entry-warmread")
+:::proof "named-entry-preparedprojection" (uses := "closure-origin-selected-export, closure-origin-compatible-export, unified-reuse-closure-pap-initial, named-entry-embedrows, closure-origin-pipeline, named-entry-embedread, named-entry-warmread")
 Establish the initial execution state at the combined cost. Embedding the
 row preserves both closure tables and their alignment. Apply the projection
 theorem at the resulting store. Extend the row relation to the final witness
@@ -1035,7 +1036,8 @@ and decode the input tags there. If the result is a tag, the value
 relation forces the call kind to be object-like. The general object
 representation then lets us read the tag from the final heap. Apply the
 export criterion to the compatible slot, the exact run and its final
-runtime relation.
+runtime relation. The projected parameter gives the sufficient test on
+that same execution.
 :::
 
 :::theorem "named-entry-pairdomain" (parent := "execution") (uses := "closure-origin-trial, named-entry-freshinputs, named-entry-embed, named-entry-tagstore, named-entry-rowbytes") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.freshInputs?_entry_domain, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.rowBytes_entry, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.embedInputs?_entry") (autoDeps := false)
