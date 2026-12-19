@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.UnifiedLiveCount
 import FirBlueprint.Targets.UnifiedPrefixGuard
 import FirBlueprint.Targets.UnifiedCapacity
 
@@ -128,16 +129,6 @@ theorem accepts_iff (test : Scenario) (x : UInt64) (fuel : Nat) :
     diagnostic]
   split <;> simp <;> omega
 
-theorem rcBound {heap w s l c} (related : LiveHeapRel heap w s)
-    (found : findCell? s.heap l = some c) (live : c.live = true) : c.rc < UInt32.size := by
-  obtain ⟨_, _, cell⟩ := related.semanticToConcrete _ _ found
-  have bounded (header : Header) (eq : header.refCount.toNat = c.rc) : c.rc < UInt32.size :=
-    eq ▸ UInt32.toNat_lt_size header.refCount
-  cases cell.live_of_eq_true live with
-  | constructor _ _ _ _ _ eq | boxed _ _ _ eq | natural _ _ _ eq
-  | integer _ _ _ eq | string _ _ _ eq | array _ _ _ eq => exact bounded _ eq
-  | closure rel => cases rel with | closure _ _ _ _ _ _ _ eq => exact bounded _ eq
-
 def resultKind : Scenario → AbiKind
   | .unbox => .uint32
   | _ => .tobject
@@ -164,7 +155,7 @@ theorem impossible (test : Scenario) (x : UInt64) (bad : test ≠ .push)
     cases repr <;> rename_i value <;> cases value
   | increment | get =>
     exact Nat.lt_irrefl UInt32.size
-      (rcBound (l := 0) (c := boxCell x UInt32.size) related.heap (by rw [← heap]; rfl) rfl)
+      (liveCount_fits (l := 0) (c := boxCell x UInt32.size) related.heap (by rw [← heap]; rfl) rfl)
   | push => contradiction
 
 /-- Compilation, a represented input, available address space and a

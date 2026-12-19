@@ -1,3 +1,5 @@
+import FirBlueprint.Targets.RcCaptureTransport
+import FirBlueprint.Targets.DispatchCapacity
 import Fir.Wasm.Concrete.GlobalCorrectness
 import Fir.Wasm.Concrete.ClosureAllocationCorrectness
 
@@ -5,43 +7,37 @@ open Lean Fir.Wasm.Concrete Fir.LeanIR.Impure
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-/-- Allocating a fresh closure via `semanticClosureResult` preserves both the
-liveness of all heap locations referenced by `captures` and the referenced-only
-capture reference-count capacity bound, since every pre-existing live location
-lies strictly below `runtime.nextLocation`. -/
+/-- A fresh PAP and subsequent edits to its header leave previously
+captured cells untouched. Membership rules out the fresh address.
+The caller can budget once on the heap before allocation. -/
 theorem papFresh_captures
     {concrete : ConcreteRuntimeState} {witness : RefinementWitness}
-    {runtime : RuntimeState} {fn : Name} {arity : Nat} {captures : Array Value}
+    {runtime after : RuntimeState} {fn : Name} {arity : Nat} {captures : Array Value}
     (related : ConcreteRuntimeRel concrete witness runtime)
     (refs : ∀ l, Value.object (.heap l) ∈ captures.toList →
       ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
-    (bounds : ∀ loc c, Value.object (.heap loc) ∈ captures.toList →
-      findCell? runtime.heap loc = some c → c.live = true →
-      c.rc + (captures.toList.countP fun v => match v with
-        | .object (.heap l) => l == loc
-        | _ => false) < UInt32.size) :
+    (bounds : RetainCounts runtime captures.toList)
+    (same : ∀ l, l ≠ runtime.nextLocation → findCell? after.heap l =
+      findCell? (semanticClosureResult runtime fn arity captures).heap l) :
+    Value.object (.heap runtime.nextLocation) ∉ captures.toList ∧
     (∀ l, Value.object (.heap l) ∈ captures.toList →
-      ∃ c, findCell? (semanticClosureResult runtime fn arity captures).heap l = some c ∧
-        c.live = true) ∧
-    (∀ loc c, Value.object (.heap loc) ∈ captures.toList →
-      findCell? (semanticClosureResult runtime fn arity captures).heap loc = some c →
-      c.live = true →
-      c.rc + (captures.toList.countP fun v => match v with
-        | .object (.heap l) => l == loc
-        | _ => false) < UInt32.size) := by
-  refine ⟨?_, ?_⟩
-  · intro l hMem
-    obtain ⟨c, hFound, hLive⟩ := refs l hMem
-    have hFresh : l ≠ runtime.nextLocation :=
-      Nat.ne_of_lt (related.heap.locationsBeforeNext l c hFound)
-    refine ⟨c, ?_, hLive⟩
-    simpa [semanticClosureResult, findCell?, Ne.symm hFresh] using hFound
-  · intro loc c hMem hFoundAfter hLive
-    obtain ⟨c₀, hFound₀, _⟩ := refs loc hMem
-    have hFresh : loc ≠ runtime.nextLocation :=
-      Nat.ne_of_lt (related.heap.locationsBeforeNext loc c₀ hFound₀)
-    have hFound : findCell? runtime.heap loc = some c := by
-      simpa [semanticClosureResult, findCell?, Ne.symm hFresh] using hFoundAfter
-    exact bounds loc c hMem hFound hLive
+      ∃ c, findCell? after.heap l = some c ∧ c.live = true) ∧
+    CaptureRoom after runtime.nextLocation captures := by
+  have absent := rcCapture_notCaptured_of_none (l := runtime.nextLocation) refs (by
+    cases h : findCell? runtime.heap runtime.nextLocation with
+    | none => rfl
+    | some c => exact (Nat.lt_irrefl _ (related.heap.locationsBeforeNext _ c h)).elim)
+  have frame : ∀ l, l ≠ runtime.nextLocation → findCell? after.heap l =
+      findCell? runtime.heap l := by
+    intro l ne
+    rw [same l ne]
+    simp [semanticClosureResult, findCell?, Ne.symm ne]
+  obtain ⟨live, counts⟩ := rcCapture_transport
+    (P := fun l c => c.rc + retainDemand captures.toList l c.persistent < UInt32.size)
+    frame absent refs bounds
+  refine ⟨absent, live, ?_⟩
+  intro l c member found active
+  rw [ite_eq_right (show l ≠ runtime.nextLocation from fun e => absent (e ▸ member))]
+  exact counts l c member found active
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

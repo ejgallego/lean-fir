@@ -1,4 +1,5 @@
-import FirBlueprint.Targets.UnifiedFailureExamples
+import FirBlueprint.Targets.UnifiedCapacity
+import FirBlueprint.Targets.UnifiedLiveCount
 import FirBlueprint.Targets.UnifiedNamedExecution
 
 /-! A boxed UInt64 followed by one variable reference-count increment.
@@ -10,7 +11,6 @@ open Fir.LeanIR (ImpureProgram)
 open FirTalos.Concrete FirTalos.Correctness
 open FirBlueprint.Contracts.UnifiedFragment
 open private validationExternals from Fir.Validation.LCNF
-open FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples (rcBound)
 open LCNF.ImpureType (tobject uint64)
 
 namespace FirBlueprint.Targets.UnifiedFragment.Increment
@@ -146,7 +146,7 @@ private theorem impossiblePost (amount : Nat) (payload : UInt64)
     (post : RefinedReturnPost (finalRuntime payload amount) pointer .tobject [] store results) :
     False := by
   rcases post with ⟨witness, physical, related, clear, repr, result⟩
-  have refBound := rcBound (l := 0) (c := boxCell payload (1 + amount)) related.heap
+  have refBound := liveCount_fits (l := 0) (c := boxCell payload (1 + amount)) related.heap
     (by simp [finalRuntime, boxedRuntime, boxCell, findCell?]) (by simp [boxCell])
   have actualBound : 1 + amount < UInt32.size := by simpa [boxCell] using refBound
   exact False.elim (overflow actualBound)

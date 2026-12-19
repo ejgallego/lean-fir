@@ -82,9 +82,7 @@ theorem compiled_saturated_dispatch
     (state : ExecutionState provider runtime initial witness reserve)
     (aligned : ClosureAllocationsAbiAligned context.program witness)
     (lengths : (functionBindings sf).length = locals.params.length + locals.locals.length)
-    (capacity : ∀ l cell, findCell? runtime.heap l = some cell → cell.live = true →
-      cell.rc + r.captures.toList.countP
-        (fun v => match v with | .object (.heap x) => x == l | _ => false) < UInt32.size)
+    (capacity : CaptureRoom runtime r.location r.captures)
     (take : Fir.LeanIR.Impure.takeClosureApplication runtime r.location =
       .ok (consumed, r.function, r.arity, r.captures))
     {impl : ExternalImpl}
@@ -100,7 +98,7 @@ theorem compiled_saturated_dispatch
         runtime next env value initial after locals updated index witness nextWitness := by
   obtain ⟨ci, address, ri, closureFound, resultFound, kindAt, ref, mapped⟩ :=
     saturated_address spec site r related.stateRelated
-  have room := saturated_capture_capacity (captures := r.captures) r.cellFound (.of_bound capacity)
+  have room := saturated_capture_capacity (captures := r.captures) r.cellFound capacity
   obtain ⟨cases, generated⟩ := saturated_enumeration (closureIndex := ci)
     spec site r compiled adapted state.related state.tables.dispatch state.tables.descriptors.symm
     mapped room take
@@ -119,8 +117,7 @@ theorem compiled_saturated_dispatch
   obtain ⟨ctx, calleeFn, tf, next, value, after, nextWitness, physical, claimed, contexts, run⟩ :=
     callee selected.nextStore ix args indexEq middle argsRel typed count
   obtain ⟨updated, wrote, _, frame⟩ :=
-    resultLocal_set?_total (locals := locals) physical
-      (by rw [← lengths]; exact findFVar?_lt_length resultFound)
+    dispatchResultLocal_set?_total (locals := locals) physical resultFound lengths.le
   have step := saturated_source_result r take contexts run.successful.sourceResult k
   have dispatch := instructions_compileClosureDispatch _ generated closureFound resultFound
   rw [closure_site_compiledCode site compiled] at adapted
@@ -164,9 +161,7 @@ theorem reconstructed_saturated_dispatch
         ∃ r : SaturatedClosureCallResolution context s.runtime site,
           r.calleeCode = body ∧ r.calleeEnv = t.env ∧
           ∀ (impl : ExternalImpl) (k : LCNF.Code .impure) (post : RuntimeState → Value → Wasm.Store Host → RefinementWitness → Prop),
-          (∀ l cell, findCell? s.runtime.heap l = some cell → cell.live = true →
-            cell.rc + r.captures.toList.countP
-              (fun v => match v with | .object (.heap x) => x == l | _ => false) < UInt32.size) →
+          CaptureRoom s.runtime r.location r.captures →
           SaturatedCallee r sm target hosts impl provider t.runtime witness reserve post →
           ∃ next value after, ∃ updated : Wasm.Locals, ∃ index nextWitness,
             post next value after nextWitness ∧

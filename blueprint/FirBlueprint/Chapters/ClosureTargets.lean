@@ -1611,12 +1611,13 @@ Transport the witness in each direction. For a live closure read
 membership from its origin.
 :::
 
-:::theorem "closure-target-reached" (parent := "execution") (uses := "closure-target-candidates, closure-target-selectedsite, closure-target-comparison, closure-origin-host, named-source-entry, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.reachable_dispatch") (autoDeps := false)
+:::theorem "closure-target-reached" (parent := "execution") (uses := "closure-target-candidates, closure-target-selectedsite, closure-target-comparison, closure-origin-host, named-source-entry, finite_machine_steps, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.reachable_dispatch") (autoDeps := false)
 At a reachable focused application, replace the ordinary dispatch
 by the one selected from the program's partial applications. Assume
 source support, enough initial arguments, a host that injects no
 closures, local alignment, successful adaptation and resolution,
-related tables and space for every captured alias. If two source
+related tables and room for the captures at the location identified
+by the invocation and its successful source take. If two source
 steps stage and perform the invocation, resolution is preserved in
 both directions. In the same Wasm module both tapes enter the same
 first matching body and store or both reach the unreachable instruction.
@@ -1624,7 +1625,7 @@ The filtered execution takes no more tests. This comparison stops
 before executing the selected body or the unreachable instruction.
 :::
 
-:::proof "closure-target-reached" (uses := "closure-target-focused, closure-target-ingress, closure-origin-capacity, closure-target-adaptcases, closure-target-executable, closure-target-rowfilter, closure-target-rowcode, closure-target-rowmatch, closure-target-siteresolution, closure-target-sitecode, closure-target-compare, closure-origin-uniform-room")
+:::proof "closure-target-reached" (uses := "closure-target-focused, closure-target-ingress, closure-origin-capacity, closure-target-adaptcases, closure-target-executable, closure-target-rowfilter, closure-target-rowcode, closure-target-rowmatch, closure-target-siteresolution, closure-target-sitecode, closure-target-compare")
 Recover the call from the two source steps and retain its name by
 origin. Bound reference counts including repeated captures. Resolve
 the ordinary cases and identify the filtered tape by ordered row
@@ -3013,16 +3014,16 @@ agreement on the first hit and four fewer transitions per removed
 test in the visited prefix.
 :::
 
-:::theorem "closure-target-resumed" (parent := "execution") (uses := "closure-target-returnpair, closure-target-induction") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.structured_dispatch") (autoDeps := false)
-For an ordinary supported caller with a resolved saturated
-application, retain the live function. Assume the aligned runtime
-and tables, the caller's local layout, space for retaining captured
-aliases and a successful source take. One callee hypothesis gives
-the complete comparison through return and the caller's let write.
-All indices refer to the same module.
+:::theorem "closure-target-resumed" (parent := "execution") (uses := "closure-target-returnpair, closure-target-induction, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.structured_dispatch") (autoDeps := false)
+For an ordinary supported caller with a resolved saturated application,
+retain the live function. Assume the aligned runtime and tables, the
+caller's local layout, room for the resolved captures after decrementing
+the parent and a successful source take. One callee hypothesis gives the
+complete comparison through return and the caller's let write. All
+indices refer to the same module.
 :::
 
-:::proof "closure-target-resumed" (uses := "closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-target-firstcase, closure-origin-consumed, closure-target-assemblepath, closure-target-internal, closure-origin-bindings, closure-target-callstore, closure-origin-instructions, closure-target-rowfilter, closure-target-rowcode, closure-target-sitecode, closure-target-savings, closure-target-paths, closure-origin-resume, closure-origin-uniform-room")
+:::proof "closure-target-resumed" (uses := "closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-target-firstcase, closure-origin-consumed, closure-target-assemblepath, closure-target-internal, closure-origin-bindings, closure-target-callstore, closure-origin-instructions, closure-target-rowfilter, closure-target-rowcode, closure-target-sitecode, closure-target-savings, closure-target-paths, closure-origin-resume, closure-origin-write")
 Enumerate the generated cases and locate the first hit. Its store
 contains the application snapshot after the take. Assemble the
 physical arguments and recover the actual internal function. Use
@@ -3031,12 +3032,12 @@ dispatch prefixes. Transfer the result relation to the updated
 caller and count the removed tests.
 :::
 
-:::theorem "closure-target-resumedprojection" (parent := "execution") (uses := "closure-target-returnpair, closure-target-candidates, closure-origin-safe") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_dispatch_return") (autoDeps := false)
+:::theorem "closure-target-resumedprojection" (parent := "execution") (uses := "closure-target-returnpair, closure-target-candidates, closure-origin-safe, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_dispatch_return") (autoDeps := false)
 When the resolved callee is a safe parameter projection, the
 program's cache list is exact and the heap satisfies origin, the
 computed filter suffices. Require a positive count or persistence
 for the closure and liveness of heap captures, in addition to the
-state, alignment and capacity conditions. Both callers return to the
+state, alignment and room for the resolved captures. Both callers return to the
 continuation with the projected value. The source runtime after
 the take is also the runtime after the call.
 :::
@@ -3351,15 +3352,15 @@ before the first match. The budgets cover dispatch and the
 enclosing write, excluding the continuation's own requirements.
 :::
 
-:::theorem "closure-target-fuelprojection" (parent := "execution") (uses := "closure-target-fuelpair, closure-target-candidates, closure-origin-safe") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_dispatch_fuel") (autoDeps := false)
+:::theorem "closure-target-fuelprojection" (parent := "execution") (uses := "closure-target-fuelpair, closure-target-candidates, closure-origin-safe, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.projection_dispatch_fuel") (autoDeps := false)
 For a resolved saturated projection the ordinary call and the
 call restricted to scanned names satisfy this comparison. Assume
 a supported caller, related and aligned state, closure origin,
-correct cache and local layout, a safe take, sufficient count
-capacity and a safe projection.
+correct cache and local layout, a safe take, room for the resolved
+captures and a safe projection.
 :::
 
-:::proof "closure-target-fuelprojection" (uses := "closure-origin-ready, closure-origin-projection, closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-target-firstcase, closure-origin-consumed, closure-target-allreads, closure-target-branchfuel, closure-target-writefuel, closure-target-matchfuel, closure-origin-instructions, closure-target-rowfilter, closure-target-rowcode, closure-target-sitecode, closure-target-savings, closure-target-rowrank, closure-origin-resume, closure-target-resumefuel, closure-origin-uniform-room")
+:::proof "closure-target-fuelprojection" (uses := "closure-origin-ready, closure-origin-projection, closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-target-firstcase, closure-origin-consumed, closure-target-allreads, closure-target-branchfuel, closure-target-writefuel, closure-target-matchfuel, closure-origin-instructions, closure-target-rowfilter, closure-target-rowcode, closure-target-sitecode, closure-target-savings, closure-target-rowrank, closure-origin-resume, closure-target-resumefuel, closure-origin-write, closure-origin-bindings")
 Origin retains the live name. Identify the same first success
 in both chains and use the application snapshot to assemble its
 operands. The projection proof supplies the source result and

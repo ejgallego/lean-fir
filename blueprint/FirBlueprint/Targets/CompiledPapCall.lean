@@ -1,7 +1,6 @@
 import FirBlueprint.Targets.CompiledPap
 import FirBlueprint.Targets.ClosureSelection
 import FirBlueprint.Targets.ClosureCompiledSite
-import FirBlueprint.Targets.ClosureLiveCount
 import FirBlueprint.Targets.PapExclusiveTake
 import FirBlueprint.Targets.PapFreshCaptures
 
@@ -61,11 +60,7 @@ theorem compiledPap_then_underapply
       (params.extract captures.size (captures.size + newKinds.size)) = true)
     (refs : ∀ l, Value.object (.heap l) ∈ captures.toList →
       ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
-    (bounds : ∀ loc c, Value.object (.heap loc) ∈ captures.toList →
-      findCell? runtime.heap loc = some c → c.live = true →
-      c.rc + (captures.toList.countP fun v => match v with
-        | .object (.heap l) => l == loc
-        | _ => false) < UInt32.size)
+    (bounds : RetainCounts runtime captures.toList)
     (lengths : (functionBindings sf).length = locals.params.length + locals.locals.length)
     (envRelated : EnvLocalsRelated witness (functionBindings sf) env locals)
     (aligned : ClosureAllocationsAbiAligned context.program witness)
@@ -126,9 +121,10 @@ theorem compiledPap_then_underapply
       (semanticClosureResult runtime target.name target.params.size captures).heap
       runtime.nextLocation = some (semanticClosureCell target.name target.params.size captures) := by
     simp [semanticClosureResult, findCell?]
-  obtain ⟨midRefs, midBounds⟩ :=
-    papFresh_captures (fn := target.name) (arity := target.params.size) state.related refs bounds
-  have capacity := closureBounds_of_references midState.related midBounds
+  obtain ⟨_, midRefs, capacity⟩ :=
+    papFresh_captures (fn := target.name) (arity := target.params.size)
+      (after := semanticClosureResult runtime target.name target.params.size captures)
+      state.related refs bounds (fun _ _ => rfl)
   obtain ⟨j, secondSlot, _, valid, _⟩ :=
     papResult_slot (decl := decl) (locals := middleLocals) spec callSlot lengths'
   have operationCount := (runtimeOperations_le_imports

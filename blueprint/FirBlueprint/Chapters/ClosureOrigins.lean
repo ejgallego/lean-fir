@@ -671,14 +671,15 @@ Project the semantic typing facts from each related lane and apply
 the successful parameter binding. Count the physical lanes.
 :::
 
-:::theorem "closure-origin-write" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.dispatchResultLocal_set?_total") (autoDeps := false)
-For caller locals of the declared lengths, writing the resolved
-result slot succeeds, reads back the new value and preserves every other slot.
+:::theorem "closure-origin-write" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.dispatchResultLocal_set?_total") (autoDeps := false)
+If the binding list fits in the combined parameter and local slots,
+writing a resolved result slot succeeds. Reading it returns the written
+value and every other slot is unchanged.
 :::
 
 :::proof "closure-origin-write"
-The binding index lies in the combined parameter and local ranges.
-Split on which range contains it and use the update laws there.
+Resolution bounds the index by the length of the binding list.
+The local update laws then give both readback and preservation.
 :::
 
 :::definition "closure-origin-callee" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.SaturatedCallee") (autoDeps := false)
@@ -690,27 +691,28 @@ and caller contexts agree on program and cached declarations. The caller selects
 postcondition on the resulting runtime, value, store and witness.
 :::
 
-:::theorem "closure-origin-dispatcher" (parent := "execution") (uses := "closure-origin-callee, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiled_saturated_dispatch") (autoDeps := false)
+:::theorem "closure-origin-dispatcher" (parent := "execution") (uses := "closure-origin-callee, concrete-runtime-relation, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiled_saturated_dispatch") (autoDeps := false)
 Given a supported caller and a resolution, the compiled and adapted
 binding simulates the saturated source call and writes only the result
-slot. Assume the caller runtime, local layout, reuse facts and allocation
-descriptors agree, the take succeeds, the capture counts fit and the
-callee premise holds. The callee postcondition holds for the call result.
+slot. Assume the caller runtime, local layout, reuse facts and
+allocation descriptors agree, the take succeeds, the referenced cells
+have room after the parent decrement and the callee premise holds. The
+callee postcondition holds for the call result.
 :::
 
-:::proof "closure-origin-dispatcher" (uses := "closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-origin-first, closure-origin-consumed, closure-origin-bindings, closure-origin-write, closure-origin-resume, closure-origin-instructions, closure-origin-uniform-room")
+:::proof "closure-origin-dispatcher" (uses := "closure-origin-address, closure-origin-capacity, closure-origin-enumeration, closure-origin-first, closure-origin-consumed, closure-origin-bindings, closure-origin-write, closure-origin-resume, closure-origin-instructions")
 Recover the executable cases and select the first hit. Assemble
 the captures and supplied values in the resulting store. Invoke the
 callee with that store, then use its exact source result and the caller's
 result slot to resume the continuation. Compose the two capacity guarantees.
 :::
 
-:::theorem "closure-origin-simulation" (parent := "execution") (uses := "closure-origin-witness, closure-origin-callee, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reconstructed_saturated_dispatch") (autoDeps := false)
+:::theorem "closure-origin-simulation" (parent := "execution") (uses := "closure-origin-witness, closure-origin-callee, concrete-runtime-relation, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reconstructed_saturated_dispatch") (autoDeps := false)
 From a reconstructed call in an adapted, supported caller, the full
 table's matcher and the absence of an object gap yield a resolution at
 the observed callee entry. With the related caller state, allocation
-alignment, local lengths, capture bound and callee premise, the enclosing
-binding simulates the source call.
+alignment, local lengths, room for the resolved captures and the callee
+premise, the enclosing binding simulates the source call.
 :::
 
 :::proof "closure-origin-simulation" (uses := "closure-origin-transfer, closure-origin-allmatchers, closure-origin-dispatcher")
@@ -876,12 +878,13 @@ and use the return proofs on both machines. The store, witness and
 header capacity are unchanged during the body.
 :::
 
-:::theorem "closure-origin-projected" (parent := "execution") (uses := "closure-origin-witness, closure-origin-safe, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reconstructed_projection_dispatch") (autoDeps := false)
+:::theorem "closure-origin-projected" (parent := "execution") (uses := "closure-origin-witness, closure-origin-safe, concrete-runtime-relation, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.reconstructed_projection_dispatch") (autoDeps := false)
 When the observed body returns a parameter, the saturated dispatch
 simulation determines the result. Given the matcher, absence of an
-object gap, projection safety and the caller's state, cache, layout and
-capacity conditions, the continuation gets that binding in the runtime
-after taking the closure. The witness is unchanged and the target
+object gap, projection safety and the caller's state, cache and layout
+conditions, assume room for the resolved captures. The continuation
+gets that binding in the runtime after taking the closure. The
+witness is unchanged and the target
 execution state retains its allocation reserve.
 :::
 
@@ -1085,16 +1088,17 @@ Resolve the local, use the return rule for the exact physical value,
 then lift it through the body and apply the export entry rule.
 :::
 
-:::theorem "closure-origin-block" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_project") (autoDeps := false)
+:::theorem "closure-origin-block" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-retain-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_project") (autoDeps := false)
 A generated partial application, checked count operations and a
 saturated projection reach the continuation after five source steps
 plus the count schedule. The sole allocation is the parent. Under
-the creation, selection, cache, ABI, state and retention conditions,
-the continuation receives the chosen argument. The remaining count
+the creation, selection, cache, ABI and state conditions, require
+liveness and room for the captures before allocation. The continuation
+receives the chosen argument. The remaining count
 determines whether the captures acquire extra references.
 :::
 
-:::proof "closure-origin-block" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-rc-absent, unified-reuse-closure-pap-fresh, unified-reuse-closure-rc-transport, unified-reuse-closure-referenced-counts, unified-reuse-closure-rc-accounting, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, closure-origin-assemble, closure-origin-projection, closure-origin-dispatcher, closure-origin-position, closure-origin-four, unified-reuse-closure-take, unified-reuse-closure-take-frame")
+:::proof "closure-origin-block" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-pap-fresh, unified-reuse-closure-rc-accounting, unified-reuse-closure-rc-cells, unified-reuse-closure-rc-concat, closure-origin-assemble, closure-origin-projection, closure-origin-dispatcher, closure-origin-position, closure-origin-four, unified-reuse-closure-take, unified-reuse-closure-take-frame")
 Run the common creation prefix. Recover the selected site and its
 resolution. Derive retention capacity from the live captures, take
 the closure and apply the projection and dispatch proofs. Combine

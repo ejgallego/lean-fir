@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.UnifiedLiveCount
 import FirBlueprint.Targets.UnifiedScalarFlowSource
 
 /-! A tagged source value has no count to overflow. For an ordinary box,
@@ -125,7 +126,7 @@ theorem safe_of_related {heap w} (rel : LiveHeapRel heap w (after x rt rounds)) 
         exact Nat.lt_succ_self _
       rw [unchanged x more prior, held, ite_eq_right tagged]
       simp [findCell?]
-    have count := Diagnostic.Examples.rcBound rel present rfl
+    have count := liveCount_fits rel present rfl
     intro q mem
     rcases List.mem_cons.mp mem with rfl | old
     · exact count

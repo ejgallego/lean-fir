@@ -12,7 +12,7 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
 
 /-- Execute an underapplied let using the compiler's installed tables and a
-pre-call count bound. The generated import supplies both IDs. Consumption
+pre-call bound for the captures. The generated import supplies both IDs. Consumption
 leaves the allocation cursor in place and the new witness retains the tables. -/
 theorem generatedUnderapplication_dispatch
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
@@ -46,10 +46,7 @@ theorem generatedUnderapplication_dispatch
     (owned : 0 < cell.rc ∨ cell.persistent = true)
     (capturesLive : ∀ l, Value.object (.heap l) ∈ captures.toList →
       ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
-    (bounds : ∀ loc c, findCell? runtime.heap loc = some c → c.live = true →
-      c.rc + (captures.toList.countP fun v => match v with
-        | .object (.heap l) => l == loc
-        | _ => false) < UInt32.size)
+    (bounds : CaptureRoom runtime location captures)
     (aligned : ClosureAllocationsAbiAligned context.program witness)
     (dispatch : witness.closureDispatch = sm.closureDispatch)
     (descriptors : witness.closureDescriptors = sm.closureDescriptors)
@@ -78,7 +75,7 @@ theorem generatedUnderapplication_dispatch
           sourceEnv (.object (.heap consumed.nextLocation)) initial next locals updated
           resultIndex witness nextWitness := by
   obtain ⟨⟨consumed, taken⟩, capacity⟩ :=
-    closureApplication_ready found live objectEq owned capturesLive (.of_bound bounds)
+    closureApplication_ready found live objectEq owned capturesLive bounds
   obtain ⟨cursor, _⟩ := closureTake_frame taken
   obtain ⟨id, call⟩ := underapplication_callIndex spec site compiled adaptedCode
     selectedTarget parameters under heapResult argumentsRefine resultFound

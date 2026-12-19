@@ -1,7 +1,6 @@
 import FirBlueprint.Targets.PapCompileInversion
 import FirBlueprint.Targets.RcPrefixSimulation
 import FirBlueprint.Targets.RcCallCells
-import FirBlueprint.Targets.RcCaptureTransport
 import FirBlueprint.Targets.CompiledPapCall
 import FirBlueprint.Targets.PapVoidOperands
 
@@ -175,11 +174,7 @@ theorem compiledPap_rc_underapply
       (params.extract captures.size (captures.size + newKinds.size)) = true)
     (refs : ∀ l, Value.object (.heap l) ∈ captures.toList →
       ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
-    (bounds : ∀ loc c, Value.object (.heap loc) ∈ captures.toList →
-      findCell? runtime.heap loc = some c → c.live = true →
-      c.rc + (captures.toList.countP fun v => match v with
-        | .object (.heap l) => l == loc
-        | _ => false) < UInt32.size)
+    (bounds : RetainCounts runtime captures.toList)
     (lengths : (functionBindings sf).length = locals.params.length + locals.locals.length)
     (envRelated : EnvLocalsRelated witness (functionBindings sf) env locals)
     (aligned : ClosureAllocationsAbiAligned context.program witness)
@@ -240,15 +235,7 @@ theorem compiledPap_rc_underapply
   rw [argsEq, newCompiled] at siteArgs
   have kinds : site.argumentKinds = newKinds :=
     (congrArg Prod.snd (Except.ok.inj siteArgs)).symm
-  have fresh : findCell? runtime.heap runtime.nextLocation = none := by
-    cases h : findCell? runtime.heap runtime.nextLocation with
-    | none => rfl
-    | some c => exact (Nat.lt_irrefl _ (state.related.heap.locationsBeforeNext _ c h)).elim
-  have absent := rcCapture_notCaptured_of_none refs fresh
-  obtain ⟨allocatedRefs, allocatedBounds⟩ :=
-    papFresh_captures (fn := target.name) (arity := target.params.size) state.related refs bounds
-  obtain ⟨callRefs, callBounds⟩ := rcCapture_transport same absent allocatedRefs allocatedBounds
-  have capacity := closureBounds_of_references callState.related callBounds
+  obtain ⟨absent, callRefs, capacity⟩ := papFresh_captures state.related refs bounds same
   obtain ⟨j, secondSlot, _, valid, _⟩ :=
     papResult_slot (decl := decl) (locals := middleLocals) spec callSlot lengths'
   cases Option.some.inj (secondSlot.symm.trans secondFound)

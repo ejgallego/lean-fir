@@ -49,9 +49,7 @@ theorem reachable_dispatch
       Fir.LeanIR.Impure.takeClosureApplication s.runtime loc =
         .ok (consumed, fn, arity, caps) →
       v = .object (.heap loc) →
-      ∀ l cell, findCell? s.runtime.heap l = some cell → cell.live = true →
-        cell.rc + caps.toList.countP (fun a =>
-          match a with | .object (.heap x) => x == l | _ => false) < UInt32.size) :
+      CaptureRoom s.runtime loc caps) :
     let names := targets ctx.program
     let filtered := { ctx with closureCandidates? := some (candidates ctx.program) }
     ∃ site : SaturatedClosureCallSite ctx decl s.env, ∃ ci ri addr loc consumed fn arity caps
@@ -87,7 +85,7 @@ theorem reachable_dispatch
   obtain ⟨⟨cell, found, live, obj⟩, kept, strict, _⟩ :=
     takeClosure_of_closureHeap_targets reached.heap take
   have value := closure.symm.trans heap
-  have room := saturated_capture_capacity found (.of_bound (capacity _ _ _ _ caps take value))
+  have room := saturated_capture_capacity found (capacity _ _ _ _ caps take value)
   obtain ⟨cs, rows, _, numericEq⟩ :=
     closureDispatch_executableCandidates_of_compiled site
       (saturatedClosureCandidateAdapterResolver_of_pipeline adapted resolved) compiled numeric

@@ -1168,58 +1168,81 @@ run_cmd do
 -- cell and only an ordinary child gains references on a shared take.
 open Fir.Wasm.Concrete in
 run_cmd do
-  let d := decl `project #[param x objType, param s LCNF.ImpureType.void,
-      param y objType, param z objType] objType (.code (.return y))
-  let pap := letDecl c objType (.pap `project #[.fvar p, .erased, .fvar p])
-  for shared in [false, true] do
-    let main := decl `main #[param u u64Type, param p objType] objType
-      (.code (.inc p 1 true false (.let pap (passCode shared))))
-    let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, receiver false, main]⟩
-    let .ok full := lowerSupported prog | throwError "duplicate capture lowering"
-    let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
-      | throwError "duplicate capture filtered lowering"
-    for sm in [full, early] do
-      let .ok () := validateModule sm | throwError "invalid duplicate capture module"
-      let .ok adapted := FirTalos.adapt sm | throwError "adapter"
-      let .ok hosts := resolveHosts sm | throwError "hosts"
-      let m := adapted.wasmModule
-      let some index := m.findExport "main" | throwError "missing entry"
-      let init := initialStore sm m
-      let payload := (18446744073709551615 : UInt64)
-      let (rt, ref) := alloc {} (.boxed u64Type (.scalar (.uint64 payload)))
-      let .ok (heap, ptr) := boxScalar init.host.runtime.heap (.uint64 payload)
-        | throwError "input allocation"
-      for frozen in [false, true] do
-        let v := Value.object ref
-        let initial := if frozen then rt.markPersistent v else rt
-        let .ok input := (if frozen then markPersistent heap ptr else .ok heap)
-          | throwError "persistent argument"
-        let .done obs := runProgram 24 rejectExternals prog `main #[.scalar (.uint64 7), v] initial
-          | throwError "source exhausted"
-        let some child := findCell? obs.heap 0 | throwError "missing source argument"
-        let some parent := findCell? obs.heap 1 | throwError "missing source closure"
-        let expected : Nat := if frozen then 0 else if shared then 4 else 2
-        unless obs.outcome == .returned v && child.live && child.persistent == frozen &&
-            child.rc == expected && parent.live == shared && parent.rc == (if shared then 1 else 0) do
-          throwError "wrong source ownership, shared={shared}, persistent={frozen}"
-        let .Success [.i32 result, .i64 99] st := Wasm.run 256 m index (replaceHeap init input)
-            [.i32 ptr.value.toUInt32, .i64 7, .i64 99] hosts.env
-          | throwError "duplicate capture execution or stack suffix"
-        let some snap := st.host.closureApplication? | throwError "missing snapshot"
-        let #[.word32 left, .word32 zero, .word32 right] := snap.captures
-          | throwError "wrong capture count"
-        let finalHeap := st.host.runtime.heap
-        let .ok hdr := finalHeap.readLiveHeader ptr | throwError "missing target argument"
-        let .ok (.uint64 n) := readBoxedScalar finalHeap .uint64 ptr | throwError "unboxing"
-        unless snap.function == `project && snap.arity == 4 && st.host.failure?.isNone &&
-            snap.captureKinds == #[.object, .erased, .object] &&
-            left == ptr && right == ptr && zero == Word32.zero && result == ptr.value.toUInt32 &&
-            n == payload && hdr.refCount.toNat == expected && hdr.persistent == frozen do
-          throwError "wrong duplicate capture, shared={shared}, persistent={frozen}"
-        match finalHeap.readLiveHeader snap.object with
-        | .ok header => unless shared && header.refCount == 1 do throwError "shared parent count"
-        | .error (.deadObject _) => if shared then throwError "dead shared parent"
-        | _ => throwError "closure header"
+  let extra : FVarId := ⟨`extra⟩
+  let second := letDecl extra LCNF.ImpureType.tobject (.box u64Type u)
+  for mixed in [false, true] do
+    -- The extra ordinary box must gain a reference even when both
+    -- occurrences of the first address are persistent.
+    let fixed := #[param x objType, param s LCNF.ImpureType.void, param y objType]
+    let params := if mixed then fixed.push (param ⟨`fourth⟩ objType) else fixed
+    let d := decl `project (params.push (param z objType)) objType (.code (.return y))
+    let prefixArgs : Array (LCNF.Arg .impure) := #[.fvar p, .erased, .fvar p]
+    let args := if mixed then prefixArgs.push (.fvar extra) else prefixArgs
+    let pap := letDecl c objType (.pap `project args)
+    for shared in [false, true] do
+      let tail := LCNF.Code.let pap (passCode shared)
+      let code := if mixed then LCNF.Code.let second tail else tail
+      let main := decl `main #[param u u64Type, param p objType] objType
+        (.code (.inc p 1 true false code))
+      let prog : Fir.LeanIR.ImpureProgram := ⟨#[d, receiver false, main]⟩
+      let .ok full := lowerSupported prog | throwError "duplicate capture lowering"
+      let .ok early := lowerSupportedWithClosureTargets prog (targets prog)
+        | throwError "duplicate capture filtered lowering"
+      for sm in [full, early] do
+        let .ok () := validateModule sm | throwError "invalid duplicate capture module"
+        let .ok adapted := FirTalos.adapt sm | throwError "adapter"
+        let .ok hosts := resolveHosts sm | throwError "hosts"
+        let m := adapted.wasmModule
+        let some index := m.findExport "main" | throwError "missing entry"
+        let init := initialStore sm m
+        let payload := (18446744073709551615 : UInt64)
+        let (rt, ref) := alloc {} (.boxed u64Type (.scalar (.uint64 payload)))
+        let .ok (heap, ptr) := boxScalar init.host.runtime.heap (.uint64 payload)
+          | throwError "input allocation"
+        for frozen in [false, true] do
+          let v := Value.object ref
+          let initial := if frozen then rt.markPersistent v else rt
+          let .ok input := (if frozen then markPersistent heap ptr else .ok heap)
+            | throwError "persistent argument"
+          let .done obs := runProgram 24 rejectExternals prog `main #[.scalar (.uint64 7), v] initial
+            | throwError "source exhausted"
+          let some child := findCell? obs.heap 0 | throwError "missing source argument"
+          if mixed then
+            let some other := findCell? obs.heap 1 | throwError "missing second child"
+            unless other.live && !other.persistent && other.rc == (if shared then 2 else 1) do
+              throwError "wrong second source count"
+          let some parent := findCell? obs.heap (if mixed then 2 else 1) | throwError "missing source closure"
+          let expected : Nat := if frozen then 0 else if shared then 4 else 2
+          unless obs.outcome == .returned v && child.live && child.persistent == frozen &&
+              child.rc == expected && parent.live == shared && parent.rc == (if shared then 1 else 0) do
+            throwError "wrong source ownership, shared={shared}, persistent={frozen}"
+          let .Success [.i32 result, .i64 99] st := Wasm.run 256 m index (replaceHeap init input)
+              [.i32 ptr.value.toUInt32, .i64 7, .i64 99] hosts.env
+            | throwError "duplicate capture execution or stack suffix"
+          let some snap := st.host.closureApplication? | throwError "missing snapshot"
+          let finalHeap := st.host.runtime.heap
+          let extraKind := if mixed then #[AbiKind.tobject] else #[]
+          if mixed then
+            let #[_, _, _, .word32 other] := snap.captures | throwError "missing ordinary capture"
+            let .ok h := finalHeap.readLiveHeader other | throwError "missing other header"
+            let .ok (.uint64 data) := readBoxedScalar finalHeap .uint64 other | throwError "other box"
+            unless other != ptr && data == 7 && !h.persistent &&
+                h.refCount == (if shared then 2 else 1) do
+              throwError "ordinary count in mixed row"
+          let #[.word32 left, .word32 zero, .word32 right] := snap.captures.extract 0 3
+            | throwError "wrong capture count"
+          let .ok hdr := finalHeap.readLiveHeader ptr | throwError "missing target argument"
+          let .ok (.uint64 n) := readBoxedScalar finalHeap .uint64 ptr | throwError "unboxing"
+          unless snap.function == `project && snap.arity == d.params.size && st.host.failure?.isNone &&
+              snap.captures.size == args.size &&
+              snap.captureKinds == #[.object, .erased, .object] ++ extraKind &&
+              left == ptr && right == ptr && zero == Word32.zero && result == ptr.value.toUInt32 &&
+              n == payload && hdr.refCount.toNat == expected && hdr.persistent == frozen do
+            throwError "wrong duplicate capture, shared={shared}, persistent={frozen}"
+          match finalHeap.readLiveHeader snap.object with
+          | .ok header => unless shared && header.refCount == 1 do throwError "shared parent count"
+          | .error (.deadObject _) => if shared then throwError "dead shared parent"
+          | _ => throwError "closure header"
 
 -- Two distinct captures straddle an erased slot. Loading either the first
 -- capture or the receiver's new box instead of the last must change the result.

@@ -64,11 +64,7 @@ theorem compiledPap_rc_project
       (params.extract captures.size params.size) = true)
     (refs : ∀ l, Value.object (.heap l) ∈ captures.toList →
       ∃ c, findCell? runtime.heap l = some c ∧ c.live = true)
-    (bounds : ∀ loc c, Value.object (.heap loc) ∈ captures.toList →
-      findCell? runtime.heap loc = some c → c.live = true →
-      c.rc + (captures.toList.countP fun v => match v with
-        | .object (.heap l) => l == loc
-        | _ => false) < UInt32.size)
+    (bounds : RetainCounts runtime captures.toList)
     (lengths : (functionBindings sf).length = locals.params.length + locals.locals.length)
     (envRelated : EnvLocalsRelated witness (functionBindings sf) env locals)
     (aligned : ClosureAllocationsAbiAligned context.program witness)
@@ -136,15 +132,7 @@ theorem compiledPap_rc_project
   rw [argsEq, newCompiled] at siteArgs
   have kinds : site.argumentKinds = newKinds :=
     (congrArg Prod.snd (Except.ok.inj siteArgs)).symm
-  have fresh : findCell? runtime.heap runtime.nextLocation = none := by
-    cases h : findCell? runtime.heap runtime.nextLocation with
-    | none => rfl
-    | some c => exact (Nat.lt_irrefl _ (state.related.heap.locationsBeforeNext _ c h)).elim
-  have absent := rcCapture_notCaptured_of_none refs fresh
-  obtain ⟨allocatedRefs, allocatedBounds⟩ :=
-    papFresh_captures (fn := target.name) (arity := target.params.size) state.related refs bounds
-  obtain ⟨callRefs, callBounds⟩ := rcCapture_transport same absent allocatedRefs allocatedBounds
-  have capacity := closureBounds_of_references callState.related callBounds
+  obtain ⟨absent, callRefs, capacity⟩ := papFresh_captures state.related refs bounds same
   have positive : 0 < owners := (rcBalance_accounting Nat.zero_lt_one (by decide) balance).1
   obtain ⟨consumed, taken⟩ :=
     takeClosureApplication_exists atCall rfl rfl (.inl positive) callRefs
@@ -178,7 +166,7 @@ theorem compiledPap_rc_project
   obtain ⟨final, value, next, updated, ri, nextWitness, ⟨sameRuntime, read, kept, post⟩,
       resultFound, _, step⟩ :=
     compiled_saturated_dispatch spec site r callCompiled callAdapted related callState
-      midAbi lengths' (by rw [captured]; exact capacity) take callee k
+      midAbi lengths' (by rw [captured, location]; exact capacity) take callee k
   subst final nextWitness
   cases Option.some.inj (resultFound.symm.trans secondFound)
   have supported : WasmSupported context.program := spec.contextProgram.symm ▸ spec.programSupported

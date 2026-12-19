@@ -1078,14 +1078,14 @@ Reduce each source run and the scan through its first report with
 the word left symbolic. Extend the result to arbitrary fuel.
 :::
 
-:::theorem "unified-failure-boundary" (parent := "execution") (uses := "unified-failure-programs, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.rcBound, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.entryKind, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.impossible, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.boundary") (autoDeps := false)
+:::theorem "unified-failure-boundary" (parent := "execution") (uses := "unified-failure-programs, concrete-runtime-relation, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.entryKind, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.impossible, FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples.boundary") (autoDeps := false)
 For the wrong unbox and both overflows there are compiled exports
 with represented inputs and 1,024 bytes of reserve for which a
 refined target return is impossible. This covers every final runtime
 with the same source observation. The shared push takes a separate
 source copy path.
 :::
-:::proof "unified-failure-boundary" (uses := "unified-source-acceptance, unified-failure-indices")
+:::proof "unified-failure-boundary" (uses := "unified-source-acceptance, unified-failure-indices, unified-reuse-closure-live-count")
 The unbox returns a 64-bit scalar at a 32-bit interface. Both
 overflows leave a live count of $`2^{32}`. Every live represented
 count fits the 32-bit header, and the observation fixes the heap.
@@ -1101,7 +1101,7 @@ The source returns for every amount and payload. The compiled export
 has a refined return on every payload when $`1+k < 2^{32}`. At or
 above the boundary no returned store can represent the final count.
 :::
-:::proof "increment-headroom" (uses := "unified-named-execution, unified-failure-boundary")
+:::proof "increment-headroom" (uses := "unified-named-execution, unified-reuse-closure-live-count")
 The freshly allocated cell is the only possible receiver. Apply the
 count bound once to replay the increment. Conversely the heap relation
 would force the final live count into the 32-bit header.
@@ -1119,7 +1119,7 @@ increments. The compiled export satisfies the refined return
 property for all payloads exactly when one plus the total increment
 is strictly below $`2^{32}`.
 :::
-:::proof "increment-sequence-bound" (uses := "unified-named-execution, unified-failure-boundary")
+:::proof "increment-sequence-bound" (uses := "unified-named-execution, unified-reuse-closure-live-count")
 The remaining increments bound every intermediate count.
 Apply the checked execution theorem to this path. Conversely, a
 refining final heap must represent the source count in a 32-bit
@@ -1345,7 +1345,7 @@ Each successful retain consumes one unit of a finite limit. The same
 arguments select the same value again even if it aliases the receiver
 or the index.
 :::
-:::proof "array-read-stable"
+:::proof "array-read-stable" (uses := "unified-reuse-closure-live-count")
 The count update changes neither the Array contents nor the natural
 at the index location. Reuse both lookups after the update.
 :::
@@ -2198,7 +2198,7 @@ For the three admitted kinds the meter requires the same fuel. Only
 and every other box costs 40 bytes. In particular a large `UInt32`
 requires physical space while remaining tagged in the source.
 :::
-:::proof "scalar-rounds-meter" (uses := "scalar-rounds-source, scalar-rounds-admitted, unified-meter-at-fuel")
+:::proof "scalar-rounds-meter" (uses := "scalar-rounds-source, scalar-rounds-admitted, unified-meter-at-fuel, unified-reuse-closure-live-count")
 Inspect the guards along the source prefix. The surviving ordinary
 cells also give the same count bounds from any final heap refinement.
 Conversely the bounds pay for each operation in the measured run.
@@ -3538,7 +3538,7 @@ closure dies and the next address holds the combined captures. The proof
 accounts for both allocations, even though only one closure remains live.
 At {bpref "unified-reuse-closure-pap-entry"}[module entry], related arguments
 cannot contain heap references. Later in execution only
-{bpref "unified-reuse-closure-referenced-counts"}[captured locations]
+{bpref "unified-reuse-closure-retain-counts"}[captured locations]
 need extra count space.
 
 The {bpref "unified-reuse-closure-pap-rc-call"}[block simulation]
@@ -4100,25 +4100,28 @@ fresh parent. Apply readiness to the combined row. A persistent cell
 in both slices needs just one spare increment.
 :::
 
-:::theorem "unified-reuse-closure-generated-dispatch" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.generatedUnderapplication_dispatch") (autoDeps := false)
+:::theorem "unified-reuse-closure-generated-dispatch" (parent := "execution") (uses := "concrete-runtime-relation, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.generatedUnderapplication_dispatch") (autoDeps := false)
 Consider the compiled underapplied let with a selected target, compatible
 arguments, a heap-capable result, aligned closure descriptors, related
 locals and sufficient allocation budget. Assume the runtime carries the
 generated tables and there are at most two to the power 32 runtime operations.
 The closure is live and owned or persistent, its captured references are live,
-and each live count plus its capture multiplicity fits in 32 bits.
+and the captured addresses have room after the parent decrement.
+An ordinary address needs space for each occurrence. All occurrences
+of a persistent address share the same check for one free count.
 
 The call simulates the source let for every continuation. Consumption
 leaves the cursor in place for the new closure. The resulting witness
 retains the generated tables and ABI alignment.
 :::
 
-:::proof "unified-reuse-closure-generated-dispatch" (uses := "unified-reuse-closure-ready, unified-reuse-closure-take-frame, unified-reuse-closure-static-call, unified-reuse-closure-import-origin, unified-reuse-closure-lower-tables, unified-reuse-closure-table-sizes, unified-reuse-closure-operation-ids, unified-reuse-closure-underapplication-dispatch, closure-origin-uniform-room")
-Recover the call index from the adapted branch and trace its import back to
-the collected operations. Lowering supplies both first-use tables, and their
-size bounds make the two IDs representable. The count bound supplies source
-consumption and capacity for the matcher. Apply the compiled let theorem
-and transport the table equalities through the witness extension.
+:::proof "unified-reuse-closure-generated-dispatch" (uses := "unified-reuse-closure-ready, unified-reuse-closure-take-frame, unified-reuse-closure-static-call, unified-reuse-closure-import-origin, unified-reuse-closure-lower-tables, unified-reuse-closure-table-sizes, unified-reuse-closure-operation-ids, unified-reuse-closure-underapplication-dispatch")
+Recover the call index from the adapted branch and trace its import back
+to the collected operations. Lowering supplies both first-use tables,
+and their size bounds make the two IDs representable. Ownership and
+capture liveness justify the source take. The room bound gives the
+matcher its capacity. Apply the compiled let theorem and transport the
+table equalities through the witness extension.
 :::
 
 :::theorem "unified-reuse-closure-pap-source" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papSource_step") (autoDeps := false)
@@ -4257,9 +4260,10 @@ Obtain the initial state and alignment, then apply the empty-heap
 argument bound to the evaluated captures in that state.
 :::
 
-:::theorem "unified-reuse-closure-live-count" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.liveCount_fits") (autoDeps := false)
-Every live semantic cell of a related runtime has a reference count
-representable in 32 bits.
+:::theorem "unified-reuse-closure-live-count" (parent := "execution") (uses := "concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.liveCount_fits") (autoDeps := false)
+A live heap cell has a count below two to the power 32 whenever the
+semantic and concrete heaps are related. No globals or entry state are
+required.
 :::
 
 :::proof "unified-reuse-closure-live-count"
@@ -4267,24 +4271,18 @@ Map the cell to the concrete heap. In each live representation, the count
 is the decoded 32-bit header field.
 :::
 
-:::theorem "unified-reuse-closure-referenced-counts" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureBounds_of_references") (autoDeps := false)
-It suffices to check count headroom at the live locations that actually
-occur in the captures.
+:::theorem "unified-reuse-closure-pap-fresh" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-retain-counts, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papFresh_captures") (autoDeps := false)
+Assume the heap captures are live and satisfy the retention bound
+on the heap before allocation. After allocating the PAP and editing
+only its header, the fresh address is absent from the captures.
+The captured cells stay live and have room for dispatch.
 :::
 
-:::proof "unified-reuse-closure-referenced-counts" (uses := "unified-reuse-closure-live-count")
-Every other location has multiplicity zero. Its existing count fits by
-the concrete heap relation.
-:::
-
-:::theorem "unified-reuse-closure-pap-fresh" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papFresh_captures") (autoDeps := false)
-Allocating the first closure preserves liveness and the count bounds
-at the locations referenced by its captures.
-:::
-
-:::proof "unified-reuse-closure-pap-fresh"
-Every existing cell lies below the allocation cursor in a related runtime.
-The new cell cannot shadow any of the captured locations.
+:::proof "unified-reuse-closure-pap-fresh" (uses := "unified-reuse-closure-rc-absent, unified-reuse-closure-rc-transport, unified-reuse-closure-retain-demand")
+All existing locations lie below the allocation cursor. Each
+referenced cell therefore keeps the same lookup through allocation
+and the header edits. Transport the count inequality with the cell,
+including its persistence flag. No reference uses the parent credit.
 :::
 
 :::theorem "unified-reuse-closure-pap-exclusive" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papExclusive_take") (autoDeps := false)
@@ -4298,12 +4296,12 @@ The inserted cell has one owner and is not persistent. Evaluate exclusive
 consumption at the head of the heap, where no retain fold runs.
 :::
 
-:::theorem "unified-reuse-closure-pap-underapply" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_then_underapply") (autoDeps := false)
+:::theorem "unified-reuse-closure-pap-underapply" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-retain-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_then_underapply") (autoDeps := false)
 Follow a compiled PAP let immediately by a nonempty call of its result.
 Assume the PAP conditions, a selected target, refining new arguments,
 strict underapplication, a heap-capable call result and space for both
-closures plus the continuation. Captured references must be live with
-room for their multiplicities.
+closures plus the continuation. Before allocation, the captured heap
+references are live and satisfy the retention bound.
 
 The first cell ends dead. The next address contains the larger closure
 with the old captures followed by the new arguments. The cursor advances
@@ -4311,10 +4309,10 @@ twice. The source reaches the continuation with both bindings, and the
 Wasm proof transports its weakest precondition across both local writes.
 :::
 
-:::proof "unified-reuse-closure-pap-underapply" (uses := "unified-reuse-closure-pap-dispatch, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-pap-fresh, unified-reuse-closure-referenced-counts, unified-reuse-closure-operation-count, unified-reuse-closure-pap-slot, unified-reuse-closure-generated-dispatch, unified-reuse-closure-pap-exclusive")
+:::proof "unified-reuse-closure-pap-underapply" (uses := "unified-reuse-closure-pap-dispatch, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-pap-fresh, unified-reuse-closure-operation-count, unified-reuse-closure-pap-slot, unified-reuse-closure-generated-dispatch, unified-reuse-closure-pap-exclusive")
 Use the PAP simulation to obtain the updated locals and aligned witness.
-Recover the selected call site from the new binding. Allocation preserves
-the capture bounds, and the concrete heap bounds all remaining counts.
+Recover the selected call site from the new binding. The fresh
+allocation preserves the retention bound on the captured addresses.
 The generated call theorem now applies. Exclusive consumption identifies
 the old cell and cursor. Compose both source traces, both Wasm let rules
 and the two transports of existing header capacities.
@@ -4623,8 +4621,9 @@ A captured reference would give a successful lookup at that location.
 :::
 
 :::theorem "unified-reuse-closure-rc-transport" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcCapture_transport") (autoDeps := false)
-Changing only a location absent from the captures preserves liveness
-and the count bounds for all referenced cells.
+Editing an uncaptured address preserves liveness of all referenced
+cells and any pointwise property of those cells. The property may
+depend on the address and the cell's persistence flag.
 :::
 
 :::proof "unified-reuse-closure-rc-transport"
@@ -4657,15 +4656,15 @@ the two continuation proofs. The source takes one step for creation
 and one per count operation.
 :::
 
-:::theorem "unified-reuse-closure-pap-rc-call" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_underapply") (autoDeps := false)
+:::theorem "unified-reuse-closure-pap-rc-call" (parent := "execution") (uses := "concrete-runtime-relation, unified-reuse-closure-retain-counts") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_underapply") (autoDeps := false)
 Consider an adapted PAP let, a checked sequence of increments and
 decrements on its result, and a nonempty call leaving some parameters
 unfilled. Assume the count scan succeeds from one, the target is selected,
 both argument rows evaluate and refine the corresponding parameter
 prefixes, and the first row has a PAP operand witness. Require the
 compiled heap result slots, related locals, installed tables, aligned
-witness, representable arity and import range, live captures with count
-space, and a reserve for both allocations.
+witness, representable arity and import range, live captures with room
+on the initial heap, and a reserve for both allocations.
 
 The continuation starts after four source transitions plus one per
 count instruction. The cursor advances by two. The second closure holds
@@ -4675,7 +4674,7 @@ Wasm postcondition proved for the related continuation carries back
 to the whole block.
 :::
 
-:::proof "unified-reuse-closure-pap-rc-call" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-rc-absent, unified-reuse-closure-pap-fresh, unified-reuse-closure-rc-transport, unified-reuse-closure-referenced-counts, unified-reuse-closure-pap-slot, unified-reuse-closure-operation-count, unified-reuse-closure-rc-accounting, unified-reuse-closure-generated-dispatch, unified-reuse-closure-rc-cells, unified-reuse-closure-call-three, unified-reuse-closure-rc-concat")
+:::proof "unified-reuse-closure-pap-rc-call" (uses := "unified-reuse-closure-pap-rc-prefix, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, unified-reuse-closure-pap-fresh, unified-reuse-closure-pap-slot, unified-reuse-closure-operation-count, unified-reuse-closure-rc-accounting, unified-reuse-closure-generated-dispatch, unified-reuse-closure-rc-cells, unified-reuse-closure-call-three, unified-reuse-closure-rc-concat")
 Use the creation and count prefix. Freshness keeps the changed
 location out of the captures. Recover the selected call site and its generated dispatch.
 Combine the exact heap effects with both local writes. Concatenate the

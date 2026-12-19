@@ -15,7 +15,6 @@ namespace FirBlueprint.Targets.UnifiedFragment.IncrementFirstOverflow
 
 open FirBlueprint.Targets.UnifiedFragment.IncrementSequence
 open FirBlueprint.Targets.UnifiedFragment.Increment
-open FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples
 
 def amounts : List Nat := [UInt32.size - 2, 1]
 

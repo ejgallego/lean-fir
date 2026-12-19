@@ -75,9 +75,7 @@ theorem structured_dispatch
     (state : ExecutionState provider runtime initial witness reserve)
     (aligned : ClosureAllocationsAbiAligned context.program witness)
     (lengths : (functionBindings sf).length = locals.params.length + locals.locals.length)
-    (capacity : ∀ l cell, findCell? runtime.heap l = some cell → cell.live = true →
-      cell.rc + r.captures.toList.countP
-        (fun v => match v with | .object (.heap x) => x == l | _ => false) < UInt32.size)
+    (capacity : CaptureRoom runtime r.location r.captures)
     (take : Fir.LeanIR.Impure.takeClosureApplication runtime r.location =
       .ok (consumed, r.function, r.arity, r.captures))
     {impl : ExternalImpl}
@@ -91,7 +89,7 @@ theorem structured_dispatch
       impl runtime k initial locals post := by
   obtain ⟨ci, addr, ri, closureFound, resultFound, kindAt, read, mapped⟩ :=
     saturated_address spec site r related
-  have room := saturated_capture_capacity (captures := r.captures) r.cellFound (.of_bound capacity)
+  have room := saturated_capture_capacity (captures := r.captures) r.cellFound capacity
   obtain ⟨cs, generated⟩ := saturated_enumeration (closureIndex := ci)
     spec site r compiled adapted state.related state.tables.dispatch state.tables.descriptors.symm
     mapped room take
@@ -111,8 +109,8 @@ theorem structured_dispatch
   obtain ⟨next, value, final, w', physical, tail, n, claimed, result, transport,
       runtimeRel, noFailure, repr, run⟩ :=
     callee chosen.nextStore ix fn args indexEq found middle argsRel typed count arity
-  obtain ⟨updated, wrote, stored, other⟩ := resultLocal_set?_total (locals := locals) physical
-    (by rw [← lengths]; exact findFVar?_lt_length resultFound)
+  obtain ⟨updated, wrote, stored, other⟩ :=
+    dispatchResultLocal_set?_total (locals := locals) physical resultFound lengths.le
   have reset : {updated with values := locals.values} = updated := by
     have same := locals_set?_with_values locals.values wrote
     exact Option.some.inj (same.symm.trans wrote)
@@ -167,9 +165,7 @@ theorem projection_dispatch_return
     (state : ExecutionState provider runtime initial witness reserve)
     (aligned : ClosureAllocationsAbiAligned context.program witness)
     (lengths : (functionBindings sf).length = locals.params.length + locals.locals.length)
-    (capacity : ∀ l cell, findCell? runtime.heap l = some cell → cell.live = true →
-      cell.rc + r.captures.toList.countP
-        (fun v => match v with | .object (.heap x) => x == l | _ => false) < UInt32.size)
+    (capacity : CaptureRoom runtime r.location r.captures)
     (ordinary : context.closureCandidates? = none)
     (origin : ClosureHeap (ClosureOrigin context.program (targets context.program)) runtime.heap)
     (caches : context.cachedDeclarations = cachedDeclarationNames context.program)

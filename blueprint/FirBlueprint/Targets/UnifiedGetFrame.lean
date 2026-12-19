@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.UnifiedLiveCount
 import FirBlueprint.Targets.UnifiedGetDomain
 
 /-! Exact remaining reads of the same element. A retained word may also
@@ -8,7 +9,6 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos.Concrete FirTalos.Correctness
 open FirBlueprint.Targets.ArrayFragment
 open FirBlueprint.Targets (NatArgument)
-open FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples (rcBound)
 
 namespace FirBlueprint.Targets.UnifiedFragment.RetainedRead
 
@@ -41,7 +41,7 @@ theorem credits (related : LiveHeapRel heap w s)
       cases eq : cell.persistent with
       | true => exact ⟨_, .persistent cell found active eq⟩
       | false =>
-        have bound := rcBound related found active
+        have bound := liveCount_fits related found active
         exact ⟨some (UInt32.size - 1 - cell.rc), .ordinary cell found active eq (by omega)⟩
 
 theorem Credits.live (h : Credits s value left) : Live s value := by

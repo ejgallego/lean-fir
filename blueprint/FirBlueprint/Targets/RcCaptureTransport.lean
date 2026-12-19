@@ -19,27 +19,24 @@ theorem rcCapture_notCaptured_of_none
   rw [absent] at hFound
   cases hFound
 
-/-- Transporting capture liveness (`refs`) and referenced-only capture
-reference-count headroom (`bounds`) across any heap transition that leaves all
-locations other than an uncaptured location `l` unchanged. -/
+/-- A change at an uncaptured address preserves liveness and every
+pointwise property of live captured cells. In particular it preserves
+a bound which depends on the cell's persistence flag. -/
 theorem rcCapture_transport
     {before after : RuntimeState} {l : Location} {captures : Array Value}
+    {P : Location → HeapCell → Prop}
     (same : ∀ x, x ≠ l → findCell? after.heap x = findCell? before.heap x)
     (notCaptured : Value.object (.heap l) ∉ captures.toList)
     (refs : ∀ loc, Value.object (.heap loc) ∈ captures.toList →
       ∃ c, findCell? before.heap loc = some c ∧ c.live = true)
     (bounds : ∀ loc c, Value.object (.heap loc) ∈ captures.toList →
       findCell? before.heap loc = some c → c.live = true →
-      c.rc + (captures.toList.countP fun v => match v with
-        | .object (.heap l') => l' == loc
-        | _ => false) < UInt32.size) :
+      P loc c) :
     (∀ loc, Value.object (.heap loc) ∈ captures.toList →
       ∃ c, findCell? after.heap loc = some c ∧ c.live = true) ∧
     (∀ loc c, Value.object (.heap loc) ∈ captures.toList →
       findCell? after.heap loc = some c → c.live = true →
-      c.rc + (captures.toList.countP fun v => match v with
-        | .object (.heap l') => l' == loc
-        | _ => false) < UInt32.size) := by
+      P loc c) := by
   refine ⟨?_, ?_⟩
   · intro loc hMem
     have hNe : loc ≠ l := fun hEq => notCaptured (hEq ▸ hMem)

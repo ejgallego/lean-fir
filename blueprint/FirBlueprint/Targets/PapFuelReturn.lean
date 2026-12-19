@@ -84,9 +84,7 @@ theorem projection_dispatch_fuel
     (state : ExecutionState provider runtime initial witness reserve)
     (aligned : ClosureAllocationsAbiAligned context.program witness)
     (lengths : (functionBindings sf).length = locals.params.length + locals.locals.length)
-    (capacity : ∀ l cell, findCell? runtime.heap l = some cell → cell.live = true →
-      cell.rc + r.captures.toList.countP
-        (fun v => match v with | .object (.heap x) => x == l | _ => false) < UInt32.size)
+    (capacity : CaptureRoom runtime r.location r.captures)
     (ordinary : context.closureCandidates? = none)
     (origin : ClosureHeap (ClosureOrigin context.program (targets context.program)) runtime.heap)
     (caches : context.cachedDeclarations = cachedDeclarationNames context.program)
@@ -113,7 +111,7 @@ theorem projection_dispatch_fuel
   let names := targets context.program
   obtain ⟨ci, addr, ri, closureFound, resultFound, kindAt, read, mapped⟩ :=
     saturated_address spec site r related
-  have room := saturated_capture_capacity (captures := r.captures) r.cellFound (.of_bound capacity)
+  have room := saturated_capture_capacity (captures := r.captures) r.cellFound capacity
   obtain ⟨cs, generated⟩ := saturated_enumeration (closureIndex := ci)
     spec site r compiled adapted state.related state.tables.dispatch state.tables.descriptors.symm
     mapped room take
@@ -134,8 +132,8 @@ theorem projection_dispatch_fuel
     wp chosen.nextStore ix args indexEq middle argsRel typed count
   have declWP := run.successful.body
   rw [body] at declWP
-  obtain ⟨updated, wrote, stored, other⟩ := resultLocal_set?_total (locals := locals) physical
-    (by rw [← lengths]; exact findFVar?_lt_length resultFound)
+  obtain ⟨updated, wrote, stored, other⟩ :=
+    dispatchResultLocal_set?_total (locals := locals) physical resultFound lengths.le
   have threshold := projection_body_threshold declWP run.successful.notImport
     run.successful.functionFound assembly reads wrote
   rw [← bodyEq] at threshold

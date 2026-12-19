@@ -19,35 +19,17 @@ theorem resultLocal_set?_total
   obtain ⟨hAt, hOther⟩ := localUpdate_of_set? hSet
   exact ⟨updated, hSet, hAt, fun i hi => hOther hi⟩
 
-/-- A `let`-declaration binding resolved by `findFVar? (functionBindings sf)`
-is strictly below `locals.params.length + locals.locals.length` whenever the
-runtime local frame matches the symbolic function's parameter and local
-counts. -/
-theorem resultIndex_lt_locals_of_findFVar?
-    {sf : Fir.Wasm.Function} {decl : LCNF.LetDecl .impure}
-    {locals : Wasm.Locals} {resultIndex : Nat}
-    (found : findFVar? (functionBindings sf) decl.fvarId = some resultIndex)
-    (paramsLen : locals.params.length = sf.params.size)
-    (localsLen : locals.locals.length = sf.locals.size) :
-    resultIndex < locals.params.length + locals.locals.length := by
-  have hlt : resultIndex < (functionBindings sf).length := findFVar?_lt_length found
-  simpa [functionBindings, List.length_append, Array.length_toList, paramsLen, localsLen]
-    using hlt
-
-/-- End-to-end totality of writing any physical result to the compiled
-destination local of `decl` when its slot resolves in `functionBindings sf`
-and the runtime local frame matches `sf`'s parameter and local counts. -/
+/-- A resolved result slot can be written whenever the bindings fit in
+the caller frame. The parameter and local counts need no separate equalities. -/
 theorem dispatchResultLocal_set?_total
-    {sf : Fir.Wasm.Function} {decl : LCNF.LetDecl .impure}
+    {α : Type} {bindings : List (FVarId × α)} {id : FVarId}
     {locals : Wasm.Locals} {resultIndex : Nat} (physical : Wasm.Value)
-    (found : findFVar? (functionBindings sf) decl.fvarId = some resultIndex)
-    (paramsLen : locals.params.length = sf.params.size)
-    (localsLen : locals.locals.length = sf.locals.size) :
+    (found : findFVar? bindings id = some resultIndex)
+    (fits : bindings.length ≤ locals.params.length + locals.locals.length) :
     ∃ updated,
       locals.set? resultIndex physical = some updated ∧
       updated.get resultIndex = some physical ∧
       ∀ i, i ≠ resultIndex → updated.get i = locals.get i :=
-  resultLocal_set?_total physical
-    (resultIndex_lt_locals_of_findFVar? found paramsLen localsLen)
+  resultLocal_set?_total physical (Nat.lt_of_lt_of_le (findFVar?_lt_length found) fits)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

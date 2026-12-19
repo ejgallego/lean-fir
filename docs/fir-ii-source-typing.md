@@ -599,11 +599,30 @@ duplicates. A claim about every entry in the underlying list still
 needs its own argument. The raw tests also cover a dead first match
 and a source count exceeding the Wasm representation.
 
-**Next experiment.** Remove the remaining conversions through bounds
-on the entire heap. Check which dispatch proofs can use the capture
-row directly. For a later underapplication, account for both the
-references already retained and any new captures before promising
-capacity for another take.
+[Dispatch](../blueprint/FirBlueprint/Targets/DispatchCapacity.lean)
+requires headroom only at addresses in the resolved capture row.
+The check credits the parent decrement. It charges each ordinary
+occurrence, and one free increment for a persistent cell because the
+matcher checks the same count each time. With a successful retain
+fold the corresponding static bound is also necessary for the
+[concrete capacity predicate](../blueprint/FirBlueprint/Targets/ClosureRetainCounts.lean).
+A failed prefix can make a later check unreachable.
+
+[Fresh allocation](../blueprint/FirBlueprint/Targets/PapFreshCaptures.lean)
+and subsequent count edits to the new closure preserve the initial
+capture evidence. A compiled block can supply it before allocation.
+The [heap representation lemma](../blueprint/FirBlueprint/Targets/UnifiedLiveCount.lean)
+still rules out a refined return with an overflowing live count.
+
+The executable check repeats a pointer on both sides of an erased
+slot. It also adds a distinct ordinary box to the same row. For a
+shared take, the repeated ordinary count grows from two to four and
+the new box goes from one to two. A repeated persistent pointer
+stays at zero while the ordinary box still gains a reference.
+
+**Next experiment.** For an underapplication, account for the first
+take and the supplied arguments before promising room to take the
+enlarged closure. The second row may repeat an earlier reference.
 
 ## Reproduction and limits
 

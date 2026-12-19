@@ -110,9 +110,7 @@ theorem reconstructed_projection_dispatch
         ∃ r : SaturatedClosureCallResolution context s.runtime site,
           r.calleeCode = .return id ∧ r.calleeEnv = t.env ∧
           ∀ (impl : ExternalImpl) (k : LCNF.Code .impure),
-          (∀ l cell, findCell? s.runtime.heap l = some cell → cell.live = true →
-            cell.rc + r.captures.toList.countP
-              (fun v => match v with | .object (.heap x) => x == l | _ => false) < UInt32.size) →
+          CaptureRoom s.runtime r.location r.captures →
           ProjectionSafe r id →
           ∃ next value after, ∃ updated : Wasm.Locals, ∃ index nextWitness,
             next = t.runtime ∧ lookup t.env id = some value ∧

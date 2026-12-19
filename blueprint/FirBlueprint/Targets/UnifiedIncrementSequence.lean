@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.UnifiedLiveCount
 import FirBlueprint.Targets.UnifiedIncrement
 
 /-! A freshly boxed UInt64 followed by an arbitrary static sequence of
@@ -11,7 +12,6 @@ open FirTalos.Concrete FirTalos.Correctness
 open FirBlueprint.Contracts.UnifiedFragment
 open private validationExternals from Fir.Validation.LCNF
 open private straightLineResultKind? declaredParameterKinds? from Fir.Wasm.Lower
-open FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples (rcBound)
 open LCNF.ImpureType (tobject uint64)
 
 namespace FirBlueprint.Targets.UnifiedFragment.IncrementSequence
@@ -443,7 +443,7 @@ private theorem impossiblePost (amounts : List Nat) (payload : UInt64)
     (post : RefinedReturnPost (finalRuntime payload (total amounts)) pointer .tobject []
       store results) : False := by
   rcases post with ⟨witness, physical, related, clear, repr, result⟩
-  have refBound := rcBound (l := 0)
+  have refBound := liveCount_fits (l := 0)
     (c := boxCell payload (1 + total amounts)) related.heap
     (by simp [finalRuntime, boxedRuntime, boxCell, findCell?]) (by simp [boxCell])
   have actualBound : 1 + total amounts < UInt32.size := by
