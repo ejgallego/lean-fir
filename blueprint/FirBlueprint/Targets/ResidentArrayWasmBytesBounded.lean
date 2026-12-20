@@ -1,3 +1,5 @@
+import Fir.Validation.LCNF
+import FirTalos.ConcreteResidentMemory
 import FirBlueprint.Targets.ResidentArrayWasmBytes
 
 /-! Bounded preservation for both exports of the decoded resident Array binary. -/

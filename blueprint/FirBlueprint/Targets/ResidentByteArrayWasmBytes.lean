@@ -1,3 +1,4 @@
+import Fir.Validation.LCNF
 import FirBlueprint.Targets.ResidentByteArrayWasmBytesBinary
 
 /-! Source-to-byte witnesses for the checked resident ByteArray helpers. -/

@@ -1,3 +1,4 @@
+import Fir.Validation.LCNF
 import FirBlueprint.Targets.ResidentArrayWasmBytesBinary
 
 /-! Source-to-byte execution witnesses for dynamically allocated resident arrays. -/

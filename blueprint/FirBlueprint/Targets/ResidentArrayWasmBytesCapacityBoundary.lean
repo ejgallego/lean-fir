@@ -1,3 +1,4 @@
+import Fir.Validation.LCNF
 import FirBlueprint.Targets.ResidentArrayWasmBytes
 
 /-! A capacity that fits an immediate Nat can exceed the resident Array's
