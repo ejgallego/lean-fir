@@ -1,8 +1,9 @@
 import Lake
 open Lake DSL
-package retainedRC2
-require Fir from "../.."
-require FirTalos from "../talos-434/project"
+package retainedRC2 where
+  packagesDir := "../talos/.lake/packages"
+require Fir from "../../.."
+require FirTalos from "../project"
 lean_lib ZipForStdSource where
   srcDir := "zip-common"
   globs := #[.submodules `ZipForStd]

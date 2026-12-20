@@ -27,12 +27,14 @@ noncomputable section
 local-row facts and the capacity lookup are entry obligations, not copied
 LCNF syntax or a new program-specific execution invariant. -/
 
-def capacityId : FVarId :=
+-- These four projections from a closed compiler capture are proof-only.
+-- A noncomputable section alone still triggers Lean's explicit boxing pass.
+noncomputable def capacityId : FVarId :=
   match RetainedRC2.initializer.value with
   | .code (.let _ (.let capacity _)) => capacity.fvarId
   | _ => default
 
-def initializerBody : LCNF.Code .impure :=
+noncomputable def initializerBody : LCNF.Code .impure :=
   match RetainedRC2.initializer.value with
   | .code code => code
   | _ => default
@@ -47,12 +49,12 @@ def capacitySite : LCNF.LetDecl .impure :=
   | .let _ (.let site _) => site
   | _ => default
 
-def mkEmptySite : LCNF.LetDecl .impure :=
+noncomputable def mkEmptySite : LCNF.LetDecl .impure :=
   match RetainedRC2.initializer.value with
   | .code (.let _ (.let _ (.let site _))) => site
   | _ => default
 
-def mkEmptyContinuation : LCNF.Code .impure :=
+noncomputable def mkEmptyContinuation : LCNF.Code .impure :=
   match RetainedRC2.initializer.value with
   | .code (.let _ (.let _ (.let _ continuation))) => continuation
   | _ => default
@@ -93,23 +95,11 @@ def afterPush (runtime : RuntimeState) : RuntimeState :=
     args := #[.erased, .object (.heap runtime.nextLocation), .object (.tagged 0)],
     result := .object (.heap runtime.nextLocation) } } #[.object (.tagged 0)] 5
 
-/-- Closed ABI classification only: upstream `Expr` equality is opaque. No
-execution or heap property is entrusted to native evaluation. -/
 theorem mkEmptyAbiTypes :
     abiKind? (.const `lcErased []) = .ok (some .erased) ∧
     abiKind? (.const `tobj []) = .ok (some .tobject) ∧
-    abiKind? (.const `obj []) = .ok (some .object) := by
-  have comparisons :
-      ((Expr.const `lcErased [] == LCNF.ImpureType.object) = false) ∧
-      ((Expr.const `lcErased [] == LCNF.ImpureType.tagged) = false) ∧
-      ((Expr.const `lcErased [] == LCNF.ImpureType.tobject) = false) ∧
-      ((Expr.const `lcErased [] == LCNF.ImpureType.erased) = true) ∧
-      ((Expr.const `tobj [] == LCNF.ImpureType.object) = false) ∧
-      ((Expr.const `tobj [] == LCNF.ImpureType.tagged) = false) ∧
-      ((Expr.const `tobj [] == LCNF.ImpureType.tobject) = true) ∧
-      ((Expr.const `obj [] == LCNF.ImpureType.object) = true) := by native_decide
-  rcases comparisons with ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
-  simp [abiKind?, h1, h2, h3, h4, h5, h6, h7, h8, Pure.pure, Except.pure]
+    abiKind? (.const `obj []) = .ok (some .object) :=
+  ⟨abiKind?_erased, abiKind?_tobject, abiKind?_object⟩
 
 /-- The actual captured call widens `tagged` to `tobject`; it does not narrow
 an arbitrary object-family carrier. The result is precisely an Array object. -/
@@ -152,11 +142,13 @@ def mkEmptyCallShape
       AbiKind.leanCompatible, AbiKind.refines, AbiKind.isObjectLike]
   argumentsEvaluated := by
     have found : lookup env capacityId = some (.object (.tagged 5)) := by
-      cases h : lookup env capacityId <;> simpa [lookupValue, h] using capacityValue
+      cases h : lookup env capacityId with
+      | none => simp [lookupValue, h] at capacityValue
+      | some _ => simpa [lookupValue, h] using capacityValue
     simp [evalArgs, evalArg, found, Bind.bind, Except.bind, Pure.pure, Except.pure]
   parameterSignature := by
     simp [ExternalTypes.signature, resultKinds, mkEmptyDecl, mkEmptyAbiTypes.1,
-      mkEmptyAbiTypes.2.1, mkEmptyAbiTypes.2.2, abiKind,
+      mkEmptyAbiTypes.2.1, mkEmptyAbiTypes.2.2,
       Bind.bind, Except.bind, Pure.pure, Except.pure]
   resultCompiled := by simp [getLocal, resultKind]
   semanticCalled := by
@@ -214,7 +206,7 @@ def pushCallShape
     simp [evalArgs, evalArg, arrayValue, boxValue, Bind.bind, Except.bind, Pure.pure, Except.pure]
   parameterSignature := by
     simp [ExternalTypes.signature, resultKinds, pushDecl, mkEmptyAbiTypes.1,
-      mkEmptyAbiTypes.2.1, mkEmptyAbiTypes.2.2, abiKind,
+      mkEmptyAbiTypes.2.1, mkEmptyAbiTypes.2.2,
       Bind.bind, Except.bind, Pure.pure, Except.pure]
   resultCompiled := by simp [getLocal, resultKind]
   semanticCalled := by
@@ -368,25 +360,10 @@ theorem push_stage_call_bind
     rest, .step staged steps, argumentPath.trans path, focus, joins, frames,
     targetFrames, externalsEq, transports⟩
 
-/-- Closed type classification only, following the same audited opaque-Expr
-boundary as mkEmptyAbiTypes. No source or target execution is evaluated. -/
 theorem literalAbiTypes :
     checkedAbiKind (.const `UInt8 []) = .ok .uint8 ∧
-    checkedAbiKind (.const `tagged []) = .ok .tagged := by
-  have checked :
-      (match checkedAbiKind (.const `UInt8 []) with
-        | .ok .uint8 => true | _ => false) = true ∧
-      (match checkedAbiKind (.const `tagged []) with
-        | .ok .tagged => true | _ => false) = true := by native_decide
-  constructor
-  · generalize h : checkedAbiKind (.const `UInt8 []) = result at checked ⊢
-    cases result with
-    | error e => simp at checked
-    | ok kind => cases kind <;> simp_all
-  · generalize h : checkedAbiKind (.const `tagged []) = result at checked ⊢
-    cases result with
-    | error e => simp at checked
-    | ok kind => cases kind <;> simp_all
+    checkedAbiKind (.const `tagged []) = .ok .tagged :=
+  ⟨rfl, rfl⟩
 
 /-- Exact source-order binding row of the checked declaration. Only identifiers
 are projected from retained syntax; all kinds are proved below from lowering. -/
@@ -1329,25 +1306,13 @@ end RetainedInitializer
 
 open Lean.Elab.Command in
 run_cmd do
-  FirTalos.TrustAudit.check `RetainedInitializer.initializer_bindingKinds
-    (FirTalos.TrustAudit.standardAxioms ++ #[
-      "RetainedInitializer.literalAbiTypes._native.native_decide.ax_1_8",
-      "RetainedInitializer.mkEmptyAbiTypes._native.native_decide.ax_1_1",
-      "Fir.Wasm.boxResultKind_uint8_tobject._native.native_decide.ax_1_1"])
-  FirTalos.TrustAudit.check `RetainedInitializer.mkEmpty_stage_call_bind
-    (FirTalos.TrustAudit.standardAxioms ++ #[
-      "RetainedInitializer.mkEmptyAbiTypes._native.native_decide.ax_1_1",
-      "_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"])
-  FirTalos.TrustAudit.check `RetainedInitializer.literals_mkEmpty_stage_call_bind
-    (FirTalos.TrustAudit.standardAxioms ++ #[
-      "RetainedInitializer.literalAbiTypes._native.native_decide.ax_1_8",
-      "RetainedInitializer.mkEmptyAbiTypes._native.native_decide.ax_1_1",
-      "_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"])
-  FirTalos.TrustAudit.check `RetainedInitializer.push_stage_call_bind
-    (FirTalos.TrustAudit.standardAxioms ++ #[
-      "RetainedInitializer.mkEmptyAbiTypes._native.native_decide.ax_1_1",
-      "_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"])
-  for endpoint in #[`RetainedInitializer.literals_mkEmpty_box, `RetainedInitializer.body_returns,
+  FirTalos.TrustAudit.check `RetainedInitializer.mkEmptyAbiTypes #["propext", "Classical.choice"]
+  FirTalos.TrustAudit.check `RetainedInitializer.literalAbiTypes #["propext", "Classical.choice"]
+  for endpoint in #[`RetainedInitializer.initializer_bindingKinds,
+      `RetainedInitializer.mkEmpty_stage_call_bind,
+      `RetainedInitializer.literals_mkEmpty_stage_call_bind,
+      `RetainedInitializer.push_stage_call_bind,
+      `RetainedInitializer.literals_mkEmpty_box, `RetainedInitializer.body_returns,
       `RetainedInitializer.framed_body_returns,
       `RetainedInitializer.body_publishes_and_resumesCaller,
       `RetainedInitializer.lazyMiss_publishes_and_resumesCaller,
@@ -1355,16 +1320,4 @@ run_cmd do
       `RetainedInitializer.validatedLet_publishes_and_resumesCaller,
       `RetainedInitializer.rootedLet_publishesAtBind,
       `RetainedInitializer.rootedLet_publishes_and_resumesCaller] do
-    FirTalos.TrustAudit.check endpoint
-      (FirTalos.TrustAudit.standardAxioms ++ #[
-        "RetainedInitializer.literalAbiTypes._native.native_decide.ax_1_8",
-        "RetainedInitializer.mkEmptyAbiTypes._native.native_decide.ax_1_1",
-        "Fir.Wasm.boxResultKind_uint8_tobject._native.native_decide.ax_1_1",
-        "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_10",
-        "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_11",
-        "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_12",
-        "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_13",
-        "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_14",
-        "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_15",
-        "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_9",
-        "_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"])
+    FirTalos.TrustAudit.check endpoint FirTalos.TrustAudit.standardAxioms

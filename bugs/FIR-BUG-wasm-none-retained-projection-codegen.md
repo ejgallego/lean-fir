@@ -62,7 +62,7 @@ def closedRunner (gas : Nat) (a b : UInt32) : Option Nat :=
 
 First reproduce the retained project using its documented check script. Save
 the minimal snippet above as the worktree-local
-`.deps/retained-rc2/ProjectionProbe.lean`, then from that project run:
+`.deps/talos-434/retained/ProjectionProbe.lean`, then from that project run:
 
 ```sh
 lake env lean ProjectionProbe.lean
@@ -126,6 +126,12 @@ introduced malformed IR.
 Keep these proof-only definitions noncomputable. The actual captured program
 and production lowering are unchanged; kernel reduction still checks the
 projection and call-shape equations.
+
+On 4.37.0-rc2 the retained consumer also needs explicit `noncomputable def`
+on `capacityId`, `initializerBody`, `mkEmptySite` and `mkEmptyContinuation`.
+With the section alone, batch elaboration exited successfully but reported
+panics in explicit boxing at all four definitions. The explicit modifiers
+eliminate the panics while preserving the kernel proofs.
 
 For the 4.37 length proof, marking the two machine-state abbreviations
 explicitly `noncomputable` avoids the panic. In that case a surrounding

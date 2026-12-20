@@ -95,7 +95,7 @@ theorem reaches_publicationInput_withFrames
     MachineState.withValue, resumeExternal, observe, cold, name,
     Pure.pure, Bind.bind, Except.pure, Except.bind, maxTaggedPayload,
     contract.mkEmpty, boxed, arrayExternalResponse, semanticArrayResult,
-    resultRuntime, publicationInput, mkEmptyEvent, pushEvent] at *
+    publicationInput, mkEmptyEvent, pushEvent] at *
   simp only [pushed]
   exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -567,17 +567,7 @@ theorem example_not_blanketOrdinary :
 
 end RetainedInitializer
 
--- Existing boxing-policy debt, inherited through semanticBox_tagged_eq.
--- No native evaluation is introduced by the capture or these new proofs.
 run_cmd do
-  let expected := FirTalos.TrustAudit.standardAxioms ++ #[
-    "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_9",
-    "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_10",
-    "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_11",
-    "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_12",
-    "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_13",
-    "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_14",
-    "Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar._native.native_decide.ax_1_15"]
   for endpoint in #[`RetainedInitializer.reaches_published_withFrames,
       `RetainedInitializer.reaches_publicationInput_withFrames,
       `RetainedInitializer.reaches_published,
@@ -585,17 +575,11 @@ run_cmd do
       `RetainedInitializer.evaluates_and_retainsCallers,
       `RetainedInitializer.resumesCaller,
       `RetainedInitializer.return_pop_preservesCaller,
-      `RetainedInitializer.executable_example] do
-    FirTalos.TrustAudit.check endpoint expected
-  -- Concrete cache publication additionally consumes the already audited
-  -- byte-assembly theorem; source-only consumers above do not inherit it.
-  FirTalos.TrustAudit.check `RetainedInitializer.executes_and_publishesCache
-    (expected ++ #["_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"])
-  FirTalos.TrustAudit.check `RetainedInitializer.executes_and_restoresCallerScope
-    (expected ++ #["_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"])
-  FirTalos.TrustAudit.check `RetainedInitializer.executes_publicationSuffix
-    (expected ++ #["_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"])
-  FirTalos.TrustAudit.check `RetainedInitializer.publication_bind_resumesCode
-    (expected ++ #["_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"])
-  FirTalos.TrustAudit.check `RetainedInitializer.example_result_contents #["propext"]
-  FirTalos.TrustAudit.check `RetainedInitializer.example_not_blanketOrdinary #["propext"]
+      `RetainedInitializer.executable_example,
+      `RetainedInitializer.executes_and_publishesCache,
+      `RetainedInitializer.executes_and_restoresCallerScope,
+      `RetainedInitializer.executes_publicationSuffix,
+      `RetainedInitializer.publication_bind_resumesCode] do
+    FirTalos.TrustAudit.check endpoint FirTalos.TrustAudit.standardAxioms
+  FirTalos.TrustAudit.check `RetainedInitializer.example_result_contents #["propext", "Classical.choice"]
+  FirTalos.TrustAudit.check `RetainedInitializer.example_not_blanketOrdinary #["propext", "Classical.choice"]

@@ -327,42 +327,25 @@ bash integration/talos/retained-initializer/check.sh \
 ```
 
 The script archives lean-zip `273d0d6c` and zip-common `4425bab1` into the
-worktree-local `.deps/retained-rc2`, copies maintained source templates, and
-uses the worktree's official toolchain and Talos setup. It fetches no substitute
-source revision and shares no mutable build state with W7. Lake may obtain its
-pinned build dependencies if absent. Source/setup identity and the limitations
-of capture are documented in `Fir/Compiler/LCNF/README.md`. Adding the Talos
-proof dependency changes the private Lake setup identity, not the captured
-source or initializer body.
+worktree-local `.deps/talos-434/retained`, copies maintained source templates, and
+uses the same pinned Mathlib packages and non-module Interpreter configuration
+as the worktree's Talos project. The separate dependency resolution step lets
+Lake load that configuration even on the first build. The captured source and
+initializer body remain unchanged. See [the capture notes](../../../Fir/Compiler/LCNF/README.md).
 
 The gate builds the consumer, imports the checked definition in a fresh
-process, and forces direct batch elaboration with an exact per-endpoint axiom
-audit. The source endpoint inherits the seven **existing** native-evaluation
-axioms of `boxUsesTaggedRepresentation_boxedScalar`, due to upstream opaque
-expression comparison. It introduces no new native evaluation or axiom.
-The separate mkEmpty target consumer has its own exact audit: standard Lean
-axioms, the existing byte-assembly dependency, and one new native-evaluation
-dependency checking only the closed `Expr` ABI classifications for `lcErased`,
-`tobj` and `obj`. No execution or heap assertion is established by native
-evaluation. Its proof-only captured projections are noncomputable; the observed
-upstream executable-projection failure is recorded in
-`FIR-BUG-wasm-none-retained-projection-codegen`.
-Forced batch checking can still print that compiler panic while exiting zero:
-the accepted `b25df81ce` source and the fresh-result successor both reproduce
-the same panic sites. The kernel endpoint audit passes; this is not a claim
-that upstream native compilation is diagnostic-free.
-The body-prefix endpoint additionally records one closed native check for the
-UInt8/tagged literal ABI classifications. The full body additionally inherits
-the existing seven scalar-box policy comparison axioms and UInt8 result-kind
-comparison axiom; this slice adds no native evaluation. The maintained gate
-audits the retained target/static endpoints independently, including the framed
-body and publication consumer, alongside the source/publication endpoints.
+process and forces direct batch elaboration. The exact audits cover 14 source
+and publication endpoints and 13 Array endpoints, plus two ABI classifications.
+The two source examples and both classifications use `propext` and
+`Classical.choice`. The other endpoints also use `Quot.sound`. None of
+these proofs depends on native evaluation. The ABI checks reduce canonical
+types structurally.
+
+The four direct projections of the captured initializer are explicitly
+`noncomputable`. This keeps them available for kernel reduction and avoids
+the [upstream code generation failure](../../../bugs/FIR-BUG-wasm-none-retained-projection-codegen.md)
+that still occurs with a surrounding `noncomputable section` alone.
+
 The captured program/body equations remain free of generated axioms. Generic
 external-model and finite-prefix helper proofs use standard axioms and are
 also in the ordinary Talos trust inventory.
-The concrete publication endpoint additionally inherits the existing
-`LinearMemory.assembleByte32` native bitvector axiom through recursive cache
-persistence. Its separate exact audit records that dependency; the source-only
-endpoints keep their narrower inventory. The full-scope consumer inherits the
-same exact dependencies, as does the executable-suffix consumer. There are
-fourteen consumer endpoints, including the publication/bind code-core result.
