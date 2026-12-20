@@ -985,6 +985,38 @@ Both forms run with ordinary and persistent boxes. A scalar control
 reverses a balanced pair of edits. Releasing the sole owner first
 invalidates the address and the following increment fails in both models.
 
+### What crosses a named call
+
+The test also compiles two callers together, sharing one copy of each
+helper. Both pass a closure to `grow`, which supplies the middle argument
+and passes the new closure to `applyU` for the final application.
+
+| Caller on inputs `a b c` | Target | Fixed at `grow` | Fixed at `applyU` | Result |
+| --- | --- | --- | --- | --- |
+| `right3` | `right` | 1 of 3 | 2 of 3 | `c` |
+| `erased3` | `skip` | 3 of 5 | 4 of 5 | `a` |
+
+The two erased proof arguments to `skip` occupy positions in the row.
+Each helper can use the same bound on the number of arguments it supplies
+for both callers. Choosing one target or capture layout for the helper
+would lose the distinction that determines the result. The test follows
+each actual operand and checks both dispatches in the ordinary module and
+after early and late target filtering.
+
+The [flow checker](../Fir/Wasm/WellFormed.lean) tracks local bindings.
+`closureFlowSafeProgram` starts every code body with an empty table.
+An incoming parameter therefore has no known shape, even if this
+particular caller just built the closure. The runtime still receives
+the closure. The missing information is in the analysis of the callee.
+
+`lowerSupported` runs `validateSupported`, which checks declaration
+support and reuse capacity. The stronger proof predicate `WasmSupported`
+also requires whole-program closure flow. After successful lowering,
+[the exact remaining condition](../integration/talos/FirTalos/ConcreteSourceValidation.lean)
+is `closureFlowSafeProgram program = true`. Evidence for one incoming
+call can justify that execution. A claim about every entry must also
+account for other callers and for independently exported helpers.
+
 ### Which kind does the caller promise?
 
 The last closure call can write a general object local even when the

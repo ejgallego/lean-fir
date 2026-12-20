@@ -10,6 +10,7 @@ target paths. The repeated projection returns the same number after one
 call or two, so also observe the matches on the live closure. -/
 
 open Lean Lean.Compiler Lean.Elab Command Fir.Wasm Fir.LeanIR.Impure
+open FirBlueprint.Targets.UnifiedFragment (UnifiedCompilation checkUnifiedCompilation)
 open FirTalos.Concrete FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
 namespace FirBlueprint.Tests.CapturedClosureEntry
@@ -50,6 +51,10 @@ namespace FirBlueprint.Tests.CapturedClosureEntry
 private inductive Call where
   | direct (oracle : UInt64 → UInt64 → UInt64) (proofInput : Bool := false)
   | staged (helper : Name) (oracle : UInt64 → UInt64 → UInt64 → UInt64)
+
+private def Call.helper? : Call → Option Name
+  | .direct .. => none
+  | .staged name _ => some name
 
 -- The two sending functions here have straight-line let prefixes.
 -- Follow the actual operand at the first named call using the compiler's
@@ -111,15 +116,29 @@ private def observe (watch : Bool) (f : Wasm.HostFn Host) : Wasm.HostFn Traced w
     | .Trap next msg => .Trap {next with host := (next.host, log)} msg
     | .Throw next tag vs => .Throw {next with host := (next.host, log)} tag vs
 
-private def checkCase (fn op use : Name) (call : Call)
-    (raw fields : Array AbiKind) : CommandElabM Unit := do
-  let helper := match call with | .direct .. => none | .staged name _ => some name
-  let a ← liftCoreM <| Fir.Compiler.Lcnf.compileEntry fn (#[op, use] ++ helper.toArray)
-  let prog := a.program
+/-- Build each variant once, so both roots run against the same dispatch table. -/
+private def compileVariants (prog : Fir.LeanIR.ImpureProgram) :
+    CommandElabM (List (String × UnifiedCompilation)) := do
   let names := targets prog
-  unless names == Emit.ClosureDispatch.partialApplicationTargets prog && names.size == 1 do
-    throwError "{fn}: expected one captured target"
-  let some d := prog.findDecl? names[0]! | throwError "missing captured target"
+  unless names == Emit.ClosureDispatch.partialApplicationTargets prog do
+    throwError "capture targets disagree with the emitter"
+  let .ok full := checkUnifiedCompilation prog | throwError "ordinary compilation failed"
+  let .ok early := lowerSupportedWithClosureTargets prog names | throwError "early lowering failed"
+  let .ok (late, _) := Emit.ClosureDispatch.pruneClosedProgram prog full.symbolic
+    | throwError "late pruning failed"
+  let finish (label : String) (sm : Fir.Wasm.Module) : CommandElabM UnifiedCompilation := do
+    let .ok target := FirTalos.adapt sm | throwError "{label} adaptation failed"
+    let .ok hosts := resolveHosts sm | throwError "{label} host resolution failed"
+    return ⟨sm, target, hosts⟩
+  return [("ordinary", full), ("early", ← finish "early" early), ("late", ← finish "late" late)]
+
+private def checkTarget (prog : Fir.LeanIR.ImpureProgram)
+    (variants : List (String × UnifiedCompilation)) (fn targetName use : Name) (call : Call)
+    (raw fields : Array AbiKind) : CommandElabM Unit := do
+  let helper := call.helper?
+  let names := targets prog
+  unless names.contains targetName do throwError "{fn}: missing dispatch target {targetName}"
+  let some d := prog.findDecl? targetName | throwError "missing captured target"
   let some ks := declarationParameterKinds? prog d | throwError "missing parameter row"
   let some res := effectiveDeclarationResultKind? d | throwError "no result"
   let expected := fields.map (fun k => if k == .tobject then AbiKind.object else k)
@@ -129,32 +148,26 @@ private def checkCase (fn op use : Name) (call : Call)
       (fun k => some (some k)) && ks == expected ++ extra && res.isObjectLike do
     throwError "{fn}: unexpected raw or effective parameter kinds"
   if let some growFn := helper then
-    unless (FirBlueprint.Targets.UnifiedFragment.checkUnifiedCompilation prog).isOk do
-      throwError "{fn}: checked compilation failed"
     checkFlow prog fn growFn use ⟨d.name, ks.size, fields.size⟩
-  -- Inspect source operands before either lowering can canonicalize them.
+  -- Inspect the original operands, including positions normalized by lowering.
   for decl in prog.decls do
     let .code code := decl.value | continue
     code.forM fun c => do
       let .let b _ := c | return
       let .pap target args := b.value | return
-      unless target == d.name && args.size == fields.size do
+      unless names.contains target do throwError "{fn}: unlisted PAP target {target}"
+      if target != d.name then return
+      unless args.size == fields.size do
         throwError "{fn}: unexpected PAP site"
       for arg in args, k in fields do
         match arg, k with
         | .erased, .erased => pure ()
         | .fvar _, .tobject | .fvar _, .tagged => pure ()
         | _, _ => throwError "{fn}: actual argument form does not match capture kind {repr k}"
-  let .ok full := lowerSupported prog | throwError "{fn}: ordinary lowering failed"
-  let .ok early := lowerSupportedWithClosureTargets prog names | throwError "{fn}: early lowering failed"
-  let .ok (late, _) := Emit.ClosureDispatch.pruneClosedProgram prog full
-    | throwError "{fn}: late pruning failed"
-  for (label, sm) in [("ordinary", full), ("early", early), ("late", late)] do
+  for (label, ⟨sm, target, hosts⟩) in variants do
     let .ok () := validateModule sm | throwError "{fn}: {label} validation failed"
-    let .ok target := FirTalos.adapt sm | throwError "{fn}: {label} adaptation failed"
-    let .ok hosts := resolveHosts sm | throwError "{fn}: {label} host resolution failed"
     let m := target.wasmModule
-    let some idx := m.findExport a.entry.toString | throwError "{fn}: {label} missing entry"
+    let some idx := m.findExport fn.toString | throwError "{fn}: {label} missing entry"
     let some matcher := FirTalos.callIndex? sm (.runtime (.closureMatches d.name ks.size fields.size))
       | throwError "{fn}: {label} missing matcher"
     let some last := FirTalos.callIndex? sm (.runtime (.closureMatches d.name ks.size finalFields.size))
@@ -172,7 +185,7 @@ private def checkCase (fn op use : Name) (call : Call)
           let z : UInt64 := 0x8123456789abcdef
           (oracle x y z, args.push (.scalar (.uint64 z)),
             [Wasm.Value.i64 z, .i64 y, .i64 x, .i64 99])
-      let .done obs := runProgram 96 rejectExternals prog a.entry inputs
+      let .done obs := runProgram 96 rejectExternals prog fn inputs
         | throwError "{fn}: source ran out of fuel"
       unless obs.outcome == .returned (.scalar (.uint64 answer)) do
         throwError "{fn}: interpreted result differs from Lean: {repr obs.outcome}"
@@ -207,6 +220,35 @@ private def checkCase (fn op use : Name) (call : Call)
             throwError "{fn}: missing or still live boxed capture"
         | _ => throwError "{fn}: unexpected capture ABI"
 
+private def checkCase (fn op use : Name) (call : Call)
+    (raw fields : Array AbiKind) : CommandElabM Unit := do
+  let a ← liftCoreM <| Fir.Compiler.Lcnf.compileEntry fn (#[op, use] ++ call.helper?.toArray)
+  let #[target] := targets a.program | throwError "{fn}: expected one captured target"
+  checkTarget a.program (← compileVariants a.program) a.entry target use call raw fields
+
+-- Pick each target from its actual operand. The two wrappers have the
+-- same remaining arity at both helpers, but return different inputs.
+private def checkTwoCallers (raw fields : Array AbiKind) : CommandElabM Unit := do
+  let a ← liftCoreM <| Fir.Compiler.Lcnf.compileEntry ``right3
+    #[``erased3, ``right, ``skip, ``grow, ``applyU]
+  let prog := a.program
+  for helper in [``grow, ``applyU] do
+    unless (prog.decls.filter (·.name == helper)).size == 1 do
+      throwError "expected one shared {helper}"
+  let incoming (entry : Name) : CommandElabM ClosureShape := do
+    let some d := prog.findDecl? entry | throwError "missing {entry}"
+    let .code code := d.value | throwError "no body for {entry}"
+    let some shape := sent? prog ``grow [] code | throwError "missing edge from {entry} to grow"
+    return shape
+  let plain ← incoming ``right3
+  let erased ← incoming ``erased3
+  unless (targets prog).size == 2 && plain.function != erased.function &&
+      plain.fixed == 1 && plain.arity == 3 && erased.fixed == 3 && erased.arity == 5 do
+    throwError "expected two distinct closures each awaiting two arguments"
+  let variants ← compileVariants prog
+  checkTarget prog variants ``right3 plain.function ``applyU (.staged ``grow right3) #[.object] #[.tobject]
+  checkTarget prog variants ``erased3 erased.function ``applyU (.staged ``grow erased3) raw fields
+
 run_cmd do
   checkCase ``entry ``project ``applyU (.direct entry) #[.object] #[.tobject]
   checkCase ``unused ``ignore ``applyU (.direct unused) #[.object] #[.tobject]
@@ -222,5 +264,6 @@ run_cmd do
   checkCase ``right3 ``right ``applyU (.staged ``grow right3) #[.object] #[.tobject]
   checkCase ``erased3 ``skip ``applyU (.staged ``grow erased3) raw fields
   checkCase ``shared3 ``skip ``twice (.staged ``share shared3) raw fields
+  checkTwoCallers raw fields
 
 end FirBlueprint.Tests.CapturedClosureEntry
