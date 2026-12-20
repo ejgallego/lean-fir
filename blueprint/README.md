@@ -43,15 +43,10 @@ Codex skill is optional; it is not a contributor prerequisite.
 `make blueprint-targets` compiles and audits every target module
 under `FirBlueprint/Targets/` except the explicit draft `FirBlueprint.Targets.Admission`.
 The audit allows only `propext`, `Classical.choice` and
-`Quot.sound`. The same target runs the [Nat.add pipeline and trust checks](Tests/NatAddPipeline.lean),
-[source and host controls](Tests/PapSource.lean),
+`Quot.sound`. The same target runs every Lean file in [Tests/](Tests/),
+including the [Nat.add trust checks](Tests/NatAddPipeline.lean),
 [ownership across two applications](Tests/EnlargedClosure.lean),
-[relocation tests](Tests/RelocatedEntry.lean) and a
-[closure captured by the Lean compiler](Tests/CapturedClosureEntry.lean).
-It also checks [resumption at every fuel cut](Tests/ClosureRc.lean),
-[mixed projection returns](Tests/ClosureProjection.lean),
-[object annotations](Tests/ObjectBoundary.lean),
-[target selection under filtering and pruning](Tests/PapTargets.lean) and
+[resumption at every fuel cut](Tests/ClosureRc.lean) and
 [paid promotion, exhaustion and ordered effects](Tests/RootedPaidExternal.lean).
 CI runs these checks after building the Blueprint. To check the
 draft too, run `python3 scripts/audit_blueprint_axioms.py --build --all-targets`
@@ -127,17 +122,18 @@ to each declaration and retain independent executable checks.
 CI splits Talos verification (`talos`), Blueprint site generation
 (`blueprint_site`), non-draft target/test auditing (`blueprint_targets`), and
 retained-initializer checks (`retained_initializer`) into separate jobs with
-Lake/toolchain caching (Mathlib continues to restore from Mathlib's cache).
-`blueprint_site` checks persisted Blueprint data, local links, assets, section
-lookups, and the Pages site size budget (`--max-total-mb 950`). Pull requests
+Lake and toolchain caching. The target job restores the site job's build
+when available. Both jobs obtain Mathlib from its own cache.
+VBP checks previews during generation. The site job checks local links,
+assets, section lookups and a 950 MiB uncompressed site budget. Pull requests
 run all checks with read-only repository permissions. The checked `html-multi`
 output is uploaded for Pages on a push to `main`, or on a `workflow_dispatch`
 run on `main` when `deploy_pages` is explicitly set to `true` (default `false`);
 deployment waits for repository, Talos, Blueprint, and retained-initializer
 checks to pass.
 
-The repository's Pages source is configured as **GitHub Actions**, with the
-`github-pages` environment allowing deployments from `main` only. The expected
+Set the Pages source to **GitHub Actions** and restrict the
+`github-pages` environment to deployments from `main`. The expected
 public address is [the FIR Blueprint](https://ejgallego.github.io/lean-fir/).
 Publication requires this workflow on the remote `main` branch and a successful
 deploy-enabled CI run; configuring Pages alone does not deploy the site.

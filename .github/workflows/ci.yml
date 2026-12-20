@@ -43,7 +43,6 @@ jobs:
           path: ~/.elan/toolchains
           key: elan-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}
       - name: Cache CI isolator and recorder binaries
-        id: ci-tools-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -54,11 +53,7 @@ jobs:
         run: |
           mkdir -p "$TMPDIR"
           sudo apt-get update
-          if [ "${{ steps.ci-tools-cache.outputs.cache-hit }}" = "true" ]; then
-            sudo apt-get install -y ripgrep
-          else
-            sudo apt-get install -y ripgrep strace bubblewrap meson ninja-build libcap-dev pkg-config patch
-          fi
+          sudo apt-get install -y ripgrep strace bubblewrap meson ninja-build libcap-dev pkg-config patch
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o .deps/elan-init.sh
           sh .deps/elan-init.sh -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
@@ -283,17 +278,15 @@ jobs:
           restore-keys: |
             talos-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'tooling/talos-435/**', 'integration/talos/FirTalos.lean', 'integration/talos/FirTalos/**') }}-
             talos-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-
-      - name: Cache Blueprint targets (inheriting site build)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Blueprint site build for target checks
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             blueprint/.lake/build
             blueprint/.lake/packages/*
             !blueprint/.lake/packages/mathlib
-          key: blueprint-targets-${{ runner.os }}-${{ hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}-${{ github.sha }}
+          key: blueprint-site-${{ runner.os }}-${{ hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}-${{ github.sha }}
           restore-keys: |
-            blueprint-site-${{ runner.os }}-${{ hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}-${{ github.sha }}
-            blueprint-targets-${{ runner.os }}-${{ hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}-
             blueprint-site-${{ runner.os }}-${{ hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}-
       - name: Audit non-draft targets and run Blueprint tests
         run: |

@@ -209,8 +209,9 @@ blueprint-targets: talos-setup
 		mkdir -p "$$TMPDIR"; \
 		cd blueprint; \
 		bash ../scripts/quiet-run.sh blueprint-test-deps -- \
-			lake build +Fir.Compiler.LCNF +Fir.Wasm.Emit.ClosureDispatch +FirTalos.TrustAuditCore:olean; \
-		for test in NatAddPipeline PapSource EnlargedClosure RelocatedEntry CapturedClosureEntry \
-				ClosureRc ClosureProjection ObjectBoundary PapTargets RootedPaidExternal; do \
-			bash ../scripts/quiet-run.sh "blueprint-$$test" -- lake env lean "Tests/$$test.lean"; \
+			lake build +Fir.Compiler.LCNF +Fir.LeanIR.InterpreterExamples \
+				+Fir.Wasm.Emit.ClosureDispatch +FirTalos.TrustAuditCore:olean; \
+		for file in Tests/*.lean; do \
+			name=$${file##*/}; \
+			bash ../scripts/quiet-run.sh "blueprint-$${name%.lean}" -- lake env lean "$$file"; \
 		done
