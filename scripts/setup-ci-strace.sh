@@ -5,8 +5,17 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch="$root/.deps/ci-strace"
-mkdir -p "$scratch/tmp"
+mkdir -p "$scratch/tmp" "$scratch/bin"
 export TMPDIR="$scratch/tmp"
+if [[ -x "$scratch/bin/strace" ]] &&
+    "$scratch/bin/strace" --version | grep -q "version 6\.8" &&
+    "$scratch/bin/strace" --kill-on-exit -qq -o "$scratch/preflight.strace" -- true; then
+  "$scratch/bin/strace" --version
+  if [[ -n "${GITHUB_PATH:-}" ]]; then
+    printf '%s\n' "$scratch/bin" >> "$GITHUB_PATH"
+  fi
+  exit 0
+fi
 archive="$scratch/strace-6.8.tar.xz"
 curl -fsSL --retry 3 \
   https://archive.ubuntu.com/ubuntu/pool/main/s/strace/strace_6.8.orig.tar.xz \

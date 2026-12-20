@@ -63,11 +63,28 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
+      - name: Cache Elan toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.elan/toolchains
+          key: elan-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}
+      - name: Cache CI isolator and recorder binaries
+        id: ci-tools-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .deps/ci-strace/bin
+            .deps/ci-bwrap/bin
+          key: ci-tools-${{ runner.os }}-${{ hashFiles('scripts/setup-ci-strace.sh', 'scripts/setup-ci-bwrap.sh') }}
       - name: Install Lean and local scratch prerequisites
         run: |
           mkdir -p "$TMPDIR" .deps
           sudo apt-get update
-          sudo apt-get install -y ripgrep strace bubblewrap meson ninja-build libcap-dev pkg-config patch
+          if [ "${{ steps.ci-tools-cache.outputs.cache-hit }}" = "true" ]; then
+            sudo apt-get install -y ripgrep
+          else
+            sudo apt-get install -y ripgrep strace bubblewrap meson ninja-build libcap-dev pkg-config patch
+          fi
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o .deps/elan-init.sh
           sh .deps/elan-init.sh -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
@@ -75,8 +92,20 @@ jobs:
         run: bash scripts/quiet-run.sh ci-strace -- bash scripts/setup-ci-strace.sh
       - name: Prepare compatible build replay isolator
         run: bash scripts/quiet-run.sh ci-bwrap -- bash scripts/setup-ci-bwrap.sh
+      - name: Cache FIR Lake build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .lake/build
+          key: fir-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            fir-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json') }}-
+      - name: Cache pinned Emscripten and Binaryen tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .deps/lcnf-c-wasm/emsdk
+          key: emsdk-tools-${{ runner.os }}-${{ hashFiles('integration/lcnf-c-wasm/toolchain-pins.sh', 'integration/lcnf-c-wasm/setup-emscripten.sh') }}
       - name: Prepare pinned Binaryen tools
-        run: bash integration/lcnf-c-wasm/setup-emscripten.sh --runtime-profile unthreaded
+        run: bash integration/lcnf-c-wasm/setup-emscripten.sh --tools-only
       - name: Check external tooling on Node 22
         run: make tooling-check
       - name: Select Node 24 for baseline tooling and artifacts
@@ -109,7 +138,7 @@ jobs:
           } | tee .deps/ci-failure/artifact.log
       - name: Upload bounded artifact failure evidence
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wasm-artifact-failure
           path: .deps/ci-failure/artifact.log

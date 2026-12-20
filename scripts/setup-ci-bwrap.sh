@@ -6,6 +6,17 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch="$root/.deps/ci-bwrap"
 mkdir -p "$scratch/tmp" "$scratch/bin"
 export TMPDIR="$scratch/tmp"
+if [[ -x "$scratch/bin/bwrap" ]] &&
+    "$scratch/bin/bwrap" --version | grep -q "0\.9\.0" &&
+    "$scratch/bin/bwrap" --die-with-parent --new-session --unshare-all --unshare-user \
+      --disable-userns --assert-userns-disabled --cap-drop ALL \
+      --ro-bind / / --proc /proc --dev /dev -- true; then
+  "$scratch/bin/bwrap" --version
+  if [[ -n "${GITHUB_PATH:-}" ]]; then
+    printf '%s\n' "$scratch/bin" >> "$GITHUB_PATH"
+  fi
+  exit 0
+fi
 source_dir="$(mktemp -d "$scratch/source.XXXXXX")"
 base=https://archive.ubuntu.com/ubuntu/pool/main/b/bubblewrap
 curl -fsSL --retry 3 "$base/bubblewrap_0.9.0.orig.tar.xz" -o "$scratch/source.tar.xz"
