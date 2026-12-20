@@ -201,7 +201,7 @@ theorem Rows.natural (r : Rows ctx decl ``Nat.add xs callee)
   obtain ⟨_,args,foreign,_⟩ := r.unique call
   have ev := call.argumentsEvaluated
   rw [args] at ev
-  exact validation_natAdd_admission call (by
+  exact natAdd_admission NatFragment.Source.provides call (by
     rw [foreign,Except.ok.inj (ev.symm.trans read)]
     exact inputs) kind (aligned.mpr exactRow)
 

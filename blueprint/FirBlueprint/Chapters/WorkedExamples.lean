@@ -1790,11 +1790,11 @@ takes thirteen source fuel units and 120 bytes. The respective
 decoded results are 2147483648 and 6442450942 at every positive
 Wasm depth.
 :::
-:::proof "nat-rooted-promotions" (uses := "nat-rooted-compile, nat-add-fragment-membership, nat-fragment-diagonal")
+:::proof "nat-rooted-promotions" (uses := "nat-rooted-compile, nat-uniform-incompatible, nat-add-fragment-membership, nat-fragment-diagonal")
 Substitute the two plans in the invocation theorem. The literal
 one costs zero. Each of the three additions in the second plan
-produces a promoted tag. A zero total would contradict these
-computed charges.
+produces a promoted tag. The installed table independently rules
+out uniform address safety, even for programs that charge zero.
 :::
 
 
@@ -1810,7 +1810,7 @@ and every second Wasm value. The second source binding is absent.
 The body returns from fuel five with the stated charge. Every
 positive Wasm depth returns the decoded double.
 :::
-:::proof "nat-partial-double" (uses := "nat-body-layout, nat-body-paid, nat-rooted-compile, nat-fragment-double")
+:::proof "nat-partial-double" (uses := "nat-body-layout, nat-body-paid, nat-generated-entry, nat-rooted-refinement, nat-fragment-double")
 Remove the unread parameter and keep the first word. The
 predictor substitutes zero in the unread slot. Doubling crosses
 the immediate boundary exactly above 1073741823 and needs at
@@ -1832,7 +1832,7 @@ Moving the cursor this way preserves the initial frame with
 empty reuse facts and zero reservation, including both
 parameter words and the installed handler laws.
 :::
-:::proof "nat-pressure-shift" (uses := "nat-rooted-compile, nat-fragment-compiler-acceptance")
+:::proof "nat-pressure-shift" (uses := "nat-rooted-frame, nat-fragment-compiler-acceptance")
 Rebuild the frontier at the end of the prefix. There are no
 live cells, and the linked module has no cache initializers.
 :::
@@ -1853,7 +1853,7 @@ when at least 120 bytes remain. Below 40 it traps on 4294967294.
 From 40 through 79 it traps on 2147483648 after consuming 40.
 From 80 through 119 it traps on 6442450942 after consuming 80.
 :::
-:::proof "nat-pressure-entry" (uses := "nat-rooted-compile, nat-pressure-shift, nat-body-boundary, nat-fragment-multistep-run, source-meter-safety")
+:::proof "nat-pressure-entry" (uses := "nat-generated-entry, nat-rooted-refinement, nat-pressure-shift, nat-body-boundary, nat-fragment-multistep-run, source-meter-safety")
 Both parameters occur. The literal is immediate, and each
 addition promotes to a single limb. Evaluate the scan, vary
 the cursor in the frame and identify the same source
@@ -1877,7 +1877,7 @@ at index two returns i32 word 15 at every positive depth on any
 two slots and any store. Only the failure flag is cleared. Yet
 uniform address safety fails for the restricted addition handler.
 :::
-:::proof "nat-constant-run" (uses := "nat-rooted-compile, nat-fragment-one-fuel, nat-uniform-incompatible")
+:::proof "nat-constant-run" (uses := "nat-generated-entry, nat-fragment-one-fuel, nat-uniform-incompatible")
 Compute the source steps. Identify the symbolic row from the
 actual declaration and reduce adaptation, host resolution and
 depth-one Wasm execution in Lean. The immediate encoding of

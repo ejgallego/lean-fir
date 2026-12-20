@@ -75,7 +75,8 @@ theorem EntryProfile.callShape (p : EntryProfile program entryName)
       p.externalRightType, p.externalType,
       additionRuntime, additionRequest, natAddExternalOperation, FirTalos.ExternalOperation.request]
 
-theorem EntryProfile.addSupported (p : EntryProfile program entryName)
+theorem EntryProfile.addSupported {impl : ExternalImpl} (p : EntryProfile program entryName)
+    (provider : Source.ProvidesAdd impl)
     (thisProgram : ctx.program = program)
     (op : decl.value = .fap ``Nat.add #[.fvar x, .fvar y])
     (ty : decl.type = LCNF.ImpureType.tobject)
@@ -84,12 +85,12 @@ theorem EntryProfile.addSupported (p : EntryProfile program entryName)
     (dst : findLocalKind? ctx.localKinds decl.fvarId = some .tobject)
     (args : evalArgs env #[.fvar x, .fvar y] = .ok #[u, v])
     (left : NatArgument rt u a) (right : NatArgument rt v b) (tail : LCNF.Code .impure) :
-    PureNaturalExternalSupported ctx validationExternals rt env decl tail
+    PureNaturalExternalSupported ctx impl rt env decl tail
       (additionRuntime rt u v (a + b)) (literal rt (.nat (a + b))).2
       (naturalAllocationBytes (a + b)) := by
   obtain ⟨call, _, kind, _, equal, external, values⟩ :=
     p.callShape thisProgram op ty first second dst args left right
-  apply validation_natAdd_admission (left := a) (right := b) call _ kind equal.symm
+  apply natAdd_admission (left := a) (right := b) provider call _ kind equal.symm
   rw [external, values]
   exact ⟨p.externalNamed, u, v, rfl, left, right⟩
 

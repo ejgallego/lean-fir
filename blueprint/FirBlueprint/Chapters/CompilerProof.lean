@@ -2298,7 +2298,7 @@ at every sufficient fuel. The actual observation determines a
 refined export return at the selected ABI, with the predicted
 decoded answer. Each positive Wasm depth suffices.
 :::
-:::proof "nat-body-paid" (uses := "nat-body-test, nat-body-recover, source-meter-safety, nat-rooted-compile, nat-rooted-paid")
+:::proof "nat-body-paid" (uses := "nat-body-test, nat-body-recover, source-meter-safety, nat-rooted-decode")
 Evaluate the decoded pair and identify the price in the
 validation meter. Apply meter exactness to the caller's own
 implementation. Spend the frame reserve along the admitted

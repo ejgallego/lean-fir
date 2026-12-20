@@ -465,9 +465,11 @@ now consumes these results. For the canonical Nat fragment the
 conflict even for a {bpref "nat-constant-run"}[free literal body].
 Use the {bpref "nat-rooted-paid"}[invocation theorem] with the measured
 charge and existing frame, including the frame's installed handler laws.
-The {bpref "nat-rooted-compile"}[generated entry] discharges those laws
-for a restricted addition implementation. Its
-{bpref "nat-rooted-promotions"}[positive charges] exclude uniform safety.
+The {bpref "nat-generated-entry"}[generated entry] accepts any table
+satisfying those laws. The {bpref "nat-rooted-compile"}[invocation proof]
+installs the restricted addition table. Its
+{bpref "nat-rooted-promotions"}[promotion examples] spend 40 and 120 bytes.
+Uniform safety fails already at entry, even for a zero-cost body.
 The {bpref "nat-rooted-strict"}[strict provider counterexample] explains
 why import-local correctness alone does not supply the frame.
 The {bpref "nat-body-paid"}[guarded return theorem] now gives a

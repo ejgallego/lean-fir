@@ -92,7 +92,7 @@ theorem readyBody {ν}
       have dst := kinds decl.fvarId (by simp [localNames])
       have args := operands readX readY
       exact ⟨p.addSite thisProgram op ty l r dst args left right, fun _ =>
-        .pureExternal (.inr (.inl (p.addSupported thisProgram op ty l r dst args left right tail)))⟩
+        .pureExternal (.inr (.inl (p.addSupported Source.provides thisProgram op ty l r dst args left right tail)))⟩
 
 theorem Invariant.ready (h : Invariant (ofProfile p) base a b steps cost s)
     (lower : lowerSupported program = .ok sym)

@@ -90,13 +90,6 @@ theorem Position.checked (pos : Position q produced code) :
     cases ih with
     | literal _ _ next | add _ _ _ _ next => exact next
 
-def ProvidesAdd (impl : ExternalImpl) : Prop :=
-  ∀ {req rt a b}, NatAddInputs req rt a b →
-    impl.call req rt = .ok (semanticNaturalExternalResponse rt (a + b))
-
-theorem provides : ProvidesAdd validationExternals :=
-  fun h => (validation_natAdd h).1
-
 end Source
 
 end FirBlueprint.Targets.NatFragment

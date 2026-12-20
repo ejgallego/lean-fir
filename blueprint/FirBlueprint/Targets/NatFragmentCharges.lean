@@ -90,7 +90,7 @@ theorem EntryProfile.addSite (p : EntryProfile program entryName)
     exact externalCharge?_iff.mpr (ExternalInputs.nat (op := .add) rfl left right)
   · intro body control facts
     cases control
-    exact .pureExternal (.inr (.inl (p.addSupported thisProgram op ty first second dst args left right code)))
+    exact .pureExternal (.inr (.inl (p.addSupported Source.provides thisProgram op ty first second dst args left right code)))
 
 
 theorem Admitted.ret {x : FVarId} {v : Value}

@@ -42,8 +42,7 @@ theorem bodyRoute (p : EntryProfile program entryName) (provider : ProvidesAdd i
   rw [kind, state, eq]
   exact routed p provider spec.contextProgram locals ⟨evaluated, answer, returned⟩
 
-theorem paidReturn (source : SourceProgram program entryName)
-    (canonical : CanonicalTObjectProgram program)
+theorem paidReturn (p : EntryProfile program entryName)
     (spec : ConcreteSupportedExport program ctx code sym fn target hosts name)
     (caches : ctx.cachedDeclarations = cachedDeclarationNames program)
     (provider : ProvidesAdd impl)
@@ -56,7 +55,6 @@ theorem paidReturn (source : SourceProgram program entryName)
       (bytes ≤ reserve → ∃ final, obs = ReturnedObservation final answer ∧
         ConcreteExportTerminatesWith hosts.env target.wasmModule name st parameters
           (RefinedReturnPost final answer spec.sourceResultKind [])) := by
-  obtain ⟨p⟩ := entryProfile source canonical
   obtain ⟨last, bytes, path, done, metered⟩ :=
     bodyRoute p provider spec.toConcreteSupportedFunction evaluated returned
   exact ⟨bytes, metered, fun enough =>

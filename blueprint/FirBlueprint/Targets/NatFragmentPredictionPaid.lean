@@ -60,7 +60,7 @@ theorem prediction (source : SourceProgram program entryName)
       simp [sourceCodeState, bodyState, spec.contextProgram]
     have charged := (eval.2 _).2.mpr (Nat.le_refl _)
     rw [← eq] at charged
-    exact (Provider.decodeBody source canonical p spec caches provider entry eval.1.1 charged).2
+    exact Provider.decodePaid p spec caches provider entry eval.1.1 charged
 
 theorem paid_iff (source : SourceProgram program entryName)
     (canonical : CanonicalTObjectProgram program)

@@ -27,39 +27,6 @@ namespace Source
 
 variable {p : EntryProfile program entryName} {impl : ExternalImpl}
 
-/-- A successful validation call fixes the response any addition
-implementation must supply, including the trace event and charge. -/
-theorem implementationSite {decl : LCNF.LetDecl .impure} {x y : FVarId}
-    {u v : Value} {a b : Nat}
-    (p : EntryProfile program entryName) (provider : ProvidesAdd impl)
-    (thisProgram : ctx.program = program)
-    (op : decl.value = .fap ``Nat.add #[.fvar x, .fvar y])
-    (ty : decl.type = LCNF.ImpureType.tobject)
-    (first : findLocalKind? ctx.localKinds x = some .tobject)
-    (second : findLocalKind? ctx.localKinds y = some .tobject)
-    (dst : findLocalKind? ctx.localKinds decl.fvarId = some .tobject)
-    (args : evalArgs env #[.fvar x, .fvar y] = .ok #[u, v])
-    (left : NatArgument rt u a) (right : NatArgument rt v b) (tail : LCNF.Code .impure) :
-    PureNaturalExternalSupported ctx impl rt env decl tail
-      (additionRuntime rt u v (a + b)) (literal rt (.nat (a + b))).2
-      (naturalAllocationBytes (a + b)) := by
-  obtain ⟨site, name, kind, _, equal, external, values⟩ :=
-    p.callShape thisProgram op ty first second dst args left right
-  have inputs : NatAddInputs (declarationExternalRequest site.declaration site.semanticArgs) rt a b := by
-    rw [external, values]
-    exact ⟨p.externalNamed, u, v, rfl, left, right⟩
-  have response := Except.ok.inj (site.semanticCalled.symm.trans (provides inputs))
-  exact .intro site.name site.args site.rawArgumentCode site.argumentCode
-    site.argumentKinds site.semanticArgs site.declaration (a + b)
-    site.valueEq (by simpa [name] using PureNaturalExternalName.natAdd)
-    site.nonempty site.declarationFound site.declarationExternal
-    (by simpa [kind] using site.valueKind)
-    site.argumentsCompiled site.declarationArgumentsCompiled site.argumentsEvaluated
-    (by simpa [kind, equal] using site.parameterSignature)
-    (by simpa [kind] using site.resultCompiled) (provider inputs)
-    (by simpa [response] using site.nextRuntimeEq)
-    (by simpa [response] using site.sourceValueEq) rfl
-
 def Routed (impl : ExternalImpl) (ctx : Fir.Wasm.Context) (sym : Fir.Wasm.Module) (s : MachineState)
     (code : LCNF.Code .impure) (obs : Observation) : Prop :=
   ∃ last bytes, Rooted.Spine ctx sym impl .tobject s code last bytes ∧
@@ -137,7 +104,7 @@ private theorem route (provider : ProvidesAdd impl)
       have callCost : localCharge? staged = some 0 := by simp [localCharge?, invoked]
       have bindCost : localCharge? resumed = some 0 := by simp [localCharge?, yielded]
       refine ⟨_, _, .external (.inr (.inl
-        (implementationSite p provider thisProgram op ty l r dst args left right tail)))
+        (p.addSupported provider thisProgram op ty l r dst args left right tail)))
         ((ofProfile p).prepare op args left right).1
         ((ofProfile p).invoke provider left right) rfl path, done, ?_⟩
       rw [advances, op]

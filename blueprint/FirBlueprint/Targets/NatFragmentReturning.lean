@@ -102,7 +102,7 @@ private theorem fromSuffix
         have l := kinds x (List.mem_append_left _ first)
         have r := kinds y (List.mem_append_left _ second)
         have dst := kinds decl.fvarId (by simp [localNames])
-        exact .pureExternal (.inr (.inl (p.addSupported prog op ty l r dst args left right tail)))
+        exact .pureExternal (.inr (.inl (p.addSupported Source.provides prog op ty l r dst args left right tail)))
     · intro ctx sym code prog locals control
       rw [invoked] at control
       contradiction

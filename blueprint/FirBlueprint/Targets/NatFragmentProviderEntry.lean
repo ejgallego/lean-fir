@@ -51,8 +51,8 @@ theorem compile (source : SourceProgram program entryName)
   refine ⟨p, sym, target, hosts, g.ctx, g.fn, lower, valid, adapt, resolve, g.spec,
     g.sourceDecl, g.resultKind, g.caches, ?_⟩
   intro a b reserve ha hb space
-  obtain ⟨l, r, entry, left, right⟩ := g.immediateEntry a b reserve ha hb space
-  obtain ⟨final, value, eval, paid⟩ := invoke source canonical p g.spec
+  obtain ⟨l, r, entry, left, right⟩ := g.immediateEntry handler_refines a b reserve ha hb space
+  obtain ⟨final, value, eval, paid⟩ := invoke p g.spec
     g.caches entry (by intro i cell h; cases h) left right
   exact ⟨l, r, final, value, entry, eval, paid⟩
 

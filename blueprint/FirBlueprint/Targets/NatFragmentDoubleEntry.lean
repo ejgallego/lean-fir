@@ -67,7 +67,7 @@ theorem partialInvocation :
   refine ⟨p, _, _, _, _, _, low, valid, ad, res, g.spec, ?_⟩
   intro n fits
   have room : heapBase + price n ≤ wordModulus := by unfold price; split <;> decide
-  obtain ⟨_, _, entry, _⟩ := g.immediateEntry n 0 (price n) fits (by decide) room
+  obtain ⟨_, _, entry, _⟩ := g.immediateEntry Provider.handler_refines n 0 (price n) fits (by decide) room
   obtain ⟨l, _, repr, _⟩ := immediateNaturalInput .initial {} (Provider.witness sym) n fits
   refine ⟨l, fun ignored => ?_⟩
   have only : Body.ParametersOnly p (partialEnv p n) := by

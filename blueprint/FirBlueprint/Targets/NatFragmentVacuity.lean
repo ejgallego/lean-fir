@@ -1,8 +1,4 @@
 import FirBlueprint.Targets.NatFragmentUniform
--- Retained solely for non-leased Chapters/W6.lean (which cites Provider.{Calls,compile}
--- via NatFragmentVacuity); unused by any declaration in this module.
-import FirBlueprint.Targets.NatFragmentProviderEntry
-
 /-! For canonical addition modules, the uniform address premise and
 the existence of any handler implementing the frame laws are mutually
 exclusive. This includes the full validation dispatcher. -/
@@ -29,29 +25,12 @@ variable {reserve a b : Nat} {u v : Value} {l r : Word32} {hosts : ResolvedHosts
   {st : Wasm.Store Host} {w : RefinementWitness} {parameters : List Wasm.Value}
 
 
-def Refines (table : ConcreteExternalImpl) (impl : ExternalImpl) : Prop :=
-  table.IntegerResultRefines impl ∧
-  FirTalos.Concrete.ConcreteExternalImpl.NaturalResultRefines table impl ∧
-  FirTalos.Concrete.ConcreteExternalImpl.ScalarResultRefines table impl
-
 variable {impl : ExternalImpl} {table : ConcreteExternalImpl}
   {name : String} {facts : ReuseCapacityFacts}
 
 theorem installed (spec : ConcreteSupportedExport program ctx code sym fn target hosts name)
     (entry : LCNFEntryCondition spec impl facts reserve rt env st w parameters) :
     Refines st.host.externals impl := entry.2.1.1.1.2
-
-theorem install (p : EntryProfile program entryName)
-    (spec : ConcreteSupportedExport program ctx code sym fn target hosts name)
-    (entry : LCNFEntryCondition spec addOnly [] reserve {} env
-      (initialStore sym target.wasmModule handler) (witness sym) parameters)
-    (laws : Refines table impl) :
-    LCNFEntryCondition spec impl [] reserve {} env
-      (initialStore sym target.wasmModule table) (witness sym) parameters := by
-  obtain ⟨arity, ⟨⟨⟨base, _⟩, _⟩, _⟩, abi⟩ := entry
-  refine ⟨arity, ConcreteReuseCapacityCacheFrame.adaptedInitial ?_ (cacheFacts p spec.lowered)
-    spec.adapted ⟨rfl, rfl⟩, abi⟩
-  exact ⟨⟨base, laws⟩, rfl⟩
 
 theorem safety_iff (source : SourceProgram program entryName)
     (canonical : CanonicalTObjectProgram program)
@@ -66,8 +45,8 @@ theorem safety_iff (source : SourceProgram program entryName)
     obtain ⟨p⟩ := entryProfile source canonical
     obtain ⟨g⟩ := Generated.exists source p lower adapt resolve
     obtain ⟨_, _, entry, left, right⟩ :=
-      g.immediateEntry 2147483647 1 0 (by decide) (by decide) (by decide)
-    exact excludes provider p g.spec (install p g.spec entry laws) left right (by decide) law
+      g.immediateEntry laws 2147483647 1 0 (by decide) (by decide) (by decide)
+    exact excludes provider p g.spec entry left right (by decide) law
   · intro missing
     apply AddressSpace.safety_iff.mpr
     intro ctx fn labels er es ew result caller facts rt env body st ls tape w before state after need
@@ -90,7 +69,7 @@ theorem noUniform (source : SourceProgram program entryName)
     (resolve : resolveHosts sym = .ok hosts) :
     ¬ ConcreteStructuredCurrentStepAddressSpaceSafety program sym target hosts addOnly :=
   fun law => (safety_iff source canonical lower adapt resolve addition).mp law
-    ⟨handler, integer, natural, scalar⟩
+    ⟨handler, handler_refines⟩
 
 /-- The uniform premise rules out even a single validated entry,
 before a source run or an external specification is requested. -/

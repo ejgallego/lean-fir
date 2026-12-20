@@ -38,7 +38,7 @@ theorem excludes {impl : ExternalImpl} (provider : Source.ProvidesAdd impl)
     Source.operands (by simp [inputs, Fir.LeanIR.Impure.bind, lookup, p.different])
       (by simp [inputs, Fir.LeanIR.Impure.bind, lookup])
   have op : (probe p id).value = .fap ``Nat.add #[.fvar p.left.fvarId, .fvar p.right.fvarId] := rfl
-  have site := Source.implementationSite p provider spec.contextProgram op rfl x y dst
+  have site := p.addSupported provider spec.contextProgram op rfl x y dst
     args left right (.return id)
   have step := ((Source.ofProfile p).prepare (impl := impl) (code := .return id)
     op args left right).1

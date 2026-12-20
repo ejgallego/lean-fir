@@ -7,12 +7,21 @@ namespace FirBlueprint.Targets
 
 open Fir.LeanIR.Impure Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete
 
-/-- Connect the real Nat-addition handler to production natural-result
-admission. The caller supplies the existing representation-independent call
-shape, natural argument decoding and ABI alignment. The canonical response,
-runtime/result equalities and exact result allocation cost are derived here.
-Constructing these remaining inputs from validation is a separate open node. -/
-theorem validation_natAdd_admission
+namespace NatFragment.Source
+
+def ProvidesAdd (impl : ExternalImpl) : Prop :=
+  ∀ {req rt a b}, NatAddInputs req rt a b →
+    impl.call req rt = .ok (semanticNaturalExternalResponse rt (a + b))
+
+theorem provides : ProvidesAdd validationExternals :=
+  fun h => (validation_natAdd h).1
+
+end NatFragment.Source
+
+/-- A validation call fixes the response and price for every implementation
+satisfying the addition law. The argument and result ABI checks remain explicit. -/
+theorem natAdd_admission {impl : ExternalImpl}
+    (provider : NatFragment.Source.ProvidesAdd impl)
     {context : Fir.Wasm.Context} {before after : RuntimeState} {env : Env}
     {decl : Lean.Compiler.LCNF.LetDecl .impure} {value : Value}
     {continuation : Lean.Compiler.LCNF.Code .impure}
@@ -22,7 +31,7 @@ theorem validation_natAdd_admission
       (declarationExternalRequest site.declaration site.semanticArgs) before left right)
     (resultKind : site.resultKind = .tobject)
     (argumentKinds : site.parameterKinds = site.argumentKinds) :
-    PureNaturalExternalSupported context validationExternals before env
+    PureNaturalExternalSupported context impl before env
       decl continuation after value (naturalAllocationBytes (left + right)) := by
   have called := (validation_natAdd inputs).1
   have response : site.response = semanticNaturalExternalResponse before (left + right) :=
@@ -38,7 +47,7 @@ theorem validation_natAdd_admission
     (by simpa [resultKind] using site.valueKind)
     site.argumentsCompiled site.declarationArgumentsCompiled site.argumentsEvaluated
     (by simpa [resultKind, argumentKinds] using site.parameterSignature)
-    (by simpa [resultKind] using site.resultCompiled) called
+    (by simpa [resultKind] using site.resultCompiled) (provider inputs)
     (by simpa [response] using site.nextRuntimeEq)
     (by simpa [response] using site.sourceValueEq) rfl
 
@@ -68,6 +77,6 @@ theorem validation_natAdd_admission_of_call
   obtain ⟨left, right, inputs, _⟩ :=
     (validation_natAdd_iff requestName).mp site.semanticCalled
   exact ⟨left, right, inputs,
-    validation_natAdd_admission site inputs resultKind argumentKinds⟩
+    natAdd_admission NatFragment.Source.provides site inputs resultKind argumentKinds⟩
 
 end FirBlueprint.Targets

@@ -65,6 +65,13 @@ theorem natural : FirTalos.Concrete.ConcreteExternalImpl.NaturalResultRefines ha
   cases responseInj eq
   exact natAddProvider_handlerAt rel (normalized matchReq inputs) rfl rfl inputs paid
 
+def Refines (table : ConcreteExternalImpl) (impl : ExternalImpl) : Prop :=
+  table.IntegerResultRefines impl ∧
+  FirTalos.Concrete.ConcreteExternalImpl.NaturalResultRefines table impl ∧
+  FirTalos.Concrete.ConcreteExternalImpl.ScalarResultRefines table impl
+
+theorem handler_refines : Refines handler addOnly := ⟨integer, natural, scalar⟩
+
 end Provider
 
 end FirBlueprint.Targets.NatFragment
