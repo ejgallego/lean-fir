@@ -17,7 +17,7 @@ open FirTalos (AdaptedModule LabelContext findFVar? instructions callIndex? abiK
   findImportTarget? findFunctionTarget? functionTerminal adapt)
 open FirBlueprint.Targets.CoreFragment (CoreReads CoreCasePath coreLocalSlot
   literalHostStep constructorHostStep objectProjectionHostStep)
-open private loweredMember adaptRows chooseAlt_ctor from FirBlueprint.Targets.CoreFragmentUniversalLayout
+open private filterMapM_member adaptRows chooseAlt_ctor from FirBlueprint.Targets.CoreFragmentUniversalLayout
 open private CoreLocals CoreLocals.read CoreReads.evaluate CoreState CoreState.mk CoreFrame CoreFrame.mk
   CoreFrame.write CoreFrame.state CoreFrame.related CoreFrame.empty
   CoreState.related CoreState.objects CoreState.installed CoreState.clear CoreState.budget
@@ -45,18 +45,13 @@ open private firstDuplicateIndexed? hashSetOfArray insertDeclarationCall
 open private resolveImports from FirTalos.ConcreteResolver
 open private noDuplicate foldRuntimeIndex foldLocalIndex importKeysNodup
   from FirBlueprint.Targets.NatFragmentAcceptance
-open private coreNamesNodup sameDeclaration externalName externalRows runtimeKeyMember
+open private runtimeKeyMember
   checkedImportPrefix forIn_ok foldNamedIndex indexDeclarationLookup declNameOfLookup
   ObjectSignature objectStackMatches popObjectStack symbolicStep symbolicReadPrefix
   objectSingleton indexedObjectLocal physicalSignature physicalSignatureAt indexOfFound
-  numericNamedSlot objectPhysicalSignature physicalLocalSlot explicitTerminal PhysicalBody
-  adaptObjectReads numericReads applyObjectCall emptyResultTypes physicalTypes
-  numericTape PhysicalRef physicalRefs depthOfReads physicalDepth
-  terminalMarker AdaptedCoreFunction physicalModule alignedSignatures checkCoreFunctionTypes
-  PhysicalBody.ret PhysicalBody.unreachable PhysicalBody.branch PhysicalBody.letCall
-  AdaptedCoreFunction.mk AdaptedCoreFunction.params AdaptedCoreFunction.locals
-  AdaptedCoreFunction.results AdaptedCoreFunction.body AdaptedCoreFunction.signature
-  PhysicalRef.unreachable
+  numericNamedSlot objectPhysicalSignature physicalLocalSlot explicitTerminal
+  adaptObjectReads numericReads applyObjectCall emptyResultTypes
+  numericTape depthOfReads terminalMarker physicalModule
   from FirBlueprint.Targets.CoreFragmentAcceptance
 
 namespace FirBlueprint.Targets.ObjectFamilyCoreFragment
@@ -346,12 +341,17 @@ private def paramKind (param : LCNF.Param .impure) : AbiKind :=
 private def parameterRows (params : Array (LCNF.Param .impure)) : LocalKinds :=
   params.toList.map (fun p => (p.fvarId, paramKind p))
 
-private theorem parameterFacts
-    (canonical : ObjectFamilyCoreProgram program) (member : decl ∈ program.decls.toList)
-    {param : LCNF.Param .impure} (occurs : param ∈ decl.params.toList) :
-    abiKind? param.type = .ok (some (paramKind param)) ∧
+/-- Both fragments retain all parameters and use the compiler's checked
+object kind for every occurrence, including named-call arguments. -/
+private def ParameterABI (program : ImpureProgram) : Prop :=
+  ∀ {decl : LCNF.Decl .impure}, decl ∈ program.decls.toList →
+    ∀ {param : LCNF.Param .impure}, param ∈ decl.params.toList →
+      abiKind? param.type = .ok (some (paramKind param)) ∧
       (paramKind param).isObjectLike = true ∧
-      checkedDeclarationParamKind program decl param = .ok (paramKind param) := by
+      checkedDeclarationParamKind program decl param = .ok (paramKind param)
+
+private theorem parameterFacts (canonical : ObjectFamilyCoreProgram program) : ParameterABI program := by
+  intro decl member param occurs
   obtain ⟨kind, k⟩ := (declAnnotations canonical member).2 param occurs
   obtain ⟨abi, obj⟩ := annotationKind_sound k
   have kept := checkedParamRetained canonical member occurs
@@ -359,7 +359,7 @@ private theorem parameterFacts
     Bind.bind, Except.bind, pure, Except.pure]
 
 private theorem parameterRowsExact
-    (canonical : ObjectFamilyCoreProgram program) (member : decl ∈ program.decls.toList) :
+    (abi : ParameterABI program) (member : decl ∈ program.decls.toList) :
     addDeclarationParams program decl = .ok (applyLocalKindInsertions [] (parameterRows decl.params)) := by
   have go (ps : List (LCNF.Param .impure)) (mem : ∀ p ∈ ps, p ∈ decl.params.toList) (acc : LocalKinds) :
       ps.foldlM (fun acc p => do
@@ -369,7 +369,7 @@ private theorem parameterRowsExact
     induction ps generalizing acc with
     | nil => rfl
     | cons p rest ih =>
-      simpa [List.foldlM_cons, (parameterFacts canonical member (mem p (by simp))).2.2,
+      simpa [List.foldlM_cons, (abi member (mem p (by simp))).2.2,
         applyLocalKindInsertions, Bind.bind, Except.bind, pure, Except.pure] using
         ih (fun q occurs => mem q (List.mem_cons_of_mem _ occurs)) (insertLocal acc p.fvarId (paramKind p))
   simpa [addDeclarationParams, parameterRows] using go decl.params.toList (fun _ h => h) []
@@ -415,19 +415,28 @@ private theorem validateCoreSupported (accepted : WasmSupported program) :
   cases value : decl.value <;>
     simp_all [validateSupportedDecl, pure, Except.pure]
 
-private inductive FamilyRuntimeOp : RuntimeOp → Prop where
+/-! ## Shared symbolic instructions
+
+The RC index follows the source fragment through runtime collection and
+validation. Only the RC fragment can emit checked increments or decrements. -/
+
+variable {rc : Bool}
+
+private inductive FamilyRuntimeOp (rc : Bool) : RuntimeOp → Prop where
   | literal (n : Nat) {kind : AbiKind} (object : kind.isObjectLike = true)
       (accepted : kind.acceptsLiteralInvariant (.nat n) = true) :
-      FamilyRuntimeOp (.literal (.nat n) kind)
+      FamilyRuntimeOp rc (.literal (.nat n) kind)
   | ctor {info : LCNF.CtorInfo} {fields : Array AbiKind} {kind : AbiKind}
       (layout : ObjectConstructor info fields.size) (objectFields : fields.all AbiKind.isObjectLike = true)
       (object : kind.isObjectLike = true) (accepted : (constructorKind info).refines kind = true) :
-      FamilyRuntimeOp (.allocCtor info fields kind)
+      FamilyRuntimeOp rc (.allocCtor info fields kind)
   | proj (index : Nat) {kind : AbiKind} (object : kind.isObjectLike = true) :
-      FamilyRuntimeOp (.objectProj index kind)
-  | tag : FamilyRuntimeOp .getTag
+      FamilyRuntimeOp rc (.objectProj index kind)
+  | tag : FamilyRuntimeOp rc .getTag
+  | inc (amount : Nat) (enabled : rc = true) : FamilyRuntimeOp rc (.inc amount true)
+  | dec (amount : Nat) (fields : Option Nat) (enabled : rc = true) : FamilyRuntimeOp rc (.dec amount true fields)
 
-private theorem FamilyRuntimeOp.wellFormed {op : RuntimeOp} (valid : FamilyRuntimeOp op) :
+private theorem FamilyRuntimeOp.wellFormed {op : RuntimeOp} (valid : FamilyRuntimeOp rc op) :
     op.abiWellFormed = true := by
   cases valid with
   | literal _ _ accepts => exact AbiKind.acceptsLiteral_of_acceptsLiteralInvariant accepts
@@ -436,33 +445,38 @@ private theorem FamilyRuntimeOp.wellFormed {op : RuntimeOp} (valid : FamilyRunti
       (objectKindFacts (Array.all_eq_true'.mp objects k member)).1
     simp [RuntimeOp.abiWellFormed, layout.2.1, allFields, refines]
   | proj _ object => exact (objectKindFacts object).1
-  | tag => rfl
+  | tag | inc | dec => rfl
 
-private inductive FamilyValueCall (program : ImpureProgram) : CallTarget → Nat → Prop where
-  | runtime {op : RuntimeOp} {arity : Nat} {kind : AbiKind} (valid : FamilyRuntimeOp op)
+private inductive FamilyValueCall (rc : Bool) (program : ImpureProgram) : CallTarget → Nat → Prop where
+  | runtime {op : RuntimeOp} {arity : Nat} {kind : AbiKind} (valid : FamilyRuntimeOp rc op)
       (params : op.signature.params.size = arity) (result : op.signature.results = #[kind])
-      (object : kind.isObjectLike = true) : FamilyValueCall program (.runtime op) arity
+      (object : kind.isObjectLike = true) : FamilyValueCall rc program (.runtime op) arity
   | named {name : Name} {arity : Nat} (valid : CoreCall program name arity) :
-      FamilyValueCall program (.declaration name) arity
+      FamilyValueCall rc program (.declaration name) arity
 
 /-- The exact symbolic instruction forms selected by the production compiler.
 `ifElse` has two terminating arms. An omitted default lowers to `unreachable`. -/
-private inductive FamilyBody (program : ImpureProgram) (locals : LocalKinds)
+private inductive FamilyBody (rc : Bool) (program : ImpureProgram) (locals : LocalKinds)
     (available : RuntimeOp → Prop) : List Instruction → Prop where
   | ret {row : FVarId × AbiKind} (read : ObjectLocal locals row) :
-      FamilyBody program locals available [.localGet row.1, .ret]
+      FamilyBody rc program locals available [.localGet row.1, .ret]
   | letCall {inputs : LocalKinds} {target : CallTarget} {result : FVarId × AbiKind}
       {tail : List Instruction} (reads : ∀ row ∈ inputs, ObjectLocal locals row)
-      (call : FamilyValueCall program target inputs.length)
+      (call : FamilyValueCall rc program target inputs.length)
       (linked : CallAvailable available target)
       (store : ObjectLocal locals result)
-      (next : FamilyBody program locals available tail) :
-      FamilyBody program locals available (readInstructions inputs ++ [.call target, .localSet result.1] ++ tail)
+      (next : FamilyBody rc program locals available tail) :
+      FamilyBody rc program locals available (readInstructions inputs ++ [.call target, .localSet result.1] ++ tail)
   | branch {row : FVarId × AbiKind} (read : ObjectLocal locals row) (tag : UInt64) (linked : available .getTag)
-      {yes no : List Instruction} (onTag : FamilyBody program locals available yes) (otherwise : FamilyBody program locals available no) :
-      FamilyBody program locals available [.localGet row.1, .call (.runtime .getTag), .i64Const .uint64 tag,
+      {yes no : List Instruction} (onTag : FamilyBody rc program locals available yes) (otherwise : FamilyBody rc program locals available no) :
+      FamilyBody rc program locals available [.localGet row.1, .call (.runtime .getTag), .i64Const .uint64 tag,
         .i64Eq, .ifElse yes no]
-  | unreachable : FamilyBody program locals available [.unreachable]
+  | effect {row : FVarId × AbiKind} {op : RuntimeOp} {tail : List Instruction}
+      (read : ObjectLocal locals row) (valid : FamilyRuntimeOp rc op)
+      (signature : op.signature = { params := #[.tobject], results := #[] })
+      (linked : available op) (next : FamilyBody rc program locals available tail) :
+      FamilyBody rc program locals available (.localGet row.1 :: .call (.runtime op) :: tail)
+  | unreachable : FamilyBody rc program locals available [.unreachable]
 
 private theorem coreLetValueKind {binder : LCNF.LetDecl .impure} {kind : AbiKind}
     (valid : CoreLet program scope binder.value) (typed : annotationKind? binder.type = some kind) :
@@ -473,7 +487,7 @@ private theorem coreLetValueKind {binder : LCNF.LetDecl .impure} {kind : AbiKind
   cases valid <;> simp [checkedAbiKind, Fir.Wasm.abiKind, abi, Bind.bind, Except.bind, pure, Except.pure]
 
 private theorem compileNamedArgs {context : Context} {target : LCNF.Decl .impure}
-    (canonical : ObjectFamilyCoreProgram context.program) (member : target ∈ context.program.decls.toList) {args : Array (LCNF.Arg .impure)} {rows : LocalKinds}
+    (abi : ParameterABI context.program) (member : target ∈ context.program.decls.toList) {args : Array (LCNF.Arg .impure)} {rows : LocalKinds}
     (layout : args.toList = rows.map (fun row => .fvar row.1))
     (reads : ∀ row ∈ rows, ObjectLocal context.localKinds row) (arity : args.size = target.params.size) :
     compileDeclarationArguments context target args = .ok (readInstructions rows, (rows.map Prod.snd).toArray) := by
@@ -496,7 +510,7 @@ private theorem compileNamedArgs {context : Context} {target : LCNF.Decl .impure
       | nil => simp at sizes
       | cons row rest =>
         have read := refs row (by simp)
-        have facts := parameterFacts canonical member (params p (by simp))
+        have facts := abi member (params p (by simp))
         have compatible := coreObjectCompatible read.2 facts.2.1
         have next := ih rest (by simpa using sizes) (fun q occurs => params q (List.mem_cons_of_mem _ occurs))
           (fun other occurs => refs other (List.mem_cons_of_mem _ occurs))
@@ -552,13 +566,13 @@ private theorem compileFamilyCall {context : Context} {binder : LCNF.LetDecl .im
     simpa using notNil
   simp [compileLetValue, lane, value, found, nonempty, compiled, Bind.bind, Except.bind, pure, Except.pure]
 
-private theorem compiledValue (canonical : ObjectFamilyCoreProgram program)
+private theorem compiledValue (abi : ParameterABI program)
     {context : Context} (ctx : context.program = program) {binder : LCNF.LetDecl .impure}
     (valid : CoreLet program scope binder.value) (typed : checkLetAnnotation binder = true)
     (covers : Covers context.localKinds scope.vars) :
     ∃ (inputs : LocalKinds) (target : CallTarget),
       (∀ row ∈ inputs, ObjectLocal context.localKinds row) ∧
-      FamilyValueCall program target inputs.length ∧
+      FamilyValueCall rc program target inputs.length ∧
       compileLetValue context binder = .ok (readInstructions inputs ++ [.call target]) := by
   obtain ⟨kind, h⟩ := letAnnotation_kind typed
   have obj := (annotationKind_sound h).2
@@ -581,7 +595,7 @@ private theorem compiledValue (canonical : ObjectFamilyCoreProgram program)
         simp only [← Array.all_toList, List.all_map, List.all_eq_true]
         exact fun row member => (reads row member).2
       have accepts : (constructorKind info).refines kind = true := by simpa [checkLetAnnotation, h, value] using typed
-      have runtime : FamilyRuntimeOp (.allocCtor info (rows.map Prod.snd).toArray kind) :=
+      have runtime : FamilyRuntimeOp rc (.allocCtor info (rows.map Prod.snd).toArray kind) :=
         .ctor (by simpa only [fieldSize, ← sizes] using layout) objectFields obj accepts
       have call := FamilyValueCall.runtime (program := program) runtime
         (by simpa only [RuntimeOp.signature] using fieldSize) rfl obj
@@ -601,19 +615,19 @@ private theorem compiledValue (canonical : ObjectFamilyCoreProgram program)
       obtain ⟨target, found, nonempty, arity⟩ := callTarget called
       obtain ⟨rows, argLayout, reads⟩ := objectArgRows operands covers
       have sizes : args.size = rows.length := by simpa using congrArg List.length argLayout
-      have ctxAnnotations : ObjectFamilyCoreProgram context.program := ctx ▸ canonical
+      have ctxABI : ParameterABI context.program := ctx ▸ abi
       have ctxMember : target ∈ context.program.decls.toList := ctx ▸ targetMember found
       exact ⟨rows, _, reads, .named (sizes ▸ called), compileFamilyCall lane value (ctx ▸ found) nonempty
-        (compileNamedArgs ctxAnnotations ctxMember argLayout reads arity)⟩
+        (compileNamedArgs ctxABI ctxMember argLayout reads arity)⟩
   | _ => rw [value] at valid; cases valid
 
 private theorem compileFamilyCaseTable {context : Context} {id : FVarId} {kind : AbiKind}
     (discr : ObjectLocal context.localKinds (id, kind)) {alts : List (LCNF.Alt .impure)}
     (table : CoreCaseTable alts)
     (compiled : ∀ alt ∈ alts, ∃ body, compileCode context alt.getCode = .ok body ∧
-      FamilyBody context.program context.localKinds (fun _ => True) body) :
+      FamilyBody rc context.program context.localKinds (fun _ => True) body) :
     ∃ fallback body, compileCaseFallback context alts = .ok fallback ∧
-      compileCaseChain context id alts fallback = .ok body ∧ FamilyBody context.program context.localKinds (fun _ => True) body := by
+      compileCaseChain context id alts fallback = .ok body ∧ FamilyBody rc context.program context.localKinds (fun _ => True) body := by
   induction alts with
   | nil =>
     exact ⟨[.unreachable], [.unreachable], rfl,
@@ -643,8 +657,8 @@ private theorem compileFamilyCaseTable {context : Context} {id : FVarId} {kind :
 private theorem compileFamilyCases {context : Context} {cases : LCNF.Cases .impure} {kind : AbiKind}
     (discr : ObjectLocal context.localKinds (cases.discr, kind)) (table : CoreCaseTable cases.alts.toList)
     (branches : ∀ alt ∈ cases.alts.toList, ∃ body, compileCode context alt.getCode = .ok body ∧
-      FamilyBody context.program context.localKinds (fun _ => True) body) :
-    ∃ body, compileCode context (.cases cases) = .ok body ∧ FamilyBody context.program context.localKinds (fun _ => True) body := by
+      FamilyBody rc context.program context.localKinds (fun _ => True) body) :
+    ∃ body, compileCode context (.cases cases) = .ok body ∧ FamilyBody rc context.program context.localKinds (fun _ => True) body := by
   obtain ⟨_, body, fallback, chain, valid⟩ := compileFamilyCaseTable discr table branches
   exact ⟨body, compileCode_cases fallback chain, valid⟩
 
@@ -655,14 +669,14 @@ private theorem compileFamilyBody (canonical : ObjectFamilyCoreProgram program)
     (typed : checkAnnotations code = true)
     (covers : ∀ id, id.name ∈ scope.vars ++ (codeBinders code).map (·.name) →
       ∃ kind, ObjectLocal context.localKinds (id, kind)) :
-    ∃ body, compileCode context code = .ok body ∧ FamilyBody context.program context.localKinds (fun _ => True) body := by
+    ∃ body, compileCode context code = .ok body ∧ FamilyBody false context.program context.localKinds (fun _ => True) body := by
   induction valid with
   | ret member =>
     obtain ⟨kind, read⟩ := covers _ (List.mem_append_left _ member)
     exact ⟨_, compileCoreReturn read.1, .ret read⟩
   | @letBind scope binder tail value _ ih =>
     obtain ⟨annotation, next⟩ := annotationsLet typed
-    obtain ⟨inputs, target, reads, call, head⟩ := compiledValue canonical ctx value annotation
+    obtain ⟨inputs, target, reads, call, head⟩ := compiledValue (rc := false) (parameterFacts canonical) ctx value annotation
       (fun id member => covers id (List.mem_append_left _ member))
     obtain ⟨kind, store⟩ := covers binder.fvarId (by simp [codeBinders])
     obtain ⟨body, compiled, valid⟩ := ih next (fun id member =>
@@ -683,12 +697,16 @@ private theorem compileFamilyBody (canonical : ObjectFamilyCoreProgram program)
     · exact List.mem_append_left _ old
     · exact List.mem_append_right _ (((altBindersSublist member).map FVarId.name).subset new)
 
-private theorem collectedRows (canonical : ObjectFamilyCoreProgram program)
-    (valid : CoreCode program scope code) (typed : checkAnnotations code = true) :
+private def CollectedRows (program : ImpureProgram) (code : LCNF.Code .impure) : Prop :=
     ∃ raw updates, collectLocalKindInsertions code = .ok raw ∧
       collectEffectiveLocalKindUpdates program code = .ok updates ∧
       raw.map (·.1.name) = (codeBinders code).map (·.name) ∧
-      (∀ row ∈ raw, row.2.isObjectLike = true) ∧ ∀ row ∈ updates, row.2.isObjectLike = true := by
+      (∀ row ∈ raw, row.2.isObjectLike = true) ∧ ∀ row ∈ updates, row.2.isObjectLike = true
+
+private theorem collectedRows (canonical : ObjectFamilyCoreProgram program)
+    (valid : CoreCode program scope code) (typed : checkAnnotations code = true) :
+    CollectedRows program code := by
+  unfold CollectedRows
   induction valid with
   | ret => refine ⟨[], [], ?_⟩; simp [collectLocalKindInsertions, collectEffectiveLocalKindUpdates, codeBinders]
   | @letBind scope binder tail value _ ih =>
@@ -748,17 +766,9 @@ private theorem parameterRows_names (params : Array (LCNF.Param .impure)) :
     (parameterRows params).map (·.1.name) = (paramIds params).map (·.name) := by
   simp [parameterRows, paramIds, List.map_map, Function.comp_def]
 
-private theorem parameterRows_objects (canonical : ObjectFamilyCoreProgram program)
-    (member : decl ∈ program.decls.toList) :
-    ∀ row ∈ parameterRows decl.params, row.2.isObjectLike = true := by
-  intro row mem
-  obtain ⟨p, present, rfl⟩ := List.mem_map.mp mem
-  obtain ⟨kind, hk⟩ := (declAnnotations canonical member).2 p present
-  simp [paramKind, hk, (annotationKind_sound hk).2]
-
 /-- The selected declaration ABI and its exact symbolic body. The compiler may
 refine result/local lanes within the object family while retaining binders. -/
-private structure FamilyFunction (program : ImpureProgram) (decl : LCNF.Decl .impure) (fn : Function) : Prop where
+private structure FamilyFunction (rc : Bool) (program : ImpureProgram) (decl : LCNF.Decl .impure) (fn : Function) : Prop where
   name : fn.name = decl.name
   params : fn.params = (parameterRows decl.params).toArray
   locals : (fn.locals.toList.map (·.fst.name)) =
@@ -769,27 +779,30 @@ private structure FamilyFunction (program : ImpureProgram) (decl : LCNF.Decl .im
   objectLocals : ∀ row ∈ (fn.params ++ fn.locals).toList, row.2.isObjectLike = true
   result : ∃ kind, effectiveDeclarationResultKind? decl = some kind ∧ fn.results = #[kind] ∧
     kind.isObjectLike = true
-  instructions : FamilyBody program (fn.params ++ fn.locals).toList (fun _ => True) fn.body
+  instructions : FamilyBody rc program (fn.params ++ fn.locals).toList (fun _ => True) fn.body
 
-private theorem lowerFamilyDeclaration (source : CoreProgram program entryName)
-    (canonical : ObjectFamilyCoreProgram program) (member : decl ∈ program.decls.toList)
-    {body : LCNF.Code .impure} (value : decl.value = .code body) :
-    ∃ fn, lowerDeclWithClosureCandidates program #[] none decl = .ok (some fn) ∧ FamilyFunction program decl fn := by
-  have valid := source.declarations decl member
+private theorem lowerFamilyDeclaration (abi : ParameterABI program)
+    (member : decl ∈ program.decls.toList) {body : LCNF.Code .impure} (value : decl.value = .code body)
+    (distinct : ((declBinders decl).map (·.name)).Nodup)
+    (resultKind : ∃ kind, effectiveDeclarationResultKind? decl = some kind ∧ kind.isObjectLike = true)
+    (rows : CollectedRows program body)
+    (compile : ∀ (locals : LocalKinds),
+      Covers locals ((paramIds decl.params ++ codeBinders body).map (·.name)) →
+      ∃ tape, compileCode { program, localKinds := locals } body = .ok tape ∧
+        FamilyBody rc program locals (fun _ => True) tape) :
+    ∃ fn, lowerDeclWithClosureCandidates program #[] none decl = .ok (some fn) ∧ FamilyFunction rc program decl fn := by
   let params := parameterRows decl.params
   let binders := codeBinders body
   have unique : ((paramIds decl.params ++ binders).map (·.name)).Nodup := by
-    simpa only [declBinders, value] using valid.2.1
+    simpa only [declBinders, value] using distinct
   have uniqueBody : (binders.map (·.name)).Nodup := by
     rw [List.map_append, List.nodup_append] at unique
     exact unique.2.1
   have paramRows : addDeclarationParams program decl = .ok params.reverse := by
-    rw [parameterRowsExact canonical member, insertDistinctRows params]
-    simpa [params, parameterRows_names] using uniqueParams valid
-  have bodyValid : CoreCode program { vars := (paramIds decl.params).map (·.name) } body :=
-    by simpa only [value] using valid.2.2
-  obtain ⟨raw, updates, rawEq, effective, rawNames, rawObjects, objects⟩ :=
-    collectedRows canonical bodyValid (checkedCode canonical member value)
+    rw [parameterRowsExact abi member, insertDistinctRows params]
+    rw [List.map_append, List.nodup_append] at unique
+    simpa [params, parameterRows_names] using unique.1
+  obtain ⟨raw, updates, rawEq, effective, rawNames, rawObjects, objects⟩ := rows
   have rawLocals : collectLocals [] body = .ok raw.reverse := by
     simp [collectLocals, rawEq, insertDistinctRows raw (rawNames ▸ uniqueBody),
       Bind.bind, Except.bind, pure, Except.pure]
@@ -800,7 +813,8 @@ private theorem lowerFamilyDeclaration (source : CoreProgram program entryName)
   have allObjects : ∀ row ∈ locals, row.2.isObjectLike = true := by
     intro row present
     rcases List.mem_append.mp present with param | bodyMember
-    · exact parameterRows_objects canonical member row param
+    · obtain ⟨p, inParams, rfl⟩ := List.mem_map.mp param
+      exact (abi member inParams).2.1
     · exact allObjectUpdates _ _ (fun row mem => rawObjects row (List.mem_reverse.mp mem))
         objects row (List.mem_reverse.mp bodyMember)
   have bodyNames : refined.reverse.map (·.fst.name) = binders.map (·.name) := by
@@ -808,11 +822,9 @@ private theorem lowerFamilyDeclaration (source : CoreProgram program entryName)
     exact rawNames
   have names : locals.map (·.fst.name) = (paramIds decl.params ++ binders).map (·.name) := by
     simp [locals, params, List.map_append, bodyNames, parameterRows_names]
-  let context : Context := { program, localKinds := locals, cachedDeclarations := #[] }
-  obtain ⟨instructions, compiled, coreBody⟩ := compileFamilyBody canonical (context := context) rfl
-    bodyValid (checkedCode canonical member value)
+  obtain ⟨instructions, compiled, coreBody⟩ := compile locals
     (fun id mem => lookupObjectRow locals allObjects id (by simpa [names] using mem))
-  obtain ⟨result, selected, objectResult⟩ := coreResultKind canonical member
+  obtain ⟨result, selected, objectResult⟩ := resultKind
   let fn : Function := {
     name := decl.name
     params := params.toArray
@@ -823,8 +835,7 @@ private theorem lowerFamilyDeclaration (source : CoreProgram program entryName)
   refine ⟨fn, ?_, ⟨rfl, rfl, ?_, ?_, ?_, ⟨result, selected, rfl, objectResult⟩, ?_⟩⟩
   · simp only [lowerDeclWithClosureCandidates, value, paramRows, rawLocals, refinedLocals,
       List.reverse_reverse, selected, Bind.bind, Except.bind, pure, Except.pure]
-    have emitted : compileCode { program, localKinds := locals } body = .ok instructions := compiled
-    rw [emitted]
+    rw [compiled]
   · simpa only [fn, value, List.toList_toArray] using bodyNames
   · simpa only [fnLocals, names] using unique
   · simpa only [fnLocals] using allObjects
@@ -832,14 +843,14 @@ private theorem lowerFamilyDeclaration (source : CoreProgram program entryName)
 
 open Fir.Wasm.collectRuntimeOpsFrom (collectInstruction)
 
-private def RuntimeIndexGood (state : Array RuntimeOp × Std.HashSet RuntimeOp) : Prop :=
-  state.1.toList.Nodup ∧ (∀ op ∈ state.1, FamilyRuntimeOp op) ∧
+private def RuntimeIndexGood (rc : Bool) (state : Array RuntimeOp × Std.HashSet RuntimeOp) : Prop :=
+  state.1.toList.Nodup ∧ (∀ op ∈ state.1, FamilyRuntimeOp rc op) ∧
     (∀ op, state.2.contains op = true ↔ op ∈ state.1)
 
-private theorem collectRuntimeStep (state : Array RuntimeOp × Std.HashSet RuntimeOp) (ok : RuntimeIndexGood state)
-    {op : RuntimeOp} (valid : FamilyRuntimeOp op) :
+private theorem collectRuntimeStep (state : Array RuntimeOp × Std.HashSet RuntimeOp) (ok : RuntimeIndexGood rc state)
+    {op : RuntimeOp} (valid : FamilyRuntimeOp rc op) :
     let next := collectInstruction state (.call (.runtime op))
-    RuntimeIndexGood next ∧ (∀ other ∈ state.1, other ∈ next.1) ∧ op ∈ next.1 := by
+    RuntimeIndexGood rc next ∧ (∀ other ∈ state.1, other ∈ next.1) ∧ op ∈ next.1 := by
   rw [collectInstruction]
   split
   · rename_i present
@@ -863,8 +874,8 @@ private theorem collectRuntimeStep (state : Array RuntimeOp × Std.HashSet Runti
       exact or_comm.trans (or_congr Iff.rfl eq_comm)
 
 private theorem coreBodyMono {locals : LocalKinds} {instructions : List Instruction} {haveOp haveMore : RuntimeOp → Prop}
-    (valid : FamilyBody program locals haveOp instructions) (sub : ∀ op, haveOp op → haveMore op) :
-    FamilyBody program locals haveMore instructions := by
+    (valid : FamilyBody rc program locals haveOp instructions) (sub : ∀ op, haveOp op → haveMore op) :
+    FamilyBody rc program locals haveMore instructions := by
   induction valid with
   | ret read => exact .ret read
   | letCall reads call linked store _ ih =>
@@ -873,6 +884,7 @@ private theorem coreBodyMono {locals : LocalKinds} {instructions : List Instruct
     | runtime _ _ _ => exact sub _ linked
     | named _ => trivial
   | branch read tag linked _ _ yes no => exact .branch read tag (sub _ linked) yes no
+  | effect read valid sig linked _ ih => exact .effect read valid sig (sub _ linked) ih
   | unreachable => exact .unreachable
 
 private theorem collectReads (state : Array RuntimeOp × Std.HashSet RuntimeOp) (rows : LocalKinds) :
@@ -882,10 +894,10 @@ private theorem collectReads (state : Array RuntimeOp × Std.HashSet RuntimeOp) 
   | cons row rest ih => simpa [readInstructions, collectInstruction] using ih
 
 private theorem collectFamilyBody {locals : LocalKinds} {instructions : List Instruction}
-    (valid : FamilyBody program locals (fun _ => True) instructions)
-    (state : Array RuntimeOp × Std.HashSet RuntimeOp) (ok : RuntimeIndexGood state) :
+    (valid : FamilyBody rc program locals (fun _ => True) instructions)
+    (state : Array RuntimeOp × Std.HashSet RuntimeOp) (ok : RuntimeIndexGood rc state) :
     let next := instructions.foldl collectInstruction state
-    RuntimeIndexGood next ∧ (∀ op ∈ state.1, op ∈ next.1) ∧ FamilyBody program locals (· ∈ next.1) instructions := by
+    RuntimeIndexGood rc next ∧ (∀ op ∈ state.1, op ∈ next.1) ∧ FamilyBody rc program locals (· ∈ next.1) instructions := by
   induction valid generalizing state with
   | ret read =>
     simp only [List.foldl_cons, List.foldl_nil, collectInstruction]
@@ -896,7 +908,7 @@ private theorem collectFamilyBody {locals : LocalKinds} {instructions : List Ins
   | @letCall inputs target result tail reads call _ store _ ih =>
     simp only [List.foldl_append, collectReads, List.foldl_cons, List.foldl_nil]
     let next := collectInstruction state (.call target)
-    have added : RuntimeIndexGood next ∧ (∀ op ∈ state.1, op ∈ next.1) ∧
+    have added : RuntimeIndexGood rc next ∧ (∀ op ∈ state.1, op ∈ next.1) ∧
         CallAvailable (· ∈ next.1) target := by
       cases call with
       | runtime valid _ _ _ => exact collectRuntimeStep state ok valid
@@ -915,25 +927,39 @@ private theorem collectFamilyBody {locals : LocalKinds} {instructions : List Ins
     obtain ⟨tagValid, retains, tagPresent⟩ := collectRuntimeStep state ok .tag
     obtain ⟨yesOk, keepsTag, yesBody⟩ := ihYes next tagValid
     obtain ⟨noOk, keepsYes, noBody⟩ := ihNo (yes.foldl collectInstruction next) yesOk
-    have out : RuntimeIndexGood (no.foldl collectInstruction (yes.foldl collectInstruction next)) ∧
+    have out : RuntimeIndexGood rc (no.foldl collectInstruction (yes.foldl collectInstruction next)) ∧
         (∀ op ∈ state.1, op ∈ (no.foldl collectInstruction (yes.foldl collectInstruction next)).1) ∧
-        FamilyBody program locals (· ∈ (no.foldl collectInstruction (yes.foldl collectInstruction next)).1)
+        FamilyBody rc program locals (· ∈ (no.foldl collectInstruction (yes.foldl collectInstruction next)).1)
           [.localGet row.1, .call (.runtime .getTag), .i64Const .uint64 tag, .i64Eq, .ifElse yes no] :=
       ⟨noOk, fun op mem => keepsYes op (keepsTag op (retains op mem)),
         .branch read tag (keepsYes _ (keepsTag _ tagPresent)) (coreBodyMono yesBody keepsYes) noBody⟩
     simpa only [next, List.foldl_cons, List.foldl_nil, collectInstruction] using out
 
+  | @effect row op tail read valid sig _ _ ih =>
+    let next := collectInstruction state (.call (.runtime op))
+    obtain ⟨good, retains, present⟩ := collectRuntimeStep state ok valid
+    obtain ⟨done, grows, rest⟩ := ih next good
+    have skip : collectInstruction state (.localGet row.1) = state := by simp [collectInstruction]
+    simp only [List.foldl_cons, skip]
+    exact
+      (show RuntimeIndexGood rc (tail.foldl collectInstruction next) ∧
+        (∀ op ∈ state.1, op ∈ (tail.foldl collectInstruction next).1) ∧
+        FamilyBody rc program locals (· ∈ (tail.foldl collectInstruction next).1)
+          (.localGet row.1 :: .call (.runtime op) :: tail) from
+        ⟨done, fun op mem => grows op (retains op mem),
+          .effect read valid sig (grows op present) rest⟩)
+
 private theorem collectFamilyFunctions {functions : Array Function}
-    (valid : ∀ fn ∈ functions, ∃ d ∈ program.decls.toList, FamilyFunction program d fn) :
+    (valid : ∀ fn ∈ functions, ∃ d ∈ program.decls.toList, FamilyFunction rc program d fn) :
     (collectRuntimeOps functions).toList.Nodup ∧
-      (∀ op ∈ collectRuntimeOps functions, FamilyRuntimeOp op) ∧
-      ∀ fn ∈ functions, FamilyBody program (fn.params ++ fn.locals).toList (· ∈ collectRuntimeOps functions) fn.body := by
+      (∀ op ∈ collectRuntimeOps functions, FamilyRuntimeOp rc op) ∧
+      ∀ fn ∈ functions, FamilyBody rc program (fn.params ++ fn.locals).toList (· ∈ collectRuntimeOps functions) fn.body := by
   have go (fns : List Function) (facts : ∀ fn ∈ fns,
-      FamilyBody program (fn.params ++ fn.locals).toList (fun _ => True) fn.body)
-      (state : Array RuntimeOp × Std.HashSet RuntimeOp) (ok : RuntimeIndexGood state) :
+      FamilyBody rc program (fn.params ++ fn.locals).toList (fun _ => True) fn.body)
+      (state : Array RuntimeOp × Std.HashSet RuntimeOp) (ok : RuntimeIndexGood rc state) :
       let out := fns.foldl (fun s fn => fn.body.foldl collectInstruction s) state
-      RuntimeIndexGood out ∧ (∀ op ∈ state.1, op ∈ out.1) ∧
-        ∀ fn ∈ fns, FamilyBody program (fn.params ++ fn.locals).toList (· ∈ out.1) fn.body := by
+      RuntimeIndexGood rc out ∧ (∀ op ∈ state.1, op ∈ out.1) ∧
+        ∀ fn ∈ fns, FamilyBody rc program (fn.params ++ fn.locals).toList (· ∈ out.1) fn.body := by
     induction fns generalizing state with
     | nil => exact ⟨ok, fun _ mem => mem, by simp⟩
     | cons fn rest ih =>
@@ -951,13 +977,27 @@ private theorem collectFamilyFunctions {functions : Array Function}
   simp only [collectRuntimeOps, collectRuntimeOpsFrom, ← Array.foldl_toList, Array.size_empty, Nat.zero_add]
   exact ⟨result.1.1, result.1.2.1, fun fn member => result.2.2 fn (Array.mem_toList_iff.mpr member)⟩
 
-private theorem FamilyRuntimeOp.noClosureTarget {op : RuntimeOp} (valid : FamilyRuntimeOp op) :
+private theorem FamilyRuntimeOp.noClosureTarget {op : RuntimeOp} (valid : FamilyRuntimeOp rc op) :
     op.closureTarget? = none := by cases valid <;> rfl
 
-private theorem FamilyRuntimeOp.noClosureDescriptor {op : RuntimeOp} (valid : FamilyRuntimeOp op) :
+private theorem FamilyRuntimeOp.noClosureDescriptor {op : RuntimeOp} (valid : FamilyRuntimeOp rc op) :
     op.closureDescriptor? = none := by cases valid <;> rfl
 
-private theorem loweredExternals (source : CoreProgram program entryName) (canonical : ObjectFamilyCoreProgram program) :
+/-- All code-dependent evidence is supplied by the two source fragments.
+For externs the shared CoreDecl predicate only checks the Nat.add ABI. -/
+private structure FamilySource (rc : Bool) (program : ImpureProgram) : Prop where
+  namesUnique : program.NamesUnique
+  exportsUnique : ((program.decls.toList.filter isCodeDecl).map (·.name.toString)).Nodup
+  supported : WasmSupported program
+  cacheEmpty : cachedDeclarationNames program = #[]
+  external : ∀ {d : LCNF.Decl .impure}, d ∈ program.decls.toList →
+    ∀ {data}, d.value = .extern data → CoreDecl program d ∧ CanonicalCoreDecl d
+  internal : ∀ {d : LCNF.Decl .impure}, d ∈ program.decls.toList →
+    ∀ {body}, d.value = .code body →
+    ∃ fn, lowerDeclWithClosureCandidates program #[] none d = .ok (some fn) ∧
+      FamilyFunction rc program d fn
+
+private theorem loweredExternals (source : FamilySource rc program) :
     (program.decls.filterMapM fun decl => match decl.value with
       | .extern _ => do
         match externalImport decl with
@@ -983,7 +1023,8 @@ private theorem loweredExternals (source : CoreProgram program entryName) (canon
         have head : emit hd = .ok none := by simp [emit, value, pure, Except.pure]
         simpa [List.filterMapM_cons, head, isCodeDecl, value, Bind.bind, Except.bind] using next
       | extern _ =>
-        have imp := externalImportCore (source.declarations hd mem) (externAnnotations canonical mem value) value
+        obtain ⟨valid, typed⟩ := source.external mem value
+        have imp := externalImportCore valid typed value
         have head : emit hd = .ok (some additionImport) := by simp [emit, value, imp, pure, Except.pure]
         simp [List.filterMapM_cons, head, next, isCodeDecl, value, Bind.bind, Except.bind, pure, Except.pure]
   change program.decls.filterMapM emit = _
@@ -992,15 +1033,15 @@ private theorem loweredExternals (source : CoreProgram program entryName) (canon
   apply Array.toList_inj.mp
   simp [coreExternalImports]
 
-private theorem loweredFunctions (source : CoreProgram program entryName) (canonical : ObjectFamilyCoreProgram program) :
+private theorem loweredFunctions (source : FamilySource rc program) :
     ∃ functions,
       program.decls.filterMapM (lowerDeclWithClosureCandidates program #[] none) = .ok functions ∧
       functions.toList.map (·.name) = (program.decls.toList.filter isCodeDecl).map (·.name) ∧
-      ∀ fn ∈ functions, ∃ d ∈ program.decls.toList, isCodeDecl d = true ∧ FamilyFunction program d fn := by
+      ∀ fn ∈ functions, ∃ d ∈ program.decls.toList, isCodeDecl d = true ∧ FamilyFunction rc program d fn := by
   have go (ds : List (LCNF.Decl .impure)) (members : ∀ d ∈ ds, d ∈ program.decls.toList) :
       ∃ (fns : List Function), ds.filterMapM (lowerDeclWithClosureCandidates program #[] none) = .ok fns ∧
         fns.map (·.name) = (ds.filter isCodeDecl).map (·.name) ∧
-        ∀ fn ∈ fns, ∃ d ∈ program.decls.toList, isCodeDecl d = true ∧ FamilyFunction program d fn := by
+        ∀ fn ∈ fns, ∃ d ∈ program.decls.toList, isCodeDecl d = true ∧ FamilyFunction rc program d fn := by
     induction ds with
     | nil => exact ⟨[], rfl, rfl, by simp⟩
     | cons d rest ih =>
@@ -1010,7 +1051,7 @@ private theorem loweredFunctions (source : CoreProgram program entryName) (canon
           Bind.bind, Except.bind, pure, Except.pure], by simpa [isCodeDecl, value] using names, facts⟩
       | code _ =>
         have present := members d (by simp)
-        obtain ⟨fn, compiled, profile⟩ := lowerFamilyDeclaration source canonical present value
+        obtain ⟨fn, compiled, profile⟩ := source.internal present value
         refine ⟨fn :: fns, by simp [compiled, lowered, Bind.bind, Except.bind, pure, Except.pure],
           by simp [isCodeDecl, value, profile.name, names], ?_⟩
         intro f member
@@ -1024,20 +1065,23 @@ private theorem loweredFunctions (source : CoreProgram program entryName) (canon
 /-- Source declarations, symbolic functions, and runtime imports of the exact
 production module. The bodies retain the evidence needed to resolve every
 runtime operation they reference. -/
-private structure FamilyModule (program : ImpureProgram) (symbolic : Fir.Wasm.Module) : Prop where
+private structure FamilyModule (rc : Bool) (program : ImpureProgram) (symbolic : Fir.Wasm.Module) : Prop where
+  source : FamilySource rc program
+  emitted : program.decls.filterMapM (lowerDeclWithClosureCandidates program #[] none) =
+    .ok symbolic.functions
   shape : symbolic = coreSymbolicModule program symbolic.functions
   names : symbolic.functions.toList.map (·.name) = (program.decls.toList.filter isCodeDecl).map (·.name)
-  functions : ∀ fn ∈ symbolic.functions, ∃ d ∈ program.decls.toList, isCodeDecl d = true ∧ FamilyFunction program d fn
+  functions : ∀ fn ∈ symbolic.functions, ∃ d ∈ program.decls.toList, isCodeDecl d = true ∧ FamilyFunction rc program d fn
   operationsUnique : symbolic.runtimeOperations.toList.Nodup
-  operations : ∀ op ∈ symbolic.runtimeOperations, FamilyRuntimeOp op
+  operations : ∀ op ∈ symbolic.runtimeOperations, FamilyRuntimeOp rc op
   bodies : ∀ fn ∈ symbolic.functions,
-    FamilyBody program (fn.params ++ fn.locals).toList (· ∈ symbolic.runtimeOperations) fn.body
+    FamilyBody rc program (fn.params ++ fn.locals).toList (· ∈ symbolic.runtimeOperations) fn.body
 
 /-- Exact, cache-free symbolic lowering, including the compiler's declaration
 and first-use runtime import order. -/
-private theorem objectFamilyLowering (source : CoreProgram program entryName) (canonical : ObjectFamilyCoreProgram program) :
-    ∃ symbolic, lowerSupported program = .ok symbolic ∧ FamilyModule program symbolic := by
-  obtain ⟨fns, functions, names, facts⟩ := loweredFunctions source canonical
+private theorem objectFamilyLowering (source : FamilySource rc program) :
+    ∃ symbolic, lowerSupported program = .ok symbolic ∧ FamilyModule rc program symbolic := by
+  obtain ⟨fns, functions, names, facts⟩ := loweredFunctions source
   obtain ⟨unique, operations, bodies⟩ := collectFamilyFunctions
     (fun f mem => let ⟨d, member, _, info⟩ := facts f mem; ⟨d, member, info⟩)
   let ops := collectRuntimeOps fns
@@ -1053,12 +1097,12 @@ private theorem objectFamilyLowering (source : CoreProgram program entryName) (c
     rw [← Array.foldl_toList]
     exact foldPreserves _ _ _ fun op member => by
       simp [(operations op (Array.mem_toList_iff.mp member)).noClosureDescriptor]
-  have imported := loweredExternals source canonical
+  have imported := loweredExternals source
   simp only [pure, Except.pure] at imported
   dsimp only [ops] at wellFormed noTargets noDescriptors
-  refine ⟨coreSymbolicModule program fns, ?_, ⟨rfl, names, facts, unique, operations, bodies⟩⟩
-  simp only [lowerSupported, validateCoreSupported canonical.2, lower, lowerWithClosureTargetFilter,
-    coreCacheEmpty source, functions, show (none : Option (Array Name)).map
+  refine ⟨coreSymbolicModule program fns, ?_, ⟨source, functions, rfl, names, facts, unique, operations, bodies⟩⟩
+  simp only [lowerSupported, validateCoreSupported source.supported, lower, lowerWithClosureTargetFilter,
+    source.cacheEmpty, functions, show (none : Option (Array Name)).map
       (fun names => program.decls.filter fun d => names.contains d.name) = none from rfl,
     wellFormed, noTargets, noDescriptors, coreSymbolicModule,
     ↓reduceIte,
@@ -1071,33 +1115,37 @@ private theorem objectFamilyLowering (source : CoreProgram program entryName) (c
 
 /-! ## Symbolic validation and the concrete host interface -/
 
-private theorem layoutImports (profile : FamilyModule program symbolic) :
+private theorem layoutImports (profile : FamilyModule rc program symbolic) :
     symbolic.imports = symbolic.runtimeOperations.mapIdx runtimeImport ++ coreExternalImports program := by
   have ops := congrArg Fir.Wasm.Module.runtimeOperations profile.shape
   have imports := congrArg Fir.Wasm.Module.imports profile.shape
   rw [ops]
   exact imports
 
-private theorem layoutExports (profile : FamilyModule program symbolic) :
+private theorem layoutExports (profile : FamilyModule rc program symbolic) :
     symbolic.exports = symbolic.functions.map (·.name) :=
   congrArg Fir.Wasm.Module.exports profile.shape
 
-private theorem importedRuntime (profile : FamilyModule program symbolic) {op : RuntimeOp}
+private theorem importedRuntime (profile : FamilyModule rc program symbolic) {op : RuntimeOp}
     (member : op ∈ symbolic.runtimeOperations) :
     ∃ i, symbolic.imports[i]? = some (runtimeImport i op) := by
   obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp member
   refine ⟨i, ?_⟩
   simp [layoutImports profile, Array.getElem?_append_left, hi]
 
-private theorem runtimeImportName (a b : RuntimeOp) (ha : FamilyRuntimeOp a) (hb : FamilyRuntimeOp b)
+private theorem runtimeImportName (a b : RuntimeOp) (ha : FamilyRuntimeOp rc a) (hb : FamilyRuntimeOp rc b)
     {i j : Nat} (name : (runtimeImport i a).itemName = (runtimeImport j b).itemName) : i = j := by
   cases ha <;> cases hb <;>
     first
     | simpa [runtimeImport, RuntimeOp.stem, String.append_assoc, Nat.toString_eq_repr, Nat.repr_inj] using name
-    | have firstChar := congrArg (fun s : String => s.toList.head?) name
-      simp [runtimeImport, RuntimeOp.stem, String.toList_append, toString] at firstChar
+    | solve
+      | have secondChar := congrArg (fun s : String => s.toList[1]?) name
+        simp [runtimeImport, RuntimeOp.stem, String.toList_append, toString] at secondChar
+    | solve
+      | have firstChar := congrArg (fun s : String => s.toList.head?) name
+        simp [runtimeImport, RuntimeOp.stem, String.toList_append, toString] at firstChar
 
-private theorem runtimeNamesNodup (ops : Array RuntimeOp) (valid : ∀ op ∈ ops, FamilyRuntimeOp op) :
+private theorem runtimeNamesNodup (ops : Array RuntimeOp) (valid : ∀ op ∈ ops, FamilyRuntimeOp rc op) :
     ((ops.mapIdx runtimeImport).toList.map (fun imp => (imp.moduleName, imp.itemName))).Nodup := by
   apply List.nodup_iff_eq_of_getElem_eq.mpr
   intro i j hi hj same
@@ -1106,7 +1154,56 @@ private theorem runtimeNamesNodup (ops : Array RuntimeOp) (valid : ∀ op ∈ op
   apply runtimeImportName ops[i] ops[j] (valid _ (Array.getElem_mem hi')) (valid _ (Array.getElem_mem hj'))
   simpa only [List.getElem_map, Array.getElem_toList, Array.getElem_mapIdx] using congrArg Prod.snd same
 
-private theorem shapeDeclNames (source : CoreProgram program entryName) (profile : FamilyModule program symbolic) :
+private theorem coreNamesNodup (source : FamilySource rc program) :
+    (program.decls.toList.map (·.name)).Nodup := by
+  simpa only [List.nodup_iff_pairwise_ne, List.pairwise_map, Fir.LeanIR.Program.NamesUnique] using source.namesUnique
+
+private theorem sameDeclaration (source : FamilySource rc program)
+    {left right : LCNF.Decl .impure} (leftMem : left ∈ program.decls.toList)
+    (rightMem : right ∈ program.decls.toList) (nameEq : left.name = right.name) : left = right := by
+  have go (decls : List (LCNF.Decl .impure)) (unique : (decls.map (·.name)).Nodup)
+      (leftMem : left ∈ decls) (rightMem : right ∈ decls) : left = right := by
+    induction decls with
+    | nil => simp at leftMem
+    | cons h t ih =>
+      rw [List.map_cons, List.nodup_cons] at unique
+      rcases List.mem_cons.mp leftMem with rfl | l <;> rcases List.mem_cons.mp rightMem with rfl | r
+      · rfl
+      · exact False.elim (unique.1 (List.mem_map.mpr ⟨right, r, nameEq.symm⟩))
+      · exact False.elim (unique.1 (List.mem_map.mpr ⟨left, l, nameEq⟩))
+      · exact ih unique.2 l r
+  exact go _ (coreNamesNodup source) leftMem rightMem
+
+private theorem externalName (source : FamilySource rc program) {d : LCNF.Decl .impure}
+    (member : d ∈ program.decls.toList) (ext : isCodeDecl d = false) :
+    d.name = ``Nat.add ∧ d.params.size = 2 := by
+  cases val : d.value with
+  | code _ => simp [isCodeDecl, val] at ext
+  | extern _ => simpa only [val] using (source.external member val).1.2.2
+
+private theorem externalRows (source : FamilySource rc program) :
+    coreExternalImports program = #[] ∨ coreExternalImports program = #[additionImport] := by
+  let ds := program.decls.toList.filter (fun d => !isCodeDecl d)
+  have names : ∀ d ∈ ds, (d : LCNF.Decl .impure).name = ``Nat.add := by
+    intro d mem
+    simp only [ds, List.mem_filter] at mem
+    exact (externalName source mem.1 (by simpa using mem.2)).1
+  have nodup : (ds.map (·.name)).Nodup :=
+    ((List.filter_sublist ..).map _).nodup (coreNamesNodup source)
+  have entries : (coreExternalImports program).toList = ds.map (fun _ => additionImport) := by
+    simp [coreExternalImports, ds]
+  cases eq : ds with
+  | nil => exact Or.inl (Array.toList_inj.mp (by simpa [eq] using entries))
+  | cons d rest =>
+    cases rest with
+    | nil => exact Or.inr (Array.toList_inj.mp (by simpa [eq] using entries))
+    | cons e rest =>
+      rw [eq, List.map_cons, List.nodup_cons] at nodup
+      have dName := names d (by simp [eq])
+      have eName := names e (by simp [eq])
+      exact False.elim (nodup.1 (by simp [dName, eName]))
+
+private theorem shapeDeclNames (profile : FamilyModule rc program symbolic) :
     ((symbolic.imports.filterMap (·.declaration?)) ++ symbolic.functions.map (·.name)).toList.Nodup := by
   have names : (coreExternalImports program).toList.filterMap (·.declaration?) =
       (program.decls.toList.filter (fun d => !isCodeDecl d)).map (·.name) := by
@@ -1116,7 +1213,7 @@ private theorem shapeDeclNames (source : CoreProgram program entryName) (profile
     apply List.filterMap_congr rfl
     intro d member
     have ext := List.mem_filter.mp member
-    rw [(externalName source ext.1 (by simpa using ext.2)).1]
+    rw [(externalName profile.source ext.1 (by simpa using ext.2)).1]
     rfl
   have runtime : (symbolic.runtimeOperations.mapIdx runtimeImport).toList.filterMap (·.declaration?) = [] := by
     apply List.filterMap_eq_nil_iff.mpr
@@ -1126,17 +1223,17 @@ private theorem shapeDeclNames (source : CoreProgram program entryName) (profile
   simp only [layoutImports profile, Array.toList_append, Array.toList_filterMap,
     List.filterMap_append, Array.toList_map, runtime, List.nil_append, names, profile.names]
   rw [List.nodup_append]
-  have unique := coreNamesNodup source
+  have unique := coreNamesNodup profile.source
   refine ⟨((List.filter_sublist ..).map _).nodup unique, ((List.filter_sublist ..).map _).nodup unique, ?_⟩
   intro x hx y hy eq
   obtain ⟨d, md, dx⟩ := List.mem_map.mp hx
   obtain ⟨e, me, ey⟩ := List.mem_map.mp hy
   have head := List.mem_filter.mp md
   have tail := List.mem_filter.mp me
-  have same := sameDeclaration source head.1 tail.1 (dx.trans (eq.trans ey.symm))
+  have same := sameDeclaration profile.source head.1 tail.1 (dx.trans (eq.trans ey.symm))
   simp [same, tail.2] at head
 
-private theorem validateCoreOperations (ops : List RuntimeOp) (typed : ∀ op ∈ ops, FamilyRuntimeOp op)
+private theorem validateCoreOperations (ops : List RuntimeOp) (typed : ∀ op ∈ ops, FamilyRuntimeOp rc op)
     (offset : Nat) : validateOperations ops offset = .ok () := by
   induction ops generalizing offset with
   | nil => rfl
@@ -1146,11 +1243,11 @@ private theorem validateCoreOperations (ops : List RuntimeOp) (typed : ∀ op �
       Bool.false_eq_true, ↓reduceIte]
     exact ih (fun op mem => typed op (List.mem_cons_of_mem _ mem)) _
 
-private theorem coreShape (source : CoreProgram program entryName) (profile : FamilyModule program symbolic) :
+private theorem coreShape (profile : FamilyModule rc program symbolic) :
     validateModuleShapeWithIndex symbolic.checkIndex symbolic = .ok () := by
   let ops := symbolic.runtimeOperations
   let funcs := symbolic.functions
-  have ext := externalRows source
+  have ext := externalRows profile.source
   have keys : (symbolic.imports.map (·.key)).toList.Nodup := by
     rw [layoutImports profile]
     rcases ext with ext | ext
@@ -1176,8 +1273,8 @@ private theorem coreShape (source : CoreProgram program entryName) (profile : Fa
       exact (by decide : "fir" ≠ "lean.extern") impossible
   have functionsUnique : (funcs.map Function.name).toList.Nodup := by
     rw [Array.toList_map, profile.names]
-    exact ((List.filter_sublist ..).map _).nodup (coreNamesNodup source)
-  have moduleDecls := noDuplicate _ (shapeDeclNames source profile)
+    exact ((List.filter_sublist ..).map _).nodup (coreNamesNodup profile.source)
+  have moduleDecls := noDuplicate _ (shapeDeclNames profile)
   have importsUnique := noDuplicate _ keys
   have importNames := noDuplicate _ names
   have fnUnique := noDuplicate _ functionsUnique
@@ -1242,7 +1339,7 @@ private theorem coreShape (source : CoreProgram program entryName) (profile : Fa
       exact ite_eq_left known
   rfl
 
-private theorem importOfExtern (profile : FamilyModule program symbolic) {d : LCNF.Decl .impure}
+private theorem importOfExtern (profile : FamilyModule rc program symbolic) {d : LCNF.Decl .impure}
     (member : d ∈ program.decls.toList) (isExtern : isCodeDecl d = false) :
     additionImport ∈ symbolic.imports := by
   rw [layoutImports profile]
@@ -1251,7 +1348,7 @@ private theorem importOfExtern (profile : FamilyModule program symbolic) {d : LC
   apply Array.mem_map.mpr
   exact ⟨d, Array.mem_filter.mpr ⟨Array.mem_toList_iff.mp member, by simp [isExtern]⟩, rfl⟩
 
-private theorem importedDecl (profile : FamilyModule program symbolic) {row : Fir.Wasm.Import} {name : Name}
+private theorem importedDecl (profile : FamilyModule rc program symbolic) {row : Fir.Wasm.Import} {name : Name}
     (member : row ∈ symbolic.imports) (named : row.declaration? = some name) :
     row = additionImport ∧ name = ``Nat.add ∧
       ∃ d ∈ program.decls.toList, !isCodeDecl d = true := by
@@ -1263,7 +1360,7 @@ private theorem importedDecl (profile : FamilyModule program symbolic) {row : Fi
     obtain ⟨member, ext⟩ := Array.mem_filter.mp member
     exact ⟨rfl, (Option.some.inj named).symm, d, Array.mem_toList_iff.mpr member, ext⟩
 
-private theorem objectParams {d : LCNF.Decl .impure} {fn : Function} (info : FamilyFunction program d fn) :
+private theorem objectParams {d : LCNF.Decl .impure} {fn : Function} (info : FamilyFunction rc program d fn) :
     fn.signature.params.size = d.params.size ∧ fn.signature.params.all AbiKind.isObjectLike = true := by
   constructor
   · rw [Function.signature, info.params]
@@ -1273,7 +1370,7 @@ private theorem objectParams {d : LCNF.Decl .impure} {fn : Function} (info : Fam
     obtain ⟨row, present, rfl⟩ := Array.mem_map.mp member
     exact info.objectLocals row (by simp [Array.toList_append, present])
 
-private theorem executableFunction (profile : FamilyModule program symbolic)
+private theorem executableFunction (profile : FamilyModule rc program symbolic)
     {d : LCNF.Decl .impure} (member : d ∈ program.decls.toList) (hasCode : isCodeDecl d = true) :
     ∃ fn ∈ symbolic.functions, fn.name = d.name := by
   have memberName : d.name ∈ symbolic.functions.toList.map Function.name := by
@@ -1282,17 +1379,17 @@ private theorem executableFunction (profile : FamilyModule program symbolic)
   obtain ⟨fn, mem, named⟩ := List.mem_map.mp memberName
   exact ⟨fn, Array.mem_toList_iff.mp mem, named⟩
 
-private theorem noImportForCode (source : CoreProgram program entryName) (profile : FamilyModule program symbolic)
+private theorem noImportForCode (profile : FamilyModule rc program symbolic)
     {d : LCNF.Decl .impure} (member : d ∈ program.decls.toList) (hasCode : isCodeDecl d = true) :
     symbolic.imports.find? (·.declaration? == some d.name) = none := by
   apply Array.find?_eq_none.mpr
   intro row occurs hit
   obtain ⟨_, name, ext, extMem, isExt⟩ := importedDecl profile occurs (beq_iff_eq.mp hit)
-  have extName := (externalName source extMem (by simpa using isExt)).1
-  have eq := sameDeclaration source member extMem (name.trans extName.symm)
+  have extName := (externalName profile.source extMem (by simpa using isExt)).1
+  have eq := sameDeclaration profile.source member extMem (name.trans extName.symm)
   simp [← eq, hasCode] at isExt
 
-private theorem linkedNamedSignature (source : CoreProgram program entryName) (profile : FamilyModule program symbolic)
+private theorem linkedNamedSignature (profile : FamilyModule rc program symbolic)
     {name : Name} {arity : Nat} (valid : CoreCall program name arity) :
     ∃ signature, symbolic.callSignature? (.declaration name) = some signature ∧ ObjectSignature signature arity := by
   obtain ⟨d, found, _, sized⟩ := callTarget valid
@@ -1301,7 +1398,7 @@ private theorem linkedNamedSignature (source : CoreProgram program entryName) (p
   subst name
   cases hasCode : isCodeDecl d with
   | false =>
-    have natAdd := externalName source member hasCode
+    have natAdd := externalName profile.source member hasCode
     have imported := importOfExtern profile member hasCode
     let pred := fun row : Fir.Wasm.Import => row.declaration? == some d.name
     have present : (symbolic.imports.find? pred).isSome = true := by
@@ -1318,7 +1415,7 @@ private theorem linkedNamedSignature (source : CoreProgram program entryName) (p
         by simpa only [sized, natAdd.2] using
           (show ObjectSignature additionImport.signature 2 from ⟨rfl, by simp [additionImport, AbiKind.isObjectLike], .tobject, rfl, rfl⟩)⟩
   | true =>
-    have absent := noImportForCode source profile member hasCode
+    have absent := noImportForCode profile member hasCode
     obtain ⟨fn, fnMem, fnName⟩ := executableFunction profile member hasCode
     have present : (symbolic.functions.find? (·.name == d.name)).isSome = true := by
       exact Array.find?_isSome.mpr ⟨fn, fnMem, by simp [fnName]⟩
@@ -1327,13 +1424,13 @@ private theorem linkedNamedSignature (source : CoreProgram program entryName) (p
     | some selected =>
       have selectedName : selected.name = d.name := beq_iff_eq.mp (Array.find?_some (p := fun (fn : Function) => fn.name == d.name) fnEq)
       obtain ⟨src, srcMem, _, info⟩ := profile.functions selected (Array.mem_of_find?_eq_some fnEq)
-      have eq := sameDeclaration source srcMem member (info.name.symm.trans selectedName)
+      have eq := sameDeclaration profile.source srcMem member (info.name.symm.trans selectedName)
       subst src
       obtain ⟨result, _, kinds, object⟩ := info.result
       exact ⟨selected.signature, by simp [Module.callSignature?, absent, fnEq],
         (objectParams info).1.trans sized.symm, (objectParams info).2, result, kinds, object⟩
 
-private theorem linkedRuntimeSignature (profile : FamilyModule program symbolic) {op : RuntimeOp}
+private theorem linkedRuntimeSignature (profile : FamilyModule rc program symbolic) {op : RuntimeOp}
     (available : op ∈ symbolic.runtimeOperations) :
     symbolic.checkIndex.callSignature? (.runtime op) = some op.signature := by
   obtain ⟨i, found⟩ := importedRuntime profile available
@@ -1344,14 +1441,14 @@ private theorem linkedRuntimeSignature (profile : FamilyModule program symbolic)
   simp only [CheckIndex.callSignature?, Module.checkIndex, ← Array.foldl_toList]
   exact ite_eq_left indexed
 
-private theorem runtimeObjectParams {op : RuntimeOp} (valid : FamilyRuntimeOp op) :
+private theorem runtimeObjectParams {op : RuntimeOp} (valid : FamilyRuntimeOp rc op) :
     op.signature.params.all AbiKind.isObjectLike = true := by
   cases valid with
   | ctor _ kinds _ _ => exact kinds
   | _ => simp [RuntimeOp.signature, AbiKind.isObjectLike]
 
-private theorem linkedValueSignature (source : CoreProgram program entryName) (profile : FamilyModule program symbolic)
-    {target : CallTarget} {arity : Nat} (call : FamilyValueCall program target arity)
+private theorem linkedValueSignature (profile : FamilyModule rc program symbolic)
+    {target : CallTarget} {arity : Nat} (call : FamilyValueCall rc program target arity)
     (available : CallAvailable (· ∈ symbolic.runtimeOperations) target) :
     ∃ sig, symbolic.checkIndex.callSignature? target = some sig ∧ ObjectSignature sig arity := by
   cases call with
@@ -1359,11 +1456,11 @@ private theorem linkedValueSignature (source : CoreProgram program entryName) (p
       sized, runtimeObjectParams op, _, result, object⟩
   | named called =>
     rw [indexDeclarationLookup]
-    exact linkedNamedSignature source profile called
+    exact linkedNamedSignature profile called
 
-private theorem coreBodyChecked (source : CoreProgram program entryName) (profile : FamilyModule program symbolic)
+private theorem coreBodyChecked (profile : FamilyModule rc program symbolic)
     {locals : LocalKinds} {body : List Instruction}
-    (valid : FamilyBody program locals (· ∈ symbolic.runtimeOperations) body)
+    (valid : FamilyBody rc program locals (· ∈ symbolic.runtimeOperations) body)
     (ctx : CheckContext) (localKind : ∀ row, ObjectLocal locals row → ctx.localKind? row.1 = some row.2)
     (calls : ∀ target, CallAvailable (· ∈ symbolic.runtimeOperations) target →
       ctx.callSignature? target = symbolic.checkIndex.callSignature? target)
@@ -1380,7 +1477,7 @@ private theorem coreBodyChecked (source : CoreProgram program entryName) (profil
   | unreachable => simp [checkInstructions_cons, checkInstructions_nil, checkInstruction,
       Bind.bind, Except.bind, pure, Except.pure]
   | @letCall inputs target storeRow tail reads call available store _ ih =>
-    obtain ⟨sig, found, size, kinds, out, outKind, outObject⟩ := linkedValueSignature source profile call available
+    obtain ⟨sig, found, size, kinds, out, outKind, outObject⟩ := linkedValueSignature profile call available
     have aObj : ∀ k ∈ inputs.map Prod.snd, k.isObjectLike = true := by
       intro kind mem
       obtain ⟨row, member, rfl⟩ := List.mem_map.mp mem
@@ -1434,12 +1531,27 @@ private theorem coreBodyChecked (source : CoreProgram program entryName) (profil
     simp only [symbolicStep readOne, symbolicStep readTag, symbolicStep constant,
       symbolicStep comparison, symbolicStep branch, checkInstructions_nil]
 
+  | @effect row op tail read _ sig linked _ ih =>
+    have callSig := (calls (.runtime op) linked).trans (linkedRuntimeSignature profile linked)
+    have readOne : checkInstruction ctx (some []) (.localGet row.1) =
+        .ok { fallthrough := some [row.2] } := by
+      rw [FirBlueprint.Targets.symbolicValidatorLocalGet, localKind row read]
+      rfl
+    have pop := popObjectStack ctx.function.name [row.2] [.tobject] rfl
+      (objectSingleton _ read.2) (objectSingleton _ rfl)
+    have effect : checkInstruction ctx (some [row.2]) (.call (.runtime op)) =
+        .ok { fallthrough := some [] } := by
+      rw [FirBlueprint.Targets.symbolicValidatorCall, callSig, sig]
+      simp only [Option.mapM_some, pop, Bind.bind, Except.bind, pure, Except.pure]
+      rfl
+    simp only [symbolicStep readOne, symbolicStep effect, ih]
+
 private theorem coreBodyNoLabels {locals : LocalKinds} {available : RuntimeOp → Prop} {body : List Instruction}
-    (valid : FamilyBody program locals available body) : collectLabels body = [] := by
+    (valid : FamilyBody rc program locals available body) : collectLabels body = [] := by
   have reads (rows : LocalKinds) : (readInstructions rows).flatMap collectLabelsInstruction = [] := by
     induction rows with
     | nil => rfl
-    | cons _ rest ih => simpa [readInstructions, collectLabelsInstruction] using ih
+    | cons _ rest ih => simp [readInstructions, collectLabelsInstruction]
   induction valid with
   | ret => simp [collectLabels_eq_flatMap, collectLabelsInstruction]
   | unreachable => simp [collectLabels_eq_flatMap, collectLabelsInstruction]
@@ -1450,7 +1562,11 @@ private theorem coreBodyNoLabels {locals : LocalKinds} {available : RuntimeOp �
     rw [collectLabels_eq_flatMap]
     simp [collectLabelsInstruction, hy, hn]
 
-private theorem coreValidatedFunction (source : CoreProgram program entryName) (profile : FamilyModule program symbolic)
+  | effect _ _ _ _ _ ih =>
+    simp only [collectLabels_eq_flatMap] at ih ⊢
+    simpa [collectLabelsInstruction] using ih
+
+private theorem coreValidatedFunction (profile : FamilyModule rc program symbolic)
     (fn : Function) (member : fn ∈ symbolic.functions) :
     validateFunctionWithIndex symbolic.checkIndex symbolic fn = .ok () := by
   obtain ⟨d, _, _, info⟩ := profile.functions fn member
@@ -1463,7 +1579,7 @@ private theorem coreValidatedFunction (source : CoreProgram program entryName) (
   have indexed : ∀ row, ObjectLocal rows.toList row → ctx.localKind? row.1 = some row.2 := by
     intro row read
     exact indexedObjectLocal _ info.distinctLocals read _
-  have checked := coreBodyChecked source profile (profile.bodies fn member) ctx indexed (fun _ _ => rfl) object result
+  have checked := coreBodyChecked profile (profile.bodies fn member) ctx indexed (fun _ _ => rfl) object result
   have unique : (rows.map (·.fst)).toList.Nodup := by
     exact (by simpa only [Array.toList_map, List.map_map, Function.comp_def] using info.distinctLocals :
       ((rows.map (·.fst)).toList.map FVarId.name).Nodup).of_map _
@@ -1475,16 +1591,16 @@ private theorem coreValidatedFunction (source : CoreProgram program entryName) (
   erw [checked]
   rfl
 
-private theorem objectFamilyValidated (source : CoreProgram program entryName) (profile : FamilyModule program symbolic) :
+private theorem objectFamilyValidated (profile : FamilyModule rc program symbolic) :
     validateModule symbolic = .ok () := by
   have init : symbolic.initializers = #[] := congrArg Fir.Wasm.Module.initializers profile.shape
   have lazy : validateLazyCacheInitializers symbolic = .ok () := by
     simp [validateLazyCacheInitializers, Fir.Wasm.Module.lazyCacheInitializersValid, init, listAllUnique,
       pure, Except.pure]
-  simp only [validateModule, coreShape source profile, lazy, Bind.bind, Except.bind]
-  exact arrayForM_ok _ _ (coreValidatedFunction source profile)
+  simp only [validateModule, coreShape profile, lazy, Bind.bind, Except.bind]
+  exact arrayForM_ok _ _ (coreValidatedFunction profile)
 
-private theorem numericRuntimeSlot (profile : FamilyModule program symbolic) {op : RuntimeOp}
+private theorem numericRuntimeSlot (profile : FamilyModule rc program symbolic) {op : RuntimeOp}
     (member : op ∈ symbolic.runtimeOperations) :
     ∃ i, FirTalos.callIndex? symbolic (.runtime op) = some i ∧
       physicalSignatureAt symbolic i = some (physicalSignature op.signature) := by
@@ -1517,8 +1633,8 @@ private theorem numericRuntimeSlot (profile : FamilyModule program symbolic) {op
     exact ⟨slot, by simpa [FirTalos.callIndex?, FirTalos.findImportTarget?, pred, slot] using found,
       by simp [physicalSignatureAt, eq, good]⟩
 
-private theorem physicalValueCall (source : CoreProgram program entryName) (profile : FamilyModule program symbolic)
-    {target : CallTarget} {arity : Nat} (call : FamilyValueCall program target arity)
+private theorem physicalValueCall (profile : FamilyModule rc program symbolic)
+    {target : CallTarget} {arity : Nat} (call : FamilyValueCall rc program target arity)
     (available : CallAvailable (· ∈ symbolic.runtimeOperations) target) :
     ∃ i, FirTalos.callIndex? symbolic target = some i ∧
       physicalSignatureAt symbolic i = some { params := List.replicate arity .i32, results := [.i32] } := by
@@ -1528,15 +1644,208 @@ private theorem physicalValueCall (source : CoreProgram program entryName) (prof
     exact ⟨i, index, sig.trans (congrArg some (objectPhysicalSignature
       ⟨n, runtimeObjectParams op, _, result, object⟩))⟩
   | named called =>
-    obtain ⟨sig, found, object⟩ := linkedNamedSignature source profile called
+    obtain ⟨sig, found, object⟩ := linkedNamedSignature profile called
     obtain ⟨i, index, eq⟩ := numericNamedSlot found
     exact ⟨i, index, eq.trans (congrArg some (objectPhysicalSignature object))⟩
 
 private theorem coreBodyNonempty {locals : LocalKinds} {available : RuntimeOp → Prop} {body : List Instruction}
-    (valid : FamilyBody program locals available body) : body ≠ [] := by cases valid <;> simp
+    (valid : FamilyBody rc program locals available body) : body ≠ [] := by cases valid <;> simp
 
-private theorem adaptFamilyBody (source : CoreProgram program entryName) (profile : FamilyModule program symbolic)
-    {fn : Function} {body : List Instruction} (valid : FamilyBody program (fn.params ++ fn.locals).toList
+/-- The adapted bodies use positional locals and the same unified function
+indices as Talos. The Boolean records a physical terminal instruction. -/
+private inductive PhysicalBody (signatureAt : Nat → Option Wasm.FuncType) (locals : Nat) :
+    Wasm.Program → Bool → Prop where
+  | ret {slot : Nat} (inBounds : slot < locals) : PhysicalBody signatureAt locals [.localGet slot, .ret] true
+  | letCall {inputs : List Nat} {callee output : Nat} {tail : Wasm.Program} {ends : Bool}
+      (reads : ∀ i ∈ inputs, i < locals)
+      (call : signatureAt callee = some { params := List.replicate inputs.length .i32, results := [.i32] })
+      (store : output < locals) (next : PhysicalBody signatureAt locals tail ends) :
+      PhysicalBody signatureAt locals (inputs.map Wasm.Instruction.localGet ++ [.call callee, .localSet output] ++ tail) ends
+  | branch {discr callee : Nat} {tag : UInt64} {yes no : Wasm.Program} {yEnds nEnds : Bool}
+      (read : discr < locals) (call : signatureAt callee = some { params := [.i32], results := [.i64] })
+      (onTag : PhysicalBody signatureAt locals yes yEnds) (otherwise : PhysicalBody signatureAt locals no nEnds) :
+      PhysicalBody signatureAt locals [.localGet discr, .call callee, .constI64 tag, .eqI64, .iff 0 0 yes no] false
+  | effect {slot callee : Nat} {tail : Wasm.Program} {ends : Bool}
+      (read : slot < locals) (call : signatureAt callee = some { params := [.i32], results := [] })
+      (next : PhysicalBody signatureAt locals tail ends) :
+      PhysicalBody signatureAt locals (.localGet slot :: .call callee :: tail) ends
+  | unreachable : PhysicalBody signatureAt locals [.unreachable] true
+
+private theorem physicalTypes {m : Wasm.Module} {locals : Nat} {body : Wasm.Program} {ends : Bool}
+    (valid : PhysicalBody m.funcSig? locals body ends) (labels : List Wasm.LabelType)
+    (initialized transfers : List Nat) :
+    ∃ final : Wasm.CheckState, final.stack = [] ∧ final.unreachable = ends ∧ ∀ rest,
+      Wasm.Program.checkTypes m (List.replicate locals .i32) [.i32] labels (body ++ rest)
+        { stack := [], initialized, transfers } =
+      Wasm.Program.checkTypes m (List.replicate locals .i32) [.i32] labels rest final := by
+  induction valid generalizing labels initialized transfers with
+  | @ret idx bound =>
+    have hit : (List.replicate locals Wasm.ValueType.i32)[idx]? = some .i32 := by simp [bound]
+    refine ⟨{ stack := [], initialized, transfers := 0 :: transfers, unreachable := true }, rfl, rfl, ?_⟩
+    intro rest
+    simp [Wasm.Program.checkTypes, hit, Wasm.ValueType.isDefaultable, Wasm.CheckState.applySig,
+      Wasm.CheckState.popExpected, Wasm.checkedCompat, Wasm.Module.vtCompat,
+      Bind.bind, Except.bind, pure, Except.pure]
+  | unreachable =>
+    refine ⟨{ stack := [], initialized, transfers, unreachable := true }, rfl, rfl, ?_⟩
+    intro rest
+    rw [List.cons_append, List.nil_append, Wasm.Program.checkTypes]
+    rfl
+  | @letCall inputs callee output tail ends reads call store _ ih =>
+    let next : Wasm.CheckState := ({ stack := [], initialized, transfers } : Wasm.CheckState).initialize output
+    obtain ⟨final, empty, terminal, checked⟩ := ih labels next.initialized transfers
+    refine ⟨final, empty, terminal, ?_⟩
+    intro rest
+    have hit : (List.replicate locals Wasm.ValueType.i32)[output]? = some .i32 := by simp [store]
+    simp only [List.append_assoc, numericReads m locals inputs reads, List.append_nil, List.cons_append, List.nil_append]
+    rw [Wasm.Program.checkTypes.eq_def]
+    let start : Wasm.CheckState := { stack := [], initialized, transfers }
+    have applied := applyObjectCall m inputs.length start
+    dsimp only [start] at applied
+    simp only [Wasm.Instruction.straightSig, call, Option.map_some, List.reverse_replicate,
+      applied, Functor.map, Except.map, Bind.bind, Except.bind]
+    rw [Wasm.Program.checkTypes.eq_def]
+    simp only [hit, Wasm.CheckState.applySig, Wasm.CheckState.popExpected, Wasm.checkedCompat,
+      Wasm.Module.vtCompat, List.forIn_cons, List.forIn_nil, Bind.bind, Except.bind, pure, Except.pure,
+      ↓reduceIte]
+    by_cases wasInitialized : output ∈ initialized <;>
+      simpa [next, Wasm.CheckState.initialize, wasInitialized] using checked rest
+  | @branch discr callee tag yes no yEnds nEnds read call _ _ ihYes ihNo =>
+    obtain ⟨y, yEmpty, _, yChecked⟩ := ihYes ((0, some []) :: labels) initialized []
+    obtain ⟨n, nEmpty, _, nChecked⟩ := ihNo ((0, some []) :: labels) initialized []
+    have yBody : Wasm.Program.checkTypes m (List.replicate locals .i32) [.i32] ((0, some []) :: labels)
+        yes { stack := [], initialized } = .ok (some y) := by
+      simpa [Wasm.Program.checkTypes, pure, Except.pure] using yChecked []
+    have nBody : Wasm.Program.checkTypes m (List.replicate locals .i32) [.i32] ((0, some []) :: labels)
+        no { stack := [], initialized } = .ok (some n) := by
+      simpa [Wasm.Program.checkTypes, pure, Except.pure] using nChecked []
+    refine ⟨{ stack := [], initialized, transfers := Wasm.lowerTransfers y.transfers ++
+      Wasm.lowerTransfers n.transfers ++ transfers }, rfl, rfl, ?_⟩
+    intro rest
+    have hit : (List.replicate locals Wasm.ValueType.i32)[discr]? = some .i32 := by simp [read]
+    simp [Wasm.Program.checkTypes, Wasm.Instruction.straightSig, hit, call, Wasm.ValueType.isDefaultable,
+      Wasm.CheckState.applySig, Wasm.CheckState.popExpected, Wasm.checkedCompat, Wasm.Module.vtCompat,
+      Wasm.declaredTypes?, yBody, nBody, emptyResultTypes _ _ yEmpty, emptyResultTypes _ _ nEmpty,
+      Bind.bind, Except.bind, pure, Except.pure]
+  | @effect slot callee tail ends read call _ ih =>
+    obtain ⟨final, empty, terminal, checked⟩ := ih labels initialized transfers
+    refine ⟨final, empty, terminal, ?_⟩
+    intro rest
+    have hit : (List.replicate locals Wasm.ValueType.i32)[slot]? = some .i32 := by simp [read]
+    simpa [Wasm.Program.checkTypes, Wasm.Instruction.straightSig, hit, call,
+      Wasm.ValueType.isDefaultable, Wasm.CheckState.applySig, Wasm.CheckState.popExpected,
+      Wasm.checkedCompat, Wasm.Module.vtCompat, Bind.bind, Except.bind, pure, Except.pure]
+      using checked rest
+
+private inductive PhysicalRef (m : Wasm.Module) (locals : Nat) : Wasm.Instruction → Prop where
+  | get {i : Nat} (ok : i < locals) : PhysicalRef m locals (.localGet i)
+  | set {i : Nat} (ok : i < locals) : PhysicalRef m locals (.localSet i)
+  | call {i : Nat} {sig : Wasm.FuncType} (ok : m.funcSig? i = some sig) : PhysicalRef m locals (.call i)
+  | const (n : UInt64) : PhysicalRef m locals (.constI64 n)
+  | eq : PhysicalRef m locals .eqI64
+  | iff (yes no : Wasm.Program) : PhysicalRef m locals (.iff 0 0 yes no)
+  | ret : PhysicalRef m locals .ret
+  | unreachable : PhysicalRef m locals .unreachable
+
+private theorem physicalRefs {m : Wasm.Module} {locals : Nat} {body : Wasm.Program} {ends : Bool}
+    (valid : PhysicalBody m.funcSig? locals body ends) : ∀ i ∈ body.allInstrs, PhysicalRef m locals i := by
+  induction valid with
+  | ret inBounds =>
+    rw [numericTape]
+    intro i member
+    simp only [List.flatMap_cons, List.flatMap_nil, List.cons_append, List.nil_append,
+      List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl
+    · exact .get inBounds
+    · exact .ret
+  | unreachable =>
+    rw [numericTape]
+    have only : ∀ i ∈ ([.unreachable] : Wasm.Program), PhysicalRef m locals i := by
+      intro i member
+      have eq : i = Wasm.Instruction.unreachable := by simpa using member
+      rw [eq]
+      exact .unreachable
+    exact only
+  | @letCall inputs callee output tail ends reads call store _ ih =>
+    rw [numericTape, List.flatMap_append, List.flatMap_append, ← numericTape (body := tail),
+      ← numericTape (body := inputs.map Wasm.Instruction.localGet)]
+    have head : ∀ i ∈ (Wasm.Program.allInstrs (inputs.map Wasm.Instruction.localGet)), PhysicalRef m locals i := by
+      rw [numericTape, List.flatMap_map]
+      intro i member
+      obtain ⟨idx, mem, one⟩ := List.mem_flatMap.mp member
+      have equal : i = Wasm.Instruction.localGet idx := by simpa using one
+      rw [equal]
+      exact .get (reads idx mem)
+    intro i member
+    simp only [List.mem_append, List.flatMap_cons, List.flatMap_nil, List.cons_append,
+      List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with (args | (rfl | rfl)) | tailMem
+    · exact head i args
+    · exact .call call
+    · exact .set store
+    · exact ih i tailMem
+  | @branch discr callee tag yes no _ _ read call _ _ ihYes ihNo =>
+    rw [numericTape]
+    intro i member
+    simp only [List.flatMap_cons, List.flatMap_nil, List.cons_append, List.nil_append,
+      List.append_nil, List.mem_cons, List.mem_append] at member
+    rcases member with rfl | rfl | rfl | rfl | rfl | onTag | otherwise
+    · exact .get read
+    · exact .call call
+    · exact .const tag
+    · exact .eq
+    · exact .iff yes no
+    · exact ihYes i onTag
+    · exact ihNo i otherwise
+
+  | @effect slot callee tail ends read call _ ih =>
+    rw [numericTape]
+    intro i member
+    simp only [List.flatMap_cons, List.cons_append, List.nil_append, List.mem_cons, ← numericTape (body := tail)] at member
+    rcases member with rfl | rfl | member
+    · exact .get read
+    · exact .call call
+    · exact ih i member
+
+private theorem physicalDepth {signatureAt : Nat → Option Wasm.FuncType} {locals : Nat} {body : Wasm.Program}
+    {ends : Bool} (valid : PhysicalBody signatureAt locals body ends) (depth : Nat) (extra : Wasm.Program)
+    (rest : extra.checkBranchDepth depth = .ok ()) : Wasm.Program.checkBranchDepth depth (body ++ extra) = .ok () := by
+  induction valid generalizing depth extra with
+  | ret _ =>
+    rw [Wasm.Program.checkBranchDepth.eq_def] at rest
+    rw [Wasm.Program.checkBranchDepth.eq_def]
+    simpa only [List.cons_append, List.nil_append, List.forIn'_cons, Bind.bind, Except.bind,
+      pure, Except.pure] using rest
+  | unreachable =>
+    rw [Wasm.Program.checkBranchDepth.eq_def] at rest
+    rw [Wasm.Program.checkBranchDepth.eq_def]
+    simpa only [List.cons_append, List.nil_append, List.forIn'_cons, Bind.bind, Except.bind,
+      pure, Except.pure] using rest
+  | @letCall args callee output tail ends _ _ _ _ ih =>
+    have checked := ih depth extra rest
+    rw [List.append_assoc, List.append_assoc]
+    apply depthOfReads
+    rw [Wasm.Program.checkBranchDepth.eq_def] at checked
+    rw [Wasm.Program.checkBranchDepth.eq_def]
+    simpa only [List.cons_append, List.nil_append, List.forIn'_cons, Bind.bind, Except.bind,
+      pure, Except.pure] using checked
+  | @branch discr callee tag yes no _ _ _ _ _ _ yCheck nCheck =>
+    have hy : Wasm.Program.checkBranchDepth (depth + 1) yes = .ok () := by
+      simpa only [List.append_nil] using yCheck (depth + 1) [] (by rw [Wasm.Program.checkBranchDepth.eq_def]; rfl)
+    have hn : Wasm.Program.checkBranchDepth (depth + 1) no = .ok () := by
+      simpa only [List.append_nil] using nCheck (depth + 1) [] (by rw [Wasm.Program.checkBranchDepth.eq_def]; rfl)
+    rw [Wasm.Program.checkBranchDepth.eq_def] at rest
+    rw [Wasm.Program.checkBranchDepth.eq_def]
+    simpa only [List.cons_append, List.nil_append, List.forIn'_cons, hy, hn, Bind.bind,
+      Except.bind, pure, Except.pure] using rest
+  | @effect slot callee tail ends _ _ _ ih =>
+    have checked := ih depth extra rest
+    rw [Wasm.Program.checkBranchDepth.eq_def] at checked ⊢
+    simpa only [List.cons_append, List.forIn'_cons, Bind.bind, Except.bind, pure, Except.pure]
+      using checked
+
+private theorem adaptFamilyBody (profile : FamilyModule rc program symbolic)
+    {fn : Function} {body : List Instruction} (valid : FamilyBody rc program (fn.params ++ fn.locals).toList
       (· ∈ symbolic.runtimeOperations) body) (labels : FirTalos.LabelContext) :
     ∃ out, FirTalos.instructions symbolic fn labels body = .ok out ∧
       PhysicalBody (physicalSignatureAt symbolic) (fn.params.size + fn.locals.size) out (explicitTerminal body) := by
@@ -1551,7 +1860,7 @@ private theorem adaptFamilyBody (source : CoreProgram program entryName) (profil
       Bind.bind, Except.bind, pure, Except.pure], PhysicalBody.unreachable⟩
   | @letCall inputs target output tail reads call available store next ih =>
     obtain ⟨slots, size, bounds, args⟩ := adaptObjectReads inputs labels reads
-    obtain ⟨callee, linked, signature⟩ := physicalValueCall source profile call available
+    obtain ⟨callee, linked, signature⟩ := physicalValueCall profile call available
     obtain ⟨dst, storeSlot, storeBound⟩ := physicalLocalSlot store.1
     obtain ⟨body, adapted, valid⟩ := ih labels
     have encodedCall := FirTalos.Correctness.instruction_call (source := fn) (labels := labels) linked
@@ -1590,12 +1899,83 @@ private theorem adaptFamilyBody (source : CoreProgram program entryName) (profil
     simp only [FirTalos.instructions, get, encodedCall, arms, FirTalos.instruction,
       Bind.bind, Except.bind, pure, Except.pure]
 
-private theorem coreAdaptedFunction (source : CoreProgram program entryName) (profile : FamilyModule program symbolic)
+  | @effect row op tail read valid sig linked next ih =>
+    obtain ⟨slot, indexed, bound⟩ := physicalLocalSlot read.1
+    obtain ⟨callee, called, signature⟩ := numericRuntimeSlot profile linked
+    obtain ⟨body, adapted, checked⟩ := ih labels
+    have get := instruction_localGet (sourceModule := symbolic) (labels := labels) (source := fn)
+      (by simpa only [Array.toList_append] using indexed)
+    have invoke := instruction_call (source := fn) (labels := labels) called
+    have terminal : explicitTerminal (.localGet row.1 :: .call (.runtime op) :: tail) =
+        explicitTerminal tail := by
+      have ne := coreBodyNonempty next
+      cases tail with
+      | nil => exact False.elim (ne rfl)
+      | cons hd tl => simp [explicitTerminal]
+    refine ⟨.localGet slot :: .call callee :: body, ?_, ?_⟩
+    · simp [FirTalos.instructions, get, invoke, adapted, Bind.bind, Except.bind, pure, Except.pure]
+    · rw [terminal]
+      exact .effect (by simpa using bound) (by simpa [sig, physicalSignature, FirTalos.abiKind, FirTalos.valueType, AbiKind.valueType] using signature) checked
+
+private structure AdaptedCoreFunction (symbolic : Fir.Wasm.Module) (fn : Function) (target : Wasm.Function) : Prop where
+  signature : { params := target.params, results := target.results : Wasm.FuncType } = physicalSignature fn.signature
+  params : target.params = List.replicate fn.params.size .i32
+  locals : target.locals = List.replicate fn.locals.size .i32
+  results : target.results = [.i32]
+  body : ∃ code ends, PhysicalBody (physicalSignatureAt symbolic) (fn.params.size + fn.locals.size) code ends ∧
+    target.body = code ++ terminalMarker ends
+
+private theorem alignedSignatures {fns : List Wasm.Function}
+    (aligned : List.Forall₂ (AdaptedCoreFunction symbolic) symbolic.functions.toList fns) :
+    (physicalModule symbolic fns).funcSig? = physicalSignatureAt symbolic := by
+  have sigs : fns.map (fun f => { params := f.params, results := f.results : Wasm.FuncType }) =
+      symbolic.functions.toList.map (physicalSignature ∘ Function.signature) := by
+    generalize symbolic.functions.toList = fs at aligned ⊢
+    induction aligned with
+    | nil => rfl
+    | cons row _ ih => simp only [List.map_cons, row.signature, Function.comp_apply, ih]
+  funext i
+  unfold Wasm.Module.funcSig? physicalSignatureAt
+  simp only [physicalModule, List.getElem?_map, List.length_map, Array.length_toList, Array.getElem?_toList]
+  cases imported : symbolic.imports[i]? with
+  | some row => rfl
+  | none =>
+    have eq := congrArg (fun rows : List Wasm.FuncType => rows[i - symbolic.imports.size]?) sigs
+    simp only [List.getElem?_map, Array.getElem?_toList] at eq
+    cases bound : fns[i - symbolic.imports.size]? <;> simpa only [imported, Option.map, bound] using eq
+
+private theorem checkCoreFunctionTypes {symbolic : Fir.Wasm.Module} {fn : Function} {f : Wasm.Function}
+    {m : Wasm.Module} (expected : m.funcSig? = physicalSignatureAt symbolic)
+    (info : AdaptedCoreFunction symbolic fn f) : m.checkFuncStraight f = .ok () := by
+  obtain ⟨body, ends, valid, terminal⟩ := info.body
+  have typed : PhysicalBody m.funcSig? (fn.params.size + fn.locals.size) body ends := expected ▸ valid
+  have localTypes : f.params ++ f.locals = List.replicate (fn.params.size + fn.locals.size) .i32 := by
+    rw [info.params, info.locals]
+    exact (List.replicate_add ..).symm
+  obtain ⟨last, empty, unreach, checked⟩ := physicalTypes typed [(1, some [.i32])] (List.range f.params.length) []
+  have evaluation : ∃ final,
+      Wasm.Program.checkTypes m (f.params ++ f.locals) f.results [(1, some [.i32])] f.body
+        { stack := [], initialized := List.range f.params.length } = .ok (some final) ∧
+      final.stack = [] ∧ final.unreachable = true := by
+    rw [localTypes, info.results, terminal, checked]
+    cases ends with
+    | true => exact ⟨last, by simp [terminalMarker, Wasm.Program.checkTypes, pure, Except.pure], empty, unreach⟩
+    | false => exact ⟨{ last with stack := [], unreachable := true },
+        by simp [terminalMarker, Wasm.Program.checkTypes, Bind.bind, Except.bind, pure, Except.pure], rfl, rfl⟩
+  obtain ⟨final, checked, empty, noFallthrough⟩ := evaluation
+  unfold Wasm.Module.checkFuncStraight
+  rw [info.results]
+  simp only [List.length_singleton, info.results] at checked ⊢
+  rw [checked]
+  simp [Wasm.CheckState.requireArity, noFallthrough, empty, Wasm.checkedCompat,
+    Bind.bind, Except.bind, pure, Except.pure]
+
+private theorem coreAdaptedFunction (profile : FamilyModule rc program symbolic)
     (fn : Function) (member : fn ∈ symbolic.functions) :
     ∃ target, FirTalos.function symbolic fn = .ok target ∧ AdaptedCoreFunction symbolic fn target := by
   obtain ⟨declaration, _, _, info⟩ := profile.functions fn member
   obtain ⟨kind, _, result, object⟩ := info.result
-  obtain ⟨body, adapted, coreBody⟩ := adaptFamilyBody source profile (profile.bodies fn member) []
+  obtain ⟨body, adapted, coreBody⟩ := adaptFamilyBody profile (profile.bodies fn member) []
   let ctx : CheckContext := { module := symbolic, function := fn, locals := (fn.params ++ fn.locals).toList }
   have callLookup (target : CallTarget) (available : CallAvailable (· ∈ symbolic.runtimeOperations) target) :
       ctx.callSignature? target = symbolic.checkIndex.callSignature? target := by
@@ -1608,7 +1988,7 @@ private theorem coreAdaptedFunction (source : CoreProgram program entryName) (pr
         ⟨_, Array.mem_of_getElem? imported, by simp [runtimeImport]⟩
       change symbolic.callSignature? (.runtime op) = _
       simp only [Module.callSignature?, hit, ↓reduceIte]
-  have checked := coreBodyChecked source profile (profile.bodies fn member) ctx (fun row h => h.1)
+  have checked := coreBodyChecked profile (profile.bodies fn member) ctx (fun row h => h.1)
     callLookup object result
   have terminal : FirTalos.functionTerminal symbolic fn = terminalMarker (explicitTerminal fn.body) := by
     unfold FirTalos.functionTerminal
@@ -1639,7 +2019,7 @@ private theorem coreAdaptedFunction (source : CoreProgram program entryName) (pr
       pure, Except.pure],
     AdaptedCoreFunction.mk signature paramTypes localTypes (by simp [target, result, (objectKindFacts object).2.2]) ⟨_, _, coreBody, rfl⟩⟩
 
-private theorem coreAdaptedFunctions (source : CoreProgram program entryName) (profile : FamilyModule program symbolic) :
+private theorem coreAdaptedFunctions (profile : FamilyModule rc program symbolic) :
     ∃ fns, symbolic.functions.toList.mapM (FirTalos.function symbolic) = .ok fns ∧
       List.Forall₂ (AdaptedCoreFunction symbolic) symbolic.functions.toList fns := by
   have go (fns : List Function) (mem : ∀ fn ∈ fns, fn ∈ symbolic.functions) :
@@ -1648,12 +2028,12 @@ private theorem coreAdaptedFunctions (source : CoreProgram program entryName) (p
     induction fns with
     | nil => exact ⟨[], rfl, .nil⟩
     | cons hd tl ih =>
-      obtain ⟨f, adapted, verified⟩ := coreAdaptedFunction source profile hd (mem hd (by simp))
+      obtain ⟨f, adapted, verified⟩ := coreAdaptedFunction profile hd (mem hd (by simp))
       obtain ⟨fs, rest, others⟩ := ih fun f member => mem f (List.mem_cons_of_mem _ member)
       exact ⟨f :: fs, by simp [adapted, rest, Bind.bind, Except.bind, pure, Except.pure], .cons verified others⟩
   exact go _ fun fn h => Array.mem_toList_iff.mp h
 
-private theorem exportIndex (profile : FamilyModule program symbolic) {name : Name}
+private theorem exportIndex (profile : FamilyModule rc program symbolic) {name : Name}
     (member : name ∈ symbolic.exports.toList) :
     ∃ i, symbolic.functions.findIdx? (·.name == name) = some i ∧ i < symbolic.functions.size := by
   rw [layoutExports profile, Array.toList_map] at member
@@ -1662,7 +2042,7 @@ private theorem exportIndex (profile : FamilyModule program symbolic) {name : Na
     ⟨fn, Array.mem_toList_iff.mp mem, by simp [named]⟩
   exact ⟨_, existsFn, (Array.findIdx?_eq_some_iff_getElem.mp existsFn).choose⟩
 
-private theorem physicalInterface (source : CoreProgram program entryName) (profile : FamilyModule program symbolic)
+private theorem physicalInterface (profile : FamilyModule rc program symbolic)
     {fns : List Wasm.Function}
     (sig : (physicalModule symbolic fns).funcSig? = physicalSignatureAt symbolic) :
     (physicalModule symbolic fns).checkInterface = .ok () := by
@@ -1677,7 +2057,7 @@ private theorem physicalInterface (source : CoreProgram program entryName) (prof
   have unique : (target.exports.map (·.name)).Nodup := by
     rw [names, layoutExports profile, Array.toList_map, List.map_map]
     rw [← List.map_map, profile.names, List.map_map]
-    exact source.exportsUnique
+    exact profile.source.exportsUnique
   have exported : ∀ exp ∈ target.exports, ∃ s, target.funcSig? exp.funcIdx = some s := by
     intro exp mem
     obtain ⟨name, _, exported⟩ := List.mem_filterMap.mp mem
@@ -1704,7 +2084,7 @@ private theorem physicalInterface (source : CoreProgram program entryName) (prof
   erw [checks]
   simp [unique, show target.startFunc = none from rfl, Wasm.Module.checkStart]
 
-private theorem corePhysicalValidated (source : CoreProgram program entryName) (profile : FamilyModule program symbolic)
+private theorem corePhysicalValidated (profile : FamilyModule rc program symbolic)
     {fns : List Wasm.Function} (aligned : List.Forall₂ (AdaptedCoreFunction symbolic) symbolic.functions.toList fns) :
     (physicalModule symbolic fns).validate = .ok () := by
   have memberInfo (f : Wasm.Function) (member : f ∈ fns) : ∃ fn, AdaptedCoreFunction symbolic fn f := by
@@ -1717,7 +2097,7 @@ private theorem corePhysicalValidated (source : CoreProgram program entryName) (
       · exact ih member
   let target := physicalModule symbolic fns
   have signatureEq : target.funcSig? = physicalSignatureAt symbolic := alignedSignatures aligned
-  have interface : target.checkInterface = .ok () := physicalInterface source profile signatureEq
+  have interface : target.checkInterface = .ok () := physicalInterface profile signatureEq
   have bound {fn : Function} {f : Wasm.Function} (info : AdaptedCoreFunction symbolic fn f) :
       f.params.length + f.locals.length = fn.params.size + fn.locals.size := by
     simp [(AdaptedCoreFunction.params info), (AdaptedCoreFunction.locals info)]
@@ -1780,10 +2160,10 @@ private theorem corePhysicalValidated (source : CoreProgram program entryName) (
       intro f member
       simp [control f member, typecheck f member]
 
-private theorem objectFamilyAdapted (source : CoreProgram program entryName) (profile : FamilyModule program symbolic) :
+private theorem objectFamilyAdapted (profile : FamilyModule rc program symbolic) :
     ∃ target, FirTalos.adapt symbolic = .ok target := by
-  obtain ⟨functions, adapted, aligned⟩ := coreAdaptedFunctions source profile
-  have targetValid := corePhysicalValidated source profile aligned
+  obtain ⟨functions, adapted, aligned⟩ := coreAdaptedFunctions profile
+  have targetValid := corePhysicalValidated profile aligned
   have memory : symbolic.memory = none := congrArg Fir.Wasm.Module.memory profile.shape
   have init : symbolic.initializers = #[] := congrArg Fir.Wasm.Module.initializers profile.shape
   have globals : symbolic.globals = #[] := congrArg Fir.Wasm.Module.globals profile.shape
@@ -1794,7 +2174,7 @@ private theorem objectFamilyAdapted (source : CoreProgram program entryName) (pr
     sourceMap := { functionOrigins := symbolic.imports.map (FirTalos.FunctionOrigin.import ·.key) ++
       symbolic.functions.map (FirTalos.FunctionOrigin.definition ·.name) } }
   refine ⟨target, ?_⟩
-  simp only [FirTalos.adapt, objectFamilyValidated source profile, adapted, memory, noGlobals,
+  simp only [FirTalos.adapt, objectFamilyValidated profile, adapted, memory, noGlobals,
     Option.map_none, Option.toList_none, List.filterMap_nil, pure, Except.pure, Bind.bind, Except.bind]
   change (match (physicalModule symbolic functions).validate with
     | .ok _ => _
@@ -1802,7 +2182,7 @@ private theorem objectFamilyAdapted (source : CoreProgram program entryName) (pr
   rw [targetValid]
   rfl
 
-private theorem resolveCoreImports (ops : List RuntimeOp) (typed : ∀ op ∈ ops, FamilyRuntimeOp op)
+private theorem resolveCoreImports (ops : List RuntimeOp) (typed : ∀ op ∈ ops, FamilyRuntimeOp rc op)
     (exts : List Fir.Wasm.Import) (ext : exts = [] ∨ exts = [additionImport]) (start index : Nat) :
     ∃ hosts, resolveImports index ((ops.zipIdx start).map (fun (op, i) => runtimeImport i op) ++ exts) = .ok hosts := by
   induction ops generalizing index start with
@@ -1819,7 +2199,7 @@ private theorem resolveCoreImports (ops : List RuntimeOp) (typed : ∀ op ∈ op
       | literal _ object _ => exact ⟨_, rfl, rfl, by simp [naturalLiteralFn, RuntimeOp.signature, (objectKindFacts object).2.2]⟩
       | proj _ object => exact ⟨_, rfl, rfl, by simp [objectProjFn, RuntimeOp.signature, (objectKindFacts object).2.2]⟩
       | ctor _ _ _ _ => exact ⟨_, rfl, rfl, rfl⟩
-      | tag => exact ⟨_, rfl, rfl, rfl⟩
+      | tag | inc | dec => exact ⟨_, rfl, rfl, rfl⟩
     obtain ⟨hostFn, host, params, results⟩ := resolveHead
     have mapped : (op.signature.params.toList.map FirTalos.abiKind) =
         List.replicate op.signature.params.toList.length .i32 :=
@@ -1840,7 +2220,7 @@ private theorem resolveCoreImports (ops : List RuntimeOp) (typed : ∀ op ∈ op
         simp only [RuntimeOp.signature, List.map_cons, List.map_nil,
           (objectKindFacts object).2.2]
         rfl
-      | tag => rfl
+      | tag | inc | dec => rfl
     have paramBEq : ((op.signature.params.toList.map FirTalos.abiKind) ==
         (op.signature.params.toList.map FirTalos.abiKind)) = true := by rw [mapped]; exact laneList _
     simp only [runtimeImport, good, host, params, results, beq_self_eq_true,
@@ -1849,45 +2229,29 @@ private theorem resolveCoreImports (ops : List RuntimeOp) (typed : ∀ op ∈ op
     refine ⟨{ key := .runtime op, function := hostFn } :: hosts, ?_⟩
     erw [resolved]
 
-private theorem objectFamilyResolved (source : CoreProgram program entryName) (profile : FamilyModule program symbolic) :
+private theorem objectFamilyResolved (profile : FamilyModule rc program symbolic) :
     ∃ hosts, resolveHosts symbolic = .ok hosts := by
   let ops := symbolic.runtimeOperations
   have ordering : (ops.mapIdx runtimeImport).toList = ops.toList.zipIdx.map (fun (op, i) => runtimeImport i op) := by
     apply List.ext_getElem <;> simp [List.getElem_zipIdx]
   obtain ⟨hosts, resolved⟩ := resolveCoreImports ops.toList
     (fun op mem => profile.operations op (Array.mem_toList_iff.mp mem)) (coreExternalImports program).toList
-    ((externalRows source).imp (congrArg Array.toList) (congrArg Array.toList)) 0 0
+    ((externalRows profile.source).imp (congrArg Array.toList) (congrArg Array.toList)) 0 0
   dsimp only [ops] at ordering resolved
   refine ⟨{ hosts }, ?_⟩
-  simp only [resolveHosts, objectFamilyValidated source profile, layoutImports profile,
+  simp only [resolveHosts, objectFamilyValidated profile, layoutImports profile,
     Array.toList_append, ordering, resolved, Bind.bind, Except.bind, pure, Except.pure]
-
-theorem objectFamilyCoreCompilerAcceptance
-    (source : CoreProgram program entryName) (canonical : ObjectFamilyCoreProgram program) :
-    program.NamesUnique ∧ program.ImpureHygienic ∧ WasmSupported program ∧
-    cachedDeclarationNames program = #[] ∧
-    ∃ symbolic target hosts,
-      lowerSupported program = .ok symbolic ∧ validateModule symbolic = .ok () ∧
-      FirTalos.adapt symbolic = .ok target ∧ resolveHosts symbolic = .ok hosts := by
-  have supported := canonical.2
-  obtain ⟨symbolic, lowered, profile⟩ := objectFamilyLowering source canonical
-  obtain ⟨target, adapted⟩ := objectFamilyAdapted source profile
-  obtain ⟨hosts, resolved⟩ := objectFamilyResolved source profile
-  exact ⟨source.namesUnique, supported.impureHygienic, supported, coreCacheEmpty source,
-    symbolic, target, hosts, lowered, objectFamilyValidated source profile, adapted, resolved⟩
 
 /-! ## Compiled declarations and concrete call indices -/
 
 variable {target : FirTalos.AdaptedModule} {entry : Name}
 
-private theorem functionNamesUnique (source : CoreProgram program entry)
-    (profile : FamilyModule program symbolic) :
+private theorem functionNamesUnique (profile : FamilyModule rc program symbolic) :
     (symbolic.functions.toList.map (·.name)).Nodup := by
   rw [profile.names]
-  exact ((List.filter_sublist ..).map _).nodup (coreNamesNodup source)
+  exact ((List.filter_sublist ..).map _).nodup (coreNamesNodup profile.source)
 
-private theorem findFunction_exact (source : CoreProgram program entry)
-    (profile : FamilyModule program symbolic) {fn : Function} (member : fn ∈ symbolic.functions) :
+private theorem findFunction_exact (profile : FamilyModule rc program symbolic) {fn : Function} (member : fn ∈ symbolic.functions) :
     ∃ i, symbolic.functions.findIdx? (·.name == fn.name) = some i ∧
       symbolic.functions[i]? = some fn := by
   obtain ⟨index, inBounds, atIndex⟩ := List.mem_iff_getElem.mp (Array.mem_toList_iff.mpr member)
@@ -1897,7 +2261,7 @@ private theorem findFunction_exact (source : CoreProgram program entry)
     refine Array.findIdx?_eq_some_iff_getElem.mpr ⟨bound, by simp [atIndex'], ?_⟩
     intro j lt
     have inRange : j < symbolic.functions.size := Nat.lt_trans lt bound
-    have names := functionNamesUnique source profile
+    have names := functionNamesUnique profile
     by_contra same
     have eq : symbolic.functions[j].name = fn.name := by simpa using same
     have sameIndex : j = index := List.nodup_iff_eq_of_getElem_eq.mp names j index
@@ -1905,23 +2269,22 @@ private theorem findFunction_exact (source : CoreProgram program entry)
     exact (Nat.ne_of_lt lt) sameIndex
   exact ⟨index, idx, (Array.getElem?_eq_getElem bound).trans (congrArg some atIndex')⟩
 
-private theorem codeImportAbsent (source : CoreProgram program entry)
-    (profile : FamilyModule program symbolic) {name : Name} {decl : LCNF.Decl .impure}
+private theorem codeImportAbsent (profile : FamilyModule rc program symbolic) {name : Name} {decl : LCNF.Decl .impure}
     (found : program.findDecl? name = some decl) {body : LCNF.Code .impure}
     (code : decl.value = .code body) :
     findImportTarget? symbolic (.declaration name) = none := by
-  have absent := noImportForCode source profile (targetMember found) (by simp [isCodeDecl, code])
+  have absent := noImportForCode profile (targetMember found) (by simp [isCodeDecl, code])
   rw [declNameOfLookup found] at absent
   exact Array.findIdx?_eq_none_iff.mpr fun imp mem =>
     Bool.eq_false_iff.mpr (Array.find?_eq_none.mp absent imp mem)
 
 /-- The compiler and adapter equations at one internal declaration, including
 the numeric index used for direct calls and for its public export. -/
-private structure FamilyDeclarationLayout (program : Fir.LeanIR.ImpureProgram)
+private structure FamilyDeclarationLayout (rc : Bool) (program : Fir.LeanIR.ImpureProgram)
     (symbolic : Fir.Wasm.Module) (target : FirTalos.AdaptedModule)
     (name : Name) (decl : LCNF.Decl .impure) (code : LCNF.Code .impure)
     (fn : Function) (wasm : Wasm.Function) (index : Nat) : Prop where
-  profile : FamilyFunction program decl fn
+  profile : FamilyFunction rc program decl fn
   compiled : compileCode { program, localKinds := functionBindings fn } code = .ok fn.body
   adapted : ∃ body, instructions symbolic fn [] fn.body = .ok body ∧
     wasm.body = body ++ functionTerminal symbolic fn
@@ -1933,17 +2296,30 @@ private structure FamilyDeclarationLayout (program : Fir.LeanIR.ImpureProgram)
   found : target.wasmModule.funcs[index - target.wasmModule.imports.length]? = some wasm
   exported : target.wasmModule.findExport name.toString = some index
 
-private theorem coreDeclarationLayout (source : CoreProgram program entry)
-    (canonical : ObjectFamilyCoreProgram program) (profile : FamilyModule program symbolic)
-    (lowered : lowerSupported program = .ok symbolic) (adapted : adapt symbolic = .ok target)
+private theorem loweredMember (profile : FamilyModule rc program symbolic)
+    {decl : LCNF.Decl .impure} {fn : Function}
+    (member : decl ∈ program.decls.toList)
+    (emitted : lowerDeclWithClosureCandidates program #[] none decl = .ok (some fn)) :
+    fn ∈ symbolic.functions := by
+  have ran := profile.emitted
+  rw [← Array.toArray_toList (xs := program.decls), List.filterMapM_toArray] at ran
+  cases eq : program.decls.toList.filterMapM (lowerDeclWithClosureCandidates program #[] none) with
+  | error e => simp [eq] at ran
+  | ok fns =>
+    simp [eq] at ran
+    rw [← ran]
+    simpa using filterMapM_member eq member emitted
+
+private theorem coreDeclarationLayout (profile : FamilyModule rc program symbolic)
+    (adapted : adapt symbolic = .ok target)
     {name : Name} {decl : LCNF.Decl .impure} (found : program.findDecl? name = some decl)
     {code : LCNF.Code .impure} (bodyEq : decl.value = .code code) :
-    ∃ fn wasm index, FamilyDeclarationLayout program symbolic target name decl code fn wasm index := by
+    ∃ fn wasm index, FamilyDeclarationLayout rc program symbolic target name decl code fn wasm index := by
   have member := targetMember found
   obtain ⟨fn, loweredDecl, fnProfile⟩ :=
-    lowerFamilyDeclaration source canonical member bodyEq
-  have present := loweredMember source lowered member loweredDecl
-  obtain ⟨i, idx, atIndex⟩ := findFunction_exact source profile present
+    profile.source.internal member bodyEq
+  have present := loweredMember profile member loweredDecl
+  obtain ⟨i, idx, atIndex⟩ := findFunction_exact profile present
   obtain ⟨row⟩ := LoweredInternalDeclaration.exists_of_lowerDecl bodyEq loweredDecl
   have compiled : compileCode { program, localKinds := functionBindings fn } code = .ok fn.body := by
     have eq := row.bodyCompiled
@@ -1954,14 +2330,14 @@ private theorem coreDeclarationLayout (source : CoreProgram program entry)
   have named : fn.name = name := fnProfile.name.trans (declNameOfLookup found)
   rw [named] at idx
   obtain ⟨fns, adaptedFns, targetEq⟩ := adapt_preserves_module_layout adapted
-  obtain ⟨fs, selected, aligned⟩ := coreAdaptedFunctions source profile
+  obtain ⟨fs, selected, aligned⟩ := coreAdaptedFunctions profile
   have sameFns := Except.ok.inj (selected.symm.trans adaptedFns)
   subst fs
   have bound : i < symbolic.functions.toList.length := by
     simpa using (Array.getElem?_eq_some_iff.mp atIndex).choose
   have wasmBound : i < fns.length := by rwa [← aligned.length_eq]
   let wasm := fns[i]
-  obtain ⟨tape, success, _⟩ := adaptFamilyBody source profile
+  obtain ⟨tape, success, _⟩ := adaptFamilyBody profile
     (profile.bodies fn present) []
   have actualFn : FirTalos.function symbolic fn = .ok wasm := by
     have mapAt : ∀ {xs : List Function} {ys : List Wasm.Function} {n : Nat} {f : Function} {g : Wasm.Function},
@@ -2009,7 +2385,7 @@ private theorem coreDeclarationLayout (source : CoreProgram program entry)
   have lengthImp := adapt_preserves_import_count adapted
   refine ⟨fn, wasm, index, fnProfile, compiled, ⟨tape, success, body⟩,
     params, locals, results, ?_, ?_, ?_, ?_⟩
-  · simp [callIndex?, findFunctionTarget?, codeImportAbsent source profile found bodyEq, idx, index]
+  · simp [callIndex?, findFunctionTarget?, codeImportAbsent profile found bodyEq, idx, index]
   · apply List.getElem?_eq_none
     simp [index, lengthImp]
   · rw [lengthImp, show index - symbolic.imports.size = i by simp [index], targetEq]
@@ -2018,7 +2394,7 @@ private theorem coreDeclarationLayout (source : CoreProgram program entry)
     rw [layoutExports profile]
     exact Array.mem_map.mpr ⟨fn, present, named⟩
 
-private theorem coreAdditionImport (profile : FamilyModule program symbolic)
+private theorem coreAdditionImport (profile : FamilyModule rc program symbolic)
     {hosts : FirTalos.Concrete.ResolvedHosts} (adapted : adapt symbolic = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts symbolic = .ok hosts) {index : Nat}
     (called : callIndex? symbolic (.declaration ``Nat.add) = some index)
@@ -2058,6 +2434,106 @@ private theorem coreAdditionImport (profile : FamilyModule program symbolic)
   rw [functionEq]
   rfl
 
+/-! ## Execution on related object words -/
+
+private theorem coreEntryFrame {program : Fir.LeanIR.ImpureProgram} {symbolic : Fir.Wasm.Module}
+    {target : AdaptedModule} {name : Name} {decl : LCNF.Decl .impure}
+    {code : LCNF.Code .impure} {fn : Function} {wasm : Wasm.Function} {index : Nat}
+    (layout : FamilyDeclarationLayout rc program symbolic target name decl code fn wasm index)
+    {runtime : RuntimeState} {initial : Wasm.Store Host} {witness : RefinementWitness}
+    {bytes : Nat} {args : Array Value} {words : List Word32} {env : Env}
+    (state : CoreState runtime initial witness bytes)
+    (bound : bindParams decl.params args = .ok env)
+    (related : ObjectWords witness words args.toList) :
+    CoreFrame fn runtime initial witness bytes env (wasm.toLocals (words.map physical)) := by
+  have arity := bindParams_arity bound
+  have wordsSize : words.length = args.size := by simpa using related.length_eq
+  have paramsSize : fn.params.size = decl.params.size := by simp [layout.profile.params, parameterRows]
+  have envEq : env = ((decl.params.toList.zip args.toList).map
+      (fun pair => (pair.fst.fvarId, pair.snd))).reverse := by
+    simp only [bindParams, arity, beq_self_eq_true, ↓reduceIte,
+      FirTalos.Concrete.bindParamPairsFold_eq, List.append_nil, Except.ok.injEq] at bound
+    exact bound.symm
+  refine CoreFrame.mk state ?_ (by simp [Wasm.Function.toLocals, functionBindings, layout.locals,
+    paramsSize, wordsSize, arity]) rfl
+  intro id value found
+  rw [envEq] at found
+  obtain ⟨candidate, mem, named⟩ := FirTalos.Concrete.lookup_eq_some_mem found
+  rw [List.mem_reverse] at mem
+  obtain ⟨i, inBounds, atRow⟩ := List.mem_iff_getElem.mp mem
+  have zipBound : i < min decl.params.toList.length args.toList.length := by
+    simpa only [List.length_map, List.length_zip] using inBounds
+  have paramBound := Nat.lt_of_lt_of_le zipBound (Nat.min_le_left ..)
+  have semanticBound := Nat.lt_of_lt_of_le zipBound (Nat.min_le_right ..)
+  have wordBound : i < words.length := by simpa [wordsSize] using semanticBound
+  rw [List.getElem_map, List.getElem_zip] at atRow
+  have candidateEq : decl.params.toList[i].fvarId = candidate := congrArg Prod.fst atRow
+  have valueEq : args.toList[i] = value := congrArg Prod.snd atRow
+  have bindingBound : i < fn.params.toList.length := by simpa [paramsSize] using paramBound
+  have binding : fn.params.toList[i]? = some (candidate, paramKind decl.params.toList[i]) := by
+    rw [List.getElem?_eq_getElem bindingBound]
+    simpa [layout.profile.params, parameterRows] using candidateEq
+  have unique : (fn.params.toList.map (·.fst.name)).Nodup := by
+    simpa [Array.toList_append] using (List.nodup_append.mp
+      (by simpa [Array.toList_append, List.map_append] using layout.profile.distinctLocals :
+        ((fn.params.toList.map (·.fst.name)) ++ fn.locals.toList.map (·.fst.name)).Nodup)).1
+  refine ⟨i, words[i], FirTalos.Concrete.findFVar?_append_eq_some_of_getElem? unique binding named, ?_, ?_⟩
+  · simp [Wasm.Function.toLocals, Wasm.Locals.get, wordBound]
+  · rw [← valueEq]
+    exact related.get wordBound semanticBound
+
+private theorem coreFunctionReturns {program : Fir.LeanIR.ImpureProgram} {symbolic : Fir.Wasm.Module}
+    {target : AdaptedModule} {name : Name} {decl : LCNF.Decl .impure}
+    {code : LCNF.Code .impure} {fn : Function} {wasm : Wasm.Function} {index : Nat}
+    (layout : FamilyDeclarationLayout rc program symbolic target name decl code fn wasm index)
+    {env : Wasm.HostEnv Host} {initial final : Wasm.Store Host}
+    {args : List Wasm.Value} {result : Wasm.Value}
+    (arity : args.length = decl.params.size)
+    (body : Wasm.wp target.wasmModule wasm.body (ExactReturnControlPost final result)
+      initial (wasm.toLocals args) env) :
+    Wasm.TerminatesWith env target.wasmModule index initial args.reverse
+      (ExactReturnPost final result []) := by
+  have arityEq : wasm.numParams = args.reverse.length := by
+    simp [Wasm.Function.numParams, layout.params, layout.profile.params, parameterRows, arity]
+  apply terminatesWith_of_wp_body_at layout.defined layout.found
+  rw [arityEq, List.take_length, List.reverse_reverse]
+  apply Wasm.wp.conseq _ body
+  intro continuation returned
+  change continuation = .Return final [result] at returned
+  subst continuation
+  simp [FunctionBodyPost, layout.results, ExactReturnPost, arityEq]
+
+
+private theorem familySource (source : CoreProgram program entryName)
+    (canonical : ObjectFamilyCoreProgram program) : FamilySource false program := by
+  refine ⟨source.namesUnique, source.exportsUnique, canonical.2, coreCacheEmpty source,
+    ?_, ?_⟩
+  · intro d member data value
+    exact ⟨source.declarations d member, externAnnotations canonical member value⟩
+  · intro d member body value
+    have valid := source.declarations d member
+    have code : CoreCode program { vars := (paramIds d.params).map (·.name) } body :=
+      by simpa only [value] using valid.2.2
+    have typed := checkedCode canonical member value
+    apply lowerFamilyDeclaration (parameterFacts canonical) member value valid.2.1
+      (coreResultKind canonical member) (collectedRows canonical code typed)
+    intro locals covers
+    exact compileFamilyBody canonical rfl code typed (by simpa only [List.map_append, Covers] using covers)
+
+theorem objectFamilyCoreCompilerAcceptance
+    (source : CoreProgram program entryName) (canonical : ObjectFamilyCoreProgram program) :
+    program.NamesUnique ∧ program.ImpureHygienic ∧ WasmSupported program ∧
+    cachedDeclarationNames program = #[] ∧
+    ∃ symbolic target hosts,
+      lowerSupported program = .ok symbolic ∧ validateModule symbolic = .ok () ∧
+      FirTalos.adapt symbolic = .ok target ∧ resolveHosts symbolic = .ok hosts := by
+  have supported := canonical.2
+  obtain ⟨symbolic, lowered, profile⟩ := objectFamilyLowering (familySource source canonical)
+  obtain ⟨target, adapted⟩ := objectFamilyAdapted profile
+  obtain ⟨hosts, resolved⟩ := objectFamilyResolved profile
+  exact ⟨source.namesUnique, supported.impureHygienic, supported, coreCacheEmpty source,
+    symbolic, target, hosts, lowered, objectFamilyValidated profile, adapted, resolved⟩
+
 /-- Static information needed to expose the next instruction sequence in the
 production compiler, including the compiler's assignment of local kinds. -/
 private structure FamilyPrepared (program : Fir.LeanIR.ImpureProgram) (fn : Function)
@@ -2067,9 +2543,9 @@ private structure FamilyPrepared (program : Fir.LeanIR.ImpureProgram) (fn : Func
   covers : ∀ id, id.name ∈ scope.vars ++ (codeBinders code).map (·.name) →
     ∃ kind, ObjectLocal (functionBindings fn) (id, kind)
 
-private theorem FamilyDeclarationLayout.prepared {name : Name} {decl : LCNF.Decl .impure}
+private theorem prepareDeclaration {name : Name} {decl : LCNF.Decl .impure}
     {code : LCNF.Code .impure} {fn : Function} {wasm : Wasm.Function} {index : Nat}
-    (layout : FamilyDeclarationLayout program symbolic target name decl code fn wasm index)
+    (layout : FamilyDeclarationLayout false program symbolic target name decl code fn wasm index)
     (source : CoreProgram program entry) (canonical : ObjectFamilyCoreProgram program)
     (found : program.findDecl? name = some decl) (bodyEq : decl.value = .code code) :
     FamilyPrepared program fn { vars := (paramIds decl.params).map (·.name) } code := by
@@ -2091,7 +2567,7 @@ private theorem FamilyPrepared.compiles {scope : Scope} {code : LCNF.Code .impur
     (prepared : FamilyPrepared program fn scope code)
     (canonical : ObjectFamilyCoreProgram program) :
     ∃ body, compileCode { program, localKinds := functionBindings fn } code = .ok body ∧
-      FamilyBody program (functionBindings fn) (fun _ => True) body :=
+      FamilyBody false program (functionBindings fn) (fun _ => True) body :=
   compileFamilyBody canonical rfl prepared.valid prepared.typed prepared.covers
 
 private theorem FamilyPrepared.letParts {scope : Scope} {fn : Function} {binder : LCNF.LetDecl .impure}
@@ -2202,7 +2678,7 @@ private theorem coreCallRows {fn : Function} {binder : LCNF.LetDecl .impure}
     obtain ⟨kind, annotation⟩ := letAnnotation_kind typed
     have valid : CoreLet program scope binder.value := eq.symm ▸ .call call operands
     exact ⟨rows, argRows, reads, compileFamilyCall (coreLetValueKind valid annotation) eq found arity.1
-      (compileNamedArgs canonical (targetMember found) argRows reads arity.2)⟩
+      (compileNamedArgs (parameterFacts canonical) (targetMember found) argRows reads arity.2)⟩
 
 private theorem coreCaseNumeric {fn : Function} {scope : Scope} {cases : LCNF.Cases .impure}
     {arm : LCNF.Code .impure} {tag : Nat} {labels : LabelContext}
@@ -2220,7 +2696,7 @@ private theorem coreCaseNumeric {fn : Function} {scope : Scope} {cases : LCNF.Ca
   have compileArms (alts : List (LCNF.Alt .impure))
       (ready : ∀ alt ∈ alts, FamilyPrepared program fn scope alt.getCode) :
       ∀ alt ∈ alts, ∃ code, compileCode context alt.getCode = .ok code ∧
-        FamilyBody program (functionBindings fn) (fun _ => True) code :=
+        FamilyBody false program (functionBindings fn) (fun _ => True) code :=
     fun alt mem => (ready alt mem).compiles canonical
   obtain ⟨fallback, code, fallbackEq, chainEq, _⟩ :=
     compileFamilyCaseTable (context := context) read table
@@ -2299,79 +2775,11 @@ private theorem coreCaseNumeric {fn : Function} {scope : Scope} {cases : LCNF.Ca
 
 /-! ## Execution on related object words -/
 
-private theorem coreEntryFrame {program : Fir.LeanIR.ImpureProgram} {symbolic : Fir.Wasm.Module}
-    {target : AdaptedModule} {name : Name} {decl : LCNF.Decl .impure}
-    {code : LCNF.Code .impure} {fn : Function} {wasm : Wasm.Function} {index : Nat}
-    (layout : FamilyDeclarationLayout program symbolic target name decl code fn wasm index)
-    {runtime : RuntimeState} {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {bytes : Nat} {args : Array Value} {words : List Word32} {env : Env}
-    (state : CoreState runtime initial witness bytes)
-    (bound : bindParams decl.params args = .ok env)
-    (related : ObjectWords witness words args.toList) :
-    CoreFrame fn runtime initial witness bytes env (wasm.toLocals (words.map physical)) := by
-  have arity := bindParams_arity bound
-  have wordsSize : words.length = args.size := by simpa using related.length_eq
-  have paramsSize : fn.params.size = decl.params.size := by simp [layout.profile.params, parameterRows]
-  have envEq : env = ((decl.params.toList.zip args.toList).map
-      (fun pair => (pair.fst.fvarId, pair.snd))).reverse := by
-    simp only [bindParams, arity, beq_self_eq_true, ↓reduceIte,
-      FirTalos.Concrete.bindParamPairsFold_eq, List.append_nil, Except.ok.injEq] at bound
-    exact bound.symm
-  refine CoreFrame.mk state ?_ (by simp [Wasm.Function.toLocals, functionBindings, layout.locals,
-    paramsSize, wordsSize, arity]) rfl
-  intro id value found
-  rw [envEq] at found
-  obtain ⟨candidate, mem, named⟩ := FirTalos.Concrete.lookup_eq_some_mem found
-  rw [List.mem_reverse] at mem
-  obtain ⟨i, inBounds, atRow⟩ := List.mem_iff_getElem.mp mem
-  have zipBound : i < min decl.params.toList.length args.toList.length := by
-    simpa only [List.length_map, List.length_zip] using inBounds
-  have paramBound := Nat.lt_of_lt_of_le zipBound (Nat.min_le_left ..)
-  have semanticBound := Nat.lt_of_lt_of_le zipBound (Nat.min_le_right ..)
-  have wordBound : i < words.length := by simpa [wordsSize] using semanticBound
-  rw [List.getElem_map, List.getElem_zip] at atRow
-  have candidateEq : decl.params.toList[i].fvarId = candidate := congrArg Prod.fst atRow
-  have valueEq : args.toList[i] = value := congrArg Prod.snd atRow
-  have bindingBound : i < fn.params.toList.length := by simpa [paramsSize] using paramBound
-  have binding : fn.params.toList[i]? = some (candidate, paramKind decl.params.toList[i]) := by
-    rw [List.getElem?_eq_getElem bindingBound]
-    simpa [layout.profile.params, parameterRows] using candidateEq
-  have unique : (fn.params.toList.map (·.fst.name)).Nodup := by
-    simpa [Array.toList_append] using (List.nodup_append.mp
-      (by simpa [Array.toList_append, List.map_append] using layout.profile.distinctLocals :
-        ((fn.params.toList.map (·.fst.name)) ++ fn.locals.toList.map (·.fst.name)).Nodup)).1
-  refine ⟨i, words[i], FirTalos.Concrete.findFVar?_append_eq_some_of_getElem? unique binding named, ?_, ?_⟩
-  · simp [Wasm.Function.toLocals, Wasm.Locals.get, wordBound]
-  · rw [← valueEq]
-    exact related.get wordBound semanticBound
-
-private theorem coreFunctionReturns {program : Fir.LeanIR.ImpureProgram} {symbolic : Fir.Wasm.Module}
-    {target : AdaptedModule} {name : Name} {decl : LCNF.Decl .impure}
-    {code : LCNF.Code .impure} {fn : Function} {wasm : Wasm.Function} {index : Nat}
-    (layout : FamilyDeclarationLayout program symbolic target name decl code fn wasm index)
-    {env : Wasm.HostEnv Host} {initial final : Wasm.Store Host}
-    {args : List Wasm.Value} {result : Wasm.Value}
-    (arity : args.length = decl.params.size)
-    (body : Wasm.wp target.wasmModule wasm.body (ExactReturnControlPost final result)
-      initial (wasm.toLocals args) env) :
-    Wasm.TerminatesWith env target.wasmModule index initial args.reverse
-      (ExactReturnPost final result []) := by
-  have arityEq : wasm.numParams = args.reverse.length := by
-    simp [Wasm.Function.numParams, layout.params, layout.profile.params, parameterRows, arity]
-  apply terminatesWith_of_wp_body_at layout.defined layout.found
-  rw [arityEq, List.take_length, List.reverse_reverse]
-  apply Wasm.wp.conseq _ body
-  intro continuation returned
-  change continuation = .Return final [result] at returned
-  subst continuation
-  simp [FunctionBodyPost, layout.results, ExactReturnPost, arityEq]
-
 set_option maxHeartbeats 800000 in
 private theorem preserveFamilyBody {program : Fir.LeanIR.ImpureProgram} {entry : Name}
     {symbolic : Fir.Wasm.Module} {target : AdaptedModule} {hosts : ResolvedHosts}
     (source : CoreProgram program entry) (canonical : ObjectFamilyCoreProgram program)
-    (profile : FamilyModule program symbolic)
-    (lowered : lowerSupported program = .ok symbolic)
+    (profile : FamilyModule false program symbolic)
     (adaptedModule : FirTalos.adapt symbolic = .ok target)
     (resolved : resolveHosts symbolic = .ok hosts)
     {runtime final : RuntimeState} {env : Env} {code : LCNF.Code .impure} {value : Value}
@@ -2514,7 +2922,7 @@ private theorem preserveFamilyBody {program : Fir.LeanIR.ImpureProgram} {entry :
       coreLetNumeric prepared canonical argRows reads head compiled adapted
     obtain ⟨words, loaded, represented⟩ := CoreReads.evaluate inputs (CoreFrame.related frame) operands
     obtain ⟨calleeFn, wasm, targetIndex, layout⟩ :=
-      coreDeclarationLayout source canonical profile lowered adaptedModule found code
+      coreDeclarationLayout profile adaptedModule found code
     have same := Option.some.inj (called.symm.trans layout.called)
     subst targetIndex
     obtain ⟨calleeBody, adaptedCallee, bodyEq⟩ := layout.adapted
@@ -2522,7 +2930,7 @@ private theorem preserveFamilyBody {program : Fir.LeanIR.ImpureProgram} {entry :
     rw [Nat.add_assoc] at calleeFrame
     obtain ⟨after, word, nextWitness, extension, state, result, ran⟩ :=
       calleeIH (suffix := FirTalos.functionTerminal symbolic calleeFn)
-        (layout.prepared source canonical found code) layout.compiled adaptedCallee calleeFrame
+        (prepareDeclaration layout source canonical found code) layout.compiled adaptedCallee calleeFrame
     have wordCount := represented.length_eq.trans (Array.length_toList.trans
       (bindParams_arity bound).symm)
     have returned := coreFunctionReturns layout (initial := initial) (args := words.map physical)
@@ -2568,21 +2976,21 @@ theorem objectFamilyCoreUniversalPreservation
       lowerSupported program = .ok symbolic ∧ validateModule symbolic = .ok () ∧
       FirTalos.adapt symbolic = .ok target ∧ resolveHosts symbolic = .ok hosts ∧
       PreservesWellFormedCoreExecution program entryName target hosts := by
-  obtain ⟨symbolic, lowered, profile⟩ := objectFamilyLowering source canonical
-  obtain ⟨target, adapted⟩ := objectFamilyAdapted source profile
-  obtain ⟨hosts, resolved⟩ := objectFamilyResolved source profile
-  refine ⟨symbolic, target, hosts, lowered, objectFamilyValidated source profile, adapted, resolved, ?_⟩
+  obtain ⟨symbolic, lowered, profile⟩ := objectFamilyLowering (familySource source canonical)
+  obtain ⟨target, adapted⟩ := objectFamilyAdapted profile
+  obtain ⟨hosts, resolved⟩ := objectFamilyResolved profile
+  refine ⟨symbolic, target, hosts, lowered, objectFamilyValidated profile, adapted, resolved, ?_⟩
   intro runtime final initial witness args words bytes value decl code env related objects installed clear
     operands budget found codeEq bound execution
   obtain ⟨fn, wasm, index, layout⟩ :=
-    coreDeclarationLayout source canonical profile lowered adapted found codeEq
+    coreDeclarationLayout profile adapted found codeEq
   obtain ⟨body, numeric, wasmBody⟩ := layout.adapted
   have initialState : CoreState runtime initial witness bytes := CoreState.mk related objects installed clear budget
   have frame := coreEntryFrame layout initialState bound operands
   obtain ⟨after, word, nextWitness, _, state, result, ran⟩ :=
-    preserveFamilyBody source canonical profile lowered adapted resolved execution
+    preserveFamilyBody source canonical profile adapted resolved execution
       (reserve := 0) (suffix := FirTalos.functionTerminal symbolic fn)
-      (layout.prepared source canonical found codeEq) layout.compiled numeric (by simpa using frame)
+      (prepareDeclaration layout source canonical found codeEq) layout.compiled numeric (by simpa using frame)
   have size := operands.length_eq.trans (Array.length_toList.trans
     (bindParams_arity bound).symm)
   obtain ⟨fuelBound, terminates⟩ := coreFunctionReturns layout (initial := initial)
