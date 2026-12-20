@@ -3,7 +3,7 @@ import FirBlueprint.Targets.ClosureCompiledSite
 import FirBlueprint.Targets.ReturnProjectionCallee
 import FirBlueprint.Targets.ApplyResolution
 import FirBlueprint.Targets.ApplySource
-import FirBlueprint.Targets.ReturnSlot
+import FirBlueprint.Targets.NamedAlias
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness

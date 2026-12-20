@@ -82,12 +82,15 @@ parameters and arguments starting with the empty environment.
 Their equal lengths ensure that the zip includes every parameter.
 :::
 
-:::theorem "named-entry-arguments" (parent := "execution") (uses := "named-entry-arity, wasm-support-check") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.distinct_parameter_ids, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.lookup_bindParams_getElem, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.wasmSupported_decl_param_fvarIds_nodup, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.lookup_bindParams_of_wasmSupported, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.bindParams_args_injective, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.bindParams_args_injective_of_wasmSupported") (autoDeps := false)
-In a supported declaration the environment recovers each argument at its parameter identifier. Two argument arrays bound to the same environment must coincide.
+:::theorem "named-entry-arguments" (parent := "execution") (uses := "named-entry-arity, source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.distinct_parameter_ids, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.lookup_bindParams_getElem, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.bindParams_args_injective") (autoDeps := false)
+Bind arguments to a parameter list with distinct identifiers. Each
+identifier recovers the value at its own index. Two argument arrays
+bound to the same environment therefore coincide.
 :::
 
-:::proof "named-entry-arguments" (uses := "lcnf-hygiene-check")
-Hygiene gives distinct parameter names. Later bindings preserve the lookup of every earlier parameter. Read both arrays at the same identifier and use their common length.
+:::proof "named-entry-arguments" (uses := "named-entry-arity")
+Later bindings preserve the lookup of every earlier parameter.
+Read the arrays at each identifier and use their common length.
 :::
 
 :::theorem "named-entry-first" (parent := "execution") (uses := "core_step_function, named-source-entry, named_call_arity_split") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.coreStep_initialState_code_iff") (autoDeps := false)
@@ -203,8 +206,10 @@ context has no candidate filter.
 Suppose the generated row has known parameter kinds and the reversed stack inputs represent the source arguments at those kinds. Both arities agree with the declaration. Binding determines a unique environment related to the initial target locals.
 :::
 
-:::proof "named-entry-actuals"
-Count the semantic and physical sides of the argument relation separately. Use the generated parameter list to identify the local slots, then bind the arguments in declaration order.
+:::proof "named-entry-actuals" (uses := "named-entry-arity")
+Count the semantic and physical sides of the argument relation. Equal
+lengths give a binding. The generated parameter list identifies the
+local slots in declaration order.
 :::
 
 :::theorem "named-entry-layout" (parent := "execution") (uses := "concrete-state-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.localLayout, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.localFrameAligned") (autoDeps := false)
@@ -231,12 +236,34 @@ An export selecting the named positive-arity declaration enters the exact code s
 The export supplies lookup, code and context identity. Substitute these into the first-step characterization.
 :::
 
-:::theorem "named-entry-checked" (parent := "execution") (uses := "lcnf-entry-condition, supported-export-package, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.checked_entry") (autoDeps := false)
-Select the export once for a checked program and positive-arity declaration with known parameter and result kinds. For every represented invocation satisfying the current store conditions, primitive laws and byte reserve, the resulting binding gives the production entry condition and the exact first step. The environment also determines the source inputs.
+:::theorem "named-entry-row" (parent := "execution") (uses := "generated-declaration-row, named-source-entry, entry-frame-bundle, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.row_entry") (autoDeps := false)
+Take a generated row for a positive-arity named declaration with
+known parameter kinds. At any related store satisfying the frame's
+cache, ownership, primitive and space requirements, represented
+arguments determine the source environment, the first transition,
+the target arity and the initial frame. The environment determines
+the arguments. The body can still require closure evidence to run.
 :::
 
-:::proof "named-entry-checked" (uses := "named-entry-generated, named-entry-actuals, named-entry-arguments, named-entry-frame, named-entry-enter")
-Use the same generated row for the function layout, effective ABI and cached names. Build the frame from the invocation, recover the arguments by hygiene and use the selected declaration for the transition. No future step or target execution is assumed.
+:::proof "named-entry-row" (uses := "named-entry-arity, named-entry-actuals, named-entry-arguments, named-entry-first, named-entry-frame")
+The parameter count gives a binding. The row certifies distinct
+identifiers, so that binding recovers its arguments. The same row
+supplies the selected code for the first step and the local layout
+for the physical frame.
+:::
+
+:::theorem "named-entry-checked" (parent := "execution") (uses := "lcnf-entry-condition, supported-export-package, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.checked_entry") (autoDeps := false)
+For a checked program with safe closure flow, select a supported
+export for a positive-arity declaration with known parameter and
+result kinds. Each represented invocation satisfying the store,
+primitive and space conditions gives the production entry condition
+and the exact first step. Its environment determines the inputs.
+:::
+
+:::proof "named-entry-checked" (uses := "named-entry-generated, named-entry-row")
+Use the generated row that accompanies the supported export.
+Their target functions agree, so the initial frame for that row
+is the one required by the export.
 :::
 
 

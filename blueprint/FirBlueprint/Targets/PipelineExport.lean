@@ -5,6 +5,51 @@ open FirTalos (AdaptedModule adapt)
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
+/-- Ordinary lowering and adaptation identify the declaration, unfiltered
+context and exported index before host resolution or any flow check.
+The row carries the parameter bindings and the effective result kind. -/
+theorem canonical_generated_row
+    {program : Fir.LeanIR.ImpureProgram}
+    {sourceModule : Fir.Wasm.Module}
+    {target : AdaptedModule}
+    {declaration : LCNF.Decl .impure}
+    {code : LCNF.Code .impure}
+    {resultKind : AbiKind}
+    (lowered : Fir.Wasm.lowerSupported program = .ok sourceModule)
+    (adapted : adapt sourceModule = .ok target)
+    (found : program.findDecl? declaration.name = some declaration)
+    (body : declaration.value = .code code)
+    (classified :
+      Fir.Wasm.abiKind? declaration.type = .ok (some resultKind)) :
+    program.NamesUnique ∧ ∃ context sourceFunction,
+      ∃ row : ConcreteGeneratedInternalDeclaration program declaration context code
+          sourceModule sourceFunction target,
+        context = {
+          program
+          localKinds := functionBindings sourceFunction
+          cachedDeclarations := Fir.Wasm.cachedDeclarationNames program } ∧
+        target.wasmModule.findExport declaration.name.toString = some row.targetFunctionIndex := by
+  have namesUnique := namesUnique_of_supportedPipeline lowered adapted
+  have ordinaryLowering : Fir.Wasm.lower program = .ok sourceModule :=
+    LazyCacheGeneratedEnvironment.lower_of_lowerSupported lowered
+  obtain ⟨_, sourceFunction, _, ⟨loweredRow⟩⟩ :=
+    LoweredInternalDeclaration.exists_of_lower ordinaryLowering found body
+  let caller : Fir.Wasm.Context := {
+    program
+    localKinds := []
+    cachedDeclarations := Fir.Wasm.cachedDeclarationNames program }
+  obtain ⟨row⟩ :=
+    ConcreteGeneratedInternalDeclaration.exists_ofSupportedPipelineAtLoweredSingleResult
+      (caller := caller) rfl rfl namesUnique lowered adapted found loweredRow
+      (loweredRow.singleResult_of_abiKind classified)
+  refine ⟨namesUnique, loweredRow.context, sourceFunction, row, ?_,
+    row.canonicalExport namesUnique lowered adapted⟩
+  exact congrArg (fun ks => {
+    program
+    localKinds := ks
+    cachedDeclarations := Fir.Wasm.cachedDeclarationNames program : Fir.Wasm.Context })
+    row.localKindsExact
+
 /-- Retain the generated row when packaging an ordinary export. The exact
 declaration context records the function bindings, empty join environment,
 cache and absence of closure filtering. The selected result on the row may
@@ -38,20 +83,9 @@ theorem canonical_generated_export
           localKinds := functionBindings sourceFunction
           cachedDeclarations := Fir.Wasm.cachedDeclarationNames program } ∧
         spec.targetFunctionIndex = sourceModule.imports.size + spec.sourceFunctionIndex := by
-  have namesUnique := namesUnique_of_supportedPipeline lowered adapted
-  have ordinaryLowering : Fir.Wasm.lower program = .ok sourceModule :=
-    LazyCacheGeneratedEnvironment.lower_of_lowerSupported lowered
-  obtain ⟨_, sourceFunction, _, ⟨loweredRow⟩⟩ :=
-    LoweredInternalDeclaration.exists_of_lower ordinaryLowering found body
-  let caller : Fir.Wasm.Context := {
-    program
-    localKinds := []
-    cachedDeclarations := Fir.Wasm.cachedDeclarationNames program }
-  obtain ⟨row⟩ :=
-    ConcreteGeneratedInternalDeclaration.exists_ofSupportedPipelineAtLoweredSingleResult
-      (caller := caller) rfl rfl namesUnique lowered adapted found loweredRow
-      (loweredRow.singleResult_of_abiKind classified)
-  let spec : ConcreteSupportedExport program loweredRow.context code sourceModule
+  obtain ⟨namesUnique, context, sourceFunction, row, layout, exported⟩ :=
+    canonical_generated_row lowered adapted found body classified
+  let spec : ConcreteSupportedExport program context code sourceModule
       sourceFunction target hosts declaration.name.toString := {
     row with
     programSupported :=
@@ -67,13 +101,7 @@ theorem canonical_generated_export
     runtimeCallsAligned := concreteRuntimeCallsAligned_ofPipeline adapted resolved
     externalCallsAligned :=
       concreteExternalCallsAligned_ofPipeline namesUnique lowered adapted resolved
-    exported := row.canonicalExport namesUnique lowered adapted }
-  refine ⟨loweredRow.context, sourceFunction, row, spec, rfl, rfl, rfl, ?_,
-    row.targetFunctionIndex_eq⟩
-  exact congrArg (fun ks => {
-    program
-    localKinds := ks
-    cachedDeclarations := Fir.Wasm.cachedDeclarationNames program : Fir.Wasm.Context })
-    row.localKindsExact
+    exported }
+  exact ⟨context, sourceFunction, row, spec, rfl, rfl, rfl, layout, row.targetFunctionIndex_eq⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

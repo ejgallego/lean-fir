@@ -1,7 +1,6 @@
-import Fir.Wasm.WellFormed
 import Fir.LeanIR.Interpreter
 
-open Lean Lean.Compiler Fir.Wasm Fir.LeanIR.Impure
+open Lean Lean.Compiler Fir.LeanIR.Impure
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
 
@@ -109,48 +108,6 @@ theorem lookup_bindParams_getElem
     i (by simp only [Array.length_toList]; exact hi)
   exact (congrArg (fun e => lookup e params[i].fvarId) henv).trans hres
 
-/-- Every declaration found in a `WasmSupported` program has distinct
-parameter `FVarId`s, derived from the impure-hygiene invariant carried by
-`WasmSupported`. -/
-theorem wasmSupported_decl_param_fvarIds_nodup
-    {p : Fir.LeanIR.ImpureProgram} {name : Name} {d : LCNF.Decl .impure}
-    (hsup : WasmSupported p) (hfind : p.findDecl? name = some d) :
-    (d.params.map (·.fvarId)).toList.Nodup := by
-  have hmem : d ∈ p.decls := by
-    unfold Fir.LeanIR.Program.findDecl? at hfind
-    exact Array.mem_of_find?_eq_some hfind
-  have hhyg : Fir.LeanIR.ImpureHygiene.declHygienic d = true :=
-    (Array.all_eq_true'.mp hsup.impureHygienic) d hmem
-  have hbinders := Fir.LeanIR.ImpureHygiene.declHygienic_binderNamesUnique hhyg
-  have hparams :
-      Fir.LeanIR.ImpureHygiene.BinderNamesUnique
-        (Fir.LeanIR.ImpureHygiene.paramIds d.params) := by
-    unfold Fir.LeanIR.ImpureHygiene.declBinders at hbinders
-    cases hval : d.value with
-    | extern _ =>
-        rw [hval] at hbinders
-        exact hbinders
-    | code _ =>
-        rw [hval] at hbinders
-        exact hbinders.left_of_append
-  have hnodup : (Fir.LeanIR.ImpureHygiene.paramIds d.params).Nodup :=
-    hparams.imp fun hne heq => hne (congrArg FVarId.name heq)
-  rw [Array.toList_map]
-  exact hnodup
-
-/-- Exact positional argument readback for any declaration in a `WasmSupported`
-program. -/
-theorem lookup_bindParams_of_wasmSupported
-    {p : Fir.LeanIR.ImpureProgram} {name : Name} {d : LCNF.Decl .impure}
-    {args : Array Value} {env : Env}
-    (hsup : WasmSupported p) (hfind : p.findDecl? name = some d)
-    (hbind : bindParams d.params args = .ok env)
-    (i : Nat) (hi : i < d.params.size) :
-    lookup env d.params[i].fvarId =
-      some (args[i]'((bindParams_size_eq hbind).symm ▸ hi)) :=
-  lookup_bindParams_getElem (wasmSupported_decl_param_fvarIds_nodup hsup hfind)
-    hbind i hi
-
 /-- Under distinct parameter `FVarId`s, `bindParams` is injective on argument
 arrays (in fact determined up to lookup-equivalence of the resulting
 environment). -/
@@ -169,18 +126,6 @@ theorem bindParams_args_injective
   have hl₁ := lookup_bindParams_getElem hnodup hbind₁ i hp
   have hl₂ := lookup_bindParams_getElem hnodup hbind₂ i hp
   exact Option.some.inj (hl₁.symm.trans hl₂)
-
-/-- Injectivity of `bindParams` on argument arrays for any declaration in a
-`WasmSupported` program. -/
-theorem bindParams_args_injective_of_wasmSupported
-    {p : Fir.LeanIR.ImpureProgram} {name : Name} {d : LCNF.Decl .impure}
-    {args₁ args₂ : Array Value} {env : Env}
-    (hsup : WasmSupported p) (hfind : p.findDecl? name = some d)
-    (hbind₁ : bindParams d.params args₁ = .ok env)
-    (hbind₂ : bindParams d.params args₂ = .ok env) :
-    args₁ = args₂ :=
-  bindParams_args_injective (wasmSupported_decl_param_fvarIds_nodup hsup hfind)
-    hbind₁ hbind₂
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
 
@@ -212,5 +157,32 @@ theorem lookup_bindParams_iff
   subst env
   rw [lookup_fold_iff, List.map_fst_zip (by simp [size])]
   simp [lookup]
+
+/-- A successful binding of distinct parameters fixes both the name and the
+value at the same index. This applies to any argument row, including a
+capture prefix followed by the arguments supplied at a call. -/
+theorem lookup_bindParams_value_iff
+    {params : Array (LCNF.Param .impure)} {args : Array Value} {env : Env}
+    {id : FVarId} {value : Value}
+    (distinct : (params.map (·.fvarId)).toList.Nodup)
+    (bound : bindParams params args = .ok env) :
+    lookup env id = some value ↔
+      ∃ (i : Nat) (p : LCNF.Param .impure),
+        params[i]? = some p ∧ p.fvarId = id ∧ args[i]? = some value := by
+  constructor
+  · intro hit
+    obtain ⟨p, mem, same⟩ := (lookup_bindParams_iff bound).mp ⟨value, hit⟩
+    have eq : p.fvarId = id := congrArg FVarId.mk same
+    subst id
+    obtain ⟨i, hp⟩ := List.mem_iff_getElem?.mp mem
+    rw [Array.getElem?_toList] at hp
+    obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp hp
+    rw [NamedEntry.lookup_bindParams_getElem distinct bound i hi] at hit
+    have hj : i < args.size := by rwa [NamedEntry.bindParams_size_eq bound]
+    exact ⟨i, _, Array.getElem?_eq_getElem hi, rfl, (Array.getElem?_eq_getElem hj).trans hit⟩
+  · rintro ⟨i, p, hp, rfl, ha⟩
+    obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp hp
+    obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp ha
+    exact NamedEntry.lookup_bindParams_getElem distinct bound i hi
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

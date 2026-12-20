@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.NamedAlias
 import FirTalos.ConcreteReuseCapacityCacheCorrectness
 
 /-! Entry arity, semantic parameter binding, and concrete local-layout facts for
@@ -80,13 +81,7 @@ theorem entryEnv
       (∀ env', bindParams d.params args = .ok env' → env' = env) ∧
       EnvLocalsRelated w (functionBindings fn) env
         (row.targetFunction.toLocals inputs.reverse) := by
-  have argsSize : args.size = d.params.size := (arity row known represented).1
-  let env : Env :=
-    (d.params.toList.zip args.toList).foldl
-      (fun acc pair => bind acc pair.fst.fvarId pair.snd) []
-  have bound : bindParams d.params args = .ok env := by
-    have sizeEq : (d.params.size == args.size) = true := beq_iff_eq.mpr argsSize.symm
-    simp [bindParams, sizeEq, env]
+  obtain ⟨env, bound⟩ := bindParams_iff_size.mpr (arity row known represented).1
   refine ⟨env, bound, ?_, row.entryEnvLocalsRelatedOfBoundParameters known bound represented⟩
   intro env' bound'
   exact Except.ok.inj (bound'.symm.trans bound)

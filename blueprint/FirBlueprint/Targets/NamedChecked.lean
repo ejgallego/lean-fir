@@ -9,6 +9,40 @@ open FirBlueprint.Contracts FirBlueprint.Targets.UnifiedFragment
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
 
+/-- A positive-arity call enters the body on the generated row. Its
+parameter identifiers fix the argument values, and its target function
+fixes the initial locals. This step needs no whole-program flow check. -/
+theorem row_entry
+    {p : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
+    {ctx : Fir.Wasm.Context} {body : LCNF.Code .impure} {sym : Fir.Wasm.Module}
+    {fn : Fir.Wasm.Function} {target : AdaptedModule} {name : Name} {kinds : Array AbiKind}
+    {impl : ExternalImpl} {args : Array Value} {inputs : List Wasm.Value}
+    {rt : RuntimeState} {st : Wasm.Store Host} {w : RefinementWitness} {reserve : Nat}
+    (row : ConcreteGeneratedInternalDeclaration p d ctx body sym fn target)
+    (selected : d.name = name) (positive : 0 < d.params.size)
+    (known : declarationParameterKinds? p d = some kinds)
+    (repr : ConstructorArgumentsRelated w kinds.toList inputs.reverse args.toList)
+    (related : ConcreteRuntimeRel st.host.runtime w rt) (clear : st.host.failure? = none)
+    (tables : ClosureTablesAgree st w) (space : st.host.runtime.heap.AddressSpaceBudget reserve)
+    (cache : LazyCacheGlobalsRel w sym rt st) (abi : ClosureAllocationsAbiAligned p w)
+    (int : st.host.externals.IntegerResultRefines impl)
+    (nat : ConcreteExternalImpl.NaturalResultRefines st.host.externals impl)
+    (scalar : ConcreteExternalImpl.ScalarResultRefines st.host.externals impl) :
+    ∃ env, bindParams d.params args = .ok env ∧
+      (∀ other, bindParams d.params other = .ok env → other = args) ∧
+      coreStep (initialState p name args rt) = .next (sourceCodeState ctx rt env body) ∧
+      inputs.length = row.targetFunction.numParams ∧
+      ConcreteReuseCapacityCacheAbiFrame ctx sym fn impl [] reserve rt env st
+        (row.targetFunction.toLocals inputs.reverse) w := by
+  obtain ⟨env, bound⟩ := bindParams_iff_size.mpr (arity row known repr).1
+  have distinct := distinct_parameter_ids (declarationParameterNamesNodup row.parameterIdsUnique)
+  obtain ⟨frame, count⟩ :=
+    entryFrame row known bound repr related clear tables space cache abi int nat scalar
+  refine ⟨env, bound, fun _ h => bindParams_args_injective distinct h bound, ?_, count, frame⟩
+  simp only [sourceCodeState, row.contextProgram]
+  refine coreStep_initialState_code_iff.mpr ⟨_, ?_, row.declarationBody, positive, bound⟩
+  simpa only [selected] using row.declarationFound
+
 /-- Select the generated export once, then construct the entry at every
 related store. Parameter and runtime facts describe this invocation only.
 The three primitive laws and the byte reserve remain explicit. -/
@@ -47,15 +81,8 @@ theorem checked_entry
   · rw [kind]
     exact row.sourceResultSelected
   intro impl args inputs rt st w reserve repr related clear tables space cache abi int nat scalar
-  obtain ⟨env, bound, _⟩ := entryEnv row known repr
-  obtain ⟨frame, count⟩ :=
-    entryFrame row known bound repr related clear tables space cache abi int nat scalar
-  refine ⟨env, bound, fun _ h =>
-    bindParams_args_injective_of_wasmSupported spec.programSupported found h bound, ?_, ?_⟩
-  · exact enter_export spec (by rw [decl, eq]) (by rw [decl]; exact positive)
-      (by rw [decl]; exact bound) rt
-  · unfold LCNFEntryCondition
-    rw [same]
-    exact ⟨count, frame⟩
+  unfold LCNFEntryCondition
+  rw [same]
+  exact row_entry row eq positive known repr related clear tables space cache abi int nat scalar
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry

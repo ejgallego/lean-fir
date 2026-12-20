@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.ReturnSlot
+import FirBlueprint.Targets.NamedAlias
 import FirBlueprint.Targets.PapResumeIndex
 import FirBlueprint.Targets.PapResumeCall
 

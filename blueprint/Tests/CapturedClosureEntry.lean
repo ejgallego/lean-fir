@@ -245,6 +245,10 @@ private def checkTwoCallers (raw fields : Array AbiKind) : CommandElabM Unit := 
   unless (targets prog).size == 2 && plain.function != erased.function &&
       plain.fixed == 1 && plain.arity == 3 && erased.fixed == 3 && erased.arity == 5 do
     throwError "expected two distinct closures each awaiting two arguments"
+  -- Keep a real witness to the gap between lowering and the stronger
+  -- export hypothesis. Both caller-specific checks and executions follow.
+  if closureFlowSafeProgram prog then
+    throwError "shared callers no longer separate lowering from whole-program closure flow"
   let variants ← compileVariants prog
   checkTarget prog variants ``right3 plain.function ``applyU (.staged ``grow right3) #[.object] #[.tobject]
   checkTarget prog variants ``erased3 erased.function ``applyU (.staged ``grow erased3) raw fields

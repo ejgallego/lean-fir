@@ -1370,6 +1370,20 @@ the accepted operands to the actual arguments. If the caller supplies too
 few arguments, it gets a larger closure. If the call saturates a projection,
 it gets one of the arguments back.
 
+:::theorem "named-entry-lowered" (parent := "execution") (uses := "generated-declaration-row") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.canonical_generated_row") (autoDeps := false)
+Ordinary lowering and adaptation give unique declaration names.
+For a code declaration with a classified result they select a
+generated row and the corresponding named export index. Its context
+has the function bindings, the program cache, no active joins and
+no candidate filter.
+:::
+
+:::proof "named-entry-lowered"
+Locate the declaration in the lowered functions. Use its result
+classification to select the single result slot. The generated row
+identifies the local bindings and the index of the adapted export.
+:::
+
 :::theorem "closure-origin-canonical" (parent := "execution") (uses := "supported-export-package") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.canonical_generated_export") (autoDeps := false)
 Assume safe closure flow, successful ordinary lowering, adaptation and
 host resolution. A code declaration with a classified result selects a
@@ -1379,11 +1393,10 @@ function bindings, no joins, the program cache and no candidate filter.
 The target index adds the import count to the symbolic index.
 :::
 
-:::proof "closure-origin-canonical"
-Locate the declaration in ordinary lowering. Classifying its result
-justifies the single result slot. Build the export directly from the row
-and the module's host and call alignments. Read the binding list and the
-index equation from that same row.
+:::proof "closure-origin-canonical" (uses := "named-entry-lowered")
+Use the exact generated row and its export index. Closure flow
+completes the program support check. Host resolution supplies
+import and call alignment for that same module.
 :::
 
 :::theorem "closure-origin-count-alignment" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.rcPrefix_alignment") (autoDeps := false)

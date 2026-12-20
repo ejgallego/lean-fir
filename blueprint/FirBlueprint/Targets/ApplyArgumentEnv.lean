@@ -1,7 +1,7 @@
 import FirBlueprint.Targets.NamedAlias
 import FirBlueprint.Targets.EvaluatedArguments
 
-open Lean Lean.Compiler Fir.LeanIR.Impure Fir.Wasm
+open Lean Lean.Compiler Fir.LeanIR.Impure
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 

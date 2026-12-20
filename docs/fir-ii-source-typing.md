@@ -1020,13 +1020,18 @@ An incoming parameter therefore has no known shape, even if this
 particular caller just built the closure. The runtime still receives
 the closure. The missing information is in the analysis of the callee.
 
-`lowerSupported` runs `validateSupported`, which checks declaration
-support and reuse capacity. The stronger proof predicate `WasmSupported`
-also requires whole-program closure flow. After successful lowering,
-[the exact remaining condition](../integration/talos/FirTalos/ConcreteSourceValidation.lean)
-is `closureFlowSafeProgram program = true`. Evidence for one incoming
-call can justify that execution. A claim about every entry must also
-account for other callers and for independently exported helpers.
+`lowerSupported` checks declarations and reuse capacity. Lowering and
+adaptation select the [generated declaration and export index](../blueprint/FirBlueprint/Targets/PipelineExport.lean).
+For a positive-arity call, [row_entry](../blueprint/FirBlueprint/Targets/NamedChecked.lean)
+uses this row and the invocation's argument, runtime, cache, ownership,
+primitive and space evidence to establish the first source step and the
+target frame. It makes no claim about the next use of a closure.
+
+The supported export still requires `WasmSupported`. After lowering,
+[the remaining condition](../integration/talos/FirTalos/ConcreteSourceValidation.lean)
+is `closureFlowSafeProgram program = true`. One incoming shape can
+justify one call. A claim about every entry must also account for
+other callers and independently exported helpers.
 
 ### Which kind does the caller promise?
 
