@@ -54,7 +54,7 @@ The Nat capture has results at the source, compiler and emitted-byte boundaries.
   * Checked from two decoded Nat inputs, with separate source-heap preservation and runtime-effect results. Reuse this evidence; it does not construct a compiled execution.
 *
   * {bpref "nat-add-compiler-preservation"}[Compiler preservation]
-  * The fixed-capture result discharges {bpref "nat-add-supported-lowering"}[successful lowering], {bpref "nat-add-canonical-type-recognition"}[canonical object ABI recognition] and {bpref "nat-add-cache-collector-empty"}[source cache emptiness]. Each invocation still supplies represented operands, the installed provider and space for the result.
+  * The {bpref "nat-add-fragment-membership"}[captured program] meets the source and backend conditions of the {bpref "nat-fragment-compiler-preservation"}[Nat fragment theorem]. Each invocation still supplies represented operands, the installed provider and space for the result.
 *
   * {bpref "nat-add-export-instance"}[Encoded-sum application corollary]
   * The {bpref "nat-add-executable"}[runner] prepares both inputs and returns the decoded sum exactly for positive fuel and sufficient total space.

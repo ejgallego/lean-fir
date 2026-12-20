@@ -1,5 +1,6 @@
 import FirTalos.ConcreteSupportedPipeline
-import FirBlueprint.Targets.NatAddPreservation
+import FirBlueprint.Targets.NatAddCompilation
+import FirBlueprint.Targets.NatAddTargetCall
 import FirBlueprint.Targets.NatAddImmediateEntry
 
 /-! Fix the generated function, export and effective ABI before any inputs. -/

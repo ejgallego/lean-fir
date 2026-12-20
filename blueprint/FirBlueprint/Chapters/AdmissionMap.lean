@@ -44,9 +44,8 @@ coverage reviewable: a graph node can cover several branches, and one branch
 can require several obligations. All twenty rows are represented here; the
 decomposition remains an authored plan until its statements and assembly are
 checked. Cross-branch preservation remains additional work.
-The first fixed {bpref "nat-add-compiler-preservation"}[Nat capture proof]
-needs the operations and invariant facts of its actual successful executions;
-it does not first require closure of this entire general inventory.
+The {bpref "nat-add-compiler-preservation"}[captured addition] uses the
+operation and invariant facts of the canonical Nat fragment.
 
 # Common boundary
 

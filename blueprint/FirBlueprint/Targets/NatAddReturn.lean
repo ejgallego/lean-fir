@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.NatAddPreservation
+import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.SourceFuel
 
 /-! A raw successful invocation of the retained Nat.add capture determines

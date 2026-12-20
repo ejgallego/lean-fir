@@ -1,6 +1,7 @@
 import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.NatAddProvider
 import FirBlueprint.Targets.NatAddImmediateEntry
+import FirBlueprint.Targets.NatAddCompilation
 import FirBlueprint.Targets.NatAddPreservation
 import FirBlueprint.Targets.NatAddGeneratedModule
 import FirBlueprint.Targets.NatAddValidationStack

@@ -1302,11 +1302,11 @@ returns a word representing $`v`. Its final store satisfies the return
 postcondition for $`r_f`, including the heap, globals, world, ordered trace
 and clear failure channel.
 :::
-:::proof "nat-add-preservation-of-lowering" (uses := "nat-add-installed-call, nat-add-primitive-return, nat-add-capture-totality")
-Source determinism identifies the result and final runtime of the given
-execution. Resolve the addition import in the emitted module. The represented
-operands and available bytes give a concrete primitive return with the
-related effects. The binary caller then returns that word in the same store.
+:::proof "nat-add-preservation-of-lowering" (uses := "nat-add-compiler-preservation")
+The capture theorem fixes the output of production lowering. Comparing
+the two successful results of the same lowering function identifies the
+supplied module with this output. The ABI and cache assumptions can be
+dropped in this argument.
 :::
 
 :::theorem "nat-add-immediate-entry" (parent := "execution") (owner := "w6") (uses := "nat-add-input-domain, concrete-runtime-relation") (lean := "FirBlueprint.Targets.natAddImmediateEntry") (autoDeps := false)
@@ -1317,7 +1317,7 @@ constructs an entire class of permitted invocations. The preservation proof
 also applies to represented heap operands and to sums that require allocation.
 :::
 
-:::theorem "nat-add-compiler-preservation" (parent := "execution") (owner := "w6") (priority := "high") (uses := "nat-add-capture, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.natAddCompilerPreservation") (autoDeps := false)
+:::theorem "nat-add-compiler-preservation" (parent := "execution") (owner := "w6") (priority := "high") (uses := "nat-add-capture, named-source-entry, executable_evaluation, concrete-export-termination, return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.natAddCompilerPreservation") (autoDeps := false)
 For the captured $`p_+` and its named entry $`e_+`, production lowering,
 adaptation and host resolution succeed once, fixing the module $`M_+`,
 export $`\hat e_+` and object ABI. For every invocation in the represented-input and current-heap
@@ -1334,10 +1334,12 @@ and address space for their result.
 The {bpref "nat-add-immediate-entry"}[immediate-input class] gives a concrete
 family of such invocations.
 :::
-:::proof "nat-add-compiler-preservation" (uses := "nat-add-preservation-of-lowering, nat-add-supported-lowering, nat-add-canonical-type-recognition, nat-add-cache-collector-empty")
-Apply the conditional theorem to the proved lowering result, canonical
-object classifier equation and empty cache table. These facts fix the module
-and host environment before any invocation is chosen.
+:::proof "nat-add-compiler-preservation" (uses := "nat-add-fragment-membership, nat-fragment-compiler-preservation")
+Apply the Nat fragment theorem to the source and backend evidence for
+this capture. Its cost formula reduces to `naturalAllocationBytes (a + b)`.
+The resulting invocation theorem already has the required operand order,
+provider, return ABI and final runtime. This specialization checks that
+the general theorem covers the capture at its original budget.
 :::
 
 ### What exactly can the compiled addition run?
@@ -1552,8 +1554,7 @@ rules. Its soundness theorem must establish initialization and preservation;
 packaging those desired theorems as evidence fields would not solve the problem.
 For a reusable checker route, keep the rules small rather than designing a
 complete inference algorithm for erased LCNF. This route organizes later
-generalization; it does not add a checker-soundness premise to the direct
-{bpref "nat-add-compiler-preservation"}[captured Nat preservation proof].
+generalization. The {bpref "nat-add-compiler-preservation"}[captured addition] uses a direct derivation of the fragment rules.
 
 ### Ordered milestones and exit criteria
 
@@ -1783,7 +1784,7 @@ For the actual capture, the clauses and evidence are:
   * {bpref "nat-add-input-domain"}[Two decoded Nat arguments] determine the {bpref "nat-add-contract"}[canonical sum response] and its heap/cursor/world effects; source resumption appends the event. Metadata is unrestricted by this response clause, so declaration/ABI alignment remains a compiler obligation. The validation handler's conformance and domain availability are separately checked.
 *
   * Current invocation
-  * The {bpref "nat-add-preservation-of-lowering"}[direct capture proof] takes two source naturals, their related concrete words and one witness relating the current source runtime to the target runtime. The compiled body supplies the order of parameters and the result local.
+  * The {bpref "nat-add-preservation-of-lowering"}[theorem for a supplied module] takes two source naturals, their related concrete words and one witness relating the current source runtime to the target runtime. The compiled body supplies the order of parameters and the result local.
 *
   * Installation and resources
   * Install {bpref "nat-runtime-implementation"}[the verified addition provider]. For a current heap with {name Fir.Wasm.Concrete.MemoryState.AddressSpaceBudget}`AddressSpaceBudget k`, the inequality `naturalAllocationBytes (a + b) ≤ k` suffices for the result allocation. Inputs are already represented at entry. The {bpref "nat-add-immediate-entry"}[immediate-input class] constructs such entries from the empty runtime.
@@ -2782,7 +2783,7 @@ statement and the trust chapter explains its evidence.
 *
   * {bpref "nat-add-compiler-preservation"}[]
   * Every successful source invocation of the actual captured Nat program yields its actual compiled export's related value and full final runtime on the reviewed input/resource domain.
-  * The {bpref "nat-add-preservation-of-lowering"}[conditional theorem] handles the named entry, provider and generated return. The fixed capture discharges its three static compilation hypotheses.
+  * The {bpref "nat-add-fragment-membership"}[source and backend evidence] specializes the fragment theorem. The {bpref "nat-add-preservation-of-lowering"}[conditional theorem] identifies any supplied lowering with that output.
 *
   * {bpref "nat-add-export-instance"}[]
   * The generated export returns the encoded sum for every permitted pair of naturals.

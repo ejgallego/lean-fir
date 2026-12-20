@@ -1633,9 +1633,9 @@ count alone is therefore not a physical memory bound. The concrete cost
 distinguishes immediate, promoted-tag and heap-natural results. The checked
 {name Fir.Wasm.Concrete.MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget}`allocateNatural_eq_ok_of_budget`
 derives successful allocation and the remaining budget. The
-{bpref "nat-add-preservation-of-lowering"}[capture theorem] uses it to relate
-the actual export return to the supplied source execution. The checked static equations give
-{bpref "nat-add-compiler-preservation"}[preservation for the actual compiled output]. The
+{bpref "nat-add-primitive-return"}[primitive call] retains that residual budget.
+The {bpref "nat-add-compiler-preservation"}[export proof] uses the Nat fragment
+theorem with the same charge. The
 {bpref "nat-add-export-instance"}[encoded-sum theorem] also decodes the final word.
 The {bpref "nat-add-executable"}[runner] computes the carry from $`2^{64}-1`
 plus one at Talos fuel one. The two inputs and result bring the cursor

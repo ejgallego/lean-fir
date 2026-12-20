@@ -210,9 +210,9 @@ The proposed {bpref "compilation-source-contract"}[source contract] and
 {bpref "compilation-backend-domain"}[backend domain] still require general
 operational and compiler coverage laws;
 {bpref "compilation-evidence-soundness"}[evidence soundness] is a proof obligation.
-The {bpref "nat-add-compiler-preservation"}[fixed Nat.add proof] establishes
-its own compiler facts. The canonical Nat fragment now has a uniform
-argument, so we can compare a second program against the same source and
+The {bpref "nat-add-compiler-preservation"}[captured addition] instantiates
+the {bpref "nat-fragment-compiler-preservation"}[general Nat theorem].
+A second program can use the same proof once it meets the source and
 backend conditions.
 
 The {ref "nat-input-rules"}[check map and first mathematical rules] distinguish proved
@@ -426,8 +426,8 @@ leaves only source cache-table emptiness under those two hypotheses.
 The regression independently rejects an invalid initializer and unknown
 export in copies of the output. The
 {bpref "nat-add-compiler-preservation"}[fixed-capture preservation theorem]
-instantiates the {bpref "nat-add-preservation-of-lowering"}[conditional result]
-with the actual lowering, canonical ABI and empty cache table. Invocation
+specializes the Nat fragment theorem. The {bpref "nat-add-preservation-of-lowering"}[conditional result]
+then follows by uniqueness of the lowered module. Invocation
 still requires represented operands, the installed provider and a budget for
 allocating the result. The {bpref "nat-add-compiled-package"}[package theorem]
 ties validation to those same outputs. The

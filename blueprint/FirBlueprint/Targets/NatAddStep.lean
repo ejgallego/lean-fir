@@ -1,4 +1,7 @@
-import FirBlueprint.Targets.NatAddPreservation
+import FirBlueprint.Targets.BinaryNaturalRequest
+import FirBlueprint.Targets.NatAddCapture
+import FirBlueprint.Targets.NatAddProvider
+import FirBlueprint.Targets.NatAddTargetCall
 import FirBlueprint.Targets.NatAddSpace
 import FirTalos.ConcreteObservationSensitivity
 
@@ -7,6 +10,72 @@ or a target address-space failure without modifying memory or trace. -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos.Concrete FirTalos.Correctness
+
+open private validationExternals from Fir.Validation.LCNF
+
+namespace FirBlueprint.Targets
+
+/-- Two represented current natural inputs determine the real primitive call
+and its complete successful-return postcondition. The provider identity is a
+deployment premise; neither its response nor allocation success is assumed.
+Metadata alignment and the exact source event are retained. -/
+theorem natAddPrimitiveReturnOfRelatedInputs
+    (operation : FirTalos.ExternalOperation)
+    (named : operation.name = ``Nat.add)
+    (parameterCount : operation.paramTypes.size = 2)
+    (parameterKinds : operation.signature.params = #[.tobject, .tobject])
+    (runtime : RuntimeState) (initial : Wasm.Store Host)
+    (witness : RefinementWitness) (leftValue rightValue : Value)
+    (leftWord rightWord : Word32) (left right remainingBytes : Nat)
+    (related : ConcreteRuntimeRel initial.host.runtime witness runtime)
+    (installed : initial.host.externals = natAddProvider)
+    (leftRelated : ValueRel witness .tobject (.word32 leftWord) leftValue)
+    (rightRelated : ValueRel witness .tobject (.word32 rightWord) rightValue)
+    (leftArgument : NatArgument runtime leftValue left)
+    (rightArgument : NatArgument runtime rightValue right)
+    (budget : initial.host.runtime.heap.AddressSpaceBudget remainingBytes)
+    (fits : naturalAllocationBytes (left + right) ≤ remainingBytes) :
+    ∃ final physical,
+      (externalFn operation .tobject).invoke initial
+          [physicalOfLane (.word32 leftWord), physicalOfLane (.word32 rightWord)] =
+        .Return [physical] final ∧
+      RefinedReturnPost
+        (natAddCapturedFinalRuntime runtime leftValue rightValue left right)
+        (natAddCapturedFinalValue runtime left right) .tobject [] final [physical] ∧
+      final.host.runtime.heap.AddressSpaceBudget
+        (remainingBytes - naturalAllocationBytes (left + right)) := by
+  have requestRelated := binaryNaturalRequestRelated operation witness
+    leftWord rightWord leftValue rightValue parameterCount parameterKinds leftRelated rightRelated
+  have inputs : NatAddInputs (operation.request #[leftValue, rightValue]) runtime left right :=
+    ⟨named, leftValue, rightValue, rfl, leftArgument, rightArgument⟩
+  have semanticCalled := (validation_natAdd inputs).1
+  have handler : Contracts.NaturalImport.HandlerAt natAddProvider
+      (concreteExternalRequest operation .tobject #[.word32 leftWord, .word32 rightWord])
+      initial.host.runtime (left + right) :=
+    natAddProvider_handlerAt related requestRelated
+      (by simpa [concreteExternalRequest] using parameterKinds) rfl inputs
+  rw [← installed] at handler
+  have decoded : decodePhysicalLanes 0 operation.signature.params.toList
+      [physicalOfLane (.word32 leftWord), physicalOfLane (.word32 rightWord)] =
+      .ok [.word32 leftWord, .word32 rightWord] := by
+    simp [parameterKinds, decodePhysicalLanes, decodePhysicalLane, physicalOfLane,
+      AbiKind.valueType, Word32.ofUInt32_ofNat_value, Bind.bind, Except.bind,
+      Pure.pure, Except.pure]
+  obtain ⟨result, word, afterWitness, _, _, _, post, operationStep, failureClear,
+      residualBudget, _⟩ :=
+    Contracts.NaturalImport.externalStep_of_budget operation initial
+      [physicalOfLane (.word32 leftWord), physicalOfLane (.word32 rightWord)]
+      [.word32 leftWord, .word32 rightWord] #[leftValue, rightValue] witness
+      runtime validationExternals (left + right) remainingBytes decoded related
+      requestRelated handler semanticCalled budget fits
+  refine ⟨_, _, operationStep, ?_, residualBudget⟩
+  refine ⟨afterWitness, _, ?_, failureClear, ?_, rfl⟩
+  · simpa [replaceRuntime, clearFailure, semanticExternalRuntimeAfter,
+      natAddCapturedFinalRuntime, semanticExternalEvent, FirTalos.ExternalOperation.request,
+      named] using post.runtime
+  · exact physicalOfLane_related post.value
+
+end FirBlueprint.Targets
 
 namespace FirBlueprint.Targets.NatAddRun
 
