@@ -30,7 +30,7 @@ help:
 		'  make check              full repository gate' \
 		'  make talos-check        Talos proof gate (after talos-setup)' \
 		'  make blueprint          build and verify the compiler correctness Blueprint' \
-		'  make blueprint-targets  audit non-draft Blueprint targets and test closure calls' \
+		'  make blueprint-targets  audit non-draft Blueprint targets and test compiled calls' \
 		'  coordination/STATUS.md   live lane status'
 
 build:
@@ -209,9 +209,9 @@ blueprint-targets: talos-setup
 		export TMPDIR="$(CURDIR)/.deps/tmp"; \
 		mkdir -p "$$TMPDIR"; \
 		cd blueprint; \
-		bash ../scripts/quiet-run.sh closure-test-deps -- \
-			lake build +Fir.Compiler.LCNF +Fir.Wasm.Emit.ClosureDispatch; \
-		for test in PapSource EnlargedClosure RelocatedEntry CapturedClosureEntry \
+		bash ../scripts/quiet-run.sh blueprint-test-deps -- \
+			lake build +Fir.Compiler.LCNF +Fir.Wasm.Emit.ClosureDispatch +FirTalos.TrustAuditCore:olean; \
+		for test in NatAddPipeline PapSource EnlargedClosure RelocatedEntry CapturedClosureEntry \
 				ClosureRc ClosureProjection ObjectBoundary PapTargets; do \
-			bash ../scripts/quiet-run.sh "closure-$$test" -- lake env lean "Tests/$$test.lean"; \
+			bash ../scripts/quiet-run.sh "blueprint-$$test" -- lake env lean "Tests/$$test.lean"; \
 		done

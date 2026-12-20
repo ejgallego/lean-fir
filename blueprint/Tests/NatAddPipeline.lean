@@ -18,7 +18,7 @@ import Lean.Elab.Command
 /-!
 # Executable and trust regressions for the retained Nat-add capture
 
-From `blueprint`, run `lake lean Tests/NatAddPipeline.lean` with the
+From `blueprint`, run `lake env lean Tests/NatAddPipeline.lean` with the
 repository's worktree-local Lake cache and TMPDIR settings.
 
 The executable oracle reads the existing checked `natAddProgram` definition
@@ -28,8 +28,7 @@ indexed validator flows, module shape and the actual cache table; rejected
 mutations remove a call argument, export an unknown function or install a
 binary external as a lazy initializer.
 A separate trust assertion checks the compiled output, cache and validator
-endpoints' exact axiom inventories. Value agreement
-alone cannot detect a new proof dependency.
+endpoints and the export theorem against the exact standard axiom inventory.
 Execution checks call the selected export with an installed addition provider
 and inspect the result and ordered arguments recorded in its trace. A separate
 call exercises the default store's rejection. This test remains outside the
@@ -212,46 +211,20 @@ run_cmd do
 
 -- Compare the compiled proofs with their exact expected axiom inventories.
 run_cmd do
-  FirTalos.TrustAudit.check
-    ``FirBlueprint.Targets.natAddGeneratedModuleOfLowerSupported
-    FirTalos.TrustAudit.standardAxioms
-  FirTalos.TrustAudit.check
-    ``FirBlueprint.Targets.natAddGeneratedValidationStackOfCanonicalAbi
-    FirTalos.TrustAudit.standardAxioms
-  FirTalos.TrustAudit.check
-    ``FirBlueprint.Targets.natAddLoweringMetadataOfLowerSupported
-    FirTalos.TrustAudit.standardAxioms
-  FirTalos.TrustAudit.check
-    ``FirBlueprint.Targets.natAddLazyCacheValidIffCollectorEmpty
-    FirTalos.TrustAudit.standardAxioms
-  FirTalos.TrustAudit.check
-    ``FirBlueprint.Targets.natAddCachedDeclarationNamesEmptyOfCollectorEquations
-    #["propext", "Quot.sound"]
-  FirTalos.TrustAudit.check
-    ``FirBlueprint.Targets.natAddModuleShapeOfLowerSupportedAndCacheEmpty
-    FirTalos.TrustAudit.standardAxioms
-  FirTalos.TrustAudit.check
-    ``FirBlueprint.Targets.natAddModuleValidationIffCacheEmptyAndFunction
-    FirTalos.TrustAudit.standardAxioms
-  FirTalos.TrustAudit.check
-    ``FirBlueprint.Targets.natAddValidateFunctionOfBodyTraversal
-    FirTalos.TrustAudit.standardAxioms
-  FirTalos.TrustAudit.check
-    ``FirBlueprint.Targets.natAddSymbolicBodyLabelFree
-    #["propext", "Quot.sound"]
-  FirTalos.TrustAudit.check
-    ``FirBlueprint.Targets.natAddSymbolicBodyCheckedOfLowerSupported
-    FirTalos.TrustAudit.standardAxioms
-  FirTalos.TrustAudit.check
-    ``FirBlueprint.Targets.natAddValidateFunctionOfCanonicalAbi
-    FirTalos.TrustAudit.standardAxioms
-  FirTalos.TrustAudit.check
-    ``FirBlueprint.Targets.natAddValidateModuleIffCacheEmptyOfCanonicalAbi
-    FirTalos.TrustAudit.standardAxioms
-
-run_cmd do
-  let standard := FirTalos.TrustAudit.standardAxioms
-  for endpoint in #[``FirBlueprint.Contracts.BinaryImportReturn.body_wp,
+  for endpoint in #[
+      ``FirBlueprint.Targets.natAddGeneratedModuleOfLowerSupported,
+      ``FirBlueprint.Targets.natAddGeneratedValidationStackOfCanonicalAbi,
+      ``FirBlueprint.Targets.natAddLoweringMetadataOfLowerSupported,
+      ``FirBlueprint.Targets.natAddLazyCacheValidIffCollectorEmpty,
+      ``FirBlueprint.Targets.natAddCachedDeclarationNamesEmptyOfCollectorEquations,
+      ``FirBlueprint.Targets.natAddModuleShapeOfLowerSupportedAndCacheEmpty,
+      ``FirBlueprint.Targets.natAddModuleValidationIffCacheEmptyAndFunction,
+      ``FirBlueprint.Targets.natAddValidateFunctionOfBodyTraversal,
+      ``FirBlueprint.Targets.natAddSymbolicBodyLabelFree,
+      ``FirBlueprint.Targets.natAddSymbolicBodyCheckedOfLowerSupported,
+      ``FirBlueprint.Targets.natAddValidateFunctionOfCanonicalAbi,
+      ``FirBlueprint.Targets.natAddValidateModuleIffCacheEmptyOfCanonicalAbi,
+      ``FirBlueprint.Contracts.BinaryImportReturn.body_wp,
       ``FirBlueprint.Contracts.BinaryImportReturn.export_terminatesWith,
       ``FirBlueprint.Targets.binaryNaturalProvider_handlerAt,
       ``FirBlueprint.Targets.natAddProvider_handlerAt,
@@ -259,14 +232,10 @@ run_cmd do
       ``FirBlueprint.Targets.natAddAdaptedModuleShape,
       ``FirBlueprint.Targets.natAddResolvedHostsOfCanonicalAbiAndCacheEmpty,
       ``FirBlueprint.Targets.natAddTargetExportOfPrimitiveCall,
-      ``FirBlueprint.Targets.natAddImmediateEntry] do
-    FirTalos.TrustAudit.check endpoint standard
-  FirTalos.TrustAudit.check ``FirBlueprint.Targets.binaryImportReturnInstructions
-    #["propext", "Quot.sound"]
-  -- These proofs use the production lemma that reassembles a memory word.
-  let withByteAssembly := standard ++
-    #["_private.Fir.Wasm.Concrete.Memory.0.Fir.Wasm.Concrete.LinearMemory.assembleByte32._native.bv_decide.ax_1_6"]
-  for endpoint in #[``FirBlueprint.Contracts.NaturalImport.externalStep_of_budget,
+      ``FirBlueprint.Targets.natAddImmediateEntry,
+      ``FirBlueprint.Targets.binaryImportReturnInstructions,
+      ``FirBlueprint.Contracts.NaturalImport.externalStep_of_budget,
       ``FirBlueprint.Targets.natAddPrimitiveReturnOfRelatedInputs,
-      ``FirBlueprint.Targets.natAddExportPreservationOfCanonicalAbiAndCacheEmpty] do
-    FirTalos.TrustAudit.check endpoint withByteAssembly
+      ``FirBlueprint.Targets.natAddExportPreservationOfCanonicalAbiAndCacheEmpty,
+      ``FirBlueprint.Targets.natAddCompilerPreservation] do
+    FirTalos.TrustAudit.check endpoint FirTalos.TrustAudit.standardAxioms

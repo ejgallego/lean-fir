@@ -41,7 +41,8 @@ Codex skill is optional; it is not a contributor prerequisite.
 `make blueprint-targets` compiles and audits every target module
 under `FirBlueprint/Targets/` except the explicit draft `FirBlueprint.Targets.Admission`.
 The audit allows only `propext`, `Classical.choice` and
-`Quot.sound`. The same target runs the [source and host controls](Tests/PapSource.lean),
+`Quot.sound`. The same target runs the [Nat.add pipeline and trust checks](Tests/NatAddPipeline.lean),
+[source and host controls](Tests/PapSource.lean),
 [ownership across two applications](Tests/EnlargedClosure.lean),
 [relocation tests](Tests/RelocatedEntry.lean) and a
 [closure captured by the Lean compiler](Tests/CapturedClosureEntry.lean).
