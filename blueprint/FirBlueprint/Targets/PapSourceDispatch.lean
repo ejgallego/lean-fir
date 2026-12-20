@@ -98,4 +98,76 @@ theorem source_dispatch_both
   exact env.binding (parameter_kind_at_index names
     (Array.getElem?_eq_getElem hi) (Array.getElem?_eq_getElem hk))
 
+/-- Constructive two-module dispatch driven by an arity-only local flow check
+on `h.body` and exact descriptor transport across the named call.
+Consumes `closureFlow_step` on `site`, equates the recovered shape with the
+exact live closure from `NamedHop.transferShape`, constructs `pending` and `t`,
+and enters `source_dispatch_both`. -/
+theorem source_dispatch_both_of_flow
+    {s ready : MachineState} {fn : Name} {d : LCNF.Decl .impure}
+    {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
+    (h : NamedHop a)
+    (callerShapes : ClosureShapes)
+    {ctx : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure}
+    (site : SaturatedClosureCallSite ctx decl ready.env)
+    {k body : LCNF.Code .impure} {extra : LocalKinds} {actual : Array AbiKind}
+    {result : AbiKind} {consumed : RuntimeState}
+    (program : s.program = ctx.program)
+    (steps : OperandSteps h.entry ready extra)
+    (clear : findLocalKind? extra h.parameter = none)
+    (control : ready.control = .code (.let decl k))
+    (parameter : site.closureId = h.parameter)
+    (classified : site.args.mapM (supportedArgKind? (extra ++
+      semanticParameterLocalKinds h.receiver.params.toList h.kinds.toList)) = some actual)
+    (fits : kindsRefine actual (ks.extract caps.size ks.size) = true)
+    (template : ClosureShape)
+    (sameRem : remainingArity template = remainingArity a.exactShape)
+    (templateSafe : closureFlowSafeCode s.program
+      (insertClosureShape [] h.parameter (some template)) h.body = true)
+    (internal : d.value = .code body)
+    (take : takeClosureApplication ready.runtime s.runtime.nextLocation =
+      .ok (consumed, fn, d.params.size, caps))
+    (distinct : (d.params.map (·.fvarId)).toList.Nodup)
+    (ordinary : ctx.closureCandidates? = none) (unique : ctx.program.NamesUnique)
+    (caller : SemanticEnvAtLocalKinds ctx.localKinds ready.env)
+    (output : effectiveDeclarationResultKind? d = some result)
+    (produces : result.isObjectLike = true)
+    (expects : site.resultKind.isObjectLike = true) :
+    let readyShapes := h.readyShapes callerShapes extra
+    let nextShapes := insertClosureShape readyShapes decl.fvarId
+      (closureResultShape? ctx.program readyShapes decl.value)
+    closureFlowSafeCode ctx.program nextShapes k = true ∧
+    findClosureShape? nextShapes decl.fvarId = none ∧
+    ∃ (pending t : MachineState),
+      (∃ n, NamedEntry.CoreSteps n a.start t) ∧
+      SemanticValuesAtAbi ks.toList (caps ++ site.semanticArgs).toList ∧
+      CallbackSource ready t decl k d (caps ++ site.semanticArgs) body ∧
+      takeClosureApplication pending.runtime s.runtime.nextLocation =
+        .ok (t.runtime, d.name, ks.size, caps) ∧
+      (CaptureRoom pending.runtime s.runtime.nextLocation caps →
+        EntersDirectBody site none pending.runtime s.runtime.nextLocation d ks caps ∧
+        EntersDirectBody (selectSite (targets ctx.program) site) (some (targets ctx.program))
+          pending.runtime s.runtime.nextLocation d ks caps) := by
+  have call := site.valueEq
+  rw [parameter] at call
+  obtain ⟨_, _, _, _, _, atReady, _, _, _, _, _, _⟩ :=
+    h.transferShape callerShapes steps clear control
+  have readyFlow :
+      closureFlowSafeCode ctx.program (h.readyShapes callerShapes extra) (.let decl k) = true := by
+    rw [← program]
+    exact h.readyFlow_of_remainingArity callerShapes steps clear control
+      template sameRem templateSafe
+  obtain ⟨shape, found, _, contSafe, _, satDest⟩ := closureFlow_step site readyFlow
+  rw [parameter, atReady] at found
+  cases Option.some.inj found
+  obtain ⟨_, _, pending, t, push, invoke, entered, same, _, _, _, _, _, _, arity, _⟩ :=
+    h.enter_of_flow callerShapes steps clear control call classified fits
+      site.argumentsEvaluated site.nonempty template sameRem templateSafe internal take
+  have satArity : a.exactShape.fixed + site.argumentKinds.size = a.exactShape.arity := by
+    rw [site.argumentKinds_size, ← site.semanticArgs_size]
+    simpa [Capture.exactShape, Array.size_append] using arity
+  exact ⟨contSafe, satDest satArity, pending, t,
+    source_dispatch_both h site program steps clear control parameter classified fits
+      push invoke entered same distinct ordinary unique caller output produces expects⟩
+
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

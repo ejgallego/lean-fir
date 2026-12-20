@@ -1,4 +1,6 @@
 import FirBlueprint.Targets.ClosurePrefixAlignment
+import FirBlueprint.Targets.ClosurePapShape
+import FirBlueprint.Targets.ClosureFlowStep
 import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.PapCaptureTyping
 import FirBlueprint.Targets.CallSaturation
@@ -363,5 +365,379 @@ theorem NamedHop.enter (h : NamedHop a) {ready pending t : MachineState}
     arity, join_rows short.le left (steps.values h.caller classified fits read)⟩
   · rw [runtime]; exact take
   · simpa only [coreStep, pc] using invoke
+
+/-! ## Exact static-to-semantic shape transport across a named call -/
+
+/-- Exact static `ClosureShape` determined by a `Capture` site. -/
+def Capture.exactShape (_a : Capture s fn d ks caps) : ClosureShape :=
+  { function := fn, arity := d.params.size, fixed := caps.size }
+
+/-- Erase every variable bound by an `OperandSteps` prefix from a
+`ClosureShapes` table in execution order. -/
+def eraseClosureShapes (shapes : ClosureShapes) (extra : LocalKinds) : ClosureShapes :=
+  extra.foldr (fun entry acc => insertClosureShape acc entry.1 none) shapes
+
+/-- Producer lets (`OperandProducer`) always pass `closureApplicationSafe`
+and clear their result binder in `ClosureShapes`. -/
+theorem OperandProducer.closureFlow {prog : Fir.LeanIR.ImpureProgram}
+    {shapes : ClosureShapes} {val : LCNF.LetValue .impure} {kind : AbiKind}
+    (p : OperandProducer val kind) :
+    closureApplicationSafe shapes val = true ∧
+    closureResultShape? prog shapes val = none := by
+  cases p <;> simp [closureApplicationSafe, closureResultShape?]
+
+/-- An unshadowed variable keeps its exact `ClosureShape` across
+`eraseClosureShapes`. -/
+theorem findClosureShape?_eraseClosureShapes_of_none {shapes : ClosureShapes}
+    {extra : LocalKinds} {x : FVarId} (clear : findLocalKind? extra x = none) :
+    findClosureShape? (eraseClosureShapes shapes extra) x = findClosureShape? shapes x := by
+  induction extra with
+  | nil => rfl
+  | cons entry rest ih =>
+    rcases entry with ⟨y, k⟩
+    simp only [findLocalKind?, beq_iff_eq] at clear
+    split at clear
+    · contradiction
+    · rename_i ne
+      have neId : y ≠ x := fun h => ne (congrArg FVarId.name h)
+      simp only [eraseClosureShapes, List.foldr_cons]
+      rw [findClosureShape?_insertClosureShape_ne _ _ neId]
+      exact ih clear
+
+/-- `OperandSteps` preserves `closureFlowSafeCode` while erasing each bound
+producer variable from the static shape table. -/
+theorem OperandSteps.closureFlowSafeCode_eq {start ready : MachineState} {extra : LocalKinds}
+    {prog : Fir.LeanIR.ImpureProgram} {shapes : ClosureShapes}
+    {startCode readyCode : LCNF.Code .impure}
+    (steps : OperandSteps start ready extra)
+    (hStart : start.control = .code startCode)
+    (hReady : ready.control = .code readyCode) :
+    closureFlowSafeCode prog shapes startCode =
+      closureFlowSafeCode prog (eraseClosureShapes shapes extra) readyCode := by
+  induction steps generalizing readyCode with
+  | nil =>
+    rw [hStart] at hReady
+    cases Control.code.inj hReady
+    rfl
+  | @step mid kinds decl k kind rt v prior control producer ok ih =>
+    simp only [MachineState.continueWith, Control.code.injEq] at hReady
+    subst hReady
+    rw [ih control, closureFlowSafeCode_let]
+    obtain ⟨appSafe, resNone⟩ := producer.closureFlow (prog := prog)
+      (shapes := eraseClosureShapes shapes kinds)
+    rw [appSafe, resNone, Bool.true_and]
+    rfl
+
+/-- Both ownership transfers (`Pass.direct` and `Pass.retain`) leave
+`closureFlowSafeCode` invariant across the optional `.inc`. -/
+theorem Pass.closureFlowSafeCode_eq {before : MachineState}
+    {shapes : ClosureShapes} {beforeCode : LCNF.Code .impure}
+    (pass : Pass a before)
+    (hBefore : before.control = .code beforeCode) :
+    closureFlowSafeCode s.program shapes a.cont =
+      closureFlowSafeCode s.program shapes beforeCode := by
+  cases pass with
+  | direct =>
+    simp only [Capture.bound, MachineState.continueWith, Control.code.injEq] at hBefore
+    subst hBefore
+    rfl
+  | retain control _ =>
+    simp only [Capture.bound, MachineState.continueWith, Control.code.injEq] at control hBefore
+    rw [control, ← hBefore, closureFlowSafeCode]
+
+/-- Caller shape table immediately after executing the `.pap` binding `a.decl`. -/
+def NamedHop.callerShapesAfterPap (_h : NamedHop a) (callerShapes : ClosureShapes) :
+    ClosureShapes :=
+  insertClosureShape callerShapes a.decl.fvarId
+    (closureResultShape? s.program callerShapes a.decl.value)
+
+/-- Callee shape table seeded along the actual named-call argument row. -/
+def NamedHop.seededShapes (h : NamedHop a) (callerShapes : ClosureShapes) : ClosureShapes :=
+  seedClosureShapes (h.callerShapesAfterPap callerShapes) h.receiver.params h.args
+
+/-- Callee shape table at `ready`, after erasing producer lets in `extra`. -/
+def NamedHop.readyShapes (h : NamedHop a) (callerShapes : ClosureShapes) (extra : LocalKinds) :
+    ClosureShapes :=
+  eraseClosureShapes (h.seededShapes callerShapes) extra
+
+private theorem NamedHop.params_size_eq_args (h : NamedHop a) :
+    h.receiver.params.size = h.args.size := by
+  have h1 := bindParams_size_eq h.bound
+  have h2 := evalArgs_size_of_ok h.read
+  omega
+
+/-- Exact static-to-semantic shape transport across a named call.
+Combines `closurePap_shape`, the selected argument at `h.index`, distinct
+receiver parameter binding, unshadowed `OperandSteps`, and `NamedHop.transfer`
+without assuming any receiver lookup or `closureFlowSafeCode` hypothesis. -/
+theorem NamedHop.transferShape (h : NamedHop a) {ready : MachineState} {extra : LocalKinds}
+    (callerShapes : ClosureShapes) {readyCode : LCNF.Code .impure}
+    (steps : OperandSteps h.entry ready extra)
+    (clear : findLocalKind? extra h.parameter = none)
+    (hReady : ready.control = .code readyCode) :
+    BoundedShape a.exactShape ∧
+    0 < remainingArity a.exactShape ∧
+    findClosureShape? (h.callerShapesAfterPap callerShapes) a.decl.fvarId = some a.exactShape ∧
+    argClosureShape? (h.callerShapesAfterPap callerShapes)
+      (h.args[h.index]'(h.params_size_eq_args ▸ h.valid)) = some a.exactShape ∧
+    findClosureShape? (h.seededShapes callerShapes) h.parameter = some a.exactShape ∧
+    findClosureShape? (h.readyShapes callerShapes extra) h.parameter = some a.exactShape ∧
+    closureFlowSafeCode s.program (h.seededShapes callerShapes) h.body =
+      closureFlowSafeCode s.program (h.readyShapes callerShapes extra) readyCode ∧
+    (∃ n, CoreSteps n a.start ready) ∧ ready.program = s.program ∧
+    lookup ready.env h.parameter = some (.object (.heap s.runtime.nextLocation)) ∧
+    LivePap ready.runtime s.runtime.nextLocation fn d.params.size caps ∧
+    SemanticValuesAtAbi (ks.extract 0 caps.size).toList caps.toList := by
+  obtain ⟨_, lt, tracked, _, _, _⟩ :=
+    closurePap_shape (shapes := callerShapes) (runtime := s.runtime) a.pap a.found a.read a.short
+  have bounded : BoundedShape a.exactShape := Nat.le_of_lt lt
+  have posRem : 0 < remainingArity a.exactShape := by
+    dsimp only [remainingArity, Capture.exactShape]
+    omega
+  have atArg :
+      argClosureShape? (h.callerShapesAfterPap callerShapes)
+        (h.args[h.index]'(h.params_size_eq_args ▸ h.valid)) = some a.exactShape := by
+    have hPos := h.position
+    rw [Array.getElem?_eq_getElem (h.params_size_eq_args ▸ h.valid)] at hPos
+    rw [Option.some.inj hPos]
+    exact tracked
+  have atSeed :
+      findClosureShape? (h.seededShapes callerShapes) h.parameter = some a.exactShape := by
+    unfold NamedHop.seededShapes NamedHop.parameter
+    rw [findClosureShape?_seedClosureShapes_getElem _ h.distinct h.params_size_eq_args h.index h.valid]
+    exact atArg
+  have atReady :
+      findClosureShape? (h.readyShapes callerShapes extra) h.parameter = some a.exactShape := by
+    unfold NamedHop.readyShapes
+    rw [findClosureShape?_eraseClosureShapes_of_none clear, atSeed]
+  have flowEq :
+      closureFlowSafeCode s.program (h.seededShapes callerShapes) h.body =
+        closureFlowSafeCode s.program (h.readyShapes callerShapes extra) readyCode :=
+    steps.closureFlowSafeCode_eq rfl hReady
+  obtain ⟨path, progEq, hit, live, typed⟩ := h.transfer steps clear
+  exact ⟨bounded, posRem, tracked, atArg, atSeed, atReady, flowEq,
+    path, progEq, hit, live, typed⟩
+
+/-- Arity-only consumer: any single-parameter `closureFlowSafeCode` check on
+`h.body` with a template of equal remaining arity upgrades through
+`NamedHop.transferShape` to `closureFlowSafeCode` at `ready` under the exact
+transported shape table `h.readyShapes callerShapes extra`. -/
+theorem NamedHop.readyFlow_of_remainingArity (h : NamedHop a)
+    {ready : MachineState} {extra : LocalKinds}
+    (callerShapes : ClosureShapes) {readyCode : LCNF.Code .impure}
+    (steps : OperandSteps h.entry ready extra)
+    (clear : findLocalKind? extra h.parameter = none)
+    (hReady : ready.control = .code readyCode)
+    (template : ClosureShape)
+    (sameRem : remainingArity template = remainingArity a.exactShape)
+    (templateSafe : closureFlowSafeCode s.program
+      (insertClosureShape [] h.parameter (some template)) h.body = true) :
+    closureFlowSafeCode s.program (h.readyShapes callerShapes extra) readyCode = true := by
+  obtain ⟨_, _, _, atArg, _, _, flowEq, _, _, _, _, _⟩ :=
+    h.transferShape callerShapes steps clear hReady
+  have exactSeedSafe :
+      closureFlowSafeCode s.program
+        (insertClosureShape [] h.parameter (some a.exactShape)) h.body = true := by
+    rw [← closureFlowSafeCode_seed_congr_remainingArity s.program [] h.parameter sameRem h.body]
+    exact templateSafe
+  have sub :
+      ClosureShapesSub
+        (insertClosureShape [] h.parameter (some a.exactShape))
+        (h.seededShapes callerShapes) :=
+    closureShapesSub_single_seed h.distinct h.params_size_eq_args atArg
+  have seededSafe : closureFlowSafeCode s.program (h.seededShapes callerShapes) h.body = true :=
+    closureFlowSafeCode_mono s.program sub h.body exactSeedSafe
+  rw [← flowEq]
+  exact seededSafe
+
+/-- Strict underapplication across a named call (such as `grow` advancing
+`1/3 → 2/3` or `3/5 → 4/5`). Uses an arity-only check on `h.body` together
+with the exact transported shape to step both static `ClosureShapes` and the
+live runtime closure to the enlarged closure at `consumed.nextLocation`. -/
+theorem NamedHop.underapply_of_flow (h : NamedHop a)
+    {ready : MachineState} {extra : LocalKinds}
+    (callerShapes : ClosureShapes)
+    {decl : LCNF.LetDecl .impure} {k : LCNF.Code .impure}
+    {args : Array (LCNF.Arg .impure)} {vs : Array Value}
+    {consumed : RuntimeState}
+    (steps : OperandSteps h.entry ready extra)
+    (clear : findLocalKind? extra h.parameter = none)
+    (control : ready.control = .code (.let decl k))
+    (call : decl.value = .fvar h.parameter args)
+    (read : evalArgs ready.env args = .ok vs)
+    (nonempty : args.isEmpty = false)
+    (template : ClosureShape)
+    (sameRem : remainingArity template = remainingArity a.exactShape)
+    (templateSafe : closureFlowSafeCode s.program
+      (insertClosureShape [] h.parameter (some template)) h.body = true)
+    (under : args.size < remainingArity a.exactShape)
+    (take : takeClosureApplication ready.runtime s.runtime.nextLocation =
+      .ok (consumed, fn, d.params.size, caps)) :
+    let readyShapes := h.readyShapes callerShapes extra
+    let nextShapes := insertClosureShape readyShapes decl.fvarId
+      (closureResultShape? s.program readyShapes decl.value)
+    let nextShape : ClosureShape := { a.exactShape with fixed := caps.size + args.size }
+    let nextRuntime := Fir.Wasm.Concrete.semanticClosureResult consumed fn d.params.size (caps ++ vs)
+    let nextState : MachineState :=
+      { ready with
+        control := .code k
+        env := bind ready.env decl.fvarId (.object (.heap consumed.nextLocation))
+        runtime := nextRuntime }
+    BoundedShape nextShape ∧
+    0 < remainingArity nextShape ∧
+    findClosureShape? nextShapes decl.fvarId = some nextShape ∧
+    closureFlowSafeCode s.program nextShapes k = true ∧
+    (∃ n, CoreSteps n a.start nextState) ∧
+    nextState.program = s.program ∧
+    lookup nextState.env decl.fvarId = some (.object (.heap consumed.nextLocation)) ∧
+    LivePap nextState.runtime consumed.nextLocation fn d.params.size (caps ++ vs) := by
+  obtain ⟨_, _, _, _, _, atReady, _, ⟨_, path⟩, progEq, hit, _, _⟩ :=
+    h.transferShape callerShapes steps clear control
+  have readySafe := h.readyFlow_of_remainingArity callerShapes steps clear control
+    template sameRem templateSafe
+  obtain ⟨shape, found, _, _, _, contSafe, underShape, _⟩ :=
+    closureFlow_step_fvar call nonempty readySafe
+  rw [atReady] at found
+  cases Option.some.inj found
+  have vsSize : vs.size = args.size := evalArgs_size_of_ok read
+  have notEmpty : vs.isEmpty = false := by
+    simpa only [Array.isEmpty, vsSize] using nonempty
+  have totalUnder : (caps ++ vs).size < d.params.size := by
+    rw [Array.size_append, vsSize]
+    dsimp only [remainingArity, Capture.exactShape] at under
+    omega
+  let pending : MachineState :=
+    { pushBindFrame ready decl k with
+      control := .invokeValue (.object (.heap s.runtime.nextLocation)) vs }
+  let yielded : MachineState :=
+    { pending with
+      control := .yielded (.object (.heap consumed.nextLocation))
+      runtime := Fir.Wasm.Concrete.semanticClosureResult consumed fn d.params.size (caps ++ vs) }
+  let nextState : MachineState :=
+    { ready with
+      control := .code k
+      env := bind ready.env decl.fvarId (.object (.heap consumed.nextLocation))
+      runtime := Fir.Wasm.Concrete.semanticClosureResult consumed fn d.params.size (caps ++ vs) }
+  have step1 : coreStep ready = .next pending := by
+    simp [coreStep, control, evalLetValue, call, lookupValue, hit, read, notEmpty,
+      Bind.bind, Except.bind, Pure.pure, Except.pure, pending, pushBindFrame]
+  have step2 : coreStep pending = .next yielded := by
+    have foundFn : ready.program.findDecl? fn = some d := by
+      rw [progEq, a.found]
+    simp only [coreStep, pending, invokeClosure, pushBindFrame, take, invokeDecl, foundFn,
+      totalUnder, Bool.false_eq_true, ↓reduceIte, MachineState.withValue, alloc, yielded,
+      Fir.Wasm.Concrete.semanticClosureResult, Fir.Wasm.Concrete.semanticClosureCell]
+  have step3 : coreStep yielded = .next nextState := by
+    simp [coreStep, yielded, pending, pushBindFrame, nextState]
+  have nextBounded : BoundedShape { a.exactShape with fixed := caps.size + args.size } := by
+    dsimp only [BoundedShape, Capture.exactShape, remainingArity] at under ⊢
+    omega
+  have nextRemPos : 0 < remainingArity { a.exactShape with fixed := caps.size + args.size } := by
+    dsimp only [remainingArity, Capture.exactShape] at under ⊢
+    omega
+  have liveNext :
+      LivePap nextState.runtime consumed.nextLocation fn d.params.size (caps ++ vs) :=
+    ⟨Nat.lt_succ_self _,
+      ⟨Fir.Wasm.Concrete.semanticClosureCell fn d.params.size (caps ++ vs),
+        by simp [nextState, Fir.Wasm.Concrete.semanticClosureResult, findCell?], rfl, rfl⟩⟩
+  exact ⟨nextBounded, nextRemPos, underShape under, contSafe,
+    chain path (.step step1 (.step step2 (.step step3 (.refl _)))),
+    progEq, lookup_bind_self _ _ _, liveNext⟩
+
+/-- Constructive saturated callback entry driven by an arity-only local flow
+check on `h.body` and exact shape transport via `NamedHop.transferShape`.
+Eliminates the observed `pending`, `t`, `push`, `invoke`, `entered`, and `same`
+hypotheses of `NamedHop.enter`. -/
+theorem NamedHop.enter_of_flow (h : NamedHop a)
+    {ready : MachineState} {extra : LocalKinds}
+    (callerShapes : ClosureShapes)
+    {decl : LCNF.LetDecl .impure} {k body : LCNF.Code .impure}
+    {args : Array (LCNF.Arg .impure)} {vs : Array Value}
+    {actual : Array AbiKind} {consumed : RuntimeState}
+    (steps : OperandSteps h.entry ready extra)
+    (clear : findLocalKind? extra h.parameter = none)
+    (control : ready.control = .code (.let decl k))
+    (call : decl.value = .fvar h.parameter args)
+    (classified : args.mapM (supportedArgKind? (extra ++
+      semanticParameterLocalKinds h.receiver.params.toList h.kinds.toList)) = some actual)
+    (fits : kindsRefine actual (ks.extract caps.size ks.size) = true)
+    (read : evalArgs ready.env args = .ok vs)
+    (nonempty : args.isEmpty = false)
+    (template : ClosureShape)
+    (sameRem : remainingArity template = remainingArity a.exactShape)
+    (templateSafe : closureFlowSafeCode s.program
+      (insertClosureShape [] h.parameter (some template)) h.body = true)
+    (internal : d.value = .code body)
+    (take : takeClosureApplication ready.runtime s.runtime.nextLocation =
+      .ok (consumed, fn, d.params.size, caps)) :
+    let readyShapes := h.readyShapes callerShapes extra
+    let nextShapes := insertClosureShape readyShapes decl.fvarId
+      (closureResultShape? s.program readyShapes decl.value)
+    closureFlowSafeCode s.program nextShapes k = true ∧
+    findClosureShape? nextShapes decl.fvarId = none ∧
+    ∃ pending t,
+      coreStep ready = .next pending ∧
+      coreStep pending = .next t ∧
+      t.control = .code body ∧
+      t.frames = pending.frames ∧
+      (∃ n, CoreSteps n a.start t) ∧ pending.program = s.program ∧
+      lookup ready.env h.parameter = some (.object (.heap s.runtime.nextLocation)) ∧
+      takeClosureApplication pending.runtime s.runtime.nextLocation =
+        .ok (t.runtime, fn, d.params.size, caps) ∧
+      CallbackSource ready t decl k d (caps ++ vs) body ∧
+      invokeClosure pending (.object (.heap s.runtime.nextLocation)) vs = .next t ∧
+      (caps ++ vs).size = d.params.size ∧
+      SemanticValuesAtAbi ks.toList (caps ++ vs).toList := by
+  obtain ⟨bounded, _, _, _, _, atReady, _, _, progEq, hit, _, _⟩ :=
+    h.transferShape callerShapes steps clear control
+  have readySafe := h.readyFlow_of_remainingArity callerShapes steps clear control
+    template sameRem templateSafe
+  obtain ⟨shape, found, _, _, _, contSafe, _, satShape⟩ :=
+    closureFlow_step_fvar call nonempty readySafe
+  rw [atReady] at found
+  cases Option.some.inj found
+  have rightTyped := steps.values h.caller classified fits read
+  have vsSize : vs.size = args.size := evalArgs_size_of_ok read
+  have ksSize : ks.size = d.params.size := declarationParameterKinds?_size_of_some a.params
+  have argsEqRem : args.size = remainingArity a.exactShape := by
+    have hLen := rightTyped.length
+    simp only [Array.length_toList, Array.size_extract, Nat.min_self, ksSize, vsSize] at hLen
+    exact hLen.symm
+  have notEmpty : vs.isEmpty = false := by
+    simpa only [Array.isEmpty, vsSize] using nonempty
+  have totalArity : (caps ++ vs).size = d.params.size := by
+    rw [Array.size_append, vsSize, argsEqRem]
+    dsimp only [BoundedShape, remainingArity, Capture.exactShape] at bounded ⊢
+    omega
+  have totalNonempty : (caps ++ vs).isEmpty = false := by
+    have hPos : 0 < vs.size := by
+      cases hS : vs.size with
+      | zero => simp [Array.isEmpty, hS] at notEmpty
+      | succ _ => exact Nat.succ_pos _
+    have hTot : 0 < (caps ++ vs).size := by
+      rw [Array.size_append]
+      omega
+    cases hS : (caps ++ vs).size with
+    | zero => omega
+    | succ _ => simp [Array.isEmpty, hS]
+  let pending : MachineState :=
+    { pushBindFrame ready decl k with
+      control := .invokeValue (.object (.heap s.runtime.nextLocation)) vs }
+  have push : coreStep ready = .next pending := by
+    simp [coreStep, control, evalLetValue, call, lookupValue, hit, read, notEmpty,
+      Bind.bind, Except.bind, Pure.pure, Except.pure, pending, pushBindFrame]
+  have foundFn : ({ pending with runtime := consumed } : MachineState).program.findDecl? fn =
+      some d := by
+    change ready.program.findDecl? fn = some d
+    rw [progEq, a.found]
+  obtain ⟨env, _, invoked⟩ := invokeDecl_exact foundFn internal totalArity totalNonempty
+  let t : MachineState :=
+    { pending with runtime := consumed, control := .code body, env, joins := [] }
+  have invoke : coreStep pending = .next t := by
+    simpa only [coreStep, pending, invokeClosure, pushBindFrame, take, t] using invoked
+  obtain ⟨path, prog, hit', take', source', inv', arity', typed'⟩ :=
+    h.enter steps clear control call classified fits read nonempty push invoke rfl rfl
+  exact ⟨contSafe, satShape argsEqRem, pending, t, push, invoke, rfl, rfl,
+    path, prog, hit', take', source', inv', arity', typed'⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

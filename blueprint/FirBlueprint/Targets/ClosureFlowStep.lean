@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureRemainingArity
 import FirTalos.ConcreteReuseCapacityCacheCorrectness
 
 open Lean Lean.Compiler Fir.Wasm Fir.LeanIR.Impure
@@ -5,24 +6,63 @@ open FirTalos.Concrete
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-private theorem findClosureShape?_filter_self (shapes : ClosureShapes) (fvarId : FVarId) :
-    findClosureShape? (shapes.filter fun entry => entry.fst.name != fvarId.name) fvarId = none := by
-  induction shapes with
-  | nil => rfl
-  | cons entry _ ih =>
-    rcases entry with ⟨candidate, _⟩
-    by_cases same : candidate.name = fvarId.name
-    · simp only [List.filter_cons, same, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, ih]
-    · have bne : (candidate.name != fvarId.name) = true := bne_iff_ne.mpr same
-      have beq : (candidate.name == fvarId.name) = false := beq_eq_false_iff_ne.mpr same
-      simp only [List.filter_cons, bne, ↓reduceIte, findClosureShape?, beq, Bool.false_eq_true, ih]
-
-private theorem findClosureShape?_insertClosureShape_self
-    (shapes : ClosureShapes) (fvarId : FVarId) (shape? : Option ClosureShape) :
-    findClosureShape? (insertClosureShape shapes fvarId shape?) fvarId = shape? := by
-  cases shape? with
-  | none => exact findClosureShape?_filter_self shapes fvarId
-  | some _ => simp only [insertClosureShape, findClosureShape?, beq_self_eq_true, ↓reduceIte]
+/-- Syntax-level closure-flow step factored through the pure remaining-arity
+characterization. Recovers the tracked shape, its remaining-arity bound, the
+boundedness invariant, continuation safety, and both strict-underapplication
+and exact-saturation destination shapes. -/
+theorem closureFlow_step_fvar
+    {program : Fir.LeanIR.ImpureProgram} {decl : LCNF.LetDecl .impure}
+    {shapes : ClosureShapes} {k : LCNF.Code .impure}
+    {closureId : FVarId} {args : Array (LCNF.Arg .impure)}
+    (valueEq : decl.value = .fvar closureId args)
+    (nonempty : args.isEmpty = false)
+    (safe : closureFlowSafeCode program shapes (.let decl k) = true) :
+    ∃ shape,
+      findClosureShape? shapes closureId = some shape ∧
+      BoundedShape shape ∧
+      args.size ≤ remainingArity shape ∧
+      shape.fixed + args.size ≤ shape.arity ∧
+      closureFlowSafeCode program
+        (insertClosureShape shapes decl.fvarId
+          (closureResultShape? program shapes decl.value)) k = true ∧
+      (args.size < remainingArity shape →
+        findClosureShape?
+          (insertClosureShape shapes decl.fvarId
+            (closureResultShape? program shapes decl.value))
+          decl.fvarId =
+          some { shape with fixed := shape.fixed + args.size }) ∧
+      (args.size = remainingArity shape →
+        findClosureShape?
+          (insertClosureShape shapes decl.fvarId
+            (closureResultShape? program shapes decl.value))
+          decl.fvarId = none) := by
+  rw [closureFlowSafeCode_let, Bool.and_eq_true] at safe
+  obtain ⟨appSafe, contSafe⟩ := safe
+  rw [valueEq] at appSafe
+  obtain ⟨rem, remFound, leRem⟩ :=
+    (closureApplicationSafe_fvar_iff_remainingArity shapes closureId args).mp appSafe
+  unfold findRemainingArity? at remFound
+  cases hFound : findClosureShape? shapes closureId with
+  | none => simp [hFound] at remFound
+  | some shape =>
+    rw [hFound, Option.map_some, Option.some.injEq] at remFound
+    subst remFound
+    have pos : 0 < args.size := by
+      cases hSize : args.size with
+      | zero => simp [Array.isEmpty, hSize] at nonempty
+      | succ _ => exact Nat.succ_pos _
+    have bounded : BoundedShape shape := bounded_of_pos_le_remaining pos leRem
+    have bound : shape.fixed + args.size ≤ shape.arity :=
+      (fixed_add_le_arity_iff_le_remaining_of_pos pos).mpr leRem
+    refine ⟨shape, rfl, bounded, leRem, bound, contSafe, ?_, ?_⟩
+    · intro under
+      rw [findClosureShape?_insertClosureShape_self, valueEq,
+        closureResultShape?_fvar_nonempty program hFound nonempty]
+      simp [under]
+    · intro sat
+      rw [findClosureShape?_insertClosureShape_self, valueEq,
+        closureResultShape?_fvar_nonempty program hFound nonempty]
+      simp [sat]
 
 /-- Decompose one closure-flow-safe nonempty closure application. Recovers the
 tracked callee shape, proves the combined capture count fits the arity, carries
@@ -50,32 +90,19 @@ theorem closureFlow_step
           (insertClosureShape shapes decl.fvarId
             (closureResultShape? context.program shapes decl.value))
           decl.fvarId = none) := by
-  rw [closureFlowSafeCode_let, Bool.and_eq_true] at safe
-  obtain ⟨appSafe, contSafe⟩ := safe
-  rw [site.valueEq, closureApplicationSafe, site.nonempty] at appSafe
-  simp only [Bool.false_eq_true, ↓reduceIte] at appSafe
-  cases hFound : findClosureShape? shapes site.closureId with
-  | none =>
-    simp only [hFound, Option.any_none, Bool.false_eq_true] at appSafe
-  | some shape =>
-    simp only [hFound, Option.any_some, decide_eq_true_eq] at appSafe
-    have bound : shape.fixed + site.argumentKinds.size ≤ shape.arity := by
-      rw [site.argumentKinds_size]
-      exact appSafe
-    refine ⟨shape, rfl, bound, contSafe, ?_, ?_⟩
-    · intro under
-      rw [findClosureShape?_insertClosureShape_self]
-      have underArgs : shape.fixed + site.args.size < shape.arity := by
-        rw [← site.argumentKinds_size]
-        exact under
-      simp only [closureResultShape?, site.valueEq, hFound, site.nonempty, underArgs,
-        site.argumentKinds_size, Bind.bind, Option.bind, Bool.false_eq_true, ↓reduceIte]
-    · intro sat
-      rw [findClosureShape?_insertClosureShape_self]
-      have notUnderArgs : ¬(shape.fixed + site.args.size < shape.arity) := by
-        rw [← site.argumentKinds_size, sat]
-        exact Nat.lt_irrefl _
-      simp only [closureResultShape?, site.valueEq, hFound, site.nonempty, notUnderArgs,
-        Bind.bind, Option.bind, Bool.false_eq_true, ↓reduceIte]
+  obtain ⟨shape, found, _, _, bound, contSafe, under, sat⟩ :=
+    closureFlow_step_fvar site.valueEq site.nonempty safe
+  have pos : 0 < site.args.size := by
+    have hNonempty := site.nonempty
+    cases hSize : site.args.size with
+    | zero => simp [Array.isEmpty, hSize] at hNonempty
+    | succ _ => exact Nat.succ_pos _
+  refine ⟨shape, found, by rw [site.argumentKinds_size]; exact bound, contSafe, ?_, ?_⟩
+  · intro lt
+    rw [site.argumentKinds_size] at lt ⊢
+    exact under ((fixed_add_lt_arity_iff_lt_remaining shape site.args.size).mp lt)
+  · intro eq
+    rw [site.argumentKinds_size] at eq
+    exact sat ((fixed_add_eq_arity_iff_eq_remaining_of_pos pos).mp eq)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
