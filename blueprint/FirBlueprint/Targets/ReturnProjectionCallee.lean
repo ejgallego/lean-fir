@@ -6,7 +6,6 @@ import FirBlueprint.Targets.ReturnLocalAlignment
 import FirBlueprint.Targets.ReturnParameterKinds
 import FirBlueprint.Targets.ReturnCodeWP
 import FirBlueprint.Targets.ReturnSource
-import FirBlueprint.Targets.ReturnSlot
 import FirBlueprint.Targets.ReturnKindAt
 import FirBlueprint.Targets.ReturnProjectionSafety
 import FirBlueprint.Targets.UnifiedFragmentFunctions
@@ -68,7 +67,6 @@ theorem projection_saturated_callee
         SemanticValueAtAbi kind value) ∧
       next = consumed ∧ lookup r.calleeEnv id = some value ∧
         w = witness ∧ ExecutionState provider next after w reserve) := by
-  have supported : WasmSupported context.program := spec.contextProgram.symm ▸ spec.programSupported
   have unique : context.program.NamesUnique := spec.contextProgram.symm ▸ spec.programNamesUnique
   have lower : lowerSupported context.program = .ok sm := by rw [spec.contextProgram, spec.lowered]
   obtain ⟨generated, fn, ⟨row⟩⟩ := saturated_generated_row r unique lower spec.adapted
@@ -79,7 +77,8 @@ theorem projection_saturated_callee
   rw [body] at row
   have declaration := r.bodyEq.trans (congrArg LCNF.DeclValue.code body)
   obtain ⟨locals, kind, added, found, fits⟩ :=
-    supported_return_parameter supported r.targetFound declaration r.targetResult
+    supported_return_parameter (supportedDecl_of_lowerSupported lower r.targetFound)
+      declaration r.targetResult
   have selected : projectedKind? context.program r.target id = some kind := by
     simp [projectedKind?, added, found]
   have localEq := generated_parameter_local row added found

@@ -777,20 +777,22 @@ the two pipeline equations to select the row with the program's
 computed cache table. The caller need not supply its cache list.
 :::
 
-:::theorem "closure-origin-declaration-check" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_validation_focus") (autoDeps := false)
-For each code declaration found in a supported program, validation
-constructs a parameter table and accepts the body in that table
-with the declaration's effective result.
+:::theorem "closure-origin-declaration-check" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedDecl_of_lowerSupported, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_parameter_ids, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_validation_focus") (autoDeps := false)
+Successful lowering certifies each declaration found in the source
+program. A checked declaration has distinct parameter identifiers.
+For a code body its check gives the initial parameter table and
+validates the body at the declaration's effective result.
 :::
 
 :::proof "closure-origin-declaration-check"
-Select the declaration check from program support. If parameter
-checking failed the body could not have passed. Its successful
-branch is precisely the initial code check.
+Select the declaration from the checks performed by lowering. The
+identifier check and the body check are separate conjuncts. The
+latter requires parameter classification to succeed and uses the
+table it produces. Neither step needs a global closure-flow check.
 :::
 
 :::theorem "closure-origin-checked" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_return_parameter") (autoDeps := false)
-For a supported function returning a variable, successful effective
+For a checked declaration returning a variable, successful effective
 result classification implies that the parameter table contains the
 variable at a kind compatible with that result.
 :::
@@ -830,18 +832,6 @@ successful lookup comes from such an index, even without uniqueness.
 Track insertion through the zipped rows. Distinct names prevent a
 later entry from hiding a chosen parameter. Inverting lookup recovers
 an insertion at a matching name.
-:::
-
-:::theorem "closure-origin-value" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameter_value_at_index, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_parameter_value_capture, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_parameter_value_arg, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.saturated_parameter_value_at_index") (autoDeps := false)
-For distinct parameter names, successful binding gives the value at
-each index. At a resolved call, indices before the split read captures
-and the rest read supplied arguments with the prefix length subtracted.
-:::
-
-:::proof "closure-origin-value" (uses := "named-entry-arguments, named-entry-arity")
-Lookup survives every later binding to another name. Split the
-concatenation at the capture count and use the arity equation to
-bound the remaining index.
 :::
 
 :::theorem "closure-origin-lookup" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_lookup") (autoDeps := false)
@@ -991,16 +981,18 @@ uses the original closure once. In contrast, the
 needs another allocation to store the enlarged prefix. The two
 executions share the {bpref "unified-reuse-closure-pap-rc-prefix"}[creation proof].
 
-:::theorem "closure-origin-position" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_position, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_lookup_of_concat, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_position_concat_iff") (autoDeps := false)
-For a supported projection, lookup of the returned variable gives a
-value exactly when the parameter with that name occurs at an index
-holding that value in the captures followed by the supplied arguments.
+:::theorem "closure-origin-position" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.lookup_bindParams_value_iff") (autoDeps := false)
+Bind an argument array to parameters with distinct identifiers.
+Lookup returns a given value exactly when the identifier and value
+occur at the same index in the two arrays. For a saturated closure
+call the argument array consists of the captures followed by the
+arguments supplied at the call site.
 :::
 
-:::proof "closure-origin-position" (uses := "closure-origin-checked, closure-origin-semantic, closure-origin-kind, closure-origin-value")
-Use validation to recover the parameter index. Name uniqueness
-identifies its binding. Split the argument list at the capture count
-for the forward direction and read the chosen index for the converse.
+:::proof "closure-origin-position" (uses := "named-entry-binding-domain, named-entry-arguments, named-entry-arity")
+The binding domain locates the parameter. The rows have equal length,
+and distinct identifiers ensure that the value at that index survives
+later bindings. Reading the same index proves the converse.
 :::
 
 :::theorem "closure-origin-four" (parent := "execution") (uses := "finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.execSteps_same_count, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_source_four, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.projection_source_four_iff") (autoDeps := false)
@@ -1191,12 +1183,13 @@ parameter kind. The compiled call carries
 the continuation proof back to the let with the same reserve.
 :::
 
-:::proof "closure-origin-projection-step" (uses := "closure-origin-take, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, closure-origin-assemble, closure-origin-projection, closure-origin-dispatcher, closure-origin-position, closure-origin-four")
+:::proof "closure-origin-projection-step" (uses := "closure-origin-declaration-check, closure-origin-take, unified-reuse-closure-selection, unified-reuse-closure-compiled-site, closure-origin-assemble, closure-origin-projection, closure-origin-dispatcher, closure-origin-position, closure-origin-four")
 Invert the source take to locate the live parent and identify its
 captures. Recover the site from compilation of the let and resolve its target.
 Use the result check to justify the projection body. Saturated dispatch
 supplies the actual result slot, related state and frame guarantee.
-Match the slot to the enclosing let, identify the parameter position
+The lowered declaration gives distinct parameter names. Read the
+position from the actual binding, match the slot to the enclosing let
 and compose the continuation with the call.
 :::
 
@@ -1532,7 +1525,7 @@ the generated function. Independently, compiling a row of variables
 that resolve to object-like locals gives only object-like kinds.
 :::
 
-:::proof "closure-origin-actual" (uses := "closure-origin-entry-kinds, closure-origin-semantic, closure-origin-kind")
+:::proof "closure-origin-actual" (uses := "closure-origin-declaration-check, closure-origin-entry-kinds, closure-origin-semantic, closure-origin-kind")
 Identify the validated parameter list with the semantic list and
 select the indexed binding. For the second claim, follow the compiler
 through the variable lookups in the given context.
@@ -1604,8 +1597,9 @@ Follow the compiler fold, which appends one kind per source argument. Use length
 The closure binder is absent from the environment obtained by binding the supported caller's parameters.
 :::
 
-:::proof "closure-origin-unbound" (uses := "closure-origin-fresh")
-Program hygiene separates the new binder from every parameter. Apply the absence rule for parameter binding.
+:::proof "closure-origin-unbound" (uses := "closure-origin-declaration-check, closure-origin-fresh")
+The caller's declaration check separates the new binder from every
+parameter. Apply the absence rule for parameter binding.
 :::
 
 :::theorem "closure-origin-void" (parent := "execution") (uses := "semantic-value-at-abi, source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.validated_argument_value, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.validated_void_captures") (autoDeps := false)

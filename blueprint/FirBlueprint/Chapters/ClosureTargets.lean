@@ -2346,13 +2346,12 @@ locals from the related physical row. Every successful lookup in the
 source environment now has a related value in its assigned local.
 :::
 
-:::proof "pap-source-parameters" (uses := "named-entry-binding-domain, named-entry-arguments, named-entry-arity, concrete-runtime-relation")
-The two rows have the same length, so pairing them preserves every
-parameter name in order. Use the binding domain to find the index. Distinctness
-fixes both its semantic value and its local index, even when additional
-locals follow the parameters. Resolve the physical argument at that
-index and read it back from the initial locals. Erased lanes keep
-their positions.
+:::proof "pap-source-parameters" (uses := "closure-origin-position, named-entry-arity, concrete-runtime-relation")
+The two rows have the same length, so pairing them preserves the
+parameter names in order. Recover the identifier and its argument
+at one index. Its local index stays fixed even when more locals
+follow the parameters. Resolve the physical argument there and
+read it from the initial locals. Erased lanes keep their positions.
 :::
 
 :::theorem "pap-source-callentry" (parent := "execution") (tags := "conditional") (uses := "physical-argument-row, semantic-value-at-abi, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CallbackEntry, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.enterCallback") (autoDeps := false)

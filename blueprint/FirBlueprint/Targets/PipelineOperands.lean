@@ -34,8 +34,8 @@ theorem entry {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
     (spec : ConcreteSupportedFunction program context tail sm sf target hosts) :
     ∃ ls, addSupportedDeclarationParams? program spec.sourceDeclaration = some ls ∧
       CheckedLocals program context spec.sourceResultKind ls tail := by
-  obtain ⟨ls, added, focus⟩ := supported_validation_focus spec.programSupported
-    spec.sourceDeclarationFound spec.sourceDeclarationBody
+  obtain ⟨ls, added, focus⟩ := supported_validation_focus
+    (supportedDecl_of_lowerSupported spec.lowered spec.sourceDeclarationFound) spec.sourceDeclarationBody
   rw [spec.sourceResultSelected] at focus
   exact ⟨ls, added, ⟨⟨_, _, _, focus⟩, validated_entry_locals spec added, spec.residualLocalAlignment⟩⟩
 

@@ -3,7 +3,7 @@ import FirBlueprint.Targets.ClosureCompiledSite
 import FirBlueprint.Targets.ReturnProjectionCallee
 import FirBlueprint.Targets.ApplyResolution
 import FirBlueprint.Targets.ApplySource
-import FirBlueprint.Targets.ApplyPosition
+import FirBlueprint.Targets.ReturnSlot
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
@@ -124,8 +124,11 @@ theorem compiledProjection_step
       aligned lengths (by rw [captured, location]; exact capacity) take callee k
   subst final nextWitness
   cases Option.some.inj (resultFound.symm.trans secondFound)
-  have supported : WasmSupported context.program := spec.contextProgram.symm ▸ spec.programSupported
-  have position := (projection_position_concat_iff r supported body).mp read
+  have lower : lowerSupported context.program = .ok sm := by rw [spec.contextProgram, spec.lowered]
+  have checked := supportedDecl_of_lowerSupported lower r.targetFound
+  have distinct := NamedEntry.distinct_parameter_ids
+    (declarationParameterNamesNodup (supported_parameter_ids checked))
+  have position := (lookup_bindParams_value_iff distinct r.parametersBound).mp read
   rw [targetEq, captured, semantic] at position
   rw [targetEq] at typed
   have binding := r.parametersBound

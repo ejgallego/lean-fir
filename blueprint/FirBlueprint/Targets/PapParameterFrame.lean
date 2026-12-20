@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.NamedAlias
+import FirBlueprint.Targets.ReturnSlot
 import FirBlueprint.Targets.PapResumeIndex
 import FirBlueprint.Targets.PapResumeCall
 
@@ -57,17 +57,9 @@ theorem envOfParams
     simpa [NamedEntry.bindParams_size_eq bound] using row.semanticLength
   have names := parameterNames bindings size
   intro x value hit
-  obtain ⟨p, mem, same⟩ := (lookup_bindParams_iff bound).mp ⟨value, hit⟩
-  have eq : p.fvarId = x := congrArg FVarId.mk same
-  subst x
-  obtain ⟨i, hp⟩ := List.mem_iff_getElem?.mp mem
-  rw [Array.getElem?_toList] at hp
+  obtain ⟨i, p, hp, rfl, ha⟩ := (lookup_bindParams_value_iff distinct bound).mp hit
   obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp hp
-  rw [NamedEntry.lookup_bindParams_getElem distinct bound i hi] at hit
-  cases hit
-  have hj : i < args.size := by rwa [NamedEntry.bindParams_size_eq bound]
-  obtain ⟨k, v, hk, hv, val⟩ := row.resolveAt
-    (index := i) (by rw [Array.getElem?_toList, Array.getElem?_eq_getElem hj])
+  obtain ⟨k, v, hk, hv, val⟩ := row.resolveAt (index := i) (by rw [Array.getElem?_toList, ha])
   have entry : sf.params.toList[i]? = some (ps[i].fvarId, k) := by
     rw [bindings, List.getElem?_map, List.zip_eq_zipWith, List.getElem?_zipWith, hk,
       Array.getElem?_toList, Array.getElem?_eq_getElem hi]

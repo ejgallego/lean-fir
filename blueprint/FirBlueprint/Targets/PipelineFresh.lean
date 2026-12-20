@@ -1,4 +1,5 @@
 import FirTalos.ConcreteSupportedExportCorrectness
+import FirBlueprint.Targets.ReturnSupport
 import FirBlueprint.Targets.RcFlowTail
 import FirBlueprint.Targets.ApplyArgumentEnv
 
@@ -39,13 +40,8 @@ private theorem pipeline_entry_hygiene
     (∀ p ∈ spec.sourceDeclaration.params.toList, p.fvarId.name ≠ pap.fvarId.name) ∧
       (∀ p ∈ spec.sourceDeclaration.params.toList, p.fvarId.name ≠ decl.fvarId.name) ∧
       pap.fvarId.name ≠ decl.fvarId.name := by
-  have hMem : spec.sourceDeclaration ∈ program.decls := by
-    obtain ⟨_, i, hi, hEq, _⟩ :=
-      Array.find?_eq_some_iff_getElem.mp spec.sourceDeclarationFound
-    rw [← hEq]
-    exact Array.getElem_mem hi
-  have hDeclHyg : Fir.LeanIR.ImpureHygiene.declHygienic spec.sourceDeclaration = true :=
-    (Array.all_eq_true'.mp spec.programSupported.impureHygienic) _ hMem
+  have hDeclHyg := supportedDecl_declHygienic
+    (supportedDecl_of_lowerSupported spec.lowered spec.sourceDeclarationFound)
   have hUnique := Fir.LeanIR.ImpureHygiene.declHygienic_binderNamesUnique hDeclHyg
   unfold Fir.LeanIR.ImpureHygiene.BinderNamesUnique Fir.LeanIR.ImpureHygiene.declBinders at hUnique
   rw [spec.sourceDeclarationBody] at hUnique

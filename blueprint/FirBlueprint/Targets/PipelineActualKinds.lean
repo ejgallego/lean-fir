@@ -1,5 +1,6 @@
 import FirTalos.ConcreteFinalLcnfTyping
 import FirTalos.ConcreteResidualLocalAlignment
+import FirBlueprint.Targets.ReturnSupport
 import FirBlueprint.Targets.ReturnKindAt
 import FirBlueprint.Targets.ReturnParameterKinds
 
@@ -105,14 +106,12 @@ theorem entry_parameter_getLocal
     (paramAt : spec.sourceDeclaration.params[i]? = some param)
     (kindAt : paramKinds[i]? = some kind) :
     getLocal context param.fvarId = .ok (.localGet param.fvarId, kind) := by
-  obtain ⟨locals, added, _⟩ := spec.rootValidation rfl
+  have checked := supportedDecl_of_lowerSupported spec.lowered spec.sourceDeclarationFound
+  obtain ⟨locals, added, _⟩ := supported_validation_focus checked spec.sourceDeclarationBody
   apply validated_entry_locals spec added
   rw [validated_semantic_parameters added known]
   apply parameter_kind_at_index _ paramAt kindAt
-  have unique := Fir.LeanIR.ImpureHygiene.bindersUnique_sound
-    (spec.sourceBodyBindersUnique_of_hygienic spec.programSupported.impureHygienic)
-  have distinct := (List.pairwise_append.mp unique).1
-  unfold Fir.LeanIR.ImpureHygiene.paramIds at distinct
-  rwa [List.pairwise_map] at distinct
+  have distinct := declarationParameterNamesNodup (supported_parameter_ids checked)
+  rwa [List.Nodup, List.pairwise_map] at distinct
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
