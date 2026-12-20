@@ -13,7 +13,7 @@ make tooling-check
 ```
 
 The target builds the ordinary Lean source with FIR's artifact-cache settings
-and the same Lean toolchain as the FIR root (currently 4.34.1). A mismatched
+and the same Lean toolchain as the FIR root (`4.37.0-rc2`). A mismatched
 nested pin fails rather than producing misleading evidence. The package records
 a toolchain-specific input layout in `BUILD.json`. The target checks the raw
 module, creates the optimized and stripped diagnostic artifact,
@@ -43,7 +43,9 @@ The correctness gate requires read calls to allocate nothing, exclusive
 updates to have the same frontier growth as allocation alone regardless of
 round count, shared mutation to preserve the pre-update value with the exact
 toolchain-specific copy count, and every success or trap to rewind to the
-persistent checkpoint. Under 4.34.1, a 16-element `Array UInt32` uses the same
+persistent checkpoint. The current layout is `lean-4.37-Array-UInt32/v1`.
+
+Under 4.34.1, a 16-element `Array UInt32` uses the same
 `lean-4.34-Array-UInt32/v1` input layout as 4.34.0-rc2: a 32-byte resident
 header, eight-byte element slots, and tagged immediate UInt32 values. The
 raw 4.34.1 probe measured 160 bytes for allocation-only construction and for

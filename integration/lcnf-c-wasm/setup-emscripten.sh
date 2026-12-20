@@ -63,8 +63,7 @@ lean_build="$FIR_LCNF_C_LEAN_BUILD"
 
 emsdk_dir="$deps_root/emsdk"
 lean_src="$FIR_LCNF_C_LEAN_SOURCE"
-# The two UV stubs still have the older ABI in both accepted source commits.
-# The exact patch is checked against the selected checkout before any build.
+# Only the 4.33 and 4.34 sources use this UV patch.
 lean_patch="$lane_dir/patches/lean-4.33.0-emscripten-uv-stubs.patch"
 jobs="${FIR_WASM_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '4')}"
 
@@ -122,18 +121,20 @@ if [[ "$FIR_LCNF_C_LEAN_COMMIT" == 97c12b4b3a30da846df0acb6ea9bedffa21428ea ]]; 
   if [[ -n "$(git -C "$lean_src" ls-files --others --exclude-standard)" ]]; then
     die "Lean 4.37.0-rc2 source checkout has unreviewed untracked files"
   fi
-  if git -C "$lean_src" apply --reverse --check "$lean_437_patch" >/dev/null 2>&1; then
-    :
-  elif git -C "$lean_src" apply --check "$lean_437_patch"; then
+  if git -C "$lean_src" diff --quiet HEAD; then
     git -C "$lean_src" apply "$lean_437_patch"
-  else
-    die "Lean 4.37.0-rc2 Emscripten compatibility patch does not match the selected source"
   fi
-  modified_source="$(git -C "$lean_src" diff --name-only HEAD)"
-  expected_437_modified=$'stage0/src/CMakeLists.txt\nstage0/src/runtime/io.cpp'
-  if [[ "$modified_source" != "$expected_437_modified" ]]; then
-    die "Lean 4.37.0-rc2 source has changes outside the reviewed Emscripten patch"
-  fi
+  # Derive the expected tree from the pin and patch on both cold and cached
+  # checkouts. A reverse-applicable patch alone allows extra edits in its files.
+  (
+    cd "$lean_src"
+    scratch="$(mktemp -d "$PWD/.git/fir-verify.XXXXXXXX")"
+    trap 'rm -f "$scratch/index" && rmdir "$scratch"' EXIT
+    export GIT_INDEX_FILE="$scratch/index"
+    git read-tree HEAD
+    git apply --cached "$lean_437_patch"
+    git diff --quiet || die "Lean 4.37.0-rc2 source differs from the reviewed Emscripten patch"
+  )
   lean_prefix="$(lake -d "$repo_root" env lean --print-prefix)"
   cmp -s "$lean_prefix/include/lean/lean.h" "$lean_src/src/include/lean/lean.h" ||
     die "installed lean.h does not match Lean 4.37.0-rc2 source"

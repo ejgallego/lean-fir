@@ -151,18 +151,22 @@ changes are not acceptable performance optimizations.
 
 ## Toolchain pins
 
-- Lean identity comes from the selected `lake env lean --version`. During the
-  migration the accepted exact pairs are `4.33.0`/`d8b1897…`,
-  `4.34.0-rc2`/`6a10ac8…`, and `4.34.1`/`5045d00…`; other pairs fail closed.
+- `lake env lean --version` must match an exact version and commit in
+  [toolchain-pins.sh](toolchain-pins.sh). The current pair is
+  `4.37.0-rc2` and `97c12b4b3a30da846df0acb6ea9bedffa21428ea`.
 - Emscripten `5.0.3`, emsdk commit
   `a620cf1d71c62dfdfbb0c01fe0a371e2af2dda6c`;
 - wasi-sdk `33.0`, with per-platform release SHA-256 digests in
   `toolchain-pins.sh`.
 
-The accepted Lean sources contain two mismatched declarations in
-Emscripten-only unsupported libuv stubs. `setup-emscripten.sh` checks and
-applies the lane-local, signature-preserving patch under `patches/`; it does
-not modify the FIR or Lean semantic surface. Run
+For Lean 4.37.0-rc2, the unsupported libuv stubs already match upstream.
+The [Emscripten patch](patches/lean-4.37.0-rc2-emscripten-compat.patch)
+enables the pthread declarations used by libuv and excludes Linux-only
+headers and `renameat2`. On Emscripten, `lean_io_rename_if_new` returns
+an unsupported-operation error (`ENOSYS`). Setup checks the patched source
+and installed header before reusing the runtime. Use
+`bash integration/lcnf-c-wasm/setup-emscripten.sh --tools-only` when only
+the SDK and Binaryen tools are needed. Run
 `bash integration/lcnf-c-wasm/test-toolchain-identity.sh` for direct mismatch
 negatives before an expensive runtime build.
 
