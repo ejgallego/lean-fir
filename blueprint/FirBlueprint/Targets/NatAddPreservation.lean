@@ -1,15 +1,20 @@
 import FirBlueprint.Targets.BinaryNaturalRequest
 import FirBlueprint.Targets.NatAddCapture
 import FirBlueprint.Targets.NatAddProvider
+-- Retained solely for transitive-import compatibility with unleased downstream
+-- NatAdd* consumers; unused by the preservation proofs below.
 import FirBlueprint.Targets.NatAddTargetCall
 import FirBlueprint.Targets.NatAddCompilation
+import FirBlueprint.Targets.NatFragment
+import FirBlueprint.Targets.NatFragmentPreservation
 import FirTalos.ConcreteSupportedExportCorrectness
 
 /-!
 Preservation for the captured binary Nat.add entry from represented current
-arguments. The source call and concrete provider are executed, and allocation
-success follows from explicit headroom. The final source runtime includes the
-actual ordered external event.
+arguments. The primitive-call return law remains an independent control with
+arbitrary matching external metadata and residual address-space budget, while
+the fixed-capture export theorems specialize `NatFragment.natFragmentCompilerPreservation`
+via the exact allocation-cost identity.
 -/
 set_option autoImplicit false
 
@@ -19,24 +24,6 @@ namespace FirBlueprint.Targets
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure FirTalos
 open FirTalos.Concrete FirTalos.Correctness
-
-private theorem natAddNamedObservation
-    (runtime : RuntimeState) (leftValue rightValue : Value) (left right : Nat)
-    (leftArgument : NatArgument runtime leftValue left)
-    (rightArgument : NatArgument runtime rightValue right)
-    (observation : Observation)
-    (evaluation : ExecEvaluates validationExternals
-      (initialState natAddProgram natAddDeclaration.name #[leftValue, rightValue] runtime)
-      observation) :
-    observation = ReturnedObservation
-        (natAddCapturedFinalRuntime runtime leftValue rightValue left right)
-        (natAddCapturedFinalValue runtime left right) := by
-  obtain ⟨count, final, actualSteps, actualDone⟩ := evaluation
-  obtain ⟨steps, done, _⟩ :=
-    natAddCapturedExecution runtime leftValue rightValue left right leftArgument rightArgument
-  have same := ExecSteps.final_eq_of_done actualSteps actualDone steps done
-  subst final
-  exact ExecResult.done.inj (actualDone.symm.trans done)
 
 /-- Two represented current natural inputs determine the real primitive call
 and its complete successful-return postcondition. The provider identity is a
@@ -98,16 +85,20 @@ theorem natAddPrimitiveReturnOfRelatedInputs
       named] using post.runtime
   · exact physicalOfLane_related post.value
 
+private theorem natAddAllocationBytes_eq (left right : Nat) :
+    NatFragment.namedAllocationBytes natAddProgram ``sourceNatAdd left right =
+      naturalAllocationBytes (left + right) :=
+  rfl
+
 /-- Successful execution of the actual named captured source is preserved by
 its actual compiled export. Static lowering, canonical ABI classification,
 and the cache equation construct the target and resolved hosts before any
 invocation is selected. At invocation time, only represented live operands,
 the installed provider identity, and allocation headroom are required.
 
-The supplied source execution selects the returned value and observation;
-determinism identifies its complete final state with the captured execution.
-The target run is derived from the installed primitive and generated body,
-with Talos arguments in operand-stack order `[right, left]`. -/
+This conditional export theorem specializes `NatFragment.natFragmentCompilerPreservation`
+using uniqueness of `lowerSupported` and the exact allocation identity,
+preserving its public signature for existing consumers. -/
 theorem natAddExportPreservationOfCanonicalAbiAndCacheEmpty
     {source : Fir.Wasm.Module}
     (lowered : lowerSupported natAddProgram = .ok source)
@@ -138,32 +129,19 @@ theorem natAddExportPreservationOfCanonicalAbiAndCacheEmpty
               natAddDeclaration.name.toString initial
               [physicalOfLane (.word32 rightWord), physicalOfLane (.word32 leftWord)]
               (RefinedReturnPost resultRuntime value .tobject []) := by
-  obtain ⟨target, adapted⟩ :=
-    natAddAdaptationOfCanonicalAbiAndCacheEmpty lowered canonical cacheEmpty
-  obtain ⟨hosts, resolved, hostInstalled⟩ :=
-    natAddResolvedHostsOfCanonicalAbiAndCacheEmpty lowered canonical cacheEmpty
+  let _ := canonical
+  let _ := cacheEmpty
+  obtain ⟨symbolic, target, hosts, lowered', _, adapted, resolved, preserves⟩ :=
+    NatFragment.natFragmentCompilerPreservation
+      NatFragment.natAddSourceProgram NatFragment.natAddCanonicalTObjectProgram
+  cases Except.ok.inj (lowered'.symm.trans lowered)
   refine ⟨target, hosts, adapted, resolved, ?_⟩
   intro runtime initial witness leftValue rightValue leftWord rightWord left right
     remainingBytes related installed leftRelated rightRelated leftArgument rightArgument
-    budget fits observation value evaluation success
-  have observed := natAddNamedObservation runtime leftValue rightValue left right
-    leftArgument rightArgument observation evaluation
-  have returnedValue : natAddCapturedFinalValue runtime left right = value := by
-    simpa [observed, ReturnedObservation] using success
-  subst value
-  obtain ⟨final, physical, primitiveCall, post, _⟩ :=
-    natAddPrimitiveReturnOfRelatedInputs natAddExternalOperation rfl rfl rfl
-      runtime initial witness leftValue rightValue leftWord rightWord left right
-      remainingBytes related installed leftRelated rightRelated leftArgument rightArgument
-      budget fits
-  obtain ⟨index, exported, bound, targetRuns⟩ :=
-    natAddTargetExportOfPrimitiveCall lowered canonical adapted hostInstalled primitiveCall
-  refine ⟨natAddCapturedFinalRuntime runtime leftValue rightValue left right,
-    observed, index, exported, bound, ?_⟩
-  intro fuel enough
-  obtain ⟨values, reached, execution, reachedEq, valuesEq⟩ := targetRuns fuel enough
-  subst reached values
-  exact ⟨[physical], final, execution, post⟩
+    budget fits
+  exact preserves runtime initial witness leftValue rightValue leftWord rightWord left right
+    remainingBytes related installed leftRelated rightRelated leftArgument rightArgument
+    budget ((natAddAllocationBytes_eq left right).trans_le fits)
 
 /-- Actual compilation and host resolution precede every represented invocation
 of the retained Nat.add capture. The runtime hypotheses apply only at entry. -/
@@ -195,9 +173,15 @@ theorem natAddCompilerPreservation :
               natAddDeclaration.name.toString initial
               [physicalOfLane (.word32 rightWord), physicalOfLane (.word32 leftWord)]
               (RefinedReturnPost resultRuntime value .tobject []) := by
-  obtain ⟨source, lowered⟩ := natAddSupportedLowering.2
-  obtain ⟨target, hosts, adapted, resolved, preserves⟩ :=
-    natAddExportPreservationOfCanonicalAbiAndCacheEmpty lowered abiKind?_tobject natAddCacheEmpty
-  exact ⟨source, target, hosts, lowered, adapted, resolved, preserves⟩
+  obtain ⟨source, target, hosts, lowered, _, adapted, resolved, preserves⟩ :=
+    NatFragment.natFragmentCompilerPreservation
+      NatFragment.natAddSourceProgram NatFragment.natAddCanonicalTObjectProgram
+  refine ⟨source, target, hosts, lowered, adapted, resolved, ?_⟩
+  intro runtime initial witness leftValue rightValue leftWord rightWord left right
+    remainingBytes related installed leftRelated rightRelated leftArgument rightArgument
+    budget fits
+  exact preserves runtime initial witness leftValue rightValue leftWord rightWord left right
+    remainingBytes related installed leftRelated rightRelated leftArgument rightArgument
+    budget ((natAddAllocationBytes_eq left right).trans_le fits)
 
 end FirBlueprint.Targets
