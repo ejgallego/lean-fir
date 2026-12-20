@@ -81,8 +81,19 @@ The object-family checker follows the representations of `tobj`, `obj` and
 programs compile, and the export preserves successful charged executions on related inputs.
 :::
 
+:::proof "object-family-core"
+For each checked declaration, recover its parameter and local rows and
+compile the body with reference-count operations disabled. Keep the
+compiler's equation for the emitted functions together with their names,
+runtime imports and instruction checks. This single description of the
+module gives validation, adaptation and host resolution. At each call,
+use the same equation to locate the function, build its entry frame and
+return the result. Induct on the charged execution to supply the body
+proof at that frame.
+:::
+
 :::theorem "object-family-captures" (parent := "execution") (lean := "FirBlueprint.Targets.CapturedObjectFamilyPrograms.capturedOptionPair_preservation, FirBlueprint.Targets.CapturedObjectFamilyPrograms.capturedChainMarker_preservation, FirBlueprint.Targets.CapturedObjectFamilyPrograms.capturedBuildChoice_preservation, FirBlueprint.Targets.CapturedObjectFamilyPrograms.capturedMatchChoice_preservation") (autoDeps := false)
-Lean 4.37.0-rc1 supplies the final impure declarations through `compileEntry`.
+The pinned Lean compiler supplies the final impure declarations through `compileEntry`.
 The four exports compute the specified results for `sourceOptionPair`,
 `sourceChainMarker`, `sourceBuildChoice` and `sourceMatchChoice` on their
 encoded inputs. These instances exercise both construction and case analysis.
@@ -97,6 +108,15 @@ input encoding, source execution and allocation budget for that program.
 Checked nonpersistent increments and decrements extend the object-family language.
 Entry requires agreement between the host and witness closure descriptors so the
 host can traverse captures when it releases the last reference.
+:::
+
+:::proof "object-rc-preservation"
+Enable the two count operations in the description of compiled bodies.
+Both lower to unary imports with no result. The layout, branch selection,
+entry frame and return arguments are shared with the core proof.
+The induction on the charged execution has two additional cases.
+An increment uses the bound on the reference count. A decrement uses
+descriptor agreement when releasing a closure can release its captures.
 :::
 
 :::definition "captured-natural-costs" (parent := "contracts") (uses := "object-rc-preservation, source-runtime-model") (lean := "FirBlueprint.Targets.CapturedRealAlgorithms.EncodedNatList, FirBlueprint.Targets.CapturedRealAlgorithms.affineBytes, FirBlueprint.Targets.CapturedRealAlgorithms.lengthBytes, FirBlueprint.Targets.CapturedRealAlgorithms.sumBytes") (autoDeps := false)

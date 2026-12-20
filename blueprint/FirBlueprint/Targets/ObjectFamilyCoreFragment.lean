@@ -35,20 +35,20 @@ open FirBlueprint.Targets.CoreFragment (coreExternalImports coreSymbolicModule O
   compileCoreReturn compileCoreCaseArm PreservesWellFormedCoreExecution AllObjectFields CoreExecutionBudget)
 open private caseBodySmaller from FirBlueprint.Contracts.CoreFragment
 open private bindersUniqueOfNames from FirBlueprint.Targets.NatFragmentLowering
-open private collectReads externalImportCore Covers targetMember callTarget objectArgRows compileArgsFromRows supportedArgRows
-  ctorTagFits ctorRefines parameterRetained objectKindFacts arrayForM_ok uniqueParams altBindersSublist compilerCaseMode
+open private collectReads externalImportCore Covers targetMember callTarget objectArgRows compileArgsFromRows
+  ctorTagFits ctorRefines parameterRetained objectKindFacts arrayForM_ok altBindersSublist compilerCaseMode
   lookupObjectRow allObjectUpdates foldPreserves
   from FirBlueprint.Targets.CoreFragmentLowering
 open private firstDuplicateIndexed? hashSetOfArray insertDeclarationCall
   validateModuleShapeWithIndex validateLazyCacheInitializers validateFunctionWithIndex
   checkBinaryPhysical representativeKind from Fir.Wasm.Validate
 open private resolveImports from FirTalos.ConcreteResolver
-open private noDuplicate foldRuntimeIndex foldLocalIndex importKeysNodup
+open private noDuplicate foldRuntimeIndex importKeysNodup
   from FirBlueprint.Targets.NatFragmentAcceptance
 open private runtimeKeyMember
-  checkedImportPrefix forIn_ok foldNamedIndex indexDeclarationLookup declNameOfLookup
-  ObjectSignature objectStackMatches popObjectStack symbolicStep symbolicReadPrefix
-  objectSingleton indexedObjectLocal physicalSignature physicalSignatureAt indexOfFound
+  checkedImportPrefix forIn_ok indexDeclarationLookup declNameOfLookup
+  ObjectSignature popObjectStack symbolicStep symbolicReadPrefix
+  objectSingleton indexedObjectLocal physicalSignature physicalSignatureAt
   numericNamedSlot objectPhysicalSignature physicalLocalSlot explicitTerminal
   adaptObjectReads numericReads applyObjectCall emptyResultTypes
   numericTape depthOfReads terminalMarker physicalModule

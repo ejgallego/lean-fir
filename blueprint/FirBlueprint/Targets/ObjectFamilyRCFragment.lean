@@ -13,7 +13,7 @@ open Fir.LeanIR (ImpureProgram)
 open Fir.LeanIR.ImpureHygiene (paramIds codeBinders altsBinders declBinders)
 open FirTalos.Concrete FirTalos.Correctness
 open FirTalos (AdaptedModule LabelContext findFVar? instructions callIndex? instruction functionTerminal adapt)
-open FirBlueprint.Targets.CoreFragment (CoreReads CoreCasePath coreLocalSlot
+open FirBlueprint.Targets.CoreFragment (CoreReads CoreCasePath
   literalHostStep constructorHostStep objectProjectionHostStep)
 open private CoreLocals CoreLocals.read CoreReads.evaluate CoreState CoreState.mk CoreFrame CoreFrame.mk
   CoreFrame.write CoreFrame.state CoreFrame.related CoreFrame.slots CoreFrame.empty
