@@ -27,16 +27,17 @@ integer or floating-point lane.
 
 ## Exact commands
 
-From the Wasm worktree, inspect the frozen layout and the executable decoder:
+Inspect the original failure at the revision that recorded the bug, then
+check the current regression from the repository root.
 
 ```sh
-sed -n '760,790p' integration/talos/PLAN.md
-sed -n '70,120p' Fir/Wasm/Concrete/ClosureRuntime.lean
-sed -n '490,515p' Fir/Wasm/Concrete/Runtime.lean
+git show 7ed512359:Fir/Wasm/Concrete/ClosureRuntime.lean | sed -n '77,116p'
+git show 7ed512359:Fir/Wasm/Concrete/Runtime.lean | sed -n '490,515p'
+lake build +Fir.Wasm.Concrete.Examples:olean
 ```
 
-The plan assigns `aux3` to a static capture-descriptor index, while allocation
-writes zero, metadata validation requires zero, and ownership returns
+In that revision allocation wrote zero to `aux3` in place of the static
+capture-descriptor index, metadata validation required zero, and ownership returned
 `unsupportedOwnershipKind .closure`.
 
 ## Expected semantics

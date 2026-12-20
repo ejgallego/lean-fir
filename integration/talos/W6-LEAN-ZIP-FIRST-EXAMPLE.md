@@ -1,6 +1,6 @@
 # First W6 lean-zip example: captured stored-block compressor
 
-## Active checkpoint — 2026-09-26
+## Initializer checkpoint — 2026-09-26
 
 The checked input has arrived: W7 functional `249f476d5`, delivered by
 `W7-ROOT-20260926-003` at `82f25e39c`, defines `RetainedRC2.program` and
@@ -64,10 +64,8 @@ existing boxing-policy native-evaluation axioms; no new axiom or native
 evaluation was added. This distinguishes the achieved source result from
 the broader publication-to-return/pop milestone below.
 
-The immediate target is one real initializer's publication-to-return/pop proof,
-not yet the complete compressor theorem. The live obligation table and scope
-limits are in [the W6 frontier](PLAN.md#current-verification-frontier--2026-09-26).
-`ConcreteSupportedExport.terminatesWith_of_rootedExecEvaluates` already gives
+This example targets publication through return and caller restoration for
+one initializer. [`ConcreteSupportedExport.terminatesWith_of_rootedExecEvaluates`](FirTalos/ConcreteRootedTerminal.lean) gives
 conditional executable successful-return preservation at the exact export ABI;
 compiler admission, the ByteArray boundary, resident linking and bytes remain
 separate work.

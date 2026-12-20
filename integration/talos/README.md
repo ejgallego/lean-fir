@@ -1,8 +1,5 @@
 # Optional Talos bridge
 
-The detailed implementation, proof, and parallel-work plan is in
-[`PLAN.md`](PLAN.md).
-
 This package translates FIR's symbolic semantic-Wasm module into Talos's
 `Wasm.Module`. It is intentionally separate from FIR's default build: Talos
 is a fast-moving AGPL-3.0 project, while FIR's semantic core should not force
@@ -25,6 +22,13 @@ The adapter resolves FIR locals, symbolic branch labels, declaration calls,
 runtime imports, function indices, and exports into Talos syntax. Host
 implementations of the generated `fir.*` imports and the LCNF/Wasm simulation
 proof live in this optional package rather than in FIR's core.
+
+[ConcreteSupportedExport.terminatesWith_of_rootedExecEvaluates](FirTalos/ConcreteRootedTerminal.lean)
+derives Talos termination from a successful source evaluation, given
+current-step admission, address-space safety, cache alignment, arity and the
+entry runtime relation. See the [operation coverage](W6-COVERAGE.md) for
+individual runtime proofs and the [open proof decisions](../../coordination/STATUS.md#open-proof-decisions)
+for the remaining compiler obligations.
 
 `FirTalos.runDifferential program entry args` runs the FIR interpreter and the
 adapted Talos module together. It reports related observations, field-level
@@ -547,16 +551,13 @@ The synchronized W6.7 sequence is:
 The first public theorem follows the current production fragment rather than
 claiming all possible LCNF programs. Admission widening and W7 resident-helper
 refinement remain separate work. The detailed obligations and acceptance
-criteria live in `W6-THEOREM-ROADMAP.md`; `PLAN.md` carries the matching
-milestone table.
+criteria live in the [theorem roadmap](W6-THEOREM-ROADMAP.md).
 
-The plan also defines A0, an independent artifact lane that can run alongside
-the proof and concrete-runtime lanes. A0 owns emitter and external-engine
-runner paths and produces standards-consumable, host-backed Wasm artifacts for
-the W3--W5 semantic corpus. It consumes the frozen semantic ABI unchanged;
-concrete linear-memory layout and production ABI compatibility remain W6 work.
+The [artifact harness](artifact/) runs host-backed Wasm artifacts for the
+W3--W5 semantic corpus in external engines. It uses the semantic ABI.
+Concrete linear-memory layout and production ABI compatibility remain W6 work.
 
-The A0 corpus compares successful returns, entry arguments, reachable heaps,
+The artifact tests compare successful returns, entry arguments, reachable heaps,
 world/trace effects, and structured runtime faults against live FIR
 observations. Semantic host
 faults use the same constructor-and-fields JSON shape as the Lean oracle;

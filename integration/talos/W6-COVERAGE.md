@@ -1,9 +1,8 @@
 # W6 concrete-runtime coverage matrix
 
-This is the operation-level audit companion to `PLAN.md`. “Heap theorem”
-means a successful operation is related through `LiveHeapRel` or
-`ConcreteRuntimeRel`; it does not imply W2 lowering composition or complete
-failure correspondence. The matrix is intentionally conservative.
+“Heap theorem” means a successful operation is related through `LiveHeapRel`
+or `ConcreteRuntimeRel`. W2 lowering composition and complete failure
+correspondence require separate proofs.
 
 | `RuntimeOp` | Concrete executable | Successful refinement | Structured failures | W6.6 composition/artifact |
 |---|---|---|---|---|
