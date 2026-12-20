@@ -126,8 +126,7 @@ speedup. See [BENCHMARKING.md](BENCHMARKING.md) for the existing contract.
 
 ## Retirement and next steps
 
-The [4.34 migration](../toolchain-4.34-lane.md) is historical. Use
-`make talos-setup` for the current overlay. Its
+Use `make talos-setup` for the current overlay. Its
 [setup script](../../tooling/talos-435/setup.sh) still consumes legacy
 metadata and uses the `.deps/talos-434` scratch path. These directory
 names do not select the Lean version.

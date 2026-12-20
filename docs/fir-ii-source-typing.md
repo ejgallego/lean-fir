@@ -1,4 +1,4 @@
-# FIR II · Waves D and E · Where do closure arguments get their types?
+# Types and ownership across named closure calls
 
 [Source dispatch](../blueprint/FirBlueprint/Targets/PapSourceDispatch.lean)
 supplies the callee-typing premise of
@@ -9,7 +9,7 @@ execution and the two conditional direct-body entries. The
 [Blueprint chapter](../blueprint/FirBlueprint/Chapters/ClosureTargets.lean)
 follows the argument under `pap-source-dispatch`.
 
-## D1 · Where precision comes from
+## Where precision comes from
 
 A `tobject` local can hold a heap object or a tagged immediate. The
 [captured UInt64 projection](../blueprint/Tests/CapturedClosureEntry.lean)
@@ -24,7 +24,7 @@ kind from the operation that bound the variable. Check the raw argument
 before any lowering of a void slot to an erased argument. The proof has
 no rule converting an arbitrary source value into an erased value.
 
-## D2 · Entry, production and allocation
+## Entry, production and allocation
 
 [SourceEntry and Capture](../blueprint/FirBlueprint/Targets/PapCaptureTyping.lean)
 start at the body of an internal declaration. The client supplies typed
@@ -42,7 +42,7 @@ source step, the live payload at that address and its typed prefix.
 The address is below the next allocation. No typing of other heap cells
 is required to prove this step.
 
-## D3 · Identity and the full row
+## Identity and the full row
 
 [NamedHop](../blueprint/FirBlueprint/Targets/PapNamedTransfer.lean)
 checks the intermediary's arguments against its own effective row.
@@ -61,7 +61,18 @@ availability of those retains. Code entry and the unchanged frames
 [force saturation](../blueprint/FirBlueprint/Targets/CallSaturation.lean).
 The exact bind and the typed row in capture-first order follow.
 
-## D4 · What dispatch still requires
+The same [source proof](../blueprint/FirBlueprint/Targets/PapSourceDispatch.lean)
+also supports constructing those steps. Check the receiver body once
+with only its selected parameter known. Any caller supplying the same
+remaining arity can use this check. Follow its actual argument into
+the parameter table. A successful take at the live address identifies
+the exact target and captures. With an internal callback and the full
+remaining row, `source_dispatch_both_of_flow` constructs entry. With a
+shorter nonempty row, `NamedHop.underapply_of_flow` reaches the continuation
+with a fresh live closure. Both results keep the local check for the
+continuation. Neither claims that ownership permits every take.
+
+## What dispatch still requires
 
 [Parameter binding](../integration/talos/FirTalos/ConcreteFinalLcnfTyping.lean#L955)
 and [indexed lookup](../blueprint/FirBlueprint/Targets/ReturnKindAt.lean#L126)
@@ -69,7 +80,7 @@ type each callback binding. The proof also identifies the closure, the
 take and the declaration in the same program. No target execution,
 matcher hit or unrelated physical argument row supplies these facts.
 
-Wave C still needs a matching compiled site, typed caller locals,
+Dispatch needs a matching compiled site, typed caller locals,
 distinct callback parameters, unique declaration names, ordinary
 initial selection, origin of the called payload, object-like
 result annotations and space for reference counts. Each instance of
@@ -77,7 +88,7 @@ result annotations and space for reference counts. Each instance of
 instruction equations, related store and physical bindings. Neither
 module borrows the other's indices.
 
-## E · Where the stores come from
+## Where the stores come from
 
 [Receiver dispatch](../blueprint/FirBlueprint/Targets/PapReceiverStores.lean)
 needs origin only for the reference being called. Lift the allocating
@@ -101,7 +112,7 @@ back to the named call, after any retain. The independent
 [Allocation](../blueprint/FirBlueprint/Targets/PapAllocationStores.lean)
 can supply that earlier relation. It starts with a related runtime at
 the partial application, a related physical capture row, matching tables
-and the input resource bounds described in Wave O. It proves
+and the input resource bounds described [below](#what-must-fit-before-allocation). It proves
 the host helper returns the mapped pointer and performs any permitted
 retain. If each receiver input has a matching physical non-tagging
 scalar, a byte budget after the retain suffices to build the receiver
@@ -110,7 +121,7 @@ stores and leave the requested reserve. The two proofs compose through
 proof does not invoke this particular producer, so callers can also
 supply an independently established store.
 
-## Wave F. From the caller to the selected arm
+## From the caller to the selected arm
 
 [NumericHop](../blueprint/FirBlueprint/Targets/PapNamedPrefix.lean)
 starts just before the capture reads. It requires a related caller
@@ -134,7 +145,7 @@ The [replay regression](../bugs/FIR-BUG-wasm-none-named-replay-import.md)
 checks the import at the actual numeric call. Matching only the target
 and arity can select another capture descriptor.
 
-## Wave G. From a hit to its arguments
+## From a hit to its arguments
 
 The successful host match yields a saved application and a runtime
 related to the source after taking the closure. The closure header
@@ -155,14 +166,14 @@ zero. For other slots use the projection import of the current module.
 Both paths in `compiled_dispatch_both` now continue through these loads
 with the saved frames unchanged. No new caller premise is needed.
 
-## Wave H. Recover facts from allocation
+## Recover facts from allocation
 
 [Successful allocation](../blueprint/FirBlueprint/Targets/ClosureAllocation.lean)
 already identifies the target and descriptor, checks the arity and
 determines the extent of the object. The two checked IDs
 [look up their original entries](../blueprint/FirBlueprint/Targets/ClosureTableIds.lean).
 This lets any successful projection trace supply its own target ID.
-Wave H used an allocation equation as input. Wave O builds that
+The [allocation proof](#what-must-fit-before-allocation) builds the
 equation from the selected lookups, arity bound and budget. Neither
 direction requires the caller to prove inverse table lookups.
 
@@ -184,7 +195,7 @@ the run from an already prepared store, ordinary and filtered store
 equivalence, relocation before validation and the printed-name
 acceptance boundary as independent controls.
 
-## Wave I. Enter the adapted callback
+## Enter the adapted callback
 
 [Operand typing](../blueprint/FirBlueprint/Targets/PapOperandTyping.lean)
 locates every new object binding in the interval allocated by the
@@ -211,10 +222,10 @@ The result holds separately for each module and its numeric indices.
 
 The source execution and numeric prefix shapes are still hypotheses.
 The slot check alone cannot prove the receiver was lowered from the
-given source. Wave P checks the shapes by reduction on one program
+given source. The [concrete example](#a-concrete-use-of-the-general-theorem) checks the shapes by reduction on one program
 and uses them to instantiate the full numeric prefix.
 
-## Wave K. Void positions in actual captures
+## Void positions in actual captures
 
 The [argument trace](../blueprint/FirBlueprint/Targets/EvaluatedArguments.lean)
 pairs operands with values once. The allocation proof supplies the
@@ -235,7 +246,7 @@ cards separate these hand-built examples from claims about Lean output.
 They pass the initial supported-program check and fail the stronger
 unified-program check. Successful compilation alone leaves this open.
 
-## Wave L. Receiver assignments and saved frames
+## Receiver assignments and saved frames
 
 The [assignment check](../blueprint/FirBlueprint/Targets/PapImmediateWrites.lean)
 recognizes constant writes and imports for small storage-free constructors.
@@ -251,7 +262,7 @@ Each assignment costs two steps. Empty sequences on both sides
 recover the previous three-step box. Neither this count nor the
 presence of a saved frame proves that the callback returns.
 
-## Wave M. The same callback state
+## The same callback state
 
 The [binding domain](../blueprint/FirBlueprint/Targets/NamedAlias.lean)
 characterizes every successful lookup, even when parameters repeat.
@@ -270,7 +281,7 @@ callback. The state relation uses the function, locals, store and
 witness of that very execution. The two modules may use different
 indices and witnesses.
 
-## Wave N. How the pointer reaches the receiver
+## How the pointer reaches the receiver
 
 The [forwarding proof](../blueprint/FirBlueprint/Targets/PapForwarded.lean)
 connects the named argument compiler to the source bind. A void
@@ -288,7 +299,7 @@ no result kind. The two-module theorem supplies both facts. For callers
 that already have a numeric module, the prefix rule can still take these
 two facts directly without a lowering derivation.
 
-## Wave O. What must fit before allocation?
+## What must fit before allocation?
 
 [ClosureResources](../blueprint/FirBlueprint/Targets/ClosureResources.lean)
 asks for a representable arity, the two selected IDs and a budget for
@@ -300,7 +311,7 @@ prefix spends that reserve on one UInt64 box. Conversely, any successful
 allocation with that reserve recovers the input checks. This direction
 also identifies the old address with the aligned input cursor.
 
-## Wave P. A concrete use of the general theorem
+## A concrete use of the general theorem
 
 The example in [PapSource](../blueprint/Tests/PapSource.lean) supplies
 the actual ordinary and filtered lowerings, adapted modules and resolved
@@ -310,7 +321,7 @@ outer frames, the original proof began immediately after the first box in the
 caller. It identifies that heap by boxing in the initial store. It then
 runs the generated prefix and reaches the related callback state in
 either module. This checks that the numeric premises can all hold at
-once. Wave S below also executes the initial box and both returns.
+once. The [export test](#an-exported-execution) also executes the initial box and both returns.
 
 The [compiler test](../blueprint/Tests/CapturedClosureEntry.lean)
 separately compiles six Lean entries. Compare the source result and
@@ -321,7 +332,7 @@ Repeated use takes the same pointer from two references to one, then
 releases it. Check the caller suffix, the final capture row and erased
 lanes on the original executions.
 
-## Waves Q and R. Returning a parameter
+## Returning a parameter
 
 The [projection proof](../blueprint/FirBlueprint/Targets/PapProjectionReturn.lean)
 continues from the two states reached at callback entry. The source witness
@@ -343,7 +354,7 @@ steps from the reload to the caller's returning state. The result slot
 in the caller must fit and the receiver must return one word. The general
 dispatch and entry rules still support non-projecting bodies.
 
-## Wave S. An exported execution
+## An exported execution
 
 The test [PapSource](../blueprint/Tests/PapSource.lean) now supplies
 the entire path for one program family. For each UInt64 input and either
@@ -360,7 +371,7 @@ arbitrary-stack and arbitrary-frame intermediate result retains the old
 entry check. A successful read of the returned box does not establish a
 general exported observation relation or equivalence to Lean execution.
 
-## Wave T. Deriving room for the receiver result
+## Deriving room for the receiver result
 
 The [validated read rule](../blueprint/FirBlueprint/Targets/PapValidatedRead.lean)
 uses the local reference check already performed by Talos. The last
@@ -369,7 +380,7 @@ valid in the receiver that contains the sequence. This argument needs no
 identity between the symbolic function used to resolve an index and the
 numeric receiver. The lower-level frame lemma still accepts a bound directly.
 
-## Wave U. Which kind did the projection establish?
+## Which kind did the projection establish?
 
 A bare return introduces no local. Successful compilation therefore
 selects a binder from the parameter row. Its name suffices to recover
@@ -382,7 +393,7 @@ the validator's index and the compiler's list lookup agree. The return
 passes Lean compatibility. Related locals supply semantic typing at
 the selected binder kind. Together these establish the broad object
 representation for an object-family result. The exported example also needs
-a heap pointer to decode the box. Wave W recovers this fact from the
+a heap pointer to decode the box. The [compiled path](#where-did-the-instructions-and-pointer-come-from) recovers this fact from the
 operand that produced it.
 
 [PapSource](../blueprint/Tests/PapSource.lean) also builds a callback by
@@ -393,7 +404,7 @@ inference from compatibility. It makes no claim about what Lean emits.
 Raw projections of a byte and a void parameter through the same result
 type fail the symbolic stack check during adaptation.
 
-## Wave V. What survives the two calls?
+## What survives the two calls?
 
 The caller may need a local it never passed to either callee. The
 [return proof](../blueprint/FirBlueprint/Targets/PapProjectionReturn.lean)
@@ -410,7 +421,7 @@ an object-family closure local, the result slot and a word related at
 the caller's result kind. The shorter direct return proof still covers
 callers for which we have no relation on the other locals.
 
-## Wave W. Where did the instructions and pointer come from?
+## Where did the instructions and pointer come from?
 
 [Function selection](../blueprint/FirBlueprint/Targets/PapResumeIndex.lean)
 now supplies the actual compilation context. Matching function indices

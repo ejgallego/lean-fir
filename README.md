@@ -171,8 +171,8 @@ re-exported.
   FIR-native and compiler-native Wasm artifact paths.
 - [Package/build/client map](docs/package-build-client-map.md): configuration
   ownership and existing producer/client infrastructure across FIR and VIR.
-- `docs/pass-correctness-plan.md`: retained verification planning and
-  compiler-pass campaign; the Blueprint maintains current proof knowledge.
+- `docs/pass-correctness-plan.md`: pass correctness, observation relations and
+  the obligations for composing the compiler proofs.
 - `docs/parallel-development.md`: worktree ownership, synchronization, and
   integration workflow for concurrent agents.
 - `bugs/`: textual semantic-discrepancy cards, their required format, and

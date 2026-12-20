@@ -223,39 +223,6 @@ than depend on those local paths.
 Always resolve repository/worktree identity and exact revision before treating
 a local path as an input. Directory labels alone are insufficient.
 
-## Consolidation: the smallest useful next steps
-
-The [consumer cleanup audit](consumer-cleanup-audit.md) traces actual catalog,
-client and regression references before proposing retirement. Generated pointer
-age or absence from the VIR catalog alone is not removal evidence.
-
-1. Keep the accepted quiet-wrapper negative regressions in the tooling gate.
-   Concise output must preserve the original exit status, not merely print a
-   failure label. The exact fix is also present in official 4.34 child
-   `7cbd2978`; the four full-gate audit findings remain open separately.
-2. Keep [build-examples.md](build-examples.md) as FIR's package navigation index
-   and the VIR catalog as the existing browser campaign manifest. Expand the
-   index from reviewed package policies, without duplicating their inventories
-   or claiming all recipe directories are accepted.
-3. Standardize **source preparation**, not every application: exact Lean
-   identity, source closure with original Lake configuration, explicit entry
-   points and a path-only map to supplied dependencies. Generate setup and
-   build products privately; reject unauthorized source rematerialization.
-   The current W7 override gate is the concrete experiment for this boundary.
-4. Reuse shared publication/verifier/export utilities. Make adapter API,
-   logical types, required host providers and ownership visible in existing
-   package metadata. Do not invent a second metadata file with the same facts.
-5. Ship a truthful package-local bootstrap: load verified payload, instantiate
-   with checked providers, expose the actual typed API, and dispose. Keep
-   React controls, workload oracles and application transport in clients.
-   There is no universal FIR `.component(...)` API today.
-6. Retire superseded local staging/documentation only after identifying its
-   remaining consumer. Keep distinct backends and semantic oracles; remove
-   historical validation trees rather than create a permanent approval registry.
-
-The resulting division is simple: **source projects define what to build;
-producers define the executable and safe calls; clients define how to use it.**
-
 ## Supported private source preparation
 
 `scripts/fir-source-prepare` prepares selected module setups using the supplied
