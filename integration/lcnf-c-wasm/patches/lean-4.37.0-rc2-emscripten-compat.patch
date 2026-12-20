@@ -1,0 +1,24 @@
+diff --git a/stage0/src/CMakeLists.txt b/stage0/src/CMakeLists.txt
+index ee9a838..6974fad 100644
+--- a/stage0/src/CMakeLists.txt
++++ b/stage0/src/CMakeLists.txt
+@@ -349,3 +349,3 @@ if(CMAKE_SYSTEM_NAME MATCHES "Emscripten")
+   # Only on WebAssembly we compile LibUV ourselves
+-  set(LIBUV_EMSCRIPTEN_FLAGS "${EMSCRIPTEN_SETTINGS}")
++  set(LIBUV_EMSCRIPTEN_FLAGS "${EMSCRIPTEN_SETTINGS} -D_GNU_SOURCE")
+
+diff --git a/stage0/src/runtime/io.cpp b/stage0/src/runtime/io.cpp
+index 7d0fcd9..cbc026e 100644
+--- a/stage0/src/runtime/io.cpp
++++ b/stage0/src/runtime/io.cpp
+@@ -61,3 +61,3 @@ Authors: Leonardo de Moura, Sebastian Ullrich
+ #ifndef LEAN_WINDOWS
+-#ifndef __APPLE__
++#if !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+ #include <sys/syscall.h>
+@@ -1287,2 +1287,5 @@ extern "C" LEAN_EXPORT obj_res lean_io_rename_if_new(b_obj_arg from, b_obj_arg t
+     bool ok = renameatx_np(AT_FDCWD, from_str, AT_FDCWD, to_str, RENAME_EXCL) == 0;
++#elif defined(__EMSCRIPTEN__)
++    errno = ENOSYS;
++    bool ok = false;
+ #else

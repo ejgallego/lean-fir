@@ -7,10 +7,12 @@ deps_root="${FIR_LCNF_C_WASM_DEPS:-$repo_root/.deps/lcnf-c-wasm}"
 
 usage() {
   cat <<'EOF'
-usage: setup-emscripten.sh [--runtime-profile threaded|unthreaded]
+usage: setup-emscripten.sh [--runtime-profile threaded|unthreaded] [--tools-only]
 
 Build the pinned Lean runtime, Init, and Std archives for Emscripten.
 The selected compiler determines the exact Lean source and archive directory.
+With --tools-only, install and activate only the pinned Emscripten/Binaryen
+toolchain (skipping Lean runtime archive builds).
 EOF
 }
 
@@ -20,6 +22,7 @@ die() {
 }
 
 runtime_profile="threaded"
+tools_only=0
 while (($# > 0)); do
   case "$1" in
     --runtime-profile)
@@ -28,6 +31,10 @@ while (($# > 0)); do
       fi
       runtime_profile="$2"
       shift 2
+      ;;
+    --tools-only)
+      tools_only=1
+      shift
       ;;
     --help)
       usage
@@ -87,6 +94,13 @@ fi
 "$emsdk_dir/emsdk" install "$FIR_LCNF_C_EMSDK_VERSION"
 "$emsdk_dir/emsdk" activate "$FIR_LCNF_C_EMSDK_VERSION"
 
+if (( tools_only == 1 )); then
+  printf 'Emscripten/Binaryen %s tools are ready in %s\n' \
+    "$FIR_LCNF_C_EMSDK_VERSION" \
+    "$emsdk_dir/upstream"
+  exit 0
+fi
+
 if [[ ! -d "$lean_src/.git" ]]; then
   git init "$lean_src"
   git -C "$lean_src" remote add origin https://github.com/leanprover/lean4.git
@@ -100,7 +114,30 @@ if [[ "$lean_commit" != "$FIR_LCNF_C_LEAN_COMMIT" ]]; then
   exit 1
 fi
 
-if [[ "$FIR_LCNF_C_LEAN_COMMIT" == eb6cafb7290e8bd5f2937522d8d804f58f02bafc ]]; then
+if [[ "$FIR_LCNF_C_LEAN_COMMIT" == 97c12b4b3a30da846df0acb6ea9bedffa21428ea ]]; then
+  # Both UV stubs are fixed upstream in Lean 4.37.0-rc2, but Emscripten needs:
+  # 1) -D_GNU_SOURCE for libuv v1.53.0's pthread_{get,set}name_np in thread.c;
+  # 2) guarding <linux/fs.h> and SYS_renameat2 in stage0/src/runtime/io.cpp.
+  lean_437_patch="$lane_dir/patches/lean-4.37.0-rc2-emscripten-compat.patch"
+  if [[ -n "$(git -C "$lean_src" ls-files --others --exclude-standard)" ]]; then
+    die "Lean 4.37.0-rc2 source checkout has unreviewed untracked files"
+  fi
+  if git -C "$lean_src" apply --reverse --check "$lean_437_patch" >/dev/null 2>&1; then
+    :
+  elif git -C "$lean_src" apply --check "$lean_437_patch"; then
+    git -C "$lean_src" apply "$lean_437_patch"
+  else
+    die "Lean 4.37.0-rc2 Emscripten compatibility patch does not match the selected source"
+  fi
+  modified_source="$(git -C "$lean_src" diff --name-only HEAD)"
+  expected_437_modified=$'stage0/src/CMakeLists.txt\nstage0/src/runtime/io.cpp'
+  if [[ "$modified_source" != "$expected_437_modified" ]]; then
+    die "Lean 4.37.0-rc2 source has changes outside the reviewed Emscripten patch"
+  fi
+  lean_prefix="$(lake -d "$repo_root" env lean --print-prefix)"
+  cmp -s "$lean_prefix/include/lean/lean.h" "$lean_src/src/include/lean/lean.h" ||
+    die "installed lean.h does not match Lean 4.37.0-rc2 source"
+elif [[ "$FIR_LCNF_C_LEAN_COMMIT" == eb6cafb7290e8bd5f2937522d8d804f58f02bafc ]]; then
   source "$lane_dir/final435-runtime-patch.sh"
   lean_prefix="$(lake -d "$repo_root" env lean --print-prefix)"
   fir_lcnf_c_apply_final435_uv_patch "$lean_src" "$lean_prefix/include/lean/lean.h" \
@@ -120,6 +157,20 @@ if [[ "$modified_source" != "$expected_modified_source" ]]; then
   die "Lean source has changes outside the reviewed Emscripten UV patch"
 fi
 
+fi
+
+if [[ -f "$lean_build/lib/lean/libleanrt.a" &&
+      -f "$lean_build/lib/lean/libInit.a" &&
+      -f "$lean_build/lib/lean/libStd.a" &&
+      -f "$lean_build/libuv/src/libuv/libuv.a" &&
+      -f "$lean_build/include/lean/lean.h" ]] &&
+    fir_lcnf_c_verify_runtime_receipt "$lean_src" "$lean_build" "$runtime_profile"; then
+  printf 'Cached Emscripten %s and Lean runtime/Init/Std %s (%s) verified in %s\n' \
+    "$FIR_LCNF_C_EMSDK_VERSION" \
+    "$FIR_LCNF_C_LEAN_VERSION" \
+    "$runtime_profile" \
+    "$lean_build"
+  exit 0
 fi
 
 export EMSDK_QUIET=1

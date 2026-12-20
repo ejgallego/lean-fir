@@ -16,7 +16,8 @@ fir_lcnf_c_parse_lean_identity() {
     4.33.0:d8b18978322de05a8f3dba51ef03cf5461676c17|\
     4.34.0-rc2:6a10ac8c22beadecabdbb0919c2b50214762f91d|\
     4.34.1:5045d0056413266e57c625dcd7c365b10e377c52|\
-    4.35.0:eb6cafb7290e8bd5f2937522d8d804f58f02bafc) ;;
+    4.35.0:eb6cafb7290e8bd5f2937522d8d804f58f02bafc|\
+    4.37.0-rc2:97c12b4b3a30da846df0acb6ea9bedffa21428ea) ;;
     *)
       echo "unsupported Lean compiler identity: $version" >&2
       return 1
