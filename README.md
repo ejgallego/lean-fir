@@ -65,9 +65,8 @@ Use `make examples`, `make validate`,
 the consolidated Lean entrypoints and fixtures through Lean Beam. `make inspect`
 remains a pass-checkpoint diagnostic; it is not the semantic oracle.
 
-Use direct messages for actionable handoffs. The retired `.fir-mailbox/`
-remains offline history. `make check` runs independently of it. See current
-owners, checkpoints, and decisions in [coordination/STATUS.md](coordination/STATUS.md).
+See [live status](coordination/STATUS.md) for current owners and open proof
+decisions. Send actionable handoffs directly to the owner.
 
 The optional Talos bridge is outside the default dependency graph.
 `make talos-setup` prepares the pinned upstream Talos sources with a

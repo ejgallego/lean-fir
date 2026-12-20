@@ -18,9 +18,7 @@ landed-proof chronology is retained in
 preserves the Lean 4.33 pipeline, and `integration/talos/PLAN.md` records the
 W6/W7 implementation ledger. Owner-maintained audits retain source censuses,
 fixtures and reproduction evidence; their dated results do not override the
-current definitions or Blueprint statements. Assignments and integration
-coordination follow the canonical local mailbox and integration board.
-Tracked lane files remain milestone handoffs.
+current definitions or Blueprint statements. See [live status](../coordination/STATUS.md) for ownership.
 
 The Blueprint's [evaluation findings](../blueprint/FirBlueprint/Chapters/Experiment.lean)
 retain the original pilot's tests of conditional proofs, premise elimination
