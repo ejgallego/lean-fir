@@ -1116,13 +1116,25 @@ Module adaptation maps the function array in order and preserves
 the import count. Compare the two lookups at the resulting index.
 :::
 
+:::theorem "closure-origin-entry-frame" (parent := "execution") (uses := "closure-origin-frame, physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.generatedEntryFrame") (autoDeps := false)
+For a generated internal declaration, successful parameter binding and
+related arguments at the declared kinds give a local frame for the
+adapted function. Its parameter count equals the physical input length.
+:::
+
+:::proof "closure-origin-entry-frame"
+Read the parameter bindings from the generated row. Adaptation preserves
+the function signature, so initializing the locals gives the required
+length and the related environment at the same function.
+:::
+
 :::theorem "closure-origin-input" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedExport_entry") (autoDeps := false)
 At this index, related entry arguments and successful binding give
 the initial environment relation, the local frame size and the target
 argument count.
 :::
 
-:::proof "closure-origin-input" (uses := "closure-origin-layout")
+:::proof "closure-origin-input" (uses := "closure-origin-layout, closure-origin-entry-frame")
 Recover the generated declaration and identify the function via
 adaptation. Its entry frame gives all three properties.
 :::
@@ -1271,6 +1283,25 @@ the required source type. Transport the existing representation at
 the final store of the exact execution.
 :::
 
+:::theorem "closure-origin-reapply-frame" (parent := "execution") (uses := "closure-origin-frame, closure-origin-selected-value, concrete-runtime-relation, unified-reuse-closure-reapply-room, unified-reuse-closure-enlarged-live, unified-reuse-closure-child-count, physical-value-relation, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply_from_frame") (autoDeps := false)
+Start with a supported export, a bound nonempty input row, the matching
+entry frame and the target argument count. Assume the conditions of the
+two-call block, including room for both allocations and erased values in
+void capture positions. The export returns the selected argument at
+eleven steps plus both schedules, with the block's exact heap effects.
+It preserves every caller suffix and satisfies the public return condition
+when the selected parameter kind refines the result kind.
+:::
+
+:::proof "closure-origin-reapply-frame" (uses := "closure-origin-selected-export, closure-origin-slots, closure-origin-counted-slot, unified-reuse-closure-pap-operands-void, closure-origin-reapply, closure-origin-fuel, closure-origin-export")
+Resolve the first two destinations at entry. The residual alignment
+after the first call supplies the final destination across the second
+count sequence. Normalize void operands and run the two-call block in
+the supplied frame. Invocation, return and observation add three steps
+to the block's eight and the count edits. Read the final local and lift
+the result through the export using the selected parameter kind.
+:::
+
 :::theorem "closure-origin-reapply-export" (parent := "execution") (uses := "closure-origin-selected-value, concrete-runtime-relation, unified-reuse-closure-reapply-room, unified-reuse-closure-enlarged-live, unified-reuse-closure-child-count, physical-value-relation, return-post") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.compiledPap_rc_reapply_return") (autoDeps := false)
 Suppose an ordinary supported export creates a partial application,
 underapplies it, saturates the result and returns the selected parameter.
@@ -1293,15 +1324,10 @@ parameter kind refines the effective result kind of the export,
 every suffix also admits the public return condition at that kind.
 :::
 
-:::proof "closure-origin-reapply-export" (uses := "closure-origin-selected-export, closure-origin-slots, closure-origin-counted-slot, closure-origin-input, unified-reuse-closure-pap-operands-void, closure-origin-reapply, closure-origin-fuel, closure-origin-export")
-Resolve the first two destinations at entry. The residual alignment
-after the first call supplies the final destination across the second
-count sequence. Recover the entry frame from the argument relation,
-normalize void operands and apply the two-call block. Its eight steps
-plus the count edits reach the final return. Invocation, return and
-observation cost one unit each. The final local supplies the physical
-word and the block lifts the return through both calls. Use the selected
-parameter kind to refine that exact return when the comparison succeeds.
+:::proof "closure-origin-reapply-export" (uses := "closure-origin-input, closure-origin-reapply-frame")
+Recover the frame and argument count from the related inputs and
+adapted function index. Apply the prepared frame result at this store.
+The initial heap may already contain objects.
 :::
 
 :::theorem "closure-origin-emptycapture" (parent := "execution") (uses := "concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.noHeapCaptures_of_empty") (autoDeps := false)
@@ -1661,16 +1687,47 @@ the supplied kinds from the validated caller and compare them at
 the actual capture count.
 :::
 
+:::theorem "closure-origin-call-entry" (parent := "execution") (uses := "supported-export-package, closure-origin-row-fit, closure-origin-checked-locals, closure-origin-frame, physical-value-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.checked_call_entry") (autoDeps := false)
+Consider an ordinary checked compilation with whole-program closure
+flow. A named caller creates a partial application at a `tobject`
+binder, performs count edits and applies that binder. Given the entry
+and target lookups, declared input and result kinds, related inputs
+and the row fit at the capture count, obtain the supported export,
+compiled operands, entry frame and target argument count together.
+The checked locals for the continuation include both new bindings.
+:::
+
+:::proof "closure-origin-call-entry" (uses := "named-entry-generated, closure-origin-object-operands, closure-origin-entry-frame")
+Keep the generated declaration selected by the export. Classify the
+operands in its context and use the resulting parameter binding to
+initialize that same declaration's frame. The continuation can return
+the result or apply it again.
+:::
+
+:::theorem "closure-origin-two-sizes" (parent := "execution") (uses := "abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.twoClosure_allocationBytes") (autoDeps := false)
+Suppose the evaluated captures, compiled arguments and parameter row
+come from the same partial application. If the field count agrees with
+the fixed row and both rows fit within the arity, the two allocation
+sizes are determined by the fixed length and the combined length.
+The remaining reserve is unchanged.
+:::
+
+:::proof "closure-origin-two-sizes" (uses := "closure-origin-sizes, closure-origin-evalargs")
+Evaluation and compilation preserve the two lengths. Extracting their
+prefix from the parameter row takes exactly their sum.
+:::
+
 :::definition "closure-origin-binder-uses" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.binderUses") (autoDeps := false)
 Count the supplied variables whose names match the closure binder.
 Every occurrence counts. Erased arguments contribute zero.
 :::
 
-:::theorem "closure-origin-fresh-count" (parent := "execution") (uses := "concrete-heap-relation, closure-origin-binder-uses, unified-reuse-closure-retains-location") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.freshArgumentCount") (autoDeps := false)
+:::theorem "closure-origin-fresh-count" (parent := "execution") (uses := "concrete-heap-relation, closure-origin-binder-uses, unified-reuse-closure-retains-location") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.freshArgumentCount, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.freshBinder_mem_iff") (autoDeps := false)
 After binding a new allocation in a represented environment, the
 number of references to its address among the evaluated arguments
-equals the number of occurrences of its binder. Older heap cells and
-shadowed names are allowed.
+equals the number of occurrences of its binder. The address occurs
+exactly when that count is positive. Older heap cells and shadowed
+names are allowed.
 :::
 
 :::proof "closure-origin-fresh-count" (uses := "closure-origin-evalargs, closure-origin-older, unified-reuse-closure-count-zero")
@@ -1737,7 +1794,7 @@ host match can also succeed after the parent dies. It suffices to
 check the count bound only for a surviving captured parent.
 :::
 
-:::proof "closure-origin-short-export" (uses := "closure-origin-returned-slot, closure-origin-compatible-export, named-entry-generated, closure-origin-frame, closure-origin-object-operands, closure-origin-sizes, unified-reuse-closure-pap-rc-return, closure-origin-fresh-count, unified-reuse-closure-count-zero")
+:::proof "closure-origin-short-export" (uses := "closure-origin-returned-slot, closure-origin-compatible-export, closure-origin-call-entry, closure-origin-two-sizes, unified-reuse-closure-pap-rc-return, closure-origin-fresh-count")
 Keep the generated row when selecting the export. Its parameter
 bindings and the related inputs give the entry frame and argument count.
 Compare the combined length of both argument rows with the arity.
@@ -1796,7 +1853,7 @@ The prepared execution also exposes compatibility of the returned local
 with the declared result.
 :::
 
-:::proof "closure-origin-pipeline" (uses := "closure-origin-returned-slot, named-entry-generated, closure-origin-frame, closure-origin-object-operands, closure-origin-sizes, closure-origin-result-kind, closure-origin-named, unified-reuse-closure-pap-initial")
+:::proof "closure-origin-pipeline" (uses := "closure-origin-returned-slot, closure-origin-call-entry, closure-origin-sizes, closure-origin-result-kind, closure-origin-named, unified-reuse-closure-pap-initial")
 The generated row gives the entry frame for the very function selected
 by the export. The combined length of the two argument rows establishes
 saturation. Compose the compiler's result refinement with the callback's
@@ -1827,7 +1884,7 @@ count test holds for the number of uses of that binder. The combined
 captures remain live exactly when any use implies a surviving owner.
 :::
 
-:::proof "closure-origin-entry-criterion" (uses := "closure-origin-older, closure-origin-fresh-count, unified-reuse-closure-count-zero")
+:::proof "closure-origin-entry-criterion" (uses := "closure-origin-older, closure-origin-fresh-count")
 Every captured address would precede zero. Only the new binding can
 supply address zero, so membership is equivalent to a positive use
 count. Substitute that count in the two conditions.
@@ -1856,15 +1913,15 @@ tag. For all other compatible declared kinds the condition holds
 unconditionally.
 :::
 
-:::proof "closure-origin-checked-reapply" (uses := "named-entry-generated, closure-origin-object-operands, closure-origin-frame, closure-origin-local-step, closure-origin-argument-kinds, closure-origin-bindable, closure-origin-evaluate, closure-origin-returned-slot, closure-origin-sizes, closure-origin-entry-criterion, unified-reuse-closure-pap-initial, closure-origin-result-kind, closure-origin-reapply-export, closure-origin-compatible-export")
+:::proof "closure-origin-checked-reapply" (uses := "closure-origin-call-entry, closure-origin-two-sizes, closure-origin-local-step, closure-origin-argument-kinds, closure-origin-bindable, closure-origin-evaluate, closure-origin-returned-slot, closure-origin-sizes, closure-origin-entry-criterion, unified-reuse-closure-pap-initial, closure-origin-result-kind, closure-origin-reapply-frame, closure-origin-compatible-export")
 Keep the generated entry frame. Classify the initial operands and
 extend the local table through both bindings. The count operations
 preserve this table. Read and compile the final arguments from it.
 Their offset follows from the actual sizes of the two earlier rows.
 
 Initialize the heap and translate the count test into the two-call
-condition. Apply the named export theorem, using the effective callback
-result. The final checked slot and the physical return give the precise
+condition. Use the same frame for both calls at the effective callback
+result kind. The final checked slot and the physical return give the precise
 criterion at the caller's declared kind.
 :::
 

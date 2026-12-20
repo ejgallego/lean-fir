@@ -9,12 +9,10 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-/-- Execute the two closure applications, including both ownership schedules,
-from any represented initial runtime and a prepared entry frame. Return the
-selected argument to any caller with the exact source fuel threshold
-and the lookup effects of both takes. The combined captures remain
-live exactly when the initial survival test holds. -/
-theorem compiledPap_rc_reapply_from_frame
+section
+-- Both entry routes run the same two calls. Keep the common hypotheses in
+-- declaration order so the export for raw inputs keeps its calling convention.
+variable
     {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
     {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
     {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
@@ -57,8 +55,18 @@ theorem compiledPap_rc_reapply_from_frame
     (entry : actuals.isEmpty = false)
     (bound : bindParams spec.sourceDeclaration.params actuals = .ok env)
     {inputs : List Wasm.Value}
+
+-- Prepared frame, or raw inputs from which to derive it.
+variable
     (inputSize : inputs.length = spec.targetFunction.numParams)
     (frame : LocalFrame sf witness env (spec.targetFunction.toLocals inputs.reverse))
+    {inputKinds : Array AbiKind}
+    (indexEq : spec.targetFunctionIndex = sm.imports.size + spec.sourceFunctionIndex)
+    (known : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds)
+    (inputsRelated : ConstructorArgumentsRelated witness
+      inputKinds.toList inputs.reverse actuals.toList)
+
+variable
     (balance : rcBalance 1 steps = some owners)
     (nextBalance : rcBalance 1 later = some remaining)
     (callKindEq : checkedAbiKind decl.type = .ok callKind)
@@ -91,7 +99,21 @@ theorem compiledPap_rc_reapply_from_frame
     (state : ExecutionState provider runtime initial witness
       ((ClosureLayout.ofCaptures fields).allocationBytes +
         ((ClosureLayout.ofCaptures (params.extract 0 (captures.size + newKinds.size))).allocationBytes +
-          reserve))) :
+          reserve)))
+
+include producer targetFound kindEq heapResult fixedCompiled erased evaluated arityFits
+  parameters fixedRefine candidates allowed call nonempty entry bound balance nextBalance
+  callKindEq heapCall newCompiled arguments newRefine again positive lastKindEq lastCompiled
+  lastEvaluated arity lastRefine projection effective result safe room aligned dispatch
+  descriptors size state
+
+include inputSize frame in
+/-- Execute the two closure applications, including both ownership schedules,
+from any represented initial runtime and a prepared entry frame. Return the
+selected argument to any caller with the exact source fuel threshold
+and the lookup effects of both takes. The combined captures remain
+live exactly when the initial survival test holds. -/
+theorem compiledPap_rc_reapply_from_frame :
     ∃ (value : Value) (final : RuntimeState) (next : Wasm.Store Host)
         (nextWitness : RefinementWitness) (physical : Wasm.Value),
       ProjectedValue context.program target id (captures ++ values ++ lastValues) value ∧
@@ -152,91 +174,13 @@ theorem compiledPap_rc_reapply_from_frame
     exact projection_entry_outOfFuel_exists_iff spec entry bound (run externals).1
       (lookup_bind_self _ _ _)
 
+include indexEq known inputsRelated in
 /-- A named export runs the two closure applications, including both
 ownership schedules, from any represented initial runtime. Return the
 selected argument to any caller with the exact source fuel threshold
 and the lookup effects of both takes. The combined captures remain
 live exactly when the initial survival test holds. -/
-theorem compiledPap_rc_reapply_return
-    {program : Fir.LeanIR.ImpureProgram} {context : Fir.Wasm.Context}
-    {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
-    {module : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
-    {label : String} {target : LCNF.Decl .impure} {pap : LCNF.LetDecl .impure}
-    {env : Env} {fixed : Array (LCNF.Arg .impure)} {captures : Array Value}
-    {provider : ConcreteExternalImpl} {runtime : RuntimeState}
-    {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {papKind : AbiKind} {fields : Array AbiKind} {reserve : Nat}
-    {steps : List (Bool × Nat)} {owners : Nat}
-    (producer : pap.value = .pap target.name fixed)
-    (targetFound : context.program.findDecl? target.name = some target)
-    (kindEq : checkedAbiKind pap.type = .ok papKind)
-    (heapResult : papKind = .object ∨ papKind = .tobject)
-    {fixedCode : List Fir.Wasm.Instruction}
-    (fixedCompiled : compilePartialArguments context target fixed = .ok (fixedCode, fields))
-    (erased : ∀ pair ∈ (target.params.extract 0 fixed.size).toList.zip fixed.toList,
-      checkedAbiKind? pair.1.type = .ok none → evalArg env pair.2 = .ok .erased)
-    (evaluated : evalArgs env fixed = .ok captures)
-    (arityFits : target.params.size < UInt32.size)
-    {decl : LCNF.LetDecl .impure} {args : Array (LCNF.Arg .impure)}
-    {newCode : List Fir.Wasm.Instruction}
-    {params newKinds : Array AbiKind} {callKind : AbiKind} {values : Array Value}
-    {names : Option (Array Name)}
-    (parameters : declarationParameterKinds? context.program target = some params)
-    (fixedRefine : kindsRefine fields (params.extract 0 fields.size) = true)
-    (candidates : context.closureCandidates? = names.map fun ns =>
-      context.program.decls.filter fun d => ns.contains d.name)
-    (allowed : names.elim True (fun ns => ns.contains target.name = true))
-    (call : decl.value = .fvar pap.fvarId args)
-    (nonempty : args.isEmpty = false)
-    {last : LCNF.LetDecl .impure} {lastArgs : Array (LCNF.Arg .impure)}
-    {lastKinds : Array AbiKind} {lastCode : List Fir.Wasm.Instruction}
-    {lastValues : Array Value} {lastKind : AbiKind}
-    {later : List (Bool × Nat)} {remaining : Nat}
-    (spec : ConcreteSupportedExport program context
-      (.let pap (rcPrefix pap.fvarId steps
-        (.let decl (rcPrefix decl.fvarId later (.let last (.return last.fvarId))))))
-      sm sf module hosts label)
-    {actuals : Array Value}
-    (entry : actuals.isEmpty = false)
-    (bound : bindParams spec.sourceDeclaration.params actuals = .ok env)
-    {inputs : List Wasm.Value} {inputKinds : Array AbiKind}
-    (indexEq : spec.targetFunctionIndex = sm.imports.size + spec.sourceFunctionIndex)
-    (known : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds)
-    (inputsRelated : ConstructorArgumentsRelated witness
-      inputKinds.toList inputs.reverse actuals.toList)
-    (balance : rcBalance 1 steps = some owners)
-    (nextBalance : rcBalance 1 later = some remaining)
-    (callKindEq : checkedAbiKind decl.type = .ok callKind)
-    (heapCall : callKind = .object ∨ callKind = .tobject)
-    (newCompiled : compileArgs context args = .ok (newCode, newKinds))
-    (arguments : evalArgs (bind env pap.fvarId (.object (.heap runtime.nextLocation))) args =
-      .ok values)
-    (newRefine : kindsRefine newKinds
-      (params.extract captures.size (captures.size + newKinds.size)) = true)
-    (again : last.value = .fvar decl.fvarId lastArgs)
-    (positive : lastArgs.isEmpty = false)
-    (lastKindEq : checkedAbiKind last.type = .ok lastKind)
-    (lastCompiled : compileArgs context lastArgs = .ok (lastCode, lastKinds))
-    (lastEvaluated : evalArgs (bind (bind env pap.fvarId (.object (.heap runtime.nextLocation)))
-      decl.fvarId (.object (.heap (runtime.nextLocation + 1)))) lastArgs = .ok lastValues)
-    (arity : fixed.size + args.size + lastArgs.size = target.params.size)
-    (lastRefine : kindsRefine lastKinds (params.extract (captures ++ values).size params.size) = true)
-    {id : FVarId} {res : AbiKind}
-    (projection : target.value = .code (.return id))
-    (effective : effectiveDeclarationResultKind? target = some res)
-    (result : res.refines lastKind = true)
-    (safe : ∀ kind, findLocalKind? (semanticParameterLocalKinds target.params.toList
-      params.toList) id = some kind → kind.refines res = true ∨
-        (lastKind.isObjectLike = true → lastKind = .tobject))
-    (room : ReapplyRoom runtime owners remaining captures values)
-    (aligned : ClosureAllocationsAbiAligned context.program witness)
-    (dispatch : witness.closureDispatch = sm.closureDispatch)
-    (descriptors : witness.closureDescriptors = sm.closureDescriptors)
-    (size : sm.imports.size ≤ UInt32.size)
-    (state : ExecutionState provider runtime initial witness
-      ((ClosureLayout.ofCaptures fields).allocationBytes +
-        ((ClosureLayout.ofCaptures (params.extract 0 (captures.size + newKinds.size))).allocationBytes +
-          reserve))) :
+theorem compiledPap_rc_reapply_return :
     ∃ (value : Value) (final : RuntimeState) (next : Wasm.Store Host)
         (nextWitness : RefinementWitness) (physical : Wasm.Value),
       ProjectedValue context.program target id (captures ++ values ++ lastValues) value ∧
@@ -280,5 +224,7 @@ theorem compiledPap_rc_reapply_return
     nextBalance callKindEq heapCall newCompiled arguments newRefine again positive
     lastKindEq lastCompiled lastEvaluated arity lastRefine projection effective result
     safe room aligned dispatch descriptors size state
+
+end
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
