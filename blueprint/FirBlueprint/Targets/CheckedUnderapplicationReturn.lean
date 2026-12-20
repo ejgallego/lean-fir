@@ -1,9 +1,6 @@
 import FirBlueprint.Targets.TerminalReturn
-import FirBlueprint.Targets.ObjectCallOperands
-import FirBlueprint.Targets.NamedGenerated
-import FirBlueprint.Targets.PipelineArity
+import FirBlueprint.Targets.CheckedCallEntry
 import FirBlueprint.Targets.CompiledPapRcReturn
-import FirBlueprint.Targets.UnifiedFragmentFunctions
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
@@ -89,43 +86,28 @@ theorem checked_underapplication_return
         ∀ tail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule entry.name.toString
           (initialStore compiled.symbolic compiled.target.wasmModule provider) (inputs ++ tail)
           (RefinedReturnPost final value entryKind tail) ↔ entryKind ≠ .tagged := by
-  obtain ⟨context, sf, row, spec, entryEq, sameFn, _, unfiltered, _, _⟩ :=
-    NamedEntry.named_generated_export flow checked entryFound entryCode entryResult
-  have found : context.program.findDecl? target.name = some target := by
-    rw [spec.contextProgram, targetFound]
-  have known' : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds := by
-    rw [entryEq, known]
-  obtain ⟨env, captures, fixedCode, fields, newCode, newKinds, params, bound, fresh,
-      evaluated, supplied, fixedCompiled, newCompiled, parameters, erased,
-      fixedRefine, newRefine, bytes, rest⟩ :=
-    classified_call_operands spec.toConcreteSupportedFunction producer call papType found
-      (by rw [spec.contextProgram, entryEq]; exact typed) known' inputsRelated
+  obtain ⟨context, sf, spec, env, captures, _, fields, _, newKinds, params,
+      entryEq, unfiltered, found, bound, fresh, evaluated, supplied, fixedCompiled, newCompiled,
+      parameters, erased, fixedRefine, newRefine, bytes, frame, inputSize, rest⟩ :=
+    checked_call_entry checked flow entryFound entryCode entryResult producer call papType
+      targetFound typed known inputsRelated
   have compatible := (rest _ callType).returned (declared := entryKind) spec.sourceResultSelected (by
     rw [entryEq]
     exact entryResult)
   obtain ⟨values, arguments⟩ := supplied (.object (.heap 0))
-  obtain ⟨frame, inputSize⟩ :=
-    generatedEntryFrame row known (by rw [← entryEq]; exact bound) inputsRelated
-  rw [← sameFn] at frame inputSize
-  have count : captures.size + newKinds.size = fixed.size + args.size := by
-    rw [evalArgs_size_of_ok evaluated, compileArgs_size_of_ok newCompiled]
-  have arity := declarationParameterKinds?_size_of_some parameters
   have strict : captures.size + newKinds.size < params.size := by
-    rwa [count, arity]
+    rwa [evalArgs_size_of_ok evaluated, compileArgs_size_of_ok newCompiled,
+      declarationParameterKinds?_size_of_some parameters]
   have callResult := compiledPap_rc_return (provider := provider) (reserve := reserve)
     (names := none) producer found papType (.inr rfl) fixedCompiled erased
     evaluated arityFits parameters fixedRefine unfiltered trivial call nonempty spec
-    positive bound (by simpa using inputSize.symm) balance callType (.inr rfl) newCompiled arguments
+    positive bound inputSize balance callType (.inr rfl) newCompiled arguments
     strict newRefine frame.slots.symm frame.related size (by
-      simpa only [ClosureLayout.ofCaptures, bytes, Array.size_extract, arity,
-        count, Nat.min_eq_right under.le, Nat.min_eq_left under.le, Nat.sub_zero] using fits)
+      rwa [twoClosure_allocationBytes evaluated newCompiled parameters bytes under.le])
   rw [entryEq] at callResult bound
   have heap := (ConcreteRuntimeRel.moduleInitial compiled.symbolic.closureDispatch
     compiled.symbolic.closureDescriptors (cacheDeclarations compiled.symbolic)).heap
-  have occurrences : values.toList.countP (retainsLocation 0) = binderUses pap.fvarId args :=
-    freshArgumentCount heap frame.related arguments
-  have used : Value.object (.heap 0) ∈ values.toList ↔ 0 < binderUses pap.fvarId args := by
-    rw [← occurrences, Nat.pos_iff_ne_zero, ne_eq, retainCount_eq_zero, not_not]
+  obtain ⟨occurrences, used⟩ := freshBinder_mem_iff heap frame.related arguments
   simp only [used, occurrences] at callResult
   obtain ⟨final, next, witness, physical, cell, location, use, post, grows, repr, run, exportRun⟩ :=
     callResult

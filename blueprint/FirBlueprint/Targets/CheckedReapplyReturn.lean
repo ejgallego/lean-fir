@@ -1,9 +1,6 @@
 import FirBlueprint.Targets.TerminalReturn
-import FirBlueprint.Targets.ObjectCallOperands
-import FirBlueprint.Targets.NamedGenerated
-import FirBlueprint.Targets.PipelineArity
+import FirBlueprint.Targets.CheckedCallEntry
 import FirBlueprint.Targets.CompiledPapRcReapplyReturn
-import FirBlueprint.Targets.UnifiedFragmentFunctions
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
@@ -31,10 +28,7 @@ theorem reapply_entry_iff
     (EnlargedLive {} owners captures values ↔ (0 < binderUses id args → 1 < owners)) := by
   have empty (l : Nat) : Value.object (.heap l) ∉ captures.toList :=
     fun h => Nat.not_lt_zero _ (heapArgumentsBeforeNext invariant frame evaluated _ h)
-  have occurrences : values.toList.countP (retainsLocation 0) = binderUses id args :=
-    freshArgumentCount invariant frame supplied
-  have used : Value.object (.heap 0) ∈ values.toList ↔ 0 < binderUses id args := by
-    rw [← occurrences, Nat.pos_iff_ne_zero, ne_eq, retainCount_eq_zero, not_not]
+  obtain ⟨occurrences, used⟩ := freshBinder_mem_iff invariant frame supplied
   simp [ReapplyRoom, ReapplyEntryBudget, EnlargedCounts, EnlargedLive, empty, used, occurrences]
 
 /-- A supplied row must refine the actual callback starting at a given
@@ -136,17 +130,11 @@ theorem checked_reapply_return
           (inputs ++ tail) (RefinedReturnPost final value entryKind tail) ↔
             (entryKind = .object → ∃ l, value = .object (.heap l)) ∧
             (entryKind = .tagged → ∃ n, value = .object (.tagged n)) := by
-  obtain ⟨context, sf, row, spec, entryEq, sameFn, _, unfiltered, index, _⟩ :=
-    NamedEntry.named_generated_export flow checked entryFound entryCode entryResult
-  have found : context.program.findDecl? target.name = some target := by
-    rw [spec.contextProgram, targetFound]
-  have known' : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds := by
-    rw [entryEq, known]
-  obtain ⟨env, captures, fixedCode, fields, newCode, newKinds, params, bound, fresh,
-      evaluated, supplied, fixedCompiled, newCompiled, parameters, erased,
-      fixedRefine, newRefine, bytes, rest⟩ :=
-    classified_call_operands spec.toConcreteSupportedFunction producer call papType found
-      (by rw [spec.contextProgram, entryEq]; exact rowFits) known' inputsRelated
+  obtain ⟨context, sf, spec, env, captures, _, fields, _, newKinds, params,
+      entryEq, unfiltered, found, bound, fresh, evaluated, supplied, fixedCompiled, newCompiled,
+      parameters, erased, fixedRefine, newRefine, bytes, frame, inputSize, rest⟩ :=
+    checked_call_entry checked flow entryFound entryCode entryResult producer call papType
+      targetFound rowFits known inputsRelated
   obtain ⟨values, arguments⟩ := supplied (.object (.heap 0))
   have covered := ((LocalsBound.of_bindParams bound inputKinds).insert pap.fvarId .tobject
     (.object (.heap 0))).insert decl.fvarId callKind (.object (.heap 1))
@@ -160,11 +148,7 @@ theorem checked_reapply_return
   cases Except.ok.inj (lastType.symm.trans typed)
   have compatible := done.returned (declared := entryKind) spec.sourceResultSelected
     (by rw [entryEq]; exact entryResult)
-  obtain ⟨frame, _⟩ := generatedEntryFrame row known (by rw [← entryEq]; exact bound) inputsRelated
-  rw [← sameFn] at frame
   have arity := declarationParameterKinds?_size_of_some parameters
-  have count : captures.size + newKinds.size = fixed.size + args.size := by
-    rw [evalArgs_size_of_ok evaluated, compileArgs_size_of_ok newCompiled]
   have width : (captures ++ values).size = fixed.size + args.size := by
     rw [Array.size_append, evalArgs_size_of_ok evaluated, evalArgs_size_of_ok arguments]
   rw [saturation, ← arity, ← width] at refineLast
@@ -176,18 +160,17 @@ theorem checked_reapply_return
       reserve)
   obtain ⟨state, aligned⟩ := papInitial_state compiled.symbolic compiled.target.wasmModule
     context.program provider space (by
-      simpa only [space, ClosureLayout.ofCaptures, bytes, Array.size_extract, arity,
-        count, Nat.min_eq_right under, Nat.min_eq_left under, Nat.sub_zero] using fits)
+      rwa [show space = _ from twoClosure_allocationBytes evaluated newCompiled parameters bytes under])
   obtain ⟨guard, alive⟩ :=
     reapply_entry_iff state.related.heap frame.related evaluated arguments owners remaining
   obtain ⟨_, declared, result⟩ := targetResult
   obtain ⟨_, effective, refines⟩ := effectiveDeclarationResultKind?_of_abiKind? target declared
   obtain ⟨value, final, next, w, physical, selected, live, second, first, _, cursor, post,
       _, _, _, _, _, repr, run, timeout, exactRun, _⟩ :=
-    compiledPap_rc_reapply_return (runtime := {}) (provider := provider) (reserve := reserve)
+    compiledPap_rc_reapply_from_frame (runtime := {}) (provider := provider) (reserve := reserve)
       (names := none) producer found papType (.inr rfl) fixedCompiled erased evaluated arityFits
-      parameters fixedRefine unfiltered trivial call nonempty spec positive bound index known'
-      inputsRelated balance nextBalance callType heapCall newCompiled arguments newRefine again
+      parameters fixedRefine unfiltered trivial call nonempty spec positive bound inputSize frame
+      balance nextBalance callType heapCall newCompiled arguments newRefine again
       more lastType compiledLast read saturation refineLast projection effective
       (FirTalos.Concrete.AbiKind.refines_trans refines result) (fun _ _ => .inr objectResult)
       (guard.mpr budget) aligned rfl rfl size state

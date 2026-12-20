@@ -1,6 +1,5 @@
 import FirBlueprint.Targets.TerminalReturn
-import FirBlueprint.Targets.ObjectCallOperands
-import FirBlueprint.Targets.NamedGenerated
+import FirBlueprint.Targets.CheckedCallEntry
 import FirBlueprint.Targets.CallEffectiveResult
 import FirBlueprint.Targets.PipelineArity
 import FirBlueprint.Targets.CompiledPapRcProjectionReturn
@@ -79,17 +78,11 @@ theorem checked_projection_return_at
         ∀ callerTail, ConcreteExportTerminatesWith compiled.hosts.env compiled.target.wasmModule entry.name.toString
           start (inputs ++ callerTail)
           (ExactReturnPost next physical callerTail) := by
-  obtain ⟨context, sf, row, spec, entryEq, sameFn, _, unfiltered, _, _⟩ :=
-    NamedEntry.named_generated_export flow checked entryFound entryCode entryResult
-  have found : context.program.findDecl? target.name = some target := by
-    rw [spec.contextProgram, targetFound]
-  have known' : declarationParameterKinds? program spec.sourceDeclaration = some inputKinds := by
-    rw [entryEq, known]
-  obtain ⟨env, captures, fixedCode, fields, newCode, newKinds, params, bound, fresh,
-      evaluated, supplied, fixedCompiled, newCompiled, parameters, erased,
-      fixedRefine, newRefine, bytes, rest⟩ :=
-    classified_call_operands spec.toConcreteSupportedFunction producer call papType found
-      (by rw [spec.contextProgram, entryEq]; exact rowFits) known' inputsRelated
+  obtain ⟨context, sf, spec, env, captures, _, fields, _, newKinds, params,
+      entryEq, unfiltered, found, bound, fresh, evaluated, supplied, fixedCompiled, newCompiled,
+      parameters, erased, fixedRefine, newRefine, bytes, frame, inputSize, rest⟩ :=
+    checked_call_entry checked flow entryFound entryCode entryResult producer call papType
+      targetFound rowFits known inputsRelated
   have compatible := (rest _ callType).returned (declared := entryKind) spec.sourceResultSelected (by
     rw [entryEq]
     exact entryResult)
@@ -98,13 +91,10 @@ theorem checked_projection_return_at
   obtain ⟨_, effective, refines⟩ := effectiveDeclarationResultKind?_of_abiKind? target declared
   have saturated := (pipelineArity_eval_compile_iff evaluated newCompiled parameters).mpr saturation
   rw [saturated] at newRefine
-  obtain ⟨frame, inputSize⟩ :=
-    generatedEntryFrame row known (by rw [← entryEq]; exact bound) inputsRelated
-  rw [← sameFn] at frame inputSize
   have callResult := compiledPap_rc_projection_from_frame (provider := provider) (reserve := reserve)
     (names := none) producer found papType (.inr rfl) fixedCompiled erased
     evaluated arityFits parameters fixedRefine unfiltered trivial call nonempty spec
-    positive bound (by simpa using inputSize.symm) frame balance callType
+    positive bound inputSize frame balance callType
     projection effective (FirTalos.Concrete.AbiKind.refines_trans refines result)
     (fun _ _ => .inr objectResult) newCompiled arguments
     saturated newRefine size (by simpa only [ClosureLayout.ofCaptures, bytes] using state)
