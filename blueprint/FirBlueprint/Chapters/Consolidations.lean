@@ -3959,7 +3959,30 @@ restricted case membership requires the declaration and a successful
 name test. The lookup identifies the declaration's name.
 :::
 
-:::theorem "unified-reuse-closure-flow-step" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureFlow_step") (autoDeps := false)
+:::definition "closure-remaining-arity" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.remainingArity, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.findRemainingArity?, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ExtendsArity") (autoDeps := false)
+Subtract the number of fixed positions from the arity of a known
+closure. A missing receiver has no remaining arity. One table extends
+another for this check if every known receiver still has the same
+remaining arity. The names of the targets may differ.
+:::
+
+:::theorem "closure-flow-arity" (parent := "execution") (uses := "closure-remaining-arity") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureApplicationSafe_fvar_iff_remainingArity, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureFlowSafeCode_mono") (autoDeps := false)
+The local application check succeeds exactly when the receiver is known
+and the number of arguments fits within its remaining arity. The empty
+row copies a known receiver. Extending the table in this sense preserves
+a successful check of any code body.
+:::
+
+:::proof "closure-flow-arity"
+For a nonempty row the bound is equivalent to comparing the combined
+length with the original arity. A strict application subtracts the
+supplied length. A saturated application clears the result binding.
+Induct over the code, updating both tables at each let. Remove shadowed
+parameters inside a join and use the original tables in its continuation.
+Check each case alternative. Count operations preserve the tables.
+:::
+
+:::theorem "unified-reuse-closure-flow-step" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureFlow_step_fvar, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closureFlow_step") (autoDeps := false)
 At a nonempty application accepted by closure flow, the number of fixed
 parameters plus the new arguments cannot exceed the recorded arity.
 Underapplication records the increased count at the result variable.
@@ -3967,8 +3990,9 @@ Saturation removes any old shape there. The continuation passes the
 check with this update.
 :::
 
-:::proof "unified-reuse-closure-flow-step"
-Invert the let check and the lookup of the closure shape. Compilation
+:::proof "unified-reuse-closure-flow-step" (uses := "closure-flow-arity")
+Read the remaining arity at the let and recover the exact shape from
+the same lookup. Compilation
 preserves the number of arguments. Evaluate the two possible updates,
 including removal of any shadowed entry.
 :::

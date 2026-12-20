@@ -1,4 +1,3 @@
-import FirBlueprint.Targets.ClosureRemainingArity
 import FirTalos.ConcreteFinalLcnfTyping
 import Fir.Wasm.WellFormed
 import Fir.Wasm.Concrete.ClosureAllocationCorrectness
@@ -39,31 +38,5 @@ theorem closurePap_shape
       findClosureShape?, sizeEq]
   · simp [semanticClosureResult, findCell?]
 
-/-- Stepping `closureFlowSafeCode` across a `.pap` let-binding always passes
-the application gate and exposes the bounded exact shape in the continuation. -/
-theorem closurePap_shape_flow
-    {program : Fir.LeanIR.ImpureProgram} {shapes : ClosureShapes}
-    {decl : LCNF.LetDecl .impure} {k : LCNF.Code .impure}
-    {fn : Name} {args : Array (LCNF.Arg .impure)}
-    {target : LCNF.Decl .impure} {env : Env} {captures : Array Value}
-    (valueEq : decl.value = .pap fn args)
-    (targetFound : program.findDecl? fn = some target)
-    (evaluated : evalArgs env args = .ok captures)
-    (under : args.size < target.params.size) :
-    let next := insertClosureShape shapes decl.fvarId
-      (closureResultShape? program shapes decl.value)
-    let exact : ClosureShape := { function := fn, arity := target.params.size, fixed := captures.size }
-    BoundedShape exact ∧
-    0 < remainingArity exact ∧
-    findClosureShape? next decl.fvarId = some exact ∧
-    closureFlowSafeCode program shapes (.let decl k) =
-      closureFlowSafeCode program next k := by
-  obtain ⟨_, lt, tracked, _, _, _⟩ :=
-    closurePap_shape (shapes := shapes) (runtime := default) valueEq targetFound evaluated under
-  refine ⟨Nat.le_of_lt lt, ?_, tracked, ?_⟩
-  · dsimp only [remainingArity]
-    omega
-  · rw [closureFlowSafeCode_let, valueEq]
-    simp [closureApplicationSafe]
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

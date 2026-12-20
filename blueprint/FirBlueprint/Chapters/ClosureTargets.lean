@@ -1958,6 +1958,82 @@ a saved stack suffix. The theorem ends at entry. It does not build
 either store, establish that a call must succeed, or prove a return.
 Host-provided closures and longer chains require other arguments.
 
+## Which closure reaches a shared helper?
+
+In `Tests/CapturedClosureEntry.lean` two callers share the same compiled
+`grow` and `applyU`. One passes `right` with one of three positions fixed.
+The other passes `skip` with three of five positions fixed, including
+two erased proofs. Each leaves two arguments for `grow` and one for
+`applyU`. One returns the final argument and the other returns the first.
+The helper can share an arity check. Execution still needs the particular
+target and its captures.
+
+:::theorem "pap-source-shape" (parent := "execution") (uses := "pap-source-hop, pap-source-operands, closure-remaining-arity") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.findClosureShape?_seedClosureShapes_getElem, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.transferShape, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.readyFlow") (autoDeps := false)
+At a named call, initialize parameter shapes from the actual arguments.
+The selected parameter receives the allocation's exact descriptor.
+Suppose the receiver body passes the local check with just that parameter
+known, using any descriptor of equal remaining arity. After producer
+steps that leave the parameter unshadowed, its lookup still gives the
+original descriptor and the residual body passes the check.
+:::
+
+:::proof "pap-source-shape" (uses := "unified-reuse-closure-pap-shape, closure-flow-arity")
+Follow the allocated binder at the selected argument position.
+Distinct parameter names keep later bindings from overwriting that
+slot. The actual table extends the single binding in remaining arity.
+Transport the body check, then remove each producer's destination
+from the table as the producer runs.
+:::
+
+:::theorem "pap-source-take" (parent := "execution") (uses := "pap-source-hop, pap-source-operands, core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.applyReceiver") (autoDeps := false)
+At a nonempty application of the unshadowed parameter with evaluated
+arguments, a successful take yields the original function, arity and
+captures. The machine saves the binding frame and invokes the value
+at the allocation address.
+:::
+
+:::proof "pap-source-take" (uses := "pap-source-forward, pap-source-enter")
+Transport the live cell and the parameter lookup through the call.
+Read the payload before taking the reference, even when the take
+kills the cell. The lookup and argument evaluation determine the
+machine step.
+:::
+
+:::theorem "pap-source-underapply" (parent := "execution") (tags := "conditional") (uses := "pap-source-hop, pap-source-operands, closure-remaining-arity, core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.underapply_of_flow") (autoDeps := false)
+Under the receiver check above, supply a nonempty evaluated row shorter
+than the remaining arity. Given a successful take, the machine reaches
+the continuation with a fresh live closure. Its captures append the new
+values to the original row. The destination has the corresponding
+extended shape and the continuation passes the local check.
+:::
+
+:::proof "pap-source-underapply" (uses := "pap-source-shape, pap-source-take, unified-reuse-closure-flow-step")
+Identify the checked receiver with the actual parameter. Strict
+application updates its fixed count. The machine invokes the partial
+application, allocates the enlarged closure and binds the result.
+The heap cell and the new descriptor record the same length.
+:::
+
+:::theorem "pap-source-flow-dispatch" (parent := "execution") (tags := "conditional") (uses := "pap-source-hop, pap-source-operands, closure-remaining-arity, pap-source-callback, closure-target-directbody, closure-target-selectedsite, closure-target-scan, precise-local-semantics, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.source_dispatch_both_of_flow") (autoDeps := false)
+In the saturated dispatch setting, assume an internal callback, a
+successful take and the local receiver check above. The classified
+arguments must refine the whole remaining parameter row. Then the source
+enters the callback with typed arguments. The continuation passes the
+check with the destination shape cleared. The same conditional dispatch
+conclusions hold for both modules.
+:::
+
+:::proof "pap-source-flow-dispatch" (uses := "pap-source-shape, pap-source-take, unified-reuse-closure-flow-step, pap-source-values, closure-origin-entry, pap-source-dispatch")
+The actual row length and the checked arity bound give exact saturation.
+Use the recovered payload and declaration lookup to construct both
+source steps. Apply the dispatch result at the resulting callback entry.
+:::
+
+These arguments concern one incoming call. A separately exported helper
+could receive other inputs. Ordinary lowering can succeed even when
+the whole-program check, which starts each body with an empty table,
+rejects a use of a closure parameter.
+
 ## Which store reaches dispatch?
 
 :::theorem "pap-source-origin" (parent := "execution") (tags := "conditional") (uses := "pap-source-hop, pap-source-operands, closure-origin-payload, closure-target-scan") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.pending_origin") (autoDeps := false)
