@@ -57,7 +57,7 @@ if [[ -f "$blueprint/lean-toolchain" &&
         "$(realpath -m -- "$talos/interpreter/.lake")" != "$talos/interpreter/.lake" ||
         "$(realpath -m -- "$project/.lake")" != "$project/.lake" ||
         "$(realpath -m -- "$blueprint/.lake")" != "$blueprint/.lake" ]]; then
-    echo "Blueprint's RC1 override must use worktree-local build paths and the pinned Interpreter source" >&2
+    echo "Blueprint's override must use worktree-local build paths and the pinned Interpreter source" >&2
     exit 1
   fi
   blueprint_override="$blueprint/.lake/package-overrides.json"
@@ -65,9 +65,9 @@ fi
 
 mkdir -p "$project/.lake" "$talos/interpreter/.lake"
 
-# RC1 otherwise repeats the legacy-module advisory from Interpreter.Wasm.Wp.Defs
-# in downstream traces. Derive the local config from the authenticated upstream
-# lakefile and isolate its build outputs; neither sources nor locks are patched.
+# Avoid repeating the legacy-module advisory from Interpreter.Wasm.Wp.Defs.
+# Derive the local config from the verified upstream lakefile and isolate
+# the build outputs.
 derived="$(mktemp "$project/.lake/fir-437-lakefile.XXXXXX")"
 trap 'rm -f -- "$derived"' EXIT
 sed '/^packagesDir = /a\allowNonModules = true\nbuildDir = ".lake/build-fir-437-nonmodule"' \
@@ -109,4 +109,4 @@ if [[ -d "$talos/.lake/packages/mathlib/.git" ]]; then
   check_revision "$mathlib_rev" "$talos/.lake/packages/mathlib" Mathlib
 fi
 check_toolchain leanprover/lean4:v4.37.0-rc2 "$project/lean-toolchain"
-echo "Experimental Talos/Lean 4.37.0-rc2 project ready: Talos $talos_rev, mathlib $mathlib_rev"
+echo "Talos project ready with $(cat "$project/lean-toolchain"), Talos $talos_rev, mathlib $mathlib_rev"

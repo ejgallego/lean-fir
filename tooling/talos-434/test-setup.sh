@@ -84,4 +84,4 @@ for dependency in talos mathlib; do
   rg -q "$dependency source differs from pinned revision" "$test_dir/negative.log"
 done
 
-echo "PASS Talos 4.34 source mirror and pinned identity controls"
+echo "PASS Talos source mirror and pinned identity controls"
