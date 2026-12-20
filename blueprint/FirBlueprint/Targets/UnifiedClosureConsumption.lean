@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.UnifiedReuseClosureExtension
+import FirBlueprint.Targets.UnifiedFragmentPreservationCore
 
 open Lean Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos.Concrete FirTalos.Correctness

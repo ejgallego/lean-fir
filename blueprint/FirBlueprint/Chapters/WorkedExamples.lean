@@ -43,8 +43,8 @@ complete all-input source execution. It also has
 export], conditional on source success. Source-heap preservation has a separate
 freshness condition. The encoded-sum application corollary follows later by
 composing preservation with the available source result. The
-{bpref "nat-fragment-multistep-preservation"}[multi-step example] applies the
-fragment theorem to a body with several shared intermediate values.
+{bpref "nat-fragment-multistep-membership"}[four-let example] checks the
+fragment hypotheses for a body with shared intermediate values.
 The Core fragment examples apply their universal preservation theorem to a
 {bpref "core-fragment-option-pair-preservation"}[case with a local call] and
 {bpref "core-fragment-recursive-length-preservation"}[recursive list length].
@@ -1652,19 +1652,16 @@ places the imported `Nat.add` before the two-argument entry. The body first
 binds the literal 1, then binds $`a+b`, $`a+1` and their sum, and returns the
 last local. Both operands and intermediate results can be read by later lets.
 
-:::theorem "nat-fragment-multistep-preservation" (parent := "execution") (owner := "w6") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.NatFragment.multiStepNatFragmentCompilerPreservation") (autoDeps := false)
-For this fixed program, production lowering and symbolic validation succeed.
-Adaptation and host resolution select a module and hosts before invocation.
-Every successful named source return is preserved by that generated export
-under the {bpref "nat-fragment-compiler-preservation"}[fragment invocation
-conditions], including a budget for all four lets.
+:::theorem "nat-fragment-multistep-membership" (parent := "execution") (uses := "nat-fragment-source-rules, nat-fragment-backend-profile") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.NatFragment.multiStepSource, FirBlueprint.Targets.NatFragment.multiStepCanonical") (autoDeps := false)
+The four-let program satisfies both the source rules and the
+canonical object annotations required for
+{bpref "nat-fragment-compiler-preservation"}[fragment preservation].
+The same facts feed the executable runner and the decoded binary proof.
 :::
-
-:::proof "nat-fragment-multistep-preservation" (uses := "nat-fragment-body-check, nat-fragment-compiler-preservation")
-The Boolean source-body checker proves membership of the literal, three
-additions and return. The declaration and canonical annotation facts complete
-the premises of the fragment theorem. Specialize that theorem to the
-constructed program.
+:::proof "nat-fragment-multistep-membership" (uses := "nat-fragment-body-check, nat-add-fragment-membership")
+Check the literal, three additions and return with the Boolean
+body checker. Use the shared addition declaration and check the
+two parameters and every binder at the canonical object type.
 :::
 
 :::definition "nat-fragment-plan" (parent := "contracts") (uses := "nat-fragment-formula, nat-fragment-runner") (lean := "FirBlueprint.Targets.NatFragment.multiStepProgram, FirBlueprint.Targets.NatFragment.Multi.plan, FirBlueprint.Targets.NatFragment.Multi.beforeLast") (autoDeps := false)
@@ -1698,7 +1695,7 @@ At Talos fuel one, inputs 10 and 15 give 36. Two copies of $`2^{31}-1`
 give 6442450942. Two copies of $`2^{64}-1` give 55340232221128654846.
 These are decoded naturals in the host-provider model.
 :::
-:::proof "nat-fragment-multistep-run" (uses := "nat-fragment-diagonal, nat-fragment-executable, nat-fragment-body-check")
+:::proof "nat-fragment-multistep-run" (uses := "nat-fragment-diagonal, nat-fragment-executable, nat-fragment-multistep-membership")
 Apply the universal theorem at the checked program and substitute
 the plan. On the diagonal, the answer becomes $`3a+1`. Evaluate
 the small costs and use the one-limb bounds for the carry examples.
@@ -1783,18 +1780,29 @@ a proof excluding uniform address safety for the installed pair.
 :::
 
 
-:::theorem "nat-rooted-promotions" (parent := "execution") (uses := "nat-rooted-example, nat-add-capture, nat-fragment-plan") (lean := "FirBlueprint.Targets.NatFragment.Provider.paid, FirBlueprint.Targets.NatFragment.Provider.promotedAdd, FirBlueprint.Targets.NatFragment.Provider.promotedMulti") (autoDeps := false)
+:::theorem "nat-paid-instance" (parent := "execution") (uses := "nat-rooted-example, nat-fragment-source-rules, nat-fragment-backend-profile, invocation-budget") (lean := "FirBlueprint.Targets.NatFragment.Provider.paid") (autoDeps := false)
+For any canonical program in this fragment, take two immediate inputs,
+the predicted fuel, price and answer, and enough address space. The
+compiled invocation returns the predicted answer. The same program
+cannot satisfy the uniform address law for the addition handler.
+:::
+:::proof "nat-paid-instance" (uses := "nat-rooted-compile, nat-uniform-incompatible")
+Use the entry and decoder supplied by compilation at the predicted
+price. Separately apply the local addition obstruction to the
+generated module and its resolved table.
+:::
+
+:::theorem "nat-rooted-promotions" (parent := "execution") (uses := "nat-rooted-example, nat-add-capture, nat-fragment-plan") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.NatFragment.Provider.promotedAdd, FirBlueprint.Targets.NatFragment.Provider.promotedMulti") (autoDeps := false)
 Adding one to 2147483647 takes six source fuel units and 40
 target bytes. The four-binding example on two copies of 2147483647
 takes thirteen source fuel units and 120 bytes. The respective
 decoded results are 2147483648 and 6442450942 at every positive
 Wasm depth.
 :::
-:::proof "nat-rooted-promotions" (uses := "nat-rooted-compile, nat-uniform-incompatible, nat-add-fragment-membership, nat-fragment-diagonal")
-Substitute the two plans in the invocation theorem. The literal
-one costs zero. Each of the three additions in the second plan
-produces a promoted tag. The installed table independently rules
-out uniform address safety, even for programs that charge zero.
+:::proof "nat-rooted-promotions" (uses := "nat-paid-instance, nat-add-fragment-membership, nat-fragment-multistep-membership, nat-fragment-diagonal")
+Substitute the two plans in the general invocation result.
+The literal one costs zero. Each of the three additions in
+the second plan produces a promoted tag.
 :::
 
 
@@ -1820,7 +1828,7 @@ most one limb throughout this input range.
 
 ## Three possible traps on one entry
 
-:::definition "nat-pressure-store" (parent := "contracts") (uses := "nat-rooted-invocation, address-space") (lean := "FirBlueprint.Targets.NatFragment.Body.AtCursor, FirBlueprint.Targets.NatFragment.Body.consumed, FirBlueprint.Targets.NatFragment.Body.shifted") (autoDeps := false)
+:::definition "nat-pressure-store" (parent := "contracts") (uses := "nat-rooted-invocation, invocation-budget") (lean := "FirBlueprint.Targets.NatFragment.Body.AtCursor, FirBlueprint.Targets.NatFragment.Body.consumed, FirBlueprint.Targets.NatFragment.Body.shifted") (autoDeps := false)
 Start with no live objects at an aligned cursor between the
 heap base and the wasm32 limit, inclusive. Use a zero-filled
 prefix of that length in the mathematical store.
@@ -1853,7 +1861,7 @@ when at least 120 bytes remain. Below 40 it traps on 4294967294.
 From 40 through 79 it traps on 2147483648 after consuming 40.
 From 80 through 119 it traps on 6442450942 after consuming 80.
 :::
-:::proof "nat-pressure-entry" (uses := "nat-generated-entry, nat-rooted-refinement, nat-pressure-shift, nat-body-boundary, nat-fragment-multistep-run, source-meter-safety")
+:::proof "nat-pressure-entry" (uses := "nat-fragment-multistep-membership, nat-generated-entry, nat-rooted-refinement, nat-pressure-shift, nat-body-boundary, nat-fragment-multistep-run, source-meter-safety")
 Both parameters occur. The literal is immediate, and each
 addition promotes to a single limb. Evaluate the scan, vary
 the cursor in the frame and identify the same source

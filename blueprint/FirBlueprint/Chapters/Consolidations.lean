@@ -122,9 +122,26 @@ tables. The export returns a representation of the derived value at the
 effective result ABI and relates the final store to the derived runtime.
 :::
 
+:::theorem "unified-compilation-equations" (parent := "compiler") (uses := "declaration-support-check, symbolic-module-validation") (lean := "FirBlueprint.Targets.UnifiedFragment.compilationEquations") (autoDeps := false)
+For any impure program, a successful checked compilation identifies
+the actual symbolic module, adapted target and resolved hosts. The
+symbolic module passes validation. This result requires no fragment
+membership or closure-flow analysis.
+:::
+:::proof "unified-compilation-equations" (uses := "symbolic-module-validation")
+Inspect lowering, adaptation and resolution in order. A failed
+stage contradicts success. Resolution also rules out failed
+validation of the same symbolic module.
+:::
+
 :::theorem "unified-checked-acceptance" (parent := "compiler") (uses := "unified-program, symbolic-module-validation") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerAcceptance, FirBlueprint.Targets.UnifiedFragment.Examples.showcaseCompilerAcceptance") (autoDeps := false)
-For a unified program, a successful checked compilation supplies the compiler
-equations. The showcase proves those equations for its actual declarations.
+For a unified program, successful checked compilation supplies the
+compiler outputs together with unique names, hygiene, program support
+and an empty cache. The showcase instantiates this result.
+:::
+:::proof "unified-checked-acceptance" (uses := "unified-compilation-equations")
+Read the four compiler equations from the check. Fragment membership
+supplies the additional source, support and cache properties.
 :::
 
 :::theorem "unified-source-acceptance" (parent := "compiler") (uses := "unified-program, symbolic-module-validation") (lean := "FirBlueprint.Targets.UnifiedFragment.unifiedCompilerAcceptance_sourceOnly") (autoDeps := false)

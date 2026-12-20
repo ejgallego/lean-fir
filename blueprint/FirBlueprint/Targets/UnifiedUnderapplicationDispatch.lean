@@ -4,6 +4,7 @@ import FirBlueprint.Targets.ClosurePrefixAlignment
 import FirBlueprint.Targets.UnifiedClosureConsumption
 import FirBlueprint.Targets.UnifiedUnderapplicationArguments
 import FirBlueprint.Targets.UnifiedUnderapplicationMatch
+import FirTalos.ConcreteFinalLcnfTyping
 import FirTalos.ConcreteReuseCapacityCallCorrectness
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure

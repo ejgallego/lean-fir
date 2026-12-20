@@ -13,8 +13,6 @@ open PairProgram
 variable (s : Shape)
 
 
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
-
 /-- The physical Wasm module `s.physical s.symbolic` depends only on
 `s.taggedBinder`, erasing the parameter-kind distinction `s.taggedParam`. -/
 theorem physical_eq_of_taggedBinder_eq (s t : Shape)

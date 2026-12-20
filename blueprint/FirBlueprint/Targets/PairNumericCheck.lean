@@ -16,7 +16,6 @@ variable (q : Invocation)
   {ctx : Fir.Wasm.Context} {sym : Fir.Wasm.Module} {target : AdaptedModule}
   {hosts : FirTalos.Concrete.ResolvedHosts}
 
-
 /-- The actual call indices, retaining one witness per scheduled operation,
 including repeated calls to the same host. -/
 structure ScheduleIndices (q : Invocation) where
@@ -117,8 +116,6 @@ theorem schedule_accepted
   refine ⟨⟨q.symbolicModule, target, hosts⟩, ?_, rfl, keys, i, wasm⟩
   simp [checkUnifiedCompilation, q.lowered_schedule.1, adapted, resolved,
     Except.mapError, Bind.bind, Except.bind, pure, Except.pure]
-
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 /-- The index width is controlled by distinct count operations. Repetition
 increases the length of the path without requiring more imports. -/

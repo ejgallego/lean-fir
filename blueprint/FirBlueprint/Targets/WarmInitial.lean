@@ -13,7 +13,6 @@ open PairProgram
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape
 
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 open private closureDispatch_eq closureDescriptors_eq from FirBlueprint.Targets.ObjectModuleShape
 
 variable (s : Shape)

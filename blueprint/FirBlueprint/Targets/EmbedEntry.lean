@@ -50,7 +50,7 @@ theorem checked_store_entry_iff
         ConcreteExternalImpl.NaturalResultRefines st.host.externals impl ∧
         ConcreteExternalImpl.ScalarResultRefines st.host.externals impl := by
   obtain ⟨declared, classified⟩ := (effectiveResult_ne_none_iff_abiKind?_some d).mp result
-  obtain ⟨kinds, known, kindsSize⟩ := declarationParameterKinds_of_checked flow checked found
+  obtain ⟨kinds, known, kindsSize⟩ := declarationParameterKinds_of_checked checked found
   obtain ⟨ctx, fn, row, spec, decl, same, kind, candidates, index, eq⟩ :=
     named_generated_export flow checked found code classified
   refine ⟨kinds, ctx, fn, spec, known, kindsSize, decl, eq, ?_,

@@ -224,15 +224,9 @@ $$`\mathrm{sorryAx}\in\mathcal A(d)\;\Longrightarrow\;
   d\text{ cannot be reported as dependencies-complete}.`
 
 Lean exposes the relevant footprint through {name Lean.collectAxioms}`Lean.collectAxioms`. This is a
-required status property, not a law proved by this chapter. BP-FIR-09 reproduced
-its violation for an unassociated admitted helper at VBP `19451b0`; the reviewed
-PR475 candidate corrected that case. Consult the checked-in package
-manifest for the active VBP revision. Inspect named holes and Lean proof
-evidence when reviewing a completion claim.
-The separate review of `b2c83f7f`
-found lost simultaneous statement/proof-gap evidence. The
-{ref "pr475-status-cases"}[completion evidence cases] identify the tested
-revisions and reproduction inputs; they do not certify latest upstream behavior.
+required status property. The {ref "bp-fir-09"}[transitive-hole case]
+and {ref "pr475-status-cases"}[independent-gap case] describe how to
+test it alongside evidence for an unfinished statement.
 
 Statement adequacy, external-contract satisfiability, retained hypotheses and
 specification changes require review beyond computed status. Existing production

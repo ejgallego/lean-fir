@@ -211,6 +211,6 @@ blueprint-targets: talos-setup
 		bash ../scripts/quiet-run.sh blueprint-test-deps -- \
 			lake build +Fir.Compiler.LCNF +Fir.Wasm.Emit.ClosureDispatch +FirTalos.TrustAuditCore:olean; \
 		for test in NatAddPipeline PapSource EnlargedClosure RelocatedEntry CapturedClosureEntry \
-				ClosureRc ClosureProjection ObjectBoundary PapTargets; do \
+				ClosureRc ClosureProjection ObjectBoundary PapTargets RootedPaidExternal; do \
 			bash ../scripts/quiet-run.sh "blueprint-$$test" -- lake env lean "Tests/$$test.lean"; \
 		done

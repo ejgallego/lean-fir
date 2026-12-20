@@ -22,8 +22,6 @@ open PairProgram
 variable (s : Shape)
 
 
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
-
 /-- Both internal functions and every import are checked, including the
 extra partial-application import in the tagged layout. -/
 theorem valid : validateModule s.symbolic = .ok () :=

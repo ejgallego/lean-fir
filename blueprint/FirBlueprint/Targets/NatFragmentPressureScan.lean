@@ -20,7 +20,7 @@ variable {program : Fir.LeanIR.ImpureProgram} {entryName : Name}
 
 namespace Multi
 
-open private multiStepSource multiStepCanonical multiStepEntry multiStepBody a b parameter
+open private multiStepEntry multiStepBody a b parameter
   from FirBlueprint.Targets.NatFragmentMultiStep
 
 abbrev Profile := EntryProfile multiStepProgram `natFragmentMultiStep

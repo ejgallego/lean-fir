@@ -3,6 +3,7 @@ import FirBlueprint.Targets.NatAddProvider
 import FirBlueprint.Targets.NatAddImmediateEntry
 import FirBlueprint.Targets.NatAddCompilation
 import FirBlueprint.Targets.NatAddPreservation
+import FirBlueprint.Targets.NatAddStep
 import FirBlueprint.Targets.NatAddGeneratedModule
 import FirBlueprint.Targets.NatAddValidationStack
 import FirBlueprint.Targets.NatAddValidationMetadata
@@ -237,6 +238,6 @@ run_cmd do
       ``FirBlueprint.Targets.binaryImportReturnInstructions,
       ``FirBlueprint.Contracts.NaturalImport.externalStep_of_budget,
       ``FirBlueprint.Targets.natAddPrimitiveReturnOfRelatedInputs,
-      ``FirBlueprint.Targets.natAddExportPreservationOfCanonicalAbiAndCacheEmpty,
+      ``FirBlueprint.Targets.NatFragment.natFragmentCompilerPreservation,
       ``FirBlueprint.Targets.natAddCompilerPreservation] do
     FirTalos.TrustAudit.check endpoint FirTalos.TrustAudit.standardAxioms

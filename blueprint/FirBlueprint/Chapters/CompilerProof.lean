@@ -9,6 +9,7 @@ import FirBlueprint.Targets.NatAddTargetCall
 import FirBlueprint.Targets.NatAddProvider
 import FirBlueprint.Targets.NatAddImmediateEntry
 import FirBlueprint.Targets.NatAddPreservation
+import FirBlueprint.Targets.NatAddStep
 import FirBlueprint.Targets.NatAddFuel
 import FirBlueprint.Targets.NatFragmentMonotone
 import FirBlueprint.Targets.NatFragmentDomain
@@ -1288,27 +1289,6 @@ body and the binary call theorem with the two operands in stack order.
 :::
 
 
-:::theorem "nat-add-preservation-of-lowering" (parent := "execution") (owner := "w6") (tags := "conditional") (uses := "nat-add-capture, named-source-entry, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.natAddExportPreservationOfCanonicalAbiAndCacheEmpty") (autoDeps := false)
-Suppose production lowering succeeds on the retained capture, the classifier
-recognizes its canonical object ABI and the source cache table is empty.
-Then adaptation and resolution select one target module and one host
-environment for every invocation below.
-
-Take any related initial runtimes. Supply two represented naturals $`a,b`,
-install the concrete addition provider, and reserve at least
-`naturalAllocationBytes (a + b)` bytes in the current heap. Whenever the named
-source entry returns $`v` with final runtime $`r_f`, the generated export
-returns a word representing $`v`. Its final store satisfies the return
-postcondition for $`r_f`, including the heap, globals, world, ordered trace
-and clear failure channel.
-:::
-:::proof "nat-add-preservation-of-lowering" (uses := "nat-add-compiler-preservation")
-The capture theorem fixes the output of production lowering. Comparing
-the two successful results of the same lowering function identifies the
-supplied module with this output. The ABI and cache assumptions can be
-dropped in this argument.
-:::
-
 :::theorem "nat-add-immediate-entry" (parent := "execution") (owner := "w6") (uses := "nat-add-input-domain, concrete-runtime-relation") (lean := "FirBlueprint.Targets.natAddImmediateEntry") (autoDeps := false)
 Take an empty source runtime and initialize the target store for the module
 with the selected provider. Every pair of naturals with $`a+b \le 2^{31}-1`
@@ -1394,7 +1374,7 @@ both locals and apply the installed host call before the result write.
 :::
 
 
-:::theorem "nat-add-run-boundary" (parent := "execution") (uses := "nat-add-outcomes, concrete-export-termination, concrete-export-trap, named-source-entry, source-fuel-runner") (lean := "FirBlueprint.Targets.NatAddRun.boundary, FirBlueprint.Targets.NatAddRun.raw") (autoDeps := false)
+:::theorem "nat-add-run-boundary" (parent := "execution") (tags := "program-instance, retain-control") (uses := "nat-add-outcomes, concrete-export-termination, concrete-export-trap, named-source-entry, source-fuel-runner") (lean := "FirBlueprint.Targets.NatAddRun.boundary, FirBlueprint.Targets.NatAddRun.raw") (autoDeps := false)
 For represented natural operands, the installed provider and a valid
 starting cursor, the sum price fits exactly when the export succeeds.
 Otherwise it traps at the requested end. Given a successful named
@@ -1423,7 +1403,7 @@ the sum, so its physical representative decodes in the final heap.
 
 
 
-:::theorem "nat-add-export-instance" (parent := "execution") (uses := "nat-add-capture-result, nat-add-input-domain, source-fuel-runner, nat-add-outcomes, supported-export-package, concrete-export-termination") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.NatAddRun.add, FirBlueprint.Targets.NatAddRun.exportInstance") (autoDeps := false)
+:::theorem "nat-add-export-instance" (parent := "execution") (uses := "nat-add-capture-result, nat-add-input-domain, source-fuel-runner, nat-add-outcomes, supported-export-package, concrete-export-termination") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.NatAddRun.add, FirBlueprint.Targets.NatAddRun.exportInstance") (autoDeps := false)
 Fix one compiled package. For any represented naturals with the
 provider installed and room for the result, the named source run
 returns at fuel six and the generated export terminates with the
@@ -1784,7 +1764,7 @@ For the actual capture, the clauses and evidence are:
   * {bpref "nat-add-input-domain"}[Two decoded Nat arguments] determine the {bpref "nat-add-contract"}[canonical sum response] and its heap/cursor/world effects; source resumption appends the event. Metadata is unrestricted by this response clause, so declaration/ABI alignment remains a compiler obligation. The validation handler's conformance and domain availability are separately checked.
 *
   * Current invocation
-  * The {bpref "nat-add-preservation-of-lowering"}[theorem for a supplied module] takes two source naturals, their related concrete words and one witness relating the current source runtime to the target runtime. The compiled body supplies the order of parameters and the result local.
+  * The {bpref "nat-add-compiler-preservation"}[specialized preservation theorem] takes two source naturals, their related concrete words and one witness relating the current source runtime to the target runtime. The compiled body supplies the order of parameters and the result local.
 *
   * Installation and resources
   * Install {bpref "nat-runtime-implementation"}[the verified addition provider]. For a current heap with {name Fir.Wasm.Concrete.MemoryState.AddressSpaceBudget}`AddressSpaceBudget k`, the inequality `naturalAllocationBytes (a + b) ≤ k` suffices for the result allocation. Inputs are already represented at entry. The {bpref "nat-add-immediate-entry"}[immediate-input class] constructs such entries from the empty runtime.
@@ -2262,7 +2242,7 @@ For an implementation providing addition whose successes agree with
 validation, the same body test decides successful return on every
 entry. The restricted addition implementation meets both conditions.
 :::
-:::proof "nat-body-replay" (uses := "source-handler-replay, nat-body-layout, nat-body-recover, nat-rooted-paid, nat-rooted-refinement")
+:::proof "nat-body-replay" (uses := "source-handler-replay, nat-body-layout, nat-selected-row, nat-body-recover, nat-rooted-paid, nat-rooted-refinement")
 Transfer a successful implementation run by inclusion. In the
 opposite direction build the path of admitted steps with the
 chosen implementation, then transfer each prefix back by inclusion.
@@ -2783,7 +2763,7 @@ statement and the trust chapter explains its evidence.
 *
   * {bpref "nat-add-compiler-preservation"}[]
   * Every successful source invocation of the actual captured Nat program yields its actual compiled export's related value and full final runtime on the reviewed input/resource domain.
-  * The {bpref "nat-add-fragment-membership"}[source and backend evidence] specializes the fragment theorem. The {bpref "nat-add-preservation-of-lowering"}[conditional theorem] identifies any supplied lowering with that output.
+  * The {bpref "nat-add-fragment-membership"}[source and backend evidence] specializes the fragment theorem. Uniqueness of successful lowering identifies any supplied module with that output.
 *
   * {bpref "nat-add-export-instance"}[]
   * The generated export returns the encoded sum for every permitted pair of naturals.

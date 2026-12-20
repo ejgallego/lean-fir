@@ -191,15 +191,15 @@ Concatenate the suffixes in execution order and count internal advances separate
 tag := "named-store"
 %%%
 
-:::theorem "named-entry-generated" (parent := "execution") (uses := "supported-export-package") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.named_generated_export") (autoDeps := false)
+:::theorem "named-entry-generated" (parent := "execution") (uses := "supported-export-package, closure-flow-check") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.named_generated_export") (autoDeps := false)
 For a closure-flow-safe program accepted by the unified compiler, a named code declaration with a classified single result selects a generated row and a supported export. Both have the same function and effective result kind. The physical index adds the import count to the symbolic index.
 :::
 
-:::proof "named-entry-generated" (uses := "closure-origin-canonical")
-Recover the declaration name from lookup. Invert the checked
-compilation to get ordinary lowering, adaptation and host resolution.
-The joint construction supplies the row and the export. Its exact
-context has no candidate filter.
+:::proof "named-entry-generated" (uses := "unified-compilation-equations, closure-origin-canonical")
+Use the equations for the checked outputs. The canonical export
+proof selects the row and returns the name from lookup. It needs
+the whole-program flow check to fill the supported function's
+program support field.
 :::
 
 :::theorem "named-entry-actuals" (parent := "execution") (uses := "concrete-state-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.arity, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.entryEnv") (autoDeps := false)
@@ -252,7 +252,7 @@ supplies the selected code for the first step and the local layout
 for the physical frame.
 :::
 
-:::theorem "named-entry-checked" (parent := "execution") (uses := "lcnf-entry-condition, supported-export-package, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.checked_entry") (autoDeps := false)
+:::theorem "named-entry-checked" (parent := "execution") (uses := "lcnf-entry-condition, supported-export-package, closure-flow-check, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.checked_entry") (autoDeps := false)
 For a checked program with safe closure flow, select a supported
 export for a positive-arity declaration with known parameter and
 result kinds. Each represented invocation satisfying the store,
@@ -435,20 +435,26 @@ Publication initializes the slot. The two final cache domains would disagree, co
 tag := "argument-readback"
 %%%
 
-:::theorem "named-entry-classify" (parent := "execution") (uses := "wasm-support-check") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.declarationParameterKinds_of_checked") (autoDeps := false)
-In a checked compilation with safe closure flow, every declaration found by name has one ABI kind per parameter.
+:::theorem "named-entry-classify" (parent := "execution") (uses := "abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.declarationParameterKinds_of_checked") (autoDeps := false)
+After a successful checked compilation, every declaration found by
+name has one ABI kind per parameter.
 :::
 
-:::proof "named-entry-classify" (uses := "closure-origin-parameters")
-Successful supported lowering and closure-flow safety give the support judgment. Apply the parameter classification theorem to the selected declaration.
+:::proof "named-entry-classify" (uses := "unified-compilation-equations, closure-origin-declaration-check, declaration-parameter-kinds")
+Extract the lowering equation and the selected declaration's
+support check. Classify its parameters directly.
 :::
 
-:::theorem "named-entry-result" (parent := "execution") (uses := "abi-kinds-and-carriers, wasm-support-check") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.abiKind?_of_effectiveResult_some, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.effectiveResult_ne_none_iff_abiKind?_some, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.effectiveResult_eq_none_iff_void_of_checked, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.declarationResult_dichotomy_of_checked") (autoDeps := false)
-For a declaration in that program, either the declared result is void and the effective result is absent, or the effective kind refines the single declared result.
+:::theorem "named-entry-result" (parent := "execution") (uses := "abi-kinds-and-carriers") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.abiKind?_of_effectiveResult_some, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.effectiveResult_ne_none_iff_abiKind?_some, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.effectiveResult_eq_none_iff_void_of_checked, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.declarationResult_dichotomy_of_checked") (autoDeps := false)
+For a declaration found by name after successful checked compilation,
+either the declared result is void and the effective result is absent,
+or the effective kind refines the single declared result.
 :::
 
-:::proof "named-entry-result" (uses := "closure-origin-result-kind")
-Apply the result refinement theorem to a classified return. An effective kind requires a successful single-result classification. For the other direction, the support check eliminates classification errors.
+:::proof "named-entry-result" (uses := "unified-compilation-equations, closure-origin-declaration-check, closure-origin-result-kind")
+Use the selected declaration's support check to exclude a
+classification error. The result refinement theorem relates each
+effective kind to its declared result.
 :::
 
 :::theorem "named-entry-bindings" (parent := "execution") (uses := "generated-declaration-row, semantic-binding-at-abi, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.lookup_bindParams_of_parameterIdsUnique, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry.semanticValuesAtAbi_iff_paramBindings") (autoDeps := false)
@@ -1486,7 +1492,7 @@ would require it to fit zero. Instead, start with the reserve for this
 invocation, check the price of this response and give the remainder to
 the continuation.
 
-:::definition "paid-external-response" (parent := "contracts") (uses := "external_request_protocol, concrete-runtime-relation, address-space, retained-reuse-facts") (lean := "FirBlueprint.Targets.Rooted.PaidResponseAt, FirBlueprint.Targets.Rooted.PaidExternalHandler") (autoDeps := false)
+:::definition "paid-external-response" (parent := "contracts") (uses := "external_request_protocol, concrete-runtime-relation, invocation-budget, retained-reuse-facts") (lean := "FirBlueprint.Targets.Rooted.PaidResponseAt, FirBlueprint.Targets.Rooted.PaidExternalHandler") (autoDeps := false)
 For a successful source response, `PaidResponseAt` relates the installed
 handler to that response. Given related requests and runtimes, the result
 kind, an available reserve and a cost within it, the handler must succeed.
@@ -1498,20 +1504,28 @@ for requests and result kinds in its domain, with a price computed from
 the source request, runtime and response.
 :::
 
-:::theorem "paid-external-advance" (parent := "execution") (uses := "paid-external-response, external-call-shape, rooted-spine, external-site-rows") (lean := "FirBlueprint.Targets.Rooted.paidExternalAdvance, FirBlueprint.Targets.Rooted.paidExternalAdvance_of_rows") (autoDeps := false)
+:::theorem "paid-call-evidence" (parent := "execution") (uses := "paid-external-response, external-call-shape, concrete-runtime-relation, invocation-budget") (lean := "FirTalos.Concrete.ConcreteStructuredExternalCallControl.decodeRequest, FirBlueprint.Targets.Rooted.paidExternalEvidence, FirBlueprint.Targets.Rooted.paidCallEvidence") (autoDeps := false)
+A response law at the current reserve and a charge within it give
+the host step and a related result. At a staged call they also
+give a frame with the residual reserve. The successor store applies
+the concrete response, including its heap and world updates.
+:::
+:::proof "paid-call-evidence" (uses := "abi-kind-refinement")
+Decode at the declared parameter kinds, using directional refinement.
+Identify the request from the import signature. Instantiate the law
+on that request and carry its transports and additional property
+through the host step.
+:::
+
+:::theorem "paid-external-advance" (parent := "execution") (uses := "paid-external-response, external-call-shape, rooted-spine, invocation-budget") (lean := "FirTalos.Concrete.ConcreteStructuredCodeFocus.advance_external_stage_of_shape, FirTalos.Concrete.ConcreteStructuredExternalCallControl.advance_call, FirTalos.Concrete.ConcreteStructuredExternalBindFocus.advance, FirBlueprint.Targets.Rooted.paidExternalAdvance") (autoDeps := false)
 At a validated root external binding, assume the successful call shape,
 the local response law and a price within the current reserve. Three
 source steps and a finite generated Wasm path reach the continuation
 with the result bound, the updated runtime, the same handler and the
 remaining reserve. The concrete runtime is obtained by applying the
 recorded response. Its additional property survives the binding.
-
-For a nonempty argument list the second form reconstructs the layout from
-the current validation evidence. It requires the directional profile
-check, the external declaration and result kind, operand evaluation and
-the actual successful source call.
 :::
-:::proof "paid-external-advance" (uses := "external-site-static, rooted-step-matching")
+:::proof "paid-external-advance" (uses := "paid-call-evidence, rooted-binding-steps")
 Stage the compiled arguments and decode the concrete request. Apply the
 law at the reserve carried by this focus. Use the resulting call evidence
 to run the host step and restore the validated continuation after the
@@ -1519,16 +1533,28 @@ local write. The focus still carries the three conditional pure laws.
 The actual response law justifies the host call.
 :::
 
-:::theorem "paid-external-pure" (parent := "execution") (uses := "paid-external-response, pure-response-shape, rooted-spine, external-call-shape") (lean := "FirBlueprint.Targets.Rooted.PaidResponseAt.ofPureShape, FirBlueprint.Targets.Rooted.pureAdvance_via_paidExternal") (autoDeps := false)
-For a pure response of the declared kind, the original handler laws
-supply the response law with exact cursor displacement by the price.
-This recovers the {bpref "pure-response-advance"}[pure step] with its
-original hypotheses.
+:::theorem "paid-external-rows" (parent := "execution") (uses := "paid-external-response, external-site-rows, rooted-spine, invocation-budget") (lean := "FirBlueprint.Targets.Rooted.paidExternalAdvance_of_rows") (autoDeps := false)
+For a binding with a nonempty list of arguments, recover the
+static call shape from the current validated code. The caller
+provides the external declaration, directional kind check,
+operand evaluation, successful source response and its paid law.
 :::
-:::proof "paid-external-pure" (uses := "pure-response-host, paid-external-advance")
-Use the allocation equation for each response shape to establish the
-cursor equation as the extra property. Apply the binding rule and
-project that property from the updated runtime.
+:::proof "paid-external-rows" (uses := "external-site-static, paid-external-advance")
+Read the compiled rows at the current focus. Identify the requested
+result kind and semantic arguments, transport the response law to
+this site and use the binding step.
+:::
+
+:::theorem "paid-external-pure" (parent := "execution") (uses := "paid-external-response, pure-response-shape, invocation-budget") (lean := "FirBlueprint.Targets.Rooted.PaidResponseAt.ofPureShape") (autoDeps := false)
+For a pure response of the declared kind, the three handler laws
+supply the paid response law with exact cursor displacement by the
+price. The {bpref "pure-response-advance"}[pure binding step] consumes
+this law.
+:::
+:::proof "paid-external-pure" (uses := "pure-response-host")
+Case split on the result shape. The integer and natural
+allocation equations determine the new cursor. The scalar
+response keeps the heap and witness unchanged.
 :::
 
 :::theorem "paid-external-return" (parent := "execution") (uses := "rooted-spine, concrete-export-termination, return-post") (lean := "FirBlueprint.Targets.Rooted.returnFocus, FirBlueprint.Targets.Rooted.terminalExport_of_rootedYield") (autoDeps := false)
@@ -1537,7 +1563,7 @@ terminal state. Given the path from function entry, the terminal relation
 and the exact source return, a property of the final store can be carried
 into the export postcondition with empty caller suffix.
 :::
-:::proof "paid-external-return" (uses := "rooted-step-matching, rooted-terminal-extraction")
+:::proof "paid-external-return" (uses := "rooted-return-step, rooted-terminal-extraction")
 Take the return step, extract the yielded state and finish the structured
 path. The final control steps leave the store unchanged.
 :::
@@ -1577,7 +1603,7 @@ reaches the corresponding focus with the handler unchanged and the
 price deducted. A proof for that shorter continuation can therefore
 finish the target path. The wide version uses the signature test above.
 :::
-:::proof "paid-external-returning" (uses := "external-site-static, external-site-response, paid-external-direction, paid-external-advance, source-run-prefix, source-run-resume")
+:::proof "paid-external-returning" (uses := "external-site-static, external-site-response, paid-external-direction, paid-external-rows, source-run-prefix, source-run-resume")
 Recover the compiled site from validation. A failed operand read or
 handler error would contradict the source return. Type the actual
 arguments, apply the handler law at the current reserve and take the
@@ -1633,7 +1659,7 @@ and appends one concrete event without moving the cursor. The shifted
 implementation fails the law for any price payable at input zero on
 the initial runtime, even with no extra demand on the response.
 :::
-:::proof "paid-external-tick" (uses := "named-effectful-counter-response, paid-external-advance, external-site-static, paid-external-direction")
+:::proof "paid-external-tick" (uses := "named-effectful-counter-response, paid-external-rows, external-site-static, paid-external-direction")
 Reconstruct the request from the local read and the compiled signature.
 Use the same single response as the direct proof. The unchanged heap
 preserves the reserve. At the initial call the shifted target returns
@@ -1659,7 +1685,7 @@ The first source binding would require a matching concrete slot.
 An empty layout leaves no such slot.
 :::
 
-:::theorem "paid-external-returning-pair" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, entry-frame-bundle, address-space, paid-external-response, executable_evaluation, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.effectProgram_body_returning_via_paidExternal, FirBlueprint.Targets.RootedPaidExternalExamples.effectProgram_returning_via_paidExternal") (autoDeps := false)
+:::theorem "paid-external-returning-pair" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, entry-frame-bundle, invocation-budget, paid-external-response, executable_evaluation, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.effectProgram_body_returning_via_paidExternal, FirBlueprint.Targets.RootedPaidExternalExamples.effectProgram_returning_via_paidExternal") (autoDeps := false)
 Fix the two-call program but allow any source implementation and
 installed handler satisfying the paid tick law. Assume a successful
 source return, the entry conditions including the three conditional
@@ -1678,7 +1704,7 @@ price from the sum bound and finish at the return local. Both calls
 use the same installed handler.
 :::
 
-:::theorem "paid-external-counter" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, entry-frame-bundle, address-space, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal_of_layout, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_initial_via_paidExternal") (autoDeps := false)
+:::theorem "paid-external-counter" (parent := "execution") (uses := "named-effectful-program, named-effectful-handlers, entry-frame-bundle, invocation-budget, concrete-export-termination, return-post") (tags := "program-instance, retire-after-return") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal_of_layout, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_via_paidExternal, FirBlueprint.Targets.RootedPaidExternalExamples.counter_effectful_initial_via_paidExternal") (autoDeps := false)
 For related runtimes with the concrete counter installed, assume a clear
 failure channel, agreement of closure tables, ABI alignment of allocated
 closures, an address budget and an empty concrete global layout.
@@ -1742,7 +1768,7 @@ dispatch tables now have different lengths.
 The entry condition `Focus` allows a choice of witness. To exclude a
 store, we must rule out every such choice.
 
-:::theorem "concrete-runtime-no-address-budget" (parent := "contracts") (uses := "concrete-runtime-relation, address-space") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.concreteRuntimeRel_not_implies_addressSpaceBudget_zero") (autoDeps := false)
+:::theorem "concrete-runtime-no-address-budget" (parent := "contracts") (uses := "concrete-runtime-relation, invocation-budget") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.concreteRuntimeRel_not_implies_addressSpaceBudget_zero") (autoDeps := false)
 A concrete runtime can represent the empty source state and still lack
 an address budget for every reserve, including zero.
 :::
@@ -1753,7 +1779,7 @@ there are no live objects. Even a zero reserve would require the cursor
 to be at most the modulus.
 :::
 
-:::theorem "paid-external-counter-domain-separations" (parent := "execution") (uses := "named-effectful-handlers, rooted-spine, address-space, entry-frame-bundle, concrete-export-termination, return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.overLimitCursor_direct_but_no_paid_or_focus, FirBlueprint.Targets.RootedPaidExternalExamples.dirtyFailure_direct_but_no_focus, FirBlueprint.Targets.RootedPaidExternalExamples.unusedGlobal_direct_but_no_focus") (autoDeps := false)
+:::theorem "paid-external-counter-domain-separations" (parent := "execution") (uses := "named-effectful-handlers, rooted-spine, invocation-budget, entry-frame-bundle, concrete-export-termination, return-post") (tags := "program-instance, retain-control") (lean := "FirBlueprint.Targets.RootedPaidExternalExamples.overLimitCursor_direct_but_no_paid_or_focus, FirBlueprint.Targets.RootedPaidExternalExamples.dirtyFailure_direct_but_no_focus, FirBlueprint.Targets.RootedPaidExternalExamples.unusedGlobal_direct_but_no_focus") (autoDeps := false)
 For each 64-bit input there are three examples of stores representing
 the empty source state. The first has a cursor beyond the address limit,
 the second a pending failure, and the third one uninitialized global.

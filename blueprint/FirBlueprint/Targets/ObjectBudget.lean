@@ -12,7 +12,6 @@ open PairProgram
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.ObjectBoundary.Shape
 
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 variable (s : Shape)
 

@@ -1,5 +1,5 @@
 import FirBlueprint.Targets.RootedNumbers
-import FirBlueprint.Targets.UnifiedReuseClosureExtension
+import FirBlueprint.Targets.UnifiedFragmentAcceptance
 
 /-! Generated calls with strict ABI refinement. A caller has
 two tagged inputs. The import takes one or two tobject inputs. -/
@@ -10,7 +10,6 @@ open FirBlueprint.Contracts FirBlueprint.Targets.UnifiedFragment
 
 namespace FirBlueprint.Targets.TaggedCalls
 
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 inductive Test
   | plus | cast | neg | add | sub

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.NamedGenerated
 import FirBlueprint.Targets.InputEntry
 import FirBlueprint.Targets.InputFresh
 import FirBlueprint.Targets.InputInstall
@@ -85,7 +86,7 @@ theorem checked_fresh_iff
         ConcreteExternalImpl.NaturalResultRefines provider impl ∧
         ConcreteExternalImpl.ScalarResultRefines provider impl := by
   obtain ⟨declared, classified⟩ := (effectiveResult_ne_none_iff_abiKind?_some d).mp result
-  obtain ⟨ks, known, _⟩ := declarationParameterKinds_of_checked flow checked found
+  obtain ⟨ks, known, _⟩ := declarationParameterKinds_of_checked checked found
   obtain ⟨ctx, fn, row, spec, decl, same, kind, _, _, eq⟩ :=
     named_generated_export flow checked found code classified
   refine ⟨ctx, fn, spec, decl, eq, ?_, row.contextCaches, ?_⟩

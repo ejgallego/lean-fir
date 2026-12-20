@@ -678,24 +678,13 @@ and the retained execution and resource assumptions. The
 {ref "retained-example-boundary"}[concrete-to-general account] illustrates
 these boundaries for lean-zip.
 
-The formal catalog's original declaration narrative was reviewed at FIR
-`81bb0e2ab`. The earlier association review used VBP `19451b009`, Lean 4.34.1
-and a worktree-local Talos overlay. The accepted-main text review of
-2026-10-05 inspected FIR `8f4222cb2`, including W6 checkpoint `f6850d79f`.
-Later accepted construction and saved-caller results are explained in the
-{ref "heap-caller-invariant"}[heap/caller argument] as reviewed source evidence.
-Their absence from this catalog's association set does not mean the accepted
-proof is missing. General heap-miss admission and resident linking for heap-producing operations
-remain open. The {bpref "resident-nat-fragment"}[immediate Nat fragment] has a
-closed-module execution theorem. Historical PR475 candidate evaluations keep their
-separate revisions in the {ref "evaluation-findings"}[evaluation cases].
-
-This edition uses Lean 4.37.0-rc1. Read a checked declaration
-through the source link emitted with this site: that snapshot records its
-actual loaded source, checksum and documentation revision. Historical versions
-above describe their own reviews, not this build. Native document checks,
-compiled proof checks, offline reader-link checks and main acceptance are
-different results; a successful one does not certify the others.
+Follow the declaration link to the source snapshot loaded by this
+build. Consult the checked-in toolchain and manifest for the selected
+versions. The {ref "heap-caller-invariant"}[heap and caller argument]
+also cites reviewed results outside the association set. General
+heap-miss admission and resident linking for heap-producing operations
+remain open. The {bpref "resident-nat-fragment"}[immediate Nat fragment]
+has a closed-module execution theorem.
 
 Record new proof knowledge at its existing statement or chapter, with supporting
 source and consumer references. Owner-maintained records retain operational

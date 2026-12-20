@@ -29,6 +29,36 @@ def checkUnifiedCompilation (program : ImpureProgram) :
   let hosts ← (resolveHosts symbolic).mapError .resolution
   return ⟨symbolic, target, hosts⟩
 
+/-- The four equations for the actual outputs of a successful compilation.
+No source fragment or closure-flow hypothesis is needed. -/
+theorem compilationEquations {program : ImpureProgram} {compiled : UnifiedCompilation}
+    (checked : checkUnifiedCompilation program = .ok compiled) :
+    lowerSupported program = .ok compiled.symbolic ∧
+    validateModule compiled.symbolic = .ok () ∧
+    FirTalos.adapt compiled.symbolic = .ok compiled.target ∧
+    resolveHosts compiled.symbolic = .ok compiled.hosts := by
+  cases lowered : lowerSupported program with
+  | error =>
+    simp [checkUnifiedCompilation, lowered, Except.mapError, Bind.bind, Except.bind] at checked
+  | ok symbolic =>
+    cases adapted : FirTalos.adapt symbolic with
+    | error =>
+      simp [checkUnifiedCompilation, lowered, adapted, Except.mapError, Bind.bind,
+        Except.bind] at checked
+    | ok target =>
+      cases resolved : resolveHosts symbolic with
+      | error =>
+        simp [checkUnifiedCompilation, lowered, adapted, resolved, Except.mapError, Bind.bind,
+          Except.bind] at checked
+      | ok hosts =>
+        simp [checkUnifiedCompilation, lowered, adapted, resolved, Except.mapError, Bind.bind,
+          Except.bind, Pure.pure, Except.pure] at checked
+        subst compiled
+        refine ⟨rfl, ?_, adapted, resolved⟩
+        cases validated : validateModule symbolic with
+        | error => simp [resolveHosts, validated, Bind.bind, Except.bind] at resolved
+        | ok value => cases value; rfl
+
 /-- Acceptance evidence from a successful checked compilation, with source
 hygiene and the empty cache established by the fragment judgment. -/
 theorem unifiedCompilerAcceptance {program : ImpureProgram} {entryName : Name}
@@ -41,22 +71,7 @@ theorem unifiedCompilerAcceptance {program : ImpureProgram} {entryName : Name}
         FirTalos.adapt symbolic = .ok target ∧ resolveHosts symbolic = .ok hosts := by
   refine ⟨source.namesUnique, source.supported.impureHygienic, source.supported,
     unifiedCacheEmpty source, ?_⟩
-  cases lowered : lowerSupported program with
-  | error => simp [checkUnifiedCompilation, lowered, Except.mapError, Bind.bind, Except.bind] at checked
-  | ok symbolic =>
-    cases adapted : FirTalos.adapt symbolic with
-    | error =>
-      simp [checkUnifiedCompilation, lowered, adapted, Except.mapError, Bind.bind, Except.bind] at checked
-    | ok target =>
-      cases resolved : resolveHosts symbolic with
-      | error =>
-        simp [checkUnifiedCompilation, lowered, adapted, resolved, Except.mapError,
-          Bind.bind, Except.bind] at checked
-      | ok hosts =>
-        refine ⟨symbolic, target, hosts, rfl, ?_, adapted, resolved⟩
-        cases validated : validateModule symbolic with
-        | error => simp [resolveHosts, validated, Bind.bind, Except.bind] at resolved
-        | ok value => cases value; rfl
+  exact ⟨_, _, _, compilationEquations checked⟩
 
 open private resolveImports from FirTalos.ConcreteResolver
 

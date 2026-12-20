@@ -1,5 +1,5 @@
 import FirBlueprint.Targets.DispatchCapacity
-import FirBlueprint.Targets.UnifiedReuseClosureExtension
+import FirBlueprint.Targets.UnifiedClosureAllocation
 import Fir.Wasm.Concrete.BoxingCorrectness
 import Fir.Wasm.Concrete.ClosureApplicationCorrectness
 

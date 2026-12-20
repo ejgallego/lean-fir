@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.NatFragmentPreservation
 import FirBlueprint.Targets.ResidentLinkerRefinementPolicy
 import FirBlueprint.Targets.ResidentLinkerRefinementPhysical
 import FirBlueprint.Targets.NatFragmentMultiStep
@@ -150,7 +151,7 @@ theorem natFragmentResidentLinkedPreservation (source : SourceProgram program en
     refine ⟨fun runtime => sourceResult p runtime a b result ha hb evaluated, ?_⟩
     exact terminatesWith_of_residentReplacement p layout rfl (addIndex := 1) rfl rfl s a b result evaluated
 
-open private multiStepSource multiStepCanonical multiStepEntry multiStepBody a b one ab aOne total
+open private multiStepEntry multiStepBody a b one ab aOne total
   binding parameter plus from FirBlueprint.Targets.NatFragmentMultiStep
 
 private theorem multiStepResult (x y : Nat) (fits : (x+y)+(x+1) ≤ maxImmediatePayload) :

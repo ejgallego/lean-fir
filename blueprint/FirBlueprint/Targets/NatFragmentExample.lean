@@ -3,8 +3,6 @@ import FirBlueprint.Targets.NatFragmentLimit
 /-! The same generated and resolved export handles the whole diagonal.
 The all-ones 64-bit example crosses into two-limb heap naturals. -/
 
-open private multiStepSource multiStepCanonical from FirBlueprint.Targets.NatFragmentMultiStep
-
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos.Concrete FirTalos.Correctness
 open FirBlueprint.Contracts.NatFragment

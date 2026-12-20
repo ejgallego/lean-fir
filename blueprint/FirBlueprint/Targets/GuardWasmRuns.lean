@@ -6,7 +6,6 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 set_option maxRecDepth 8192
 

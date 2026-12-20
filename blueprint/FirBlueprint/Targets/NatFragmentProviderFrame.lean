@@ -96,20 +96,13 @@ theorem Generated.exists {hosts : ResolvedHosts}
     (adapt : FirTalos.adapt sym = .ok target)
     (resolve : resolveHosts sym = .ok hosts) :
     Nonempty (Generated program entryName p sym target hosts) := by
-  have found : program.findDecl? p.entry.name = some p.entry := by
-    rw [p.entryNamed]; exact p.findEntry
   have kind : abiKind? p.entry.type = .ok (some .tobject) := by
     rw [p.entryType]; exact abiKind?_tobject
   obtain ⟨ctx, fn, row, spec, decl, same, result, _, _⟩ :=
     ReuseClosureExtension.canonical_generated_export
       ((wasmSupported_iff_closureFlowSafe_of_lowerSupported lower).mp (p.wasmSupported source))
-      lower adapt resolve found p.entryCode kind
-  let named : ConcreteSupportedExport program ctx p.code sym fn target hosts entryName.toString := {
-    spec with
-    exported := by
-      conv => lhs; rw [← p.entryNamed]
-      exact spec.exported }
-  exact ⟨⟨ctx, fn, row, named, decl, same, result.trans (p.generated lower row).1,
+      lower adapt resolve p.findEntry p.entryCode kind
+  exact ⟨⟨ctx, fn, row, spec, decl, same, result.trans (p.generated lower row).1,
     row.contextCaches⟩⟩
 
 theorem Generated.immediateEntry {hosts : ResolvedHosts} {p : EntryProfile program entryName}

@@ -1,5 +1,4 @@
 import FirBlueprint.Targets.NatFragment
-import FirBlueprint.Targets.NatFragmentPreservation
 
 /-! A canonical final-impure LCNF program for `(a + b) + (a + 1)`. -/
 
@@ -39,12 +38,12 @@ private def multiStepEntry : LCNF.Decl .impure :=
 noncomputable def multiStepProgram : Fir.LeanIR.ImpureProgram :=
   { natAddProgram with decls := #[natAddExternalDeclaration, multiStepEntry] }
 
-private theorem multiStepSource : SourceProgram multiStepProgram `natFragmentMultiStep := by
+theorem multiStepSource : SourceProgram multiStepProgram `natFragmentMultiStep := by
   apply Or.inr
   refine ⟨rfl, rfl, by decide, rfl, rfl, rfl, rfl, rfl, rfl, ?_, natAddSourcePair.2.2.2.2.2.2.2.2.2.2⟩
   exact ⟨rfl, rfl, by decide, checkSourceCode_sound _ _ _ (by decide)⟩
 
-private theorem multiStepCanonical : CanonicalTObjectProgram multiStepProgram := by
+theorem multiStepCanonical : CanonicalTObjectProgram multiStepProgram := by
   apply Or.inr
   refine ⟨rfl, rfl, ?_, natAddCanonicalTObjectPair.2.2.2.1, ?_, natAddCaptureBody.2.2.2⟩
   · intro param member
@@ -52,13 +51,5 @@ private theorem multiStepCanonical : CanonicalTObjectProgram multiStepProgram :=
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl <;> rfl
   · exact .letBind rfl (.letBind rfl (.letBind rfl (.letBind rfl (.ret _))))
-
-/-- The example uses the universal theorem directly after checking membership. -/
-theorem multiStepNatFragmentCompilerPreservation :
-    ∃ symbolic target hosts,
-      lowerSupported multiStepProgram = .ok symbolic ∧ validateModule symbolic = .ok () ∧
-      FirTalos.adapt symbolic = .ok target ∧ resolveHosts symbolic = .ok hosts ∧
-      PreservesNamedExecution multiStepProgram `natFragmentMultiStep target hosts :=
-  natFragmentCompilerPreservation multiStepSource multiStepCanonical
 
 end FirBlueprint.Targets.NatFragment

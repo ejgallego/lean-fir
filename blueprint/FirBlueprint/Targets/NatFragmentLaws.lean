@@ -22,9 +22,9 @@ namespace Source
 variable {base : RuntimeState} {a b : Nat} {p : EntryProfile program entryName}
   {steps cost : Nat} {s : MachineState} {hosts : ResolvedHosts}
 
-theorem uniqueRow (p : EntryProfile program entryName)
+private theorem selectedRow (p : EntryProfile program entryName)
     (spec : ConcreteSupportedFunction program ctx code sym fn target hosts) :
-    spec.sourceResultKind = .tobject ∧ ctx.localKinds = p.bindings := by
+    spec.sourceDeclaration = p.entry ∧ ctx.localKinds = p.bindings := by
   obtain ⟨k, _, lowered⟩ := p.lowered
   have eq := Except.ok.inj (spec.lowered.symm.trans lowered)
   have mem := Array.mem_of_getElem? spec.sourceFunctionFound
@@ -36,11 +36,23 @@ theorem uniqueRow (p : EntryProfile program entryName)
   have found := spec.sourceDeclarationFound
   rw [name] at found
   have decl := Option.some.inj (found.symm.trans p.findEntry)
-  have selected := spec.sourceResultSelected
-  rw [decl] at selected
-  refine ⟨Option.some.inj (selected.symm.trans p.resultKind), ?_⟩
+  refine ⟨decl, ?_⟩
   rw [spec.localKindsExact, mem]
   simp [functionBindings, EntryProfile.symbolicFunction, objectRows]
+
+theorem uniqueRow (p : EntryProfile program entryName)
+    (spec : ConcreteSupportedFunction program ctx code sym fn target hosts) :
+    spec.sourceResultKind = .tobject ∧ ctx.localKinds = p.bindings := by
+  obtain ⟨decl, locals⟩ := selectedRow p spec
+  have selected := spec.sourceResultSelected
+  rw [decl] at selected
+  exact ⟨Option.some.inj (selected.symm.trans p.resultKind), locals⟩
+
+theorem selectedBody (p : EntryProfile program entryName)
+    (spec : ConcreteSupportedFunction program ctx code sym fn target hosts) : code = p.code := by
+  have body := spec.sourceDeclarationBody
+  rw [(selectedRow p spec).1] at body
+  exact LCNF.DeclValue.code.inj (body.symm.trans p.entryCode)
 
 theorem Invariant.admission (h : Invariant (ofProfile p) base a b steps cost s)
     (thisProgram : ctx.program = program) (locals : ctx.localKinds = p.bindings)

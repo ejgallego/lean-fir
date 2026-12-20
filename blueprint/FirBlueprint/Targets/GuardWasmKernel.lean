@@ -1,5 +1,6 @@
 import FirBlueprint.Targets.UnifiedFailureExamples
-import FirBlueprint.Targets.UnifiedReuseClosureExtension
+import FirBlueprint.Targets.UnifiedFragmentExecution
+import FirBlueprint.Targets.UnifiedFragmentModuleAcceptance
 
 /-! Concrete outcomes of diagnostic examples at the production Wasm export. -/
 
@@ -7,7 +8,6 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.Diagnostic.Examples
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 set_option maxRecDepth 32768
 set_option maxHeartbeats 4500000

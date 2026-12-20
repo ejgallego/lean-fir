@@ -117,15 +117,9 @@ Evaluate these concrete cases, one at a time:
 For each case, record what current VBP can express, what requires prose, the
 observed limitation at an exact revision, and the desired behavior. Distinguish
 a correctness bug from a missing feature or an authoring problem before
-requesting upstream work. The {ref "evaluation-findings"}[numbered evaluation findings] and
-{ref "formalization-roadmap"}[formalization roadmap] make these cases
-discoverable. Reproduction inputs and reviewed revisions belong with their
-cases; historical review chronology remains in Git. Earlier observations
-describe their tested revisions, not the latest upstream state.
-
-The proposed upstream formalization roadmap covers completion soundness,
-preservation of gap evidence and justified frontier explanations. These remain
-proposals; this experiment does not establish those laws.
+requesting upstream work. The {ref "evaluation-findings"}[evaluation cases] give
+reproduction inputs. The {ref "formalization-roadmap"}[proposed laws]
+cover completion soundness, independent gaps and justified actions.
 
 ## Working agreement and review criterion
 
@@ -225,8 +219,8 @@ checks that finite membership problem.
 establishes the production guard, symbolic validation, adaptation and host
 resolution. {bpref "nat-fragment-compiler-preservation"}[Fragment preservation]
 uses the represented inputs and installed provider with a budget for the
-whole body. The {bpref "nat-fragment-multistep-preservation"}[four-let example]
-applies that theorem to a program with the external declaration first.
+whole body. The {bpref "nat-fragment-multistep-membership"}[four-let example]
+meets both hypotheses with the external declaration first.
 The {bpref "nat-fragment-executable"}[affine analysis and runner] also
 give an exact success criterion. The {bpref "nat-fragment-multistep-run"}[same
 example] reaches the predicted trap on the final addition just above
@@ -426,8 +420,8 @@ leaves only source cache-table emptiness under those two hypotheses.
 The regression independently rejects an invalid initializer and unknown
 export in copies of the output. The
 {bpref "nat-add-compiler-preservation"}[fixed-capture preservation theorem]
-specializes the Nat fragment theorem. The {bpref "nat-add-preservation-of-lowering"}[conditional result]
-then follows by uniqueness of the lowered module. Invocation
+specializes the Nat fragment theorem. Any successful lowering produces
+the same module. Invocation
 still requires represented operands, the installed provider and a budget for
 allocating the result. The {bpref "nat-add-compiled-package"}[package theorem]
 ties validation to those same outputs. The

@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.UnifiedReuseClosureExtension
+import FirBlueprint.Targets.UnifiedFragmentAcceptance
 import FirBlueprint.Targets.PipelineExport
 
 /-! A lookup names the declaration whose code was lowered. Recover its
@@ -9,14 +9,6 @@ open FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
 
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
-
-private theorem declName_of_findDecl?
-    {p : Fir.LeanIR.ImpureProgram} {name : Name} {d : LCNF.Decl .impure}
-    (found : p.findDecl? name = some d) :
-    d.name = name := by
-  have matching := (Array.find?_eq_some_iff_getElem.mp found).1
-  simpa [Fir.LeanIR.Program.findDecl?] using matching
 
 /-- Generalized production pipeline export constructor for any named code
 declaration in a checked unified compilation. Retains both the generated
@@ -46,11 +38,9 @@ theorem named_generated_export
         ctx.closureCandidates? = none ∧
         spec.targetFunctionIndex = compiled.symbolic.imports.size + spec.sourceFunctionIndex ∧
         d.name = name := by
-  have declName := declName_of_findDecl? found
-  cases declName
   obtain ⟨lowered, _, adapted, resolved⟩ := compilationEquations checked
-  obtain ⟨ctx, fn, row, spec, selected, sameFn, sameKind, layout, index⟩ :=
+  obtain ⟨ctx, fn, row, spec, selected, sameFn, sameKind, layout, index, named⟩ :=
     canonical_generated_export closureFlow lowered adapted resolved found bodyEq classified
-  exact ⟨ctx, fn, row, spec, selected, sameFn, sameKind, by rw [layout], index, rfl⟩
+  exact ⟨ctx, fn, row, spec, selected, sameFn, sameKind, by rw [layout], index, named⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry

@@ -3,7 +3,7 @@ import FirBlueprint.Targets.PairValidation
 import FirBlueprint.Targets.PapInitialState
 import FirBlueprint.Targets.WarmPreparation
 import FirBlueprint.Targets.WarmCache
-import FirBlueprint.Targets.UnifiedReuseClosureExtension
+import FirBlueprint.Targets.UnifiedFragmentAcceptance
 import Batteries.Tactic.OpenPrivate
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
@@ -14,7 +14,6 @@ open ObjectBoundary.Shape
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation
 
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 private theorem scheduledPrepare_cacheFacts
     (q : Invocation) {sym : Fir.Wasm.Module}

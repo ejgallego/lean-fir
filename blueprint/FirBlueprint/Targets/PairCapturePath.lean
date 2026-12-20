@@ -23,7 +23,6 @@ variable (q : Invocation)
   {ctx : Fir.Wasm.Context} {sym : Fir.Wasm.Module} {target : AdaptedModule}
   {hosts : FirTalos.Concrete.ResolvedHosts}
 
-
 /-- Exact execution prefix and checkpoint for the rest of the caller. -/
 def Captured (spec : ConcreteSupportedExport q.source ctx (body q.steps) sym
     (entryRow q.steps) target hosts "main") : Prop :=
@@ -93,8 +92,6 @@ theorem capture_path
   intro unchanged
   rw [unchanged] at restarted
   exact q.counted_no_initial_outcome 1 q.steps restarted
-
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 /-- All the parameters of the checkpoint arise from checked compilation. -/
 theorem checked_capture {compiled : UnifiedCompilation}

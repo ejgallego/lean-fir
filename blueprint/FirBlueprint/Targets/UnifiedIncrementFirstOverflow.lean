@@ -1,5 +1,6 @@
 import FirBlueprint.Targets.UnifiedIncrementSequence
-import FirBlueprint.Targets.UnifiedReuseClosureExtension
+import FirBlueprint.Targets.UnifiedFragmentExecution
+import FirBlueprint.Targets.UnifiedFragmentModuleAcceptance
 
 /-! The first reference-count overflow is reached by a successful increment
 to `UInt32.size - 1` followed by an increment of one. The source machine

@@ -1,7 +1,7 @@
 import FirTalos.ConcreteFinalLcnfTyping
 
 /-! Derive successful declaration parameter classification and arity preservation
-from `WasmSupported` and a declaration lookup. -/
+from the local declaration check. -/
 
 set_option autoImplicit false
 
@@ -52,19 +52,11 @@ private theorem foldlM_declarationParams_mapM_some
               refine ⟨k :: ks, ?_⟩
               simp [List.mapM_cons, hKind, hMap]
 
-/-- Every declaration found in a `WasmSupported` program has a total
-`declarationParameterKinds?` classification whose size matches `d.params.size`. -/
-theorem supported_parameterKinds
-    {p : Fir.LeanIR.ImpureProgram} {fn : Name} {d : LCNF.Decl .impure}
-    (supported : WasmSupported p)
-    (found : p.findDecl? fn = some d) :
+/-- The local check classifies every parameter and preserves arity. -/
+theorem supported_parameterKinds_of_decl
+    {p : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
+    (hDecl : supportedDecl p d = true) :
     ∃ ks, declarationParameterKinds? p d = some ks ∧ ks.size = d.params.size := by
-  have hMem : d ∈ p.decls := by
-    unfold Fir.LeanIR.Program.findDecl? at found
-    exact Array.mem_of_find?_eq_some found
-  have hDecl : supportedDecl p d = true := by
-    simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at supported
-    exact (Array.all_eq_true'.mp supported.1.1) d hMem
   have hAdd : ∃ locals, addSupportedDeclarationParams? p d = some locals := by
     cases hParams : addSupportedDeclarationParams? p d with
     | none =>
@@ -80,5 +72,15 @@ theorem supported_parameterKinds
     rw [Array.mapM_eq_mapM_toList]
     simp [hMapList]
   exact ⟨ksList.toArray, hKinds, declarationParameterKinds?_size_of_some hKinds⟩
+
+/-- This also covers supported programs for which no lowering is given. -/
+theorem supported_parameterKinds
+    {p : Fir.LeanIR.ImpureProgram} {fn : Name} {d : LCNF.Decl .impure}
+    (supported : WasmSupported p)
+    (found : p.findDecl? fn = some d) :
+    ∃ ks, declarationParameterKinds? p d = some ks ∧ ks.size = d.params.size := by
+  have member : d ∈ p.decls := Array.mem_of_find?_eq_some found
+  simp only [WasmSupported, supportedProgram, Bool.and_eq_true] at supported
+  exact supported_parameterKinds_of_decl ((Array.all_eq_true'.mp supported.1.1) d member)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

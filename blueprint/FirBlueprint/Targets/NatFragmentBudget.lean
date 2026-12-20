@@ -1,5 +1,4 @@
 import FirBlueprint.Targets.NatFragmentSpine
-import FirBlueprint.Targets.NatFragmentRooted
 
 /-! The invocation's own frame pays the exact charge of a successful
 body run. Neither a semantic operand premise nor global admission is needed. -/

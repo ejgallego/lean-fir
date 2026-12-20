@@ -1,5 +1,5 @@
 import FirBlueprint.Targets.RootedBudget
-import FirBlueprint.Targets.NatFragmentReturning
+import FirBlueprint.Targets.NatFragmentEntryLaw
 
 /-! Obtain the exact paid path by replay of a successful body invocation
 with arbitrary initial environment. This constructs admissions directly at

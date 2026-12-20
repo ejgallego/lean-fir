@@ -1,5 +1,4 @@
 import FirBlueprint.Targets.ObjectPhysicalErasure
-import FirBlueprint.Targets.UnifiedReuseClosureExtension
 import FirBlueprint.Targets.PapInitialState
 import FirBlueprint.Targets.WarmCapture
 import FirBlueprint.Targets.ObjectModuleShape

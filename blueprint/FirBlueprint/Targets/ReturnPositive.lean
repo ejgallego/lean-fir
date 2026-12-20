@@ -10,7 +10,7 @@ open private parameter bindLet declaration
   from FirBlueprint.Targets.ReuseFragmentAcceptance
 open private validationExternals from Fir.Validation.LCNF
 open private nat from FirBlueprint.Targets.ReuseFragmentPreservation
-open private compilationEquations released releasedHeader
+open private released releasedHeader
   from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 def projectionEntry : Name := .num .anonymous 6

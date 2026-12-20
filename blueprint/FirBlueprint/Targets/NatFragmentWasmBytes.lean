@@ -311,7 +311,7 @@ theorem natFragmentWasmBytesPreservation (source : SourceProgram program entryNa
   obtain ⟨src, ⟨fuel, runs⟩⟩ := runs s a b result ha hb evaluated
   exact ⟨src, fuel, fun k hk => by simpa only [← runEq] using runs k hk⟩
 
-open private multiStepSource multiStepCanonical multiStepEntry
+open private multiStepEntry
   from FirBlueprint.Targets.NatFragmentMultiStep
 
 /-- The compiler, checked resident linker, encoder and decoder agree on one artifact. -/

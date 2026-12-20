@@ -14,7 +14,6 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram
 variable (q : Invocation)
 
 open FirBlueprint.Contracts FirBlueprint.Targets.UnifiedFragment
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 /-- Operand stacks store the last argument on top. -/
 def inputs : List Wasm.Value :=

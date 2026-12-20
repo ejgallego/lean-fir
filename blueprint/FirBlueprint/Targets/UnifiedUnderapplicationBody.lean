@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.UnifiedReuseClosureExtension
+import FirBlueprint.Targets.UnifiedClosureAllocation
 
 open Lean Lean.Compiler Fir.Wasm
 open FirTalos.Concrete

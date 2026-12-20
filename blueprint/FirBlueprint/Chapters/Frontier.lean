@@ -11,12 +11,10 @@ open Verso.Genre.Manual.InlineLean
 tag := "frontier-cases"
 %%%
 
-This chapter specifies useful selected-goal explanations. Its original queue
-and status evidence was measured at FIR `4b260be59`, VBP
-`b2c83f7f14d8d247783bd71421b1215ae2ac8916`, Lean 4.34.1. That dated report
-has reproduction inputs in the {ref "pr475-status-cases"}[completion evidence cases]. The scenarios below describe
-desired explanations, not newly run status-transition tests or a claim about
-latest upstream behavior.
+Start from the theorem the reader wants to use. The cases below
+describe how to explain the remaining obligations. The
+{ref "pr475-status-cases"}[completion cases] separate local proof
+evidence from advice about which obligation to address first.
 
 # Start with a selected goal
 
@@ -192,22 +190,14 @@ records their discharge for this capture.
 
 ### A reproducible agent-reading case
 
-At FIR `b877b1fbd43370eef696c4893a40ae395b067c2f`, on Lean 4.35.0 and VBP
-`7bd0c10f0b77d75ab81fe2a2005f6a6428983d27`, the persisted-site check and the
-public CLI/API resolve the three new identity results as complete while the
-eight existing static/package/instance goals remain unassociated. The old
-node statuses are unchanged. This checks the current development artifact,
-not the separate VBP data-model redesign. It is a tool-interface check, not
-an independent reader study.
-
-Start with `vbp query status uint64-identity-export-from-related-runtime`,
+Start with `lake exe vbp query status uint64-identity-export-from-related-runtime`,
 then request its full node and associated declaration. Follow
-`vbp query uses uint64-identity-export-instance` to the fixed-program
+`lake exe vbp query uses uint64-identity-export-instance` to the fixed-program
 proof. A correct explanation must recover the following distinctions:
 
 * The adapted module is fixed before the runtime and input are chosen.
-* The new execution theorem permits an existing related runtime; the earlier
-  initialized-store theorem has a narrower entry statement and remains valid.
+* The related-runtime theorem permits an existing runtime. The
+  initialized-store theorem has a narrower entry statement.
 * The target-run theorem preserves *any* store, but source/target correctness
   additionally requires a runtime relation and clear failure channel.
 * The source machine returns a single `usize` argument too; that fact does
@@ -256,19 +246,12 @@ released artifacts remain further boundaries.
 
 # Evidence comes before advice
 
-The reviewed candidate recommended proof work for both the admitted admission
-theorem and the already-written return assembly. It also recommended proof
-work for prose targets without formal signatures. A single `nextStep` field
-did not distinguish a local hole, inherited incompleteness, or statement design.
-
-A separate classifier bug at that candidate lost proof-gap evidence when a
-statement dependency was incomplete. The inspected admission and return bodies
-were available: one contained a direct hole and the other did not, yet both
-exported only statement/dependency evidence. The
-{ref "pr475-status-cases"}[independent-axis reproduction] identifies the pipeline
-scoping error. The classifier must
-preserve the evidence before frontier logic derives advice; a graph algorithm
-should not compensate for evidence discarded earlier.
+A local hole, a checked assembly with an unfinished prerequisite and
+a claim awaiting a Lean statement require different work. Inspect each
+role and follow the selected dependency before recommending a task.
+The {ref "pr475-status-cases"}[independent-gap case] tests whether
+the classifier retains both gaps when the statement and proof
+are unfinished together.
 
 For hidden imported bodies, a cached {name}`sorryAx` footprint can establish
 incompleteness without locating a direct hole in the consumer. Preserve that
@@ -335,24 +318,9 @@ FIR's trust policy and accepted integration evidence are separate from these
 completion/readiness explanations. Passing a local proof check does not by
 itself satisfy those gates or publish a contribution task.
 
-# Relation to the VBP findings and formalization roadmap
+# Checking these explanations
 
-BP-FIR-03 concerns actionable stage and contributor readiness; BP-FIR-06 concerns
-selected-goal paths; BP-FIR-08 concerns compact node inspection with status and
-reasons. BP-FIR-09 supplies the transitive-hole baseline; the mixed-axis report
-adds a distinct classifier case. BP-FIR-10 concerns statement revisions, and
-BP-FIR-11 the scope/evidence of a proposed decomposition. The
-{ref "evaluation-findings"}[acceptance cases] contain their reviewed revisions
-and useful reproduction inputs.
-
-The proposed upstream formalization roadmap asks for completion to exclude a
-known {name}`sorryAx` dependency, preservation of independent gap evidence, and
-frontier answers with justified actions and valid explanatory paths. Its
-extraction boundary must account for uncertainty; proposed frontier laws must
-also address cycles, missing nodes and unsettled statements. These are proposed
-properties and design questions, not laws proved by this FIR documentation.
-
-The immediate review is case by case: establish the evidence, explain the
-mathematical work, and then decide whether existing authoring/query surfaces
-suffice or a VBP change is needed. The status-classifier correction and the
-frontier-algorithm design remain separate upstream concerns.
+Use the {ref "evaluation-findings"}[FIR evaluation cases] to reproduce
+the source change, inspect the captured roles and follow the action
+from the selected theorem. The {ref "formalization-roadmap"}[proposed
+laws] describe the guarantees a reader needs for this workflow.

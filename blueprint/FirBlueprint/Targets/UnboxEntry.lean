@@ -1,5 +1,5 @@
 import FirBlueprint.Targets.UnboxFrame
-import FirBlueprint.Targets.UnifiedReuseClosureExtension
+import FirBlueprint.Targets.UnifiedFragmentAcceptance
 
 /-! A generated unbox export, parameterized by every supported scalar kind. -/
 
@@ -7,7 +7,6 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.UnboxFrame.Entry
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 def name : Name := .num .anonymous 8
 def input : FVarId := ⟨`input⟩

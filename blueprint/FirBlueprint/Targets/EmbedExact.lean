@@ -59,7 +59,7 @@ theorem checked_embedding_iff {p : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .imp
       ConcreteExternalImpl.NaturalResultRefines provider impl ∧
       ConcreteExternalImpl.ScalarResultRefines provider impl := by
   obtain ⟨declared, classified⟩ := (effectiveResult_ne_none_iff_abiKind?_some d).mp result
-  obtain ⟨ks, known, _⟩ := declarationParameterKinds_of_checked flow checked found
+  obtain ⟨ks, known, _⟩ := declarationParameterKinds_of_checked checked found
   obtain ⟨ctx, fn, spec, decl, named, kind, _, _, _, enter⟩ :=
     checked_embed_return_transport flow checked found code positive classified known
   refine ⟨ks, ctx, fn, spec, known, decl, named, kind, ?_⟩

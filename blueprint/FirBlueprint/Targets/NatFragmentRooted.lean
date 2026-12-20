@@ -25,23 +25,6 @@ namespace Source
 
 variable {p : EntryProfile program entryName} {hosts : ResolvedHosts} {name : String}
 
-theorem selectedBody (p : EntryProfile program entryName)
-    (spec : ConcreteSupportedFunction program ctx code sym fn target hosts) : code = p.code := by
-  obtain ⟨k, _, lowered⟩ := p.lowered
-  have eq := Except.ok.inj (spec.lowered.symm.trans lowered)
-  have mem := Array.mem_of_getElem? spec.sourceFunctionFound
-  rw [eq] at mem
-  change fn ∈ #[p.symbolicFunction k] at mem
-  simp at mem
-  have name : spec.sourceDeclaration.name = entryName :=
-    spec.sourceFunctionName.symm.trans (congrArg Fir.Wasm.Function.name mem)
-  have found := spec.sourceDeclarationFound
-  rw [name] at found
-  have decl := Option.some.inj (found.symm.trans p.findEntry)
-  have body := spec.sourceDeclarationBody
-  rw [decl] at body
-  exact LCNF.DeclValue.code.inj (body.symm.trans p.entryCode)
-
 theorem bodyReady (p : EntryProfile program entryName)
     (spec : ConcreteSupportedFunction program ctx code sym fn target hosts)
     (evaluated : ExecEvaluates validationExternals (sourceCodeState ctx rt env code) obs)

@@ -1,5 +1,5 @@
 import FirBlueprint.Targets.PairCaptureStore
-import FirBlueprint.Targets.UnifiedReuseClosureExtension
+import FirBlueprint.Targets.UnifiedClosureAllocation
 import FirBlueprint.Targets.WarmCursor
 
 /-! Warm closure-capture step for the filtered `PairProgram` module with

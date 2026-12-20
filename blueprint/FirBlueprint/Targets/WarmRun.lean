@@ -15,8 +15,6 @@ open PairProgram
 
 variable (s : Shape)
 
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
-
 /-- Any two represented tags work, including two large payloads sharing one
 address. The saved field only needs to represent the capture. The result
 is the exact second input word supplied by the caller. -/

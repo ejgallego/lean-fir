@@ -5,7 +5,6 @@ import FirBlueprint.Targets.NatFragmentLimit
 /-! The reserve is spent in a real entry for the captured addition
 and for a body with three separate target promotions. -/
 
-open private multiStepSource multiStepCanonical from FirBlueprint.Targets.NatFragmentMultiStep
 open FirBlueprint.Contracts FirBlueprint.Targets.UnifiedFragment
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure

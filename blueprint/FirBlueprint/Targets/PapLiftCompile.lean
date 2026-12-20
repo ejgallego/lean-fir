@@ -29,29 +29,6 @@ private theorem forall₂_option_eq {α β : Type} {f : α → Option β}
     | cons hx' h₂' =>
       rw [Option.some.inj (hx.symm.trans hx'), ih h₂']
 
-private theorem checkUnifiedCompilation_resolveHosts
-    {program : Fir.LeanIR.ImpureProgram} {compiled : UnifiedCompilation}
-    (checked : checkUnifiedCompilation program = .ok compiled) :
-    FirTalos.Concrete.resolveHosts compiled.symbolic = .ok compiled.hosts := by
-  cases lowered : lowerSupported program with
-  | error =>
-    simp [checkUnifiedCompilation, lowered, Except.mapError, Bind.bind, Except.bind] at checked
-  | ok symbolic =>
-    cases adapted : FirTalos.adapt symbolic with
-    | error =>
-      simp [checkUnifiedCompilation, lowered, adapted, Except.mapError, Bind.bind,
-        Except.bind] at checked
-    | ok target =>
-      cases resolved : FirTalos.Concrete.resolveHosts symbolic with
-      | error =>
-        simp [checkUnifiedCompilation, lowered, adapted, resolved, Except.mapError, Bind.bind,
-          Except.bind] at checked
-      | ok hosts =>
-        simp [checkUnifiedCompilation, lowered, adapted, resolved, Except.mapError, Bind.bind,
-          Except.bind, Pure.pure, Except.pure] at checked
-        subst compiled
-        exact resolved
-
 /-- Any two `ScheduleIndices q` witnesses agree identically because every
 individual runtime call index and every scheduled count call index is uniquely
 determined by `callIndex? q.symbolicModule`. -/
@@ -87,7 +64,7 @@ theorem pap_schedule_checked_compilation (q : PairProgram.Invocation)
     q.schedule_accepted q.physical_schedule_valid
   have hResolved : FirTalos.Concrete.resolveHosts q.symbolicModule = .ok compiled.hosts := by
     rw [← hSym]
-    exact checkUnifiedCompilation_resolveHosts checked
+    exact (compilationEquations checked).2.2.2
   rw [pap_scheduleIndices_unique i₀ i] at hWasm
   exact ⟨compiled, checked, hSym, hWasm, hResolved⟩
 

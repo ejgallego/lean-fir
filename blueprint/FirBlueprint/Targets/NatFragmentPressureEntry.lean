@@ -21,8 +21,6 @@ variable {program : Fir.LeanIR.ImpureProgram} {entryName : Name}
 
 namespace Multi
 
-open private multiStepSource multiStepCanonical from FirBlueprint.Targets.NatFragmentMultiStep
-
 theorem pressure :
     ∃ p : Profile, ∃ sym target hosts ctx fn,
       lowerSupported multiStepProgram = .ok sym ∧ validateModule sym = .ok () ∧

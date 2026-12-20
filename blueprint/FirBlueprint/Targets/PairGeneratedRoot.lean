@@ -26,7 +26,6 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram
 variable (q : Invocation)
 
 open FirBlueprint.Contracts FirBlueprint.Targets.UnifiedFragment
-open private compilationEquations from FirBlueprint.Targets.UnifiedReuseClosureExtension
 
 variable {compiled : UnifiedCompilation}
 

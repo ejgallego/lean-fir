@@ -9,6 +9,7 @@ import FirBlueprint.Targets.NatAddAdmission
 import FirBlueprint.Targets.NatFragmentNamed
 import FirBlueprint.Targets.NatFragmentEntryLaw
 import FirBlueprint.Targets.NatFragmentBudget
+import FirBlueprint.Targets.NatFragmentRooted
 import FirBlueprint.Targets.NatFragmentStrict
 import FirBlueprint.Targets.NatFragmentVacuity
 import FirBlueprint.Targets.NatFragmentProviderEntry
@@ -74,7 +75,24 @@ FIR functions. Knowing what the checker computes is distinct from having
 kernel equations with which to prove its result on a particular declaration.
 :::
 
-:::definition "wasm-support-check" (parent := "contracts") (uses := "lcnf_phase_program, lcnf-hygiene-check, abi-kinds-and-carriers") (lean := "Fir.Wasm.WasmSupported, Fir.Wasm.supportedProgram") (autoDeps := false)
+:::definition "declaration-support-check" (parent := "contracts") (uses := "lcnf_phase_program, lcnf-hygiene-check, abi-kinds-and-carriers") (lean := "Fir.Wasm.supportedDecl, Fir.Wasm.validateSupportedDecl, Fir.Wasm.validateSupported, Fir.Wasm.lowerSupported") (autoDeps := false)
+The compiler checks each declaration before lowering. Declaration
+support checks parameter identifiers and types, the result type
+and the operations of a code body. Code declarations also pass
+a separate reuse-capacity check. A successful lowering therefore
+supplies local facts for any declaration selected by name.
+:::
+
+:::definition "closure-flow-check" (parent := "contracts") (uses := "lcnf_phase_program, abi-kinds-and-carriers") (lean := "Fir.Wasm.closureFlowSafeProgram") (autoDeps := false)
+The closure-flow check starts every code body with an empty
+shape table. It can reject a call through an incoming parameter
+even when a specific caller supplies a valid closure. The full
+supported export records this program-wide condition. The
+{bpref "named-entry-row"}[initial frame] can be constructed from a
+generated row and the evidence for the actual invocation.
+:::
+
+:::definition "wasm-support-check" (parent := "contracts") (uses := "declaration-support-check, closure-flow-check") (lean := "Fir.Wasm.WasmSupported, Fir.Wasm.supportedProgram") (autoDeps := false)
 `WasmSupported p` means `supportedProgram p = true`. This Boolean check combines
 support for every declaration, closure-flow safety and reuse-capacity safety.
 Declaration support includes hygiene, distinct parameter identifiers, a known
@@ -370,6 +388,13 @@ step at that outcome. The compiler
 correctness argument must construct this law from compiled code and the
 maintained invariant.
 
+:::
+
+:::definition "invocation-budget" (parent := "contracts") (uses := "concrete-runtime-relation") (lean := "Fir.Wasm.Concrete.MemoryState.AddressSpaceBudget") (autoDeps := false)
+A particular heap has room for the reserved bytes if its cursor is
+positive and the cursor plus the reserve fits within the address space.
+An allocating step needs a separate argument that its charge fits
+this reserve. The allocator determines the actual cursor movement.
 :::
 
 :::definition "address-space" (parent := "contracts") (lean := "FirTalos.Concrete.ConcreteStructuredCurrentStepAddressSpaceSafety") (autoDeps := true)
@@ -687,12 +712,24 @@ Induct on fuel, retaining the invariant at the common successor.
 :::
 
 
-:::theorem "nat-source-ready" (parent := "execution") (uses := "nat-source-invariant, source-state-readiness, nat-fragment-backend-profile, nat-fragment-metered-sites") (lean := "FirBlueprint.Targets.NatFragment.Source.ofProfile, FirBlueprint.Targets.NatFragment.Source.Position.covered, FirBlueprint.Targets.NatFragment.Source.readyBody, FirBlueprint.Targets.NatFragment.Source.Invariant.ready, FirBlueprint.Targets.NatFragment.Source.uniqueRow, FirBlueprint.Targets.NatFragment.Source.Invariant.admission, FirBlueprint.Targets.NatFragment.Source.Invariant.readyAt") (autoDeps := false)
+:::theorem "nat-selected-row" (parent := "execution") (uses := "nat-fragment-profile, supported-function-package") (lean := "FirBlueprint.Targets.NatFragment.Source.uniqueRow, FirBlueprint.Targets.NatFragment.Source.selectedBody") (autoDeps := false)
+For any supported function of the profiled program, the selected
+body is the entry body, the result kind is an object and the local
+kinds are the profile's bindings.
+:::
+:::proof "nat-selected-row" (uses := "nat-fragment-generated-row")
+The two successful lowerings give the same module. Its unique
+function fixes the name, hence the declaration selected by lookup.
+Read the body, result kind and local slots from that declaration
+and the generated row.
+:::
+
+:::theorem "nat-source-ready" (parent := "execution") (uses := "nat-source-invariant, source-state-readiness, nat-fragment-backend-profile, nat-fragment-metered-sites") (lean := "FirBlueprint.Targets.NatFragment.Source.ofProfile, FirBlueprint.Targets.NatFragment.Source.Position.covered, FirBlueprint.Targets.NatFragment.Source.readyBody, FirBlueprint.Targets.NatFragment.Source.Invariant.ready, FirBlueprint.Targets.NatFragment.Source.Invariant.admission, FirBlueprint.Targets.NatFragment.Source.Invariant.readyAt") (autoDeps := false)
 For the canonical profile, an invariant state satisfies FIR's
 `ConcreteStructuredSourceReadyAt` at every compatible validated
 focus. The generated row also admits the exact metered charge.
 :::
-:::proof "nat-source-ready" (uses := "nat-fragment-generated-row, nat-fragment-call-shape, nat-source-frame")
+:::proof "nat-source-ready" (uses := "nat-selected-row, nat-fragment-call-shape, nat-source-frame")
 Every supported function in this singleton function table has the
 same source declaration, local rows and effective result kind.
 Transport those rows along the suffix. Derive the return type,
@@ -835,12 +872,12 @@ reuse fact map. `Along` requires that fact at each finite prefix.
 :::
 
 
-:::theorem "nat-rooted-returning" (parent := "execution") (uses := "nat-rooted-current, nat-fragment-returns, hereditary-source-readiness") (lean := "FirBlueprint.Targets.NatFragment.Source.Along.before, FirBlueprint.Targets.NatFragment.Source.Along.ready, FirBlueprint.Targets.NatFragment.Source.returningReady, FirBlueprint.Targets.NatFragment.Source.selectedBody, FirBlueprint.Targets.NatFragment.Source.bodyReady") (autoDeps := false)
+:::theorem "nat-rooted-returning" (parent := "execution") (uses := "nat-rooted-current, nat-fragment-returns, hereditary-source-readiness") (lean := "FirBlueprint.Targets.NatFragment.Source.Along.before, FirBlueprint.Targets.NatFragment.Source.Along.ready, FirBlueprint.Targets.NatFragment.Source.returningReady, FirBlueprint.Targets.NatFragment.Source.bodyReady") (autoDeps := false)
 For the canonical Nat fragment, a returning evaluation from the
 selected body implies hereditary readiness. This covers an arbitrary
 source environment, even one missing an unused argument.
 :::
-:::proof "nat-rooted-returning" (uses := "nat-fragment-call-replay, nat-source-ready, nat-fragment-generated-row")
+:::proof "nat-rooted-returning" (uses := "nat-fragment-call-replay, nat-source-ready, nat-selected-row")
 Identify the sole internal declaration and its body at every valid
 focus. Induct over the suffix, tracking types of produced values.
 Recover operands at each successful addition. The saved frame and
@@ -874,12 +911,33 @@ export's result kind.
 :::
 
 
+:::theorem "rooted-binding-steps" (parent := "execution") (uses := "rooted-execution-relation, invocation-budget") (lean := "FirTalos.Concrete.ConcreteStructuredValidatedCodeOutcome.advance_directLetAtRoot_of_step, FirTalos.Concrete.ConcreteStructuredValidatedCodeOutcome.advance_pureExternal_stageAtRoot, FirTalos.Concrete.ConcreteStructuredValidatedExternalCallReadyOutcome.advance_bindAtRoot_of_step, FirTalos.Concrete.ConcreteStructuredValidatedExternalBindOutcome.advance_codeAtRoot_of_step") (autoDeps := false)
+At a validated root, a supported direct binding can advance in
+one source step. A supported pure external binding advances through
+staging, call and restoration. The binding's charge must fit the
+current reserve. The continuation keeps the root result kind.
+:::
+:::proof "rooted-binding-steps" (uses := "code-step-admission")
+Invert the validation of the current binding. Carry its root
+agreement through the immediate transition or the two intermediate
+external controls. Restore the agreement when writing the local.
+:::
+
+:::theorem "rooted-return-step" (parent := "execution") (uses := "rooted-execution-relation, code-step-admission") (lean := "FirTalos.Concrete.ConcreteStructuredValidatedCodeOutcome.advance_returnPreciseAtRoot_of_step") (autoDeps := false)
+An admitted return at a validated root advances to a precise
+return outcome with the selected result kind.
+:::
+:::proof "rooted-return-step" (uses := "concrete-value-relation")
+Transport the represented local through the return instructions
+and retain agreement with the root result kind.
+:::
+
 :::theorem "rooted-focus-step" (parent := "execution") (uses := "rooted-spine") (lean := "FirBlueprint.Targets.Rooted.focus, FirBlueprint.Targets.Rooted.Focus.stepDirect, FirBlueprint.Targets.Rooted.Focus.stepExternal") (autoDeps := false)
 A validated initial state supplies the focus. Given enough reserve
 for one supported binding, the target reaches the next focus with
 exactly that charge subtracted.
 :::
-:::proof "rooted-focus-step" (uses := "rooted-step-matching")
+:::proof "rooted-focus-step" (uses := "rooted-binding-steps")
 Advance a direct let once. For an external call, compose staging,
 the host response and restoration of the binding. Both paths
 preserve validation at the root.
@@ -890,7 +948,7 @@ preserve validation at the root.
 If the sum of the charges fits the entry reserve, a successful
 terminal state yields the exact export return.
 :::
-:::proof "rooted-budget" (uses := "rooted-entry, rooted-focus-step, rooted-terminal-extraction")
+:::proof "rooted-budget" (uses := "rooted-validated-entry, rooted-focus-step, rooted-return-step, rooted-terminal-extraction")
 Induct on the source path. Pay each binding from the current
 reserve, keeping the balance for the tail. Compose the target
 paths and extract the terminal yield.
@@ -922,7 +980,7 @@ a returning validation run determines the charge. If it fits the
 frame, the adapted export terminates at the selected ABI with the same
 source observation.
 :::
-:::proof "nat-rooted-paid" (uses := "nat-fragment-call-shape, nat-fragment-call-replay, nat-rooted-returning, rooted-budget")
+:::proof "nat-rooted-paid" (uses := "nat-fragment-call-shape, nat-fragment-call-replay, nat-selected-row, rooted-budget")
 Use the recovered operands to instantiate the handler law at the
 actual declaration request. Construct the direct and external cases
 of the path, counting the two intermediate controls at zero. Apply
@@ -954,62 +1012,41 @@ Apply the corresponding result-family criterion for sufficiency.
 :::
 
 
-:::definition "pure-response-shape" (parent := "contracts") (uses := "source-runtime-model, external-call-shape, address-space") (lean := "FirTalos.Concrete.PureExternalResultShape, FirTalos.Concrete.PureExternalResultShape.resultKind, FirTalos.Concrete.PureExternalResultShape.response, FirTalos.Concrete.PureExternalResultShape.cost, FirTalos.Concrete.ConcreteExternalCallEvidence") (autoDeps := false)
+:::definition "pure-response-shape" (parent := "contracts") (uses := "source-runtime-model, external-call-shape, invocation-budget") (lean := "FirTalos.Concrete.PureExternalResultShape, FirTalos.Concrete.PureExternalResultShape.resultKind, FirTalos.Concrete.PureExternalResultShape.response, FirTalos.Concrete.PureExternalResultShape.cost, FirTalos.Concrete.ConcreteExternalCallEvidence") (autoDeps := false)
 A pure result shape fixes the result ABI, semantic response
 and physical price. Call evidence records the operation step
 and all transports needed to resume the caller.
 :::
 
 
-:::theorem "pure-response-host" (parent := "execution") (uses := "pure-response-shape, concrete-value-relation, concrete-runtime-relation, address-space") (lean := "FirTalos.Concrete.ConcreteStructuredExternalCallControl.decodeRequest, FirTalos.Concrete.integerExternalStep_of_budget, FirTalos.Concrete.naturalExternalStep_of_budget, FirTalos.Concrete.scalarExternalStep") (autoDeps := false)
-Staged control supplies the decoded request under directional
-refinement. The W6 host lemmas return the represented output
-of a pure scalar, natural or integer operation under their
-corresponding handler and budget assumptions.
+:::theorem "pure-response-host" (parent := "execution") (uses := "pure-response-shape, concrete-value-relation, concrete-runtime-relation, invocation-budget") (lean := "Fir.Wasm.Concrete.ConcreteRuntimeRel.invoke_pure_integer_result_refines_of_budget, FirTalos.Concrete.ConcreteRuntimeRel.invoke_pure_natural_result_refines_of_budget, FirTalos.Concrete.integerExternalStep_of_budget, FirTalos.Concrete.naturalExternalStep_of_budget, FirTalos.Concrete.scalarExternalStep") (autoDeps := false)
+Under the corresponding handler and reserve assumptions, pure
+integer, natural and scalar calls produce represented outputs.
+The allocating cases also provide the residual budget.
 :::
 :::proof "pure-response-host" (uses := "abi-kind-refinement")
-Widen represented arguments at each parameter before decoding
-the physical lanes. The host steps use the respective response
-laws and, for allocating results, the checked allocator.
+Apply the handler law at the related request. In the allocating cases
+the checked allocator supplies the heap and its remaining capacity.
 :::
 
 
-:::theorem "pure-response-evidence" (parent := "execution") (uses := "external-call-shape, concrete-runtime-relation, lcnf-entry-condition, address-space") (lean := "FirBlueprint.Targets.Rooted.pureEvidence, FirBlueprint.Targets.Rooted.callEvidence") (autoDeps := false)
-Given an actual pure response of the declared kind and a
-budget covering its cost, the frame's three implementation
-laws supply the resolved host step, runtime and value
-refinement, witness extension, resource transports and
-residual frame. The actual heap cursor advances by precisely the
-response price. Directional argument refinement suffices.
-:::
-:::proof "pure-response-evidence" (uses := "pure-response-host")
-Use the staged control's argument relation at the declaration
-kinds. Decode the lanes there and identify the semantic
-request by the import signature. Apply the existing W6 rule
-for the response representation. An integer-shaped response
-allocates, a natural response may allocate, and a scalar
-preserves the witness.
-:::
 
-
-:::theorem "pure-response-advance" (parent := "execution") (uses := "external-call-shape, rooted-spine, address-space") (lean := "FirBlueprint.Targets.Rooted.pureAdvance") (autoDeps := false)
+:::theorem "pure-response-advance" (parent := "execution") (uses := "external-call-shape, rooted-spine, invocation-budget") (lean := "FirBlueprint.Targets.Rooted.pureAdvance") (autoDeps := false)
 From a validated body focus at such a site, construct all
 three source transitions and the generated Wasm path. The
 path takes the argument prefix length plus two steps. The
 continuation has the original root ABI and its residual budget.
 Staging and the destination write leave the cursor unchanged.
 :::
-:::proof "pure-response-advance" (uses := "pure-response-evidence, rooted-step-matching")
-Stage using the representation-independent call shape.
-Cross the resolved import with its evidence and rebuild the
-resource scope over the same suspended stack. Invert let
-validation for the continuation and use the existing validated
-destination bind. The restored caller has the new local and
-the external's post-runtime.
+:::proof "pure-response-advance" (uses := "paid-external-pure, paid-external-advance")
+Read the three handler laws at this focus and specialize the
+paid response law to the actual shape. The general binding step
+supplies the continuation and identifies the updated runtime.
+Project the cursor equality carried by this response.
 :::
 
 
-:::definition "pure-paid-body" (parent := "contracts") (uses := "external-call-shape, reuse-budgeted-direct, source-runtime-model, address-space") (lean := "FirBlueprint.Targets.Rooted.PaidBody") (autoDeps := false)
+:::definition "pure-paid-body" (parent := "contracts") (uses := "external-call-shape, reuse-budgeted-direct, source-runtime-model, invocation-budget") (lean := "FirBlueprint.Targets.Rooted.PaidBody") (autoDeps := false)
 Derive a body from direct lets, pure responses and a typed
 return. Count one advance per direct let and return, three
 per external let. Add the direct costs and the prices of the
@@ -1025,7 +1062,7 @@ the actual response shape. A final return is free.
 :::
 
 
-:::theorem "pure-literal-cursor" (parent := "execution") (uses := "pure-cursor-syntax, rooted-spine, address-space") (lean := "FirBlueprint.Targets.Rooted.storeDetermined, FirBlueprint.Targets.Rooted.literalCursor, FirBlueprint.Targets.Rooted.directAdvance") (autoDeps := false)
+:::theorem "pure-literal-cursor" (parent := "execution") (uses := "pure-cursor-syntax, rooted-spine, invocation-budget") (lean := "FirBlueprint.Targets.Rooted.storeDetermined, FirBlueprint.Targets.Rooted.literalCursor, FirBlueprint.Targets.Rooted.directAdvance") (autoDeps := false)
 Two let simulations for the same code, initial state and slot
 produce the same store. At a direct step of the restricted body,
 the validated successor therefore moves the cursor by exactly
@@ -1132,7 +1169,7 @@ then apply the checked binary handler at the declared signature.
 :::
 
 
-:::definition "nat-rooted-invocation" (parent := "contracts") (uses := "nat-rooted-frame, lcnf-entry-condition, nat-fragment-computation, nat-fragment-profile, nat-rooted-handlers, return-post, nat-add-runner, address-space") (lean := "FirBlueprint.Targets.NatFragment.Provider.Decoded, FirBlueprint.Targets.NatFragment.Provider.Calls") (autoDeps := false)
+:::definition "nat-rooted-invocation" (parent := "contracts") (uses := "nat-rooted-frame, lcnf-entry-condition, nat-fragment-computation, nat-fragment-profile, nat-rooted-handlers, return-post, nat-add-runner, invocation-budget") (lean := "FirBlueprint.Targets.NatFragment.Provider.Decoded, FirBlueprint.Targets.NatFragment.Provider.Calls") (autoDeps := false)
 The invocation records the actual
 entry, the named run and its cost. When the reserve covers that
 cost, one final store and result list satisfy the return relation,
@@ -1477,15 +1514,14 @@ evidence about an executed source step, not a future target execution premise.
 :::
 
 :::theorem "nat-add-admission" (parent := "compiler") (owner := "w6") (tags := "conditional") (lean := "FirBlueprint.Targets.natAdd_admission") (autoDeps := true) (uses := "nat-add-input-domain, nat-source-shape")
-Any handler satisfying the addition law supplies production
-natural-result admission at the exact allocation cost of the sum. The existing call shape fixes the
-compiled arguments, declaration metadata, successful source call, and resulting
-runtime/value. Natural argument decoding, the {name Fir.Wasm.AbiKind.tobject}`tobject` result ABI, and equality
-of parameter and argument ABI rows remain explicit inputs. The proof derives
-the canonical response required by admission and transports the existing
-runtime/result equations to it. The {bpref "nat-fragment-admission"}[canonical fragment proof] constructs
-these inputs. The {bpref "nat-add-site"}[general criterion] identifies
-precisely when to expect admission at a returning external site.
+Given a successful call shape for the validation dispatcher,
+any handler satisfying the addition law admits the same binding at
+the exact allocation cost of the sum. Decoding the natural operands,
+the {name Fir.Wasm.AbiKind.tobject}`tobject` result ABI and equality of
+parameter and argument kinds remain hypotheses. The
+{bpref "nat-fragment-admission"}[canonical fragment proof] constructs
+these inputs. The {bpref "nat-add-site"}[general criterion] describes
+their role at a returning external site.
 :::
 
 :::proof "nat-add-admission" (uses := "nat-add-realization")
@@ -1561,6 +1597,16 @@ saved caller facts needed for its next transition. The active callee can have
 its own result kind; root agreement connects its saved continuation to $`A`.
 This is the relation explained in the
 {ref "w6-rooted-relation"}[observation and representation argument].
+:::
+
+:::theorem "rooted-validated-entry" (parent := "compiler") (uses := "supported-export-package, lcnf-entry-condition") (lean := "FirTalos.Concrete.ConcreteSupportedExport.validatedCodeRoot, FirTalos.Concrete.ConcreteSupportedExport.validatedCodeRoot_rootResult") (autoDeps := false)
+A supported export constructs the validated initial code state
+and its agreement with the root result kind from cache alignment
+and a particular entry frame.
+:::
+:::proof "rooted-validated-entry" (uses := "concrete-state-relation")
+Use the export's initial control, validated body and empty
+continuation. The selected declaration fixes the root result kind.
 :::
 
 :::theorem "rooted-entry" (parent := "compiler") (owner := "w6") (lean := "FirTalos.Concrete.ConcreteSupportedExport.rootedPreciseCodeGlobalRoot") (uses := "rooted-execution-relation, supported-export-package") (autoDeps := true)

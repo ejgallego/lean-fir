@@ -310,15 +310,22 @@ Reduce the external declaration entry to its request and waiting
 state, then substitute the successful host call in the executable step.
 :::
 
-:::theorem "closure-origin-parameters" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_parameterKinds") (autoDeps := false)
-Every declaration found in a supported program has a parameter kind
-array of the same length as its parameter array.
+:::theorem "declaration-parameter-kinds" (parent := "execution") (uses := "declaration-support-check") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_parameterKinds_of_decl") (autoDeps := false)
+A supported declaration has one ABI kind per parameter.
+:::
+:::proof "declaration-parameter-kinds" (uses := "abi-kinds-and-carriers")
+The support check folds the parameters into the local environment.
+Each iteration supplies the classification needed by the parameter map.
 :::
 
-:::proof "closure-origin-parameters"
-The support check successfully folds the parameters into the local
-environment. Each iteration supplies the classification needed by the
-compiler's parameter map.
+:::theorem "closure-origin-parameters" (parent := "execution") (uses := "wasm-support-check") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_parameterKinds") (autoDeps := false)
+Every declaration found in a supported program has a parameter
+kind array of the same length as its parameter array.
+:::
+
+:::proof "closure-origin-parameters" (uses := "declaration-parameter-kinds")
+Project declaration support at the selected name and apply the
+local classification result.
 :::
 
 :::theorem "closure-origin-site" (parent := "execution") (uses := "source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.closure_compiled_witness") (autoDeps := false)
@@ -777,7 +784,7 @@ the two pipeline equations to select the row with the program's
 computed cache table. The caller need not supply its cache list.
 :::
 
-:::theorem "closure-origin-declaration-check" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedDecl_of_lowerSupported, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_parameter_ids, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_validation_focus") (autoDeps := false)
+:::theorem "closure-origin-declaration-check" (parent := "execution") (uses := "declaration-support-check") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supportedDecl_of_lowerSupported, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_parameter_ids, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.supported_validation_focus") (autoDeps := false)
 Successful lowering certifies each declaration found in the source
 program. A checked declaration has distinct parameter identifiers.
 For a code body its check gives the initial parameter table and
@@ -1370,21 +1377,24 @@ the accepted operands to the actual arguments. If the caller supplies too
 few arguments, it gets a larger closure. If the call saturates a projection,
 it gets one of the arguments back.
 
-:::theorem "named-entry-lowered" (parent := "execution") (uses := "generated-declaration-row") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.canonical_generated_row") (autoDeps := false)
-Ordinary lowering and adaptation give unique declaration names.
-For a code declaration with a classified result they select a
-generated row and the corresponding named export index. Its context
-has the function bindings, the program cache, no active joins and
-no candidate filter.
+:::theorem "named-entry-lowered" (parent := "execution") (uses := "generated-declaration-row, declaration-support-check") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.canonical_generated_row") (autoDeps := false)
+Successful lowering gives unique declaration names. Take any name
+that resolves to a code declaration with a classified result.
+Lowering and adaptation select a generated row and the export
+index for that name. The context has the function bindings and
+program cache, with no active joins or candidate filter.
 :::
 
 :::proof "named-entry-lowered"
-Locate the declaration in the lowered functions. Use its result
-classification to select the single result slot. The generated row
-identifies the local bindings and the index of the adapted export.
+Recover the declaration name from lookup. Locate the declaration in
+the lowered functions and use its result classification to select
+the single result slot. The generated row identifies the bindings
+and adapted export index. For a checked compilation,
+{bpref "unified-compilation-equations"}[the compiler equations]
+supply the required lowering and adaptation.
 :::
 
-:::theorem "closure-origin-canonical" (parent := "execution") (uses := "supported-export-package") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.canonical_generated_export") (autoDeps := false)
+:::theorem "closure-origin-canonical" (parent := "execution") (uses := "supported-export-package, closure-flow-check") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.canonical_generated_export") (autoDeps := false)
 Assume safe closure flow, successful ordinary lowering, adaptation and
 host resolution. A code declaration with a classified result selects a
 generated row and a supported export together. Both select the same

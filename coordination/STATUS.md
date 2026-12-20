@@ -8,16 +8,18 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/simplify-integration` | [Shared entry](../blueprint/FirBlueprint/Targets/CheckedCallEntry.lean) supplies the frame and arguments for projection, underapplication and reapplication. |
+| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/night-integration` | [Shared entry](../blueprint/FirBlueprint/Targets/CheckedCallEntry.lean) supplies the frame and arguments for projection, underapplication and reapplication. |
 | Named-call review | Neon | `.worktrees/neon-scale-01` | No standing worker leases. Keep the wider direct counter proof for inputs excluded by paid entry. |
 | W6 | Held | `51b5fdd91` | Reachable-step hypothesis still forces admission at zero cost. |
 
 ## Open proof decisions
 
 - [Named closures](../docs/fir-ii-source-typing.md#what-crosses-a-named-call).
-  The generated export requires whole-program closure flow. A shape
-  supplied by one caller covers only that call. Retain checks on operand
-  kinds, erased positions, ownership and the actual subsequent use.
+  The [generated row](../blueprint/FirBlueprint/Targets/PipelineExport.lean)
+  and invocation evidence give the initial frame without a flow check.
+  The full supported export still requires whole-program closure flow.
+  A shape supplied by one caller covers only that call. Retain checks on
+  operand kinds, erased positions, ownership and the actual subsequent use.
   Arbitrary receiver continuations remain open.
 - [General return](../integration/talos/FirTalos/ConcreteRootedTerminal.lean)
   consumes current-step admission. [Unbox](../blueprint/FirBlueprint/Targets/UnboxRoot.lean)
@@ -26,7 +28,9 @@ Remote publication and worktree cleanup still require separate authorization.
   invocation. The [uniform premise](../blueprint/FirBlueprint/Targets/NatFragmentVacuity.lean)
   excludes concrete validation entry throughout the canonical Nat fragment.
 - [Effectful calls](../blueprint/FirBlueprint/Targets/EffectfulNamedReturn.lean).
-  Derive the admitted domain, signature and budget from source invariants.
+  [Paid binding](../blueprint/FirBlueprint/Targets/RootedPaidAdvance.lean)
+  handles both pure and effectful responses. Derive the admitted domain,
+  signature and budget from source invariants.
   [Unpaid requests](../blueprint/FirBlueprint/Targets/UnpaidUniversal.lean)
   still require a failure law for exact fault claims.
 - [Resident linking](../blueprint/FirBlueprint/Chapters/Consolidations.lean).

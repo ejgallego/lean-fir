@@ -1,3 +1,4 @@
+import FirBlueprint.Contracts.SuccessfulExport
 import FirBlueprint.Targets.RootedSpine
 
 /-! The validated entry already has a budget. A single inequality for

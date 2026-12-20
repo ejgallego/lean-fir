@@ -1020,14 +1020,20 @@ An incoming parameter therefore has no known shape, even if this
 particular caller just built the closure. The runtime still receives
 the closure. The missing information is in the analysis of the callee.
 
-`lowerSupported` checks declarations and reuse capacity. Lowering and
-adaptation select the [generated declaration and export index](../blueprint/FirBlueprint/Targets/PipelineExport.lean).
-For a positive-arity call, [row_entry](../blueprint/FirBlueprint/Targets/NamedChecked.lean)
-uses this row and the invocation's argument, runtime, cache, ownership,
-primitive and space evidence to establish the first source step and the
-target frame. It makes no claim about the next use of a closure.
+[Checked compilation](../blueprint/FirBlueprint/Targets/UnifiedFragmentAcceptance.lean)
+supplies the four equations for lowering, validation, adaptation and
+resolution. Successful lowering checks declarations and reuse capacity.
+[Parameter and result classification](../blueprint/FirBlueprint/Targets/InputStatic.lean)
+use the selected declaration's check. Lowering and adaptation identify
+the [generated row and export index](../blueprint/FirBlueprint/Targets/PipelineExport.lean)
+at the requested name. For a positive-arity call,
+[row_entry](../blueprint/FirBlueprint/Targets/NamedChecked.lean) uses
+that row and the invocation's argument, runtime, cache, ownership,
+primitive and space evidence to establish the first source step and
+the target frame. The next use of a closure is a separate obligation.
 
-The supported export still requires `WasmSupported`. After lowering,
+The full supported export stores `WasmSupported` in its
+`programSupported` field. After lowering,
 [the remaining condition](../integration/talos/FirTalos/ConcreteSourceValidation.lean)
 is `closureFlowSafeProgram program = true`. One incoming shape can
 justify one call. A claim about every entry must also account for

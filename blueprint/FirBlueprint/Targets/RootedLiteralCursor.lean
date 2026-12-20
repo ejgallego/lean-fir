@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.RootedPureAdvance
+import FirBlueprint.Targets.RootedPaidAdvance
 
 /-! A continuation quantified over every postcondition fixes its intermediate store. -/
 

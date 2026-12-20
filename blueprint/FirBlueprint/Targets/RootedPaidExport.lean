@@ -1,3 +1,4 @@
+import FirBlueprint.Contracts.SuccessfulExport
 import FirBlueprint.Targets.RootedPaidBody
 
 /-! Exact FIR fuel and executable export for the same derivation and
