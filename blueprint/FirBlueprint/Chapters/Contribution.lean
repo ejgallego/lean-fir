@@ -387,130 +387,19 @@ is insufficient evidence of that consequence.
 tag := "scalar-trust-history"
 %%%
 
-The following is the September 28, 2026 scope review of the original T1/T2
-packets. Production statements were drafted against FIR
-`81bb0e2abfac0270f76844bb5d193dec945844e4`; W6 reviewed the packet at pilot
-`e5d56dffdd8c726bb4720abd68ba19bd622f1955` in
-`W6-ROOT-20260928-011`. This was a static source review with no production edits
-or fresh gates. Both declarations were already proved and usable under FIR's
-audited trust policy. The proposal reduced trust; it did not assert that their
-behavior was unproved or discharge compiler current-step admission.
+A theorem can be proved while a proposal to reduce its trusted assumptions
+remains open. In September 2026 FIR's compiler export already used
+{name Fir.Wasm.Concrete.scalarFromType_boxedScalarKind}`scalarFromType_boxedScalarKind`
+and {name Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar}`boxUsesTaggedRepresentation_boxedScalar`.
+The [review](https://github.com/ejgallego/lean-fir/blob/a3b17dc04baa6ec05a96b2023f7d1955f360ddd8/blueprint/FirBlueprint/Chapters/Contribution.lean#L354-L480) recorded ten generated axioms for the first theorem
+and seven for the second in that revision's export inventory.
 
-The environment was Lean `4.34.0-rc2`
-(`6a10ac8c22beadecabdbb0919c2b50214762f91d`), Talos
-`0e05edbcfbb105b33e90c60b4f50e2cf193d9254`, mathlib
-`85e3a25e006c35636f0e53b0e9296caca2685bc0`, with the official
-`tooling/talos-434` manifests and patches at the production commit. The reviewed
-Blueprint manifest at the pilot commit pinned VBP
-`19451b009e306e7436b82f4d9093c4d15f8cdfd8`. Those immutable Git objects recover
-the reviewed environment and the following statement transcriptions.
-Historical RC2 evidence does not prescribe a local pin
-override for new work; ordinary feature work follows accepted main's toolchain.
+The first proof tested four cases in a UInt64 branch that its tagging
+hypothesis already excluded. Eliminating that branch could remove four
+dependencies. The wider proposal also needed a proof about the opaque
+expression comparison {name Lean.Expr.eqv}`Lean.Expr.eqv`. The review
+predicted a saving without measuring it in a rebuilt export.
 
-## T1: decode the permitted scalar kind
-
-The unchanged declaration is
-{name Fir.Wasm.Concrete.scalarFromType_boxedScalarKind}`Fir.Wasm.Concrete.scalarFromType_boxedScalarKind` in
-`Fir/Wasm/Concrete/BoxingCorrectness.lean`:
-
-```
-theorem scalarFromType_boxedScalarKind (kind : BoxedScalarKind) (payload : UInt64)
-    (allowed : kind.allowsTaggedRepresentation = true) :
-    scalarFromType kind.semanticType payload =
-      .ok (BoxedScalar.ofPayload kind payload).semanticValue
-```
-
-For kind $`k`, payload $`p`, semantic type $`\tau(k)`, tagging policy
-$`a(k)` and semantic scalar value $`\nu(k,p)`, this says
-
-$$`a(k)=\mathrm{true}\;\Longrightarrow\;
-  \operatorname{scalarFromType}(\tau(k),p)=\operatorname{ok}(\nu(k,p)).`
-
-Decoding a permitted tagged scalar at its semantic type therefore agrees with
-the concrete payload model. Its consumer is tagged scalar unboxing refinement,
-including {name Fir.Wasm.Concrete.LiveHeapRel.readBoxedScalar_tagged_refines}`LiveHeapRel.readBoxedScalar_tagged_refines` in the same namespace.
-The reviewed public compiler-export inventory included ten generated axioms
-under T1's name. A full replacement's measurable result would remove them at
-the actual audited consumers with unchanged type and no new nonstandard axioms.
-
-The UInt8/16/32 branches need fixed type expressions to pass the Boolean tests
-in {name Fir.LeanIR.Impure.scalarFromType}`scalarFromType`. At the pinned Lean source, `Lean/Expr.lean:809–812` supplies
-`BEq Lean.Expr` through opaque {name Lean.Expr.eqv}`Lean.Expr.eqv`, with external implementation
-`lean_expr_eqv`. Unfolding scalar kinds, replacing {tactic}`native_decide` by {tactic}`decide`
-or proving structural inequalities does not expose the needed Boolean equations.
-W6 found no applicable proof-facing law in the inspected source. Full T1 was
-blocked on that interface; no bridge axiom was authorized. A runtime-classifier
-change would be a separately reviewed shared semantic contract.
-
-### The smaller, unassigned UInt64 proposal
-
-The tagging policy for {name Fir.Wasm.Concrete.BoxedScalarKind.uint64}`.uint64` reduces to {InlineLean.lean}`false`, contradicting the existing
-`allowed` hypothesis. The historical branch nevertheless used four
-{tactic}`native_decide` tests. W6 proposed the same elimination pattern already used
-for USize/Float32/Float:
-
-```
-| uint64 =>
-    simp [BoxedScalarKind.allowsTaggedRepresentation] at allowed
-```
-
-The source-based expectation was ten generated dependencies becoming six,
-with four unreachable-branch assumptions removed at affected consumers.
-This was not an exact compiled audit. The proposal was ready to scope in that
-dated review but unassigned, with no proof lease. It did not resolve the other
-UInt8/16/32 equations or complete full T1.
-
-A future bounded lease would cover only this branch and its exact affected
-trust inventory, serialized by W6. Its proposed acceptance was
-`lake build Fir.Wasm.Concrete.BoxingCorrectness`, followed by exact theorem and
-consumer axiom audits. Review the measured endpoint sets and generated-name
-renumbering; do not widen allowlists or call the result standard-axiom-only T1.
-The remaining six generated dependencies would retain the existing audited
-policy. Any integration would additionally use the normal FIR/Talos gates.
-
-## T2: match the scalar boxing policy
-
-The unchanged simp declaration is
-{name Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar}`Fir.Wasm.Concrete.boxUsesTaggedRepresentation_boxedScalar` in the same module:
-
-```
-theorem boxUsesTaggedRepresentation_boxedScalar (scalar : BoxedScalar) :
-    boxUsesTaggedRepresentation scalar.kind.semanticType scalar.payload =
-      (scalar.kind.allowsTaggedRepresentation &&
-        decide (scalar.payload.toNat ≤ maxTaggedPayload))
-```
-
-For the kind $`k` and payload $`p` of a boxed scalar, writing $`M` for
-{name Fir.LeanIR.Impure.maxTaggedPayload}`maxTaggedPayload`, the policy equation is
-
-$$`\operatorname{boxUsesTaggedRepresentation}(\tau(k),p)=
-  a(k)\mathbin{\&\&}\operatorname{decide}(\operatorname{toNat}(p)\le M).`
-
-The source type-specific boxing rule matches the concrete kind policy and
-payload bound, including heap-only kinds. Consumers include {name Fir.Wasm.Concrete.semanticBox_split}`semanticBox_split`
-and scalar boxing refinement in the same namespace. The reviewed compiler-export
-inventory included seven generated axioms under T2's name. Full replacement
-would remove them at the audited consumers while preserving simp behavior and
-all production definitions.
-
-The {name Fir.Wasm.Concrete.BoxedScalar}`BoxedScalar` projections and policies do not supply equations for the same
-opaque expression equality in the source type guard. Full T2 was blocked until
-an independently justified proof-facing law or a separately reviewed classifier
-change became available. T2 was not a concurrent assigned task with the narrower
-T1 proposal, and no bridge axiom was proposed.
-
-## Trust and status consequences
-
-A full replacement packet allowed at most {name propext}`propext`, {name Classical.choice}`Classical.choice` and
-{name Quot.sound}`Quot.sound` as transitive proof axioms: no {tactic}`native_decide` escape, new
-assumption, altered scalar policy or source exclusion. Importing the old theorem
-as the proof of its replacement would preserve the generated dependencies.
-Full T1/T2 acceptance remained dormant while the proof interface was missing.
-All original hypotheses and the exact conclusion were to be preserved.
-
-This case exposes four separate facts: a formalized usable theorem, an audited
-trust footprint, a blocked or unassigned trust-reduction task and the eventual
-consumer/integration evidence. Ordinary open/proved status does not express all
-four. Neither existing declaration should be labeled mathematically unproved.
-The dated counts and expected delta describe the reviewed revisions; they
-neither update today's trust inventory nor establish today's task readiness.
+To evaluate such a change, preserve the theorem type and compare the
+axioms of the compiled consumer before and after the change. A replacement
+proof that calls the original theorem can keep all its trusted dependencies.

@@ -331,13 +331,11 @@ compiler bug. A captured checkpoint identifies an input to the proof, while
 admissibility still requires evidence for every invariant the proof uses.
 :::
 
-This development version uses Lean 4.35.0 and the native Blueprint pipeline.
-Its generated source pages identify the documentation checkout; a local build
-does not by itself establish main integration or deployment. The earlier
-research draft described Lean 4.32.0. Its machine account is retained alongside
-the current runtime, which includes Arrays and updated boxing behavior. Syntax,
-pass order and runtime laws are versioned inputs; the
-{ref "source-disposition-inventory"}[supporting evidence] identifies the port.
+The checkout's `lean-toolchain` pins the compiler for new captures.
+Changes to the syntax, pass order or runtime can change what a capture
+means. The generated source pages identify the revision you are reading.
+The {ref "source-disposition-inventory"}[evidence map] points to the
+definitions behind each claim.
 
 # A call that must return to its caller
 %%%

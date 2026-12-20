@@ -672,10 +672,9 @@ later goals for this slice, not claims that return-only progress proves them.
 
 ## Contribution handoff comes after statement review
 
-Once a precise local obligation is stable, use the
-{ref "contribution-packet"}[rendered contribution packet] to prepare its pinned
-statement, environment, proof prerequisites and production consumer. Evaluate the eventual Prove2Me integration on that concrete packet.
-No external task is published or assigned by this roadmap. The {ref "scalar-trust-history"}[historical scalar trust-reduction case]
-records the earlier candidates and their blockers with the tested revisions. Evaluating whether the Blueprint
-can supply a complete, revision-pinned task packet is Blueprint work; solving
-the selected theorem is proof work.
+Before assigning a proof, check that the
+{ref "contribution-packet"}[contribution packet] gives the reviewed statement,
+pinned environment, prerequisites and the consumer that will use the result.
+The {ref "scalar-trust-history"}[scalar example] shows why a task to reduce
+trusted assumptions needs a measurement at that consumer, even when the
+theorem is already proved.
