@@ -1,6 +1,7 @@
 import FirBlueprint.Targets.ClosedBinary
 import FirBlueprint.Targets.NameSpelling
 import FirBlueprint.Targets.ResidentLinkFacts
+import FirBlueprint.Targets.ResidentModuleSupport
 import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytes
 
 /-! Production linking of the captured list sum with arbitrary-precision arithmetic. -/
@@ -29,8 +30,7 @@ open private validatePolicy availableCallSiteRewrites applyStepsPlanned checkPos
   rewriteProbeName rewriteProbeLabel from Fir.Wasm.Emit.ResidentLinker
 open FirBlueprint.Targets.NameSpelling
 open FirBlueprint.Targets.ResidentLinkFacts
-open private planTargets planningView
-  from FirBlueprint.Targets.ResidentListAlgorithmsWasmBytesModule
+open FirBlueprint.Targets.ResidentModuleSupport (planTargets planningView)
 open private IndexAgreement IndexAgreement.mk checkedFunctions functionRows cost_le_sum
   emitted_moduleChoices moduleChain assembleModule binarySections encodeValidated_sections
   decodeModule_encodeValidated_layout from FirBlueprint.Targets.BinaryRoundTrip

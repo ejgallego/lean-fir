@@ -1,5 +1,6 @@
 import FirBlueprint.Targets.NameSpelling
 import FirBlueprint.Targets.ResidentLinkFacts
+import FirBlueprint.Targets.ResidentModuleSupport
 import FirBlueprint.Targets.ClosedBinary
 import FirBlueprint.Targets.Common
 import FirBlueprint.Targets.CapturedRealAlgorithms
@@ -43,6 +44,7 @@ open private validatePolicy availableCallSiteRewrites applyStepsPlanned checkPos
   rewriteProbeName rewriteProbeLabel from Fir.Wasm.Emit.ResidentLinker
 open FirBlueprint.Targets.NameSpelling
 open FirBlueprint.Targets.ResidentLinkFacts
+open FirBlueprint.Targets.ResidentModuleSupport (planTargets planningView)
 
 open private validateLazyCacheInitializers from Fir.Wasm.Validate
 
@@ -68,44 +70,6 @@ set_option cbv.maxSteps 2600000
 section Quotation
 
 -- Quotation provides witnesses, whose provenance is checked below by kernel reduction.
-local instance : ToExpr Expr where
-  toTypeExpr := mkConst ``Expr
-  toExpr e := (Fir.Compiler.Lcnf.Structural.quoteExpr e).toOption.getD (.bvar 0)
-
-deriving instance ToExpr for AbiKind
-deriving instance ToExpr for Lean.Compiler.LCNF.CtorInfo
-deriving instance ToExpr for Lean.Compiler.LCNF.LitValue
-deriving instance ToExpr for Signature
-deriving instance ToExpr for ExternalTypes
-deriving instance ToExpr for RuntimeOp
-deriving instance ToExpr for ImportKey
-deriving instance ToExpr for Fir.Wasm.Import
-deriving instance ToExpr for CallTarget
-deriving instance ToExpr for Instruction
-deriving instance ToExpr for Function
-deriving instance ToExpr for MemoryDecl
-deriving instance ToExpr for DataSegment
-deriving instance ToExpr for GlobalInit
-deriving instance ToExpr for GlobalDecl
-deriving instance ToExpr for Fir.Wasm.Module
-
-private def planTargets (module : Fir.Wasm.Module) : Array CallTarget :=
-  let externalDeclarations := module.imports.filterMap (·.declaration?)
-  let declarations := externalDeclarations.foldl
-    (init := module.functions.map (·.name)) Fir.Wasm.addUnique
-  module.runtimeOperations.map CallTarget.runtime ++ declarations.map CallTarget.declaration
-
-private def planningView (module : Fir.Wasm.Module) : Fir.Wasm.Module :=
-  let probe : Function := {
-    name := rewriteProbeName
-    params := #[]
-    results := #[]
-    locals := #[]
-    body := (planTargets module).toList.zipIdx.map fun (target, index) =>
-      .block (rewriteProbeLabel index) [.call target] }
-  let skeletons := module.functions.map fun function => { function with body := [] }
-  { module with functions := skeletons.push probe }
-
 private def commonSteps : List ResidentLinker.Step :=
   [.getTag, .readProjections, .allocator, .immediateNaturals, .releases]
 

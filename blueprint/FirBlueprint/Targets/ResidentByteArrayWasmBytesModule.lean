@@ -1,6 +1,6 @@
 import FirBlueprint.Targets.NameSpelling
 import FirBlueprint.Targets.ResidentLinkFacts
-import FirBlueprint.Targets.ResidentArrayWasmBytesModule
+import FirBlueprint.Targets.ResidentModuleSupport
 
 /-! Production lowering and resident linking for two dynamic ByteArray exports. -/
 
@@ -9,8 +9,7 @@ namespace FirBlueprint.Targets.ResidentByteArrayWasmBytes
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Emit
 open LCNF.ImpureType (erased object tagged tobject uint8 usize)
 
-open private param external bindValue arg validateEach
-  from FirBlueprint.Targets.ResidentArrayWasmBytesModule
+open FirBlueprint.Targets.ResidentModuleSupport (param external bindValue arg validateEach)
 
 private def withByteArray (tail : LCNF.Code .impure) : LCNF.Code .impure :=
   bindValue `empty object (.fap ``ByteArray.emptyWithCapacity #[arg `capacity]) <|

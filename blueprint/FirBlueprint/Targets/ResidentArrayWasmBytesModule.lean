@@ -1,7 +1,6 @@
 import FirBlueprint.Targets.NameSpelling
 import FirBlueprint.Targets.ResidentLinkFacts
-import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytesModule
-import FirBlueprint.Targets.WasmBinaryDecoder
+import FirBlueprint.Targets.ResidentModuleSupport
 
 /-! Production Wasm bytes for dynamic Array allocation, mutation, and reads. -/
 
@@ -10,18 +9,7 @@ namespace FirBlueprint.Targets.ResidentArrayWasmBytes
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Emit
 open LCNF.ImpureType (erased object tagged tobject)
 
-private def param (id : Name) (ty : Expr := tobject) : LCNF.Param .impure :=
-  { fvarId := ⟨id⟩, binderName := id, type := ty, borrow := false }
-
-private def external (name : Name) (params : Array (LCNF.Param .impure)) (ty : Expr) :
-    LCNF.Decl .impure :=
-  { name, params, type := ty, inlineAttr? := none, levelParams := [], value := .extern { entries := [] } }
-
-private def bindValue (id : Name) (ty : Expr) (value : LCNF.LetValue .impure)
-    (tail : LCNF.Code .impure) : LCNF.Code .impure :=
-  .let { fvarId := ⟨id⟩, binderName := id, type := ty, value } tail
-
-private def arg (id : Name) : LCNF.Arg .impure := .fvar ⟨id⟩
+open FirBlueprint.Targets.ResidentModuleSupport (param external bindValue arg validateEach)
 
 private def withArray (tail : LCNF.Code .impure) : LCNF.Code .impure :=
   bindValue `empty object (.fap ``Array.emptyWithCapacity #[.erased, arg `capacity]) <|
@@ -64,8 +52,7 @@ open private validatePolicy availableCallSiteRewrites applyStepsPlanned checkPos
   rewriteProbeName rewriteProbeLabel from Fir.Wasm.Emit.ResidentLinker
 open FirBlueprint.Targets.NameSpelling
 open FirBlueprint.Targets.ResidentLinkFacts
-open private planTargets planningView
-  from FirBlueprint.Targets.ResidentListAlgorithmsWasmBytesModule
+open FirBlueprint.Targets.ResidentModuleSupport (planTargets planningView)
 
 attribute [local cbv_eval] spellingNatadd spellingNatsub spellingNatdecEq spellingNatdecLt
   spellingNatdecLe spellingIntofNat spellingIntdecLt spellingIntnatAbs spellingIntsub
@@ -207,14 +194,6 @@ def linked : Fir.Wasm.Module := by
     (← Lean.Elab.Tactic.getMainGoal).assign (toExpr m)
 
 end Quotation
-
-private theorem validateEach {α ε : Type} {check : α → Except ε Unit} {rows : List α}
-    (each : ∀ a ∈ rows, check a = .ok ()) : rows.forM check = .ok () := by
-  induction rows with
-  | nil => rfl
-  | cons a rest ih =>
-    simp only [List.forM_eq_forM, List.forM_cons, each a (List.mem_cons_self ..), Bind.bind, Except.bind]
-    exact ih fun b member => each b (List.mem_cons_of_mem _ member)
 
 private theorem supported : validateSupported program = .ok () := by
   change declarations.toArray.forM (validateSupportedDecl program) = .ok ()

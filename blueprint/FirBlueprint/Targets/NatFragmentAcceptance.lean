@@ -1,5 +1,6 @@
 import FirBlueprint.Targets.NatFragmentLowering
 import FirBlueprint.Targets.NatAddValidationStack
+import FirBlueprint.Targets.ImportKeyEquality
 import FirTalos.ConcreteResolver
 import FirTalos.Adapter
 import FirBlueprint.Targets.SymbolicValidatorEquations
@@ -16,8 +17,6 @@ open private firstDuplicateIndexed? hashSetOfArray insertDeclarationCall
 open private resolveImports from FirTalos.ConcreteResolver
 
 namespace FirBlueprint.Targets.NatFragment
-
-deriving instance ReflBEq, LawfulBEq for ImportKey
 
 variable {program : Fir.LeanIR.ImpureProgram} {entryName : Name}
 variable {borrowed produced : FirBlueprint.Contracts.NatFragment.Scope}

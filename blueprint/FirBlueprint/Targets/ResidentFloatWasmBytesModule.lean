@@ -1,6 +1,6 @@
 import FirBlueprint.Targets.NameSpelling
 import FirBlueprint.Targets.ResidentLinkFacts
-import FirBlueprint.Targets.ResidentListAlgorithmsWasmBytesModule
+import FirBlueprint.Targets.ResidentModuleSupport
 
 /-! Production lowering and resident linking for the Float and UInt64 round trips. -/
 
@@ -14,16 +14,11 @@ def mulEntry : Name := `floatMulRoundTrip
 def floatEntry : Name := `floatRoundTrip
 def uint64Entry : Name := `uint64RoundTrip
 
-private def param (id : Name) (ty : Expr) : LCNF.Param .impure :=
-  { fvarId := ⟨id⟩, binderName := id, type := ty, borrow := false }
+open FirBlueprint.Targets.ResidentModuleSupport (param bindValue)
 
 private def decl (name : Name) (params : Array (LCNF.Param .impure)) (ty : Expr)
     (value : LCNF.DeclValue .impure) : LCNF.Decl .impure :=
   { name, params, type := ty, value, inlineAttr? := none, levelParams := [] }
-
-private def bindValue (id : Name) (ty : Expr) (value : LCNF.LetValue .impure)
-    (tail : LCNF.Code .impure) : LCNF.Code .impure :=
-  .let { fvarId := ⟨id⟩, binderName := id, type := ty, value } tail
 
 private def roundTrip (ty : Expr) (input : FVarId) : LCNF.Code .impure :=
   bindValue `boxed object (.box ty input) <|
