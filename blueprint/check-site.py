@@ -18,39 +18,73 @@ class Page(HTMLParser):
         self.feed(text)
 
     def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if "id" in attrs:
-            self.ids.add(attrs["id"])
-        if tag == "a" and "name" in attrs:
-            self.ids.add(attrs["name"])
+        if not attrs:
+            return
         if tag == "base":
             if self.base is None:
-                self.base = attrs.get("href")
+                for key, value in attrs:
+                    if key == "href":
+                        self.base = value
+                        break
             return
-        for key in ("href", "src"):
-            if attrs.get(key):
-                self.links.append(attrs[key])
-        if tag == "meta" and attrs.get("http-equiv", "").lower() == "refresh":
+        http_equiv = None
+        content = None
+        for key, value in attrs:
+            if key == "id" and value is not None:
+                self.ids.add(value)
+            elif key == "name" and tag == "a" and value is not None:
+                self.ids.add(value)
+            elif (key == "href" or key == "src") and value:
+                self.links.append(value)
+            elif tag == "meta":
+                if key == "http-equiv":
+                    http_equiv = value
+                elif key == "content":
+                    content = value
+        if tag == "meta" and http_equiv and http_equiv.lower() == "refresh" and content:
             match = re.fullmatch(r"\s*\d+(?:\.\d+)?\s*;\s*url\s*=\s*(.*?)\s*",
-                                 attrs.get("content", ""), re.IGNORECASE)
+                                 content, re.IGNORECASE)
             if match:
                 self.links.append(match[1].strip("\"'"))
 
 
-def check(site, base_path="/"):
+def check(site, base_path="/", max_total_bytes=None, max_html_bytes=None):
     site = Path(site).resolve()
     if not (site / "index.html").is_file():
         return ["missing site index.html"], {}
     base_path = "/" + base_path.strip("/") + "/" if base_path.strip("/") else "/"
     origin = "https://blueprint.invalid"
     site_url = origin + base_path
+    all_files = sorted(p for p in site.rglob("*") if p.is_file())
+    file_sizes = [(p.stat().st_size, p.relative_to(site).as_posix()) for p in all_files]
+    total_bytes = sum(size for size, _ in file_sizes)
+    max_file_bytes, max_file = max(file_sizes, default=(0, ""))
+    html_sizes = [(size, rel) for size, rel in file_sizes if rel.endswith(".html")]
+    max_html_size, max_html = max(html_sizes, default=(0, ""))
     pages = {p.relative_to(site).as_posix(): Page(p.read_text(encoding="utf-8"))
-             for p in site.rglob("*.html")}
+             for p in all_files if p.suffix == ".html"}
     xref_path = site / "xref.json"
     xrefs = json.loads(xref_path.read_text(encoding="utf-8")) if xref_path.is_file() else {}
     errors = set()
     targets = set()
     lookups = set()
+
+    if max_total_bytes is not None and total_bytes > max_total_bytes:
+        top = ", ".join(
+            f"{rel} ({size / (1024 * 1024):.1f} MiB)"
+            for size, rel in sorted(file_sizes, reverse=True)[:3]
+        )
+        errors.add(
+            f"site total size {total_bytes / (1024 * 1024):.1f} MiB exceeds "
+            f"limit {max_total_bytes / (1024 * 1024):.1f} MiB (largest: {top})"
+        )
+    if max_html_bytes is not None:
+        for size, rel in sorted(html_sizes, reverse=True):
+            if size > max_html_bytes:
+                errors.add(
+                    f"{rel}: HTML size {size / (1024 * 1024):.2f} MiB exceeds "
+                    f"limit {max_html_bytes / (1024 * 1024):.2f} MiB"
+                )
 
     def target(url, source):
         parsed = urlparse(url)
@@ -92,16 +126,45 @@ def check(site, base_path="/"):
         base = urljoin(page_url, page.base) if page.base is not None else page_url
         for link in page.links:
             target(urljoin(base, link), relative)
-    return sorted(errors), {"htmlFiles": len(pages), "localTargets": len(targets),
-                            "nativeLookups": len(lookups), "basePath": base_path}
+    return sorted(errors), {
+        "htmlFiles": len(pages),
+        "fileCount": len(all_files),
+        "totalBytes": total_bytes,
+        "maxFileBytes": max_file_bytes,
+        "maxFile": max_file,
+        "maxHtmlBytes": max_html_size,
+        "maxHtml": max_html,
+        "localTargets": len(targets),
+        "nativeLookups": len(lookups),
+        "basePath": base_path,
+    }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("site", type=Path)
     parser.add_argument("--base-path", default="/")
+    parser.add_argument(
+        "--max-total-mb",
+        type=float,
+        default=None,
+        help="Optional upper bound on total uncompressed site size in MiB.",
+    )
+    parser.add_argument(
+        "--max-html-mb",
+        type=float,
+        default=None,
+        help="Optional upper bound on any single HTML file size in MiB.",
+    )
     args = parser.parse_args()
-    errors, counts = check(args.site, args.base_path)
+    max_total_bytes = None if args.max_total_mb is None else int(args.max_total_mb * 1024 * 1024)
+    max_html_bytes = None if args.max_html_mb is None else int(args.max_html_mb * 1024 * 1024)
+    errors, counts = check(
+        args.site,
+        args.base_path,
+        max_total_bytes=max_total_bytes,
+        max_html_bytes=max_html_bytes,
+    )
     for error in errors:
         print(error)
     print(json.dumps({"ok": not errors, **counts, "errors": len(errors)}, sort_keys=True))

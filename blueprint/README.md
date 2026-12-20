@@ -124,27 +124,33 @@ to each declaration and retain independent executable checks.
 
 ## CI and Pages publication
 
-The existing Talos CI job builds this package and checks its persisted Blueprint
-data, local links, assets and section lookups. Pull requests run those checks
-with read-only repository permissions. The same checked `html-multi` output is
-uploaded for Pages only on a push to `main`; deployment waits for both repository
-and Talos checks to pass. Manual CI runs do not deploy.
+CI splits Talos verification (`talos`), Blueprint site generation
+(`blueprint_site`), non-draft target/test auditing (`blueprint_targets`), and
+retained-initializer checks (`retained_initializer`) into separate jobs with
+Lake/toolchain caching (Mathlib continues to restore from Mathlib's cache).
+`blueprint_site` checks persisted Blueprint data, local links, assets, section
+lookups, and the Pages site size budget (`--max-total-mb 950`). Pull requests
+run all checks with read-only repository permissions. The checked `html-multi`
+output is uploaded for Pages on a push to `main`, or on a `workflow_dispatch`
+run on `main` when `deploy_pages` is explicitly set to `true` (default `false`);
+deployment waits for repository, Talos, Blueprint, and retained-initializer
+checks to pass.
 
 The repository's Pages source is configured as **GitHub Actions**, with the
 `github-pages` environment allowing deployments from `main` only. The expected
 public address is [the FIR Blueprint](https://ejgallego.github.io/lean-fir/).
 Publication requires this workflow on the remote `main` branch and a successful
-push-triggered CI run; configuring Pages alone does not deploy the site.
+deploy-enabled CI run; configuring Pages alone does not deploy the site.
 
 The workflow uses GitHub's official Pages actions and grants Pages/OIDC write
 permissions only to the deployment job. No additional publication token is
 needed in the build jobs.
 
-To check an existing generated site locally:
+To check an existing generated site locally (including the Pages size budget):
 
 ```sh
 python3 blueprint/test-site.py
-python3 blueprint/check-site.py blueprint/_out/site/html-multi --base-path /lean-fir/
+python3 blueprint/check-site.py blueprint/_out/site/html-multi --base-path /lean-fir/ --max-total-mb 950
 ```
 
 The link check is network-free and exercises project-site URL resolution. It

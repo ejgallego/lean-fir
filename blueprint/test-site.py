@@ -72,6 +72,23 @@ class SiteTests(unittest.TestCase):
         self.assertTrue(any("missing native lookup" in e
                             for e in check_site.check(self.site)[0]))
 
+    def test_size_metrics_and_budget_guards(self):
+        errors, counts = check_site.check(self.site, "/lean-fir/")
+        self.assertEqual(errors, [])
+        self.assertGreater(counts["totalBytes"], 0)
+        self.assertEqual(counts["fileCount"], 6)
+        self.assertTrue(counts["maxHtml"].endswith(".html"))
+        # Total size limit check
+        total = counts["totalBytes"]
+        self.assertEqual(check_site.check(self.site, max_total_bytes=total)[0], [])
+        over_total = check_site.check(self.site, max_total_bytes=total - 1)[0]
+        self.assertTrue(any("site total size" in e for e in over_total))
+        # Single HTML page limit check
+        max_html = counts["maxHtmlBytes"]
+        self.assertEqual(check_site.check(self.site, max_html_bytes=max_html)[0], [])
+        over_html = check_site.check(self.site, max_html_bytes=max_html - 1)[0]
+        self.assertTrue(any("HTML size" in e and counts["maxHtml"] in e for e in over_html))
+
 
 if __name__ == "__main__":
     unittest.main()
