@@ -17,8 +17,10 @@ From the FIR root:
 make blueprint
 ```
 
-This prepares the official worktree-local Talos overlay and builds
-`blueprint/_out/site/html-multi/index.html`. The package's checked-in toolchain
+This prepares the worktree-local Talos overlay and builds
+`blueprint/_out/site/html-multi/index.html`. VBP checks preview references
+during generation. FIR then reads the program-instance queue and checks local
+links and fragment targets in the generated site. The pinned toolchain
 and manifests define its environment. For direct Lake commands, follow the
 cache and scratch policy in [AGENTS.md](../AGENTS.md) and run from `blueprint/`.
 
@@ -32,7 +34,7 @@ On a source page, use the ¶ link beside a declaration to share a bookmark that
 follows it when lines move within the same module. The numbered links and
 range links still identify positions in the displayed snapshot.
 
-The [VBP manual at the pinned package revision](https://github.com/leanprover/verso-blueprint/blob/e0110b8d246b87b54e8a2fa7d49c20bce9f9c811/doc/MANUAL.md)
+The [VBP manual at the pinned package revision](https://github.com/leanprover/verso-blueprint/blob/189045ecf6dd76d45d5324c1aeb46c9965dee837/doc/MANUAL.md)
 and `lake exe vbp --help` document CLI and authoring features. A user-local
 Codex skill is optional; it is not a contributor prerequisite.
 
