@@ -42,55 +42,33 @@ Lean source case
   +-- LCNF.main -- Wasm compiler -- Node/V8 observation
 ```
 
-Run the quick corpus with:
+Run `make validate-coverage-index` to verify the source, direct-LCNF and
+real-engine tiers together. For one tier, use the [matrix targets](../Makefile)
+`make validate`, `make validate-direct-lcnf` or `make validate-v8`.
 
-```sh
-make validate
-```
-
-Run the complete native/LCNF/real-V8 corpus triangle with:
-
-```sh
-make validate-v8
-```
-
-Run the machine-only direct-LCNF corpus with:
-
-```sh
-make validate-direct-lcnf
-```
-
-Compose and verify all three tiers in one coverage index with:
-
-```sh
-make validate-coverage-index
-```
-
-Individual cases and tagged groups can be selected directly:
+Use `--case` to select one program or `--tag` to select a group.
 
 ```sh
 python3 scripts/validate_interpreters.py --case captured-partial
 python3 scripts/validate_interpreters.py --tag quick
 ```
 
-The backend pair is explicit and defaults to the current validation path:
+The default pair compares native Lean with LCNF. This command selects it explicitly.
 
 ```sh
 python3 scripts/validate_interpreters.py --reference native --candidate lcnf
 ```
 
-Repeated `--pair REFERENCE:CANDIDATE` options request a directed comparison
-matrix and supersede the single `--reference`/`--candidate` pair:
+For a single case, repeat `--pair` to compare each of the three backends.
+Use the provider and adapter from the checked plan.
 
 ```sh
 python3 scripts/validate_interpreters.py \
-  --adapter-config configs/v8-validation.json \
-  --adapter-config configs/talos-validation.json \
-  --pair native:lcnf \
-  --pair native:v8 \
-  --pair v8:talos
+  --provider-config validation-providers/lean-wasm-semantic-scalars.json \
+  --adapter-config validation-adapters/v8-scalars.json \
+  --case captured-partial \
+  --pair native:lcnf --pair native:v8 --pair lcnf:v8
 ```
-
 The matrix executes and audits each distinct backend exactly once, persists its
 result records once, and then compares every requested edge from the cached
 protocol results.  Backend execution/domain/audit findings appear in each pair
@@ -194,13 +172,7 @@ participation per backend and pair; bundle cases, products, and consumers per
 provider; and receipt cases, product references, unique products, and optional
 execution-access counts per consumer. The immutable evidence manifest repeats
 the exact object for discovery without opening the matrix. Both verification
-commands print a compact rendering such as:
-
-```text
-coverage results: 285/285 successful, 285/285 present, findings 0 (0 unassigned)
-coverage pair native -> v8: compared 95/95, equal 95, findings 0
-coverage consumer v8 <- lean-wasm-semantic: receipts 95/95, product references 190, unique products 190, opened 190/190 unique products with strace (<N> trace paths)
-```
+commands summarize these counts by backend, pair, provider and consumer.
 
 This is evidence-derived coverage, not a trusted counter channel. Offline
 verification reconstructs it from retained backend results, comparison
@@ -222,9 +194,9 @@ closure behavior. These are real regression floors rather than descriptive
 labels: removing an ownership case can no longer be hidden by adding unrelated
 numeric cases or by retaining the same instruction-form inventory. Source,
 direct-machine, and Wasm/V8 floors are separate, so the index exposes which
-semantic dimensions have reached the real engine without claiming that the
-compiler-supported subset already equals the larger native/LCNF corpus.
-Both source and Wasm tiers pin three `argument-alias` cases, so aggregate
+semantic dimensions have reached the real engine even when the two plans select different
+subsets of the source corpus.
+Both source and Wasm tiers require at least three `argument-alias` cases, so aggregate
 growth cannot hide a regression back to independently materialized equal heap
 values.
 
@@ -238,11 +210,8 @@ and fails on any deficit. Source, direct-machine, and Wasm/V8 domains are
 evaluated independently, exposing whether a conjunction has reached the real
 engine. The mechanism is backend-neutral, so a later Talos tier uses the same
 conjunctive policy rather than adding an interpreter-specific counter.
-The current plan pins 183 domains and 2,027 witnessed memberships: 90 matching
-source and V8 domains cover numeric boundaries, external families, closures,
-control flow, effects, ownership, mutation, and text/byte behavior; one
-source-only domain pins retain/release behavior, while two direct-machine
-domains cover recursive release and reset/reuse.
+See the [coverage policy](../validation-plans/coverage-index.json) for
+the required domains and their thresholds.
 Relocatable index snapshots retain the exact tag-to-case attribution; current
 input verification rederives it from the content-addressed corpus evidence.
 
@@ -294,11 +263,12 @@ without an equivalence gate, failure means that one of the two evidence graphs
 was structurally invalid. With a gate, a verified but nonequivalent comparison
 returns a failing status at the requested level.
 
-`make validate` performs this verification immediately after the normal
-native–LCNF matrix run. `make validate-direct-lcnf` verifies its direct
-native/LCNF matrix, and `make validate-v8` does the same for the three-way
-native/LCNF/V8 matrix. `make validate-coverage-index` runs those producers,
-then writes and verifies `_build/validation-coverage/index.json`.
+Each matrix target verifies its own output. For the full gate,
+`make validate-coverage-index` runs the harness tests, the three-way
+matrix and the direct-LCNF matrix. It verifies that the three-way
+evidence covers the source-only plan, checks the native oracle
+attestations, and writes and verifies `_build/validation-coverage/index.json`.
+This reuses the source comparisons without running `make validate` again.
 
 The verifier strictly checks schema, names and paths, every retained byte,
 ordering and uniqueness, stdout/stderr pairing, summary counts, and both
@@ -325,31 +295,13 @@ exclusive and cannot be combined with run options.  This
 stage verifies the complete artifact inventory referenced by the matrix.  The
 immutable manifest preserves multiple executions with the same run identity.
 
-CI can check the requested graph into a strict, versioned plan instead of
-assembling flags.  `make validate` uses
-`validation-plans/native-lcnf.json`, `make validate-direct-lcnf` uses
-`validation-plans/direct-lcnf.json`, and `make validate-v8` uses
-`validation-plans/native-lcnf-v8-scalars.json`. The latter preserves an
-explicit compiler-admission fence while running each of native, LCNF, and V8
-once and retaining all three directed consistency edges. A later plan can add
-Talos without changing this comparison model:
+The [Makefile](../Makefile) selects the checked plans.
 
-```json
-{
-  "version": 3,
-  "corpusBackend": "native",
-  "providerConfigs": ["../validation-providers/lean-wasm-semantic.json"],
-  "adapterConfigs": ["../validation-adapters/v8.json", "../validation-adapters/talos.json"],
-  "excludeTags": ["wasm-generation-pending"],
-  "pairs": [
-    {"reference": "native", "candidate": "lcnf"},
-    {"reference": "native", "candidate": "v8"},
-    {"reference": "lcnf", "candidate": "v8"},
-    {"reference": "v8", "candidate": "talos"}
-  ]
-}
-```
-
+| Target | Plan |
+| --- | --- |
+| `make validate` | [Native and LCNF](../validation-plans/native-lcnf.json) |
+| `make validate-direct-lcnf` | [Direct machine cases](../validation-plans/direct-lcnf.json) |
+| `make validate-v8` | [Native, LCNF and V8](../validation-plans/native-lcnf-v8-scalars.json) |
 Adapter-config paths are resolved relative to the plan file, not the invoking
 shell. `corpusBackend` selects the registered backend whose executable owns
 manifest discovery and defaults to `native`; the direct plan selects
@@ -482,17 +434,11 @@ of trusting the retained equality boolean, re-derives its summary and match
 result, checks the bound source evidence and matrix identities, and then checks
 the record, contract, and evidence identities. Every envelope must contain
 records from exactly one immutable source snapshot. Required oracle-policy
-edges additionally share the same run, selection, and ordered case set. The
-initial native/LCNF/V8 matrix is one producer of this format. Once the Wasm
-compiler lane supplies a real-engine matrix edge, native-to-V8 evidence uses the
-same adapter without compiler-side changes; a later Talos-to-real-Wasm validator
-can consume the same envelope contract independently.
+edges additionally share the same run, selection, and ordered case set.
 
-`validation-plans/native-oracle-attestations.json` makes the source of truth
-explicit. It requires complete matching `native -> lcnf` and `native -> v8`
-edges over all 657 currently accepted real-engine cases. Required oracle edges
-must share one matrix
-selection, run identity, and ordered case set; every case must have an equal
+The [native oracle policy](../validation-plans/native-oracle-attestations.json)
+requires complete matching `native -> lcnf` and `native -> v8` comparisons
+for every case selected by the three-way plan. Every case must have an equal
 observation witness and there may be no comparison findings. Additional edges
 remain available as triangulation, but do not contribute to oracle acceptance.
 Consequently `lcnf -> v8` can never substitute for a missing or incomplete
@@ -579,15 +525,9 @@ executed external, semantic tag, and satisfied semantic domain together with
 the ordered tier list that observed it.
 Policy-required items remain in the inventory even when no tier observed them,
 so an aggregate failure has a direct uncovered-item witness. Per-tier summaries
-also retain contribution counts and the exact items unique to that tier. In the
-current baseline, the 657 source cases are shared by the source-LCNF and V8
-tiers, the nine direct cases are unique to the direct tier, and
-`admin:yield-apply` is the direct tier's unique administrative contribution.
-The erased-reset fixture also makes `erased`, `reset`, and `reuse`
-direct-tier-only static and executed forms. The source tier uniquely
-contributes 13 static forms, 13 executed forms, and all 262 interpreter
-externals. Attribution is derived from the same verified inputs and policy and
-is covered by the index identity.
+also retain contribution counts and the exact items unique to that tier.
+For example, look up `admin:yield-apply` to see which tier executed
+overapplication. The index identity covers this attribution.
 
 Two retained coverage baselines can be compared without their original build
 directories:
@@ -671,53 +611,13 @@ every projected external is both present and executed. Thus a
 `native`–`v8` or `v8`–`talos` run does not acquire LCNF obligations merely
 because the current native corpus happens to emit them.
 
-An adapter can also be registered without changing the harness.  The config is
-JSON, and commands are argv arrays executed directly rather than shell text:
-
-```json
-{
-  "name": "v8",
-  "buildCommand": ["node", "scripts/build-lean-wasm.mjs"],
-  "buildReplayCommand": ["node", "scripts/build-lean-wasm.mjs"],
-  "buildAttempts": 2,
-  "buildFileAccessRecorder": {
-    "kind": "file-access-recorder",
-    "name": "strace",
-    "command": "strace"
-  },
-  "buildInputReplay": {
-    "kind": "build-input-replay-isolator",
-    "name": "bwrap",
-    "command": "bwrap"
-  },
-  "runCommand": ["node", "scripts/run-lean-wasm-v8.mjs"],
-  "resultDomain": "selected",
-  "timeoutSeconds": 120,
-  "productManifest": "products.json",
-  "buildInputManifest": "build-inputs.json",
-  "buildTools": [
-    {"kind": "build-launcher", "name": "node", "command": "node"},
-    {
-      "kind": "build-driver",
-      "name": "scripts/build-lean-wasm.mjs",
-      "path": "../scripts/build-lean-wasm.mjs"
-    }
-  ],
-  "tools": [
-    {"kind": "engine", "name": "node", "command": "node"},
-    {
-      "kind": "runner",
-      "name": "scripts/run-lean-wasm-v8.mjs",
-      "path": "../scripts/run-lean-wasm-v8.mjs"
-    }
-  ]
-}
-```
+The [V8 adapter](../validation-adapters/v8-scalars.json) declares the runner,
+its input contract and its [product provider](../validation-providers/lean-wasm-semantic-scalars.json).
+Commands are JSON arrays of arguments passed directly to the executable.
+Use the native versus V8 plan to check the same case with just that pair.
 
 ```sh
-python3 scripts/validate_interpreters.py \
-  --adapter-config configs/v8-validation.json \
-  --reference native --candidate v8
+python3 scripts/validate_interpreters.py --plan validation-plans/native-v8-scalars.json --case captured-partial
 ```
 
 `buildCommand` is optional.  `resultDomain` is `selected` when the command emits
@@ -1393,10 +1293,9 @@ sequence.
 `{external, minimum, maximum}` obligations, and the coverage report retains
 both per-case bound violations and corpus-wide required and observed totals.
 When `requiredExecutedExternalTrace` is non-null, the observed sequence must
-also match it element for element. All 114 current fixtures that retain an
-external pin an exact trace: the skipped conditional pins `[]`, repeated
-effects pin both occurrences, and the signed-integer fixtures pin construction
-before negation or comparison.
+also match it element for element. The skipped conditional pins `[]`,
+repeated effects pin both occurrences, and signed-integer fixtures pin
+construction before negation or comparison.
 The same exact-zero convention asserts that a statically retained external was
 not dispatched on the selected path.
 
@@ -1439,202 +1338,26 @@ from the same run.
 
 ## Current corpus
 
-The compiler-generated corpus currently has 192 cases. Direct identity cases
-pin the 64-bit tagged-`Nat` boundary at `2^63 - 1` and `2^63`, then extend the
-same check to the multi-limb value `2^128 + 17`. Positive and negative
-multi-limb `Int` identities exercise both heap magnitude and the negative
-`negSucc` representation; operation cases negate that magnitude in both
-directions, classify both constructors, and convert a multi-limb `Nat` to both
-positive and negative `Int` results through exact ordered external dispatch.
-Three addition cases grow positive and negative multi-limb magnitudes and cancel
-opposite heap values to immediate zero through one exact `Int.add` dispatch.
-Three subtraction cases mirror those growth directions and cancel equal heap
-values to immediate zero through one exact `Int.sub` dispatch.
-Four multiplication cases cross the positive immediate-to-heap boundary,
-flip the negative immediate minimum to a positive heap value, grow a
-multi-limb magnitude through a negative factor, and collapse a multi-limb
-operand to immediate zero through one exact `Int.mul` dispatch.
-Six paired integer division/remainder cases cover all four divisor/dividend
-sign quadrants, a negative multi-limb dividend, and a zero divisor. Each pins
-`Int.ediv` followed by `Int.emod` exactly once, returns both results together,
-distinguishes Euclidean rounding from JavaScript-style truncation, and requires
-a nonnegative remainder below the divisor magnitude when it is nonzero.
-Six signed-decision cases give `Int.decEq`, `Int.decLt`, and `Int.decLe` both
-Boolean outcomes. Equal multi-limb heap values pin strict versus non-strict
-ordering, while opposite-sign magnitudes independently validate sign handling
-without passing through arithmetic normalization.
-Four natural-magnitude cases cross from signed `Int` inputs to `Nat` results
-through one exact `Int.natAbs` dispatch: positive and negative multi-limb heap
-inputs retain the full `2^128 + 17` magnitude, while the negative immediate
-boundary and first negative heap input both return tagged naturals.
-Natural subtraction preserves a multi-limb result at `2^128`, returns immediate
-zero for equal heap operands, and saturates tagged-minus-multi-limb underflow.
-Four natural multiplication cases retain a tagged product, cross the
-tagged-to-heap result boundary, multiply two multi-limb heap values without
-precision loss, and collapse a heap operand times zero to a tagged result
-through one exact `Nat.mul` dispatch.
-Three paired natural division/remainder cases cover tagged arithmetic,
-multi-limb quotient normalization, and the zero-divisor convention. Each pins
-`Nat.div` followed by `Nat.mod` exactly once; division by zero returns zero
-while remainder by zero returns the original dividend.
-Six natural-decision cases give `Nat.decEq`, `Nat.decLt`, and `Nat.decLe` both
-Boolean outcomes. They cross the `2^63 - 1` tagged maximum and first heap value,
-and pin strict versus non-strict equality at `2^128 + 17`, with one exact
-external dispatch per case.
-Six String-measurement cases compare Unicode scalar length and UTF-8 byte size
-for empty, ASCII, and embedded-NUL/BMP/non-BMP inputs. The non-ASCII boundary
-pins the intentional distinction between three characters and seven encoded
-bytes, with one exact external dispatch and no result allocation.
-Eight String-navigation cases pin raw UTF-8 positions through exact
-`String.Internal.posOf`, `String.Internal.offsetOfPos`, and
-`String.Internal.next` dispatch. They distinguish found and missing non-BMP
-searches, scalar boundaries from continuation-byte positions, clamped
-past-end offsets, and one-byte advancement at a continuation or exact end.
-Six String-extraction cases allocate full and non-BMP substrings, then pin
-invalid-begin, invalid-end, past-end, and reversed-position behavior. The two
-invalid-boundary cases are permanent native/LCNF/V8 regressions for
-`FIR-BUG-wasm-none-string-extract-invalid-boundary`.
-Nine String-construction cases pin `String.Internal.append` and
-`String.Internal.pushn` against the native oracle. They cover empty, NUL, BMP,
-and non-BMP contents; zero and repeated push counts; retained-source
-copy-on-write; and one String used simultaneously as append's consumed left and
-borrowed right operand. Exact final-impure and external traces distinguish
-unique, shared, self-aliased, and no-op paths, while reusable model guards pin
-the logical heap identity and reference-count effects that value observations
-cannot expose.
-Ten String-comparison cases cover exact equality and inequality, proper-prefix
-termination, all three `Ordering` branches, embedded NUL, distinct non-BMP
-scalars, and both directions of the U+E000/U+10000 boundary where JavaScript's
-default UTF-16 ordering disagrees with Lean's native UTF-8 ordering. The
-`String.compare` cases additionally match the returned scalar enum, pinning
-decision-to-control-flow lowering rather than observing only the final code.
-Empty `String` and `ByteArray` values exercise zero-length heap representations,
-while a string containing an embedded NUL, a multibyte BMP character, and a
-non-BMP character exercises the full JSON/native/interpreter text path. None can
-hide ABI encoding or decoding behind an external implementation. Beyond literals,
-branches, calls, closures, recursion, and ownership instructions, it covers a
-heap-allocated natural above the tagged range, recursive structured-value
-round trips, Unicode strings, maximum-width `UInt64`, portable `USize`,
-polymorphic box/unbox, packed USize/scalar structure updates and `uproj`, and
-nested tuple projection/reallocation. Five mixed-layout fixtures build one
-source aggregate containing a heap natural, a newline/non-BMP Unicode string,
-a packed byte array, maximum `USize`, and maximum `UInt32`. Independent
-projections force the same compiler-produced constructor through object,
-`USize`, and scalar storage paths, including absolute fixed-slot `uset`/`uproj`
-coordinates after the three-object prefix.
+The [source corpus](../Fir/Validation/Corpus.lean) defines the programs,
+case IDs, selection tags and expected execution paths. The
+[direct corpus](../Fir/Validation/DirectLCNF.lean) supplies machine programs
+and their independent native observations. The two suites have separate
+plans and provenance. Read the verified coverage index for the counts
+and per-tier contributions of a particular run.
 
-The direct-LCNF corpus currently has nine deliberately
-non-compiler-generated cases for interpreter application and reset/reuse
-machine paths. Their distinct provenance suite and plan prevent machine-only
-evidence from inflating source-compiler coverage.
+When adding a fixture, name the distinction it should catch. For example,
+`aggregate-erased-before-closure-application` drops an outer owner
+before the call. `captured-dictionary-unique-final-mutation` exercises the
+last use of a captured owner. Inspect the actual trace and the returned
+value. A value can agree with the oracle even when the expected ownership
+path has disappeared.
 
-Four adjacent-`USize` mutation fixtures use a two-object, two-`USize`,
-one-scalar layout. Unique paths update absolute slots 2 and 3 while returning
-the untouched neighbor. Shared paths retain the original alias, force
-copy-on-write through the same slot-2 update, and independently return the
-updated and original values. Their executed-form obligations distinguish the
-unique path from the shared path's additional `inc` while retaining constructor,
-object, USize, scalar, join, and decrement coverage.
+Use [the coverage policy](../validation-plans/coverage-index.json) to protect
+combinations of tags such as capture and ownership. Check the source
+matrix, then check the real V8 run for cases inside the compiler boundary.
+The direct suite separately exercises overapplication and reset/reuse.
 
-Five multi-width scalar mutation fixtures use a one-object, one-`USize`,
-15-byte scalar layout. Final LCNF packs the source fields in reverse byte
-offsets: `UInt64@0`, `UInt32@8`, `UInt16@12`, and `UInt8@14`. Unique paths
-update the first, middle, and last packed regions while returning an untouched
-neighbor; shared paths update `UInt32@8` and independently return the updated
-and original values. The same exact executed-form obligations cover object,
-USize, and scalar copying around the changed region.
-
-Five multi-object mutation fixtures complement those packed-field cases with
-heap natural, Unicode string, and `ByteArray` fields in object slots 0–2,
-followed by maximum `USize` and `UInt32` neighbors. Unique paths replace each
-object slot and return a different heap neighbor, executing `oset` on the reuse
-path. Shared paths replace slot 0 with a distinct heap natural and independently
-observe the updated copy and retained original; their coverage excludes
-`oset`, confirming that execution instead follows allocation and field-copy
-semantics while the artifact still retains both branches.
-
-Four aliased-`ByteArray` fixtures store one runtime child in two object slots
-before the fixed-width neighbors. Unique paths replace slots 0 and 1 and return
-both resulting children, checking that decrementing the replaced occurrence
-does not invalidate its surviving alias. A shared path returns the updated and
-original field pairs together. The final case composes object-slot replacement
-with `ByteArray.set!`, retaining the surviving child while mutating it so the
-child's own copy-on-write decision validates the reference count left by the
-aggregate update. Its trace executes both `oset` and the external call.
-
-Three self-replacement variants pass that same child as both the old and new
-slot-0 value. They cover unique reuse, shared aggregate copying, and a composed
-child mutation that must preserve the sibling alias. The unique traces execute
-`oset`, including the external-mutation variant, while the shared trace takes
-the allocation/copy branch. This makes increment/decrement ordering around
-pointer-identical field assignment observable through the later child
-copy-on-write result.
-
-Two distinct-child swap fixtures exercise a simultaneous exchange of object
-slots 0 and 1. The unique path returns the reversed `ByteArray` pair and carries
-the first multiplicity obligation in the corpus: `oset` must execute at least
-twice. Its retained telemetry observes exactly two writes. The shared path
-returns both the swapped copy and original pair and executes no `oset`, instead
-taking the allocation/copy branch.
-
-The `multiplicity` tag groups seven fixtures with source-stable dynamic counts.
-The two sequenced-effect cases require two dispatches of their specific
-`recordImpl` or `recordByteArrayImpl` external, in addition to two generic
-external/call forms. The recursive and local-tail three-element traversals
-require four case/call steps and six object projections; reassociation requires
-two decrements and sharedness checks plus four object writes; tuple rotation
-requires two reuse decisions and four projections/writes; and the
-distinct-child swap requires its two writes. Every one of these source-stable
-counts now has equal minimum and maximum bounds, so losing or adding one
-intended repetition fails coverage even when the same instruction form—or a
-different external call—remains present and executable elsewhere in the case.
-
-Stress fixtures additionally execute compiler-lowered ownership/reuse during
-recursive reassociation, change the
-tag of a uniquely reused constructor through `setTag`, delete a unique object
-before allocating a larger replacement, retain 17 closure captures,
-allocate/project a 70-object-field constructor, and match a nullary enum that
-Lean lowers to a scalar discriminant.  Several fixtures carry exact provenance
-into Lean's `tests/compile` suite at `v4.32.0-rc1`.  The corpus contains no
-hand-written LCNF: the native and FIR paths consume the same Lean source
-declarations.  Signed-`Int` fixtures cover both signs on either side of the
-immediate 32-bit ABI boundary.  The boundary matrix independently validates
-runner-supplied identity, compiler-built literals through `Int.ofNat` and
-`Int.neg`, constructor classification through `Int.decLt`, and direct
-`Int.decEq`/`Int.decLt`/`Int.decLe` outcomes, so tagged/heap
-codec behavior, external results, and scalar-driven control flow cannot mask
-one another. Controlled `Nat.add` cases execute a real imported runtime
-primitive with tagged inputs, a tagged-to-heap result transition, and a
-heap-natural input/result. Exact `Nat.sub` cases separately cover a retained
-multi-limb result, equality, and saturating underflow. Runner-supplied
-`ByteArray` identity, size,
-indexing, and mutation fixtures validate the packed scalar-array heap ABI,
-including scalar reads of zero, high-bit, and maximum byte values.
-Out-of-bounds `ByteArray.get!` independently covers an empty array, the exact
-end boundary, and a heap-natural index; native Lean, LCNF, and V8 must all
-return the inhabited `UInt8` default zero.  Mutation
-separately covers a unique in-place update and a shared copy-on-write update
-that preserves the original alias.  The first controlled-effect case calls a
-validation-owned `implemented_by` primitive: native Lean records the event it
-actually executes, while the LCNF backend projects the matching external trace.
-Both observations contain the ordered `validation.record` event with its
-natural argument and result; no expected effect is stored as the oracle.  A
-second case makes two data-dependent calls, requiring both backends to report
-the exact sequence `7 → 8`, then `8 → 9`, as well as the final return value 9.
-This distinguishes ordered semantic effects from the set-like instruction and
-external coverage telemetry.  A heap-valued effect then performs two dependent
-in-place ByteArray updates.  Native Lean and LCNF must preserve the original,
-intermediate, and final byte arrays in the correct argument/result positions,
-even though all runtime references point at the same uniquely owned location.
-Three further heap-valued effects exercise runner-supplied argument identity.
-Their canonical `argumentAliases` graphs cover one root used twice, one root
-used three times, and two independent roots each used twice. The LCNF and Wasm
-materializers encode each root once and increment its initial reference count
-for every additional owned argument. Mutating the first argument must therefore
-take Lean's shared copy-on-write path while preserving every original alias;
-native Lean, LCNF, and V8 compare equal for all three topologies. Malformed,
-chained, non-heap, schema-mismatched, and datum-mismatched alias graphs fail
-before execution.
+### Representation and external calls
 
 Protocol v3 encodes arbitrary `Nat` and `Int` datum payloads as canonical
 decimal strings; structural tags, widths, and bytes remain compact JSON
@@ -1662,18 +1385,8 @@ partial application and pin the exact compiler-generated
 `box`/`pap`/`unbox`/branch trace. This distinguishes correct entry encoding from
 direct Boolean branches that can otherwise tolerate the wrong representation.
 
-The validation backend's external implementation is reject-by-default.
-`Nat.add`, `Nat.div`, `Nat.mod`, `Nat.mul`, `Nat.sub`, `Nat.decEq`,
-`Nat.decLt`, `Nat.decLe`, `Int.ofNat`, `Int.neg`, `Int.add`, `Int.ediv`,
-`Int.emod`, `Int.mul`, `Int.sub`, `Int.decEq`, `Int.decLt`, `Int.decLe`,
-`Int.natAbs`, `ByteArray.size`,
-`ByteArray.get!`, `ByteArray.set!`, `String.Internal.extract`,
-`String.Internal.append`, `String.Internal.pushn`,
-`String.decEq`, `String.decidableLT`, `String.compare`,
-`String.Internal.length`,
-`String.utf8ByteSize`, `String.Internal.posOf`,
-`String.Internal.offsetOfPos`, `String.Internal.next`, and the validation-owned
-Nat and ByteArray effect recorders are currently allowlisted. Natural addition,
+The [LCNF implementation](../Fir/Validation/LCNF.lean) defines the supported
+external requests and rejects unknown ones. Natural addition,
 multiplication, division, remainder, and saturating subtraction share one exact
 binary-`Nat` adapter that decodes tagged or heap operands and re-encodes through
 the same tagged/heap boundary as the interpreter. Division and remainder
@@ -1730,10 +1443,9 @@ both external-name obligations.
 
 ## WebAssembly integration
 
-The initial Wasm validation slice consumes the compiler track exclusively
-through its public `compileValidationInvocation` API.  The integration-owned
-`FirValidationWasm.lean` driver compiles each selected source entry through
-`LCNF.main`; the shared API encodes corpus schemas and datums into semantic ABI
+The [Wasm driver](../FirValidationWasm.lean) calls
+`Fir.Wasm.Emit.Source.compileValidationInvocation` for each selected entry.
+The shared API encodes corpus schemas and datums into semantic ABI
 values, checks the result schema against the emitted result lane, and attaches
 the invocation to the reusable module.  It emits deterministic `.wasm` and
 ABI-manifest products only for that ordered selection and checks each module's
@@ -1751,345 +1463,14 @@ manifest argument against the corpus datum before invocation and converts the
 semantic result back into the shared backend protocol; unsupported schemas
 fail closed.  The binary's imports must exactly match the compiler manifest.
 The runner receipts the provider bundle identity and both per-case products.
-The checked suite includes all five scalar maxima, parameterized
-maximum-value round trips for `UInt8`, `UInt16`, `UInt32`, `UInt64`, and
-`USize`, plus a nonempty `List Nat` containing a heap natural.  That last case
-reconstructs the initial constructor graph and executes the compiler-produced
-`getTag` import before returning `UInt64`.  Sibling nonempty and empty cases
-return Lean 4.33's unboxed Boolean as `uint8`, covering both one and zero; the
-LCNF and V8 schema decoders accept only those values for that representation.
-The first W5 additions compile a dependency-bearing polymorphic box/unbox call
-and a packed constructor initialized through `uset`/`sset`, projected through
-`uproj`, and released through `dec`. Source artifact compilation retains
-captured helpers internally while exporting only the selected public entry
-surface (the source entry plus its bit-exact facade when floating transport
-requires one).
-Compiler-generated direct calls, captured and underapplied closures, recursive
-empty and traversal paths, and an exact `Nat.add` external now run in V8 as
-well. The two Boolean-capture regressions execute on all three
-native/LCNF/V8 edges. Their exact traces require tagged Boolean boxing,
-partial application, closure invocation, unboxing, and ownership operations;
-the structural erased-facade and precise UInt8-boxing repair recorded by
-`FIR-BUG-wasm-none-generic-scalar-closure-admission` therefore remains an
-executable admission requirement rather than being replaced by a weaker
-monomorphic fixture.
-The source-oracle tier extends that boundary into an unsigned entry-ABI matrix
-for `UInt8`, `UInt16`, `UInt32`, `UInt64`, and `USize`. Each width runs both
-zero and maximum as the captured value, with the opposite boundary supplied as
-the applied argument so an argument-order error cannot pass accidentally. The
-source program crosses the polymorphic `firstGeneric`/`applyGeneric` boundary;
-all ten cases pin the same exact 17-form execution trace: two boxes, one
-partial application, three applications, one fixed-variable lookup, one
-ownership increment, three decrements, one unbox, and five returns in 27
-interpreter steps. The `entry-abi` and `generic-application` coverage domains
-independently require both boundaries and both cases for every width. The ten
-fixtures carry an explicit `unsigned` tag, and every unsigned entry domain
-requires it, so later signed fixtures cannot satisfy those floors accidentally.
-After the structural scalar-closure admission landed, all ten unsigned cases
-compile through the public provider and agree across native Lean, LCNF, and
-V8. Matching source and V8 coverage domains require the complete five-width,
-zero/maximum matrix.
-The signed companion matrix covers `Int8`, `Int16`, `Int32`, `Int64`, and
-semantic Lean64 `ISize` at minimum, negative one, zero, and maximum. Every
-captured value is paired with a distinct applied value, including opposite
-signed extrema, so argument swapping cannot preserve the expected result. The
-wire and interpreter boundary retains negative inputs as their exact two's-
-complement `bits` payloads, or the same raw 64-bit payload in the `usize` lane;
-an empty-heap guard checks all twenty encodings before execution. These cases
-share the unsigned matrix's exact 17-form/27-step closure trace. Separate
-coverage domains require all four values for every signed width, both Wasm
-lanes, the five sign-bit pairs, and the complete twenty-case closure family.
-All twenty signed closures now compile through the same public provider and
-agree across native Lean, LCNF, and V8. Matching source and V8 coverage
-domains require all five widths, all four boundary values, both Wasm lanes,
-and every sign-bit pair.
-The complementary signed result-ABI matrix removes argument decoding from the
-experiment. Twenty argument-free `Int8`, `Int16`, `Int32`, `Int64`, and
-semantic Lean64 `ISize` entries return minimum, negative one, zero, or maximum
-from the raw unsigned field of Lean's signed scalar structures. Each source
-entry therefore compiles to an exact two-form `lit`/`return` trace and executes
-five total transitions including invocation, cache, and completion
-administration. The result decoder independently checks the same twenty raw
-two's-complement payloads. Unlike captured scalar closures, these literal
-entries are already accepted by W7's public `compileValidationInvocation`
-surface. All twenty execute in V8 and compare on all three native/LCNF/V8
-edges; no W7 source change or compiler-side workaround is involved. Matching
-source and V8 coverage domains require the full matrix, both Wasm lanes, every
-width and boundary, and all ten sign-bit results.
-The closure-use multiplicity matrix covers zero, one, two, and three uses of
-the same mixed-kind closure. Every source program captures a large `Nat`,
-`String`, `ByteArray`, boxed `USize` and `UInt32`, and exact-bit
-`Float32`/`Float` values. The zero-use case passes the closure across a noinline
-consumer, so final LCNF retains four boxes and a real `pap`; its exact 14-step
-trace executes one release and none of the statically present closure-body
-unbox/constructor/write forms. The one-use case pins 36 transitions. The
-two-use case pins 62, including both `fvar` invocations, eight unboxes, ten
-decrements, two mixed constructors, their `uset`/`sset` writes, projections,
-and the final result pair. The three-use case pins 87 transitions, three
-`fvar` invocations, twelve unboxes, fifteen decrements, three mixed results,
-and the two constructors of its nested result triple. The latter two cases
-distinguish shared intermediate applications from the unique final
-application; all four carry one multiplicity tag so the matrix cannot shrink
-silently. Matching source and V8 coverage domains require the zero-use,
-three-use, shared-intermediate, unique-final, and complete four-case paths.
-All four compile through the public provider and agree across native Lean,
-LCNF, and V8. Their exact LCNF traces remain the ownership witness even though
-the real-engine tier records only the observable result. The captured
-aliased-`ByteArray` taken/skipped pair remains deferred because it additionally
-depends on the separately queued argument-alias materialization and boxed
-effect-wrapper contracts; those dependencies are not copied into this slice.
-The next fixture-only ownership pair retains one source `ByteArray` outside a
-single-use closure. The read case borrows the captured alias through
-`ByteArray.get!`, converts the byte to a generic-constructor-safe `Nat`, and
-returns it with the unchanged outside alias. Its exact 27-step trace executes
-one `inc`, one `pap`, one `fvar`, `ByteArray.get!`, `UInt8.toNat`, two
-decrements, and the final pair constructor. The mutation case consumes the
-captured alias through `ByteArray.set!`; native and LCNF return the unchanged
-outside alias beside a freshly updated copy. Its exact 25-step trace executes
-one `inc`, one `pap`, one `fvar`, scalar box/unbox, and one consuming external.
-There is deliberately no standalone `dec` in that compiled path: exclusive
-closure application transfers the fixed capture and the external consumes its
-argument. Separate coverage domains require the borrowed and consuming paths,
-their shared outside alias, retain/release classification, and the mutation
-case's observable allocation/copy-on-write result. Both cases compile through
-the public provider and agree across native Lean, LCNF, and V8. This real-engine
-admission does not claim concrete Talos execution: the concrete-product client
-still records initial-runtime `ByteArray` layout and the `ByteArray.get!`/
-`ByteArray.set!` concrete external registrations as explicit boundaries.
 
-The repeated-capture pair strengthens that one-slot baseline by passing the
-same source `ByteArray` into both fixed slots of one partial application while
-retaining a third alias in the caller. A noinline closure consumer prevents
-the compiler from replacing the closure with a saturated direct call. The
-returned path exposes the outside alias and both captures unchanged; its exact
-22-transition execution includes one `inc`, one real `pap`, one `fvar` value
-invocation, the Boolean `cases`, two result constructors, and no literal or
-external step. The consuming path exposes the unchanged outside and first
-captured aliases beside the second capture's updated copy; its exact
-27-transition execution adds two literals and exactly one
-`ByteArray.set!` dispatch. Matching source and V8 domains require repeated
-capture, outside-alias preservation, the external-free returned path, and the
-copy-on-write consumed path. Native Lean, LCNF, and V8 agree on all three
-returned arrays in both cases.
+Use the [V8 plan](../validation-plans/native-lcnf-v8-scalars.json) to see
+which cases and comparisons run. It excludes cases tagged
+`wasm-generation-pending`. The [oracle policy](../validation-plans/native-oracle-attestations.json)
+requires agreement with native Lean. A comparison with Talos would
+check the two Wasm engines against one another on the same input.
+It could not establish that either engine agreed with the source program.
 
-The follow-up repeated-capture matrix separates ignoring a capture from
-borrowing it and repeats the experiment over two heap shapes. The ByteArray
-pair again fixes the same source object in both partial-application slots and
-retains a third outside alias. Its ignored path pins 24 transitions: one
-`inc`, one `pap`, one `fvar`, the Boolean `cases`, one `dec`, two result
-constructors, and no external dispatch. Its read path pins 30 transitions and
-adds exactly one `ByteArray.get!` followed by exactly one `UInt8.toNat`. Both
-return the outside alias, the first capture, and the branch observation.
-
-The constructor pair builds one two-object-field `RepeatedCaptureBox`
-containing a large `Nat` and a `String`, then installs that same object in both
-closure slots while retaining it outside. The ignored path pins 36 transitions
-and releases the unused fixed capture without projection. The read path pins
-44 transitions and uniquely executes one `oproj`, one `isShared`, two joins,
-two jumps, and the associated retain/release branch before returning both
-surviving object aliases. Exact complete form traces and exact per-form counts
-make those path distinctions executable requirements. Native Lean, LCNF, and
-V8 agree for all four cases; matching source and V8 domains independently
-require ignored capture, read capture, ByteArray borrow, and constructor
-projection topology.
-
-The tail-ownership bridge carries a nested `ByteArray`/`String` owner through
-three recursive tail calls and compares transferring the unique owner with
-retaining an independent alias to the original. Both cases execute 19
-applications, three `isShared` decisions, four termination checks, three
-recursive `Nat.sub` calls, and exactly three ordered `ByteArray.set!`
-dispatches. The unique-transfer case pins 121 interpreter transitions, one
-`inc`, four `dec`, one `ctor`, and three in-place `oset` updates. The
-shared-retain case pins 126 transitions, four `inc`, five `dec`, three `ctor`,
-and two `oset` updates: it allocates a replacement on the first update, then
-reuses that transferred owner for the remaining two. Native Lean, LCNF, and
-real V8 agree on the final owner, while the shared result also proves that the
-outside alias remains unchanged. Exact complete form and external traces and
-matching tail-ownership domains prevent either allocation/reuse path from
-collapsing into a result-only regression test.
-
-The recursive-release pair consumes a compiler-generated owner containing an
-erased proof neighbor, a nested child, and a heap leaf while retaining either
-the leaf or the child. On the unique path, recursive owner release decrements
-the surviving leaf to exclusive ownership and its later update executes the
-second `oset`; the exact 63-step trace has two `inc`, two `dec`, four `ctor`,
-and two `oset` forms. On the shared-stop path, the retained child prevents
-recursive descent, and preserving that child while updating its leaf forces a
-copy. Its exact 69-step trace has five `inc`, three `dec`, six `ctor`, and only
-the owner's one `oset`. Native Lean, LCNF, and real V8 agree on the replacement,
-the unchanged original leaf in the shared child, and the incremented leaf.
-Exact form and `Nat.add` traces plus paired recursive-release domains retain
-the allocation/reuse distinction even though allocation identity is not part
-of the portable result protocol.
-
-The repeated-child release pair adds alias multiplicity to that boundary. It
-stores the same retained leaf in two fields of one erased-neighbor owner. The
-unique-owner case executes two consecutive field projections and decrements,
-then reuses the now-exclusive surviving leaf; its exact 62-step trace contains
-four `inc`, three `dec`, three `ctor`, five `oproj`, and three `oset` forms.
-The paired case retains the whole owner, so release stops before either field:
-both original fields remain observable and the outside leaf update allocates.
-Its exact 64-step trace contains eight `inc`, three `dec`, six `ctor`, three
-`oproj`, and exactly zero `oset` forms. Native Lean, final LCNF, and real V8
-agree on both observations, and dedicated source/V8 domains pin the combined
-repeated-child, release-boundary, and surviving-alias claim.
-
-The grow/delete release pair crosses that release boundary with a constructor
-capacity failure. The old variant contains a retained seed and a heap leaf;
-the replacement has three scalar fields and is too large to reuse the old
-object. Both paths therefore execute exactly one `del`. The unique-owner path
-also releases the outside-aliased leaf far enough for its later update to
-execute exactly one `oset`; its complete trace has 66 steps, five `inc`, three
-`dec`, four `ctor`, and four `oproj` forms. The paired path retains the old
-owner, so release stops before the leaf and the update allocates; its 74-step
-trace has ten `inc`, five `dec`, six `ctor`, four `oproj`, and exactly zero
-`oset` forms. Native Lean, final LCNF, and real V8 agree on both results.
-Dedicated source/V8 domains require the combined grow/delete, release-stop,
-surviving-alias, and reuse claims rather than counting the cases alone.
-
-The first nonlocal-ownership pair carries that alias reasoning across the
-already linked `recordByteArray` effect. Both cases build one real partial
-application over the input `ByteArray`, read index one through it, execute the
-effect, and then read index zero. In the final-use case the first invocation
-releases the closure capture before the outside alias enters the effect; the
-post-effect read uses the returned array and observes `42`. Its complete LCNF
-path has 39 transitions, one `inc`, one `pap`, one `fvar`, two `dec`, and five
-external dispatches. In the retained-use case the closure remains shared
-across the effect and is invoked again afterward; the effect returns the
-updated array while the capture still observes the original zero. That path
-has 54 transitions, two `inc`, one `pap`, two `fvar`, four `dec`, and the same
-five external dispatches. Both pin the exact order `ByteArray.get!`,
-`UInt8.toNat`, recorded mutation, `ByteArray.get!`, `UInt8.toNat` and the
-event-time original/updated ByteArray snapshots. Native Lean, final LCNF, and
-real V8 agree on both results with no finding. Source and V8 domains separately
-require call order, alias retention, final release, and retained reuse, so a
-single result-only effect case cannot satisfy the S6 claim.
-
-The escaping-closure ownership pair adds the first source-generated closure
-that crosses a named maker return before later application. A single-field
-closure-bearing wrapper prevents eta-normalization while compiling away as a
-runtime allocation: both complete traces begin with a named `fap`, execute the
-maker's `pap` and `return`, and only then enter the later closure consumer. The
-unique path has 27 transitions, no ownership increment, four `fap`, one `pap`,
-one `fvar`, five `return`, and one `ByteArray.set!`; it returns
-`[42, 127, 128, 255]`. The shared path retains the input with exactly one
-`inc`, then executes the same returned-closure mutation and constructs the
-pair containing the unchanged `[0, 127, 128, 255]` alias and updated copy. Its
-complete trace has 29 transitions. Native Lean, final LCNF, and real V8 agree
-on both observations, and the V8 consumer opens all four generated products
-under strace. Dedicated source and V8 domains require the combined
-returned-closure boundary with either unique transfer or outside-alias
-preservation. A smaller direct-function maker was rejected before admission
-because compiler eta-normalization made its execution signature identical to
-the existing same-entry captured-mutation fixture.
-
-The aggregate-erasure ownership pair nests the captured `ByteArray` under
-`Option.some` in an outer structure with an erased proof field. The final LCNF
-constructor has two runtime fields for the three source fields, while the
-executed path constructs both aggregates, case-selects `Option.some`, projects
-its payload, creates and invokes the partial application, and dispatches
-`ByteArray.set!` exactly once. Static proof erasure and dynamic ownership are
-therefore separate, explicit claims.
-
-In `aggregate-erased-before-closure-application`, the outer owner is consumed
-before mutation. Its complete 37-transition trace has four `fap`, two `ctor`,
-one `pap`, one `fvar`, one `cases`, two `oproj`, two `inc`, and two `dec`, and
-returns `[42, 127, 128, 255]`. In
-`aggregate-retained-across-closure-application`, a noinline observer forces the
-whole owner to remain live until after mutation. The complete 48-transition
-trace adds an owner increment before closure construction and an ordered
-post-application call with a second case/projection, for five `fap`, three
-`ctor`, two `cases`, four `oproj`, four `inc`, and three `dec`. It returns the
-unchanged `[0, 127, 128, 255]` payload with the updated copy. Native Lean,
-final LCNF, and real V8 agree on all six focused comparisons, and V8 opens all
-four focused products under strace. Dedicated source and V8 domains require
-both the release-before-application and retain-across-application paths.
-
-The first read probe returned `ByteArray × UInt8` and exposed
-`FIR-BUG-validation-none-nested-boxed-scalar-result`: execution completed, but
-the validation result codec could not decode the boxed `UInt8` stored in
-generic `Prod`. The discrepancy was recorded before the compact fixture
-changed its observation to `Nat`; the general boxed-scalar protocol repair is
-kept separate from this ownership slice.
-
-The dictionary-ownership pair moves the same alias question through a runtime
-class value. Its mutator and observer methods are separate closures capturing
-the same `ByteArray`, stored together in a class dictionary and then in a
-named non-class owner. This boundary prevents elaborator specialization from
-erasing the runtime dictionary, so both final-LCNF paths construct two `pap`
-closures and the two aggregates, project the selected method twice, and invoke
-it through `fvar`.
-
-`captured-dictionary-unique-final-mutation` consumes the owner on its final
-method application. The exact 42-transition trace executes five `fap`, three
-`inc`, two `dec`, two `pap`, two `ctor`, two `oproj`, and exactly one
-`ByteArray.set!`; releasing the unused observer closure before mutation lets
-the updated array return as `[42, 127, 128, 255]`.
-`captured-dictionary-retained-observer` retains the owner across mutation and
-then invokes the observer sibling. Its exact 71-transition trace executes nine
-`fap`, six `inc`, five `dec`, four `oproj`, two `fvar`, and the exact external
-order `ByteArray.set!`, `ByteArray.get!`, `UInt8.toNat`. The result pairs the
-updated copy with `0`, proving that the observer still sees the original
-capture. Native Lean, final LCNF, and real V8 agree on all six focused
-comparisons, and V8 opens all four focused products under strace. Dedicated
-source and V8 domains require the sibling-release/unique and
-sibling-retain/post-mutation-observer intersections.
-
-The first implicit-class formulation was rejected before admission because it
-exposed `FIR-BUG-impure-none-dictionary-specialization-capture`: isolated
-final-LCNF capture retained opaque external stubs instead of the generated
-method-specialization bodies. The generated names were not added to the host
-external allowlist. The bug card preserves the discrepancy while the accepted
-fixtures keep the same runtime dictionary and ownership signal behind the
-explicit owner boundary.
-A heap-backed Unicode `String → String` round trip retains the
-compiler-produced ownership increment and returns the reconstructed string
-through the semantic host.  Signed `Int` identity programs cover positive and
-negative immediates, both exact 32-bit boundaries, and the first positive and
-negative values represented by heap integer objects.
-Multi-limb signed identities, negation in both directions, constructor
-classification, and exact `Nat → Int` conversion extend those checks through
-`2^128 + 17`. A heap-backed
-`ByteArray → ByteArray` identity preserves zero, signed-boundary, and maximum
-byte payloads.  Exact `ByteArray.size` and `ByteArray.get!` external handlers
-also cover zero, high-bit, and maximum-byte reads without changing heap state
-or world.  `ByteArray.set!` covers both ownership paths: unique arrays update
-in place, while shared arrays preserve the original and allocate the updated
-copy.  The independent artifact corpus separately compares external
-world/trace effects and a two-call lazy-cache hit/miss sequence against Talos.
-Compiler-generated `Int.ofNat` and `Int.neg` calls construct positive and
-negative literals at both immediate/heap representation boundaries.
-The default native-to-V8 matrix covers all 657 corpus cases, including a natural
-above `UInt64`, a recursive list containing that value, tagged-to-heap
-`Nat.add`, heap-input `Nat.add`, tagged and multi-limb `Nat.mul`, multi-limb
-and saturating `Nat.sub`, paired `Nat.div`/`Nat.mod` including zero, all three
-natural-decision primitives across tagged/heap and multi-limb boundaries,
-Unicode measurements, raw UTF-8 String navigation, extraction, and
-ownership-sensitive String construction, exact UTF-8 String equality and ordering,
-multi-limb `Int.add`/`Int.mul`/`Int.sub` growth, sign changes, and cancellation,
-all Euclidean `Int.ediv`/`Int.emod` sign quadrants and zero, cross-domain
-`Int.natAbs` signs and representation boundaries, signed equality and
-strict/non-strict ordering, all five controlled-effect programs, including the
-two closure-ownership boundary cases, and all five mixed-layout projections.
-`make validate-v8` delegates whole-corpus selection to the plan rather than
-maintaining a second case allowlist, so every new shared fixture enters the
-real-engine triangle by default.
-`FIR-BUG-wasm-none-json-nat-precision` and
-`FIR-BUG-wasm-none-json-int-precision` record the exact-decimal repairs
-introduced in protocol v2 and v3 respectively.
-Native Lean remains the source oracle.
-Talos can subsequently consume the exact same module and inputs, with V8 as
-the reference Wasm engine:
-
-```text
-native Lean <-> V8          compiler/runtime validation
-native Lean <-> FIR LCNF    LCNF semantics validation
-V8          <-> Talos       Wasm interpreter validation
-```
-
-Successful lowering or encoding is preparation, not semantic validation.
-Adding either backend is a registry extension implementing the existing
-build/execute/audit adapter contract; it does not change comparison semantics
-or the native-owned corpus.  Wasm-specific compilation and engine telemetry
-belong in that adapter's optional audit, just as instruction/external coverage
-belongs to the LCNF adapter today.
+The [natural number](../bugs/FIR-BUG-wasm-none-json-nat-precision.md)
+and [integer](../bugs/FIR-BUG-wasm-none-json-int-precision.md) precision
+regressions explain the decimal encoding across the JSON boundary.
