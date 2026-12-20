@@ -144,7 +144,6 @@ private theorem checkedCode (canonical : ObjectFamilyCoreProgram program)
   simp only [checkDeclaration, value, Bool.and_eq_true] at checked
   exact checked.2
 
-
 private theorem annotation_isSome {type : Expr} (h : (annotationKind? type).isSome = true) :
     ∃ kind, annotationKind? type = some kind := by
   cases k : annotationKind? type <;> simp_all
@@ -321,7 +320,6 @@ theorem ObjectFamilyCoreProgram.ofCanonical (source : CoreProgram program entryN
     · have valid := (source.declarations decl member).2.2
       exact canonicalAnnotations (by simpa only [value] using valid)
         (by simpa only [value] using typed.2.2)
-
 
 private theorem checkedParamRetained (canonical : ObjectFamilyCoreProgram program)
     (member : decl ∈ program.decls.toList) {param : LCNF.Param .impure}
@@ -2503,7 +2501,6 @@ private theorem coreFunctionReturns {program : Fir.LeanIR.ImpureProgram} {symbol
   subst continuation
   simp [FunctionBodyPost, layout.results, ExactReturnPost, arityEq]
 
-
 private theorem familySource (source : CoreProgram program entryName)
     (canonical : ObjectFamilyCoreProgram program) : FamilySource false program := by
   refine ⟨source.namesUnique, source.exportsUnique, canonical.2, coreCacheEmpty source,
@@ -2543,6 +2540,21 @@ private structure FamilyPrepared (program : Fir.LeanIR.ImpureProgram) (fn : Func
   covers : ∀ id, id.name ∈ scope.vars ++ (codeBinders code).map (·.name) →
     ∃ kind, ObjectLocal (functionBindings fn) (id, kind)
 
+private theorem layoutCovers {name : Name} {decl : LCNF.Decl .impure}
+    {code : LCNF.Code .impure} {fn : Function} {wasm : Wasm.Function} {index : Nat}
+    (layout : FamilyDeclarationLayout rc program symbolic target name decl code fn wasm index)
+    (bodyEq : decl.value = .code code) :
+    Covers (functionBindings fn) ((paramIds decl.params).map (·.name) ++ (codeBinders code).map (·.name)) := by
+  have names : (functionBindings fn).map (·.fst.name) =
+      (paramIds decl.params).map (·.name) ++ (codeBinders code).map (·.name) := by
+    simp [functionBindings, layout.profile.params, parameterRows_names,
+      show (fn.locals.toList.map (·.fst.name)) = (codeBinders code).map (·.name) by
+        simpa [bodyEq] using layout.profile.locals]
+  intro id mem
+  apply lookupObjectRow
+  · simpa only [functionBindings, Array.toList_append] using layout.profile.objectLocals
+  · rwa [names]
+
 private theorem prepareDeclaration {name : Name} {decl : LCNF.Decl .impure}
     {code : LCNF.Code .impure} {fn : Function} {wasm : Wasm.Function} {index : Nat}
     (layout : FamilyDeclarationLayout false program symbolic target name decl code fn wasm index)
@@ -2552,16 +2564,7 @@ private theorem prepareDeclaration {name : Name} {decl : LCNF.Decl .impure}
   have member := targetMember found
   have valid := (source.declarations decl member).2.2
   have typed := checkedCode canonical member bodyEq
-  have names : (functionBindings fn).map (·.fst.name) =
-      (paramIds decl.params).map (·.name) ++ (codeBinders code).map (·.name) := by
-    simp [functionBindings, layout.profile.params, parameterRows_names,
-      show (fn.locals.toList.map (·.fst.name)) = (codeBinders code).map (·.name) by
-        simpa [bodyEq] using layout.profile.locals]
-  refine ⟨by simpa [bodyEq] using valid, typed, ?_⟩
-  intro id mem
-  apply lookupObjectRow
-  · simpa only [functionBindings, Array.toList_append] using layout.profile.objectLocals
-  · rwa [names]
+  exact ⟨by simpa [bodyEq] using valid, typed, layoutCovers layout bodyEq⟩
 
 private theorem FamilyPrepared.compiles {scope : Scope} {code : LCNF.Code .impure} {fn : Function}
     (prepared : FamilyPrepared program fn scope code)
@@ -2599,11 +2602,12 @@ private theorem FamilyPrepared.caseArms {scope : Scope} {fn : Function} {cases :
 local as its symbolic instructions. Successful adaptation resolves the
 call index and the numeric destination before exposing the continuation. -/
 private theorem coreLetNumeric {fn : Function} {binder : LCNF.LetDecl .impure}
-    {tail : LCNF.Code .impure} {scope : Scope} {labels : LabelContext}
+    {tail : LCNF.Code .impure} {labels : LabelContext}
     {tape : List Instruction} {body : Wasm.Program} {targetCall : CallTarget}
     {args : List (LCNF.Arg .impure)} {rows : LocalKinds}
-    (prepared : FamilyPrepared program fn scope (.let binder tail))
-    (canonical : ObjectFamilyCoreProgram program)
+    (destRead : ∃ kind, ObjectLocal (functionBindings fn) (binder.fvarId, kind))
+    (rest : ∃ body, compileCode { program, localKinds := functionBindings fn } tail = .ok body ∧
+      FamilyBody rc program (functionBindings fn) (fun _ => True) body)
     (argRows : args = rows.map (fun row => .fvar row.1))
     (reads : ∀ row ∈ rows, ObjectLocal (functionBindings fn) row)
     (head : compileLetValue { program, localKinds := functionBindings fn } binder =
@@ -2616,14 +2620,14 @@ private theorem coreLetNumeric {fn : Function} {binder : LCNF.LetDecl .impure}
       compileCode { program, localKinds := functionBindings fn } tail = .ok tailTape ∧
       instructions symbolic fn labels tailTape = .ok tailBody ∧
       body = slots.map Wasm.Instruction.localGet ++ .call callee :: .localSet dest :: tailBody := by
-  obtain ⟨tailTape, compiledTail, _⟩ := prepared.letParts.2.2.compiles canonical
+  obtain ⟨tailTape, compiledTail, _⟩ := rest
   have same := Except.ok.inj (compiled.symm.trans (compileCode_let head compiledTail))
   have expression : tape = readInstructions rows ++ .call targetCall :: .localSet binder.fvarId :: tailTape := by
     simpa [List.append_assoc] using same
   rw [expression, instructions_append] at adapted
   obtain ⟨slots, linked, numeric⟩ := adaptRows (symbolic := symbolic) rows labels reads
   rw [numeric] at adapted
-  obtain ⟨kind, read⟩ := prepared.covers binder.fvarId (by simp [codeBinders])
+  obtain ⟨kind, read⟩ := destRead
   obtain ⟨dest, setSlot⟩ := coreLocalSlot read
   have localSet : instruction symbolic fn labels (.localSet binder.fvarId) = .ok (.localSet dest) :=
     instruction_localSet setSlot
@@ -2641,18 +2645,17 @@ private theorem coreLetNumeric {fn : Function} {binder : LCNF.LetDecl .impure}
         pure, Except.pure] using adapted.symm
 
 private theorem coreConstructorRows {fn : Function} {binder : LCNF.LetDecl .impure}
-    {tail : LCNF.Code .impure} {scope : Scope} {info : LCNF.CtorInfo} {args : Array (LCNF.Arg .impure)}
-    (prepared : FamilyPrepared program fn scope (.let binder tail)) (eq : binder.value = .ctor info args) :
+    {scope : Scope} {info : LCNF.CtorInfo} {args : Array (LCNF.Arg .impure)}
+    (valid : CoreLet program scope binder.value) (typed : checkLetAnnotation binder = true)
+    (covers : Covers (functionBindings fn) scope.vars) (eq : binder.value = .ctor info args) :
     ∃ (rows : LocalKinds) (resultKind : AbiKind), args.toList = rows.map (fun row => .fvar row.1) ∧
       (∀ row ∈ rows, ObjectLocal (functionBindings fn) row) ∧ ObjectConstructor info args.size ∧
       compileLetValue { program, localKinds := functionBindings fn } binder =
         .ok (readInstructions rows ++ [.call (.runtime (.allocCtor info (rows.map Prod.snd).toArray resultKind))]) := by
-  obtain ⟨valid, typed, _⟩ := prepared.letParts
   rw [eq] at valid
   cases valid with
   | ctor layout operands =>
-    obtain ⟨rows, argRows, reads⟩ := objectArgRows operands
-      (fun id mem => prepared.covers id (List.mem_append_left _ mem))
+    obtain ⟨rows, argRows, reads⟩ := objectArgRows operands covers
     obtain ⟨kind, annotation⟩ := letAnnotation_kind typed
     have valid : CoreLet program scope binder.value := eq.symm ▸ .ctor layout operands
     have lane := coreLetValueKind valid annotation
@@ -2660,57 +2663,61 @@ private theorem coreConstructorRows {fn : Function} {binder : LCNF.LetDecl .impu
       (compileArgsFromRows argRows reads)⟩
 
 private theorem coreCallRows {fn : Function} {binder : LCNF.LetDecl .impure}
-    {tail : LCNF.Code .impure} {scope : Scope} {name : Name} {args : Array (LCNF.Arg .impure)}
-    (prepared : FamilyPrepared program fn scope (.let binder tail))
-    (canonical : ObjectFamilyCoreProgram program) (eq : binder.value = .fap name args)
+    {scope : Scope} {name : Name} {args : Array (LCNF.Arg .impure)}
+    (valid : CoreLet program scope binder.value) (typed : checkLetAnnotation binder = true)
+    (covers : Covers (functionBindings fn) scope.vars)
+    (abi : ParameterABI program) (eq : binder.value = .fap name args)
     {decl : LCNF.Decl .impure} (found : program.findDecl? name = some decl) :
     ∃ rows : LocalKinds, args.toList = rows.map (fun row => .fvar row.1) ∧
       (∀ row ∈ rows, ObjectLocal (functionBindings fn) row) ∧
       compileLetValue { program, localKinds := functionBindings fn } binder =
         .ok (readInstructions rows ++ [.call (.declaration name)]) := by
-  obtain ⟨valid, typed, _⟩ := prepared.letParts
   rw [eq] at valid
   cases valid with
   | call call operands =>
     have arity : 0 < args.size ∧ args.size = decl.params.size := by simpa [CoreCall, found] using call
-    obtain ⟨rows, argRows, reads⟩ := objectArgRows operands
-      (fun id mem => prepared.covers id (List.mem_append_left _ mem))
+    obtain ⟨rows, argRows, reads⟩ := objectArgRows operands covers
     obtain ⟨kind, annotation⟩ := letAnnotation_kind typed
     have valid : CoreLet program scope binder.value := eq.symm ▸ .call call operands
     exact ⟨rows, argRows, reads, compileFamilyCall (coreLetValueKind valid annotation) eq found arity.1
-      (compileNamedArgs (parameterFacts canonical) (targetMember found) argRows reads arity.2)⟩
+      (compileNamedArgs abi (targetMember found) argRows reads arity.2)⟩
 
 private theorem coreCaseNumeric {fn : Function} {scope : Scope} {cases : LCNF.Cases .impure}
     {arm : LCNF.Code .impure} {tag : Nat} {labels : LabelContext}
     {tape : List Instruction} {body : Wasm.Program}
-    (prepared : FamilyPrepared program fn scope (.cases cases))
-    (canonical : ObjectFamilyCoreProgram program)
+    {Ready : LCNF.Code .impure → Prop}
+    (arms : cases.discr.name ∈ scope.vars ∧ CoreCaseTable cases.alts.toList ∧
+      ∀ alt ∈ cases.alts.toList, Ready alt.getCode)
+    (covers : Covers (functionBindings fn) (scope.vars ++ (codeBinders (.cases cases)).map (·.name)))
+    (compile : ∀ {arm}, Ready arm →
+      ∃ code, compileCode { program, localKinds := functionBindings fn } arm = .ok code ∧
+        FamilyBody rc program (functionBindings fn) (fun _ => True) code)
     (chosen : chooseAlt tag cases.alts.toList = some arm)
     (compiled : compileCode { program, localKinds := functionBindings fn } (.cases cases) = .ok tape)
     (adapted : instructions symbolic fn labels tape = .ok body) :
-    FamilyPrepared program fn scope arm ∧
+    Ready arm ∧
       CoreCasePath program symbolic fn cases.discr tag arm labels body := by
-  obtain ⟨discr, table, branches⟩ := prepared.caseArms
-  obtain ⟨kind, read⟩ := prepared.covers cases.discr (List.mem_append_left _ discr)
+  obtain ⟨discr, table, branches⟩ := arms
+  obtain ⟨kind, read⟩ := covers cases.discr (List.mem_append_left _ discr)
   let context : Context := { program, localKinds := functionBindings fn }
   have compileArms (alts : List (LCNF.Alt .impure))
-      (ready : ∀ alt ∈ alts, FamilyPrepared program fn scope alt.getCode) :
+      (ready : ∀ alt ∈ alts, Ready alt.getCode) :
       ∀ alt ∈ alts, ∃ code, compileCode context alt.getCode = .ok code ∧
-        FamilyBody false program (functionBindings fn) (fun _ => True) code :=
-    fun alt mem => (ready alt mem).compiles canonical
+        FamilyBody rc program (functionBindings fn) (fun _ => True) code :=
+    fun alt mem => compile (ready alt mem)
   obtain ⟨fallback, code, fallbackEq, chainEq, _⟩ :=
     compileFamilyCaseTable (context := context) read table
       (compileArms _ branches)
   have actual := Except.ok.inj (compiled.symm.trans (compileCode_cases fallbackEq chainEq))
   subst tape
   suffices path : ∀ (alts : List (LCNF.Alt .impure)), CoreCaseTable alts →
-      (∀ alt ∈ alts, FamilyPrepared program fn scope alt.getCode) →
+      (∀ alt ∈ alts, Ready alt.getCode) →
       ∀ {fallback code : List Instruction} {labels : LabelContext} {body : Wasm.Program},
       compileCaseFallback context alts = .ok fallback →
       compileCaseChain context cases.discr alts fallback = .ok code →
       instructions symbolic fn labels code = .ok body →
       chooseAlt tag alts = some arm →
-      FamilyPrepared program fn scope arm ∧ CoreCasePath program symbolic fn cases.discr tag arm labels body by
+      Ready arm ∧ CoreCasePath program symbolic fn cases.discr tag arm labels body by
     exact path _ table branches fallbackEq chainEq adapted chosen
   clear fallbackEq chainEq adapted chosen compiled
   intro alts table ready fallback code labels body fallbackEq chainEq adapted chosen
@@ -2733,7 +2740,7 @@ private theorem coreCaseNumeric {fn : Function} {scope : Scope} {cases : LCNF.Ca
           using fallbackEq) adapted⟩
     | ctorAlt info armCode =>
       obtain ⟨fits, tailTable⟩ := table
-      have restReady : ∀ alt ∈ rest, FamilyPrepared program fn scope alt.getCode :=
+      have restReady : ∀ alt ∈ rest, Ready alt.getCode :=
         fun other mem => ready other (List.mem_cons_of_mem _ mem)
       have restFallback : compileCaseFallback context rest = .ok fallback := by
         simpa [compileCaseFallback, compileCaseFallbackWithM, isDefaultAlt] using fallbackEq
@@ -2742,7 +2749,7 @@ private theorem coreCaseNumeric {fn : Function} {scope : Scope} {cases : LCNF.Ca
           (compileArms rest restReady)
       have sameFallback := Except.ok.inj (newFallbackEq.symm.trans restFallback)
       subst newFallback
-      obtain ⟨yesTape, yesCode, _⟩ := head.compiles canonical
+      obtain ⟨yesTape, yesCode, _⟩ := compile head
       have expectedCode := compileCoreCaseArm (compilerCaseMode
         (context := context) read) fits yesCode noChain
       have expression := Except.ok.inj (chainEq.symm.trans expectedCode)
@@ -2821,7 +2828,9 @@ private theorem preserveFamilyBody {program : Fir.LeanIR.ImpureProgram} {entry :
     have head := compileFamilyLiteral (context := { program, localKinds := functionBindings fn })
       (coreLetValueKind prepared.letParts.1 annotation) accepts valueEq
     obtain ⟨slots, callee, dest, tailTape, tailBody, reads, called, storedAt, compiledTail, adaptedTail, rfl⟩ :=
-      coreLetNumeric (rows := []) prepared canonical (args := []) rfl (by simp) head compiled adapted
+      coreLetNumeric (rows := [])
+        (prepared.covers _ (by simp [codeBinders])) (prepared.letParts.2.2.compiles canonical)
+        (args := []) rfl (by simp) head compiled adapted
     cases reads
     obtain ⟨imp, imported, _, contract, parameters, results⟩ := aligned called
     obtain ⟨after, word, nextWitness, invoked, post, represented, extension, installed, clear, budget⟩ :=
@@ -2837,9 +2846,12 @@ private theorem preserveFamilyBody {program : Fir.LeanIR.ImpureProgram} {entry :
     exact ih prepared.letParts.2.2 compiledTail adaptedTail nextFrame
   | ctor valueEq operands allocated next ih =>
     intro fn scope labels tape body suffix initial locals witness reserve prepared compiled adapted frame
-    obtain ⟨rows, resultKind, argRows, objects, layout, head⟩ := coreConstructorRows prepared valueEq
+    obtain ⟨rows, resultKind, argRows, objects, layout, head⟩ := coreConstructorRows
+      prepared.letParts.1 prepared.letParts.2.1 (fun id mem => prepared.covers id (List.mem_append_left _ mem)) valueEq
     obtain ⟨slots, callee, dest, tailTape, tailBody, reads, called, storedAt, compiledTail, adaptedTail, rfl⟩ :=
-      coreLetNumeric prepared canonical argRows objects head compiled adapted
+      coreLetNumeric
+        (prepared.covers _ (by simp [codeBinders])) (prepared.letParts.2.2.compiles canonical)
+        argRows objects head compiled adapted
     obtain ⟨words, loaded, reprs⟩ := CoreReads.evaluate reads (CoreFrame.related frame) operands
     let fieldKinds := (rows.map Prod.snd).toArray
     have fieldSize : fieldKinds.size = words.length := by
@@ -2890,8 +2902,9 @@ private theorem preserveFamilyBody {program : Fir.LeanIR.ImpureProgram} {entry :
       have head := compileFamilyProj (context := { program, localKinds := functionBindings fn })
         (coreLetValueKind valid annotation) valueEq read.1
       obtain ⟨slots, callee, dest, tailTape, tailBody, reads, called, storedAt, compiledTail, adaptedTail, rfl⟩ :=
-        coreLetNumeric (rows := [(_, kind)]) prepared canonical rfl
-          (by simpa using read) head compiled adapted
+        coreLetNumeric (rows := [(_, kind)])
+          (prepared.covers _ (by simp [codeBinders])) (prepared.letParts.2.2.compiles canonical)
+          rfl (by simpa using read) head compiled adapted
       cases reads with
       | cons indexed tail =>
         cases tail
@@ -2912,14 +2925,19 @@ private theorem preserveFamilyBody {program : Fir.LeanIR.ImpureProgram} {entry :
     have found : lookup env cases.discr = some discr := by
       unfold lookupValue at lookedUp
       split at lookedUp <;> simp_all
-    obtain ⟨armReady, path⟩ := coreCaseNumeric prepared canonical chosen compiled adapted
+    obtain ⟨armReady, path⟩ := coreCaseNumeric prepared.caseArms prepared.covers
+      (fun ready => ready.compiles canonical) chosen compiled adapted
     exact coreCaseRun path aligned satisfies frame found tagged
       (fun _ compiled adapted => ih armReady compiled adapted frame)
   | call valueEq operands found code nonempty bound callee next calleeIH nextIH =>
     intro fn scope labels tape body suffix initial locals witness reserve prepared compiled adapted frame
-    obtain ⟨rows, argRows, reads, head⟩ := coreCallRows prepared canonical valueEq found
+    obtain ⟨rows, argRows, reads, head⟩ := coreCallRows
+      prepared.letParts.1 prepared.letParts.2.1 (fun id mem => prepared.covers id (List.mem_append_left _ mem))
+      (parameterFacts canonical) valueEq found
     obtain ⟨slots, index, dest, tailTape, tailBody, inputs, called, storedAt, compiledTail, adaptedTail, rfl⟩ :=
-      coreLetNumeric prepared canonical argRows reads head compiled adapted
+      coreLetNumeric
+        (prepared.covers _ (by simp [codeBinders])) (prepared.letParts.2.2.compiles canonical)
+        argRows reads head compiled adapted
     obtain ⟨words, loaded, represented⟩ := CoreReads.evaluate inputs (CoreFrame.related frame) operands
     obtain ⟨calleeFn, wasm, targetIndex, layout⟩ :=
       coreDeclarationLayout profile adaptedModule found code
@@ -2943,9 +2961,13 @@ private theorem preserveFamilyBody {program : Fir.LeanIR.ImpureProgram} {entry :
       wpDirectLet loaded (CoreFrame.empty frame) (CoreFrame.empty nextFrame) returned stored continued
   | add valueEq operands found external bound leftArg rightArg next ih =>
     intro fn scope labels tape body suffix initial locals witness reserve prepared compiled adapted frame
-    obtain ⟨rows, argRows, reads, head⟩ := coreCallRows prepared canonical valueEq found
+    obtain ⟨rows, argRows, reads, head⟩ := coreCallRows
+      prepared.letParts.1 prepared.letParts.2.1 (fun id mem => prepared.covers id (List.mem_append_left _ mem))
+      (parameterFacts canonical) valueEq found
     obtain ⟨slots, index, dest, tailTape, tailBody, inputs, called, storedAt, compiledTail, adaptedTail, rfl⟩ :=
-      coreLetNumeric prepared canonical argRows reads head compiled adapted
+      coreLetNumeric
+        (prepared.covers _ (by simp [codeBinders])) (prepared.letParts.2.2.compiles canonical)
+        argRows reads head compiled adapted
     obtain ⟨words, loaded, represented⟩ := CoreReads.evaluate inputs (CoreFrame.related frame) operands
     cases represented with
     | cons left rest =>
