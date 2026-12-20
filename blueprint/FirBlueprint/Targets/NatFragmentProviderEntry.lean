@@ -34,8 +34,6 @@ def Calls (p : EntryProfile program entryName)
       (initialStore sym target.wasmModule handler) (witness sym) (stack l r) ∧
     EvaluatesFormula program entryName {} (immediateNaturalValue a) (immediateNaturalValue b)
       a b final value ∧
-    (ConcreteStructuredCurrentStepAddressSpaceSafety program sym target hosts addOnly →
-      (formula program entryName).bytes a b = 0) ∧
     ((formula program entryName).bytes a b ≤ reserve →
       Decoded target hosts entryName (initialStore sym target.wasmModule handler) (stack l r)
         (ReturnedObservation final value) value ((formula program entryName).answer.atPair a b))
@@ -48,35 +46,15 @@ theorem compile (source : SourceProgram program entryName)
       ∃ spec : ConcreteSupportedExport program ctx p.code sym fn target hosts entryName.toString,
         spec.sourceDeclaration = p.entry ∧ spec.sourceResultKind = .tobject ∧
         ctx.cachedDeclarations = cachedDeclarationNames program ∧ Calls p spec := by
-  obtain ⟨p⟩ := entryProfile source canonical
-  obtain ⟨sym, target, hosts, lower, valid, adapt, resolve, _⟩ :=
-    natFragmentCompilerPreservation source canonical
-  have found : program.findDecl? p.entry.name = some p.entry := by rw [p.entryNamed]; exact p.findEntry
-  have kind : abiKind? p.entry.type = .ok (some .tobject) := by
-    rw [p.entryType]; exact abiKind?_tobject
-  obtain ⟨rootCtx, _, root, caches, _⟩ := ConcreteSupportedExport.exists_ofSupportedPipeline
-    ((wasmSupported_iff_closureFlowSafe_of_lowerSupported lower).mp (p.wasmSupported source))
-    lower adapt resolve found p.entryCode kind
-  obtain ⟨ctx, fn, _, ⟨row⟩⟩ := ConcreteGeneratedInternalDeclaration.exists_ofSupportedPipeline
-    (caller := rootCtx) root.contextProgram caches root.programNamesUnique
-    lower adapt found p.entryCode kind
-  let spec : ConcreteSupportedExport program ctx p.code sym fn target hosts entryName.toString := {
-    row.toSupportedFunction root with
-    exported := by
-      conv => lhs; rw [← p.entryNamed]
-      exact row.canonicalExport root.programNamesUnique lower adapt }
-  refine ⟨p, sym, target, hosts, ctx, fn, lower, valid, adapt, resolve, spec, rfl,
-    (p.generated lower row).1, row.contextCaches, ?_⟩
+  obtain ⟨p, sym, target, hosts, lower, valid, adapt, resolve, ⟨g⟩⟩ :=
+    Generated.ofProgram source canonical
+  refine ⟨p, sym, target, hosts, g.ctx, g.fn, lower, valid, adapt, resolve, g.spec,
+    g.sourceDecl, g.resultKind, g.caches, ?_⟩
   intro a b reserve ha hb space
-  obtain ⟨l, _, first, left⟩ := immediateNaturalInput .initial {} (witness sym) a ha
-  obtain ⟨r, _, second, right⟩ := immediateNaturalInput .initial {} (witness sym) b hb
-  have entry : LCNFEntryCondition spec addOnly [] reserve {}
-      (inputs p (immediateNaturalValue a) (immediateNaturalValue b))
-      (initialStore sym target.wasmModule handler) (witness sym) (stack l r) :=
-    entryFrame p row lower adapt first second space
-  obtain ⟨final, value, eval, free, paid⟩ := invoke source canonical p spec
-    row.contextCaches entry (by intro i cell h; cases h) left right
-  exact ⟨l, r, final, value, entry, eval, free, paid⟩
+  obtain ⟨l, r, entry, left, right⟩ := g.immediateEntry a b reserve ha hb space
+  obtain ⟨final, value, eval, paid⟩ := invoke source canonical p g.spec
+    g.caches entry (by intro i cell h; cases h) left right
+  exact ⟨l, r, final, value, entry, eval, paid⟩
 
 end Provider
 

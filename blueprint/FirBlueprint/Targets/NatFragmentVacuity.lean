@@ -1,4 +1,7 @@
 import FirBlueprint.Targets.NatFragmentUniform
+-- Retained solely for non-leased Chapters/W6.lean (which cites Provider.{Calls,compile}
+-- via NatFragmentVacuity); unused by any declaration in this module.
+import FirBlueprint.Targets.NatFragmentProviderEntry
 
 /-! For canonical addition modules, the uniform address premise and
 the existence of any handler implementing the frame laws are mutually
@@ -60,14 +63,11 @@ theorem safety_iff (source : SourceProgram program entryName)
       ¬ ∃ table, Refines table impl := by
   constructor
   · rintro law ⟨table, laws⟩
-    obtain ⟨p, _, _, _, _, _, low, _, ad, res, spec, _, _, _, calls⟩ := compile source canonical
-    cases Except.ok.inj (lower.symm.trans low)
-    cases Except.ok.inj (adapt.symm.trans ad)
-    cases Except.ok.inj (resolve.symm.trans res)
-    obtain ⟨l, r, _, _, entry, _⟩ := calls 2147483647 1 0 (by decide) (by decide) (by decide)
-    obtain ⟨_, _, _, left⟩ := immediateNaturalInput .initial {} (witness sym) 2147483647 (by decide)
-    obtain ⟨_, _, _, right⟩ := immediateNaturalInput .initial {} (witness sym) 1 (by decide)
-    exact excludes provider p spec (install p spec entry laws) left right (by decide) law
+    obtain ⟨p⟩ := entryProfile source canonical
+    obtain ⟨g⟩ := Generated.exists source p lower adapt resolve
+    obtain ⟨_, _, entry, left, right⟩ :=
+      g.immediateEntry 2147483647 1 0 (by decide) (by decide) (by decide)
+    exact excludes provider p g.spec (install p g.spec entry laws) left right (by decide) law
   · intro missing
     apply AddressSpace.safety_iff.mpr
     intro ctx fn labels er es ew result caller facts rt env body st ls tape w before state after need

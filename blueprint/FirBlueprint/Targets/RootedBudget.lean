@@ -26,16 +26,14 @@ theorem spineExport {name : String} {st : Wasm.Store Host} {parameters : List Wa
     {facts rt env}
     (entry : LCNFEntryCondition spec impl facts reserve rt env st w parameters)
     (path : Spine ctx sym impl spec.sourceResultKind (sourceCodeState ctx rt env body) body t bytes)
-    (enough : bytes ≤ reserve ∨
-      ConcreteStructuredCurrentStepAddressSpaceSafety program sym target hosts impl)
+    (enough : bytes ≤ reserve)
     {obs value} (done : executeStep impl t = .done obs) (returned : obs.outcome = .returned value) :
-    (ConcreteStructuredCurrentStepAddressSpaceSafety program sym target hosts impl → bytes = 0) ∧
     obs = ReturnedObservation t.runtime value ∧
       ConcreteExportTerminatesWith hosts.env target.wasmModule name st parameters
         (RefinedReturnPost t.runtime value spec.sourceResultKind []) := by
   have aligned := focus (spec.validatedCodeRoot caches entry.2)
     (spec.validatedCodeRoot_rootResult caches entry.2)
-  obtain ⟨count, after, witness, steps, terminal, free⟩ := path.follow aligned enough
+  obtain ⟨count, after, witness, steps, terminal⟩ := path.follow aligned enough
   obtain ⟨control, empty, eq⟩ := sourceExecReturned_terminal done returned
   obtain ⟨_, _, _, _, _, _, _, yielded, frames⟩ :=
     terminal.terminalYield_of_control control empty
@@ -45,7 +43,7 @@ theorem spineExport {name : String} {st : Wasm.Store Host} {parameters : List Wa
       concreteStructuredFunctionEntry, ← entry.1, List.take_length] using steps
   have terminates := spec.toConcreteSupportedFunction.terminatesWith_of_structuredYield
     entry.1 targetPath yielded frames empty
-  exact ⟨free, by simpa only [observe, ReturnedObservation] using eq,
+  exact ⟨by simpa only [observe, ReturnedObservation] using eq,
     spec.targetFunctionIndex, spec.exported, by simpa only [List.append_nil] using terminates⟩
 
 end FirBlueprint.Targets.Rooted

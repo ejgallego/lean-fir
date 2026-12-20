@@ -1,5 +1,4 @@
 import FirBlueprint.Targets.NatFragmentBodyConverse
-import FirBlueprint.Targets.NatFragmentProviderEntry
 
 /-! Initial frames with arbitrarily little remaining address space.
 The empty live heap permits an already consumed prefix. -/

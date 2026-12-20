@@ -44,20 +44,21 @@ theorem pressure :
         (wordModulus < cursor + 120 ↔ ∃ stop n, stop? cursor = some (stop,n) ∧
           ConcreteExportTrapsWith hosts.env target.wasmModule (`natFragmentMultiStep).toString
             st params (unpaidPost stop n)) := by
-  obtain ⟨p, sym, target, hosts, ctx, fn, low, valid, ad, res, spec, _, _, _, calls⟩ :=
-    Provider.compile multiStepSource multiStepCanonical
-  obtain ⟨l,r,_,_,entry,_⟩ := calls 2147483647 2147483647 0 (by decide) (by decide) (by decide)
+  obtain ⟨p, sym, target, hosts, low, valid, ad, res, ⟨g⟩⟩ :=
+    Provider.Generated.ofProgram multiStepSource multiStepCanonical
+  obtain ⟨l, r, entry, _⟩ :=
+    g.immediateEntry 2147483647 2147483647 0 (by decide) (by decide) (by decide)
   have incl := Body.included Provider.implements
-  obtain ⟨final, value, computed, _⟩ := Body.checked multiStepSource multiStepCanonical spec
+  obtain ⟨final, value, computed, _⟩ := Body.checked multiStepSource multiStepCanonical g.spec
     Provider.addition incl entry Table.normalized (predict p)
   have enough : (Body.Prediction.mk 12 120 6442450942).fuel ≤ 12 := Nat.le_refl _
   have actual := (computed.2 12).1.mpr enough
-  refine ⟨p, _, _, _, _, _, low, valid, ad, res, spec, l, r, _, _, computed,
+  refine ⟨p, _, _, _, _, _, low, valid, ad, res, g.spec, l, r, _, _, computed,
     fun _ => SourceMeter.sufficient_iff (Body.meter incl) ((computed.2 12).2.mpr enough), ?_⟩
   intro cursor legal
-  have moved := Body.shift p spec entry legal
+  have moved := Body.shift p g.spec entry legal
   refine ⟨moved, ?_⟩
-  obtain ⟨_, _, other, classified⟩ := Body.checked multiStepSource multiStepCanonical spec
+  obtain ⟨_, _, other, classified⟩ := Body.checked multiStepSource multiStepCanonical g.spec
     Provider.addition incl moved Table.normalized (predict p)
   have same := RunResult.done.inj (actual.symm.trans ((other.2 12).1.mpr enough))
   have returned := congrArg Observation.outcome same

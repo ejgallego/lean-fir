@@ -1,7 +1,6 @@
 import FirBlueprint.Targets.NatFragmentRebind
 import FirBlueprint.Targets.NatFragmentPredictionPaid
 import FirBlueprint.Targets.NatFragmentDouble
-import FirBlueprint.Targets.NatFragmentProviderEntry
 
 /-! A real partial entry. Doubling reads the first parameter only.
 The second binding can be absent, regardless of the supplied Wasm slot. -/
@@ -63,12 +62,12 @@ theorem partialInvocation :
           Body.Exact Provider.addOnly (sourceCodeState ctx {} (partialEnv p n) p.code)
             ⟨5, price n, n+n⟩ final value ∧
           Provider.Decoded target hosts `twice st args (ReturnedObservation final value) value (n+n) := by
-  obtain ⟨p, sym, target, hosts, ctx, fn, low, valid, ad, res, spec, _, _, caches, calls⟩ :=
-    Provider.compile source canonical
-  refine ⟨p, _, _, _, _, _, low, valid, ad, res, spec, ?_⟩
+  obtain ⟨p, sym, target, hosts, low, valid, ad, res, ⟨g⟩⟩ :=
+    Provider.Generated.ofProgram source canonical
+  refine ⟨p, _, _, _, _, _, low, valid, ad, res, g.spec, ?_⟩
   intro n fits
   have room : heapBase + price n ≤ wordModulus := by unfold price; split <;> decide
-  obtain ⟨_, _, _, _, entry, _⟩ := calls n 0 (price n) fits (by decide) room
+  obtain ⟨_, _, entry, _⟩ := g.immediateEntry n 0 (price n) fits (by decide) room
   obtain ⟨l, _, repr, _⟩ := immediateNaturalInput .initial {} (Provider.witness sym) n fits
   refine ⟨l, fun ignored => ?_⟩
   have only : Body.ParametersOnly p (partialEnv p n) := by
@@ -84,8 +83,8 @@ theorem partialInvocation :
     simp [partialEnv, Fir.LeanIR.Impure.bind, lookup] at read
     subst v
     exact ⟨l, rfl, repr⟩
-  have frame := (Body.rebind p spec entry only).mpr slots
-  obtain ⟨_, _, exactRun, _, decoded⟩ := Body.prediction source canonical spec caches
+  have frame := (Body.rebind p g.spec entry only).mpr slots
+  obtain ⟨_, _, exactRun, _, decoded⟩ := Body.prediction source canonical g.spec g.caches
     Provider.addition (Body.included Provider.implements) frame (predict p fits)
   exact ⟨absent, frame, _, _, exactRun, decoded (Nat.le_refl _)⟩
 

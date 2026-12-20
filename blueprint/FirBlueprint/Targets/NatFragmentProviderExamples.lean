@@ -1,4 +1,5 @@
 import FirBlueprint.Targets.NatFragmentProviderEntry
+import FirBlueprint.Targets.NatFragmentVacuity
 import FirBlueprint.Targets.NatFragmentLimit
 
 /-! The reserve is spent in a real entry for the captured addition
@@ -48,13 +49,13 @@ theorem paid {fuel bytes result : Nat}
     (count : neededFuel program entryName = fuel)
     (cost : (formula program entryName).bytes a b = bytes)
     (answer : (formula program entryName).answer.atPair a b = result)
-    (positive : 0 < bytes) (space : heapBase + bytes ≤ wordModulus) :
+    (space : heapBase + bytes ≤ wordModulus) :
     Paid program entryName a b fuel bytes result := by
   obtain ⟨p, sym, target, hosts, ctx, fn, lower, valid, adapt, resolve, spec, _, _, _, calls⟩ :=
     compile source canonical
-  obtain ⟨l, r, final, value, entry, eval, free, returns⟩ := calls a b bytes left right space
+  obtain ⟨l, r, final, value, entry, eval, returns⟩ := calls a b bytes left right space
   refine ⟨p, sym, target, hosts, ctx, fn, lower, valid, adapt, resolve,
-    fun law => (Nat.ne_of_gt positive) (cost.symm.trans (free law)), spec,
+    noUniform source canonical lower adapt resolve, spec,
     l, r, final, value, entry, fun k => ?_, ?_⟩
   · rw [← count, ← cost]
     exact (eval.2 k).2
@@ -64,12 +65,12 @@ theorem paid {fuel bytes result : Nat}
 theorem promotedAdd :
     Paid natAddProgram ``sourceNatAdd 2147483647 1 6 40 2147483648 := by
   exact paid natAddSourceProgram natAddCanonicalTObjectProgram (by decide) (by decide)
-    rfl rfl rfl (by decide) (by decide)
+    rfl rfl rfl (by decide)
 
 theorem promotedMulti :
     Paid multiStepProgram `natFragmentMultiStep 2147483647 2147483647 13 120 6442450942 := by
   exact paid multiStepSource multiStepCanonical (by decide) (by decide)
-    Multi.exactPlan.2 (by rw [Multi.exactPlan.1]; decide) rfl (by decide) (by decide)
+    Multi.exactPlan.2 (by rw [Multi.exactPlan.1]; decide) rfl (by decide)
 
 end Provider
 

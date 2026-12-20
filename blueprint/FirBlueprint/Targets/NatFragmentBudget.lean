@@ -2,8 +2,7 @@ import FirBlueprint.Targets.NatFragmentSpine
 import FirBlueprint.Targets.NatFragmentRooted
 
 /-! The invocation's own frame pays the exact charge of a successful
-body run. The uniform address law would force that charge to be zero.
-Neither a semantic operand premise nor global admission is needed. -/
+body run. Neither a semantic operand premise nor global admission is needed. -/
 
 open FirBlueprint.Contracts FirBlueprint.Targets.UnifiedFragment
 
@@ -54,18 +53,14 @@ theorem paidReturn (source : SourceProgram program entryName)
     ∃ bytes,
       SourceMeter.measure validationExternals localCharge? (advances code + 1)
         (sourceCodeState ctx rt env code) = some (.done obs, bytes) ∧
-      (ConcreteStructuredCurrentStepAddressSpaceSafety program sym target hosts impl →
-        bytes = 0) ∧
       (bytes ≤ reserve → ∃ final, obs = ReturnedObservation final answer ∧
         ConcreteExportTerminatesWith hosts.env target.wasmModule name st parameters
           (RefinedReturnPost final answer spec.sourceResultKind [])) := by
   obtain ⟨p⟩ := entryProfile source canonical
   obtain ⟨last, bytes, path, done, metered⟩ :=
     bodyRoute p provider spec.toConcreteSupportedFunction evaluated returned
-  refine ⟨bytes, metered, fun law => ?_, fun enough => ?_⟩
-  · exact (Rooted.spineExport spec caches entry path (.inr law) done returned).1 law
-  · exact ⟨last.runtime,
-      (Rooted.spineExport spec caches entry path (.inl enough) done returned).2⟩
+  exact ⟨bytes, metered, fun enough =>
+    ⟨last.runtime, Rooted.spineExport spec caches entry path enough done returned⟩⟩
 
 end Source
 

@@ -1,4 +1,5 @@
 import FirBlueprint.Targets.NatFragmentConstant
+import FirBlueprint.Targets.NatFragmentFuel
 
 /-! Inspect the emitted constant export directly on arbitrary slots
 and store. The immediate literal clears the failure flag only. -/
@@ -49,8 +50,8 @@ theorem invocation :
       ∀ (st : Wasm.Store Host) x y gas values last,
         Wasm.run gas target.wasmModule 2 st [y,x] hosts.env = .Success values last ↔
           0 < gas ∧ values = [.i32 15] ∧ last = clearFailure st := by
-  obtain ⟨p, sym, target, hosts, _, _, lower, valid, adapt, resolve, _⟩ :=
-    Provider.compile source canonical
+  obtain ⟨p, sym, target, hosts, lower, valid, adapt, resolve, _⟩ :=
+    Provider.Generated.ofProgram source canonical
   have computed (st : Wasm.Store Host) (x y : Wasm.Value) :
       target.wasmModule.findExport (`seven).toString = some 2 ∧
       Wasm.run 1 target.wasmModule 2 st [y,x] hosts.env = .Success [.i32 15] (clearFailure st) := by

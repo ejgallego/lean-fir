@@ -1,10 +1,8 @@
 import FirBlueprint.Targets.RootedExport
-import FirBlueprint.Targets.AddressSpaceZero
 
 /-! A source path of direct lets and pure external calls, ending in
 a return. Costs are attached to the admissions that consume the budget.
-A paid invocation needs no uniform safety law. If supplied, uniform
-address safety forces the entire cost to vanish. -/
+A paid invocation is driven exclusively from the invocation reserve. -/
 
 namespace FirBlueprint.Targets.Rooted
 
@@ -64,42 +62,57 @@ theorem focus {initial entryStore entryWitness facts st locals instructions rt e
   subst rt env
   exact ⟨_, _, _, _, _, _, _, _, h, rooted⟩
 
+theorem Focus.stepDirect {next : MachineState} {decl : LCNF.LetDecl .impure}
+    {tail : LCNF.Code .impure}
+    (aligned : Focus spec impl s (.let decl tail) reserve physical)
+    (supported : ∀ facts, ReuseBudgetedDirectSupported ctx facts decl)
+    (fits : directLetAllocationCost decl ≤ reserve)
+    (step : executeStep impl s = .next next) :
+    ∃ count mid, FinitePath (StructuredWasmStep target.wasmModule hosts.env) count physical mid ∧
+      Focus spec impl next tail (reserve - directLetAllocationCost decl) mid := by
+  obtain ⟨_, _, _, facts, _, _, _, _, related, rooted⟩ := aligned
+  obtain ⟨_, _, _, _, _, _, _, _, _, steps, _, nextOut, nextRoot, _⟩ :=
+    related.advance_directLetAtRoot_of_step rooted (supported facts) fits step
+  exact ⟨_, _, steps, focus nextOut nextRoot⟩
+
+theorem Focus.stepExternal {stage resume next : MachineState} {decl : LCNF.LetDecl .impure}
+    {tail : LCNF.Code .impure} {nextRuntime : RuntimeState} {value : Value} {price : Nat}
+    (aligned : Focus spec impl s (.let decl tail) reserve physical)
+    (supported : PureExternalSupported ctx impl s.runtime s.env decl tail nextRuntime value price)
+    (fits : price ≤ reserve)
+    (prepare : executeStep impl s = .next stage)
+    (invoke : executeStep impl stage = .next resume)
+    (restore : executeStep impl resume = .next next) :
+    ∃ count mid, FinitePath (StructuredWasmStep target.wasmModule hosts.env) count physical mid ∧
+      Focus spec impl next tail (reserve - price) mid := by
+  obtain ⟨_, _, _, _, _, _, _, _, related, rooted⟩ := aligned
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, first, ready, readyRoot, _⟩ :=
+    related.advance_pureExternal_stageAtRoot rfl rooted supported fits prepare
+  obtain ⟨_, _, _, _, second, _, bound, bindRoot⟩ :=
+    ready.advance_bindAtRoot_of_step readyRoot invoke
+  obtain ⟨_, _, third, nextOut, nextRoot, _⟩ :=
+    bound.advance_codeAtRoot_of_step bindRoot restore
+  exact ⟨_, _, first.trans (second.trans third), focus nextOut nextRoot⟩
+
 theorem Spine.follow (path : Spine ctx sym impl spec.sourceResultKind s code t bytes)
-    (aligned : Focus spec impl s code reserve physical) (enough : bytes ≤ reserve ∨
-      ConcreteStructuredCurrentStepAddressSpaceSafety program sym target hosts impl) :
+    (aligned : Focus spec impl s code reserve physical) (enough : bytes ≤ reserve) :
     ∃ count after witness, FinitePath (StructuredWasmStep target.wasmModule hosts.env)
       count physical after ∧
       ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt program sym target hosts impl
-        spec.sourceResultKind witness t after ∧
-      (ConcreteStructuredCurrentStepAddressSpaceSafety program sym target hosts impl → bytes = 0) := by
+        spec.sourceResultKind witness t after := by
   induction path generalizing reserve physical with
   | ret admit step =>
     obtain ⟨_, _, _, facts, _, _, _, _, related, rooted⟩ := aligned
     obtain ⟨_, _, _, steps, next, nextRoot, _⟩ :=
       related.advance_returnPreciseAtRoot_of_step rfl rooted (admit facts) step
-    exact ⟨_, _, _, steps, .returned next nextRoot, fun _ => rfl⟩
+    exact ⟨_, _, _, steps, .returned next nextRoot⟩
   | direct supported step _ ih =>
-    obtain ⟨_, _, _, facts, _, _, _, _, related, rooted⟩ := aligned
-    have free := fun law : ConcreteStructuredCurrentStepAddressSpaceSafety program sym target hosts impl =>
-      AddressSpace.cost_eq_zero law related.core.core step (.directLet (supported facts))
-    obtain ⟨_, _, _, _, _, _, _, _, _, steps, _, next, nextRoot, _⟩ :=
-      related.advance_directLetAtRoot_of_step rooted (supported facts)
-        (enough.elim (fun h => by omega) (fun law => by rw [free law]; omega)) step
-    obtain ⟨_, _, _, later, last, tailFree⟩ := ih (focus next nextRoot)
-      (enough.imp_left (fun h => by omega))
-    exact ⟨_, _, _, steps.trans later, last, fun law => by rw [free law, tailFree law]⟩
+    obtain ⟨_, _, steps, next⟩ := aligned.stepDirect supported (by omega) step
+    obtain ⟨_, _, _, later, last⟩ := ih next (by omega)
+    exact ⟨_, _, _, steps.trans later, last⟩
   | external supported prepare invoke restore _ ih =>
-    obtain ⟨_, _, _, _, _, _, _, _, related, rooted⟩ := aligned
-    have free := fun law : ConcreteStructuredCurrentStepAddressSpaceSafety program sym target hosts impl =>
-      AddressSpace.cost_eq_zero law related.core.core prepare (.pureExternal supported)
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, first, ready, readyRoot, _⟩ :=
-      related.advance_pureExternal_stageAtRoot rfl rooted supported
-        (enough.elim (fun h => by omega) (fun law => by rw [free law]; omega)) prepare
-    obtain ⟨_, _, _, _, second, _, bound, bindRoot⟩ :=
-      ready.advance_bindAtRoot_of_step readyRoot invoke
-    obtain ⟨_, _, third, next, nextRoot, _⟩ := bound.advance_codeAtRoot_of_step bindRoot restore
-    obtain ⟨_, _, _, later, last, tailFree⟩ := ih (focus next nextRoot)
-      (enough.imp_left (fun h => by omega))
-    exact ⟨_, _, _, first.trans (second.trans (third.trans later)), last, fun law => by rw [free law, tailFree law]⟩
+    obtain ⟨_, _, steps, next⟩ := aligned.stepExternal supported (by omega) prepare invoke restore
+    obtain ⟨_, _, _, later, last⟩ := ih next (by omega)
+    exact ⟨_, _, _, steps.trans later, last⟩
 
 end FirBlueprint.Targets.Rooted

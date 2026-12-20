@@ -1,5 +1,5 @@
 import FirBlueprint.Targets.NatFragmentUniversal
-import FirBlueprint.Targets.NatFragmentBudget
+import FirBlueprint.Targets.NatFragmentSpine
 import FirBlueprint.Targets.NatAddImmediateEntry
 import FirBlueprint.Targets.NatFragmentResult
 
@@ -74,6 +74,74 @@ theorem entryFrame (p : EntryProfile program entryName)
     simp [Wasm.Function.numParams, params] at count
     simp [ConcreteLocalFrameAligned, Wasm.Function.toLocals, locals, count]
   · exact ⟨show 0 < heapBase by decide, space⟩
+
+/-- Generated internal declaration and supported export for a canonical Nat
+entry, independent of body evaluation or paid traversal. -/
+structure Generated (program : Fir.LeanIR.ImpureProgram) (entryName : Name)
+    (p : EntryProfile program entryName)
+    (sym : Fir.Wasm.Module) (target : FirTalos.AdaptedModule) (hosts : ResolvedHosts) where
+  ctx : Fir.Wasm.Context
+  fn : Fir.Wasm.Function
+  row : ConcreteGeneratedInternalDeclaration program p.entry ctx p.code sym fn target
+  spec : ConcreteSupportedExport program ctx p.code sym fn target hosts entryName.toString
+  sourceDecl : spec.sourceDeclaration = p.entry
+  targetFn : spec.targetFunction = row.targetFunction
+  resultKind : spec.sourceResultKind = .tobject
+  caches : ctx.cachedDeclarations = cachedDeclarationNames program
+
+theorem Generated.exists {hosts : ResolvedHosts}
+    (source : SourceProgram program entryName)
+    (p : EntryProfile program entryName)
+    (lower : lowerSupported program = .ok sym)
+    (adapt : FirTalos.adapt sym = .ok target)
+    (resolve : resolveHosts sym = .ok hosts) :
+    Nonempty (Generated program entryName p sym target hosts) := by
+  have found : program.findDecl? p.entry.name = some p.entry := by
+    rw [p.entryNamed]; exact p.findEntry
+  have kind : abiKind? p.entry.type = .ok (some .tobject) := by
+    rw [p.entryType]; exact abiKind?_tobject
+  obtain ⟨rootCtx, _, root, caches, _⟩ := ConcreteSupportedExport.exists_ofSupportedPipeline
+    ((wasmSupported_iff_closureFlowSafe_of_lowerSupported lower).mp (p.wasmSupported source))
+    lower adapt resolve found p.entryCode kind
+  obtain ⟨ctx, fn, _, ⟨row⟩⟩ := ConcreteGeneratedInternalDeclaration.exists_ofSupportedPipeline
+    (caller := rootCtx) root.contextProgram caches root.programNamesUnique
+    lower adapt found p.entryCode kind
+  let spec : ConcreteSupportedExport program ctx p.code sym fn target hosts entryName.toString := {
+    row.toSupportedFunction root with
+    exported := by
+      conv => lhs; rw [← p.entryNamed]
+      exact row.canonicalExport root.programNamesUnique lower adapt }
+  exact ⟨⟨ctx, fn, row, spec, rfl, rfl, (p.generated lower row).1, row.contextCaches⟩⟩
+
+theorem Generated.immediateEntry {hosts : ResolvedHosts} {p : EntryProfile program entryName}
+    (g : Generated program entryName p sym target hosts)
+    (a b reserve : Nat) (ha : a ≤ maxImmediatePayload) (hb : b ≤ maxImmediatePayload)
+    (space : heapBase + reserve ≤ wordModulus) :
+    ∃ l r,
+      LCNFEntryCondition g.spec addOnly [] reserve {}
+        (inputs p (immediateNaturalValue a) (immediateNaturalValue b))
+        (initialStore sym target.wasmModule handler) (witness sym) (stack l r) ∧
+      NatArgument {} (immediateNaturalValue a) a ∧
+      NatArgument {} (immediateNaturalValue b) b := by
+  obtain ⟨l, _, first, left⟩ := immediateNaturalInput .initial {} (witness sym) a ha
+  obtain ⟨r, _, second, right⟩ := immediateNaturalInput .initial {} (witness sym) b hb
+  refine ⟨l, r, ?_, left, right⟩
+  unfold LCNFEntryCondition
+  rw [g.targetFn]
+  exact entryFrame p g.row g.spec.lowered g.spec.adapted first second space
+
+theorem Generated.ofProgram (source : SourceProgram program entryName)
+    (canonical : CanonicalTObjectProgram program) :
+    ∃ p : EntryProfile program entryName, ∃ sym target hosts,
+      lowerSupported program = .ok sym ∧ validateModule sym = .ok () ∧
+      FirTalos.adapt sym = .ok target ∧ resolveHosts sym = .ok hosts ∧
+      Nonempty (Generated program entryName p sym target hosts) := by
+  obtain ⟨p⟩ := entryProfile source canonical
+  obtain ⟨k, compat, lower⟩ := p.lowered
+  obtain ⟨target, _, adapt, _, _⟩ := p.adapted k compat
+  obtain ⟨hosts, resolve⟩ := p.resolved k compat
+  exact ⟨p, _, target, hosts, lower, p.validated k compat, adapt, resolve,
+    Generated.exists source p lower adapt resolve⟩
 
 end Provider
 
