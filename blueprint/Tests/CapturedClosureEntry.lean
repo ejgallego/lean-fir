@@ -348,9 +348,9 @@ private def predict? {entry ready : MachineState} {after : RuntimeState}
   | some f, some c, some (Value.object (.heap p)) =>
     if h : p = pair ∧ pair ≠ t.atPap.runtime.nextLocation ∧ c.live = true ∧
         c.persistent = false ∧ c.rc = 1 then
-      return (f.rc, ⟨if f.persistent = false ∧ 1 < f.rc then 1 else 0, by
-        obtain ⟨same, ne, live, ordinary, one⟩ := h
-        exact sat.sharing closure (by rw [cap, same]) ne found live ordinary one⟩)
+      return (f.rc, ⟨sharingBit f c, by
+        obtain ⟨same, ne, live, _, one⟩ := h
+        exact sat.sharing closure (by rw [cap, same]) ne found live (by simp [one])⟩)
     else none
   | _, _, _ => none
 

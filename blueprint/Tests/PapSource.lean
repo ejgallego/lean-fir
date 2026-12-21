@@ -1,4 +1,5 @@
 import FirBlueprint.Targets.PapEvaluatedDispatch
+import FirBlueprint.Targets.PapSharing
 import FirBlueprint.Targets.ClosureAddresses
 import FirBlueprint.Targets.ClosureApplicationTotal
 import FirBlueprint.Targets.AdapterReturn
@@ -389,6 +390,7 @@ private def returnPath (route : Route) (n : UInt64) (early : Bool) (stack : List
       PhysicalValueRel w .object physical (.object (.heap (selectedLocation route n))) ∧
       receiverLocals.get (selectedSlot route) = some physical ∧
       (∃ callback, receiverLocals.get 3 = some callback ∧ PhysicalValueRel w .object callback old ∧
+        isSharedStep st [callback] = .Return [.i32 (if route.shared then 1 else 0)] st ∧
         (route.keepBox = true → physical ≠ callback)) ∧
       FinitePath (StructuredWasmStep v.m.wasmModule v.hosts.env) ret
         ⟨st, .running ls fn.body, saved ++ frames⟩
@@ -579,6 +581,25 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
         change Array.mapM _ #[LCNF.Arg.fvar z] = _
         simp [supportedArgKind?, findLocalKind?, List.mapM_cons]) source
     have callback := (broad rfl).ofSemanticValueAtAbi (producer y .object rfl hit)
+    -- The sharing observation uses the physical word returned by the
+    -- callback and the store reached by this same dispatch. The callback
+    -- itself is a projection and never executes a sharing instruction.
+    have sharing : isSharedStep after [physical] =
+        .Return [.i32 (if route.shared then 1 else 0)] after := by
+      let parent : HeapCell :=
+        { object := .closure `project 3 (caps route n), rc := if route.shared then 2 else 1 }
+      have headAt : findCell? (replayBoxes (hop route n).before.runtime (receiverBox n)).heap
+          (boxed route n).runtime.nextLocation = some parent := by
+        rcases route with ⟨shared, _⟩; cases shared <;> rfl
+      have prior : findCell? (replayBoxes (hop route n).before.runtime (receiverBox n)).heap
+          (start route n).runtime.nextLocation = some (semanticBoxCell (.uint64 n)) := by
+        rw [NamedHop.olderCell _ _ (by change 0 < 1; decide)]
+        rfl
+      have decision := isShared_after_take taken headAt (child := (start route n).runtime.nextLocation)
+        (by simp [caps]) (by change (0 : Nat) ≠ 1; decide) prior rfl (by intro; exact Nat.zero_lt_one)
+      have probe := decision.2 runtime callback
+      rw [clearFailure_of_none clear] at probe
+      rcases route with ⟨shared, _⟩; cases shared <;> exact probe
     -- The fresh word comes from the pre-write local at the post-take
     -- witness. The write itself supplies the callback word.
     rw [dstEq] at boxRead
@@ -607,7 +628,7 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
         runtime clear growth layout mapped closure (.inl rfl) rfl slot returned get read bound size
         (CodeAdapted.withSuffix (targetSuffix := []) continuation)
     refine ⟨toCallback,steps,callerSteps,_,src,fn,after,callee,w',inner,_,next,saved,output,
-      mem,same,row,related,path,?_,returned,read,⟨physical,get,callback,different⟩,resumed,?_⟩
+      mem,same,row,related,path,?_,returned,read,⟨physical,get,callback,sharing,different⟩,resumed,?_⟩
     · rcases route with ⟨shared, keepBox⟩
       cases keepBox
       · apply boxAfterTake (payload := .uint64 n) (count := 1) _ taken

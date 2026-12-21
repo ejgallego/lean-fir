@@ -14,9 +14,15 @@ open Lean Fir.LeanIR.Impure Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
-/-- A captured object which was exclusive becomes shared precisely on an
-ordinary shared take. Repeated references also cause sharing. A persistent
-header does not increment its captures. -/
+/-- Sharing at callback entry depends on both headers. A previously
+shared child stays shared even when the parent is consumed exclusively. -/
+def sharingBit (parent cell : HeapCell) : UInt8 :=
+  if cell.persistent || cell.rc != 1 || (!parent.persistent && parent.rc != 1)
+  then 1 else 0
+
+/-- The captured object is live with a positive count unless persistent.
+Any multiplicity of this capture suffices on a shared take. This determines
+the result of the host operation on every related representation. -/
 theorem isShared_after_take
     {before after : RuntimeState} {loc child : Location} {fn : Name} {arity : Nat}
     {caps : Array Value} {parent cell : HeapCell}
@@ -25,22 +31,37 @@ theorem isShared_after_take
     (captured : Value.object (.heap child) ∈ caps.toList)
     (separate : child ≠ loc)
     (found : findCell? before.heap child = some cell)
-    (live : cell.live = true) (ordinary : cell.persistent = false) (one : cell.rc = 1) :
-    isShared after (.object (.heap child)) =
-      .ok (.scalar (.uint8 (if parent.persistent = false ∧ 1 < parent.rc then 1 else 0))) := by
-  obtain ⟨_, p, hit, _, positive, effect⟩ := closureTake_effect taken
-  cases Option.some.inj (hit.symm.trans closure)
-  have read := effect child
-  rw [found] at read
-  cases frozen : parent.persistent with
-  | true => simp [isShared, getLiveCell, read, frozen, live, ordinary, one]
-  | false =>
-    by_cases last : parent.rc = 1
-    · simp [isShared, getLiveCell, read, frozen, last, separate, live, ordinary, one]
-    · have many : 1 < parent.rc := Nat.lt_of_le_of_ne (positive frozen) (Ne.symm last)
-      simp [isShared, getLiveCell, read, frozen, last, separate, live, ordinary, one,
-        many]
-      exact ⟨.object (.heap child), by simpa using captured, by simp [retainsLocation]⟩
+    (live : cell.live = true) (positive : cell.persistent = false → 0 < cell.rc) :
+    let answer := sharingBit parent cell
+    isShared after (.object (.heap child)) = .ok (.scalar (.uint8 answer)) ∧
+    ∀ {st : Wasm.Store Host} {w : RefinementWitness} {kind lane},
+      ConcreteRuntimeRel st.host.runtime w after →
+      PhysicalValueRel w kind lane (.object (.heap child)) →
+      isSharedStep st [lane] = .Return [.i32 (UInt32.ofNat answer.toNat)] (clearFailure st) := by
+  have check : isShared after (.object (.heap child)) = .ok (.scalar (.uint8 (sharingBit parent cell))) := by
+    obtain ⟨_, _, hit, _, _, effect⟩ := closureTake_effect taken
+    cases Option.some.inj (hit.symm.trans closure)
+    have read := effect child
+    rw [found] at read
+    cases frozen : parent.persistent with
+    | true => simp [isShared, getLiveCell, read, frozen, live, sharingBit]
+    | false =>
+      by_cases last : parent.rc = 1
+      · simp [isShared, getLiveCell, read, frozen, last, separate, live, sharingBit]
+      · cases fixed : cell.persistent with
+        | true => simp [isShared, getLiveCell, read, frozen, last, fixed, live, sharingBit]
+        | false =>
+          have retained : caps.toList.countP (retainsLocation child) ≠ 0 :=
+            fun h => retainCount_eq_zero.mp h captured
+          have many : cell.rc + caps.toList.countP (retainsLocation child) ≠ 1 := by
+            have := positive fixed
+            omega
+          simpa [isShared, getLiveCell, read, frozen, last, separate, fixed, live, sharingBit]
+            using many
+  refine ⟨check, ?_⟩
+  intro st w kind lane store related
+  obtain ⟨_, rfl, mapped⟩ := related.heapAddress
+  exact (isSharedStep_of_refines store (.tobject (.heap (.mapped mapped))) check).1
 
 /-- Observe the same decision on the logical object and its actual argument
 lane. Extra operands may follow the captured row. -/
@@ -64,20 +85,18 @@ theorem NamedTransfer.Saturates.sharing {entry ready : MachineState} {slot index
     (captured : t.captured[index]? = some (.object (.heap child)))
     (separate : child ≠ t.atPap.runtime.nextLocation)
     (found : findCell? ready.runtime.heap child = some cell)
-    (live : cell.live = true) (ordinary : cell.persistent = false) (one : cell.rc = 1) :
-    let answer : UInt8 := if parent.persistent = false ∧ 1 < parent.rc then 1 else 0
-    SharingAt after t.captured index child answer := by
+    (live : cell.live = true) (positive : cell.persistent = false → 0 < cell.rc) :
+    SharingAt after t.captured index child (sharingBit parent cell) := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, take, _⟩ := sat
   have hit : t.captured.toList[index]? = some (.object (.heap child)) := by
     simpa using captured
-  have check := isShared_after_take take closure (List.mem_of_getElem? hit)
-    separate found live ordinary one
+  obtain ⟨check, physical⟩ := isShared_after_take take closure (List.mem_of_getElem? hit)
+    separate found live positive
   refine ⟨check, ?_⟩
   intro st w kinds values args store row
   have pos := (List.getElem?_eq_some_iff.mp hit).choose
   obtain ⟨_, lane, _, atLane, related⟩ := row.resolveAt
     ((List.getElem?_append_left pos).trans hit)
-  obtain ⟨addr, rfl, mapped⟩ := related.heapAddress
-  exact ⟨_, atLane, (isSharedStep_of_refines store (.tobject (.heap (.mapped mapped))) check).1⟩
+  exact ⟨_, atLane, physical store related⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
