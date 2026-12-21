@@ -1,4 +1,6 @@
 import FirBlueprint.Targets.PairInvariant
+import FirBlueprint.Targets.ExceptBind
+import Fir.Wasm.Concrete.OwnershipFrameCorrectness
 import FirTalos.ConcreteResolver
 
 /-! Unconditional preservation of host runtime globals, Wasm globals,
@@ -9,205 +11,34 @@ open Fir.Wasm
 open Fir.Wasm.Concrete
 open FirTalos.Concrete
 
-namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation
+namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-private theorem writeLiveHeader_heapCursor
-    {state result : MemoryState} {address : Word32} {header : Header}
-    (hWrite : writeLiveHeader state address header = .ok result) :
-    result.heapCursor = state.heapCursor := by
-  unfold writeLiveHeader at hWrite
-  cases hMem : header.write state.memory address with
-  | error err =>
-      simp [hMem, liftMemory, Bind.bind, Except.bind] at hWrite
-  | ok memory =>
-      simp only [hMem, liftMemory, Bind.bind, Except.bind, pure, Except.pure,
-        Except.ok.injEq] at hWrite
-      subst result
-      rfl
-
-private theorem foldlM_heapCursor
-    {α : Type} {step : MemoryState → α → Except ConcreteError MemoryState}
-    (hStep : ∀ before item after,
-      step before item = .ok after → after.heapCursor = before.heapCursor)
-    {items : List α} {before after : MemoryState}
-    (hFold : items.foldlM (init := before) step = .ok after) :
-    after.heapCursor = before.heapCursor := by
-  induction items generalizing before with
-  | nil =>
-      simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at hFold
-      subst after
-      rfl
-  | cons item rest ih =>
-      simp only [List.foldlM_cons, Bind.bind, Except.bind] at hFold
-      cases hFirst : step before item with
-      | error err =>
-          rw [hFirst] at hFold
-          contradiction
-      | ok middle =>
-          rw [hFirst] at hFold
-          exact (ih hFold).trans (hStep before item middle hFirst)
-
-private theorem incrementReference_heapCursor
+/-- Retaining a capture never allocates, even for an unchecked heap operation. -/
+theorem incrementReference_heapCursor
     {state result : MemoryState} {object : Word32} {amount : Nat} {check : Bool}
     (hInc : incrementReference state object amount check = .ok result) :
     result.heapCursor = state.heapCursor := by
   unfold incrementReference at hInc
-  cases hClass : object.classify with
-  | immediate =>
-      simp only [hClass] at hInc
-      split at hInc
-      · simp only [pure, Except.pure, Except.ok.injEq] at hInc
-        subst result
+  split at hInc
+  · split at hInc
+    · cases hInc
+      rfl
+    · contradiction
+  · obtain ⟨header, _, rest⟩ := exceptBindOk hInc
+    split at rest
+    · split at rest
+      · cases rest
         rfl
       · contradiction
-  | heap =>
-      simp only [hClass, Bind.bind, Except.bind] at hInc
-      cases hRead : state.readLiveHeader object with
-      | error err =>
-          simp [hRead, liftMemory] at hInc
-      | ok header =>
-          simp only [hRead, liftMemory] at hInc
-          by_cases hPromoted : header.isPromotedTag = true
-          · simp only [hPromoted, ↓reduceIte] at hInc
-            split at hInc
-            · simp only [pure, Except.pure, Except.ok.injEq] at hInc
-              subst result
-              rfl
-            · contradiction
-          · simp only [hPromoted, Bool.false_eq_true, ↓reduceIte] at hInc
-            by_cases hPersistent : header.persistent = true
-            · simp only [hPersistent, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at hInc
-              subst result
-              rfl
-            · simp only [hPersistent, Bool.false_eq_true, ↓reduceIte] at hInc
-              cases hCount : uint32Field "reference count" (header.refCount.toNat + amount) with
-              | error err =>
-                  simp [hCount] at hInc
-              | ok refCount =>
-                  simp only [hCount] at hInc
-                  exact writeLiveHeader_heapCursor hInc
-  | sentinel =>
-      simp [hClass] at hInc
-  | invalid =>
-      simp [hClass] at hInc
+    · split at rest
+      · cases rest
+        rfl
+      · obtain ⟨_, _, written⟩ := exceptBindOk rest
+        exact writeLiveHeader_preserves_heapCursor written
+  · contradiction
+  · contradiction
 
-private theorem decrementReferenceOnceFuel_heapCursor
-    {fuel : Nat} {state result : MemoryState} {object : Word32}
-    {check : Bool} {descriptors : ClosureDescriptorTable}
-    (hDec : decrementReferenceOnceFuel fuel state object check descriptors = .ok result) :
-    result.heapCursor = state.heapCursor := by
-  induction fuel generalizing state result object check descriptors with
-  | zero =>
-      simp only [decrementReferenceOnceFuel] at hDec
-      cases hClass : object.classify with
-      | immediate =>
-          simp only [hClass] at hDec
-          split at hDec
-          · simp only [pure, Except.pure, Except.ok.injEq] at hDec
-            subst result
-            rfl
-          · contradiction
-      | heap =>
-          simp only [hClass, Bind.bind, Except.bind] at hDec
-          cases hRead : state.readLiveHeader object with
-          | error err =>
-              simp [hRead, liftMemory] at hDec
-          | ok header =>
-              simp only [hRead, liftMemory] at hDec
-              by_cases hPromoted : header.isPromotedTag = true
-              · simp only [hPromoted, ↓reduceIte] at hDec
-                split at hDec
-                · simp only [pure, Except.pure, Except.ok.injEq] at hDec
-                  subst result
-                  rfl
-                · contradiction
-              · simp [hPromoted] at hDec
-      | sentinel =>
-          simp only [hClass] at hDec
-          split at hDec
-          · simp only [pure, Except.pure, Except.ok.injEq] at hDec
-            subst result
-            rfl
-          · contradiction
-      | invalid =>
-          simp [hClass] at hDec
-  | succ fuel ih =>
-      simp only [decrementReferenceOnceFuel] at hDec
-      cases hClass : object.classify with
-      | immediate =>
-          simp only [hClass] at hDec
-          split at hDec
-          · simp only [pure, Except.pure, Except.ok.injEq] at hDec
-            subst result
-            rfl
-          · contradiction
-      | heap =>
-          simp only [hClass, Bind.bind, Except.bind] at hDec
-          cases hRead : state.readLiveHeader object with
-          | error err =>
-              simp [hRead, liftMemory] at hDec
-          | ok header =>
-              simp only [hRead, liftMemory] at hDec
-              by_cases hPromoted : header.isPromotedTag = true
-              · simp only [hPromoted, ↓reduceIte] at hDec
-                split at hDec
-                · simp only [pure, Except.pure, Except.ok.injEq] at hDec
-                  subst result
-                  rfl
-                · contradiction
-              · simp only [hPromoted, Bool.false_eq_true, ↓reduceIte] at hDec
-                by_cases hPersistent : header.persistent = true
-                · simp only [hPersistent, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at hDec
-                  subst result
-                  rfl
-                · simp only [hPersistent, Bool.false_eq_true, ↓reduceIte] at hDec
-                  by_cases hZero : (header.refCount == 0) = true
-                  · simp [hZero] at hDec
-                  · simp only [hZero, Bool.false_eq_true, ↓reduceIte] at hDec
-                    by_cases hAbove : 1 < header.refCount.toNat
-                    · simp only [hAbove, ↓reduceIte] at hDec
-                      exact writeLiveHeader_heapCursor hDec
-                    · simp only [hAbove, ↓reduceIte] at hDec
-                      cases hOwned : readOwnedReferences state object header descriptors with
-                      | error err =>
-                          rw [hOwned] at hDec
-                          contradiction
-                      | ok owned =>
-                          rw [hOwned] at hDec
-                          cases hWrite : writeLiveHeader state object header.forRelease with
-                          | error err =>
-                              rw [hWrite] at hDec
-                              contradiction
-                          | ok middle =>
-                              rw [hWrite] at hDec
-                              exact (foldlM_heapCursor
-                                (fun before child after hChild => ih hChild)
-                                hDec).trans (writeLiveHeader_heapCursor hWrite)
-      | sentinel =>
-          simp only [hClass] at hDec
-          split at hDec
-          · simp only [pure, Except.pure, Except.ok.injEq] at hDec
-            subst result
-            rfl
-          · contradiction
-      | invalid =>
-          simp [hClass] at hDec
-
-private theorem decrementReferenceOnce_heapCursor
-    {state result : MemoryState} {object : Word32}
-    {check : Bool} {descriptors : ClosureDescriptorTable}
-    (hDec : decrementReferenceOnce state object check descriptors = .ok result) :
-    result.heapCursor = state.heapCursor :=
-  decrementReferenceOnceFuel_heapCursor hDec
-
-private theorem decrementReference_heapCursor
-    {state result : MemoryState} {object : Word32} {amount : Nat}
-    {check : Bool} {descriptors : ClosureDescriptorTable}
-    (hDec : decrementReference state object amount check descriptors = .ok result) :
-    result.heapCursor = state.heapCursor :=
-  foldlM_heapCursor
-    (fun _ _ _ hStep => decrementReferenceOnce_heapCursor hStep)
-    hDec
+namespace PairProgram.Invocation
 
 /-- Any successful concrete runtime call to `incrementFn n true` leaves
 `host.runtime.globals`, Wasm globals, `host.externals`, and the concrete heap
@@ -272,7 +103,7 @@ theorem decCall_preserves_globals_externals_cursor
                   rcases hCall with ⟨_, hAfter⟩
                   subst after
                   refine ⟨rfl, rfl, rfl, ?_⟩
-                  simpa [replaceHeap, clearFailure] using decrementReference_heapCursor hDec
+                  simpa [replaceHeap, clearFailure] using decrementReference_preserves_heapCursor hDec
           | _ => simp [trap] at hCall
 
 /-- Any successful concrete host call resolved for `inc n true` or
@@ -376,4 +207,5 @@ theorem callIndexCountCall_preserves_globals_externals_cursor
   exact resolvedCountCall_preserves_globals_externals_cursor
     hResolved (Array.getElem?_eq_getElem hLt) hKey hFunc hCall
 
-end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation
+end PairProgram.Invocation
+end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

@@ -17,7 +17,6 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
 open PairProgram.Invocation
-open private incrementReference_heapCursor from FirBlueprint.Targets.PairCountGlobals
 open private papResume_localSet_step from FirBlueprint.Targets.PapResumeCall
 
 variable {ls : Wasm.Locals} {xs : Wasm.Program} {vs : List Wasm.Value}
