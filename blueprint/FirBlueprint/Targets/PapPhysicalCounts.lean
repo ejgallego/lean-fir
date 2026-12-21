@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.PapPhysicalLayout
 import FirBlueprint.Targets.PapCheckImports
 import FirBlueprint.Targets.PapCheckIndices
@@ -14,17 +15,6 @@ open Lean Fir.Wasm FirTalos FirTalos.Concrete FirTalos.Correctness
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
 open PairProgram PairProgram.Invocation
-
-private theorem forall₂_mem_right {α β : Type} {R : α → β → Prop}
-    {xs : List α} {ys : List β} (h : List.Forall₂ R xs ys) {y : β} (hy : y ∈ ys) :
-    ∃ x ∈ xs, R x y := by
-  induction h with
-  | nil => cases hy
-  | cons hxy _ ih =>
-    rcases List.mem_cons.mp hy with rfl | hTail
-    · exact ⟨_, List.mem_cons_self, hxy⟩
-    · obtain ⟨x, hx, hR⟩ := ih hTail
-      exact ⟨x, List.mem_cons_of_mem _ hx, hR⟩
 
 private theorem pairModule_imports_eq (q : Invocation) :
     (pairModule q).imports = (pairModule q).runtimeOperations.mapIdx runtimeImport :=

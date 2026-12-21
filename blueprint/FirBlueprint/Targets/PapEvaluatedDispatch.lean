@@ -80,6 +80,53 @@ def Capture.SharedCapturesLive (a : Capture s fn d ks caps) : Prop :=
     0 < count → ∀ l, Value.object (.heap l) ∈ caps.toList →
       ∃ c, findCell? s.runtime.heap l = some c ∧ c.live = true
 
+/-- A heap value produced during the prefix is live at its end.
+Only a binding inherited from the entry needs evidence from the caller. -/
+theorem OperandSteps.liveLookup {start finish : MachineState} {locals : LocalKinds}
+    {x : FVarId} {l : Location} (steps : OperandSteps start finish locals)
+    (hit : lookup finish.env x = some (.object (.heap l)))
+    (input : findLocalKind? locals x = none → lookup start.env x = some (.object (.heap l)) →
+      ∃ c, findCell? start.runtime.heap l = some c ∧ c.live = true) :
+    ∃ c, findCell? finish.runtime.heap l = some c ∧ c.live = true := by
+  induction steps with
+  | nil => exact input rfl hit
+  | @step mid kinds decl k kind rt v prior pc producer ok ih =>
+    by_cases same : decl.fvarId.name = x.name
+    · have eq : v = .object (.heap l) := by
+        simpa [MachineState.continueWith, Fir.LeanIR.Impure.bind, lookup, same] using hit
+      subst v
+      obtain ⟨typed, effect⟩ := producer.effect ok
+      rcases effect with ⟨_, rfl⟩ | ⟨ty, arg, rfl, dest⟩
+      · cases typed
+      · cases ObjectRef.heap.inj (Value.object.inj dest)
+        exact ⟨{ object := .boxed ty arg, rc := 1 }, by
+          simp [MachineState.continueWith, alloc, findCell?], rfl⟩
+    · apply OperandSteps.preserveLive (.step .nil pc producer ok)
+      apply ih
+      · simpa [MachineState.continueWith, Fir.LeanIR.Impure.bind, lookup,
+          beq_eq_false_iff_ne.mpr same] using hit
+      · exact fun clear => input (by simp [findLocalKind?, beq_eq_false_iff_ne.mpr same, clear])
+
+/-- Check only the entry references that are actually captured and have
+not been shadowed by producer lets. Erasure never requires a lookup. -/
+theorem Capture.live_of_inputs (a : Capture s fn d ks caps)
+    (input : ∀ x, .fvar x ∈ a.args.toList → findLocalKind? a.extra x = none →
+      ∀ l, lookup a.start.env x = some (.object (.heap l)) →
+      ∃ c, findCell? a.start.runtime.heap l = some c ∧ c.live = true) :
+    a.SharedCapturesLive := by
+  intro _ _ _ _ _ l mem
+  obtain ⟨arg, occurs, eval⟩ := forall₂_mem_right (evaluatedArguments a.read) mem
+  cases arg with
+  | erased => simp [evalArg] at eval
+  | type _ h => nomatch h
+  | fvar x =>
+    cases hit : lookup s.env x with
+    | none => simp [evalArg, hit] at eval
+    | some v =>
+      simp only [evalArg, hit, Except.ok.injEq] at eval
+      subst v
+      exact a.preparation.liveLookup hit (fun clear => input x occurs clear l)
+
 /-- Derive the take on the allocated closure, including a zero increment. -/
 theorem NamedHop.take_of_live (h : NamedHop a) (steps : OperandSteps h.entry ready extra)
     (alive : a.SharedCapturesLive) :

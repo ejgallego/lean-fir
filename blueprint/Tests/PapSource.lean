@@ -262,11 +262,11 @@ private theorem entryPaths (route : Route) (n : UInt64) :
     rw [expected]
     change kindsRefine #[.object] (kinds.extract 2 3) = true
     decide +kernel
-  · intro _ _ _ _ _ l mem
-    change Value.object (.heap l) ∈ [Value.erased, .object (.heap 0)] at mem
-    simp at mem
-    subst l
-    exact ⟨_, rfl, rfl⟩
+  · apply (capture route n).live_of_inputs
+    intro id arg clear
+    simp [capture, inputs] at arg
+    subst id
+    contradiction
   · change [target, receiver route.keepBox, mainDecl route.shared].Pairwise (fun a b => a.name ≠ b.name)
     simp [target, receiver, mainDecl, decl]
   · rfl
