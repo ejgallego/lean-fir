@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.SemanticRows
 import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.NamedAlias
 import FirBlueprint.Targets.PapPathIngress
@@ -48,16 +49,6 @@ private theorem typed_args {ctx : Fir.Wasm.Context} {env : Env}
         subst v
         exact .cons (typed.binding found value) (ih tail)
 
-private theorem typed_index {ks : List AbiKind} {vs : List Value}
-    (types : SemanticValuesAtAbi ks vs) (i : Nat) (hi : i < ks.length) :
-    SemanticValueAtAbi ks[i] (vs[i]'(types.length ▸ hi)) := by
-  induction types generalizing i with
-  | nil => simp at hi
-  | cons head _ ih =>
-    cases i with
-    | zero => exact head
-    | succ i => exact ih i (by simpa using hi)
-
 variable {ctx : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure} {env : Env}
 
 /-- Semantic types at both ends of a parameter bind imply compatibility at
@@ -87,7 +78,7 @@ theorem arguments_of_typed_entry (site : SaturatedClosureCallSite ctx decl env)
   have hp : caps.size + i < d.params.size := by omega
   have hk : caps.size + i < ks.size := by omega
   have arg : SemanticValueAtAbi site.argumentKinds[i] (site.semanticArgs[i]'(by omega)) := by
-    have h := typed_index types i (by simpa using lt)
+    have h := (semanticValuesAtAbi_iff_forall_getElem types.length).mp types i (by simpa using lt)
     rw [Array.getElem_toList, Array.getElem_toList] at h
     exact h
   have param := (callee _ hp hk) (NamedEntry.lookup_bindParams_getElem distinct bind _ hp)

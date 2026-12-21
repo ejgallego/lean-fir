@@ -1,5 +1,5 @@
+import FirBlueprint.Targets.SemanticRows
 import FirBlueprint.Targets.PapSnapshotField
-import FirBlueprint.Targets.PapTypedEntry
 import FirTalos.ConcreteRuntimeAlignment
 import FirTalos.ConcreteSupportedPipeline
 import FirTalos.ConcreteStructuredSimulation
@@ -65,8 +65,6 @@ private theorem assembleField {i : Nat} {k : AbiKind} {v : Value}
       bound law inputs outputs step clear .nil,
       .cons (.atomic (by trivial)) (.cons (.importedCall found) .nil), val⟩
 
-open private typed_index from FirBlueprint.Targets.PapTypedEntry
-
 /-- Assemble every captured operand in source order. The physical row is
 related at the parameter kinds and its numeric code has no internal call. -/
 theorem assembleCaptures
@@ -103,7 +101,8 @@ theorem assembleCaptures
       have lt : n < caps.size := le
       have hk : n < ks.size := lt.trans_le fits
       have ty : SemanticValueAtAbi ks[n] caps[n] := by
-        have idx := typed_index typed n (by rw [typed.length, Array.length_toList]; exact lt)
+        have idx := (semanticValuesAtAbi_iff_forall_getElem typed.length).mp typed n
+          (by rw [typed.length, Array.length_toList]; exact lt)
         simpa [Array.getElem_extract] using idx
       rw [List.range_succ, List.flatMap_append, List.flatMap_singleton] at comp
       obtain ⟨left, right, start, last, rfl⟩ := instructions_append_eq_ok comp

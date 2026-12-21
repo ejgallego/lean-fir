@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.SemanticRows
 import FirBlueprint.Targets.NamedActuals
 import FirBlueprint.Targets.NamedAlias
 
@@ -10,38 +11,6 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
-
-private theorem semanticValuesAtAbi_iff_forall_getElem
-    {ks : List AbiKind} {vs : List Value} (hlen : ks.length = vs.length) :
-    SemanticValuesAtAbi ks vs ↔
-      ∀ (i : Nat) (hi : i < ks.length),
-        SemanticValueAtAbi ks[i] (vs[i]'(hlen ▸ hi)) := by
-  induction ks generalizing vs with
-  | nil =>
-      cases vs with
-      | nil =>
-          constructor
-          · intro _ i hi
-            cases hi
-          · intro _
-            exact .nil
-      | cons _ _ => simp at hlen
-  | cons k ks ih =>
-      cases vs with
-      | nil => simp at hlen
-      | cons v vs =>
-          simp only [List.length_cons, Nat.succ.injEq] at hlen
-          constructor
-          · intro h i hi
-            cases h with
-            | cons hhead hrest =>
-                cases i with
-                | zero => exact hhead
-                | succ j =>
-                    exact (ih hlen).mp hrest j (Nat.lt_of_succ_lt_succ hi)
-          · intro h
-            refine .cons (h 0 (Nat.zero_lt_succ _)) ?_
-            exact (ih hlen).mpr fun j hj => h (j + 1) (Nat.succ_lt_succ hj)
 
 /-- Exact positional argument readback for `bindParams` from the parameter-ID
 uniqueness witness carried by every generated internal declaration. -/

@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.SemanticRows
 import FirBlueprint.Targets.SourceFuel
 import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.RootedPaidExternal
@@ -166,25 +167,6 @@ theorem rows_directional_of_signature
 
 /-! ### Deriving ABI-typed source operands from `Focus` + `Rows` -/
 
-private theorem semanticValuesAtAbi_of_refines
-    {actual expected : List AbiKind} {vs : List Value}
-    (typed : SemanticValuesAtAbi actual vs)
-    (len : actual.length = expected.length)
-    (ref : (actual.zip expected).all (fun pair => pair.fst.refines pair.snd) = true) :
-    SemanticValuesAtAbi expected vs := by
-  induction typed generalizing expected with
-  | nil =>
-      cases expected with
-      | nil => exact .nil
-      | cons _ _ => simp at len
-  | cons hHead hTail ih =>
-      cases expected with
-      | nil => simp at len
-      | cons e es =>
-          simp only [List.length_cons, Nat.succ.injEq] at len
-          simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at ref
-          exact .cons (hHead.ofRefines ref.1) (ih len ref.2)
-
 /-- Recover `SemanticValuesAtAbi r.params.toList vs.toList` directly from the
 live `Focus` state relation, `r.rawCompiled`, directional `kindsRefine`, and
 successful argument evaluation `evalArgs env xs = .ok vs` (no target run). -/
@@ -207,13 +189,7 @@ theorem rows_semanticValuesAtAbi
   have hCompiled := ConstructorArgsCompiled.ofCompileArgs r.rawCompiled
   have hRaw := hCompiled.semanticValuesAtAbi spec.localsAligned
     (List.mapM_eq_ok_iff_forall₂.mpr (evaluatedArguments read)) current.core.core.focus.stateRelated
-  simp only [kindsRefine, Bool.and_eq_true, beq_iff_eq] at hRef
-  have hLen : r.raw.toList.length = r.params.toList.length := by
-    simpa using hRef.1
-  have hAll : (r.raw.toList.zip r.params.toList).all
-      (fun pair => pair.fst.refines pair.snd) = true := by
-    simpa only [← Array.all_toList, Array.toList_zip] using hRef.2
-  exact semanticValuesAtAbi_of_refines hRaw hLen hAll
+  exact refineSemanticRow hRaw hRef
 
 /-! ### Core induction case: returning external binding over `Focus` -/
 
