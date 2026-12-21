@@ -58,7 +58,7 @@ theorem OperandSteps.preserved {heap : OperandHeap} {first last : MachineState} 
 
 /-- A name absent from the newly bound row keeps its entry value. -/
 theorem OperandSteps.frame {start s : MachineState} {extra : LocalKinds} {x : FVarId}
-    (steps : OperandSteps start s extra) (clear : findLocalKind? extra x = none) :
+    {heap : OperandHeap} (steps : OperandSteps start s extra heap) (clear : findLocalKind? extra x = none) :
     lookup s.env x = lookup start.env x := by
   induction steps with
   | nil => rfl

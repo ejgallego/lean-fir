@@ -252,15 +252,8 @@ private theorem entryPaths (route : Route) (n : UInt64)
   · have result : AbiKind.object = site.resultKind := Except.ok.inj site.kindEq
     rw [← result]
     rfl
-  · intro l cell _ older hit _
-    change l < 1 at older
-    have zero : l = 0 := Nat.lt_one_iff.mp older
-    subst l
-    change findCell? [(0, _)] 0 = some cell at hit
-    simp [findCell?] at hit
-    subst cell
-    change 1 + 1 < UInt32.size
-    decide +kernel
+  · intro l _ _ older
+    exact False.elim (Nat.not_lt_zero l older)
   · intro count check k h
     change Control.code (passCode route.shared) = _ at h
     unfold passCode at h
@@ -769,6 +762,35 @@ private def child (rc : Nat) : HeapCell := { object := .boxed u64Type (.scalar (
 private def heapAt (owners rc : Nat) : RuntimeState :=
   { heap := [(0, { object := .closure `project 4 repeated, rc := owners }), (1, child rc)]
     nextLocation := 2 }
+
+-- Two different entry variables alias. A third is shadowed in the
+-- preparation, and the erased argument does not contribute a retain.
+private def inherited : Array Value :=
+  inheritedOperands [(x, .object (.heap 1)), (y, .object (.heap 1)), (z, .object (.heap 1))]
+    [(z, .object)] #[.fvar x, .erased, .fvar z, .fvar y]
+
+private theorem inherited_eq : inherited = #[.object (.heap 1), .object (.heap 1)] := by rfl
+
+example : InitialCaptureRoom (heapAt 2 (limit - 2)) inherited := by
+  intro l cell mem _ found _
+  rw [inherited_eq] at mem
+  simp at mem
+  subst l
+  cases Option.some.inj found
+  decide +kernel
+
+example (owners : Nat) : ¬ InitialCaptureRoom (heapAt owners (limit - 1)) inherited := by
+  intro room
+  have bad := room 1 (child (limit - 1)) (by
+    rw [inherited_eq]
+    simp) (by change 1 < 2; decide) rfl rfl
+  exact (by decide +kernel : ¬ (limit - 1 + 2 < UInt32.size)) bad
+
+-- The uniform matcher premise is conservative on the exclusive branch.
+-- That branch consumes the parent and does not increment the aliases.
+example : takeClosureApplication (heapAt 1 (limit - 1)) 0 =
+    .ok ({ heap := [(0, { object := .closure `project 4 repeated, rc := 0, live := false }),
+      (1, child (limit - 1))], nextLocation := 2 }, `project, 4, repeated) := by rfl
 
 -- Two retains fit exactly. The erased entry contributes nothing.
 example : CaptureRoom (heapAt 2 (limit - 2)) 0 repeated := by

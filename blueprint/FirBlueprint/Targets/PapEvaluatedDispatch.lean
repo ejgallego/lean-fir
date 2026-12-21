@@ -290,7 +290,7 @@ theorem NamedHop.dispatch_of_evaluated
     (output : effectiveDeclarationResultKind? d = some result)
     (produces : result.isObjectLike = true)
     (expects : site.resultKind.isObjectLike = true)
-    (space : InitialCaptureRoom s.runtime caps)
+    (space : InitialCaptureRoom a.start.runtime (inheritedOperands a.start.env a.extra a.args))
     (n : UInt64) (room : RetainRoom a)
     (effect : ready.runtime = replayBoxes h.before.runtime (receiverBox n)) :
     ∃ t : MachineState,

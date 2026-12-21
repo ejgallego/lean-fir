@@ -3,6 +3,7 @@ import FirBlueprint.Targets.ClosureHeader
 import FirBlueprint.Targets.ClosureTakeFrame
 import FirBlueprint.Targets.PapSuppliedOperands
 import FirBlueprint.Targets.PapNamedPrefix
+import FirBlueprint.Targets.PapCaptureCounts
 import FirBlueprint.Targets.PapSnapshotLoads
 
 /-!
@@ -335,19 +336,17 @@ theorem NumericHop.headerAfterTake (p : NumericHop h n)
     exact ⟨⟨related.heap.locationsBeforeNext _ _ stored, _, stored, by simp [positive], rfl⟩,
       header, read, kind, rc, fixed⟩
 
-/-- Budget only the referenced live cells in the original caller heap.
-An unrepresented source state may contain forward references. -/
-def InitialCaptureRoom (rt : RuntimeState) (caps : Array Value) : Prop :=
-  ∀ l cell, Value.object (.heap l) ∈ caps.toList → l < rt.nextLocation →
-    findCell? rt.heap l = some cell → cell.live = true →
-    cell.rc + retainDemand caps.toList l cell.persistent < UInt32.size
-
-theorem NumericHop.captureRoom (p : NumericHop h n) (space : InitialCaptureRoom s.runtime caps) :
+theorem NumericHop.captureRoom (p : NumericHop h n)
+    (space : InitialCaptureRoom a.start.runtime (inheritedOperands a.start.env a.extra a.args)) :
     CaptureRoom (replayBoxes h.before.runtime (receiverBox n)) s.runtime.nextLocation caps := by
   intro l cell mem found live
   have older := heapArgumentsBeforeNext p.state.1.heap p.state.2.2 a.read l mem
   rw [h.olderCell n older] at found
   rw [ite_eq_right (Nat.ne_of_lt older)]
+  have short : caps.size < d.params.size := (evalArgs_size_of_ok a.read).symm ▸ a.short
+  have width : caps.size + 1 < UInt32.size := Nat.lt_of_le_of_lt short p.resources.width
+  rw [← InitialCaptureRoom.inherited_iff a.preparation a.read,
+    ← InitialCaptureRoom.prepare_iff a.preparation width] at space
   exact space l cell mem older found live
 
 open private push_runtime from FirBlueprint.Targets.PapReceiverStores
@@ -381,7 +380,7 @@ theorem compiled_dispatch
     (output : effectiveDeclarationResultKind? d = some result)
     (produces : result.isObjectLike = true)
     (expects : site.resultKind.isObjectLike = true)
-    (space : InitialCaptureRoom s.runtime caps)
+    (space : InitialCaptureRoom a.start.runtime (inheritedOperands a.start.env a.extra a.args))
     (n : UInt64) (room : RetainRoom a)
     (effect : pending.runtime = replayBoxes h.before.runtime (receiverBox n)) :
     (∃ n, NamedEntry.CoreSteps n a.start t) ∧

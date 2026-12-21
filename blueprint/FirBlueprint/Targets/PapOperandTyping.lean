@@ -247,25 +247,65 @@ theorem OperandSteps.values (steps : OperandSteps start s extra heap)
     SemanticValuesAtAbi expected.toList vs.toList := by
   exact (SemanticArgumentsAtAbi.ofKindsRefine (steps.extend caller) classified fits).of_evalArgs read
 
-/-- Heap liveness is monotone across `OperandSteps` for *every* location `l`,
-including locations `l ≥ start.runtime.nextLocation` in unrepresented heaps:
-every step either leaves the heap unchanged or prepends a live boxed cell. -/
+/-- Every newly allocated location holds a fresh, singly owned cell.
+All other first-match lookups are unchanged, including above the frontier. -/
+theorem OperandSteps.lookupCell
+    (steps : OperandSteps start s extra heap) (l : Location) :
+    if start.runtime.nextLocation ≤ l ∧ l < s.runtime.nextLocation then
+      ∃ obj, findCell? s.runtime.heap l = some { object := obj, rc := 1 }
+    else findCell? s.runtime.heap l = findCell? start.runtime.heap l := by
+  induction steps with
+  | nil => simp
+  | @step mid _ _ _ _ rt _ prior _ producer ok ih =>
+    rcases (producer.allocation ok).2 with ⟨rfl, _⟩ | ⟨obj, rfl, _⟩
+    · exact ih
+    · by_cases same : mid.runtime.nextLocation = l
+      · subst l
+        rw [ite_eq_left ⟨(OperandSteps.object_range prior).1, Nat.lt_succ_self _⟩]
+        exact ⟨obj, by simp [MachineState.continueWith, alloc, findCell?]⟩
+      · have before : l < mid.runtime.nextLocation + 1 ↔ l < mid.runtime.nextLocation := by
+          rw [Nat.lt_succ_iff]
+          exact ⟨fun le => Nat.lt_of_le_of_ne le (Ne.symm same), Nat.le_of_lt⟩
+        simpa only [MachineState.continueWith, alloc, findCell?, beq_iff_eq, same,
+          ↓reduceIte, before] using ih
+
+/-- Producer lets preserve liveness even if an unrepresented heap had
+a live cell at or above the entry frontier. -/
 theorem OperandSteps.preserveLive
     {start ready : MachineState} {extra : LocalKinds} {l : Location}
     (steps : OperandSteps start ready extra heap)
     (alive : ∃ c, findCell? start.runtime.heap l = some c ∧ c.live = true) :
     ∃ c, findCell? ready.runtime.heap l = some c ∧ c.live = true := by
+  have lookup := steps.lookupCell l
+  split at lookup
+  · obtain ⟨obj, hit⟩ := lookup
+    exact ⟨_, hit, rfl⟩
+  · rwa [lookup]
+
+/-- A heap reference either names a fresh allocation or was read from
+an unshadowed entry binder. No validity assumption on the initial heap. -/
+theorem OperandSteps.referenceOrigin {start finish : MachineState} {locals : LocalKinds}
+    {x : FVarId} {l : Location} (steps : OperandSteps start finish locals heap)
+    (hit : lookup finish.env x = some (.object (.heap l))) :
+    (findLocalKind? locals x = none ∧ lookup start.env x = some (.object (.heap l))) ∨
+      start.runtime.nextLocation ≤ l ∧ l < finish.runtime.nextLocation := by
   induction steps with
-  | nil => exact alive
-  | @step mid _ _ _ _ rt _ _ _ producer ok ih =>
-    rcases (producer.allocation ok).2 with ⟨rfl, _⟩ | ⟨obj, rfl, _⟩
-    · exact ih
-    · by_cases same : mid.runtime.nextLocation = l
-      · subst l
-        exact ⟨{ object := obj, rc := 1, persistent := false, live := true },
-          by simp [MachineState.continueWith, alloc, findCell?], rfl⟩
-      · obtain ⟨c, hit, live⟩ := ih
-        exact ⟨c, by simp [MachineState.continueWith, alloc, findCell?, same, hit], live⟩
+  | nil => exact .inl ⟨rfl, hit⟩
+  | @step mid kinds decl k kind rt v prior pc producer ok ih =>
+    by_cases same : decl.fvarId.name = x.name
+    · have eq : v = .object (.heap l) := by
+        simpa [MachineState.continueWith, Fir.LeanIR.Impure.bind, lookup, same] using hit
+      subst v
+      rcases (producer.allocation ok).2 with ⟨_, notRef⟩ | ⟨_, rfl, dest, _⟩
+      · exact False.elim (notRef _ rfl)
+      · cases ObjectRef.heap.inj (Value.object.inj dest)
+        exact .inr ⟨(OperandSteps.object_range prior).1, Nat.lt_succ_self _⟩
+    · have old : lookup mid.env x = some (.object (.heap l)) := by
+        simpa [MachineState.continueWith, Fir.LeanIR.Impure.bind, lookup,
+          beq_eq_false_iff_ne.mpr same] using hit
+      rcases ih old with ⟨clear, inherited⟩ | ⟨lo, hi⟩
+      · exact .inl ⟨by simp [findLocalKind?, beq_eq_false_iff_ne.mpr same, clear], inherited⟩
+      · exact .inr ⟨lo, hi.trans_le (OperandSteps.object_range (.step .nil pc producer ok)).1⟩
 
 /-- A heap value produced during the prefix is live at its end.
 Only a binding inherited from the entry needs evidence from the caller. -/
@@ -275,22 +315,11 @@ theorem OperandSteps.liveLookup {start finish : MachineState} {locals : LocalKin
     (input : findLocalKind? locals x = none → lookup start.env x = some (.object (.heap l)) →
       ∃ c, findCell? start.runtime.heap l = some c ∧ c.live = true) :
     ∃ c, findCell? finish.runtime.heap l = some c ∧ c.live = true := by
-  induction steps with
-  | nil => exact input rfl hit
-  | @step mid kinds decl k kind rt v prior pc producer ok ih =>
-    by_cases same : decl.fvarId.name = x.name
-    · have eq : v = .object (.heap l) := by
-        simpa [MachineState.continueWith, Fir.LeanIR.Impure.bind, lookup, same] using hit
-      subst v
-      rcases (producer.allocation ok).2 with ⟨_, notRef⟩ | ⟨obj, rfl, dest, _⟩
-      · exact False.elim (notRef _ rfl)
-      · cases ObjectRef.heap.inj (Value.object.inj dest)
-        exact ⟨{ object := obj, rc := 1 }, by
-          simp [MachineState.continueWith, alloc, findCell?], rfl⟩
-    · apply OperandSteps.preserveLive (.step .nil pc producer ok)
-      apply ih
-      · simpa [MachineState.continueWith, Fir.LeanIR.Impure.bind, lookup,
-          beq_eq_false_iff_ne.mpr same] using hit
-      · exact fun clear => input (by simp [findLocalKind?, beq_eq_false_iff_ne.mpr same, clear])
+  rcases steps.referenceOrigin hit with ⟨clear, read⟩ | fresh
+  · exact steps.preserveLive (input clear read)
+  · have cells := steps.lookupCell l
+    rw [ite_eq_left fresh] at cells
+    obtain ⟨_, found⟩ := cells
+    exact ⟨_, found, rfl⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

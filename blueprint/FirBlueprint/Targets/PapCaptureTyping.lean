@@ -28,18 +28,14 @@ variable {rt after : RuntimeState} {loc : Location} {fn : Name}
 /-- `OperandSteps` keeps an older address allocated and its exact lookup
 unchanged below the initial `nextLocation`. -/
 theorem OperandSteps.findCell?_below
-    {start ready : MachineState} {extra : LocalKinds} {loc : Location}
+    {start ready : MachineState} {extra : LocalKinds} {loc : Location} {heap : OperandHeap}
     (below : loc < start.runtime.nextLocation)
-    (steps : OperandSteps start ready extra) :
+    (steps : OperandSteps start ready extra heap) :
     loc < ready.runtime.nextLocation ∧
     findCell? ready.runtime.heap loc = findCell? start.runtime.heap loc := by
-  induction steps with
-  | nil => exact ⟨below, rfl⟩
-  | @step mid _ _ _ _ rt _ _ _ producer ok ih =>
-    rcases (producer.effect ok).2 with ⟨rfl, _⟩ | ⟨ty, arg, rfl, _⟩
-    · exact ih
-    · refine ⟨Nat.lt_succ_of_lt ih.1, ?_⟩
-      simp [MachineState.continueWith, alloc, findCell?, (Nat.ne_of_lt ih.1).symm, ih.2]
+  have cell := steps.lookupCell loc
+  rw [ite_eq_right (fun h => Nat.not_le_of_lt below h.1)] at cell
+  exact ⟨below.trans_le steps.object_range.1, cell⟩
 
 /-- Producer lets leave this older live cell accessible at its address. -/
 theorem LivePap.prepare {start s : MachineState} {extra : LocalKinds}

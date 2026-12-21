@@ -2317,16 +2317,20 @@ contract to execute the projection without changing the store.
 
 ## Which arguments reach the callback?
 
-:::theorem "pap-source-fresh" (parent := "execution") (uses := "pap-source-operands") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.object_range") (autoDeps := false)
-An object binder introduced by the receiver's lets points into the
-interval allocated by those lets. The interval includes the old cursor
-and excludes the new one.
+:::theorem "pap-source-fresh" (parent := "execution") (uses := "pap-source-operands") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.object_range, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.lookupCell, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.findCell?_below, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.referenceOrigin, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.preserveLive, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.liveLookup") (autoDeps := false)
+An object bound by the producer lets points into their allocation
+interval. Each location from the old cursor up to, but excluding,
+the new one holds a live cell with reference count one. Lookups
+outside the interval are unchanged. A heap reference in the final
+environment either came from an unshadowed input or points into
+this interval.
 :::
 
 :::proof "pap-source-fresh" (uses := "pap-source-values")
-Induct on the lets. An immediate result has tagged kind. A heap box
-binds the old cursor and advances it by one. At each lookup use the
-newest binding or preserve the older result under the larger bound.
+Induct on the lets. An immediate result leaves the heap unchanged.
+An allocation binds the old cursor and advances it by one. Look up
+the newest binding first. Even on a raw heap with repeated keys,
+the first matching cell at a newly allocated address is fresh.
 :::
 
 :::definition "pap-source-supplied" (parent := "execution") (uses := "pap-source-numeric, pap-source-operands") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.readsBoxInputs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.BoxOperands") (autoDeps := false)
@@ -2408,10 +2412,16 @@ location. Apply the frame property at the box. Retaining captures can
 increase the count, so we keep the lower bound.
 :::
 
-:::definition "pap-source-initial-room" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retain-demand") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.InitialCaptureRoom") (autoDeps := false)
-Before allocation, check live cells named by the captures below
-the allocation frontier. The matcher proof asks for one spare unit
+:::definition "pap-source-initial-room" (parent := "execution") (uses := "source-runtime-model, unified-reuse-closure-retain-demand, pap-source-operands") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.InitialCaptureRoom, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.inheritedOperands") (autoDeps := false)
+At caller entry, read the variables used by the capture and omit
+those shadowed by the producer lets. Count each occurrence, even if
+two different names refer to the same cell. For live cells below
+the entry frontier the matcher proof asks for one spare increment
 on persistent cells and the full multiplicity on ordinary cells.
+
+This uniform condition is conservative. An exclusive take transfers
+the captures without incrementing them. Repeated references can
+therefore violate this bound even when the exclusive take succeeds.
 :::
 
 :::theorem "pap-source-older-cell" (parent := "execution") (uses := "pap-source-hop, pap-source-stores") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.olderCell") (autoDeps := false)
@@ -2424,22 +2434,26 @@ The first allocation and its optional increment touch only the
 original frontier. The receiver allocates at the next location.
 :::
 
-:::theorem "pap-source-capture-room" (parent := "execution") (uses := "pap-source-numeric, pap-source-initial-room, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.captureRoom") (autoDeps := false)
-For a represented caller the initial bound supplies the matcher's
-capture bound at dispatch.
+:::theorem "pap-source-capture-room" (parent := "execution") (uses := "pap-source-numeric, pap-source-initial-room, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.captureRoom, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.inheritedCount, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.InitialCaptureRoom.inherited_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.InitialCaptureRoom.prepare_iff") (autoDeps := false)
+For a represented caller, the entry check supplies the matcher's
+capture bound. With representable arity the entry check and the
+check just before partial application are equivalent.
 :::
 
-:::proof "pap-source-capture-room" (uses := "closure-origin-older, pap-source-older-cell")
-The original arguments give only older references. Their cells
-are unchanged and none is the newly allocated parent.
+:::proof "pap-source-capture-room" (uses := "closure-origin-older, pap-source-older-cell, pap-source-fresh")
+An old address has exactly as many occurrences in the evaluated
+capture row as in the inherited inputs. Its cell is unchanged.
+Every {bpref "pap-source-fresh"}[fresh cell] starts at one. Even
+if all the operands alias that cell, its count after retaining
+them is bounded by the arity, since the application is partial.
+Neither group can alias the closure about to be allocated.
 :::
 
 :::theorem "pap-source-compiled" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-hop, pap-source-operands, pap-source-retain, pap-source-ready, closure-target-selectedsite, finite_machine_steps, pap-source-callback, pap-source-initial-room, closure-origin-sites") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.DispatchFrom.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.EntersDirectBody.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compiled_dispatch") (autoDeps := false)
 For a typed named transfer with observed saturated source entry and
 the matching single UInt64 allocation, choose any covering filter and
 its compiled prefix.
-Check the {bpref "pap-source-initial-room"}[capture counts] in the caller
-before allocation. A separate bound pays for any increment on the
+Check the {bpref "pap-source-initial-room"}[capture counts] at caller entry. A separate bound pays for any increment on the
 closure itself.
 The module reaches the direct arm for the same callback and loads its
 captures. Each match attempt costs three steps. Each adapted load
