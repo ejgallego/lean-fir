@@ -2825,17 +2825,35 @@ Reload and store the callback result, then read the selected slot
 and return its word. The two slots can coincide.
 :::
 
+:::theorem "pap-source-parent-header" (parent := "execution") (uses := "pap-source-ready, pap-source-capture, pap-source-stores, concrete-state-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.headerAfterTake") (autoDeps := false)
+Consider a successful take after the named receiver boxes its argument.
+Suppose the store at that point represents the resulting runtime and
+the witness still maps the closure to its original address. The number
+of remaining references is exactly the number held in excess of one
+before the call. If zero, reading the physical header reports the dead
+object at that address. Otherwise the closure still carries its original
+payload, and the header reports the remaining count.
+:::
+
+:::proof "pap-source-parent-header" (uses := "pap-source-older-cell, closure-origin-older, unified-reuse-closure-count-zero, unified-reuse-closure-shared-count, closure-live-header")
+Each captured heap argument precedes the allocation frontier, so
+retaining the captures cannot increment the newly created closure.
+Read its count after the receiver allocates its box. Apply the exact
+take rule and use the heap relation for a freed or live cell.
+:::
+
 :::theorem "pap-source-resume-caller" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-ready, pap-source-restored, pap-source-operands, physical-value-relation, concrete-state-relation, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.tailFocus") (autoDeps := false)
 Suppose the receiver returns a local after the indirect call.
 Identify its value in the source environment extended by the callback
 result. Locate both the stored word and the selected word in Wasm.
 Use the saved frames, the related runtime with no pending failure,
 the extended witness with the original closure address and the
-selected read. Require aligned caller dimensions, an object-family
-closure local, the resolved result slot, a word related at that slot's
-kind and adapted continuation code. After two source and six target
-steps the caller is ready to execute this continuation with related
-locals.
+selected read. Require aligned caller dimensions, a closure slot
+that accepts a heap reference and a result word related at the kind
+of its resolved slot. After two source and six target steps the
+caller is ready to execute the adapted continuation. If the result
+binder leaves the closure name unshadowed, its local still contains
+the original address.
 :::
 
 :::proof "pap-source-resume-caller" (uses := "pap-source-saved, pap-source-return-bind, pap-source-tail-yield")
@@ -2843,8 +2861,9 @@ Transport the original environment across the witness extension
 and bind the allocated address. The write preserves local array lengths.
 This reconstructs the saved caller at the return. The general bind
 frame rule then writes the result and restores the caller's environment,
-join points and code. The saved closure local remains related even after
-its last owner was consumed. A dereference would need a liveness proof.
+join points and code. Resolve the unshadowed binding in the restored
+frame. Its address can remain in a local after its last owner was
+consumed. The header result above distinguishes these cases.
 :::
 
 :::theorem "pap-source-project-tail" (parent := "execution") (tags := "conditional") (uses := "pap-source-callback, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.finish_caller, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.returning_projection, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.tail_returns") (autoDeps := false)

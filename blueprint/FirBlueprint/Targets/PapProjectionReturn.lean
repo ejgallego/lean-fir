@@ -331,7 +331,9 @@ def NamedHop.restored (h : NamedHop a) (t : MachineState) (v : Value) : MachineS
 
 /-- Cross the receiver's return and bind the result in the original
 caller. The callback supplies the value stored by the receiver. Its
-return may select another local preserved across this write. -/
+return may select another local preserved across this write. A distinct
+closure binder still names the same address. Reading the address is
+independent of whether the closure is still live. -/
 theorem NumericHop.tailFocus
     {ready t : MachineState} {decl : LCNF.LetDecl .impure} {extra : LocalKinds}
     {after : Wasm.Store Host} {w : RefinementWitness}
@@ -343,9 +345,9 @@ theorem NumericHop.tailFocus
     (rel : ConcreteRuntimeRel after.host.runtime w t.runtime) (clear : after.host.failure? = none)
     (growth : p.w.Extends w) (layout : p.framesAtDispatch ls saved)
     (mapped : p.mapped w)
-    (closure : Fir.Wasm.getLocal p.ctx a.decl.fvarId = .ok (.localGet a.decl.fvarId, ck))
+    (ckAt : (functionBindings p.caller)[p.slot]?.map Prod.snd = some ck)
     (closureKind : ck = .object ∨ ck = .tobject)
-    (result : Fir.Wasm.getLocal p.ctx h.decl.fvarId = .ok (.localGet h.decl.fvarId, kind))
+    (lane : (functionBindings p.caller)[j]?.map Prod.snd = some kind)
     (slot : findFVar? (functionBindings p.caller) h.decl.fvarId = some j)
     (repr : PhysicalValueRel w kind physical value)
     (get : receiver.get i = some projected)
@@ -362,11 +364,10 @@ theorem NumericHop.tailFocus
         ⟨after, .running next rest, frames⟩ ∧
       ConcreteStructuredCodeFocus p.ctx p.sm p.caller p.labels t.runtime
         (bind h.before.env h.decl.fvarId value) h.cont after next rest w (h.restored t value)
-        ⟨after, .running next rest, frames⟩ := by
-  obtain ⟨_, index, ckAt⟩ := p.aligned closure
-  cases Option.some.inj (p.binder.symm.trans index)
-  obtain ⟨_, found, lane⟩ := p.aligned result
-  cases Option.some.inj (slot.symm.trans found)
+        ⟨after, .running next rest, frames⟩ ∧
+      (h.decl.fvarId.name ≠ a.decl.fvarId.name →
+        lookup (h.restored t value).env a.decl.fvarId = some (.object (.heap s.runtime.nextLocation)) ∧
+        next.get p.slot = some (.i32 (UInt32.ofNat p.addr.value))) := by
   let source := resumeReceiver ready t decl (.return returned) callback
   let yielding := {source with control := Control.yielded value}
   have stack := h.savedCaller (ready := ready) steps
@@ -398,8 +399,17 @@ theorem NumericHop.tailFocus
     change stop.frames = frames at framesEq
     rw [← framesEq, ← focus.targetControlEq, ← focus.targetStoreEq]
   subst stop
-  exact ⟨return_to_bind (id := returned) rfl hit stack,
-    next, by rw [suffix], (tail_yield get read).trans write, focus⟩
+  refine ⟨return_to_bind (id := returned) rfl hit stack,
+    next, by rw [suffix], (tail_yield get read).trans write, focus, ?_⟩
+  intro fresh
+  have still : lookup (bind h.before.env h.decl.fvarId value) a.decl.fvarId =
+      some (.object (.heap s.runtime.nextLocation)) := by
+    rw [h.pass.envEq]
+    simp [Fir.LeanIR.Impure.bind, lookup, fresh, Capture.bound, MachineState.continueWith, alloc]
+  obtain ⟨_, readBack, related⟩ := focus.stateRelated.resolve still p.binder ckAt
+  obtain ⟨_, rfl, address⟩ := related.heapAddress
+  cases Option.some.inj (address.symm.trans mapped)
+  exact ⟨still, readBack⟩
 
 end
 

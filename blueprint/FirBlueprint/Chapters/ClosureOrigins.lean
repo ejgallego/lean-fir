@@ -2866,12 +2866,26 @@ A nonoverflowing increment and a decrement strictly below the current count sati
 Recover the object local and look up the captured closure. The singleton heap makes the header bound the arithmetic bound on the new count. Evaluate the matching source instruction.
 :::
 
-:::theorem "closure-origin-liveheader" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveClosureHeader_of_liveHeapRel, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveHeap_header") (autoDeps := false)
-A related live heap exposes the physical closure header, its exact reference count, its single capture and the matching dispatch descriptor.
+:::theorem "closure-live-header" (parent := "execution") (uses := "concrete-heap-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.liveClosureHeader_of_liveHeapRel") (autoDeps := false)
+For every live closure, the related heap exposes the mapped address
+and live header, including the exact reference count, persistence
+flag and number of captures. Its descriptor agrees with the witness.
 :::
 
-:::proof "closure-origin-liveheader"
-Read the cell relation at location zero. Its closure case identifies the header fields and ties the object descriptor to the same address.
+:::proof "closure-live-header"
+Look up the source cell in the heap relation. Only the closure case
+can describe this object. Read the header and both descriptor lookups
+at the address supplied by that case.
+:::
+
+:::theorem "closure-origin-liveheader" (parent := "execution") (uses := "closure-origin-trial") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.liveHeap_header") (autoDeps := false)
+In the pair example the closure at location zero has the specified
+reference count and one capture. Its header and descriptor agree.
+:::
+
+:::proof "closure-origin-liveheader" (uses := "closure-live-header")
+Specialize the general header result to the closure at location zero
+and the single captured argument.
 :::
 
 :::theorem "closure-origin-slotaddress" (parent := "execution") (uses := "closure-origin-trial, closure-origin-expected") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.slot_address, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.slot_address_value_eq_heapBase, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PairProgram.Invocation.slot_address_at_heapBase") (autoDeps := false)

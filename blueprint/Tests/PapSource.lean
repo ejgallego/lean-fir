@@ -396,6 +396,19 @@ private def returnPath (route : Route) (n : UInt64) (early : Bool) (stack : List
         ⟨st, .running ls fn.body, saved ++ frames⟩
         ⟨st, .running {receiverLocals with values := []} (.localGet 3 :: receiverTail route),
           .call v.receiver.results.length v.ls.values callerLocals tailCode :: frames⟩ ∧
+      (∃ restored : Wasm.Locals,
+        FinitePath (StructuredWasmStep v.m.wasmModule v.hosts.env) 6
+          ⟨st, .running {receiverLocals with values := []} (.localGet 3 :: receiverTail route),
+            .call v.receiver.results.length v.ls.values callerLocals tailCode :: frames⟩
+          ⟨st, .running restored [.localGet 3, .ret], frames⟩ ∧
+        lookup ((hop route n).restored t (.object (.heap (selectedLocation route n)))).env c =
+          some (.object (.heap (boxed route n).runtime.nextLocation)) ∧
+        restored.get v.slot = some (.i32 (UInt32.ofNat v.addr.value)) ∧
+        if route.shared then
+          LivePap t.runtime (boxed route n).runtime.nextLocation `project 3 (caps route n) ∧
+          ∃ header, st.host.runtime.heap.readLiveHeader v.addr = .ok header ∧
+            header.kind = .closure ∧ header.refCount.toNat = 1 ∧ header.persistent = false
+        else st.host.runtime.heap.readLiveHeader v.addr = .error (.deadObject v.addr)) ∧
       FinitePath (StructuredWasmStep v.m.wasmModule v.hosts.env) 8
         ⟨st, .running {receiverLocals with values := []} (.localGet 3 :: receiverTail route),
           .call v.receiver.results.length v.ls.values callerLocals tailCode :: frames⟩
@@ -499,15 +512,24 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
         unique l more size imports (by change 3 < UInt32.size; decide +kernel)
         reserve rfl rfl rfl
     let v := rows.hop
-    have closure : Fir.Wasm.getLocal v.ctx c = .ok (.localGet c, .object) := rfl
+    have closure : (functionBindings caller)[v.slot]?.map Prod.snd = some AbiKind.object := by
+      have binder : findFVar? (functionBindings caller) c = some v.slot := v.binder
+      rw [bindings] at binder ⊢
+      have atC : v.slot = 2 := Option.some.inj binder.symm
+      rw [atC]; rfl
     have index : j = 3 := by
       change FirTalos.findFVar? (functionBindings caller) r = some j at slot
       rw [bindings] at slot
       exact Option.some.inj slot.symm
     subst j
-    obtain ⟨kind, _, result, pos, _, rfl⟩ :=
+    obtain ⟨kind, _, _, pos, lane, rfl⟩ :=
       CodeAdapted.return_eq (result := r) v.aligned continuation
     cases Option.some.inj (slot.symm.trans pos)
+    have out : kind = .object := by
+      change (functionBindings caller)[3]?.map Prod.snd = some kind at lane
+      rw [bindings] at lane
+      exact Option.some.inj lane.symm
+    subst kind
     have mainBody : entry.body = [.localGet 0,.call 0,.localSet 1] ++ v.code ++ tailCode := by
       rw [entryEq, introEq]
       rfl
@@ -622,19 +644,38 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
           differentHeapWords runtime.heap.witnessWellFormed (by change (2 : Nat) ≠ 0; decide)
             fresh callback⟩
     obtain ⟨output, returned, read, bound, different⟩ := survivor
-    obtain ⟨callerSteps, _, suffix, written, focus⟩ :=
+    obtain ⟨callerSteps, restored, suffix, written, focus, localRead⟩ :=
       NumericHop.tailFocus (p := v) (t := advance (pending route n)) (decl := applyDecl)
         (ck := .object) (frames := frames) toCallback (operands route n)
-        runtime clear growth layout mapped closure (.inl rfl) rfl slot returned get read bound size
+        runtime clear growth layout mapped closure (.inl rfl) lane slot returned get read bound size
         (CodeAdapted.withSuffix (targetSuffix := []) continuation)
+    obtain ⟨ref, raw⟩ := localRead (by change r.name ≠ c.name; decide)
+    obtain ⟨remaining, before, _, status⟩ := v.headerAfterTake taken runtime mapped
     refine ⟨toCallback,steps,callerSteps,_,src,fn,after,callee,w',inner,_,next,saved,output,
-      mem,same,row,related,path,?_,returned,read,⟨physical,get,callback,sharing,different⟩,resumed,?_⟩
+      mem,same,row,related,path,?_,returned,read,⟨physical,get,callback,sharing,different⟩,
+      resumed, ⟨restored, ?_, ref, raw, ?_⟩, ?_⟩
     · rcases route with ⟨shared, keepBox⟩
       cases keepBox
       · apply boxAfterTake (payload := .uint64 n) (count := 1) _ taken
         rw [NamedHop.olderCell _ _ (by change 0 < 1; decide)]
         rfl
       · exact liveBox
+    · rw [show v.receiver.results.length = 1 from arity .object rfl]
+      exact written
+    · have initial : (findCell? (hop route n).before.runtime.heap
+          (boxed route n).runtime.nextLocation).map (·.rc) =
+          some (if route.shared then 2 else 1) := by
+        rcases route with ⟨shared, _⟩; cases shared <;> rfl
+      rw [before] at initial
+      have cnt := Option.some.inj initial
+      change 1 + remaining = if route.shared then 2 else 1 at cnt
+      cases bit : route.shared <;> simp [bit] at cnt
+      · have zero : remaining = 0 := by omega
+        subst remaining
+        exact status
+      · have one : remaining = 1 := by omega
+        subst remaining
+        exact status
     rw [show v.receiver.results.length = 1 from arity .object rfl]
     obtain ⟨_,_,_,last,_,_,finish,yielded,_,_,stackEq⟩ :=
       ConcreteStructuredCodeFocus.advance_return (module := v.m.wasmModule)
@@ -670,7 +711,7 @@ private theorem checkExport (route : Route) (early : Bool) (n : UInt64) (stack :
   intro t old
   obtain ⟨v, l, entry, found, num, results, exported, _, pre, _, ⟨count, toCallback⟩, returned, callerSteps, cost, sf, fn, st, ls,
     w, saved, ret, receiverLocals, callerLocals, physical, _, _, _, rel, path, ⟨rc, _, live⟩, related,
-    _, _, resume, finish⟩ := checksReturn route early n [] []
+    _, _, resume, _, finish⟩ := checksReturn route early n [] []
   refine ⟨⟨count + 1 + (2 + 4), ?_⟩, ?_⟩
   · intro impl fuel enough
     have initial : coreStep (initialState (program route) `main #[.scalar (.uint64 n)]) =

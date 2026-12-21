@@ -1,4 +1,5 @@
 import FirBlueprint.Targets.PapEntry
+import FirBlueprint.Targets.ClosureHeader
 import FirBlueprint.Targets.ClosureTakeFrame
 import FirBlueprint.Targets.PapSuppliedOperands
 import FirBlueprint.Targets.PapNamedPrefix
@@ -280,6 +281,53 @@ theorem NamedHop.olderCell (h : NamedHop a) (n : UInt64)
   have later : s.runtime.nextLocation + 1 ≠ l := (Nat.ne_of_lt (Nat.lt_succ_of_lt older)).symm
   obtain ⟨_, next, heap, _⟩ := h.pass.heap
   simp [replayBoxes, receiverBox, alloc, findCell?, next, heap, different, later]
+
+/-- On return from a projection the caller recovers exactly the number
+of extra references held immediately before the named call. Its captured arguments come from the earlier heap, so none can
+retain the fresh parent. The mapped address exists in both cases. -/
+theorem NumericHop.headerAfterTake (p : NumericHop h n)
+    {rt : RuntimeState} {actual : ConcreteRuntimeState} {w : RefinementWitness}
+    (taken : Fir.LeanIR.Impure.takeClosureApplication (replayBoxes h.before.runtime (receiverBox n))
+        s.runtime.nextLocation = .ok (rt, d.name, ks.size, caps))
+    (related : ConcreteRuntimeRel actual w rt) (mapped : p.mapped w) :
+    ∃ count,
+      findCell? h.before.runtime.heap s.runtime.nextLocation =
+        some { object := .closure fn d.params.size caps, rc := 1 + count } ∧
+      findCell? rt.heap s.runtime.nextLocation =
+        some { object := .closure fn d.params.size caps, rc := count, live := count != 0 } ∧
+      if count = 0 then
+        actual.heap.readLiveHeader p.addr = .error (.deadObject p.addr)
+      else
+        LivePap rt s.runtime.nextLocation fn d.params.size caps ∧
+        ∃ header, actual.heap.readLiveHeader p.addr = .ok header ∧
+          header.kind = .closure ∧ header.refCount.toNat = count ∧ header.persistent = false := by
+  obtain ⟨count, next, heap, _⟩ := h.pass.heap
+  have before : findCell? h.before.runtime.heap s.runtime.nextLocation =
+      some { object := .closure fn d.params.size caps, rc := 1 + count } := by
+    simp [heap, findCell?]
+  have present : findCell? (replayBoxes h.before.runtime (receiverBox n)).heap
+      s.runtime.nextLocation = some { object := .closure fn d.params.size caps, rc := 1 + count } := by
+    simp [replayBoxes, receiverBox, alloc, findCell?, next, heap]
+  have absent : caps.toList.countP (retainsLocation s.runtime.nextLocation) = 0 := by
+    apply retainCount_eq_zero.mpr
+    intro mem
+    exact (Nat.lt_irrefl _) (heapArgumentsBeforeNext p.state.1.heap p.state.2.2 a.read _ mem)
+  obtain ⟨_, _, hit, _, _, changed⟩ := closureTake_effect taken
+  cases Option.some.inj (hit.symm.trans present)
+  have stored : findCell? rt.heap s.runtime.nextLocation =
+      some { object := .closure fn d.params.size caps, rc := count, live := count != 0 } := by
+    rw [changed, present]
+    cases count <;> simp [absent]
+  refine ⟨count, before, stored, ?_⟩
+  split
+  · rename_i zero
+    exact (related.heap.deadCellRel (.mapped mapped) stored (by simp [zero])).readLiveHeader_eq
+  · rename_i positive
+    obtain ⟨_, header, _, found, read, kind, rc, fixed, _⟩ :=
+      liveClosureHeader_of_liveHeapRel related.heap stored (by simp [positive]) rfl
+    cases Option.some.inj (found.symm.trans mapped)
+    exact ⟨⟨related.heap.locationsBeforeNext _ _ stored, _, stored, by simp [positive], rfl⟩,
+      header, read, kind, rc, fixed⟩
 
 /-- Budget only the referenced live cells in the original caller heap.
 An unrepresented source state may contain forward references. -/
