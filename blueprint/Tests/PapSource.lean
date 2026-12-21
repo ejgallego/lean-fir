@@ -236,7 +236,7 @@ private theorem entryPaths (route : Route) (n : UInt64)
     change kindsRefine #[.object] (kinds.extract 2 3) = true
     decide +kernel
   · apply (capture route n).live_of_inputs
-    intro id arg clear
+    intro _ _ _ _ _ id arg clear
     simp [capture, inputs] at arg
     subst id
     contradiction
@@ -797,6 +797,17 @@ private theorem shortByOneSlot (n : UInt64) :
 -- Raw semantic heaps can alias the parent. The represented caller
 -- theorem separately rules this out for allocations it just made.
 namespace CaptureCounts
+
+-- This covers direct transfer and zero increments for arbitrary inputs,
+-- including an inherited pointer to a dead cell.
+example {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
+    {ks : Array AbiKind} {values : Array Value} (a : Capture s fn d ks values)
+    (unshared : ∀ n check k, a.bound.control = .code (.inc a.decl.fvarId n check false k) →
+      n = 0) :
+    a.SharedCapturesLive := by
+  apply a.live_of_inputs
+  intro n check k inc positive
+  exact False.elim ((Nat.ne_of_gt positive) (unshared n check k inc))
 
 private def limit : Nat := UInt32.size - 1
 private def self : Array Value := #[.object (.heap 0)]

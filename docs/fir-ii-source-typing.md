@@ -102,7 +102,8 @@ Keep three questions separate.
    requires its heap captures to be live when retained.
    [`Capture.live_of_inputs`](../blueprint/FirBlueprint/Targets/PapCaptureTyping.lean) reduces the
    liveness check to unshadowed entry variables actually captured.
-   A fresh producer supplies its own live cell.
+   A fresh producer supplies its own live cell. A direct transfer or
+   zero increment requires no liveness proof about the entry arguments.
 2. **Can the physical counts fit?** Check the increment of the parent
    separately. For a captured live cell below the initial frontier,
    [`InitialCaptureRoom`](../blueprint/FirBlueprint/Targets/PapCaptureCounts.lean) checks
@@ -111,8 +112,9 @@ Keep three questions separate.
    needs one spare increment for the current W6 premise, although the
    runtime leaves its count alone. `inheritedOperands` computes the
    relevant row from caller inputs. Fresh cells start at one, so the
-   arity bound covers every occurrence. An exclusive source take can
-   succeed on a full child even when the uniform W6 premise fails.
+   arity bound covers every occurrence. For a repeated child with room
+   for only one increment, an exclusive source take can still succeed
+   even when the uniform W6 premise fails.
 3. **Can the allocations fit?** Charge the closure layout, including
    erased positions, and the receiver box. Charge the initial caller
    box separately. [`NumericHop.reserve`](../blueprint/FirBlueprint/Targets/PapNamedPrefix.lean)
@@ -526,8 +528,14 @@ read the caller's producer steps, PAP and named argument from Lean's final
 LCNF. `namedTransfer?` constructs evidence for the selected parameter.
 `firstCall?` checks for a saturated application within a bounded prefix.
 A failed search can also mean the control shape is outside that prefix.
-These are elaboration-time checks on captures. They give no completeness
-theorem for the reader.
+In the `Owned` cases, `predict?` also computes whether the captured pair
+will be shared. Even when the second call consumes the last
+reference to the closure, the first result can still alias the pair.
+
+These are elaboration-time checks on samples and separate executions
+in the FIR and Talos interpreters. The [export proof](#returning-through-two-bindings)
+instantiates the physical path on hand-written LCNF. Establishing it
+directly for a Lean capture remains open.
 
 The tests include five two-stage applications.
 They project each of the three arguments and include erased slots and

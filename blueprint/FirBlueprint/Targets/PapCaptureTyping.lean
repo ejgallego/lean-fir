@@ -170,21 +170,26 @@ theorem Capture.allocate (a : Capture s fn d ks caps) :
   · rw [len]
     exact a.preparation.values a.entry.caller a.classified a.fits a.read
 
-/-- Only an increment actually taken on this closure requires its
-heap captures to be live. Zero and a direct transfer need no scan. -/
-def Capture.SharedCapturesLive (a : Capture s fn d ks caps) : Prop :=
+/-- Guard both the caller's input check and the take's liveness
+requirement by the same positive increment on the allocated closure. -/
+def Capture.OnPositiveRetain (a : Capture s fn d ks caps) (p : Prop) : Prop :=
   ∀ count check k, a.bound.control = .code (.inc a.decl.fvarId count check false k) →
-    0 < count → ∀ l, Value.object (.heap l) ∈ caps.toList →
+    0 < count → p
+
+/-- Zero and a direct transfer need no scan of the captured cells. -/
+def Capture.SharedCapturesLive (a : Capture s fn d ks caps) : Prop :=
+  a.OnPositiveRetain <| ∀ l, Value.object (.heap l) ∈ caps.toList →
       ∃ c, findCell? s.runtime.heap l = some c ∧ c.live = true
 
 /-- Check only the entry references that are actually captured and have
 not been shadowed by producer lets. Erasure never requires a lookup. -/
 theorem Capture.live_of_inputs (a : Capture s fn d ks caps)
-    (input : ∀ x, .fvar x ∈ a.args.toList → findLocalKind? a.extra x = none →
+    (input : a.OnPositiveRetain <| ∀ x, .fvar x ∈ a.args.toList → findLocalKind? a.extra x = none →
       ∀ l, lookup a.start.env x = some (.object (.heap l)) →
       ∃ c, findCell? a.start.runtime.heap l = some c ∧ c.live = true) :
     a.SharedCapturesLive := by
-  intro _ _ _ _ _ l mem
+  intro count check k inc positive l mem
+  specialize input count check k inc positive
   obtain ⟨arg, occurs, eval⟩ := forall₂_mem_right (evaluatedArguments a.read) mem
   cases arg with
   | erased => simp [evalArg] at eval

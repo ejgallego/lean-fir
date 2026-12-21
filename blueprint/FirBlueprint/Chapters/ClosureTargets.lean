@@ -2527,7 +2527,7 @@ the refined suffix forces saturation. Bind the complete row and
 enter the identified body with the saved frame still on top.
 :::
 
-:::definition "pap-source-compatibility" (parent := "execution") (uses := "pap-source-capture, pap-source-hop, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture.SharedCapturesLive, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.localKindsRefine") (autoDeps := false)
+:::definition "pap-source-compatibility" (parent := "execution") (uses := "pap-source-capture, pap-source-hop, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture.OnPositiveRetain, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture.SharedCapturesLive, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.localKindsRefine") (autoDeps := false)
 A positive retain of the fresh closure requires its captured heap
 objects to be live for the shared take. Direct transfer and an
 increment by zero need no such scan.
@@ -2539,8 +2539,9 @@ object slot. The converse would admit tagged values in a heap slot.
 :::
 
 :::theorem "pap-source-inputs" (parent := "execution") (uses := "pap-source-compatibility, pap-source-operands, pap-source-hop") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture.live_of_inputs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.take_of_live, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.clearOfHygiene") (autoDeps := false)
-Check liveness only for captured input references whose names
-survive the producer bindings. This suffices to take the closure
+For a positive increment, check liveness only for captured input
+references whose names survive the producer bindings. Without that
+increment the input check is empty. This suffices to take the closure
 after the receiver evaluates its operands. Hygiene of the receiver
 keeps its closure parameter visible.
 :::
@@ -2997,6 +2998,16 @@ heap for the host answer. This predicts an observation at entry.
 It does not assert that the callback executes a sharing test.
 :::
 
+In `Tests/CapturedClosureEntry.lean` the `Owned` cases use final LCNF
+from Lean. During elaboration, `namedTransfer?` follows the actual
+argument, `firstCall?` finds a saturated call and `predict?` computes
+the sharing bit from the source counts before the take. These are
+sample checks. Separate Talos runs trace the counts in ordinary and
+filtered modules. Compare the two receivers that call twice. Both take
+the closure's last reference on the second call. The captured pair has
+one reference if the first call returned a new pair, and two if its
+result still aliases the capture.
+
 :::theorem "pap-source-resume-caller" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-ready, pap-source-restored, pap-source-operands, physical-value-relation, concrete-state-relation, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.tailFocus") (autoDeps := false)
 Suppose the receiver returns a local after the indirect call.
 Identify its value in the source environment extended by the callback
@@ -3035,7 +3046,7 @@ both bindings. On Wasm the caller follows its store with a load and
 return. This short path needs no relation for the other locals.
 :::
 
-The regression in `Tests/PapSource.lean` composes
+The proof in `Tests/PapSource.lean` uses hand-written LCNF. It composes
 {bpref "pap-source-compiled"}[entry] with
 {bpref "pap-source-project"}[resumption] and
 {bpref "pap-source-resume-caller"}[the restored caller]. Its final
@@ -3055,8 +3066,12 @@ to recover the heap pointer. The {bpref "pap-source-receiver-body"}[receiver] us
 the {bpref "pap-source-dispatch-code"}[dispatch and selected return]
 from the site without taking a slice of the numeric body. Both
 functions have {bpref "pap-source-explicit-last"}[explicit returns].
-The test still computes the argument rows, several indices and
-the table and export entries for each lowering.
+The {bpref "pap-source-realize"}[lowering proof] recovers the capture
+and named argument instructions and the allocation, call and box indices.
+Evaluating with {bpref "pap-source-reads"}[only the fresh binding]
+supplies both the source arguments and the check on their slots.
+The test still computes the export, import bound, first box index and
+local layout for each lowering.
 
 The {bpref "pap-source-box-slot"}[box write] preserves the closure.
 The callback's result binder in turn preserves the
