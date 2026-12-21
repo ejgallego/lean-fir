@@ -421,7 +421,7 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
   simp only [l, a, res, Except.toOption, Bind.bind, Option.bind, Pure.pure] at built
   split at built
   · rename_i caller entry hCaller hEntry
-    obtain ⟨mainName, boxIndex, imports, num, results, exported, zeroes⟩ := built
+    obtain ⟨mainName, expectedIndex, imports, num, results, exported, zeroes⟩ := built
     have unique : (ctx route n).program.NamesUnique := by
       change [target, receiver route.keepBox, mainDecl route.shared].Pairwise (fun a b => a.name ≠ b.name)
       simp [target, receiver, mainDecl, decl]
@@ -452,12 +452,14 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
       rw [bindings, cache]
       rfl
     rw [context] at origin
-    have boxedValue : compileLetValue (ownerCtx route early) boxDecl =
-        .ok [.localGet u, .call (.runtime (.box .uint64 .tobject))] := rfl
-    have first : findFVar? (functionBindings caller) u = some 0 := by rw [bindings]; rfl
-    have toSlot : findFVar? (functionBindings caller) p = some 1 := by rw [bindings]; rfl
-    obtain ⟨_, more, introEq⟩ := boxCode (k := .let makePap (passCode route.shared))
-      boxedValue first boxIndex toSlot origin
+    obtain ⟨result, src, boxId, dst, _, resultKind, _, first, boxIndex, toSlot, more, introEq⟩ :=
+      CodeAdapted.box_eq (decl := boxDecl) (ty := u64Type) (x := u) (kind := .uint64)
+        (k := .let makePap (passCode route.shared)) rfl rfl origin
+    have kind : result = .tobject := (Except.ok.inj resultKind).symm
+    subst result
+    have source : src = 0 := by rw [bindings] at first; exact (Option.some.inj first).symm
+    have dest : dst = 1 := by rw [bindings] at toSlot; exact (Option.some.inj toSlot).symm
+    subst src dst
     let init := initialStore sm m.wasmModule
     let iw := initialWitness sm.closureDispatch sm.closureDescriptors
     let startLocals := ({entry.toLocals [.i64 n] with values := stack} : Wasm.Locals)
@@ -524,11 +526,14 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
       rw [bindings] at lane
       exact Option.some.inj lane.symm
     subst kind
-    have mainBody : entry.body = [.localGet 0,.call 0,.localSet 1] ++ v.code ++ tailCode := by
+    have mainBody : entry.body = [.localGet 0,.call boxId,.localSet 1] ++ v.code ++ tailCode := by
       rw [entryEq, introEq]
       rfl
-    refine ⟨v, l, entry, hEntry, num, results, exported, mainBody, ?_,
+    refine ⟨v, l, entry, hEntry, num, results, exported, ?_, ?_,
       ⟨heap, word, boxedStep, rfl, rfl⟩, ?_⟩
+    · -- Keep the independent layout regression on the first import.
+      have atZero := Option.some.inj (boxIndex.symm.trans expectedIndex)
+      exact atZero ▸ mainBody
     · rw [mainBody]
       exact prologue (v.code ++ tailCode) frames
     have memR : sf ∈ sm.functions := Array.mem_of_getElem? atR

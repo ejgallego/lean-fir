@@ -106,7 +106,7 @@ theorem NamedHop.receiverOrigin (h : NamedHop a)
 
 /-- Recover both slots and the import index from the adapter row for
 a unary runtime call. The continuation can have any shape. -/
-private theorem unaryRuntimeLet {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module}
+theorem unaryRuntimeLet {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module}
     {sf : Fir.Wasm.Function} {labels : LabelContext} {decl : LCNF.LetDecl .impure}
     {k : LCNF.Code .impure} {x : FVarId} {op : RuntimeOp} {target : Wasm.Program}
     (value : compileLetValue ctx decl = .ok [.localGet x, .call (.runtime op)])
@@ -125,25 +125,6 @@ private theorem unaryRuntimeLet {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module}
   | cons src restSlots =>
     cases restSlots
     exact ⟨_, idx, dst, rest, src, called, pos, ⟨_, next, tail⟩, rfl⟩
-
-/-- The box emitted by the let writes the slot assigned by the adapter.
-The rest of the adapted body need not have any particular shape. -/
-theorem boxCode {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
-    {labels : LabelContext} {decl : LCNF.LetDecl .impure} {k : LCNF.Code .impure}
-    {id : FVarId} {kind result : AbiKind} {i j b : Nat} {target : Wasm.Program}
-    (value : compileLetValue ctx decl =
-      .ok [.localGet id, .call (.runtime (.box kind result))])
-    (src : findFVar? (functionBindings sf) id = some i)
-    (call : callIndex? sm (.runtime (.box kind result)) = some b)
-    (dst : findFVar? (functionBindings sf) decl.fvarId = some j)
-    (adapted : CodeAdapted ctx sm sf labels (.let decl k) target) :
-    ∃ rest, CodeAdapted ctx sm sf labels k rest ∧
-      target = .localGet i :: .call b :: .localSet j :: rest := by
-  obtain ⟨_, _, _, rest, i', b', j', more, eq⟩ := unaryRuntimeLet value adapted
-  cases Option.some.inj (src.symm.trans i')
-  cases Option.some.inj (call.symm.trans b')
-  cases Option.some.inj (dst.symm.trans j')
-  exact ⟨rest, more, eq⟩
 
 /-- Invert `CodeAdapted` on a scalar-box `let`, recovering the box result kind,
 source local slot, runtime import index, destination slot, and continuation. -/

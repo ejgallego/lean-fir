@@ -2694,16 +2694,16 @@ Locate the parameter by its index. Two distinct names cannot have
 the same first matching position in the ordered bindings.
 :::
 
-:::theorem "pap-source-box-code" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.boxCode") (autoDeps := false)
-Suppose a let compiles to a local read and a box operation before
-the store. Given the two local indices and the box import, the
-adapted code starts with that read, call and store. The remaining
-instructions adapt the source continuation.
+:::theorem "pap-source-box-code" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.unaryRuntimeLet") (autoDeps := false)
+If the compiler implements a let by reading a local and invoking a
+unary runtime operation, the adapter determines both slots and the
+import index. The target begins with that read, call and store.
+Its remaining instructions adapt the source continuation.
 :::
 
 :::proof "pap-source-box-code"
-Split the let. The successful adapter lookups determine both local
-indices and the call index.
+Invert the adapted let and identify the single read and runtime
+call. Reuse this rule for the boxes in the caller and receiver.
 :::
 
 :::theorem "pap-source-box-prologue" (parent := "execution") (uses := "concrete-runtime-relation, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.boxUInt64Prologue") (autoDeps := false)
