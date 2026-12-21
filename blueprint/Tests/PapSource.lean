@@ -203,12 +203,6 @@ private theorem receiverClean (route : Route) (n : UInt64) :
   change Fir.LeanIR.ImpureHygiene.declHygienic (receiver route.keepBox) = true
   cases route.keepBox <;> cbv
 
-private theorem suppliedBox (route : Route) (n : UInt64) :
-    evalArgs (ready route n).env #[.fvar z] =
-      .ok #[.object (.heap (hop route n).entry.runtime.nextLocation)] := by
-  simp [evalArgs, evalArg, ready, MachineState.continueWith, List.mapM_cons,
-    Bind.bind, Except.bind, Pure.pure, Except.pure]
-
 -- Parameter 1 is the closure. A second box in the receiver must preserve it.
 private theorem entryPaths (route : Route) (n : UInt64)
     (site : SaturatedClosureCallSite (ctx route n) applyDecl (ready route n).env)
@@ -557,38 +551,42 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
       rfl
     change CodeAdapted (loweredContext (program route) (filterFor route early) sf)
       sm sf [] (applyCode route.keepBox) call at adaptedCall
+    change findFVar? (functionBindings sf) z = some v.dst at dst
+    -- Evaluating the row with just the new binding gives both reads.
+    have row : evalArgs [(z, .object (.heap (hop route n).entry.runtime.nextLocation))] #[.fvar z] =
+        .ok #[.object (.heap (hop route n).entry.runtime.nextLocation)] := by
+      simp [evalArgs, evalArg, lookup, List.mapM_cons, Bind.bind, Except.bind, Pure.pure, Except.pure]
+    obtain ⟨evaluated, inputs⟩ :=
+      (readsBoxInputs.singleton_iff (operands route n) rfl rfl dst).mp row
     have atCall := (hop route n).adaptedSite (decl := applyDecl)
       (k := .return (selected route.keepBox)) unique l memR sameR (receiverClean route n)
-      (operands route n) rfl rfl rfl (suppliedBox route n) adaptedCall
+      (operands route n) rfl rfl rfl evaluated adaptedCall
     rw [contextR] at adaptedCall
     change loweredContext (boxed route n).program (filterFor route early) sf = _ at contextR
     rw [contextR] at atCall
     obtain ⟨chosen, atParam, argsAt, _, vs⟩ := atCall
     obtain ⟨toCallback, source, taken, liveBox, paths⟩ :=
       entryPaths route n (selectSite none chosen) atParam argsAt vs
-    change findFVar? (functionBindings sf) z = some v.dst at dst
-    have dstEq : v.dst = 2 := by rw [layoutR] at dst; exact Option.some.inj dst.symm
-    have boxedDst := dst
-    rw [dstEq] at boxedDst
     have shape : v.receiverPrefix boxPrefix :=
       ⟨(hop route n).distinctBoxSlot params (by change j.name ≠ z.name; decide) dst,
         [], [], rfl, rfl, rfl⟩
-    have reads : readsBoxInputs [(z,.object)] sf v.dst chosen.args = true := by
-      simp [argsAt, dstEq, readsBoxInputs, boxedDst, findLocalKind?]
+    have reads : readsBoxInputs [(z,.object)] sf v.dst chosen.args = true := argsAt ▸ inputs
     obtain ⟨code, i, j, numeric, ri, readSlot, sameCall⟩ :=
       dispatchReturning (id := selected route.keepBox) chosen adaptedCall
+    have receiverBody : v.receiver.body = boxPrefix ++ (code ++ [.localSet i, .localGet j, .ret]) := by
+      rw [compiledR, sameCall]
+    have reached := NumericHop.Dispatch.project (paths _ (coverage route early) v) rfl unique source
+      (sf := sf) (ri := i) (code := code) l params numeric shape receiverBody ri reads
+      tailCode frames
+    -- Only the concrete layout regression needs the numeric slot values.
+    have dstEq : v.dst = 2 := by rw [layoutR] at dst; exact Option.some.inj dst.symm
+    rw [dstEq] at dst
     have actual : i = 3 := by rw [layoutR] at ri; exact Option.some.inj ri.symm
     subst i
     have actualRead : j = selectedSlot route := by
       rw [layoutR] at readSlot
       rcases route with ⟨_, keepBox⟩; cases keepBox <;> exact Option.some.inj readSlot.symm
     subst j
-    have receiverBody : v.receiver.body = boxPrefix ++ (code ++ receiverTail route) := by
-      rw [compiledR, sameCall]
-      rfl
-    have reached := NumericHop.Dispatch.project (paths _ (coverage route early) v) rfl unique source
-      (sf := sf) (ri := 3) (code := code) l params numeric shape receiverBody ri reads
-      tailCode frames
     obtain ⟨value,hit,_,steps,after,ls,saved,w',physical,next,misses,loads,supplied,
       _,_,runtime,clear,growth,⟨mapped,spare⟩,layout,_,broad,boxRead,write,get,src,fn,callee,inner,mem,same,row,related,path,resumed⟩ := reached
     have old : lookup (advance (pending route n)).env y =
@@ -632,7 +630,7 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
         (route.keepBox = true → output ≠ physical) := by
       obtain ⟨found, word, read, rel⟩ := survivingLocal
         (env := (ready route n).env) (by decide : z.name ≠ r.name)
-        boxedDst ri write boxRead (by rfl)
+        dst ri write boxRead (by rfl)
         (.object (.heap (start route n).runtime.nextLocation))
       rcases route with ⟨shared, keepBox⟩
       cases keepBox
@@ -1012,7 +1010,9 @@ private def directSite (n : UInt64) :
   kindEq := rfl
   closureCompiled := rfl
   argumentsCompiled := rfl
-  argumentsEvaluated := suppliedBox direct n
+  argumentsEvaluated := by
+    simp [evalArgs, evalArg, ready, MachineState.continueWith, List.mapM_cons,
+      Bind.bind, Except.bind, Pure.pure, Except.pure]
   nonempty := rfl
   sourceLookup := rfl
   resultCompiled := rfl

@@ -163,9 +163,13 @@ prefixes. The [matched arm](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.
 row from the same snapshot, keeping the saved caller and witness.
 [`readsBoxInputs`](../blueprint/FirBlueprint/Targets/PapSuppliedOperands.lean) requires each supplied
 operand to be erased or read the fresh object at the receiver's box
-destination. Repeated reads are allowed. Under this check the proof
-runs the supplied instructions and enters the callback. Other operands
-can still use the earlier capture boundary. The
+destination. With a single allocation and the box binding still in
+scope at that destination, evaluate the row using just this binding.
+`readsBoxInputs.singleton_iff` proves that success is equivalent to
+the full evaluation giving the same values and the slot check passing.
+This covers repeated reads and erased slots. The proof runs the supplied
+instructions and enters the callback. Other operands can still use the
+earlier capture boundary. The
 [store-level theorem](../blueprint/FirBlueprint/Targets/PapReceiverStores.lean) remains available for
 broader replay hypotheses.
 
@@ -192,11 +196,12 @@ the failure channel and decodes the final box. The sharing check is
 a host observation at an intermediate store. The program itself returns
 a box.
 
-The export test still supplies the concrete receiver layout and the
-return instruction equations. The next generalization is to derive
-those facts for a receiver that boxes, applies and returns a local,
-leaving the caller continuation arbitrary. To use the resulting code
-focus in the general return theorem we also need a validated outcome,
+The export test still specializes the receiver's local layout and
+checks its two possible return slots. The next step is to compose
+[dispatch and return](../blueprint/FirBlueprint/Targets/PapReceiverCode.lean)
+with the box rule for arbitrary generated layouts, keeping the caller
+continuation arbitrary. To use the resulting code focus in the general
+return theorem we also need a validated outcome,
 supported frame stack, cache and capacity facts, and agreement with
 source validation. [Whole-program flow](#what-crosses-a-named-call) and
 the [argument kinds used for admission](../blueprint/FirBlueprint/Targets/CallRefinement.lean) are

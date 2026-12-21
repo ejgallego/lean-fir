@@ -2346,18 +2346,23 @@ need no local. The corresponding physical program reads the destination
 or pushes zero, in source order. Repeated reads are allowed.
 :::
 
-:::theorem "pap-source-reads" (parent := "execution") (tags := "conditional") (uses := "pap-source-supplied, physical-argument-row") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.readsBoxInputs.operands, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.BoxOperands.reads") (autoDeps := false)
-Suppose the receiver allocates exactly once. Given the slot check and
-successful adaptation of the site's argument code, the actual supplied
-instructions read the fresh box or push erased zeros. A related word in
-that local suffices for the whole physical row.
+:::theorem "pap-source-reads" (parent := "execution") (tags := "conditional") (uses := "pap-source-supplied, physical-argument-row") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.readsBoxInputs.singleton_iff, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.readsBoxInputs.operands, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.BoxOperands.reads") (autoDeps := false)
+Suppose the receiver allocates exactly one box. Its binding still has
+object kind and resolves to the box destination. Evaluating the arguments
+with just this binding succeeds exactly when evaluation in the full
+environment gives the same values and the slot check passes.
+
+Given the slot check and successful adaptation of the site's argument
+code, the instructions read the fresh box or push erased zeros. A related
+word in that local suffices for the whole physical row.
 :::
 
 :::proof "pap-source-reads" (uses := "pap-source-fresh, closure-target-ordreads, closure-origin-evalargs")
-The allocation interval has one element. Align source arguments with
-adapted instructions and use the actual source evaluation. At a variable
-the binding determines the slot and the interval determines the value.
-At an erased argument both representations are fixed.
+The allocation interval has one element, which fixes the value of the box
+binding. Walk the arguments in order. Another variable is absent from
+the single binding and cannot resolve to the same slot. Erased arguments
+succeed in either environment. Align the resulting values with the
+adapted instructions and read the destination at each occurrence.
 :::
 
 :::theorem "pap-source-parameters" (parent := "execution") (uses := "physical-argument-row, concrete-state-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameterIndex, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.read_param, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.envOfParams, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.parameterNames") (autoDeps := false)
