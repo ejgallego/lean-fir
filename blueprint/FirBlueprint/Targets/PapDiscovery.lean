@@ -66,13 +66,13 @@ private def require? (p : Prop) [Decidable p] : Option (PLift p) :=
 variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
     {ks : Array AbiKind} {caps : Array Value}
 
-private def Capture.pass? (a : Capture s fn d ks caps) :
-    Option {before // Pass a before} := do
-  match pc : a.bound.control with
+private def retain? (first : MachineState) (id : FVarId) (loc : Location) :
+    Option {last // Retention first id loc last} := do
+  match pc : first.control with
   | .code (.inc x count _check false _k) =>
-    let ⟨same⟩ ← require? (x.name = a.decl.fvarId.name)
-    let ⟨_rt, inc⟩ ← success? (incLocation a.bound.runtime s.runtime.nextLocation count)
-    have h : x = a.decl.fvarId := congrArg FVarId.mk same
+    let ⟨same⟩ ← require? (x.name = id.name)
+    let ⟨_rt, inc⟩ ← success? (incLocation first.runtime loc count)
+    have h : x = id := congrArg FVarId.mk same
     return ⟨_, .retain (h ▸ pc) inc⟩
   | _ => return ⟨_, .direct⟩
 
@@ -81,7 +81,7 @@ an optional retain in the caller. Track its position even if two
 operands happen to evaluate to the same value. -/
 def Capture.forward? (a : Capture s fn d ks caps) (i : Nat) :
     Option {h : NamedHop a // h.index = i} := do
-  let ⟨before, pass⟩ ← a.pass?
+  let ⟨before, pass⟩ ← retain? a.bound a.decl.fvarId s.runtime.nextLocation
   match control : before.control with
   | .code (.let decl cont) =>
     match call : decl.value with
@@ -215,12 +215,98 @@ Its parameter names the live allocation, and the captured values have
 the required kinds. This stops before the receiver runs its first instruction. -/
 theorem NamedTransfer.arrives {initial : MachineState} {i : Nat} (t : NamedTransfer initial i) :
     (∃ n, NamedEntry.CoreSteps n initial t.hop.entry) ∧
+    t.hop.entry.program = t.atPap.program ∧
     lookup t.hop.entry.env t.hop.parameter = some (.object (.heap t.atPap.runtime.nextLocation)) ∧
     LivePap t.hop.entry.runtime t.atPap.runtime.nextLocation t.callback t.target.params.size
       t.captured ∧
     SemanticValuesAtAbi (t.kinds.extract 0 t.captured.size).toList t.captured.toList := by
-  obtain ⟨⟨n, path⟩, _, rest⟩ := t.hop.transfer .nil rfl
+  obtain ⟨⟨n, path⟩, rest⟩ := t.hop.transfer .nil rfl
   obtain ⟨_, head⟩ := t.enter
   exact ⟨⟨_, head.append path⟩, rest⟩
+
+variable {initial : MachineState} {i : Nat}
+
+/-- Two steps from the indirect let enter the identified body. The receiver
+has kept the caller's saved frames, and the callback has its own bind frame. -/
+def NamedTransfer.Saturates (t : NamedTransfer initial i) (ready : MachineState)
+    (afterTake : RuntimeState) : Prop :=
+  (∃ n, NamedEntry.CoreSteps n initial ready) ∧
+  ready.frames = t.hop.entry.frames ∧
+  ∃ decl k args vs body next,
+    ready.control = .code (.let decl k) ∧ decl.value = .fvar t.hop.parameter args ∧
+    lookup ready.env t.hop.parameter = some (.object (.heap t.atPap.runtime.nextLocation)) ∧
+    evalArgs ready.env args = .ok vs ∧
+    takeClosureApplication ready.runtime t.atPap.runtime.nextLocation =
+      .ok (afterTake, t.callback, t.target.params.size, t.captured) ∧ next.runtime = afterTake ∧
+    NamedEntry.CoreSteps 2 ready next ∧
+    CallbackSource ready next decl k t.target (t.captured ++ vs) body ∧
+    SemanticValuesAtAbi t.kinds.toList (t.captured ++ vs).toList
+
+/-- Interpret a successful take using the transported closure. The returned
+name, arity and captures need not be supplied as hypotheses. In particular
+an increment in the receiver changes none of them. -/
+theorem NamedTransfer.saturates (t : NamedTransfer initial i)
+    {prepared ready : MachineState} {extra : LocalKinds}
+    {decl : LCNF.LetDecl .impure} {k body : LCNF.Code .impure}
+    {args : Array (LCNF.Arg .impure)} {vs : Array Value} {actual : Array AbiKind}
+    (steps : OperandSteps t.hop.entry prepared extra)
+    (clear : findLocalKind? extra t.hop.parameter = none)
+    (retain : Retention prepared t.hop.parameter t.atPap.runtime.nextLocation ready)
+    (control : ready.control = .code (.let decl k))
+    (call : decl.value = .fvar t.hop.parameter args)
+    (read : evalArgs ready.env args = .ok vs)
+    (nonempty : args.isEmpty = false)
+    (classified : args.mapM (supportedArgKind? (extra ++
+      semanticParameterLocalKinds t.hop.receiver.params.toList t.hop.kinds.toList)) = some actual)
+    (fits : kindsRefine actual (t.kinds.extract t.captured.size t.kinds.size) = true)
+    (internal : t.target.value = .code body)
+    {afterTake : RuntimeState}
+    (success : ∃ name arity fixed, takeClosureApplication ready.runtime t.atPap.runtime.nextLocation =
+      .ok (afterTake, name, arity, fixed)) : t.Saturates ready afterTake := by
+  obtain ⟨⟨_, entered⟩, prog, hit, live, _⟩ := t.arrives
+  have before := (steps.frame clear).trans hit
+  obtain ⟨⟨_, kept⟩, program, env, frames, here⟩ :=
+    retain.transfer before (live.prepare steps)
+  have lookup := (congrArg (fun e => lookup e t.hop.parameter) env).trans before
+  have push := pushIndirect control call lookup read nonempty
+  obtain ⟨name, arity, fixed, take⟩ := success
+  obtain ⟨rfl, rfl, rfl⟩ := here.take take
+  have typed := steps.values t.hop.caller classified fits (vs := vs) (by rw [← env]; exact read)
+  have same := program.trans (steps.preserved.1.trans prog)
+  obtain ⟨_, next, invoke, bound, runtime, full⟩ :=
+    t.capture.invokeTyped decl k same typed internal take
+  exact ⟨⟨_, (entered.append steps.trace).append kept⟩, frames.trans steps.preserved.2,
+    decl, k, args, vs, body, next, control, call, lookup, read, take, runtime,
+    .step push (.step invoke (.refl _)), bound, full⟩
+
+/-- Try the receiver's first indirect call after at most `limit` producer
+lets and an optional retain. Use the interpreter's own partial take. A
+successful result gives the point before the call, the runtime at callback
+entry and the proof that the invocation reaches that typed callback. -/
+def NamedTransfer.firstCall? (t : NamedTransfer initial i) (limit : Nat) :
+    Option ((ready : MachineState) × {after // t.Saturates ready after}) := do
+  let ⟨prepared, extra, steps⟩ := OperandSteps.read .boxes t.hop.entry limit
+  match clear : findLocalKind? extra t.hop.parameter with
+  | some _ => none
+  | none =>
+    let loc := t.atPap.runtime.nextLocation
+    let ⟨ready, retain⟩ ← retain? prepared t.hop.parameter loc
+    match control : ready.control with
+    | .code (.let decl _k) =>
+      match call : decl.value, internal : t.target.value with
+      | .fvar id args, .code _body =>
+        let ⟨same⟩ ← require? (id.name = t.hop.parameter.name)
+        let ⟨nonempty⟩ ← require? (args.isEmpty = false)
+        let locals := extra ++
+          semanticParameterLocalKinds t.hop.receiver.params.toList t.hop.kinds.toList
+        let ⟨actual, classified⟩ ← (args.mapM (supportedArgKind? locals)).attach
+        let ⟨fits⟩ ← require? (kindsRefine actual (t.kinds.extract t.captured.size t.kinds.size) = true)
+        let ⟨_vs, read⟩ ← success? (evalArgs ready.env args)
+        let ⟨⟨_after, _, _, _⟩, take⟩ ← success? (takeClosureApplication ready.runtime loc)
+        have h : id = t.hop.parameter := congrArg FVarId.mk same
+        return ⟨_, _, t.saturates steps clear retain control (h ▸ call) read nonempty
+          classified fits internal ⟨_, _, _, take⟩⟩
+      | _, _ => none
+    | _ => none
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

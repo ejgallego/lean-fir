@@ -201,6 +201,9 @@ private def checkTarget (prog : Fir.LeanIR.ImpureProgram)
     let some t := find 0 8 | throwError "{fn}: no named transfer"
     unless t.callback == d.name && t.hop.name == helper.getD use && t.capture.actual == expected do
       throwError "{fn}: wrong transfer or argument kinds"
+    -- A first call through grow or share is a strict underapplication.
+    unless (t.firstCall? 2).isSome == helper.isNone do
+      throwError "{fn}: wrong first-call saturation"
     if (find 1 8).isSome then throwError "{fn}: a scalar argument was treated as the PAP"
     let .done obs := runProgram 96 rejectExternals prog fn sample.inputs
       | throwError "{fn}: source ran out of fuel"
@@ -329,16 +332,21 @@ private def check (entry caller receiver : Name) (expected : UInt64) : CommandEl
     unless t.callback == ``setA && t.hop.name == receiver &&
         t.capture.actual == #[.object] && t.kinds == #[.object, .tobject] do
       throwError "{entry}: expected a captured pair and a natural argument"
-    let ⟨ready, extra, _⟩ := OperandSteps.read .boxes t.hop.entry 1
-    let retains := receiver == ``twice
-    unless extra.map Prod.snd == [.tagged] do throwError "{entry}: missing natural literal"
-    match ready.control with
-    | .code (.inc id 1 false false _) =>
-      unless retains && sameFVar id t.hop.parameter do throwError "{entry}: unexpected retain"
-    | .code (.let d _) =>
-      let .fvar id _ := d.value | throwError "{entry}: missing call"
-      unless !retains && sameFVar id t.hop.parameter do throwError "{entry}: wrong receiver"
-    | _ => throwError "{entry}: unexpected prefix"
+    let some ⟨ready, afterTake, _⟩ := t.firstCall? 1 | throwError "{entry}: no typed callback"
+    let some f := findCell? ready.runtime.heap t.atPap.runtime.nextLocation
+      | throwError "{entry}: missing closure"
+    let #[.object (.heap pair)] := t.captured | throwError "{entry}: missing captured pair"
+    let some cell := findCell? ready.runtime.heap pair | throwError "{entry}: missing pair"
+    -- Incrementing the closure leaves the pair exclusive. A shared take
+    -- retains the pair before setA chooses between allocation and mutation.
+    let count : Nat := if receiver == ``twice then 2 else 1
+    unless f.rc == count && cell.live && cell.rc == 1 do
+      throwError "{entry}: unexpected ownership before take"
+    let some next := findCell? afterTake.heap pair | throwError "{entry}: lost the captured pair"
+    let .ok (.scalar (.uint8 shared)) := isShared afterTake (.object (.heap pair))
+      | throwError "{entry}: failed sharing test"
+    unless next.rc == count && shared == (if receiver == ``twice then 1 else 0) do
+      throwError "{entry}: wrong sharing decision at callback entry"
     let .done obs := runProgram 160 rejectExternals prog entry inputs
       | throwError "{entry}: source ran out of fuel"
     unless obs.outcome == .returned (.object (.tagged expected)) do

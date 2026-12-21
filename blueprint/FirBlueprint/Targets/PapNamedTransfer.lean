@@ -56,7 +56,8 @@ theorem OperandSteps.preserved {heap : OperandHeap} {first last : MachineState} 
   | nil => exact ⟨rfl, rfl⟩
   | step _ _ _ _ ih => exact ih
 
-private theorem OperandSteps.frame {start s : MachineState} {extra : LocalKinds} {x : FVarId}
+/-- A name absent from the newly bound row keeps its entry value. -/
+theorem OperandSteps.frame {start s : MachineState} {extra : LocalKinds} {x : FVarId}
     (steps : OperandSteps start s extra) (clear : findLocalKind? extra x = none) :
     lookup s.env x = lookup start.env x := by
   induction steps with
@@ -71,16 +72,22 @@ private theorem OperandSteps.frame {start s : MachineState} {extra : LocalKinds}
 variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
   {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
 
-/-- Pass the original reference directly or after a source retain.
-The latter makes shared takes reachable from a fresh allocation. -/
-inductive Pass (a : Capture s fn d ks caps) : MachineState → Prop where
-  /-- Forward the fresh reference with its original owner count. -/
-  | direct : Pass a a.bound
-  /-- Run a nonpersistent increment on the actual allocation address. -/
+/-- A reference may be passed on as-is or retained once, at the caller
+or inside the receiver. The corresponding variable lookup is required
+by `Retention.transfer`. -/
+inductive Retention (first : MachineState) (id : FVarId) (loc : Location) :
+    MachineState → Prop where
+  /-- Leave the reference count alone. -/
+  | direct : Retention first id loc first
+  /-- Execute the specified increment on the live closure. -/
   | retain {n : Nat} {check : Bool} {k : LCNF.Code .impure} {rt : RuntimeState}
-      (control : a.bound.control = .code (.inc a.decl.fvarId n check false k))
-      (inc : incLocation a.bound.runtime s.runtime.nextLocation n = .ok rt) :
-      Pass a (a.bound.continueWith rt a.bound.env k)
+      (control : first.control = .code (.inc id n check false k))
+      (inc : incLocation first.runtime loc n = .ok rt) :
+      Retention first id loc (first.continueWith rt first.env k)
+
+/-- The caller passes the reference just bound by the PAP. -/
+abbrev Pass (a : Capture s fn d ks caps) :=
+  Retention a.bound a.decl.fvarId s.runtime.nextLocation
 
 /-- The only heap change between allocation and the named call is the
 increment of the new cell. Recover the increment instruction when its
@@ -100,18 +107,19 @@ theorem Pass.heap {before : MachineState} (pass : Pass a before) :
     subst rt
     exact ⟨n, rfl, rfl, fun _ => ⟨_, _, pc⟩⟩
 
-private theorem Pass.transfer {before : MachineState}
-    (pass : Pass a before)
-    (live : LivePap a.bound.runtime s.runtime.nextLocation fn d.params.size caps) :
-    (∃ n, CoreSteps n a.bound before) ∧ before.program = s.program ∧
-    lookup before.env a.decl.fvarId = some (.object (.heap s.runtime.nextLocation)) ∧
-    LivePap before.runtime s.runtime.nextLocation fn d.params.size caps := by
-  have hit : lookup a.bound.env a.decl.fvarId = some (.object (.heap s.runtime.nextLocation)) :=
-    lookup_bind_self _ _ _
+/-- Follow the same closure through the actual increment, preserving
+its payload, environment, saved stack and program. -/
+theorem Retention.transfer {first last : MachineState} {id : FVarId}
+    {loc : Location} {arity : Nat}
+    (pass : Retention first id loc last)
+    (hit : lookup first.env id = some (.object (.heap loc)))
+    (live : LivePap first.runtime loc fn arity caps) :
+    (∃ n, CoreSteps n first last) ∧ last.program = first.program ∧ last.env = first.env ∧
+    last.frames = first.frames ∧ LivePap last.runtime loc fn arity caps := by
   cases pass with
-  | direct => exact ⟨⟨_, .refl _⟩, rfl, hit, live⟩
+  | direct => exact ⟨⟨_, .refl _⟩, rfl, rfl, rfl, live⟩
   | retain control inc =>
-    refine ⟨⟨1, .step ?_ (.refl _)⟩, rfl, hit, live.retain inc⟩
+    refine ⟨⟨1, .step ?_ (.refl _)⟩, rfl, rfl, rfl, live.retain inc⟩
     simp [coreStep, control, lookupValue, hit, incValue, inc, MachineState.continueWith]
 
 /-- A saturated named call. The bind here is that of the intermediary,
@@ -210,7 +218,11 @@ theorem NamedHop.transfer (h : NamedHop a) {ready : MachineState} {extra : Local
     LivePap ready.runtime s.runtime.nextLocation fn d.params.size caps ∧
     SemanticValuesAtAbi (ks.extract 0 caps.size).toList caps.toList := by
   obtain ⟨allocStep, live, typed⟩ := a.allocate
-  obtain ⟨⟨_, retained⟩, program, hit, carried⟩ := h.pass.transfer live
+  have ref : lookup a.bound.env a.decl.fvarId = some (.object (.heap s.runtime.nextLocation)) :=
+    lookup_bind_self _ _ _
+  obtain ⟨⟨_, retained⟩, program, envEq, _, carried⟩ := h.pass.transfer ref live
+  change h.before.program = s.program at program
+  have hit := envEq.symm ▸ ref
   have selected := evalArgs_at h.read h.position hit
   have lookupAt := lookup_bindParams_getElem h.distinct h.bound h.index h.valid
   rw [Array.getElem?_eq_getElem ((bindParams_size_eq h.bound).symm ▸ h.valid)] at selected
@@ -261,6 +273,56 @@ structure CallbackSource (ready t : MachineState) (decl : LCNF.LetDecl .impure)
   control : t.control = .code body
   bound : bindParams d.params args = .ok t.env
   stack : t.frames = (pushBindFrame ready decl k).frames
+
+/-- A nonempty indirect let pushes its own bind frame. Neither a
+compiled call site nor a valid closure is needed until invocation. -/
+theorem pushIndirect {ready : MachineState} {decl : LCNF.LetDecl .impure}
+    {k : LCNF.Code .impure} {id : FVarId} {v : Value}
+    {args : Array (LCNF.Arg .impure)} {vs : Array Value}
+    (control : ready.control = .code (.let decl k))
+    (call : decl.value = .fvar id args)
+    (hit : lookup ready.env id = some v)
+    (read : evalArgs ready.env args = .ok vs)
+    (nonempty : args.isEmpty = false) :
+    coreStep ready = .next { pushBindFrame ready decl k with control := .invokeValue v vs } := by
+  have positive : vs.isEmpty = false := by
+    simpa only [Array.isEmpty, evalArgs_size_of_ok read] using nonempty
+  simp [coreStep, control, evalLetValue, call, lookupValue, hit, read, positive,
+    Bind.bind, Except.bind, Pure.pure, Except.pure, pushBindFrame]
+
+/-- At saturation the typed supplied arguments fill exactly the suffix
+of the resolved declaration. Invoke it with the actual bind frame, even
+when the receiver has retained the closure since it was passed in. -/
+theorem Capture.invokeTyped (a : Capture s fn d ks caps) {ready : MachineState}
+    (decl : LCNF.LetDecl .impure) (k : LCNF.Code .impure)
+    {body : LCNF.Code .impure} {vs : Array Value} {consumed : RuntimeState}
+    (program : ready.program = s.program)
+    (supplied : SemanticValuesAtAbi (ks.extract caps.size ks.size).toList vs.toList)
+    (internal : d.value = .code body)
+    (take : takeClosureApplication ready.runtime s.runtime.nextLocation =
+      .ok (consumed, fn, d.params.size, caps)) :
+    let pending : MachineState := { pushBindFrame ready decl k with
+      control := .invokeValue (.object (.heap s.runtime.nextLocation)) vs }
+    caps.size + vs.size = d.params.size ∧
+    ∃ t, coreStep pending = .next t ∧ CallbackSource ready t decl k d (caps ++ vs) body ∧
+      t.runtime = consumed ∧ SemanticValuesAtAbi ks.toList (caps ++ vs).toList := by
+  intro pending
+  have short : caps.size < d.params.size := by rw [evalArgs_size_of_ok a.read]; exact a.short
+  have size := declarationParameterKinds?_size_of_some a.params
+  have typed := join_rows (by omega) a.allocate.2.2 supplied
+  have total : (caps ++ vs).size = d.params.size := by simpa [size] using typed.length.symm
+  have arity : caps.size + vs.size = d.params.size := by simpa using total
+  have positive : (caps ++ vs).isEmpty = false := by
+    simp only [Array.isEmpty, total, decide_eq_false_iff_not]
+    omega
+  have found : ({ pending with runtime := consumed } : MachineState).program.findDecl? fn =
+      some d := by
+    change ready.program.findDecl? fn = some d
+    rw [program, a.found]
+  obtain ⟨env, bound, invoked⟩ := invokeDecl_exact found internal total positive
+  refine ⟨arity, { pending with runtime := consumed, control := .code body, env, joins := [] },
+    ?_, ⟨internal, rfl, bound, rfl⟩, rfl, typed⟩
+  simpa only [coreStep, pending, invokeClosure, pushBindFrame, take] using invoked
 
 /-- Resume the receiver at the binding following the indirect call. -/
 def resumeReceiver (ready t : MachineState) (decl : LCNF.LetDecl .impure)
@@ -344,13 +406,7 @@ theorem NamedHop.enter (h : NamedHop a) {ready pending t : MachineState}
     (caps ++ vs).size = d.params.size ∧
     SemanticValuesAtAbi ks.toList (caps ++ vs).toList := by
   obtain ⟨⟨_, path⟩, prog, hit, live, left⟩ := h.transfer steps clear
-  have notEmpty : vs.isEmpty = false := by
-    simpa only [Array.isEmpty, evalArgs_size_of_ok read] using nonempty
-  have toCall : coreStep ready =
-      .next { pushBindFrame ready decl k with
-        control := .invokeValue (.object (.heap s.runtime.nextLocation)) vs } := by
-    simp [coreStep, control, evalLetValue, call, lookupValue, hit, read, notEmpty,
-      Bind.bind, Except.bind, Pure.pure, Except.pure, pushBindFrame]
+  have toCall := pushIndirect control call hit read nonempty
   have eq := CoreResult.next.inj (push.symm.trans toCall)
   have pc : pending.control = .invokeValue (.object (.heap s.runtime.nextLocation)) vs :=
     congrArg MachineState.control eq
@@ -526,11 +582,7 @@ theorem NamedHop.applyReceiver (h : NamedHop a)
   obtain ⟨path, prog, hit, live, _⟩ := h.transfer steps clear
   obtain ⟨name, arity, fixed, take⟩ := success
   obtain ⟨rfl, rfl, rfl⟩ := live.take take
-  have positive : vs.isEmpty = false := by
-    simpa only [Array.isEmpty, evalArgs_size_of_ok read] using nonempty
-  refine ⟨path, prog, ?_, take⟩
-  simp [coreStep, control, evalLetValue, call, lookupValue, hit, read, positive,
-    Bind.bind, Except.bind, Pure.pure, Except.pure, pushBindFrame]
+  exact ⟨path, prog, pushIndirect control call hit read nonempty, take⟩
 
 /-- Strict underapplication across a named call (such as `grow` advancing
 `1/3 → 2/3` or `3/5 → 4/5`). Uses an arity-only check on `h.body` together

@@ -129,30 +129,8 @@ theorem NamedHop.invokeSaturated
   obtain ⟨_, progEq, push, take⟩ :=
     h.applyReceiver steps clear control call site.argumentsEvaluated site.nonempty success
   have rightTyped := steps.values h.caller classified fits site.argumentsEvaluated
-  have ksSize := declarationParameterKinds?_size_of_some a.params
-  have arity : caps.size + site.semanticArgs.size = d.params.size := by
-    have len := rightTyped.length
-    simp only [Array.length_toList, Array.size_extract, Nat.min_self, ksSize] at len
-    have short : caps.size < d.params.size := by rw [evalArgs_size_of_ok a.read]; exact a.short
-    omega
-  have total : (caps ++ site.semanticArgs).size = d.params.size := by rw [Array.size_append, arity]
-  have positive : (caps ++ site.semanticArgs).isEmpty = false := by
-    have nz := site.nonempty
-    simp only [Array.isEmpty, Array.size_append, site.semanticArgs_size, decide_eq_false_iff_not] at nz ⊢
-    omega
-  let pending : MachineState :=
-    { pushBindFrame ready decl k with
-      control := .invokeValue (.object (.heap s.runtime.nextLocation)) site.semanticArgs }
-  have foundFn : ({ pending with runtime := consumed } : MachineState).program.findDecl? fn =
-      some d := by
-    change ready.program.findDecl? fn = some d
-    rw [progEq, a.found]
-  obtain ⟨env, _, invoked⟩ := invokeDecl_exact foundFn internal total positive
-  let t : MachineState :=
-    { pending with runtime := consumed, control := .code body, env, joins := [] }
-  have invoke : coreStep pending = .next t := by
-    simpa only [coreStep, pending, invokeClosure, pushBindFrame, take, t] using invoked
-  exact ⟨arity, push, t, invoke, rfl, rfl⟩
+  obtain ⟨arity, t, invoke, callback, _⟩ := a.invokeTyped decl k progEq rightTyped internal take
+  exact ⟨arity, push, t, invoke, callback.control, callback.stack⟩
 
 /-- Construct the two source steps that enter the callback, then dispatch
 in both modules. Require a successful take and an internal body. The
