@@ -65,7 +65,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .lake/build
-          key: fir-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json') }}-${{ hashFiles('Fir/**', 'Fir*.lean') }}
+          key: fir-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json') }}-${{ hashFiles('Fir/**/*.lean', 'Fir*.lean') }}
           restore-keys: |
             fir-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json') }}-
       - name: Validate exact checkout
@@ -132,14 +132,21 @@ jobs:
         run: make talos-setup
       - name: Cache FIR and Talos build outputs
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
+        with: &talos-build
           path: |
             .lake/build
             .deps/talos-434/project/.lake/build
             .deps/talos-434/talos/interpreter/.lake/build-fir-437-nonmodule
-          key: talos-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-${{ hashFiles('lakefile.toml', 'Fir/**', 'Fir*.lean', 'tooling/talos-435/**', 'integration/talos/FirTalos.lean', 'integration/talos/FirTalos/**', 'integration/talos/FirWasmOracleMain.lean') }}
+          key: >-
+            talos-build-${{ runner.os }}-${{
+            hashFiles('lean-toolchain', 'lake-manifest.json') }}-${{
+            hashFiles('lakefile.toml', 'Fir/**/*.lean', 'Fir*.lean',
+            'tooling/talos-435/**', '!tooling/talos-435/**/*.md',
+            'integration/talos/FirTalos.lean', 'integration/talos/FirTalos/**/*.lean',
+            'integration/talos/FirWasmOracleMain.lean') }}
           restore-keys: |
             talos-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-
+            talos-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json', 'tooling/talos-435/**', 'integration/talos/FirTalos.lean', 'integration/talos/FirTalos/**') }}-
       - name: Restore Mathlib build cache
         run: |
           LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)"
@@ -189,28 +196,41 @@ jobs:
         run: make talos-setup
       - name: Restore FIR and Talos build outputs
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            .lake/build
-            .deps/talos-434/project/.lake/build
-            .deps/talos-434/talos/interpreter/.lake/build-fir-437-nonmodule
-          key: talos-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-${{ hashFiles('lakefile.toml', 'Fir/**', 'Fir*.lean', 'tooling/talos-435/**', 'integration/talos/FirTalos.lean', 'integration/talos/FirTalos/**', 'integration/talos/FirWasmOracleMain.lean') }}
-          restore-keys: |
-            talos-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-
+        with: *talos-build
       - name: Cache Blueprint package dependencies (excluding Mathlib)
+        id: blueprint-packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
+        with: &blueprint-packages
           path: |
             blueprint/.lake/packages/*
             !blueprint/.lake/packages/mathlib
           key: blueprint-packages-${{ runner.os }}-${{ hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}
       - name: Cache Blueprint build outputs
+        id: blueprint-build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
+        with: &blueprint-build
           path: blueprint/.lake/build
-          key: blueprint-build-${{ runner.os }}-${{ hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'Fir/**', 'Fir*.lean', 'tooling/talos-435/**', 'integration/talos/FirTalos.lean', 'integration/talos/FirTalos/**', 'blueprint/FirBlueprint.lean', 'blueprint/FirBlueprintMain.lean', 'blueprint/FirBlueprint/**') }}
+          key: >-
+            blueprint-build-${{ runner.os }}-${{
+            hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}-${{
+            hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'Fir/**/*.lean', 'Fir*.lean',
+            'tooling/talos-435/**', '!tooling/talos-435/**/*.md',
+            'integration/talos/FirTalos.lean', 'integration/talos/FirTalos/**/*.lean',
+            'blueprint/FirBlueprint.lean', 'blueprint/FirBlueprintMain.lean', 'blueprint/FirBlueprint/**/*.lean') }}
           restore-keys: |
             blueprint-build-${{ runner.os }}-${{ hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}-
+      # Cache versions include the paths. Restore the old bundle only on two
+      # complete misses, never over a split hit (even a prefix match).
+      - name: Seed split caches from the previous Blueprint site cache
+        if: steps.blueprint-packages.outputs.cache-hit == '' && steps.blueprint-build.outputs.cache-hit == ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            blueprint/.lake/build
+            blueprint/.lake/packages/*
+            !blueprint/.lake/packages/mathlib
+          key: blueprint-site-${{ runner.os }}-${{ hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
             blueprint-site-${{ runner.os }}-${{ hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}-
       - name: Check Blueprint helpers and build documentation site
         run: |
@@ -272,29 +292,13 @@ jobs:
         run: make talos-setup
       - name: Restore FIR and Talos build outputs
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            .lake/build
-            .deps/talos-434/project/.lake/build
-            .deps/talos-434/talos/interpreter/.lake/build-fir-437-nonmodule
-          key: talos-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-${{ hashFiles('lakefile.toml', 'Fir/**', 'Fir*.lean', 'tooling/talos-435/**', 'integration/talos/FirTalos.lean', 'integration/talos/FirTalos/**', 'integration/talos/FirWasmOracleMain.lean') }}
-          restore-keys: |
-            talos-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-
+        with: *talos-build
       - name: Restore Blueprint package dependencies (excluding Mathlib)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            blueprint/.lake/packages/*
-            !blueprint/.lake/packages/mathlib
-          key: blueprint-packages-${{ runner.os }}-${{ hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}
+        with: *blueprint-packages
       - name: Restore Blueprint site build for target checks
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: blueprint/.lake/build
-          key: blueprint-build-${{ runner.os }}-${{ hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'Fir/**', 'Fir*.lean', 'tooling/talos-435/**', 'integration/talos/FirTalos.lean', 'integration/talos/FirTalos/**', 'blueprint/FirBlueprint.lean', 'blueprint/FirBlueprintMain.lean', 'blueprint/FirBlueprint/**') }}
-          restore-keys: |
-            blueprint-build-${{ runner.os }}-${{ hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}-
-            blueprint-site-${{ runner.os }}-${{ hashFiles('blueprint/lean-toolchain', 'blueprint/lakefile.lean', 'blueprint/lake-manifest.json') }}-
+        with: *blueprint-build
       - name: Audit non-draft targets and run Blueprint tests
         run: |
           LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)"
@@ -343,14 +347,7 @@ jobs:
         run: make talos-setup
       - name: Restore FIR and Talos build outputs
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            .lake/build
-            .deps/talos-434/project/.lake/build
-            .deps/talos-434/talos/interpreter/.lake/build-fir-437-nonmodule
-          key: talos-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-${{ hashFiles('lakefile.toml', 'Fir/**', 'Fir*.lean', 'tooling/talos-435/**', 'integration/talos/FirTalos.lean', 'integration/talos/FirTalos/**', 'integration/talos/FirWasmOracleMain.lean') }}
-          restore-keys: |
-            talos-build-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-
+        with: *talos-build
       - name: Restore Mathlib build cache
         run: |
           LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)"
