@@ -363,10 +363,16 @@ arbitrary finite prefix need not yet be terminal. The zero-fuel equation is
 the definitional theorem {name Fir.LeanIR.Impure.run_zero}`run_zero`.
 
 A run with fuel $`n` makes at most $`n` executable inspections, including its
-terminal inspection when it completes. Runner exhaustion is not a source
-fault or evidence of divergence. This fuel differs from internal runtime
-release fuel, whose exhaustion can be a malformed-runtime fault. The next results relate
-runner fuel to the exact length of an executable path.
+terminal inspection when it completes. Exhaustion leaves a residual machine.
+It establishes neither a source fault nor divergence.
+
+Recursive release has a separate depth bound. Calling
+{name Fir.LeanIR.Impure.decLocationFuel}`decLocationFuel` directly with zero
+depth produces a `malformed` diagnostic. The public
+{name Fir.LeanIR.Impure.decLocation}`decLocation` supplies the heap length
+plus one. Each recursive descent marks a live cell dead before visiting its
+children. The theorem `Fir.Wasm.Concrete.decLocation_ne_releaseFuelExhausted`
+rules out this diagnostic for every public call.
 :::
 
 :::theorem "source-run-prefix" (uses := "source-fuel-runner, executable_evaluation") (lean := "FirBlueprint.Targets.SourceFuel.run_after_steps, FirBlueprint.Targets.SourceFuel.exhausted_iff") (autoDeps := false)
@@ -490,11 +496,17 @@ not turn arbitrary external failures into relational evaluation.
 ## Which executions can produce a fault?
 
 A caller passes a byte to a function that branches on a Lean `Bool`. The
-calling convention accepts 256 byte values. A captured case split with arms
-for only zero and one and no default reports `invalidCases` on the other
-254. A function on `UInt8` could admit all 256. The caller needs the
-domain of this particular function as well as its machine representation.
+calling convention accepts all 256 byte values. If the captured case split
+has only arms zero and one and no default, the other 254 values produce
+`invalidCases`.
 
+Now consider the identity function. After lowering, the identities on
+`Bool`, `Ordering` and `UInt8` can all return the incoming byte directly.
+All 256 bytes then run safely, even though only two encode a `Bool` and
+three encode an `Ordering`. Keep the original input domain at capture.
+Successful execution cannot recover it.
+
+An ordinary `Except.error` is a constructor that the program can return.
 The raw interpreter keeps every {name Fir.LeanIR.Impure.RuntimeFault}`RuntimeFault`
 for diagnosis and pass comparison. A tag alone cannot assign blame. An
 external provider can report `deadObject` even when the heap is empty.
