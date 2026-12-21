@@ -737,6 +737,60 @@ private theorem checkExport (route : Route) (early : Bool) (n : UInt64) (stack :
 
 end Compiled
 
+-- Omitting the erased slot leaves the receiver box eight bytes short.
+-- These W6 operations use a valid frontier with 120 bytes of headroom.
+-- No process needs to materialize the symbolic linear memory.
+open Fir.Wasm.Concrete in
+private theorem shortByOneSlot (n : UInt64) :
+    ∃ first : MemoryState, first.FrontierInvariant ∧ first.AddressSpaceBudget 120 ∧
+      ∃ mid child last parent,
+        boxScalar first (.uint64 n) = .ok (mid, child) ∧
+        allocateClosure mid #[`project] #[#[.erased, .object]] `project 3 #[.erased, .object]
+          #[.word32 Word32.zero, .word32 child] = .ok (last, parent) ∧
+        boxScalar last (.uint64 n) = .error (.target (.addressSpaceExhausted (wordModulus + 8))) := by
+  obtain ⟨first, valid, near⟩ : ∃ first : MemoryState,
+      first.FrontierInvariant ∧ first.heapCursor = wordModulus - 120 := by
+    let edge := wordModulus - 120
+    refine ⟨⟨Array.replicate edge 0, edge⟩, ⟨by decide +kernel, ?_, ?_⟩, rfl⟩
+    · simp
+    · intro i lo hi
+      simp only [Array.size_replicate] at hi
+      exact False.elim (Nat.not_lt_of_ge lo hi)
+  have budget : first.AddressSpaceBudget 120 :=
+    ⟨by rw [near]; decide +kernel, by rw [near]; decide +kernel⟩
+  obtain ⟨mid, child, box, left⟩ := valid.boxScalar_eq_ok_of_budget (.uint64 n) budget (by decide +kernel)
+  refine ⟨first, valid, budget, mid, child, ?_⟩
+  rw [boxScalar_of_tagged_disallowed _ _ rfl] at box
+  have next := (allocateBoxedScalar_objectRel _ _ _ _ valid box).1
+  have typed : ∀ (i : Nat) (k : AbiKind) (v : LaneValue), (#[AbiKind.erased, .object])[i]? = some k →
+      (#[LaneValue.word32 Word32.zero, .word32 child])[i]? = some v →
+      LaneValue.valueType v = AbiKind.valueType k := by
+    intro i k v kind value
+    have bound : i < 2 := (Array.getElem?_eq_some_iff.mp kind).choose
+    have : i = 0 ∨ i = 1 := by omega
+    rcases this with rfl | rfl <;> cases Option.some.inj kind <;> cases Option.some.inj value <;> rfl
+  obtain ⟨last, parent, ok, _⟩ := allocateClosure_withReserve
+    (function := `project) (dispatch := #[`project]) (descriptors := #[#[.erased, .object]])
+    (fieldKinds := #[.erased, .object]) (captures := #[.word32 Word32.zero, .word32 child])
+    (arity := 3) (reserve := 32) (targetId := 0) (descriptorId := 0) next
+    left (by cbv) (by cbv) rfl (by change 2 < 3; decide) (by decide +kernel) typed
+  refine ⟨last, parent, by rw [boxScalar_of_tagged_disallowed _ _ rfl, box], ok, ?_⟩
+  obtain ⟨_, op, _, cursor⟩ := allocateBoxedScalar_decompose _ _ _ _ box
+  rw [MemoryState.allocateObject_extent op, valid.allocateObject_address op, near] at cursor
+  obtain ⟨addr, size, _⟩ := allocateClosure_extent ok
+  rw [addr, cursor] at size
+  have noRoom : last.allocate boxScalarAllocationBytes =
+      .error (.addressSpaceExhausted (wordModulus + 8)) := by
+    unfold MemoryState.allocate
+    rw [size]
+    rfl
+  rw [boxScalar_of_tagged_disallowed _ _ rfl]
+  unfold allocateBoxedScalar MemoryState.allocateObject
+  dsimp only
+  unfold boxScalarAllocationBytes at noRoom
+  rw [noRoom]
+  rfl
+
 -- Raw semantic heaps can alias the parent. The represented caller
 -- theorem separately rules this out for allocations it just made.
 namespace CaptureCounts

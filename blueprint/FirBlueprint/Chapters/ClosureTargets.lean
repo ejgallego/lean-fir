@@ -12,6 +12,8 @@ import FirBlueprint.Targets.PapRelocatedEntry
 import FirBlueprint.Targets.PapSourceDispatch
 import FirBlueprint.Targets.PapProjectionReturn
 import FirBlueprint.Targets.PapRealization
+import FirBlueprint.Targets.PapEvaluatedDispatch
+import FirBlueprint.Targets.PapSharing
 import FirBlueprint.Targets.PapBoxPrologue
 import FirBlueprint.Targets.AdapterReturn
 import FirBlueprint.Targets.PapPathExcess
@@ -1820,7 +1822,7 @@ whole return on a shared box with a saved release and unbox.
 tag := "pap-source-callback"
 %%%
 
-The {bpref "closure-target-relocated"}[two-module dispatch theorem]
+The {bpref "closure-target-relocated"}[dispatch theorem for covering filters]
 asks for the type of every binding in the callee. A successful call
 alone cannot supply that information. Change the type of an unused
 parameter and the source can still return its first argument.
@@ -1832,27 +1834,31 @@ The local type of either box can be `tobject`, which also admits
 tagged values. The boxed projection needs two heap references.
 What establishes that stronger fact is the operation that made each box.
 
-:::definition "pap-source-operands" (parent := "execution") (uses := "core_step_function, source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandProducer, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps") (autoDeps := false)
-Start with an empty list of new bindings. Each step evaluates a let
-at the current control, binds its result and continues. Admit boxes
-whose type rules out tagging for every payload, including `UInt64`,
-and nullary constructors with no storage. The most recent binder
-takes precedence.
+:::definition "pap-source-operands" (parent := "execution") (uses := "core_step_function, source-runtime-model") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandProducer, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandHeap") (autoDeps := false)
+At each let, evaluate the actual operation, bind its result and
+continue. The newest binding takes precedence. Classify a box by
+the value the interpreter produced. The same source type can give
+a tagged immediate or a heap reference on different inputs.
+
+Both prefixes allow immediate constructors, small natural literals,
+machine literals and boxes. The caller may also allocate constructors
+with storage. In the receiver the physical replay below accounts for
+scalar allocations only.
 :::
 
-:::theorem "pap-source-values" (parent := "execution") (uses := "pap-source-operands, precise-local-semantics, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandProducer.effect, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.extend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.values") (autoDeps := false)
-From a typed starting environment the steps establish the extended
-local types. If the original operand list evaluates and its inferred
-kinds refine the expected kinds in order, the resulting values have
-those expected kinds.
+:::theorem "pap-source-values" (parent := "execution") (uses := "pap-source-operands, precise-local-semantics, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandProducer.effect, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.extend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.values, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandProducer.allocation, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.asPreparation, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.trace") (autoDeps := false)
+The producer steps extend a typed environment and give a source
+execution with one step per let. Successful argument evaluation
+therefore yields values of the expected kinds whenever the inferred
+kinds refine them in order.
 :::
 
 :::proof "pap-source-values"
-Invert each successful operation. A non-tagging box allocates a heap
-object. An immediate constructor yields a tagged value. Extend the
-environment one binding at a time and read the arguments there.
-An erased slot requires an erased value even if lowering would
-discard the original operand.
+Invert the evaluation. Each producer either returns an immediate
+without changing the runtime or allocates one fresh cell. Extend
+the environment one binding at a time and read the arguments there.
+A void formal still requires an erased source value even if lowering
+would discard the original operand.
 :::
 
 :::definition "pap-source-capture" (parent := "execution") (uses := "pap-source-operands, semantic-value-at-abi, core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.SourceEntry, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.SourceEntry.locals, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture.bound, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.LivePap") (autoDeps := false)
@@ -1878,7 +1884,7 @@ The new cell is first in the heap, so its lookup needs no condition
 on older cells.
 :::
 
-:::definition "pap-source-hop" (parent := "execution") (uses := "pap-source-capture, core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Pass, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.parameter, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.entry") (autoDeps := false)
+:::definition "pap-source-hop" (parent := "execution") (uses := "pap-source-capture, core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Pass, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.parameter, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.entry, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Retention") (autoDeps := false)
 Pass this reference directly or retain it first. A named call passes
 the variable at a specified argument position. The receiver is
 internal, has distinct parameter identifiers and binds the whole
@@ -1886,7 +1892,7 @@ evaluated row. Check all named arguments against the receiver's
 effective kinds, including the new reference.
 :::
 
-:::theorem "pap-source-forward" (parent := "execution") (uses := "pap-source-hop, pap-source-operands, named-entry-internal, precise-local-semantics") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.LivePap.prepare, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.LivePap.retain, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.caller, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.transfer") (autoDeps := false)
+:::theorem "pap-source-forward" (parent := "execution") (uses := "pap-source-hop, pap-source-operands, named-entry-internal, precise-local-semantics") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.LivePap.prepare, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.LivePap.retain, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.caller, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.transfer, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Pass.heap, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Retention.transfer, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.frame") (autoDeps := false)
 The named entry has a typed environment. Further producer steps
 that leave the selected parameter unshadowed preserve its lookup
 and the exact live payload. There is a source execution from the
@@ -1990,11 +1996,11 @@ Transport the body check, then remove each producer's destination
 from the table as the producer runs.
 :::
 
-:::theorem "pap-source-take" (parent := "execution") (uses := "pap-source-hop, pap-source-operands, core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.applyReceiver") (autoDeps := false)
-At a nonempty application of the unshadowed parameter with evaluated
-arguments, a successful take yields the original function, arity and
-captures. The machine saves the binding frame and invokes the value
-at the allocation address.
+:::theorem "pap-source-take" (parent := "execution") (uses := "pap-source-hop, pap-source-operands, core_step_function") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.applyReceiver, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.pushIndirect") (autoDeps := false)
+The receiver may retain the closure after evaluating its local
+bindings. At a nonempty application through the unshadowed parameter,
+the actual operand reads determine the push of the bind frame.
+A successful take yields the original function, arity and captures.
 :::
 
 :::proof "pap-source-take" (uses := "pap-source-forward, pap-source-enter")
@@ -2073,11 +2079,11 @@ to construct the physical boxes and leave a specified reserve.
 :::
 
 :::proof "pap-source-boxes" (uses := "pap-source-values, concrete-runtime-relation")
-An immediate constructor leaves the runtime unchanged. Each box adds
-one source cell. Apply scalar boxing refinement at each physical
-allocation. Its frontier justifies the next allocation under the remaining
-budget. Compose the extensions to preserve the older closure address
-and both lookup tables. This lets the path use the extended witness.
+Immediate results leave the runtime unchanged. Each allocating
+box adds a cell. A physical replay requires a non-tagging scalar
+for each such allocation. Use its frontier to pay for the next box
+and compose the witness extensions. This preserves the older closure
+address and both lookup tables.
 :::
 
 :::definition "pap-source-retain" (parent := "execution") (uses := "pap-source-hop, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.RetainRoom, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PhysicalPass") (autoDeps := false)
@@ -2494,6 +2500,87 @@ labels above the original caller. Witness extension through the
 receiver and the take preserves the address mapping.
 :::
 
+## From a source call to a compiled callback
+
+The observed-step theorem starts with two successful source steps.
+We can also construct them. First separate the question of taking
+the closure from the question of supplying a complete argument row.
+Then connect the application to the receiver that lowering produced.
+
+:::theorem "pap-source-saturation" (parent := "execution") (uses := "pap-source-hop, pap-source-operands, pap-source-callback, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture.invokeTyped, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.invokeSaturated") (autoDeps := false)
+After the receiver's local bindings and an optional retain, suppose
+the take succeeds. Read a nonempty row whose kinds refine exactly
+the remaining formals of an internal callback. The machine pushes
+the bind frame and enters that callback in two steps. Its parameters
+receive the captured values followed by the supplied ones. The
+whole row has the declaration's effective kinds.
+:::
+
+:::proof "pap-source-saturation" (uses := "pap-source-take, pap-source-values, pap-source-allocate, named-entry-internal")
+Recover the closure and its payload before the take. The length of
+the refined suffix forces saturation. Bind the complete row and
+enter the identified body with the saved frame still on top.
+:::
+
+:::definition "pap-source-compatibility" (parent := "execution") (uses := "pap-source-capture, pap-source-hop, semantic-value-at-abi") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture.SharedCapturesLive, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.localKindsRefine") (autoDeps := false)
+A positive retain of the fresh closure requires its captured heap
+objects to be live for the shared take. Direct transfer and an
+increment by zero need no such scan.
+
+For each name visible in both the producer row and the compiled
+body, require the first kind in the producer row to refine the
+first kind in the body. An allocated box can inhabit a general
+object slot. The converse would admit tagged values in a heap slot.
+:::
+
+:::theorem "pap-source-inputs" (parent := "execution") (uses := "pap-source-compatibility, pap-source-operands, pap-source-hop") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture.live_of_inputs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.take_of_live, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.clearOfHygiene") (autoDeps := false)
+Check liveness only for captured input references whose names
+survive the producer bindings. This suffices to take the closure
+after the receiver evaluates its operands. Hygiene of the receiver
+keeps its closure parameter visible.
+:::
+
+:::proof "pap-source-inputs" (uses := "pap-source-forward, pap-source-fresh, closure-origin-take")
+A captured reference is either inherited or freshly allocated.
+Producer steps preserve the live cells. Read the exact parent count
+and split into the exclusive and shared cases. Only the shared take
+needs to retain the live captures. Unique binders prevent a producer
+from hiding the selected parameter.
+:::
+
+:::theorem "pap-source-classified" (parent := "execution") (uses := "pap-source-compatibility, pap-source-operands, precise-local-semantics") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.classified_of_evalArgs, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.typedLocals, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.bindingIndex") (autoDeps := false)
+Successful argument reads give an inferred row in the receiver.
+Under the directional local check, every lookup in its actual
+environment has the kind required by the body.
+:::
+
+:::proof "pap-source-classified" (uses := "pap-source-forward, pap-source-values")
+Each bound parameter has an effective kind. Extend that domain
+through the successful lets. Match the first visible binding in
+each row and widen only in the direction allowed by the check.
+:::
+
+:::theorem "pap-source-evaluated" (parent := "execution") (tags := "conditional") (uses := "pap-source-compatibility, pap-source-initial-room, pap-source-retain, pap-source-numeric, pap-source-ready, pap-source-callback") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.dispatch_of_evaluated") (autoDeps := false)
+Take a hygienic receiver with a matching site and unique declaration
+names. Require distinct callback parameters, an internal callback,
+object-like result kinds and the two directional kind checks. Assume
+live captures for a shared take, the reference-count budgets and the
+single UInt64 allocation effect.
+
+The source reaches a specific callback state. For every covering
+filter and matching physical prefix, dispatch reaches the selected
+arm for that same state. The supplied-operand check is still required
+to turn the loaded arm into an entry path. The theorem does not
+construct a physical invocation for an arbitrary caller.
+:::
+
+:::proof "pap-source-evaluated" (uses := "pap-source-inputs, pap-source-classified, pap-source-saturation, pap-source-compiled")
+Derive the take, parameter lookup and inferred operand kinds.
+Use the {bpref "pap-source-saturation"}[two steps] to instantiate
+the {bpref "pap-source-compiled"}[observed-step theorem]. Fix the
+source state before choosing the filter, store or caller stack.
+:::
+
 ## What comes back from a projection?
 
 Suppose the callback simply returns one of its parameters. The source
@@ -2656,6 +2743,21 @@ the scalar argument and the adapter resolves the box import and local
 destination.
 :::
 
+:::theorem "pap-source-adapted-site" (parent := "execution") (uses := "pap-source-hop, pap-source-operands, pap-source-lowering-context, closure-origin-site") (lean := "FirBlueprint.Targets.UnifiedFragment.collectedBinderKinds, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.lowered_alignment, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.OperandSteps.alignment, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.adaptedSite") (autoDeps := false)
+In a successful lowering with unique names, locate the receiver
+by name and require its binders to be hygienic. Follow its producer
+steps to a nonempty indirect application of the closure parameter.
+Given the operand reads and adapted residual let, recover the call
+site with the original address and the evaluated arguments.
+:::
+
+:::proof "pap-source-adapted-site" (uses := "pap-source-lowered, pap-source-forward, pap-source-inputs")
+The compiler's parameter row and collected binders align the
+receiver body. Carry that alignment through each evaluated let.
+Invert the adapted indirect let at the remaining control and read
+the closure from the still visible parameter.
+:::
+
 :::theorem "pap-source-dispatch-code" (parent := "execution") (uses := "unified-reuse-closure-compiled-site") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dispatchCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dispatchReturning") (autoDeps := false)
 At a saturated closure site, split the numeric let into the adapted
 dispatch, the store to the selected binder slot and the continuation.
@@ -2772,7 +2874,7 @@ reload. For an object-family result this word represents the value at
 the broad object kind, using the witness after the take.
 The pre-write locals still identify the receiver box under that same
 witness. The path records the actual result write. Any extra fact
-requested about the dispatch witness holds at this exit.
+requested about the dispatch witness and heap holds at this exit.
 :::
 
 :::proof "pap-source-project" (uses := "pap-source-project-source, pap-source-project-bound, pap-source-project-bind, pap-source-project-parameter, closure-origin-typed")
@@ -2866,6 +2968,28 @@ Each captured heap argument precedes the allocation frontier, so
 retaining the captures cannot increment the newly created closure.
 Read its count after the receiver allocates its box. Apply the exact
 take rule and use the heap relation for a freed or live cell.
+:::
+
+:::definition "pap-source-sharing" (parent := "execution") (uses := "source-runtime-model, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.sharingBit, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.SharingAt") (autoDeps := false)
+A sharing observation after a take consists of a source answer
+and the answer of the concrete host operation on every related
+representation of the child in that same heap.
+:::
+
+:::theorem "pap-source-sharing-after-take" (parent := "execution") (uses := "pap-source-sharing, source-runtime-model, concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.isShared_after_take") (autoDeps := false)
+Consider a successful take and a distinct live captured object
+with a positive count unless persistent. The child tests shared
+if it was persistent, already had multiple references, or the take
+retained it. Consuming the last owner of the closure need not make
+the child exclusive.
+:::
+
+:::proof "pap-source-sharing-after-take" (uses := "unified-reuse-closure-take-frame, closure-origin-take")
+Read the two counts before the take. When the parent is shared
+and nonpersistent, even one occurrence adds a reference to an
+ordinary child. Otherwise its count is unchanged. Use the related
+heap for the host answer. This predicts an observation at entry.
+It does not assert that the callback executes a sharing test.
 :::
 
 :::theorem "pap-source-resume-caller" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-ready, pap-source-restored, pap-source-operands, physical-value-relation, concrete-state-relation, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.tailFocus") (autoDeps := false)
