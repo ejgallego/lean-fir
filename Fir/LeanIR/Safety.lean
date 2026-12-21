@@ -22,7 +22,9 @@ variable {spec : ExternalSpec} {post : Value → Prop} {s : MachineState}
 /-- A final state has yielded a value to the top level. All other states
 must have at least one successor, including states waiting for a provider. -/
 inductive Progress (spec : ExternalSpec) (post : Value → Prop) (s : MachineState) : Prop where
+  /-- Only a top-level yield counts as a completed return. -/
   | returned {v} (control : s.control = .yielded v) (stack : s.frames = []) (ok : post v)
+  /-- At a request the transition witnesses at least one permitted reply. -/
   | step {t} (transition : Step spec s t)
 
 /-- Safety does not assume termination. It quantifies over all finite paths
@@ -34,7 +36,9 @@ def Safe (spec : ExternalSpec) (post : Value → Prop) (s : MachineState) : Prop
 cannot discharge progress at an external call. -/
 structure Advances (spec : ExternalSpec) (post : Value → Prop)
     (next : MachineState → Prop) (s : MachineState) : Prop where
+  /-- Rule out a stuck state even if preservation would hold vacuously. -/
   progress : Progress spec post s
+  /-- A provider can choose any permitted successor. -/
   preserve : ∀ t, Step spec s t → next t
 
 variable {next : MachineState → Prop}

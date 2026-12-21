@@ -2,6 +2,7 @@ import Verso
 import VersoManual
 import VersoBlueprint
 import FirBlueprint.Notation
+import Fir.LeanIR.NamedSafety
 import Fir.LeanIR.PassCorrectness
 import FirBlueprint.Targets.ExternalReplay
 
@@ -486,6 +487,76 @@ Combining this successful-prefix correspondence with runner soundness does
 not turn arbitrary external failures into relational evaluation.
 :::
 
+## Which executions can produce a fault?
+
+A caller passes a byte to a function that branches on a Lean `Bool`. The
+calling convention accepts 256 byte values. A captured case split with arms
+for only zero and one and no default reports `invalidCases` on the other
+254. A function on `UInt8` could admit all 256. The caller needs the
+domain of this particular function as well as its machine representation.
+
+The raw interpreter keeps every {name Fir.LeanIR.Impure.RuntimeFault}`RuntimeFault`
+for diagnosis and pass comparison. A tag alone cannot assign blame. An
+external provider can report `deadObject` even when the heap is empty.
+
+:::definition "source-progress-contract" (uses := "external_request_protocol, finite_machine_steps, machine_observation_projection") (lean := "Fir.LeanIR.Impure.Safety.Progress, Fir.LeanIR.Impure.Safety.Safe, Fir.LeanIR.Impure.Safety.Advances, Fir.LeanIR.Impure.ExternalImpl.Serves") (autoDeps := false)
+Fix a response specification and a predicate on returned values. A state
+is safe if, after every finite specification path, it has either yielded
+an acceptable value with an empty stack or can take a specification step.
+This includes the empty path. A call with no permitted reply is stuck.
+
+An invariant establishes safety by proving progress and preservation for
+every permitted successor. A provider serves the specification if, whenever
+at least one reply is permitted, it supplies a permitted reply. The earlier
+`Implements` law checks successful replies only. The new law leaves requests
+outside the specified domain unconstrained.
+:::
+
+:::theorem "source-safe-run" (uses := "source-progress-contract, source-fuel-runner") (lean := "Fir.LeanIR.Impure.Safety.invariant, Fir.LeanIR.Impure.Safety.Safe.run") (autoDeps := false)
+From a safe state, running with a serving provider either returns an acceptable
+value or exhausts fuel after exactly that many specification steps, leaving
+a safe state. Safety alone allows an infinite computation.
+:::
+:::proof "source-safe-run"
+Induct on the path length for the invariant and on fuel for the runner.
+At an external call, progress supplies a possible reply. The provider may
+choose a different permitted reply. Safety covers that successor too.
+:::
+
+:::theorem "source-protocol-breach" (uses := "source-progress-contract, executable_evaluation") (lean := "Fir.LeanIR.Impure.Safety.Safe.fault") (autoDeps := false)
+If a run from a safe state reports a fault, some prefix shared by the
+executable and specification reaches a request with a permitted reply.
+There the provider refused the call or gave a reply outside the specification.
+:::
+:::proof "source-protocol-breach"
+Follow the actual run while each advance is a specification step. A final
+yield cannot explain a fault. An internal step would extend the common
+prefix, so the first disagreement occurs at an external request. The
+diagnostic can occur later.
+:::
+
+:::definition "named-source-contract" (uses := "named-source-entry, source-progress-contract") (lean := "Fir.LeanIR.Impure.NamedSafety.Calls, Fir.LeanIR.Impure.NamedSafety.Block, Fir.LeanIR.Impure.NamedSafety.Valid") (autoDeps := false)
+A call contract relates a name and arguments to a result predicate and
+a transition bound. Check every claimed call against its actual declaration.
+Calls are saturated, internal and of positive arity. The rules cover local
+returns, byte case splits, named calls, boxing `UInt64` and constructing
+objects. The chosen arm must exist. Check the saved continuation for every
+result allowed by the callee contract. Object references remain opaque.
+:::
+
+:::theorem "named-source-safety" (uses := "named-source-contract, source-safe-run") (lean := "Fir.LeanIR.Impure.Safety.bounded, Fir.LeanIR.Impure.NamedSafety.Valid.safe, Fir.LeanIR.Impure.NamedSafety.Valid.returns") (autoDeps := false)
+For any call in a valid contract with bound $`n`, the initial state is
+safe. Any fuel greater than $`n` suffices for a return satisfying its result
+predicate, for every initial runtime and external implementation.
+:::
+:::proof "named-source-safety"
+Add the bound for the active control to the costs of all pending bindings.
+A call pays for saving and restoring its continuation as well as executing
+the callee. Each transition decreases the sum. Positive arity rules out
+global cache hits. Reading the final yield takes one more unit of fuel.
+This argument gives no memory bound or liveness guarantee for objects.
+:::
+
 ## Checking a finite prefix
 
 :::definition "source-prefix-safety" (uses := "executable_step_function") (lean := "FirBlueprint.Targets.SourceSafety.SafeThrough") (autoDeps := false)
@@ -494,7 +565,9 @@ at charge $`c`. With no fuel there is nothing to check. With fuel $`n+1`
 and reserve $`b`, every `next τ` must admit some $`c \le b` satisfying
 the policy, and the same check must hold at $`\tau` with fuel $`n` and
 reserve $`b-c`. A terminal inspection ends the check, even for a fault.
-This condition can hold for a prefix of a diverging computation.
+This condition can hold for a prefix of a diverging computation. The
+{bpref "source-progress-contract"}[progress contract] separately excludes
+diagnostics under a serving provider.
 :::
 
 :::theorem "source-invariant-safety" (uses := "source-prefix-safety") (lean := "FirBlueprint.Targets.SourceSafety.SafeThrough.of_invariant") (autoDeps := false)
@@ -572,10 +645,9 @@ its advances are safe at the given fuel and reserve.
 
 
 :::definition "current_machine_theorem_boundary" (uses := "source-run-completeness, exec_steps_soundness") (autoDeps := false)
-These results connect the existing driver, its successful prefixes and
-the relation induced by its core. They do not supply an independent reference
-semantics, progress, preservation, response well-formedness, heap safety or
-adequacy with native Lean. The compiler proof develops additional invariants
-for supported operations; the independent-semantics questions are stated
-separately in {ref "semantic-research"}[the research chapter].
+These results connect the driver, its successful prefixes and the relation
+induced by its core. The {bpref "named-source-safety"}[named fragment]
+establishes progress and a return bound on its own domain. General heap
+safety, adequacy with native Lean and the independent reference semantics
+remain separate questions in {ref "semantic-research"}[the research chapter].
 :::

@@ -15,30 +15,36 @@ namespace Fir.LeanIR.Impure.NamedSafety
 
 open Lean Lean.Compiler
 
+/-- One contract can describe several functions, including their internal calls. -/
 abbrev Calls := Name → Array Value → (Value → Prop) → Nat → Prop
 
 /-- A block checks the continuation for *every* possible callee result.
 Selection of a branch needs coverage for the actual discriminant. -/
 inductive Block (calls : Calls) (post : Value → Prop) :
     Env → LCNF.Code .impure → Nat → Prop where
+  /-- Reading the return operand takes one step to a yield. -/
   | ret {env id v} (read : lookup env id = some v) (ok : post v) :
       Block calls post env (.return id) 1
+  /-- Cover the actual byte by an explicit arm or a default. -/
   | branch {env} {cs : LCNF.Cases .impure} {tag : UInt8} {body k}
       (read : lookup env cs.discr = some (.scalar (.uint8 tag)))
       (covered : chooseAlt tag.toNat cs.alts.toList = some body)
       (arm : Block calls post env body k) :
       Block calls post env (.cases cs) (k + 1)
+  /-- Besides both block costs, pay one step to save the binding and one to resume it. -/
   | call {env} {d : LCNF.LetDecl .impure} {name args vs retPost cost tail k}
       (site : d.value = .fap name args)
       (read : evalArgs env args = .ok vs)
       (use : calls name vs retPost cost)
       (resume : ∀ v, retPost v → Block calls post (bind env d.fvarId v) tail k) :
       Block calls post env (.let d tail) (cost + k + 2)
+  /-- The continuation cannot depend on a particular allocation address. -/
   | box64 {env} {d : LCNF.LetDecl .impure} {id x tail k}
       (site : d.value = .box LCNF.ImpureType.uint64 id)
       (read : lookup env id = some (.scalar (.uint64 x)))
       (rest : ∀ ref, Block calls post (bind env d.fvarId (.object ref)) tail k) :
       Block calls post env (.let d tail) (k + 1)
+  /-- Arity suffices for construction. No projection or ownership claim follows. -/
   | ctor {env} {d : LCNF.LetDecl .impure} {info args vs tail k}
       (site : d.value = .ctor info args)
       (read : evalArgs env args = .ok vs)
