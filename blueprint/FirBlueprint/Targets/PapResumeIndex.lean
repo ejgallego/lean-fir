@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.BindingIndex
 import FirBlueprint.Targets.ClosureImportOrigin
 import FirBlueprint.Targets.ExceptBind
 import FirTalos.ConcreteFinalLcnfTyping
@@ -271,6 +272,25 @@ private theorem lowered_rows
   have eq := declaration_eq_of_namesUnique unique member targetMember (declName.symm.trans same)
   subst decl
   exact ⟨⟨ps, add, bindings⟩, body, out⟩
+
+/-- The lowered function fixes every effective destination, including
+those compiled with a restricted table of closure candidates. -/
+theorem lowered_alignment {program : Fir.LeanIR.ImpureProgram} {d : LCNF.Decl .impure}
+    {filter : Option (Array Name)} {sm : Fir.Wasm.Module} {name : Name}
+    {sf : Fir.Wasm.Function} {body : LCNF.Code .impure}
+    (unique : program.NamesUnique)
+    (source : program.findDecl? name = some d)
+    (lowered : lowerWithClosureTargetFilter program filter = .ok sm)
+    (mem : sf ∈ sm.functions) (same : sf.name = d.name)
+    (code : d.value = .code body) (hygiene : Fir.LeanIR.ImpureHygiene.declHygienic d = true) :
+    ConcreteResidualLocalAlignment (loweredContext program filter sf) program body := by
+  obtain ⟨⟨_, params, ps⟩, origin, _⟩ := lowered_rows unique source lowered mem same
+  obtain ⟨_, _, _, raw, locals, ls⟩ := origin _ code
+  obtain ⟨_, updates, _, _, collected, kinds⟩ :=
+    collectedBinderKinds code hygiene params raw locals
+  refine .intro updates collected ?_
+  intro id kind member
+  simp [Fir.Wasm.getLocal, loweredContext, functionBindings, ps, ls, kinds id kind (.inl member)]
 
 /-- The compiled body, parameter row and result type belong to the source
 declaration. For a direct return there are no local slots. -/

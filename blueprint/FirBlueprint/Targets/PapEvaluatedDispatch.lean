@@ -9,7 +9,7 @@ import Fir.LeanIR.Hygiene
 Use a successful argument read to obtain a classification. Require the
 precise kinds to refine the remaining parameter kinds. For a shared take,
 require liveness of the captured references before allocation. These
-facts supply the actual callback step and a physical entry path for each covering filter.
+facts supply the callback step and a path for each covering filter.
 -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.LeanIR.Impure Fir.LeanIR.ImpureHygiene
@@ -215,6 +215,54 @@ theorem NamedHop.typedLocals (h : NamedHop a) {locals : LocalKinds}
   apply ((steps.extend h.caller).binding precise hit).ofRefines
   have ok := List.all_eq_true.mp fits (id, kind) mem
   simpa only [precise, found] using ok
+
+/-- The rest of the receiver inherits the layout checked at entry. The
+producer's precise runtime kind can differ from its compiled local kind. -/
+theorem OperandSteps.alignment {heap : OperandHeap} {start ready : MachineState}
+    {extra : LocalKinds} {ctx : Fir.Wasm.Context} {program : Fir.LeanIR.ImpureProgram}
+    {body rest : LCNF.Code .impure}
+    (steps : OperandSteps start ready extra heap)
+    (entry : start.control = .code body) (atRest : ready.control = .code rest)
+    (layout : ConcreteResidualLocalAlignment ctx program body) :
+    ConcreteResidualLocalAlignment ctx program rest := by
+  induction steps generalizing rest with
+  | nil => exact Control.code.inj (entry.symm.trans atRest) ▸ layout
+  | @step _ _ d k _ _ _ _ pc _ _ ih =>
+    obtain ⟨_, updated, _⟩ := ih pc
+    rw [collectEffectiveLocalKindUpdates.eq_def] at updated
+    obtain ⟨_, head, _⟩ := FirBlueprint.Targets.exceptBindOk updated
+    have eq : k = rest := Control.code.inj atRest
+    exact eq ▸ (ih pc).letContinuation head
+
+/-- The application site is determined by the lowered receiver and the
+source operand reads. No manually chosen argument code, destination
+kind, or closure lookup is required. -/
+theorem NamedHop.adaptedSite {s ready : MachineState} {fn : Name} {d : LCNF.Decl .impure}
+    {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps} (h : NamedHop a)
+    {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function} {labels : FirTalos.LabelContext}
+    {filter : Option (Array Name)} {decl : LCNF.LetDecl .impure} {k : LCNF.Code .impure}
+    {args : Array (LCNF.Arg .impure)} {vs : Array Value} {extra : LocalKinds} {target : Wasm.Program}
+    (unique : s.program.NamesUnique)
+    (lowered : lowerWithClosureTargetFilter s.program filter = .ok sm)
+    (mem : sf ∈ sm.functions) (same : sf.name = h.receiver.name)
+    (hygiene : declHygienic h.receiver = true)
+    (steps : OperandSteps h.entry ready extra) (control : ready.control = .code (.let decl k))
+    (value : decl.value = .fvar h.parameter args) (nonempty : args.isEmpty = false)
+    (read : evalArgs ready.env args = .ok vs)
+    (adapted : CodeAdapted (loweredContext s.program filter sf) sm sf labels (.let decl k) target) :
+    ∃ site : SaturatedClosureCallSite (loweredContext s.program filter sf) decl ready.env,
+      site.closureId = h.parameter ∧ site.args = args ∧
+      site.sourceClosure = .object (.heap s.runtime.nextLocation) ∧ site.semanticArgs = vs := by
+  have layout := lowered_alignment unique h.found lowered mem same h.internal hygiene
+  have aligned := steps.alignment rfl control layout
+  have hit := (h.transfer steps (h.clearOfHygiene steps hygiene)).2.2.1
+  obtain ⟨_, _, _, _, _, compiled, _⟩ := CodeAdapted.let_eq adapted
+  obtain ⟨site, src, sem, argsEq, idEq, _⟩ :=
+    closure_compiled_witness (names := filter) value nonempty compiled hit read
+      (fun kind eq => aligned.letHead (by
+        simp [effectiveLetValueKind, letValueKind, value, eq, Bind.bind, Except.bind,
+          Pure.pure, Except.pure])) rfl
+  exact ⟨site, idEq, argsEq, src, sem⟩
 
 /-- Construct the source transition used by every covering dispatch. A
 matching numeric prefix is still required for each physical execution. -/

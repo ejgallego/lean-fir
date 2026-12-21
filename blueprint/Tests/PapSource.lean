@@ -198,33 +198,26 @@ private def ctx (route : Route) (n : UInt64) : Fir.Wasm.Context :=
   { program := (start route n).program, cachedDeclarations := #[]
     localKinds := [(x, .uint64), (j, .object), (z, .tobject), (r, .object)] }
 
-private def site (route : Route) (n : UInt64) :
-    SaturatedClosureCallSite (ctx route n) applyDecl (ready route n).env where
-  closureId := j
-  closureKind := .object
-  sourceClosure := .object (.heap (boxed route n).runtime.nextLocation)
-  args := #[.fvar z]
-  argumentCode := [.localGet z]
-  argumentKinds := #[.tobject]
-  semanticArgs := #[.object (.heap (hop route n).entry.runtime.nextLocation)]
-  resultKind := .object
-  valueEq := rfl
-  kindEq := rfl
-  closureCompiled := rfl
-  argumentsCompiled := rfl
-  argumentsEvaluated := by
-    simp [evalArgs, evalArg, ready, MachineState.continueWith, List.mapM_cons,
-      Bind.bind, Except.bind, Pure.pure, Except.pure]
-  nonempty := rfl
-  sourceLookup := rfl
-  resultCompiled := rfl
-  selectedTargetsFromProgram := fun mem => mem
+private theorem receiverClean (route : Route) (n : UInt64) :
+    Fir.LeanIR.ImpureHygiene.declHygienic (hop route n).receiver = true := by
+  change Fir.LeanIR.ImpureHygiene.declHygienic (receiver route.keepBox) = true
+  cases route.keepBox <;> cbv
+
+private theorem suppliedBox (route : Route) (n : UInt64) :
+    evalArgs (ready route n).env #[.fvar z] =
+      .ok #[.object (.heap (hop route n).entry.runtime.nextLocation)] := by
+  simp [evalArgs, evalArg, ready, MachineState.continueWith, List.mapM_cons,
+    Bind.bind, Except.bind, Pure.pure, Except.pure]
 
 -- Parameter 1 is the closure. A second box in the receiver must preserve it.
-private theorem entryPaths (route : Route) (n : UInt64) :
+private theorem entryPaths (route : Route) (n : UInt64)
+    (site : SaturatedClosureCallSite (ctx route n) applyDecl (ready route n).env)
+    (closure : site.closureId = (hop route n).parameter)
+    (row : site.args = #[.fvar z])
+    (vs : site.semanticArgs = #[.object (.heap (hop route n).entry.runtime.nextLocation)]) :
     (∃ fuel, NamedEntry.CoreSteps fuel (start route n) (advance (pending route n))) ∧
     CallbackSource (ready route n) (advance (pending route n)) applyDecl (.return (selected route.keepBox)) target
-      (caps route n ++ (site route n).semanticArgs) (.return y) ∧
+      (caps route n ++ site.semanticArgs) (.return y) ∧
     takeClosureApplication (replayBoxes (hop route n).before.runtime (receiverBox n))
       (boxed route n).runtime.nextLocation =
       .ok ((advance (pending route n)).runtime, target.name, kinds.size, caps route n) ∧
@@ -232,18 +225,17 @@ private theorem entryPaths (route : Route) (n : UInt64) :
       (hop route n).before.runtime.nextLocation =
       some {Fir.Wasm.Concrete.semanticBoxCell (.uint64 n) with rc}) ∧
     ∀ filter, PapCoverage (ctx route n).program filter →
-      PrefixDispatch (hop route n) n (selectSite filter (site route n)) filter
-        (withWitness (CallbackReady [(z, .object)] (site route n).args (site route n).semanticArgs
+      PrefixDispatch (hop route n) n (selectSite filter site) filter
+        (withWitness (CallbackReady [(z, .object)] site.args site.semanticArgs
           .object (CallbackState (advance (pending route n)))) NumericHop.mapped) := by
-  refine Exists.elim ((hop route n).dispatch_of_evaluated (site route n)
+  refine Exists.elim ((hop route n).dispatch_of_evaluated site
     (k := .return (selected route.keepBox)) (body := .return y) (result := .object)
-    rfl ?_ ?_ (operands route n) rfl rfl ?_ rfl ?_ ?_ ?_ rfl rfl rfl ?_ n ?_ rfl) ?_
-  · change Fir.LeanIR.ImpureHygiene.declHygienic (receiver route.keepBox) = true
-    cases route.keepBox <;> cbv
+    rfl (receiverClean route n) ?_ (operands route n) rfl closure ?_ rfl ?_ ?_ ?_ rfl rfl ?_
+    ?_ n ?_ rfl) ?_
   · simp [target, decl, param, x, y, z]
   · intro actual classified
     have expected : actual = #[AbiKind.object] := by
-      change Array.mapM _ #[LCNF.Arg.fvar z] = some actual at classified
+      rw [row] at classified
       simp [supportedArgKind?, findLocalKind?, List.mapM_cons] at classified
       exact classified.symm
     rw [expected]
@@ -257,6 +249,9 @@ private theorem entryPaths (route : Route) (n : UInt64) :
   · change [target, receiver route.keepBox, mainDecl route.shared].Pairwise (fun a b => a.name ≠ b.name)
     simp [target, receiver, mainDecl, decl]
   · rfl
+  · have result : AbiKind.object = site.resultKind := Except.ok.inj site.kindEq
+    rw [← result]
+    rfl
   · intro l cell _ older hit _
     change l < 1 at older
     have zero : l = 0 := Nat.lt_one_iff.mp older
@@ -272,6 +267,7 @@ private theorem entryPaths (route : Route) (n : UInt64) :
     split at h <;> cases h
     decide +kernel
   · rintro t ⟨step, paths⟩
+    rw [vs] at step
     change coreStep (pending route n) = .next t at step
     simp only [advance, step]
     exact paths
@@ -528,7 +524,6 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
       ⟨heap, word, boxedStep, rfl, rfl⟩, ?_⟩
     · rw [mainBody]
       exact prologue (v.code ++ tailCode) frames
-    obtain ⟨toCallback, source, taken, liveBox, paths⟩ := entryPaths route n
     have memR : sf ∈ sm.functions := Array.mem_of_getElem? atR
     obtain ⟨pr, lr⟩ := lowered_layout (d := receiver route.keepBox) (name := `apply) (code := body route.keepBox)
       unique rfl l memR sameR rfl [(x,.uint64), (j,.object)] [(z,.tobject), (r,.object)]
@@ -550,7 +545,15 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
       rfl
     change CodeAdapted (loweredContext (program route) (filterFor route early) sf)
       sm sf [] (applyCode route.keepBox) call at adaptedCall
+    have atCall := (hop route n).adaptedSite (decl := applyDecl)
+      (k := .return (selected route.keepBox)) unique l memR sameR (receiverClean route n)
+      (operands route n) rfl rfl rfl (suppliedBox route n) adaptedCall
     rw [contextR] at adaptedCall
+    change loweredContext (boxed route n).program (filterFor route early) sf = _ at contextR
+    rw [contextR] at atCall
+    obtain ⟨chosen, atParam, argsAt, _, vs⟩ := atCall
+    obtain ⟨toCallback, source, taken, liveBox, paths⟩ :=
+      entryPaths route n (selectSite none chosen) atParam argsAt vs
     change findFVar? (functionBindings sf) z = some v.dst at dst
     have dstEq : v.dst = 2 := by rw [layoutR] at dst; exact Option.some.inj dst.symm
     have boxedDst := dst
@@ -558,9 +561,8 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
     have shape : v.receiverPrefix boxPrefix :=
       ⟨(hop route n).distinctBoxSlot params (by change j.name ≠ z.name; decide) dst,
         [], [], rfl, rfl, rfl⟩
-    have reads : readsBoxInputs [(z,.object)] sf v.dst #[.fvar z] = true := by
-      simp [dstEq, readsBoxInputs, boxedDst, findLocalKind?]
-    let chosen := selectSite (filterFor route early) (site route n)
+    have reads : readsBoxInputs [(z,.object)] sf v.dst chosen.args = true := by
+      simp [argsAt, dstEq, readsBoxInputs, boxedDst, findLocalKind?]
     obtain ⟨code, i, j, numeric, ri, readSlot, sameCall⟩ :=
       dispatchReturning (id := selected route.keepBox) chosen adaptedCall
     have actual : i = 3 := by rw [layoutR] at ri; exact Option.some.inj ri.symm
@@ -582,9 +584,9 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
       rcases route with ⟨shared, _⟩; cases shared <;> rfl
     cases Option.some.inj (old.symm.trans hit)
 
-    have producer := (hop route n).originEnv (site route n) (operands route n)
+    have producer := (hop route n).originEnv chosen (operands route n)
       (actual := #[.object]) (by
-        change Array.mapM _ #[LCNF.Arg.fvar z] = _
+        rw [argsAt]
         simp [supportedArgKind?, findLocalKind?, List.mapM_cons]) source
     have callback := (broad rfl).ofSemanticValueAtAbi (producer y .object rfl hit)
     -- The sharing observation uses the physical word returned by the
@@ -899,13 +901,34 @@ example (missing : Bool) : Fir.Wasm.Concrete.ClosureRetainCapacity (blockedHeap 
 
 end CaptureCounts
 
+-- An independent unfiltered call site for the negative control.
+private def directSite (n : UInt64) :
+    SaturatedClosureCallSite (ctx direct n) applyDecl (ready direct n).env where
+  closureId := j
+  closureKind := .object
+  sourceClosure := .object (.heap (boxed direct n).runtime.nextLocation)
+  args := #[.fvar z]
+  argumentCode := [.localGet z]
+  argumentKinds := #[.tobject]
+  semanticArgs := #[.object (.heap (hop direct n).entry.runtime.nextLocation)]
+  resultKind := .object
+  valueEq := rfl
+  kindEq := rfl
+  closureCompiled := rfl
+  argumentsCompiled := rfl
+  argumentsEvaluated := suppliedBox direct n
+  nonempty := rfl
+  sourceLookup := rfl
+  resultCompiled := rfl
+  selectedTargetsFromProgram := fun mem => mem
+
 -- The production criterion fails on this same entry for every n.
 -- This is independent of its restriction on the fixed capture descriptor.
 example (n : UInt64) :
-    ¬ Nonempty (SaturatedClosureCallResolution (ctx direct n) (ready direct n).runtime (site direct n)) := by
+    ¬ Nonempty (SaturatedClosureCallResolution (ctx direct n) (ready direct n).runtime (directSite n)) := by
   intro witness
-  have criterion : CallRefinement (site direct n) target kinds 2 := by
-    have iff := resolution_iff_refinement (site direct n) (rt := (ready direct n).runtime)
+  have criterion : CallRefinement (directSite n) target kinds 2 := by
+    have iff := resolution_iff_refinement (directSite n) (rt := (ready direct n).runtime)
       (loc := 1) (fn := `project) (arity := 3) (fixed := caps direct n)
       (target := target) (ks := kinds) (body := .return y)
       (callee := (advance (pending direct n)).env)
@@ -1114,7 +1137,7 @@ run_cmd do
       let .localGet 0 :: .call b :: .localSet dst :: .localGet 1 :: _ := recv.body
         | throwError "receiver prefix"
       let extra := [(z, AbiKind.object)]
-      let row := (site direct 0).args
+      let row := (directSite 0).args
       unless dst == 2 && readsBoxInputs extra sf dst row &&
           !readsBoxInputs extra sf 1 row && !readsBoxInputs [] sf dst row &&
           !readsBoxInputs ((z, .tagged) :: extra) sf dst row do
