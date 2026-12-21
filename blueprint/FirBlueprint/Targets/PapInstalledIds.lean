@@ -9,13 +9,13 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 runtime import, so the runtime-operation table is never larger than the module's
 import table. -/
 theorem runtimeOperations_le_imports
-    {program : Fir.LeanIR.ImpureProgram}
+    {program : Fir.LeanIR.ImpureProgram} {filter : Option (Array Name)}
     {sm : Fir.Wasm.Module}
-    (lowered : Fir.Wasm.lower program = .ok sm) :
+    (lowered : Fir.Wasm.lowerWithClosureTargetFilter program filter = .ok sm) :
     sm.runtimeOperations.size ≤ sm.imports.size := by
   obtain ⟨operations, _, _⟩ :=
-    closureTables_of_lower (names := none) (program := program) lowered
-  obtain ⟨_, importsEq, _⟩ := LoweredInternalDeclaration.imports_of_lower lowered
+    closureTables_of_lower lowered
+  obtain ⟨_, _, importsEq, _⟩ := lowerWithClosureTargetFilter_parts lowered
   rw [operations, importsEq, Array.size_append, Array.size_mapIdx]
   exact Nat.le_add_right _ _
 
@@ -23,12 +23,12 @@ theorem runtimeOperations_le_imports
 import table fits Wasm32 supplies both installed closure target and descriptor
 IDs in any witness carrying the module's closure tables. -/
 theorem papIds_of_call
-    {program : Fir.LeanIR.ImpureProgram}
+    {program : Fir.LeanIR.ImpureProgram} {filter : Option (Array Name)}
     {sm : Fir.Wasm.Module}
     {fn : Name} {arity fixed : Nat}
     {fields : Array AbiKind} {kind : AbiKind}
     {id : Nat} {witness : RefinementWitness}
-    (lowered : Fir.Wasm.lower program = .ok sm)
+    (lowered : Fir.Wasm.lowerWithClosureTargetFilter program filter = .ok sm)
     (call : callIndex? sm (.runtime (.partialApply fn arity fixed fields kind)) = some id)
     (dispatch : witness.closureDispatch = sm.closureDispatch)
     (descriptors : witness.closureDescriptors = sm.closureDescriptors)
@@ -37,7 +37,7 @@ theorem papIds_of_call
       closureTargetId witness.closureDispatch fn = .ok tid ∧
       closureDescriptorId witness.closureDescriptors fields = .ok did := by
   obtain ⟨operations, targets, descriptorsTable⟩ :=
-    closureTables_of_lower (names := none) (program := program) lowered
+    closureTables_of_lower lowered
   have member := runtimeOperation_of_callIndex lowered call
   rw [← operations] at member
   obtain ⟨targetCount, fieldCount⟩ := closureTableSizes_le sm.runtimeOperations

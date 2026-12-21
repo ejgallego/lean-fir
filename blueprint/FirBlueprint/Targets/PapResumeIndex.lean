@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.ClosureImportOrigin
 import FirBlueprint.Targets.ExceptBind
 import FirTalos.ConcreteFinalLcnfTyping
 import FirTalos.ConcreteReuseCapacityCacheCorrectness
@@ -94,57 +95,6 @@ theorem saturatedClosure_targetFunction_of_adapt
   have sig := function_preserves_signature row
   exact ⟨bound, fn, found, by simp [Wasm.Function.numParams, sig.1, n], by simp [sig.2.2, one]⟩
 
-private theorem lowerWithClosureTargetFilter_parts
-    {program : Fir.LeanIR.ImpureProgram}
-    {closureTargets? : Option (Array Name)}
-    {sm : Fir.Wasm.Module}
-    (lowered : Fir.Wasm.lowerWithClosureTargetFilter program closureTargets? = .ok sm) :
-    program.decls.filterMapM
-        (Fir.Wasm.lowerDeclWithClosureCandidates program
-          (Fir.Wasm.cachedDeclarationNames program)
-          (closureTargets?.map fun names =>
-            program.decls.filter fun target => names.contains target.name)) =
-      .ok sm.functions ∧
-    ∃ externalImports,
-      sm.imports =
-          (Fir.Wasm.collectRuntimeOps sm.functions).mapIdx
-              Fir.Wasm.runtimeImport ++ externalImports ∧
-        (program.decls.filterMapM (fun declaration =>
-            match declaration.value with
-            | .extern _ => do
-                match Fir.Wasm.externalImport declaration with
-                | .ok import_ => return some import_
-                | .error error => throw (Fir.Wasm.CompileError.abi error)
-            | .code _ => pure none) :
-          Except Fir.Wasm.CompileError (Array Fir.Wasm.Import)) =
-            .ok externalImports := by
-  unfold Fir.Wasm.lowerWithClosureTargetFilter at lowered
-  dsimp only [Bind.bind, Except.bind] at lowered
-  cases functionsEq :
-      program.decls.filterMapM
-          (Fir.Wasm.lowerDeclWithClosureCandidates program
-            (Fir.Wasm.cachedDeclarationNames program)
-            (closureTargets?.map fun names =>
-              program.decls.filter fun target => names.contains target.name)) with
-  | error error =>
-      rw [functionsEq] at lowered
-      contradiction
-  | ok functions =>
-      rw [functionsEq] at lowered
-      dsimp only at lowered
-      by_cases operations :
-          (Fir.Wasm.collectRuntimeOps functions).all
-              Fir.Wasm.RuntimeOp.abiWellFormed = true
-      · simp only [operations, ↓reduceIte] at lowered
-        split at lowered
-        · contradiction
-        · rename_i externalImports externalEq
-          simp only [pure, Except.pure, Except.ok.injEq] at lowered
-          subst sm
-          exact ⟨rfl, externalImports, rfl, externalEq⟩
-      · simp only [operations, throw, throwThe, MonadExceptOf.throw] at lowered
-        contradiction
-
 private theorem findImportTarget?_eq_none_of_lowerWithClosureTargetFilter
     {program : Fir.LeanIR.ImpureProgram}
     {closureTargets? : Option (Array Name)}
@@ -157,20 +107,8 @@ private theorem findImportTarget?_eq_none_of_lowerWithClosureTargetFilter
     (declarationFound : program.findDecl? declarationName = some declaration)
     (bodyEq : declaration.value = .code sourceCode) :
     FirTalos.findImportTarget? sm (.declaration declarationName) = none := by
-  obtain ⟨_, externalImports, importsEq, externalMappedArray⟩ :=
+  obtain ⟨_, externalImports, importsEq, externalMappedList⟩ :=
     lowerWithClosureTargetFilter_parts lowered
-  have externalMappedList :
-      (program.decls.toList.filterMapM (fun sourceDeclaration =>
-            match sourceDeclaration.value with
-            | .extern _ => do
-                match Fir.Wasm.externalImport sourceDeclaration with
-                | .ok import_ => return some import_
-                | .error error => throw (Fir.Wasm.CompileError.abi error)
-            | .code _ => pure none) :
-        Except Fir.Wasm.CompileError (List Fir.Wasm.Import)) =
-          .ok externalImports.toList := by
-    rw [← Array.toList_filterMapM, externalMappedArray]
-    rfl
   have declarationMember : declaration ∈ program.decls.toList := by
     obtain ⟨_, index, inBounds, selected, _⟩ :=
       Array.find?_eq_some_iff_getElem.mp declarationFound
