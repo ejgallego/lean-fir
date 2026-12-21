@@ -559,15 +559,16 @@ theorem NamedHop.readyFlow (h : NamedHop a)
     simpa only [Option.map_some, sameRem] using found
   · simp [findClosureShape?] at found
 
-/-- Push the actual application and identify the result of a successful
-take from the live cell. No name, arity or capture row is supplied by
-the caller of this theorem. -/
+/-- Producer lets and a possible receiver retain preserve the closure
+passed by the caller. The first indirect application observes that
+closure and pushes its own frame, for any residual arity. -/
 theorem NamedHop.applyReceiver (h : NamedHop a)
-    {ready : MachineState} {extra : LocalKinds}
+    {prepared ready : MachineState} {extra : LocalKinds}
     {decl : LCNF.LetDecl .impure} {k : LCNF.Code .impure}
     {args : Array (LCNF.Arg .impure)} {vs : Array Value} {consumed : RuntimeState}
-    (steps : OperandSteps h.entry ready extra)
+    (steps : OperandSteps h.entry prepared extra)
     (clear : findLocalKind? extra h.parameter = none)
+    (retain : Retention prepared h.parameter s.runtime.nextLocation ready)
     (control : ready.control = .code (.let decl k))
     (call : decl.value = .fvar h.parameter args)
     (read : evalArgs ready.env args = .ok vs)
@@ -575,14 +576,55 @@ theorem NamedHop.applyReceiver (h : NamedHop a)
     (success : ∃ name arity fixed, takeClosureApplication ready.runtime s.runtime.nextLocation =
       .ok (consumed, name, arity, fixed)) :
     (∃ n, CoreSteps n a.start ready) ∧ ready.program = s.program ∧
+    ready.frames = h.entry.frames ∧ ready.env = prepared.env ∧
+    lookup ready.env h.parameter = some (.object (.heap s.runtime.nextLocation)) ∧
     coreStep ready = .next { pushBindFrame ready decl k with
       control := .invokeValue (.object (.heap s.runtime.nextLocation)) vs } ∧
     takeClosureApplication ready.runtime s.runtime.nextLocation =
       .ok (consumed, fn, d.params.size, caps) := by
-  obtain ⟨path, prog, hit, live, _⟩ := h.transfer steps clear
+  obtain ⟨⟨_, path⟩, prog, hit, live, _⟩ := h.transfer steps clear
+  obtain ⟨⟨_, kept⟩, program, env, frames, here⟩ := retain.transfer hit live
+  have lookupAt := (congrArg (fun e => lookup e h.parameter) env).trans hit
   obtain ⟨name, arity, fixed, take⟩ := success
-  obtain ⟨rfl, rfl, rfl⟩ := live.take take
-  exact ⟨path, prog, pushIndirect control call hit read nonempty, take⟩
+  obtain ⟨rfl, rfl, rfl⟩ := here.take take
+  exact ⟨⟨_, path.append kept⟩, program.trans prog, frames.trans steps.preserved.2,
+    env, lookupAt, pushIndirect control call lookupAt read nonempty, take⟩
+
+/-- At saturation, a successful take and the evaluated operands determine
+the callback entry. Neither the compiler's site nor a flow check is an
+input. The trace starts in the caller, before allocating the closure. -/
+theorem NamedHop.invokeSaturated (h : NamedHop a)
+    {prepared ready : MachineState} {extra : LocalKinds}
+    {decl : LCNF.LetDecl .impure} {k body : LCNF.Code .impure} {actual : Array AbiKind}
+    {args : Array (LCNF.Arg .impure)} {vs : Array Value} {consumed : RuntimeState}
+    (steps : OperandSteps h.entry prepared extra)
+    (clear : findLocalKind? extra h.parameter = none)
+    (retain : Retention prepared h.parameter s.runtime.nextLocation ready)
+    (control : ready.control = .code (.let decl k))
+    (call : decl.value = .fvar h.parameter args)
+    (read : evalArgs ready.env args = .ok vs)
+    (nonempty : args.isEmpty = false)
+    (classified : args.mapM (supportedArgKind? (extra ++
+      semanticParameterLocalKinds h.receiver.params.toList h.kinds.toList)) = some actual)
+    (fits : kindsRefine actual (ks.extract caps.size ks.size) = true)
+    (internal : d.value = .code body)
+    (success : ∃ name arity fixed, takeClosureApplication ready.runtime s.runtime.nextLocation =
+      .ok (consumed, name, arity, fixed)) :
+    let pending : MachineState := { pushBindFrame ready decl k with
+      control := .invokeValue (.object (.heap s.runtime.nextLocation)) vs }
+    (∃ n, CoreSteps n a.start ready) ∧ ready.frames = h.entry.frames ∧
+    lookup ready.env h.parameter = some (.object (.heap s.runtime.nextLocation)) ∧
+    takeClosureApplication ready.runtime s.runtime.nextLocation =
+      .ok (consumed, fn, d.params.size, caps) ∧
+    caps.size + vs.size = d.params.size ∧ coreStep ready = .next pending ∧
+    ∃ t, coreStep pending = .next t ∧ CallbackSource ready t decl k d (caps ++ vs) body ∧
+      t.runtime = consumed ∧ SemanticValuesAtAbi ks.toList (caps ++ vs).toList := by
+  obtain ⟨path, prog, frames, env, hit, push, take⟩ :=
+    h.applyReceiver steps clear retain control call read nonempty success
+  rw [env] at read
+  obtain ⟨arity, entered⟩ := a.invokeTyped decl k prog (steps.values h.caller classified fits read)
+    internal take
+  exact ⟨path, frames, hit, take, arity, push, entered⟩
 
 /-- Strict underapplication across a named call (such as `grow` advancing
 `1/3 → 2/3` or `3/5 → 4/5`). Uses an arity-only check on `h.body` together
@@ -624,8 +666,8 @@ theorem NamedHop.underapply_of_flow (h : NamedHop a)
     nextState.program = s.program ∧
     lookup nextState.env decl.fvarId = some (.object (.heap consumed.nextLocation)) ∧
     LivePap nextState.runtime consumed.nextLocation fn d.params.size (caps ++ vs) := by
-  obtain ⟨⟨_, path⟩, progEq, push, take⟩ :=
-    h.applyReceiver steps clear control call read nonempty success
+  obtain ⟨⟨_, path⟩, progEq, _, _, _, push, take⟩ :=
+    h.applyReceiver steps clear .direct control call read nonempty success
   obtain ⟨atReady, readySafe⟩ :=
     h.readyFlow callerShapes steps clear control template sameRem templateSafe
   obtain ⟨shape, found, _, contSafe, underShape, _⟩ :=

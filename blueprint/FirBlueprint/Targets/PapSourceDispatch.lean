@@ -98,40 +98,6 @@ theorem source_dispatch
   exact env.binding (parameter_kind_at_index names
     (Array.getElem?_eq_getElem hi) (Array.getElem?_eq_getElem hk))
 
-/-- Derive the actual invoke step from the short capture and the kinds of the
-residual arguments. Closure-flow checks concern the continuation. They are
-not needed for the arity or the internal entry. -/
-theorem NamedHop.invokeSaturated
-    {s ready : MachineState} {fn : Name} {d : LCNF.Decl .impure}
-    {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
-    (h : NamedHop a)
-    {ctx : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure}
-    (site : SaturatedClosureCallSite ctx decl ready.env)
-    {k body : LCNF.Code .impure} {extra : LocalKinds} {actual : Array AbiKind}
-    {consumed : RuntimeState}
-    (steps : OperandSteps h.entry ready extra)
-    (clear : findLocalKind? extra h.parameter = none)
-    (control : ready.control = .code (.let decl k))
-    (parameter : site.closureId = h.parameter)
-    (classified : site.args.mapM (supportedArgKind? (extra ++
-      semanticParameterLocalKinds h.receiver.params.toList h.kinds.toList)) = some actual)
-    (fits : kindsRefine actual (ks.extract caps.size ks.size) = true)
-    (internal : d.value = .code body)
-    (success : ∃ name arity fixed, takeClosureApplication ready.runtime s.runtime.nextLocation =
-      .ok (consumed, name, arity, fixed)) :
-    let pending : MachineState := { pushBindFrame ready decl k with
-      control := .invokeValue (.object (.heap s.runtime.nextLocation)) site.semanticArgs }
-    caps.size + site.semanticArgs.size = d.params.size ∧
-    coreStep ready = .next pending ∧
-    ∃ t, coreStep pending = .next t ∧ t.control = .code body ∧ t.frames = pending.frames := by
-  have call := site.valueEq
-  rw [parameter] at call
-  obtain ⟨_, progEq, push, take⟩ :=
-    h.applyReceiver steps clear control call site.argumentsEvaluated site.nonempty success
-  have rightTyped := steps.values h.caller classified fits site.argumentsEvaluated
-  obtain ⟨arity, t, invoke, callback, _⟩ := a.invokeTyped decl k progEq rightTyped internal take
-  exact ⟨arity, push, t, invoke, callback.control, callback.stack⟩
-
 /-- Construct the two source steps that enter the callback, then dispatch
 in every covering module. Given a successful take and an internal
 body, the operands determine the target, saturation and callback frame. -/
@@ -180,8 +146,9 @@ theorem source_dispatch_of_flow
         ∀ filter, PapCoverage ctx.program filter →
           EntersDirectBody (selectSite filter site) filter
             pending.runtime s.runtime.nextLocation d ks caps) := by
-  obtain ⟨arity, push, t, invoke, entered, same⟩ := h.invokeSaturated site
-    steps clear control parameter classified fits internal success
+  obtain ⟨_, _, _, _, arity, push, t, invoke, callback, _⟩ :=
+    h.invokeSaturated steps clear .direct control (parameter ▸ site.valueEq)
+      site.argumentsEvaluated site.nonempty classified fits internal success
   obtain ⟨atReady, readyFlow⟩ :=
     h.readyFlow callerShapes steps clear control template sameRem templateSafe
   rw [program] at readyFlow
@@ -190,7 +157,7 @@ theorem source_dispatch_of_flow
   cases Option.some.inj found
   refine ⟨contSafe, satDest ?_, _, t,
     source_dispatch h site program steps clear control parameter classified fits
-      push invoke entered same distinct unique caller output produces expects⟩
+      push invoke callback.control callback.stack distinct unique caller output produces expects⟩
   rw [site.argumentKinds_size, ← site.semanticArgs_size]
   exact arity
 

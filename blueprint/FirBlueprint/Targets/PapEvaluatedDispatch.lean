@@ -262,10 +262,11 @@ theorem NamedHop.dispatch_of_evaluated
   obtain ⟨actual, classified⟩ := h.classified_of_evalArgs steps site.argumentsEvaluated
   have abi := fits actual classified
   obtain ⟨consumed, taken⟩ := h.take_of_live steps alive
-  obtain ⟨_, push, t, invoke, entered, same⟩ := h.invokeSaturated site steps clear control
-    parameter classified abi internal ⟨_, _, _, taken⟩
+  obtain ⟨_, _, _, _, _, push, t, invoke, callback, _⟩ :=
+    h.invokeSaturated steps clear .direct control (parameter ▸ site.valueEq)
+      site.argumentsEvaluated site.nonempty classified abi internal ⟨_, _, _, taken⟩
   exact ⟨t, invoke, compiled_dispatch h site program steps clear control parameter classified
-    abi push invoke entered same distinct unique (h.typedLocals steps locals)
+    abi push invoke callback.control callback.stack distinct unique (h.typedLocals steps locals)
     output produces expects space n room effect⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
