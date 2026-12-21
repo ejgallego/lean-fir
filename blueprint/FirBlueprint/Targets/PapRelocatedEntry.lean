@@ -203,15 +203,14 @@ private theorem run_direct_row (site : SaturatedClosureCallSite ctx decl env)
   rw [codeEq, split, List.append_assoc, ← direct]
   exact run
 
-/-- For the same typed source entry, independently follow the ordinary
-and closed dispatches to their first matching direct-call bodies. Each
-module supplies its own adaptation, store, bindings, and continuation.
-Only the selected declaration and the source split are shared. -/
-theorem typed_dispatch_both (site : SaturatedClosureCallSite ctx decl env)
+/-- The source entry fixes the direct-call row for any lowering with
+syntactic coverage. Adaptation, store and continuation belong to each
+module independently. -/
+theorem typed_dispatch (site : SaturatedClosureCallSite ctx decl env)
     {rt : RuntimeState} {calleeEnv : Env} {body : LCNF.Code .impure} {loc : Location}
     {consumed : RuntimeState} {fn : Name} {arity : Nat} {caps : Array Value}
     {d : LCNF.Decl .impure} {ks : Array AbiKind} {result : AbiKind}
-    (ordinary : ctx.closureCandidates? = none) (unique : ctx.program.NamesUnique)
+    (unique : ctx.program.NamesUnique)
     (take : Fir.LeanIR.Impure.takeClosureApplication rt loc =
       .ok (consumed, fn, arity, caps))
     (internal : d.value = .code body)
@@ -227,17 +226,19 @@ theorem typed_dispatch_both (site : SaturatedClosureCallSite ctx decl env)
     (produces : result.isObjectLike = true)
     (expects : site.resultKind.isObjectLike = true)
     (space : CaptureRoom rt loc caps) :
-    EntersDirectBody site none rt loc d ks caps ∧
-    EntersDirectBody (selectSite (targets ctx.program) site) (some (targets ctx.program))
-      rt loc d ks caps := by
+    ∀ filter, PapCoverage ctx.program filter →
+      EntersDirectBody (selectSite filter site) filter rt loc d ks caps := by
   obtain ⟨rfl, rfl, _, retained, row⟩ :=
     typed_saturated_branch site bind origin found distinct
       params caller callee output produces expects
-  have all : d ∈ (ctx.closureCandidates?.getD ctx.program.decls).toList := by
-    rw [ordinary, Option.getD_none, Array.mem_toList_iff]
-    exact Array.mem_of_find?_eq_some found
-  exact ⟨run_direct_row site none unique take found internal params all row space,
-    run_direct_row (selectSite (targets ctx.program) site) _ unique take found internal
-      params (Array.mem_toList_iff.mpr retained) row space⟩
+  intro filter coverage
+  refine run_direct_row (selectSite filter site) filter unique take found internal params ?_ row space
+  have mem := (mem_filteredDecls_iff ctx.program (targets ctx.program) d).mp
+    (Array.mem_toList_iff.mpr retained)
+  cases filter with
+  | none => exact Array.mem_toList_iff.mpr mem.1
+  | some names =>
+    exact (mem_filteredDecls_iff ctx.program names d).mpr
+      ⟨mem.1, (papCoverage_some_iff _ _).mp coverage _ mem.2⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

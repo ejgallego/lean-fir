@@ -2,7 +2,7 @@ import FirBlueprint.Targets.PapSourceDispatch
 import FirTalos.ConcreteSourceValidation
 
 /-!
-# Receiver allocations and the two dispatch paths
+# Receiver allocations across dispatch paths
 
 Read the source allocations once, newest first. Each module can realize
 them at its own addresses. Only the store before the named call (after
@@ -92,7 +92,7 @@ theorem PhysicalBoxes.of_budget {first : ConcreteRuntimeState} {w : RefinementWi
     exact ⟨_, .push scalar run kind step, by simpa using remaining⟩
 
 /-- A store before the named call and the physical operations in its receiver.
-The source log is common to both modules. The heaps are independent. -/
+The source log is common to all modules. The heaps are independent. -/
 def ReceiverStores (start : RuntimeState) (xs : List (Expr × Value))
     (last : ConcreteRuntimeState) (w : RefinementWitness) : Prop :=
   ∃ first, ConcreteRuntimeRel first w start ∧ PhysicalBoxes first xs last
@@ -174,11 +174,11 @@ private theorem push_runtime {ready pending : MachineState}
   rw [← push]
   rfl
 
-/-- One allocation log from the source suffices for both dispatch paths.
+/-- One allocation log from the source suffices for every covering filter.
 Start with the related concrete runtime at the named call, after any retain.
 The numeric call prefix, successful physical allocations and the read of
 the closure local are not established by this result. -/
-theorem receiver_dispatch_both
+theorem receiver_dispatch
     {s ready pending t : MachineState} {fn : Name} {d : LCNF.Decl .impure}
     {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
     (h : NamedHop a)
@@ -197,7 +197,7 @@ theorem receiver_dispatch_both
     (push : coreStep ready = .next pending) (invoke : coreStep pending = .next t)
     (entered : t.control = .code body) (same : t.frames = pending.frames)
     (distinct : (d.params.map (·.fvarId)).toList.Nodup)
-    (ordinary : ctx.closureCandidates? = none) (unique : ctx.program.NamesUnique)
+    (unique : ctx.program.NamesUnique)
     (caller : SemanticEnvAtLocalKinds ctx.localKinds ready.env)
     (output : effectiveDeclarationResultKind? d = some result)
     (produces : result.isObjectLike = true)
@@ -205,18 +205,16 @@ theorem receiver_dispatch_both
     (space : CaptureRoom pending.runtime s.runtime.nextLocation caps) :
     (∃ n, NamedEntry.CoreSteps n a.start t) ∧
     ∃ xs, pending.runtime = replayBoxes h.before.runtime xs ∧
-      DispatchFrom site none (ReceiverStores h.before.runtime xs)
-        (replayBoxes h.before.runtime xs) s.runtime.nextLocation d ks caps ∧
-      DispatchFrom (selectSite (targets ctx.program) site) (some (targets ctx.program))
-        (ReceiverStores h.before.runtime xs)
-        (replayBoxes h.before.runtime xs) s.runtime.nextLocation d ks caps := by
+      ∀ filter, PapCoverage ctx.program filter →
+        DispatchFrom (selectSite filter site) filter (ReceiverStores h.before.runtime xs)
+          (replayBoxes h.before.runtime xs) s.runtime.nextLocation d ks caps := by
   obtain ⟨path, _, _, _, paths⟩ :=
-    source_dispatch_both h site program steps clear control parameter classified fits
-      push invoke entered same distinct ordinary unique caller output produces expects
-  obtain ⟨full, filtered⟩ := paths space
+    source_dispatch h site program steps clear control parameter classified fits
+      push invoke entered same distinct unique caller output produces expects
   obtain ⟨xs, boxes⟩ := steps.boxes
   have effect : pending.runtime = replayBoxes h.before.runtime xs :=
     (push_runtime site control push).trans boxes
-  exact ⟨path, xs, effect, full.after_boxes effect, filtered.after_boxes effect⟩
+  exact ⟨path, xs, effect, fun filter coverage =>
+    EntersDirectBody.after_boxes (paths space filter coverage) effect⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

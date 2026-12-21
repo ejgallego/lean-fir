@@ -3,7 +3,7 @@ import FirBlueprint.Targets.PapRelocatedEntry
 import FirBlueprint.Targets.ReturnKindAt
 
 /-!
-# Source-derived callback entry in the two dispatchers
+# Source-derived callback entry across dispatchers
 
 Keep the ordinary and filtered modules' store and capacity conditions.
 Recover the typed callee from the source trace, before using either module.
@@ -41,10 +41,10 @@ theorem Capture.pointwise {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
     a.entry.body, a.entry.internal, site⟩
 
 /-- For a closure passed through one named parameter, the observed source
-entry supplies the callee premise of both dispatch paths. Only the
+entry supplies the callee premise of each dispatch path. Only the
 target paths require room to retain the captures. The paths stop
 at the direct body. They make no claim about return or its continuation. -/
-theorem source_dispatch_both
+theorem source_dispatch
     {s ready pending t : MachineState} {fn : Name} {d : LCNF.Decl .impure}
     {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
     (h : NamedHop a)
@@ -63,7 +63,7 @@ theorem source_dispatch_both
     (push : coreStep ready = .next pending) (invoke : coreStep pending = .next t)
     (entered : t.control = .code body) (same : t.frames = pending.frames)
     (distinct : (d.params.map (·.fvarId)).toList.Nodup)
-    (ordinary : ctx.closureCandidates? = none) (unique : ctx.program.NamesUnique)
+    (unique : ctx.program.NamesUnique)
     (caller : SemanticEnvAtLocalKinds ctx.localKinds ready.env)
     (output : effectiveDeclarationResultKind? d = some result)
     (produces : result.isObjectLike = true)
@@ -74,9 +74,9 @@ theorem source_dispatch_both
     takeClosureApplication pending.runtime s.runtime.nextLocation =
       .ok (t.runtime, d.name, ks.size, caps) ∧
     (CaptureRoom pending.runtime s.runtime.nextLocation caps →
-      EntersDirectBody site none pending.runtime s.runtime.nextLocation d ks caps ∧
-      EntersDirectBody (selectSite (targets ctx.program) site) (some (targets ctx.program))
-        pending.runtime s.runtime.nextLocation d ks caps) := by
+      ∀ filter, PapCoverage ctx.program filter →
+        EntersDirectBody (selectSite filter site) filter
+          pending.runtime s.runtime.nextLocation d ks caps) := by
   have call := site.valueEq
   rw [parameter] at call
   obtain ⟨path, _, _, take, callState, _, _, typed⟩ :=
@@ -90,7 +90,7 @@ theorem source_dispatch_both
   have env := typed.semanticEnv_of_bindParams
     (by rw [Array.length_toList, declarationParameterKinds?_size_of_some a.params]) callState.bound
   refine ⟨path, typed, callState, by rw [name, declarationParameterKinds?_size_of_some a.params]; exact take,
-    fun space => typed_dispatch_both site ordinary unique take callState.internal callState.bound
+    fun space => typed_dispatch site unique take callState.internal callState.bound
       (program ▸ a.pointwise)
     (program ▸ a.found)
     distinct (program ▸ a.params) caller ?_ output produces expects space⟩
@@ -133,9 +133,9 @@ theorem NamedHop.invokeSaturated
   exact ⟨arity, push, t, invoke, callback.control, callback.stack⟩
 
 /-- Construct the two source steps that enter the callback, then dispatch
-in both modules. Require a successful take and an internal body. The
-actual operands determine the target, saturation and callback frame. -/
-theorem source_dispatch_both_of_flow
+in every covering module. Given a successful take and an internal
+body, the operands determine the target, saturation and callback frame. -/
+theorem source_dispatch_of_flow
     {s ready : MachineState} {fn : Name} {d : LCNF.Decl .impure}
     {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
     (h : NamedHop a)
@@ -160,7 +160,7 @@ theorem source_dispatch_both_of_flow
     (success : ∃ name arity fixed, takeClosureApplication ready.runtime s.runtime.nextLocation =
       .ok (consumed, name, arity, fixed))
     (distinct : (d.params.map (·.fvarId)).toList.Nodup)
-    (ordinary : ctx.closureCandidates? = none) (unique : ctx.program.NamesUnique)
+    (unique : ctx.program.NamesUnique)
     (caller : SemanticEnvAtLocalKinds ctx.localKinds ready.env)
     (output : effectiveDeclarationResultKind? d = some result)
     (produces : result.isObjectLike = true)
@@ -177,9 +177,9 @@ theorem source_dispatch_both_of_flow
       takeClosureApplication pending.runtime s.runtime.nextLocation =
         .ok (t.runtime, d.name, ks.size, caps) ∧
       (CaptureRoom pending.runtime s.runtime.nextLocation caps →
-        EntersDirectBody site none pending.runtime s.runtime.nextLocation d ks caps ∧
-        EntersDirectBody (selectSite (targets ctx.program) site) (some (targets ctx.program))
-          pending.runtime s.runtime.nextLocation d ks caps) := by
+        ∀ filter, PapCoverage ctx.program filter →
+          EntersDirectBody (selectSite filter site) filter
+            pending.runtime s.runtime.nextLocation d ks caps) := by
   obtain ⟨arity, push, t, invoke, entered, same⟩ := h.invokeSaturated site
     steps clear control parameter classified fits internal success
   obtain ⟨atReady, readyFlow⟩ :=
@@ -189,8 +189,8 @@ theorem source_dispatch_both_of_flow
   rw [parameter, atReady] at found
   cases Option.some.inj found
   refine ⟨contSafe, satDest ?_, _, t,
-    source_dispatch_both h site program steps clear control parameter classified fits
-      push invoke entered same distinct ordinary unique caller output produces expects⟩
+    source_dispatch h site program steps clear control parameter classified fits
+      push invoke entered same distinct unique caller output produces expects⟩
   rw [site.argumentKinds_size, ← site.semanticArgs_size]
   exact arity
 

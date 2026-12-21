@@ -23,17 +23,18 @@ private theorem compileArgs_withClosureCandidates
       Fir.Wasm.compileArgs ctx args := by
   simp only [Fir.Wasm.compileArgs, compileArg_withClosureCandidates]
 
-/-- Restrict a `SaturatedClosureCallSite` to the closure-candidate table
-filtered by `names`, preserving all site data definitionally. -/
+/-- Use the same declaration table as lowering with this filter. -/
+def selectContext (ctx : Fir.Wasm.Context) (filter : Option (Array Name)) : Fir.Wasm.Context :=
+  { ctx with closureCandidates? :=
+      filter.map fun names => ctx.program.decls.filter fun d => names.contains d.name }
+
+/-- Change only the table used to compile dispatch. The source operands,
+bindings and result are independent of the lowering filter. -/
 def selectSite
     {ctx : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure} {env : Env}
-    (names : Array Name)
+    (filter : Option (Array Name))
     (site : SaturatedClosureCallSite ctx decl env) :
-    SaturatedClosureCallSite
-      { ctx with
-        closureCandidates? :=
-          some (ctx.program.decls.filter fun d => names.contains d.name) }
-      decl env where
+    SaturatedClosureCallSite (selectContext ctx filter) decl env where
   closureId := site.closureId
   closureKind := site.closureKind
   sourceClosure := site.sourceClosure
@@ -46,7 +47,7 @@ def selectSite
   kindEq := site.kindEq
   closureCompiled := site.closureCompiled
   argumentsCompiled := by
-    rw [compileArgs_withClosureCandidates]
+    rw [selectContext, compileArgs_withClosureCandidates]
     exact site.argumentsCompiled
   argumentsEvaluated := site.argumentsEvaluated
   nonempty := site.nonempty
@@ -54,27 +55,22 @@ def selectSite
   resultCompiled := site.resultCompiled
   selectedTargetsFromProgram := by
     intro candidate hMem
-    simp only [Option.getD_some, Array.toList_filter, List.mem_filter] at hMem
-    exact hMem.1
+    cases filter with
+    | none => exact hMem
+    | some names =>
+      simp only [selectContext, Option.map_some, Option.getD_some, Array.toList_filter, List.mem_filter] at hMem
+      exact hMem.1
 
-/-- Compiling the `.fvar` let-value of `site` in the restricted candidate
-context yields the exact restricted `compileClosureDispatch` sequence. -/
+/-- Compiling the application emits the dispatch for that same filter. -/
 theorem compileLetValue_selectSite
     {ctx : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure} {env : Env}
-    (names : Array Name)
+    (filter : Option (Array Name))
     (site : SaturatedClosureCallSite ctx decl env) :
-    Fir.Wasm.compileLetValue
-        { ctx with
-          closureCandidates? :=
-            some (ctx.program.decls.filter fun d => names.contains d.name) }
-        decl =
-      .ok (Fir.Wasm.compileClosureDispatch
-        { ctx with
-          closureCandidates? :=
-            some (ctx.program.decls.filter fun d => names.contains d.name) }
+    Fir.Wasm.compileLetValue (selectContext ctx filter) decl =
+      .ok (Fir.Wasm.compileClosureDispatch (selectContext ctx filter)
         decl.fvarId site.closureId site.resultKind site.argumentCode
         site.argumentKinds) := by
-  let site' := selectSite names site
+  let site' := selectSite filter site
   simp only [Fir.Wasm.compileLetValue, Fir.Wasm.letValueKind, site'.valueEq,
     site'.kindEq, site'.closureCompiled, site'.argumentsCompiled,
     site'.nonempty, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind,

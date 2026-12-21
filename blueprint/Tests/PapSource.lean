@@ -198,13 +198,8 @@ private def ctx (route : Route) (n : UInt64) : Fir.Wasm.Context :=
   { program := (start route n).program, cachedDeclarations := #[]
     localKinds := [(x, .uint64), (j, .object), (z, .tobject), (r, .object)] }
 
--- Both filters share the same data and differ only in the candidate set.
-private def filteredCtx (route : Route) (n : UInt64) (filter : Option (Array Name)) :=
-  { ctx route n with closureCandidates? := filter.map fun ns : Array Name =>
-      (ctx route n).program.decls.filter fun d => ns.contains d.name }
-
-private def site (route : Route) (n : UInt64) (filter : Option (Array Name) := none) :
-    SaturatedClosureCallSite (filteredCtx route n filter) applyDecl (ready route n).env where
+private def site (route : Route) (n : UInt64) :
+    SaturatedClosureCallSite (ctx route n) applyDecl (ready route n).env where
   closureId := j
   closureKind := .object
   sourceClosure := .object (.heap (boxed route n).runtime.nextLocation)
@@ -223,14 +218,7 @@ private def site (route : Route) (n : UInt64) (filter : Option (Array Name) := n
   nonempty := rfl
   sourceLookup := rfl
   resultCompiled := rfl
-  selectedTargetsFromProgram := by
-    intro candidate mem
-    cases filter with
-    | none => exact mem
-    | some names =>
-      simp only [filteredCtx, Option.map_some, Option.getD_some, Array.toList_filter,
-        List.mem_filter] at mem
-      exact mem.1
+  selectedTargetsFromProgram := fun mem => mem
 
 -- Parameter 1 is the closure. A second box in the receiver must preserve it.
 private theorem entryPaths (route : Route) (n : UInt64) :
@@ -243,16 +231,13 @@ private theorem entryPaths (route : Route) (n : UInt64) :
     (∃ rc, 1 ≤ rc ∧ findCell? (advance (pending route n)).runtime.heap
       (hop route n).before.runtime.nextLocation =
       some {Fir.Wasm.Concrete.semanticBoxCell (.uint64 n) with rc}) ∧
-    PrefixDispatch (hop route n) n (site route n) none
-      (withWitness (CallbackReady [(z, .object)] (site route n).args (site route n).semanticArgs .object
-        (CallbackState (advance (pending route n)))) NumericHop.mapped) ∧
-    PrefixDispatch (hop route n) n (selectSite (targets (ctx route n).program) (site route n))
-      (some (targets (ctx route n).program))
-      (withWitness (CallbackReady [(z, .object)] (site route n).args (site route n).semanticArgs .object
-        (CallbackState (advance (pending route n)))) NumericHop.mapped) := by
+    ∀ filter, PapCoverage (ctx route n).program filter →
+      PrefixDispatch (hop route n) n (selectSite filter (site route n)) filter
+        (withWitness (CallbackReady [(z, .object)] (site route n).args (site route n).semanticArgs
+          .object (CallbackState (advance (pending route n)))) NumericHop.mapped) := by
   refine Exists.elim ((hop route n).dispatch_of_evaluated (site route n)
     (k := .return (selected route.keepBox)) (body := .return y) (result := .object)
-    rfl ?_ ?_ (operands route n) rfl rfl ?_ rfl ?_ rfl ?_ ?_ rfl rfl rfl ?_ n ?_ rfl) ?_
+    rfl ?_ ?_ (operands route n) rfl rfl ?_ rfl ?_ ?_ ?_ rfl rfl rfl ?_ n ?_ rfl) ?_
   · change Fir.LeanIR.ImpureHygiene.declHygienic (receiver route.keepBox) = true
     cases route.keepBox <;> cbv
   · simp [target, decl, param, x, y, z]
@@ -298,6 +283,12 @@ private def program (route : Route) := (start route 0).program
 
 private def filterFor (route : Route) (early : Bool) := if early then some (targets (program route)) else none
 
+private theorem coverage (route : Route) (early : Bool) :
+    PapCoverage (program route) (filterFor route early) := by
+  cases early
+  · exact fun _ _ _ _ _ _ => True.intro
+  · exact papCoverage_targets _
+
 private def artifact (route : Route) (early : Bool) := do
   let sm ← (lowerWithClosureTargetFilter (program route) (filterFor route early)).toOption
   let m ← (FirTalos.adapt sm).toOption
@@ -315,7 +306,7 @@ private theorem applyPrinted : (`apply : Name).toString = "apply" := by
 attribute [local cbv_eval] projectPrinted applyPrinted mainPrinted
 
 private def receiverCtx (route : Route) (early : Bool) :=
-  filteredCtx route 0 (filterFor route early)
+  selectContext (ctx route 0) (filterFor route early)
 
 private def mainBindings : LocalKinds := [(u,.uint64), (p,.tobject), (c,.object), (r,.object)]
 
@@ -537,7 +528,7 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
       ⟨heap, word, boxedStep, rfl, rfl⟩, ?_⟩
     · rw [mainBody]
       exact prologue (v.code ++ tailCode) frames
-    obtain ⟨toCallback, source, taken, liveBox, ordinary, filtered⟩ := entryPaths route n
+    obtain ⟨toCallback, source, taken, liveBox, paths⟩ := entryPaths route n
     have memR : sf ∈ sm.functions := Array.mem_of_getElem? atR
     obtain ⟨pr, lr⟩ := lowered_layout (d := receiver route.keepBox) (name := `apply) (code := body route.keepBox)
       unique rfl l memR sameR rfl [(x,.uint64), (j,.object)] [(z,.tobject), (r,.object)]
@@ -569,7 +560,7 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
         [], [], rfl, rfl, rfl⟩
     have reads : readsBoxInputs [(z,.object)] sf v.dst #[.fvar z] = true := by
       simp [dstEq, readsBoxInputs, boxedDst, findLocalKind?]
-    let chosen := site route n (filterFor route early)
+    let chosen := selectSite (filterFor route early) (site route n)
     obtain ⟨code, i, j, numeric, ri, readSlot, sameCall⟩ :=
       dispatchReturning (id := selected route.keepBox) chosen adaptedCall
     have actual : i = 3 := by rw [layoutR] at ri; exact Option.some.inj ri.symm
@@ -581,14 +572,7 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
     have receiverBody : v.receiver.body = boxPrefix ++ (code ++ receiverTail route) := by
       rw [compiledR, sameCall]
       rfl
-    -- Select a dispatch once and use the same return proof in both cases.
-    have pathFor : PrefixDispatch (hop route n) n chosen (filterFor route early)
-        (withWitness (CallbackReady [(z, .object)] chosen.args chosen.semanticArgs .object
-          (CallbackState (advance (pending route n)))) NumericHop.mapped) := by
-      cases early
-      · exact ordinary
-      · exact filtered
-    have reached := NumericHop.Dispatch.project (pathFor v) rfl unique source
+    have reached := NumericHop.Dispatch.project (paths _ (coverage route early) v) rfl unique source
       (sf := sf) (ri := 3) (code := code) l params numeric shape receiverBody ri reads
       tailCode frames
     obtain ⟨value,hit,_,steps,after,ls,saved,w',physical,next,misses,loads,supplied,

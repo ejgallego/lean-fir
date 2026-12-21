@@ -9,7 +9,7 @@ import Fir.LeanIR.Hygiene
 Use a successful argument read to obtain a classification. Require the
 precise kinds to refine the remaining parameter kinds. For a shared take,
 require liveness of the captured references before allocation. These
-facts supply the actual callback step and the two physical entry paths.
+facts supply the actual callback step and a physical entry path for each covering filter.
 -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.LeanIR.Impure Fir.LeanIR.ImpureHygiene
@@ -216,7 +216,7 @@ theorem NamedHop.typedLocals (h : NamedHop a) {locals : LocalKinds}
   have ok := List.all_eq_true.mp fits (id, kind) mem
   simpa only [precise, found] using ok
 
-/-- Construct the source transition used by both compiled dispatches. A
+/-- Construct the source transition used by every covering dispatch. A
 matching numeric prefix is still required for each physical execution. -/
 theorem NamedHop.dispatch_of_evaluated
     {s ready : MachineState} {fn : Name} {d : LCNF.Decl .impure}
@@ -236,7 +236,7 @@ theorem NamedHop.dispatch_of_evaluated
       kindsRefine actual (ks.extract caps.size ks.size) = true)
     (internal : d.value = .code body)
     (alive : a.SharedCapturesLive)
-    (ordinary : ctx.closureCandidates? = none) (unique : ctx.program.NamesUnique)
+    (unique : ctx.program.NamesUnique)
     (locals : localKindsRefine (extra ++
       semanticParameterLocalKinds h.receiver.params.toList h.kinds.toList) ctx.localKinds = true)
     (output : effectiveDeclarationResultKind? d = some result)
@@ -254,20 +254,18 @@ theorem NamedHop.dispatch_of_evaluated
       .ok (t.runtime, d.name, ks.size, caps) ∧
     (∃ rc, 1 ≤ rc ∧ findCell? t.runtime.heap h.before.runtime.nextLocation =
       some {Fir.Wasm.Concrete.semanticBoxCell (.uint64 n) with rc}) ∧
-    PrefixDispatch h n site none
-      (withWitness (CallbackReady extra site.args site.semanticArgs result (CallbackState t))
-        NumericHop.mapped) ∧
-    PrefixDispatch h n (selectSite (targets ctx.program) site) (some (targets ctx.program))
-      (withWitness (CallbackReady extra site.args site.semanticArgs result (CallbackState t))
-        NumericHop.mapped) := by
+    ∀ filter, PapCoverage ctx.program filter →
+      PrefixDispatch h n (selectSite filter site) filter
+        (withWitness (CallbackReady extra site.args site.semanticArgs result (CallbackState t))
+          NumericHop.mapped) := by
   have clear := h.clearOfHygiene steps hygiene
   obtain ⟨actual, classified⟩ := h.classified_of_evalArgs steps site.argumentsEvaluated
   have abi := fits actual classified
   obtain ⟨consumed, taken⟩ := h.take_of_live steps alive
   obtain ⟨_, push, t, invoke, entered, same⟩ := h.invokeSaturated site steps clear control
     parameter classified abi internal ⟨_, _, _, taken⟩
-  exact ⟨t, invoke, compiled_dispatch_both h site program steps clear control parameter classified
-    abi push invoke entered same distinct ordinary unique (h.typedLocals steps locals)
+  exact ⟨t, invoke, compiled_dispatch h site program steps clear control parameter classified
+    abi push invoke entered same distinct unique (h.typedLocals steps locals)
     output produces expects space n room effect⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

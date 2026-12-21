@@ -6,7 +6,7 @@ import FirBlueprint.Targets.PapNamedPrefix
 import FirBlueprint.Targets.PapSnapshotLoads
 
 /-!
-# Executing a named transfer and both relocated dispatchers
+# Executing a named transfer and the relocated dispatcher
 
 The initial frame and the numeric shapes are inputs. The receiver store,
 closure address lookup and local value at dispatch follow. The take
@@ -283,8 +283,9 @@ theorem NamedHop.olderCell (h : NamedHop a) (n : UInt64)
   simp [replayBoxes, receiverBox, alloc, findCell?, next, heap, different, later]
 
 /-- On return from a projection the caller recovers exactly the number
-of extra references held immediately before the named call. Its captured arguments come from the earlier heap, so none can
-retain the fresh parent. The mapped address exists in both cases. -/
+of extra references held before the named call. The receiver only boxes
+its input before the take. A receiver-side retain would change the count.
+The earlier captures cannot refer to the fresh parent. -/
 theorem NumericHop.headerAfterTake (p : NumericHop h n)
     {rt : RuntimeState} {actual : ConcreteRuntimeState} {w : RefinementWitness}
     (taken : Fir.LeanIR.Impure.takeClosureApplication (replayBoxes h.before.runtime (receiverBox n))
@@ -346,12 +347,12 @@ theorem NumericHop.captureRoom (p : NumericHop h n) (space : InitialCaptureRoom 
 
 open private push_runtime from FirBlueprint.Targets.PapReceiverStores
 
-/-- The source enters the callback. Both modules reach the selected arm
-and push its captures. A supplied row reading the fresh UInt64 box
+/-- Any covering lowering of the source reaches the selected arm
+and pushes its captures. A supplied row reading the fresh UInt64 box
 or erased slots then enters the actual adapted callback.
 Its initial locals and post-match store relate to the source state `t`.
 Keep the actual take for clients that need to track older caller cells. -/
-theorem compiled_dispatch_both
+theorem compiled_dispatch
     {s ready pending t : MachineState} {fn : Name} {d : LCNF.Decl .impure}
     {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
     (h : NamedHop a)
@@ -370,7 +371,7 @@ theorem compiled_dispatch_both
     (push : coreStep ready = .next pending) (invoke : coreStep pending = .next t)
     (entered : t.control = .code body) (same : t.frames = pending.frames)
     (distinct : (d.params.map (·.fvarId)).toList.Nodup)
-    (ordinary : ctx.closureCandidates? = none) (unique : ctx.program.NamesUnique)
+    (unique : ctx.program.NamesUnique)
     (caller : SemanticEnvAtLocalKinds ctx.localKinds ready.env)
     (output : effectiveDeclarationResultKind? d = some result)
     (produces : result.isObjectLike = true)
@@ -384,27 +385,21 @@ theorem compiled_dispatch_both
       .ok (t.runtime, d.name, ks.size, caps) ∧
     (∃ rc, 1 ≤ rc ∧ findCell? t.runtime.heap h.before.runtime.nextLocation =
       some {semanticBoxCell (.uint64 n) with rc}) ∧
-    PrefixDispatch h n site none
-      (withWitness (CallbackReady extra site.args site.semanticArgs result (CallbackState t))
-        NumericHop.mapped) ∧
-    PrefixDispatch h n (selectSite (targets ctx.program) site) (some (targets ctx.program))
-      (withWitness (CallbackReady extra site.args site.semanticArgs result (CallbackState t))
-        NumericHop.mapped) := by
-  obtain ⟨path, typed, callState, take, paths⟩ := source_dispatch_both h site program steps clear control
-    parameter classified fits push invoke entered same distinct ordinary unique caller output
+    ∀ filter, PapCoverage ctx.program filter →
+      PrefixDispatch h n (selectSite filter site) filter
+        (withWitness (CallbackReady extra site.args site.semanticArgs result (CallbackState t))
+          NumericHop.mapped) := by
+  obtain ⟨path, typed, callState, take, paths⟩ := source_dispatch h site program steps clear control
+    parameter classified fits push invoke entered same distinct unique caller output
     produces expects
   have count : ready.runtime.nextLocation = h.before.runtime.nextLocation + 1 := by
     rw [← push_runtime site control push, effect]
     rfl
   rw [effect] at paths take
-  refine ⟨path, callState, take, receiverBoxLive take, ?_, ?_⟩
-  · intro p
-    obtain ⟨left, _⟩ := paths (p.captureRoom space)
-    exact left.prepend parameter room program unique distinct
-      output steps count typed (CallbackState t) (fun _ _ _ state => state _ _ take callState.bound) p
-  · intro p
-    obtain ⟨_, right⟩ := paths (p.captureRoom space)
-    exact right.prepend parameter room program unique distinct
-      output steps count typed (CallbackState t) (fun _ _ _ state => state _ _ take callState.bound) p
+  refine ⟨path, callState, take, receiverBoxLive take, ?_⟩
+  intro filter coverage p
+  exact EntersDirectBody.prepend (paths (p.captureRoom space) filter coverage) parameter room
+    program unique distinct output steps count typed (CallbackState t)
+    (fun _ _ _ state => state _ _ take callState.bound) p
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

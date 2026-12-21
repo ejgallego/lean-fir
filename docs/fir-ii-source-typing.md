@@ -67,7 +67,7 @@ with only its selected parameter known. Any caller supplying the same
 remaining arity can use this check. Follow its actual argument into
 the parameter table. A successful take at the live address identifies
 the exact target and captures. With an internal callback and the full
-remaining row, `source_dispatch_both_of_flow` constructs entry. With a
+remaining row, `source_dispatch_of_flow` constructs entry. With a
 shorter nonempty row, `NamedHop.underapply_of_flow` reaches the continuation
 with a fresh live closure. Both results keep the local check for the
 continuation. Neither claims that ownership permits every take.
@@ -107,7 +107,7 @@ value. Each module supplies successful concrete boxes for this list.
 Refinement extends the witness and preserves the closure pointer and
 both tables. The required runtime relation moves from the indirect call
 back to the named call, after any retain. The independent
-`source_dispatch_both` still accepts directly related stores at dispatch.
+`source_dispatch` still accepts directly related stores at dispatch.
 
 [Allocation](../blueprint/FirBlueprint/Targets/PapAllocationStores.lean)
 can supply that earlier relation. It starts with a related runtime at
@@ -136,7 +136,7 @@ runs the operand loads, partial application, local binding, optional
 retain, named arguments, internal call and receiver box. It derives
 the capture relation, receiver store and closure local. For a source
 prefix with that same single allocation,
-[compiled_dispatch_both](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
+[compiled_dispatch](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
 uses the source dispatch theorem to enter the selected arm in each
 module. The receiver stack is empty and the caller frame is saved.
 The broader source and store theorems remain available independently.
@@ -163,7 +163,7 @@ warm-call proofs share this argument.
 [Assembly](../blueprint/FirBlueprint/Targets/PapSnapshotLoads.lean)
 covers any typed prefix, including the empty row. An erased slot emits
 zero. For other slots use the projection import of the current module.
-Both paths in `compiled_dispatch_both` now continue through these loads
+Each path in `compiled_dispatch` continues through these loads
 with the saved frames unchanged. No new caller premise is needed.
 
 ## Recover facts from allocation
@@ -274,8 +274,8 @@ lookup to the initial Wasm local.
 One inversion of the observed source invocation gives both the bind
 and the runtime after taking the closure. Selection consumes the bind
 directly. At the matched arm, the take determines that same runtime.
-When the operand check succeeds, the two paths in
-[`compiled_dispatch_both`](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
+When the operand check succeeds, all covering lowerings in
+[`compiled_dispatch`](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
 each establish `FirTalos.Concrete.StateRelated` at the start of the
 callback. The state relation uses the function, locals, store and
 witness of that very execution. The two modules may use different

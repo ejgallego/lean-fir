@@ -1580,13 +1580,15 @@ Apply the resolver to the site. Execute its adapter cases in the
 related store and use determinism of instruction adaptation.
 :::
 
-:::definition "closure-target-selectedsite" (parent := "execution") (uses := "closure-target-candidates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.selectSite") (autoDeps := false)
-Replace the candidates of a call site by the selected declarations.
-The local lookup, argument compilation and evaluated values stay fixed.
+:::definition "closure-target-selectedsite" (parent := "execution") (uses := "closure-target-candidates") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.selectSite, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.selectContext") (autoDeps := false)
+Choose a new candidate table for a call site. An absent filter restores
+the whole declaration list. A list of names keeps the matching rows in
+declaration order. Local lookup, compiled arguments and evaluated values
+stay fixed.
 :::
 
 :::theorem "closure-target-sitecode" (parent := "execution") (uses := "closure-target-selectedsite") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compileLetValue_selectSite") (autoDeps := false)
-Compiling the original let value under this restriction yields
+Compiling the original let value with that table yields
 dispatch on the same argument code and kinds.
 :::
 
@@ -1784,18 +1786,20 @@ the internal function call and the result store. The path accommodates
 arbitrary caller operands, further instructions and enclosing frames.
 :::
 
-:::theorem "closure-target-relocated" (parent := "execution") (uses := "closure-target-directbody, closure-target-selectedsite, closure-target-scan, precise-local-semantics, semantic-binding-at-abi, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.typed_dispatch_both") (autoDeps := false)
-Given the take, an internal declaration and the typed parameter
-binding above, assume unique declaration
-names, ordinary initial selection and sufficient reference-count
-capacity for all captured aliases. Both ordinary lowering and lowering
-filtered by the partial-application scan enter the direct body for
-the same declaration and capture split. Each has its own header ID,
-matcher import, function index and number of failed tests.
+:::theorem "closure-target-relocated" (parent := "execution") (uses := "closure-target-directbody, closure-target-selectedsite, closure-target-scan, precise-local-semantics, semantic-binding-at-abi, closure-origin-room, closure-origin-sites") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.typed_dispatch") (autoDeps := false)
+Fix the source take, internal declaration and typed parameter binding.
+Assume unique declaration names and room to retain every captured alias.
+For any lowering with {bpref "closure-origin-sites"}[site coverage], the
+adapted dispatch enters the direct body for the same declaration and
+capture split. Ordinary lowering and filtering by the scan are two
+instances. Each may use a different header ID, matcher import, function
+index and number of failed tests.
 :::
 
-:::proof "closure-target-relocated" (uses := "closure-target-typedbranch, closure-origin-capacity, closure-target-adaptcases, closure-target-executable, closure-target-rowmatch, closure-target-rowselection, closure-target-rowexact")
-In each module construct the executable candidate list. The generated
+:::proof "closure-target-relocated" (uses := "closure-target-typedbranch, closure-origin-capacity, closure-target-adaptcases, closure-target-executable, closure-target-rowmatch, closure-target-rowselection, closure-target-rowexact, closure-target-coverage")
+The declaration belongs to the full table. With a filter,
+{bpref "closure-target-coverage"}[coverage] keeps its name. Construct
+the executable candidate list in that module. The generated
 row rules out an all-zero list. The first successful matcher identifies
 the live declaration. Unique names and uniqueness at this capture
 count determine its body. Invert adaptation to recover the import
@@ -1932,13 +1936,13 @@ declaration. Its body witnesses membership in the scan. The source lookup
 and the number of evaluated arguments supply the remaining facts.
 :::
 
-:::theorem "pap-source-dispatch" (parent := "execution") (tags := "conditional") (uses := "pap-source-hop, pap-source-operands, named-entry-internal, closure-target-directbody, closure-target-selectedsite, closure-target-scan, precise-local-semantics, pap-source-callback, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.source_dispatch_both") (autoDeps := false)
+:::theorem "pap-source-dispatch" (parent := "execution") (tags := "conditional") (uses := "pap-source-hop, pap-source-operands, named-entry-internal, closure-target-directbody, closure-target-selectedsite, closure-target-scan, precise-local-semantics, pap-source-callback, closure-origin-room, closure-origin-sites") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.source_dispatch") (autoDeps := false)
 At this source call assume a matching compiled site, typed caller
 locals, unique declaration names and distinct callback parameters.
-Keep the ordinary initial selection and object-like result kinds.
+Require object-like result kinds at the declaration and call site.
 Then the source reaches the observed entry with the entire argument
 row typed at the callback's formal kinds. Keep the binding and the
-take at this entry for both lowerings. For the target paths also require
+take fixed as the lowering changes. Require site coverage and
 {bpref "closure-origin-room"}[space to retain the captures]. Given its
 adapted code and related store, each module enters the direct body
 for the same function and capture count.
@@ -2015,13 +2019,13 @@ application, allocates the enlarged closure and binds the result.
 The heap cell and the new descriptor record the same length.
 :::
 
-:::theorem "pap-source-flow-dispatch" (parent := "execution") (tags := "conditional") (uses := "pap-source-hop, pap-source-operands, closure-remaining-arity, pap-source-callback, closure-target-directbody, closure-target-selectedsite, closure-target-scan, precise-local-semantics, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.source_dispatch_both_of_flow") (autoDeps := false)
+:::theorem "pap-source-flow-dispatch" (parent := "execution") (tags := "conditional") (uses := "pap-source-hop, pap-source-operands, closure-remaining-arity, pap-source-callback, closure-target-directbody, closure-target-selectedsite, closure-target-scan, precise-local-semantics, closure-origin-room, closure-origin-sites") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.source_dispatch_of_flow") (autoDeps := false)
 In the saturated dispatch setting, assume an internal callback, a
 successful take and the local receiver check above. The classified
 arguments must refine the whole remaining parameter row. Then the source
 enters the callback with typed arguments. The continuation passes the
 check with the destination shape cleared. The same conditional dispatch
-conclusions hold for both modules.
+conclusions hold for every covering filter.
 :::
 
 :::proof "pap-source-flow-dispatch" (uses := "pap-source-shape, pap-source-take, unified-reuse-closure-flow-step, pap-source-values, closure-origin-entry, pap-source-dispatch")
@@ -2119,10 +2123,10 @@ for the optional increment.
 Keep the resulting runtime relation for the receiver.
 :::
 
-:::theorem "pap-source-receiver" (parent := "execution") (tags := "conditional") (uses := "pap-source-stores, pap-source-hop, pap-source-operands, named-entry-internal, closure-origin-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiver_dispatch_both") (autoDeps := false)
+:::theorem "pap-source-receiver" (parent := "execution") (tags := "conditional") (uses := "pap-source-stores, pap-source-hop, pap-source-operands, named-entry-internal, closure-origin-room, closure-origin-sites") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiver_dispatch") (autoDeps := false)
 Keep the source, typing, module and capacity conditions of the named
 call. No condition on other live closures is needed. There is one
-source allocation list for both dispatchers. Each direct
+source allocation list for all covering filters. Each direct
 body is reached given its own receiver stores, adapted instructions,
 tables and local bindings.
 :::
@@ -2425,16 +2429,17 @@ The original arguments give only older references. Their cells
 are unchanged and none is the newly allocated parent.
 :::
 
-:::theorem "pap-source-compiled" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-hop, pap-source-operands, pap-source-retain, pap-source-ready, closure-target-selectedsite, finite_machine_steps, pap-source-callback, pap-source-initial-room") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.DispatchFrom.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.EntersDirectBody.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compiled_dispatch_both") (autoDeps := false)
+:::theorem "pap-source-compiled" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-hop, pap-source-operands, pap-source-retain, pap-source-ready, closure-target-selectedsite, finite_machine_steps, pap-source-callback, pap-source-initial-room, closure-origin-sites") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.DispatchFrom.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.EntersDirectBody.prepend, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.compiled_dispatch") (autoDeps := false)
 For a typed named transfer with observed saturated source entry and
-the matching single UInt64 allocation, take either compiled prefix.
+the matching single UInt64 allocation, choose any covering filter and
+its compiled prefix.
 Check the {bpref "pap-source-initial-room"}[capture counts] in the caller
 before allocation. A separate bound pays for any increment on the
 closure itself.
-Both modules reach the direct arm for the same callback and load the
+The module reaches the direct arm for the same callback and loads its
 captures. Each match attempt costs three steps. Each adapted load
-instruction costs one. When the receiver slot check passes, both
-paths extend through the supplied reads and internal call.
+instruction costs one. When the receiver slot check passes, the path
+extends through the supplied reads and internal call.
 At the first instruction the store and locals are related to the
 actual source runtime and environment. The source witness also
 identifies the saved bind frame and the exact take that produced
@@ -2443,7 +2448,7 @@ closure location to the address used for allocation. The
 {bpref "pap-source-live-box"}[fresh box stays live] even when the
 closure itself dies.
 The next section continues from
-these two states when the callback returns a parameter.
+these related states when the callback returns a parameter.
 The earlier route from receiver stores alone still reaches the
 capture boundary without that check.
 :::
