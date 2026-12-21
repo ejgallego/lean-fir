@@ -4,20 +4,22 @@ open Lean Lean.Compiler Fir.Wasm
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension
 
-/-- A compiled increment contains a compiled continuation. A persistent
-increment emits nothing. Otherwise recover the actual local and the
-runtime call, including the amount and check flag. -/
-theorem compileCode_inc_invert
-    {ctx : Context} {id : FVarId} {amount : Nat} {check persistent : Bool}
-    {k : LCNF.Code .impure} {tape : List Instruction}
-    (compiled : compileCode ctx (.inc id amount check persistent k) = .ok tape) :
+variable {ctx : Context} {id : FVarId} {amount : Nat} {check persistent : Bool}
+  {k : LCNF.Code .impure} {tape : List Instruction}
+
+/-- Both count operations compile the continuation first. A persistent
+operation needs no local. Otherwise successful compilation determines
+the read instruction and the existence of the local. -/
+private theorem count_invert (op : RuntimeOp)
+    (core : (do
+      let rest ← compileCodeCore ctx k
+      if persistent then return rest
+      let (object, _) ← liftCompileResult (getLocal ctx id)
+      return [object, .call (.runtime op)] ++ rest : CompileM _) = some (.ok tape)) :
     ∃ rest, compileCode ctx k = .ok rest ∧
-      if persistent then tape = rest else ∃ ins kind,
-        getLocal ctx id = .ok (ins, kind) ∧
-        tape = [ins, .call (.runtime (.inc amount check))] ++ rest := by
-  have core := finishCompileResult_eq_ok_iff.mp compiled
-  rw [compileCodeCore.eq_def] at core
-  simp only at core
+      if persistent then tape = rest else ∃ kind,
+        getLocal ctx id = .ok (.localGet id, kind) ∧
+        tape = [.localGet id, .call (.runtime op)] ++ rest := by
   cases tail : compileCodeCore ctx k with
   | none => rw [tail] at core; cases core
   | some r =>
@@ -25,14 +27,38 @@ theorem compileCode_inc_invert
     cases r with
     | error => cases core
     | ok xs =>
-      have ok := finishCompileResult_eq_ok_iff.mpr tail
-      refine ⟨xs, ok, ?_⟩
+      refine ⟨xs, finishCompileResult_eq_ok_iff.mpr tail, ?_⟩
       cases persistent with
-      | true => exact Except.ok.inj (compiled.symm.trans (compileCode_inc_persistent ok))
+      | true => cases core; rfl
       | false =>
-        cases localCode : getLocal ctx id with
-        | error => rw [localCode] at core; cases core
-        | ok pair =>
-          exact ⟨pair.1, pair.2, rfl, Except.ok.inj (compiled.symm.trans (compileCode_inc localCode ok))⟩
+        unfold getLocal at core ⊢
+        cases lookup : findLocalKind? ctx.localKinds id with
+        | none => rw [lookup] at core; cases core
+        | some kind =>
+          rw [lookup] at core
+          cases core
+          exact ⟨kind, rfl, rfl⟩
+
+/-- Invert the actual increment including its amount and check flag. -/
+theorem compileCode_inc_invert
+    (compiled : compileCode ctx (.inc id amount check persistent k) = .ok tape) :
+    ∃ rest, compileCode ctx k = .ok rest ∧
+      if persistent then tape = rest else ∃ kind,
+        getLocal ctx id = .ok (.localGet id, kind) ∧
+        tape = [.localGet id, .call (.runtime (.inc amount check))] ++ rest := by
+  have core := finishCompileResult_eq_ok_iff.mp compiled
+  rw [compileCodeCore.eq_def] at core
+  exact count_invert (.inc amount check) core
+
+/-- A decrement also preserves the optional number of object fields. -/
+theorem compileCode_dec_invert {fields : Option Nat}
+    (compiled : compileCode ctx (.dec id amount check persistent fields k) = .ok tape) :
+    ∃ rest, compileCode ctx k = .ok rest ∧
+      if persistent then tape = rest else ∃ kind,
+        getLocal ctx id = .ok (.localGet id, kind) ∧
+        tape = [.localGet id, .call (.runtime (.dec amount check fields))] ++ rest := by
+  have core := finishCompileResult_eq_ok_iff.mp compiled
+  rw [compileCodeCore.eq_def] at core
+  exact count_invert (.dec amount check fields) core
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension

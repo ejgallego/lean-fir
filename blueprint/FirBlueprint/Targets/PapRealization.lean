@@ -58,12 +58,11 @@ theorem Capture.fieldCount (a : Capture s fn d ks caps)
 construction. The two residual programs are still tied to their original
 source continuations. No precomputed PAP, retain, named or box row is needed. -/
 theorem NamedHop.realize (h : NamedHop a) (start : HopStart s)
-    {ck : AbiKind} {box : LCNF.LetDecl .impure} {x : FVarId}
+    {box : LCNF.LetDecl .impure} {x : FVarId}
     {tail : LCNF.Code .impure}
     (unique : s.program.NamesUnique)
     (lowered : lowerWithClosureTargetFilter s.program filter = .ok start.sm)
     (code : CodeAdapted start.ctx start.sm start.caller start.labels (.let a.decl a.cont) target)
-    (closure : Fir.Wasm.getLocal start.ctx a.decl.fvarId = .ok (.localGet a.decl.fvarId, ck))
     (size : ConcreteLocalFrameAligned start.caller s.runtime s.env start.initial start.ls start.w)
     (imports : start.sm.imports.size ≤ UInt32.size)
     (arity : d.params.size < UInt32.size)
@@ -90,7 +89,7 @@ theorem NamedHop.realize (h : NamedHop a) (start : HopStart s)
   obtain ⟨raw, fields, captures, pap, slot, kind, _, _, partials, operands,
       papIndex, binder, more, rfl⟩ := a.adaptedPap start.program code
   obtain ⟨retain, _, retained, call, rfl⟩ :=
-    h.pass.adapted h.control start.aligned binder closure more
+    h.pass.adapted h.control start.aligned binder more
   obtain ⟨_, _, named, index, j, rest, args, compiled, namedIndex, pos, cont, rfl⟩ :=
     h.adaptedCall start.program call
   obtain ⟨recv, receiver, boxKind, input, boxId, dst, after, atR, name, found, params,

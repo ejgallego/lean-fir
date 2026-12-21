@@ -97,7 +97,7 @@ theorem Counting.remaining_code
         (counts ++ branch ++ [.localSet 3, .localGet 3, .ret] ++ suffix) := by
   have focus := checkpoint.core.core.focus
   obtain ⟨counts, tail, front, last, whole⟩ :=
-    codeAdaptedWithSuffix_rcPrefix_split (q.capture_result_local spec.localKindsExact) focus.adapted
+    codeAdaptedWithSuffix_rcPrefix_split focus.adapted
   obtain ⟨branch, suffix, dispatchAdapted, tailEq⟩ :=
     q.caller_tail_tape_of_unfiltered spec.toConcreteSupportedFunction all last
   refine ⟨counts, branch, suffix, front, dispatchAdapted, q.countCode_adapt_length front, ?_⟩

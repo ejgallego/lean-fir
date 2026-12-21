@@ -60,7 +60,7 @@ theorem ExplicitReturn.inc {id : FVarId} {amount : Nat} {check persistent : Bool
   obtain ⟨rest, ok, shape⟩ := compileCode_inc_invert compiled
   split at shape
   · exact shape.symm ▸ tail ok
-  · obtain ⟨_, _, _, rfl⟩ := shape
+  · obtain ⟨_, _, rfl⟩ := shape
     rw [List.getLast?_append, tail ok]
     rfl
 

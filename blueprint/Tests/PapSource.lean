@@ -492,9 +492,9 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
       installed := rfl, layouts := rfl }
     obtain ⟨rows, j, tail, sf, call, slot, continuation, rfl, atR, sameR, params, dst,
         adaptedCall, compiledR, arity⟩ :=
-      (hop route n).realize setup (ck := .object) (n := n) (x := x)
+      (hop route n).realize setup (n := n) (x := x)
         (box := freshBox) (tail := applyCode route.keepBox)
-        unique l more rfl size imports (by change 3 < UInt32.size; decide +kernel)
+        unique l more size imports (by change 3 < UInt32.size; decide +kernel)
         reserve rfl rfl rfl
     let v := rows.hop
     have closure : Fir.Wasm.getLocal v.ctx c = .ok (.localGet c, .object) := rfl

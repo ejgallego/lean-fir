@@ -2539,8 +2539,9 @@ call. Next come the store to the named result slot and the adapted
 continuation, with the same enclosing labels.
 :::
 
-:::proof "pap-source-caller-code"
-Split the two let bindings and any intervening increment. The
+:::proof "pap-source-caller-code" (uses := "closure-inc-inversion")
+Split the two let bindings. A compiled increment already supplies
+the lookup of its operand. The
 forwarded argument rules out a nullary cached call. Deterministic
 argument compilation, import resolution and local lookup identify
 the instructions and slots.
@@ -2608,8 +2609,7 @@ so the local store preserves its size and the operand stack.
 
 :::theorem "pap-source-realize" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-lowering-context") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.localLayoutAligned_of_localKinds, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CodeAdapted.box_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.receiverBox, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture.fieldCount, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.realize") (autoDeps := false)
 For either lowering of a uniquely named program, start with an
-adapted caller at the partial application, the resolved closure local
-and an aligned invocation. The named receiver starts by boxing a
+adapted caller at the partial application and an aligned invocation. The named receiver starts by boxing a
 UInt64 from its parameters. Assume space for the closure and that
 box, an arity representable in Wasm32 and at most two to the power
 32 imports.
