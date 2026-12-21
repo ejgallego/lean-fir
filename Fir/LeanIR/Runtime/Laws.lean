@@ -1,0 +1,113 @@
+import Fir.LeanIR.Runtime.Execution
+
+/-!
+# Environment, scalar boxing and release laws
+-/
+
+namespace Fir.LeanIR.Impure
+
+open Lean
+open Lean.Compiler
+
+@[simp] theorem lookup_bind_self (env : Env) (fvarId : FVarId) (value : Value) :
+    lookup (bind env fvarId value) fvarId = some value := by
+  cases fvarId
+  simp [bind, lookup]
+
+theorem scalarFromType_uint8 (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.uint8 payload = .ok (.scalar (.uint8 payload.toUInt8)) := rfl
+
+theorem scalarFromType_uint16 (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.uint16 payload = .ok (.scalar (.uint16 payload.toUInt16)) := rfl
+
+theorem scalarFromType_uint32 (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.uint32 payload = .ok (.scalar (.uint32 payload.toUInt32)) := rfl
+
+theorem scalarFromType_uint64 (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.uint64 payload = .ok (.scalar (.uint64 payload)) := rfl
+
+theorem scalarFromType_usize (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.usize payload = .ok (.usize payload) := rfl
+
+theorem scalarFromType_float32 (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.float32 payload =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem scalarFromType_float (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.float payload =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem scalarFromType_object (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.object payload =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem scalarFromType_tobject (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.tobject payload =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem scalarFromType_tagged (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.tagged payload =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem scalarFromType_erased (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.erased payload =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem scalarFromType_void (payload : UInt64) :
+    scalarFromType LCNF.ImpureType.void payload =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem boxUsesTaggedRepresentation_uint8 (payload : UInt64) :
+    boxUsesTaggedRepresentation LCNF.ImpureType.uint8 payload =
+      decide (payload.toNat ≤ maxTaggedPayload) := rfl
+
+theorem boxUsesTaggedRepresentation_uint16 (payload : UInt64) :
+    boxUsesTaggedRepresentation LCNF.ImpureType.uint16 payload =
+      decide (payload.toNat ≤ maxTaggedPayload) := rfl
+
+theorem boxUsesTaggedRepresentation_uint32 (payload : UInt64) :
+    boxUsesTaggedRepresentation LCNF.ImpureType.uint32 payload =
+      decide (payload.toNat ≤ maxTaggedPayload) := rfl
+
+theorem boxUsesTaggedRepresentation_uint64 (payload : UInt64) :
+    boxUsesTaggedRepresentation LCNF.ImpureType.uint64 payload = false := rfl
+
+theorem boxUsesTaggedRepresentation_usize (payload : UInt64) :
+    boxUsesTaggedRepresentation LCNF.ImpureType.usize payload = false := rfl
+
+theorem boxUsesTaggedRepresentation_float32 (payload : UInt64) :
+    boxUsesTaggedRepresentation LCNF.ImpureType.float32 payload = false := rfl
+
+theorem boxUsesTaggedRepresentation_float (payload : UInt64) :
+    boxUsesTaggedRepresentation LCNF.ImpureType.float payload = false := rfl
+
+theorem unbox_tagged_uint8 (runtime : RuntimeState) (payload : UInt64) :
+    unbox runtime LCNF.ImpureType.uint8 (.object (.tagged payload)) =
+      .ok (.scalar (.uint8 payload.toUInt8)) := rfl
+
+theorem unbox_tagged_uint16 (runtime : RuntimeState) (payload : UInt64) :
+    unbox runtime LCNF.ImpureType.uint16 (.object (.tagged payload)) =
+      .ok (.scalar (.uint16 payload.toUInt16)) := rfl
+
+theorem unbox_tagged_uint32 (runtime : RuntimeState) (payload : UInt64) :
+    unbox runtime LCNF.ImpureType.uint32 (.object (.tagged payload)) =
+      .ok (.scalar (.uint32 payload.toUInt32)) := rfl
+
+theorem unbox_tagged_uint64 (runtime : RuntimeState) (payload : UInt64) :
+    unbox runtime LCNF.ImpureType.uint64 (.object (.tagged payload)) = .error .expectedScalar := rfl
+
+theorem unbox_tagged_usize (runtime : RuntimeState) (payload : UInt64) :
+    unbox runtime LCNF.ImpureType.usize (.object (.tagged payload)) = .error .expectedScalar := rfl
+
+theorem unbox_tagged_float32 (runtime : RuntimeState) (payload : UInt64) :
+    unbox runtime LCNF.ImpureType.float32 (.object (.tagged payload)) =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+theorem unbox_tagged_float (runtime : RuntimeState) (payload : UInt64) :
+    unbox runtime LCNF.ImpureType.float (.object (.tagged payload)) =
+      .error (.malformed "unbox has an unknown scalar result type") := rfl
+
+@[simp] theorem releaseResetField_erased (runtime : RuntimeState) :
+    releaseResetField runtime .erased = .ok runtime := rfl
+
+end Fir.LeanIR.Impure

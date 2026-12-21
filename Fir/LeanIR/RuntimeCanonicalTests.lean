@@ -1,4 +1,4 @@
-import Fir.LeanIR.Runtime
+import Fir.LeanIR.Runtime.Tests
 
 namespace Fir.LeanIR.RuntimeCanonicalTests
 
