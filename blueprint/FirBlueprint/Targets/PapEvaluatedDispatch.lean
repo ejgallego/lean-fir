@@ -304,8 +304,8 @@ theorem NamedHop.dispatch_of_evaluated
       some {Fir.Wasm.Concrete.semanticBoxCell (.uint64 n) with rc}) ∧
     ∀ filter, PapCoverage ctx.program filter →
       PrefixDispatch h n (selectSite filter site) filter
-        (withWitness (CallbackReady extra site.args site.semanticArgs result (CallbackState t))
-          NumericHop.mapped) := by
+        (withState (CallbackReady extra site.args site.semanticArgs result (CallbackState t))
+          NumericHop.callerFrame) := by
   have clear := h.clearOfHygiene steps hygiene
   obtain ⟨actual, classified⟩ := h.classified_of_evalArgs steps site.argumentsEvaluated
   have abi := fits actual classified

@@ -2152,7 +2152,7 @@ a UInt64 or a USize with those bits. The distinction between the two
 source types still matters to a box operation.
 :::
 
-:::definition "pap-source-numeric" (parent := "execution") (uses := "pap-source-i64, pap-source-immediate, pap-source-hop, pap-source-retain, pap-source-resources, pap-source-stores, physical-argument-row, closure-target-selectedsite, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PassCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiverBox, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.HopStart, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.HopRows, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.HopRows.hop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.addr, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.ReceiverCall, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.code, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.receiverPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.framesAtDispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.LoadedArm, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.Dispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PrefixDispatch") (autoDeps := false)
+:::definition "pap-source-numeric" (parent := "execution") (uses := "pap-source-i64, pap-source-immediate, pap-source-hop, pap-source-retain, pap-source-resources, pap-source-stores, physical-argument-row, closure-target-selectedsite, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PassCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiverBox, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.HopStart, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.HopRows, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.HopRows.hop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.addr, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.ReceiverCall, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.code, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.receiverPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.framesAtDispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.LoadedArm, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.Dispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PrefixDispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.reserve") (autoDeps := false)
 Start immediately before the caller reads the captures. Fix the
 adapted module, resolved hosts, caller, tables and related frame.
 The remaining rows depend on this invocation. They identify the
@@ -2280,6 +2280,11 @@ new local to the location allocated by the source box. The receiver
 keeps its frame size. The saved caller contains the newly bound pointer
 and the actual argument row above its original stack. Count every
 instruction through the call, three for the box and two per assignment.
+
+Any address space reserved in addition to the closure and receiver
+box remains available. Compute the closure size from the source row,
+including erased positions. The retain and immediate writes cost no
+allocation space.
 :::
 
 :::proof "pap-source-prefix" (uses := "pap-source-writes, pap-source-allocation, pap-source-steps, pap-source-boxes, physical-argument-row, pap-source-allocate, pap-source-canonical, pap-source-forwarded, pap-source-local-bound")
@@ -2379,16 +2384,16 @@ row supplies the {bpref "pap-source-parameters"}[local relation] for
 any environment bound from these arguments.
 :::
 
-:::definition "pap-source-ready" (parent := "execution") (uses := "pap-source-numeric, pap-source-supplied, pap-source-callentry, concrete-state-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CallbackReady, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CallbackState, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.mapped, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.withWitness") (autoDeps := false)
+:::definition "pap-source-ready" (parent := "execution") (uses := "pap-source-numeric, pap-source-supplied, pap-source-callentry, concrete-state-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CallbackReady, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CallbackState, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.mapped, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.withState, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.callerFrame") (autoDeps := false)
 At the capture boundary the destination still holds the fresh word
 under the witness for the matched store. When the slot check passes,
 require the supplied operand relation and the full path into the body.
 The callback postcondition refers to the function and locals reached
 by that path. At a source entry it asks for the
 {bpref "concrete-state-relation"}[state relation] at this witness.
-A further condition can record a fact about this same witness. Here
-we keep the mapping of the closure's location to its original address.
-The mapping alone says nothing about liveness.
+We retain the mapping of the closure's location to its original
+address and the budget for the caller at this very heap. The mapping
+alone says nothing about liveness.
 :::
 
 :::theorem "pap-source-live-box" (parent := "execution") (uses := "pap-source-numeric, pap-source-stores") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.boxAfterTake, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiverBoxLive") (autoDeps := false)
@@ -2444,7 +2449,9 @@ At the first instruction the store and locals are related to the
 actual source runtime and environment. The source witness also
 identifies the saved bind frame and the exact take that produced
 the callback heap. The final witness still maps the
-closure location to the address used for allocation. The
+closure location to the address used for allocation. The successful
+matcher preserves the heap cursor, so the caller's remaining address
+space is still available when the callback starts. The
 {bpref "pap-source-live-box"}[fresh box stays live] even when the
 closure itself dies.
 The next section continues from
@@ -2612,7 +2619,7 @@ heap frontier and extend the witness. The destination fits the frame,
 so the local store preserves its size and the operand stack.
 :::
 
-:::theorem "pap-source-realize" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-lowering-context") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.localLayoutAligned_of_localKinds, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CodeAdapted.box_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.receiverBox, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture.fieldCount, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.realize") (autoDeps := false)
+:::theorem "pap-source-realize" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-lowering-context") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.localLayoutAligned_of_localKinds, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CodeAdapted.box_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.receiverBox, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture.fieldCount, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.realize, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture.allocationBytes") (autoDeps := false)
 For either lowering of a uniquely named program, start with an
 adapted caller at the partial application and an aligned invocation. The named receiver starts by boxing a
 UInt64 from its parameters. Assume space for the closure and that

@@ -143,9 +143,9 @@ relates the fresh box in the receiver just before the result write. -/
 theorem NumericHop.Dispatch.project
     {extra : LocalKinds} {result : AbiKind} {id : FVarId}
     {ready : MachineState} {k : LCNF.Code .impure}
-    {keep : NumericHop h n → RefinementWitness → Prop}
+    {keep : NumericHop h n → RefinementWitness → MemoryState → Prop}
     (run : p.Dispatch site filter
-      (withWitness (CallbackReady extra site.args site.semanticArgs result (CallbackState t)) keep p))
+      (withState (CallbackReady extra site.args site.semanticArgs result (CallbackState t)) keep p))
     (program : s.program = ctx.program) (unique : ctx.program.NamesUnique)
     (source : CallbackSource ready t decl k d (caps ++ site.semanticArgs) (.return id))
     {sf : Fir.Wasm.Function} {front code suffix : Wasm.Program} {ri : Nat}
@@ -167,7 +167,7 @@ theorem NumericHop.Dispatch.project
         = .ok loads ∧
       instructions p.sm sf [] site.argumentCode = .ok supplied ∧
       ConcreteRuntimeRel after.host.runtime w t.runtime ∧ after.host.failure? = none ∧
-      p.w.Extends w ∧ keep p w ∧ p.framesAtDispatch ls saved ∧
+      p.w.Extends w ∧ keep p w after.host.runtime.heap ∧ p.framesAtDispatch ls saved ∧
       (∀ k, SemanticValueAtAbi k value ↔ PhysicalValueRel w k physical value) ∧
       (result.isObjectLike = true → PhysicalValueRel w .tobject physical value) ∧
       (∃ word, ls.get p.dst = some word ∧

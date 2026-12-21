@@ -95,11 +95,15 @@ has already been consumed. This records no liveness claim. -/
 def NumericHop.mapped (p : NumericHop h n) (w : RefinementWitness) : Prop :=
   w.locations.lookup? s.runtime.nextLocation = some p.addr
 
-/-- Carry a fact about the very witness used to enter this callback. -/
-def withWitness (post : NumericHop h n → LoadedArm → Prop)
-    (keep : NumericHop h n → RefinementWitness → Prop) (p : NumericHop h n)
+/-- Carry facts about the witness and heap at this callback entry. -/
+def withState (post : NumericHop h n → LoadedArm → Prop)
+    (keep : NumericHop h n → RefinementWitness → MemoryState → Prop) (p : NumericHop h n)
     (q : LoadedArm) : Prop :=
-  post p q ∧ keep p q.w
+  post p q ∧ keep p q.w q.after.host.runtime.heap
+
+/-- The caller keeps its address mapping and all unspent address space. -/
+def NumericHop.callerFrame (p : NumericHop h n) (w : RefinementWitness) (heap : MemoryState) : Prop :=
+  p.mapped w ∧ p.reserve heap
 
 /-- A dispatcher can start with the pre-box witness or its extension.
 Choose once at the receiver boundary, before invoking the matcher. -/
@@ -127,16 +131,16 @@ private theorem prependWith
             takeClosureApplication (replayBoxes h.before.runtime (receiverBox n))
               s.runtime.nextLocation = .ok (consumed, d.name, ks.size, caps) →
             ConcreteRuntimeRel q.after.host.runtime q.w consumed → q.after.host.failure? = none →
-            p.mapped q.w → post q) :
+            p.mapped q.w → p.reserve q.after.host.runtime.heap → post q) :
     p.Dispatch site filter post := by
   intro sf front code suffix ri lowered names numeric shape entry result rest frames
   obtain ⟨st,w₀,ls,saved,related,box,ext,dispatch,descriptors,installed,layouts,mapped,
-      hit,empty,clear,framesAt,pre⟩ := p.reach room (call lowered) shape entry rest frames
+      hit,empty,clear,framesAt,spare,pre⟩ := p.reach room (call lowered) shape entry rest frames
   obtain ⟨next,step,ready,finish⟩ := prepare lowered related box
   have index : findFVar? (functionBindings sf) h.parameter = some h.index :=
     parameterIndex h.distinct names h.valid
   rw [← parameter] at index
-  obtain ⟨_,_,fi,args,after,m,_,_,_,_,_,_,target,adapt,_,
+  obtain ⟨_,_,fi,args,after,m,_,_,_,_,_,_,target,adapt,_,cursor,
       ⟨w, consumed, app, kinds, growth, take, found, snapshot, runtime, clean⟩,run⟩ :=
     path lowered p.adapted p.resolved numeric ready (step.closureDispatch.trans dispatch)
       (step.closureDescriptors.trans descriptors) installed layouts
@@ -155,7 +159,8 @@ private theorem prependWith
     w, consumed, loads, supplied, vs, (ext.trans step).trans growth, take, runtime, clean, fields,
     arguments, split, values, ?_, finish _ growth rfl target values arguments full
       consumed take runtime (congrArg (fun st => st.host.failure?) clean.symm)
-      (growth.locations _ _ (step.locations _ _ mapped))⟩
+      (growth.locations _ _ (step.locations _ _ mapped))
+      (fun tail room => (spare tail room).of_heapCursor_eq cursor)⟩
   simpa only [empty, List.append_nil] using full
 
 /-- Dispatchers parameterized by the original receiver store still reach
@@ -168,7 +173,7 @@ theorem DispatchFrom.prepend
     (parameter : site.closureId = h.parameter) (room : RetainRoom a) :
     ∀ p : NumericHop h n, p.ReceiverCall → p.Dispatch site filter :=
   fun p call => prependWith p (fun _ => call) path parameter room fun {_ _ _} _ stores _ =>
-    ⟨_, .refl _, stores, fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial⟩
+    ⟨_, .refl _, stores, fun _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial⟩
 
 /-- The newly allocated local remains related under the post-match witness.
 When the supplied instructions read this box or erased slots, the callback
@@ -206,7 +211,7 @@ theorem EntersDirectBody.prepend {result : AbiKind}
         bindParams d.params (caps ++ site.semanticArgs) = .ok callee →
         FirTalos.Concrete.StateRelated sf rt callee q.after ls q.w) → post q sf ls) :
     PrefixDispatch h n site filter
-      (withWitness (CallbackReady extra site.args site.semanticArgs result post) NumericHop.mapped) := by
+      (withState (CallbackReady extra site.args site.semanticArgs result post) NumericHop.callerFrame) := by
   intro p
   apply prependWith (stores := fun c w => ConcreteRuntimeRel c w
     (replayBoxes h.before.runtime (receiverBox n)))
@@ -215,8 +220,8 @@ theorem EntersDirectBody.prepend {result : AbiKind}
   intro last w ls lowered _ box
   obtain ⟨next,v,ext,rel,read,val⟩ := box
   refine ⟨next, ext, rel, ?_⟩
-  intro q growth localEq target captured adapted loaded consumed take runtime clean mapped
-  refine ⟨?_, mapped⟩
+  intro q growth localEq target captured adapted loaded consumed take runtime clean mapped spare
+  refine ⟨?_, mapped, spare⟩
   have localRead : q.ls.get p.dst = some v := localEq.symm ▸ read
   have value := val.witnessExtension growth
   refine ⟨⟨v, localRead, value⟩, ?_⟩
@@ -387,8 +392,8 @@ theorem compiled_dispatch
       some {semanticBoxCell (.uint64 n) with rc}) ∧
     ∀ filter, PapCoverage ctx.program filter →
       PrefixDispatch h n (selectSite filter site) filter
-        (withWitness (CallbackReady extra site.args site.semanticArgs result (CallbackState t))
-          NumericHop.mapped) := by
+        (withState (CallbackReady extra site.args site.semanticArgs result (CallbackState t))
+          NumericHop.callerFrame) := by
   obtain ⟨path, typed, callState, take, paths⟩ := source_dispatch h site program steps clear control
     parameter classified fits push invoke entered same distinct unique caller output
     produces expects

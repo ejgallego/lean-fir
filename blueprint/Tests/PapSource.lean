@@ -226,8 +226,8 @@ private theorem entryPaths (route : Route) (n : UInt64)
       some {Fir.Wasm.Concrete.semanticBoxCell (.uint64 n) with rc}) ∧
     ∀ filter, PapCoverage (ctx route n).program filter →
       PrefixDispatch (hop route n) n (selectSite filter site) filter
-        (withWitness (CallbackReady [(z, .object)] site.args site.semanticArgs
-          .object (CallbackState (advance (pending route n)))) NumericHop.mapped) := by
+        (withState (CallbackReady [(z, .object)] site.args site.semanticArgs
+          .object (CallbackState (advance (pending route n)))) NumericHop.callerFrame) := by
   refine Exists.elim ((hop route n).dispatch_of_evaluated site
     (k := .return (selected route.keepBox)) (body := .return y) (result := .object)
     rfl (receiverClean route n) ?_ (operands route n) rfl closure ?_ rfl ?_ ?_ ?_ rfl rfl ?_
@@ -341,6 +341,14 @@ private theorem builds (route : Route) (early : Bool) : rows route early := by
 private def frame (n : UInt64) (word : Word32) (stack : List Wasm.Value) : Wasm.Locals :=
   ⟨[.i64 n], [.i32 (UInt32.ofNat word.value), .i32 0, .i32 0], stack⟩
 
+-- Exercise the full remaining address space after the prologue box,
+-- the two-slot closure (including the erased slot) and the receiver box.
+private def spareBytes : Nat :=
+  wordModulus - (heapBase + boxScalarAllocationBytes +
+    (ClosureLayout.ofCaptures #[.erased, .object]).allocationBytes + boxScalarAllocationBytes)
+
+example : spareBytes = 4294966144 := by decide +kernel
+
 -- Keep the callback entry visible in the path from the first caller
 -- instruction through both returns, including the intermediate witness.
 private def returnPath (route : Route) (n : UInt64) (early : Bool) (stack : List Wasm.Value)
@@ -366,6 +374,7 @@ private def returnPath (route : Route) (n : UInt64) (early : Bool) (stack : List
     NamedEntry.CoreSteps 2 (resumeReceiver (ready route n) t applyDecl (.return (selected route.keepBox)) old)
       ((hop route n).restored t (.object (.heap (selectedLocation route n)))) ∧
     ∃ cost sf fn st ls w saved ret, ∃ receiverLocals callerLocals : Wasm.Locals, ∃ physical,
+      st.host.runtime.heap.AddressSpaceBudget spareBytes ∧
       sf ∈ v.sm.functions ∧ sf.name = `project ∧ FirTalos.function v.sm sf = .ok fn ∧
       FirTalos.Concrete.StateRelated sf (advance (pending route n)).runtime
         (advance (pending route n)).env st ls w ∧
@@ -477,10 +486,15 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
       refine ⟨paramSize.symm, ?_⟩
       simp [startLocals, Wasm.Function.toLocals, zeroes, localSize]
     let bytes := (ClosureLayout.ofCaptures (capture route n).actual).allocationBytes + boxScalarAllocationBytes
-    have budget : init.host.runtime.heap.AddressSpaceBudget (boxScalarAllocationBytes + bytes) :=
-      ⟨by change 0 < heapBase; decide +kernel, by change heapBase + (boxScalarAllocationBytes + ((ClosureLayout.ofCaptures #[.erased, .object]).allocationBytes + boxScalarAllocationBytes)) ≤ wordModulus; decide +kernel⟩
+    have budget : init.host.runtime.heap.AddressSpaceBudget
+        (boxScalarAllocationBytes + (bytes + spareBytes)) := by
+      refine ⟨by change 0 < heapBase; decide +kernel, ?_⟩
+      change heapBase + (boxScalarAllocationBytes +
+        ((ClosureLayout.ofCaptures #[.erased, .object]).allocationBytes +
+          boxScalarAllocationBytes + spareBytes)) ≤ wordModulus
+      decide +kernel
     obtain ⟨heap, word, post, w, boxedStep, writeFirst, _, ext, _, _, reserve, state, size, prologue⟩ :=
-      boxUInt64Prologue (n := n) (reserve := bytes) a res startRel initialSize budget rfl first toSlot
+      boxUInt64Prologue (n := n) (reserve := bytes + spareBytes) a res startRel initialSize budget rfl first toSlot
         (by rw [bindings]; rfl) boxIndex
     have wrote : startLocals.set? 1 (.i32 (UInt32.ofNat word.value)) = some (frame n word stack) := by
       simp only [startLocals, Wasm.Function.toLocals, zeroes]
@@ -497,7 +511,7 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
       (hop route n).realize setup (n := n) (x := x)
         (box := freshBox) (tail := applyCode route.keepBox)
         unique l more size imports (by change 3 < UInt32.size; decide +kernel)
-        reserve rfl rfl rfl
+        (reserve.weaken (Nat.le_add_right bytes spareBytes)) rfl rfl rfl
     let v := rows.hop
     have closure : (functionBindings caller)[v.slot]?.map Prod.snd = some AbiKind.object := by
       have binder : findFVar? (functionBindings caller) c = some v.slot := v.binder
@@ -578,7 +592,7 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
       (sf := sf) (ri := 3) (code := code) l params numeric shape receiverBody ri reads
       tailCode frames
     obtain ⟨value,hit,_,steps,after,ls,saved,w',physical,next,misses,loads,supplied,
-      _,_,runtime,clear,growth,mapped,layout,_,broad,boxRead,write,get,src,fn,callee,inner,mem,same,row,related,path,resumed⟩ := reached
+      _,_,runtime,clear,growth,⟨mapped,spare⟩,layout,_,broad,boxRead,write,get,src,fn,callee,inner,mem,same,row,related,path,resumed⟩ := reached
     have old : lookup (advance (pending route n)).env y =
         some (.object (.heap (start route n).runtime.nextLocation)) := by
       rcases route with ⟨shared, _⟩; cases shared <;> rfl
@@ -638,7 +652,7 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
     obtain ⟨ref, raw⟩ := localRead (by change r.name ≠ c.name; decide)
     obtain ⟨remaining, before, _, status⟩ := v.headerAfterTake taken runtime mapped
     refine ⟨toCallback,steps,callerSteps,_,src,fn,after,callee,w',inner,_,next,saved,output,
-      mem,same,row,related,path,?_,returned,read,⟨physical,get,callback,sharing,different⟩,
+      spare spareBytes reserve,mem,same,row,related,path,?_,returned,read,⟨physical,get,callback,sharing,different⟩,
       resumed, ⟨restored, ?_, ref, raw, ?_⟩, ?_⟩
     · rcases route with ⟨shared, keepBox⟩
       cases keepBox
@@ -690,13 +704,14 @@ private theorem checkExport (route : Route) (early : Bool) (n : UInt64) (stack :
       lowerWithClosureTargetFilter (program route) (filterFor route early) = .ok sm ∧
       FirTalos.adapt sm = .ok m ∧ FirTalos.Concrete.resolveHosts sm = .ok hosts ∧
       m.wasmModule.findExport "main" = some idx ∧ st.host.failure? = none ∧
+      st.host.runtime.heap.AddressSpaceBudget spareBytes ∧
       readBoxedScalar st.host.runtime.heap .uint64 (Word32.ofUInt32 bits) = .ok (.uint64 n) ∧
       ∀ fuel, bound ≤ fuel → Wasm.run fuel m.wasmModule idx
         (initialStore sm m.wasmModule) (.i64 n :: stack) hosts.env =
         .Success (.i32 bits :: stack) st := by
   intro t old
   obtain ⟨v, l, entry, found, num, results, exported, _, pre, _, ⟨count, toCallback⟩, returned, callerSteps, cost, sf, fn, st, ls,
-    w, saved, ret, receiverLocals, callerLocals, physical, _, _, _, rel, path, ⟨rc, _, live⟩, related,
+    w, saved, ret, receiverLocals, callerLocals, physical, spare, _, _, _, rel, path, ⟨rc, _, live⟩, related,
     _, _, resume, _, finish⟩ := checksReturn route early n [] []
   refine ⟨⟨count + 1 + (2 + 4), ?_⟩, ?_⟩
   · intro impl fuel enough
@@ -721,7 +736,7 @@ private theorem checkExport (route : Route) (early : Bool) (n : UInt64) (stack :
   obtain ⟨addr, rfl, mapped⟩ := related.heapAddress
   obtain ⟨_, _, decoded, _⟩ := liveBoxRead (scalar := .uint64 n) (persistent := false) (n := rc)
     rel.1.heap mapped live
-  refine ⟨v.sm, v.m, v.hosts, i, bound, st, UInt32.ofNat addr.value, l, v.adapted, v.resolved, exported, rel.2.1, ?_, ?_⟩
+  refine ⟨v.sm, v.m, v.hosts, i, bound, st, UInt32.ofNat addr.value, l, v.adapted, v.resolved, exported, rel.2.1, spare, ?_, ?_⟩
   · rw [Word32.ofUInt32_ofNat_value]
     exact decoded
   · intro fuel enough

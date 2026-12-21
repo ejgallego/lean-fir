@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PipelineArity
 import FirBlueprint.Targets.PapValidatedRead
 import FirBlueprint.Targets.PapForwarded
 import FirBlueprint.Targets.PapParameterFrame
@@ -151,6 +152,38 @@ def NumericHop.framesAtDispatch (p : NumericHop h n) (ls saved : Wasm.Locals) : 
     ConstructorArgsReady {bound with values := p.ls.values} p.named vs ∧
     saved = {bound with values := vs.reverse ++ p.ls.values}
 
+/-- The capture layout is sized by the number of values. A void parameter
+uses one erased slot, even when its operand began as a variable. -/
+theorem Capture.fieldCount (a : Capture s fn d ks caps)
+    {ctx : Fir.Wasm.Context} {raw : List Fir.Wasm.Instruction} {fields : Array AbiKind}
+    (program : ctx.program = s.program)
+    (row : compilePartialArguments ctx d a.args = .ok (raw, fields)) :
+    fields.size = caps.size := by
+  have params : declarationParameterKinds? ctx.program d = some ks := program.symm ▸ a.params
+  have operands := papOperands_typed params a.allocate.2.2 row a.read
+  obtain ⟨_, _, compiled, read⟩ := operands _ _ row a.short.le
+  exact (compileArgs_size_of_ok compiled).trans (evalArgs_size_of_ok read).symm
+
+/-- The allocation charge can be computed from the source operand kinds.
+Only the field count enters the W6 layout, including erased fields. -/
+theorem Capture.allocationBytes (a : Capture s fn d ks caps)
+    {ctx : Fir.Wasm.Context} {raw : List Fir.Wasm.Instruction} {fields : Array AbiKind}
+    (program : ctx.program = s.program)
+    (row : compilePartialArguments ctx d a.args = .ok (raw, fields)) :
+    (ClosureLayout.ofCaptures fields).allocationBytes =
+      (ClosureLayout.ofCaptures a.actual).allocationBytes := by
+  have length : fields.size = a.actual.size := by
+    rw [a.fieldCount program row, evalArgs_size_of_ok a.read]
+    exact (supportedArgumentKinds_size_of_some a.classified).symm
+  simp only [ClosureLayout.ofCaptures, length]
+
+/-- A caller can reserve any additional address space that fits alongside
+the closure and the receiver's box. No particular tail is required. -/
+def NumericHop.reserve (p : NumericHop h n) (after : MemoryState) : Prop :=
+  ∀ tail, p.initial.host.runtime.heap.AddressSpaceBudget
+    ((ClosureLayout.ofCaptures a.actual).allocationBytes + boxScalarAllocationBytes + tail) →
+    after.AddressSpaceBudget tail
+
 /-- The receiver reaches the indirect call with a related store and the
 mapped address in its local. The caller continuation remains on the stack. -/
 theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
@@ -170,6 +203,7 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
       next.locations.lookup? s.runtime.nextLocation = some p.addr ∧
       ls.get h.index = some (.i32 (UInt32.ofNat p.addr.value)) ∧
       ls.values = [] ∧ clearFailure post = post ∧ p.framesAtDispatch ls saved ∧
+      p.reserve post.host.runtime.heap ∧
       FinitePath (StructuredWasmStep p.m.wasmModule p.hosts.env) (p.code.length + front.length)
         ⟨p.initial, .running p.ls (p.code ++ rest), frames⟩
         ⟨post, .running ls body,
@@ -179,8 +213,19 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
   obtain ⟨_, _, compiled, evaluated⟩ := actual _ _ p.partialArgs a.short.le
   obtain ⟨args, reads, count, row⟩ :=
     constructorArgsReady_of_compileArgs p.aligned compiled p.operands evaluated p.state
+  -- Pay for both allocations once. Any caller budget is bounded by the
+  -- maximal reserve threaded through the two allocation operations.
+  let tail := wordModulus - (p.initial.host.runtime.heap.heapCursor +
+    ((ClosureLayout.ofCaptures p.fields).allocationBytes + boxScalarAllocationBytes))
+  have available : p.initial.host.runtime.heap.AddressSpaceBudget
+      ((ClosureLayout.ofCaptures p.fields).allocationBytes + (tail + boxScalarAllocationBytes)) := by
+    refine ⟨p.resources.budget.cursorPositive, ?_⟩
+    have := p.resources.budget.endWithinAddressSpace
+    unfold tail
+    omega
   obtain ⟨_, st, w, _, reserve, call, pass, ext, mapped, related⟩ :=
-    h.allocate_store room p.state.1 row p.dispatch p.descriptors p.resources
+    h.allocate_store (reserve := tail + boxScalarAllocationBytes) room p.state.1 row
+      p.dispatch p.descriptors ⟨p.resources.width, p.resources.ids, available⟩
   let ptr := Wasm.Value.i32 (UInt32.ofNat p.addr.value)
   obtain ⟨bound, write⟩ := locals_set?_exists (value := ptr) p.fits
   let caller := {bound with values := p.ls.values}
@@ -206,10 +251,9 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
   have dstBound := adapted_local_in_bounds p.adapted p.found
     (show Wasm.Instruction.localSet p.dst ∈ p.receiver.body by simp [entry]) (.inr rfl)
   rw [entry, List.append_assoc] at enter
-  have budget : st.host.runtime.heap.AddressSpaceBudget boxScalarAllocationBytes := by
-    exact reserve.of_heapCursor_eq cursor
-  obtain ⟨last, boxes, _⟩ :=
-    PhysicalBoxes.of_budget related (reserve := 0) (receiverBox_valid n) (by simpa [receiverBox] using budget)
+  obtain ⟨last, boxes, remaining⟩ :=
+    PhysicalBoxes.of_budget related (reserve := tail) (receiverBox_valid n)
+      (by simpa [receiverBox] using reserve.of_heapCursor_eq cursor)
   let stack := StructuredWasmFrame.call p.receiver.results.length caller.values
     {caller with values := vs.reverse ++ caller.values} rest :: frames
   have width : (p.receiver.toLocals vs).params.length + (p.receiver.toLocals vs).locals.length =
@@ -223,7 +267,7 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
   obtain ⟨ls, finalSize, closure, dst, values, finalPath⟩ := immediateWrites_path
     (ls := {out with values := mid.values}) (st := replaceHeap st heap)
     (rest := body) (frames := stack) p.adapted p.resolved rfl (same.trans count) right
-  rw [← eq] at boxes
+  rw [← eq] at boxes remaining
   obtain ⟨rt, val, next, growth, _, after, value, src⟩ :=
     FirTalos.Concrete.ConcreteRuntimeRel.boxScalar related boxed
   rw [semanticBox_heap_eq_of_tagged_disallowed _ _ rfl] at src
@@ -234,7 +278,13 @@ theorem NumericHop.reach (p : NumericHop h n) (room : RetainRoom a)
     ext.closureDispatch.trans (p.dispatch.trans dispatch.symm),
     ext.closureDescriptors.trans (p.descriptors.trans layouts.symm),
     dispatch.trans p.installed, layouts.trans p.layouts, mapped, closure.trans hit,
-    values.trans empty, rfl, ⟨finalSize, bound, vs, write, named, rfl⟩, ?_⟩
+    values.trans empty, rfl, ⟨finalSize, bound, vs, write, named, rfl⟩, ?_, ?_⟩
+  · intro requested fits
+    apply remaining.weaken
+    have := fits.endWithinAddressSpace
+    unfold tail
+    rw [a.allocationBytes p.program p.partialArgs]
+    omega
   have path := ((((papPath.trans retainPath).trans enter).trans before).trans boxPath).trans finalPath
   simpa only [NumericHop.code, List.length_append, List.length_cons, List.length_nil,
     List.append_assoc, List.cons_append, List.nil_append, Nat.zero_add, Nat.add_assoc, Nat.add_left_comm,

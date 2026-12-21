@@ -3,7 +3,6 @@ import FirBlueprint.Targets.PapCallerCode
 import FirBlueprint.Targets.PapReceiverCode
 import FirBlueprint.Targets.PapInstalledIds
 import FirBlueprint.Targets.PapVoidOperands
-import FirBlueprint.Targets.PipelineArity
 import FirTalos.ConcreteRuntimeAlignment
 
 /-!
@@ -41,18 +40,6 @@ variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
   {ctx : Fir.Wasm.Context} {filter : Option (Array Name)}
   {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
   {labels : LabelContext} {target : Wasm.Program}
-
-/-- The capture layout is sized by the number of values. A void parameter
-uses one erased slot, even when its operand began as a variable. -/
-theorem Capture.fieldCount (a : Capture s fn d ks caps)
-    {raw : List Fir.Wasm.Instruction} {fields : Array AbiKind}
-    (program : ctx.program = s.program)
-    (row : compilePartialArguments ctx d a.args = .ok (raw, fields)) :
-    fields.size = caps.size := by
-  have params : declarationParameterKinds? ctx.program d = some ks := program.symm ▸ a.params
-  have operands := papOperands_typed params a.allocate.2.2 row a.read
-  obtain ⟨_, _, compiled, read⟩ := operands _ _ row a.short.le
-  exact (compileArgs_size_of_ok compiled).trans (evalArgs_size_of_ok read).symm
 
 /-- Generate both halves of a physical hop. Its invocation is fixed by
 construction. The two residual programs are still tied to their original
@@ -101,10 +88,8 @@ theorem NamedHop.realize (h : NamedHop a) (start : HopStart s)
     · rw [← start.dispatch, ← start.descriptors]
       exact papIds_of_call lowered papIndex (start.dispatch.trans start.installed)
         (start.descriptors.trans start.layouts) imports
-    · have length : fields.size = a.actual.size := by
-        rw [a.fieldCount start.program partials, evalArgs_size_of_ok a.read]
-        exact (supportedArgumentKinds_size_of_some a.classified).symm
-      simpa only [ClosureLayout.ofCaptures, length] using space
+    · rw [a.allocationBytes start.program partials]
+      exact space
   let rows : HopRows h n start := {
     raw, fields, captures, partialArgs := partials, operands, kind, pap, papIndex
     slot, binder, retain, retained, named, namedArgs := ⟨_, _, args, compiled⟩

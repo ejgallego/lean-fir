@@ -113,13 +113,13 @@ theorem EntersDirectBody.after_boxes
   obtain ⟨next, ext, post⟩ := run.refines rel
   rw [← effect] at post
   obtain ⟨header, mi, fi, args, after, n, live, name, arity, count, matcher, contract, callee,
-      fields, paid, ⟨final, consumed, app, kinds, growth, take, saved, snapshot, runtime, clean⟩,
+      fields, paid, cursor, ⟨final, consumed, app, kinds, growth, take, saved, snapshot, runtime, clean⟩,
       reached⟩ := path lowered adapted resolved numeric post (ext.closureDispatch.trans dispatch)
     (ext.closureDescriptors.trans descriptors) installed layouts (ext.locations _ _ mapped)
     closure result read clear
   rw [effect] at take
   exact ⟨header, mi, fi, args, after, n, live, name, arity, count, matcher, contract, callee,
-    fields, paid, ⟨final, consumed, app, kinds, ext.trans growth, take, saved, snapshot, runtime,
+    fields, paid, cursor, ⟨final, consumed, app, kinds, ext.trans growth, take, saved, snapshot, runtime,
       clean⟩, reached⟩
 
 private theorem internal_origin {p : ImpureProgram} {x y : MachineState} {n : Nat}

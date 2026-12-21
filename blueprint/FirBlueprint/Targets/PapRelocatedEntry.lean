@@ -97,6 +97,7 @@ def DispatchFrom (site : SaturatedClosureCallSite ctx decl env)
         site.argumentCode) = .ok args ∧
       closureMatchesStep d.name ks.size caps.size st [.i32 (UInt32.ofNat addr.value)] =
         .Return [.i32 1] after ∧
+      after.host.runtime.heap.heapCursor = st.host.runtime.heap.heapCursor ∧
       Matched runtime loc d.name ks.size caps addr w after ∧
       ∀ (tail : List Wasm.Value) (rest : Wasm.Program) (frames : List StructuredWasmFrame),
         FinitePath (StructuredWasmStep m.wasmModule hosts.env) (3 * (n + 1))
@@ -179,7 +180,7 @@ private theorem run_direct_row (site : SaturatedClosureCallSite ctx decl env)
   have paid := chosen.operation
   rw [name, arity, fixed] at matcher contract paid
   rw [one] at paid
-  obtain ⟨post, app, kinds, step, saved, snapshot, runtime, _, _, frame⟩ :=
+  obtain ⟨post, app, kinds, step, saved, snapshot, runtime, _, cursor, frame⟩ :=
     closureMatchesStep_hit_of_refines (expectedFunction := d.name)
       (expectedArity := ks.size) (expectedFixed := caps.size) related dispatch descriptors
       mapped hit live obj (by simp) room take
@@ -191,7 +192,7 @@ private theorem run_direct_row (site : SaturatedClosureCallSite ctx decl env)
   obtain ⟨h, header, lookup, size, count⟩ := decode_hit test
   refine ⟨h, chosen.matcherIndex, fi, operands, chosen.nextStore, before.length,
     header, lookup, size, count,
-    matcher, contract, callee, fields, paid,
+    matcher, contract, callee, fields, paid, cursor,
     ⟨w, consumed, app, kinds, .refl _, take, saved, snapshot, runtime,
       clearFailure_of_none frame.failureClear⟩, ?_⟩
   intro tail rest frames
