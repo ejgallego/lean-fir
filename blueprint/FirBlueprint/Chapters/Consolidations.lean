@@ -4056,7 +4056,7 @@ validation and import construction. Read the fields of the returned module.
 :::
 
 :::theorem "unified-reuse-closure-import-origin" (parent := "execution") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.runtimeOperation_of_callIndex") (autoDeps := false)
-In an ordinarily lowered module, a resolved runtime call names an operation
+In either ordinary or filtered lowering, a resolved runtime call names an operation
 collected from the emitted functions.
 :::
 
@@ -4245,7 +4245,7 @@ are appended to this array.
 :::
 
 :::theorem "unified-reuse-closure-pap-ids" (parent := "execution") (uses := "concrete-runtime-relation") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.papIds_of_call") (autoDeps := false)
-A resolved partial-application call in an ordinarily lowered module has
+A resolved partial-application call in either lowering has
 both checked IDs when the generated tables are installed and the import
 array has at most two to the power 32 entries.
 :::

@@ -16,7 +16,6 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
-open private parameter_bindings from FirBlueprint.Targets.PapResumeIndex
 
 /-- Successful compilation ends in an explicit return, so the adapter adds
 no physical marker. This property depends only on the source continuation. -/
@@ -80,25 +79,30 @@ variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure} {ks : Array AbiK
   {caps : Array Value} {a : Capture s fn d ks caps} {h : NamedHop a}
   {n : UInt64} {filter : Option (Array Name)}
 
-/-- Name uniqueness ties the call index to the receiver declaration.
-Recover its formal names and the adaptation of the entire source body. -/
-theorem NumericHop.receiverOrigin (p : NumericHop h n)
+/-- Recover the receiver's two function rows at the very same index,
+including its formal names and the adaptation of its body. -/
+theorem NamedHop.receiverOrigin (h : NamedHop a)
+    {sm : Fir.Wasm.Module} {m : AdaptedModule} {call : Nat}
     (unique : s.program.NamesUnique)
-    (lowered : lowerWithClosureTargetFilter s.program filter = .ok p.sm) :
-    ∃ sf, p.sm.functions[p.call - p.m.wasmModule.imports.length]? = some sf ∧
+    (lowered : lowerWithClosureTargetFilter s.program filter = .ok sm)
+    (adapted : FirTalos.adapt sm = .ok m)
+    (namedIndex : callIndex? sm (.declaration h.name) = some call) :
+    ∃ sf receiver code,
+      sm.functions[call - m.wasmModule.imports.length]? = some sf ∧
       sf.name = h.receiver.name ∧
+      m.wasmModule.funcs[call - m.wasmModule.imports.length]? = some receiver ∧
       sf.params.toList.map Prod.fst = h.receiver.params.toList.map (·.fvarId) ∧
-      ∃ code, CodeAdapted (loweredContext s.program filter sf) p.sm sf [] h.body code ∧
-        p.receiver.body = code ++ functionTerminal p.sm sf := by
-  have index := internal_call_index unique lowered h.found h.internal p.namedIndex
-  obtain ⟨_, sf, hit, same⟩ := symbolicIndex index
-  rw [← adapt_preserves_import_count p.adapted] at hit
-  obtain ⟨_, body, eq⟩ := adapted_body unique h.found h.internal lowered p.adapted hit same p.found
-  refine ⟨sf, hit, same, ?_, _, body, eq⟩
-  obtain ⟨_, add, params⟩ := (lowered_member unique h.found lowered (Array.mem_of_getElem? hit) same).1
-  apply parameterNames (params.trans
-    (parameter_bindings (distinct_parameter_names h.distinct) h.params add))
-  simp [declarationParameterKinds?_size_of_some h.params]
+      CodeAdapted (loweredContext s.program filter sf) sm sf [] h.body code ∧
+      receiver.body = code ++ functionTerminal sm sf ∧
+      (∀ k, effectiveDeclarationResultKind? h.receiver = some k →
+        receiver.results.length = 1) := by
+  have index := internal_call_index unique lowered h.found h.internal namedIndex
+  obtain ⟨_, sf, hit, same, bindings, receiver, _, found, _, results⟩ :=
+    lowered_internal_function unique h.found (distinct_parameter_names h.distinct)
+      h.params lowered adapted index
+  obtain ⟨code, body, eq⟩ := adapted_body unique h.found h.internal lowered adapted hit same found
+  refine ⟨sf, receiver, code, hit, same, found, ?_, body, eq, fun k out => (results k out).2⟩
+  exact parameterNames bindings (by simp [declarationParameterKinds?_size_of_some h.params])
 
 /-- The box emitted by the let writes the slot assigned by the adapter.
 The rest of the adapted body need not have any particular shape. -/
@@ -120,6 +124,101 @@ theorem boxCode {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.F
   simp [FirTalos.instructions, FirTalos.instruction, src, call] at row
   cases row
   exact ⟨rest, ⟨_, next, tail⟩, rfl⟩
+
+/-- Invert `CodeAdapted` on a scalar-box `let`, recovering the box result kind,
+source local slot, runtime import index, destination slot, and continuation. -/
+theorem CodeAdapted.box_eq
+    {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
+    {labels : LabelContext} {decl : LCNF.LetDecl .impure} {k : LCNF.Code .impure}
+    {ty : Expr} {x : FVarId} {kind : AbiKind} {target : Wasm.Program}
+    (boxVal : decl.value = .box ty x)
+    (scalar : checkedAbiKind ty = .ok kind)
+    (adapted : CodeAdapted ctx sm sf labels (.let decl k) target) :
+    ∃ result src boxId dst rest,
+      letValueKind decl = .ok result ∧
+      Fir.Wasm.getLocal ctx x = .ok (.localGet x, kind) ∧
+      findFVar? (functionBindings sf) x = some src ∧
+      callIndex? sm (.runtime (.box kind result)) = some boxId ∧
+      findFVar? (functionBindings sf) decl.fvarId = some dst ∧
+      CodeAdapted ctx sm sf labels k rest ∧
+      target = .localGet src :: .call boxId :: .localSet dst :: rest := by
+  obtain ⟨valueCode, restCode, targetValue, rest, dst, compiled, more, numeric, restEq, dstSlot, rfl⟩ :=
+    CodeAdapted.let_eq adapted
+  unfold compileLetValue at compiled
+  obtain ⟨result, kindEq, ok⟩ := exceptBindOk compiled
+  rw [boxVal] at ok
+  obtain ⟨⟨scalarInstr, scalarKind⟩, locEq, ok⟩ := exceptBindOk ok
+  have locShape : scalarInstr = .localGet x := by
+    unfold Fir.Wasm.getLocal at locEq
+    cases hlk : findLocalKind? ctx.localKinds x with
+    | none => simp [hlk] at locEq
+    | some _ =>
+      simp only [hlk, Except.ok.injEq, Prod.mk.injEq] at locEq
+      exact locEq.1.symm
+  subst scalarInstr
+  obtain ⟨annKind, annEq, ok⟩ := exceptBindOk ok
+  cases Except.ok.inj (scalar.symm.trans annEq)
+  have sameKind : scalarKind = kind := by
+    by_contra ne
+    simp [bne, Ne.symm ne, throw, throwThe, MonadExceptOf.throw] at ok
+  subst scalarKind
+  simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+    pure, Except.pure, Except.ok.injEq] at ok
+  subst valueCode
+  simp only [FirTalos.instructions, FirTalos.instruction, Bind.bind, Except.bind,
+    pure, Except.pure] at numeric
+  cases hSrc : findFVar? (sf.params.toList ++ sf.locals.toList) x with
+  | none => simp [hSrc] at numeric
+  | some src =>
+    simp only [hSrc] at numeric
+    cases hBox : callIndex? sm (.runtime (.box kind result)) with
+    | none => simp [hBox] at numeric
+    | some boxId =>
+      simp only [hBox, Except.ok.injEq] at numeric
+      subst targetValue
+      exact ⟨result, src, boxId, dst, rest, kindEq, locEq, hSrc, hBox, dstSlot,
+        ⟨restCode, more, restEq⟩, rfl⟩
+
+/-- The scalar input comes from the actual named argument row. Keep both
+the binding and the adapter suffix for the callback that follows the box. -/
+theorem NamedHop.receiverBox (h : NamedHop a)
+    {sm : Fir.Wasm.Module} {m : AdaptedModule} {boxDecl : LCNF.LetDecl .impure} {x : FVarId}
+    {afterBox : LCNF.Code .impure} {call : Nat}
+    (unique : s.program.NamesUnique)
+    (lowered : lowerWithClosureTargetFilter s.program filter = .ok sm)
+    (adapted : FirTalos.adapt sm = .ok m)
+    (namedIndex : callIndex? sm (.declaration h.name) = some call)
+    (bodyEq : h.body = .let boxDecl afterBox)
+    (boxVal : boxDecl.value = .box LCNF.ImpureType.uint64 x)
+    (argVal : lookup h.env x = some (.scalar (.uint64 n))) :
+    ∃ sfR receiver boxKind input boxId dst rest,
+      sm.functions[call - m.wasmModule.imports.length]? = some sfR ∧
+      sfR.name = h.receiver.name ∧
+      m.wasmModule.funcs[call - m.wasmModule.imports.length]? = some receiver ∧
+      sfR.params.toList.map Prod.fst = h.receiver.params.toList.map (·.fvarId) ∧
+      letValueKind boxDecl = .ok boxKind ∧
+      findFVar? (functionBindings sfR) x = some input ∧
+      I64Argument h.values[input]? n ∧
+      callIndex? sm (.runtime (.box .uint64 boxKind)) = some boxId ∧
+      findFVar? (functionBindings sfR) boxDecl.fvarId = some dst ∧
+      CodeAdapted (loweredContext s.program filter sfR) sm sfR [] afterBox rest ∧
+      receiver.body =
+        [.localGet input, .call boxId, .localSet dst] ++ (rest ++ functionTerminal sm sfR) ∧
+      (∀ rk, effectiveDeclarationResultKind? h.receiver = some rk →
+        receiver.results.length = 1) := by
+  obtain ⟨sfR, receiver, _, hitR, sameR, foundR, paramsR, bodyR, recvBodyEq, resultsR⟩ :=
+    h.receiverOrigin unique lowered adapted namedIndex
+  rw [bodyEq] at bodyR
+  obtain ⟨boxKind, src, boxId, dst, rest, kind, _, srcSlot, boxIndex, dstSlot, afterAdapted, rfl⟩ :=
+    CodeAdapted.box_eq boxVal rfl bodyR
+  obtain ⟨input, p, pAt, pEq, valAt⟩ := (lookup_bindParams_value_iff h.distinct h.bound).mp argVal
+  obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp pAt
+  have idxSlot : findFVar? (functionBindings sfR) x = some input :=
+    pEq ▸ parameterIndex h.distinct paramsR hi
+  cases Option.some.inj (srcSlot.symm.trans idxSlot)
+  exact ⟨sfR, receiver, boxKind, _, boxId, dst, rest, hitR, sameR, foundR, paramsR,
+    kind, idxSlot, Or.inl valAt, boxIndex, dstSlot, afterAdapted, by simpa [List.cons_append] using recvBodyEq,
+    resultsR⟩
 
 /-- The call site identifies the emitted dispatch. The adapter picks
 the destination index and supplies the actual continuation. -/

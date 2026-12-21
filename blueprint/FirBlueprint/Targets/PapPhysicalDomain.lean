@@ -20,7 +20,6 @@ open PairProgram PairProgram.Invocation
 
 open private pairFixedOps pairModule_runtimeOperations_nodup from FirBlueprint.Targets.PapScanCount
 open private stepOp from FirBlueprint.Targets.PairRuntimeMembers
-open private forall₂_mem_right from FirBlueprint.Targets.PapPhysicalCounts
 
 private theorem forall₂_exists_right {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List β}
     (h : List.Forall₂ R xs ys) {x : α} (hx : x ∈ xs) : ∃ y ∈ ys, R x y := by

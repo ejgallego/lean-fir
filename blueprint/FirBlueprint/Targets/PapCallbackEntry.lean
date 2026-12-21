@@ -72,7 +72,7 @@ theorem enterCallback
     rw [related.physicalLength, Array.length_toList, arity]
   have related : ConstructorArgumentsRelated w ks.toList (captured ++ args) (caps ++ actual).toList := by
     simpa only [Array.toList_append] using related
-  refine ⟨sf, mem, same, params, res, fn, row, bound, found, arity, one, related, ?_, ?_⟩
+  refine ⟨sf, Array.mem_of_getElem? mem, same, params, res, fn, row, bound, found, arity, one, related, ?_, ?_⟩
   · exact finish sf _ fun _ bind => envOfParams distinct params bind related
   · have step := papResume_enterCall_step (locals := ls) (env := env) (m := m.wasmModule)
       (st := st) (rest := rest) (frames := frames) bound found count

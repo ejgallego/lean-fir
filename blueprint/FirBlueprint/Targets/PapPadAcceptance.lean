@@ -34,7 +34,6 @@ open private checkBranchDepth_nil checkBranchDepth_localGet checkBranchDepth_loc
   from FirBlueprint.Targets.PairPhysicalDepth
 open private checkBranchDepth_pairDispatchTape from FirBlueprint.Targets.PapPhysicalDepth
 open private retained_fixed_callIndex from FirBlueprint.Targets.PapPhysicalTypes
-open private forall₂_mem_right from FirBlueprint.Targets.PapPhysicalCounts
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 

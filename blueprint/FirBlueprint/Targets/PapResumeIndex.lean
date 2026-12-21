@@ -43,7 +43,7 @@ theorem adapted_internal_function
     (adapted : FirTalos.adapt sm = .ok target)
     (functionTarget : FirTalos.findFunctionTarget? sm name = some ix) :
     target.wasmModule.imports.length ≤ ix ∧
-      ∃ sf ∈ sm.functions, sf.name = name ∧
+      ∃ sf, sm.functions[ix - target.wasmModule.imports.length]? = some sf ∧ sf.name = name ∧
         ∃ fn, FirTalos.function sm sf = .ok fn ∧
           target.wasmModule.funcs[ix - target.wasmModule.imports.length]? = some fn := by
   obtain ⟨bound, sf, hit, same⟩ := symbolicIndex functionTarget
@@ -51,7 +51,7 @@ theorem adapted_internal_function
   obtain ⟨_, functions, layout⟩ := FirTalos.Correctness.adapt_preserves_module_layout adapted
   obtain ⟨fn, row, found⟩ := exceptListMapM_getElem?_eq_some functions pick
   rw [FirTalos.Correctness.adapt_preserves_import_count adapted, layout]
-  exact ⟨bound, sf, Array.mem_of_getElem? hit, same, fn, row, found⟩
+  exact ⟨bound, sf, hit, same, fn, row, found⟩
 
 /--
 Recover the concrete Wasm non-import bound, target function row, parameter
@@ -91,7 +91,7 @@ theorem saturatedClosure_targetFunction_of_adapt
     rw [noImport] at callFound
     exact callFound
   obtain ⟨bound, sf, mem, name, fn, row, found⟩ := adapted_internal_function adapted functionTarget
-  obtain ⟨n, one⟩ := rowShape sf mem name
+  obtain ⟨n, one⟩ := rowShape sf (Array.mem_of_getElem? mem) name
   have sig := function_preserves_signature row
   exact ⟨bound, fn, found, by simp [Wasm.Function.numParams, sig.1, n], by simp [sig.2.2, one]⟩
 
@@ -402,7 +402,8 @@ theorem lowered_internal_function
     (adapted : FirTalos.adapt sm = .ok target)
     (index : FirTalos.findFunctionTarget? sm d.name = some ix) :
     target.wasmModule.imports.length ≤ ix ∧
-      ∃ sf ∈ sm.functions, sf.name = d.name ∧
+      ∃ sf, sm.functions[ix - target.wasmModule.imports.length]? = some sf ∧
+        sf.name = d.name ∧
         sf.params.toList = (d.params.toList.zip ks.toList).map (fun p => (p.1.fvarId, p.2)) ∧
         ∃ fn, FirTalos.function sm sf = .ok fn ∧
           target.wasmModule.funcs[ix - target.wasmModule.imports.length]? = some fn ∧
@@ -410,7 +411,7 @@ theorem lowered_internal_function
           (∀ k, effectiveDeclarationResultKind? d = some k →
             sf.results = #[k] ∧ fn.results.length = 1) := by
   obtain ⟨bound, sf, mem, same, fn, row, found⟩ := adapted_internal_function adapted index
-  obtain ⟨⟨ps, add, bindings⟩, _, out⟩ := lowered_member unique source lowered mem same
+  obtain ⟨⟨ps, add, bindings⟩, _, out⟩ := lowered_member unique source lowered (Array.mem_of_getElem? mem) same
   have params := bindings.trans (parameter_bindings distinct known add)
   have arity := congrArg List.length params
   have size := declarationParameterKinds?_size_of_some known

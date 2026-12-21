@@ -11,7 +11,8 @@ import FirBlueprint.Targets.PapPathReachable
 import FirBlueprint.Targets.PapRelocatedEntry
 import FirBlueprint.Targets.PapSourceDispatch
 import FirBlueprint.Targets.PapProjectionReturn
-import FirBlueprint.Targets.PapReceiverCode
+import FirBlueprint.Targets.PapRealization
+import FirBlueprint.Targets.PapBoxPrologue
 import FirBlueprint.Targets.AdapterReturn
 import FirBlueprint.Targets.PapPathExcess
 import FirBlueprint.Targets.PapPathPost
@@ -2147,10 +2148,11 @@ a UInt64 or a USize with those bits. The distinction between the two
 source types still matters to a box operation.
 :::
 
-:::definition "pap-source-numeric" (parent := "execution") (uses := "pap-source-i64, pap-source-immediate, pap-source-hop, pap-source-retain, pap-source-resources, pap-source-stores, physical-argument-row, closure-target-selectedsite, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PassCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiverBox, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.addr, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.ReceiverCall, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.code, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.receiverPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.framesAtDispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.LoadedArm, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.Dispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PrefixDispatch") (autoDeps := false)
-Start immediately before the caller reads the captures. Each module
-supplies its own adapted instructions, indices, tables, related caller
-frame and a position carrying the {bpref "pap-source-i64"}[required bits]
+:::definition "pap-source-numeric" (parent := "execution") (uses := "pap-source-i64, pap-source-immediate, pap-source-hop, pap-source-retain, pap-source-resources, pap-source-stores, physical-argument-row, closure-target-selectedsite, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PassCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.receiverBox, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.HopStart, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.HopRows, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.HopRows.hop, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.addr, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.ReceiverCall, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.code, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.receiverPrefix, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.framesAtDispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.LoadedArm, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.Dispatch, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.PrefixDispatch") (autoDeps := false)
+Start immediately before the caller reads the captures. Fix the
+adapted module, resolved hosts, caller, tables and related frame.
+The remaining rows depend on this invocation. They identify the
+instructions, indices and a position carrying the {bpref "pap-source-i64"}[required bits]
 in the evaluated named arguments. Use the capture instructions emitted by
 partial application. At a void position they can differ from raw
 argument reads. The closure goes through a named call, directly or
@@ -2528,9 +2530,10 @@ functions in order. Identify the selected row and split off its
 terminal instructions.
 :::
 
-:::theorem "pap-source-caller-code" (parent := "execution") (uses := "pap-source-numeric") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.captureCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.namedCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.callerCode") (autoDeps := false)
+:::theorem "pap-source-caller-code" (parent := "execution") (uses := "pap-source-numeric") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture.adaptedPap, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Pass.adapted, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.adaptedCall, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.captureCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.namedCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.callerCode") (autoDeps := false)
 Suppose the actual adapted code begins at the partial application.
-Match its result kind to the import and resolve the closure local.
+Read the partial argument instructions and the import from the
+adapter. Resolve the closure local and recover the precise result kind.
 The code starts with the specified capture, optional retain and named
 call. Next come the store to the named result slot and the adapted
 continuation, with the same enclosing labels.
@@ -2554,14 +2557,14 @@ Invert the local lookup in the source compiler, then the numeric
 lookup in the adapter. Both must succeed.
 :::
 
-:::theorem "pap-source-receiver-body" (parent := "execution") (uses := "pap-source-numeric, pap-source-lowering-context") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NumericHop.receiverOrigin") (autoDeps := false)
+:::theorem "pap-source-receiver-body" (parent := "execution") (uses := "pap-source-numeric, pap-source-lowering-context") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.receiverOrigin") (autoDeps := false)
 Suppose the named hop uses the lowered module of a program with
 unique declaration names. At the call index, recover the symbolic
 receiver, its parameter names in source order and the adaptation of
 its body. The numeric body also includes the adapter’s terminal suffix.
 :::
 
-:::proof "pap-source-receiver-body" (uses := "pap-source-receiver-index, closure-target-adaptorigin, pap-source-adapted-body, pap-source-lowered, pap-source-parameters")
+:::proof "pap-source-receiver-body" (uses := "closure-target-loweredrow, pap-source-adapted-body, pap-source-parameters")
 The call resolves internally. Subtract the preserved import count,
 then use the same index in both function arrays. The parameter kinds
 have the same length as the source parameter row.
@@ -2587,6 +2590,44 @@ instructions adapt the source continuation.
 :::proof "pap-source-box-code"
 Split the let. The successful adapter lookups determine both local
 indices and the call index.
+:::
+
+:::theorem "pap-source-box-prologue" (parent := "execution") (uses := "concrete-runtime-relation, finite_machine_steps") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.boxUInt64Prologue") (autoDeps := false)
+In an aligned caller, box a UInt64 read from an existing binding.
+Given the import, destination and space for this box plus a reserve,
+the read, call and store take three steps. The new locals and heap
+match the source allocation. The reserve remains available with any
+instruction suffix, operand stack and enclosing frames.
+:::
+
+:::proof "pap-source-box-prologue" (uses := "pap-source-steps")
+The operand relation identifies the 64-bit word. Allocate at the
+heap frontier and extend the witness. The destination fits the frame,
+so the local store preserves its size and the operand stack.
+:::
+
+:::theorem "pap-source-realize" (parent := "execution") (tags := "conditional") (uses := "pap-source-numeric, pap-source-lowering-context") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.localLayoutAligned_of_localKinds, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.CodeAdapted.box_eq, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.receiverBox, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.Capture.fieldCount, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.NamedHop.realize") (autoDeps := false)
+For either lowering of a uniquely named program, start with an
+adapted caller at the partial application, the resolved closure local
+and an aligned invocation. The named receiver starts by boxing a
+UInt64 from its parameters. Assume space for the closure and that
+box, an arity representable in Wasm32 and at most two to the power
+32 imports.
+
+Recover a physical hop for this very invocation. The caller code ends
+the prefix at the named call, with its result store and continuation
+identified. The receiver body starts with the resolved box sequence
+followed by the adaptation of its remaining code and the terminal
+suffix. This identifies the two continuations without executing them.
+:::
+
+:::proof "pap-source-realize" (uses := "pap-source-caller-code, pap-source-receiver-body, pap-source-parameters, unified-reuse-closure-pap-ids")
+Invert the caller's partial application, optional increment and named
+call. The argument row fixes the allocation size, including erased
+slots. Read the two closure IDs from the installed module tables.
+The named index selects the receiver. Its bound parameter identifies
+the scalar argument and the adapter resolves the box import and local
+destination.
 :::
 
 :::theorem "pap-source-dispatch-code" (parent := "execution") (uses := "unified-reuse-closure-compiled-site") (lean := "FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dispatchCode, FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets.dispatchReturning") (autoDeps := false)

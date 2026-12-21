@@ -19,10 +19,9 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
   {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
 
-/-- Static adapter data and pre-allocation inputs of one compiled call.
-The PAP uses the actual partial-argument compiler, including erased slots.
-The named argument compiler determines the instructions read at the call. -/
-structure NumericHop (h : NamedHop a) (n : UInt64) where
+/-- Invocation data available before the partial application. A single
+start fixes the module, the caller and the related physical frame. -/
+structure HopStart (s : MachineState) where
   sm : Fir.Wasm.Module
   m : AdaptedModule
   hosts : FirTalos.Concrete.ResolvedHosts
@@ -33,45 +32,57 @@ structure NumericHop (h : NamedHop a) (n : UInt64) where
   program : ctx.program = s.program
   aligned : LocalLayoutAligned ctx caller
   labels : LabelContext
-  raw : List Fir.Wasm.Instruction
-  fields : Array AbiKind
-  captures : Wasm.Program
-  partialArgs : compilePartialArguments ctx d a.args = .ok (raw, fields)
-  operands : instructions sm caller labels raw = .ok captures
-  kind : AbiKind
-  pap : Nat
-  papIndex : callIndex? sm (.runtime (.partialApply fn d.params.size caps.size fields kind)) =
-    some pap
-  slot : Nat
-  binder : findFVar? (functionBindings caller) a.decl.fvarId = some slot
-  retain : Wasm.Program
-  retained : PassCode a sm slot retain
-  named : Wasm.Program
-  namedArgs : ∃ code kinds, compileDeclarationArguments ctx h.receiver h.args = .ok (code, kinds) ∧
-    instructions sm caller labels code = .ok named
-  call : Nat
-  namedIndex : callIndex? sm (.declaration h.name) = some call
-  receiver : Wasm.Function
-  found : m.wasmModule.funcs[call - m.wasmModule.imports.length]? = some receiver
-  input : Nat
-  inputValue : I64Argument h.values[input]? n
-  boxId : Nat
-  boxKind : AbiKind
-  boxIndex : callIndex? sm (.runtime (.box .uint64 boxKind)) = some boxId
-  dst : Nat
   initial : Wasm.Store Host
   ls : Wasm.Locals
   w : RefinementWitness
   state : FirTalos.Concrete.StateRelated caller s.runtime s.env initial ls w
-  fits : slot < ls.params.length + ls.locals.length
   dispatch : w.closureDispatch = initial.host.closureDispatch
   descriptors : w.closureDescriptors = initial.host.closureDescriptors
   installed : initial.host.closureDispatch = sm.closureDispatch
   layouts : initial.host.closureDescriptors = sm.closureDescriptors
-  resources : ClosureResources initial.host.runtime.heap initial.host.closureDispatch
-    initial.host.closureDescriptors fn d.params.size fields boxScalarAllocationBytes
+
+/-- Rows recovered from the actual compilation of the caller and receiver.
+The PAP arguments include erased slots. -/
+structure HopRows (h : NamedHop a) (n : UInt64) (start : HopStart s) where
+  raw : List Fir.Wasm.Instruction
+  fields : Array AbiKind
+  captures : Wasm.Program
+  partialArgs : compilePartialArguments start.ctx d a.args = .ok (raw, fields)
+  operands : instructions start.sm start.caller start.labels raw = .ok captures
+  kind : AbiKind
+  pap : Nat
+  papIndex : callIndex? start.sm (.runtime (.partialApply fn d.params.size caps.size fields kind)) =
+    some pap
+  slot : Nat
+  binder : findFVar? (functionBindings start.caller) a.decl.fvarId = some slot
+  retain : Wasm.Program
+  retained : PassCode a start.sm slot retain
+  named : Wasm.Program
+  namedArgs : ∃ code kinds, compileDeclarationArguments start.ctx h.receiver h.args = .ok (code, kinds) ∧
+    instructions start.sm start.caller start.labels code = .ok named
+  call : Nat
+  namedIndex : callIndex? start.sm (.declaration h.name) = some call
+  receiver : Wasm.Function
+  found : start.m.wasmModule.funcs[call - start.m.wasmModule.imports.length]? = some receiver
+  input : Nat
+  inputValue : I64Argument h.values[input]? n
+  boxId : Nat
+  boxKind : AbiKind
+  boxIndex : callIndex? start.sm (.runtime (.box .uint64 boxKind)) = some boxId
+  dst : Nat
+  fits : slot < start.ls.params.length + start.ls.locals.length
+  resources : ClosureResources start.initial.host.runtime.heap start.initial.host.closureDispatch
+    start.initial.host.closureDescriptors fn d.params.size fields boxScalarAllocationBytes
+
+/-- The complete physical witness, with the original projections. -/
+structure NumericHop (h : NamedHop a) (n : UInt64)
+    extends HopStart s, HopRows h n toHopStart
 
 variable {h : NamedHop a} {n : UInt64}
+
+/-- Package the recovered rows without changing the invocation. -/
+def HopRows.hop {start : HopStart s} (rows : HopRows h n start) : NumericHop h n :=
+  { toHopStart := start, toHopRows := rows }
 
 def NumericHop.addr (p : NumericHop h n) : Word32 := closureAddress p.initial.host.runtime.heap
 

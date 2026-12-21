@@ -9,7 +9,8 @@ import FirBlueprint.Targets.PapProjectionReturn
 import FirBlueprint.Targets.BoxedRead
 import FirTalos.Correctness.StructuredWasmAdequacy
 import Fir.LeanIR.InterpreterExamples
-import FirBlueprint.Targets.PapReceiverCode
+import FirBlueprint.Targets.PapRealization
+import FirBlueprint.Targets.PapBoxPrologue
 
 /-! Source and host execution of a PAP through an intermediary. The
 UInt64 box has a coarser compiler local than its use. Check both target
@@ -319,13 +320,6 @@ private def mainBindings : LocalKinds := [(u,.uint64), (p,.tobject), (c,.object)
 
 private def ownerCtx (route : Route) (early : Bool) := { receiverCtx route early with localKinds := mainBindings }
 
-private def fields : Array AbiKind := #[.erased, .tobject]
-private def papId (early : Bool) := if early then 5 else 7
-private def receiverId (route : Route) (early : Bool) :=
-  papId early + (if route.shared then 3 else 2)
-private def retainCode (route : Route) (early : Bool) : Wasm.Program :=
-  if route.shared then [.localGet 2, .call (papId early + 1)] else []
-private def receiverPrefix : Wasm.Program := [.localGet 0, .call 0, .localSet 2]
 private def tailCode : Wasm.Program := [.localSet 3, .localGet 3, .ret]
 private def selectedSlot (route : Route) := if route.keepBox then 2 else 3
 private def receiverTail (route : Route) : Wasm.Program :=
@@ -334,102 +328,30 @@ private def selectedLocation (route : Route) (n : UInt64) : Location :=
   if route.keepBox then (hop route n).entry.runtime.nextLocation
   else (start route n).runtime.nextLocation
 
--- Compute the table entries and remaining operand and index facts once.
--- The two modules differ in both their import and function indices.
+-- Leave only the export and layout checks for this concrete invocation.
 private def rows (route : Route) (early : Bool) : Prop :=
   match artifact route early with
   | none => False
   | some (sm,m,_) =>
-    match sm.functions[2]?, m.wasmModule.funcs[1]?, m.wasmModule.funcs[2]? with
-    | some caller, some recv, some entry =>
+    match sm.functions[2]?, m.wasmModule.funcs[2]? with
+    | some caller, some entry =>
       caller.name = `main ∧
-      compilePartialArguments (ownerCtx route early) target inputs = .ok ([.i32Const .erased 0,.localGet p], fields) ∧
-      FirTalos.instructions sm caller [] [.i32Const .erased 0,.localGet p] = .ok [.const 0,.localGet 1] ∧
-      FirTalos.callIndex? sm (.runtime (.partialApply `project 3 2 fields .object)) = some (papId early) ∧
-      compileDeclarationArguments (ownerCtx route early) (receiver route.keepBox) #[.fvar u,.fvar c] =
-        .ok ([.localGet u, .localGet c], #[.uint64, .object]) ∧
-      FirTalos.instructions sm caller [] [.localGet u, .localGet c] = .ok [.localGet 0,.localGet 2] ∧
-      (route.shared = true → FirTalos.callIndex? sm (.runtime (.inc 1 false)) =
-        some (papId early + 1)) ∧
-      FirTalos.callIndex? sm (.declaration `apply) = some (receiverId route early) ∧
-      receiverId route early - m.wasmModule.imports.length = 1 ∧
       FirTalos.callIndex? sm (.runtime (.box .uint64 .tobject)) = some 0 ∧
-      recv.results.length = 1 ∧
+      sm.imports.size ≤ UInt32.size ∧
       entry.numParams = 1 ∧ entry.results.length = 1 ∧
       m.wasmModule.findExport "main" = some (m.wasmModule.imports.length + 2) ∧
-      entry.locals = [.i32, .i32, .i32] ∧
-      closureTargetId sm.closureDispatch `project = .ok 0 ∧
-      closureDescriptorId sm.closureDescriptors fields = .ok 1
-    | _,_,_ => False
+      entry.locals = [.i32, .i32, .i32]
+    | _,_ => False
+
 
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 2000000 in
 private theorem builds (route : Route) (early : Bool) : rows route early := by
   rcases route with ⟨shared, keepBox⟩
-  cases shared <;> cases keepBox <;> cases early <;> cbv <;>
-    repeat' first | rfl | apply And.intro | (intro h; first | contradiction | cbv)
-
-open private findFVar?_kind_of_findLocalKind? from FirTalos.ConcreteReuseCapacityCacheCorrectness
-
-private theorem aligned (route : Route) {caller : Fir.Wasm.Function}
-    (early : Bool) (bindings : functionBindings caller = mainBindings) :
-    LocalLayoutAligned (ownerCtx route early) caller := by
-  intro id k hit
-  unfold getLocal at hit
-  split at hit <;> rename_i result
-  · cases Except.ok.inj hit
-    rw [bindings]
-    exact findFVar?_kind_of_findLocalKind? result
-  · contradiction
+  cases shared <;> cases keepBox <;> cases early <;> cbv
 
 private def frame (n : UInt64) (word : Word32) (stack : List Wasm.Value) : Wasm.Locals :=
   ⟨[.i64 n], [.i32 (UInt32.ofNat word.value), .i32 0, .i32 0], stack⟩
-
-private theorem firstBox (route : Route) (sm : Fir.Wasm.Module) (m : FirTalos.AdaptedModule)
-    {caller : Fir.Wasm.Function} (bindings : functionBindings caller = mainBindings)
-    (n : UInt64) (stack : List Wasm.Value) :
-    let init := initialStore sm m.wasmModule
-    ∃ heap word w,
-      boxScalar init.host.runtime.heap (.uint64 n) = .ok (heap, word) ∧
-      heap.AddressSpaceBudget ((ClosureLayout.ofCaptures fields).allocationBytes +
-        boxScalarAllocationBytes) ∧
-      w.closureDispatch = sm.closureDispatch ∧ w.closureDescriptors = sm.closureDescriptors ∧
-      FirTalos.Concrete.StateRelated caller (boxed route n).runtime (boxed route n).env
-        (replaceHeap init heap) (frame n word stack) w := by
-  intro init
-  have startRel : ConcreteRuntimeRel init.host.runtime
-      (initialWitness sm.closureDispatch sm.closureDescriptors) {} :=
-    ConcreteRuntimeRel.moduleInitial _ _ (cacheDeclarations sm)
-  have budget : init.host.runtime.heap.AddressSpaceBudget 128 := by
-    constructor
-    · change 0 < heapBase
-      decide +kernel
-    · change heapBase + 128 ≤ wordModulus
-      decide +kernel
-  obtain ⟨heap, word, step, reserve⟩ :=
-    startRel.heap.frontier.boxScalar_eq_ok_of_budget (.uint64 n) budget (by decide)
-  obtain ⟨rt, v, w, ext, _, related, physical, source⟩ :=
-    FirTalos.Concrete.ConcreteRuntimeRel.boxScalar startRel step
-  rw [semanticBox_heap_eq_of_tagged_disallowed _ _ rfl] at source
-  cases Except.ok.inj source
-  refine ⟨heap, word, w, step, reserve, ext.closureDispatch, ext.closureDescriptors, related, rfl, ?_⟩
-  intro id value hit
-  rw [bindings]
-  change lookup [(p, .object (.heap 0)), (u, .scalar (.uint64 n))] id = some value at hit
-  simp only [lookup, beq_iff_eq] at hit
-  split at hit
-  · rename_i same
-    have sameId : p = id := congrArg FVarId.mk same
-    subst id
-    cases hit
-    exact ⟨1, .tobject, _, rfl, rfl, rfl, .word32 physical⟩
-  · split at hit
-    · rename_i same
-      have sameId : u = id := congrArg FVarId.mk same
-      subst id
-      cases hit
-      exact ⟨0, .uint64, _, rfl, rfl, rfl, .word64 .uint64⟩
-    · contradiction
 
 -- Keep the callback entry visible in the path from the first caller
 -- instruction through both returns, including the intermediate witness.
@@ -494,9 +416,8 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
   | ok hosts =>
   simp only [l, a, res, Except.toOption, Bind.bind, Option.bind, Pure.pure] at built
   split at built
-  · rename_i caller recv entry hCaller hRecv hEntry
-    obtain ⟨mainName, partialRow, adapted, papIndex, compiled, named, incIndex, namedIndex,
-      sub, boxIndex, out, num, results, exported, zeroes, tid, did⟩ := built
+  · rename_i caller entry hCaller hEntry
+    obtain ⟨mainName, boxIndex, imports, num, results, exported, zeroes⟩ := built
     have unique : (ctx route n).program.NamesUnique := by
       change [target, receiver route.keepBox, mainDecl route.shared].Pairwise (fun a b => a.name ≠ b.name)
       simp [target, receiver, mainDecl, decl]
@@ -507,33 +428,6 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
       rw [functionBindings, ps, ls]; rfl
     have paramSize : caller.params.size = 1 := by rw [← Array.length_toList, ps]; rfl
     have localSize : caller.locals.size = 3 := by rw [← Array.length_toList, ls]; rfl
-    obtain ⟨heap, word, w, boxedStep, reserve, table, layouts, state⟩ :=
-      firstBox route sm m bindings n stack
-    have size : ConcreteLocalFrameAligned caller (boxed route n).runtime (boxed route n).env
-        (replaceHeap (initialStore sm m.wasmModule) heap) (frame n word stack) w :=
-      ⟨paramSize.symm, localSize.symm⟩
-    have binder : findFVar? (functionBindings caller) c = some 2 := by rw [bindings]; rfl
-    have retained : PassCode (capture route n) sm 2 (retainCode route early) := by
-      rcases route with ⟨shared, _⟩
-      cases shared
-      · rfl
-      · exact ⟨_, incIndex rfl, rfl⟩
-    let v : NumericHop (hop route n) n := {
-      sm, m, hosts, adapted := a, resolved := res, caller
-      ctx := ownerCtx route early, program := rfl, aligned := aligned route early bindings
-      labels := [], raw := [.i32Const .erased 0, .localGet p], fields
-      captures := [.const 0, .localGet 1], partialArgs := partialRow, operands := adapted
-      kind := .object, pap := papId early, papIndex
-      slot := 2, binder
-      retain := retainCode route early, retained := retained, named := [.localGet 0, .localGet 2]
-      namedArgs := ⟨_, _, compiled, named⟩, call := receiverId route early, namedIndex
-      receiver := recv, found := by rw [sub]; exact hRecv
-      input := 0, inputValue := Or.inl rfl
-      boxId := 0, boxKind := .tobject, boxIndex, dst := 2
-      initial := replaceHeap (initialStore sm m.wasmModule) heap
-      ls := frame n word stack, w, state, fits := size.validIndex binder
-      dispatch := table, descriptors := layouts, installed := rfl, layouts := rfl
-      resources := ⟨by decide, ⟨_, _, tid, did⟩, reserve⟩ }
     obtain ⟨raw, origin, entryEq⟩ := adapted_body (program := program route) (d := mainDecl route.shared) (name := `main) (code := (entryCode route.shared))
       unique rfl rfl l a hCaller mainName hEntry
     have explicit : ExplicitReturn (entryCode route.shared) := by
@@ -560,8 +454,50 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
     have toSlot : findFVar? (functionBindings caller) p = some 1 := by rw [bindings]; rfl
     obtain ⟨_, more, introEq⟩ := boxCode (k := .let makePap (passCode route.shared))
       boxedValue first boxIndex toSlot origin
-    obtain ⟨j, tail, slot, continuation, rfl⟩ :=
-      NumericHop.callerCode (p := v) (ck := .object) rfl rfl more
+    let init := initialStore sm m.wasmModule
+    let iw := initialWitness sm.closureDispatch sm.closureDescriptors
+    let startLocals := ({entry.toLocals [.i64 n] with values := stack} : Wasm.Locals)
+    have startRel : FirTalos.Concrete.StateRelated caller {} [(u, .scalar (.uint64 n))]
+        init startLocals iw := by
+      refine ⟨ConcreteRuntimeRel.moduleInitial _ _ (cacheDeclarations sm), rfl, ?_⟩
+      intro id v hit
+      rw [bindings]
+      simp only [lookup, beq_iff_eq] at hit
+      split at hit
+      · rename_i same
+        have uEq : u = id := congrArg FVarId.mk same
+        subst id
+        cases hit
+        exact ⟨0, .uint64, _, rfl, rfl, rfl, .word64 .uint64⟩
+      · contradiction
+    have initialSize : ConcreteLocalFrameAligned caller {} [(u, .scalar (.uint64 n))]
+        init startLocals iw := by
+      refine ⟨paramSize.symm, ?_⟩
+      simp [startLocals, Wasm.Function.toLocals, zeroes, localSize]
+    let bytes := (ClosureLayout.ofCaptures (capture route n).actual).allocationBytes + boxScalarAllocationBytes
+    have budget : init.host.runtime.heap.AddressSpaceBudget (boxScalarAllocationBytes + bytes) :=
+      ⟨by change 0 < heapBase; decide +kernel, by change heapBase + (boxScalarAllocationBytes + ((ClosureLayout.ofCaptures #[.erased, .object]).allocationBytes + boxScalarAllocationBytes)) ≤ wordModulus; decide +kernel⟩
+    obtain ⟨heap, word, post, w, boxedStep, writeFirst, _, ext, _, _, reserve, state, size, prologue⟩ :=
+      boxUInt64Prologue (n := n) (reserve := bytes) a res startRel initialSize budget rfl first toSlot
+        (by rw [bindings]; rfl) boxIndex
+    have wrote : startLocals.set? 1 (.i32 (UInt32.ofNat word.value)) = some (frame n word stack) := by
+      simp only [startLocals, Wasm.Function.toLocals, zeroes]
+      rfl
+    cases Option.some.inj (wrote.symm.trans writeFirst)
+    let setup : HopStart (boxed route n) := {
+      sm, m, hosts, adapted := a, resolved := res, caller, ctx := ownerCtx route early
+      program := rfl, aligned := localLayoutAligned_of_localKinds bindings.symm, labels := []
+      initial := replaceHeap init heap, ls := frame n word stack, w, state
+      dispatch := ext.closureDispatch, descriptors := ext.closureDescriptors
+      installed := rfl, layouts := rfl }
+    obtain ⟨rows, j, tail, sf, call, slot, continuation, rfl, atR, sameR, params, dst,
+        adaptedCall, compiledR, arity⟩ :=
+      (hop route n).realize setup (ck := .object) (n := n) (x := x)
+        (box := freshBox) (tail := applyCode route.keepBox)
+        unique l more rfl size imports (by change 3 < UInt32.size; decide +kernel)
+        reserve rfl rfl rfl
+    let v := rows.hop
+    have closure : Fir.Wasm.getLocal v.ctx c = .ok (.localGet c, .object) := rfl
     have index : j = 3 := by
       change FirTalos.findFVar? (functionBindings caller) r = some j at slot
       rw [bindings] at slot
@@ -573,29 +509,19 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
     have mainBody : entry.body = [.localGet 0,.call 0,.localSet 1] ++ v.code ++ tailCode := by
       rw [entryEq, introEq]
       rfl
-    refine ⟨v, l, entry, hEntry, num, results, exported, mainBody, ?_, ⟨heap, word, boxedStep, rfl, rfl⟩, ?_⟩
-    · have row : entry.body = [.localGet 0,.call 0,.localSet 1] ++ v.code ++ tailCode := mainBody
-      let startLocals := ({entry.toLocals [.i64 n] with values := stack} : Wasm.Locals)
-      have wrote : startLocals.set? 1 (.i32 (UInt32.ofNat word.value)) = some (frame n word stack) := by
-        simp only [startLocals, Wasm.Function.toLocals, zeroes]
-        rfl
-      have read : startLocals.get 0 = some (.i64 n) := rfl
-      have ran : boxStep .uint64 .tobject (initialStore sm m.wasmModule) [.i64 n] =
-          .Return [.i32 (UInt32.ofNat word.value)]
-            (replaceHeap (initialStore sm m.wasmModule) heap) := by
-        simp [boxStep, clearFailure, decodeBoxedScalar, boxedStep, replaceHeap]
-      rw [row]
-      exact importSet (step := boxStep .uint64 .tobject) (rest := v.code ++ tailCode)
-        (.localGet read .nil) a res boxIndex rfl rfl rfl ran wrote
+    refine ⟨v, l, entry, hEntry, num, results, exported, mainBody, ?_,
+      ⟨heap, word, boxedStep, rfl, rfl⟩, ?_⟩
+    · rw [mainBody]
+      exact prologue (v.code ++ tailCode) frames
     obtain ⟨toCallback, source, taken, liveBox, ordinary, filtered⟩ := entryPaths route n
-    obtain ⟨sf, atR, sameR, params, rawR, bodyR, compiledR⟩ := v.receiverOrigin unique l
     have memR : sf ∈ sm.functions := Array.mem_of_getElem? atR
     obtain ⟨pr, lr⟩ := lowered_layout (d := receiver route.keepBox) (name := `apply) (code := body route.keepBox)
       unique rfl l memR sameR rfl [(x,.uint64), (j,.object)] [(z,.tobject), (r,.object)]
       (by cbv) (by cbv)
     have layoutR : functionBindings sf = (ctx route 0).localKinds := by
       rw [functionBindings, pr, lr]; rfl
-    change recv.body = rawR ++ functionTerminal sm sf at compiledR
+    let boxPrefix : Wasm.Program := [.localGet v.input, .call v.boxId, .localSet v.dst]
+    change v.receiver.body = boxPrefix ++ (call ++ functionTerminal sm sf) at compiledR
     have direct : ExplicitReturn (body route.keepBox) := by
       repeat' apply ExplicitReturn.bind
       exact ExplicitReturn.ret
@@ -607,19 +533,18 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
       unfold loweredContext
       rw [layoutR, cache]
       rfl
-    change CodeAdapted (loweredContext (program route) (filterFor route early) sf) sm sf [] (body route.keepBox) rawR at bodyR
-    rw [contextR] at bodyR
-    have scalar : findFVar? (functionBindings sf) x = some 0 := by rw [layoutR]; rfl
-    have boxedDst : findFVar? (functionBindings sf) z = some 2 := by rw [layoutR]; rfl
-    have shape : v.receiverPrefix receiverPrefix :=
-      ⟨(hop route n).distinctBoxSlot params (by change j.name ≠ z.name; decide) boxedDst,
+    change CodeAdapted (loweredContext (program route) (filterFor route early) sf)
+      sm sf [] (applyCode route.keepBox) call at adaptedCall
+    rw [contextR] at adaptedCall
+    change findFVar? (functionBindings sf) z = some v.dst at dst
+    have dstEq : v.dst = 2 := by rw [layoutR] at dst; exact Option.some.inj dst.symm
+    have boxedDst := dst
+    rw [dstEq] at boxedDst
+    have shape : v.receiverPrefix boxPrefix :=
+      ⟨(hop route n).distinctBoxSlot params (by change j.name ≠ z.name; decide) dst,
         [], [], rfl, rfl, rfl⟩
-    have reads : readsBoxInputs [(z,.object)] sf 2 #[.fvar z] = true := by
-      simp [readsBoxInputs, boxedDst, findLocalKind?]
-    have fresh : compileLetValue (receiverCtx route early) freshBox =
-        .ok [.localGet x, .call (.runtime (.box .uint64 .tobject))] := rfl
-    obtain ⟨call, adaptedCall, prefixEq⟩ := boxCode (k := applyCode route.keepBox)
-      fresh scalar boxIndex boxedDst bodyR
+    have reads : readsBoxInputs [(z,.object)] sf v.dst #[.fvar z] = true := by
+      simp [dstEq, readsBoxInputs, boxedDst, findLocalKind?]
     let chosen := site route n (filterFor route early)
     obtain ⟨code, i, j, numeric, ri, readSlot, sameCall⟩ :=
       dispatchReturning (id := selected route.keepBox) chosen adaptedCall
@@ -629,8 +554,8 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
       rw [layoutR] at readSlot
       rcases route with ⟨_, keepBox⟩; cases keepBox <;> exact Option.some.inj readSlot.symm
     subst j
-    have receiverBody : recv.body = receiverPrefix ++ (code ++ receiverTail route) := by
-      rw [compiledR, prefixEq, sameCall]
+    have receiverBody : v.receiver.body = boxPrefix ++ (code ++ receiverTail route) := by
+      rw [compiledR, sameCall]
       rfl
     -- Select a dispatch once and use the same return proof in both cases.
     have pathFor : PrefixDispatch (hop route n) n chosen (filterFor route early)
@@ -656,6 +581,7 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
     have callback := (broad rfl).ofSemanticValueAtAbi (producer y .object rfl hit)
     -- The fresh word comes from the pre-write local at the post-take
     -- witness. The write itself supplies the callback word.
+    rw [dstEq] at boxRead
     have survivor : ∃ output,
         PhysicalValueRel w' .object output (.object (.heap (selectedLocation route n))) ∧
         next.get (selectedSlot route) = some output ∧
@@ -678,7 +604,7 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
     obtain ⟨callerSteps, _, suffix, written, focus⟩ :=
       NumericHop.tailFocus (p := v) (t := advance (pending route n)) (decl := applyDecl)
         (ck := .object) (frames := frames) toCallback (operands route n)
-        runtime clear growth layout mapped rfl (.inl rfl) rfl slot returned get read bound size
+        runtime clear growth layout mapped closure (.inl rfl) rfl slot returned get read bound size
         (CodeAdapted.withSuffix (targetSuffix := []) continuation)
     refine ⟨toCallback,steps,callerSteps,_,src,fn,after,callee,w',inner,_,next,saved,output,
       mem,same,row,related,path,?_,returned,read,⟨physical,get,callback,different⟩,resumed,?_⟩
@@ -688,7 +614,7 @@ private theorem checksReturn (route : Route) (early : Bool) (n : UInt64) (stack 
         rw [NamedHop.olderCell _ _ (by change 0 < 1; decide)]
         rfl
       · exact liveBox
-    rw [show v.receiver.results.length = 1 from out]
+    rw [show v.receiver.results.length = 1 from arity .object rfl]
     obtain ⟨_,_,_,last,_,_,finish,yielded,_,_,stackEq⟩ :=
       ConcreteStructuredCodeFocus.advance_return (module := v.m.wasmModule)
         (hostEnv := v.hosts.env) (externals := rejectExternals)
