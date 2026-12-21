@@ -104,6 +104,28 @@ theorem NamedHop.receiverOrigin (h : NamedHop a)
   refine ⟨sf, receiver, code, hit, same, found, ?_, body, eq, fun k out => (results k out).2⟩
   exact parameterNames bindings (by simp [declarationParameterKinds?_size_of_some h.params])
 
+/-- Recover both slots and the import index from the adapter row for
+a unary runtime call. The continuation can have any shape. -/
+private theorem unaryRuntimeLet {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module}
+    {sf : Fir.Wasm.Function} {labels : LabelContext} {decl : LCNF.LetDecl .impure}
+    {k : LCNF.Code .impure} {x : FVarId} {op : RuntimeOp} {target : Wasm.Program}
+    (value : compileLetValue ctx decl = .ok [.localGet x, .call (.runtime op)])
+    (adapted : CodeAdapted ctx sm sf labels (.let decl k) target) :
+    ∃ src idx dst rest, findFVar? (functionBindings sf) x = some src ∧
+      callIndex? sm (.runtime op) = some idx ∧
+      findFVar? (functionBindings sf) decl.fvarId = some dst ∧
+      CodeAdapted ctx sm sf labels k rest ∧
+      target = .localGet src :: .call idx :: .localSet dst :: rest := by
+  obtain ⟨_, _, _, rest, dst, compiled, next, row, tail, pos, rfl⟩ :=
+    CodeAdapted.let_eq adapted
+  cases Except.ok.inj (value.symm.trans compiled)
+  obtain ⟨_, idx, found, called, rfl⟩ :=
+    instructions_localGets_call_eq (fvarIds := [x]) (operation := op) row
+  cases found with
+  | cons src restSlots =>
+    cases restSlots
+    exact ⟨_, idx, dst, rest, src, called, pos, ⟨_, next, tail⟩, rfl⟩
+
 /-- The box emitted by the let writes the slot assigned by the adapter.
 The rest of the adapted body need not have any particular shape. -/
 theorem boxCode {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.Function}
@@ -117,13 +139,11 @@ theorem boxCode {ctx : Fir.Wasm.Context} {sm : Fir.Wasm.Module} {sf : Fir.Wasm.F
     (adapted : CodeAdapted ctx sm sf labels (.let decl k) target) :
     ∃ rest, CodeAdapted ctx sm sf labels k rest ∧
       target = .localGet i :: .call b :: .localSet j :: rest := by
-  obtain ⟨_, _, _, rest, _, compiled, next, row, tail, pos, rfl⟩ := CodeAdapted.let_eq adapted
-  cases Except.ok.inj (value.symm.trans compiled)
-  cases Option.some.inj (dst.symm.trans pos)
-  change findFVar? (sf.params.toList ++ sf.locals.toList) id = some i at src
-  simp [FirTalos.instructions, FirTalos.instruction, src, call] at row
-  cases row
-  exact ⟨rest, ⟨_, next, tail⟩, rfl⟩
+  obtain ⟨_, _, _, rest, i', b', j', more, eq⟩ := unaryRuntimeLet value adapted
+  cases Option.some.inj (src.symm.trans i')
+  cases Option.some.inj (call.symm.trans b')
+  cases Option.some.inj (dst.symm.trans j')
+  exact ⟨rest, more, eq⟩
 
 /-- Invert `CodeAdapted` on a scalar-box `let`, recovering the box result kind,
 source local slot, runtime import index, destination slot, and continuation. -/
@@ -142,8 +162,7 @@ theorem CodeAdapted.box_eq
       findFVar? (functionBindings sf) decl.fvarId = some dst ∧
       CodeAdapted ctx sm sf labels k rest ∧
       target = .localGet src :: .call boxId :: .localSet dst :: rest := by
-  obtain ⟨valueCode, restCode, targetValue, rest, dst, compiled, more, numeric, restEq, dstSlot, rfl⟩ :=
-    CodeAdapted.let_eq adapted
+  obtain ⟨_, _, _, _, _, compiled, _⟩ := CodeAdapted.let_eq adapted
   unfold compileLetValue at compiled
   obtain ⟨result, kindEq, ok⟩ := exceptBindOk compiled
   rw [boxVal] at ok
@@ -162,22 +181,9 @@ theorem CodeAdapted.box_eq
     by_contra ne
     simp [bne, Ne.symm ne, throw, throwThe, MonadExceptOf.throw] at ok
   subst scalarKind
-  simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
-    pure, Except.pure, Except.ok.injEq] at ok
-  subst valueCode
-  simp only [FirTalos.instructions, FirTalos.instruction, Bind.bind, Except.bind,
-    pure, Except.pure] at numeric
-  cases hSrc : findFVar? (sf.params.toList ++ sf.locals.toList) x with
-  | none => simp [hSrc] at numeric
-  | some src =>
-    simp only [hSrc] at numeric
-    cases hBox : callIndex? sm (.runtime (.box kind result)) with
-    | none => simp [hBox] at numeric
-    | some boxId =>
-      simp only [hBox, Except.ok.injEq] at numeric
-      subst targetValue
-      exact ⟨result, src, boxId, dst, rest, kindEq, locEq, hSrc, hBox, dstSlot,
-        ⟨restCode, more, restEq⟩, rfl⟩
+  have value := compileLetValue_box boxVal kindEq locEq scalar
+  obtain ⟨src, idx, dst, rest, pos, called, dest, more, eq⟩ := unaryRuntimeLet value adapted
+  exact ⟨result, src, idx, dst, rest, kindEq, locEq, pos, called, dest, more, eq⟩
 
 /-- The scalar input comes from the actual named argument row. Keep both
 the binding and the adapter suffix for the callback that follows the box. -/

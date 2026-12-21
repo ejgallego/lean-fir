@@ -1,5 +1,5 @@
+import FirBlueprint.Targets.BindingIndex
 import FirBlueprint.Targets.ExceptBind
-import FirTalos.ConcreteResidualLocalAlignment
 import FirTalos.ConcreteReuseCapacityCacheCorrectness
 import Batteries.Tactic.OpenPrivate
 
@@ -17,7 +17,6 @@ namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
 open private declarationParamStep exceptArrayForM_ok_of_mem
   from FirTalos.ConcreteReuseCapacityCacheCorrectness
-open private findLocalKind?_eq_some_mem from FirTalos.ConcreteResidualLocalAlignment
 open private validateFunctionWithIndex
   from Fir.Wasm.Validate
 
@@ -67,8 +66,8 @@ private theorem get_fold {xs : LocalKinds} (acc : Std.HashMap Name AbiKind)
         cases found : findLocalKind? xs id with
         | none => rfl
         | some k =>
-          obtain ⟨y, mem, same⟩ := findLocalKind?_eq_some_mem found
-          exact False.elim (nd.1 (List.mem_map.mpr ⟨_, mem, same.trans (eq_of_beq eq).symm⟩))
+          obtain ⟨_, _, entry⟩ := bindingIndex found
+          exact False.elim (nd.1 (List.mem_map.mpr ⟨_, List.mem_of_getElem? entry, (eq_of_beq eq).symm⟩))
       simp [none]
     · simp
 

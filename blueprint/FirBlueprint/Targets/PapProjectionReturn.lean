@@ -1,7 +1,7 @@
+import FirBlueprint.Targets.BindingIndex
 import FirBlueprint.Targets.PapCallerCode
 import FirBlueprint.Targets.PapProjectionValidation
 import FirBlueprint.Targets.ReturnProjectionSafety
-import FirTalos.ConcreteResidualLocalAlignment
 import FirBlueprint.Targets.PapValidatedRead
 import FirBlueprint.Targets.PapCompiledPrefix
 import FirBlueprint.Targets.PapResumeRead
@@ -24,9 +24,6 @@ open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
 open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
-
-open private findFVar?_kind_of_findLocalKind? from FirTalos.ConcreteReuseCapacityCacheCorrectness
-open private findLocalKind?_eq_some_mem from FirTalos.ConcreteResidualLocalAlignment
 
 /-- The parameter row at this callback entry suffices to recover a returned
 name. A bare return cannot introduce any body locals. -/
@@ -55,16 +52,16 @@ theorem projected_parameter {program : Fir.LeanIR.ImpureProgram} {name : Name}
   have compatible := checked_projection (kind := kind) adapted mem out code
     (by simpa [empty, params] using addDeclarationParams_names_nodup add)
     (by simpa [functionBindings] using found)
+  obtain ⟨_, slot, entry⟩ := bindingIndex found
   have typed : SemanticBindingAtAbi env id kind := by
     intro value hit
-    obtain ⟨_, slot, lane⟩ := findFVar?_kind_of_findLocalKind? found
-    exact (related.resolve hit slot lane).choose_spec.2.semanticValueAtAbi
-  simp only [functionBindings, empty, Array.toList_empty, List.append_nil] at found
+    exact (related.resolve hit slot (kind := kind) (by rw [entry]; rfl)).choose_spec.2.semanticValueAtAbi
+  have mem := List.mem_of_getElem? entry
+  simp only [functionBindings, empty, Array.toList_empty, List.append_nil] at found mem
   refine ⟨?_, kind, row ▸ found, compatible, typed⟩
-  obtain ⟨bound, mem, eq⟩ := findLocalKind?_eq_some_mem found
   rw [row] at mem
   obtain ⟨⟨p, _⟩, zip, pair⟩ := List.mem_map.mp mem
-  exact ⟨p, (List.of_mem_zip zip).1, (congrArg (fun u => u.1.name) pair).trans eq⟩
+  exact ⟨p, (List.of_mem_zip zip).1, congrArg (fun u => u.1.name) pair⟩
 
 /-- A source lookup in a projection body determines the numeric read and
 the returned word. Its representation at any requested kind is equivalent

@@ -1,10 +1,10 @@
+import FirBlueprint.Targets.BindingIndex
 import FirBlueprint.Targets.PapCallerCode
 import FirBlueprint.Targets.PapReceiverCode
 import FirBlueprint.Targets.PapInstalledIds
 import FirBlueprint.Targets.PapVoidOperands
 import FirBlueprint.Targets.PipelineArity
 import FirTalos.ConcreteRuntimeAlignment
-import FirTalos.ConcreteReuseCapacityCacheCorrectness
 
 /-!
 # Build a physical named-call witness from a lowered invocation
@@ -19,9 +19,6 @@ open FirTalos FirTalos.Concrete FirTalos.Correctness
 
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
-open private findFVar?_kind_of_findLocalKind?
-  from FirTalos.ConcreteReuseCapacityCacheCorrectness
-
 /-- Any context whose local row is `functionBindings sf` (in particular
 `loweredContext`) is automatically layout-aligned with `sf`. -/
 theorem localLayoutAligned_of_localKinds
@@ -35,7 +32,8 @@ theorem localLayoutAligned_of_localKinds
   | some k' =>
     simp only [h, Except.ok.injEq, Prod.mk.injEq] at hit
     rw [hit.2, eq] at h
-    exact findFVar?_kind_of_findLocalKind? h
+    obtain ⟨i, slot, entry⟩ := bindingIndex h
+    exact ⟨i, slot, by rw [entry]; rfl⟩
 
 variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
   {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}

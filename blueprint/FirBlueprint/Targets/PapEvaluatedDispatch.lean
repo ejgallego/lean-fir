@@ -1,5 +1,4 @@
-import FirTalos.ConcreteResidualLocalAlignment
-import Batteries.Tactic.OpenPrivate
+import FirBlueprint.Targets.BindingIndex
 import FirBlueprint.Targets.PapCompiledPrefix
 import FirBlueprint.Targets.ClosureApplicationTotal
 import Fir.LeanIR.Hygiene
@@ -265,8 +264,6 @@ theorem NamedHop.classified_of_evalArgs
       (lookup_bindParams_classified (declarationParameterKinds?_size_of_some h.params) h.bound))
     evaluated
 
-open private findLocalKind?_eq_some_mem from FirTalos.ConcreteResidualLocalAlignment
-
 /-- At a lookup visible in both rows the precise kind must refine the
 body's kind. The rest of the body can include locals not yet bound. -/
 def localKindsRefine (precise body : LocalKinds) : Bool :=
@@ -287,9 +284,8 @@ theorem NamedHop.typedLocals (h : NamedHop a) {locals : LocalKinds}
   obtain ⟨kind, precise⟩ := steps.lookup_classified
     (lookup_bindParams_classified (declarationParameterKinds?_size_of_some h.params) h.bound)
     id value hit
-  obtain ⟨x, mem, same⟩ := findLocalKind?_eq_some_mem precise
-  have eq : x = id := congrArg FVarId.mk same
-  subst x
+  obtain ⟨_, _, entry⟩ := bindingIndex precise
+  have mem := List.mem_of_getElem? entry
   apply ((steps.extend h.caller).binding precise hit).ofRefines
   have ok := List.all_eq_true.mp fits (id, kind) mem
   simpa only [precise, found] using ok
