@@ -25,6 +25,11 @@ the capture, releases it and returns the boxed flag. The caller releases
 the remaining closure reference and unboxes the result. Omit the retain
 and final release for the exclusive control.
 
+A second input comes from Lean itself. In `bugs/repro/CapturedPair.lean`,
+`twice` applies one partially applied update to 1 and then to 2. Each call
+must return its own pair. The first and second projections read 1 and 2.
+`once` is the single-use control.
+
 ## Exact commands
 
 From the repository root with the toolchain cache environment in AGENTS.md,
@@ -39,6 +44,18 @@ lake env lean --run bugs/repro/Ownership.lean "$TMPDIR/ownership"
 node bugs/repro/ownership.mjs "$TMPDIR/ownership"
 ```
 
+For the Lean capture, run the following separately in the same environment.
+The final command also exits 1 while any comparison disagrees.
+
+```sh
+lake build +Fir.Compiler.LCNF:olean +Fir.LeanIR.Interpreter:olean \
+  +Fir.Wasm.Emit.ResidentLinker:olean +Fir.Wasm.Emit.Manifest:olean \
+  +Fir.Wasm.Emit.ClosureDispatch:olean
+export FIR_OWNERSHIP_OUT="$TMPDIR/captured-pair"
+lake env lean bugs/repro/CapturedPair.lean
+node bugs/repro/captured-pair.mjs "$FIR_OWNERSHIP_OUT"
+```
+
 ## Expected semantics
 
 A shared take spends one closure reference and retains each heap capture.
@@ -51,6 +68,12 @@ The retained case returns 0 through `ConcreteHost`. Its matching and projection
 methods read the fields without transferring ownership. `SemanticHost` and
 the source return 1. All three return 0 for the direct call.
 
+On the captured program the concrete host leaves the shared closure count
+at 2 and the captured pair count at 1. Both invocations update the same
+pair in place. Releasing the results frees it before the projection reads
+its field. Both projections fault with `deadObject`. The direct control
+returns 1.
+
 ## Proof or differential evidence
 
 On `99d644083`, both ordinary and filtered lowering give these answers.
@@ -58,11 +81,17 @@ Lean checks `WasmSupported` for the hand-built inputs. The two validation
 APIs execute the generated module with its generated manifest. The
 concrete validation gate accepts these inputs.
 
+For the captured program, the FIR interpreter, semantic host and fully
+linked Wasm with zero imports agree on 1, 1 and 2 under both lowerings.
+A separate native Lean run and the Talos concrete execution agree as well.
+The executable repro checks the interpreter and both JavaScript hosts
+against the Lean definitions and checks the linked exports separately.
+
 ## Semantic impact
 
 The callback can branch on a false claim of exclusive ownership.
-The result concerns the JavaScript host boundary. It establishes no
-discrepancy in the resident linker, the Talos model or Lean-generated code.
+The observed fault occurs in the concrete JavaScript validation host.
+The linked executions are controls for this program only.
 
 ## Classification and triage
 

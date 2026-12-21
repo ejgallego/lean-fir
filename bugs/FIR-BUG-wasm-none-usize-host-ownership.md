@@ -52,6 +52,11 @@ Lean checks `WasmSupported` for the hand-built inputs. The two validation
 APIs execute the generated module with its generated manifest. The
 concrete validation gate accepts these inputs.
 
+A separate Lean capture that boxes and unboxes a USize through polymorphic identity
+preserved 0, 41 and 65535 on native Lean, the source interpreter, Talos,
+both JavaScript hosts and linked Wasm. That program never inspects
+sharing. The `isShared` discrepancy above uses hand-built IR.
+
 ## Semantic impact
 
 A scalar round trip can preserve the payload while violating the ownership test.
