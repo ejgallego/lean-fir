@@ -8,7 +8,8 @@ Remote publication and worktree cleanup still require separate authorization.
 | Lane | Owner | Worktree | Exact handoff or next decision |
 |---|---|---|---|
 | Local integration | Astra (`fir/root`) | primary `main` | Fast-forward reviewed local checkpoints only. Keep the Lean 4.37.0-rc2 and [Blueprint pins](../blueprint/lakefile.lean). |
-| Proof and Blueprint review | Astra | `.worktrees/integration-fir-ii-d` on `fir-ii/night-integration` | [Shared entry](../blueprint/FirBlueprint/Targets/CheckedCallEntry.lean) supplies the frame and arguments for projection, underapplication and reapplication. |
+| Proof and Blueprint review | Astra | `.worktrees/named21-integration` on `integration/named21` | [Named transfer](../docs/fir-ii-source-typing.md) reaches the callback and restores the caller in the [projection family](../blueprint/Tests/PapSource.lean). |
+| Runtime review | Astra | `.worktrees/named21-runtime` on `fir-ii/runtime-boundary21` | Separate experiment. Keep the runtime split and concrete host diagnostics out of proof integration. |
 | Named-call review | Neon | `.worktrees/neon-scale-01` | No standing worker leases. Keep the wider direct counter proof for inputs excluded by paid entry. |
 | W6 | Held | `51b5fdd91` | Reachable-step hypothesis still forces admission at zero cost. |
 
@@ -18,9 +19,12 @@ Remote publication and worktree cleanup still require separate authorization.
   The [generated row](../blueprint/FirBlueprint/Targets/PipelineExport.lean)
   and invocation evidence give the initial frame without a flow check.
   The full supported export still requires whole-program closure flow.
-  A shape supplied by one caller covers only that call. Retain checks on
-  operand kinds, erased positions, ownership and the actual subsequent use.
-  Arbitrary receiver continuations remain open.
+  [Lowering](../blueprint/FirBlueprint/Targets/PapRealization.lean)
+  now supplies a physical prefix for a receiver starting with a UInt64 box.
+  Derive the remaining dispatch and return instructions for a receiver
+  that applies the closure and returns a local. Preserve the caller's
+  arbitrary continuation, the erased positions and the ownership checks.
+  A shape supplied by one caller covers only that call.
 - [General return](../integration/talos/FirTalos/ConcreteRootedTerminal.lean)
   consumes current-step admission. [Unbox](../blueprint/FirBlueprint/Targets/UnboxRoot.lean)
   and [export](../blueprint/FirBlueprint/Targets/UnboxRefutation.lean)

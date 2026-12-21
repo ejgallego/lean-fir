@@ -84,9 +84,12 @@ theorem enterCallback
 erased lane, in any order and with any multiplicity. This relates source
 operands to instructions alone. It assumes no physical values. -/
 inductive BoxOperands (dst : Nat) (loc : Location) : Wasm.Program → List Value → Prop where
+  /-- An empty supplied row consumes no instructions. -/
   | nil : BoxOperands dst loc [] []
+  /-- Read the pointer written by the receiver’s box operation. -/
   | fresh {code : Wasm.Program} {xs : List Value} : BoxOperands dst loc code xs →
       BoxOperands dst loc (.localGet dst :: code) (.object (.heap loc) :: xs)
+  /-- Supply a zero word for the erased position. -/
   | erased {code : Wasm.Program} {xs : List Value} : BoxOperands dst loc code xs →
       BoxOperands dst loc (.const 0 :: code) (.erased :: xs)
 

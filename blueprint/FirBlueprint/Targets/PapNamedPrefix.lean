@@ -23,55 +23,99 @@ variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
 /-- Invocation data available before the partial application. A single
 start fixes the module, the caller and the related physical frame. -/
 structure HopStart (s : MachineState) where
+  /-- Symbolic module whose table entries and imports will be used. -/
   sm : Fir.Wasm.Module
+  /-- Numeric module for this invocation. -/
   m : AdaptedModule
+  /-- Host environment for the runtime calls in this module. -/
   hosts : FirTalos.Concrete.ResolvedHosts
+  /-- The adapter assigned these numeric functions and imports. -/
   adapted : FirTalos.adapt sm = .ok m
+  /-- Host resolution used the same symbolic module as adaptation. -/
   resolved : FirTalos.Concrete.resolveHosts sm = .ok hosts
+  /-- Function containing the partial application. -/
   caller : Fir.Wasm.Function
+  /-- Context at the binding site, including the available locals. -/
   ctx : Fir.Wasm.Context
+  /-- Source lookup in this context uses the running program. -/
   program : ctx.program = s.program
+  /-- Resolved locals occupy the corresponding caller slots. -/
   aligned : LocalLayoutAligned ctx caller
+  /-- Labels surrounding the caller code when it is adapted. -/
   labels : LabelContext
+  /-- Store before reading the first captured argument. -/
   initial : Wasm.Store Host
+  /-- Caller locals and value stack saved across the named call. -/
   ls : Wasm.Locals
+  /-- Initial map from source locations to physical addresses, with tables. -/
   w : RefinementWitness
+  /-- The frame and store represent the state at the allocation site. -/
   state : FirTalos.Concrete.StateRelated caller s.runtime s.env initial ls w
+  /-- The witness uses the host’s target numbering. -/
   dispatch : w.closureDispatch = initial.host.closureDispatch
+  /-- The witness decodes captures with the host’s field layouts. -/
   descriptors : w.closureDescriptors = initial.host.closureDescriptors
+  /-- The host uses the target table from the lowered module. -/
   installed : initial.host.closureDispatch = sm.closureDispatch
+  /-- The host uses the descriptor table from the lowered module. -/
   layouts : initial.host.closureDescriptors = sm.closureDescriptors
 
 /-- Rows recovered from the actual compilation of the caller and receiver.
 The PAP arguments include erased slots. -/
 structure HopRows (h : NamedHop a) (n : UInt64) (start : HopStart s) where
+  /-- Symbolic operands after the compiler handles void formals. -/
   raw : List Fir.Wasm.Instruction
+  /-- Kinds of stored fields, including erased positions. -/
   fields : Array AbiKind
+  /-- Adapted instructions that put these operands on the stack. -/
   captures : Wasm.Program
+  /-- Partial application produced the operands and layout together. -/
   partialArgs : compilePartialArguments start.ctx d a.args = .ok (raw, fields)
+  /-- Resolve the operands in the original caller and label context. -/
   operands : instructions start.sm start.caller start.labels raw = .ok captures
+  /-- Result kind in the signature of the allocation import. -/
   kind : AbiKind
+  /-- Import index for this closure allocation. -/
   pap : Nat
+  /-- The import fixes the target, arity and capture layout. -/
   papIndex : callIndex? start.sm (.runtime (.partialApply fn d.params.size caps.size fields kind)) =
     some pap
+  /-- Caller destination for the fresh closure pointer. -/
   slot : Nat
+  /-- The destination belongs to the source PAP binder. -/
   binder : findFVar? (functionBindings start.caller) a.decl.fvarId = some slot
+  /-- Count instructions between allocation and the named arguments. -/
   retain : Wasm.Program
+  /-- These instructions implement the caller’s chosen transfer. -/
   retained : PassCode a start.sm slot retain
+  /-- Argument instructions for the named call, including the closure. -/
   named : Wasm.Program
+  /-- Lower and adapt against the actual receiver declaration. -/
   namedArgs : ∃ code kinds, compileDeclarationArguments start.ctx h.receiver h.args = .ok (code, kinds) ∧
     instructions start.sm start.caller start.labels code = .ok named
+  /-- Receiver function index, including the import prefix. -/
   call : Nat
+  /-- Lookup of the named declaration yields this index. -/
   namedIndex : callIndex? start.sm (.declaration h.name) = some call
+  /-- Internal numeric function that will apply the closure. -/
   receiver : Wasm.Function
+  /-- Subtract the imports when indexing the module’s defined functions. -/
   found : start.m.wasmModule.funcs[call - start.m.wasmModule.imports.length]? = some receiver
+  /-- Receiver parameter position used by the UInt64 box. -/
   input : Nat
+  /-- The evaluated argument at this position carries the required bits. -/
   inputValue : I64Argument h.values[input]? n
+  /-- Import index for boxing the scalar in the receiver. -/
   boxId : Nat
+  /-- Result kind on the receiver’s box import. -/
   boxKind : AbiKind
+  /-- The import boxes a UInt64 with that result kind. -/
   boxIndex : callIndex? start.sm (.runtime (.box .uint64 boxKind)) = some boxId
+  /-- Receiver local for the new box pointer. -/
   dst : Nat
+  /-- The caller can write the fresh closure to its destination. -/
   fits : slot < start.ls.params.length + start.ls.locals.length
+  /-- Allocation can encode both IDs and leave room for the receiver box. -/
   resources : ClosureResources start.initial.host.runtime.heap start.initial.host.closureDispatch
     start.initial.host.closureDescriptors fn d.params.size fields boxScalarAllocationBytes
 

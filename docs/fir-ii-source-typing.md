@@ -1,593 +1,206 @@
 # Types and ownership across named closure calls
 
-[Source dispatch](../blueprint/FirBlueprint/Targets/PapSourceDispatch.lean)
-supplies the callee-typing premise of
-[the two-module dispatch theorem](../blueprint/FirBlueprint/Targets/PapRelocatedEntry.lean#L212)
-when a named function receives a partially applied function and calls it
-with exactly the missing arguments. The conclusion includes a source
-execution and the two conditional direct-body entries. The
-[Blueprint chapter](../blueprint/FirBlueprint/Chapters/ClosureTargets.lean)
-follows the argument under `pap-source-dispatch`.
+Consider a caller that makes a partial application (PAP), passes it to
+a named function and waits for the result. The receiving function boxes
+a word and calls the closure. The compiler sees a general object at the
+receiver's parameter. The caller knows which function, captured arguments
+and remaining arity that object represents.
 
-## Where precision comes from
+[The Blueprint chapter](../blueprint/FirBlueprint/Chapters/ClosureTargets.lean)
+follows this information from source operands to callback entry.
+The [export test](../blueprint/Tests/PapSource.lean) continues through
+both saved bindings. Its callback projects a captured box. Its receiver
+can return that box or the one it just allocated. Both contain the same
+number, so comparing payloads alone would miss a wrong return slot.
 
-A `tobject` local can hold a heap object or a tagged immediate. The
-[captured UInt64 projection](../blueprint/Tests/CapturedClosureEntry.lean)
-motivates a rule for both the capture and the supplied operand. In the
-observed final LCNF the compiler boxes each at a coarser local kind than
-the boxed wrapper expects. The interpreter always heap-boxes a UInt64.
-An operation known only to return a `tobject` cannot justify that inference.
+## Read the proof by its inputs
 
-Keep the compiler and its dispatch table unchanged. On ordinary edges,
-check directional refinement. For narrower uses, recover a more precise
-kind from the operation that bound the variable. Check the raw argument
-before any lowering of a void slot to an erased argument. The proof has
-no rule converting an arbitrary source value into an erased value.
+| Starting information | Result | Where to look |
+| --- | --- | --- |
+| Caller inputs, producer steps and typed capture | Live closure at a fresh address | [`Capture.allocate`](../blueprint/FirBlueprint/Targets/PapCaptureTyping.lean) |
+| Named bind, successful take and compatible remaining operands | Actual callback, complete parameter row and saved receiver | [`NamedHop.invokeSaturated`](../blueprint/FirBlueprint/Targets/PapNamedTransfer.lean) |
+| Lowered caller, related invocation and a receiver starting with a UInt64 box | Physical prefix and adapted remainders of both functions | [`NamedHop.realize`](../blueprint/FirBlueprint/Targets/PapRealization.lean) |
+| Hygienic receiver, compiled call and evaluated arguments | Call site with the same closure and values | [`NamedHop.adaptedSite`](../blueprint/FirBlueprint/Targets/PapEvaluatedDispatch.lean) |
+| Covering filter, matching instruction sequence and resources | Chosen arm, loaded captures and conditional callback entry | [`compiled_dispatch`](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean) |
+| Projecting callback and a receiver returning a known local | Restored caller at its next instruction | [`project` and `tailFocus`](../blueprint/FirBlueprint/Targets/PapProjectionReturn.lean) |
 
-## Entry, production and allocation
+### Source operands
 
-[SourceEntry and Capture](../blueprint/FirBlueprint/Targets/PapCaptureTyping.lean)
-start at the body of an internal declaration. The client supplies typed
-inputs at its effective kinds and their actual parameter bind.
-[OperandSteps](../blueprint/FirBlueprint/Targets/PapOperandTyping.lean)
-starts with no additional bindings. Each successful let computes a
-non-tagging box or a storage-free immediate constructor. The newest
-binding shadows an earlier one. A freely chosen precise environment
-after the last operation would move the obligation to the use site.
+A `tobject` can carry a pointer or an immediate tag. The
+[Lean capture test](../blueprint/Tests/CapturedClosureEntry.lean)
+includes a UInt64 projection whose boxed local has that general kind,
+while the wrapper needs a heap object. Check the operation that produced
+the local. In FIR a UInt64 box allocates. For a type that also permits
+tags, the result of the actual step decides which refinement applies.
 
-`Capture.allocate` uses the target lookup, its effective row, the
-original operand list, directional refinement and successful reads.
-For any proper prefix, including the empty one, it proves the allocating
-source step, the live payload at that address and its typed prefix.
-The address is below the next allocation. No typing of other heap cells
-is required to prove this step.
+[`SourceEntry`](../blueprint/FirBlueprint/Targets/PapCaptureTyping.lean) starts with a declaration's
+effective parameter kinds and the actual bind.
+[`OperandSteps`](../blueprint/FirBlueprint/Targets/PapOperandTyping.lean) records the lets that have
+executed. New bindings take precedence, including when a name is reused.
+Both modes admit scalar boxes, immediate constructors and supported
+literals. The caller's `.data` mode also admits allocating constructors.
+The receiver's `.boxes` mode lets the replay proof account for every
+allocation as a scalar box.
 
-## Identity and the full row
+Check each argument in order against the corresponding formal.
+A more precise actual kind can satisfy a wider formal. Reversing that
+test would let a tag pass as a heap address. The
+[evaluated row](../blueprint/FirBlueprint/Targets/EvaluatedArguments.lean) also records void positions.
+At a void formal the value must be erased. The compiler may emit a zero
+where the raw argument code would read a local. The
+[normalization proof](../blueprint/FirBlueprint/Targets/PapVoidOperands.lean) uses the semantic value
+to justify the emitted code.
 
-[NamedHop](../blueprint/FirBlueprint/Targets/PapNamedTransfer.lean)
-checks the intermediary's arguments against its own effective row.
-An optional nonpersistent increment can retain the reference. Read the
-variable at any specified argument index and recover that same reference
-from the named bind under distinct parameter identifiers. Producer lets
-in the receiver may allocate above the cell but may not shadow the
-selected parameter.
-
-Check the supplied arguments against the remaining kinds. Observe the
-two source steps that push the bind frame and enter code with that frame
-stack unchanged. Invert the take at the live address before release.
-The last-owner case can kill the parent. The shared case may retain
-captures. Success is observed, so this argument does not establish
-availability of those retains. Code entry and the unchanged frames
-[force saturation](../blueprint/FirBlueprint/Targets/CallSaturation.lean).
-The exact bind and the typed row in capture-first order follow.
-
-The same [source proof](../blueprint/FirBlueprint/Targets/PapSourceDispatch.lean)
-also supports constructing those steps. Check the receiver body once
-with only its selected parameter known. Any caller supplying the same
-remaining arity can use this check. Follow its actual argument into
-the parameter table. A successful take at the live address identifies
-the exact target and captures. With an internal callback and the full
-remaining row, `source_dispatch_of_flow` constructs entry. With a
-shorter nonempty row, `NamedHop.underapply_of_flow` reaches the continuation
-with a fresh live closure. Both results keep the local check for the
-continuation. Neither claims that ownership permits every take.
-
-## What dispatch still requires
-
-[Parameter binding](../integration/talos/FirTalos/ConcreteFinalLcnfTyping.lean#L955)
-and [indexed lookup](../blueprint/FirBlueprint/Targets/ReturnKindAt.lean#L126)
-type each callback binding. The proof also identifies the closure, the
-take and the declaration in the same program. No target execution,
-matcher hit or unrelated physical argument row supplies these facts.
-
-Dispatch needs a matching compiled site, typed caller locals,
-distinct callback parameters, unique declaration names, ordinary
-initial selection, origin of the called payload, object-like
-result annotations and space for reference counts. Each instance of
-`EntersDirectBody` requires its own lowering, adaptation, host and
-instruction equations, related store and physical bindings. Neither
-module borrows the other's indices.
-
-## Where the stores come from
-
-[Receiver dispatch](../blueprint/FirBlueprint/Targets/PapReceiverStores.lean)
-needs origin only for the reference being called. Lift the allocating
-site through the producer lets to the enclosing declaration. This
-witnesses membership in the source scan. Neither prior heap origin nor
-validation is required for this argument.
-
-For consumers that do need origin of every live cell, a separate proof
-uses ordinary validation, origin of incoming live closures and empty
-joins and frames at internal entry. The named fixture passes validation
-even though the stronger closure flow check rejects its receiver.
-
-The direct and filtered paths share a source list of allocations.
-A storage-free constructor makes no change. A box records its type and
-value. Each module supplies successful concrete boxes for this list.
-Refinement extends the witness and preserves the closure pointer and
-both tables. The required runtime relation moves from the indirect call
-back to the named call, after any retain. The independent
-`source_dispatch` still accepts directly related stores at dispatch.
-
-[Allocation](../blueprint/FirBlueprint/Targets/PapAllocationStores.lean)
-can supply that earlier relation. It starts with a related runtime at
-the partial application, a related physical capture row, matching tables
-and the input resource bounds described [below](#what-must-fit-before-allocation). It proves
-the host helper returns the mapped pointer and performs any permitted
-retain. If each receiver input has a matching physical non-tagging
-scalar, a byte budget after the retain suffices to build the receiver
-stores and leave the requested reserve. The two proofs compose through
-`ReceiverStores`. The dispatch
-proof does not invoke this particular producer, so callers can also
-supply an independently established store.
-
-## From the caller to the selected arm
-
-[NumericHop](../blueprint/FirBlueprint/Targets/PapNamedPrefix.lean)
-starts just before the capture reads. It requires a related caller
-frame, emitted partial and named argument rows, module-specific
-layout, table and adapter facts, retain capacity and the bounds
-for allocating the closure and one UInt64 box. The caller must supply the matching scalar
-in a slot distinct from the closure binder. The numeric instruction
-shapes remain hypotheses. We have no general extraction from lowering.
-
-[The path](../blueprint/FirBlueprint/Targets/PapNumericPrefix.lean)
-runs the operand loads, partial application, local binding, optional
-retain, named arguments, internal call and receiver box. It derives
-the capture relation, receiver store and closure local. For a source
-prefix with that same single allocation,
-[compiled_dispatch](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
-uses the source dispatch theorem to enter the selected arm in each
-module. The receiver stack is empty and the caller frame is saved.
-The broader source and store theorems remain available independently.
-
-The [replay regression](../bugs/FIR-BUG-wasm-none-named-replay-import.md)
-checks the import at the actual numeric call. Matching only the target
-and arity can select another capture descriptor.
-
-## From a hit to its arguments
-
-The successful host match yields a saved application and a runtime
-related to the source after taking the closure. The closure header
-itself can be dead by then. The dispatch predicates now carry the
-actual captures, and `DispatchFrom` names the runtime at the match.
-The predicates retain the path to the selected arm.
-
-[Projection](../blueprint/FirBlueprint/Targets/PapSnapshotField.lean)
-uses the same source value at the stored and formal kinds. For instance,
-a stored `.tobject` need not refine a formal `.object` directly. It can
-support the emitted projection, and the source type proves that the
-result represents the value at the formal kind. The pair, object and
-warm-call proofs share this argument.
-
-[Assembly](../blueprint/FirBlueprint/Targets/PapSnapshotLoads.lean)
-covers any typed prefix, including the empty row. An erased slot emits
-zero. For other slots use the projection import of the current module.
-Each path in `compiled_dispatch` continues through these loads
-with the saved frames unchanged. No new caller premise is needed.
-
-## Recover facts from allocation
-
-[Successful allocation](../blueprint/FirBlueprint/Targets/ClosureAllocation.lean)
-already identifies the target and descriptor, checks the arity and
-determines the extent of the object. The two checked IDs
-[look up their original entries](../blueprint/FirBlueprint/Targets/ClosureTableIds.lean).
-This lets any successful projection trace supply its own target ID.
-The [allocation proof](#what-must-fit-before-allocation) builds the
-equation from the selected lookups, arity bound and budget. Neither
-direction requires the caller to prove inverse table lookups.
-
-The general host equation is shared by the raw capture, warm cursor,
-address-space and relocation proofs. The cold address calculation is
-an instance of the warm one. The [numeric local return](../blueprint/FirBlueprint/Targets/PapProjectionRun.lean)
-serves both the declaration-body proof and the two-input padded module.
-It covers arbitrary stack suffixes, code following the return and host types.
-Keep the fuel thresholds, byte-level readback and relocation controls
-when comparing these results with future general return proofs.
-
-The [projection family](../blueprint/FirBlueprint/Chapters/ClosureTargets.lean)
-has two return proofs scheduled for review. Replacing
-`filtered_projection_returns` or `padded_export` requires the exact
-source and target fuel thresholds, both sharing modes, physical word
-identity and the same compiler guarantees, including arbitrary permitted
-padding for the second theorem. Preserve the width counterexample,
-the run from an already prepared store, ordinary and filtered store
-equivalence, relocation before validation and the printed-name
-acceptance boundary as independent controls.
-
-## Enter the adapted callback
-
-[Operand typing](../blueprint/FirBlueprint/Targets/PapOperandTyping.lean)
-locates every new object binding in the interval allocated by the
-receiver. When that interval has one element, the binding must point to
-the fresh box. The receiver now returns the actual local write and the
-witness for the physical box. The matcher extends this same witness.
-
-[Supplied operands](../blueprint/FirBlueprint/Targets/PapSuppliedOperands.lean)
-are checked by `readsBoxInputs`. Every variable must be an object
-produced by the receiver and map to its box destination. Erased arguments
-need no slot. The proof uses the compiler's argument row, the adapter and
-the source evaluation. It admits repeated reads. Other receivers still
-reach the capture boundary under the previous hypotheses.
-
-[Internal lookup](../blueprint/FirBlueprint/Targets/PapResumeIndex.lean)
-recovers the function and ordered parameter bindings from the selected
-module. The projection and resumption proofs share that lookup.
-[Callback entry](../blueprint/FirBlueprint/Targets/PapCallbackEntry.lean)
-uses the actual argument values, strengthens their types from the complete
-source row and executes the supplied instructions and call. The path
-starts at the original caller and ends before the first callback
-instruction. It saves the result write, dispatch labels and caller frames.
-The result holds separately for each module and its numeric indices.
-
-The source execution and numeric prefix shapes are still hypotheses.
-The slot check alone cannot prove the receiver was lowered from the
-given source. The [concrete example](#a-concrete-use-of-the-general-theorem) checks the shapes by reduction on one program
-and uses them to instantiate the full numeric prefix.
-
-## Void positions in actual captures
-
-The [argument trace](../blueprint/FirBlueprint/Targets/EvaluatedArguments.lean)
-pairs operands with values once. The allocation proof supplies the
-semantic types of the captured prefix. At a void formal the only typed
-value is erased. [Normalization](../blueprint/FirBlueprint/Targets/PapVoidOperands.lean)
-can therefore select an equivalent ordinary row for the instructions
-that partial compilation emitted. The original raw instructions may
-differ. For a captured variable, one sequence reads a local and the
-other produces a constant zero. The caller proof keeps the actual
-compiler equation and drops the raw-code equality.
-
-The [erasure probe](../blueprint/Tests/ErasureProbe.lean) records why the
-semantic premise matters. Passing a live box through a void capture can
-change the sharing bit observed in FIR from the one Wasm returns.
-The [void operand](../bugs/FIR-BUG-wasm-none-observable-void-operand.md)
+[`ErasureProbe`](../blueprint/Tests/ErasureProbe.lean) shows why this
+matters. A hand-built program can smuggle a live pointer through a void
+slot and change an observable sharing bit. The
+[void operand](../bugs/FIR-BUG-wasm-none-observable-void-operand.md)
 and [checked decrement](../bugs/FIR-BUG-wasm-none-erased-projection-checked-dec.md)
-cards separate these hand-built examples from claims about Lean output.
-They pass the initial supported-program check and fail the stronger
-unified-program check. Successful compilation alone leaves this open.
+examples pass the initial support check and fail the stronger unified
+check. They do not establish what Lean emits.
 
-## Receiver assignments and saved frames
+### Which closure crosses the boundary?
 
-The [assignment check](../blueprint/FirBlueprint/Targets/PapImmediateWrites.lean)
-recognizes constant writes and imports for small storage-free constructors.
-It resolves the call against the actual module. The proof protects the
-closure and the input before the box, then the closure and the box
-destination. The same unprotected local can be overwritten. This guard
-suffices for executing the numeric prefix. It leaves correspondence
-with the source lets as a separate obligation.
+`Capture.allocate` accepts any proper prefix, including an empty one.
+It gives the allocating step, a live payload and a typed captured row.
+[`NamedHop`](../blueprint/FirBlueprint/Targets/PapNamedTransfer.lean) follows that reference through a
+specified argument position in a named call. The caller may increment
+the closure before passing it. Distinct receiver parameters and an
+unshadowed selected parameter identify the same address after the bind
+and the receiver's producer steps.
 
-[Dispatch](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
-records the receiver frame size and the exact saved caller locals.
-Each assignment costs two steps. Empty sequences on both sides
-recover the previous three-step box. Neither this count nor the
-presence of a saved frame proves that the callback returns.
+There are three ways to use the source argument.
 
-## The same callback state
+- Given an observed push and entry with the expected frames,
+  [`NamedHop.enter`](../blueprint/FirBlueprint/Targets/PapNamedTransfer.lean) recovers the typed row.
+  [Saturation](../blueprint/FirBlueprint/Targets/CallSaturation.lean) follows from control and stack.
+- Given a successful take, a compatible complete suffix of nonempty
+  arguments and an internal callback, `NamedHop.invokeSaturated`
+  constructs both transitions. It identifies the function and captured
+  values, then binds the captures followed by the supplied arguments.
+  This source rule admits a further receiver-side increment.
+- For a shorter nonempty suffix, supply the local flow check and
+  a successful take to
+  [`NamedHop.underapply_of_flow`](../blueprint/FirBlueprint/Targets/PapNamedTransfer.lean).
+  The result is another live closure. The check on the continuation of
+  this call remains in force.
 
-The [binding domain](../blueprint/FirBlueprint/Targets/NamedAlias.lean)
-characterizes every successful lookup, even when parameters repeat.
-Distinct identifiers let us recover the value at a particular position.
-[Parameter initialization](../blueprint/FirBlueprint/Targets/PapParameterFrame.lean)
-uses the actual formal row and the physical arguments to relate that
-lookup to the initial Wasm local.
-
-One inversion of the observed source invocation gives both the bind
-and the runtime after taking the closure. Selection consumes the bind
-directly. At the matched arm, the take determines that same runtime.
-When the operand check succeeds, all covering lowerings in
-[`compiled_dispatch`](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
-each establish `FirTalos.Concrete.StateRelated` at the start of the
-callback. The state relation uses the function, locals, store and
-witness of that very execution. The two modules may use different
-indices and witnesses.
-
-## How the pointer reaches the receiver
-
-The [forwarding proof](../blueprint/FirBlueprint/Targets/PapForwarded.lean)
-connects the named argument compiler to the source bind. A void
-argument must evaluate to the erased value. In particular the position
-containing the new closure cannot be void. Its compiled instruction
-therefore reads the binder's local. Every other read is either another
-use of that local or a lookup in the related caller frame. This proves
-availability before the write, even though the slot acquires its new
-value only at the write.
-
-The [receiver lookup](../blueprint/FirBlueprint/Targets/PapNamedPrefix.lean)
-uses uniqueness to exclude a shadowing import. Its parameter count
-follows from lowering, adaptation and the full source bind. It needs
-no result kind. The two-module theorem supplies both facts. For callers
-that already have a numeric module, the prefix rule can still take these
-two facts directly without a lowering derivation.
+The [evaluated dispatch proof](../blueprint/FirBlueprint/Targets/PapEvaluatedDispatch.lean) derives
+lookup coverage from the bind and producer steps. Hygiene rules out
+shadowing the selected parameter. Successful evaluation ensures that every
+actual argument has a kind. Refinement against the missing parameters and
+the receiver's declared locals still needs checking. For direct use
+after the receiver prefix, the proof derives a successful take from
+capture liveness and supplies it to `invokeSaturated`.
 
 ## What must fit before allocation?
 
-[ClosureResources](../blueprint/FirBlueprint/Targets/ClosureResources.lean)
-asks for a representable arity, the two selected IDs and a budget for
-the closure layout and the desired reserve. These checks are independent
-of the decoded payload. From a related runtime and arguments,
-[allocation](../blueprint/FirBlueprint/Targets/PapAllocationStores.lean)
-constructs the heap and address and proves the reserve remains. The
-prefix spends that reserve on one UInt64 box. Conversely, any successful
-allocation with that reserve recovers the input checks. This direction
-also identifies the old address with the aligned input cursor.
+Keep three questions separate.
 
-## A concrete use of the general theorem
+1. **Can the source take the closure?** A sole owner transfers the
+   captures. Sharing a fresh closure through a positive increment
+   requires its heap captures to be live when retained.
+   [`Capture.live_of_inputs`](../blueprint/FirBlueprint/Targets/PapCaptureTyping.lean) reduces the
+   liveness check to unshadowed entry variables actually captured.
+   A fresh producer supplies its own live cell.
+2. **Can the physical counts fit?** Check the increment of the parent
+   separately. For a captured live cell below the initial frontier,
+   [`InitialCaptureRoom`](../blueprint/FirBlueprint/Targets/PapCaptureCounts.lean) checks
+   `rc + demand < 2^32`. Each occurrence of an ordinary pointer costs
+   one, even if two different variables alias it. A persistent pointer
+   needs one spare increment for the current W6 premise, although the
+   runtime leaves its count alone. `inheritedOperands` computes the
+   relevant row from caller inputs. Fresh cells start at one, so the
+   arity bound covers every occurrence. An exclusive source take can
+   succeed on a full child even when the uniform W6 premise fails.
+3. **Can the allocations fit?** Charge the closure layout, including
+   erased positions, and the receiver box. Charge the initial caller
+   box separately. [`NumericHop.reserve`](../blueprint/FirBlueprint/Targets/PapNamedPrefix.lean)
+   preserves unspent address space through dispatch. This is a lower
+   bound on remaining address space. It says nothing about how much
+   linear memory the host has committed.
 
-The example in [PapSource](../blueprint/Tests/PapSource.lean) supplies
-the actual ordinary and filtered lowerings, adapted modules and resolved
-hosts. The index of the allocation import changes from 7 to 5 and the
-receiver's index from 9 to 7. For any UInt64 input, stack suffix and
-outer frames, the original proof began immediately after the first box in the
-caller. It identifies that heap by boxing in the initial store. It then
-runs the generated prefix and reaches the related callback state in
-either module. This checks that the numeric premises can all hold at
-once. The [export test](#an-exported-execution) also executes the initial box and both returns.
+The [count and allocation controls](../blueprint/Tests/PapSource.lean)
+exercise repeated children, shadowing, persistent counts and an exact
+allocation boundary. The two UInt64 boxes cost 40 bytes each. The closure
+with one erased slot and one pointer costs 48. `shortByOneSlot` starts
+with a valid symbolic frontier and 120 bytes left. The first box and
+closure fit. The second box overshoots by eight bytes.
 
-The [compiler test](../blueprint/Tests/CapturedClosureEntry.lean)
-separately compiles six Lean entries. Compare the source result and
-three lowerings against Lean on three input pairs. Repeat each host
-execution with a wrapper that records the closure's live reference count
-at successful matches. A single use consumes the last reference.
-Repeated use takes the same pointer from two references to one, then
-releases it. Check the caller suffix, the final capture row and erased
-lanes on the original executions.
+## From a named call to a numeric execution
 
-## Returning a parameter
+[`HopStart`](../blueprint/FirBlueprint/Targets/PapNamedPrefix.lean) fixes the adapted module, resolved
+hosts, installed dispatch and descriptor tables, caller layout, store,
+locals and refinement witness before the PAP. Its state relation ties
+the physical arguments to the source. For a caller beginning with a
+UInt64 box, [`boxUInt64Prologue`](../blueprint/FirBlueprint/Targets/PapBoxPrologue.lean) supplies the
+initial write and the extended witness.
 
-The [projection proof](../blueprint/FirBlueprint/Targets/PapProjectionReturn.lean)
-continues from the two states reached at callback entry. The source witness
-records the actual bind frame. If the body returns a parameter, its name has
-a value in the bound environment. Two internal steps yield that value and
-restore the receiver with its original join points.
+[`NamedHop.realize`](../blueprint/FirBlueprint/Targets/PapRealization.lean) takes the lowering equation,
+unique declaration names, adapted caller code, frame alignment, bounds
+on imports and arity, allocation space and the receiver's first box
+with its actual scalar input. It constructs `HopRows`, hence a
+`NumericHop`. The [caller code](../blueprint/FirBlueprint/Targets/PapCallerCode.lean) determines the
+capture sequence, optional count operation, named arguments, result
+write and remaining code. [Installed IDs](../blueprint/FirBlueprint/Targets/PapInstalledIds.lean)
+come from the PAP import. The [receiver code](../blueprint/FirBlueprint/Targets/PapReceiverCode.lean)
+determines the function, scalar read, box import, destination and
+adapted remainder. An i64 slot alone cannot distinguish USize from
+UInt64. The source lookup fixes which operation is justified.
 
-The adapted body reads a local and begins a return. The following two
-steps restore the saved receiver and write its result slot. The remaining
-labels cost one step per missed candidate plus one for the selected arm.
-The proof stops at the receiver reload. It preserves the post-take store
-and identifies the returned word at exactly the kinds supported by the
-source value. A declared result kind alone supplies no such proof here.
-Other locals after assignment may need separate reasoning.
+[`NamedHop.adaptedSite`](../blueprint/FirBlueprint/Targets/PapEvaluatedDispatch.lean) recovers the
+indirect call from the adapted receiver and evaluated arguments.
+`NamedHop.dispatch_of_evaluated` supplies a single source execution and a
+conditional target path for every [covering filter](../blueprint/FirBlueprint/Targets/OriginCoverage.lean).
+Ordinary lowering always meets the coverage condition. A filter must
+keep every syntactic PAP target. Use each module's own function indices,
+instructions and layout.
 
-When receiver and caller both return their bindings, the remaining source
-path takes four steps with an empty outer stack. The Wasm tail takes eight
-steps from the reload to the caller's returning state. The result slot
-in the caller must fit and the receiver must return one word. The general
-dispatch and entry rules still support non-projecting bodies.
+For that path, exhibit the actual dispatcher in the receiver body,
+its result slot and its surrounding code.
+[`NumericHop.reach`](../blueprint/FirBlueprint/Targets/PapNamedPrefix.lean) runs the caller and receiver
+prefixes. The [matched arm](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean) loads the captured
+row from the same snapshot, keeping the saved caller and witness.
+[`readsBoxInputs`](../blueprint/FirBlueprint/Targets/PapSuppliedOperands.lean) requires each supplied
+operand to be erased or read the fresh object at the receiver's box
+destination. Repeated reads are allowed. Under this check the proof
+runs the supplied instructions and enters the callback. Other operands
+can still use the earlier capture boundary. The
+[store-level theorem](../blueprint/FirBlueprint/Targets/PapReceiverStores.lean) remains available for
+broader replay hypotheses.
 
-## An exported execution
+## Returning through two bindings
 
-The test [PapSource](../blueprint/Tests/PapSource.lean) now supplies
-the entire path for one program family. For each UInt64 input and either
-target filter, the proof locates the actual `main` export, executes the
-initial box and the two calls, resumes both bindings and applies structured
-machine adequacy. With sufficient fuel, `runProgram` returns the captured
-source box. `Wasm.run` returns its mapped pointer above the original stack
-suffix, with the failure channel clear. Reading the box in the final heap
-recovers the input. The [live box rule](../blueprint/FirBlueprint/Targets/BoxedRead.lean)
-also replaces a private inversion in the shared capture continuation.
+The [projection proof](../blueprint/FirBlueprint/Targets/PapProjectionReturn.lean) follows a callback
+returning a parameter. The dispatch labels unwind and the receiver gets
+its callback result. For a receiver returning a local, `NumericHop.tailFocus`
+then takes two source steps and six target steps to the caller's adapted
+continuation. It establishes a code focus and preserves the caller's
+value stack. If the result binder leaves the closure binder visible,
+both sides still record the original address. A
+[header read](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean) distinguishes a surviving parent
+from a dead one. The [sharing observation](../blueprint/FirBlueprint/Targets/PapSharing.lean) inspects
+the returned child's count in this store.
 
-This test uses concrete instruction rows checked by reduction. Its
-arbitrary-stack and arbitrary-frame intermediate result retains the old
-entry check. A successful read of the returned box does not establish a
-general exported observation relation or equivalence to Lean execution.
+[`PapSource`](../blueprint/Tests/PapSource.lean) connects these results
+for every UInt64 input, direct or retained transfer, either receiver
+return slot and ordinary or early-filtered lowering. `checksReturn`
+admits arbitrary surrounding frames and stack suffixes. Returning from
+the caller costs two additional target steps. `checkExport` uses the
+real export with sufficient fuel, preserves the stack suffix, checks
+the failure channel and decodes the final box. The sharing check is
+a host observation at an intermediate store. The program itself returns
+a box.
 
-## Deriving room for the receiver result
-
-The [validated read rule](../blueprint/FirBlueprint/Targets/PapValidatedRead.lean)
-uses the local reference check already performed by Talos. The last
-instruction of the generated dispatch is a reload. Its index is therefore
-valid in the receiver that contains the sequence. This argument needs no
-identity between the symbolic function used to resolve an index and the
-numeric receiver. The lower-level frame lemma still accepts a bound directly.
-
-## Which kind did the projection establish?
-
-A bare return introduces no local. Successful compilation therefore
-selects a binder from the parameter row. Its name suffices to recover
-a value from the source binding, even with repeated parameter names.
-The exact position of a value can still require distinct names.
-
-The [symbolic check](../blueprint/FirBlueprint/Targets/PapProjectionValidation.lean)
-runs before adaptation. Compiler insertion yields distinct names, so
-the validator's index and the compiler's list lookup agree. The return
-passes Lean compatibility. Related locals supply semantic typing at
-the selected binder kind. Together these establish the broad object
-representation for an object-family result. The exported example also needs
-a heap pointer to decode the box. The [compiled path](#where-did-the-instructions-and-pointer-come-from) recovers this fact from the
-operand that produced it.
-
-[PapSource](../blueprint/Tests/PapSource.lean) also builds a callback by
-hand that returns a tagged immediate from a `tobject` parameter through
-an `object` result. The source returns tag one. Ordinary lowering, early
-filtering and late pruning all return word three. This refutes a heap-only
-inference from compatibility. It makes no claim about what Lean emits.
-Raw projections of a byte and a void parameter through the same result
-type fail the symbolic stack check during adaptation.
-
-## What survives the two calls?
-
-The caller may need a local it never passed to either callee. The
-[return proof](../blueprint/FirBlueprint/Targets/PapProjectionReturn.lean)
-keeps the original closure address in the witness after the receiver
-has taken the closure. Even a dead closure can still have this mapping.
-Reading the heap through it would require separate liveness evidence.
-
-For a receiver that immediately returns the new binding, six Wasm
-steps from its reload and two source steps from its return restore
-the original caller. The proof transports the saved environment,
-reconstructs its closure binding and uses the general bind frame rule
-to resume at an adapted continuation. This needs aligned dimensions,
-an object-family closure local, the result slot and a word related at
-the caller's result kind. The shorter direct return proof still covers
-callers for which we have no relation on the other locals.
-
-## Where did the instructions and pointer come from?
-
-[Function selection](../blueprint/FirBlueprint/Targets/PapResumeIndex.lean)
-now supplies the actual compilation context. Matching function indices
-in successful lowering and adaptation recover the body and its terminal
-instructions. At a partial application, the [caller proof](../blueprint/FirBlueprint/Targets/PapCallerCode.lean)
-identifies the capture, optional increment, named call, result slot
-and remaining adapted code. It still takes the argument compiler rows,
-call indices, result annotation and closure lookup as inputs.
-
-The [receiver proof](../blueprint/FirBlueprint/Targets/PapReceiverCode.lean)
-recovers the symbolic receiver from the actual call index. The
-declaration supplies the parameter order and the compiler supplies
-the refined local kinds. Both functions use the same box rule. The
-adapted indirect let splits at the compiled dispatch, followed by its
-store and the actual adapted continuation. The source lets ending
-in a return also account for the absence of an extra terminal marker.
-The export check still computes parameter and local kinds, operand
-rows, import indices and table entries for this program.
-
-The [return rule](../blueprint/FirBlueprint/Targets/AdapterReturn.lean)
-uses the symbolic body and the resolved indices. It applies to the receiver,
-the pair and object programs, and the captured addition example. The
-[binary request proof](../blueprint/FirBlueprint/Targets/BinaryNaturalRequest.lean)
-uses operation metadata and the two represented arguments. Neither step
-needs preservation of a particular compiled addition. This lets the PAP
-proofs import the rules independently of that example.
-
-A callback's formal parameters may be less precise than the values
-used to call it. [The operand proof](../blueprint/FirBlueprint/Targets/PapNamedTransfer.lean)
-types the bound environment using the captured and supplied operands
-before widening. Both rows follow the same insertion order. This
-recovers the heap fact for the captured box in the export test.
-
-The two boxes can contain the same number. The executable receiver
-test therefore checks which address comes back. A fresh result binder
-preserves the other slot. Reusing the earlier local name overwrites
-that slot under raw lowering, even with successful adaptation. Reusing
-a parameter name instead leads to a duplicate local in the symbolic
-module. The supported source validator rejects both repeated binders.
-
-A second program keeps a distinct box in the caller. Across ordinary
-lowering, early filtering and late pruning, the host returns the saved
-pointer and its original payload. The test varies ownership and the
-closure annotation, including a tagged annotation. The allocation
-operation ignores that annotation. A heap pointer still does not
-satisfy a tagged representation requirement.
-
-## Returning a different receiver local
-
-The [receiver](../blueprint/FirBlueprint/Targets/PapReceiverCode.lean)
-resolves the result binder and the return variable independently.
-For a direct return the two lookups coincide. For a different variable,
-the source binding survives the let and the corresponding Wasm slot
-keeps its word. Successful adaptation bounds the store index. The
-ordered bindings separate the new box slot from the forwarded closure
-parameter, without requiring every write to follow the parameters.
-
-The [compiled prefix](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
-also recovers the live box after the closure take. The box and the
-closure occupy distinct cells. Taking the closure can increase the
-box's reference count, so the proof keeps a positive lower bound and
-the payload. The [return proof](../blueprint/FirBlueprint/Targets/PapProjectionReturn.lean)
-transports the box word across the result write and uses the selected
-word in the same six Wasm and two source steps as the direct case.
-
-The export regression exercises both choices for every UInt64. Both
-boxes hold that same input. Injectivity of the location map separates
-their words, and the live read checks the returned payload. This
-covers a local return after a projecting callback. General code after
-the store still needs its own continuation proof.
-
-## Which cells need room for an increment?
-
-The [source dispatch proof](../blueprint/FirBlueprint/Targets/PapSourceDispatch.lean)
-now delivers its source path, typed row, binding and take before asking
-for reference-count space. For the two target paths,
-[CaptureRoom](../blueprint/FirBlueprint/Targets/DispatchCapacity.lean)
-checks the live cells referenced in the capture row. At an ordinary
-cell reserve one increment per occurrence. The parent is decremented
-before the retains, so use that decremented count if the parent
-occurs in the row. This case matters on cyclic heaps.
-
-The W6 proof asks for one spare increment on a persistent reference,
-even when a partial application joins two rows containing it. The
-runtime [skips the update](../Fir/Wasm/Concrete/Runtime.lean#L323-L337).
-The [persistent case](../Fir/Wasm/Concrete/OwnershipFrameCorrectness.lean#L2338)
-already proves this with no count bound. The
-[initial count condition](../blueprint/FirBlueprint/Targets/ClosureRetainCounts.lean)
-suffices at every successful prefix. If the entire fold succeeds,
-this bound is also necessary for the matcher condition. Split at the
-last occurrence of each address to recover the bound. A missing first
-reference can make a later full cell unreachable, so necessity does
-depend on successful traversal.
-
-For a compiled named transfer, check the older referenced cells in
-the caller, before allocation. Each target supplies a representation
-of that caller. A heap argument comes from a mapped local, and the
-[reverse heap relation](../blueprint/FirBlueprint/Targets/PapEntry.lean)
-puts its source cell below the original frontier. The new closure
-therefore cannot capture itself. Its allocation, any increment on it
-and the receiver allocation leave those earlier cells unchanged.
-This argument uses no assumption about unrelated heap cells or
-acyclicity of the original heap.
-
-Three obligations remain distinct. The theorem observes a successful
-source call. The physical increment on the new closure needs its own
-bound. The matcher theorem still asks for static capacity after a
-parent decrement even in cases where no retains run. In particular
-the bound is sufficient and can be conservative for exclusive or
-persistent objects.
-
-The raw tests cover a parent at the count limit and a repeated child
-with an erased field between its two occurrences. Both retains can
-fit exactly. With one less free increment, the second occurrence
-violates the matcher's capacity premise. With a persistent
-child the same one spare increment suffices. At the maximum count,
-source retention still succeeds but the premise fails.
-These boundary states exercise the raw predicates.
-
-[The executable control](../blueprint/Tests/PapSource.lean) creates a
-box through the runtime allocator. One variant marks the box persistent
-before the call. The caller acquires a second reference and captures
-the same argument on either side of an erased slot. In ordinary and
-filtered modules the direct transfer leaves the ordinary count at two
-and sharing raises it to four. The marked box stays at zero. The test
-compares the returned pointer, payload, capture order, parent lifetime
-and caller stack suffix.
-
-## Recovering the scalar argument
-
-The [named argument proof](../blueprint/FirBlueprint/Targets/PapForwarded.lean)
-works in both directions. An evaluated UInt64 or USize at a given index
-corresponds exactly to a read at that position of the same i64 from
-a slot other than the newly bound closure. The proof follows the
-normalized argument list. An erased operand cannot carry that word.
-At the closure binding a previous scalar in the slot would be stale.
-Every other successful lookup uses the original caller's representation.
-
-The [numeric prefix](../blueprint/FirBlueprint/Targets/PapNamedPrefix.lean)
-therefore takes the source argument observation in place of a physical
-slot, instruction, separation proof and old read. The receiver box
-still needs the specified UInt64 effect. The lane equivalence does
-not allow substituting the two source types. The mixed input regression
-swaps them at the call, boxes the UInt64 and returns the USize.
-
-## Direct and retained transfers
-
-The caller either passes its fresh closure or increments it by one
-first. The [increment inversion](../blueprint/FirBlueprint/Targets/CountInversion.lean)
-recovers the actual continuation in both compiler branches, including
-the persistent case that emits no call. The count-prefix proof for
-pairs and the final-return proof now use the same inversion.
-
-The [dispatch proof](../blueprint/FirBlueprint/Targets/PapCompiledPrefix.lean)
-exposes the take that produced the callback heap. Any ordinary live
-scalar box survives that operation with at least its previous count.
-This covers both the receiver allocation and the caller's older box.
-It does not require the captures to be distinct.
-
-The export regression combines the two ownership cases, the two
-returned locals and both filters for arbitrary UInt64 input and stack
-suffix. The example computes its own layout and import indices.
-A separate execution with a relocated closure checks the parent
-and child counts. In the shared case the parent survives and the
-child has two references. In the direct case the parent is consumed
-and the child has one.
+The export test still supplies the concrete receiver layout and the
+return instruction equations. The next generalization is to derive
+those facts for a receiver that boxes, applies and returns a local,
+leaving the caller continuation arbitrary. To use the resulting code
+focus in the general return theorem we also need a validated outcome,
+supported frame stack, cache and capacity facts, and agreement with
+source validation. [Whole-program flow](#what-crosses-a-named-call) and
+the [argument kinds used for admission](../blueprint/FirBlueprint/Targets/CallRefinement.lean) are
+separate obligations.
 
 ## Ownership through a closure call
 
@@ -904,7 +517,14 @@ first parent has count two and the second has count one at return.
 Both results satisfy the declared `tobject` return condition.
 
 The [compiler tests](../blueprint/Tests/CapturedClosureEntry.lean)
-also exercise five two-stage applications from Lean's final LCNF.
+read the caller's producer steps, PAP and named argument from Lean's final
+LCNF. `namedTransfer?` constructs evidence for the selected parameter.
+`firstCall?` checks for a saturated application within a bounded prefix.
+A failed search can also mean the control shape is outside that prefix.
+These are elaboration-time checks on captures. They give no completeness
+theorem for the reader.
+
+The tests include five two-stage applications.
 They project each of the three arguments and include erased slots and
 a shared second receiver. The two calls occur in separate functions.
 The tests replay the actual closure shape passed at each named call
@@ -1106,16 +726,17 @@ After that build, use the FIR cache environment in `blueprint/` to
 repeat one test or inspect the erasure counterexamples independently.
 
 ```sh
+lake env lean Tests/PapSource.lean
+lake env lean Tests/CapturedClosureEntry.lean
 lake env lean Tests/ClosureRc.lean
 # Independent diagnostic for the erasure cards
 lake env lean Tests/ErasureProbe.lean
 ```
 
-[PapSource](../blueprint/Tests/PapSource.lean) instantiates the source side and obtains the conditional paths for
-an arbitrary UInt64 with the closure at parameter index one, a raw erased
-slot, two heap boxes and an unused formal. Executions of both modules
-check the returned box and a saved stack suffix. A variable in the
-same erased slot exercises distinct raw and partial instructions.
+[PapSource](../blueprint/Tests/PapSource.lean) places the closure at
+parameter index one. It captures an erased slot and the caller's box.
+Using a variable for that erased slot exercises distinct raw and partial
+instructions.
 The regression checks the emitted constant directly. Both capture
 forms also run with nullary constructors before and after the box.
 At the immediate tag limit the whole program uses 128 bytes. The

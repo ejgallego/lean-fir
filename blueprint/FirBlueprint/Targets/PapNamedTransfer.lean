@@ -269,9 +269,13 @@ call. Keep the continuation from the call site, including its join points. -/
 structure CallbackSource (ready t : MachineState) (decl : LCNF.LetDecl .impure)
     (k : LCNF.Code .impure) (d : LCNF.Decl .impure) (args : Array Value)
     (body : LCNF.Code .impure) : Prop where
+  /-- The selected declaration supplies an internal body. -/
   internal : d.value = .code body
+  /-- The next source instruction belongs to that body. -/
   control : t.control = .code body
+  /-- The callback environment binds the entire argument row in order. -/
   bound : bindParams d.params args = .ok t.env
+  /-- The receiver’s result binding is still the top frame. -/
   stack : t.frames = (pushBindFrame ready decl k).frames
 
 /-- A nonempty indirect let pushes its own bind frame. Neither a

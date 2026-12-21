@@ -27,16 +27,27 @@ variable {s : MachineState} {fn : Name} {d : LCNF.Decl .impure}
 operands. Keep the exact witness, instruction suffix and surrounding stack
 so that the next step must continue the same execution. -/
 structure LoadedArm where
+  /-- Function containing the dispatch instructions. -/
   sf : Fir.Wasm.Function
+  /-- Store after matching the closure and loading its captures. -/
   after : Wasm.Store Host
+  /-- Receiver locals used for the supplied operands. -/
   ls : Wasm.Locals
+  /-- Extended witness relating the captured values to the loaded words. -/
   w : RefinementWitness
+  /-- Resolved callback function index in this module. -/
   fi : Nat
+  /-- Receiver slot for the callback result. -/
   ri : Nat
+  /-- Remaining argument instructions, before the callback call. -/
   supplied : Wasm.Program
+  /-- Physical captures in parameter order, reversed when pushed. -/
   vs : List Wasm.Value
+  /-- Dispatch labels and saved calls at the selected arm. -/
   stack : List StructuredWasmFrame
+  /-- State before the caller creates the closure. -/
   start : StructuredWasmState Host
+  /-- Steps from the start through the last capture load. -/
   paid : Nat
 
 /-- A successful dispatch reads all captures. A consumer may also request

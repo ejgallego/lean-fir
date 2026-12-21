@@ -11,9 +11,12 @@ two selected table entries have to fit. -/
 structure ClosureResources (state : MemoryState) (dispatch : ClosureDispatchTable)
     (descriptors : ClosureDescriptorTable) (fn : Name) (arity : Nat)
     (fields : Array AbiKind) (reserve : Nat) : Prop where
+  /-- The full parameter count fits in the closure header. -/
   width : arity < UInt32.size
+  /-- The selected target and capture layout have encodable table IDs. -/
   ids : ∃ target layout, closureTargetId dispatch fn = .ok target ∧
     closureDescriptorId descriptors fields = .ok layout
+  /-- Allocating this layout leaves at least the requested reserve. -/
   budget : state.AddressSpaceBudget ((ClosureLayout.ofCaptures fields).allocationBytes + reserve)
 
 variable {state heap : MemoryState} {dispatch : ClosureDispatchTable}
