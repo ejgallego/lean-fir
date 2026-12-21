@@ -91,7 +91,7 @@ private def capture (route : Route) (n : UInt64) : Capture (boxed route n) `proj
   preparation := .step (d := boxDecl) (k := .let makePap (passCode route.shared)) (s := start route n)
     (v := .object (.heap (start route n).runtime.nextLocation))
     (rt := (alloc {} (.boxed u64Type (.scalar (.uint64 n)))).1)
-    .nil rfl (.heapBox boxUsesTaggedRepresentation_uint64) rfl
+    .nil rfl .heapBox rfl
   control := rfl
   pap := rfl
   found := rfl
@@ -181,7 +181,7 @@ private theorem operands (route : Route) (n : UInt64) :
   .step (d := freshBox) (k := applyCode route.keepBox) (s := (hop route n).entry)
     (v := .object (.heap (hop route n).entry.runtime.nextLocation))
     (rt := (alloc (hop route n).entry.runtime (.boxed u64Type (.scalar (.uint64 n)))).1)
-    .nil rfl (.heapBox boxUsesTaggedRepresentation_uint64) rfl
+    .nil rfl .heapBox rfl
 
 private def pending (route : Route) (n : UInt64) : MachineState :=
   { pushBindFrame (ready route n) applyDecl (.return (selected route.keepBox)) with

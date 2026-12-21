@@ -23,23 +23,50 @@ inductive OperandHeap where
   /-- Also permit constructors with storage. -/
   | data
 
-/-- Recover the precise ABI kind from the operation that binds a local. -/
-inductive OperandProducer : LCNF.LetValue .impure → AbiKind → (heap : OperandHeap := .boxes) → Prop where
-  /-- The scalar type forces allocation independently of the payload. -/
-  | heapBox {ty : Expr} {x : FVarId} {heap}
-      (allocate : ∀ n, boxUsesTaggedRepresentation ty n = false) :
-      OperandProducer (.box ty x) .object heap
+/-- Read the result kind of a box from the actual representation chosen by
+the interpreter. The same source type can produce either representation. -/
+inductive OperandProducer : LCNF.LetValue .impure → Value → AbiKind →
+    (heap : OperandHeap := .boxes) → Prop where
+  /-- An allocating box produces a fresh heap reference. -/
+  | heapBox {ty : Expr} {x : FVarId} {l : Location} {heap} :
+      OperandProducer (.box ty x) (.object (.heap l)) .object heap
+  /-- A small payload can be returned inline. -/
+  | taggedBox {ty : Expr} {x : FVarId} {n : UInt64} {heap} :
+      OperandProducer (.box ty x) (.object (.tagged n)) .tagged heap
   /-- A storage-free constructor returns its tag directly. -/
-  | immediate {info : LCNF.CtorInfo} {args : Array (LCNF.Arg .impure)} {heap}
+  | immediate {info : LCNF.CtorInfo} {args : Array (LCNF.Arg .impure)} {v heap}
       (empty : info.size = 0 ∧ info.usize = 0 ∧ info.ssize = 0) :
-      OperandProducer (.ctor info args) .tagged heap
+      OperandProducer (.ctor info args) v .tagged heap
   /-- Includes natural literals in Lean-generated closure applications. -/
-  | smallNat {n : Nat} {heap} (small : n ≤ maxTaggedPayload) :
-      OperandProducer (.lit (.nat n)) .tagged heap
+  | smallNat {n : Nat} {v heap} (small : n ≤ maxTaggedPayload) :
+      OperandProducer (.lit (.nat n)) v .tagged heap
+  /-- Machine literals use the compiler's existing immediate classification. -/
+  | scalar {lit : LCNF.LitValue} {kind : AbiKind} {v heap} (shape : ImmediateLiteralKind lit kind) :
+      OperandProducer (.lit lit) v kind heap
   /-- A constructor with storage allocates fresh data before capture. -/
-  | constructor {info : LCNF.CtorInfo} {args : Array (LCNF.Arg .impure)}
+  | constructor {info : LCNF.CtorInfo} {args : Array (LCNF.Arg .impure)} {v}
       (storage : constructorKind info = .object) :
-      OperandProducer (.ctor info args) .object .data
+      OperandProducer (.ctor info args) v .object .data
+
+/-- Invert one interpreter step, including the payload-dependent choice of
+immediate or allocated storage. -/
+private theorem boxStorage
+    {s : MachineState} {d : LCNF.LetDecl .impure} {ty : Expr} {x : FVarId}
+    {rt : RuntimeState} {v : Value} (shape : d.value = .box ty x)
+    (ok : evalLetValue s d = .ok (rt, .value v)) :
+    (rt = s.runtime ∧ ∃ n, v = .object (.tagged n)) ∨
+    (∃ arg, rt = (alloc s.runtime (.boxed ty arg)).1 ∧ v = .object (.heap s.runtime.nextLocation)) := by
+  unfold evalLetValue at ok
+  rw [shape] at ok
+  obtain ⟨arg, _, ok⟩ := exceptBindOk ok
+  obtain ⟨⟨_, _⟩, allocated, ok⟩ := exceptBindOk ok
+  cases Except.ok.inj ok
+  refine Or.imp_right (fun h => ⟨arg, h⟩) ?_
+  cases arg <;> simp [box, Bind.bind, Except.bind, Pure.pure, Except.pure] at allocated
+  all_goals
+    split at allocated <;> cases Except.ok.inj allocated
+    · exact .inl ⟨rfl, _, rfl⟩
+    · exact .inr ⟨rfl, rfl⟩
 
 /-- Recover the actual object fields and the storage arity checked by the
 interpreter. This does not certify ownership of the field values. -/
@@ -67,34 +94,36 @@ may use without imposing a box layout on a caller's constructor. -/
 theorem OperandProducer.allocation
     {s : MachineState} {d : LCNF.LetDecl .impure} {kind : AbiKind} {heap : OperandHeap}
     {rt : RuntimeState} {v : Value}
-    (producer : OperandProducer d.value kind heap)
+    (producer : OperandProducer d.value v kind heap)
     (ok : evalLetValue s d = .ok (rt, .value v)) :
     SemanticValueAtAbi kind v ∧
-      ((rt = s.runtime ∧ kind = .tagged) ∨
+      ((rt = s.runtime ∧ ∀ l, v ≠ .object (.heap l)) ∨
         ∃ obj, rt = (alloc s.runtime obj).1 ∧ v = .object (.heap s.runtime.nextLocation) ∧
           (heap = .boxes → ∃ ty arg, obj = .boxed ty arg)) := by
   generalize hv : d.value = rhs at producer
   cases producer with
-  | heapBox allocate =>
-    rename_i ty x
-    unfold evalLetValue at ok
-    rw [hv] at ok
-    cases read : lookupValue s.env x with
-    | error => simp [read, Bind.bind, Except.bind] at ok
-    | ok arg =>
-      cases arg <;> simp [read, box, allocate, Bind.bind, Except.bind, Pure.pure, Except.pure] at ok
-      all_goals
-        obtain ⟨rfl, rfl⟩ := ok
-        exact ⟨.object, .inr ⟨_, rfl, rfl, fun _ => ⟨_, _, rfl⟩⟩⟩
+  | heapBox =>
+    obtain ⟨_, _, eq⟩ | ⟨arg, rfl, dest⟩ := boxStorage hv ok
+    · cases eq
+    exact ⟨.object, .inr ⟨_, rfl, dest, fun _ => ⟨_, _, rfl⟩⟩⟩
+  | taggedBox =>
+    obtain ⟨rfl, _⟩ | ⟨_, _, eq⟩ := boxStorage hv ok
+    · exact ⟨.tagged, .inl ⟨rfl, by simp⟩⟩
+    cases eq
+  | scalar shape =>
+    cases shape <;> simp [evalLetValue, hv, literal, Pure.pure, Except.pure] at ok
+    all_goals
+      obtain ⟨rfl, rfl⟩ := ok
+      exact ⟨by constructor, .inl ⟨rfl, by simp⟩⟩
   | smallNat small =>
     simp [evalLetValue, hv, literal, small, Pure.pure, Except.pure] at ok
     obtain ⟨rfl, rfl⟩ := ok
-    exact ⟨.tagged, .inl ⟨rfl, rfl⟩⟩
+    exact ⟨.tagged, .inl ⟨rfl, by simp⟩⟩
   | immediate empty =>
     obtain ⟨fields, _, arity, allocated⟩ := evaluatedConstructor hv ok
     rw [Concrete.allocCtor_empty_eq _ _ _ arity ⟨⟨empty.1, empty.2.1⟩, empty.2.2⟩] at allocated
     cases Except.ok.inj allocated
-    exact ⟨.tagged, .inl ⟨rfl, rfl⟩⟩
+    exact ⟨.tagged, .inl ⟨rfl, by simp⟩⟩
   | constructor storage =>
     rename_i info args
     obtain ⟨fields, _, arity, allocated⟩ := evaluatedConstructor hv ok
@@ -108,10 +137,10 @@ theorem OperandProducer.allocation
 theorem OperandProducer.effect
     {s : MachineState} {d : LCNF.LetDecl .impure} {kind : AbiKind}
     {rt : RuntimeState} {v : Value}
-    (producer : OperandProducer d.value kind)
+    (producer : OperandProducer d.value v kind)
     (ok : evalLetValue s d = .ok (rt, .value v)) :
     SemanticValueAtAbi kind v ∧
-      ((rt = s.runtime ∧ kind = .tagged) ∨
+      ((rt = s.runtime ∧ ∀ l, v ≠ .object (.heap l)) ∨
         ∃ ty arg, rt = (alloc s.runtime (.boxed ty arg)).1 ∧
           v = .object (.heap s.runtime.nextLocation)) := by
   obtain ⟨typed, step⟩ := producer.allocation ok
@@ -130,7 +159,7 @@ inductive OperandSequence (heap : OperandHeap) (start : MachineState) : MachineS
       {k : LCNF.Code .impure} {kind : AbiKind} {rt : RuntimeState} {v : Value}
       (prior : OperandSequence heap start s kinds)
       (control : s.control = .code (.let d k))
-      (producer : OperandProducer d.value kind heap)
+      (producer : OperandProducer d.value v kind heap)
       (ok : evalLetValue s d = .ok (rt, .value v)) :
       OperandSequence heap start (s.continueWith rt (bind s.env d.fvarId v) k)
         ((d.fvarId, kind) :: kinds)
@@ -150,10 +179,12 @@ theorem OperandSteps.asPreparation (steps : OperandSteps start s extra) :
   | nil => exact .nil
   | step _ control producer ok ih =>
     refine .step ih control ?_ ok
-    have promote {v : LCNF.LetValue .impure} {k} (p : OperandProducer v k) :
-        OperandProducer v k .data := by
+    have promote {v : LCNF.LetValue .impure} {value k} (p : OperandProducer v value k) :
+        OperandProducer v value k .data := by
       cases p with
-      | heapBox p => exact .heapBox p
+      | heapBox => exact .heapBox
+      | taggedBox => exact .taggedBox
+      | scalar p => exact .scalar p
       | immediate p => exact .immediate p
       | smallNat p => exact .smallNat p
     exact promote producer
@@ -170,7 +201,7 @@ theorem OperandSteps.object_range (steps : OperandSteps start s extra heap) :
   induction steps with
   | nil => exact ⟨le_rfl, fun _ h => by cases h⟩
   | @step prior kinds d _ kind rt v _ _ producer ok ih =>
-    have effect := (producer.allocation ok).2
+    obtain ⟨typed, effect⟩ := producer.allocation ok
     have mono : prior.runtime.nextLocation ≤ rt.nextLocation := by
       rcases effect with ⟨rfl,_⟩ | ⟨_, rfl, _⟩
       · exact le_rfl
@@ -180,8 +211,10 @@ theorem OperandSteps.object_range (steps : OperandSteps start s extra heap) :
     simp only [findLocalKind?, beq_iff_eq] at found
     split at found
     · rename_i eq
-      rcases effect with ⟨_,rfl⟩ | ⟨_, rfl, rfl, _⟩
-      · cases found
+      rcases effect with ⟨_,notRef⟩ | ⟨_, rfl, rfl, _⟩
+      · cases Option.some.inj found
+        cases typed
+        exact False.elim (notRef _ rfl)
       · exact ⟨_, ih.1, Nat.lt_succ_self _, by
           simp [MachineState.continueWith, Fir.LeanIR.Impure.bind, lookup, eq]⟩
     · rename_i ne
@@ -249,9 +282,8 @@ theorem OperandSteps.liveLookup {start finish : MachineState} {locals : LocalKin
     · have eq : v = .object (.heap l) := by
         simpa [MachineState.continueWith, Fir.LeanIR.Impure.bind, lookup, same] using hit
       subst v
-      obtain ⟨typed, effect⟩ := producer.allocation ok
-      rcases effect with ⟨_, rfl⟩ | ⟨obj, rfl, dest, _⟩
-      · cases typed
+      rcases (producer.allocation ok).2 with ⟨_, notRef⟩ | ⟨obj, rfl, dest, _⟩
+      · exact False.elim (notRef _ rfl)
       · cases ObjectRef.heap.inj (Value.object.inj dest)
         exact ⟨{ object := obj, rc := 1 }, by
           simp [MachineState.continueWith, alloc, findCell?], rfl⟩

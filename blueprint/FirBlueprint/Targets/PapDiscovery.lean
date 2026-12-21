@@ -18,21 +18,23 @@ private def success? {ε α : Type} (r : Except ε α) : Option {v // r = .ok v}
   | .ok v => some ⟨v, rfl⟩
   | .error _ => none
 
-/-- Choose a kind together with the rule that justifies it. A box which
-cannot tag zero cannot tag any other payload. -/
-def operandKind? (heap : OperandHeap) (v : LCNF.LetValue .impure) :
-    Option {kind // OperandProducer v kind heap} :=
-  match v with
+/-- Classify the actual result. A scalar box can be a heap pointer or an
+immediate even for the same type. Its interpreter step fixes that choice. -/
+def operandKind? (heap : OperandHeap) (op : LCNF.LetValue .impure) (result : Value) :
+    Option {kind // OperandProducer op result kind heap} :=
+  match op with
   | .lit (.nat n) =>
     if h : n ≤ maxTaggedPayload then some ⟨_, .smallNat h⟩ else none
-  | .box ty _ =>
-    if h : boxUsesTaggedRepresentation ty 0 = false then
-      some ⟨_, .heapBox (by
-        have low : (0 : UInt64).toNat ≤ maxTaggedPayload := by decide
-        simp only [boxUsesTaggedRepresentation, low, decide_true, Bool.and_true] at h
-        intro n
-        simp only [boxUsesTaggedRepresentation, h, Bool.false_and])⟩
-    else none
+  | .lit (.uint8 n) => some ⟨_, .scalar (.uint8 n)⟩
+  | .lit (.uint16 n) => some ⟨_, .scalar (.uint16 n)⟩
+  | .lit (.uint32 n) => some ⟨_, .scalar (.uint32 n)⟩
+  | .lit (.uint64 n) => some ⟨_, .scalar (.uint64 n)⟩
+  | .lit (.usize n) => some ⟨_, .scalar (.usize n)⟩
+  | .box .. =>
+    match result with
+    | .object (.tagged _) => some ⟨_, .taggedBox⟩
+    | .object (.heap _) => some ⟨_, .heapBox⟩
+    | _ => none
   | .ctor info _ =>
     if h : info.size = 0 ∧ info.usize = 0 ∧ info.ssize = 0 then
       some ⟨_, .immediate h⟩
@@ -54,10 +56,12 @@ where
     | n+1, s, row, steps =>
       match pc : s.control with
       | .code (.let d _k) =>
-        match operandKind? heap d.value, eval : evalLetValue s d with
-        | some ⟨kind, rule⟩, .ok (_rt, .value _v) =>
-          go n _ ((d.fvarId, kind) :: row) (.step steps pc rule eval)
-        | _, _ => ⟨s, row, steps⟩
+        match eval : evalLetValue s d with
+        | .ok (_rt, .value v) =>
+          match operandKind? heap d.value v with
+          | some ⟨kind, rule⟩ => go n _ ((d.fvarId, kind) :: row) (.step steps pc rule eval)
+          | none => ⟨s, row, steps⟩
+        | _ => ⟨s, row, steps⟩
       | _ => ⟨s, row, steps⟩
 
 private def require? (p : Prop) [Decidable p] : Option (PLift p) :=

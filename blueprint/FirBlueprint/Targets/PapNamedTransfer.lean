@@ -447,7 +447,7 @@ def eraseClosureShapes (shapes : ClosureShapes) (extra : LocalKinds) : ClosureSh
 and clear their result binder in `ClosureShapes`. -/
 theorem OperandProducer.closureFlow {prog : Fir.LeanIR.ImpureProgram}
     {shapes : ClosureShapes} {val : LCNF.LetValue .impure} {kind : AbiKind}
-    (p : OperandProducer val kind) :
+    {result : Value} (p : OperandProducer val result kind) :
     closureApplicationSafe shapes val = true ∧
     closureResultShape? prog shapes val = none := by
   cases p <;> simp [closureApplicationSafe, closureResultShape?]

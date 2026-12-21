@@ -112,8 +112,7 @@ private def checkFlow (prog : Fir.LeanIR.ImpureProgram) (entry helper use : Name
 
 open Fir.Wasm.Concrete
 
-private abbrev Trace := List (Word32 × Nat × Option Nat × Array AbiKind)
-private abbrev Traced := Host × Trace
+private abbrev Traced (α : Type) := Host × List α
 
 -- A malformed or out-of-range header must not count as successful release.
 private def released (heap : MemoryState) (p : Word32) : Bool :=
@@ -127,7 +126,8 @@ private def count? (h : Host) (p : Word32) : Option Nat := do
 
 /-- Delegate every import to the resolved host. Only record successful
 matches at the selected imports, with counts immediately before and after. -/
-private def observe (watch : Bool) (f : Wasm.HostFn Host) : Wasm.HostFn Traced where
+private def observe {α : Type} (record : Word32 → Host → Host → α)
+    (watch : Bool) (f : Wasm.HostFn Host) : Wasm.HostFn (Traced α) where
   params := f.params
   results := f.results
   invoke := fun st args =>
@@ -135,14 +135,16 @@ private def observe (watch : Bool) (f : Wasm.HostFn Host) : Wasm.HostFn Traced w
     match f.invoke {st with host} args with
     | .Return values next =>
       let events := match watch, args, values with
-        | true, [.i32 p], [.i32 1] =>
-          let ptr := Word32.ofUInt32 p
-          let row := (next.host.closureApplication?.map (·.captureKinds)).getD #[]
-          (ptr, (count? host ptr).getD 0, count? next.host ptr, row) :: log
+        | true, [.i32 p], [.i32 1] => record (Word32.ofUInt32 p) host next.host :: log
         | _, _, _ => log
       .Return values {next with host := (next.host, events)}
     | .Trap next msg => .Trap {next with host := (next.host, log)} msg
     | .Throw next tag vs => .Throw {next with host := (next.host, log)} tag vs
+
+private def watchMatches {α : Type} (env : Wasm.HostEnv Host) (watch : Nat → Bool)
+    (record : Word32 → Host → Host → α) : Wasm.HostEnv (Traced α) :=
+  { funcs := env.funcs.mapIdx fun i f => observe record (watch i) f
+    foreignFuncs := env.foreignFuncs.map (observe record false) }
 
 /-- Build each variant once, so both roots run against the same dispatch table. -/
 private def compileVariants (prog : Fir.LeanIR.ImpureProgram) :
@@ -217,9 +219,9 @@ private def checkTarget (prog : Fir.LeanIR.ImpureProgram)
       | throwError "{fn}: {label} missing matcher"
     let some last := FirTalos.callIndex? sm (.runtime (.closureMatches d.name ks.size finalFields.size))
       | throwError "{fn}: {label} missing final matcher"
-    let traced : Wasm.HostEnv Traced := {
-      funcs := hosts.env.funcs.mapIdx fun i f => observe (i == matcher || i == last) f
-      foreignFuncs := hosts.env.foreignFuncs.map (observe false) }
+    let traced := watchMatches hosts.env (fun i => i == matcher || i == last) fun ptr before after =>
+      let row := (after.closureApplication?.map (·.captureKinds)).getD #[]
+      (ptr, (count? before ptr).getD 0, count? after ptr, row)
     for sample in samples do
       let init := initialStore sm m
       let .Success [.i64 got, .i64 99] st := Wasm.run 128 m idx init sample.stack hosts.env
@@ -319,6 +321,23 @@ structure Pair where
 @[noinline] def getFirst (x : Nat) : Nat := (retainedCapture x).1.a
 @[noinline] def getSecond (x : Nat) : Nat := (retainedCapture x).2.a
 
+-- In the aliasing control the first call returns the captured pair,
+-- leaving it shared when the last closure reference is consumed.
+@[noinline] def keepOrSet (p : Pair) (keep : Bool) : Pair :=
+  if keep then p else { p with a := 2 }
+@[noinline, nospecialize] def keepThenSet (f : Bool → Pair) : Pair × Pair := (f true, f false)
+@[noinline] def aliasCapture (x : Nat) : Pair × Pair := keepThenSet (keepOrSet ⟨0, x⟩)
+@[noinline] def getKept (x : Nat) : Nat := (aliasCapture x).1.a
+@[noinline] def getChanged (x : Nat) : Nat := (aliasCapture x).2.a
+
+private def counts (closure : Word32) (before after : Host) :
+    Option (Word32 × Word32 × Nat × Nat × Nat) := do
+  let app ← after.closureApplication?
+  let #[.word32 p] := app.captures | none
+  let cell ← (before.runtime.heap.readLiveHeader p).toOption
+  let next ← (after.runtime.heap.readLiveHeader p).toOption
+  return (closure, p, ← count? before closure, cell.refCount.toNat, next.refCount.toNat)
+
 -- Predict the first capture's sharing decision using only the pre-take
 -- heap. The successful first call supplies the transition and typed row.
 private def predict? {entry ready : MachineState} {after : RuntimeState}
@@ -337,30 +356,33 @@ private def predict? {entry ready : MachineState} {after : RuntimeState}
 
 -- A pair captured in a closure is shared on the first of two calls.
 -- Reading the first field in each result detects sharing mutable storage.
-private def check (entry caller receiver : Name) (expected : UInt64) : CommandElabM Unit := do
-  let a ← liftCoreM <| Fir.Compiler.Lcnf.compileEntry entry #[caller, receiver, ``setA]
+private def check (entry caller receiver op : Name) (expected : UInt64) (second : Option Nat) :
+    CommandElabM Unit := do
+  let a ← liftCoreM <| Fir.Compiler.Lcnf.compileEntry entry #[caller, receiver, op]
   let prog := a.program
+  let #[callback] := targets prog | throwError "{entry}: expected a single capture"
   let variants ← compileVariants prog
   for n in ([0, 41, 65535] : List UInt64) do
     let inputs := #[Value.object (.tagged n)]
     let some t := namedTransfer? prog entry inputs #[.tagged] (.cons .tagged .nil) 0 4
       | throwError "{entry}: no transfer through {caller}"
-    unless t.callback == ``setA && t.hop.name == receiver &&
-        t.capture.actual == #[.object] && t.kinds == #[.object, .tobject] do
-      throwError "{entry}: expected a captured pair and a natural argument"
-    let some ⟨_ready, afterTake, sat⟩ := t.firstCall? 1 | throwError "{entry}: no typed callback"
+    let supplied := if op == ``keepOrSet then AbiKind.tagged else .tobject
+    unless t.callback == callback && t.hop.name == receiver &&
+        t.capture.actual == #[.object] && t.kinds == #[.object, supplied] do
+      throwError "{entry}: wrong receiver or callback row {repr t.kinds}"
+    let some ⟨_ready, afterTake, sat⟩ := t.firstCall? 2 | throwError "{entry}: no typed callback"
     let #[.object (.heap pair)] := t.captured | throwError "{entry}: missing captured pair"
     let some (before, decision) := predict? sat pair
       | throwError "{entry}: expected an exclusive capture"
     -- Incrementing the closure leaves the pair exclusive. A shared take
-    -- retains the pair before setA chooses between allocation and mutation.
-    let count : Nat := if receiver == ``twice then 2 else 1
+    -- retains the pair before the callback runs.
+    let count : Nat := if second.isSome then 2 else 1
     unless before == count do
       throwError "{entry}: unexpected ownership before take"
     let some next := findCell? afterTake.heap pair | throwError "{entry}: lost the captured pair"
     let .ok (.scalar (.uint8 shared)) := isShared afterTake (.object (.heap pair))
       | throwError "{entry}: failed sharing test"
-    unless next.rc == count && shared == decision.val && shared == (if receiver == ``twice then 1 else 0) do
+    unless next.rc == count && shared == decision.val && shared == (if second.isSome then 1 else 0) do
       throwError "{entry}: wrong sharing decision at callback entry"
     let .done obs := runProgram 160 rejectExternals prog entry inputs
       | throwError "{entry}: source ran out of fuel"
@@ -376,14 +398,27 @@ private def check (entry caller receiver : Name) (expected : UInt64) : CommandEl
       let #[.word32 p] := snap.captures | throwError "{entry}: {label} missing pair"
       let heap := st.host.runtime.heap
       unless got == 2 * expected.toUInt32 + 1 && st.host.failure?.isNone &&
-          snap.function == ``setA && snap.arity == 2 && snap.captureKinds == #[.object] &&
+          snap.function == callback && snap.arity == 2 && snap.captureKinds == #[.object] &&
           p != snap.object && released heap snap.object && released heap p do
         throwError "{entry}: {label} result, captured pair or release mismatch"
+      let some matchId := FirTalos.callIndex? sm (.runtime (.closureMatches callback 2 1))
+        | throwError "{entry}: {label} missing matcher"
+      let traced := watchMatches hosts.env (· == matchId) counts
+      let init := initialStore sm m
+      let .Success [.i32 seen, .i64 99] last :=
+          Wasm.run 300 m idx {init with host := (init.host, [])} stack traced
+        | throwError "{entry}: {label} traced execution failed"
+      let events := some (snap.object, p, count, 1, count) ::
+        second.toList.map fun rc => some (snap.object, p, 1, rc, rc)
+      unless seen == got && last.host.2.reverse == events do
+        throwError "{entry}: {label} unexpected ownership changes {repr last.host.2.reverse}"
 
 run_cmd do
-  check ``getDirect ``directCapture ``once 1
-  check ``getFirst ``retainedCapture ``twice 1
-  check ``getSecond ``retainedCapture ``twice 2
+  check ``getDirect ``directCapture ``once ``setA 1 none
+  check ``getFirst ``retainedCapture ``twice ``setA 1 (some 1)
+  check ``getSecond ``retainedCapture ``twice ``setA 2 (some 1)
+  check ``getKept ``aliasCapture ``keepThenSet ``keepOrSet 0 (some 2)
+  check ``getChanged ``aliasCapture ``keepThenSet ``keepOrSet 2 (some 2)
 
 end Owned
 
