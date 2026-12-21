@@ -18,6 +18,16 @@ inductive CoreSteps : Nat → MachineState → MachineState → Prop where
       (tail : CoreSteps count second last) :
       CoreSteps (count + 1) first last
 
+/-- Concatenating internal paths adds their exact interpreter step counts. -/
+theorem CoreSteps.append {x y z : MachineState} {m n : Nat}
+    (first : CoreSteps m x y) (second : CoreSteps n y z) :
+    CoreSteps (m + n) x z := by
+  induction first with
+  | refl => simpa using second
+  | step head _ ih =>
+    rw [Nat.succ_add]
+    exact .step head (ih second)
+
 private theorem coreSteps_preserves_world_trace {n : Nat} {start final : MachineState}
     (steps : CoreSteps n start final) :
     final.runtime.world = start.runtime.world ∧ final.runtime.trace = start.runtime.trace := by

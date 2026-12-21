@@ -39,14 +39,14 @@ private theorem evalArgs_at {env : Env} {xs : Array (LCNF.Arg .impure)}
       simp [head]
     | succ i => exact ih (i := i) arg
 
-private theorem OperandSteps.before {heap : OperandHeap} {start s stop : MachineState} {extra : LocalKinds}
-    (steps : OperandSteps start s extra heap) (tail : ∃ n, CoreSteps n s stop) :
-    ∃ n, CoreSteps n start stop := by
+/-- Each recorded binding is one real interpreter step. -/
+theorem OperandSteps.trace {heap : OperandHeap} {start s : MachineState} {extra : LocalKinds}
+    (steps : OperandSteps start s extra heap) :
+    CoreSteps extra.length start s := by
   induction steps with
-  | nil => exact tail
+  | nil => exact .refl _
   | step _ control _ ok ih =>
-    obtain ⟨n, rest⟩ := tail
-    exact ih ⟨n + 1, .step (by simp [coreStep, control, ok, MachineState.continueWith]) rest⟩
+    exact ih.append (.step (by simp [coreStep, control, ok, MachineState.continueWith]) (.refl _))
 
 /-- Producer lets preserve both the source program and the caller stack. -/
 theorem OperandSteps.preserved {heap : OperandHeap} {first last : MachineState} {extra : LocalKinds}
@@ -199,14 +199,6 @@ theorem NamedHop.caller (h : NamedHop a) :
   exact h.valuesTyped.semanticEnv_of_bindParams
     (by rw [Array.length_toList, declarationParameterKinds?_size_of_some h.params]) h.bound
 
-private theorem chain {x y z : MachineState} {m n : Nat}
-    (first : CoreSteps m x y) (second : CoreSteps n y z) : ∃ l, CoreSteps l x z := by
-  induction first with
-  | refl => exact ⟨_, second⟩
-  | step head _ ih =>
-    obtain ⟨_, tail⟩ := ih second
-    exact ⟨_, .step head tail⟩
-
 /-- Follow the actual program and live address through allocation, an
 optional retain, the named call, parameter binding and producer lets.
 No lookup of the final callback is an input. -/
@@ -242,8 +234,8 @@ theorem NamedHop.transfer (h : NamedHop a) {ready : MachineState} {extra : Local
     unfold coreStep
     rw [show h.pending.control = .invokeName h.name h.values from rfl]
     simpa only [entry, nonempty, Bool.false_eq_true, ↓reduceIte] using invoke
-  obtain ⟨_, prepared⟩ := steps.before ⟨_, .refl _⟩
-  exact a.preparation.before (chain (.step allocStep retained) (.step call (.step invoke prepared)))
+  have made := a.preparation.trace.append (.step allocStep retained)
+  exact ⟨_, made.append (.step call (.step invoke steps.trace))⟩
 
 private theorem append_typed {ks₁ ks₂ : List AbiKind} {xs ys : List Value}
     (a : SemanticValuesAtAbi ks₁ xs) (b : SemanticValuesAtAbi ks₂ ys) :
@@ -378,7 +370,7 @@ theorem NamedHop.enter (h : NamedHop a) {ready pending t : MachineState}
   have short : caps.size < ks.size := by
     rw [declarationParameterKinds?_size_of_some a.params, evalArgs_size_of_ok a.read]
     exact a.short
-  refine ⟨chain path (.step push (.step invoke (.refl _))), program, hit, ?_,
+  refine ⟨⟨_, path.append (.step push (.step invoke (.refl _)))⟩, program, hit, ?_,
     ⟨internal, entered, bound, by rw [same, eq]⟩, ?_,
     arity, join_rows short.le left (steps.values h.caller classified fits read)⟩
   · rw [runtime]; exact take
@@ -622,7 +614,7 @@ theorem NamedHop.underapply_of_flow (h : NamedHop a)
       ⟨Fir.Wasm.Concrete.semanticClosureCell fn d.params.size (caps ++ vs),
         by simp [nextState, Fir.Wasm.Concrete.semanticClosureResult, findCell?], rfl, rfl⟩⟩
   exact ⟨nextRemPos, underShape under, contSafe,
-    chain path (.step push (.step step2 (.step step3 (.refl _)))),
+    ⟨_, path.append (.step push (.step step2 (.step step3 (.refl _))))⟩,
     progEq, lookup_bind_self _ _ _, liveNext⟩
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

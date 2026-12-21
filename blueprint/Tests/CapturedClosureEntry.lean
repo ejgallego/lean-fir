@@ -1,13 +1,14 @@
 import Fir.Compiler.LCNF
 import FirBlueprint.Targets.PapTargets
+import FirBlueprint.Targets.PapDiscovery
 import FirBlueprint.Targets.UnifiedFragmentAcceptance
 import Fir.Wasm.Emit.ClosureDispatch
 import FirTalos.ConcreteResolver
 
 /-! Capture named PAPs through the pinned Lean compiler. Check raw and
-effective parameter kinds, operand forms, source evaluation and all three
-target paths. The repeated projection returns the same number after one
-call or two, so also observe the matches on the live closure. -/
+effective parameter kinds and construct transfer evidence. Run the source
+and all three target paths. The repeated projection returns the same number
+after one call or two, so also observe the matches on the live closure. -/
 
 open Lean Lean.Compiler Lean.Elab Command Fir.Wasm Fir.LeanIR.Impure
 open FirBlueprint.Targets.UnifiedFragment (UnifiedCompilation checkUnifiedCompilation)
@@ -52,6 +53,27 @@ private inductive Call where
   | direct (oracle : UInt64 → UInt64 → UInt64) (proofInput : Bool := false)
   | staged (helper : Name) (oracle : UInt64 → UInt64 → UInt64 → UInt64)
 
+private structure Sample where
+  answer : UInt64
+  inputs : Array Value
+  row : Array AbiKind
+  typed : SemanticValuesAtAbi row.toList inputs.toList
+  stack : List Wasm.Value
+
+private def Call.sample (c : Call) (x y : UInt64) : Sample :=
+  let args := #[Value.scalar (.uint64 x), .scalar (.uint64 y)]
+  match c with
+  | .direct oracle false =>
+    ⟨oracle x y, args, #[.uint64, .uint64], .cons .uint64 (.cons .uint64 .nil),
+      [.i64 y, .i64 x, .i64 99]⟩
+  | .direct oracle true =>
+    ⟨oracle x y, #[Value.erased] ++ args, #[.erased, .uint64, .uint64],
+      .cons .erased (.cons .uint64 (.cons .uint64 .nil)), [.i64 y, .i64 x, .i32 0, .i64 99]⟩
+  | .staged _ oracle =>
+    let z : UInt64 := 0x8123456789abcdef
+    ⟨oracle x y z, args.push (.scalar (.uint64 z)), #[.uint64, .uint64, .uint64],
+      .cons .uint64 (.cons .uint64 (.cons .uint64 .nil)), [.i64 z, .i64 y, .i64 x, .i64 99]⟩
+
 private def Call.helper? : Call → Option Name
   | .direct .. => none
   | .staged name _ => some name
@@ -92,6 +114,12 @@ open Fir.Wasm.Concrete
 
 private abbrev Trace := List (Word32 × Nat × Option Nat × Array AbiKind)
 private abbrev Traced := Host × Trace
+
+-- A malformed or out-of-range header must not count as successful release.
+private def released (heap : MemoryState) (p : Word32) : Bool :=
+  match heap.readLiveHeader p with
+  | .error (.deadObject q) => p == q
+  | _ => false
 
 private def count? (h : Host) (p : Word32) : Option Nat := do
   let header ← (readClosureHeader h.runtime.heap p).toOption
@@ -164,6 +192,20 @@ private def checkTarget (prog : Fir.LeanIR.ImpureProgram)
         | .erased, .erased => pure ()
         | .fvar _, .tobject | .fvar _, .tagged => pure ()
         | _, _ => throwError "{fn}: actual argument form does not match capture kind {repr k}"
+  let pairs : List (UInt64 × UInt64) := [(11, 23), (0, 42), (7, 0), (18446744073709551615, 7)]
+  let samples := pairs.map fun (x, y) => call.sample x y
+  for sample in samples do
+    -- Use the same invocation as the interpreter. In particular, forwarded
+    -- reaches the PAP through a generated wrapper with a pending bind.
+    let find := namedTransfer? prog fn sample.inputs sample.row sample.typed
+    let some t := find 0 8 | throwError "{fn}: no named transfer"
+    unless t.callback == d.name && t.hop.name == helper.getD use && t.capture.actual == expected do
+      throwError "{fn}: wrong transfer or argument kinds"
+    if (find 1 8).isSome then throwError "{fn}: a scalar argument was treated as the PAP"
+    let .done obs := runProgram 96 rejectExternals prog fn sample.inputs
+      | throwError "{fn}: source ran out of fuel"
+    unless obs.outcome == .returned (.scalar (.uint64 sample.answer)) do
+      throwError "{fn}: interpreted result differs from Lean: {repr obs.outcome}"
   for (label, ⟨sm, target, hosts⟩) in variants do
     let .ok () := validateModule sm | throwError "{fn}: {label} validation failed"
     let m := target.wasmModule
@@ -175,29 +217,16 @@ private def checkTarget (prog : Fir.LeanIR.ImpureProgram)
     let traced : Wasm.HostEnv Traced := {
       funcs := hosts.env.funcs.mapIdx fun i f => observe (i == matcher || i == last) f
       foreignFuncs := hosts.env.foreignFuncs.map (observe false) }
-    for (x, y) in ([(11, 23), (0, 42), (18446744073709551615, 7)] : List (UInt64 × UInt64)) do
-      let args := #[Value.scalar (.uint64 x), .scalar (.uint64 y)]
-      let (answer, inputs, stack) : UInt64 × Array Value × List Wasm.Value := match call with
-        | .direct oracle proofInput =>
-          (oracle x y, if proofInput then #[Value.erased] ++ args else args,
-            [Wasm.Value.i64 y, .i64 x] ++ (if proofInput then [.i32 0] else []) ++ [.i64 99])
-        | .staged _ oracle =>
-          let z : UInt64 := 0x8123456789abcdef
-          (oracle x y z, args.push (.scalar (.uint64 z)),
-            [Wasm.Value.i64 z, .i64 y, .i64 x, .i64 99])
-      let .done obs := runProgram 96 rejectExternals prog fn inputs
-        | throwError "{fn}: source ran out of fuel"
-      unless obs.outcome == .returned (.scalar (.uint64 answer)) do
-        throwError "{fn}: interpreted result differs from Lean: {repr obs.outcome}"
+    for sample in samples do
       let init := initialStore sm m
-      let .Success [.i64 got, .i64 99] st := Wasm.run 128 m idx init stack hosts.env
+      let .Success [.i64 got, .i64 99] st := Wasm.run 128 m idx init sample.stack hosts.env
         | throwError "{fn}: {label} execution failed or lost the caller suffix"
       let some snap := st.host.closureApplication? | throwError "{fn}: {label} no indirect call"
-      unless got == answer && st.host.failure?.isNone && snap.function == d.name &&
+      unless got == sample.answer && st.host.failure?.isNone && snap.function == d.name &&
           snap.arity == ks.size && snap.captureKinds == finalFields && snap.captures.size == finalFields.size do
         throwError "{fn}: {label} result, callee or capture mismatch"
       let .Success [.i64 got', .i64 99] seen :=
-          Wasm.run 128 m idx {init with host := (init.host, [])} stack traced
+          Wasm.run 128 m idx {init with host := (init.host, [])} sample.stack traced
         | throwError "{fn}: {label} traced run failed"
       let final := (snap.object, 1, none, finalFields)
       let events := if use == ``twice then [(snap.object, 2, some 1, finalFields), final] else [final]
@@ -209,15 +238,14 @@ private def checkTarget (prog : Fir.LeanIR.ImpureProgram)
       unless got' == got && observed == events do
         throwError "{fn}: {label} unexpected matches {repr seen.host.2.reverse}"
       let heap := st.host.runtime.heap
-      if (heap.readLiveHeader snap.object).isOk then throwError "{fn}: live closure after final call"
+      unless released heap snap.object do throwError "{fn}: closure release after final call"
       for lane in snap.captures, k in finalFields do
         let .word32 word := lane | throwError "{fn}: expected word capture"
         match k with
         | .erased => unless word == Word32.zero do throwError "{fn}: nonzero erased capture"
         | .tagged => unless word == Word32.ofUInt32 1 do throwError "{fn}: wrong Unit tag"
         | .tobject | .object =>
-          if word == Word32.zero || (heap.readLiveHeader word).isOk then
-            throwError "{fn}: missing or still live boxed capture"
+          unless released heap word do throwError "{fn}: boxed capture release"
         | _ => throwError "{fn}: unexpected capture ABI"
 
 private def checkCase (fn op use : Name) (call : Call)
@@ -269,5 +297,71 @@ run_cmd do
   checkCase ``erased3 ``skip ``applyU (.staged ``grow erased3) raw fields
   checkCase ``shared3 ``skip ``twice (.staged ``share shared3) raw fields
   checkTwoCallers raw fields
+
+namespace Owned
+
+structure Pair where
+  a : Nat
+  b : Nat
+
+@[noinline] def setA (p : Pair) (k : Nat) : Pair := { p with a := k }
+@[noinline, nospecialize] def once (f : Nat → Pair) : Pair := f 1
+@[noinline, nospecialize] def twice (f : Nat → Pair) : Pair × Pair := (f 1, f 2)
+
+-- Runtime parameter `x` blocks ExtractClosed persistence of `⟨0, x⟩`.
+@[noinline] def directCapture (x : Nat) : Pair := once (setA ⟨0, x⟩)
+@[noinline] def retainedCapture (x : Nat) : Pair × Pair := twice (setA ⟨0, x⟩)
+
+@[noinline] def getDirect (x : Nat) : Nat := (directCapture x).a
+@[noinline] def getFirst (x : Nat) : Nat := (retainedCapture x).1.a
+@[noinline] def getSecond (x : Nat) : Nat := (retainedCapture x).2.a
+
+-- A pair captured in a closure is shared on the first of two calls.
+-- Reading the first field in each result detects sharing mutable storage.
+private def check (entry caller receiver : Name) (expected : UInt64) : CommandElabM Unit := do
+  let a ← liftCoreM <| Fir.Compiler.Lcnf.compileEntry entry #[caller, receiver, ``setA]
+  let prog := a.program
+  let variants ← compileVariants prog
+  for n in ([0, 41, 65535] : List UInt64) do
+    let inputs := #[Value.object (.tagged n)]
+    let some t := namedTransfer? prog entry inputs #[.tagged] (.cons .tagged .nil) 0 4
+      | throwError "{entry}: no transfer through {caller}"
+    unless t.callback == ``setA && t.hop.name == receiver &&
+        t.capture.actual == #[.object] && t.kinds == #[.object, .tobject] do
+      throwError "{entry}: expected a captured pair and a natural argument"
+    let ⟨ready, extra, _⟩ := OperandSteps.read .boxes t.hop.entry 1
+    let retains := receiver == ``twice
+    unless extra.map Prod.snd == [.tagged] do throwError "{entry}: missing natural literal"
+    match ready.control with
+    | .code (.inc id 1 false false _) =>
+      unless retains && sameFVar id t.hop.parameter do throwError "{entry}: unexpected retain"
+    | .code (.let d _) =>
+      let .fvar id _ := d.value | throwError "{entry}: missing call"
+      unless !retains && sameFVar id t.hop.parameter do throwError "{entry}: wrong receiver"
+    | _ => throwError "{entry}: unexpected prefix"
+    let .done obs := runProgram 160 rejectExternals prog entry inputs
+      | throwError "{entry}: source ran out of fuel"
+    unless obs.outcome == .returned (.object (.tagged expected)) do
+      throwError "{entry}: {repr obs.outcome}"
+    for (label, ⟨sm, target, hosts⟩) in variants do
+      let m := target.wasmModule
+      let some idx := m.findExport entry.toString | throwError "{entry}: {label} missing export"
+      let stack := [Wasm.Value.i32 (2 * n.toUInt32 + 1), .i64 99]
+      let .Success [.i32 got, .i64 99] st := Wasm.run 300 m idx (initialStore sm m) stack hosts.env
+        | throwError "{entry}: {label} execution failed or lost the caller suffix"
+      let some snap := st.host.closureApplication? | throwError "{entry}: {label} missing call"
+      let #[.word32 p] := snap.captures | throwError "{entry}: {label} missing pair"
+      let heap := st.host.runtime.heap
+      unless got == 2 * expected.toUInt32 + 1 && st.host.failure?.isNone &&
+          snap.function == ``setA && snap.arity == 2 && snap.captureKinds == #[.object] &&
+          p != snap.object && released heap snap.object && released heap p do
+        throwError "{entry}: {label} result, captured pair or release mismatch"
+
+run_cmd do
+  check ``getDirect ``directCapture ``once 1
+  check ``getFirst ``retainedCapture ``twice 1
+  check ``getSecond ``retainedCapture ``twice 2
+
+end Owned
 
 end FirBlueprint.Tests.CapturedClosureEntry
