@@ -1,6 +1,6 @@
 import Fir.Compiler.LCNF
 import FirBlueprint.Targets.PapTargets
-import FirBlueprint.Targets.PapDiscovery
+import FirBlueprint.Targets.PapSharing
 import FirBlueprint.Targets.UnifiedFragmentAcceptance
 import Fir.Wasm.Emit.ClosureDispatch
 import FirTalos.ConcreteResolver
@@ -319,6 +319,22 @@ structure Pair where
 @[noinline] def getFirst (x : Nat) : Nat := (retainedCapture x).1.a
 @[noinline] def getSecond (x : Nat) : Nat := (retainedCapture x).2.a
 
+-- Predict the first capture's sharing decision using only the pre-take
+-- heap. The successful first call supplies the transition and typed row.
+private def predict? {entry ready : MachineState} {after : RuntimeState}
+    {t : NamedTransfer entry 0} (sat : t.Saturates ready after) (pair : Location) :
+    Option (Nat × {v // SharingAt after t.captured 0 pair v}) := do
+  match closure : findCell? ready.runtime.heap t.atPap.runtime.nextLocation,
+        found : findCell? ready.runtime.heap pair, cap : t.captured[0]? with
+  | some f, some c, some (Value.object (.heap p)) =>
+    if h : p = pair ∧ pair ≠ t.atPap.runtime.nextLocation ∧ c.live = true ∧
+        c.persistent = false ∧ c.rc = 1 then
+      return (f.rc, ⟨if f.persistent = false ∧ 1 < f.rc then 1 else 0, by
+        obtain ⟨same, ne, live, ordinary, one⟩ := h
+        exact sat.sharing closure (by rw [cap, same]) ne found live ordinary one⟩)
+    else none
+  | _, _, _ => none
+
 -- A pair captured in a closure is shared on the first of two calls.
 -- Reading the first field in each result detects sharing mutable storage.
 private def check (entry caller receiver : Name) (expected : UInt64) : CommandElabM Unit := do
@@ -332,20 +348,19 @@ private def check (entry caller receiver : Name) (expected : UInt64) : CommandEl
     unless t.callback == ``setA && t.hop.name == receiver &&
         t.capture.actual == #[.object] && t.kinds == #[.object, .tobject] do
       throwError "{entry}: expected a captured pair and a natural argument"
-    let some ⟨ready, afterTake, _⟩ := t.firstCall? 1 | throwError "{entry}: no typed callback"
-    let some f := findCell? ready.runtime.heap t.atPap.runtime.nextLocation
-      | throwError "{entry}: missing closure"
+    let some ⟨_ready, afterTake, sat⟩ := t.firstCall? 1 | throwError "{entry}: no typed callback"
     let #[.object (.heap pair)] := t.captured | throwError "{entry}: missing captured pair"
-    let some cell := findCell? ready.runtime.heap pair | throwError "{entry}: missing pair"
+    let some (before, decision) := predict? sat pair
+      | throwError "{entry}: expected an exclusive capture"
     -- Incrementing the closure leaves the pair exclusive. A shared take
     -- retains the pair before setA chooses between allocation and mutation.
     let count : Nat := if receiver == ``twice then 2 else 1
-    unless f.rc == count && cell.live && cell.rc == 1 do
+    unless before == count do
       throwError "{entry}: unexpected ownership before take"
     let some next := findCell? afterTake.heap pair | throwError "{entry}: lost the captured pair"
     let .ok (.scalar (.uint8 shared)) := isShared afterTake (.object (.heap pair))
       | throwError "{entry}: failed sharing test"
-    unless next.rc == count && shared == (if receiver == ``twice then 1 else 0) do
+    unless next.rc == count && shared == decision.val && shared == (if receiver == ``twice then 1 else 0) do
       throwError "{entry}: wrong sharing decision at callback entry"
     let .done obs := runProgram 160 rejectExternals prog entry inputs
       | throwError "{entry}: source ran out of fuel"
