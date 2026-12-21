@@ -24,19 +24,28 @@ structure LivePap (rt : RuntimeState) (loc : Location) (fn : Name)
 variable {rt after : RuntimeState} {loc : Location} {fn : Name}
   {arity : Nat} {caps : Array Value}
 
+/-- `OperandSteps` keeps an older address allocated and its exact lookup
+unchanged below the initial `nextLocation`. -/
+theorem OperandSteps.findCell?_below
+    {start ready : MachineState} {extra : LocalKinds} {loc : Location}
+    (below : loc < start.runtime.nextLocation)
+    (steps : OperandSteps start ready extra) :
+    loc < ready.runtime.nextLocation ∧
+    findCell? ready.runtime.heap loc = findCell? start.runtime.heap loc := by
+  induction steps with
+  | nil => exact ⟨below, rfl⟩
+  | @step mid _ _ _ _ rt _ _ _ producer ok ih =>
+    rcases (producer.effect ok).2 with ⟨rfl, _⟩ | ⟨ty, arg, rfl, _⟩
+    · exact ih
+    · refine ⟨Nat.lt_succ_of_lt ih.1, ?_⟩
+      simp [MachineState.continueWith, alloc, findCell?, (Nat.ne_of_lt ih.1).symm, ih.2]
+
 /-- Producer lets leave this older live cell accessible at its address. -/
 theorem LivePap.prepare {start s : MachineState} {extra : LocalKinds}
     (live : LivePap start.runtime loc fn arity caps)
     (steps : OperandSteps start s extra) : LivePap s.runtime loc fn arity caps := by
-  induction steps with
-  | nil => exact live
-  | @step s _ _ _ _ rt v _ _ producer ok ih =>
-    change LivePap rt loc fn arity caps
-    rcases (producer.effect ok).2 with ⟨rfl,_⟩ | ⟨ty, arg, rfl,_⟩
-    · exact ih
-    · obtain ⟨c, hit, alive, payload⟩ := ih.cell
-      refine ⟨Nat.lt_succ_of_lt ih.below, c, ?_, alive, payload⟩
-      simp [alloc, findCell?, (Nat.ne_of_lt ih.below).symm, hit]
+  obtain ⟨below, same⟩ := steps.findCell?_below live.below
+  exact ⟨below, same.symm ▸ live.cell⟩
 
 /-- A successful increment preserves the live payload and allocation bound. -/
 theorem LivePap.retain {amount : Nat}

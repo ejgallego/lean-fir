@@ -82,6 +82,24 @@ inductive Pass (a : Capture s fn d ks caps) : MachineState → Prop where
       (inc : incLocation a.bound.runtime s.runtime.nextLocation n = .ok rt) :
       Pass a (a.bound.continueWith rt a.bound.env k)
 
+/-- The only heap change between allocation and the named call is the
+increment of the new cell. Recover the increment instruction when its
+amount is positive. -/
+theorem Pass.heap {before : MachineState} (pass : Pass a before) :
+    ∃ count,
+      before.runtime.nextLocation = s.runtime.nextLocation + 1 ∧
+      before.runtime.heap =
+        (s.runtime.nextLocation, { object := .closure fn d.params.size caps, rc := 1 + count }) ::
+          s.runtime.heap ∧
+      (0 < count → ∃ check k, a.bound.control = .code (.inc a.decl.fvarId count check false k)) := by
+  cases pass with
+  | direct => exact ⟨0, rfl, rfl, by simp⟩
+  | @retain n check k rt pc inc =>
+    simp [incLocation, getLiveCell, setCell, Capture.bound, alloc, MachineState.continueWith,
+      findCell?, replaceCell, Bind.bind, Except.bind] at inc
+    subst rt
+    exact ⟨n, rfl, rfl, fun _ => ⟨_, _, pc⟩⟩
+
 private theorem Pass.transfer {before : MachineState}
     (pass : Pass a before)
     (live : LivePap a.bound.runtime s.runtime.nextLocation fn d.params.size caps) :

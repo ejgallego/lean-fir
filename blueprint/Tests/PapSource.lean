@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.PapEvaluatedDispatch
 import FirBlueprint.Targets.ClosureAddresses
 import FirBlueprint.Targets.ClosureApplicationTotal
 import FirBlueprint.Targets.AdapterReturn
@@ -247,39 +248,28 @@ private theorem entryPaths (route : Route) (n : UInt64) :
       (some (targets (ctx route n).program))
       (withWitness (CallbackReady [(z, .object)] (site route n).args (site route n).semanticArgs .object
         (CallbackState (advance (pending route n)))) NumericHop.mapped) := by
-  have entered :
-      coreStep (pending route n) = .next (advance (pending route n)) ∧
-      (advance (pending route n)).control = .code (.return y) ∧
-      (advance (pending route n)).frames = (pending route n).frames := by
-    rcases route with ⟨shared, _⟩
-    cases shared <;> exact ⟨rfl, rfl, rfl⟩
-  refine compiled_dispatch_both (hop route n) (site route n)
-    (k := .return (selected route.keepBox)) (body := .return y) (pending := pending route n)
-    (t := advance (pending route n)) (actual := #[.object]) (result := .object)
-    rfl (operands route n) rfl rfl rfl ?_ ?_ ?_
-    entered.1 entered.2.1 entered.2.2 ?_ rfl ?_ ?_ rfl rfl rfl ?_ n ?_ rfl
-  · change Array.mapM _ #[LCNF.Arg.fvar z] = _
-    simp [supportedArgKind?, findLocalKind?, List.mapM_cons]
-  · change kindsRefine #[.object] (kinds.extract 2 3) = true
-    decide +kernel
-  · simp [coreStep, ready, applyCode, MachineState.continueWith, evalLetValue, applyDecl,
-      letDecl, lookupValue, evalArgs, List.mapM_cons, evalArg, Bind.bind, Except.bind,
-      Pure.pure, Except.pure, pending, pushBindFrame]
-    rfl
+  refine Exists.elim ((hop route n).dispatch_of_evaluated (site route n)
+    (k := .return (selected route.keepBox)) (body := .return y) (result := .object)
+    rfl ?_ ?_ (operands route n) rfl rfl ?_ rfl ?_ rfl ?_ ?_ rfl rfl rfl ?_ n ?_ rfl) ?_
+  · change Fir.LeanIR.ImpureHygiene.declHygienic (receiver route.keepBox) = true
+    cases route.keepBox <;> cbv
   · simp [target, decl, param, x, y, z]
+  · intro actual classified
+    have expected : actual = #[AbiKind.object] := by
+      change Array.mapM _ #[LCNF.Arg.fvar z] = some actual at classified
+      simp [supportedArgKind?, findLocalKind?, List.mapM_cons] at classified
+      exact classified.symm
+    rw [expected]
+    change kindsRefine #[.object] (kinds.extract 2 3) = true
+    decide +kernel
+  · intro _ _ _ _ _ l mem
+    change Value.object (.heap l) ∈ [Value.erased, .object (.heap 0)] at mem
+    simp at mem
+    subst l
+    exact ⟨_, rfl, rfl⟩
   · change [target, receiver route.keepBox, mainDecl route.shared].Pairwise (fun a b => a.name ≠ b.name)
     simp [target, receiver, mainDecl, decl]
-  · intro id kind found v hit
-    change findLocalKind? [(x, .uint64), (j, .object), (z, .tobject), (r, .object)] id = _ at found
-    change lookup [(z, _), (j, _), (x, _)] id = _ at hit
-    simp only [findLocalKind?] at found
-    simp only [lookup] at hit
-    split_ifs at found hit <;> cases found <;> cases hit <;> try constructor
-    all_goals
-      cases id
-      simp_all [x, j, z]
-      subst_vars
-      contradiction
+  · rfl
   · intro l cell _ older hit _
     change l < 1 at older
     have zero : l = 0 := Nat.lt_one_iff.mp older
@@ -294,6 +284,10 @@ private theorem entryPaths (route : Route) (n : UInt64) :
     unfold passCode at h
     split at h <;> cases h
     decide +kernel
+  · rintro t ⟨step, paths⟩
+    change coreStep (pending route n) = .next t at step
+    simp only [advance, step]
+    exact paths
 
 namespace Compiled
 

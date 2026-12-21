@@ -278,19 +278,8 @@ theorem NamedHop.olderCell (h : NamedHop a) (n : UInt64)
       findCell? s.runtime.heap l := by
   have different := (Nat.ne_of_lt older).symm
   have later : s.runtime.nextLocation + 1 ≠ l := (Nat.ne_of_lt (Nat.lt_succ_of_lt older)).symm
-  have frame : ∀ b, Pass a b →
-      findCell? (replayBoxes b.runtime (receiverBox n)).heap l = findCell? s.runtime.heap l := by
-    intro b pass
-    cases pass with
-    | direct =>
-      simp [replayBoxes, receiverBox, Capture.bound, MachineState.continueWith, alloc,
-        findCell?, different, later]
-    | retain _ inc =>
-      simp [incLocation, getLiveCell, setCell, Capture.bound, alloc, MachineState.continueWith,
-        findCell?, replaceCell, Bind.bind, Except.bind] at inc
-      subst_vars
-      simp [replayBoxes, receiverBox, MachineState.continueWith, alloc, findCell?, different, later]
-  exact frame _ h.pass
+  obtain ⟨_, next, heap, _⟩ := h.pass.heap
+  simp [replayBoxes, receiverBox, alloc, findCell?, next, heap, different, later]
 
 /-- Budget only the referenced live cells in the original caller heap.
 An unrepresented source state may contain forward references. -/

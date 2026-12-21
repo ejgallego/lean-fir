@@ -98,6 +98,62 @@ theorem source_dispatch_both
   exact env.binding (parameter_kind_at_index names
     (Array.getElem?_eq_getElem hi) (Array.getElem?_eq_getElem hk))
 
+/-- Derive the actual invoke step from the short capture and the kinds of the
+residual arguments. Closure-flow checks concern the continuation. They are
+not needed for the arity or the internal entry. -/
+theorem NamedHop.invokeSaturated
+    {s ready : MachineState} {fn : Name} {d : LCNF.Decl .impure}
+    {ks : Array AbiKind} {caps : Array Value} {a : Capture s fn d ks caps}
+    (h : NamedHop a)
+    {ctx : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure}
+    (site : SaturatedClosureCallSite ctx decl ready.env)
+    {k body : LCNF.Code .impure} {extra : LocalKinds} {actual : Array AbiKind}
+    {consumed : RuntimeState}
+    (steps : OperandSteps h.entry ready extra)
+    (clear : findLocalKind? extra h.parameter = none)
+    (control : ready.control = .code (.let decl k))
+    (parameter : site.closureId = h.parameter)
+    (classified : site.args.mapM (supportedArgKind? (extra ++
+      semanticParameterLocalKinds h.receiver.params.toList h.kinds.toList)) = some actual)
+    (fits : kindsRefine actual (ks.extract caps.size ks.size) = true)
+    (internal : d.value = .code body)
+    (success : ∃ name arity fixed, takeClosureApplication ready.runtime s.runtime.nextLocation =
+      .ok (consumed, name, arity, fixed)) :
+    let pending : MachineState := { pushBindFrame ready decl k with
+      control := .invokeValue (.object (.heap s.runtime.nextLocation)) site.semanticArgs }
+    caps.size + site.semanticArgs.size = d.params.size ∧
+    coreStep ready = .next pending ∧
+    ∃ t, coreStep pending = .next t ∧ t.control = .code body ∧ t.frames = pending.frames := by
+  have call := site.valueEq
+  rw [parameter] at call
+  obtain ⟨_, progEq, push, take⟩ :=
+    h.applyReceiver steps clear control call site.argumentsEvaluated site.nonempty success
+  have rightTyped := steps.values h.caller classified fits site.argumentsEvaluated
+  have ksSize := declarationParameterKinds?_size_of_some a.params
+  have arity : caps.size + site.semanticArgs.size = d.params.size := by
+    have len := rightTyped.length
+    simp only [Array.length_toList, Array.size_extract, Nat.min_self, ksSize] at len
+    have short : caps.size < d.params.size := by rw [evalArgs_size_of_ok a.read]; exact a.short
+    omega
+  have total : (caps ++ site.semanticArgs).size = d.params.size := by rw [Array.size_append, arity]
+  have positive : (caps ++ site.semanticArgs).isEmpty = false := by
+    have nz := site.nonempty
+    simp only [Array.isEmpty, Array.size_append, site.semanticArgs_size, decide_eq_false_iff_not] at nz ⊢
+    omega
+  let pending : MachineState :=
+    { pushBindFrame ready decl k with
+      control := .invokeValue (.object (.heap s.runtime.nextLocation)) site.semanticArgs }
+  have foundFn : ({ pending with runtime := consumed } : MachineState).program.findDecl? fn =
+      some d := by
+    change ready.program.findDecl? fn = some d
+    rw [progEq, a.found]
+  obtain ⟨env, _, invoked⟩ := invokeDecl_exact foundFn internal total positive
+  let t : MachineState :=
+    { pending with runtime := consumed, control := .code body, env, joins := [] }
+  have invoke : coreStep pending = .next t := by
+    simpa only [coreStep, pending, invokeClosure, pushBindFrame, take, t] using invoked
+  exact ⟨arity, push, t, invoke, rfl, rfl⟩
+
 /-- Construct the two source steps that enter the callback, then dispatch
 in both modules. Require a successful take and an internal body. The
 actual operands determine the target, saturation and callback frame. -/
@@ -146,44 +202,17 @@ theorem source_dispatch_both_of_flow
         EntersDirectBody site none pending.runtime s.runtime.nextLocation d ks caps ∧
         EntersDirectBody (selectSite (targets ctx.program) site) (some (targets ctx.program))
           pending.runtime s.runtime.nextLocation d ks caps) := by
-  have call := site.valueEq
-  rw [parameter] at call
-  obtain ⟨_, progEq, push, take⟩ :=
-    h.applyReceiver steps clear control call site.argumentsEvaluated site.nonempty success
+  obtain ⟨arity, push, t, invoke, entered, same⟩ := h.invokeSaturated site
+    steps clear control parameter classified fits internal success
   obtain ⟨atReady, readyFlow⟩ :=
     h.readyFlow callerShapes steps clear control template sameRem templateSafe
   rw [program] at readyFlow
-  obtain ⟨shape, found, bound, contSafe, _, satDest⟩ := closureFlow_step site readyFlow
+  obtain ⟨_, found, _, contSafe, _, satDest⟩ := closureFlow_step site readyFlow
   rw [parameter, atReady] at found
   cases Option.some.inj found
-  have rightTyped := steps.values h.caller classified fits site.argumentsEvaluated
-  have ksSize := declarationParameterKinds?_size_of_some a.params
-  have arity : caps.size + site.semanticArgs.size = d.params.size := by
-    have len := rightTyped.length
-    simp only [Array.length_toList, Array.size_extract, Nat.min_self, ksSize] at len
-    rw [site.argumentKinds_size, ← site.semanticArgs_size] at bound
-    dsimp only [Capture.exactShape] at bound
-    omega
-  have total : (caps ++ site.semanticArgs).size = d.params.size := by rw [Array.size_append, arity]
-  have positive : (caps ++ site.semanticArgs).isEmpty = false := by
-    have nz := site.nonempty
-    simp only [Array.isEmpty, Array.size_append, site.semanticArgs_size, decide_eq_false_iff_not] at nz ⊢
-    omega
-  let pending : MachineState :=
-    { pushBindFrame ready decl k with
-      control := .invokeValue (.object (.heap s.runtime.nextLocation)) site.semanticArgs }
-  have foundFn : ({ pending with runtime := consumed } : MachineState).program.findDecl? fn =
-      some d := by
-    change ready.program.findDecl? fn = some d
-    rw [progEq, a.found]
-  obtain ⟨env, _, invoked⟩ := invokeDecl_exact foundFn internal total positive
-  let t : MachineState :=
-    { pending with runtime := consumed, control := .code body, env, joins := [] }
-  have invoke : coreStep pending = .next t := by
-    simpa only [coreStep, pending, invokeClosure, pushBindFrame, take, t] using invoked
-  refine ⟨contSafe, satDest ?_, pending, t,
+  refine ⟨contSafe, satDest ?_, _, t,
     source_dispatch_both h site program steps clear control parameter classified fits
-      push invoke rfl rfl distinct ordinary unique caller output produces expects⟩
+      push invoke entered same distinct ordinary unique caller output produces expects⟩
   rw [site.argumentKinds_size, ← site.semanticArgs_size]
   exact arity
 
