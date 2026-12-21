@@ -1,3 +1,4 @@
+import FirBlueprint.Targets.EvaluatedArguments
 import FirBlueprint.Targets.PapOperandTyping
 import FirBlueprint.Targets.CallTakeInversion
 
@@ -132,7 +133,7 @@ structure Capture (s : MachineState) (fn : Name) (d : LCNF.Decl .impure)
   /-- Code following the allocation. -/
   cont : LCNF.Code .impure
   /-- All intervening lets justify their own new binding. -/
-  preparation : OperandSteps start s extra
+  preparation : OperandSteps start s extra .data
   /-- The partial application is the next operation. -/
   control : s.control = .code (.let decl cont)
   /-- Fix both the stored name and the operand syntax. -/
@@ -172,5 +173,32 @@ theorem Capture.allocate (a : Capture s fn d ks caps) :
   · simp [bound, MachineState.continueWith, alloc, findCell?]
   · rw [len]
     exact a.preparation.values a.entry.caller a.classified a.fits a.read
+
+/-- Only an increment actually taken on this closure requires its
+heap captures to be live. Zero and a direct transfer need no scan. -/
+def Capture.SharedCapturesLive (a : Capture s fn d ks caps) : Prop :=
+  ∀ count check k, a.bound.control = .code (.inc a.decl.fvarId count check false k) →
+    0 < count → ∀ l, Value.object (.heap l) ∈ caps.toList →
+      ∃ c, findCell? s.runtime.heap l = some c ∧ c.live = true
+
+/-- Check only the entry references that are actually captured and have
+not been shadowed by producer lets. Erasure never requires a lookup. -/
+theorem Capture.live_of_inputs (a : Capture s fn d ks caps)
+    (input : ∀ x, .fvar x ∈ a.args.toList → findLocalKind? a.extra x = none →
+      ∀ l, lookup a.start.env x = some (.object (.heap l)) →
+      ∃ c, findCell? a.start.runtime.heap l = some c ∧ c.live = true) :
+    a.SharedCapturesLive := by
+  intro _ _ _ _ _ l mem
+  obtain ⟨arg, occurs, eval⟩ := forall₂_mem_right (evaluatedArguments a.read) mem
+  cases arg with
+  | erased => simp [evalArg] at eval
+  | type _ h => nomatch h
+  | fvar x =>
+    cases hit : lookup s.env x with
+    | none => simp [evalArg, hit] at eval
+    | some v =>
+      simp only [evalArg, hit, Except.ok.injEq] at eval
+      subst v
+      exact a.preparation.liveLookup hit (fun clear => input x occurs clear l)
 
 end FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets

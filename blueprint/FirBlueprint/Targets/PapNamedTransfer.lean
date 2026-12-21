@@ -39,8 +39,8 @@ private theorem evalArgs_at {env : Env} {xs : Array (LCNF.Arg .impure)}
       simp [head]
     | succ i => exact ih (i := i) arg
 
-private theorem OperandSteps.before {start s stop : MachineState} {extra : LocalKinds}
-    (steps : OperandSteps start s extra) (tail : ∃ n, CoreSteps n s stop) :
+private theorem OperandSteps.before {heap : OperandHeap} {start s stop : MachineState} {extra : LocalKinds}
+    (steps : OperandSteps start s extra heap) (tail : ∃ n, CoreSteps n s stop) :
     ∃ n, CoreSteps n start stop := by
   induction steps with
   | nil => exact tail
@@ -49,8 +49,8 @@ private theorem OperandSteps.before {start s stop : MachineState} {extra : Local
     exact ih ⟨n + 1, .step (by simp [coreStep, control, ok, MachineState.continueWith]) rest⟩
 
 /-- Producer lets preserve both the source program and the caller stack. -/
-theorem OperandSteps.preserved {first last : MachineState} {extra : LocalKinds}
-    (steps : OperandSteps first last extra) :
+theorem OperandSteps.preserved {heap : OperandHeap} {first last : MachineState} {extra : LocalKinds}
+    (steps : OperandSteps first last extra heap) :
     last.program = first.program ∧ last.frames = first.frames := by
   induction steps with
   | nil => exact ⟨rfl, rfl⟩

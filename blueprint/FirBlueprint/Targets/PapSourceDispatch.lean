@@ -15,9 +15,9 @@ open FirTalos.Concrete FirTalos.Correctness
 namespace FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.PapTargets
 
 /-- A PAP in the continuation is also a site in the enclosing function. -/
-theorem OperandSteps.occurrence {start stop : MachineState} {ext : LocalKinds}
+theorem OperandSteps.occurrence {heap : OperandHeap} {start stop : MachineState} {ext : LocalKinds}
     {fn : Name} {code : LCNF.Code .impure}
-    (path : OperandSteps start stop ext) (control : stop.control = .code code)
+    (path : OperandSteps start stop ext heap) (control : stop.control = .code code)
     (site : PapSite fn code) :
     stop.program = start.program ∧ ∃ body, start.control = .code body ∧ PapSite fn body := by
   induction path generalizing code with
