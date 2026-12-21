@@ -37,7 +37,7 @@ tags, the result of the actual step decides which refinement applies.
 effective parameter kinds and the actual bind.
 [`OperandSteps`](../blueprint/FirBlueprint/Targets/PapOperandTyping.lean) records the lets that have
 executed. New bindings take precedence, including when a name is reused.
-Both modes admit scalar boxes, immediate constructors and supported
+Both modes handle scalar boxes, immediate constructors and supported
 literals. The caller's `.data` mode also admits allocating constructors.
 The receiver's `.boxes` mode lets the replay proof account for every
 allocation as a scalar box.
