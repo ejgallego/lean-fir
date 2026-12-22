@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" data-result="running">
+  <head>
+    <meta charset="utf-8">
+    <title>FIR panic report browser check</title>
+    <!-- A worker would not use this map, so the checks run in the page. -->
+    <script type="importmap">
+      { "imports": { "node:assert/strict": "./browser-assert.mjs" } }
+    </script>
+  </head>
+  <body>
+    <pre id="result">RUNNING</pre>
+    <script type="module">
+      const output = document.querySelector("#result");
+      const load = async (name) => {
+        const response = await fetch(`./_build/${name}`);
+        if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
+        return new Uint8Array(await response.arrayBuffer());
+      };
+      const json = async (name) =>
+        JSON.parse(new TextDecoder().decode(await load(name)));
+      try {
+        const { checkPanicSource } = await import("./resident-panic-source-client.mjs");
+        const { checkResidentPanicReport } =
+          await import("./resident-panic-report-client.mjs");
+        // What the C program printed for the Node run of the same check.
+        const recorded = await json("panic-source-native.json");
+        const used = new Set();
+        const native = (...args) => {
+          const key = args.join(" ");
+          if (recorded[key] === undefined) throw new Error(`not recorded: ${key}`);
+          used.add(key);
+          const { output, messages } = recorded[key];
+          return { output, messages: Uint8Array.from(
+            messages.match(/../g) ?? [], (byte) => parseInt(byte, 16)) };
+        };
+        const results = [await checkPanicSource(load, native)];
+        if (used.size !== Object.keys(recorded).length) {
+          throw new Error("some recorded cases did not run");
+        }
+        for (const [variant, manifest, ...modules] of [
+          ["plain", "plain", "plain", "plain-opt"],
+          ["empty", "empty", "empty", "empty-opt"],
+          ["cache", "cache", "cache", "cache-opt"],
+          ["libm", "libm", "libm-complete"],
+        ]) {
+          const { panicReport } =
+            await json(`resident-panic-report-${manifest}.wasm.json`);
+          for (const module of modules) {
+            await checkResidentPanicReport(variant,
+              await load(`resident-panic-report-${module}.wasm`), panicReport);
+            results.push(`PASS resident panic report range (${module})`);
+          }
+        }
+        output.textContent = `${results.join("\n")}\n${used.size} native results`;
+        document.documentElement.dataset.result = "pass";
+      } catch (error) {
+        output.textContent = `FAIL ${error.stack ?? error}`;
+        document.documentElement.dataset.result = "fail";
+      }
+    </script>
+  </body>
+</html>

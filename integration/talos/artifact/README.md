@@ -166,6 +166,10 @@ compares values, message bytes, order and reference counts. One more reporting
 module keeps a host import. Its host drains the reports at each call, which
 gives their order among the calls.
 
+With `FIR_BROWSER` set, `browser-panic-check.sh` repeats these comparisons and
+the report range checks in a browser, against the native results that the Node
+run recorded.
+
 The panic report modules exercise the report range on its own, whose memory
 format `ResidentPanicReport` documents. They export the internal append
 function, which production modules do not. Their manifests carry the descriptor

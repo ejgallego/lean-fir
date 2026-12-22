@@ -670,6 +670,7 @@ node check-concrete-validation-products.mjs \
 if [[ -n "${FIR_BROWSER:-}" ]]; then
   ./browser-check.sh "$FIR_BROWSER"
   ./browser-validation-check.sh "$FIR_BROWSER"
+  ./browser-panic-check.sh "$FIR_BROWSER"
 fi
 resident_determinism_artifacts=(
   resident-get-tag:get-tag
