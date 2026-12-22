@@ -168,10 +168,19 @@ theorem advance
       have semantic : SemanticBindingAtAbi sourceEnv result functionResult :=
         SemanticBindingAtAbi.ofRefines (focus.stateRelated.semanticBindingAtAbi_of_getLocal
           spec.localsAligned (agrees found)) refines
-      obtain ⟨after, _, _, path, next, same, _⟩ := related.advance_returnPreciseAtRoot_of_step
-        active rooted (related.core.validation.admit_return semantic) sourceStep
-      exact ⟨2, after, path, .returned next same, next.yielded.targetStoreEq.trans
-        focus.targetStoreEq.symm,
+      -- Return the selected local directly. The source and target frames
+      -- stay in place until the separate resumption step.
+      obtain ⟨after, _, _, path, yielded, compatible, resources, sf, tf⟩ :=
+        related.core.core.advance_return_at_functionResult spec (agrees found) semantic sourceStep
+      obtain ⟨supported, aligned⟩ := related.agrees.reindex sf tf resources.suspended
+      have validation : ConcreteStructuredSuspendedValidation p functionResult callerExp t.frames := by
+        rw [sf]
+        exact related.frames.validation
+      exact ⟨2, after, path, .returned (labels := labels)
+        ⟨active, related.contextCaches, yielded, compatible, resources, ⟨supported, validation⟩,
+          aligned, related.validationAgrees.reindex sf tf aligned validation⟩
+        (rooted.reindex sf tf aligned validation),
+        yielded.targetStoreEq.trans focus.targetStoreEq.symm,
         fun n xs eq => (noCall n xs eq).elim, by omega⟩
     | branch _ =>
       obtain ⟨n, after, _, _, _, path, next, same, _, _, rank⟩ :=
@@ -302,6 +311,21 @@ structure LinkedAt (p : Fir.LeanIR.ImpureProgram) (sym : Fir.Wasm.Module)
   /-- The target store still has its entry value. -/
   store : t.store = initial
 
+/-- Every focus already relates the source world and trace to the
+current store, including when the caller stack is nonempty. -/
+theorem LinkedAt.observes {sym target hosts impl root w rt st s t}
+    (link : LinkedAt p sym target hosts impl root w rt st s t) :
+    ConcretePrefixObservationRel (sourcePrefixObservation s)
+      (concretePrefixObservation t.store) := by
+  cases link.paired with
+  | code _ next _ => exact next.core.core.observes
+  | directReady next _ => exact next.core.observes
+  | saturatedReady next _ => exact next.core.observes
+  | lazyReady next _ => exact next.core.observes
+  | externalReady next _ => exact next.core.observes
+  | externalBind next _ => exact next.core.observes
+  | returned next _ => exact next.yielded.observes
+
 theorem LinkedAt.advance {sym target hosts impl root w rt st s t u}
     (link : LinkedAt p sym target hosts impl root w rt st s t)
     (fragment : Fragment p) (step : executeStep impl s = .next u) :
@@ -337,7 +361,7 @@ def simulation (fragment : Fragment p) (sym : Fir.Wasm.Module)
     ConcreteGeneratedTraceSimulation impl target.wasmModule hosts.env where
   relation := LinkedAt p sym target hosts impl root w rt initial
   rank := compilerStructuredControlRank
-  observes := fun h => h.paired.toValidatedGlobalAt.toValidatedGlobal.toSupportedGlobal.observes
+  observes := LinkedAt.observes
   advance := by
     intro s t physical linked step
     obtain ⟨n, u, path, next, rank, _⟩ := linked.advance fragment step

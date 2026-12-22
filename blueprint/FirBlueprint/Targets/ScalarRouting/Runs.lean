@@ -61,7 +61,7 @@ theorem Tracks.observes {src dst k}
     (run : Tracks p sym target hosts impl root w src dst k) (i : Nat) :
     ConcretePrefixObservationRel (sourcePrefixObservation (src.state i))
       (concretePrefixObservation (dst.state (k i)).store) :=
-  (run.link i).paired.toValidatedGlobalAt.toValidatedGlobal.toSupportedGlobal.observes
+  (run.link i).observes
 
 theorem Tracks.enter {src dst k i name xs}
     (run : Tracks p sym target hosts impl root w src dst k)
