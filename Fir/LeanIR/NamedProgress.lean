@@ -129,11 +129,15 @@ def Miss (allow : Gaps) (s : MachineState) : Prop :=
     lookup s.env cs.discr = some (.scalar (.uint8 b)) ∧
     chooseAlt b.toNat cs.alts.toList = none ∧ allow cs b
 
+private theorem Miss.done {allow : Gaps} {s : MachineState} (bad : Miss allow s) :
+    coreStep s = .done (observe s (.fault .invalidCases)) := by
+  obtain ⟨cs, b, ctrl, read, none, _⟩ := bad
+  simp only [coreStep, ctrl, lookupValue, read, getTag, NamedSafety.byteTag, none]
+  rfl
+
 theorem Miss.faults {allow : Gaps} {s : MachineState} (bad : Miss allow s) (impl : ExternalImpl) :
     executeStep impl s = .done (observe s (.fault .invalidCases)) := by
-  obtain ⟨cs, b, ctrl, read, none, _⟩ := bad
-  simp only [executeStep, coreStep, ctrl, lookupValue, read, getTag, NamedSafety.byteTag, none]
-  rfl
+  rw [executeStep, bad.done]
 
 variable {allow : Gaps} {p : ImpureProgram} {calls : Calls} {post : Value → Prop}
 
@@ -203,6 +207,67 @@ theorem State.initial {entry : Name} {args : Array Value}
     (call : calls entry args post) (rt : RuntimeState := {}) :
     State allow p calls post (initialState p entry args rt) :=
   ⟨rfl, post, .entry call, .nil⟩
+
+/-- A closed control point either takes an internal step or finishes.
+An allowed gap finishes with a diagnostic. -/
+theorem State.internal {s : MachineState} (valid : Valid p calls allow)
+    (ok : State allow p calls post s) :
+    (∃ t, coreStep s = .next t ∧ State allow p calls post t) ∨
+    ∃ o, coreStep s = .done o := by
+  rcases ok.advances valid with h | miss
+  · cases h.progress with
+    | @returned v code clear _ =>
+      exact .inr ⟨observe s (.returned v), by simp [coreStep, code, clear]⟩
+    | step step =>
+      cases step with
+      | internal go => exact .inl ⟨_, go, h.preserve _ (.internal go)⟩
+      | external _ no => exact no.elim
+  exact .inr ⟨_, miss.done⟩
+
+variable {s t : MachineState} {n : Nat} {impl : ExternalImpl}
+
+/-- The same prefix is valid under every external specification.
+Even a run that ends in a missing case preserves the invariant up to that point. -/
+theorem State.after (valid : Valid p calls allow) (ok : State allow p calls post s)
+    (path : ExecSteps impl n s t) :
+    State allow p calls post t ∧ ∀ spec, Steps spec n s t := by
+  induction path with
+  | refl => exact ⟨ok, fun _ => .refl _⟩
+  | step head _ ih =>
+    rcases ok.internal valid with ⟨_, go, next⟩ | ⟨_, done⟩
+    · simp only [executeStep, go, ExecResult.next.injEq] at head
+      cases head
+      obtain ⟨last, rest⟩ := ih next
+      exact ⟨last, fun spec => .step (.internal go) (rest spec)⟩
+    simp [executeStep, done] at head
+
+/-- Neither the protocol nor the provider restricts a closed prefix.
+The endpoint and the number of transitions agree exactly. -/
+theorem State.steps_iff (valid : Valid p calls allow) (ok : State allow p calls post s)
+    (spec : ExternalSpec) (impl : ExternalImpl) :
+    Steps spec n s t ↔ ExecSteps impl n s t := by
+  refine ⟨?_, fun path => (ok.after valid path).2 spec⟩
+  intro path
+  induction path with
+  | refl => exact .refl _
+  | step head _ ih =>
+    rcases ok.internal valid with ⟨_, go, next⟩ | ⟨_, done⟩
+    · cases head with
+      | internal eq =>
+        cases CoreResult.next.inj (go.symm.trans eq)
+        exact .step (by rw [executeStep, go]) (ih next)
+      | external eq => cases go.symm.trans eq
+    cases head with
+    | internal eq | external eq => cases done.symm.trans eq
+
+/-- Completed observations include the missing-case fault.
+There is no reachable request where a provider error could add an observation. -/
+theorem State.done_iff (valid : Valid p calls allow) (ok : State allow p calls post s)
+    (impl : ExternalImpl) {o : Observation} :
+    coreStep s = .done o ↔ executeStep impl s = .done o := by
+  rcases ok.internal valid with ⟨_, go, _⟩ | ⟨_, done⟩
+  · simp [executeStep, go]
+  simp [executeStep, done]
 
 /-- If safety fails, some interpreter prefix reaches a missing case.
 No external operation is reachable, so the implementation is arbitrary. -/
