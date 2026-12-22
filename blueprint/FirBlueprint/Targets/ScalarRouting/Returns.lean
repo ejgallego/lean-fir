@@ -10,7 +10,9 @@ Its other locals, operand tail and older callers are restored.
 The continuation is linked at the original export's result type.
 
 Every staged call in an invocation that returns must itself return.
-In an infinite execution a particular call may return or stay suspended.
+A finite prefix that has discarded the saved callers already witnesses
+a return, regardless of what comes next. In an infinite execution a
+particular call may return or stay suspended.
 Both alternatives refer to the very same target trajectory.
 -/
 
@@ -57,24 +59,23 @@ private theorem sourceUnder {n s₀ u base}
         obtain ⟨suffix, endOnly⟩ := ih (Nat.le_of_succ_le_succ le) rest
         exact ⟨suffix, fun v ctrl eq => congrArg Nat.succ (endOnly v ctrl eq)⟩
 
-/-- A yield at or below the original stack depth entails a return to
-the caller. Stop at the first such return. A later call can reuse the
-identical stack, so the later value need not be the first reply. -/
-theorem Active.firstReturn {n u v} {top base : List Frame}
+/-- As long as this activation has not yielded to its caller, its
+saved stack is a suffix. Stop at the first yield, even when the given
+prefix has already advanced to another call or a missing branch. -/
+theorem Active.firstReturn {n u} {top base : List Frame}
     (live : Active p s) (fragment : Fragment p)
     (steps : ExecSteps impl n s u) (split : s.frames = top ++ base)
-    (yielded : u.control = .yielded v) (back : u.frames.length ≤ base.length) :
+    (past : (¬ base <:+ u.frames) ∨ ∃ v, u.control = .yielded v ∧ u.frames = base) :
     ∃ i ≤ n, ∃ last reply,
       ExecSteps impl i {s with frames := top} last ∧
       last.control = .yielded reply ∧ last.frames = [] ∧
       ExecSteps impl (n-i) {last with frames := base} u := by
   induction steps generalizing top with
   | refl =>
-    rw [split, List.length_append] at back
-    have nil : top = [] := List.length_eq_zero_iff.mp (by omega)
+    obtain ⟨_, yielded, eq⟩ := past.resolve_left (not_not_intro ⟨top, split.symm⟩)
+    have nil : top = [] := by simpa using congrArg List.length (split.symm.trans eq)
     subst top
-    simp only [List.nil_append] at split
-    subst base
+    rw [← eq]
     exact ⟨0, le_rfl, _, _, .refl _, yielded, rfl, .refl _⟩
   | @step n a b u head tail ih =>
     by_cases hit : ∃ w, a.control = .yielded w ∧ a.frames = base
@@ -85,7 +86,7 @@ theorem Active.firstReturn {n u v} {top base : List Frame}
       exact ⟨0, Nat.zero_le _, _, _, .refl _, now, rfl, .step head tail⟩
     obtain ⟨next, _, move⟩ := live.next fragment head
     obtain ⟨more, frames, same⟩ := move.trim split fun w ctrl eq => hit ⟨w, ctrl, eq⟩
-    obtain ⟨i, le, last, reply, solo, ctrl, nil, rest⟩ := ih next frames yielded back
+    obtain ⟨i, le, last, reply, solo, ctrl, nil, rest⟩ := ih next frames past
     refine ⟨i+1, Nat.succ_le_succ le, last, reply, .step ?_ solo, ctrl, nil, ?_⟩
     · simp only [executeStep, same]
     · simpa using rest
@@ -221,20 +222,20 @@ theorem LinkedAt.returns {count final v}
   exact ⟨l, raw, _, _, y.valueRelated, lifted, held, both, updated, values,
     active, paired, same.trans linked.runtime, store⟩
 
-/-- A yield no deeper than the saved callers gives a round trip.
-It can be a much later yield, including the final export result.
-Use the first return to these callers and retain the rest of the run. -/
-theorem LinkedAt.returnsWithin {n u v}
+/-- Once the original stack is gone, or the child is yielding to it,
+recover the first reply and retain the rest of the run. In particular,
+a drop in depth suffices even if the caller will trap or loop. -/
+theorem LinkedAt.returnsWithin {n u}
     (link : LinkedAt p sym target hosts impl root w rt st s t)
     (fragment : Fragment p) (staged : s.control = .invokeName name args)
     (invoke : executeStep impl s = .next child)
     (path : ExecSteps impl n child u)
-    (yielded : u.control = .yielded v) (back : u.frames.length ≤ child.frames.length) :
+    (past : (¬ child.frames <:+ u.frames) ∨ ∃ v, u.control = .yielded v ∧ u.frames = child.frames) :
     ∃ i ≤ n, ∃ y reply, ExecSteps impl (n-i) y u ∧
       RoundTrip p sym target hosts impl root w rt st name args s child t i y reply := by
   obtain ⟨active, _⟩ := link.active.next fragment invoke
   obtain ⟨i, le, last, reply, solo, done, empty, tail⟩ :=
-    active.firstReturn fragment path (top := []) rfl yielded back
+    active.firstReturn fragment path (top := []) rfl past
   exact ⟨i, le, {last with frames := child.frames}, reply, tail,
     link.returns fragment staged invoke solo done empty⟩
 
@@ -265,9 +266,11 @@ theorem Preserves.firstResume {e c index fn xs inputs n fuel obs answer}
   generalize bound - (n+1) = left at suffix
   cases suffix with
   | refl => rw [site] at hit; contradiction
-  | step entry rest =>
+  | @step _ _ child _ entry rest =>
     obtain ⟨_, _, _, _, _, trip⟩ :=
-      link.returnsWithin proof.fragment site entry rest hit (by simp [empty])
+      link.returnsWithin proof.fragment site entry rest (by
+        rw [empty]
+        cases child.frames <;> simp [hit])
     exact ⟨_, _, _, _, trip⟩
 
 variable {src : SourceRun impl} {dst : TargetRun target hosts} {k : Nat → Nat}
@@ -333,7 +336,7 @@ theorem Tracks.call {i : Nat}
   obtain ⟨count, rfl⟩ := Nat.exists_eq_add_of_le le
   obtain ⟨n, _, last, reply, _, _, _, yielded, same, steps, first, start, call, _, e, pop, l, h⟩ :=
     (run.link i).returnsWithin run.fragment stage (src.step_next i)
-      (sourceWindow (src := src) (i+1) count) hit (le_of_eq (congrArg List.length back))
+      (sourceWindow (src := src) (i+1) count) (.inr ⟨_, hit, back⟩)
   have equal := RunResult.outOfFuel.inj
     ((exhausted_iff.mpr steps).symm.trans (exhausted_iff.mpr (sourceWindow (src := src) (i+1) n)))
   subst last
