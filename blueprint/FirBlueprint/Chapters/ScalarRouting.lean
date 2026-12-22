@@ -27,9 +27,12 @@ the target stands still, a natural-number rank must decrease. It may rise
 again once the target moves. So any infinite source execution forces
 infinitely many target steps.
 
+:::author "scalar" (name := "FIR scalar proof lane")
+:::
+
 # Which programs and inputs?
 
-:::definition "scalar-routing-entry" (parent := "contracts") (uses := "lcnf_phase_program, abi-kinds-and-carriers, named-entry-stackencoder") (lean := "Fir.Scalar.eligible, Fir.Scalar.compile, Fir.Scalar.Image.run?") (autoDeps := false)
+:::definition "scalar-routing-entry" (owner := "scalar") (parent := "contracts") (uses := "lcnf_phase_program, abi-kinds-and-carriers, named-entry-stackencoder") (lean := "Fir.Scalar.eligible, Fir.Scalar.compile, Fir.Scalar.Image.run?") (autoDeps := false)
 `eligible` selects a positive-arity code entry with a result kind. A
 body may return a variable, branch via `cases` or bind the result of a
 saturated internal call with at least one argument. This test visits every
@@ -47,7 +50,7 @@ invocation, `run?` uses the
 interpreter. Failure to encode gives `none` before any target step.
 :::
 
-:::definition "scalar-routing-agreement" (parent := "contracts") (uses := "scalar-routing-entry, source-fuel-runner, return-post") (lean := "Fir.Scalar.Answer, Fir.Scalar.Settles, Fir.Scalar.Agreement") (autoDeps := false)
+:::definition "scalar-routing-agreement" (owner := "scalar") (parent := "contracts") (uses := "scalar-routing-entry, source-fuel-runner, return-post") (lean := "Fir.Scalar.Answer, Fir.Scalar.Settles, Fir.Scalar.Agreement") (autoDeps := false)
 Run the {bpref "source-fuel-runner"}[source interpreter] from its empty
 runtime with external calls rejected. Start Wasm with its initial store
 for the chosen provider. `Agreement` allows three outcomes.
@@ -64,7 +67,7 @@ answer or exhausts. The final store is the initial one. The source trace is
 empty and its world is zero.
 :::
 
-:::definition "scalar-routing-loop" (parent := "contracts") (uses := "scalar-routing-entry, structured-target-step, finite-transition-path, source-fuel-runner") (lean := "Fir.Scalar.LinkedAt, Fir.Scalar.Tracks, Fir.Scalar.Loop, Fir.Scalar.cycleAt") (autoDeps := false)
+:::definition "scalar-routing-loop" (owner := "scalar") (parent := "contracts") (uses := "scalar-routing-entry, structured-target-step, finite-transition-path, source-fuel-runner") (lean := "Fir.Scalar.LinkedAt, Fir.Scalar.Tracks, Fir.Scalar.Loop") (autoDeps := false)
 A matched loop has one infinite source execution and one infinite
 {bpref "structured-target-step"}[structured Wasm execution]. The first
 source step enters the selected declaration. From there, a nondecreasing
@@ -74,10 +77,6 @@ at target position zero. All cuts share the export result kind and the
 refinement witness. At a staged named call the next target step enters
 the generated function. `Loop` also rules out any finite path to a halted
 state with an empty stack and gives exhaustion at every gas budget.
-
-A finite certificate `cycleAt p e xs i j` finds a staged call at source
-step $`i`. Starting that call in isolation reaches a call with the same
-name and arguments after $`j+1` steps. The two stacks may differ.
 :::
 
 A caller may also get a reply in the middle of an infinite execution.
@@ -89,7 +88,7 @@ subsequent staged call strictly later.
 
 # What the compiler preserves
 
-:::theorem "scalar-routing-correct" (parent := "execution") (uses := "scalar-routing-agreement, scalar-routing-loop, semantic-value-at-abi") (lean := "Fir.Scalar.compile_correct, Fir.Scalar.Artifact.exhaustion, Fir.Scalar.Artifact.exhaustion_iff") (autoDeps := false)
+:::theorem "scalar-routing-correct" (owner := "scalar") (parent := "execution") (uses := "scalar-routing-agreement, scalar-routing-loop, semantic-value-at-abi") (lean := "Fir.Scalar.compile_correct, Fir.Scalar.Artifact.exhaustion") (autoDeps := false)
 Suppose `eligible p e` holds and `checkUnifiedCompilation p` succeeds.
 `compile_correct` gives one artifact containing that compilation, chosen
 before the arguments. For every vector outside the selected
@@ -97,12 +96,10 @@ before the arguments. For every vector outside the selected
 provider and gas budget. For every vector inside the ABI, the two runners
 agree for every provider.
 
-Fix that artifact and any provider. By `exhaustion_iff`, `run?` gives
-`some .OutOfFuel` for every gas budget exactly when the vector fits the ABI
-and has a finite `cycleAt` certificate. In this case `exhaustion` supplies a
-matched loop. For every fixed bound, all sufficiently late reachable target
-states have more call frames than the bound. Block and loop labels do not
-count as calls.
+Fix any artifact and provider. If `run?` gives `some .OutOfFuel` at
+every gas budget, `exhaustion` supplies a matched loop. For every fixed
+bound, all sufficiently late reachable target states have more call
+frames than the bound. Block and loop labels do not count as calls.
 :::
 
 :::proof "scalar-routing-correct" (uses := "named-entry-prepare, source-run-prefix, physical-argument-row")
@@ -121,13 +118,45 @@ target path in the infinite case. The world and ordered trace agree at
 every cut. A finite run reaches a final yield or the instruction for a
 missing branch.
 
-On an infinite run an infinite chain of calls stays pending. The code
-contains only finitely many names and each argument comes from the initial
-inputs. Two pending calls must repeat a request. Finiteness enters here,
-after constructing the simulation. Conversely, the
-{bpref "source-run-prefix"}[executable prefixes] checked by `cycleAt`
-can be replayed under the saved callers indefinitely. Each descent adds
-a persistent call frame.
+On an infinite run there is a chain of calls that never return.
+Each pending call adds a frame that persists along the matched path.
+The structured machine is deterministic, so the same lower bound on
+depth holds for every state reachable at that step count.
+:::
+
+Can a finite test certify such a run? Seeing the same call twice is
+insufficient. A caller can make two identical calls in succession,
+get both replies and return. Start the first call with no saved callers
+to check that it reaches the second one before returning.
+
+:::definition "scalar-routing-cycle" (owner := "scalar") (parent := "contracts") (uses := "source-fuel-runner") (lean := "Fir.Scalar.cycleAt") (autoDeps := false)
+`cycleAt p e xs i j` finds a staged call after $`i` source steps from
+entry `e` on inputs `xs`. Starting that call in isolation reaches a call
+with the same name and arguments after $`j+1` steps. The two stacks may
+differ.
+:::
+
+:::corollary "scalar-routing-divergence-certificate" (owner := "scalar") (parent := "execution") (uses := "scalar-routing-entry, scalar-routing-cycle, semantic-value-at-abi") (lean := "Fir.Scalar.Artifact.exhaustion_iff") (autoDeps := false)
+For an artifact in this fragment, fix any provider and argument vector.
+The wrapper gives `some .OutOfFuel` for every gas budget exactly when
+the vector fits the ABI and there exist $`i,j` for which `cycleAt`
+returns true. A vector outside the ABI is rejected even if the source
+alone can repeat a call.
+:::
+
+:::proof "scalar-routing-divergence-certificate" (uses := "scalar-routing-correct, source-run-prefix")
+From exhaustion, {bpref "scalar-routing-correct"}[the simulation theorem]
+gives a matched loop and a successful encoding. Along the chain of
+pending calls, every argument comes from the original inputs. There are
+only finitely many function names and each has fixed arity. Two pending
+calls must therefore agree on the name and all arguments. The earlier
+call reaches the later one without inspecting its callers, so the same
+segment runs in isolation.
+
+Conversely, replay the {bpref "source-run-prefix"}[executable prefix]
+witnessed by the certificate under each new stack of saved callers.
+This yields arbitrarily long source executions. For ABI inputs, runner
+agreement then gives exhaustion at every target budget.
 :::
 
 # Two captured programs
@@ -137,7 +166,7 @@ compilation by {bpref "unified-source-acceptance"}[source acceptance]
 from the stronger {bpref "unified-program"}[program check]. Each
 invocation starts in the chosen provider's initial store.
 
-:::theorem "scalar-route-or-spin" (parent := "execution") (tags := "program-instance, retain-control") (uses := "scalar-routing-loop, source-fuel-runner") (lean := "Fir.Scalar.Examples.Route.verified") (autoDeps := false)
+:::theorem "scalar-route-or-spin" (owner := "scalar") (parent := "execution") (tags := "program-instance, retain-control") (uses := "scalar-routing-loop, source-fuel-runner") (lean := "Fir.Scalar.Examples.Route.verified") (autoDeps := false)
 The captured `routeOrSpin` uses export zero for all word pairs
 $`x,y` and every provider. With first flag zero it returns $`x` for
 any second byte. With flags `1, 0` it calls with the words swapped, binds
@@ -146,14 +175,14 @@ runs forever. At each depth the target enters the same function with the
 two words in alternating order.
 :::
 
-:::proof "scalar-route-or-spin" (uses := "unified-source-acceptance, named-entry-prepare, source-run-prefix")
+:::proof "scalar-route-or-spin" (uses := "unified-source-acceptance, named-entry-prepare, source-run-prefix, scalar-routing-cycle")
 Evaluate the two finite source paths. Read the argument slots at entry
 and the saved locals after the reply. On the infinite arm two exchanges
 recover the request in six steps. Induction on call depth identifies both
 words at every subsequent entry.
 :::
 
-:::theorem "scalar-remember" (parent := "execution") (tags := "program-instance, retain-control") (uses := "scalar-routing-loop, source-fuel-runner") (lean := "Fir.Scalar.Examples.Remember.verified") (autoDeps := false)
+:::theorem "scalar-remember" (owner := "scalar") (parent := "execution") (tags := "program-instance, retain-control") (uses := "scalar-routing-loop, source-fuel-runner") (lean := "Fir.Scalar.Examples.Remember.verified") (autoDeps := false)
 One export of `remember` works for all word pairs $`x,y` and every
 provider. With first flag zero, `testFlag` returns the second byte. The
 caller keeps $`x,y` in slots two and three and receives the byte in slot
@@ -162,7 +191,7 @@ missing case after the reply. With first flag one, every second byte gives
 a matched loop.
 :::
 
-:::proof "scalar-remember" (uses := "unified-source-acceptance, named-entry-prepare, source-run-prefix")
+:::proof "scalar-remember" (uses := "unified-source-acceptance, named-entry-prepare, source-run-prefix, scalar-routing-cycle")
 Check the helper's reply at its byte ABI and resume the word-returning
 caller. For a missing case, follow the continuation for eight structured
 steps after the slot write to reach `unreachable`. For a loop, the
