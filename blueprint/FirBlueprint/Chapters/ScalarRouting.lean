@@ -4,6 +4,7 @@ import VersoBlueprint
 import FirBlueprint.Targets.ScalarRouting.Route
 import FirBlueprint.Targets.ScalarRouting.Remember
 import FirBlueprint.Targets.ScalarRouting.Observations
+import FirBlueprint.Targets.FirstReturn
 import FirBlueprint.Notation
 
 open Verso.Genre Verso.Genre.Manual Informal
@@ -256,3 +257,62 @@ Zero and one encode false and true. Other byte values test the captured
 ABI. The theorem starts at captured impure LCNF and ends at the adapted
 module. Source-to-capture adequacy, emitted binary correctness and finite
 engine stack limits remain separate questions.
+
+# When the host supplies the answer
+
+Suppose `main x` calls `tick x` and returns its reply. On input `90`, one
+provider can answer `91` and another `92`. Neither answer occurs in the
+input. The closed routing theorem cannot justify this program. We can
+still locate the request before asking what the provider does.
+
+:::definition "scalar-request-boundary" (owner := "scalar") (parent := "contracts") (uses := "external_request_protocol, structured-target-step, concrete-runtime-relation") (lean := "Fir.FirstRequest.WordExternal, Fir.FirstRequest.Resolved, Fir.FirstRequest.Reaches, Fir.FirstRequest.Exported") (autoDeps := false)
+A word external has a single `UInt64` argument and a single `UInt64`
+result. At the request the source has saved the result variable, the
+remaining code, the environment and the join points. Wasm has loaded the
+same bits and is about to execute the imported `call`. Next come a
+`local.set` to the result slot and the compiled remainder of the caller.
+The import index selects an installed host function with the declaration's
+metadata. The stores still agree on the world and prior events.
+:::
+
+:::theorem "scalar-first-request" (owner := "scalar") (parent := "execution") (uses := "scalar-request-boundary, named-entry-prepare") (lean := "Fir.FirstRequest.ofRows, Fir.FirstRequest.checked") (autoDeps := false)
+Take a successful `checkUnifiedCompilation` with safe closure flow. Select
+a code declaration with a single word parameter and an effective result
+kind. Its first binding calls a word external on that parameter. The
+compiler fixes the export before the input or provider is chosen. For
+every word and every concrete provider, both machines reach the
+{bpref "scalar-request-boundary"}[request boundary]. No reply is needed.
+:::
+
+:::proof "scalar-first-request" (uses := "named-entry-prepare, external-site-static, paid-external-direction")
+Start with the {bpref "named-entry-prepare"}[fresh entry frame]. At a
+validated binding, reconstruct the argument and result kinds from the
+declaration. Invert the adapted binding and resolve the call index in
+the actual module. The single word forces one `local.get`. Its value
+follows from the local relation. Push the source bind frame and carry
+both older stacks unchanged. This local argument also works under saved
+callers. The remaining code may issue another request.
+:::
+
+:::theorem "scalar-first-return" (owner := "scalar") (parent := "execution") (uses := "scalar-first-request, concrete-runtime-relation, source-fuel-runner") (lean := "Fir.FirstRequest.Returns, Fir.FirstRequest.Exported.returns") (autoDeps := false)
+Now require that the remaining code returns the bound variable directly.
+Suppose the two implementations answer this request with the same word
+and world, preserving both heaps and the source allocation frontier.
+Both runners return that word, record exactly one matching event and
+preserve the runtime relation with the same witness. Six source steps
+and one unit of Talos call depth suffice. Larger budgets give the same
+results.
+:::
+
+:::proof "scalar-first-return" (uses := "scalar-first-request, external_request_protocol, concrete-runtime-relation")
+Decode the payload at the {bpref "scalar-first-request"}[first call].
+Apply the two reply equations there. The host installs the new world and
+appends the event. The source restores the saved caller. Its return reads
+the result binding. On Wasm the result slot is in bounds by the local
+layout, and the next `local.get` reads the very slot just written. The
+following `ret` ends the call.
+:::
+
+This comparison covers the adapted module with an observable import.
+The host may refuse the request, in which case only the first theorem
+applies. Neither theorem changes the closed compiler's admission check.

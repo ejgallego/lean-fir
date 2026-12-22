@@ -73,13 +73,21 @@ def payload (callee : LCNF.Decl .impure) (x : UInt64) : ConcreteExternalRequest 
 structure Resolved (target : FirTalos.AdaptedModule) (hosts : ResolvedHosts)
     (name : Name) (callee : LCNF.Decl .impure) (idx : Nat)
     (op : FirTalos.ExternalOperation) (imp : Wasm.ImportDecl) (host : Wasm.HostFn Host) : Prop where
+  /-- The operation uses the name at the call site. -/
   named : op.name = name
+  /-- The parameter and result types come from the source declaration. -/
   metadata : ExternalOperationMatchesDeclaration op callee
+  /-- Both the argument and the result use a single unsigned word. -/
   signature : op.signature = {params := #[.uint64], results := #[.uint64]}
+  /-- The numeric call index resolves in the adapted module. -/
   imported : target.wasmModule.imports[idx]? = some imp
+  /-- The runner consumes exactly one operand from the stack. -/
   arity : imp.params.length = 1
+  /-- The runner keeps exactly one returned value. -/
   results : imp.results.length = 1
+  /-- The same index selects the actual host function. -/
   installed : hosts.env.funcs[idx]? = some host
+  /-- The function executes the production external step on every store and argument list. -/
   invoke : ∀ store args, host.invoke store args = externalStep op .uint64 store args
 
 /-- At a successful decode the host has exactly the source request, regardless
