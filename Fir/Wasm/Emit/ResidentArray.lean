@@ -184,22 +184,27 @@ private def trustedCalls : CallValidation := {
   input := .trusted
   proofIndex := .trusted }
 
-private def requireArray (array : FVarId) : List Instruction :=
+/-- Trap unless a heap word addresses an aligned live object with consistent
+ownership metadata. -/
+private def requireLiveObject (object : FVarId) : List Instruction :=
   trapUnless ([
-    .localGet array,
+    .localGet object,
     .i32Const .uint32 (u32 heapBase),
     .i32LtU] ++ equalsConst .uint32 0) ++
   trapUnless (
-    [.localGet array,
+    [.localGet object,
       .i32Const .uint32 (u32 (target.heapAlignment - 1)),
       .i32And] ++ equalsConst .uint32 0) ++
-  (load32 array headerFlagsOffset ++ equalsConst .uint32 liveFlag ++
+  load32 object headerFlagsOffset ++ equalsConst .uint32 liveFlag ++
     [.ifElse
-      (trapWhenTrue (load32 array headerRefCountOffset ++
+      (trapWhenTrue (load32 object headerRefCountOffset ++
         equalsConst .uint32 0))
-      (trapUnless (load32 array headerFlagsOffset ++
+      (trapUnless (load32 object headerFlagsOffset ++
           equalsConst .uint32 (persistentFlag + liveFlag)) ++
-        trapWhenTrue (load32 array headerRefCountOffset))]) ++
+        trapWhenTrue (load32 object headerRefCountOffset))]
+
+private def requireArray (array : FVarId) : List Instruction :=
+  requireLiveObject array ++
   trapUnless (
     [.localGet array,
       .i32Load .uint32 (u32 headerKindOffset)] ++
@@ -218,26 +223,42 @@ private def validateArrayInput (validation : InputValidation)
   | .checked => requireArray array
   | .trusted => []
 
+/--
+Validate the representation of a dynamic Nat index from a raw/public caller.
+Heap Nats of any limb count and reference count are accepted. A one-limb heap
+Nat must exceed the immediate range, so every accepted heap index is larger
+than any resident Array size.
+-/
+private def validateDynamicIndexInput (validation : InputValidation)
+    (index : FVarId) : List Instruction :=
+  match validation with
+  | .checked => [
+      .localGet index,
+      .i32Const .uint32 1,
+      .i32And,
+      .ifElse []
+        (requireLiveObject index ++
+          trapUnless (load32 index headerKindOffset ++
+            equalsConst .uint32 ObjectKind.natural.code) ++
+          trapWhenTrue (load32 index headerAux1Offset ++
+            equalsConst .uint32 0) ++
+          load32 index headerAux1Offset ++ equalsConst .uint32 1 ++ [
+            .ifElse
+              (load32 index (headerBytes + 4) ++ equalsConst .uint32 0 ++ [
+                .ifElse
+                  (trapUnless ([
+                    .i32Const .uint32 (u32 maxImmediatePayload)] ++
+                    load32 index headerBytes ++ [.i32LtU]))
+                  []])
+              []])]
+  | .trusted => []
+
 private def listConsAllocationBytes : Nat :=
   headerBytes + 2 * target.semanticSlotBytes
 
 /-- Validate the concrete two-object-field representation of `List.cons`. -/
 private def requireListCons (list : FVarId) : List Instruction :=
-  trapUnless ([
-    .localGet list,
-    .i32Const .uint32 (u32 heapBase),
-    .i32LtU] ++ equalsConst .uint32 0) ++
-  trapUnless ([
-    .localGet list,
-    .i32Const .uint32 (u32 (target.heapAlignment - 1)),
-    .i32And] ++ equalsConst .uint32 0) ++
-  (load32 list headerFlagsOffset ++ equalsConst .uint32 liveFlag ++
-    [.ifElse
-      (trapWhenTrue (load32 list headerRefCountOffset ++
-        equalsConst .uint32 0))
-      (trapUnless (load32 list headerFlagsOffset ++
-          equalsConst .uint32 (persistentFlag + liveFlag)) ++
-        trapWhenTrue (load32 list headerRefCountOffset))]) ++
+  requireLiveObject list ++
   trapUnless (load32 list headerKindOffset ++
     equalsConst .uint32 ObjectKind.constructor.code) ++
   trapUnless (load32 list headerAllocationBytesOffset ++
@@ -281,6 +302,21 @@ private def decodeTrustedNaturalIndex (param destination : FVarId) :
   .i32Const .uint32 1,
   .i32ShrU,
   .localSet destination]
+
+/--
+Decode an index that carries no bounds proof. Like upstream `lean_array_get`,
+only an immediate Nat can be in bounds: a heap Nat exceeds every resident
+Array size. It decodes to the size, which fails the caller's bounds test
+without reading a limb.
+-/
+private def decodeDynamicNaturalIndex (param destination : FVarId) :
+    List Instruction := [
+  .localGet param,
+  .i32Const .uint32 1,
+  .i32And,
+  .ifElse
+    (decodeTrustedNaturalIndex param destination)
+    [.localGet sizeLocal, .localSet destination]]
 
 private def decodeProofNaturalIndex (validation : ProofIndexValidation)
     (param destination : FVarId) : List Instruction :=
@@ -725,7 +761,10 @@ private def elementAddress : List Instruction :=
 
 private def getBangBody (validation : InputValidation) (owned : Bool) :
     List Instruction :=
-  validateArrayInput validation arrayParam ++ loadSize arrayParam ++ decodeIndex ++ [
+  validateArrayInput validation arrayParam ++
+    validateDynamicIndexInput validation indexParam ++
+    loadSize arrayParam ++
+    decodeDynamicNaturalIndex indexParam indexLocal ++ [
     .localGet indexLocal,
     .localGet sizeLocal,
     .i32LtU,
@@ -854,19 +893,24 @@ private def ugetFunctionFor (inputValidation : InputValidation)
 
 def ugetFunction : Function := ugetFunctionFor .checked .checked
 
-private def validatorDelta (checked trusted : Function) : Bool :=
-  let validation := requireArray arrayParam
+private def validatorDelta (checked trusted : Function)
+    (validation : List Instruction := requireArray arrayParam) : Bool :=
   checked.body.take validation.length == validation &&
     checked.body.drop validation.length == trusted.body
+
+private def getBangValidation : List Instruction :=
+  requireArray arrayParam ++ validateDynamicIndexInput .checked indexParam
 
 #guard validatorDelta (sizeFunctionFor .checked) (sizeFunctionFor .trusted)
 #guard validatorDelta (usizeFunctionFor .checked) (usizeFunctionFor .trusted)
 #guard validatorDelta
   (getBangFunction .checked `Array.get!InternalBorrowed false)
   (getBangFunction .trusted `Array.get!InternalBorrowed false)
+  getBangValidation
 #guard validatorDelta
   (getBangFunction .checked `Array.get!Internal true)
   (getBangFunction .trusted `Array.get!Internal true)
+  getBangValidation
 #guard validatorDelta (toListFunctionFor .checked) (toListFunctionFor .trusted)
 
 private def emptyWrapper (declaration : Name) : Function := {
@@ -1693,6 +1737,15 @@ private def trustedMutationFunctions : Array Function := #[
   decodeProofUSizeIndex .trusted indexParam indexLocal
 #guard (ugetFunctionFor .trusted .trusted).body.take 3 ==
   decodeProofUSizeIndex .trusted indexParam indexLocal
+
+/- Dynamic reads never enter the one-limb decoder, which traps on multi-limb
+and shared heap Nats. -/
+#guard #[getBangBorrowedFunction, getBangOwnedFunction,
+    getBangFunction .trusted `Array.get!InternalBorrowed false,
+    getBangFunction .trusted `Array.get!Internal true].all fun function =>
+  !function.body.any callsProofIndexDecoder &&
+    containsSequence (decodeDynamicNaturalIndex indexParam indexLocal)
+      function.body
 
 #guard (setBangFunctionFor .checked).body.any callsProofIndexDecoder
 #guard !(setBangFunctionFor .trusted).body.any callsProofIndexDecoder

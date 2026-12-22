@@ -23,9 +23,11 @@ function immediateNatural(value) {
 
 const KIND_OPAQUE = 8;
 const KIND_CONSTRUCTOR = 1;
+const KIND_NATURAL = 5;
 const KIND_FREED = 255;
 const LIVE = 2;
 const LIVE_PERSISTENT = 3;
+const BIG_NATURAL_MARKER = 2;
 
 function arrayState(memory, address) {
   const view = new DataView(memory.buffer);
@@ -113,6 +115,95 @@ function allocateOwnedOpaque(exports) {
     view.setUint32(address + offset, 0, true);
   }
   return address;
+}
+
+/** Write a canonical heap Nat, least significant 64-bit limb first. */
+function allocateHeapNatural(exports, limbs, refCount = 1) {
+  const bytes = 32 + 8 * limbs.length;
+  const address = exports.fir_heap_alloc(bytes);
+  const view = new DataView(exports.memory.buffer);
+  const header = [KIND_NATURAL, LIVE, refCount, bytes,
+    BIG_NATURAL_MARKER, limbs.length, 0, 0];
+  header.forEach((word, index) =>
+    view.setUint32(address + 4 * index, word, true));
+  limbs.forEach((limb, index) =>
+    view.setBigUint64(address + 32 + 8 * index, limb, true));
+  return address;
+}
+
+/**
+ * Check both `a[i]!` helpers across the Nat representations of an index. Every
+ * index at or beyond the size returns the default with one added reference;
+ * neither the index nor the Array changes, and no wide index reaches a low
+ * element. The zero low words below would select element 0 if truncated.
+ */
+function checkGetBangBounds(exports, label) {
+  const natural = (value) => exports.fir_numeric_make_natural(
+    Number(value & 0xffffffffn), Number(value >> 32n));
+  const indices = [
+    ["size - 1", immediateNatural(2), 2],
+    ["size", immediateNatural(3)],
+    ["2^32 - 1", natural(2n ** 32n - 1n)],
+    ["2^32", natural(2n ** 32n)],
+    ["2^32 + 1", natural(2n ** 32n + 1n)],
+    ["shared 2^63", allocateHeapNatural(exports, [2n ** 63n], 2)],
+    ["2^64", allocateHeapNatural(exports, [0n, 1n])],
+    ["2^64 + 1", allocateHeapNatural(exports, [1n, 1n])],
+    ["shared 2^128", allocateHeapNatural(exports, [0n, 0n, 1n], 2)],
+  ];
+  const release = exports.resident_array_release;
+  const refCount = (address) =>
+    heapObjectState(exports.memory, address).refCount;
+  for (const [name, owned] of [
+    ["Array.get!Internal", true],
+    ["Array.get!InternalBorrowed", false],
+  ]) {
+    const get = exports[`fir_ext_${name.replace(".", "_")}`];
+    equal(typeof get, "function", `${label} ${name} export`);
+    for (const [indexName, index, selected] of indices) {
+      const context = `${label} ${name} at ${indexName}`;
+      const elements = [0, 1, 2].map(() => allocateOwnedOpaque(exports));
+      let array = exports.fir_ext_Array_emptyWithCapacity(
+        0, immediateNatural(3));
+      for (const element of elements) {
+        array = exports.fir_ext_Array_push(0, array, element);
+      }
+      const fallback = allocateOwnedOpaque(exports);
+      const indexReferences = (index & 1) === 1 ? 0 : refCount(index);
+      const result = get(0, fallback, array, index);
+      const expected = selected === undefined ? fallback : elements[selected];
+      equal(result, expected, `${context} result`);
+      const retained = selected === undefined || owned;
+      equal(refCount(fallback), selected === undefined ? 2 : 1,
+        `${context} default references`);
+      elements.forEach((element, position) => equal(refCount(element),
+        position === selected && owned ? 2 : 1,
+        `${context} element ${position} references`));
+      const state = arrayState(exports.memory, array);
+      equal(state.refCount, 1, `${context} Array references`);
+      equal(state.words.join(","), elements.join(","),
+        `${context} Array elements`);
+      if ((index & 1) === 0) {
+        equal(refCount(index), indexReferences, `${context} index references`);
+      }
+      if (retained) release(result);
+      release(array);
+      for (const element of elements) {
+        equal(heapObjectState(exports.memory, element).kind, KIND_FREED,
+          `${context} leaked an element reference`);
+      }
+      equal(refCount(fallback), 1, `${context} consumed the borrowed default`);
+      release(fallback);
+
+      if (selected === undefined) {
+        const empty = exports.fir_ext_Array_emptyWithCapacity(
+          0, immediateNatural(0));
+        equal(get(0, immediateNatural(47), empty, index), immediateNatural(47),
+          `${context} immediate default from an empty Array`);
+        release(empty);
+      }
+    }
+  }
 }
 
 /** Check the zero-import resident Array.uget/uset/replicate/pop frontier. */
@@ -676,10 +767,30 @@ export async function checkResidentArrays(bytes) {
   equal(heapObjectState(exports.memory, borrowedReadChild).kind, KIND_FREED,
     "borrowed Array read source remained live");
 
+  checkGetBangBounds(exports, "checked");
+  for (const [context, corrupt] of [
+    ["object kind", (view, address) =>
+      view.setUint32(address, KIND_OPAQUE, true)],
+    ["released flags", (view, address) => view.setUint32(address + 4, 0, true)],
+    ["zero limbs", (view, address) => view.setUint32(address + 20, 0, true)],
+    ["immediate payload", (view, address) =>
+      view.setBigUint64(address + 32, 0n, true)],
+  ]) {
+    const index = allocateHeapNatural(exports, [2n ** 63n]);
+    corrupt(new DataView(exports.memory.buffer), index);
+    for (const get of [getBang, getBangBorrowed]) {
+      expectTrap(() => get(0, value, original, index),
+        `checked Array.get! malformed index ${context}`);
+    }
+  }
+
   return "PASS zero-import resident arrays";
 }
 
-/** Check the typed caller-local Array.set exclusive arm and shared fallback. */
+/**
+ * Check the typed caller-local Array.set exclusive arm and shared fallback, and
+ * the trusted `a[i]!` helpers.
+ */
 export async function checkResidentTrustedArraySet(bytes) {
   const module = await WebAssembly.compile(bytes);
   equal(WebAssembly.Module.imports(module).length, 0,
@@ -817,6 +928,8 @@ export async function checkResidentTrustedArraySet(bytes) {
     [111, 110].map(immediateNatural).join(","),
     "rewritten Array.set! caller persistent result");
 
+  checkGetBangBounds(exports, "trusted");
+
   release(unique);
   release(shared);
   release(sharedResult);
@@ -827,7 +940,7 @@ export async function checkResidentTrustedArraySet(bytes) {
   release(inlineShared);
   release(inlineSharedResult);
   release(inlinePersistentResult);
-  return "PASS zero-import trusted Array.set/Array.set! upstream paths";
+  return "PASS zero-import trusted Array.set/Array.set!/Array.get! upstream paths";
 }
 
 export async function checkFetchedResidentArrays(url) {
