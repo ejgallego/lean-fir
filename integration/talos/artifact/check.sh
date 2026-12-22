@@ -146,6 +146,26 @@ node run-resident-recycling-releases.mjs \
 "$artifact_generator" resident-cache \
   _build/resident-cache.wasm
 node run-resident-cache.mjs _build/resident-cache.wasm
+for variant in plain empty cache; do
+  "$artifact_generator" "resident-panic-report-$variant" \
+    "_build/resident-panic-report-$variant.wasm"
+  node run-resident-panic-report.mjs "$variant" \
+    "_build/resident-panic-report-$variant.wasm"
+  node "$root/integration/wasm-runtime/optimize-closed-module.mjs" \
+    "_build/resident-panic-report-$variant.wasm" \
+    "_build/resident-panic-report-$variant-opt.wasm"
+  node run-resident-panic-report.mjs "$variant" \
+    "_build/resident-panic-report-$variant-opt.wasm" \
+    "_build/resident-panic-report-$variant.wasm.json"
+done
+"$artifact_generator" resident-panic-report-libm \
+  _build/resident-panic-report-libm.wasm
+node "$libm_linker" _build/resident-panic-report-libm.wasm \
+  _build/resident-libm-runtime.wasm \
+  _build/resident-panic-report-libm-complete.wasm
+node run-resident-panic-report.mjs libm \
+  _build/resident-panic-report-libm-complete.wasm \
+  _build/resident-panic-report-libm.wasm.json
 "$artifact_generator" resident-numeric \
   _build/resident-numeric.wasm
 node run-resident-numeric.mjs _build/resident-numeric.wasm
@@ -650,6 +670,7 @@ resident_determinism_artifacts=(
   resident-increments:increments
   resident-releases:releases
   resident-cache:cache
+  resident-panic-report-cache:panic-report-cache
   resident-numeric:numeric
   resident-big-numeric:big-numeric
   resident-nat-arithmetic:nat-arithmetic
@@ -717,6 +738,10 @@ cmp "$first/resident/releases.wasm.json" \
 cmp "$first/resident/cache.wasm" "$second/resident/cache.wasm"
 cmp "$first/resident/cache.wasm.json" \
   "$second/resident/cache.wasm.json"
+cmp "$first/resident/panic-report-cache.wasm" \
+  "$second/resident/panic-report-cache.wasm"
+cmp "$first/resident/panic-report-cache.wasm.json" \
+  "$second/resident/panic-report-cache.wasm.json"
 cmp "$first/resident/numeric.wasm" "$second/resident/numeric.wasm"
 cmp "$first/resident/numeric.wasm.json" \
   "$second/resident/numeric.wasm.json"

@@ -10,11 +10,13 @@ import Fir.Wasm.Emit.ResidentFallback
 import Fir.Wasm.Emit.ResidentFixedWidth
 import Fir.Wasm.Emit.ResidentFloat
 import Fir.Wasm.Emit.ResidentLibm
+import Fir.Wasm.Emit.ResidentLinker
 import Fir.Wasm.Emit.ResidentLiteral
 import Fir.Wasm.Emit.ResidentMutation
 import Fir.Wasm.Emit.ResidentBigNumeric
 import Fir.Wasm.Emit.ResidentNatArithmetic
 import Fir.Wasm.Emit.ResidentNumeric
+import Fir.Wasm.Emit.ResidentPanicReport
 import Fir.Wasm.Emit.ResidentPlatform
 import Fir.Wasm.Emit.ResidentReferenceCount
 import Fir.Wasm.Emit.ResidentRelease
@@ -347,6 +349,74 @@ def emitResidentCache (path : System.FilePath) : IO Unit := do
   IO.println
     s!"resident-cache: wrote {bytes.size} bytes to {path} and {manifestPath}"
 
+/-! ## Panic report range
+
+Test-only modules: no production operation reports yet, so these export the
+internal append function directly. Each takes the production route, with the
+report functions installed before the ordinary linker and the range reserved
+after it.
+-/
+
+private def reportThenTrap : Function := {
+  name := `test_report_then_trap
+  params := #[(⟨`message⟩, .object)]
+  results := #[]
+  locals := #[]
+  body := [
+    .localGet ⟨`message⟩,
+    .call (.declaration ResidentPanicReport.appendName),
+    .unreachable] }
+
+private def reportingModule (config : ResidentPanicReport.Config)
+    (steps : Array ResidentLinker.Step) (allocatorExports : Array Name)
+    (source : Fir.Wasm.Module) : Except String (Fir.Wasm.Module × ResidentPanicReport.Descriptor) := do
+  let (module, descriptor) ← ResidentPanicReport.installFunctions config source
+    |>.mapError fun error => s!"panic report functions: {repr error}"
+  let module := {
+    module with
+    functions := module.functions.push reportThenTrap
+    exports := module.exports ++ #[ResidentPanicReport.appendName, reportThenTrap.name] }
+  let module ← ResidentLinker.linkModule {
+      steps
+      publicExports := some (module.exports ++ allocatorExports)
+      allowedExternalImports := some ResidentLibm.declarations
+      requireZeroImports := source.imports.all (·.operation?.isSome) } module
+    |>.mapError fun error => s!"link: {repr error}"
+  let module ← ResidentPanicReport.reserveRange descriptor module
+    |>.mapError fun error => s!"panic report range: {repr error}"
+  return (module, descriptor)
+
+private def emptySource : Fir.Wasm.Module := {
+  imports := #[], functions := #[], exports := #[], initializers := #[]
+  runtimeOperations := #[] }
+
+private def panicReportModule (variant : String) :
+    Except String (Fir.Wasm.Module × ResidentPanicReport.Descriptor) :=
+  let plain (config : ResidentPanicReport.Config) (source : Fir.Wasm.Module) :=
+    reportingModule config #[.allocator] ResidentAllocator.helperNames source
+  match variant with
+  | "plain" => plain { capacity := 64 } emptySource
+  | "empty" => plain { capacity := 0 } emptySource
+  | "libm" => plain { reservedPrefix := 65536, capacity := 64 } ResidentLibm.frontierModule
+  | "cache" =>
+      reportingModule { reservedPrefix := 65536, capacity := 64 }
+        #[.allocator, .constructors, .cacheSets] ResidentAllocator.helperNames
+        ResidentCache.exampleModule
+  | _ => throw s!"unknown panic report variant {variant}"
+
+def emitResidentPanicReport (variant : String) (path : System.FilePath) : IO Unit := do
+  let (module, descriptor) ← IO.ofExcept <| panicReportModule variant
+  let bytes ← IO.ofExcept <| (Fir.Wasm.Emit.encode module).mapError fun error =>
+    s!"resident panic report encoding failed: {repr error}"
+  if let some parent := path.parent then
+    IO.FS.createDirAll parent
+  IO.FS.writeBinFile path bytes
+  let manifestPath : System.FilePath := path.toString ++ ".json"
+  IO.FS.writeFile manifestPath <|
+    (Json.mkObj [("panicReport", descriptor.toJson)]).compress
+  IO.println
+    s!"resident-panic-report-{variant}: wrote {bytes.size} bytes to {path} and {manifestPath}"
+
 def emitResidentNumeric (path : System.FilePath) : IO Unit := do
   let module ← IO.ofExcept <|
     Fir.Wasm.Emit.ResidentNumeric.residentExampleModule
@@ -510,6 +580,7 @@ def usage : String :=
     "       fir-wasm-artifact resident-increments <output.wasm>\n" ++
     "       fir-wasm-artifact resident-releases <output.wasm>\n" ++
     "       fir-wasm-artifact resident-cache <output.wasm>\n" ++
+    "       fir-wasm-artifact resident-panic-report-<plain|empty|cache|libm> <output.wasm>\n" ++
     "       fir-wasm-artifact resident-numeric <output.wasm>\n" ++
     "       fir-wasm-artifact resident-big-numeric <output.wasm>\n" ++
     "       fir-wasm-artifact resident-nat-arithmetic <output.wasm>\n" ++
@@ -592,6 +663,18 @@ def main (args : List String) : IO UInt32 := do
         return 0
     | ["resident-cache", output] =>
         emitResidentCache output
+        return 0
+    | ["resident-panic-report-plain", output] =>
+        emitResidentPanicReport "plain" output
+        return 0
+    | ["resident-panic-report-empty", output] =>
+        emitResidentPanicReport "empty" output
+        return 0
+    | ["resident-panic-report-cache", output] =>
+        emitResidentPanicReport "cache" output
+        return 0
+    | ["resident-panic-report-libm", output] =>
+        emitResidentPanicReport "libm" output
         return 0
     | ["resident-numeric", output] =>
         emitResidentNumeric output

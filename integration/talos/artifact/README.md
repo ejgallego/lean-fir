@@ -122,6 +122,10 @@ node run-resident-releases.mjs _build/resident-releases.wasm
 lake exe fir-wasm-artifact resident-cache \
   _build/resident-cache.wasm
 node run-resident-cache.mjs _build/resident-cache.wasm
+lake exe fir-wasm-artifact resident-panic-report-plain \
+  _build/resident-panic-report-plain.wasm
+node run-resident-panic-report.mjs plain \
+  _build/resident-panic-report-plain.wasm
 lake exe fir-wasm-artifact resident-numeric \
   _build/resident-numeric.wasm
 node run-resident-numeric.mjs _build/resident-numeric.wasm
@@ -146,6 +150,19 @@ lake exe fir-wasm-artifact resident-fallbacks \
   _build/resident-fallbacks.wasm
 node run-resident-fallbacks.mjs _build/resident-fallbacks.wasm
 ```
+
+The panic report modules exercise the optional report range of
+[`ResidentPanicReport`](../../../Fir/Wasm/Emit/ResidentPanicReport.lean), which
+documents the memory format. They are test-only: no production operation
+reports yet, so they export the internal append function. Their manifests carry
+the descriptor that [`panic-report-reader.mjs`](panic-report-reader.mjs) needs
+to read the range. The variants are `plain`, `empty` (no payload), `cache`
+(cache-aware rewind above a 65,536-byte provider prefix) and `libm`, which
+`check.sh` links with the real C math provider before running it.
+
+A host that reserves low memory for a provider must not advance the frontier of
+a reporting module to that reservation. The module already starts above both the
+prefix and the range, and `fir_heap_set_frontier` rejects a lower address.
 
 The closure-allocation fixture checks all three object-family result lanes,
 including mixed captures, stable target/arity/descriptor fields, and shared

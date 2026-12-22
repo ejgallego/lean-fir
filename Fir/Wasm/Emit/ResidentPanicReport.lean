@@ -1,0 +1,396 @@
+import Fir.Wasm.Emit.ResidentAllocator
+
+namespace Fir.Wasm.Emit.ResidentPanicReport
+
+open Fir.Wasm
+open Fir.Wasm.Concrete
+open Lean
+
+/-!
+# Panic report range
+
+An optional range of exported memory in which a module with no imports records
+panic messages for its host. The range starts with two little-endian 32-bit
+words, both initially zero: the number of committed payload bytes and an
+overflow flag. The payload is a sequence of records in append order, each a
+little-endian 32-bit byte count followed by that many message bytes.
+
+The first message that does not fit sets the overflow flag. That message and
+every later one are skipped until reset, so the payload is always a complete
+prefix of the messages reported since the last reset.
+
+Enabling reports takes two steps around the ordinary linker, which stays
+unaware of them:
+
+* `installFunctions` adds append and reset to the module before linking, so
+  linked helpers can call append by name;
+* `reserveRange` runs on the linked module. It sizes the initial memory and
+  makes the end of the range a permanent lower bound on the heap frontier.
+  The linker itself requires one-page `ResidentRuntime.residentMemory`, hence
+  the memory cannot be enlarged earlier.
+
+Both steps are driven by one `Descriptor`. Its JSON form configures the host
+reader, `integration/talos/artifact/panic-report-reader.mjs`.
+-/
+
+/-- Version of the header, record format and overflow rule described above. -/
+def version : String := "fir.panic-report/v1"
+
+def memoryExport : String := "memory"
+def appendName : Name := `fir_panic_report_append
+def resetName : Name := `fir_panic_report_reset
+
+def usedOffset : Nat := 0
+def overflowOffset : Nat := 4
+def reportHeaderBytes : Nat := 8
+def recordHeaderBytes : Nat := 4
+
+structure Config where
+  /-- Low memory reserved by linked providers, for example 65,536 bytes for the
+  C math provider in `integration/wasm-runtime`. -/
+  reservedPrefix : Nat := 0
+  /-- Payload bytes, including four for each record's byte count. Rounded up to
+  the heap alignment. -/
+  capacity : Nat
+  deriving Repr
+
+/-- An aligned byte range `[start, start + byteLength)`, header included. -/
+structure Descriptor where
+  start : Nat
+  byteLength : Nat
+  deriving BEq, Repr
+
+def Descriptor.finish (descriptor : Descriptor) : Nat :=
+  descriptor.start + descriptor.byteLength
+
+def Descriptor.capacity (descriptor : Descriptor) : Nat :=
+  descriptor.byteLength - reportHeaderBytes
+
+def Descriptor.toJson (descriptor : Descriptor) : Json := Json.mkObj [
+  ("version", version),
+  ("memoryExport", memoryExport),
+  ("start", descriptor.start),
+  ("byteLength", descriptor.byteLength),
+  ("resetExport", resetName.toString)]
+
+inductive Error where
+  | invalidInput (error : SymbolicError)
+  | rangeTooLarge (finish : Nat)
+  | reservedDeclaration (name : Name)
+  | incompatibleMemory
+  | dataSegmentOverlap (index : Nat)
+  | missingFunctions
+  | unrecognizedAllocator
+  | pendingCacheSets
+  | invalidOutput (error : SymbolicError)
+  deriving Inhabited, Repr
+
+private def u32 (value : Nat) : UInt32 := UInt32.ofNat value
+
+private def alignUp (value : Nat) : Nat :=
+  (value + target.heapAlignment - 1) / target.heapAlignment * target.heapAlignment
+
+private def pageBytes : Nat := 65536
+
+private def segmentEnd (segment : DataSegment) : Nat :=
+  segment.offset.toNat + segment.bytes.size
+
+/--
+Place the range after the provider prefix, every static data segment and the
+allocator's free-list table, which ends at `heapBase`. The arithmetic is exact;
+the only possible failure is a range that wasm32 addresses cannot represent.
+-/
+def place (config : Config) (dataSegments : Array DataSegment) :
+    Except Error Descriptor := do
+  let low := dataSegments.foldl (fun low segment => max low (segmentEnd segment))
+    (max heapBase config.reservedPrefix)
+  let descriptor : Descriptor := {
+    start := alignUp low
+    byteLength := alignUp (reportHeaderBytes + config.capacity) }
+  unless descriptor.finish < UInt32.size do
+    throw (.rangeTooLarge descriptor.finish)
+  return descriptor
+
+private def messageParam : FVarId := ⟨`message⟩
+private def usedLocal : FVarId := ⟨`used⟩
+private def remainingLocal : FVarId := ⟨`remaining⟩
+private def lengthLocal : FVarId := ⟨`length⟩
+private def recordLocal : FVarId := ⟨`record⟩
+private def indexLocal : FVarId := ⟨`index⟩
+private def copyLoop : FVarId := ⟨`copyLoop⟩
+
+private def requireField (offset : Nat) (expected : UInt32) : List Instruction := [
+  .localGet messageParam,
+  .i32Load .uint32 (u32 offset),
+  .i32Const .uint32 expected,
+  .i32Ne,
+  .ifElse [.unreachable] []]
+
+/--
+Record the bytes of one live String object. The caller keeps ownership and
+releases the message afterwards. Room is checked by subtraction before any
+write, and the used count is stored last, so a trap at any point leaves the
+records committed earlier readable. The String layout has no final NUL;
+interior zero bytes are copied.
+-/
+def appendFunction (descriptor : Descriptor) : Function := {
+  name := appendName
+  params := #[(messageParam, .object)]
+  results := #[]
+  locals := #[
+    (usedLocal, .uint32),
+    (remainingLocal, .uint32),
+    (lengthLocal, .uint32),
+    (recordLocal, .uint32),
+    (indexLocal, .uint32)]
+  body :=
+    requireField headerKindOffset ObjectKind.string.code ++
+    requireField headerAux0Offset stringUtf8Marker ++ [
+      header,
+      .i32Load .uint32 (u32 overflowOffset),
+      .ifElse [.ret] [],
+      header,
+      .i32Load .uint32 (u32 usedOffset),
+      .localSet usedLocal,
+      .localGet messageParam,
+      .i32Load .uint32 (u32 headerAux1Offset),
+      .localSet lengthLocal,
+      .i32Const .uint32 (u32 descriptor.capacity),
+      .localGet usedLocal,
+      .i32Sub,
+      .localSet remainingLocal] ++
+    overflowWhen [
+      .localGet remainingLocal,
+      .i32Const .uint32 (u32 recordHeaderBytes),
+      .i32LtU] ++
+    overflowWhen [
+      .localGet remainingLocal,
+      .i32Const .uint32 (u32 recordHeaderBytes),
+      .i32Sub,
+      .localGet lengthLocal,
+      .i32LtU] ++ [
+      .localGet usedLocal,
+      .i32Const .uint32 (u32 (descriptor.start + reportHeaderBytes)),
+      .i32Add,
+      .localSet recordLocal,
+      .i32Const .uint32 0,
+      .localSet indexLocal,
+      .loop copyLoop [
+        .localGet indexLocal,
+        .localGet lengthLocal,
+        .i32LtU,
+        .ifElse [
+          .localGet recordLocal,
+          .localGet indexLocal,
+          .i32Add,
+          .localGet messageParam,
+          .localGet indexLocal,
+          .i32Add,
+          .i32Load8U .uint32 (u32 headerBytes),
+          .i32Store8 .uint32 (u32 recordHeaderBytes),
+          .localGet indexLocal,
+          .i32Const .uint32 1,
+          .i32Add,
+          .localSet indexLocal,
+          .br copyLoop] []],
+      .localGet recordLocal,
+      .localGet lengthLocal,
+      .i32Store .uint32 0,
+      header,
+      .localGet usedLocal,
+      .i32Const .uint32 (u32 recordHeaderBytes),
+      .i32Add,
+      .localGet lengthLocal,
+      .i32Add,
+      .i32Store .uint32 (u32 usedOffset),
+      .ret] }
+where
+  header : Instruction := .i32Const .uint32 (u32 descriptor.start)
+  overflowWhen (condition : List Instruction) : List Instruction :=
+    condition ++ [.ifElse [
+      header,
+      .i32Const .uint32 1,
+      .i32Store .uint32 (u32 overflowOffset),
+      .ret] []]
+
+/-- Discard every record and clear the overflow flag. -/
+def resetFunction (descriptor : Descriptor) : Function := {
+  name := resetName
+  params := #[]
+  results := #[]
+  locals := #[]
+  body := [
+    .i32Const .uint32 (u32 descriptor.start),
+    .i32Const .uint32 0,
+    .i32Store .uint32 (u32 usedOffset),
+    .i32Const .uint32 (u32 descriptor.start),
+    .i32Const .uint32 0,
+    .i32Store .uint32 (u32 overflowOffset),
+    .ret] }
+
+private def validateInput (module : Module) : Except Error Unit :=
+  (Fir.Wasm.validateModule module).mapError .invalidInput
+
+private def validateOutput (module : Module) : Except Error Module :=
+  (Fir.Wasm.validateModule module).mapError .invalidOutput |>.map fun _ => module
+
+/--
+Choose the range and add the append and reset functions. Only reset becomes an
+export; a linker policy with explicit public exports must list `resetName`.
+-/
+def installFunctions (config : Config) (module : Module) :
+    Except Error (Module × Descriptor) := do
+  validateInput module
+  unless module.memory.all (· == ResidentRuntime.residentMemory) do
+    throw .incompatibleMemory
+  for name in [appendName, resetName] do
+    if module.imports.any (·.declaration? == some name) ||
+        module.functions.any (·.name == name) then
+      throw (.reservedDeclaration name)
+  let descriptor ← place config module.dataSegments
+  let result ← validateOutput {
+    module with
+    functions := module.functions ++
+      #[appendFunction descriptor, resetFunction descriptor]
+    exports := module.exports.push resetName
+    memory := some ResidentRuntime.residentMemory }
+  return (result, descriptor)
+
+/-- The allocator globals that bound the heap from below. -/
+private structure AllocatorGlobals where
+  frontier : Nat
+  persistentFloor : Option Nat
+
+/--
+Recognize the linked allocator by its exact function bodies. Pruning may have
+removed any function other than allocation; an unknown rewind is an error,
+because its lower bound would be unknown too.
+-/
+private def allocatorGlobals? (module : Module) : Option AllocatorGlobals := do
+  let body? (name : Name) := module.functions.find? (·.name == name) |>.map (·.body)
+  let indices := (List.range module.globals.size).map (module.cacheGlobalKinds.size + ·)
+  let allocate ← body? ResidentAllocator.allocateName
+  let frontier ← indices.find? fun index =>
+    (ResidentAllocator.allocateFunction index).body == allocate
+  let sameBody (function : Function) := (body? function.name).all (· == function.body)
+  guard <| sameBody (ResidentAllocator.frontierFunction frontier)
+  guard <| sameBody (ResidentAllocator.setFrontierFunction frontier)
+  if sameBody (ResidentAllocator.rewindFunction frontier) then
+    return { frontier, persistentFloor := none }
+  let floor ← indices.find? fun index =>
+    sameBody (ResidentAllocator.cacheAwareRewindFunction frontier index)
+  return { frontier, persistentFloor := some floor }
+
+private def heapStartGlobal : GlobalDecl :=
+  { kind := .uint32, init := .i32 (u32 heapBase) }
+
+/-- The plain rewind, trapping on any address below the end of the range. -/
+private def boundedRewind (descriptor : Descriptor) (function : Function) : Function :=
+  match function.params[0]? with
+  | some (address, _) => {
+      function with
+      body := [
+        .localGet address,
+        .i32Const .uint32 (u32 descriptor.finish),
+        .i32LtU,
+        .ifElse [.unreachable] []] ++ function.body }
+  | none => function
+
+/--
+Reserve the range in a fully linked module. The frontier starts at the end of
+the range, before any initializer or host allocation can run. Allocation and
+`fir_heap_set_frontier` never lower it. Plain rewind rejects a lower address.
+Cache-aware rewind clamps to its persistent-floor global, which starts at the
+same address and only grows. The cache step must already have run, since it
+replaces the rewind function.
+-/
+def reserveRange (descriptor : Descriptor) (module : Module) :
+    Except Error Module := do
+  validateInput module
+  if module.runtimeOperations.any (fun operation => operation matches .cacheSet ..) then
+    throw .pendingCacheSets
+  unless module.memory == some ResidentRuntime.residentMemory do
+    throw .incompatibleMemory
+  for (segment, index) in module.dataSegments.toList.zipIdx do
+    unless segmentEnd segment ≤ descriptor.start do
+      throw (.dataSegmentOverlap index)
+  unless module.exports.contains resetName &&
+      module.functions.contains (resetFunction descriptor) &&
+      (module.functions.find? (·.name == appendName)).all
+        (· == appendFunction descriptor) do
+    throw .missingFunctions
+  let some globals := allocatorGlobals? module | throw .unrecognizedAllocator
+  let mut declarations := module.globals
+  for index in [globals.frontier] ++ globals.persistentFloor.toList do
+    let position := index - module.cacheGlobalKinds.size
+    unless declarations[position]? == some heapStartGlobal do
+      throw .unrecognizedAllocator
+    declarations := declarations.set! position
+      { heapStartGlobal with init := .i32 (u32 descriptor.finish) }
+  let pagesMin := (descriptor.finish + pageBytes - 1) / pageBytes
+  validateOutput {
+    module with
+    functions := module.functions.map fun function =>
+      if function.name == ResidentAllocator.rewindName &&
+          globals.persistentFloor.isNone then
+        boundedRewind descriptor function
+      else function
+    globals := declarations
+    memory := some { ResidentRuntime.residentMemory with pagesMin := u32 pagesMin } }
+
+private def segment (offset size : Nat) : DataSegment :=
+  { offset := u32 offset, bytes := Array.replicate size 0 }
+
+private def placed (config : Config) (segments : Array DataSegment := #[]) :
+    Option (Nat × Nat) :=
+  match place config segments with
+  | .ok descriptor => some (descriptor.start, descriptor.finish)
+  | .error _ => none
+
+#guard ResidentRuntime.residentMemory.exportName == some memoryExport
+#guard ResidentAllocator.freeListBucketCount * 4 == heapBase
+#guard placed { capacity := 0 } == some (1024, 1032)
+#guard placed { capacity := 61 } == some (1024, 1096)
+#guard placed { reservedPrefix := 65536, capacity := 8 } == some (65536, 65552)
+#guard placed { reservedPrefix := 2001, capacity := 0 } == some (2008, 2016)
+#guard placed { reservedPrefix := 2001, capacity := 0 } #[segment 3000 5, segment 0 4] ==
+  some (3008, 3016)
+#guard placed { capacity := 2 ^ 32 - 1024 - 16 } == some (1024, 2 ^ 32 - 8)
+#guard placed { capacity := 2 ^ 32 - 1024 - 8 } == none
+#guard placed { reservedPrefix := 2 ^ 32, capacity := 0 } == none
+
+private def example? (config : Config) (module : Module) :
+    Except Error (Module × Descriptor) := do
+  let (module, descriptor) ← installFunctions config module
+  return (← reserveRange descriptor module, descriptor)
+
+private def allocatorModule : Module := ResidentAllocator.allocatorModule
+
+#guard match example? { reservedPrefix := 65536, capacity := 65536 } allocatorModule with
+  | .ok (module, descriptor) =>
+      descriptor == { start := 65536, byteLength := 65544 } &&
+      module.memory == some { ResidentRuntime.residentMemory with pagesMin := 3 } &&
+      module.globals == #[{ kind := .uint32, init := .i32 131080 }] &&
+      module.exports == allocatorModule.exports.push resetName &&
+      (Fir.Wasm.Emit.encode module).isOk
+  | .error _ => false
+
+#guard example? { capacity := 8 } { allocatorModule with functions := #[], exports := #[] }
+  matches .error .unrecognizedAllocator
+#guard example? { capacity := 8 } {
+    allocatorModule with
+    globals := #[{ kind := .uint32, init := .i32 2048 }] }
+  matches .error .unrecognizedAllocator
+#guard (do
+    let (module, _) ← installFunctions { capacity := 8 } allocatorModule
+    installFunctions { capacity := 8 } module) matches .error (.reservedDeclaration _)
+#guard (do
+    let (module, descriptor) ← installFunctions { capacity := 8 } allocatorModule
+    reserveRange descriptor { module with dataSegments := #[segment 1020 5] })
+  matches .error (.dataSegmentOverlap 0)
+#guard (do
+    let (module, _) ← installFunctions { capacity := 8 } allocatorModule
+    reserveRange { start := 1024, byteLength := 24 } module)
+  matches .error .missingFunctions
+
+end Fir.Wasm.Emit.ResidentPanicReport
