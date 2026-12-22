@@ -5,19 +5,22 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(cd "$script_dir/.." && pwd -P)"
 shared_cache_root=""
 shared_cache_root_set=0
+print_revision=0
 declare -a tools=()
 
+# Single source of truth for the pinned Binaryen revision (Emscripten 5.0.3).
 PINNED_BINARYEN_REVISION="version 128 (version_127-18-g2eb472cd6)"
 
 usage() {
   cat <<'EOF'
-usage: fir-binaryen-dir.sh [--repo-root DIR] [--shared-cache-root DIR] [--tool TOOL]...
+usage: fir-binaryen-dir.sh [--print-revision] [--repo-root DIR] [--shared-cache-root DIR] [--tool TOOL]...
 
 Resolve and verify the pinned Binaryen bin directory (Emscripten 5.0.3).
 Resolution order (read-only, fail-closed):
-  1. FIR_BINARYEN_DIR (explicit override; never falls back if set)
-  2. <git-common-repo>/.emsdk_cache/<pinned-emsdk-commit>/upstream/bin (if present)
-  3. <repo-root>/.deps/lcnf-c-wasm/emsdk/upstream/bin (worktree-local fallback)
+  1. FIR_BINARYEN_DIR (explicit bin override; never falls back if set)
+  2. FIR_LCNF_C_WASM_DEPS/emsdk/upstream/bin (explicit deps root override; never falls back if set)
+  3. <git-common-repo>/.emsdk_cache/<pinned-emsdk-commit>/upstream/bin (if present)
+  4. <repo-root>/.deps/lcnf-c-wasm/emsdk/upstream/bin (worktree-local fallback)
 EOF
 }
 
@@ -28,6 +31,10 @@ die() {
 
 while (($# > 0)); do
   case "$1" in
+    --print-revision)
+      print_revision=1
+      shift
+      ;;
     --repo-root)
       (($# >= 2)) || die "--repo-root requires a value"
       repo_root="$2"
@@ -60,6 +67,11 @@ while (($# > 0)); do
       ;;
   esac
 done
+
+if (( print_revision == 1 )); then
+  printf '%s\n' "$PINNED_BINARYEN_REVISION"
+  exit 0
+fi
 
 if ((${#tools[@]} == 0)); then
   tools=(wasm-opt)
@@ -100,7 +112,7 @@ verify_binaryen_dir() {
   (cd "$dir" && pwd -P)
 }
 
-# 1. Explicit override: fail closed and never fall back.
+# 1. Explicit Binaryen bin override: fail closed and never fall back.
 if [[ "${FIR_BINARYEN_DIR+x}" == "x" ]]; then
   [[ -n "$FIR_BINARYEN_DIR" ]] ||
     die "FIR_BINARYEN_DIR is set but empty; unset it or point it to Emscripten ${FIR_LCNF_C_EMSDK_VERSION}'s upstream/bin directory"
@@ -108,7 +120,15 @@ if [[ "${FIR_BINARYEN_DIR+x}" == "x" ]]; then
   exit 0
 fi
 
-# 2. Optional pre-populated read-only shared emsdk cache (never mutated here).
+# 2. Explicit nonempty lcnf-c-wasm dependency root override: fail closed and never fall back.
+if [[ -n "${FIR_LCNF_C_WASM_DEPS:-}" ]]; then
+  [[ -d "$FIR_LCNF_C_WASM_DEPS" ]] ||
+    die "missing lcnf-c-wasm dependency root (FIR_LCNF_C_WASM_DEPS): $FIR_LCNF_C_WASM_DEPS"
+  verify_binaryen_dir "$FIR_LCNF_C_WASM_DEPS/emsdk/upstream/bin" "FIR_LCNF_C_WASM_DEPS"
+  exit 0
+fi
+
+# 3. Optional pre-populated read-only shared emsdk cache (never mutated here).
 shared_dir=""
 if (( shared_cache_root_set == 1 )); then
   if [[ -n "$shared_cache_root" ]]; then
@@ -126,9 +146,9 @@ if [[ -n "$shared_dir" && -e "$shared_dir" ]]; then
   exit 0
 fi
 
-# 3. Worktree-local repository fallback.
+# 4. Worktree-local repository fallback.
 repo_fallback="$repo_root/.deps/lcnf-c-wasm/emsdk/upstream/bin"
 if [[ ! -d "$repo_fallback" ]]; then
-  die "missing pinned Binaryen directory (repo fallback): $repo_fallback (set FIR_BINARYEN_DIR or run bash integration/lcnf-c-wasm/setup-emscripten.sh --tools-only)"
+  die "missing pinned Binaryen directory (repo fallback): $repo_fallback (set FIR_BINARYEN_DIR or FIR_LCNF_C_WASM_DEPS, or run bash integration/lcnf-c-wasm/setup-emscripten.sh --tools-only)"
 fi
 verify_binaryen_dir "$repo_fallback" "repo fallback"

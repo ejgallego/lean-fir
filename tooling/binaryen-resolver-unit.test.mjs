@@ -49,6 +49,7 @@ function withFixture(run) {
   copyFileSync(pinsSource, join(pinsDir, "toolchain-pins.sh"));
   const cleanEnv = { ...process.env };
   delete cleanEnv.FIR_BINARYEN_DIR;
+  delete cleanEnv.FIR_LCNF_C_WASM_DEPS;
   try {
     return run({ root, repoRoot, sharedRoot, cleanEnv });
   } finally {
@@ -65,12 +66,14 @@ function withFixture(run) {
   }
 }
 
-test("explicit FIR_BINARYEN_DIR wins over shared cache and repo fallback", () =>
+test("explicit FIR_BINARYEN_DIR wins over FIR_LCNF_C_WASM_DEPS, shared cache, and repo fallback", () =>
   withFixture(({ root, repoRoot, sharedRoot, cleanEnv }) => {
     const overrideDir = join(root, "override-bin");
+    const depsRoot = join(root, "explicit-deps");
+    const depsBin = join(depsRoot, "emsdk/upstream/bin");
     const sharedDir = join(sharedRoot, pinnedEmsdkCommit, "upstream/bin");
     const fallbackDir = join(repoRoot, ".deps/lcnf-c-wasm/emsdk/upstream/bin");
-    for (const dir of [overrideDir, sharedDir, fallbackDir]) {
+    for (const dir of [overrideDir, depsBin, sharedDir, fallbackDir]) {
       writeStubTool(dir, "wasm-opt");
       writeStubTool(dir, "wasm-merge");
     }
@@ -79,16 +82,100 @@ test("explicit FIR_BINARYEN_DIR wins over shared cache and repo fallback", () =>
       repoRoot,
       sharedCacheRoot: sharedRoot,
       requiredTools: ["wasm-opt", "wasm-merge"],
-      env: { ...cleanEnv, FIR_BINARYEN_DIR: overrideDir },
+      env: {
+        ...cleanEnv,
+        FIR_BINARYEN_DIR: overrideDir,
+        FIR_LCNF_C_WASM_DEPS: depsRoot,
+      },
     });
     assert.equal(resolved, realpathSync(overrideDir));
 
     const toolPath = resolveBinaryenTool("wasm-merge", {
       repoRoot,
       sharedCacheRoot: sharedRoot,
-      env: { ...cleanEnv, FIR_BINARYEN_DIR: overrideDir },
+      env: {
+        ...cleanEnv,
+        FIR_BINARYEN_DIR: overrideDir,
+        FIR_LCNF_C_WASM_DEPS: depsRoot,
+      },
     });
     assert.equal(toolPath, join(realpathSync(overrideDir), "wasm-merge"));
+  }));
+
+test("explicit nonempty FIR_LCNF_C_WASM_DEPS wins over shared cache and repo fallback, while empty falls through", () =>
+  withFixture(({ root, repoRoot, sharedRoot, cleanEnv }) => {
+    const depsRoot = join(root, "explicit-deps");
+    const depsBin = join(depsRoot, "emsdk/upstream/bin");
+    const sharedDir = join(sharedRoot, pinnedEmsdkCommit, "upstream/bin");
+    const fallbackDir = join(repoRoot, ".deps/lcnf-c-wasm/emsdk/upstream/bin");
+    for (const dir of [depsBin, sharedDir, fallbackDir]) {
+      writeStubTool(dir, "wasm-opt");
+      writeStubTool(dir, "wasm-as");
+    }
+
+    const fromDeps = resolveBinaryenDir({
+      repoRoot,
+      sharedCacheRoot: sharedRoot,
+      requiredTools: ["wasm-opt", "wasm-as"],
+      env: { ...cleanEnv, FIR_LCNF_C_WASM_DEPS: depsRoot },
+    });
+    assert.equal(fromDeps, realpathSync(depsBin));
+
+    const toolFromDeps = resolveBinaryenTool("wasm-as", {
+      repoRoot,
+      sharedCacheRoot: sharedRoot,
+      env: { ...cleanEnv, FIR_LCNF_C_WASM_DEPS: depsRoot },
+    });
+    assert.equal(toolFromDeps, join(realpathSync(depsBin), "wasm-as"));
+
+    // Empty FIR_LCNF_C_WASM_DEPS falls through to automatic discovery (matching setup-emscripten.sh).
+    const fromEmptyDeps = resolveBinaryenDir({
+      repoRoot,
+      sharedCacheRoot: sharedRoot,
+      requiredTools: ["wasm-opt", "wasm-as"],
+      env: { ...cleanEnv, FIR_LCNF_C_WASM_DEPS: "" },
+    });
+    assert.equal(fromEmptyDeps, realpathSync(sharedDir));
+  }));
+
+test("bad explicit FIR_LCNF_C_WASM_DEPS fails closed without falling back", () =>
+  withFixture(({ root, repoRoot, sharedRoot, cleanEnv }) => {
+    const fallbackDir = join(repoRoot, ".deps/lcnf-c-wasm/emsdk/upstream/bin");
+    writeStubTool(fallbackDir, "wasm-opt");
+
+    // Nonexistent deps root.
+    assert.throws(() => resolveBinaryenDir({
+      repoRoot,
+      sharedCacheRoot: sharedRoot,
+      env: { ...cleanEnv, FIR_LCNF_C_WASM_DEPS: join(root, "missing-deps") },
+    }), /missing lcnf-c-wasm dependency root \(FIR_LCNF_C_WASM_DEPS\)/);
+
+    // Regular file as deps root.
+    const regularFile = join(root, "deps-file");
+    writeFileSync(regularFile, "x\n");
+    assert.throws(() => resolveBinaryenDir({
+      repoRoot,
+      sharedCacheRoot: sharedRoot,
+      env: { ...cleanEnv, FIR_LCNF_C_WASM_DEPS: regularFile },
+    }), /missing lcnf-c-wasm dependency root \(FIR_LCNF_C_WASM_DEPS\)/);
+
+    // Existing deps root missing emsdk/upstream/bin.
+    const emptyDeps = join(root, "empty-deps");
+    mkdirSync(emptyDeps, { recursive: true });
+    assert.throws(() => resolveBinaryenDir({
+      repoRoot,
+      sharedCacheRoot: sharedRoot,
+      env: { ...cleanEnv, FIR_LCNF_C_WASM_DEPS: emptyDeps },
+    }), /missing pinned Binaryen directory \(FIR_LCNF_C_WASM_DEPS\)/);
+
+    // Existing deps root with wrong Binaryen revision.
+    const wrongDeps = join(root, "wrong-deps");
+    writeStubTool(join(wrongDeps, "emsdk/upstream/bin"), "wasm-opt", "version 127 (wrong)");
+    assert.throws(() => resolveBinaryenDir({
+      repoRoot,
+      sharedCacheRoot: sharedRoot,
+      env: { ...cleanEnv, FIR_LCNF_C_WASM_DEPS: wrongDeps },
+    }), /Binaryen revision mismatch \(FIR_LCNF_C_WASM_DEPS\)/);
   }));
 
 test("explicit FIR_BINARYEN_DIR fails closed on empty, missing, file, non-executable, missing-tool, and wrong-version paths", () =>
@@ -251,4 +338,43 @@ test("git worktree discovers read-only shared emsdk cache from git common dir", 
     } finally {
       chmodSync(sharedBin, 0o700);
     }
+  }));
+
+test("JS consumer optimize-closed-module honors FIR_LCNF_C_WASM_DEPS and fails closed on bad root", () =>
+  withFixture(({ root, cleanEnv }) => {
+    const depsRoot = join(root, "consumer-deps");
+    const depsBin = join(depsRoot, "emsdk/upstream/bin");
+    mkdirSync(depsBin, { recursive: true });
+    const stubWasmOpt = join(depsBin, "wasm-opt");
+    writeFileSync(stubWasmOpt, `#!/usr/bin/env bash
+if [[ "\${1:-}" == "--version" ]]; then
+  printf 'wasm-opt %s\\n' ${JSON.stringify(PINNED_BINARYEN_REVISION)}
+  exit 0
+fi
+in=""
+out=""
+while (($# > 0)); do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -*) shift ;;
+    *) in="$1"; shift ;;
+  esac
+done
+cp "$in" "$out"
+`, { mode: 0o755 });
+    const input = join(root, "minimal.wasm");
+    const output = join(root, "optimized.wasm");
+    // Minimal valid empty WebAssembly module (magic + version 1).
+    writeFileSync(input, Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
+    const optimizer = join(firRoot, "integration/wasm-runtime/optimize-closed-module.mjs");
+
+    execFileSync(process.execPath, [optimizer, input, output], {
+      env: { ...cleanEnv, FIR_LCNF_C_WASM_DEPS: depsRoot },
+      stdio: "pipe",
+    });
+
+    assert.throws(() => execFileSync(process.execPath, [optimizer, input, join(root, "bad.wasm")], {
+      env: { ...cleanEnv, FIR_LCNF_C_WASM_DEPS: join(root, "missing-deps") },
+      stdio: "pipe",
+    }), (error) => error.stderr.toString().includes("FIR_LCNF_C_WASM_DEPS"));
   }));

@@ -7,6 +7,7 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { PINNED_BINARYEN_REVISION } from "../../tooling/binaryen-resolver.mjs";
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const toolchain = readFileSync(join(directory, "lean-toolchain"), "utf8");
@@ -47,7 +48,7 @@ function withFixture(run) {
     writeFileSync(join(root, "scripts/fir-lake-cache-path.sh"),
       'printf "%s\\n" "$TEST_ROOT/cache"\n');
     writeFileSync(join(root, ".deps/lcnf-c-wasm/emsdk/upstream/bin/wasm-opt"),
-      "#!/usr/bin/env bash\nprintf 'wasm-opt version 128 (version_127-18-g2eb472cd6)\\n'\n",
+      `#!/usr/bin/env bash\nprintf 'wasm-opt %s\\n' ${JSON.stringify(PINNED_BINARYEN_REVISION)}\n`,
       { mode: 0o755 });
     const mock = `#!${process.execPath}
 import { appendFileSync, mkdirSync, readFileSync, rmSync,
@@ -112,6 +113,7 @@ if (tool === "node" && ["package.mjs", "selection-package.mjs"].includes(args[0]
       CHANGE_ON_REBUILD: "",
     };
     delete environment.FIR_BINARYEN_DIR;
+    delete environment.FIR_LCNF_C_WASM_DEPS;
     const commands = () => {
       const path = join(root, "commands.jsonl");
       try {
@@ -286,18 +288,27 @@ test("both exporters refuse stale packages when the build fails", () => {
   }
 });
 
-test("build resolves Binaryen via FIR_BINARYEN_DIR override or repo fallback and fails closed on bad overrides", () =>
+test("build resolves Binaryen via FIR_BINARYEN_DIR, FIR_LCNF_C_WASM_DEPS, or repo fallback and fails closed on bad overrides", () =>
   withFixture(({ root, commands, execute }) => {
     execute("build.sh", {}, ["full"]);
     assert.equal(commands()[0].binaryen,
       realpathSync(join(root, ".deps/lcnf-c-wasm/emsdk/upstream/bin")));
 
+    const depsRoot = join(root, "custom-deps");
+    const depsBin = join(depsRoot, "emsdk/upstream/bin");
+    mkdirSync(depsBin, { recursive: true });
+    writeFileSync(join(depsBin, "wasm-opt"),
+      `#!/usr/bin/env bash\nprintf 'wasm-opt %s\\n' ${JSON.stringify(PINNED_BINARYEN_REVISION)}\n`,
+      { mode: 0o755 });
+    execute("build.sh", { FIR_LCNF_C_WASM_DEPS: depsRoot }, ["selection"]);
+    assert.equal(commands().at(-1).binaryen, realpathSync(depsBin));
+
     const overrideDir = join(root, "custom-binaryen");
     mkdirSync(overrideDir, { recursive: true });
     writeFileSync(join(overrideDir, "wasm-opt"),
-      "#!/usr/bin/env bash\nprintf 'wasm-opt version 128 (version_127-18-g2eb472cd6)\\n'\n",
+      `#!/usr/bin/env bash\nprintf 'wasm-opt %s\\n' ${JSON.stringify(PINNED_BINARYEN_REVISION)}\n`,
       { mode: 0o755 });
-    execute("build.sh", { FIR_BINARYEN_DIR: overrideDir }, ["selection"]);
+    execute("build.sh", { FIR_BINARYEN_DIR: overrideDir, FIR_LCNF_C_WASM_DEPS: depsRoot }, ["selection"]);
     assert.equal(commands().at(-1).binaryen, realpathSync(overrideDir));
 
     const wrongVersionDir = join(root, "wrong-binaryen");
@@ -308,6 +319,8 @@ test("build resolves Binaryen via FIR_BINARYEN_DIR override or repo fallback and
     const countBeforeFailures = commands().length;
     assert.throws(() => execute("build.sh", { FIR_BINARYEN_DIR: join(root, "missing") }, ["full"]),
       (error) => error.status === 1 && error.stderr.toString().includes("FIR_BINARYEN_DIR"));
+    assert.throws(() => execute("build.sh", { FIR_LCNF_C_WASM_DEPS: join(root, "missing-deps") }, ["full"]),
+      (error) => error.status === 1 && error.stderr.toString().includes("FIR_LCNF_C_WASM_DEPS"));
     assert.throws(() => execute("build.sh", { FIR_BINARYEN_DIR: wrongVersionDir }, ["full"]),
       (error) => error.status === 1 && error.stderr.toString().includes("Binaryen revision mismatch"));
     assert.equal(commands().length, countBeforeFailures);

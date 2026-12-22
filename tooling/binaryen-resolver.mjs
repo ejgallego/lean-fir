@@ -5,9 +5,13 @@ import { fileURLToPath } from "node:url";
 
 const toolingDirectory = dirname(fileURLToPath(import.meta.url));
 const defaultRepositoryRoot = resolve(toolingDirectory, "..");
+const resolverScript = join(defaultRepositoryRoot, "scripts/fir-binaryen-dir.sh");
 
-export const PINNED_BINARYEN_REVISION =
-  "version 128 (version_127-18-g2eb472cd6)";
+export const PINNED_BINARYEN_REVISION = execFileSync(
+  "bash",
+  [resolverScript, "--print-revision"],
+  { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+).trim();
 export const DEFAULT_REQUIRED_TOOLS = Object.freeze(["wasm-opt"]);
 
 export function resolveBinaryenDir({
@@ -19,8 +23,7 @@ export function resolveBinaryenDir({
   assert(Array.isArray(requiredTools) && requiredTools.length > 0,
     "requiredTools must be a non-empty array");
   const root = resolve(repoRoot);
-  const script = join(defaultRepositoryRoot, "scripts/fir-binaryen-dir.sh");
-  const args = [script, "--repo-root", root];
+  const args = [resolverScript, "--repo-root", root];
   if (sharedCacheRoot !== undefined) {
     args.push("--shared-cache-root", sharedCacheRoot);
   }
