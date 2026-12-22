@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
+import { copyFileSync, mkdirSync, readFileSync, rmSync,
   writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { resolveBinaryenDir } from "../../tooling/binaryen-resolver.mjs";
+import { makeToolingTemporaryDirectory } from "../../tooling/worktree-temp.mjs";
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const firRoot = resolve(directory, "../..");
@@ -42,7 +42,7 @@ const frontier = resolve(frontierArg);
 const math = resolve(mathArg);
 const output = resolve(outputArg);
 const functionEvidence = functionEvidenceOptions(optionalArgs);
-const temporary = mkdtempSync(join(tmpdir(), "fir-external-runtime-link-"));
+const temporary = makeToolingTemporaryDirectory("external-runtime-link-");
 const expectedExports = WebAssembly.Module.exports(new WebAssembly.Module(
   readFileSync(frontier)));
 const expectedExportKinds = new Map(expectedExports.map(({ name, kind }) =>

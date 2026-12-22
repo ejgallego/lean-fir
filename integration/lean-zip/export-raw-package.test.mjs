@@ -4,17 +4,16 @@ import { createHash } from "node:crypto";
 import {
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { makeToolingTemporaryDirectory } from "../../tooling/worktree-temp.mjs";
 
 import {
   packageFiles,
@@ -28,7 +27,7 @@ const directory = dirname(fileURLToPath(import.meta.url));
 const exporter = join(directory, "export-raw-package.mjs");
 
 function withDirectory(run) {
-  const root = mkdtempSync(join(tmpdir(), "fir-lean-zip-export-"));
+  const root = makeToolingTemporaryDirectory("lean-zip-export-");
   try {
     return run(root);
   } finally {
@@ -49,7 +48,7 @@ function repository(path, label) {
   writeFileSync(join(path, `${label}.txt`), `${label}\n`);
   git(path, ["add", "."]);
   git(path, ["-c", "user.name=FIR Test", "-c",
-    "user.email=fir-test@example.invalid", "commit", "-q", "-m", label]);
+    "user.email=fir-test@example.invalid", "commit", "--no-gpg-sign", "-q", "-m", label]);
   return git(path, ["rev-parse", "HEAD"]);
 }
 
