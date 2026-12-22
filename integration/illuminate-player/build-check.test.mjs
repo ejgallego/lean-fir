@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
-  copyFileSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync,
-  symlinkSync, writeFileSync,
+  copyFileSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync,
+  rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +24,7 @@ function withFixture(run) {
     const illuminate = join(root, "illuminate");
     const tools = join(root, "integration/package-tools");
     for (const path of [recipe, bin, illuminate, tools, join(root, "scripts"),
+      join(root, "integration/lcnf-c-wasm"),
       join(root, ".deps/lcnf-c-wasm/emsdk/upstream/bin")]) {
       mkdirSync(path, { recursive: true });
     }
@@ -39,10 +40,15 @@ function withFixture(run) {
       "source-package.mjs"]) {
       copyFileSync(join(directory, "../package-tools", name), join(tools, name));
     }
+    copyFileSync(join(directory, "../../scripts/fir-binaryen-dir.sh"),
+      join(root, "scripts/fir-binaryen-dir.sh"));
+    copyFileSync(join(directory, "../lcnf-c-wasm/toolchain-pins.sh"),
+      join(root, "integration/lcnf-c-wasm/toolchain-pins.sh"));
     writeFileSync(join(root, "scripts/fir-lake-cache-path.sh"),
       'printf "%s\\n" "$TEST_ROOT/cache"\n');
     writeFileSync(join(root, ".deps/lcnf-c-wasm/emsdk/upstream/bin/wasm-opt"),
-      "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+      "#!/usr/bin/env bash\nprintf 'wasm-opt version 128 (version_127-18-g2eb472cd6)\\n'\n",
+      { mode: 0o755 });
     const mock = `#!${process.execPath}
 import { appendFileSync, mkdirSync, readFileSync, rmSync,
   symlinkSync, writeFileSync } from "node:fs";
@@ -69,6 +75,7 @@ const step = tool + " " + args.join(" ");
 appendFileSync(join(root, "commands.jsonl"), JSON.stringify({
   step, cwd: process.cwd(), scratch: process.env.TMPDIR,
   source: process.env.ILLUMINATE_ROOT,
+  binaryen: process.env.FIR_BINARYEN_DIR,
 }) + "\\n");
 const history = readFileSync(join(root, "commands.jsonl"), "utf8")
   .trim().split("\\n").map(JSON.parse);
@@ -104,6 +111,7 @@ if (tool === "node" && ["package.mjs", "selection-package.mjs"].includes(args[0]
       FAIL_STEP: "",
       CHANGE_ON_REBUILD: "",
     };
+    delete environment.FIR_BINARYEN_DIR;
     const commands = () => {
       const path = join(root, "commands.jsonl");
       try {
@@ -277,3 +285,30 @@ test("both exporters refuse stale packages when the build fails", () => {
     });
   }
 });
+
+test("build resolves Binaryen via FIR_BINARYEN_DIR override or repo fallback and fails closed on bad overrides", () =>
+  withFixture(({ root, commands, execute }) => {
+    execute("build.sh", {}, ["full"]);
+    assert.equal(commands()[0].binaryen,
+      realpathSync(join(root, ".deps/lcnf-c-wasm/emsdk/upstream/bin")));
+
+    const overrideDir = join(root, "custom-binaryen");
+    mkdirSync(overrideDir, { recursive: true });
+    writeFileSync(join(overrideDir, "wasm-opt"),
+      "#!/usr/bin/env bash\nprintf 'wasm-opt version 128 (version_127-18-g2eb472cd6)\\n'\n",
+      { mode: 0o755 });
+    execute("build.sh", { FIR_BINARYEN_DIR: overrideDir }, ["selection"]);
+    assert.equal(commands().at(-1).binaryen, realpathSync(overrideDir));
+
+    const wrongVersionDir = join(root, "wrong-binaryen");
+    mkdirSync(wrongVersionDir, { recursive: true });
+    writeFileSync(join(wrongVersionDir, "wasm-opt"),
+      "#!/usr/bin/env bash\nprintf 'wasm-opt version 127 (wrong)\\n'\n",
+      { mode: 0o755 });
+    const countBeforeFailures = commands().length;
+    assert.throws(() => execute("build.sh", { FIR_BINARYEN_DIR: join(root, "missing") }, ["full"]),
+      (error) => error.status === 1 && error.stderr.toString().includes("FIR_BINARYEN_DIR"));
+    assert.throws(() => execute("build.sh", { FIR_BINARYEN_DIR: wrongVersionDir }, ["full"]),
+      (error) => error.status === 1 && error.stderr.toString().includes("Binaryen revision mismatch"));
+    assert.equal(commands().length, countBeforeFailures);
+  }));

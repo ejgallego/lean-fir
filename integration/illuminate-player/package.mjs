@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { publishImmutablePackage } from
   "../package-tools/immutable-package.mjs";
+import { resolveBinaryenTool } from "../../tooling/binaryen-resolver.mjs";
 
 import {
   ILLUMINATE_PLAYER_ADAPTER_API_VERSION,
@@ -31,8 +32,7 @@ const completeStem = join(buildDirectory, "illuminate-player-complete.wasm");
 const externalRuntimeDirectory = join(firRoot, "integration/wasm-runtime");
 const closedModuleOptimizer = join(externalRuntimeDirectory,
   "optimize-closed-module.mjs");
-const wasmOpt = join(firRoot,
-  ".deps/lcnf-c-wasm/emsdk/upstream/bin/wasm-opt");
+const wasmOpt = resolveBinaryenTool("wasm-opt", { repoRoot: firRoot });
 const expectedIlluminateSource = Object.freeze(JSON.parse(readFileSync(
   join(directory, "illuminate-source.json"), "utf8")));
 const illuminateSourceFiles = [

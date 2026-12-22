@@ -54,10 +54,8 @@ if test "$actual_illuminate_revision" != "$illuminate_revision"; then
   echo "Illuminate revision mismatch: expected $illuminate_revision, found $actual_illuminate_revision" >&2
   exit 1
 fi
-if ! test -x "$fir_root/.deps/lcnf-c-wasm/emsdk/upstream/bin/wasm-opt"; then
-  echo "missing recipe Binaryen; run integration/lcnf-c-wasm/setup-emscripten.sh from FIR root" >&2
-  exit 1
-fi
+FIR_BINARYEN_DIR=$(bash "$fir_root/scripts/fir-binaryen-dir.sh" --repo-root "$fir_root" --tool wasm-opt)
+export FIR_BINARYEN_DIR
 if test -n "$(git -C "$illuminate_root" status --porcelain)"; then
   echo "Illuminate checkout must be clean: $illuminate_root" >&2
   exit 1

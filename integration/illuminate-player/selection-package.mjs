@@ -22,6 +22,7 @@ import { publishImmutablePackage } from
   "../package-tools/immutable-package.mjs";
 import { verifyBrowserPackage } from
   "../package-tools/verified-package.mjs";
+import { resolveBinaryenTool } from "../../tooling/binaryen-resolver.mjs";
 import {
   selectionPackagePolicy,
   selectionPayloadFiles,
@@ -40,8 +41,7 @@ const completeStem = join(buildDirectory,
 const externalRuntimeDirectory = join(firRoot, "integration/wasm-runtime");
 const closedModuleOptimizer = join(externalRuntimeDirectory,
   "optimize-closed-module.mjs");
-const wasmOpt = join(firRoot,
-  ".deps/lcnf-c-wasm/emsdk/upstream/bin/wasm-opt");
+const wasmOpt = resolveBinaryenTool("wasm-opt", { repoRoot: firRoot });
 const expectedIlluminateSource = Object.freeze(JSON.parse(readFileSync(
   join(directory, "illuminate-source.json"), "utf8")));
 const illuminateSourceFiles = [

@@ -5,16 +5,19 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { resolveBinaryenDir } from "../../tooling/binaryen-resolver.mjs";
 
 const directory = dirname(fileURLToPath(import.meta.url));
 const firRoot = resolve(directory, "../..");
-const binaryen = join(firRoot,
-  ".deps/lcnf-c-wasm/emsdk/upstream/bin");
 const [frontierArg, mathArg, outputArg, ...optionalArgs] = process.argv.slice(2);
 if (outputArg === undefined) {
   throw new Error("usage: node link-runtime.mjs FRONTIER EXTERNAL_RUNTIME OUTPUT " +
     "[--function-inventory INVENTORY --function-sidecar SIDECAR]");
 }
+const binaryen = resolveBinaryenDir({
+  repoRoot: firRoot,
+  requiredTools: ["wasm-dis", "wasm-as", "wasm-merge", "wasm-metadce", "wasm-opt"],
+});
 
 function functionEvidenceOptions(args) {
   if (args.length === 0) return null;
