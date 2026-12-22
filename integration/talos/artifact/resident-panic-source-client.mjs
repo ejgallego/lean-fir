@@ -125,6 +125,20 @@ function callArrayGet(exports, name, kind, size, digits, ownership) {
     ...restOf(exports, elements, index, array, ownership)].join(" ");
 }
 
+function callArraySet(exports, kind, size, digits, ownership) {
+  const elements = newElements(exports, kind, size, ownership);
+  const array = newArray(exports, elements, ownership);
+  const index = newNatural(exports, digits);
+  const value = newItem(exports, kind, 4);
+  const result = exports[`${PREFIX}arraySet`](0, array, index, value) >>> 0;
+  const contents = Array.from({ length: word(exports, result, 20) },
+    (_, position) => itemOf(exports,
+      word(exports, result, HEADER_BYTES + 8 * position)));
+  return [result === array ? 1 : 0, refCount(exports, result), ...contents,
+    itemOf(exports, value), ...restOf(exports, elements, index, array,
+      result === array ? "result" : ownership)].join(" ");
+}
+
 /** Run one case in Wasm. Arguments and output are those of the C program. */
 function call(exports, name, ...values) {
   switch (name) {
@@ -133,6 +147,7 @@ function call(exports, name, ...values) {
       newString(exports, encode("fallback")), Number(values[0])) >>> 0));
     case "arrayGet":
     case "arrayRead": return callArrayGet(exports, name, ...values);
+    case "arraySet": return callArraySet(exports, ...values);
     case "arrayMixed": return hex(textOf(exports, exports[PREFIX + name](
       newArray(exports, newElements(exports, "heap", 3, "unique"), "unique"),
       newNatural(exports, values[0])) >>> 0));
@@ -174,15 +189,19 @@ const arrayCases = [
   ...elementCases.map((values) => ["arrayGet", ...values]),
   ...elementCases.filter(([kind]) => kind === "heap")
     .map((values) => ["arrayRead", ...values]),
+  ...elementCases.map((values) => ["arraySet", ...values]),
 ];
 const inBounds = ([, , size, index]) => BigInt(index) < BigInt(size);
-quietCases.push(...arrayCases.filter(inBounds), ["arraySum", "3"]);
+quietCases.push(...arrayCases.filter(inBounds), ["arraySum", "3"],
+  ["arrayFill", "3"]);
 const silentCases = [
-  ...arrayCases.filter((args) => !inBounds(args)), ["arraySum", "9"]];
+  ...arrayCases.filter((args) => !inBounds(args)), ["arraySum", "9"],
+  ["arrayFill", "9"]];
 panickingCases.push(["arrayMixed", "0"], ["arrayMixed", "3"],
   ["arrayMixed", String(2n ** 63n)]);
 
-const overflowCases = [["repeated", "100"], ["arraySum", "100"]];
+const overflowCases = [["repeated", "100"], ["arraySum", "100"],
+  ["arrayFill", "100"]];
 
 async function instantiator(bytes) {
   const module = await WebAssembly.compile(bytes);
@@ -243,6 +262,17 @@ export async function checkReportingPanics(bytes, descriptor, native) {
   }
   assert.equal(call(exports, "immediate", "12"), native("immediate", "12").output);
   assert.equal(reader.drain().messages.length, 1);
+
+  // `set!` releases a value that nobody else holds and reports once.
+  for (const digits of ["3", String(2n ** 64n)]) {
+    const elements = newElements(exports, "heap", 3, "unique");
+    const array = newArray(exports, elements, "unique");
+    const value = newString(exports, messages.plain);
+    assert.equal(exports[`${PREFIX}arraySet`](
+      0, array, newNatural(exports, digits), value) >>> 0, array);
+    assert.equal(kindOf(exports, value), FREED_KIND);
+    assert.equal(reader.drain().messages.length, 1);
+  }
 
   // An unrelated trap keeps the report. The default has been retained and the
   // message released once by then.

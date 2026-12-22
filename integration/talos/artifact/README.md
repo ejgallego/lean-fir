@@ -155,11 +155,12 @@ A `panicCore` call traps in a module linked in the ordinary way, as the
 fallback module checks. A module linked with
 [`ResidentPanicReport.link`](../../../Fir/Wasm/Emit/ResidentPanicReport.lean)
 instead follows Lean: it records the message in a reserved range of its memory
-and continues with the default. The two forms never occur in one module.
-Out-of-bounds `a[i]!` and `a.set! i v` do not report yet.
+and continues with the default. Out-of-bounds `a[i]!` and `a.set! i v` always
+continue as in Lean, and report in the second kind of module only. The two forms
+of an operation never occur in one module.
 
-`FirWasmPanicSource.lean` compiles the `panic!` calls of `SourcePanicFixture`
-in both forms. `check.sh` runs them next to the same functions compiled to
+`FirWasmPanicSource.lean` compiles the failing calls of `SourcePanicFixture`
+in both forms, the second with trusted and with checked array operations. `check.sh` runs them next to the same functions compiled to
 native code and compares values, message bytes, order and reference counts.
 
 The panic report modules exercise the report range on its own, whose memory

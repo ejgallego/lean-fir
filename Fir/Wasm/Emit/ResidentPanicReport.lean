@@ -572,7 +572,8 @@ silent in a module with a report range. -/
     guard <| reporting.functions.pop.map (·.name) == silent.functions.map (·.name)
     guard <| reporting.functions.back? == some (appendBoundsFunction descriptor)
     guard <| changed.map (·.1.name) == #[
-      `fir_ext_Array_get!InternalBorrowed, `fir_ext_Array_get!Internal]
+      `fir_ext_Array_get!InternalBorrowed, `fir_ext_Array_get!Internal,
+      `fir_ext_Array_set!]
     guard <| installBounds descriptor reporting == reporting
 
 end Fir.Wasm.Emit.ResidentPanicReport

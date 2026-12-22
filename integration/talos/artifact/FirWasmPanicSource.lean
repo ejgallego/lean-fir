@@ -21,11 +21,25 @@ private def entries : Array Name := #[
   ``SourcePanicFixture.arrayGet,
   ``SourcePanicFixture.arrayRead,
   ``SourcePanicFixture.arraySum,
+  ``SourcePanicFixture.arraySet,
+  ``SourcePanicFixture.arrayFill,
   ``SourcePanicFixture.arrayMixed]
 
 /-- The array operations whose reports this source must exercise. -/
 private def arrayOperations : Array Name := #[
-  `Array.get!Internal, `Array.get!InternalBorrowed]
+  `Array.get!Internal, `Array.get!InternalBorrowed, `Array.set!]
+
+private partial def comparesBounds : Fir.Wasm.Instruction → Bool
+  | .i32LtU => true
+  | .ifElse thenBody elseBody => (thenBody ++ elseBody).any comparesBounds
+  | .block _ body | .loop _ body => body.any comparesBounds
+  | _ => false
+
+/-- Whether the compiled `arraySet` has the in-bounds update of `Array.set!`
+inline, with the helper call as its other arm. -/
+private def inlinesSet (module : Fir.Wasm.Module) : Bool :=
+  module.functions.any fun function =>
+    function.name == ``SourcePanicFixture.arraySet && function.body.any comparesBounds
 
 /-- A trap that has nothing to do with the panic before it. -/
 private def panicThenTrap : Fir.Wasm.Function := {
@@ -71,8 +85,8 @@ run_cmd do
     policy with
     steps := policy.steps.map fun step =>
       if step == .arraysTrustedAvailable then .arraysAvailable else step }
-  for (name, policy) in #[("panic-source-reporting", policy),
-      ("panic-source-reporting-checked", checkedPolicy)] do
+  for (name, policy, inlined) in #[("panic-source-reporting", policy, true),
+      ("panic-source-reporting-checked", checkedPolicy, false)] do
     match ResidentPanicReport.link { capacity := 1024 } policy module with
     | .error error => throwError "{name} link failed: {repr error}"
     | .ok (linked, descriptor) =>
@@ -80,6 +94,8 @@ run_cmd do
         unless names.contains `panicCore &&
             !names.any ResidentFallback.helperNames.contains do
           throwError "expected exactly the reporting panicCore, found {names}"
+        unless inlinesSet linked == inlined do
+          throwError "{name}: expected inlined set!: {inlined}"
         write name linked
         IO.FS.writeFile (System.FilePath.mk directory / s!"{name}.wasm.json")
           (Json.mkObj [("panicReport", descriptor.toJson)]).compress

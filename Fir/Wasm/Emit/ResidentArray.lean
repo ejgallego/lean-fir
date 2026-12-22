@@ -1482,28 +1482,31 @@ private partial def callSiteContains (needle : Instruction) :
 #guard trustedSetBangCallSiteRewrite.body.any
   (callSiteContains (.i32Load .uint32 (u32 headerAux1Offset)))
 
-private def setBangOutOfBounds : List Instruction :=
-  ResidentRelease.checkedDecrementLocal valueParam ++ [
+/-- The failed `a.set! i v`, in the order of Lean's `lean_array_set_panic`. -/
+private def setBangOutOfBounds (report? : Option Name) : List Instruction :=
+  ResidentRelease.checkedDecrementLocal valueParam ++ reportBounds report? ++ [
   .localGet arrayParam,
   .ret]
 
-private def checkSetBangBounds : List Instruction := [
+private def checkSetBangBounds (report? : Option Name) : List Instruction := [
   .localGet indexLocal,
   .localGet sizeLocal,
   .i32LtU,
-  .ifElse [] setBangOutOfBounds]
+  .ifElse [] (setBangOutOfBounds report?)]
 
 /-- Upstream `lean_array_set` checks the scalar tag before unboxing a `Nat`.
 Heap naturals and scalar indices beyond the array are out of bounds. -/
-private def decodeSetBangIndex : List Instruction := [
+private def decodeSetBangIndex (report? : Option Name) : List Instruction := [
   .localGet indexParam,
   .i32Const .uint32 1,
   .i32And,
   .ifElse
-    (decodeTrustedNaturalIndex indexParam indexLocal ++ checkSetBangBounds)
-    setBangOutOfBounds]
+    (decodeTrustedNaturalIndex indexParam indexLocal ++
+      checkSetBangBounds report?)
+    (setBangOutOfBounds report?)]
 
-private def setBangFunctionFor (validation : InputValidation) : Function := {
+private def setBangFunctionFor (validation : InputValidation)
+    (report? : Option Name := none) : Function := {
   name := externalName `Array.set!
   params := #[(erasedParam, .erased), (arrayParam, .object),
     (indexParam, .tobject), (valueParam, .tobject)]
@@ -1512,7 +1515,8 @@ private def setBangFunctionFor (validation : InputValidation) : Function := {
   body := validateArrayInput validation arrayParam ++
     captureInputAddress validation ++
     loadSize arrayParam ++
-    validateDynamicIndexInput validation indexParam ++ decodeSetBangIndex ++
+    validateDynamicIndexInput validation indexParam ++
+    decodeSetBangIndex report? ++
     replaceAtDecodedIndexBody validation }
 
 def setBangFunction : Function := setBangFunctionFor .checked
@@ -1566,11 +1570,13 @@ def trustedSetFunction : Function :=
 theorem trustedSetFunction_body :
     trustedSetFunction.body = trustedSetFunctionBody := rfl
 
-/-- Closed executable body of the production trusted `Array.set!` helper. -/
+/-- Closed executable body of the trusted `Array.set!` helper that modules
+without a report range link. -/
 def trustedSetBangFunctionBody : List Instruction :=
   (setBangFunctionFor .trusted).body
 
-/-- Proof-visible value of the production trusted `Array.set!` helper. -/
+/-- Proof-visible value of the trusted `Array.set!` helper that modules without
+a report range link. It never reports a failed bounds check. -/
 def trustedSetBangFunction : Function :=
   setBangFunctionFor .trusted
 
@@ -1585,6 +1591,11 @@ def trustedSetBangFunction : Function :=
 
 theorem trustedSetBangFunction_body :
     trustedSetBangFunction.body = trustedSetBangFunctionBody := rfl
+
+/-- Proof-visible value of the trusted `Array.set!` helper that modules with a
+report range link: the same body, calling `report` on a failed bounds check. -/
+def trustedReportingSetBangFunction (report : Name) : Function :=
+  setBangFunctionFor .trusted (some report)
 
 private def swapDecodedElementsFunction : Function := {
   name := swapElementsName
@@ -1741,7 +1752,7 @@ multi-limb and shared heap Nats. -/
 
 #guard #[setBangFunctionFor .checked, setBangFunctionFor .trusted].all fun function =>
   !function.body.any callsProofIndexDecoder &&
-    containsSequence decodeSetBangIndex function.body
+    containsSequence (decodeSetBangIndex none) function.body
 #guard containsSequence (validateDynamicIndexInput .checked indexParam)
   (setBangFunctionFor .checked).body
 
@@ -1831,7 +1842,8 @@ in the same order.
 def boundsFunctions (report? : Option Name := none) : Array Function :=
   #[.checked, .trusted].flatMap fun validation => #[
     getBangFunction validation `Array.get!InternalBorrowed false report?,
-    getBangFunction validation `Array.get!Internal true report?]
+    getBangFunction validation `Array.get!Internal true report?,
+    setBangFunctionFor validation report?]
 
 #guard boundsFunctions.all fun function =>
   (functionsFor checkedCalls ++ functionsFor trustedCalls).contains function

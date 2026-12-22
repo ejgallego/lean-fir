@@ -79,14 +79,33 @@ def sumFrom (values : Array Nat) (count : Nat) (total : UInt32) : UInt32 :=
 def arraySum (count : UInt32) : UInt32 :=
   sumFrom #[7, 8, 9] count.toNat 0
 
-/-- Failed reads and explicit panics in one call, each needing the previous. -/
+/-- `a.set! i v`, called directly so that a linker may inline the update. -/
+@[export fir_panic_array_set]
+def arraySet {α : Type} (values : Array α) (index : Nat) (value : α) : Array α :=
+  values.set! index value
+
+def fillFrom (values : Array Nat) (count : Nat) : Array Nat :=
+  match count with
+  | 0 => values
+  | rest + 1 =>
+      have : Inhabited Nat := ⟨5⟩
+      fillFrom (values.set! rest (values[rest]! + values[rest / 2]!)) rest
+
+/-- Read and write below `count` in an array of three elements. -/
+@[export fir_panic_array_fill]
+def arrayFill (count : UInt32) : UInt32 :=
+  sumFrom (fillFrom #[7, 8, 9] count.toNat) 3 0
+
+/-- Failed accesses and explicit panics in one call, each needing the previous. -/
 @[export fir_panic_array_mixed]
 def arrayMixed (values : Array String) (index : Nat) : String :=
   have : Inhabited String := ⟨"none"⟩
   let first := values[index]!
   let second : String := panic! s!"after {first}"
-  let third := values[index + second.utf8ByteSize]!
+  let values := values.set! (index + second.utf8ByteSize) (second ++ "!")
+  let third := values[index + first.utf8ByteSize]!
   let fourth : String := panic! s!"then {third}"
-  first ++ second ++ third ++ fourth
+  let values := (values.set! 1 fourth).set! index third
+  first ++ second ++ third ++ values.foldl (· ++ ·) ""
 
 end Fir.Wasm.Emit.SourcePanicFixture

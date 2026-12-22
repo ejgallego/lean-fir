@@ -24,6 +24,8 @@ extern uint32_t fir_panic_repeated(uint32_t);
 extern lean_object * fir_panic_array_get(lean_object *, lean_object *, lean_object *, lean_object *);
 extern uint32_t fir_panic_array_read(lean_object *, lean_object *, lean_object *);
 extern uint32_t fir_panic_array_sum(uint32_t);
+extern lean_object * fir_panic_array_set(lean_object *, lean_object *, lean_object *, lean_object *);
+extern uint32_t fir_panic_array_fill(uint32_t);
 extern lean_object * fir_panic_array_mixed(lean_object *, lean_object *);
 
 static int is(char const * left, char const * right) { return strcmp(left, right) == 0; }
@@ -112,7 +114,7 @@ static lean_object * natural(char const * digits) {
     return index;
 }
 
-/* get|read KIND SIZE INDEX OWNERSHIP */
+/* arrayGet|arrayRead KIND SIZE INDEX OWNERSHIP */
 static void array_get(int owned, char const * kind, int size, char const * digits, char const * ownership) {
     lean_object * values = array(kind, size, ownership);
     lean_object * index = natural(digits);
@@ -121,6 +123,18 @@ static void array_get(int owned, char const * kind, int size, char const * digit
     else printf("%u ", fir_panic_array_read(fallback, values, index));
     print_item(fallback);
     print_rest(size, index, values, ownership);
+}
+
+/* arraySet KIND SIZE INDEX OWNERSHIP */
+static void array_set(char const * kind, int size, char const * digits, char const * ownership) {
+    lean_object * values = array(kind, size, ownership);
+    lean_object * index = natural(digits);
+    lean_object * value = item(kind, 4);
+    lean_object * result = fir_panic_array_set(lean_box(0), values, index, value);
+    printf("%d %d ", result == values, result->m_rc);
+    for (size_t i = 0; i < lean_array_size(result); i++) print_item(lean_array_get_core(result, i));
+    print_item(value);
+    print_rest(size, index, values, result == values ? "result" : ownership);
 }
 
 int main(int argc, char ** argv) {
@@ -137,6 +151,8 @@ int main(int argc, char ** argv) {
     else if (is(argv[1], "repeated")) printf("%u", fir_panic_repeated(atoi(argv[2])));
     else if (is(argv[1], "arrayGet") && argc == 6) array_get(1, argv[2], atoi(argv[3]), argv[4], argv[5]);
     else if (is(argv[1], "arrayRead") && argc == 6) array_get(0, argv[2], atoi(argv[3]), argv[4], argv[5]);
+    else if (is(argv[1], "arraySet") && argc == 6) array_set(argv[2], atoi(argv[3]), argv[4], argv[5]);
+    else if (is(argv[1], "arrayFill")) printf("%u", fir_panic_array_fill(atoi(argv[2])));
     else if (is(argv[1], "arraySum")) printf("%u", fir_panic_array_sum(atoi(argv[2])));
     else if (is(argv[1], "arrayMixed")) print_text(fir_panic_array_mixed(array("heap", 3, "unique"), natural(argv[2])));
     else return 1;
