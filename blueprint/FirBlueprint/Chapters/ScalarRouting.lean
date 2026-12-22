@@ -4,7 +4,7 @@ import VersoBlueprint
 import FirBlueprint.Targets.ScalarRouting.Route
 import FirBlueprint.Targets.ScalarRouting.Remember
 import FirBlueprint.Targets.ScalarRouting.Observations
-import FirBlueprint.Targets.FirstReturn
+import FirBlueprint.Targets.Relay
 import FirBlueprint.Notation
 
 open Verso.Genre Verso.Genre.Manual Informal
@@ -316,3 +316,77 @@ following `ret` ends the call.
 This comparison covers the adapted module with an observable import.
 The host may refuse the request, in which case only the first theorem
 applies. Neither theorem changes the closed compiler's admission check.
+
+# One reply through several callers
+
+Consider `ask x = helper x` and `helper x = tick x`. If the host answers
+`tick 90` with `91`, both functions must return `91`. A test in which
+the host echoes the input would miss a caller that read its old argument.
+A second legal answer, `92`, tests that compilation did not fix the result.
+
+:::definition "scalar-forwarding-chain" (owner := "scalar") (parent := "contracts") (uses := "scalar-request-boundary, finite-transition-path, structured-target-step") (lean := "Fir.FirstRequest.Forwarder, Fir.FirstRequest.Chain, Fir.FirstRequest.Saved, Fir.FirstRequest.SavedTarget, Fir.FirstRequest.AtImport") (autoDeps := false)
+Each declaration on the selected path takes one word, calls the next
+declaration on that parameter and immediately returns the result binding.
+The final call is to a word external. Let `n` count only the internal
+calls, so the example has `n = 1`. There is no shape restriction on
+unrelated declarations. At the request, the source has saved a binding
+for each call. Wasm has saved one frame per internal call and is poised
+to call the import with the original argument.
+:::
+
+:::theorem "scalar-forwarding-source" (owner := "scalar") (parent := "execution") (uses := "scalar-forwarding-chain, source-fuel-runner") (lean := "Fir.FirstRequest.Chain.issue, Fir.FirstRequest.Chain.source") (autoDeps := false)
+Starting above any source caller stack, `2*n + 2` silent steps reach
+the point that issues the request. At a fresh entry, if the host replies
+with a word and a new world while preserving the heap and allocation
+frontier, `4*n + 6` source steps suffice to return that word. The trace
+contains only the request and its reply as one event.
+:::
+
+:::proof "scalar-forwarding-source" (uses := "scalar-forwarding-chain, external_request_protocol")
+Each declaration entry binds the parameter, then its call saves one
+continuation. Answer the request once. Each of the `n + 1` continuations
+binds the returned word and yields that same value. The final step
+observes the result with no caller left.
+:::
+
+:::theorem "scalar-forwarding-code" (owner := "scalar") (parent := "execution") (uses := "scalar-forwarding-chain, named-entry-prepare") (lean := "Fir.FirstRequest.ForwardsTo, Fir.FirstRequest.Forwarder.lower, Fir.FirstRequest.ForwardsTo.enter, Fir.FirstRequest.ForwardsTo.resume") (autoDeps := false)
+In a checked compilation with safe closure flow, each internal edge
+selects the callee's exported function index. Its caller loads the word,
+calls that index, then stores and reads the same result slot before
+returning. The caller passes on the entire store returned by the callee.
+:::
+
+:::proof "scalar-forwarding-code" (uses := "named-entry-prepare, physical-argument-row, structured-target-step")
+Use the generated declaration row to identify the numeric call. Invert
+the compiled binding and the adapted return. The argument relation fixes
+the bits loaded by `local.get`. The local layout puts the result slot in
+bounds. One load and one call enter the callee. The Talos rule for a call
+resumes with the returned word, which the validated write and read preserve.
+:::
+
+:::theorem "scalar-forwarding-return" (owner := "scalar") (parent := "execution") (uses := "scalar-forwarding-chain, concrete-runtime-relation, source-fuel-runner") (lean := "Fir.FirstRequest.Relays, Fir.FirstRequest.Chain.checked") (autoDeps := false)
+For every such source chain with safe closure flow and successful checked
+compilation, one export works for every input word and provider. The
+target reaches the resolved import in `2*n + 1` steps with the original
+store. Neither machine needs a successful reply to reach the request.
+
+If the implementations give matching successful replies as in the
+{bpref "scalar-first-return"}[direct return], the runners agree on the word,
+the single event and the final world. The same runtime witness works at
+the end. Source fuel `4*n + 6` and target call depth `n + 1` suffice
+independently, including any extra budget.
+:::
+
+:::proof "scalar-forwarding-return" (uses := "scalar-first-request, scalar-first-return, scalar-forwarding-source, scalar-forwarding-code")
+The last declaration uses the {bpref "scalar-first-request"}[first request]
+and {bpref "scalar-first-return"}[direct return]. For an older caller,
+prepend the {bpref "scalar-forwarding-code"}[two target steps] and save
+its continuation below the existing frames. On return, use the callee's
+execution at one less call depth. The {bpref "scalar-forwarding-source"}[source execution]
+accounts for the matching bind and return. No caller consults the host again.
+:::
+
+A continuation that calls `tick` again falls outside this theorem, even
+if it happens to return the same word. The earlier request theorem still
+covers its first call. The claim here concerns adapted Wasm in Talos.
+The emitted binary needs a separate correctness argument.
