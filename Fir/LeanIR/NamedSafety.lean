@@ -87,13 +87,13 @@ private def State (p : ImpureProgram) (calls : Calls) (post : Value → Prop)
 /-- No external operation is in the domain of this fragment. -/
 def closed : ExternalSpec := fun _ _ _ => False
 
-private theorem byteTag (x : UInt8) :
+theorem byteTag (x : UInt8) :
     (ScalarValue.uint8 x).toUInt64.toNat = x.toNat := by
   change (UInt64.ofNat x.toNat).toNat = _
   have : x.toNat < 256 := x.toNat_lt
   rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
 
-private theorem constructorObject (rt : RuntimeState) {info : LCNF.CtorInfo}
+theorem constructorObject (rt : RuntimeState) {info : LCNF.CtorInfo}
     {vs : Array Value} (arity : vs.size = info.size) :
     ∃ rt' ref, allocCtor rt info vs = .ok (rt', .object ref) := by
   simp [allocCtor, arity, Pure.pure, Except.pure]
