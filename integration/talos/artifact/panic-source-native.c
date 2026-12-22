@@ -21,6 +21,10 @@ extern lean_object * fir_panic_heap(lean_object *, uint32_t);
 extern lean_object * fir_panic_update(lean_object *);
 extern uint32_t fir_panic_several(uint32_t);
 extern uint32_t fir_panic_repeated(uint32_t);
+extern lean_object * fir_panic_array_get(lean_object *, lean_object *, lean_object *, lean_object *);
+extern uint32_t fir_panic_array_read(lean_object *, lean_object *, lean_object *);
+extern uint32_t fir_panic_array_sum(uint32_t);
+extern lean_object * fir_panic_array_mixed(lean_object *, lean_object *);
 
 static int is(char const * left, char const * right) { return strcmp(left, right) == 0; }
 
@@ -59,6 +63,66 @@ static void core(char const * default_kind, char const * name, char const * owne
     else printf(" %d", message->m_rc);
 }
 
+#define MAX_SIZE 3
+static lean_object * elements[MAX_SIZE];
+
+/* Element, default or new value: "" would be too short to tell them apart. */
+static lean_object * item(char const * kind, int position) {
+    static char const * const texts[] = {"zero", "first", "second", "fallback", "value"};
+    if (is(kind, "immediate")) return lean_box(20 + position);
+    lean_object * string = lean_mk_string(texts[position]);
+    lean_inc(string); /* still ours after the call */
+    return string;
+}
+
+/* An array that the callee consumes; `shared` keeps one more reference. */
+static lean_object * array(char const * kind, int size, char const * ownership) {
+    lean_object * values = lean_mk_empty_array_with_capacity(lean_box(size));
+    for (int i = 0; i < size; i++) {
+        elements[i] = item(kind, i);
+        values = lean_array_push(values, elements[i]);
+    }
+    if (is(ownership, "shared")) lean_inc(values);
+    if (is(ownership, "persistent")) lean_mark_persistent(values);
+    return values;
+}
+
+static int references(lean_object * object) {
+    return lean_is_scalar(object) ? -1 : object->m_rc;
+}
+
+static void print_item(lean_object * object) {
+    if (lean_is_scalar(object)) printf("%d", (int)lean_unbox(object));
+    else print_text(object);
+    printf(":%d ", references(object));
+}
+
+/* A freed unique array is not inspected. */
+static void print_rest(int size, lean_object * index, lean_object * values, char const * ownership) {
+    for (int i = 0; i < size; i++) print_item(elements[i]);
+    printf("%d", lean_is_scalar(index) || index->m_rc == 1);
+    if (is(ownership, "unique")) printf(" -");
+    else printf(" %d", values->m_rc);
+}
+
+/* An index that the callee consumes; a heap Nat keeps one more reference. */
+static lean_object * natural(char const * digits) {
+    lean_object * index = lean_cstr_to_nat(digits);
+    lean_inc(index);
+    return index;
+}
+
+/* get|read KIND SIZE INDEX OWNERSHIP */
+static void array_get(int owned, char const * kind, int size, char const * digits, char const * ownership) {
+    lean_object * values = array(kind, size, ownership);
+    lean_object * index = natural(digits);
+    lean_object * fallback = item(kind, 3);
+    if (owned) print_item(fir_panic_array_get(lean_box(0), fallback, values, index));
+    else printf("%u ", fir_panic_array_read(fallback, values, index));
+    print_item(fallback);
+    print_rest(size, index, values, ownership);
+}
+
 int main(int argc, char ** argv) {
     lean_initialize_runtime_module();
     lean_object * initialized = initialize_Fir_Fir_Wasm_Emit_SourcePanicFixture(1);
@@ -71,6 +135,10 @@ int main(int argc, char ** argv) {
     else if (is(argv[1], "update")) print_text(fir_panic_update(text(argv[2])));
     else if (is(argv[1], "several")) printf("%u", fir_panic_several(atoi(argv[2])));
     else if (is(argv[1], "repeated")) printf("%u", fir_panic_repeated(atoi(argv[2])));
+    else if (is(argv[1], "arrayGet") && argc == 6) array_get(1, argv[2], atoi(argv[3]), argv[4], argv[5]);
+    else if (is(argv[1], "arrayRead") && argc == 6) array_get(0, argv[2], atoi(argv[3]), argv[4], argv[5]);
+    else if (is(argv[1], "arraySum")) printf("%u", fir_panic_array_sum(atoi(argv[2])));
+    else if (is(argv[1], "arrayMixed")) print_text(fir_panic_array_mixed(array("heap", 3, "unique"), natural(argv[2])));
     else return 1;
     return 0;
 }

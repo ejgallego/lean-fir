@@ -3,9 +3,9 @@ import Fir.Wasm.Emit.SourcePanicFixture
 import Lean.Elab.Command
 
 /-!
-Compile `SourcePanicFixture` twice from one capture: with a report range, and
-with the ordinary linker alone. `FIR_PANIC_SOURCE_DIR` names the output
-directory.
+Compile `SourcePanicFixture` from one capture: with a report range, with the
+ordinary linker alone, and with a report range and the checked array
+operations. `FIR_PANIC_SOURCE_DIR` names the output directory.
 -/
 
 open Lean Lean.Elab.Command
@@ -17,7 +17,15 @@ private def entries : Array Name := #[
   ``SourcePanicFixture.heap,
   ``SourcePanicFixture.update,
   ``SourcePanicFixture.several,
-  ``SourcePanicFixture.repeated]
+  ``SourcePanicFixture.repeated,
+  ``SourcePanicFixture.arrayGet,
+  ``SourcePanicFixture.arrayRead,
+  ``SourcePanicFixture.arraySum,
+  ``SourcePanicFixture.arrayMixed]
+
+/-- The array operations whose reports this source must exercise. -/
+private def arrayOperations : Array Name := #[
+  `Array.get!Internal, `Array.get!InternalBorrowed]
 
 /-- A trap that has nothing to do with the panic before it. -/
 private def panicThenTrap : Fir.Wasm.Function := {
@@ -43,6 +51,9 @@ run_cmd do
     | .error error => throwError "panic source lowering failed: {repr error}"
   unless captured.module.imports.any (·.declaration? == some `panicCore) do
     throwError "the captured source no longer calls panicCore"
+  for operation in arrayOperations do
+    unless captured.module.imports.any (·.declaration? == some operation) do
+      throwError "the captured source no longer calls {operation}"
   let module := {
     captured.module with
     functions := captured.module.functions.push panicThenTrap
@@ -56,13 +67,19 @@ run_cmd do
   match ResidentLinker.linkModule policy module with
   | .ok linked => write "panic-source-trapping" linked
   | .error error => throwError "ordinary link failed: {repr error}"
-  match ResidentPanicReport.link { capacity := 1024 } policy module with
-  | .error error => throwError "reporting link failed: {repr error}"
-  | .ok (linked, descriptor) =>
-      let names := linked.functions.map (·.name)
-      unless names.contains `panicCore &&
-          !names.any ResidentFallback.helperNames.contains do
-        throwError "expected exactly the reporting panicCore, found {names}"
-      write "panic-source-reporting" linked
-      IO.FS.writeFile (System.FilePath.mk directory / "panic-source-reporting.wasm.json")
-        (Json.mkObj [("panicReport", descriptor.toJson)]).compress
+  let checkedPolicy := {
+    policy with
+    steps := policy.steps.map fun step =>
+      if step == .arraysTrustedAvailable then .arraysAvailable else step }
+  for (name, policy) in #[("panic-source-reporting", policy),
+      ("panic-source-reporting-checked", checkedPolicy)] do
+    match ResidentPanicReport.link { capacity := 1024 } policy module with
+    | .error error => throwError "{name} link failed: {repr error}"
+    | .ok (linked, descriptor) =>
+        let names := linked.functions.map (·.name)
+        unless names.contains `panicCore &&
+            !names.any ResidentFallback.helperNames.contains do
+          throwError "expected exactly the reporting panicCore, found {names}"
+        write name linked
+        IO.FS.writeFile (System.FilePath.mk directory / s!"{name}.wasm.json")
+          (Json.mkObj [("panicReport", descriptor.toJson)]).compress

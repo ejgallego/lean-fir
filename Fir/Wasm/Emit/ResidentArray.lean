@@ -759,8 +759,24 @@ private partial def containsLoop : Instruction → Bool
 private def elementAddress : List Instruction :=
   elementAddressFor arrayParam indexLocal sourceCursorLocal
 
-private def getBangBody (validation : InputValidation) (owned : Bool) :
-    List Instruction :=
+/-- Call the function that reports an index out of bounds, if there is one.
+Without it the operation is silent, which only modules with no report range
+may link. -/
+private def reportBounds (report? : Option Name) : List Instruction :=
+  match report? with
+  | some report => [.call (.declaration report)]
+  | none => []
+
+/-- The failed `a[i]!`, in the order of Lean's `lean_array_get`. -/
+private def getBangOutOfBounds (report? : Option Name) : List Instruction := [
+  .localGet defaultParam,
+  .call (.declaration ResidentReferenceCount.incrementOnceName)] ++
+  reportBounds report? ++ [
+  .localGet defaultParam,
+  .ret]
+
+private def getBangBody (validation : InputValidation) (owned : Bool)
+    (report? : Option Name) : List Instruction :=
   validateArrayInput validation arrayParam ++
     validateDynamicIndexInput validation indexParam ++
     loadSize arrayParam ++
@@ -779,10 +795,7 @@ private def getBangBody (validation : InputValidation) (owned : Bool) :
         else []) ++ [
         .localGet elementLocal,
         .ret])
-      [.localGet defaultParam,
-        .call (.declaration ResidentReferenceCount.incrementOnceName),
-        .localGet defaultParam,
-        .ret]]
+      (getBangOutOfBounds report?)]
 
 private def proofGetBody (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation) (owned : Bool) :
@@ -804,7 +817,8 @@ private def proofGetBody (inputValidation : InputValidation)
       .ret]
 
 private def getBangFunction (validation : InputValidation)
-    (declaration : Name) (owned : Bool) : Function := {
+    (declaration : Name) (owned : Bool) (report? : Option Name := none) :
+    Function := {
   name := externalName declaration
   params := #[(erasedParam, .erased), (defaultParam, .tobject),
     (arrayParam, .object), (indexParam, .tobject)]
@@ -812,7 +826,7 @@ private def getBangFunction (validation : InputValidation)
   locals := #[(sizeLocal, .uint32), (indexLocal, .uint32),
     (countLocal, .uint32), (sourceCursorLocal, .uint32),
     (elementLocal, .tobject)]
-  body := getBangBody validation owned }
+  body := getBangBody validation owned report? }
 
 def getBangBorrowedFunction : Function :=
   getBangFunction .checked `Array.get!InternalBorrowed false
@@ -1807,6 +1821,20 @@ private def functionsFor (validation : CallValidation) : Array Function := #[
   replicateFunction,
   mkFunction,
   toListFunctionFor validation.input]
+
+/--
+The operations that report a failed bounds check, in both validation modes.
+Without an argument these are the silent bodies that the linker installs. With
+the name of a report function they are the same bodies calling it on failure,
+in the same order.
+-/
+def boundsFunctions (report? : Option Name := none) : Array Function :=
+  #[.checked, .trusted].flatMap fun validation => #[
+    getBangFunction validation `Array.get!InternalBorrowed false report?,
+    getBangFunction validation `Array.get!Internal true report?]
+
+#guard boundsFunctions.all fun function =>
+  (functionsFor checkedCalls ++ functionsFor trustedCalls).contains function
 
 /-- Checked helper bodies used by the standalone/public resident Array surface. -/
 def functions : Array Function := functionsFor checkedCalls

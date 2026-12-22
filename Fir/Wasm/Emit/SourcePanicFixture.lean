@@ -55,4 +55,38 @@ def repeatFrom (count : Nat) (total : UInt32) : UInt32 :=
 def repeated (count : UInt32) : UInt32 :=
   repeatFrom count.toNat 0
 
+/-- `a[i]!` whose result outlives the array: the owned getter. -/
+@[export fir_panic_array_get]
+def arrayGet {α : Type} (fallback : α) (values : Array α) (index : Nat) : α :=
+  have : Inhabited α := ⟨fallback⟩
+  values[index]!
+
+/-- `a[i]!` whose result is only inspected: the borrowed getter. -/
+@[export fir_panic_array_read]
+def arrayRead (fallback : String) (values : Array String) (index : Nat) : UInt32 :=
+  have : Inhabited String := ⟨fallback⟩
+  values[index]!.utf8ByteSize.toUInt32 * 10 + values.size.toUInt32
+
+def sumFrom (values : Array Nat) (count : Nat) (total : UInt32) : UInt32 :=
+  match count with
+  | 0 => total
+  | rest + 1 =>
+      have : Inhabited Nat := ⟨5⟩
+      sumFrom values rest (total * 3 + values[rest]!.toUInt32)
+
+/-- Read below `count` from an array of three elements. -/
+@[export fir_panic_array_sum]
+def arraySum (count : UInt32) : UInt32 :=
+  sumFrom #[7, 8, 9] count.toNat 0
+
+/-- Failed reads and explicit panics in one call, each needing the previous. -/
+@[export fir_panic_array_mixed]
+def arrayMixed (values : Array String) (index : Nat) : String :=
+  have : Inhabited String := ⟨"none"⟩
+  let first := values[index]!
+  let second : String := panic! s!"after {first}"
+  let third := values[index + second.utf8ByteSize]!
+  let fourth : String := panic! s!"then {third}"
+  first ++ second ++ third ++ fourth
+
 end Fir.Wasm.Emit.SourcePanicFixture

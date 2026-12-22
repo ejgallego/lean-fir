@@ -19,19 +19,22 @@ The first message that does not fit sets the overflow flag. That message and
 every later one are skipped until reset, so the payload is always a complete
 prefix of the messages reported since the last reset.
 
-Enabling reports takes two steps around the ordinary linker, which stays
+Enabling reports takes three steps around the ordinary linker, which stays
 unaware of them:
 
 * `installFunctions` adds append and reset to the module before linking. It
   also replaces a `panicCore` import by a function that reports and returns
   the default, so the linker's trapping fallback has nothing left to install;
-* `reserveRange` runs on the linked module. It sizes the initial memory and
+* `installBounds` replaces the linked silent array operations by the same
+  bodies with a report call in the out-of-bounds arm;
+* `reserveRange` runs last. It sizes the initial memory and
   makes the end of the range a permanent lower bound on the heap frontier.
   The linker itself requires one-page `ResidentRuntime.residentMemory`, hence
   the memory cannot be enlarged earlier.
 
-`link` performs the whole sequence. Both steps are driven by one `Descriptor`. Its JSON form configures the host
-reader, `integration/talos/artifact/panic-report-reader.mjs`.
+`link` performs the whole sequence. All steps are driven by one `Descriptor`.
+Its JSON form configures the host reader,
+`integration/talos/artifact/panic-report-reader.mjs`.
 -/
 
 /-- Version of the header, record format and overflow rule described above. -/
@@ -86,6 +89,7 @@ inductive Error where
   | pendingCacheSets
   | incompatiblePanic
   | trappingPanic
+  | silentBounds (name : Name)
   | linker (error : Source.CompileError)
   | invalidOutput (error : SymbolicError)
   deriving Repr
@@ -339,6 +343,22 @@ def installFunctions (config : Config) (module : Module) :
     memory := some ResidentRuntime.residentMemory }
   return (result, descriptor)
 
+/--
+Make the linked array operations report a failed bounds check. Their bodies
+come from the same definition as the silent ones and differ only by the call.
+The function that records the message is added last, so every other function
+keeps its index.
+-/
+def installBounds (descriptor : Descriptor) (module : Module) : Module :=
+  let forms := ResidentArray.boundsFunctions.zip
+    (ResidentArray.boundsFunctions (some appendBoundsName))
+  let functions := module.functions.map fun function =>
+    match forms.find? (·.1 == function) with
+    | some (_, reporting) => reporting
+    | none => function
+  if functions == module.functions then module
+  else { module with functions := functions.push (appendBoundsFunction descriptor) }
+
 /-- The allocator globals that bound the heap from below. -/
 private structure AllocatorGlobals where
   frontier : Nat
@@ -386,7 +406,7 @@ the range, before any initializer or host allocation can run. Allocation and
 Cache-aware rewind clamps to its persistent-floor global, which starts at the
 same address and only grows. The cache step must already have run, since it
 replaces the rewind function. A module that still contains the trapping
-`panicCore` is rejected.
+`panicCore` or a silent array operation is rejected.
 -/
 def reserveRange (descriptor : Descriptor) (module : Module) :
     Except Error Module := do
@@ -407,6 +427,10 @@ def reserveRange (descriptor : Descriptor) (module : Module) :
   if ResidentFallback.helperNames.any fun name =>
       module.functions.any (·.name == name) then
     throw .trappingPanic
+  let reporting := ResidentArray.boundsFunctions (some appendBoundsName)
+  for function in module.functions do
+    if reporting.any (·.name == function.name) && !reporting.contains function then
+      throw (.silentBounds function.name)
   let some globals := allocatorGlobals? module | throw .unrecognizedAllocator
   let mut declarations := module.globals
   for index in [globals.frontier] ++ globals.persistentFloor.toList do
@@ -437,6 +461,7 @@ def link (config : Config) (policy : ResidentLinker.Policy) (module : Module) :
   let (module, descriptor) ← installFunctions config module
   let policy := { policy with publicExports := policy.publicExports.map (·.push resetName) }
   let module ← (ResidentLinker.linkModule policy module).mapError .linker
+  let module := installBounds descriptor module
   return (← reserveRange descriptor module, descriptor)
 
 private def segment (offset size : Nat) : DataSegment :=
@@ -533,5 +558,21 @@ private def panicPolicy : ResidentLinker.Policy := {
           params := #[Lean.Compiler.LCNF.ImpureType.object]
           result := Lean.Compiler.LCNF.ImpureType.object } } }
   matches .error .incompatiblePanic
+
+/- Both forms of each array operation are replaced in place, and none can stay
+silent in a module with a report range. -/
+#guard #[ResidentArray.residentExampleModule, ResidentArray.residentTrustedExampleModule].all
+  fun example_ => Option.isSome (α := Unit) do
+    let (silent, descriptor) ← installFunctions { capacity := 8 } (← example_.toOption)
+      |>.toOption
+    let reporting := installBounds descriptor silent
+    let changed := (silent.functions.zip reporting.functions).filter fun (old, new) => old != new
+    guard <| reserveRange descriptor silent matches .error (.silentBounds _)
+    guard (reserveRange descriptor reporting).isOk
+    guard <| reporting.functions.pop.map (·.name) == silent.functions.map (·.name)
+    guard <| reporting.functions.back? == some (appendBoundsFunction descriptor)
+    guard <| changed.map (·.1.name) == #[
+      `fir_ext_Array_get!InternalBorrowed, `fir_ext_Array_get!Internal]
+    guard <| installBounds descriptor reporting == reporting
 
 end Fir.Wasm.Emit.ResidentPanicReport
