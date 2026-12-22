@@ -1,5 +1,6 @@
 import FirBlueprint.Targets.ScalarRouting.Route
 import FirBlueprint.Targets.ScalarRouting.Remember
+import FirBlueprint.Targets.ScalarRouting.Physical
 import Fir.LeanIR.InterpreterExamples
 import FirTalos.TrustAuditCore
 
@@ -80,6 +81,31 @@ theorem afterReturn :
     exact .cons .uint8 (.cons .uint8 (.cons .uint64 (.cons .uint64 .nil)))
   exact (a.trap_iff host typed).mp ⟨9, by cbv⟩
 
+/-- A foreign caller with a byte selector and one Float argument. Even
+with no hypothesis on the program's branch coverage, a successful call
+must return that Float, with the same sign and NaN bits. -/
+theorem singleFloat {p : ImpureProgram} {e : Name} (a : Artifact p e)
+    (params : a.params = #[.uint8, .float]) (result : a.result = .float)
+    (host : ConcreteExternalImpl) (tag : UInt32) (narrow : tag.toNat < 256) (bits : UInt64)
+    {gas words st}
+    (hit : _root_.Wasm.run gas a.compiled.target.wasmModule a.index (a.initial host)
+      [.f64 bits, .i32 tag] a.compiled.hosts.env = .Success words st) :
+    words = [.f64 bits] ∧ st = a.initial host := by
+  obtain ⟨xs, unique, use⟩ := a.raw_agreement (stack := [.f64 bits, .i32 tag])
+    (by rw [params]; exact .cons narrow (.cons trivial .nil))
+  obtain ⟨agreement, same⟩ := use host
+  obtain ⟨_, _, _, pair⟩ := agreement.reflects
+    ((same gas).trans (congrArg some hit)) (by nofun)
+  rcases pair with ⟨_, raw, stack, i, _, r, _, kind, _, wire, value⟩ | ⟨_, trap⟩
+  · cases r
+    cases Option.some.inj (wire.symm.trans ((unique xs).mpr rfl))
+    rw [params, result] at kind
+    match i with
+    | 0 => simp at kind
+    | 1 => exact ⟨by cases value; rfl, rfl⟩
+    | i + 2 => simp at kind
+  · contradiction
+
 -- An unranked simulation can match the loop by taking no target steps.
 private def spin : ObservableTransitionSystem.{0, 0} where
   State := Unit
@@ -105,6 +131,7 @@ theorem unrankable :
 
 run_cmd do
   for endpoint in #[``compile_correct, ``Artifact.agreement, ``Artifact.trap_iff, ``afterReturn,
+      ``singleFloat, ``Artifact.raw_agreement,
       ``LinkedAt.returnsWithin, ``Preserves.firstResume, ``Tracks.call, ``Tracks.beforeNext,
       ``Route.verified, ``Remember.verified] do
     FirTalos.TrustAudit.check endpoint FirTalos.TrustAudit.standardAxioms

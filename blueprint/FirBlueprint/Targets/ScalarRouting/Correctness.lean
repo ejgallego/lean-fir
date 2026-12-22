@@ -61,20 +61,23 @@ private theorem sourceSettles {n obs}
     exact .inr ((done_mono eq (Nat.le_max_left m n)).symm.trans
       (done_mono done (Nat.le_max_right m n)))
 
-private theorem stable {host : ConcreteExternalImpl} {result}
-    (fixed : ∃ bound, ∀ gas ≥ bound, a.run? host xs gas = some result)
-    (gas : Nat) : a.run? host xs gas = some .OutOfFuel ∨ a.run? host xs gas = some result := by
-  obtain ⟨bound, eventual⟩ := fixed
-  have high := eventual (max gas bound) (Nat.le_max_right _ _)
-  unfold Image.run? at high ⊢
-  cases wire : a.encode xs <;> rw [wire] at high
-  · contradiction
-  case some inputs =>
-    have eq := Option.some.inj high
-    by_cases out : _root_.Wasm.run gas a.compiled.target.wasmModule a.index
-        (a.initial host) inputs a.compiled.hosts.env = .OutOfFuel
-    · exact .inl (congrArg some out)
-    · exact .inr (congrArg some ((_root_.Wasm.run_fuel_mono (Nat.le_max_left gas bound) out).symm.trans eq))
+/-- Once the runner has a stable answer, every smaller budget either
+exhausts or gives that same answer. -/
+theorem Settles.wasm {m index inputs env result limit} {st : _root_.Wasm.Store Host}
+    (high : ∀ g ≥ limit, _root_.Wasm.run g m index st inputs env = result) :
+    Settles (fun g => _root_.Wasm.run g m index st inputs env) (· = .OutOfFuel) result :=
+  ⟨⟨limit, high⟩, fun gas => Classical.or_iff_not_imp_left.mpr fun done =>
+    (_root_.Wasm.run_fuel_mono (Nat.le_max_left gas limit) done).symm.trans
+      (high _ (Nat.le_max_right _ _))⟩
+
+/-- At a fresh entry the argument relation fixes the entire physical
+stack, including its order. -/
+theorem Artifact.encoding {inputs} :
+    a.encode xs = some inputs ↔
+      ConstructorArgumentsRelated (initialWitness #[] #[]) a.params.toList inputs.reverse xs.toList := by
+  obtain ⟨d, _, _, _, _, kinds, _⟩ := a.correct.source.entry
+  simpa [Image.encode, freshInputs?, kinds] using
+    (freshInputs?_iff #[] #[] (args := xs) (inputs := inputs) kinds)
 
 /-- No coverage, source progress or termination premise. Exhaustion of one
 budget alone determines nothing. If either runner answers, the other has a
@@ -86,14 +89,11 @@ theorem Artifact.agreement (host : ConcreteExternalImpl)
   rcases cases with ⟨safe, all⟩ | ⟨_, n, _, _, _, missing, trap⟩
   · rcases all host with ⟨n, v, returned, ⟨_, member⟩, raw, _, post, bound, answer⟩ | ⟨_, _, loop⟩
     · right
-      have fixed : ∃ m, ∀ g ≥ m, a.run? host xs g = some (.Success [raw] (a.initial host)) :=
-        ⟨bound, fun g le => by simp [Image.run?, encoded, answer g le]⟩
-      refine ⟨_, _, .inl ?_, sourceSettles returned, fixed, stable a fixed⟩
-      obtain ⟨d, _, found, _, _, kinds, kind⟩ := a.correct.source.entry
+      refine ⟨_, .Success [raw] (a.initial host), .inl ?_, sourceSettles returned,
+        by simpa [Settles, Image.run?, encoded] using Settles.wasm answer⟩
+      obtain ⟨_, _, found, _, _, _, kind⟩ := a.correct.source.entry
       have scalar := (a.correct.source.fragment.scalar found).1 _ kind
-      have fresh : freshInputs? p d xs = some inputs := by
-        simpa [freshInputs?, kinds, Image.encode] using encoded
-      have wire := (freshInputs?_iff #[] #[] kinds).mp fresh
+      have wire := a.encoding.mp encoded
       obtain ⟨_, _, _, _, phys, eq⟩ := (show RefinedReturnPost {} v a.result [] (a.initial host) [raw] from post)
       cases eq
       obtain ⟨i, kind, arg, val⟩ := sameArgument scalar wire member phys
@@ -101,9 +101,21 @@ theorem Artifact.agreement (host : ConcreteExternalImpl)
     · exact .inl ⟨fun n => ⟨_, loop.source n⟩,
         fun gas => by simp [Image.run?, encoded, loop.exhausted gas]⟩
   · obtain ⟨_, _, _, _, _, bound, traps⟩ := trap host
-    have fixed : ∃ m, ∀ g ≥ m, a.run? host xs g = some (.Trap (a.initial host) "unreachable") :=
-      ⟨bound, fun g le => by simp [Image.run?, encoded, traps g le]⟩
-    exact .inr ⟨_, _, .inr ⟨rfl, rfl⟩, sourceSettles ((missing (n+2) _).mpr ⟨le_rfl, rfl⟩), fixed, stable a fixed⟩
+    refine .inr ⟨_, _, .inr ⟨rfl, rfl⟩, sourceSettles ((missing (n+2) _).mpr ⟨le_rfl, rfl⟩), ?_⟩
+    simpa [Settles, Image.run?, encoded] using Settles.wasm traps
+
+/-- Reflect a response at any one target budget into a source execution.
+There is no relationship required between the two budgets. -/
+theorem Agreement.reflects {img : Image} {host gas result}
+    (agree : Agreement p e img xs host)
+    (hit : img.run? host xs gas = some result) (answered : result ≠ .OutOfFuel) :
+    ∃ n obs, runProgram n rejectExternals p e xs = .done obs ∧ Answer img xs host obs result := by
+  rcases agree with ⟨_, all⟩ | ⟨obs, reply, pair, ⟨⟨n, src⟩, _⟩, _, target⟩
+  · exact (answered (Option.some.inj (hit.symm.trans (all gas)))).elim
+  rcases target gas with out | eq
+  · exact (answered (Option.some.inj (hit.symm.trans out))).elim
+  cases Option.some.inj (hit.symm.trans eq)
+  exact ⟨n, obs, src n le_rfl, pair⟩
 
 /-- These two executable diagnostics correspond on this fragment.
 The general runtime fault policy is independent of this result. -/
@@ -111,23 +123,22 @@ theorem Artifact.trap_iff (host : ConcreteExternalImpl)
     (typed : SemanticValuesAtAbi a.params.toList xs.toList) :
     (∃ n, runProgram n rejectExternals p e xs = .done ⟨.fault .invalidCases, [], 0, #[]⟩) ↔
     ∃ gas, a.run? host xs gas = some (.Trap (a.initial host) "unreachable") := by
-  rcases a.agreement host typed with ⟨source, target⟩ | ⟨_, _, pair, ⟨⟨n, src⟩, srcAll⟩, ⟨k, tgt⟩, all⟩
-  · constructor
-    · rintro ⟨n, done⟩
-      obtain ⟨_, next⟩ := source n
+  have agree := a.agreement host typed
+  constructor
+  · rintro ⟨fuel, done⟩
+    rcases agree with ⟨source, _⟩ | ⟨_, _, pair, ⟨_, replies⟩, ⟨k, tgt⟩, _⟩
+    · obtain ⟨_, next⟩ := source fuel
       dsimp only at next
       rw [done] at next
       contradiction
-    · rintro ⟨g, trap⟩
-      rw [target g] at trap
-      cases trap
-  · rcases pair with ⟨v, _, _, _, rfl, rfl, _⟩ | ⟨rfl, rfl⟩
-    · constructor
-      · rintro ⟨fuel, done⟩
-        rcases srcAll fuel with ⟨_, eq⟩ | eq <;> dsimp only at eq <;> rw [done] at eq <;> cases eq
-      · rintro ⟨g, hit⟩
-        rcases all g with eq | eq <;> rw [hit] at eq <;> cases eq
-    · exact ⟨fun _ => ⟨k, tgt k le_rfl⟩, fun _ => ⟨n, src n le_rfl⟩⟩
+    rcases pair with ⟨v, _, _, _, rfl, _⟩ | ⟨_, rfl⟩
+    · rcases replies fuel with ⟨_, eq⟩ | eq <;> dsimp only at eq <;> rw [done] at eq <;> cases eq
+    · exact ⟨k, tgt k le_rfl⟩
+  · rintro ⟨gas, hit⟩
+    obtain ⟨n, _, done, pair⟩ := agree.reflects hit (by nofun)
+    rcases pair with ⟨_, _, _, _, _, eq, _⟩ | ⟨rfl, _⟩
+    · contradiction
+    · exact ⟨n, done⟩
 
 /-- Production success on eligible source syntax fixes a single executable
 artifact. Its wrapper rejects exactly the source vectors outside the

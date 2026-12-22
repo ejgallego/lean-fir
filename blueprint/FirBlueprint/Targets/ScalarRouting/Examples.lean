@@ -43,10 +43,7 @@ theorem Behavior.returned64
     obtain ⟨_, _, post, limit, runs⟩ := hit
     cases RefinedReturnPost.uint64_values post
     obtain ⟨_, _, _, clear, _⟩ := post
-    refine ⟨clear, ⟨limit, runs⟩, fun gas => ?_⟩
-    exact Classical.or_iff_not_imp_left.mpr fun responded =>
-      (_root_.Wasm.run_fuel_mono (Nat.le_max_left gas limit) responded).symm.trans
-        (runs _ (Nat.le_max_right _ _))
+    exact ⟨clear, Settles.wasm runs⟩
   · rw [loop.source n] at completed
     contradiction
 
