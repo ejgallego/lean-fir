@@ -7,8 +7,8 @@ open Lean
 open Lean.Compiler
 
 private def panicErasedParam : FVarId := ⟨`panicErased⟩
-private def panicMessageParam : FVarId := ⟨`panicMessage⟩
 private def panicDefaultParam : FVarId := ⟨`panicDefault⟩
+private def panicMessageParam : FVarId := ⟨`panicMessage⟩
 
 inductive LinkError where
   | invalidInput (error : SymbolicError)
@@ -49,12 +49,14 @@ private def externalTypes? (declaration : Name) : Option ExternalTypes :=
   else
     none
 
+/-- The parameters follow final LCNF, `panicCore ◾ default msg`: the erased
+type, the borrowed default and the owned message String. -/
 def panicFunction : Function := {
   name := externalName `panicCore
   params := #[
     (panicErasedParam, .erased),
-    (panicMessageParam, .tobject),
-    (panicDefaultParam, .object)]
+    (panicDefaultParam, .tobject),
+    (panicMessageParam, .object)]
   results := #[.tobject]
   locals := #[]
   body := [.unreachable] }
