@@ -133,7 +133,7 @@ rest of this same execution produces the final answer. -/
 def Resumption (p : ImpureProgram) (entry : Name) (xs : Array Value) (c : UnifiedCompilation)
     (st : _root_.Wasm.Store Host) (index : Nat) (fn : _root_.Wasm.Function)
     (inputs : List _root_.Wasm.Value) (callee : Name) (vs : Array Value)
-    (s child back : MachineState) (reply answer : Value)
+    (s child back : MachineState) (result : AbiKind) (reply answer : Value)
     (inside outside : _root_.Wasm.Locals → Prop) : Prop :=
   let step := StructuredWasmStep c.target.wasmModule c.hosts.env
   (∃ n, runProgram n rejectExternals p entry xs = .outOfFuel s) ∧
@@ -148,7 +148,8 @@ def Resumption (p : ImpureProgram) (entry : Name) (xs : Array Value) (c : Unifie
     depth start.frames = 1 ∧ depth t.frames = 0 ∧
     ∃ e : CallEntry p c.symbolic c.target c.hosts rejectExternals .uint64 (witness c)
         callee vs s child t start,
-      e.resume reply = back ∧ e.Resumes reply l ∧ e.resultIndex = 4 ∧
+      e.row.sourceResultKind = result ∧ e.resume reply = back ∧ e.Resumes reply l ∧
+      e.resultIndex = 4 ∧
       inside (e.row.targetFunction.toLocals e.operands) ∧ outside l ∧
       Finished c.target c.hosts index ⟨t.store, .running l e.tail, t.frames⟩
         st inputs {} answer .uint64 []
@@ -168,7 +169,7 @@ private theorem twoSteps {child y : MachineState} {v n}
     | refl => simp [eq] at done
     | step => omega
 
-theorem resumption {p e c st index fn xs inputs s child y back callee vs reply answer}
+theorem resumption {p e c st index fn xs inputs s child y back callee vs result reply answer}
     {inside outside : _root_.Wasm.Locals → Prop}
     (proof : Preserves p e c st index fn .uint64 xs inputs)
     (order : layout c.symbolic = true)
@@ -176,6 +177,7 @@ theorem resumption {p e c st index fn xs inputs s child y back callee vs reply a
     (value : obs.outcome = .returned answer)
     {n} (seen : runProgram (n+1) rejectExternals p e xs = .outOfFuel s)
     (site : s.control = .invokeName callee vs)
+    (kind : (p.findDecl? callee).bind effectiveDeclarationResultKind? = some result)
     (saved : ∃ cont, s.frames = [.bind (slotId 5) cont s.env s.joins])
     (enter : executeStep rejectExternals s = .next child)
     (starts : ∃ cs, child.control = .code (.cases cs))
@@ -183,16 +185,18 @@ theorem resumption {p e c st index fn xs inputs s child y back callee vs reply a
     (yielded : y.control = .yielded reply) (stack : y.frames = child.frames)
     (pop : executeStep rejectExternals y = .next back)
     (read : Reads c.symbolic child inside) (restored : Reads c.symbolic back outside) :
-    Resumption p e xs c st index fn inputs callee vs s child back reply answer inside outside := by
-  obtain ⟨k, t, initial, link, _⟩ := proof.cut seen
-  obtain ⟨i, le, last, r, tail, _, _, hit, _, sub, _, start, call, live, entry, step, l, resumes⟩ :=
-    link.returnsWithin proof.fragment site enter
-      (FirBlueprint.Targets.SourceFuel.exhausted_iff.mp path) yielded stack
-  have eq := Nat.le_antisymm le (twoSteps starts sub hit)
+    Resumption p e xs c st index fn inputs callee vs s child back result reply answer inside outside := by
+  obtain ⟨k, t, initial, link, finish, child', i, last, r, _, invoked, hit, _,
+      sub, first, start, call, live, entry, step, l, resumes⟩ :=
+    proof.firstResume seen site done value
+  cases ExecResult.next.inj (invoked.symm.trans enter)
+  have observed := FirBlueprint.Targets.SourceFuel.exhausted_iff.mp path
+  have eq := (first (twoSteps starts sub hit) observed).2 _ yielded stack
   subst i
-  cases tail
+  cases RunResult.outOfFuel.inj ((FirBlueprint.Targets.SourceFuel.exhausted_iff.mpr sub).symm.trans path)
   cases Control.yielded.inj (hit.symm.trans yielded)
   have backEq := ExecResult.next.inj (step.symm.trans pop)
+  rw [entry.found, Option.bind_some, entry.row.sourceResultSelected] at kind
   obtain ⟨_, pending⟩ := saved
   have resultId := (Frame.bind.inj (List.cons.inj (entry.pending.symm.trans pending)).1).1
   obtain ⟨_, _, f, _, ⟨spec⟩, _, _, slotEq, _⟩ := entry.slot
@@ -203,14 +207,14 @@ theorem resumption {p e c st index fn xs inputs s child y back callee vs reply a
   rw [entry.sameFrames, pending] at levels
   have below : depth t.frames = 0 := by rw [entry.pushed] at levels; exact Nat.succ.inj levels
   refine ⟨⟨_, seen⟩, enter, ⟨_, _, sub, yielded, stack, pop⟩,
-    k, t, start, l, initial, link, call, levels, below, entry, backEq, resumes, resultSlot, ?_, ?_⟩
+    k, t, start, l, initial, link, call, levels, below, entry, Option.some.inj kind, backEq,
+    resumes, resultSlot, ?_, ?_⟩
   · cases StructuredWasmControl.running.inj (running.symm.trans entry.entered) |>.1
     exact read mem aligned
   obtain ⟨_, _, _, _, path, _, endPath, _, _, after⟩ := resumes
   obtain ⟨_, _, ⟨_, _, _, member, control, locals⟩, _⟩ :=
     atCode after.paired (code := entry.continuation) rfl
-  obtain ⟨_, finish⟩ := proof.finite done value
-  refine ⟨?_, (((finish.after initial).after (.single call)).after path).after endPath⟩
+  refine ⟨?_, ((finish.after (.single call)).after path).after endPath⟩
   cases StructuredWasmControl.running.inj control |>.1
   rw [← backEq] at restored
   exact restored member locals

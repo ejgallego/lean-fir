@@ -105,7 +105,8 @@ theorem unrankable :
 
 run_cmd do
   for endpoint in #[``compile_correct, ``Artifact.agreement, ``Artifact.trap_iff, ``afterReturn,
-      ``LinkedAt.returnsWithin, ``Route.verified, ``Remember.verified] do
+      ``LinkedAt.returnsWithin, ``Preserves.firstResume, ``Tracks.call, ``Tracks.beforeNext,
+      ``Route.verified, ``Remember.verified] do
     FirTalos.TrustAudit.check endpoint FirTalos.TrustAudit.standardAxioms
 
 end Fir.Scalar.Tests

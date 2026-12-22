@@ -12,7 +12,7 @@ open FirBlueprint.Targets.SourceFuel
 
 The child accepts two flags and can recurse without returning. When
 it does return, the caller must still have its two saved words and
-must use the reply to pick one of them.
+execute the continuation that branches on the reply.
 -/
 
 namespace Fir.Scalar.Examples.Remember
@@ -110,7 +110,7 @@ Slots zero and one in the child hold the two byte arguments. -/
 def Restored (c : UnifiedCompilation) (st : _root_.Wasm.Store Host) (index : Nat) (fn : _root_.Wasm.Function)
     (b : Bool) (x y : UInt64) : Prop :=
   Resumption prog ``remember (args false b x y) c st index fn (wire false b x y) ``testFlag #[bit false, bit b]
-    (staged b x y) (entered b x y) (resumed b x y) (bit b) (word (if b then x else y))
+    (staged b x y) (entered b x y) (resumed b x y) .uint8 (bit b) (word (if b then x else y))
     (fun l => l.get 0 = some (.i32 0) ∧ l.get 1 = some (.i32 (if b then 1 else 0)))
     (fun l => l.get 2 = some (.i64 x) ∧ l.get 3 = some (.i64 y) ∧
       l.get 4 = some (.i32 (if b then 1 else 0)))
@@ -122,7 +122,7 @@ theorem restores {c st index fn b x y} (ok : checkUnifiedCompilation prog = .ok 
   rw [ok] at order
   have slots : layout c.symbolic = true := Option.some.inj order
   apply resumption (child := entered b x y) (back := resumed b x y)
-    proof slots (returned b x y) rfl (n := 1) (atCall b x y) rfl ⟨_, rfl⟩
+    proof slots (returned b x y) rfl (n := 1) (atCall b x y) rfl (by cbv) ⟨_, rfl⟩
     (by cbv) ⟨_, rfl⟩ (y := {entered b x y with control := .yielded (bit b)})
     (by cbv) rfl rfl (by cbv)
   · intro w f l mem aligned

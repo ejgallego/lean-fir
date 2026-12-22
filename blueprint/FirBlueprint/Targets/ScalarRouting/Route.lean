@@ -91,7 +91,7 @@ the caller has both original words and the reply in the fifth slot. -/
 def Swapped (c : UnifiedCompilation) (st : _root_.Wasm.Store Host) (index : Nat) (fn : _root_.Wasm.Function)
     (x y : UInt64) : Prop :=
   Resumption prog ``routeOrSpin (args true false x y) c st index fn (wire true false x y) ``routeOrSpin
-    (args false false y x) (staged x y) (entered x y) (back x y) (word y) (word y)
+    (args false false y x) (staged x y) (entered x y) (back x y) .uint64 (word y) (word y)
     (fun l => l.get 0 = some (.i32 0) ∧ l.get 1 = some (.i32 0) ∧
       l.get 2 = some (.i64 y) ∧ l.get 3 = some (.i64 x))
     (fun l => l.get 0 = some (.i32 1) ∧ l.get 1 = some (.i32 0) ∧
@@ -104,7 +104,7 @@ theorem swap {c st index fn x y} (ok : checkUnifiedCompilation prog = .ok c)
   rw [ok] at order
   have slots : layout c.symbolic = true := Option.some.inj order
   apply resumption (child := entered x y) (back := back x y)
-    proof slots (resumed x y) rfl (n := 2) (atCall x y) rfl ⟨_, rfl⟩
+    proof slots (resumed x y) rfl (n := 2) (atCall x y) rfl (by cbv) ⟨_, rfl⟩
     (by cbv) ⟨_, rfl⟩ (y := {entered x y with control := .yielded (word y)})
     (by cbv) rfl rfl (by cbv)
   · intro w f l mem aligned
