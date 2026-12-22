@@ -70,6 +70,7 @@ structure Preserves (p : ImpureProgram) (e : Name) (c : UnifiedCompilation)
   fragment : Fragment p
   exportRow : Export c e index fn
   encoding : ∃ d, p.findDecl? e = some d ∧ freshInputs? p d xs = some inputs
+  initial : Active p (initialState p e xs {})
   start : ∃ s,
     executeStep rejectExternals (initialState p e xs {}) = .next s ∧
     LinkedAt p c.symbolic c.target c.hosts rejectExternals root (witness c) {} store s
@@ -122,7 +123,9 @@ theorem forward (fragment : Fragment p)
       ← entry.1, List.take_left] using relation
   have active : Active p (sourceCodeState ctx {} env body) :=
     ⟨spec.contextProgram, fragment.closed found code, by simp [sourceCodeState]⟩
-  refine ⟨fragment, exported, ⟨_, found, encoded⟩, ?_, entry.1, ?_, ?_⟩
+  have typed := ((freshInputs?_domain kinds).mp ⟨_, encoded⟩).1
+  refine ⟨fragment, exported, ⟨_, found, encoded⟩, .initial found code pos kinds typed,
+    ?_, entry.1, ?_, ?_⟩
   · have h := initial
     rw [List.append_nil] at h
     exact ⟨_, step, active, h, rfl, rfl⟩

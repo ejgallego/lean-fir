@@ -35,8 +35,7 @@ at every source step. -/
 theorem Pending.trim {i : Nat} (h : Pending src i)
     (trim : ∀ j, Trims (src.state j) (src.state (j+1))) :
     ∃ solo : SourceRun impl, solo.state 0 = {src.state i with frames := []} ∧
-      ∀ n, (src.state (i+n)).frames =
-        (solo.state n).frames ++ (src.state i).frames := by
+      ∀ n, src.state (i+n) = withFrameSuffix (solo.state n) (src.state i).frames := by
   let base := (src.state i).frames
   let Top := fun n => {fs // (src.state (i+n)).frames = fs ++ base}
   have step (n : Nat) (fs : Top n) :
@@ -48,9 +47,12 @@ theorem Pending.trim {i : Nat} (h : Pending src i)
     exact ⟨more, stack, by simp only [executeStep, head]; rfl⟩
   let parts : ∀ n, Top n := Nat.rec ⟨[], rfl⟩ fun n fs =>
     ⟨Classical.choose (step n fs), (Classical.choose_spec (step n fs)).1⟩
-  exact ⟨⟨fun n => {src.state (i+n) with frames := (parts n).val},
-    fun n => (Classical.choose_spec (step n (parts n))).2⟩, rfl,
-    fun n => (parts n).property⟩
+  refine ⟨⟨fun n => {src.state (i+n) with frames := (parts n).val},
+    fun n => (Classical.choose_spec (step n (parts n))).2⟩, rfl, fun n => ?_⟩
+  have stack : (src.state (i+n)).frames = (parts n).val ++ (src.state i).frames :=
+    (parts n).property
+  simp only [withFrameSuffix, ← stack]
+  rfl
 
 variable (src : SourceRun impl)
 
@@ -93,6 +95,7 @@ private theorem descend {i code}
     (shape : Body p code) (active : (src.state i).control = .code code)
     (pending : Pending src i) :
     ∃ j ≥ i, ∃ name args, (src.state j).control = .invokeName name args ∧
+      (∃ body, (src.state (j+1)).control = .code body) ∧
       binds (src.state (j+1)).frames = binds (src.state i).frames + 1 ∧
       Pending src (j+1) := by
   induction shape generalizing i with
@@ -102,11 +105,11 @@ private theorem descend {i code}
   | branch _ walk =>
     obtain ⟨alt, mem, step, _⟩ := branching (impl := impl) (src.step_next i) active
     have same : (src.state (i+1)).frames = (src.state i).frames := by rw [step]
-    obtain ⟨j, le, name, args, hit, count, child⟩ := walk alt mem
+    obtain ⟨j, le, name, args, hit, body, count, child⟩ := walk alt mem
       (i := i+1) (by rw [step]) (pending.later (Nat.le_succ _) same)
-    exact ⟨j, by omega, name, args, hit, same ▸ count, child⟩
+    exact ⟨j, by omega, name, args, hit, body, same ▸ count, child⟩
   | @call decl tail _ _ _ _ site positive found defined arity _ walk =>
-    obtain ⟨⟨vs, staged⟩, _, _, stack⟩ := enter src active site positive
+    obtain ⟨⟨vs, staged⟩, head, _, stack⟩ := enter src active site positive
       ((program i).symm ▸ found) defined arity
     by_cases h : ∃ j ≥ i+2, ∃ v, (src.state j).control = .yielded v ∧
         (src.state j).frames = (src.state (i+2)).frames
@@ -117,10 +120,47 @@ private theorem descend {i code}
           joins := (src.state i).joins, frames := (src.state i).frames } :=
         advanceAt src (i := j) (by simp only [coreStep, yielded, frames])
       have same : (src.state (j+1)).frames = (src.state i).frames := by rw [step]
-      obtain ⟨l, le', n, args, hit, count, child⟩ := walk (i := j+1)
+      obtain ⟨l, le', n, args, hit, body, count, child⟩ := walk (i := j+1)
         (by rw [step]) (pending.later (by omega) same)
-      exact ⟨l, by omega, n, args, hit, same ▸ count, child⟩
-    · exact ⟨i+1, Nat.le_succ _, _, vs, staged, by rw [stack]; rfl, h⟩
+      exact ⟨l, by omega, n, args, hit, body, same ▸ count, child⟩
+    · exact ⟨i+1, Nat.le_succ _, _, vs, staged, ⟨_, head⟩, by rw [stack]; rfl, h⟩
+
+/-- The root of an infinite run cannot yield. Repeatedly select the
+pending call in its body. This is a fact about the source alone. -/
+theorem pendingCalls {code}
+    (live : ∀ m, Active p (src.state m))
+    (active : (src.state 0).control = .code code) (empty : (src.state 0).frames = []) :
+    ∃ j : Nat → Nat, ∀ n, j n < j (n+1) ∧
+      (∃ name args, (src.state (j n)).control = .invokeName name args) ∧
+      Pending src (j n+1) ∧ binds (src.state (j n+1)).frames = n+1 := by
+  let Live := fun n i => (∃ c, (src.state i).control = .code c) ∧
+    Pending src i ∧ binds (src.state i).frames = n
+  let Point := fun n => {i // Live n i}
+  have first : Live 0 0 := by
+    refine ⟨⟨_, active⟩, ?_, by rw [empty]; rfl⟩
+    rintro ⟨j, _, v, term, stack⟩
+    have step : executeStep impl (src.state j) = .next (src.state (j+1)) := src.step_next j
+    simp only [executeStep, coreStep, term, stack, empty] at step
+    contradiction
+  have next (n) (a : Point n) : ∃ j ≥ a.val,
+      (∃ name args, (src.state j).control = .invokeName name args) ∧ Live (n+1) (j+1) := by
+    obtain ⟨⟨c, head⟩, pending, level⟩ := a.property
+    have ready := (live a.val).ready
+    rw [head, Ready] at ready
+    obtain ⟨j, le, name, args, stage, body, deep, child⟩ :=
+      descend src (fun m => (live m).program) ready head pending
+    exact ⟨j, le, ⟨name, args, stage⟩, body, child, by rw [deep, level]⟩
+  let seq : ∀ n, Point n := Nat.rec ⟨0, first⟩ fun n a =>
+    ⟨Classical.choose (next n a) + 1, (Classical.choose_spec (next n a)).2.2⟩
+  let j := fun n => Classical.choose (next n (seq n))
+  have chosen (n) : (seq n).val ≤ j n ∧
+      (∃ name args, (src.state (j n)).control = .invokeName name args) ∧ Live (n+1) (j n+1) :=
+    Classical.choose_spec (next n (seq n))
+  refine ⟨j, ?_⟩
+  intro n
+  have later : j n + 1 ≤ j (n+1) := (chosen (n+1)).1
+  obtain ⟨_, ⟨name, args, staged⟩, _, stays, count⟩ := chosen n
+  exact ⟨later, ⟨name, args, staged⟩, stays, count⟩
 
 variable {sym : Fir.Wasm.Module} {target : FirTalos.AdaptedModule} {hosts : ResolvedHosts}
   {root : AbiKind} {w : RefinementWitness} {dst : TargetRun target hosts} {k : Nat → Nat}
@@ -134,11 +174,11 @@ theorem Tracks.held {i code}
     (∀ j ≥ i, (src.state i).frames <:+ (src.state j).frames) ∧
     (∀ m ≥ k i, (dst.state (k i)).frames <:+ (dst.state m).frames) := by
   obtain ⟨solo, start, top⟩ := pending.trim fun n =>
-    ((run.link n).active.next run.fragment (src.step_next n)).2.2
+    ((run.link n).active.next run.fragment (src.step_next n)).2.2.trim
   constructor
   · intro j le
     obtain ⟨n, rfl⟩ := Nat.exists_eq_add_of_le le
-    exact ⟨_, (top n).symm⟩
+    exact ⟨_, (congrArg MachineState.frames (top n)).symm⟩
   obtain ⟨result, pair⟩ := (atCode (run.link i).paired active).isolate
   have live : Active p {src.state i with frames := []} :=
     ⟨(run.link i).active.program, (run.link i).active.ready, by simp⟩
@@ -156,44 +196,19 @@ def Descent (src : SourceRun impl) (dst : TargetRun target hosts) (k : Nat → N
     let i := j n
     i < j (n+1) ∧ k i < k (j (n+1)) ∧
     (∃ name args, (src.state i).control = .invokeName name args) ∧
+    Pending src (i+1) ∧
     depth (dst.state (k i)).frames = n ∧ depth (dst.state (k i + 1)).frames = n+1 ∧
     (∀ m ≥ i+1, (src.state (i+1)).frames <:+ (src.state m).frames) ∧
     (∀ j ≥ k i + 1, (dst.state (k i + 1)).frames <:+ (dst.state j).frames)
 
-/-- The root of an infinite run cannot yield. Repeatedly select the
-pending call in its body and use the actual matched transition. -/
+/-- Match every persistent call with its real target transition. -/
 theorem Tracks.descent {code}
     (run : Tracks p sym target hosts impl root w src dst k)
     (active : (src.state 0).control = .code code) (empty : (src.state 0).frames = []) :
     Descent src dst k := by
-  let Live := fun n i => (∃ c, (src.state i).control = .code c) ∧
-    Pending src i ∧ binds (src.state i).frames = n
-  let Point := fun n => {i // Live n i}
-  have first : Live 0 0 := by
-    refine ⟨⟨_, active⟩, ?_, by rw [empty]; rfl⟩
-    rintro ⟨j, _, v, term, stack⟩
-    have step : executeStep impl (src.state j) = .next (src.state (j+1)) := src.step_next j
-    simp only [executeStep, coreStep, term, stack, empty] at step
-    contradiction
-  have next (n) (a : Point n) : ∃ j ≥ a.val,
-      (∃ name args, (src.state j).control = .invokeName name args) ∧ Live (n+1) (j+1) := by
-    obtain ⟨⟨c, head⟩, pending, level⟩ := a.property
-    have ready := (run.link a.val).active.ready
-    rw [head, Ready] at ready
-    obtain ⟨j, le, name, args, stage, deep, child⟩ :=
-      descend src (fun m => (run.link m).active.program) ready head pending
-    obtain ⟨_, ⟨entry⟩⟩ := run.enter stage
-    exact ⟨j, le, ⟨name, args, stage⟩, ⟨_, entry.active⟩, child, by rw [deep, level]⟩
-  let seq : ∀ n, Point n := Nat.rec ⟨0, first⟩ fun n a =>
-    ⟨Classical.choose (next n a) + 1, (Classical.choose_spec (next n a)).2.2⟩
-  let j := fun n => Classical.choose (next n (seq n))
-  have chosen (n) : (seq n).val ≤ j n ∧
-      (∃ name args, (src.state (j n)).control = .invokeName name args) ∧ Live (n+1) (j n+1) :=
-    Classical.choose_spec (next n (seq n))
-  refine ⟨j, ?_⟩
-  intro n
-  have later : j n + 1 ≤ j (n+1) := (chosen (n+1)).1
-  obtain ⟨_, ⟨name, args, staged⟩, _, stays, count⟩ := chosen n
+  obtain ⟨j, chain⟩ := pendingCalls src (fun i => (run.link i).active) active empty
+  refine ⟨j, fun n => ?_⟩
+  obtain ⟨later, ⟨name, args, staged⟩, stays, count⟩ := chain n
   obtain ⟨one, ⟨entry⟩⟩ := run.enter staged
   have deep := ((atCode (run.link _).paired entry.active).calls).trans count
   have before : depth (dst.state (k (j n))).frames = n := by
@@ -201,7 +216,7 @@ theorem Tracks.descent {code}
     exact Nat.succ.inj deep
   have lt := run.mono _ _ later
   rw [one] at lt deep
-  refine ⟨later, lt, ⟨name, args, staged⟩, before, deep, ?_⟩
+  refine ⟨later, lt, ⟨name, args, staged⟩, stays, before, deep, ?_⟩
   have h := run.held entry.active stays
   rw [one] at h
   exact h
@@ -212,7 +227,7 @@ theorem Descent.unbounded {src : SourceRun impl} (spine : Descent src dst k) :
     ∀ limit, ∃ start, ∀ m ≥ start, limit < depth (dst.state m).frames := by
   obtain ⟨j, chain⟩ := spine
   intro limit
-  obtain ⟨_, _, _, _, count, _, held⟩ := chain limit
+  obtain ⟨_, _, _, _, _, count, _, held⟩ := chain limit
   refine ⟨k (j limit) + 1, ?_⟩
   intro m bound
   calc

@@ -114,16 +114,6 @@ theorem Preserves.behavior
     exact .inl ⟨n, v, eq, ok, runs⟩
   · exact .inr (forward.diverges done)
 
-theorem Preserves.loop
-    (safe : Safety.Safe NamedSafety.closed (fun _ => False) (initialState p e args {})) :
-    MatchedLoop p e c st index fn abi args inputs := by
-  apply forward.diverges
-  rintro ⟨n, o, done⟩
-  have admitted := safe.run (NamedSafety.serves_closed rejectExternals) n
-  unfold runProgram at done
-  rw [done] at admitted
-  exact admitted.elim fun _ h => h.2
-
 omit forward in
 theorem Finished.atGas {target hosts v origin}
     (hit : Finished target hosts index origin st inputs {} v abi [])

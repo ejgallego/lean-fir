@@ -1,7 +1,7 @@
 import FirBlueprint.Targets.ScalarRouting.Examples
 
 open Lean Lean.Compiler Lean.Elab Command
-open Fir.LeanIR Fir.LeanIR.Impure Fir.LeanIR.Impure.NamedProgress
+open Fir.LeanIR Fir.LeanIR.Impure
 open Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Correctness
 open FirBlueprint.Targets.UnifiedFragment
 open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
@@ -34,29 +34,14 @@ noncomputable def sourceBody : LCNF.Code .impure :=
     | .code c => some c
     | _ => none).get (by rfl)
 
-/-- Only the self-permuting call needs a separate invariant. -/
-inductive Requests : Calls where
-  | spin (x y : UInt64) : Requests ``routeOrSpin (args true true x y) (fun _ => False)
-
-theorem capturedValid : Valid prog Requests := by
-  intro name inputs result h
-  cases h with
-  | spin x y =>
-    let env : Env := [(slotId 4, word y), (slotId 3, word x),
-                      (slotId 2, bit true), (slotId 1, bit true)]
-    refine ⟨sourceDecl, sourceBody, env, rfl, rfl, Nat.zero_lt_succ 3, rfl, rfl, ?_⟩
-    apply Block.branch (tag := 1) rfl rfl
-    exact Block.call rfl (by cbv) (.spin y x) (fun _ => False.elim)
-
 theorem admitted : admitSource prog ``routeOrSpin = true ∧ accepts prog [0, 1] = true := by cbv
 theorem result : effectiveDeclarationResultKind? sourceDecl = some .uint64 := by cbv
-theorem encodedAll (a b : Bool) (x y : UInt64) :
-    freshInputs? prog sourceDecl (args a b x y) = some (wire a b x y) := by
-  cases a <;> cases b <;> cbv
+theorem params :
+    declarationParameterKinds? prog sourceDecl = some #[.uint8, .uint8, .uint64, .uint64] := by cbv
 
-theorem immediate (x y : UInt64) (b : Bool) :
-    runProgram 4 rejectExternals prog ``routeOrSpin (args false b x y) =
-      .done ⟨.returned (word x), [], 0, #[]⟩ := by cases b <;> rfl
+theorem immediate (x y : UInt64) (b : UInt8) :
+    runProgram 4 rejectExternals prog ``routeOrSpin (bytes 0 b x y) =
+      .done ⟨.returned (word x), [], 0, #[]⟩ := by cbv
 
 theorem resumed (x y : UInt64) :
     runProgram 9 rejectExternals prog ``routeOrSpin (args true false x y) =
@@ -270,32 +255,34 @@ theorem repeated {c : UnifiedCompilation} {f : _root_.Wasm.Function}
   exact ⟨later, live.store, link.store.trans live.store.symm,
     prev, exactDepth, further, entered, _, _, _, _, ready, rfl, saved⟩
 
-/-- Every typed input to the captured program. One compilation covers
-immediate return, return after one recursive invocation, and infinite
-recursion with alternating words on the same target path. -/
+/-- One compilation covers both Boolean flags and all word pairs.
+With the first byte zero, even a second byte outside the Boolean range
+is unused. With both flags set, the same target path keeps exchanging
+the two words. -/
 theorem verified :
     ∃ c, checkUnifiedCompilation prog = .ok c ∧
       ∃ f, Export c ``routeOrSpin 0 f ∧
       ∀ (host : ConcreteExternalImpl) (x y : UInt64),
       let st := initialStore c.symbolic c.target.wasmModule host
-      (∀ b, Returns64 c st 0 (wire false b x y) x) ∧
+      (∀ b : UInt8, Returns64 c st 0 (stack 0 b x y) x) ∧
       Swapped c st 0 f x y ∧
       Returns64 c st 0 (wire true false x y) y ∧
       ∃ src dst, Loop prog ``routeOrSpin c st 0 f .uint64 (args true true x y)
         (wire true true x y) src dst ∧
         Repeated dst f x y := by
-  obtain ⟨c, i, fn, ok, row, all⟩ := checkedWords admitted rfl result encodedAll
+  obtain ⟨c, i, fn, ok, row, all⟩ := checkedWords admitted.1 rfl params result
   obtain ⟨exported, _, _⟩ := actual ok
   have i0 := Option.some.inj (row.exported.symm.trans exported)
   subst i
   refine ⟨c, ok, fn, row, ?_⟩
   intro host x y st
   have use := all host
-  refine ⟨fun b => (use false b x y).2.returned64 (immediate x y b) rfl,
-    swap ok (use true false x y).1,
-    (use true false x y).2.returned64 (resumed x y) rfl, ?_⟩
+  refine ⟨fun b => (use 0 b x y).returned64 (immediate x y b) rfl,
+    swap ok (use 1 0 x y),
+    (use 1 0 x y).returned64 (resumed x y) rfl, ?_⟩
+  -- Two exchanges recover the same arguments in six steps.
   obtain ⟨src, dst, loop⟩ :=
-    Preserves.loop (use true true x y).1 (NamedProgress.Valid.safe capturedValid (.spin x y) {})
+    (use 1 1 x y).ofCycle (i := 0) (j := 5) (by cbv)
   exact ⟨src, dst, loop, repeated ok row loop⟩
 
 end Fir.Scalar.Examples.Route

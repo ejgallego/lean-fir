@@ -23,6 +23,14 @@ abbrev SourceRun (impl : ExternalImpl) := InfiniteTrajectory (sourceExecutionSys
 abbrev TargetRun (target : AdaptedModule) (hosts : ResolvedHosts) :=
   InfiniteTrajectory (StructuredWasmStep target.wasmModule hosts.env)
 
+theorem sourceWindow {src : SourceRun impl} (i n : Nat) :
+    ExecSteps impl n (src.state i) (src.state (i+n)) := by
+  induction n generalizing i with
+  | zero => exact .refl _
+  | succ n ih =>
+    rw [show i+(n+1) = i+1+n by omega]
+    exact .step (src.step_next i) (ih (i+1))
+
 /-- The same runtime, store, refinement witness and root ABI govern every
 cut. The cut function k may repeat a target index during a silent step.
 Each segment records evidence for exactly the chosen successor. -/

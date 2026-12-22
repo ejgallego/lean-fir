@@ -45,8 +45,26 @@ run_cmd do
       | throwError "expected a Float result"
     unless v == x do throwError "lost Float bits"
 
-private def raw (g b : UInt8) (x y : UInt64) : Array Value :=
-  #[.scalar (.uint8 g), .scalar (.uint8 b), word x, word y]
+-- The same helper is called twice with the same arguments. The first
+-- call is over by the time the second one starts.
+private def siblings : ImpureProgram :=
+  let call := LCNF.LetValue.fap `echo #[.fvar c]
+  let body : LCNF.Code .impure :=
+    .let (InterpreterExamples.letDecl (slotId 1) u64Type call) <|
+    .let (InterpreterExamples.letDecl (slotId 2) u64Type call) (.return (slotId 2))
+  { decls := #[
+      decl `pair #[param c u64Type] u64Type (.code body),
+      decl `echo #[param c u64Type] u64Type (.code (.return c))] }
+
+run_cmd do
+  let .ok a := compile siblings `pair | throwError "sibling program rejected"
+  let xs := #[word 17]
+  let atStep := requestAt siblings `pair xs
+  unless atStep 2 == some (`echo, xs) && atStep 6 == atStep 2 do
+    throwError "expected the same request twice"
+  if cycleAt siblings `pair xs 2 3 then throwError "two siblings do not imply divergence"
+  let some (.Success [.i64 17] _) := a.run? rejectExternalImpl xs 128
+    | throwError "sibling calls failed to return"
 
 -- Pass the checked captures as data. See FIR-BUG-wasm-none-retained-projection-codegen.
 run_cmd do
@@ -54,14 +72,46 @@ run_cmd do
   let keep ← liftCoreM <| Fir.Compiler.Lcnf.Reify.readDefinition ``Remember.prog
   let .ok a := compile route ``Route.routeOrSpin | throwError "route rejected"
   let .ok b := compile keep ``Remember.remember | throwError "remember rejected"
-  let run := fun (img : Image) g t => img.run? rejectExternalImpl (raw g t 42 99) 128
+  let run := fun (img : Image) g t => img.run? rejectExternalImpl (bytes g t 42 99) 128
   let some (.Success [.i64 99] _) := run a.toImage 1 0 | throwError "wrong swapped word"
   let some (.Success [.i64 42] _) := run b.toImage 0 1 | throwError "wrong restored word"
   let some .OutOfFuel := run a.toImage 1 1 | throwError "unexpected answer"
+  unless cycleAt route ``Route.routeOrSpin (bytes 1 1 42 99) 0 5 &&
+      cycleAt keep ``Remember.remember (bytes 1 255 42 99) 2 2 do
+    throwError "expected nested requests"
+  -- A real source cycle with a wrong-kind word. The ABI guard still matters.
+  let wrong := #[bit true, bit true, word 42, bit false]
+  unless cycleAt route ``Route.routeOrSpin wrong 0 5 &&
+      (a.run? rejectExternalImpl wrong 128).isNone do
+    throwError "cycle evidence and ABI validity must be distinguished"
   -- Raw byte probes exercise traps at entry, in the child and after resumption.
   let some (.Success [.i64 42] _) := run a.toImage 0 2 | throwError "unused byte should pass"
   for answer in [run a.toImage 2 0, run a.toImage 1 2, run b.toImage 0 2] do
     let some (.Trap _ "unreachable") := answer | throwError "expected missing-case trap"
+
+-- The former per-program recursion arguments also admitted direct
+-- entry into the helper, in any runtime. The same certificates now
+-- work with any saved frames beneath the call as well.
+private def KeepsCalling (p : ImpureProgram) (e : Name) (xs : Array Value) : Prop :=
+  ∀ rt fs, Safety.Safe NamedSafety.closed (fun _ => False)
+    {(initialState p e xs rt) with frames := fs}
+
+set_option maxRecDepth 7800 in
+set_option maxHeartbeats 3400000 in
+theorem sourceCycles (b : UInt8) (x y : UInt64) :
+    KeepsCalling Route.prog ``Route.routeOrSpin (bytes 1 1 x y) ∧
+    KeepsCalling Remember.prog ``Remember.remember (bytes 1 b x y) ∧
+    KeepsCalling Remember.prog ``Remember.testFlag #[bit true, .scalar (.uint8 b)] := by
+  refine ⟨?_, ?_, ?_⟩
+  · apply Active.safeOfCycle (checkedFragment Route.admitted.2) (i := 0) (j := 5)
+    · exact ⟨rfl, ⟨Route.sourceDecl, Route.sourceBody, rfl, rfl, rfl, by decide⟩, by simp [initialState]⟩
+    · cbv
+  · apply Active.safeOfCycle (checkedFragment Remember.admitted.2) (i := 2) (j := 2)
+    · exact ⟨rfl, ⟨Remember.remDecl, _, rfl, rfl, rfl, by decide⟩, by simp [initialState]⟩
+    · cbv
+  · apply Active.safeOfCycle (checkedFragment Remember.admitted.2) (i := 0) (j := 2)
+    · exact ⟨rfl, ⟨Remember.flagDecl, Remember.flagBody, rfl, rfl, rfl, by decide⟩, by simp [initialState]⟩
+    · cbv
 
 -- A byte outside {0,1} can be harmless, or it may reach the caller's
 -- case analysis after a normal child return. The ABI accepts it in both cases.
@@ -70,13 +120,13 @@ set_option maxHeartbeats 1900000 in
 theorem afterReturn :
     ∃ a, compile Remember.prog ``Remember.remember = .ok a ∧
       ∀ host x y, ∃ gas,
-        a.run? host (raw 0 2 x y) gas = some (.Trap (a.initial host) "unreachable") := by
+        a.run? host (bytes 0 2 x y) gas = some (.Trap (a.initial host) "unreachable") := by
   obtain ⟨a, ok⟩ := compile_of_admitSource Remember.admitted.1
   refine ⟨a, ok, ?_⟩
   intro host x y
   have sig : a.params = #[.uint8, .uint8, .uint64, .uint64] :=
     Option.some.inj (a.signature.symm.trans (by cbv))
-  have typed : SemanticValuesAtAbi a.params.toList (raw 0 2 x y).toList := by
+  have typed : SemanticValuesAtAbi a.params.toList (bytes 0 2 x y).toList := by
     rw [sig]
     exact .cons .uint8 (.cons .uint8 (.cons .uint64 (.cons .uint64 .nil)))
   exact (a.trap_iff host typed).mp ⟨9, by cbv⟩
@@ -131,6 +181,7 @@ theorem unrankable :
 
 run_cmd do
   for endpoint in #[``compile_correct, ``Artifact.agreement, ``Artifact.trap_iff, ``afterReturn,
+      ``sourceCycles, ``Active.safeOfCycle, ``Active.diverges, ``Entry.cycle, ``Preserves.ofCycle, ``Artifact.exhaustion_iff,
       ``singleFloat, ``Artifact.raw_agreement,
       ``LinkedAt.returnsWithin, ``Preserves.firstResume, ``Tracks.call, ``Tracks.beforeNext,
       ``Route.verified, ``Remember.verified] do

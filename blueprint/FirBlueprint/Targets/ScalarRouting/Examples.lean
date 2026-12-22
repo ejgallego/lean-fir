@@ -1,4 +1,4 @@
-import FirBlueprint.Targets.ScalarRouting.Correctness
+import FirBlueprint.Targets.ScalarRouting.Cycle
 import FirBlueprint.Targets.ScalarRouting.Returns
 import FirBlueprint.Targets.NameSpelling
 import FirTalos.ConcreteObservationSensitivity
@@ -28,67 +28,51 @@ def Returns64 (c : UnifiedCompilation) (store : _root_.Wasm.Store Host) (index :
     Settles (fun gas => _root_.Wasm.run gas c.target.wasmModule index store inputs c.hosts.env)
       (· = .OutOfFuel) (.Success [.i64 x] store)
 
-theorem Behavior.returned64
-    {p e c store index fn xs inputs post} {o : Observation} {x : UInt64} {n : Nat}
-    (proof : Behavior p e c store index fn .uint64 xs inputs post)
+theorem Preserves.returned64
+    {p e c store index fn xs inputs} {o : Observation} {x : UInt64} {n : Nat}
+    (proof : Preserves p e c store index fn .uint64 xs inputs)
     (completed : runProgram n rejectExternals p e xs = .done o)
     (result : o.outcome = .returned (.scalar (.uint64 x))) :
     Returns64 c store index inputs x := by
-  rcases proof with ⟨m, v, returned, _, hit⟩ | ⟨_, _, loop⟩
-  · have same := RunResult.done.inj
-      ((FirBlueprint.Targets.SourceFuel.done_mono completed (Nat.le_max_left n m)).symm.trans
-        (FirBlueprint.Targets.SourceFuel.done_mono returned (Nat.le_max_right n m)))
-    subst o
-    cases Outcome.returned.inj result
-    obtain ⟨_, _, post, limit, runs⟩ := hit
-    cases RefinedReturnPost.uint64_values post
-    obtain ⟨_, _, _, clear, _⟩ := post
-    exact ⟨clear, Settles.wasm runs⟩
-  · rw [loop.source n] at completed
-    contradiction
+  obtain ⟨_, raw, _, post, limit, runs⟩ := proof.finite completed result
+  cases RefinedReturnPost.uint64_values post
+  obtain ⟨_, _, _, clear, _⟩ := post
+  exact ⟨clear, Settles.wasm runs⟩
 
 namespace Examples
 
 def slotId (n : Nat) : FVarId := ⟨Name.num `_uniq n⟩
 
-def bit (b : Bool) : Value := .scalar (.uint8 (if b then 1 else 0))
+def tag (b : Bool) : UInt8 := if b then 1 else 0
+def bit (b : Bool) : Value := .scalar (.uint8 (tag b))
 def word (x : UInt64) : Value := .scalar (.uint64 x)
-def args (a b : Bool) (x y : UInt64) := #[bit a, bit b, word x, word y]
+def bytes (a b : UInt8) (x y : UInt64) :=
+  #[Value.scalar (.uint8 a), .scalar (.uint8 b), word x, word y]
+def args (a b : Bool) := bytes (tag a) (tag b)
 
 /-- Operands in the order expected at the top of the Talos stack. -/
-def wire (a b : Bool) (x y : UInt64) : List _root_.Wasm.Value :=
-  [.i64 y, .i64 x, .i32 (if b then 1 else 0), .i32 (if a then 1 else 0)]
+def stack (a b : UInt8) (x y : UInt64) : List _root_.Wasm.Value :=
+  [.i64 y, .i64 x, .i32 (UInt32.ofNat b.toNat), .i32 (UInt32.ofNat a.toNat)]
 
-theorem within (a b : Bool) (x y : UInt64) :
-    ∀ u, Value.scalar (.uint8 u) ∈ (args a b x y).toList → u ∈ ([0, 1] : List UInt8) := by
-  intro u mem
-  cases a <;> cases b <;> simp [args, bit, word] at mem ⊢ <;>
-    first | exact mem | exact mem.symm | exact .inl mem | exact .inr mem
+def wire (a b : Bool) := stack (tag a) (tag b)
 
-/-- Common test signature, instantiated with independent captures. -/
+/-- Use the checked signature once, for the complete byte ABI.
+This says nothing about which tags a source case covers. -/
 theorem checkedWords {p : ImpureProgram} {e : Name} {d : LCNF.Decl .impure}
-    (admitted : admitSource p e = true ∧ accepts p [0,1] = true) (found : p.findDecl? e = some d)
-    (result : effectiveDeclarationResultKind? d = some .uint64)
-    (encoded : ∀ a b x y, freshInputs? p d (args a b x y) = some (wire a b x y)) :
+    (admitted : admitSource p e = true) (found : p.findDecl? e = some d)
+    (params : declarationParameterKinds? p d = some #[.uint8, .uint8, .uint64, .uint64])
+    (result : effectiveDeclarationResultKind? d = some .uint64) :
     ∃ c index fn, checkUnifiedCompilation p = .ok c ∧ Export c e index fn ∧
       ∀ host a b x y,
         let store := initialStore c.symbolic c.target.wasmModule host
-        Preserves p e c store index fn .uint64 (args a b x y) (wire a b x y) ∧
-        Behavior p e c store index fn .uint64 (args a b x y) (wire a b x y)
-          (fun v => SemanticValueAtAbi .uint64 v ∧ v ∈ (args a b x y).toList) := by
+        Preserves p e c store index fn .uint64 (bytes a b x y) (stack a b x y) := by
   obtain ⟨⟨⟨c, index, ks, root⟩, ok, source, fn, row, run⟩, _⟩ :=
-    compile_of_admitSource admitted.1
+    compile_of_admitSource admitted
   obtain ⟨_, _, eq, _, _, kinds, abi⟩ := source.entry
   cases Option.some.inj (found.symm.trans eq)
   cases Option.some.inj (result.symm.trans abi)
-  refine ⟨c, index, fn, ok, row, ?_⟩
-  intro host a b x y store
-  have inputs := encoded a b x y
-  have typed := ((freshInputs?_domain kinds).mp ⟨_, inputs⟩).1
-  have proof := run (args a b x y) (wire a b x y)
-    (by simpa [freshInputs?, kinds, Image.encode] using inputs) host
-  have safe := source.safe typed (checkedCoverage admitted.2 (within a b x y))
-  exact ⟨proof, proof.behavior safe⟩
+  cases Option.some.inj (params.symm.trans kinds)
+  exact ⟨c, index, fn, ok, row, fun host a b x y => run _ _ rfl host⟩
 
 /-- Current captures number their first five bindings consecutively.
 Compute this fact from the actual symbolic rows before using any slot. -/

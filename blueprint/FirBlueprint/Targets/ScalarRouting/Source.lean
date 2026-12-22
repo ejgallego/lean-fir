@@ -32,13 +32,23 @@ structure Entry (p : ImpureProgram) (e : Name) (params : Array AbiKind) (root : 
 variable {p : ImpureProgram} {e : Name} {ks : Array AbiKind} {root : AbiKind} {xs : Array Value}
 
 /-- The static subset neither emits events nor changes the runtime. -/
-theorem Active.runtime {n s t impl} (fragment : Fragment p) (initial : Active p s)
-    (steps : ExecSteps impl n s t) : t.runtime = s.runtime := by
+theorem Active.after {n s t impl} (fragment : Fragment p) (initial : Active p s)
+    (steps : ExecSteps impl n s t) : Active p t ∧ t.runtime = s.runtime := by
   induction steps with
-  | refl => rfl
+  | refl => exact ⟨initial, rfl⟩
   | step head _ ih =>
     obtain ⟨next, eq, _⟩ := initial.next fragment head
-    exact (ih next).trans eq
+    obtain ⟨last, same⟩ := ih next
+    exact ⟨last, same.trans eq⟩
+
+/-- The entry signature supplies both the routing invariant and the
+unranked call contract for this particular input. -/
+theorem Entry.initial (source : Entry p e ks root)
+    (typed : SemanticValuesAtAbi ks.toList xs.toList) :
+    Active p (initialState p e xs {}) ∧ TypedCalls p xs.toList e xs (Reply xs.toList root) := by
+  obtain ⟨d, body, found, code, pos, params, kind⟩ := source.entry
+  exact ⟨.initial found code pos params typed,
+    .invoke found code pos params kind typed fun _ mem => mem⟩
 
 def SafeOrMissing (p : ImpureProgram) (e : Name) (xs : Array Value) (root : AbiKind)
     (impl : ExternalImpl := rejectExternals) : Prop :=
@@ -51,17 +61,12 @@ The switch belongs to the program and the tag comes from an input. -/
 theorem Entry.classify (source : Entry p e ks root)
     (typed : SemanticValuesAtAbi ks.toList xs.toList) (impl : ExternalImpl := rejectExternals) :
     SafeOrMissing p e xs root impl := by
-  obtain ⟨d, body, found, code, pos, params, kind⟩ := source.entry
-  have initial : Active p (initialState p e xs {}) :=
-    ⟨rfl, ⟨d, body, found, code,
-      (by simpa using typed.length : ks.size = xs.size).symm.trans
-        (declarationParameterKinds?_size_of_some params), pos⟩, by simp [initialState]⟩
+  obtain ⟨initial, invoke⟩ := source.initial typed
   rcases NamedProgress.Valid.classify (typedValid source.validated source.fragment)
-      (.invoke found code pos params kind typed fun _ mem => mem) {} impl with
-    safe | ⟨n, s, seen, miss⟩
+      invoke {} impl with safe | ⟨n, s, seen, miss⟩
   · exact .inl safe
-  · exact .inr ⟨n, s, seen, miss, initial.runtime source.fragment
-      (FirBlueprint.Targets.SourceFuel.exhausted_iff.mp seen)⟩
+  · exact .inr ⟨n, s, seen, miss, (initial.after source.fragment
+      (FirBlueprint.Targets.SourceFuel.exhausted_iff.mp seen)).2⟩
 
 theorem Entry.safe (source : Entry p e ks root)
     (typed : SemanticValuesAtAbi ks.toList xs.toList) (covered : Covered p xs.toList) :

@@ -7,7 +7,9 @@ import FirTalos.ConcreteFinalLcnfTyping
 Execution preserves fragment membership of the current code and of each
 saved continuation. The same step also runs above a shorter stack unless
 it is returning to one of the removed callers. This fact is what lets
-us isolate a nonreturning activation later.
+us isolate a nonreturning activation later. In the other direction,
+an advance in an empty runtime can be replayed above arbitrary callers
+in any existing runtime.
 -/
 
 namespace Fir.Scalar
@@ -84,6 +86,16 @@ structure Active (p : ImpureProgram) (s : MachineState) : Prop where
 
 variable {p : ImpureProgram} {impl : ExternalImpl} {s t : MachineState}
 
+/-- A typed entry is an active saturated request before the initial step. -/
+theorem Active.initial {e d body ks} {xs : Array Value}
+    (found : p.findDecl? e = some d) (code : d.value = .code body)
+    (pos : 0 < d.params.size) (params : declarationParameterKinds? p d = some ks)
+    (typed : SemanticValuesAtAbi ks.toList xs.toList) :
+    Active p (initialState p e xs {}) :=
+  ⟨rfl, ⟨d, body, found, code,
+    (by simpa using typed.length : ks.size = xs.size).symm.trans
+      (declarationParameterKinds?_size_of_some params), pos⟩, by simp [initialState]⟩
+
 /-- Erasing a suffix of callers commutes with this step, provided
 a yield still has a local continuation. -/
 def Trims (s t : MachineState) : Prop :=
@@ -92,17 +104,29 @@ def Trims (s t : MachineState) : Prop :=
     ∃ more, t.frames = more ++ base ∧
       coreStep {s with frames := top} = .next {t with frames := more}
 
+/-- A transition can shed suspended callers. If it succeeded in an
+empty runtime, it can also run in a pre-existing one without disturbing it. -/
+structure LocalStep (s t : MachineState) : Prop where
+  trim : Trims s t
+  replay : s.runtime = {} → ∀ rt fs,
+    coreStep {s with runtime := rt, frames := s.frames ++ fs} =
+      .next {t with runtime := rt, frames := t.frames ++ fs}
+
 /-- These cases read no caller. They may push one. -/
 private theorem above (step : executeStep impl s = .next t) (u : MachineState)
     (extra : List Frame)
-    (law : ∀ fs, coreStep {s with frames := fs} = .next {u with frames := extra ++ fs}) :
-    t = {u with frames := extra ++ s.frames} ∧ Trims s t := by
-  have eq : coreStep s = _ := law s.frames
+    (law : ∀ fs rt, rt = s.runtime ∨ s.runtime = {} →
+      coreStep {s with frames := fs, runtime := rt} =
+        .next {u with frames := extra ++ fs, runtime := rt}) :
+    t = {u with frames := extra ++ s.frames, runtime := s.runtime} ∧ LocalStep s t := by
+  have eq : coreStep s = _ := law s.frames s.runtime (.inl rfl)
   simp only [executeStep, eq, ExecResult.next.injEq] at step
   subst t
-  refine ⟨rfl, ?_⟩
-  intro base top split _
-  exact ⟨extra ++ top, by simp [split], law top⟩
+  refine ⟨rfl, ?_, ?_⟩
+  · intro base top split _
+    exact ⟨extra ++ top, by simp [split], law top s.runtime (.inl rfl)⟩
+  · intro empty rt fs
+    simpa only [List.append_assoc] using law (s.frames ++ fs) rt (.inr empty)
 
 private theorem mustSucceed (step : executeStep impl s = .next t)
     {α : Type} (test : Except RuntimeFault α)
@@ -115,15 +139,15 @@ private theorem mustSucceed (step : executeStep impl s = .next t)
 
 theorem returning {id} (step : executeStep impl s = .next t)
     (active : s.control = .code (.return id)) :
-    ∃ v, t = {s with control := .yielded v} ∧ Trims s t := by
+    ∃ v, t = {s with control := .yielded v} ∧ LocalStep s t := by
   obtain ⟨v, read⟩ := mustSucceed step (lookupValue s.env id)
     fun _ eq => by simp only [coreStep, active, eq]
   exact ⟨v, above step {s with control := .yielded v} []
-    (fun _ => by simp only [coreStep, active, read]; rfl)⟩
+    (fun _ _ _ => by simp only [coreStep, active, read]; rfl)⟩
 
 theorem branching {cs} (step : executeStep impl s = .next t)
     (active : s.control = .code (.cases cs)) :
-    ∃ alt ∈ cs.alts.toList, t = {s with control := .code alt.getCode} ∧ Trims s t := by
+    ∃ alt ∈ cs.alts.toList, t = {s with control := .code alt.getCode} ∧ LocalStep s t := by
   obtain ⟨v, read⟩ := mustSucceed step (lookupValue s.env cs.discr)
     fun _ eq => by simp only [coreStep, active, eq]
   obtain ⟨tag, tagEq⟩ := mustSucceed step (getTag s.runtime v)
@@ -134,35 +158,48 @@ theorem branching {cs} (step : executeStep impl s = .next t)
     contradiction
   | some body =>
     obtain ⟨alt, mem, rfl⟩ := selectedAlternative chosen
-    exact ⟨alt, mem, above step {s with control := .code alt.getCode} []
-      (fun _ => by simp only [coreStep, active, read, tagEq, chosen]; rfl)⟩
+    refine ⟨alt, mem, above step {s with control := .code alt.getCode} [] ?_⟩
+    intro fs rt ok
+    -- A successful tag read with the empty heap cannot have read an address.
+    have same : getTag rt v = .ok tag := by
+      rcases ok with rfl | empty
+      · exact tagEq
+      rw [empty] at tagEq
+      cases v <;> try exact tagEq
+      case object ref =>
+        cases ref
+        · exact tagEq
+        · contradiction
+    simp only [coreStep, active, read, same, chosen]
+    rfl
 
 theorem calling {decl tail name args} (step : executeStep impl s = .next t)
     (active : s.control = .code (.let decl tail))
     (site : decl.value = .fap name args) :
     ∃ vs : Array Value, vs.size = args.size ∧
       t = {s with control := .invokeName name vs, frames := .bind decl.fvarId tail s.env s.joins :: s.frames} ∧
-      Trims s t := by
+      LocalStep s t := by
   obtain ⟨vs, read⟩ := mustSucceed step (evalArgs s.env args) fun f eq => by
     simp only [coreStep, active, evalLetValue, site, eq, Bind.bind, Except.bind]
   refine ⟨vs, evalArgs_size_of_ok read, above step {s with control := .invokeName name vs}
     [.bind decl.fvarId tail s.env s.joins] ?_⟩
-  intro fs
+  intro fs rt _
   simp only [coreStep, active, evalLetValue, site, read, Bind.bind, Except.bind]
   rfl
 
 /-- A ready internal invocation actually has a successor. Parameter
-binding is independent of the saved frames. -/
+binding is independent of the old environment, local jumps and frames. -/
 theorem enterAt {name vs d body}
     (active : s.control = .invokeName name vs)
     (found : s.program.findDecl? name = some d)
     (defined : d.value = .code body)
     (arity : vs.size = d.params.size)
     (positive : 0 < d.params.size) :
-    ∃ env, ∀ fs, coreStep {s with frames := fs} =
-      .next {s with control := .code body, env, joins := [], frames := fs} := by
+    ∃ env, ∀ old joins fs rt,
+      coreStep {s with env := old, joins, frames := fs, runtime := rt} =
+        .next {s with control := .code body, env, joins := [], frames := fs, runtime := rt} := by
   obtain ⟨env, bound⟩ := bindParams_exists_of_size_eq d.params vs arity.symm
-  refine ⟨env, fun fs => ?_⟩
+  refine ⟨env, fun _ _ fs rt => ?_⟩
   have pos : 0 < vs.size := arity.symm ▸ positive
   simp [coreStep, invokeDecl, active, found, defined, ← arity, Array.isEmpty, bound,
     Nat.ne_of_gt pos]
@@ -174,7 +211,7 @@ theorem Active.invoke {name vs} (live : Active p s)
   rw [active, Ready, ← live.program] at ready
   obtain ⟨_, _, found, defined, arity, pos⟩ := ready
   obtain ⟨_, step⟩ := enterAt active found defined arity pos
-  have eq : coreStep s = _ := step s.frames
+  have eq : coreStep s = _ := step s.env s.joins s.frames s.runtime
   simp only [executeStep, eq, ExecResult.next.injEq]
   exact ⟨_, rfl⟩
 
@@ -184,13 +221,13 @@ theorem entering {name vs d body} (step : executeStep impl s = .next t)
     (defined : d.value = .code body)
     (arity : vs.size = d.params.size)
     (positive : 0 < d.params.size) :
-    ∃ env, t = {s with control := .code body, env, joins := []} ∧ Trims s t := by
+    ∃ env, t = {s with control := .code body, env, joins := []} ∧ LocalStep s t := by
   obtain ⟨env, law⟩ := enterAt active found defined arity positive
-  exact ⟨env, above step {s with control := .code body, env, joins := []} [] law⟩
+  exact ⟨env, above step {s with control := .code body, env, joins := []} [] (fun fs rt _ => law s.env s.joins fs rt)⟩
 
 theorem Active.next (frag : Fragment p) (live : Active p s)
     (step : executeStep impl s = .next t) :
-    Active p t ∧ t.runtime = s.runtime ∧ Trims s t := by
+    Active p t ∧ t.runtime = s.runtime ∧ LocalStep s t := by
   obtain ⟨prog, ready, saved⟩ := live
   subst p
   cases ctrl : s.control <;> rw [ctrl, Ready] at ready
@@ -207,14 +244,16 @@ theorem Active.next (frag : Fragment p) (live : Active p s)
       cases f <;> try exact False.elim saved.1
       simp only [executeStep, coreStep, ctrl, fs, ExecResult.next.injEq] at step
       subst t
-      refine ⟨⟨rfl, saved.1, saved.2⟩, rfl, ?_⟩
-      intro base top split nonempty
-      cases top with
-      | nil => exact (nonempty _ ctrl split).elim
-      | cons head rest =>
-        rw [fs, List.cons_append] at split
-        obtain ⟨rfl, rfl⟩ := List.cons.inj split
-        exact ⟨rest, rfl, by simp only [coreStep, ctrl]⟩
+      refine ⟨⟨rfl, saved.1, saved.2⟩, rfl, ?_, ?_⟩
+      · intro base top split nonempty
+        cases top with
+        | nil => exact (nonempty _ ctrl split).elim
+        | cons head rest =>
+          rw [fs, List.cons_append] at split
+          obtain ⟨rfl, rfl⟩ := List.cons.inj split
+          exact ⟨rest, rfl, by simp only [coreStep, ctrl]⟩
+      · intros
+        simp only [coreStep, ctrl, fs, List.cons_append]
   case code =>
     cases ready with
     | ret =>

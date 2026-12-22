@@ -83,8 +83,8 @@ theorem Active.firstReturn {n u v} {top base : List Frame}
       subst top
       rw [← eq]
       exact ⟨0, Nat.zero_le _, _, _, .refl _, now, rfl, .step head tail⟩
-    obtain ⟨next, _, trim⟩ := live.next fragment head
-    obtain ⟨more, frames, same⟩ := trim split fun w ctrl eq => hit ⟨w, ctrl, eq⟩
+    obtain ⟨next, _, move⟩ := live.next fragment head
+    obtain ⟨more, frames, same⟩ := move.trim split fun w ctrl eq => hit ⟨w, ctrl, eq⟩
     obtain ⟨i, le, last, reply, solo, ctrl, nil, rest⟩ := ih next frames yielded back
     refine ⟨i+1, Nat.succ_le_succ le, last, reply, .step ?_ solo, ctrl, nil, ?_⟩
     · simp only [executeStep, same]
@@ -269,14 +269,6 @@ theorem Preserves.firstResume {e c index fn xs inputs n fuel obs answer}
     obtain ⟨_, _, _, _, _, trip⟩ :=
       link.returnsWithin proof.fragment site entry rest hit (by simp [empty])
     exact ⟨_, _, _, _, trip⟩
-
-private theorem sourceWindow {src : SourceRun impl} (i n : Nat) :
-    ExecSteps impl n (src.state i) (src.state (i+n)) := by
-  induction n generalizing i with
-  | zero => exact .refl _
-  | succ n ih =>
-    rw [show i+(n+1) = i+1+n by omega]
-    exact .step (src.step_next i) (ih (i+1))
 
 variable {src : SourceRun impl} {dst : TargetRun target hosts} {k : Nat → Nat}
 

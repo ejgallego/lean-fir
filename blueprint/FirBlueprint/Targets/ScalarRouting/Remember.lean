@@ -1,7 +1,7 @@
 import FirBlueprint.Targets.ScalarRouting.Examples
 
 open Lean Lean.Compiler Lean.Elab Command
-open Fir.LeanIR Fir.LeanIR.Impure Fir.LeanIR.Impure.NamedProgress
+open Fir.LeanIR Fir.LeanIR.Impure
 open Fir.Wasm Fir.Wasm.Concrete FirTalos.Concrete FirTalos.Correctness
 open FirBlueprint.Targets.UnifiedFragment
 open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
@@ -46,35 +46,12 @@ noncomputable def continuation : LCNF.Code .impure :=
     | .code (.let _ tail) => some tail
     | _ => none).get (by rfl)
 
-/-- The second byte may be arbitrary. A call with the first flag set
-never returns to the case split on the second byte. -/
-inductive Requests : Calls where
-  | root (b : UInt8) (x y : UInt64) :
-      Requests ``remember #[bit true, .scalar (.uint8 b), word x, word y] (fun _ => False)
-  | flag (b : UInt8) : Requests ``testFlag #[bit true, .scalar (.uint8 b)] (fun _ => False)
-
-theorem valid : Valid prog Requests := by
-  intro name inputs result h
-  cases h with
-  | root b x y =>
-    let env : Env := [(slotId 4, word y), (slotId 3, word x),
-                      (slotId 2, .scalar (.uint8 b)), (slotId 1, bit true)]
-    refine ⟨remDecl, (body? remDecl).get (by rfl), env, rfl, rfl,
-      Nat.zero_lt_succ 3, rfl, rfl, ?_⟩
-    exact Block.call rfl (by cbv) (.flag b) (fun _ => False.elim)
-  | flag b =>
-    let env : Env := [(slotId 2, .scalar (.uint8 b)), (slotId 1, bit true)]
-    refine ⟨flagDecl, flagBody, env, rfl, rfl, Nat.zero_lt_succ 1, rfl, rfl, ?_⟩
-    apply Block.branch (tag := 1) rfl rfl
-    exact Block.call rfl (by cbv) (.flag b) (fun _ => False.elim)
-
 attribute [local cbv_eval] FirBlueprint.Targets.NameSpelling.toString_eval
 
 theorem admitted : admitSource prog ``remember = true ∧ accepts prog [0, 1] = true := by cbv
 theorem result : effectiveDeclarationResultKind? remDecl = some .uint64 := by cbv
-theorem encodedAll (a b : Bool) (x y : UInt64) :
-    freshInputs? prog remDecl (args a b x y) = some (wire a b x y) := by
-  cases a <;> cases b <;> cbv
+theorem params :
+    declarationParameterKinds? prog remDecl = some #[.uint8, .uint8, .uint64, .uint64] := by cbv
 
 theorem returned (b : Bool) (x y : UInt64) :
     runProgram 10 rejectExternals prog ``remember (args false b x y) =
@@ -134,22 +111,27 @@ theorem restores {c st index fn b x y} (ok : checkUnifiedCompilation prog = .ok 
       getByte slots mem aligned (i := 4) (b := b) (by decide) rfl⟩
 
 /-- With a returning child, the original words and the child's byte
-are present at resumption. With a nonreturning child, the same export
-has a genuine infinite execution. -/
+are present at resumption. The first flag alone determines whether
+the child recurses forever. In this case even a second byte outside
+the Boolean range is never scrutinized. -/
 theorem verified :
     ∃ c, checkUnifiedCompilation prog = .ok c ∧
       ∃ index fn, Export c ``remember index fn ∧
-      ∀ (host : ConcreteExternalImpl) (b : Bool) (x y : UInt64),
+      ∀ (host : ConcreteExternalImpl) (x y : UInt64),
       let st := initialStore c.symbolic c.target.wasmModule host
-      Restored c st index fn b x y ∧
-      Returns64 c st index (wire false b x y) (if b then x else y) ∧
-      MatchedLoop prog ``remember c st index fn .uint64 (args true b x y) (wire true b x y) := by
-  obtain ⟨c, index, fn, ok, row, all⟩ := checkedWords admitted rfl result encodedAll
+      (∀ b, Restored c st index fn b x y ∧
+        Returns64 c st index (wire false b x y) (if b then x else y)) ∧
+      ∀ b : UInt8,
+        MatchedLoop prog ``remember c st index fn .uint64 (bytes 1 b x y) (stack 1 b x y) := by
+  obtain ⟨c, index, fn, ok, row, all⟩ := checkedWords admitted.1 rfl params result
   refine ⟨c, ok, index, fn, row, ?_⟩
-  intro host b x y st
-  have use := all host
-  obtain ⟨direct, behavior⟩ := use false b x y
-  exact ⟨restores ok direct, behavior.returned64 (returned b x y) rfl,
-    (use true b x y).1.loop (valid.safe (.root (if b then 1 else 0) x y) {})⟩
+  intro host x y st
+  constructor
+  · intro b
+    have direct := all host 0 (tag b) x y
+    exact ⟨restores ok (b := b) direct, direct.returned64 (returned b x y) rfl⟩
+  · intro b
+    -- Reach the helper in two steps. Its call repeats after three more.
+    exact (all host 1 b x y).ofCycle (i := 2) (j := 2) (by cbv)
 
 end Fir.Scalar.Examples.Remember
