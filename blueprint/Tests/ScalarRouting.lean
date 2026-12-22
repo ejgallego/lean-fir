@@ -73,49 +73,53 @@ set_option maxRecDepth 7800 in
 set_option maxHeartbeats 2500000 in
 theorem siblingReturn :
     ∃ a, compile siblings `pair = .ok a ∧
-      ∀ host x, ∃ fn inputs s child u k t i y v,
-        Export a.compiled `pair a.index fn ∧ a.encode #[word x] = some inputs ∧
+      ∃ fn, Export a.compiled `pair a.index fn ∧
+      ∀ host x, ∃ inputs s child u k t y,
+        a.encode #[word x] = some inputs ∧
         runProgram 2 rejectExternals siblings `pair #[word x] = .outOfFuel s ∧
         run 3 rejectExternals child = .outOfFuel u ∧
         u.control = .invokeName `echo #[word x] ∧ u.frames.length = child.frames.length ∧
         (¬ child.frames <:+ u.frames) ∧
         FinitePath (StructuredWasmStep a.compiled.target.wasmModule a.compiled.hosts.env) k
           (StructuredWasmState.functionEntry fn (a.initial host) inputs) t ∧
-        i < 3 ∧ ExecSteps rejectExternals (3-i) y u ∧
+        ExecSteps rejectExternals 2 y u ∧
         RoundTrip siblings a.compiled.symbolic a.compiled.target a.compiled.hosts
           rejectExternals a.result (witness a.compiled) {} (a.initial host)
-          `echo #[word x] s child t i y v := by
+          `echo #[word x] s child t 1 y (word x) := by
   obtain ⟨a, ok⟩ := compile_of_admitSource (p := siblings) (e := `pair) (by cbv)
   obtain ⟨_, _, fn, row, use⟩ := a.correct
-  refine ⟨a, ok, ?_⟩
+  refine ⟨a, ok, fn, row, ?_⟩
   intro host x
   have sig : a.params = #[.uint64] := Option.some.inj (a.signature.symm.trans (by cbv))
   obtain ⟨inputs, wire⟩ := (a.encodes_iff (xs := #[word x])).mpr (by
     rw [sig]
     exact .cons .uint64 .nil)
   have proof := use _ _ wire host
-  obtain ⟨s, child, u, seen, site, enter, later, again, same, gone⟩ :
+  obtain ⟨s, child, u, seen, site, enter, later, again, same, gone, reply⟩ :
       ∃ s child u, runProgram 2 rejectExternals siblings `pair #[word x] = .outOfFuel s ∧
       s.control = .invokeName `echo #[word x] ∧ executeStep rejectExternals s = .next child ∧
       run 3 rejectExternals child = .outOfFuel u ∧
       u.control = .invokeName `echo #[word x] ∧ u.frames.length = child.frames.length ∧
-      ¬ child.frames <:+ u.frames := by
+      (¬ child.frames <:+ u.frames) ∧
+      ∀ i ≤ 3, ∀ y v, run i rejectExternals child = .outOfFuel y → y.control = .yielded v →
+        i = 1 ∧ v = word x := by
     let state (n : Nat) := match runProgram n rejectExternals siblings `pair #[word x] with
       | .outOfFuel t => some t
       | _ => none
     refine ⟨(state 2).get (by unfold state; cbv), (state 3).get (by unfold state; cbv),
-      (state 6).get (by unfold state; cbv), ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    all_goals unfold state; cbv
-    rintro ⟨_ | ⟨_, _⟩, eq⟩ <;> simp at eq
+      (state 6).get (by unfold state; cbv), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    all_goals unfold state
+    all_goals cbv
+    · rintro ⟨_ | ⟨_, _⟩, eq⟩ <;> simp at eq
+    · intro i le mid v path hit
+      interval_cases i <;> cbv at path <;> cases path <;> cases hit
+      exact ⟨rfl, rfl⟩
   obtain ⟨k, t, path, link, _⟩ := proof.cut (n := 1) seen
   obtain ⟨i, le, y, v, tail, trip⟩ := link.returnsWithin proof.fragment site enter
     (FirBlueprint.Targets.SourceFuel.exhausted_iff.mp later) (.inl gone)
-  refine ⟨fn, inputs, s, child, u, k, t, i, y, v, row, wire, seen, later, again, same, gone,
-    path, lt_of_le_of_ne le ?_, tail, trip⟩
-  rintro rfl
-  cases tail
-  rw [trip.2.2.1] at again
-  contradiction
+  obtain ⟨rfl, rfl⟩ := reply i le y v (FirBlueprint.Targets.SourceFuel.exhausted_iff.mpr
+    trip.2.2.2.2.1) trip.2.2.1
+  exact ⟨inputs, s, child, u, k, t, y, wire, seen, later, again, same, gone, path, tail, trip⟩
 
 -- Pass the checked captures as data. See FIR-BUG-wasm-none-retained-projection-codegen.
 run_cmd do
@@ -231,7 +235,8 @@ theorem unrankable :
   exact dst.step_next 0
 
 run_cmd do
-  for endpoint in #[``compile_correct, ``Artifact.agreement, ``Artifact.trap_iff, ``afterReturn,
+  for endpoint in #[``compile_correct, ``Artifact.agreement, ``Agreement.preserves, ``Agreement.reflects,
+      ``Artifact.trap_iff, ``afterReturn,
       ``sourceCycles, ``Active.safeOfCycle, ``Active.diverges, ``Entry.cycle, ``Preserves.ofCycle, ``Artifact.exhaustion_iff,
       ``siblingReturn, ``singleFloat, ``Artifact.raw_agreement,
       ``LinkedAt.returnsWithin, ``Preserves.firstResume, ``Tracks.call, ``Tracks.beforeNext,

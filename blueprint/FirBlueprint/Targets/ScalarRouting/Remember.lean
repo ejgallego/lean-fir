@@ -143,8 +143,8 @@ def TrapsAfterReturn (c : UnifiedCompilation) (st : _root_.Wasm.Store Host)
   Restored c st fn b x y fun u =>
     (∃ l rest frames, FinitePath (StructuredWasmStep c.target.wasmModule c.hosts.env) 8 u
       ⟨st, .running l (.unreachable :: rest), frames⟩) ∧
-    ∃ bound, ∀ gas ≥ bound, _root_.Wasm.run gas c.target.wasmModule index st (stack 0 b x y)
-      c.hosts.env = .Trap st "unreachable"
+    Settles (fun gas => _root_.Wasm.run gas c.target.wasmModule index st (stack 0 b x y) c.hosts.env)
+      (· = .OutOfFuel) (.Trap st "unreachable")
 
 theorem traps {c st index fn b x y}
     (ok : checkUnifiedCompilation prog = .ok c) (row : Export c ``remember index fn)
@@ -163,8 +163,9 @@ theorem traps {c st index fn b x y}
   intro k u path link
   obtain ⟨l, rest, fs, steps⟩ := link.unreachable code read (missing bad)
   rw [link.store] at steps
-  exact ⟨⟨l, rest, fs, steps⟩, (path.trans steps).run_unreachable
-    (adapterAdapt_hasZeroLoopParams (compilationEquations ok).2.2.1) row.internal row.selected⟩
+  obtain ⟨_, traps⟩ := (path.trans steps).run_unreachable
+    (adapterAdapt_hasZeroLoopParams (compilationEquations ok).2.2.1) row.internal row.selected
+  exact ⟨⟨l, rest, fs, steps⟩, Settles.wasm traps⟩
 
 /-- With the first flag clear, the caller gets the exact child reply
 even if that byte then falls outside its two alternatives. With the

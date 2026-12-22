@@ -151,6 +151,13 @@ def CallEntry.Resumes (e : CallEntry p sym target hosts impl root w name args s 
     LocalUpdate e.saved l e.resultIndex raw ∧ l.values = e.rest ∧
     LinkedAt p sym target hosts impl root w s.runtime t.store (e.resume v) resumed
 
+/-- The child's caller stack persists through this many steps. No
+earlier yield can be a reply to that stack. -/
+def UntilReply (impl : ExternalImpl) (child : MachineState) (n : Nat) : Prop :=
+  ∀ {q mid}, q ≤ n → ExecSteps impl q child mid →
+    child.frames <:+ mid.frames ∧
+    (∀ v, mid.control = .yielded v → mid.frames = child.frames → q = n)
+
 /-- One framed call, its first source yield to this caller, and its
 corresponding structured prefix through the write to the result slot. -/
 def RoundTrip (p : ImpureProgram) (sym : Fir.Wasm.Module) (target : AdaptedModule)
@@ -161,9 +168,7 @@ def RoundTrip (p : ImpureProgram) (sym : Fir.Wasm.Module) (target : AdaptedModul
   s.control = .invokeName name args ∧ executeStep impl s = .next child ∧
   arrived.control = .yielded v ∧ arrived.frames = child.frames ∧
   ExecSteps impl count child arrived ∧
-  (∀ {q mid}, q ≤ count → ExecSteps impl q child mid →
-    child.frames <:+ mid.frames ∧ (∀ r, mid.control = .yielded r → mid.frames = child.frames →
-      q = count)) ∧
+  UntilReply impl child count ∧
   ∃ start, StructuredWasmStep target.wasmModule hosts.env t start ∧
     LinkedAt p sym target hosts impl root w rt st child start ∧
     ∃ e : CallEntry p sym target hosts impl root w name args s child t start,

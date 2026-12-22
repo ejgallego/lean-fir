@@ -104,6 +104,20 @@ theorem Artifact.agreement (host : ConcreteExternalImpl)
     refine .inr ⟨_, _, .inr ⟨rfl, rfl⟩, sourceSettles ((missing (n+2) _).mpr ⟨le_rfl, rfl⟩), ?_⟩
     simpa [Settles, Image.run?, encoded] using Settles.wasm traps
 
+/-- A single source return or fault determines the target answer at
+every gas budget that produces one. Larger budgets eventually suffice. -/
+theorem Agreement.preserves {img : Image} {host fuel obs}
+    (agree : Agreement p e img xs host)
+    (done : runProgram fuel rejectExternals p e xs = .done obs) :
+    ∃ r, Answer img xs host obs r ∧ Settles (img.run? host xs) (· = some .OutOfFuel) (some r) := by
+  rcases agree with ⟨pending, _⟩ | ⟨_, r, pair, ⟨_, source⟩, target⟩
+  · obtain ⟨_, next⟩ := pending fuel
+    cases done.symm.trans next
+  rcases source fuel with ⟨_, next⟩ | eq
+  · cases done.symm.trans next
+  cases RunResult.done.inj (done.symm.trans eq)
+  exact ⟨r, pair, target⟩
+
 /-- Reflect a response at any one target budget into a source execution.
 There is no relationship required between the two budgets. -/
 theorem Agreement.reflects {img : Image} {host gas result}
@@ -126,13 +140,9 @@ theorem Artifact.trap_iff (host : ConcreteExternalImpl)
   have agree := a.agreement host typed
   constructor
   · rintro ⟨fuel, done⟩
-    rcases agree with ⟨source, _⟩ | ⟨_, _, pair, ⟨_, replies⟩, ⟨k, tgt⟩, _⟩
-    · obtain ⟨_, next⟩ := source fuel
-      dsimp only at next
-      rw [done] at next
-      contradiction
-    rcases pair with ⟨v, _, _, _, rfl, _⟩ | ⟨_, rfl⟩
-    · rcases replies fuel with ⟨_, eq⟩ | eq <;> dsimp only at eq <;> rw [done] at eq <;> cases eq
+    obtain ⟨_, pair, ⟨k, tgt⟩, _⟩ := agree.preserves done
+    rcases pair with ⟨_, _, _, _, eq, _⟩ | ⟨_, rfl⟩
+    · cases eq
     · exact ⟨k, tgt k le_rfl⟩
   · rintro ⟨gas, hit⟩
     obtain ⟨n, _, done, pair⟩ := agree.reflects hit (by nofun)

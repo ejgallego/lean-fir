@@ -121,7 +121,7 @@ def Resumption (p : ImpureProgram) (entry : Name) (xs : Array Value) (c : Unifie
   executeStep rejectExternals s = .next child ∧
   (∃ n y, ExecSteps rejectExternals n child y ∧
     y.control = .yielded reply ∧ y.frames = child.frames ∧
-    executeStep rejectExternals y = .next back) ∧
+    UntilReply rejectExternals child n ∧ executeStep rejectExternals y = .next back) ∧
   ∃ k t start l,
     FinitePath step k (StructuredWasmState.functionEntry fn st inputs) t ∧
     LinkedAt p c.symbolic c.target c.hosts rejectExternals .uint64 (witness c) {} st s t ∧
@@ -157,7 +157,7 @@ theorem resumption {p e c st index fn xs inputs s child y back callee vs result 
       next u) :
     Resumption p e xs c st fn inputs callee vs s child back result reply inside outside next := by
   obtain ⟨k, t, initial, link, _⟩ := proof.cut seen
-  obtain ⟨_, _, hit, same, sub, _, start, call, live, entry, step, l, resumes⟩ :=
+  obtain ⟨_, _, hit, same, sub, first, start, call, live, entry, step, l, resumes⟩ :=
     link.returns proof.fragment site enter
       (FirBlueprint.Targets.SourceFuel.exhausted_iff.mp solo) yielded empty
   have backEq := ExecResult.next.inj (step.symm.trans pop)
@@ -171,7 +171,7 @@ theorem resumption {p e c st index fn xs inputs s child y back callee vs result 
   obtain ⟨levels, _, ⟨a, _, _, mem, running, aligned⟩, _⟩ := atCode live.paired entry.active
   rw [entry.sameFrames, pending] at levels
   have below : depth t.frames = 0 := by rw [entry.pushed] at levels; exact Nat.succ.inj levels
-  refine ⟨⟨_, seen⟩, enter, ⟨_, _, sub, hit, same, pop⟩,
+  refine ⟨⟨_, seen⟩, enter, ⟨_, _, sub, hit, same, first, pop⟩,
     k, t, start, l, initial, link, call, levels, below, entry, Option.some.inj kind, backEq,
     resumes, resultSlot, ?_, ?_⟩
   · cases StructuredWasmControl.running.inj (running.symm.trans entry.entered) |>.1
