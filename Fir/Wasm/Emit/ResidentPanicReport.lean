@@ -27,10 +27,10 @@ unaware of them:
   the default, so the linker's trapping fallback has nothing left to install;
 * `installBounds` replaces the linked silent array operations by the same
   bodies with a report call in the out-of-bounds arm;
-* `reserveRange` runs last. It sizes the initial memory and
-  makes the end of the range a permanent lower bound on the heap frontier.
-  The linker itself requires one-page `ResidentRuntime.residentMemory`, hence
-  the memory cannot be enlarged earlier.
+* `reserveRange` runs last. It sizes the initial memory and makes the end of
+  the range a permanent lower bound on the heap frontier. The linker itself
+  requires one-page `ResidentRuntime.residentMemory`, hence the memory cannot
+  be enlarged earlier.
 
 `link` performs the whole sequence. All steps are driven by one `Descriptor`.
 Its JSON form configures the host reader,

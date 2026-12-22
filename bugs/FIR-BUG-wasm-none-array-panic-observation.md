@@ -68,10 +68,10 @@ No theorem covers the reporting bodies. The proofs in
 
 ## Semantic impact
 
-In a module without a report range, programs that observe Lean runtime panic diagnostics distinguish native Lean
-from FIR even though their recovered values agree. Replacing the missing
-observation with `unreachable` would also be wrong because upstream returns and
-continues execution.
+In a module without a report range, programs that observe Lean runtime panic
+diagnostics distinguish native Lean from FIR even though their recovered values
+agree. Replacing the missing observation with `unreachable` would also be wrong
+because upstream returns and continues execution.
 
 ## Classification and triage
 
@@ -83,8 +83,8 @@ recoverable panics is `fir.panic-report/v1`, documented in
 
 ## Workaround
 
-Link with `ResidentPanicReport.link`. Do not trap, silently change the returned value, or add an undocumented
-host logging import.
+Link with `ResidentPanicReport.link`. Do not trap, silently change the returned
+value, or add an undocumented host logging import.
 
 ## Upstream tracking
 

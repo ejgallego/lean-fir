@@ -160,8 +160,9 @@ continue as in Lean, and report in the second kind of module only. The two forms
 of an operation never occur in one module.
 
 `FirWasmPanicSource.lean` compiles the failing calls of `SourcePanicFixture`
-in both forms, the second with trusted and with checked array operations. `check.sh` runs them next to the same functions compiled to
-native code and compares values, message bytes, order and reference counts.
+in both forms, the second with trusted and with checked array operations.
+`check.sh` runs them next to the same functions compiled to native code and
+compares values, message bytes, order and reference counts.
 
 The panic report modules exercise the report range on its own, whose memory
 format `ResidentPanicReport` documents. They export the internal append
