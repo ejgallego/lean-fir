@@ -90,7 +90,7 @@ theorem tracks (fragment : Fragment p) (active : Active p s)
 /-- The returned word appears at the top of the same physical stack at
 the structured halt and as the result in the executable interpreter.
 Unwinding removes the function's other operands, retaining the caller tail.
-A closed run ends with its initial store. An effectful run supplies the final store. -/
+Scalar routing preserves the initial store. A visible call can change it. -/
 def Finished (target : AdaptedModule) (hosts : ResolvedHosts)
     (index : Nat) (start : StructuredWasmState Host) (store : _root_.Wasm.Store Host)
     (inputs : List _root_.Wasm.Value) (rt : RuntimeState) (v : Value) (kind : AbiKind)
@@ -111,7 +111,7 @@ theorem Finished.after {index st inputs rt v tail} {n}
   exact ⟨word, ⟨rest, steps.toHalt path⟩, post, answer⟩
 
 /-- Read back a validated final yield on the chosen target path.
-Only the closed caller needs to prove that the final store is unchanged. -/
+The scalar routing proof also establishes that the store is unchanged. -/
 theorem finishAt {index : Nat} {fn : _root_.Wasm.Function} {n}
     {store : _root_.Wasm.Store Host} {parameters tail : List _root_.Wasm.Value}
     {v : Value}

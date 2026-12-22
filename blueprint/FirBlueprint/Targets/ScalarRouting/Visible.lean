@@ -1,8 +1,8 @@
 import FirBlueprint.Targets.ScalarRouting.Pending
 import FirBlueprint.Targets.ScalarRouting.Source
 
-/-! A visible import suspends both machines before consultation of a handler.
-The closed routing fragment and this extension share the same internal steps. -/
+/-! Visible calls share the internal steps of scalar routing. Both machines
+suspend at the import before either handler runs. -/
 
 set_option autoImplicit false
 
@@ -91,8 +91,7 @@ private theorem classify {n}
               exact congrArg Except.ok (congrArg₂ Signature.mk passed.1 passed.2)
             · contradiction
 
--- Reuse the resources of the closed proof on silent steps. The source
--- implementation is always the one chosen by the client.
+-- A routing step is independent of the installed handler.
 private theorem silent (program : s.program = p) (head : RoutingControl p s.control)
     (saved : Binds s) (step : executeStep source s = .next u) :
     executeStep rejectExternals s = .next u ∧ Binds u ∧ Internal p u.control := by
@@ -135,7 +134,7 @@ private theorem silent (program : s.program = p) (head : RoutingControl p s.cont
       exact ⟨quiet h (by simp [ctrl]), List.forall_mem_cons.mpr ⟨⟨_, _, _, _, rfl⟩, saved⟩,
         ⟨_, _, found, code, size.trans arity, positiveArity pos arity⟩⟩
 
-/-- A closed step carries a validated frame stack. An offered import carries
+/-- A routing step carries a validated frame stack. An offered import carries
 that same stack beneath the pending bind. The pure primitive laws in the
 frames are indexed by the rejecting implementation. They are never used to
 justify an observable call. -/
@@ -327,8 +326,8 @@ theorem start {c : UnifiedCompilation} {d : LCNF.Decl .impure} {body}
   exact ⟨arity, _, core, ⟨1, .step (executeStep_of_coreStep_next source core) (.refl _)⟩,
     rfl, by simp [Binds, sourceCodeState], .inl ⟨trivial, initial⟩⟩
 
-/-- Returning through saved callers uses the same terminal readback as
-the closed simulation, with the store at the final cut. -/
+/-- Read the result through saved callers as in scalar routing, using
+the store at the final cut. -/
 theorem returned {c : UnifiedCompilation} {idx fn inputs obs value}
     (compiled : checkUnifiedCompilation p = .ok c)
     (row : Export c e idx fn) (single : fn.results.length = 1)

@@ -86,7 +86,7 @@ structure Preserves (p : ImpureProgram) (e : Name) (c : UnifiedCompilation)
       Matched p c root src dst ∧
       ∀ gas, _root_.Wasm.run gas c.target.wasmModule index store inputs c.hosts.env = .OutOfFuel
 
-/-- Shared starting point for the closed and visible-call simulations.
+/-- Entry construction shared by scalar routing and visible calls.
 The initial machine step uses no provider. Index the inherited pure-operation
 laws by rejection, independently of the actual installed host. -/
 theorem compiledEntry

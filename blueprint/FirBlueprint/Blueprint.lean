@@ -37,8 +37,9 @@ preserve a successful execution of the captured program, returning a
 representation of its value with the same observable effects? The
 {ref "compiler-argument"}[introduction] explains this question, the programs we
 study and the proof strategy. The chapter on
-{ref "scalar-routing"}[scalar recursion] also covers programs that run
-forever or encounter a missing case.
+{ref "scalar-routing"}[scalar routing] covers recursive calls, divergence
+and missing cases. It also shows how the simulation handles a word
+supplied by an external service.
 
 The appendices retain exact operation contracts, invariants, proof frontiers,
 trust evidence and reproduction guidance. Checked declaration associations,

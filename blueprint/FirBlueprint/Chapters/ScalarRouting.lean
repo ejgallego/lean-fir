@@ -16,9 +16,10 @@ open Verso.Genre.Manual.InlineLean
 tag := "scalar-routing"
 %%%
 
-The same export can return immediately, return through a saved caller or
-call itself forever. Consider `routeOrSpin go again x y` with two Boolean
-flags. When `go` is false it returns `x`. Otherwise it calls
+In *scalar routing*, a program selects, passes and returns values
+from its inputs. It can call itself forever. Consider
+`routeOrSpin go again x y` with two Boolean flags. When `go` is false
+it returns `x`. Otherwise it calls
 `routeOrSpin again again y x`.
 The swap makes the order of arguments observable. With both flags set, the
 two words exchange places on every call and no caller ever gets a reply.
@@ -29,6 +30,11 @@ step matches a finite, possibly empty sequence of target steps. Whenever
 the target stands still, a natural-number rank must decrease. It may rise
 again once the target moves. So any infinite source execution forces
 infinitely many target steps.
+
+The {bpref "scalar-routing-correct"}[scalar routing theorem] relates
+the two runners in both directions. Later we allow a host to supply a
+fresh word. The {bpref "scalar-visible-execution"}[forward simulation
+for visible calls] then tracks the changing world and event sequence.
 
 :::author "scalar" (name := "FIR scalar proof lane")
 :::
@@ -41,12 +47,13 @@ body may return a variable, branch via `cases` or bind the result of a
 saturated internal call with at least one argument. This test visits every
 body, including the code after each call. It requires scalar kinds wherever
 parameter and result kinds are available. Declarations may be recursive.
-External declarations may be present but no call can reach one.
+An external declaration may be present. A call to it anywhere in a
+body fails this check, even on a branch the entry never takes.
 
 `compile` also requires
 {bpref "unified-compilation-equations"}[checked compilation] to succeed.
-This checks well-formedness, including byte discriminators in this scalar
-fragment, and performs lowering, adaptation and import resolution. The
+This checks well-formedness, including byte discriminators for scalar
+routing, and performs lowering, adaptation and import resolution. The
 artifact fixes the module, export index and ABI signature. For a fresh
 invocation, `run?` uses the
 {bpref "named-entry-stackencoder"}[stack encoder] and calls the Talos
@@ -140,7 +147,7 @@ differ.
 :::
 
 :::corollary "scalar-routing-divergence-certificate" (owner := "scalar") (parent := "execution") (uses := "scalar-routing-entry, scalar-routing-cycle, semantic-value-at-abi") (lean := "Fir.Scalar.Artifact.exhaustion_iff") (autoDeps := false)
-For an artifact in this fragment, fix any provider and argument vector.
+For a scalar routing artifact, fix any provider and argument vector.
 The wrapper gives `some .OutOfFuel` for every gas budget exactly when
 the vector fits the ABI and there exist $`i,j` for which `cycleAt`
 returns true. A vector outside the ABI is rejected even if the source
@@ -179,8 +186,8 @@ source observation. Exhaustion at every budget must imply divergence.
 :::
 
 :::theorem "scalar-forward-observations" (owner := "scalar") (parent := "execution") (uses := "scalar-observations, scalar-routing-entry, semantic-value-at-abi") (lean := "Fir.Scalar.agreement_iff_forward, Fir.Scalar.observations_iff_forward") (autoDeps := false)
-Fix a validated closed entry, an image with its signature, a typed input,
-a source protocol and a target provider. The two forward obligations are
+Fix a validated scalar routing entry, an image with its signature, a typed
+input, a source protocol and a target provider. The two forward obligations are
 equivalent both to {bpref "scalar-routing-agreement"}[runner agreement]
 and to full agreement on relational observations. The image need not come
 from the compiler.
@@ -263,8 +270,9 @@ engine stack limits remain separate questions.
 
 Suppose `main x` calls `tick x` and returns its reply. On input `90`, one
 provider can answer `91` and another `92`. Neither answer occurs in the
-input. The closed routing theorem cannot justify this program. We can
-still locate the request before asking what the provider does.
+input. Scalar routing excludes this call because its return guarantee
+requires an input position for the result. We can locate the request
+before asking what the provider does.
 
 :::definition "scalar-request-boundary" (owner := "scalar") (parent := "contracts") (uses := "external_request_protocol, structured-target-step, concrete-runtime-relation") (lean := "Fir.FirstRequest.WordExternal, Fir.FirstRequest.Resolved, Fir.FirstRequest.Reaches, Fir.FirstRequest.Exported") (autoDeps := false)
 A word external has a single `UInt64` argument and a single `UInt64`
@@ -313,10 +321,6 @@ the result binding. On Wasm the result slot is in bounds by the local
 layout, and the next `local.get` reads the very slot just written. The
 following `ret` ends the call.
 :::
-
-This comparison covers the adapted module with an observable import.
-The host may refuse the request, in which case only the first theorem
-applies. Neither theorem changes the closed compiler's admission check.
 
 # One reply through several callers
 
@@ -387,10 +391,9 @@ execution at one less call depth. The {bpref "scalar-forwarding-source"}[source 
 accounts for the matching bind and return. No caller consults the host again.
 :::
 
-A continuation that calls `tick` again falls outside this theorem, even
-if it happens to return the same word. The earlier request theorem still
-covers its first call. The claim here concerns adapted Wasm in Talos.
-The emitted binary needs a separate correctness argument.
+The exact bounds rely on each caller forwarding the reply immediately.
+A caller that invokes `tick` again needs a simulation that can resume
+the computation after the first reply.
 
 # An import inside the simulation
 
@@ -449,7 +452,8 @@ segments. At a final yield, unwind the remaining labels and read the
 physical result using the store at that cut.
 :::
 
-The {bpref "scalar-routing-correct"}[closed compiler theorem] keeps
-its original admission check and stronger two-way guarantee. For the
-visible extension a source refusal is matched only up to the request.
-No equality of host error codes or trap messages is claimed.
+For visible calls, a source refusal is matched only up to the request.
+The host may behave differently afterwards. The
+{bpref "scalar-routing-correct"}[scalar routing theorem] also accounts
+for rejected inputs and reflects target answers back to the source.
+Those conclusions require separate arguments for programs with imports.

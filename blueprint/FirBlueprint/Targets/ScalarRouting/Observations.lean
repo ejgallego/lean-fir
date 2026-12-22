@@ -3,13 +3,13 @@ import FirBlueprint.Targets.ScalarRouting.Correctness
 import FirBlueprint.Targets.InputReadback
 
 /-!
-# Relational observations of a closed scalar program
+# Relational observations for scalar routing
 
 A client may reason about finite observations and divergence in the same
 source semantics used for pass correctness. Two forward obligations suffice
-even for an arbitrary image of the entry signature. Reflection uses closure
-of the source, determinism of the runner and uniqueness of scalar readback.
-This argument would need revisiting for an observable external request.
+even for an arbitrary image of the entry signature. Reflection uses
+the absence of external calls, runner determinism and unique scalar readback.
+A visible call introduces a choice of reply outside this argument.
 -/
 
 open Lean Fir.LeanIR Fir.LeanIR.Impure Fir.Wasm Fir.Wasm.Concrete

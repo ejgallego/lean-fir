@@ -22,8 +22,8 @@ open private caseBodySmaller from FirBlueprint.Contracts.UnifiedFragment
 
 namespace Fir.Scalar
 
-/-- The closed compiler declines all external calls. A different fragment
-can supply an explicit policy without changing the closed check. -/
+/-- Scalar routing permits internal calls only. The visible-call extension
+uses `allow` to admit external declarations with a word signature. -/
 def checkSite (p : ImpureProgram) (value : LCNF.LetValue .impure)
     (allow : LCNF.Decl .impure → Bool := fun _ => false) : Bool :=
   match value with
