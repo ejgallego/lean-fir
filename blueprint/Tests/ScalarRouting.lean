@@ -239,7 +239,8 @@ run_cmd do
       ``Artifact.trap_iff, ``afterReturn,
       ``sourceCycles, ``Active.safeOfCycle, ``Active.diverges, ``Entry.cycle, ``Preserves.ofCycle, ``Artifact.exhaustion_iff,
       ``siblingReturn, ``singleFloat, ``Artifact.raw_agreement,
-      ``LinkedAt.returnsWithin, ``Preserves.firstResume, ``Tracks.call, ``Tracks.beforeNext,
+      ``LinkedAt.returnsWithin, ``Preserves.firstResume, ``Tracks.call,
+      ``Tracks.writtenByResume, ``Tracks.beforeStage,
       ``Route.verified, ``Remember.verified] do
     FirTalos.TrustAudit.check endpoint FirTalos.TrustAudit.standardAxioms
 

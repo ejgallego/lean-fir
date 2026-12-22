@@ -13,7 +13,8 @@ Every staged call in an invocation that returns must itself return.
 A finite prefix that has discarded the saved callers already witnesses
 a return, regardless of what comes next. In an infinite execution a
 particular call may return or stay suspended.
-Both alternatives refer to the very same target trajectory.
+Both alternatives refer to the very same target trajectory. The cut
+at the resumed source caller follows the write or coincides with it.
 -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
@@ -314,10 +315,50 @@ theorem CallEntry.Resumes.visits
     have hit := structured_unique step (.returnCall (resultArity := 1))
     exact ⟨raw, value, updated, hit⟩
 
+/-- By the cut for the resumed source caller, the physical caller has
+received the result. Depth excludes every state up to the pop.
+The pending assignment cannot itself be a code boundary. -/
+theorem Tracks.writtenByResume {i a d reply l}
+    (run : Tracks p sym target hosts impl root w src dst k)
+    {e : CallEntry p sym target hosts impl root w name args (src.state i) (src.state (i+1))
+        (dst.state (k i)) (dst.state (k (i+1)))}
+    (written : e.RestoredOn dst (k (i+1)) d reply l)
+    (after : i+1 ≤ a) (back : src.state a = e.resume reply) :
+    k (i+1) + d + 2 ≤ k a := by
+  obtain ⟨hold, ⟨_, _, _, pop⟩, _⟩ := written
+  have code : (src.state a).control = .code e.continuation := by rw [back]; rfl
+  have view := atCode (run.link a).paired code
+  have shallow := view.calls
+  have deep := (atCode (run.link (i+1)).paired e.active).calls
+  rw [back] at shallow
+  rw [e.sameFrames, e.pending] at deep
+  have less : depth (dst.state (k a)).frames < depth (dst.state (k (i+1))).frames := by
+    rw [shallow, deep]
+    exact Nat.lt_succ_self (binds e.outer)
+  have bound : k (i+1) + d < k a := by
+    by_contra h
+    exact less.not_ge ((hold _ (run.mono _ _ after) (Nat.le_of_not_gt h)).filter isCall).length_le
+  by_contra early
+  have eq : k a = k (i+1) + d + 1 := by omega
+  have ctrl := congrArg StructuredWasmState.control ((congrArg dst.state eq).trans pop)
+  exact (view.boundary (run.link a).active.ready).1 ctrl
+
+/-- Staging a subsequent call requires actual target work, even when
+some intervening case selections take no target steps. -/
+theorem Tracks.beforeStage {a j code}
+    (run : Tracks p sym target hosts impl root w src dst k)
+    (before : (src.state a).control = .code code) (later : a ≤ j)
+    (staged : (src.state j).control = .invokeName name args) : k a < k j := by
+  refine lt_of_le_of_ne (run.mono _ _ later) ?_
+  intro eq
+  obtain ⟨_, ⟨e⟩⟩ := run.enter staged
+  have ctrl := (congrArg (fun n => (dst.state n).control) eq).trans e.staged
+  exact ((atCode (run.link a).paired before).boundary (run.link a).active.ready).2 ctrl
+
 /-- A staged call either stays pending or yields to this caller. The same
-trajectory witnesses the pop and the subsequent result binding.
-The two positions are measured from the matching entry on each
-machine. No equality of the two segment lengths is implied. -/
+trajectory witnesses the pop and the subsequent result binding by
+the cut for the resumed caller. The machines can take different
+numbers of steps to get there. -/
 theorem Tracks.call {i : Nat}
     (run : Tracks p sym target hosts impl root w src dst k)
     (stage : (src.state i).control = .invokeName name args) :
@@ -332,7 +373,7 @@ theorem Tracks.call {i : Nat}
         (∀ j < n, ∀ v, (src.state (i+1+j)).control = .yielded v →
           (src.state (i+1+j)).frames ≠ (src.state (i+1)).frames) ∧
         src.state (i+1+n+1) = e.resume reply ∧ e.Resumes reply l ∧
-        ∃ d, e.RestoredOn dst (k (i+1)) d reply l := by
+        ∃ d, e.RestoredOn dst (k (i+1)) d reply l ∧ k (i+1) + d + 2 ≤ k (i+1+n+1) := by
   obtain ⟨one, ⟨entry⟩⟩ := run.enter stage
   refine ⟨one, ?_⟩
   by_cases never : Pending src (i+1)
@@ -350,38 +391,10 @@ theorem Tracks.call {i : Nat}
   have next := structured_unique call step
   subst start
   have after := ExecResult.next.inj ((src.step_next (i+1+n)).symm.trans pop)
-  refine ⟨e, .inr ⟨n, reply, l, yielded, same, ?_, after, h, h.visits (dst := dst) rfl⟩⟩
+  obtain ⟨d, written⟩ := h.visits (dst := dst) (i := k (i+1)) rfl
+  refine ⟨e, .inr ⟨n, reply, l, yielded, same, ?_, after, h, d, written,
+    run.writtenByResume written (by omega) after⟩⟩
   intro q lt arg event stack
   exact lt.ne ((first lt.le (sourceWindow (src := src) (i+1) q)).2 arg event stack)
-
-/-- A subsequent source call cannot overtake the result write. The
-cut at the resumed caller already has lower depth. The next staged
-call cannot be the intermediate instruction waiting to write the slot. -/
-theorem Tracks.beforeNext {i a j d reply l other vs}
-    (run : Tracks p sym target hosts impl root w src dst k)
-    {e : CallEntry p sym target hosts impl root w name args (src.state i) (src.state (i+1))
-        (dst.state (k i)) (dst.state (k (i+1)))}
-    (written : e.RestoredOn dst (k (i+1)) d reply l)
-    (after : i+1 ≤ a) (back : src.state a = e.resume reply)
-    (later : a ≤ j) (site : (src.state j).control = .invokeName other vs) :
-    k (i+1) + d + 2 ≤ k j := by
-  obtain ⟨hold, ⟨_, _, _, pop⟩, _⟩ := written
-  have code : (src.state a).control = .code e.continuation := by rw [back]; rfl
-  have shallow := (atCode (run.link a).paired code).calls
-  have deep := (atCode (run.link (i+1)).paired e.active).calls
-  rw [back] at shallow
-  rw [e.sameFrames, e.pending] at deep
-  have less : depth (dst.state (k a)).frames < depth (dst.state (k (i+1))).frames := by
-    rw [shallow, deep]
-    exact Nat.lt_succ_self (binds e.outer)
-  have bound : k (i+1) + d < k a := by
-    by_contra h
-    exact less.not_ge ((hold _ (run.mono _ _ after) (Nat.le_of_not_gt h)).filter isCall).length_le
-  have order := run.mono _ _ later
-  by_contra early
-  have eq : k j = k (i+1) + d + 1 := by omega
-  obtain ⟨_, ⟨entry⟩⟩ := run.enter site
-  have ctrl := congrArg StructuredWasmState.control ((congrArg dst.state eq).trans pop)
-  cases (List.cons.inj (StructuredWasmControl.running.inj (ctrl.symm.trans entry.staged)).2).1
 
 end Fir.Scalar
