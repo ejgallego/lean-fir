@@ -151,12 +151,22 @@ lake exe fir-wasm-artifact resident-fallbacks \
 node run-resident-fallbacks.mjs _build/resident-fallbacks.wasm
 ```
 
-The panic report modules exercise the optional report range of
-[`ResidentPanicReport`](../../../Fir/Wasm/Emit/ResidentPanicReport.lean), which
-documents the memory format. They are test-only: no production operation
-reports yet, so they export the internal append function. Their manifests carry
-the descriptor that [`panic-report-reader.mjs`](panic-report-reader.mjs) needs
-to read the range. The variants are `plain`, `empty` (no payload), `cache`
+A `panicCore` call traps in a module linked in the ordinary way, as the
+fallback module checks. A module linked with
+[`ResidentPanicReport.link`](../../../Fir/Wasm/Emit/ResidentPanicReport.lean)
+instead follows Lean: it records the message in a reserved range of its memory
+and continues with the default. The two forms never occur in one module.
+Out-of-bounds `a[i]!` and `a.set! i v` do not report yet.
+
+`FirWasmPanicSource.lean` compiles the `panic!` calls of `SourcePanicFixture`
+in both forms. `check.sh` runs them next to the same functions compiled to
+native code and compares values, message bytes, order and reference counts.
+
+The panic report modules exercise the report range on its own, whose memory
+format `ResidentPanicReport` documents. They export the internal append
+function, which production modules do not. Their manifests carry the descriptor
+that [`panic-report-reader.mjs`](panic-report-reader.mjs) needs to read the
+range. The variants are `plain`, `empty` (no payload), `cache`
 (cache-aware rewind above a 65,536-byte provider prefix) and `libm`, which
 `check.sh` links with the real C math provider before running it.
 
@@ -796,10 +806,9 @@ audit was
 
 The generic inhabited declaration has since left that fallback surface.
 Source capture compiles the real `instInhabitedOfMonad._redArg` body, while
-the resident fallback module retains only the semantically failure-only
-`panicCore` trap. A reachable native/LCNF/zero-import-Wasm probe exercises the
-generic dictionary path; the standalone fallback check now asserts exactly
-one resident panic policy.
+the resident fallback module retains only the `panicCore` trap. A reachable
+native/LCNF/zero-import-Wasm probe exercises the generic dictionary path; the
+standalone fallback check now asserts exactly one resident panic policy.
 
 For a reproducible handoff to another agent, `package-pretty-format.sh`
 uses the native `fir-prettyM-artifact` generator to elaborate the styled facade
@@ -958,7 +967,7 @@ as external LCNF declarations. Recursive source internalization leaves 20
 actual declaration-level runtime primitives. The manifest contains more
 imports because semantic heap, closure, and call operations receive distinct
 metadata-bearing import identities; those are instances of the frozen
-semantic runtime ABI, not additional source helpers. The unreachable
-`panicCore` path is a resident trap and is asserted absent from every
-successful execution trace. The generic monadic inhabited helper is ordinary
+semantic runtime ABI, not additional source helpers. This artifact is linked
+without panic reports, so its unreachable `panicCore` path is a resident trap;
+it is asserted absent from every successful execution trace. The generic monadic inhabited helper is ordinary
 source-compiled Lean code, not a failure policy.

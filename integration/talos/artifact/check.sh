@@ -185,6 +185,18 @@ node run-resident-string.mjs _build/resident-string.wasm \
 "$artifact_generator" resident-fallbacks \
   _build/resident-fallbacks.wasm
 node run-resident-fallbacks.mjs _build/resident-fallbacks.wasm
+"${root_lake[@]}" build Fir.Wasm.Emit.SourcePanicFixture \
+  Fir.Wasm.Emit.SourcePanicFixture:c
+FIR_PANIC_SOURCE_DIR="$here/_build" "${root_lake[@]}" env \
+  lean "$here/FirWasmPanicSource.lean"
+elan run "$root_toolchain" leanc -o _build/panic-source-native \
+  panic-source-native.c \
+  "$("${root_lake[@]}" query Fir.Wasm.Emit.SourcePanicFixture:c)"
+node "$root/integration/wasm-runtime/optimize-closed-module.mjs" \
+  _build/panic-source-reporting.wasm _build/panic-source-reporting-opt.wasm
+node run-resident-panic-source.mjs _build/panic-source-native \
+  _build/panic-source-trapping.wasm _build/panic-source-reporting.wasm.json \
+  _build/panic-source-reporting.wasm _build/panic-source-reporting-opt.wasm
 "$artifact_generator" resident-get-tag _build/resident-get-tag.wasm
 node run-resident-get-tag.mjs _build/resident-get-tag.wasm
 FIR_GET_OBJ_TAG_NAT_WASM="$first/get-obj-tag-nat.wasm" \

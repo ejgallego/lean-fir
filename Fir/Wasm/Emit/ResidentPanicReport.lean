@@ -1,4 +1,4 @@
-import Fir.Wasm.Emit.ResidentAllocator
+import Fir.Wasm.Emit.ResidentLinker
 
 namespace Fir.Wasm.Emit.ResidentPanicReport
 
@@ -22,14 +22,15 @@ prefix of the messages reported since the last reset.
 Enabling reports takes two steps around the ordinary linker, which stays
 unaware of them:
 
-* `installFunctions` adds append and reset to the module before linking, so
-  linked helpers can call append by name;
+* `installFunctions` adds append and reset to the module before linking. It
+  also replaces a `panicCore` import by a function that reports and returns
+  the default, so the linker's trapping fallback has nothing left to install;
 * `reserveRange` runs on the linked module. It sizes the initial memory and
   makes the end of the range a permanent lower bound on the heap frontier.
   The linker itself requires one-page `ResidentRuntime.residentMemory`, hence
   the memory cannot be enlarged earlier.
 
-Both steps are driven by one `Descriptor`. Its JSON form configures the host
+`link` performs the whole sequence. Both steps are driven by one `Descriptor`. Its JSON form configures the host
 reader, `integration/talos/artifact/panic-report-reader.mjs`.
 -/
 
@@ -82,8 +83,11 @@ inductive Error where
   | missingFunctions
   | unrecognizedAllocator
   | pendingCacheSets
+  | incompatiblePanic
+  | trappingPanic
+  | linker (error : Source.CompileError)
   | invalidOutput (error : SymbolicError)
-  deriving Inhabited, Repr
+  deriving Repr
 
 private def u32 (value : Nat) : UInt32 := UInt32.ofNat value
 
@@ -228,6 +232,51 @@ def resetFunction (descriptor : Descriptor) : Function := {
     .i32Store .uint32 (u32 overflowOffset),
     .ret] }
 
+private def panicDefaultParam : FVarId := ⟨`panicDefault⟩
+private def panicMessageParam : FVarId := ⟨`panicMessage⟩
+
+/--
+The reporting `panicCore ◾ default msg`, in the order of Lean's
+`lean_panic_fn_borrowed`: retain the borrowed default, record the message,
+release it, return the default. Retaining first keeps the default live even if
+it is the message object. The ordinary linker closes the two reference-count
+operations. The function keeps the source name, so calls need no rewriting.
+-/
+def panicFunction : Function := {
+  name := `panicCore
+  params := #[
+    (⟨`panicErased⟩, .erased),
+    (panicDefaultParam, .tobject),
+    (panicMessageParam, .object)]
+  results := #[.tobject]
+  locals := #[]
+  body := [
+    .localGet panicDefaultParam,
+    .call (.runtime (.inc 1 true)),
+    .localGet panicMessageParam,
+    .call (.declaration appendName),
+    .localGet panicMessageParam,
+    .call (.runtime (.dec 1 false none)),
+    .localGet panicDefaultParam,
+    .ret] }
+
+/-- Replace a `panicCore` import, if there is one, by the reporting function. -/
+private def installPanic (module : Module) : Except Error Module := do
+  let some import_ := module.imports.find? (·.declaration? == some panicFunction.name)
+    | return module
+  unless import_.signature == {
+      params := panicFunction.params.map (·.2), results := panicFunction.results } do
+    throw .incompatiblePanic
+  let functions := module.functions.push panicFunction
+  let runtimeOperations := Fir.Wasm.collectRuntimeOps functions
+  let externalImports := module.imports.filter fun import_ =>
+    import_.operation?.isNone && import_.declaration? != some panicFunction.name
+  return {
+    module with
+    functions
+    runtimeOperations
+    imports := runtimeOperations.mapIdx Fir.Wasm.runtimeImport ++ externalImports }
+
 private def validateInput (module : Module) : Except Error Unit :=
   (Fir.Wasm.validateModule module).mapError .invalidInput
 
@@ -235,8 +284,9 @@ private def validateOutput (module : Module) : Except Error Module :=
   (Fir.Wasm.validateModule module).mapError .invalidOutput |>.map fun _ => module
 
 /--
-Choose the range and add the append and reset functions. Only reset becomes an
-export; a linker policy with explicit public exports must list `resetName`.
+Choose the range, add the append and reset functions and make `panicCore`
+report. Only reset becomes an export; a linker policy with explicit public
+exports must list `resetName`.
 -/
 def installFunctions (config : Config) (module : Module) :
     Except Error (Module × Descriptor) := do
@@ -248,6 +298,7 @@ def installFunctions (config : Config) (module : Module) :
         module.functions.any (·.name == name) then
       throw (.reservedDeclaration name)
   let descriptor ← place config module.dataSegments
+  let module ← installPanic module
   let result ← validateOutput {
     module with
     functions := module.functions ++
@@ -302,7 +353,8 @@ the range, before any initializer or host allocation can run. Allocation and
 `fir_heap_set_frontier` never lower it. Plain rewind rejects a lower address.
 Cache-aware rewind clamps to its persistent-floor global, which starts at the
 same address and only grows. The cache step must already have run, since it
-replaces the rewind function.
+replaces the rewind function. A module that still contains the trapping
+`panicCore` is rejected.
 -/
 def reserveRange (descriptor : Descriptor) (module : Module) :
     Except Error Module := do
@@ -319,6 +371,9 @@ def reserveRange (descriptor : Descriptor) (module : Module) :
       (module.functions.find? (·.name == appendName)).all
         (· == appendFunction descriptor) do
     throw .missingFunctions
+  if ResidentFallback.helperNames.any fun name =>
+      module.functions.any (·.name == name) then
+    throw .trappingPanic
   let some globals := allocatorGlobals? module | throw .unrecognizedAllocator
   let mut declarations := module.globals
   for index in [globals.frontier] ++ globals.persistentFloor.toList do
@@ -337,6 +392,19 @@ def reserveRange (descriptor : Descriptor) (module : Module) :
       else function
     globals := declarations
     memory := some { ResidentRuntime.residentMemory with pagesMin := u32 pagesMin } }
+
+/--
+Link a module with reports enabled. Omitting this function and calling
+`ResidentLinker.linkModule` directly gives the module without reports, where a
+panic traps. A policy must use `.fallbacksAvailable`: the strict `.fallbacks`
+step requires the `panicCore` import that this function has replaced.
+-/
+def link (config : Config) (policy : ResidentLinker.Policy) (module : Module) :
+    Except Error (Module × Descriptor) := do
+  let (module, descriptor) ← installFunctions config module
+  let policy := { policy with publicExports := policy.publicExports.map (·.push resetName) }
+  let module ← (ResidentLinker.linkModule policy module).mapError .linker
+  return (← reserveRange descriptor module, descriptor)
 
 private def segment (offset size : Nat) : DataSegment :=
   { offset := u32 offset, bytes := Array.replicate size 0 }
@@ -392,5 +460,42 @@ private def allocatorModule : Module := ResidentAllocator.allocatorModule
     let (module, _) ← installFunctions { capacity := 8 } allocatorModule
     reserveRange { start := 1024, byteLength := 24 } module)
   matches .error .missingFunctions
+
+private def panicModule : Module := {
+  ResidentFallback.exampleModule with
+  functions := #[{
+    panicFunction with
+    name := `caller
+    body := panicFunction.params.toList.map (.localGet ·.1) ++
+      [.call (.declaration `panicCore), .ret] }]
+  exports := #[`caller] }
+
+private def panicPolicy : ResidentLinker.Policy := {
+  steps := #[.allocator, .increments, .releases, .fallbacksAvailable]
+  publicExports := some #[`caller, ResidentAllocator.allocateName] }
+
+#guard match link { capacity := 8 } panicPolicy panicModule with
+  | .ok (module, _) =>
+      module.imports.isEmpty && module.exports == #[`caller, ResidentAllocator.allocateName, resetName] &&
+      (module.functions.filter fun function =>
+        function.name == `panicCore || function.name == `fir_ext_panicCore).map (·.name) ==
+          #[`panicCore] &&
+      (Fir.Wasm.Emit.encode module).isOk
+  | .error _ => false
+#guard (do
+    let module ← (ResidentLinker.linkModule panicPolicy panicModule).mapError Error.linker
+    link { capacity := 8 } { steps := #[] } module)
+  matches .error .trappingPanic
+#guard link { capacity := 8 } panicPolicy {
+    panicModule with
+    functions := #[]
+    exports := #[]
+    imports := panicModule.imports.map fun import_ =>
+      { import_ with
+        signature := { params := #[.object], results := #[.object] }
+        externalTypes? := some {
+          params := #[Lean.Compiler.LCNF.ImpureType.object]
+          result := Lean.Compiler.LCNF.ImpureType.object } } }
+  matches .error .incompatiblePanic
 
 end Fir.Wasm.Emit.ResidentPanicReport

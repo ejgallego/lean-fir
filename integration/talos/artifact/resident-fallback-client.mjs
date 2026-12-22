@@ -20,6 +20,11 @@ function expectTrap(action, label) {
   assert.ok(trapped, `${label}: fail-closed helper returned`);
 }
 
+/**
+ * Without reports, `panicCore` traps on every call. A module linked with a
+ * report range returns the default instead; resident-panic-source-client.mjs
+ * covers that case.
+ */
 export async function checkResidentFallbacks({ bytes, manifest }) {
   const module = new WebAssembly.Module(bytes);
   assert.equal(WebAssembly.Module.imports(module).length, 0,
