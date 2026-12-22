@@ -9,6 +9,7 @@ import FirBlueprint.Chapters.SourceExecution
 import FirBlueprint.Chapters.Refinement
 import FirBlueprint.Chapters.WorkedExamples
 import FirBlueprint.Chapters.CompilerProof
+import FirBlueprint.Chapters.ScalarRouting
 import FirBlueprint.Chapters.FragmentAtlas
 import FirBlueprint.Chapters.Consolidations
 import FirBlueprint.Chapters.ClosureOrigins
@@ -35,7 +36,9 @@ FIR compiles {bpref "lcnf_phase_program"}[final impure Lean Compiler Normal Form
 preserve a successful execution of the captured program, returning a
 representation of its value with the same observable effects? The
 {ref "compiler-argument"}[introduction] explains this question, the programs we
-study and the proof strategy.
+study and the proof strategy. The chapter on
+{ref "scalar-routing"}[scalar recursion] also covers programs that run
+forever or encounter a missing case.
 
 The appendices retain exact operation contracts, invariants, proof frontiers,
 trust evidence and reproduction guidance. Checked declaration associations,
@@ -52,6 +55,8 @@ cited source results and proposed statements have distinct roles.
 {include 0 FirBlueprint.Chapters.WorkedExamples}
 
 {include 0 FirBlueprint.Chapters.CompilerProof}
+
+{include 0 FirBlueprint.Chapters.ScalarRouting}
 
 {include 0 FirBlueprint.Chapters.FragmentAtlas}
 

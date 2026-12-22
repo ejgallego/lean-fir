@@ -38,14 +38,21 @@ structure Tracks (p : ImpureProgram) (sym : Fir.Wasm.Module)
     (target : AdaptedModule) (hosts : ResolvedHosts) (impl : ExternalImpl) (root : AbiKind)
     (w : RefinementWitness) (src : SourceRun impl) (dst : TargetRun target hosts)
     (k : Nat → Nat) : Prop where
+  /-- Every declaration body satisfies the scalar restrictions. -/
   fragment : Fragment p
+  /-- The initial states are matched before any target step. -/
   zero : k 0 = 0
+  /-- Later source states cannot select earlier target positions. -/
   mono : ∀ i j, i ≤ j → k i ≤ k j
+  /-- Some cut lies strictly beyond any given target position. -/
   cofinal : ∀ n, ∃ i, n < k i
+  /-- Each cut relates the two states using the original runtime and store. -/
   link : ∀ i, LinkedAt p sym target hosts impl root w (src.state 0).runtime
     (dst.state 0).store (src.state i) (dst.state (k i))
+  /-- A source step with an empty target segment strictly decreases the control rank. -/
   stutter : ∀ i, k (i+1) = k i →
     compilerStructuredControlRank (src.state (i+1)) < compilerStructuredControlRank (src.state i)
+  /-- Each staged invocation enters its callee in one step on this path. -/
   segment : ∀ i, OnEntry p sym target hosts impl root w (src.state i) (src.state (i+1))
     (dst.state (k i)) (k (i+1) - k i) (dst.state (k (i+1)))
 

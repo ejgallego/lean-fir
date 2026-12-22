@@ -51,11 +51,17 @@ structure Loop (p : ImpureProgram) (e : Name) (c : UnifiedCompilation)
     (st : _root_.Wasm.Store Host) (index : Nat) (fn : _root_.Wasm.Function)
     (abi : AbiKind) (args : Array Value) (inputs : List _root_.Wasm.Value)
     (src : SourceRun rejectExternals) (dst : TargetRun c.target c.hosts) : Prop where
+  /-- The source starts with the named request and a fresh runtime. -/
   initial : src.state 0 = initialState p e args {}
+  /-- Every fuel budget reaches the corresponding state on this source path. -/
   source : ∀ n, runProgram n rejectExternals p e args = .outOfFuel (src.state n)
+  /-- The target starts at the compiled function with the given operand stack. -/
   entry : dst.state 0 = StructuredWasmState.functionEntry fn st inputs
+  /-- After source entry, the same cuts witness simulation and a chain of pending calls. -/
   matched : Matched p c abi src dst
+  /-- The Talos interpreter exhausts every gas budget for this invocation. -/
   exhausted : ∀ gas, _root_.Wasm.run gas c.target.wasmModule index st inputs c.hosts.env = .OutOfFuel
+  /-- No finite structured execution from this entry reaches a halted state with an empty stack. -/
   noHalt : ∀ n store results, ¬ FinitePath (StructuredWasmStep c.target.wasmModule c.hosts.env)
     n (dst.state 0) ⟨store, .halted results, []⟩
 

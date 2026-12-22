@@ -293,9 +293,13 @@ structure LinkedAt (p : Fir.LeanIR.ImpureProgram) (sym : Fir.Wasm.Module)
     (impl : ExternalImpl) (root : AbiKind)
     (w : RefinementWitness) (rt : RuntimeState) (initial : _root_.Wasm.Store Host)
     (s : MachineState) (t : StructuredWasmState Host) : Prop where
+  /-- The active control and saved continuations belong to the scalar fragment. -/
   active : Active p s
+  /-- The generated activation and its callers agree at the original export ABI. -/
   paired : ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt p sym target hosts impl root w s t
+  /-- The source runtime still has its entry value. -/
   runtime : s.runtime = rt
+  /-- The target store still has its entry value. -/
   store : t.store = initial
 
 theorem LinkedAt.advance {sym target hosts impl root w rt st s t u}
