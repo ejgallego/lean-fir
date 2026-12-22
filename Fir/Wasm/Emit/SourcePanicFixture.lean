@@ -108,4 +108,39 @@ def arrayMixed (values : Array String) (index : Nat) : String :=
   let values := (values.set! 1 fourth).set! index third
   first ++ second ++ third ++ values.foldl (· ++ ·) ""
 
+/-- The one import of the module that `FirWasmPanicSource` links with a host. -/
+@[extern "fir_panic_host_step"]
+opaque hostStep (value : UInt32) : UInt32
+
+/--
+Host calls between failures, each needing the result of the previous step. The
+fourth step succeeds and the last three failures follow the last host call.
+-/
+@[export fir_panic_host_alternate]
+def hostAlternate (values : Array String) (spare : String) (seed : UInt32) :
+    Array String :=
+  have : Inhabited String := ⟨spare⟩
+  let step := hostStep seed
+  let first := values[step.toNat + 3]!
+  let step := hostStep (step + first.utf8ByteSize.toUInt32)
+  let second : String := panic! s!"after {step}"
+  let step := hostStep (step + second.utf8ByteSize.toUInt32)
+  let values := values.set! (step.toNat + 3) (second ++ "!")
+  let step := hostStep (step + values.size.toUInt32)
+  let values := values.set! 1 s!"{second}{step}"
+  let step := hostStep (step + values[1]!.utf8ByteSize.toUInt32)
+  let last : String := panic! s!"last {step}"
+  let final := values[step.toNat + last.utf8ByteSize]!
+  values.set! values.size final
+
+/-- Failed reads in loops of chosen lengths, with a host call between loops. -/
+@[export fir_panic_host_bursts]
+def hostBursts (small large : UInt32) : UInt32 :=
+  let read (count total : UInt32) := sumFrom #[7, 8, 9] count.toNat total
+  let step := hostStep 1
+  let step := hostStep (read small step)
+  let step := hostStep (read large step)
+  let step := hostStep (read small step)
+  read small step
+
 end Fir.Wasm.Emit.SourcePanicFixture

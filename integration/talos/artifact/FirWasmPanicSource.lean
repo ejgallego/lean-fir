@@ -5,7 +5,8 @@ import Lean.Elab.Command
 /-!
 Compile `SourcePanicFixture` from one capture: with a report range, with the
 ordinary linker alone, and with a report range and the checked array
-operations. `FIR_PANIC_SOURCE_DIR` names the output directory.
+operations. A second capture has the functions that call the host, linked with
+a report range. `FIR_PANIC_SOURCE_DIR` names the output directory.
 -/
 
 open Lean Lean.Elab.Command
@@ -24,6 +25,9 @@ private def entries : Array Name := #[
   ``SourcePanicFixture.arraySet,
   ``SourcePanicFixture.arrayFill,
   ``SourcePanicFixture.arrayMixed]
+
+private def hostEntries : Array Name := #[
+  ``SourcePanicFixture.hostAlternate, ``SourcePanicFixture.hostBursts]
 
 /-- The array operations whose reports this source must exercise. -/
 private def arrayOperations : Array Name := #[
@@ -54,24 +58,27 @@ private def panicThenTrap : Fir.Wasm.Function := {
     .call (.declaration `panicCore),
     .unreachable] }
 
+/-- Capture and lower `entries`, which must reach every reporting operation. -/
+private def capture (entries hosts : Array Name) : CommandElabM Fir.Wasm.Module := do
+  let source ← liftCoreM <| Source.compileEntriesFinalCapturedInternalized entries
+    (ResidentLinker.closedApplicationRetainedExternalNames ++ hosts.map Name.toString)
+  let captured ← match ← liftCoreM <|
+      Source.compileModuleArtifactWithExports source entries .ok with
+    | .ok artifact => pure artifact.module
+    | .error error => throwError "panic source lowering failed: {repr error}"
+  for operation in #[`panicCore] ++ arrayOperations ++ hosts do
+    unless captured.imports.any (·.declaration? == some operation) do
+      throwError "the captured source no longer calls {operation}"
+  return captured
+
 run_cmd do
   let some directory ← IO.getEnv "FIR_PANIC_SOURCE_DIR" |
     throwError "set FIR_PANIC_SOURCE_DIR to an output directory"
-  let source ← liftCoreM <| Source.compileEntriesFinalCapturedInternalized entries
-    ResidentLinker.closedApplicationRetainedExternalNames
-  let captured ← match ← liftCoreM <|
-      Source.compileModuleArtifactWithExports source entries .ok with
-    | .ok artifact => pure artifact
-    | .error error => throwError "panic source lowering failed: {repr error}"
-  unless captured.module.imports.any (·.declaration? == some `panicCore) do
-    throwError "the captured source no longer calls panicCore"
-  for operation in arrayOperations do
-    unless captured.module.imports.any (·.declaration? == some operation) do
-      throwError "the captured source no longer calls {operation}"
+  let captured ← capture entries #[]
   let module := {
-    captured.module with
-    functions := captured.module.functions.push panicThenTrap
-    exports := captured.module.exports.push panicThenTrap.name }
+    captured with
+    functions := captured.functions.push panicThenTrap
+    exports := captured.exports.push panicThenTrap.name }
   let policy := ResidentLinker.closedApplicationAvailablePolicy module module.exports
   let write (name : String) (linked : Fir.Wasm.Module) : CommandElabM Unit := do
     let bytes ← match Fir.Wasm.Emit.encode linked with
@@ -85,8 +92,16 @@ run_cmd do
     policy with
     steps := policy.steps.map fun step =>
       if step == .arraysTrustedAvailable then .arraysAvailable else step }
-  for (name, policy, inlined) in #[("panic-source-reporting", policy, true),
-      ("panic-source-reporting-checked", checkedPolicy, false)] do
+  let hosts := #[``SourcePanicFixture.hostStep]
+  let hostModule ← capture hostEntries hosts
+  let hostPolicy := {
+    ResidentLinker.closedApplicationAvailablePolicy hostModule hostModule.exports with
+    allowedExternalImports := some hosts
+    requireZeroImports := false }
+  for (name, module, policy, inlined) in #[
+      ("panic-source-reporting", module, policy, true),
+      ("panic-source-reporting-checked", module, checkedPolicy, false),
+      ("panic-source-host", hostModule, hostPolicy, false)] do
     match ResidentPanicReport.link { capacity := 1024 } policy module with
     | .error error => throwError "{name} link failed: {repr error}"
     | .ok (linked, descriptor) =>

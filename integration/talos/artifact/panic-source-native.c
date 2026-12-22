@@ -10,6 +10,8 @@
 extern int printf(char const *, ...);
 extern int strcmp(char const *, char const *);
 extern int atoi(char const *);
+extern int dprintf(int, char const *, ...);
+extern void exit(int);
 
 extern void lean_initialize_runtime_module(void);
 extern void lean_io_mark_end_initialization(void);
@@ -27,6 +29,9 @@ extern uint32_t fir_panic_array_sum(uint32_t);
 extern lean_object * fir_panic_array_set(lean_object *, lean_object *, lean_object *, lean_object *);
 extern uint32_t fir_panic_array_fill(uint32_t);
 extern lean_object * fir_panic_array_mixed(lean_object *, lean_object *);
+
+extern lean_object * fir_panic_host_alternate(lean_object *, lean_object *, uint32_t);
+extern uint32_t fir_panic_host_bursts(uint32_t, uint32_t);
 
 static int is(char const * left, char const * right) { return strcmp(left, right) == 0; }
 
@@ -137,6 +142,28 @@ static void array_set(char const * kind, int size, char const * digits, char con
     print_rest(size, index, values, result == values ? "result" : ownership);
 }
 
+/* The host call that ends the program, counted from one, or none. */
+static int stop_at = 0;
+
+/* The host of the client: it logs each call among the panic messages. */
+uint32_t fir_panic_host_step(uint32_t value) {
+    dprintf(2, "host %u\n", value);
+    if (--stop_at == 0) exit(0);
+    return value + 1;
+}
+
+/* hostAlternate OWNERSHIP STOP */
+static void host_alternate(char const * ownership, int stop) {
+    lean_object * values = array("heap", 3, ownership);
+    lean_object * spare = item("heap", 3);
+    stop_at = stop;
+    lean_object * result = fir_panic_host_alternate(values, spare, 1);
+    printf("%d %d ", result == values, result->m_rc);
+    for (size_t i = 0; i < lean_array_size(result); i++) print_item(lean_array_get_core(result, i));
+    print_item(spare);
+    print_rest(3, lean_box(0), values, result == values ? "result" : ownership);
+}
+
 int main(int argc, char ** argv) {
     lean_initialize_runtime_module();
     lean_object * initialized = initialize_Fir_Fir_Wasm_Emit_SourcePanicFixture(1);
@@ -155,6 +182,8 @@ int main(int argc, char ** argv) {
     else if (is(argv[1], "arrayFill")) printf("%u", fir_panic_array_fill(atoi(argv[2])));
     else if (is(argv[1], "arraySum")) printf("%u", fir_panic_array_sum(atoi(argv[2])));
     else if (is(argv[1], "arrayMixed")) print_text(fir_panic_array_mixed(array("heap", 3, "unique"), natural(argv[2])));
+    else if (is(argv[1], "hostAlternate") && argc == 4) host_alternate(argv[2], atoi(argv[3]));
+    else if (is(argv[1], "hostBursts") && argc == 4) printf("%u", fir_panic_host_bursts(atoi(argv[2]), atoi(argv[3])));
     else return 1;
     return 0;
 }

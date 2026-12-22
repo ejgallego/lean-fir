@@ -162,7 +162,9 @@ of an operation never occur in one module.
 `FirWasmPanicSource.lean` compiles the failing calls of `SourcePanicFixture`
 in both forms, the second with trusted and with checked array operations.
 `check.sh` runs them next to the same functions compiled to native code and
-compares values, message bytes, order and reference counts.
+compares values, message bytes, order and reference counts. One more reporting
+module keeps a host import. Its host drains the reports at each call, which
+gives their order among the calls.
 
 The panic report modules exercise the report range on its own, whose memory
 format `ResidentPanicReport` documents. They export the internal append

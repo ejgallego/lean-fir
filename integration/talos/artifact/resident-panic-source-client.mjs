@@ -4,7 +4,10 @@ import { PanicReportReader } from "./panic-report-reader.mjs";
 const HEADER_BYTES = 32;
 const PREFIX = "Fir.Wasm.Emit.SourcePanicFixture.";
 const FREED_KIND = 255;
+const NEWLINE = 10;
 const encode = (text) => new TextEncoder().encode(text);
+
+const BOUNDS = encode("Error: index out of bounds");
 
 /** The same texts as `text` in panic-source-native.c. */
 const messages = {
@@ -21,7 +24,8 @@ const kindOf = (exports, address) => word(exports, address, 0);
 const refCount = (exports, address) => word(exports, address, 8);
 const textOf = (exports, address) => new Uint8Array(exports.memory.buffer,
   address + HEADER_BYTES, word(exports, address, 20)).slice();
-const hex = (bytes) => Buffer.from(bytes).toString("hex");
+const hex = (bytes) => Array.from(bytes,
+  (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 /** Allocate a String with room to grow in place. */
 function newString(exports, bytes, { refs = 1, persistent = false } = {}) {
@@ -125,17 +129,30 @@ function callArrayGet(exports, name, kind, size, digits, ownership) {
     ...restOf(exports, elements, index, array, ownership)].join(" ");
 }
 
+const arrayItems = (exports, array) =>
+  Array.from({ length: word(exports, array, 20) }, (_, position) =>
+    itemOf(exports, word(exports, array, HEADER_BYTES + 8 * position)));
+
 function callArraySet(exports, kind, size, digits, ownership) {
   const elements = newElements(exports, kind, size, ownership);
   const array = newArray(exports, elements, ownership);
   const index = newNatural(exports, digits);
   const value = newItem(exports, kind, 4);
   const result = exports[`${PREFIX}arraySet`](0, array, index, value) >>> 0;
-  const contents = Array.from({ length: word(exports, result, 20) },
-    (_, position) => itemOf(exports,
-      word(exports, result, HEADER_BYTES + 8 * position)));
-  return [result === array ? 1 : 0, refCount(exports, result), ...contents,
-    itemOf(exports, value), ...restOf(exports, elements, index, array,
+  return [result === array ? 1 : 0, refCount(exports, result),
+    ...arrayItems(exports, result), itemOf(exports, value),
+    ...restOf(exports, elements, index, array,
+      result === array ? "result" : ownership)].join(" ");
+}
+
+function callHostAlternate(exports, ownership) {
+  const elements = newElements(exports, "heap", 3, ownership);
+  const array = newArray(exports, elements, ownership);
+  const spare = newItem(exports, "heap", 3);
+  const result = exports[`${PREFIX}hostAlternate`](array, spare, 1) >>> 0;
+  return [result === array ? 1 : 0, refCount(exports, result),
+    ...arrayItems(exports, result), itemOf(exports, spare),
+    ...restOf(exports, elements, immediate(0), array,
       result === array ? "result" : ownership)].join(" ");
 }
 
@@ -148,6 +165,9 @@ function call(exports, name, ...values) {
     case "arrayGet":
     case "arrayRead": return callArrayGet(exports, name, ...values);
     case "arraySet": return callArraySet(exports, ...values);
+    case "hostAlternate": return callHostAlternate(exports, values[0]);
+    case "hostBursts": return String(
+      exports[PREFIX + name](...values.map(Number)) >>> 0);
     case "arrayMixed": return hex(textOf(exports, exports[PREFIX + name](
       newArray(exports, newElements(exports, "heap", 3, "unique"), "unique"),
       newNatural(exports, values[0])) >>> 0));
@@ -158,8 +178,8 @@ function call(exports, name, ...values) {
 }
 
 /** What Lean prints for these messages. */
-const printed = (reported) => Buffer.concat(
-  reported.flatMap((bytes) => [bytes, encode("\n")]));
+const printed = (reported) =>
+  Uint8Array.from(reported.flatMap((bytes) => [...bytes, NEWLINE]));
 
 const coreCases = ["immediate", "heap", "message"].flatMap((defaultKind) =>
   Object.keys(messages).flatMap((name) => ["unique", "shared", "persistent"].map(
@@ -209,11 +229,7 @@ async function instantiator(bytes) {
   return async () => (await WebAssembly.instantiate(module, {})).exports;
 }
 
-/**
- * `native(...args)` runs the C program and returns `{ output, messages }`,
- * its standard output as text and its standard error as bytes.
- */
-export async function checkReportingPanics(bytes, descriptor, native) {
+async function checkReportingPanics(bytes, descriptor, native) {
   const instantiate = await instantiator(bytes);
   const shared = await instantiate();
   const sharedReader = new PanicReportReader(shared, descriptor);
@@ -256,7 +272,7 @@ export async function checkReportingPanics(bytes, descriptor, native) {
     const prefix = printed(kept);
     assert(kept.length > 1);
     assert.deepEqual(prefix, expected.messages.subarray(0, prefix.length));
-    const next = expected.messages.indexOf("\n", prefix.length) - prefix.length;
+    const next = expected.messages.indexOf(NEWLINE, prefix.length) - prefix.length;
     const used = prefix.length + 3 * kept.length;
     assert(used + 4 + next > descriptor.byteLength - 8, "a message that fits was dropped");
   }
@@ -295,7 +311,7 @@ export async function checkReportingPanics(bytes, descriptor, native) {
  * The same source linked without reports: every panic traps, and an array
  * access out of bounds continues silently.
  */
-export async function checkTrappingPanics(bytes, native) {
+async function checkTrappingPanics(bytes, native) {
   const instantiate = await instantiator(bytes);
   assert.equal((await instantiate()).fir_panic_report_reset, undefined);
   for (const args of [...quietCases, ...silentCases]) {
@@ -305,4 +321,115 @@ export async function checkTrappingPanics(bytes, native) {
     const exports = await instantiate();
     assert.throws(() => call(exports, ...args), WebAssembly.RuntimeError, args.join(" "));
   }
+}
+
+/**
+ * Run one host case. The host logs each call to `events`, drains first when
+ * `drain` is set, and throws `stopped` at its call number `stop`.
+ */
+async function runHostCase(module, descriptor, args, drain) {
+  const [{ module: from, name }, ...others] = WebAssembly.Module.imports(module);
+  assert.deepEqual(others, []);
+  const events = [];
+  const stop = args[0] === "hostAlternate" ? Number(args[2]) : 0;
+  const stopped = new Error("stopped by the host");
+  let steps = 0;
+  let reader;
+  const record = () => {
+    const { messages: reported, overflow } = reader.drain();
+    events.push(...reported.map((bytes) => ({ bytes, overflow })));
+    if (overflow && reported.length === 0) assert.fail("no message fits");
+  };
+  const { exports } = await WebAssembly.instantiate(module, { [from]: {
+    [name]: (value) => {
+      if (drain) record();
+      events.push({ bytes: encode(`host ${value >>> 0}`) });
+      if (++steps === stop) throw stopped;
+      return value + 1;
+    } } });
+  reader = new PanicReportReader(exports, descriptor);
+  let output = "";
+  if (stop === 0) output = call(exports, ...args);
+  else assert.throws(() => call(exports, ...args), (error) => error === stopped);
+  const heap = new Uint8Array(exports.memory.buffer)
+    .slice(descriptor.start + descriptor.byteLength);
+  record();
+  return { events, output, heap, exports, reader };
+}
+
+const isHostCall = ({ overflow }) => overflow === undefined;
+const bytesOf = (events) => printed(events.map(({ bytes }) => bytes));
+
+/** Reports alternate with calls of the one import, which the host may observe. */
+async function checkHostCalls(bytes, descriptor, native) {
+  const module = await WebAssembly.compile(bytes);
+  for (const ownership of ownerships) {
+    const complete = native("hostAlternate", ownership, "0");
+    for (const stop of ["0", "1", "2", "3", "4", "5"]) {
+      const args = ["hostAlternate", ownership, stop];
+      const label = args.join(" ");
+      const expected = native(...args);
+      // The C program logs host calls and messages to one stream.
+      const drained = await runHostCase(module, descriptor, args, true);
+      assert.deepEqual(bytesOf(drained.events), expected.messages, label);
+      assert.equal(drained.output, expected.output, label);
+      // Drain only after the return or the throw. The heap is the same.
+      const late = await runHostCase(module, descriptor, args, false);
+      assert.equal(late.output, expected.output, label);
+      assert.deepEqual(late.heap, drained.heap, label);
+      const [calls, reports] = [isHostCall, (event) => !isHostCall(event)]
+        .map((select) => bytesOf(drained.events.filter(select)));
+      assert.deepEqual(bytesOf(late.events), Uint8Array.from([...calls, ...reports]), label);
+      assert(late.events.every(({ overflow }) => overflow !== true), label);
+      // Neither run left the instance unusable.
+      for (const { exports, reader } of [drained, late]) {
+        if (Number(stop) === 0) continue;
+        assert.equal(call(exports, "hostAlternate", ownership), complete.output, label);
+        assert(reader.drain().messages.length > 0, label);
+      }
+    }
+  }
+
+  // The second burst overflows. The next host call sees the flag, and the
+  // bursts after it are recorded again.
+  const args = ["hostBursts", "10", "100"];
+  const expected = native(...args);
+  const { events, output } = await runHostCase(module, descriptor, args, true);
+  assert.equal(output, expected.output);
+  const bursts = [[]];
+  for (const event of events) {
+    if (isHostCall(event)) bursts.push([]);
+    else bursts.at(-1).push(event);
+  }
+  const kept = Math.floor((descriptor.byteLength - 8) / (4 + BOUNDS.length));
+  assert.deepEqual(bursts.map((burst) => burst.length), [0, 7, kept, 7, 7]);
+  assert.deepEqual(bursts.map((burst) => burst.some(({ overflow }) => overflow)),
+    [false, false, true, false, false]);
+  // Restore the messages dropped in the second burst: 97 reads failed.
+  const restored = events.flatMap((event) => event === bursts[2].at(-1)
+    ? Array(97 - kept + 1).fill(event) : [event]);
+  assert.deepEqual(bytesOf(restored), expected.messages);
+}
+
+/**
+ * Check the modules that `FirWasmPanicSource.lean` writes and their optimized
+ * forms. `load(name)` returns the bytes of a file. `native(...args)` returns
+ * `{ output, messages }` of the C program: its standard output as text and its
+ * standard error as bytes.
+ */
+export async function checkPanicSource(load, native) {
+  const json = async (name) =>
+    JSON.parse(new TextDecoder().decode(await load(name))).panicReport;
+  await checkTrappingPanics(await load("panic-source-trapping.wasm"), native);
+  const descriptor = await json("panic-source-reporting.wasm.json");
+  for (const variant of ["", "-opt", "-checked"]) {
+    await checkReportingPanics(
+      await load(`panic-source-reporting${variant}.wasm`), descriptor, native);
+  }
+  const hostDescriptor = await json("panic-source-host.wasm.json");
+  for (const variant of ["", "-opt"]) {
+    await checkHostCalls(
+      await load(`panic-source-host${variant}.wasm`), hostDescriptor, native);
+  }
+  return "PASS source panics match native Lean with reports and trap without";
 }

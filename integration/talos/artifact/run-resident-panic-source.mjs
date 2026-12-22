@@ -1,27 +1,27 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { resolve } from "node:path";
-import { checkReportingPanics, checkTrappingPanics } from
-  "./resident-panic-source-client.mjs";
+import { join, resolve } from "node:path";
+import { checkPanicSource } from "./resident-panic-source-client.mjs";
 
-const [nativePath, trappingPath, manifestPath, ...reportingPaths] =
-  process.argv.slice(2);
-if (reportingPaths.length === 0) {
-  throw new Error("usage: node run-resident-panic-source.mjs " +
-    "NATIVE TRAPPING.wasm MANIFEST.json REPORTING.wasm...");
+const [directory, ...extra] = process.argv.slice(2);
+if (directory === undefined || extra.length !== 0) {
+  throw new Error("usage: node run-resident-panic-source.mjs DIRECTORY\n" +
+    "Runs panic-source-native there and records its results for the browser.");
 }
 
 const env = { ...process.env, LEAN_BACKTRACE: "0" };
 delete env.LEAN_ABORT_ON_PANIC;
+const recorded = {};
 function native(...args) {
-  const run = spawnSync(resolve(nativePath), args, { env });
+  const run = spawnSync(resolve(directory, "panic-source-native"), args, { env });
   if (run.status !== 0) throw new Error(`native ${args.join(" ")} failed`);
-  return { output: run.stdout.toString("utf8"), messages: run.stderr };
+  const output = run.stdout.toString("utf8");
+  recorded[args.join(" ")] = { output, messages: run.stderr.toString("hex") };
+  return { output, messages: new Uint8Array(run.stderr) };
 }
 
-const { panicReport } = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-await checkTrappingPanics(fs.readFileSync(trappingPath), native);
-for (const path of reportingPaths) {
-  await checkReportingPanics(fs.readFileSync(path), panicReport, native);
-}
-console.log("PASS source panics match native Lean with reports and trap without");
+const recording = join(directory, "panic-source-native.json");
+fs.rmSync(recording, { force: true });
+console.log(await checkPanicSource(
+  async (name) => fs.readFileSync(join(directory, name)), native));
+fs.writeFileSync(recording, JSON.stringify(recorded));
