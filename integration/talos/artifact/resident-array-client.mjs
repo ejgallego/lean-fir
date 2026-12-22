@@ -132,15 +132,14 @@ function allocateHeapNatural(exports, limbs, refCount = 1) {
 }
 
 /**
- * Check both `a[i]!` helpers across the Nat representations of an index. Every
- * index at or beyond the size returns the default with one added reference;
- * neither the index nor the Array changes, and no wide index reaches a low
- * element. The zero low words below would select element 0 if truncated.
+ * Indices of a three-element Array across the Nat representations, each with
+ * the selected element when it is in bounds. The zero low words below would
+ * select element 0 if truncated.
  */
-function checkGetBangBounds(exports, label) {
+function dynamicIndices(exports) {
   const natural = (value) => exports.fir_numeric_make_natural(
     Number(value & 0xffffffffn), Number(value >> 32n));
-  const indices = [
+  return [
     ["size - 1", immediateNatural(2), 2],
     ["size", immediateNatural(3)],
     ["2^32 - 1", natural(2n ** 32n - 1n)],
@@ -151,6 +150,14 @@ function checkGetBangBounds(exports, label) {
     ["2^64 + 1", allocateHeapNatural(exports, [1n, 1n])],
     ["shared 2^128", allocateHeapNatural(exports, [0n, 0n, 1n], 2)],
   ];
+}
+
+/**
+ * Check both `a[i]!` helpers. Every index at or beyond the size returns the
+ * default with one added reference; neither the index nor the Array changes.
+ */
+function checkGetBangBounds(exports, label) {
+  const indices = dynamicIndices(exports);
   const release = exports.resident_array_release;
   const refCount = (address) =>
     heapObjectState(exports.memory, address).refCount;
@@ -201,6 +208,52 @@ function checkGetBangBounds(exports, label) {
         equal(get(0, immediateNatural(47), empty, index), immediateNatural(47),
           `${context} immediate default from an empty Array`);
         release(empty);
+      }
+    }
+  }
+}
+
+/**
+ * Check `a.set! i v` through the helper and through a compiled caller. Every
+ * index at or beyond the size releases the value and returns the original
+ * Array, unchanged even when it is unique.
+ */
+function checkSetBangBounds(exports, label) {
+  const release = exports.resident_array_release;
+  const object = (address) => heapObjectState(exports.memory, address);
+  for (const name of ["fir_ext_Array_set!", "fir_example_Array_setBangCaller"]) {
+    for (const [indexName, index, selected] of dynamicIndices(exports)) {
+      const context = `${label} ${name} at ${indexName}`;
+      const elements = [0, 1, 2].map(() => allocateOwnedOpaque(exports));
+      let array = exports.fir_ext_Array_emptyWithCapacity(
+        0, immediateNatural(3));
+      for (const element of elements) {
+        array = exports.fir_ext_Array_push(0, array, element);
+      }
+      const value = allocateOwnedOpaque(exports);
+      const indexReferences = (index & 1) === 1 ? 0 : object(index).refCount;
+      const result = exports[name](0, array, index, value);
+      equal(result, array, `${context} result`);
+      const state = arrayState(exports.memory, array);
+      equal(state.refCount, 1, `${context} Array references`);
+      const expected = elements.map((element, position) =>
+        position === selected ? value : element);
+      equal(state.words.join(","), expected.join(","), `${context} elements`);
+      if (selected === undefined) {
+        equal(object(value).kind, KIND_FREED, `${context} kept the value`);
+      } else {
+        equal(object(value).refCount, 1, `${context} value references`);
+        equal(object(elements[selected]).kind, KIND_FREED,
+          `${context} kept the old element`);
+      }
+      if ((index & 1) === 0) {
+        equal(object(index).refCount, indexReferences,
+          `${context} index references`);
+      }
+      release(array);
+      for (const element of expected) {
+        equal(object(element).kind, KIND_FREED,
+          `${context} leaked an element reference`);
       }
     }
   }
@@ -768,6 +821,7 @@ export async function checkResidentArrays(bytes) {
     "borrowed Array read source remained live");
 
   checkGetBangBounds(exports, "checked");
+  checkSetBangBounds(exports, "checked");
   for (const [context, corrupt] of [
     ["object kind", (view, address) =>
       view.setUint32(address, KIND_OPAQUE, true)],
@@ -782,6 +836,8 @@ export async function checkResidentArrays(bytes) {
       expectTrap(() => get(0, value, original, index),
         `checked Array.get! malformed index ${context}`);
     }
+    expectTrap(() => setBang(0, original, index, immediateNatural(1)),
+      `checked Array.set! malformed index ${context}`);
   }
 
   return "PASS zero-import resident arrays";
@@ -929,6 +985,7 @@ export async function checkResidentTrustedArraySet(bytes) {
     "rewritten Array.set! caller persistent result");
 
   checkGetBangBounds(exports, "trusted");
+  checkSetBangBounds(exports, "trusted");
 
   release(unique);
   release(shared);

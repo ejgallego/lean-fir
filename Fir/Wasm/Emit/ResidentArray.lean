@@ -1479,38 +1479,15 @@ private def checkSetBangBounds : List Instruction := [
   .i32LtU,
   .ifElse [] setBangOutOfBounds]
 
-private def decodeCheckedSetBangIndex : List Instruction := [
-  .localGet indexParam,
-  .call (.declaration ResidentNumeric.validateNaturalName),
-  .localGet indexParam,
-  .call (.declaration ResidentNumeric.naturalHighName),
-  .localSet indexHighLocal,
-  .localGet indexHighLocal,
-  .i32Const .uint32 0,
-  .i32Eq,
-  .ifElse [
-    .localGet indexParam,
-    .call (.declaration ResidentNumeric.naturalLowName),
-    .localSet indexLocal]
-    setBangOutOfBounds] ++ checkSetBangBounds
-
 /-- Upstream `lean_array_set` checks the scalar tag before unboxing a `Nat`.
-Typed final-LCNF callers may skip the full resident-natural validator, but
-`Array.set!` still treats heap naturals and scalar indices beyond the array as
-out of bounds. -/
-private def decodeTrustedSetBangIndex : List Instruction := [
+Heap naturals and scalar indices beyond the array are out of bounds. -/
+private def decodeSetBangIndex : List Instruction := [
   .localGet indexParam,
   .i32Const .uint32 1,
   .i32And,
   .ifElse
     (decodeTrustedNaturalIndex indexParam indexLocal ++ checkSetBangBounds)
     setBangOutOfBounds]
-
-private def decodeSetBangIndexFor (validation : InputValidation) :
-    List Instruction :=
-  match validation with
-  | .checked => decodeCheckedSetBangIndex
-  | .trusted => decodeTrustedSetBangIndex
 
 private def setBangFunctionFor (validation : InputValidation) : Function := {
   name := externalName `Array.set!
@@ -1520,7 +1497,8 @@ private def setBangFunctionFor (validation : InputValidation) : Function := {
   locals := setLocals.push (indexHighLocal, .uint32)
   body := validateArrayInput validation arrayParam ++
     captureInputAddress validation ++
-    loadSize arrayParam ++ decodeSetBangIndexFor validation ++
+    loadSize arrayParam ++
+    validateDynamicIndexInput validation indexParam ++ decodeSetBangIndex ++
     replaceAtDecodedIndexBody validation }
 
 def setBangFunction : Function := setBangFunctionFor .checked
@@ -1738,8 +1716,8 @@ private def trustedMutationFunctions : Array Function := #[
 #guard (ugetFunctionFor .trusted .trusted).body.take 3 ==
   decodeProofUSizeIndex .trusted indexParam indexLocal
 
-/- Dynamic reads never enter the one-limb decoder, which traps on multi-limb
-and shared heap Nats. -/
+/- Dynamic operations never enter the one-limb decoder, which traps on
+multi-limb and shared heap Nats. -/
 #guard #[getBangBorrowedFunction, getBangOwnedFunction,
     getBangFunction .trusted `Array.get!InternalBorrowed false,
     getBangFunction .trusted `Array.get!Internal true].all fun function =>
@@ -1747,12 +1725,11 @@ and shared heap Nats. -/
     containsSequence (decodeDynamicNaturalIndex indexParam indexLocal)
       function.body
 
-#guard (setBangFunctionFor .checked).body.any callsProofIndexDecoder
-#guard !(setBangFunctionFor .trusted).body.any callsProofIndexDecoder
-#guard containsSequence decodeCheckedSetBangIndex
+#guard #[setBangFunctionFor .checked, setBangFunctionFor .trusted].all fun function =>
+  !function.body.any callsProofIndexDecoder &&
+    containsSequence decodeSetBangIndex function.body
+#guard containsSequence (validateDynamicIndexInput .checked indexParam)
   (setBangFunctionFor .checked).body
-#guard containsSequence decodeTrustedSetBangIndex
-  (setBangFunctionFor .trusted).body
 
 private def fillElementsBody : List Instruction := [
   .localGet addressLocal,

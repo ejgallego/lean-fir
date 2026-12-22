@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-array-set-bang-heap-index
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
@@ -9,12 +9,12 @@ pass: none
 discovered-by: differential-test
 first-seen: 2026-12-22
 reproduction: Fir/Wasm/Emit/ResidentArray.lean
-regression: none
+regression: integration/talos/artifact/resident-array-client.mjs
 ---
 
 # Summary
 
-The checked resident `Array.set!` traps when its index is a multi-limb heap
+The checked resident `Array.set!` trapped when its index was a multi-limb heap
 Nat, or a shared one-limb heap Nat of `2^63` or more. Lean treats every heap
 Nat as out of bounds and returns the original array.
 
@@ -79,7 +79,7 @@ The trusted module prints `original array` for all three.
 
 ## Proof or differential evidence
 
-`decodeCheckedSetBangIndex` validates the index with
+`decodeCheckedSetBangIndex` validated the index with
 `ResidentNumeric.validateNaturalName`. That validator accepts one limb only and
 rejects a reference count above one on heap Nats of `2^63` or more. The checked
 module has SHA-256
@@ -90,9 +90,9 @@ card.
 
 ## Semantic impact
 
-In a package linked with checked arrays, `a.set! i v` with such an index stops
+In a package linked with checked arrays, `a.set! i v` with such an index stopped
 the program where native Lean continues. Packages that use the trusted arrays
-are unaffected.
+were unaffected.
 
 ## Classification and triage
 
@@ -103,7 +103,7 @@ covered only the two getters, whose failure started at the smaller index
 
 ## Workaround
 
-Link the trusted array operations when every input comes from FIR itself.
+None needed.
 
 ## Upstream tracking
 
@@ -111,5 +111,14 @@ none
 
 ## Resolution and regression
 
-Unresolved. The fix is planned together with reporting in `Array.set!`, which
-changes the same body.
+The checked and trusted forms now share one
+[index decoder](../Fir/Wasm/Emit/ResidentArray.lean): an immediate Nat is
+compared with the size, and a heap Nat is out of bounds without reading a limb.
+The checked form still rejects a malformed index.
+
+The [resident Array client](../integration/talos/artifact/resident-array-client.mjs)
+runs both forms, directly and through a compiled caller, at size - 1, size,
+`2^32 - 1`, `2^32`, `2^32 + 1`, a shared `2^63` and three multi-limb Nats. It
+checks the returned array, its elements, the release of the value and the
+reference count of the index. The missing panic report is tracked by
+[another card](FIR-BUG-wasm-none-array-panic-observation.md).
