@@ -4,6 +4,7 @@ import VersoBlueprint
 import FirBlueprint.Targets.ScalarRouting.Route
 import FirBlueprint.Targets.ScalarRouting.Remember
 import FirBlueprint.Targets.ScalarRouting.Observations
+import FirBlueprint.Targets.ScalarRouting.Visible
 import FirBlueprint.Targets.Relay
 import FirBlueprint.Notation
 
@@ -390,3 +391,65 @@ A continuation that calls `tick` again falls outside this theorem, even
 if it happens to return the same word. The earlier request theorem still
 covers its first call. The claim here concerns adapted Wasm in Talos.
 The emitted binary needs a separate correctness argument.
+
+# An import inside the simulation
+
+A host may refuse `tick 90`. Both machines must reach the call before
+we ask the host for an answer. If it returns `91`, the next source state
+holds a value. There is no internal function body to enter.
+
+:::definition "scalar-visible-link" (owner := "scalar") (parent := "contracts") (uses := "scalar-request-boundary, external_request_protocol, concrete-runtime-relation") (lean := "Fir.Scalar.Visible.wordService, Fir.Scalar.Visible.Answers, Fir.Scalar.PendingImport, Fir.Scalar.Visible.Linked") (autoDeps := false)
+Use the scalar syntax check with `wordService` as the policy for calls to
+external declarations. Each such call has one word parameter and one word
+result. The execution relation retains the root ABI, the installed provider
+and all saved binds. At an import it also records the argument, result
+slot, continuation, validation and remaining resources.
+
+For each successful source request reached from this entry and input,
+the reply preserves the heap and allocation frontier. At every related
+concrete runtime the host must supply the same word and world while
+preserving its heap. When the source refuses, the host owes no reply.
+:::
+
+:::theorem "scalar-visible-step" (owner := "scalar") (parent := "execution") (uses := "scalar-visible-link, ranked-trace-simulation, structured-target-step") (lean := "Fir.Scalar.stageImport, Fir.Scalar.PendingImport.request, Fir.Scalar.PendingImport.refused, Fir.Scalar.PendingImport.resume, Fir.Scalar.Visible.Linked.offered, Fir.Scalar.Visible.Linked.advance, Fir.Scalar.Visible.simulation") (autoDeps := false)
+At a validated word call, pushing the bind frame matches one generated
+local read. Both sides stop before dispatch with the prior observations
+unchanged. This step needs no response. Under the reply condition,
+dispatch of a successful request matches one imported call, records
+one event and leaves the word ready to bind. The ranked simulation
+permits earlier saved callers at both steps.
+:::
+
+:::proof "scalar-visible-step" (uses := "scalar-first-request, external-site-static, concrete-runtime-relation")
+Use the {bpref "scalar-first-request"}[argument and import calculation]
+at the current validated instruction. Validate the continuation before
+consulting the provider. A successful response transports the resources
+to the destination bind with no allocation. The ordinary routing proof
+takes over at the bind. The pure primitive contracts carried in the
+frames use a rejecting implementation. The actual host equation comes
+from the reply condition on the reached request.
+:::
+
+:::theorem "scalar-visible-execution" (owner := "scalar") (parent := "execution") (uses := "scalar-visible-link, unified-compilation-equations, return-post, finite-transition-path") (lean := "Fir.Scalar.Visible.start, Fir.Scalar.Visible.Linked.cut, Fir.Scalar.Visible.Linked.forever, Fir.Scalar.Visible.returned") (autoDeps := false)
+Given successful compilation and the syntax check above, select an
+internal entry of positive arity with a result kind. One export works
+for every input with a fresh encoding. Under the reply condition,
+each finite execution prefix after entry has a matching Wasm prefix.
+An infinite run has a single infinite target path with cofinal matching
+positions. The world and event sequence agree at each cut. If the source
+returns, the Talos runner eventually returns the related value and final
+store at every sufficiently large fuel budget.
+:::
+
+:::proof "scalar-visible-execution" (uses := "scalar-visible-step, named-entry-prepare, source-run-prefix")
+Construct the initial pair from the generated export. Apply the
+{bpref "scalar-visible-step"}[step rule] along the chosen execution.
+A decreasing rank rules out infinitely many consecutive empty target
+segments. At a final yield, unwind the remaining labels and read the
+physical result using the store at that cut.
+:::
+
+The {bpref "scalar-routing-correct"}[closed compiler theorem] keeps
+its original admission check and stronger two-way guarantee. For the
+visible extension a source refusal is matched only up to the request.
+No equality of host error codes or trap messages is claimed.

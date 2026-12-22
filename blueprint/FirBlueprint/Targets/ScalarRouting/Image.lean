@@ -22,38 +22,45 @@ open private caseBodySmaller from FirBlueprint.Contracts.UnifiedFragment
 
 namespace Fir.Scalar
 
-def checkSite (p : ImpureProgram) : LCNF.LetValue .impure → Bool
+/-- The closed compiler declines all external calls. A different fragment
+can supply an explicit policy without changing the closed check. -/
+def checkSite (p : ImpureProgram) (value : LCNF.LetValue .impure)
+    (allow : LCNF.Decl .impure → Bool := fun _ => false) : Bool :=
+  match value with
   | .fap name args =>
     match p.findDecl? name with
     | none => false
     | some d =>
       match d.value with
       | .code _ => !args.isEmpty && args.size == d.params.size
-      | .extern _ => false
+      | .extern _ => allow d && !args.isEmpty && args.size == d.params.size
   | _ => false
 
 /-- The recursion follows finite syntax only, even on a recursive call. -/
-def checkBody (p : ImpureProgram) (tags : List UInt8) : LCNF.Code .impure → Bool
+def checkBody (p : ImpureProgram) (tags : List UInt8) (code : LCNF.Code .impure)
+    (allow : LCNF.Decl .impure → Bool := fun _ => false) : Bool :=
+  match code with
   | .return _ => true
-  | .let d tail => checkSite p d.value && checkBody p tags tail
+  | .let d tail => checkSite p d.value allow && checkBody p tags tail allow
   | .cases cs =>
     (tags.all fun b => (chooseAlt b.toNat cs.alts.toList).isSome) &&
-    cs.alts.attach.all fun alt => checkBody p tags alt.val.getCode
+    cs.alts.attach.all fun alt => checkBody p tags alt.val.getCode allow
   | _ => false
-termination_by code => sizeOf code
+termination_by sizeOf code
 decreasing_by
   all_goals first | exact caseBodySmaller _ _ alt.property | simp_wf
 
 /-- Check all declaration bodies. The optional list of bytes is a
 coverage policy for case analysis. An empty list makes no coverage
 demand. Only available ABI kinds are inspected here. The compiler
-checks well-formedness. Externals can be declared but cannot be called. -/
-def accepts (p : ImpureProgram) (tags : List UInt8) : Bool :=
+checks well-formedness. By default only internal calls are allowed. -/
+def accepts (p : ImpureProgram) (tags : List UInt8)
+    (allow : LCNF.Decl .impure → Bool := fun _ => false) : Bool :=
   p.decls.all fun d =>
     (effectiveDeclarationResultKind? d).all (·.isScalar) &&
       (declarationParameterKinds? p d).all (fun ks => ks.all (·.isScalar)) &&
         match d.value with
-        | .code code => checkBody p tags code
+        | .code code => checkBody p tags code allow
         | .extern _ => true
 
 /-- A positive-arity code entry with a scalar result, and the program

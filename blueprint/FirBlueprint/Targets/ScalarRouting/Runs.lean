@@ -89,18 +89,19 @@ theorem tracks (fragment : Fragment p) (active : Active p s)
 
 /-- The returned word appears at the top of the same physical stack at
 the structured halt and as the result in the executable interpreter.
-Unwinding removes the function's other operands, retaining the caller tail. -/
+Unwinding removes the function's other operands, retaining the caller tail.
+A closed run ends with its initial store. An effectful run supplies the final store. -/
 def Finished (target : AdaptedModule) (hosts : ResolvedHosts)
     (index : Nat) (start : StructuredWasmState Host) (store : _root_.Wasm.Store Host)
     (inputs : List _root_.Wasm.Value) (rt : RuntimeState) (v : Value) (kind : AbiKind)
-    (tail : List _root_.Wasm.Value) : Prop :=
+    (tail : List _root_.Wasm.Value) (finalStore : _root_.Wasm.Store Host := store) : Prop :=
   ∃ raw,
     (∃ rest, FiniteReaches (StructuredWasmStep target.wasmModule hosts.env)
-      start ⟨store, .halted (raw :: rest), []⟩) ∧
-    RefinedReturnPost rt v kind tail store (raw :: tail) ∧
+      start ⟨finalStore, .halted (raw :: rest), []⟩) ∧
+    RefinedReturnPost rt v kind tail finalStore (raw :: tail) ∧
     ∃ limit, ∀ gas ≥ limit,
       _root_.Wasm.run gas target.wasmModule index store inputs hosts.env =
-        .Success (raw :: tail) store
+        .Success (raw :: tail) finalStore
 
 theorem Finished.after {index st inputs rt v tail} {n}
     (success : Finished target hosts index t st inputs rt v root tail)
@@ -108,6 +109,33 @@ theorem Finished.after {index st inputs rt v tail} {n}
     Finished target hosts index later st inputs rt v root tail := by
   obtain ⟨word, ⟨rest, path⟩, post, answer⟩ := success
   exact ⟨word, ⟨rest, steps.toHalt path⟩, post, answer⟩
+
+/-- Read back a validated final yield on the chosen target path.
+Only the closed caller needs to prove that the final store is unchanged. -/
+theorem finishAt {index : Nat} {fn : _root_.Wasm.Function} {n}
+    {store : _root_.Wasm.Store Host} {parameters tail : List _root_.Wasm.Value}
+    {v : Value}
+    (adapted : FirTalos.adapt sym = .ok target)
+    (internal : target.wasmModule.imports[index]? = none)
+    (selected : target.wasmModule.funcs[index - target.wasmModule.imports.length]? = some fn)
+    (results : fn.results.length = 1) (arity : parameters.length = fn.numParams)
+    (path : FinitePath (StructuredWasmStep target.wasmModule hosts.env) n
+      (StructuredWasmState.functionEntry fn store (parameters ++ tail)) t)
+    (paired : ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt p sym target hosts impl root w s t)
+    (control : s.control = .yielded v) (empty : s.frames = []) :
+    Finished target hosts index (StructuredWasmState.functionEntry fn store (parameters ++ tail))
+      store (parameters ++ tail) s.runtime v root tail t.store := by
+  obtain ⟨_, _, last, locals, raw, _, _, yielded, frames⟩ :=
+    paired.terminalYield_of_control control empty
+  obtain ⟨_, unwind⟩ := yielded.finitePath_halted frames empty
+  have total := path.trans unwind
+  rw [yielded.targetStoreEq]
+  refine ⟨raw, ⟨locals.values, _, total⟩, yielded.refinedReturnPost tail, ?_⟩
+  obtain ⟨bound, runs⟩ := StructuredWasmStep.finitePath_run_of_adapt adapted internal selected total
+  have keep : (parameters ++ tail).drop fn.numParams = tail := by rw [← arity]; simp
+  refine ⟨bound, fun gas enough => ?_⟩
+  simpa only [results, List.take_succ_cons, List.take_zero,
+    List.cons_append, List.nil_append, keep] using runs gas enough
 
 /-- The same step law in the terminating case. The final yield includes
 all remaining labels and the actual saved operand tail. -/
@@ -132,22 +160,11 @@ theorem finish (fragment : Fragment p)
     sim.execSteps (targetBefore := StructuredWasmState.functionEntry spec.targetFunction
       store (parameters ++ tail)) ⟨active, rel, rfl, rfl⟩ path
   obtain ⟨control, empty, same⟩ := sourceExecReturned_terminal done returned
-  obtain ⟨_, _, last, locals, raw, _, _, yielded, frames⟩ :=
-    linked.paired.terminalYield_of_control control empty
-  have sameStore : last = store := yielded.targetStoreEq.symm.trans linked.store
-  subst last
-  obtain ⟨_, unwind⟩ := yielded.finitePath_halted frames empty
-  have total := targetPath.trans unwind
+  have result := finishAt spec.adapted spec.notImport spec.targetFunctionFound
+    spec.singleResult arity targetPath linked.paired control empty
+  rw [linked.store, linked.runtime] at result
+  refine ⟨?_, result⟩
   rw [← linked.runtime]
-  refine ⟨?_, raw, ⟨locals.values, _, total⟩, yielded.refinedReturnPost tail, ?_⟩
-  · simpa only [observe, ReturnedObservation] using same
-  obtain ⟨bound, runs⟩ := StructuredWasmStep.finitePath_run_of_adapt
-    spec.adapted spec.notImport spec.targetFunctionFound total
-  have keep : (parameters ++ tail).drop spec.targetFunction.numParams = tail := by
-    rw [← arity]
-    simp
-  refine ⟨bound, fun gas enough => ?_⟩
-  simpa only [spec.singleResult, List.take_succ_cons, List.take_zero,
-    List.cons_append, List.nil_append, keep] using runs gas enough
+  simpa only [observe, ReturnedObservation] using same
 
 end Fir.Scalar

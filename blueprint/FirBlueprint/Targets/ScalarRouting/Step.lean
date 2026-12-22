@@ -130,15 +130,43 @@ def OnEntry (p : Fir.LeanIR.ImpureProgram) (sym : Fir.Wasm.Module)
   ∀ name args, s.control = .invokeName name args →
     n = 1 ∧ Nonempty (CallEntry p sym target hosts impl root w name args s t before after)
 
+/-- A routing step depends on the current instruction. Its continuation
+may contain instructions handled by a different step rule. -/
+inductive RoutingHead (p : Fir.LeanIR.ImpureProgram) : LCNF.Code .impure → Prop where
+  | ret {x} : RoutingHead p (.return x)
+  | branch {cs} : RoutingHead p (.cases cs)
+  | call {decl : LCNF.LetDecl .impure} {tail name args d body}
+      (site : decl.value = .fap name args)
+      (positive : args.isEmpty = false)
+      (found : p.findDecl? name = some d)
+      (internal : d.value = .code body) (arity : args.size = d.params.size) :
+      RoutingHead p (.let decl tail)
+
+def RoutingControl (p : Fir.LeanIR.ImpureProgram) : Control → Prop
+  | .code c => RoutingHead p c
+  | ctrl => Ready p ctrl
+
+theorem Active.routing {p s} (live : Active p s) : RoutingControl p s.control := by
+  have h := live.ready
+  cases eq : s.control <;> rw [eq] at h <;> try exact h
+  rw [Ready] at h
+  cases h with
+  | ret => exact RoutingHead.ret
+  | branch => exact RoutingHead.branch
+  | call site positive found internal arity _ =>
+    exact RoutingHead.call site positive found internal arity
+
 set_option maxHeartbeats 1600000 in
-/-- Every successful step at an active point preserves both store and
-witness. There is no admission premise for states outside this relation. -/
-theorem advance
+/-- Shared step for internal calls, branches, returns and binds. No assertion
+about the callee body or the saved tails is needed to take this step. -/
+theorem advanceRouting
     {p : Fir.LeanIR.ImpureProgram} {sym : Fir.Wasm.Module}
     {target : FirTalos.AdaptedModule} {hosts : ResolvedHosts} {impl : ExternalImpl}
     {root : AbiKind} {w : RefinementWitness} {s t : MachineState}
     {physical : StructuredWasmState Host}
-    (fragment : Fragment p) (live : Active p s)
+    (scalar : AllScalarSignatures p) (program : s.program = p)
+    (shape : RoutingControl p s.control)
+    (savedBind : s.frames ≠ [] → ConcreteStructuredBindCallerAtHead s.frames)
     (related : ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt p sym target hosts
       impl root w s physical)
     (sourceStep : executeStep impl s = .next t) :
@@ -148,20 +176,19 @@ theorem advance
       after.store = physical.store ∧
       OnEntry p sym target hosts impl root w s t physical count after ∧
       (count = 0 → compilerStructuredControlRank t < compilerStructuredControlRank s) := by
-  have shape := live.ready
   cases related with
   | code active related rooted =>
     rename_i context functionCode sourceFunction spec labels entryRt sourceRt
       entrySt targetSt entryW functionResult callerExp facts remainingBytes
       sourceEnv sourceCode targetLocals targetCode
     have focus := related.core.core.focus
-    rw [focus.sourceControlEq, Ready] at shape
+    rw [focus.sourceControlEq, RoutingControl] at shape
     have noCall : ∀ name args, s.control ≠ .invokeName name args := by
       simp [focus.sourceControlEq]
     cases shape with
     | @ret result =>
       have scalar : functionResult.isScalar = true :=
-        active ▸ (fragment.scalar spec.sourceDeclarationFound).1 _ spec.sourceResultSelected
+        active ▸ (scalar spec.sourceDeclarationFound).1 _ spec.sourceResultSelected
       obtain ⟨_, _, _, _, checked, agrees, _⟩ := related.core.validation
       obtain ⟨actual, found, compat⟩ := checked.return_eq
       have refines := isScalar_refines_of_leanCompatible scalar compat
@@ -182,13 +209,13 @@ theorem advance
         (rooted.reindex sf tf aligned validation),
         yielded.targetStoreEq.trans focus.targetStoreEq.symm,
         fun n xs eq => (noCall n xs eq).elim, by omega⟩
-    | branch _ =>
+    | branch =>
       obtain ⟨n, after, _, _, _, path, next, same, _, _, rank⟩ :=
         related.advance_casesAtRoot_of_validated_step rooted sourceStep
       exact ⟨n, after, path, .code active next same,
         next.core.core.focus.targetStoreEq.trans focus.targetStoreEq.symm,
         fun n xs eq => (noCall n xs eq).elim, rank⟩
-    | @call decl continuation name args d body valueEq nonempty declFound bodyEq _ _ =>
+    | @call decl continuation name args d body valueEq nonempty declFound bodyEq _ =>
       have declFoundCtx : context.program.findDecl? name = some d := by
         simpa [spec.contextProgram] using declFound
       obtain ⟨_, _, _, _, _, ⟨admission⟩⟩ := related.core.validation.directInternalCallBoundary
@@ -199,7 +226,7 @@ theorem advance
         rw [spec.contextProgram] at hd hk
         intro _ _ _ member mismatch
         exact nonRefining_of_allScalar (env := sourceEnv) admission.argumentAlignment
-          ((fragment.scalar hd).2 _ hk) member mismatch)
+          ((scalar hd).2 _ hk) member mismatch)
         admission.localsAgree spec.localsAligned focus sourceStep
       obtain ⟨_, _, _, _, _, code, _, after, path, next, same, less⟩ :=
         related.advance_directCall_stageAtRoot_of_step active rooted site sourceStep
@@ -259,18 +286,17 @@ theorem advance
       exact ⟨z, path, .code related.activeResult after aligned,
         after.core.core.focus.targetStoreEq.trans ready.targetStoreEq.symm⟩
   | saturatedReady related _ =>
-    rw [related.core.ready.sourceControlEq, Ready] at shape
-    contradiction
+    simp only [related.core.ready.sourceControlEq, RoutingControl, Ready] at shape
   | lazyReady related _ =>
-    rw [related.core.ready.sourceControlEq, Ready] at shape
+    simp only [related.core.ready.sourceControlEq, RoutingControl, Ready] at shape
     obtain ⟨_, _, _, _, empty, pos⟩ := shape
     simp at empty
     omega
   | @externalReady _ _ _ _ _ _ _ _ _ _ site =>
     rename_i related _
-    rw [related.core.ready.sourceControlEq, Ready] at shape
+    simp only [related.core.ready.sourceControlEq, RoutingControl, Ready] at shape
     obtain ⟨_, _, found, body, _⟩ := shape
-    rw [← live.program, related.core.ready.sourceProgramEq, site.declarationFound] at found
+    rw [← program, related.core.ready.sourceProgramEq, site.declarationFound] at found
     cases found
     obtain ⟨_, ext⟩ := site.declarationExternal
     rw [ext] at body
@@ -281,17 +307,37 @@ theorem advance
       next.core.core.focus.targetStoreEq.trans related.core.bindFocus.targetStoreEq.symm,
       by rw [OnEntry, related.core.bindFocus.sourceControlEq]; intros; contradiction, by omega⟩
   | returned related rooted =>
-    have binding : ConcreteStructuredBindCallerAtHead s.frames := by
-      cases h : s.frames with
-      | nil => exact False.elim (related.frames_ne_nil_of_step sourceStep h)
-      | cons f fs =>
-        have saved := live.saved f (by simp [h])
-        cases f <;> first | exact False.elim saved | exact ⟨_, _, _, _, _, rfl⟩
+    have binding := savedBind (related.frames_ne_nil_of_step sourceStep)
     obtain ⟨n, after, path, positive, next⟩ := related.advance_atRoot_of_step rooted sourceStep
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, active, _⟩ := next.bind_of_head binding
     exact ⟨n, after, path, next.toRootedPreciseGlobal,
       active.core.core.focus.targetStoreEq.trans related.yielded.targetStoreEq.symm,
       by rw [OnEntry, related.yielded.sourceControlEq]; intros; contradiction, by omega⟩
+
+/-- Every successful step at an active point preserves both store and
+witness. There is no admission premise for states outside this relation. -/
+theorem advance
+    {p : Fir.LeanIR.ImpureProgram} {sym : Fir.Wasm.Module}
+    {target : FirTalos.AdaptedModule} {hosts : ResolvedHosts} {impl : ExternalImpl}
+    {root : AbiKind} {w : RefinementWitness} {s t : MachineState}
+    {physical : StructuredWasmState Host}
+    (fragment : Fragment p) (live : Active p s)
+    (related : ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt p sym target hosts
+      impl root w s physical)
+    (sourceStep : executeStep impl s = .next t) :
+    ∃ count after,
+      FinitePath (StructuredWasmStep target.wasmModule hosts.env) count physical after ∧
+      ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt p sym target hosts impl root w t after ∧
+      after.store = physical.store ∧
+      OnEntry p sym target hosts impl root w s t physical count after ∧
+      (count = 0 → compilerStructuredControlRank t < compilerStructuredControlRank s) := by
+  apply advanceRouting fragment.scalar live.program live.routing _ related sourceStep
+  intro nonempty
+  cases h : s.frames with
+  | nil => exact (nonempty h).elim
+  | cons f fs =>
+    have saved := live.saved f (by simp [h])
+    cases f <;> first | exact False.elim saved | exact ⟨_, _, _, _, _, rfl⟩
 
 variable {p : Fir.LeanIR.ImpureProgram}
 
@@ -313,11 +359,11 @@ structure LinkedAt (p : Fir.LeanIR.ImpureProgram) (sym : Fir.Wasm.Module)
 
 /-- Every focus already relates the source world and trace to the
 current store, including when the caller stack is nonempty. -/
-theorem LinkedAt.observes {sym target hosts impl root w rt st s t}
-    (link : LinkedAt p sym target hosts impl root w rt st s t) :
+theorem observesAtRoot {sym target hosts impl root w s t}
+    (paired : ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt p sym target hosts impl root w s t) :
     ConcretePrefixObservationRel (sourcePrefixObservation s)
       (concretePrefixObservation t.store) := by
-  cases link.paired with
+  cases paired with
   | code _ next _ => exact next.core.core.observes
   | directReady next _ => exact next.core.observes
   | saturatedReady next _ => exact next.core.observes
@@ -325,6 +371,12 @@ theorem LinkedAt.observes {sym target hosts impl root w rt st s t}
   | externalReady next _ => exact next.core.observes
   | externalBind next _ => exact next.core.observes
   | returned next _ => exact next.yielded.observes
+
+theorem LinkedAt.observes {sym target hosts impl root w rt st s t}
+    (link : LinkedAt p sym target hosts impl root w rt st s t) :
+    ConcretePrefixObservationRel (sourcePrefixObservation s)
+      (concretePrefixObservation t.store) :=
+  observesAtRoot link.paired
 
 theorem LinkedAt.advance {sym target hosts impl root w rt st s t u}
     (link : LinkedAt p sym target hosts impl root w rt st s t)

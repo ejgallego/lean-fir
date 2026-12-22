@@ -86,6 +86,38 @@ structure Preserves (p : ImpureProgram) (e : Name) (c : UnifiedCompilation)
       Matched p c root src dst ∧
       ∀ gas, _root_.Wasm.run gas c.target.wasmModule index store inputs c.hosts.env = .OutOfFuel
 
+/-- Shared starting point for the closed and visible-call simulations.
+The initial machine step uses no provider. Index the inherited pure-operation
+laws by rejection, independently of the actual installed host. -/
+theorem compiledEntry
+    (flow : closureFlowSafeProgram p = true) (result : effectiveDeclarationResultKind? d ≠ none)
+    (checked : checkUnifiedCompilation p = .ok c)
+    (found : p.findDecl? e = some d) (code : d.value = .code body) (pos : 0 < d.params.size) :
+    ∃ ks ctx fn, ∃ spec : ConcreteSupportedExport p ctx body c.symbolic fn c.target c.hosts e.toString,
+      declarationParameterKinds? p d = some ks ∧
+      effectiveDeclarationResultKind? d = some spec.sourceResultKind ∧
+      Export c e spec.targetFunctionIndex spec.targetFunction ∧
+      ∀ provider xs inputs, freshInputs? p d xs = some inputs →
+        ∃ env, coreStep (initialState p e xs) = .next (sourceCodeState ctx {} env body) ∧
+          inputs.length = spec.targetFunction.numParams ∧
+          ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt p c.symbolic c.target c.hosts
+            rejectExternals spec.sourceResultKind (witness c) (sourceCodeState ctx {} env body)
+            (StructuredWasmState.functionEntry spec.targetFunction
+              (initialStore c.symbolic c.target.wasmModule provider) inputs) := by
+  obtain ⟨ks, kinds, _⟩ := declarationParameterKinds_of_checked checked found
+  obtain ⟨ctx, fn, spec, _, _, result, caches, enter⟩ :=
+    checked_fresh_iff flow checked found code pos result
+  have exported : Export c e spec.targetFunctionIndex spec.targetFunction :=
+    ⟨spec.exported, spec.notImport, spec.targetFunctionFound⟩
+  refine ⟨ks, ctx, fn, spec, kinds, result, exported, ?_⟩
+  intro provider xs inputs encoded
+  obtain ⟨env, _, core, entry⟩ :=
+    (enter xs inputs provider rejectExternals 0).mpr
+      ⟨encoded, by decide, reject_integerRefines _, reject_naturalRefines _, reject_scalarRefines _⟩
+  refine ⟨env, core, entry.1, ?_⟩
+  simpa only [witness, StructuredWasmState.functionEntry, concreteStructuredFunctionEntry,
+    ← entry.1, List.take_length] using spec.rootedPreciseCodeGlobalRoot caches entry.2
+
 /-- No source termination or safety premise. The conclusion applies to
 successful returns and infinite executions. The missing-case result uses
 this same execution relation at the prefix just before the fault. -/
@@ -100,35 +132,18 @@ theorem forward (fragment : Fragment p)
       ∀ provider xs inputs, freshInputs? p d xs = some inputs →
         Preserves p e c (initialStore c.symbolic m provider) index fn root xs inputs := by
   intro m
-  obtain ⟨ks, kinds, _⟩ := declarationParameterKinds_of_checked checked found
-  obtain ⟨ctx, fn, spec, _, _, result, caches, enter⟩ :=
-    checked_fresh_iff flow checked found code pos result
-  have exported : Export c e spec.targetFunctionIndex spec.targetFunction :=
-    ⟨spec.exported, spec.notImport, spec.targetFunctionFound⟩
+  obtain ⟨ks, ctx, fn, spec, kinds, result, exported, enter⟩ :=
+    compiledEntry flow result checked found code pos
   refine ⟨ks, spec.targetFunctionIndex, spec.targetFunction, spec.sourceResultKind, kinds,
     result, exported, ?_⟩
   intro provider xs inputs encoded
-  obtain ⟨env, _, core, entry⟩ :=
-    (enter xs inputs provider rejectExternals 0).mpr
-      ⟨encoded, by decide, reject_integerRefines _, reject_naturalRefines _, reject_scalarRefines _⟩
+  obtain ⟨env, core, arity, initial⟩ := enter provider xs inputs encoded
   have step := executeStep_of_coreStep_next rejectExternals core
-  have relation := spec.rootedPreciseCodeGlobalRoot caches entry.2
-  have initial : ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt p c.symbolic c.target
-      c.hosts rejectExternals spec.sourceResultKind
-      (witness c)
-      (sourceCodeState ctx {} env body)
-      (StructuredWasmState.functionEntry spec.targetFunction
-        (initialStore c.symbolic m provider) (inputs ++ [])) := by
-    simpa only [witness, StructuredWasmState.functionEntry, concreteStructuredFunctionEntry,
-      ← entry.1, List.take_left] using relation
   have active : Active p (sourceCodeState ctx {} env body) :=
     ⟨spec.contextProgram, fragment.closed found code, by simp [sourceCodeState]⟩
   have typed := ((freshInputs?_domain kinds).mp ⟨_, encoded⟩).1
   refine ⟨fragment, exported, ⟨_, found, encoded⟩, .initial found code pos kinds typed,
-    ?_, entry.1, ?_, ?_⟩
-  · have h := initial
-    rw [List.append_nil] at h
-    exact ⟨_, step, active, h, rfl, rfl⟩
+    ⟨_, step, active, initial, rfl, rfl⟩, arity, ?_, ?_⟩
   · intro fuel obs v done returned
     unfold runProgram at done
     cases fuel with
@@ -136,7 +151,8 @@ theorem forward (fragment : Fragment p)
     | succ fuel =>
       rw [Fir.LeanIR.Impure.run, step] at done
       obtain ⟨same, correct⟩ :=
-        finish fragment spec.toConcreteSupportedFunction entry.1 active initial
+        finish (tail := []) fragment spec.toConcreteSupportedFunction arity active
+          (by simpa only [List.append_nil] using initial)
           (run_done_sound _ _ fuel _ done) returned
       rw [List.append_nil] at correct
       exact ⟨same, correct⟩
@@ -147,7 +163,6 @@ theorem forward (fragment : Fragment p)
       rw [first] at h
       exact ExecResult.next.inj (h.symm.trans step)
     obtain ⟨dst, initial, k, run⟩ := tracks fragment active initial (afterEntry src) start
-    rw [List.append_nil] at initial
     have descent := run.descent (afterEntry src) (code := body)
       (by rw [start]; rfl) (by rw [start]; rfl)
     exact ⟨dst, initial, ⟨k, run, descent⟩, dst.run_exhausts initial

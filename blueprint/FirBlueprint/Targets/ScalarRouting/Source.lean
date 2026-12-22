@@ -100,25 +100,28 @@ decreasing_by
   all_goals subst code
   all_goals first | exact caseBodySmaller _ _ (Array.mem_toList_iff.mp mem) | simp_wf
 
+theorem checkedScalar {p tags allow} (yes : accepts p tags allow = true) :
+    AllScalarSignatures p := by
+  intro name d found
+  have h := Array.all_eq_true'.mp yes _ (Array.mem_of_find?_eq_some found)
+  simp only [Bool.and_eq_true] at h
+  constructor
+  · intro k ret
+    simpa [ret] using h.1.1
+  · intro ks params k mem
+    have all : ks.all (·.isScalar) = true := by simpa [params] using h.1.2
+    exact Array.all_eq_true'.mp all _ (Array.mem_toList_iff.mp mem)
+
 theorem checkedFragment {p tags} (yes : accepts p tags = true) : Fragment p where
-  scalar := by
-    intro name d found
-    have h := Array.all_eq_true'.mp yes _ (Array.mem_of_find?_eq_some found)
-    simp only [Bool.and_eq_true] at h
-    constructor
-    · intro k ret
-      simpa [ret] using h.1.1
-    · intro ks params k mem
-      have all : ks.all (·.isScalar) = true := by simpa [params] using h.1.2
-      exact Array.all_eq_true'.mp all _ (Array.mem_toList_iff.mp mem)
+  scalar := checkedScalar yes
   closed := by
     intro name d code found val
     have h := Array.all_eq_true'.mp yes _ (Array.mem_of_find?_eq_some found)
     rw [val, Bool.and_eq_true] at h
     exact checkedBody h.2
 
-theorem checkedOrigin {p tags code} (yes : accepts p tags = true)
-    (origin : Origin p code) : checkBody p tags code = true := by
+theorem checkedOrigin {p tags code allow} (yes : accepts p tags allow = true)
+    (origin : Origin p code) : checkBody p tags code allow = true := by
   induction origin with
   | declaration found body =>
     have h := Array.all_eq_true'.mp yes _ (Array.mem_of_find?_eq_some found)
@@ -145,23 +148,30 @@ theorem checkedCoverage {p tags xs} (yes : accepts p tags = true)
 
 /-- No closure application can appear on any path through these bodies.
 This discharges the residual validation obligation of production lowering. -/
-theorem Body.flow {p code} (body : Body p code) (shapes : ClosureShapes) :
-    closureFlowSafeCode p shapes code = true := by
-  induction body generalizing shapes with
-  | ret => simp
-  | call site _ _ _ _ _ ih =>
-    rw [closureFlowSafeCode_let, site]
-    exact Bool.and_eq_true_iff.mpr ⟨rfl, ih _⟩
-  | branch arms ih =>
+theorem checkedBodyFlow {p tags code allow} (body : checkBody p tags code allow = true)
+    (shapes : ClosureShapes) : closureFlowSafeCode p shapes code = true := by
+  cases code <;> simp only [checkBody] at body <;> try contradiction
+  case «return» => simp
+  case «let» d tail =>
+    obtain ⟨site, next⟩ := Bool.and_eq_true_iff.mp body
+    rw [closureFlowSafeCode_let]
+    cases h : d.value <;> rw [h, checkSite] at site <;> try contradiction
+    exact Bool.and_eq_true_iff.mpr ⟨rfl, checkedBodyFlow next _⟩
+  case cases cs =>
     rw [closureFlowSafeCode_cases, Array.all_eq_true']
     intro alt mem
-    have h := ih alt (Array.mem_toList_iff.mpr mem) shapes
+    have sub := Array.all_eq_true'.mp (Bool.and_eq_true_iff.mp body).2 ⟨alt, mem⟩ (by simp)
+    have h := checkedBodyFlow sub shapes
     cases alt with
     | ctorAlt => exact (closureFlowSafeAlt_ctorAlt ..).trans h
     | default => exact (closureFlowSafeAlt_default ..).trans h
     | alt _ _ _ no => cases no
+termination_by sizeOf code
+decreasing_by
+  all_goals subst code
+  all_goals first | exact caseBodySmaller _ _ mem | simp_wf
 
-theorem checkedFlow {p tags} (checked : accepts p tags = true) :
+theorem checkedFlow {p tags allow} (checked : accepts p tags allow = true) :
     closureFlowSafeProgram p = true := by
   apply (closureFlowSafeProgram_iff _).mpr
   intro d mem
@@ -170,6 +180,6 @@ theorem checkedFlow {p tags} (checked : accepts p tags = true) :
   | extern => rfl
   | code body =>
     rw [defn, Bool.and_eq_true] at h
-    exact (checkedBody h.2).flow []
+    exact checkedBodyFlow h.2 []
 
 end Fir.Scalar
