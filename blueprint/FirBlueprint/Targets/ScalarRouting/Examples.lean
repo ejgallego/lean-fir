@@ -99,23 +99,23 @@ theorem getWord (order : layout sym = true) (member : f ∈ sym.functions)
 
 theorem getByte (order : layout sym = true) (member : f ∈ sym.functions)
     (rel : EnvLocalsRelated w (functionBindings f) localEnv l)
-    {i} (le : i < 5) {b} (found : lookup localEnv (slotId (i+1)) = some (bit b)) :
-    l.get i = some (.i32 (if b then 1 else 0)) := by
+    {i} (le : i < 5) {b : UInt8}
+    (found : lookup localEnv (slotId (i+1)) = some (.scalar (.uint8 b))) :
+    l.get i = some (.i32 (UInt32.ofNat b.toNat)) := by
   obtain ⟨j, idx, read⟩ := local8 rel found
-  rw [← slot order member le idx]
-  cases b <;> exact read
+  rwa [← slot order member le idx]
 
 def Reads (sym : Fir.Wasm.Module) (s : MachineState) (P : _root_.Wasm.Locals → Prop) : Prop :=
   ∀ {w f l}, f ∈ sym.functions → EnvLocalsRelated w (functionBindings f) s.env l → P l
 
 /-- Both calls return to the top-level function. Read the actual locals
-upon entry and immediately after writing the result to slot four. The
-rest of this same execution produces the final answer. -/
+upon entry and immediately after writing the result to slot four. Continue
+from that exact state, whether or not the caller will return. -/
 def Resumption (p : ImpureProgram) (entry : Name) (xs : Array Value) (c : UnifiedCompilation)
-    (st : _root_.Wasm.Store Host) (index : Nat) (fn : _root_.Wasm.Function)
+    (st : _root_.Wasm.Store Host) (fn : _root_.Wasm.Function)
     (inputs : List _root_.Wasm.Value) (callee : Name) (vs : Array Value)
-    (s child back : MachineState) (result : AbiKind) (reply answer : Value)
-    (inside outside : _root_.Wasm.Locals → Prop) : Prop :=
+    (s child back : MachineState) (result : AbiKind) (reply : Value)
+    (inside outside : _root_.Wasm.Locals → Prop) (next : StructuredWasmState Host → Prop) : Prop :=
   let step := StructuredWasmStep c.target.wasmModule c.hosts.env
   (∃ n, runProgram n rejectExternals p entry xs = .outOfFuel s) ∧
   executeStep rejectExternals s = .next child ∧
@@ -132,50 +132,34 @@ def Resumption (p : ImpureProgram) (entry : Name) (xs : Array Value) (c : Unifie
       e.row.sourceResultKind = result ∧ e.resume reply = back ∧ e.Resumes reply l ∧
       e.resultIndex = 4 ∧
       inside (e.row.targetFunction.toLocals e.operands) ∧ outside l ∧
-      Finished c.target c.hosts index ⟨t.store, .running l e.tail, t.frames⟩
-        st inputs {} answer .uint64 []
+      next ⟨t.store, .running l e.tail, t.frames⟩
 
-/-- In the two captures the returning child branches and then returns.
-That identifies its first yield among the prefixes of the source run. -/
-private theorem twoSteps {child y : MachineState} {v n}
-    (starts : ∃ cs, child.control = .code (.cases cs))
-    (steps : ExecSteps rejectExternals n child y)
-    (done : y.control = .yielded v) : 2 ≤ n := by
-  obtain ⟨_, branch⟩ := starts
-  cases steps with
-  | refl => simp [branch] at done
-  | step head rest =>
-    obtain ⟨_, _, eq, _⟩ := branching head branch
-    cases rest with
-    | refl => simp [eq] at done
-    | step => omega
-
-theorem resumption {p e c st index fn xs inputs s child y back callee vs result reply answer}
+/-- Run the callee in isolation, then put back the actual frames. This
+identifies the first reply to this caller without assuming that the whole
+program returns, or that the callee needs a particular number of steps. -/
+theorem resumption {p e c st index fn xs inputs s child y back callee vs result reply}
+    {next : StructuredWasmState Host → Prop}
     {inside outside : _root_.Wasm.Locals → Prop}
     (proof : Preserves p e c st index fn .uint64 xs inputs)
     (order : layout c.symbolic = true)
-    {fuel obs} (done : runProgram fuel rejectExternals p e xs = .done obs)
-    (value : obs.outcome = .returned answer)
     {n} (seen : runProgram (n+1) rejectExternals p e xs = .outOfFuel s)
     (site : s.control = .invokeName callee vs)
     (kind : (p.findDecl? callee).bind effectiveDeclarationResultKind? = some result)
     (saved : ∃ cont, s.frames = [.bind (slotId 5) cont s.env s.joins])
     (enter : executeStep rejectExternals s = .next child)
-    (starts : ∃ cs, child.control = .code (.cases cs))
-    (path : run 2 rejectExternals child = .outOfFuel y)
-    (yielded : y.control = .yielded reply) (stack : y.frames = child.frames)
-    (pop : executeStep rejectExternals y = .next back)
-    (read : Reads c.symbolic child inside) (restored : Reads c.symbolic back outside) :
-    Resumption p e xs c st index fn inputs callee vs s child back result reply answer inside outside := by
-  obtain ⟨k, t, initial, link, finish, child', i, last, r, _, invoked, hit, _,
-      sub, first, start, call, live, entry, step, l, resumes⟩ :=
-    proof.firstResume seen site done value
-  cases ExecResult.next.inj (invoked.symm.trans enter)
-  have observed := FirBlueprint.Targets.SourceFuel.exhausted_iff.mp path
-  have eq := (first (twoSteps starts sub hit) observed).2 _ yielded stack
-  subst i
-  cases RunResult.outOfFuel.inj ((FirBlueprint.Targets.SourceFuel.exhausted_iff.mpr sub).symm.trans path)
-  cases Control.yielded.inj (hit.symm.trans yielded)
+    {m} (solo : run m rejectExternals {child with frames := []} = .outOfFuel y)
+    (yielded : y.control = .yielded reply) (empty : y.frames = [])
+    (pop : executeStep rejectExternals {y with frames := child.frames} = .next back)
+    (read : Reads c.symbolic child inside) (restored : Reads c.symbolic back outside)
+    (continueAt : ∀ {k u}, FinitePath (StructuredWasmStep c.target.wasmModule c.hosts.env) k
+        (StructuredWasmState.functionEntry fn st inputs) u →
+      LinkedAt p c.symbolic c.target c.hosts rejectExternals .uint64 (witness c) {} st back u →
+      next u) :
+    Resumption p e xs c st fn inputs callee vs s child back result reply inside outside next := by
+  obtain ⟨k, t, initial, link, _⟩ := proof.cut seen
+  obtain ⟨_, _, hit, same, sub, _, start, call, live, entry, step, l, resumes⟩ :=
+    link.returns proof.fragment site enter
+      (FirBlueprint.Targets.SourceFuel.exhausted_iff.mp solo) yielded empty
   have backEq := ExecResult.next.inj (step.symm.trans pop)
   rw [entry.found, Option.bind_some, entry.row.sourceResultSelected] at kind
   obtain ⟨_, pending⟩ := saved
@@ -187,7 +171,7 @@ theorem resumption {p e c st index fn xs inputs s child y back callee vs result 
   obtain ⟨levels, _, ⟨a, _, _, mem, running, aligned⟩, _⟩ := atCode live.paired entry.active
   rw [entry.sameFrames, pending] at levels
   have below : depth t.frames = 0 := by rw [entry.pushed] at levels; exact Nat.succ.inj levels
-  refine ⟨⟨_, seen⟩, enter, ⟨_, _, sub, yielded, stack, pop⟩,
+  refine ⟨⟨_, seen⟩, enter, ⟨_, _, sub, hit, same, pop⟩,
     k, t, start, l, initial, link, call, levels, below, entry, Option.some.inj kind, backEq,
     resumes, resultSlot, ?_, ?_⟩
   · cases StructuredWasmControl.running.inj (running.symm.trans entry.entered) |>.1
@@ -195,10 +179,13 @@ theorem resumption {p e c st index fn xs inputs s child y back callee vs result 
   obtain ⟨_, _, _, _, path, _, endPath, _, _, after⟩ := resumes
   obtain ⟨_, _, ⟨_, _, _, member, control, locals⟩, _⟩ :=
     atCode after.paired (code := entry.continuation) rfl
-  refine ⟨?_, ((finish.after (.single call)).after path).after endPath⟩
-  cases StructuredWasmControl.running.inj control |>.1
-  rw [← backEq] at restored
-  exact restored member locals
+  constructor
+  · cases StructuredWasmControl.running.inj control |>.1
+    rw [← backEq] at restored
+    exact restored member locals
+  apply continueAt (((initial.trans (.single call)).trans path).trans endPath)
+  rw [← backEq, ← link.store, ← link.runtime]
+  exact after
 
 end Examples
 end Fir.Scalar

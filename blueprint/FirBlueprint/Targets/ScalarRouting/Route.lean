@@ -75,34 +75,48 @@ theorem atCall (x y : UInt64) :
 the caller has both original words and the reply in the fifth slot. -/
 def Swapped (c : UnifiedCompilation) (st : _root_.Wasm.Store Host) (index : Nat) (fn : _root_.Wasm.Function)
     (x y : UInt64) : Prop :=
-  Resumption prog ``routeOrSpin (args true false x y) c st index fn (wire true false x y) ``routeOrSpin
-    (args false false y x) (staged x y) (entered x y) (back x y) .uint64 (word y) (word y)
+  Resumption prog ``routeOrSpin (args true false x y) c st fn (wire true false x y) ``routeOrSpin
+    (args false false y x) (staged x y) (entered x y) (back x y) .uint64 (word y)
     (fun l => l.get 0 = some (.i32 0) ∧ l.get 1 = some (.i32 0) ∧
       l.get 2 = some (.i64 y) ∧ l.get 3 = some (.i64 x))
     (fun l => l.get 0 = some (.i32 1) ∧ l.get 1 = some (.i32 0) ∧
       l.get 2 = some (.i64 x) ∧ l.get 3 = some (.i64 y) ∧ l.get 4 = some (.i64 y))
+    (fun u => Finished c.target c.hosts index u st (wire true false x y) {} (word y) .uint64 [])
+
+theorem actual {c : UnifiedCompilation} (ok : checkUnifiedCompilation prog = .ok c) :
+    c.target.wasmModule.findExport (``routeOrSpin).toString = some 0 ∧
+    c.target.wasmModule.imports = [] ∧
+    FirTalos.callIndex? c.symbolic (.declaration sourceDecl.name) = some 0 ∧
+    layout c.symbolic = true := by
+  have row : (checkUnifiedCompilation prog).toOption.map (fun a =>
+      (a.target.wasmModule.findExport (``routeOrSpin).toString,
+       a.target.wasmModule.imports.length,
+       FirTalos.callIndex? a.symbolic (.declaration sourceDecl.name), layout a.symbolic)) =
+      some (some 0, 0, some 0, true) := by cbv
+  rw [ok] at row
+  simpa [Except.toOption] using row
 
 theorem swap {c st index fn x y} (ok : checkUnifiedCompilation prog = .ok c)
     (proof : Preserves prog ``routeOrSpin c st index fn .uint64 (args true false x y)
       (wire true false x y)) : Swapped c st index fn x y := by
-  have order : (checkUnifiedCompilation prog).toOption.map (layout ·.symbolic) = some true := by cbv
-  rw [ok] at order
-  have slots : layout c.symbolic = true := Option.some.inj order
+  have slots := (actual ok).2.2.2
   apply resumption (child := entered x y) (back := back x y)
-    proof slots (resumed x y) rfl (n := 2) (atCall x y) rfl (by cbv) ⟨_, rfl⟩
-    (by cbv) ⟨_, rfl⟩ (y := {entered x y with control := .yielded (word y)})
+    proof slots (n := 2) (atCall x y) rfl (by cbv) ⟨_, rfl⟩
+    (by cbv) (m := 2) (y := {entered x y with control := .yielded (word y), frames := []})
     (by cbv) rfl rfl (by cbv)
   · intro w f l mem aligned
-    exact ⟨getByte slots mem aligned (i := 0) (b := false) (by decide) rfl,
-      getByte slots mem aligned (i := 1) (b := false) (by decide) rfl,
+    exact ⟨getByte slots mem aligned (i := 0) (b := 0) (by decide) rfl,
+      getByte slots mem aligned (i := 1) (b := 0) (by decide) rfl,
       getWord slots mem aligned (i := 2) (by decide) rfl,
       getWord slots mem aligned (i := 3) (by decide) rfl⟩
   · intro w f l mem aligned
-    exact ⟨getByte slots mem aligned (i := 0) (b := true) (by decide) rfl,
-      getByte slots mem aligned (i := 1) (b := false) (by decide) rfl,
+    exact ⟨getByte slots mem aligned (i := 0) (b := 1) (by decide) rfl,
+      getByte slots mem aligned (i := 1) (b := 0) (by decide) rfl,
       getWord slots mem aligned (i := 2) (by decide) rfl,
       getWord slots mem aligned (i := 3) (by decide) rfl,
       getWord slots mem aligned (i := 4) (by decide) rfl⟩
+  · intro k u path _
+    exact (proof.finite (resumed x y) rfl).2.after path
 
 def turns (x y : UInt64) : Nat → UInt64 × UInt64
   | 0 => (x, y)
@@ -122,50 +136,32 @@ private theorem again {s : MachineState} {x y}
   subst r
   exact ⟨_, rfl, rfl, rfl, rfl⟩
 
-private theorem stages {x y n}
-    {src : SourceRun rejectExternals}
-    (all : ∀ n, runProgram n rejectExternals prog ``routeOrSpin (args true true x y) =
-      .outOfFuel (src.state n)) :
-    (src.state (3*n)).program = prog ∧
-    (src.state (3*n)).control =
-      .invokeName ``routeOrSpin (args true true (turns x y n).1 (turns x y n).2) ∧
-    binds (src.state (3*n)).frames = n := by
-  induction n with
-  | zero =>
-    have h : initialState prog ``routeOrSpin (args true true x y) {} = src.state 0 :=
-      RunResult.outOfFuel.inj (all 0)
-    rw [Nat.mul_zero, ← h]
-    exact ⟨rfl, rfl, rfl⟩
-  | succ n ih =>
-    obtain ⟨s, eq, hp, hit, count⟩ := again ih.1 ih.2.1
-    have runs := run_after_steps (exhausted_iff.mp (all (3*n))) 3
-    rw [Nat.mul_succ]
-    have same := RunResult.outOfFuel.inj ((all (3*n+3)).symm.trans (runs.trans eq))
-    rw [same]
-    exact ⟨hp, hit, count.trans (congrArg Nat.succ ih.2.2)⟩
-
-private theorem inside {s : MachineState} {x y}
+/-- Each three-step segment exchanges the words and pushes one bind.
+The stack depth alone identifies the arguments of every request. -/
+private theorem request {x y : UInt64} {n : Nat} {s t : MachineState} {name vs}
     (program : s.program = prog)
-    (ready : s.control = .invokeName ``routeOrSpin (args true true x y))
-    {r : Nat} (bound : r < 3) {t}
-    (h : run r rejectExternals s = .outOfFuel t) (v : Value) :
-    t.control ≠ .yielded v := by
-  rcases s with ⟨p, c, env, joins, frames, rt⟩
-  dsimp only at program ready
-  subst p c
-  have : r = 0 ∨ r = 1 ∨ r = 2 := by omega
-  rcases this with rfl | rfl | rfl <;> cbv at h <;> cases h <;> nofun
-
-/-- No activation in the spinning arm reaches a return. -/
-private theorem pending {x y} {src : SourceRun rejectExternals}
-    (all : ∀ n, runProgram n rejectExternals prog ``routeOrSpin (args true true x y) =
-      .outOfFuel (src.state n)) (i : Nat) : Pending (afterEntry src) i := by
-  rintro ⟨j, _, v, h, _⟩
-  obtain ⟨program, ready, _⟩ := stages (n := (j+1)/3) all
-  apply inside program ready (r := (j+1)%3) (by omega) (t := src.state (j+1)) _ v h
-  have eq := run_after_steps (exhausted_iff.mp (all (3*((j+1)/3)))) ((j+1)%3)
-  rw [show 3*((j+1)/3) + (j+1)%3 = j+1 by omega] at eq
-  exact eq.symm.trans (all _)
+    (ready : s.control = .invokeName ``routeOrSpin
+      (args true true (turns x y (binds s.frames)).1 (turns x y (binds s.frames)).2))
+    (path : run n rejectExternals s = .outOfFuel t)
+    (seen : t.control = .invokeName name vs) :
+    name = ``routeOrSpin ∧ vs =
+      args true true (turns x y (binds t.frames)).1 (turns x y (binds t.frames)).2 := by
+  match n with
+  | 0 =>
+    cases RunResult.outOfFuel.inj path
+    exact Control.invokeName.inj (seen.symm.trans ready)
+  | 1 | 2 =>
+    rcases s with ⟨p, c, env, joins, frames, rt⟩
+    dsimp only at program ready
+    subst p c
+    cbv at path
+    cases path
+    contradiction
+  | k+3 =>
+    obtain ⟨u, step, h, next, count⟩ := again program ready
+    rw [Nat.add_comm, run_after_steps (exhausted_iff.mp step)] at path
+    exact request (x := x) (y := y) h (by rw [count]; exact next) path seen
+termination_by n
 
 private theorem actualArgs {k vs w x y}
     (related : ConstructorArgumentsRelated w k vs (args true true x y).toList) :
@@ -178,18 +174,6 @@ private theorem actualArgs {k vs w x y}
   cases rest
   rw [physicalByte a, physicalByte b, physicalWord c, physicalWord d]
   rfl
-
-theorem actual {c : UnifiedCompilation} (ok : checkUnifiedCompilation prog = .ok c) :
-    c.target.wasmModule.findExport (``routeOrSpin).toString = some 0 ∧
-    c.target.wasmModule.imports = [] ∧
-    FirTalos.callIndex? c.symbolic (.declaration sourceDecl.name) = some 0 := by
-  have row : (checkUnifiedCompilation prog).toOption.map (fun a =>
-      (a.target.wasmModule.findExport (``routeOrSpin).toString,
-       a.target.wasmModule.imports.length,
-       FirTalos.callIndex? a.symbolic (.declaration sourceDecl.name))) =
-      some (some 0, 0, some 0) := by cbv
-  rw [ok] at row
-  simpa [Except.toOption] using row
 
 /-- Ordered visits to the actual recursive entry. The sequence counts
 calls separately from block labels. The callee receives both word
@@ -216,30 +200,27 @@ theorem repeated {c : UnifiedCompilation} {f : _root_.Wasm.Function}
     (row : Export c ``routeOrSpin 0 f)
     (loop : Loop prog ``routeOrSpin c st 0 f .uint64 (args true true x y)
       (wire true true x y) src dst) : Repeated dst f x y := by
-  obtain ⟨k, run, _⟩ := loop.matched
-  refine ⟨fun n => k (3*n+2), ?_⟩
-  intro n
-  obtain ⟨_, call, count⟩ := stages (n := n+1) loop.source
-  rw [Nat.mul_succ] at call count
-  have live := run.link (3*n+2)
-  have link := run.link (3*n+3)
-  obtain ⟨one, ⟨hit⟩⟩ := run.enter (i := 3*n+2) call
+  obtain ⟨k, run, j, spine⟩ := loop.matched
+  refine ⟨fun n => k (j n), fun n => ?_⟩
+  obtain ⟨_, lt, ⟨name, vs, staged⟩, _, before, after, _, held⟩ := spine n
+  have live := run.link (j n)
+  have next := run.link (j n+1)
+  obtain ⟨one, ⟨hit⟩⟩ := run.enter staged
+  have count := (atCode next.paired hit.active).calls
+  rw [one, hit.sameFrames, after] at count
+  obtain ⟨rfl, vsEq⟩ := request (x := x) (y := y) rfl rfl (loop.source (j n+1)) staged
+  change _ = binds (src.state (j n+1)).frames at count
+  rw [← count] at vsEq
+  subst vs
   have index : hit.row.targetFunctionIndex = 0 := by
     have same : hit.decl = sourceDecl := Option.some.inj (hit.found.symm.trans rfl)
-    have found := (actual ok).2.2
+    have found := (actual ok).2.2.1
     rw [← same] at found
     exact Option.some.inj (hit.row.callIndexEq.symm.trans found)
   have selected : hit.row.targetFunction = f := by
     have found := hit.row.targetFunctionFound
     rw [index] at found
     exact Option.some.inj (found.symm.trans row.selected)
-  have deep := (atCode link.paired hit.active).calls
-  rw [hit.sameFrames] at deep
-  have exactDepth : depth (dst.state (k (3*n+3))).frames = n+1 := deep.trans count
-  have prev : depth (dst.state (k (3*n+2))).frames = n := by
-    rw [hit.pushed] at exactDepth
-    exact Nat.succ.inj exactDepth
-  have further := (run.held hit.active (pending loop.source (3*n+3))).2
   have ops := actualArgs hit.related
   have entered := hit.entered
   have ready := hit.staged
@@ -247,13 +228,10 @@ theorem repeated {c : UnifiedCompilation} {f : _root_.Wasm.Function}
   rw [selected, ops] at entered
   rw [index, ops] at ready
   rw [ops] at saved
-  have next : 3*(n+1)+2 = 3*n+5 := by omega
   dsimp only
-  rw [← one, next]
-  have later := run.mono (3*n+3) (3*n+5) (by omega)
-  rw [one] at later
-  exact ⟨later, live.store, link.store.trans live.store.symm,
-    prev, exactDepth, further, entered, _, _, _, _, ready, rfl, saved⟩
+  rw [← one] at after held ⊢
+  exact ⟨lt, live.store, next.store.trans live.store.symm, before, after, held, entered,
+    _, _, _, _, ready, rfl, saved⟩
 
 /-- One compilation covers both Boolean flags and all word pairs.
 With the first byte zero, even a second byte outside the Boolean range
@@ -271,7 +249,7 @@ theorem verified :
         (wire true true x y) src dst ∧
         Repeated dst f x y := by
   obtain ⟨c, i, fn, ok, row, all⟩ := checkedWords admitted.1 rfl params result
-  obtain ⟨exported, _, _⟩ := actual ok
+  obtain ⟨exported, _⟩ := actual ok
   have i0 := Option.some.inj (row.exported.symm.trans exported)
   subst i
   refine ⟨c, ok, fn, row, ?_⟩
