@@ -1,0 +1,170 @@
+import FirBlueprint.Targets.ScalarRouting.Image
+import FirBlueprint.Targets.ScalarRouting.Typing
+import FirBlueprint.Targets.SourceFuel
+
+/-!
+# What the source checker guarantees
+
+Every source prefix is safe unless it reaches an uncovered byte case.
+This result needs the per-declaration validator and the entry signature.
+It is independent of compilation and the choice of external implementation.
+
+Requiring all byte inputs to lie in the covered set is sufficient.
+A run outside that policy may succeed, for instance when an uncovered
+byte is only passed through as data.
+-/
+
+open Lean Lean.Compiler Fir.Wasm Fir.LeanIR.Impure FirTalos.Concrete
+open Fir.LeanIR (ImpureProgram)
+open FirBlueprint.Targets.UnifiedFragment
+open private caseBodySmaller from FirBlueprint.Contracts.UnifiedFragment
+
+namespace Fir.Scalar
+
+/-- The source typing claim only inspects declarations. No compiler
+success, adapted module, selected provider or final result is required. -/
+structure Entry (p : ImpureProgram) (e : Name) (params : Array AbiKind) (root : AbiKind) : Prop where
+  fragment : Fragment p
+  validated : p.decls.all (supportedDecl p) = true
+  entry : ∃ d body, p.findDecl? e = some d ∧ d.value = .code body ∧ 0 < d.params.size ∧
+    declarationParameterKinds? p d = some params ∧ effectiveDeclarationResultKind? d = some root
+
+variable {p : ImpureProgram} {e : Name} {ks : Array AbiKind} {root : AbiKind} {xs : Array Value}
+
+/-- The static subset neither emits events nor changes the runtime. -/
+theorem Active.runtime {n s t impl} (fragment : Fragment p) (initial : Active p s)
+    (steps : ExecSteps impl n s t) : t.runtime = s.runtime := by
+  induction steps with
+  | refl => rfl
+  | step head _ ih =>
+    obtain ⟨next, eq, _⟩ := initial.next fragment head
+    exact (ih next).trans eq
+
+def SafeOrMissing (p : ImpureProgram) (e : Name) (xs : Array Value) (root : AbiKind)
+    (impl : ExternalImpl := rejectExternals) : Prop :=
+  Safety.Safe NamedSafety.closed (Reply xs.toList root) (initialState p e xs {}) ∨
+    ∃ n s, runProgram (n + 1) impl p e xs = .outOfFuel s ∧
+      NamedProgress.Miss (FromInput p xs.toList) s ∧ s.runtime = {}
+
+/-- Every prefix is safe, or one concrete prefix has a missing byte case.
+The switch belongs to the program and the tag comes from an input. -/
+theorem Entry.classify (source : Entry p e ks root)
+    (typed : SemanticValuesAtAbi ks.toList xs.toList) (impl : ExternalImpl := rejectExternals) :
+    SafeOrMissing p e xs root impl := by
+  obtain ⟨d, body, found, code, pos, params, kind⟩ := source.entry
+  have initial : Active p (initialState p e xs {}) :=
+    ⟨rfl, ⟨d, body, found, code,
+      (by simpa using typed.length : ks.size = xs.size).symm.trans
+        (declarationParameterKinds?_size_of_some params), pos⟩, by simp [initialState]⟩
+  rcases NamedProgress.Valid.classify (typedValid source.validated source.fragment)
+      (.invoke found code pos params kind typed fun _ mem => mem) {} impl with
+    safe | ⟨n, s, seen, miss⟩
+  · exact .inl safe
+  · exact .inr ⟨n, s, seen, miss, initial.runtime source.fragment
+      (FirBlueprint.Targets.SourceFuel.exhausted_iff.mp seen)⟩
+
+theorem Entry.safe (source : Entry p e ks root)
+    (typed : SemanticValuesAtAbi ks.toList xs.toList) (covered : Covered p xs.toList) :
+    Safety.Safe NamedSafety.closed (Reply xs.toList root) (initialState p e xs {}) := by
+  apply (source.classify typed).resolve_right
+  rintro ⟨_, _, _, miss, _⟩
+  exact uncovered miss covered
+
+theorem checkedBody {p tags code} (yes : checkBody p tags code = true) : Body p code := by
+  cases code <;> simp only [checkBody] at yes <;> try contradiction
+  case «return» => exact .ret
+  case «let» decl tail =>
+    obtain ⟨site, rest⟩ := Bool.and_eq_true _ _ |>.mp yes
+    have next := checkedBody rest
+    cases eq : decl.value <;> rw [eq, checkSite] at site <;> try contradiction
+    case fap name args =>
+      split at site
+      · contradiction
+      next d found =>
+        split at site
+        next body h =>
+          simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at site
+          exact .call eq site.1 found h site.2 next
+        · contradiction
+  case cases cs =>
+    apply Body.branch
+    intro alt mem
+    exact checkedBody (Array.all_eq_true'.mp (Bool.and_eq_true_iff.mp yes).2 ⟨alt, Array.mem_toList_iff.mp mem⟩ (by simp))
+termination_by sizeOf code
+decreasing_by
+  all_goals subst code
+  all_goals first | exact caseBodySmaller _ _ (Array.mem_toList_iff.mp mem) | simp_wf
+
+theorem checkedFragment {p tags} (yes : accepts p tags = true) : Fragment p where
+  scalar := by
+    intro name d found
+    have h := Array.all_eq_true'.mp yes _ (Array.mem_of_find?_eq_some found)
+    simp only [Bool.and_eq_true] at h
+    constructor
+    · intro k ret
+      simpa [ret] using h.1.1
+    · intro ks params k mem
+      have all : ks.all (·.isScalar) = true := by simpa [params] using h.1.2
+      exact Array.all_eq_true'.mp all _ (Array.mem_toList_iff.mp mem)
+  closed := by
+    intro name d code found val
+    have h := Array.all_eq_true'.mp yes _ (Array.mem_of_find?_eq_some found)
+    rw [val, Bool.and_eq_true] at h
+    exact checkedBody h.2
+
+theorem checkedOrigin {p tags code} (yes : accepts p tags = true)
+    (origin : Origin p code) : checkBody p tags code = true := by
+  induction origin with
+  | declaration found body =>
+    have h := Array.all_eq_true'.mp yes _ (Array.mem_of_find?_eq_some found)
+    rw [body, Bool.and_eq_true] at h
+    exact h.2
+  | join _ ih => simp [checkBody] at ih
+  | branch _ mem ih =>
+    rw [checkBody, Bool.and_eq_true, Array.all_eq_true'] at ih
+    exact ih.2 ⟨_, Array.mem_toList_iff.mp mem⟩ (by simp)
+  | @tail rest code _ next ih =>
+    cases code <;> simp only [continuation?, Option.some.injEq] at next <;> try contradiction
+    all_goals
+      subst rest
+      simp only [checkBody, Bool.and_eq_true] at ih
+      first | contradiction | exact ih.2
+
+theorem checkedCoverage {p tags xs} (yes : accepts p tags = true)
+    (subset : ∀ b, Value.scalar (.uint8 b) ∈ xs → b ∈ tags) :
+    Covered p xs := by
+  intro cs origin b mem
+  have h := checkedOrigin yes origin
+  rw [checkBody, Bool.and_eq_true] at h
+  exact List.all_eq_true.mp h.1 b (subset b mem)
+
+/-- No closure application can appear on any path through these bodies.
+This discharges the residual validation obligation of production lowering. -/
+theorem Body.flow {p code} (body : Body p code) (shapes : ClosureShapes) :
+    closureFlowSafeCode p shapes code = true := by
+  induction body generalizing shapes with
+  | ret => simp
+  | call site _ _ _ _ _ ih =>
+    rw [closureFlowSafeCode_let, site]
+    exact Bool.and_eq_true_iff.mpr ⟨rfl, ih _⟩
+  | branch arms ih =>
+    rw [closureFlowSafeCode_cases, Array.all_eq_true']
+    intro alt mem
+    have h := ih alt (Array.mem_toList_iff.mpr mem) shapes
+    cases alt with
+    | ctorAlt => exact (closureFlowSafeAlt_ctorAlt ..).trans h
+    | default => exact (closureFlowSafeAlt_default ..).trans h
+    | alt _ _ _ no => cases no
+
+theorem checkedFlow {p tags} (checked : accepts p tags = true) :
+    closureFlowSafeProgram p = true := by
+  apply (closureFlowSafeProgram_iff _).mpr
+  intro d mem
+  have h := Array.all_eq_true'.mp checked d mem
+  cases defn : d.value with
+  | extern => rfl
+  | code body =>
+    rw [defn, Bool.and_eq_true] at h
+    exact (checkedBody h.2).flow []
+
+end Fir.Scalar
