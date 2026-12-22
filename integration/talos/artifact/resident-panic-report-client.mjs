@@ -7,6 +7,7 @@ const PAGE_BYTES = 65536;
 const text = new TextEncoder();
 const ascii = (length, letter = "x") => text.encode(letter.repeat(length));
 const trap = WebAssembly.RuntimeError;
+const BOUNDS = text.encode("Error: index out of bounds");
 
 function writeString(exports, address, bytes, claimedLength = bytes.length) {
   const allocation = (HEADER_BYTES + bytes.length + 7) & ~7;
@@ -95,6 +96,25 @@ async function checkReports(instantiate, descriptor) {
     exports.fir_panic_report_append(newString(exports, ascii(1), length));
     expectReports(reader, [ascii(2)], true);
   }
+
+  // The constant message shares order, room check and overflow with Strings.
+  // It fits exactly after a message of `capacity - 34` bytes.
+  const constantFrontier = frontierOf(exports);
+  exports.fir_panic_report_append_bounds();
+  exports.fir_panic_report_append_bounds();
+  exports.fir_panic_report_append_bounds();
+  assert.equal(frontierOf(exports), constantFrontier);
+  expectReports(reader, [BOUNDS, BOUNDS], true);
+  report(exports, ascii(capacity - BOUNDS.length - 8));
+  exports.fir_panic_report_append_bounds();
+  expectReports(reader, [ascii(capacity - BOUNDS.length - 8), BOUNDS]);
+  report(exports, ascii(capacity - BOUNDS.length - 7));
+  exports.fir_panic_report_append_bounds();
+  report(exports, ascii(0));
+  expectReports(reader, [ascii(capacity - BOUNDS.length - 7)], true);
+  exports.fir_panic_report_append_bounds();
+  report(exports, ascii(1));
+  expectReports(reader, [BOUNDS, ascii(1)]);
 
   // The exported reset clears both header words.
   report(exports, ascii(1));
@@ -228,6 +248,8 @@ async function checkEmptyRange(instantiate, descriptor) {
     exports.fir_panic_report_append(message);
     expectReports(reader, [], true);
   }
+  exports.fir_panic_report_append_bounds();
+  expectReports(reader, [], true);
 }
 
 /** Loading fails when the descriptor and the module disagree. */

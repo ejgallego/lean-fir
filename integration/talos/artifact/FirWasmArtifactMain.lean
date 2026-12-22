@@ -351,8 +351,8 @@ def emitResidentCache (path : System.FilePath) : IO Unit := do
 
 /-! ## Panic report range
 
-Test-only modules: no production operation reports yet, so these export the
-internal append function directly. Each takes the production route, with the
+Test-only modules that export the internal append functions, which production
+modules never do. Each takes the production route, with the
 report functions installed before the ordinary linker and the range reserved
 after it.
 -/
@@ -374,8 +374,10 @@ private def reportingModule (config : ResidentPanicReport.Config)
     |>.mapError fun error => s!"panic report functions: {repr error}"
   let module := {
     module with
-    functions := module.functions.push reportThenTrap
-    exports := module.exports ++ #[ResidentPanicReport.appendName, reportThenTrap.name] }
+    functions := module.functions ++
+      #[ResidentPanicReport.appendBoundsFunction descriptor, reportThenTrap]
+    exports := module.exports ++ #[ResidentPanicReport.appendName,
+      ResidentPanicReport.appendBoundsName, reportThenTrap.name] }
   let module ← ResidentLinker.linkModule {
       steps
       publicExports := some (module.exports ++ allocatorExports)

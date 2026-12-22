@@ -39,6 +39,7 @@ def version : String := "fir.panic-report/v1"
 
 def memoryExport : String := "memory"
 def appendName : Name := `fir_panic_report_append
+def appendBoundsName : Name := `fir_panic_report_append_bounds
 def resetName : Name := `fir_panic_report_reset
 
 def usedOffset : Nat := 0
@@ -130,53 +131,78 @@ private def requireField (offset : Nat) (expected : UInt32) : List Instruction :
   .i32Ne,
   .ifElse [.unreachable] []]
 
+private def appendLocals : Array (FVarId × AbiKind) := #[
+  (usedLocal, .uint32), (remainingLocal, .uint32), (recordLocal, .uint32)]
+
+/--
+Write one record of `length` bytes and return, or set the overflow flag and
+return. `copy` stores the bytes at `recordLocal + recordHeaderBytes`. Room is
+checked by subtraction before any write, and the used count is stored last, so
+a trap at any point leaves the records committed earlier readable.
+-/
+private def appendRecord (descriptor : Descriptor) (length : Instruction)
+    (copy : List Instruction) : List Instruction := [
+    header,
+    .i32Load .uint32 (u32 overflowOffset),
+    .ifElse [.ret] [],
+    header,
+    .i32Load .uint32 (u32 usedOffset),
+    .localSet usedLocal,
+    .i32Const .uint32 (u32 descriptor.capacity),
+    .localGet usedLocal,
+    .i32Sub,
+    .localSet remainingLocal] ++
+  overflowWhen [
+    .localGet remainingLocal,
+    .i32Const .uint32 (u32 recordHeaderBytes),
+    .i32LtU] ++
+  overflowWhen [
+    .localGet remainingLocal,
+    .i32Const .uint32 (u32 recordHeaderBytes),
+    .i32Sub,
+    length,
+    .i32LtU] ++ [
+    .localGet usedLocal,
+    .i32Const .uint32 (u32 (descriptor.start + reportHeaderBytes)),
+    .i32Add,
+    .localSet recordLocal] ++ copy ++ [
+    .localGet recordLocal,
+    length,
+    .i32Store .uint32 0,
+    header,
+    .localGet usedLocal,
+    .i32Const .uint32 (u32 recordHeaderBytes),
+    .i32Add,
+    length,
+    .i32Add,
+    .i32Store .uint32 (u32 usedOffset),
+    .ret]
+where
+  header : Instruction := .i32Const .uint32 (u32 descriptor.start)
+  overflowWhen (condition : List Instruction) : List Instruction :=
+    condition ++ [.ifElse [
+      header,
+      .i32Const .uint32 1,
+      .i32Store .uint32 (u32 overflowOffset),
+      .ret] []]
+
 /--
 Record the bytes of one live String object. The caller keeps ownership and
-releases the message afterwards. Room is checked by subtraction before any
-write, and the used count is stored last, so a trap at any point leaves the
-records committed earlier readable. The String layout has no final NUL;
-interior zero bytes are copied.
+releases the message afterwards. The String layout has no final NUL; interior
+zero bytes are copied.
 -/
 def appendFunction (descriptor : Descriptor) : Function := {
   name := appendName
   params := #[(messageParam, .object)]
   results := #[]
-  locals := #[
-    (usedLocal, .uint32),
-    (remainingLocal, .uint32),
-    (lengthLocal, .uint32),
-    (recordLocal, .uint32),
-    (indexLocal, .uint32)]
+  locals := appendLocals ++ #[(lengthLocal, .uint32), (indexLocal, .uint32)]
   body :=
     requireField headerKindOffset ObjectKind.string.code ++
     requireField headerAux0Offset stringUtf8Marker ++ [
-      header,
-      .i32Load .uint32 (u32 overflowOffset),
-      .ifElse [.ret] [],
-      header,
-      .i32Load .uint32 (u32 usedOffset),
-      .localSet usedLocal,
       .localGet messageParam,
       .i32Load .uint32 (u32 headerAux1Offset),
-      .localSet lengthLocal,
-      .i32Const .uint32 (u32 descriptor.capacity),
-      .localGet usedLocal,
-      .i32Sub,
-      .localSet remainingLocal] ++
-    overflowWhen [
-      .localGet remainingLocal,
-      .i32Const .uint32 (u32 recordHeaderBytes),
-      .i32LtU] ++
-    overflowWhen [
-      .localGet remainingLocal,
-      .i32Const .uint32 (u32 recordHeaderBytes),
-      .i32Sub,
-      .localGet lengthLocal,
-      .i32LtU] ++ [
-      .localGet usedLocal,
-      .i32Const .uint32 (u32 (descriptor.start + reportHeaderBytes)),
-      .i32Add,
-      .localSet recordLocal,
+      .localSet lengthLocal] ++
+    appendRecord descriptor (.localGet lengthLocal) [
       .i32Const .uint32 0,
       .localSet indexLocal,
       .loop copyLoop [
@@ -196,26 +222,32 @@ def appendFunction (descriptor : Descriptor) : Function := {
           .i32Const .uint32 1,
           .i32Add,
           .localSet indexLocal,
-          .br copyLoop] []],
-      .localGet recordLocal,
-      .localGet lengthLocal,
-      .i32Store .uint32 0,
-      header,
-      .localGet usedLocal,
-      .i32Const .uint32 (u32 recordHeaderBytes),
-      .i32Add,
-      .localGet lengthLocal,
-      .i32Add,
-      .i32Store .uint32 (u32 usedOffset),
-      .ret] }
-where
-  header : Instruction := .i32Const .uint32 (u32 descriptor.start)
-  overflowWhen (condition : List Instruction) : List Instruction :=
-    condition ++ [.ifElse [
-      header,
-      .i32Const .uint32 1,
-      .i32Store .uint32 (u32 overflowOffset),
-      .ret] []]
+          .br copyLoop] []]] }
+
+/-- What Lean's runtime reports when `a[i]!` or `a.set! i v` is out of bounds. -/
+def boundsMessage : String := "Error: index out of bounds"
+
+/-- Store constant bytes after a record's byte count, eight at a time. -/
+private def storeConstant (offset : Nat) : List UInt8 → List Instruction
+  | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest =>
+      let word := [b7, b6, b5, b4, b3, b2, b1, b0].foldl
+        (fun (word : UInt64) byte => word <<< 8 ||| byte.toUInt64) 0
+      [.localGet recordLocal, .i64Const .uint64 word,
+        .i64Store .uint64 (u32 offset)] ++ storeConstant (offset + 8) rest
+  | byte :: rest =>
+      [.localGet recordLocal, .i32Const .uint32 byte.toUInt32,
+        .i32Store8 .uint32 (u32 offset)] ++ storeConstant (offset + 1) rest
+  | [] => []
+
+/-- Record `boundsMessage` without a String object. -/
+def appendBoundsFunction (descriptor : Descriptor) : Function :=
+  let bytes := boundsMessage.toUTF8.toList
+  { name := appendBoundsName
+    params := #[]
+    results := #[]
+    locals := appendLocals
+    body := appendRecord descriptor (.i32Const .uint32 (u32 bytes.length))
+      (storeConstant recordHeaderBytes bytes) }
 
 /-- Discard every record and clear the overflow flag. -/
 def resetFunction (descriptor : Descriptor) : Function := {
@@ -293,7 +325,7 @@ def installFunctions (config : Config) (module : Module) :
   validateInput module
   unless module.memory.all (· == ResidentRuntime.residentMemory) do
     throw .incompatibleMemory
-  for name in [appendName, resetName] do
+  for name in [appendName, appendBoundsName, resetName] do
     if module.imports.any (·.declaration? == some name) ||
         module.functions.any (·.name == name) then
       throw (.reservedDeclaration name)
@@ -366,10 +398,11 @@ def reserveRange (descriptor : Descriptor) (module : Module) :
   for (segment, index) in module.dataSegments.toList.zipIdx do
     unless segmentEnd segment ≤ descriptor.start do
       throw (.dataSegmentOverlap index)
-  unless module.exports.contains resetName &&
-      module.functions.contains (resetFunction descriptor) &&
-      (module.functions.find? (·.name == appendName)).all
-        (· == appendFunction descriptor) do
+  let expected := #[appendFunction descriptor, appendBoundsFunction descriptor,
+    resetFunction descriptor]
+  unless module.exports.contains resetName && expected.all fun function =>
+      module.functions.all fun candidate =>
+        candidate.name != function.name || candidate == function do
     throw .missingFunctions
   if ResidentFallback.helperNames.any fun name =>
       module.functions.any (·.name == name) then
@@ -415,6 +448,9 @@ private def placed (config : Config) (segments : Array DataSegment := #[]) :
   | .ok descriptor => some (descriptor.start, descriptor.finish)
   | .error _ => none
 
+#guard storeConstant 4 "012345678".toUTF8.toList == [
+  .localGet recordLocal, .i64Const .uint64 0x3736353433323130, .i64Store .uint64 4,
+  .localGet recordLocal, .i32Const .uint32 0x38, .i32Store8 .uint32 12]
 #guard ResidentRuntime.residentMemory.exportName == some memoryExport
 #guard ResidentAllocator.freeListBucketCount * 4 == heapBase
 #guard placed { capacity := 0 } == some (1024, 1032)
