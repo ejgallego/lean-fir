@@ -3,6 +3,7 @@ import VersoManual
 import VersoBlueprint
 import FirBlueprint.Targets.ScalarRouting.Route
 import FirBlueprint.Targets.ScalarRouting.Remember
+import FirBlueprint.Targets.ScalarRouting.Observations
 import FirBlueprint.Notation
 
 open Verso.Genre Verso.Genre.Manual Informal
@@ -157,6 +158,59 @@ Conversely, replay the {bpref "source-run-prefix"}[executable prefix]
 witnessed by the certificate under each new stack of saved callers.
 This yields arbitrarily long source executions. For ABI inputs, runner
 agreement then gives exhaustion at every target budget.
+:::
+
+# What does a pass proof need?
+
+A pass proof describes executions by {bpref "finite_machine_steps"}[finite
+steps] and {bpref "unbounded_finite_execution"}[divergence]. Can a client
+use those observations without choosing a source interpreter budget?
+
+:::definition "scalar-observations" (owner := "scalar") (parent := "contracts") (uses := "scalar-routing-agreement, finite_machine_steps, unbounded_finite_execution") (lean := "Fir.Scalar.ForwardObservations, Fir.Scalar.ObservationAgreement") (autoDeps := false)
+The forward direction asks for two things. Each finite source observation,
+including a missing case, has a matching target answer at some budget.
+If the source diverges, the target exhausts every budget.
+
+Full agreement also goes back from each answer to the source. Every
+non-exhausted target result, even at very small budgets, must match a
+source observation. Exhaustion at every budget must imply divergence.
+:::
+
+:::theorem "scalar-forward-observations" (owner := "scalar") (parent := "execution") (uses := "scalar-observations, scalar-routing-entry, semantic-value-at-abi") (lean := "Fir.Scalar.agreement_iff_forward, Fir.Scalar.observations_iff_forward") (autoDeps := false)
+Fix a validated closed entry, an image with its signature, a typed input,
+a source protocol and a target provider. The two forward obligations are
+equivalent both to {bpref "scalar-routing-agreement"}[runner agreement]
+and to full agreement on relational observations. The image need not come
+from the compiler.
+:::
+
+:::proof "scalar-forward-observations" (uses := "source-run-fuel-threshold, named-entry-readback")
+No reachable source state asks the provider for a reply. Every step
+stays inside the machine or finishes, including a missing case.
+{name Fir.Scalar.Entry.evaluates_iff}`Entry.evaluates_iff` transfers a
+finite observation to and from the runner.
+{name Fir.Scalar.Entry.diverges_iff}`Entry.diverges_iff` transfers every
+finite prefix with its exact endpoint.
+
+If there is a source answer, choose the target answer supplied by the
+forward obligation. Fuel monotonicity on each machine fixes its answer
+at every budget where it finishes. The {bpref "named-entry-readback"}[scalar
+readback] fixes the semantic value of the result bits. A trap can only
+match the missing case. Otherwise the source exhausts every budget,
+and the second obligation forces the same behavior on the target.
+:::
+
+:::corollary "scalar-compiled-observations" (owner := "scalar") (parent := "execution") (uses := "scalar-observations, scalar-routing-entry, semantic-value-at-abi") (lean := "Fir.Scalar.compile_observations") (autoDeps := false)
+Successful checked compilation of an eligible program fixes one export
+before the input, protocol and provider. It rejects every off-ABI vector
+and gives full agreement on every typed input.
+:::
+
+:::proof "scalar-compiled-observations" (uses := "scalar-routing-correct, scalar-forward-observations")
+Use the export and rejection result from
+{bpref "scalar-routing-correct"}[compiler correctness]. On typed vectors
+apply the {bpref "scalar-forward-observations"}[two equivalences] to the
+same image. This argument uses no cycle certificate.
 :::
 
 # Two captured programs

@@ -48,7 +48,8 @@ theorem sameArgument {w w' : RefinementWitness} {ks vs words k v x}
 
 variable {p : ImpureProgram} {e : Name} {xs : Array Value} (a : Artifact p e)
 
-private theorem sourceSettles {n obs}
+/-- A completed source run fixes the observations at every larger budget. -/
+theorem Settles.source {n obs}
     (done : runProgram n rejectExternals p e xs = .done obs) :
     Settles (fun n => runProgram n rejectExternals p e xs)
       (fun r => ∃ s, r = .outOfFuel s) (.done obs) := by
@@ -89,7 +90,7 @@ theorem Artifact.agreement (host : ConcreteExternalImpl)
   rcases cases with ⟨safe, all⟩ | ⟨_, n, _, _, _, missing, trap⟩
   · rcases all host with ⟨n, v, returned, ⟨_, member⟩, raw, _, post, bound, answer⟩ | ⟨_, _, loop⟩
     · right
-      refine ⟨_, .Success [raw] (a.initial host), .inl ?_, sourceSettles returned,
+      refine ⟨_, .Success [raw] (a.initial host), .inl ?_, Settles.source returned,
         by simpa [Settles, Image.run?, encoded] using Settles.wasm answer⟩
       obtain ⟨_, _, found, _, _, _, kind⟩ := a.correct.source.entry
       have scalar := (a.correct.source.fragment.scalar found).1 _ kind
@@ -101,7 +102,7 @@ theorem Artifact.agreement (host : ConcreteExternalImpl)
     · exact .inl ⟨fun n => ⟨_, loop.source n⟩,
         fun gas => by simp [Image.run?, encoded, loop.exhausted gas]⟩
   · obtain ⟨_, _, _, _, _, bound, traps⟩ := trap host
-    refine .inr ⟨_, _, .inr ⟨rfl, rfl⟩, sourceSettles ((missing (n+2) _).mpr ⟨le_rfl, rfl⟩), ?_⟩
+    refine .inr ⟨_, _, .inr ⟨rfl, rfl⟩, Settles.source ((missing (n+2) _).mpr ⟨le_rfl, rfl⟩), ?_⟩
     simpa [Settles, Image.run?, encoded] using Settles.wasm traps
 
 /-- A single source return or fault determines the target answer at

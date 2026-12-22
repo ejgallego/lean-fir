@@ -1,6 +1,7 @@
 import FirBlueprint.Targets.ScalarRouting.Route
 import FirBlueprint.Targets.ScalarRouting.Remember
 import FirBlueprint.Targets.ScalarRouting.Physical
+import FirBlueprint.Targets.ScalarRouting.Observations
 import Fir.LeanIR.InterpreterExamples
 import FirTalos.TrustAuditCore
 
@@ -236,6 +237,8 @@ theorem unrankable :
 
 run_cmd do
   for endpoint in #[``compile_correct, ``Artifact.agreement, ``Agreement.preserves, ``Agreement.reflects,
+      ``Entry.evaluates_iff, ``Entry.diverges_iff, ``agreement_iff_forward,
+      ``observations_iff_forward, ``compile_observations,
       ``Artifact.trap_iff, ``afterReturn,
       ``sourceCycles, ``Active.safeOfCycle, ``Active.diverges, ``Entry.cycle, ``Preserves.ofCycle, ``Artifact.exhaustion_iff,
       ``siblingReturn, ``singleFloat, ``Artifact.raw_agreement,

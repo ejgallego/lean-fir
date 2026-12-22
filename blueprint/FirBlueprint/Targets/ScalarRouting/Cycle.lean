@@ -133,21 +133,6 @@ theorem Preserves.ofCycle {c st index fn abi inputs}
   obtain ⟨_, out⟩ := proof.initial.diverges proof.fragment hit n
   cases done.symm.trans out
 
-private theorem typedPrefix {post : Value → Prop} {pool : List Value}
-    (valid : NamedProgress.Valid p (TypedCalls p pool) (FromInput p pool))
-    (start : NamedProgress.State (FromInput p pool) p (TypedCalls p pool) post s)
-    (steps : ExecSteps rejectExternals i s t) :
-    NamedProgress.State (FromInput p pool) p (TypedCalls p pool) post t := by
-  induction steps with
-  | refl => exact start
-  | step step _ ih =>
-    rcases start.advances valid with advance | miss
-    · exact ih (advance.preserve _ (executeStep_sound
-        (show rejectExternals.Implements NamedSafety.closed from by
-          intro _ _ _ bad; contradiction) step))
-    · rw [miss.faults rejectExternals] at step
-      contradiction
-
 /-- Each request selects a declaration and, for every parameter,
 one of the original inputs. The set is finite even when the stack grows. -/
 private theorem inventory (source : Entry p e ks root)
@@ -162,7 +147,8 @@ private theorem inventory (source : Entry p e ks root)
   apply (Set.finite_range requests).subset
   rintro ⟨name, vs⟩ ⟨n, reached⟩
   obtain ⟨u, steps, ctrl⟩ := request_iff.mp reached
-  obtain ⟨_, _, active, _⟩ := typedPrefix (typedValid source.validated source.fragment)
+  have valid := typedValid (pool := xs.toList) source.validated source.fragment
+  obtain ⟨⟨_, _, active, _⟩, _⟩ := NamedProgress.State.after valid
     (.initial (source.initial typed).2) steps
   rw [ctrl] at active
   cases active with
