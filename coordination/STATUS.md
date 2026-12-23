@@ -5,8 +5,9 @@
 **Proof Engineering:** Codex.
 **Benchmarks, Examples & Differential Validation:** Agy.
 
-Key Phase 1 documents:
+Key Phase 1/2 documents:
 - [FIR v2 direction & worker briefs](../docs/fir-v2-direction.md)
+- [FRO ↔ FIR Handshake: Six Recommendations](../docs/fro-handshake-questions.md)
 - [Final Impure LCNF Semantics Spec (FRO-ready draft)](../docs/lcnf-semantics-spec.md)
 - [ADR: Wasm32 vs Wasm64 (`memory64`) vs `wasm32-lean64`](../docs/wasm-model-32-vs-64-adr.md)
 - [FIR v2 Theorem Architecture, Salvage Manifest & Blueprint Reset Plan](../docs/fir-v2-tier1-theorem-and-blueprint-plan.md)
@@ -17,10 +18,10 @@ Key Phase 1 documents:
 
 | Lane | Owner | Branch / Worktree | Status & next action |
 | --- | --- | --- | --- |
-| Coordination & Architecture | Neon (`fir/coord_agy`) | Sole worktree (`/home/egallego/lean/fir`), `main` | **Phase 0 + Phase 1A + hardened CompCert/CakeML contract (`Target.lean`, `TargetProbes.lean`, `Arch.lean`, `ValidateLaws.lean`) + Phase 1C Blueprint reset ALL verified green on `main`.** Blueprint reset from 1,240 files / 1,891 labels / ~950 MB to **10 chapters / 67 nodes / 29 MB** with `set_option verso.blueprint.autoDeps true` across all formal chapters and verified cross-chapter automatic dependency inference. Ready to dispatch parallel Codex workers along `UnifiedFrontier.lean` Tracks A–D once Henrik responds on FRO Q1–Q3 & `tests/verif/Verif/runtime/RC.lean`. |
-| LCNF Semantics & VBP Review | Astra (`fir/astra_codex`) / Fable (`fir/advisor_claude`) | Sole worktree (read-only review) | Round-1 & round-2 reviews completed and incorporated (`ArtifactRefines` without `isSafe` shortcut, run-indexed `ValidCut`, `INT_MAX = 2^31 - 1` sticky RC, existential ghost open-slot `HeapWF`, 12-way `ImpureType.ofExpr?`). Standing by for Track A semantics PR review & Henrik FRO sync. |
-| Proof Engineering (Parallel Frontier) | Codex | Sole worktree / frontier branches | Ready to dispatch off `UnifiedFrontier.lean` (`python3 scripts/proof_swarm.py brief <branch> ...`): Track A (`v2-parametric-runtime`, `typed-impure-program-checker`), Track B (`wasm32-layout-without-promoted-tag`, `wasm32-sticky-rc-runtime`), Track C (`bits32-vertical-slice` → `tier1-core-refinement`), Track D (`tier2-boxed-closure-refinement` → `tier3-binary-end-to-end`). |
-| Benchmarks, Examples & Validation | Agy | Sole worktree | JS ownership bugs closed (`5e51afe19`). Next: rebase/land `archive/wasm-panic` per [wasm-panic-triage.md](../docs/wasm-panic-triage.md); add `ExpandResetReuse` preserved-scalar differential test; wire `lcnf-c-wasm` as the `bits32` differential oracle & split `Fir/Validation/Corpus.lean` into `bits32` vs `bits64`. |
+| Coordination & Architecture | Neon (`fir/coord_agy`) | `/home/egallego/lean/fir`, `main` (`v4.37.0-rc2`) | **Phase 2 active.** Staying on `v4.37.0-rc2` until `v4.38.0` final + `verso-blueprint` `v4.38.0` ship. FRO's upstream LCNF semantics are still stabilizing, so FIR builds its standalone `WordSize`-parametric Final Impure LCNF semantics (`Fir/LeanIR/Spec/`) cleanly decoupled at `saveImpure`/`EmitC.lean` (FIR preserves all Final Impure LCNF panics; FRO upstream trace covers public I/O only). Coordinating parallel Track A, Track B, and Validation lanes below. |
+| Track A: Final Impure LCNF Spec & Checker | Astra (`fir/astra_codex`) + Fable (`fir/advisor_claude`) review | `.worktrees/track-a` (`phase2/track-a-lcnf-spec`) | **Dispatched.** Implementing standalone `Fir/LeanIR/Spec/{Model,Check,Step,HeapWF,Tests}.lean`: `WordSize`-parametric values/heap (`frozen : Bool`, byte-addressed `scalarBytes`, no raw `reset`/`reuse`), exclusivity policy + concrete `INT_MAX = 2^31 - 1` sticky RC, 6 `DeclInitClass`es, sound executable `TypedImpureProgram` checker tested across all 439 corpus entries, and existential ghost open-slot `HeapWF`. |
+| Track B: Pure Wasm32 (`bits32`) Architecture & Migration | Neon/Codex worker + Fable (`fir/advisor_claude`) audit | `.worktrees/track-b` (`phase2/track-b-wasm32`) | **Dispatched.** Phase B1: Pure Wasm32 (`arch = .bits32`) layout, sticky-RC (`INT_MAX = 2^31 - 1`), and `Fir/Wasm/Concrete/` cutover plan/modules without touching `ResidentArray`/`ResidentFallback` until Agy's `archive/wasm-panic` lands. |
+| Validation, `wasm-panic` & Differential Oracle | Agy (`fir/neon_agy`) | `.worktrees/agy-val` (`phase2/agy-wasm-panic-and-oracle`) | **Dispatched.** Rebase/land `archive/wasm-panic` (`860247964`) per [wasm-panic-triage.md](../docs/wasm-panic-triage.md) (drop 3 stale lane-snapshot commits, wire `scripts/fir-binaryen-dir.sh` in `check.sh`); add `ExpandResetReuse` preserved-scalar + omitted self-`oset` differential test; wire `integration/lcnf-c-wasm/` as `bits32` oracle. |
 
 ## Archive tags (pre-Phase 0 safety snapshots)
 

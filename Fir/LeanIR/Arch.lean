@@ -257,12 +257,21 @@ def ofCtor (info : LCNF.CtorInfo) : ImpureType :=
 
 end ImpureType
 
-/-- Declaration initialization class in Lean `v4.37.0-rc2` (`EmitC.lean:625-663,988-1006`).
-Zero arguments alone does not imply lazy caching. -/
+/-- Declaration initialization class in Lean `v4.37.0-rc2`
+(`EmitC.lean:988-1007, 1040-1056`). Zero arguments alone does not imply lazy
+caching; all six init classes govern module-init execution and persistence. -/
 inductive DeclInitClass where
+  /-- Pure nullary value materialized directly without a cached global slot. -/
   | simpleGround
+  /-- Closed nullary constant initialized lazily or during module init and marked persistent. -/
   | closedLazy
+  /-- Fallible `[init f]` initializer returning `EIO`/`IO` that can abort module init. -/
+  | ioInit
+  /-- Effect-only `initialize` block (`IO Unit`) executed during module init. -/
+  | initEffect
+  /-- Module-level initializer entry point (`initialize_<mod>`) running in import-first order. -/
   | moduleInit
+  /-- Ordinary callable function declaration (not invoked automatically at module init). -/
   | regular
   deriving DecidableEq, BEq, Hashable, Repr, Inhabited
 

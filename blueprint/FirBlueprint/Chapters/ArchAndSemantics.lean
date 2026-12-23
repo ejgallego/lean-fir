@@ -71,9 +71,10 @@ On every expression classified by `ImpureType.ofExpr?` (all 12 canonical
 :::
 
 :::definition "decl-init-class" (parent := "foundations") (owner := "semantics") (lean := "Fir.LeanIR.DeclInitClass")
-Distinguishes Lean's four declaration initialization classes (`simpleGround`,
-`closedLazy`, `moduleInit`, `regular` per `EmitC.lean:625-663,988-1006`) so zero
-arguments alone never conflates lazy constants with effectful initializers.
+Distinguishes Lean's six declaration initialization classes (`simpleGround`,
+`closedLazy`, `ioInit`, `initEffect`, `moduleInit`, `regular` per
+`EmitC.lean:988-1007, 1040-1056`) so zero arguments alone never conflates lazy
+constants with fallible or effectful initializers.
 :::
 
 # Final Impure LCNF program and machine state
