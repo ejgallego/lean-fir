@@ -227,7 +227,18 @@ test("classifies boxing separately and rejects malformed profiles", () => {
   assert.throws(() => summarizeCpuProfile({ ...valid, samples: [2] },
     { functions: [] }), /missing node 2/);
   assert.throws(() => summarizeCpuProfile({ ...valid, timeDeltas: [-1] },
-    { functions: [] }), /invalid sample delta/);
+    { functions: [] }), /negative total sample duration/);
+  assert.throws(() => summarizeCpuProfile({ ...valid,
+    samples: [1, 1], timeDeltas: [10, -50] }, { functions: [] }),
+  /negative total sample duration/);
+  for (const badDelta of [Number.NaN, Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY, "10", null]) {
+    assert.throws(() => summarizeCpuProfile({ ...valid,
+      timeDeltas: [badDelta] }, { functions: [] }), /invalid sample delta/);
+  }
+  assert.throws(() => summarizeCpuProfile({ ...valid,
+    samples: [1, 1], timeDeltas: [1e308, 1e308] }, { functions: [] }),
+  /exceed finite bounds/);
   assert.throws(() => summarizeCpuProfile({ ...valid,
     samples: [1, 1], timeDeltas: [1] }, { functions: [] }),
   /time deltas do not match/);
@@ -235,6 +246,178 @@ test("classifies boxing separately and rejects malformed profiles", () => {
     startMicros: -1,
   }), /nonnegative finite offset/);
 });
+
+test("absorbs interior negative timeDeltas across full and clipped windows",
+  () => {
+    const sidecar = {
+      functions: [
+        { name: "Example.entry", origin: "lean-source",
+          compilerShape: "ordinary" },
+        { name: "Example.work", origin: "lean-source",
+          compilerShape: "ordinary" },
+        { name: "fir_heap_alloc", origin: "resident-helper",
+          compilerShape: "ordinary" },
+      ],
+    };
+    const profile = {
+      startTime: 0,
+      endTime: 318,
+      nodes: [
+        { ...frame(1, "(root)", ""), children: [2] },
+        { ...frame(2, "wasm-function[0]"), children: [3, 4] },
+        frame(3, "wasm-function[1]"),
+        frame(4, "wasm-function[2]"),
+      ],
+      samples: [2, 4, 3],
+      timeDeltas: [155, -226, 389],
+    };
+    const full = summarizeCpuProfile(profile, sidecar, {
+      strictFunctionIndices: true,
+      requireTimeDeltas: true,
+    });
+    assert.equal(full.window.method, "phase-overlap-time-deltas/v1");
+    assert.equal(full.window.rawProfileMicros, 318);
+    assert.equal(full.window.monotoneProfileMicros, 318);
+    assert.equal(full.window.negativeDeltaSamples, 1);
+    assert.equal(full.window.negativeDeltaMicros, 226);
+    assert.equal(full.window.trailingNegativeOvershootMicros, 0);
+    assert.equal(full.totalSampleMicros, 318);
+    assert.equal(full.sampleCount, 2);
+    assert.equal(full.resolvedWasmSamples, 2);
+    assert.equal(full.callerAttribution.attributedWasmSelfSamples, 2);
+    assert.deepEqual(full.functions.map(({ name, selfMicros, selfSamples }) =>
+      ({ name, selfMicros, selfSamples })), [
+      { name: "Example.work", selfMicros: 163, selfSamples: 1 },
+      { name: "Example.entry", selfMicros: 155, selfSamples: 1 },
+    ]);
+
+    const clipped = summarizeCpuProfile(profile, sidecar, {
+      startMicros: 100,
+      durationMicros: 100,
+      strictFunctionIndices: true,
+      requireTimeDeltas: true,
+    });
+    assert.equal(clipped.window.rawProfileMicros, 318);
+    assert.equal(clipped.window.monotoneProfileMicros, 318);
+    assert.equal(clipped.window.negativeDeltaSamples, 1);
+    assert.equal(clipped.window.negativeDeltaMicros, 226);
+    assert.equal(clipped.window.trailingNegativeOvershootMicros, 0);
+    assert.equal(clipped.totalSampleMicros, 100);
+    assert.equal(clipped.sampleCount, 2);
+    assert.equal(clipped.callerAttribution.attributedWasmSelfSamples, 2);
+    assert.deepEqual(clipped.functions.map(({ name, selfMicros,
+      selfSamples }) => ({ name, selfMicros, selfSamples })), [
+      { name: "Example.entry", selfMicros: 55, selfSamples: 1 },
+      { name: "Example.work", selfMicros: 45, selfSamples: 1 },
+    ]);
+
+    // Leading negative delta is absorbed into the first positive advance.
+    const leadingDip = summarizeCpuProfile({
+      startTime: 0,
+      endTime: 40,
+      nodes: profile.nodes,
+      samples: [4, 3],
+      timeDeltas: [-10, 50],
+    }, sidecar, {
+      strictFunctionIndices: true,
+      requireTimeDeltas: true,
+    });
+    assert.equal(leadingDip.window.rawProfileMicros, 40);
+    assert.equal(leadingDip.window.monotoneProfileMicros, 40);
+    assert.equal(leadingDip.window.negativeDeltaSamples, 1);
+    assert.equal(leadingDip.window.negativeDeltaMicros, 10);
+    assert.equal(leadingDip.window.trailingNegativeOvershootMicros, 0);
+    assert.equal(leadingDip.totalSampleMicros, 40);
+    assert.equal(leadingDip.sampleCount, 1);
+    assert.deepEqual(leadingDip.functions.map(({ name, selfMicros,
+      selfSamples }) => ({ name, selfMicros, selfSamples })), [
+      { name: "Example.work", selfMicros: 40, selfSamples: 1 },
+    ]);
+
+    // Multi-sample recovery: the +2 sample remains below the 30 µs high-water
+    // mark and is absorbed together with the -5 dip by the following +15 delta.
+    const multiDip = summarizeCpuProfile({
+      startTime: 0,
+      endTime: 42,
+      nodes: profile.nodes,
+      samples: [2, 3, 4, 4, 3],
+      timeDeltas: [10, 20, -5, 2, 15],
+    }, sidecar, {
+      strictFunctionIndices: true,
+      requireTimeDeltas: true,
+    });
+    assert.equal(multiDip.window.rawProfileMicros, 42);
+    assert.equal(multiDip.window.monotoneProfileMicros, 42);
+    assert.equal(multiDip.window.negativeDeltaSamples, 1);
+    assert.equal(multiDip.window.negativeDeltaMicros, 5);
+    assert.equal(multiDip.window.trailingNegativeOvershootMicros, 0);
+    assert.equal(multiDip.totalSampleMicros, 42);
+    assert.equal(multiDip.sampleCount, 3);
+    assert.deepEqual(multiDip.functions.map(({ name, selfMicros,
+      selfSamples }) => ({ name, selfMicros, selfSamples })), [
+      { name: "Example.work", selfMicros: 32, selfSamples: 2 },
+      { name: "Example.entry", selfMicros: 10, selfSamples: 1 },
+    ]);
+  });
+
+test("bounds and reports trailing negative timeDeltas against net duration",
+  () => {
+    const sidecar = {
+      functions: [
+        { name: "Example.work", origin: "lean-source",
+          compilerShape: "ordinary" },
+        { name: "fir_heap_alloc", origin: "resident-helper",
+          compilerShape: "ordinary" },
+      ],
+    };
+    const profile = {
+      startTime: 0,
+      endTime: 80,
+      nodes: [
+        { ...frame(1, "(root)", ""), children: [2, 3] },
+        frame(2, "wasm-function[0]"),
+        frame(3, "wasm-function[1]"),
+      ],
+      samples: [2, 3],
+      timeDeltas: [100, -20],
+    };
+    const full = summarizeCpuProfile(profile, sidecar, {
+      strictFunctionIndices: true,
+      requireTimeDeltas: true,
+    });
+    assert.equal(full.window.rawProfileMicros, 80);
+    assert.equal(full.window.monotoneProfileMicros, 100);
+    assert.equal(full.window.negativeDeltaSamples, 1);
+    assert.equal(full.window.negativeDeltaMicros, 20);
+    assert.equal(full.window.trailingNegativeOvershootMicros, 20);
+    assert.equal(full.totalSampleMicros, 80);
+    assert.equal(full.sampleCount, 1);
+    assert.deepEqual(full.functions.map(({ name, selfMicros, selfSamples }) =>
+      ({ name, selfMicros, selfSamples })), [
+      { name: "Example.work", selfMicros: 80, selfSamples: 1 },
+    ]);
+
+    const clipped = summarizeCpuProfile(profile, sidecar, {
+      startMicros: 50,
+      durationMicros: 50,
+      strictFunctionIndices: true,
+      requireTimeDeltas: true,
+    });
+    assert.equal(clipped.window.rawProfileMicros, 80);
+    assert.equal(clipped.window.monotoneProfileMicros, 100);
+    assert.equal(clipped.window.trailingNegativeOvershootMicros, 20);
+    assert.equal(clipped.totalSampleMicros, 30);
+    assert.equal(clipped.sampleCount, 1);
+
+    const pastNetEnd = summarizeCpuProfile(profile, sidecar, {
+      startMicros: 80,
+      durationMicros: 20,
+      strictFunctionIndices: true,
+      requireTimeDeltas: true,
+    });
+    assert.equal(pastNetEnd.totalSampleMicros, 0);
+    assert.equal(pastNetEnd.sampleCount, 0);
+  });
 
 test("classifies structurally bound profiles below the sample floor as screening",
   () => {

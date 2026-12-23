@@ -286,12 +286,29 @@ function sampleDeltas(profile, requireTimeDeltas) {
     assert(Array.isArray(profile.timeDeltas) &&
       profile.timeDeltas.length === profile.samples.length,
     "CPU profile time deltas do not match its samples");
-    assert(profile.timeDeltas.every((delta) =>
-      Number.isFinite(delta) && delta >= 0),
-    "CPU profile contains an invalid sample delta");
+    let rawProfileMicros = 0;
+    let negativeDeltaSamples = 0;
+    let negativeDeltaMicros = 0;
+    for (const delta of profile.timeDeltas) {
+      assert(Number.isFinite(delta),
+        "CPU profile contains an invalid sample delta");
+      rawProfileMicros += delta;
+      if (delta < 0) {
+        negativeDeltaSamples += 1;
+        negativeDeltaMicros += -delta;
+      }
+    }
+    assert(Number.isFinite(rawProfileMicros) &&
+      Number.isFinite(negativeDeltaMicros),
+    "CPU profile sample deltas exceed finite bounds");
+    assert(rawProfileMicros >= 0,
+      "CPU profile has a negative total sample duration");
     return {
       values: profile.timeDeltas,
       method: "phase-overlap-time-deltas/v1",
+      rawProfileMicros,
+      negativeDeltaSamples,
+      negativeDeltaMicros,
     };
   }
   assert.equal(requireTimeDeltas, false,
@@ -299,10 +316,14 @@ function sampleDeltas(profile, requireTimeDeltas) {
   const total = profile.endTime - profile.startTime;
   assert(Number.isFinite(total) && total >= 0,
     "CPU profile has no usable time interval");
+  const values = Array.from({ length: profile.samples.length }, () =>
+    total / profile.samples.length);
   return {
-    values: Array.from({ length: profile.samples.length }, () =>
-      total / profile.samples.length),
+    values,
     method: "uniform-profile-interval/v1",
+    rawProfileMicros: values.reduce((sum, item) => sum + item, 0),
+    negativeDeltaSamples: 0,
+    negativeDeltaMicros: 0,
   };
 }
 
@@ -453,15 +474,27 @@ export function summarizeCpuProfile(profile, sidecar, {
   let unresolvedWasmSamples = 0;
   let hostSamples = 0;
   let includedSampleCount = 0;
-  let cursorMicros = 0;
-  const endMicros = startMicros + durationMicros;
+  // V8 CPU profiles can emit occasional negative timeDeltas when sample
+  // timestamps arrive slightly out of order. Advance a signed raw cursor
+  // alongside a non-decreasing high-water cursor so negative deltas contribute
+  // 0 microseconds and are absorbed by subsequent positive deltas without
+  // double-counting, and cap the attribution upper bound at rawProfileMicros so
+  // a trailing negative delta cannot attribute more time than the profile's net
+  // duration.
+  let rawCursorMicros = 0;
+  let monotoneCursorMicros = 0;
+  const endMicros = Math.min(startMicros + durationMicros,
+    temporal.rawProfileMicros);
   for (const [sampleIndex, nodeId] of profile.samples.entries()) {
     const node = nodes.get(nodeId);
     assert(node !== undefined, `CPU sample refers to missing node ${nodeId}`);
     const rawDelta = deltas[sampleIndex];
-    const intervalStart = cursorMicros;
-    cursorMicros += rawDelta;
-    const delta = Math.max(0, Math.min(cursorMicros, endMicros) -
+    const intervalStart = monotoneCursorMicros;
+    rawCursorMicros += rawDelta;
+    if (rawCursorMicros > monotoneCursorMicros) {
+      monotoneCursorMicros = rawCursorMicros;
+    }
+    const delta = Math.max(0, Math.min(monotoneCursorMicros, endMicros) -
       Math.max(intervalStart, startMicros));
     if (delta === 0) continue;
     includedSampleCount += 1;
@@ -501,7 +534,12 @@ export function summarizeCpuProfile(profile, sidecar, {
       method: temporal.method,
       startMicros,
       durationMicros: Number.isFinite(durationMicros) ? durationMicros : null,
-      rawProfileMicros: deltas.reduce((sum, item) => sum + item, 0),
+      rawProfileMicros: temporal.rawProfileMicros,
+      monotoneProfileMicros: monotoneCursorMicros,
+      negativeDeltaSamples: temporal.negativeDeltaSamples,
+      negativeDeltaMicros: temporal.negativeDeltaMicros,
+      trailingNegativeOvershootMicros: Math.max(0,
+        monotoneCursorMicros - temporal.rawProfileMicros),
     },
     totalSampleMicros: resolvedWasmMicros + unresolvedWasmMicros + hostMicros,
     sampleCount: includedSampleCount,
