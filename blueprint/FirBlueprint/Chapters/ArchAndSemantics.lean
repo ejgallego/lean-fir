@@ -4,6 +4,7 @@ import VersoBlueprint
 import FirBlueprint.Chapters.Metadata
 import Fir.LeanIR.Arch
 import Fir.LeanIR.Phase
+import Fir.LeanIR.Spec
 import Fir.LeanIR.Runtime
 import Fir.LeanIR.Interpreter
 import Fir.Wasm.ValidateLaws
@@ -105,30 +106,31 @@ Every `coreStep` transition preserves the active `ImpureProgram` across internal
 steps and external-call suspension states.
 :::
 
-# Open FIR v2 semantics upgrades (Track A)
+# Standalone FIR v2 Final Impure LCNF semantics (Track A1 landed)
 
-:::definition "v2-parametric-runtime" (parent := "frontier") (owner := "semantics") (uses := "word-size-arch, object-layout-limits, scalar-boxing-policy, impure-type-classifier, decl-init-class")
-*Open obligation (Track A):* Migrate `Fir/LeanIR/Runtime/` and `Interpreter.lean`
-to the revised `WordSize`-parametric operational rules in
-`docs/lcnf-semantics-spec.md`: word-slot `sproj`/`sset` over byte-addressed
-scalar areas, typed `box`/`unbox`, lexical non-recursive `jp`/`jmp`, preserved
-`usize`/`scalar` bytes on successful `reuse` with `oldTag == info.cidx` when
-`updateHeader = false`, heap-only `isShared`, `dec` with `objs?` requiring a
-live constructor, and explicit `moduleInit` ordering.
+:::definition "v2-parametric-runtime" (parent := "semantics") (owner := "semantics") (lean := "Fir.LeanIR.Spec.Value, Fir.LeanIR.Spec.HeapObject, Fir.LeanIR.Spec.HeapCell, Fir.LeanIR.Spec.Runtime, Fir.LeanIR.Spec.State, Fir.LeanIR.Spec.step")
+Standalone `WordSize`-parametric (`bits32` | `bits64`) Final Impure LCNF
+operational semantics (`Fir/LeanIR/Spec/`) at the `saveImpure` / `EmitC.lean`
+boundary: byte-addressed scalar areas, typed `box`/`unbox`, lexical
+non-recursive `jp`/`jmp`, raw `reset`/`reuse` rejected, heap-only `isShared`,
+known-count `dec.objs?`, all six `DeclInitClass` initialization rules,
+report-and-continue `panicCore`, and `.goesWrong` UB on uncovered `cases` and
+`.unreach`.
 :::
 
-:::definition "v2-ghost-open-slot-heapwf" (parent := "frontier") (owner := "semantics") (uses := "v2-parametric-runtime")
-*Open obligation (Track A):* Formalize `HeapWF arch rt` using an *existential
-ghost set `O` of open `(loc, fieldIdx)` slots* (handling both
-`ExpandResetReuse.mkFastPath` early drops and omitted self-`oset` on unchanged
-fields without runtime flags on `HeapObject.ctor`), owned vs. borrowed root
-accounting, heap acyclicity, and CakeML `closLang`-style local boxed-ABI closure
+:::definition "v2-ghost-open-slot-heapwf" (parent := "semantics") (owner := "semantics") (lean := "Fir.LeanIR.Spec.OpenSlots, Fir.LeanIR.Spec.ResetPair, Fir.LeanIR.Spec.Ownership, Fir.LeanIR.Spec.HeapWF")
+Formal `HeapWF` over `Fir.LeanIR.Spec.Runtime` using an *existential ghost set
+`OpenSlots` of open `(loc, fieldIdx)` slots* (handling `ExpandResetReuse`
+early drops and omitted self-`oset` without runtime flags on constructors),
+correlated `(token, isShared)` join-point pairs (`ResetPair`), owned vs.
+borrowed root accounting, heap acyclicity, and local boxed-ABI closure
 invariants.
 :::
 
-:::definition "v2-sticky-rc-semantics" (parent := "frontier") (owner := "semantics") (uses := "object-layout-limits, v2-ghost-open-slot-heapwf")
-*Open obligation (Track A):* Implement single-threaded sticky RC freezing past
-`INT_MAX = 2^31 - 1` (distinguishing `frozen` from `persistent`, including bulk
-`inc x n` with `rc + n > 2^31 - 1`) identically in source semantics and the
-Wasm32 runtime, eliminating 32-bit RC-overflow exhaustion across all targets.
+:::definition "v2-sticky-rc-semantics" (parent := "semantics") (owner := "semantics") (lean := "Fir.LeanIR.Spec.ExclusivityPolicy, Fir.LeanIR.Spec.stickyRcPolicy, Fir.LeanIR.Spec.maxExactRC, Fir.LeanIR.Spec.HeapCell.retain")
+Policy-parameterized `ExclusivityPolicy` ("exclusive" allowed only when
+`rc == 1` and not persistent or frozen; "shared" always allowed) instantiated
+with `stickyRcPolicy` freezing single-threaded counts past
+`maxExactRC = 2^31 - 1` into `frozen : Bool`, matching Lean `v4.37.0-rc2` and
+eliminating 32-bit RC-overflow exhaustion across all targets.
 :::

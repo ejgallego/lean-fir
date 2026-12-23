@@ -1,10 +1,13 @@
 import Fir.LeanIR.Arch
+import Fir.LeanIR.Spec
 import Fir.LeanIR.SourceFuel
 import Fir.LeanIR.SourceSafety
 import Fir.LeanIR.SourceMeter
 import Fir.LeanIR.ExternalReplay
 import Fir.Compiler.Target
 import Fir.Compiler.TargetProbes
+import Fir.Wasm.Bits32
+import Fir.Wasm.Concrete.ReferenceCountCorrectness
 import Fir.Wasm.ValidateLaws
 import FirTalos.ValidateLaws
 import FirTalos.Binary
@@ -13,6 +16,7 @@ import FirTalos.Counterexamples.AddressSpaceZero
 import FirTalos.Correctness.StructuredWasmLift
 import FirTalos.Correctness.StructuredWasmHalt
 import FirTalos.Correctness.StructuredWasmCall
+import FirTalos.ConcreteResidentRelease
 import FirTalos.ConcreteRootResult
 
 /-!

@@ -2,8 +2,13 @@ import Verso
 import VersoManual
 import VersoBlueprint
 import FirBlueprint.Chapters.Counterexamples
+import Fir.LeanIR.Spec
+import Fir.Wasm.Bits32
+import Fir.Wasm.Concrete.ReferenceCountCorrectness
+import FirTalos.ConcreteResidentRelease
 
 open Verso.Genre Verso.Genre.Manual Informal
+open Verso.Genre.Manual.InlineLean
 
 set_option verso.blueprint.autoDeps true
 
@@ -20,35 +25,51 @@ via `scripts/proof_swarm.py brief`.
 
 # Track A: Executable typing and revised source semantics
 
-:::definition "typed-impure-program-checker" (parent := "frontier") (owner := "semantics") (uses := "impure-type-classifier, lcnf-hygiene-check, decl-init-class, v2-parametric-runtime")
-*Open obligation (Track A):* Define module-level `TypedImpureProgram arch program`
-paired with a sound executable checker run across all 439 validation corpus
-entries, enforcing finite `ImpureType.ofExpr?` typing, non-recursive lexical
-`jp`, saturated `.fap`, boxed-ABI `.pap`, non-empty `.fvar`, normalized `cases`,
+:::definition "typed-impure-program-checker" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.TypedImpureProgram, Fir.LeanIR.Spec.checkTypedImpureProgram, Fir.LeanIR.Spec.checkTypedImpureProgram_sound, Fir.LeanIR.Spec.Module.WF, Fir.LeanIR.Spec.checkModule, Fir.LeanIR.Spec.checkModule_sound")
+Module-level `TypedImpureProgram` and `Module.WF` paired with sound executable
+checkers (`checkTypedImpureProgram`, `checkModule`) verified on 439/439 corpus
+captures and 23,612/23,612 declarations across 130 Lean/Std modules at both
+`bits32` and `bits64`: finite 12-way `ImpureType.ofExpr?`, lexical non-recursive
+`jp`, raw `reset`/`reuse` rejected, saturated `.fap`, boxed-ABI `.pap`,
+non-empty `.fvar`, justified `persistent` RC flags, normalized `cases`,
 heap-only `isShared`, and `ObjectLayoutLimits.leanC`.
 :::
 
-:::theorem "v2-source-preservation" (parent := "frontier") (owner := "semantics") (uses := "typed-impure-program-checker, v2-ghost-open-slot-heapwf, v2-sticky-rc-semantics, v2-source-meter-oracle")
-*Open obligation (Track A):* Prove `HeapWF` preservation (ghost open-slot set
-`O`, owned/borrowed root conservation, acyclicity, and local boxed-ABI closure
-invariants) across revised Final Impure LCNF execution steps and admissible leaf
-external oracles.
+:::theorem "v2-step-accounting" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.step_ownership, Fir.LeanIR.Spec.step_preserves, Fir.LeanIR.Spec.external_let_preserves, Fir.LeanIR.Spec.publicBehavior, Fir.LeanIR.Spec.publicBehavior_reacts, Fir.LeanIR.Spec.publicBehavior_silent")
+Conditional step-accounting and public-behavior projection proved at both
+`bits32` and `bits64` (Track A2/A2.1): given `Module.WF`, admissible leaf
+external oracles (including borrowed array reads and mandatory out-of-bounds
+reports), pre-ownership, and local share-transfer permissions (`StepUse`),
+every nonterminal `step` preserves `Ownership` and `HeapWF` (without post-step
+RC, acyclicity, or globals premises), and `publicBehavior` projects infinite
+private-primitive loops to `silentDiverges`.
+:::
+
+:::theorem "v2-source-preservation" (parent := "frontier") (owner := "semantics") (uses := "typed-impure-program-checker, v2-step-accounting, v2-ghost-open-slot-heapwf, v2-sticky-rc-semantics, v2-source-meter-oracle")
+*Open obligation (Track A3):* Define a code-and-environment-indexed live
+ownership judgment discharging `StepUse` and step progress unconditionally for
+checked ExplicitRC output (removing the dynamic `StepUse` premise), and connect
+multi-step `step` execution directly to `Fir.Compiler.Behavior` /
+`publicBehavior`.
 :::
 
 # Track B: Pure Wasm32 migration (retiring `wasm32-lean64`)
 
 :::definition "wasm32-layout-without-promoted-tag" (parent := "frontier") (owner := "wasm32") (uses := "word-size-arch, scalar-boxing-policy, object-layout-limits, wasm-total-lower")
-*Open obligation (Track B):* Migrate `Fir/Wasm/Concrete/` and `Fir/Wasm/Emit/`
-from the `wasm32-lean64` hybrid to Pure Wasm32 (`arch = .bits32`): 32-bit
-`USize`, heap-boxed `UInt32`, `maxTaggedPayload = 2^31 - 1`, and complete
-deletion of `PromotedTag` and 4-byte pointer-slot padding.
+*Open obligation (Track B4 — B0/B1/B2/B3 landed):* Pure Wasm32 word size
+(`USize = .i32`, 4-byte `objectSlotBytes`, `System.Platform.numBits = 65`,
+`target.name = "wasm32-lean32"`, keeping the private 32-byte runtime header)
+and sticky RC (`m_rc > 2^31 - 1`) are landed and verified across Concrete,
+Emit, FirTalos, and JS hosts (B0–B3). Remaining B4 step: retire `PromotedTag`,
+always heap-box `UInt32`, and narrow small `Int` to `[-2^30, 2^30 - 1]`.
 :::
 
-:::theorem "wasm32-sticky-rc-runtime" (parent := "frontier") (owner := "wasm32") (uses := "v2-sticky-rc-semantics, wasm32-layout-without-promoted-tag")
-*Open obligation (Track B):* Update Wasm32 resident and host RC helpers to freeze
-at `INT_MAX = 2^31 - 1` matching `ObjectLayoutLimits.leanC`, and prove
-refinement of `inc`/`dec`/`isShared`/`reset`/`reuse`/`del` with zero RC-overflow
-exhaustion.
+:::theorem "wasm32-sticky-rc-runtime" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Bits32.RcWordRefines, Fir.Wasm.Bits32.incWord_refines, Fir.Wasm.Bits32.decWord_refines, Fir.Wasm.Bits32.frozen_absorbing, Fir.Wasm.Concrete.incrementReference_freezes, Fir.Wasm.Concrete.decrementReferenceOnce_frozen, FirTalos.Concrete.ResidentRelease.wp_liveReleaseProgram_frozen, FirTalos.Concrete.ResidentRelease.wp_decrementOnceProgram_frozen")
+Sticky-frozen 32-bit header RC (`m_rc > 2^31 - 1`, canonical `0x80000000`,
+leaving `flags` untouched) proved across `Fir.Wasm.Bits32.StickyRC`,
+`Fir.Wasm.Concrete` (`incrementReference_freezes`, `decrementReferenceOnce_frozen`),
+all four resident decrement sites plus `ResidentReferenceCount`, and `FirTalos`
+(`wp_liveReleaseProgram_frozen`, `wp_decrementOnceProgram_frozen`).
 :::
 
 :::theorem "wasm32-lower-correctness" (parent := "frontier") (owner := "wasm32") (uses := "wasm32-layout-without-promoted-tag, wasm-validator-laws, wasm-private-validator-laws")
