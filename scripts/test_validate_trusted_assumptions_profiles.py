@@ -80,15 +80,23 @@ class TrustedAssumptionProfileTests(unittest.TestCase):
     def test_extra_and_missing_axioms_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".deps") as directory:
             base = Path(directory)
-            trusted = base / "Fir/LeanIR/Passes/AlphaEqvTrusted.lean"
-            trusted.parent.mkdir(parents=True)
-            trusted.write_text("axiom lean433UpstreamBridge : True\n", encoding="utf-8")
+            sample = base / "Fir/LeanIR/Sample.lean"
+            sample.parent.mkdir(parents=True)
+            sample.write_text("theorem ok : True := trivial\n", encoding="utf-8")
             self.assertEqual(AUDIT.audit_axioms(base), [])
-            trusted.write_text("axiom otherBridge : True\n", encoding="utf-8")
+            sample.write_text("axiom otherBridge : True\n", encoding="utf-8")
             findings = AUDIT.audit_axioms(base)
-            self.assertEqual(len(findings), 2)
+            self.assertEqual(len(findings), 1)
             self.assertTrue(any("unexpected axiom otherBridge" in item for item in findings))
-            self.assertTrue(any("missing registered axiom" in item for item in findings))
+            saved = AUDIT.EXPECTED_AXIOMS
+            try:
+                AUDIT.EXPECTED_AXIOMS = {(Path("Fir/LeanIR/Expected.lean"), "registeredBridge")}
+                findings = AUDIT.audit_axioms(base)
+                self.assertEqual(len(findings), 2)
+                self.assertTrue(any("unexpected axiom otherBridge" in item for item in findings))
+                self.assertTrue(any("missing registered axiom" in item for item in findings))
+            finally:
+                AUDIT.EXPECTED_AXIOMS = saved
 
 
 if __name__ == "__main__":

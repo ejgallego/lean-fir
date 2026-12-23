@@ -34,7 +34,7 @@ theorem HeapRegionClosed.incLocation
   cases read : getLiveCell before location with
   | error fault => simp [read, Bind.bind, Except.bind] at operation
   | ok cell =>
-      have found := (Fir.LeanIR.Passes.ElimDead.getLiveCell_spec read).1
+      have found := (Fir.LeanIR.Impure.getLiveCell_spec read).1
       simp only [read, Bind.bind, Except.bind] at operation
       by_cases persistent : cell.persistent = true
       · rw [ite_eq_left persistent] at operation
@@ -91,7 +91,7 @@ theorem HeapRegionClosed.decLocationFuel
       cases read : getLiveCell before location with
       | error fault => simp [read, Bind.bind, Except.bind] at operation
       | ok cell =>
-          have found := (Fir.LeanIR.Passes.ElimDead.getLiveCell_spec read).1
+          have found := (Fir.LeanIR.Impure.getLiveCell_spec read).1
           simp only [read, Bind.bind, Except.bind] at operation
           by_cases persistent : cell.persistent = true
           · rw [ite_eq_left persistent] at operation

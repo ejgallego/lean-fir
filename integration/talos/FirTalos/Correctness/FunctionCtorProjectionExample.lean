@@ -1,5 +1,10 @@
 import FirTalos.Correctness.FunctionExamples
 import Fir.Wasm.Examples
+import Std.Data.HashSet.Lemmas
+import Batteries.Tactic.OpenPrivate
+
+open private firstDuplicateIndexed? validateModuleShapeWithIndex
+  validateLazyCacheInitializers validateFunctionWithIndex from Fir.Wasm.Validate
 
 namespace FirTalos.Correctness
 
@@ -150,11 +155,115 @@ private def ctorProjectionTargetModule : AdaptedModule :=
       .localGet 0, .localGet 1, .call 2, .localSet 2,
       .localGet 2, .call 3, .localSet 3, .localGet 3, .ret])
 
+theorem firstDuplicateIndexed_eq_none_of_nodup [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α]
+    (values : Array α) (unique : values.toList.Nodup) :
+    firstDuplicateIndexed? values = none := by
+  let step (a : α) (state : Std.HashSet α × Std.HashSet α) : Id (ForInStep _) :=
+    if state.1.contains a then pure (.yield (state.1, state.2.insert a))
+    else pure (.yield (state.1.insert a, state.2))
+  have scan (list : List α) (seen duplicates : Std.HashSet α)
+      (unique : list.Nodup) (fresh : ∀ a ∈ list, a ∉ seen) :
+      ((forIn list (seen, duplicates) step : Id _).run).2 = duplicates := by
+    induction list generalizing seen with
+    | nil => rfl
+    | cons a rest ih =>
+      have absent : seen.contains a = false := Std.HashSet.contains_eq_false_iff_not_mem.mpr
+        (fresh a (by simp))
+      have newFresh : ∀ b ∈ rest, b ∉ seen.insert a := by
+        intro b member
+        have different : a ≠ b := fun e => (List.nodup_cons.mp unique).1 (e ▸ member)
+        simp only [Std.HashSet.mem_insert, not_or]
+        exact ⟨fun e => different (LawfulBEq.eq_of_beq e), fresh b (List.mem_cons_of_mem _ member)⟩
+      simp only [List.forIn_cons, step, absent, Bool.false_eq_true, ↓reduceIte,
+        Id.run_bind, Id.run_pure]
+      exact ih (seen.insert a) (List.nodup_cons.mp unique).2 newFresh
+  let empty : Std.HashSet α := Std.HashSet.emptyWithCapacity values.size
+  have scanned : ((forIn values (empty, empty) step : Id _).run).2 = empty := by
+    rw [← Array.forIn_toList]
+    exact scan _ _ _ unique (by simp [empty])
+  unfold firstDuplicateIndexed?
+  simp only [Id.run_bind]
+  dsimp only [step, empty] at scanned
+  rw [scanned, ← Array.forIn_toList]
+  simp only [Std.HashSet.contains_emptyWithCapacity, Bool.false_eq_true, ↓reduceIte]
+  have noHit (list : List α) :
+      (forIn list ((none : Option (Option α)), ()) (fun _ _ =>
+        pure (.yield (none, ()))) : Id _) = (none, ()) := by
+    induction list with
+    | nil => rfl
+    | cons a rest ih => simpa only [List.forIn_cons, pure_bind] using ih
+  rw [noHit]
+  rfl
+
+theorem firstDuplicateFVarIds_eq_none_of_nodup (values : Array FVarId) (unique : values.toList.Nodup) :
+    firstDuplicateIndexed? values = none := by
+  have : LawfulBEq FVarId := {
+    eq_of_beq := by
+      intro a b h
+      cases a; cases b
+      exact congrArg FVarId.mk (LawfulBEq.eq_of_beq (α := Name) h)
+    rfl := by
+      intro a
+      cases a
+      exact beq_self_eq_true (α := Name) _
+  }
+  have : LawfulHashable FVarId := {
+    hash_eq := by
+      intro a b h
+      have : a = b := LawfulBEq.eq_of_beq h
+      subst this
+      rfl
+  }
+  exact firstDuplicateIndexed_eq_none_of_nodup values unique
+
+private theorem ctorProjectionValidateModule (result : AbiKind)
+    (selected : result = .tobject ∨ result = .object ∨ result = .tagged) :
+    validateModule (ctorProjectionSymbolicModule result) = .ok () := by
+  have shape : validateModuleShape (ctorProjectionSymbolicModule result) = .ok () := by
+    rcases selected with rfl | rfl | rfl <;> cbv
+  have cache : validateLazyCacheInitializers (ctorProjectionSymbolicModule result) = .ok () := by
+    rcases selected with rfl | rfl | rfl <;> cbv
+  have fnOk : validateFunction (ctorProjectionSymbolicModule result)
+      (ctorProjectionSymbolicModule result).functions[0]! = .ok () := by
+    have noDupFvars : firstDuplicateIndexed? (#[x, y, p, r] : Array FVarId) = none :=
+      firstDuplicateFVarIds_eq_none_of_nodup _ (by simp [x, y, p, r])
+    have fvarEq (res : AbiKind) :
+        ((ctorProjectionSymbolicModule res).functions[0]!.params ++
+          (ctorProjectionSymbolicModule res).functions[0]!.locals).map (·.fst) =
+          #[x, y, p, r] := by
+      simp [ctorProjectionSymbolicModule, exampleSymbolicModule]
+    rcases selected with rfl | rfl | rfl
+    all_goals
+      unfold validateFunction validateFunctionWithIndex
+      simp only [fvarEq, noDupFvars]
+      cbv
+  unfold validateModule
+  have shape' :
+      validateModuleShapeWithIndex (ctorProjectionSymbolicModule result).checkIndex
+        (ctorProjectionSymbolicModule result) = .ok () := shape
+  have fnOk' :
+      validateFunctionWithIndex (ctorProjectionSymbolicModule result).checkIndex
+        (ctorProjectionSymbolicModule result)
+        (ctorProjectionSymbolicModule result).functions[0]! = .ok () := fnOk
+  simp only [shape', cache, Bind.bind, Except.bind]
+  change ((ctorProjectionSymbolicModule result).functions.toList.forM
+    (validateFunctionWithIndex (ctorProjectionSymbolicModule result).checkIndex
+      (ctorProjectionSymbolicModule result))) = .ok ()
+  have listEq : (ctorProjectionSymbolicModule result).functions.toList =
+      [(ctorProjectionSymbolicModule result).functions[0]!] := rfl
+  rw [listEq]
+  simpa [List.forM] using fnOk'
+
 private theorem abiCtorProjectionAdapt :
     adapt abiCtorProjectionSourceModule = .ok ctorProjectionTargetModule := by
   rw [abiCtorProjectionSourceModule_eq]
-  rcases abiCtorProjectionResultKind_cases with selected | selected | selected <;>
-    rw [selected] <;> cbv
+  rcases abiCtorProjectionResultKind_cases with selected | selected | selected
+  all_goals
+    rw [selected]
+    simp only [Option.getD_some]
+    unfold adapt
+    rw [ctorProjectionValidateModule _ (by simp)]
+    cbv
 
 @[local cbv_eval] private theorem abiCtorProjectionAdaptedModule_eq :
     abiCtorProjectionAdaptedModule = ctorProjectionTargetModule := by
@@ -179,8 +288,13 @@ private def ctorProjectionExpectedHosts : ResolvedHosts :=
 private theorem abiCtorProjectionResolve :
     resolveHosts abiCtorProjectionSourceModule = .ok ctorProjectionExpectedHosts := by
   rw [abiCtorProjectionSourceModule_eq]
-  rcases abiCtorProjectionResultKind_cases with selected | selected | selected <;>
-    rw [selected] <;> cbv
+  rcases abiCtorProjectionResultKind_cases with selected | selected | selected
+  all_goals
+    rw [selected]
+    simp only [Option.getD_some]
+    unfold resolveHosts
+    rw [ctorProjectionValidateModule _ (by simp)]
+    cbv
 
 @[local cbv_eval] private theorem abiCtorProjectionResolvedHosts_eq :
     abiCtorProjectionResolvedHosts = ctorProjectionExpectedHosts := by

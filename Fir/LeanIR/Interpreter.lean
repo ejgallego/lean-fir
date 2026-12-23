@@ -447,6 +447,223 @@ theorem execSteps_sound {specification : ExternalSpec} {implementation : Externa
 @[simp] theorem run_zero (externals : ExternalImpl) (state : MachineState) :
     run 0 externals state = .outOfFuel state := rfl
 
+/-- A core result never changes the program stored in its successor/waiter. -/
+def CoreResult.PreservesProgram (program : ImpureProgram) : CoreResult → Prop
+  | .next state => state.program = program
+  | .external _ waiting => waiting.program = program
+  | .done _ => True
+
+theorem invokeDecl_preserves_program (state : MachineState) (name : Name)
+    (args : Array Value) :
+    CoreResult.PreservesProgram state.program (invokeDecl state name args) := by
+  unfold invokeDecl
+  generalize found : state.program.findDecl? name = declaration
+  cases declaration with
+  | none => trivial
+  | some decl =>
+      by_cases tooFew : args.size < decl.params.size
+      · simp only [tooFew, ↓reduceIte]
+        rfl
+      · simp only [tooFew, ↓reduceIte]
+        let callArgs := args.extract 0 decl.params.size
+        generalize binding : bindParams decl.params callArgs = bound
+        cases bound with
+        | error fault => trivial
+        | ok env =>
+            simp only
+            cases decl.value <;> rfl
+
+theorem invokeClosure_preserves_program (state : MachineState)
+    (function : Value) (args : Array Value) :
+    CoreResult.PreservesProgram state.program
+      (invokeClosure state function args) := by
+  unfold invokeClosure
+  cases function with
+  | object reference =>
+      cases reference with
+      | tagged payload =>
+          simp only
+          trivial
+      | heap location =>
+          simp only
+          generalize applicationRead :
+            takeClosureApplication state.runtime location = result
+          cases result with
+          | error fault => trivial
+          | ok application =>
+              rcases application with ⟨runtime, name, arity, fixed⟩
+              simp only
+              exact invokeDecl_preserves_program
+                { state with runtime } name (fixed ++ args)
+  | usize value =>
+      simp only
+      trivial
+  | scalar value =>
+      simp only
+      trivial
+  | erased =>
+      simp only
+      trivial
+  | reuseToken location =>
+      simp only
+      trivial
+
+theorem coreStep_preserves_program (state : MachineState) :
+    CoreResult.PreservesProgram state.program (coreStep state) := by
+  cases state with
+  | mk program control env joins frames runtime =>
+      cases control with
+      | yielded value =>
+          cases frames with
+          | nil => trivial
+          | cons frame rest =>
+              cases frame <;> rfl
+      | invokeName name args =>
+          by_cases argsEmpty : args.isEmpty
+          · simp only [coreStep, argsEmpty, ↓reduceIte]
+            generalize globalRead : findGlobal? runtime.globals name = global
+            cases global with
+            | some value => rfl
+            | none =>
+                exact invokeDecl_preserves_program
+                  { program, control := .invokeName name args, env, joins,
+                    frames, runtime } name args
+          · simp only [coreStep, argsEmpty]
+            exact invokeDecl_preserves_program
+              { program, control := .invokeName name args, env, joins,
+                frames, runtime } name args
+      | invokeValue function args =>
+          exact invokeClosure_preserves_program
+            { program, control := .invokeValue function args, env, joins,
+              frames, runtime } function args
+      | code code =>
+          cases code with
+          | «let» decl continuation =>
+              simp only [coreStep]
+              generalize evaluation :
+                evalLetValue
+                  { program, control := .code (.let decl continuation), env,
+                    joins, frames, runtime } decl = result
+              cases result with
+              | error fault => trivial
+              | ok evaluated =>
+                  rcases evaluated with ⟨nextRuntime, action⟩
+                  cases action <;> rfl
+          | «fun» decl continuation impossible => contradiction
+          | jp decl continuation => rfl
+          | jmp target args =>
+              simp only [coreStep]
+              generalize joinRead : findJoinPoint? joins target = found
+              cases found with
+              | none => trivial
+              | some decl =>
+                  simp only
+                  generalize evaluation : evalArgs env args = result
+                  cases result with
+                  | error fault => trivial
+                  | ok values =>
+                      simp only
+                      generalize binding : bindParamsOver env decl.params values = bound
+                      cases bound <;> simp only <;> trivial
+          | «cases» caseInfo =>
+              simp only [coreStep]
+              generalize discrRead : lookupValue env caseInfo.discr = discrResult
+              cases discrResult with
+              | error fault => trivial
+              | ok discr =>
+                  simp only
+                  generalize tagRead : getTag runtime discr = tagResult
+                  cases tagResult with
+                  | error fault =>
+                      simp only
+                      trivial
+                  | ok tag =>
+                      simp only
+                      generalize selected : chooseAlt tag caseInfo.alts.toList = branch
+                      cases branch <;> simp only <;> trivial
+          | «return» result =>
+              simp only [coreStep]
+              generalize valueRead : lookupValue env result = valueResult
+              cases valueResult <;> trivial
+          | unreach type => trivial
+          | oset object index field continuation =>
+              simp only [coreStep]
+              generalize objectRead : lookupValue env object = objectResult
+              generalize fieldRead : evalArg env field = fieldResult
+              cases objectResult <;> cases fieldResult
+              all_goals try trivial
+              rename_i objectValue fieldValue
+              simp only
+              generalize effect :
+                setObjectField runtime objectValue index fieldValue = effectResult
+              cases effectResult <;> simp only <;> trivial
+          | uset object index field continuation =>
+              simp only [coreStep]
+              generalize objectRead : lookupValue env object = objectResult
+              generalize fieldRead : lookupValue env field = fieldResult
+              cases objectResult <;> cases fieldResult
+              all_goals try trivial
+              rename_i objectValue fieldValue
+              simp only
+              generalize effect :
+                setUSizeSlot runtime objectValue index fieldValue = effectResult
+              cases effectResult <;> simp only <;> trivial
+          | sset object width offset field type continuation =>
+              simp only [coreStep]
+              generalize objectRead : lookupValue env object = objectResult
+              generalize fieldRead : lookupValue env field = fieldResult
+              cases objectResult <;> cases fieldResult
+              all_goals try trivial
+              rename_i objectValue fieldValue
+              simp only
+              generalize effect :
+                setScalarField runtime objectValue width offset fieldValue = effectResult
+              cases effectResult <;> simp only <;> trivial
+          | setTag object tag continuation =>
+              simp only [coreStep]
+              generalize objectRead : lookupValue env object = objectResult
+              cases objectResult with
+              | error fault => trivial
+              | ok objectValue =>
+                  simp only
+                  generalize effect : setTag runtime objectValue tag = effectResult
+                  cases effectResult <;> simp only <;> trivial
+          | inc object amount check persistent continuation =>
+              cases persistent with
+              | true => rfl
+              | false =>
+                  simp only [coreStep, Bool.false_eq_true, ↓reduceIte]
+                  generalize objectRead : lookupValue env object = objectResult
+                  cases objectResult with
+                  | error fault => trivial
+                  | ok objectValue =>
+                      simp only
+                      generalize effect :
+                        incValue runtime objectValue amount check = effectResult
+                      cases effectResult <;> simp only <;> trivial
+          | dec object amount check persistent objects continuation =>
+              cases persistent with
+              | true => rfl
+              | false =>
+                  simp only [coreStep, Bool.false_eq_true, ↓reduceIte]
+                  generalize objectRead : lookupValue env object = objectResult
+                  cases objectResult with
+                  | error fault => trivial
+                  | ok objectValue =>
+                      simp only
+                      generalize effect :
+                        decValue runtime objectValue amount check = effectResult
+                      cases effectResult <;> simp only <;> trivial
+          | del object continuation =>
+              simp only [coreStep]
+              generalize objectRead : lookupValue env object = objectResult
+              cases objectResult with
+              | error fault => trivial
+              | ok objectValue =>
+                  simp only
+                  generalize effect : deleteValue runtime objectValue = effectResult
+                  cases effectResult <;> simp only <;> trivial
+
 end Impure
 
 end Fir.LeanIR

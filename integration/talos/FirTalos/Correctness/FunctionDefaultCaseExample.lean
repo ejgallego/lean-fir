@@ -1,5 +1,8 @@
 import FirTalos.Correctness.FunctionCaseExample
 
+open private firstDuplicateIndexed? validateModuleShapeWithIndex
+  validateLazyCacheInitializers validateFunctionWithIndex from Fir.Wasm.Validate
+
 namespace FirTalos.Correctness
 
 open Lean
@@ -161,11 +164,53 @@ private def defaultCaseTargetModule : AdaptedModule :=
     (defaultCaseSymbolicModule .tobject).runtimeOperations
     (abiDefaultCaseMainCore ++ [.unreachable])
 
+private theorem defaultCaseValidateModule (result : AbiKind)
+    (selected : result = .tobject ∨ result = .object ∨ result = .tagged) :
+    validateModule (defaultCaseSymbolicModule result) = .ok () := by
+  have shape : validateModuleShape (defaultCaseSymbolicModule result) = .ok () := by
+    rcases selected with rfl | rfl | rfl <;> cbv
+  have cache : validateLazyCacheInitializers (defaultCaseSymbolicModule result) = .ok () := by
+    rcases selected with rfl | rfl | rfl <;> cbv
+  have fnOk : validateFunction (defaultCaseSymbolicModule result)
+      (defaultCaseSymbolicModule result).functions[0]! = .ok () := by
+    have noDupFvars : firstDuplicateIndexed? (#[c, u, r] : Array FVarId) = none :=
+      firstDuplicateFVarIds_eq_none_of_nodup _ (by simp [c, u, r])
+    have fvarEq (res : AbiKind) :
+        ((defaultCaseSymbolicModule res).functions[0]!.params ++
+          (defaultCaseSymbolicModule res).functions[0]!.locals).map (·.fst) = #[c, u, r] := by
+      simp [defaultCaseSymbolicModule, exampleSymbolicModule]
+    rcases selected with rfl | rfl | rfl
+    all_goals
+      unfold validateFunction validateFunctionWithIndex
+      simp only [fvarEq, noDupFvars]
+      cbv
+  unfold validateModule
+  have shape' :
+      validateModuleShapeWithIndex (defaultCaseSymbolicModule result).checkIndex
+        (defaultCaseSymbolicModule result) = .ok () := shape
+  have fnOk' :
+      validateFunctionWithIndex (defaultCaseSymbolicModule result).checkIndex
+        (defaultCaseSymbolicModule result)
+        (defaultCaseSymbolicModule result).functions[0]! = .ok () := fnOk
+  simp only [shape', cache, Bind.bind, Except.bind]
+  change ((defaultCaseSymbolicModule result).functions.toList.forM
+    (validateFunctionWithIndex (defaultCaseSymbolicModule result).checkIndex
+      (defaultCaseSymbolicModule result))) = .ok ()
+  have listEq : (defaultCaseSymbolicModule result).functions.toList =
+      [(defaultCaseSymbolicModule result).functions[0]!] := rfl
+  rw [listEq]
+  simpa [List.forM] using fnOk'
+
 private theorem abiDefaultCaseAdapt :
     adapt abiDefaultCaseSourceModule = .ok defaultCaseTargetModule := by
   rw [abiDefaultCaseSourceModule_eq]
-  rcases abiDefaultCaseResultKind_cases with selected | selected | selected <;>
-    rw [selected] <;> cbv
+  rcases abiDefaultCaseResultKind_cases with selected | selected | selected
+  all_goals
+    rw [selected]
+    simp only [Option.getD_some]
+    unfold adapt
+    rw [defaultCaseValidateModule _ (by simp)]
+    cbv
 
 @[local cbv_eval] private theorem abiDefaultCaseAdaptedModule_eq :
     abiDefaultCaseAdaptedModule = defaultCaseTargetModule := by
@@ -190,8 +235,13 @@ private def defaultCaseExpectedHosts : ResolvedHosts :=
 private theorem abiDefaultCaseResolve :
     resolveHosts abiDefaultCaseSourceModule = .ok defaultCaseExpectedHosts := by
   rw [abiDefaultCaseSourceModule_eq]
-  rcases abiDefaultCaseResultKind_cases with selected | selected | selected <;>
-    rw [selected] <;> cbv
+  rcases abiDefaultCaseResultKind_cases with selected | selected | selected
+  all_goals
+    rw [selected]
+    simp only [Option.getD_some]
+    unfold resolveHosts
+    rw [defaultCaseValidateModule _ (by simp)]
+    cbv
 
 @[local cbv_eval] private theorem abiDefaultCaseResolvedHosts_eq :
     abiDefaultCaseResolvedHosts = defaultCaseExpectedHosts := by

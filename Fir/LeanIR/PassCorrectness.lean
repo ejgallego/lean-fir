@@ -18,6 +18,15 @@ def SamePhaseCorrect (semantics : PhaseSemantics phase) (before after : Program 
     semantics.Evaluates before entry args observation ↔
       semantics.Evaluates after entry args observation
 
+/-- Same-phase correctness restricted to entry arguments satisfying an
+explicit phase invariant. -/
+def SamePhaseCorrectOn (semantics : PhaseSemantics phase)
+    (before after : Program phase) (entries : Array Name)
+    (admissible : Name → Array semantics.Value → Prop) : Prop :=
+  ∀ entry, entry ∈ entries → ∀ args, admissible entry args → ∀ observation,
+    semantics.Evaluates before entry args observation ↔
+      semantics.Evaluates after entry args observation
+
 structure PhaseSimulation (source target : LCNF.Phase)
     (sourceSemantics : PhaseSemantics source) (targetSemantics : PhaseSemantics target) where
   valueRel : sourceSemantics.Value → targetSemantics.Value → Prop
@@ -176,6 +185,76 @@ theorem samePhaseCorrect_refl (externals : ExternalSpec) (program : ImpureProgra
     SamePhaseCorrect (semantics externals) program program entries := by
   intro entry _ args observation
   rfl
+
+theorem HeapOwnershipFrame.reachable
+    (frame : HeapOwnershipFrame before after)
+    (reachable : Reachable before roots location) :
+    Reachable after roots location := by
+  induction reachable with
+  | root member => exact .root member
+  | child parentReachable cellFound member reference ih =>
+      rename_i parent child cell value
+      have objectRead := frame parent
+      rw [cellFound] at objectRead
+      cases afterFound : findCell? after parent with
+      | none => simp [afterFound] at objectRead
+      | some afterCell =>
+          simp only [afterFound, Option.map_some, Option.some.injEq] at objectRead
+          exact .child ih afterFound
+            (by simpa [← objectRead] using member) reference
+
+/-- Termination from an arbitrary machine state, rather than a program entry. -/
+def EvaluatesState (externals : ExternalSpec) (initial : MachineState)
+    (observation : Observation) : Prop :=
+  ∃ count final,
+    Steps externals count initial final ∧
+    coreStep final = .done observation
+
+/-- Reachability hides the exact number of small steps. -/
+def Reaches (externals : ExternalSpec) (before after : MachineState) : Prop :=
+  ∃ count, Steps externals count before after
+
+@[refl] theorem reaches_refl (state : MachineState) :
+    Reaches externals state state :=
+  ⟨0, .refl state⟩
+
+theorem reaches_of_step (step : Step externals before after) :
+    Reaches externals before after :=
+  ⟨1, .step step (.refl after)⟩
+
+theorem Reaches.trans
+    (first : Reaches externals before middle)
+    (second : Reaches externals middle after) :
+    Reaches externals before after := by
+  rcases first with ⟨count, first⟩
+  induction first with
+  | refl state => exact second
+  | step head tail ih =>
+      rcases ih second with ⟨tailCount, combined⟩
+      exact ⟨tailCount + 1, .step head combined⟩
+
+/-- One-sided finite-stuttering simulation. -/
+structure StutteringSimulation (externals : ExternalSpec)
+    (relation : MachineState → MachineState → Prop) : Prop where
+  terminal : ∀ {left right observation}, relation left right →
+    coreStep left = .done observation →
+      EvaluatesState externals right observation
+  advance : ∀ {leftBefore leftAfter right}, relation leftBefore right →
+    Step externals leftBefore leftAfter →
+      ∃ rightAfter, Reaches externals right rightAfter ∧
+        relation leftAfter rightAfter
+
+/-- Equality is the degenerate one-step instance of finite stuttering. -/
+theorem equalitySimulation (externals : ExternalSpec) :
+    StutteringSimulation externals (fun left right => left = right) where
+  terminal := by
+    intro left right observation related done
+    subst right
+    exact ⟨0, left, .refl left, done⟩
+  advance := by
+    intro leftBefore leftAfter right related step
+    subst right
+    exact ⟨_, reaches_of_step step, rfl⟩
 
 end Impure
 

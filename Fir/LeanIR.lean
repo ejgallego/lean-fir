@@ -6,4 +6,3 @@ import Fir.LeanIR.NamedProgress
 import Fir.LeanIR.Pipeline
 import Fir.LeanIR.Checkpoint
 import Fir.LeanIR.PassCorrectness
-import Fir.LeanIR.Passes.AlphaEqvLocalSound

@@ -1,7 +1,7 @@
 import Fir.Wasm.Concrete.ExternalCorrectness
 import Fir.Wasm.Concrete.OwnershipFrameCorrectness
 import Fir.Wasm.Concrete.ResetReuseCorrectness
-import Fir.LeanIR.Passes.ElimDeadRuntimeRel
+import Fir.LeanIR.PassCorrectness
 
 namespace Fir.Wasm.Concrete
 
@@ -16,11 +16,11 @@ genuine descent and never increases across a successful sibling prefix. -/
 private theorem decLocationFuel_ne_releaseFuel_of_liveCellCount_lt
     {fuel : Nat} {runtime : RuntimeState} {location : Location}
     (enough :
-      Fir.LeanIR.Passes.ElimDead.liveCellCount runtime.heap < fuel) :
+      Fir.LeanIR.Impure.liveCellCount runtime.heap < fuel) :
     Fir.LeanIR.Impure.decLocationFuel fuel runtime location ≠
       .error (.malformed "reference-count release fuel exhausted") := by
   generalize countEq :
-      Fir.LeanIR.Passes.ElimDead.liveCellCount runtime.heap = count at enough
+      Fir.LeanIR.Impure.liveCellCount runtime.heap = count at enough
   induction count using Nat.strongRecOn generalizing fuel runtime location with
   | ind count smaller =>
       cases fuel with
@@ -89,16 +89,16 @@ private theorem decLocationFuel_ne_releaseFuel_of_liveCellCount_lt
                           unfold setCell
                           rw [parentPost.replaced]
                         have parentCount :=
-                          Fir.LeanIR.Passes.ElimDead.setCell_liveCellCount
+                          Fir.LeanIR.Impure.setCell_liveCellCount
                             found parentEq
                         simp [liveEq] at parentCount
                         have parentLtCount :
-                            Fir.LeanIR.Passes.ElimDead.liveCellCount
+                            Fir.LeanIR.Impure.liveCellCount
                                 parent.heap < count := by
                           rw [← countEq]
                           omega
                         have parentLtFuel :
-                            Fir.LeanIR.Passes.ElimDead.liveCellCount
+                            Fir.LeanIR.Impure.liveCellCount
                                 parent.heap < fuel := by
                           omega
                         let releaseChild
@@ -110,9 +110,9 @@ private theorem decLocationFuel_ne_releaseFuel_of_liveCellCount_lt
                           | _ => .ok before
                         have foldSafe : ∀ (values : List Value)
                             (before : RuntimeState),
-                            Fir.LeanIR.Passes.ElimDead.liveCellCount
+                            Fir.LeanIR.Impure.liveCellCount
                                 before.heap < count →
-                            Fir.LeanIR.Passes.ElimDead.liveCellCount
+                            Fir.LeanIR.Impure.liveCellCount
                                 before.heap < fuel →
                             values.foldlM (init := before) releaseChild ≠
                               .error (.malformed
@@ -147,7 +147,7 @@ private theorem decLocationFuel_ne_releaseFuel_of_liveCellCount_lt
                                             Except.error.inj folded
                                           subst childFault
                                           exact smaller
-                                            (Fir.LeanIR.Passes.ElimDead.liveCellCount
+                                            (Fir.LeanIR.Impure.liveCellCount
                                               before.heap)
                                             beforeLtCount
                                             (runtime := before)
@@ -157,7 +157,7 @@ private theorem decLocationFuel_ne_releaseFuel_of_liveCellCount_lt
                                       | ok middle =>
                                           rw [childEq] at folded
                                           have middleLe :=
-                                            Fir.LeanIR.Passes.ElimDead.decLocationFuel_liveCellCount_le
+                                            Fir.LeanIR.Impure.decLocationFuel_liveCellCount_le
                                               childEq
                                           exact tailIH middle
                                             (Nat.lt_of_le_of_lt middleLe
@@ -198,7 +198,7 @@ theorem decLocation_ne_releaseFuelExhausted
   unfold Fir.LeanIR.Impure.decLocation
   apply decLocationFuel_ne_releaseFuel_of_liveCellCount_lt
   exact Nat.lt_of_le_of_lt
-    (Fir.LeanIR.Passes.ElimDead.liveCellCount_le_length runtime.heap)
+    (Fir.LeanIR.Impure.liveCellCount_le_length runtime.heap)
     (Nat.lt_succ_self runtime.heap.length)
 
 /-- Repeating public semantic decrements cannot turn the private fuel marker

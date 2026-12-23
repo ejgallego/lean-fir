@@ -2,7 +2,7 @@ import Verso
 import VersoManual
 import VersoBlueprint
 import FirBlueprint.Chapters.W6
-import Fir.LeanIR.Passes.Structural
+import Fir.LeanIR.PassCorrectness
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -122,7 +122,7 @@ The target argument array is arbitrary subject to that relation; this is a
 forward evaluation guarantee, rather than a same-phase equivalence.
 :::
 
-:::definition "admissible-pass-correctness" (uses := "phase-semantic-interfaces") (lean := "Fir.LeanIR.Passes.NonLockstep.Structural.SamePhaseCorrectOn") (autoDeps := false)
+:::definition "admissible-pass-correctness" (uses := "phase-semantic-interfaces") (lean := "Fir.LeanIR.SamePhaseCorrectOn") (autoDeps := false)
 Fix the same phase interface, before/after programs and original entries, plus
 `admissible : Name → Array semantics.Value → Prop`.
 `SamePhaseCorrectOn` requires the same evaluation equivalence only for each

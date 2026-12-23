@@ -1448,7 +1448,7 @@ theorem reuse_sourceTransports
                         .ok (after, result) at operation
                     have targetFound :
                         findCell? before.heap location = some cell :=
-                      (Fir.LeanIR.Passes.ElimDead.getLiveCell_spec read).1
+                      (Fir.LeanIR.Impure.getLiveCell_spec read).1
                     cases setOperation :
                         setCell before location
                           { cell with object := .ctor object } with
@@ -1514,7 +1514,7 @@ theorem modifyConstructor_ordinaryPersistenceTransport
                   | tagged payload => simp [getConstructor] at decoded
                   | heap target =>
                       obtain ⟨rfl, found, _live, _objectEq⟩ :=
-                        Fir.LeanIR.Passes.ElimDead.getConstructor_heap_spec
+                        Fir.LeanIR.Impure.getConstructor_heap_spec
                           decoded
                       exact found
               | scalar scalar | usize value | erased | reuseToken value =>
@@ -1635,7 +1635,7 @@ theorem deleteValue_ordinaryPersistenceTransport
           | ok cell =>
               have targetFound :
                   findCell? before.heap location = some cell :=
-                (Fir.LeanIR.Passes.ElimDead.getLiveCell_spec read).1
+                (Fir.LeanIR.Impure.getLiveCell_spec read).1
               simp only [read, Bind.bind, Except.bind] at operation
               exact setCell_ordinaryPersistenceTransport targetFound
                 (by
@@ -1703,7 +1703,7 @@ theorem takeClosureApplication_ordinaryPersistenceTransport
       contradiction
   | ok cell =>
       have targetFound : findCell? before.heap location = some cell :=
-        (Fir.LeanIR.Passes.ElimDead.getLiveCell_spec read).1
+        (Fir.LeanIR.Impure.getLiveCell_spec read).1
       simp only [read, Bind.bind, Except.bind] at operation
       cases objectEq : cell.object with
       | closure storedFunction storedArity storedCaptures =>
@@ -1796,7 +1796,7 @@ theorem decLocationFuel_ordinaryPersistenceTransport
       | ok cell =>
           have targetFound :
               findCell? before.heap location = some cell :=
-            (Fir.LeanIR.Passes.ElimDead.getLiveCell_spec read).1
+            (Fir.LeanIR.Impure.getLiveCell_spec read).1
           simp only [read, Bind.bind, Except.bind] at operation
           cases persistent : cell.persistent with
           | true =>

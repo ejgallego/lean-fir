@@ -792,7 +792,7 @@ private theorem fieldsAfterIncrement {before after : RuntimeState} {object : Val
       cases hit : getLiveCell before location with
       | error _ => simp [hit, Bind.bind, Except.bind] at updated
       | ok cell =>
-        have found := (Fir.LeanIR.Passes.ElimDead.getLiveCell_spec hit).1
+        have found := (Fir.LeanIR.Impure.getLiveCell_spec hit).1
         simp only [hit, Bind.bind, Except.bind] at updated
         split at updated
         · cases updated; exact fields
@@ -824,7 +824,7 @@ private theorem fieldsAfterRelease {fuel location : Nat} {before after : Runtime
     cases hit : getLiveCell before location with
     | error _ => simp [hit, Bind.bind, Except.bind] at updated
     | ok cell =>
-      have found := (Fir.LeanIR.Passes.ElimDead.getLiveCell_spec hit).1
+      have found := (Fir.LeanIR.Impure.getLiveCell_spec hit).1
       simp only [hit, Bind.bind, Except.bind] at updated
       split at updated
       · cases updated; exact fields

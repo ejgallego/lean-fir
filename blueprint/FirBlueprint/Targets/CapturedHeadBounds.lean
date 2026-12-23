@@ -19,7 +19,7 @@ theorem projectedBefore {input : Value} {i l : Nat} (related : LiveHeapRel heap 
       | error => simp [getObjectField, lookup, Bind.bind, Except.bind] at field
       | ok triple =>
         obtain ⟨_, cell, obj⟩ := triple
-        obtain ⟨rfl, found, live, ctor⟩ := Fir.LeanIR.Passes.ElimDead.getConstructor_heap_spec lookup
+        obtain ⟨rfl, found, live, ctor⟩ := Fir.LeanIR.Impure.getConstructor_heap_spec lookup
         obtain ⟨address, _, relation⟩ := related.semanticToConcrete _ _ found
         cases relation.live_of_eq_true live with
         | constructor _ eq objRel =>

@@ -1,5 +1,5 @@
 import FirTalos.ConcreteTraceSimulation
-import Fir.LeanIR.Passes.NonLockstep
+import Fir.LeanIR.PassCorrectness
 
 /-!
 # Backward pass composition for the concrete Wasm theorem
@@ -15,7 +15,6 @@ namespace FirTalos.Concrete
 
 open FirTalos.Correctness
 open Fir.LeanIR.Impure
-open Fir.LeanIR.Passes.NonLockstep
 
 /-- The relational external specification containing exactly the successful
 responses selected by one deterministic interpreter implementation. -/

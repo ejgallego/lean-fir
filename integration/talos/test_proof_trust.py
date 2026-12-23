@@ -66,10 +66,11 @@ class ProofTrustTests(unittest.TestCase):
         self.assertEqual(AUDIT.audit_sources(self.root)[0], [])
 
     def test_missing_registered_bridge_rejected(self):
-        for path, _ in AUDIT.EXPECTED_AXIOMS:
-            (self.root / path).unlink()
-        self.assertTrue(any("missing registered axiom" in error
-                            for error in AUDIT.audit_sources(self.root)[0]))
+        with patch.object(
+            AUDIT, "EXPECTED_AXIOMS", {(Path("Fir/LeanIR/Expected.lean"), "registeredBridge")}
+        ):
+            self.assertTrue(any("missing registered axiom" in error
+                                for error in AUDIT.audit_sources(self.root)[0]))
 
     def test_dependency_sources_are_not_maintained_roots(self):
         self.write("integration/talos/.lake/packages/example/Bad.lean",

@@ -8,7 +8,6 @@ import FirBlueprint.Targets.PapResumeRead
 import FirBlueprint.Targets.PapResumeTest
 import FirBlueprint.Targets.PapResumeExit
 import FirBlueprint.Targets.SourceFuel
-import Fir.LeanIR.Passes.AlphaEqvCode
 
 /-!
 # Returning a projected parameter through a named receiver
@@ -317,7 +316,7 @@ private theorem core_program {first last : MachineState} {count : Nat}
   induction steps with
   | refl => rfl
   | @step count first second last head _ ih =>
-    have eq := Fir.LeanIR.Passes.AlphaEqv.coreStep_preserves_program first
+    have eq := Fir.LeanIR.Impure.coreStep_preserves_program first
     rw [head] at eq
     exact ih.trans eq
 

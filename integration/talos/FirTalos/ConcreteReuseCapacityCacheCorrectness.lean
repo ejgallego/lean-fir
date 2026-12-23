@@ -467,8 +467,8 @@ theorem markPersistentLocationFuel_findCell_eq_of_not_reachable
                 { cell with rc := 0, persistent := true } found
             simp only [post.replaced]
             have parentFrame :
-                Fir.LeanIR.Passes.ElimDead.HeapOwnershipFrame heap after :=
-              Fir.LeanIR.Passes.ElimDead.heapOwnershipFrame_replace
+                Fir.LeanIR.Impure.HeapOwnershipFrame heap after :=
+              Fir.LeanIR.Impure.heapOwnershipFrame_replace
                 found post.target post.frame rfl
             have parentLookup :
                 findCell? after other = findCell? heap other := by
@@ -491,7 +491,7 @@ theorem markPersistentLocationFuel_findCell_eq_of_not_reachable
             have foldLookup
                 (items : List Value) (start : Heap)
                 (ownership :
-                  Fir.LeanIR.Passes.ElimDead.HeapOwnershipFrame heap start)
+                  Fir.LeanIR.Impure.HeapOwnershipFrame heap start)
                 (lookupFrame :
                   findCell? start other = findCell? heap other)
                 (members : ∀ value, value ∈ items →
@@ -532,7 +532,7 @@ theorem markPersistentLocationFuel_findCell_eq_of_not_reachable
                             exact unreachable
                               (reachableTrans childReachable original)
                           have childFrame :=
-                            Fir.LeanIR.Passes.ElimDead.heapOwnershipFrame_markPersistentLocationFuel
+                            Fir.LeanIR.Impure.heapOwnershipFrame_markPersistentLocationFuel
                               fuel start child
                           have childLookup := ih start child childUnreachable
                           exact tailIH

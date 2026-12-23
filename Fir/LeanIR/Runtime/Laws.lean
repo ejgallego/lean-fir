@@ -110,4 +110,28 @@ theorem unbox_tagged_float (runtime : RuntimeState) (payload : UInt64) :
 @[simp] theorem releaseResetField_erased (runtime : RuntimeState) :
     releaseResetField runtime .erased = .ok runtime := rfl
 
+/-- A successful constructor lookup through a heap reference exposes the
+exact live semantic cell used by the mutation operations. -/
+theorem getConstructor_heap_spec
+    (effect : getConstructor runtime (.object (.heap location)) =
+      .ok (resultLocation, cell, object)) :
+    resultLocation = location ∧
+      findCell? runtime.heap location = some cell ∧
+      cell.live = true ∧
+      cell.object = .ctor object := by
+  unfold getConstructor at effect
+  simp only [Bind.bind, Except.bind] at effect
+  generalize foundEq : findCell? runtime.heap location = found at effect
+  cases found with
+  | none => simp [getLiveCell, foundEq] at effect
+  | some foundCell =>
+      cases liveEq : foundCell.live with
+      | false => simp [getLiveCell, foundEq, liveEq] at effect
+      | true =>
+          cases objectEq : foundCell.object <;>
+            simp [getLiveCell, foundEq, liveEq, objectEq] at effect
+          case ctor =>
+            cases effect
+            exact ⟨rfl, rfl, liveEq, objectEq⟩
+
 end Fir.LeanIR.Impure

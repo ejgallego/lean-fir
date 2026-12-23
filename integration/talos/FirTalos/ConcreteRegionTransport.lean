@@ -13,7 +13,7 @@ liveness and persistence metadata. -/
 theorem HeapRegionClosed.ofOwnershipFrame
     {cutoff : Location} {before after : Heap}
     (closed : HeapRegionClosed cutoff before)
-    (frame : Fir.LeanIR.Passes.ElimDead.HeapOwnershipFrame before after) :
+    (frame : Fir.LeanIR.Impure.HeapOwnershipFrame before after) :
     HeapRegionClosed cutoff after := by
   intro parent cell child above found member
   have same := frame parent
@@ -37,7 +37,7 @@ theorem HeapRegionClosed.markPersistent
     | tagged payload => exact closed
     | heap location =>
       exact closed.ofOwnershipFrame
-        (Fir.LeanIR.Passes.ElimDead.heapOwnershipFrame_markPersistentLocationFuel
+        (Fir.LeanIR.Impure.heapOwnershipFrame_markPersistentLocationFuel
           (runtime.heap.length + 1) runtime.heap location)
   | usize | scalar | erased | reuseToken => exact closed
 

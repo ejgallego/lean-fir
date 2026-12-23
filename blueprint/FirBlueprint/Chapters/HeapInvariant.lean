@@ -339,7 +339,7 @@ Allocation preserves closure when its new immediate owned children stay in the
 region. A cell replacement requires that condition only when its target is in
 the region. Array push needs the condition only for the appended owned value;
 the old elements are already bounded. Metadata-only ownership updates reuse
-{name Fir.LeanIR.Passes.ElimDead.HeapOwnershipFrame}`HeapOwnershipFrame`. Recursive persistence and {name Fir.LeanIR.Impure.RuntimeState.setGlobal}`setGlobal` preserve owned
+{name Fir.LeanIR.Impure.HeapOwnershipFrame}`HeapOwnershipFrame`. Recursive persistence and {name Fir.LeanIR.Impure.RuntimeState.setGlobal}`setGlobal` preserve owned
 edges, so they preserve any existing region cutoff.
 
 These are producer obligations. ABI typing, ordinaryness transport and heap

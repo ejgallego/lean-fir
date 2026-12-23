@@ -53,15 +53,8 @@ EXPECTED_SOURCE_SHA256 = {
     Path("Lean/Compiler/LCNF/ElimDead.lean"):
         "c5a22e15eab79ebd6ef1e8f302095c69aeaccb12275f7468b505b03cde97a582",
 }
-EXPECTED_LOCAL_SOURCE_SHA256 = {
-    Path("Fir/LeanIR/Passes/AlphaEqvLocal.lean"):
-        "ba2aa311403cb41f10a0db263f8cd159b498f5927045d0bea8088a79b3d7cf09",
-    Path("Fir/LeanIR/Passes/AlphaEqvTrusted.lean"):
-        "add1b977f94c00ecf40c5e244d4a7618cd998aed52a3c60720cfefbb1cef0f27",
-}
-EXPECTED_AXIOMS = {
-    (Path("Fir/LeanIR/Passes/AlphaEqvTrusted.lean"), "lean433UpstreamBridge"),
-}
+EXPECTED_LOCAL_SOURCE_SHA256: dict[Path, str] = {}
+EXPECTED_AXIOMS: set[tuple[Path, str]] = set()
 AXIOM_RE = re.compile(r"^\s*axiom\s+([A-Za-z_][A-Za-z0-9_'.]*)", re.MULTILINE)
 PARTIAL_DEF_RE = re.compile(r"^\s*partial\s+def\s+", re.MULTILINE)
 
@@ -232,20 +225,13 @@ def main(argv: list[str] | None = None) -> int:
     errors.extend(audit_hashes(ROOT, EXPECTED_LOCAL_SOURCE_SHA256, "local audited"))
     errors.extend(audit_axioms(ROOT))
 
-    local = ROOT / "Fir/LeanIR/Passes/AlphaEqvLocal.lean"
-    if PARTIAL_DEF_RE.search(lean_code(local.read_text(encoding="utf-8"))):
-        errors.append("AlphaEqvLocal must remain total and transparent")
-
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
 
     print(
-        f"Validated {options.profile} AlphaEqv/Basic/SimpCase/ElimDead and local "
-        "checker source hashes with exactly one registered textual alpha-bridge "
-        "axiom under Fir/. The legacy lean433UpstreamBridge name intentionally "
-        "identifies the retained audited assumption for the registered compiler profiles; "
-        "this compatibility audit is not a kernel proof of its universal proposition. "
+        f"Validated {options.profile} Lean LCNF source hashes with zero "
+        "textual axioms under Fir/. "
         "Generated endpoint dependencies are checked separately by make proof-trust."
     )
     return 0

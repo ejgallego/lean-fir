@@ -635,7 +635,7 @@ private theorem RuntimeExtension.live {before after : RuntimeState} {location : 
     {cell : HeapCell} (frame : RuntimeExtension before after)
     (fresh : CellsBefore before) (found : getLiveCell before location = .ok cell) :
     getLiveCell after location = .ok cell := by
-  have hit := (Fir.LeanIR.Passes.ElimDead.getLiveCell_spec found).1
+  have hit := (Fir.LeanIR.Impure.getLiveCell_spec found).1
   simpa only [getLiveCell, frame.lookup _ (fresh _ _ hit)] using found
 
 private theorem RuntimeExtension.natural {before after : RuntimeState} {value : Value} {n : Nat}
@@ -754,7 +754,7 @@ private theorem TemporaryNat.release {floor : Location} {before : RuntimeState}
   | tagged payload => exact ⟨_, rfl, ⟨rfl, fun _ _ => rfl, fun _ cell hit => ⟨cell, hit⟩⟩, fun _ _ => rfl⟩
   | @allocated location n above live =>
     let freed := { naturalCell n with rc := 0, live := false }
-    have found := (Fir.LeanIR.Passes.ElimDead.getLiveCell_spec live).1
+    have found := (Fir.LeanIR.Impure.getLiveCell_spec live).1
     obtain ⟨after, updated, released, frame, _, next, _, _, _⟩ :=
       Fir.LeanIR.Impure.setCell_spec_of_find before location (naturalCell n) freed found
     have dec : decValue before (.object (.heap location)) 1 true = .ok after := by
@@ -806,7 +806,7 @@ private theorem TemporaryNat.heapBelow {floor : Location} {runtime : RuntimeStat
   | tagged => cases eq
   | allocated _ found =>
     cases eq
-    exact fresh _ _ (Fir.LeanIR.Passes.ElimDead.getLiveCell_spec found).1
+    exact fresh _ _ (Fir.LeanIR.Impure.getLiveCell_spec found).1
 
 private theorem TemporaryNat.survivesOlderRelease {floor : Location} {before after : RuntimeState}
     {discarded retained : Value} {n : Nat}

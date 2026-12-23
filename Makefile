@@ -39,7 +39,7 @@ build:
 examples:
 	@bash scripts/quiet-run.sh examples -- lake build Fir.LeanIR.LegacyExamples Fir.LeanIR.HygieneExamples \
 		Fir.LeanIR.InterpreterExamples Fir.LeanIR.SafetyTests \
-		Fir.LeanIR.Passes.SimpCaseExamples Fir.Wasm.Examples \
+		Fir.Wasm.Examples \
 		Fir.Wasm.Emit.Examples
 
 scalar-surface-check:
