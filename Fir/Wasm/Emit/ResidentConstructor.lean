@@ -48,7 +48,7 @@ private def zeroUnwrittenBytes (layout : ConstructorLayout) :
     (List.range layout.objectFields).flatMap fun index =>
       store32 .uint32 [.i32Const .uint32 0]
         (u32 (layout.objectFieldsOffset +
-          target.semanticSlotBytes * index + 4))
+          objectSlotBytes * index + 4))
   let zeroSuffixWords :=
     (layout.allocationBytes - layout.usizeFieldsOffset) / 4
   objectSlotHighWords ++ (List.range zeroSuffixWords).flatMap fun index =>
@@ -77,7 +77,7 @@ private def headerStores (info : Lean.Compiler.LCNF.CtorInfo)
 private def fieldStores (fields : Array AbiKind) : List Instruction :=
   fields.toList.zipIdx.flatMap fun (kind, index) =>
     store32 kind [.localGet (fieldId index)]
-      (u32 (headerBytes + target.semanticSlotBytes * index))
+      (u32 (headerBytes + objectSlotBytes * index))
 
 /--
 Return one already-valid raw wasm32 address through the statically declared

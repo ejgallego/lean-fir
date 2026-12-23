@@ -144,7 +144,7 @@ private def naturalFunction (name : Name) (value : Nat)
     let big := Fir.LeanIR.Impure.maxTaggedPayload < value
     let limbs := naturalLimbs value
     let limbCount ← checkedWord "natural literal limb count" limbs.length
-    let allocationSize := align8 (headerBytes + target.semanticSlotBytes * limbs.length)
+    let allocationSize := align8 (headerBytes + naturalLimbBytes * limbs.length)
     let allocationBytes ← checkedWord "promoted natural allocation bytes"
       allocationSize
     return {
@@ -173,7 +173,7 @@ private def naturalFunction (name : Name) (value : Nat)
         (limbs.zipIdx.flatMap fun (limb, index) => [
           .localGet addressLocal,
           .i64Const .uint64 limb,
-          .i64Store .uint64 (u32 (headerBytes + target.semanticSlotBytes * index))]) ++
+          .i64Store .uint64 (u32 (headerBytes + naturalLimbBytes * index))]) ++
         retagAddress result }
 
 private def stringFunction (name : Name) (value : String)

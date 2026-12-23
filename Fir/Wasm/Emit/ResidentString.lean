@@ -240,7 +240,7 @@ private def requireHeapAddress (object : FVarId) : List Instruction :=
     .i32And]
 
 private def listConsAllocationBytes : Nat :=
-  headerBytes + 2 * target.semanticSlotBytes
+  headerBytes + 2 * objectSlotBytes
 
 private def requireListCons (list : FVarId) : List Instruction :=
   requireHeapAddress list ++
@@ -2045,7 +2045,7 @@ private def receiveListCodePoint : List Instruction := [
 
 private def advanceList : List Instruction := [
   .localGet listLocal,
-  .i32Load .tobject (u32 (headerBytes + target.semanticSlotBytes)),
+  .i32Load .tobject (u32 (headerBytes + objectSlotBytes)),
   .localSet tailLocal,
   .localGet tailLocal,
   .call (.declaration ResidentReferenceCount.incrementOnceName)] ++
@@ -2076,7 +2076,7 @@ private def measureListChars : List Instruction := [
         .localGet extraLengthLocal,
         .localSet totalLengthLocal,
         .localGet listLocal,
-        .i32Load .tobject (u32 (headerBytes + target.semanticSlotBytes)),
+        .i32Load .tobject (u32 (headerBytes + objectSlotBytes)),
         .localSet listLocal,
         .br listSizeLoop])]]
 

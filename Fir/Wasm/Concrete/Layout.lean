@@ -60,6 +60,33 @@ def target : TargetConfig := {
 @[simp] theorem target_slot_covers_usize :
     target.usizeBits / 8 = target.semanticSlotBytes := rfl
 
+/-- Physical byte width of one constructor object/USize slot and generic
+Array element slot. Currently `8` (matching `target.semanticSlotBytes` under
+`wasm32-lean64`); separated from natural limbs, boxed scalar payloads, and
+closure capture slots so word-size changes stay scoped to object slots. -/
+def objectSlotBytes : Nat := target.semanticSlotBytes
+
+/-- Physical byte width of one 64-bit natural/integer limb (`8` bytes).
+Independent of target object-slot width. -/
+def naturalLimbBytes : Nat := 8
+
+/-- Physical byte width of one canonical boxed-scalar payload slot (`8` bytes),
+covering 64-bit `UInt64`, `USize`, and `Float` payloads as well as zero-padded
+32-bit `Float32` payloads. Independent of target object-slot width. -/
+def boxedPayloadBytes : Nat := 8
+
+/-- Physical byte width of one fixed-stride closure capture slot (`8` bytes),
+wide enough for every `AbiKind` via `concreteBytes_le_captureSlot`. -/
+def captureSlotBytes : Nat := 8
+
+@[simp] theorem objectSlotBytes_eq : objectSlotBytes = 8 := rfl
+
+@[simp] theorem naturalLimbBytes_eq : naturalLimbBytes = 8 := rfl
+
+@[simp] theorem boxedPayloadBytes_eq : boxedPayloadBytes = 8 := rfl
+
+@[simp] theorem captureSlotBytes_eq : captureSlotBytes = 8 := rfl
+
 def wordModulus : Nat := 4294967296
 
 def maxImmediatePayload : Nat := 2147483647
@@ -328,6 +355,10 @@ def concreteBytes : AbiKind → Nat
 
 theorem concreteBytes_le_slot (kind : AbiKind) :
     concreteBytes kind ≤ target.semanticSlotBytes := by
+  cases kind <;> decide
+
+theorem concreteBytes_le_captureSlot (kind : AbiKind) :
+    concreteBytes kind ≤ captureSlotBytes := by
   cases kind <;> decide
 
 /-- Packed scalar width used by LCNF `sproj`/`sset`. -/

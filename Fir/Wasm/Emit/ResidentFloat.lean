@@ -115,7 +115,7 @@ private def requireHeaderWord (object : FVarId) (offset : Nat)
 
 private def requireFloatingBoxHeader (object : FVarId) (marker : UInt32)
     (payloadBytes : Nat) : List Instruction :=
-  let allocationBytes := align8 (headerBytes + target.semanticSlotBytes)
+  let allocationBytes := align8 (headerBytes + boxedPayloadBytes)
   requireHeader object ObjectKind.boxed.code marker ++
     requireHeaderWord object headerAllocationBytesOffset (u32 allocationBytes) ++
     requireHeaderWord object headerAux1Offset (u32 payloadBytes) ++
@@ -183,7 +183,7 @@ private def retypeNatural : List Instruction := [
   .ret]
 
 def boxFunction : Function :=
-  let allocationBytes := align8 (headerBytes + target.semanticSlotBytes)
+  let allocationBytes := align8 (headerBytes + boxedPayloadBytes)
   {
     name := boxName
     params := #[(valueParam, .float)]
@@ -216,7 +216,7 @@ def boxFunction : Function :=
 /-- Upstream `lean_box_float32`: allocate one ordinary owned object and store
 the exact binary32 payload bits in the low half of its semantic slot. -/
 def float32BoxFunction : Function :=
-  let allocationBytes := align8 (headerBytes + target.semanticSlotBytes)
+  let allocationBytes := align8 (headerBytes + boxedPayloadBytes)
   {
     name := float32BoxName
     params := #[(valueParam, .float32)]
@@ -271,7 +271,7 @@ def float32UnboxFunction : Function := {
     .ret] }
 
 def scalarProjectionFunction (width byteOffset : Nat) : Except LinkError Function := do
-  let offset := headerBytes + target.semanticSlotBytes * width + byteOffset
+  let offset := headerBytes + objectSlotBytes * width + byteOffset
   unless offset < UInt32.size do
     throw (.projectionOffsetOverflow offset)
   return {

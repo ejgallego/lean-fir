@@ -89,7 +89,7 @@ private def requireLiveConstructor (success : List Instruction) :
 private def objectSetFunction (ordinal index : Nat) (field : AbiKind) :
     Except LinkError Function := do
   let fieldOffset ← checkedOffset <|
-    headerBytes + target.semanticSlotBytes * index
+    headerBytes + objectSlotBytes * index
   let indexWord ← checkedOffset index
   return {
     name := setterName ordinal
@@ -147,7 +147,7 @@ private def scalarSetFunction (ordinal width byteOffset : Nat)
   let some bytes := scalarBytes field |
     throw (.unsupportedScalarKind field)
   let fieldOffset ← checkedOffset <|
-    headerBytes + target.semanticSlotBytes * width + byteOffset
+    headerBytes + objectSlotBytes * width + byteOffset
   let widthWord ← checkedOffset width
   let requiredWord ← checkedOffset (byteOffset + bytes)
   let store ← scalarStore field fieldOffset

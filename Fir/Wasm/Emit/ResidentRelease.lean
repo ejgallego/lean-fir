@@ -132,7 +132,13 @@ def finishReleaseBody (recycle : Bool := false) : List Instruction :=
 
 def releaseChild (index : Nat) : List Instruction :=
   [.localGet addressLocal,
-    .i32Load .tobject (u32 (headerBytes + target.semanticSlotBytes * index)),
+    .i32Load .tobject (u32 (headerBytes + objectSlotBytes * index)),
+    .i32Const .uint32 1,
+    .call (.declaration decrementOnceName)]
+
+def releaseCaptureChild (index : Nat) : List Instruction :=
+  [.localGet addressLocal,
+    .i32Load .tobject (u32 (headerBytes + captureSlotBytes * index)),
     .i32Const .uint32 1,
     .call (.declaration decrementOnceName)]
 
@@ -168,7 +174,7 @@ def arrayReleaseBody (recycle : Bool := false) : List Instruction := [
       .i32Const .uint32 1,
       .call (.declaration decrementOnceName),
       .localGet arrayCursorLocal,
-      .i32Const .uint32 (u32 target.semanticSlotBytes),
+      .i32Const .uint32 (u32 objectSlotBytes),
       .i32Add,
       .localSet arrayCursorLocal,
       .localGet arrayIndexLocal,
@@ -185,7 +191,7 @@ def opaqueReleaseBody (recycle : Bool := false) : List Instruction :=
 def descriptorOwnedFields (descriptor : Array AbiKind) :
     List Instruction :=
   descriptor.toList.zipIdx.flatMap fun (kind, index) =>
-    if kind.isObjectField then releaseChild index else []
+    if kind.isObjectField then releaseCaptureChild index else []
 
 def descriptorReleaseBody (recycle : Bool := false) :
     List (Array AbiKind) → Nat → Except LinkError (List Instruction)

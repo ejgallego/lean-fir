@@ -280,7 +280,8 @@ private def promotedUInt32Body : List Instruction :=
       .i32Const .uint32 (liveFlag + persistentFlag), .i32And] ++
       equalsConst .uint32 (liveFlag + persistentFlag)) ++
     requireHeaderWord headerKindOffset ObjectKind.natural.code ++
-    requireHeaderWord headerAllocationBytesOffset (u32 40) ++
+    requireHeaderWord headerAllocationBytesOffset
+      (u32 (headerBytes + naturalLimbBytes)) ++
     requireHeaderWord headerAux0Offset promotedTagMarker ++
     requireHeaderWord headerAux1Offset 1 ++
     requireHeaderWord headerAux2Offset 0 ++
@@ -321,7 +322,7 @@ private def storeAddress64 (value : List Instruction) (byteOffset : Nat) :
   [.localGet addressLocal] ++ value ++ [.i64Store .uint64 (u32 byteOffset)]
 
 private def promotedUInt32BoxBody : List Instruction :=
-  [.i32Const .uint32 40,
+  [.i32Const .uint32 (u32 (headerBytes + naturalLimbBytes)),
     .call (.declaration ResidentAllocator.allocateName),
     .localSet addressLocal] ++
   storeAddress32 [.i32Const .uint32 ObjectKind.natural.code]
@@ -329,7 +330,8 @@ private def promotedUInt32BoxBody : List Instruction :=
   storeAddress32 [.i32Const .uint32 (liveFlag + persistentFlag)]
     headerFlagsOffset ++
   storeAddress32 [.i32Const .uint32 0] headerRefCountOffset ++
-  storeAddress32 [.i32Const .uint32 40] headerAllocationBytesOffset ++
+  storeAddress32 [.i32Const .uint32 (u32 (headerBytes + naturalLimbBytes))]
+    headerAllocationBytesOffset ++
   storeAddress32 [.i32Const .uint32 promotedTagMarker] headerAux0Offset ++
   storeAddress32 [.i32Const .uint32 1] headerAux1Offset ++
   storeAddress32 [.i32Const .uint32 0] headerAux2Offset ++
@@ -367,14 +369,15 @@ def boxUInt32Function : Function := {
     .ifElse immediateUInt32BoxBody promotedUInt32BoxBody] }
 
 private def heapUInt64BoxBody : List Instruction :=
-  [.i32Const .uint32 40,
+  [.i32Const .uint32 (u32 (headerBytes + boxedPayloadBytes)),
     .call (.declaration ResidentAllocator.allocateName),
     .localSet addressLocal] ++
     storeAddress32 [.i32Const .uint32 ObjectKind.boxed.code]
       headerKindOffset ++
     storeAddress32 [.i32Const .uint32 liveFlag] headerFlagsOffset ++
     storeAddress32 [.i32Const .uint32 1] headerRefCountOffset ++
-    storeAddress32 [.i32Const .uint32 40] headerAllocationBytesOffset ++
+    storeAddress32 [.i32Const .uint32 (u32 (headerBytes + boxedPayloadBytes))]
+      headerAllocationBytesOffset ++
     storeAddress32 [.i32Const .uint32 BoxedScalarKind.uint64.code]
       headerAux0Offset ++
     storeAddress32 [.i32Const .uint32 8] headerAux1Offset ++
@@ -424,7 +427,7 @@ alias. Downstream proofs can rewrite with this theorem without reducing the
 annotation mapper or unfolding private emitter definitions. -/
 theorem boxUInt64ObjectFunction_body :
     boxUInt64ObjectFunction.body = [
-      .i32Const .uint32 40,
+      .i32Const .uint32 (UInt32.ofNat (headerBytes + boxedPayloadBytes)),
       .call (.declaration ResidentAllocator.allocateName),
       .localSet boxUInt64ObjectFunction.locals[1]!.1,
       .localGet boxUInt64ObjectFunction.locals[1]!.1,
@@ -437,7 +440,7 @@ theorem boxUInt64ObjectFunction_body :
       .i32Const .uint32 1,
       .i32Store .uint32 (UInt32.ofNat headerRefCountOffset),
       .localGet boxUInt64ObjectFunction.locals[1]!.1,
-      .i32Const .uint32 40,
+      .i32Const .uint32 (UInt32.ofNat (headerBytes + boxedPayloadBytes)),
       .i32Store .uint32 (UInt32.ofNat headerAllocationBytesOffset),
       .localGet boxUInt64ObjectFunction.locals[1]!.1,
       .i32Const .uint32 BoxedScalarKind.uint64.code,
@@ -485,7 +488,8 @@ theorem boxUInt64ObjectFunction_body :
 private def heapUInt64Body : List Instruction :=
   trapUnless ([.localGet objectParam, .i32Load .uint32 (u32 headerFlagsOffset),
     .i32Const .uint32 liveFlag, .i32And] ++ equalsConst .uint32 liveFlag) ++
-  requireHeaderWord headerAllocationBytesOffset 40 ++
+  requireHeaderWord headerAllocationBytesOffset
+    (u32 (headerBytes + boxedPayloadBytes)) ++
   requireHeaderWord headerAux0Offset BoxedScalarKind.uint64.code ++
   requireHeaderWord headerAux1Offset 8 ++
   requireHeaderWord headerAux2Offset 0 ++
@@ -507,14 +511,15 @@ def unboxUInt64Function : Function := {
     heapUInt64Body }
 
 private def heapUSizeBoxBody : List Instruction :=
-  [.i32Const .uint32 40,
+  [.i32Const .uint32 (u32 (headerBytes + boxedPayloadBytes)),
     .call (.declaration ResidentAllocator.allocateName),
     .localSet addressLocal] ++
     storeAddress32 [.i32Const .uint32 ObjectKind.boxed.code]
       headerKindOffset ++
     storeAddress32 [.i32Const .uint32 liveFlag] headerFlagsOffset ++
     storeAddress32 [.i32Const .uint32 1] headerRefCountOffset ++
-    storeAddress32 [.i32Const .uint32 40] headerAllocationBytesOffset ++
+    storeAddress32 [.i32Const .uint32 (u32 (headerBytes + boxedPayloadBytes))]
+      headerAllocationBytesOffset ++
     storeAddress32 [.i32Const .uint32 BoxedScalarKind.usize.code]
       headerAux0Offset ++
     storeAddress32 [.i32Const .uint32 8] headerAux1Offset ++
@@ -539,7 +544,8 @@ def boxUSizeFunction : Function := {
 private def heapUSizeBody : List Instruction :=
   trapUnless ([.localGet objectParam, .i32Load .uint32 (u32 headerFlagsOffset),
     .i32Const .uint32 liveFlag, .i32And] ++ equalsConst .uint32 liveFlag) ++
-  requireHeaderWord headerAllocationBytesOffset 40 ++
+  requireHeaderWord headerAllocationBytesOffset
+    (u32 (headerBytes + boxedPayloadBytes)) ++
   requireHeaderWord headerAux0Offset BoxedScalarKind.usize.code ++
   requireHeaderWord headerAux1Offset 8 ++
   requireHeaderWord headerAux2Offset 0 ++

@@ -400,7 +400,7 @@ private def objectProjectionFunction (index : Nat) (result : AbiKind) :
   let some name := readProjectionName? (.objectProj index result) |
     throw (.unsupportedProjection index 0 result)
   let fieldOffset ← checkedProjectionOffset <|
-    headerBytes + target.semanticSlotBytes * index
+    headerBytes + objectSlotBytes * index
   return {
     name
     params := #[(objectParam, .tobject)]
@@ -418,7 +418,7 @@ private def scalarProjectionFunction (width byteOffset : Nat)
   let some name := readProjectionName? (.scalarProj width byteOffset result) |
     throw (.unsupportedProjection width byteOffset result)
   let fieldOffset ← checkedProjectionOffset <|
-    headerBytes + target.semanticSlotBytes * width + byteOffset
+    headerBytes + objectSlotBytes * width + byteOffset
   let load := match result with
     | .uint8 => [.i32Load8U .uint8 fieldOffset]
     | .uint16 => [.i32Load16U .uint16 fieldOffset]
@@ -947,7 +947,7 @@ private def closureProjectionFunction (globals : ClosureApplicationGlobals)
   let some name := closureProjectionName? probe |
     throw (.unsupportedClosureProjection index result)
   let fieldOffset ← checkedProjectionOffset <|
-    headerBytes + target.semanticSlotBytes * index
+    headerBytes + captureSlotBytes * index
   let applicationPrefix :=
     if applicationOwnership then requireActiveClosureApplication globals else []
   let applicationSuffix :=
@@ -1067,7 +1067,7 @@ private def projectedCaptureCount (descriptor : Array AbiKind) : Nat :=
     if kind == .erased then count else count + 1
 
 private def retainClosureCapture (index : Nat) : List Instruction :=
-  let fieldOffset := offset <| headerBytes + target.semanticSlotBytes * index
+  let fieldOffset := offset <| headerBytes + captureSlotBytes * index
   [.localGet objectParam,
     .i32Load .tobject fieldOffset] ++
   equalsConst .tobject 0 ++

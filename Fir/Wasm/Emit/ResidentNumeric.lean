@@ -163,7 +163,7 @@ private def requireCommonOneLimb (object : FVarId) : List Instruction :=
     [.i32Const .uint32 liveFlag, .i32And]) ++
   trapUnlessTrue (
     load32 object headerAllocationBytesOffset ++
-    equalsConst .uint32 (u32 (headerBytes + target.semanticSlotBytes))) ++
+    equalsConst .uint32 (u32 (headerBytes + naturalLimbBytes))) ++
   trapUnlessTrue (
     load32 object headerAux1Offset ++
     equalsConst .uint32 1) ++
@@ -381,7 +381,7 @@ def allocateOneLimbFunction : Function := {
   results := #[.uint32]
   locals := #[(addressLocal, .uint32)]
   body := [
-    .i32Const .uint32 (u32 (headerBytes + target.semanticSlotBytes)),
+    .i32Const .uint32 (u32 (headerBytes + naturalLimbBytes)),
     .call (.declaration ResidentAllocator.allocateName),
     .localSet addressLocal,
     .localGet addressLocal,
@@ -394,7 +394,7 @@ def allocateOneLimbFunction : Function := {
     .localGet refCountParam,
     .i32Store .uint32 (u32 headerRefCountOffset),
     .localGet addressLocal,
-    .i32Const .uint32 (u32 (headerBytes + target.semanticSlotBytes)),
+    .i32Const .uint32 (u32 (headerBytes + naturalLimbBytes)),
     .i32Store .uint32 (u32 headerAllocationBytesOffset),
     .localGet addressLocal,
     .localGet markerParam,

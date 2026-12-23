@@ -56,7 +56,7 @@ def zeroUnwrittenBytes (fields : Array AbiKind) : List Instruction :=
     match kind.valueType with
     | .i32 | .f32 =>
         store32 .uint32 [.i32Const .uint32 0]
-          (u32 (headerBytes + target.semanticSlotBytes * index + 4))
+          (u32 (headerBytes + captureSlotBytes * index + 4))
     | .i64 | .f64 => []
 
 def headerStores (fixed descriptorId allocationBytes : UInt32) :
@@ -80,7 +80,7 @@ def headerStores (fixed descriptorId allocationBytes : UInt32) :
 
 def captureStore (kind : AbiKind) (index : Nat) :
     Except LinkError (List Instruction) := do
-  let offset := u32 (headerBytes + target.semanticSlotBytes * index)
+  let offset := u32 (headerBytes + captureSlotBytes * index)
   match kind.valueType with
   | .i32 =>
       return store32 kind [.localGet (captureId index)] offset
@@ -191,7 +191,7 @@ theorem zeroUnwrittenBytes_eq (fields : Array AbiKind) :
       match kind.valueType with
       | .i32 | .f32 => [
           .localGet addressLocal, .i32Const .uint32 0,
-          .i32Store .uint32 (UInt32.ofNat (32 + 8 * index + 4))]
+          .i32Store .uint32 (UInt32.ofNat (headerBytes + captureSlotBytes * index + 4))]
       | .i64 | .f64 => []) := rfl
 
 theorem headerStores_eq (fixed descriptorId allocationBytes : UInt32) :
@@ -209,13 +209,13 @@ theorem captureStore_eq (kind : AbiKind) (index : Nat) :
     captureStore kind index = .ok (
       match kind.valueType with
       | .i32 => [.localGet addressLocal, .localGet (captureId index),
-          .i32Store kind (UInt32.ofNat (32 + 8 * index))]
+          .i32Store kind (UInt32.ofNat (headerBytes + captureSlotBytes * index))]
       | .i64 => [.localGet addressLocal, .localGet (captureId index),
-          .i64Store kind (UInt32.ofNat (32 + 8 * index))]
+          .i64Store kind (UInt32.ofNat (headerBytes + captureSlotBytes * index))]
       | .f32 => [.localGet addressLocal, .localGet (captureId index),
-          .i32ReinterpretF32 .uint32, .i32Store .uint32 (UInt32.ofNat (32 + 8 * index))]
+          .i32ReinterpretF32 .uint32, .i32Store .uint32 (UInt32.ofNat (headerBytes + captureSlotBytes * index))]
       | .f64 => [.localGet addressLocal, .localGet (captureId index),
-          .i64ReinterpretF64 .uint64, .i64Store .uint64 (UInt32.ofNat (32 + 8 * index))]) := by
+          .i64ReinterpretF64 .uint64, .i64Store .uint64 (UInt32.ofNat (headerBytes + captureSlotBytes * index))]) := by
   cases kind <;> rfl
 
 theorem captureStores_eq (fields : Array AbiKind) :
@@ -570,7 +570,7 @@ def manifest : Json :=
   | .error _ => false
 
 /- These are the exact unwritten words, not a whole-extent zeroing ratchet. -/
-#guard headerBytes == 32 && target.semanticSlotBytes == 8
+#guard headerBytes == 32 && captureSlotBytes == 8
 #guard zeroUnwrittenBytes #[] == []
 #guard zeroUnwrittenBytes #[.uint64, .usize, .float] == []
 #guard zeroUnwrittenBytes exampleMixedCaptureKinds ==
