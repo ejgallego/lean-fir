@@ -959,9 +959,26 @@ the constructor-zero arm of its companion `UInt8` sharing discriminator.
 The explicit `del` operation is the sole exception because the shared runtime
 contract treats its erased failed-reset sentinel as a no-op.
 -/
+private theorem guardCode_caseAlts_sizeOf_lt (cases : LCNF.Cases .impure) :
+    sizeOf cases.alts.toList < sizeOf (LCNF.Code.cases cases) := by
+  rcases cases with ⟨typeName, resultType, discr, alts⟩
+  rcases alts with ⟨alts⟩
+  simp [LCNF.Cases.alts]
+  omega
+
+private theorem guardCode_funDeclValue_sizeOf_lt
+    (declaration : LCNF.FunDecl .impure)
+    (continuation : LCNF.Code .impure) :
+    sizeOf declaration.value <
+      sizeOf (LCNF.Code.jp declaration continuation) := by
+  cases declaration
+  simp_wf
+  simp only [LCNF.FunDecl.value]
+  omega
+
 mutual
 
-partial def fvarUsesOnlyInFalseGuard (target guard : FVarId) (guarded : Bool) :
+def fvarUsesOnlyInFalseGuard (target guard : FVarId) (guarded : Bool) :
     LCNF.Code .impure → Bool
   | .let decl continuation =>
       !sameFVar decl.fvarId target && !sameFVar decl.fvarId guard &&
@@ -976,7 +993,7 @@ partial def fvarUsesOnlyInFalseGuard (target guard : FVarId) (guarded : Bool) :
   | .jmp _ args => !argsReferenceFVar target args || guarded
   | .cases cases =>
       (!sameFVar target cases.discr || guarded) &&
-        cases.alts.all (fvarUsesOnlyInFalseGuardAlt target guard guarded cases.discr)
+        fvarUsesOnlyInFalseGuardAlts target guard guarded cases.discr cases.alts.toList
   | .return fvarId => !sameFVar target fvarId || guarded
   | .unreach _ => true
   | .oset objectId _ arg continuation =>
@@ -993,16 +1010,36 @@ partial def fvarUsesOnlyInFalseGuard (target guard : FVarId) (guarded : Bool) :
         fvarUsesOnlyInFalseGuard target guard guarded continuation
   | .del _ continuation =>
       fvarUsesOnlyInFalseGuard target guard guarded continuation
+termination_by code => sizeOf code
+decreasing_by
+  all_goals simp_all <;> try omega
+  all_goals first
+    | apply guardCode_caseAlts_sizeOf_lt
+    | apply guardCode_funDeclValue_sizeOf_lt
 
-partial def fvarUsesOnlyInFalseGuardAlt (target guard : FVarId) (guarded : Bool)
+def fvarUsesOnlyInFalseGuardAlts (target guard : FVarId) (guarded : Bool)
+    (discr : FVarId) : List (LCNF.Alt .impure) → Bool
+  | [] => true
+  | .ctorAlt info code :: rest =>
+      let guarded' := guarded || (sameFVar discr guard && info.cidx == 0)
+      fvarUsesOnlyInFalseGuard target guard guarded' code &&
+        fvarUsesOnlyInFalseGuardAlts target guard guarded discr rest
+  | .default code :: rest =>
+      fvarUsesOnlyInFalseGuard target guard guarded code &&
+        fvarUsesOnlyInFalseGuardAlts target guard guarded discr rest
+  | .alt _ _ _ h :: _ => nomatch h
+termination_by alts => sizeOf alts
+decreasing_by all_goals simp_all <;> omega
+
+end
+
+def fvarUsesOnlyInFalseGuardAlt (target guard : FVarId) (guarded : Bool)
     (discr : FVarId) : LCNF.Alt .impure → Bool
   | .ctorAlt info code =>
       let guarded := guarded || (sameFVar discr guard && info.cidx == 0)
       fvarUsesOnlyInFalseGuard target guard guarded code
   | .default code => fvarUsesOnlyInFalseGuard target guard guarded code
   | .alt _ _ _ h => nomatch h
-
-end
 
 /-- A `tobject` reset-join parameter whose live path is known to contain a heap object. -/
 def guardedObjectJoinParam (decl : LCNF.FunDecl .impure)
@@ -2882,15 +2919,6 @@ theorem compileCode_cases
 
 def addUnique [BEq α] (values : Array α) (value : α) : Array α :=
   if values.contains value then values else values.push value
-
-partial def collectRuntimeOpsInstruction (operations : Array RuntimeOp) : Instruction → Array RuntimeOp
-  | .call (.runtime operation) => addUnique operations operation
-  | .block _ body => body.foldl collectRuntimeOpsInstruction operations
-  | .loop _ body => body.foldl collectRuntimeOpsInstruction operations
-  | .ifElse thenBody elseBody =>
-      elseBody.foldl collectRuntimeOpsInstruction
-        (thenBody.foldl collectRuntimeOpsInstruction operations)
-  | _ => operations
 
 def collectRuntimeOpsFrom (operations : Array RuntimeOp)
     (functions : Array Function) : Array RuntimeOp :=

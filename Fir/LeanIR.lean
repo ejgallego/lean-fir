@@ -1,3 +1,4 @@
+import Fir.LeanIR.Arch
 import Fir.LeanIR.Phase
 import Fir.LeanIR.Runtime
 import Fir.LeanIR.Interpreter

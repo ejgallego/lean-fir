@@ -17,6 +17,9 @@ import FirTalos.Correctness.WeakSimulation
 import FirTalos.Correctness.ResumableWasm
 import FirTalos.Correctness.StructuredWasmFrames
 import FirTalos.Correctness.StructuredWasmMachine
+import FirTalos.Correctness.StructuredWasmLift
+import FirTalos.Correctness.StructuredWasmHalt
+import FirTalos.Correctness.StructuredWasmCall
 import FirTalos.Correctness.Lowering
 import FirTalos.Correctness.Composition
 import FirTalos.Correctness.Semantics
@@ -64,4 +67,5 @@ import FirTalos.ConcreteTerminalCorrectness
 import FirTalos.ConcreteTerminalExtraction
 import FirTalos.ConcreteTerminalSimulation
 import FirTalos.ConcreteRootResult
+import FirTalos.Counterexamples.AddressSpaceZero
 import FirTalos.TrustAudit

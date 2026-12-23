@@ -172,10 +172,10 @@ structure HeapCell (arch : WordSize) where
 **Maintained Heap Well-Formedness (`HeapWF arch rt`):**
 1. **Unique keys & frontier:** Every `Location` appears at most once in `rt.heap` (or `Heap` is a finite map `Location → Option (HeapCell arch)` with domain `< rt.nextLocation`).
 2. **RC / Persistence coherence:** For every live cell, `cell.persistent = true ↔ cell.rc = 0`.
-3. **Closedness:** Every `.object (.heap l)` occurring in a live cell's `ownedValues`, in `rt.globals`, or in active `env`/`joins`/`frames` maps to a live cell in `rt.heap`.
+3. **Live-root closedness & ownership accounting (NOT stale-binding closure):** A last-use `dec` may leave a dead local binding in `env` or a suspended caller frame. Rather than requiring every syntactically bound variable in `env`/`joins`/`frames` to point to a live cell, `HeapWF` is indexed by **live owned & borrowed roots** across the active continuation and suspended callers (tracking ownership transfer and distinguishing active borrows from exclusive ownership: `rc = 1` alone does not rule out an active borrow!). Every live root and every `.object (.heap l)` inside a live cell's `ownedValues` or `rt.globals` maps to a live cell in `rt.heap`.
 4. **Global persistence:** Every cell reachable from `rt.globals` is live and has `persistent = true`.
 5. **Canonical numeric objects:** Every live `.natural n` satisfies `n > arch.maxTaggedPayload`; every live `.integer i` satisfies `i < arch.smallIntMin ∨ i > arch.smallIntMax`.
-6. **Reset-slot exclusivity:** Every live `.resetSlot _ _` has `persistent = false ∧ rc = 1`.
+6. **Reset-slot exclusivity:** Every live `.resetSlot _ _` has `persistent = false ∧ rc = 1` and is uniquely referenced by at most one live `.reuseToken (some loc)` (consumed by `reuse` or `del`).
 
 ---
 
@@ -185,8 +185,8 @@ structure HeapCell (arch : WordSize) where
 
 - **`allocCtor info args`**:
   - Requires `args.size == info.size`.
-  - If `info.size == 0 ∧ info.usize == 0 ∧ info.ssize == 0`: requires `info.cidx ≤ arch.maxTaggedPayload` (and `info.cidx < 244` in Lean C ABI / `< 2^32` in Wasm ABI — see Open Question Q1) and returns `.object (.tagged info.cidx)`.
-  - Otherwise allocates a fresh `.ctor` with `tag := info.cidx`, `objectFields := args`, `usizeFields := Array.replicate info.usize none`, `scalarBytes := Array.replicate info.ssize none`.
+  - If `info.size == 0 ∧ info.usize == 0 ∧ info.ssize == 0`: requires `info.cidx ≤ arch.maxTaggedPayload` (immediate payload bound, distinct from the heap constructor tag bound `info.cidx ≤ 243` — see Q1) and returns `.object (.tagged info.cidx)`.
+  - Otherwise requires heap constructor tag `info.cidx ≤ 243` (and for the C profile, `lean.h:118,133-134,864-865,893`: `info.size ≤ 255` and total scalar area `info.usize * arch.wordBytes + info.ssize ≤ 1023`), and allocates a fresh `.ctor` with `tag := info.cidx`, `objectFields := args`, `usizeFields := Array.replicate info.usize none`, `scalarBytes := Array.replicate info.ssize none`.
 - **`oproj i x`**: requires live `.ctor obj`, `i < obj.objectFields.size`; returns `obj.objectFields[i]`.
 - **`uproj slotIdx x`**: requires live `.ctor obj`, `obj.objectFields.size ≤ slotIdx`, `idx := slotIdx - obj.objectFields.size < obj.usizeFields.size`; reads `obj.usizeFields[idx]`, faulting with `.uninitializedField` if `none`, else returning `.scalar (.usize v)`.
 - **`sproj slotIdx byteOffset x`** (with let declaration type `decl.type` classifying to `.scalar ty`, `ty ≠ .usize`):
@@ -220,23 +220,27 @@ structure HeapCell (arch : WordSize) where
 - **`dec x n check persistent objs?`**:
   - If `persistent = true`: no-op (`EmitC.lean:794-796`).
   - If `persistent = false`: `n` iterations (in Lean 4.37, `n = 1` always).
-    - On `.object (.tagged _)` or **`.erased`**: if `check = true`, **no-op**; if `check = false`, fault `.expectedHeapReference`.
-    - On `.object (.heap loc)`: requires live cell; if `cell.persistent`, no-op; if `cell.rc > 1`, `rc := cell.rc - 1`; if `cell.rc = 1`, marks `live := false, rc := 0`, then recursively decrements each `.object (.heap child)` in `cell.object.ownedValues` (checking `objs?` agrees with `ctor.objectFields.size` when `objs? = some k` and `cell.object = .ctor obj`).
-- **`reset n x`**:
-  - On `.object (.tagged _)` or `.erased`: returns `(rt, .reuseToken none)`.
-  - On `.object (.heap loc)`: requires live cell.
-    - If `cell.persistent ∨ cell.rc ≠ 1`: decrements `loc` (`decLocation`) and returns `(rt', .reuseToken none)`.
-    - If `!cell.persistent ∧ cell.rc = 1`: requires `cell.object = .ctor obj` and `n == obj.objectFields.size`; transitions `loc` to `.resetSlot obj.tag obj.layout` (keeping `rc = 1, persistent = false, live = true`); then releases each field in `obj.objectFields` with checked decrement (treating `.erased`/`.tagged` as no-op); returns `(rt', .reuseToken (some loc))`.
-- **`reuse token info updateHeader args`**:
-  - On `.reuseToken none`: delegates to `allocCtor rt info args`.
-  - On `.reuseToken (some loc)`:
-    - Requires `args.size == info.size`, and `!(info.size == 0 ∧ info.usize == 0 ∧ info.ssize == 0)`.
-    - Requires live cell at `loc` with `!cell.persistent ∧ cell.rc == 1` and `cell.object = .resetSlot oldTag oldLayout`.
-    - **Layout capacity compatibility:** requires `info.size == oldLayout.numObjs ∧ info.usize == oldLayout.numUSizes ∧ info.ssize == oldLayout.scalarBytes` (architecture-independent, matching Lean's `ResetReuse.lean`; implies byte-size equality on every `arch`).
-    - Consumes the `.resetSlot` and writes `.ctor { tag := if updateHeader then info.cidx else oldTag, objectFields := args, usizeFields := Array.replicate info.usize none, scalarBytes := Array.replicate info.ssize none }` (see Open Question Q2 on preserving vs. uninitializing reused scalar/usize bytes). Returns `.object (.heap loc)`.
+    - **When `objs? = some k`:** `EmitC.lean:828-834` and `lean.h:876` emit `lean_dec_ref_known` even when `check = true`, which **requires a live heap operand** (faults `.expectedHeapReference` on `.tagged`/`.erased` and checks `k == obj.objectFields.size` on `.ctor`).
+    - **When `objs? = none`:** on `.object (.tagged _)` or **`.erased`**, if `check = true`, **no-op**; if `check = false`, fault `.expectedHeapReference`.
+    - On `.object (.heap loc)`: requires live cell; if `cell.persistent`, no-op; if `cell.rc > 1`, `rc := cell.rc - 1`; if `cell.rc = 1`, marks `live := false, rc := 0`, then recursively decrements each `.object (.heap child)` in `cell.object.ownedValues`.
+- **`isShared x`**:
+  - Matches `EmitC.lean:693-695` (`!lean_is_exclusive`): returns `0` iff `x = .object (.heap loc)` with live cell `!cell.persistent ∧ cell.rc == 1`, and `1` on tagged/persistent/shared values.
+- **`reset n x` and `reuse token info updateHeader args` (distinguishing raw reset/reuse from expanded `ExpandResetReuse` join/erased paths):**
+  - **`reset n x`**:
+    - On `.object (.tagged _)` or `.erased`: returns `(rt, .reuseToken none)`.
+    - On `.object (.heap loc)`: requires live cell.
+      - If `cell.persistent ∨ cell.rc ≠ 1`: decrements `loc` (`decLocation`) and returns `(rt', .reuseToken none)`.
+      - If `!cell.persistent ∧ cell.rc = 1`: requires `cell.object = .ctor obj` and `n == obj.objectFields.size`; transitions `loc` to `.resetSlot obj.tag obj.layout obj.usizeFields obj.scalarBytes` (preserving the prior initialized `usizeFields` and `scalarBytes`, keeping `rc = 1, persistent = false, live = true`); then releases each field in `obj.objectFields` with checked decrement (treating `.erased`/`.tagged` as no-op); returns `(rt', .reuseToken (some loc))`.
+  - **`reuse token info updateHeader args`**:
+    - Requires `args.size == info.size` and `!(info.size == 0 ∧ info.usize == 0 ∧ info.ssize == 0)` consistently across **both** the `none` (fresh allocation) and `some loc` (in-place reuse) paths so nullary representation cannot diverge.
+    - On `.reuseToken none`: allocates fresh `.ctor` via `allocCtor rt info args` (with fresh `none` `usizeFields`/`scalarBytes`).
+    - On `.reuseToken (some loc)`:
+      - Requires live cell at `loc` with `!cell.persistent ∧ cell.rc == 1` and `cell.object = .resetSlot oldTag oldLayout prevUSizes prevScalars`.
+      - **Layout capacity compatibility:** requires `info.size == oldLayout.numObjs ∧ info.usize == oldLayout.numUSizes ∧ info.ssize == oldLayout.scalarBytes` (architecture-independent, matching Lean's `ResetReuse.lean`; implies byte-size equality on every `arch`).
+      - **Preserves initialized `usize`/`scalar` bytes on successful reuse** (required by Lean `v4.37.0-rc2`: `Passes.lean:144-158` runs `ExpandResetReuse` before `saveImpure`, and `ExpandResetReuse.lean:148-180,220-238,262-281` explicitly omits self `uset`/`sset` on the fast path!). Consumes the `.resetSlot` and writes `.ctor { tag := if updateHeader then info.cidx else oldTag, objectFields := args, usizeFields := prevUSizes, scalarBytes := prevScalars }`. Returns `.object (.heap loc)`.
 - **`del x`**:
-  - On `.erased`: no-op (for `ExpandResetReuse` failed-reset sentinel).
-  - On `.object (.heap loc)`: requires live cell with `!cell.persistent ∧ cell.rc == 1`; marks `live := false, rc := 0` without releasing children (and allows `.ctor` or `.resetSlot`).
+  - On `.erased` or `.reuseToken none`: no-op (consistent failed-reset sentinel across both raw `reset`/`reuse` and expanded `ExpandResetReuse` join/erased paths).
+  - On `.object (.heap loc)` or `.reuseToken (some loc)`: requires live cell with `!cell.persistent ∧ cell.rc == 1` (`.ctor` or `.resetSlot`); marks `live := false, rc := 0` without releasing children, consuming the token/cell.
 
 ### 4.4 Control Flow, Lexical Join Points, Calls, and Nullary Declarations
 
@@ -249,20 +253,22 @@ structure HeapCell (arch : WordSize) where
   ```
   - `.jp decl k`: pushes `(decl.fvarId, ⟨decl, state.env, state.joins⟩)` onto `state.joins` and continues with `k`. Notice `decl.fvarId` is **not** in `decl`'s own captured `joins` (non-recursive DAG, matching `Hygiene.lean` and Wasm `.block`).
   - `.jmp j args`: looks up `jc` in `state.joins`, evaluates `args` in `state.env`, checks `args.size == jc.decl.params.size`, and transitions to `code := jc.decl.value`, `env := bindParamsOver jc.env jc.decl.params vals`, `joins := jc.joins`.
-- **Strict Call Forms:**
+- **Strict Call Forms & Calling Convention:**
+  - **Declaration class & initializer order:** Artifacts carry explicit declaration metadata (`simpleGround` | `closedLazy` | `moduleInit` | `regular`) and module initializer order (`EmitC.lean:625-663,988-1006`). Zero arguments alone does **not** imply lazy caching.
+  - **Parameter erasure asymmetry:** Standard `@[extern]` calls drop **both** `.erased` and `.void` parameters, whereas ordinary Lean calls drop only `.void` (`EmitC.lean`).
   - `.fap name args`: requires `decl` found and **`args.size == decl.params.size`** (saturated only).
-    - If `args.size > 0`: pushes `.bind` frame and enters `decl` (code or `.extern`).
-    - If `args.size == 0`: consults `rt.globals` first; on hit yields cached value; on miss pushes `.cache name` frame and evaluates `decl`, marking the returned graph persistent before storing in `rt.globals`. (See Open Question Q3 for separating closed lazy constants vs. eager module initializers vs. effectful nullary decls.)
+    - If `decl` is `closedLazy`: consults `rt.globals` first; on hit yields cached value; on miss pushes `.cache name` frame and evaluates `decl`, marking the returned graph persistent before storing in `rt.globals`.
+    - Otherwise pushes `.bind` frame and enters `decl` (code or `.extern`).
   - `.pap name args`: requires `decl` found and `args.size < decl.params.size`; allocates `.closure name decl.params.size args`.
   - `.fvar x args`:
-    - If `args.isEmpty`: pure local copy (`lookupValue state.env x`).
-    - If `!args.isEmpty`: consumes closure via `takeClosureApplication` (verifying `closure.arity == decl.params.size`), forms `allArgs := fixed ++ args`:
+    - **At the final impure boundary (`EmitC.lean:675`), empty `.fvar x #[]` is rejected** (ordinary variable copies are lowered before final impure LCNF); every `.fvar x args` has `args.size > 0` and consumes a closure via `takeClosureApplication` (verifying `closure.arity == decl.params.size`), forming `allArgs := fixed ++ args`:
       - If `allArgs.size < arity`: allocates enlarged `.closure name arity allArgs`.
       - If `allArgs.size == arity`: enters `decl` directly.
       - If `allArgs.size > arity`: pushes `.apply extraArgs` frame and enters `decl` with first `arity` args.
-- **`cases`**:
+- **`cases` & Discriminator Coverage:**
   - `getTag` accepts only `.object (.tagged p)` (tag `p`), `.object (.heap loc)` pointing to live `.ctor obj` (tag `obj.tag`), and narrow unsigned integer scalars (`uint8`, `uint16`, `uint32`). Rejects `float32`, `float64`, `uint64`, `usize`, `.erased`, `.reuseToken`.
   - `WellFormedAt .impure` requires distinct `cidx` alternatives and at most one trailing `.default`.
+  - **Coverage note (`EmitC.lean:857-883`, `SimpCase.lean:118`):** In Lean C emission, a 2-arm `cases` with arms `0, 1` and no `.default` executes the second arm on discriminator `2`, whereas FIR currently faults on missing arms. Either establish reachable discriminator coverage in `ImpureWellTyped` / FRO upstream invariants, or explicitly mark uncovered discriminators as source UB (`.goesWrong`) so both C and Wasm refine them cleanly.
 
 ---
 
@@ -287,27 +293,29 @@ abbrev ExternalSpec (arch : WordSize) :=
 ```
 
 **Admissibility Laws (`ExternalSpec.Admissible spec`):**
-1. **Heap WF & Monotonicity:** Every `.ok` outcome preserves `HeapWF arch`, satisfies `before.nextLocation ≤ after.nextLocation`, preserves `globals` and persistence of all global-reachable cells, and returns a value well-typed at `request.resultType`.
-2. **Framing:** Every location outside the transitive reachable footprint of `request.args` is completely untouched (value, `rc`, `persistent`, `live` unchanged). Borrowed arguments (`paramBorrows[i] = true`) are not decremented below their entry count.
-3. **Address-Renaming Equivariance (Parametricity):** For any bijective `AddressRenaming ρ` relating `(req₁, rt₁)` and `(req₂, rt₂)` on the reachable footprint of `req₁.args`, every outcome `out₁` permitted on `(req₁, rt₁)` has an outcome `out₂` permitted on `(req₂, rt₂)` related by an extension `ρ' ⊇ ρ` covering freshly allocated locations.
-4. **Unified Failure Semantics:** Both relational `Step` and executable `executeStep` transition to `.done (observe (.fault f))` when `spec` produces `.fault f` (eliminating the stuck-vs-fault split).
+1. **Totality / Explicit Refusal:** At every reachable well-typed request, `spec` either permits an `.ok` outcome or an explicit `.fault` refusal (never silently stuck).
+2. **Heap WF & Monotonicity:** Every `.ok` outcome preserves `HeapWF arch`, satisfies `before.nextLocation ≤ after.nextLocation`, preserves `globals` and persistence of all global-reachable cells, and returns a value well-typed at `request.resultType`.
+3. **Pre-Existing Framing, Fresh Allocation, & Caller-Share Preservation:** Every pre-existing location (`< before.nextLocation`) outside the transitive reachable footprint of `request.args` is untouched (value, `rc`, `persistent`, `live` unchanged); freshly allocated locations (`≥ before.nextLocation`) are allowed; when an argument overlaps with caller-held shares (owned or borrowed), the caller's remaining reference shares and borrowed arguments (`paramBorrows[i] = true`) are preserved.
+4. **Address-Renaming Equivariance (Parametricity):** For any bijective `AddressRenaming ρ` relating `(req₁, rt₁)` and `(req₂, rt₂)` on the reachable footprint of `req₁.args`, every outcome `out₁` permitted on `(req₁, rt₁)` has an outcome `out₂` permitted on `(req₂, rt₂)` related by an extension `ρ' ⊇ ρ` covering freshly allocated locations.
+5. **Unified Failure Semantics:** Both relational `Step` and executable `executeStep` transition to `.done (observe (.fault f))` when `spec` produces `.fault f` (eliminating the stuck-vs-fault split). Target hosts may **not** claim OOM/resource exhaustion arbitrarily — only with operation-specific evidence tied to the actual failing allocation/operation.
 
 ### 5.2 Snapshot Traces & CompCert-Style `Behaves` / `Refines`
 
-- **Snapshot `ExternalEvent`:** Instead of storing mutable `Location` pointers in `rt.trace`, an external event records an **immutable `ObservableValue` snapshot** of its arguments and result (deep-reading reachable data at the instant of the external call). This prevents later mutations or `reuse` from altering past trace observations.
+- **Before/After Snapshot `ExternalEvent`:** Instead of storing mutable `Location` pointers in `rt.trace`, an external event records an **immutable `ObservableValue` snapshot of its arguments taken BEFORE the external call and its result taken AFTER the external call**. This prevents later mutations or `reuse` from altering past trace observations.
 - **No `Location`s in observable faults:** `RuntimeFault` omits raw `Location` integers from the public `Observation` (keeping locations only in optional debug traces), making `RuntimeFault` equality exact without address-renaming collisions.
-- **Behavioral Refinement:** Define `Behaves spec state beh` with three behaviors:
-  - `.terminates (trace : Array ObservableEvent) (world : Nat) (result : ObservableValue)`
-  - `.diverges (trace : Stream/Prefix of ObservableEvent)` (ranked / coinductive or unbounded finite prefix agreement)
-  - `.goesWrong (fault : RuntimeFault)`
+- **Defined Failures vs. Excluded Source Errors (UB):** Clearly distinguish:
+  - **`.terminates (trace : Array ObservableEvent) (world : Nat) (result : ObservableValue)`** — normal return with exact declared ABI result, world, trace, and reachable heap;
+  - **`.definedFail (trace : Array ObservableEvent) (world : Nat) (kind : DefinedFailure)`** — observable defined failure (explicit panic / external refusal / operation-evidenced resource exhaustion) retaining the exact visible event prefix and world up to failure;
+  - **`.diverges (trace : Coinductive/Prefix Stream of ObservableEvent)`** — covers **both** reactive infinite traces and **silent divergence** (one infinite run producing a finite trace prefix);
+  - **`.goesWrong (fault : RuntimeFault)`** — excluded undefined source errors (type mismatch, dangling deref, malformed IR, uncovered `cases` discriminator).
 - **Compiler Correctness Contract (`Refines`):**
-  > For every well-typed program `p`, every admissible entry invocation `(entry, args)` with related initial store and sufficient **invocation-scoped finite resource headroom** (Wasm32 address space + 32-bit RC headroom):
-  > if the source does **not** go wrong (`.goesWrong`), then every target behavior (termination with exact declared ABI result + world + trace + reachable heap, or divergence) matches a source behavior, and the target never traps.
+  > For every compiled artifact with fixed `(entry, abi)` and legal related entry inputs (requiring **no** upfront future execution budget merely to enter):
+  > if the source does **not** go wrong (`.goesWrong`), then every target behavior (normal termination, silent or reactive divergence, or operation-evidenced resource exhaustion with matching visible prefix/world) refines a source behavior (or valid operation-evidenced exhaustion of a source prefix), and the target never traps on undefined behavior.
   - For deterministic subsets (such as `UnifiedFragment` and `ScalarRouting` with deterministic external providers), forward + backward agreement coincide (CompCert backward-from-forward theorem).
 
 ---
 
-## 6. Upstream/Downstream Contract Split (FRO ↔ FIR)
+## 6. Proposed Upstream/Downstream Contract Split (FRO ↔ FIR — Pending FRO Agreement)
 
 ### What FRO's `Lean → Final Impure LCNF` Proof Establishes
 1. **Structural Well-Formedness (`ImpureWellTyped program`):**
@@ -329,10 +337,10 @@ abbrev ExternalSpec (arch : WordSize) :=
 
 ---
 
-## 7. Open Design Questions for FRO & Reviewer Sign-Off
+## 7. Open Design Questions & Astra Review Resolutions (for FRO Sign-Off)
 
-1. **Q1 — Constructor tag upper bound:** Should `WellFormedAt .impure` require `info.cidx < 244` (matching Lean's C `uint8_t m_tag` reservation `0..243`) or allow up to `arch.maxTaggedPayload` for nullary and `< 2^32` for heap constructors?
-2. **Q2 — `reuse` scalar/usize field state:** Lean's `EmitC.lean:601-611` leaves reused `usize` and `scalar` bytes untouched (old bytes remain until overwritten by `uset`/`sset`). Setting them to `none` in `reuse` is strictly safer (catches any uninitialized read after reuse as a source fault, which C and Wasm both refine!). Confirm with FRO that `ExpandResetReuse` always rewrites every scalar/usize field read after `reuse` so `none` initialization is faithful.
-3. **Q3 — Nullary declarations (`args.isEmpty`):** Should `Program` carry an explicit declaration kind tag (`simpleGround` | `closedLazy` | `moduleInit` | `regular`), matching `EmitC.lean:625-636,988-1006`, so FIR knows which nullary declarations are lazy-cached persistent constants versus eager/effectful functions?
-4. **Q4 — `Int` representation across externals:** Should small `Int`s be canonically tagged in `arch` (31-bit signed `[-2^30, 2^30 - 1]` on `bits32`, 32-bit signed `[-2^31, 2^31 - 1]` on `bits64`, matching Lean's `lean_int_to_int` / `lean_box` on 64-bit) or kept purely abstract behind `ExternalSpec`?
+1. **Q1 — Constructor tag & C-profile layout bounds (Amended per Astra review):** Separate **heap constructor tag (`≤ 243`)** from **immediate nullary payload (`≤ arch.maxTaggedPayload`)**. For the C profile (`lean.h:118,133-134,864-865,893`), also record `objectFields ≤ 255` and total scalar area `usize * arch.wordBytes + ssize ≤ 1023`. Confirm with FRO whether `WellFormedAt .impure` enforces these bounds directly or via target-profile predicates.
+2. **Q2 — `reuse` scalar/usize field state (Resolved per Astra review against Lean `v4.37.0-rc2`):** **Must preserve initialized `usize`/`scalar` bytes on successful reuse.** `Passes.lean:144-158` runs `ExpandResetReuse` before `saveImpure`, and `ExpandResetReuse.lean:148-180,220-238,262-281` explicitly omits self `uset`/`sset` on the fast path. Add a differential test with one projected scalar/usize field stored unchanged and another modified, across both shared and exclusive paths. Also confirm raw `reset`/`reuse` vs expanded join/erased separation and `dec` with `objs?` (`lean_dec_ref_known`).
+3. **Q3 — Nullary declarations, calling convention, & `cases` coverage (Amended per Astra review):** Artifacts must carry declaration class (`simpleGround` | `closedLazy` | `moduleInit` | `regular`) and initializer order (`EmitC.lean:625-663,988-1006`) — zero args alone ≠ cached. Confirm with FRO: (a) standard extern calls drop `erased` + `void` while ordinary calls drop `void`; (b) empty `.fvar` is rejected at the final impure boundary (`EmitC.lean:675`); (c) reachable discriminator coverage for `cases` (since C 2-arm `cases` falls through to arm 1 on tag 2, `EmitC.lean:857-883`, `SimpCase.lean:118`).
+4. **Q4 — `Int` representation across externals (Resolved per Astra review):** Keep signed `Int` semantic in `Fir/LeanIR/` and prove the canonical encoding at the boundary. `lean.h:1923-1968` confirms `[-2^30, 2^30 - 1]` on `bits32` (payload of `-1` is `2^31 - 1`) and `[-2^31, 2^31 - 1]` on `bits64` (payload of `-1` is `2^32 - 1`).
 5. **Q5 — `Arch` instantiation & multi-target reuse (Resolved by maintainer, 2026-12-23):** FIR completes the **Pure Wasm32 (`arch = .bits32` / `wasm32-lean32`)** proof first (retiring `wasm32-lean64` and declining Wasm64 `memory64`), while designing the `Fir/LeanIR/` semantics, `TypedImpureProgram`, and top-level compiler simulation/refinement theorem infrastructure **parametrically in `arch : WordSize` (`bits32` | `bits64`)** so the same infrastructure and theorems can target **`arm64`** and **`x86_64`** 64-bit semantics later; see [wasm-model-32-vs-64-adr.md](wasm-model-32-vs-64-adr.md). Confirm with FRO that parametric `bits32` + `bits64` LCNF semantics is the shared upstream handshake.

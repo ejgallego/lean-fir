@@ -1,7 +1,7 @@
 # FIR v2 Theorem Architecture, Salvage Manifest, and Blueprint Reset Plan
 
-- **Status:** Phase 1 execution blueprint — merges the primary Blueprint audit and the second-opinion re-scan (`Gemini Neon Medium`).
-- **Pre-cleanup Archive:** Git tag `archive/pre-phase0-main` (`dcd05d809`) preserves all 1,240 pre-cleanup Blueprint files and 1,887 nodes.
+- **Status:** Phase 1 execution blueprint — merges the primary Blueprint audit, second-opinion re-scan, and **Astra's independent 1,240-file source review (`FIR-ASTRACOD-COORDAGY-20261223-123149`)**.
+- **Pre-cleanup Archive:** Git tag `archive/pre-phase0-main` (`dcd05d809`) preserves all 1,240 pre-cleanup Blueprint files and 1,891 source labels.
 
 ---
 
@@ -11,35 +11,50 @@ FIR v1 failed to converge because the W6 central simulation (`ConcreteStructured
 
 FIR v2 replaces that with **one single, incrementally extended compiler theorem** living in proper library modules (`Fir/` and `integration/talos/FirTalos/`), never in `blueprint/FirBlueprint/Targets/`:
 
-### 1.1 Core Theorem Signature (Target Shape)
+### 1.1 Core Theorem Signature (Target Shape — Amended per Astra Review & Multi-Target ADR)
+
+Separate four concerns cleanly — **pipeline provenance**, **static typing (`TypedImpureProgram arch`)**, **backend support**, and **actual compiler output (`CompiledArtifact`)** — and state the public behavioral theorem directly for **actual returned pipeline artifacts** (fixing one returned artifact, export, and ABI before any invocation, with no future execution budget required merely to enter), deriving fragment coverage separately:
 
 ```lean
-/-- Sound static judgment on Final Impure LCNF (evolved from UnifiedFragment + ScalarRouting). -/
+/-- Backend-independent static judgment on Final Impure LCNF, parametric in `arch : WordSize`
+    (`bits32` for Wasm32 now; `bits64` for future `arm64` / `x86_64` backends). -/
 structure TypedImpureProgram (arch : WordSize) (program : ImpureProgram) (entry : Name) : Prop
 
-/-- 1. Compilation Acceptance: fixed module/export/ABI chosen before any invocation inputs. -/
-theorem compile_acceptance
-    (hProg : TypedImpureProgram arch program entry) :
-    ∃ (symbolic : Fir.Wasm.Module) (target : AdaptedModule) (hosts : ResolvedHosts),
-      lowerSupported program = .ok symbolic ∧
-      validateModule symbolic = .ok () ∧
-      FirTalos.adapt symbolic = .ok target ∧
-      FirTalos.Concrete.resolveHosts symbolic = .ok hosts
+/-- Concrete compiled artifact carrying the fixed export, ABI, and target image. -/
+structure CompiledArtifact (backend : TargetBackend arch) (program : ImpureProgram) (entry : Name) where
+  artifact : backend.Artifact
+  exportSymbol : backend.Export
+  abi : EntryAbi arch
+  compiled : backend.compile program entry = .ok (artifact, exportSymbol, abi)
 
-/-- 2. Invocation-Budgeted Observation Agreement (returns + divergence + faults). -/
-theorem compile_observation_agreement
+/-- 1. Public Behavioral Refinement (for actual pipeline outputs on compiler success):
+    Fixes one artifact/export/ABI, constructs related starts for every legal input without
+    needing an upfront future-execution budget, and establishes refinement for terminating
+    returns, silent/reactive divergence, and operation-evidenced resource exhaustion
+    (excluding undefined source errors `.goesWrong`). -/
+theorem compile_refines
     (hProg : TypedImpureProgram arch program entry)
-    (hComp : CompiledArtifact program entry symbolic target hosts)
+    (hArt  : CompiledArtifact backend program entry)
     (hExt  : ExternalPairRefines extSpec sourceExt targetExt)
-    (hEntry : TypedEntryInvocation hComp sourceInit targetInit budget) :
-    ObservationAgreement sourceExt targetExt hComp sourceInit targetInit budget
+    (hArg  : LegalEntryInput hArt.abi sourceArgs) :
+    ∃ targetInit, RelatedEntryStart hArt sourceArgs targetInit ∧
+      BehavioralRefinement sourceExt targetExt hArt sourceArgs targetInit
+
+/-- 2. Separate Coverage Theorem (Wasm32 / future arm64 / x86_64):
+    Every supported `TypedImpureProgram` produces a `CompiledArtifact` (lower + validate +
+    adapt + resolveHosts at `arch = .bits32` for Talos Wasm32). -/
+theorem compile_coverage
+    (hProg : TypedImpureProgram arch program entry)
+    (hSupp : backend.Supported program entry) :
+    Nonempty (CompiledArtifact backend program entry)
 ```
 
-**Why this fixes every v1 failure mode:**
+**Why this fixes every v1 failure mode (and Astra's review findings):**
 - **Fixes `UnboxRefutation`:** `TypedImpureProgram` enforces directional ABI refinement and finite `ScalarType` matching on `box`/`unbox`/`sproj`/`sset`.
-- **Fixes `NatFragmentVacuity`:** Allocation space (`budget`) and 32-bit RC headroom are **invocation-scoped** (computed from the execution / entry), never quantified uniformly over unreachable or near-full heaps.
-- **Fixes `UnpaidBoundary`:** `ExternalPairRefines` explicitly constrains both successful responses **and** exhaustion traps.
-- **Fixes partial-correctness blind spots:** `ObservationAgreement` covers terminating returns (exact declared ABI, world, snapshot trace, reachable heap), non-termination/divergence (ranked simulation from `ScalarRouting`), and semantic faults/traps (T4).
+- **Fixes `NatFragmentVacuity` & upfront-budget trap:** Entry construction requires **no** upfront future execution budget; resource exhaustion (Wasm32 address space / 32-bit RC) is handled at the **actual failing operation/prefix** with operation-specific evidence, never quantified uniformly over unreachable heaps.
+- **Fixes `UnpaidBoundary`:** `ExternalPairRefines` forbids any host from claiming OOM arbitrarily without operation-specific evidence, and requires either a response or an explicit refusal at reached requests.
+- **Fixes partial-correctness & fault-split ambiguity:** `BehavioralRefinement` separates excluded source UB (`.goesWrong`) from defined observable failures (preserving visible trace prefix & world), normal returns (exact declared ABI), and both reactive and silent divergence (ranked simulation).
+- **Multi-target reuse (`wasm32`, `arm64`, `x86_64`):** `TypedImpureProgram`, `CompiledArtifact`, `BehavioralRefinement`, and `Source{Fuel,Safety,Meter}` / `ExternalReplay` are parametric in `arch : WordSize` and `backend : TargetBackend arch`; Talos instantiates them at `arch = .bits32`.
 
 ### 1.2 Staged Language Tiers (Extending the Same Theorem)
 
@@ -64,21 +79,23 @@ Keep in a dedicated library/test module (e.g., `integration/talos/FirTalos/Count
 4. **Scalar representation limits** (`ScalarFragmentAcceptance.lean` / `ScalarFragmentPreservation.lean`: `wideScalarCasesRejected`, `annotatedScalarProgramsNeedRepresentationChecks`, `objectFieldTypingDoesNotSuffice`).
 5. **Reuse acceptance & release counterexamples** (`ReuseFragmentAcceptance.lean`, `ReuseFragmentTrackedPreservation.lean`: `reuseFragmentCompilerAcceptance_refuted`, `reuseValidation_iff_tracked`, `trackedReuseUniversalPreservation_refuted`).
 6. **Closure/PAP ABI-gap & tagged-PAP counterexamples** (`UnifiedReuseClosureExtension.lean` L300–462: `taggedHeapReturn_impossible`, `taggedPartialApplication_boundary`, `saturatedClosureCandidate_boundary`).
-7. **Array capacity & wasm32 overflow boundaries** (`UnifiedCapacityRejection.lean`, `ResidentArrayWasmBytesCapacityBoundary.lean`: `zeroCapacityCompiledExportTraps`, `residentArrayCapacityBoundary` at `cap = 536870908`).
-8. **Unpaid OOM handler ambiguity** (`UnpaidBoundary.lean`, `UnpaidUniversal.lean`: `Unpaid.arbitrary`, `Unpaid.robust`).
-9. **RC 32-bit overflow & void-operand probes** (`UnifiedIncrementOverflowTrace.lean`, `Tests/ErasureProbe.lean`, `Tests/LiveMatcherProbe.lean`, `PapPadAcceptance.lean` L448–672 `padded_adapt_rejects_duplicate_printed`).
+7. **Array capacity & wasm32 overflow boundaries** (`UnifiedCapacityRejection.lean`, `ResidentArrayWasmBytesCapacityBoundary.lean`: `zeroCapacityCompiledExportTraps`, `residentArrayCapacityBoundary` — note: recompute layout thresholds when migrating from `wasm32-lean64` to Pure Wasm32 `bits32`).
+8. **Unpaid OOM handler ambiguity & host-choice/staging controls** (`UnpaidBoundary.lean`, `UnpaidUniversal.lean`: `Unpaid.arbitrary`, `Unpaid.robust`; plus `EffectfulNamedReturn.lean:858,1041` for host-choice/order controls — still imported by `Tests/FirstRequest.lean` — and `RootedPaidExternalExamples.lean:1582,2359` for staging-vs-reply and same-store distinct closure witnesses).
+9. **RC 32-bit overflow, void-operand probes, & minimal duplicate-printed-name rejection** (`UnifiedIncrementOverflowTrace.lean`, `Tests/ErasureProbe.lean`, `Tests/LiveMatcherProbe.lean`, and a **standalone minimal extraction** of `PapPadAcceptance.lean:600-619` `padded_adapt_rejects_duplicate_printed` — do **not** pull `PapPadAcceptance.lean` wholesale, which blows P0's closure from 285 to 816 files!).
+10. **Zero-import address-space impossibility** (`AddressSpaceZero.lean`: `safety_iff`, `impossible_at_entry` — promoted to `FirTalos/Counterexamples/AddressSpaceZero.lean`).
 
 ### P1 — Promote Out of `blueprint/FirBlueprint/Targets/` Into Real Libraries
 
 | Step | Source Files in `blueprint/FirBlueprint/` | LOC | Target Location | Refactoring Needed |
 |---|---|---:|---|---|
-| **1a** | `Targets/SourceFuel.lean`, `SourceSafety.lean`, `SourceMeter.lean`, `ExternalReplay.lean` | 484 | `Fir/LeanIR/` | Narrow single `FirTalos.ConcreteArrayExternal` import to `Fir.LeanIR.Interpreter` (0 BP deps!). |
-| **1b** | `Targets/SymbolicValidatorEquations.lean` + `noDuplicate`, `foldLocalIndex`, `foldRuntimeIndex`, `importKeysNodup`, `importNamesNodup` (from `NatFragmentAcceptance.lean` L37–370) | ~410 | `Fir/Wasm/ValidateLaws.lean` | Expose public lemmas so no downstream proof ever needs `open private firstDuplicateIndexed?`. |
-| **1c** | `Targets/WasmBinaryDecoder.lean`, `WasmDecoderEquations.lean`, `BinaryRoundTrip.lean`, `ClosedBinary.lean`, `Common.lean` | 3,388 | `integration/talos/FirTalos/Binary/` | **Zero Blueprint deps!** Direct promotion. |
-| **1d** | `Targets/ResidentArithZeroImportHost.lean`, `ResidentLinkerRefinementExecution.lean`, `ResidentBignumNatAddWasmBytesTransport.lean`, `ResidentLinkFacts.lean` | 808 | `integration/talos/FirTalos/Resident/` | General host-import elimination (`wp_hostElimination`, `wp_replaceHostImportWithDefined`). |
-| **2a** | `Targets/ScalarRouting/*.lean` (28f) + `FirstRequest.lean`, `FirstReturn.lean`, `Relay.lean` + `Tests/{ScalarRouting,Relay,FirstRequest}.lean` | 6,994 | `integration/talos/FirTalos/ScalarRouting/` | Detach `Compiler.lean`/`Image.lean` from `UnifiedFragmentModuleAcceptance` (eliminates 80-file `Nat*` chain; drops transitive footprint 65kL → ~8kL). |
-| **2b** | `Targets/Pipeline{Export,ArgNames,Arity,Values,ValidateArgs}.lean`, `Named{FirstStep,Steps,Alias,Terminal,Trace,Stack,Nullary,Evidence}.lean`, `Input{Encode,Readback,Fresh,Inverse,Allocation,Promotion,Stable,Static,Scalar,Reference}.lean`, `CountInversion.lean`, `ExportResult.lean`, `SemanticRows.lean`, `EvaluatedArguments.lean`, `ExceptBind.lean`, `PhysicalWord.lean` | ~4,300 | `integration/talos/FirTalos/Entry/` | Shared entry/codec/stack/trace infrastructure consumed by Tiers 1 & 2. |
-| **2c** | `Contracts/UnifiedFragment.lean` + `Targets/UnifiedFragment*.lean` (28f) | ~7,060 | `integration/talos/FirTalos/Unified/` (or Tier 1 successor) | Factor out the 4 lemmas borrowed from legacy `Core`/`Scalar`/`Array`/`NatAdd` before dropping legacy fragments. |
+| **1a** | `Targets/SourceFuel.lean`, `SourceSafety.lean`, `SourceMeter.lean`, `ExternalReplay.lean` | 484 | `Fir/LeanIR/` | **DONE (`f4eae4d01`)**: moved `execSteps_of_run_outOfFuel` / `execSteps_trans_exact` into `Fir.LeanIR.SourceFuel` (keeping `ConcreteArrayExternal` delegating for `TrustInventory:225`). |
+| **1b** | `Targets/SymbolicValidatorEquations.lean`, `Common.lean`, `noDuplicate`/`foldLocalIndex`/`foldRuntimeIndex`/`runtimeDeclFold` | ~410 | `Fir/Wasm/ValidateLaws.lean` + `FirTalos/ValidateLaws.lean` | **DONE (`f4eae4d01`)**: promoted pure validator equations + `CallTarget` `LawfulBEq` + `firstDuplicateIndexed_eq_none_of_nodup` (deduplicating `FunctionCtorProjectionExample.lean`). |
+| **1c** | `Targets/WasmBinaryDecoder.lean`, `WasmDecoderEquations.lean`, `BinaryRoundTrip.lean`, `ClosedBinary.lean`, `ResidentBignumNatAddWasmBytesTransport.lean`, `ResidentLinkFacts.lean` | 3,829 | `integration/talos/FirTalos/Binary/` + `FirTalos/Resident/LinkFacts.lean` | **DONE (`f4eae4d01`)**: zero Blueprint deps! Direct promotion + `setup.sh` hash pin updated. |
+| **1d** | `Targets/AddressSpaceZero.lean`, `PapResumeLift.lean` (L83), `PapResumeHalt.lean` (L46), `PapResumeCall.lean` (L29,147,166) | 423 | `FirTalos/Counterexamples/AddressSpaceZero.lean` + `FirTalos/Correctness/StructuredWasm{Lift,Halt,Call}.lean` | **Zero Blueprint deps!** Added per Astra review. |
+| **1e** | `Targets/ResidentArithZeroImportHost.lean`, `ResidentLinkerRefinementExecution.lean` | 342 | `integration/talos/FirTalos/Resident/` | General host-import elimination (`wp_hostElimination`, `wp_replaceHostImportWithDefined`); 3 cut-edges (`NatFragmentExecution`, `ResidentArithZeroImportExecution`, `ResidentLinkerRefinementPass`). |
+| **2a** | `Targets/ScalarRouting/*.lean` (28f) + `FirstRequest.lean`, `FirstReturn.lean`, `Relay.lean` + `Tests/{ScalarRouting,Relay,FirstRequest}.lean` | 6,994 | `integration/talos/FirTalos/ScalarRouting/` | **Amended per Astra review:** dropping only `Compiler → UnifiedFragmentModuleAcceptance` still leaves 269f via `Typing → UnifiedCodeOrigin → ... → UnifiedFragmentEndToEnd` AND 204f via `FirstRequest → RootedExternalBinding`. Extract `ExternalSiteRows`, `ExternalSiteShape`, `ExternalSiteCurrent.currentRows` (L26), `RootedExternalBinding.rows_directional_of_signature` (L147); split source reachability in `UnifiedCodeOrigin` before `checked` (L288, incl. `selectedAlternative`); keep `InputCanonical.checked_fresh_iff` (for `Forward:116`), `NameSpelling`, `NamedChecked`, `NamedGenerated`, `ReturnParameterKinds`. |
+| **2b** | `Targets/Pipeline{Export,ArgNames,Arity,Values,ValidateArgs}.lean`, `Named{FirstStep,Steps,Alias,Terminal,Trace,Stack,Nullary,Evidence}.lean`, `Input{Encode,Readback,Fresh,Inverse,Allocation,Promotion,Stable,Static,Scalar,Reference,Stack,Typed}.lean`, `Return{KindAt,Support}.lean`, `CountInversion.lean`, `ExportResult.lean`, `SemanticRows.lean`, `EvaluatedArguments.lean`, `ExceptBind.lean`, `PhysicalWord.lean` | ~4,600 | `integration/talos/FirTalos/Entry/` | **Amended per Astra review:** include `InputStack`, `InputTyped`, `ReturnKindAt`, `ReturnSupport`; extract `appendSourceSteps` from `CompiledPapRcCall:16` separately for `NamedNullary:129`. |
+| **2c** | `Contracts/UnifiedFragment.lean` + `Targets/UnifiedFragment*.lean` (28f) | ~7,060 | `integration/talos/FirTalos/Unified/` (or Tier 1 successor) | **Amended per Astra review:** audit all **68 distinct private name/module pairs** from 10 legacy modules in `open private` clauses (see `UnifiedFragmentAdapterAcceptance:6-22`, `PhysicalAcceptance:5-11`, `ExternalValues:12-13`) before moving! |
 | **2d** | `Targets/Closure*.lean` (28f), `Dispatch*.lean` (13f), `Call*.lean` (21f), `UnifiedUnderapplication*.lean` (5f), `Rc*.lean` (12f) | ~6,700 | `integration/talos/FirTalos/Closures/` (Tier 2 staging) | General closure ownership, retain-fold, remaining-arity, flow-step, and dispatch lemmas — preserve out of archive sweep! |
 | **2e** | `Tests/{Capacity,ErasureProbe,LiveMatcherProbe,NamedInput}.lean` | 385 | Main FIR/Talos tests | Decouple `Capacity`/`NamedInput`/`ErasureProbe` from `Unified*`/`Warm*`/`Pap*`. |
 
@@ -93,7 +110,7 @@ All preserved permanently at `archive/pre-phase0-main`:
 ## 3. Kernel-Opacity Cleanup List (`partial def`s Blocking Proofs)
 
 From scanning `Fir/Wasm/`, the following `partial def`s are kernel-opaque and block direct kernel proofs of lowering and resident linking (should be converted to structural recursion on `LCNF.Code` / `Instruction` / `List Instruction` in Phase 1–2):
-- **Tier 1 blocker (`Fir/Wasm/Lower.lean`):** `fvarUsesOnlyInFalseGuard` (L964), `fvarUsesOnlyInFalseGuardAlt` (L997), `collectRuntimeOpsInstruction` (L2886).
+- **Tier 1 blocker (`Fir/Wasm/Lower.lean`):** `fvarUsesOnlyInFalseGuard` (L964), `fvarUsesOnlyInFalseGuardAlt` (L997). *(Note per Astra review: `collectRuntimeOpsInstruction` at L2886 has only self-references — production uses total `collectRuntimeOpsFrom:2893`, so L2886 can simply be removed or ignored for proofs.)*
 - **Tier 3 blockers (`Fir/Wasm/Emit/`):** `rewriteInstruction` / `instructionContains` in `ResidentFloat.lean` (L306, 476, 754), `ResidentByteArray.lean` (L1232, 1289), `ResidentCache.lean` (L89, 274, 482, 515), `ResidentString.lean` (L2193), `ResidentArray.lean` (L714, 1409), `ResidentNatArithmetic.lean` (L1004, 1035), `ResidentFixedWidth.lean` (L773, 975, 983, 993), `ResidentNatMod.lean`, `ResidentNatShift.lean`, `ResidentFallback.lean`, `ResidentHash.lean`, `ResidentName.lean`, `ResidentPlatform.lean`, `ResidentBigNumeric.lean`, `ResidentRuntime.lean`, `ResidentUSize.lean`, `ResidentCallSite.lean`, `TailCall.lean`, `ClosureDispatch.lean`, and `Binary.lean` (`traceInstruction`, `unsignedLebPrefixSize`, `decodeU32At`, `findCodeSection?`).
 
 ---
@@ -118,39 +135,44 @@ Goal: transform `blueprint/` from a 1,887-node, 950 MiB catalog into a **clean, 
 
 **Total:** **~90–99 nodes** across **9–10 chapters** (down from 1,887 nodes / 24 chapters / 1,240 files).
 
-### VBP Evaluation Policy for the Reset
-1. **Default `autoDeps := true`** on all checked formal nodes (reversing the 1,824 `false` vs 34 `true` ratio) so VBP's actual dependency inference is genuinely tested rather than bypassed.
-2. **Keep `Targets/Admission.lean`** (the 2 intentional draft holes: `externalSpec`, `admission_of_validation`) plus standalone `UnboxRefutation` and `NatFragmentVacuity` as live VBP evaluation fixtures for `BP-FIR-02/03/05/06/11` and the frontier cases.
-3. **Track VBP tooling gaps cleanly** (statement-vs-proof status separation, retained-hypothesis vs open-obligation distinction, statement-identity drift, absolute-path `.olean` cache invalidation in `Makefile`).
-4. **Update `AGENTS.md`** link currently pointing to `blueprint/FirBlueprint/Chapters/Contribution.lean` once policy notes move to `docs/`.
+### VBP Evaluation Policy for the Reset (Amended per Astra Review)
+1. **Default `autoDeps := true`** on all checked formal nodes (reversing the 1,824 `false` vs 34 `true` ratio): remove explicit `autoDeps := false` overrides per chapter, test a cross-file helper, verify statement-vs-proof dependency separation, and preserve intentional manual `uses`.
+2. **Keep old `compiler-return-preservation` distinct from the new behavioral claim**, and note that `ScalarRouting/Correctness:158` proves routing agreement while `Visible:42,270` supplies conditional import simulation.
+3. **Keep `Targets/Admission.lean` isolated** (the 2 intentional draft holes: `externalSpec`, `admission_of_validation`) alongside standalone `UnboxRefutation` and `NatFragmentVacuity` as live VBP evaluation fixtures. Move `scripts/audit_blueprint_axioms.py:19-33,106-116` to audit promoted library modules directly (avoiding exit-2 on draft-only `Targets/` and preventing any silent zero-target pass), and update `Makefile:203-219` for relocated tests.
+4. **Track VBP tooling gaps cleanly** (statement-vs-proof status separation, retained-hypothesis vs open-obligation distinction, statement-identity drift, absolute-path `.olean` cache invalidation in `Makefile`).
+5. **Update `AGENTS.md`** link currently pointing to `blueprint/FirBlueprint/Chapters/Contribution.lean` once policy notes move to `docs/`.
 
 ---
 
-## 5. Machine-Verified Import Cut-Edges & Blueprint Link Audit
+## 5. Machine-Verified Import Cut-Edges & Blueprint Link Audit (Amended per Astra Review)
 
-Computed directly over all 1,240 `.lean` files in `blueprint/` so Codex's promotions and Blueprint prune are deterministic:
+Computed directly over all 1,240 `.lean` files in `blueprint/` (1,891 source labels matching `^:{3,}`, 87 in the 8 retained chapters):
 
 ### 5.1 Exact Import Cut-Edges per Salvage Cluster
 
-| Cluster | Seed Files (LOC) | Transitive BP Closure (LOC) | Exact Direct Cut-Edges Out of Cluster |
+| Cluster | Seed Files (LOC) | Transitive BP Closure (LOC) | Exact Direct Cut-Edges & Required Extractions |
 |---|---:|---:|---|
-| **Step 1a (`Source*`, `ExternalReplay`)** | 4 (484) | **4 (484)** | **0 cut-edges** (standalone!) |
-| **Step 1b (`SymbolicValidatorEquations`)** | 1 (75) | **1 (75)** | **0 cut-edges** (standalone!) |
-| **Step 1c (`WasmBinaryDecoder`, `BinaryRoundTrip`, `ClosedBinary`)** | 5 (3,388) | **5 (3,388)** | **0 cut-edges** (standalone!) |
-| **Step 1d (`Resident*Host`, `ResidentLinkerRefinementExecution`)** | 4 (808) | 42 (7,413) | 3 edges: `NatFragmentExecution`, `ResidentArithZeroImportExecution`, `ResidentLinkerRefinementPass` |
-| **Step 2a (`ScalarRouting/*`, `FirstRequest/Return`, `Relay`)** | 31 (6,994) | 269 (66,497) | 13 edges: `SourceFuel` (Step 1a), `Contracts.UnifiedFragment`, `Input{Canonical,Encode,Readback}`, `Named{Checked,Generated}`, `NameSpelling`, `ReturnParameterKinds`, `RootedExternalBinding`, `UnifiedCodeOrigin`, `UnifiedFragmentAcceptance`, and **`UnifiedFragmentModuleAcceptance`** (the single edge pulling in the 200-file `Nat*` chain!) |
-| **Step 2d (Tier 2 `Closure*`, `Dispatch*`, `Call*`, `UnifiedUnderapplication*`, `Rc*`)** | 79 (6,694) | 166 (28,106) | Only **8 edges**: `InputStable`, `NamedAlias`, `OriginValidationHost`, `PapFreshCaptures`, `PhysicalWord`, `UnifiedClosureAllocation`, `UnifiedClosureConsumption`, `UnifiedFragmentPreservationCore` (only `RcDecEffect`/`RcIncEffect`) |
-| **P0 Counterexamples (16 files)** | 16 (5,592) | 285 (72,142) | 21 edges; refactoring `UnboxRefutation`/`UnboxRoot` (drop `UnboxAddress`/`UnboxFinite`) and `NatFragmentVacuity` (drop `NatFragmentUniform`) directly onto `FirTalos` cuts >45k LOC of transitive sprawl |
+| **Step 1a–1d (`Source*`, `ValidateLaws`, `Binary/*`, `Transport`, `LinkFacts`, `AddressSpaceZero`, `PapResume*`)** | 15 (4,736) | **15 (4,736)** | **0 cut-edges** (standalone — Step 1a–1c already promoted in `f4eae4d01`!) |
+| **Step 1e (`ResidentArithZeroImportHost`, `ResidentLinkerRefinementExecution`)** | 2 (342) | 40 (6,947) | 3 edges: `NatFragmentExecution`, `ResidentArithZeroImportExecution`, `ResidentLinkerRefinementPass` |
+| **Step 2a (`ScalarRouting/*`, `FirstRequest/Return`, `Relay`)** | 31 (6,994) | 269 (66,497) | **Must cut BOTH** `Typing → UnifiedCodeOrigin` (split source reachability before `checked` L288, incl. `selectedAlternative`) **AND** `FirstRequest → RootedExternalBinding` (extract `ExternalSiteRows`, `ExternalSiteShape`, `ExternalSiteCurrent.currentRows` L26, `RootedExternalBinding.rows_directional_of_signature` L147), plus `Compiler → UnifiedFragmentModuleAcceptance`. Also keep `InputCanonical.checked_fresh_iff`, `NameSpelling`, `NamedChecked`, `NamedGenerated`, `ReturnParameterKinds`. |
+| **Step 2b (`Entry/*`)** | 29 (~4,600) | 199 | Needs `InputStack`, `InputTyped`, `ReturnKindAt`, `ReturnSupport`; extract `CompiledPapRcCall:16` `appendSourceSteps` separately for `NamedNullary:129`. |
+| **Step 2c (`UnifiedFragment*`)** | 28 (~7,060) | — | Audit **68 distinct private name/module pairs** from 10 legacy modules in `open private` clauses (`UnifiedFragmentAdapterAcceptance:6-22`, `PhysicalAcceptance:5-11`, `ExternalValues:12-13`). |
+| **Step 2d (Tier 2 `Closure*`, `Dispatch*`, `Call*`, `UnifiedUnderapplication*`, `Rc*`)** | 79 (6,694) | 166 (28,106) | 8 direct edges: `InputStable`, `NamedAlias`, `OriginValidationHost`, `PapFreshCaptures`, `PhysicalWord`, `UnifiedClosureAllocation`, `UnifiedClosureConsumption`, `UnifiedFragmentPreservationCore` (`RcDecEffect`/`RcIncEffect`). |
+| **P0 Counterexamples (16 files + minimal `PapPadAcceptance` extraction)** | 16 (5,592) | 285 (72,142) | Do **not** pull `PapPadAcceptance.lean` whole (blows closure to 816 files); extract minimal duplicate-printed-names rejection (`L600-619`). Refactor `UnboxRefutation`/`UnboxRoot` and `NatFragmentVacuity` directly onto `FirTalos`. |
 
 ### 5.2 Blueprint Cross-Reference Audit (8 Core Chapters → 15 Archived Chapters)
 
-The 8 kept chapters (`Introduction`, `SourceMachine`, `SourceExecution`, `Refinement`, `ScalarRouting`, `ProofScope`, `Experiment`, `Frontier`) currently define **85 nodes** and have cross-references to archived chapters that must either be **relocated (~20 foundational nodes)** or **trimmed (stale micro-fragment prose)**:
-- **Foundational nodes to relocate into `Refinement.lean` / `Counterexamples.lean` / `UnifiedCompiler.lean` (~24 nodes):**
+Counting `^:{3,}` across `blueprint/` yields **1,891 source labels** (**87** in the 8 retained chapters, including `SourceMachine:787 runtime_operation_coverage`, `let_value_constructor_coverage`, and 2 four-colon `CompilerProof` theorems):
+- **Foundational nodes to relocate (~24 core nodes):**
   - From `Provenance.lean` (2): `abi-kinds-and-carriers`, `semantic-value-at-abi`
   - From `HeapInvariant.lean` (4): `concrete-runtime-relation`, `concrete-value-relation`, `physical-argument-row`, `physical-value-relation`
-  - From `W6.lean` (~12 core): `concrete-export-termination`, `return-post`, `fault-post`, `conditional-return`, `conditional-fault`, `admission-interface`, `external-spec`, `admission-closure`, `validated-return`, `closed-export`, `fault-closure`, `resident-linking`
+  - From `W6.lean` (~12 core + **author/group declarations at `W6.lean:42-59`**): `concrete-export-termination`, `return-post`, `fault-post`, `conditional-return`, `conditional-fault`, `admission-interface`, `external-spec`, `admission-closure`, `validated-return`, `closed-export`, `fault-closure`, `resident-linking`
   - From `Consolidations.lean` (3): `admission-closure-refuted`, `successful-export-refuted`, `resident-array-wasm-bytes-capacity-boundary`
   - From `NamedEntry.lean` (2): `named-entry-stackencoder`, `named-entry-readback`
   - From `CompilerProof.lean` (1): `unified-compilation-equations` (or `compiler-input-acceptance`)
-- **Stale references to trim** during chapter cleanup: `nat-add-*`, `literal42-*`, `uint64-identity-*`, `captured-list-*`, `resident-sum-*`, `heap-miss-closure`, `provenance-closure`, and the pre-existing dangling reference `runtime_operation_coverage`.
+- **Additional cross-links to relocate/rewrite before pruning (identified by Astra):**
+  - **16 remaining cross-chapter `uses` targets** (11 in `Introduction.lean:185,209` plus `named-entry-prepare`, `external-site-static`, `paid-external-direction`, `ranked-trace-simulation`, and `unified-source-acceptance` in `ScalarRouting.lean`).
+  - **74 `bpref` and 16 ordinary `ref` targets** beyond the 24 relocated nodes.
+  - **W6 author/group declarations (`W6.lean:42-59`)** must be moved before removing `W6` chapter imports.
+- **Stale references to trim** during chapter cleanup: `nat-add-*`, `literal42-*`, `uint64-identity-*`, `captured-list-*`, `resident-sum-*`, `heap-miss-closure`, `provenance-closure`.
 
