@@ -1,0 +1,429 @@
+import Fir.LeanIR.Spec
+
+/-! Checked controls for the ownership judgment, separate from the structural
+corpus. The string is moved into a constructor, projected as a loan, retained,
+and returned after recursively releasing the constructor. -/
+namespace Fir.LeanIR.Spec.SoundnessTests
+open Lean Lean.Compiler
+open Lean.Compiler.LCNF.ImpureType (object tobject)
+
+private def x : FVarId := ⟨`x⟩
+private def y : FVarId := ⟨`y⟩
+private def z : FVarId := ⟨`z⟩
+private def info : LCNF.CtorInfo := ⟨`Box,0,1,0,0⟩
+private def box : LCNF.LetDecl .impure := ⟨y,`y,object,.ctor info #[.fvar x]⟩
+private def project : LCNF.LetDecl .impure := ⟨z,`z,object,.oproj 0 y⟩
+private def body : Code :=
+  .let box (.let project (.inc z 1 false false (.dec y 1 false false (some 1) (.return z))))
+private def identity : Decl :=
+  {name := `roundtrip,params := #[⟨x,`x,object,false⟩],levelParams := [],
+   type := object,inlineAttr? := none,value := .code body}
+private def program := Module.ofProgram ⟨#[identity]⟩
+private def ptr (l : Nat) : Value .bits32 := .object (.heap l)
+private def input : Runtime .bits32 := {heap := #[{object := .string "input"}]}
+private def initial := start program `roundtrip #[ptr 0] input
+private def deny : ExternalOracle .bits32 := fun _ _ _ => .refuse "unexpected"
+private def policy := stickyRcPolicy .bits32
+private def ownedX : Binding .bits32 := ⟨x,ptr 0,.own 0⟩
+private def movedX : Binding .bits32 := ⟨x,ptr 0,.moved⟩
+private def ownedY : Binding .bits32 := ⟨y,ptr 1,.own 0⟩
+private def movedY : Binding .bits32 := ⟨y,ptr 1,.moved⟩
+private def loanZ : Binding .bits32 := ⟨z,ptr 0,.loan⟩
+private def ownedZ : Binding .bits32 := ⟨z,ptr 0,.own 0⟩
+private def guide : Nat → Cut .bits32
+  | 2 => {vars := [ownedX]}
+  | 3 => {vars := [ownedY,movedX]}
+  | 4 => {vars := [loanZ,ownedY,movedX]}
+  | 5 => {vars := [ownedZ,ownedY,movedX]}
+  | 6 => {vars := [ownedZ,movedY,movedX]}
+  | _ => {vars := []}
+
+#guard checkModule .bits32 program
+
+private theorem movedCannotRead : ¬ Reads x (ptr 0) (guide 4).vars := by
+  have active {γ : Locals .bits32} (read : Reads x (ptr 0) γ) :
+      ∃ b ∈ γ, b.name = x ∧ b.role ≠ .moved := by
+    induction read with
+    | here ne => exact ⟨_,List.mem_cons_self,rfl,ne⟩
+    | there _ _ ih =>
+      obtain ⟨b,mem,eq,ne⟩ := ih
+      exact ⟨b,List.mem_cons_of_mem _ mem,eq,ne⟩
+  intro h
+  have := active h
+  simp [guide,movedX,ownedY,loanZ,x,y,z] at this
+
+private theorem stringInput (m : Module) : Ownership m input {owned := [0]} noSlots := by
+  have emp : Maintained m (#[] : Heap .bits32) noSlots (fun _ => 0) := by
+    exact ⟨by simp [Account,Paid,slotCount],⟨fun _ => 0,by simp [Ordered]⟩⟩
+  have paid := Maintained.alloc (obj := HeapObject.string "input") (r := fun _ => 0)
+    (by simpa [HeapObject.fields] using emp) (by trivial) (by intro j; rfl)
+  have eq : ({owned := [0]} : Roots).shares = pay (fun _ => 0) (ptr 0) := by
+    funext i; cases i <;> simp [Roots.shares,pay,ptr,Value.loc?]
+  apply Maintained.ownership
+  · rw [eq]; exact paid
+  · exact ⟨by simp,by simp [noSlots]⟩
+  · simp [Globals,input]
+
+private theorem inputOwned (m : Module)
+    (args : Roots.arguments {} m `roundtrip #[ptr 0] = {owned := [0]}) :
+    Owned m (start m `roundtrip #[ptr 0] input) [] noSlots := by
+  refine ⟨rfl,?_⟩
+  change Ownership m input (Roots.arguments {} m `roundtrip #[ptr 0]) noSlots
+  rw [args]
+  exact stringInput m
+
+private theorem beginOwned : Owned program initial [] noSlots :=
+  inputOwned program (by
+    simp [Roots.arguments,program,Module.ofProgram,Program.findDecl?,identity]; rfl)
+
+private def scope : Scope .bits32 := {env := [(x,ptr 0)], result := some .object}
+private def pairScope := boundScope scope y (ptr 1)
+private def fullScope := boundScope pairScope z (ptr 0)
+private def pairCell : HeapCell .bits32 := {object := .ctor ⟨0,#[ptr 0],#[],#[]⟩}
+private def paired : Runtime .bits32 := {heap := #[{object := .string "input"},pairCell]}
+private def retained : Runtime .bits32 :=
+  {heap := #[{object := .string "input",rc := 2},pairCell]}
+private def freed : Runtime .bits32 :=
+  {heap := #[{object := .string "input"},{pairCell with rc := 0,live := false}]}
+private def dropY : Code := .dec y 1 false false (some 1) (.return z)
+private def incZ : Code := .inc z 1 false false dropY
+private def s1 : State .bits32 := ⟨.call `roundtrip #[ptr 0],[],input⟩
+private def s2 : State .bits32 := ⟨.code scope body,[],input⟩
+private def s3 : State .bits32 := ⟨.code pairScope (.let project incZ),[],paired⟩
+private def s4 : State .bits32 := ⟨.code fullScope incZ,[],paired⟩
+private def s5 : State .bits32 := ⟨.code fullScope dropY,[],retained⟩
+private def s6 : State .bits32 := ⟨.code fullScope (.return z),[],freed⟩
+private def s7 : State .bits32 := ⟨.ret (ptr 0),[],freed⟩
+private abbrev tick := step program policy deny
+private theorem a0 : tick initial = .inr s1 := rfl
+private theorem a1 : tick s1 = .inr s2 := by rfl
+private theorem readX : (#[.fvar x] : Array Arg).mapM scope.arg = .ok #[ptr 0] := by
+  rw [Array.mapM_eq_mapM_toList]; rfl
+private theorem a2 : tick s2 = .inr s3 := by
+  simp only [tick,step,advance,s2,runCode,body,box,evalLet,readX]; rfl
+private theorem a3 : tick s3 = .inr s4 := by rfl
+private theorem a4 : tick s4 = .inr s5 := by rfl
+private theorem a5 : tick s5 = .inr s6 := by rfl
+private theorem a6 : tick s6 = .inr s7 := by rfl
+private theorem a7 : tick s7 = .inl (.terminates #[] 0 (.string "input")) := by rfl
+
+private theorem exec (k : Nat) : atTime program policy deny initial k =
+    match k with
+    | 0 => .inr initial
+    | 1 => .inr s1
+    | 2 => .inr s2
+    | 3 => .inr s3
+    | 4 => .inr s4
+    | 5 => .inr s5
+    | 6 => .inr s6
+    | 7 => .inr s7
+    | _ => .inl (.terminates #[] 0 (.string "input")) := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    rw [atTime,ih]
+    match k with
+    | 0 => exact a0
+    | 1 => exact a1
+    | 2 => exact a2
+    | 3 => exact a3
+    | 4 => exact a4
+    | 5 => exact a5
+    | 6 => exact a6
+    | 7 => exact a7
+    | _+8 => rfl
+
+private theorem ownedPath : Guided program policy deny initial guide := by
+  refine ⟨beginOwned,?_⟩
+  intro n st eq
+  rw [exec] at eq
+  match n with
+  | 0 =>
+    cases eq
+    apply Instruction.control
+    apply ControlRule.entry
+    exact ⟨rfl,⟨.refl _,fun i mem => .inl mem⟩⟩
+  | 1 =>
+    cases eq
+    apply Instruction.control
+    apply ControlRule.enter (d := identity) (env := [(x,ptr 0)]) (t := .object) (k := body)
+    · exact ⟨rfl,rfl,rfl,rfl,rfl⟩
+    · rfl
+    · refine ⟨rfl,⟨?_,?_⟩⟩
+      · simp [atCut,savedRoots,State.roots,Roots.arguments,program,Module.ofProgram,
+          Program.findDecl?,identity,locals,ownedX]; exact .refl _
+      · intro i mem; change i ∈ ([] : List Nat) at mem; contradiction
+  | 2 =>
+    cases eq
+    apply Instruction.data
+    refine DataRule.ctor (info := info) (args := #[.fvar x]) (vs := #[ptr 0]) rfl rfl
+      rfl rfl rfl ⟨readX,?_⟩ ?_ ⟨fun _ => rfl,?_⟩ {} ?_ ?_
+    · intro b mem; simp at mem; subst b; exact ⟨_,.here (by decide)⟩
+    · simp; rfl
+    · intro i mem; change i ∈ ([] : List Nat) at mem; contradiction
+    · exact .refl _
+    · exact .refl _
+  | 3 =>
+    cases eq
+    apply Instruction.data
+    refine DataRule.project (i := 1) (c := pairCell) (obj := ⟨0,#[ptr 0],#[],#[]⟩)
+      (v := ptr 0) (x := y) (idx := 0) (t := .object)
+      rfl rfl ⟨rfl,.here (by decide)⟩ rfl rfl rfl rfl rfl (.refl _) ?_
+    intro i mem
+    change i ∈ [0] at mem
+    simp at mem; subst i; exact .inr rfl
+  | 4 =>
+    cases eq
+    apply Instruction.data
+    refine DataRule.inc (v := ptr 0) ⟨rfl,.here (by decide)⟩ rfl (by decide) rfl
+      ⟨fun _ => rfl,?_⟩ (.refl _)
+    intro i mem; change i ∈ ([] : List Nat) at mem; contradiction
+  | 5 =>
+    cases eq
+    apply Instruction.data
+    refine DataRule.dec (v := ptr 1) ⟨rfl,.there (by simp [ownedZ,z,y]) (.here (by decide))⟩ rfl
+      ⟨1,pairCell,⟨0,#[ptr 0],#[],#[]⟩,rfl,rfl,rfl,rfl,rfl⟩ ?_
+      ⟨fun _ => rfl,?_⟩ (.swap 1 0 [])
+    · intro i c cell _ v mem
+      match i with
+      | 0 => cases cell; simp [retained,HeapObject.fields] at mem
+      | 1 => cases cell; simp [retained,pairCell,HeapObject.fields] at mem; subst v; rfl
+      | _+2 => simp [retained] at cell
+    · intro i mem; change i ∈ ([] : List Nat) at mem; contradiction
+  | 6 =>
+    cases eq
+    apply Instruction.control
+    refine ControlRule.result (v := ptr 0) (w := ptr 0) ⟨rfl,.here (by decide)⟩ rfl
+      ⟨rfl,⟨.refl _,?_⟩⟩
+    intro i mem; change i ∈ ([] : List Nat) at mem; contradiction
+  | 7 => cases eq; exact .finish
+  | _+8 => cases eq
+
+private theorem admissible (m : Module) : ExternalOracle.Admissible m deny := by
+  constructor
+  · intro _ _ _ _ _ _ _ _ _ _ _ e; cases e
+  · intro _ _ _ _ _ _ _ _; rfl
+
+example (wf : program.WF .bits32) :
+    StepUse program s5 s6 noSlots noSlots (locals [ownedZ,ownedY,movedX])
+      (locals [ownedZ,movedY,movedX]) ∧
+    Owned program s6 [ownedZ,movedY,movedX] noSlots := by
+  exact ⟨ownedPath.stepUse (n := 5) wf (admissible _) (exec 5) a5,
+    ownedPath.owned (n := 6) wf (admissible _) (exec 6)⟩
+
+example : Executes program policy deny `roundtrip #[ptr 0] input
+    (.terminates #[] 0 (.string "input")) :=
+  ⟨rfl,_,.finite (n := 8) (exec 8),rfl⟩
+
+private def foreignDecl : Decl := {identity with value := .extern ⟨[]⟩}
+private def host := Module.ofProgram ⟨#[foreignDecl]⟩
+private def query : Request .bits32 :=
+  ⟨`roundtrip,foreignDecl.params,.object,#[ptr 0],true,⟨[]⟩,.owned⟩
+
+#guard checkModule .bits32 host
+
+private theorem hostTyped : HostRule host query := by
+  refine ⟨rfl,rfl,⟨rfl,foreignDecl,rfl,rfl,rfl,rfl,rfl,rfl,[(x,ptr 0)],rfl,?_⟩,rfl,rfl⟩
+  rw [Array.mapM_eq_mapM_toList]; rfl
+
+-- This control invariant does not mention the reply, its heap or the oracle.
+private def emptyCut : Cut .bits32 := {vars := []}
+private inductive HostInv : State .bits32 → Cut .bits32 → Prop where
+  | entry : HostInv (start host `roundtrip #[ptr 0] input) emptyCut
+  | request : HostInv s1 emptyCut
+  | result (v rt) : HostInv ⟨.ret v,[],rt⟩ emptyCut
+
+private theorem hostRules : WellOwned host HostInv := by
+  intro st src inv pre
+  cases inv with
+  | entry =>
+    refine ⟨emptyCut,?_,?_⟩
+    · exact .control (.entry ⟨rfl,⟨.refl _,fun _ h => .inl h⟩⟩)
+    · intro p o _ next e
+      change Sum.inr s1 = Sum.inr next at e
+      cases e; exact .request
+  | request =>
+    refine ⟨emptyCut,.host query hostTyped,?_⟩
+    intro p o _ next e
+    change step host p o ⟨.call query.name query.args,[],input⟩ = _ at e
+    rw [step,hostTyped.advance_eq] at e
+    cases reply : external o query input with
+    | error err => cases err <;> rw [reply] at e <;> contradiction
+    | ok pair =>
+      obtain ⟨out,v⟩ := pair
+      rw [reply] at e
+      cases e; exact .result _ _
+  | result v rt =>
+    refine ⟨emptyCut,.finish,?_⟩
+    intro p o _ next e
+    simp only [step,advance] at e
+    cases obs : observe rt.heap v with
+    | ok => rw [obs] at e; contradiction
+    | error err => rw [obs] at e; cases err <;> contradiction
+
+example (wf : host.WF .bits32) (oracle : ExternalOracle .bits32)
+    (adm : ExternalOracle.Admissible host oracle) (b : Outcome .bits32)
+    (run : Executes host policy oracle `roundtrip #[ptr 0] input b) :
+    Fir.Compiler.Behavior.isSafe b :=
+  hostRules.safe wf adm .entry (inputOwned host (by
+    simp [Roots.arguments,host,Module.ofProgram,Program.findDecl?,foreignDecl,identity]; rfl)) run
+
+example : Executes host policy deny `roundtrip #[ptr 0] input
+    (.definedFail #[] 0 (.externalRefusal `roundtrip "unexpected")) := by
+  refine ⟨rfl,.definedFail #[] 0 (.externalRefusal `roundtrip "unexpected"),.finite (n := 2) ?_,rfl⟩
+  have argv : (foreignDecl.params.mapM fun p => need ([(x,ptr 0)].lookup p.fvarId)) =
+      .ok #[ptr 0] := by rw [Array.mapM_eq_mapM_toList]; rfl
+  have find : host.program.findDecl? `roundtrip = some foreignDecl := rfl
+  change step host policy deny s1 = _
+  have env : bindParams [] foreignDecl.params #[ptr 0] = .ok [(x,ptr 0)] := rfl
+  have ty : ImpureType.ofExpr? foreignDecl.type = some .object := rfl
+  have regular : (host.metaOf `roundtrip).initClass = .regular := rfl
+  have leaf : foreignDecl.value = .extern ⟨[]⟩ := rfl
+  unfold need at argv
+  simp [step,advance,invoke,s1,regular,find,leaf,env,ty,argv,need,ensure,bind,Except.bind]; rfl
+
+private def invalid := Module.ofProgram ⟨#[{identity with value := .code (.unreach object)}]⟩
+#guard checkModule .bits32 invalid
+
+private theorem wrong : Executes invalid policy deny `roundtrip #[ptr 0] input (.goesWrong #[]) :=
+  ⟨rfl,.goesWrong #[],.finite (n := 3) rfl,rfl⟩
+
+example (wf : invalid.WF .bits32) (g : Nat → Cut .bits32) :
+    ¬ Guided invalid policy deny (start invalid `roundtrip #[ptr 0] input) g :=
+  fun typed => executes_safe wf (admissible _) typed wrong
+
+-- Structural acceptance and valid initial ownership still allow a dangling
+-- result in hand-written code. This test uses no unreach instruction.
+private def dangling := Module.ofProgram
+  ⟨#[{identity with value := .code (.dec x 1 false false none (.return x))}]⟩
+#guard checkModule .bits32 dangling
+
+example : Owned dangling (start dangling `roundtrip #[ptr 0] input) [] noSlots ∧
+    Executes dangling policy deny `roundtrip #[ptr 0] input (.goesWrong #[]) :=
+  ⟨inputOwned dangling (by
+    simp [Roots.arguments,dangling,Module.ofProgram,Program.findDecl?,identity]; rfl),
+    rfl,.goesWrong #[],.finite (n := 5) rfl,rfl⟩
+
+-- One request and one recursive call per cycle. The stack grows without
+-- bound, so no state can repeat. Only the import's visibility will vary.
+private def unitVal : Value .bits32 := .object (.tagged 0 (by decide))
+private def loopTail : Code := .let ⟨z,`z,tobject,.fap `loop #[.fvar y]⟩ (.return z)
+private def loopBody : Code := .let ⟨y,`y,tobject,.fap `pulse #[.fvar x]⟩ loopTail
+private def loopDecl : Decl :=
+  {identity with
+    name := `loop, type := tobject,
+    params := #[⟨x,`x,tobject,false⟩], value := .code loopBody}
+private def pulse : Decl := {loopDecl with name := `pulse, value := .extern ⟨[]⟩}
+private def loops (visible : Bool) := Module.ofProgram ⟨#[loopDecl,pulse]⟩
+  (fun n => {publicIO := if n == `pulse then visible else true})
+private def beat : Event .bits32 := ⟨`pulse,#[.tagged 0],.tagged 0,7,none⟩
+private def echo : ExternalOracle .bits32 := fun _ h w => .ok unitVal h w
+private def clocked (n : Nat) : Runtime .bits32 := {trace := Array.replicate n beat, world := 7}
+private def loopScope : Scope .bits32 := {env := [(x,unitVal)], result := some .tobject}
+private def resumed := boundScope loopScope y unitVal
+private def checkpoint (n : Nat) (fr : List (Frame .bits32)) : State .bits32 :=
+  ⟨.call `loop #[unitVal],fr,clocked n⟩
+
+#guard checkModule .bits32 (loops true) && checkModule .bits32 (loops false)
+
+private theorem cycleSteps (pub : Bool) (n : Nat) (fr : List (Frame .bits32))
+    (st : State .bits32) (t : Nat)
+    (hit : atTime (loops pub) policy echo st t = .inr (checkpoint n fr)) :
+    atTime (loops pub) policy echo st (t+5) = .inr
+      (checkpoint (n+1) (.bind resumed z .tobject (.return z) :: fr)) := by
+  let take := step (loops pub) policy echo
+  let parked := Frame.bind loopScope y .tobject loopTail :: fr
+  have enter : take (checkpoint n fr) = .inr ⟨.code loopScope loopBody,fr,clocked n⟩ := rfl
+  have send : take ⟨.code loopScope loopBody,fr,clocked n⟩ =
+      .inr ⟨.call `pulse #[unitVal],parked,clocked n⟩ := by
+    have arg : (#[.fvar x] : Array Arg).mapM loopScope.arg = .ok #[unitVal] := by
+      rw [Array.mapM_eq_mapM_toList]; rfl
+    simp only [take,step,advance,runCode,evalLet,loopBody,arg]; rfl
+  have reply : take ⟨.call `pulse #[unitVal],parked,clocked n⟩ =
+      .inr ⟨.ret unitVal,parked,clocked (n+1)⟩ := by
+    have args : (pulse.params.mapM fun p => need ([(x,unitVal)].lookup p.fvarId)) =
+        .ok #[unitVal] := by rw [Array.mapM_eq_mapM_toList]; rfl
+    have find : (loops pub).program.findDecl? `pulse = some pulse := rfl
+    have env : bindParams [] pulse.params #[unitVal] = .ok [(x,unitVal)] := rfl
+    have ty : ImpureType.ofExpr? pulse.type = some .tobject := rfl
+    have leaf : pulse.value = .extern ⟨[]⟩ := rfl
+    have obs : #[unitVal].mapM (observe (clocked n).heap) = .ok #[.tagged 0] := by
+      rw [Array.mapM_eq_mapM_toList]; rfl
+    have regular : ((loops pub).metaOf `pulse).initClass = .regular := rfl
+    unfold need at args
+    simp only [take,step,advance,invoke,regular,find,leaf,env,ty,args,need,ensure,bind,Except.bind]
+    have eq : clocked (n+1) = {clocked n with trace := (clocked n).trace.push beat} := by
+      simp [clocked,Array.replicate_succ]
+    rw [eq]
+    simp only [external,echo,bind,Except.bind,obs]
+    cases pub <;> rfl
+  have resume : take ⟨.ret unitVal,parked,clocked (n+1)⟩ =
+      .inr ⟨.code resumed loopTail,fr,clocked (n+1)⟩ := rfl
+  have recur : take ⟨.code resumed loopTail,fr,clocked (n+1)⟩ =
+      .inr (checkpoint (n+1) (.bind resumed z .tobject (.return z) :: fr)) := by
+    have arg : (#[.fvar y] : Array Arg).mapM resumed.arg = .ok #[unitVal] := by
+      rw [Array.mapM_eq_mapM_toList]; rfl
+    simp only [take,step,advance,runCode,evalLet,loopTail,arg]; rfl
+  rw [atTime,atTime,atTime,atTime,atTime,hit]
+  unfold take at *
+  simp only [enter,send,reply,resume,recur]
+
+private def boot (pub : Bool) := start (loops pub) `loop #[unitVal] (clocked 0)
+
+private theorem visits (pub : Bool) (n : Nat) :
+    ∃ k fr, n ≤ k ∧ atTime (loops pub) policy echo (boot pub) k = .inr (checkpoint n fr) := by
+  induction n with
+  | zero => exact ⟨1,[],by decide,rfl⟩
+  | succ n ih =>
+    obtain ⟨k,fr,le,hit⟩ := ih
+    exact ⟨k+5,_,by omega,cycleSteps pub n fr _ k hit⟩
+
+private theorem pulsing (pub : Bool) :
+    Runs (loops pub) policy echo (boot pub) (.reacts (fun _ => beat)) := by
+  obtain ⟨b,path⟩ := runs_total (loops pub) policy echo (boot pub)
+  cases path with
+  | @finite n b stop =>
+    obtain ⟨k,fr,le,hit⟩ := visits pub n
+    have later : atTime (loops pub) policy echo (boot pub) k = .inl b := by
+      clear hit
+      induction le with
+      | refl => exact stop
+      | step _ ih => rw [atTime,ih]
+    rw [later] at hit; contradiction
+  | @silent xs tr w p quiet =>
+    obtain ⟨cut,fixed⟩ := quiet
+    obtain ⟨k,fr,le,hit⟩ := visits pub (cut+tr.size+1)
+    rw [p.atTime_eq] at hit
+    have eq := (fixed k (by omega)).1
+    rw [Sum.inr.inj hit] at eq
+    have := congrArg Array.size eq
+    simp [checkpoint,clocked] at this
+    omega
+  | @reactive xs f p loud =>
+    have hf : f = fun _ => beat := by
+      funext i
+      obtain ⟨k,fr,le,hit⟩ := visits pub (i+1)
+      rw [p.atTime_eq] at hit
+      have ev := loud.1 k i (by simp [Sum.inr.inj hit,checkpoint,clocked])
+      simpa [Sum.inr.inj hit,checkpoint,clocked] using ev.symm
+    rw [← hf]
+    exact .reactive p loud
+
+example : Executes (loops true) policy echo `loop #[unitVal] (clocked 0)
+    (.reacts (fun _ => beat)) := by
+  have inf : InfinitelyPublic (loops true) (fun _ => beat) := fun i => ⟨i,Nat.le_refl _,rfl⟩
+  exact ⟨rfl,_,pulsing true,publicBehavior_reacts 7 inf⟩
+
+example : Executes (loops false) policy echo `loop #[unitVal] (clocked 0)
+    (.silentDiverges #[] 7) := by
+  have tail : PrivateTail (loops false) (fun _ => beat) 0 := by intro i _; rfl
+  have fin : ¬ InfinitelyPublic (loops false) (fun _ => beat) := by
+    intro inf
+    obtain ⟨i,le,e⟩ := inf 0
+    rw [tail i le] at e; contradiction
+  obtain ⟨n,_,first,h⟩ := publicBehavior_silent (R := ObservableValue .bits32) (X := Empty) 7 fin
+  have : n = 0 := Nat.eq_zero_of_le_zero (first 0 tail)
+  subst n
+  exact ⟨rfl,_,pulsing false,h⟩
+
+end Fir.LeanIR.Spec.SoundnessTests

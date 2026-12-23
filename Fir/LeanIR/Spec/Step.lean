@@ -93,7 +93,7 @@ def persistAt : Nat → Heap a → Value a → Exec (Heap a)
     let h := h.setIfInBounds l { c with persistent := true, rc := 0, frozen := false }
     c.object.fields.foldlM (persistAt depth) h
 
-private def observeAt : Nat → Heap a → Value a → Exec (ObservableValue a)
+def observeAt : Nat → Heap a → Value a → Exec (ObservableValue a)
   | _, _, .erased => .ok .erased
   | _, _, .scalar s => .ok (.scalar s)
   | _, _, .object (.tagged n _) => .ok (.tagged n)

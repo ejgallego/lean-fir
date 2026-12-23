@@ -1,4 +1,5 @@
 import Fir.LeanIR.Spec
+import Fir.LeanIR.Spec.SoundnessTests
 import Fir.Validation.Corpus
 import Fir.Compiler.LCNF
 import Lean.Elab.Command
@@ -430,7 +431,7 @@ example : step emptyModule (stickyRcPolicy _) deny lend = .inr acquired ∧
       have eq : Except.ok (ε := Fault) (ptr 0) = .ok v := get
       cases eq
       funext i; cases i <;> simp [before,after,Roots.shares,pay,ptr,Value.loc?]
-    · exact ⟨by simp [acquired,sample,State.roots,after],by simp [o]⟩
+    · exact ⟨by simp [acquired,sample,State.roots,savedRoots,after],by simp [o]⟩
   exact ⟨act,step_preserves wf adm pre legal act⟩
 
 -- The mapO fast path moves the sole field out of the newest cell.
@@ -463,7 +464,7 @@ private theorem mapFind : mapModule.program.findDecl? `plain = some ident := by
   simp [mapModule,Program.findDecl?,ident,fn]
 
 private theorem mapRoots : mapCall.roots mapModule pending = {owned := [1,2]} := by
-  simp [mapCall,State.roots,Roots.arguments,mapFind,ident,fn,param]; rfl
+  simp [mapCall,State.roots,savedRoots,Roots.arguments,mapFind,ident,fn,param]; rfl
 
 private theorem mapPre : Ownership mapModule mapApply.rt (mapApply.roots mapModule pending) moved := by
   have paid : Account mapModule mapHeap moved ({owned := [1,0,2]} : Roots).shares := by

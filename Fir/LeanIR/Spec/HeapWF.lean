@@ -123,13 +123,16 @@ def Roots.arguments (r : Roots) (m : Module) (f : Name) (xs : Array (Value a)) :
   | none => xs.foldl (fun acc v => acc.add v) r
   | some d => (d.params.zip xs).foldl (fun acc (p,v) => acc.add v p.borrow) r
 
-/-- Pending over-application and entry arguments survive every intermediate
-call. A return transfers one share, unless the result is immediate or permanent. -/
-def State.roots (s : State a) (m : Module) (lexical : Roots) : Roots :=
-  let saved := s.frames.foldl (fun r frame => match frame with
+/-- Pending over-application and entry arguments survive every intermediate call. -/
+def savedRoots (m : Module) (frames : List (Frame a)) (lexical : Roots) : Roots :=
+  frames.foldl (fun r frame => match frame with
     | .apply xs => xs.foldl (fun acc v => acc.add v) r
     | .init _ _ _ f xs => r.arguments m f xs
     | _ => r) lexical
+
+/-- A return carries the declared ownership mode through the bind cut. -/
+def State.roots (s : State a) (m : Module) (lexical : Roots) : Roots :=
+  let saved := savedRoots m s.frames lexical
   match s.control with
   | .call f xs | .initialize _ f xs => saved.arguments m f xs
   | .apply fn xs => xs.foldl (fun r v => r.add v) (saved.add fn)

@@ -1,0 +1,224 @@
+import Fir.LeanIR.Spec.Traversal
+import Fir.LeanIR.Spec.StepProof
+
+/-! Live-variable ownership at a particular machine instruction. Roles
+are assigned to the actual lexical bindings in stack order. Moved values
+may remain in a runtime environment but cannot be used as operands.
+Pending argument vectors are already counted by State.roots. -/
+namespace Fir.LeanIR.Spec
+open Lean Lean.Compiler
+
+inductive Role where
+  | moved
+  | loan
+  | own (extra : Nat := 0)
+  deriving DecidableEq
+
+structure Binding (a : WordSize) where
+  name : FVarId
+  value : Value a
+  role : Role
+
+abbrev Locals (a : WordSize) := List (Binding a)
+variable {a : WordSize} {m : Module} {rt : Runtime a} {o : OpenSlots} {r s : Roots}
+  {st next : State a} {γ δ : Locals a} {i : Nat} {x : FVarId} {v : Value a}
+
+def locals : Locals a → Roots
+  | [] => {}
+  | b :: bs =>
+    let tail := locals bs
+    match b.role, b.value.loc? with
+    | .own n, some i => {tail with owned := List.replicate (n+1) i ++ tail.owned}
+    | .loan, some i => {tail with borrowed := i :: tail.borrowed}
+    | _, _ => tail
+
+def bindings (ctrl : Control a) (frames : List (Frame a)) : Env a :=
+  let active := match ctrl with | .code sc _ => sc.env | _ => []
+  active ++ frames.flatMap fun frame => match frame with
+    | .bind sc .. => sc.env
+    | _ => []
+
+def Aligned (γ : Locals a) (ctrl : Control a) (frames : List (Frame a)) : Prop :=
+  γ.map (fun b => (b.name,b.value)) = bindings ctrl frames
+
+/-- A lookup stops at the first binder, including a moved binder. -/
+inductive Reads (x : FVarId) (v : Value a) : Locals a → Prop where
+  | here {role rest} : role ≠ .moved → Reads x v (⟨x,v,role⟩ :: rest)
+  | there {b : Binding a} {rest} : b.name ≠ x → Reads x v rest → Reads x v (b :: rest)
+
+structure Operand (γ : Locals a) (sc : Scope a) (x : FVarId) (v : Value a) : Prop where
+  lookup : sc.get x = .ok v
+  live : Reads x v γ
+
+def Operands (γ : Locals a) (sc : Scope a) (args : Array Arg) (vs : Array (Value a)) : Prop :=
+  args.mapM sc.arg = .ok vs ∧ ∀ x, .fvar x ∈ args → ∃ v, Reads x v γ
+
+def atCut (m : Module) (ctrl : Control a) (frames : List (Frame a)) (γ : Locals a) : Roots :=
+  State.roots ⟨ctrl,frames,{}⟩ m (locals γ)
+
+structure Owned (m : Module) (st : State a) (γ : Locals a) (o : OpenSlots) : Prop where
+  aligned : Aligned γ st.control st.frames
+  heap : Ownership m st.rt (st.roots m (locals γ)) o
+
+theorem Reads.root (read : Reads x v γ) (pt : pointsTo v i) :
+    i ∈ (locals γ).owned ++ (locals γ).borrowed := by
+  unfold pointsTo at pt
+  induction read with
+  | @here role rest ne =>
+    cases role <;> simp [locals,pt] at *
+  | @there b rest _ _ ih =>
+    cases b with
+    | mk name value role =>
+      cases role <;> cases h : value.loc? <;> simp [locals,h] at * <;> grind
+
+private theorem inArguments (f : Name) (vs : Array (Value a)) (m : Module)
+    (prev : i ∈ r.owned ++ r.borrowed) :
+    i ∈ (r.arguments m f vs).owned ++ (r.arguments m f vs).borrowed := by
+  have add (r : Roots) (v : Value a) (b : Bool) (h : i ∈ r.owned ++ r.borrowed) :
+      i ∈ (r.add v b).owned ++ (r.add v b).borrowed := by
+    cases e : v.loc? <;> cases b <;> simp [Roots.add,e] at * <;> grind
+  unfold Roots.arguments
+  split <;> simp only [← Array.foldl_toList]
+  all_goals
+    generalize Array.toList _ = xs
+    induction xs generalizing r with
+    | nil => exact prev
+    | cons _ _ ih => exact ih (add _ _ _ prev)
+
+theorem Owned.live {sc : Scope a} {body : Code} {fr : List (Frame a)}
+    (ok : Owned m ⟨.code sc body,fr,rt⟩ γ o) (read : Reads x v γ) (pt : pointsTo v i) :
+    LiveAt rt.heap i := by
+  apply ok.heap.rootsLive i
+  have mem := read.root pt
+  simp only [State.roots,savedRoots]
+  generalize locals γ = r at *
+  clear ok
+  induction fr generalizing r with
+  | nil => exact mem
+  | cons frame fr ih =>
+    apply ih
+    cases frame with
+    | bind | ground | cache => exact mem
+    | init => exact inArguments _ _ _ mem
+    | apply xs =>
+      dsimp only
+      rw [← Array.foldl_toList]
+      generalize xs.toList = ys
+      induction ys generalizing r with
+      | nil => exact mem
+      | cons v _ ih =>
+        apply ih
+        cases e : v.loc? <;> simp [Roots.add,e] at * <;> grind
+
+private theorem sponsor {h : Heap a} (pos : slotCount h o i > 0) :
+    ∃ j c b v, h[j]? = some c ∧ c.live ∧ c.object.fields[b]? = some v ∧
+      o j b = false ∧ pointsTo v i := by
+  apply Classical.byContradiction
+  intro none
+  have zero (j : Nat) : outgoing o j i h[j]? = 0 := by
+    cases e : h[j]? with
+    | none => rfl
+    | some c =>
+      by_cases lc : c.live
+      · simp only [outgoing,lc,↓reduceIte,List.countP_eq_zero]
+        intro b _ bad
+        simp only [Bool.and_eq_true,Bool.not_eq_true',beq_iff_eq] at bad
+        cases ev : c.object.fields[b]? with
+        | none => simp [ev] at bad
+        | some v =>
+          exact none ⟨j,c,b,v,e,lc,ev,bad.1,by simpa [pointsTo,ev] using bad.2⟩
+      · simp [outgoing,lc]
+  unfold slotCount at pos
+  simp only [zero] at pos
+  generalize List.range h.size = xs at pos
+  induction xs <;> simp_all
+
+theorem Ownership.permissions (ok : Ownership m rt r o) : Permissions rt.heap o r := by
+  constructor
+  · intro i mem
+    obtain ⟨c,old,loan⟩ := ok.loans i mem
+    obtain ⟨_,e,lc⟩ := ok.rootsLive i (List.mem_append_right _ mem)
+    rw [old] at e; cases e
+    rcases loan with paid | edge | permanent
+    · exact .inl paid
+    · exact .inr (.inl (sponsor edge))
+    · exact .inr (.inr ⟨c,old,lc,permanent⟩)
+  · intro i j openAt
+    obtain ⟨c,obj,old,ex,no,yes,eq,lt⟩ := ok.opened i j openAt
+    simp [HeapCell.exclusive] at ex
+    have rc := (ok.coherent i c old ex.1.1.1).2
+    have pos := List.count_pos_iff.mpr yes
+    simp [ex.1.1.2,ex.1.2,ex.2] at rc
+    refine ⟨by omega,by omega,no,fun d e => ?_⟩
+    rw [old] at e; cases e; exact ⟨ex.1.1.2,ex.1.2,obj,eq,lt⟩
+
+/-- At a control-only transfer all shares survive. Loans can be forgotten
+or forwarded. A new loan may point to a retained owner without open slots. -/
+structure Move (o : OpenSlots) (r s : Roots) : Prop where
+  owners : s.owned.Perm r.owned
+  loans : ∀ i ∈ s.borrowed, i ∈ r.borrowed ∨ (i ∈ s.owned ∧ Closed o i)
+
+theorem Move.shares (mv : Move o r s) : s.shares = r.shares :=
+  funext fun i => mv.owners.count_eq i
+
+theorem Move.rights (mv : Move o r s) (pre : Ownership m rt r o) :
+    Permissions rt.heap o s := by
+  have same i : s.owned.count i = r.owned.count i := congrFun mv.shares i
+  constructor
+  · intro i mem
+    rcases mv.loans i mem with old | ⟨yes,_⟩
+    · rcases pre.permissions.borrow i old with owned | rest
+      · exact .inl (List.count_pos_iff.mp (by rw [same]; exact List.count_pos_iff.mpr owned))
+      · exact .inr rest
+    · exact .inl yes
+  · intro i j op
+    obtain ⟨one,none,no,good⟩ := pre.permissions.openSlot i j op
+    refine ⟨(same i).trans one,none,fun h => ?_,good⟩
+    rcases mv.loans i h with bad | ⟨_,closed⟩
+    · exact no bad
+    · rw [closed j] at op; contradiction
+
+def Anchored (s : Roots) : Prop := ∀ i ∈ s.borrowed, i ∈ s.owned
+
+theorem Anchored.rights (h : Heap a) (ok : Anchored s) : Permissions h noSlots s :=
+  ⟨fun l n => .inl (ok l n),by simp [noSlots]⟩
+
+variable {policy : ExclusivityPolicy a} {oracle : ExternalOracle a} {p : OpenSlots}
+
+/-- The conclusion exposes the next instruction's concrete binding table.
+The current rule never takes a successful step or StepUse as input. -/
+inductive Progress (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
+    (st : State a) (γ δ : Locals a) (o p : OpenSlots) : Prop where
+  | done {b} : step m policy oracle st = .inl b → Fir.Compiler.Behavior.isSafe b →
+      Progress m policy oracle st γ δ o p
+  | more {next : _} : step m policy oracle st = .inr next →
+      StepUse m st next o p (locals γ) (locals δ) → Owned m next δ p →
+      Progress m policy oracle st γ δ o p
+
+theorem Progress.safe (ok : Progress m policy oracle st γ δ o p) (t : Array (Event a)) :
+    step m policy oracle st ≠ .inl (.goesWrong t) := by
+  intro bad
+  cases ok with
+  | done act safe => rw [act] at bad; cases bad; exact safe
+  | more act => rw [act] at bad; contradiction
+
+theorem progress_more (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
+    (pre : Owned m st γ o) (act : advance m policy oracle st = .ok (.inr next))
+    (align : Aligned δ next.control next.frames)
+    (transfer : Transfer m st next o p (st.roots m (locals γ)).shares
+      (next.roots m (locals δ)).shares)
+    (rights : Permissions next.rt.heap p (next.roots m (locals δ))) :
+    Progress m policy oracle st γ δ o p := by
+  have run : step m policy oracle st = .inr next := by rw [step,act]
+  have use : StepUse m st next o p (locals γ) (locals δ) :=
+    ⟨⟨_,_,_,_,.refl,transfer,.refl⟩,rights⟩
+  exact .more run use ⟨align,step_ownership wf adm pre.heap use run⟩
+
+/-- A syntax-directed control transfer chooses a new annotation of the
+destination registers. No destination heap enters this judgment. -/
+structure Rebind (m : Module) (src : Roots) (o : OpenSlots)
+    (ctrl : Control a) (frames : List (Frame a)) (δ : Locals a) : Prop where
+  aligned : Aligned δ ctrl frames
+  move : Move o src (atCut m ctrl frames δ)
+
+end Fir.LeanIR.Spec
