@@ -1,7 +1,7 @@
-import Lean.Expr
+import Lean.Compiler.LCNF.Basic
 
 /-!
-# Target word-size parameters and finite Impure LCNF type surface
+# Target word-size parameters, object layout profiles, and finite Impure LCNF types
 
 Shared target-independent definitions parameterized by `WordSize` (`bits32` for
 Pure Wasm32 and `bits64` for future `arm64` / `x86_64` backends and 64-bit C
@@ -11,11 +11,18 @@ differential checks). Bounds match Lean `v4.37.0-rc2` (`lean.h`).
 namespace Fir.LeanIR
 
 open Lean
+open Lean.Compiler
 
 /-- Machine pointer / `USize` word width. -/
 inductive WordSize where
   | bits32
   | bits64
+  deriving DecidableEq, BEq, Hashable, Repr, Inhabited
+
+/-- Target byte ordering for multi-byte scalar loads/stores (`sproj`/`sset`). -/
+inductive Endianness where
+  | little
+  | big
   deriving DecidableEq, BEq, Hashable, Repr, Inhabited
 
 namespace WordSize
@@ -46,14 +53,6 @@ def smallIntMax : WordSize → Int
   | .bits32 => (2 ^ 30 : Int) - 1
   | .bits64 => (2 ^ 31 : Int) - 1
 
-/-- Maximum heap constructor tag reserved by Lean's object header (`0..243`,
-distinct from `maxTaggedPayload` for nullary immediate constructors). -/
-def maxHeapCtorTag : Nat := 243
-
-/-- Lean C runtime profile bounds for heap constructors (`lean.h:118,133-134,864-865,893`). -/
-def maxCProfileObjectFields : Nat := 255
-def maxCProfileScalarAreaBytes : Nat := 1023
-
 /-- Check whether a signed `Int` fits the canonical tagged immediate range. -/
 def isSmallInt (arch : WordSize) (value : Int) : Bool :=
   decide (arch.smallIntMin ≤ value ∧ value ≤ arch.smallIntMax)
@@ -62,20 +61,84 @@ def isSmallInt (arch : WordSize) (value : Int) : Bool :=
 on `bits32` and `2^32 - 1` on `bits64`, matching `lean.h:1923-1968`). -/
 def encodeSmallIntPayload (arch : WordSize) (value : Int) : Nat :=
   match arch with
-  | .bits32 => Int.toNat (value.emod (2 ^ 31 : Int))
-  | .bits64 => Int.toNat (value.emod (2 ^ 32 : Int))
+  | .bits32 => Int.toNat (value % (2 ^ 31 : Int))
+  | .bits64 => Int.toNat (value % (2 ^ 32 : Int))
+
+/-- Inverse of `encodeSmallIntPayload` on canonical tagged small `Int` payloads. -/
+def decodeSmallIntPayload (arch : WordSize) (payload : Nat) : Int :=
+  match arch with
+  | .bits32 =>
+      if payload < 2 ^ 30 then Int.ofNat payload
+      else Int.ofNat payload - (2 ^ 31 : Int)
+  | .bits64 =>
+      if payload < 2 ^ 31 then Int.ofNat payload
+      else Int.ofNat payload - (2 ^ 32 : Int)
 
 theorem encodeSmallIntPayload_le_maxTaggedPayload (arch : WordSize) (value : Int) :
     arch.encodeSmallIntPayload value ≤ arch.maxTaggedPayload := by
-  cases arch <;> simp only [encodeSmallIntPayload, maxTaggedPayload]
-  · have hlt : value.emod (2 ^ 31 : Int) < (2 ^ 31 : Int) := Int.emod_lt_of_pos value (by decide)
-    have hge : 0 ≤ value.emod (2 ^ 31 : Int) := Int.emod_nonneg value (by decide)
-    omega
-  · have hlt : value.emod (2 ^ 32 : Int) < (2 ^ 32 : Int) := Int.emod_lt_of_pos value (by decide)
-    have hge : 0 ≤ value.emod (2 ^ 32 : Int) := Int.emod_nonneg value (by decide)
-    omega
+  cases arch <;> simp only [encodeSmallIntPayload, maxTaggedPayload] <;> omega
+
+theorem decodeSmallIntPayload_encodeSmallIntPayload (arch : WordSize) (value : Int)
+    (hSmall : arch.isSmallInt value = true) :
+    arch.decodeSmallIntPayload (arch.encodeSmallIntPayload value) = value := by
+  cases arch
+  · have ⟨hLo, hHi⟩ : -(2 ^ 30 : Int) ≤ value ∧ value ≤ (2 ^ 30 : Int) - 1 :=
+      of_decide_eq_true hSmall
+    unfold decodeSmallIntPayload encodeSmallIntPayload
+    by_cases hNonNeg : 0 ≤ value
+    · have hMod : value % (2 ^ 31 : Int) = value := by omega
+      simp only [hMod, Int.ofNat_eq_natCast, Int.toNat_of_nonneg hNonNeg]
+      split <;> omega
+    · have hPos : 0 ≤ value + (2 ^ 31 : Int) := by omega
+      have hMod : value % (2 ^ 31 : Int) = value + (2 ^ 31 : Int) := by omega
+      simp only [hMod, Int.ofNat_eq_natCast, Int.toNat_of_nonneg hPos]
+      split <;> omega
+  · have ⟨hLo, hHi⟩ : -(2 ^ 31 : Int) ≤ value ∧ value ≤ (2 ^ 31 : Int) - 1 :=
+      of_decide_eq_true hSmall
+    unfold decodeSmallIntPayload encodeSmallIntPayload
+    by_cases hNonNeg : 0 ≤ value
+    · have hMod : value % (2 ^ 32 : Int) = value := by omega
+      simp only [hMod, Int.ofNat_eq_natCast, Int.toNat_of_nonneg hNonNeg]
+      split <;> omega
+    · have hPos : 0 ≤ value + (2 ^ 32 : Int) := by omega
+      have hMod : value % (2 ^ 32 : Int) = value + (2 ^ 32 : Int) := by omega
+      simp only [hMod, Int.ofNat_eq_natCast, Int.toNat_of_nonneg hPos]
+      split <;> omega
 
 end WordSize
+
+/-- Reference-counting overflow policy for a runtime profile.
+Lean's C runtime (`lean.h:151-160, 658-676`) transitions saturated counts into
+a sticky frozen state (never freed, never exclusive again) rather than trapping. -/
+inductive RcOverflowPolicy where
+  | stickyFreeze (threshold : Nat)
+  | checkedTrap (limit : Nat)
+  deriving DecidableEq, BEq, Hashable, Repr, Inhabited
+
+/-- Object-header and runtime layout limits, kept separate from `WordSize` so
+FRO's word-size-parametric semantics is not coupled to C-header or Wasm limits. -/
+structure ObjectLayoutLimits where
+  maxHeapCtorTag : Nat
+  maxObjectFields : Nat
+  maxScalarAreaBytes : Nat
+  rcPolicy : RcOverflowPolicy
+  deriving DecidableEq, BEq, Hashable, Repr, Inhabited
+
+namespace ObjectLayoutLimits
+
+/-- Standard Lean `v4.37.0-rc2` C runtime object-header profile
+(`lean.h:118, 133-134, 151-160, 658-676, 864-865, 893`):
+- heap constructor tag `0..243`
+- object field count `≤ 255` (`m_other : uint8_t`)
+- total scalar area `usize * wordBytes + ssize ≤ 1023`
+- sticky RC freeze on 32-bit signed `m_rc` saturation (`LEAN_MAX_RC = 2^30 - 1` / sticky bit). -/
+def leanC : ObjectLayoutLimits where
+  maxHeapCtorTag := 243
+  maxObjectFields := 255
+  maxScalarAreaBytes := 1023
+  rcPolicy := .stickyFreeze (2 ^ 30 - 1)
+
+end ObjectLayoutLimits
 
 /-- Finite unboxed scalar types in Final Impure LCNF. -/
 inductive ScalarType where
@@ -125,23 +188,72 @@ inductive ImpureType where
 
 namespace ImpureType
 
-/-- Total classifier mapping canonical Lean Impure LCNF type expressions into
-the finite `ImpureType` domain. -/
+/-- Total classifier matching the exact 12 canonical `LCNF.ImpureType.*`
+constants (with empty universe lists `[]`, matching `Fir.Wasm.abiKind?`). -/
 def ofExpr? : Expr → Option ImpureType
-  | .const ``UInt8 _         => some (.scalar .uint8)
-  | .const ``UInt16 _        => some (.scalar .uint16)
-  | .const ``UInt32 _        => some (.scalar .uint32)
-  | .const ``UInt64 _        => some (.scalar .uint64)
-  | .const ``USize _         => some (.scalar .usize)
-  | .const ``Float32 _       => some (.scalar .float32)
-  | .const ``Float _         => some (.scalar .float)
-  | .const `lcErased _       => some .erased
-  | .const `lcAny _          => some .tobject
-  | .const `obj _            => some .object
-  | .const `tobj _           => some .tobject
-  | .const `tagged _         => some .tagged
-  | .const `void _           => some .void
-  | _                        => none
+  | LCNF.ImpureType.object  => some .object
+  | LCNF.ImpureType.tagged  => some .tagged
+  | LCNF.ImpureType.tobject => some .tobject
+  | LCNF.ImpureType.erased  => some .erased
+  | LCNF.ImpureType.void    => some .void
+  | LCNF.ImpureType.uint8   => some (.scalar .uint8)
+  | LCNF.ImpureType.uint16  => some (.scalar .uint16)
+  | LCNF.ImpureType.uint32  => some (.scalar .uint32)
+  | LCNF.ImpureType.uint64  => some (.scalar .uint64)
+  | LCNF.ImpureType.usize   => some (.scalar .usize)
+  | LCNF.ImpureType.float32 => some (.scalar .float32)
+  | LCNF.ImpureType.float   => some (.scalar .float)
+  | _                       => none
+
+theorem ofExpr?_object  : ofExpr? LCNF.ImpureType.object  = some .object            := rfl
+theorem ofExpr?_tagged  : ofExpr? LCNF.ImpureType.tagged  = some .tagged            := rfl
+theorem ofExpr?_tobject : ofExpr? LCNF.ImpureType.tobject = some .tobject           := rfl
+theorem ofExpr?_erased  : ofExpr? LCNF.ImpureType.erased  = some .erased            := rfl
+theorem ofExpr?_void    : ofExpr? LCNF.ImpureType.void    = some .void              := rfl
+theorem ofExpr?_uint8   : ofExpr? LCNF.ImpureType.uint8   = some (.scalar .uint8)   := rfl
+theorem ofExpr?_uint16  : ofExpr? LCNF.ImpureType.uint16  = some (.scalar .uint16)  := rfl
+theorem ofExpr?_uint32  : ofExpr? LCNF.ImpureType.uint32  = some (.scalar .uint32)  := rfl
+theorem ofExpr?_uint64  : ofExpr? LCNF.ImpureType.uint64  = some (.scalar .uint64)  := rfl
+theorem ofExpr?_usize   : ofExpr? LCNF.ImpureType.usize   = some (.scalar .usize)   := rfl
+theorem ofExpr?_float32 : ofExpr? LCNF.ImpureType.float32 = some (.scalar .float32) := rfl
+theorem ofExpr?_float   : ofExpr? LCNF.ImpureType.float   = some (.scalar .float)   := rfl
+
+def isScalar : ImpureType → Bool
+  | .scalar _ => true
+  | _ => false
+
+def isObjectLike : ImpureType → Bool
+  | .object | .tagged | .tobject => true
+  | _ => false
+
+def isObjectField : ImpureType → Bool
+  | .object | .tagged | .tobject | .erased => true
+  | _ => false
+
+/-- Directional subtyping between Impure LCNF value types. -/
+def refines (actual expected : ImpureType) : Bool :=
+  actual == expected ||
+    (expected == .tobject && (actual == .object || actual == .tagged || actual == .erased))
+
+/-- Valid discriminator types for `cases` in Final Impure LCNF. -/
+def isValidCasesDiscr : ImpureType → Bool
+  | .object | .tagged | .tobject => true
+  | .scalar .uint8 | .scalar .uint16 | .scalar .uint32 => true
+  | _ => false
+
+/-- Target-independent Impure LCNF type of a literal value. -/
+def ofLiteral : LCNF.LitValue → ImpureType
+  | .nat _    => .tobject
+  | .str _    => .object
+  | .uint8 _  => .scalar .uint8
+  | .uint16 _ => .scalar .uint16
+  | .uint32 _ => .scalar .uint32
+  | .uint64 _ => .scalar .uint64
+  | .usize _  => .scalar .usize
+
+/-- Target-independent Impure LCNF type of a constructor allocation. -/
+def ofCtor (info : LCNF.CtorInfo) : ImpureType :=
+  if info.size == 0 && info.usize == 0 && info.ssize == 0 then .tagged else .object
 
 end ImpureType
 

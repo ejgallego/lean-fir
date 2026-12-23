@@ -1,3 +1,4 @@
+import Fir.LeanIR.Arch
 import Fir.Wasm.Validate
 import Std.Data.HashSet.Lemmas
 import Std.Data.HashMap.Lemmas
@@ -146,5 +147,29 @@ theorem runtimeImportKeys_nodup (ops : Array RuntimeOp) (unique : ops.toList.Nod
   intro i j hi hj equal
   apply List.nodup_iff_eq_of_getElem_eq.mp unique i j
   exact ImportKey.runtime.inj (by simpa only [List.getElem_map] using equal)
+
+/-- Mapping from target-independent `ImpureType` to Wasm's `Option AbiKind`
+(`void` maps to `none`, matching `Fir.Wasm.abiKind?`). -/
+def impureTypeToAbiKind? : Fir.LeanIR.ImpureType → Option AbiKind
+  | .object          => some .object
+  | .tagged          => some .tagged
+  | .tobject         => some .tobject
+  | .erased          => some .erased
+  | .void            => none
+  | .scalar .uint8   => some .uint8
+  | .scalar .uint16  => some .uint16
+  | .scalar .uint32  => some .uint32
+  | .scalar .uint64  => some .uint64
+  | .scalar .usize   => some .usize
+  | .scalar .float32 => some .float32
+  | .scalar .float   => some .float
+
+/-- 12-way correspondence between `Fir.LeanIR.ImpureType.ofExpr?` and
+`Fir.Wasm.abiKind?` on every canonical `LCNF.ImpureType.*` constant. -/
+theorem abiKind?_eq_impureType_ofExpr? (e : Expr) (ty : Fir.LeanIR.ImpureType)
+    (h : Fir.LeanIR.ImpureType.ofExpr? e = some ty) :
+    abiKind? e = .ok (impureTypeToAbiKind? ty) := by
+  unfold Fir.LeanIR.ImpureType.ofExpr? at h
+  split at h <;> cases h <;> rfl
 
 end Fir.Wasm

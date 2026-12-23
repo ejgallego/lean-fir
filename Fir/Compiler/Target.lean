@@ -4,21 +4,26 @@ import Fir.LeanIR.Phase
 /-!
 # Backend-independent compiler correctness interfaces (`wasm32`, `arm64`, `x86_64`)
 
-Defines the target-parametric behavioral refinement and compilation interfaces
-shared across FIR's 32-bit WebAssembly backend (`arch = .bits32`, Talos) and
-future 64-bit native backends (`arch = .bits64`, `arm64` / `x86_64`).
+Defines the CompCert/CakeML-grounded behavioral semantics, heterogeneous
+transitive refinement relation, evidenced resource exhaustion, and multi-export
+backend interfaces shared across FIR's 32-bit WebAssembly backend (`arch = .bits32`,
+Talos) and future 64-bit native ISA backends (`arch = .bits64`, `arm64` / `x86_64`).
 
-Design invariants (from Phase 1 ADR and review):
-1. Pipeline provenance, static typing (`TypedImpureProgram`), backend support,
-   and successful compilation (`CompiledArtifact`) are kept distinct.
-2. Public behavioral correctness is stated directly for actual returned compiler
-   artifacts, fixing one artifact, export, and ABI before any invocation.
-3. No upfront future-execution budget is required merely to enter; resource
-   exhaustion is handled at the actual failing operation/prefix with
-   operation-specific evidence.
-4. Excluded undefined source errors (`.goesWrong`) are separated from defined
-   observable failures (`.definedFail`), normal returns (`.terminates`), and
-   both reactive and silent divergence (`.diverges`).
+Design invariants (hardened against Fable's `Probe.lean`, Astra's review, and the
+Agy CompCert/CakeML & multi-target audits):
+1. CompCert 5-outcome behaviors (`terminates`, `definedFail`, `silentDiverges`,
+   `reacts` stream, `goesWrong` with visible prefix) plus a separate, typed,
+   evidence-carrying `exhausted` outcome.
+2. Heterogeneous `Behavior.Refines` parameterized by `EventRel`, `ResultRel`,
+   and `ValidCut`, with proved reflexivity (`Refines.refl`) and full heterogeneous
+   transitivity (`Refines.trans`, including two successive exhaustion cuts and
+   `goesWrong` prefixes).
+3. `ArtifactRefines` enforces target totality (no stuck/empty `TargetBehaves`),
+   non-vacuous start existence, and universal refinement over ALL related starts.
+4. CakeML-style deterministic oracle lifting (`artifactRefines_of_forward_oracle`)
+   avoids unsatisfiable cross-branch constraints under non-deterministic hosts.
+5. Multi-export `TargetBackend` supports both single-entry Wasm compilation and
+   multi-symbol native object images (`arm64` / `x86_64`).
 -/
 
 namespace Fir.Compiler
@@ -26,131 +31,533 @@ namespace Fir.Compiler
 open Lean
 open Fir.LeanIR
 
-/-- Operation-specific failure categories that remain observable on a target
-execution (never arbitrary unverified OOM claims). -/
+/-- Relational composition of two heterogeneous relations. -/
+def RelComp {α β γ : Type} (R₁₂ : α → β → Prop) (R₂₃ : β → γ → Prop) (a : α) (c : γ) : Prop :=
+  ∃ b, R₁₂ a b ∧ R₂₃ b c
+
+/-- Exact elementwise trace relation. -/
+def TraceRel {E₁ E₂ : Type} (EventRel : E₁ → E₂ → Prop) (t₁ : Array E₁) (t₂ : Array E₂) : Prop :=
+  t₁.size = t₂.size ∧ ∀ (i : Nat) (h₁ : i < t₁.size) (h₂ : i < t₂.size), EventRel t₁[i] t₂[i]
+
+/-- Prefix trace relation: `t₁` relates elementwise to the leading prefix of `t₂`. -/
+def TracePrefixRel {E₁ E₂ : Type} (EventRel : E₁ → E₂ → Prop)
+    (t₁ : Array E₁) (t₂ : Array E₂) : Prop :=
+  t₁.size ≤ t₂.size ∧ ∀ (i : Nat) (h₁ : i < t₁.size) (h₂ : i < t₂.size), EventRel t₁[i] t₂[i]
+
+/-- Exact pointwise relation between two infinite reactive event streams. -/
+def StreamRel {E₁ E₂ : Type} (EventRel : E₁ → E₂ → Prop) (s₁ : Nat → E₁) (s₂ : Nat → E₂) : Prop :=
+  ∀ i, EventRel (s₁ i) (s₂ i)
+
+/-- Prefix relation between a finite trace `t₁` and an infinite reactive stream `s₂`. -/
+def StreamPrefixRel {E₁ E₂ : Type} (EventRel : E₁ → E₂ → Prop)
+    (t₁ : Array E₁) (s₂ : Nat → E₂) : Prop :=
+  ∀ (i : Nat) (h : i < t₁.size), EventRel t₁[i] (s₂ i)
+
+theorem TraceRel.refl {E : Type} (t : Array E) : TraceRel Eq t t :=
+  ⟨rfl, fun _ _ _ => rfl⟩
+
+theorem TraceRel.toPrefix {E₁ E₂ : Type} {EventRel : E₁ → E₂ → Prop}
+    {t₁ : Array E₁} {t₂ : Array E₂} (h : TraceRel EventRel t₁ t₂) :
+    TracePrefixRel EventRel t₁ t₂ :=
+  ⟨Nat.le_of_eq h.1, h.2⟩
+
+theorem TraceRel.trans {E₁ E₂ E₃ : Type} {R₁₂ : E₁ → E₂ → Prop} {R₂₃ : E₂ → E₃ → Prop}
+    {t₁ : Array E₁} {t₂ : Array E₂} {t₃ : Array E₃}
+    (h₁ : TraceRel R₁₂ t₁ t₂) (h₂ : TraceRel R₂₃ t₂ t₃) :
+    TraceRel (RelComp R₁₂ R₂₃) t₁ t₃ :=
+  ⟨h₁.1.trans h₂.1, fun i hi₁ hi₃ =>
+    have hi₂ : i < t₂.size := h₁.1 ▸ hi₁
+    ⟨t₂[i], h₁.2 i hi₁ hi₂, h₂.2 i hi₂ hi₃⟩⟩
+
+theorem TracePrefixRel.size_le {E₁ E₂ : Type} {EventRel : E₁ → E₂ → Prop}
+    {t₁ : Array E₁} {t₂ : Array E₂} (h : TracePrefixRel EventRel t₁ t₂) :
+    t₁.size ≤ t₂.size :=
+  h.1
+
+theorem TracePrefixRel.eq_of_size_eq {E₁ E₂ : Type} {EventRel : E₁ → E₂ → Prop}
+    {t₁ : Array E₁} {t₂ : Array E₂} (h : TracePrefixRel EventRel t₁ t₂)
+    (hSize : t₁.size = t₂.size) :
+    TraceRel EventRel t₁ t₂ :=
+  ⟨hSize, h.2⟩
+
+theorem TracePrefixRel.trans {E₁ E₂ E₃ : Type} {R₁₂ : E₁ → E₂ → Prop} {R₂₃ : E₂ → E₃ → Prop}
+    {t₁ : Array E₁} {t₂ : Array E₂} {t₃ : Array E₃}
+    (h₁ : TracePrefixRel R₁₂ t₁ t₂) (h₂ : TracePrefixRel R₂₃ t₂ t₃) :
+    TracePrefixRel (RelComp R₁₂ R₂₃) t₁ t₃ :=
+  ⟨Nat.le_trans h₁.1 h₂.1, fun i hi₁ hi₃ =>
+    have hi₂ : i < t₂.size := Nat.lt_of_lt_of_le hi₁ h₁.1
+    ⟨t₂[i], h₁.2 i hi₁ hi₂, h₂.2 i hi₂ hi₃⟩⟩
+
+theorem TracePrefixRel.trans_stream {E₁ E₂ E₃ : Type} {R₁₂ : E₁ → E₂ → Prop} {R₂₃ : E₂ → E₃ → Prop}
+    {t₁ : Array E₁} {t₂ : Array E₂} {s₃ : Nat → E₃}
+    (h₁ : TracePrefixRel R₁₂ t₁ t₂) (h₂ : StreamPrefixRel R₂₃ t₂ s₃) :
+    StreamPrefixRel (RelComp R₁₂ R₂₃) t₁ s₃ := fun i hi₁ =>
+  have hi₂ : i < t₂.size := Nat.lt_of_lt_of_le hi₁ h₁.1
+  ⟨t₂[i], h₁.2 i hi₁ hi₂, h₂ i hi₂⟩
+
+theorem StreamPrefixRel.trans_stream {E₁ E₂ E₃ : Type} {R₁₂ : E₁ → E₂ → Prop} {R₂₃ : E₂ → E₃ → Prop}
+    {t₁ : Array E₁} {s₂ : Nat → E₂} {s₃ : Nat → E₃}
+    (h₁ : StreamPrefixRel R₁₂ t₁ s₂) (h₂ : StreamRel R₂₃ s₂ s₃) :
+    StreamPrefixRel (RelComp R₁₂ R₂₃) t₁ s₃ :=
+  fun i hi => ⟨s₂ i, h₁ i hi, h₂ i⟩
+
+theorem StreamRel.trans {E₁ E₂ E₃ : Type} {R₁₂ : E₁ → E₂ → Prop} {R₂₃ : E₂ → E₃ → Prop}
+    {s₁ : Nat → E₁} {s₂ : Nat → E₂} {s₃ : Nat → E₃}
+    (h₁ : StreamRel R₁₂ s₁ s₂) (h₂ : StreamRel R₂₃ s₂ s₃) :
+    StreamRel (RelComp R₁₂ R₂₃) s₁ s₃ :=
+  fun i => ⟨s₂ i, h₁ i, h₂ i⟩
+
+/-- Operational observable failure categories (excluding machine resource exhaustion,
+which is modeled separately by `Behavior.exhausted` with concrete evidence). -/
 inductive DefinedFailure where
   | panic (message : String)
   | externalRefusal (name : Name) (message : String)
-  | resourceExhausted (operation : String)
   deriving DecidableEq, BEq, Repr
 
-/-- Target-independent observable behaviors over a trace event type `Event` and
-return observation type `Result`.
+/-- Machine resource categories for evidenced target exhaustion.
+Notice 32-bit RC overflow is absent under Lean's sticky-RC profile (`ObjectLayoutLimits.leanC`). -/
+inductive ResourceKind where
+  | heapMemory
+  | callStack
+  | tableOrCode
+  | other (detail : String)
+  deriving DecidableEq, BEq, Repr
+
+/-- Concrete evidence of a reached target capacity limit at a specific step.
+Prevents an arbitrary compiler from claiming OOM without failing a real limit check. -/
+structure ExhaustionWitness where
+  kind : ResourceKind
+  operation : String
+  stepIndex : Nat
+  requested : Nat
+  available : Nat
+  exceeded : available < requested
+  deriving Repr
+
+/-- Target-independent observable program behaviors (CompCert 5-outcome split +
+separate typed evidenced exhaustion):
 - `terminates`: normal return with visible event prefix, final world, and result.
-- `definedFail`: defined failure (panic, external refusal, or operation-evidenced
-  resource exhaustion) retaining the exact visible event prefix and world.
-- `diverges`: infinite execution (covering both reactive infinite streams and
-  silent divergence with a finite trace prefix) represented by its prefix family.
-- `goesWrong`: undefined source behavior (excluded by safe-source hypotheses). -/
-inductive Behavior (Event Result : Type) where
+- `definedFail`: defined failure (panic or external refusal) with visible prefix & world.
+- `silentDiverges`: infinite silent execution after exact finite visible prefix & world.
+- `reacts`: infinite reactive execution producing an infinite event stream.
+- `goesWrong`: undefined source behavior retaining the exact visible prefix up to UB.
+- `exhausted`: target-only evidenced resource exhaustion at a reached failing cut.
+  Source semantics without artificial OOM instantiates `Exhaust := Empty`. -/
+inductive Behavior (Event Result Exhaust : Type) where
   | terminates (trace : Array Event) (world : Nat) (result : Result)
   | definedFail (trace : Array Event) (world : Nat) (failure : DefinedFailure)
-  | diverges (prefixes : Array Event → Prop)
-  | goesWrong
+  | silentDiverges (trace : Array Event) (world : Nat)
+  | reacts (stream : Nat → Event)
+  | goesWrong (trace : Array Event)
+  | exhausted (trace : Array Event) (world : Nat) (evidence : Exhaust)
 
 namespace Behavior
 
-variable {Event Result : Type}
-
-/-- Safe behaviors are those that do not exhibit undefined source behavior. -/
-def isSafe : Behavior Event Result → Prop
-  | .goesWrong => False
+/-- Safe behaviors exclude undefined behavior (`goesWrong`). -/
+def isSafe {E R X : Type} : Behavior E R X → Prop
+  | .goesWrong _ => False
   | _ => True
 
-/-- Prefix-compatible refinement between a target behavior and a source behavior.
-Target may either match the source behavior directly, or suffer an
-operation-evidenced resource exhaustion whose visible prefix agrees with a prefix
-of the source behavior. -/
-def Refines (target source : Behavior Event Result) : Prop :=
+/-- Extract the finite visible trace of a non-reactive behavior, or `none` for `reacts`. -/
+def finiteTrace? {E R X : Type} : Behavior E R X → Option (Array E)
+  | .terminates t _ _ => some t
+  | .definedFail t _ _ => some t
+  | .silentDiverges t _ => some t
+  | .goesWrong t => some t
+  | .exhausted t _ _ => some t
+  | .reacts _ => none
+
+/-- Source prefix matching when the source goes wrong at `sTrace`:
+the target must produce the exact same visible prefix `sTrace` before deviating
+(CompCert `behavior_improves`), OR suffer valid exhaustion on a prefix of `sTrace`. -/
+def MatchesWrongPrefix {E₁ E₂ R₁ X₁ : Type} (EventRel : E₁ → E₂ → Prop)
+    (ValidCut : Array E₁ → Nat → X₁ → Prop)
+    (target : Behavior E₁ R₁ X₁) (sTrace : Array E₂) : Prop :=
+  match target with
+  | .terminates tTrace _ _
+  | .definedFail tTrace _ _
+  | .silentDiverges tTrace _
+  | .goesWrong tTrace =>
+      TracePrefixRel (fun s e => EventRel e s) sTrace tTrace
+  | .reacts tStream =>
+      StreamPrefixRel (fun s e => EventRel e s) sTrace tStream
+  | .exhausted tTrace tWorld tEv =>
+      ValidCut tTrace tWorld tEv ∧
+        (TracePrefixRel EventRel tTrace sTrace ∨
+          TracePrefixRel (fun s e => EventRel e s) sTrace tTrace)
+
+/-- Heterogeneous CompCert/CakeML behavioral refinement:
+- `terminates`, `definedFail`, `silentDiverges` require exact trace, world, and result/failure match.
+- `reacts` requires exact pointwise stream match (silent loops CANNOT refine reactive streams!).
+- `goesWrong sTrace` requires the target to preserve the visible prefix `sTrace` up to UB
+  (late source UB CANNOT excuse wrong earlier effects!).
+- `exhausted tTrace tWorld tEv` requires concrete `ValidCut tTrace tWorld tEv` evidence,
+  prefix agreement with the source trace/stream, and exact world equality whenever the cut
+  reaches the full source trace (intermediate worlds are tracked per event in `EventRel`). -/
+def Refines {E₁ E₂ R₁ R₂ X₁ X₂ : Type}
+    (EventRel : E₁ → E₂ → Prop)
+    (ResultRel : R₁ → R₂ → Prop)
+    (ValidCut : Array E₁ → Nat → X₁ → Prop)
+    (target : Behavior E₁ R₁ X₁) (source : Behavior E₂ R₂ X₂) : Prop :=
   match target, source with
-  | _, .goesWrong => True
+  | _, .goesWrong sTrace =>
+      MatchesWrongPrefix EventRel ValidCut target sTrace
   | .terminates tTrace tWorld tRes, .terminates sTrace sWorld sRes =>
-      tTrace = sTrace ∧ tWorld = sWorld ∧ tRes = sRes
+      TraceRel EventRel tTrace sTrace ∧ tWorld = sWorld ∧ ResultRel tRes sRes
   | .definedFail tTrace tWorld tFail, .definedFail sTrace sWorld sFail =>
-      (tTrace = sTrace ∧ tWorld = sWorld ∧ tFail = sFail) ∨
-        ((∃ op, tFail = .resourceExhausted op) ∧ ∃ suffix, sTrace.toList = tTrace.toList ++ suffix)
-  | .definedFail tTrace _ (.resourceExhausted _), .terminates sTrace _ _ =>
-      ∃ suffix, sTrace.toList = tTrace.toList ++ suffix
-  | .definedFail tTrace _ (.resourceExhausted _), .diverges sPrefixes =>
-      sPrefixes tTrace
-  | .diverges tPrefixes, .diverges sPrefixes =>
-      ∀ prefixEvents, tPrefixes prefixEvents → sPrefixes prefixEvents
+      TraceRel EventRel tTrace sTrace ∧ tWorld = sWorld ∧ tFail = sFail
+  | .silentDiverges tTrace tWorld, .silentDiverges sTrace sWorld =>
+      TraceRel EventRel tTrace sTrace ∧ tWorld = sWorld
+  | .reacts tStream, .reacts sStream =>
+      StreamRel EventRel tStream sStream
+  | .exhausted tTrace tWorld tEv, .terminates sTrace sWorld _ =>
+      ValidCut tTrace tWorld tEv ∧ TracePrefixRel EventRel tTrace sTrace ∧
+        (tTrace.size = sTrace.size → tWorld = sWorld)
+  | .exhausted tTrace tWorld tEv, .definedFail sTrace sWorld _ =>
+      ValidCut tTrace tWorld tEv ∧ TracePrefixRel EventRel tTrace sTrace ∧
+        (tTrace.size = sTrace.size → tWorld = sWorld)
+  | .exhausted tTrace tWorld tEv, .silentDiverges sTrace sWorld =>
+      ValidCut tTrace tWorld tEv ∧ TracePrefixRel EventRel tTrace sTrace ∧
+        (tTrace.size = sTrace.size → tWorld = sWorld)
+  | .exhausted tTrace tWorld tEv, .reacts sStream =>
+      ValidCut tTrace tWorld tEv ∧ StreamPrefixRel EventRel tTrace sStream
+  | .exhausted tTrace tWorld tEv, .exhausted sTrace sWorld _ =>
+      ValidCut tTrace tWorld tEv ∧ TracePrefixRel EventRel tTrace sTrace ∧
+        (tTrace.size = sTrace.size → tWorld = sWorld)
   | _, _ => False
 
-theorem Refines.refl (b : Behavior Event Result) : Refines b b := by
+theorem Refines.refl {E R X : Type} {ValidCut : Array E → Nat → X → Prop}
+    (b : Behavior E R X)
+    (hCut : ∀ t w e, b = .exhausted t w e → ValidCut t w e) :
+    Refines Eq Eq ValidCut b b := by
   cases b with
-  | terminates _ _ _ => exact ⟨rfl, rfl, rfl⟩
-  | definedFail _ _ _ => exact Or.inl ⟨rfl, rfl, rfl⟩
-  | diverges _ => intro _ h; exact h
-  | goesWrong => trivial
+  | terminates t w r => exact ⟨TraceRel.refl t, rfl, rfl⟩
+  | definedFail t w f => exact ⟨TraceRel.refl t, rfl, rfl⟩
+  | silentDiverges t w => exact ⟨TraceRel.refl t, rfl⟩
+  | reacts s => intro i; rfl
+  | goesWrong t => exact (TraceRel.refl t).toPrefix
+  | exhausted t w e => exact ⟨hCut t w e rfl, (TraceRel.refl t).toPrefix, fun _ => rfl⟩
+
+/-- Helper: if `t₁` is a prefix of `t₂` (via `R₁₂`) and `t₃` is a prefix of `t₂`
+(via `R₂₃` reversed), then by length comparison either `t₁` relates to a prefix
+of `t₃` or `t₃` relates to a prefix of `t₁`. -/
+private theorem prefix_vs_wrong_dichotomy {E₁ E₂ E₃ : Type}
+    {R₁₂ : E₁ → E₂ → Prop} {R₂₃ : E₂ → E₃ → Prop}
+    {t₁ : Array E₁} {t₂ : Array E₂} {t₃ : Array E₃}
+    (h₁ : TracePrefixRel R₁₂ t₁ t₂)
+    (h₃ : TracePrefixRel (fun s e => R₂₃ e s) t₃ t₂) :
+    TracePrefixRel (RelComp R₁₂ R₂₃) t₁ t₃ ∨
+      TracePrefixRel (fun s e => RelComp R₁₂ R₂₃ e s) t₃ t₁ := by
+  by_cases hLe : t₁.size ≤ t₃.size
+  · left
+    refine ⟨hLe, fun i hi₁ hi₃ => ?_⟩
+    have hi₂ : i < t₂.size := Nat.lt_of_lt_of_le hi₁ h₁.1
+    exact ⟨t₂[i], h₁.2 i hi₁ hi₂, h₃.2 i hi₃ hi₂⟩
+  · right
+    refine ⟨by omega, fun i hi₃ hi₁ => ?_⟩
+    have hi₂ : i < t₂.size := Nat.lt_of_lt_of_le hi₃ h₃.1
+    exact ⟨t₂[i], h₁.2 i hi₁ hi₂, h₃.2 i hi₃ hi₂⟩
+
+private theorem wrong_prefix_trans_trace {E₁ E₂ E₃ : Type}
+    {R₁₂ : E₁ → E₂ → Prop} {R₂₃ : E₂ → E₃ → Prop}
+    {t₁ : Array E₁} {t₂ : Array E₂} {t₃ : Array E₃}
+    (h₁ : TracePrefixRel (fun e₂ e₁ => R₁₂ e₁ e₂) t₂ t₁)
+    (h₂ : TracePrefixRel (fun e₃ e₂ => R₂₃ e₂ e₃) t₃ t₂) :
+    TracePrefixRel (fun e₃ e₁ => RelComp R₁₂ R₂₃ e₁ e₃) t₃ t₁ :=
+  ⟨Nat.le_trans h₂.1 h₁.1, fun i hi₃ hi₁ =>
+    have hi₂ : i < t₂.size := Nat.lt_of_lt_of_le hi₃ h₂.1
+    ⟨t₂[i], h₁.2 i hi₂ hi₁, h₂.2 i hi₃ hi₂⟩⟩
+
+private theorem wrong_prefix_trans_stream {E₁ E₂ E₃ : Type}
+    {R₁₂ : E₁ → E₂ → Prop} {R₂₃ : E₂ → E₃ → Prop}
+    {s₁ : Nat → E₁} {t₂ : Array E₂} {t₃ : Array E₃}
+    (h₁ : StreamPrefixRel (fun e₂ e₁ => R₁₂ e₁ e₂) t₂ s₁)
+    (h₂ : TracePrefixRel (fun e₃ e₂ => R₂₃ e₂ e₃) t₃ t₂) :
+    StreamPrefixRel (fun e₃ e₁ => RelComp R₁₂ R₂₃ e₁ e₃) t₃ s₁ := fun i hi₃ =>
+  have hi₂ : i < t₂.size := Nat.lt_of_lt_of_le hi₃ h₂.1
+  ⟨t₂[i], h₁ i hi₂, h₂.2 i hi₃ hi₂⟩
+
+private theorem traceRel_flip {E₁ E₂ : Type} {R : E₁ → E₂ → Prop}
+    {t₁ : Array E₁} {t₂ : Array E₂} (h : TraceRel R t₁ t₂) :
+    TracePrefixRel (fun e₂ e₁ => R e₁ e₂) t₂ t₁ :=
+  ⟨Nat.le_of_eq h.1.symm, fun i hi₂ hi₁ => h.2 i hi₁ hi₂⟩
+
+private theorem streamRel_wrong_prefix {E₁ E₂ E₃ : Type}
+    {R₁₂ : E₁ → E₂ → Prop} {R₂₃ : E₂ → E₃ → Prop}
+    {s₁ : Nat → E₁} {s₂ : Nat → E₂} {t₃ : Array E₃}
+    (h₁ : StreamRel R₁₂ s₁ s₂)
+    (h₂ : StreamPrefixRel (fun e₃ e₂ => R₂₃ e₂ e₃) t₃ s₂) :
+    StreamPrefixRel (fun e₃ e₁ => RelComp R₁₂ R₂₃ e₁ e₃) t₃ s₁ :=
+  fun i hi => ⟨s₂ i, h₁ i, h₂ i hi⟩
+
+/-- Full heterogeneous transitivity of `Behavior.Refines` across ALL 6×6×6
+behavior combinations (including two successive exhaustion cuts and `goesWrong`
+prefixes). Proved directly here as a permanent meta-check against non-compositional
+refinement definitions. -/
+theorem Refines.trans
+    {E₁ E₂ E₃ R₁ R₂ R₃ X₁ X₂ X₃ : Type}
+    {R₁₂ : E₁ → E₂ → Prop} {R₂₃ : E₂ → E₃ → Prop}
+    {Res₁₂ : R₁ → R₂ → Prop} {Res₂₃ : R₂ → R₃ → Prop}
+    {ValidCut₁ : Array E₁ → Nat → X₁ → Prop}
+    {ValidCut₂ : Array E₂ → Nat → X₂ → Prop}
+    {a : Behavior E₁ R₁ X₁} {b : Behavior E₂ R₂ X₂} {c : Behavior E₃ R₃ X₃}
+    (hab : Refines R₁₂ Res₁₂ ValidCut₁ a b)
+    (hbc : Refines R₂₃ Res₂₃ ValidCut₂ b c) :
+    Refines (RelComp R₁₂ R₂₃) (RelComp Res₁₂ Res₂₃) ValidCut₁ a c := by
+  cases c with
+  | goesWrong sTrace =>
+      cases b with
+      | terminates t₂ _ _ =>
+          cases a with
+          | terminates t₁ _ _ =>
+              exact wrong_prefix_trans_trace (traceRel_flip hab.1) hbc
+          | exhausted t₁ w₁ e₁ =>
+              exact ⟨hab.1, prefix_vs_wrong_dichotomy hab.2.1 hbc⟩
+          | _ => exact False.elim hab
+      | definedFail t₂ _ _ =>
+          cases a with
+          | definedFail t₁ _ _ =>
+              exact wrong_prefix_trans_trace (traceRel_flip hab.1) hbc
+          | exhausted t₁ w₁ e₁ =>
+              exact ⟨hab.1, prefix_vs_wrong_dichotomy hab.2.1 hbc⟩
+          | _ => exact False.elim hab
+      | silentDiverges t₂ _ =>
+          cases a with
+          | silentDiverges t₁ _ =>
+              exact wrong_prefix_trans_trace (traceRel_flip hab.1) hbc
+          | exhausted t₁ w₁ e₁ =>
+              exact ⟨hab.1, prefix_vs_wrong_dichotomy hab.2.1 hbc⟩
+          | _ => exact False.elim hab
+      | reacts s₂ =>
+          cases a with
+          | reacts s₁ =>
+              exact streamRel_wrong_prefix hab hbc
+          | exhausted t₁ w₁ e₁ =>
+              refine ⟨hab.1, ?_⟩
+              by_cases hLe : t₁.size ≤ sTrace.size
+              · left
+                exact ⟨hLe, fun i hi₁ hi₃ => ⟨s₂ i, hab.2 i hi₁, hbc i hi₃⟩⟩
+              · right
+                exact ⟨by omega, fun i hi₃ hi₁ => ⟨s₂ i, hab.2 i hi₁, hbc i hi₃⟩⟩
+          | _ => exact False.elim hab
+      | goesWrong t₂ =>
+          cases a with
+          | terminates t₁ _ _ | definedFail t₁ _ _ | silentDiverges t₁ _ | goesWrong t₁ =>
+              exact wrong_prefix_trans_trace hab hbc
+          | reacts s₁ =>
+              exact wrong_prefix_trans_stream hab hbc
+          | exhausted t₁ w₁ e₁ =>
+              rcases hab.2 with hPre | hWrong
+              · exact ⟨hab.1, prefix_vs_wrong_dichotomy hPre hbc⟩
+              · exact ⟨hab.1, Or.inr (wrong_prefix_trans_trace hWrong hbc)⟩
+      | exhausted t₂ w₂ e₂ =>
+          cases a with
+          | exhausted t₁ w₁ e₁ =>
+              rcases hbc.2 with hPre₂ | hWrong₂
+              · exact ⟨hab.1, Or.inl (TracePrefixRel.trans hab.2.1 hPre₂)⟩
+              · exact ⟨hab.1, prefix_vs_wrong_dichotomy hab.2.1 hWrong₂⟩
+          | _ => exact False.elim hab
+  | terminates t₃ w₃ r₃ =>
+      cases b with
+      | terminates t₂ w₂ r₂ =>
+          cases a with
+          | terminates t₁ w₁ r₁ =>
+              exact ⟨TraceRel.trans hab.1 hbc.1, hab.2.1.trans hbc.2.1, ⟨r₂, hab.2.2, hbc.2.2⟩⟩
+          | exhausted t₁ w₁ e₁ =>
+              refine ⟨hab.1, TracePrefixRel.trans hab.2.1 hbc.1.toPrefix, fun hSize => ?_⟩
+              have hLen₂ : t₂.size = t₃.size := hbc.1.1
+              exact (hab.2.2 (hSize.trans hLen₂.symm)).trans hbc.2.1
+          | _ => exact False.elim hab
+      | exhausted t₂ w₂ e₂ =>
+          cases a with
+          | exhausted t₁ w₁ e₁ =>
+              refine ⟨hab.1, TracePrefixRel.trans hab.2.1 hbc.2.1, fun hSize => ?_⟩
+              have hLe₁ : t₁.size ≤ t₂.size := hab.2.1.size_le
+              have hLe₂ : t₂.size ≤ t₃.size := hbc.2.1.size_le
+              exact (hab.2.2 (by omega)).trans (hbc.2.2 (by omega))
+          | _ => exact False.elim hab
+      | _ => exact False.elim hbc
+  | definedFail t₃ w₃ f₃ =>
+      cases b with
+      | definedFail t₂ w₂ f₂ =>
+          cases a with
+          | definedFail t₁ w₁ f₁ =>
+              exact ⟨TraceRel.trans hab.1 hbc.1, hab.2.1.trans hbc.2.1, hab.2.2.trans hbc.2.2⟩
+          | exhausted t₁ w₁ e₁ =>
+              refine ⟨hab.1, TracePrefixRel.trans hab.2.1 hbc.1.toPrefix, fun hSize => ?_⟩
+              have hLen₂ : t₂.size = t₃.size := hbc.1.1
+              exact (hab.2.2 (hSize.trans hLen₂.symm)).trans hbc.2.1
+          | _ => exact False.elim hab
+      | exhausted t₂ w₂ e₂ =>
+          cases a with
+          | exhausted t₁ w₁ e₁ =>
+              refine ⟨hab.1, TracePrefixRel.trans hab.2.1 hbc.2.1, fun hSize => ?_⟩
+              have hLe₁ : t₁.size ≤ t₂.size := hab.2.1.size_le
+              have hLe₂ : t₂.size ≤ t₃.size := hbc.2.1.size_le
+              exact (hab.2.2 (by omega)).trans (hbc.2.2 (by omega))
+          | _ => exact False.elim hab
+      | _ => exact False.elim hbc
+  | silentDiverges t₃ w₃ =>
+      cases b with
+      | silentDiverges t₂ w₂ =>
+          cases a with
+          | silentDiverges t₁ w₁ =>
+              exact ⟨TraceRel.trans hab.1 hbc.1, hab.2.trans hbc.2⟩
+          | exhausted t₁ w₁ e₁ =>
+              refine ⟨hab.1, TracePrefixRel.trans hab.2.1 hbc.1.toPrefix, fun hSize => ?_⟩
+              have hLen₂ : t₂.size = t₃.size := hbc.1.1
+              exact (hab.2.2 (hSize.trans hLen₂.symm)).trans hbc.2
+          | _ => exact False.elim hab
+      | exhausted t₂ w₂ e₂ =>
+          cases a with
+          | exhausted t₁ w₁ e₁ =>
+              refine ⟨hab.1, TracePrefixRel.trans hab.2.1 hbc.2.1, fun hSize => ?_⟩
+              have hLe₁ : t₁.size ≤ t₂.size := hab.2.1.size_le
+              have hLe₂ : t₂.size ≤ t₃.size := hbc.2.1.size_le
+              exact (hab.2.2 (by omega)).trans (hbc.2.2 (by omega))
+          | _ => exact False.elim hab
+      | _ => exact False.elim hbc
+  | reacts s₃ =>
+      cases b with
+      | reacts s₂ =>
+          cases a with
+          | reacts s₁ => exact StreamRel.trans hab hbc
+          | exhausted t₁ w₁ e₁ => exact ⟨hab.1, StreamPrefixRel.trans_stream hab.2 hbc⟩
+          | _ => exact False.elim hab
+      | exhausted t₂ w₂ e₂ =>
+          cases a with
+          | exhausted t₁ w₁ e₁ => exact ⟨hab.1, TracePrefixRel.trans_stream hab.2.1 hbc.2⟩
+          | _ => exact False.elim hab
+      | _ => exact False.elim hbc
+  | exhausted t₃ w₃ e₃ =>
+      cases b with
+      | exhausted t₂ w₂ e₂ =>
+          cases a with
+          | exhausted t₁ w₁ e₁ =>
+              refine ⟨hab.1, TracePrefixRel.trans hab.2.1 hbc.2.1, fun hSize => ?_⟩
+              have hLe₁ : t₁.size ≤ t₂.size := hab.2.1.size_le
+              have hLe₂ : t₂.size ≤ t₃.size := hbc.2.1.size_le
+              exact (hab.2.2 (by omega)).trans (hbc.2.2 (by omega))
+          | _ => exact False.elim hab
+      | _ => exact False.elim hbc
 
 end Behavior
 
-/-- Abstract target backend parameterized by `arch : WordSize`.
-Instantiated at `.bits32` for Talos Wasm32 and at `.bits64` for future
-`arm64` / `x86_64` formal ISA backends. -/
+/-- Abstract multi-export target backend parameterized by `arch : WordSize`.
+Supports both single-entry Wasm32 compilation (`compileSingle`) and multi-symbol
+native object compilation (`arm64` / `x86_64`). -/
 structure TargetBackend (arch : WordSize) where
   Artifact : Type
   Export : Type
   EntryAbi : Type
   CompileError : Type
-  compile : ImpureProgram → Name → Except CompileError (Artifact × Export × EntryAbi)
-  Supported : ImpureProgram → Name → Prop
+  compile : ImpureProgram → Array Name → Except CompileError Artifact
+  lookupExport : Artifact → Name → Option (Export × EntryAbi)
+  Supported : ImpureProgram → Array Name → Prop
 
-/-- A fixed compiled output returned by `backend.compile`, pinning the artifact,
-export symbol, and ABI prior to any entry invocation. -/
+/-- A fixed compiled output returned by `backend.compile` and resolved for `entry`,
+pinning the artifact, export symbol, and ABI prior to any entry invocation. -/
 structure CompiledArtifact {arch : WordSize} (backend : TargetBackend arch)
-    (program : ImpureProgram) (entry : Name) where
+    (program : ImpureProgram) (entries : Array Name) (entry : Name) where
   artifact : backend.Artifact
   exportSymbol : backend.Export
   abi : backend.EntryAbi
-  compiled : backend.compile program entry = .ok (artifact, exportSymbol, abi)
+  compiled : backend.compile program entries = .ok artifact
+  exported : backend.lookupExport artifact entry = some (exportSymbol, abi)
 
-/-- Whole-program backward behavioral refinement for a fixed compiled artifact:
-for every legal entry input with safe source semantics, every target behavior
-refines some permitted source behavior. -/
-def ArtifactRefines {arch : WordSize} {backend : TargetBackend arch}
-    {Event Result SourceInput TargetInit : Type}
-    {program : ImpureProgram} {entry : Name}
-    (art : CompiledArtifact backend program entry)
+/-- Whole-program backward behavioral refinement for a fixed compiled artifact,
+hardened against all 6 `Probe.lean` / review counterexamples:
+1. `startExists`: every legal input has at least one related target start (non-vacuous).
+2. `targetTotal`: every related target start produces at least one maximal behavior
+   (stuck/unexpected traps are target `.goesWrong`, defeating empty `TargetBehaves`).
+3. `allRelatedRefine`: EVERY related target start (not merely one existentially
+   chosen start) refines some source behavior whenever the source is safe, using
+   heterogeneous `EventRel` / `ResultRel` and machine-evidenced `ValidCut`. -/
+structure ArtifactRefines {arch : WordSize} {backend : TargetBackend arch}
+    {E₁ E₂ R₁ R₂ X₁ X₂ SourceInput TargetInit : Type}
+    {program : ImpureProgram} {entries : Array Name} {entry : Name}
+    (art : CompiledArtifact backend program entries entry)
+    (EventRel : E₁ → E₂ → Prop)
+    (ResultRel : R₁ → R₂ → Prop)
+    (ValidCut : Array E₁ → Nat → X₁ → Prop)
     (LegalInput : backend.EntryAbi → SourceInput → Prop)
-    (RelatedStart : CompiledArtifact backend program entry → SourceInput → TargetInit → Prop)
-    (SourceBehaves : SourceInput → Behavior Event Result → Prop)
-    (TargetBehaves : TargetInit → Behavior Event Result → Prop) : Prop :=
-  ∀ sourceInput, LegalInput art.abi sourceInput →
-    ∃ targetInit, RelatedStart art sourceInput targetInit ∧
-      ((∀ sBeh, SourceBehaves sourceInput sBeh → sBeh.isSafe) →
-        ∀ tBeh, TargetBehaves targetInit tBeh →
-          ∃ sBeh, SourceBehaves sourceInput sBeh ∧ Behavior.Refines tBeh sBeh)
+    (RelatedStart : CompiledArtifact backend program entries entry → SourceInput → TargetInit → Prop)
+    (SourceBehaves : SourceInput → Behavior E₂ R₂ X₂ → Prop)
+    (TargetBehaves : TargetInit → Behavior E₁ R₁ X₁ → Prop) : Prop where
+  startExists :
+    ∀ sourceInput, LegalInput art.abi sourceInput →
+      ∃ targetInit, RelatedStart art sourceInput targetInit
+  targetTotal :
+    ∀ sourceInput targetInit,
+      LegalInput art.abi sourceInput →
+      RelatedStart art sourceInput targetInit →
+      ∃ tBeh, TargetBehaves targetInit tBeh
+  allRelatedRefine :
+    ∀ sourceInput targetInit,
+      LegalInput art.abi sourceInput →
+      RelatedStart art sourceInput targetInit →
+      (∀ sBeh, SourceBehaves sourceInput sBeh → sBeh.isSafe) →
+      ∀ tBeh, TargetBehaves targetInit tBeh →
+        ∃ sBeh, SourceBehaves sourceInput sBeh ∧
+          Behavior.Refines EventRel ResultRel ValidCut tBeh sBeh
 
-/-- CompCert-style backward refinement from deterministic forward simulation:
-if the target is deterministic (modulo behavior equivalence) and every safe
-source behavior is matched by a related target behavior, then backward
-`ArtifactRefines` follows immediately. -/
-theorem artifactRefines_of_forward_deterministic
+/-- Non-exhaustion corollary: when a source execution's metered resource demand fits
+within a target start's headroom, the target cannot terminate in `.exhausted`.
+Paired with `ArtifactRefines`, this defeats trivial always-OOM compilers. -/
+def NoExhaustionWithinHeadroom
+    {E₁ R₁ X₁ SourceInput TargetInit : Type}
+    (FitsHeadroom : SourceInput → TargetInit → Prop)
+    (TargetBehaves : TargetInit → Behavior E₁ R₁ X₁ → Prop) : Prop :=
+  ∀ sourceInput targetInit,
+    FitsHeadroom sourceInput targetInit →
+    ∀ tTrace tWorld tEv, ¬ TargetBehaves targetInit (.exhausted tTrace tWorld tEv)
+
+/-- CakeML-style backward refinement from forward simulation under a fixed
+deterministic external oracle pair `(srcOracle, tgtOracle)` quantified outside
+the theorem. Because both sides run against one deterministic oracle pair,
+forward simulation + target determinacy + source totality yields backward
+`ArtifactRefines` cleanly without unsatisfiable cross-branch constraints. -/
+theorem artifactRefines_of_forward_oracle
     {arch : WordSize} {backend : TargetBackend arch}
-    {Event Result SourceInput TargetInit : Type}
-    {program : ImpureProgram} {entry : Name}
-    (art : CompiledArtifact backend program entry)
+    {E₁ E₂ R₁ R₂ X₁ X₂ SourceInput TargetInit SrcOracle TgtOracle : Type}
+    {program : ImpureProgram} {entries : Array Name} {entry : Name}
+    (art : CompiledArtifact backend program entries entry)
+    (EventRel : E₁ → E₂ → Prop)
+    (ResultRel : R₁ → R₂ → Prop)
+    (ValidCut : Array E₁ → Nat → X₁ → Prop)
     (LegalInput : backend.EntryAbi → SourceInput → Prop)
-    (RelatedStart : CompiledArtifact backend program entry → SourceInput → TargetInit → Prop)
-    (SourceBehaves : SourceInput → Behavior Event Result → Prop)
-    (TargetBehaves : TargetInit → Behavior Event Result → Prop)
-    (hStart : ∀ input, LegalInput art.abi input →
-      ∃ targetInit, RelatedStart art input targetInit ∧
-        ((∀ sBeh, SourceBehaves input sBeh → sBeh.isSafe) →
-          (∃ sBeh, SourceBehaves input sBeh) ∧
-          (∀ sBeh, SourceBehaves input sBeh →
-            ∃ tBeh, TargetBehaves targetInit tBeh ∧ Behavior.Refines tBeh sBeh) ∧
-          (∀ tBeh₁ tBeh₂, TargetBehaves targetInit tBeh₁ → TargetBehaves targetInit tBeh₂ →
-            tBeh₁ = tBeh₂))) :
-    ArtifactRefines art LegalInput RelatedStart SourceBehaves TargetBehaves := by
-  intro input hLegal
-  obtain ⟨targetInit, hRel, hDet⟩ := hStart input hLegal
-  refine ⟨targetInit, hRel, fun hSafe tBeh hTarget => ?_⟩
-  obtain ⟨⟨sBeh, hSource⟩, hFwd, hUnique⟩ := hDet hSafe
-  obtain ⟨tBeh', hTarget', hRef⟩ := hFwd sBeh hSource
-  have hEq : tBeh = tBeh' := hUnique tBeh tBeh' hTarget hTarget'
-  exact ⟨sBeh, hSource, hEq ▸ hRef⟩
+    (RelatedStart : CompiledArtifact backend program entries entry → SourceInput → TargetInit → Prop)
+    (OracleRel : SrcOracle → TgtOracle → Prop)
+    (SourceBehaves : SrcOracle → SourceInput → Behavior E₂ R₂ X₂ → Prop)
+    (TargetBehaves : TgtOracle → TargetInit → Behavior E₁ R₁ X₁ → Prop)
+    (srcOracle : SrcOracle) (tgtOracle : TgtOracle)
+    (_hOracle : OracleRel srcOracle tgtOracle)
+    (hStartExists : ∀ input, LegalInput art.abi input →
+      ∃ targetInit, RelatedStart art input targetInit)
+    (hSourceTotal : ∀ input, LegalInput art.abi input →
+      ∃ sBeh, SourceBehaves srcOracle input sBeh)
+    (hTargetTotal : ∀ input targetInit,
+      LegalInput art.abi input → RelatedStart art input targetInit →
+      ∃ tBeh, TargetBehaves tgtOracle targetInit tBeh)
+    (hTargetDet : ∀ input targetInit tBeh₁ tBeh₂,
+      LegalInput art.abi input → RelatedStart art input targetInit →
+      TargetBehaves tgtOracle targetInit tBeh₁ →
+      TargetBehaves tgtOracle targetInit tBeh₂ →
+      tBeh₁ = tBeh₂)
+    (hForward : ∀ input targetInit sBeh,
+      LegalInput art.abi input → RelatedStart art input targetInit →
+      SourceBehaves srcOracle input sBeh → sBeh.isSafe →
+      ∃ tBeh, TargetBehaves tgtOracle targetInit tBeh ∧
+        Behavior.Refines EventRel ResultRel ValidCut tBeh sBeh) :
+    ArtifactRefines art EventRel ResultRel ValidCut LegalInput RelatedStart
+      (SourceBehaves srcOracle) (TargetBehaves tgtOracle) where
+  startExists := hStartExists
+  targetTotal := hTargetTotal
+  allRelatedRefine := by
+    intro input targetInit hLegal hRel hSafe tBeh hTarget
+    obtain ⟨sBeh, hSource⟩ := hSourceTotal input hLegal
+    obtain ⟨tBeh', hTarget', hRef⟩ := hForward input targetInit sBeh hLegal hRel hSource (hSafe sBeh hSource)
+    have hEq : tBeh = tBeh' := hTargetDet input targetInit tBeh tBeh' hLegal hRel hTarget hTarget'
+    exact ⟨sBeh, hSource, hEq ▸ hRef⟩
 
 end Fir.Compiler

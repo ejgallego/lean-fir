@@ -1,7 +1,7 @@
 # FIR v2 Theorem Architecture, Salvage Manifest, and Blueprint Reset Plan
 
-- **Status:** Phase 1 execution blueprint — merges the primary Blueprint audit, second-opinion re-scan, and **Astra's independent 1,240-file source review (`FIR-ASTRACOD-COORDAGY-20261223-123149`)**.
-- **Pre-cleanup Archive:** Git tag `archive/pre-phase0-main` (`dcd05d809`) preserves all 1,240 pre-cleanup Blueprint files and 1,891 source labels.
+- **Status:** Phase 1 execution blueprint — incorporates all 5 independent reviews (**Fable**, **Astra**, and the **3-agent Agy review swarm**), grounded in [compiler-verification-literature.md](compiler-verification-literature.md).
+- **Pre-cleanup Archive:** Git tag `archive/pre-phase0-main` (`dcd05d809`) preserves all 1,240 pre-cleanup Blueprint files and 1,891 source labels as a read-only reference vault.
 
 ---
 
@@ -11,58 +11,30 @@ FIR v1 failed to converge because the W6 central simulation (`ConcreteStructured
 
 FIR v2 replaces that with **one single, incrementally extended compiler theorem** living in proper library modules (`Fir/` and `integration/talos/FirTalos/`), never in `blueprint/FirBlueprint/Targets/`:
 
-### 1.1 Core Theorem Signature (Target Shape — Amended per Astra Review & Multi-Target ADR)
+### 1.1 Core Theorem Signature (Implemented & Meta-Checked in `Fir/Compiler/Target.lean` + `TargetProbes.lean`)
 
-Separate four concerns cleanly — **pipeline provenance**, **static typing (`TypedImpureProgram arch`)**, **backend support**, and **actual compiler output (`CompiledArtifact`)** — and state the public behavioral theorem directly for **actual returned pipeline artifacts** (fixing one returned artifact, export, and ABI before any invocation, with no future execution budget required merely to enter), deriving fragment coverage separately:
+We separate four concerns cleanly — **pipeline provenance** (`Lcnf.compileEntry` + init metadata/order), **module-level static typing (`TypedImpureProgram arch program`)**, **concrete backend coverage**, and **actual backward behavioral refinement (`ArtifactRefines` + `NoExhaustionWithinHeadroom`)** — fixing one returned `CompiledArtifact` (artifact, export symbol, and ABI) prior to any entry inputs:
 
-```lean
-/-- Backend-independent static judgment on Final Impure LCNF, parametric in `arch : WordSize`
-    (`bits32` for Wasm32 now; `bits64` for future `arm64` / `x86_64` backends). -/
-structure TypedImpureProgram (arch : WordSize) (program : ImpureProgram) (entry : Name) : Prop
+- **`Behavior E R X`** (CompCert 5-outcome + typed evidenced exhaustion): `terminates`, `definedFail` (`panic` | `externalRefusal`), `silentDiverges`, `reacts (Nat → E)`, `goesWrong (trace : Array E)`, and target-only `exhausted (trace, world, evidence)` guarded by `ValidCut`.
+- **`Behavior.Refines EventRel ResultRel ValidCut`** (heterogeneous, proved reflexive in `Refines.refl` and fully transitive across all 6×6×6 combinations in `Refines.trans`).
+- **`ArtifactRefines`**: requires `startExists` (non-vacuity), `targetTotal` (defeats stuck/empty targets), and `allRelatedRefine` (universal over ALL related starts), lifted from forward simulation via CakeML's deterministic oracle pattern (`artifactRefines_of_forward_oracle`).
+- **`NoExhaustionWithinHeadroom`**: defeats trivial always-OOM compilers by tying non-exhaustion to `SourceMeter` headroom.
+- **Concrete backend coverage** (proved per concrete backend — Wasm32 `bits32` first, future `arm64`/`x86_64` `bits64` later — never quantified over an arbitrary unconstrained `TargetBackend`).
+- **Permanent negative meta-checks (`Fir/Compiler/TargetProbes.lean`)**: kernel-checked theorems proving that stuck targets, unwitnessed OOM, wrong worlds at full OOM, silent-refines-reactive, dropped `goesWrong` prefixes, and hidden bad starts are all provably impossible under `Target.lean`.
 
-/-- Concrete compiled artifact carrying the fixed export, ABI, and target image. -/
-structure CompiledArtifact (backend : TargetBackend arch) (program : ImpureProgram) (entry : Name) where
-  artifact : backend.Artifact
-  exportSymbol : backend.Export
-  abi : EntryAbi arch
-  compiled : backend.compile program entry = .ok (artifact, exportSymbol, abi)
+### 1.2 Staged Language Tiers & Execution Ordering (Amended per Fable #18 & Astra Review)
 
-/-- 1. Public Behavioral Refinement (for actual pipeline outputs on compiler success):
-    Fixes one artifact/export/ABI, constructs related starts for every legal input without
-    needing an upfront future-execution budget, and establishes refinement for terminating
-    returns, silent/reactive divergence, and operation-evidenced resource exhaustion
-    (excluding undefined source errors `.goesWrong`). -/
-theorem compile_refines
-    (hProg : TypedImpureProgram arch program entry)
-    (hArt  : CompiledArtifact backend program entry)
-    (hExt  : ExternalPairRefines extSpec sourceExt targetExt)
-    (hArg  : LegalEntryInput hArt.abi sourceArgs) :
-    ∃ targetInit, RelatedEntryStart hArt sourceArgs targetInit ∧
-      BehavioralRefinement sourceExt targetExt hArt sourceArgs targetInit
+**Critical ordering principle (Fable #18 + Astra `InputPromotion` catch):** Do **not** bulk-port ~25k LOC of 64-bit-hybrid `UnifiedFragment*`/`Entry*`/`Closure*` files into `FirTalos/` before migrating `Fir/LeanIR/` to `bits32` + sticky RC + moved-out slots. The size-neutral core (Steps 1a–1d: `Source*`, `ValidateLaws`, `Binary/*`, `Transport`, `LinkFacts`, `AddressSpaceZero`, `StructuredWasm{Lift,Halt,Call}`) is **already promoted**. Next:
+1. Reset `blueprint/` to the clean **~90-node `autoDeps := true` parallel-Codex DAG** targeting the FIR v2 theorem (keeping `archive/pre-phase0-main` as a read-only reference vault for selective lemma porting).
+2. Implement the revised `WordSize`-parametric `Fir/LeanIR/` semantics (with `lcnf-c-wasm` as the `bits32` differential oracle and an executable `TypedImpureProgram` checker tracking real coverage over the 439-entry corpus).
+3. Prove one **vertical end-to-end slice** through the real compiler pipeline exercising return, silent loop, repeated visible calls, refusal, and one reached limit through the exact same `ArtifactRefines` relation.
+4. Fan out parallel Codex workers across the Blueprint frontier DAG across Tiers 1 → 2 → 3:
 
-/-- 2. Separate Coverage Theorem (Wasm32 / future arm64 / x86_64):
-    Every supported `TypedImpureProgram` produces a `CompiledArtifact` (lower + validate +
-    adapt + resolveHosts at `arch = .bits32` for Talos Wasm32). -/
-theorem compile_coverage
-    (hProg : TypedImpureProgram arch program entry)
-    (hSupp : backend.Supported program entry) :
-    Nonempty (CompiledArtifact backend program entry)
-```
-
-**Why this fixes every v1 failure mode (and Astra's review findings):**
-- **Fixes `UnboxRefutation`:** `TypedImpureProgram` enforces directional ABI refinement and finite `ScalarType` matching on `box`/`unbox`/`sproj`/`sset`.
-- **Fixes `NatFragmentVacuity` & upfront-budget trap:** Entry construction requires **no** upfront future execution budget; resource exhaustion (Wasm32 address space / 32-bit RC) is handled at the **actual failing operation/prefix** with operation-specific evidence, never quantified uniformly over unreachable heaps.
-- **Fixes `UnpaidBoundary`:** `ExternalPairRefines` forbids any host from claiming OOM arbitrarily without operation-specific evidence, and requires either a response or an explicit refusal at reached requests.
-- **Fixes partial-correctness & fault-split ambiguity:** `BehavioralRefinement` separates excluded source UB (`.goesWrong`) from defined observable failures (preserving visible trace prefix & world), normal returns (exact declared ABI), and both reactive and silent divergence (ranked simulation).
-- **Multi-target reuse (`wasm32`, `arm64`, `x86_64`):** `TypedImpureProgram`, `CompiledArtifact`, `BehavioralRefinement`, and `Source{Fuel,Safety,Meter}` / `ExternalReplay` are parametric in `arch : WordSize` and `backend : TargetBackend arch`; Talos instantiates them at `arch = .bits32`.
-
-### 1.2 Staged Language Tiers (Extending the Same Theorem)
-
-| Tier | Language Features Added to `TypedImpureProgram` & `compile_observation_agreement` | Existing Salvaged Spine |
+| Tier | Language Features Added to `TypedImpureProgram` & `ArtifactRefines` | Architecture Notes |
 |---|---|---|
-| **Tier 1** | Mixed scalars (`uint8`/`16`/`32`/`64`/`usize`/`float32`/`64`), objects/tagged/`tobject`, constructors, `oproj`/`uproj`/`sproj`, `cases`, lexical `jp`/`jmp`, recursion + divergence (ranked sim), checked `inc`/`dec`, `Nat`/`Array` externals, and **`reset`/`reuse`** (with layout-capacity & exclusivity in source semantics). | `UnifiedFragment*` + `ScalarRouting/*` + `ReuseFragmentTracked*` + `Source{Fuel,Safety,Meter}` |
-| **Tier 2** | **Closures / PAP / indirect calls** (`.pap`, `.fvar` under-, exact-, and over-application) via whole-program closure-flow typing (`ClosureRemainingArity`, `ClosureOrigin`). | `Closure*` (28f) + `Dispatch*` (13f) + `Call*` (21f) + `UnifiedUnderapplication*` (5f) + `Rc*` (12f) |
-| **Tier 3** | **Emitted Wasm bytes & production resident linking** (zero-import decoded module execution + host-import elimination + removing `partial` from resident rewriters). | `WasmBinaryDecoder` + `BinaryRoundTrip` + `ClosedBinary` + `ResidentArithZeroImportHost` + `ResidentLinkerRefinementExecution` |
+| **Tier 1** | Mixed scalars (`uint8`/`16`/`32`/`64`/`usize`/`float32`/`64`), objects/tagged/`tobject`, constructors, `oproj`/`uproj`/`sproj`, `cases`, lexical `jp`/`jmp`, recursion + silent/reactive divergence, sticky RC `inc`/`dec`, heap-only `isShared`, public I/O vs private `Nat`/`Array` primitives, and **`reset`/`reuse`** (with moved-out field tracking & preserved scalar/usize bytes). | Pure Wasm32 (`bits32`, deleting `PromotedTag`); `lcnf-c-wasm` oracle; call-stack depth noted as Tier 1–2 trust limit. |
+| **Tier 2** | **Closures / PAP / indirect `.fvar` calls** via **CakeML `closLang`-style uniform boxed-ABI local heap invariants** (replacing fragile whole-program `ClosureOrigin` flow sets; keeping static dispatch tables purely inside Wasm32 lowering). | Preserves clean reuse for native `arm64`/`x86_64` direct indirect calls (`BLR`/`CALL`). |
+| **Tier 3** | **Emitted Wasm bytes & production resident linking** (`FirTalos/Binary/{Decoder,RoundTrip,ClosedBinary,Transport}` + Wasm-level host-import elimination with shared heap/global framing for re-entrant helpers & `elem` table remapping + removing `partial` from resident rewriters). | Closed zero-import coverage restricted to private primitives unless an explicit visible I/O channel is linked. |
 
 ---
 
@@ -123,7 +95,7 @@ Goal: transform `blueprint/` from a 1,887-node, 950 MiB catalog into a **clean, 
 
 | # | Chapter | Est. Nodes | Content & Source |
 |---|---|---:|---|
-| 1 | `Introduction.lean` | ~6 | Target theorem `compiler-return-preservation` / `compile_observation_agreement`, 7 assumption categories, `Program`/`WellFormedAt`, LCNF↔FRO boundary. (Trimmed from current `Introduction.lean`.) |
+| 1 | `Introduction.lean` | ~6 | Target theorem `ArtifactRefines` + `NoExhaustionWithinHeadroom` (distinct from legacy `compiler-return-preservation`), **Literature & Verified-Compiler Foundations** ([compiler-verification-literature.md](compiler-verification-literature.md)), `WordSize`/`TargetBackend` split, FRO boundary. |
 | 2 | `SourceMachine.lean` | ~18 | Final Impure LCNF operational rules, effect boundary, updated for FIR v2 revised semantics (`docs/lcnf-semantics-spec.md`). |
 | 3 | `SourceExecution.lean` | ~20 | `Step` vs `ExecSteps` vs `run`, `SourceFuel`/`SourceMeter`, `ObservationRel`, `Behaves`/`Refines`. (Trimmed from current `SourceExecution.lean`.) |
 | 4 | `Refinement.lean` | ~12 | Talos structured Wasm machine, witness-indexed heap/runtime refinement, distilled **Provenance** (3-axis descriptor) & **Heap Separation / Witness Retirement / Resident-Bridge** insights (from `HeapInvariant` & `Provenance`), plus T4/T4S fault specs (from `W6` L2282–2337). |
@@ -135,12 +107,16 @@ Goal: transform `blueprint/` from a 1,887-node, 950 MiB catalog into a **clean, 
 
 **Total:** **~90–99 nodes** across **9–10 chapters** (down from 1,887 nodes / 24 chapters / 1,240 files).
 
-### VBP Evaluation Policy for the Reset (Amended per Astra Review)
-1. **Default `autoDeps := true`** on all checked formal nodes (reversing the 1,824 `false` vs 34 `true` ratio): remove explicit `autoDeps := false` overrides per chapter, test a cross-file helper, verify statement-vs-proof dependency separation, and preserve intentional manual `uses`.
-2. **Keep old `compiler-return-preservation` distinct from the new behavioral claim**, and note that `ScalarRouting/Correctness:158` proves routing agreement while `Visible:42,270` supplies conditional import simulation.
-3. **Keep `Targets/Admission.lean` isolated** (the 2 intentional draft holes: `externalSpec`, `admission_of_validation`) alongside standalone `UnboxRefutation` and `NatFragmentVacuity` as live VBP evaluation fixtures. Move `scripts/audit_blueprint_axioms.py:19-33,106-116` to audit promoted library modules directly (avoiding exit-2 on draft-only `Targets/` and preventing any silent zero-target pass), and update `Makefile:203-219` for relocated tests.
-4. **Track VBP tooling gaps cleanly** (statement-vs-proof status separation, retained-hypothesis vs open-obligation distinction, statement-identity drift, absolute-path `.olean` cache invalidation in `Makefile`).
-5. **Update `AGENTS.md`** link currently pointing to `blueprint/FirBlueprint/Chapters/Contribution.lean` once policy notes move to `docs/`.
+### VBP Evaluation Policy & Build Hygiene for the Reset (Amended per Astra & Agy Swarm Reviews)
+1. **Strict bottom-up chapter import DAG for `autoDeps := true`:** VBP's `DependencyAnalysis.inferDeclUses` snapshots `labelsForLeanDecl` at elaboration time — sibling chapters miss each other's labels! Wire chapters in strict bottom-up dependency order, opt in via chapter-level `set_option verso.blueprint.autoDeps true` (do **not** modify pinned `blueprint/lakefile.lean`), prune manual `(uses := ...)` proof duplicates when flipping, and keep promoted proof files non-`module` (since `DependencyAnalysis.lean` uses `env.find?`).
+2. **Atomic build/site hygiene during the prune:**
+   - Prune/retarget the **11 archived section routes** in `blueprint/FirBlueprint/Compatibility.lean` (so `check-site.py` stays green).
+   - Move `W6.lean:42-59` `:::author` / `:::group` declarations before removing `W6`.
+   - Switch `scripts/proof_swarm.py:11,55` (+ `scripts/test_proof_swarm.py`) to the reviewed v2 goal while keeping `ScalarRouting:233,249` `program-instance` controls.
+   - Update `scripts/audit_blueprint_axioms.py` (+ `scripts/test_audit_blueprint_axioms.py`) to audit promoted library modules (preventing exit-2 on draft-only `Targets/` and preventing silent zero-target passes) and guard `Makefile:211-218`'s POSIX `Tests/*.lean` loop.
+   - Update `AGENTS.md`, `README.md`, and `blueprint/README.md` (keeping `docs/` free of bare forbidden placeholder words).
+3. **Keep `Targets/Admission.lean` isolated** alongside `Fir/Compiler/TargetProbes.lean` and the 10 P0 counterexample groups as permanent live regression fixtures.
+4. **Headline metric:** Track real validation-corpus coverage (`lcnf-c-wasm` `bits32` oracle + executable `TypedImpureProgram` checker across all 439 corpus entries) alongside Blueprint frontier completion.
 
 ---
 
