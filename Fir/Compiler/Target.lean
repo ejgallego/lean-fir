@@ -466,20 +466,21 @@ structure CompiledArtifact {arch : WordSize} (backend : TargetBackend arch)
   exported : backend.lookupExport artifact entry = some (exportSymbol, abi)
 
 /-- Whole-program backward behavioral refinement for a fixed compiled artifact,
-hardened against all 6 `Probe.lean` / review counterexamples:
+hardened against all `Probe.lean` / `Probe2.lean` / review counterexamples:
 1. `startExists`: every legal input has at least one related target start (non-vacuous).
 2. `targetTotal`: every related target start produces at least one maximal behavior
    (stuck/unexpected traps are target `.goesWrong`, defeating empty `TargetBehaves`).
 3. `allRelatedRefine`: EVERY related target start (not merely one existentially
-   chosen start) refines some source behavior whenever the source is safe, using
-   heterogeneous `EventRel` / `ResultRel` and machine-evidenced `ValidCut`. -/
+   chosen start) refines some source behavior using heterogeneous `EventRel` /
+   `ResultRel` and run-indexed `ValidCut targetInit` — including `goesWrong`
+   prefix preservation (no `isSafe` shortcut that excuses dropped early events). -/
 structure ArtifactRefines {arch : WordSize} {backend : TargetBackend arch}
     {E₁ E₂ R₁ R₂ X₁ X₂ SourceInput TargetInit : Type}
     {program : ImpureProgram} {entries : Array Name} {entry : Name}
     (art : CompiledArtifact backend program entries entry)
     (EventRel : E₁ → E₂ → Prop)
     (ResultRel : R₁ → R₂ → Prop)
-    (ValidCut : Array E₁ → Nat → X₁ → Prop)
+    (ValidCut : TargetInit → Array E₁ → Nat → X₁ → Prop)
     (LegalInput : backend.EntryAbi → SourceInput → Prop)
     (RelatedStart : CompiledArtifact backend program entries entry → SourceInput → TargetInit → Prop)
     (SourceBehaves : SourceInput → Behavior E₂ R₂ X₂ → Prop)
@@ -496,19 +497,27 @@ structure ArtifactRefines {arch : WordSize} {backend : TargetBackend arch}
     ∀ sourceInput targetInit,
       LegalInput art.abi sourceInput →
       RelatedStart art sourceInput targetInit →
-      (∀ sBeh, SourceBehaves sourceInput sBeh → sBeh.isSafe) →
       ∀ tBeh, TargetBehaves targetInit tBeh →
         ∃ sBeh, SourceBehaves sourceInput sBeh ∧
-          Behavior.Refines EventRel ResultRel ValidCut tBeh sBeh
+          Behavior.Refines EventRel ResultRel (ValidCut targetInit) tBeh sBeh
 
-/-- Non-exhaustion corollary: when a source execution's metered resource demand fits
-within a target start's headroom, the target cannot terminate in `.exhausted`.
-Paired with `ArtifactRefines`, this defeats trivial always-OOM compilers. -/
+/-- Non-exhaustion corollary scoped to legal inputs and their related target starts:
+when a source execution's metered resource demand fits within a related target
+start's headroom, the target cannot terminate in `.exhausted`.
+Paired with `ArtifactRefines` (and a concrete non-vacuous `FitsHeadroom`), this
+defeats trivial always-OOM compilers. -/
 def NoExhaustionWithinHeadroom
+    {arch : WordSize} {backend : TargetBackend arch}
     {E₁ R₁ X₁ SourceInput TargetInit : Type}
+    {program : ImpureProgram} {entries : Array Name} {entry : Name}
+    (art : CompiledArtifact backend program entries entry)
+    (LegalInput : backend.EntryAbi → SourceInput → Prop)
+    (RelatedStart : CompiledArtifact backend program entries entry → SourceInput → TargetInit → Prop)
     (FitsHeadroom : SourceInput → TargetInit → Prop)
     (TargetBehaves : TargetInit → Behavior E₁ R₁ X₁ → Prop) : Prop :=
   ∀ sourceInput targetInit,
+    LegalInput art.abi sourceInput →
+    RelatedStart art sourceInput targetInit →
     FitsHeadroom sourceInput targetInit →
     ∀ tTrace tWorld tEv, ¬ TargetBehaves targetInit (.exhausted tTrace tWorld tEv)
 
@@ -524,7 +533,7 @@ theorem artifactRefines_of_forward_oracle
     (art : CompiledArtifact backend program entries entry)
     (EventRel : E₁ → E₂ → Prop)
     (ResultRel : R₁ → R₂ → Prop)
-    (ValidCut : Array E₁ → Nat → X₁ → Prop)
+    (ValidCut : TargetInit → Array E₁ → Nat → X₁ → Prop)
     (LegalInput : backend.EntryAbi → SourceInput → Prop)
     (RelatedStart : CompiledArtifact backend program entries entry → SourceInput → TargetInit → Prop)
     (OracleRel : SrcOracle → TgtOracle → Prop)
@@ -546,17 +555,17 @@ theorem artifactRefines_of_forward_oracle
       tBeh₁ = tBeh₂)
     (hForward : ∀ input targetInit sBeh,
       LegalInput art.abi input → RelatedStart art input targetInit →
-      SourceBehaves srcOracle input sBeh → sBeh.isSafe →
+      SourceBehaves srcOracle input sBeh →
       ∃ tBeh, TargetBehaves tgtOracle targetInit tBeh ∧
-        Behavior.Refines EventRel ResultRel ValidCut tBeh sBeh) :
+        Behavior.Refines EventRel ResultRel (ValidCut targetInit) tBeh sBeh) :
     ArtifactRefines art EventRel ResultRel ValidCut LegalInput RelatedStart
       (SourceBehaves srcOracle) (TargetBehaves tgtOracle) where
   startExists := hStartExists
   targetTotal := hTargetTotal
   allRelatedRefine := by
-    intro input targetInit hLegal hRel hSafe tBeh hTarget
+    intro input targetInit hLegal hRel tBeh hTarget
     obtain ⟨sBeh, hSource⟩ := hSourceTotal input hLegal
-    obtain ⟨tBeh', hTarget', hRef⟩ := hForward input targetInit sBeh hLegal hRel hSource (hSafe sBeh hSource)
+    obtain ⟨tBeh', hTarget', hRef⟩ := hForward input targetInit sBeh hLegal hRel hSource
     have hEq : tBeh = tBeh' := hTargetDet input targetInit tBeh tBeh' hLegal hRel hTarget hTarget'
     exact ⟨sBeh, hSource, hEq ▸ hRef⟩
 

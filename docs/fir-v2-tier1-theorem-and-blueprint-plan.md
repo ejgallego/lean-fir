@@ -17,10 +17,10 @@ We separate four concerns cleanly — **pipeline provenance** (`Lcnf.compileEntr
 
 - **`Behavior E R X`** (CompCert 5-outcome + typed evidenced exhaustion): `terminates`, `definedFail` (`panic` | `externalRefusal`), `silentDiverges`, `reacts (Nat → E)`, `goesWrong (trace : Array E)`, and target-only `exhausted (trace, world, evidence)` guarded by `ValidCut`.
 - **`Behavior.Refines EventRel ResultRel ValidCut`** (heterogeneous, proved reflexive in `Refines.refl` and fully transitive across all 6×6×6 combinations in `Refines.trans`).
-- **`ArtifactRefines`**: requires `startExists` (non-vacuity), `targetTotal` (defeats stuck/empty targets), and `allRelatedRefine` (universal over ALL related starts), lifted from forward simulation via CakeML's deterministic oracle pattern (`artifactRefines_of_forward_oracle`).
-- **`NoExhaustionWithinHeadroom`**: defeats trivial always-OOM compilers by tying non-exhaustion to `SourceMeter` headroom.
+- **`ArtifactRefines`**: requires `startExists` (non-vacuity), `targetTotal` (defeats stuck/empty targets), and `allRelatedRefine` (universal over ALL related starts with run-indexed `ValidCut targetInit`, preserving `goesWrong` prefixes without an `isSafe` shortcut), lifted from forward simulation via CakeML's deterministic oracle pattern (`artifactRefines_of_forward_oracle`).
+- **`NoExhaustionWithinHeadroom`**: scoped to `LegalInput` and `RelatedStart`, defeating trivial always-OOM compilers when paired with a concrete non-vacuous `FitsHeadroom` witness and `SourceMeter` headroom.
 - **Concrete backend coverage** (proved per concrete backend — Wasm32 `bits32` first, future `arm64`/`x86_64` `bits64` later — never quantified over an arbitrary unconstrained `TargetBackend`).
-- **Permanent negative meta-checks (`Fir/Compiler/TargetProbes.lean`)**: kernel-checked theorems proving that stuck targets, unwitnessed OOM, wrong worlds at full OOM, silent-refines-reactive, dropped `goesWrong` prefixes, and hidden bad starts are all provably impossible under `Target.lean`.
+- **Permanent negative meta-checks (`Fir/Compiler/TargetProbes.lean`)**: kernel-checked theorems proving that stuck targets, unwitnessed OOM, wrong worlds at full OOM, silent-refines-reactive, dropped `goesWrong` prefixes (both in `Behavior.Refines` and in `ArtifactRefines`), hidden bad starts, and unrelated headroom starts are all properly handled under `Target.lean`.
 
 ### 1.2 Staged Language Tiers & Execution Ordering (Amended per Fable #18 & Astra Review)
 

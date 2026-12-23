@@ -127,16 +127,16 @@ structure ObjectLayoutLimits where
 namespace ObjectLayoutLimits
 
 /-- Standard Lean `v4.37.0-rc2` C runtime object-header profile
-(`lean.h:118, 133-134, 151-160, 658-676, 864-865, 893`):
+(`lean.h:118, 133-134, 151-160, 659-669, 864-865, 893`):
 - heap constructor tag `0..243`
 - object field count `≤ 255` (`m_other : uint8_t`)
 - total scalar area `usize * wordBytes + ssize ≤ 1023`
-- sticky RC freeze on 32-bit signed `m_rc` saturation (`LEAN_MAX_RC = 2^30 - 1` / sticky bit). -/
+- sticky RC freeze when single-threaded `m_rc` passes `INT_MAX = 2^31 - 1`. -/
 def leanC : ObjectLayoutLimits where
   maxHeapCtorTag := 243
   maxObjectFields := 255
   maxScalarAreaBytes := 1023
-  rcPolicy := .stickyFreeze (2 ^ 30 - 1)
+  rcPolicy := .stickyFreeze (2 ^ 31 - 1)
 
 end ObjectLayoutLimits
 

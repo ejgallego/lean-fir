@@ -64,7 +64,7 @@ theorem no_stuck_target {arch : WordSize} {B : TargetBackend arch}
     {p : ImpureProgram} {es : Array Name} {e : Name}
     (art : CompiledArtifact B p es e)
     (EventRel : E₁ → E₂ → Prop) (ResultRel : R₁ → R₂ → Prop)
-    (ValidCut : Array E₁ → Nat → X₁ → Prop)
+    (ValidCut : T → Array E₁ → Nat → X₁ → Prop)
     (LegalInput : B.EntryAbi → S → Prop)
     (RelatedStart : CompiledArtifact B p es e → S → T → Prop)
     (SourceBehaves : S → Behavior E₂ R₂ X₂ → Prop)
@@ -87,12 +87,31 @@ theorem no_wrong_prefix_drop {E R X₁ X₂ : Type}
   have hLe : (#[e] : Array E).size ≤ (#[] : Array E).size := h.1
   simp at hLe
 
+/-- 5b. `ArtifactRefines` itself (not just `Behavior.Refines`) rejects dropping an
+event emitted before source `goesWrong` (closing Fable's `Probe2.dropped_before_wrong`). -/
+theorem no_dropped_before_wrong {arch : WordSize} {B : TargetBackend arch}
+    {p : ImpureProgram} {es : Array Name} {e : Name}
+    (art : CompiledArtifact B p es e) :
+    ¬ ArtifactRefines art (E₁ := Unit) (E₂ := Unit) (R₁ := Unit) (R₂ := Unit)
+        (X₁ := Empty) (X₂ := Empty) (SourceInput := Unit) (TargetInit := Unit)
+        Eq Eq (fun _ _ _ _ => False)
+        (fun _ _ => True)
+        (fun _ _ _ => True)
+        (fun _ b => b = .goesWrong #[()])
+        (fun _ b => b = .terminates #[] 0 ()) := by
+  intro hRef
+  obtain ⟨sBeh, hSrc, hMatch⟩ :=
+    hRef.allRelatedRefine () () trivial trivial (.terminates #[] 0 ()) rfl
+  subst hSrc
+  have hLe : (#[()] : Array Unit).size ≤ (#[] : Array Unit).size := hMatch.1
+  simp at hLe
+
 /-- 6. A bad related target start (`true` returning world 1) CANNOT be hidden by a good
 related start (`false` returning world 0) under universal `allRelatedRefine`. -/
 theorem no_hidden_bad_start {arch : WordSize} {B : TargetBackend arch}
     {p : ImpureProgram} {es : Array Name} {e : Name}
     (art : CompiledArtifact B p es e)
-    (ValidCut : Array Unit → Nat → Empty → Prop) :
+    (ValidCut : Bool → Array Unit → Nat → Empty → Prop) :
     ¬ ArtifactRefines art (E₁ := Unit) (E₂ := Unit) (R₁ := Unit) (R₂ := Unit)
         (X₁ := Empty) (X₂ := Empty) (SourceInput := Unit) (TargetInit := Bool)
         Eq Eq ValidCut
@@ -101,14 +120,26 @@ theorem no_hidden_bad_start {arch : WordSize} {B : TargetBackend arch}
         (fun _ b => b = .terminates #[] 0 ())
         (fun init b => b = .terminates #[] (if init then 1 else 0) ()) := by
   intro hRef
-  have hSafe : ∀ sBeh : Behavior Unit Unit Empty,
-      sBeh = Behavior.terminates #[] 0 () → sBeh.isSafe := by
-    intro _ h; rw [h]; trivial
   obtain ⟨sBeh, hSrc, hMatch⟩ :=
-    hRef.allRelatedRefine () true trivial trivial hSafe (.terminates #[] 1 ()) rfl
+    hRef.allRelatedRefine () true trivial trivial (.terminates #[] 1 ()) rfl
   subst hSrc
   have hWorld : (1 : Nat) = 0 := hMatch.2.1
   contradiction
+
+/-- 6b. `NoExhaustionWithinHeadroom` only constrains related starts of legal inputs
+(closing Fable's `Probe2.headroom_ignores_start`). -/
+theorem headroom_ignores_unrelated_start {arch : WordSize} {B : TargetBackend arch}
+    {p : ImpureProgram} {es : Array Name} {e : Name}
+    (art : CompiledArtifact B p es e) :
+    NoExhaustionWithinHeadroom (E₁ := Unit) (R₁ := Unit) (X₁ := Unit)
+      (SourceInput := Unit) (TargetInit := Bool) art
+      (fun _ _ => True)
+      (fun _ _ t => t = true)
+      (fun _ _ => True)
+      (fun t b => if t then b = .terminates #[] 0 () else b = .exhausted #[] 0 ()) := by
+  intro _ t _ hRel _ _ _ _ hBeh
+  subst hRel
+  simp at hBeh
 
 /-- 7. Full 12-way canonical `LCNF.ImpureType.*` classification check (including `lcVoid`). -/
 theorem impureType_canonical_12 :

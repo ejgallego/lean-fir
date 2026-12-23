@@ -151,10 +151,7 @@ structure ConstructorObject (arch : WordSize) where
   scalarBytes : Array (Option UInt8)
 
 inductive HeapObject (arch : WordSize) where
-  | ctor (obj : ConstructorObject arch) (movedOut : Array Bool)
-      -- `movedOut[i] = true` marks an object field whose ownership was moved out
-      -- by `ExpandResetReuse.mkFastPath` (`oproj i x; dec unused`) or `eraseProjIncFor`:
-      -- that slot is not an owned root, may dangle, and may only be overwritten (`oset`) or dropped by `del`.
+  | ctor (obj : ConstructorObject arch)
   | resetSlot (oldTag : Nat) (layout : CtorLayout)
       (usizeFields : Array (Option (BitVec arch.bits)))
       (scalarBytes : Array (Option UInt8))
@@ -176,11 +173,11 @@ structure HeapCell (arch : WordSize) where
 
 **Maintained Heap Well-Formedness (`HeapWF arch rt`):**
 1. **Unique keys & frontier:** Every `Location` appears at most once in `rt.heap` (finite map `Location → Option (HeapCell arch)` with domain `< rt.nextLocation`).
-2. **RC / Persistence / Sticky-Freeze coherence (`lean.h:151-160,658-676`):** For every live cell, `cell.persistent = true ↔ cell.rc = 0`. Under Lean's sticky RC policy (`ObjectLayoutLimits.leanC`), incrementing at the sticky threshold transitions the cell permanently to `persistent = true, rc = 0` (frozen: never freed, never exclusive again) on **both** source semantics and target runtimes, eliminating 32-bit RC overflow traps across Wasm32, `arm64`, and `x86_64`.
-3. **Live-root closedness, moved-out field tracking (`ExpandResetReuse`), & borrow safety:**
-   - **Moved-out fields (Fable & Astra review of `ExpandResetReuse.lean:359-366`):** `ExpandResetReuse.mkFastPath` emits `unused := oproj i x; dec unused` while `x` stays live, and `eraseProjIncFor` shares one count between a local and a slot across join bodies and calls. Therefore `HeapWF` tracks per-cell `movedOut : Array Bool` (`movedOut.size == obj.objectFields.size`): a moved-out slot is **not** an owned root, may dangle, cannot be re-read or double-dropped, and may only be overwritten (`oset`) or dropped by `del`.
-   - **Owned vs. borrowed roots:** `HeapWF` tracks live owned roots and active borrowed roots across active continuations, join closures (restricted to free variables), and suspended callers. For every non-persistent live cell, `cell.rc` equals the total number of live owned roots plus non-moved-out live heap fields referencing it; every active borrow is backed by a live owning root, and mutation (`oset`/`uset`/`sset`/`setTag`/`reset`/`del`) requires **both** `!cell.persistent ∧ cell.rc == 1` **and** zero conflicting active borrows.
-4. **Heap acyclicity:** The ownership graph over non-moved-out live heap fields is acyclic (ensuring deep `ObservableValue` snapshots terminate cleanly).
+2. **RC / Persistence / Sticky-Freeze coherence (`lean.h:151-160,419-420,642-648,658-725`):** For every live cell, distinguish `persistent` (`rc = 0`, global/constant) and `frozen` (`rc` saturated past `INT_MAX = 2^31 - 1`, where `lean_is_persistent = 0` in C yet `lean_is_exclusive = 0` and the cell is never freed — under single-threaded `isShared`/`dec`/`reset`/`inc`, `frozen` and `persistent` behave identically, and multithreaded negative sticky thresholds stay out of scope). Under Lean's single-threaded sticky RC policy (`ObjectLayoutLimits.leanC`), any increment (including bulk `inc x n`) with `rc + n > 2^31 - 1` transitions the cell permanently to `frozen` on **both** source semantics and target runtimes, eliminating 32-bit RC overflow traps across Wasm32, `arm64`, and `x86_64`.
+3. **Live-root closedness, existential ghost open-slot accounting (`ExpandResetReuse`), & borrow safety:**
+   - **Ghost open-slot set `O` (Fable round-2 catch on `match p with | (a, b) => (a, bump b)`):** `ExpandResetReuse.mkFastPath` emits `unused := oproj i x; dec unused` while `x` stays live, AND when a field is kept unchanged Lean omits `oset x [0] := a` and returns `x` directly. Therefore `HeapObject.ctor` carries **no** runtime `movedOut` flag (operational rules never read open slots). Instead, `HeapWF` asserts the **existence of a ghost set `O` of open `(loc, fieldIdx)` slots** such that for every non-persistent live cell `l`, `cell.rc` equals the total number of live owned roots plus references from live heap slots **not in `O`**. Handing a local's share back closes a slot; recursive `dec` free requires no open slots on the freed cell; `del` requires all slots open; open slots may dangle and cannot be re-read or double-dropped while open.
+   - **Owned vs. borrowed roots:** `HeapWF` tracks live owned roots and active borrowed roots across active continuations, join closures (restricted to free variables), and suspended callers. Every active borrow is backed by a live owning root, and mutation (`oset`/`uset`/`sset`/`setTag`/`reset`/`del`) requires **both** `!cell.persistent ∧ cell.rc == 1` **and** zero conflicting active borrows.
+4. **Heap acyclicity:** The ownership graph over non-open live heap fields is acyclic (ensuring deep `ObservableValue` snapshots terminate cleanly).
 5. **Global persistence:** Every cell reachable from `rt.globals` is live and has `persistent = true`.
 6. **Canonical numeric & layout invariants:** Every live `.natural n` satisfies `n > arch.maxTaggedPayload`; every live `.integer i` satisfies `i < arch.smallIntMin ∨ i > arch.smallIntMax`; every `.ctor` and `.resetSlot` matches its layout array lengths (`usizeFields.size = layout.numUSizes ∧ scalarBytes.size = layout.scalarBytes`).
 7. **Reset-slot exclusivity & closure boxed-ABI invariant:** Every live `.resetSlot` has `persistent = false ∧ rc = 1` and is referenced by at most one live `.reuseToken (some loc)`. Every live `.closure fn arity fixed` targets a boxed-ABI declaration `fn` in `program` with `arity = decl.params.size` and `fixed.size < arity` (CakeML `closLang`-style local invariant).
@@ -223,7 +220,7 @@ structure HeapCell (arch : WordSize) where
 - **`inc x n check persistent`**:
   - If `persistent = true`: no-op (matching `EmitC.lean:791-793`; validity justified by FRO's initializer-persistence invariant — see Section 6).
   - If `persistent = false`: requires `n > 0` (rejecting `n = 0` as malformed).
-    - On `.object (.heap loc)`: requires live cell; if `cell.persistent`, no-op; else increments `rc` (under `ObjectLayoutLimits.leanC`'s sticky RC policy, reaching the sticky threshold freezes the cell permanently to `persistent := true, rc := 0`).
+    - On `.object (.heap loc)`: requires live cell; if `cell.persistent` or `cell.frozen`, no-op; else if `cell.rc + n > 2^31 - 1` (under `ObjectLayoutLimits.leanC`'s single-threaded sticky RC policy, including bulk increments), transitions permanently to `frozen` (never freed, never exclusive again); else `rc := cell.rc + n`.
     - On `.object (.tagged _)` or **`.erased`**: if `check = true`, **no-op**; if `check = false`, fault `.expectedHeapReference`.
     - Otherwise: fault `.expectedObject`.
 - **`dec x n check persistent objs?`**:
@@ -231,7 +228,7 @@ structure HeapCell (arch : WordSize) where
   - If `persistent = false`: requires `n = 1` (matching `EmitC.lean:828`).
     - **When `objs? = some k`:** `EmitC.lean:828-834` and `lean.h:876` emit `lean_dec_ref_known` even when `check = true`, which **requires a live `.ctor` heap operand** with `k == obj.objectFields.size` (faulting `.expectedHeapReference` on `.tagged`/`.erased` and `.expectedConstructor` on non-`.ctor` heap objects).
     - **When `objs? = none`:** on `.object (.tagged _)` or **`.erased`**, if `check = true`, **no-op**; if `check = false`, fault `.expectedHeapReference`.
-    - On `.object (.heap loc)`: requires live cell; if `cell.persistent`, no-op; if `cell.rc > 1`, `rc := cell.rc - 1`; if `cell.rc = 1`, marks `live := false, rc := 0`, then recursively decrements each non-moved-out `.object (.heap child)` in `cell.object.ownedValues`.
+    - On `.object (.heap loc)`: requires live cell; if `cell.persistent`, no-op; if `cell.rc > 1`, `rc := cell.rc - 1`; if `cell.rc = 1`, marks `live := false, rc := 0`, then recursively decrements each `.object (.heap child)` in `cell.object.ownedValues` (under `HeapWF`, recursive free requires no open slots on `loc`).
 - **`isShared x`**:
   - Matches `EmitC.lean:693-695` (`!lean_is_exclusive`, `lean.h:783→642→384`, which dereferences the object header directly): **requires a live heap operand `.object (.heap loc)`** (faulting `.expectedHeapReference` on `.tagged`/`.erased` unless guarded upstream) and returns `0` iff `!cell.persistent ∧ cell.rc == 1`, else `1`.
 - **`reset n x` and `reuse token info updateHeader args` (distinguishing raw reset/reuse from expanded `ExpandResetReuse` join/erased paths):**
@@ -239,15 +236,15 @@ structure HeapCell (arch : WordSize) where
     - On `.object (.tagged _)` or `.erased`: returns `(rt, .reuseToken none)`.
     - On `.object (.heap loc)`: requires live cell.
       - If `cell.persistent ∨ cell.rc ≠ 1`: decrements `loc` (`decLocation`) and returns `(rt', .reuseToken none)`.
-      - If `!cell.persistent ∧ cell.rc = 1`: requires no conflicting active borrow, `cell.object = .ctor obj movedOut`, and `n == obj.objectFields.size`; transitions `loc` to `.resetSlot obj.tag obj.layout obj.usizeFields obj.scalarBytes` (preserving prior initialized `usizeFields` and `scalarBytes`, keeping `rc = 1, persistent = false, live = true`); then releases each non-moved-out field in `obj.objectFields` with checked decrement (treating `.erased`/`.tagged` as no-op); returns `(rt', .reuseToken (some loc))`.
+      - If `!cell.persistent ∧ cell.rc = 1`: requires no conflicting active borrow, `cell.object = .ctor obj`, and `n == obj.objectFields.size`; transitions `loc` to `.resetSlot obj.tag obj.layout obj.usizeFields obj.scalarBytes` (preserving prior initialized `usizeFields` and `scalarBytes`, keeping `rc = 1, persistent = false, live = true`); then releases each field in `obj.objectFields` with checked decrement (treating `.erased`/`.tagged` as no-op); returns `(rt', .reuseToken (some loc))`.
   - **`reuse token info updateHeader args`**:
     - Requires `args.size == info.size`, `info.cidx ≤ 243`, and `!(info.size == 0 ∧ info.usize == 0 ∧ info.ssize == 0)` consistently across **both** the `none` (fresh allocation) and `some loc` (in-place reuse) paths so nullary representation cannot diverge.
-    - On `.reuseToken none`: allocates fresh `.ctor` via `allocCtor rt info args` (with fresh `none` `usizeFields`/`scalarBytes` and all `movedOut = false`).
+    - On `.reuseToken none`: allocates fresh `.ctor` via `allocCtor rt info args` (with fresh `none` `usizeFields`/`scalarBytes`).
     - On `.reuseToken (some loc)`:
       - Requires live cell at `loc` with `!cell.persistent ∧ cell.rc == 1`, no conflicting active borrow, and `cell.object = .resetSlot oldTag oldLayout prevUSizes prevScalars`.
       - When `updateHeader = false`: requires `oldTag == info.cidx` (tag already matches).
       - **Layout capacity compatibility:** requires `info.size == oldLayout.numObjs ∧ info.usize == oldLayout.numUSizes ∧ info.ssize == oldLayout.scalarBytes` (architecture-independent, matching Lean's `ResetReuse.lean`; implies byte-size equality on every `arch`).
-      - **Preserves initialized `usize`/`scalar` bytes on successful reuse** (`Passes.lean:144-158`, `ExpandResetReuse.lean:148-180,220-238,262-281` omit self `uset`/`sset` on the fast path). Consumes `.resetSlot` and writes `.ctor { tag := if updateHeader then info.cidx else oldTag, objectFields := args, usizeFields := prevUSizes, scalarBytes := prevScalars } (Array.replicate info.size false)`. Returns `.object (.heap loc)`.
+      - **Preserves initialized `usize`/`scalar` bytes on successful reuse** (`Passes.lean:144-158`, `ExpandResetReuse.lean:148-180,220-238,262-281` omit self `uset`/`sset` on the fast path). Consumes `.resetSlot` and writes `.ctor { tag := if updateHeader then info.cidx else oldTag, objectFields := args, usizeFields := prevUSizes, scalarBytes := prevScalars }`. Returns `.object (.heap loc)`.
 - **`del x`**:
   - On `.erased` or `.reuseToken none`: no-op (consistent failed-reset sentinel across raw `reset`/`reuse` and expanded `ExpandResetReuse` join/erased paths).
   - On `.object (.heap loc)` or `.reuseToken (some loc)`: requires live cell with `!cell.persistent ∧ cell.rc == 1` and no conflicting active borrow (`.ctor` or `.resetSlot`); marks `live := false, rc := 0` without releasing children, consuming the token/cell.
