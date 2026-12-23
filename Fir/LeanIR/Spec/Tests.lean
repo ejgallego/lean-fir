@@ -599,7 +599,7 @@ def audit : CoreM Unit := do
       let why := fun a ok => if ok then "ok" else rejection a art.program
       IO.println s!"REJECT {c.id} | {why .bits32 ok32} | {why .bits64 ok64}"
   IO.println s!"Final Impure LCNF ({seen.length} entries, {cases.size} cases): bits32 {pass32}, bits64 {pass64}"
-  unless seen.length == 439 && (seen.map Prod.fst).eraseDups.length == 439 &&
+  unless seen.length == 443 && (seen.map Prod.fst).eraseDups.length == 443 &&
       resolved == 1 && pass32 == seen.length && pass64 == seen.length do
     throwError "review capture set, implementation substitutions and checker coverage"
 
