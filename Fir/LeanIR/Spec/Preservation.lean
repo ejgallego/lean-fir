@@ -172,7 +172,6 @@ theorem Maintained.handBack {j : Nat} {v : Value a} (ok : Maintained m h o (pay 
 theorem Maintained.applyClosure {st next : State a} {fn : Value a} {xs : Array (Value a)}
     (ok : Maintained m st.rt.heap o (pay (give r xs.toList) fn))
     (gl : Globals st.rt) (keep : Reserved o r)
-    (fresh : ∀ i, next.rt.heap.size = i+1 → Closed o i)
     (run : Spec.applyClosure m st fn xs = .ok next) :
     Maintained m next.rt.heap o (applicationShares r st.frames next) ∧ Globals next.rt := by
   unfold Spec.applyClosure at run
@@ -229,7 +228,10 @@ theorem Maintained.applyClosure {st next : State a} {fn : Value a} {xs : Array (
       · refine ⟨d,need_ok hd,abi,metaOK,arityEq.symm,under,env,?_⟩
         rw [Array.extract_of_size_lt under, Array.extract_size] at bound
         exact bound
-      · exact fresh h.size (by simp [Spec.alloc])
+      · refine Classical.byContradiction fun bad => ?_
+        obtain ⟨_,e,_⟩ := after.account.liveAt (i := h.size)
+          (Nat.add_pos_left (keep.give (xs := all.toList) _ bad) _)
+        simp at e
     next full =>
       cases run
       refine ⟨?_,gl.move rfl sub.perm⟩

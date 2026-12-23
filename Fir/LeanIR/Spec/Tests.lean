@@ -433,6 +433,131 @@ example : step emptyModule (stickyRcPolicy _) deny lend = .inr acquired ∧
     · exact ⟨by simp [acquired,sample,State.roots,after],by simp [o]⟩
   exact ⟨act,step_preserves wf adm pre legal act⟩
 
+-- The mapO fast path moves the sole field out of the newest cell.
+-- A saturated closure call allocates nothing and leaves that slot open.
+private def mapModule : Module := {program := ⟨#[ident]⟩, metaOf := fun _ => {boxedABI := true}}
+private def optionCell : HeapCell .bits32 := {object := .ctor ⟨1,#[ptr 1],#[],#[]⟩}
+private def mapHeap : Heap .bits32 :=
+  #[{object := .closure `plain 1 #[]},{object := .string "h"},optionCell]
+private def mapApply : State .bits32 :=
+  {control := .apply (ptr 0) #[ptr 1],rt.heap := mapHeap}
+private def mapCall : State .bits32 :=
+  {control := .call `plain #[ptr 1],rt.heap := mapHeap.modify 0 ({· with live := false, rc := 0})}
+private def moved : OpenSlots := fun i j => i == 2 && j == 0
+private def pending : Roots := {owned := [2]}
+
+private theorem mapRights {rt : Runtime .bits32} {rs : Roots}
+    (last : rt.heap[2]? = some optionCell) (noIn : slotCount rt.heap moved 2 = 0)
+    (count : rs.owned.count 2 = 1) (loans : rs.borrowed = []) :
+    Permissions rt.heap moved rs := by
+  refine ⟨by simp [loans],fun i j op => ?_⟩
+  simp [moved] at op
+  obtain ⟨rfl,rfl⟩ := op
+  refine ⟨count,noIn,by simp [loans],fun c eq => ?_⟩
+  rw [last] at eq; cases eq; exact ⟨rfl,rfl,_,rfl,by decide⟩
+
+private theorem mapABI : boxedABI ident = true := by
+  simp [boxedABI,ident,fn,param]; rfl
+
+private theorem mapFind : mapModule.program.findDecl? `plain = some ident := by
+  simp [mapModule,Program.findDecl?,ident,fn]
+
+private theorem mapRoots : mapCall.roots mapModule pending = {owned := [1,2]} := by
+  simp [mapCall,State.roots,Roots.arguments,mapFind,ident,fn,param]; rfl
+
+private theorem mapPre : Ownership mapModule mapApply.rt (mapApply.roots mapModule pending) moved := by
+  have paid : Account mapModule mapHeap moved ({owned := [1,0,2]} : Roots).shares := by
+    intro i
+    match i with
+    | 0 => exact ⟨⟨ident,mapFind,mapABI,rfl,rfl,by decide,[],rfl⟩,.inr (.inr
+        ⟨rfl,rfl,by decide,by decide,rfl⟩)⟩
+    | 1 => exact ⟨trivial,.inr (.inr ⟨rfl,rfl,by decide,by decide,rfl⟩)⟩
+    | 2 =>
+      have layout : ObjectWF mapModule optionCell.object := by
+        refine ⟨by decide,by decide,by decide,by decide,?_⟩
+        simp; rfl
+      exact ⟨layout,.inr (.inr ⟨rfl,rfl,by decide,by decide,rfl⟩)⟩
+    | n+3 =>
+      simp [mapHeap,Paid,Roots.shares,slotCount,List.range_succ,outgoing,
+        HeapObject.fields,moved,optionCell]
+  have forest : Forest mapHeap moved := by
+    refine ⟨fun _ => 0,fun i c j v l old _ field cl _ => ?_⟩
+    match i with
+    | 0 | 1 => cases old; simp [mapHeap,HeapObject.fields] at field
+    | 2 =>
+      cases old
+      cases j <;> first | contradiction | simp [optionCell,HeapObject.fields] at field
+    | n+3 => simp [mapHeap] at old
+  exact paid.ownership forest (mapRights (rt := mapApply.rt) rfl rfl rfl rfl) (by simp [mapApply,Globals])
+
+#guard checkModule .bits32 mapModule
+example :
+    step mapModule (stickyRcPolicy _) deny mapApply = .inr mapCall ∧
+    StepUse mapModule mapApply mapCall moved moved pending pending ∧
+    (mapModule.WF .bits32 →
+      Ownership mapModule mapCall.rt (mapCall.roots mapModule pending) moved) := by
+  have act : step mapModule (stickyRcPolicy _) deny mapApply = .inr mapCall := by
+    simp [step,advance,mapApply,applyClosure,mapHeap,ptr,Value.loc?,live,need,ensure,
+      mapFind,mapABI,Except.bind,bind,pure,Except.pure] <;> rfl
+  have adm : ExternalOracle.Admissible mapModule (deny (a := .bits32)) := by
+    constructor
+    · intro _ _ _ _ _ _ _ _ _ _ _ e; cases e
+    · intro _ _ _ _ _ _ _ _; rfl
+  have legal : StepUse mapModule mapApply mapCall moved moved pending pending := by
+    refine ⟨⟨moved,moved,_,_,.refl,?_,.refl⟩,
+      mapRights (rt := mapCall.rt) rfl rfl (by rw [mapRoots]; rfl) (by rw [mapRoots])⟩
+    refine ⟨rfl,pending.shares,?_,?_,?_⟩
+    · change ({owned := [1,0,2]} : Roots).shares = pay (give pending.shares [ptr 1]) (ptr 0)
+      funext i; match i with
+      | 0 | 1 => rfl
+      | i+2 => simp [Roots.shares,pay,give,hits,ptr,Value.loc?,pending]
+    · intro i ne
+      have : i = 2 := by
+        apply Classical.byContradiction
+        intro neq; exact ne (by simp [Closed,moved,neq])
+      subst i; decide
+    · rw [mapRoots]; change ({owned := [1,2]} : Roots).shares = give pending.shares [ptr 1]
+      funext i; simp [give,hits,ptr,Value.loc?,Roots.shares,pending,List.count_cons,Nat.add_comm]
+  exact ⟨act,legal,fun wf => step_ownership wf adm mapPre legal act⟩
+
+-- Capture the actual compiler path in addition to the small proof above.
+def mapO (f : String → String) (x : Option String) : Option String :=
+  match x with | some a => some (f a) | none => none
+@[noinline] def mapId (s : String) : String := s
+def mapEntry (x : Option String) : Option String := mapO mapId x
+
+private def auditMap : CoreM Unit := do
+  let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry ``mapEntry #[]
+  let m := Module.ofProgram art.program fun f =>
+    if (art.program.findDecl? f).any (·.params.isEmpty) then {initClass := .closedLazy} else {}
+  unless checkModule .bits32 m do throwError "unexpected mapO signature"
+  let heap := mapHeap.setIfInBounds 0 {object := .closure (``mapId ++ `_boxed) 1 #[]}
+  let mut st := start m ``mapO #[ptr 0,ptr 2] {heap}
+  let mut seen := false
+  for _ in [:60] do
+    match step m (stickyRcPolicy _) deny st with
+    | .inr next =>
+      if let .apply (.object (.heap 0)) #[.object (.heap 1)] := st.control then
+        seen := st.rt.heap == heap && next.rt.heap.size == 3 &&
+          next.rt.heap[2]? == some optionCell && next.rt.heap[1]?.any (·.rc == 1)
+      st := next
+    | .inl (.terminates #[] 0 (.ctor 1 [.string "h"] _ _)) =>
+      if seen && st.rt.heap.size == 3 && st.rt.heap[0]?.any (!·.live) &&
+          st.rt.heap[1]?.any (·.rc == 1) && st.rt.heap[2]? == some optionCell then return
+      break
+    | .inl _ => break
+  throwError "expected in-place mapO over the newest option"
+
+private def ownedBounds (name : Name) (args : Array (Value .bits32)) : Request .bits32 :=
+  ⟨name,#[],.tobject,args,false,⟨[]⟩,.owned⟩
+private def oneArray : Heap .bits32 := #[{object := .array #[tagged 0]}]
+#guard (ownedBounds `Array.get!Internal #[.erased,tagged 7,ptr 0,tagged 1]).boundsPanic oneArray
+#guard (ownedBounds `Array.set! #[.erased,ptr 0,tagged 1,tagged 2]).boundsPanic oneArray
+#guard !(ownedBounds `Array.set! #[.erased,ptr 0,tagged 0,tagged 2]).boundsPanic oneArray
+example {m : Module} {rt : Runtime .bits32} {caller o v h w} {q : Request .bits32}
+    (out : q.boundsPanic rt.heap) : ¬ LeafPost m rt caller q o v h w none :=
+  fun post => by have e := post.bounds out; cases e
+
 private def rejection (a : WordSize) (p : ImpureProgram) : String := Id.run do
   if !(decide (p.decls.toList.Pairwise fun x y => x.name ≠ y.name)) then return "duplicate"
   for d in p.decls do
@@ -447,6 +572,7 @@ Report the substitution explicitly, and require every requested body to be prese
 def audit : CoreM Unit := do
   auditReport
   auditBorrow
+  auditMap
   let cases := Fir.Validation.Corpus.cases
   let mut seen : List (Name × Array Name) := []
   let mut resolved := 0

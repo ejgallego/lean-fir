@@ -326,7 +326,7 @@ def Transfer (m : Module) (st next : State a) (o p : OpenSlots) (r s : Shares) :
   | .initialize .. => p = o ∧ s = r
   | .call f xs => p = o ∧ CallUse m st next o r s f xs
   | .apply fn xs => p = o ∧ ∃ frame, r = pay (give frame xs.toList) fn ∧
-      Reserved o frame ∧ (∀ i, next.rt.heap.size = i+1 → Closed o i) ∧
+      Reserved o frame ∧
       s = applicationShares frame st.frames next
   | .ret v _ => p = o ∧ match st.frames with
     | .init _ kind .. :: _ => InitUse kind v o r s
@@ -343,9 +343,9 @@ theorem advance_preserves (hm : m.WF a) (adm : ExternalOracle.Admissible m oracl
     obtain ⟨_,act,run⟩ := bind_ok run
     cases run; exact runCode_preserves pre gl legal act
   case apply =>
-    obtain ⟨rfl,frame,rfl,keep,fresh,rfl⟩ := legal
+    obtain ⟨rfl,frame,rfl,keep,rfl⟩ := legal
     obtain ⟨_,act,run⟩ := bind_ok run
-    cases run; exact pre.applyClosure gl keep fresh act
+    cases run; exact pre.applyClosure gl keep act
   case call =>
     obtain ⟨rfl,legal⟩ := legal
     obtain ⟨_,act,run⟩ := bind_ok run

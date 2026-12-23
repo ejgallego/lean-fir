@@ -168,7 +168,10 @@ def readIndex (h : Heap a) : Value a → Option Nat
   | _ => none
 
 /-- The loan must be backed by the selected cell of the borrowed array
-or, for the reporting read, by its particular borrowed default. -/
+or, for the reporting read, by its particular borrowed default. FIR uses
+exact counts here. Lean 4.37.0-rc2's lean.h:1144–1145 increments the
+default before returning the panic result as borrowed. Under the native
+ownership annotations this leaks one share for a nonpersistent default. -/
 def Request.readLoan (q : Request a) (h : Heap a) (v : Value a) (report : Option String) : Prop :=
   let bang := q.name == `Array.get!InternalBorrowed
   let i := if bang then 2 else 1
@@ -179,12 +182,26 @@ def Request.readLoan (q : Request a) (h : Heap a) (v : Value a) (report : Option
       (bang ∧ xs.size ≤ n ∧ q.args[1]? = some v ∧
        (q.params[1]?.map (·.borrow)) = some true ∧ report.isSome))
 
+/-- Owned array operations must report a bounds failure too. Positions
+refer to logical arguments including the erased type parameter. -/
+def Request.boundsPanic (q : Request a) (h : Heap a) : Bool := Id.run do
+  let i : Nat ← match q.name with
+    | `Array.get!Internal => pure 2
+    | `Array.set! => pure 1
+    | _ => return false
+  let some (.object (.heap l)) := q.args[i]? | return false
+  let some c := h[l]? | return false
+  let .array xs := c.object | return false
+  let some n := q.args[i+1]?.bind (readIndex h) | return false
+  return xs.size ≤ n
+
 /-- Explicit framing, including the shape of every retained, borrowed or
 persistent cell. RC conservation is checked against the new graph, so a
 returned argument and a child of a newly allocated cell are counted once
 per actual share. -/
 structure LeafPost (m : Module) (rt : Runtime a) (caller : Roots) (q : Request a)
     (o : OpenSlots) (v : Value a) (h : Heap a) (w : Nat) (report : Option String) : Prop where
+  bounds : q.boundsPanic rt.heap → report.isSome
   loan : q.resultMode = .borrowed → q.readLoan rt.heap v report
   typed : v.matchesType q.result
   monotone : rt.heap.size ≤ h.size
