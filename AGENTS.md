@@ -39,7 +39,8 @@ These rules apply to every agent and worktree in this repository.
   If composition is missing, say where. Record counterexamples, non-vacuity
   witnesses and regression checks separately from general proof progress.
 - Tag new fixed-program theorem nodes with `program-instance` and a review
-  stage from the [contribution chapter](blueprint/FirBlueprint/Chapters/Contribution.lean).
+  stage (`retire-after-return`, `retire-after-linking`, or `retain-control`; see
+  [blueprint/README.md](blueprint/README.md#proof-swarms-and-retirement)).
   Require a same-domain replacement before retiring any specialized proof.
 
 ## Correctness by construction

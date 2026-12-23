@@ -8,7 +8,7 @@ import subprocess
 
 BLUEPRINT = Path(__file__).resolve().parents[1] / "blueprint"
 MANIFEST = BLUEPRINT / "_out/site/html-multi/-verso-data/blueprint-manifest.json"
-GOAL = "compiler-return-preservation"
+GOAL = "compiler-v2-refinement"
 
 
 def query(*args):

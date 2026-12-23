@@ -34,14 +34,16 @@ to audit every target module except the explicit admission draft.
 Use the [proof brief and retirement queue](blueprint/README.md#proof-swarms-and-retirement)
 to plan general proof work and review specialized proofs.
 
-The [theorem comparison](blueprint/FirBlueprint/Chapters/Introduction.lean)
-distinguishes interpreter calls, charged body derivations and decoded binaries.
-The [unified theorem](blueprint/FirBlueprint/Targets/UnifiedFragmentEndToEnd.lean)
-derives compiler success from source admission. It still takes a derivation
-describing the source path and its allocation charge.
+The [Blueprint introduction](blueprint/FirBlueprint/Chapters/Introduction.lean)
+summarizes the multi-target FIR v2 architecture (Pure Wasm32 `bits32` now,
+reusable `WordSize`-parametric core for future `arm64` / `x86_64`), grounded in
+the [verified-compiler literature](docs/compiler-verification-literature.md).
+The top-level CompCert/CakeML behavioral refinement contract lives in
+[Fir/Compiler/Target.lean](Fir/Compiler/Target.lean) and is guarded by
+[Fir/Compiler/TargetProbes.lean](Fir/Compiler/TargetProbes.lean).
 
-For dependency evidence, frontier advice, and reviewed tool limitations, see
-the [evaluation cases](blueprint/FirBlueprint/Chapters/Experiment.lean).
+For dependency evidence, `autoDeps := true` verification, and parallel frontier
+checks, see the [evaluation cases](blueprint/FirBlueprint/Chapters/Evaluation.lean).
 
 ## Requirements
 

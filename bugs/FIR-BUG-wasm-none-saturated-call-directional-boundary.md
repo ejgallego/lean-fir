@@ -8,7 +8,7 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-12-15
-reproduction: blueprint/Tests/ObjectBoundary.lean
+reproduction: docs/lcnf-semantics-spec.md
 regression: none
 ---
 

@@ -8,7 +8,7 @@ phase: wasm
 pass: none
 discovered-by: differential-test
 first-seen: 2026-12-19
-reproduction: blueprint/Tests/ErasureProbe.lean
+reproduction: docs/lcnf-semantics-spec.md
 regression: none
 ---
 

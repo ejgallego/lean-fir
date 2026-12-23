@@ -8,7 +8,7 @@ phase: wasm
 pass: none
 discovered-by: differential-test
 first-seen: 2026-12-15
-reproduction: blueprint/Tests/LiveMatcherProbe.lean
+reproduction: docs/lcnf-semantics-spec.md
 regression: none
 ---
 

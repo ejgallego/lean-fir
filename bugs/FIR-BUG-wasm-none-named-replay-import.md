@@ -8,8 +8,8 @@ phase: wasm
 pass: none
 discovered-by: differential-test
 first-seen: 2026-12-18
-reproduction: blueprint/Tests/PapSource.lean
-regression: blueprint/Tests/PapSource.lean
+reproduction: Fir/LeanIR/ExternalReplay.lean
+regression: Fir/LeanIR/ExternalReplay.lean
 ---
 
 # Summary

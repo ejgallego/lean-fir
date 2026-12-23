@@ -8,7 +8,7 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-12-12
-reproduction: blueprint/FirBlueprint/Targets/UnboxRefutation.lean
+reproduction: blueprint/FirBlueprint/Targets/Admission.lean
 regression: none
 ---
 

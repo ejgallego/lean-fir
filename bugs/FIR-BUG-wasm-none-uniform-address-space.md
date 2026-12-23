@@ -8,7 +8,7 @@ phase: wasm
 pass: none
 discovered-by: proof
 first-seen: 2026-12-12
-reproduction: blueprint/FirBlueprint/Targets/BoxBudget.lean
+reproduction: integration/talos/FirTalos/Counterexamples/AddressSpaceZero.lean
 regression: none
 ---
 

@@ -210,9 +210,10 @@ blueprint-targets: talos-setup
 		mkdir -p "$$TMPDIR"; \
 		cd blueprint; \
 		bash ../scripts/quiet-run.sh blueprint-test-deps -- \
-			lake build +Fir.Compiler.LCNF +Fir.LeanIR.InterpreterExamples \
-				+Fir.Wasm.Emit.ClosureDispatch +FirTalos.TrustAuditCore:olean; \
+			lake build +Fir.LeanIR.Arch +Fir.Compiler.Target +Fir.Compiler.TargetProbes \
+				+Fir.Wasm.ValidateLaws +FirTalos.Binary +FirTalos.Counterexamples.AddressSpaceZero:olean; \
 		for file in Tests/*.lean; do \
+			[ -e "$$file" ] || continue; \
 			name=$${file##*/}; \
 			bash ../scripts/quiet-run.sh "blueprint-$${name%.lean}" -- lake env lean "$$file"; \
 		done
