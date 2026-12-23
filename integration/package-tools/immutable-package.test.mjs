@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync,
+import { readFileSync, readdirSync, realpathSync, rmSync,
   writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { makeToolingTemporaryDirectory } from "../../tooling/worktree-temp.mjs";
 import {
   checksumManifest,
   publishImmutablePackage,
@@ -12,7 +12,7 @@ import {
 } from "./immutable-package.mjs";
 
 function withDirectory(run) {
-  const directory = mkdtempSync(join(tmpdir(), "fir-immutable-package-"));
+  const directory = makeToolingTemporaryDirectory("fir-immutable-package-");
   try {
     return run(directory);
   } finally {
