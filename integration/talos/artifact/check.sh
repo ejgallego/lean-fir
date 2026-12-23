@@ -40,8 +40,22 @@ node --test "$root/integration/package-tools/immutable-package.test.mjs"
 node --test "$root/integration/package-tools/source-package.test.mjs"
 node --test "$root/integration/package-tools/verified-package.test.mjs"
 node --test "$root/integration/package-tools/postponed-source-view.test.mjs"
+binaryen_dir="$(bash "$root/scripts/fir-binaryen-dir.sh" \
+  --repo-root "$root" \
+  --tool wasm-opt --tool wasm-as --tool wasm-dis \
+  --tool wasm-merge --tool wasm-metadce)"
+lcnf_c_wasm_deps="${FIR_LCNF_C_WASM_DEPS:-$root/.deps/lcnf-c-wasm}"
+if [[ -x "$binaryen_dir/../emscripten/emcc" ]]; then
+  emcc="$binaryen_dir/../emscripten/emcc"
+else
+  emcc="$lcnf_c_wasm_deps/emsdk/upstream/emscripten/emcc"
+fi
+if [[ ! -x "$emcc" ]]; then
+  echo "missing executable emcc: $emcc (set FIR_LCNF_C_WASM_DEPS or run bash integration/lcnf-c-wasm/setup-emscripten.sh --tools-only)" >&2
+  exit 1
+fi
 node instruction-provenance-fixture/check.mjs \
-  "$root/.deps/lcnf-c-wasm/emsdk/upstream/bin" \
+  "$binaryen_dir" \
   "$here/_build/instruction-provenance-fixture"
 lake build fir-wasm-artifact fir-wasm-float-source
 lake env lean RuntimeFrontierTests.lean
@@ -74,7 +88,6 @@ node run-resident-fixed-width.mjs _build/resident-fixed-width.wasm
 node run-resident-float.mjs _build/resident-float.wasm
 "$artifact_generator" resident-libm-frontier \
   _build/resident-libm-frontier.wasm
-emcc="$root/.deps/lcnf-c-wasm/emsdk/upstream/emscripten/emcc"
 libm_linker="$root/integration/wasm-runtime/link-runtime.mjs"
 libm_source="$root/integration/wasm-runtime/libm-runtime.c"
 "$emcc" "$libm_source" -O3 -flto --no-entry -sSTANDALONE_WASM=1 \
@@ -197,7 +210,7 @@ cmp _build/panic-source-reporting.wasm.json \
 node "$root/integration/wasm-runtime/optimize-closed-module.mjs" \
   _build/panic-source-reporting.wasm _build/panic-source-reporting-opt.wasm
 # The closed-module optimizer rejects the import that this module keeps.
-"$root/.deps/lcnf-c-wasm/emsdk/upstream/bin/wasm-opt" -O3 \
+"$binaryen_dir/wasm-opt" -O3 \
   --enable-nontrapping-float-to-int --enable-multivalue \
   _build/panic-source-host.wasm -o _build/panic-source-host-opt.wasm
 node run-resident-panic-source.mjs _build
@@ -235,7 +248,7 @@ pretty_generator="$root/.lake/build/bin/fir-prettyM-artifact"
 index_source_trace() {
   local out="$1"
   node "$root/tooling/wasm/function-index.mjs" direct \
-    --binaryen-dir "$root/.deps/lcnf-c-wasm/emsdk/upstream/bin" \
+    --binaryen-dir "$binaryen_dir" \
     --wasm "$out/source-pretty-format-trace-resident-closed.wasm" \
     --inventory \
       "$out/source-pretty-format-trace-resident-closed.wasm.inventory.json" \
