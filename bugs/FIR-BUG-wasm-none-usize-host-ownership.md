@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-usize-host-ownership
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
@@ -78,4 +78,4 @@ None.
 
 ## Resolution and regression
 
-Open. Preserve the positive and negative controls and both lowering paths.
+Fixed in `integration/talos/artifact/concrete-host.mjs` and `scripts/wasm_semantic_host.mjs` by excluding `"usize"` from tagged boxing/unboxing so `box("usize", v)` always allocates a heap scalar cell and `unbox("usize", ref)` reads the heap cell (matching `lean_box_usize` and the FIR source runtime). Verified with `bugs/repro/Ownership.lean` + `bugs/repro/ownership.mjs` (both ordinary and filtered lowerings agree `0` across source, semantic host, and concrete host) and unit regressions in `integration/talos/artifact/test-concrete-initial-runtime.mjs` and `integration/talos/artifact/test-semantic-host.mjs`.

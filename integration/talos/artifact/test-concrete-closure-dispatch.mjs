@@ -171,4 +171,73 @@ assert.throws(() => refinedHost.closureProj({
 }, [tobjectClosure]), /concrete closure capture kind mismatch/,
 "tobject capture must not refine tagged projection");
 
+// FIR-BUG-wasm-none-concrete-closure-take: closureMatches transfers ownership.
+{
+  const ownPartialApply = Object.freeze({
+    kind: "partialApply",
+    function: "inspectFlag",
+    arity: 2,
+    fixed: 1,
+    fields: Object.freeze(["tobject"]),
+    result: "object",
+  });
+  const ownHost = new ConcreteHost(
+    [{ operation: ownPartialApply }],
+    undefined,
+    undefined,
+    ["inspectFlag"],
+    [["tobject"]],
+  );
+  // Exclusive take: frees closure header, keeps capture at rc == 1 (isShared == 0).
+  const directBox = ownHost.box({ scalar: "uint64" }, [41n]);
+  const directClosure = ownHost.partialApply(ownPartialApply, [directBox]);
+  assert.equal(ownHost.closureMatches({
+    kind: "closureMatches", function: "inspectFlag", arity: 2, fixed: 1,
+  }, [directClosure]), 1);
+  assert.throws(() => ownHost.readHeader(directClosure), /deadObject/,
+    "exclusive closure match must release the closure header");
+  const directProjected = ownHost.closureProj({
+    kind: "closureProj", function: "inspectFlag", arity: 2, fixed: 1, index: 0, result: "tobject",
+  }, [directClosure]);
+  assert.equal(directProjected, directBox);
+  assert.equal(ownHost.isShared([directProjected]), 0,
+    "exclusive closure take must leave sole capture unshared");
+  ownHost.dec({ amount: 1, check: true }, [directProjected]);
+
+  // Shared take: decrements closure rc (2 -> 1), retains capture (1 -> 2, isShared == 1),
+  // and supports a subsequent exclusive take of the same shared closure.
+  const sharedBox = ownHost.box({ scalar: "uint64" }, [41n]);
+  const sharedClosure = ownHost.partialApply(ownPartialApply, [sharedBox]);
+  ownHost.inc({ amount: 1, check: false }, [sharedClosure]);
+  assert.equal(ownHost.readHeader(sharedClosure).rc, 2);
+  assert.equal(ownHost.closureMatches({
+    kind: "closureMatches", function: "inspectFlag", arity: 2, fixed: 1,
+  }, [sharedClosure]), 1);
+  assert.equal(ownHost.readHeader(sharedClosure).rc, 1,
+    "shared closure match must decrement parent refcount");
+  assert.equal(ownHost.readHeader(sharedBox).rc, 2,
+    "shared closure match must retain captured heap objects");
+  assert.equal(ownHost.isShared([sharedBox]), 1,
+    "shared closure take must expose capture as shared");
+  const firstProjected = ownHost.closureProj({
+    kind: "closureProj", function: "inspectFlag", arity: 2, fixed: 1, index: 0, result: "tobject",
+  }, [sharedClosure]);
+  assert.equal(firstProjected, sharedBox);
+  ownHost.dec({ amount: 1, check: true }, [firstProjected]);
+  assert.equal(ownHost.readHeader(sharedBox).rc, 1);
+
+  // Second call consumes the remaining closure reference exclusively.
+  assert.equal(ownHost.closureMatches({
+    kind: "closureMatches", function: "inspectFlag", arity: 2, fixed: 1,
+  }, [sharedClosure]), 1);
+  assert.throws(() => ownHost.readHeader(sharedClosure), /deadObject/);
+  const secondProjected = ownHost.closureProj({
+    kind: "closureProj", function: "inspectFlag", arity: 2, fixed: 1, index: 0, result: "tobject",
+  }, [sharedClosure]);
+  assert.equal(secondProjected, sharedBox);
+  assert.equal(ownHost.isShared([secondProjected]), 0);
+  ownHost.dec({ amount: 1, check: true }, [secondProjected]);
+  assert.throws(() => ownHost.readHeader(sharedBox), /deadObject/);
+}
+
 console.log("PASS retained concrete closure dispatch and descriptor metadata");

@@ -450,4 +450,23 @@ function ctorRuntime() {
   );
 }
 
+// FIR-BUG-wasm-none-usize-host-ownership: USize boxes always allocate on the heap (isShared == 0).
+{
+  const host = new SemanticHost();
+  const boxedUSize = host.importFunction({ kind: "box", scalar: "usize", result: "tobject" })(41n);
+  const decoded = host.decode("tobject", boxedUSize);
+  assert.equal(decoded.kind, "heap");
+  assert.equal(host.importFunction({ kind: "isShared" })(boxedUSize), 0);
+  assert.equal(host.importFunction({ kind: "unbox", scalar: "usize" })(boxedUSize), 41n);
+  assert.throws(
+    () => host.importFunction({ kind: "unbox", scalar: "usize" })(host.encode("tobject", tagged(41))),
+    (error) => error instanceof SemanticFault && error.fault.kind === "expectedScalar",
+  );
+  host.importFunction({ kind: "dec", amount: 1, check: true })(boxedUSize);
+  assert.throws(
+    () => host.liveCell(decoded.location),
+    (error) => error instanceof SemanticFault && error.fault.kind === "deadObject",
+  );
+}
+
 console.log("PASS W5 semantic host runtime/external/cache/closure operations");

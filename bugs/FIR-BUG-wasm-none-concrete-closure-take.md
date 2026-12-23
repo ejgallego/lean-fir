@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-concrete-closure-take
-status: confirmed
+status: fixed
 classification: wasm-adapter
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
@@ -108,4 +108,4 @@ None.
 
 ## Resolution and regression
 
-Open. Preserve the positive and negative controls and both lowering paths.
+Fixed in `integration/talos/artifact/concrete-host.mjs` by tracking active closure applications in `pendingClosureApplications` during `closureMatches` (releasing exclusive closures and decrementing/retaining captures for shared closures, mirroring `Fir/Wasm/Concrete/ClosureRuntime.lean` and `scripts/wasm_semantic_host.mjs`) and projecting from the snapshot in `closureProj`. Verified with `bugs/repro/Ownership.lean` + `bugs/repro/ownership.mjs`, `bugs/repro/CapturedPair.lean` + `bugs/repro/captured-pair.mjs` (all ordinary and filtered lowerings agree across source, semantic host, concrete host, and linked Wasm), and exclusive/shared/double-call regressions in `integration/talos/artifact/test-concrete-closure-dispatch.mjs`.

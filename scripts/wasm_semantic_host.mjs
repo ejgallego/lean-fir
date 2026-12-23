@@ -885,7 +885,7 @@ export class SemanticHost {
       "box expected a scalar value");
     const payload = scalar.value;
     const value = !FLOAT_KINDS.has(operation.scalar) && operation.scalar !== "uint64"
-        && payload <= MAX_TAGGED_PAYLOAD
+        && operation.scalar !== "usize" && payload <= MAX_TAGGED_PAYLOAD
       ? { kind: "tagged", payload }
       : this.alloc({ kind: "boxed", scalarKind: operation.scalar, value: scalar });
     return this.encode(operation.result, value);
@@ -896,12 +896,11 @@ export class SemanticHost {
     const source = this.decode("tobject", physicalArgs[0]);
     let value;
     if (source.kind === "tagged") {
-      if (FLOAT_KINDS.has(operation.scalar) || operation.scalar === "uint64") {
+      if (FLOAT_KINDS.has(operation.scalar) || operation.scalar === "uint64"
+          || operation.scalar === "usize") {
         throw new SemanticFault({ kind: "expectedScalar" });
       }
-      value = operation.scalar === "usize"
-        ? { kind: "usize", value: source.payload }
-        : { kind: "scalar", scalarKind: operation.scalar, value: source.payload };
+      value = { kind: "scalar", scalarKind: operation.scalar, value: source.payload };
     } else {
       const object = this.liveCell(source.location).object;
       if (object.kind !== "boxed") {

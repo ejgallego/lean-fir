@@ -173,6 +173,7 @@ export class ConcreteHost {
     this.locationAddresses = new Map();
     this.descriptors = new Map();
     this.constructorProvenance = new Map();
+    this.pendingClosureApplications = new Map();
     this.executionPhases = ["host"];
     this.allocations = [];
 
@@ -1541,12 +1542,80 @@ export class ConcreteHost {
   closureMatches(operation, args) {
     assert.equal(args.length, 1, "closure match host arity mismatch");
     const metadata = this.closureMetadata(args[0]);
-    return metadata.functionName === operation.function &&
-      metadata.header.aux1 === operation.arity && metadata.header.aux2 === operation.fixed ? 1 : 0;
+    const matched = metadata.functionName === operation.function &&
+      metadata.header.aux1 === operation.arity && metadata.header.aux2 === operation.fixed;
+    if (!matched) {
+      return 0;
+    }
+    const captures = metadata.fields.map((kind, index) =>
+      this.readCapture(metadata.address + HEADER_BYTES + SLOT_BYTES * index, kind));
+    if (!metadata.header.persistent) {
+      if (metadata.header.rc === 0) {
+        throw new ConcreteFault({
+          kind: "referenceCountUnderflow",
+          location: this.locationOf(metadata.address),
+        });
+      }
+      if (metadata.header.rc === 1) {
+        this.writeHeader(metadata.address, {
+          kind: KIND.freed,
+          persistent: false,
+          live: false,
+          rc: 0,
+          bytes: metadata.header.bytes,
+          aux0: 0,
+          aux1: 0,
+          aux2: 0,
+          aux3: 0,
+        });
+      } else {
+        const owned = this.ownedWords(metadata.address, metadata.header);
+        this.writeHeader(metadata.address, {
+          ...metadata.header,
+          rc: metadata.header.rc - 1,
+        });
+        for (const child of owned) {
+          if (unsigned32(child) !== 0) {
+            this.inc({ amount: 1, check: true }, [child]);
+          }
+        }
+      }
+    }
+    if (metadata.header.aux2 > 0) {
+      this.pendingClosureApplications.set(metadata.address, {
+        function: metadata.functionName,
+        arity: metadata.header.aux1,
+        fixed: metadata.header.aux2,
+        fields: [...metadata.fields],
+        captures,
+        projected: new Set(),
+      });
+    } else {
+      this.pendingClosureApplications.delete(metadata.address);
+    }
+    return 1;
   }
 
   closureProj(operation, args) {
     assert.equal(args.length, 1, "closure projection host arity mismatch");
+    const address = unsigned32(args[0]);
+    const application = this.pendingClosureApplications.get(address);
+    if (application !== undefined) {
+      assert.ok(application.function === operation.function &&
+        application.arity === operation.arity && application.fixed === operation.fixed,
+      "concrete closure metadata mismatch");
+      assert.ok(!application.projected.has(operation.index),
+        "concrete closure projection transferred one capture more than once");
+      const actualKind = application.fields[operation.index];
+      assert.notEqual(actualKind, undefined, "concrete closure capture index out of bounds");
+      assert.ok(abiKindRefines(actualKind, operation.result),
+        "concrete closure capture kind mismatch");
+      application.projected.add(operation.index);
+      if (application.projected.size === application.fixed) {
+        this.pendingClosureApplications.delete(address);
+      }
+      return application.captures[operation.index];
+    }
     const metadata = this.closureMetadata(args[0]);
     assert.ok(metadata.functionName === operation.function &&
       metadata.header.aux1 === operation.arity && metadata.header.aux2 === operation.fixed,
@@ -1628,7 +1697,7 @@ export class ConcreteHost {
     assert.equal(args.length, 1, "box host arity mismatch");
     const payload = this.boxedScalarPayload(operation.scalar, args[0]);
     if (!FLOAT_KINDS.has(operation.scalar) && operation.scalar !== "uint64" &&
-        payload <= MAX_TAGGED_PAYLOAD) {
+        operation.scalar !== "usize" && payload <= MAX_TAGGED_PAYLOAD) {
       return signed32(this.encodeTagged(payload));
     }
     const payloadBytes = ["uint64", "usize", "float"].includes(operation.scalar) ? 8 : 4;
@@ -1646,7 +1715,8 @@ export class ConcreteHost {
     const word = this.checkedWord("tobject", args[0]);
     const classification = this.classify(word);
     if (classification === "immediate" || this.isPromotedTag(this.readHeader(word))) {
-      if (FLOAT_KINDS.has(operation.scalar) || operation.scalar === "uint64") {
+      if (FLOAT_KINDS.has(operation.scalar) || operation.scalar === "uint64" ||
+          operation.scalar === "usize") {
         throw new ConcreteFault({ kind: "expectedScalar" });
       }
       return this.physicalScalar(operation.scalar, this.taggedPayload(word));
