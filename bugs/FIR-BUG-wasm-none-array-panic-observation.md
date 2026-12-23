@@ -9,7 +9,7 @@ pass: none
 discovered-by: upstream-runtime-audit
 first-seen: 2026-08-14
 reproduction: integration/talos/artifact/resident-array-client.mjs
-regression: integration/talos/artifact/resident-array-client.mjs
+regression: integration/talos/artifact/resident-panic-source-client.mjs
 ---
 
 # Summary
@@ -17,7 +17,8 @@ regression: integration/talos/artifact/resident-array-client.mjs
 The resident `Array.get!Internal`, `Array.get!InternalBorrowed`, and
 `Array.set!` implementations preserve the upstream fallback value and
 ownership behavior on an out-of-bounds index but omit the corresponding Lean
-runtime panic observation.
+runtime panic observation. This is fixed in modules linked with a panic report
+range. It remains in modules linked without one.
 
 ## Minimal reproduction
 
@@ -34,9 +35,8 @@ lake exe fir-wasm-artifact resident-arrays _build/resident-arrays.wasm
 node run-resident-arrays.mjs _build/resident-arrays.wasm
 ```
 
-The existing client covers the fallback values and ownership state. Extend it
-with the eventual versioned panic-observation surface to expose this missing
-effect.
+The client covers the fallback values and ownership state. The module exposes
+no panic observation to compare.
 
 ## Expected semantics
 
@@ -48,20 +48,27 @@ runtime panic helpers.
 
 ## Actual behavior
 
-`ResidentArray.getBangBody` increments and returns the default directly.
-`ResidentArray.decodeSetBangIndex` releases the replacement and returns the
-original Array directly. No resident observation records or reports the panic.
+In a module linked by `ResidentLinker.linkModule`, the getters increment and
+return the default, and `Array.set!` releases the replacement and returns the
+original Array. Nothing records the panic.
+
+In a module linked by `ResidentPanicReport.link`, the same bodies also append
+Lean's message to the report range, once per failure.
 
 ## Proof or differential evidence
 
-The exact v4.33 toolchain header routes the two out-of-bounds branches through
-the exported panic helpers. The resident external-engine regression confirms
-the correct returned addresses and reference counts, demonstrating that only
-the panic observation is absent.
+The toolchain header routes the out-of-bounds branches through the exported
+panic helpers. The external-engine regression confirms the returned addresses
+and reference counts in modules without a report range, so only the
+observation is absent there.
+
+No theorem covers the reporting bodies. The proofs in
+`integration/talos/FirTalos/ConcreteResidentArray.lean` are about the trusted
+`Array.set!` body without a report call.
 
 ## Semantic impact
 
-Programs that observe Lean runtime panic diagnostics distinguish native Lean
+In a module without a report range, programs that observe Lean runtime panic diagnostics distinguish native Lean
 from FIR even though their recovered values agree. Replacing the missing
 observation with `unreachable` would also be wrong because upstream returns and
 continues execution.
@@ -70,12 +77,13 @@ continues execution.
 
 This is a generic resident-runtime observation gap. It is independent of the
 proof-indexed Array hot path: those operations cannot reach an out-of-bounds
-case in a well-typed execution. Integration must first choose a zero-import,
-versioned representation of recoverable runtime panic observations.
+case in a well-typed execution. The zero-import, versioned representation of
+recoverable panics is `fir.panic-report/v1`, documented in
+[`ResidentPanicReport`](../Fir/Wasm/Emit/ResidentPanicReport.lean).
 
 ## Workaround
 
-None. Do not trap, silently change the returned value, or add an undocumented
+Link with `ResidentPanicReport.link`. Do not trap, silently change the returned value, or add an undocumented
 host logging import.
 
 ## Upstream tracking
@@ -84,4 +92,13 @@ none
 
 ## Resolution and regression
 
-unresolved
+Fixed in modules with a report range: both getters and `Array.set!`, checked and
+trusted, including the inlined trusted update, whose failing arm calls the
+helper. `reserveRange` rejects a module that still contains a silent body of any
+of them. `FirWasmPanicSource.lean` compiles captured source for both forms, and
+the regression compares it with native Lean: values, message bytes, order and
+reference counts.
+
+Not fixed: modules without a report range, which include every package built so
+far. Those that link these operations must move to `ResidentPanicReport.link`,
+ship its descriptor and read the reports.
