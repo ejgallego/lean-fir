@@ -64,7 +64,7 @@ def retains (h : Heap a) (v : Value a) (n : Nat := 1) (check : Bool := true) :
   | .erased | .object (.tagged ..) => ensure .cUB check; return h
   | .object (.heap l) => return h.setIfInBounds l ((← live h l).retain n)
 
-private def releaseAt : Nat → Heap a → Value a → Exec (Heap a)
+def releaseAt : Nat → Heap a → Value a → Exec (Heap a)
   | _, _, .scalar _ => .error .invalid
   | _, h, .erased | _, h, .object (.tagged ..) => .ok h
   | 0, _, .object (.heap _) => .error .invalid
@@ -84,7 +84,7 @@ def release (h : Heap a) (v : Value a) (check : Bool := true)
   else if !check then ensure .cUB v.loc?.isSome
   releaseAt h.size h v
 
-private def persistAt : Nat → Heap a → Value a → Exec (Heap a)
+def persistAt : Nat → Heap a → Value a → Exec (Heap a)
   | _, h, .erased | _, h, .scalar _ | _, h, .object (.tagged ..) => .ok h
   | 0, _, .object (.heap _) => .error .invalid
   | depth+1, h, .object (.heap l) => do
@@ -214,12 +214,12 @@ def discriminator (h : Heap a) : Value a → Exec Nat
 def start (m : Module) (entry : Name) (args : Array (Value a)) (rt : Runtime a := {}) :
     State a := { control := .initialize m.initOrder entry args, rt }
 
-private def continueLet (st : State a) (s : Scope a) (x : FVarId) (t : ImpureType)
+def continueLet (st : State a) (s : Scope a) (x : FVarId) (t : ImpureType)
     (k : Code) (v : Value a) : Exec (State a) := do
   let v ← checkedValue v t
   return { st with control := .code { s with env := (x,v) :: s.env } k }
 
-private def evalLet (m : Module) (policy : ExclusivityPolicy a)
+def evalLet (m : Module) (policy : ExclusivityPolicy a)
     (st : State a) (s : Scope a) (d : LCNF.LetDecl .impure) (k : Code) :
     Exec (State a) := do
   let t ← need (ImpureType.ofExpr? d.type)
@@ -264,7 +264,7 @@ private def evalLet (m : Module) (policy : ExclusivityPolicy a)
     | .reset .. | .reuse .. => throw .invalid
   continueLet { st with rt.heap := h } s d.fvarId t k v
 
-private def runCode (m : Module) (policy : ExclusivityPolicy a)
+def runCode (m : Module) (policy : ExclusivityPolicy a)
     (st : State a) (s : Scope a) (body : Code) : Exec (State a) := do
   let h := st.rt.heap
   let next := fun k heap => { st with rt.heap := heap, control := .code s k }
@@ -361,7 +361,7 @@ def isPanicCore (name : Name) (attr : ExternAttrData) : Bool :=
 
 /-- Init.Prelude.panicCore returns the borrowed Inhabited default. The
 message is consumed and remains visible in the pre-call event snapshot. -/
-private def reportPanic (req : Request a) (rt : Runtime a) : Exec (Reply a) := do
+def reportPanic (req : Request a) (rt : Runtime a) : Exec (Reply a) := do
   let [.erased, value, msg] := req.args.toList | throw .invalid
   let [_, inst, text] := req.params.toList | throw .invalid
   ensure .fir (inst.borrow && !text.borrow)
@@ -371,13 +371,15 @@ private def reportPanic (req : Request a) (rt : Runtime a) : Exec (Reply a) := d
 
 /-- The source trace is complete. Comparison may hide explicitly classified
 private primitives. A missing declaration or panic report stays visible. -/
-def publicTrace (m : Module) (events : Array (Event a)) : Array (Event a) :=
-  events.filter fun e =>
+def isPublic (m : Module) (e : Event a) : Bool :=
+  e.report?.isSome ||
     match m.program.findDecl? e.name with
     | some d => match d.value with
       | .extern attr => isPanicCore e.name attr || (m.metaOf e.name).publicIO
       | _ => true
     | none => true
+
+def publicTrace (m : Module) (events : Array (Event a)) := events.filter (isPublic m)
 
 /-- The oracle sees logical arguments, including the erasure metadata. Filtering
 physical arguments for an external C call is the job of its ABI adapter. -/
@@ -388,14 +390,14 @@ def external (oracle : ExternalOracle a) (req : Request a) (rt : Runtime a) :
   match reply with
   | .refuse reason => throw (.failure (.externalRefusal req.name reason))
   | .panic msg => throw (.failure (.panic msg))
-  | .ok v h w =>
+  | .ok v h w report =>
     let v ← checkedValue v req.result
     ensure .fir (rt.heap.size ≤ h.size)
     if !req.publicIO then ensure .fir (w == rt.world)
-    let event := Event.mk req.name (← req.args.mapM (observe rt.heap)) (← observe h v) w
+    let event := Event.mk req.name (← req.args.mapM (observe rt.heap)) (← observe h v) w report
     return ({ rt with heap := h, world := w, trace := rt.trace.push event }, v)
 
-private def invoke (m : Module) (oracle : ExternalOracle a) (st : State a)
+def invoke (m : Module) (oracle : ExternalOracle a) (st : State a)
     (f : Name) (args : Array (Value a)) : Exec (State a) := do
   let d ← need (m.program.findDecl? f)
   let env ← bindParams [] d.params args
@@ -422,9 +424,9 @@ private def invoke (m : Module) (oracle : ExternalOracle a) (st : State a)
   | .code body => return { st with control := .code { env, result := some result } body, frames }
   | .extern attr =>
     let args ← d.params.mapM fun p => need (env.lookup p.fvarId)
-    let req := Request.mk f d.params result args md.publicIO attr
+    let req := Request.mk f d.params result args md.publicIO attr md.resultMode
     let (rt, v) ← external oracle req st.rt
-    return ⟨.ret v, frames, rt⟩
+    return ⟨.ret v md.resultMode, frames, rt⟩
 
 def cache (rt : Runtime a) (name : Name) (v : Value a) : Exec (Runtime a) := do
   let h ← persistAt rt.heap.size rt.heap v
@@ -432,7 +434,7 @@ def cache (rt : Runtime a) (name : Name) (v : Value a) : Exec (Runtime a) := do
 
 /-- Import ordering and which globals are eager come from the module.
 Initializer functions take at most an erased world argument. -/
-private def initNext (m : Module) (st : State a) (names : List Name) (entry : Name)
+def initNext (m : Module) (st : State a) (names : List Name) (entry : Name)
     (args : Array (Value a)) : Exec (State a) := do
   let n :: rest := names | return { st with control := .call entry args }
   let md := m.metaOf n
@@ -447,7 +449,7 @@ private def initNext (m : Module) (st : State a) (names : List Name) (entry : Na
 
 /-- IO initializers use Lean's one-field ok/error constructor. An error
 aborts the schedule before the entry can observe a partial initialization. -/
-private def finishInit (m : Module) (rt : Runtime a) (name : Name)
+def finishInit (m : Module) (rt : Runtime a) (name : Name)
     (kind : DeclInitClass) (v : Value a) : Exec (Runtime a) := do
   match kind with
   | .closedLazy | .simpleGround => return rt
@@ -470,14 +472,14 @@ private def finishInit (m : Module) (rt : Runtime a) (name : Name)
 
 abbrev Transition (a : WordSize) := Sum (Outcome a) (State a)
 
-private def advance (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
+def advance (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
     (st : State a) : Exec (Transition a) := do
   match st.control with
   | .initialize ns e xs => return .inr (← initNext m st ns e xs)
   | .call f xs => return .inr (← invoke m oracle st f xs)
   | .apply v xs => return .inr (← applyClosure m st v xs)
   | .code s k => return .inr (← runCode m policy st s k)
-  | .ret v =>
+  | .ret v _ =>
     let frame :: frames := st.frames
       | return .inl (.terminates st.rt.trace st.rt.world (← observe st.rt.heap v))
     let parent := { st with frames }

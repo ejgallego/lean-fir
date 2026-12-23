@@ -158,7 +158,7 @@ private def mutate : ExternalOracle .bits32 := fun _ h w =>
 private def before : State .bits32 :=
   start visible `effect #[ptr 0] {heap := #[{object := .string "before"}]}
 #guard (match run visible mutate (stickyRcPolicy _) 4 before with
-  | some (.terminates #[⟨`effect,#[.string "before"],.string "after",1⟩] 1 (.string "after")) => true
+  | some (.terminates #[⟨`effect,#[.string "before"],.string "after",1,none⟩] 1 (.string "after")) => true
   | _ => false)
 #guard (match run visible deny (stickyRcPolicy _) 4 before with
   | some (.definedFail #[] 0 (.externalRefusal `effect "unexpected")) => true
@@ -262,7 +262,7 @@ private def reporter := Module.ofProgram ⟨#[
     (start reporter `report #[ptr 0] {heap := #[{object := .string "recover"}]}) with
   | some (.terminates tr 0 (.tagged 42)) =>
     match publicTrace reporter tr with
-    | #[⟨`panicCore,#[.erased,.tagged 42,.string "recover"],.tagged 42,0⟩] => true
+    | #[⟨`panicCore,#[.erased,.tagged 42,.string "recover"],.tagged 42,0,none⟩] => true
     | _ => false
   | _ => false)
 
@@ -321,9 +321,117 @@ private def auditReport : CoreM Unit := do
   unless checkModule .bits32 m do throwError "unexpected panicCore capture"
   let st := start m entry #[ptr 0] {heap := #[{object := .string "reported"}]}
   match run m deny (stickyRcPolicy _) 16 st with
-  | some (.terminates #[⟨`panicCore,#[.erased,.tagged 0,.string "reported"],.tagged 0,0⟩]
+  | some (.terminates #[⟨`panicCore,#[.erased,.tagged 0,.string "reported"],.tagged 0,0,none⟩]
       0 (.tagged 0)) => pure ()
   | _ => throwError "captured panicCore failed to report and resume"
+
+-- An explicitly private operation may still report a recoverable panic.
+#guard (match run hidden (fun _ h w => .ok (ptr 0) h w (some "index out of bounds"))
+    (stickyRcPolicy _) 4 before with
+  | some (.terminates tr 0 _) =>
+    (publicTrace hidden tr).map (·.report?) == #[some "index out of bounds"]
+  | _ => false)
+
+private def quiet (_ : Nat) : Event .bits32 := ⟨`effect, #[], .erased, 7, none⟩
+example : publicBehavior hidden 7 (.reacts quiet : Outcome .bits32) = .silentDiverges #[] 7 := by
+  have tail : PrivateTail hidden quiet 0 := by intro i _; rfl
+  have fin : ¬ InfinitelyPublic hidden quiet := by
+    intro inf
+    obtain ⟨i,le,e⟩ := inf 0
+    rw [tail i le] at e; contradiction
+  obtain ⟨n,_,first,h⟩ := publicBehavior_silent (R := ObservableValue .bits32) (X := Empty) 7 fin
+  have : n = 0 := Nat.eq_zero_of_le_zero (first 0 tail)
+  subst n; exact h
+
+def getS (xs : Array String) (i : Nat) : String := xs[i]!
+
+/-- Run the compiler's own borrow followed by inc. The negative control
+models a host that mistakenly gives the caller a second owned share. -/
+private def auditBorrow : CoreM Unit := do
+  let entry := ``getS
+  let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry entry #[]
+  let m := Module.ofProgram art.program fun f =>
+    if (art.program.findDecl? f).any (·.params.isEmpty) then {initClass := .closedLazy} else {}
+  unless checkModule .bits32 m && (m.metaOf `Array.get!InternalBorrowed).resultMode == .borrowed do
+    throwError "unexpected borrowed read capture"
+  let oldMode := { m with metaOf := fun n => {m.metaOf n with resultMode := .owned} }
+  if checkModule .bits32 oldMode then throwError "accepted an owned borrowed-read signature"
+  let heap : Heap .bits32 := #[{object := .string "a"}, {object := .array #[ptr 0]}]
+  let privateRead := {m with metaOf := fun n => {m.metaOf n with publicIO := false}}
+  let outOfBounds : ExternalOracle .bits32 := fun q h w =>
+    match q.name, q.args.toList with
+    | `Array.get!InternalBorrowed, [.erased,inst,_,_] =>
+      .ok inst h w (some "index out of bounds")
+    | _, _ => .refuse "unexpected"
+  match run privateRead outOfBounds (stickyRcPolicy _) 40
+      (start privateRead entry #[ptr 1,tagged 1] {heap}) with
+  | some (.terminates tr 0 (.string "")) =>
+    unless (publicTrace privateRead tr).map (·.report?) == #[some "index out of bounds"] do
+      throwError "lost panic report from private array read"
+  | _ => throwError "expected the captured Inhabited default after the report"
+  for owned in [false,true] do
+    let oracle : ExternalOracle .bits32 := fun q h w =>
+      if q.name == `Array.get!InternalBorrowed && q.resultMode == .borrowed then
+        .ok (ptr 0) (if owned then h.modify 0 (·.retain 1) else h) w
+      else .refuse "unexpected"
+    let mut st := start m entry #[ptr 1, tagged 0] {heap}
+    let mut sawLoan := false
+    let mut done := false
+    for _ in [:40] do
+      match step m (stickyRcPolicy _) oracle st with
+      | .inr next =>
+        if let .ret (.object (.heap 0)) .borrowed := next.control then
+          let roots := next.roots m {}
+          sawLoan := roots.borrowed.contains 0 && !roots.owned.contains 0
+        st := next
+      | .inl (.terminates _ _ (.string "a")) =>
+        let expected := if owned then 3 else 2
+        done := sawLoan && st.rt.heap[0]?.any (fun c => c.live && c.rc == expected) &&
+          st.rt.heap[1]?.any (fun c => c.live && c.rc == 1)
+        break
+      | .inl _ => break
+    unless done do throwError "incorrect result accounting in getS (owned={owned})"
+
+-- A borrowed string has one ambient owner. ExplicitRC's inc acquires
+-- another share. Construct the complete step judgment at this cut.
+private def lend := sample (.inc x 1 true false (.return x)) {object := .string "a"}
+private def acquired := sample (.return x) {object := .string "a", rc := 2}
+
+example : step emptyModule (stickyRcPolicy _) deny lend = .inr acquired ∧
+    HeapWF emptyModule acquired.rt {owned := [0,0]} := by
+  let o : OpenSlots := fun _ _ => false
+  let before : Roots := {owned := [0], borrowed := [0]}
+  let after : Roots := {owned := [0,0]}
+  have act : step emptyModule (stickyRcPolicy _) deny lend = .inr acquired := rfl
+  have wf : emptyModule.WF .bits32 := checkModule_sound (by
+    simp [checkModule,checkTypedImpureProgram,emptyModule,Module.ofProgram])
+  have adm : ExternalOracle.Admissible emptyModule (deny (a := .bits32)) := by
+    constructor
+    · intro _ _ _ _ _ _ _ _ _ _ _ e; cases e
+    · intro _ _ _ _ _ _ _ _; rfl
+  have pre : Ownership emptyModule lend.rt before o := by
+    have emp : Maintained emptyModule (#[] : Heap .bits32) o (fun _ => 0) := by
+      refine ⟨?_,⟨fun _ => 0,?_⟩⟩
+      · simp [Account,Paid,slotCount]
+      · simp [Ordered]
+    have old : Maintained emptyModule lend.rt.heap o before.shares := by
+      have paid := Maintained.alloc (obj := HeapObject.string "a") (r := fun _ => 0)
+        (by simpa [HeapObject.fields] using emp) (by trivial) (by intro j; rfl)
+      have eq : before.shares = pay (fun _ => 0) (ptr 0) := by
+        funext i; cases i <;> simp [before,Roots.shares,pay,ptr,Value.loc?]
+      rw [eq]; exact paid
+    apply old.ownership
+    · exact ⟨fun _ mem => .inl mem,by simp [o]⟩
+    · simp [Globals,lend,sample]
+  have legal : StepUse emptyModule lend acquired o o before after := by
+    refine ⟨⟨o,o,before.shares,after.shares,.refl,?_,.refl⟩,?_⟩
+    · refine ⟨rfl,?_⟩
+      intro v get
+      have eq : Except.ok (ε := Fault) (ptr 0) = .ok v := get
+      cases eq
+      funext i; cases i <;> simp [before,after,Roots.shares,pay,ptr,Value.loc?]
+    · exact ⟨by simp [acquired,sample,State.roots,after],by simp [o]⟩
+  exact ⟨act,step_preserves wf adm pre legal act⟩
 
 private def rejection (a : WordSize) (p : ImpureProgram) : String := Id.run do
   if !(decide (p.decls.toList.Pairwise fun x y => x.name ≠ y.name)) then return "duplicate"
@@ -338,6 +446,7 @@ The compiler installs the implementation of an implemented_by dependency.
 Report the substitution explicitly, and require every requested body to be present. -/
 def audit : CoreM Unit := do
   auditReport
+  auditBorrow
   let cases := Fir.Validation.Corpus.cases
   let mut seen : List (Name × Array Name) := []
   let mut resolved := 0

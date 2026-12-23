@@ -15,7 +15,8 @@ def boxedABI (d : Decl) : Bool :=
 def Module.ofProgram (p : ImpureProgram) (metadata : Name → DeclMeta := fun _ => {})
     (order : List Name := []) : Module :=
   { program := p, initOrder := order
-    metaOf := fun f => { metadata f with boxedABI := (p.findDecl? f).any boxedABI } }
+    metaOf := fun f => { metadata f with boxedABI := (p.findDecl? f).any boxedABI,
+                                         resultMode := resultModeFor f } }
 
 def layoutFits (a : WordSize) (lim : ObjectLayoutLimits) (i : LCNF.CtorInfo) : Bool :=
   if i.isRef then
@@ -356,6 +357,8 @@ A nullary reference denotes permanent data. Initializer functions themselves
 are callable only by the schedule when they have no parameters. -/
 def Module.validDecl (m : Module) (d : Decl) : Bool := Id.run do
   let md := m.metaOf d.name
+  if md.resultMode != resultModeFor d.name then return false
+  if md.resultMode == .borrowed && !(d.value matches .extern _) then return false
   if md.boxedABI != boxedABI d || (md.eager && md.initClass != .closedLazy) then return false
   if md.initializer?.isSome != (md.initClass == .ioInit) then return false
   let scheduled := m.initOrder.contains d.name

@@ -130,7 +130,18 @@ def HeapCell.retain (c : HeapCell a) (n : Nat) : HeapCell a :=
   else if c.rc + n > maxExactRC then { c with frozen := true, rc := maxExactRC + 1 }
   else { c with rc := c.rc + n }
 
+inductive ResultMode where
+  | owned
+  | borrowed
+  deriving Inhabited, BEq, DecidableEq, Repr
+
+/-- ExplicitRC.lean 558–564 rewrites exactly these array reads. -/
+def resultModeFor (f : Name) : ResultMode :=
+  if f == `Array.getInternalBorrowed || f == `Array.get!InternalBorrowed ||
+     f == `Array.ugetBorrowed then .borrowed else .owned
+
 structure DeclMeta where
+  resultMode : ResultMode := .owned
   initClass : DeclInitClass := .regular
   boxedABI : Bool := false
   /-- For an IO-initialized global, the name of the function producing IO.Result. -/
@@ -168,6 +179,7 @@ structure Event (a : WordSize) where
   args : Array (ObservableValue a)
   result : ObservableValue a
   worldAfter : Nat
+  report? : Option String := none
 
 structure Runtime (a : WordSize) where
   heap : Heap a := #[]
@@ -182,9 +194,11 @@ structure Request (a : WordSize) where
   args : Array (Value a)
   publicIO : Bool
   attr : ExternAttrData
+  resultMode : ResultMode := .owned
 
 inductive Reply (a : WordSize) where
-  | ok (value : Value a) (heap : Heap a) (world : Nat)
+  /-- A leaf can report a recoverable bounds panic and still return a value. -/
+  | ok (value : Value a) (heap : Heap a) (world : Nat) (report? : Option String := none)
   | refuse (reason : String)
   /-- Fatal abort only. Lean's panicCore reports and returns its default. -/
   | panic (message : String)
@@ -218,7 +232,7 @@ inductive Control (a : WordSize) where
   | call (fn : Name) (args : Array (Value a))
   | apply (fn : Value a) (args : Array (Value a))
   | code (scope : Scope a) (body : Code)
-  | ret (value : Value a)
+  | ret (value : Value a) (mode : ResultMode := .owned)
 
 structure State (a : WordSize) where
   control : Control a

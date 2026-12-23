@@ -18,19 +18,31 @@ def Roots.add (r : Roots) (v : Value a) (borrow : Bool := false) : Roots :=
   | some l => if borrow then { r with borrowed := l :: r.borrowed }
               else { r with owned := l :: r.owned }
 
+/-- A live let starts with a loan for projections, nullary data and
+borrowed array reads. ExplicitRC may later acquire shares with inc. -/
+def bindingMode (m : Module) : Lean.Compiler.LCNF.LetValue .impure → ResultMode
+  | .oproj .. => .borrowed
+  | .fap f xs => if xs.isEmpty then .borrowed else (m.metaOf f).resultMode
+  | _ => .owned
+
+def Roots.bindLet (r : Roots) (m : Module) (d : Lean.Compiler.LCNF.LetDecl .impure)
+    (v : Value a) := r.add v (bindingMode m d.value == .borrowed)
+
 abbrev OpenSlots := Location → Nat → Bool
 
 def pointsTo (v : Value a) (l : Location) : Prop := v.loc? = some l
 def LiveAt (h : Heap a) (l : Location) : Prop := ∃ c, h[l]? = some c ∧ c.live = true
 
+def outgoing (o : OpenSlots) (i l : Location) (cell : Option (HeapCell a)) : Nat :=
+  match cell with
+  | none => 0
+  | some c =>
+    if c.live then (List.range c.object.fields.size).countP (fun j =>
+      !o i j && (c.object.fields[j]?.bind Value.loc?) == some l)
+    else 0
+
 def slotCount (h : Heap a) (o : OpenSlots) (l : Location) : Nat :=
-  (List.range h.size).foldl (fun total i =>
-    match h[i]? with
-    | none => total
-    | some c =>
-      if c.live then total + (List.range c.object.fields.size).countP (fun j =>
-        !o i j && (c.object.fields[j]?.bind Value.loc?) == some l)
-      else total) 0
+  ((List.range h.size).map fun i => outgoing o i l h[i]?).sum
 
 def ObjectWF (m : Module) (obj : HeapObject a) : Prop :=
   match obj with
@@ -121,7 +133,7 @@ def State.roots (s : State a) (m : Module) (lexical : Roots) : Roots :=
   match s.control with
   | .call f xs | .initialize _ f xs => saved.arguments m f xs
   | .apply fn xs => xs.foldl (fun r v => r.add v) (saved.add fn)
-  | .ret v => saved.add v
+  | .ret v mode => saved.add v (mode == .borrowed)
   | .code .. => saved
 
 def StateWF (m : Module) (s : State a) (ctx : LiveContext a) : Prop :=
@@ -146,18 +158,40 @@ inductive Protected (h : Heap a) (o : OpenSlots) (caller : Roots) (q : Request a
   | field {l c i v k} : Protected h o caller q l → h[l]? = some c → c.live →
       c.object.fields[i]? = some v → o l i = false → pointsTo v k → Protected h o caller q k
 
+def readIndex (h : Heap a) : Value a → Option Nat
+  | .object (.tagged i _) => some i
+  | .scalar (.usize i) => some i.toNat
+  | .object (.heap l) => do
+    let c ← h[l]?
+    let .natural n := c.object | none
+    some n
+  | _ => none
+
+/-- The loan must be backed by the selected cell of the borrowed array
+or, for the reporting read, by its particular borrowed default. -/
+def Request.readLoan (q : Request a) (h : Heap a) (v : Value a) (report : Option String) : Prop :=
+  let bang := q.name == `Array.get!InternalBorrowed
+  let i := if bang then 2 else 1
+  ∃ l c xs idx n, q.args[i]? = some (.object (.heap l)) ∧
+    (q.params[i]?.map (·.borrow)) = some true ∧ h[l]? = some c ∧ c.live ∧ c.object = .array xs ∧
+    q.args[i+1]? = some idx ∧ readIndex h idx = some n ∧
+    ((xs[n]? = some v ∧ report = none) ∨
+      (bang ∧ xs.size ≤ n ∧ q.args[1]? = some v ∧
+       (q.params[1]?.map (·.borrow)) = some true ∧ report.isSome))
+
 /-- Explicit framing, including the shape of every retained, borrowed or
 persistent cell. RC conservation is checked against the new graph, so a
 returned argument and a child of a newly allocated cell are counted once
 per actual share. -/
 structure LeafPost (m : Module) (rt : Runtime a) (caller : Roots) (q : Request a)
-    (o : OpenSlots) (v : Value a) (h : Heap a) (w : Nat) : Prop where
+    (o : OpenSlots) (v : Value a) (h : Heap a) (w : Nat) (report : Option String) : Prop where
+  loan : q.resultMode = .borrowed → q.readLoan rt.heap v report
   typed : v.matchesType q.result
   monotone : rt.heap.size ≤ h.size
   privateWorld : !q.publicIO → w = rt.world
   /-- All open slots belong to the caller. The leaf cannot forget them or
   leave new ones open when returning to its caller. -/
-  preserved : Ownership m { rt with heap := h, world := w } (caller.add v) o
+  preserved : Ownership m { rt with heap := h, world := w } (caller.add v (q.resultMode == .borrowed)) o
   frame : ∀ l, l < rt.heap.size → ¬ Reachable rt.heap q.args l → h[l]? = rt.heap[l]?
   immutable : ∀ l c, rt.heap[l]? = some c → c.live →
     Protected rt.heap o caller q l →
@@ -191,8 +225,8 @@ def Renaming.heap (ρ : Renaming) (h k : Heap a) : Prop :=
 
 def Renaming.reply (ρ : Renaming) (h k : Heap a) (x y : Reply a) : Prop :=
   match x, y with
-  | .ok v h' w, .ok u k' z =>
-    w = z ∧ ∃ σ : Renaming, (∀ i j, ρ.pairs i j → σ.pairs i j) ∧
+  | .ok v h' w r, .ok u k' z s =>
+    r = s ∧ w = z ∧ ∃ σ : Renaming, (∀ i j, ρ.pairs i j → σ.pairs i j) ∧
       (∀ i j, σ.pairs i j → ρ.pairs i j ∨ (h.size ≤ i ∧ k.size ≤ j)) ∧
       σ.value v u ∧ σ.heap h' k'
   | .refuse s, .refuse t | .panic s, .panic t => s = t
@@ -205,13 +239,14 @@ def Request.wellFormed (m : Module) (q : Request a) : Prop :=
   ∃ d, m.program.findDecl? q.name = some d ∧ d.value = .extern q.attr ∧
     q.params = d.params ∧ ImpureType.ofExpr? d.type = some q.result ∧
     (m.metaOf q.name).publicIO = q.publicIO ∧
+    (m.metaOf q.name).resultMode = q.resultMode ∧
     ∃ env, bindParams [] q.params q.args = .ok env
 
 structure ExternalOracle.Admissible (m : Module) (oracle : ExternalOracle a) : Prop where
   preserves : ∀ rt caller (q : Request a) o, q.wellFormed m →
     Ownership m rt (requestRoots caller q) o →
     (∀ l, Reachable rt.heap q.args l → Closed o l) →
-    ∀ v h w, oracle q rt.heap rt.world = .ok v h w → LeafPost m rt caller q o v h w
+    ∀ v h w r, oracle q rt.heap rt.world = .ok v h w r → LeafPost m rt caller q o v h w r
   equivariant : ∀ (ρ : Renaming) (q : Request a) args h k w,
     ρ.heap h k → Fir.Compiler.TraceRel ρ.value q.args args →
     ρ.reply h k (oracle q h w) (oracle { q with args } k w)
