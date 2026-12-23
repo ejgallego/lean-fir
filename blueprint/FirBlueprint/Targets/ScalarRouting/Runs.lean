@@ -4,9 +4,9 @@ import FirBlueprint.Targets.ScalarRouting.Structured
 /-!
 # Finite and infinite executions
 
-The same simulation supplies each source prefix on a single infinite
-target path and the final yield on a terminating run. The execution
-witness keeps the selected source and target indices for each call.
+The execution witness keeps the selected source and target indices for
+each call. Isolated executions can start with an arbitrary store. At a
+final yield, read back the result above the caller’s saved operands.
 -/
 
 open Lean Lean.Compiler Fir.Wasm Fir.Wasm.Concrete Fir.LeanIR.Impure
@@ -136,35 +136,5 @@ theorem finishAt {index : Nat} {fn : _root_.Wasm.Function} {n}
   refine ⟨bound, fun gas enough => ?_⟩
   simpa only [results, List.take_succ_cons, List.take_zero,
     List.cons_append, List.nil_append, keep] using runs gas enough
-
-/-- The same step law in the terminating case. The final yield includes
-all remaining labels and the actual saved operand tail. -/
-theorem finish (fragment : Fragment p)
-    {ctx : Fir.Wasm.Context} {code : LCNF.Code .impure} {fn : Fir.Wasm.Function}
-    (spec : ConcreteSupportedFunction p ctx code sym fn target hosts)
-    {store : _root_.Wasm.Store Host} {parameters tail : List _root_.Wasm.Value}
-    {obs : Observation} {v : Value}
-    (arity : parameters.length = spec.targetFunction.numParams)
-    (active : Active p s)
-    (rel : ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt p sym target hosts impl
-      spec.sourceResultKind w s
-      (StructuredWasmState.functionEntry spec.targetFunction store (parameters ++ tail)))
-    (evaluation : ExecEvaluates impl s obs) (returned : obs.outcome = .returned v) :
-    obs = ReturnedObservation s.runtime v ∧
-      Finished target hosts spec.targetFunctionIndex
-        (StructuredWasmState.functionEntry spec.targetFunction store (parameters ++ tail)) store
-        (parameters ++ tail) s.runtime v spec.sourceResultKind tail := by
-  obtain ⟨count, final, path, done⟩ := evaluation
-  let sim := simulation fragment sym target hosts impl spec.sourceResultKind w s.runtime store
-  obtain ⟨_, _, targetPath, linked, _⟩ :=
-    sim.execSteps (targetBefore := StructuredWasmState.functionEntry spec.targetFunction
-      store (parameters ++ tail)) ⟨active, rel, rfl, rfl⟩ path
-  obtain ⟨control, empty, same⟩ := sourceExecReturned_terminal done returned
-  have result := finishAt spec.adapted spec.notImport spec.targetFunctionFound
-    spec.singleResult arity targetPath linked.paired control empty
-  rw [linked.store, linked.runtime] at result
-  refine ⟨?_, result⟩
-  rw [← linked.runtime]
-  simpa only [observe, ReturnedObservation] using same
 
 end Fir.Scalar

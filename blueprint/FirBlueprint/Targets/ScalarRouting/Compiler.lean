@@ -1,5 +1,5 @@
 import FirBlueprint.Targets.ScalarRouting.Behavior
-import FirBlueprint.Targets.ScalarRouting.Source
+import FirBlueprint.Targets.ScalarRouting.Specialization
 import FirBlueprint.Targets.UnifiedFragmentModuleAcceptance
 
 /-!
@@ -60,7 +60,7 @@ theorem certified {c : UnifiedCompilation} (shape : eligible p e = true)
       (compilationEquations checked).1).mpr flow
     have valid := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp supported).1).1
     obtain ⟨ks, i, fn, root, kinds, abi, row, use⟩ :=
-      forward fragment flow result checked found code pos
+      fragment.preserves flow result checked found code pos
     refine ⟨⟨c, i, ks, root⟩, ?_, checked,
       ⟨fragment, valid, d, body, found, code, pos, kinds, abi⟩, fn, row, ?_⟩
     · simp [select?, row.exported, found, kinds, abi]

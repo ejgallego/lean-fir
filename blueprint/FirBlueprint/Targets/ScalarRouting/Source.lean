@@ -120,13 +120,14 @@ theorem checkedFragment {p tags} (yes : accepts p tags = true) : Fragment p wher
     rw [val, Bool.and_eq_true] at h
     exact checkedBody h.2
 
-theorem checkedOrigin {p tags code allow} (yes : accepts p tags allow = true)
+/-- A check on bodies found by name applies to every subterm the
+machine can reach, including continuations saved before a call. -/
+theorem Origin.checked {p : ImpureProgram} {tags code allow}
+    (bodies : ∀ {name d c}, p.findDecl? name = some d → d.value = .code c →
+      checkBody p tags c allow = true)
     (origin : Origin p code) : checkBody p tags code allow = true := by
   induction origin with
-  | declaration found body =>
-    have h := Array.all_eq_true'.mp yes _ (Array.mem_of_find?_eq_some found)
-    rw [body, Bool.and_eq_true] at h
-    exact h.2
+  | declaration found body => exact bodies found body
   | join _ ih => simp [checkBody] at ih
   | branch _ mem ih =>
     rw [checkBody, Bool.and_eq_true, Array.all_eq_true'] at ih
@@ -137,6 +138,14 @@ theorem checkedOrigin {p tags code allow} (yes : accepts p tags allow = true)
       subst rest
       simp only [checkBody, Bool.and_eq_true] at ih
       first | contradiction | exact ih.2
+
+theorem checkedOrigin {p tags code allow} (yes : accepts p tags allow = true)
+    (origin : Origin p code) : checkBody p tags code allow = true := by
+  apply Origin.checked _ origin
+  intro name d c found body
+  have h := Array.all_eq_true'.mp yes _ (Array.mem_of_find?_eq_some found)
+  rw [body, Bool.and_eq_true] at h
+  exact h.2
 
 theorem checkedCoverage {p tags xs} (yes : accepts p tags = true)
     (subset : ∀ b, Value.scalar (.uint8 b) ∈ xs → b ∈ tags) :

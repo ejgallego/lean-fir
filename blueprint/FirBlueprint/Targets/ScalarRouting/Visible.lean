@@ -18,6 +18,20 @@ def wordService (d : LCNF.Decl .impure) : Bool :=
   | .ok sig => sig.params == #[.uint64] && sig.results == #[.uint64]
   | .error _ => false
 
+/-- The simulation inspects only code with a source origin. Compilation
+also needs closure flow for the whole module. Keeping these facts separate
+admits both the executable syntax check and the routing hypothesis. -/
+structure Supported (p : ImpureProgram) : Prop where
+  /-- Parameters and results of declarations found by name are scalar when present. -/
+  scalar : AllScalarSignatures p
+  /-- Each subterm of a declared body routes scalars or calls a word service. -/
+  body : ∀ {code}, Origin p code → checkBody p [] code wordService = true
+  /-- The compiler can validate closure flow across the whole module. -/
+  flow : closureFlowSafeProgram p = true
+
+theorem Supported.ofChecked {p} (checked : accepts p [] wordService = true) : Supported p :=
+  ⟨checkedScalar checked, checkedOrigin checked, checkedFlow checked⟩
+
 variable {p : ImpureProgram} {e : Name} {xs : Array Value} {source : ExternalImpl}
     {provider : ConcreteExternalImpl} {sym : Fir.Wasm.Module} {target : FirTalos.AdaptedModule}
     {hosts : ResolvedHosts} {root : AbiKind} {w : RefinementWitness}
@@ -57,13 +71,13 @@ private def ImportHead (p : ImpureProgram) (ctrl : Control) : Prop :=
     p.findDecl? name = some d ∧ WordExternal d
 
 private theorem classify {n}
-    (ok : accepts p [] wordService = true)
+    (ok : Supported p)
     (path : ExecSteps source n (initialState p e xs) s)
     (ready : Internal p s.control) :
     RoutingControl p s.control ∨ ImportHead p s.control := by
   cases ctrl : s.control <;> rw [ctrl] at ready <;> try exact .inl ready
   case code c =>
-    have yes := checkedOrigin ok ((Origin.reachable path).2 c ctrl)
+    have yes := ok.body ((Origin.reachable path).2 c ctrl)
     cases c <;> simp only [checkBody] at yes <;> try contradiction
     case «return» => exact .inl RoutingHead.ret
     case cases => exact .inl RoutingHead.branch
@@ -147,6 +161,9 @@ structure Linked (p : ImpureProgram) (e : Name) (xs : Array Value)
   reached : ∃ n, ExecSteps source n (initialState p e xs) s
   /-- The target still uses the provider chosen at entry. -/
   installed : t.store.host.externals = provider
+  /-- Before the first visible answer, the target still has its entry store. -/
+  pristine : t.store.host.runtime.trace.size = 0 →
+    t.store = initialStore sym target.wasmModule provider
   /-- Every suspended source frame binds a call result. -/
   saved : Binds s
   /-- Both states are at a routing step or at the same pending import. -/
@@ -160,6 +177,12 @@ theorem Linked.observes (l : Linked p e xs source provider sym target hosts root
   rcases l.paired with ⟨_, r⟩ | ⟨⟨q⟩⟩
   · exact observesAtRoot r
   · exact q.observes
+
+theorem Linked.beforeReply (l : Linked p e xs source provider sym target hosts root w s t)
+    (quiet : s.runtime.trace.size = 0) :
+    t.store = initialStore sym target.wasmModule provider := by
+  obtain ⟨_, _, rel⟩ := l.observes
+  exact l.pristine (rel.size.trans quiet)
 
 private theorem reachImport (head : ImportHead p s.control)
     (paired : ConcreteStructuredRootedPreciseCodeGlobalOutcomeAt p sym target hosts
@@ -195,7 +218,7 @@ def Segment (p : ImpureProgram) (sym : Fir.Wasm.Module) (target : FirTalos.Adapt
   OnEntry p sym target hosts rejectExternals root w s u t n v
 
 theorem Linked.advance (l : Linked p e xs source provider sym target hosts root w s t)
-    (ok : accepts p [] wordService = true)
+    (ok : Supported p)
     (law : Answers p e xs source provider w) (step : executeStep source s = .next u) :
     ∃ n v, FinitePath (StructuredWasmStep target.wasmModule hosts.env) n t v ∧
       Linked p e xs source provider sym target hosts root w u v ∧
@@ -208,15 +231,17 @@ theorem Linked.advance (l : Linked p e xs source provider sym target hosts root 
     · have program := (Origin.reachable before).1
       obtain ⟨silentStep, saved, active⟩ := silent program head l.saved step
       obtain ⟨n, v, path, next, store, entry, rank⟩ :=
-        advanceRouting (checkedScalar ok) program head l.saved.head paired silentStep
-      exact ⟨n, v, path, ⟨after, by rw [store, l.installed], saved, .inl ⟨active, next⟩⟩,
+        advanceRouting ok.scalar program head l.saved.head paired silentStep
+      exact ⟨n, v, path, ⟨after, by rw [store, l.installed],
+        by rw [store]; exact l.pristine, saved, .inl ⟨active, next⟩⟩,
         rank, .inr entry⟩
     · obtain ⟨v, path, store, rank, q, outer⟩ := reachImport head paired step
       have saved : Binds u := by
         unfold Binds
         rw [q.saved, outer]
         exact List.forall_mem_cons.mpr ⟨⟨_, _, _, _, rfl⟩, l.saved⟩
-      refine ⟨1, v, path, ⟨after, by rw [store, l.installed], saved, .inr ⟨q⟩⟩,
+      refine ⟨1, v, path, ⟨after, by rw [store, l.installed],
+        by rw [store]; exact l.pristine, saved, .inr ⟨q⟩⟩,
         fun _ => rank, .inr ?_⟩
       obtain ⟨_, _, _, _, _, eq, _⟩ := head
       simp [OnEntry, eq]
@@ -235,13 +260,14 @@ theorem Linked.advance (l : Linked p e xs source provider sym target hosts root 
       rw [← l.installed] at actual
       obtain ⟨u', v, run, path, _, store, value, frames, _, bind⟩ := q.resume answer actual
       cases ExecResult.next.inj (run.symm.trans step)
-      refine ⟨1, v, path, ⟨after, ?_, ?_, .inl ⟨?_, bind⟩⟩, by omega, .inl ⟨rfl, ⟨q⟩⟩⟩
+      refine ⟨1, v, path, ⟨after, ?_, ?_, ?_, .inl ⟨?_, bind⟩⟩, by omega, .inl ⟨rfl, ⟨q⟩⟩⟩
       · rw [store]
         exact l.installed
+      · simp [store, targetAfter, replaceRuntime, ConcreteRuntimeState.applyExternalResponse]
       · unfold Binds; rw [frames]; exact l.saved
       · rw [value]; trivial
 
-def simulation (ok : accepts p [] wordService = true)
+def simulation (ok : Supported p)
     (law : Answers p e xs source provider w) (sym : Fir.Wasm.Module)
     (target : FirTalos.AdaptedModule) (hosts : ResolvedHosts) (root : AbiKind) :
     ConcreteGeneratedTraceSimulation source target.wasmModule hosts.env where
@@ -275,7 +301,7 @@ theorem Linked.offered {name d x}
 
 /-- Finite prefixes include the last cut before a possible refusal. -/
 theorem Linked.cut (l : Linked p e xs source provider sym target hosts root w s t)
-    (ok : accepts p [] wordService = true) (law : Answers p e xs source provider w)
+    (ok : Supported p) (law : Answers p e xs source provider w)
     {n} (steps : ExecSteps source n s u) :
     ∃ k v, FinitePath (StructuredWasmStep target.wasmModule hosts.env) k t v ∧
       Linked p e xs source provider sym target hosts root w u v ∧
@@ -285,7 +311,7 @@ theorem Linked.cut (l : Linked p e xs source provider sym target hosts root w s 
 /-- Every matched endpoint lies on one cofinal target trajectory, including
 the states immediately before and after imports. -/
 theorem Linked.forever (l : Linked p e xs source provider sym target hosts root w s t)
-    (ok : accepts p [] wordService = true) (law : Answers p e xs source provider w)
+    (ok : Supported p) (law : Answers p e xs source provider w)
     (src : SourceRun source) (first : src.state 0 = s) :
     ∃ dst : TargetRun target hosts, dst.state 0 = t ∧
       ∃ k : Nat → Nat, k 0 = 0 ∧ (∀ i j, i ≤ j → k i ≤ k j) ∧ (∀ n, ∃ i, n < k i) ∧
@@ -308,44 +334,46 @@ open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
 providers. No matching-answer law is required to establish the initial
 relation. Use `Linked.cut` or `Linked.forever` to follow a particular run. -/
 theorem start {c : UnifiedCompilation} {d : LCNF.Decl .impure} {body}
-    (ok : accepts p [] wordService = true) (compiled : checkUnifiedCompilation p = .ok c)
+    (ok : Supported p) (compiled : checkUnifiedCompilation p = .ok c)
     (found : p.findDecl? e = some d) (code : d.value = .code body)
     (positive : 0 < d.params.size) (result : effectiveDeclarationResultKind? d ≠ none) :
     ∃ ks idx fn root, declarationParameterKinds? p d = some ks ∧
       effectiveDeclarationResultKind? d = some root ∧ Export c e idx fn ∧ fn.results.length = 1 ∧
       ∀ xs inputs, freshInputs? p d xs = some inputs →
       ∀ provider source, inputs.length = fn.numParams ∧ ∃ s, coreStep (initialState p e xs) = .next s ∧
+        s.control = .code body ∧ s.frames = [] ∧
         Linked p e xs source provider c.symbolic c.target c.hosts root (witness c) s
           (StructuredWasmState.functionEntry fn
             (initialStore c.symbolic c.target.wasmModule provider) inputs) := by
   obtain ⟨ks, ctx, fn, spec, kinds, abi, row, enter⟩ :=
-    compiledEntry (checkedFlow ok) result compiled found code positive
+    compiledEntry ok.flow result compiled found code positive
   refine ⟨ks, _, _, _, kinds, abi, row, spec.singleResult, ?_⟩
   intro args inputs encoded provider source
   obtain ⟨env, core, arity, initial⟩ := enter provider args inputs encoded
-  exact ⟨arity, _, core, ⟨1, .step (executeStep_of_coreStep_next source core) (.refl _)⟩,
-    rfl, by simp [Binds, sourceCodeState], .inl ⟨trivial, initial⟩⟩
+  exact ⟨arity, _, core, rfl, rfl, ⟨1, .step (executeStep_of_coreStep_next source core) (.refl _)⟩,
+    rfl, fun _ => rfl, by simp [Binds, sourceCodeState], .inl ⟨trivial, initial⟩⟩
 
-/-- Read the result through saved callers as in scalar routing, using
-the store at the final cut. -/
+/-- Keep the linked pair at the last source step. It supplies both the
+observable reply and the store used for the machine's final readback. -/
 theorem returned {c : UnifiedCompilation} {idx fn inputs obs value}
     (compiled : checkUnifiedCompilation p = .ok c)
     (row : Export c e idx fn) (single : fn.results.length = 1)
     (arity : List.length inputs = fn.numParams)
-    (ok : accepts p [] wordService = true) (law : Answers p e xs source provider (witness c))
+    (ok : Supported p) (law : Answers p e xs source provider (witness c))
     (l : Linked p e xs source provider c.symbolic c.target c.hosts root (witness c) s
       (StructuredWasmState.functionEntry fn
         (initialStore c.symbolic c.target.wasmModule provider) inputs))
     (execution : ExecEvaluates source s obs) (answer : obs.outcome = .returned value) :
     let store := initialStore c.symbolic c.target.wasmModule provider
-    ∃ rt final, obs = ReturnedObservation rt value ∧
+    ∃ last t, Linked p e xs source provider c.symbolic c.target c.hosts root (witness c) last t ∧
+      obs = ReturnedObservation last.runtime value ∧
       Finished c.target c.hosts idx (StructuredWasmState.functionEntry fn store inputs)
-        store inputs rt value root [] final := by
+        store inputs last.runtime value root [] t.store := by
   obtain ⟨_, last, steps, done⟩ := execution
   obtain ⟨count, v, path, live, _⟩ := l.cut ok law steps
   obtain ⟨control, empty, same⟩ := sourceExecReturned_terminal done answer
   rcases live.paired with ⟨_, paired⟩ | ⟨⟨q⟩⟩
-  · refine ⟨last.runtime, v.store, ?_, ?_⟩
+  · refine ⟨last, v, live, ?_, ?_⟩
     · simpa only [observe, ReturnedObservation] using same
     · simpa only [List.append_nil] using finishAt (tail := []) (n := count)
         (compilationEquations compiled).2.2.1 row.internal row.selected single arity

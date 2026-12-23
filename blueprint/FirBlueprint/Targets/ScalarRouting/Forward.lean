@@ -76,6 +76,13 @@ structure Preserves (p : ImpureProgram) (e : Name) (c : UnifiedCompilation)
     LinkedAt p c.symbolic c.target c.hosts rejectExternals root (witness c) {} store s
       (StructuredWasmState.functionEntry fn store inputs)
   arity : inputs.length = fn.numParams
+  /-- A prefix ending at a missing case or saved caller must use the same
+  entry as the finite and infinite executions. -/
+  cut : ∀ {s n}, runProgram (n + 1) rejectExternals p e xs = .outOfFuel s →
+    ∃ k t, FinitePath (StructuredWasmStep c.target.wasmModule c.hosts.env) k
+        (StructuredWasmState.functionEntry fn store inputs) t ∧
+      LinkedAt p c.symbolic c.target c.hosts rejectExternals root (witness c) {} store s t ∧
+      ConcretePrefixObservationRel (sourcePrefixObservation s) (concretePrefixObservation t.store)
   finite : ∀ {fuel obs v}, runProgram fuel rejectExternals p e xs = .done obs →
     obs.outcome = .returned v →
     obs = ReturnedObservation {} v ∧ Finished c.target c.hosts index
@@ -117,86 +124,5 @@ theorem compiledEntry
   refine ⟨env, core, entry.1, ?_⟩
   simpa only [witness, StructuredWasmState.functionEntry, concreteStructuredFunctionEntry,
     ← entry.1, List.take_length] using spec.rootedPreciseCodeGlobalRoot caches entry.2
-
-/-- No source termination or safety premise. The conclusion applies to
-successful returns and infinite executions. The missing-case result uses
-this same execution relation at the prefix just before the fault. -/
-theorem forward (fragment : Fragment p)
-    (flow : closureFlowSafeProgram p = true) (result : effectiveDeclarationResultKind? d ≠ none)
-    (checked : checkUnifiedCompilation p = .ok c)
-    (found : p.findDecl? e = some d) (code : d.value = .code body) (pos : 0 < d.params.size) :
-    let m := c.target.wasmModule
-    ∃ ks index fn root,
-      declarationParameterKinds? p d = some ks ∧ effectiveDeclarationResultKind? d = some root ∧
-      Export c e index fn ∧
-      ∀ provider xs inputs, freshInputs? p d xs = some inputs →
-        Preserves p e c (initialStore c.symbolic m provider) index fn root xs inputs := by
-  intro m
-  obtain ⟨ks, ctx, fn, spec, kinds, result, exported, enter⟩ :=
-    compiledEntry flow result checked found code pos
-  refine ⟨ks, spec.targetFunctionIndex, spec.targetFunction, spec.sourceResultKind, kinds,
-    result, exported, ?_⟩
-  intro provider xs inputs encoded
-  obtain ⟨env, core, arity, initial⟩ := enter provider xs inputs encoded
-  have step := executeStep_of_coreStep_next rejectExternals core
-  have active : Active p (sourceCodeState ctx {} env body) :=
-    ⟨spec.contextProgram, fragment.closed found code, by simp [sourceCodeState]⟩
-  have typed := ((freshInputs?_domain kinds).mp ⟨_, encoded⟩).1
-  refine ⟨fragment, exported, ⟨_, found, encoded⟩, .initial found code pos kinds typed,
-    ⟨_, step, active, initial, rfl, rfl⟩, arity, ?_, ?_⟩
-  · intro fuel obs v done returned
-    unfold runProgram at done
-    cases fuel with
-    | zero => cases done
-    | succ fuel =>
-      rw [Fir.LeanIR.Impure.run, step] at done
-      obtain ⟨same, correct⟩ :=
-        finish (tail := []) fragment spec.toConcreteSupportedFunction arity active
-          (by simpa only [List.append_nil] using initial)
-          (run_done_sound _ _ fuel _ done) returned
-      rw [List.append_nil] at correct
-      exact ⟨same, correct⟩
-  · intro src first
-    have start : (afterEntry src).state 0 = sourceCodeState ctx {} env body := by
-      have h := src.step_next 0
-      change executeStep rejectExternals (src.state 0) = .next (src.state 1) at h
-      rw [first] at h
-      exact ExecResult.next.inj (h.symm.trans step)
-    obtain ⟨dst, initial, k, run⟩ := tracks fragment active initial (afterEntry src) start
-    have descent := run.descent (afterEntry src) (code := body)
-      (by rw [start]; rfl) (by rw [start]; rfl)
-    exact ⟨dst, initial, ⟨k, run, descent⟩, dst.run_exhausts initial
-      (adapterAdapt_hasZeroLoopParams (compilationEquations checked).2.2.1)
-      exported.internal exported.selected⟩
-
-variable {st : _root_.Wasm.Store Host} {index : Nat} {fn : _root_.Wasm.Function}
-    {abi : AbiKind} {args : Array Value} {inputs : List _root_.Wasm.Value}
-
-theorem LinkedAt.resume {sym target hosts impl w rt s t x n}
-    (link : LinkedAt p sym target hosts impl abi w rt st s t) (fragment : Fragment p)
-    (steps : run n impl s = .outOfFuel x) :
-    ∃ k y, FinitePath (StructuredWasmStep target.wasmModule hosts.env) k t y ∧
-      LinkedAt p sym target hosts impl abi w rt st x y ∧
-      ConcretePrefixObservationRel (sourcePrefixObservation x)
-        (concretePrefixObservation y.store) := by
-  let sim := simulation fragment sym target hosts impl abi w rt st
-  have here : sim.relation s t := link
-  exact sim.execSteps here (exhausted_iff.mp steps)
-
-/-- A nonterminal cut exposes the actual compiler bindings of every live
-local. The same theorem applies before a future return, loop, or source fault. -/
-theorem Preserves.cut {s n}
-    (proof : Preserves p e c st index fn abi args inputs)
-    (seen : runProgram (n + 1) rejectExternals p e args = .outOfFuel s) :
-    ∃ k t, FinitePath (StructuredWasmStep c.target.wasmModule c.hosts.env) k
-        (StructuredWasmState.functionEntry fn st inputs) t ∧
-      LinkedAt p c.symbolic c.target c.hosts rejectExternals abi (witness c) {} st s t ∧
-      ConcretePrefixObservationRel (sourcePrefixObservation s)
-        (concretePrefixObservation t.store) := by
-  obtain ⟨start, step, rel⟩ := proof.start
-  unfold runProgram at seen
-  rw [Fir.LeanIR.Impure.run, step] at seen
-  obtain ⟨k, t, path, live, pair⟩ := rel.resume proof.fragment seen
-  exact ⟨k, t, path, live, pair⟩
 
 end Fir.Scalar

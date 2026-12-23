@@ -31,10 +31,11 @@ the target stands still, a natural-number rank must decrease. It may rise
 again once the target moves. So any infinite source execution forces
 infinitely many target steps.
 
-The {bpref "scalar-routing-correct"}[scalar routing theorem] relates
-the two runners in both directions. Later we allow a host to supply a
-fresh word. The {bpref "scalar-visible-execution"}[forward simulation
-for visible calls] then tracks the changing world and event sequence.
+The same {bpref "scalar-visible-execution"}[forward simulation] also
+handles calls to a host that supplies fresh words and changes the world.
+For scalar routing every call stays inside the program. We can then
+prove a stronger {bpref "scalar-routing-correct"}[corollary] relating
+the two runners in both directions.
 
 :::author "scalar" (name := "FIR scalar proof lane")
 :::
@@ -98,7 +99,7 @@ subsequent staged call strictly later.
 
 # What the compiler preserves
 
-:::theorem "scalar-routing-correct" (owner := "scalar") (parent := "execution") (uses := "scalar-routing-agreement, scalar-routing-loop, semantic-value-at-abi") (lean := "Fir.Scalar.compile_correct, Fir.Scalar.Artifact.exhaustion") (autoDeps := false)
+:::corollary "scalar-routing-correct" (owner := "scalar") (parent := "execution") (uses := "scalar-routing-agreement, scalar-routing-loop, semantic-value-at-abi") (lean := "Fir.Scalar.compile_correct, Fir.Scalar.Artifact.exhaustion, Fir.Scalar.Fragment.preserves") (autoDeps := false)
 Suppose `eligible p e` holds and `checkUnifiedCompilation p` succeeds.
 `compile_correct` gives one artifact containing that compilation, chosen
 before the arguments. For every vector outside the selected
@@ -112,24 +113,24 @@ bound, all sufficiently late reachable target states have more call
 frames than the bound. Block and loop labels do not count as calls.
 :::
 
-:::proof "scalar-routing-correct" (uses := "named-entry-prepare, source-run-prefix, physical-argument-row")
-Prove that each argument and reply is a scalar of the declared kind drawn
-from the original inputs. Check each function body assuming this contract
-for its callees. Check each saved continuation for every permitted reply.
-This gives an invariant even for calls back into the same body. A missing
-case has its own transition to a fault.
+:::proof "scalar-routing-correct" (uses := "scalar-visible-execution, source-run-prefix, physical-argument-row")
+Apply the {bpref "scalar-visible-execution"}[simulation for visible calls]
+to the generated export. Each reachable call names an internal body, so
+there is no pending import and no reply condition to discharge. Before the
+first host reply the store equals the entry store. For scalar routing
+this holds at every cut, including the last one before a missing case.
 
-Start at the {bpref "named-entry-prepare"}[generated entry] and preserve
-the {bpref "physical-argument-row"}[argument order] through each call.
-The proof of {name Fir.Scalar.certified}`certified` uses
-{name Fir.Scalar.tracks}`tracks` to start each match at the previous
-endpoint. The rank forces the cuts to advance without bound along one
-target path in the infinite case. The world and ordered trace agree at
-every cut. A finite run reaches a final yield or the instruction for a
-missing branch.
+Each call passes scalars drawn from the original inputs. Check the body
+assuming the same property of its callees and check each continuation for
+every permitted reply. This covers recursive calls. At a return the
+{bpref "physical-argument-row"}[argument order] identifies the source
+position and the returned bits. At a missing case the matched prefix
+leads to the generated trap. Determinism and stability at larger budgets
+then let us reflect target answers back to the source.
 
-On an infinite run there is a chain of calls that never return.
-Each pending call adds a frame that persists along the matched path.
+On an infinite run, {name Fir.Scalar.Fragment.preserves}`Fragment.preserves`
+uses the same cuts on the same target path. A chain of calls never
+returns. Each such call adds a frame that persists along the path.
 The structured machine is deterministic, so the same lower bound on
 depth holds for every state reachable at that step count.
 :::
@@ -401,12 +402,14 @@ A host may refuse `tick 90`. Both machines must reach the call before
 we ask the host for an answer. If it returns `91`, the next source state
 holds a value. There is no internal function body to enter.
 
-:::definition "scalar-visible-link" (owner := "scalar") (parent := "contracts") (uses := "scalar-request-boundary, external_request_protocol, concrete-runtime-relation") (lean := "Fir.Scalar.Visible.wordService, Fir.Scalar.Visible.Answers, Fir.Scalar.PendingImport, Fir.Scalar.Visible.Linked") (autoDeps := false)
+:::definition "scalar-visible-link" (owner := "scalar") (parent := "contracts") (uses := "scalar-request-boundary, external_request_protocol, concrete-runtime-relation") (lean := "Fir.Scalar.Visible.wordService, Fir.Scalar.Visible.Supported, Fir.Scalar.Visible.Answers, Fir.Scalar.PendingImport, Fir.Scalar.Visible.Linked") (autoDeps := false)
 Use the scalar syntax check with `wordService` as the policy for calls to
 external declarations. Each such call has one word parameter and one word
-result. The execution relation retains the root ABI, the installed provider
-and all saved binds. At an import it also records the argument, result
-slot, continuation, validation and remaining resources.
+result. The check establishes scalar signatures, the body restrictions
+on code of known origin and the closure flow condition for compilation.
+The execution relation retains the root ABI, the installed provider and
+all saved binds. At an import it also records the argument, result slot,
+continuation, validation and remaining resources.
 
 For each successful source request reached from this entry and input,
 the reply preserves the heap and allocation frontier. At every related
@@ -414,23 +417,25 @@ concrete runtime the host must supply the same word and world while
 preserving its heap. When the source refuses, the host owes no reply.
 :::
 
-:::theorem "scalar-visible-step" (owner := "scalar") (parent := "execution") (uses := "scalar-visible-link, ranked-trace-simulation, structured-target-step") (lean := "Fir.Scalar.stageImport, Fir.Scalar.PendingImport.request, Fir.Scalar.PendingImport.refused, Fir.Scalar.PendingImport.resume, Fir.Scalar.Visible.Linked.offered, Fir.Scalar.Visible.Linked.advance, Fir.Scalar.Visible.simulation") (autoDeps := false)
+:::theorem "scalar-visible-step" (owner := "scalar") (parent := "execution") (uses := "scalar-visible-link, ranked-trace-simulation, structured-target-step") (lean := "Fir.Scalar.stageImport, Fir.Scalar.PendingImport.request, Fir.Scalar.PendingImport.refused, Fir.Scalar.PendingImport.resume, Fir.Scalar.Visible.Linked.offered, Fir.Scalar.Visible.Linked.beforeReply, Fir.Scalar.Visible.Linked.advance, Fir.Scalar.Visible.simulation") (autoDeps := false)
 At a validated word call, pushing the bind frame matches one generated
 local read. Both sides stop before dispatch with the prior observations
 unchanged. This step needs no response. Under the reply condition,
 dispatch of a successful request matches one imported call, records
 one event and leaves the word ready to bind. The ranked simulation
-permits earlier saved callers at both steps.
+permits earlier saved callers at both steps. Until the first reply,
+the target store equals the entry store.
 :::
 
 :::proof "scalar-visible-step" (uses := "scalar-first-request, external-site-static, concrete-runtime-relation")
 Use the {bpref "scalar-first-request"}[argument and import calculation]
 at the current validated instruction. Validate the continuation before
 consulting the provider. A successful response transports the resources
-to the destination bind with no allocation. The ordinary routing proof
-takes over at the bind. The pure primitive contracts carried in the
-frames use a rejecting implementation. The actual host equation comes
-from the reply condition on the reached request.
+to the destination bind with no allocation. Internal steps and staging
+preserve the store. A successful dispatch appends an event, so an empty
+trace guarantees the store is still the initial one. The pure primitive
+contracts carried in the frames use a rejecting implementation. The actual
+host equation comes from the reply condition on the reached request.
 :::
 
 :::theorem "scalar-visible-execution" (owner := "scalar") (parent := "execution") (uses := "scalar-visible-link, unified-compilation-equations, return-post, finite-transition-path") (lean := "Fir.Scalar.Visible.start, Fir.Scalar.Visible.Linked.cut, Fir.Scalar.Visible.Linked.forever, Fir.Scalar.Visible.returned") (autoDeps := false)
@@ -454,6 +459,6 @@ physical result using the store at that cut.
 
 For visible calls, a source refusal is matched only up to the request.
 The host may behave differently afterwards. The
-{bpref "scalar-routing-correct"}[scalar routing theorem] also accounts
+{bpref "scalar-routing-correct"}[scalar routing corollary] also accounts
 for rejected inputs and reflects target answers back to the source.
 Those conclusions require separate arguments for programs with imports.

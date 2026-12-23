@@ -235,6 +235,24 @@ theorem unrankable :
   obtain ⟨dst, _⟩ := sim.matchInfinite path related
   exact dst.step_next 0
 
+-- A separate successful example with imports would leave routing untested.
+-- Follow proof bodies from the certificate used by the real compiler.
+run_cmd do
+  let env ← getEnv
+  let mut todo := [``certified]
+  let mut seen : NameSet := {}
+  repeat
+    let name :: rest := todo | break
+    todo := rest
+    if seen.contains name then continue
+    seen := seen.insert name
+    let some decl := env.find? name | throwError "missing declaration {name}"
+    if let some body := decl.value? (allowOpaque := true) then
+      for dep in body.getUsedConstants do
+        if (`Fir.Scalar).isPrefixOf (privateToUserName dep) then todo := dep :: todo
+  for target in [``Visible.start, ``Visible.Linked.cut, ``Visible.returned, ``Visible.Linked.forever] do
+    unless seen.contains target do throwError "routing certificate bypasses {target}"
+
 run_cmd do
   for endpoint in #[``compile_correct, ``Artifact.agreement, ``Agreement.preserves, ``Agreement.reflects,
       ``Entry.evaluates_iff, ``Entry.diverges_iff, ``agreement_iff_forward,

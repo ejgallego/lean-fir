@@ -64,7 +64,7 @@ open FirBlueprint.Targets.UnifiedFragment.ReuseClosureExtension.NamedEntry
 private noncomputable def body : LCNF.Code .impure :=
   (match mainD.value with | .code code => some code | _ => none).get (by rfl)
 
-private theorem admits : accepts prog [] Visible.wordService = true := by cbv
+private theorem admits : Visible.Supported prog := .ofChecked (by cbv)
 private theorem abi : effectiveDeclarationResultKind? mainD = some .uint64 := by cbv
 private theorem fresh (x : UInt64) : freshInputs? prog mainD (words x) = some [.i64 x] := by
   have kinds : declarationParameterKinds? prog mainD = some #[.uint64] := by cbv
@@ -95,7 +95,7 @@ theorem refusal :
   cases Option.some.inj (abi.symm.trans result)
   refine ⟨c, idx, fn, ok, row, ?_⟩
   intro x provider
-  obtain ⟨_, s, first, initial⟩ := enter _ _ (fresh x) provider rejectExternals
+  obtain ⟨_, s, first, _, _, initial⟩ := enter _ _ (fresh x) provider rejectExternals
   let a := initialState prog ``ask (words x)
   let b := match coreStep a with | .next b => b | _ => a
   let u := match run 3 rejectExternals b with | .outOfFuel b => b | _ => a
@@ -138,23 +138,23 @@ theorem throughCallers :
   cases Option.some.inj (abi.symm.trans result)
   refine ⟨c, idx, fn, compiled, row, ?_⟩
   intro x y world st
-  obtain ⟨arity, s, first, initial⟩ := enter _ _ (fresh x) (serve y world) (give y world)
+  obtain ⟨arity, s, first, _, _, initial⟩ := enter _ _ (fresh x) (serve y world) (give y world)
   let obs : Observation := ⟨.returned (.scalar (.uint64 y)), [], world,
     #[⟨``tick, words x, .scalar (.uint64 y)⟩]⟩
   have src : runProgram 10 (give y world) prog ``ask (words x) = .done obs := by
     simp only [obs]; cbv
   have step := executeStep_of_coreStep_next (give y world) first
   rw [runProgram, Fir.LeanIR.Impure.run, step] at src
-  obtain ⟨rt, final, seen, raw, _, post, limit, high⟩ :=
+  obtain ⟨last, target, _, seen, raw, _, post, limit, high⟩ :=
     Visible.returned compiled row single arity admits matchesAll initial
       (run_done_sound _ _ 9 _ src) (value := .scalar (.uint64 y)) rfl
   obtain ⟨w, phys, related, _, value, equal⟩ := post
   have actual := physicalWord value
   have returned : raw = .i64 y := (List.cons.inj equal).1.trans actual
-  refine ⟨final, limit, related.world.trans ?_, ?_, ?_⟩
+  refine ⟨target.store, limit, related.world.trans ?_, ?_, ?_⟩
   · exact congrArg Observation.world seen.symm
   · have trace := related.trace
-    rw [show rt.trace = _ from congrArg Observation.trace seen.symm] at trace
+    rw [show last.runtime.trace = _ from congrArg Observation.trace seen.symm] at trace
     exact ⟨_, trace⟩
   · subst raw
     exact high
