@@ -254,7 +254,7 @@ private def validateDynamicIndexInput (validation : InputValidation)
   | .trusted => []
 
 private def listConsAllocationBytes : Nat :=
-  headerBytes + 2 * target.semanticSlotBytes
+  headerBytes + 2 * objectSlotBytes
 
 /-- Validate the concrete two-object-field representation of `List.cons`. -/
 private def requireListCons (list : FVarId) : List Instruction :=
@@ -538,7 +538,7 @@ def allocateListConsFunction : Function := {
     storeHeaderWord headerAux3Offset [.i32Const .uint32 0] ++
     storeObjectWord addressLocal valueParam headerBytes ++
     storeObjectWord addressLocal tailParam
-      (headerBytes + target.semanticSlotBytes) ++
+      (headerBytes + objectSlotBytes) ++
     retypeAddressTObject }
 
 private def sizeFunctionFor (validation : InputValidation) : Function := {
@@ -588,7 +588,7 @@ private def countInputList : List Instruction := [
         trapWhenTrue ([.localGet countLocal] ++ equalsConst .uint32 0) ++ [
         .localGet listLocal,
         .i32Load .tobject
-          (u32 (headerBytes + target.semanticSlotBytes)),
+          (u32 (headerBytes + objectSlotBytes)),
         .localSet listLocal,
         .br listCountLoopLabel])]),
   .localGet countLocal,
@@ -616,7 +616,7 @@ private def consumeListIntoArray : List Instruction := [
       .i32Load .tobject (u32 headerBytes),
       .localSet elementLocal,
       .localGet listLocal,
-      .i32Load .tobject (u32 (headerBytes + target.semanticSlotBytes)),
+      .i32Load .tobject (u32 (headerBytes + objectSlotBytes)),
       .localSet tailLocal,
       .localGet elementLocal,
       .call (.declaration ResidentReferenceCount.incrementOnceName),
@@ -625,7 +625,7 @@ private def consumeListIntoArray : List Instruction := [
       ResidentRelease.checkedDecrementLocal listLocal ++
       storeObjectWord targetCursorLocal elementLocal ++ [
       .localGet targetCursorLocal,
-      .i32Const .uint32 (u32 target.semanticSlotBytes),
+      .i32Const .uint32 (u32 objectSlotBytes),
       .i32Add,
       .localSet targetCursorLocal,
       .localGet tailLocal,
@@ -670,7 +670,7 @@ private def advanceToArrayEnd : List Instruction := [
     .i32LtU,
     .ifElse [
       .localGet sourceCursorLocal,
-      .i32Const .uint32 (u32 target.semanticSlotBytes),
+      .i32Const .uint32 (u32 objectSlotBytes),
       .i32Add,
       .localSet sourceCursorLocal,
       .localGet countLocal,
@@ -694,7 +694,7 @@ private def buildListFromArray : List Instruction := [
       .i32Sub,
       .localSet countLocal,
       .localGet sourceCursorLocal,
-      .i32Const .uint32 (u32 target.semanticSlotBytes),
+      .i32Const .uint32 (u32 objectSlotBytes),
       .i32Sub,
       .localSet sourceCursorLocal,
       .localGet sourceCursorLocal,
@@ -728,7 +728,7 @@ def toListFunction : Function := toListFunctionFor .checked
 
 private def elementAddressFor (array index cursor : FVarId) :
     List Instruction :=
-  /- `semanticSlotBytes` is the fixed W6 object-lane width. Compute
+  /- `objectSlotBytes` is the fixed W6 object-lane width. Compute
   `array + headerBytes + index * 8` in constant time with three doublings;
   the symbolic instruction layer does not otherwise need an `i32.mul`. -/
   [.localGet index,
@@ -745,7 +745,7 @@ private def elementAddressFor (array index cursor : FVarId) :
     .i32Add,
     .localSet cursor]
 
-#guard target.semanticSlotBytes == 8
+#guard objectSlotBytes == 8
 
 private partial def containsLoop : Instruction → Bool
   | .loop _ _ => true
@@ -967,11 +967,11 @@ private def copyElementsBody (retain : Bool)
         .call (.declaration ResidentReferenceCount.incrementOnceName)]
       else []) ++ storeObjectWord targetCursorLocal elementLocal ++ [
       .localGet sourceCursorLocal,
-      .i32Const .uint32 (u32 target.semanticSlotBytes),
+      .i32Const .uint32 (u32 objectSlotBytes),
       .i32Add,
       .localSet sourceCursorLocal,
       .localGet targetCursorLocal,
-      .i32Const .uint32 (u32 target.semanticSlotBytes),
+      .i32Const .uint32 (u32 objectSlotBytes),
       .i32Add,
       .localSet targetCursorLocal,
       .localGet countLocal,
@@ -1053,11 +1053,15 @@ private def consumeSharedArray : List Instruction := [
       .i32Const .uint32 1,
       .localGet refCountLocal,
       .i32LtU] ++ [
-    .localGet inputAddressLocal,
+    .i32Const .uint32 stickyRefCountThresholdU32,
     .localGet refCountLocal,
-    .i32Const .uint32 1,
-    .i32Sub,
-    .i32Store .uint32 (u32 headerRefCountOffset)])]
+    .i32LtU,
+    .ifElse [] [
+      .localGet inputAddressLocal,
+      .localGet refCountLocal,
+      .i32Const .uint32 1,
+      .i32Sub,
+      .i32Store .uint32 (u32 headerRefCountOffset)]])]
 
 private def growCapacityBody : List Instruction := [
   .localGet capacityLocal,
@@ -1245,11 +1249,11 @@ private def copyUpdatedElementsBody : List Instruction := [
         .call (.declaration ResidentReferenceCount.incrementOnceName)] ++
         storeObjectWord targetCursorLocal elementLocal),
       .localGet sourceCursorLocal,
-      .i32Const .uint32 (u32 target.semanticSlotBytes),
+      .i32Const .uint32 (u32 objectSlotBytes),
       .i32Add,
       .localSet sourceCursorLocal,
       .localGet targetCursorLocal,
-      .i32Const .uint32 (u32 target.semanticSlotBytes),
+      .i32Const .uint32 (u32 objectSlotBytes),
       .i32Add,
       .localSet targetCursorLocal,
       .localGet countLocal,
@@ -1774,7 +1778,7 @@ private def fillElementsBody : List Instruction := [
           .call (.declaration ResidentReferenceCount.incrementOnceName)]] ++
         storeObjectWord targetCursorLocal valueParam ++ [
         .localGet targetCursorLocal,
-        .i32Const .uint32 (u32 target.semanticSlotBytes),
+        .i32Const .uint32 (u32 objectSlotBytes),
         .i32Add,
         .localSet targetCursorLocal,
         .localGet countLocal,

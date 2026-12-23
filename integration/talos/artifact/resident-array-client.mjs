@@ -479,6 +479,43 @@ export async function checkResidentArrays(bytes) {
   equal(arrayState(exports.memory, sharedUpdated).words.join(","),
     [value, replacement, value].join(","), "Array.uset shared copy");
 
+  const frozen = replicate(0, immediateNatural(3), value);
+  const frozenView = new DataView(exports.memory.buffer);
+  const FROZEN_RC = 0x80000000;
+  frozenView.setUint32(frozen + 8, FROZEN_RC, true);
+  const frozenUpdated = uset(0, frozen, 1n, replacement, 0);
+  expect(frozenUpdated !== frozen, "Array.uset mutated a sticky-frozen input");
+  equal(arrayState(exports.memory, frozen).refCount, FROZEN_RC,
+    "Array.uset decremented a sticky-frozen input");
+  equal(arrayState(exports.memory, frozen).words.join(","),
+    [value, value, value].join(","), "Array.uset mutated a sticky-frozen alias");
+  equal(arrayState(exports.memory, frozenUpdated).words.join(","),
+    [value, replacement, value].join(","), "Array.uset sticky-frozen copy");
+  const frozenPushed = push(0, frozen, replacement);
+  expect(frozenPushed !== frozen, "Array.push mutated a sticky-frozen input");
+  equal(arrayState(exports.memory, frozen).refCount, FROZEN_RC,
+    "Array.push decremented a sticky-frozen input");
+  const frozenPopped = pop(0, frozen);
+  expect(frozenPopped !== frozen, "Array.pop mutated a sticky-frozen input");
+  equal(arrayState(exports.memory, frozen).refCount, FROZEN_RC,
+    "Array.pop decremented a sticky-frozen input");
+  const frozenSwapped = swap(
+    0, frozen, immediateNatural(0), immediateNatural(2), 0, 0);
+  expect(frozenSwapped !== frozen, "Array.swap mutated a sticky-frozen input");
+  equal(arrayState(exports.memory, frozen).refCount, FROZEN_RC,
+    "Array.swap decremented a sticky-frozen input");
+  const frozenList = arrayToList(0, frozen);
+  equal(arrayState(exports.memory, frozen).refCount, FROZEN_RC,
+    "Array.toList decremented a sticky-frozen input");
+  release(frozen);
+  equal(arrayState(exports.memory, frozen).refCount, FROZEN_RC,
+    "release decremented a sticky-frozen array");
+  release(frozenUpdated);
+  release(frozenPushed);
+  release(frozenPopped);
+  release(frozenSwapped);
+  release(frozenList);
+
   const persistent = replicate(0, immediateNatural(3), value);
   const persistentView = new DataView(exports.memory.buffer);
   persistentView.setUint32(persistent + 4, LIVE_PERSISTENT, true);

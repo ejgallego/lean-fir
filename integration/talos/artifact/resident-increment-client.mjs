@@ -129,13 +129,58 @@ export async function checkResidentIncrements(bytes) {
     (candidate) => candidate.resident_inc_unchecked(promotedAddress),
     "unchecked promoted-tag increment",
   );
-  await invalid(
-    (memory) => writeHeader(memory, checkedAddress, {
-      refCount: 0xffffffff,
-    }),
-    (candidate) => candidate.resident_inc_checked(checkedAddress),
-    "overflowing checked increment",
-  );
+  const saturatingCheckedAddress = 1280;
+  const saturatingBulkAddress = 1344;
+  const boundaryBulkAddress = 1408;
+  const canonicalFrozenAddress = 1472;
+  const highFrozenAddress = 1536;
+  const FROZEN_RC = 0x80000000;
+  writeHeader(exports.memory, saturatingCheckedAddress, {
+    refCount: 0x7fffffff,
+  });
+  writeHeader(exports.memory, saturatingBulkAddress, {
+    refCount: 0x7ffffffe,
+  });
+  writeHeader(exports.memory, boundaryBulkAddress, {
+    refCount: 0x7ffffffc,
+  });
+  writeHeader(exports.memory, canonicalFrozenAddress, {
+    refCount: FROZEN_RC,
+  });
+  writeHeader(exports.memory, highFrozenAddress, {
+    refCount: 0xffffffff,
+  });
+  exports.resident_inc_checked(saturatingCheckedAddress);
+  equal(view.getUint32(saturatingCheckedAddress + 8, true), FROZEN_RC,
+    "checked increment at sticky threshold did not saturate to frozenRefCount");
+  exports.resident_inc_checked(saturatingCheckedAddress);
+  exports.resident_inc_unchecked(saturatingCheckedAddress);
+  equal(view.getUint32(saturatingCheckedAddress + 8, true), FROZEN_RC,
+    "subsequent increments changed a canonical sticky-frozen count");
+
+  exports.resident_inc_unchecked(saturatingBulkAddress);
+  equal(view.getUint32(saturatingBulkAddress + 8, true), FROZEN_RC,
+    "bulk increment crossing sticky threshold did not saturate to frozenRefCount");
+  exports.resident_inc_unchecked(saturatingBulkAddress);
+  equal(view.getUint32(saturatingBulkAddress + 8, true), FROZEN_RC,
+    "subsequent bulk increment changed a sticky-frozen count");
+
+  exports.resident_inc_unchecked(boundaryBulkAddress);
+  equal(view.getUint32(boundaryBulkAddress + 8, true), 0x7fffffff,
+    "bulk increment landing on sticky threshold did not stay mutable");
+  exports.resident_inc_checked(boundaryBulkAddress);
+  equal(view.getUint32(boundaryBulkAddress + 8, true), FROZEN_RC,
+    "checked increment after landing on sticky threshold did not freeze");
+
+  exports.resident_inc_checked(canonicalFrozenAddress);
+  exports.resident_inc_unchecked(canonicalFrozenAddress);
+  equal(view.getUint32(canonicalFrozenAddress + 8, true), FROZEN_RC,
+    "increment changed a canonical sticky-frozen object");
+
+  exports.resident_inc_checked(highFrozenAddress);
+  exports.resident_inc_unchecked(highFrozenAddress);
+  equal(view.getUint32(highFrozenAddress + 8, true), 0xffffffff,
+    "increment changed an already sticky-frozen 0xffffffff count");
 
   return "PASS zero-import resident nonrecursive increments";
 }
