@@ -1714,6 +1714,95 @@ def multiObjectSharedFirstUpdate (first : Nat) (middle : String)
   let updated := MultiObjectLayout.setFirst original replacement
   chooseNat selectUpdated updated.first original.first
 
+/-- Object-only pair exercising `ExpandResetReuse` omitted self-`oset` on slot 0. -/
+structure ExpandResetReuseObjPair where
+  kept : String
+  changed : List Nat
+
+@[noinline]
+def mkExpandResetReuseObjPair (kept : String) (changed : List Nat) :
+    ExpandResetReuseObjPair :=
+  { kept, changed }
+
+@[noinline]
+def bumpExpandResetReuseList (xs : List Nat) : List Nat :=
+  1 :: xs
+
+@[noinline]
+def updateExpandResetReuseObjPair (p : ExpandResetReuseObjPair) :
+    ExpandResetReuseObjPair :=
+  match p with
+  | ⟨a, b⟩ => ⟨a, bumpExpandResetReuseList b⟩
+
+def expandResetReuseObjExclusive (kept : String) (changed : List Nat) :
+    String × List Nat :=
+  let updated := updateExpandResetReuseObjPair (mkExpandResetReuseObjPair kept changed)
+  (updated.kept, updated.changed)
+
+def expandResetReuseObjShared (kept : String) (changed : List Nat) :
+    (String × List Nat) × (String × List Nat) :=
+  let original := mkExpandResetReuseObjPair kept changed
+  let updated := updateExpandResetReuseObjPair original
+  ((updated.kept, updated.changed), (original.kept, original.changed))
+
+/-- Mixed constructor exercising `ExpandResetReuse` omitted self-`oset`,
+preserved unchanged `USize`, and preserved unchanged scalar simultaneously. -/
+structure ExpandResetReuseMixed where
+  keptObj : String
+  mutatedObj : List Nat
+  keptUSize : USize
+  mutatedUSize : USize
+  keptScalar : UInt32
+  mutatedScalar : UInt32
+
+@[noinline]
+def mkExpandResetReuseMixed
+    (keptObj : String)
+    (mutatedObj : List Nat)
+    (keptUSize mutatedUSize : USize)
+    (keptScalar mutatedScalar : UInt32) : ExpandResetReuseMixed :=
+  { keptObj, mutatedObj, keptUSize, mutatedUSize, keptScalar, mutatedScalar }
+
+@[noinline]
+def updateExpandResetReuseMixed
+    (r : ExpandResetReuseMixed)
+    (headVal : Nat)
+    (deltaUSize : USize)
+    (deltaScalar : UInt32) : ExpandResetReuseMixed :=
+  match r with
+  | ⟨a, b, u1, u2, s1, s2⟩ =>
+    ⟨a, headVal :: b, u1, u2 + deltaUSize, s1, s2 + deltaScalar⟩
+
+def expandResetReuseMixedExclusive
+    (keptObj : String)
+    (mutatedObj : List Nat)
+    (headVal : Nat)
+    (keptUSize mutatedUSize deltaUSize : USize)
+    (keptScalar mutatedScalar deltaScalar : UInt32) :
+    String × List Nat × USize × USize × UInt32 × UInt32 :=
+  let updated := updateExpandResetReuseMixed
+    (mkExpandResetReuseMixed keptObj mutatedObj keptUSize mutatedUSize
+      keptScalar mutatedScalar)
+    headVal deltaUSize deltaScalar
+  (updated.keptObj, updated.mutatedObj, updated.keptUSize,
+    updated.mutatedUSize, updated.keptScalar, updated.mutatedScalar)
+
+def expandResetReuseMixedShared
+    (keptObj : String)
+    (mutatedObj : List Nat)
+    (headVal : Nat)
+    (keptUSize mutatedUSize deltaUSize : USize)
+    (keptScalar mutatedScalar deltaScalar : UInt32) :
+    (String × List Nat × USize × USize × UInt32 × UInt32) ×
+    (String × List Nat × USize × USize × UInt32 × UInt32) :=
+  let original := mkExpandResetReuseMixed keptObj mutatedObj keptUSize
+    mutatedUSize keptScalar mutatedScalar
+  let updated := updateExpandResetReuseMixed original headVal deltaUSize deltaScalar
+  ((updated.keptObj, updated.mutatedObj, updated.keptUSize,
+      updated.mutatedUSize, updated.keptScalar, updated.mutatedScalar),
+    (original.keptObj, original.mutatedObj, original.keptUSize,
+      original.mutatedUSize, original.keptScalar, original.mutatedScalar))
+
 /-- Two object fields sharing one `ByteArray`, followed by fixed-width neighbors. -/
 structure AliasedByteArrayLayout where
   first : ByteArray
@@ -8064,7 +8153,7 @@ private def postConversionCases : Array Case := #[
     entry := ``Source.maxUSize
     resultSchema := .usize
     native := fun _ => .usize (UInt64.ofNat Source.maxUSize.toNat)
-    tags := #["quick", "scalar", "boundary"]
+    tags := #["quick", "scalar", "usize", "boundary", "semantic-lean64"]
     requiredLcnfForms := #["lit", "return"]
     requiredExecutedLcnfForms := #["lit", "return"]
     provenance := leanCompileProvenance "tests/compile/uint_fold.lean"
@@ -12854,11 +12943,184 @@ private def signedResultCases : Array Case :=
       ``Source.resultISizeZero ``Source.resultISizeMaximum
       ISize.ofInt (-9223372036854775808) 9223372036854775807 #["semantic-lean64"]
 
-def cases : Array Case :=
+private def stringNatListPairDatum (value : String × List Nat) : ValidationDatum :=
+  .ctor "Prod.mk" 0 #[.string value.1, .seq (value.2.toArray.map .nat)]
+
+private def expandResetReuseMixedTupleSchema : ValidationSchema :=
+  .ctor "Prod.mk" 0 #[
+    .string,
+    .ctor "Prod.mk" 0 #[
+      .seq .nat,
+      .ctor "Prod.mk" 0 #[
+        .boxed .usize,
+        .ctor "Prod.mk" 0 #[
+          .boxed .usize,
+          .ctor "Prod.mk" 0 #[.boxed (.bits 32), .boxed (.bits 32)]]]]]
+
+private def expandResetReuseMixedTupleDatum
+    (value : String × List Nat × USize × USize × UInt32 × UInt32) : ValidationDatum :=
+  .ctor "Prod.mk" 0 #[
+    .string value.1,
+    .ctor "Prod.mk" 0 #[
+      .seq (value.2.1.toArray.map .nat),
+      .ctor "Prod.mk" 0 #[
+        .usize (UInt64.ofNat value.2.2.1.toNat),
+        .ctor "Prod.mk" 0 #[
+          .usize (UInt64.ofNat value.2.2.2.1.toNat),
+          .ctor "Prod.mk" 0 #[
+            .bits 32 (UInt64.ofNat value.2.2.2.2.1.toNat),
+            .bits 32 (UInt64.ofNat value.2.2.2.2.2.toNat)]]]]]
+
+private def expandResetReuseCases : Array Case := #[
+  { id := "expand-reset-reuse-obj-exclusive"
+    entry := ``Source.expandResetReuseObjExclusive
+    dependencies :=
+      #[``Source.mkExpandResetReuseObjPair,
+        ``Source.bumpExpandResetReuseList,
+        ``Source.updateExpandResetReuseObjPair]
+    args := #[.string "kept:42", .seq #[.nat 10, .nat 20]]
+    argSchemas := #[.string, .seq .nat]
+    resultSchema := .ctor "Prod.mk" 0 #[.string, .seq .nat]
+    native := fun _ => stringNatListPairDatum
+      (Source.expandResetReuseObjExclusive "kept:42" [10, 20])
+    tags :=
+      #["stress", "ownership", "reuse", "expand-reset-reuse", "omit-self-oset",
+        "unique", "object", "string", "mutation"]
+    requiredLcnfForms :=
+      #["cases", "ctor", "dec", "fap", "inc", "isShared", "join",
+        "jump", "lit", "oproj", "oset", "return"]
+    requiredExecutedLcnfForms :=
+      #["cases", "ctor", "fap", "isShared", "join", "jump", "lit",
+        "oproj", "oset", "return"]
+    provenance := firProvenance
+      "ExpandResetReuse exclusive object pair omitting self-oset on unchanged slot 0" },
+  { id := "expand-reset-reuse-obj-shared"
+    entry := ``Source.expandResetReuseObjShared
+    dependencies :=
+      #[``Source.mkExpandResetReuseObjPair,
+        ``Source.bumpExpandResetReuseList,
+        ``Source.updateExpandResetReuseObjPair]
+    args := #[.string "kept:42", .seq #[.nat 10, .nat 20]]
+    argSchemas := #[.string, .seq .nat]
+    resultSchema := .ctor "Prod.mk" 0
+      #[.ctor "Prod.mk" 0 #[.string, .seq .nat],
+        .ctor "Prod.mk" 0 #[.string, .seq .nat]]
+    native := fun _ =>
+      let res := Source.expandResetReuseObjShared "kept:42" [10, 20]
+      .ctor "Prod.mk" 0 #[stringNatListPairDatum res.1, stringNatListPairDatum res.2]
+    tags :=
+      #["stress", "ownership", "reuse", "expand-reset-reuse", "omit-self-oset",
+        "shared", "copy-on-write", "object", "string", "mutation"]
+    requiredLcnfForms :=
+      #["cases", "ctor", "dec", "fap", "inc", "isShared", "join",
+        "jump", "lit", "oproj", "oset", "return"]
+    requiredExecutedLcnfForms :=
+      #["cases", "ctor", "dec", "fap", "inc", "isShared", "join",
+        "jump", "lit", "oproj", "return"]
+    provenance := firProvenance
+      "ExpandResetReuse shared object pair preserving original while allocating updated copy" },
+  { id := "expand-reset-reuse-mixed-exclusive"
+    entry := ``Source.expandResetReuseMixedExclusive
+    dependencies :=
+      #[``Source.mkExpandResetReuseMixed,
+        ``Source.updateExpandResetReuseMixed]
+    args :=
+      #[.string "objA:2147483649", .seq #[.nat 7, .nat 8], .nat 99,
+        .usize 0x80000001, .usize 0x70000000, .usize 0x0fffffff,
+        .bits 32 0xdeadbeef, .bits 32 0xfffffffe, .bits 32 5]
+    argSchemas :=
+      #[.string, .seq .nat, .nat, .usize, .usize, .usize,
+        .bits 32, .bits 32, .bits 32]
+    resultSchema := expandResetReuseMixedTupleSchema
+    native := fun _ => expandResetReuseMixedTupleDatum
+      (Source.expandResetReuseMixedExclusive "objA:2147483649" [7, 8] 99
+        0x80000001 0x70000000 0x0fffffff 0xdeadbeef 0xfffffffe 5)
+    tags :=
+      #["stress", "ownership", "reuse", "expand-reset-reuse", "omit-self-oset",
+        "unique", "mixed-layout", "object", "usize", "scalar", "uint32",
+        "string", "mutation"]
+    requiredLcnfForms :=
+      #["cases", "ctor", "dec", "extern", "fap", "inc", "isShared", "join",
+        "jump", "oproj", "oset", "return", "sproj", "sset", "uproj", "uset"]
+    requiredExecutedLcnfForms :=
+      #["cases", "ctor", "extern", "fap", "isShared", "join", "jump",
+        "oproj", "oset", "return", "sproj", "sset", "uproj", "uset"]
+    requiredExternals := #[``USize.add, ``UInt32.add]
+    requiredExecutedExternals := #[``USize.add, ``UInt32.add]
+    requiredExecutedExternalCounts :=
+      exactlyOnceExternalCounts #[``USize.add, ``UInt32.add]
+    requiredExecutedExternalTrace := some #[``USize.add, ``UInt32.add]
+    provenance := firProvenance
+      "ExpandResetReuse exclusive mixed update omitting self-oset and preserving unchanged USize/UInt32 lanes" },
+  { id := "expand-reset-reuse-mixed-shared"
+    entry := ``Source.expandResetReuseMixedShared
+    dependencies :=
+      #[``Source.mkExpandResetReuseMixed,
+        ``Source.updateExpandResetReuseMixed]
+    args :=
+      #[.string "objA:2147483649", .seq #[.nat 7, .nat 8], .nat 99,
+        .usize 0x80000001, .usize 0x70000000, .usize 0x0fffffff,
+        .bits 32 0xdeadbeef, .bits 32 0xfffffffe, .bits 32 5]
+    argSchemas :=
+      #[.string, .seq .nat, .nat, .usize, .usize, .usize,
+        .bits 32, .bits 32, .bits 32]
+    resultSchema := .ctor "Prod.mk" 0
+      #[expandResetReuseMixedTupleSchema, expandResetReuseMixedTupleSchema]
+    native := fun _ =>
+      let res := Source.expandResetReuseMixedShared
+        "objA:2147483649" [7, 8] 99
+        0x80000001 0x70000000 0x0fffffff 0xdeadbeef 0xfffffffe 5
+      .ctor "Prod.mk" 0
+        #[expandResetReuseMixedTupleDatum res.1, expandResetReuseMixedTupleDatum res.2]
+    tags :=
+      #["stress", "ownership", "reuse", "expand-reset-reuse", "omit-self-oset",
+        "shared", "copy-on-write", "mixed-layout", "object", "usize", "scalar",
+        "uint32", "string", "mutation"]
+    requiredLcnfForms :=
+      #["cases", "ctor", "dec", "extern", "fap", "inc", "isShared", "join",
+        "jump", "oproj", "oset", "return", "sproj", "sset", "uproj", "uset"]
+    requiredExecutedLcnfForms :=
+      #["cases", "ctor", "dec", "extern", "fap", "inc", "isShared", "join",
+        "jump", "oproj", "return", "sproj", "sset", "uproj", "uset"]
+    requiredExternals := #[``USize.add, ``UInt32.add]
+    requiredExecutedExternals := #[``USize.add, ``UInt32.add]
+    requiredExecutedExternalCounts :=
+      exactlyOnceExternalCounts #[``USize.add, ``UInt32.add]
+    requiredExecutedExternalTrace := some #[``USize.add, ``UInt32.add]
+    provenance := firProvenance
+      "ExpandResetReuse shared mixed update preserving original object, USize, and UInt32 lanes" }
+]
+
+private partial def datumRequiresBits64 : ValidationDatum → Bool
+  | .usize value => value.toNat ≥ (1 <<< 32)
+  | .seq values => values.any datumRequiresBits64
+  | .ctor _ _ fields => fields.any datumRequiresBits64
+  | _ => false
+
+/-- Whether a case's arguments, native result, or explicit target semantics
+depend on a 64-bit `USize`/`ISize` word width (`bits64`-only) rather than being
+portable across both `bits32` (Wasm32) and `bits64` (x86_64 / `wasm32-lean64`). -/
+private def caseRequiresBits64 (validationCase : Case) : Bool :=
+  validationCase.tags.contains "semantic-lean64" ||
+    validationCase.tags.contains "isize" ||
+    validationCase.args.any datumRequiresBits64
+
+private def withWordSizeTags (validationCase : Case) : Case :=
+  let extra :=
+    if caseRequiresBits64 validationCase then #["bits64"]
+    else #["bits32", "bits64"]
+  let tags := extra.foldl (init := validationCase.tags) fun acc tag =>
+    if acc.contains tag then acc else acc.push tag
+  { validationCase with tags }
+
+private def rawCases : Array Case :=
   preConversionCases ++ signedEntryCases ++ signedResultCases ++
-    conversionCases ++ postConversionCases ++
+    conversionCases ++ postConversionCases ++ expandResetReuseCases ++
     int8Cases ++ int16Cases ++ int32Cases ++ int64Cases ++ isizeCases ++
       signedCrossConversionCases
+
+def cases : Array Case :=
+  rawCases.map withWordSizeTags
 
 /-- Source-reachable final-impure forms whose execution coverage the corpus must preserve. -/
 def requiredFinalExecutedForms : Array String :=
@@ -12913,6 +13175,17 @@ def requiredSourceAdministrativeStepKinds : Array String :=
   validationCase.tags.contains "isize").size == 53
 
 #guard System.Platform.numBits == 64
+
+#guard cases.all fun validationCase => validationCase.tags.contains "bits64"
+
+#guard cases.all fun validationCase =>
+  !(validationCase.tags.contains "bits32" && caseRequiresBits64 validationCase)
+
+#guard (cases.filter fun validationCase =>
+  validationCase.tags.contains "bits32").size + 129 == cases.size
+
+#guard (cases.filter fun validationCase =>
+  validationCase.tags.contains "expand-reset-reuse").size == 4
 
 #guard cases.all fun validationCase => !validationCase.requiredExecutedLcnfForms.isEmpty
 
