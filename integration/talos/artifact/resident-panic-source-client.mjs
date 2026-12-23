@@ -74,13 +74,14 @@ const newItem = (exports, kind, position, persistent = false) =>
 /** An Array that the callee consumes; `shared` keeps one more reference. */
 function newArray(exports, elements, ownership) {
   const persistent = ownership === "persistent";
-  const bytes = HEADER_BYTES + 8 * elements.length;
+  const bytes = (HEADER_BYTES + 4 * elements.length + 7) & ~7;
   const address = exports.fir_heap_alloc(bytes) >>> 0;
   const view = new DataView(exports.memory.buffer);
   const refs = { unique: 1, shared: 2, persistent: 0 }[ownership];
-  [8, persistent ? 3 : 2, refs, bytes, 0x41525259, elements.length,
-    elements.length, 0, ...elements.flatMap((element) => [element, 0])]
-    .forEach((value, index) => view.setUint32(address + 4 * index, value, true));
+  const words = [8, persistent ? 3 : 2, refs, bytes, 0x41525259,
+    elements.length, elements.length, 0, ...elements];
+  if (elements.length % 2 === 1) words.push(0);
+  words.forEach((value, index) => view.setUint32(address + 4 * index, value, true));
   return address;
 }
 
@@ -131,7 +132,7 @@ function callArrayGet(exports, name, kind, size, digits, ownership) {
 
 const arrayItems = (exports, array) =>
   Array.from({ length: word(exports, array, 20) }, (_, position) =>
-    itemOf(exports, word(exports, array, HEADER_BYTES + 8 * position)));
+    itemOf(exports, word(exports, array, HEADER_BYTES + 4 * position)));
 
 function callArraySet(exports, kind, size, digits, ownership) {
   const elements = newElements(exports, kind, size, ownership);

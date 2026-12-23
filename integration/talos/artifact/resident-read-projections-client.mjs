@@ -13,7 +13,7 @@ const EXPECTED_ENTRIES = [
 ];
 
 const HEADER_BYTES = 32;
-const SLOT_BYTES = 8;
+const SLOT_BYTES = 4;
 
 function expect(condition, message) {
   if (!condition) {

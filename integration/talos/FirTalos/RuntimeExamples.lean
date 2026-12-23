@@ -73,7 +73,7 @@ def scalarProjectionHostsWork : Bool :=
   let handles : HandleTable := { entries := [(1, sourceObject)], next := 2 }
   let store := { emptyHostStore with host := { runtime, handles } }
   match hostStep (.usizeProj 0) store [.i32 1] with
-  | .Return [.i64 value] store =>
+  | .Return [.i32 value] store =>
       value == 77 &&
         match hostStep (.scalarProj 1 0 .uint32) store [.i32 1] with
         | .Return [.i32 value] store =>

@@ -350,6 +350,7 @@ theorem wp_usizeProjection_let
     {locals updated : Wasm.Locals} {objectIndex resultIndex : Nat}
     (index : Nat) (objectHandle : Fir.Wasm.Handle)
     (sourceObject : Fir.LeanIR.Impure.Value) (value : UInt64)
+    (fits : value.toNat < UInt32.size)
     (tail : List Wasm.Value)
     (hObject : locals.get objectIndex = some (.i32 objectHandle))
     (hImp : module.imports[id]? = some imp)
@@ -362,7 +363,7 @@ theorem wp_usizeProjection_let
       .ok #[sourceObject])
     (projected : Fir.LeanIR.Impure.getUSizeSlot initial.host.runtime
       sourceObject index = .ok (.usize value))
-    (hSet : locals.set? resultIndex (.i64 value) = some updated)
+    (hSet : locals.set? resultIndex (.i32 (UInt32.ofNat value.toNat)) = some updated)
     (continued :
       Wasm.wp module rest Q
         { initial with host := {
@@ -376,7 +377,7 @@ theorem wp_usizeProjection_let
   apply wp_localGets
     (indices := [objectIndex]) (values := [.i32 objectHandle]) tail
   · exact .cons hObject .nil
-  · apply wp_usizeProjection_call index objectHandle sourceObject value tail
+  · apply wp_usizeProjection_call index objectHandle sourceObject value fits tail
       hImp hSat hi hContract hParams hResults
     · rfl
     · exact decoded

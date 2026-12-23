@@ -29,6 +29,10 @@ function writeHeader(memory, address, {
 }
 
 function writeSlot(memory, address, index, value) {
+  view(memory).setUint32(address + 32 + 4 * index, value, true);
+}
+
+function writeCaptureSlot(memory, address, index, value) {
   view(memory).setUint32(address + 32 + 8 * index, value, true);
   view(memory).setUint32(address + 36 + 8 * index, 0, true);
 }
@@ -106,9 +110,9 @@ export async function checkResidentReleases(bytes) {
   });
   writeHeader(exports.memory, closureChildOne);
   writeHeader(exports.memory, closureChildTwo, { refCount: 2 });
-  writeSlot(exports.memory, closure, 0, closureChildOne);
+  writeCaptureSlot(exports.memory, closure, 0, closureChildOne);
   view(exports.memory).setUint8(closure + 40, 0xab);
-  writeSlot(exports.memory, closure, 2, closureChildTwo);
+  writeCaptureSlot(exports.memory, closure, 2, closureChildTwo);
   exports.resident_dec_checked(closure);
   expectReleased(exports.memory, closure, 56, "released closure parent");
   expectReleased(exports.memory, closureChildOne, 32, "released closure child");

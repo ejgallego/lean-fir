@@ -25,8 +25,7 @@ function writeHeader(memory, address, {
 
 function writeSlot(memory, address, index, value) {
   const memoryView = new DataView(memory.buffer);
-  memoryView.setUint32(address + 32 + 8 * index, value, true);
-  memoryView.setUint32(address + 36 + 8 * index, 0, true);
+  memoryView.setUint32(address + 32 + 4 * index, value, true);
 }
 
 export async function checkResidentRecyclingReleases(bytes) {

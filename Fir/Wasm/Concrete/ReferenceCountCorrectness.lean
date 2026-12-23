@@ -604,7 +604,7 @@ theorem OwnershipValueRel.releaseStep
           exact .inr ⟨by intro location; simp,
             (decrementReferenceOnceFuel_sentinel fuel state Word32.zero (by rfl) true
               descriptors)⟩
-      | reuseNone | reuseSome | uint8 | uint16 | uint32 =>
+      | reuseNone | reuseSome | uint8 | uint16 | uint32 | usize =>
           simp [AbiKind.isObjectField] at admissible
 
 /-- Ordered ownership-slot correspondence lifts any correct recursive heap
@@ -914,10 +914,10 @@ theorem Header.readNaturalLimbs_of_write_eq_ok
   | succ count ih =>
       unfold readNaturalLimbs LinearMemory.readUInt64
       rw [Header.readUInt32_of_write_eq_ok_other before after address updatedHeader
-        (address.value + headerBytes + target.semanticSlotBytes * index)
+        (address.value + headerBytes + naturalLimbBytes * index)
         headerInBounds written (.inr (by omega))]
       rw [Header.readUInt32_of_write_eq_ok_other before after address updatedHeader
-        (address.value + headerBytes + target.semanticSlotBytes * index + 4)
+        (address.value + headerBytes + naturalLimbBytes * index + 4)
         headerInBounds written (.inr (by omega))]
       rw [ih (index + 1)]
 
@@ -1323,7 +1323,7 @@ theorem NaturalValidatorAdmission.writeOwnershipMetadata
   intro offset limb limbAt
   rw [Header.readUInt64_of_write_eq_ok_payload state.memory memory address
     { header with refCount := nextCount, persistent := nextPersistent }
-    (address.value + headerBytes + target.semanticSlotBytes * offset)
+    (address.value + headerBytes + naturalLimbBytes * offset)
     headerInBounds headerWrite (by omega)]
   exact related.limbAt offset limb limbAt
 
@@ -1664,10 +1664,6 @@ theorem ConstructorObjectRel.writeOwnershipMetadata
         { header with refCount := nextCount, persistent := nextPersistent }
         (address.value + headerBytes + target.semanticSlotBytes * index)
         headerInBounds headerWrite (by omega)]
-      rw [Header.readUInt32_of_write_eq_ok_other state.memory memory address
-        { header with refCount := nextCount, persistent := nextPersistent }
-        (address.value + headerBytes + target.semanticSlotBytes * index + 4)
-        headerInBounds headerWrite (.inr (by omega))]
     exact ⟨word, by rw [operationEq]; exact readBefore, valueRelated⟩
   · intro index value valueAt
     have operationEq :
@@ -1676,10 +1672,10 @@ theorem ConstructorObjectRel.writeOwnershipMetadata
       unfold readUSizeField
       rw [constructorHeaderAfter, constructorHeaderBefore]
       simp only [Bind.bind, Except.bind, updatedHeader]
-      rw [Header.readUInt64_of_write_eq_ok_payload state.memory memory address
+      rw [Header.readUInt32_of_write_eq_ok_other state.memory memory address
         { header with refCount := nextCount, persistent := nextPersistent }
         (address.value + headerBytes + target.semanticSlotBytes *
-          (header.aux1.toNat + index)) headerInBounds headerWrite (by omega)]
+          (header.aux1.toNat + index)) headerInBounds headerWrite (.inr (by omega))]
     rw [operationEq]
     exact related.usizeFields index value valueAt
 
@@ -2265,7 +2261,7 @@ theorem ClosureObjectRel.writeOwnershipMetadata
     rw [headerKind]
     decide
   have validation : header.aux2.toNat < header.aux1.toNat ∧
-      align8 (headerBytes + target.semanticSlotBytes * header.aux2.toNat) ≤
+      align8 (headerBytes + captureSlotBytes * header.aux2.toNat) ≤
         header.allocationBytes.toNat := by
     have check := decodedRead
     unfold readClosureHeader at check
@@ -2276,7 +2272,8 @@ theorem ClosureObjectRel.writeOwnershipMetadata
     simp only [if_true] at check
     split at check
     · rename_i validCheck
-      simpa using validCheck
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at validCheck
+      exact validCheck
     · contradiction
   have captureSize : captureKinds.size = header.aux2.toNat := by
     exact related.captureKindsSize.trans fixedCount.symm
@@ -2327,7 +2324,11 @@ theorem ClosureObjectRel.writeOwnershipMetadata
     unfold readClosureHeader
     simp [heap, headerReadAfter, liftMemory, updatedHeader, headerKind]
     simp only [Bind.bind, Except.bind]
-    simp [validation]
+    have validation' : header.aux2.toNat < header.aux1.toNat ∧
+        align8 (headerBytes + 8 * header.aux2.toNat) ≤
+          header.allocationBytes.toNat := by
+      simpa [captureSlotBytes_eq] using validation
+    simp [validation']
     rw [show (ObjectKind.closure == ObjectKind.closure) = true by decide]
     rfl
   let metadataAfter : ClosureMetadata := {
@@ -2369,7 +2370,7 @@ theorem ClosureObjectRel.writeOwnershipMetadata
             headerWrite
       right
       change address.value + headerBytes ≤
-        address.value + headerBytes + target.semanticSlotBytes * index + offset
+        address.value + headerBytes + captureSlotBytes * index + offset
       exact Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)
   refine ⟨{ state with memory }, updatedHeader, operation, rfl, finalValid,
     headerReadAfter, rfl, ?_⟩

@@ -13107,7 +13107,7 @@ private def caseRequiresBits64 (validationCase : Case) : Bool :=
 
 private def withWordSizeTags (validationCase : Case) : Case :=
   let extra :=
-    if caseRequiresBits64 validationCase then #["bits64"]
+    if caseRequiresBits64 validationCase then #["bits64", "bits64-only"]
     else #["bits32", "bits64"]
   let tags := extra.foldl (init := validationCase.tags) fun acc tag =>
     if acc.contains tag then acc else acc.push tag

@@ -30,7 +30,7 @@ function so this definition is shared by all three trusted aliases. -/
 def elementAddressSourceProgram (array index cursor : Lean.FVarId) :
     List Fir.Wasm.Instruction :=
   [.localGet index, .localSet cursor] ++
-    ResidentPrimitives.scale8Source cursor cursor ++ [
+    ResidentPrimitives.scale4Source cursor cursor ++ [
     .localGet array,
     .i32Const .uint32 (UInt32.ofNat headerBytes),
     .i32Add,
@@ -92,13 +92,14 @@ def trustedNonexclusivePrefixSourceProgram (array capacity : Lean.FVarId)
     loadArrayCapacitySourceProgram array capacity
 
 /-- Complete trusted entry prefix of proof-indexed `Array.uset`, ending with
-the wrapped `USize` payload in the shared decoded-index local. -/
+the typed `USize` payload in the shared decoded-index local. -/
 def trustedUsetEntrySourceProgram
     (array inputAddress size index decodedIndex : Lean.FVarId) :
     List Fir.Wasm.Instruction :=
   trustedInputAddressSourceProgram array inputAddress ++
     loadArraySizeSourceProgram array size ++ [
     .localGet index,
+    .i64ExtendI32U .uint64,
     .i32WrapI64 .uint32,
     .localSet decodedIndex]
 
@@ -146,7 +147,7 @@ def trustedSetBangEntrySourceProgram
 
 /-- Exact closed source prefix of the production trusted `Array.uset`. -/
 theorem trustedUsetFunction_entrySourceShape :
-    Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.body.take 10 =
+    Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.body.take 11 =
       trustedUsetEntrySourceProgram
         Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.params[1]!.1
         Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.locals[2]!.1
@@ -182,7 +183,7 @@ theorem trustedSetBangFunction_entrySourceShape :
 exclusive replacement fragment at its exact post-decoding position. -/
 theorem trustedUsetFunction_exclusiveSourceShape :
     Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.body =
-      Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.body.take 10 ++
+      Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.body.take 11 ++
         trustedExclusivePrefixSourceProgram
           Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.params[1]!.1
           (exclusiveReplacementSourceProgram
@@ -191,7 +192,7 @@ theorem trustedUsetFunction_exclusiveSourceShape :
             Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.locals[8]!.1
             Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.params[3]!.1
             Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.locals[13]!.1) ++
-        Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.body.drop 15 := by
+        Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.body.drop 16 := by
   rfl
 
 /-- The actual production trusted `Array.set` body contains the same common
@@ -230,7 +231,7 @@ theorem trustedSetBangFunction_exclusiveSourceShape :
 reference-count probe followed by the formerly earlier capacity load. -/
 theorem trustedUsetFunction_nonexclusiveSourceShape :
     Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.body =
-      Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.body.take 10 ++
+      Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.body.take 11 ++
         trustedNonexclusivePrefixSourceProgram
           Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.params[1]!.1
           Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.locals[3]!.1
@@ -240,7 +241,7 @@ theorem trustedUsetFunction_nonexclusiveSourceShape :
             Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.locals[8]!.1
             Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.params[3]!.1
             Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.locals[13]!.1) ++
-        Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.body.drop 18 := by
+        Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.body.drop 19 := by
   rfl
 
 /-- The optimized trusted `set` helper has the same nonexclusive control
@@ -283,7 +284,7 @@ again instruction by instruction. -/
 def elementAddressProgram (arrayIndex indexIndex cursorIndex : Nat) :
     Wasm.Program :=
   [.localGet indexIndex, .localSet cursorIndex] ++
-    ResidentPrimitives.scale8Program cursorIndex cursorIndex ++ [
+    ResidentPrimitives.scale4Program cursorIndex cursorIndex ++ [
     .localGet arrayIndex,
     .const (UInt32.ofNat headerBytes),
     .add,
@@ -311,8 +312,8 @@ def loadArrayCapacityProgram (arrayIndex capacityIndex : Nat) : Wasm.Program := 
 
 /-- Exact adapted trusted `Array.uset` entry prefix. -/
 def trustedUsetEntryProgram : Wasm.Program :=
-  trustedInputAddressProgram 1 7 ++ loadArraySizeProgram 1 6 ++ [
-    .localGet 2, .wrapI64, .localSet 11]
+  trustedInputAddressProgram 1 7 ++ loadArraySizeProgram 1 6 ++
+    [.localGet 2] ++ ResidentPrimitives.unsignedI32RoundTrip ++ [.localSet 11]
 
 /-- Exact adapted trusted `Array.set` entry prefix. -/
 def trustedSetEntryProgram : Wasm.Program :=
@@ -567,7 +568,7 @@ theorem wp_trustedSetBangIndexProgram
 /-- Canonical zero-initialized production frame for trusted `Array.uset`. -/
 def trustedUsetEntry (array : UInt32) (index : UInt64) (value : UInt32) :
     Wasm.Locals := {
-  params := [.i32 0, .i32 array, .i64 index, .i32 value, .i32 0]
+  params := [.i32 0, .i32 array, .i32 (UInt32.ofNat index.toNat), .i32 value, .i32 0]
   locals := List.replicate 14 (.i32 0)
   values := [] }
 
@@ -625,7 +626,7 @@ def trustedSetBangCopyEntry (params : List Wasm.Value)
   values := [] }
 
 /-- Execute the complete `Array.uset` entry prefix through exact USize
-narrowing.  The abstract local-update premises make this reusable by the
+round-trip.  The abstract local-update premises make this reusable by the
 installed production frame and any validation fixture with the same ABI. -/
 theorem wp_trustedUsetEntryProgram
     {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
@@ -646,7 +647,7 @@ theorem wp_trustedUsetEntryProgram
     (sizeSet :
       ({ afterInput with values := .i32 size :: tail }).set? 6 (.i32 size) =
         some afterSize)
-    (indexAfterSize : afterSize.get 2 = some (.i64 index))
+    (indexAfterSize : afterSize.get 2 = some (.i32 (UInt32.ofNat index.toNat)))
     (decodedSet :
       ({ afterSize with values := .i32 (UInt32.ofNat index.toNat) :: tail }).set?
           11 (.i32 (UInt32.ofNat index.toNat)) = some afterDecoded)
@@ -659,15 +660,12 @@ theorem wp_trustedUsetEntryProgram
   apply wp_trustedInputAddressProgram arrayFound inputSet
   apply wp_loadArraySizeProgram arrayAfterInput sizeInBounds sizeRead sizeSet
   have indexAt (values : List Wasm.Value) :
-      ({ afterSize with values } : Wasm.Locals).get 2 = some (.i64 index) := by
+      ({ afterSize with values } : Wasm.Locals).get 2 =
+        some (.i32 (UInt32.ofNat index.toNat)) := by
     simpa using indexAfterSize
   simp only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons,
-    indexAt, Wasm.wp_wrapI64_cons]
-  have narrowed :
-      UInt32.ofNat (index.toNat % 2 ^ 32) = UInt32.ofNat index.toNat := by
-    apply UInt32.toNat_inj.mp
-    simp
-  rw [narrowed]
+    indexAt]
+  apply ResidentPrimitives.wp_unsignedI32RoundTrip
   simp only [Wasm.wp_localSet_cons, decodedSet]
   exact continued
 
@@ -868,7 +866,7 @@ theorem instructions_trustedUsetEntryProgram
     {sourceModule : Fir.Wasm.Module} :
     FirTalos.instructions sourceModule
       Fir.Wasm.Emit.ResidentArray.trustedUsetFunction []
-      (Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.body.take 10) =
+      (Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.body.take 11) =
         .ok trustedUsetEntryProgram := by
   have arrayFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentArray.trustedUsetFunction.params.toList ++
@@ -950,7 +948,7 @@ theorem instructions_trustedSetEntryProgram
 
 /-- Exact modular address produced by `elementAddressProgram`. -/
 def elementAddressWord (array index : UInt32) : UInt32 :=
-  array + UInt32.ofNat headerBytes + ResidentPrimitives.scale8Word index
+  array + UInt32.ofNat headerBytes + ResidentPrimitives.scale4Word index
 
 /-- On W6 mathematical addresses, the modular result is the exact resident
 Array low-word slot address. -/
@@ -959,7 +957,7 @@ theorem elementAddressWord_ofNat (address index : Nat) :
       UInt32.ofNat
         (address + headerBytes + target.semanticSlotBytes * index) := by
   unfold elementAddressWord
-  rw [ResidentPrimitives.scale8Word_eq_mul8]
+  rw [ResidentPrimitives.scale4Word_eq_mul4]
   simp [target]
 
 /-- Execute the complete resident Array element-address calculation.  Local
@@ -968,7 +966,7 @@ frame; installed aliases discharge them from their concrete local vectors. -/
 theorem wp_elementAddressProgram
     {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
     {Q : Wasm.Assertion host} {store : Wasm.Store host}
-    {initial afterIndex afterFirst afterSecond afterThird afterFinal :
+    {initial afterIndex afterFirst afterSecond afterFinal :
       Wasm.Locals}
     {arrayIndex indexIndex cursorIndex : Nat} {array index : UInt32}
     {tail : List Wasm.Value} {rest : Wasm.Program}
@@ -981,17 +979,12 @@ theorem wp_elementAddressProgram
           cursorIndex (.i32 (index + index)) = some afterFirst)
     (secondSet :
       ({ afterFirst with values :=
-          (.i32 (index + index + (index + index))) :: tail }).set?
-          cursorIndex (.i32 (index + index + (index + index))) =
+          (.i32 (ResidentPrimitives.scale4Word index)) :: tail }).set?
+          cursorIndex (.i32 (ResidentPrimitives.scale4Word index)) =
         some afterSecond)
-    (thirdSet :
-      ({ afterSecond with values :=
-          (.i32 (ResidentPrimitives.scale8Word index)) :: tail }).set?
-          cursorIndex (.i32 (ResidentPrimitives.scale8Word index)) =
-        some afterThird)
-    (arrayAfter : afterThird.get arrayIndex = some (.i32 array))
+    (arrayAfter : afterSecond.get arrayIndex = some (.i32 array))
     (finalSet :
-      ({ afterThird with values := .i32 (elementAddressWord array index) :: tail }).set?
+      ({ afterSecond with values := .i32 (elementAddressWord array index) :: tail }).set?
           cursorIndex (.i32 (elementAddressWord array index)) = some afterFinal)
     (continued :
       Wasm.wp module rest Q store { afterFinal with values := tail } env) :
@@ -1005,29 +998,28 @@ theorem wp_elementAddressProgram
   have indexUpdate := FirTalos.Correctness.localUpdate_of_set? indexSet
   have cursorAfterIndex : afterIndex.get cursorIndex = some (.i32 index) :=
     indexUpdate.1
-  have thirdUpdate := FirTalos.Correctness.localUpdate_of_set? thirdSet
-  have cursorAfterThird (values : List Wasm.Value) :
-      ({ afterThird with values } : Wasm.Locals).get cursorIndex =
-        some (.i32 (ResidentPrimitives.scale8Word index)) := by
-    simpa using thirdUpdate.1
+  have secondUpdate := FirTalos.Correctness.localUpdate_of_set? secondSet
+  have cursorAfterSecond (values : List Wasm.Value) :
+      ({ afterSecond with values } : Wasm.Locals).get cursorIndex =
+        some (.i32 (ResidentPrimitives.scale4Word index)) := by
+    simpa using secondUpdate.1
   have arrayAt (values : List Wasm.Value) :
-      ({ afterThird with values } : Wasm.Locals).get arrayIndex =
+      ({ afterSecond with values } : Wasm.Locals).get arrayIndex =
         some (.i32 array) := by
     simpa using arrayAfter
   unfold elementAddressProgram
   simp only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons,
     indexAt, Wasm.wp_localSet_cons, indexSet]
-  apply ResidentPrimitives.wp_scale8Program cursorAfterIndex firstSet secondSet
-    thirdSet
+  apply ResidentPrimitives.wp_scale4Program cursorAfterIndex firstSet secondSet
   simp only [Wasm.wp_localGet_cons, arrayAt]
   change Wasm.wp module
     (.const (UInt32.ofNat headerBytes) :: .add :: .localGet cursorIndex ::
       .add :: .localSet cursorIndex :: rest) Q store
-    { afterThird with values := .i32 array :: tail } env
+    { afterSecond with values := .i32 array :: tail } env
   simp only [Wasm.wp_const_cons, Wasm.wp_add_cons]
-  simp only [Wasm.wp_localGet_cons, cursorAfterThird, Wasm.wp_add_cons]
+  simp only [Wasm.wp_localGet_cons, cursorAfterSecond, Wasm.wp_add_cons]
   have addressEq :
-      ResidentPrimitives.scale8Word index +
+      ResidentPrimitives.scale4Word index +
           (UInt32.ofNat headerBytes + array) =
         elementAddressWord array index := by
     unfold elementAddressWord
@@ -1056,7 +1048,7 @@ theorem liveElementWasmInBounds
   rw [← memoryRelated.size_eq]
   omega
 
-/-- The same related slot admits W7's complete zero-extending `i64.store`. -/
+/-- The same related slot admits W7's four-byte `i32.store`. -/
 theorem liveElementSlotWasmInBounds
     {host : Type} {state : MemoryState} {witness : RefinementWitness}
     {address : Word32} {elements : Array Value} {capacity : Nat}
@@ -1068,7 +1060,7 @@ theorem liveElementSlotWasmInBounds
     (index : Nat) (indexValid : index < elements.size) :
     (UInt32.ofNat
         (address.value + headerBytes + target.semanticSlotBytes * index)).toNat +
-        8 ≤ store.mem.pages * wasmPageBytes := by
+        4 ≤ store.mem.pages * wasmPageBytes := by
   have inBounds :=
     objectRelated.liveElementSlotInBounds frontier index indexValid
   rw [memoryRelated.address_roundtrip inBounds]
@@ -1076,7 +1068,7 @@ theorem liveElementSlotWasmInBounds
   omega
 
 /-- One successful concrete raw Array replacement and the matching Talos
-zero-extending `i64.store` preserve the byte-for-byte resident-memory
+four-byte `i32.store` preserve the byte-for-byte resident-memory
 relation. -/
 theorem writeElementRaw_preservesMemory
     {host : Type} {state result : MemoryState}
@@ -1091,16 +1083,17 @@ theorem writeElementRaw_preservesMemory
     (operation :
       writeResidentArrayElementRaw state address index word = .ok result) :
     ResidentMemoryRel result
-      (store.mem.write64
+      (store.mem.write32
         (UInt32.ofNat
           (address.value + headerBytes + target.semanticSlotBytes * index))
-        (UInt32.ofNat word.value).toUInt64) := by
+        (UInt32.ofNat word.value)) := by
   obtain ⟨memory, written, resultEq⟩ :=
     objectRelated.writeElementRaw_decompose index word indexValid operation
   subst result
   have inBounds :=
     objectRelated.liveElementSlotInBounds frontier index indexValid
-  exact memoryRelated.writeUInt64 inBounds written
+  exact memoryRelated.writeUInt32 inBounds
+    (by simpa [LinearMemory.writeWord32] using written)
 
 /-- A resident Array payload replacement preserves canonical raw headers for
 every mapped allocation.  The target uses the exact-word payload-write lemma;
@@ -1225,8 +1218,7 @@ decrement has completed. -/
 def writeReplacementProgram (cursorIndex valueIndex : Nat) : Wasm.Program := [
   .localGet cursorIndex,
   .localGet valueIndex,
-  .extendUI32,
-  .store64 0]
+  .store32 0]
 
 /-- Execute the final replacement store and expose its exact updated Talos
 memory to the continuation. -/
@@ -1238,9 +1230,9 @@ theorem wp_writeReplacementProgram
     {rest : Wasm.Program}
     (cursorFound : locals.get cursorIndex = some (.i32 cursor))
     (valueFound : locals.get valueIndex = some (.i32 newWord))
-    (inBounds : cursor.toNat + 8 ≤ store.mem.pages * wasmPageBytes)
+    (inBounds : cursor.toNat + 4 ≤ store.mem.pages * wasmPageBytes)
     (continued : Wasm.wp module rest Q
-      (ResidentMemoryRel.write64Store store cursor newWord.toUInt64)
+      (ResidentMemoryRel.write32Store store cursor newWord)
       { locals with values := tail } env) :
     Wasm.wp module
       (writeReplacementProgram cursorIndex valueIndex ++ rest)
@@ -1256,10 +1248,9 @@ theorem wp_writeReplacementProgram
       ({ locals with values := .i32 cursor :: tail } : Wasm.Locals).get
           valueIndex = some (.i32 newWord) := by
     simpa [Wasm.Locals.get] using valueFound
-  simp only [valueAt]
-  simp only [Wasm.wp_extendUI32_cons, Wasm.wp_store64_cons]
+  simp only [valueAt, Wasm.wp_store32_cons]
   rw [if_neg (Nat.not_lt.mpr (by simpa [wasmPageBytes] using inBounds))]
-  simpa [ResidentMemoryRel.write64Store] using continued
+  simpa [ResidentMemoryRel.write32Store] using continued
 
 /-- Native-order ownership core of trusted Array replacement: borrow the old
 word, run the shared checked decrement, and only then overwrite the slot. -/
@@ -1292,9 +1283,9 @@ theorem wp_replaceElementOwnershipProgram_heap
       [.i32 1, .i32 (UInt32.ofNat oldWord.value)]
       (fun next values => next = middleStore ∧ values = []))
     (writeInBounds :
-      cursor.toNat + 8 ≤ middleStore.mem.pages * wasmPageBytes)
+      cursor.toNat + 4 ≤ middleStore.mem.pages * wasmPageBytes)
     (continued : Wasm.wp module rest Q
-      (ResidentMemoryRel.write64Store middleStore cursor newWord.toUInt64)
+      (ResidentMemoryRel.write32Store middleStore cursor newWord)
       { afterOld with values := [] } env) :
     Wasm.wp module
       (replaceElementOwnershipProgram cursorIndex valueIndex elementIndex
@@ -1341,18 +1332,18 @@ theorem wp_replaceElementOwnershipProgram_tobject
     (cursorAfter : afterOld.get cursorIndex = some (.i32 cursor))
     (valueAfter : afterOld.get valueIndex = some (.i32 newWord))
     (noopWriteInBounds :
-      cursor.toNat + 8 ≤ store.mem.pages * wasmPageBytes)
+      cursor.toNat + 4 ≤ store.mem.pages * wasmPageBytes)
     (noopContinued : Wasm.wp module rest Q
-      (ResidentMemoryRel.write64Store store cursor newWord.toUInt64)
+      (ResidentMemoryRel.write32Store store cursor newWord)
       { afterOld with values := [] } env)
     (heapEffect : oldWord.classify = .heap →
       ∃ middleStore,
         Wasm.TerminatesWith env module decrementIndex store
           [.i32 1, .i32 (UInt32.ofNat oldWord.value)]
           (fun next values => next = middleStore ∧ values = []) ∧
-        cursor.toNat + 8 ≤ middleStore.mem.pages * wasmPageBytes ∧
+        cursor.toNat + 4 ≤ middleStore.mem.pages * wasmPageBytes ∧
         Wasm.wp module rest Q
-          (ResidentMemoryRel.write64Store middleStore cursor newWord.toUInt64)
+          (ResidentMemoryRel.write32Store middleStore cursor newWord)
           { afterOld with values := [] } env) :
     Wasm.wp module
       (replaceElementOwnershipProgram cursorIndex valueIndex elementIndex
@@ -1624,12 +1615,12 @@ theorem wp_replaceElementOwnershipProgram_heap_refines
         have writeInBounds := liveElementSlotWasmInBounds releasedObject
           releasedRelated.frontier releasedMemory index indexValid
         have finalMemory : ResidentMemoryRel result
-            (ResidentMemoryRel.write64Store middleStore
+            (ResidentMemoryRel.write32Store middleStore
               (UInt32.ofNat
                 (address.value + headerBytes +
                   target.semanticSlotBytes * index))
-              (UInt32.ofNat newWord.value).toUInt64).mem := by
-          simpa only [ResidentMemoryRel.write64Store_mem] using
+              (UInt32.ofNat newWord.value)).mem := by
+          simpa only [ResidentMemoryRel.write32Store_mem] using
             writeElementRaw_preservesMemory releasedObject
               releasedRelated.frontier releasedMemory index indexValid
               concreteWrite
@@ -1646,10 +1637,10 @@ theorem wp_replaceElementOwnershipProgram_heap_refines
           payloadFrame.capacity.trans writeCapacity
         have finalCursor : result.heapCursor = state.heapCursor :=
           writeCursor.trans payloadFrame.cursor
-        let finalStore := ResidentMemoryRel.write64Store middleStore
+        let finalStore := ResidentMemoryRel.write32Store middleStore
           (UInt32.ofNat
             (address.value + headerBytes + target.semanticSlotBytes * index))
-          (UInt32.ofNat newWord.value).toUInt64
+          (UInt32.ofNat newWord.value)
         have success : ReplacementSuccess fuel state witness nextRuntime
             address index oldWord newWord result finalStore :=
           ⟨released, concreteRelease, concreteWrite, finalRelated,
@@ -1707,7 +1698,7 @@ theorem instructions_exclusiveReplacementSourceProgram
         (elementAddressSourceProgram array index cursor) =
           .ok (elementAddressProgram arrayIndex indexIndex cursorIndex) := by
     simp [elementAddressSourceProgram, elementAddressProgram,
-      ResidentPrimitives.scale8Source, ResidentPrimitives.scale8Program,
+      ResidentPrimitives.scale4Source, ResidentPrimitives.scale4Program,
       FirTalos.instructions, FirTalos.instruction, arrayFound, indexFound,
       cursorFound, Bind.bind, Except.bind, pure, Except.pure]
   have borrowAdapted :
@@ -1749,7 +1740,7 @@ theorem wp_exclusiveReplacementProgram_heap_refines
     {location : Location} {address : Word32} {cell : HeapCell}
     {elements : Array Value} {capacity fuel index : Nat}
     {oldValue newValue : Value} {oldWord newWord : Word32}
-    {initial afterIndex afterFirst afterSecond afterThird afterCursor afterOld :
+    {initial afterIndex afterFirst afterSecond afterCursor afterOld :
       Wasm.Locals}
     {arrayIndex indexIndex cursorIndex valueIndex elementIndex decrementIndex :
       Nat}
@@ -1790,22 +1781,14 @@ theorem wp_exclusiveReplacementProgram_heap_refines
         some afterFirst)
     (secondSet :
       ({ afterFirst with values :=
-          [.i32 (UInt32.ofNat index + UInt32.ofNat index +
-            (UInt32.ofNat index + UInt32.ofNat index))] }).set?
+          [.i32 (ResidentPrimitives.scale4Word (UInt32.ofNat index))] }).set?
           cursorIndex
-            (.i32 (UInt32.ofNat index + UInt32.ofNat index +
-              (UInt32.ofNat index + UInt32.ofNat index))) =
+            (.i32 (ResidentPrimitives.scale4Word (UInt32.ofNat index))) =
         some afterSecond)
-    (thirdSet :
-      ({ afterSecond with values :=
-          [.i32 (ResidentPrimitives.scale8Word (UInt32.ofNat index))] }).set?
-          cursorIndex
-            (.i32 (ResidentPrimitives.scale8Word (UInt32.ofNat index))) =
-        some afterThird)
-    (arrayAfterThird : afterThird.get arrayIndex =
+    (arrayAfterSecond : afterSecond.get arrayIndex =
       some (.i32 (UInt32.ofNat address.value)))
     (cursorSet :
-      ({ afterThird with values :=
+      ({ afterSecond with values :=
           [.i32 (elementAddressWord (UInt32.ofNat address.value)
             (UInt32.ofNat index))] }).set? cursorIndex
           (.i32 (elementAddressWord (UInt32.ofNat address.value)
@@ -1848,7 +1831,7 @@ theorem wp_exclusiveReplacementProgram_heap_refines
         simp only [Wasm.wp_localGet_cons, arrayFound, Wasm.wp_ret_cons]
         exact returned result finalStore success)
   have addressWP := wp_elementAddressProgram indexFound indexSet firstSet
-    secondSet thirdSet arrayAfterThird cursorSet replacementWP
+    secondSet arrayAfterSecond cursorSet replacementWP
   simpa [exclusiveReplacementProgram, List.append_assoc] using addressWP
 
 /-- Discharge the complete production local-frame calculation for the common
@@ -1912,8 +1895,7 @@ theorem wp_trustedExclusiveReplacementCanonical
     values }
   let indexWord := UInt32.ofNat index
   let firstWord := indexWord + indexWord
-  let secondWord := firstWord + firstWord
-  let thirdWord := ResidentPrimitives.scale8Word indexWord
+  let secondWord := ResidentPrimitives.scale4Word indexWord
   let cursorWord :=
     elementAddressWord (UInt32.ofNat address.value) indexWord
   apply wp_exclusiveReplacementProgram_heap_refines
@@ -1922,13 +1904,11 @@ theorem wp_trustedExclusiveReplacementCanonical
     (afterIndex := frame indexWord 0 [.i32 indexWord])
     (afterFirst := frame firstWord 0 [.i32 firstWord])
     (afterSecond := frame secondWord 0 [.i32 secondWord])
-    (afterThird := frame thirdWord 0 [.i32 thirdWord])
     (afterCursor := frame cursorWord 0 [.i32 cursorWord])
     (afterOld := frame cursorWord (UInt32.ofNat oldWord.value)
       [.i32 (UInt32.ofNat oldWord.value)])
     admission memoryRelated oldAt oldRead oldRelated newRelated oldHeap
     semanticRelease parentPreserved semanticSet step
-  · rfl
   · rfl
   · rfl
   · rfl
@@ -2002,8 +1982,7 @@ theorem wp_trustedSetBangExclusiveReplacementCanonical
     values }
   let indexWord := UInt32.ofNat index
   let firstWord := indexWord + indexWord
-  let secondWord := firstWord + firstWord
-  let thirdWord := ResidentPrimitives.scale8Word indexWord
+  let secondWord := ResidentPrimitives.scale4Word indexWord
   let cursorWord :=
     elementAddressWord (UInt32.ofNat address.value) indexWord
   apply wp_exclusiveReplacementProgram_heap_refines
@@ -2012,13 +1991,11 @@ theorem wp_trustedSetBangExclusiveReplacementCanonical
     (afterIndex := frame indexWord 0 [.i32 indexWord])
     (afterFirst := frame firstWord 0 [.i32 firstWord])
     (afterSecond := frame secondWord 0 [.i32 secondWord])
-    (afterThird := frame thirdWord 0 [.i32 thirdWord])
     (afterCursor := frame cursorWord 0 [.i32 cursorWord])
     (afterOld := frame cursorWord (UInt32.ofNat oldWord.value)
       [.i32 (UInt32.ofNat oldWord.value)])
     admission memoryRelated oldAt oldRead oldRelated newRelated oldHeap
     semanticRelease parentPreserved semanticSet step
-  · rfl
   · rfl
   · rfl
   · rfl

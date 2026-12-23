@@ -11,15 +11,13 @@ function equal(actual, expected, message) {
 
 function prepareConstructor(memory, address) {
   const view = new DataView(memory.buffer);
-  const header = [1, 2, 1, 64, 7, 2, 0, 16];
+  const header = [1, 2, 1, 56, 7, 2, 0, 16];
   header.forEach((value, index) =>
     view.setUint32(address + 4 * index, value, true));
   view.setUint32(address + 32, 11, true);
-  view.setUint32(address + 36, 0, true);
-  view.setUint32(address + 40, 13, true);
-  view.setUint32(address + 44, 0, true);
-  view.setUint8(address + 48, 17);
-  view.setUint8(address + 49, 19);
+  view.setUint32(address + 36, 13, true);
+  view.setUint8(address + 40, 17);
+  view.setUint8(address + 41, 19);
 }
 
 /**
@@ -47,26 +45,24 @@ export async function checkResidentSetters(bytes) {
   const view = new DataView(exports.memory.buffer);
   view.setUint32(0, 0xdecafbad, true);
   exports.resident_set_object(address, 43);
-  equal(view.getUint32(address + 40, true), 43,
+  equal(view.getUint32(address + 36, true), 43,
     "resident object setter wrote the wrong slot");
-  equal(view.getUint32(address + 44, true), 0,
-    "resident object setter changed slot padding");
   equal(view.getUint32(0, true), 0xdecafbad,
     "resident object setter failed to restore scratch");
   exports.resident_set_scalar(address, 255);
-  equal(view.getUint8(address + 48), 17,
+  equal(view.getUint8(address + 40), 17,
     "resident scalar setter changed the preceding byte");
-  equal(view.getUint8(address + 49), 255,
+  equal(view.getUint8(address + 41), 255,
     "resident scalar setter wrote the wrong byte");
   equal(view.getUint32(0, true), 0xdecafbad,
     "resident scalar setter failed to restore scratch");
   exports.resident_set_float32(address, -13.25);
-  equal(view.getFloat32(address + 52, true), -13.25,
+  equal(view.getFloat32(address + 44, true), -13.25,
     "resident Float32 setter changed the physical value");
   equal(view.getUint32(0, true), 0xdecafbad,
     "resident Float32 setter failed to restore scratch");
   exports.resident_set_float(address, -0);
-  equal(view.getBigUint64(address + 56, true), 0x8000000000000000n,
+  equal(view.getBigUint64(address + 48, true), 0x8000000000000000n,
     "resident Float setter did not preserve negative-zero bits");
   equal(view.getUint32(0, true), 0xdecafbad,
     "resident Float setter failed to restore scratch");

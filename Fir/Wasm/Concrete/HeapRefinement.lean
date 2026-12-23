@@ -111,7 +111,8 @@ structure ConstructorObjectRel (state : MemoryState) (witness : RefinementWitnes
       ValueRel witness kind (.word32 word) value
   usizeFields : ∀ index value,
     semantic.usizeFields[index]? = some value →
-    readUSizeField state address index = .ok value
+    ∃ word : UInt32, readUSizeField state address index = .ok word ∧
+      word.toNat = value.toNat
 
 /-- Every declared constructor object slot carries an ABI kind whose concrete
 word may participate in ownership traversal. -/
@@ -413,7 +414,7 @@ theorem ConstructorObjectRel.prefixExtension
       have semanticSize := related.semanticObjectFields
       omega
     have fieldOwned :
-        address.value + headerBytes + target.semanticSlotBytes * index + 8 ≤
+        address.value + headerBytes + target.semanticSlotBytes * index + 4 ≤
           before.heapCursor := by
       have aligned := align8_ge
         (headerBytes + target.semanticSlotBytes * (info.size + info.usize) + info.ssize)
@@ -428,8 +429,6 @@ theorem ConstructorObjectRel.prefixExtension
         simp only [Bind.bind, Except.bind]
         rw [extension.readWord32
           (address.value + headerBytes + target.semanticSlotBytes * index) (by omega)]
-        rw [extension.readUInt32
-          (address.value + headerBytes + target.semanticSlotBytes * index + 4) (by omega)]
       rw [operationEq]
       exact fieldBefore
     exact ⟨word, fieldAfter, valueRelated⟩
@@ -440,7 +439,7 @@ theorem ConstructorObjectRel.prefixExtension
       omega
     have fieldOwned :
         address.value + headerBytes +
-            target.semanticSlotBytes * (info.size + index) + 8 ≤
+            target.semanticSlotBytes * (info.size + index) + 4 ≤
           before.heapCursor := by
       have aligned := align8_ge
         (headerBytes + target.semanticSlotBytes * (info.size + info.usize) + info.ssize)
@@ -453,7 +452,7 @@ theorem ConstructorObjectRel.prefixExtension
       rw [constructorHeaderAfter, constructorHeaderBefore]
       simp only [Bind.bind, Except.bind]
       rw [objectCount]
-      rw [extension.readUInt64
+      rw [extension.readUInt32
         (address.value + headerBytes + target.semanticSlotBytes * (info.size + index))
         (by omega)]
     rw [operationEq]
@@ -690,7 +689,7 @@ structure BoxedObjectRel (state : MemoryState) (address : Word32)
   headerRead : state.readLiveHeader address = .ok header
   headerKind : header.kind = .boxed
   allocationBytes : header.allocationBytes.toNat =
-    align8 (headerBytes + target.semanticSlotBytes)
+    align8 (headerBytes + boxedPayloadBytes)
   kindCode : header.aux0 = kind.code
   payloadBytes : header.aux1 = UInt32.ofNat kind.payloadBytes
   reserved2 : header.aux2 = 0
@@ -712,7 +711,7 @@ structure IntegerObjectRel (state : MemoryState) (address : Word32)
   sign : header.aux2 = integerSign value
   reserved : header.aux3 = 0
   allocationBytes : header.allocationBytes.toNat =
-    align8 (headerBytes + target.semanticSlotBytes *
+    align8 (headerBytes + naturalLimbBytes *
       (naturalLimbs (integerMagnitude value)).length)
   extent : address.value + header.allocationBytes.toNat ≤ state.heapCursor
   decoded : readInteger state address = .ok value
@@ -724,7 +723,7 @@ theorem IntegerObjectRel.headerOwned
   have extent := related.extent
   rw [related.allocationBytes] at extent
   have minimum := align8_ge
-    (headerBytes + target.semanticSlotBytes *
+    (headerBytes + naturalLimbBytes *
       (naturalLimbs (integerMagnitude value)).length)
   omega
 
@@ -869,10 +868,10 @@ structure NaturalValidatorAdmission (state : MemoryState) (address : Word32)
   reserved2 : header.aux2 = 0
   reserved3 : header.aux3 = 0
   allocationBytes : header.allocationBytes.toNat =
-    headerBytes + target.semanticSlotBytes * (naturalLimbs value).length
+    headerBytes + naturalLimbBytes * (naturalLimbs value).length
   limbAt : ∀ offset limb, (naturalLimbs value)[offset]? = some limb →
     state.memory.readUInt64
-      (address.value + headerBytes + target.semanticSlotBytes * offset) = .ok limb
+      (address.value + headerBytes + naturalLimbBytes * offset) = .ok limb
   heapBacked : maxTaggedPayload < value
   ownership : if header.persistent then header.refCount = 0
     else header.refCount ≠ 0
@@ -913,15 +912,15 @@ theorem NaturalValidatorAdmission.prefixExtension
   intro offset limb atOffset
   have offsetLt := (List.getElem?_eq_some_iff.mp atOffset).1
   have limbOwned : address.value + headerBytes +
-      target.semanticSlotBytes * offset + target.semanticSlotBytes ≤
+      naturalLimbBytes * offset + naturalLimbBytes ≤
         before.heapCursor := by
     have extent := related.extent
     rw [related.allocationBytes] at extent
-    simp [target] at extent ⊢
+    simp [naturalLimbBytes] at extent ⊢
     omega
   rw [extension.readUInt64
-    (address.value + headerBytes + target.semanticSlotBytes * offset) (by
-      simpa [target] using limbOwned)]
+    (address.value + headerBytes + naturalLimbBytes * offset) (by
+      simpa [naturalLimbBytes] using limbOwned)]
   exact related.limbAt offset limb atOffset
 
 /-- Relation for live semantic cells implemented by the current W6 runtime.
@@ -1028,7 +1027,7 @@ theorem MemoryState.PrefixExtension.readNaturalLimbs
     {before after : MemoryState} (extension : before.PrefixExtension after)
     (base index count : Nat)
     (owned : base + headerBytes +
-      target.semanticSlotBytes * (index + count) ≤ before.heapCursor) :
+      naturalLimbBytes * (index + count) ≤ before.heapCursor) :
     readNaturalLimbs after.memory base index count =
       readNaturalLimbs before.memory base index count := by
   induction count generalizing index with
@@ -1036,11 +1035,11 @@ theorem MemoryState.PrefixExtension.readNaturalLimbs
   | succ count ih =>
       unfold Fir.Wasm.Concrete.readNaturalLimbs
       rw [extension.readUInt64
-        (base + headerBytes + target.semanticSlotBytes * index) (by
-          simp [target] at owned ⊢
+        (base + headerBytes + naturalLimbBytes * index) (by
+          simp [naturalLimbBytes] at owned ⊢
           omega)]
       rw [ih (index + 1) (by
-        simp [target] at owned ⊢
+        simp [naturalLimbBytes] at owned ⊢
         omega)]
 
 /-- Canonical boxed headers and payloads decode identically through a fresh
@@ -1054,13 +1053,13 @@ theorem BoxedObjectRel.prefixExtension
   have headerAfter := extension.readLiveHeader_eq_ok address header
     related.headerOwned related.headerRead
   have payloadOwned :
-      address.value + headerBytes + target.semanticSlotBytes ≤ before.heapCursor := by
+      address.value + headerBytes + boxedPayloadBytes ≤ before.heapCursor := by
     have extent := related.extent
     rw [related.allocationBytes] at extent
-    simp [target, headerBytes, align8] at extent ⊢
+    simp [boxedPayloadBytes, headerBytes, align8] at extent ⊢
     omega
   have payloadEq := extension.readUInt64
-    (address.value + headerBytes) (by simpa [target] using payloadOwned)
+    (address.value + headerBytes) (by simpa [boxedPayloadBytes] using payloadOwned)
   have heap :=
     (MemoryState.PrefixExtension.readLiveHeader_facts before address header
       related.headerRead).1
@@ -1104,7 +1103,7 @@ theorem IntegerObjectRel.prefixExtension
       have extent := related.extent
       rw [related.allocationBytes] at extent
       have minimum := align8_ge
-        (headerBytes + target.semanticSlotBytes *
+        (headerBytes + naturalLimbBytes *
           (naturalLimbs (integerMagnitude value)).length)
       omega)
     related.headerRead
@@ -1112,12 +1111,12 @@ theorem IntegerObjectRel.prefixExtension
     (MemoryState.PrefixExtension.readLiveHeader_facts before address header
       related.headerRead).1
   have payloadOwned : address.value + headerBytes +
-      target.semanticSlotBytes * header.aux1.toNat ≤ before.heapCursor := by
+      naturalLimbBytes * header.aux1.toNat ≤ before.heapCursor := by
     rw [related.limbCount]
     have extent := related.extent
     rw [related.allocationBytes] at extent
     have minimum := align8_ge
-      (headerBytes + target.semanticSlotBytes *
+      (headerBytes + naturalLimbBytes *
         (naturalLimbs (integerMagnitude value)).length)
     omega
   have decoderEq : readInteger after address = readInteger before address := by
@@ -1268,12 +1267,7 @@ theorem LiveCellRel.headerOwned
   | boxed _ _ objectRelated _ _ _ => exact objectRelated.headerOwned
   | natural _ _ objectRelated _ _ _ => exact objectRelated.headerOwned
   | @integer value _ _ _ _ objectRelated _ _ _ =>
-      have extent := objectRelated.extent
-      rw [objectRelated.allocationBytes] at extent
-      have minimum := align8_ge
-        (headerBytes + target.semanticSlotBytes *
-          (naturalLimbs (integerMagnitude value)).length)
-      omega
+      exact objectRelated.headerOwned
   | string _ _ objectRelated _ _ _ => exact objectRelated.headerOwned
   | array _ _ objectRelated _ _ _ => exact objectRelated.headerOwned
   | closure closureRelated => exact closureRelated.headerOwned
@@ -1797,9 +1791,11 @@ theorem ConstructorObjectRel.readUSizeField_refines
     (related : ConstructorObjectRel state witness address info fieldKinds semantic)
     {index : Nat} {value : UInt64}
     (valueAt : semantic.usizeFields[index]? = some value) :
-    readUSizeField state address index = .ok value ∧
-      ValueRel witness .usize (.word64 value) (.usize value) := by
-  exact ⟨related.usizeFields index value valueAt, .usize⟩
+    ∃ word : UInt32,
+      readUSizeField state address index = .ok word ∧
+      ValueRel witness .usize (.word32 (Word32.ofUInt32 word)) (.usize value) := by
+  obtain ⟨word, read, encoded⟩ := related.usizeFields index value valueAt
+  exact ⟨word, read, .usize encoded⟩
 
 /-- The absolute fixed-slot reader agrees with the type-local `USize` relation
 after translating through the constructor's object-field prefix. -/
@@ -1812,8 +1808,9 @@ theorem ConstructorObjectRel.readUSizeSlot_refines
     (slotStart : semantic.objectFields.size ≤ slot)
     (valueAt : semantic.usizeFields[slot - semantic.objectFields.size]? =
       some value) :
-    readUSizeSlot state address slot = .ok value ∧
-      ValueRel witness .usize (.word64 value) (.usize value) := by
+    ∃ word : UInt32,
+      readUSizeSlot state address slot = .ok word ∧
+      ValueRel witness .usize (.word32 (Word32.ofUInt32 word)) (.usize value) := by
   obtain ⟨header, headerRead, headerKind, _, _, objectCount, usizeCount, _⟩ :=
     related.header
   have constructorHeader := readConstructorHeader_eq_ok_of_readLiveHeader

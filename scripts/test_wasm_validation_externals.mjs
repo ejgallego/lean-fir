@@ -91,7 +91,7 @@ const fixedWidthFamilies = [
   },
   {
     typeName: "USize",
-    width: 64,
+    width: 32,
     decode: semanticUSize,
     encode: value => ({ kind: "usize", value: BigInt(value) }),
     wrongValue: fixedWidthScalarValue("uint64", 1n),
@@ -137,12 +137,12 @@ const signedFixedWidthFamilies = [
   },
   {
     typeName: "ISize",
-    width: 64,
+    width: 32,
     decode: (value, context) =>
-      BigInt.asIntN(64, semanticUSize(value, context)),
+      BigInt.asIntN(32, semanticUSize(value, context)),
     encode: value => ({
       kind: "usize",
-      value: BigInt.asUintN(64, value),
+      value: BigInt.asUintN(32, value),
     }),
     wrongValue: fixedWidthScalarValue("uint64", 1n),
   },
@@ -462,7 +462,7 @@ function fixedWidthScalarValue(scalarKind, value) {
       { kind: "tagged", payload: 11n },
       { kind: "tagged", payload: 12n },
     ],
-    usizeFields: [0xffffffffffffffffn],
+    usizeFields: [0xffffffffn],
     scalarFields: [
       { width: 3, offset: 0, value: float64 },
       {
@@ -485,7 +485,7 @@ function fixedWidthScalarValue(scalarKind, value) {
         tag: 3,
         fields: [
           { nat: { value: "11" } },
-          { usize: { value: "18446744073709551615" } },
+          { usize: { value: "4294967295" } },
           { bits: { width: 32, value: "3735928559" } },
           { bits: { width: 32, value: "2147483648" } },
           { bits: { width: 64, value: "9221140253039434428" } },

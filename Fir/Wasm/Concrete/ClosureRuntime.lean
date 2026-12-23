@@ -96,7 +96,7 @@ def readClosureHeader (state : MemoryState) (object : Word32) :
   let arity := header.aux1.toNat
   let fixed := header.aux2.toNat
   let requiredBytes :=
-    align8 (headerBytes + target.semanticSlotBytes * fixed)
+    align8 (headerBytes + captureSlotBytes * fixed)
   unless fixed < arity &&
       requiredBytes ≤ header.allocationBytes.toNat do
     throw (.target .closureMetadataMismatch)

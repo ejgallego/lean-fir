@@ -20,7 +20,8 @@ case "$float_hash" in
   a9413e752e6d64339fcc713a312a0e7d25ff5f26ce361a0f7a7e0af2a76b9a74)
     expected_float_hash=f140b3a3e32620c8bc6d581bd649aac11bafb6f210d48b070b43bfe9c93de6cd ;;
   f140b3a3e32620c8bc6d581bd649aac11bafb6f210d48b070b43bfe9c93de6cd|\
-  d014c97fc0c10fdac444ff74f6862daa913571af3a40d7fafb7d03e20e5a9ab8)
+  d014c97fc0c10fdac444ff74f6862daa913571af3a40d7fafb7d03e20e5a9ab8|\
+  57faed7329ceb571a84096e1684d495f7b71dfb29bc0c7bc69290bdf52ec1cf6)
     expected_float_hash="$float_hash" ;;
   *) echo "unreviewed ConcreteResidentFloat source: $float_hash" >&2; exit 1 ;;
 esac

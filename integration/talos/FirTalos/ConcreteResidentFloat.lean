@@ -1451,7 +1451,7 @@ theorem allocateBoxedScalar_heapAdmission
     address valid allocated
   obtain ⟨rawState, rawAllocation, _, _, _⟩ :=
     MemoryState.allocateObject_header before middle .boxed
-      target.semanticSlotBytes false scalar.kind.code
+      boxedPayloadBytes false scalar.kind.code
       (UInt32.ofNat scalar.kind.payloadBytes) 0 0 address objectAllocation
   have allocationPost := MemoryState.allocate_spec before rawState 40 address
     (by simpa [target, headerBytes, align8] using rawAllocation)
@@ -1717,7 +1717,7 @@ theorem wp_float32BoxProgram_of_allocateBoxedScalar
       allocated
   obtain ⟨rawState, rawAllocation, headerWrite, objectCursor, _⟩ :=
     MemoryState.allocateObject_header before objectState .boxed
-      target.semanticSlotBytes false BoxedScalarKind.float32.code 4 0 0 address
+      boxedPayloadBytes false BoxedScalarKind.float32.code 4 0 0 address
         objectAllocation
   have rawAllocation40 : before.allocate 40 = .ok (rawState, address) := by
     simpa [target, headerBytes, align8] using rawAllocation
@@ -1922,7 +1922,7 @@ theorem wp_floatBoxProgram_of_allocateBoxedScalar
     allocateBoxedScalar_decompose before after (.float bits) address allocated
   obtain ⟨rawState, rawAllocation, headerWrite, objectCursor, _⟩ :=
     MemoryState.allocateObject_header before objectState .boxed
-      target.semanticSlotBytes false BoxedScalarKind.float.code 8 0 0 address
+      boxedPayloadBytes false BoxedScalarKind.float.code 8 0 0 address
         objectAllocation
   have rawAllocation40 : before.allocate 40 = .ok (rawState, address) := by
     simpa [target, headerBytes, align8] using rawAllocation

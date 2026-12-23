@@ -522,11 +522,12 @@ private def heapUSizeBoxBody : List Instruction :=
       headerAllocationBytesOffset ++
     storeAddress32 [.i32Const .uint32 BoxedScalarKind.usize.code]
       headerAux0Offset ++
-    storeAddress32 [.i32Const .uint32 8] headerAux1Offset ++
+    storeAddress32 [.i32Const .uint32 4] headerAux1Offset ++
     storeAddress32 [.i32Const .uint32 0] headerAux2Offset ++
     storeAddress32 [.i32Const .uint32 0] headerAux3Offset ++
     [.localGet addressLocal, .localGet valueParam,
-      .i64Store .usize (u32 headerBytes),
+      .i64ExtendI32U .uint64,
+      .i64Store .uint64 (u32 headerBytes),
       .localGet addressLocal,
       .localSet rawLocal] ++
     retypeRaw .tobject objectResultLocal
@@ -547,11 +548,16 @@ private def heapUSizeBody : List Instruction :=
   requireHeaderWord headerAllocationBytesOffset
     (u32 (headerBytes + boxedPayloadBytes)) ++
   requireHeaderWord headerAux0Offset BoxedScalarKind.usize.code ++
-  requireHeaderWord headerAux1Offset 8 ++
+  requireHeaderWord headerAux1Offset 4 ++
   requireHeaderWord headerAux2Offset 0 ++
   requireHeaderWord headerAux3Offset 0 ++ [
     .localGet objectParam,
-    .i64Load .usize (u32 headerBytes),
+    .i64Load .uint64 (u32 headerBytes),
+    .localSet raw64Local] ++
+  trapUnless ([.localGet raw64Local, .i64Const .uint64 32, .i64ShrU,
+    .i32WrapI64 .uint32] ++ equalsConst .uint32 0) ++ [
+    .localGet raw64Local,
+    .i32WrapI64 .usize,
     .ret]
 
 /-- Upstream `lean_unbox_usize`: accept only the ordinary heap constructor
@@ -561,7 +567,7 @@ def unboxUSizeFunction : Function := {
   name := unboxUSizeName
   params := #[(objectParam, .tobject)]
   results := #[.usize]
-  locals := #[]
+  locals := #[(raw64Local, .uint64)]
   body := requireHeapAddress ++
     requireHeaderWord headerKindOffset ObjectKind.boxed.code ++
     heapUSizeBody }

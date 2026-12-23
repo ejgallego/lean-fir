@@ -107,8 +107,6 @@ theorem ConstructorObjectRel.writeTag
     split <;> rename_i inBounds
     · rw [readWord32Frame
         (address.value + headerBytes + target.semanticSlotBytes * index) (by omega)]
-      rw [readUInt32Frame
-        (address.value + headerBytes + target.semanticSlotBytes * index + 4) (by omega)]
     · rfl
   have usizeFieldFrame (index : Nat) :
       readUSizeField result address index = readUSizeField state address index := by
@@ -117,7 +115,7 @@ theorem ConstructorObjectRel.writeTag
     simp only [Bind.bind, Except.bind]
     simp only [updatedHeader]
     split <;> rename_i inBounds
-    · rw [readUInt64Frame
+    · rw [readUInt32Frame
         (address.value + headerBytes +
           target.semanticSlotBytes * (header.aux1.toNat + index)) (by omega)]
     · rfl

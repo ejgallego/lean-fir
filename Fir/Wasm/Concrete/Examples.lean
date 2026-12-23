@@ -6,10 +6,10 @@ namespace Fir.Wasm.Concrete
 open Lean.Compiler
 open Fir.LeanIR.Impure
 
-#guard target.name == "wasm32-lean64"
+#guard target.name == "wasm32-lean32"
 #guard target.pointerLane == .i32
-#guard target.usizeLane == .i64
-#guard target.semanticSlotBytes == 8
+#guard target.usizeLane == .i32
+#guard target.semanticSlotBytes == 4
 
 def exampleGlobals : ConcreteGlobals :=
   ConcreteGlobals.declare [(`cachedValue, .uint32)]
@@ -88,13 +88,13 @@ def mixedConstructorLayout : ConstructorLayout :=
   ConstructorLayout.ofInfo mixedConstructorInfo
 
 #guard mixedConstructorLayout.objectFieldsOffset == 32
-#guard mixedConstructorLayout.usizeFieldsOffset == 40
-#guard mixedConstructorLayout.scalarFieldsOffset == 48
-#guard mixedConstructorLayout.allocationBytes == 56
+#guard mixedConstructorLayout.usizeFieldsOffset == 36
+#guard mixedConstructorLayout.scalarFieldsOffset == 40
+#guard mixedConstructorLayout.allocationBytes == 48
 #guard mixedConstructorLayout.objectFieldOffset? 0 == some 32
 #guard mixedConstructorLayout.objectFieldOffset? 1 == none
-#guard mixedConstructorLayout.usizeFieldOffset? 0 == some 40
-#guard mixedConstructorLayout.scalarFieldOffset? 2 0 .uint64 == some 48
+#guard mixedConstructorLayout.usizeFieldOffset? 0 == some 36
+#guard mixedConstructorLayout.scalarFieldOffset? 2 0 .uint64 == some 40
 #guard mixedConstructorLayout.scalarFieldOffset? 2 1 .uint64 == none
 #guard mixedConstructorLayout.scalarFieldOffset? 1 0 .uint64 == none
 
@@ -198,8 +198,8 @@ example : ValueRel (witness := {}) .tobject
   .tobject (.tagged (.immediate 42 (by decide)))
 
 example : ValueRel (witness := {}) .usize
-    (.word64 (18446744073709551615 : UInt64))
-    (.usize (18446744073709551615 : UInt64)) := .usize
+    (.word32 (Word32.ofUInt32 (4294967295 : UInt32)))
+    (.usize (4294967295 : UInt64)) := .usize rfl
 
 def uint32RoundTrip : Except MemoryError UInt32 := do
   let memory ← (LinearMemory.withPages 1).writeUInt32 17 4294967295
@@ -375,13 +375,13 @@ def boxedUSizeSmall : Except ConcreteError (MemoryState × Word32) :=
         | .ok header, .ok scalar =>
             header.kind == .boxed && !header.persistent && header.refCount == 1 &&
               header.allocationBytes == 40 &&
-              header.aux0 == BoxedScalarKind.usize.code && header.aux1 == 8 &&
+              header.aux0 == BoxedScalarKind.usize.code && header.aux1 == 4 &&
               header.aux2 == 0 && header.aux3 == 0 && scalar == .usize 42
         | _, _ => false
 
-/-- The heap-only `USize` contract retains the complete 64-bit payload. -/
+/-- The heap-only `USize` contract retains the complete 32-bit payload. -/
 def boxedUSizeMax : Except ConcreteError (MemoryState × Word32) :=
-  boxScalar MemoryState.initial (.usize 18446744073709551615)
+  boxScalar MemoryState.initial (.usize 4294967295)
 
 #guard match boxedUSizeMax with
   | .error _ => false
@@ -391,9 +391,9 @@ def boxedUSizeMax : Except ConcreteError (MemoryState × Word32) :=
         | .ok header, .ok scalar =>
             header.kind == .boxed && !header.persistent && header.refCount == 1 &&
               header.allocationBytes == 40 &&
-              header.aux0 == 5 && header.aux1 == 8 &&
+              header.aux0 == 5 && header.aux1 == 4 &&
               header.aux2 == 0 && header.aux3 == 0 &&
-              scalar == .usize 18446744073709551615
+              scalar == .usize 4294967295
         | _, _ => false
 
 /- Conversely, a physical tagged word is rejected at the `USize` boundary. -/
@@ -832,7 +832,7 @@ def reusedMixedConstructor : Except ConcreteError (MemoryState × Word32) := do
           readObjectField state object 0, readUSizeField state object 0,
           readScalarUInt64Field state object 2 0 with
       | .ok header, .ok tag, .ok field, .ok usize, .ok scalar =>
-          header.allocationBytes == 56 && header.refCount == 1 && tag == 9 &&
+          header.allocationBytes == 48 && header.refCount == 1 && tag == 9 &&
             field.value == 27 && usize == 0 && scalar == 0
       | _, _, _, _, _ => false
 
@@ -856,7 +856,7 @@ complete old physical allocation capacity for spatial decoding. -/
             match result.readLiveHeader object,
                 readObjectField result object 0 with
             | .ok header, .ok field =>
-                header.allocationBytes == 56 && header.aux0 == 12 &&
+                header.allocationBytes == 48 && header.aux0 == 12 &&
                   header.aux1 == 1 && header.aux2 == 0 && header.aux3 == 0 &&
                   field.value == 31
             | _, _ => false
@@ -877,7 +877,7 @@ complete old physical allocation capacity for spatial decoding. -/
 def oversizedReuseInfo : LCNF.CtorInfo := {
   name := `Concrete.oversizedReuse
   cidx := 10
-  size := 4
+  size := 5
   usize := 0
   ssize := 0 }
 
@@ -885,9 +885,9 @@ def oversizedReuseInfo : LCNF.CtorInfo := {
   | .error _ => false
   | .ok (state, token) =>
       match reuseObject state token oversizedReuseInfo true
-          (Array.replicate 4 taggedZero) with
+          (Array.replicate 5 taggedZero) with
       | .error (.target (.reuseAllocationTooSmall available required)) =>
-          available == 56 && required == 64
+          available == 48 && required == 56
       | _ => false
 
 /- Actual heap recursion still consumes fuel and faults at depth zero. -/

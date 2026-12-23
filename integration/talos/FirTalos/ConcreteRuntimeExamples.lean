@@ -94,7 +94,7 @@ private def fixtureDeadObjectClassifiesAsSourceAddress?
 
 #guard fixtureReturnsWord? Fir.Wasm.abiDefaultCaseProgram 11
 
-#guard fixtureReturnsI64? FirTalos.abiUSizeProjectionProgram 0
+#guard fixtureReturnsWord? FirTalos.abiUSizeProjectionProgram 0
 
 private def acceptedScalarLayoutMismatchIsStructured : Bool :=
   match runtimeFixture? Fir.Wasm.abiMutationProgram with
@@ -142,10 +142,11 @@ private def unreachableTrapHasNoStructuredFailure : Bool :=
 
 #guard unreachableTrapHasNoStructuredFailure
 
-/-- A retained one-field allocation is too small for an in-place two-field
-replacement. FIR's allocation-agnostic semantic heap nevertheless succeeds;
-the wasm32 retained-capacity analysis must reject this program before
-lowering it as supported. -/
+/-- A retained one-field allocation is too small for an in-place three-field
+replacement (with 4-byte object slots and 8-byte alignment, 1 and 2 fields both
+take 40 bytes while 3 fields require 48 bytes). FIR's allocation-agnostic
+semantic heap nevertheless succeeds; the wasm32 retained-capacity analysis must
+reject this program before lowering it as supported. -/
 private def oversizedReuseProgram : Fir.LeanIR.ImpureProgram :=
   { decls := #[decl `main #[] LCNF.ImpureType.tobject (.code <|
       .let (letDecl x LCNF.ImpureType.tobject (.lit (.nat 70))) <|
@@ -154,7 +155,8 @@ private def oversizedReuseProgram : Fir.LeanIR.ImpureProgram :=
       .let (letDecl r objType (.reset 1 p)) <|
       .let (letDecl y LCNF.ImpureType.tobject (.lit (.nat 71))) <|
       .let (letDecl z objType
-        (.reuse r { pairInfo with size := 2 } false #[.fvar y, .fvar x])) <|
+        (.reuse r { pairInfo with size := 3 } false
+          #[.fvar y, .fvar x, .fvar x])) <|
       .let (letDecl s LCNF.ImpureType.tobject (.oproj 0 z)) <|
       .return s)] }
 
@@ -687,19 +689,19 @@ private def usizeProjectionFixture :
     Except ConcreteError (Wasm.Store Host × Word32) := do
   let (heap, object) ← allocateConstructor MemoryState.initial
     usizeProjectionInfo #[]
-  let heap ← writeUSizeField heap object 0 18446744073709551615
+  let heap ← writeUSizeField heap object 0 4294967295
   let store : Wasm.Store Host := {
     emptyHostStore with
     host := { emptyHostStore.host with
       runtime := { emptyHostStore.host.runtime with heap } } }
   return (store, object)
 
--- USize projection preserves the full Lean64 payload in an i64 lane.
+-- USize projection preserves the full wasm32 payload in an i32 lane.
 #guard match usizeProjectionFixture with
   | .ok (store, object) =>
       match usizeProjStep 0 store [.i32 (UInt32.ofNat object.value)] with
-      | .Return [.i64 value] next =>
-          value == 18446744073709551615 && next.host.failure?.isNone
+      | .Return [.i32 value] next =>
+          value == 4294967295 && next.host.failure?.isNone
       | _ => false
   | .error _ => false
 
@@ -719,22 +721,22 @@ private def usizeProjectionFixture :
 #guard match usizeProjectionFixture with
   | .ok (store, object) =>
       match usizeSetStep 1 store
-          [.i32 (UInt32.ofNat object.value), .i64 37] with
+          [.i32 (UInt32.ofNat object.value), .i32 37] with
       | .Trap next _ =>
           match next.host.failure?, readUSizeField next.host.runtime.heap object 0 with
           | some (.runtime (.source (.runtime
                 (.usizeFieldOutOfBounds 1 1)))), .ok field =>
-              field == 18446744073709551615
+              field == 4294967295
           | _, _ => false
       | _ => false
   | .error _ => false
 
--- USize mutation consumes and stores the full i64 lane while preserving the
+-- USize mutation consumes and stores the full i32 lane while preserving the
 -- constructor header used to locate the semantic slot.
 #guard match usizeProjectionFixture with
   | .ok (store, object) =>
       match usizeSetStep 0 store
-          [.i32 (UInt32.ofNat object.value), .i64 37] with
+          [.i32 (UInt32.ofNat object.value), .i32 37] with
       | .Return [] next =>
           match readTag next.host.runtime.heap object,
               readUSizeField next.host.runtime.heap object 0 with
@@ -925,11 +927,11 @@ private def boxingHostRoundtrip (scalar : BoxedScalar) : Bool :=
       | _ => false
   | .error _ => false
 
-#guard match boxedScalarFixture (.usize 18446744073709551615) with
+#guard match boxedScalarFixture (.usize 4294967295) with
   | .ok (store, word) =>
       match unboxStep .usize store [.i32 (UInt32.ofNat word.value)] with
-      | .Return [.i64 value] next =>
-          value == 18446744073709551615 && next.host.failure?.isNone
+      | .Return [.i32 value] next =>
+          value == 4294967295 && next.host.failure?.isNone
       | _ => false
   | .error _ => false
 
@@ -1260,7 +1262,7 @@ private def unaryConstructorInfo : Lean.Compiler.LCNF.CtorInfo := {
                 failed.host.runtime.heap.memory == deleted.host.runtime.heap.memory
             | _ => false
           let usizeSetFault :=
-            match usizeSetStep 99 deleted [.i32 object, .i64 77] with
+            match usizeSetStep 99 deleted [.i32 object, .i32 77] with
             | .Trap failed _ => failed.host.failure? == expected &&
                 failed.host.runtime.heap.memory == deleted.host.runtime.heap.memory
             | _ => false

@@ -331,6 +331,18 @@ theorem allocateConstructor_nonempty_prefixExtension
         omega))
     _ = state.memory.readByte byte := extension.readByte byte beforeCursor
 
+theorem LinearMemory.readUInt32_of_zero_bytes (memory : LinearMemory)
+    (address : Nat)
+    (zero : ∀ offset, offset < 4 → memory[address + offset]? = some 0) :
+    memory.readUInt32 address = .ok 0 := by
+  have h0 : memory[address]? = some 0 := by simpa using zero 0 (by decide)
+  have h1 : memory[address + 1]? = some 0 := zero 1 (by decide)
+  have h2 : memory[address + 2]? = some 0 := zero 2 (by decide)
+  have h3 : memory[address + 3]? = some 0 := zero 3 (by decide)
+  unfold LinearMemory.readUInt32 LinearMemory.readByte
+  rw [h0, h1, h2, h3]
+  rfl
+
 theorem LinearMemory.readUInt64_of_zero_bytes (memory : LinearMemory)
     (address : Nat)
     (zero : ∀ offset, offset < 8 → memory[address + offset]? = some 0) :
@@ -510,22 +522,16 @@ theorem allocateConstructor_nonempty_objectRel
       omega
     have listAt : fields.toList[index]? = some word := by simpa using wordAt
     have fieldRead := payloadPost.fieldAt index word listAt
-    have paddingRead := payloadPost.paddingAt index word listAt
     have concreteRead : readObjectField result address index = .ok word := by
       have exactField : result.memory.readWord32
           (address.value + headerBytes + target.semanticSlotBytes * index) =
           .ok word := by
         simpa [objectFieldAddress] using fieldRead
-      have exactPadding : result.memory.readUInt32
-          (address.value + headerBytes + target.semanticSlotBytes * index + 4) =
-          .ok 0 := by
-        simpa [objectFieldAddress] using paddingRead
       unfold readObjectField
       rw [constructorHeader]
       simp only [Bind.bind, Except.bind]
       simp [Header.forAllocation, objectFieldsToNat, indexLt, exactField,
-        exactPadding, liftMemory]
-      rfl
+        liftMemory]
     exact ⟨word, concreteRead, related⟩
   · intro index value valueAt
     change (Array.replicate info.usize (0 : UInt64))[index]? = some value at valueAt
@@ -540,7 +546,7 @@ theorem allocateConstructor_nonempty_objectRel
     subst value
     let offset := address.value + headerBytes +
       target.semanticSlotBytes * (info.size + index)
-    have zeroBytes : ∀ byteOffset, byteOffset < 8 →
+    have zeroBytes : ∀ byteOffset, byteOffset < 4 →
         result.memory[offset + byteOffset]? = some 0 := by
       intro byteOffset byteOffsetLt
       apply remainingZero (offset + byteOffset)
@@ -549,10 +555,11 @@ theorem allocateConstructor_nonempty_objectRel
       · rw [allocationEq]
         simp [offset, layout, ConstructorLayout.ofInfo, target]
         have aligned := align8_ge
-          (headerBytes + 8 * (info.size + info.usize) + info.ssize)
+          (headerBytes + 4 * (info.size + info.usize) + info.ssize)
         omega
-    have usizeRead : result.memory.readUInt64 offset = .ok 0 :=
-      LinearMemory.readUInt64_of_zero_bytes result.memory offset zeroBytes
+    have usizeRead : result.memory.readUInt32 offset = .ok 0 :=
+      LinearMemory.readUInt32_of_zero_bytes result.memory offset zeroBytes
+    refine ⟨0, ?_, rfl⟩
     unfold readUSizeField
     rw [constructorHeader]
     simp only [Bind.bind, Except.bind]

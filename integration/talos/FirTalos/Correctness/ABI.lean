@@ -351,7 +351,16 @@ theorem decodeValue_handle_of_decodeAs
 @[simp] theorem decodeValue_uint64 (table : HandleTable) (value : UInt64) :
     decodeValue table .uint64 (.i64 value) = .ok (.scalar (.uint64 value)) := rfl
 
-@[simp] theorem decodeValue_usize (table : HandleTable) (value : UInt64) :
-    decodeValue table .usize (.i64 value) = .ok (.usize value) := rfl
+@[simp] theorem decodeValue_usize (table : HandleTable) (value : UInt32) :
+    decodeValue table .usize (.i32 value) = .ok (.usize value.toUInt64) := rfl
+
+theorem decodeValue_usize_of_lt (table : HandleTable) (value : UInt64)
+    (fits : value.toNat < UInt32.size) :
+    decodeValue table .usize (.i32 (UInt32.ofNat value.toNat)) =
+      .ok (.usize value) := by
+  have eq64 : (UInt32.ofNat value.toNat).toUInt64 = value := by
+    apply UInt64.toNat_inj.mp
+    rw [UInt32.toNat_toUInt64, UInt32.toNat_ofNat_of_lt' fits]
+  rw [decodeValue_usize, eq64]
 
 end FirTalos.Correctness

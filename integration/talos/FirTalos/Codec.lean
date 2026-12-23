@@ -30,7 +30,7 @@ def decodeValue (table : HandleTable) (kind : AbiKind) (value : Wasm.Value) :
         .error (.abiKindMismatch kind)
   | .uint32, .i32 value => .ok (.scalar (.uint32 value))
   | .uint64, .i64 value => .ok (.scalar (.uint64 value))
-  | .usize, .i64 value => .ok (.usize value)
+  | .usize, .i32 value => .ok (.usize value.toUInt64)
   | _, _ => .error (.abiKindMismatch kind)
 
 /-- Encode one FIR value, threading the alias-preserving handle table when needed. -/
@@ -51,7 +51,11 @@ def encodeValue (table : HandleTable) (kind : AbiKind) (value : Value) :
       .ok (table, .i32 (UInt32.ofNat value.toNat))
   | .uint32, .scalar (.uint32 value) => .ok (table, .i32 value)
   | .uint64, .scalar (.uint64 value) => .ok (table, .i64 value)
-  | .usize, .usize value => .ok (table, .i64 value)
+  | .usize, .usize value =>
+      if value.toNat < UInt32.size then
+        .ok (table, .i32 (UInt32.ofNat value.toNat))
+      else
+        .error (.abiKindMismatch .usize)
   | _, _ => .error (.abiKindMismatch kind)
 
 private def decodeValueList (table : HandleTable) :

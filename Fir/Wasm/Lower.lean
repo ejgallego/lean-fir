@@ -2141,7 +2141,7 @@ def compileLiteral (result : AbiKind) : LCNF.LitValue → List Instruction
   | .uint16 value => [.i32Const .uint16 (UInt32.ofNat value.toNat)]
   | .uint32 value => [.i32Const .uint32 value]
   | .uint64 value => [.i64Const .uint64 value]
-  | .usize value => [.i64Const .usize value]
+  | .usize value => [.i32Const .usize (UInt32.ofNat value.toNat)]
   | value@(.nat _) | value@(.str _) => [.call (.runtime (.literal value result))]
 
 def compileLetValue (context : Context) (decl : LCNF.LetDecl .impure) :

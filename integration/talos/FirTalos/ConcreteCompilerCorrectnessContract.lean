@@ -3500,7 +3500,8 @@ example
         findFVar? (functionBindings sourceFunction) decl.fvarId =
             some resultIndex →
           ∃ updated,
-            locals.set? resultIndex (.i64 value) = some updated)
+            locals.set? resultIndex (.i32 (UInt32.ofNat value.toNat)) =
+              some updated)
     (continued :
       ∀ {targetRest : Wasm.Program} {resultIndex : Nat}
           {updated : Wasm.Locals},
@@ -3508,7 +3509,8 @@ example
             targetRest →
           findFVar? (functionBindings sourceFunction) decl.fvarId =
               some resultIndex →
-          locals.set? resultIndex (.i64 value) = some updated →
+          locals.set? resultIndex (.i32 (UInt32.ofNat value.toNat)) =
+              some updated →
           CodeWP context sourceModule sourceFunction [] target.wasmModule
             hosts.env sourceRuntime
             (bind sourceEnv decl.fvarId (.usize value)) continuation targetRest

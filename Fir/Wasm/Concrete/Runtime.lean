@@ -121,7 +121,7 @@ inductive BoxedScalar where
   | uint16 (value : UInt16)
   | uint32 (value : UInt32)
   | uint64 (value : UInt64)
-  | usize (value : UInt64)
+  | usize (value : UInt32)
   | float32 (bits : UInt32)
   | float (bits : UInt64)
   deriving Inhabited, BEq, Repr
@@ -139,7 +139,8 @@ def BoxedScalar.payload : BoxedScalar → UInt64
   | .uint8 value => value.toUInt64
   | .uint16 value => value.toUInt64
   | .uint32 value => value.toUInt64
-  | .uint64 value | .usize value => value
+  | .uint64 value => value
+  | .usize value => value.toUInt64
   | .float32 bits => bits.toUInt64
   | .float bits => bits
 
@@ -148,7 +149,7 @@ def BoxedScalar.semanticValue : BoxedScalar → Value
   | .uint16 value => .scalar (.uint16 value)
   | .uint32 value => .scalar (.uint32 value)
   | .uint64 value => .scalar (.uint64 value)
-  | .usize value => .usize value
+  | .usize value => .usize value.toUInt64
   | .float32 bits => .scalar (.float32Bits bits)
   | .float bits => .scalar (.float64Bits bits)
 
@@ -156,7 +157,8 @@ def BoxedScalar.lane : BoxedScalar → LaneValue
   | .uint8 value => .word32 (Word32.ofUInt8 value)
   | .uint16 value => .word32 (Word32.ofUInt16 value)
   | .uint32 value => .word32 (Word32.ofUInt32 value)
-  | .uint64 value | .usize value => .word64 value
+  | .uint64 value => .word64 value
+  | .usize value => .word32 (Word32.ofUInt32 value)
   | .float32 bits => .float32Bits bits
   | .float bits => .float64Bits bits
 
@@ -165,7 +167,7 @@ def BoxedScalar.ofPayload : BoxedScalarKind → UInt64 → BoxedScalar
   | .uint16, payload => .uint16 payload.toUInt16
   | .uint32, payload => .uint32 payload.toUInt32
   | .uint64, payload => .uint64 payload
-  | .usize, payload => .usize payload
+  | .usize, payload => .usize payload.toUInt32
   | .float32, payload => .float32 payload.toUInt32
   | .float, payload => .float payload
 
@@ -215,7 +217,7 @@ theorem BoxedScalar.valueRel (witness : RefinementWitness) (scalar : BoxedScalar
   | uint16 value => exact .uint16 rfl
   | uint32 value => exact .uint32 rfl
   | uint64 value => exact .uint64
-  | usize value => exact .usize
+  | usize value => exact .usize (by simp)
   | float32 bits => exact .float32Bits
   | float bits => exact .float64Bits
 
@@ -226,7 +228,7 @@ def allocateBoxedScalar (state : MemoryState) (scalar : BoxedScalar) :
     Except ConcreteError (MemoryState × Word32) := do
   let kind := scalar.kind
   let (state, address) ← liftMemory <|
-    state.allocateObject .boxed target.semanticSlotBytes false kind.code
+    state.allocateObject .boxed boxedPayloadBytes false kind.code
       (UInt32.ofNat kind.payloadBytes)
   let memory ← liftMemory <| state.memory.writeUInt64
     (address.value + headerBytes) scalar.payload
@@ -245,7 +247,7 @@ def readHeapBoxedScalar (state : MemoryState) (address : Word32) (header : Heade
   unless header.aux2 == 0 && header.aux3 == 0 do
     throw (.target (.malformedBoxedHeader address.value))
   unless header.allocationBytes.toNat =
-      align8 (headerBytes + target.semanticSlotBytes) do
+      align8 (headerBytes + boxedPayloadBytes) do
     throw (.target (.malformedBoxedHeader address.value))
   let payload ← liftMemory <| state.memory.readUInt64 (address.value + headerBytes)
   let scalar := BoxedScalar.ofPayload kind payload
@@ -259,13 +261,13 @@ theorem readHeapBoxedScalar_forAllocation
       .ok scalar.payload) :
     readHeapBoxedScalar state address
       (Header.forAllocation .boxed
-        (align8 (headerBytes + target.semanticSlotBytes)) false scalar.kind.code
+        (align8 (headerBytes + boxedPayloadBytes)) false scalar.kind.code
           (UInt32.ofNat scalar.kind.payloadBytes)) = .ok scalar := by
   have payloadRead' :
       state.memory.readUInt64 (address.value + 32) = .ok scalar.payload := by
     simpa [headerBytes] using payloadRead
   unfold readHeapBoxedScalar
-  simp [Header.forAllocation, target, headerBytes, align8, payloadRead']
+  simp [Header.forAllocation, boxedPayloadBytes, headerBytes, align8, payloadRead']
   simp only [liftMemory, Bind.bind, Except.bind]
   rw [BoxedScalar.ofPayload_kind_payload]
   simp
@@ -392,7 +394,7 @@ theorem boxScalar_of_not_tagged (state : MemoryState) (scalar : BoxedScalar)
 def objectFieldAddress (base index : Nat) : Nat :=
   base + headerBytes + target.semanticSlotBytes * index
 
-/-- Install constructor object words and their required zero high padding.
+/-- Install constructor object words into their 4-byte `objectSlotBytes` slots.
 This remains public so the concrete-correctness layer can state exact payload
 postconditions at the runtime operation boundary. -/
 def writeObjectFields (memory : LinearMemory) (base index : Nat) :
@@ -401,7 +403,6 @@ def writeObjectFields (memory : LinearMemory) (base index : Nat) :
   | field :: rest => do
       let offset := objectFieldAddress base index
       let memory ← memory.writeWord32 offset field
-      let memory ← memory.writeUInt32 (offset + 4) 0
       writeObjectFields memory base (index + 1) rest
 
 /-- Allocate or immediately encode one constructor. All pre-scalar slots are
@@ -444,15 +445,10 @@ def readObjectField (state : MemoryState) (object : Word32) (index : Nat) :
   unless index < size do
     throw (.source (.objectFieldOutOfBounds index size))
   let offset := object.value + headerBytes + target.semanticSlotBytes * index
-  let word ← liftMemory <| state.memory.readWord32 offset
-  let padding ← liftMemory <| state.memory.readUInt32 (offset + 4)
-  unless padding == 0 do
-    throw (.target (.nonzeroPadding (offset + 4) padding.toNat))
-  return word
+  liftMemory <| state.memory.readWord32 offset
 
 /-- Replace one checked constructor object slot. Decoding the old field first
-validates the constructor, index, and canonical zero padding; the store then
-changes only the low wasm32 word of the eight-byte semantic slot. -/
+validates the constructor and index; the store then replaces the wasm32 word. -/
 def writeObjectField (state : MemoryState) (object : Word32) (index : Nat)
     (field : Word32) : Except ConcreteError MemoryState := do
   let _ ← readObjectField state object index
@@ -461,7 +457,7 @@ def writeObjectField (state : MemoryState) (object : Word32) (index : Nat)
   return { state with memory }
 
 def readUSizeField (state : MemoryState) (object : Word32) (index : Nat) :
-    Except ConcreteError UInt64 := do
+    Except ConcreteError UInt32 := do
   let header ← readConstructorHeader state object
   let objectFields := header.aux1.toNat
   let size := header.aux2.toNat
@@ -469,12 +465,12 @@ def readUSizeField (state : MemoryState) (object : Word32) (index : Nat) :
     throw (.source (.usizeFieldOutOfBounds index size))
   let offset := object.value + headerBytes +
     target.semanticSlotBytes * (objectFields + index)
-  liftMemory <| state.memory.readUInt64 offset
+  liftMemory <| state.memory.readUInt32 offset
 
 /-- Read a constructor `USize` using Lean final-LCNF's absolute fixed-slot
 coordinate. The type-local reader remains available to refinement internals. -/
 def readUSizeSlot (state : MemoryState) (object : Word32) (slot : Nat) :
-    Except ConcreteError UInt64 := do
+    Except ConcreteError UInt32 := do
   let header ← readConstructorHeader state object
   let objectFields := header.aux1.toNat
   let usizeFields := header.aux2.toNat
@@ -493,10 +489,9 @@ def writeTag (state : MemoryState) (object : Word32) (tag : Nat) :
   return { state with memory }
 
 /-- Replace one checked `USize` constructor slot. The slot address is derived
-from the decoded object-field count, matching the Lean64 semantic layout
-captured by the concrete target policy. -/
+from the decoded object-field count, matching the wasm32-lean32 layout. -/
 def writeUSizeField (state : MemoryState) (object : Word32) (index : Nat)
-    (value : UInt64) : Except ConcreteError MemoryState := do
+    (value : UInt32) : Except ConcreteError MemoryState := do
   let header ← readConstructorHeader state object
   let objectFields := header.aux1.toNat
   let size := header.aux2.toNat
@@ -504,13 +499,13 @@ def writeUSizeField (state : MemoryState) (object : Word32) (index : Nat)
     throw (.source (.usizeFieldOutOfBounds index size))
   let offset := object.value + headerBytes +
     target.semanticSlotBytes * (objectFields + index)
-  let memory ← liftMemory <| state.memory.writeUInt64 offset value
+  let memory ← liftMemory <| state.memory.writeUInt32 offset value
   return { state with memory }
 
 /-- Write a constructor `USize` using Lean final-LCNF's absolute fixed-slot
 coordinate, translating through the decoded object-field prefix. -/
 def writeUSizeSlot (state : MemoryState) (object : Word32) (slot : Nat)
-    (value : UInt64) : Except ConcreteError MemoryState := do
+    (value : UInt32) : Except ConcreteError MemoryState := do
   let header ← readConstructorHeader state object
   let objectFields := header.aux1.toNat
   let usizeFields := header.aux2.toNat
@@ -587,7 +582,7 @@ def writeNaturalLimbs (memory : LinearMemory) (base index : Nat) :
   | [] => .ok memory
   | limb :: rest => do
       let memory ← memory.writeUInt64
-        (base + headerBytes + target.semanticSlotBytes * index) limb
+        (base + headerBytes + naturalLimbBytes * index) limb
       writeNaturalLimbs memory base (index + 1) rest
 
 /-- Decode little-endian natural limbs.  It is public so fresh-allocation
@@ -597,7 +592,7 @@ def readNaturalLimbs (memory : LinearMemory) (base index : Nat) :
   | 0 => .ok 0
   | count + 1 => do
       let limb ← memory.readUInt64
-        (base + headerBytes + target.semanticSlotBytes * index)
+        (base + headerBytes + naturalLimbBytes * index)
       let rest ← readNaturalLimbs memory base (index + 1) count
       return limb.toNat + UInt64.size * rest
 
@@ -612,7 +607,7 @@ def allocateNatural (state : MemoryState) (value : Nat) :
     let limbs := naturalLimbs value
     let limbCount ← uint32Field "natural limb count" limbs.length
     let (state, address) ← liftMemory <|
-      state.allocateObject .natural (target.semanticSlotBytes * limbs.length)
+      state.allocateObject .natural (naturalLimbBytes * limbs.length)
         false bigNaturalMarker limbCount
     let memory ← liftMemory <|
       writeNaturalLimbs state.memory address.value 0 limbs
@@ -649,7 +644,7 @@ def allocateInteger (state : MemoryState) (value : Int) :
   let limbs := naturalLimbs (integerMagnitude value)
   let limbCount ← uint32Field "integer limb count" limbs.length
   let (state, address) ← liftMemory <|
-    state.allocateObject .integer (target.semanticSlotBytes * limbs.length)
+    state.allocateObject .integer (naturalLimbBytes * limbs.length)
       false integerSignMagnitudeMarker limbCount (integerSign value) 0
   let memory ← liftMemory <|
     writeNaturalLimbs state.memory address.value 0 limbs
@@ -668,7 +663,7 @@ def readInteger (state : MemoryState) (object : Word32) : Except ConcreteError I
   let limbCount := header.aux1.toNat
   unless (header.aux2 == 0 || header.aux2 == 1) && header.aux3 == 0 &&
       0 < limbCount && header.allocationBytes.toNat =
-        align8 (headerBytes + target.semanticSlotBytes * limbCount) do
+        align8 (headerBytes + naturalLimbBytes * limbCount) do
     throw (.target (.malformedIntegerHeader object.value))
   let magnitude ← liftMemory <|
     readNaturalLimbs state.memory object.value 0 limbCount
@@ -795,8 +790,7 @@ def readResidentArrayElementBorrowed (state : MemoryState) (object : Word32)
     (object.value + headerBytes + target.semanticSlotBytes * index)
 
 /-- Replace one live resident-Array slot without performing ownership
-transitions. Object words occupy the low half of an eight-byte semantic slot;
-the full-width store also restores its canonical zero high padding. Generated
+transitions. Object words occupy a 4-byte `objectSlotBytes` slot. Generated
 helpers surround this primitive with the retain/release protocol appropriate
 to unique or copy-on-write mutation. -/
 def writeResidentArrayElementRaw (state : MemoryState) (object : Word32)
@@ -804,9 +798,8 @@ def writeResidentArrayElementRaw (state : MemoryState) (object : Word32)
   let header ← readResidentArrayHeader state object
   unless index < header.aux1.toNat do
     throw (.source (.objectFieldOutOfBounds index header.aux1.toNat))
-  let memory ← liftMemory <| state.memory.writeUInt64
-    (object.value + headerBytes + target.semanticSlotBytes * index)
-    (UInt32.ofNat element.value).toUInt64
+  let memory ← liftMemory <| state.memory.writeWord32
+    (object.value + headerBytes + target.semanticSlotBytes * index) element
   return { state with memory }
 
 /-- Write one complete physical Array slot below capacity, including a
@@ -817,9 +810,8 @@ def writeResidentArrayCapacityElementRaw (state : MemoryState) (object : Word32)
   let header ← readResidentArrayHeader state object
   unless index < header.aux2.toNat do
     throw (.source (.objectFieldOutOfBounds index header.aux2.toNat))
-  let memory ← liftMemory <| state.memory.writeUInt64
-    (object.value + headerBytes + target.semanticSlotBytes * index)
-    (UInt32.ofNat element.value).toUInt64
+  let memory ← liftMemory <| state.memory.writeWord32
+    (object.value + headerBytes + target.semanticSlotBytes * index) element
   return { state with memory }
 
 /-- Change only the live-prefix length of a resident Array. Growing transfers

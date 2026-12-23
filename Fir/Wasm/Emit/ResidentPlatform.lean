@@ -36,8 +36,8 @@ def function : Function := {
   params := #[(unitParam, .tagged)]
   results := #[.tobject]
   locals := #[]
-  -- Immediate natural encoding is `(value << 1) | 1`.
-  body := [.i32Const .tobject 129, .ret] }
+  -- Immediate natural encoding is `(value << 1) | 1`: 32 * 2 + 1 = 65.
+  body := [.i32Const .tobject 65, .ret] }
 
 private partial def rewriteInstruction : Instruction → Instruction
   | .call (.declaration candidate) =>
@@ -114,7 +114,7 @@ def manifest : Json :=
       ("sourceEntry", declaration.toString),
       ("entry", helperName.toString)]]),
     ("imports", Json.arr #[]),
-    ("target", "wasm32-lean64"),
+    ("target", "wasm32-lean32"),
     ("status", "generation-ready; W6 platform contract proof pending")]
 
 #guard match residentExampleModule with

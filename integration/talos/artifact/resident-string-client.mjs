@@ -42,14 +42,14 @@ function charListInput(host, value) {
   const nodes = [];
   const codePoints = Array.from(value, (character) => character.codePointAt(0));
   for (let index = codePoints.length - 1; index >= 0; index -= 1) {
-    const node = host.allocate(1, 16, {
+    const node = host.allocate(1, 8, {
       aux0: 1,
       aux1: 2,
       aux2: 0,
       aux3: 0,
     });
     host.writeWordSlot(node + 32, host.encodeTagged(BigInt(codePoints[index])));
-    host.writeWordSlot(node + 40, list);
+    host.writeWordSlot(node + 36, list);
     list = node;
     nodes.push(node);
   }
@@ -357,17 +357,16 @@ export async function checkResidentString({
   }
   if (usizeRepr !== undefined) {
     for (const value of [
-      0n,
-      1n,
-      9n,
-      10n,
-      307n,
-      0xffffffffn,
-      0x100000000n,
-      0x0123456789abcdefn,
-      0xffffffffffffffffn,
+      0,
+      1,
+      9,
+      10,
+      307,
+      0x7fffffff,
+      0x80000000,
+      0xffffffff,
     ]) {
-      assert.equal(stringValue(host, usizeRepr(value)), value.toString(),
+      assert.equal(stringValue(host, usizeRepr(value)), (value >>> 0).toString(),
         `USize.repr(${value})`);
     }
   }

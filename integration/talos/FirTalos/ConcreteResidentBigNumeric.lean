@@ -480,7 +480,7 @@ theorem terminatesWith_validateCommon_of_naturalAdmission
       UInt32.toNat_ofNat_of_lt' limbLengthFits32]
   have exactBytesLt :
       headerBytes +
-          target.semanticSlotBytes * (naturalLimbs value).length <
+          naturalLimbBytes * (naturalLimbs value).length <
         UInt32.size := by
     exact allocationLt
   have allocationExact :
@@ -515,7 +515,7 @@ theorem NaturalValidatorAdmission.topWords
   unfold LinearMemory.readUInt64 at limbRead
   cases lowRead : heap.memory.readUInt32
       (address.value + headerBytes +
-        target.semanticSlotBytes * (header.aux1.toNat - 1)) with
+        naturalLimbBytes * (header.aux1.toNat - 1)) with
   | error failure =>
       rw [lowRead] at limbRead
       contradiction
@@ -523,7 +523,7 @@ theorem NaturalValidatorAdmission.topWords
       rw [lowRead] at limbRead
       cases highRead : heap.memory.readUInt32
           (address.value + headerBytes +
-            target.semanticSlotBytes * (header.aux1.toNat - 1) + 4) with
+            naturalLimbBytes * (header.aux1.toNat - 1) + 4) with
       | error failure =>
           rw [highRead] at limbRead
           contradiction

@@ -457,7 +457,7 @@ theorem ClosureObjectRel.prefixExtension
     obtain ⟨indexLt, _⟩ := Array.getElem?_eq_some_iff.mp valueAt
     have slotOwned : closureCaptureAddress address.value index + 8 ≤
         before.heapCursor := by
-      simp [closureCaptureAddress, target] at capturesOwned ⊢
+      simp [closureCaptureAddress, captureSlotBytes] at capturesOwned ⊢
       omega
     refine ⟨lane, ?_, laneRelated⟩
     rw [extension.readClosureCapture _ kind slotOwned]

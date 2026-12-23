@@ -222,11 +222,6 @@ theorem ConstructorObjectRel.writeScalarUInt64Field
         (address.value + headerBytes + target.semanticSlotBytes * index) (by
           simp [offset, slotIndexEq, target]
           omega)]
-      rw [readUInt32Frame
-        (address.value + headerBytes + target.semanticSlotBytes * index + 4) (by
-          right
-          simp [offset, slotIndexEq, target]
-          omega)]
     · rfl
   have readByteFrame (other : Nat)
       (disjoint : other < offset ∨ offset + 7 < other) :
@@ -251,7 +246,7 @@ theorem ConstructorObjectRel.writeScalarUInt64Field
     rw [constructorHeaderAfter, constructorHeaderBefore]
     simp only [Bind.bind, Except.bind]
     split <;> rename_i inBounds
-    · rw [readUInt64Frame
+    · rw [readUInt32Frame
         (address.value + headerBytes +
           target.semanticSlotBytes * (header.aux1.toNat + index)) (by
             right
@@ -686,11 +681,6 @@ theorem ConstructorObjectRel.writeScalarUInt32Field
         (address.value + headerBytes + target.semanticSlotBytes * index) (by
           simp [offset, slotIndexEq, target]
           omega)]
-      rw [readUInt32Frame
-        (address.value + headerBytes + target.semanticSlotBytes * index + 4) (by
-          right
-          simp [offset, slotIndexEq, target]
-          omega)]
     · rfl
   have readUInt64Frame (other : Nat)
       (disjoint : offset + 3 < other ∨ other + 7 < offset) :
@@ -704,7 +694,7 @@ theorem ConstructorObjectRel.writeScalarUInt32Field
     rw [constructorHeaderAfter, constructorHeaderBefore]
     simp only [Bind.bind, Except.bind]
     split <;> rename_i inBounds
-    · rw [readUInt64Frame
+    · rw [readUInt32Frame
         (address.value + headerBytes +
           target.semanticSlotBytes * (header.aux1.toNat + index)) (by
             right
@@ -1142,10 +1132,6 @@ theorem ConstructorObjectRel.writeScalarUInt8Field
     · rw [readWord32Frame _ (by
           simp [offset, slotIndexEq, target]
           omega)]
-      rw [readUInt32Frame _ (by
-          right
-          simp [offset, slotIndexEq, target]
-          omega)]
     · rfl
   have usizeFieldFrame (index : Nat) :
       readUSizeField result address index = readUSizeField state address index := by
@@ -1153,7 +1139,7 @@ theorem ConstructorObjectRel.writeScalarUInt8Field
     rw [constructorHeaderAfter, constructorHeaderBefore]
     simp only [Bind.bind, Except.bind]
     split <;> rename_i inBounds
-    · rw [readUInt64Frame _ (by
+    · rw [readUInt32Frame _ (by
           right
           simp [offset, slotIndexEq, objectCount, target]
           omega)]
@@ -1577,10 +1563,6 @@ theorem ConstructorObjectRel.writeScalarUInt16Field
     · rw [readWord32Frame _ (by
           simp [offset, slotIndexEq, target]
           omega)]
-      rw [readUInt32Frame _ (by
-          right
-          simp [offset, slotIndexEq, target]
-          omega)]
     · rfl
   have usizeFieldFrame (index : Nat) :
       readUSizeField result address index = readUSizeField state address index := by
@@ -1588,7 +1570,7 @@ theorem ConstructorObjectRel.writeScalarUInt16Field
     rw [constructorHeaderAfter, constructorHeaderBefore]
     simp only [Bind.bind, Except.bind]
     split <;> rename_i inBounds
-    · rw [readUInt64Frame _ (by
+    · rw [readUInt32Frame _ (by
           right
           simp [offset, slotIndexEq, objectCount, target]
           omega)]

@@ -17,7 +17,8 @@ export const PRETTY_M_OWNERSHIP_VERSION =
 const PAGE_BYTES = 65536;
 const HEAP_BASE = 1024;
 const HEADER_BYTES = 32;
-const SLOT_BYTES = 8;
+const OBJECT_SLOT_BYTES = 4;
+const NATURAL_LIMB_BYTES = 8;
 const MAX_IMMEDIATE_PAYLOAD = 0x7fffffffn;
 const MAX_TAGGED_PAYLOAD = 0x7fffffffffffffffn;
 const MIN_SIGNED_32 = -0x80000000n;
@@ -200,7 +201,7 @@ function naturalPlan(value) {
     representation: "natural",
     value,
     limbs: magnitude,
-    bytes: align8(HEADER_BYTES + SLOT_BYTES * magnitude.length),
+    bytes: align8(HEADER_BYTES + NATURAL_LIMB_BYTES * magnitude.length),
   };
 }
 
@@ -219,7 +220,7 @@ function integerPlan(value) {
     value,
     negative,
     limbs: magnitude,
-    bytes: align8(HEADER_BYTES + SLOT_BYTES * magnitude.length),
+    bytes: align8(HEADER_BYTES + NATURAL_LIMB_BYTES * magnitude.length),
   };
 }
 
@@ -301,7 +302,7 @@ function normalizeFormat(root, maximumNodes) {
           kind: "nest",
           indent: indentPlan,
           body: undefined,
-          bytes: 48,
+          bytes: 40,
         };
         totalBytes = checkedTotal(totalBytes,
           node.bytes + indentPlan.bytes, "Format input");
@@ -313,7 +314,7 @@ function normalizeFormat(root, maximumNodes) {
           kind: "append",
           left: undefined,
           right: undefined,
-          bytes: 48,
+          bytes: 40,
         };
         totalBytes = checkedTotal(totalBytes, node.bytes, "Format input");
         break;
@@ -323,7 +324,7 @@ function normalizeFormat(root, maximumNodes) {
           kind: "group",
           behavior: normalizeBehavior(value.behavior),
           body: undefined,
-          bytes: 48,
+          bytes: 40,
         };
         totalBytes = checkedTotal(totalBytes, node.bytes, "Format input");
         break;
@@ -334,7 +335,7 @@ function normalizeFormat(root, maximumNodes) {
           kind: "tag",
           tag: tagPlan,
           body: undefined,
-          bytes: 48,
+          bytes: 40,
         };
         totalBytes = checkedTotal(totalBytes,
           node.bytes + tagPlan.bytes, "Format input");
@@ -415,7 +416,6 @@ function writeHeader(view, address, {
 
 function writeWord(view, address, word) {
   view.setUint32(address, u32(word), true);
-  view.setUint32(address + 4, 0, true);
 }
 
 function readU32(view, address, label) {
@@ -458,10 +458,7 @@ function readHeader(view, word, label) {
 }
 
 function readWord(view, address, label) {
-  const result = readU32(view, address, label);
-  requireCondition(readU32(view, address + 4, label) === 0,
-    `${label} has nonzero word padding`);
-  return result;
+  return readU32(view, address, label);
 }
 
 function readConstructor(view, word, tag, fields, label) {
@@ -474,7 +471,7 @@ function readConstructor(view, word, tag, fields, label) {
     header.aux2 === 0 && header.aux3 === 0,
   `${label} has an unexpected constructor layout`);
   return Array.from({ length: fields }, (_, index) =>
-    readWord(view, header.address + HEADER_BYTES + SLOT_BYTES * index,
+    readWord(view, header.address + HEADER_BYTES + OBJECT_SLOT_BYTES * index,
       `${label} field ${index}`));
 }
 
@@ -493,12 +490,12 @@ function readNatural(view, word, label) {
   }
   requireCondition(!header.persistent && header.aux0 === 2 &&
     header.aux1 > 0 &&
-    header.bytes === align8(HEADER_BYTES + SLOT_BYTES * header.aux1),
+    header.bytes === align8(HEADER_BYTES + NATURAL_LIMB_BYTES * header.aux1),
   `${label} has a malformed multi-limb Natural`);
   let result = 0n;
   for (let index = header.aux1 - 1; index >= 0; --index) {
     result = (result << 64n) +
-      view.getBigUint64(header.address + HEADER_BYTES + SLOT_BYTES * index, true);
+      view.getBigUint64(header.address + HEADER_BYTES + NATURAL_LIMB_BYTES * index, true);
   }
   return result;
 }
@@ -552,7 +549,7 @@ function encodeNumberPlan(plan, allocate, view) {
     fail(`unknown numeric representation ${plan.representation}`);
   }
   for (let index = 0; index < plan.limbs.length; index += 1) {
-    view.setBigUint64(address + HEADER_BYTES + SLOT_BYTES * index,
+    view.setBigUint64(address + HEADER_BYTES + NATURAL_LIMB_BYTES * index,
       plan.limbs[index], true);
   }
   return address;
@@ -771,6 +768,7 @@ export class PrettyMAdapter {
             aux1: 1,
           });
           writeWord(view, node.word + HEADER_BYTES, node.textWord);
+          view.setUint32(node.word + HEADER_BYTES + OBJECT_SLOT_BYTES, 0, true);
           break;
         case "nest":
           writeHeader(view, node.word, {
@@ -780,7 +778,7 @@ export class PrettyMAdapter {
             aux1: 2,
           });
           writeWord(view, node.word + HEADER_BYTES, node.indentWord);
-          writeWord(view, node.word + HEADER_BYTES + SLOT_BYTES, node.body.word);
+          writeWord(view, node.word + HEADER_BYTES + OBJECT_SLOT_BYTES, node.body.word);
           break;
         case "append":
           writeHeader(view, node.word, {
@@ -790,7 +788,7 @@ export class PrettyMAdapter {
             aux1: 2,
           });
           writeWord(view, node.word + HEADER_BYTES, node.left.word);
-          writeWord(view, node.word + HEADER_BYTES + SLOT_BYTES, node.right.word);
+          writeWord(view, node.word + HEADER_BYTES + OBJECT_SLOT_BYTES, node.right.word);
           break;
         case "group":
           writeHeader(view, node.word, {
@@ -802,9 +800,7 @@ export class PrettyMAdapter {
           });
           writeWord(view, node.word + HEADER_BYTES, node.body.word);
           view.setUint32(
-            node.word + HEADER_BYTES + SLOT_BYTES, node.behavior, true);
-          view.setUint32(
-            node.word + HEADER_BYTES + SLOT_BYTES + 4, 0, true);
+            node.word + HEADER_BYTES + OBJECT_SLOT_BYTES, node.behavior, true);
           break;
         case "tag":
           writeHeader(view, node.word, {
@@ -814,7 +810,7 @@ export class PrettyMAdapter {
             aux1: 2,
           });
           writeWord(view, node.word + HEADER_BYTES, node.tagWord);
-          writeWord(view, node.word + HEADER_BYTES + SLOT_BYTES, node.body.word);
+          writeWord(view, node.word + HEADER_BYTES + OBJECT_SLOT_BYTES, node.body.word);
           break;
         default:
           fail(`raw encoder reached unknown Format kind ${node.kind}`);

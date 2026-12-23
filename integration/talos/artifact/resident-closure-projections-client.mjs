@@ -44,7 +44,7 @@ function expectTrap(action, label) {
 const BITS = new DataView(new ArrayBuffer(8));
 
 function sameCapture(kind, actual, expected) {
-  if (kind === "uint64" || kind === "usize") {
+  if (kind === "uint64") {
     return BigInt.asUintN(64, actual) === BigInt.asUintN(64, expected);
   }
   if (kind === "float32") {
@@ -66,7 +66,7 @@ function rawCapture(kind, ordinal) {
   if (kind === "float32") return Math.fround(-13.25 - ordinal);
   if (kind === "float") return -0;
   if (kind === "uint64") return 0xfedcba9876543210n + BigInt(ordinal);
-  if (kind === "usize") return 0x8123456789abcdefn + BigInt(ordinal);
+  if (kind === "usize") return (0x81234567 + ordinal) | 0;
   return 0x100001 + ordinal * 17;
 }
 
@@ -76,7 +76,7 @@ function writeRawCapture(view, address, kind, value) {
     view.setUint32(address + 4, 0, true);
   } else if (kind === "float") {
     view.setFloat64(address, value, true);
-  } else if (kind === "uint64" || kind === "usize") {
+  } else if (kind === "uint64") {
     view.setBigUint64(address, value, true);
   } else {
     view.setUint32(address, value, true);
@@ -154,7 +154,7 @@ function concreteValue(host, kind, ordinal, leaf) {
     case "uint16": return 0x8000 + ordinal;
     case "uint32": return (0xf0000000 + ordinal) | 0;
     case "uint64": return BigInt.asIntN(64, 0xfedcba9876543210n + BigInt(ordinal));
-    case "usize": return BigInt.asIntN(64, 0x8123456789abcdefn + BigInt(ordinal));
+    case "usize": return (0x81234567 + ordinal) | 0;
     case "float32": return Math.fround(ordinal + 0.25);
     case "float": return -(ordinal + 0.5);
     default: throw new Error(`unsupported closure capture test kind: ${kind}`);

@@ -908,7 +908,7 @@ theorem ClosureObjectRel.allocationFrame
       function arity captureKinds semantic)
     (frame : before.AllocationFrame after address bytes)
     (minimum : headerBytes ≤ bytes)
-    (capturesFit : headerBytes + target.semanticSlotBytes * semantic.size ≤ bytes) :
+    (capturesFit : headerBytes + captureSlotBytes * semantic.size ≤ bytes) :
     ClosureObjectRel after witness dispatch descriptors address function arity
       captureKinds semantic := by
   refine {
@@ -926,8 +926,8 @@ theorem ClosureObjectRel.allocationFrame
     obtain ⟨lane, readBefore, laneRelated⟩ :=
       related.captures index kind value kindAt valueAt
     obtain ⟨indexLt, _⟩ := Array.getElem?_eq_some_iff.mp valueAt
-    have slotFits : headerBytes + target.semanticSlotBytes * index + 8 ≤ bytes := by
-      simp [target] at capturesFit ⊢
+    have slotFits : headerBytes + captureSlotBytes * index + 8 ≤ bytes := by
+      simp [captureSlotBytes] at capturesFit ⊢
       omega
     refine ⟨lane, ?_, laneRelated⟩
     rw [LinearMemory.readClosureCapture_of_byteFrame
@@ -935,12 +935,12 @@ theorem ClosureObjectRel.allocationFrame
     · exact readBefore
     · intro offset offsetLt
       change after.memory.readByte
-          (address.value + headerBytes + target.semanticSlotBytes * index + offset) =
+          (address.value + headerBytes + captureSlotBytes * index + offset) =
         before.memory.readByte
-          (address.value + headerBytes + target.semanticSlotBytes * index + offset)
-      rw [show address.value + headerBytes + target.semanticSlotBytes * index + offset =
+          (address.value + headerBytes + captureSlotBytes * index + offset)
+      rw [show address.value + headerBytes + captureSlotBytes * index + offset =
           address.value +
-            (headerBytes + target.semanticSlotBytes * index + offset) by omega]
+            (headerBytes + captureSlotBytes * index + offset) by omega]
       exact frame.readByte _ (by omega)
 
 /-- A complete descriptor-allocation frame preserves the packaged semantic
@@ -965,7 +965,7 @@ theorem ClosureCellRel.allocationFrame
       subst regionHeader
       have requiredFits :
           align8 (headerBytes +
-            target.semanticSlotBytes * actualHeader.aux2.toNat) ≤
+            captureSlotBytes * actualHeader.aux2.toNat) ≤
               actualHeader.allocationBytes.toNat := by
         obtain ⟨metadata, metadataRead, _, _, _, _⟩ := objectRelated.metadata
         have closureHeaderSuccess : ∃ decoded,
@@ -989,15 +989,11 @@ theorem ClosureCellRel.allocationFrame
         simp only [if_true] at check
         split at check
         · rename_i valid
-          have validProp : actualHeader.aux2.toNat < actualHeader.aux1.toNat ∧
-              align8 (headerBytes +
-                target.semanticSlotBytes * actualHeader.aux2.toNat) ≤
-                  actualHeader.allocationBytes.toNat := by
-            simpa using valid
-          exact validProp.2
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at valid
+          exact valid.2
         · contradiction
       have capturesFit :
-          headerBytes + target.semanticSlotBytes * captures.size ≤
+          headerBytes + captureSlotBytes * captures.size ≤
             actualHeader.allocationBytes.toNat := by
         rw [← fixedCount]
         exact Nat.le_trans (align8_ge _) requiredFits
@@ -1013,21 +1009,21 @@ theorem MemoryState.AllocationFrame.readNaturalLimbs
     {before after : MemoryState} {address : Word32} {bytes : Nat}
     (frame : before.AllocationFrame after address bytes)
     (index count : Nat)
-    (owned : headerBytes + target.semanticSlotBytes * (index + count) ≤ bytes) :
+    (owned : headerBytes + naturalLimbBytes * (index + count) ≤ bytes) :
     Fir.Wasm.Concrete.readNaturalLimbs after.memory address.value index count =
       Fir.Wasm.Concrete.readNaturalLimbs before.memory address.value index count := by
   induction count generalizing index with
   | zero => rfl
   | succ count ih =>
       unfold Fir.Wasm.Concrete.readNaturalLimbs
-      rw [show address.value + headerBytes + target.semanticSlotBytes * index =
-        address.value + (headerBytes + target.semanticSlotBytes * index) by omega]
+      rw [show address.value + headerBytes + naturalLimbBytes * index =
+        address.value + (headerBytes + naturalLimbBytes * index) by omega]
       rw [frame.readUInt64
-        (offset := headerBytes + target.semanticSlotBytes * index) (by
-          simp [target] at owned ⊢
+        (offset := headerBytes + naturalLimbBytes * index) (by
+          simp [naturalLimbBytes] at owned ⊢
           omega)]
       rw [ih (index + 1) (by
-        simp [target] at owned ⊢
+        simp [naturalLimbBytes] at owned ⊢
         omega)]
 
 theorem MemoryState.AllocationFrame.readNatural_eq
@@ -1035,7 +1031,7 @@ theorem MemoryState.AllocationFrame.readNatural_eq
     (frame : before.AllocationFrame after address header.allocationBytes.toNat)
     (headerRead : before.readLiveHeader address = .ok header)
     (limbsFit : headerBytes +
-      target.semanticSlotBytes * header.aux1.toNat ≤
+      naturalLimbBytes * header.aux1.toNat ≤
         header.allocationBytes.toNat) :
     Fir.Wasm.Concrete.readNatural after address =
       Fir.Wasm.Concrete.readNatural before address := by
@@ -1088,17 +1084,17 @@ theorem NaturalValidatorAdmission.allocationFrame
     limbAt := by
       intro offset limb limbAt
       have offsetLt := (List.getElem?_eq_some_iff.mp limbAt).1
-      have owned : headerBytes + target.semanticSlotBytes * offset + 8 ≤
+      have owned : headerBytes + naturalLimbBytes * offset + 8 ≤
           header.allocationBytes.toNat := by
         rw [related.allocationBytes]
-        simp [target] at offsetLt ⊢
+        simp [naturalLimbBytes] at offsetLt ⊢
         omega
       rw [show address.value + headerBytes +
-          target.semanticSlotBytes * offset =
+          naturalLimbBytes * offset =
         address.value + (headerBytes +
-          target.semanticSlotBytes * offset) by omega]
+          naturalLimbBytes * offset) by omega]
       rw [frame.readUInt64
-        (offset := headerBytes + target.semanticSlotBytes * offset) owned]
+        (offset := headerBytes + naturalLimbBytes * offset) owned]
       simpa [Nat.add_assoc] using related.limbAt offset limb limbAt
     heapBacked := related.heapBacked
     ownership := related.ownership
@@ -1109,7 +1105,7 @@ theorem MemoryState.AllocationFrame.readInteger_eq
     (frame : before.AllocationFrame after address header.allocationBytes.toNat)
     (headerRead : before.readLiveHeader address = .ok header)
     (limbsFit : headerBytes +
-      target.semanticSlotBytes * header.aux1.toNat ≤
+      naturalLimbBytes * header.aux1.toNat ≤
         header.allocationBytes.toNat) :
     Fir.Wasm.Concrete.readInteger after address =
       Fir.Wasm.Concrete.readInteger before address := by
@@ -1478,7 +1474,7 @@ theorem ConstructorObjectRel.allocationFrame
       have semanticSize := related.semanticObjectFields
       omega
     have fieldOwned :
-        headerBytes + target.semanticSlotBytes * index + 8 ≤
+        headerBytes + target.semanticSlotBytes * index + 4 ≤
           (ConstructorLayout.ofInfo info).allocationBytes := by
       have layoutBound := align8_ge
         (headerBytes + target.semanticSlotBytes * (info.size + info.usize) + info.ssize)
@@ -1498,15 +1494,7 @@ theorem ConstructorObjectRel.allocationFrame
         rw [show address.value + headerBytes + target.semanticSlotBytes * index =
           address.value + (headerBytes + target.semanticSlotBytes * index) by omega]
         exact frame.readWord32 (by omega)
-      have paddingFrame :
-          after.memory.readUInt32
-              (address.value + headerBytes + target.semanticSlotBytes * index + 4) =
-            before.memory.readUInt32
-              (address.value + headerBytes + target.semanticSlotBytes * index + 4) := by
-        rw [show address.value + headerBytes + target.semanticSlotBytes * index + 4 =
-          address.value + (headerBytes + target.semanticSlotBytes * index + 4) by omega]
-        exact frame.readUInt32 (by omega)
-      rw [wordFrame, paddingFrame]
+      rw [wordFrame]
       simp only [if_pos indexLt]
     exact ⟨word, by rw [operationEq]; exact fieldBefore, valueRelated⟩
   · intro index value valueAt
@@ -1515,7 +1503,7 @@ theorem ConstructorObjectRel.allocationFrame
       have semanticSize := related.semanticUSizeFields
       omega
     have fieldOwned :
-        headerBytes + target.semanticSlotBytes * (info.size + index) + 8 ≤
+        headerBytes + target.semanticSlotBytes * (info.size + index) + 4 ≤
           (ConstructorLayout.ofInfo info).allocationBytes := by
       have layoutBound := align8_ge
         (headerBytes + target.semanticSlotBytes * (info.size + info.usize) + info.ssize)
@@ -1531,7 +1519,7 @@ theorem ConstructorObjectRel.allocationFrame
           target.semanticSlotBytes * (info.size + index) =
         address.value + (headerBytes +
           target.semanticSlotBytes * (info.size + index)) by omega]
-      rw [frame.readUInt64
+      rw [frame.readUInt32
         (offset := headerBytes + target.semanticSlotBytes * (info.size + index))
         fieldOwned]
     rw [operationEq]
@@ -1574,7 +1562,7 @@ theorem BoxedObjectRel.allocationFrame
   have headerAfter : after.readLiveHeader address = .ok header := by
     rw [frame.readLiveHeader minimum]
     exact related.headerRead
-  have payloadFits : headerBytes + target.semanticSlotBytes ≤
+  have payloadFits : headerBytes + boxedPayloadBytes ≤
       header.allocationBytes.toNat := by
     rw [related.allocationBytes]
     exact align8_ge _
@@ -1582,7 +1570,7 @@ theorem BoxedObjectRel.allocationFrame
       after.memory.readUInt64 (address.value + headerBytes) =
         before.memory.readUInt64 (address.value + headerBytes) := by
     simpa using frame.readUInt64 (offset := headerBytes) (by
-      simpa [target] using payloadFits)
+      simpa [boxedPayloadBytes] using payloadFits)
   have decoderEq : readBoxedScalar after kind address =
       readBoxedScalar before kind address := by
     unfold readBoxedScalar
@@ -1624,7 +1612,7 @@ theorem IntegerObjectRel.allocationFrame
     rw [frame.readLiveHeader minimum]
     exact related.headerRead
   have limbsFit : headerBytes +
-      target.semanticSlotBytes * header.aux1.toNat ≤
+      naturalLimbBytes * header.aux1.toNat ≤
         header.allocationBytes.toNat := by
     rw [related.limbCount, related.allocationBytes]
     exact align8_ge _
@@ -2539,7 +2527,7 @@ theorem OwnershipValueRel.retainClosureCaptureStep
                 simpa using heap.incrementReference_tagged taggedRelated 1 true
       | erased =>
           exact .inr ⟨retainClosureCapture_zero state, rfl⟩
-      | reuseNone | reuseSome | uint8 | uint16 | uint32 =>
+      | reuseNone | reuseSome | uint8 | uint16 | uint32 | usize =>
           simp [AbiKind.isObjectField] at admissible
 
 /-- Resource precondition for an ordered semantic retain fold. It asks for

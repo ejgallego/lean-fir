@@ -4663,7 +4663,7 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(plan.provider_configs, (provider_path.resolve(),))
         self.assertEqual(plan.pairs, (("native", "v8"),))
         self.assertEqual(
-            plan.exclude_tags, ("wasm-generation-pending",)
+            plan.exclude_tags, ("bits64-only", "wasm-generation-pending")
         )
         adapter = harness.external_adapter_from_config(adapter_path)
         self.assertEqual(adapter.name, "v8")
@@ -4788,7 +4788,7 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(plan.adapter_configs, (adapter_path.resolve(),))
         self.assertEqual(plan.provider_configs, (provider_path.resolve(),))
         self.assertEqual(
-            plan.exclude_tags, ("wasm-generation-pending",)
+            plan.exclude_tags, ("bits64-only", "wasm-generation-pending")
         )
         self.assertEqual(
             plan.pairs,

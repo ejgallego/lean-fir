@@ -18,6 +18,6 @@ export async function checkResidentPlatform(bytes) {
   const { exports } = await WebAssembly.instantiate(module, {});
   equal(typeof exports.fir_ext_System_Platform_getNumBits, "function",
     "missing System.Platform.getNumBits helper");
-  equal(exports.fir_ext_System_Platform_getNumBits(1) >>> 0, 129,
+  equal(exports.fir_ext_System_Platform_getNumBits(1) >>> 0, 65,
     "System.Platform.getNumBits physical Nat result");
 }

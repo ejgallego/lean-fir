@@ -12,12 +12,14 @@ theorem ConstructorObjectRel.writeUSizeField
     {info : LCNF.CtorInfo} {fieldKinds : Array AbiKind}
     {semantic : ConstructorObject}
     (related : ConstructorObjectRel state witness address info fieldKinds semantic)
-    (index : Nat) (value : UInt64) (indexValid : index < info.usize) :
+    (index : Nat) (value : UInt32) (semanticValue : UInt64)
+    (encoded : value.toNat = semanticValue.toNat)
+    (indexValid : index < info.usize) :
     ∃ result,
       Fir.Wasm.Concrete.writeUSizeField state address index value = .ok result ∧
       ConstructorObjectRel result witness address info fieldKinds
         { semantic with
-          usizeFields := semantic.usizeFields.set index value (by
+          usizeFields := semantic.usizeFields.set index semanticValue (by
             rw [related.semanticUSizeFields]
             exact indexValid) } := by
   let header := related.header.choose
@@ -44,7 +46,7 @@ theorem ConstructorObjectRel.writeUSizeField
   have offsetEq : offset = address.value + headerBytes +
       target.semanticSlotBytes * (info.size + index) := by
     simp [offset, objectCount]
-  have writeInBounds : offset + 7 < state.memory.size := by
+  have writeInBounds : offset + 3 < state.memory.size := by
     have layoutBound := align8_ge
       (headerBytes + target.semanticSlotBytes * (info.size + info.usize) + info.ssize)
     have layoutInMemory :
@@ -55,18 +57,8 @@ theorem ConstructorObjectRel.writeUSizeField
     rw [offsetEq]
     simp [ConstructorLayout.ofInfo, target] at layoutInMemory layoutBound ⊢
     omega
-  obtain ⟨middle, lowWrite, middleSize, _, _, _, _, _⟩ :=
-    LinearMemory.writeUInt32_spec state.memory offset value.toUInt32 (by omega)
-  obtain ⟨memory, highWrite, memorySize, _, _, _, _, _⟩ :=
-    LinearMemory.writeUInt32_spec middle (offset + 4)
-      (value >>> (32 : UInt64)).toUInt32 (by omega)
-  have fieldWrite : state.memory.writeUInt64 offset value = .ok memory := by
-    unfold LinearMemory.writeUInt64
-    rw [lowWrite]
-    change middle.writeUInt32 (offset + 4) (value >>> (32 : UInt64)).toUInt32 =
-      .ok memory
-    exact highWrite
-  have finalSize : memory.size = state.memory.size := memorySize.trans middleSize
+  obtain ⟨memory, fieldWrite, finalSize, _, _, _, _, _⟩ :=
+    LinearMemory.writeUInt32_spec state.memory offset value writeInBounds
   let result : MemoryState := { state with memory }
   have operation : Fir.Wasm.Concrete.writeUSizeField state address index value =
       .ok result := by
@@ -76,24 +68,21 @@ theorem ConstructorObjectRel.writeUSizeField
     simp [indexValid, usizeCount, objectCount]
     rw [← offsetEq]
     change (do
-      let memory ← liftMemory (state.memory.writeUInt64 offset value)
+      let memory ← liftMemory (state.memory.writeUInt32 offset value)
       return ({ state with memory } : MemoryState)) = .ok result
     rw [fieldWrite]
     rfl
   have readUInt32Frame (other : Nat)
-      (disjoint : offset + 7 < other ∨ other + 3 < offset) :
+      (disjoint : offset + 3 < other ∨ other + 3 < offset) :
       memory.readUInt32 other = state.memory.readUInt32 other :=
-    LinearMemory.readUInt32_of_writeUInt64_eq_ok_other state.memory memory offset other
+    LinearMemory.readUInt32_of_writeUInt32_eq_ok_other state.memory memory offset other
       value writeInBounds fieldWrite disjoint
-  have readByteFrame (other : Nat) (afterField : offset + 7 < other) :
+  have readByteFrame (other : Nat) (afterField : offset + 3 < other) :
       memory.readByte other = state.memory.readByte other := by
-    rw [LinearMemory.readByte_of_writeUInt32_eq_ok middle memory (offset + 4)
-      (value >>> (32 : UInt64)).toUInt32 (by omega) highWrite other
+    rw [LinearMemory.readByte_of_writeUInt32_eq_ok state.memory memory offset
+      value writeInBounds fieldWrite other
       (by omega) (by omega) (by omega) (by omega)]
-    rw [LinearMemory.readByte_of_writeUInt32_eq_ok state.memory middle offset
-      value.toUInt32 (by omega) lowWrite other
-      (by omega) (by omega) (by omega) (by omega)]
-  have readUInt16Frame (other : Nat) (afterField : offset + 7 < other) :
+  have readUInt16Frame (other : Nat) (afterField : offset + 3 < other) :
       memory.readUInt16 other = state.memory.readUInt16 other := by
     unfold LinearMemory.readUInt16
     rw [readByteFrame other afterField]
@@ -146,12 +135,8 @@ theorem ConstructorObjectRel.writeUSizeField
       (address.value + headerBytes + target.semanticSlotBytes * fieldIndex) (by
         simp [offset, target]
         omega)]
-    rw [readUInt32Frame
-      (address.value + headerBytes + target.semanticSlotBytes * fieldIndex + 4) (by
-        simp [offset, target]
-        omega)]
   have readUInt64Frame (other : Nat)
-      (disjoint : offset + 7 < other ∨ other + 7 < offset) :
+      (disjoint : offset + 3 < other ∨ other + 7 < offset) :
       memory.readUInt64 other = state.memory.readUInt64 other := by
     unfold LinearMemory.readUInt64
     rw [readUInt32Frame other (by omega)]
@@ -162,8 +147,8 @@ theorem ConstructorObjectRel.writeUSizeField
     simp only [Bind.bind, Except.bind]
     simp [indexValid, usizeCount, objectCount]
     rw [← offsetEq]
-    change liftMemory (memory.readUInt64 offset) = .ok value
-    rw [LinearMemory.readUInt64_of_writeUInt64_eq_ok state.memory memory offset value
+    change liftMemory (memory.readUInt32 offset) = .ok value
+    rw [LinearMemory.readUInt32_of_writeUInt32_eq_ok state.memory memory offset value
       writeInBounds fieldWrite]
     rfl
   have usizeFieldFrame (other : Nat) (otherValid : other < info.usize)
@@ -174,7 +159,7 @@ theorem ConstructorObjectRel.writeUSizeField
     simp only [Bind.bind, Except.bind]
     rw [usizeCount, objectCount]
     simp [otherValid]
-    rw [readUInt64Frame
+    rw [readUInt32Frame
       (address.value + headerBytes + target.semanticSlotBytes * (info.size + other)) (by
         rw [offsetEq]
         simp [target]
@@ -347,18 +332,18 @@ theorem ConstructorObjectRel.writeUSizeField
       related.objectFields fieldIndex kind semanticValue kindAt valueAt
     exact ⟨word, by rw [objectFieldFrame fieldIndex fieldValid]; exact readBefore,
       valueRelated⟩
-  · intro other semanticValue valueAt
+  · intro other entryValue valueAt
     have semanticIndexValid : index < semantic.usizeFields.size := by
       rw [related.semanticUSizeFields]
       exact indexValid
     by_cases same : other = index
     · subst other
-      have valueEq : semanticValue = value := by
+      have valueEq : entryValue = semanticValue := by
         rw [Array.getElem?_set_self semanticIndexValid] at valueAt
         exact (Option.some.inj valueAt).symm
-      subst semanticValue
-      exact usizeFieldSame
-    · have oldValueAt : semantic.usizeFields[other]? = some semanticValue := by
+      subst entryValue
+      exact ⟨value, usizeFieldSame, encoded⟩
+    · have oldValueAt : semantic.usizeFields[other]? = some entryValue := by
         rw [Array.getElem?_set_ne semanticIndexValid (Ne.symm same)] at valueAt
         exact valueAt
       have otherValid : other < info.usize := by
@@ -366,6 +351,6 @@ theorem ConstructorObjectRel.writeUSizeField
         rw [related.semanticUSizeFields] at *
         omega
       rw [usizeFieldFrame other otherValid same]
-      exact related.usizeFields other semanticValue oldValueAt
+      exact related.usizeFields other entryValue oldValueAt
 
 end Fir.Wasm.Concrete

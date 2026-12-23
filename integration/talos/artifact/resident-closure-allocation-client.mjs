@@ -39,14 +39,14 @@ function allocationCases(retained) {
     ["resident_closure_empty", [], [2, 2, 1, 32, 1, 3, 0, 1]],
     ["resident_closure_tagged", [], [2, 2, 1, 32, 1, 3, 0, 1]],
     ["resident_closure_shared_shape", [], [2, 2, 1, 32, 0, 5, 0, 1]],
-    ["resident_closure_captured", [43, 255, 0x0123456789abcdefn],
+    ["resident_closure_captured", [43, 255, 0x89abcdef],
       [2, 2, 1, 56, 1, 4, 3, 2]],
     ...["resident_closure_mixed_bits", "resident_closure_mixed_tobject_bits",
       "resident_closure_mixed_tagged_bits"].flatMap((entry) =>
       floatBits.map(([f32, f64]) => [
       entry,
       [retained, 43, 9, 0, 255, 65535, 0xfedcba98,
-        0xfedcba9876543210n, 0x0123456789abcdefn, f32, f64],
+        0xfedcba9876543210n, 0x89abcdef, f32, f64],
       [2, 2, 1, 120, 1, 12, 11, 4],
     ])),
   ];
@@ -217,7 +217,7 @@ export async function checkResidentClosureAllocation(bytes, referenceBytes) {
   const captured = exports.resident_closure_captured(
     43,
     255,
-    0x0123456789abcdefn,
+    0x89abcdef,
   );
   equal(captured, 1056, "captured closure returned the wrong address");
   equal(exports.fir_heap_frontier(), 1112,
@@ -233,8 +233,10 @@ export async function checkResidentClosureAllocation(bytes, referenceBytes) {
     "captured UInt8 slot drifted");
   equal(u32(exports.memory, captured + 44), 0,
     "captured UInt8 high padding is nonzero");
-  equal(u64(exports.memory, captured + 48), 0x0123456789abcdefn,
+  equal(u32(exports.memory, captured + 48), 0x89abcdef,
     "captured usize slot drifted");
+  equal(u32(exports.memory, captured + 52), 0,
+    "captured usize high padding is nonzero");
   equal(u32(exports.memory, 0), 0xdecafbad,
     "captured closure changed the reserved word");
 
@@ -286,7 +288,7 @@ export async function checkResidentClosureAllocation(bytes, referenceBytes) {
   const concreteCaptured = concrete.resident_closure_captured(
     43,
     255,
-    0x0123456789abcdefn,
+    0x89abcdef,
   );
   const concreteSharedShape = concrete.resident_closure_shared_shape();
   const emptyMetadata = host.closureMetadata(concreteEmpty);
@@ -337,7 +339,7 @@ export async function checkResidentClosureAllocation(bytes, referenceBytes) {
   equal(host.closureProj(
     projection(2, "usize"),
     [concreteCaptured],
-  ), 0x0123456789abcdefn,
+  ) >>> 0, 0x89abcdef,
   "ConcreteHost usize capture projection drifted");
 
   const poisoned = await WebAssembly.instantiate(module, {});

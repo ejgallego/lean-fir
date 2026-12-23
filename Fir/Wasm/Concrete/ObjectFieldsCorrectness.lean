@@ -12,9 +12,6 @@ structure WriteObjectFieldsPost (before after : LinearMemory)
   fieldAt : ∀ offset field,
     fields[offset]? = some field →
     after.readWord32 (objectFieldAddress base (index + offset)) = .ok field
-  paddingAt : ∀ offset field,
-    fields[offset]? = some field →
-    after.readUInt32 (objectFieldAddress base (index + offset) + 4) = .ok 0
   wordFrame : ∀ other,
     other + 4 ≤ objectFieldAddress base index ∨
       objectFieldAddress base (index + fields.length) ≤ other →
@@ -33,9 +30,7 @@ theorem writeObjectFields_spec (memory : LinearMemory) (base index : Nat)
   induction fields generalizing memory index with
   | nil =>
       refine ⟨memory, rfl, ?_⟩
-      refine ⟨rfl, ?_, ?_, ?_, ?_⟩
-      · intro offset field atOffset
-        simp at atOffset
+      refine ⟨rfl, ?_, ?_, ?_⟩
       · intro offset field atOffset
         simp at atOffset
       · intro other _
@@ -51,32 +46,21 @@ theorem writeObjectFields_spec (memory : LinearMemory) (base index : Nat)
       obtain ⟨lowMemory, lowWrite, lowSize, _, _, _, _, lowByteFrame⟩ :=
         LinearMemory.writeUInt32_spec memory slot (UInt32.ofNat field.value)
           lowInBounds
-      have paddingInBounds : slot + 4 + 3 < lowMemory.size := by
-        simp only [List.length_cons] at inBounds
-        simp [slot, objectFieldAddress, target] at inBounds ⊢
-        omega
-      obtain ⟨slotMemory, paddingWrite, slotSize, _, _, _, _, paddingByteFrame⟩ :=
-        LinearMemory.writeUInt32_spec lowMemory (slot + 4) 0 paddingInBounds
       have tailInBounds :
-          objectFieldAddress base (index + 1 + rest.length) ≤ slotMemory.size := by
+          objectFieldAddress base (index + 1 + rest.length) ≤ lowMemory.size := by
         simp only [List.length_cons] at inBounds
         simp [objectFieldAddress, target] at inBounds ⊢
         omega
       obtain ⟨result, tailWrite, tailPost⟩ :=
-        ih slotMemory (index + 1) tailInBounds
+        ih lowMemory (index + 1) tailInBounds
       refine ⟨result, ?_, ?_⟩
       · unfold writeObjectFields
         change (do
           let memory ← memory.writeUInt32 slot (UInt32.ofNat field.value)
-          let memory ← memory.writeUInt32 (slot + 4) 0
           writeObjectFields memory base (index + 1) rest) = .ok result
         rw [lowWrite]
-        change (do
-          let memory ← lowMemory.writeUInt32 (slot + 4) 0
-          writeObjectFields memory base (index + 1) rest) = .ok result
-        rw [paddingWrite]
         exact tailWrite
-      · refine ⟨tailPost.size.trans (slotSize.trans lowSize), ?_, ?_, ?_, ?_⟩
+      · refine ⟨tailPost.size.trans lowSize, ?_, ?_, ?_⟩
         · intro offset item atOffset
           cases offset with
           | zero =>
@@ -85,45 +69,18 @@ theorem writeObjectFields_spec (memory : LinearMemory) (base index : Nat)
               have lowRead : lowMemory.readWord32 slot = .ok field :=
                 LinearMemory.readWord32_of_writeWord32_eq_ok memory lowMemory slot field
                   lowInBounds lowWrite
-              have paddedRead : slotMemory.readWord32 slot = .ok field := by
-                unfold LinearMemory.readWord32
-                rw [LinearMemory.readUInt32_of_writeUInt32_eq_ok_other lowMemory
-                  slotMemory (slot + 4) slot 0 paddingInBounds paddingWrite (by omega)]
-                exact lowRead
               calc
                 result.readWord32 (objectFieldAddress base (index + 0)) =
-                    slotMemory.readWord32 slot := by
-                      change result.readWord32 slot = slotMemory.readWord32 slot
+                    lowMemory.readWord32 slot := by
+                      change result.readWord32 slot = lowMemory.readWord32 slot
                       unfold LinearMemory.readWord32
                       rw [tailPost.wordFrame slot (by
                         simp [slot, objectFieldAddress, target]
                         omega)]
-                _ = .ok field := paddedRead
+                _ = .ok field := lowRead
           | succ offset =>
               have restAt : rest[offset]? = some item := by simpa using atOffset
               have tailAt := tailPost.fieldAt offset item restAt
-              simpa [objectFieldAddress, target, Nat.add_assoc, Nat.succ_eq_add_one,
-                Nat.add_comm, Nat.add_left_comm] using tailAt
-        · intro offset item atOffset
-          cases offset with
-          | zero =>
-              simp at atOffset
-              subst item
-              have paddingRead : slotMemory.readUInt32 (slot + 4) = .ok 0 :=
-                LinearMemory.readUInt32_of_writeUInt32_eq_ok lowMemory slotMemory
-                  (slot + 4) 0 paddingInBounds paddingWrite
-              calc
-                result.readUInt32 (objectFieldAddress base (index + 0) + 4) =
-                    slotMemory.readUInt32 (slot + 4) := by
-                      change result.readUInt32 (slot + 4) =
-                        slotMemory.readUInt32 (slot + 4)
-                      rw [tailPost.wordFrame (slot + 4) (by
-                        simp [slot, objectFieldAddress, target]
-                        omega)]
-                _ = .ok 0 := paddingRead
-          | succ offset =>
-              have restAt : rest[offset]? = some item := by simpa using atOffset
-              have tailAt := tailPost.paddingAt offset item restAt
               simpa [objectFieldAddress, target, Nat.add_assoc, Nat.succ_eq_add_one,
                 Nat.add_comm, Nat.add_left_comm] using tailAt
         · intro other separated
@@ -133,18 +90,12 @@ theorem writeObjectFields_spec (memory : LinearMemory) (base index : Nat)
                 objectFieldAddress base (index + 1 + rest.length) ≤ other := by
             simp [objectFieldAddress, target] at separated ⊢
             omega
-          have paddingSeparated : slot + 4 + 3 < other ∨ other + 3 < slot + 4 := by
-            simp [slot, objectFieldAddress, target] at separated ⊢
-            omega
           have lowSeparated : slot + 3 < other ∨ other + 3 < slot := by
             simp [slot, objectFieldAddress, target] at separated ⊢
             omega
           calc
-            result.readUInt32 other = slotMemory.readUInt32 other :=
+            result.readUInt32 other = lowMemory.readUInt32 other :=
               tailPost.wordFrame other tailSeparated
-            _ = lowMemory.readUInt32 other :=
-              LinearMemory.readUInt32_of_writeUInt32_eq_ok_other lowMemory slotMemory
-                (slot + 4) other 0 paddingInBounds paddingWrite paddingSeparated
             _ = memory.readUInt32 other :=
               LinearMemory.readUInt32_of_writeUInt32_eq_ok_other memory lowMemory
                 slot other (UInt32.ofNat field.value) lowInBounds lowWrite lowSeparated
@@ -156,14 +107,8 @@ theorem writeObjectFields_spec (memory : LinearMemory) (base index : Nat)
             simp [objectFieldAddress, target] at separated ⊢
             omega
           calc
-            result.readByte other = slotMemory.readByte other :=
+            result.readByte other = lowMemory.readByte other :=
               tailPost.byteFrame other tailSeparated
-            _ = lowMemory.readByte other :=
-              paddingByteFrame other
-                (by simp [slot, objectFieldAddress, target] at separated ⊢; omega)
-                (by simp [slot, objectFieldAddress, target] at separated ⊢; omega)
-                (by simp [slot, objectFieldAddress, target] at separated ⊢; omega)
-                (by simp [slot, objectFieldAddress, target] at separated ⊢; omega)
             _ = memory.readByte other :=
               lowByteFrame other
                 (by simp [slot, objectFieldAddress, target] at separated ⊢; omega)
@@ -311,22 +256,14 @@ theorem readObjectField_of_writeObjectFields_at
   have fieldRead : memory.readWord32 (objectFieldAddress address.value index) =
       .ok field := by
     simpa only [Nat.zero_add] using post.fieldAt index field atIndex
-  have paddingRead :
-      memory.readUInt32 (objectFieldAddress address.value index + 4) = .ok 0 := by
-    simpa only [Nat.zero_add] using post.paddingAt index field atIndex
   have exactField : memory.readWord32
       (address.value + headerBytes + target.semanticSlotBytes * index) =
       .ok field := by
     simpa [objectFieldAddress] using fieldRead
-  have exactPadding : memory.readUInt32
-      (address.value + headerBytes + target.semanticSlotBytes * index + 4) =
-      .ok 0 := by
-    simpa [objectFieldAddress] using paddingRead
   unfold readObjectField
   rw [constructorHeaderAfter]
   simp only [Bind.bind, Except.bind]
-  simp [indexValid, exactField, exactPadding, liftMemory]
-  rfl
+  simp [indexValid, exactField, liftMemory]
 
 /-- Slots at or beyond the bulk writer's half-open interval continue to
 decode exactly as before. -/
@@ -371,30 +308,17 @@ theorem readObjectField_of_writeObjectFields_suffix
     right
     simp [objectFieldAddress, target]
     omega
-  have paddingFrame :
-      memory.readUInt32 (objectFieldAddress address.value index + 4) =
-        state.memory.readUInt32 (objectFieldAddress address.value index + 4) := by
-    apply post.wordFrame
-    right
-    simp [objectFieldAddress, target]
-    omega
   have lowFrame' :
       memory.readUInt32 (address.value + headerBytes +
         target.semanticSlotBytes * index) =
       state.memory.readUInt32 (address.value + headerBytes +
         target.semanticSlotBytes * index) := by
     simpa [objectFieldAddress] using lowFrame
-  have paddingFrame' :
-      memory.readUInt32 (address.value + headerBytes +
-        target.semanticSlotBytes * index + 4) =
-      state.memory.readUInt32 (address.value + headerBytes +
-        target.semanticSlotBytes * index + 4) := by
-    simpa [objectFieldAddress] using paddingFrame
   unfold readObjectField
   rw [constructorHeaderAfter, constructorHeaderBefore]
   simp only [Bind.bind, Except.bind]
   unfold LinearMemory.readWord32
-  rw [lowFrame', paddingFrame']
+  rw [lowFrame']
 
 /-- A bounded bulk object-field prefix write leaves every checked `USize`
 projection unchanged. -/
@@ -418,13 +342,13 @@ theorem readUSizeField_of_writeObjectFields
   have constructorHeaderAfter :=
     readConstructorHeader_eq_ok_of_readLiveHeader
       ({ state with memory } : MemoryState) address header headerAfter headerKind
-  have payloadFrame : memory.readUInt64
+  have payloadFrame : memory.readUInt32
         (address.value + headerBytes +
           target.semanticSlotBytes * (header.aux1.toNat + index)) =
-      state.memory.readUInt64
+      state.memory.readUInt32
         (address.value + headerBytes +
           target.semanticSlotBytes * (header.aux1.toNat + index)) := by
-    apply post.readUInt64_suffix
+    apply post.readUInt32_suffix
     simp [objectFieldAddress, target]
     omega
   unfold readUSizeField

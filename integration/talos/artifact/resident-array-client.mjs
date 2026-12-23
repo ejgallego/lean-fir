@@ -29,6 +29,10 @@ const LIVE = 2;
 const LIVE_PERSISTENT = 3;
 const BIG_NATURAL_MARKER = 2;
 
+function align8(bytes) {
+  return Math.ceil(bytes / 8) * 8;
+}
+
 function arrayState(memory, address) {
   const view = new DataView(memory.buffer);
   equal(view.getUint32(address, true), KIND_OPAQUE, "array object kind");
@@ -45,12 +49,10 @@ function arrayState(memory, address) {
   const size = view.getUint32(address + 20, true);
   const capacity = view.getUint32(address + 24, true);
   expect(size <= capacity, "array size exceeds capacity");
-  equal(view.getUint32(address + 12, true), 32 + 8 * capacity,
+  equal(view.getUint32(address + 12, true), align8(32 + 4 * capacity),
     "array allocation size");
   const words = Array.from({ length: size }, (_, index) => {
-    const slot = address + 32 + 8 * index;
-    equal(view.getUint32(slot + 4, true), 0,
-      `array element ${index} high padding`);
+    const slot = address + 32 + 4 * index;
     return view.getUint32(slot, true);
   });
   return {
@@ -84,7 +86,7 @@ function listState(memory, root) {
     equal(view.getUint32(cursor + 4, true), LIVE, "List.cons flags");
     expect(view.getUint32(cursor + 8, true) > 0,
       "List.cons reference count");
-    equal(view.getUint32(cursor + 12, true), 48,
+    equal(view.getUint32(cursor + 12, true), 40,
       "List.cons allocation bytes");
     equal(view.getUint32(cursor + 16, true), 1, "List.cons tag");
     equal(view.getUint32(cursor + 20, true), 2,
@@ -94,12 +96,8 @@ function listState(memory, root) {
     equal(view.getUint32(cursor + 28, true), 0,
       "List.cons scalar byte count");
     addresses.push(cursor);
-    equal(view.getUint32(cursor + 36, true), 0,
-      `List.cons head high padding at ${addresses.length - 1}`);
-    equal(view.getUint32(cursor + 44, true), 0,
-      `List.cons tail high padding at ${addresses.length - 1}`);
     words.push(view.getUint32(cursor + 32, true));
-    cursor = view.getUint32(cursor + 40, true);
+    cursor = view.getUint32(cursor + 36, true);
   }
   return { addresses, words };
 }
@@ -317,7 +315,7 @@ export async function checkResidentArrays(bytes) {
   malformedView.setUint32(malformed + 20, 0, true);
   malformedView.setUint32(malformed + 24, 0, true);
   malformedView.setUint32(malformed + 28, 0, true);
-  expectTrap(() => ugetBorrowed(0, malformed, 0n, 0),
+  expectTrap(() => ugetBorrowed(0, malformed, 0, 0),
     "checked Array.ugetBorrowed malformed kind");
 
   let inputList = 1;
@@ -451,14 +449,14 @@ export async function checkResidentArrays(bytes) {
   equal(originalState.refCount, 1, "Array.replicate unique reference count");
   expect(originalState.words.every((word) => word === value),
     "Array.replicate did not fill every element");
-  equal(uget(0, original, 1n, 0), value, "Array.uget middle element");
+  equal(uget(0, original, 1, 0), value, "Array.uget middle element");
 
-  const updated = uset(0, original, 1n, replacement, 0);
+  const updated = uset(0, original, 1, replacement, 0);
   equal(updated, original, "Array.uset did not reuse its exclusive input");
   expect(arrayState(exports.memory, updated).words.join(",") ===
     [value, replacement, value].join(","),
     "Array.uset replaced the wrong element");
-  equal(uget(0, updated, 1n, 0), replacement,
+  equal(uget(0, updated, 1, 0), replacement,
     "Array.uget updated element");
 
   const popped = pop(0, updated);
@@ -470,7 +468,7 @@ export async function checkResidentArrays(bytes) {
   const shared = replicate(0, immediateNatural(3), value);
   const sharedView = new DataView(exports.memory.buffer);
   sharedView.setUint32(shared + 8, 2, true);
-  const sharedUpdated = uset(0, shared, 1n, replacement, 0);
+  const sharedUpdated = uset(0, shared, 1, replacement, 0);
   expect(sharedUpdated !== shared, "Array.uset mutated a shared input");
   equal(arrayState(exports.memory, shared).refCount, 1,
     "Array.uset did not consume one shared input reference");
@@ -483,7 +481,7 @@ export async function checkResidentArrays(bytes) {
   const frozenView = new DataView(exports.memory.buffer);
   const FROZEN_RC = 0x80000000;
   frozenView.setUint32(frozen + 8, FROZEN_RC, true);
-  const frozenUpdated = uset(0, frozen, 1n, replacement, 0);
+  const frozenUpdated = uset(0, frozen, 1, replacement, 0);
   expect(frozenUpdated !== frozen, "Array.uset mutated a sticky-frozen input");
   equal(arrayState(exports.memory, frozen).refCount, FROZEN_RC,
     "Array.uset decremented a sticky-frozen input");
@@ -520,7 +518,7 @@ export async function checkResidentArrays(bytes) {
   const persistentView = new DataView(exports.memory.buffer);
   persistentView.setUint32(persistent + 4, LIVE_PERSISTENT, true);
   persistentView.setUint32(persistent + 8, 0, true);
-  const persistentUpdated = uset(0, persistent, 1n, replacement, 0);
+  const persistentUpdated = uset(0, persistent, 1, replacement, 0);
   expect(persistentUpdated !== persistent,
     "Array.uset mutated a persistent input");
   equal(arrayState(exports.memory, persistent).words.join(","),
@@ -544,8 +542,8 @@ export async function checkResidentArrays(bytes) {
   expect(arrayState(exports.memory, empty).words.length === 0,
     "Array.replicate zero did not create an empty array");
   equal(pop(0, empty), empty, "Array.pop empty identity");
-  expectTrap(() => uget(0, original, 3n, 0), "Array.uget out of bounds");
-  expectTrap(() => uset(0, original, 3n, replacement, 0),
+  expectTrap(() => uget(0, original, 3, 0), "Array.uget out of bounds");
+  expectTrap(() => uset(0, original, 3, replacement, 0),
     "Array.uset out of bounds");
   expectTrap(() => replicate(0, 0, value), "Array.replicate invalid Nat");
 
@@ -613,7 +611,7 @@ export async function checkResidentArrays(bytes) {
     [7, 8, 9].map(immediateNatural).join(","),
     "Array.swap equal indices changed elements");
   equal(uset(
-    0, sharedEqualSwapResult, 1n, immediateNatural(80), 0),
+    0, sharedEqualSwapResult, 1, immediateNatural(80), 0),
   sharedEqualSwapResult,
   "Array.swap equal-index result was not reusable by the next mutation");
   release(sharedEqualSwap);
@@ -677,12 +675,12 @@ export async function checkResidentArrays(bytes) {
   const owned = replicate(0, immediateNatural(3), child);
   equal(heapObjectState(exports.memory, child).refCount, 3,
     "Array.replicate child references");
-  const ownedGet = uget(0, owned, 1n, 0);
+  const ownedGet = uget(0, owned, 1, 0);
   equal(ownedGet, child, "Array.uget owned child");
   equal(heapObjectState(exports.memory, child).refCount, 4,
     "Array.uget did not retain its owned result");
   const replacementChild = allocateOwnedOpaque(exports);
-  equal(uset(0, owned, 1n, replacementChild, 0), owned,
+  equal(uset(0, owned, 1, replacementChild, 0), owned,
     "Array.uset owned child identity");
   equal(heapObjectState(exports.memory, child).refCount, 3,
     "Array.uset did not release the replaced child");
@@ -712,7 +710,7 @@ export async function checkResidentArrays(bytes) {
   new DataView(exports.memory.buffer).setUint32(sharedOwned + 8, 2, true);
   const sharedReplacement = allocateOwnedOpaque(exports);
   const sharedOwnedUpdated = uset(
-    0, sharedOwned, 1n, sharedReplacement, 0);
+    0, sharedOwned, 1, sharedReplacement, 0);
   equal(heapObjectState(exports.memory, sharedChild).refCount, 5,
     "shared Array.uset did not retain copied children");
   equal(heapObjectState(exports.memory, sharedReplacement).refCount, 1,
@@ -846,7 +844,7 @@ export async function checkResidentArrays(bytes) {
   const borrowedReadChild = allocateOwnedOpaque(exports);
   const borrowedReadArray = replicate(
     0, immediateNatural(1), borrowedReadChild);
-  equal(ugetBorrowed(0, borrowedReadArray, 0n, 0), borrowedReadChild,
+  equal(ugetBorrowed(0, borrowedReadArray, 0, 0), borrowedReadChild,
     "Array.ugetBorrowed result");
   equal(getInternalBorrowed(
     0, borrowedReadArray, immediateNatural(0), 0),

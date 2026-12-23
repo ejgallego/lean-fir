@@ -10,7 +10,10 @@ import { leanConstructorTag, leanHeapTags } from "./lean-object-tag.mjs";
 const PAGE_BYTES = 65536;
 const HEAP_BASE = 1024;
 const HEADER_BYTES = 32;
-const SLOT_BYTES = 8;
+const OBJECT_SLOT_BYTES = 4;
+const NATURAL_LIMB_BYTES = 8;
+const BOXED_PAYLOAD_BYTES = 8;
+const CAPTURE_SLOT_BYTES = 8;
 const MAX_IMMEDIATE_PAYLOAD = 0x7fffffffn;
 const MAX_TAGGED_PAYLOAD = 0x7fffffffffffffffn;
 const STRING_UTF8_MARKER = 1;
@@ -440,7 +443,7 @@ export class ConcreteHost {
           this.initialScalarLayout(object.scalarFields, fixedSlots);
         return {
           kind: KIND.constructor,
-          payloadBytes: SLOT_BYTES * fixedSlots + scalarBytes,
+          payloadBytes: OBJECT_SLOT_BYTES * fixedSlots + scalarBytes,
           auxiliaries: {
             aux0: Number(tag),
             aux1: object.objectFields.length,
@@ -460,7 +463,7 @@ export class ConcreteHost {
         const limbs = this.initialNaturalLimbs(object.value);
         return {
           kind: KIND.natural,
-          payloadBytes: SLOT_BYTES * limbs.length,
+          payloadBytes: NATURAL_LIMB_BYTES * limbs.length,
           auxiliaries: { aux0: 2, aux1: limbs.length },
           descriptor: { kind: "natural" },
           limbs,
@@ -472,7 +475,7 @@ export class ConcreteHost {
         const limbs = this.initialNaturalLimbs(negative ? -value : value);
         return {
           kind: KIND.integer,
-          payloadBytes: SLOT_BYTES * limbs.length,
+          payloadBytes: NATURAL_LIMB_BYTES * limbs.length,
           auxiliaries: {
             aux0: INTEGER_SIGN_MAGNITUDE_MARKER,
             aux1: limbs.length,
@@ -512,7 +515,7 @@ export class ConcreteHost {
           assert.equal(object.value.kind, "usize",
             "initial boxed USize must contain a USize value");
           payload = BigInt(object.value.value);
-          assert.ok(payload >= 0n && payload < (1n << 64n),
+          assert.ok(payload >= 0n && payload < (1n << 32n),
             "initial boxed USize payload is out of range");
         } else {
           assert.equal(object.value.kind, "scalar",
@@ -527,10 +530,10 @@ export class ConcreteHost {
         }
         return {
           kind: KIND.boxed,
-          payloadBytes: SLOT_BYTES,
+          payloadBytes: BOXED_PAYLOAD_BYTES,
           auxiliaries: {
             aux0: this.boxedScalarCode(kind),
-            aux1: ["uint64", "usize", "float"].includes(kind) ? 8 : 4,
+            aux1: ["uint64", "float"].includes(kind) ? 8 : 4,
           },
           descriptor: { kind: "boxed", scalarKind: kind },
           payload,
@@ -546,7 +549,7 @@ export class ConcreteHost {
           this.initialObjectFieldKind(value));
         return {
           kind: KIND.opaque,
-          payloadBytes: SLOT_BYTES * object.capacity,
+          payloadBytes: OBJECT_SLOT_BYTES * object.capacity,
           auxiliaries: {
             aux0: ARRAY_MARKER,
             aux1: object.elements.length,
@@ -580,7 +583,7 @@ export class ConcreteHost {
 
   writeInitialScalarField(address, fixedSlots, field) {
     const fieldAddress =
-      address + HEADER_BYTES + SLOT_BYTES * fixedSlots + field.offset;
+      address + HEADER_BYTES + OBJECT_SLOT_BYTES * fixedSlots + field.offset;
     switch (field.kind) {
       case "uint8":
         this.view.setUint8(fieldAddress, Number(field.value));
@@ -607,7 +610,7 @@ export class ConcreteHost {
 
   readInitialScalarField(address, fixedSlots, field) {
     const fieldAddress =
-      address + HEADER_BYTES + SLOT_BYTES * fixedSlots + field.offset;
+      address + HEADER_BYTES + OBJECT_SLOT_BYTES * fixedSlots + field.offset;
     switch (field.kind) {
       case "uint8": return BigInt(this.view.getUint8(fieldAddress));
       case "uint16": return BigInt(this.view.getUint16(fieldAddress, true));
@@ -657,18 +660,23 @@ export class ConcreteHost {
       assert.ok(layout, `missing initial layout for location ${cell.location}`);
       if (cell.object.kind === "ctor") {
         cell.object.objectFields.forEach((value, index) =>
-          this.writeWordSlot(address + HEADER_BYTES + SLOT_BYTES * index,
+          this.writeWordSlot(address + HEADER_BYTES + OBJECT_SLOT_BYTES * index,
             this.initialObjectWord(value)));
-        cell.object.usizeFields.forEach((value, index) =>
-          this.writeU64(address + HEADER_BYTES +
-            SLOT_BYTES * (cell.object.objectFields.length + index), BigInt(value)));
+        cell.object.usizeFields.forEach((value, index) => {
+          const parsed = BigInt(value);
+          assert.ok(parsed >= 0n && parsed < (1n << 32n),
+            "initial constructor USize field is out of wasm32 range");
+          this.writeU32(address + HEADER_BYTES +
+            OBJECT_SLOT_BYTES * (cell.object.objectFields.length + index),
+            Number(parsed));
+        });
         const fixedSlots =
           cell.object.objectFields.length + cell.object.usizeFields.length;
         layout.scalarFields.forEach((field) =>
           this.writeInitialScalarField(address, fixedSlots, field));
       } else if (cell.object.kind === "natural" || cell.object.kind === "integer") {
         layout.limbs.forEach((limb, index) =>
-          this.writeU64(address + HEADER_BYTES + SLOT_BYTES * index, limb));
+          this.writeU64(address + HEADER_BYTES + NATURAL_LIMB_BYTES * index, limb));
       } else if (cell.object.kind === "string") {
         new Uint8Array(this.buffer, address + HEADER_BYTES, layout.bytes.length)
           .set(layout.bytes);
@@ -676,7 +684,7 @@ export class ConcreteHost {
         this.writeU64(address + HEADER_BYTES, layout.payload);
       } else if (cell.object.kind === "array") {
         cell.object.elements.forEach((value, index) =>
-          this.writeWordSlot(address + HEADER_BYTES + SLOT_BYTES * index,
+          this.writeWordSlot(address + HEADER_BYTES + OBJECT_SLOT_BYTES * index,
             this.initialObjectWord(value)));
       }
       const header = this.readHeader(address);
@@ -819,11 +827,11 @@ export class ConcreteHost {
     assert.equal(header.kind, KIND.opaque, "Array must use the opaque object kind");
     assert.equal(header.aux0, ARRAY_MARKER, "Array marker mismatch");
     assert.ok(header.aux1 <= header.aux2, "Array size exceeds capacity");
-    assert.equal(header.bytes, align8(HEADER_BYTES + SLOT_BYTES * header.aux2),
+    assert.equal(header.bytes, align8(HEADER_BYTES + OBJECT_SLOT_BYTES * header.aux2),
       "Array allocation extent is noncanonical");
     const elements = Array.from({ length: header.aux1 }, (_, index) =>
       this.decode("tobject", signed32(
-        this.readWordSlot(address + HEADER_BYTES + SLOT_BYTES * index))));
+        this.readWordSlot(address + HEADER_BYTES + OBJECT_SLOT_BYTES * index))));
     return { address, header, elements, size: header.aux1, capacity: header.aux2 };
   }
 
@@ -832,7 +840,7 @@ export class ConcreteHost {
     assert.ok(Number.isSafeInteger(index) && index >= 0 && index < array.size,
       "Array replacement index is out of bounds");
     this.writeWordSlot(
-      array.address + HEADER_BYTES + SLOT_BYTES * index,
+      array.address + HEADER_BYTES + OBJECT_SLOT_BYTES * index,
       this.encode("tobject", replacement),
     );
   }
@@ -841,7 +849,7 @@ export class ConcreteHost {
     const array = this.arrayInfo(value);
     assert.ok(array.size < array.capacity, "Array has no spare capacity");
     this.writeWordSlot(
-      array.address + HEADER_BYTES + SLOT_BYTES * array.size,
+      array.address + HEADER_BYTES + OBJECT_SLOT_BYTES * array.size,
       this.encode("tobject", element),
     );
     this.writeHeader(array.address, { ...array.header, aux1: array.size + 1 });
@@ -859,7 +867,7 @@ export class ConcreteHost {
     assert.ok(Array.isArray(elements), "Array elements must be an array");
     assert.ok(Number.isSafeInteger(capacity) && capacity >= elements.length &&
       capacity <= 0xffffffff, "Array capacity is invalid");
-    const address = this.allocate(KIND.opaque, SLOT_BYTES * capacity, {
+    const address = this.allocate(KIND.opaque, OBJECT_SLOT_BYTES * capacity, {
       aux0: ARRAY_MARKER,
       aux1: elements.length,
       aux2: capacity,
@@ -871,7 +879,7 @@ export class ConcreteHost {
     });
     elements.forEach((element, index) =>
       this.writeWordSlot(
-        address + HEADER_BYTES + SLOT_BYTES * index,
+        address + HEADER_BYTES + OBJECT_SLOT_BYTES * index,
         this.encode("tobject", element)));
     return this.decode("object", signed32(address));
   }
@@ -895,12 +903,12 @@ export class ConcreteHost {
       elements.push(this.decode("tobject", signed32(
         this.readWordSlot(address + HEADER_BYTES))));
       cursor = this.decode("tobject", signed32(
-        this.readWordSlot(address + HEADER_BYTES + SLOT_BYTES)));
+        this.readWordSlot(address + HEADER_BYTES + OBJECT_SLOT_BYTES)));
     }
   }
 
   allocateListCons(head, tail) {
-    const address = this.allocate(KIND.constructor, SLOT_BYTES * 2, {
+    const address = this.allocate(KIND.constructor, OBJECT_SLOT_BYTES * 2, {
       aux0: 1,
       aux1: 2,
       aux2: 0,
@@ -912,7 +920,7 @@ export class ConcreteHost {
     });
     this.writeWordSlot(address + HEADER_BYTES, this.encode("tobject", head));
     this.writeWordSlot(
-      address + HEADER_BYTES + SLOT_BYTES, this.encode("tobject", tail));
+      address + HEADER_BYTES + OBJECT_SLOT_BYTES, this.encode("tobject", tail));
     return this.decode("tobject", signed32(address));
   }
 
@@ -939,13 +947,21 @@ export class ConcreteHost {
 
   writeWordSlot(address, word) {
     this.writeU32(address, word);
-    this.writeU32(address + 4, 0);
   }
 
   readWordSlot(address) {
+    return this.readU32(address);
+  }
+
+  writeCaptureWordSlot(address, word) {
+    this.writeU32(address, word);
+    this.writeU32(address + 4, 0);
+  }
+
+  readCaptureWordSlot(address) {
     const word = this.readU32(address);
     assert.equal(this.readU32(address + 4), 0,
-      `nonzero concrete word padding at ${address + 4}`);
+      `nonzero concrete capture word padding at ${address + 4}`);
     return word;
   }
 
@@ -954,7 +970,7 @@ export class ConcreteHost {
     if (value <= MAX_IMMEDIATE_PAYLOAD) {
       return this.encodeImmediate(value);
     }
-    const address = this.allocate(KIND.natural, 8, { aux0: 1, aux1: 1 },
+    const address = this.allocate(KIND.natural, NATURAL_LIMB_BYTES, { aux0: 1, aux1: 1 },
       { persistent: true, logical: false });
     this.writeU64(address + HEADER_BYTES, value);
     return address;
@@ -983,9 +999,10 @@ export class ConcreteHost {
       limbs.push(BigInt.asUintN(64, remaining));
       remaining >>= 64n;
     } while (remaining !== 0n);
-    const address = this.allocate(KIND.natural, SLOT_BYTES * limbs.length,
+    const address = this.allocate(KIND.natural, NATURAL_LIMB_BYTES * limbs.length,
       { aux0: 2, aux1: limbs.length });
-    limbs.forEach((limb, index) => this.writeU64(address + HEADER_BYTES + SLOT_BYTES * index, limb));
+    limbs.forEach((limb, index) =>
+      this.writeU64(address + HEADER_BYTES + NATURAL_LIMB_BYTES * index, limb));
     this.recordDescriptor(address, { kind: "natural" });
     return address;
   }
@@ -998,7 +1015,7 @@ export class ConcreteHost {
     assert.equal(header.aux0, 2, "unknown concrete natural representation");
     let value = 0n;
     for (let index = header.aux1 - 1; index >= 0; --index) {
-      value = (value << 64n) + this.readU64(address + HEADER_BYTES + SLOT_BYTES * index);
+      value = (value << 64n) + this.readU64(address + HEADER_BYTES + NATURAL_LIMB_BYTES * index);
     }
     return value;
   }
@@ -1011,14 +1028,14 @@ export class ConcreteHost {
     const negative = integer < 0n;
     const magnitude = negative ? -integer : integer;
     const limbs = this.initialNaturalLimbs(magnitude);
-    const address = this.allocate(KIND.integer, SLOT_BYTES * limbs.length, {
+    const address = this.allocate(KIND.integer, NATURAL_LIMB_BYTES * limbs.length, {
       aux0: INTEGER_SIGN_MAGNITUDE_MARKER,
       aux1: limbs.length,
       aux2: negative ? 1 : 0,
       aux3: 0,
     });
     limbs.forEach((limb, index) =>
-      this.writeU64(address + HEADER_BYTES + SLOT_BYTES * index, limb));
+      this.writeU64(address + HEADER_BYTES + NATURAL_LIMB_BYTES * index, limb));
     this.recordDescriptor(address, { kind: "integer" });
     return address;
   }
@@ -1031,12 +1048,12 @@ export class ConcreteHost {
       "concrete integer sign must be zero or one");
     assert.equal(header.aux3, 0, "concrete integer reserved header lane must be zero");
     assert.ok(header.aux1 > 0, "concrete integer must contain a magnitude limb");
-    assert.equal(header.bytes, align8(HEADER_BYTES + SLOT_BYTES * header.aux1),
+    assert.equal(header.bytes, align8(HEADER_BYTES + NATURAL_LIMB_BYTES * header.aux1),
       "concrete integer allocation extent is noncanonical");
     let magnitude = 0n;
     for (let index = header.aux1 - 1; index >= 0; --index) {
       magnitude = (magnitude << 64n) +
-        this.readU64(address + HEADER_BYTES + SLOT_BYTES * index);
+        this.readU64(address + HEADER_BYTES + NATURAL_LIMB_BYTES * index);
     }
     assert.ok(header.aux2 === 0 || magnitude !== 0n,
       "concrete integer cannot encode negative zero");
@@ -1131,7 +1148,9 @@ export class ConcreteHost {
         return float64FromBits(value.value);
       case "usize":
         assert.equal(value.kind, "usize", "usize requires a usize value");
-        return BigInt.asIntN(64, value.value);
+        assert.ok(value.value >= 0n && value.value <= 0xffffffffn,
+          `usize argument is out of range: ${value.value}`);
+        return signed32(value.value);
       case "erased":
         assert.equal(value.kind, "erased", "erased has the wrong semantic kind");
         return 0;
@@ -1184,8 +1203,8 @@ export class ConcreteHost {
           value: float64ToBits(physical),
         };
       case "usize":
-        assert.equal(typeof physical, "bigint", "usize must use the WebAssembly i64 lane");
-        return { kind: "usize", value: BigInt.asUintN(64, physical) };
+        assert.equal(typeof physical, "number", "usize must use the WebAssembly i32 lane");
+        return { kind: "usize", value: BigInt(unsigned32(physical)) };
       case "erased":
         assert.equal(this.checkedWord("erased", physical), 0, "erased sentinel must be zero");
         return { kind: "erased" };
@@ -1241,7 +1260,7 @@ export class ConcreteHost {
     if (operation.size === 0 && operation.usize === 0 && operation.ssize === 0) {
       return signed32(this.encodeTagged(operation.tag));
     }
-    const bytes = align8(HEADER_BYTES + SLOT_BYTES * (operation.size + operation.usize) +
+    const bytes = align8(HEADER_BYTES + OBJECT_SLOT_BYTES * (operation.size + operation.usize) +
       operation.ssize);
     const address = this.allocate(KIND.constructor, bytes - HEADER_BYTES, {
       aux0: Number(operation.tag),
@@ -1249,8 +1268,8 @@ export class ConcreteHost {
       aux2: operation.usize,
       aux3: operation.ssize,
     });
-    fields.forEach((field, index) => this.writeWordSlot(address + HEADER_BYTES + SLOT_BYTES * index,
-      field));
+    fields.forEach((field, index) =>
+      this.writeWordSlot(address + HEADER_BYTES + OBJECT_SLOT_BYTES * index, field));
     this.recordDescriptor(address, {
       kind: "constructor",
       fieldKinds: [...operation.fields],
@@ -1271,7 +1290,7 @@ export class ConcreteHost {
     assert.equal(header.kind, KIND.constructor,
       "constructor descriptor requires a constructor header");
     assert.ok(header.bytes >=
-      align8(HEADER_BYTES + SLOT_BYTES * (header.aux1 + header.aux2) + header.aux3),
+      align8(HEADER_BYTES + OBJECT_SLOT_BYTES * (header.aux1 + header.aux2) + header.aux3),
       "concrete constructor fields exceed allocation extent");
     let descriptor = this.descriptors.get(address);
     const provenance = this.constructorProvenance.get(address);
@@ -1291,7 +1310,7 @@ export class ConcreteHost {
       descriptor = {
         kind: "constructor",
         fieldKinds: Array.from({ length: header.aux1 }, (_, index) =>
-          this.readWordSlot(address + HEADER_BYTES + SLOT_BYTES * index) === 0
+          this.readWordSlot(address + HEADER_BYTES + OBJECT_SLOT_BYTES * index) === 0
             ? "erased"
             : "tobject"),
       };
@@ -1314,7 +1333,8 @@ export class ConcreteHost {
         size: header.aux1,
       });
     }
-    return signed32(this.readWordSlot(address + HEADER_BYTES + SLOT_BYTES * operation.index));
+    return signed32(
+      this.readWordSlot(address + HEADER_BYTES + OBJECT_SLOT_BYTES * operation.index));
   }
 
   objectSet(operation, args) {
@@ -1329,7 +1349,7 @@ export class ConcreteHost {
       });
     }
     const descriptor = this.constructorDescriptor(address, header);
-    this.writeU32(address + HEADER_BYTES + SLOT_BYTES * operation.index, field);
+    this.writeU32(address + HEADER_BYTES + OBJECT_SLOT_BYTES * operation.index, field);
     const fieldKinds = [...descriptor.fieldKinds];
     fieldKinds[operation.index] = operation.field;
     this.recordDescriptor(address, { ...descriptor, fieldKinds });
@@ -1352,16 +1372,16 @@ export class ConcreteHost {
     assert.equal(args.length, 1, "usize projection host arity mismatch");
     const [address, header] = this.constructorHeader(args[0]);
     const index = this.usizeFieldIndex(header, operation.index);
-    return BigInt.asIntN(64,
-      this.readU64(address + HEADER_BYTES + SLOT_BYTES * (header.aux1 + index)));
+    return signed32(
+      this.readU32(address + HEADER_BYTES + OBJECT_SLOT_BYTES * (header.aux1 + index)));
   }
 
   usizeSet(operation, args) {
     assert.equal(args.length, 2, "usize mutation host arity mismatch");
     const [address, header] = this.constructorHeader(args[0]);
-    assert.equal(typeof args[1], "bigint", "usize mutation must use the WebAssembly i64 lane");
+    assert.equal(typeof args[1], "number", "usize mutation must use the WebAssembly i32 lane");
     const index = this.usizeFieldIndex(header, operation.index);
-    this.writeU64(address + HEADER_BYTES + SLOT_BYTES * (header.aux1 + index), args[1]);
+    this.writeU32(address + HEADER_BYTES + OBJECT_SLOT_BYTES * (header.aux1 + index), args[1]);
   }
 
   scalarByteWidth(kind) {
@@ -1386,7 +1406,7 @@ export class ConcreteHost {
         offset: operation.offset,
       });
     }
-    return address + HEADER_BYTES + SLOT_BYTES * operation.width + operation.offset;
+    return address + HEADER_BYTES + OBJECT_SLOT_BYTES * operation.width + operation.offset;
   }
 
   scalarProj(operation, args) {
@@ -1465,7 +1485,7 @@ export class ConcreteHost {
   }
 
   writeCapture(address, kind, physical) {
-    if (["uint64", "usize"].includes(kind)) {
+    if (kind === "uint64") {
       assert.equal(typeof physical, "bigint", `${kind} closure capture must use i64`);
       this.writeU64(address, physical);
       return;
@@ -1482,11 +1502,11 @@ export class ConcreteHost {
       return;
     }
     assert.equal(typeof physical, "number", `${kind} closure capture must use i32`);
-    this.writeWordSlot(address, unsigned32(physical));
+    this.writeCaptureWordSlot(address, unsigned32(physical));
   }
 
   readCapture(address, kind) {
-    if (["uint64", "usize"].includes(kind)) {
+    if (kind === "uint64") {
       return BigInt.asIntN(64, this.readU64(address));
     }
     if (kind === "float32") {
@@ -1497,7 +1517,7 @@ export class ConcreteHost {
     if (kind === "float") {
       return this.view.getFloat64(address, true);
     }
-    return signed32(this.readWordSlot(address));
+    return signed32(this.readCaptureWordSlot(address));
   }
 
   partialApply(operation, args) {
@@ -1509,14 +1529,14 @@ export class ConcreteHost {
       sameKinds(kinds, operation.fields));
     assert.ok(targetId >= 0, `unknown concrete closure target ${operation.function}`);
     assert.ok(descriptorId >= 0, "unknown concrete closure capture descriptor");
-    const address = this.allocate(KIND.closure, SLOT_BYTES * args.length, {
+    const address = this.allocate(KIND.closure, CAPTURE_SLOT_BYTES * args.length, {
       aux0: targetId,
       aux1: operation.arity,
       aux2: operation.fixed,
       aux3: descriptorId,
     });
     operation.fields.forEach((kind, index) =>
-      this.writeCapture(address + HEADER_BYTES + SLOT_BYTES * index, kind, args[index]));
+      this.writeCapture(address + HEADER_BYTES + CAPTURE_SLOT_BYTES * index, kind, args[index]));
     this.recordDescriptor(address, {
       kind: "closure",
       function: operation.function,
@@ -1548,7 +1568,7 @@ export class ConcreteHost {
       return 0;
     }
     const captures = metadata.fields.map((kind, index) =>
-      this.readCapture(metadata.address + HEADER_BYTES + SLOT_BYTES * index, kind));
+      this.readCapture(metadata.address + HEADER_BYTES + CAPTURE_SLOT_BYTES * index, kind));
     if (!metadata.header.persistent) {
       if (metadata.header.rc === 0) {
         throw new ConcreteFault({
@@ -1623,7 +1643,7 @@ export class ConcreteHost {
     const actualKind = metadata.fields[operation.index];
     assert.ok(abiKindRefines(actualKind, operation.result),
       "concrete closure capture kind mismatch");
-    return this.readCapture(metadata.address + HEADER_BYTES + SLOT_BYTES * operation.index,
+    return this.readCapture(metadata.address + HEADER_BYTES + CAPTURE_SLOT_BYTES * operation.index,
       actualKind);
   }
 
@@ -1673,7 +1693,7 @@ export class ConcreteHost {
     if (kind === "float") {
       return float64ToBits(physical);
     }
-    if (["uint8", "uint16", "uint32"].includes(kind)) {
+    if (["uint8", "uint16", "uint32", "usize"].includes(kind)) {
       assert.equal(typeof physical, "number", `${kind} box operand must use i32`);
       return BigInt(unsigned32(physical));
     }
@@ -1688,7 +1708,7 @@ export class ConcreteHost {
     if (kind === "float") {
       return float64FromBits(payload);
     }
-    return ["uint64", "usize"].includes(kind)
+    return kind === "uint64"
       ? BigInt.asIntN(64, payload)
       : signed32(payload);
   }
@@ -1700,8 +1720,8 @@ export class ConcreteHost {
         operation.scalar !== "usize" && payload <= MAX_TAGGED_PAYLOAD) {
       return signed32(this.encodeTagged(payload));
     }
-    const payloadBytes = ["uint64", "usize", "float"].includes(operation.scalar) ? 8 : 4;
-    const address = this.allocate(KIND.boxed, SLOT_BYTES, {
+    const payloadBytes = ["uint64", "float"].includes(operation.scalar) ? 8 : 4;
+    const address = this.allocate(KIND.boxed, BOXED_PAYLOAD_BYTES, {
       aux0: this.boxedScalarCode(operation.scalar),
       aux1: payloadBytes,
     });
@@ -1768,17 +1788,21 @@ export class ConcreteHost {
   }
 
   ownedWords(address, header) {
+    const isClosure = header.kind === KIND.closure;
     const kinds = header.kind === KIND.opaque && header.aux0 === ARRAY_MARKER
       ? Array.from({ length: header.aux1 }, () => "tobject")
       : header.kind === KIND.constructor
       ? this.constructorDescriptor(address, header).fieldKinds
-      : header.kind === KIND.closure
+      : isClosure
         ? this.closureDescriptors[header.aux3]
         : [];
     const result = [];
     kinds.forEach((kind, index) => {
       if (OBJECT_FIELD_KINDS.has(kind)) {
-        result.push(this.readWordSlot(address + HEADER_BYTES + SLOT_BYTES * index));
+        const word = isClosure
+          ? this.readCaptureWordSlot(address + HEADER_BYTES + CAPTURE_SLOT_BYTES * index)
+          : this.readWordSlot(address + HEADER_BYTES + OBJECT_SLOT_BYTES * index);
+        result.push(word);
       }
     });
     return result;
@@ -1882,9 +1906,10 @@ export class ConcreteHost {
       });
     }
     const owned = Array.from({ length: operation.objectFields }, (_, index) =>
-      this.readWordSlot(word + HEADER_BYTES + SLOT_BYTES * index));
+      this.readWordSlot(word + HEADER_BYTES + OBJECT_SLOT_BYTES * index));
     for (let index = 0; index < operation.objectFields; ++index) {
-      this.writeWordSlot(word + HEADER_BYTES + SLOT_BYTES * index, this.encodeImmediate(0n));
+      this.writeWordSlot(word + HEADER_BYTES + OBJECT_SLOT_BYTES * index,
+        this.encodeImmediate(0n));
     }
     for (const child of owned) this.releaseWord(child, true);
     return signed32(word);
@@ -1912,13 +1937,13 @@ export class ConcreteHost {
     if (header.kind !== KIND.constructor) {
       throw new ConcreteFault({ kind: "expectedConstructor" });
     }
-    const requiredBytes = align8(HEADER_BYTES + SLOT_BYTES * (operation.size + operation.usize) +
-      operation.ssize);
+    const requiredBytes = align8(
+      HEADER_BYTES + OBJECT_SLOT_BYTES * (operation.size + operation.usize) + operation.ssize);
     assert.ok(requiredBytes <= header.bytes,
       `concrete reuse allocation is too small: ${header.bytes} < ${requiredBytes}`);
     new Uint8Array(this.buffer, token + HEADER_BYTES, header.bytes - HEADER_BYTES).fill(0);
     fields.forEach((field, index) =>
-      this.writeWordSlot(token + HEADER_BYTES + SLOT_BYTES * index, field));
+      this.writeWordSlot(token + HEADER_BYTES + OBJECT_SLOT_BYTES * index, field));
     this.writeHeader(token, {
       ...header,
       kind: KIND.constructor,
@@ -2077,9 +2102,10 @@ export class ConcreteHost {
       : this.descriptors.get(address);
     if (header.kind === KIND.constructor) {
       const objectFields = descriptor.fieldKinds.map((kind, index) =>
-        this.decode(kind, signed32(this.readWordSlot(address + HEADER_BYTES + SLOT_BYTES * index))));
+        this.decode(kind, signed32(
+          this.readWordSlot(address + HEADER_BYTES + OBJECT_SLOT_BYTES * index))));
       const usizeFields = Array.from({ length: header.aux2 }, (_, index) =>
-        this.readU64(address + HEADER_BYTES + SLOT_BYTES * (header.aux1 + index)).toString());
+        this.readU32(address + HEADER_BYTES + OBJECT_SLOT_BYTES * (header.aux1 + index)).toString());
       const scalarFields = (descriptor.scalarFields ?? []).map((field) => ({
         width: field.width,
         offset: field.offset,
@@ -2100,7 +2126,8 @@ export class ConcreteHost {
     if (header.kind === KIND.closure) {
       const metadata = this.closureMetadata(address);
       const fixed = metadata.fields.map((kind, index) =>
-        this.decode(kind, this.readCapture(address + HEADER_BYTES + SLOT_BYTES * index, kind)));
+        this.decode(kind,
+          this.readCapture(address + HEADER_BYTES + CAPTURE_SLOT_BYTES * index, kind)));
       return {
         kind: "closure",
         function: metadata.functionName,
@@ -2128,13 +2155,13 @@ export class ConcreteHost {
     if (header.kind === KIND.opaque && header.aux0 === ARRAY_MARKER) {
       assert.ok(header.aux1 <= header.aux2,
         "concrete Array size exceeds capacity");
-      assert.equal(header.bytes, align8(HEADER_BYTES + SLOT_BYTES * header.aux2),
+      assert.equal(header.bytes, align8(HEADER_BYTES + OBJECT_SLOT_BYTES * header.aux2),
         "concrete Array allocation size mismatch");
       return {
         kind: "array",
         elements: Array.from({ length: header.aux1 }, (_, index) =>
           this.valueJson(this.decode("tobject", signed32(
-            this.readWordSlot(address + HEADER_BYTES + SLOT_BYTES * index))))),
+            this.readWordSlot(address + HEADER_BYTES + OBJECT_SLOT_BYTES * index))))),
         capacity: header.aux2,
       };
     }
@@ -2142,17 +2169,20 @@ export class ConcreteHost {
   }
 
   ownedAddresses(address, header) {
+    const isClosure = header.kind === KIND.closure;
     const kinds = header.kind === KIND.opaque && header.aux0 === ARRAY_MARKER
       ? Array.from({ length: header.aux1 }, () => "tobject")
       : header.kind === KIND.constructor
       ? this.constructorDescriptor(address, header).fieldKinds
-      : header.kind === KIND.closure
+      : isClosure
         ? this.closureDescriptors[header.aux3]
         : [];
     const result = [];
     kinds.forEach((kind, index) => {
       if (!OBJECT_FIELD_KINDS.has(kind)) return;
-      const word = this.readWordSlot(address + HEADER_BYTES + SLOT_BYTES * index);
+      const word = isClosure
+        ? this.readCaptureWordSlot(address + HEADER_BYTES + CAPTURE_SLOT_BYTES * index)
+        : this.readWordSlot(address + HEADER_BYTES + OBJECT_SLOT_BYTES * index);
       if (this.classify(word) === "heap") {
         const childHeader = this.readHeader(word);
         if (!(childHeader.kind === KIND.natural && childHeader.persistent && childHeader.aux0 === 1)) {

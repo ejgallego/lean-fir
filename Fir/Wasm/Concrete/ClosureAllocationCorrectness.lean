@@ -474,7 +474,7 @@ theorem allocateClosure_objectRel
         layout.allocationBytes := by
     rw [Nat.add_sub_of_le layoutMinimum, layoutAligned]
   have layoutExact :
-      layout.allocationBytes = headerBytes + target.semanticSlotBytes * captures.size := by
+      layout.allocationBytes = headerBytes + captureSlotBytes * captures.size := by
     dsimp only [layout]
     simp only [ClosureLayout.ofCaptures]
     rw [count]
@@ -596,7 +596,7 @@ theorem allocateClosure_objectRel
       (UInt32.ofNat layout.allocationBytes).toNat = layout.allocationBytes :=
     UInt32.toNat_ofNat_of_lt' layoutLt
   have requiredBytes :
-      align8 (headerBytes + target.semanticSlotBytes * captures.size) =
+      align8 (headerBytes + captureSlotBytes * captures.size) =
         layout.allocationBytes := by
     rw [← layoutExact, layoutAligned]
   have closureHeader : readClosureHeader result address = .ok
@@ -606,8 +606,11 @@ theorem allocateClosure_objectRel
     simp only [addressHeap, if_true]
     rw [exactHeader]
     simp only [liftMemory, Bind.bind, Except.bind]
+    have requiredBytes' :
+        align8 (headerBytes + 8 * captures.size) = layout.allocationBytes := by
+      simpa [captureSlotBytes_eq] using requiredBytes
     simp [Header.forAllocation, arityToNat, fixedToNat, allocationBytesToNat,
-      capturesLtArity, requiredBytes]
+      capturesLtArity, requiredBytes']
     rw [if_pos (by decide)]
     rfl
   let metadata : ClosureMetadata := {
@@ -819,7 +822,7 @@ theorem allocateClosure_prefixExtension
       dsimp only [layout, ClosureLayout.ofCaptures]
       rw [count]
       simpa only [Nat.add_assoc] using Nat.add_le_add_left
-        (align8_ge (headerBytes + target.semanticSlotBytes * captures.size))
+        (align8_ge (headerBytes + captureSlotBytes * captures.size))
         address.value
     rw [Nat.zero_add, captureListLength]
     exact Nat.le_trans endAtCursor middleValid.cursorInBounds

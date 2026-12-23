@@ -33,9 +33,6 @@ structure ReuseConstructorMemoryPost
   fieldAt : ∀ offset field,
     fields[offset]? = some field →
     after.readWord32 (objectFieldAddress address.value offset) = .ok field
-  paddingAt : ∀ offset field,
-    fields[offset]? = some field →
-    after.readUInt32 (objectFieldAddress address.value offset + 4) = .ok 0
   frame : ∀ other,
     other < address.value ∨ address.value + allocationBytes ≤ other →
     after.readByte other = before.readByte other
@@ -258,18 +255,12 @@ theorem LinearMemory.reuseConstructorMemory_spec (memory : LinearMemory)
     headerRead := Header.read_of_write_eq_ok fieldMemory result address replacement
       headerInBounds headerWrite
     fieldAt := ?_
-    paddingAt := ?_
     frame := ?_ }⟩
   · intro offset field atOffset
     rw [Header.readWord32_of_write_eq_ok_payload fieldMemory result address
       replacement (objectFieldAddress address.value offset) headerInBounds
       headerWrite (by simp [objectFieldAddress, target])]
     simpa only [Nat.zero_add] using fieldPost.fieldAt offset field atOffset
-  · intro offset field atOffset
-    rw [Header.readUInt32_of_write_eq_ok_other fieldMemory result address
-      replacement (objectFieldAddress address.value offset + 4) headerInBounds
-      headerWrite (.inr (by simp [objectFieldAddress, target]; omega))]
-    simpa only [Nat.zero_add] using fieldPost.paddingAt offset field atOffset
   · intro other outside
     have outsideHeader :
         other < address.value ∨ address.value + headerBytes ≤ other := by

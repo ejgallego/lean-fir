@@ -1,7 +1,7 @@
 import assert from "../../../scripts/wasm_assert.mjs";
 
 const HEADER_BYTES = 32;
-const SLOT_BYTES = 8;
+const SLOT_BYTES = 4;
 const CONSTRUCTOR_KIND = 1;
 const NATURAL_KIND = 5;
 

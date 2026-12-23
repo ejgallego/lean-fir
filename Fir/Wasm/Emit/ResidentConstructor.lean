@@ -44,14 +44,9 @@ private def store32 (kind : AbiKind) (value : List Instruction)
 
 private def zeroUnwrittenBytes (layout : ConstructorLayout) :
     List Instruction :=
-  let objectSlotHighWords :=
-    (List.range layout.objectFields).flatMap fun index =>
-      store32 .uint32 [.i32Const .uint32 0]
-        (u32 (layout.objectFieldsOffset +
-          objectSlotBytes * index + 4))
   let zeroSuffixWords :=
     (layout.allocationBytes - layout.usizeFieldsOffset) / 4
-  objectSlotHighWords ++ (List.range zeroSuffixWords).flatMap fun index =>
+  (List.range zeroSuffixWords).flatMap fun index =>
     store32 .uint32 [.i32Const .uint32 0]
       (u32 (layout.usizeFieldsOffset + 4 * index))
 

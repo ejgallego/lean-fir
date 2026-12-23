@@ -40,17 +40,17 @@ structure TargetConfig where
   deriving Inhabited, BEq, Repr
 
 def target : TargetConfig := {
-  name := "wasm32-lean64"
+  name := "wasm32-lean32"
   pointerLane := .i32
   pointerBits := 32
-  usizeLane := .i64
-  usizeBits := 64
-  semanticSlotBytes := 8
+  usizeLane := .i32
+  usizeBits := 32
+  semanticSlotBytes := 4
   heapAlignment := 8 }
 
 @[simp] theorem target_pointer_lane : target.pointerLane = .i32 := rfl
 
-@[simp] theorem target_usize_lane : target.usizeLane = .i64 := rfl
+@[simp] theorem target_usize_lane : target.usizeLane = .i32 := rfl
 
 @[simp] theorem target_usize_agrees_with_semantic_abi :
     target.usizeLane = AbiKind.usize.valueType := rfl
@@ -80,7 +80,7 @@ def boxedPayloadBytes : Nat := 8
 wide enough for every `AbiKind` via `concreteBytes_le_captureSlot`. -/
 def captureSlotBytes : Nat := 8
 
-@[simp] theorem objectSlotBytes_eq : objectSlotBytes = 8 := rfl
+@[simp] theorem objectSlotBytes_eq : objectSlotBytes = 4 := rfl
 
 @[simp] theorem naturalLimbBytes_eq : naturalLimbBytes = 8 := rfl
 
@@ -279,8 +279,8 @@ def BoxedScalarKind.abiKind : BoxedScalarKind → AbiKind
 slot itself remains eight bytes so every semantic value slot has one target
 extent under `wasm32-lean64`. -/
 def BoxedScalarKind.payloadBytes : BoxedScalarKind → Nat
-  | .uint8 | .uint16 | .uint32 | .float32 => 4
-  | .uint64 | .usize | .float => 8
+  | .uint8 | .uint16 | .uint32 | .usize | .float32 => 4
+  | .uint64 | .float => 8
 
 @[simp] theorem BoxedScalarKind.ofCode_code (kind : BoxedScalarKind) :
     BoxedScalarKind.ofCode? kind.code = some kind := by
@@ -417,17 +417,13 @@ boxed payload. Constructor scalar fields instead use their declared packed
 width. -/
 def concreteBytes : AbiKind → Nat
   | .object | .tagged | .tobject | .erased | .reuseToken
-  | .uint8 | .uint16 | .uint32 | .float32 => 4
-  | .uint64 | .usize | .float => 8
+  | .uint8 | .uint16 | .uint32 | .usize | .float32 => 4
+  | .uint64 | .float => 8
 
 @[simp] theorem BoxedScalarKind.payloadBytes_eq_concreteBytes
     (kind : BoxedScalarKind) :
     kind.payloadBytes = concreteBytes kind.abiKind := by
   cases kind <;> rfl
-
-theorem concreteBytes_le_slot (kind : AbiKind) :
-    concreteBytes kind ≤ target.semanticSlotBytes := by
-  cases kind <;> decide
 
 theorem concreteBytes_le_captureSlot (kind : AbiKind) :
     concreteBytes kind ≤ captureSlotBytes := by
@@ -437,8 +433,8 @@ theorem concreteBytes_le_captureSlot (kind : AbiKind) :
 def scalarBytes? : AbiKind → Option Nat
   | .uint8 => some 1
   | .uint16 => some 2
-  | .uint32 | .float32 => some 4
-  | .uint64 | .usize | .float => some 8
+  | .uint32 | .usize | .float32 => some 4
+  | .uint64 | .float => some 8
   | _ => none
 
 /-- Concrete layout of a constructor object. Object and `USize` fields each
@@ -518,16 +514,16 @@ structure ClosureLayout where
   deriving Inhabited, BEq
 
 def closureCaptureAddress (base index : Nat) : Nat :=
-  base + headerBytes + target.semanticSlotBytes * index
+  base + headerBytes + captureSlotBytes * index
 
 def ClosureLayout.ofCaptures (captures : Array AbiKind) : ClosureLayout := {
   captures
   capturesOffset := headerBytes
-  allocationBytes := align8 (headerBytes + target.semanticSlotBytes * captures.size) }
+  allocationBytes := align8 (headerBytes + captureSlotBytes * captures.size) }
 
 def ClosureLayout.captureOffset? (layout : ClosureLayout) (index : Nat) : Option Nat :=
   if index < layout.captures.size then
-    some (layout.capturesOffset + target.semanticSlotBytes * index)
+    some (layout.capturesOffset + captureSlotBytes * index)
   else
     none
 

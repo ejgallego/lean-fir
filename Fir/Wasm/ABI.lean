@@ -37,8 +37,8 @@ inductive AbiKind where
 
 def AbiKind.valueType : AbiKind → ValueType
   | .object | .tagged | .tobject | .erased | .reuseToken
-  | .uint8 | .uint16 | .uint32 => .i32
-  | .uint64 | .usize => .i64
+  | .uint8 | .uint16 | .uint32 | .usize => .i32
+  | .uint64 => .i64
   | .float32 => .f32
   | .float => .f64
 

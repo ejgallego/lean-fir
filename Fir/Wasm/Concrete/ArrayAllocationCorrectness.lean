@@ -75,7 +75,7 @@ theorem allocateResidentArray_prefixExtension
         address.value +
           align8 (headerBytes + target.semanticSlotBytes * capacity) := by
     simp [objectFieldAddress, target]
-    have aligned := align8_ge (headerBytes + 8 * capacity)
+    have aligned := align8_ge (headerBytes + 4 * capacity)
     omega
   have objectExtension := valid.allocateObject_prefixExtension objectAllocation
   obtain ⟨_, _, fieldsPost, _⟩ :=
@@ -134,7 +134,7 @@ theorem allocateResidentArray_objectRel
         address.value +
           align8 (headerBytes + target.semanticSlotBytes * capacity) := by
     simp [objectFieldAddress, residentArrayAllocationBytes, target, wordsCapacity]
-    have minimum := align8_ge (headerBytes + 8 * capacity)
+    have minimum := align8_ge (headerBytes + 4 * capacity)
     omega
   obtain ⟨finalValid, headerRead, fieldsPost, remainingZero⟩ :=
     valid.allocateObject_writeObjectFields objectAllocation fieldsEnd fieldsWrite

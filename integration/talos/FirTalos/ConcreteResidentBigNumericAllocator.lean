@@ -121,7 +121,7 @@ def scale8Word (count : UInt32) : UInt32 :=
 extent, modulo the physical word as required by Wasm arithmetic. -/
 theorem scale8Word_ofNat (limbCount : Nat) :
     scale8Word (UInt32.ofNat limbCount) =
-      UInt32.ofNat (target.semanticSlotBytes * limbCount) := by
+      UInt32.ofNat (naturalLimbBytes * limbCount) := by
   simp only [scale8Word]
   rw [← UInt32.ofNat_add, ← UInt32.ofNat_add, ← UInt32.ofNat_add]
   congr
@@ -131,8 +131,8 @@ theorem scale8Word_ofNat (limbCount : Nat) :
 /-- A BigNumeric payload contains whole eight-byte semantic slots, so its
 common-header extent is already allocator-aligned. -/
 theorem objectAllocationBytes_eq (limbCount : Nat) :
-    align8 (headerBytes + target.semanticSlotBytes * limbCount) =
-      headerBytes + target.semanticSlotBytes * limbCount := by
+    align8 (headerBytes + naturalLimbBytes * limbCount) =
+      headerBytes + naturalLimbBytes * limbCount := by
   apply align8_eq_of_mod_eq_zero
   simp [headerBytes, target]
 
@@ -453,7 +453,7 @@ theorem wp_allocateObjectProgram_of_allocateObject
     (related : ResidentAllocatorRel before store frontierIndex)
     (countFits : limbCount < 536870908)
     (allocated : before.allocateObject kind
-      (target.semanticSlotBytes * limbCount) false marker
+      (naturalLimbBytes * limbCount) false marker
       (UInt32.ofNat limbCount) sign 0 = .ok (after, address))
     (strictEnd : after.heapCursor < wordModulus)
     (withinCap : (after.heapCursor - 1) / wasmPageBytes + 1 ≤
@@ -467,13 +467,13 @@ theorem wp_allocateObjectProgram_of_allocateObject
           (UInt32.ofNat limbCount)) env := by
   obtain ⟨middle, rawAllocation, headerWritten, cursorEq, _⟩ :=
     MemoryState.allocateObject_header before after kind
-      (target.semanticSlotBytes * limbCount) false marker
+      (naturalLimbBytes * limbCount) false marker
       (UInt32.ofNat limbCount) sign 0 address allocated
   have requestedAligned :
-      align8 (headerBytes + target.semanticSlotBytes * limbCount) %
+      align8 (headerBytes + naturalLimbBytes * limbCount) %
           target.heapAlignment = 0 := by
-    change align8 (headerBytes + target.semanticSlotBytes * limbCount) % 8 = 0
-    exact align8_mod (headerBytes + target.semanticSlotBytes * limbCount)
+    change align8 (headerBytes + naturalLimbBytes * limbCount) % 8 = 0
+    exact align8_mod (headerBytes + naturalLimbBytes * limbCount)
   have middleStrict : middle.heapCursor < wordModulus := by
     rw [← cursorEq]
     exact strictEnd
@@ -495,7 +495,7 @@ theorem wp_allocateObjectProgram_of_allocateObject
     exact countFits
   have allocationWord :
       UInt32.ofNat
-          (align8 (headerBytes + target.semanticSlotBytes * limbCount)) =
+          (align8 (headerBytes + naturalLimbBytes * limbCount)) =
         UInt32.ofNat headerBytes + scale8Word (UInt32.ofNat limbCount) := by
     rw [objectAllocationBytes_eq, scale8Word_ofNat,
       ← UInt32.ofNat_add]
@@ -507,14 +507,14 @@ theorem wp_allocateObjectProgram_of_allocateObject
           values = [.i32 (UInt32.ofNat address.value)]) := by
     simpa only [allocationWord] using allocatorRun
   have rawPost := MemoryState.allocate_spec before middle
-    (align8 (headerBytes + target.semanticSlotBytes * limbCount)) address
+    (align8 (headerBytes + naturalLimbBytes * limbCount)) address
     rawAllocation
   have headerInBounds :
       address.value + headerBytes ≤ middle.memory.size := by
     have endInBounds := rawPost.endInBounds
     rw [align8_align8] at endInBounds
     have minimum := align8_ge
-      (headerBytes + target.semanticSlotBytes * limbCount)
+      (headerBytes + naturalLimbBytes * limbCount)
     omega
   have addressBase : heapBase ≤ address.value := by
     rw [rawPost.addressValue]
@@ -650,7 +650,7 @@ theorem terminatesWith_allocateObjectFunction_of_allocateObject
     (related : ResidentAllocatorRel before store frontierIndex)
     (countFits : limbCount < 536870908)
     (allocated : before.allocateObject kind
-      (target.semanticSlotBytes * limbCount) false marker
+      (naturalLimbBytes * limbCount) false marker
       (UInt32.ofNat limbCount) sign 0 = .ok (after, address))
     (strictEnd : after.heapCursor < wordModulus)
     (withinCap : (after.heapCursor - 1) / wasmPageBytes + 1 ≤

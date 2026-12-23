@@ -1,7 +1,8 @@
 import { ConcreteHost } from "./concrete-host.mjs";
 
 const HEADER_BYTES = 32;
-const SLOT_BYTES = 8;
+const OBJECT_SLOT_BYTES = 4;
+const CAPTURE_SLOT_BYTES = 8;
 
 function expect(condition, message) {
   if (!condition) throw new Error(message);
@@ -32,9 +33,14 @@ function writeHeader(memory, address, {
 }
 
 function writeSlot(memory, address, index, value) {
-  view(memory).setUint32(address + HEADER_BYTES + SLOT_BYTES * index,
+  view(memory).setUint32(address + HEADER_BYTES + OBJECT_SLOT_BYTES * index,
     value, true);
-  view(memory).setUint32(address + HEADER_BYTES + SLOT_BYTES * index + 4,
+}
+
+function writeCaptureSlot(memory, address, index, value) {
+  view(memory).setUint32(address + HEADER_BYTES + CAPTURE_SLOT_BYTES * index,
+    value, true);
+  view(memory).setUint32(address + HEADER_BYTES + CAPTURE_SLOT_BYTES * index + 4,
     0, true);
 }
 
@@ -184,12 +190,12 @@ export async function checkResidentCache(bytes) {
   });
   writeHeader(exports.memory, closureChildOne, { refCount: 13 });
   writeHeader(exports.memory, closureChildTwo, { refCount: 15 });
-  writeSlot(exports.memory, closure, 0, closureChildOne);
+  writeCaptureSlot(exports.memory, closure, 0, closureChildOne);
   view(exports.memory).setUint8(
-    closure + HEADER_BYTES + SLOT_BYTES,
+    closure + HEADER_BYTES + CAPTURE_SLOT_BYTES,
     0xab,
   );
-  writeSlot(exports.memory, closure, 2, closureChildTwo);
+  writeCaptureSlot(exports.memory, closure, 2, closureChildTwo);
   setFrontier(exports, 1296);
   equal(exports.resident_cache_set(closure) >>> 0, closure,
     "resident cache changed a closure root lane");
@@ -206,7 +212,7 @@ export async function checkResidentCache(bytes) {
     aux2: 1,
     aux3: 1,
   });
-  writeSlot(erasedCapture.memory, erasedClosure, 0, 0);
+  writeCaptureSlot(erasedCapture.memory, erasedClosure, 0, 0);
   setFrontier(erasedCapture, 1064);
   equal(erasedCapture.resident_cache_set(erasedClosure) >>> 0,
     erasedClosure,

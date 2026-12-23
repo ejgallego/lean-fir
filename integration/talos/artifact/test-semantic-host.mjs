@@ -54,7 +54,7 @@ function ctorRuntime() {
   const root = host.encode("object", { kind: "heap", location: 0 });
   const projected = host.importFunction({ kind: "objectProj", index: 1, result: "tobject" })(root);
   assert.deepStrictEqual(host.decode("tobject", projected), tagged(7));
-  assert.equal(host.importFunction({ kind: "usizeProj", index: 2 })(root), 3n);
+  assert.equal(host.importFunction({ kind: "usizeProj", index: 2 })(root), 3);
   assert.equal(host.importFunction({
     kind: "scalarProj", width: 4, offset: 0, result: "uint32",
   })(root), 9);
@@ -72,7 +72,7 @@ function ctorRuntime() {
     })(root)),
     tagged(11),
   );
-  assert.equal(host.importFunction({ kind: "usizeProj", index: 2 })(root), 12n);
+  assert.equal(host.importFunction({ kind: "usizeProj", index: 2 })(root), 12);
   assert.equal(host.importFunction({
     kind: "scalarProj", width: 4, offset: 0, result: "uint32",
   })(root), 13);
@@ -453,11 +453,11 @@ function ctorRuntime() {
 // FIR-BUG-wasm-none-usize-host-ownership: USize boxes always allocate on the heap (isShared == 0).
 {
   const host = new SemanticHost();
-  const boxedUSize = host.importFunction({ kind: "box", scalar: "usize", result: "tobject" })(41n);
+  const boxedUSize = host.importFunction({ kind: "box", scalar: "usize", result: "tobject" })(41);
   const decoded = host.decode("tobject", boxedUSize);
   assert.equal(decoded.kind, "heap");
   assert.equal(host.importFunction({ kind: "isShared" })(boxedUSize), 0);
-  assert.equal(host.importFunction({ kind: "unbox", scalar: "usize" })(boxedUSize), 41n);
+  assert.equal(host.importFunction({ kind: "unbox", scalar: "usize" })(boxedUSize), 41);
   assert.throws(
     () => host.importFunction({ kind: "unbox", scalar: "usize" })(host.encode("tobject", tagged(41))),
     (error) => error instanceof SemanticFault && error.fault.kind === "expectedScalar",

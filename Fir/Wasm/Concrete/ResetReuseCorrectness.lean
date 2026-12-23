@@ -474,7 +474,6 @@ theorem ConstructorObjectRel.ofReuseConstructorMemory
       omega
     have listAt : fields.toList[index]? = some word := by simpa using wordAt
     have fieldRead := post.fieldAt index word listAt
-    have paddingRead := post.paddingAt index word listAt
     have concreteRead :
         readObjectField ({ state with memory } : MemoryState) address index =
           .ok word := by
@@ -482,15 +481,10 @@ theorem ConstructorObjectRel.ofReuseConstructorMemory
           (address.value + headerBytes + target.semanticSlotBytes * index) =
           .ok word := by
         simpa [objectFieldAddress] using fieldRead
-      have exactPadding : memory.readUInt32
-          (address.value + headerBytes + target.semanticSlotBytes * index + 4) =
-          .ok 0 := by
-        simpa [objectFieldAddress] using paddingRead
       unfold readObjectField
       rw [constructorHeader]
       simp only [Bind.bind, Except.bind]
-      simp [replacementObjectFields, indexLt, exactField, exactPadding, liftMemory]
-      rfl
+      simp [replacementObjectFields, indexLt, exactField, liftMemory]
     exact ⟨word, concreteRead,
       valueRelated.rebindConstructor address info fieldKinds⟩
   · intro index value valueAt
@@ -506,7 +500,7 @@ theorem ConstructorObjectRel.ofReuseConstructorMemory
     subst value
     let offset := address.value + headerBytes +
       target.semanticSlotBytes * (info.size + index)
-    have zeroBytes : ∀ byteOffset, byteOffset < 8 →
+    have zeroBytes : ∀ byteOffset, byteOffset < 4 →
         memory[offset + byteOffset]? = some 0 := by
       intro byteOffset byteOffsetLt
       have afterFields : objectFieldAddress address.value fields.toList.length ≤
@@ -551,8 +545,9 @@ theorem ConstructorObjectRel.ofReuseConstructorMemory
           simp [byte] at finalRead
           subst actual
           rfl
-    have usizeRead : memory.readUInt64 offset = .ok 0 :=
-      LinearMemory.readUInt64_of_zero_bytes memory offset zeroBytes
+    have usizeRead : memory.readUInt32 offset = .ok 0 :=
+      LinearMemory.readUInt32_of_zero_bytes memory offset zeroBytes
+    refine ⟨0, ?_, rfl⟩
     unfold readUSizeField
     rw [constructorHeader]
     simp only [Bind.bind, Except.bind]

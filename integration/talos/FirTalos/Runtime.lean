@@ -568,21 +568,23 @@ theorem hostStep_objectProj_of_decode_encode
 theorem hostStep_usizeProj_of_decode
     (initial : Wasm.Store RuntimeHost) (index : Nat)
     (physicalArgs : List Wasm.Value) (sourceObject : Value) (value : UInt64)
+    (fits : value.toNat < UInt32.size)
     (decoded : decodeArgs initial.host.handles #[.tobject] physicalArgs =
       .ok #[sourceObject])
     (projected : getUSizeSlot initial.host.runtime sourceObject index =
       .ok (.usize value)) :
     hostStep (.usizeProj index) initial physicalArgs =
-      .Return [.i64 value] {
+      .Return [.i32 (UInt32.ofNat value.toNat)] {
         initial with host := {
           initial.host with
           fault? := none
           targetFailure? := none } } := by
+  have encoded : encodeValue initial.host.handles .usize (.usize value) =
+      .ok (initial.host.handles, .i32 (UInt32.ofNat value.toNat)) := by
+    simp [encodeValue, fits]
   simp [hostStep, clearTrapState, evaluate, HostOperation.signature,
     HostOperation.runtimeOp, RuntimeOp.signature, decoded, projected,
-    encodeResults_singleton_of_encodeValue (by rfl :
-      encodeValue initial.host.handles .usize (.usize value) =
-        .ok (initial.host.handles, .i64 value))]
+    encodeResults_singleton_of_encodeValue encoded]
 
 theorem hostStep_scalarProj_of_decode_encode
     (initial : Wasm.Store RuntimeHost) (width offset : Nat)

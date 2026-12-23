@@ -399,7 +399,7 @@ theorem allocateBoxedScalar_uint64_admission
   have headerBefore : middle.readLiveHeader address = .ok uint64Header := by
     simpa [uint64Header, target, headerBytes] using
       MemoryState.readLiveHeader_of_allocateObject_eq_ok before middle .boxed
-        target.semanticSlotBytes false BoxedScalarKind.uint64.code 8 0 0
+        boxedPayloadBytes false BoxedScalarKind.uint64.code 8 0 0
           address objectAllocation
   have headerFrame := middle.readLiveHeader_of_writeBoxedPayload after.memory
     address payload payloadInBounds payloadWrite
@@ -428,7 +428,7 @@ theorem allocateBoxedScalar_uint64_admission
       _ = .ok word := initialExact.wordAt index word wordAt
   obtain ⟨rawState, rawAllocation, _, _, _⟩ :=
     MemoryState.allocateObject_header before middle .boxed
-      target.semanticSlotBytes false BoxedScalarKind.uint64.code 8 0 0 address
+      boxedPayloadBytes false BoxedScalarKind.uint64.code 8 0 0 address
         objectAllocation
   have allocationPost := MemoryState.allocate_spec before rawState 40 address
     (by simpa [target, headerBytes, align8] using rawAllocation)
@@ -1704,7 +1704,7 @@ theorem wp_boxUInt64Program_of_allocateBoxedScalar
       allocated
   obtain ⟨rawState, rawAllocation, headerWrite, objectCursor, _⟩ :=
     MemoryState.allocateObject_header before objectState .boxed
-      target.semanticSlotBytes false BoxedScalarKind.uint64.code 8 0 0 address
+      boxedPayloadBytes false BoxedScalarKind.uint64.code 8 0 0 address
         objectAllocation
   have rawStrict : rawState.heapCursor < wordModulus := by
     rw [← objectCursor, ← afterCursor]

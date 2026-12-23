@@ -168,7 +168,7 @@ export async function checkResidentFixedWidth(bytes) {
       `UInt8.toUInt32(${value})`);
     equal(exports.fir_ext_UInt8_toUInt64(value), BigInt(value),
       `UInt8.toUInt64(${value})`);
-    equal(exports.fir_ext_UInt8_toUSize(value), BigInt(value),
+    equal(exports.fir_ext_UInt8_toUSize(value) >>> 0, value,
       `UInt8.toUSize(${value})`);
   }
   equal(exports.fir_ext_UInt8_decEq(255, 255), 1, "UInt8.decEq equal");
@@ -216,7 +216,7 @@ export async function checkResidentFixedWidth(bytes) {
     "UInt32.toUInt16");
   equal(exports.fir_ext_UInt32_toUInt64(0xffffffff), 0xffffffffn,
     "UInt32.toUInt64");
-  equal(exports.fir_ext_UInt32_toUSize(0xffffffff), 0xffffffffn,
+  equal(exports.fir_ext_UInt32_toUSize(0xffffffff) >>> 0, 0xffffffff,
     "UInt32.toUSize");
   equal(exports.fir_ext_UInt32_add(0xffffffff, 2) >>> 0, 1,
     "UInt32.add wraps");
@@ -284,7 +284,7 @@ export async function checkResidentFixedWidth(bytes) {
     "UInt64.toUInt8");
   equal(exports.fir_ext_UInt64_toUInt16(wide) >>> 0, 0xcdef,
     "UInt64.toUInt16");
-  equal(exports.fir_ext_UInt64_toUSize(wide), wide, "UInt64.toUSize");
+  equal(exports.fir_ext_UInt64_toUSize(wide) >>> 0, 0x89abcdef, "UInt64.toUSize");
   equal(exports.fir_ext_UInt64_shiftLeft(1n, 65n), 2n,
     "UInt64.shiftLeft masks count");
   equal(exports.fir_ext_UInt64_shiftRight(0x8000000000000001n, 65n),
@@ -358,73 +358,73 @@ export async function checkResidentFixedWidth(bytes) {
       `UInt64.mod deterministic differential case ${index}`);
   }
 
-  equal(exports.fir_ext_USize_decLt(1n, mask64), 1,
+  const mask32 = 0xffffffff;
+  const wide32 = 0x89abcdef;
+  equal(exports.fir_ext_USize_decLt(1, mask32), 1,
     "USize.decLt unsigned");
-  equal(u64(exports.fir_ext_USize_add(mask64, 2n)), 1n,
+  equal(exports.fir_ext_USize_add(mask32, 2) >>> 0, 1,
     "USize.add wraps");
-  equal(u64(exports.fir_ext_USize_sub(0n, 1n)), mask64,
+  equal(exports.fir_ext_USize_sub(0, 1) >>> 0, mask32,
     "USize.sub wraps");
   for (const value of [0, 1, 0x3fffffff, 0x7fffffff]) {
     const immediateNatural = 2 * value + 1;
-    equal(u64(exports.fir_ext_USize_ofNat(immediateNatural)), BigInt(value),
+    equal(exports.fir_ext_USize_ofNat(immediateNatural) >>> 0, value,
       `USize.ofNat immediate ${value}`);
-    equal(u64(exports.fir_ext_USize_ofNatLT(immediateNatural, 0)), BigInt(value),
+    equal(exports.fir_ext_USize_ofNatLT(immediateNatural, 0) >>> 0, value,
       `USize.ofNatLT immediate ${value}`);
   }
-  equal(u64(exports.fir_ext_USize_ofNat(wideNatural)), wide,
+  equal(exports.fir_ext_USize_ofNat(wideNatural) >>> 0, wide32,
     "USize.ofNat promoted one-limb");
-  equal(u64(exports.fir_ext_USize_ofNatLT(wideNatural, 0)), wide,
+  equal(exports.fir_ext_USize_ofNatLT(wideNatural, 0) >>> 0, wide32,
     "USize.ofNatLT promoted one-limb");
   const arbitraryUSizeNatural = arbitraryNatural(exports,
     (1n << 128n) | 0xfedcba9876543210n);
-  equal(u64(exports.fir_ext_USize_ofNat(arbitraryUSizeNatural)),
-    0xfedcba9876543210n, "USize.ofNat arbitrary-limb modulo reduction");
-  equal(u64(exports.fir_ext_USize_ofNatLT(arbitraryUSizeNatural, 0)),
-    0xfedcba9876543210n, "USize.ofNatLT arbitrary-limb modulo reduction");
-  equal(exports.fir_ext_USize_toUInt32(0x0123456789abcdefn) >>> 0,
-    0x89abcdef, "USize.toUInt32");
+  equal(exports.fir_ext_USize_ofNat(arbitraryUSizeNatural) >>> 0,
+    0x76543210, "USize.ofNat arbitrary-limb modulo reduction");
+  equal(exports.fir_ext_USize_ofNatLT(arbitraryUSizeNatural, 0) >>> 0,
+    0x76543210, "USize.ofNatLT arbitrary-limb modulo reduction");
+  equal(exports.fir_ext_USize_toUInt32(wide32) >>> 0,
+    wide32, "USize.toUInt32");
   for (const [value, encoded] of [
-    [0n, 0x00000001],
-    [1n, 0x00000003],
-    [0x3fffffffn, 0x7fffffff],
-    [0x7fffffffn, 0xffffffff],
+    [0, 0x00000001],
+    [1, 0x00000003],
+    [0x3fffffff, 0x7fffffff],
+    [0x7fffffff, 0xffffffff],
   ]) {
     equal(exports.fir_ext_USize_toNat(value) >>> 0, encoded,
       `USize.toNat direct tagged ${value}`);
   }
-  const firstHeapUSizeNatural = exports.fir_ext_USize_toNat(0x80000000n);
+  const firstHeapUSizeNatural = exports.fir_ext_USize_toNat(0x80000000);
   equal(firstHeapUSizeNatural & 1, 0,
     "USize.toNat first non-tagged result is heap-backed");
   equal(naturalValue(exports.memory, firstHeapUSizeNatural), 0x80000000n,
     "USize.toNat first non-tagged value");
   equal(naturalValue(exports.memory,
-    exports.fir_ext_USize_toNat(wide)), wide, "USize.toNat");
-  equal(u64(exports.fir_ext_USize_land(
-    0xa55aa55aa55aa55an, 0x0ff00ff00ff00ff0n)),
-    0x0550055005500550n, "USize.land");
-  equal(u64(exports.fir_ext_USize_shiftLeft(1n, 65n)), 2n,
+    exports.fir_ext_USize_toNat(wide32)), BigInt(wide32), "USize.toNat");
+  equal(exports.fir_ext_USize_land(0xa55aa55a, 0x0ff00ff0) >>> 0,
+    0x05500550, "USize.land");
+  equal(exports.fir_ext_USize_shiftLeft(1, 33) >>> 0, 2,
     "USize.shiftLeft masks count");
-  equal(u64(exports.fir_ext_USize_shiftRight(
-    0x8000000000000001n, 65n)), 0x4000000000000000n,
+  equal(exports.fir_ext_USize_shiftRight(0x80000001, 33) >>> 0, 0x40000000,
     "USize.shiftRight masks count");
-  equal(exports.fir_ext_USize_decLe(mask64, mask64), 1,
+  equal(exports.fir_ext_USize_decLe(mask32, mask32), 1,
     "USize.decLe equal");
-  equal(exports.fir_ext_USize_decLe(mask64, 0n), 0,
+  equal(exports.fir_ext_USize_decLe(mask32, 0), 0,
     "USize.decLe false");
-  equal(exports.fir_ext_USize_decEq(wide, wide), 1,
+  equal(exports.fir_ext_USize_decEq(wide32, wide32), 1,
     "USize.decEq equal");
-  equal(exports.fir_ext_USize_decEq(wide, wide + 1n), 0,
+  equal(exports.fir_ext_USize_decEq(wide32, (wide32 + 1) >>> 0), 0,
     "USize.decEq unequal");
-  equal(u64(exports.fir_ext_USize_complement(0x0123456789abcdefn)),
-    0xfedcba9876543210n, "USize.complement");
+  equal(exports.fir_ext_USize_complement(0x89abcdef) >>> 0,
+    0x76543210, "USize.complement");
   for (const [left, right] of [
-    [0n, 0n],
-    [mask64, 0n],
-    [mask64, 0x100000001n],
-    [0x0123456789abcdefn, 0x12345n],
+    [0, 0],
+    [mask32, 0],
+    [mask32, 0x10001],
+    [0x89abcdef, 0x12345],
   ]) {
-    const expected = right === 0n ? left : left % right;
-    equal(u64(exports.fir_ext_USize_mod(left, right)), expected,
+    const expected = right === 0 ? left : (left % right);
+    equal(exports.fir_ext_USize_mod(left, right) >>> 0, expected >>> 0,
       `USize.mod(${left}, ${right})`);
   }
 

@@ -4760,7 +4760,8 @@ theorem ConcreteSupportedExport.codeWP_usizeProjectionLet
         findFVar? (functionBindings sourceFunction) decl.fvarId =
             some resultIndex →
           ∃ updated,
-            locals.set? resultIndex (.i64 value) = some updated)
+            locals.set? resultIndex (.i32 (UInt32.ofNat value.toNat)) =
+              some updated)
     (continued :
       ∀ {targetRest : Wasm.Program} {resultIndex : Nat}
           {updated : Wasm.Locals},
@@ -4768,7 +4769,8 @@ theorem ConcreteSupportedExport.codeWP_usizeProjectionLet
             targetRest →
           findFVar? (functionBindings sourceFunction) decl.fvarId =
               some resultIndex →
-          locals.set? resultIndex (.i64 value) = some updated →
+          locals.set? resultIndex (.i32 (UInt32.ofNat value.toNat)) =
+              some updated →
           CodeWP context sourceModule sourceFunction [] target.wasmModule
             hosts.env sourceRuntime
             (bind sourceEnv decl.fvarId (.usize value)) continuation targetRest
@@ -6942,7 +6944,8 @@ inductive ImmediateLiteralKind : LCNF.LitValue → AbiKind → Type where
   | uint16 (value : UInt16) : ImmediateLiteralKind (.uint16 value) .uint16
   | uint32 (value : UInt32) : ImmediateLiteralKind (.uint32 value) .uint32
   | uint64 (value : UInt64) : ImmediateLiteralKind (.uint64 value) .uint64
-  | usize (value : UInt64) : ImmediateLiteralKind (.usize value) .usize
+  | usize (value : UInt64) (fits : value.toNat < wordModulus) :
+      ImmediateLiteralKind (.usize value) .usize
 
 namespace ImmediateLiteralKind
 
@@ -6952,7 +6955,7 @@ def sourceValue {literal : LCNF.LitValue} {kind : AbiKind} :
   | .uint16 value => .scalar (.uint16 value)
   | .uint32 value => .scalar (.uint32 value)
   | .uint64 value => .scalar (.uint64 value)
-  | .usize value => .usize value
+  | .usize value _ => .usize value
 
 def symbolicInstruction {literal : LCNF.LitValue} {kind : AbiKind} :
     ImmediateLiteralKind literal kind → Fir.Wasm.Instruction
@@ -6960,7 +6963,7 @@ def symbolicInstruction {literal : LCNF.LitValue} {kind : AbiKind} :
   | .uint16 value => .i32Const .uint16 (UInt32.ofNat value.toNat)
   | .uint32 value => .i32Const .uint32 value
   | .uint64 value => .i64Const .uint64 value
-  | .usize value => .i64Const .usize value
+  | .usize value _ => .i32Const .usize (UInt32.ofNat value.toNat)
 
 def targetInstruction {literal : LCNF.LitValue} {kind : AbiKind} :
     ImmediateLiteralKind literal kind → Wasm.Instruction
@@ -6968,7 +6971,7 @@ def targetInstruction {literal : LCNF.LitValue} {kind : AbiKind} :
   | .uint16 value => .const (UInt32.ofNat value.toNat)
   | .uint32 value => .const value
   | .uint64 value => .constI64 value
-  | .usize value => .constI64 value
+  | .usize value _ => .const (UInt32.ofNat value.toNat)
 
 def physical {literal : LCNF.LitValue} {kind : AbiKind} :
     ImmediateLiteralKind literal kind → Wasm.Value
@@ -6976,7 +6979,7 @@ def physical {literal : LCNF.LitValue} {kind : AbiKind} :
   | .uint16 value => .i32 (UInt32.ofNat value.toNat)
   | .uint32 value => .i32 value
   | .uint64 value => .i64 value
-  | .usize value => .i64 value
+  | .usize value _ => .i32 (UInt32.ofNat value.toNat)
 
 @[simp] theorem sourceLiteral
     {literal : LCNF.LitValue} {kind : AbiKind}
@@ -7010,10 +7013,12 @@ theorem physicalRelated
       simpa [physical, sourceValue] using
         (PhysicalValueRel.word64
           (ValueRel.uint64 (witness := witness) (value := value)))
-  | usize value =>
+  | usize value fits =>
       simpa [physical, sourceValue] using
-        (PhysicalValueRel.word64
-          (ValueRel.usize (witness := witness) (value := value)))
+        (PhysicalValueRel.word32
+          (ValueRel.usize
+            (witness := witness) (word := ⟨value.toNat, fits⟩)
+            (value := value) rfl))
 
 theorem compileLetValue_eq
     {context : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure}
@@ -7068,9 +7073,9 @@ theorem wp_let
   | uint64 value =>
       simpa [physical, targetInstruction] using
         wp_i64Const_let value tail targetSet continued
-  | usize value =>
+  | usize value _ =>
       simpa [physical, targetInstruction] using
-        wp_i64Const_let value tail targetSet continued
+        wp_i32Const_let (UInt32.ofNat value.toNat) tail targetSet continued
 
 end ImmediateLiteralKind
 
@@ -7262,11 +7267,21 @@ theorem PhysicalValueRel.boxedScalar_of_kind
       | float64Bits valueRelated => cases valueRelated
   | usize =>
       cases related with
-      | word32 valueRelated => cases valueRelated
-      | word64 valueRelated =>
+      | word32 valueRelated =>
           cases valueRelated with
-          | usize =>
-              exact ⟨.usize _, rfl, rfl, rfl⟩
+          | usize encoded =>
+              rename_i word value
+              have wordLt : word.value < UInt32.size := by
+                simpa [wordModulus] using word.isLt
+              have eq64 : (UInt32.ofNat word.value).toUInt64 = value := by
+                apply UInt64.toNat_inj.mp
+                rw [UInt32.toNat_toUInt64, UInt32.toNat_ofNat_of_lt' wordLt,
+                  encoded]
+              refine ⟨.usize (UInt32.ofNat word.value), rfl, ?_, ?_⟩
+              · simp [BoxedScalar.semanticValue, eq64]
+              · simp [physicalOfLane, BoxedScalar.lane, Word32.ofUInt32,
+                  UInt32.toNat_ofNat_of_lt' wordLt]
+      | word64 valueRelated => cases valueRelated
       | float32Bits valueRelated => cases valueRelated
       | float64Bits valueRelated => cases valueRelated
   | float32 =>
@@ -13976,7 +13991,7 @@ theorem ConcreteSupportedExport.directLetRuntimeRefines_usizeProjection
               (nextEnv := bind sourceEnv decl.fvarId (.usize value))
               (nextStore := clearFailure targetStore)
               (nextWitness := witness)
-              (physical := .i64 value) resultFound
+              (physical := .i32 (UInt32.ofNat value.toNat)) resultFound
           obtain ⟨imp, imported, inBounds, contracted, params, results⟩ :=
             spec.usizeProjectionCall callFound
           exact ⟨clearFailure targetStore, updated, witness,
@@ -14061,7 +14076,7 @@ theorem ConcreteSupportedExport.directLetRuntimeRefinesWithCost_usizeProjection
               (nextEnv := bind sourceEnv decl.fvarId (.usize value))
               (nextStore := clearFailure targetStore)
               (nextWitness := witness)
-              (physical := .i64 value) resultFound
+              (physical := .i32 (UInt32.ofNat value.toNat)) resultFound
           obtain ⟨imp, imported, inBounds, contracted, params, results⟩ :=
             spec.usizeProjectionCall callFound
           exact ⟨clearFailure targetStore, updated, witness,
@@ -16530,7 +16545,7 @@ theorem
               (nextEnv := bind sourceEnv decl.fvarId (.usize value))
               (nextStore := clearFailure targetStore)
               (nextWitness := witness)
-              (physical := .i64 value) resultFound
+              (physical := .i32 (UInt32.ofNat value.toNat)) resultFound
           obtain ⟨imp, imported, inBounds, contracted, params, results⟩ :=
             spec.usizeProjectionCall callFound
           have step :=

@@ -417,6 +417,7 @@ unchanged while returning the direct `i64` lane. -/
 theorem usizeProjection_host_simulates
     (initial : Wasm.Store RuntimeHost) (index : Nat)
     (physicalArgs : List Wasm.Value) (sourceObject : Value) (value : UInt64)
+    (fits : value.toNat < UInt32.size)
     (invariant : HandleTableInvariant initial.host.handles)
     (decodedArgs : decodeArgs initial.host.handles #[.tobject] physicalArgs =
       .ok #[sourceObject])
@@ -424,9 +425,9 @@ theorem usizeProjection_host_simulates
       .ok (.usize value)) :
     ∃ final,
       hostStep (.usizeProj index) initial physicalArgs =
-        .Return [.i64 value] final ∧
+        .Return [.i32 (UInt32.ofNat value.toNat)] final ∧
       StepResultRelated initial.host.runtime (.usize value) .usize final
-        (.i64 value) ∧
+        (.i32 (UInt32.ofNat value.toNat)) ∧
       HandleTableInvariant final.host.handles := by
   let final : Wasm.Store RuntimeHost := {
     initial with host := {
@@ -435,8 +436,8 @@ theorem usizeProjection_host_simulates
       targetFailure? := none } }
   refine ⟨final, ?_, ?_, ?_⟩
   · exact hostStep_usizeProj_of_decode initial index physicalArgs sourceObject value
-      decodedArgs projected
-  · exact ⟨rfl, decodeValue_usize initial.host.handles value⟩
+      fits decodedArgs projected
+  · exact ⟨rfl, decodeValue_usize_of_lt initial.host.handles value fits⟩
   · exact invariant
 
 /-- Integer scalar-field projection also preserves the handle table. The
@@ -1347,7 +1348,7 @@ theorem wp_usizeProjection_call
     {rest : Wasm.Program} {Q : Wasm.Assertion RuntimeHost}
     {initial : Wasm.Store RuntimeHost} {locals : Wasm.Locals}
     (index : Nat) (objectHandle : Handle) (sourceObject : Value)
-    (value : UInt64) (tail : List Wasm.Value)
+    (value : UInt64) (fits : value.toNat < UInt32.size) (tail : List Wasm.Value)
     (hImp : module.imports[id]? = some imp)
     (hSat : env.Satisfies module spec)
     (hi : id < module.imports.length)
@@ -1365,15 +1366,16 @@ theorem wp_usizeProjection_call
             initial.host with
             fault? := none
             targetFailure? := none } }
-        { locals with values := .i64 value :: tail } env) :
+        { locals with values := .i32 (UInt32.ofNat value.toNat) :: tail } env) :
     Wasm.wp module (.call id :: rest) Q initial locals env := by
   apply wp_host_call_on_stack_of_return
-    (physicalArgs := [.i32 objectHandle]) (results := [.i64 value])
+    (physicalArgs := [.i32 objectHandle])
+    (results := [.i32 (UInt32.ofNat value.toNat)])
     hImp hSat hi hContract
   · simpa using hParams
   · simpa using hStack
   · exact hostStep_usizeProj_of_decode initial index [.i32 objectHandle]
-      sourceObject value decoded projected
+      sourceObject value fits decoded projected
   · simpa [hResults] using continued
 
 /-- Generated-stack rule for an integer scalar projection. The explicit

@@ -572,9 +572,9 @@ def manifest : Json :=
 /- These are the exact unwritten words, not a whole-extent zeroing ratchet. -/
 #guard headerBytes == 32 && captureSlotBytes == 8
 #guard zeroUnwrittenBytes #[] == []
-#guard zeroUnwrittenBytes #[.uint64, .usize, .float] == []
+#guard zeroUnwrittenBytes #[.uint64, .float] == []
 #guard zeroUnwrittenBytes exampleMixedCaptureKinds ==
-  ([36, 44, 52, 60, 68, 76, 84, 108] : List Nat).flatMap fun offset =>
+  ([36, 44, 52, 60, 68, 76, 84, 100, 108] : List Nat).flatMap fun offset =>
     store32 .uint32 [.i32Const .uint32 0] (u32 offset)
 
 /- Every typed helper keeps its exact allocator/header/capture/result stages;

@@ -82,6 +82,78 @@ theorem scale8Word_eq_mul8 (index : UInt32) :
   rw [eight]
   simp only [scale8Word, UInt32.add_mul, UInt32.one_mul]
 
+/-- Shared source spelling of the resident multiply-by-four address
+calculation (two i32 doublings for 4-byte `objectSlotBytes`). -/
+def scale4Source (source destination : Lean.FVarId) :
+    List Fir.Wasm.Instruction := [
+  .localGet source,
+  .localGet source,
+  .i32Add,
+  .localSet destination,
+  .localGet destination,
+  .localGet destination,
+  .i32Add,
+  .localSet destination]
+
+/-- Exact Talos spelling of `scale4Source`. -/
+def scale4Program (sourceIndex destinationIndex : Nat) : Wasm.Program := [
+  .localGet sourceIndex, .localGet sourceIndex, .add,
+  .localSet destinationIndex,
+  .localGet destinationIndex, .localGet destinationIndex, .add,
+  .localSet destinationIndex]
+
+/-- Machine-word result of the shared two-doubling sequence. -/
+def scale4Word (index : UInt32) : UInt32 :=
+  let twice := index + index
+  twice + twice
+
+/-- Two doublings are multiplication by four in wasm32 modular arithmetic. -/
+theorem scale4Word_eq_mul4 (index : UInt32) :
+    scale4Word index = 4 * index := by
+  have four : (4 : UInt32) = (1 + 1) + (1 + 1) := by decide
+  rw [four]
+  simp only [scale4Word, UInt32.add_mul, UInt32.one_mul]
+
+/-- Reusable execution rule for the resident multiply-by-four sequence. -/
+theorem wp_scale4Program
+    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
+    {Q : Wasm.Assertion host} {store : Wasm.Store host}
+    {initial afterFirst afterSecond : Wasm.Locals}
+    {sourceIndex destinationIndex : Nat} {index : UInt32}
+    {tail : List Wasm.Value} {rest : Wasm.Program}
+    (sourceLocal : initial.get sourceIndex = some (.i32 index))
+    (firstSet :
+      ({ initial with values := .i32 (index + index) :: tail }).set?
+          destinationIndex (.i32 (index + index)) = some afterFirst)
+    (secondSet :
+      ({ afterFirst with values := .i32 (scale4Word index) :: tail }).set?
+          destinationIndex (.i32 (scale4Word index)) = some afterSecond)
+    (continued :
+      Wasm.wp module rest Q store { afterSecond with values := tail } env) :
+    Wasm.wp module (scale4Program sourceIndex destinationIndex ++ rest)
+      Q store { initial with values := tail } env := by
+  have firstUpdate := FirTalos.Correctness.localUpdate_of_set? firstSet
+  have sourceAt (values : List Wasm.Value) :
+      ({ initial with values } : Wasm.Locals).get sourceIndex =
+        some (.i32 index) := by
+    simpa using sourceLocal
+  have firstAt (values : List Wasm.Value) :
+      ({ afterFirst with values } : Wasm.Locals).get destinationIndex =
+        some (.i32 (index + index)) := by
+    simpa using firstUpdate.1
+  unfold scale4Program
+  simp only [List.cons_append, List.nil_append, Wasm.wp_localGet_cons,
+    sourceAt, Wasm.wp_add_cons, Wasm.wp_localSet_cons, firstSet, firstAt]
+  change
+    match ({ afterFirst with values :=
+        (.i32 (scale4Word index) :: tail) }).set? destinationIndex
+          (.i32 (scale4Word index)) with
+    | some updated =>
+        Wasm.wp module rest Q store { updated with values := tail } env
+    | none => Q (.Invalid "localSet index out of bounds")
+  rw [secondSet]
+  exact continued
+
 /-- Reusable execution rule for the resident multiply-by-eight sequence.
 
 The statement exposes only the source local and Talos's three checked local

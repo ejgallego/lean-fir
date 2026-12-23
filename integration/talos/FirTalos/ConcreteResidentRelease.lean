@@ -713,42 +713,51 @@ def ownedReleaseProgram (constructorBody closureBody opaqueBody : Wasm.Program) 
 
 /-- One recursively owned payload release.  The child word is loaded from the
 parent payload and passed to `fir_dec_once` with physical check word one. -/
-def releaseChildProgram (decrementIndex index : Nat) : Wasm.Program := [
+def releaseChildProgramAt (stride decrementIndex index : Nat) : Wasm.Program := [
   .localGet addressIndex,
-  .load32 (UInt32.ofNat
-    (headerBytes + target.semanticSlotBytes * index)),
+  .load32 (UInt32.ofNat (headerBytes + stride * index)),
   .const 1,
   .call decrementIndex]
 
+abbrev releaseChildProgram (decrementIndex index : Nat) : Wasm.Program :=
+  releaseChildProgramAt objectSlotBytes decrementIndex index
+
 /-- Direct sequential traversal used by closure descriptors and by the
 selected-field core of constructor release. -/
-def releaseChildrenProgram (decrementIndex : Nat) : List Nat → Wasm.Program
+def releaseChildrenProgramAt (stride decrementIndex : Nat) : List Nat → Wasm.Program
   | [] => []
   | index :: rest =>
-      releaseChildProgram decrementIndex index ++
-        releaseChildrenProgram decrementIndex rest
+      releaseChildProgramAt stride decrementIndex index ++
+        releaseChildrenProgramAt stride decrementIndex rest
+
+abbrev releaseChildrenProgram (decrementIndex : Nat) : List Nat → Wasm.Program :=
+  releaseChildrenProgramAt objectSlotBytes decrementIndex
 
 /-- Exact source-state payload reads paired with the physical indices visited
 by resident ownership release.  The retained-allocation and memory bounds are
 recorded at each lane so the relation applies uniformly to constructor
 fields, selected closure captures, and the live prefix of resident Arrays. -/
-inductive OwnedPayloadWordsRel (state : MemoryState) (object : Word32)
+inductive OwnedPayloadWordsRelAt (stride : Nat) (state : MemoryState) (object : Word32)
     (header : Header) : List Nat → List Word32 → Prop where
-  | nil : OwnedPayloadWordsRel state object header [] []
+  | nil : OwnedPayloadWordsRelAt stride state object header [] []
   | cons {index : Nat} {indices : List Nat} {word : Word32}
       {words : List Word32}
       (within :
-        headerBytes + target.semanticSlotBytes * index + 4 ≤
+        headerBytes + stride * index + 4 ≤
           header.allocationBytes.toNat)
       (inBounds :
-        object.value + headerBytes + target.semanticSlotBytes * index + 3 <
+        object.value + headerBytes + stride * index + 3 <
           state.memory.size)
       (read : state.memory.readWord32
-        (object.value + headerBytes + target.semanticSlotBytes * index) =
+        (object.value + headerBytes + stride * index) =
           .ok word)
-      (tail : OwnedPayloadWordsRel state object header indices words) :
-      OwnedPayloadWordsRel state object header
+      (tail : OwnedPayloadWordsRelAt stride state object header indices words) :
+      OwnedPayloadWordsRelAt stride state object header
         (index :: indices) (word :: words)
+
+abbrev OwnedPayloadWordsRel (state : MemoryState) (object : Word32)
+    (header : Header) : List Nat → List Word32 → Prop :=
+  OwnedPayloadWordsRelAt objectSlotBytes state object header
 
 /-- A successful finite monadic decoder yields the indexed payload relation
 whenever each successful lane exposes the corresponding raw word and bounds.
@@ -824,20 +833,9 @@ theorem readObjectField_word_of_eq_ok
       (object.value + headerBytes + target.semanticSlotBytes * index) with
   | error failure => simp [liftMemory, rawRead] at operation
   | ok actual =>
-      simp only [liftMemory, rawRead] at operation
-      cases paddingRead : state.memory.readUInt32
-          (object.value + headerBytes + target.semanticSlotBytes * index + 4) with
-      | error failure => simp [paddingRead] at operation
-      | ok padding =>
-          simp only [paddingRead] at operation
-          by_cases zero : padding = 0
-          · subst padding
-            simp only [beq_self_eq_true, ↓reduceIte,
-              pure, Except.pure] at operation
-            have actualEq := Except.ok.inj operation
-            subst actual
-            rfl
-          · simp [zero] at operation
+      simp only [liftMemory, rawRead, Except.ok.injEq] at operation
+      subst actual
+      rfl
 
 /-- A related constructor's public ownership decoder supplies both semantic
 ownership values and the exact contiguous payload lanes consumed by W7's
@@ -1004,10 +1002,10 @@ theorem descriptorOwnedFieldsFrom_eq
     (kinds : List Fir.Wasm.AbiKind) (index : Nat) :
     (kinds.zipIdx index).flatMap (fun (kind, position) =>
       if kind.isObjectField then
-        Fir.Wasm.Emit.ResidentRelease.releaseChild position
+        Fir.Wasm.Emit.ResidentRelease.releaseCaptureChild position
       else []) =
     (closureOwnedCaptureIndices index kinds).flatMap
-      Fir.Wasm.Emit.ResidentRelease.releaseChild := by
+      Fir.Wasm.Emit.ResidentRelease.releaseCaptureChild := by
   induction kinds generalizing index with
   | nil => simp [closureOwnedCaptureIndices]
   | cons kind kinds ih =>
@@ -1059,12 +1057,12 @@ theorem readClosureOwnedReferences_payload
       .ok words)
     (fits : index + kinds.length ≤ captureCount)
     (allocationFits :
-      headerBytes + target.semanticSlotBytes * captureCount ≤
+      headerBytes + captureSlotBytes * captureCount ≤
         header.allocationBytes.toNat)
     (extent :
       closureCaptureAddress address.value captureCount ≤ state.heapCursor)
     (valid : state.FrontierInvariant) :
-    OwnedPayloadWordsRel state address header
+    OwnedPayloadWordsRelAt captureSlotBytes state address header
       (closureOwnedCaptureIndices index kinds) words := by
   induction kinds generalizing index words with
   | nil =>
@@ -1101,18 +1099,18 @@ theorem readClosureOwnedReferences_payload
                     have tailPayload := ih tailRead (by omega)
                     have currentLt : index < captureCount := by omega
                     have within :
-                        headerBytes + target.semanticSlotBytes * index + 4 ≤
+                        headerBytes + captureSlotBytes * index + 4 ≤
                           header.allocationBytes.toNat := by
                       have allocationFits' := allocationFits
-                      simp [target] at allocationFits' ⊢
+                      simp [captureSlotBytes] at allocationFits' ⊢
                       omega
                     have inBounds :
                         address.value + headerBytes +
-                              target.semanticSlotBytes * index + 3 <
+                              captureSlotBytes * index + 3 <
                             state.memory.size := by
                       have cursorInBounds := valid.cursorInBounds
                       have extent' := extent
-                      simp [closureCaptureAddress, target] at extent' ⊢
+                      simp [closureCaptureAddress, captureSlotBytes] at extent' ⊢
                       omega
                     simp only [closureOwnedCaptureIndices, admissible,
                       if_true]
@@ -1147,7 +1145,7 @@ theorem ClosureObjectRel.readOwnedPayloadWords
         .ok words ∧
       OwnershipValuesRel witness words
         (closureOwnedValues captureKinds.toList captures.toList) ∧
-      OwnedPayloadWordsRel state address header
+      OwnedPayloadWordsRelAt captureSlotBytes state address header
         (closureOwnedCaptureIndices 0 captureKinds.toList) words := by
   obtain ⟨words, wordsRead, ownership⟩ :=
     related.readClosureOwnedReferences
@@ -1181,7 +1179,7 @@ theorem ClosureObjectRel.readOwnedPayloadWords
     decide
   have requiredFits :
       align8 (headerBytes +
-        target.semanticSlotBytes * header.aux2.toNat) ≤
+        captureSlotBytes * header.aux2.toNat) ≤
           header.allocationBytes.toNat := by
     have check := decodedRead
     unfold readClosureHeader at check
@@ -1192,15 +1190,11 @@ theorem ClosureObjectRel.readOwnedPayloadWords
     simp only [if_true] at check
     split at check
     · rename_i validCheck
-      have validProp : header.aux2.toNat < header.aux1.toNat ∧
-          align8 (headerBytes +
-            target.semanticSlotBytes * header.aux2.toNat) ≤
-              header.allocationBytes.toNat := by
-        simpa using validCheck
-      exact validProp.2
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at validCheck
+      exact validCheck.2
     · contradiction
   have allocationFits :
-      headerBytes + target.semanticSlotBytes * captures.size ≤
+      headerBytes + captureSlotBytes * captures.size ≤
         header.allocationBytes.toNat := by
     rw [← fixedCount]
     exact Nat.le_trans (align8_ge _) requiredFits
@@ -1258,31 +1252,35 @@ theorem MappedPayloadFrameTransport.residentRead32
 /-- Fuel-free semantic call chain for direct child traversal.  Each later
 payload read is stated in the store produced by the preceding child release;
 this is the exact framing obligation later discharged by the heap relation. -/
-inductive ReleaseChildrenRun
+inductive ReleaseChildrenRunAt (stride : Nat)
     {host : Type} (env : Wasm.HostEnv host) (module : Wasm.Module)
     (decrementIndex : Nat) (object : UInt32) :
     List Nat → Wasm.Store host → Wasm.Store host → Prop where
   | nil (store : Wasm.Store host) :
-      ReleaseChildrenRun env module decrementIndex object [] store store
+      ReleaseChildrenRunAt stride env module decrementIndex object [] store store
   | cons {index : Nat} {indices : List Nat}
       {initial middle final : Wasm.Store host} {child : UInt32}
       (inBounds :
         ¬(object.toNat +
-          (UInt32.ofNat
-            (headerBytes + target.semanticSlotBytes * index)).toNat + 4 >
+          (UInt32.ofNat (headerBytes + stride * index)).toNat + 4 >
           initial.mem.pages * wasmPageBytes))
       (memoryBound :
         initial.mem.pages * wasmPageBytes ≤ UInt32.size)
       (read : initial.mem.read32
-        (object + UInt32.ofNat
-          (headerBytes + target.semanticSlotBytes * index)) = child)
+        (object + UInt32.ofNat (headerBytes + stride * index)) = child)
       (call : Wasm.TerminatesWith env module decrementIndex initial
         [.i32 1, .i32 child]
         (fun next values => next = middle ∧ values = []))
-      (tail : ReleaseChildrenRun env module decrementIndex object
+      (tail : ReleaseChildrenRunAt stride env module decrementIndex object
         indices middle final) :
-      ReleaseChildrenRun env module decrementIndex object
+      ReleaseChildrenRunAt stride env module decrementIndex object
         (index :: indices) initial final
+
+abbrev ReleaseChildrenRun
+    {host : Type} (env : Wasm.HostEnv host) (module : Wasm.Module)
+    (decrementIndex : Nat) (object : UInt32) :
+    List Nat → Wasm.Store host → Wasm.Store host → Prop :=
+  ReleaseChildrenRunAt objectSlotBytes env module decrementIndex object
 
 /-- One smaller recursive resident ownership step, shared by constructor,
 closure, and Array folds.  The relation covers both mapped heap children and
@@ -1337,7 +1335,7 @@ The abstract `step` premise is precisely the smaller recursive theorem needed
 later by the full `fir_dec_once` fuel induction, including tagged and erased
 no-op calls as well as mapped heap children. -/
 theorem OwnershipValuesRel.releaseChildrenRun_refines
-    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
+    {stride : Nat} {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
     {decrementIndex fuel : Nat}
     {source current : MemoryState} {witness : RefinementWitness}
     {runtime finalRuntime : Fir.LeanIR.Impure.RuntimeState}
@@ -1346,7 +1344,7 @@ theorem OwnershipValuesRel.releaseChildrenRun_refines
     {values : List Fir.LeanIR.Impure.Value}
     {initial : Wasm.Store host}
     (ownership : OwnershipValuesRel witness words values)
-    (payload : OwnedPayloadWordsRel source object header indices words)
+    (payload : OwnedPayloadWordsRelAt stride source object header indices words)
     (mapped : witness.locations.lookup? location = some object)
     (headerRead : Header.read source.memory object = .ok header)
     (headerOwned : object.value + headerBytes ≤ source.heapCursor)
@@ -1369,7 +1367,7 @@ theorem OwnershipValuesRel.releaseChildrenRun_refines
       ResidentMemoryRel finalState finalStore.mem ∧
       CanonicalMappedHeadersRel finalState witness ∧
       MappedPayloadFrameTransport source finalState witness ∧
-      ReleaseChildrenRun env module decrementIndex
+      ReleaseChildrenRunAt stride env module decrementIndex
         (UInt32.ofNat object.value) indices initial finalStore := by
   induction ownership generalizing indices current initial runtime finalRuntime with
   | nil =>
@@ -1404,7 +1402,7 @@ theorem OwnershipValuesRel.releaseChildrenRun_refines
               have residentHead :=
                 FirTalos.Concrete.ResidentRelease.MappedPayloadFrameTransport.residentRead32
                 sourceFrame memoryRelated mapped headerRead headerOwned
-                (offset := headerBytes + target.semanticSlotBytes * index)
+                (offset := headerBytes + stride * index)
                 (by omega) within
                 (by simpa [Nat.add_assoc] using sourceInBounds)
                 (by simpa [Nat.add_assoc] using sourceRead)
@@ -1413,7 +1411,7 @@ theorem OwnershipValuesRel.releaseChildrenRun_refines
               · simp only [List.foldlM_cons, Bind.bind, Except.bind]
                 rw [concreteHead]
                 exact concreteTail
-              · exact ReleaseChildrenRun.cons residentHead.1
+              · exact ReleaseChildrenRunAt.cons residentHead.1
                   (by rw [← memoryRelated.size_eq]; exact memoryRelated.size_le)
                   residentHead.2 targetCall tailRun
 
@@ -2579,9 +2577,10 @@ theorem instructions_releaseChild
         subst sourceFunction
         rfl
   rw [sourceShape]
-  simp [releaseChildProgram, Fir.Wasm.Emit.ResidentRelease.u32,
-    FirTalos.instructions, FirTalos.instruction, addressFound, selfFound,
-    Bind.bind, Except.bind, pure, Except.pure]
+  simp [releaseChildProgram, releaseChildProgramAt, objectSlotBytes,
+    Fir.Wasm.Emit.ResidentRelease.u32, FirTalos.instructions,
+    FirTalos.instruction, addressFound, selfFound, Bind.bind, Except.bind,
+    pure, Except.pure]
 
 /-- One generated constructor-frontier guard adapts compositionally from its
 recursive child release. -/
@@ -2744,11 +2743,78 @@ theorem instructions_releaseChildren
         .ok (releaseChildrenProgram decrementIndex indices) := by
   induction indices with
   | nil =>
-      simp [releaseChildrenProgram, FirTalos.instructions, pure, Except.pure]
+      simp [releaseChildrenProgram, releaseChildrenProgramAt,
+        FirTalos.instructions, pure, Except.pure]
   | cons index indices ih =>
       simp only [List.flatMap_cons]
       rw [FirTalos.Correctness.instructions_append_of_success
         (instructions_releaseChild
+          (sourceModule := sourceModule) (index := index) generated selfFound)
+        ih]
+      rfl
+
+theorem instructions_releaseCaptureChild
+    {sourceModule : Fir.Wasm.Module}
+    {descriptors : Array (Array Fir.Wasm.AbiKind)}
+    {sourceFunction : Fir.Wasm.Function} {decrementIndex index : Nat}
+    (generated :
+      Fir.Wasm.Emit.ResidentRelease.decrementOnceFunction descriptors =
+        .ok sourceFunction)
+    (selfFound : FirTalos.callIndex? sourceModule
+      (.declaration Fir.Wasm.Emit.ResidentRelease.decrementOnceName) =
+        some decrementIndex) :
+    FirTalos.instructions sourceModule sourceFunction labels
+      (Fir.Wasm.Emit.ResidentRelease.releaseCaptureChild index) =
+        .ok (releaseChildProgramAt captureSlotBytes decrementIndex index) := by
+  have addressFound : FirTalos.findFVar?
+      (sourceFunction.params.toList ++ sourceFunction.locals.toList)
+      sourceFunction.locals[0]!.1 = some addressIndex := by
+    simpa [addressIndex] using
+      generatedDecrementOnceFunction_localFound generated (0 : Fin 10)
+  have sourceShape : Fir.Wasm.Emit.ResidentRelease.releaseCaptureChild index =
+      [.localGet sourceFunction.locals[0]!.1,
+        .i32Load .tobject
+          (Fir.Wasm.Emit.ResidentRelease.u32
+            (headerBytes + captureSlotBytes * index)),
+        .i32Const .uint32 1,
+        .call (.declaration
+          Fir.Wasm.Emit.ResidentRelease.decrementOnceName)] := by
+    have generatedEq := generated
+    unfold Fir.Wasm.Emit.ResidentRelease.decrementOnceFunction at generatedEq
+    split at generatedEq
+    · contradiction
+    · simp only [Bind.bind, Except.bind] at generatedEq
+      split at generatedEq
+      · contradiction
+      · simp only [pure, Except.pure, Except.ok.injEq] at generatedEq
+        subst sourceFunction
+        rfl
+  rw [sourceShape]
+  simp [releaseChildProgramAt, Fir.Wasm.Emit.ResidentRelease.u32,
+    FirTalos.instructions, FirTalos.instruction, addressFound, selfFound,
+    Bind.bind, Except.bind, pure, Except.pure]
+
+theorem instructions_releaseCaptureChildren
+    {sourceModule : Fir.Wasm.Module}
+    {descriptors : Array (Array Fir.Wasm.AbiKind)}
+    {sourceFunction : Fir.Wasm.Function} {decrementIndex : Nat}
+    (generated :
+      Fir.Wasm.Emit.ResidentRelease.decrementOnceFunction descriptors =
+        .ok sourceFunction)
+    (selfFound : FirTalos.callIndex? sourceModule
+      (.declaration Fir.Wasm.Emit.ResidentRelease.decrementOnceName) =
+        some decrementIndex)
+    (indices : List Nat) :
+    FirTalos.instructions sourceModule sourceFunction labels
+      (indices.flatMap Fir.Wasm.Emit.ResidentRelease.releaseCaptureChild) =
+        .ok (releaseChildrenProgramAt captureSlotBytes decrementIndex indices) := by
+  induction indices with
+  | nil =>
+      simp [releaseChildrenProgramAt, FirTalos.instructions, pure, Except.pure]
+  | cons index indices ih =>
+      simp only [List.flatMap_cons]
+      rw [FirTalos.Correctness.instructions_append_of_success
+        (instructions_releaseCaptureChild
           (sourceModule := sourceModule) (index := index) generated selfFound)
         ih]
       rfl
@@ -2768,14 +2834,14 @@ theorem instructions_descriptorOwnedFields
     (descriptor : Array Fir.Wasm.AbiKind) :
     FirTalos.instructions sourceModule sourceFunction labels
       (Fir.Wasm.Emit.ResidentRelease.descriptorOwnedFields descriptor) =
-      .ok (releaseChildrenProgram decrementIndex
+      .ok (releaseChildrenProgramAt captureSlotBytes decrementIndex
         (closureOwnedCaptureIndices 0 descriptor.toList)) := by
   rw [show Fir.Wasm.Emit.ResidentRelease.descriptorOwnedFields descriptor =
       (closureOwnedCaptureIndices 0 descriptor.toList).flatMap
-        Fir.Wasm.Emit.ResidentRelease.releaseChild by
+        Fir.Wasm.Emit.ResidentRelease.releaseCaptureChild by
     unfold Fir.Wasm.Emit.ResidentRelease.descriptorOwnedFields
     exact descriptorOwnedFieldsFrom_eq descriptor.toList 0]
-  exact instructions_releaseChildren
+  exact instructions_releaseCaptureChildren
     (sourceModule := sourceModule) generated selfFound _
 
 /-- The production persistent-object branch adapts to the exact program used
@@ -3807,24 +3873,24 @@ theorem wp_ownedReleaseProgram_leaf
 
 /-- A semantic child-call chain executes the corresponding direct Wasm
 payload traversal and preserves the parent frame for an arbitrary suffix. -/
-theorem ReleaseChildrenRun.wp
-    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
+theorem ReleaseChildrenRunAt.wp
+    {stride : Nat} {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
     {Q : Wasm.Assertion host} {initial final : Wasm.Store host}
     {object check flags descriptor refCount kind marker count
       captureCount : UInt32}
     {decrementIndex : Nat} {indices : List Nat} {rest : Wasm.Program}
-    (runs : ReleaseChildrenRun env module decrementIndex object
+    (runs : ReleaseChildrenRunAt stride env module decrementIndex object
       indices initial final)
     (continued : Wasm.wp module rest Q final
       (ownedEntry object check flags descriptor refCount kind marker count
         captureCount) env) :
-    Wasm.wp module (releaseChildrenProgram decrementIndex indices ++ rest) Q
+    Wasm.wp module (releaseChildrenProgramAt stride decrementIndex indices ++ rest) Q
       initial
       (ownedEntry object check flags descriptor refCount kind marker count
         captureCount) env := by
   induction runs with
   | nil store =>
-      simpa [releaseChildrenProgram] using continued
+      simpa [releaseChildrenProgramAt] using continued
   | @cons index indices initial middle final child inBounds _ read call tail ih =>
       have addressFound (values : List Wasm.Value) :
           ({ ownedEntry object check flags descriptor refCount kind marker count
@@ -3832,11 +3898,10 @@ theorem ReleaseChildrenRun.wp
             some (.i32 object) := by rfl
       have inBounds' :
           ¬(object.toNat +
-            (UInt32.ofNat
-              (headerBytes + target.semanticSlotBytes * index)).toNat + 4 >
+            (UInt32.ofNat (headerBytes + stride * index)).toNat + 4 >
             initial.mem.pages * 65536) := by
         simpa [wasmPageBytes] using inBounds
-      simp only [releaseChildrenProgram, releaseChildProgram,
+      simp only [releaseChildrenProgramAt, releaseChildProgramAt,
         List.cons_append, List.nil_append,
         Wasm.wp_localGet_cons, addressFound, Wasm.wp_load32_cons]
       rw [if_neg inBounds', read]
@@ -3845,6 +3910,8 @@ theorem ReleaseChildrenRun.wp
       intro next values completed
       rcases completed with ⟨rfl, rfl⟩
       exact ih continued
+
+abbrev ReleaseChildrenRun.wp := @ReleaseChildrenRunAt.wp objectSlotBytes
 
 /-- Loop body used by W7 to release the live prefix of a resident generic
 Array.  The cursor advances in semantic-slot units while the logical index is
@@ -4256,16 +4323,22 @@ theorem wp_arrayReleaseLoop_of_run
                     (UInt32.ofNat
                       (headerBytes + target.semanticSlotBytes * index)).toNat <
                   UInt32.size := by
+              have inBounds' :
+                  ¬(object.toNat +
+                    (UInt32.ofNat
+                      (headerBytes + target.semanticSlotBytes * index)).toNat + 4 >
+                    current.mem.pages * wasmPageBytes) := by
+                simpa [objectSlotBytes] using inBounds
               omega
             have cursorInBounds :
                 ¬((arrayReleaseCursor object index).toNat + 4 >
                   current.mem.pages * wasmPageBytes) := by
               rw [arrayReleaseCursor, UInt32.toNat_add,
                 Nat.mod_eq_of_lt cursorNoWrap]
-              exact inBounds
+              simpa [objectSlotBytes] using inBounds
             apply wp_arrayReleaseLoopBody_continue taken
               cursorInBounds
-              (by simpa [arrayReleaseCursor] using read) call
+              (by simpa [arrayReleaseCursor, objectSlotBytes] using read) call
             refine ⟨?_, ?_⟩
             · refine ⟨index + 1, remaining, by omega, ?_, tail⟩
               rw [arrayReleaseCursor_succ, indexWordNext]
@@ -4375,7 +4448,7 @@ def closureDescriptorReleaseProgram (decrementIndex : Nat) :
         .const (UInt32.ofNat descriptor.size),
         .eq,
         .iff 0 0
-          (releaseChildrenProgram decrementIndex
+          (releaseChildrenProgramAt captureSlotBytes decrementIndex
               (closureOwnedCaptureIndices 0 descriptor.toList) ++ [.ret])
           [.unreachable]]
         (closureDescriptorReleaseProgram decrementIndex descriptors
@@ -4816,7 +4889,7 @@ theorem wp_closureDescriptorReleaseProgram_of_getElem?
       descriptorWord = UInt32.ofNat (ordinal + position))
     (captureCountEq :
       captureCount = UInt32.ofNat captureKinds.size)
-    (runs : ReleaseChildrenRun env module decrementIndex object
+    (runs : ReleaseChildrenRunAt captureSlotBytes env module decrementIndex object
       (closureOwnedCaptureIndices 0 captureKinds.toList) initial final)
     (returned : Q (.Return final [])) :
     Wasm.wp module
@@ -4948,18 +5021,23 @@ theorem GuardedReleaseChildrenRun.wp
       have inBounds' :
           ¬(object.toNat +
             (UInt32.ofNat
-              (headerBytes + target.semanticSlotBytes * index)).toNat + 4 >
+              (headerBytes + objectSlotBytes * index)).toNat + 4 >
             initial.mem.pages * 65536) := by
-        simpa [wasmPageBytes] using inBounds
+        simpa [wasmPageBytes, objectSlotBytes] using inBounds
       simp only [guardedReleaseChildrenProgram, guardedReleaseChildProgram,
         List.cons_append, List.nil_append, Wasm.wp_const_cons,
         Wasm.wp_localGet_cons, countFound, Wasm.wp_ltU_cons, if_pos taken]
       apply Wasm.wp_iff_cons rfl
       rw [if_pos (by decide : (1 : UInt32) ≠ 0)]
       simp only [List.take_zero, List.drop_zero, List.nil_append,
-        releaseChildProgram, Wasm.wp_localGet_cons,
+        releaseChildProgram, releaseChildProgramAt, Wasm.wp_localGet_cons,
         addressFound, Wasm.wp_load32_cons]
-      rw [if_neg inBounds', read]
+      have read' :
+          initial.mem.read32
+            (object + UInt32.ofNat (headerBytes + objectSlotBytes * index)) =
+          child := by
+        simpa [objectSlotBytes] using read
+      rw [if_neg inBounds', read']
       simp only [Wasm.wp_const_cons]
       apply Wasm.wp_call_tw call
       intro next values completed
@@ -7728,7 +7806,7 @@ theorem LiveHeapRel.decrementOnceProgram_closure_refines
         final = releaseHeaderStore store (UInt32.ofNat address.value) ∧
           values = []))
     (closureBodyCorrect : ∀ {releasedStore finalStore : Wasm.Store host},
-      ReleaseChildrenRun env module decrementIndex
+      ReleaseChildrenRunAt captureSlotBytes env module decrementIndex
           (UInt32.ofNat address.value)
           (closureOwnedCaptureIndices 0 captureKinds.toList)
           releasedStore finalStore →

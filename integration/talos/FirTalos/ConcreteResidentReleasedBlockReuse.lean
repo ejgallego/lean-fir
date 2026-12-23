@@ -200,14 +200,13 @@ theorem retireTransferredArray_shape :
         .localGet arrayInputAddressId,
         .call (.declaration Fir.Wasm.Emit.ResidentAllocator.recycleName)] := rfl
 
-/-- Every object-valued Array lane is published as a complete zero-extended
-eight-byte slot, so reusing an allocation cannot expose stale high padding. -/
+/-- Every object-valued Array lane is published as a four-byte slot
+(`objectSlotBytes = 4`). -/
 theorem storeObjectWord_shape (address value : Lean.FVarId) (offset : Nat) :
     Fir.Wasm.Emit.ResidentArray.storeObjectWord address value offset = [
       .localGet address,
       .localGet value,
-      .i64ExtendI32U .uint64,
-      .i64Store .uint64 (UInt32.ofNat offset)] := rfl
+      .i32Store .tobject (UInt32.ofNat offset)] := rfl
 
 /-- A canonical abstract released block supplies every semantic header fact
 checked by the production candidate validator. -/

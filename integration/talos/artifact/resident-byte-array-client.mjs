@@ -1,5 +1,5 @@
 const HEADER_BYTES = 32;
-const SLOT_BYTES = 8;
+const SLOT_BYTES = 4;
 const KIND_OPAQUE = 8;
 const KIND_BYTE_ARRAY = 7;
 const KIND_FREED = 255;
@@ -62,7 +62,6 @@ function encodeArray(exports, bytes, { persistent = true } = {}) {
   bytes.forEach((byte, index) => {
     view.setUint32(address + HEADER_BYTES + SLOT_BYTES * index,
       2 * byte + 1, true);
-    view.setUint32(address + HEADER_BYTES + SLOT_BYTES * index + 4, 0, true);
   });
   return address;
 }
@@ -272,30 +271,30 @@ export async function checkResidentByteArray(bytes) {
 
   equal(exports.fir_ext_ByteArray_get(source, nat(4)) >>> 0, 255,
     "ByteArray.get last byte");
-  equal(exports.fir_ext_ByteArray_uget(source, 3n) >>> 0, 128,
+  equal(exports.fir_ext_ByteArray_uget(source, 3) >>> 0, 128,
     "ByteArray.uget byte");
   expectTrap(() => exports.fir_ext_ByteArray_get(source, nat(5)),
     "ByteArray.get accepted its upper bound");
-  expectTrap(() => exports.fir_ext_ByteArray_uget(source, 5n),
+  expectTrap(() => exports.fir_ext_ByteArray_uget(source, 5),
     "ByteArray.uget accepted its upper bound");
 
   const wide = makeByteArray([
     0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01, 0xde,
   ]);
-  equal(exports.fir_ext_ByteArray_ugetUInt32LE(wide, 1n) >>> 0,
+  equal(exports.fir_ext_ByteArray_ugetUInt32LE(wide, 1) >>> 0,
     0x6789abcd, "ByteArray.ugetUInt32LE unaligned bits");
   equal(BigInt.asUintN(64,
-    exports.fir_ext_ByteArray_ugetUInt64LE(wide, 0n)),
+    exports.fir_ext_ByteArray_ugetUInt64LE(wide, 0)),
   0x0123456789abcdefn, "ByteArray.ugetUInt64LE bits");
-  expectTrap(() => exports.fir_ext_ByteArray_ugetUInt32LE(wide, 6n),
+  expectTrap(() => exports.fir_ext_ByteArray_ugetUInt32LE(wide, 6),
     "ByteArray.ugetUInt32LE accepted an incomplete word");
-  expectTrap(() => exports.fir_ext_ByteArray_ugetUInt64LE(wide, 2n),
+  expectTrap(() => exports.fir_ext_ByteArray_ugetUInt64LE(wide, 2),
     "ByteArray.ugetUInt64LE accepted an incomplete word");
 
   const set32 = makeByteArray([0, 1, 2, 3, 4, 5, 6, 7]);
   const set32Frontier = exports.fir_heap_frontier() >>> 0;
   const set32Result = exports.fir_ext_ByteArray_usetUInt32LE(
-    set32, 2n, 0x89abcdef) >>> 0;
+    set32, 2, 0x89abcdef) >>> 0;
   equal(set32Result, set32, "exclusive usetUInt32LE identity");
   equal(exports.fir_heap_frontier() >>> 0, set32Frontier,
     "exclusive usetUInt32LE allocated");
@@ -307,7 +306,7 @@ export async function checkResidentByteArray(bytes) {
   const set64SharedView = new DataView(exports.memory.buffer);
   set64SharedView.setUint32(set64Shared + 8, 2, true);
   const set64Result = exports.fir_ext_ByteArray_usetUInt64LE(
-    set64Shared, 1n, 0x0123456789abcdefn) >>> 0;
+    set64Shared, 1, 0x0123456789abcdefn) >>> 0;
   expect(set64Result !== set64Shared,
     "shared usetUInt64LE reused its input");
   equal(decodeByteArray(exports, set64Shared).refCount, 1,
@@ -325,7 +324,7 @@ export async function checkResidentByteArray(bytes) {
     set32Persistent + 4, LIVE_PERSISTENT, true);
   set32PersistentView.setUint32(set32Persistent + 8, 0, true);
   const set32PersistentResult = exports.fir_ext_ByteArray_usetUInt32LE(
-    set32Persistent, 1n, 0x89abcdef) >>> 0;
+    set32Persistent, 1, 0x89abcdef) >>> 0;
   expect(set32PersistentResult !== set32Persistent,
     "persistent usetUInt32LE reused its input");
   deepEqual(decodeByteArray(exports, set32Persistent).bytes,
@@ -334,7 +333,7 @@ export async function checkResidentByteArray(bytes) {
     [0, 0xef, 0xcd, 0xab, 0x89],
   "persistent usetUInt32LE copied bytes");
   expectTrap(() => exports.fir_ext_ByteArray_usetUInt32LE(
-    set32, 5n, 0), "usetUInt32LE accepted an incomplete destination");
+    set32, 5, 0), "usetUInt32LE accepted an incomplete destination");
 
   const pushRoomy = exports.fir_ext_ByteArray_emptyWithCapacity(nat(8)) >>> 0;
   const pushSeed = makeByteArray([1, 2, 3]);
@@ -391,7 +390,7 @@ export async function checkResidentByteArray(bytes) {
   const pushWide = exports.fir_ext_ByteArray_emptyWithCapacity(nat(16)) >>> 0;
   const zeroWideFrontier = exports.fir_heap_frontier() >>> 0;
   const zeroWide = exports.fir_ext_ByteArray_pushUInt64LE(
-    pushWide, 0xffffffffffffffffn, 0n) >>> 0;
+    pushWide, 0xffffffffffffffffn, 0) >>> 0;
   equal(zeroWide, pushWide, "pushUInt64LE zero-count identity");
   equal(exports.fir_heap_frontier() >>> 0, zeroWideFrontier,
     "pushUInt64LE zero-count allocated");
@@ -400,14 +399,14 @@ export async function checkResidentByteArray(bytes) {
   new DataView(exports.memory.buffer).setUint32(
     zeroWideShared + 8, 2, true);
   const zeroWideSharedResult = exports.fir_ext_ByteArray_pushUInt64LE(
-    zeroWideShared, 0xffffffffffffffffn, 0n) >>> 0;
+    zeroWideShared, 0xffffffffffffffffn, 0) >>> 0;
   equal(zeroWideSharedResult, zeroWideShared,
     "pushUInt64LE zero-count changed shared identity");
   equal(decodeByteArray(exports, zeroWideShared).refCount, 2,
     "pushUInt64LE zero-count changed shared ownership");
 
   const oneWideShared = exports.fir_ext_ByteArray_pushUInt64LE(
-    zeroWideShared, 0xaan, 1n) >>> 0;
+    zeroWideShared, 0xaan, 1) >>> 0;
   expect(oneWideShared !== zeroWideShared,
     "pushUInt64LE nonempty append reused a shared input");
   equal(decodeByteArray(exports, zeroWideShared).refCount, 1,
@@ -415,13 +414,13 @@ export async function checkResidentByteArray(bytes) {
   deepEqual(decodeByteArray(exports, oneWideShared).bytes, [0x44, 0xaa],
     "pushUInt64LE shared append bytes");
   const pushedWide = exports.fir_ext_ByteArray_pushUInt64LE(
-    zeroWide, 0x0123456789abcdefn, 8n) >>> 0;
+    zeroWide, 0x0123456789abcdefn, 8) >>> 0;
   equal(pushedWide, pushWide, "exclusive pushUInt64LE identity");
   deepEqual(decodeByteArray(exports, pushedWide).bytes,
     [0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01],
   "pushUInt64LE bytes");
   expectTrap(() => exports.fir_ext_ByteArray_pushUInt64LE(
-    pushedWide, 0n, 9n), "pushUInt64LE accepted a count above eight");
+    pushedWide, 0n, 9), "pushUInt64LE accepted a count above eight");
 
   const malformedArray = encodeArray(exports, [0]);
   new DataView(exports.memory.buffer).setUint32(

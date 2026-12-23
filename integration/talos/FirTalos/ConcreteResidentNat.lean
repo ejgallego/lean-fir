@@ -1722,7 +1722,7 @@ structure NaturalLimbView (state : MemoryState) (address : Word32)
   length : limbs.length = header.aux1.toNat
   limbAt : ∀ offset limb, limbs[offset]? = some limb →
     state.memory.readUInt64
-      (address.value + headerBytes + target.semanticSlotBytes * offset) =
+      (address.value + headerBytes + naturalLimbBytes * offset) =
         .ok limb
   valueEq : naturalLimbsValue limbs = value
 
@@ -1763,7 +1763,7 @@ theorem NaturalLimbView.readWords
           (address.value + headerBytes + 8 * offset + 4) =
         .ok (limbWordsOfUInt64 limb).2 := by
   have read := view.limbAt offset limb atOffset
-  simp only [target] at read
+  simp only [naturalLimbBytes_eq] at read
   unfold LinearMemory.readUInt64 at read
   cases lowRead : state.memory.readUInt32
       (address.value + headerBytes + 8 * offset) with
@@ -5532,23 +5532,23 @@ theorem writtenLimbPayloadFits_of_allocateObject
     {state allocated : MemoryState} {count : Nat}
     {persistent : Bool} {aux0 aux1 aux2 aux3 : UInt32} {address : Word32}
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * count) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * count) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, address)) :
     (UInt32.ofNat address.value).toNat + headerBytes + 8 * count ≤
       UInt32.size := by
   obtain ⟨raw, rawAllocation, _, _, _⟩ :=
     MemoryState.allocateObject_header state allocated .natural
-      (target.semanticSlotBytes * count) persistent aux0 aux1 aux2 aux3 address
+      (naturalLimbBytes * count) persistent aux0 aux1 aux2 aux3 address
       allocation
   have post := MemoryState.allocate_spec state raw
-    (align8 (headerBytes + target.semanticSlotBytes * count)) address
+    (align8 (headerBytes + naturalLimbBytes * count)) address
     rawAllocation
   have addressToNat : (UInt32.ofNat address.value).toNat = address.value := by
     apply UInt32.toNat_ofNat_of_lt'
     simpa [wordModulus, UInt32.size] using address.isLt
   rw [addressToNat]
   have unaligned := align8_ge
-    (headerBytes + target.semanticSlotBytes * count)
+    (headerBytes + naturalLimbBytes * count)
   have within := post.endWithinAddressSpace
   simp only [align8_align8] at within
   simpa [target, wordModulus, UInt32.size, Nat.add_assoc] using
@@ -5569,7 +5569,7 @@ theorem WrittenLimbPrefix.writeLimbInBounds_of_allocateObject
     (commonFits : commonCount ≤ capacity)
     (indexInCommon : index.toNat < commonCount)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * capacity) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * capacity) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, result))
     (initialRelated : ResidentMemoryRel allocated initial.mem) :
     ¬(checkedLimbBase (UInt32.ofNat result.value) index).toNat + 4 >
@@ -5588,10 +5588,10 @@ theorem WrittenLimbPrefix.writeLimbInBounds_of_allocateObject
     calc
       result.value + headerBytes + 8 * capacity ≤
           result.value + align8
-            (headerBytes + target.semanticSlotBytes * capacity) := by
+            (headerBytes + naturalLimbBytes * capacity) := by
         have aligned := align8_ge
-          (headerBytes + target.semanticSlotBytes * capacity)
-        simp only [target] at aligned ⊢
+          (headerBytes + naturalLimbBytes * capacity)
+        simp only [naturalLimbBytes_eq] at aligned ⊢
         omega
       _ = allocated.heapCursor := allocatedExtent.symm
       _ ≤ allocated.memory.size := allocatedValid.cursorInBounds
@@ -5613,7 +5613,7 @@ theorem writtenLimbAddressesDisjoint_of_allocateObject
     {state allocated : MemoryState} {count : Nat}
     {persistent : Bool} {aux0 aux1 aux2 aux3 : UInt32} {address : Word32}
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * count) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * count) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, address)) :
     WrittenLimbAddressesDisjoint (UInt32.ofNat address.value) count :=
   writtenLimbAddressesDisjoint_of_payloadFits
@@ -5848,7 +5848,7 @@ theorem WrittenLimbPrefix.refineMemory_of_allocateObject
     (indexWithinCapacity : index ≤ capacity)
     (valid : before.FrontierInvariant)
     (allocation : before.allocateObject .natural
-      (target.semanticSlotBytes * capacity) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * capacity) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, address))
     (initialRelated : ResidentMemoryRel allocated initial.mem) :
     ∃ heap,
@@ -5888,10 +5888,10 @@ theorem WrittenLimbPrefix.refineMemory_of_allocateObject
             (UInt32.ofNat address.value) index true)
       have allocatedExtent := MemoryState.allocateObject_extent allocation
       have aligned := align8_ge
-        (headerBytes + target.semanticSlotBytes * capacity)
+        (headerBytes + naturalLimbBytes * capacity)
       have lowBeforeFrontier : lowOffset + 4 ≤ previousHeap.heapCursor := by
         rw [previousCursor, allocatedExtent]
-        simp only [target] at aligned ⊢
+        simp only [naturalLimbBytes_eq] at aligned ⊢
         omega
       have lowInBounds : lowOffset + 3 < previousHeap.memory.size :=
         Nat.lt_of_lt_of_le (by omega) previousValid.cursorInBounds
@@ -5922,7 +5922,7 @@ theorem WrittenLimbPrefix.refineMemory_of_allocateObject
       have highBeforeFrontier : highOffset + 4 ≤ lowHeap.heapCursor := by
         change highOffset + 4 ≤ previousHeap.heapCursor
         rw [previousCursor, allocatedExtent]
-        simp only [target] at aligned ⊢
+        simp only [naturalLimbBytes_eq] at aligned ⊢
         dsimp only [highOffset, lowOffset]
         omega
       have highInBounds : highOffset + 3 < lowHeap.memory.size :=
@@ -6064,7 +6064,7 @@ theorem WrittenLimbPrefix.read32_of_allocateObject_before
       count current)
     (countLe : count ≤ capacity)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * capacity) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * capacity) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, address))
     (readBefore : readAddress.toNat + 3 <
       (UInt32.ofNat address.value).toNat + headerBytes) :
@@ -6089,7 +6089,7 @@ theorem WrittenLimbPrefix.readUInt32_of_allocateObject_before
     (valid : state.FrontierInvariant)
     (countLe : count ≤ capacity)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * capacity) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * capacity) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, result))
     (initialRelated : ResidentMemoryRel allocated initial.mem)
     (owned : address + 4 ≤ state.heapCursor)
@@ -6141,7 +6141,7 @@ theorem NaturalObjectRel.headerAux1Address_before_freshObjectPayload
     (related : NaturalObjectRel state input value header)
     (valid : state.FrontierInvariant)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * capacity) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * capacity) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, result)) :
     (UInt32.ofNat input.value + UInt32.ofNat headerAux1Offset).toNat + 3 <
       (UInt32.ofNat result.value).toNat + headerBytes := by
@@ -6180,7 +6180,7 @@ theorem NaturalObjectRel.limbAddress_before_freshObjectPayload
     (related : NaturalObjectRel state input value header)
     (valid : state.FrontierInvariant)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * capacity) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * capacity) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, result))
     (indexInBounds : index < header.aux1.toNat) :
     (writtenLimbHalfAddress (UInt32.ofNat input.value) index high).toNat + 3 <
@@ -6223,7 +6223,7 @@ theorem WrittenLimbPrefix.readNaturalAux1_of_allocateObject
     (valid : state.FrontierInvariant)
     (countLe : count ≤ capacity)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * capacity) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * capacity) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, result)) :
     current.mem.read32
         (UInt32.ofNat input.value + UInt32.ofNat headerAux1Offset) =
@@ -6246,7 +6246,7 @@ theorem WrittenLimbPrefix.readNaturalLimb_of_allocateObject
     (valid : state.FrontierInvariant)
     (countLe : count ≤ capacity)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * capacity) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * capacity) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, result))
     (indexInBounds : index < inputHeader.aux1.toNat) :
     current.mem.read32
@@ -6555,7 +6555,7 @@ theorem terminatesWith_naturalCount_of_writtenPrefix
     (valid : state.FrontierInvariant)
     (countLe : count ≤ capacity)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * capacity) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * capacity) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, result))
     (initialRelated : ResidentMemoryRel allocated initial.mem) :
     Wasm.TerminatesWith env module functionIndex current
@@ -6644,7 +6644,7 @@ theorem terminatesWith_magnitudeCountNatural_of_writtenPrefix
     (valid : state.FrontierInvariant)
     (countLe : count ≤ capacity)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * capacity) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * capacity) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, result))
     (initialRelated : ResidentMemoryRel allocated initial.mem) :
     Wasm.TerminatesWith env module magnitudeCountIndex current
@@ -6689,7 +6689,7 @@ theorem terminatesWith_naturalLimb_of_writtenPrefix
     (valid : state.FrontierInvariant)
     (countLe : count ≤ capacity)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * capacity) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * capacity) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, result))
     (initialRelated : ResidentMemoryRel allocated initial.mem)
     (indexInBounds : index.toNat < inputHeader.aux1.toNat)
@@ -6791,7 +6791,7 @@ theorem terminatesWith_naturalLimb_of_writtenPrefix_view
     (valid : state.FrontierInvariant)
     (countLe : count ≤ capacity)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * capacity) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * capacity) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, result))
     (initialRelated : ResidentMemoryRel allocated initial.mem)
     (limbAt : limbs[index.toNat]? = some limb) :
@@ -7029,7 +7029,7 @@ theorem NaturalMagnitudePartInstallation.terminatesWith_paddedLimbViewWord
     (valid : state.FrontierInvariant)
     (prefixFits : prefixCount ≤ capacity)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * capacity) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * capacity) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, result))
     (initialRelated : ResidentMemoryRel allocated initial.mem)
     (operandFits : limbs.length ≤ commonCount)
@@ -7170,7 +7170,7 @@ theorem WrittenLimbPrefix.readable_of_allocateObject
     (written : WrittenLimbPrefix initial (UInt32.ofNat address.value) words
       count current)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * count) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * count) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, address)) :
     ReadableLimbPrefix current (UInt32.ofNat address.value) words count :=
   written.readable (writtenLimbAddressesDisjoint_of_allocateObject allocation)
@@ -7233,13 +7233,13 @@ theorem ReadableLimbPrefix.readUInt64
     (indexInPrefix : index < count)
     (wordAt : words[index]? = some word) :
     heap.memory.readUInt64
-        (result.toNat + headerBytes + target.semanticSlotBytes * index) =
+        (result.toNat + headerBytes + naturalLimbBytes * index) =
       .ok (limbUInt64OfWords word) := by
   rcases word with ⟨low, high⟩
   have reads := readable.readUInt32Pair related payloadInBounds
     indexInPrefix wordAt
   unfold LinearMemory.readUInt64 limbUInt64OfWords
-  simp only [target]
+  simp only [naturalLimbBytes_eq]
   rw [reads.1]
   simp only [Bind.bind, Except.bind]
   rw [reads.2]
@@ -7321,7 +7321,7 @@ theorem ReadableLimbPrefix.readNaturalLimbs
       (words.map limbUInt64OfWords)[offset]? = some limb →
       heap.memory.readUInt64
           (result.toNat + headerBytes +
-            target.semanticSlotBytes * (0 + offset)) = .ok limb := by
+            naturalLimbBytes * (0 + offset)) = .ok limb := by
     intro offset limb mappedAt
     rw [List.getElem?_map] at mappedAt
     cases wordAt : words[offset]? with
@@ -7336,7 +7336,7 @@ theorem ReadableLimbPrefix.readNaturalLimbs
         have reads := readable.readUInt32Pair related payloadInBounds
           offsetInPrefix wordAt
         unfold LinearMemory.readUInt64
-        simp only [target, Nat.zero_add]
+        simp only [naturalLimbBytes_eq, Nat.zero_add]
         rw [reads.1, reads.2]
         rfl
   have decoded := readNaturalLimbs_of_limbAt heap.memory result.toNat 0
@@ -7354,26 +7354,26 @@ theorem naturalObjectRel_of_allocateObject_and_decoded
     {state allocated heap : MemoryState} {address : Word32}
     {count value : Nat}
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * count) false bigNaturalMarker
+      (naturalLimbBytes * count) false bigNaturalMarker
         (UInt32.ofNat count) 0 0 = .ok (allocated, address))
     (cursorEq : heap.heapCursor = allocated.heapCursor)
     (headerRead : heap.readLiveHeader address = .ok
       (Header.forAllocation .natural
-        (align8 (headerBytes + target.semanticSlotBytes * count)) false
+        (align8 (headerBytes + naturalLimbBytes * count)) false
         bigNaturalMarker (UInt32.ofNat count) 0 0))
     (decodedLimbs : Fir.Wasm.Concrete.readNaturalLimbs heap.memory
       address.value 0 count = .ok value) :
     NaturalObjectRel heap address value
       (Header.forAllocation .natural
-        (align8 (headerBytes + target.semanticSlotBytes * count)) false
+        (align8 (headerBytes + naturalLimbBytes * count)) false
         bigNaturalMarker (UInt32.ofNat count) 0 0) := by
   let allocationBytes :=
-    align8 (headerBytes + target.semanticSlotBytes * count)
+    align8 (headerBytes + naturalLimbBytes * count)
   let header := Header.forAllocation .natural allocationBytes false
     bigNaturalMarker (UInt32.ofNat count) 0 0
   obtain ⟨rawState, rawAllocation, _, _, _⟩ :=
     MemoryState.allocateObject_header state allocated .natural
-      (target.semanticSlotBytes * count) false bigNaturalMarker
+      (naturalLimbBytes * count) false bigNaturalMarker
       (UInt32.ofNat count) 0 0 address allocation
   have allocationPost := MemoryState.allocate_spec state rawState
     allocationBytes address (by simpa [allocationBytes] using rawAllocation)
@@ -7395,8 +7395,8 @@ theorem naturalObjectRel_of_allocateObject_and_decoded
     have countLe : count ≤ allocationBytes := by
       dsimp only [allocationBytes]
       have aligned := align8_ge
-        (headerBytes + target.semanticSlotBytes * count)
-      simp only [target] at aligned ⊢
+        (headerBytes + naturalLimbBytes * count)
+      simp only [naturalLimbBytes_eq] at aligned ⊢
       omega
     exact Nat.lt_of_le_of_lt countLe allocationLt
   have countToNat : (UInt32.ofNat count).toNat = count :=
@@ -7438,11 +7438,16 @@ theorem naturalObjectRel_of_allocateObject_and_decoded
     decoded
     refCountOne := rfl }
   · rw [cursorEq, resultExtent]
-    simp [header, Header.forAllocation, allocationBytes, allocationToNat]
+    have hdrBytes : header.allocationBytes.toNat = allocationBytes := by
+      simpa [header, Header.forAllocation] using allocationToNat
+    simp [hdrBytes, allocationBytes]
   · have aligned := align8_ge
-      (headerBytes + target.semanticSlotBytes * count)
-    simpa [header, Header.forAllocation, allocationBytes, allocationToNat,
-      countToNat] using aligned
+      (headerBytes + naturalLimbBytes * count)
+    have hdrBytes : header.allocationBytes.toNat = allocationBytes := by
+      simpa [header, Header.forAllocation] using allocationToNat
+    have hdrAux1 : header.aux1.toNat = count := by
+      simpa [header, Header.forAllocation] using countToNat
+    simpa [hdrBytes, hdrAux1, allocationBytes] using aligned
 
 /-- The complete writer loop materializes exactly the pure output prefix, not
 merely an arbitrary sequence of in-bounds stores. -/
@@ -7728,7 +7733,7 @@ theorem NaturalSumWriterInstallation.terminatesWith_of_operandViews
     (leftFits : leftLimbs.length ≤ count.toNat)
     (rightFits : rightLimbs.length ≤ count.toNat)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * capacity) persistent aux0 aux1 aux2 aux3 =
+      (naturalLimbBytes * capacity) persistent aux0 aux1 aux2 aux3 =
         .ok (allocated, result))
     (initialRelated : ResidentMemoryRel allocated initialStore.mem) :
     Wasm.TerminatesWith env module writer.index initialStore
@@ -7825,7 +7830,7 @@ theorem NaturalSumWriterInstallation.terminatesWith_after_allocateObject
         (paddedLimbViewWords count.toNat leftLimbs)
         (paddedLimbViewWords count.toNat rightLimbs) 0).2.toNat < 536870908)
     (allocation : before.allocateObject .natural
-      (target.semanticSlotBytes * (count.toNat +
+      (naturalLimbBytes * (count.toNat +
         (addLimbWords
           (paddedLimbViewWords count.toNat leftLimbs)
           (paddedLimbViewWords count.toNat rightLimbs) 0).2.toNat)) false
@@ -7861,7 +7866,7 @@ theorem NaturalSumWriterInstallation.terminatesWith_after_allocateObject
   let sum := addLimbWords leftWords rightWords 0
   let resultCount := count.toNat + sum.2.toNat
   have allocation' : before.allocateObject .natural
-      (target.semanticSlotBytes * resultCount) false bigNaturalMarker
+      (naturalLimbBytes * resultCount) false bigNaturalMarker
         (UInt32.ofNat resultCount) 0 0 = .ok (allocated, result) := by
     simpa [resultCount, sum, leftWords, rightWords] using allocation
   obtain ⟨allocatedStore, allocatedRelated, allocateRun⟩ :=
@@ -7940,7 +7945,7 @@ theorem WrittenLimbPrefix.headerBytesFrame_completeWithCarry_of_allocateObject
     (wordsLength : words.length = count)
     (carryBit : carry = 0 ∨ carry = 1)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * (count + carry.toNat)) persistent
+      (naturalLimbBytes * (count + carry.toNat)) persistent
         aux0 aux1 aux2 aux3 = .ok (allocated, address))
     (offset : Nat) (offsetInHeader : offset < headerBytes) :
     (completedAddStore current (UInt32.ofNat address.value) count carry).mem.bytes
@@ -7963,7 +7968,7 @@ theorem WrittenLimbPrefix.refineMemory_completeWithCarry_of_allocateObject
     (carryBit : carry = 0 ∨ carry = 1)
     (valid : before.FrontierInvariant)
     (allocation : before.allocateObject .natural
-      (target.semanticSlotBytes * (count + carry.toNat)) false
+      (naturalLimbBytes * (count + carry.toNat)) false
         bigNaturalMarker (UInt32.ofNat (count + carry.toNat)) 0 0 =
           .ok (allocated, address))
     (initialRelated : ResidentMemoryRel allocated initial.mem) :
@@ -7981,16 +7986,16 @@ theorem WrittenLimbPrefix.refineMemory_completeWithCarry_of_allocateObject
       allocation initialRelated
   have allocatedExtent := MemoryState.allocateObject_extent allocation
   have aligned := align8_ge
-    (headerBytes + target.semanticSlotBytes * (count + carry.toNat))
+    (headerBytes + naturalLimbBytes * (count + carry.toNat))
   have payloadInBounds :
       address.value + headerBytes + 8 * (count + carry.toNat) ≤
         heap.memory.size := by
     calc
       address.value + headerBytes + 8 * (count + carry.toNat) ≤
           address.value + align8
-            (headerBytes + target.semanticSlotBytes *
+            (headerBytes + naturalLimbBytes *
               (count + carry.toNat)) := by
-            simp only [target] at aligned ⊢
+            simp only [naturalLimbBytes_eq] at aligned ⊢
             omega
       _ = allocated.heapCursor := allocatedExtent.symm
       _ = heap.heapCursor := cursorEq.symm
@@ -8010,7 +8015,7 @@ theorem WrittenLimbPrefix.readNaturalLimbs_completeWithCarry_of_allocateObject
     (wordsLength : words.length = count)
     (carryBit : carry = 0 ∨ carry = 1)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * (count + carry.toNat)) persistent
+      (naturalLimbBytes * (count + carry.toNat)) persistent
         aux0 aux1 aux2 aux3 = .ok (allocated, address))
     (related : ResidentMemoryRel heap
       (completedAddStore current (UInt32.ofNat address.value) count carry).mem)
@@ -8045,14 +8050,14 @@ theorem WrittenLimbPrefix.naturalObjectRel_completeWithCarry_of_allocateObject
     (wordsLength : words.length = count)
     (carryBit : carry = 0 ∨ carry = 1)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * (count + carry.toNat)) false
+      (naturalLimbBytes * (count + carry.toNat)) false
         bigNaturalMarker (UInt32.ofNat (count + carry.toNat)) 0 0 =
           .ok (allocated, address))
     (cursorEq : heap.heapCursor = allocated.heapCursor)
     (headerRead : heap.readLiveHeader address = .ok
       (Header.forAllocation .natural
         (align8 (headerBytes +
-          target.semanticSlotBytes * (count + carry.toNat))) false
+          naturalLimbBytes * (count + carry.toNat))) false
         bigNaturalMarker (UInt32.ofNat (count + carry.toNat)) 0 0))
     (related : ResidentMemoryRel heap
       (completedAddStore current (UInt32.ofNat address.value) count carry).mem)
@@ -8063,7 +8068,7 @@ theorem WrittenLimbPrefix.naturalObjectRel_completeWithCarry_of_allocateObject
     NaturalObjectRel heap address value
       (Header.forAllocation .natural
         (align8 (headerBytes +
-          target.semanticSlotBytes * (count + carry.toNat))) false
+          naturalLimbBytes * (count + carry.toNat))) false
         bigNaturalMarker (UInt32.ofNat (count + carry.toNat)) 0 0) := by
   apply naturalObjectRel_of_allocateObject_and_decoded allocation cursorEq
     headerRead
@@ -8086,7 +8091,7 @@ theorem WrittenLimbPrefix.naturalObjectRel_completeWithCarry_of_memoryRel
     (wordsLength : words.length = count)
     (carryBit : carry = 0 ∨ carry = 1)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * (count + carry.toNat)) false
+      (naturalLimbBytes * (count + carry.toNat)) false
         bigNaturalMarker (UInt32.ofNat (count + carry.toNat)) 0 0 =
           .ok (allocated, address))
     (cursorEq : heap.heapCursor = allocated.heapCursor)
@@ -8100,16 +8105,16 @@ theorem WrittenLimbPrefix.naturalObjectRel_completeWithCarry_of_memoryRel
     NaturalObjectRel heap address value
       (Header.forAllocation .natural
         (align8 (headerBytes +
-          target.semanticSlotBytes * (count + carry.toNat))) false
+          naturalLimbBytes * (count + carry.toNat))) false
         bigNaturalMarker (UInt32.ofNat (count + carry.toNat)) 0 0) := by
   let header := Header.forAllocation .natural
-    (align8 (headerBytes + target.semanticSlotBytes *
+    (align8 (headerBytes + naturalLimbBytes *
       (count + carry.toNat))) false bigNaturalMarker
     (UInt32.ofNat (count + carry.toNat)) 0 0
   have initialHeaderRead : allocated.readLiveHeader address = .ok header := by
     simpa [header] using
       (MemoryState.readLiveHeader_of_allocateObject_eq_ok state allocated
-        .natural (target.semanticSlotBytes * (count + carry.toNat)) false
+        .natural (naturalLimbBytes * (count + carry.toNat)) false
         bigNaturalMarker (UInt32.ofNat (count + carry.toNat)) 0 0 address
         allocation)
   have completed := written.completeWithCarry wordsLength carryBit
@@ -8146,7 +8151,7 @@ theorem WrittenLimbPrefix.naturalValidatorAdmission_completeWithCarry_of_memoryR
     (wordsLength : words.length = count)
     (carryBit : carry = 0 ∨ carry = 1)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * (count + carry.toNat)) false
+      (naturalLimbBytes * (count + carry.toNat)) false
         bigNaturalMarker (UInt32.ofNat (count + carry.toNat)) 0 0 =
           .ok (allocated, address))
     (cursorEq : heap.heapCursor = allocated.heapCursor)
@@ -8164,10 +8169,10 @@ theorem WrittenLimbPrefix.naturalValidatorAdmission_completeWithCarry_of_memoryR
     NaturalValidatorAdmission heap address value
       (Header.forAllocation .natural
         (align8 (headerBytes +
-          target.semanticSlotBytes * (count + carry.toNat))) false
+          naturalLimbBytes * (count + carry.toNat))) false
         bigNaturalMarker (UInt32.ofNat (count + carry.toNat)) 0 0) := by
   let totalCount := count + carry.toNat
-  let exactBytes := headerBytes + target.semanticSlotBytes * totalCount
+  let exactBytes := headerBytes + naturalLimbBytes * totalCount
   let header := Header.forAllocation .natural (align8 exactBytes) false
     bigNaturalMarker (UInt32.ofNat totalCount) 0 0
   have completed := written.completeWithCarry wordsLength carryBit
@@ -8179,7 +8184,7 @@ theorem WrittenLimbPrefix.naturalValidatorAdmission_completeWithCarry_of_memoryR
     simp [exactBytes, totalCount, target, headerBytes]
   obtain ⟨rawState, rawAllocation, _, _, _⟩ :=
     MemoryState.allocateObject_header state allocated .natural
-      (target.semanticSlotBytes * totalCount) false bigNaturalMarker
+      (naturalLimbBytes * totalCount) false bigNaturalMarker
       (UInt32.ofNat totalCount) 0 0 address (by
         simpa [totalCount] using allocation)
   have allocationPost := MemoryState.allocate_spec state rawState
@@ -8206,7 +8211,7 @@ theorem WrittenLimbPrefix.naturalValidatorAdmission_completeWithCarry_of_memoryR
   have initialHeaderRead : allocated.readLiveHeader address = .ok header := by
     simpa [header, exactBytes, totalCount] using
       (MemoryState.readLiveHeader_of_allocateObject_eq_ok state allocated
-        .natural (target.semanticSlotBytes * totalCount) false
+        .natural (naturalLimbBytes * totalCount) false
         bigNaturalMarker (UInt32.ofNat totalCount) 0 0 address (by
           simpa [totalCount] using allocation))
   have headerFrameRaw :=
@@ -8258,7 +8263,7 @@ theorem WrittenLimbPrefix.naturalValidatorAdmission_completeWithCarry_of_memoryR
     rw [UInt32.toNat_ofNat_of_lt' totalCountLt, ← canonical]
     simp [completedLength]
   · change (UInt32.ofNat (align8 exactBytes)).toNat =
-      headerBytes + target.semanticSlotBytes * (naturalLimbs value).length
+      headerBytes + naturalLimbBytes * (naturalLimbs value).length
     rw [exactAligned, UInt32.toNat_ofNat_of_lt' exactBytesLt]
     rw [← canonical]
     simp [exactBytes, totalCount, completedLength]
@@ -8494,7 +8499,7 @@ theorem WrittenLimbPrefix.liveHeapRel_completeWithCarry_of_memoryRel
     (wordsLength : words.length = count)
     (carryBit : carry = 0 ∨ carry = 1)
     (allocation : state.allocateObject .natural
-      (target.semanticSlotBytes * (count + carry.toNat)) false
+      (naturalLimbBytes * (count + carry.toNat)) false
         bigNaturalMarker (UInt32.ofNat (count + carry.toNat)) 0 0 =
           .ok (allocated, address))
     (heapRelated : LiveHeapRel state witness runtime)
@@ -8543,7 +8548,7 @@ theorem WrittenLimbPrefix.liveHeapRel_completeWithCarry_of_allocateObject
     (wordsLength : words.length = count)
     (carryBit : carry = 0 ∨ carry = 1)
     (allocation : before.allocateObject .natural
-      (target.semanticSlotBytes * (count + carry.toNat)) false
+      (naturalLimbBytes * (count + carry.toNat)) false
         bigNaturalMarker (UInt32.ofNat (count + carry.toNat)) 0 0 =
           .ok (allocated, address))
     (heapRelated : LiveHeapRel before witness runtime)
@@ -8593,7 +8598,7 @@ theorem NaturalSumWriterInstallation.typedResult_of_operandViewWriterRun
     (leftFits : leftLimbs.length ≤ count.toNat)
     (rightFits : rightLimbs.length ≤ count.toNat)
     (allocation : before.allocateObject .natural
-      (target.semanticSlotBytes * (count.toNat +
+      (naturalLimbBytes * (count.toNat +
         (addLimbWords
           (paddedLimbViewWords count.toNat leftLimbs)
           (paddedLimbViewWords count.toNat rightLimbs) 0).2.toNat)) false
@@ -8693,7 +8698,7 @@ theorem NaturalSumWriterInstallation.typedResult_of_operandViewWriterRun
   have carryBit : sum.2 = 0 ∨ sum.2 = 1 := by
     simpa [sum, leftWords, rightWords] using carryBitRaw
   have allocation' : before.allocateObject .natural
-      (target.semanticSlotBytes * (count.toNat + sum.2.toNat)) false
+      (naturalLimbBytes * (count.toNat + sum.2.toNat)) false
         bigNaturalMarker (UInt32.ofNat (count.toNat + sum.2.toNat)) 0 0 =
           .ok (allocated, result) := by
     simpa [sum, leftWords, rightWords] using allocation
@@ -10362,7 +10367,7 @@ theorem NaturalSumWriterInstallation.wp_checkedMultiLimbResultProgram_of_operand
         (paddedLimbViewWords count.toNat leftLimbs)
         (paddedLimbViewWords count.toNat rightLimbs) 0).2.toNat < 536870908)
     (allocation : before.allocateObject .natural
-      (target.semanticSlotBytes * (count.toNat +
+      (naturalLimbBytes * (count.toNat +
         (addLimbWords
           (paddedLimbViewWords count.toNat leftLimbs)
           (paddedLimbViewWords count.toNat rightLimbs) 0).2.toNat)) false
@@ -10468,7 +10473,7 @@ theorem NaturalSumWriterInstallation.wp_checkedMultiLimbResultProgram_of_operand
   have carryBit : sum.2 = 0 ∨ sum.2 = 1 := by
     simpa [sum, leftWords, rightWords] using carryBitRaw
   have allocation' : before.allocateObject .natural
-      (target.semanticSlotBytes * (count.toNat + sum.2.toNat)) false
+      (naturalLimbBytes * (count.toNat + sum.2.toNat)) false
         bigNaturalMarker (UInt32.ofNat (count.toNat + sum.2.toNat)) 0 0 =
           .ok (allocated, result) := by
     simpa [sum, leftWords, rightWords] using allocation
@@ -10652,7 +10657,7 @@ theorem NaturalSumWriterInstallation.wp_checkedMultiLimbResultProgram_of_admissi
         (paddedNaturalLimbWords count.toNat leftValue)
         (paddedNaturalLimbWords count.toNat rightValue) 0).2.toNat < 536870908)
     (allocation : before.allocateObject .natural
-      (target.semanticSlotBytes * (count.toNat +
+      (naturalLimbBytes * (count.toNat +
         (addLimbWords
           (paddedNaturalLimbWords count.toNat leftValue)
           (paddedNaturalLimbWords count.toNat rightValue) 0).2.toNat)) false
@@ -10793,7 +10798,7 @@ theorem NaturalSumWriterInstallation.wp_checkedNatAddFallbackProgram_multi_of_ad
         (paddedNaturalLimbWords count.toNat leftValue)
         (paddedNaturalLimbWords count.toNat rightValue) 0).2.toNat < 536870908)
     (allocation : before.allocateObject .natural
-      (target.semanticSlotBytes * (count.toNat +
+      (naturalLimbBytes * (count.toNat +
         (addLimbWords
           (paddedNaturalLimbWords count.toNat leftValue)
           (paddedNaturalLimbWords count.toNat rightValue) 0).2.toNat)) false
@@ -10883,7 +10888,7 @@ theorem NaturalSumWriterInstallation.wp_checkedNatAddFallbackProgram_multi_of_in
         (checkedNaturalAddCarry leftHeader rightHeader leftValue
           rightValue).toNat < 536870908)
     (allocation : before.allocateObject .natural
-      (target.semanticSlotBytes *
+      (naturalLimbBytes *
         ((checkedNaturalAddCount leftHeader rightHeader).toNat +
           (checkedNaturalAddCarry leftHeader rightHeader leftValue
             rightValue).toNat)) false
@@ -11636,7 +11641,7 @@ structure CheckedNaturalAddProducerResources
             (checkedNaturalAddCarry leftHeader rightHeader leftValue
               rightValue).toNat < 536870908 ∧
           before.allocateObject .natural
-            (target.semanticSlotBytes *
+            (naturalLimbBytes *
               ((checkedNaturalAddCount leftHeader rightHeader).toNat +
                 (checkedNaturalAddCarry leftHeader rightHeader leftValue
                   rightValue).toNat)) false
@@ -11710,7 +11715,7 @@ theorem NaturalSumWriterInstallation.wp_checkedNatAddFallbackProgram_of_installe
               (checkedNaturalAddCarry leftHeader rightHeader leftValue
                 rightValue).toNat < 536870908 ∧
             before.allocateObject .natural
-              (target.semanticSlotBytes *
+              (naturalLimbBytes *
                 ((checkedNaturalAddCount leftHeader rightHeader).toNat +
                   (checkedNaturalAddCarry leftHeader rightHeader leftValue
                     rightValue).toNat)) false
@@ -12004,7 +12009,7 @@ theorem wp_checkedAllocatedNaturalReturn_of_memoryRel
     (wordsLength : words.length = count)
     (carryBit : carry = 0 ∨ carry = 1)
     (allocation : before.allocateObject .natural
-      (target.semanticSlotBytes * (count + carry.toNat)) false
+      (naturalLimbBytes * (count + carry.toNat)) false
         bigNaturalMarker (UInt32.ofNat (count + carry.toNat)) 0 0 =
           .ok (allocated, address))
     (heapRelated : LiveHeapRel before witness runtime)
@@ -12064,7 +12069,7 @@ theorem wp_checkedAllocatedNaturalReturn_of_allocateObject
     (wordsLength : words.length = count)
     (carryBit : carry = 0 ∨ carry = 1)
     (allocation : before.allocateObject .natural
-      (target.semanticSlotBytes * (count + carry.toNat)) false
+      (naturalLimbBytes * (count + carry.toNat)) false
         bigNaturalMarker (UInt32.ofNat (count + carry.toNat)) 0 0 =
           .ok (allocated, address))
     (heapRelated : LiveHeapRel before witness runtime)

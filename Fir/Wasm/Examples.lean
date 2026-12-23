@@ -18,7 +18,7 @@ def allKinds : Array AbiKind := #[
 
 #guard allKinds.map AbiKind.valueType == #[
   .i32, .i32, .i32, .i32, .i32,
-  .i32, .i32, .i32, .i64, .i64, .f32, .f64]
+  .i32, .i32, .i32, .i64, .i32, .f32, .f64]
 
 def classifiesAs (type : Lean.Expr) (expected : AbiKind) : Bool :=
   match abiKind? type with
@@ -67,7 +67,7 @@ def unknownAbiType : Lean.Expr := .const `Fir.Wasm.unknownAbiType []
   | _ => false
 
 #guard ({ params := #[.float32, .float], results := #[.usize] : Signature }).physical ==
-  { params := #[.f32, .f64], results := #[.i64] }
+  { params := #[.f32, .f64], results := #[.i32] }
 
 #guard (runtimeImport 0 .getTag).key == (runtimeImport 99 .getTag).key
 #guard (runtimeImport 0 .getTag).itemName != (runtimeImport 99 .getTag).itemName

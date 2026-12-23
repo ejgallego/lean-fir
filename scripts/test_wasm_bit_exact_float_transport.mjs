@@ -74,7 +74,7 @@ const mixedHost = new SemanticHost();
 assert.equal(encodeManifestArgument(mixedHost, mixed, 0,
   { kind: "scalar", scalarKind: "uint8", value: 0xffn }), 0xff);
 assert.equal(encodeManifestArgument(mixedHost, mixed, 2,
-  { kind: "usize", value: 3n }), 3n);
+  { kind: "usize", value: 3n }), 3);
 assert.deepStrictEqual(decodeManifestResult(mixedHost, mixed, 4n),
   { kind: "scalar", scalarKind: "uint64", value: 4n });
 

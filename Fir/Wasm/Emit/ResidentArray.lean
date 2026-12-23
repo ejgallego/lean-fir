@@ -146,16 +146,13 @@ private def load32 (object : FVarId) (offset : Nat) : List Instruction :=
   [.localGet object, .i32Load .uint32 (u32 offset)]
 
 /--
-Publish one complete eight-byte FIR object lane. The wasm32 object word is
-zero-extended before the physical store so allocation reuse cannot preserve a
-stale high padding word from the block's previous contents.
+Publish one four-byte FIR object lane (`objectSlotBytes = 4`).
 -/
 def storeObjectWord (address value : FVarId) (offset : Nat := 0) :
     List Instruction := [
   .localGet address,
   .localGet value,
-  .i64ExtendI32U .uint64,
-  .i64Store .uint64 (u32 offset)]
+  .i32Store .tobject (u32 offset)]
 
 private inductive InputValidation where
   /-- Validate a raw/public Array address before inspecting its header. -/
@@ -333,15 +330,16 @@ private def decodeProofUSizeIndex (validation : ProofIndexValidation)
   match validation with
   | .checked => [
       .localGet param,
-      .localGet sizeLocal,
-      .i64ExtendI32U .usize,
-      .i64LtU,
-      .ifElse [] [.unreachable],
-      .localGet param,
+      .i64ExtendI32U .uint64,
       .i32WrapI64 .uint32,
-      .localSet destination]
+      .localSet destination,
+      .localGet destination,
+      .localGet sizeLocal,
+      .i32LtU,
+      .ifElse [] [.unreachable]]
   | .trusted => [
       .localGet param,
+      .i64ExtendI32U .uint64,
       .i32WrapI64 .uint32,
       .localSet destination]
 
@@ -467,16 +465,6 @@ private def allocationBytesBody : List Instruction := [
     .i32LtU] ++ [
   .localGet allocationBytesLocal,
   .localSet countLocal,
-  .localGet countLocal,
-  .localGet countLocal,
-  .i32Add,
-  .localSet allocationBytesLocal] ++
-  trapWhenTrue [
-    .localGet allocationBytesLocal,
-    .localGet countLocal,
-    .i32LtU] ++ [
-  .localGet allocationBytesLocal,
-  .localSet countLocal,
   .localGet allocationBytesLocal,
   .i32Const .uint32 (u32 headerBytes),
   .i32Add,
@@ -484,7 +472,21 @@ private def allocationBytesBody : List Instruction := [
   trapWhenTrue [
     .localGet allocationBytesLocal,
     .localGet countLocal,
-    .i32LtU]
+    .i32LtU] ++ [
+  .localGet allocationBytesLocal,
+  .i32Const .uint32 7,
+  .i32And,
+  .ifElse ([
+    .localGet allocationBytesLocal,
+    .localSet countLocal,
+    .localGet allocationBytesLocal,
+    .i32Const .uint32 4,
+    .i32Add,
+    .localSet allocationBytesLocal] ++
+    trapWhenTrue [
+      .localGet allocationBytesLocal,
+      .localGet countLocal,
+      .i32LtU]) []]
 
 private def decodeCapacity : List Instruction := [
   .localGet capacityParam,
@@ -564,7 +566,8 @@ private def usizeFunctionFor (validation : InputValidation) : Function := {
   locals := #[(sizeLocal, .uint32)]
   body := validateArrayInput validation arrayParam ++ loadSize arrayParam ++ [
     .localGet sizeLocal,
-    .i64ExtendI32U .usize,
+    .i64ExtendI32U .uint64,
+    .i32WrapI64 .usize,
     .ret] }
 
 def usizeFunction : Function := usizeFunctionFor .checked
@@ -728,12 +731,12 @@ def toListFunction : Function := toListFunctionFor .checked
 
 private def elementAddressFor (array index cursor : FVarId) :
     List Instruction :=
-  /- `objectSlotBytes` is the fixed W6 object-lane width. Compute
-  `array + headerBytes + index * 8` in constant time with three doublings;
+  /- `objectSlotBytes` is the fixed W6 object-lane width (4 bytes). Compute
+  `array + headerBytes + index * 4` in constant time with two doublings;
   the symbolic instruction layer does not otherwise need an `i32.mul`. -/
   [.localGet index,
     .localSet cursor] ++
-  (List.range 3).flatMap (fun _ => [
+  (List.range 2).flatMap (fun _ => [
     .localGet cursor,
     .localGet cursor,
     .i32Add,
@@ -745,7 +748,7 @@ private def elementAddressFor (array index cursor : FVarId) :
     .i32Add,
     .localSet cursor]
 
-#guard objectSlotBytes == 8
+#guard objectSlotBytes == 4
 
 private partial def containsLoop : Instruction → Bool
   | .loop _ _ => true
@@ -1699,10 +1702,9 @@ private def naturalBoundsCheck (index : FVarId) : List Instruction := [
   .ifElse [] [.unreachable]]
 
 private def usizeBoundsCheck : List Instruction := [
-  .localGet indexParam,
+  .localGet indexLocal,
   .localGet sizeLocal,
-  .i64ExtendI32U .usize,
-  .i64LtU,
+  .i32LtU,
   .ifElse [] [.unreachable]]
 
 private def trustedProofIndexedFunctions : Array Function := #[
@@ -1740,9 +1742,9 @@ private def trustedMutationFunctions : Array Function := #[
   decodeTrustedNaturalIndex indexParam indexLocal
 #guard (getFunctionFor .trusted .trusted).body.take 4 ==
   decodeTrustedNaturalIndex indexParam indexLocal
-#guard (ugetBorrowedFunctionFor .trusted .trusted).body.take 3 ==
+#guard (ugetBorrowedFunctionFor .trusted .trusted).body.take 4 ==
   decodeProofUSizeIndex .trusted indexParam indexLocal
-#guard (ugetFunctionFor .trusted .trusted).body.take 3 ==
+#guard (ugetFunctionFor .trusted .trusted).body.take 4 ==
   decodeProofUSizeIndex .trusted indexParam indexLocal
 
 /- Dynamic operations never enter the one-limb decoder, which traps on

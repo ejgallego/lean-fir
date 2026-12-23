@@ -669,6 +669,10 @@ private def decodeUSizeOffset (validation : ProofIndexValidation)
     (width : Nat) : List Instruction :=
   match validation with
   | .checked =>
+      [.localGet indexParam,
+        .i64ExtendI32U .uint64,
+        .i32WrapI64 .uint32,
+        .localSet indexLocal] ++
       trapWhenTrue [
         .localGet sizeLocal,
         .i32Const .uint32 (u32 width),
@@ -677,14 +681,11 @@ private def decodeUSizeOffset (validation : ProofIndexValidation)
         .localGet sizeLocal,
         .i32Const .uint32 (u32 width),
         .i32Sub,
-        .i64ExtendI32U .usize,
-        .localGet indexParam,
-        .i64LtU] ++ [
-        .localGet indexParam,
-        .i32WrapI64 .uint32,
-        .localSet indexLocal]
+        .localGet indexLocal,
+        .i32LtU]
   | .trusted => [
       .localGet indexParam,
+      .i64ExtendI32U .uint64,
       .i32WrapI64 .uint32,
       .localSet indexLocal]
 
@@ -948,15 +949,16 @@ private def appendWideBytesForReuse (object loopLabel capacity : FVarId) :
 
 private def decodeAppendCount (validation : ProofIndexValidation) :
     List Instruction :=
+  [.localGet countParam,
+    .i64ExtendI32U .uint64,
+    .i32WrapI64 .uint32,
+    .localSet appendCountLocal] ++
   (match validation with
   | .checked => trapWhenTrue [
-      .i64Const .usize 8,
-      .localGet countParam,
-      .i64LtU]
-  | .trusted => []) ++ [
-    .localGet countParam,
-    .i32WrapI64 .uint32,
-    .localSet appendCountLocal]
+      .i32Const .uint32 8,
+      .localGet appendCountLocal,
+      .i32LtU]
+  | .trusted => [])
 
 private def pushUInt64LEFunctionFor (inputValidation : InputValidation)
     (proofIndexValidation : ProofIndexValidation) : Function := {
@@ -1228,9 +1230,9 @@ private def trustedProofIndexedFunctions : Array Function := #[
 #guard (getFunctionFor .trusted .trusted).body.take 3 ==
   decodeProofNaturalIndex .trusted
 #guard (ugetFunctionFor .trusted .trusted
-  `ByteArray.uget 1 .uint8 (.i32Load8U .uint8 0)).body.take 3 ==
+  `ByteArray.uget 1 .uint8 (.i32Load8U .uint8 0)).body.take 4 ==
   decodeUSizeOffset .trusted 1
-#guard (pushUInt64LEFunctionFor .trusted .trusted).body.take 3 ==
+#guard (pushUInt64LEFunctionFor .trusted .trusted).body.take 4 ==
   decodeAppendCount .trusted
 
 private partial def instructionContains (target : Instruction) :

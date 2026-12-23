@@ -468,10 +468,10 @@ theorem PhysicalValueRel.semanticValueAtAbi
       | uint8 _ => exact .uint8
       | uint16 _ => exact .uint16
       | uint32 _ => exact .uint32
+      | usize _ => exact .usize
   | word64 valueRelated =>
       cases valueRelated with
       | uint64 => exact .uint64
-      | usize => exact .usize
   | float32Bits valueRelated =>
       cases valueRelated with
       | float32Bits => exact .float32Bits
@@ -532,14 +532,14 @@ theorem PhysicalValueRel.ofSemanticValueAtAbi
       | uint32 encoded =>
           cases semanticAtExpected
           exact .word32 (.uint32 encoded)
+      | usize encoded =>
+          cases semanticAtExpected
+          exact .word32 (.usize encoded)
   | word64 valueRelated =>
       cases valueRelated with
       | uint64 =>
           cases semanticAtExpected
           exact .word64 .uint64
-      | usize =>
-          cases semanticAtExpected
-          exact .word64 .usize
   | float32Bits valueRelated =>
       cases valueRelated with
       | float32Bits =>
@@ -692,6 +692,7 @@ theorem PhysicalValueRel.toTObject
       | uint8 encoded => simp [AbiKind.refines] at refines
       | uint16 encoded => simp [AbiKind.refines] at refines
       | uint32 encoded => simp [AbiKind.refines] at refines
+      | usize encoded => simp [AbiKind.refines] at refines
   | word64 valueRelated =>
       cases valueRelated <;> simp [AbiKind.refines] at refines
   | float32Bits valueRelated =>
@@ -1696,14 +1697,14 @@ def usizeProjStep (index : Nat) (store : Wasm.Store Host)
   match args with
   | [.i32 bits] =>
       match readUSizeSlot store.host.runtime.heap (Word32.ofUInt32 bits) index with
-      | .ok value => .Return [.i64 value] store
+      | .ok value => .Return [.i32 value] store
       | .error failure => trap store (.runtime failure.toTrap)
   | [_] => trap store (.laneMismatch 0 .i32)
   | args => trap store (.arityMismatch 1 args.length)
 
 def usizeProjFn (index : Nat) : Wasm.HostFn Host := {
   params := [.i32]
-  results := [.i64]
+  results := [.i32]
   invoke := usizeProjStep index }
 
 def usizeProjContract (index : Nat) : Wasm.HostContract Host :=
@@ -2140,17 +2141,17 @@ def usizeSetStep (index : Nat) (store : Wasm.Store Host)
     (args : List Wasm.Value) : Wasm.HostResult Host :=
   let store := clearFailure store
   match args with
-  | [.i32 objectBits, .i64 field] =>
+  | [.i32 objectBits, .i32 field] =>
       match writeUSizeSlot store.host.runtime.heap
           (Word32.ofUInt32 objectBits) index field with
       | .ok heap => .Return [] (replaceHeap store heap)
       | .error failure => trap store (.runtime failure.toTrap)
-  | [.i32 _, _] => trap store (.laneMismatch 1 .i64)
+  | [.i32 _, _] => trap store (.laneMismatch 1 .i32)
   | [_, _] => trap store (.laneMismatch 0 .i32)
   | args => trap store (.arityMismatch 2 args.length)
 
 def usizeSetFn (index : Nat) : Wasm.HostFn Host := {
-  params := [.i32, .i64]
+  params := [.i32, .i32]
   results := []
   invoke := usizeSetStep index }
 
@@ -2349,7 +2350,7 @@ theorem physicalOfLane_related
   | uint64 => exact .word64 .uint64
   | float32Bits => exact .float32Bits .float32Bits
   | float64Bits => exact .float64Bits .float64Bits
-  | usize => exact .word64 .usize
+  | usize encoded => exact .word32 (.usize encoded)
 
 theorem valueRel_physical_type_beq
     {witness : RefinementWitness} {kind : AbiKind} {lane : LaneValue}
@@ -2682,7 +2683,7 @@ def decodeBoxedScalar (kind : BoxedScalarKind) (physical : Wasm.Value) :
   | .uint16, .i32 bits => .ok (.uint16 (UInt16.ofNat bits.toNat))
   | .uint32, .i32 bits => .ok (.uint32 bits)
   | .uint64, .i64 value => .ok (.uint64 value)
-  | .usize, .i64 value => .ok (.usize value)
+  | .usize, .i32 bits => .ok (.usize bits)
   | .float32, .f32 bits => .ok (.float32 bits)
   | .float, .f64 bits => .ok (.float bits)
   | kind, _ => .error (.laneMismatch 0 kind.abiKind.valueType)
@@ -3206,15 +3207,24 @@ theorem ConcreteRuntimeRel.readUSizeField_refines
     (descriptor : witness.descriptors.lookup? objectWord =
       some (.constructor info fieldKinds))
     (projected : getUSizeField runtime sourceObject index = .ok (.usize value)) :
-    readUSizeField concrete.heap objectWord index = .ok value ∧
-      ValueRel witness .usize (.word64 value) (.usize value) := by
+    readUSizeField concrete.heap objectWord index = .ok (UInt32.ofNat value.toNat) ∧
+      ValueRel witness .usize
+        (.word32 (Word32.ofUInt32 (UInt32.ofNat value.toNat))) (.usize value) := by
   cases objectRelated with
   | tobject objectRelated =>
       cases objectRelated with
       | heap mapped =>
           cases mapped with
           | mapped found =>
-              exact related.heap.readUSizeField_refines found descriptor projected
+              obtain ⟨word, hread, hrel⟩ :=
+                related.heap.readUSizeField_refines found descriptor projected
+              cases hrel with
+              | usize encoded =>
+                  have wordEq : word = UInt32.ofNat value.toNat := by
+                    rw [← encoded]
+                    simp [Word32.ofUInt32]
+                  subst wordEq
+                  exact ⟨hread, .usize encoded⟩
       | tagged taggedRelated =>
           cases taggedRelated <;>
             simp [getUSizeField, getConstructor, Bind.bind, Except.bind] at projected
@@ -3230,15 +3240,24 @@ theorem ConcreteRuntimeRel.readUSizeSlot_refines
     (descriptor : witness.descriptors.lookup? objectWord =
       some (.constructor info fieldKinds))
     (projected : getUSizeSlot runtime sourceObject slot = .ok (.usize value)) :
-    readUSizeSlot concrete.heap objectWord slot = .ok value ∧
-      ValueRel witness .usize (.word64 value) (.usize value) := by
+    readUSizeSlot concrete.heap objectWord slot = .ok (UInt32.ofNat value.toNat) ∧
+      ValueRel witness .usize
+        (.word32 (Word32.ofUInt32 (UInt32.ofNat value.toNat))) (.usize value) := by
   cases objectRelated with
   | tobject objectRelated =>
       cases objectRelated with
       | heap mapped =>
           cases mapped with
           | mapped found =>
-              exact related.heap.readUSizeSlot_refines found descriptor projected
+              obtain ⟨word, hread, hrel⟩ :=
+                related.heap.readUSizeSlot_refines found descriptor projected
+              cases hrel with
+              | usize encoded =>
+                  have wordEq : word = UInt32.ofNat value.toNat := by
+                    rw [← encoded]
+                    simp [Word32.ofUInt32]
+                  subst wordEq
+                  exact ⟨hread, .usize encoded⟩
       | tagged taggedRelated =>
           cases taggedRelated <;>
             simp [getUSizeSlot, getConstructor, Bind.bind, Except.bind] at projected
@@ -3368,10 +3387,12 @@ theorem usizeProjStep_of_refines
     (descriptor : witness.descriptors.lookup? objectWord =
       some (.constructor info fieldKinds))
     (projected : getUSizeSlot runtime sourceObject index = .ok (.usize value)) :
-    readUSizeSlot initial.host.runtime.heap objectWord index = .ok value ∧
+    readUSizeSlot initial.host.runtime.heap objectWord index =
+        .ok (UInt32.ofNat value.toNat) ∧
       usizeProjStep index initial [.i32 (UInt32.ofNat objectWord.value)] =
-        .Return [.i64 value] (clearFailure initial) ∧
-      ValueRel witness .usize (.word64 value) (.usize value) := by
+        .Return [.i32 (UInt32.ofNat value.toNat)] (clearFailure initial) ∧
+      ValueRel witness .usize
+        (.word32 (Word32.ofUInt32 (UInt32.ofNat value.toNat))) (.usize value) := by
   obtain ⟨read, valueRelated⟩ :=
     FirTalos.Concrete.ConcreteRuntimeRel.readUSizeSlot_refines runtimeRelated
       objectRelated descriptor projected
@@ -5765,6 +5786,7 @@ theorem deleteStep_of_refines_with_capacity
   | uint8 encoded => simp [deleteValue] at updated
   | uint16 encoded => simp [deleteValue] at updated
   | uint32 encoded => simp [deleteValue] at updated
+  | usize encoded => simp [deleteValue] at updated
 
 theorem deleteStep_of_refines
     {initial : Wasm.Store Host} {witness : RefinementWitness}
@@ -6932,8 +6954,8 @@ theorem objectSetStep_expectedConstructor_of_refines
 slot arithmetic or a memory write. -/
 theorem usizeSetStep_expectedConstructor_of_refines
     {initial : Wasm.Store Host} {witness : RefinementWitness}
-    {runtime : RuntimeState} {objectWord : Word32} {field : UInt64}
-    {location : Location}
+    {runtime : RuntimeState} {objectWord : Word32} {fieldWord : UInt32}
+    {field : UInt64} {location : Location}
     (index : Nat)
     (runtimeRelated :
       ConcreteRuntimeRel initial.host.runtime witness runtime)
@@ -6944,7 +6966,7 @@ theorem usizeSetStep_expectedConstructor_of_refines
       getConstructor runtime (.object (.heap location)) =
         .error .expectedConstructor) :
     usizeSetStep index initial
-        [.i32 (UInt32.ofNat objectWord.value), .i64 field] =
+        [.i32 (UInt32.ofNat objectWord.value), .i32 fieldWord] =
         trap (clearFailure initial)
           (.runtime ((.source .expectedConstructor : ConcreteError).toTrap)) ∧
       setUSizeSlot runtime (.object (.heap location)) index (.usize field) =
@@ -6955,7 +6977,7 @@ theorem usizeSetStep_expectedConstructor_of_refines
     runtimeRelated.heap.readConstructorHeader_expectedConstructor_refines
       objectRelated.object_to_tobject constructorFailed
   have writeFailed :
-      writeUSizeSlot initial.host.runtime.heap objectWord index field =
+      writeUSizeSlot initial.host.runtime.heap objectWord index fieldWord =
         .error (.source .expectedConstructor) := by
     unfold writeUSizeSlot
     rw [headerFailed]
@@ -7339,11 +7361,12 @@ theorem usizeSetStep_of_refines_with_capacity
     {initial : Wasm.Store Host} {witness : RefinementWitness}
     {runtime nextRuntime : RuntimeState} {location : Location}
     {cell : HeapCell} {semantic : ConstructorObject}
-    {objectWord : Word32} {field : UInt64} {index : Nat}
+    {objectWord : Word32} {fieldWord : UInt32} {field : UInt64} {index : Nat}
     (runtimeRelated :
       ConcreteRuntimeRel initial.host.runtime witness runtime)
     (objectRelated : ValueRel witness .object (.word32 objectWord)
       (.object (.heap location)))
+    (encoded : fieldWord.toNat = field.toNat)
     (found : findCell? runtime.heap location = some cell)
     (live : cell.live = true)
     (objectEq : cell.object = .ctor semantic)
@@ -7353,7 +7376,7 @@ theorem usizeSetStep_of_refines_with_capacity
       (.usize field) = .ok nextRuntime) :
     ∃ heap,
       usizeSetStep index initial
-          [.i32 (UInt32.ofNat objectWord.value), .i64 field] =
+          [.i32 (UInt32.ofNat objectWord.value), .i32 fieldWord] =
         .Return [] (replaceHeap initial heap) ∧
       ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
         nextRuntime ∧
@@ -7366,7 +7389,7 @@ theorem usizeSetStep_of_refines_with_capacity
           obtain ⟨heap, semanticAfter, concreteOperation,
               semanticOperation, finalHeapRelated, capacity, cursor⟩ :=
             runtimeRelated.heap.writeUSizeSlot_refines_with_capacity mapped found
-              live objectEq index field slotStart slotEnd
+              live objectEq index fieldWord field encoded slotStart slotEnd
           rw [updated] at semanticOperation
           have afterEq := Except.ok.inj semanticOperation
           subst semanticAfter
@@ -7382,11 +7405,12 @@ theorem usizeSetStep_of_refines
     {initial : Wasm.Store Host} {witness : RefinementWitness}
     {runtime nextRuntime : RuntimeState} {location : Location}
     {cell : HeapCell} {semantic : ConstructorObject}
-    {objectWord : Word32} {field : UInt64} {index : Nat}
+    {objectWord : Word32} {fieldWord : UInt32} {field : UInt64} {index : Nat}
     (runtimeRelated :
       ConcreteRuntimeRel initial.host.runtime witness runtime)
     (objectRelated : ValueRel witness .object (.word32 objectWord)
       (.object (.heap location)))
+    (encoded : fieldWord.toNat = field.toNat)
     (found : findCell? runtime.heap location = some cell)
     (live : cell.live = true)
     (objectEq : cell.object = .ctor semantic)
@@ -7396,13 +7420,13 @@ theorem usizeSetStep_of_refines
       (.usize field) = .ok nextRuntime) :
     ∃ heap,
       usizeSetStep index initial
-          [.i32 (UInt32.ofNat objectWord.value), .i64 field] =
+          [.i32 (UInt32.ofNat objectWord.value), .i32 fieldWord] =
         .Return [] (replaceHeap initial heap) ∧
       ConcreteRuntimeRel (replaceHeap initial heap).host.runtime witness
         nextRuntime := by
   obtain ⟨heap, concrete, finalRelated, _, _⟩ :=
-    usizeSetStep_of_refines_with_capacity runtimeRelated objectRelated found live
-      objectEq slotStart slotEnd updated
+    usizeSetStep_of_refines_with_capacity runtimeRelated objectRelated encoded
+      found live objectEq slotStart slotEnd updated
   exact ⟨heap, concrete, finalRelated⟩
 
 /-- An out-of-bounds object-slot mutation reaches the Talos boundary as the
@@ -7449,7 +7473,7 @@ theorem usizeSetStep_outOfBounds_of_refines
     {initial : Wasm.Store Host} {witness : RefinementWitness}
     {runtime : RuntimeState} {location : Location} {cell : HeapCell}
     {semantic : ConstructorObject} {objectWord : Word32}
-    {field : UInt64} {index : Nat}
+    {fieldWord : UInt32} {field : UInt64} {index : Nat}
     (runtimeRelated :
       ConcreteRuntimeRel initial.host.runtime witness runtime)
     (objectRelated : ValueRel witness .object (.word32 objectWord)
@@ -7460,7 +7484,7 @@ theorem usizeSetStep_outOfBounds_of_refines
     (outOfBounds : index < semantic.objectFields.size ∨
       semantic.objectFields.size + semantic.usizeFields.size ≤ index) :
     usizeSetStep index initial
-        [.i32 (UInt32.ofNat objectWord.value), .i64 field] =
+        [.i32 (UInt32.ofNat objectWord.value), .i32 fieldWord] =
         trap (clearFailure initial) (.runtime (.source (.runtime
           (.usizeFieldOutOfBounds index
             (semantic.objectFields.size + semantic.usizeFields.size))))) ∧
@@ -7473,7 +7497,7 @@ theorem usizeSetStep_outOfBounds_of_refines
       | mapped mapped =>
           obtain ⟨concreteFailure, semanticFailure⟩ :=
             runtimeRelated.heap.writeUSizeSlot_outOfBounds_refines mapped found
-              live objectEq field outOfBounds
+              live objectEq fieldWord field outOfBounds
           constructor
           · simp [usizeSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
               concreteFailure, ConcreteError.toTrap]
@@ -7514,7 +7538,7 @@ theorem objectSetStep_deadObject_of_refines
 theorem usizeSetStep_deadObject_of_refines
     {initial : Wasm.Store Host} {witness : RefinementWitness}
     {runtime : RuntimeState} {objectWord : Word32}
-    {location : Location} {cell : HeapCell} {field : UInt64}
+    {location : Location} {cell : HeapCell} {fieldWord : UInt32} {field : UInt64}
     (index : Nat)
     (runtimeRelated :
       ConcreteRuntimeRel initial.host.runtime witness runtime)
@@ -7523,7 +7547,7 @@ theorem usizeSetStep_deadObject_of_refines
     (found : findCell? runtime.heap location = some cell)
     (dead : cell.live = false) :
     usizeSetStep index initial
-        [.i32 (UInt32.ofNat objectWord.value), .i64 field] =
+        [.i32 (UInt32.ofNat objectWord.value), .i32 fieldWord] =
         trap (clearFailure initial)
           (.runtime (.source (.address (.deadObject objectWord)))) ∧
       setUSizeSlot runtime (.object (.heap location)) index (.usize field) =
@@ -7534,7 +7558,7 @@ theorem usizeSetStep_deadObject_of_refines
   | object heapRelated =>
       obtain ⟨concrete, semantic⟩ :=
         runtimeRelated.heap.writeUSizeSlot_deadObject heapRelated found dead
-          index field
+          index fieldWord field
       refine ⟨?_, semantic, .sourceAddress (.deadObject heapRelated)⟩
       simp [usizeSetStep, clearFailure, Word32.ofUInt32_ofNat_value,
         concrete, ConcreteError.toTrap]
@@ -10443,12 +10467,18 @@ theorem effectStepSimulates_usizeSet_with_capacity
   cases physicalObjectRelated with
   | word32 objectRelated =>
       cases physicalFieldRelated with
-      | word64 fieldRelated =>
+      | word32 fieldRelated =>
           cases fieldRelated with
-          | usize =>
+          | usize encoded =>
+              rename_i fieldWord
+              have encoded' : (UInt32.ofNat fieldWord.value).toNat = field.toNat := by
+                have lt : fieldWord.value < UInt32.size := by
+                  simpa [wordModulus] using fieldWord.isLt
+                rw [UInt32.toNat_ofNat_of_lt' lt]
+                exact encoded
               obtain ⟨heap, operation, runtimeRelated, capacity, cursor⟩ :=
                 usizeSetStep_of_refines_with_capacity initialRelated.1
-                  objectRelated found live objectEq slotStart slotEnd updated
+                  objectRelated encoded' found live objectEq slotStart slotEnd updated
               refine ⟨heap, ?_, capacity, cursor⟩
               apply effectStepSimulates_binaryHost (step := usizeSetStep index)
               · intro externals
@@ -10467,7 +10497,7 @@ theorem effectStepSimulates_usizeSet_with_capacity
               · exact hParams
               · exact hResults
               · exact operation
-      | word32 fieldRelated => cases fieldRelated
+      | word64 fieldRelated => cases fieldRelated
       | float32Bits fieldRelated => cases fieldRelated
       | float64Bits fieldRelated => cases fieldRelated
   | word64 objectRelated => cases objectRelated
@@ -11258,7 +11288,7 @@ theorem wp_usizeProjection_let
     (descriptor : witness.descriptors.lookup? objectWord =
       some (.constructor info fieldKinds))
     (projected : getUSizeSlot runtime sourceObject index = .ok (.usize value))
-    (hSet : locals.set? resultIndex (.i64 value) = some updated)
+    (hSet : locals.set? resultIndex (.i32 (UInt32.ofNat value.toNat)) = some updated)
     (continued :
       Wasm.wp module rest Q (clearFailure initial)
         { updated with values := tail } env) :
@@ -11275,7 +11305,7 @@ theorem wp_usizeProjection_let
   apply wp_exact_host_call_of_return
     (step := usizeProjStep index)
     (physicalArgs := [.i32 (UInt32.ofNat objectWord.value)])
-    (results := [.i64 value]) hImp hSat hi hContract
+    (results := [.i32 (UInt32.ofNat value.toNat)]) hImp hSat hi hContract
   · simp [hParams]
   · exact operation
   · simpa [hParams, hResults] using
@@ -13112,7 +13142,7 @@ theorem letStepSimulates_usizeProjection
     (hContract : spec.contracts[id]? = some (usizeProjContract index))
     (hParams : imp.params.length = 1)
     (hResults : imp.results.length = 1)
-    (targetSet : locals.set? resultIndex (.i64 value) = some updated) :
+    (targetSet : locals.set? resultIndex (.i32 (UInt32.ofNat value.toNat)) = some updated) :
     LetStepSimulates context sourceFunction module hostEnv decl
       [.localGet objectIndex, .call id]
       sourceRuntime sourceRuntime sourceEnv (.usize value) initial
@@ -13120,8 +13150,14 @@ theorem letStepSimulates_usizeProjection
   obtain ⟨_, valueRelated⟩ :=
     FirTalos.Concrete.ConcreteRuntimeRel.readUSizeSlot_refines
       initialRelated.1 objectRelated descriptor projected
+  have targetSet' :
+      locals.set? resultIndex
+        (.i32 (UInt32.ofNat (Word32.ofUInt32 (UInt32.ofNat value.toNat)).value)) =
+        some updated := by
+    rw [Word32.ofUInt32, UInt32.ofNat_toNat]
+    exact targetSet
   refine ⟨?_, initialRelated,
-    initialRelated.bindWord64 resultFound resultKindAt valueRelated targetSet,
+    initialRelated.bindWord32 resultFound resultKindAt valueRelated targetSet',
     ?_⟩
   · unfold FirTalos.Correctness.SourceLetResult
     simp [evalLetValue, valueEq]
@@ -13183,7 +13219,7 @@ theorem codeWP_usizeProjection_let
     (hContract : spec.contracts[id]? = some (usizeProjContract index))
     (hParams : imp.params.length = 1)
     (hResults : imp.results.length = 1)
-    (targetSet : locals.set? resultIndex (.i64 value) = some updated)
+    (targetSet : locals.set? resultIndex (.i32 (UInt32.ofNat value.toNat)) = some updated)
     (continued :
       CodeWP context sourceModule sourceFunction labels module hostEnv
         sourceRuntime (bind sourceEnv decl.fvarId (.usize value)) continuation

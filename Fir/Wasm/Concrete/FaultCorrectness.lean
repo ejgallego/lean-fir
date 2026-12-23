@@ -1220,7 +1220,7 @@ theorem OwnershipValueRel.object_or_erased
       | tagged taggedRelated => exact .inl ⟨_, rfl⟩
       | tobject objectRelated => exact .inl ⟨_, rfl⟩
       | erased => exact .inr rfl
-      | reuseNone | reuseSome | uint8 | uint16 | uint32 =>
+      | reuseNone | reuseSome | uint8 | uint16 | uint32 | usize =>
           simp [AbiKind.isObjectField] at admissible
 
 /-- Ordered reset slots preserve the first fault through public checked

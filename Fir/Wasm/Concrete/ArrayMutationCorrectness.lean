@@ -15,7 +15,7 @@ theorem ResidentArrayObjectRel.liveElementSlotInBounds
       ResidentArrayObjectRel state witness address elements capacity header)
     (valid : state.FrontierInvariant) (index : Nat)
     (indexValid : index < elements.size) :
-    address.value + headerBytes + target.semanticSlotBytes * index + 7 <
+    address.value + headerBytes + target.semanticSlotBytes * index + 3 <
       state.memory.size := by
   have allocationInMemory :
       address.value + residentArrayAllocationBytes capacity ≤ state.memory.size :=
@@ -111,23 +111,10 @@ theorem ResidentArrayObjectRel.writeElementRaw_targetFrame
       ResidentArrayObjectRel result witness address
         (elements.set index value indexValid) capacity header := by
   let offset := address.value + headerBytes + target.semanticSlotBytes * index
-  have writeInBounds : offset + 7 < state.memory.size := by
+  have writeInBounds : offset + 3 < state.memory.size := by
     simpa [offset] using related.liveElementSlotInBounds valid index indexValid
-  obtain ⟨middle, lowWrite, middleSize, _, _, _, _, _⟩ :=
-    LinearMemory.writeUInt32_spec state.memory offset
-      (UInt32.ofNat word.value).toUInt64.toUInt32 (by omega)
-  obtain ⟨memory, highWrite, _memorySize, _, _, _, _, _⟩ :=
-    LinearMemory.writeUInt32_spec middle (offset + 4)
-      ((UInt32.ofNat word.value).toUInt64 >>> (32 : UInt64)).toUInt32
-      (by omega)
-  have slotWritten : state.memory.writeUInt64 offset
-      (UInt32.ofNat word.value).toUInt64 = .ok memory := by
-    unfold LinearMemory.writeUInt64
-    rw [lowWrite]
-    change middle.writeUInt32 (offset + 4)
-      ((UInt32.ofNat word.value).toUInt64 >>> (32 : UInt64)).toUInt32 =
-        .ok memory
-    exact highWrite
+  obtain ⟨memory, slotWritten, _, _, _, _, _, _⟩ :=
+    LinearMemory.writeUInt32_spec state.memory offset (UInt32.ofNat word.value) writeInBounds
   let result : MemoryState := { state with memory }
   have operation :
       writeResidentArrayElementRaw state address index word = .ok result := by
@@ -137,14 +124,14 @@ theorem ResidentArrayObjectRel.writeElementRaw_targetFrame
     rw [if_pos (by simpa [related.logicalSize] using indexValid)]
     change (do
       let nextMemory ← liftMemory
-        (state.memory.writeUInt64 offset (UInt32.ofNat word.value).toUInt64)
+        (state.memory.writeUInt32 offset (UInt32.ofNat word.value))
       return ({ state with memory := nextMemory } : MemoryState)) = .ok result
     rw [slotWritten]
     rfl
   have afterHeader : address.value + headerBytes ≤ offset := by
     simp [offset]
   have insideTarget :
-      offset + 8 ≤ address.value + header.allocationBytes.toNat := by
+      offset + 4 ≤ address.value + header.allocationBytes.toNat := by
     rw [related.allocationBytes]
     have sizeCapacity := related.sizeCapacity
     have aligned := align8_ge
@@ -153,14 +140,14 @@ theorem ResidentArrayObjectRel.writeElementRaw_targetFrame
     omega
   have targetFrame :
       state.TargetMutationFrame result address header.allocationBytes.toNat :=
-    MemoryState.TargetMutationFrame.ofWriteUInt64 rfl writeInBounds slotWritten
+    MemoryState.TargetMutationFrame.ofWriteUInt32 rfl writeInBounds slotWritten
       afterHeader insideTarget
   have finalValid : result.FrontierInvariant :=
-    valid.writeUInt64 (Nat.le_trans insideTarget (by
+    valid.writeUInt32 (Nat.le_trans insideTarget (by
       rw [related.allocationBytes]
       exact related.extent)) slotWritten
   have targetRead : memory.readWord32 offset = .ok word :=
-    LinearMemory.readWord32_of_writeUInt64_word32_eq_ok state.memory memory
+    LinearMemory.readWord32_of_writeWord32_eq_ok state.memory memory
       offset word writeInBounds slotWritten
   have readOther : ∀ other, other ≠ index →
       memory.readWord32
@@ -169,9 +156,9 @@ theorem ResidentArrayObjectRel.writeElementRaw_targetFrame
           (address.value + headerBytes + target.semanticSlotBytes * other) := by
     intro other different
     unfold LinearMemory.readWord32
-    rw [LinearMemory.readUInt32_of_writeUInt64_eq_ok_other state.memory memory
+    rw [LinearMemory.readUInt32_of_writeUInt32_eq_ok_other state.memory memory
       offset (address.value + headerBytes + target.semanticSlotBytes * other)
-      (UInt32.ofNat word.value).toUInt64 writeInBounds slotWritten (by
+      (UInt32.ofNat word.value) writeInBounds slotWritten (by
         by_cases before : other < index
         · right
           simp [offset, target]
@@ -220,9 +207,9 @@ theorem ResidentArrayObjectRel.writeElementRaw_decompose
     (operation :
       writeResidentArrayElementRaw state address index word = .ok result) :
     ∃ memory,
-      state.memory.writeUInt64
+      state.memory.writeUInt32
           (address.value + headerBytes + target.semanticSlotBytes * index)
-          (UInt32.ofNat word.value).toUInt64 = .ok memory ∧
+          (UInt32.ofNat word.value) = .ok memory ∧
       result = { state with memory := memory } := by
   let offset := address.value + headerBytes + target.semanticSlotBytes * index
   unfold writeResidentArrayElementRaw at operation
@@ -231,10 +218,9 @@ theorem ResidentArrayObjectRel.writeElementRaw_decompose
   rw [if_pos (by simpa [related.logicalSize] using indexValid)] at operation
   change (do
     let memory ← liftMemory
-      (state.memory.writeUInt64 offset (UInt32.ofNat word.value).toUInt64)
+      (state.memory.writeUInt32 offset (UInt32.ofNat word.value))
     return ({ state with memory := memory } : MemoryState)) = .ok result at operation
-  cases written : state.memory.writeUInt64 offset
-      (UInt32.ofNat word.value).toUInt64 with
+  cases written : state.memory.writeUInt32 offset (UInt32.ofNat word.value) with
   | error failure =>
       rw [written] at operation
       change (Except.error (ConcreteError.ofMemory failure) :
@@ -269,16 +255,16 @@ theorem ResidentArrayObjectRel.writeElementRaw_exactWords
   intro headerIndex headerWord wordAt
   have headerIndexLt := (List.getElem?_eq_some_iff.mp wordAt).1
   have disjoint :
-      address.value + headerBytes + target.semanticSlotBytes * index + 7 <
+      address.value + headerBytes + target.semanticSlotBytes * index + 3 <
           address.value + 4 * headerIndex ∨
         address.value + 4 * headerIndex + 3 <
           address.value + headerBytes + target.semanticSlotBytes * index := by
     right
     simp [Header.words, headerBytes, target] at headerIndexLt ⊢
     omega
-  rw [LinearMemory.readUInt32_of_writeUInt64_eq_ok_other state.memory memory
+  rw [LinearMemory.readUInt32_of_writeUInt32_eq_ok_other state.memory memory
     (address.value + headerBytes + target.semanticSlotBytes * index)
-    (address.value + 4 * headerIndex) (UInt32.ofNat word.value).toUInt64
+    (address.value + 4 * headerIndex) (UInt32.ofNat word.value)
     writeInBounds written disjoint]
   exact exact.wordAt headerIndex headerWord wordAt
 
@@ -301,7 +287,7 @@ theorem ResidentArrayObjectRel.writeCapacityElementRaw_targetFrame
           (address.value + headerBytes + target.semanticSlotBytes * index) =
         .ok word := by
   let offset := address.value + headerBytes + target.semanticSlotBytes * index
-  have writeInBounds : offset + 7 < state.memory.size := by
+  have writeInBounds : offset + 3 < state.memory.size := by
     have allocationInMemory :
         address.value + residentArrayAllocationBytes capacity ≤ state.memory.size :=
       Nat.le_trans related.extent valid.cursorInBounds
@@ -309,21 +295,8 @@ theorem ResidentArrayObjectRel.writeCapacityElementRaw_targetFrame
       (headerBytes + target.semanticSlotBytes * capacity)
     simp [offset, residentArrayAllocationBytes, target] at allocationInMemory aligned ⊢
     omega
-  obtain ⟨middle, lowWrite, middleSize, _, _, _, _, _⟩ :=
-    LinearMemory.writeUInt32_spec state.memory offset
-      (UInt32.ofNat word.value).toUInt64.toUInt32 (by omega)
-  obtain ⟨memory, highWrite, _, _, _, _, _, _⟩ :=
-    LinearMemory.writeUInt32_spec middle (offset + 4)
-      ((UInt32.ofNat word.value).toUInt64 >>> (32 : UInt64)).toUInt32
-      (by omega)
-  have slotWritten : state.memory.writeUInt64 offset
-      (UInt32.ofNat word.value).toUInt64 = .ok memory := by
-    unfold LinearMemory.writeUInt64
-    rw [lowWrite]
-    change middle.writeUInt32 (offset + 4)
-      ((UInt32.ofNat word.value).toUInt64 >>> (32 : UInt64)).toUInt32 =
-        .ok memory
-    exact highWrite
+  obtain ⟨memory, slotWritten, _, _, _, _, _, _⟩ :=
+    LinearMemory.writeUInt32_spec state.memory offset (UInt32.ofNat word.value) writeInBounds
   let result : MemoryState := { state with memory }
   have operation :
       writeResidentArrayCapacityElementRaw state address index word = .ok result := by
@@ -333,13 +306,13 @@ theorem ResidentArrayObjectRel.writeCapacityElementRaw_targetFrame
     rw [if_pos (by simpa [related.physicalCapacity] using beforeCapacity)]
     change (do
       let nextMemory ← liftMemory
-        (state.memory.writeUInt64 offset (UInt32.ofNat word.value).toUInt64)
+        (state.memory.writeUInt32 offset (UInt32.ofNat word.value))
       return ({ state with memory := nextMemory } : MemoryState)) = .ok result
     rw [slotWritten]
     rfl
   have afterHeader : address.value + headerBytes ≤ offset := by simp [offset]
   have insideTarget :
-      offset + 8 ≤ address.value + header.allocationBytes.toNat := by
+      offset + 4 ≤ address.value + header.allocationBytes.toNat := by
     rw [related.allocationBytes]
     have aligned := align8_ge
       (headerBytes + target.semanticSlotBytes * capacity)
@@ -347,14 +320,14 @@ theorem ResidentArrayObjectRel.writeCapacityElementRaw_targetFrame
     omega
   have targetFrame :
       state.TargetMutationFrame result address header.allocationBytes.toNat :=
-    MemoryState.TargetMutationFrame.ofWriteUInt64 rfl writeInBounds slotWritten
+    MemoryState.TargetMutationFrame.ofWriteUInt32 rfl writeInBounds slotWritten
       afterHeader insideTarget
   have finalValid : result.FrontierInvariant :=
-    valid.writeUInt64 (Nat.le_trans insideTarget (by
+    valid.writeUInt32 (Nat.le_trans insideTarget (by
       rw [related.allocationBytes]
       exact related.extent)) slotWritten
   have targetRead : memory.readWord32 offset = .ok word :=
-    LinearMemory.readWord32_of_writeUInt64_word32_eq_ok state.memory memory
+    LinearMemory.readWord32_of_writeWord32_eq_ok state.memory memory
       offset word writeInBounds slotWritten
   have liveRelated :
       ResidentArrayObjectRel result witness address elements capacity header := by
@@ -381,9 +354,9 @@ theorem ResidentArrayObjectRel.writeCapacityElementRaw_targetFrame
         state.memory.readWord32
           (address.value + headerBytes + target.semanticSlotBytes * other) := by
       unfold LinearMemory.readWord32
-      rw [LinearMemory.readUInt32_of_writeUInt64_eq_ok_other state.memory memory
+      rw [LinearMemory.readUInt32_of_writeUInt32_eq_ok_other state.memory memory
         offset (address.value + headerBytes + target.semanticSlotBytes * other)
-        (UInt32.ofNat word.value).toUInt64 writeInBounds slotWritten (by
+        (UInt32.ofNat word.value) writeInBounds slotWritten (by
           by_cases before : other < index
           · right
             simp [offset, target]

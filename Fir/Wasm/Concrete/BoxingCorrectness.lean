@@ -13,7 +13,7 @@ ordinary heap box both occupy exactly one common header plus one semantic
 slot, so this fixed extent is a sound declaration-local upper bound.
 -/
 def boxScalarAllocationBytes : Nat :=
-  align8 (headerBytes + target.semanticSlotBytes)
+  align8 (headerBytes + boxedPayloadBytes)
 
 /-- A successful heap-backed box is exactly one checked object allocation
 followed by one canonical 64-bit payload write. -/
@@ -21,14 +21,14 @@ theorem allocateBoxedScalar_decompose
     (state result : MemoryState) (scalar : BoxedScalar) (address : Word32)
     (allocated : allocateBoxedScalar state scalar = .ok (result, address)) :
     ∃ middle,
-      state.allocateObject .boxed target.semanticSlotBytes false scalar.kind.code
+      state.allocateObject .boxed boxedPayloadBytes false scalar.kind.code
         (UInt32.ofNat scalar.kind.payloadBytes) = .ok (middle, address) ∧
       middle.memory.writeUInt64 (address.value + headerBytes) scalar.payload =
         .ok result.memory ∧
       result.heapCursor = middle.heapCursor := by
   unfold allocateBoxedScalar at allocated
   dsimp only at allocated
-  cases objectAllocation : state.allocateObject .boxed target.semanticSlotBytes false
+  cases objectAllocation : state.allocateObject .boxed boxedPayloadBytes false
       scalar.kind.code (UInt32.ofNat scalar.kind.payloadBytes) with
   | error failure =>
       rw [objectAllocation] at allocated
@@ -104,7 +104,7 @@ theorem MemoryState.FrontierInvariant.boxScalar_eq_ok_of_budget
     exact Nat.sub_le_sub_left naturalCost remainingBytes
   · obtain ⟨middle, address, objectAllocation⟩ :=
       state.allocateObject_eq_ok_of_capacity .boxed
-        target.semanticSlotBytes false scalar.kind.code
+        boxedPayloadBytes false scalar.kind.code
         (UInt32.ofNat scalar.kind.payloadBytes) 0 0 valid.cursorAligned
         (budget.allocationCapacity (by
           simpa only [boxScalarAllocationBytes, align8_align8] using fits))
@@ -269,12 +269,12 @@ theorem allocateBoxedScalar_objectRel
         subst value
         rfl
   let header := Header.forAllocation .boxed
-    (align8 (headerBytes + target.semanticSlotBytes)) false scalar.kind.code
+    (align8 (headerBytes + boxedPayloadBytes)) false scalar.kind.code
       (UInt32.ofNat scalar.kind.payloadBytes)
   have headerBefore : middle.readLiveHeader address = .ok header := by
     simpa [header] using
       MemoryState.readLiveHeader_of_allocateObject_eq_ok state middle .boxed
-        target.semanticSlotBytes false scalar.kind.code
+        boxedPayloadBytes false scalar.kind.code
           (UInt32.ofNat scalar.kind.payloadBytes) 0 0 address objectAllocation
   have headerFrame := middle.readLiveHeader_of_writeBoxedPayload result.memory address
     scalar.payload payloadInBounds payloadWrite
@@ -327,7 +327,7 @@ helper.  The payload is unrestricted, so the same theorem covers both small
 values and `UInt64.max`.
 -/
 theorem allocateBoxedUSize_residentContract
-    (state result : MemoryState) (payload : UInt64) (address : Word32)
+    (state result : MemoryState) (payload : UInt32) (address : Word32)
     (valid : state.FrontierInvariant)
     (allocated :
       allocateBoxedScalar state (.usize payload) = .ok (result, address)) :
@@ -337,7 +337,7 @@ theorem allocateBoxedUSize_residentContract
         header.kind = .boxed ∧
         header.allocationBytes.toNat = 40 ∧
         header.aux0 = 5 ∧
-        header.aux1 = 8 ∧
+        header.aux1 = 4 ∧
         header.aux2 = 0 ∧
         header.aux3 = 0 ∧
         header.refCount.toNat = 1 ∧
@@ -347,7 +347,7 @@ theorem allocateBoxedUSize_residentContract
       allocated
   refine ⟨resultValid, header, related, related.headerKind, ?_, ?_, ?_,
     related.reserved2, related.reserved3, refCount, persistent⟩
-  · simpa [target, headerBytes, align8] using related.allocationBytes
+  · simpa [boxedPayloadBytes, headerBytes, align8] using related.allocationBytes
   · simpa [BoxedScalar.kind, BoxedScalarKind.code] using related.kindCode
   · simpa [BoxedScalar.kind, BoxedScalarKind.payloadBytes] using
       related.payloadBytes
@@ -818,15 +818,16 @@ the owned heap-box refinement.  This is the W6 boundary consumed by the
 resident `fir_box_usize`/`fir_unbox_usize` proof. -/
 theorem boxUSize_liveHeapRel
     (state result : MemoryState) (witness : RefinementWitness)
-    (runtime : RuntimeState) (payload : UInt64) (address : Word32)
+    (runtime : RuntimeState) (payload : UInt32) (address : Word32)
     (related : LiveHeapRel state witness runtime)
     (boxed : boxScalar state (.usize payload) = .ok (result, address)) :
     Fir.LeanIR.Impure.box runtime Lean.Compiler.LCNF.ImpureType.usize
-          (.usize payload) =
+          (.usize payload.toUInt64) =
         .ok (semanticBoxResult runtime (.usize payload),
           .object (.heap runtime.nextLocation)) ∧
       let nextWitness := witness.bindBoxed runtime.nextLocation address .usize
-      LiveHeapRel result nextWitness (semanticBoxResult runtime (.usize payload)) ∧
+      LiveHeapRel result nextWitness
+          (semanticBoxResult runtime (.usize payload)) ∧
         ValueRel nextWitness .tobject (.word32 address)
           (.object (.heap runtime.nextLocation)) := by
   simpa [BoxedScalar.kind, BoxedScalarKind.semanticType,

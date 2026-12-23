@@ -14,7 +14,7 @@ theorem ConstructorObjectRel.writeUSizeField_targetFrame
     {semantic : ConstructorObject}
     (related : ConstructorObjectRel state witness address info fieldKinds semantic)
     (valid : state.FrontierInvariant)
-    (index : Nat) (value : UInt64) (indexValid : index < info.usize) :
+    (index : Nat) (value : UInt32) (indexValid : index < info.usize) :
     ∃ result header,
       Fir.Wasm.Concrete.writeUSizeField state address index value = .ok result ∧
       Header.read state.memory address = .ok header ∧
@@ -45,31 +45,22 @@ theorem ConstructorObjectRel.writeUSizeField_targetFrame
       target.semanticSlotBytes * (info.size + index) := by
     simp [offset, objectCount]
   have insideLayout :
-      offset + 8 ≤ address.value + (ConstructorLayout.ofInfo info).allocationBytes := by
+      offset + 4 ≤ address.value + (ConstructorLayout.ofInfo info).allocationBytes := by
     have layoutBound := align8_ge
       (headerBytes + target.semanticSlotBytes * (info.size + info.usize) + info.ssize)
     rw [offsetEq]
     simp [ConstructorLayout.ofInfo, target] at layoutBound ⊢
     omega
   have insideAllocation :
-      offset + 8 ≤ address.value + header.allocationBytes.toNat :=
+      offset + 4 ≤ address.value + header.allocationBytes.toNat :=
     Nat.le_trans insideLayout (Nat.add_le_add_left allocationBytes address.value)
-  have writeInBounds : offset + 7 < state.memory.size := by
+  have writeInBounds : offset + 3 < state.memory.size := by
     have allocationInMemory :
         address.value + header.allocationBytes.toNat ≤ state.memory.size :=
       extentInMemory
     omega
-  obtain ⟨middle, lowWrite, middleSize, _, _, _, _, _⟩ :=
-    LinearMemory.writeUInt32_spec state.memory offset value.toUInt32 (by omega)
-  obtain ⟨memory, highWrite, memorySize, _, _, _, _, _⟩ :=
-    LinearMemory.writeUInt32_spec middle (offset + 4)
-      (value >>> (32 : UInt64)).toUInt32 (by omega)
-  have fieldWrite : state.memory.writeUInt64 offset value = .ok memory := by
-    unfold LinearMemory.writeUInt64
-    rw [lowWrite]
-    change middle.writeUInt32 (offset + 4)
-      (value >>> (32 : UInt64)).toUInt32 = .ok memory
-    exact highWrite
+  obtain ⟨memory, fieldWrite, _, _, _, _, _, _⟩ :=
+    LinearMemory.writeUInt32_spec state.memory offset value writeInBounds
   let result : MemoryState := { state with memory }
   have operation : Fir.Wasm.Concrete.writeUSizeField state address index value =
       .ok result := by
@@ -79,18 +70,18 @@ theorem ConstructorObjectRel.writeUSizeField_targetFrame
     simp [indexValid, usizeCount, objectCount]
     rw [← offsetEq]
     change (do
-      let memory ← liftMemory (state.memory.writeUInt64 offset value)
+      let memory ← liftMemory (state.memory.writeUInt32 offset value)
       return ({ state with memory } : MemoryState)) = .ok result
     rw [fieldWrite]
     rfl
   have targetFrame : state.TargetMutationFrame result address
       header.allocationBytes.toNat :=
-    MemoryState.TargetMutationFrame.ofWriteUInt64 (by rfl) writeInBounds
+    MemoryState.TargetMutationFrame.ofWriteUInt32 (by rfl) writeInBounds
       fieldWrite (by simp [offset]) insideAllocation
-  have beforeFrontier : offset + 8 ≤ state.heapCursor :=
+  have beforeFrontier : offset + 4 ≤ state.heapCursor :=
     Nat.le_trans insideLayout related.extent
   exact ⟨result, header, operation, rawRead, targetFrame,
-    valid.writeUInt64 beforeFrontier fieldWrite⟩
+    valid.writeUInt32 beforeFrontier fieldWrite⟩
 
 /-- Exact 64-bit payload transaction behind a successful packed scalar
 update, packaged with the reusable whole-allocation frame. -/
@@ -586,12 +577,13 @@ theorem LiveHeapRel.writeUSizeField_refines_with_capacity
     (found : findCell? runtime.heap location = some cell)
     (live : cell.live = true)
     (objectEq : cell.object = .ctor semantic)
-    (index : Nat) (value : UInt64)
+    (index : Nat) (value : UInt32) (semanticValue : UInt64)
+    (encoded : value.toNat = semanticValue.toNat)
     (indexValid : index < semantic.usizeFields.size) :
     ∃ result nextRuntime,
       Fir.Wasm.Concrete.writeUSizeField state address index value = .ok result ∧
       Fir.LeanIR.Impure.setUSizeField runtime (.object (.heap location)) index
-        (.usize value) = .ok nextRuntime ∧
+        (.usize semanticValue) = .ok nextRuntime ∧
       LiveHeapRel result witness nextRuntime ∧
       MappedHeaderCapacityTransport state result witness ∧
       result.heapCursor = state.heapCursor := by
@@ -602,7 +594,7 @@ theorem LiveHeapRel.writeUSizeField_refines_with_capacity
   subst mappedCell
   have targetRelated := cellRelation.live_of_eq_true live
   let updatedSemantic : ConstructorObject := {
-    semantic with usizeFields := semantic.usizeFields.set index value indexValid }
+    semantic with usizeFields := semantic.usizeFields.set index semanticValue indexValid }
   let replacement : HeapCell := { cell with object := .ctor updatedSemantic }
   cases targetRelated with
   | constructor descriptor storedObjectEq objectRelated headerRead headerKind
@@ -615,7 +607,7 @@ theorem LiveHeapRel.writeUSizeField_refines_with_capacity
         objectRelated.writeUSizeField_targetFrame related.frontier index value
           (by rw [← objectRelated.semanticUSizeFields]; exact indexValid)
       obtain ⟨localResult, localOperation, objectAfter⟩ :=
-        objectRelated.writeUSizeField index value
+        objectRelated.writeUSizeField index value semanticValue encoded
           (by rw [← objectRelated.semanticUSizeFields]; exact indexValid)
       rw [operation] at localOperation
       have resultMatch := Except.ok.inj localOperation
@@ -633,7 +625,7 @@ theorem LiveHeapRel.writeUSizeField_refines_with_capacity
           targetFrame finalValid targetAfter
       have sourceOperation :
           Fir.LeanIR.Impure.setUSizeField runtime (.object (.heap location)) index
-            (.usize value) = .ok nextRuntime := by
+            (.usize semanticValue) = .ok nextRuntime := by
         simp [Fir.LeanIR.Impure.setUSizeField, modifyConstructor, getConstructor,
           getLiveCell, Bind.bind, Except.bind, found, live, objectEq]
         simp only [pure, Except.pure]
@@ -674,16 +666,17 @@ theorem LiveHeapRel.writeUSizeField_refines
     (found : findCell? runtime.heap location = some cell)
     (live : cell.live = true)
     (objectEq : cell.object = .ctor semantic)
-    (index : Nat) (value : UInt64)
+    (index : Nat) (value : UInt32) (semanticValue : UInt64)
+    (encoded : value.toNat = semanticValue.toNat)
     (indexValid : index < semantic.usizeFields.size) :
     ∃ result nextRuntime,
       Fir.Wasm.Concrete.writeUSizeField state address index value = .ok result ∧
       Fir.LeanIR.Impure.setUSizeField runtime (.object (.heap location)) index
-        (.usize value) = .ok nextRuntime ∧
+        (.usize semanticValue) = .ok nextRuntime ∧
       LiveHeapRel result witness nextRuntime := by
   obtain ⟨result, nextRuntime, concrete, semanticOperation, finalRelated, _, _⟩ :=
     related.writeUSizeField_refines_with_capacity mapped found live objectEq index
-      value indexValid
+      value semanticValue encoded indexValid
   exact ⟨result, nextRuntime, concrete, semanticOperation, finalRelated⟩
 
 /-- Whole-heap refinement for final impure LCNF's absolute `USize` slot.
@@ -698,13 +691,14 @@ theorem LiveHeapRel.writeUSizeSlot_refines_with_capacity
     (found : findCell? runtime.heap location = some cell)
     (live : cell.live = true)
     (objectEq : cell.object = .ctor semantic)
-    (slot : Nat) (value : UInt64)
+    (slot : Nat) (value : UInt32) (semanticValue : UInt64)
+    (encoded : value.toNat = semanticValue.toNat)
     (slotStart : semantic.objectFields.size ≤ slot)
     (slotEnd : slot < semantic.objectFields.size + semantic.usizeFields.size) :
     ∃ result nextRuntime,
       Fir.Wasm.Concrete.writeUSizeSlot state address slot value = .ok result ∧
       Fir.LeanIR.Impure.setUSizeSlot runtime (.object (.heap location)) slot
-        (.usize value) = .ok nextRuntime ∧
+        (.usize semanticValue) = .ok nextRuntime ∧
       LiveHeapRel result witness nextRuntime ∧
       MappedHeaderCapacityTransport state result witness ∧
       result.heapCursor = state.heapCursor := by
@@ -715,7 +709,7 @@ theorem LiveHeapRel.writeUSizeSlot_refines_with_capacity
   obtain ⟨result, nextRuntime, concreteField, semanticField, finalRelated,
       capacity, cursor⟩ :=
     related.writeUSizeField_refines_with_capacity mapped found live objectEq index
-      value indexValid
+      value semanticValue encoded indexValid
   obtain ⟨mappedCell, mappedFound, cellRelation⟩ :=
     related.concreteToSemantic location address mapped
   rw [found] at mappedFound
@@ -754,8 +748,8 @@ theorem LiveHeapRel.writeUSizeSlot_refines_with_capacity
         rw [objectEq]
         rfl
       have semanticSlot : setUSizeSlot runtime (.object (.heap location)) slot
-          (.usize value) = setUSizeField runtime (.object (.heap location))
-            index (.usize value) := by
+          (.usize semanticValue) = setUSizeField runtime (.object (.heap location))
+            index (.usize semanticValue) := by
         unfold setUSizeSlot setUSizeField modifyConstructor
         rw [constructor]
         simp only [Bind.bind, Except.bind]
@@ -791,17 +785,18 @@ theorem LiveHeapRel.writeUSizeSlot_refines
     (found : findCell? runtime.heap location = some cell)
     (live : cell.live = true)
     (objectEq : cell.object = .ctor semantic)
-    (slot : Nat) (value : UInt64)
+    (slot : Nat) (value : UInt32) (semanticValue : UInt64)
+    (encoded : value.toNat = semanticValue.toNat)
     (slotStart : semantic.objectFields.size ≤ slot)
     (slotEnd : slot < semantic.objectFields.size + semantic.usizeFields.size) :
     ∃ result nextRuntime,
       Fir.Wasm.Concrete.writeUSizeSlot state address slot value = .ok result ∧
       Fir.LeanIR.Impure.setUSizeSlot runtime (.object (.heap location)) slot
-        (.usize value) = .ok nextRuntime ∧
+        (.usize semanticValue) = .ok nextRuntime ∧
       LiveHeapRel result witness nextRuntime := by
   obtain ⟨result, nextRuntime, concrete, semanticOperation, finalRelated, _, _⟩ :=
     related.writeUSizeSlot_refines_with_capacity mapped found live objectEq slot
-      value slotStart slotEnd
+      value semanticValue encoded slotStart slotEnd
   exact ⟨result, nextRuntime, concrete, semanticOperation, finalRelated⟩
 
 /-- Whole-heap refinement for a successful packed `UInt64` mutation. The

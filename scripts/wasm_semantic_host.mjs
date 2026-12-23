@@ -463,9 +463,9 @@ export class SemanticHost {
         return float64FromBits(value.value);
       case "usize":
         assert.equal(value.kind, "usize", "usize requires a usize value");
-        assert.ok(value.value >= 0n && value.value <= 0xffffffffffffffffn,
+        assert.ok(value.value >= 0n && value.value <= 0xffffffffn,
           `usize argument is out of range: ${value.value}`);
-        return BigInt.asIntN(64, value.value);
+        return Number(BigInt.asIntN(32, value.value));
       case "erased":
         assert.equal(value.kind, "erased", "erased has the wrong semantic kind");
         return 0;
@@ -522,8 +522,8 @@ export class SemanticHost {
           value: float64ToBits(physical),
         };
       case "usize":
-        assert.equal(typeof physical, "bigint", "usize must use the WebAssembly i64 lane");
-        return { kind: "usize", value: BigInt.asUintN(64, physical) };
+        assert.equal(typeof physical, "number", "usize must use the WebAssembly i32 lane");
+        return { kind: "usize", value: BigInt(Number(physical) >>> 0) };
       case "erased": {
         assert.equal(typeof physical, "number", "erased must use the WebAssembly i32 lane");
         const handle = Number(physical) >>> 0;

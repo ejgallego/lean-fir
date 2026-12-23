@@ -476,7 +476,7 @@ theorem DeadCellRel.writeObjectField_eq
 
 theorem DeadCellRel.writeUSizeField_eq
     {state : MemoryState} {address : Word32}
-    (related : DeadCellRel state address) (index : Nat) (field : UInt64) :
+    (related : DeadCellRel state address) (index : Nat) (field : UInt32) :
     writeUSizeField state address index field =
       .error (.sourceAddress (.deadObject address)) := by
   unfold writeUSizeField
@@ -485,7 +485,7 @@ theorem DeadCellRel.writeUSizeField_eq
 
 theorem DeadCellRel.writeUSizeSlot_eq
     {state : MemoryState} {address : Word32}
-    (related : DeadCellRel state address) (slot : Nat) (field : UInt64) :
+    (related : DeadCellRel state address) (slot : Nat) (field : UInt32) :
     writeUSizeSlot state address slot field =
       .error (.sourceAddress (.deadObject address)) := by
   unfold writeUSizeSlot
@@ -784,8 +784,9 @@ theorem LiveHeapRel.readUSizeField_refines
       some (.constructor info fieldKinds))
     (projected : getUSizeField runtime (.object (.heap location)) index =
       .ok (.usize value)) :
-    readUSizeField state address index = .ok value ∧
-      ValueRel witness .usize (.word64 value) (.usize value) := by
+    ∃ word : UInt32,
+      readUSizeField state address index = .ok word ∧
+      ValueRel witness .usize (.word32 (Word32.ofUInt32 word)) (.usize value) := by
   obtain ⟨cell, found, cellRelation⟩ :=
     related.concreteToSemantic location address mapped
   have live : cell.live = true := by
@@ -845,8 +846,9 @@ theorem LiveHeapRel.readUSizeSlot_refines
       some (.constructor info fieldKinds))
     (projected : getUSizeSlot runtime (.object (.heap location)) slot =
       .ok (.usize value)) :
-    readUSizeSlot state address slot = .ok value ∧
-      ValueRel witness .usize (.word64 value) (.usize value) := by
+    ∃ word : UInt32,
+      readUSizeSlot state address slot = .ok word ∧
+      ValueRel witness .usize (.word32 (Word32.ofUInt32 word)) (.usize value) := by
   obtain ⟨cell, found, cellRelation⟩ :=
     related.concreteToSemantic location address mapped
   have live : cell.live = true := by
@@ -1147,7 +1149,7 @@ theorem ConstructorObjectRel.writeUSizeField_outOfBounds
     {info : LCNF.CtorInfo} {fieldKinds : Array AbiKind}
     {semantic : ConstructorObject}
     (related : ConstructorObjectRel state witness address info fieldKinds semantic)
-    {index : Nat} (value : UInt64)
+    {index : Nat} (value : UInt32)
     (outOfBounds : semantic.usizeFields.size ≤ index) :
     writeUSizeField state address index value = .error
       (.source (.usizeFieldOutOfBounds index semantic.usizeFields.size)) := by
@@ -1171,7 +1173,7 @@ theorem ConstructorObjectRel.writeUSizeSlot_outOfBounds
     {info : LCNF.CtorInfo} {fieldKinds : Array AbiKind}
     {semantic : ConstructorObject}
     (related : ConstructorObjectRel state witness address info fieldKinds semantic)
-    {slot : Nat} (value : UInt64)
+    {slot : Nat} (value : UInt32)
     (outOfBounds : slot < semantic.objectFields.size ∨
       semantic.objectFields.size + semantic.usizeFields.size ≤ slot) :
     writeUSizeSlot state address slot value = .error (.source
@@ -1266,11 +1268,11 @@ theorem LiveHeapRel.writeUSizeField_outOfBounds_refines
     (found : findCell? runtime.heap location = some cell)
     (live : cell.live = true)
     (objectEq : cell.object = .ctor semantic)
-    (value : UInt64)
+    (value : UInt32) (semanticValue : UInt64)
     (outOfBounds : semantic.usizeFields.size ≤ index) :
     writeUSizeField state address index value = .error
         (.source (.usizeFieldOutOfBounds index semantic.usizeFields.size)) ∧
-      setUSizeField runtime (.object (.heap location)) index (.usize value) =
+      setUSizeField runtime (.object (.heap location)) index (.usize semanticValue) =
         .error (.usizeFieldOutOfBounds index semantic.usizeFields.size) := by
   obtain ⟨mappedCell, mappedFound, cellRelation⟩ :=
     related.concreteToSemantic location address mapped
@@ -1320,13 +1322,13 @@ theorem LiveHeapRel.writeUSizeSlot_outOfBounds_refines
     (found : findCell? runtime.heap location = some cell)
     (live : cell.live = true)
     (objectEq : cell.object = .ctor semantic)
-    (value : UInt64)
+    (value : UInt32) (semanticValue : UInt64)
     (outOfBounds : slot < semantic.objectFields.size ∨
       semantic.objectFields.size + semantic.usizeFields.size ≤ slot) :
     writeUSizeSlot state address slot value = .error (.source
         (.usizeFieldOutOfBounds slot
           (semantic.objectFields.size + semantic.usizeFields.size))) ∧
-      setUSizeSlot runtime (.object (.heap location)) slot (.usize value) =
+      setUSizeSlot runtime (.object (.heap location)) slot (.usize semanticValue) =
         .error (.usizeFieldOutOfBounds slot
           (semantic.objectFields.size + semantic.usizeFields.size)) := by
   obtain ⟨mappedCell, mappedFound, cellRelation⟩ :=
@@ -1594,10 +1596,11 @@ theorem LiveHeapRel.writeUSizeField_deadObject
     (related : LiveHeapRel state witness runtime)
     (mapped : HeapReferenceRel witness address location)
     (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) (index : Nat) (field : UInt64) :
+    (dead : cell.live = false) (index : Nat) (field : UInt32)
+    (semanticField : UInt64) :
     writeUSizeField state address index field =
         .error (.sourceAddress (.deadObject address)) ∧
-      setUSizeField runtime (.object (.heap location)) index (.usize field) =
+      setUSizeField runtime (.object (.heap location)) index (.usize semanticField) =
         .error (.deadObject location) := by
   have deadRelated := related.deadCellRel mapped found dead
   exact ⟨deadRelated.writeUSizeField_eq index field, by
@@ -1612,10 +1615,11 @@ theorem LiveHeapRel.writeUSizeSlot_deadObject
     (related : LiveHeapRel state witness runtime)
     (mapped : HeapReferenceRel witness address location)
     (found : findCell? runtime.heap location = some cell)
-    (dead : cell.live = false) (slot : Nat) (field : UInt64) :
+    (dead : cell.live = false) (slot : Nat) (field : UInt32)
+    (semanticField : UInt64) :
     writeUSizeSlot state address slot field =
         .error (.sourceAddress (.deadObject address)) ∧
-      setUSizeSlot runtime (.object (.heap location)) slot (.usize field) =
+      setUSizeSlot runtime (.object (.heap location)) slot (.usize semanticField) =
         .error (.deadObject location) := by
   have deadRelated := related.deadCellRel mapped found dead
   exact ⟨deadRelated.writeUSizeSlot_eq slot field, by

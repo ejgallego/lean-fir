@@ -67,133 +67,59 @@ private def inlineToNatResultLocal : FVarId :=
   ⟨`_fir_inline_USize_toNat_result⟩
 
 private def retypeUInt8 : List Instruction := [
-  .i32Const .uint32 0,
-  .i64Load .uint64 0,
-  .localSet savedScratchLocal,
-  .i32Const .uint32 0,
-  .localGet raw32Local,
-  .i32Store .uint32 0,
-  .i32Const .uint32 0,
-  .i32Load .uint8 0,
-  .localSet uint8ResultLocal,
-  .i32Const .uint32 0,
-  .localGet savedScratchLocal,
-  .i64Store .uint64 0,
-  .localGet uint8ResultLocal,
+  .i64ExtendI32U .uint64,
+  .i32WrapI64 .uint8,
   .ret]
 
 private def retypeUSize : List Instruction := [
-  .localSet raw64Local,
-  .i32Const .uint32 0,
-  .i64Load .uint64 0,
-  .localSet savedScratchLocal,
-  .i32Const .uint32 0,
-  .localGet raw64Local,
-  .i64Store .uint64 0,
-  .i32Const .uint32 0,
-  .i64Load .usize 0,
-  .localSet usizeResultLocal,
-  .i32Const .uint32 0,
-  .localGet savedScratchLocal,
-  .i64Store .uint64 0,
-  .localGet usizeResultLocal,
+  .i64ExtendI32U .uint64,
+  .i32WrapI64 .usize,
   .ret]
 
 private def retypeUInt32 : List Instruction := [
-  .localSet raw32Local,
-  .i32Const .uint32 0,
-  .i64Load .uint64 0,
-  .localSet savedScratchLocal,
-  .i32Const .uint32 0,
-  .localGet raw32Local,
-  .i32Store .uint32 0,
-  .i32Const .uint32 0,
-  .i32Load .uint32 0,
-  .localSet raw32Local,
-  .i32Const .uint32 0,
-  .localGet savedScratchLocal,
-  .i64Store .uint64 0,
-  .localGet raw32Local,
+  .i64ExtendI32U .uint64,
+  .i32WrapI64 .uint32,
   .ret]
 
 private def retypeObject : List Instruction := [
-  .localSet raw32Local,
-  .i32Const .uint32 0,
-  .i64Load .uint64 0,
-  .localSet savedScratchLocal,
-  .i32Const .uint32 0,
-  .localGet raw32Local,
-  .i32Store .uint32 0,
-  .i32Const .uint32 0,
-  .i32Load .tobject 0,
-  .localSet objectResultLocal,
-  .i32Const .uint32 0,
-  .localGet savedScratchLocal,
-  .i64Store .uint64 0,
-  .localGet objectResultLocal,
+  .i64ExtendI32U .uint64,
+  .i32WrapI64 .tobject,
   .ret]
-
-private def splitUSize (source low high : FVarId) : List Instruction := [
-  .localGet source,
-  .i32WrapI64 .uint32,
-  .localSet low,
-  .localGet source,
-  .i64Const .uint64 32,
-  .i64ShrU,
-  .i32WrapI64 .uint32,
-  .localSet high]
 
 private def binaryFunction (declaration : Name) (operation : Instruction) : Function := {
   name := externalName declaration
   params := #[(leftParam, .usize), (rightParam, .usize)]
   results := #[.usize]
-  locals := #[(raw64Local, .uint64), (savedScratchLocal, .uint64),
-    (usizeResultLocal, .usize)]
+  locals := #[]
   body := [.localGet leftParam, .localGet rightParam, operation] ++ retypeUSize }
 
 private def decisionFunction (declaration : Name) (comparison : Instruction) : Function := {
   name := externalName declaration
   params := #[(leftParam, .usize), (rightParam, .usize)]
   results := #[.uint8]
-  locals := #[(raw32Local, .uint32), (savedScratchLocal, .uint64),
-    (uint8ResultLocal, .uint8)]
-  body := [.localGet leftParam, .localGet rightParam, comparison,
-    .localSet raw32Local] ++ retypeUInt8 }
+  locals := #[]
+  body := [.localGet leftParam, .localGet rightParam, comparison] ++ retypeUInt8 }
 
 def decLtFunction : Function :=
-  decisionFunction `USize.decLt .i64LtU
+  decisionFunction `USize.decLt .i32LtU
 
 def addFunction : Function :=
-  binaryFunction `USize.add .i64Add
+  binaryFunction `USize.add .i32Add
 
 def subFunction : Function :=
-  binaryFunction `USize.sub .i64Sub
-
-private def checkedNatToRawUSize : List Instruction := [
-  .localGet valueParam,
-  .call (.declaration ResidentBigNumeric.validateNaturalName),
-  .localGet valueParam,
-  .i32Const .uint32 0,
-  .call (.declaration ResidentBigNumeric.naturalHighName),
-  .i64ExtendI32U .uint64,
-  .i64Const .uint64 32,
-  .i64Shl,
-  .localGet valueParam,
-  .i32Const .uint32 0,
-  .call (.declaration ResidentBigNumeric.naturalLowName),
-  .i64ExtendI32U .uint64,
-  .i64Or,
-  .localSet raw64Local]
+  binaryFunction `USize.sub .i32Sub
 
 private def immediateNatToUSize : List Instruction := [
   .localGet valueParam,
   .i32Const .uint32 1,
-  .i32ShrU,
-  .i64ExtendI32U .usize,
-  .ret]
+  .i32ShrU] ++ retypeUSize
 
-private def checkedNatToUSize : List Instruction :=
-  checkedNatToRawUSize ++ [.localGet raw64Local] ++ retypeUSize
+private def checkedNatToUSize : List Instruction := [
+  .localGet valueParam,
+  .call (.declaration ResidentBigNumeric.validateNaturalName),
+  .localGet valueParam,
+  .i32Const .uint32 0,
+  .call (.declaration ResidentBigNumeric.naturalLowName)] ++ retypeUSize
 
 private def ofNatBody : List Instruction := [
   .localGet valueParam,
@@ -205,101 +131,93 @@ def ofNatFunction : Function := {
   name := externalName `USize.ofNat
   params := #[(valueParam, .tobject)]
   results := #[.usize]
-  locals := #[(raw64Local, .uint64), (savedScratchLocal, .uint64),
-    (usizeResultLocal, .usize)]
+  locals := #[]
   body := ofNatBody }
 
 def ofNatLTFunction : Function := {
   name := externalName `USize.ofNatLT
   params := #[(valueParam, .tobject), (erasedParam, .erased)]
   results := #[.usize]
-  locals := #[(raw64Local, .uint64), (savedScratchLocal, .uint64),
-    (usizeResultLocal, .usize)]
+  locals := #[]
   body := ofNatBody }
 
 def toUInt32Function : Function := {
   name := externalName `USize.toUInt32
   params := #[(valueParam, .usize)]
   results := #[.uint32]
-  locals := #[(raw32Local, .uint32), (savedScratchLocal, .uint64)]
-  body := [
-    .localGet valueParam,
-    .i32WrapI64 .uint32] ++ retypeUInt32 }
+  locals := #[]
+  body := [.localGet valueParam] ++ retypeUInt32 }
 
 /- Mirror upstream `lean_usize_to_nat`: values that fit the wasm32 tagged-Nat
-payload are boxed directly, while larger values retain the generic natural
-constructor. This threshold is representation-stable even if a future target
-specialization changes the physical `USize` lane from FIR's current Lean64
-contract. -/
+payload (< 2^31) are boxed directly, while larger 32-bit values retain the
+generic natural constructor with high word 0. -/
 private def boxImmediateUSize (source : FVarId) : List Instruction := [
   .localGet source,
-  .i64Const .uint64 1,
-  .i64Shl,
-  .i64Const .uint64 1,
-  .i64Or,
+  .i32Const .uint32 1,
+  .i32Shl,
+  .i32Const .uint32 1,
+  .i32Or,
+  .i64ExtendI32U .uint64,
   .i32WrapI64 .tagged]
 
 private def immediateUSizeToNat : List Instruction :=
   boxImmediateUSize valueParam ++ [.ret]
 
-private def checkedUSizeToNat : List Instruction :=
-  splitUSize valueParam lowLocal highLocal ++ [
-    .localGet lowLocal,
-    .localGet highLocal,
-    .call (.declaration ResidentNumeric.makeNaturalName)] ++ retypeObject
+private def checkedUSizeToNat : List Instruction := [
+  .localGet valueParam,
+  .i64ExtendI32U .uint64,
+  .i32WrapI64 .uint32,
+  .i32Const .uint32 0,
+  .call (.declaration ResidentNumeric.makeNaturalName)] ++ retypeObject
 
 def toNatFunction : Function := {
   name := externalName `USize.toNat
   params := #[(valueParam, .usize)]
   results := #[.tobject]
-  locals := #[(lowLocal, .uint32), (highLocal, .uint32),
-    (raw32Local, .uint32), (savedScratchLocal, .uint64),
-    (objectResultLocal, .tobject)]
+  locals := #[]
   body := [
     .localGet valueParam,
-    .i64Const .uint64 2147483648,
-    .i64LtU,
+    .i32Const .usize 2147483648,
+    .i32LtU,
     .ifElse immediateUSizeToNat checkedUSizeToNat] }
 
 def landFunction : Function :=
-  binaryFunction `USize.land .i64And
+  binaryFunction `USize.land .i32And
 
 def shiftLeftFunction : Function :=
-  binaryFunction `USize.shiftLeft .i64Shl
+  binaryFunction `USize.shiftLeft .i32Shl
 
 def shiftRightFunction : Function :=
-  binaryFunction `USize.shiftRight .i64ShrU
+  binaryFunction `USize.shiftRight .i32ShrU
 
 def decLeFunction : Function :=
-  decisionFunction `USize.decLe .i64LeU
+  decisionFunction `USize.decLe .i32LeU
 
 def decEqFunction : Function :=
-  decisionFunction `USize.decEq .i64Eq
+  decisionFunction `USize.decEq .i32Eq
 
 def complementFunction : Function := {
   name := externalName `USize.complement
   params := #[(valueParam, .usize)]
   results := #[.usize]
-  locals := #[(raw64Local, .uint64), (savedScratchLocal, .uint64),
-    (usizeResultLocal, .usize)]
-  body := [.localGet valueParam, .i64Const .uint64 0xffffffffffffffff,
-    .i64Xor] ++ retypeUSize }
+  locals := #[]
+  body := [.localGet valueParam, .i32Const .usize 0xffffffff,
+    .i32Xor] ++ retypeUSize }
 
 def modFunction : Function := {
   name := externalName `USize.mod
   params := #[(leftParam, .usize), (rightParam, .usize)]
   results := #[.usize]
-  locals := #[(raw64Local, .uint64), (savedScratchLocal, .uint64),
-    (usizeResultLocal, .usize)]
+  locals := #[(raw32Local, .uint32)]
   body := [
     .localGet rightParam,
-    .i64Eqz,
+    .i32Eqz,
     .ifElse
-      [.localGet leftParam, .i64Const .uint64 0, .i64Or,
-        .localSet raw64Local]
-      [.localGet leftParam, .localGet rightParam, .i64RemU,
-        .localSet raw64Local],
-    .localGet raw64Local] ++ retypeUSize }
+      [.localGet leftParam, .i64ExtendI32U .uint64, .i32WrapI64 .uint32,
+        .localSet raw32Local]
+      [.localGet leftParam, .localGet rightParam, .i32RemU,
+        .localSet raw32Local],
+    .localGet raw32Local] ++ retypeUSize }
 
 def functions : Array Function := #[
   decLtFunction,
@@ -331,7 +249,7 @@ private partial def instructionUsesMemory : Instruction → Bool
       thenBody.any instructionUsesMemory || elseBody.any instructionUsesMemory
   | _ => false
 
-#guard immediateNatToUSize.contains (.i64ExtendI32U .usize)
+#guard immediateNatToUSize.contains (.i32WrapI64 .usize)
 #guard !immediateNatToUSize.any instructionUsesMemory
 #guard immediateUSizeToNat.contains (.i32WrapI64 .tagged)
 #guard !immediateUSizeToNat.any instructionUsesMemory
@@ -341,7 +259,7 @@ private def ofNatCallSiteRewrite : ResidentCallSite.Rewrite := {
   signature := { params := #[.tobject], results := #[.usize] }
   locals := #[(inlineOfNatLocal, .tobject),
     (inlineOfNatResultLocal, .usize)]
-  /- A tagged Nat payload survives the modulo-2^64 conversion unchanged and
+  /- A tagged Nat payload survives the modulo-2^32 conversion unchanged and
   therefore remains within the tagged-Nat payload range as a scalar USize. -/
   conditionalResultRefinement? := some {
     argumentKinds := #[some .tagged]
@@ -356,7 +274,8 @@ private def ofNatCallSiteRewrite : ResidentCallSite.Rewrite := {
     [.localGet inlineOfNatLocal,
       .i32Const .uint32 1,
       .i32ShrU,
-      .i64ExtendI32U .usize,
+      .i64ExtendI32U .uint64,
+      .i32WrapI64 .usize,
       .localSet inlineOfNatResultLocal]
     [.localGet inlineOfNatLocal,
       .call (.declaration (externalName `USize.ofNat)),
@@ -378,8 +297,8 @@ private def toNatCallSiteRewrite : ResidentCallSite.Rewrite := {
   body := [
   .localSet inlineToNatLocal,
   .localGet inlineToNatLocal,
-  .i64Const .uint64 2147483648,
-  .i64LtU,
+  .i32Const .usize 2147483648,
+  .i32LtU,
   .ifElse
     (boxImmediateUSize inlineToNatLocal ++
       [.localSet inlineToNatResultLocal])
@@ -412,8 +331,8 @@ def callSiteRewrites : Array ResidentCallSite.Rewrite := #[
 #guard toNatCallSiteRewrite.body == [
   .localSet inlineToNatLocal,
   .localGet inlineToNatLocal,
-  .i64Const .uint64 2147483648,
-  .i64LtU,
+  .i32Const .usize 2147483648,
+  .i32LtU,
   .ifElse
     (boxImmediateUSize inlineToNatLocal ++
       [.localSet inlineToNatResultLocal])

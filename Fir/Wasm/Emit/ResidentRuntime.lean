@@ -424,7 +424,7 @@ private def scalarProjectionFunction (width byteOffset : Nat)
     | .uint16 => [.i32Load16U .uint16 fieldOffset]
     | .uint32 => [.i32Load .uint32 fieldOffset]
     | .uint64 => [.i64Load .uint64 fieldOffset]
-    | .usize => [.i64Load .usize fieldOffset]
+    | .usize => [.i32Load .usize fieldOffset]
     | .float32 =>
         [.i32Load .uint32 fieldOffset, .f32ReinterpretI32 .float32]
     | .float => [.i64Load .uint64 fieldOffset, .f64ReinterpretI64 .float]

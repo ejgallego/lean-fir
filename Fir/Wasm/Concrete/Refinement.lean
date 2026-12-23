@@ -1304,8 +1304,8 @@ inductive ValueRel (witness : RefinementWitness) :
   | float64Bits :
       ValueRel witness .float (.float64Bits bits)
         (.scalar (.float64Bits bits))
-  | usize :
-      ValueRel witness .usize (.word64 value) (.usize value)
+  | usize (encoded : word.value = value.toNat) :
+      ValueRel witness .usize (.word32 word) (.usize value)
 
 /-- A representation-polymorphic object relation can be specialized back to
 the precise tagged ABI when its semantic reference is known to be tagged. -/
@@ -1397,7 +1397,7 @@ theorem ValueRel.witnessExtension
   | uint64 => exact .uint64
   | float32Bits => exact .float32Bits
   | float64Bits => exact .float64Bits
-  | usize => exact .usize
+  | usize encoded => exact .usize encoded
 
 /-- Descriptor rebinding preserves every mapped heap reference because the
 semantic-location map is unchanged. -/
@@ -1468,7 +1468,7 @@ theorem ValueRel.rebindConstructor
   | uint64 => exact .uint64
   | float32Bits => exact .float32Bits
   | float64Bits => exact .float64Bits
-  | usize => exact .usize
+  | usize encoded => exact .usize encoded
 
 theorem ValueRel.physical_type {witness : RefinementWitness} {kind : AbiKind}
     {concrete : LaneValue} {semantic : Value}

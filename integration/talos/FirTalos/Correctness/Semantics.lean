@@ -1953,6 +1953,7 @@ theorem letStepSimulates_usizeProjection
     (objectLookup : lookupValue sourceEnv objectId = .ok sourceObject)
     (projected : getUSizeSlot initial.host.runtime sourceObject index =
       .ok (.usize value))
+    (fits : value.toNat < UInt32.size)
     (initialRelated :
       StateRelated sourceFunction initial.host.runtime sourceEnv initial locals)
     (resultFound :
@@ -1968,7 +1969,7 @@ theorem letStepSimulates_usizeProjection
     (hResults : imp.results.length = 1)
     (decoded : decodeArgs initial.host.handles #[.tobject] [.i32 objectHandle] =
       .ok #[sourceObject])
-    (targetSet : locals.set? resultIndex (.i64 value) = some updated) :
+    (targetSet : locals.set? resultIndex (.i32 (UInt32.ofNat value.toNat)) = some updated) :
     LetStepSimulates context sourceFunction module hostEnv decl
       [.localGet objectIndex, .call id]
       initial.host.runtime initial.host.runtime sourceEnv (.usize value) initial
@@ -1986,10 +1987,10 @@ theorem letStepSimulates_usizeProjection
     rfl
   · refine ⟨rfl, rfl, rfl, initialRelated.2.2.2.1, ?_⟩
     exact EnvLocalsRelated.bind_direct initialRelated.2.2.2.2
-      resultFound kindAt (decodeValue_usize initial.host.handles value) targetSet
+      resultFound kindAt (decodeValue_usize_of_lt initial.host.handles value fits) targetSet
   · intro rest Q tail continued
     simpa [successfulHostStore] using
-      wp_usizeProjection_let index objectHandle sourceObject value tail hObject
+      wp_usizeProjection_let index objectHandle sourceObject value fits tail hObject
         hImp hSat hi hContract hParams hResults decoded projected targetSet continued
 
 /-- Integer-scalar-projection instance. The encode/decode premises are the
@@ -2077,6 +2078,7 @@ theorem codeWP_usizeProjection_let
     (objectLookup : lookupValue sourceEnv objectId = .ok sourceObject)
     (projected : getUSizeSlot initial.host.runtime sourceObject index =
       .ok (.usize value))
+    (fits : value.toNat < UInt32.size)
     (initialRelated :
       StateRelated sourceFunction initial.host.runtime sourceEnv initial locals)
     (resultFound :
@@ -2092,7 +2094,7 @@ theorem codeWP_usizeProjection_let
     (hResults : imp.results.length = 1)
     (decoded : decodeArgs initial.host.handles #[.tobject] [.i32 objectHandle] =
       .ok #[sourceObject])
-    (targetSet : locals.set? resultIndex (.i64 value) = some updated)
+    (targetSet : locals.set? resultIndex (.i32 (UInt32.ofNat value.toNat)) = some updated)
     (continued :
       CodeWP context sourceModule sourceFunction labels module hostEnv
         initial.host.runtime (bind sourceEnv decl.fvarId (.usize value))
@@ -2114,7 +2116,7 @@ theorem codeWP_usizeProjection_let
     simp [instructions, instruction, objectFound', callFound]
     rfl
   have step := letStepSimulates_usizeProjection (context := context)
-    valueEq objectLookup projected initialRelated resultFound kindAt hObject hImp
+    valueEq objectLookup projected fits initialRelated resultFound kindAt hObject hImp
     hSat hi hContract hParams hResults decoded targetSet
   simpa using
     codeWP_let (context := context) valueCompiled valueAdapted resultFound step continued
@@ -2576,7 +2578,8 @@ theorem effectStepSimulates_usizeSet
     {objectId fieldId : Lean.FVarId} {index : Nat}
     {continuation : Lean.Compiler.LCNF.Code .impure}
     {initial : Wasm.Store RuntimeHost} {locals : Wasm.Locals}
-    {objectIndex fieldIndex : Nat} {objectHandle : Handle} {fieldValue : UInt64}
+    {objectIndex fieldIndex : Nat} {objectHandle : Handle}
+    {fieldWord : UInt32} {fieldValue : UInt64}
     {sourceObject : Value} {sourceRuntime : RuntimeState}
     {targetRest : Wasm.Program}
     (objectLookup : lookupValue sourceEnv objectId = .ok sourceObject)
@@ -2597,7 +2600,7 @@ theorem effectStepSimulates_usizeSet
     (continuationAdapted :
       CodeAdapted context sourceModule sourceFunction labels continuation targetRest)
     (hObject : locals.get objectIndex = some (.i32 objectHandle))
-    (hField : locals.get fieldIndex = some (.i64 fieldValue))
+    (hField : locals.get fieldIndex = some (.i32 fieldWord))
     (hImp : module.imports[id]? = some imp)
     (hSat : hostEnv.Satisfies module spec)
     (hi : id < module.imports.length)
@@ -2605,7 +2608,7 @@ theorem effectStepSimulates_usizeSet
     (hParams : imp.params.length = 2)
     (hResults : imp.results.length = 0)
     (decoded : decodeArgs initial.host.handles #[.object, .usize]
-      [.i32 objectHandle, .i64 fieldValue] =
+      [.i32 objectHandle, .i32 fieldWord] =
         .ok #[sourceObject, .usize fieldValue]) :
     EffectStepSimulates context sourceModule sourceFunction labels module hostEnv
       initial.host.runtime sourceRuntime sourceEnv
@@ -2624,12 +2627,12 @@ theorem effectStepSimulates_usizeSet
     simpa [successfulHostStore] using
       wp_effect_localGets
         (indices := [objectIndex, fieldIndex])
-        (physicalArgs := [.i32 objectHandle, .i64 fieldValue])
+        (physicalArgs := [.i32 objectHandle, .i32 fieldWord])
         (operation := HostOperation.usizeSet index) (tail := tail)
         (.cons hObject (.cons hField .nil)) hImp hSat hi hContract hParams
         hResults
         (hostStep_usizeSet_of_decode initial index
-          [.i32 objectHandle, .i64 fieldValue] sourceObject (.usize fieldValue)
+          [.i32 objectHandle, .i32 fieldWord] sourceObject (.usize fieldValue)
           sourceRuntime decoded mutated)
         continued
 

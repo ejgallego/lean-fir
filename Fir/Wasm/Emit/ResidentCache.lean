@@ -65,7 +65,12 @@ private def requireTrue (condition : List Instruction) : List Instruction :=
 
 private def markChild (index : Nat) : List Instruction := [
   .localGet addressLocal,
-  .i32Load .tobject (u32 (headerBytes + target.semanticSlotBytes * index)),
+  .i32Load .tobject (u32 (headerBytes + objectSlotBytes * index)),
+  .call (.declaration markPersistentName)]
+
+private def markCaptureChild (index : Nat) : List Instruction := [
+  .localGet addressLocal,
+  .i32Load .tobject (u32 (headerBytes + captureSlotBytes * index)),
   .call (.declaration markPersistentName)]
 
 private def markConstructorFields : List Instruction :=
@@ -84,7 +89,7 @@ private def constructorBody : List Instruction :=
 private def descriptorOwnedFields (descriptor : Array AbiKind) :
     List Instruction :=
   descriptor.toList.zipIdx.flatMap fun (kind, index) =>
-    if kind.isObjectField then markChild index else []
+    if kind.isObjectField then markCaptureChild index else []
 
 private partial def descriptorBody
     (descriptors : Array (Array AbiKind)) (index : Nat) :

@@ -5,36 +5,6 @@ namespace Fir.Wasm.Concrete
 open Lean.Compiler
 open Fir.LeanIR.Impure
 
-/-- Successful checked object-field decoding exposes the canonical zero high
-word that a narrow wasm32 replacement must preserve. -/
-private theorem readObjectField_padding_of_eq_ok
-    {state : MemoryState} {object : Word32} {index : Nat} {header : Header}
-    {value : Word32}
-    (headerRead : readConstructorHeader state object = .ok header)
-    (indexValid : index < header.aux1.toNat)
-    (read : readObjectField state object index = .ok value) :
-    state.memory.readUInt32
-        (object.value + headerBytes + target.semanticSlotBytes * index + 4) =
-      .ok 0 := by
-  unfold readObjectField at read
-  rw [headerRead] at read
-  simp only [Bind.bind, Except.bind] at read
-  rw [if_pos indexValid] at read
-  cases wordRead : state.memory.readWord32
-      (object.value + headerBytes + target.semanticSlotBytes * index) with
-  | error failure => simp [liftMemory, wordRead] at read
-  | ok word =>
-      simp only [liftMemory, wordRead] at read
-      cases paddingRead : state.memory.readUInt32
-          (object.value + headerBytes + target.semanticSlotBytes * index + 4) with
-      | error failure => simp [paddingRead] at read
-      | ok padding =>
-          simp only [paddingRead] at read
-          by_cases zero : padding = 0
-          · subst padding
-            rfl
-          · simp [zero] at read
-
 /-- One checked wasm32 object-slot replacement preserves the complete local
 constructor decoder and provides the generic allocation frame used by the
 whole-heap refinement. -/
@@ -151,26 +121,16 @@ theorem ConstructorObjectRel.writeObjectField_targetFrame
       memory.readWord32 other = state.memory.readWord32 other := by
     unfold LinearMemory.readWord32
     rw [readUInt32Frame other separated]
-  have paddingBefore := readObjectField_padding_of_eq_ok constructorHeaderBefore
-    (by simpa [objectCount] using infoIndexValid) oldRead
   have targetRead : readObjectField result address index = .ok word := by
     have lowRead : memory.readWord32 offset = .ok word :=
       LinearMemory.readWord32_of_writeWord32_eq_ok state.memory memory offset word
         writeInBounds wordWritten
-    have paddingAfter : memory.readUInt32 (offset + 4) = .ok 0 := by
-      rw [readUInt32Frame (offset + 4) (by omega)]
-      simpa [offset, objectFieldAddress] using paddingBefore
     unfold readObjectField
     rw [constructorHeaderAfter]
     simp only [Bind.bind, Except.bind]
     rw [objectCount, if_pos infoIndexValid]
-    change (do
-      let field ← liftMemory (memory.readWord32 offset)
-      let padding ← liftMemory (memory.readUInt32 (offset + 4))
-      if padding == 0 then pure field
-      else throw (ConcreteError.target
-        (.nonzeroPadding (offset + 4) padding.toNat))) = .ok word
-    rw [lowRead, paddingAfter]
+    change liftMemory (memory.readWord32 offset) = .ok word
+    rw [lowRead]
     rfl
   have objectFieldFrame (other : Nat) (otherValid : other < info.size)
       (different : other ≠ index) :
@@ -185,26 +145,14 @@ theorem ConstructorObjectRel.writeObjectField_targetFrame
           objectFieldAddress address.value other + 3 < offset := by
       simp [offset, objectFieldAddress, target]
       omega
-    have paddingSeparated :
-        offset + 3 < objectFieldAddress address.value other + 4 ∨
-          objectFieldAddress address.value other + 4 + 3 < offset := by
-      simp [offset, objectFieldAddress, target]
-      omega
     have lowFrame : memory.readUInt32
         (address.value + headerBytes + target.semanticSlotBytes * other) =
       state.memory.readUInt32
         (address.value + headerBytes + target.semanticSlotBytes * other) := by
       simpa [objectFieldAddress] using
         readUInt32Frame (objectFieldAddress address.value other) separated
-    have paddingFrame : memory.readUInt32
-        (address.value + headerBytes + target.semanticSlotBytes * other + 4) =
-      state.memory.readUInt32
-        (address.value + headerBytes + target.semanticSlotBytes * other + 4) := by
-      simpa [objectFieldAddress] using
-        readUInt32Frame (objectFieldAddress address.value other + 4)
-          paddingSeparated
     unfold LinearMemory.readWord32
-    rw [lowFrame, paddingFrame]
+    rw [lowFrame]
   have usizeFieldFrame (other : Nat) (otherValid : other < info.usize) :
       readUSizeField result address other = readUSizeField state address other := by
     dsimp [result]
@@ -212,7 +160,7 @@ theorem ConstructorObjectRel.writeObjectField_targetFrame
     rw [constructorHeaderAfter, constructorHeaderBefore]
     simp only [Bind.bind, Except.bind]
     simp only [objectCount, usizeCount, if_pos otherValid]
-    rw [readUInt64Frame
+    rw [readUInt32Frame
       (address.value + headerBytes + target.semanticSlotBytes * (info.size + other))
       (by simp [offset, objectFieldAddress, target]; omega)]
   have scalarFieldsAfter : ∀ field, field ∈ semantic.scalarFields →

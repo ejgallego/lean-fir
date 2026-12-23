@@ -33,7 +33,7 @@ def abiUInt64MaxProgram : Fir.LeanIR.ImpureProgram :=
   abiDirectLiteralProgram u64Type (.uint64 18446744073709551615)
 
 def abiUSizeMaxProgram : Fir.LeanIR.ImpureProgram :=
-  abiDirectLiteralProgram usizeType (.usize 18446744073709551615)
+  abiDirectLiteralProgram usizeType (.usize 4294967295)
 
 /-- Regression for `FIR-BUG-wasm-none-object-case-actual-tag-truncation`.
 The promoted tag `UInt32.size` must not alias constructor tag zero at the
@@ -215,7 +215,7 @@ def initialFixtures : List CorpusFixture := [
   { name := "arg-uint64-max", program := abiIdentityProgram u64Type,
     args := #[.scalar (.uint64 18446744073709551615)] },
   { name := "arg-usize-max", program := abiIdentityProgram usizeType,
-    args := #[.usize 18446744073709551615] },
+    args := #[.usize 4294967295] },
   { name := "ctor-projection", program := abiCtorProjectionProgram },
   { name := "case", program := abiCaseProgram },
   { name := "promoted-tag-case", program := promotedObjectTagCaseProgram,

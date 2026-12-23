@@ -14609,16 +14609,21 @@ theorem ConcreteStructuredCodeFocus.advance_usizeField
       | word32 objectRelated =>
           rename_i objectWord
           cases physicalFieldRelated with
-          | word64 fieldRelated =>
+          | word32 fieldRelated =>
               cases fieldRelated with
-              | usize =>
+              | usize encoded =>
+                  rename_i fieldWord
+                  have fieldEncoded :
+                      (UInt32.ofNat fieldWord.value).toNat = field.toNat := by
+                    rw [UInt32.toNat_ofNat_of_lt'
+                      (by simpa [wordModulus] using fieldWord.isLt), encoded]
                   obtain ⟨imp, imported, inBounds, contracted, parameterCount,
                       resultCount⟩ :=
                     functionSpec.usizeSetCall callFound
                   obtain ⟨heap, operation, runtimeRelated, capacity, cursor⟩ :=
                     usizeSetStep_of_refines_with_capacity
-                      related.stateRelated.1 objectRelated found live objectEq
-                      slotStart slotEnd updated
+                      related.stateRelated.1 objectRelated fieldEncoded found
+                      live objectEq slotStart slotEnd updated
                   have nextRelated :
                       StateRelated sourceFunction nextRuntime sourceEnv
                         (replaceHeap targetStore heap) targetLocals witness :=
@@ -14718,7 +14723,8 @@ theorem ConcreteStructuredCodeFocus.advance_usizeField
                         (secondIndex := fieldIndex)
                         (physicalFirst :=
                           .i32 (UInt32.ofNat objectWord.value))
-                        (physicalSecond := .i64 field)
+                        (physicalSecond :=
+                          .i32 (UInt32.ofNat fieldWord.value))
                         (targetRest := targetRest)
                         (tail := targetLocals.values)
                         (frames := actualFrames) targetObjectLookup
@@ -14745,7 +14751,7 @@ theorem ConcreteStructuredCodeFocus.advance_usizeField
                     .single sourcePath, targetPath, nextFocus, nextInvariant,
                     by simp [sourceAfter], by simp [sourceAfter],
                     by simp [targetAfter]⟩
-          | word32 fieldRelated => cases fieldRelated
+          | word64 fieldRelated => cases fieldRelated
           | float32Bits fieldRelated => cases fieldRelated
           | float64Bits fieldRelated => cases fieldRelated
       | word64 objectRelated => cases objectRelated

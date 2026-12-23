@@ -88,7 +88,7 @@ export function scalarFloat64Bits(value, context) {
 
 export function semanticUSize(value, context) {
   assert.equal(value.kind, "usize", `${context} must be a USize`);
-  assert.ok(value.value >= 0n && value.value < (1n << 64n),
+  assert.ok(value.value >= 0n && value.value < (1n << 32n),
     `${context} is out of USize range`);
   return value.value;
 }
@@ -169,7 +169,7 @@ function signedScalarFixedWidthCodec(scalarKind, width) {
 
 const usizeFixedWidthCodec = {
   decode: semanticUSize,
-  encode: value => ({ kind: "usize", value: BigInt.asUintN(64, value) }),
+  encode: value => ({ kind: "usize", value: BigInt.asUintN(32, value) }),
 };
 
 const fixedWidthCodecs = {
@@ -185,7 +185,7 @@ const signedFixedWidthCodecs = {
   Int16: signedScalarFixedWidthCodec("uint16", 16),
   Int32: signedScalarFixedWidthCodec("uint32", 32),
   Int64: signedScalarFixedWidthCodec("uint64", 64),
-  ISize: signedFixedWidthCodec(usizeFixedWidthCodec, 64),
+  ISize: signedFixedWidthCodec(usizeFixedWidthCodec, 32),
 };
 
 function fixedWidthBinary(declaration, codec, operation) {
@@ -1070,7 +1070,7 @@ export const validationExternalRegistry = {
   "Int64.toInt": fixedWidthToInteger(
     "Int64.toInt", signedFixedWidthCodecs.Int64),
   ...signedFixedWidthConversionFamily("Int64"),
-  ...signedFixedWidthExternalFamily("ISize", 64, signedFixedWidthCodecs.ISize),
+  ...signedFixedWidthExternalFamily("ISize", 32, signedFixedWidthCodecs.ISize),
   "ISize.ofNat": naturalToFixedWidth(
     "ISize.ofNat", signedFixedWidthCodecs.ISize),
   "ISize.ofInt": integerToFixedWidth(
@@ -1102,7 +1102,7 @@ export const validationExternalRegistry = {
   "UInt64.toNat": fixedWidthToNatural(
     "UInt64.toNat", fixedWidthCodecs.UInt64),
   ...fixedWidthConversionFamily("UInt64"),
-  ...fixedWidthExternalFamily("USize", 64, usizeFixedWidthCodec),
+  ...fixedWidthExternalFamily("USize", 32, usizeFixedWidthCodec),
   "USize.ofNat": naturalToFixedWidth("USize.ofNat", usizeFixedWidthCodec),
   "USize.toNat": fixedWidthToNatural("USize.toNat", usizeFixedWidthCodec),
   ...fixedWidthConversionFamily("USize"),

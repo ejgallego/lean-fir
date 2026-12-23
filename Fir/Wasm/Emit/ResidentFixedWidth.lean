@@ -270,7 +270,7 @@ def uint8ToUInt64Function : Function :=
   extendI32Function `UInt8.toUInt64 .uint8 .uint64
 
 def uint8ToUSizeFunction : Function :=
-  extendI32Function `UInt8.toUSize .uint8 .usize
+  widenI32Function `UInt8.toUSize .uint8 .usize
 
 def uint8DecEqFunction : Function :=
   decisionI32Function `UInt8.decEq .uint8 .i32Eq
@@ -455,7 +455,7 @@ def uint32ToUInt64Function : Function :=
   extendI32Function `UInt32.toUInt64 .uint32 .uint64
 
 def uint32ToUSizeFunction : Function :=
-  extendI32Function `UInt32.toUSize .uint32 .usize
+  widenI32Function `UInt32.toUSize .uint32 .usize
 
 def uint32AddFunction : Function :=
   binaryI32Function `UInt32.add .uint32 .i32Add
@@ -539,8 +539,9 @@ def uint64ToUInt16Function : Function :=
   narrowUInt64Function `UInt64.toUInt16 .uint16 0xffff
 
 def uint64ToUSizeFunction : Function :=
-  retypedI64Function `UInt64.toUSize #[(valueParam, .uint64)] .usize [
-    .localGet valueParam]
+  retypedI32Function `UInt64.toUSize #[(valueParam, .uint64)] .usize [
+    .localGet valueParam,
+    .i32WrapI64 .uint32]
 
 def uint64ShiftLeftFunction : Function :=
   retypedI64Function `UInt64.shiftLeft
@@ -999,7 +1000,7 @@ private partial def instructionContainsMemory : Instruction → Bool
   | _ => false
 
 private def isI32ResultKind : AbiKind → Bool
-  | .uint8 | .uint16 | .uint32 | .tagged | .tobject => true
+  | .uint8 | .uint16 | .uint32 | .usize | .tagged | .tobject => true
   | _ => false
 
 private def usesTypedI32ResultBridge (function : Function) : Bool :=
@@ -1017,14 +1018,6 @@ private def usesTypedI64ResultBridge (function : Function) : Bool :=
   else
     match function.results[0]! with
     | .uint64 => !function.body.any instructionContainsMemory
-    | .usize =>
-        if function.name == externalName `UInt64.toUSize then
-          !function.body.any instructionContainsMemory &&
-            function.body.any
-              (instructionContains (.f64ReinterpretI64 .float)) &&
-            function.body.any
-              (instructionContains (.i64ReinterpretF64 .usize))
-        else true
     | _ => true
 
 #guard !functions.any functionContainsLoop
@@ -1035,15 +1028,13 @@ private def usesTypedI64ResultBridge (function : Function) : Bool :=
 #guard !uint64AddFunction.body.any
   (instructionContains (.f64ReinterpretI64 .float))
 #guard uint64ToUSizeFunction.body.any
-  (instructionContains (.f64ReinterpretI64 .float))
-#guard uint64ToUSizeFunction.body.any
-  (instructionContains (.i64ReinterpretF64 .usize))
+  (instructionContains (.i32WrapI64 .usize))
 #guard uint32Log2ClzFunction.body.any (instructionContains .i32Clz)
 #guard uint32MulFunction.body.any (instructionContains .i32Mul)
 #guard uint64MulFunction.body.any (instructionContains .i64Mul)
 #guard uint64CtzFastFunction.body.any (instructionContains .i64Ctz)
 #guard uint64ModFunction.body.any (instructionContains .i64RemU)
-#guard ResidentUSize.modFunction.body.any (instructionContains .i64RemU)
+#guard ResidentUSize.modFunction.body.any (instructionContains .i32RemU)
 #guard !uint8ToNatFunction.body.any
   (instructionContains (.call (.declaration ResidentNumeric.makeNaturalName)))
 #guard !uint8ToBitVecFunction.body.any

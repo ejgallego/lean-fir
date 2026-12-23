@@ -41,7 +41,7 @@ function initialRuntime(fields = scalarFields) {
         objectFields: [
           { kind: "object", reference: { kind: "tagged", payload: "7" } },
         ],
-        usizeFields: ["18446744073709551615"],
+        usizeFields: ["4294967295"],
         scalarFields: fields,
       },
     }],
@@ -58,7 +58,7 @@ assert.equal(header.aux0, 9);
 assert.equal(header.aux1, 1);
 assert.equal(header.aux2, 1);
 assert.equal(header.aux3, 27);
-assert.equal(header.bytes, 80);
+assert.equal(header.bytes, 72);
 assert.equal(header.rc, 3);
 assert.deepStrictEqual(host.objectJson(address, header), runtime.heap[0].object);
 
@@ -121,16 +121,16 @@ for (const [scalarKind, value, expectedBits] of [
 
   // FIR-BUG-wasm-none-usize-host-ownership: small USize boxes must allocate on heap (isShared == 0).
   const beforeUSize = uint64Host.heapCursor;
-  const boxedUSize = uint64Host.box({ scalar: "usize" }, [41n]);
+  const boxedUSize = uint64Host.box({ scalar: "usize" }, [41]);
   assert.equal(boxedUSize, beforeUSize);
   assert.equal(uint64Host.heapCursor, beforeUSize + 40);
   const usizeHeader = uint64Host.readHeader(boxedUSize);
   assert.equal(usizeHeader.kind, 3);
   assert.equal(usizeHeader.rc, 1);
   assert.equal(usizeHeader.aux0, 5);
-  assert.equal(usizeHeader.aux1, 8);
+  assert.equal(usizeHeader.aux1, 4);
   assert.equal(uint64Host.isShared([boxedUSize]), 0);
-  assert.equal(uint64Host.unbox({ scalar: "usize" }, [boxedUSize]), 41n);
+  assert.equal(uint64Host.unbox({ scalar: "usize" }, [boxedUSize]), 41);
   assert.throws(
     () => uint64Host.unbox({ scalar: "usize" }, [83]),
     (error) => error instanceof ConcreteFault && error.fault.kind === "expectedScalar",
@@ -187,7 +187,7 @@ assert.equal(arrayHeader.kind, 8);
 assert.equal(arrayHeader.aux0, 0x41525259);
 assert.equal(arrayHeader.aux1, 2);
 assert.equal(arrayHeader.aux2, 4);
-assert.equal(arrayHeader.bytes, 64);
+assert.equal(arrayHeader.bytes, 48);
 assert.deepStrictEqual(arrayHost.objectJson(arrayAddress, arrayHeader),
   arrayRuntime.heap[0].object);
 const boxedAddress = arrayHost.addressOf(0);

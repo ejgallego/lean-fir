@@ -885,7 +885,7 @@ theorem OwnershipValueRel.persistenceStep
           refine .inr ⟨?_, rfl⟩
           cases fuel <;>
             simp [markPersistentFuel, Word32.classify, Word32.zero] <;> rfl
-      | reuseNone | reuseSome | uint8 | uint16 | uint32 =>
+      | reuseNone | reuseSome | uint8 | uint16 | uint32 | usize =>
           simp [AbiKind.isObjectField] at admissible
 
 /-- Ordered ownership correspondence lifts any correct recursive persistence

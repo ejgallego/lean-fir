@@ -22,10 +22,10 @@ def naturalAllocationBytes (value : Nat) : Nat :=
     if value ≤ maxImmediatePayload then
       0
     else
-      align8 (headerBytes + target.semanticSlotBytes)
+      align8 (headerBytes + naturalLimbBytes)
   else
     align8
-      (headerBytes + target.semanticSlotBytes * (naturalLimbs value).length)
+      (headerBytes + naturalLimbBytes * (naturalLimbs value).length)
 
 /-- The executable limb splitter preserves the represented natural. -/
 theorem naturalLimbs_value (value : Nat) :
@@ -266,10 +266,10 @@ structure WriteNaturalLimbsPost (before after : LinearMemory)
   limbAt : ∀ offset limb,
     limbs[offset]? = some limb →
     after.readUInt64
-      (base + headerBytes + target.semanticSlotBytes * (index + offset)) = .ok limb
+      (base + headerBytes + naturalLimbBytes * (index + offset)) = .ok limb
   byteFrame : ∀ other,
-    other < base + headerBytes + target.semanticSlotBytes * index ∨
-      base + headerBytes + target.semanticSlotBytes * (index + limbs.length) ≤ other →
+    other < base + headerBytes + naturalLimbBytes * index ∨
+      base + headerBytes + naturalLimbBytes * (index + limbs.length) ≤ other →
     after.readByte other = before.readByte other
 
 /-- The recursive writer installs every limb exactly and frames all bytes
@@ -277,7 +277,7 @@ outside its contiguous payload interval. -/
 theorem writeNaturalLimbs_spec (memory : LinearMemory) (base index : Nat)
     (limbs : List UInt64)
     (inBounds : base + headerBytes +
-      target.semanticSlotBytes * (index + limbs.length) ≤ memory.size) :
+      naturalLimbBytes * (index + limbs.length) ≤ memory.size) :
     ∃ result,
       writeNaturalLimbs memory base index limbs = .ok result ∧
       WriteNaturalLimbsPost memory result base index limbs := by
@@ -289,7 +289,7 @@ theorem writeNaturalLimbs_spec (memory : LinearMemory) (base index : Nat)
       · intro other _
         rfl
   | cons limb rest ih =>
-      let slot := base + headerBytes + target.semanticSlotBytes * index
+      let slot := base + headerBytes + naturalLimbBytes * index
       have slotInBounds : slot + 7 < memory.size := by
         simp only [List.length_cons] at inBounds
         simp [slot, target] at inBounds ⊢
@@ -308,7 +308,7 @@ theorem writeNaturalLimbs_spec (memory : LinearMemory) (base index : Nat)
       have slotRead := LinearMemory.readUInt64_of_writeUInt64_eq_ok memory
         writtenMemory slot limb slotInBounds slotWrite64
       have tailInBounds : base + headerBytes +
-          target.semanticSlotBytes * (index + 1 + rest.length) ≤
+          naturalLimbBytes * (index + 1 + rest.length) ≤
             writtenMemory.size := by
         rw [slotSize]
         simp only [List.length_cons] at inBounds
@@ -331,7 +331,7 @@ theorem writeNaturalLimbs_spec (memory : LinearMemory) (base index : Nat)
               subst item
               calc
                 result.readUInt64
-                    (base + headerBytes + target.semanticSlotBytes * (index + 0)) =
+                    (base + headerBytes + naturalLimbBytes * (index + 0)) =
                     writtenMemory.readUInt64 slot := by
                       apply LinearMemory.readUInt64_of_byteFrame
                       intro byte byteLt
@@ -349,9 +349,9 @@ theorem writeNaturalLimbs_spec (memory : LinearMemory) (base index : Nat)
           simp only [List.length_cons] at separated
           have tailSeparated :
               other < base + headerBytes +
-                  target.semanticSlotBytes * (index + 1) ∨
+                  naturalLimbBytes * (index + 1) ∨
                 base + headerBytes +
-                  target.semanticSlotBytes * (index + 1 + rest.length) ≤ other := by
+                  naturalLimbBytes * (index + 1 + rest.length) ≤ other := by
             simp [target] at separated ⊢
             omega
           have slotSeparated : other < slot ∨ slot + 7 < other := by
@@ -371,7 +371,7 @@ theorem readNaturalLimbs_of_limbAt
     (limbAt : ∀ offset limb,
       limbs[offset]? = some limb →
       memory.readUInt64
-        (base + headerBytes + target.semanticSlotBytes * (index + offset)) =
+        (base + headerBytes + naturalLimbBytes * (index + offset)) =
           .ok limb) :
     Fir.Wasm.Concrete.readNaturalLimbs memory base index limbs.length =
       .ok (naturalLimbsValue limbs) := by
@@ -379,7 +379,7 @@ theorem readNaturalLimbs_of_limbAt
   | nil => rfl
   | cons limb rest ih =>
       have headRead : memory.readUInt64
-          (base + headerBytes + target.semanticSlotBytes * index) = .ok limb := by
+          (base + headerBytes + naturalLimbBytes * index) = .ok limb := by
         simpa using limbAt 0 limb (by simp)
       simp only [List.length_cons]
       unfold Fir.Wasm.Concrete.readNaturalLimbs
@@ -388,7 +388,7 @@ theorem readNaturalLimbs_of_limbAt
           rest[offset]? = some item →
           memory.readUInt64
             (base + headerBytes +
-              target.semanticSlotBytes * (index + 1 + offset)) = .ok item := by
+              naturalLimbBytes * (index + 1 + offset)) = .ok item := by
         intro offset item atOffset
         have read := limbAt (offset + 1) item (by
           simpa [Nat.add_comm, Nat.add_left_comm, Nat.add_assoc] using atOffset)
@@ -407,7 +407,7 @@ theorem readNaturalLimbs_eq_ok_exists_limbAt
       limbs.length = count ∧
       (∀ offset limb, limbs[offset]? = some limb →
         memory.readUInt64
-          (base + headerBytes + target.semanticSlotBytes * (index + offset)) =
+          (base + headerBytes + naturalLimbBytes * (index + offset)) =
             .ok limb) ∧
       naturalLimbsValue limbs = value := by
   induction count generalizing index value with
@@ -418,7 +418,7 @@ theorem readNaturalLimbs_eq_ok_exists_limbAt
   | succ count ih =>
       unfold readNaturalLimbs at decoded
       cases limbRead : memory.readUInt64
-          (base + headerBytes + target.semanticSlotBytes * index) with
+          (base + headerBytes + naturalLimbBytes * index) with
       | error failure =>
           rw [limbRead] at decoded
           contradiction
@@ -465,7 +465,7 @@ theorem WriteNaturalLimbsPost.readNaturalLimbs
 theorem readNaturalLimbs_of_write_eq_ok
     (memory result : LinearMemory) (base index : Nat) (limbs : List UInt64)
     (inBounds : base + headerBytes +
-      target.semanticSlotBytes * (index + limbs.length) ≤ memory.size)
+      naturalLimbBytes * (index + limbs.length) ≤ memory.size)
     (written : writeNaturalLimbs memory base index limbs = .ok result) :
     readNaturalLimbs result base index limbs.length =
       .ok (naturalLimbsValue limbs) := by
@@ -478,7 +478,7 @@ theorem readNaturalLimbs_of_write_eq_ok
 theorem writeNaturalLimbs_post
     (memory result : LinearMemory) (base index : Nat) (limbs : List UInt64)
     (inBounds : base + headerBytes +
-      target.semanticSlotBytes * (index + limbs.length) ≤ memory.size)
+      naturalLimbBytes * (index + limbs.length) ≤ memory.size)
     (written : writeNaturalLimbs memory base index limbs = .ok result) :
     WriteNaturalLimbsPost memory result base index limbs := by
   obtain ⟨actual, actualWrite, post⟩ :=
@@ -492,7 +492,7 @@ theorem WriteNaturalLimbsPost.readUInt32_prefix
     (post : WriteNaturalLimbsPost before after base index limbs)
     (address : Nat)
     (beforeLimbs : address + 4 ≤
-      base + headerBytes + target.semanticSlotBytes * index) :
+      base + headerBytes + naturalLimbBytes * index) :
     after.readUInt32 address = before.readUInt32 address := by
   unfold LinearMemory.readUInt32
   rw [post.byteFrame address (.inl (by omega))]
@@ -541,11 +541,11 @@ theorem MemoryState.FrontierInvariant.writeNaturalLimbs
     {state : MemoryState} {result : LinearMemory} {base index : Nat}
     {limbs : List UInt64} (valid : state.FrontierInvariant)
     (beforeFrontier : base + headerBytes +
-      target.semanticSlotBytes * (index + limbs.length) ≤ state.heapCursor)
+      naturalLimbBytes * (index + limbs.length) ≤ state.heapCursor)
     (written : writeNaturalLimbs state.memory base index limbs = .ok result) :
     ({ state with memory := result } : MemoryState).FrontierInvariant := by
   have inBounds : base + headerBytes +
-      target.semanticSlotBytes * (index + limbs.length) ≤ state.memory.size :=
+      naturalLimbBytes * (index + limbs.length) ≤ state.memory.size :=
     Nat.le_trans beforeFrontier valid.cursorInBounds
   have post := writeNaturalLimbs_post state.memory result base index limbs
     inBounds written
@@ -605,11 +605,11 @@ theorem MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget
           immediate]
       · simpa [naturalAllocationBytes, sourceTagged, immediate] using budget
     · have allocationFits :
-          align8 (headerBytes + target.semanticSlotBytes) ≤ remainingBytes := by
+          align8 (headerBytes + naturalLimbBytes) ≤ remainingBytes := by
         simpa [naturalAllocationBytes, sourceTagged, immediate] using fits
       obtain ⟨middle, address, objectAllocation⟩ :=
         state.allocateObject_eq_ok_of_capacity .natural
-          target.semanticSlotBytes true promotedTagMarker 1 0 0
+          naturalLimbBytes true promotedTagMarker 1 0 0
           valid.cursorAligned
           (budget.allocationCapacity (by
             simpa only [align8_align8] using allocationFits))
@@ -617,12 +617,12 @@ theorem MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget
       have middleExtent := MemoryState.allocateObject_extent objectAllocation
       have payloadInBounds :
           address.value + headerBytes +
-              target.semanticSlotBytes * (0 + [UInt64.ofNat value].length) ≤
+              naturalLimbBytes * (0 + [UInt64.ofNat value].length) ≤
             middle.memory.size := by
         have cursorInBounds := middleValid.cursorInBounds
         rw [middleExtent] at cursorInBounds
         have extent :=
-          align8_ge (headerBytes + target.semanticSlotBytes)
+          align8_ge (headerBytes + naturalLimbBytes)
         simp [target] at cursorInBounds extent ⊢
         omega
       obtain ⟨memory, payloadWrite, _⟩ :=
@@ -671,7 +671,7 @@ theorem MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget
       have resultBudget :
           result.AddressSpaceBudget
             (remainingBytes -
-              align8 (headerBytes + target.semanticSlotBytes)) := {
+              align8 (headerBytes + naturalLimbBytes)) := {
         cursorPositive := middleBudget.cursorPositive
         endWithinAddressSpace := middleBudget.endWithinAddressSpace }
       exact ⟨result, address, allocated, by
@@ -680,7 +680,7 @@ theorem MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget
   · let limbs := naturalLimbs value
     have allocationFits :
         align8
-            (headerBytes + target.semanticSlotBytes * limbs.length) ≤
+            (headerBytes + naturalLimbBytes * limbs.length) ≤
           remainingBytes := by
       simpa [naturalAllocationBytes, sourceTagged, limbs] using fits
     have limbCountFits : limbs.length < UInt32.size := by
@@ -688,14 +688,14 @@ theorem MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget
           state.heapCursor +
               align8
                 (align8
-                  (headerBytes + target.semanticSlotBytes * limbs.length)) ≤
+                  (headerBytes + naturalLimbBytes * limbs.length)) ≤
             wordModulus := by
         simpa [limbs] using
           (budget.allocationCapacity (by
-            simpa only [align8_align8] using allocationFits)).endWithinAddressSpace
+            simpa only [align8_align8, naturalLimbBytes_eq] using allocationFits)).endWithinAddressSpace
       simp only [align8_align8] at endWithin
       have extent :=
-        align8_ge (headerBytes + target.semanticSlotBytes * limbs.length)
+        align8_ge (headerBytes + naturalLimbBytes * limbs.length)
       have cursorPositive := budget.cursorPositive
       have belowWordModulus : limbs.length < wordModulus := by
         simp [target] at endWithin extent
@@ -707,7 +707,7 @@ theorem MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget
       simp [uint32Field, limbCountFits]
     obtain ⟨middle, address, objectAllocation⟩ :=
       state.allocateObject_eq_ok_of_capacity .natural
-        (target.semanticSlotBytes * limbs.length) false bigNaturalMarker
+        (naturalLimbBytes * limbs.length) false bigNaturalMarker
         (UInt32.ofNat limbs.length) 0 0 valid.cursorAligned
         (budget.allocationCapacity (by
           simpa only [align8_align8] using allocationFits))
@@ -715,16 +715,16 @@ theorem MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget
     have middleExtent := MemoryState.allocateObject_extent objectAllocation
     have payloadInBounds :
         address.value + headerBytes +
-            target.semanticSlotBytes * (0 + limbs.length) ≤
+            naturalLimbBytes * (0 + limbs.length) ≤
           middle.memory.size := by
       have payloadEnd :
           address.value + headerBytes +
-              target.semanticSlotBytes * (0 + limbs.length) ≤
+              naturalLimbBytes * (0 + limbs.length) ≤
             middle.heapCursor := by
         simp only [Nat.zero_add]
         rw [middleExtent]
         have extent :=
-          align8_ge (headerBytes + target.semanticSlotBytes * limbs.length)
+          align8_ge (headerBytes + naturalLimbBytes * limbs.length)
         simpa [Nat.add_assoc] using
           Nat.add_le_add_left extent address.value
       exact Nat.le_trans payloadEnd middleValid.cursorInBounds
@@ -742,7 +742,7 @@ theorem MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget
           let limbCount ← uint32Field "natural limb count" limbs.length
           let (state, address) ← liftMemory <|
             state.allocateObject .natural
-              (target.semanticSlotBytes * limbs.length) false
+              (naturalLimbBytes * limbs.length) false
               bigNaturalMarker limbCount
           let memory ← liftMemory <|
             Fir.Wasm.Concrete.writeNaturalLimbs
@@ -761,7 +761,7 @@ theorem MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget
         result.AddressSpaceBudget
           (remainingBytes -
             align8
-              (headerBytes + target.semanticSlotBytes * limbs.length)) := {
+              (headerBytes + naturalLimbBytes * limbs.length)) := {
       cursorPositive := middleBudget.cursorPositive
       endWithinAddressSpace := middleBudget.endWithinAddressSpace }
     exact ⟨result, address, allocated, by
@@ -777,7 +777,7 @@ theorem allocateNatural_heap_decompose
     ∃ limbCount middle,
       uint32Field "natural limb count" limbs.length = .ok limbCount ∧
       state.allocateObject .natural
-        (target.semanticSlotBytes * limbs.length) false bigNaturalMarker limbCount =
+        (naturalLimbBytes * limbs.length) false bigNaturalMarker limbCount =
           .ok (middle, address) ∧
       writeNaturalLimbs middle.memory address.value 0 limbs =
         .ok result.memory ∧
@@ -794,7 +794,7 @@ theorem allocateNatural_heap_decompose
       rw [countResult] at allocated
       simp only [Bind.bind, Except.bind] at allocated
       cases objectAllocation : state.allocateObject .natural
-          (target.semanticSlotBytes * (naturalLimbs value).length) false
+          (naturalLimbBytes * (naturalLimbs value).length) false
           bigNaturalMarker limbCount with
       | error failure =>
           rw [objectAllocation] at allocated
@@ -846,12 +846,12 @@ theorem allocateNatural_heap_prefixExtension
   have middleValid := valid.allocateObject objectAllocation
   have middleExtent := MemoryState.allocateObject_extent objectAllocation
   have payloadEnd : address.value + headerBytes +
-      target.semanticSlotBytes * (0 + (naturalLimbs value).length) ≤
+      naturalLimbBytes * (0 + (naturalLimbs value).length) ≤
         middle.heapCursor := by
     simp only [Nat.zero_add]
     rw [middleExtent]
     have aligned := align8_ge
-      (headerBytes + target.semanticSlotBytes * (naturalLimbs value).length)
+      (headerBytes + naturalLimbBytes * (naturalLimbs value).length)
     simpa [Nat.add_assoc] using Nat.add_le_add_left aligned address.value
   have payloadPost := writeNaturalLimbs_post middle.memory result.memory
     address.value 0 (naturalLimbs value)
@@ -919,7 +919,7 @@ theorem NaturalValidatorAdmission.topLimb
       limb ≠ 0 ∧
       state.memory.readUInt64
         (address.value + headerBytes +
-          target.semanticSlotBytes * (header.aux1.toNat - 1)) = .ok limb := by
+          naturalLimbBytes * (header.aux1.toNat - 1)) = .ok limb := by
   have nonempty := naturalLimbs_ne_nil value
   let limb := (naturalLimbs value).getLast nonempty
   have lastEq : (naturalLimbs value).getLast? = some limb := by
@@ -987,7 +987,7 @@ structure NaturalObjectRel (state : MemoryState) (address : Word32)
   ordinary : header.persistent = false
   marker : header.aux0 = bigNaturalMarker
   extent : address.value + header.allocationBytes.toNat ≤ state.heapCursor
-  limbsFit : headerBytes + target.semanticSlotBytes * header.aux1.toNat ≤
+  limbsFit : headerBytes + naturalLimbBytes * header.aux1.toNat ≤
     header.allocationBytes.toNat
   decoded : readNatural state address = .ok value
   refCountOne : header.refCount.toNat = 1
@@ -1044,15 +1044,15 @@ theorem allocateNatural_heap_objectRel
   have middleValid := valid.allocateObject objectAllocation
   have middleExtent := MemoryState.allocateObject_extent objectAllocation
   have payloadEnd : address.value + headerBytes +
-      target.semanticSlotBytes * (0 + (naturalLimbs value).length) ≤
+      naturalLimbBytes * (0 + (naturalLimbs value).length) ≤
         middle.heapCursor := by
     simp only [Nat.zero_add]
     rw [middleExtent]
     have aligned := align8_ge
-      (headerBytes + target.semanticSlotBytes * (naturalLimbs value).length)
+      (headerBytes + naturalLimbBytes * (naturalLimbs value).length)
     simpa [Nat.add_assoc] using Nat.add_le_add_left aligned address.value
   have payloadInBounds : address.value + headerBytes +
-      target.semanticSlotBytes * (0 + (naturalLimbs value).length) ≤
+      naturalLimbBytes * (0 + (naturalLimbs value).length) ≤
         middle.memory.size := Nat.le_trans payloadEnd middleValid.cursorInBounds
   have payloadPost := writeNaturalLimbs_post middle.memory result.memory
     address.value 0 (naturalLimbs value) payloadInBounds limbWrite
@@ -1064,13 +1064,13 @@ theorem allocateNatural_heap_objectRel
     rw [← stateEq]
     exact middleValid.writeNaturalLimbs payloadEnd limbWrite
   let allocationBytes := align8
-    (headerBytes + target.semanticSlotBytes * (naturalLimbs value).length)
+    (headerBytes + naturalLimbBytes * (naturalLimbs value).length)
   let header := Header.forAllocation .natural allocationBytes false
     bigNaturalMarker limbCount
   have headerBefore : middle.readLiveHeader address = .ok header := by
     simpa [header, allocationBytes] using
       MemoryState.readLiveHeader_of_allocateObject_eq_ok state middle .natural
-        (target.semanticSlotBytes * (naturalLimbs value).length) false
+        (naturalLimbBytes * (naturalLimbs value).length) false
         bigNaturalMarker limbCount 0 0 address objectAllocation
   have headerFrame := middle.readLiveHeader_of_writeNaturalLimbs result.memory
     address (naturalLimbs value) payloadPost
@@ -1079,7 +1079,7 @@ theorem allocateNatural_heap_objectRel
     exact headerBefore
   obtain ⟨rawState, rawAllocation, _, _, _⟩ :=
     MemoryState.allocateObject_header state middle .natural
-      (target.semanticSlotBytes * (naturalLimbs value).length) false
+      (naturalLimbBytes * (naturalLimbs value).length) false
       bigNaturalMarker limbCount 0 0 address objectAllocation
   have allocationPost := MemoryState.allocate_spec state rawState allocationBytes
     address (by simpa [allocationBytes] using rawAllocation)
@@ -1136,8 +1136,12 @@ theorem allocateNatural_heap_objectRel
     refCountOne := rfl }⟩
   · simpa [header, Header.forAllocation, allocationToNat] using resultExtent
   · have aligned := align8_ge
-      (headerBytes + target.semanticSlotBytes * (naturalLimbs value).length)
-    simpa [header, Header.forAllocation, allocationBytes, allocationToNat,
+      (headerBytes + naturalLimbBytes * (naturalLimbs value).length)
+    have allocationToNat' :
+        (UInt32.ofNat (align8 (headerBytes + 8 * (naturalLimbs value).length))).toNat =
+          align8 (headerBytes + 8 * (naturalLimbs value).length) := by
+      simpa [allocationBytes, naturalLimbBytes_eq] using allocationToNat
+    simpa [header, Header.forAllocation, allocationBytes, allocationToNat',
       countToNat] using aligned
 
 /-- A successful large-Natural allocation establishes the complete canonical
@@ -1162,15 +1166,15 @@ theorem allocateNatural_heap_validatorAdmission
   have middleValid := valid.allocateObject objectAllocation
   have middleExtent := MemoryState.allocateObject_extent objectAllocation
   have payloadEnd : address.value + headerBytes +
-      target.semanticSlotBytes * (0 + (naturalLimbs value).length) ≤
+      naturalLimbBytes * (0 + (naturalLimbs value).length) ≤
         middle.heapCursor := by
     simp only [Nat.zero_add]
     rw [middleExtent]
     have aligned := align8_ge
-      (headerBytes + target.semanticSlotBytes * (naturalLimbs value).length)
+      (headerBytes + naturalLimbBytes * (naturalLimbs value).length)
     simpa [Nat.add_assoc] using Nat.add_le_add_left aligned address.value
   have payloadInBounds : address.value + headerBytes +
-      target.semanticSlotBytes * (0 + (naturalLimbs value).length) ≤
+      naturalLimbBytes * (0 + (naturalLimbs value).length) ≤
         middle.memory.size := Nat.le_trans payloadEnd middleValid.cursorInBounds
   have payloadPost := writeNaturalLimbs_post middle.memory result.memory
     address.value 0 (naturalLimbs value) payloadInBounds limbWrite
@@ -1182,18 +1186,21 @@ theorem allocateNatural_heap_validatorAdmission
     rw [← stateEq]
     exact middleValid.writeNaturalLimbs payloadEnd limbWrite
   let exactBytes :=
-    headerBytes + target.semanticSlotBytes * (naturalLimbs value).length
+    headerBytes + naturalLimbBytes * (naturalLimbs value).length
   have exactBytesAligned : exactBytes % target.heapAlignment = 0 := by
-    simp [exactBytes, target, headerBytes]
+    simp [exactBytes, target, headerBytes, naturalLimbBytes]
   have alignedExact : align8 exactBytes = exactBytes := by
     apply align8_eq_of_mod_eq_zero
     simpa [target] using exactBytesAligned
   let header := Header.forAllocation .natural exactBytes false
     bigNaturalMarker limbCount
   have headerBefore : middle.readLiveHeader address = .ok header := by
-    simpa [header, exactBytes, alignedExact] using
+    have aligned' : align8 (headerBytes + 8 * (naturalLimbs value).length) =
+        headerBytes + 8 * (naturalLimbs value).length := by
+      simpa [exactBytes, naturalLimbBytes_eq] using alignedExact
+    simpa [header, exactBytes, aligned'] using
       MemoryState.readLiveHeader_of_allocateObject_eq_ok state middle .natural
-        (target.semanticSlotBytes * (naturalLimbs value).length) false
+        (naturalLimbBytes * (naturalLimbs value).length) false
         bigNaturalMarker limbCount 0 0 address objectAllocation
   have headerFrame := middle.readLiveHeader_of_writeNaturalLimbs result.memory
     address (naturalLimbs value) payloadPost
@@ -1202,7 +1209,7 @@ theorem allocateNatural_heap_validatorAdmission
     exact headerBefore
   obtain ⟨rawState, rawAllocation, headerWrite, _, _⟩ :=
     MemoryState.allocateObject_header state middle .natural
-      (target.semanticSlotBytes * (naturalLimbs value).length) false
+      (naturalLimbBytes * (naturalLimbs value).length) false
       bigNaturalMarker limbCount 0 0 address objectAllocation
   have allocationPost := MemoryState.allocate_spec state rawState (align8 exactBytes)
     address (by simpa [exactBytes] using rawAllocation)
@@ -1214,7 +1221,10 @@ theorem allocateNatural_heap_validatorAdmission
   obtain ⟨headerMemory, headerWriteEq, headerPost⟩ :=
     Header.write_spec rawState.memory address header headerInBounds
   have writtenHeader : header.write rawState.memory address = .ok middle.memory := by
-    simpa [header, exactBytes, alignedExact] using headerWrite
+    have aligned' : align8 (headerBytes + 8 * (naturalLimbs value).length) =
+        headerBytes + 8 * (naturalLimbs value).length := by
+      simpa [exactBytes, naturalLimbBytes_eq] using alignedExact
+    simpa [header, exactBytes, aligned'] using headerWrite
   rw [headerWriteEq] at writtenHeader
   have headerMemoryEq : headerMemory = middle.memory := Except.ok.inj writtenHeader
   subst headerMemory
@@ -1246,7 +1256,7 @@ theorem allocateNatural_heap_validatorAdmission
     rw [cursorEq, middleExtent]
     simpa [exactBytes] using Nat.add_le_add_left
       (align8_ge
-        (headerBytes + target.semanticSlotBytes * (naturalLimbs value).length))
+        (headerBytes + naturalLimbBytes * (naturalLimbs value).length))
       address.value
   refine ⟨finalValid, header, {
     headerRead

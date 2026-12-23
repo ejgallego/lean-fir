@@ -19,7 +19,7 @@ values. The cost is therefore exactly the aligned header-plus-limb extent.
 -/
 def integerAllocationBytes (value : Int) : Nat :=
   align8
-    (headerBytes + target.semanticSlotBytes *
+    (headerBytes + naturalLimbBytes *
       (naturalLimbs (integerMagnitude value)).length)
 
 theorem integerOfSignMagnitude_roundtrip (value : Int) :
@@ -50,7 +50,7 @@ theorem MemoryState.FrontierInvariant.allocateInteger_eq_ok_of_budget
           (remainingBytes - integerAllocationBytes value) := by
   let limbs := naturalLimbs (integerMagnitude value)
   have allocationFits :
-      align8 (headerBytes + target.semanticSlotBytes * limbs.length) ≤
+      align8 (headerBytes + naturalLimbBytes * limbs.length) ≤
         remainingBytes := by
     simpa [integerAllocationBytes, limbs] using fits
   have limbCountFits : limbs.length < UInt32.size := by
@@ -58,14 +58,14 @@ theorem MemoryState.FrontierInvariant.allocateInteger_eq_ok_of_budget
         state.heapCursor +
             align8
               (align8
-                (headerBytes + target.semanticSlotBytes * limbs.length)) ≤
+                (headerBytes + naturalLimbBytes * limbs.length)) ≤
           wordModulus := by
       simpa [limbs] using
         (budget.allocationCapacity (by
-          simpa only [align8_align8] using allocationFits)).endWithinAddressSpace
+          simpa only [align8_align8, naturalLimbBytes_eq] using allocationFits)).endWithinAddressSpace
     simp only [align8_align8] at endWithin
     have extent :=
-      align8_ge (headerBytes + target.semanticSlotBytes * limbs.length)
+      align8_ge (headerBytes + naturalLimbBytes * limbs.length)
     have cursorPositive := budget.cursorPositive
     have belowWordModulus : limbs.length < wordModulus := by
       simp [target] at endWithin extent
@@ -77,7 +77,7 @@ theorem MemoryState.FrontierInvariant.allocateInteger_eq_ok_of_budget
     simp [uint32Field, limbCountFits]
   obtain ⟨middle, address, objectAllocation⟩ :=
     state.allocateObject_eq_ok_of_capacity .integer
-      (target.semanticSlotBytes * limbs.length) false
+      (naturalLimbBytes * limbs.length) false
       integerSignMagnitudeMarker (UInt32.ofNat limbs.length)
       (integerSign value) 0 valid.cursorAligned
       (budget.allocationCapacity (by
@@ -86,16 +86,16 @@ theorem MemoryState.FrontierInvariant.allocateInteger_eq_ok_of_budget
   have middleExtent := MemoryState.allocateObject_extent objectAllocation
   have payloadInBounds :
       address.value + headerBytes +
-          target.semanticSlotBytes * (0 + limbs.length) ≤
+          naturalLimbBytes * (0 + limbs.length) ≤
         middle.memory.size := by
     have payloadEnd :
         address.value + headerBytes +
-            target.semanticSlotBytes * (0 + limbs.length) ≤
+            naturalLimbBytes * (0 + limbs.length) ≤
           middle.heapCursor := by
       simp only [Nat.zero_add]
       rw [middleExtent]
       have extent :=
-        align8_ge (headerBytes + target.semanticSlotBytes * limbs.length)
+        align8_ge (headerBytes + naturalLimbBytes * limbs.length)
       simpa [Nat.add_assoc] using Nat.add_le_add_left extent address.value
     exact Nat.le_trans payloadEnd middleValid.cursorInBounds
   obtain ⟨memory, payloadWrite, _⟩ :=
@@ -110,7 +110,7 @@ theorem MemoryState.FrontierInvariant.allocateInteger_eq_ok_of_budget
         let limbCount ← uint32Field "integer limb count" limbs.length
         let (state, address) ← liftMemory <|
           state.allocateObject .integer
-            (target.semanticSlotBytes * limbs.length) false
+            (naturalLimbBytes * limbs.length) false
             integerSignMagnitudeMarker limbCount (integerSign value) 0
         let memory ← liftMemory <|
           Fir.Wasm.Concrete.writeNaturalLimbs
@@ -128,7 +128,7 @@ theorem MemoryState.FrontierInvariant.allocateInteger_eq_ok_of_budget
   have resultBudget :
       result.AddressSpaceBudget
         (remainingBytes -
-          align8 (headerBytes + target.semanticSlotBytes * limbs.length)) := {
+          align8 (headerBytes + naturalLimbBytes * limbs.length)) := {
     cursorPositive := middleBudget.cursorPositive
     endWithinAddressSpace := middleBudget.endWithinAddressSpace }
   exact ⟨result, address, allocated, by
@@ -143,7 +143,7 @@ theorem allocateInteger_decompose
     ∃ limbCount middle,
       uint32Field "integer limb count" limbs.length = .ok limbCount ∧
       state.allocateObject .integer
-        (target.semanticSlotBytes * limbs.length) false
+        (naturalLimbBytes * limbs.length) false
         integerSignMagnitudeMarker limbCount (integerSign value) 0 =
           .ok (middle, address) ∧
       writeNaturalLimbs middle.memory address.value 0 limbs =
@@ -161,7 +161,7 @@ theorem allocateInteger_decompose
       rw [countResult] at allocated
       simp only [Bind.bind, Except.bind] at allocated
       cases objectAllocation : state.allocateObject .integer
-          (target.semanticSlotBytes *
+          (naturalLimbBytes *
             (naturalLimbs (integerMagnitude value)).length)
           false integerSignMagnitudeMarker limbCount (integerSign value) 0 with
       | error failure =>
@@ -207,13 +207,13 @@ theorem allocateInteger_prefixExtension
   have middleValid := valid.allocateObject objectAllocation
   have middleExtent := MemoryState.allocateObject_extent objectAllocation
   have payloadEnd : address.value + headerBytes +
-      target.semanticSlotBytes *
+      naturalLimbBytes *
         (0 + (naturalLimbs (integerMagnitude value)).length) ≤
         middle.heapCursor := by
     simp only [Nat.zero_add]
     rw [middleExtent]
     have aligned := align8_ge
-      (headerBytes + target.semanticSlotBytes *
+      (headerBytes + naturalLimbBytes *
         (naturalLimbs (integerMagnitude value)).length)
     simpa [Nat.add_assoc] using Nat.add_le_add_left aligned address.value
   have payloadPost := writeNaturalLimbs_post middle.memory result.memory
@@ -255,17 +255,17 @@ theorem allocateInteger_objectRel
   have middleValid := valid.allocateObject objectAllocation
   have middleExtent := MemoryState.allocateObject_extent objectAllocation
   have payloadEnd : address.value + headerBytes +
-      target.semanticSlotBytes *
+      naturalLimbBytes *
         (0 + (naturalLimbs (integerMagnitude value)).length) ≤
         middle.heapCursor := by
     simp only [Nat.zero_add]
     rw [middleExtent]
     have aligned := align8_ge
-      (headerBytes + target.semanticSlotBytes *
+      (headerBytes + naturalLimbBytes *
         (naturalLimbs (integerMagnitude value)).length)
     simpa [Nat.add_assoc] using Nat.add_le_add_left aligned address.value
   have payloadInBounds : address.value + headerBytes +
-      target.semanticSlotBytes *
+      naturalLimbBytes *
         (0 + (naturalLimbs (integerMagnitude value)).length) ≤
         middle.memory.size := Nat.le_trans payloadEnd middleValid.cursorInBounds
   have payloadPost := writeNaturalLimbs_post middle.memory result.memory
@@ -278,14 +278,14 @@ theorem allocateInteger_objectRel
     rw [← stateEq]
     exact middleValid.writeNaturalLimbs payloadEnd limbWrite
   let allocationBytes := align8
-    (headerBytes + target.semanticSlotBytes *
+    (headerBytes + naturalLimbBytes *
       (naturalLimbs (integerMagnitude value)).length)
   let header := Header.forAllocation .integer allocationBytes false
     integerSignMagnitudeMarker limbCount (integerSign value) 0
   have headerBefore : middle.readLiveHeader address = .ok header := by
     simpa [header, allocationBytes] using
       MemoryState.readLiveHeader_of_allocateObject_eq_ok state middle .integer
-        (target.semanticSlotBytes *
+        (naturalLimbBytes *
           (naturalLimbs (integerMagnitude value)).length)
         false integerSignMagnitudeMarker limbCount (integerSign value) 0
         address objectAllocation
@@ -296,7 +296,7 @@ theorem allocateInteger_objectRel
     exact headerBefore
   obtain ⟨rawState, rawAllocation, _, _, _⟩ :=
     MemoryState.allocateObject_header state middle .integer
-      (target.semanticSlotBytes *
+      (naturalLimbBytes *
         (naturalLimbs (integerMagnitude value)).length)
       false integerSignMagnitudeMarker limbCount (integerSign value) 0
       address objectAllocation
@@ -348,8 +348,12 @@ theorem allocateInteger_objectRel
         ((header.aux2 == 0 || header.aux2 == 1) && header.aux3 == 0 &&
           decide (0 < header.aux1.toNat) &&
           decide (header.allocationBytes.toNat = align8
-            (headerBytes + target.semanticSlotBytes * header.aux1.toNat))) = true := by
-      simp [header, Header.forAllocation, countToNat, allocationToNat,
+            (headerBytes + naturalLimbBytes * header.aux1.toNat))) = true := by
+      have allocationToNat' :
+          (UInt32.ofNat (align8 (headerBytes + 8 * (naturalLimbs (integerMagnitude value)).length))).toNat =
+            align8 (headerBytes + 8 * (naturalLimbs (integerMagnitude value)).length) := by
+        simpa [allocationBytes, naturalLimbBytes_eq] using allocationToNat
+      simp [header, Header.forAllocation, countToNat, allocationToNat',
         allocationBytes, limbCountPositive, signValid]
     rw [metadata]
     simp only [↓reduceIte]
@@ -388,7 +392,11 @@ theorem allocateInteger_objectRel
       sign := rfl
       reserved := rfl
       allocationBytes := by
-        simp [header, Header.forAllocation, allocationToNat, allocationBytes]
+        have allocationToNat' :
+            (UInt32.ofNat (align8 (headerBytes + 8 * (naturalLimbs (integerMagnitude value)).length))).toNat =
+              align8 (headerBytes + 8 * (naturalLimbs (integerMagnitude value)).length) := by
+          simpa [allocationBytes, naturalLimbBytes_eq] using allocationToNat
+        simp [header, Header.forAllocation, allocationToNat', allocationBytes]
       extent := by
         simpa [header, Header.forAllocation, allocationToNat] using resultExtent
       decoded },

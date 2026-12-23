@@ -3025,6 +3025,7 @@ theorem concreteFaultLeaf_usizeSet_expectedConstructor
     {objectIndex fieldIndex : Nat}
     {objectWord : Word32}
     {field : UInt64}
+    {fieldWord : UInt32}
     {location : Location}
     {targetRest : Wasm.Program}
     (adapted :
@@ -3040,7 +3041,7 @@ theorem concreteFaultLeaf_usizeSet_expectedConstructor
     (hObject :
       locals.get objectIndex =
         some (.i32 (UInt32.ofNat objectWord.value)))
-    (hField : locals.get fieldIndex = some (.i64 field))
+    (hField : locals.get fieldIndex = some (.i32 fieldWord))
     (objectRelated :
       ValueRel witness .object (.word32 objectWord)
         (.object (.heap location)))
@@ -3060,7 +3061,8 @@ theorem concreteFaultLeaf_usizeSet_expectedConstructor
       initial locals witness sourceRuntime .expectedConstructor := by
   obtain ⟨operation, semanticFailure, failureRelated⟩ :=
     usizeSetStep_expectedConstructor_of_refines
-      (field := field) index initialRelated.1 objectRelated constructorFailed
+      (fieldWord := fieldWord) (field := field) index initialRelated.1
+      objectRelated constructorFailed
   have sourceFault :
       ExecEvaluates sourceExternals
         (sourceCodeState context sourceRuntime sourceEnv
@@ -3421,6 +3423,7 @@ theorem concreteFaultLeaf_usizeSet_outOfBounds
     {objectIndex fieldIndex : Nat}
     {objectWord : Word32}
     {field : UInt64}
+    {fieldWord : UInt32}
     {location : Location}
     {cell : HeapCell}
     {semantic : ConstructorObject}
@@ -3438,7 +3441,7 @@ theorem concreteFaultLeaf_usizeSet_outOfBounds
     (hObject :
       locals.get objectIndex =
         some (.i32 (UInt32.ofNat objectWord.value)))
-    (hField : locals.get fieldIndex = some (.i64 field))
+    (hField : locals.get fieldIndex = some (.i32 fieldWord))
     (objectRelated :
       ValueRel witness .object (.word32 objectWord)
         (.object (.heap location)))
@@ -3463,8 +3466,8 @@ theorem concreteFaultLeaf_usizeSet_outOfBounds
         (semantic.objectFields.size + semantic.usizeFields.size)) := by
   obtain ⟨operation, semanticFailure⟩ :=
     usizeSetStep_outOfBounds_of_refines
-      (field := field) initialRelated.1 objectRelated found live objectEq
-      outOfBounds
+      (fieldWord := fieldWord) (field := field) initialRelated.1
+      objectRelated found live objectEq outOfBounds
   have sourceFault :
       ExecEvaluates sourceExternals
         (sourceCodeState context sourceRuntime sourceEnv
@@ -3509,6 +3512,7 @@ theorem concreteFaultLeaf_usizeSet_deadObject
     {objectIndex fieldIndex : Nat}
     {objectWord : Word32}
     {field : UInt64}
+    {fieldWord : UInt32}
     {location : Location}
     {cell : HeapCell}
     {targetRest : Wasm.Program}
@@ -3525,7 +3529,7 @@ theorem concreteFaultLeaf_usizeSet_deadObject
     (hObject :
       locals.get objectIndex =
         some (.i32 (UInt32.ofNat objectWord.value)))
-    (hField : locals.get fieldIndex = some (.i64 field))
+    (hField : locals.get fieldIndex = some (.i32 fieldWord))
     (objectRelated :
       ValueRel witness .object (.word32 objectWord)
         (.object (.heap location)))
@@ -3544,7 +3548,8 @@ theorem concreteFaultLeaf_usizeSet_deadObject
       initial locals witness sourceRuntime (.deadObject location) := by
   obtain ⟨operation, semanticFailure, failureRelated⟩ :=
     usizeSetStep_deadObject_of_refines
-      (field := field) index initialRelated.1 objectRelated found dead
+      (fieldWord := fieldWord) (field := field) index initialRelated.1
+      objectRelated found dead
   have sourceFault :
       ExecEvaluates sourceExternals
         (sourceCodeState context sourceRuntime sourceEnv

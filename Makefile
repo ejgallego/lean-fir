@@ -89,7 +89,7 @@ validate-native-oracle-attestations: validate-v8
 		_build/validation-comparison-attestations/attestations.json \
 		--policy validation-plans/native-oracle-attestations.json
 
-validate-coverage-index: validate-harness validate-source-from-v8 validate-direct-lcnf validate-native-oracle-attestations
+validate-coverage-index: validate-harness validate validate-v8 validate-direct-lcnf validate-native-oracle-attestations
 	@bash scripts/quiet-run.sh validation-coverage-index -- python3 scripts/validation_coverage_index.py \
 		--plan validation-plans/coverage-index.json \
 		--out _build/validation-coverage/index.json
