@@ -1,6 +1,10 @@
 import Fir.LeanIR.Phase
 import Fir.LeanIR.Runtime
 import Fir.LeanIR.Interpreter
+import Fir.LeanIR.SourceFuel
+import Fir.LeanIR.SourceSafety
+import Fir.LeanIR.SourceMeter
+import Fir.LeanIR.ExternalReplay
 import Fir.LeanIR.NamedSafety
 import Fir.LeanIR.NamedProgress
 import Fir.LeanIR.Pipeline

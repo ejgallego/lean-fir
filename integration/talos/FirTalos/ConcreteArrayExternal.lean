@@ -1,3 +1,4 @@
+import Fir.LeanIR.SourceFuel
 import FirTalos.ConcreteArrayPublication
 
 /-! Source external contracts for the fresh-Array initializer path. These
@@ -77,19 +78,8 @@ including globals and continuation frames. -/
 theorem execSteps_of_run_outOfFuel
     {externals : ExternalImpl} {fuel : Nat} {before after : MachineState}
     (execution : run fuel externals before = .outOfFuel after) :
-    ExecSteps externals fuel before after := by
-  induction fuel generalizing before with
-  | zero =>
-      have same : before = after := RunResult.outOfFuel.inj execution
-      subst after
-      exact .refl before
-  | succ fuel ih =>
-      simp only [run] at execution
-      cases step : executeStep externals before with
-      | done observation => rw [step] at execution; contradiction
-      | next middle =>
-          rw [step] at execution
-          exact .step step (ih execution)
+    ExecSteps externals fuel before after :=
+  Fir.LeanIR.Impure.SourceFuel.execSteps_of_run_outOfFuel execution
 
 /-- Compose source prefixes while retaining the exact number of steps. -/
 theorem execSteps_trans_exact
@@ -97,10 +87,7 @@ theorem execSteps_trans_exact
     {first middle last : MachineState}
     (steps : ExecSteps externals prefixCount first middle)
     (suffix : ExecSteps externals suffixCount middle last) :
-    ExecSteps externals (prefixCount + suffixCount) first last := by
-  induction steps with
-  | refl => simpa using suffix
-  | step head tail ih => simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
-      using ExecSteps.step head (ih suffix)
+    ExecSteps externals (prefixCount + suffixCount) first last :=
+  Fir.LeanIR.Impure.SourceFuel.execSteps_trans_exact steps suffix
 
 end FirTalos.Concrete

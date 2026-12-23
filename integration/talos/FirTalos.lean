@@ -1,5 +1,8 @@
 import FirTalos.Adapter
 import FirTalos.Codec
+import FirTalos.ValidateLaws
+import FirTalos.Binary
+import FirTalos.Resident.LinkFacts
 import FirTalos.Runtime
 import FirTalos.Differential
 import FirTalos.Examples
