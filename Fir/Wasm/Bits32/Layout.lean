@@ -18,9 +18,14 @@ Key differences from the retired `wasm32-lean64` hybrid:
 - `UInt8` and `UInt16` box to immediate tagged words; `UInt32`, `UInt64`,
   `USize`, `Float32`, and `Float` box on the heap, matching
   `ScalarType.boxIsTagged .bits32`.
-- Object headers are 8 bytes (`m_rc : i32` + packed `(m_cs_sz, m_other, m_tag)`),
-  aligned to `heapAlignment = 8` for clean Wasm `i64`/`f64` alignment and
-  low-3-bit pointer invariants.
+- Object headers remain the private Wasm runtime's 8-word (32-byte) physical
+  header matching `Fir.Wasm.Concrete.Layout` (`kind`, `flags`, `refCount`,
+  `allocationBytes`, `aux0`..`aux3`), aligned to `heapAlignment = 8` for clean
+  Wasm `i64`/`f64` alignment and low-3-bit pointer invariants. Because the
+  physical header is private to the Wasm runtime, it remains 32 bytes for the
+  `bits32` migration (preserving the header slots required by arrays, strings,
+  closures, bignums, and constructors); shrinking it is an orthogonal future
+  optimization.
 -/
 
 namespace Fir.Wasm.Bits32
@@ -625,20 +630,36 @@ def Word32.decodeTaggedUInt16? (word : Word32) : Option UInt16 :=
   apply BitVec.eq_of_toNat_eq
   simp
 
-/-! ## Pure Wasm32 Object Header (8-Byte Lean C Layout) -/
+/-! ## Physical Runtime Object Header (32-Byte / 8-Word Wasm Runtime Layout)
 
-/-- Exact byte size of a Pure Wasm32 `lean_object` header:
-- bytes `0..3`: signed 32-bit `m_rc` word
-- bytes `4..5`: `m_cs_sz : UInt16`
-- byte `6`: `m_other : UInt8` (`numObjs` for constructors)
-- byte `7`: `m_tag : UInt8` (`0..243` for heap constructors) -/
-def headerBytes : Nat := 8
+The physical object header is private to the Wasm runtime and remains 32 bytes
+(8 `i32` words) for the `bits32` migration, matching `Fir.Wasm.Concrete.Layout`
+(`kind`, `flags`, `refCount`, `allocationBytes`, `aux0`..`aux3`). Keeping the
+existing 32-byte header preserves the metadata slots required by arrays,
+strings, closures, bignums, and constructors while adapting `Concrete`, `Emit`,
+and `FirTalos` in place; shrinking the private runtime header is an orthogonal
+future optimization. -/
 
-def headerRcOffset : Nat := 0
-def headerMetaOffset : Nat := 4
-def headerCsSzOffset : Nat := 4
-def headerOtherOffset : Nat := 6
-def headerTagOffset : Nat := 7
+/-- Exact byte size of the 8-word physical Wasm runtime object header matching
+`Fir.Wasm.Concrete.headerBytes`:
+- bytes `0..3`: `kind` (`ObjectKind.code`)
+- bytes `4..7`: `flags` (`persistent = 1`, `live = 2`)
+- bytes `8..11`: `refCount` (32-bit `m_rc`, with sticky-frozen encoded as `≥ 2^31`)
+- bytes `12..15`: `allocationBytes` (aligned total allocation size including header)
+- bytes `16..19`: `aux0` (constructor `tag`, boxed scalar kind, array marker, ...)
+- bytes `20..23`: `aux1` (constructor `numObjs`, string/array length, ...)
+- bytes `24..27`: `aux2` (constructor `numUSizes`, array capacity, ...)
+- bytes `28..31`: `aux3` (constructor `scalarBytes`, ...) -/
+def headerBytes : Nat := 32
+
+def headerKindOffset : Nat := 0
+def headerFlagsOffset : Nat := 4
+def headerRefCountOffset : Nat := 8
+def headerAllocationBytesOffset : Nat := 12
+def headerAux0Offset : Nat := 16
+def headerAux1Offset : Nat := 20
+def headerAux2Offset : Nat := 24
+def headerAux3Offset : Nat := 28
 
 @[simp] theorem headerBytes_mod_heapAlignment :
     headerBytes % target.heapAlignment = 0 := rfl
@@ -646,65 +667,54 @@ def headerTagOffset : Nat := 7
 @[simp] theorem headerBytes_mod_slotBytes :
     headerBytes % target.slotBytes = 0 := rfl
 
-/-- Decoded 8-byte Pure Wasm32 object header. -/
+/-- Decoded 32-byte (8-word) physical runtime header matching
+`Fir.Wasm.Concrete.Header`. -/
 structure ObjectHeader where
-  rcWord : Word32
-  csSz : UInt16
-  other : UInt8
-  tag : UInt8
+  kind : Word32
+  flags : Word32
+  refCount : Word32
+  allocationBytes : Word32
+  aux0 : Word32 := Word32.zero
+  aux1 : Word32 := Word32.zero
+  aux2 : Word32 := Word32.zero
+  aux3 : Word32 := Word32.zero
   deriving DecidableEq, BEq, Repr, Inhabited
 
-/-- Pack `(csSz, other, tag)` into the second 32-bit header word (little-endian). -/
-def packMetaWord (csSz : UInt16) (other tag : UInt8) : Word32 :=
-  ⟨csSz.toNat + other.toNat * 2 ^ 16 + tag.toNat * 2 ^ 24, by
-    have h1 : csSz.toNat < 2 ^ 16 := csSz.toNat_lt
-    have h2 : other.toNat < 2 ^ 8 := other.toNat_lt
-    have h3 : tag.toNat < 2 ^ 8 := tag.toNat_lt
-    unfold wordModulus
-    omega⟩
+/-- Serialize a 32-byte physical runtime header into its 8 little-endian
+`Word32` words in exact `Fir.Wasm.Concrete.Header.words` order. -/
+def ObjectHeader.words (header : ObjectHeader) : List Word32 :=
+  [header.kind, header.flags, header.refCount, header.allocationBytes,
+    header.aux0, header.aux1, header.aux2, header.aux3]
 
-/-- Unpack the second 32-bit header word into `(csSz, other, tag)`. -/
-def unpackMetaWord (word : Word32) : UInt16 × UInt8 × UInt8 :=
-  ( UInt16.ofNat (word.value % 2 ^ 16),
-    UInt8.ofNat ((word.value / 2 ^ 16) % 2 ^ 8),
-    UInt8.ofNat (word.value / 2 ^ 24) )
+/-- Deserialize 8 `Word32` words into an `ObjectHeader`. -/
+def ObjectHeader.ofWords? : List Word32 → Option ObjectHeader
+  | [kind, flags, refCount, allocationBytes, aux0, aux1, aux2, aux3] =>
+    some { kind, flags, refCount, allocationBytes, aux0, aux1, aux2, aux3 }
+  | _ => none
 
-theorem unpackMetaWord_packMetaWord (csSz : UInt16) (other tag : UInt8) :
-    unpackMetaWord (packMetaWord csSz other tag) = (csSz, other, tag) := by
-  have h1 : csSz.toNat < 2 ^ 16 := csSz.toNat_lt
-  have h2 : other.toNat < 2 ^ 8 := other.toNat_lt
-  have h3 : tag.toNat < 2 ^ 8 := tag.toNat_lt
-  unfold unpackMetaWord packMetaWord
-  refine Prod.ext ?_ (Prod.ext ?_ ?_)
-  · apply UInt16.eq_of_toBitVec_eq
-    apply BitVec.eq_of_toNat_eq
-    have hMod : (csSz.toNat + other.toNat * 2 ^ 16 + tag.toNat * 2 ^ 24) % 2 ^ 16 = csSz.toNat := by
-      omega
-    simp [hMod]
-  · apply UInt8.eq_of_toBitVec_eq
-    apply BitVec.eq_of_toNat_eq
-    have hDiv : ((csSz.toNat + other.toNat * 2 ^ 16 + tag.toNat * 2 ^ 24) / 2 ^ 16) % 2 ^ 8 =
-        other.toNat := by
-      omega
-    simp [hDiv]
-  · apply UInt8.eq_of_toBitVec_eq
-    apply BitVec.eq_of_toNat_eq
-    have hDiv : (csSz.toNat + other.toNat * 2 ^ 16 + tag.toNat * 2 ^ 24) / 2 ^ 24 =
-        tag.toNat := by
-      omega
-    simp [hDiv]
+@[simp] theorem ObjectHeader.words_length (header : ObjectHeader) :
+    header.words.length = 8 := rfl
 
-theorem packMetaWord_unpackMetaWord (word : Word32) :
-    let (csSz, other, tag) := unpackMetaWord word
-    packMetaWord csSz other tag = word := by
-  have hLt : word.value < 2 ^ 32 := by simpa [wordModulus] using word.isLt
-  apply Word32.ext
-  have h1 : word.value % 2 ^ 16 < 2 ^ 16 := Nat.mod_lt _ (by decide)
-  have h2 : (word.value / 2 ^ 16) % 2 ^ 8 < 2 ^ 8 := Nat.mod_lt _ (by decide)
-  have h3 : word.value / 2 ^ 24 < 2 ^ 8 := by omega
-  simp only [packMetaWord, UInt16.toNat_ofNat', UInt8.toNat_ofNat']
-  rw [Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt h2, Nat.mod_eq_of_lt h3]
-  omega
+@[simp] theorem ObjectHeader.words_byteWidth (header : ObjectHeader) :
+    header.words.length * target.slotBytes = headerBytes := rfl
+
+@[simp] theorem ObjectHeader.ofWords?_words (header : ObjectHeader) :
+    ObjectHeader.ofWords? header.words = some header := by
+  cases header
+  rfl
+
+theorem ObjectHeader.words_ofWords? {ws : List Word32} {header : ObjectHeader}
+    (h : ObjectHeader.ofWords? ws = some header) :
+    header.words = ws := by
+  match ws with
+  | [kind, flags, refCount, allocationBytes, aux0, aux1, aux2, aux3] =>
+    simp only [ObjectHeader.ofWords?, Option.some.injEq] at h
+    subst h
+    rfl
+  | [] | [_] | [_, _] | [_, _, _] | [_, _, _, _] | [_, _, _, _, _]
+  | [_, _, _, _, _, _] | [_, _, _, _, _, _, _]
+  | _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ =>
+    simp [ObjectHeader.ofWords?] at h
 
 /-- Aligned allocation size of a heap-boxed scalar object. -/
 def boxedAllocationBytes (st : ScalarType) : Nat :=
@@ -1125,7 +1135,7 @@ theorem ConstructorLayout.withinLeanCLimits_iff (layout : ConstructorLayout) :
 
 theorem ConstructorLayout.withinLeanCLimits_unalignedBytes_le {layout : ConstructorLayout}
     (h : layout.withinLeanCLimits) :
-    layout.unalignedBytes ≤ 2051 := by
+    layout.unalignedBytes ≤ 2075 := by
   have ⟨_, hObjs, hScalar⟩ := (layout.withinLeanCLimits_iff).mp h
   unfold unalignedBytes scalarAreaOffset
   simp only [headerBytes, target_slotBytes]
@@ -1133,7 +1143,7 @@ theorem ConstructorLayout.withinLeanCLimits_unalignedBytes_le {layout : Construc
 
 theorem ConstructorLayout.withinLeanCLimits_allocationBytes_le {layout : ConstructorLayout}
     (h : layout.withinLeanCLimits) :
-    layout.allocationBytes ≤ 2056 := by
+    layout.allocationBytes ≤ 2080 := by
   have hUnaligned := layout.withinLeanCLimits_unalignedBytes_le h
   unfold allocationBytes align8
   omega
@@ -1165,25 +1175,42 @@ theorem ConstructorLayout.withinLeanCLimits_numUSizes_le
   have ⟨_, _, hScalar⟩ := (layout.withinLeanCLimits_iff).mp h
   omega
 
-/-- Construct the canonical 8-byte `ObjectHeader` for a heap constructor satisfying
-`ObjectLayoutLimits.leanC`, given its RC word. -/
-def ConstructorLayout.toHeader (layout : ConstructorLayout) (rcWord : Word32) : ObjectHeader where
-  rcWord := rcWord
-  csSz := UInt16.ofNat layout.allocationBytes
-  other := UInt8.ofNat layout.numObjs
-  tag := UInt8.ofNat layout.tag
+theorem ConstructorLayout.withinLeanCLimits_scalarBytes_le
+    {layout : ConstructorLayout} (h : layout.withinLeanCLimits) :
+    layout.scalarBytes ≤ 1023 := by
+  have ⟨_, _, hScalar⟩ := (layout.withinLeanCLimits_iff).mp h
+  omega
+
+/-- Construct the canonical 32-byte physical `ObjectHeader` for a heap
+constructor (`kind = 1`, `aux0 = tag`, `aux1 = numObjs`, `aux2 = numUSizes`,
+`aux3 = scalarBytes`), matching `Fir.Wasm.Concrete.Header`. -/
+def ConstructorLayout.toHeader (layout : ConstructorLayout)
+    (flags rcWord : Word32) : ObjectHeader where
+  kind := ⟨1, by decide⟩
+  flags := flags
+  refCount := rcWord
+  allocationBytes := Word32.ofNatMod layout.allocationBytes
+  aux0 := Word32.ofNatMod layout.tag
+  aux1 := Word32.ofNatMod layout.numObjs
+  aux2 := Word32.ofNatMod layout.numUSizes
+  aux3 := Word32.ofNatMod layout.scalarBytes
 
 theorem ConstructorLayout.toHeader_exact {layout : ConstructorLayout}
-    (h : layout.withinLeanCLimits) (rcWord : Word32) :
-    let hdr := layout.toHeader rcWord
-    hdr.csSz.toNat = layout.allocationBytes ∧
-    hdr.other.toNat = layout.numObjs ∧
-    hdr.tag.toNat = layout.tag := by
-  have hAlloc := layout.withinLeanCLimits_allocationBytes_fits_uint16 h
-  have hObjs := layout.withinLeanCLimits_numObjs_fits_uint8 h
-  have hTag := layout.withinLeanCLimits_tag_fits_uint8 h
-  simp only [toHeader, UInt16.toNat_ofNat', UInt8.toNat_ofNat']
-  exact ⟨Nat.mod_eq_of_lt hAlloc, Nat.mod_eq_of_lt hObjs, Nat.mod_eq_of_lt hTag⟩
+    (h : layout.withinLeanCLimits) (flags rcWord : Word32) :
+    let hdr := layout.toHeader flags rcWord
+    hdr.allocationBytes.value = layout.allocationBytes ∧
+    hdr.aux0.value = layout.tag ∧
+    hdr.aux1.value = layout.numObjs ∧
+    hdr.aux2.value = layout.numUSizes ∧
+    hdr.aux3.value = layout.scalarBytes := by
+  have hAlloc := layout.withinLeanCLimits_allocationBytes_le h
+  have ⟨hTag, hObjs, _⟩ := (layout.withinLeanCLimits_iff).mp h
+  have hUsize := layout.withinLeanCLimits_numUSizes_le h
+  have hScalar := layout.withinLeanCLimits_scalarBytes_le h
+  simp only [toHeader, Word32.ofNatMod_value]
+  refine ⟨Nat.mod_eq_of_lt ?_, Nat.mod_eq_of_lt ?_, Nat.mod_eq_of_lt ?_,
+    Nat.mod_eq_of_lt ?_, Nat.mod_eq_of_lt ?_⟩ <;>
+    (unfold wordModulus; omega)
 
 /-- Nullary constructor immediate tag bound (`tag ≤ 2^31 - 1`), distinct from
 the heap constructor tag bound (`tag ≤ 243`). -/

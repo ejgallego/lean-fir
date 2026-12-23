@@ -72,56 +72,79 @@ open Fir.Wasm.Bits32
 #guard scalarBoxRepr .uint64 == .heapBoxed 8
 #guard scalarBoxRepr .float == .heapBoxed 8
 
-#guard boxedAllocationBytes .uint32 == 16
-#guard boxedAllocationBytes .usize == 16
-#guard boxedAllocationBytes .uint64 == 16
-#guard boxedAllocationBytes .float == 16
+#guard boxedAllocationBytes .uint32 == 40
+#guard boxedAllocationBytes .usize == 40
+#guard boxedAllocationBytes .float32 == 40
+#guard boxedAllocationBytes .uint64 == 40
+#guard boxedAllocationBytes .float == 40
 
 #guard (Word32.encodeTaggedUInt8 0).decodeTaggedUInt8? == some 0
 #guard (Word32.encodeTaggedUInt8 255).decodeTaggedUInt8? == some 255
 #guard (Word32.encodeTaggedUInt16 0).decodeTaggedUInt16? == some 0
 #guard (Word32.encodeTaggedUInt16 65535).decodeTaggedUInt16? == some 65535
 
-/-! ## 4-Byte Constructor Offsets, Header Packing, and `ObjectLayoutLimits.leanC` -/
+/-! ## 32-Byte Physical Header, 4-Byte Constructor Offsets, and `ObjectLayoutLimits.leanC` -/
+
+#guard headerBytes == 32
+#guard headerKindOffset == 0
+#guard headerFlagsOffset == 4
+#guard headerRefCountOffset == 8
+#guard headerAllocationBytesOffset == 12
+#guard headerAux0Offset == 16
+#guard headerAux1Offset == 20
+#guard headerAux2Offset == 24
+#guard headerAux3Offset == 28
 
 private def sampleCtor : ConstructorLayout :=
   { tag := 7, numObjs := 2, numUSizes := 3, scalarBytes := 10 }
 
-#guard sampleCtor.objectFieldsOffset == 8
-#guard sampleCtor.objectFieldOffset? 0 == some 8
-#guard sampleCtor.objectFieldOffset? 1 == some 12
+#guard sampleCtor.objectFieldsOffset == 32
+#guard sampleCtor.objectFieldOffset? 0 == some 32
+#guard sampleCtor.objectFieldOffset? 1 == some 36
 #guard sampleCtor.objectFieldOffset? 2 == none
 
-#guard sampleCtor.usizeFieldsOffset == 16
-#guard sampleCtor.usizeFieldOffset? 0 == some 16
-#guard sampleCtor.usizeFieldOffset? 1 == some 20
-#guard sampleCtor.usizeFieldOffset? 2 == some 24
+#guard sampleCtor.usizeFieldsOffset == 40
+#guard sampleCtor.usizeFieldOffset? 0 == some 40
+#guard sampleCtor.usizeFieldOffset? 1 == some 44
+#guard sampleCtor.usizeFieldOffset? 2 == some 48
 #guard sampleCtor.usizeFieldOffset? 3 == none
-#guard sampleCtor.usizeSlotOffset? 2 == some 16
-#guard sampleCtor.usizeSlotOffset? 4 == some 24
+#guard sampleCtor.usizeSlotOffset? 2 == some 40
+#guard sampleCtor.usizeSlotOffset? 4 == some 48
 #guard sampleCtor.usizeSlotOffset? 5 == none
 
-#guard sampleCtor.scalarAreaOffset == 28
-#guard sampleCtor.scalarFieldOffset? 5 0 .uint16 == some 28
-#guard sampleCtor.scalarFieldOffset? 5 2 .uint64 == some 30
+#guard sampleCtor.scalarAreaOffset == 52
+#guard sampleCtor.scalarFieldOffset? 5 0 .uint16 == some 52
+#guard sampleCtor.scalarFieldOffset? 5 2 .uint64 == some 54
 #guard sampleCtor.scalarFieldOffset? 5 3 .uint64 == none
 #guard sampleCtor.scalarFieldOffset? 5 0 .usize == none
-#guard sampleCtor.unalignedBytes == 38
-#guard sampleCtor.allocationBytes == 40
+#guard sampleCtor.unalignedBytes == 62
+#guard sampleCtor.allocationBytes == 64
 #guard sampleCtor.checkWithinLeanCLimits == true
 
 private def maxLeanCCtor : ConstructorLayout :=
   { tag := 243, numObjs := 255, numUSizes := 255, scalarBytes := 3 }
 
 #guard maxLeanCCtor.checkWithinLeanCLimits == true
-#guard maxLeanCCtor.unalignedBytes == 2051
-#guard maxLeanCCtor.allocationBytes == 2056
+#guard maxLeanCCtor.unalignedBytes == 2075
+#guard maxLeanCCtor.allocationBytes == 2080
 
 #guard ({ maxLeanCCtor with tag := 244 }).checkWithinLeanCLimits == false
 #guard ({ maxLeanCCtor with numObjs := 256 }).checkWithinLeanCLimits == false
 #guard ({ maxLeanCCtor with scalarBytes := 4 }).checkWithinLeanCLimits == false
 
-#guard unpackMetaWord (packMetaWord 2056 255 243) == (2056, 255, 243)
+private def liveFlagsWord : Word32 := ⟨2, by decide⟩
+
+#guard
+  let hdr := maxLeanCCtor.toHeader liveFlagsWord exclusiveWord
+  ObjectHeader.ofWords? hdr.words == some hdr &&
+  hdr.kind.value == 1 &&
+  hdr.flags == liveFlagsWord &&
+  hdr.refCount == exclusiveWord &&
+  hdr.allocationBytes.value == 2080 &&
+  hdr.aux0.value == 243 &&
+  hdr.aux1.value == 255 &&
+  hdr.aux2.value == 255 &&
+  hdr.aux3.value == 3
 
 example : (sampleCtor.objectFieldRange 1).disjoint (sampleCtor.usizeFieldRange 0) :=
   sampleCtor.objectField_disjoint_usizeField (by decide) (by decide)
