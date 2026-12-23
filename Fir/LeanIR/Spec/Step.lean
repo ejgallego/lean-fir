@@ -2,7 +2,26 @@ import Fir.LeanIR.Spec.Check
 
 /-! One total transition of the final impure machine. Calls and returns are
 separate controls, so there is no recursion budget on a program. Heap walks
-use the arena size as a bound on the height of an acyclic ownership graph. -/
+use the arena size as a bound on the height of an acyclic ownership graph.
+
+| Final impure form | FIR transition | Lean v4.37.0-rc2 EmitC.lean |
+| --- | --- | --- |
+| ctor, lit | tag or allocate at target width | 578–590, 697ff |
+| oproj, uproj, sproj | field, word or initialized little-endian bytes | 613–623 |
+| box, unbox | target-specific representation and type | 685–692 |
+| fap | saturated call, persistent nullary data, logical extern args | 625–663 |
+| pap, fvar | capture owned arguments, apply and resume excess | 665–684 |
+| isShared | query the chosen exclusivity policy | 693–695 |
+| inc, dec | skip proven persistent operands, sticky RC otherwise | 791–796, 817–835 |
+| del, setTag, oset, uset, sset | exclusive mutation or shallow free | 797–811, 837–855 |
+| cases, unreach | missing arm or unreachable code gives source UB | 857–892, 905 |
+| jp, jmp, return | lexical closure, parameter transfer, return frame | 784, 893–914 |
+| module initialization | ordered effects, IO results, eager or lazy data | 988–1007, 1040–1056 |
+
+Guards marked cUB protect against invalid C memory operations. Guards
+marked fir are FIR restrictions, including representation, ownership and
+source coverage checks that C need not perform. Both reject the transition.
+Raw reset/reuse have already been expanded at this boundary. -/
 namespace Fir.LeanIR.Spec
 open Lean Lean.Compiler
 
@@ -15,7 +34,11 @@ inductive Fault where
 
 abbrev Exec := Except Fault
 
-def ensure (condition : Bool) : Exec Unit :=
+inductive Guard where
+  | cUB
+  | fir
+
+def ensure (_ : Guard) (condition : Bool) : Exec Unit :=
   if condition then .ok () else .error .invalid
 
 def need {α : Type} : Option α → Exec α
@@ -24,7 +47,7 @@ def need {α : Type} : Option α → Exec α
 
 def live (h : Heap a) (l : Location) : Exec (HeapCell a) := do
   let c ← need h[l]?
-  ensure c.live
+  ensure .cUB c.live
   return c
 
 def tag (n : Nat) : Exec (Value a) :=
@@ -35,10 +58,10 @@ def alloc (h : Heap a) (obj : HeapObject a) : Heap a × Value a :=
 
 def retains (h : Heap a) (v : Value a) (n : Nat := 1) (check : Bool := true) :
     Exec (Heap a) := do
-  ensure (n > 0)
+  ensure .fir (n > 0)
   match v with
   | .scalar _ => throw .invalid
-  | .erased | .object (.tagged ..) => ensure check; return h
+  | .erased | .object (.tagged ..) => ensure .cUB check; return h
   | .object (.heap l) => return h.setIfInBounds l ((← live h l).retain n)
 
 private def releaseAt : Nat → Heap a → Value a → Exec (Heap a)
@@ -48,7 +71,7 @@ private def releaseAt : Nat → Heap a → Value a → Exec (Heap a)
   | depth+1, h, .object (.heap l) => do
     let c ← live h l
     if c.persistent || c.frozen then return h
-    ensure (c.rc > 0)
+    ensure .fir (c.rc > 0)
     if c.rc > 1 then return h.setIfInBounds l { c with rc := c.rc - 1 }
     let h := h.setIfInBounds l { c with live := false, rc := 0 }
     c.object.fields.foldlM (releaseAt depth) h
@@ -57,8 +80,8 @@ def release (h : Heap a) (v : Value a) (check : Bool := true)
     (known : Option Nat := none) : Exec (Heap a) := do
   if let some n := known then
     let .ctor c := (← live h (← need v.loc?)).object | throw .invalid
-    ensure (n == c.objectFields.size)
-  else if !check then ensure v.loc?.isSome
+    ensure .fir (n == c.objectFields.size)
+  else if !check then ensure .cUB v.loc?.isSome
   releaseAt h.size h v
 
 private def persistAt : Nat → Heap a → Value a → Exec (Heap a)
@@ -101,13 +124,21 @@ def Scope.arg (s : Scope a) : Arg → Exec (Value a)
   | .erased => .ok .erased
   | .fvar x => s.get x
 
+/-- Representation obligations left by Check.fits. Erased and void slots
+cannot take ownership of a reference, even though EmitC omits the argument. -/
+def checkedValue (v : Value a) (t : ImpureType) : Exec (Value a) := do
+  if t == .erased || t == .void then
+    ensure .fir (v.loc?.isNone && v.matchesType .tobject)
+    return .erased
+  ensure .fir (v.matchesType t)
+  return v
+
 def bindParams (base : Env a) (ps : Array Param) (vs : Array (Value a)) : Exec (Env a) := do
-  ensure (ps.size == vs.size)
+  ensure .fir (ps.size == vs.size)
   let mut env := base
   for p in ps, v in vs do
     let t ← need (ImpureType.ofExpr? p.type)
-    ensure (v.matchesType t)
-    env := (p.fvarId, v) :: env
+    env := (p.fvarId, ← checkedValue v t) :: env
   return env
 
 def ctorAt (h : Heap a) (v : Value a) : Exec (Constructor a) := do
@@ -118,17 +149,17 @@ def modifyCtor (h : Heap a) (v : Value a) (f : Constructor a → Exec (Construct
     Exec (Heap a) := do
   let l ← need v.loc?
   let c ← live h l
-  ensure c.exclusive
+  ensure .fir c.exclusive
   let .ctor obj := c.object | throw .invalid
   return h.setIfInBounds l { c with object := .ctor (← f obj) }
 
 def Constructor.usizeIndex (c : Constructor a) (i : Nat) : Exec Nat := do
-  ensure (c.objectFields.size ≤ i && i < c.objectFields.size + c.usizeFields.size)
+  ensure .fir (c.objectFields.size ≤ i && i < c.objectFields.size + c.usizeFields.size)
   return i - c.objectFields.size
 
 def Constructor.width (c : Constructor a) (slot off : Nat) (ty : ScalarType) : Exec Nat := do
   let n := ty.byteWidth a
-  ensure (ty != .usize && slot == c.objectFields.size + c.usizeFields.size &&
+  ensure .fir (ty != .usize && slot == c.objectFields.size + c.usizeFields.size &&
     off + n ≤ c.scalarBytes.size)
   return n
 
@@ -164,11 +195,11 @@ def literal (h : Heap a) (l : LCNF.LitValue) : Exec (Heap a × Value a) := do
 def unbox (h : Heap a) (v : Value a) (ty : ScalarType) : Exec (ScalarValue a) := do
   match v with
   | .object (.tagged p _) =>
-    ensure (ty.boxIsTagged a && p < 256 ^ ty.byteWidth a)
+    ensure .fir (ty.boxIsTagged a && p < 256 ^ ty.byteWidth a)
     return .ofBits p ty
   | .object (.heap l) =>
     let .boxed s := (← live h l).object | throw .invalid
-    ensure (s.type == ty)
+    ensure .fir (s.type == ty)
     return s
   | _ => throw .invalid
 
@@ -185,7 +216,7 @@ def start (m : Module) (entry : Name) (args : Array (Value a)) (rt : Runtime a :
 
 private def continueLet (st : State a) (s : Scope a) (x : FVarId) (t : ImpureType)
     (k : Code) (v : Value a) : Exec (State a) := do
-  ensure (v.matchesType t)
+  let v ← checkedValue v t
   return { st with control := .code { s with env := (x,v) :: s.env } k }
 
 private def evalLet (m : Module) (policy : ExclusivityPolicy a)
@@ -199,14 +230,14 @@ private def evalLet (m : Module) (policy : ExclusivityPolicy a)
     | .fvar x xs => return suspend (.apply (← s.get x) (← xs.mapM s.arg))
     | .pap f xs => do
       let decl ← need (m.program.findDecl? f)
-      ensure ((m.metaOf f).boxedABI && boxedABI decl && xs.size < decl.params.size)
+      ensure .fir ((m.metaOf f).boxedABI && boxedABI decl && xs.size < decl.params.size)
       let args ← xs.mapM s.arg
       let _ ← bindParams [] (decl.params.extract 0 xs.size) args
       pure (alloc h (.closure f decl.params.size args))
     | .lit l => literal h l
     | .erased => pure (h, .erased)
     | .ctor i xs => do
-      ensure (layoutFits a .leanC i && xs.size == i.size)
+      ensure .fir (layoutFits a .leanC i && xs.size == i.size)
       if i.isRef then
         pure (alloc h (.ctor ⟨i.cidx, ← xs.mapM s.arg, Array.replicate i.usize none,
           Array.replicate i.ssize none⟩))
@@ -221,7 +252,7 @@ private def evalLet (m : Module) (policy : ExclusivityPolicy a)
       pure (h, .scalar (← (← ctorAt h (← s.get x)).read i off ty))
     | .box e x => do
       let .scalar v ← s.get x | throw .invalid
-      ensure (ImpureType.ofExpr? e == some (.scalar v.type))
+      ensure .fir (ImpureType.ofExpr? e == some (.scalar v.type))
       if v.type.boxIsTagged a then pure (h, ← tag v.bits)
       else pure (alloc h (.boxed v))
     | .unbox x => do
@@ -245,8 +276,13 @@ private def runCode (m : Module) (policy : ExclusivityPolicy a)
   | .jmp j args =>
     let jc ← need (s.joins.lookup j)
     let env ← bindParams jc.env jc.decl.params (← args.mapM s.arg)
-    return { st with control := .code ⟨env, jc.joins⟩ jc.decl.value }
-  | .return x => return { st with control := .ret (← s.get x) }
+    return { st with control := .code ⟨env, jc.joins, s.result⟩ jc.decl.value }
+  | .return x =>
+    let v ← s.get x
+    let v ← match s.result with
+      | some t => checkedValue v t
+      | none => pure v
+    return { st with control := .ret v }
   | .unreach _ => throw .invalid
   | .cases cs =>
     let discr ← s.get cs.discr
@@ -256,13 +292,13 @@ private def runCode (m : Module) (policy : ExclusivityPolicy a)
       | .default _ => true)
     -- The checker refines a tobj discriminator in reference alternatives.
     if let .ctorAlt info _ := alt then
-      if info.isRef then ensure discr.loc?.isSome
+      if info.isRef then ensure .fir discr.loc?.isSome
     return next alt.getCode h
   | .inc x n check persistent k =>
     if persistent then return next k h
     return next k (← retains h (← s.get x) n check)
   | .dec x n check persistent count k =>
-    ensure (n == 1)
+    ensure .fir (n == 1)
     if persistent then return next k h
     return next k (← release h (← s.get x) check count)
   | .del x k =>
@@ -271,13 +307,13 @@ private def runCode (m : Module) (policy : ExclusivityPolicy a)
     let l ← need v.loc?
     let c ← live h l
     let .ctor _ := c.object | throw .invalid
-    ensure c.exclusive
+    ensure .fir c.exclusive
     return next k (h.setIfInBounds l { c with rc := 0, live := false })
   | .oset x i y k =>
     let v ← s.arg y
     if let .scalar _ := v then throw .invalid
     let heap ← modifyCtor h (← s.get x) fun c => do
-      ensure (i < c.objectFields.size)
+      ensure .cUB (i < c.objectFields.size)
       return { c with objectFields := c.objectFields.setIfInBounds i v }
     return next k heap
   | .uset x i y k =>
@@ -288,10 +324,10 @@ private def runCode (m : Module) (policy : ExclusivityPolicy a)
     return next k heap
   | .sset x i off y ty k =>
     let .scalar v ← s.get y | throw .invalid
-    ensure (ImpureType.ofExpr? ty == some (.scalar v.type))
+    ensure .fir (ImpureType.ofExpr? ty == some (.scalar v.type))
     return next k (← modifyCtor h (← s.get x) (·.write i off v))
   | .setTag x n k =>
-    ensure (n ≤ ObjectLayoutLimits.leanC.maxHeapCtorTag)
+    ensure .fir (n ≤ ObjectLayoutLimits.leanC.maxHeapCtorTag)
     return next k (← modifyCtor h (← s.get x) fun c => .ok { c with tag := n })
 
 /-- Transfer the captured shares when consuming the last closure reference.
@@ -302,7 +338,7 @@ def applyClosure (m : Module) (st : State a) (v : Value a) (args : Array (Value 
   let c ← live st.rt.heap loc
   let .closure f arity fixed := c.object | throw .invalid
   let d ← need (m.program.findDecl? f)
-  ensure (!args.isEmpty && (m.metaOf f).boxedABI && boxedABI d &&
+  ensure .fir (!args.isEmpty && (m.metaOf f).boxedABI && boxedABI d &&
     d.params.size == arity && fixed.size < arity)
   let all := fixed ++ args
   let _ ← bindParams [] (d.params.extract 0 all.size) (all.extract 0 arity)
@@ -318,18 +354,44 @@ def applyClosure (m : Module) (st : State a) (v : Value a) (args : Array (Value 
     else st.frames
   return { st with control := .call f (all.extract 0 arity), frames, rt.heap := h }
 
+def isPanicCore (name : Name) (attr : ExternAttrData) : Bool :=
+  name == `panicCore || match getExternEntryFor attr `c with
+    | some (.standard _ "lean_panic_fn_borrowed") => true
+    | _ => false
+
+/-- Init.Prelude.panicCore returns the borrowed Inhabited default. The
+message is consumed and remains visible in the pre-call event snapshot. -/
+private def reportPanic (req : Request a) (rt : Runtime a) : Exec (Reply a) := do
+  let [.erased, value, msg] := req.args.toList | throw .invalid
+  let [_, inst, text] := req.params.toList | throw .invalid
+  ensure .fir (inst.borrow && !text.borrow)
+  let .string _ := (← live rt.heap (← need msg.loc?)).object | throw .invalid
+  let h ← retains rt.heap value
+  return .ok value (← release h msg) rt.world
+
+/-- The source trace is complete. Comparison may hide explicitly classified
+private primitives. A missing declaration or panic report stays visible. -/
+def publicTrace (m : Module) (events : Array (Event a)) : Array (Event a) :=
+  events.filter fun e =>
+    match m.program.findDecl? e.name with
+    | some d => match d.value with
+      | .extern attr => isPanicCore e.name attr || (m.metaOf e.name).publicIO
+      | _ => true
+    | none => true
+
 /-- The oracle sees logical arguments, including the erasure metadata. Filtering
 physical arguments for an external C call is the job of its ABI adapter. -/
 def external (oracle : ExternalOracle a) (req : Request a) (rt : Runtime a) :
     Exec (Runtime a × Value a) := do
-  match oracle req rt.heap rt.world with
+  let reply ← if isPanicCore req.name req.attr then reportPanic req rt
+              else pure (oracle req rt.heap rt.world)
+  match reply with
   | .refuse reason => throw (.failure (.externalRefusal req.name reason))
   | .panic msg => throw (.failure (.panic msg))
   | .ok v h w =>
-    ensure (v.matchesType req.result && rt.heap.size ≤ h.size)
-    if !req.publicIO then
-      ensure (w == rt.world)
-      return ({ rt with heap := h }, v)
+    let v ← checkedValue v req.result
+    ensure .fir (rt.heap.size ≤ h.size)
+    if !req.publicIO then ensure .fir (w == rt.world)
     let event := Event.mk req.name (← req.args.mapM (observe rt.heap)) (← observe h v) w
     return ({ rt with heap := h, world := w, trace := rt.trace.push event }, v)
 
@@ -338,21 +400,29 @@ private def invoke (m : Module) (oracle : ExternalOracle a) (st : State a)
   let d ← need (m.program.findDecl? f)
   let env ← bindParams [] d.params args
   let md := m.metaOf f
+  let result ← need (ImpureType.ofExpr? d.type)
+  let loading := match st.frames with
+    | .init n kind .. :: _ =>
+      if kind == .ioInit then (m.metaOf n).initializer? == some f else n == f
+    | _ => false
   let mut frames := st.frames
   match md.initClass with
   | .simpleGround =>
-    ensure args.isEmpty
+    ensure .fir args.isEmpty
     frames := .ground :: frames
   | .closedLazy | .ioInit =>
-    ensure args.isEmpty
+    ensure .fir args.isEmpty
     if let some v := st.rt.globals.lookup f then return { st with control := .ret v }
     if md.initClass == .ioInit then throw .invalid
+    ensure .fir (!md.eager || loading)
     frames := .cache f :: frames
-  | .regular | .initEffect | .moduleInit => pure ()
+  | .regular => ensure .fir (!args.isEmpty)
+  | .initEffect | .moduleInit => ensure .fir loading
   match d.value with
-  | .code body => return { st with control := .code { env } body, frames }
+  | .code body => return { st with control := .code { env, result := some result } body, frames }
   | .extern attr =>
-    let req := Request.mk f d.params (← need (ImpureType.ofExpr? d.type)) args md.publicIO attr
+    let args ← d.params.mapM fun p => need (env.lookup p.fvarId)
+    let req := Request.mk f d.params result args md.publicIO attr
     let (rt, v) ← external oracle req st.rt
     return ⟨.ret v, frames, rt⟩
 
@@ -371,8 +441,7 @@ private def initNext (m : Module) (st : State a) (names : List Name) (entry : Na
     | .initEffect | .moduleInit | .simpleGround | .closedLazy => pure n
     | .regular => throw .invalid
   let d ← need (m.program.findDecl? fn)
-  ensure (d.params.size ≤ 1 && d.params.all fun p => (ImpureType.ofExpr? p.type).any fun t =>
-    t == .void || t == .erased)
+  ensure .fir (initSignature d)
   let frames := Frame.init n md.initClass rest entry args :: st.frames
   return { st with control := .call fn (Array.replicate d.params.size .erased), frames }
 
@@ -385,7 +454,7 @@ private def finishInit (m : Module) (rt : Runtime a) (name : Name)
   | .regular => throw .invalid
   | .ioInit | .initEffect | .moduleInit =>
     let obj ← ctorAt rt.heap v
-    ensure (obj.objectFields.size == 1 && obj.tag ≤ 1)
+    ensure .fir (obj.objectFields.size == 1 && obj.tag ≤ 1)
     if obj.tag == 1 then throw (.failure (.externalRefusal name "initialization failed"))
     let mut rt := rt
     if kind == .ioInit then
@@ -395,7 +464,7 @@ private def finishInit (m : Module) (rt : Runtime a) (name : Name)
       let val ← match t with
         | .scalar ty => do pure (Value.scalar (← unbox rt.heap val ty))
         | _ => pure val
-      ensure (val.matchesType t)
+      ensure .fir (val.matchesType t)
       rt ← cache rt name val
     return { rt with heap := ← release rt.heap v }
 

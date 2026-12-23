@@ -135,7 +135,11 @@ structure DeclMeta where
   boxedABI : Bool := false
   /-- For an IO-initialized global, the name of the function producing IO.Result. -/
   initializer? : Option Name := none
-  publicIO : Bool := false
+  /-- Eager module constants use the same persistent storage as lazy closed terms,
+  but must be evaluated in initOrder before they can be read. -/
+  eager : Bool := false
+  /-- Only explicitly listed private primitives may be hidden at comparison. -/
+  publicIO : Bool := true
   deriving Inhabited
 
 /-- Supplied by capture. Initialization order includes imports before local declarations. -/
@@ -182,6 +186,7 @@ structure Request (a : WordSize) where
 inductive Reply (a : WordSize) where
   | ok (value : Value a) (heap : Heap a) (world : Nat)
   | refuse (reason : String)
+  /-- Fatal abort only. Lean's panicCore reports and returns its default. -/
   | panic (message : String)
 
 /-- Deterministic leaf interface. Admissibility is a separate semantic obligation in HeapWF. -/
@@ -197,6 +202,8 @@ structure Join (a : WordSize) where
 structure Scope (a : WordSize) where
   env : Env a := []
   joins : List (FVarId × Join a) := []
+  /-- Present on entry to a declaration. Lexical jumps keep this obligation. -/
+  result : Option ImpureType := none
 
 inductive Frame (a : WordSize) where
   | bind (scope : Scope a) (var : FVarId) (ty : ImpureType) (tail : Code)

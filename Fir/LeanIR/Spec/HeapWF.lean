@@ -162,7 +162,7 @@ structure LeafPost (m : Module) (rt : Runtime a) (caller : Roots) (q : Request a
   immutable : ∀ l c, rt.heap[l]? = some c → c.live →
     Protected rt.heap o caller q l →
     ∃ d, h[l]? = some d ∧ d.live ∧ d.object = c.object ∧
-      (c.persistent → d.persistent) ∧ (c.frozen → d.frozen)
+      (c.persistent → d.persistent) ∧ (c.frozen → d.frozen ∨ d.persistent)
 
 /-- Partial injective relation extended only with new allocations. -/
 structure Renaming where
@@ -198,7 +198,10 @@ def Renaming.reply (ρ : Renaming) (h k : Heap a) (x y : Reply a) : Prop :=
   | .refuse s, .refuse t | .panic s, .panic t => s = t
   | _, _ => False
 
+/-- Only requests dispatched to the external oracle. The machine itself
+implements the reporting protocol for panicCore. -/
 def Request.wellFormed (m : Module) (q : Request a) : Prop :=
+  isPanicCore q.name q.attr = false ∧
   ∃ d, m.program.findDecl? q.name = some d ∧ d.value = .extern q.attr ∧
     q.params = d.params ∧ ImpureType.ofExpr? d.type = some q.result ∧
     (m.metaOf q.name).publicIO = q.publicIO ∧

@@ -27,7 +27,11 @@ private def spill : LCNF.CtorInfo := ⟨`Synthetic.spill,0,1,0,0⟩
 
 #guard accepts #[ident]
 #guard !accepts #[ident,ident]
-#guard !accepts #[leaf `constant #[] object]
+private def stub (entries : List ExternEntry) : Decl :=
+  { leaf `constant #[] object with value := .extern ⟨entries⟩ }
+#guard accepts #[stub []] && accepts #[stub [.opaque]]
+#guard !accepts #[stub [.standard `all "c_data"]]
+#guard !accepts #[stub [.inline `c "c_data"]]
 #guard !accepts #[unary (.jp ⟨j,`j,#[],tobject,.jmp j #[]⟩ (.jmp j #[]))]
 #guard !accepts #[unary (bindY tobject (.reset 1 x))]
 #guard !accepts #[unary (bindY tobject (.reuse x spill true #[.erased]))]
@@ -147,7 +151,8 @@ private def over : State .bits32 :=
   | _ => false)
 
 private def effect := leaf `effect #[param x object] object
-private def visible := Module.ofProgram ⟨#[effect]⟩ (fun _ => { publicIO := true })
+private def visible := Module.ofProgram ⟨#[effect]⟩
+private def hidden := Module.ofProgram visible.program (fun _ => { publicIO := false })
 private def mutate : ExternalOracle .bits32 := fun _ h w =>
   .ok (ptr 0) (h.setIfInBounds 0 { object := .string "after" }) (w+1)
 private def before : State .bits32 :=
@@ -158,7 +163,11 @@ private def before : State .bits32 :=
 #guard (match run visible deny (stickyRcPolicy _) 4 before with
   | some (.definedFail #[] 0 (.externalRefusal `effect "unexpected")) => true
   | _ => false)
-#guard (match run (Module.ofProgram visible.program) mutate (stickyRcPolicy _) 4 before with
+#guard (match run hidden (fun _ h w => .ok (ptr 0) h w) (stickyRcPolicy _) 4 before with
+  | some (.terminates tr 0 _) =>
+    tr.size == 1 && (publicTrace hidden tr).isEmpty && (publicTrace visible tr).size == 1
+  | _ => false)
+#guard (match run hidden mutate (stickyRcPolicy _) 4 before with
   | some (.goesWrong #[]) => true
   | _ => false)
 
@@ -174,7 +183,7 @@ private def constantCall (kind : DeclInitClass) : Bool := Id.run do
 #guard constantCall .closedLazy && constantCall .simpleGround
 
 private def initModule := Module.ofProgram
-  ⟨#[constant, leaf `load #[param x LCNF.ImpureType.erased] object,
+  ⟨#[stub [], leaf `load #[param x LCNF.ImpureType.erased] object,
      leaf `imported #[param x LCNF.ImpureType.erased] object,
      leaf `effect #[param x LCNF.ImpureType.erased] object]⟩
   (fun n => match n with
@@ -183,6 +192,11 @@ private def initModule := Module.ofProgram
     | `constant => { initClass := .ioInit, initializer? := some `load }
     | _ => { publicIO := true })
   [`imported,`effect,`constant]
+
+#guard checkModule .bits32 initModule
+#guard !checkModule .bits32 { initModule with initOrder := [`imported,`effect] }
+#guard !checkModule .bits32 { initModule with
+  metaOf := fun n => { initModule.metaOf n with initializer? := none } }
 
 private def boot (fail : Bool) : ExternalOracle .bits32 := fun q h w => Id.run do
   if fail && q.name == `effect then return .panic "during init"
@@ -196,22 +210,84 @@ private def boot (fail : Bool) : ExternalOracle .bits32 := fun q h w => Id.run d
   | some (.definedFail tr 1 (.panic "during init")) => tr.map (·.name) == #[`imported]
   | _ => false)
 
+-- ExplicitRC marks every nullary fap persistent. Duplicating its result
+-- and dropping the pair must leave the permanent string intact.
+private def pair : LCNF.CtorInfo := ⟨`Pair,0,2,0,0⟩
+private def z : FVarId := ⟨`z⟩
+private def dup := fn `dup #[param x tobject] object <|
+  .let ⟨y,`y,object,.fap `constant #[]⟩ <| .inc y 2 false true <|
+  .let ⟨z,`z,object,.ctor pair #[.fvar y,.fvar y]⟩ (.return z)
+private def twice := unary <| .let ⟨y,`y,object,.fap `dup #[.erased]⟩ <|
+  .dec y 1 false false none (.return x)
+private def globals : ImpureProgram := ⟨#[constant,dup,twice]⟩
+private def eager := Module.ofProgram globals (fun n =>
+  if n == `constant then {initClass := .closedLazy, eager := true} else {}) [`constant]
+
+#guard !accepts #[fn `bad #[param x object] object <| .inc x 1 false true <|
+  bindY object (.ctor pair #[.fvar x,.fvar x])]
+#guard !accepts #[unary (.dec x 1 true true none (.return x))]
+#guard !checkModule .bits32 (Module.ofProgram globals)
+#guard !checkModule .bits32 {eager with initOrder := []}
+#guard !checkModule .bits32 {eager with initOrder := [`constant,`constant]}
+#guard !checkModule .bits32 {eager with metaOf := fun n => {eager.metaOf n with boxedABI := false}}
+#guard checkModule .bits32 eager
+#guard (match run eager deny (stickyRcPolicy .bits32) 30 (start eager `test #[.erased]) with
+  | some (.terminates #[] 0 .erased) => true
+  | _ => false)
+#guard (match step (Module.ofProgram globals) (stickyRcPolicy .bits32) deny
+    {control := .call `constant #[]} with | .inl (.goesWrong #[]) => true | _ => false)
+
+-- Narrowing never grants permission to discard a heap share, including at
+-- a direct export return where there is no caller's let to check the result.
+#guard (bindParams [] #[param x LCNF.ImpureType.void] #[tagged 7]).toOption ==
+  some [(x,.erased)]
+#guard !(bindParams [] #[param x LCNF.ImpureType.erased] #[ptr 0]).isOk
+#guard !(bindParams [] #[param x object] #[tagged 3]).isOk
+private def narrow := Module.ofProgram ⟨#[fn `narrow #[param x tobject] object (.return x)]⟩
+#guard checkModule .bits32 narrow
+#guard (match run narrow deny (stickyRcPolicy _) 5 (start narrow `narrow #[tagged 1]) with
+  | some (.goesWrong #[]) => true
+  | _ => false)
+
+-- Captured panicCore takes the erased type, a borrowed default and an
+-- owned message. Even a fatal oracle cannot turn this built-in into an abort.
+private def reporter := Module.ofProgram ⟨#[
+  leaf `panicCore #[param x LCNF.ImpureType.erased, param y tobject true, param z object] tobject,
+  fn `report #[param x object] tobject <|
+    .let ⟨z,`z,tobject,.lit (.nat 42)⟩ <|
+      bindY tobject (.fap `panicCore #[.erased,.fvar z,.fvar x])]⟩
+  (fun _ => { publicIO := false })
+#guard checkModule .bits32 reporter
+#guard (match run reporter (fun _ _ _ => .panic "fatal") (stickyRcPolicy .bits32) 12
+    (start reporter `report #[ptr 0] {heap := #[{object := .string "recover"}]}) with
+  | some (.terminates tr 0 (.tagged 42)) =>
+    match publicTrace reporter tr with
+    | #[⟨`panicCore,#[.erased,.tagged 42,.string "recover"],.tagged 42,0⟩] => true
+    | _ => false
+  | _ => false)
+
 -- The reuse continuation is shared by two paths. Only the test's zero
 -- branch may expose the original object as a definite heap operand.
-private def expanded (fast : Arg) : Decl :=
+private def expanded (fast : Arg) (useDefault := false) (otherJoin := false) : Decl :=
   let flag : FVarId := ⟨`flag⟩
   let token : FVarId := ⟨`token⟩
   let b : FVarId := ⟨`b⟩
   let branch := fun (d : FVarId) (k₀ k₁ : Code) =>
     LCNF.Code.cases (.mk `Bool uint8 d #[
-      .ctorAlt ⟨`Bool.false,0,0,0,0⟩ k₀, .ctorAlt ⟨`Bool.true,1,0,0,0⟩ k₁])
-  let k := branch b (.dec token 1 false false (some 1) (.return b)) (.return b)
-  fn `expanded #[param x object] uint8 <|
-    .jp ⟨j,`j,#[param token tobject,param b uint8],uint8,k⟩ <|
+      .ctorAlt ⟨`Bool.false,0,0,0,0⟩ k₀,
+      if useDefault then .default k₁ else .ctorAlt ⟨`Bool.true,1,0,0,0⟩ k₁])
+  let other : FVarId := ⟨`other⟩
+  let next : Code := if otherJoin then .jmp other #[.erased,.fvar b] else .return b
+  let k := branch b (.dec token 1 false false (some 1) next) next
+  let body : Code := .jp ⟨j,`j,#[param token tobject,param b uint8],uint8,k⟩ <|
       .let ⟨flag,`flag,uint8,.isShared x⟩ <|
         branch flag (.jmp j #[fast,.fvar flag])
           (.dec x 1 false false none (.jmp j #[.erased,.fvar flag]))
+  fn `expanded #[param x object] uint8 <| if otherJoin then
+    .jp ⟨other,`other,#[param y tobject,param z uint8],uint8,.return z⟩ body
+    else body
 #guard accepts #[expanded (.fvar x)]
+#guard accepts #[expanded (.fvar x) true true]
 #guard !accepts #[expanded .erased]
 
 private def runExpanded (p : ExclusivityPolicy .bits32) :=
@@ -234,6 +310,21 @@ private def update : State .bits32 :=
     words == #[some 8] && bytes == #[some 9,some 2,some 3,some 4]
   | _ => false)
 
+-- Capture the compiler's real signature as well as testing a synthetic
+-- one. Never run the host panic while checking the modeled return value.
+def reportDefault (msg : String) : Nat := panicCore msg
+
+private def auditReport : CoreM Unit := do
+  let entry := ``reportDefault
+  let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry entry #[]
+  let m := Module.ofProgram art.program
+  unless checkModule .bits32 m do throwError "unexpected panicCore capture"
+  let st := start m entry #[ptr 0] {heap := #[{object := .string "reported"}]}
+  match run m deny (stickyRcPolicy _) 16 st with
+  | some (.terminates #[⟨`panicCore,#[.erased,.tagged 0,.string "reported"],.tagged 0,0⟩]
+      0 (.tagged 0)) => pure ()
+  | _ => throwError "captured panicCore failed to report and resume"
+
 private def rejection (a : WordSize) (p : ImpureProgram) : String := Id.run do
   if !(decide (p.decls.toList.Pairwise fun x y => x.name ≠ y.name)) then return "duplicate"
   for d in p.decls do
@@ -246,6 +337,7 @@ private def rejection (a : WordSize) (p : ImpureProgram) : String := Id.run do
 The compiler installs the implementation of an implemented_by dependency.
 Report the substitution explicitly, and require every requested body to be present. -/
 def audit : CoreM Unit := do
+  auditReport
   let cases := Fir.Validation.Corpus.cases
   let mut seen : List (Name × Array Name) := []
   let mut resolved := 0
@@ -272,7 +364,7 @@ def audit : CoreM Unit := do
       IO.println s!"REJECT {c.id} | {why .bits32 ok32} | {why .bits64 ok64}"
   IO.println s!"Final Impure LCNF ({seen.length} entries, {cases.size} cases): bits32 {pass32}, bits64 {pass64}"
   unless seen.length == 439 && (seen.map Prod.fst).eraseDups.length == 439 &&
-      resolved == 1 && pass32 ≥ 423 && pass64 ≥ 423 do
+      resolved == 1 && pass32 == seen.length && pass64 == seen.length do
     throwError "review capture set, implementation substitutions and checker coverage"
 
 end Fir.LeanIR.Spec.Tests
