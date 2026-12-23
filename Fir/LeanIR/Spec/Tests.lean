@@ -1,0 +1,279 @@
+import Fir.LeanIR.Spec
+import Fir.Validation.Corpus
+import Fir.Compiler.LCNF
+import Lean.Elab.Command
+
+open Lean Fir.LeanIR Fir.LeanIR.Spec
+namespace Fir.LeanIR.Spec.Tests
+
+open Lean.Compiler
+open Lean.Compiler.LCNF.ImpureType (uint8 uint32 tobject object)
+
+private def x : FVarId := ⟨`x⟩
+private def y : FVarId := ⟨`y⟩
+private def j : FVarId := ⟨`j⟩
+private def param (id : FVarId) (t : Expr) (borrow := false) : Param :=
+  ⟨id, id.name, t, borrow⟩
+private def fn (n : Name) (ps : Array Param) (t : Expr) (k : Code) : Decl :=
+  { name := n, params := ps, levelParams := [], type := t, inlineAttr? := none, value := .code k }
+private def leaf (n : Name) (ps : Array Param) (t : Expr) : Decl :=
+  { fn n ps t (.unreach t) with value := .extern ⟨[]⟩ }
+private def bindY (t : Expr) (v : LCNF.LetValue .impure) : Code :=
+  .let ⟨y,`y,t,v⟩ (.return y)
+private def accepts (ds : Array Decl) := checkTypedImpureProgram .bits32 .leanC ⟨ds⟩
+private def ident := fn `plain #[param x tobject] tobject (.return x)
+private def unary (k : Code) := fn `test #[param x tobject] tobject k
+private def spill : LCNF.CtorInfo := ⟨`Synthetic.spill,0,1,0,0⟩
+
+#guard accepts #[ident]
+#guard !accepts #[ident,ident]
+#guard !accepts #[leaf `constant #[] object]
+#guard !accepts #[unary (.jp ⟨j,`j,#[],tobject,.jmp j #[]⟩ (.jmp j #[]))]
+#guard !accepts #[unary (bindY tobject (.reset 1 x))]
+#guard !accepts #[unary (bindY tobject (.reuse x spill true #[.erased]))]
+#guard !accepts #[unary (.dec x 2 true false none (.return x))]
+#guard !accepts #[unary (.dec x 1 true false (some 0) (.return x))]
+#guard !accepts #[fn `test #[param x tobject] uint8 (bindY uint8 (.isShared x))]
+#guard !accepts #[unary (bindY tobject (.fvar x #[]))]
+#guard !accepts #[ident, unary (bindY tobject (.fap `plain #[]))]
+#guard !accepts #[ident, unary (bindY tobject (.pap `plain #[.fvar x]))]
+#guard accepts #[ident, unary (bindY tobject (.pap `plain #[]))]
+#guard !boxedABI (leaf `fake._boxed #[param x object true] object)
+#guard !boxedABI (leaf `fake._boxed #[param x LCNF.ImpureType.void] object)
+#guard accepts #[unary (bindY tobject (.ctor spill #[.fvar x]))]
+#guard layoutFits .bits32 .leanC { spill with usize := 128 }
+#guard !layoutFits .bits64 .leanC { spill with usize := 128 }
+#guard !layoutFits .bits32 .leanC { spill with cidx := 244 }
+#guard layoutFits .bits32 .leanC { spill with cidx := 244, size := 0 }
+
+private def obj : Constructor .bits32 := ⟨0,#[.erased],#[some 8],Array.replicate 4 none⟩
+private def cell : HeapCell .bits32 := { object := .ctor obj }
+private def ptr (l : Nat) : Value .bits32 := .object (.heap l)
+private def frozen := cell.retain maxExactRC
+#guard !(cell.retain (maxExactRC - 1)).frozen && frozen.frozen && !frozen.exclusive
+#guard !frozen.persistent && frozen.retain 1 == frozen
+#guard (release #[frozen] (ptr 0)).toOption == some #[frozen]
+#guard (release #[cell] .erased).isOk && !(release #[cell] .erased false).isOk
+#guard !(release #[cell] .erased true (some 0)).isOk
+#guard !(release #[cell] (ptr 0) true (some 0)).isOk
+#guard (release #[cell, {object := .ctor {obj with objectFields := #[ptr 0]}}]
+         (ptr 1) true (some 1)).toOption.any (·.all fun c => !c.live)
+#guard !(obj.read 2 0 .uint32).isOk && !(obj.write 1 0 (.uint8 5)).isOk
+#guard !(obj.write 2 3 (.uint16 5)).isOk
+#guard (do
+  let c ← obj.write 2 0 (.uint32 0x12345678)
+  let d ← c.write 2 1 (.uint8 0xab)
+  return (← d.read 2 0 .uint32) == .uint32 0x1234ab78 && d.usizeFields == #[some 8]
+  : Exec Bool).toOption == some true
+#guard !(unbox #[{object := .boxed (.uint32 5)}] (ptr 0) .float32).isOk
+#guard (literal (a := .bits32) #[] (.usize 4294967297)).toOption.any (·.2 == .scalar (.usize 1))
+#guard (literal (a := .bits64) #[] (.usize 4294967297)).toOption.any
+  (·.2 == .scalar (.usize 4294967297))
+
+/-- A limit on the test driver only. A timeout fails all outcome tests. -/
+private def run {a : WordSize} (m : Module) (oracle : ExternalOracle a)
+    (policy : ExclusivityPolicy a := stickyRcPolicy a) : Nat → State a → Option (Outcome a)
+  | 0, _ => none
+  | n+1, st => match step m policy oracle st with
+    | .inl o => some o
+    | .inr s => run m oracle policy n s
+
+private def deny {a : WordSize} : ExternalOracle a := fun _ _ _ => .refuse "unexpected"
+private def sample (k : Code) (c : HeapCell .bits32 := cell) : State .bits32 :=
+  { control := .code { env := [(x,ptr 0)] } k, rt.heap := #[c] }
+private def emptyModule := Module.ofProgram ⟨#[]⟩
+private def wrong (s : State .bits32) : Bool :=
+  match step emptyModule (stickyRcPolicy _) deny s with
+  | .inl (.goesWrong _) => true
+  | _ => false
+
+#guard wrong (sample (.unreach tobject))
+#guard wrong (sample (.cases ⟨`T,tobject,x,#[.ctorAlt {spill with cidx := 1} (.return x)]⟩))
+#guard wrong (sample (.del x (.return x)) frozen)
+#guard wrong (sample (.del x (.return x)) {cell with persistent := true, rc := 0})
+#guard wrong (sample (.del x (.return x)) {cell with rc := 2})
+#guard wrong (sample (.oset x 0 .erased (.return x)) {cell with rc := 2})
+#guard (match step emptyModule (stickyRcPolicy _) deny (sample (.del x (.return x))) with
+  | .inr s => s.rt.heap[0]?.any (fun c => !c.live)
+  | _ => false)
+
+private def sharedResult (p : ExclusivityPolicy .bits32) (c := cell) :=
+  match run emptyModule deny p 4 (sample (bindY uint8 (.isShared x)) c) with
+  | some (.terminates _ _ (.scalar (.uint8 b))) => some b
+  | _ => none
+#guard sharedResult (stickyRcPolicy _) == some 0
+#guard sharedResult (alwaysShared _) == some 1
+#guard sharedResult (stickyRcPolicy _) frozen == some 1
+
+private def boxed (a : WordSize) : Bool :=
+  let m := Module.ofProgram ⟨#[fn `box #[param x uint32] tobject (bindY tobject (.box uint32 x))]⟩
+  match run m deny (stickyRcPolicy a) 6 (start m `box #[.scalar (.uint32 8)]) with
+  | some (.terminates _ _ (.scalar (.uint32 8))) => a == .bits32
+  | some (.terminates _ _ (.tagged 8)) => a == .bits64
+  | _ => false
+#guard boxed .bits32 && boxed .bits64
+
+private def tagged (n : UInt8) : Value .bits32 :=
+  .object (.tagged n.toNat (Nat.le_trans (Nat.le_of_lt n.toNat_lt) (by decide)))
+
+-- One real call, including return through a saved bind and a lexical jump.
+private def calls := Module.ofProgram ⟨#[ident, unary <|
+  .jp ⟨j,`j,#[],tobject,.return x⟩
+    (.let ⟨y,`y,tobject,.fap `plain #[.fvar x]⟩ (.jmp j #[]))]⟩
+#guard accepts calls.program.decls
+#guard (match run calls deny (stickyRcPolicy _) 12 (start calls `test #[tagged 6]) with
+  | some (.terminates #[] 0 (.tagged 6)) => true
+  | _ => false)
+
+private def first := fn `first #[param x tobject,param y tobject] tobject (.return x)
+private def closures := Module.ofProgram ⟨#[first,ident]⟩
+private def partialCall (rc : Nat) (fixed : Array (Value .bits32)) (args : Array (Value .bits32)) :=
+  applyClosure closures { control := .apply (ptr 1) args
+                          rt.heap := #[cell, { object := .closure `first 2 fixed, rc }] } (ptr 1) args
+#guard (partialCall 1 #[ptr 0] #[.erased]).toOption.any fun st =>
+  st.rt.heap[0]?.any (·.rc == 1) && st.rt.heap[1]?.any (!·.live)
+#guard (partialCall 2 #[ptr 0] #[.erased]).toOption.any fun st =>
+  st.rt.heap[0]?.any (·.rc == 2) && st.rt.heap[1]?.any (·.rc == 1)
+#guard (partialCall 1 #[] #[ptr 0]).toOption.any fun st =>
+  st.rt.heap[2]?.any (·.object == .closure `first 2 #[ptr 0])
+#guard (partialCall 1 #[ptr 0] #[.erased,ptr 0]).toOption.any fun st =>
+  (st.roots closures {}).owned == [0,0]
+-- first plain erased 9 returns plain and resumes by applying it to 9.
+private def over : State .bits32 :=
+  { control := .apply (ptr 1) #[.erased,tagged 9]
+    rt.heap := #[{object := .closure `plain 1 #[]}, {object := .closure `first 2 #[ptr 0]}] }
+#guard (match run closures deny (stickyRcPolicy _) 12 over with
+  | some (.terminates #[] 0 (.tagged 9)) => true
+  | _ => false)
+
+private def effect := leaf `effect #[param x object] object
+private def visible := Module.ofProgram ⟨#[effect]⟩ (fun _ => { publicIO := true })
+private def mutate : ExternalOracle .bits32 := fun _ h w =>
+  .ok (ptr 0) (h.setIfInBounds 0 { object := .string "after" }) (w+1)
+private def before : State .bits32 :=
+  start visible `effect #[ptr 0] {heap := #[{object := .string "before"}]}
+#guard (match run visible mutate (stickyRcPolicy _) 4 before with
+  | some (.terminates #[⟨`effect,#[.string "before"],.string "after",1⟩] 1 (.string "after")) => true
+  | _ => false)
+#guard (match run visible deny (stickyRcPolicy _) 4 before with
+  | some (.definedFail #[] 0 (.externalRefusal `effect "unexpected")) => true
+  | _ => false)
+#guard (match run (Module.ofProgram visible.program) mutate (stickyRcPolicy _) 4 before with
+  | some (.goesWrong #[]) => true
+  | _ => false)
+
+private def constant := fn `constant #[] object (bindY object (.lit (.str "static")))
+private def constantCall (kind : DeclInitClass) : Bool := Id.run do
+  let m := Module.ofProgram ⟨#[constant]⟩ (fun _ => { initClass := kind })
+  let mut st : State .bits32 := start m `constant #[]
+  for _ in [:5] do
+    let .inr next := step m (stickyRcPolicy _) deny st | return false
+    st := next
+  return st.rt.heap[0]?.any (·.persistent) && st.rt.globals.contains (`constant,ptr 0) ==
+    (kind == .closedLazy)
+#guard constantCall .closedLazy && constantCall .simpleGround
+
+private def initModule := Module.ofProgram
+  ⟨#[constant, leaf `load #[param x LCNF.ImpureType.erased] object,
+     leaf `imported #[param x LCNF.ImpureType.erased] object,
+     leaf `effect #[param x LCNF.ImpureType.erased] object]⟩
+  (fun n => match n with
+    | `imported => { initClass := .moduleInit, publicIO := true }
+    | `effect => { initClass := .initEffect, publicIO := true }
+    | `constant => { initClass := .ioInit, initializer? := some `load }
+    | _ => { publicIO := true })
+  [`imported,`effect,`constant]
+
+private def boot (fail : Bool) : ExternalOracle .bits32 := fun q h w => Id.run do
+  if fail && q.name == `effect then return .panic "during init"
+  let (h,v) := if q.name == `load then alloc h (.string "from IO") else (h,.erased)
+  let (h,r) := alloc h (.ctor ⟨0,#[v],#[],#[]⟩)
+  return .ok r h (w+1)
+#guard (match run initModule (boot false) (stickyRcPolicy _) 16 (start initModule `constant #[]) with
+  | some (.terminates tr 3 (.string "from IO")) => tr.map (·.name) == #[`imported,`effect,`load]
+  | _ => false)
+#guard (match run initModule (boot true) (stickyRcPolicy _) 16 (start initModule `constant #[]) with
+  | some (.definedFail tr 1 (.panic "during init")) => tr.map (·.name) == #[`imported]
+  | _ => false)
+
+-- The reuse continuation is shared by two paths. Only the test's zero
+-- branch may expose the original object as a definite heap operand.
+private def expanded (fast : Arg) : Decl :=
+  let flag : FVarId := ⟨`flag⟩
+  let token : FVarId := ⟨`token⟩
+  let b : FVarId := ⟨`b⟩
+  let branch := fun (d : FVarId) (k₀ k₁ : Code) =>
+    LCNF.Code.cases (.mk `Bool uint8 d #[
+      .ctorAlt ⟨`Bool.false,0,0,0,0⟩ k₀, .ctorAlt ⟨`Bool.true,1,0,0,0⟩ k₁])
+  let k := branch b (.dec token 1 false false (some 1) (.return b)) (.return b)
+  fn `expanded #[param x object] uint8 <|
+    .jp ⟨j,`j,#[param token tobject,param b uint8],uint8,k⟩ <|
+      .let ⟨flag,`flag,uint8,.isShared x⟩ <|
+        branch flag (.jmp j #[fast,.fvar flag])
+          (.dec x 1 false false none (.jmp j #[.erased,.fvar flag]))
+#guard accepts #[expanded (.fvar x)]
+#guard !accepts #[expanded .erased]
+
+private def runExpanded (p : ExclusivityPolicy .bits32) :=
+  let m := Module.ofProgram ⟨#[expanded (.fvar x)]⟩
+  match run m deny p 14 (start m `expanded #[ptr 0] {heap := #[cell]}) with
+  | some (.terminates _ _ (.scalar (.uint8 b))) => some b
+  | _ => none
+#guard runExpanded (stickyRcPolicy _) == some 0
+#guard runExpanded (alwaysShared _) == some 1
+
+-- Sibling writes leave the unchanged word and high bytes intact.
+private def update : State .bits32 :=
+  let code : Code := .oset x 0 (.fvar j) <| .setTag x 4 <|
+    .sset x 2 0 y uint8 (.return x)
+  let c := { obj with scalarBytes := #[some 1,some 2,some 3,some 4] }
+  { control := .code {env := [(x,ptr 0),(y,.scalar (.uint8 9)),(j,tagged 5)]} code
+    rt.heap := #[{object := .ctor c}] }
+#guard (match run emptyModule deny (stickyRcPolicy _) 6 update with
+  | some (.terminates _ _ (.ctor 4 [.tagged 5] words bytes)) =>
+    words == #[some 8] && bytes == #[some 9,some 2,some 3,some 4]
+  | _ => false)
+
+private def rejection (a : WordSize) (p : ImpureProgram) : String := Id.run do
+  if !(decide (p.decls.toList.Pairwise fun x y => x.name ≠ y.name)) then return "duplicate"
+  for d in p.decls do
+    if !ImpureHygiene.declHygienic d then return s!"hygiene: {d.name}"
+  for d in p.decls do
+    if let .error why := Check.declaration a .leanC p d then return s!"{why}: {d.name}"
+  return "unclassified"
+
+/-- Audit each distinct capture once, isolating compiler state across entries.
+The compiler installs the implementation of an implemented_by dependency.
+Report the substitution explicitly, and require every requested body to be present. -/
+def audit : CoreM Unit := do
+  let cases := Fir.Validation.Corpus.cases
+  let mut seen : List (Name × Array Name) := []
+  let mut resolved := 0
+  let mut pass32 := 0
+  let mut pass64 := 0
+  for c in cases do
+    let key := (c.entry,c.dependencies)
+    if seen.contains key then continue
+    seen := key :: seen
+    let env ← getEnv
+    let deps := c.dependencies.map fun n => (Lean.Compiler.getImplementedBy? env n).getD n
+    if deps != c.dependencies then
+      resolved := resolved + 1
+      IO.println s!"RESOLVED {c.id} | {c.dependencies} → {deps}"
+    let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry c.entry deps
+    unless art.program.contains c.entry && deps.all art.program.contains do
+      throwError "incomplete capture at {c.id}"
+    let ok32 := checkTypedImpureProgram .bits32 .leanC art.program
+    let ok64 := checkTypedImpureProgram .bits64 .leanC art.program
+    if ok32 then pass32 := pass32 + 1
+    if ok64 then pass64 := pass64 + 1
+    if !ok32 || !ok64 then
+      let why := fun a ok => if ok then "ok" else rejection a art.program
+      IO.println s!"REJECT {c.id} | {why .bits32 ok32} | {why .bits64 ok64}"
+  IO.println s!"Final Impure LCNF ({seen.length} entries, {cases.size} cases): bits32 {pass32}, bits64 {pass64}"
+  unless seen.length == 439 && (seen.map Prod.fst).eraseDups.length == 439 &&
+      resolved == 1 && pass32 ≥ 423 && pass64 ≥ 423 do
+    throwError "review capture set, implementation substitutions and checker coverage"
+
+end Fir.LeanIR.Spec.Tests
+run_cmd Lean.Elab.Command.liftCoreM Fir.LeanIR.Spec.Tests.audit

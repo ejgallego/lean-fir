@@ -1,0 +1,435 @@
+import Fir.LeanIR.Spec.Check
+
+/-! One total transition of the final impure machine. Calls and returns are
+separate controls, so there is no recursion budget on a program. Heap walks
+use the arena size as a bound on the height of an acyclic ownership graph. -/
+namespace Fir.LeanIR.Spec
+open Lean Lean.Compiler
+
+variable {a : WordSize}
+
+inductive Fault where
+  | invalid
+  | failure (why : Fir.Compiler.DefinedFailure)
+  deriving Repr
+
+abbrev Exec := Except Fault
+
+def ensure (condition : Bool) : Exec Unit :=
+  if condition then .ok () else .error .invalid
+
+def need {α : Type} : Option α → Exec α
+  | some x => .ok x
+  | none => .error .invalid
+
+def live (h : Heap a) (l : Location) : Exec (HeapCell a) := do
+  let c ← need h[l]?
+  ensure c.live
+  return c
+
+def tag (n : Nat) : Exec (Value a) :=
+  if b : n ≤ a.maxTaggedPayload then .ok (.object (.tagged n b)) else .error .invalid
+
+def alloc (h : Heap a) (obj : HeapObject a) : Heap a × Value a :=
+  (h.push { object := obj }, .object (.heap h.size))
+
+def retains (h : Heap a) (v : Value a) (n : Nat := 1) (check : Bool := true) :
+    Exec (Heap a) := do
+  ensure (n > 0)
+  match v with
+  | .scalar _ => throw .invalid
+  | .erased | .object (.tagged ..) => ensure check; return h
+  | .object (.heap l) => return h.setIfInBounds l ((← live h l).retain n)
+
+private def releaseAt : Nat → Heap a → Value a → Exec (Heap a)
+  | _, _, .scalar _ => .error .invalid
+  | _, h, .erased | _, h, .object (.tagged ..) => .ok h
+  | 0, _, .object (.heap _) => .error .invalid
+  | depth+1, h, .object (.heap l) => do
+    let c ← live h l
+    if c.persistent || c.frozen then return h
+    ensure (c.rc > 0)
+    if c.rc > 1 then return h.setIfInBounds l { c with rc := c.rc - 1 }
+    let h := h.setIfInBounds l { c with live := false, rc := 0 }
+    c.object.fields.foldlM (releaseAt depth) h
+
+def release (h : Heap a) (v : Value a) (check : Bool := true)
+    (known : Option Nat := none) : Exec (Heap a) := do
+  if let some n := known then
+    let .ctor c := (← live h (← need v.loc?)).object | throw .invalid
+    ensure (n == c.objectFields.size)
+  else if !check then ensure v.loc?.isSome
+  releaseAt h.size h v
+
+private def persistAt : Nat → Heap a → Value a → Exec (Heap a)
+  | _, h, .erased | _, h, .scalar _ | _, h, .object (.tagged ..) => .ok h
+  | 0, _, .object (.heap _) => .error .invalid
+  | depth+1, h, .object (.heap l) => do
+    let c ← live h l
+    if c.persistent then return h
+    let h := h.setIfInBounds l { c with persistent := true, rc := 0, frozen := false }
+    c.object.fields.foldlM (persistAt depth) h
+
+private def observeAt : Nat → Heap a → Value a → Exec (ObservableValue a)
+  | _, _, .erased => .ok .erased
+  | _, _, .scalar s => .ok (.scalar s)
+  | _, _, .object (.tagged n _) => .ok (.tagged n)
+  | 0, _, .object (.heap _) => .error .invalid
+  | depth+1, h, .object (.heap l) => do
+    match (← live h l).object with
+    | .ctor c => return .ctor c.tag (← c.objectFields.toList.mapM (observeAt depth h)) c.usizeFields c.scalarBytes
+    | .array xs => return .array (← xs.toList.mapM (observeAt depth h))
+    | .boxed s => return .scalar s
+    | .closure f .. => return .closure f
+    | .string s => return .string s
+    | .natural n => return .natural n
+    | .integer i => return .integer i
+    | .byteArray b => return .byteArray b
+    | .opaque n => return .opaque n
+
+def observe (h : Heap a) (v : Value a) := observeAt h.size h v
+
+def Value.matchesType (v : Value a) (t : ImpureType) : Bool :=
+  match v with
+  | .object (.heap _) => t == .object || t == .tobject
+  | .object (.tagged ..) => t == .tagged || t == .tobject
+  | .erased => t.isObjectField && t != .object || t == .void
+  | .scalar s => t == .scalar s.type
+
+def Scope.get (s : Scope a) (x : FVarId) := need (s.env.lookup x)
+def Scope.arg (s : Scope a) : Arg → Exec (Value a)
+  | .erased => .ok .erased
+  | .fvar x => s.get x
+
+def bindParams (base : Env a) (ps : Array Param) (vs : Array (Value a)) : Exec (Env a) := do
+  ensure (ps.size == vs.size)
+  let mut env := base
+  for p in ps, v in vs do
+    let t ← need (ImpureType.ofExpr? p.type)
+    ensure (v.matchesType t)
+    env := (p.fvarId, v) :: env
+  return env
+
+def ctorAt (h : Heap a) (v : Value a) : Exec (Constructor a) := do
+  let .ctor c := (← live h (← need v.loc?)).object | throw .invalid
+  return c
+
+def modifyCtor (h : Heap a) (v : Value a) (f : Constructor a → Exec (Constructor a)) :
+    Exec (Heap a) := do
+  let l ← need v.loc?
+  let c ← live h l
+  ensure c.exclusive
+  let .ctor obj := c.object | throw .invalid
+  return h.setIfInBounds l { c with object := .ctor (← f obj) }
+
+def Constructor.usizeIndex (c : Constructor a) (i : Nat) : Exec Nat := do
+  ensure (c.objectFields.size ≤ i && i < c.objectFields.size + c.usizeFields.size)
+  return i - c.objectFields.size
+
+def Constructor.width (c : Constructor a) (slot off : Nat) (ty : ScalarType) : Exec Nat := do
+  let n := ty.byteWidth a
+  ensure (ty != .usize && slot == c.objectFields.size + c.usizeFields.size &&
+    off + n ≤ c.scalarBytes.size)
+  return n
+
+def Constructor.read (c : Constructor a) (slot off : Nat) (ty : ScalarType) :
+    Exec (ScalarValue a) := do
+  let n ← c.width slot off ty
+  let mut bits := 0
+  for i in [:n] do
+    let b ← need (← need c.scalarBytes[off+i]?)
+    bits := bits + b.toNat * 256^i
+  return .ofBits bits ty
+
+def Constructor.write (c : Constructor a) (slot off : Nat) (v : ScalarValue a) :
+    Exec (Constructor a) := do
+  let n ← c.width slot off v.type
+  let mut bytes := c.scalarBytes
+  for i in [:n] do
+    bytes := bytes.setIfInBounds (off+i) (some (v.bits / 256^i).toUInt8)
+  return { c with scalarBytes := bytes }
+
+def literal (h : Heap a) (l : LCNF.LitValue) : Exec (Heap a × Value a) := do
+  match l with
+  | .nat n =>
+    if n ≤ a.maxTaggedPayload then return (h, ← tag n)
+    return alloc h (.natural n)
+  | .str s => return alloc h (.string s)
+  | .uint8 v => return (h, .scalar (.uint8 v))
+  | .uint16 v => return (h, .scalar (.uint16 v))
+  | .uint32 v => return (h, .scalar (.uint32 v))
+  | .uint64 v => return (h, .scalar (.uint64 v))
+  | .usize v => return (h, .scalar (.usize (BitVec.ofNat _ v.toNat)))
+
+def unbox (h : Heap a) (v : Value a) (ty : ScalarType) : Exec (ScalarValue a) := do
+  match v with
+  | .object (.tagged p _) =>
+    ensure (ty.boxIsTagged a && p < 256 ^ ty.byteWidth a)
+    return .ofBits p ty
+  | .object (.heap l) =>
+    let .boxed s := (← live h l).object | throw .invalid
+    ensure (s.type == ty)
+    return s
+  | _ => throw .invalid
+
+def discriminator (h : Heap a) : Value a → Exec Nat
+  | .object (.tagged n _) => .ok n
+  | .object (.heap l) => do return (← ctorAt h (.object (.heap l))).tag
+  | .scalar (.uint8 n) => .ok n.toNat
+  | .scalar (.uint16 n) => .ok n.toNat
+  | .scalar (.uint32 n) => .ok n.toNat
+  | _ => .error .invalid
+
+def start (m : Module) (entry : Name) (args : Array (Value a)) (rt : Runtime a := {}) :
+    State a := { control := .initialize m.initOrder entry args, rt }
+
+private def continueLet (st : State a) (s : Scope a) (x : FVarId) (t : ImpureType)
+    (k : Code) (v : Value a) : Exec (State a) := do
+  ensure (v.matchesType t)
+  return { st with control := .code { s with env := (x,v) :: s.env } k }
+
+private def evalLet (m : Module) (policy : ExclusivityPolicy a)
+    (st : State a) (s : Scope a) (d : LCNF.LetDecl .impure) (k : Code) :
+    Exec (State a) := do
+  let t ← need (ImpureType.ofExpr? d.type)
+  let h := st.rt.heap
+  let suspend := fun ctrl => { st with control := ctrl, frames := .bind s d.fvarId t k :: st.frames }
+  let (h,v) ← match d.value with
+    | .fap f xs => return suspend (.call f (← xs.mapM s.arg))
+    | .fvar x xs => return suspend (.apply (← s.get x) (← xs.mapM s.arg))
+    | .pap f xs => do
+      let decl ← need (m.program.findDecl? f)
+      ensure ((m.metaOf f).boxedABI && boxedABI decl && xs.size < decl.params.size)
+      let args ← xs.mapM s.arg
+      let _ ← bindParams [] (decl.params.extract 0 xs.size) args
+      pure (alloc h (.closure f decl.params.size args))
+    | .lit l => literal h l
+    | .erased => pure (h, .erased)
+    | .ctor i xs => do
+      ensure (layoutFits a .leanC i && xs.size == i.size)
+      if i.isRef then
+        pure (alloc h (.ctor ⟨i.cidx, ← xs.mapM s.arg, Array.replicate i.usize none,
+          Array.replicate i.ssize none⟩))
+      else pure (h, ← tag i.cidx)
+    | .oproj i x => do pure (h, ← need (← ctorAt h (← s.get x)).objectFields[i]?)
+    | .uproj i x => do
+      let c ← ctorAt h (← s.get x)
+      let i ← c.usizeIndex i
+      pure (h, .scalar (.usize (← need (← need c.usizeFields[i]?))))
+    | .sproj i off x => do
+      let .scalar ty := t | throw .invalid
+      pure (h, .scalar (← (← ctorAt h (← s.get x)).read i off ty))
+    | .box e x => do
+      let .scalar v ← s.get x | throw .invalid
+      ensure (ImpureType.ofExpr? e == some (.scalar v.type))
+      if v.type.boxIsTagged a then pure (h, ← tag v.bits)
+      else pure (alloc h (.boxed v))
+    | .unbox x => do
+      let .scalar ty := t | throw .invalid
+      pure (h, .scalar (← unbox h (← s.get x) ty))
+    | .isShared x => do
+      let c ← live h (← need (← s.get x).loc?)
+      pure (h, .scalar (.uint8 (if policy.choose c then 0 else 1)))
+    | .reset .. | .reuse .. => throw .invalid
+  continueLet { st with rt.heap := h } s d.fvarId t k v
+
+private def runCode (m : Module) (policy : ExclusivityPolicy a)
+    (st : State a) (s : Scope a) (body : Code) : Exec (State a) := do
+  let h := st.rt.heap
+  let next := fun k heap => { st with rt.heap := heap, control := .code s k }
+  match body with
+  | .let d k => evalLet m policy st s d k
+  | .jp d k =>
+    let binder : Join a := ⟨d, s.env, s.joins⟩
+    return { st with control := .code { s with joins := (d.fvarId,binder) :: s.joins } k }
+  | .jmp j args =>
+    let jc ← need (s.joins.lookup j)
+    let env ← bindParams jc.env jc.decl.params (← args.mapM s.arg)
+    return { st with control := .code ⟨env, jc.joins⟩ jc.decl.value }
+  | .return x => return { st with control := .ret (← s.get x) }
+  | .unreach _ => throw .invalid
+  | .cases cs =>
+    let discr ← s.get cs.discr
+    let n ← discriminator h discr
+    let alt ← need (cs.alts.find? fun
+      | .ctorAlt i _ => i.cidx == n
+      | .default _ => true)
+    -- The checker refines a tobj discriminator in reference alternatives.
+    if let .ctorAlt info _ := alt then
+      if info.isRef then ensure discr.loc?.isSome
+    return next alt.getCode h
+  | .inc x n check persistent k =>
+    if persistent then return next k h
+    return next k (← retains h (← s.get x) n check)
+  | .dec x n check persistent count k =>
+    ensure (n == 1)
+    if persistent then return next k h
+    return next k (← release h (← s.get x) check count)
+  | .del x k =>
+    let v ← s.get x
+    if let .erased := v then return next k h
+    let l ← need v.loc?
+    let c ← live h l
+    let .ctor _ := c.object | throw .invalid
+    ensure c.exclusive
+    return next k (h.setIfInBounds l { c with rc := 0, live := false })
+  | .oset x i y k =>
+    let v ← s.arg y
+    if let .scalar _ := v then throw .invalid
+    let heap ← modifyCtor h (← s.get x) fun c => do
+      ensure (i < c.objectFields.size)
+      return { c with objectFields := c.objectFields.setIfInBounds i v }
+    return next k heap
+  | .uset x i y k =>
+    let .scalar (.usize v) ← s.get y | throw .invalid
+    let heap ← modifyCtor h (← s.get x) fun c => do
+      let idx ← c.usizeIndex i
+      return { c with usizeFields := c.usizeFields.setIfInBounds idx (some v) }
+    return next k heap
+  | .sset x i off y ty k =>
+    let .scalar v ← s.get y | throw .invalid
+    ensure (ImpureType.ofExpr? ty == some (.scalar v.type))
+    return next k (← modifyCtor h (← s.get x) (·.write i off v))
+  | .setTag x n k =>
+    ensure (n ≤ ObjectLayoutLimits.leanC.maxHeapCtorTag)
+    return next k (← modifyCtor h (← s.get x) fun c => .ok { c with tag := n })
+
+/-- Transfer the captured shares when consuming the last closure reference.
+A shared closure keeps its own shares, so the callee needs fresh ones. -/
+def applyClosure (m : Module) (st : State a) (v : Value a) (args : Array (Value a)) :
+    Exec (State a) := do
+  let loc ← need v.loc?
+  let c ← live st.rt.heap loc
+  let .closure f arity fixed := c.object | throw .invalid
+  let d ← need (m.program.findDecl? f)
+  ensure (!args.isEmpty && (m.metaOf f).boxedABI && boxedABI d &&
+    d.params.size == arity && fixed.size < arity)
+  let all := fixed ++ args
+  let _ ← bindParams [] (d.params.extract 0 all.size) (all.extract 0 arity)
+  let h ← if c.exclusive then
+      pure (st.rt.heap.setIfInBounds loc { c with live := false, rc := 0 })
+    else do
+      let h ← fixed.foldlM (fun h x => retains h x) st.rt.heap
+      release h v
+  if all.size < arity then
+    let (heap, w) := alloc h (.closure f arity all)
+    return { st with control := .ret w, rt.heap := heap }
+  let frames := if arity < all.size then .apply (all.extract arity all.size) :: st.frames
+    else st.frames
+  return { st with control := .call f (all.extract 0 arity), frames, rt.heap := h }
+
+/-- The oracle sees logical arguments, including the erasure metadata. Filtering
+physical arguments for an external C call is the job of its ABI adapter. -/
+def external (oracle : ExternalOracle a) (req : Request a) (rt : Runtime a) :
+    Exec (Runtime a × Value a) := do
+  match oracle req rt.heap rt.world with
+  | .refuse reason => throw (.failure (.externalRefusal req.name reason))
+  | .panic msg => throw (.failure (.panic msg))
+  | .ok v h w =>
+    ensure (v.matchesType req.result && rt.heap.size ≤ h.size)
+    if !req.publicIO then
+      ensure (w == rt.world)
+      return ({ rt with heap := h }, v)
+    let event := Event.mk req.name (← req.args.mapM (observe rt.heap)) (← observe h v) w
+    return ({ rt with heap := h, world := w, trace := rt.trace.push event }, v)
+
+private def invoke (m : Module) (oracle : ExternalOracle a) (st : State a)
+    (f : Name) (args : Array (Value a)) : Exec (State a) := do
+  let d ← need (m.program.findDecl? f)
+  let env ← bindParams [] d.params args
+  let md := m.metaOf f
+  let mut frames := st.frames
+  match md.initClass with
+  | .simpleGround =>
+    ensure args.isEmpty
+    frames := .ground :: frames
+  | .closedLazy | .ioInit =>
+    ensure args.isEmpty
+    if let some v := st.rt.globals.lookup f then return { st with control := .ret v }
+    if md.initClass == .ioInit then throw .invalid
+    frames := .cache f :: frames
+  | .regular | .initEffect | .moduleInit => pure ()
+  match d.value with
+  | .code body => return { st with control := .code { env } body, frames }
+  | .extern attr =>
+    let req := Request.mk f d.params (← need (ImpureType.ofExpr? d.type)) args md.publicIO attr
+    let (rt, v) ← external oracle req st.rt
+    return ⟨.ret v, frames, rt⟩
+
+def cache (rt : Runtime a) (name : Name) (v : Value a) : Exec (Runtime a) := do
+  let h ← persistAt rt.heap.size rt.heap v
+  return { rt with heap := h, globals := (name,v) :: rt.globals }
+
+/-- Import ordering and which globals are eager come from the module.
+Initializer functions take at most an erased world argument. -/
+private def initNext (m : Module) (st : State a) (names : List Name) (entry : Name)
+    (args : Array (Value a)) : Exec (State a) := do
+  let n :: rest := names | return { st with control := .call entry args }
+  let md := m.metaOf n
+  let fn ← match md.initClass with
+    | .ioInit => need md.initializer?
+    | .initEffect | .moduleInit | .simpleGround | .closedLazy => pure n
+    | .regular => throw .invalid
+  let d ← need (m.program.findDecl? fn)
+  ensure (d.params.size ≤ 1 && d.params.all fun p => (ImpureType.ofExpr? p.type).any fun t =>
+    t == .void || t == .erased)
+  let frames := Frame.init n md.initClass rest entry args :: st.frames
+  return { st with control := .call fn (Array.replicate d.params.size .erased), frames }
+
+/-- IO initializers use Lean's one-field ok/error constructor. An error
+aborts the schedule before the entry can observe a partial initialization. -/
+private def finishInit (m : Module) (rt : Runtime a) (name : Name)
+    (kind : DeclInitClass) (v : Value a) : Exec (Runtime a) := do
+  match kind with
+  | .closedLazy | .simpleGround => return rt
+  | .regular => throw .invalid
+  | .ioInit | .initEffect | .moduleInit =>
+    let obj ← ctorAt rt.heap v
+    ensure (obj.objectFields.size == 1 && obj.tag ≤ 1)
+    if obj.tag == 1 then throw (.failure (.externalRefusal name "initialization failed"))
+    let mut rt := rt
+    if kind == .ioInit then
+      let d ← need (m.program.findDecl? name)
+      let val ← need obj.objectFields[0]?
+      let t ← need (ImpureType.ofExpr? d.type)
+      let val ← match t with
+        | .scalar ty => do pure (Value.scalar (← unbox rt.heap val ty))
+        | _ => pure val
+      ensure (val.matchesType t)
+      rt ← cache rt name val
+    return { rt with heap := ← release rt.heap v }
+
+abbrev Transition (a : WordSize) := Sum (Outcome a) (State a)
+
+private def advance (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
+    (st : State a) : Exec (Transition a) := do
+  match st.control with
+  | .initialize ns e xs => return .inr (← initNext m st ns e xs)
+  | .call f xs => return .inr (← invoke m oracle st f xs)
+  | .apply v xs => return .inr (← applyClosure m st v xs)
+  | .code s k => return .inr (← runCode m policy st s k)
+  | .ret v =>
+    let frame :: frames := st.frames
+      | return .inl (.terminates st.rt.trace st.rt.world (← observe st.rt.heap v))
+    let parent := { st with frames }
+    match frame with
+    | .bind s x t k => return .inr (← continueLet parent s x t k v)
+    | .apply xs => return .inr { parent with control := .apply v xs }
+    | .ground =>
+      -- Static ground data have permanent storage, without a lazy global slot.
+      let heap ← persistAt st.rt.heap.size st.rt.heap v
+      return .inr { parent with rt.heap := heap }
+    | .cache f => return .inr { parent with rt := ← cache st.rt f v }
+    | .init n kind ns e xs =>
+      return .inr ⟨.initialize ns e xs, frames, ← finishInit m st.rt n kind v⟩
+
+/-- No fuel, invented exhaustion or terminal case for divergence. Infinite
+executions are paths in this transition system. -/
+def step (m : Module) (policy : ExclusivityPolicy a) (oracle : ExternalOracle a)
+    (st : State a) : Transition a :=
+  match advance m policy oracle st with
+  | .ok result => result
+  | .error .invalid => .inl (.goesWrong st.rt.trace)
+  | .error (.failure why) => .inl (.definedFail st.rt.trace st.rt.world why)
+
+end Fir.LeanIR.Spec
