@@ -1033,6 +1033,17 @@ theorem allocateClosure_liveHeapRel
       witnessWellFormed
       locationsBeforeNext := ?_
       releaseFuelBound := ?_
+      finiteRefCounts := by
+        intro location cell found live
+        by_cases isNew : location = runtime.nextLocation
+        · subst location
+          have cellEq : cell = semanticClosureCell function arity semantic := by
+            simpa [semanticClosureResult, findCell?] using found.symm
+          subst cell
+          simp [semanticClosureCell]
+        · have oldFound : findCell? runtime.heap location = some cell := by
+            simpa [semanticClosureResult, findCell?, isNew, Ne.symm isNew] using found
+          exact related.finiteRefCounts location cell oldFound live
       descriptorsOwned := ?_
       descriptorRegion
       descriptorDisjoint

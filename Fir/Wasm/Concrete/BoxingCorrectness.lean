@@ -615,6 +615,17 @@ theorem allocateBoxedScalar_liveHeapRel
     witnessWellFormed
     locationsBeforeNext := ?_
     releaseFuelBound := ?_
+    finiteRefCounts := by
+      intro location cell found live
+      by_cases isNew : location = runtime.nextLocation
+      · subst location
+        have cellEq : cell = semanticBoxCell scalar := by
+          simpa [semanticBoxResult, findCell?] using found.symm
+        subst cell
+        simp [semanticBoxCell]
+      · have oldFound : findCell? runtime.heap location = some cell := by
+          simpa [semanticBoxResult, findCell?, isNew, Ne.symm isNew] using found
+        exact related.finiteRefCounts location cell oldFound live
     descriptorsOwned := ?_
     descriptorRegion
     descriptorDisjoint

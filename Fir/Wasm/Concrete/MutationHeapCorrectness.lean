@@ -523,6 +523,7 @@ theorem LiveHeapRel.writeTag_refines_with_capacity
       obtain ⟨nextRuntime, semanticSet, heapRelated⟩ :=
         related.setCell_of_headerWrite mapped found descriptor oldRawRead resultEq
           headerInBounds headerWrite (by simp [updatedEq]) finalValid targetAfter
+          (fun _ => related.finiteRefCounts location cell found live)
       have sourceOperation :
           Fir.LeanIR.Impure.setTag runtime (.object (.heap location)) tag =
             .ok nextRuntime := by

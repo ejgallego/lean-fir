@@ -559,7 +559,30 @@ theorem LiveHeapRel.setCell_of_targetMutation
     have allocationFrame := frame.other other
       promotedHeader.allocationBytes.toNat disjoint
     exact promoted.allocationFrame promotedHeaderRead allocationFrame
+  have replacementFinite :
+      replacement.live = true → replacement.rc ≤ stickyRefCountThreshold := by
+    intro replacementLive
+    have liveTarget := targetRelated.live_of_eq_true replacementLive
+    obtain ⟨afterHeader, afterHeaderRead, afterRefCount, _⟩ :=
+      liveTarget.sharingHeader
+    rw [frame.targetLiveHeader] at afterHeaderRead
+    obtain ⟨mappedCell, mappedFound, cellRelation⟩ :=
+      related.concreteToSemantic location address mapped
+    rw [found] at mappedFound
+    have cellEq := Option.some.inj mappedFound
+    subst mappedCell
+    cases cellRelation with
+    | live beforeLive =>
+        obtain ⟨beforeHeader, beforeHeaderRead, beforeRefCount, _⟩ :=
+          beforeLive.sharingHeader
+        rw [afterHeaderRead] at beforeHeaderRead
+        have headerEq := Except.ok.inj beforeHeaderRead
+        rw [← afterRefCount, headerEq, beforeRefCount]
+        exact related.finiteRefCounts location cell found beforeLive.live_eq_true
+    | dead _ _ _ deadCell =>
+        rw [deadCell.readLiveHeader_eq] at afterHeaderRead
+        contradiction
   exact related.setCell_of_frames mapped found frame.cursor finalValid targetRelated
-    descriptorRegion descriptorDisjoint cellFrame promotedFrame
+    descriptorRegion descriptorDisjoint cellFrame promotedFrame replacementFinite
 
 end Fir.Wasm.Concrete

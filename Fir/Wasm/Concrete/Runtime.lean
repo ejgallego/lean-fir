@@ -319,7 +319,10 @@ def writeLiveHeader (state : MemoryState) (address : Word32) (header : Header) :
   return { state with memory }
 
 /-- Concrete nonrecursive increment. Promoted tags retain semantic tagged
-behavior even though their physical word classifies as a heap address. -/
+behavior even though their physical word classifies as a heap address.
+Persistent and sticky-frozen objects are no-ops; increments that would exceed
+`stickyRefCountThreshold` (`2^31 - 1`) transition cleanly to `frozenRefCount`
+(`0x80000000`) without wrapping or trapping. -/
 def incrementReference (state : MemoryState) (object : Word32)
     (amount : Nat) (check : Bool) : Except ConcreteError MemoryState := do
   match object.classify with
@@ -329,11 +332,14 @@ def incrementReference (state : MemoryState) (object : Word32)
       let header ← liftMemory <| state.readLiveHeader object
       if header.isPromotedTag then
         if check then return state else throw (.source .expectedHeapReference)
-      else if header.persistent then
+      else if header.persistent || header.isFrozen then
         return state
+      else if header.refCount.toNat + amount ≤ stickyRefCountThreshold then
+        writeLiveHeader state object
+          { header with refCount := UInt32.ofNat (header.refCount.toNat + amount) }
       else
-        let refCount ← uint32Field "reference count" (header.refCount.toNat + amount)
-        writeLiveHeader state object { header with refCount }
+        writeLiveHeader state object
+          { header with refCount := frozenRefCount }
   | .sentinel | .invalid => throw (.source .expectedObject)
 
 /-- Concrete FIR boxing. `UInt64`, `USize`, `Float32`, and `Float` follow
@@ -978,7 +984,7 @@ def decrementReferenceOnceFuel : Nat → MemoryState → Word32 → Bool →
           let header ← liftMemory <| state.readLiveHeader object
           if header.isPromotedTag then
             if check then return state else throw (.source .expectedHeapReference)
-          else if header.persistent then
+          else if header.persistent || header.isFrozen then
             return state
           else if header.refCount == 0 then
             throw (.sourceAddress (.referenceCountUnderflow object))

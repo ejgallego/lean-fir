@@ -431,6 +431,7 @@ theorem LiveHeapRel.writePersistentMetadata
   obtain ⟨nextRuntime, semanticUpdate, finalRelated⟩ :=
     related.setCell_of_headerWrite mapped found targetDescriptorFound rawRead resultEq
       headerInBounds headerWrite (by rfl) finalValid (.live targetAfter)
+      (fun _ => by simp)
   have capacity :=
     related.mappedHeaderCapacity_of_headerWrite targetDescriptorFound rawRead
       resultEq headerInBounds headerWrite (by rfl)

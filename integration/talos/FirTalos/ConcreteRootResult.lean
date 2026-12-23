@@ -1163,7 +1163,7 @@ theorem ConcreteStructuredValidatedCodeOutcome.advance_ordinaryIncrementAtRoot_o
       lookupValue sourceEnv objectId = .ok sourceObject →
         sourceObject = .object (.heap location) →
           findCell? sourceRuntime.heap location = some cell →
-            cell.rc + amount < UInt32.size)
+            cell.rc + amount ≤ stickyRefCountThreshold)
     (sourceStep : executeStep externals source = .next sourceAfter) :
     ∃ nextRuntime targetAfter nextStore nextTargetCode,
       FinitePath (StructuredWasmStep targetModule.wasmModule hosts.env) 2 target
@@ -1212,7 +1212,7 @@ example
       lookupValue sourceEnv objectId = .ok sourceObject →
         sourceObject = .object (.heap location) →
           findCell? sourceRuntime.heap location = some cell →
-            cell.rc + amount < UInt32.size)
+            cell.rc + amount ≤ stickyRefCountThreshold)
     (sourceStep : executeStep externals source = .next sourceAfter)
     (empty : source.frames = []) :
     ∃ targetAfter,

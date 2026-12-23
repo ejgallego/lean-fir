@@ -642,8 +642,9 @@ words do not consult heap-recursion fuel. -/
       | .error _ => false
   | .error _ => false
 
-/-- Install the largest representable common-header count so the next
-increment exercises the checked target-overflow boundary. -/
+/-- Install a sticky-frozen header count (`0xffffffff`, which exceeds
+`stickyRefCountThreshold = 2^31 - 1`) and verify that increments and decrements
+treat it as absorbing without trapping or mutating the word. -/
 def boxedUInt64MaxAtRefCountMax : Except ConcreteError (MemoryState × Word32) := do
   let (state, object) ← boxedUInt64Max
   let header ← liftMemory <| state.readLiveHeader object
@@ -655,9 +656,139 @@ def boxedUInt64MaxAtRefCountMax : Except ConcreteError (MemoryState × Word32) :
   | .error _ => false
   | .ok (state, object) =>
       match incrementReference state object 1 true with
-      | .error (.target (.headerValueOverflow field value)) =>
-          field == "reference count" && value == UInt32.size
-      | _ => false
+      | .ok after =>
+          match after.readLiveHeader object, readIsShared after object,
+              decrementReferenceOnce after object true with
+          | .ok header, .ok shared, .ok decAfter =>
+              header.refCount == (4294967295 : UInt32) &&
+              header.isFrozen == true &&
+              shared == 1 &&
+              match decAfter.readLiveHeader object with
+              | .ok decHeader => decHeader.refCount == (4294967295 : UInt32)
+              | .error _ => false
+          | _, _, _ => false
+      | .error _ => false
+
+/-- Install the exact finite sticky threshold (`2^31 - 1 = 0x7fffffff`) on a
+boxed heap object so boundary increments exercise sticky freeze to `0x80000000`. -/
+def boxedUInt64MaxAtStickyThreshold : Except ConcreteError (MemoryState × Word32) := do
+  let (state, object) ← boxedUInt64Max
+  let header ← liftMemory <| state.readLiveHeader object
+  let memory ← liftMemory <|
+    { header with refCount := stickyRefCountThresholdU32 }.write state.memory object
+  return ({ state with memory }, object)
+
+-- Starting at rc = 2^31 - 1: inc 1 freezes to 0x80000000; subsequent inc/dec
+-- are absorbing no-ops and isShared returns 1.
+#guard match boxedUInt64MaxAtStickyThreshold with
+  | .error _ => false
+  | .ok (state, object) =>
+      match readIsShared state object,
+          incrementReference state object 0 true,
+          incrementReference state object 1 true with
+      | .ok sharedBefore, .ok unchanged, .ok frozenState =>
+          sharedBefore == 1 &&
+          (match unchanged.readLiveHeader object with
+          | .ok h => h.refCount == stickyRefCountThresholdU32 && !h.isFrozen
+          | .error _ => false) &&
+          (match frozenState.readLiveHeader object,
+              readIsShared frozenState object,
+              incrementReference frozenState object 1 true,
+              incrementReference frozenState object (2 ^ 32) false,
+              decrementReferenceOnce frozenState object true,
+              decrementReference frozenState object 5 false with
+          | .ok h, .ok sharedAfter, .ok incAgain, .ok incHuge,
+              .ok decOnce, .ok decMany =>
+              h.refCount == frozenRefCount &&
+              h.isFrozen == true &&
+              sharedAfter == 1 &&
+              (match incAgain.readLiveHeader object,
+                  incHuge.readLiveHeader object,
+                  decOnce.readLiveHeader object,
+                  decMany.readLiveHeader object with
+              | .ok h1, .ok h2, .ok h3, .ok h4 =>
+                  h1.refCount == frozenRefCount &&
+                  h2.refCount == frozenRefCount &&
+                  h3.refCount == frozenRefCount &&
+                  h4.refCount == frozenRefCount &&
+                  h4.live == true
+              | _, _, _, _ => false)
+          | _, _, _, _, _, _ => false)
+      | _, _, _ => false
+
+-- Bulk increments: exact hit to 2^31 - 1 stays finite; crossing 2^31 - 1 (even
+-- by 2^31 or 2^32) freezes cleanly to 0x80000000 without trapping.
+#guard match boxedUInt64Max with
+  | .error _ => false
+  | .ok (state, object) =>
+      match incrementReference state object (stickyRefCountThreshold - 1) true,
+          incrementReference state object stickyRefCountThreshold true,
+          incrementReference state object (2 ^ 31) false,
+          incrementReference state object (2 ^ 32) true with
+      | .ok atMax, .ok frozen1, .ok frozen2, .ok frozen3 =>
+          match atMax.readLiveHeader object,
+              frozen1.readLiveHeader object,
+              frozen2.readLiveHeader object,
+              frozen3.readLiveHeader object with
+          | .ok hMax, .ok h1, .ok h2, .ok h3 =>
+              hMax.refCount == stickyRefCountThresholdU32 &&
+              !hMax.isFrozen &&
+              h1.refCount == frozenRefCount && h1.isFrozen &&
+              h2.refCount == frozenRefCount && h2.isFrozen &&
+              h3.refCount == frozenRefCount && h3.isFrozen
+          | _, _, _, _ => false
+      | _, _, _, _ => false
+
+-- Bulk increment from rc = 2^31 - 1 with amount = 3 freezes cleanly to 0x80000000.
+#guard match boxedUInt64MaxAtStickyThreshold with
+  | .error _ => false
+  | .ok (state, object) =>
+      match incrementReference state object 3 false with
+      | .ok frozenState =>
+          match frozenState.readLiveHeader object with
+          | .ok h => h.refCount == frozenRefCount && h.isFrozen
+          | .error _ => false
+      | .error _ => false
+
+-- Resetting a sticky-frozen constructor returns the empty reuse token and
+-- leaves the frozen object live and unchanged.
+#guard match allocateConstructor MemoryState.initial mixedConstructorInfo
+      #[Word32.encodeImmediate 11 (by decide)] with
+  | .error _ => false
+  | .ok (state, ctor) =>
+      match incrementReference state ctor stickyRefCountThreshold true with
+      | .error _ => false
+      | .ok frozenState =>
+          match resetObject frozenState 1 ctor with
+          | .ok (after, token) =>
+              token == Word32.zero &&
+              match after.readLiveHeader ctor with
+              | .ok h => h.refCount == frozenRefCount && h.isFrozen && h.live
+              | .error _ => false
+          | .error _ => false
+
+-- Applying a sticky-frozen closure keeps the closure frozen at 0x80000000
+-- while still retaining its owned heap captures.
+#guard match boxedUInt64Max with
+  | .error _ => false
+  | .ok (state, child) =>
+      let dispatch : ClosureDispatchTable := #[`Sticky.closureTarget]
+      let descriptors : ClosureDescriptorTable := #[#[.object]]
+      match allocateClosure state dispatch descriptors `Sticky.closureTarget 2
+          #[.object] #[.word32 child] with
+      | .error _ => false
+      | .ok (state, closure) =>
+          match incrementReference state closure stickyRefCountThreshold true with
+          | .error _ => false
+          | .ok frozenState =>
+              match takeClosureApplication frozenState dispatch descriptors closure with
+              | .ok (after, _) =>
+                  match after.readLiveHeader closure, after.readLiveHeader child with
+                  | .ok ch, .ok childH =>
+                      ch.refCount == frozenRefCount && ch.isFrozen &&
+                      childH.refCount == 2
+                  | _, _ => false
+              | .error _ => false
 
 def emptyConcreteInfo : LCNF.CtorInfo := {
   name := `Concrete.empty

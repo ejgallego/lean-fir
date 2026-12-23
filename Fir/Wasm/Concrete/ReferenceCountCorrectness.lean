@@ -66,67 +66,75 @@ theorem decrementReferenceOnceFuel_ok_mono
                   · by_cases persistent : header.persistent = true
                     · simpa [decrementReferenceOnceFuel, classEq, headerEq, liftMemory,
                         Bind.bind, Except.bind, promoted, persistent] using operation
-                    · by_cases zero : (header.refCount == 0) = true
-                      · simp [decrementReferenceOnceFuel, classEq, headerEq, liftMemory,
-                          Bind.bind, Except.bind, promoted, persistent, zero] at operation
-                      · by_cases above : 1 < header.refCount.toNat
-                        · simpa [decrementReferenceOnceFuel, classEq, headerEq, liftMemory,
-                            Bind.bind, Except.bind, promoted, persistent, zero, above]
-                            using operation
-                        · cases ownedEq :
-                            readOwnedReferences state object header descriptors with
-                          | error failure =>
-                              simp [decrementReferenceOnceFuel, classEq, headerEq,
-                                liftMemory, Bind.bind, Except.bind, promoted, persistent, zero,
-                                above, ownedEq] at operation
-                          | ok owned =>
-                              cases releasedEq : writeLiveHeader state object
-                                  header.forRelease with
-                              | error failure =>
-                                  simp [decrementReferenceOnceFuel, classEq, headerEq,
-                                    liftMemory, Bind.bind, Except.bind, promoted, persistent,
-                                    zero, above, ownedEq, releasedEq] at operation
-                              | ok released =>
-                                  have foldMono : ∀ (children : List Word32)
-                                      (before after : MemoryState),
-                                      children.foldlM (init := before) (fun next child =>
+                    · by_cases frozen : header.isFrozen = true
+                      · simpa [decrementReferenceOnceFuel, classEq, headerEq, liftMemory,
+                          Bind.bind, Except.bind, promoted, persistent, frozen]
+                          using operation
+                      · by_cases zero : (header.refCount == 0) = true
+                        · simp [decrementReferenceOnceFuel, classEq, headerEq, liftMemory,
+                            Bind.bind, Except.bind, promoted, persistent, frozen, zero]
+                            at operation
+                        · by_cases above : 1 < header.refCount.toNat
+                          · simpa [decrementReferenceOnceFuel, classEq, headerEq, liftMemory,
+                              Bind.bind, Except.bind, promoted, persistent, frozen, zero,
+                              above] using operation
+                          · cases ownedEq :
+                              readOwnedReferences state object header descriptors with
+                            | error failure =>
+                                simp [decrementReferenceOnceFuel, classEq, headerEq,
+                                  liftMemory, Bind.bind, Except.bind, promoted, persistent,
+                                  frozen, zero, above, ownedEq] at operation
+                            | ok owned =>
+                                cases releasedEq : writeLiveHeader state object
+                                    header.forRelease with
+                                | error failure =>
+                                    simp [decrementReferenceOnceFuel, classEq, headerEq,
+                                      liftMemory, Bind.bind, Except.bind, promoted,
+                                      persistent, frozen, zero, above, ownedEq, releasedEq]
+                                      at operation
+                                | ok released =>
+                                    have foldMono : ∀ (children : List Word32)
+                                        (before after : MemoryState),
+                                        children.foldlM (init := before) (fun next child =>
+                                          decrementReferenceOnceFuel fuel next child true
+                                            descriptors) =
+                                            .ok after →
+                                        children.foldlM (init := before) (fun next child =>
+                                          decrementReferenceOnceFuel more next child true
+                                            descriptors) =
+                                            .ok after := by
+                                      intro children
+                                      induction children with
+                                      | nil =>
+                                          intro before after folded
+                                          simpa using folded
+                                      | cons child children tailIH =>
+                                          intro before after folded
+                                          simp only [List.foldlM_cons, Bind.bind, Except.bind]
+                                            at folded ⊢
+                                          cases childEq : decrementReferenceOnceFuel fuel
+                                              before child true descriptors with
+                                          | error failure =>
+                                              rw [childEq] at folded
+                                              contradiction
+                                          | ok middle =>
+                                              rw [childEq] at folded
+                                              have childMore := ih smaller childEq
+                                              rw [childMore]
+                                              exact tailIH middle after folded
+                                    have folded : owned.foldlM (init := released) (fun next child =>
                                         decrementReferenceOnceFuel fuel next child true
                                           descriptors) =
-                                          .ok after →
-                                      children.foldlM (init := before) (fun next child =>
-                                        decrementReferenceOnceFuel more next child true
-                                          descriptors) =
-                                          .ok after := by
-                                    intro children
-                                    induction children with
-                                    | nil =>
-                                        intro before after folded
-                                        simpa using folded
-                                    | cons child children tailIH =>
-                                        intro before after folded
-                                        simp only [List.foldlM_cons, Bind.bind, Except.bind]
-                                          at folded ⊢
-                                        cases childEq : decrementReferenceOnceFuel fuel
-                                            before child true descriptors with
-                                        | error failure =>
-                                            rw [childEq] at folded
-                                            contradiction
-                                        | ok middle =>
-                                            rw [childEq] at folded
-                                            have childMore := ih smaller childEq
-                                            rw [childMore]
-                                            exact tailIH middle after folded
-                                  have folded : owned.foldlM (init := released) (fun next child =>
-                                      decrementReferenceOnceFuel fuel next child true
-                                        descriptors) =
-                                      .ok result := by
+                                        .ok result := by
+                                      simpa [decrementReferenceOnceFuel, classEq, headerEq,
+                                        liftMemory, Bind.bind, Except.bind, promoted,
+                                        persistent, frozen, zero, above, ownedEq, releasedEq]
+                                        using operation
+                                    have foldedMore := foldMono owned released result folded
                                     simpa [decrementReferenceOnceFuel, classEq, headerEq,
-                                      liftMemory, Bind.bind, Except.bind, promoted, persistent,
-                                      zero, above, ownedEq, releasedEq] using operation
-                                  have foldedMore := foldMono owned released result folded
-                                  simpa [decrementReferenceOnceFuel, classEq, headerEq,
-                                    liftMemory, Bind.bind, Except.bind, promoted, persistent,
-                                    zero, above, ownedEq, releasedEq] using foldedMore
+                                      liftMemory, Bind.bind, Except.bind, promoted,
+                                      persistent, frozen, zero, above, ownedEq, releasedEq]
+                                      using foldedMore
 
 /-- Type-erased ownership relation for one concrete constructor word. The ABI
 kind remains available to rule out scalar representations during recursive
@@ -393,7 +401,9 @@ theorem LiveHeapRel.setCell_of_frames
       CellRel result witness otherAddress otherCell)
     (promotedFrame : ∀ payload other,
       witness.promotedTags.Contains payload other →
-      PromotedTagRel result witness payload other) :
+      PromotedTagRel result witness payload other)
+    (replacementFinite :
+      replacement.live = true → replacement.rc ≤ stickyRefCountThreshold) :
     ∃ nextRuntime,
       setCell runtime location replacement = .ok nextRuntime ∧
       LiveHeapRel result witness nextRuntime := by
@@ -408,6 +418,7 @@ theorem LiveHeapRel.setCell_of_frames
     releaseFuelBound := by
       rw [heapLength, cursor]
       exact related.releaseFuelBound
+    finiteRefCounts := ?_
     descriptorsOwned := ?_
     descriptorRegion
     descriptorDisjoint
@@ -427,6 +438,17 @@ theorem LiveHeapRel.setCell_of_frames
         exact foundAfter
       rw [nextLocation]
       exact related.locationsBeforeNext other otherCell foundBefore
+  · intro other otherCell foundAfter otherLive
+    by_cases isTarget : other = location
+    · subst other
+      rw [targetFound] at foundAfter
+      have cellEq := Option.some.inj foundAfter
+      subst otherCell
+      exact replacementFinite otherLive
+    · have foundBefore : findCell? runtime.heap other = some otherCell := by
+        rw [← otherFound other isTarget]
+        exact foundAfter
+      exact related.finiteRefCounts other otherCell foundBefore otherLive
   · intro other descriptor descriptorFound
     obtain ⟨header, _, minimum, _, extent⟩ :=
       descriptorRegion other descriptor descriptorFound
@@ -777,7 +799,7 @@ theorem incrementReference_header
     (ordinary : header.persistent = false)
     (oldCount amount : Nat)
     (refCount : header.refCount.toNat = oldCount)
-    (fits : oldCount + amount < UInt32.size)
+    (fits : oldCount + amount ≤ stickyRefCountThreshold)
     (check : Bool) :
     ∃ result updatedHeader memory,
       Fir.Wasm.Concrete.incrementReference state address amount check = .ok result ∧
@@ -795,6 +817,9 @@ theorem incrementReference_header
   obtain ⟨memory, headerWrite, _⟩ :=
     Header.write_spec state.memory address updatedHeader headerInBounds
   let result : MemoryState := { state with memory }
+  have notFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    omega
   have operation : Fir.Wasm.Concrete.incrementReference state address amount check =
       .ok result := by
     unfold Fir.Wasm.Concrete.incrementReference
@@ -803,9 +828,8 @@ theorem incrementReference_header
     rw [headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [ordinary])]
-    rw [refCount]
-    rw [uint32Field_eq_ok "reference count" (oldCount + amount) fits]
+    rw [if_neg (by simp [ordinary, notFrozen])]
+    rw [refCount, if_pos fits]
     unfold writeLiveHeader
     change (do
       let nextMemory ← liftMemory (updatedHeader.write state.memory address)
@@ -956,7 +980,7 @@ theorem IntegerObjectRel.incrementReference
     (valid : state.FrontierInvariant) (oldCount amount : Nat)
     (refCount : header.refCount.toNat = oldCount)
     (ordinary : header.persistent = false)
-    (fits : oldCount + amount < UInt32.size) (check : Bool) :
+    (fits : oldCount + amount ≤ stickyRefCountThreshold) (check : Bool) :
     ∃ result updatedHeader,
       Fir.Wasm.Concrete.incrementReference state address amount check = .ok result ∧
       updatedHeader = {
@@ -973,6 +997,9 @@ theorem IntegerObjectRel.incrementReference
   have notPromoted : header.isPromotedTag = false := by
     have different : (ObjectKind.integer == ObjectKind.natural) = false := by decide
     simp [Header.isPromotedTag, related.headerKind, different]
+  have notFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    omega
   have operation :
       Fir.Wasm.Concrete.incrementReference state address amount check =
         .ok result := by
@@ -982,9 +1009,8 @@ theorem IntegerObjectRel.incrementReference
     rw [related.headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [ordinary])]
-    rw [refCount]
-    rw [uint32Field_eq_ok "reference count" (oldCount + amount) fits]
+    rw [if_neg (by simp [ordinary, notFrozen])]
+    rw [refCount, if_pos fits]
     simpa [updatedEq] using write
   exact ⟨result, updatedHeader, operation, by simpa using updatedEq, finalValid,
     objectAfter⟩
@@ -997,6 +1023,7 @@ theorem IntegerObjectRel.decrementReferenceOnce_above_one
     (valid : state.FrontierInvariant) (oldCount : Nat)
     (refCount : header.refCount.toNat = oldCount)
     (ordinary : header.persistent = false) (oneLt : 1 < oldCount)
+    (notFrozen : oldCount ≤ stickyRefCountThreshold)
     (check : Bool) :
     ∃ result updatedHeader,
       decrementReferenceOnce state address check = .ok result ∧
@@ -1014,6 +1041,9 @@ theorem IntegerObjectRel.decrementReferenceOnce_above_one
   have notPromoted : header.isPromotedTag = false := by
     have different : (ObjectKind.integer == ObjectKind.natural) = false := by decide
     simp [Header.isPromotedTag, related.headerKind, different]
+  have headerNotFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    exact notFrozen
   have refCountNe : header.refCount ≠ 0 := by
     intro zero
     rw [zero] at refCount
@@ -1026,7 +1056,7 @@ theorem IntegerObjectRel.decrementReferenceOnce_above_one
     rw [related.headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [ordinary])]
+    rw [if_neg (by simp [ordinary, headerNotFrozen])]
     rw [if_neg (by simpa using refCountNe)]
     rw [refCount, if_pos oneLt]
     simpa [updatedEq] using write
@@ -1110,12 +1140,16 @@ theorem decrementReferenceOnceFuel_above_one_eq_public
     (notPromoted : header.isPromotedTag = false)
     (ordinary : header.persistent = false)
     (oldCount : Nat) (refCount : header.refCount.toNat = oldCount)
-    (oneLt : 1 < oldCount) (fuel : Nat) (check : Bool)
+    (oneLt : 1 < oldCount) (notFrozen : oldCount ≤ stickyRefCountThreshold)
+    (fuel : Nat) (check : Bool)
     (descriptors : ClosureDescriptorTable := #[]) :
     decrementReferenceOnceFuel (fuel + 1) state address check descriptors =
       decrementReferenceOnce state address check descriptors := by
   have heap :=
     (MemoryState.PrefixExtension.readLiveHeader_facts state address header headerRead).1
+  have headerNotFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    exact notFrozen
   have refCountNe : header.refCount ≠ 0 := by
     intro zero
     rw [zero] at refCount
@@ -1124,7 +1158,7 @@ theorem decrementReferenceOnceFuel_above_one_eq_public
   unfold decrementReferenceOnce
   simp only [decrementReferenceOnceFuel, heap, headerRead, Bind.bind, Except.bind,
     liftMemory]
-  simp [notPromoted, ordinary, refCountNe, refCount, oneLt]
+  simp [notPromoted, ordinary, headerNotFrozen, refCountNe, refCount, oneLt]
 
 /-- A count-one branch with no owned words is likewise independent of the
 chosen positive fuel budget. -/
@@ -1141,6 +1175,9 @@ theorem decrementReferenceOnceFuel_leaf_one_eq_public
       decrementReferenceOnce state address check descriptors := by
   have heap :=
     (MemoryState.PrefixExtension.readLiveHeader_facts state address header headerRead).1
+  have headerNotFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    decide
   have refCountNe : header.refCount ≠ 0 := by
     intro zero
     rw [zero] at refCount
@@ -1148,7 +1185,7 @@ theorem decrementReferenceOnceFuel_leaf_one_eq_public
   unfold decrementReferenceOnce
   simp only [decrementReferenceOnceFuel, heap, headerRead, Bind.bind, Except.bind,
     liftMemory]
-  simp [notPromoted, ordinary, refCountNe, refCount, owned]
+  simp [notPromoted, ordinary, headerNotFrozen, refCountNe, refCount, owned]
 
 /-- The count-one leaf branch is exactly canonical header release: there are
 no recursively owned references to visit after the write. -/
@@ -1174,6 +1211,9 @@ theorem decrementReferenceOnce_leaf_one
     releaseHeader valid headerRead headerOwned
   have heap :=
     (MemoryState.PrefixExtension.readLiveHeader_facts state address header headerRead).1
+  have headerNotFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    decide
   have refCountNe : header.refCount ≠ 0 := by
     intro zero
     rw [zero] at refCount
@@ -1186,7 +1226,7 @@ theorem decrementReferenceOnce_leaf_one
     rw [headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [ordinary])]
+    rw [if_neg (by simp [ordinary, headerNotFrozen])]
     rw [if_neg (by simpa using refCountNe)]
     rw [refCount, if_neg (by omega)]
     rw [owned]
@@ -1721,7 +1761,7 @@ theorem ResidentArrayObjectRel.incrementReference
     (valid : state.FrontierInvariant) (oldCount amount : Nat)
     (refCount : header.refCount.toNat = oldCount)
     (ordinary : header.persistent = false)
-    (fits : oldCount + amount < UInt32.size) (check : Bool) :
+    (fits : oldCount + amount ≤ stickyRefCountThreshold) (check : Bool) :
     ∃ result updatedHeader,
       Fir.Wasm.Concrete.incrementReference state address amount check = .ok result ∧
       updatedHeader = { header with
@@ -1737,6 +1777,9 @@ theorem ResidentArrayObjectRel.incrementReference
   have notPromoted : header.isPromotedTag = false := by
     have different : (ObjectKind.opaque == ObjectKind.natural) = false := by decide
     simp [Header.isPromotedTag, related.headerKind, different]
+  have notFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    omega
   have operation : Fir.Wasm.Concrete.incrementReference state address amount check =
       .ok result := by
     unfold Fir.Wasm.Concrete.incrementReference
@@ -1745,9 +1788,8 @@ theorem ResidentArrayObjectRel.incrementReference
     rw [related.headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [ordinary])]
-    rw [refCount]
-    rw [uint32Field_eq_ok "reference count" (oldCount + amount) fits]
+    rw [if_neg (by simp [ordinary, notFrozen])]
+    rw [refCount, if_pos fits]
     simpa [updatedEq] using write
   exact ⟨result, updatedHeader, operation, by simpa using updatedEq,
     finalValid, objectAfter⟩
@@ -1762,6 +1804,7 @@ theorem ResidentArrayObjectRel.decrementReferenceOnce_above_one
     (valid : state.FrontierInvariant) (oldCount : Nat)
     (refCount : header.refCount.toNat = oldCount)
     (ordinary : header.persistent = false) (oneLt : 1 < oldCount)
+    (notFrozen : oldCount ≤ stickyRefCountThreshold)
     (check : Bool) :
     ∃ result updatedHeader,
       decrementReferenceOnce state address check = .ok result ∧
@@ -1777,6 +1820,9 @@ theorem ResidentArrayObjectRel.decrementReferenceOnce_above_one
   have notPromoted : header.isPromotedTag = false := by
     have different : (ObjectKind.opaque == ObjectKind.natural) = false := by decide
     simp [Header.isPromotedTag, related.headerKind, different]
+  have headerNotFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    exact notFrozen
   have refCountNe : header.refCount ≠ 0 := by
     intro zero
     rw [zero] at refCount
@@ -1789,7 +1835,7 @@ theorem ResidentArrayObjectRel.decrementReferenceOnce_above_one
     rw [related.headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [ordinary])]
+    rw [if_neg (by simp [ordinary, headerNotFrozen])]
     rw [if_neg (by simpa using refCountNe)]
     rw [refCount, if_pos oneLt]
     simpa [updatedEq] using write
@@ -1829,7 +1875,7 @@ theorem ConstructorObjectRel.incrementReference
     (oldCount amount : Nat)
     (refCount : header.refCount.toNat = oldCount)
     (ordinary : header.persistent = false)
-    (fits : oldCount + amount < UInt32.size)
+    (fits : oldCount + amount ≤ stickyRefCountThreshold)
     (check : Bool) :
     ∃ result updatedHeader,
       Fir.Wasm.Concrete.incrementReference state address amount check = .ok result ∧
@@ -1850,6 +1896,9 @@ theorem ConstructorObjectRel.incrementReference
   have notPromoted : header.isPromotedTag = false := by
     have different : (ObjectKind.constructor == ObjectKind.natural) = false := by decide
     simp [Header.isPromotedTag, headerKind, different]
+  have notFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    omega
   have operation : Fir.Wasm.Concrete.incrementReference state address amount check =
       .ok result := by
     unfold Fir.Wasm.Concrete.incrementReference
@@ -1858,9 +1907,8 @@ theorem ConstructorObjectRel.incrementReference
     rw [headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [ordinary])]
-    rw [refCount]
-    rw [uint32Field_eq_ok "reference count" (oldCount + amount) fits]
+    rw [if_neg (by simp [ordinary, notFrozen])]
+    rw [refCount, if_pos fits]
     simpa [updatedEq] using write
   exact ⟨result, updatedHeader, operation, updatedEq, finalValid,
     headerReadAfter, objectAfter⟩
@@ -1876,7 +1924,8 @@ theorem ConstructorObjectRel.decrementReferenceOnce_above_one
     (valid : state.FrontierInvariant)
     (oldCount : Nat) (refCount : header.refCount.toNat = oldCount)
     (ordinary : header.persistent = false)
-    (oneLt : 1 < oldCount) (check : Bool) :
+    (oneLt : 1 < oldCount)
+    (notFrozen : oldCount ≤ stickyRefCountThreshold) (check : Bool) :
     ∃ result updatedHeader,
       decrementReferenceOnce state address check = .ok result ∧
       updatedHeader = { header with refCount := UInt32.ofNat (oldCount - 1) } ∧
@@ -1895,6 +1944,9 @@ theorem ConstructorObjectRel.decrementReferenceOnce_above_one
   have notPromoted : header.isPromotedTag = false := by
     have different : (ObjectKind.constructor == ObjectKind.natural) = false := by decide
     simp [Header.isPromotedTag, headerKind, different]
+  have headerNotFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    exact notFrozen
   have refCountNe : header.refCount ≠ 0 := by
     intro zero
     rw [zero] at refCount
@@ -1907,7 +1959,7 @@ theorem ConstructorObjectRel.decrementReferenceOnce_above_one
     rw [headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [ordinary])]
+    rw [if_neg (by simp [ordinary, headerNotFrozen])]
     rw [if_neg (by simpa using refCountNe)]
     rw [refCount, if_pos oneLt]
     simpa [updatedEq] using write
@@ -1924,7 +1976,7 @@ theorem BoxedObjectRel.incrementReference
     (oldCount amount : Nat)
     (refCount : header.refCount.toNat = oldCount)
     (ordinary : header.persistent = false)
-    (fits : oldCount + amount < UInt32.size)
+    (fits : oldCount + amount ≤ stickyRefCountThreshold)
     (check : Bool) :
     ∃ result updatedHeader,
       Fir.Wasm.Concrete.incrementReference state address amount check = .ok result ∧
@@ -1944,6 +1996,9 @@ theorem BoxedObjectRel.incrementReference
   have notPromoted : header.isPromotedTag = false := by
     have different : (ObjectKind.boxed == ObjectKind.natural) = false := by decide
     simp [Header.isPromotedTag, related.headerKind, different]
+  have notFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    omega
   have operation : Fir.Wasm.Concrete.incrementReference state address amount check =
       .ok result := by
     unfold Fir.Wasm.Concrete.incrementReference
@@ -1952,9 +2007,8 @@ theorem BoxedObjectRel.incrementReference
     rw [related.headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [ordinary])]
-    rw [refCount]
-    rw [uint32Field_eq_ok "reference count" (oldCount + amount) fits]
+    rw [if_neg (by simp [ordinary, notFrozen])]
+    rw [refCount, if_pos fits]
     unfold writeLiveHeader
     change (do
       let nextMemory ← liftMemory (updatedHeader.write state.memory address)
@@ -2117,6 +2171,7 @@ theorem BoxedObjectRel.decrementReferenceOnce_above_one
     (related : BoxedObjectRel state address kind scalar header)
     (valid : state.FrontierInvariant) (oldCount : Nat)
     (refCount : header.refCount.toNat = oldCount) (oneLt : 1 < oldCount)
+    (notFrozen : oldCount ≤ stickyRefCountThreshold)
     (ordinary : header.persistent = false)
     (check : Bool) :
     ∃ result updatedHeader,
@@ -2133,6 +2188,9 @@ theorem BoxedObjectRel.decrementReferenceOnce_above_one
   have notPromoted : header.isPromotedTag = false := by
     have different : (ObjectKind.boxed == ObjectKind.natural) = false := by decide
     simp [Header.isPromotedTag, related.headerKind, different]
+  have headerNotFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    exact notFrozen
   have refCountNe : header.refCount ≠ 0 := by
     intro zero
     rw [zero] at refCount
@@ -2145,7 +2203,7 @@ theorem BoxedObjectRel.decrementReferenceOnce_above_one
     rw [related.headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [ordinary])]
+    rw [if_neg (by simp [ordinary, headerNotFrozen])]
     rw [if_neg (by simpa using refCountNe)]
     rw [refCount, if_pos oneLt]
     simpa [updatedEq] using write
@@ -2358,7 +2416,7 @@ theorem ClosureCellRel.incrementReference
     (related : ClosureCellRel state witness address cell)
     (valid : state.FrontierInvariant)
     (ordinary : cell.persistent = false)
-    (amount : Nat) (fits : cell.rc + amount < UInt32.size) (check : Bool) :
+    (amount : Nat) (fits : cell.rc + amount ≤ stickyRefCountThreshold) (check : Bool) :
     ∃ result,
       Fir.Wasm.Concrete.incrementReference state address amount check = .ok result ∧
       result.FrontierInvariant ∧
@@ -2369,6 +2427,8 @@ theorem ClosureCellRel.incrementReference
       headerRead headerKind descriptorLookup fixedCount extent refCount
       persistent live =>
       have headerOrdinary : header.persistent = false := persistent.trans ordinary
+      have fitsU32 : cell.rc + amount < UInt32.size :=
+        Nat.lt_of_le_of_lt fits stickyRefCountThreshold_lt_uint32_size
       obtain ⟨result, updatedHeader, write, updatedEq, finalValid,
           headerReadAfter, cursorEq, objectAfter⟩ :=
         objectRelated.writeReferenceCount headerRead headerKind descriptorLookup
@@ -2380,6 +2440,9 @@ theorem ClosureCellRel.incrementReference
         have different : (ObjectKind.closure == ObjectKind.natural) = false := by
           decide
         simp [Header.isPromotedTag, headerKind, different]
+      have notFrozen : header.isFrozen = false := by
+        rw [Header.isFrozen_eq_false_iff, refCount]
+        omega
       have operation : Fir.Wasm.Concrete.incrementReference state address amount check =
           .ok result := by
         unfold Fir.Wasm.Concrete.incrementReference
@@ -2388,9 +2451,8 @@ theorem ClosureCellRel.incrementReference
         rw [headerRead]
         simp only [Bind.bind, Except.bind, liftMemory]
         rw [if_neg (by simp [notPromoted])]
-        rw [if_neg (by simp [headerOrdinary])]
-        rw [refCount]
-        rw [uint32Field_eq_ok "reference count" (cell.rc + amount) fits]
+        rw [if_neg (by simp [headerOrdinary, notFrozen])]
+        rw [refCount, if_pos fits]
         simpa [updatedEq] using write
       subst updatedHeader
       refine ⟨result, operation, finalValid, ?_⟩
@@ -2400,7 +2462,7 @@ theorem ClosureCellRel.incrementReference
         (by rw [cursorEq]; exact extent)
         (by
           simp only
-          exact UInt32.toNat_ofNat_of_lt' fits)
+          exact UInt32.toNat_ofNat_of_lt' fitsU32)
         (by simpa using persistent) (by simpa using live)
 
 /-- Above one, decrementing a closure is nonrecursive and preserves all
@@ -2410,7 +2472,8 @@ theorem ClosureCellRel.decrementReferenceOnce_above_one
     {address : Word32} {cell : HeapCell}
     (related : ClosureCellRel state witness address cell)
     (valid : state.FrontierInvariant) (ordinary : cell.persistent = false)
-    (oneLt : 1 < cell.rc) (check : Bool) :
+    (oneLt : 1 < cell.rc) (notFrozen : cell.rc ≤ stickyRefCountThreshold)
+    (check : Bool) :
     ∃ result,
       decrementReferenceOnce state address check = .ok result ∧
       result.FrontierInvariant ∧
@@ -2432,6 +2495,9 @@ theorem ClosureCellRel.decrementReferenceOnce_above_one
         have different : (ObjectKind.closure == ObjectKind.natural) = false := by
           decide
         simp [Header.isPromotedTag, headerKind, different]
+      have headerNotFrozen : header.isFrozen = false := by
+        rw [Header.isFrozen_eq_false_iff, refCount]
+        exact notFrozen
       have refCountNe : header.refCount ≠ 0 := by
         intro zero
         rw [zero] at refCount
@@ -2444,7 +2510,7 @@ theorem ClosureCellRel.decrementReferenceOnce_above_one
         rw [headerRead]
         simp only [Bind.bind, Except.bind, liftMemory]
         rw [if_neg (by simp [notPromoted])]
-        rw [if_neg (by simp [headerOrdinary])]
+        rw [if_neg (by simp [headerOrdinary, headerNotFrozen])]
         rw [if_neg (by simpa using refCountNe)]
         rw [refCount, if_pos oneLt]
         simpa [updatedEq] using write
@@ -2472,7 +2538,8 @@ theorem LiveCellRel.decrementReferenceOnce_boxed_above_one
     (boxedCell : ∃ (kind : BoxedScalarKind) (scalar : BoxedScalar),
       cell.object = .boxed kind.semanticType scalar.semanticValue)
     (valid : state.FrontierInvariant) (ordinary : cell.persistent = false)
-    (oneLt : 1 < cell.rc) (check : Bool) :
+    (oneLt : 1 < cell.rc) (notFrozen : cell.rc ≤ stickyRefCountThreshold)
+    (check : Bool) :
     ∃ result,
       decrementReferenceOnce state address check = .ok result ∧
       result.FrontierInvariant ∧
@@ -2487,7 +2554,7 @@ theorem LiveCellRel.decrementReferenceOnce_boxed_above_one
       obtain ⟨result, updatedHeader, operation, updatedEq, finalValid,
           headerReadAfter, objectAfter⟩ :=
         objectRelated.decrementReferenceOnce_above_one valid cell.rc refCount oneLt
-          headerOrdinary check
+          notFrozen headerOrdinary check
       subst updatedHeader
       have nextFits : cell.rc - 1 < UInt32.size := by
         have oldFits := UInt32.toNat_lt_size header.refCount
@@ -2529,7 +2596,7 @@ theorem LiveCellRel.incrementReference_boxed
     (boxedCell : ∃ (kind : BoxedScalarKind) (scalar : BoxedScalar),
       cell.object = .boxed kind.semanticType scalar.semanticValue)
     (valid : state.FrontierInvariant) (ordinary : cell.persistent = false)
-    (amount : Nat) (fits : cell.rc + amount < UInt32.size) (check : Bool) :
+    (amount : Nat) (fits : cell.rc + amount ≤ stickyRefCountThreshold) (check : Bool) :
     ∃ result,
       incrementReference state address amount check = .ok result ∧
       result.FrontierInvariant ∧
@@ -2541,6 +2608,8 @@ theorem LiveCellRel.incrementReference_boxed
       contradiction
   | @boxed kind scalar header _ descriptor objectEq objectRelated refCount persistent live =>
       have headerOrdinary : header.persistent = false := persistent.trans ordinary
+      have fitsU32 : cell.rc + amount < UInt32.size :=
+        Nat.lt_of_le_of_lt fits stickyRefCountThreshold_lt_uint32_size
       obtain ⟨result, updatedHeader, operation, updatedEq, finalValid,
         objectAfter⟩ := objectRelated.incrementReference valid cell.rc amount
           refCount headerOrdinary fits check
@@ -2548,7 +2617,7 @@ theorem LiveCellRel.incrementReference_boxed
       refine ⟨result, operation, finalValid, ?_⟩
       apply LiveCellRel.boxed descriptor (by simpa using objectEq) objectAfter
       · simp only
-        exact UInt32.toNat_ofNat_of_lt' fits
+        exact UInt32.toNat_ofNat_of_lt' fitsU32
       · simpa using persistent
       · simpa using live
   | natural _ objectEq _ _ _ _ =>
@@ -2581,7 +2650,7 @@ theorem LiveCellRel.incrementReference_constructor
     (related : LiveCellRel state witness address cell)
     (constructorCell : ∃ semantic : ConstructorObject, cell.object = .ctor semantic)
     (valid : state.FrontierInvariant) (ordinary : cell.persistent = false)
-    (amount : Nat) (fits : cell.rc + amount < UInt32.size) (check : Bool) :
+    (amount : Nat) (fits : cell.rc + amount ≤ stickyRefCountThreshold) (check : Bool) :
     ∃ result,
       incrementReference state address amount check = .ok result ∧
       result.FrontierInvariant ∧
@@ -2590,6 +2659,8 @@ theorem LiveCellRel.incrementReference_constructor
   | constructor descriptor objectEq objectRelated headerRead headerKind refCount
         persistent live =>
       have headerOrdinary : _ := persistent.trans ordinary
+      have fitsU32 : cell.rc + amount < UInt32.size :=
+        Nat.lt_of_le_of_lt fits stickyRefCountThreshold_lt_uint32_size
       obtain ⟨result, updatedHeader, operation, updatedEq, finalValid,
           headerReadAfter, objectAfter⟩ :=
         objectRelated.incrementReference headerRead valid cell.rc amount refCount
@@ -2600,7 +2671,7 @@ theorem LiveCellRel.incrementReference_constructor
         headerReadAfter
       · simpa using headerKind
       · simp only
-        exact UInt32.toNat_ofNat_of_lt' fits
+        exact UInt32.toNat_ofNat_of_lt' fitsU32
       · simpa using persistent
       · simpa using live
   | boxed _ objectEq _ _ _ _ =>
@@ -2637,7 +2708,8 @@ theorem LiveCellRel.decrementReferenceOnce_constructor_above_one
     (related : LiveCellRel state witness address cell)
     (constructorCell : ∃ semantic : ConstructorObject, cell.object = .ctor semantic)
     (valid : state.FrontierInvariant) (ordinary : cell.persistent = false)
-    (oneLt : 1 < cell.rc) (check : Bool) :
+    (oneLt : 1 < cell.rc) (notFrozen : cell.rc ≤ stickyRefCountThreshold)
+    (check : Bool) :
     ∃ result,
       decrementReferenceOnce state address check = .ok result ∧
       result.FrontierInvariant ∧
@@ -2649,7 +2721,7 @@ theorem LiveCellRel.decrementReferenceOnce_constructor_above_one
       obtain ⟨result, updatedHeader, operation, updatedEq, finalValid,
           headerReadAfter, objectAfter⟩ :=
         objectRelated.decrementReferenceOnce_above_one headerRead valid cell.rc refCount
-          headerOrdinary oneLt check
+          headerOrdinary oneLt notFrozen check
       subst updatedHeader
       have nextFits : cell.rc - 1 < UInt32.size := by
         have oldFits := UInt32.toNat_lt_size header.refCount
@@ -2697,7 +2769,7 @@ theorem LiveCellRel.incrementReference_natural
     (related : LiveCellRel state witness address cell)
     (naturalCell : ∃ value : Nat, cell.object = .natural value)
     (valid : state.FrontierInvariant) (ordinary : cell.persistent = false)
-    (amount : Nat) (fits : cell.rc + amount < UInt32.size) (check : Bool) :
+    (amount : Nat) (fits : cell.rc + amount ≤ stickyRefCountThreshold) (check : Bool) :
     ∃ result,
       incrementReference state address amount check = .ok result ∧
       result.FrontierInvariant ∧
@@ -2717,6 +2789,11 @@ theorem LiveCellRel.incrementReference_natural
       have headerOrdinary : header.persistent = false := persistent.trans ordinary
       have notPromoted : Header.isPromotedTag header = false := by
         simp [Header.isPromotedTag, objectRelated.headerKind, headerOrdinary]
+      have notFrozen : header.isFrozen = false := by
+        rw [Header.isFrozen_eq_false_iff, refCount]
+        omega
+      have fitsU32 : cell.rc + amount < UInt32.size :=
+        Nat.lt_of_le_of_lt fits stickyRefCountThreshold_lt_uint32_size
       have headerCountNe : header.refCount ≠ 0 := by
         simpa [headerOrdinary] using objectRelated.ownership
       have oldCountPositive : 0 < cell.rc := by
@@ -2730,7 +2807,7 @@ theorem LiveCellRel.incrementReference_natural
       have nextCountNe : UInt32.ofNat (cell.rc + amount) ≠ 0 := by
         intro zero
         have zeroNat := congrArg UInt32.toNat zero
-        rw [UInt32.toNat_ofNat_of_lt' fits] at zeroNat
+        rw [UInt32.toNat_ofNat_of_lt' fitsU32] at zeroNat
         simp at zeroNat
         omega
       have nextOwnership :
@@ -2752,15 +2829,14 @@ theorem LiveCellRel.incrementReference_natural
         rw [objectRelated.headerRead]
         simp only [Bind.bind, Except.bind, liftMemory]
         rw [if_neg (by simp [notPromoted])]
-        rw [if_neg (by simp [headerOrdinary])]
-        rw [refCount]
-        rw [uint32Field_eq_ok "reference count" (cell.rc + amount) fits]
+        rw [if_neg (by simp [headerOrdinary, notFrozen])]
+        rw [refCount, if_pos fits]
         simpa [updatedEq] using write
       subst updatedHeader
       refine ⟨result, operation, finalValid, ?_⟩
       apply LiveCellRel.natural descriptor (by simpa using objectEq) objectAfter
       · simp only
-        exact UInt32.toNat_ofNat_of_lt' fits
+        exact UInt32.toNat_ofNat_of_lt' fitsU32
       · simpa using persistent
       · simpa using live
   | integer _ objectEq _ _ _ _ =>
@@ -2789,7 +2865,8 @@ theorem LiveCellRel.decrementReferenceOnce_natural_above_one
     (related : LiveCellRel state witness address cell)
     (naturalCell : ∃ value : Nat, cell.object = .natural value)
     (valid : state.FrontierInvariant) (ordinary : cell.persistent = false)
-    (oneLt : 1 < cell.rc) (check : Bool) :
+    (oneLt : 1 < cell.rc) (notFrozen : cell.rc ≤ stickyRefCountThreshold)
+    (check : Bool) :
     ∃ result,
       decrementReferenceOnce state address check = .ok result ∧
       result.FrontierInvariant ∧
@@ -2809,6 +2886,9 @@ theorem LiveCellRel.decrementReferenceOnce_natural_above_one
       have headerOrdinary : header.persistent = false := persistent.trans ordinary
       have notPromoted : Header.isPromotedTag header = false := by
         simp [Header.isPromotedTag, objectRelated.headerKind, headerOrdinary]
+      have headerNotFrozen : header.isFrozen = false := by
+        rw [Header.isFrozen_eq_false_iff, refCount]
+        exact notFrozen
       have refCountNe : header.refCount ≠ 0 := by
         intro zero
         rw [zero] at refCount
@@ -2843,7 +2923,7 @@ theorem LiveCellRel.decrementReferenceOnce_natural_above_one
         rw [objectRelated.headerRead]
         simp only [Bind.bind, Except.bind, liftMemory]
         rw [if_neg (by simp [notPromoted])]
-        rw [if_neg (by simp [headerOrdinary])]
+        rw [if_neg (by simp [headerOrdinary, headerNotFrozen])]
         rw [if_neg (by simpa using refCountNe)]
         rw [refCount, if_pos oneLt]
         simpa [updatedEq] using write
@@ -2880,7 +2960,7 @@ theorem LiveCellRel.incrementReference_string
     (related : LiveCellRel state witness address cell)
     (stringCell : ∃ value : String, cell.object = .string value)
     (valid : state.FrontierInvariant) (ordinary : cell.persistent = false)
-    (amount : Nat) (fits : cell.rc + amount < UInt32.size) (check : Bool) :
+    (amount : Nat) (fits : cell.rc + amount ≤ stickyRefCountThreshold) (check : Bool) :
     ∃ result,
       incrementReference state address amount check = .ok result ∧
       result.FrontierInvariant ∧
@@ -2905,6 +2985,8 @@ theorem LiveCellRel.incrementReference_string
       contradiction
   | @string value header _ descriptor objectEq objectRelated refCount persistent live =>
       have headerOrdinary : header.persistent = false := persistent.trans ordinary
+      have fitsU32 : cell.rc + amount < UInt32.size :=
+        Nat.lt_of_le_of_lt fits stickyRefCountThreshold_lt_uint32_size
       have notPromoted : Header.isPromotedTag header = false := by
         have different : (ObjectKind.string == ObjectKind.natural) = false := by decide
         simp [Header.isPromotedTag, objectRelated.headerKind, different]
@@ -2938,7 +3020,7 @@ theorem LiveCellRel.incrementReference_string
       refine ⟨{ state with memory }, operation, finalValid, ?_⟩
       apply LiveCellRel.string descriptor (by simpa using objectEq) objectAfter
       · simp only
-        exact UInt32.toNat_ofNat_of_lt' fits
+        exact UInt32.toNat_ofNat_of_lt' fitsU32
       · simpa using persistent
       · simpa using live
   | array _ objectEq _ _ _ _ =>
@@ -2959,7 +3041,8 @@ theorem LiveCellRel.decrementReferenceOnce_string_above_one
     (related : LiveCellRel state witness address cell)
     (stringCell : ∃ value : String, cell.object = .string value)
     (valid : state.FrontierInvariant) (ordinary : cell.persistent = false)
-    (oneLt : 1 < cell.rc) (check : Bool) :
+    (oneLt : 1 < cell.rc) (notFrozen : cell.rc ≤ stickyRefCountThreshold)
+    (check : Bool) :
     ∃ result,
       decrementReferenceOnce state address check = .ok result ∧
       result.FrontierInvariant ∧
@@ -2987,6 +3070,9 @@ theorem LiveCellRel.decrementReferenceOnce_string_above_one
       have notPromoted : Header.isPromotedTag header = false := by
         have different : (ObjectKind.string == ObjectKind.natural) = false := by decide
         simp [Header.isPromotedTag, objectRelated.headerKind, different]
+      have headerNotFrozen : header.isFrozen = false := by
+        rw [Header.isFrozen_eq_false_iff, refCount]
+        exact notFrozen
       obtain ⟨result, updatedHeader, memory, write, updatedEq, resultEq,
           headerWrite, finalValid, headerReadAfter⟩ :=
         writeReferenceCount_header valid objectRelated.headerRead headerOwned
@@ -3009,7 +3095,7 @@ theorem LiveCellRel.decrementReferenceOnce_string_above_one
         rw [objectRelated.headerRead]
         simp only [Bind.bind, Except.bind, liftMemory]
         rw [if_neg (by simp [notPromoted])]
-        rw [if_neg (by simp [headerOrdinary])]
+        rw [if_neg (by simp [headerOrdinary, headerNotFrozen])]
         rw [if_neg (by simpa using refCountNe)]
         rw [refCount, if_pos oneLt]
         exact write
@@ -3298,11 +3384,13 @@ theorem LiveCellRel.incrementReference
     {address : Word32} {cell : HeapCell}
     (related : LiveCellRel state witness address cell)
     (valid : state.FrontierInvariant) (ordinary : cell.persistent = false)
-    (amount : Nat) (fits : cell.rc + amount < UInt32.size) (check : Bool) :
+    (amount : Nat) (fits : cell.rc + amount ≤ stickyRefCountThreshold) (check : Bool) :
     ∃ result,
       Fir.Wasm.Concrete.incrementReference state address amount check = .ok result ∧
       result.FrontierInvariant ∧
       LiveCellRel result witness address { cell with rc := cell.rc + amount } := by
+  have fitsU32 : cell.rc + amount < UInt32.size :=
+    Nat.lt_of_le_of_lt fits stickyRefCountThreshold_lt_uint32_size
   cases related with
   | @constructor info fieldKinds semantic header _ descriptor objectEq objectRelated
         headerRead headerKind refCount persistent live =>
@@ -3332,7 +3420,7 @@ theorem LiveCellRel.incrementReference
       refine ⟨result, operation, finalValid, ?_⟩
       apply LiveCellRel.integer descriptor (by simpa using objectEq) objectAfter
       · simp only
-        exact UInt32.toNat_ofNat_of_lt' fits
+        exact UInt32.toNat_ofNat_of_lt' fitsU32
       · simpa using persistent
       · simpa using live
   | @string value header _ descriptor objectEq objectRelated refCount persistent live =>
@@ -3351,7 +3439,7 @@ theorem LiveCellRel.incrementReference
       refine ⟨result, operation, finalValid, ?_⟩
       apply LiveCellRel.array descriptor (by simpa using objectEq) objectAfter
       · simp only
-        exact UInt32.toNat_ofNat_of_lt' fits
+        exact UInt32.toNat_ofNat_of_lt' fitsU32
       · simpa using persistent
       · simpa using live
   | closure closureRelated =>
@@ -3366,7 +3454,8 @@ theorem LiveCellRel.decrementReferenceOnce_above_one
     {address : Word32} {cell : HeapCell}
     (related : LiveCellRel state witness address cell)
     (valid : state.FrontierInvariant) (ordinary : cell.persistent = false)
-    (oneLt : 1 < cell.rc) (check : Bool) :
+    (oneLt : 1 < cell.rc) (notFrozen : cell.rc ≤ stickyRefCountThreshold)
+    (check : Bool) :
     ∃ result,
       Fir.Wasm.Concrete.decrementReferenceOnce state address check = .ok result ∧
       result.FrontierInvariant ∧
@@ -3378,24 +3467,24 @@ theorem LiveCellRel.decrementReferenceOnce_above_one
         .constructor descriptor objectEq objectRelated headerRead headerKind refCount
           persistent live
       exact localRelated.decrementReferenceOnce_constructor_above_one
-        ⟨semantic, objectEq⟩ valid ordinary oneLt check
+        ⟨semantic, objectEq⟩ valid ordinary oneLt notFrozen check
   | @boxed kind scalar header _ descriptor objectEq objectRelated refCount persistent live =>
       let localRelated : LiveCellRel state witness address cell :=
         .boxed descriptor objectEq objectRelated refCount persistent live
       exact localRelated.decrementReferenceOnce_boxed_above_one
-        ⟨kind, scalar, objectEq⟩ valid ordinary oneLt check
+        ⟨kind, scalar, objectEq⟩ valid ordinary oneLt notFrozen check
   | @natural value header _ descriptor objectEq objectRelated refCount
         persistent live =>
       let localRelated : LiveCellRel state witness address cell :=
         .natural descriptor objectEq objectRelated refCount persistent live
       exact localRelated.decrementReferenceOnce_natural_above_one
-        ⟨value, objectEq⟩ valid ordinary oneLt check
+        ⟨value, objectEq⟩ valid ordinary oneLt notFrozen check
   | @integer value header _ descriptor objectEq objectRelated refCount persistent live =>
       have headerOrdinary : header.persistent = false := persistent.trans ordinary
       obtain ⟨result, updatedHeader, operation, updatedEq, finalValid,
           objectAfter⟩ :=
         objectRelated.decrementReferenceOnce_above_one valid cell.rc refCount
-          headerOrdinary oneLt check
+          headerOrdinary oneLt notFrozen check
       subst updatedHeader
       have nextFits : cell.rc - 1 < UInt32.size := by
         have oldFits := UInt32.toNat_lt_size header.refCount
@@ -3411,14 +3500,14 @@ theorem LiveCellRel.decrementReferenceOnce_above_one
       let localRelated : LiveCellRel state witness address cell :=
         .string descriptor objectEq objectRelated refCount persistent live
       exact localRelated.decrementReferenceOnce_string_above_one
-        ⟨value, objectEq⟩ valid ordinary oneLt check
+        ⟨value, objectEq⟩ valid ordinary oneLt notFrozen check
   | @array elements capacity header _ descriptor objectEq objectRelated refCount
       persistent live =>
       have headerOrdinary : header.persistent = false := persistent.trans ordinary
       obtain ⟨result, updatedHeader, operation, updatedEq, finalValid,
           objectAfter⟩ :=
         objectRelated.decrementReferenceOnce_above_one valid cell.rc refCount
-          headerOrdinary oneLt check
+          headerOrdinary oneLt notFrozen check
       subst updatedHeader
       have nextFits : cell.rc - 1 < UInt32.size := by
         have oldFits := UInt32.toNat_lt_size header.refCount
@@ -3432,7 +3521,8 @@ theorem LiveCellRel.decrementReferenceOnce_above_one
       · simpa using live
   | closure closureRelated =>
       obtain ⟨result, operation, finalValid, closureAfter⟩ :=
-        closureRelated.decrementReferenceOnce_above_one valid ordinary oneLt check
+        closureRelated.decrementReferenceOnce_above_one valid ordinary oneLt
+          notFrozen check
       exact ⟨result, operation, finalValid, .closure closureAfter⟩
 
 theorem LiveCellRel.live_eq_true
@@ -3607,7 +3697,8 @@ theorem LiveCellRel.decrementReferenceOnce_boxed_refines_above_one
     (ordinary : cell.persistent = false)
     (runtime : RuntimeState) (location : Location)
     (found : findCell? runtime.heap location = some cell)
-    (oneLt : 1 < cell.rc) (check : Bool) :
+    (oneLt : 1 < cell.rc) (notFrozen : cell.rc ≤ stickyRefCountThreshold)
+    (check : Bool) :
     ∃ result,
       decrementReferenceOnce state address check = .ok result ∧
       Fir.LeanIR.Impure.decValueOnce runtime (.object (.heap location)) check =
@@ -3615,7 +3706,8 @@ theorem LiveCellRel.decrementReferenceOnce_boxed_refines_above_one
       result.FrontierInvariant ∧
       LiveCellRel result witness address { cell with rc := cell.rc - 1 } := by
   obtain ⟨result, operation, finalValid, relatedAfter⟩ :=
-    related.decrementReferenceOnce_boxed_above_one boxedCell valid ordinary oneLt check
+    related.decrementReferenceOnce_boxed_above_one boxedCell valid ordinary oneLt
+      notFrozen check
   exact ⟨result, operation,
     related.decValueOnce_above_one_eq ordinary runtime location found oneLt check,
     finalValid, relatedAfter⟩
@@ -3630,7 +3722,8 @@ theorem LiveCellRel.decrementReferenceOnce_refines_above_one
     (ordinary : cell.persistent = false)
     (runtime : RuntimeState) (location : Location)
     (found : findCell? runtime.heap location = some cell)
-    (oneLt : 1 < cell.rc) (check : Bool) :
+    (oneLt : 1 < cell.rc) (notFrozen : cell.rc ≤ stickyRefCountThreshold)
+    (check : Bool) :
     ∃ result,
       Fir.Wasm.Concrete.decrementReferenceOnce state address check = .ok result ∧
       Fir.LeanIR.Impure.decValueOnce runtime (.object (.heap location)) check =
@@ -3638,7 +3731,7 @@ theorem LiveCellRel.decrementReferenceOnce_refines_above_one
       result.FrontierInvariant ∧
       LiveCellRel result witness address { cell with rc := cell.rc - 1 } := by
   obtain ⟨result, operation, finalValid, relatedAfter⟩ :=
-    related.decrementReferenceOnce_above_one valid ordinary oneLt check
+    related.decrementReferenceOnce_above_one valid ordinary oneLt notFrozen check
   exact ⟨result, operation,
     related.decValueOnce_above_one_eq ordinary runtime location found oneLt check,
     finalValid, relatedAfter⟩
@@ -3680,5 +3773,279 @@ theorem LiveCellRel.incValue_boxed_eq
   simp only [getLiveCell, found, cellLive, ordinary, ↓reduceIte,
     Bind.bind, Except.bind]
   congr 2
+
+/-! ## Sticky-Freeze Concrete Reference-Count Theorems -/
+
+/-- Incrementing an ordinary finite live heap object past `stickyRefCountThreshold`
+(`2^31 - 1`) transitions cleanly to the canonical sticky-frozen count `frozenRefCount`
+(`0x80000000`) without trapping, preserving the heap frontier and cursor. -/
+theorem incrementReference_freezes
+    {state : MemoryState} {address : Word32} {header : Header}
+    (valid : state.FrontierInvariant)
+    (headerRead : state.readLiveHeader address = .ok header)
+    (headerOwned : address.value + headerBytes ≤ state.heapCursor)
+    (notPromoted : header.isPromotedTag = false)
+    (ordinary : header.persistent = false)
+    (notFrozen : header.isFrozen = false)
+    (amount : Nat)
+    (exceeds : stickyRefCountThreshold < header.refCount.toNat + amount)
+    (check : Bool) :
+    ∃ result updatedHeader memory,
+      Fir.Wasm.Concrete.incrementReference state address amount check = .ok result ∧
+      updatedHeader = { header with refCount := frozenRefCount } ∧
+      updatedHeader.isFrozen = true ∧
+      result = { state with memory } ∧
+      updatedHeader.write state.memory address = .ok memory ∧
+      result.FrontierInvariant ∧
+      result.readLiveHeader address = .ok updatedHeader := by
+  obtain ⟨heap, _, live, minimum, aligned, extentInMemory⟩ :=
+    MemoryState.PrefixExtension.readLiveHeader_facts state address header headerRead
+  have headerInBounds : address.value + headerBytes ≤ state.memory.size :=
+    Nat.le_trans headerOwned valid.cursorInBounds
+  let updatedHeader : Header := { header with refCount := frozenRefCount }
+  obtain ⟨memory, headerWrite, _⟩ :=
+    Header.write_spec state.memory address updatedHeader headerInBounds
+  let result : MemoryState := { state with memory }
+  have notFits : ¬ (header.refCount.toNat + amount ≤ stickyRefCountThreshold) := by
+    omega
+  have operation :
+      Fir.Wasm.Concrete.incrementReference state address amount check = .ok result := by
+    unfold Fir.Wasm.Concrete.incrementReference
+    rw [heap]
+    simp only
+    rw [headerRead]
+    simp only [Bind.bind, Except.bind, liftMemory]
+    rw [if_neg (by simp [notPromoted])]
+    rw [if_neg (by simp [ordinary, notFrozen])]
+    rw [if_neg notFits]
+    unfold writeLiveHeader
+    change (do
+      let nextMemory ← liftMemory (updatedHeader.write state.memory address)
+      return ({ state with memory := nextMemory } : MemoryState)) = .ok result
+    rw [headerWrite]
+    rfl
+  have memorySize : memory.size = state.memory.size :=
+    Header.write_preserves_size state.memory memory address updatedHeader
+      headerInBounds headerWrite
+  have decodedHeader : Header.read memory address = .ok updatedHeader :=
+    Header.read_of_write_eq_ok state.memory memory address updatedHeader
+      headerInBounds headerWrite
+  have headerReadAfter : result.readLiveHeader address = .ok updatedHeader := by
+    unfold MemoryState.readLiveHeader
+    simp [result, heap, decodedHeader]
+    simp only [Bind.bind, Except.bind]
+    simp [updatedHeader, live, minimum, aligned, memorySize, extentInMemory]
+    rfl
+  have finalValid : result.FrontierInvariant :=
+    valid.writeHeader headerOwned headerWrite
+  exact ⟨result, updatedHeader, memory, operation, rfl,
+    Header.isFrozen_frozenRefCount header, rfl, headerWrite, finalValid,
+    headerReadAfter⟩
+
+/-- Incrementing an already sticky-frozen live heap object is an exact no-op
+for every `amount : Nat` and `check : Bool`. -/
+theorem incrementReference_frozen
+    {state : MemoryState} {address : Word32} {header : Header}
+    (headerRead : state.readLiveHeader address = .ok header)
+    (notPromoted : header.isPromotedTag = false)
+    (frozen : header.isFrozen = true)
+    (amount : Nat) (check : Bool) :
+    Fir.Wasm.Concrete.incrementReference state address amount check = .ok state := by
+  have heap :=
+    (MemoryState.PrefixExtension.readLiveHeader_facts state address header headerRead).1
+  unfold Fir.Wasm.Concrete.incrementReference
+  rw [heap]
+  simp only
+  rw [headerRead]
+  simp only [Bind.bind, Except.bind, liftMemory]
+  rw [if_neg (by simp [notPromoted])]
+  rw [if_pos (by simp [frozen])]
+  rfl
+
+/-- Positive-fuel decrement on a sticky-frozen live heap object is an exact
+no-op, never modifying memory or releasing the object. -/
+theorem decrementReferenceOnceFuel_frozen
+    {state : MemoryState} {address : Word32} {header : Header}
+    (headerRead : state.readLiveHeader address = .ok header)
+    (notPromoted : header.isPromotedTag = false)
+    (frozen : header.isFrozen = true)
+    (fuel : Nat) (check : Bool) (descriptors : ClosureDescriptorTable := #[]) :
+    decrementReferenceOnceFuel (fuel + 1) state address check descriptors =
+      .ok state := by
+  have heap :=
+    (MemoryState.PrefixExtension.readLiveHeader_facts state address header headerRead).1
+  simp only [decrementReferenceOnceFuel]
+  rw [heap]
+  simp only
+  rw [headerRead]
+  simp only [Bind.bind, Except.bind, liftMemory]
+  rw [if_neg (by simp [notPromoted])]
+  rw [if_pos (by simp [frozen])]
+  rfl
+
+/-- Public one-step decrement on a sticky-frozen live heap object is an exact
+no-op. -/
+theorem decrementReferenceOnce_frozen
+    {state : MemoryState} {address : Word32} {header : Header}
+    (headerRead : state.readLiveHeader address = .ok header)
+    (notPromoted : header.isPromotedTag = false)
+    (frozen : header.isFrozen = true)
+    (check : Bool) (descriptors : ClosureDescriptorTable := #[]) :
+    decrementReferenceOnce state address check descriptors = .ok state :=
+  decrementReferenceOnceFuel_frozen headerRead notPromoted frozen
+    (state.heapCursor / headerBytes) check descriptors
+
+/-- Multi-step decrement on a sticky-frozen live heap object is an exact no-op
+for every `amount : Nat`. -/
+theorem decrementReference_frozen
+    {state : MemoryState} {address : Word32} {header : Header}
+    (headerRead : state.readLiveHeader address = .ok header)
+    (notPromoted : header.isPromotedTag = false)
+    (frozen : header.isFrozen = true)
+    (amount : Nat) (check : Bool) (descriptors : ClosureDescriptorTable := #[]) :
+    decrementReference state address amount check descriptors = .ok state := by
+  induction amount with
+  | zero => rfl
+  | succ amount ih =>
+      simp only [decrementReference, List.replicate_succ, List.foldlM_cons,
+        Bind.bind, Except.bind]
+      rw [decrementReferenceOnce_frozen headerRead notPromoted frozen check descriptors]
+      exact ih
+
+/-- Concrete `readIsShared` always returns `1` on a sticky-frozen live heap
+object, matching `Fir.Wasm.Bits32.isSharedWord` (`!isExclusive`). -/
+theorem readIsShared_frozen
+    {state : MemoryState} {address : Word32} {header : Header}
+    (headerRead : state.readLiveHeader address = .ok header)
+    (frozen : header.isFrozen = true) :
+    readIsShared state address = .ok 1 := by
+  have heap :=
+    (MemoryState.PrefixExtension.readLiveHeader_facts state address header headerRead).1
+  have neOne := Header.refCount_ne_one_of_isFrozen frozen
+  unfold readIsShared
+  rw [heap]
+  simp only
+  rw [headerRead]
+  simp only [Bind.bind, Except.bind, liftMemory]
+  have neOneBool : (header.refCount != 1) = true := by
+    simp [neOne]
+  simp [neOneBool]
+  rfl
+
+/-- Resetting a sticky-frozen live heap object never yields a reuse token and
+leaves memory unchanged. -/
+theorem resetObject_frozen
+    {state : MemoryState} {address : Word32} {header : Header}
+    (headerRead : state.readLiveHeader address = .ok header)
+    (notPromoted : header.isPromotedTag = false)
+    (frozen : header.isFrozen = true)
+    (count : Nat) (descriptors : ClosureDescriptorTable := #[]) :
+    resetObject state count address descriptors = .ok (state, Word32.zero) := by
+  have heap :=
+    (MemoryState.PrefixExtension.readLiveHeader_facts state address header headerRead).1
+  have neOne := Header.refCount_ne_one_of_isFrozen frozen
+  have neOneBool : (header.refCount != 1) = true := by
+    simp [neOne]
+  unfold resetObject
+  rw [heap]
+  simp only
+  rw [headerRead]
+  simp only [Bind.bind, Except.bind, liftMemory]
+  rw [if_pos (by simp [neOneBool])]
+  rw [decrementReferenceOnce_frozen headerRead notPromoted frozen true descriptors]
+  rfl
+
+/-- Combined absorbing-state theorem for a sticky-frozen live heap object:
+every increment, decrement, and reset leaves state unchanged (and never frees
+or yields a reuse token), and `readIsShared` reports `1`. -/
+theorem stickyFrozen_absorbing
+    {state : MemoryState} {address : Word32} {header : Header}
+    (headerRead : state.readLiveHeader address = .ok header)
+    (notPromoted : header.isPromotedTag = false)
+    (frozen : header.isFrozen = true) :
+    (∀ amount check,
+      Fir.Wasm.Concrete.incrementReference state address amount check = .ok state) ∧
+    (∀ check descriptors,
+      decrementReferenceOnce state address check descriptors = .ok state) ∧
+    (∀ amount check descriptors,
+      decrementReference state address amount check descriptors = .ok state) ∧
+    readIsShared state address = .ok 1 ∧
+    (∀ count descriptors,
+      resetObject state count address descriptors = .ok (state, Word32.zero)) :=
+  ⟨fun amount check =>
+      incrementReference_frozen headerRead notPromoted frozen amount check,
+   fun check descriptors =>
+      decrementReferenceOnce_frozen headerRead notPromoted frozen check descriptors,
+   fun amount check descriptors =>
+      decrementReference_frozen headerRead notPromoted frozen amount check descriptors,
+   readIsShared_frozen headerRead frozen,
+   fun count descriptors =>
+      resetObject_frozen headerRead notPromoted frozen count descriptors⟩
+
+/-- Concrete `incrementReference` on an ordinary live header agrees word-for-word
+with `Fir.Wasm.Bits32.incWord` across both finite increments and sticky-freeze
+saturation. -/
+theorem incrementReference_refCount_eq_bits32_incWord
+    {state : MemoryState} {address : Word32} {header : Header}
+    (valid : state.FrontierInvariant)
+    (headerRead : state.readLiveHeader address = .ok header)
+    (headerOwned : address.value + headerBytes ≤ state.heapCursor)
+    (notPromoted : header.isPromotedTag = false)
+    (ordinary : header.persistent = false)
+    (nonzero : header.refCount ≠ 0)
+    (amount : Nat) (check : Bool) :
+    ∃ result nextHeader,
+      Fir.Wasm.Concrete.incrementReference state address amount check = .ok result ∧
+      result.readLiveHeader address = .ok nextHeader ∧
+      nextHeader.refCount.toNat =
+        (Fir.Wasm.Bits32.incWord
+          ⟨header.refCount.toNat, header.refCount.toNat_lt⟩ amount).value := by
+  have notPersBits :
+      Fir.Wasm.Bits32.isPersistent
+        ⟨header.refCount.toNat, header.refCount.toNat_lt⟩ = false := by
+    simp only [Fir.Wasm.Bits32.isPersistent, decide_eq_false_iff_not]
+    intro zero
+    apply nonzero
+    apply UInt32.toNat_inj.mp
+    simpa using zero
+  by_cases frozen : header.isFrozen = true
+  · have frozenBits :
+        Fir.Wasm.Bits32.isFrozen
+          ⟨header.refCount.toNat, header.refCount.toNat_lt⟩ = true := by
+      simpa [Header.isFrozen_eq_bits32] using frozen
+    refine ⟨state, header,
+      incrementReference_frozen headerRead notPromoted frozen amount check,
+      headerRead, ?_⟩
+    rw [Fir.Wasm.Bits32.incWord_frozen frozenBits amount]
+  · have notFrozen : header.isFrozen = false := Bool.eq_false_iff.mpr frozen
+    have notFrozenBits :
+        Fir.Wasm.Bits32.isFrozen
+          ⟨header.refCount.toNat, header.refCount.toNat_lt⟩ = false := by
+      simpa [Header.isFrozen_eq_bits32] using notFrozen
+    by_cases fits : header.refCount.toNat + amount ≤ stickyRefCountThreshold
+    · obtain ⟨result, updatedHeader, _, op, updatedEq, _, _, _, headerAfter⟩ :=
+        incrementReference_header valid headerRead headerOwned notPromoted
+          ordinary header.refCount.toNat amount rfl fits check
+      have fitsU32 : header.refCount.toNat + amount < UInt32.size :=
+        Nat.lt_of_le_of_lt fits stickyRefCountThreshold_lt_uint32_size
+      refine ⟨result, updatedHeader, op, headerAfter, ?_⟩
+      rw [updatedEq]
+      simp only [UInt32.toNat_ofNat_of_lt' fitsU32, Fir.Wasm.Bits32.incWord,
+        notPersBits, notFrozenBits, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+      have fitsBits : header.refCount.toNat + amount ≤ Fir.Wasm.Bits32.stickyThreshold :=
+        fits
+      simp [fitsBits]
+    · have exceeds : stickyRefCountThreshold < header.refCount.toNat + amount := by
+        omega
+      obtain ⟨result, updatedHeader, _, op, updatedEq, _, _, _, _, headerAfter⟩ :=
+        incrementReference_freezes valid headerRead headerOwned notPromoted
+          ordinary notFrozen amount exceeds check
+      refine ⟨result, updatedHeader, op, headerAfter, ?_⟩
+      rw [updatedEq]
+      have notFitsBits :
+          ¬ (header.refCount.toNat + amount ≤ Fir.Wasm.Bits32.stickyThreshold) :=
+        fits
+      simp [Fir.Wasm.Bits32.incWord, notPersBits, notFrozenBits, notFitsBits,
+        frozenRefCount, Fir.Wasm.Bits32.frozenWord]
 
 end Fir.Wasm.Concrete

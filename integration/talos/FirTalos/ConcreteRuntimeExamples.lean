@@ -2,6 +2,9 @@ import FirTalos.ConcreteResolver
 import FirTalos.DifferentialExamples
 import Fir.Wasm.Examples
 import Fir.Wasm.Emit.Examples
+import Fir.Wasm.Emit.ResidentReferenceCount
+import Fir.Wasm.Emit.ResidentRelease
+import Fir.Wasm.Emit.ResidentByteArray
 import Interpreter.Wasm.Semantics
 
 namespace FirTalos.Concrete
@@ -1476,5 +1479,236 @@ private def refiningClosureStore : Wasm.Store Host := {
           | _ => false
       | _ => false
   | _ => false
+
+/-! ## Executable Talos Wasm Tests for Resident Sticky RC Helpers -/
+
+private def stickyObjParam : Lean.FVarId := ⟨`stickyObj⟩
+
+private def stickyResidentSourceModule : Fir.Wasm.Module :=
+  let ops : Array Fir.Wasm.RuntimeOp := #[
+    .inc 1 true,
+    .inc 3 false,
+    .inc (2 ^ 31 - 1) true,
+    .inc (2 ^ 31) true,
+    .inc (2 ^ 32) false,
+    .dec 1 true none,
+    .isShared,
+    .closureMatches closureTarget 2 1]
+  let mkVoidCall (name : Lean.Name) (op : Fir.Wasm.RuntimeOp) : Fir.Wasm.Function := {
+    name
+    params := #[(stickyObjParam, .tobject)]
+    results := #[]
+    locals := #[]
+    body := [.localGet stickyObjParam, .call (.runtime op), .ret] }
+  let mkU8Call (name : Lean.Name) (op : Fir.Wasm.RuntimeOp) : Fir.Wasm.Function := {
+    name
+    params := #[(stickyObjParam, .tobject)]
+    results := #[.uint8]
+    locals := #[]
+    body := [.localGet stickyObjParam, .call (.runtime op), .ret] }
+  let mkU32Call (name : Lean.Name) (op : Fir.Wasm.RuntimeOp) : Fir.Wasm.Function := {
+    name
+    params := #[(stickyObjParam, .tobject)]
+    results := #[.uint32]
+    locals := #[]
+    body := [.localGet stickyObjParam, .call (.runtime op), .ret] }
+  let fns : Array Fir.Wasm.Function := #[
+    mkVoidCall `sticky_inc_1 (.inc 1 true),
+    mkVoidCall `sticky_inc_3 (.inc 3 false),
+    mkVoidCall `sticky_inc_thresh (.inc (2 ^ 31 - 1) true),
+    mkVoidCall `sticky_inc_2p31 (.inc (2 ^ 31) true),
+    mkVoidCall `sticky_inc_2p32 (.inc (2 ^ 32) false),
+    mkVoidCall `sticky_dec_1 (.dec 1 true none),
+    mkU8Call `sticky_is_shared .isShared,
+    mkU32Call `sticky_closure_match (.closureMatches closureTarget 2 1)]
+  { imports := ops.mapIdx Fir.Wasm.runtimeImport
+    functions := fns
+    exports := fns.map (·.name)
+    initializers := #[]
+    runtimeOperations := ops
+    closureDispatch := #[closureTarget]
+    closureDescriptors := #[#[.object]]
+    globals := #[
+      { kind := .tobject, init := .i32 0 },
+      { kind := .uint32, init := .i32 0 }]
+    memory := some Fir.Wasm.Emit.ResidentRuntime.residentMemory }
+
+private def stickyResidentWasmModule? : Option Wasm.Module := do
+  let m1 ← (Fir.Wasm.Emit.ResidentRuntime.internalizeIsShared
+    stickyResidentSourceModule).toOption
+  let m2 ← (Fir.Wasm.Emit.ResidentRuntime.internalizeClosureMatches m1).toOption
+  let m3 ← (Fir.Wasm.Emit.ResidentReferenceCount.internalizeIncrements m2).toOption
+  let m4 ← (Fir.Wasm.Emit.ResidentRelease.internalizeReleases m3).toOption
+  let adapted ← (FirTalos.adapt m4).toOption
+  return adapted.wasmModule
+
+private def writeTestHeader (mem : Wasm.Mem) (addr kind flags rc allocBytes
+    aux0 aux1 aux2 aux3 : UInt32) : Wasm.Mem :=
+  let mem := mem.write32 (addr + UInt32.ofNat headerKindOffset) kind
+  let mem := mem.write32 (addr + UInt32.ofNat headerFlagsOffset) flags
+  let mem := mem.write32 (addr + UInt32.ofNat headerRefCountOffset) rc
+  let mem := mem.write32 (addr + UInt32.ofNat headerAllocationBytesOffset) allocBytes
+  let mem := mem.write32 (addr + UInt32.ofNat headerAux0Offset) aux0
+  let mem := mem.write32 (addr + UInt32.ofNat headerAux1Offset) aux1
+  let mem := mem.write32 (addr + UInt32.ofNat headerAux2Offset) aux2
+  mem.write32 (addr + UInt32.ofNat headerAux3Offset) aux3
+
+private def runResidentExport (mod : Wasm.Module) (name : String)
+    (store : Wasm.Store Unit) (args : List Wasm.Value) : Wasm.Result Unit :=
+  match mod.findExport name with
+  | some idx => Wasm.run 200 mod idx store args { funcs := [] }
+  | none => .Trap store "missing export"
+
+-- Verify ResidentReferenceCount + ResidentRelease + ResidentRuntime (isShared)
+-- directly in Talos starting from rc = 2^31 - 1:
+--   inc 1 -> 0x80000000 (frozen, no trap)
+--   inc 1 again -> stays 0x80000000
+--   inc 3 / inc 2^31 / inc 2^32 from frozen -> stays 0x80000000
+--   dec 1 from 0x80000000 -> stays 0x80000000 (no-op, stays live)
+--   dec 1 from 0xffffffff -> stays 0xffffffff (no-op, stays live)
+--   isShared on 0x7fffffff -> 1, on 0x80000000 -> 1, on 1 -> 0
+#guard match stickyResidentWasmModule? with
+  | none => false
+  | some mod =>
+      let addr : UInt32 := 1024
+      let mem0 := writeTestHeader (Wasm.Mem.mk 1 (fun _ => 0)) addr
+        ObjectKind.boxed.code liveFlag stickyRefCountThresholdU32 40 3 4 0 0
+      let store0 : Wasm.Store Unit := {
+        mem := mem0,
+        globals := { globals := List.replicate mod.globals.length (Wasm.Value.i32 0) },
+        host := () }
+      match runResidentExport mod "sticky_is_shared" store0 [.i32 addr],
+          runResidentExport mod "sticky_inc_1" store0 [.i32 addr] with
+      | .Success [.i32 sharedBefore] _, .Success [] store1 =>
+          let rc1 := store1.mem.read32 (addr + UInt32.ofNat headerRefCountOffset)
+          match runResidentExport mod "sticky_is_shared" store1 [.i32 addr],
+              runResidentExport mod "sticky_inc_1" store1 [.i32 addr],
+              runResidentExport mod "sticky_inc_2p32" store1 [.i32 addr],
+              runResidentExport mod "sticky_dec_1" store1 [.i32 addr] with
+          | .Success [.i32 sharedFrozen] _,
+            .Success [] storeIncAgain,
+            .Success [] storeIncHuge,
+            .Success [] storeDec =>
+              let rcAgain := storeIncAgain.mem.read32 (addr + UInt32.ofNat headerRefCountOffset)
+              let rcHuge := storeIncHuge.mem.read32 (addr + UInt32.ofNat headerRefCountOffset)
+              let rcDec := storeDec.mem.read32 (addr + UInt32.ofNat headerRefCountOffset)
+              let flagsDec := storeDec.mem.read32 (addr + UInt32.ofNat headerFlagsOffset)
+              -- Also test dec on non-canonical frozen word 0xffffffff
+              let memMax := writeTestHeader (Wasm.Mem.mk 1 (fun _ => 0)) addr
+                ObjectKind.boxed.code liveFlag 0xffffffff 40 3 4 0 0
+              let storeMax : Wasm.Store Unit := { store0 with mem := memMax }
+              match runResidentExport mod "sticky_dec_1" storeMax [.i32 addr] with
+              | .Success [] storeMaxDec =>
+                  sharedBefore == 1 &&
+                  rc1 == frozenRefCount &&
+                  sharedFrozen == 1 &&
+                  rcAgain == frozenRefCount &&
+                  rcHuge == frozenRefCount &&
+                  rcDec == frozenRefCount &&
+                  flagsDec == liveFlag &&
+                  storeMaxDec.mem.read32 (addr + UInt32.ofNat headerRefCountOffset) == 0xffffffff
+              | _ => false
+          | _, _, _, _ => false
+      | _, _ => false
+
+-- Verify bulk increments in Talos Wasm from rc = 1 and rc = 2^31 - 1:
+--   rc = 2^31 - 1, inc 3 -> 0x80000000
+--   rc = 1, inc (2^31 - 1) -> 0x80000000
+--   rc = 1, inc (2^31) -> 0x80000000
+--   rc = 1, inc (2^32) -> 0x80000000
+--   rc = 1, isShared -> 0
+#guard match stickyResidentWasmModule? with
+  | none => false
+  | some mod =>
+      let addr : UInt32 := 1024
+      let baseGlobals : Wasm.Globals :=
+        { globals := List.replicate mod.globals.length (Wasm.Value.i32 0) }
+      let memThresh := writeTestHeader (Wasm.Mem.mk 1 (fun _ => 0)) addr
+        ObjectKind.boxed.code liveFlag stickyRefCountThresholdU32 40 3 4 0 0
+      let memOne := writeTestHeader (Wasm.Mem.mk 1 (fun _ => 0)) addr
+        ObjectKind.boxed.code liveFlag 1 40 3 4 0 0
+      let sThresh : Wasm.Store Unit := { mem := memThresh, globals := baseGlobals, host := () }
+      let sOne : Wasm.Store Unit := { mem := memOne, globals := baseGlobals, host := () }
+      match runResidentExport mod "sticky_is_shared" sOne [.i32 addr],
+          runResidentExport mod "sticky_inc_3" sThresh [.i32 addr],
+          runResidentExport mod "sticky_inc_thresh" sOne [.i32 addr],
+          runResidentExport mod "sticky_inc_2p31" sOne [.i32 addr],
+          runResidentExport mod "sticky_inc_2p32" sOne [.i32 addr] with
+      | .Success [.i32 sharedOne] _,
+        .Success [] sBulk1,
+        .Success [] sBulk2,
+        .Success [] sBulk3,
+        .Success [] sBulk4 =>
+          sharedOne == 0 &&
+          sBulk1.mem.read32 (addr + UInt32.ofNat headerRefCountOffset) == frozenRefCount &&
+          sBulk2.mem.read32 (addr + UInt32.ofNat headerRefCountOffset) == frozenRefCount &&
+          sBulk3.mem.read32 (addr + UInt32.ofNat headerRefCountOffset) == frozenRefCount &&
+          sBulk4.mem.read32 (addr + UInt32.ofNat headerRefCountOffset) == frozenRefCount
+      | _, _, _, _, _ => false
+
+-- Verify ResidentRuntime closure application (beginClosureApplication) in Talos:
+-- applying a frozen closure (rc = 0x80000000) with one owned heap capture (rc = 1)
+-- keeps the closure frozen at 0x80000000 and increments the capture to rc = 2.
+#guard match stickyResidentWasmModule? with
+  | none => false
+  | some mod =>
+      let closureAddr : UInt32 := 1024
+      let childAddr : UInt32 := 1120
+      let mem0 := writeTestHeader (Wasm.Mem.mk 1 (fun _ => 0)) closureAddr
+        ObjectKind.closure.code liveFlag frozenRefCount 40 0 2 1 0
+      let mem1 := mem0.write32 (closureAddr + UInt32.ofNat headerBytes) childAddr
+      let mem2 := writeTestHeader mem1 childAddr
+        ObjectKind.boxed.code liveFlag 1 40 3 4 0 0
+      let store0 : Wasm.Store Unit := {
+        mem := mem2,
+        globals := { globals := List.replicate mod.globals.length (Wasm.Value.i32 0) },
+        host := () }
+      match runResidentExport mod "sticky_closure_match" store0 [.i32 closureAddr] with
+      | .Success [.i32 matched] store1 =>
+          matched == 1 &&
+          store1.mem.read32 (closureAddr + UInt32.ofNat headerRefCountOffset) == frozenRefCount &&
+          store1.mem.read32 (childAddr + UInt32.ofNat headerRefCountOffset) == 2
+      | _ => false
+
+-- Verify ResidentByteArray.releaseConsumedFunction in Talos:
+-- a frozen ByteArray (rc = 0x80000000) is neither decremented nor freed.
+private def stickyByteArrayReleaseWasm? : Option Wasm.Module := do
+  let recycleStub : Fir.Wasm.Function := {
+    name := Fir.Wasm.Emit.ResidentAllocator.recycleName
+    params := #[(stickyObjParam, .uint32)]
+    results := #[]
+    locals := #[]
+    body := [.unreachable] }
+  let mod : Fir.Wasm.Module := {
+    imports := #[]
+    functions := #[
+      recycleStub,
+      Fir.Wasm.Emit.ResidentByteArray.expectedAllocationFunction,
+      Fir.Wasm.Emit.ResidentByteArray.validateFunction,
+      Fir.Wasm.Emit.ResidentByteArray.releaseConsumedFunction]
+    exports := #[Fir.Wasm.Emit.ResidentByteArray.releaseConsumedName]
+    initializers := #[]
+    runtimeOperations := #[]
+    memory := some Fir.Wasm.Emit.ResidentRuntime.residentMemory }
+  let adapted ← (FirTalos.adapt mod).toOption
+  return adapted.wasmModule
+
+#guard match stickyByteArrayReleaseWasm? with
+  | none => false
+  | some mod =>
+      let addr : UInt32 := 1024
+      let mem0 := writeTestHeader (Wasm.Mem.mk 1 (fun _ => 0)) addr
+        ObjectKind.byteArray.code liveFlag frozenRefCount 40
+        Fir.Wasm.Emit.ResidentByteArray.byteArrayMarker 4 8 0
+      let store0 : Wasm.Store Unit := {
+        mem := mem0, globals := { globals := [] }, host := () }
+      match runResidentExport mod
+          Fir.Wasm.Emit.ResidentByteArray.releaseConsumedName.toString
+          store0 [.i32 addr] with
+      | .Success [] store1 =>
+          store1.mem.read32 (addr + UInt32.ofNat headerRefCountOffset) == frozenRefCount &&
+          store1.mem.read32 (addr + UInt32.ofNat headerFlagsOffset) == liveFlag &&
+          store1.mem.read32 (addr + UInt32.ofNat headerKindOffset) == ObjectKind.byteArray.code
+      | _ => false
 
 end FirTalos.Concrete

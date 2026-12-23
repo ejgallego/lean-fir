@@ -501,6 +501,17 @@ theorem allocateInteger_liveHeapRel
     witnessWellFormed
     locationsBeforeNext := ?_
     releaseFuelBound := ?_
+    finiteRefCounts := by
+      intro location cell found live
+      by_cases isNew : location = runtime.nextLocation
+      · subst location
+        have cellEq : cell = semanticIntegerCell value := by
+          simpa [semanticIntegerResult, findCell?] using found.symm
+        subst cell
+        simp [semanticIntegerCell]
+      · have oldFound : findCell? runtime.heap location = some cell := by
+          simpa [semanticIntegerResult, findCell?, isNew, Ne.symm isNew] using found
+        exact related.finiteRefCounts location cell oldFound live
     descriptorsOwned := ?_
     descriptorRegion
     descriptorDisjoint

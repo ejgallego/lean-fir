@@ -715,7 +715,7 @@ theorem LiveHeapRel.popResidentArrayElementInPlace_refines
       obtain ⟨middleRuntime, semanticSet, middleHeapRel⟩ :=
         related.setCell_of_headerWrite mapped found descriptor targetRawRead
           resultEq headerInBounds headerWrite (by rw [updatedEq]) middleValid
-            middleCellRel
+            middleCellRel (fun _ => related.finiteRefCounts location cell found live)
       have semanticComposed :
           (do
             let next ← setCell runtime location replacement
@@ -877,7 +877,7 @@ theorem LiveHeapRel.pushResidentArrayElementInPlaceRaw_refines
       obtain ⟨nextRuntime, semanticSet, finalHeapRel⟩ :=
         middleHeapRel.setCell_of_headerWrite mapped found descriptor middleRawRead
           resultEq headerInBounds headerWrite (by rw [updatedEq]) finalValid
-            finalCellRel
+            finalCellRel (fun _ => middleHeapRel.finiteRefCounts location cell found live)
       have firstCapacity :=
         related.mappedHeaderCapacity_of_targetMutation descriptor targetRawRead
           capacityFrame

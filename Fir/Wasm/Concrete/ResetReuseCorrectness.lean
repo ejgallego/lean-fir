@@ -1218,7 +1218,9 @@ theorem LiveHeapRel.setCell_rebindConstructor_of_frames
       witness.promotedTags.Contains payload other →
       PromotedTagRel result
         (witness.rebindConstructor address reboundInfo reboundFieldKinds)
-        payload other) :
+        payload other)
+    (replacementFinite :
+      replacement.live = true → replacement.rc ≤ stickyRefCountThreshold) :
     ∃ nextRuntime,
       setCell runtime location replacement = .ok nextRuntime ∧
       LiveHeapRel result
@@ -1238,6 +1240,7 @@ theorem LiveHeapRel.setCell_rebindConstructor_of_frames
     releaseFuelBound := by
       rw [heapLength, cursor]
       exact related.releaseFuelBound
+    finiteRefCounts := ?_
     descriptorsOwned := ?_
     descriptorRegion
     descriptorDisjoint
@@ -1257,6 +1260,17 @@ theorem LiveHeapRel.setCell_rebindConstructor_of_frames
         exact foundAfter
       rw [nextLocation]
       exact related.locationsBeforeNext other otherCell foundBefore
+  · intro other otherCell foundAfter otherLive
+    by_cases isTarget : other = location
+    · subst other
+      rw [targetFound] at foundAfter
+      have cellEq := Option.some.inj foundAfter
+      subst otherCell
+      exact replacementFinite otherLive
+    · have foundBefore : findCell? runtime.heap other = some otherCell := by
+        rw [← otherFound other isTarget]
+        exact foundAfter
+      exact related.finiteRefCounts other otherCell foundBefore otherLive
   · intro other descriptor descriptorFound
     obtain ⟨header, _, minimum, _, extent⟩ :=
       descriptorRegion other descriptor descriptorFound
@@ -1464,7 +1478,7 @@ theorem LiveHeapRel.setCell_ofReuseConstructorMemory
       |>.rebindConstructor_other differentValue
   exact related.setCell_rebindConstructor_of_frames info fieldKinds mapped found rfl
     finalFrontier targetAfter descriptorRegion descriptorDisjoint cellFrame
-      promotedFrame
+      promotedFrame (fun _ => related.finiteRefCounts location cell found cellLive)
 
 /-- A successful unique-reset prefix clear and matching semantic `setCell`
 produce a complete whole-heap relation under the protocol witness. -/
@@ -1695,7 +1709,7 @@ theorem LiveHeapRel.writeObjectFields_resetPrefix
       (result := ({ state with memory } : MemoryState)) info
       (resetProtocolFieldKinds fieldKinds count) mapped found rfl finalFrontier
         targetAfter protocolDescriptorRegion protocolDescriptorDisjoint cellFrame
-          promotedFrame
+          promotedFrame (fun _ => related.finiteRefCounts location cell found live)
   have capacity :=
     related.mappedHeaderCapacity_of_writeObjectFields descriptor rawRead rfl
       fieldsInTarget written

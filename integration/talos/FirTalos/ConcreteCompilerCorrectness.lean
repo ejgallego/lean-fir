@@ -5707,7 +5707,7 @@ inductive OrdinaryIncrementEffectSupported
       (fits : ∀ (location : Location) (cell : HeapCell),
         sourceObject = .object (.heap location) →
         findCell? sourceRuntime.heap location = some cell →
-        cell.rc + amount < UInt32.size) :
+        cell.rc + amount ≤ stickyRefCountThreshold) :
       OrdinaryIncrementEffectSupported context sourceRuntime sourceEnv
         (.inc objectId amount check false continuation) continuation
         nextRuntime

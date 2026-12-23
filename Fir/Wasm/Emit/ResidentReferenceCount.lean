@@ -8,7 +8,6 @@ open Lean
 
 private def objectParam : FVarId := ⟨`object⟩
 private def oldCountLocal : FVarId := ⟨`oldCount⟩
-private def newCountLocal : FVarId := ⟨`newCount⟩
 
 inductive LinkError where
   | invalidInput (error : SymbolicError)
@@ -20,12 +19,6 @@ inductive LinkError where
   deriving Inhabited, Repr
 
 private def u32 (value : Nat) : UInt32 := UInt32.ofNat value
-
-private def checkedAmount (amount : Nat) : Except LinkError UInt32 :=
-  if amount < UInt32.size then
-    pure (u32 amount)
-  else
-    throw (.amountOverflow amount)
 
 def isIncrement : RuntimeOp → Bool
   | .inc .. => true
@@ -44,25 +37,41 @@ private def equalsConst (kind : AbiKind) (value : UInt32) :
 private def checkedImmediateBody (check : Bool) : List Instruction :=
   if check then [.ret] else [.unreachable]
 
-private def incrementBody (amount : UInt32) : List Instruction :=
+private def incrementBody (amount : Nat) : List Instruction :=
+  let freezeStore : List Instruction :=
+    [.localGet objectParam,
+      .i32Const .uint32 0,
+      .i32Add,
+      .i32Const .uint32 frozenRefCount,
+      .i32Store .uint32 (u32 headerRefCountOffset),
+      .ret]
+  let updateBody : List Instruction :=
+    if amount ≤ stickyRefCountThreshold then
+      let amount32 := u32 amount
+      [.i32Const .uint32 stickyRefCountThresholdU32,
+        .localGet oldCountLocal,
+        .i32Sub,
+        .i32Const .uint32 amount32,
+        .i32LtU,
+        .ifElse
+          freezeStore
+          [.localGet objectParam,
+            .i32Const .uint32 0,
+            .i32Add,
+            .localGet oldCountLocal,
+            .i32Const .uint32 amount32,
+            .i32Add,
+            .i32Store .uint32 (u32 headerRefCountOffset),
+            .ret]]
+    else
+      freezeStore
   [.localGet objectParam,
     .i32Load .uint32 (u32 headerRefCountOffset),
     .localSet oldCountLocal,
-    .localGet oldCountLocal,
-    .i32Const .uint32 amount,
-    .i32Add,
-    .localSet newCountLocal,
-    .localGet newCountLocal,
+    .i32Const .uint32 stickyRefCountThresholdU32,
     .localGet oldCountLocal,
     .i32LtU,
-    .ifElse
-      [.unreachable]
-      [.localGet objectParam,
-        .i32Const .uint32 0,
-        .i32Add,
-        .localGet newCountLocal,
-        .i32Store .uint32 (u32 headerRefCountOffset),
-        .ret]]
+    .ifElse [.ret] updateBody]
 
 private def persistentBody (check : Bool) : List Instruction :=
   [.localGet objectParam,
@@ -75,7 +84,7 @@ private def persistentBody (check : Bool) : List Instruction :=
       [.ifElse (checkedImmediateBody check) [.ret]])
     [.ret]]
 
-private def liveHeapBody (amount : UInt32) (check : Bool) :
+private def liveHeapBody (amount : Nat) (check : Bool) :
     List Instruction :=
   [.localGet objectParam,
     .i32Load .uint32 (u32 headerFlagsOffset),
@@ -84,7 +93,7 @@ private def liveHeapBody (amount : UInt32) (check : Bool) :
   equalsConst .uint32 persistentFlag ++
   [.ifElse (persistentBody check) (incrementBody amount)]
 
-private def alignedHeapBody (amount : UInt32) (check : Bool) :
+private def alignedHeapBody (amount : Nat) (check : Bool) :
     List Instruction :=
   [.localGet objectParam,
     .i32Load .uint32 (u32 headerFlagsOffset),
@@ -93,7 +102,7 @@ private def alignedHeapBody (amount : UInt32) (check : Bool) :
   equalsConst .uint32 liveFlag ++
   [.ifElse (liveHeapBody amount check) [.unreachable]]
 
-private def heapBody (amount : UInt32) (check : Bool) : List Instruction :=
+private def heapBody (amount : Nat) (check : Bool) : List Instruction :=
   [.localGet objectParam] ++
   equalsConst .tobject 0 ++
   [.ifElse
@@ -105,15 +114,12 @@ private def heapBody (amount : UInt32) (check : Bool) : List Instruction :=
       [.ifElse (alignedHeapBody amount check) [.unreachable]])]
 
 def incrementFunction (ordinal amount : Nat) (check : Bool) :
-    Except LinkError Function := do
-  let amount ← checkedAmount amount
-  return {
+    Except LinkError Function :=
+  pure {
     name := incrementName ordinal
     params := #[(objectParam, .tobject)]
     results := #[]
-    locals := #[
-      (oldCountLocal, .uint32),
-      (newCountLocal, .uint32)]
+    locals := #[(oldCountLocal, .uint32)]
     body :=
       [.localGet objectParam,
         .i32Const .uint32 1,
@@ -126,9 +132,7 @@ private def incrementOnceFunction : Function := {
   name := incrementOnceName
   params := #[(objectParam, .tobject)]
   results := #[]
-  locals := #[
-    (oldCountLocal, .uint32),
-    (newCountLocal, .uint32)]
+  locals := #[(oldCountLocal, .uint32)]
   body :=
     [.localGet objectParam,
       .i32Const .uint32 1,

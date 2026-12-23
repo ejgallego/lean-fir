@@ -307,6 +307,7 @@ theorem allocatePromotedTag_liveHeapRel
     witnessWellFormed
     locationsBeforeNext := related.locationsBeforeNext
     releaseFuelBound := Nat.le_trans related.releaseFuelBound extension.cursor
+    finiteRefCounts := related.finiteRefCounts
     descriptorsOwned := ?_
     descriptorRegion
     descriptorDisjoint

@@ -7592,7 +7592,7 @@ theorem ConcreteStructuredValidationFocus.admit_incOrdinary_of_step
       lookupValue sourceEnv objectId = .ok sourceObject →
         sourceObject = .object (.heap location) →
           findCell? sourceRuntime.heap location = some cell →
-            cell.rc + amount < UInt32.size) :
+            cell.rc + amount ≤ stickyRefCountThreshold) :
     ConcreteStructuredCodeStepAdmission context sourceModule externals
       expectedResult facts sourceRuntime sourceEnv 0
       (.inc objectId amount check false continuation) := by
@@ -7640,7 +7640,7 @@ theorem ConcreteStructuredAlignedValidationState.admit_incOrdinary_of_step
       lookupValue sourceEnv objectId = .ok sourceObject →
         sourceObject = .object (.heap location) →
           findCell? sourceRuntime.heap location = some cell →
-            cell.rc + amount < UInt32.size) :
+            cell.rc + amount ≤ stickyRefCountThreshold) :
     ConcreteStructuredCodeStepAdmission context sourceModule externals
       expectedResult facts sourceRuntime sourceEnv 0
       (.inc objectId amount check false continuation) := by
@@ -8364,7 +8364,7 @@ theorem
       lookupValue sourceEnv objectId = .ok sourceObject →
         sourceObject = .object (.heap location) →
           findCell? sourceRuntime.heap location = some cell →
-            cell.rc + amount < UInt32.size)
+            cell.rc + amount ≤ stickyRefCountThreshold)
     (sourceStep : executeStep externals source = .next sourceAfter) :
     ∃ nextRuntime targetAfter nextStore nextTargetCode,
       FinitePath (StructuredWasmStep targetModule.wasmModule hosts.env) 2 target
@@ -12004,7 +12004,7 @@ def ConcreteStructuredIncrementHeadroomAt
     lookupValue sourceEnv objectId = .ok sourceObject →
       sourceObject = .object (.heap location) →
         findCell? sourceRuntime.heap location = some cell →
-          cell.rc + amount < UInt32.size
+          cell.rc + amount ≤ stickyRefCountThreshold
 
 /-- Source/compiler facts that make one residual validated code node
 admissible.

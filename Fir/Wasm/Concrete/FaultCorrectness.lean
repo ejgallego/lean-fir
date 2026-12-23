@@ -552,6 +552,7 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_fault_refines
                       related.setCell_of_headerWrite mapped found descriptor
                         rawRead releasedEq headerInBounds headerWrite rfl
                           finalValid targetAfter
+                          (by intro h; simp [replacement] at h)
                     let releaseChild :
                         RuntimeState → Fir.LeanIR.Impure.Value →
                           Except Fir.LeanIR.Impure.RuntimeFault RuntimeState :=
@@ -638,6 +639,9 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_fault_refines
                         by decide
                       simp [Header.isPromotedTag, objectRelated.headerKind,
                         headerOrdinary, different]
+                    have headerNotFrozen : header.isFrozen = false := by
+                      rw [Header.isFrozen_eq_false_iff, refCount]
+                      exact related.finiteRefCounts location cell found liveEq
                     have concreteOperation :
                         decrementReferenceOnceFuel (fuel + 1) state address
                             check witness.closureDescriptors =
@@ -646,7 +650,7 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_fault_refines
                       rw [addressHeap, objectRelated.headerRead]
                       simp only [Bind.bind, Except.bind, liftMemory]
                       rw [if_neg (by simp [notPromoted])]
-                      rw [if_neg (by simp [headerOrdinary])]
+                      rw [if_neg (by simp [headerOrdinary, headerNotFrozen])]
                       have headerNonzero : header.refCount ≠ 0 := by
                         intro zero
                         rw [zero] at refCount
@@ -689,6 +693,7 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_fault_refines
                       related.setCell_of_headerWrite mapped found descriptor
                         rawRead releasedEq headerInBounds headerWrite rfl
                           finalValid targetAfter
+                          (by intro h; simp [replacement] at h)
                     let releaseChild :
                         RuntimeState → Fir.LeanIR.Impure.Value →
                           Except Fir.LeanIR.Impure.RuntimeFault RuntimeState :=
@@ -778,6 +783,9 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_fault_refines
                         different]
                     have headerOrdinary : header.persistent = false :=
                       persistent.trans ordinary
+                    have headerNotFrozen : header.isFrozen = false := by
+                      rw [Header.isFrozen_eq_false_iff, refCount]
+                      exact related.finiteRefCounts location cell found liveEq
                     have concreteOperation :
                         decrementReferenceOnceFuel (fuel + 1) state address
                             check witness.closureDescriptors =
@@ -786,7 +794,7 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_fault_refines
                       rw [addressHeap, headerRead]
                       simp only [Bind.bind, Except.bind, liftMemory]
                       rw [if_neg (by simp [notPromoted])]
-                      rw [if_neg (by simp [headerOrdinary])]
+                      rw [if_neg (by simp [headerOrdinary, headerNotFrozen])]
                       have headerNonzero : header.refCount ≠ 0 := by
                         intro zero
                         rw [zero] at refCount
@@ -848,6 +856,7 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_fault_refines
                             objectRelated.descriptor rawRead releasedEq
                               headerInBounds headerWrite rfl finalValid
                                 targetAfter
+                                (by intro h; simp [replacement] at h)
                         let releaseChild :
                             RuntimeState → Fir.LeanIR.Impure.Value →
                               Except Fir.LeanIR.Impure.RuntimeFault
@@ -953,6 +962,9 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_fault_refines
                                 false := by decide
                           simp [Header.isPromotedTag, headerKind,
                             concreteOrdinary, different]
+                        have headerNotFrozen : header.isFrozen = false := by
+                          rw [Header.isFrozen_eq_false_iff, refCount]
+                          exact related.finiteRefCounts location cell found liveEq
                         have concreteOperation :
                             decrementReferenceOnceFuel (fuel + 1) state address
                                 check witness.closureDescriptors =
@@ -961,7 +973,7 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_fault_refines
                           rw [addressHeap, headerRead]
                           simp only [Bind.bind, Except.bind, liftMemory]
                           rw [if_neg (by simp [notPromoted])]
-                          rw [if_neg (by simp [concreteOrdinary])]
+                          rw [if_neg (by simp [concreteOrdinary, headerNotFrozen])]
                           have headerNonzero : header.refCount ≠ 0 := by
                             intro zero
                             rw [zero] at refCount
@@ -1040,84 +1052,89 @@ theorem decrementReferenceOnceFuel_error_mono
                         liftMemory, Bind.bind, Except.bind, promoted,
                         persistent] at operation
                       contradiction
-                    · by_cases zero : (header.refCount == 0) = true
-                      · simpa [decrementReferenceOnceFuel, classEq, headerEq,
+                    · by_cases frozen : header.isFrozen = true
+                      · simp [decrementReferenceOnceFuel, classEq, headerEq,
                           liftMemory, Bind.bind, Except.bind, promoted,
-                          persistent, zero] using operation
-                      · by_cases above : 1 < header.refCount.toNat
+                          persistent, frozen] at operation
+                        contradiction
+                      · by_cases zero : (header.refCount == 0) = true
                         · simpa [decrementReferenceOnceFuel, classEq, headerEq,
                             liftMemory, Bind.bind, Except.bind, promoted,
-                            persistent, zero, above] using operation
-                        · cases ownedEq :
-                            readOwnedReferences state object header descriptors with
-                          | error ownedFailure =>
-                              simpa [decrementReferenceOnceFuel, classEq,
-                                headerEq, liftMemory, Bind.bind, Except.bind,
-                                promoted, persistent, zero, above, ownedEq]
-                                  using operation
-                          | ok owned =>
-                              cases releasedEq :
-                                  writeLiveHeader state object header.forRelease with
-                              | error releasedFailure =>
-                                  simpa [decrementReferenceOnceFuel, classEq,
-                                    headerEq, liftMemory, Bind.bind,
-                                    Except.bind, promoted, persistent, zero,
-                                    above, ownedEq, releasedEq] using operation
-                              | ok released =>
-                                  have foldMono : ∀ (children : List Word32)
-                                      (before : MemoryState),
-                                      children.foldlM (init := before)
-                                          (fun next child =>
-                                            decrementReferenceOnceFuel fuel next
-                                              child true descriptors) =
-                                        .error failure →
-                                      children.foldlM (init := before)
-                                          (fun next child =>
-                                            decrementReferenceOnceFuel more next
-                                              child true descriptors) =
-                                        .error failure := by
-                                    intro children
-                                    induction children with
-                                    | nil =>
-                                        intro before folded
-                                        simp only [List.foldlM_nil] at folded
-                                        contradiction
-                                    | cons child children tailIH =>
-                                        intro before folded
-                                        simp only [List.foldlM_cons, Bind.bind,
-                                          Except.bind] at folded ⊢
-                                        cases childEq :
-                                            decrementReferenceOnceFuel fuel
-                                              before child true descriptors with
-                                        | error childFailure =>
-                                            rw [childEq] at folded
-                                            have failureEq :
-                                                childFailure = failure :=
-                                              Except.error.inj folded
-                                            subst childFailure
-                                            rw [ih smaller notFuel childEq]
-                                        | ok middle =>
-                                            rw [childEq] at folded
-                                            rw [
-                                              decrementReferenceOnceFuel_ok_mono
-                                                smaller childEq]
-                                            exact tailIH middle folded
-                                  have folded :
-                                      owned.foldlM (init := released)
-                                          (fun next child =>
-                                            decrementReferenceOnceFuel fuel next
-                                              child true descriptors) =
-                                        .error failure := by
+                            persistent, frozen, zero] using operation
+                        · by_cases above : 1 < header.refCount.toNat
+                          · simpa [decrementReferenceOnceFuel, classEq, headerEq,
+                              liftMemory, Bind.bind, Except.bind, promoted,
+                              persistent, frozen, zero, above] using operation
+                          · cases ownedEq :
+                              readOwnedReferences state object header descriptors with
+                            | error ownedFailure =>
+                                simpa [decrementReferenceOnceFuel, classEq,
+                                  headerEq, liftMemory, Bind.bind, Except.bind,
+                                  promoted, persistent, frozen, zero, above,
+                                  ownedEq] using operation
+                            | ok owned =>
+                                cases releasedEq :
+                                    writeLiveHeader state object header.forRelease with
+                                | error releasedFailure =>
                                     simpa [decrementReferenceOnceFuel, classEq,
                                       headerEq, liftMemory, Bind.bind,
-                                      Except.bind, promoted, persistent, zero,
-                                      above, ownedEq, releasedEq] using operation
-                                  have foldedMore :=
-                                    foldMono owned released folded
-                                  simpa [decrementReferenceOnceFuel, classEq,
-                                    headerEq, liftMemory, Bind.bind, Except.bind,
-                                    promoted, persistent, zero, above, ownedEq,
-                                    releasedEq] using foldedMore
+                                      Except.bind, promoted, persistent, frozen,
+                                      zero, above, ownedEq, releasedEq] using operation
+                                | ok released =>
+                                    have foldMono : ∀ (children : List Word32)
+                                        (before : MemoryState),
+                                        children.foldlM (init := before)
+                                            (fun next child =>
+                                              decrementReferenceOnceFuel fuel next
+                                                child true descriptors) =
+                                          .error failure →
+                                        children.foldlM (init := before)
+                                            (fun next child =>
+                                              decrementReferenceOnceFuel more next
+                                                child true descriptors) =
+                                          .error failure := by
+                                      intro children
+                                      induction children with
+                                      | nil =>
+                                          intro before folded
+                                          simp only [List.foldlM_nil] at folded
+                                          contradiction
+                                      | cons child children tailIH =>
+                                          intro before folded
+                                          simp only [List.foldlM_cons, Bind.bind,
+                                            Except.bind] at folded ⊢
+                                          cases childEq :
+                                              decrementReferenceOnceFuel fuel
+                                                before child true descriptors with
+                                          | error childFailure =>
+                                              rw [childEq] at folded
+                                              have failureEq :
+                                                  childFailure = failure :=
+                                                Except.error.inj folded
+                                              subst childFailure
+                                              rw [ih smaller notFuel childEq]
+                                          | ok middle =>
+                                              rw [childEq] at folded
+                                              rw [
+                                                decrementReferenceOnceFuel_ok_mono
+                                                  smaller childEq]
+                                              exact tailIH middle folded
+                                    have folded :
+                                        owned.foldlM (init := released)
+                                            (fun next child =>
+                                              decrementReferenceOnceFuel fuel next
+                                                child true descriptors) =
+                                          .error failure := by
+                                      simpa [decrementReferenceOnceFuel, classEq,
+                                        headerEq, liftMemory, Bind.bind,
+                                        Except.bind, promoted, persistent, frozen,
+                                        zero, above, ownedEq, releasedEq] using operation
+                                    have foldedMore :=
+                                      foldMono owned released folded
+                                    simpa [decrementReferenceOnceFuel, classEq,
+                                      headerEq, liftMemory, Bind.bind, Except.bind,
+                                      promoted, persistent, frozen, zero, above,
+                                      ownedEq, releasedEq] using foldedMore
 
 /-- Public recursive decrement fault refinement. The semantic heap-length
 budget is sufficient for the source operation; the related concrete cursor

@@ -517,6 +517,10 @@ theorem LiveHeapRel.auxiliary
     witnessWellFormed := related.witnessWellFormed
     locationsBeforeNext := ?_
     releaseFuelBound := ?_
+    finiteRefCounts := by
+      intro location cell found live
+      rw [heapEq] at found
+      exact related.finiteRefCounts location cell found live
     descriptorsOwned := related.descriptorsOwned
     descriptorRegion := related.descriptorRegion
     descriptorDisjoint := related.descriptorDisjoint

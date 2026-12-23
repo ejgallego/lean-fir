@@ -229,12 +229,17 @@ def ownedReleaseBody (descriptors : Array (Array AbiKind))
               (finishReleaseBody recycle)])])])
 
 def decrementAboveOneBody : List Instruction :=
-  [.localGet addressLocal,
+  [.i32Const .uint32 stickyRefCountThresholdU32,
     .localGet refCountLocal,
-    .i32Const .uint32 1,
-    .i32Sub,
-    .i32Store .uint32 (u32 headerRefCountOffset),
-    .ret]
+    .i32LtU,
+    .ifElse
+      [.ret]
+      [.localGet addressLocal,
+        .localGet refCountLocal,
+        .i32Const .uint32 1,
+        .i32Sub,
+        .i32Store .uint32 (u32 headerRefCountOffset),
+        .ret]]
 
 /-
 Loading the terminal header word is the cheapest exact preservation of the old

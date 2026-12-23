@@ -1099,13 +1099,18 @@ private def beginClosureApplication
         .i32Const .uint32 0,
         .i32Store .uint32 (offset headerRefCountOffset)]
   let sharedBody :=
-    [.localGet objectParam,
-      .i32Const .uint32 0,
-      .i32Add,
+    [.i32Const .uint32 stickyRefCountThresholdU32,
       .localGet closureRefCountLocal,
-      .i32Const .uint32 1,
-      .i32Sub,
-      .i32Store .uint32 (offset headerRefCountOffset)] ++
+      .i32LtU,
+      .ifElse
+        []
+        [.localGet objectParam,
+          .i32Const .uint32 0,
+          .i32Add,
+          .localGet closureRefCountLocal,
+          .i32Const .uint32 1,
+          .i32Sub,
+          .i32Store .uint32 (offset headerRefCountOffset)]] ++
     retainClosureCaptures descriptor ++ clearIfComplete
   let ordinaryBody :=
     [.localGet objectParam,

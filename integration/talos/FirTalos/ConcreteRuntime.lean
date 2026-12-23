@@ -5193,7 +5193,7 @@ theorem incrementStep_of_refines_with_capacity
     (fits : ∀ (location : Location) (cell : HeapCell),
       sourceObject = .object (.heap location) →
       findCell? runtime.heap location = some cell →
-      cell.rc + amount < UInt32.size) :
+      cell.rc + amount ≤ stickyRefCountThreshold) :
     ∃ heap,
       incrementStep amount check initial
           [.i32 (UInt32.ofNat word.value)] =
@@ -5264,7 +5264,7 @@ theorem incrementStep_of_refines
     (fits : ∀ (location : Location) (cell : HeapCell),
       sourceObject = .object (.heap location) →
       findCell? runtime.heap location = some cell →
-      cell.rc + amount < UInt32.size) :
+      cell.rc + amount ≤ stickyRefCountThreshold) :
     ∃ heap,
       incrementStep amount check initial
           [.i32 (UInt32.ofNat word.value)] =
@@ -9485,7 +9485,7 @@ theorem effectStepSimulates_inc_with_capacity
     (fits : ∀ (location : Location) (cell : HeapCell),
       sourceObject = .object (.heap location) →
       findCell? sourceRuntime.heap location = some cell →
-      cell.rc + amount < UInt32.size) :
+      cell.rc + amount ≤ stickyRefCountThreshold) :
     ∃ heap,
       EffectStepSimulates context sourceModule sourceFunction labels module
         hostEnv sourceRuntime nextRuntime sourceEnv
@@ -9568,7 +9568,7 @@ theorem effectStepSimulates_inc
     (fits : ∀ (location : Location) (cell : HeapCell),
       sourceObject = .object (.heap location) →
       findCell? sourceRuntime.heap location = some cell →
-      cell.rc + amount < UInt32.size) :
+      cell.rc + amount ≤ stickyRefCountThreshold) :
     ∃ heap,
       EffectStepSimulates context sourceModule sourceFunction labels module
         hostEnv sourceRuntime nextRuntime sourceEnv

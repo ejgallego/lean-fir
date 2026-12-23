@@ -151,6 +151,17 @@ theorem allocateResidentArray_liveHeapRel
     witnessWellFormed
     locationsBeforeNext := ?_
     releaseFuelBound := ?_
+    finiteRefCounts := by
+      intro location cell found live
+      by_cases isNew : location = runtime.nextLocation
+      · subst location
+        have cellEq : cell = semanticArrayCell elements capacity := by
+          simpa [semanticArrayResult, findCell?] using found.symm
+        subst cell
+        simp [semanticArrayCell]
+      · have oldFound : findCell? runtime.heap location = some cell := by
+          simpa [semanticArrayResult, findCell?, isNew, Ne.symm isNew] using found
+        exact related.finiteRefCounts location cell oldFound live
     descriptorsOwned := ?_
     descriptorRegion
     descriptorDisjoint

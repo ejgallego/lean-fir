@@ -333,14 +333,19 @@ def probeCompleteHeaderProgram : Wasm.Program := [
   .load32 (UInt32.ofNat headerAux3Offset),
   .localSet descriptorIndex]
 
-/-- Exact hot-path store for an ordinary object with more than one owner. -/
+/-- Exact hot-path store for an ordinary object with more than one owner;
+sticky-frozen reference counts (`> 2^31 - 1`) return without mutating memory. -/
 def decrementAboveOneProgram : Wasm.Program := [
-  .localGet addressIndex,
+  .const stickyRefCountThresholdU32,
   .localGet refCountIndex,
-  .const 1,
-  .sub,
-  .store32 (UInt32.ofNat headerRefCountOffset),
-  .ret]
+  .ltU,
+  .iff 0 0 [.ret] [
+    .localGet addressIndex,
+    .localGet refCountIndex,
+    .const 1,
+    .sub,
+    .store32 (UInt32.ofNat headerRefCountOffset),
+    .ret]]
 
 /-- Exact Talos body of W7's nonrecursive header-release helper.  The
 allocation-size lane is intentionally retained while kind, ownership flags,
@@ -556,13 +561,18 @@ theorem instructions_decrementAboveOneBody
       generatedDecrementOnceFunction_localFound generated (5 : Fin 10)
   have sourceShape :
       Fir.Wasm.Emit.ResidentRelease.decrementAboveOneBody = [
-        .localGet sourceFunction.locals[0]!.1,
+        .i32Const .uint32 stickyRefCountThresholdU32,
         .localGet sourceFunction.locals[5]!.1,
-        .i32Const .uint32 1,
-        .i32Sub,
-        .i32Store .uint32
-          (Fir.Wasm.Emit.ResidentRelease.u32 headerRefCountOffset),
-        .ret] := by
+        .i32LtU,
+        .ifElse
+          [.ret]
+          [.localGet sourceFunction.locals[0]!.1,
+            .localGet sourceFunction.locals[5]!.1,
+            .i32Const .uint32 1,
+            .i32Sub,
+            .i32Store .uint32
+              (Fir.Wasm.Emit.ResidentRelease.u32 headerRefCountOffset),
+            .ret]] := by
     unfold Fir.Wasm.Emit.ResidentRelease.decrementOnceFunction at generated
     split at generated
     · contradiction
@@ -5331,6 +5341,7 @@ theorem wp_liveReleaseProgram_aboveOne
       (object + UInt32.ofNat headerRefCountOffset) = refCount)
     (nonzero : refCount ≠ 0)
     (oneLt : (1 : UInt32) < refCount)
+    (notFrozen : ¬(stickyRefCountThresholdU32 < refCount))
     (returned : Q (.Return
       (ResidentMemoryRel.write32Store store
         (object + UInt32.ofNat headerRefCountOffset) (refCount - 1)) [])) :
@@ -5359,8 +5370,71 @@ theorem wp_liveReleaseProgram_aboveOne
   rw [if_pos (by decide : (1 : UInt32) ≠ 0)]
   unfold decrementAboveOneProgram
   simp only [List.take_zero, List.drop_zero, List.nil_append,
+    Wasm.wp_const_cons, Wasm.wp_localGet_cons, countedRefCount,
+    Wasm.wp_ltU_cons, if_neg notFrozen]
+  apply Wasm.wp_iff_cons rfl
+  rw [if_neg (by decide : ¬(0 : UInt32) ≠ 0)]
+  simp only [List.take_zero, List.drop_zero, List.nil_append,
     Wasm.wp_localGet_cons, countedAddress, countedRefCount, Wasm.wp_const_cons,
     Wasm.wp_sub_cons, Wasm.wp_store32_cons, refCountInBounds',
+    Wasm.wp_ret_cons, TerminalPost]
+  exact returned
+
+/-- A sticky-frozen live header (`refCount > 2^31 - 1`) follows the resident
+helper's early return branch without modifying memory or entering the
+last-reference body. -/
+theorem wp_liveReleaseProgram_frozen
+    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
+    {Q : Wasm.Assertion host} {store : Wasm.Store host}
+    {object check flags descriptor refCount : UInt32}
+    {persistent lastReference : Wasm.Program}
+    (aux3InBounds :
+      ¬(object.toNat + (UInt32.ofNat headerAux3Offset).toNat + 4 >
+        store.mem.pages * wasmPageBytes))
+    (aux3Read : store.mem.read32
+      (object + UInt32.ofNat headerAux3Offset) = descriptor)
+    (ordinary : flags &&& persistentFlag ≠ persistentFlag)
+    (refCountInBounds :
+      ¬(object.toNat + (UInt32.ofNat headerRefCountOffset).toNat + 4 >
+        store.mem.pages * wasmPageBytes))
+    (refCountRead : store.mem.read32
+      (object + UInt32.ofNat headerRefCountOffset) = refCount)
+    (frozen : stickyRefCountThresholdU32 < refCount)
+    (returned : Q (.Return store [])) :
+    Wasm.wp module (liveReleaseProgram persistent lastReference) Q store
+      (liveEntry object check flags) env := by
+  have countedRefCount (values : List Wasm.Value) :
+      ({ countedLocals object check flags descriptor refCount with values } :
+        Wasm.Locals).get refCountIndex = some (.i32 refCount) := by rfl
+  have frozenNat : stickyRefCountThreshold < refCount.toNat := by
+    simpa [UInt32.lt_iff_toNat_lt, stickyRefCountThresholdU32_toNat] using frozen
+  have nonzero : refCount ≠ 0 := by
+    intro zero
+    rw [zero, stickyRefCountThreshold_eq] at frozenNat
+    exact absurd frozenNat (by decide)
+  have oneLt : (1 : UInt32) < refCount := by
+    rw [UInt32.lt_iff_toNat_lt]
+    rw [stickyRefCountThreshold_eq] at frozenNat
+    change 1 < refCount.toNat
+    omega
+  apply wp_liveReleaseProgram_ordinary aux3InBounds aux3Read ordinary
+    refCountInBounds refCountRead
+  simp only [Wasm.wp_localGet_cons, countedRefCount, Wasm.wp_const_cons,
+    Wasm.wp_eq_cons, if_neg nonzero]
+  apply Wasm.wp_iff_cons rfl
+  rw [if_neg (by decide : ¬(0 : UInt32) ≠ 0)]
+  simp only [List.take_zero, List.drop_zero, List.nil_append,
+    Wasm.wp_const_cons, Wasm.wp_localGet_cons, countedRefCount,
+    Wasm.wp_ltU_cons, if_pos oneLt]
+  apply Wasm.wp_iff_cons rfl
+  rw [if_pos (by decide : (1 : UInt32) ≠ 0)]
+  unfold decrementAboveOneProgram
+  simp only [List.take_zero, List.drop_zero, List.nil_append,
+    Wasm.wp_const_cons, Wasm.wp_localGet_cons, countedRefCount,
+    Wasm.wp_ltU_cons, if_pos frozen]
+  apply Wasm.wp_iff_cons rfl
+  rw [if_pos (by decide : (1 : UInt32) ≠ 0)]
+  simp only [List.take_zero, List.drop_zero, List.nil_append,
     Wasm.wp_ret_cons, TerminalPost]
   exact returned
 
@@ -6232,6 +6306,7 @@ theorem wp_decrementOnceProgram_aboveOne
       (object + UInt32.ofNat headerRefCountOffset) = refCount)
     (nonzero : refCount ≠ 0)
     (oneLt : (1 : UInt32) < refCount)
+    (notFrozen : ¬(stickyRefCountThresholdU32 < refCount))
     (returned : Q (.Return
       (ResidentMemoryRel.write32Store store
         (object + UInt32.ofNat headerRefCountOffset) (refCount - 1)) [])) :
@@ -6240,7 +6315,46 @@ theorem wp_decrementOnceProgram_aboveOne
   apply wp_decrementOnceProgram_live_return taggedClear objectNonzero
     alignmentClear flagsInBounds flagsRead liveSet _ returned
   apply wp_liveReleaseProgram_aboveOne aux3InBounds aux3Read ordinary
-    refCountInBounds refCountRead nonzero oneLt
+    refCountInBounds refCountRead nonzero oneLt notFrozen
+  rfl
+
+/-- Complete entry-to-return execution for a sticky-frozen live object
+(`refCount > 2^31 - 1`): the resident release helper leaves linear memory
+unchanged and returns normally without releasing the object. -/
+theorem wp_decrementOnceProgram_frozen
+    {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
+    {Q : Wasm.Assertion host} {store : Wasm.Store host}
+    {object check flags descriptor refCount : UInt32}
+    {persistent lastReference : Wasm.Program}
+    (taggedClear : (1 : UInt32) &&& object = 0)
+    (objectNonzero : object ≠ 0)
+    (alignmentClear :
+      UInt32.ofNat (target.heapAlignment - 1) &&& object = 0)
+    (flagsInBounds :
+      ¬(object.toNat + (UInt32.ofNat headerFlagsOffset).toNat + 4 >
+        store.mem.pages * wasmPageBytes))
+    (flagsRead : store.mem.read32
+      (object + UInt32.ofNat headerFlagsOffset) = flags)
+    (liveSet : liveFlag &&& flags = liveFlag)
+    (aux3InBounds :
+      ¬(object.toNat + (UInt32.ofNat headerAux3Offset).toNat + 4 >
+        store.mem.pages * wasmPageBytes))
+    (aux3Read : store.mem.read32
+      (object + UInt32.ofNat headerAux3Offset) = descriptor)
+    (ordinary : flags &&& persistentFlag ≠ persistentFlag)
+    (refCountInBounds :
+      ¬(object.toNat + (UInt32.ofNat headerRefCountOffset).toNat + 4 >
+        store.mem.pages * wasmPageBytes))
+    (refCountRead : store.mem.read32
+      (object + UInt32.ofNat headerRefCountOffset) = refCount)
+    (frozen : stickyRefCountThresholdU32 < refCount)
+    (returned : Q (.Return store [])) :
+    Wasm.wp module (decrementOnceProgram persistent lastReference) Q store
+      (decrementEntry object check) env := by
+  apply wp_decrementOnceProgram_live_return taggedClear objectNonzero
+    alignmentClear flagsInBounds flagsRead liveSet _ returned
+  apply wp_liveReleaseProgram_frozen aux3InBounds aux3Read ordinary
+    refCountInBounds refCountRead frozen
   rfl
 
 /-- Complete entry-to-trap execution for an ordinary live object whose
@@ -7280,6 +7394,14 @@ theorem LiveHeapRel.decrementOnceProgram_aboveOne_refines
     rw [zero] at refCount
     simp at refCount
     omega
+  have notFrozen : cell.rc ≤ stickyRefCountThreshold :=
+    related.finiteRefCounts location cell found live
+  have headerNotFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    exact notFrozen
+  have physicalNotFrozen : ¬(stickyRefCountThresholdU32 < header.refCount) := by
+    rw [UInt32.lt_iff_toNat_lt, stickyRefCountThresholdU32_toNat, refCount]
+    omega
   have concreteOperation :
       decrementReferenceOnce state address check descriptors = .ok result := by
     simp only [decrementReferenceOnce, decrementReferenceOnceFuel]
@@ -7288,7 +7410,7 @@ theorem LiveHeapRel.decrementOnceProgram_aboveOne_refines
     rw [headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [headerOrdinary])]
+    rw [if_neg (by simp [headerOrdinary, headerNotFrozen])]
     rw [if_neg (by simpa using refCountNe)]
     rw [refCount, if_pos oneLt]
     simpa [updatedEq] using writeOperation
@@ -7349,7 +7471,7 @@ theorem LiveHeapRel.decrementOnceProgram_aboveOne_refines
       entry.objectNonzero entry.alignmentClear entry.flagsInBounds
       entry.flagsRead entry.liveSet entry.aux3InBounds entry.aux3Read
       physicalOrdinary entry.refCountInBounds entry.refCountRead refCountNe
-      physicalOneLt
+      physicalOneLt physicalNotFrozen
     simp [nextCountEq]
   exact ⟨header, result, nextRuntime, headerRead, concreteOperation,
     semanticOperation, finalRelated, canonicalAfter, finalMemory,
@@ -7432,6 +7554,7 @@ theorem LiveHeapRel.decrementOnceProgram_constructor_refines
   obtain ⟨parentRuntime, parentSemantic, parentRelated⟩ :=
     related.setCell_of_headerWrite mapped found descriptor rawRead releasedEq
       headerInBounds headerWrite rfl finalValid targetAfter
+      (by intro h; simp [replacement] at h)
   have parentPayloadFrame :=
     related.mappedPayloadFrame_of_headerWrite descriptor rawRead releasedEq
       headerInBounds headerWrite rfl
@@ -7493,6 +7616,9 @@ theorem LiveHeapRel.decrementOnceProgram_constructor_refines
       readOwnedReferences state address header witness.closureDescriptors =
         .ok words := by
     simpa [readOwnedReferences, headerKind] using ownedRead
+  have headerNotFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    exact related.finiteRefCounts location cell found live
   have concreteOperation :
       decrementReferenceOnceFuel (fuel + 1) state address check
         witness.closureDescriptors = .ok result := by
@@ -7500,7 +7626,7 @@ theorem LiveHeapRel.decrementOnceProgram_constructor_refines
     rw [addressHeap, headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [headerOrdinary])]
+    rw [if_neg (by simp [headerOrdinary, headerNotFrozen])]
     rw [if_neg (by simpa using headerNonzero)]
     rw [refCount, if_neg notAboveOne]
     rw [ownedReadWithDescriptors, releasedOperation]
@@ -7648,6 +7774,7 @@ theorem LiveHeapRel.decrementOnceProgram_closure_refines
   obtain ⟨parentRuntime, parentSemantic, parentRelated⟩ :=
     related.setCell_of_headerWrite mapped found objectRelated.descriptor rawRead
       releasedEq headerInBounds headerWrite rfl finalValid targetAfter
+      (by intro h; simp [replacement] at h)
   have parentPayloadFrame :=
     related.mappedPayloadFrame_of_headerWrite objectRelated.descriptor rawRead
       releasedEq headerInBounds headerWrite rfl
@@ -7716,6 +7843,9 @@ theorem LiveHeapRel.decrementOnceProgram_closure_refines
         .ok words := by
     simpa [readOwnedReferences, headerKind, descriptorLookup,
       objectRelated.captureKindsSize, fixedCount] using ownedRead
+  have headerNotFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    exact related.finiteRefCounts location cell found live
   have concreteOperation :
       decrementReferenceOnceFuel (fuel + 1) state address check
         witness.closureDescriptors = .ok result := by
@@ -7723,7 +7853,7 @@ theorem LiveHeapRel.decrementOnceProgram_closure_refines
     rw [addressHeap, headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [headerOrdinary])]
+    rw [if_neg (by simp [headerOrdinary, headerNotFrozen])]
     rw [if_neg (by simpa using headerNonzero)]
     rw [refCount, if_neg notAboveOne]
     rw [ownedReadWithDescriptors, releasedOperation]
@@ -8091,6 +8221,7 @@ theorem LiveHeapRel.decrementOnceProgram_array_refines
   obtain ⟨parentRuntime, parentSemantic, parentRelated⟩ :=
     related.setCell_of_headerWrite mapped found descriptor rawRead releasedEq
       headerInBounds headerWrite rfl finalValid targetAfter
+      (by intro h; simp [replacement] at h)
   have parentPayloadFrame :=
     related.mappedPayloadFrame_of_headerWrite descriptor rawRead releasedEq
       headerInBounds headerWrite rfl
@@ -8152,6 +8283,9 @@ theorem LiveHeapRel.decrementOnceProgram_array_refines
       readOwnedReferences state address header witness.closureDescriptors =
         .ok words := by
     simpa [readOwnedReferences, objectRelated.headerKind] using ownedRead
+  have headerNotFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    exact related.finiteRefCounts location cell found live
   have concreteOperation :
       decrementReferenceOnceFuel (fuel + 1) state address check
         witness.closureDescriptors = .ok result := by
@@ -8159,7 +8293,7 @@ theorem LiveHeapRel.decrementOnceProgram_array_refines
     rw [addressHeap, objectRelated.headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [headerOrdinary])]
+    rw [if_neg (by simp [headerOrdinary, headerNotFrozen])]
     rw [if_neg (by simpa using headerNonzero)]
     rw [refCount, if_neg notAboveOne]
     rw [ownedReadWithDescriptors, releasedOperation]
@@ -9071,7 +9205,8 @@ theorem LiveHeapRel.terminatesWith_installedDecrementAboveOneFuel
     persistent.trans ordinary
   have concreteEq :=
     Fir.Wasm.Concrete.decrementReferenceOnceFuel_above_one_eq_public
-      headerRead notPromoted headerOrdinary cell.rc refCount oneLt fuel check
+      headerRead notPromoted headerOrdinary cell.rc refCount oneLt
+        (related.finiteRefCounts location cell found live) fuel check
         witness.closureDescriptors
   obtain ⟨result, branchRuntime, concreteFuel, semanticFuel, finalRelated,
       _capacity, payloadFrame⟩ :=

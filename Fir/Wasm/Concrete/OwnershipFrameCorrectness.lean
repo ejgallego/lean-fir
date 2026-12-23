@@ -2005,7 +2005,9 @@ theorem LiveHeapRel.setCell_of_headerWrite
     (written : updatedHeader.write before.memory address = .ok memory)
     (sameExtent : updatedHeader.allocationBytes = oldHeader.allocationBytes)
     (finalValid : after.FrontierInvariant)
-    (targetRelated : CellRel after witness address replacement) :
+    (targetRelated : CellRel after witness address replacement)
+    (replacementFinite :
+      replacement.live = true → replacement.rc ≤ stickyRefCountThreshold) :
     ∃ nextRuntime,
       setCell runtime location replacement = .ok nextRuntime ∧
       LiveHeapRel after witness nextRuntime := by
@@ -2059,7 +2061,7 @@ theorem LiveHeapRel.setCell_of_headerWrite
         written
     exact promoted.allocationFrame promotedHeaderRead frame
   exact related.setCell_of_frames mapped found (by rw [resultEq]) finalValid targetRelated
-    descriptorRegion descriptorDisjoint cellFrame promotedFrame
+    descriptorRegion descriptorDisjoint cellFrame promotedFrame replacementFinite
 
 /-- Uniform live-header facts needed to select the concrete ownership branch.
 The persistent bit remains related to the semantic cell instead of being
@@ -2249,6 +2251,9 @@ theorem LiveCellRel.decrementReferenceOnceFuel_underflow_eq
   have headerZero : header.refCount = 0 := by
     apply UInt32.toNat.inj
     simpa [zero] using headerRefCountRel
+  have headerNotFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, headerZero]
+    decide
   have heap :=
     (MemoryState.PrefixExtension.readLiveHeader_facts state address header
       headerRead).1
@@ -2256,7 +2261,7 @@ theorem LiveCellRel.decrementReferenceOnceFuel_underflow_eq
   rw [heap, headerRead]
   simp only [Bind.bind, Except.bind, liftMemory]
   rw [if_neg (by simp [notPromoted])]
-  rw [if_neg (by simp [headerOrdinary])]
+  rw [if_neg (by simp [headerOrdinary, headerNotFrozen])]
   rw [if_pos (by simp [headerZero])]
   rfl
 
@@ -2424,7 +2429,7 @@ theorem LiveHeapRel.incrementReference_refines_with_capacity
     (mapped : witness.locations.lookup? location = some address)
     (found : findCell? runtime.heap location = some cell)
     (live : cell.live = true)
-    (amount : Nat) (fits : cell.rc + amount < UInt32.size) (check : Bool) :
+    (amount : Nat) (fits : cell.rc + amount ≤ stickyRefCountThreshold) (check : Bool) :
     ∃ result nextRuntime,
       incrementReference state address amount check = .ok result ∧
       Fir.LeanIR.Impure.incValue runtime (.object (.heap location)) amount check =
@@ -2468,6 +2473,7 @@ theorem LiveHeapRel.incrementReference_refines_with_capacity
     obtain ⟨nextRuntime, semanticUpdate, finalRelated⟩ :=
       related.setCell_of_headerWrite mapped found targetDescriptorFound rawRead
         resultEq headerInBounds headerWrite sameExtent finalValid (.live targetAfter)
+        (fun _ => fits)
     have semanticEq := targetRelated.incValue_eq ordinary runtime location found amount check
     have capacity :=
       related.mappedHeaderCapacity_of_headerWrite targetDescriptorFound rawRead
@@ -2482,7 +2488,7 @@ theorem LiveHeapRel.incrementReference_refines
     (mapped : witness.locations.lookup? location = some address)
     (found : findCell? runtime.heap location = some cell)
     (live : cell.live = true)
-    (amount : Nat) (fits : cell.rc + amount < UInt32.size) (check : Bool) :
+    (amount : Nat) (fits : cell.rc + amount ≤ stickyRefCountThreshold) (check : Bool) :
     ∃ result nextRuntime,
       incrementReference state address amount check = .ok result ∧
       Fir.LeanIR.Impure.incValue runtime (.object (.heap location)) amount check =
@@ -2547,7 +2553,7 @@ def ClosureRetainCapacity (runtime : RuntimeState) (values : List Value) : Prop 
     prior.foldlM (init := runtime) retainOwnedValue = .ok before →
     findCell? before.heap location = some cell →
     cell.live = true →
-    cell.rc + 1 < UInt32.size
+    cell.rc + 1 ≤ stickyRefCountThreshold
 
 /-- Removing statically non-owning captures preserves the ordered retain
 capacity requirement. The typed relation is essential: it proves every
@@ -2721,7 +2727,7 @@ theorem OwnershipValuesRel.foldlM_retainClosureCaptures_refines
                         Except.bind] at headOperation
                       contradiction
                   | true => rfl
-                have fits : cell.rc + 1 < UInt32.size :=
+                have fits : cell.rc + 1 ≤ stickyRefCountThreshold :=
                   capacity [] location values runtime cell (by simp) rfl found live
                 have wordHeap : word.classify = .heap :=
                   heap.witnessWellFormed.locationHeap location word mapped
@@ -2898,34 +2904,39 @@ theorem decrementReferenceOnceFuel_preserves_heapCursor
                 subst result
                 rfl
               · simp only [persistent] at operation
-                by_cases zero : header.refCount == 0
-                · simp [zero] at operation
-                · simp only [zero] at operation
-                  by_cases shared : 1 < header.refCount.toNat
-                  · simp only [shared, if_true] at operation
-                    exact writeLiveHeader_preserves_heapCursor operation
-                  · simp only [shared, if_false] at operation
-                    cases ownedOperation :
-                        readOwnedReferences state object header descriptors with
-                    | error failure =>
-                        rw [ownedOperation] at operation
-                        contradiction
-                    | ok owned =>
-                        rw [ownedOperation] at operation
-                        cases writeOperation :
-                            writeLiveHeader state object header.forRelease with
-                        | error failure =>
-                            rw [writeOperation] at operation
-                            contradiction
-                        | ok middle =>
-                            rw [writeOperation] at operation
-                            exact
-                              (List.foldlM_memoryState_preserves_heapCursor
-                                (fun before child after childOperation =>
-                                  ih childOperation)
-                                operation).trans
-                                (writeLiveHeader_preserves_heapCursor
-                                  writeOperation)
+                by_cases frozen : header.isFrozen = true
+                · simp [frozen, pure, Except.pure] at operation
+                  subst result
+                  rfl
+                · simp only [frozen, Bool.or_false, Bool.false_eq_true, ↓reduceIte] at operation
+                  by_cases zero : header.refCount == 0
+                  · simp [zero] at operation
+                  · simp only [zero, ↓reduceIte] at operation
+                    by_cases shared : 1 < header.refCount.toNat
+                    · simp only [shared, ↓reduceIte] at operation
+                      exact writeLiveHeader_preserves_heapCursor operation
+                    · simp only [shared, ↓reduceIte] at operation
+                      cases ownedOperation :
+                          readOwnedReferences state object header descriptors with
+                      | error failure =>
+                          rw [ownedOperation] at operation
+                          contradiction
+                      | ok owned =>
+                          rw [ownedOperation] at operation
+                          cases writeOperation :
+                              writeLiveHeader state object header.forRelease with
+                          | error failure =>
+                              rw [writeOperation] at operation
+                              contradiction
+                          | ok middle =>
+                              rw [writeOperation] at operation
+                              exact
+                                (List.foldlM_memoryState_preserves_heapCursor
+                                  (fun before child after childOperation =>
+                                    ih childOperation)
+                                  operation).trans
+                                  (writeLiveHeader_preserves_heapCursor
+                                    writeOperation)
       · simp at operation
 
 /-- The public one-step release wrapper inherits exact frontier preservation
@@ -2988,6 +2999,11 @@ theorem LiveHeapRel.decrementReferenceOnce_refines_above_one_with_payload_frame
       headerWrite, finalValid, headerAfter⟩ :=
     writeReferenceCount_header related.frontier headerRead targetRelated.headerOwned
       (UInt32.ofNat (cell.rc - 1))
+  have notFrozen : cell.rc ≤ stickyRefCountThreshold :=
+    related.finiteRefCounts location cell found live
+  have headerNotFrozen : header.isFrozen = false := by
+    rw [Header.isFrozen_eq_false_iff, refCount]
+    exact notFrozen
   have heap :=
     (MemoryState.PrefixExtension.readLiveHeader_facts state address header headerRead).1
   have refCountNe : header.refCount ≠ 0 := by
@@ -3003,13 +3019,14 @@ theorem LiveHeapRel.decrementReferenceOnce_refines_above_one_with_payload_frame
     rw [headerRead]
     simp only [Bind.bind, Except.bind, liftMemory]
     rw [if_neg (by simp [notPromoted])]
-    rw [if_neg (by simp [headerOrdinary])]
+    rw [if_neg (by simp [headerOrdinary, headerNotFrozen])]
     rw [if_neg (by simpa using refCountNe)]
     rw [refCount, if_pos oneLt]
     simpa [updatedEq] using writeOperation
   have operation := operationFor descriptors
   obtain ⟨localResult, localOperation, _, targetAfter⟩ :=
-    targetRelated.decrementReferenceOnce_above_one related.frontier ordinary oneLt check
+    targetRelated.decrementReferenceOnce_above_one related.frontier ordinary oneLt
+      notFrozen check
   have localEq := Except.ok.inj (localOperation.symm.trans (operationFor #[]))
   subst localResult
   have headerInBounds : address.value + headerBytes ≤ state.memory.size :=
@@ -3069,6 +3086,7 @@ theorem LiveHeapRel.decrementReferenceOnce_refines_above_one_with_payload_frame
     related.setCell_of_frames mapped found (by rw [resultEq]) finalValid
       (.live targetAfter)
       descriptorRegion descriptorDisjoint cellFrame promotedFrame
+      (fun _ => Nat.le_trans (Nat.sub_le cell.rc 1) notFrozen)
   have semanticEq := targetRelated.decValueOnce_above_one_eq ordinary runtime location
     found oneLt check
   have capacity :=
@@ -3168,6 +3186,7 @@ theorem LiveHeapRel.decrementReferenceOnce_refines_leaf_one_with_payload_frame
   obtain ⟨nextRuntime, semanticUpdate, finalRelated⟩ :=
     related.setCell_of_headerWrite mapped found targetDescriptorFound rawRead
       resultEq headerInBounds headerWrite sameExtent finalValid targetAfter
+      (by intro h; simp [replacement] at h)
   have semanticEq := targetRelated.decValueOnce_leaf_one_eq leafCell ordinary runtime
     location found one check
   have capacity :=
@@ -3256,9 +3275,11 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_refines_above_one_with_payload_fr
       capacity, payloadFrame⟩ :=
     related.decrementReferenceOnce_refines_above_one_with_payload_frame
       (descriptors := descriptors) mapped found live ordinary oneLt check
+  have notFrozen : cell.rc ≤ stickyRefCountThreshold :=
+    related.finiteRefCounts location cell found live
   have concreteEq :=
     Fir.Wasm.Concrete.decrementReferenceOnceFuel_above_one_eq_public headerRead
-      notPromoted headerOrdinary cell.rc refCount oneLt fuel check descriptors
+      notPromoted headerOrdinary cell.rc refCount oneLt notFrozen fuel check descriptors
   have semanticFuelEq :=
     targetRelated.decLocationFuel_above_one_eq ordinary runtime location found oneLt fuel
   have semanticPublicEq :=
@@ -3526,6 +3547,7 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_refines_with_payload_frame
               obtain ⟨parentRuntime, parentSemantic, parentRelated⟩ :=
                 related.setCell_of_headerWrite mapped found descriptor rawRead releasedEq
                   headerInBounds headerWrite rfl finalValid targetAfter
+                  (by intro h; simp [replacement] at h)
               have parentCapacity :=
                 related.mappedHeaderCapacity_of_headerWrite descriptor rawRead
                   releasedEq headerInBounds headerWrite rfl
@@ -3584,6 +3606,9 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_refines_with_payload_frame
                   by decide
                 simp [Header.isPromotedTag, objectRelated.headerKind, headerOrdinary,
                   different]
+              have headerNotFrozen : header.isFrozen = false := by
+                rw [Header.isFrozen_eq_false_iff, refCount]
+                exact related.finiteRefCounts location cell found live
               have concreteOperation :
                   decrementReferenceOnceFuel (fuel + 1) state address check
                     witness.closureDescriptors = .ok result := by
@@ -3591,7 +3616,7 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_refines_with_payload_frame
                 rw [addressHeap, objectRelated.headerRead]
                 simp only [Bind.bind, Except.bind, liftMemory]
                 rw [if_neg (by simp [notPromoted])]
-                rw [if_neg (by simp [headerOrdinary])]
+                rw [if_neg (by simp [headerOrdinary, headerNotFrozen])]
                 have headerNonzero : header.refCount ≠ 0 := by
                   intro zero
                   rw [zero] at refCount
@@ -3627,6 +3652,7 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_refines_with_payload_frame
               obtain ⟨parentRuntime, parentSemantic, parentRelated⟩ :=
                 related.setCell_of_headerWrite mapped found descriptor rawRead releasedEq
                   headerInBounds headerWrite rfl finalValid targetAfter
+                  (by intro h; simp [replacement] at h)
               have parentCapacity :=
                 related.mappedHeaderCapacity_of_headerWrite descriptor rawRead
                   releasedEq headerInBounds headerWrite rfl
@@ -3684,6 +3710,9 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_refines_with_payload_frame
                 have headerOrdinary : header.persistent = false := persistent.trans ordinary
                 simp [Header.isPromotedTag, headerKind, headerOrdinary, different]
               have headerOrdinary : header.persistent = false := persistent.trans ordinary
+              have headerNotFrozen : header.isFrozen = false := by
+                rw [Header.isFrozen_eq_false_iff, refCount]
+                exact related.finiteRefCounts location cell found live
               have concreteOperation :
                   decrementReferenceOnceFuel (fuel + 1) state address check
                     witness.closureDescriptors = .ok result := by
@@ -3691,7 +3720,7 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_refines_with_payload_frame
                 rw [addressHeap, headerRead]
                 simp only [Bind.bind, Except.bind, liftMemory]
                 rw [if_neg (by simp [notPromoted])]
-                rw [if_neg (by simp [headerOrdinary])]
+                rw [if_neg (by simp [headerOrdinary, headerNotFrozen])]
                 have headerNonzero : header.refCount ≠ 0 := by
                   intro zero
                   rw [zero] at refCount
@@ -3739,6 +3768,7 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_refines_with_payload_frame
                 obtain ⟨parentRuntime, parentSemantic, parentRelated⟩ :=
                   related.setCell_of_headerWrite mapped found objectRelated.descriptor rawRead
                     releasedEq headerInBounds headerWrite rfl finalValid targetAfter
+                    (by intro h; simp [replacement] at h)
                 have parentCapacity :=
                   related.mappedHeaderCapacity_of_headerWrite
                     objectRelated.descriptor rawRead releasedEq headerInBounds
@@ -3805,6 +3835,9 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_refines_with_payload_frame
                   have different : (ObjectKind.closure == ObjectKind.natural) = false :=
                     by decide
                   simp [Header.isPromotedTag, headerKind, concreteOrdinary, different]
+                have headerNotFrozen : header.isFrozen = false := by
+                  rw [Header.isFrozen_eq_false_iff, refCount]
+                  exact related.finiteRefCounts location cell found live
                 have concreteOperation :
                     decrementReferenceOnceFuel (fuel + 1) state address check
                       witness.closureDescriptors = .ok result := by
@@ -3812,7 +3845,7 @@ theorem LiveHeapRel.decrementReferenceOnceFuel_refines_with_payload_frame
                   rw [addressHeap, headerRead]
                   simp only [Bind.bind, Except.bind, liftMemory]
                   rw [if_neg (by simp [notPromoted])]
-                  rw [if_neg (by simp [concreteOrdinary])]
+                  rw [if_neg (by simp [concreteOrdinary, headerNotFrozen])]
                   have headerNonzero : header.refCount ≠ 0 := by
                     intro zero
                     rw [zero] at refCount
@@ -4116,6 +4149,7 @@ theorem LiveHeapRel.deleteObject_refines_with_capacity
   obtain ⟨deletedRuntime, semanticDelete, finalRelated⟩ :=
     related.setCell_of_headerWrite mapped found descriptorFound rawRead releasedEq
       headerInBounds headerWrite rfl finalValid targetAfter
+      (by intro h; simp [replacement] at h)
   have semanticSet : setCell runtime location replacement = .ok nextRuntime := by
     simp only [Fir.LeanIR.Impure.deleteValue, getLiveCell, found, live,
       ↓reduceIte, Bind.bind, Except.bind] at semanticOperation

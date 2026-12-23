@@ -1439,6 +1439,12 @@ structure LiveHeapRel (state : MemoryState) (witness : RefinementWitness)
   /-- Semantic release depth fits in the concrete header capacity. This is
   preserved by every semantic allocation and concrete-only prefix extension. -/
   releaseFuelBound : semantic.heap.length * headerBytes ≤ state.heapCursor
+  /-- Legacy `Fir.LeanIR.Impure` models unbounded finite reference counts without
+  sticky freezing; every live cell in the finite-RC refinement fragment stays
+  at or below `stickyRefCountThreshold` (`2^31 - 1`). -/
+  finiteRefCounts : ∀ location cell,
+    findCell? semantic.heap location = some cell →
+    cell.live = true → cell.rc ≤ stickyRefCountThreshold
   descriptorsOwned : ∀ address descriptor,
     witness.descriptors.lookup? address = some descriptor →
     address.value + headerBytes ≤ state.heapCursor
@@ -1573,6 +1579,9 @@ theorem LiveHeapRel.initial (dispatch : ClosureDispatchTable)
     witnessWellFormed := initialWitness_wellFormed dispatch descriptors
     locationsBeforeNext := ?_
     releaseFuelBound := ?_
+    finiteRefCounts := by
+      intro location cell found
+      simp [findCell?] at found
     descriptorsOwned := ?_
     descriptorRegion := ?_
     descriptorDisjoint := ?_
@@ -1625,6 +1634,7 @@ theorem LiveHeapRel.prefixExtension
     witnessWellFormed := related.witnessWellFormed
     locationsBeforeNext := related.locationsBeforeNext
     releaseFuelBound := Nat.le_trans related.releaseFuelBound extension.cursor
+    finiteRefCounts := related.finiteRefCounts
     descriptorsOwned := ?_
     descriptorRegion := ?_
     descriptorDisjoint := ?_

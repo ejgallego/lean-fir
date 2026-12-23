@@ -1,5 +1,6 @@
 import Fir.Wasm.ABI
 import Fir.LeanIR.Runtime
+import Fir.Wasm.Bits32.StickyRC
 
 namespace Fir.Wasm.Concrete
 
@@ -299,6 +300,28 @@ def headerAux3Offset : Nat := 28
 def persistentFlag : UInt32 := 1
 def liveFlag : UInt32 := 2
 
+/-- Maximum finite positive single-threaded reference count (`2^31 - 1 = 0x7fffffff`),
+matching `Fir.Wasm.Bits32.stickyThreshold` and `ObjectLayoutLimits.leanC`. -/
+def stickyRefCountThreshold : Nat := Fir.Wasm.Bits32.stickyThreshold
+
+/-- 32-bit unsigned encoding of `stickyRefCountThreshold` (`0x7fffffff`). -/
+def stickyRefCountThresholdU32 : UInt32 := UInt32.ofNat stickyRefCountThreshold
+
+/-- Canonical sticky-frozen 32-bit header reference count (`0x80000000 = 2^31`). -/
+def frozenRefCount : UInt32 := UInt32.ofNat Fir.Wasm.Bits32.frozenWord.value
+
+@[simp] theorem stickyRefCountThreshold_eq :
+    stickyRefCountThreshold = 2147483647 := rfl
+
+@[simp] theorem stickyRefCountThresholdU32_toNat :
+    stickyRefCountThresholdU32.toNat = stickyRefCountThreshold := rfl
+
+@[simp] theorem frozenRefCount_toNat :
+    frozenRefCount.toNat = 2147483648 := rfl
+
+theorem stickyRefCountThreshold_lt_uint32_size :
+    stickyRefCountThreshold < UInt32.size := by decide
+
 /-- Decoded common header. The four auxiliary words are interpreted by the
 object kind; `allocationBytes` includes the header and final alignment. -/
 structure Header where
@@ -312,6 +335,55 @@ structure Header where
   aux2 : UInt32 := 0
   aux3 : UInt32 := 0
   deriving Inhabited, BEq, Repr
+
+/-- Whether a header carries a sticky-frozen reference count
+(`refCount > 2^31 - 1`, i.e., `refCount ≥ 0x80000000`). Encoded in the
+`refCount` word rather than `flags` so whole-word `flags` comparisons in
+resident helpers remain unchanged. -/
+def Header.isFrozen (header : Header) : Bool :=
+  decide (stickyRefCountThreshold < header.refCount.toNat)
+
+@[simp] theorem Header.isFrozen_iff (header : Header) :
+    header.isFrozen = true ↔ stickyRefCountThreshold < header.refCount.toNat := by
+  simp only [Header.isFrozen, decide_eq_true_eq]
+
+@[simp] theorem Header.isFrozen_eq_false_iff (header : Header) :
+    header.isFrozen = false ↔ header.refCount.toNat ≤ stickyRefCountThreshold := by
+  simp only [Header.isFrozen, decide_eq_false_iff_not]
+  omega
+
+theorem Header.isFrozen_eq_bits32 (header : Header) :
+    header.isFrozen =
+      Fir.Wasm.Bits32.isFrozen ⟨header.refCount.toNat, header.refCount.toNat_lt⟩ := by
+  rfl
+
+@[simp] theorem Header.isFrozen_frozenRefCount (header : Header) :
+    ({ header with refCount := frozenRefCount }).isFrozen = true := by
+  simp only [Header.isFrozen_iff, frozenRefCount_toNat, stickyRefCountThreshold_eq]
+  omega
+
+theorem Header.refCount_ne_zero_of_isFrozen {header : Header}
+    (frozen : header.isFrozen = true) :
+    header.refCount ≠ 0 := by
+  intro zero
+  have gt := (Header.isFrozen_iff header).mp frozen
+  rw [zero, stickyRefCountThreshold_eq] at gt
+  exact absurd gt (by decide)
+
+theorem Header.refCount_ne_one_of_isFrozen {header : Header}
+    (frozen : header.isFrozen = true) :
+    header.refCount ≠ 1 := by
+  intro one
+  have gt := (Header.isFrozen_iff header).mp frozen
+  rw [one, stickyRefCountThreshold_eq] at gt
+  exact absurd gt (by decide)
+
+theorem Header.one_lt_refCount_of_isFrozen {header : Header}
+    (frozen : header.isFrozen = true) :
+    1 < header.refCount.toNat := by
+  have gt := (Header.isFrozen_iff header).mp frozen
+  rw [stickyRefCountThreshold_eq] at gt
+  omega
 
 /-- Canonical released-allocation header. The extent remains self-describing,
 while all live payload metadata is erased behind the dedicated kind. -/
