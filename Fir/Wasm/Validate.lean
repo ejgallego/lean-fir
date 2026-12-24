@@ -808,6 +808,63 @@ private def validateFunctionWithIndex (index : CheckIndex)
 def validateFunction (module : Module) (function : Function) : Except SymbolicError Unit :=
   validateFunctionWithIndex module.checkIndex module function
 
+/-- Successful function validation exposes the body checker result under the
+same context used by `validateFunction`. -/
+theorem checkInstructions_ok_of_validateFunction
+    (module : Module) (function : Function)
+    (validated : validateFunction module function = .ok ()) :
+    ∃ flow, checkInstructions {
+      module
+      function
+      locals := function.params.toList ++ function.locals.toList
+      localIndex? := some <| function.locals.foldl
+        (init := function.params.foldl
+          (init := Std.HashMap.emptyWithCapacity
+            (function.params.size + function.locals.size))
+          fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind)
+        fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind
+      index? := some module.checkIndex
+    } (some []) function.body = .ok flow := by
+  let context : CheckContext := {
+    module
+    function
+    locals := function.params.toList ++ function.locals.toList
+    localIndex? := some <| function.locals.foldl
+      (init := function.params.foldl
+        (init := Std.HashMap.emptyWithCapacity
+          (function.params.size + function.locals.size))
+        fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind)
+      fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind
+    index? := some module.checkIndex }
+  have valid : validateFunctionWithIndex module.checkIndex module function = .ok () := by
+    simpa only [validateFunction] using validated
+  unfold validateFunctionWithIndex at valid
+  simp only [Bind.bind, Except.bind] at valid
+  cases localDuplicate : firstDuplicateIndexed?
+      (function.params.map (·.fst) ++ function.locals.map (·.fst)) with
+  | some duplicate => simp [localDuplicate] at valid
+  | none =>
+      cases labelDuplicate : firstDuplicateIndexed? (collectLabels function.body).toArray with
+      | some duplicate => simp [localDuplicate, labelDuplicate] at valid
+      | none =>
+          cases bodyChecked : checkInstructions context (some []) function.body with
+          | error error =>
+              have bodyError : checkInstructions {
+                  module
+                  function
+                  locals := function.params.toList ++ function.locals.toList
+                  localIndex? := some <| function.locals.foldl
+                    (init := function.params.foldl
+                      (init := Std.HashMap.emptyWithCapacity
+                        (function.params.size + function.locals.size))
+                      fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind)
+                    fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind
+                  index? := some module.checkIndex
+                } (some []) function.body = .error error := by
+                simpa [context] using bodyChecked
+              simp [localDuplicate, labelDuplicate, bodyError] at valid
+          | ok flow => exact ⟨flow, rfl⟩
+
 /-- Validate all module identities and every function's semantic operand stack. -/
 def validateModule (module : Module) : Except SymbolicError Unit := do
   let index := module.checkIndex
