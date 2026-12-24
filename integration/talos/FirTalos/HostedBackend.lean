@@ -13,7 +13,7 @@ the source-map function origin with the physical function signature.
 
 namespace FirTalos
 
-open Lean Fir.Compiler
+open Lean Lean.Compiler Fir.Compiler
 
 /-- The symbolic input and the concrete output of the designated adapter. -/
 structure HostedArtifact where
@@ -31,26 +31,257 @@ structure HostedExport where
 
 abbrev HostedAbi := Wasm.FuncType
 
+private def checkedParamRows (program : Fir.LeanIR.ImpureProgram)
+    (declaration : Lean.Compiler.LCNF.Decl .impure)
+    (params : List (Lean.Compiler.LCNF.Param .impure)) :
+    Except Fir.Wasm.CompileError (List (FVarId × Fir.Wasm.AbiKind)) :=
+  params.mapM fun parameter => do
+    let kind ← Fir.Wasm.checkedDeclarationParamKind program declaration parameter
+    pure (parameter.fvarId, kind)
+
 /-- The source signature selected by FIR lowering for a named declaration.
 Void declaration parameters retain Lean's physical erased lane, and a
 straight-line declaration may use FIR's checked refined result lane. -/
 def sourceEntryAbi? (program : Fir.LeanIR.ImpureProgram) (entry : Name) :
     Option HostedAbi := do
   let declaration ← program.findDecl? entry
-  let params ← declaration.params.toList.mapM fun parameter => do
-    let kind ← (Fir.Wasm.checkedDeclarationParamKind program declaration parameter).toOption
-    pure (abiKind kind)
+  let params ← (checkedParamRows program declaration declaration.params.toList).toOption
   let results ← match Fir.Wasm.effectiveDeclarationResultKind? declaration with
     | some kind => some [abiKind kind]
     | none => match Fir.Wasm.resultKinds declaration.type with
       | .ok kinds => some (kinds.toList.map abiKind)
       | .error _ => none
-  pure { params, results }
+  pure { params := params.map (abiKind ∘ Prod.snd), results }
 
 /-- The physical signature produced from a symbolic FIR function. -/
 def symbolicFunctionAbi (function : Fir.Wasm.Function) : HostedAbi :=
   { params := function.params.toList.map (abiKind ∘ Prod.snd)
     results := function.results.toList.map abiKind }
+
+private theorem pairwise_map_name_nodup {α : Type} (name : α → Name) :
+    ∀ (values : List α), List.Pairwise (fun left right => name left ≠ name right) values →
+      (values.map name).Nodup := by
+  intro values
+  induction values with
+  | nil => intro pairwise; simp
+  | cons head rest ih =>
+      intro pairwise
+      have pair := List.pairwise_cons.mp pairwise
+      apply List.nodup_cons.mpr
+      constructor
+      · intro member
+        rcases List.mem_map.mp member with ⟨value, valueMember, sameName⟩
+        exact (pair.1 value valueMember) sameName.symm
+      · exact ih pair.2
+
+/-- The exact `TargetModel.abi` premise flows through `checkModule_sound` to
+declaration hygiene. Hygiene checks the declaration parameters together with
+the code binders, so the parameter prefix is unique by FVarId name. -/
+theorem checkedModule_declarationParams_nodup
+    {module : Fir.LeanIR.Spec.Module} {entry : Name}
+    {declaration : Lean.Compiler.LCNF.Decl .impure}
+    (checked : Fir.LeanIR.Spec.checkModule .bits32 module)
+    (found : module.program.findDecl? entry = some declaration) :
+    (declaration.params.toList.map (fun parameter => parameter.fvarId.name)).Nodup := by
+  have moduleWf := Fir.LeanIR.Spec.checkModule_sound checked
+  have programHygienic := moduleWf.typed.hygiene
+  unfold Fir.LeanIR.Program.ImpureHygienic at programHygienic
+  have declarationMember : declaration ∈ module.program.decls := by
+    simpa [Fir.LeanIR.Program.findDecl?] using
+      Array.mem_of_find?_eq_some found
+  have declarationHygienic : Fir.LeanIR.ImpureHygiene.declHygienic declaration = true :=
+    (Array.all_eq_true_iff_forall_mem.mp programHygienic) declaration declarationMember
+  have bindersUnique :=
+    Fir.LeanIR.ImpureHygiene.declHygienic_binderNamesUnique declarationHygienic
+  change List.Pairwise (fun left right =>
+    left.name ≠ right.name) (Fir.LeanIR.ImpureHygiene.declBinders declaration) at bindersUnique
+  have parameterNames : List.Pairwise
+      (fun left right => left.name ≠ right.name)
+      (Fir.LeanIR.ImpureHygiene.paramIds declaration.params) := by
+    cases valueEq : declaration.value with
+    | extern attr =>
+        simpa [Fir.LeanIR.ImpureHygiene.declBinders,
+          Fir.LeanIR.ImpureHygiene.paramIds, valueEq] using bindersUnique
+    | code code =>
+        have allPairwise : List.Pairwise
+            (fun left right => left.name ≠ right.name)
+            (Fir.LeanIR.ImpureHygiene.paramIds declaration.params ++
+              Fir.LeanIR.ImpureHygiene.codeBinders code) := by
+          simpa [Fir.LeanIR.ImpureHygiene.declBinders,
+            Fir.LeanIR.ImpureHygiene.paramIds, valueEq] using bindersUnique
+        exact (List.pairwise_append.mp allPairwise).1
+  have parameterNameNodup := pairwise_map_name_nodup (fun id => id.name)
+    (Fir.LeanIR.ImpureHygiene.paramIds declaration.params) parameterNames
+  unfold Fir.LeanIR.ImpureHygiene.paramIds at parameterNameNodup
+  have namesMapEq :
+      declaration.params.toList.map (fun parameter => parameter.fvarId.name) =
+        (declaration.params.toList.map (fun parameter => parameter.fvarId)).map
+          (fun id => id.name) := by
+    induction declaration.params.toList with
+    | nil => rfl
+    | cons parameter rest ih => simp [ih]
+  rw [namesMapEq]
+  exact parameterNameNodup
+
+private def foldCheckedParams (program : Fir.LeanIR.ImpureProgram)
+    (declaration : Lean.Compiler.LCNF.Decl .impure) :
+    List (Lean.Compiler.LCNF.Param .impure) → Fir.Wasm.LocalKinds →
+      Except Fir.Wasm.CompileError Fir.Wasm.LocalKinds
+  | [], locals => .ok locals
+  | parameter :: rest, locals => do
+      let kind ← Fir.Wasm.checkedDeclarationParamKind program declaration parameter
+      foldCheckedParams program declaration rest
+        (Fir.Wasm.insertLocal locals parameter.fvarId kind)
+
+private theorem foldCheckedParams_spec (program : Fir.LeanIR.ImpureProgram)
+    (declaration : Lean.Compiler.LCNF.Decl .impure) :
+    ∀ (params : List (Lean.Compiler.LCNF.Param .impure))
+      (locals : Fir.Wasm.LocalKinds),
+      (params.map fun parameter => parameter.fvarId.name).Nodup →
+      (∀ parameter ∈ params, ∀ row ∈ locals,
+        parameter.fvarId.name ≠ row.1.name) →
+      foldCheckedParams program declaration params locals =
+        (checkedParamRows program declaration params).map
+          (fun rows => rows.reverse ++ locals) := by
+  intro params
+  induction params with
+  | nil =>
+      intro locals unique fresh
+      rfl
+  | cons parameter rest ih =>
+      intro locals unique fresh
+      have notMem : parameter.fvarId.name ∉ rest.map (fun next => next.fvarId.name) :=
+        (List.nodup_cons.mp unique).1
+      have restUnique : (rest.map fun next => next.fvarId.name).Nodup :=
+        (List.nodup_cons.mp unique).2
+      cases kindResult : Fir.Wasm.checkedDeclarationParamKind program declaration parameter with
+      | error error =>
+          simp [foldCheckedParams, checkedParamRows, kindResult, List.mapM_cons,
+            Bind.bind, Except.bind, Except.map, pure, Except.pure]
+      | ok kind =>
+          have insertHead : Fir.Wasm.insertLocal locals parameter.fvarId kind =
+              (parameter.fvarId, kind) :: locals := by
+            unfold Fir.Wasm.insertLocal
+            have filterEq :
+                locals.filter (fun row => row.fst.name != parameter.fvarId.name) = locals := by
+              apply List.filter_eq_self.mpr
+              intro row rowMem
+              have nameNe : row.fst.name ≠ parameter.fvarId.name :=
+                Ne.symm (fresh parameter (by simp) row rowMem)
+              simpa [nameNe]
+            rw [filterEq]
+          have restFresh : ∀ next ∈ rest, ∀ row ∈
+              (parameter.fvarId, kind) :: locals, next.fvarId.name ≠ row.1.name := by
+            intro next nextMem row rowMem
+            rcases List.mem_cons.mp rowMem with same | old
+            · subst row
+              intro namesEq
+              exact notMem (List.mem_map.mpr ⟨next, nextMem, namesEq⟩)
+            · exact fresh next (by simp [nextMem]) row old
+          simp only [foldCheckedParams, kindResult, Bind.bind, Except.bind, pure, Except.pure]
+          rw [insertHead]
+          rw [ih ((parameter.fvarId, kind) :: locals) restUnique restFresh]
+          have rowsCons : checkedParamRows program declaration (parameter :: rest) =
+              (checkedParamRows program declaration rest).map
+                (List.cons (parameter.fvarId, kind)) := by
+            unfold checkedParamRows
+            rw [List.mapM_cons]
+            cases restRows : rest.mapM (fun next => do
+                let nextKind ← Fir.Wasm.checkedDeclarationParamKind program declaration next
+                pure (next.fvarId, nextKind)) with
+            | error error =>
+                simp [kindResult, Bind.bind, Except.bind, Except.map, pure, Except.pure]
+            | ok rows =>
+                simp [kindResult, Bind.bind, Except.bind, Except.map, pure, Except.pure]
+          rw [rowsCons]
+          cases restRows : checkedParamRows program declaration rest with
+          | error error => simp [restRows, Except.map, List.reverse_cons, List.append_assoc]
+          | ok rows => simp [restRows, Except.map, List.reverse_cons, List.append_assoc]
+
+private theorem foldCheckedParams_eq_foldlM (program : Fir.LeanIR.ImpureProgram)
+    (declaration : Lean.Compiler.LCNF.Decl .impure) :
+    ∀ (params : List (Lean.Compiler.LCNF.Param .impure))
+      (locals : Fir.Wasm.LocalKinds),
+      foldCheckedParams program declaration params locals =
+        params.foldlM (fun current parameter => do
+          let kind ← Fir.Wasm.checkedDeclarationParamKind program declaration parameter
+          pure (Fir.Wasm.insertLocal current parameter.fvarId kind)) locals := by
+  intro params
+  induction params with
+  | nil => intro locals; rfl
+  | cons parameter rest ih =>
+      intro locals
+      cases kindResult : Fir.Wasm.checkedDeclarationParamKind program declaration parameter with
+      | error error =>
+          simp [foldCheckedParams, List.foldlM_cons, kindResult,
+            Bind.bind, Except.bind, pure, Except.pure]
+      | ok kind =>
+          simp only [foldCheckedParams, List.foldlM_cons, kindResult,
+            Bind.bind, Except.bind, pure, Except.pure]
+          exact ih (Fir.Wasm.insertLocal locals parameter.fvarId kind)
+
+private theorem addDeclarationParams_checkedRows
+    {program : Fir.LeanIR.ImpureProgram}
+    {declaration : Lean.Compiler.LCNF.Decl .impure}
+    (unique : (declaration.params.toList.map
+      (fun parameter => parameter.fvarId.name)).Nodup) :
+    Fir.Wasm.addDeclarationParams program declaration =
+      (checkedParamRows program declaration declaration.params.toList).map
+        (fun rows => rows.reverse) := by
+  unfold Fir.Wasm.addDeclarationParams
+  rw [← Array.foldlM_toList]
+  rw [← foldCheckedParams_eq_foldlM program declaration declaration.params.toList []]
+  simpa [List.append_nil] using
+    foldCheckedParams_spec program declaration declaration.params.toList [] unique
+      (by intro parameter member row rowMember; simp at rowMember)
+
+private theorem sourceEntryAbi_of_loweredFields
+    {program : Fir.LeanIR.ImpureProgram} {entry : Name}
+    {declaration : Lean.Compiler.LCNF.Decl .impure}
+    {parameterLocals : Fir.Wasm.LocalKinds} {abiResults : Array Fir.Wasm.AbiKind}
+    {function : Fir.Wasm.Function}
+    (found : program.findDecl? entry = some declaration)
+    (unique : (declaration.params.toList.map
+      (fun parameter => parameter.fvarId.name)).Nodup)
+    (paramsAdded : Fir.Wasm.addDeclarationParams program declaration = .ok parameterLocals)
+    (resultsSelected :
+      match Fir.Wasm.effectiveDeclarationResultKind? declaration with
+      | some kind => abiResults = #[kind]
+      | none => Fir.Wasm.resultKinds declaration.type = .ok abiResults)
+    (functionParams : function.params = parameterLocals.reverse.toArray)
+    (functionResults : function.results = abiResults) :
+    sourceEntryAbi? program entry = some (symbolicFunctionAbi function) := by
+  have rowsEquation := addDeclarationParams_checkedRows
+    (program := program) (declaration := declaration) unique
+  rw [paramsAdded] at rowsEquation
+  cases parameterRowsEq : checkedParamRows program declaration declaration.params.toList with
+  | error error =>
+      simp [parameterRowsEq, Except.map] at rowsEquation
+  | ok rows =>
+      have localsEq : parameterLocals = rows.reverse := by
+        simpa [parameterRowsEq, Except.map] using rowsEquation
+      have paramsEq :
+          function.params.toList.map (abiKind ∘ Prod.snd) =
+            rows.map (abiKind ∘ Prod.snd) := by
+        rw [functionParams, localsEq]
+        simp [List.reverse_reverse, List.toList_toArray]
+      cases effective : Fir.Wasm.effectiveDeclarationResultKind? declaration with
+      | some kind =>
+          have resultsEq : abiResults = #[kind] := by simpa [effective] using resultsSelected
+          have functionResultEq : function.results = #[kind] := functionResults.trans resultsEq
+          simp [sourceEntryAbi?, found, parameterRowsEq, Except.toOption, paramsEq,
+            functionResultEq, symbolicFunctionAbi, effective]
+      | none =>
+          cases resultKinds : Fir.Wasm.resultKinds declaration.type with
+          | error error =>
+              simp [effective, resultKinds] at resultsSelected
+          | ok results =>
+              have selectedEq : results = abiResults := by
+                exact Except.ok.inj (resultKinds.symm.trans (by simpa [effective] using resultsSelected))
+              have functionResultEq : function.results = results :=
+                functionResults.trans selectedEq.symm
+              simp [sourceEntryAbi?, found, parameterRowsEq, Except.toOption, paramsEq,
+                functionResultEq, symbolicFunctionAbi, effective, resultKinds]
 
 /-- The honest source-declaration ABI relation consumed by
 `TargetModel.abi`. -/
