@@ -93,6 +93,60 @@ variable {art : HostedArtifact} {cache : CacheProjection}
   {ls : Wasm.Locals} {program outer : Wasm.Program} {am : AddrMap}
   {ty : ScalarType}
 
+/-- One inline literal step, with the actual emitted suffix and updated
+local environment. The next source expression need not be a literal. -/
+theorem inline_literal_step
+    (rhs : d.value = .lit lit) (scalar : ¬∃ p, RuntimeLiteral lit p)
+    (evidence : Tier1Evidence mod entry oracle (Spec.stickyRcPolicy .bits32)
+      input.args input.base input.rt)
+    (sourceAt : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+      (Spec.start mod entry input.args input.rt) n = .inr ⟨.code sc (.let d tail),[],input.rt⟩)
+    (compiled : compileCode ctx (.let d tail) = .ok code)
+    (emitted : instructions src fn [] code = .ok program)
+    (image : LocalImage am sc (fun _ => True) fn ls)
+    (targetAt : atTime (returnMachine cache trap wm env) initial time =
+      .inr ⟨store,.running ls (program ++ outer),[]⟩) :
+    ∃ v out rest last, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+        (Spec.start mod entry input.args input.rt) (n+1) =
+        .inr ⟨.code (Spec.boundScope sc d.fvarId v) tail,[],input.rt⟩ ∧
+      compileCode ctx tail = .ok rest ∧ instructions src fn [] rest = .ok last ∧
+      Nonempty (LocalImage am (Spec.boundScope sc d.fvarId v) (fun _ => True) fn out) ∧
+      out.values = ls.values ∧
+      atTime (returnMachine cache trap wm env) initial (time+2) =
+        .inr ⟨store,.running out (last ++ outer),[]⟩ := by
+  obtain ⟨next,step⟩ := scalar_progress evidence sourceAt rfl rhs scalar
+  obtain ⟨value,rest,head,compiledRest,rfl⟩ := compileCode_let_inv compiled
+  obtain ⟨first,last,part,emittedRest,rfl⟩ := split_program emitted
+  obtain ⟨kind,v,rfl,_,valueEq,stepEq⟩ := step_literal rhs rfl step head
+  obtain ⟨idx,inst,c,heapEq,val,found,rfl,push⟩ :=
+    scalar_shape am scalar valueEq part
+  rw [heapEq] at stepEq
+  subst next
+  have reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+      (Spec.start mod entry input.args input.rt) (n+1) =
+      .inr ⟨.code (Spec.boundScope sc d.fvarId v) tail,[],input.rt⟩ := by
+    rw [Spec.atTime, sourceAt]
+    exact step
+  let trace := fun s : Wasm.Store Host => s.host.runtime.trace
+  let classify := classifyHeapTrap (viewEvents id) trap
+  obtain ⟨_,exec⟩ := Push.step (initial := store) hostedAtomic trace (readReturn cache)
+    classify push (fun _ => rfl) (fun _ => rfl) wm env ls (.localSet idx :: (last ++ outer)) []
+  obtain ⟨out,update,pars,locals,stack,_,assign⟩ :=
+    assign_step hostedAtomic trace (readReturn cache) classify found ls
+      (by simpa using image.shape) rfl (physicalOfLane c.toLaneValue) wm env store
+      (last ++ outer) []
+  have later : atTime (returnMachine cache trap wm env) initial (time+2) =
+      .inr ⟨store,.running out (last ++ outer),[]⟩ := by
+    rw [atTime_succ, atTime_succ, targetAt]
+    simp only [returnMachine, List.cons_append, List.nil_append]
+    dsimp only [trace,classify] at exec
+    rw [exec]
+    exact assign (time+1)
+  have updated := image.assign found (.refl _) val update pars locals
+  have complete : LocalImage am (Spec.boundScope sc d.fvarId v) (fun _ => True) fn out :=
+    { updated with reads := fun _ read => updated.reads (.inr trivial) read }
+  exact ⟨v, out, rest, last, reached, compiledRest, emittedRest, ⟨complete⟩, stack, later⟩
+
 /-- Advance both indexed machines through the entire scalar chain,
 including the final return and terminal readout. Neither clock starts at
 a prescribed index. -/
@@ -130,37 +184,8 @@ theorem ScalarBody.run
     · simpa only [Nat.mul_zero, Nat.add_zero] using
         execute_return (c := c) targetAt physical empty
   | @bind d lit tail count rhs scalar _ ih =>
-    obtain ⟨next,step⟩ := scalar_progress evidence sourceAt rfl rhs scalar
-    obtain ⟨value,rest,head,compiledRest,rfl⟩ := compileCode_let_inv compiled
-    obtain ⟨first,last,part,emittedRest,rfl⟩ := split_program emitted
-    obtain ⟨kind,v,rfl,_,valueEq,stepEq⟩ := step_literal rhs rfl step head
-    obtain ⟨idx,inst,c,heapEq,val,found,rfl,push⟩ :=
-      scalar_shape am scalar valueEq part
-    rw [heapEq] at stepEq
-    subst next
-    have reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-        (Spec.start mod entry input.args input.rt) (n+1) =
-        .inr ⟨.code (Spec.boundScope sc d.fvarId v) tail,[],input.rt⟩ := by
-      rw [Spec.atTime, sourceAt]
-      exact step
-    let trace := fun s : Wasm.Store Host => s.host.runtime.trace
-    let classify := classifyHeapTrap (viewEvents id) trap
-    obtain ⟨_,exec⟩ := Push.step (initial := store) hostedAtomic trace (readReturn cache)
-      classify push (fun _ => rfl) (fun _ => rfl) wm env ls (.localSet idx :: (last ++ outer)) []
-    obtain ⟨out,update,pars,locals,stack,_,assign⟩ :=
-      assign_step hostedAtomic trace (readReturn cache) classify found ls
-        (by simpa using image.shape) rfl (physicalOfLane c.toLaneValue) wm env store
-        (last ++ outer) []
-    have later : atTime (returnMachine cache trap wm env) initial (time+2) =
-        .inr ⟨store,.running out (last ++ outer),[]⟩ := by
-      rw [atTime_succ, atTime_succ, targetAt]
-      simp only [returnMachine, List.cons_append, List.nil_append]
-      dsimp only [trace,classify] at exec
-      rw [exec]
-      exact assign (time+1)
-    have updated := image.assign found (.refl _) val update pars locals
-    have complete : LocalImage am (Spec.boundScope sc d.fvarId v) (fun _ => True) fn out :=
-      { updated with reads := fun _ read => updated.reads (.inr trivial) read }
+    obtain ⟨v,out,rest,last,reached,compiledRest,emittedRest,⟨complete⟩,stack,later⟩ :=
+      inline_literal_step rhs scalar evidence sourceAt compiled emitted image targetAt
     rw [show n + (count+1) = n + 1 + count by omega,
       show time + 2 * (count+1) = time + 2 + 2 * count by omega]
     exact ih reached result compiledRest emittedRest complete (stack.trans empty) later
