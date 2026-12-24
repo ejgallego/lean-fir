@@ -565,7 +565,7 @@ private theorem hostedLookupExport_source_fields
                   cases signature : artifact.adapted.wasmModule.funcSig? index with
                   | none => simp [findEq, functionAt, origin, functionNameEq, signature] at lookup
                   | some actualAbi =>
-                      simp [findEq, functionAt, origin, signature] at lookup
+                      simp [findEq, functionAt, origin, functionNameEq, signature] at lookup
                       rcases lookup with ⟨pairEq, _abiEq⟩
                       have indexEq : exp.functionIndex = index := by
                         exact (congrArg (fun hostedExport : HostedExport =>
