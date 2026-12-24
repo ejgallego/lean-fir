@@ -21,6 +21,27 @@ variable {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
   {Q : Wasm.Assertion host} {st : Wasm.Store host} {locals : Wasm.Locals}
   {rest : Wasm.Program} {vs : List Wasm.Value}
 
+/-! ## Adaptation in pieces -/
+
+theorem instructions_append {sm : Fir.Wasm.Module} {f : Function} {labels : FirTalos.LabelContext}
+    {xs ys : List Instruction} {a b : Wasm.Program}
+    (left : FirTalos.instructions sm f labels xs = .ok a) (right : FirTalos.instructions sm f labels ys = .ok b) :
+    FirTalos.instructions sm f labels (xs ++ ys) = .ok (a ++ b) := by
+  induction xs generalizing a with
+  | nil => simp [FirTalos.instructions, pure, Except.pure] at left; subst left; exact right
+  | cons x xs ih =>
+    simp only [FirTalos.instructions, List.cons_append, Bind.bind, Except.bind, pure, Except.pure] at left ⊢
+    cases one : FirTalos.instruction sm f labels x with
+    | error e => simp [one] at left
+    | ok i =>
+      cases more : FirTalos.instructions sm f labels xs with
+      | error e => simp [one, more] at left
+      | ok is =>
+        simp only [one, more, Except.ok.injEq] at left ⊢
+        subst left
+        rw [ih more]
+        rfl
+
 /-! ## Checks -/
 
 /-- The eight header words in linear memory. -/
@@ -389,5 +410,205 @@ theorem usize_implements {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat}
     rw [← size]; apply UInt32.toNat_inj.mp; simp
   rw [eq]
   exact usize_runs adapted notImport found (headerAt memory exact bound) header
+
+/-! ## `Array.ugetBorrowed` -/
+
+/-- The emitted function, under a short name. -/
+abbrev borrowed : Function := Fir.Wasm.Emit.ResidentArray.ugetBorrowedFunction
+
+theorem uget_shape : borrowed.body =
+    requireArraySource borrowed.params[1]!.1 ++
+      ResidentArray.loadArraySizeSourceProgram borrowed.params[1]!.1 borrowed.locals[0]!.1 ++
+      [.localGet borrowed.params[2]!.1, .i64ExtendI32U .uint64, .i32WrapI64 .uint32, .localSet borrowed.locals[1]!.1,
+        .localGet borrowed.locals[1]!.1, .localGet borrowed.locals[0]!.1, .i32LtU, .ifElse [] [.unreachable]] ++
+      ResidentArray.elementAddressSourceProgram borrowed.params[1]!.1 borrowed.locals[1]!.1 borrowed.locals[3]!.1 ++
+      [.localGet borrowed.locals[3]!.1, .i32Load .tobject 0, .ret] := by
+  rfl
+
+def ugetProgram : Wasm.Program :=
+  requireArrayProgram 1 ++ (ResidentArray.loadArraySizeProgram 1 4 ++
+    ([.localGet 2] ++ (ResidentPrimitives.unsignedI32RoundTrip ++
+      ([.localSet 5, .localGet 5, .localGet 4, .ltU, .iff 0 0 [] [.unreachable]] ++
+        (ResidentArray.elementAddressProgram 1 5 7 ++ [.localGet 7, .load32 0, .ret])))))
+
+theorem uget_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
+    (adapted : FirTalos.function sm borrowed = .ok tf) :
+    tf.body = ugetProgram ++ FirTalos.functionTerminal sm borrowed := by
+  refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
+  have p1 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.params[1]!.1 = some 1 := by decide
+  have p2 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.params[2]!.1 = some 2 := by decide
+  have l0 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.locals[0]!.1 = some 4 := by decide
+  have l1 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.locals[1]!.1 = some 5 := by decide
+  have l3 : FirTalos.findFVar? (borrowed.params.toList ++ borrowed.locals.toList) borrowed.locals[3]!.1 = some 7 := by decide
+  rw [uget_shape, List.append_assoc, List.append_assoc, List.append_assoc]
+  refine instructions_append (array_adapted p1) (instructions_append (b := _ ++ (_ ++ _)) ?_
+    (instructions_append (a := [.localGet 2] ++ (ResidentPrimitives.unsignedI32RoundTrip ++
+      [.localSet 5, .localGet 5, .localGet 4, .ltU, .iff 0 0 [] [.unreachable]])) ?_
+      (instructions_append (a := ResidentArray.elementAddressProgram 1 5 7) (b := [.localGet 7, .load32 0, .ret]) ?_ ?_)))
+  · simp [ResidentArray.loadArraySizeSourceProgram, ResidentArray.loadArraySizeProgram,
+      FirTalos.instructions, FirTalos.instruction, p1, l0, Bind.bind, Except.bind, pure, Except.pure]
+  · simp [ResidentPrimitives.unsignedI32RoundTrip, FirTalos.instructions, FirTalos.instruction, p2, l0, l1,
+      Bind.bind, Except.bind, pure, Except.pure]
+  · simp [ResidentArray.elementAddressSourceProgram, ResidentArray.elementAddressProgram,
+      ResidentPrimitives.scale4Source, ResidentPrimitives.scale4Program, FirTalos.instructions,
+      FirTalos.instruction, p1, l1, l3,
+      Bind.bind, Except.bind, pure, Except.pure]
+  · simp [FirTalos.instructions, FirTalos.instruction, l3, Bind.bind, Except.bind, pure, Except.pure]
+
+theorem uget_runs {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat} {hdr : Header} {a i : UInt32}
+    {erased proof : Wasm.Value} {tail : List Wasm.Value}
+    (adapted : FirTalos.function sm borrowed = .ok tf)
+    (notImport : module.imports[idx]? = none)
+    (found : module.funcs[idx - module.imports.length]? = some tf)
+    (at_ : HeaderAt st.mem a hdr) (ok : ArrayHeader a hdr) (inside : i < hdr.aux1)
+    (bound : (ResidentArray.elementAddressWord a i).toNat + 4 ≤ st.mem.pages * wasmPageBytes) :
+    Wasm.TerminatesWith env module idx st (proof :: .i32 i :: .i32 a :: erased :: tail)
+      (fun final values => final = st ∧
+        values = .i32 (st.mem.read32 (ResidentArray.elementAddressWord a i)) :: tail) := by
+  obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
+  apply FirTalos.Correctness.terminatesWith_of_wp_body_at notImport found
+  rw [uget_adapted adapted]
+  have params : tf.params.length = 4 := by rw [paramsEq]; rfl
+  have locals_ : tf.locals.map Wasm.ValueType.zero = [.i32 0, .i32 0, .i32 0, .i32 0] := by rw [localsEq]; rfl
+  have results : tf.results.length = 1 := by rw [resultsEq]; rfl
+  simp only [Wasm.Function.numParams, params, Wasm.Function.toLocals, locals_, List.take_succ_cons,
+    List.take_zero, List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
+  unfold ugetProgram
+  rw [List.append_assoc]
+  refine wp_requireArray
+    (locals := ⟨[erased, .i32 a, .i32 i, proof], [.i32 0, .i32 0, .i32 0, .i32 0], []⟩) (vs := []) at_ ok rfl ?_
+  rw [List.append_assoc]
+  refine wp_field (i := 5)
+    (locals := ⟨[erased, .i32 a, .i32 i, proof], [.i32 0, .i32 0, .i32 0, .i32 0], []⟩) (vs := []) at_ rfl rfl ?_
+  have load : ¬ st.mem.pages * 65536 < (ResidentArray.elementAddressWord a i).toNat + 4 := by
+    unfold wasmPageBytes at bound; omega
+  simp [ResidentPrimitives.unsignedI32RoundTrip, Wasm.Locals.set?, inside]
+  apply Wasm.wp_iff_cons rfl
+  simp [ResidentArray.elementAddressProgram, ResidentPrimitives.scale4Program, Wasm.Locals.set?]
+  have same : i + i + (i + i) + (UInt32.ofNat headerBytes + a) = ResidentArray.elementAddressWord a i := by
+    unfold ResidentArray.elementAddressWord ResidentPrimitives.scale4Word
+    simp only
+    ac_rfl
+  have nat : (i.toNat + i.toNat + (i.toNat + i.toNat) + (headerBytes + a.toNat)) % 4294967296 =
+      (ResidentArray.elementAddressWord a i).toNat := by
+    rw [← same]
+    simp [UInt32.toNat_add, headerBytes]
+  rw [nat, ite_eq_right load, same]
+  simp [FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, params, results]
+
+/-- Reading a word needs all four bytes. -/
+theorem read_inside {mem : LinearMemory} {n : Nat} {w : Word32} (read : mem.readWord32 n = .ok w) :
+    n + 3 < mem.size := by
+  unfold LinearMemory.readWord32 LinearMemory.readUInt32 at read
+  simp only [Bind.bind, Except.bind] at read
+  cases last : mem.readByte (n + 3) with
+  | error e =>
+    simp only [last] at read
+    cases first : mem.readByte n <;> cases second : mem.readByte (n + 1) <;>
+      cases third : mem.readByte (n + 2) <;> simp [first, second, third] at read
+  | ok b =>
+    unfold LinearMemory.readByte at last
+    split at last
+    · next at_ => exact (Array.getElem?_eq_some_iff.mp at_).1
+    · cases last
+
+/-- Whenever the host answers `Array.ugetBorrowed` on an index of type `USize`,
+the emitted function runs and returns the same word. It is a loan, so the
+memory is unchanged on both sides. -/
+theorem uget_implements {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat}
+    {tables : ClosureTables} {m : Spec.Module} {q : Request .bits32} {h : Heap .bits32}
+    {s t : MemoryState} {am : AddrMap} {args : Array ConcreteValue} {x : ConcreteValue}
+    {w z : Nat} {event : Option Observed} {tail : List Wasm.Value}
+    (name : q.name = `Array.ugetBorrowed)
+    (index : q.params.toList[2]?.map paramType = some (.scalar .usize)) (wf : q.wellFormed m)
+    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders s am)
+    (memory : ResidentMemoryRel s st.mem) (vals : TraceRel (SpecValueRel am) args q.args)
+    (answer : arrayHost m q.name args s w = .ok x t z event)
+    (adapted : FirTalos.function sm borrowed = .ok tf)
+    (notImport : module.imports[idx]? = none)
+    (found : module.funcs[idx - module.imports.length]? = some tf) :
+    t = s ∧ z = w ∧ event = none ∧ ∃ e a i p v,
+      args.toList = [e, .word32 a, .word32 i, p] ∧ x = .word32 v ∧
+      ∀ erased proof, Wasm.TerminatesWith env module idx st
+        (proof :: .i32 (UInt32.ofNat i.value) :: .i32 (UInt32.ofNat a.value) :: erased :: tail)
+        (fun final values => final = st ∧ values = .i32 (UInt32.ofNat v.value) :: tail) := by
+  obtain ⟨_, d, declared, _, params, _, _, _, _, typed⟩ := wf
+  have pairs := typed_pairs typed vals
+  unfold arrayHost at answer
+  rw [declared, name] at answer
+  simp only [readOp, Option.bind_some, ← params] at answer
+  split at answer
+  case isFalse => cases answer
+  split at answer
+  · cases answer
+  next r result =>
+  split at answer
+  case isFalse => cases answer
+  have sizes := (RC.bindParams_typed typed).1
+  have sizes' := vals.1
+  have whole : args.toList = (q.params.toList.zip args.toList).map Prod.snd :=
+    (List.map_snd_zip (by simp only [Array.length_toList]; omega)).symm
+  have kinds : q.params.toList = (q.params.toList.zip args.toList).map Prod.fst :=
+    (List.map_fst_zip (by simp only [Array.length_toList]; omega)).symm
+  rw [kinds] at index
+  generalize q.params.toList.zip args.toList = l at result pairs whole index
+  generalize q.params.toList.zip q.args.toList = l' at pairs
+  unfold find at result
+  split at result <;> try contradiction
+  next loan e p c pi ci last eq =>
+  cases eq
+  split at result
+  case isFalse => cases result
+  cases pairs with
+  | cons _ pairs =>
+  cases pairs with
+  | cons both _ =>
+  obtain ⟨val, v, ok⟩ := both
+  split at result
+  case h_2 => cases result
+  next b k block position_ =>
+  obtain ⟨y, element, rfl⟩ := Option.map_eq_some_iff.mp result
+  simp only [arrayAnswer, TargetReply.ok.injEq] at answer
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := answer
+  obtain ⟨n, f⟩ := b
+  simp only [hostReader] at block position_
+  split at block <;> try cases block
+  next a plain =>
+  have word := checked_word (fun t e => plain t e) ok
+  obtain ⟨l, map⟩ := blockMapped val word block
+  obtain ⟨hdr, read, size, exact, bound, header⟩ := arrayHeader rel canonical map block
+  simp only [List.map_cons, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.map_some,
+    Option.some.injEq] at index
+  rw [index] at position_
+  cases ci with
+  | word32 i =>
+    simp only [decode, position, Option.bind_some, Option.some.injEq] at position_
+    have small := i.isLt
+    unfold wordModulus at small
+    have at_ : k = i.value := by
+      rw [← position_]; exact Nat.mod_eq_of_lt small
+    subst at_
+    simp only [arrayBlock, read] at block
+    split at block <;> cases block
+    simp only at element
+    split at element
+    case isFalse => cases element
+    next lt =>
+    cases slot : s.memory.readWord32
+        (a.value + headerBytes + Fir.Wasm.Concrete.target.semanticSlotBytes * i.value) with
+    | error e => rw [slot] at element; cases element
+    | ok v =>
+      rw [slot] at element
+      cases element
+      have inside := read_inside slot
+      have address := ResidentArray.elementAddressWord_ofNat a.value i.value
+      refine ⟨rfl, rfl, rfl, _, a, i, _, v, whole, rfl, fun erased proof => ?_⟩
+      rw [← memory.readWord32_eq_read32 inside slot, ← address]
+      refine uget_runs adapted notImport found (headerAt memory exact bound) header ?_ ?_
+      · rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by simpa [UInt32.size] using small)]
+        exact lt
+      · rw [address, memory.address_roundtrip inside, ← memory.size_eq]
+        omega
+  | _ => simp [decode] at position_
 
 end FirTalos.ResidentArrayReads
