@@ -670,11 +670,9 @@ theorem closureCandidateRows_selected_atTime
   have compiledDynamic := instructions_compileClosureCandidateChain
     (labels := labels) (candidates := before ++ selected :: suffix) closureFound
   have beforeSource : before.map (·.source) = beforeRows.map (·.source) := by
-    simpa [before] using instantiateClosureCandidates_source (closureIndex := closureIndex)
-      beforeRows dispatchEq descriptorsEq failureClear memoryEq decoded taken
+    simp [before]
   have suffixSource : suffix.map (·.source) = suffixRows.map (·.source) := by
-    simpa [suffix] using instantiateClosureCandidates_source (closureIndex := closureIndex)
-      suffixRows dispatchEq descriptorsEq failureClear memoryEq decoded taken
+    simp [suffix]
   have sourceRows : (before ++ selected :: suffix).map (·.source) =
       (beforeRows ++ selectedRow :: suffixRows).map (·.source) := by
     simp only [List.map_append, List.map_cons]
