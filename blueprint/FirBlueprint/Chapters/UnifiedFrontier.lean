@@ -5,11 +5,17 @@ import FirBlueprint.Chapters.Counterexamples
 import Fir.LeanIR.Spec
 import Fir.Compiler.Contract
 import Fir.Compiler.HeapHeadroom
+import Fir.Compiler.HeapConstructors
 import Fir.Compiler.HeapPartialApply
+import Fir.Compiler.PrimitiveString
 import Fir.Wasm.Concrete.SpecHeapRead
 import FirTalos.Binary.CompilerImports
 import FirTalos.HostedBackend
 import FirTalos.HostedSteps
+import FirTalos.HostedAllocation
+import FirTalos.HostedBindings
+import FirTalos.HostedConstants
+import FirTalos.HostedSegments
 import FirTalos.Simulation
 import Fir.Wasm.Bits32
 import Fir.Wasm.Concrete.ReferenceCountCorrectness
