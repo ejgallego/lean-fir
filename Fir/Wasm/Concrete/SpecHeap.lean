@@ -24,14 +24,16 @@ structure ClosureTables where
   dispatch : ClosureDispatchTable
   descriptors : ClosureDescriptorTable
 
-def boxKind : Spec.ScalarValue .bits32 → BoxedScalarKind
-  | .uint8 _ => .uint8
-  | .uint16 _ => .uint16
-  | .uint32 _ => .uint32
-  | .uint64 _ => .uint64
-  | .usize _ => .usize
-  | .float32 _ => .float32
-  | .float _ => .float
+def scalarKind : ScalarType → BoxedScalarKind
+  | .uint8 => .uint8
+  | .uint16 => .uint16
+  | .uint32 => .uint32
+  | .uint64 => .uint64
+  | .usize => .usize
+  | .float32 => .float32
+  | .float => .float
+
+def boxKind (s : Spec.ScalarValue .bits32) : BoxedScalarKind := scalarKind s.type
 
 /-- Words `xs` start at `base`, `stride` bytes apart. -/
 def WordsRel (state : MemoryState) (addrMap : AddrMap) (base stride : Nat)
@@ -59,7 +61,7 @@ def ObjectRel (tables : ClosureTables) (state : MemoryState) (addrMap : AddrMap)
   | .boxed s =>
       hdr.kind = .boxed ∧ hdr.aux0 = (boxKind s).code ∧
       hdr.aux1 = UInt32.ofNat (boxKind s).payloadBytes ∧ hdr.aux2 = 0 ∧ hdr.aux3 = 0 ∧
-      headerBytes + 8 ≤ hdr.allocationBytes.toNat ∧
+      hdr.allocationBytes.toNat = align8 (headerBytes + boxedPayloadBytes) ∧
       ∃ p, state.memory.readUInt64 (addr.value + headerBytes) = .ok p ∧ p.toNat = s.bits
   | .string s =>
       hdr.kind = .string ∧ hdr.aux0 = stringUtf8Marker ∧
@@ -73,7 +75,8 @@ def ObjectRel (tables : ClosureTables) (state : MemoryState) (addrMap : AddrMap)
   | .integer i =>
       hdr.kind = .integer ∧ hdr.aux0 = integerSignMagnitudeMarker ∧
       hdr.aux2 = integerSign i ∧ hdr.aux3 = 0 ∧
-      headerBytes + naturalLimbBytes * hdr.aux1.toNat ≤ hdr.allocationBytes.toNat ∧
+      0 < hdr.aux1.toNat ∧
+      hdr.allocationBytes.toNat = align8 (headerBytes + naturalLimbBytes * hdr.aux1.toNat) ∧
       readNaturalLimbs state.memory addr.value 0 hdr.aux1.toNat = .ok (integerMagnitude i)
   | .byteArray b =>
       hdr.kind = .byteArray ∧ hdr.aux0 = Emit.ResidentContainerLayout.byteArrayMarker ∧

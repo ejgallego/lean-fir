@@ -152,7 +152,6 @@ theorem HeapRel.box_scalar (rel : HeapRel tables h s m) {x : Spec.ScalarValue .b
         exact r.kindCode
       · rw [← boxInput_kind]
         exact r.payloadBytes
-      · rw [r.allocationBytes]
-        exact align8_ge _
+      · exact r.allocationBytes
 
 end Fir.Wasm.Concrete.SpecHeap

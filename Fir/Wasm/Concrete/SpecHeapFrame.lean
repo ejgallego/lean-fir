@@ -64,6 +64,7 @@ theorem ObjectRel.of_payload_eq {hdr : Header} {p : Bool} {count : UInt32}
     refine ⟨kind, code, width, u, v, bound, p, ?_, bits⟩
     rw [LinearMemory.readUInt64_of_byteFrame s.memory t.memory, get]
     intro j hj
+    have : headerBytes + 8 ≤ hdr.allocationBytes.toNat := by rw [bound]; exact align8_ge _
     apply bytes <;> omega
   case string =>
     obtain ⟨kind, mark, len, u, v, bound, fields⟩ := obj
@@ -79,8 +80,10 @@ theorem ObjectRel.of_payload_eq {hdr : Header} {p : Bool} {count : UInt32}
     simp only [Nat.zero_add] at hi
     apply bytes <;> omega
   case integer =>
-    obtain ⟨kind, mark, sign, zero, bound, limbs⟩ := obj
-    refine ⟨kind, mark, sign, zero, bound, ?_⟩
+    obtain ⟨kind, mark, sign, zero, pos, size, limbs⟩ := obj
+    refine ⟨kind, mark, sign, zero, pos, size, ?_⟩
+    have bound := align8_ge (headerBytes + naturalLimbBytes * hdr.aux1.toNat)
+    rw [← size] at bound
     rw [limbs_frame (m := s.memory), limbs]
     intro off lo hi
     simp only [Nat.zero_add] at hi

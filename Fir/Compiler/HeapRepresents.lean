@@ -347,7 +347,7 @@ theorem object_image {tables : ClosureTables} {closures m am} (cover : tables.Co
     refine ⟨⟨.boxed,(boxKind s).code,UInt32.ofNat (boxKind s).payloadBytes,0,0,le64 (UInt64.ofNat s.bits)⟩,rfl,?_⟩
     intro state addr read heap inside rc stored
     refine ⟨rfl,rfl,rfl,rfl,rfl,?_,_,stored.u64,?_⟩
-    · rw [extent]; exact room
+    · exact extent _
     · simp only [UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt bits
   | string s =>
     rw [e] at room extent fits
@@ -374,8 +374,10 @@ theorem object_image {tables : ClosureTables} {closures m am} (cover : tables.Co
       (naturalLimbs (integerMagnitude n)).flatMap le64⟩,?_,?_⟩
     · exact flatMap_width le64 8 _ fun _ => rfl
     intro state addr read heap inside rc stored
-    refine ⟨rfl,rfl,rfl,rfl,?_,?_⟩
-    · rw [extent]; simp only [Shape.header,count]; exact room
+    refine ⟨rfl,rfl,rfl,rfl,?_,?_,?_⟩
+    · simp only [Shape.header,count]
+      exact List.length_pos_iff.mpr (naturalLimbs_ne_nil _)
+    · rw [extent]; simp only [Shape.header,count]; rfl
     · simp only [Shape.header,count]
       simpa [naturalLimbs_value] using stored.limbs (k := 0)
   | byteArray b =>
