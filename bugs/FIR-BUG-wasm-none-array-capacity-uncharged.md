@@ -77,7 +77,16 @@ The contract and the emitter disagree about reserved memory. Proposal:
 
 Items 1 and 3 may change `Contract.lean` and need the maintainer.
 
+## Workaround
+
+None. Do not assume `Frugal` for a host that models these helpers.
+
 ## Upstream tracking
 
 None. Lean's runtime makes the same reservations and promises nothing about
 memory.
+
+## Resolution and regression
+
+Open. The regression will be the proof that the array host is `Frugal` with the
+capacities that the emitted code uses.
