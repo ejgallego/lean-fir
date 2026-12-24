@@ -1,5 +1,6 @@
 import FirTalos.HostedClosureFields
 import FirTalos.HostedOperands
+import FirTalos.HostedEntry
 
 /-!
 # Entering a saturated closure declaration
@@ -63,6 +64,28 @@ private theorem drop_append_head {α : Type} (headValues suffix : List α) :
   | nil => simp
   | cons head tail ih => simp [List.cons_append, ih]
 
+private theorem traceRel_append {A B : Type} {rel : A → B → Prop}
+    {leftA leftB rightA rightB : Array _}
+    (left : TraceRel rel leftA leftB) (right : TraceRel rel rightA rightB) :
+    TraceRel rel (leftA ++ rightA) (leftB ++ rightB) := by
+  constructor
+  · simp [Array.size_append, left.1, right.1]
+  · intro i hiA hiB
+    rw [Array.size_append] at hiA hiB
+    by_cases before : i < leftA.size
+    · have rightBefore : i < leftB.size := by rw [← left.1]; exact before
+      simpa [Array.getElem_append_left before,
+        Array.getElem_append_left rightBefore] using left.2 i before rightBefore
+    · have afterA : leftA.size ≤ i := Nat.le_of_not_gt before
+      have afterB : leftB.size ≤ i := by rw [← left.1]; exact afterA
+      have rightIndex : i - leftA.size < rightA.size := by omega
+      have rightIndexB : i - leftA.size < rightB.size := by
+        rw [← right.1]
+        exact rightIndex
+      have indexEq : i - leftA.size = i - leftB.size := by rw [left.1]
+      rw [Array.getElem_append_right afterA, Array.getElem_append_right afterB]
+      simpa [indexEq] using right.2 (i - leftA.size) rightIndex rightIndexB
+
 private theorem sourceRegularCall_code_step
     {mod : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
     {oracle : Spec.ExternalOracle .bits32} {st : Spec.State .bits32}
@@ -82,6 +105,82 @@ private theorem sourceRegularCall_code_step
     simp [Spec.invoke, Spec.need, Spec.ensure, found, regular, nonempty,
       bound, typed, bodyEq, bind, Except.bind, pure, Except.pure]
   simp [Spec.step, Spec.advance, control, invoke]
+
+private theorem checkedValue_eq_self_of_field {v w : Spec.Value .bits32} {t : ImpureType}
+    (field : t.isObjectField = true) (notErased : t ≠ .erased)
+    (checked : Spec.checkedValue v t = .ok w) :
+    Spec.checkedValue v t = .ok v := by
+  have noErase : (t == .erased) = false := by
+    cases t with
+    | object => rfl
+    | tagged => rfl
+    | tobject => rfl
+    | erased => exact False.elim (notErased rfl)
+    | void => rfl
+    | scalar _ => rfl
+  have noVoid : (t == .void) = false := by
+    cases t with
+    | object => rfl
+    | tagged => rfl
+    | tobject => rfl
+    | erased => rfl
+    | void => simp [ImpureType.isObjectField] at field
+    | scalar _ => rfl
+  cases matched : v.matchesType t <;>
+    simp_all [Spec.checkedValue, Spec.ensure,
+      bind, Except.bind, pure, Except.pure]
+
+private theorem inputs_of_typedRows
+    {params : List Spec.Param} {arguments : List (Spec.Value .bits32)}
+    (sizeEq : params.length = arguments.length)
+    (rowsTyped : ∀ p ∈ params.zip arguments,
+      ∃ t, ImpureType.ofExpr? p.1.type = some t ∧
+        Spec.checkedValue p.2 t = .ok p.2) :
+    Spec.RC.Inputs params arguments := by
+  induction params generalizing arguments with
+  | nil =>
+      cases arguments with
+      | nil => exact .nil
+      | cons head tail => simp at sizeEq
+  | cons param rest ih =>
+      cases arguments with
+      | nil => simp at sizeEq
+      | cons argument restArguments =>
+          have row : ∃ t, ImpureType.ofExpr? param.type = some t ∧
+              Spec.checkedValue argument t = .ok argument :=
+            rowsTyped (param, argument) (by simp)
+          obtain ⟨t, typeEq, valueEq⟩ := row
+          have restRows : ∀ p ∈ rest.zip restArguments,
+              ∃ t, ImpureType.ofExpr? p.1.type = some t ∧
+                Spec.checkedValue p.2 t = .ok p.2 := by
+            intro p member
+            exact rowsTyped p (by simp [member])
+          have restSize : rest.length = restArguments.length := by
+            simp only [List.length_cons] at sizeEq
+            omega
+          exact .cons typeEq valueEq (ih (arguments := restArguments) restSize restRows)
+
+private theorem inputs_of_bindParams_noErased
+    {params : Array Spec.Param} {arguments : Array (Spec.Value .bits32)}
+    {env : Spec.Env .bits32}
+    (bound : Spec.bindParams [] params arguments = .ok env)
+    (supported : ∀ p ∈ params.toList,
+      ∃ t, ImpureType.ofExpr? p.type = some t ∧ t.isObjectField ∧ t ≠ .erased) :
+    Spec.RC.Inputs params.toList arguments.toList := by
+  have typed := Spec.RC.bindParams_typed bound
+  have sizeEq : params.toList.length = arguments.toList.length := by
+    simpa using typed.1
+  have rowsTyped : ∀ p ∈ params.toList.zip arguments.toList,
+      ∃ t, ImpureType.ofExpr? p.1.type = some t ∧
+        Spec.checkedValue p.2 t = .ok p.2 := by
+    intro pair member
+    obtain ⟨t, w, typeEq, valueEq⟩ := typed.2 pair member
+    obtain ⟨actualType, typeOfActual, field, notErased⟩ := supported pair.1 (by
+      exact (List.of_mem_zip member).1)
+    have sameType : t = actualType := Option.some.inj (typeEq.symm.trans typeOfActual)
+    subst actualType
+    exact ⟨t, typeEq, checkedValue_eq_self_of_field field notErased valueEq⟩
+  exact inputs_of_typedRows sizeEq rowsTyped
 
 /-- Run a selected saturated candidate through capture projection, explicit
 argument loads, and the actual internal declaration call. The caller supplies
@@ -298,7 +397,8 @@ theorem CodeImage.reenter_saturatedDeclaration
     {targetAfter start : StructuredWasmState Host} {time : Nat}
     {compiled : List Fir.Wasm.Instruction} {targetBody outer : Wasm.Program}
     {E : Type} {view : Array ConcreteExternalEvent → Array E}
-    {event : E → Observed → Prop}
+    {event : E → Observed → Prop} {init : TargetInit}
+    {targetArguments : Array ConcreteValue}
     (sourceControl : sourceCall.control = .call name semanticArguments)
     (found : specMod.program.findDecl? name = some specDecl)
     (regular : (specMod.metaOf name).initClass = .regular)
@@ -306,6 +406,15 @@ theorem CodeImage.reenter_saturatedDeclaration
     (bound : Spec.bindParams [] specDecl.params semanticArguments = .ok env)
     (typed : ImpureType.ofExpr? specDecl.type = some result)
     (bodyEq : specDecl.value = .code sourceBody)
+    (checked : Spec.checkModule .bits32 specMod = true)
+    (parameterSupported : ∀ p ∈ specDecl.params.toList,
+      ∃ t, ImpureType.ofExpr? p.type = some t ∧ t.isObjectField ∧ t ≠ .erased)
+    (parameterOrder : calleeSource.params.toList.map Prod.fst =
+      specDecl.params.toList.map (·.fvarId))
+    (translated : FirTalos.function source calleeSource = .ok calleeTarget)
+    (callArgumentsRelated : TraceRel (SpecValueRel map) targetArguments semanticArguments)
+    (initArguments : init.args = targetArguments)
+    (localsAtEntry : targetLocals = entryLocals calleeTarget init)
     (targetReached : atTime (returnMachine cache trap target.wasmModule hosts.env)
       start time = .inr targetAfter)
     (targetState : targetAfter =
@@ -319,10 +428,7 @@ theorem CodeImage.reenter_saturatedDeclaration
     (world : targetAfter.store.host.runtime.world = sourceCall.rt.world)
     (seedExtends : seed.Extends map)
     (heap : HeapRel tables sourceCall.rt.heap targetAfter.store.host.runtime.heap map)
-    (charge : WithinCharge targetAfter.store.host.runtime.heap sourceCall.rt.heap)
-    (entryImage : Nonempty
-      (LocalImage map { env, result := some result } (fun _ => True)
-        calleeSource targetLocals)) :
+    (charge : WithinCharge targetAfter.store.host.runtime.heap sourceCall.rt.heap) :
     ∃ sourceAfter : Spec.State .bits32,
       Spec.step specMod policy oracle sourceCall = .inr sourceAfter ∧
       atTime (returnMachine cache trap target.wasmModule hosts.env) start time =
@@ -335,6 +441,23 @@ theorem CodeImage.reenter_saturatedDeclaration
     (oracle := oracle) (st := sourceCall) (name := name) (args := semanticArguments)
     (decl := specDecl) (env := env) (result := result) (body := sourceBody)
     sourceControl found regular nonempty bound typed bodyEq
+  let sourceInput : SourceInput :=
+    { args := semanticArguments, base := [], rt := sourceCall.rt }
+  have inputRelated : TraceRel (SpecValueRel map) init.args sourceInput.args := by
+    simpa [sourceInput, initArguments] using callArgumentsRelated
+  have typedInputs := inputs_of_bindParams_noErased bound parameterSupported
+  have envRows : env = (Spec.RC.pairs specDecl.params.toList
+      semanticArguments.toList).reverse := by
+    exact Except.ok.inj (bound.symm.trans typedInputs.bind)
+  have unique := checkedModule_declarationParams_nodup checked found
+  have localImage := entry_locals (ty := result) (decl := specDecl) (input := sourceInput)
+    (init := init) (am := map) parameterOrder unique typedInputs inputRelated translated
+  have scopeEq : entryScope specDecl sourceInput result = { env, result := some result } := by
+    simp [entryScope, sourceInput, envRows]
+  have entryImage : Nonempty
+      (LocalImage map { env, result := some result } (fun _ => True)
+        calleeSource targetLocals) := by
+    simpa [scopeEq, localsAtEntry] using localImage
   refine ⟨sourceAfter, ?_, targetReached, ?_⟩
   · simpa [sourceAfter] using sourceStep
   · refine ⟨?_, ?_, ?_, ?_⟩
@@ -348,5 +471,151 @@ theorem CodeImage.reenter_saturatedDeclaration
       · rw [targetState, calleeBody]
       · exact localsEmpty
       · simpa [sourceAfter] using heap
+
+/-- Compose the selected candidate's capture projection and explicit argument
+loads with the actual internal call and the source declaration entry. The
+source state is the saturated `.call` produced by closure transfer; caller
+matching supplies its runtime relation and the candidate-body prefix. -/
+theorem CodeImage.saturatedClosureEntry
+    {captureKinds params : Array AbiKind}
+    {captures : Array (Spec.Value .bits32)} {lanes : Array LaneValue}
+    {address : Word32} {arity : Nat} {decl : LCNF.Decl .impure}
+    {specMod : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
+    {oracle : Spec.ExternalOracle .bits32}
+    {closureId resultId : FVarId} {closureIndex : Nat} {fn : Fir.Wasm.Function}
+    {labels : LabelContext} {source : Fir.Wasm.Module}
+    {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {store : Wasm.Store Host} {ls : Wasm.Locals} {cache : CacheProjection}
+    {trap : Nat → Wasm.Store Host → HostedOutcome}
+    {start : StructuredWasmState Host} {time : Nat}
+    {frames : List StructuredWasmFrame} {rest : Wasm.Program}
+    {argumentLocals : FVarId → Option ConcreteValue}
+    {argumentCode : List Fir.Wasm.Instruction} {argumentProgram : Wasm.Program}
+    {argumentWords : List Word32} {semanticArguments : Array (Spec.Value .bits32)}
+    {bodyProgram : Wasm.Program} {callIndex resultIndex : Nat}
+    {callee : Wasm.Function} {sourceCall : Spec.State .bits32} {env : Spec.Env .bits32}
+    {result : ImpureType} {sourceBody : Spec.Code}
+    {tables : ClosureTables} {seed map : AddrMap} {context : Fir.Wasm.Context}
+    {compiled : List Fir.Wasm.Instruction}
+    {calleeSource : Fir.Wasm.Function} {targetBody outer : Wasm.Program}
+    {E : Type} {view : Array ConcreteExternalEvent → Array E}
+    {event : E → Observed → Prop}
+    (caps : Captures map captureKinds captures lanes)
+    (fit : ProjectionKinds captureKinds params)
+    (snapshot : store.host.closureApplication? =
+      some ⟨address, decl.name, arity, captureKinds, lanes⟩)
+    (clean : store.host.failure? = none)
+    (closureLookup : findFVar? (fn.params.toList ++ fn.locals.toList) closureId =
+      some closureIndex)
+    (closureLoad : ls.get closureIndex = some (.i32 (UInt32.ofNat address.value)))
+    (adapted : adapt source Fir.Wasm.Symbol.spelling = .ok target)
+    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (argumentLoads : TraceRel (Loads argumentLocals) argumentCode.toArray
+      (argumentWords.map ConcreteValue.word32).toArray)
+    (argumentRelated : TraceRel (SpecValueRel map)
+      (argumentWords.map ConcreteValue.word32).toArray semanticArguments)
+    (argumentEmitted : instructions source fn labels argumentCode = .ok argumentProgram)
+    (mapping : HostedOperands.Word32LocalMap argumentLocals
+      (fn.params.toList ++ fn.locals.toList) ls)
+    (bodyEmitted : instructions source fn labels
+      (compileFixedClosureFields closureId decl arity captures.size params ++
+        (argumentCode ++ [.call (.declaration decl.name), .localSet resultId])) =
+      .ok bodyProgram)
+    (resultLookup : findFVar? (fn.params.toList ++ fn.locals.toList) resultId =
+      some resultIndex)
+    (callFound : callIndex? source (.declaration decl.name) = some callIndex)
+    (notImport : target.wasmModule.imports[callIndex]? = none)
+    (calleeFound : target.wasmModule.funcs[callIndex - target.wasmModule.imports.length]? =
+      some callee)
+    (saturated : captures.size + semanticArguments.size = arity)
+    (calleeArity : callee.numParams = arity)
+    (reached : atTime (returnMachine cache trap target.wasmModule hosts.env)
+      start time = .inr ⟨store, .running ls (bodyProgram ++ rest), frames⟩)
+    (sourceControl : sourceCall.control = .call decl.name (captures ++ semanticArguments))
+    (found : specMod.program.findDecl? decl.name = some decl)
+    (regular : (specMod.metaOf decl.name).initClass = .regular)
+    (nonempty : (captures ++ semanticArguments).isEmpty = false)
+    (bound : Spec.bindParams [] decl.params (captures ++ semanticArguments) = .ok env)
+    (typed : ImpureType.ofExpr? decl.type = some result)
+    (sourceBodyEq : decl.value = .code sourceBody)
+    (checked : Spec.checkModule .bits32 specMod = true)
+    (parameterSupported : ∀ p ∈ decl.params.toList,
+      ∃ t, ImpureType.ofExpr? p.type = some t ∧ t.isObjectField ∧ t ≠ .erased)
+    (parameterOrder : calleeSource.params.toList.map Prod.fst =
+      decl.params.toList.map (·.fvarId))
+    (translated : FirTalos.function source calleeSource = .ok callee)
+    (calleeCompiled : compileCode context sourceBody = .ok compiled)
+    (calleeEmitted : instructions source calleeSource [] compiled = .ok targetBody)
+    (calleeBody : callee.body = targetBody ++ outer)
+    (trace : TraceRel event (view store.host.runtime.trace)
+      (publicObservedTrace specMod sourceCall.rt.trace))
+    (world : store.host.runtime.world = sourceCall.rt.world)
+    (seedExtends : seed.Extends map)
+    (heap : HeapRel tables sourceCall.rt.heap store.host.runtime.heap map)
+    (charge : WithinCharge store.host.runtime.heap sourceCall.rt.heap) :
+    ∃ fields : List Word32, ∃ sourceAfter : Spec.State .bits32,
+      lanes = (fields.map LaneValue.word32).toArray ∧
+      TraceRel (SpecValueRel map) (fields.map ConcreteValue.word32).toArray captures ∧
+      Spec.step specMod policy oracle sourceCall = .inr sourceAfter ∧
+      atTime (returnMachine cache trap target.wasmModule hosts.env) start
+        (time + 2 * captures.size + argumentCode.length + 1) =
+          .inr ⟨store,
+            .running (callee.toLocals (fieldValues fields ++ wordValues argumentWords)) callee.body,
+            .call callee.results.length ls.values
+              (callCallerLocals ls fields argumentWords)
+              ([.localSet resultIndex] ++ rest) :: frames⟩ ∧
+      CodeImage specMod tables seed context source calleeSource [] [] outer
+        (.call callee.results.length ls.values
+          (callCallerLocals ls fields argumentWords) ([.localSet resultIndex] ++ rest) :: frames)
+        view event sourceAfter
+          ⟨store,
+            .running (callee.toLocals (fieldValues fields ++ wordValues argumentWords)) callee.body,
+            .call callee.results.length ls.values
+              (callCallerLocals ls fields argumentWords)
+              ([.localSet resultIndex] ++ rest) :: frames⟩ := by
+  obtain ⟨fields, lanesEq, captureRelated, argumentRelated', callEntry⟩ :=
+    saturatedClosureCallEntry caps fit snapshot clean closureLookup closureLoad
+      adapted resolved argumentLoads argumentRelated argumentEmitted mapping bodyEmitted
+      resultLookup callFound notImport calleeFound saturated calleeArity reached
+  let targetArguments : Array ConcreteValue :=
+    (fields.map ConcreteValue.word32).toArray ++
+      (argumentWords.map ConcreteValue.word32).toArray
+  let init : TargetInit :=
+    { args := targetArguments, hostAddrs := [],
+      state := ⟨MemoryState.initial, []⟩, world := 0 }
+  let targetLocals : Wasm.Locals :=
+    callee.toLocals (fieldValues fields ++ wordValues argumentWords)
+  let targetFrames :=
+    .call callee.results.length ls.values (callCallerLocals ls fields argumentWords)
+      ([.localSet resultIndex] ++ rest) :: frames
+  let targetAfter : StructuredWasmState Host :=
+    ⟨store, .running targetLocals callee.body, targetFrames⟩
+  have callArgumentsRelated : TraceRel (SpecValueRel map) targetArguments
+      (captures ++ semanticArguments) := by
+    exact traceRel_append captureRelated argumentRelated'
+  have localsAtEntry : targetLocals = entryLocals callee init := by
+    apply congrArg callee.toLocals
+    simp [init, targetArguments, fieldValues, wordValues,
+      ConcreteValue.toLaneValue, physicalOfLane, List.map_append, Function.comp_def]
+  have targetReached : atTime (returnMachine cache trap target.wasmModule hosts.env)
+      start (time + 2 * captures.size + argumentCode.length + 1) = .inr targetAfter := by
+    simpa [targetAfter, targetLocals, targetFrames] using callEntry
+  obtain ⟨sourceAfter, sourceStep, _, image⟩ :=
+    CodeImage.reenter_saturatedDeclaration
+      (sourceControl := sourceControl) (found := found) (regular := regular)
+      (nonempty := nonempty) (bound := bound) (typed := typed) (bodyEq := sourceBodyEq)
+      (checked := checked) (parameterSupported := parameterSupported)
+      (parameterOrder := parameterOrder) (translated := translated)
+      (callArgumentsRelated := callArgumentsRelated) (initArguments := rfl)
+      (localsAtEntry := localsAtEntry) (targetReached := targetReached)
+      (targetState := rfl) (calleeCompiled := calleeCompiled)
+      (calleeEmitted := calleeEmitted) (calleeBody := calleeBody)
+      (localsEmpty := by simp [targetLocals, Wasm.Function.toLocals])
+      (trace := trace) (world := world) (seedExtends := seedExtends)
+      (targetAfter := targetAfter) (targetStore := store)
+      (tables := tables) (map := map) (seed := seed)
+      (heap := by simpa [targetAfter] using heap)
+      (charge := by simpa [targetAfter] using charge)
+  exact ⟨fields, sourceAfter, lanesEq, captureRelated, sourceStep, targetReached, image⟩
 
 end FirTalos.HostedSteps
