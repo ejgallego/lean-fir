@@ -14,12 +14,12 @@ instructions belong to each artifact. Structured control flow and run
 construction are common to every such artifact. -/
 
 /-- One deterministic total step of the executable structured machine.
-`terminal` interprets a successful `i32` return, `trace` records wrong
+`terminal` interprets the complete returned Wasm value list, `trace` records wrong
 behavior, and `classifyTrap` interprets a trap raised by Talos. -/
-def targetStep {σ E R : Type}
+def targetStepWithTerminal {σ E R : Type}
     (isAtomic : Wasm.Instruction → Bool)
     (trace : Wasm.Store σ → Array E)
-    (terminal : Wasm.Store σ → UInt32 → Behavior E R ExhaustionWitness)
+    (terminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness)
     (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
     (mod : Wasm.Module) (env : Wasm.HostEnv σ) (stepIdx : Nat)
     (st : StructuredWasmState σ) :
@@ -27,7 +27,7 @@ def targetStep {σ E R : Type}
   let wrong (store : Wasm.Store σ) : Behavior E R ExhaustionWitness :=
     .goesWrong (trace store)
   match st.control, st.frames with
-  | .halted [.i32 w], [] => .inl (terminal st.store w)
+  | .halted values, [] => .inl (terminal st.store values)
   | .halted _, _ => .inl (wrong st.store)
   | .running locals [], [] => .inr ⟨st.store, .halted locals.values, []⟩
   | .running locals [], .label resultArity belowStack rest :: frames =>
@@ -91,6 +91,23 @@ def targetStep {σ E R : Type}
         | .Trap trapStore _ => .inl (classifyTrap stepIdx trapStore)
         | _ => .inl (wrong st.store)
       else .inl (wrong st.store)
+
+/-- The Wasm32 `i32`-return specialization used by existing clients. Other
+terminal value shapes remain wrong behavior under this client contract. -/
+def targetStep {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → UInt32 → Behavior E R ExhaustionWitness)
+    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    (mod : Wasm.Module) (env : Wasm.HostEnv σ) (stepIdx : Nat)
+    (st : StructuredWasmState σ) :
+    Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ) :=
+  targetStepWithTerminal isAtomic trace
+    (fun store values =>
+      match values with
+      | [.i32 w] => terminal store w
+      | _ => .goesWrong (trace store))
+    classifyTrap mod env stepIdx st
 
 /-- Indexed finite execution prefix of a deterministic target stepper. -/
 def atTime {σ E R : Type}
@@ -365,7 +382,7 @@ theorem cut_is_real_or_wrong {σ E R : Type}
   · left
     apply Runs.finite (n := stepIdx + 1)
     rw [atTime_succ, live]
-    simp [targetStep, cut.control, cut.imported, cut.failed]
+    simp [targetStep, targetStepWithTerminal, cut.control, cut.imported, cut.failed]
   · exact .inr wrong
 
 /-- When the machine has not gone wrong before a strict cut, that cut is an
