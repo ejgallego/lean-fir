@@ -1629,6 +1629,123 @@ private theorem binderNames_nodup
         exact pairwise.1 other otherMember same.symm
       · exact ih pairwise.2
 
+private theorem fvarNames_nodup_of_nodup : ∀ values : List FVarId,
+    values.Nodup → (values.map FVarId.name).Nodup
+  | [], _ => by simp
+  | head :: tail, unique => by
+      have unique' : head ∉ tail ∧ tail.Nodup := by
+        simpa only [List.nodup_cons] using unique
+      simp only [List.map_cons, List.nodup_cons]
+      constructor
+      · intro member
+        obtain ⟨fvar, fvarMember, sameName⟩ := List.mem_map.mp member
+        have sameFvar : fvar = head := by
+          cases fvar with
+          | mk fvarName =>
+            cases head with
+            | mk headName =>
+                cases sameName
+                rfl
+        exact unique'.1 (sameFvar ▸ fvarMember)
+      · exact fvarNames_nodup_of_nodup tail unique'.2
+
+private theorem validationContext_localKind?_eq_findLocalKind?
+    (module : Fir.Wasm.Module) (function : Fir.Wasm.Function) (query : FVarId)
+    (unique : (((function.params ++ function.locals).toList).map
+      fun entry => entry.fst.name).Nodup) :
+    (Fir.Wasm.validationContext module.checkIndex module function).localKind? query =
+      Fir.Wasm.findLocalKind? (function.params ++ function.locals).toList query := by
+  change ((function.params ++ function.locals).foldl
+      (fun index row => index.insert row.fst.name row.snd)
+      (Std.HashMap.emptyWithCapacity (function.params ++ function.locals).size)).get?
+      query.name = _
+  rw [← Array.foldl_toList]
+  change (indexLocalKinds (function.params ++ function.locals).toList
+      (Std.HashMap.emptyWithCapacity (function.params ++ function.locals).size)).get?
+      query.name = _
+  rw [indexLocalKinds_get? (function.params ++ function.locals).toList
+    (Std.HashMap.emptyWithCapacity (function.params ++ function.locals).size) query unique]
+  cases Fir.Wasm.findLocalKind? (function.params ++ function.locals).toList query <;>
+    simp
+
+private theorem collectLocals_success_parts
+    (code : LCNF.Code .impure) (locals : Fir.Wasm.LocalKinds)
+    (success : Fir.Wasm.collectLocals [] code = .ok locals) :
+    ∃ insertions,
+      Fir.Wasm.collectLocalKindInsertions code = .ok insertions ∧
+      Fir.Wasm.applyLocalKindInsertions [] insertions = locals := by
+  unfold Fir.Wasm.collectLocals at success
+  cases insertionsResult : Fir.Wasm.collectLocalKindInsertions code with
+  | error error => simp [insertionsResult, Bind.bind, Except.bind] at success
+  | ok insertions =>
+      simp only [insertionsResult, Bind.bind, Except.bind, pure, Except.pure] at success
+      exact ⟨insertions, rfl, Except.ok.inj success⟩
+
+private theorem refineNamedCallLocalKinds_success_parts
+    (program : ImpureProgram) (locals : Fir.Wasm.LocalKinds)
+    (code : LCNF.Code .impure) (refined : Fir.Wasm.LocalKinds)
+    (success : Fir.Wasm.refineNamedCallLocalKinds program locals code = .ok refined) :
+    ∃ updates,
+      Fir.Wasm.collectEffectiveLocalKindUpdates program code = .ok updates ∧
+      Fir.Wasm.applyEffectiveLocalKindUpdates locals updates = refined := by
+  unfold Fir.Wasm.refineNamedCallLocalKinds at success
+  cases updatesResult : Fir.Wasm.collectEffectiveLocalKindUpdates program code with
+  | error error => simp [updatesResult, Bind.bind, Except.bind] at success
+  | ok updates =>
+      simp only [updatesResult, Bind.bind, Except.bind, pure, Except.pure] at success
+      exact ⟨updates, rfl, Except.ok.inj success⟩
+
+private theorem effectiveLetValueKind_of_literal
+    (program : ImpureProgram) (decl : LCNF.LetDecl .impure)
+    (literal : LCNF.LitValue) (kind : AbiKind)
+    (value : decl.value = .lit literal)
+    (kindOk : Fir.Wasm.letValueKind decl = .ok kind) :
+    Fir.Wasm.effectiveLetValueKind program decl = .ok kind := by
+  simp [Fir.Wasm.effectiveLetValueKind, value, kindOk,
+    Bind.bind, Except.bind, pure, Except.pure]
+
+private theorem collectEffectiveLocalKindUpdates_scalarLiteralLetChain
+    (program : ImpureProgram) (lets : List (LCNF.LetDecl .impure))
+    (returnId : FVarId)
+    (literalFacts : ∀ decl, decl ∈ lets →
+      ∃ literal kind,
+        decl.value = .lit literal ∧ Fir.Wasm.letValueKind decl = .ok kind) :
+    ∃ updates,
+      Fir.Wasm.collectEffectiveLocalKindUpdates program
+          (scalarLiteralLetChainCode lets returnId) = .ok updates ∧
+      ∀ decl, decl ∈ lets →
+        ∃ literal kind,
+          decl.value = .lit literal ∧
+          Fir.Wasm.letValueKind decl = .ok kind ∧
+          (decl.fvarId, kind) ∈ updates := by
+  induction lets with
+  | nil =>
+      refine ⟨[], ?_, ?_⟩
+      · simp [scalarLiteralLetChainCode, Fir.Wasm.collectEffectiveLocalKindUpdates]
+      · intro decl member
+        simp at member
+  | cons head rest ih =>
+      obtain ⟨literal, kind, headValue, headKind⟩ := literalFacts head (by simp)
+      have headEffective := effectiveLetValueKind_of_literal program head literal kind
+        headValue headKind
+      have restFacts : ∀ decl, decl ∈ rest →
+          ∃ literal kind,
+            decl.value = .lit literal ∧ Fir.Wasm.letValueKind decl = .ok kind := by
+        intro decl member
+        exact literalFacts decl (by simp [member])
+      obtain ⟨restUpdates, restOk, restMembers⟩ := ih restFacts
+      refine ⟨(head.fvarId, kind) :: restUpdates, ?_, ?_⟩
+      · simp [scalarLiteralLetChainCode,
+          Fir.Wasm.collectEffectiveLocalKindUpdates, headEffective, restOk,
+          Bind.bind, Except.bind, pure, Except.pure]
+      · intro decl member
+        rcases List.mem_cons.mp member with headMember | restMember
+        · cases headMember
+          exact ⟨literal, kind, headValue, headKind, by simp⟩
+        · obtain ⟨nextLiteral, nextKind, nextValue, nextKindOk, nextMember⟩ :=
+            restMembers decl restMember
+          exact ⟨nextLiteral, nextKind, nextValue, nextKindOk, by simp [nextMember]⟩
+
 /-- Successful compilation of a source return can only come from a successful
 local lookup, and its instruction is exactly the lookup's `localGet` followed
 by `ret`. -/
@@ -2034,6 +2151,94 @@ theorem lowerDecl_supported_code_localIds_nodup
           simpa [List.map_append] using combinedNamesUnique)
       simpa [functionParams, functionLocals] using rowsUnique
 
+/-- A successful lowering retains the exact effective ABI kind for every
+code-body update in its emitted function table, including both compiler and
+validator local lookup views. -/
+theorem lowerDecl_supported_code_findLocalKind_of_update_mem
+    {program : ImpureProgram} {decl : LCNF.Decl .impure}
+    {code : LCNF.Code .impure} {function : Fir.Wasm.Function}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (supported : WasmSupported program) (member : decl ∈ program.decls)
+    (isCode : decl.value = .code code)
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function))
+    {fvarId : FVarId} {kind : AbiKind} {updates : List (FVarId × AbiKind)}
+    (effectiveOk : Fir.Wasm.collectEffectiveLocalKindUpdates program code = .ok updates)
+    (updateMember : (fvarId, kind) ∈ updates) :
+    Fir.Wasm.findLocalKind? (function.params.toList ++ function.locals.toList) fvarId =
+      some kind := by
+  obtain ⟨params, collected, refined, body, results, paramsOk, collectedOk,
+      refinedOk, bodyOk, resultShape, functionName, functionParams,
+      functionResults, functionLocals, functionBody⟩ :=
+    lowerDecl_code_success_fields isCode lowered
+  obtain ⟨insertions, rawOk, collectedEq⟩ :=
+    collectLocals_success_parts code collected collectedOk
+  obtain ⟨actualUpdates, actualEffectiveOk, refinedEq⟩ :=
+    refineNamedCallLocalKinds_success_parts program collected code refined refinedOk
+  have updatesEq : actualUpdates = updates :=
+    Except.ok.inj (actualEffectiveOk.symm.trans effectiveOk)
+  subst actualUpdates
+  have declarationSupported := WasmSupported.supportedDecl_of_mem supported member
+  have declarationHygiene : Fir.LeanIR.ImpureHygiene.declHygienic decl = true := by
+    exact Fir.Wasm.supportedDecl_declHygienic declarationSupported
+  have hygieneNames := Fir.LeanIR.ImpureHygiene.declHygienic_binderNamesUnique
+    declarationHygiene
+  have sourceBinderNames : Fir.LeanIR.ImpureHygiene.BinderNamesUnique
+      (Fir.LeanIR.ImpureHygiene.paramIds decl.params ++
+        Fir.LeanIR.ImpureHygiene.codeBinders code) := by
+    simpa [Fir.LeanIR.ImpureHygiene.declBinders, isCode] using hygieneNames
+  have codeHygiene : Fir.LeanIR.ImpureHygiene.BinderNamesUnique
+      (Fir.LeanIR.ImpureHygiene.codeBinders code) :=
+    Fir.LeanIR.ImpureHygiene.BinderNamesUnique.right_of_append sourceBinderNames
+  have refinedNames := refineNamedCallLocalKinds_names program collected code refined refinedOk
+  have refinedUnique : (refined.map fun row => row.fst.name).Nodup := by
+    rw [refinedNames]
+    exact collectLocals_names_nodup code collected collectedOk
+  have lookupRefinedRows : Fir.Wasm.findLocalKind? refined fvarId = some kind := by
+    rw [← refinedEq, ← collectedEq]
+    exact Fir.Wasm.findLocalKind?_of_collected_effective_mem
+      program code [] insertions updates rawOk effectiveOk codeHygiene fvarId kind
+      updateMember
+  have lookupRefinedReverse :=
+    findLocalKind?_reverse_of_names_nodup refined fvarId refinedUnique
+  have paramsNamesMem := addDeclarationParams_names_mem program decl params paramsOk
+  have sourceCross := (List.pairwise_append.mp sourceBinderNames).2.2
+  have paramsAvoidQuery : ∀ row ∈ params, row.fst.name ≠ fvarId.name := by
+    intro row rowMember sameName
+    have sourceParamName := paramsNamesMem row rowMember
+    obtain ⟨param, paramMember, paramNameEq⟩ := List.mem_map.mp sourceParamName
+    have paramFvarMember : param.fvarId ∈
+        Fir.LeanIR.ImpureHygiene.paramIds decl.params := by
+      change param.fvarId ∈ decl.params.toList.map (fun item => item.fvarId)
+      exact List.mem_map.mpr ⟨param, paramMember, rfl⟩
+    have codeMember : fvarId ∈ Fir.LeanIR.ImpureHygiene.codeBinders code := by
+      have updateIdMember : fvarId ∈ updates.map Prod.fst :=
+        List.mem_map.mpr ⟨(fvarId, kind), updateMember, rfl⟩
+      have updateRawSublist := Fir.Wasm.collectEffectiveLocalKindUpdates_names_sublist
+        program code insertions updates rawOk effectiveOk
+      have rawCodeSublist :=
+        Fir.Wasm.collectLocalKindInsertions_names_sublist code insertions rawOk
+      exact (updateRawSublist.trans rawCodeSublist).mem updateIdMember
+    exact sourceCross param.fvarId paramFvarMember fvarId codeMember
+      (paramNameEq.trans sameName)
+  have reverseParamsAvoidQuery : ∀ row ∈ params.reverse,
+      row.fst.name ≠ fvarId.name := by
+    intro row rowMember
+    apply paramsAvoidQuery row
+    simpa using rowMember
+  have lookupParams : Fir.Wasm.findLocalKind? params.reverse fvarId = none :=
+    findLocalKind?_none_of_names_differ params.reverse fvarId reverseParamsAvoidQuery
+  have compilerLookup : Fir.Wasm.findLocalKind?
+      (params.reverse ++ refined.reverse) fvarId = some kind := by
+    rw [findLocalKind?_append, lookupParams]
+    rw [lookupRefinedReverse]
+    exact lookupRefinedRows
+  have functionRows : function.params.toList ++ function.locals.toList =
+      params.reverse ++ refined.reverse := by
+    simp [functionParams, functionLocals]
+  simpa [functionRows] using compilerLookup
+
 /-- Validate a supported scalar-literal chain from the actual declaration
 lowering result. The generated function body linkage and physical local-ID
 uniqueness both come from the production compiler and source hygiene. -/
@@ -2088,6 +2293,115 @@ theorem validateFunction_loweredScalarLiteralLetChain
     simpa [compileContext, functionRows, functionBody] using bodyOk
   exact validateFunction_scalarLiteralLetChain localsUnique bodyCompiled
     returnLocalCompiled returnResolved returnCompatible functionResult literalPremise
+
+/-- Derive checker-context local lookups for every scalar-chain binder from
+the actual compiler local table and effective local-update traversal. The
+return checker lookup is also identified with the successful compiler lookup
+through the same emitted table. -/
+theorem validateFunction_loweredScalarLiteralLetChain_fromTables
+    {program : ImpureProgram} {decl : LCNF.Decl .impure}
+    {function : Fir.Wasm.Function} {module : Fir.Wasm.Module}
+    {lets : List (LCNF.LetDecl .impure)} {returnId : FVarId}
+    {actual result : AbiKind}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (supported : WasmSupported program) (member : decl ∈ program.decls)
+    (isChain : decl.value = .code (scalarLiteralLetChainCode lets returnId))
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function))
+    (returnLocalCompiled : Fir.Wasm.getLocal
+      (Fir.Wasm.Context.mk program
+        (function.params.toList ++ function.locals.toList) []
+        cachedDeclarations closureCandidates?) returnId =
+          .ok (.localGet returnId, actual))
+    (returnCompatible : actual.leanCompatible result = true)
+    (functionResult : function.results = #[result])
+    (literalFacts : ∀ sourceDecl, sourceDecl ∈ lets →
+      ∃ literal kind valueInstructions,
+        sourceDecl.value = .lit literal ∧
+        Fir.Wasm.letValueKind sourceDecl = .ok kind ∧
+        kind.isScalar = true ∧
+        Fir.Wasm.compileLetValue
+          (Fir.Wasm.Context.mk program
+            (function.params.toList ++ function.locals.toList) []
+            cachedDeclarations closureCandidates?) sourceDecl = .ok valueInstructions) :
+    Fir.Wasm.validateFunction module function = .ok () := by
+  obtain ⟨params, collected, refined, body, results, paramsOk, collectedOk,
+      refinedOk, bodyOk, resultShape, functionName, functionParams,
+      functionResults, functionLocals, functionBody⟩ :=
+    lowerDecl_code_success_fields (code := scalarLiteralLetChainCode lets returnId)
+      isChain lowered
+  have localsUnique := lowerDecl_supported_code_localIds_nodup
+    supported member isChain lowered
+  have idsUnique : (((function.params ++ function.locals).toList).map Prod.fst).Nodup := by
+    simpa [Array.toList_map] using localsUnique
+  have tableNamesUnique :
+      (((function.params ++ function.locals).toList).map
+        fun row => row.fst.name).Nodup := by
+    simpa [List.map_map, Function.comp_def] using
+      fvarNames_nodup_of_nodup ((function.params ++ function.locals).toList.map Prod.fst)
+        idsUnique
+  let compileContext := Fir.Wasm.Context.mk program
+    (function.params.toList ++ function.locals.toList) []
+    cachedDeclarations closureCandidates?
+  let checkContext := Fir.Wasm.validationContext module.checkIndex module function
+  have functionRows : function.params.toList ++ function.locals.toList =
+      params.reverse ++ refined.reverse := by
+    simp [functionParams, functionLocals]
+  have returnFind : Fir.Wasm.findLocalKind?
+      (function.params.toList ++ function.locals.toList) returnId = some actual := by
+    cases found : Fir.Wasm.findLocalKind?
+        (function.params.toList ++ function.locals.toList) returnId with
+    | none => simp [Fir.Wasm.getLocal, found] at returnLocalCompiled
+    | some foundKind =>
+        have kindEq : foundKind = actual := by
+          have compiledEq := returnLocalCompiled
+          simp [Fir.Wasm.getLocal, found] at compiledEq
+          exact compiledEq
+        exact congrArg some kindEq
+  have returnResolved : checkContext.localKind? returnId = some actual := by
+    rw [validationContext_localKind?_eq_findLocalKind? module function returnId tableNamesUnique]
+    simpa [Array.toList_append] using returnFind
+  have literalKinds : ∀ sourceDecl, sourceDecl ∈ lets →
+      ∃ literal kind,
+        sourceDecl.value = .lit literal ∧
+        Fir.Wasm.letValueKind sourceDecl = .ok kind := by
+    intro sourceDecl sourceMember
+    obtain ⟨literal, kind, _valueInstructions, value, kindOk, _scalar, _compiled⟩ :=
+      literalFacts sourceDecl sourceMember
+    exact ⟨literal, kind, value, kindOk⟩
+  obtain ⟨updates, effectiveOk, updatesMember⟩ :=
+    collectEffectiveLocalKindUpdates_scalarLiteralLetChain program lets returnId literalKinds
+  have literalPremise : ∀ sourceDecl, sourceDecl ∈ lets →
+      ∃ literal kind valueInstructions,
+        sourceDecl.value = .lit literal ∧
+        Fir.Wasm.letValueKind sourceDecl = .ok kind ∧
+        kind.isScalar = true ∧
+        Fir.Wasm.compileLetValue compileContext sourceDecl = .ok valueInstructions ∧
+        checkContext.localKind? sourceDecl.fvarId = some kind := by
+    intro sourceDecl sourceMember
+    obtain ⟨literal, kind, valueInstructions, value, kindOk, scalar, valueCompiled⟩ :=
+      literalFacts sourceDecl sourceMember
+    obtain ⟨updateLiteral, updateKind, updateValue, updateKindOk, updateMember⟩ :=
+      updatesMember sourceDecl sourceMember
+    have kindEq : updateKind = kind := Except.ok.inj (updateKindOk.symm.trans kindOk)
+    subst updateKind
+    have compilerLookup := lowerDecl_supported_code_findLocalKind_of_update_mem
+      supported member isChain lowered effectiveOk updateMember
+    have checkerLookup : checkContext.localKind? sourceDecl.fvarId = some kind := by
+      rw [validationContext_localKind?_eq_findLocalKind? module function
+        sourceDecl.fvarId tableNamesUnique]
+      simpa [Array.toList_append] using compilerLookup
+    exact ⟨literal, kind, valueInstructions, value, kindOk, scalar,
+      by simpa [compileContext] using valueCompiled, checkerLookup⟩
+  have bodyCompiled : Fir.Wasm.compileCode compileContext
+      (scalarLiteralLetChainCode lets returnId) = .ok function.body := by
+    simpa [compileContext, functionRows, functionBody] using bodyOk
+  have compileReturn : Fir.Wasm.getLocal compileContext returnId =
+      .ok (.localGet returnId, actual) := by
+    simpa [compileContext] using returnLocalCompiled
+  exact validateFunction_scalarLiteralLetChain localsUnique bodyCompiled
+    compileReturn returnResolved returnCompatible functionResult literalPremise
 
 private theorem return_validation
     {program : ImpureProgram} {decl : LCNF.Decl .impure} {fvarId : FVarId}
