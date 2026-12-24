@@ -70,7 +70,7 @@ theorem no_stuck_target {arch : WordSize} {B : TargetBackend arch}
     (SourceBehaves : S → Behavior E₂ R₂ X₂ → Prop)
     (s₀ : S) (hLegal : LegalInput art.abi s₀) :
     ¬ ArtifactRefines art EventRel ResultRel ValidCut LegalInput RelatedStart
-        SourceBehaves (fun _ _ => False) := by
+        SourceBehaves (fun _ _ _ _ => False) := by
   intro hRef
   obtain ⟨t₀, hRel⟩ := hRef.startExists s₀ hLegal
   obtain ⟨_, hFalse⟩ := hRef.targetTotal s₀ t₀ hLegal hRel
@@ -98,7 +98,7 @@ theorem no_dropped_before_wrong {arch : WordSize} {B : TargetBackend arch}
         (fun _ _ => True)
         (fun _ _ _ => True)
         (fun _ b => b = .goesWrong #[()])
-        (fun _ b => b = .terminates #[] 0 ()) := by
+        (fun _ _ _ b => b = .terminates #[] 0 ()) := by
   intro hRef
   obtain ⟨sBeh, hSrc, hMatch⟩ :=
     hRef.allRelatedRefine () () trivial trivial (.terminates #[] 0 ()) rfl
@@ -118,7 +118,7 @@ theorem no_hidden_bad_start {arch : WordSize} {B : TargetBackend arch}
         (fun _ _ => True)
         (fun _ _ _ => True)
         (fun _ b => b = .terminates #[] 0 ())
-        (fun init b => b = .terminates #[] (if init then 1 else 0) ()) := by
+        (fun _ _ init b => b = .terminates #[] (if init then 1 else 0) ()) := by
   intro hRef
   obtain ⟨sBeh, hSrc, hMatch⟩ :=
     hRef.allRelatedRefine () true trivial trivial (.terminates #[] 1 ()) rfl
@@ -136,7 +136,7 @@ theorem headroom_ignores_unrelated_start {arch : WordSize} {B : TargetBackend ar
       (fun _ _ => True)
       (fun _ _ t => t = true)
       (fun _ _ => True)
-      (fun t b => if t then b = .terminates #[] 0 () else b = .exhausted #[] 0 ()) := by
+      (fun _ _ t b => if t then b = .terminates #[] 0 () else b = .exhausted #[] 0 ()) := by
   intro _ t _ hRel _ _ _ _ hBeh
   subst hRel
   simp at hBeh
@@ -160,5 +160,88 @@ theorem impureType_canonical_12 :
 /-- Non-canonical universe lists are rejected by `ImpureType.ofExpr?`. -/
 theorem impureType_rejects_nonempty_univ :
     ImpureType.ofExpr? (.const ``UInt8 [.zero]) = none := rfl
+
+/-! ### 8. Artifact/Export Binding & Cut-Honesty Probes (Contract Freeze Seams 1 & 3) -/
+
+/-- Minimal backend whose `Artifact` and `Export` flags are directly executed by
+`TargetBehaves`, verifying that `ArtifactRefines` binds syntactically to BOTH
+`art.artifact` and `art.exportSymbol`. -/
+private def swapProbeBackend (artifactOk exportOk : Bool) : TargetBackend .bits32 where
+  Artifact := Bool
+  Export := Bool
+  EntryAbi := Unit
+  CompileError := Empty
+  compile := fun _ _ => .ok artifactOk
+  lookupExport := fun _ _ => some (exportOk, ())
+  Supported := fun _ _ => True
+
+private def swapProbeArtifact (artifactOk exportOk : Bool) :
+    CompiledArtifact (swapProbeBackend artifactOk exportOk) ⟨#[]⟩ #[] `entry where
+  artifact := artifactOk
+  exportSymbol := exportOk
+  abi := ()
+  compiled := rfl
+  exported := rfl
+
+private def swapProbeTargetBehaves (artVal expVal : Bool) (_ : Unit)
+    (b : Behavior Unit Unit Empty) : Prop :=
+  b = .terminates #[] (if artVal && expVal then 0 else 1) ()
+
+/-- 8a. Swapping `art.artifact` from a good artifact (`true`) to a buggy one (`false`)
+is directly visible to `ArtifactRefines`: the good artifact refines while the swapped
+artifact is refuted under the exact same `TargetBehaves`. -/
+theorem artifact_swap_is_visible :
+    ArtifactRefines (swapProbeArtifact true true)
+      (E₁ := Unit) (E₂ := Unit) (R₁ := Unit) (R₂ := Unit)
+      (X₁ := Empty) (X₂ := Empty) (SourceInput := Unit) (TargetInit := Unit)
+      Eq Eq (fun _ _ _ _ => False) (fun _ _ => True) (fun _ _ _ => True)
+      (fun _ b => b = .terminates #[] 0 ()) swapProbeTargetBehaves ∧
+    ¬ ArtifactRefines (swapProbeArtifact false true)
+      (E₁ := Unit) (E₂ := Unit) (R₁ := Unit) (R₂ := Unit)
+      (X₁ := Empty) (X₂ := Empty) (SourceInput := Unit) (TargetInit := Unit)
+      Eq Eq (fun _ _ _ _ => False) (fun _ _ => True) (fun _ _ _ => True)
+      (fun _ b => b = .terminates #[] 0 ()) swapProbeTargetBehaves := by
+  constructor
+  · refine ⟨fun _ _ => ⟨(), trivial⟩, fun _ _ _ _ => ⟨.terminates #[] 0 (), rfl⟩, ?_⟩
+    intro _ _ _ _ tBeh hTgt
+    simp [swapProbeTargetBehaves, swapProbeArtifact] at hTgt
+    subst hTgt
+    exact ⟨.terminates #[] 0 (), rfl, TraceRel.refl _, rfl, rfl⟩
+  · intro hRef
+    obtain ⟨sBeh, hSrc, hMatch⟩ :=
+      hRef.allRelatedRefine () () trivial trivial (.terminates #[] 1 ()) rfl
+    subst hSrc
+    have hWorld : (1 : Nat) = 0 := hMatch.2.1
+    contradiction
+
+/-- 8b. Swapping `art.exportSymbol` from the good export (`true`) to a wrong export
+(`false`) is likewise refuted by `ArtifactRefines`. -/
+theorem export_swap_is_visible :
+    ¬ ArtifactRefines (swapProbeArtifact true false)
+      (E₁ := Unit) (E₂ := Unit) (R₁ := Unit) (R₂ := Unit)
+      (X₁ := Empty) (X₂ := Empty) (SourceInput := Unit) (TargetInit := Unit)
+      Eq Eq (fun _ _ _ _ => False) (fun _ _ => True) (fun _ _ _ => True)
+      (fun _ b => b = .terminates #[] 0 ()) swapProbeTargetBehaves := by
+  intro hRef
+  obtain ⟨sBeh, hSrc, hMatch⟩ :=
+    hRef.allRelatedRefine () () trivial trivial (.terminates #[] 1 ()) rfl
+  subst hSrc
+  have hWorld : (1 : Nat) = 0 := hMatch.2.1
+  contradiction
+
+/-- 9. `ValidCutIsReal` rejects any bogus `ValidCut` that accepts a cut on a
+non-exhausting run. -/
+theorem no_bogus_cut_when_cut_is_real {arch : WordSize} {B : TargetBackend arch}
+    {p : ImpureProgram} {es : Array Name} {e : Name}
+    (art : CompiledArtifact B p es e) :
+    ¬ ValidCutIsReal (E₁ := Unit) (R₁ := Unit) (X₁ := Unit)
+        (SourceInput := Unit) (TargetInit := Unit) art
+        (fun _ _ _ _ => True)
+        (fun _ _ => True)
+        (fun _ _ _ => True)
+        (fun _ _ _ b => b = .terminates #[] 0 ()) := by
+  intro hReal
+  have hEx := hReal () () trivial trivial #[] 0 () trivial
+  cases hEx
 
 end Fir.Compiler.TargetProbes

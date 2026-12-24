@@ -1206,9 +1206,85 @@ def reuseTargetStart (init : ReuseTargetInit) : StructuredWasmState ReuseHostSta
     (reuseInitialStore init.mem init.world)
     [.i32 init.newMod, .i32 (UInt32.ofNat init.boxWord.value)]
 
-/-- Target behavioral relation for `updateReuseBox`. -/
-def ReuseTargetBehaves (init : ReuseTargetInit) (b : ReuseTargetBehavior) : Prop :=
-  ReuseTargetRuns (reuseTargetStart init) b
+/-- Indexed finite prefix of deterministic Talos execution on an arbitrary
+compiled module `mod`. -/
+def reuseTargetAtTimeFor (mod : Wasm.Module)
+    (st : StructuredWasmState ReuseHostState) :
+    Nat → Sum ReuseTargetBehavior (StructuredWasmState ReuseHostState)
+  | 0 => .inr st
+  | n + 1 =>
+      match reuseTargetAtTimeFor mod st n with
+      | .inl b => .inl b
+      | .inr s => reuseTargetStep mod reuseHostEnv n s
+
+/-- Infinite path of deterministic Talos execution on an arbitrary module `mod`. -/
+structure ReuseTargetPathFor (mod : Wasm.Module)
+    (st : StructuredWasmState ReuseHostState)
+    (states : Nat → StructuredWasmState ReuseHostState) : Prop where
+  start : states 0 = st
+  follows : ∀ n, reuseTargetStep mod reuseHostEnv n (states n) = .inr (states (n + 1))
+
+/-- Maximal-run behavioral semantics on an arbitrary compiled module `mod`. -/
+inductive ReuseTargetRunsFor (mod : Wasm.Module)
+    (st : StructuredWasmState ReuseHostState) : ReuseTargetBehavior → Prop where
+  | finite {n b} : reuseTargetAtTimeFor mod st n = .inl b → ReuseTargetRunsFor mod st b
+  | silent {states} : ReuseTargetPathFor mod st states →
+      ReuseTargetRunsFor mod st (.silentDiverges st.store.host.trace st.store.host.world)
+
+/-- Resolve export index `exp` in `mod` and construct the canonical Talos entry
+state for `init`. Returns `none` if `exp` is an import or out of range. -/
+def reuseTargetStartFor (mod : Wasm.Module) (exp : Nat)
+    (init : ReuseTargetInit) : Option (StructuredWasmState ReuseHostState) :=
+  if exp < mod.imports.length then none
+  else
+    (mod.funcs[exp - mod.imports.length]?).map fun fn =>
+      StructuredWasmState.functionEntry fn
+        (reuseInitialStore init.mem init.world)
+        [.i32 init.newMod, .i32 (UInt32.ofNat init.boxWord.value)]
+
+/-- Target behavioral relation for `updateReuseBox`, bound syntactically to the
+compiled artifact `art` and export index `exp`: executes `art.wasmModule`
+starting at its exported function `exp`. -/
+def ReuseTargetBehaves (art : AdaptedModule) (exp : Nat)
+    (init : ReuseTargetInit) (b : ReuseTargetBehavior) : Prop :=
+  match reuseTargetStartFor art.wasmModule exp init with
+  | none => b = .goesWrong #[]
+  | some st => ReuseTargetRunsFor art.wasmModule st b
+
+private theorem reuseTargetAtTimeFor_expected
+    (st : StructuredWasmState ReuseHostState) (n : Nat) :
+    reuseTargetAtTimeFor reuseExpectedWasm st n = reuseTargetAtTime st n := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [reuseTargetAtTimeFor, reuseTargetAtTime, ih]
+
+private theorem reuseTargetRunsFor_expected_iff
+    (st : StructuredWasmState ReuseHostState) (b : ReuseTargetBehavior) :
+    ReuseTargetRunsFor reuseExpectedWasm st b ↔ ReuseTargetRuns st b := by
+  constructor
+  · intro h
+    cases h with
+    | finite hAt => exact .finite (reuseTargetAtTimeFor_expected _ _ ▸ hAt)
+    | silent p => exact .silent ⟨p.start, p.follows⟩
+  · intro h
+    cases h with
+    | finite hAt => exact .finite ((reuseTargetAtTimeFor_expected _ _).symm ▸ hAt)
+    | silent p => exact .silent ⟨p.start, p.follows⟩
+
+theorem reuseTargetBehaves_compiled
+    (init : ReuseTargetInit) (b : ReuseTargetBehavior) :
+    ReuseTargetBehaves reuseCompiledArtifact.artifact reuseCompiledArtifact.exportSymbol init b ↔
+      ReuseTargetRuns (reuseTargetStart init) b := by
+  unfold ReuseTargetBehaves reuseTargetStartFor
+  change (match (if (10 : Nat) < reuseAdaptedModule.wasmModule.imports.length then none
+    else (reuseAdaptedModule.wasmModule.funcs[10 - reuseAdaptedModule.wasmModule.imports.length]?).map
+      fun fn => StructuredWasmState.functionEntry fn (reuseInitialStore init.mem init.world)
+        [.i32 init.newMod, .i32 (UInt32.ofNat init.boxWord.value)]) with
+    | none => b = .goesWrong #[]
+    | some st => ReuseTargetRunsFor reuseAdaptedModule.wasmModule st b) ↔ _
+  rw [reuseAdaptedModule_wasm_eq]
+  simpa [reuseExpectedWasm, reuseTargetStart] using
+    reuseTargetRunsFor_expected_iff (reuseTargetStart init) b
 
 /-- Source behavioral relation (`Fir.LeanIR.Spec.Executes` at `arch = .bits32`,
 `stickyRcPolicy .bits32`). Works for every `srcOracle` (zero extern calls). -/
@@ -1995,7 +2071,8 @@ theorem reuse_exclusive_simulation
       Spec.observe hFinal (.object (.heap boxLoc)) = .ok sObs ∧
       ReuseSourceBehaves srcOracle ⟨boxLoc, newMod, { heap := h, globals := [], world := world, trace := #[] }⟩
         (.terminates #[] world sObs) ∧
-      ReuseTargetBehaves ⟨boxWord, newMod, mem, world⟩
+      ReuseTargetBehaves reuseCompiledArtifact.artifact reuseCompiledArtifact.exportSymbol
+        ⟨boxWord, newMod, mem, world⟩
         (.terminates #[] world (memFinal, boxWord)) := by
   have hLv : Spec.live h boxLoc = .ok cell := spec_live_iff.mpr ⟨hAt, hLive⟩
   have hCtor : Spec.ctorAt h (.object (.heap boxLoc)) = .ok c :=
@@ -2194,8 +2271,10 @@ theorem reuse_exclusive_simulation
     refine ⟨rfl, .terminates #[] world sObs, .finite hAt15, ?_⟩
     simp [Spec.publicBehavior, Spec.publicTrace]
   -- 2. Target execution (35 steps in Talos `StructuredWasmStep`)
-  have hTgt : ReuseTargetBehaves ⟨boxWord, newMod, mem, world⟩
+  have hTgt : ReuseTargetBehaves reuseCompiledArtifact.artifact reuseCompiledArtifact.exportSymbol
+      ⟨boxWord, newMod, mem, world⟩
       (.terminates #[] world (memFinal, boxWord)) := by
+    rw [reuseTargetBehaves_compiled]
     let init : ReuseTargetInit := ⟨boxWord, newMod, mem, world⟩
     let s0 := reuseTargetStart init
     let st0 := reuseInitialStore mem world
@@ -2311,7 +2390,8 @@ theorem reuse_shared_simulation
             (h0.persistent = true ∨ h0.isFrozen = true) →
             (∃ p b, objVal = .object (.tagged p b)) →
             memFinal.readLiveHeader boxWord = .ok h0) ∧
-          ReuseTargetBehaves ⟨boxWord, newMod, mem, world⟩
+          ReuseTargetBehaves reuseCompiledArtifact.artifact reuseCompiledArtifact.exportSymbol
+            ⟨boxWord, newMod, mem, world⟩
             (.terminates #[] world (memFinal, freshWord))) ∧
       (wordModulus < mem.heapCursor + (ConstructorLayout.ofInfo reuseCtorInfo).allocationBytes →
         ∃ ev : ExhaustionWitness,
@@ -2319,7 +2399,8 @@ theorem reuse_shared_simulation
           ev.stepIndex = 43 ∧
           ev.requested = (ConstructorLayout.ofInfo reuseCtorInfo).allocationBytes ∧
           ev.available = wordModulus - mem.heapCursor ∧
-          ReuseTargetBehaves ⟨boxWord, newMod, mem, world⟩ (.exhausted #[] world ev) ∧
+          ReuseTargetBehaves reuseCompiledArtifact.artifact reuseCompiledArtifact.exportSymbol
+            ⟨boxWord, newMod, mem, world⟩ (.exhausted #[] world ev) ∧
           ReuseValidCut ⟨boxWord, newMod, mem, world⟩ #[] world ev) := by
   have hLv : Spec.live h boxLoc = .ok cell := spec_live_iff.mpr ⟨hAt, hLive⟩
   have hCtor : Spec.ctorAt h (.object (.heap boxLoc)) = .ok c :=
@@ -2906,7 +2987,9 @@ theorem reuse_shared_simulation
     have hFinalCur : memFinal.heapCursor = mem.heapCursor + (ConstructorLayout.ofInfo reuseCtorInfo).allocationBytes := by
       rw [hCurF, hCur5, hCur4, hFreshCur3]
     -- Continue target execution from step 43 to step 64!
-    have hTgtOk : ReuseTargetBehaves init (.terminates #[] world (memFinal, freshWord)) := by
+    have hTgtOk : ReuseTargetBehaves reuseCompiledArtifact.artifact reuseCompiledArtifact.exportSymbol
+        init (.terminates #[] world (memFinal, freshWord)) := by
+      rw [reuseTargetBehaves_compiled]
       let stF : Wasm.Store ReuseHostState := { st0 with host := { st0.host with mem := memFinal, lastTrap? := none } }
       apply ReuseTargetRuns.finite (n := 64)
       have t44 := (reuseTargetAtTime_succ s0 _ 43 hPrefix43).trans
@@ -3111,7 +3194,9 @@ theorem reuse_shared_simulation
         requested := (ConstructorLayout.ofInfo reuseCtorInfo).allocationBytes
         available := wordModulus - mem2.heapCursor
         exceeded := hAvailLt }
-    have hTgtEx : ReuseTargetBehaves init (.exhausted #[] world ev) := by
+    have hTgtEx : ReuseTargetBehaves reuseCompiledArtifact.artifact reuseCompiledArtifact.exportSymbol
+        init (.exhausted #[] world ev) := by
+      rw [reuseTargetBehaves_compiled]
       apply ReuseTargetRuns.finite (n := 44)
       rw [reuseTargetAtTime_succ s0 _ 43 hPrefix43]
       exact reuseStep_call6_alloc_exhausted 43 st2 _ _ _ objWord _ [] rfl hAllocErr hAvailLt
@@ -3155,10 +3240,12 @@ theorem reuse_artifactRefines (srcOracle : Spec.ExternalOracle .bits32) :
     exact ⟨sBeh, hExec⟩
   · -- targetTotal
     intro _ init _ _
-    exact reuseTargetRuns_total (reuseTargetStart init)
+    obtain ⟨b, hRun⟩ := reuseTargetRuns_total (reuseTargetStart init)
+    exact ⟨b, (reuseTargetBehaves_compiled init b).mpr hRun⟩
   · -- targetDet
-    intro _ _ _ _ _ _ h1 h2
-    exact h1.unique h2
+    intro _ init _ _ _ _ h1 h2
+    exact ((reuseTargetBehaves_compiled init _).mp h1).unique
+      ((reuseTargetBehaves_compiled init _).mp h2)
   · -- forward simulation across exclusive vs shared/persistent/sticky-frozen paths
     intro input init sBeh
       ⟨_, hTrace, hGlobals, ⟨cell, c, objVal, keepU, keepS, hAt, hLive, hObj, hTag, hObjs, hSh, hUs, hSSz, hReadS0⟩, _⟩
@@ -3212,7 +3299,7 @@ theorem reuse_noExhaustionWithinHeadroom :
   | true =>
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hT0⟩ :=
         reuse_exclusive_simulation dummyOracle hHeapRel hBoxRel hAt hLive hExcl hObj hTag hObjs hSh hUs hSSz hReadS0 newMod world
-      cases hEx.unique hT0
+      cases ((reuseTargetBehaves_compiled ..).mp hEx).unique ((reuseTargetBehaves_compiled ..).mp hT0)
   | false =>
       have hRoom : mem.heapCursor + (ConstructorLayout.ofInfo reuseCtorInfo).allocationBytes ≤ wordModulus := by
         rcases hFits with ⟨cell', hAt', hExcl'⟩ | hR
@@ -3221,7 +3308,7 @@ theorem reuse_noExhaustionWithinHeadroom :
       obtain ⟨_, _, _, _, _, _, hOkBranch, _⟩ :=
         reuse_shared_simulation dummyOracle hHeapRel hBoxRel hAt hLive hExcl hObj hTag hObjs hSh hUs hSSz hReadS0 newMod world
       obtain ⟨_, _, _, _, _, _, _, _, _, _, hT1⟩ := hOkBranch hRoom
-      cases hEx.unique hT1
+      cases ((reuseTargetBehaves_compiled ..).mp hEx).unique ((reuseTargetBehaves_compiled ..).mp hT1)
 
 /-! ## Section 7: Concrete Non-Vacuous Witnesses (All 5 Required Scenarios) -/
 
@@ -3388,7 +3475,8 @@ theorem reuse_witness_exclusive_inplace :
       readUSizeSlot memFinal init.boxWord 1 = .ok 77 ∧
       readScalarUInt32Field memFinal init.boxWord 2 0 = .ok 100 ∧
       readScalarUInt32Field memFinal init.boxWord 2 4 = .ok 999 ∧
-      ReuseTargetBehaves init (.terminates #[] 0 (memFinal, init.boxWord)) ∧
+      ReuseTargetBehaves reuseCompiledArtifact.artifact reuseCompiledArtifact.exportSymbol
+        init (.terminates #[] 0 (memFinal, init.boxWord)) ∧
       ReuseSourceBehaves dummySrcOracle input (.terminates #[] 0 sObs) ∧
       Behavior.Refines (X₂ := Empty) Eq ReuseResultRel (ReuseValidCut init)
         (.terminates #[] 0 (memFinal, init.boxWord))
@@ -3445,7 +3533,8 @@ theorem reuse_witness_shared_alloc :
       readUSizeSlot memFinal freshAddr 1 = .ok 77 ∧
       readScalarUInt32Field memFinal freshAddr 2 0 = .ok 100 ∧
       readScalarUInt32Field memFinal freshAddr 2 4 = .ok 999 ∧
-      ReuseTargetBehaves init (.terminates #[] 0 (memFinal, freshAddr)) ∧
+      ReuseTargetBehaves reuseCompiledArtifact.artifact reuseCompiledArtifact.exportSymbol
+        init (.terminates #[] 0 (memFinal, freshAddr)) ∧
       ReuseSourceBehaves dummySrcOracle input (.terminates #[] 0 sObs) ∧
       Behavior.Refines (X₂ := Empty) Eq ReuseResultRel (ReuseValidCut init)
         (.terminates #[] 0 (memFinal, freshAddr))
@@ -3530,7 +3619,8 @@ theorem reuse_witness_frozen_shared :
       readUSizeSlot memFinal freshAddr 1 = .ok 77 ∧
       readScalarUInt32Field memFinal freshAddr 2 0 = .ok 100 ∧
       readScalarUInt32Field memFinal freshAddr 2 4 = .ok 999 ∧
-      ReuseTargetBehaves init (.terminates #[] 0 (memFinal, freshAddr)) ∧
+      ReuseTargetBehaves reuseCompiledArtifact.artifact reuseCompiledArtifact.exportSymbol
+        init (.terminates #[] 0 (memFinal, freshAddr)) ∧
       ReuseSourceBehaves dummySrcOracle input (.terminates #[] 0 sObs) ∧
       Behavior.Refines (X₂ := Empty) Eq ReuseResultRel (ReuseValidCut init)
         (.terminates #[] 0 (memFinal, freshAddr))
@@ -3648,7 +3738,8 @@ theorem reuse_witness_shared_exhausted :
       ev.requested = 48 ∧
       ev.available = 16 ∧
       ReuseValidCut init #[] 0 ev ∧
-      ReuseTargetBehaves init (.exhausted #[] 0 ev) ∧
+      ReuseTargetBehaves reuseCompiledArtifact.artifact reuseCompiledArtifact.exportSymbol
+        init (.exhausted #[] 0 ev) ∧
       ReuseSourceBehaves dummySrcOracle input (.terminates #[] 0 sObs) ∧
       Behavior.Refines (X₂ := Empty) Eq ReuseResultRel (ReuseValidCut init)
         (.exhausted #[] 0 ev) (.terminates #[] 0 sObs) := by
@@ -3700,12 +3791,16 @@ theorem reuse_witness_headroom_non_vacuous :
       ReuseRelatedStart reuseCompiledArtifact inputExcl initExcl ∧
       wordModulus < initExcl.mem.heapCursor + 48 ∧
       ReuseFitsHeadroom inputExcl initExcl ∧
-      ∀ tTrace tWorld tEv, ¬ ReuseTargetBehaves initExcl (.exhausted tTrace tWorld tEv)) ∧
+      ∀ tTrace tWorld tEv,
+        ¬ ReuseTargetBehaves reuseCompiledArtifact.artifact reuseCompiledArtifact.exportSymbol
+            initExcl (.exhausted tTrace tWorld tEv)) ∧
     (∃ (inputSh : ReuseSourceInput) (initSh : ReuseTargetInit),
       ReuseLegalInput reuseCompiledArtifact.abi inputSh ∧
       ReuseRelatedStart reuseCompiledArtifact inputSh initSh ∧
       ReuseFitsHeadroom inputSh initSh ∧
-      ∀ tTrace tWorld tEv, ¬ ReuseTargetBehaves initSh (.exhausted tTrace tWorld tEv)) := by
+      ∀ tTrace tWorld tEv,
+        ¬ ReuseTargetBehaves reuseCompiledArtifact.artifact reuseCompiledArtifact.exportSymbol
+            initSh (.exhausted tTrace tWorld tEv)) := by
   constructor
   · -- Part 1: Exclusive `rc = 1` near ceiling (16 bytes free < 48, yet 0 bytes needed!)
     have hRoom0 : nearCeiling64MemoryState.heapCursor +

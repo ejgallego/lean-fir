@@ -1399,10 +1399,90 @@ def sliceTargetStart (init : SliceTargetInit) : StructuredWasmState SliceHostSta
     (sliceInitialStore init.mem init.world)
     [.i32 (UInt32.ofNat init.argWord.value), .i32 (UInt32.ofNat init.mode.toNat)]
 
-/-- Target behavioral relation for `sliceEntry`. -/
+/-- Indexed finite prefix of deterministic Talos execution on an arbitrary
+compiled module `mod`. -/
+def targetAtTimeFor (mod : Wasm.Module) (tgtOracle : SliceTargetOracle)
+    (st : StructuredWasmState SliceHostState) :
+    Nat → Sum SliceTargetBehavior (StructuredWasmState SliceHostState)
+  | 0 => .inr st
+  | n + 1 =>
+      match targetAtTimeFor mod tgtOracle st n with
+      | .inl b => .inl b
+      | .inr s => sliceTargetStep mod (sliceHostEnv tgtOracle) n s
+
+/-- Infinite path of deterministic Talos execution on an arbitrary module `mod`. -/
+structure TargetPathFor (mod : Wasm.Module) (tgtOracle : SliceTargetOracle)
+    (st : StructuredWasmState SliceHostState)
+    (states : Nat → StructuredWasmState SliceHostState) : Prop where
+  start : states 0 = st
+  follows : ∀ n, sliceTargetStep mod (sliceHostEnv tgtOracle) n (states n) = .inr (states (n + 1))
+
+/-- Maximal-run behavioral semantics on an arbitrary compiled module `mod`. -/
+inductive TargetRunsFor (mod : Wasm.Module) (tgtOracle : SliceTargetOracle)
+    (st : StructuredWasmState SliceHostState) : SliceTargetBehavior → Prop where
+  | finite {n b} : targetAtTimeFor mod tgtOracle st n = .inl b → TargetRunsFor mod tgtOracle st b
+  | silent {states tr w} : TargetPathFor mod tgtOracle st states → TargetSettles states tr w →
+      TargetRunsFor mod tgtOracle st (.silentDiverges tr w)
+  | reactive {states events} : TargetPathFor mod tgtOracle st states → TargetEmits states events →
+      TargetRunsFor mod tgtOracle st (.reacts events)
+
+/-- Resolve export index `exp` in `mod` and construct the canonical Talos
+entry state for `init`. Returns `none` if `exp` is an import or out of range. -/
+def sliceTargetStartFor (mod : Wasm.Module) (exp : Nat)
+    (init : SliceTargetInit) : Option (StructuredWasmState SliceHostState) :=
+  if exp < mod.imports.length then none
+  else
+    (mod.funcs[exp - mod.imports.length]?).map fun fn =>
+      StructuredWasmState.functionEntry fn
+        (sliceInitialStore init.mem init.world)
+        [.i32 (UInt32.ofNat init.argWord.value), .i32 (UInt32.ofNat init.mode.toNat)]
+
+/-- Target behavioral relation for `sliceEntry`, bound syntactically to the
+compiled artifact `art` and export index `exp`: executes `art.wasmModule`
+starting at its exported function `exp`. -/
 def SliceTargetBehaves (tgtOracle : SliceTargetOracle)
+    (art : AdaptedModule) (exp : Nat)
     (init : SliceTargetInit) (b : SliceTargetBehavior) : Prop :=
-  TargetRuns tgtOracle (sliceTargetStart init) b
+  match sliceTargetStartFor art.wasmModule exp init with
+  | none => b = .goesWrong #[]
+  | some st => TargetRunsFor art.wasmModule tgtOracle st b
+
+private theorem targetAtTimeFor_expected (tgtOracle : SliceTargetOracle)
+    (st : StructuredWasmState SliceHostState) (n : Nat) :
+    targetAtTimeFor sliceExpectedWasm tgtOracle st n = targetAtTime tgtOracle st n := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [targetAtTimeFor, targetAtTime, ih]
+
+private theorem targetRunsFor_expected_iff (tgtOracle : SliceTargetOracle)
+    (st : StructuredWasmState SliceHostState) (b : SliceTargetBehavior) :
+    TargetRunsFor sliceExpectedWasm tgtOracle st b ↔ TargetRuns tgtOracle st b := by
+  constructor
+  · intro h
+    cases h with
+    | finite hAt => exact .finite (targetAtTimeFor_expected _ _ _ ▸ hAt)
+    | silent p s => exact .silent ⟨p.start, p.follows⟩ s
+    | reactive p e => exact .reactive ⟨p.start, p.follows⟩ e
+  · intro h
+    cases h with
+    | finite hAt => exact .finite ((targetAtTimeFor_expected _ _ _).symm ▸ hAt)
+    | silent p s => exact .silent ⟨p.start, p.follows⟩ s
+    | reactive p e => exact .reactive ⟨p.start, p.follows⟩ e
+
+theorem sliceTargetBehaves_compiled (tgtOracle : SliceTargetOracle)
+    (init : SliceTargetInit) (b : SliceTargetBehavior) :
+    SliceTargetBehaves tgtOracle sliceCompiledArtifact.artifact sliceCompiledArtifact.exportSymbol init b ↔
+      TargetRuns tgtOracle (sliceTargetStart init) b := by
+  unfold SliceTargetBehaves sliceTargetStartFor
+  change (match (if (6 : Nat) < sliceAdaptedModule.wasmModule.imports.length then none
+    else (sliceAdaptedModule.wasmModule.funcs[6 - sliceAdaptedModule.wasmModule.imports.length]?).map
+      fun fn => StructuredWasmState.functionEntry fn (sliceInitialStore init.mem init.world)
+        [.i32 (UInt32.ofNat init.argWord.value), .i32 (UInt32.ofNat init.mode.toNat)]) with
+    | none => b = .goesWrong #[]
+    | some st => TargetRunsFor sliceAdaptedModule.wasmModule tgtOracle st b) ↔ _
+  rw [sliceAdaptedModule_wasm_eq]
+  simpa [sliceExpectedWasm, sliceTargetStart] using
+    targetRunsFor_expected_iff tgtOracle (sliceTargetStart init) b
 
 /-- Source behavioral relation (`Fir.LeanIR.Spec.Executes` at `arch = .bits32`,
 `stickyRcPolicy .bits32`). -/
@@ -2414,7 +2494,8 @@ theorem sliceTarget_mode0_ok
     let w := Word32.encodeImmediate p bound
     let init : SliceTargetInit := ⟨0, w, mem, world⟩
     ∃ memFinal,
-      SliceTargetBehaves tgtOracle init (.terminates #[] world (memFinal, w)) ∧
+      SliceTargetBehaves tgtOracle sliceCompiledArtifact.artifact sliceCompiledArtifact.exportSymbol init
+        (.terminates #[] world (memFinal, w)) ∧
       SliceResultRel (memFinal, w) (.tagged p) := by
   dsimp only
   let w := Word32.encodeImmediate p bound
@@ -2474,6 +2555,7 @@ theorem sliceTarget_mode0_ok
     hBValRel'.toObjectRel (fun _ hc => by dsimp only [bVal] at hc; cases hc)
   obtain ⟨mem5, hDec5, _, hRel5⟩ := spec_dec_refines hRel4 hBObjRel hReleaseB
   refine ⟨mem5, ?_, ⟨h₂, addrMap₁, v, hRel5, .tagged p bound, by simp [Spec.observe, Spec.observeAt, v]⟩⟩
+  rw [sliceTargetBehaves_compiled]
   -- Complete the finite targetAtTime path from step 9 to step 48 via O(1) `.trans` chain
   apply TargetRuns.finite (n := 48)
   let s0 := sliceTargetStart init
@@ -2543,7 +2625,8 @@ theorem sliceTarget_mode0_exhausted
       ev.stepIndex = 9 ∧
       ev.requested = (ConstructorLayout.ofInfo sliceWrapCtorInfo).allocationBytes ∧
       ev.available = wordModulus - mem.heapCursor ∧
-      SliceTargetBehaves tgtOracle init (.exhausted #[] world ev) ∧
+      SliceTargetBehaves tgtOracle sliceCompiledArtifact.artifact sliceCompiledArtifact.exportSymbol init
+        (.exhausted #[] world ev) ∧
       SliceValidCut tgtOracle init #[] world ev := by
   dsimp only
   let w := Word32.encodeImmediate p bound
@@ -2573,7 +2656,7 @@ theorem sliceTarget_mode0_exhausted
   have hPath9 := targetAtTime_to_finitePath hAt9
   have hCut : SliceValidCut tgtOracle init #[] world ev :=
     ⟨_, _, _, w, [], hPath9, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, _, hAllocErr⟩
-  refine ⟨ev, rfl, rfl, rfl, by simp [ev, hCur1], .finite hAt10, hCut⟩
+  refine ⟨ev, rfl, rfl, rfl, by simp [ev, hCur1], (sliceTargetBehaves_compiled ..).mpr (.finite hAt10), hCut⟩
 
 /-! ### Mode 1 (`SliceMode.silent`): Infinite Silent Recursion on Both Sides -/
 
@@ -2751,8 +2834,10 @@ private def targetSilentCycleState (st : Wasm.Store SliceHostState) (w : Word32)
 theorem sliceTarget_mode1 (tgtOracle : SliceTargetOracle)
     (w : Word32) (mem : MemoryState) (world : Nat) :
     let init : SliceTargetInit := ⟨1, w, mem, world⟩
-    SliceTargetBehaves tgtOracle init (.silentDiverges #[] world) := by
+    SliceTargetBehaves tgtOracle sliceCompiledArtifact.artifact sliceCompiledArtifact.exportSymbol init
+      (.silentDiverges #[] world) := by
   dsimp only
+  rw [sliceTargetBehaves_compiled]
   let init : SliceTargetInit := ⟨1, w, mem, world⟩
   let st := sliceInitialStore mem world
   let s0 := sliceTargetStart init
@@ -3340,11 +3425,13 @@ theorem slice_mode2_simulation
     let init : SliceTargetInit := ⟨2, w, mem, world⟩
     (∃ trace wFin fail,
       SliceSourceBehaves srcOracle input (.definedFail trace wFin fail) ∧
-      SliceTargetBehaves tgtOracle init (.definedFail trace wFin fail)) ∨
+      SliceTargetBehaves tgtOracle sliceCompiledArtifact.artifact sliceCompiledArtifact.exportSymbol init
+        (.definedFail trace wFin fail)) ∨
     (∃ events : Nat → Spec.Event .bits32,
       (∀ i, (events i).name = slicePulseName) ∧
       SliceSourceBehaves srcOracle input (.reacts events) ∧
-      SliceTargetBehaves tgtOracle init (.reacts events)) := by
+      SliceTargetBehaves tgtOracle sliceCompiledArtifact.artifact sliceCompiledArtifact.exportSymbol init
+        (.reacts events)) := by
   dsimp only
   let rt0 : Spec.Runtime .bits32 := { heap := h, globals := [], world := world, trace := #[] }
   let w0 := Word32.encodeImmediate p bound
@@ -3533,7 +3620,7 @@ theorem slice_mode2_simulation
       have hT1 : targetAtTime tgtOracle (sliceTargetStart init) (14 + 5 * k + 1) = .inr s1 := by
         rw [targetAtTime, hTgtK]; exact hs0
       rw [targetAtTime, hT1]; exact hs1
-    refine ⟨snap.trace, snap.world, fail, ?_, .finite hTgtFail⟩
+    refine ⟨snap.trace, snap.world, fail, ?_, (sliceTargetBehaves_compiled ..).mpr (.finite hTgtFail)⟩
     refine ⟨rfl, .definedFail snap.trace snap.world fail, .finite hSrcFail, ?_⟩
     simp only [Spec.publicBehavior]
     rw [sliceSpec_publicTrace_allPulse snap.trace snap.traceAllPulse]
@@ -3663,7 +3750,7 @@ theorem slice_mode2_simulation
         · exact (htPath.extendsTrace le).2.1 i hki
       rw [hSame, hTgtAtK]
       exact Array.getElem?_eq_getElem (by rw [hSzSnap]; omega)
-    refine ⟨events, hEventsAllPulse, ?_, .reactive htPath hTgtEmits⟩
+    refine ⟨events, hEventsAllPulse, ?_, (sliceTargetBehaves_compiled ..).mpr (.reactive htPath hTgtEmits)⟩
     refine ⟨rfl, .reacts events, .reactive hsPath hSrcEmits, ?_⟩
     exact sliceSpec_publicBehavior_reacts_allPulse world events hEventsAllPulse
 
@@ -3693,8 +3780,10 @@ theorem sliceTarget_modeInvalid (tgtOracle : SliceTargetOracle)
     (mode : UInt8) (hm0 : mode ≠ 0) (hm1 : mode ≠ 1) (hm2 : mode ≠ 2)
     (w : Word32) (mem : MemoryState) (world : Nat) :
     let init : SliceTargetInit := ⟨mode, w, mem, world⟩
-    SliceTargetBehaves tgtOracle init (.goesWrong #[]) := by
+    SliceTargetBehaves tgtOracle sliceCompiledArtifact.artifact sliceCompiledArtifact.exportSymbol init
+      (.goesWrong #[]) := by
   dsimp only
+  rw [sliceTargetBehaves_compiled]
   let init : SliceTargetInit := ⟨mode, w, mem, world⟩
   have hSz32 : UInt32.size = 4294967296 := rfl
   have hLtMode : mode.toNat < UInt32.size := by have := mode.toNat_lt; omega
@@ -3768,10 +3857,12 @@ theorem slice_artifactRefines
     exact ⟨sBeh, hExec⟩
   · -- targetTotal: directly from `targetRuns_total`
     intro _ init _ _
-    exact targetRuns_total tgtOracle (sliceTargetStart init)
+    obtain ⟨b, hRun⟩ := targetRuns_total tgtOracle (sliceTargetStart init)
+    exact ⟨b, (sliceTargetBehaves_compiled tgtOracle init b).mpr hRun⟩
   · -- targetDet: directly from `TargetRuns.unique`
-    intro _ _ _ _ _ _ h1 h2
-    exact h1.unique h2
+    intro _ init _ _ _ _ h1 h2
+    exact ((sliceTargetBehaves_compiled tgtOracle init _).mp h1).unique
+      ((sliceTargetBehaves_compiled tgtOracle init _).mp h2)
   · -- forward simulation over all 4 dispatch cases
     intro input init sBeh ⟨_, hTrace, hGlobals, ⟨p, bound, hArg⟩, _⟩ ⟨hMode, hWorld, addrMap, hHeapRel, hObjRel⟩ hSrc
     rcases input with ⟨imode, iarg, ⟨iheap, iglobals, iworld, itrace⟩⟩
@@ -3847,20 +3938,20 @@ theorem slice_noExhaustionWithinHeadroom
   · subst hm0
     obtain ⟨memFinal, hTgt, _⟩ :=
       sliceTarget_mode0_ok tgtOracle hHeapRel p bound tworld hFits
-    cases hEx.unique hTgt
+    cases ((sliceTargetBehaves_compiled ..).mp hEx).unique ((sliceTargetBehaves_compiled ..).mp hTgt)
   · by_cases hm1 : tmode = 1
     · subst hm1
       have hT1 := sliceTarget_mode1 tgtOracle (Word32.encodeImmediate p bound) tmem tworld
-      cases hEx.unique hT1
+      cases ((sliceTargetBehaves_compiled ..).mp hEx).unique ((sliceTargetBehaves_compiled ..).mp hT1)
     · by_cases hm2 : tmode = 2
       · subst hm2
         rcases slice_mode2_simulation hOracle hHeapRel p bound tworld with
           ⟨_, _, _, _, hT2⟩ | ⟨_, _, _, hT2⟩
-        · cases hEx.unique hT2
-        · cases hEx.unique hT2
+        · cases ((sliceTargetBehaves_compiled ..).mp hEx).unique ((sliceTargetBehaves_compiled ..).mp hT2)
+        · cases ((sliceTargetBehaves_compiled ..).mp hEx).unique ((sliceTargetBehaves_compiled ..).mp hT2)
       · have hTInv := sliceTarget_modeInvalid tgtOracle tmode hm0 hm1 hm2
           (Word32.encodeImmediate p bound) tmem tworld
-        cases hEx.unique hTInv
+        cases ((sliceTargetBehaves_compiled ..).mp hEx).unique ((sliceTargetBehaves_compiled ..).mp hTInv)
 
 /-! ## Section 7: Concrete Non-Vacuity Witnesses (All 5 Behaviors + Headroom) -/
 
@@ -3952,7 +4043,7 @@ theorem slice_witness_return :
     SliceLegalInput sliceCompiledArtifact.abi input ∧
     SliceRelatedStart sliceCompiledArtifact input init ∧
     ∃ memFinal,
-      SliceTargetBehaves countingTgtOracle init
+      SliceTargetBehaves countingTgtOracle sliceCompiledArtifact.artifact sliceCompiledArtifact.exportSymbol init
         (.terminates #[] 0 (memFinal, Word32.encodeImmediate 42 bound42)) ∧
       SliceSourceBehaves countingSrcOracle input (.terminates #[] 0 (.tagged 42)) ∧
       Behavior.Refines (X₂ := Empty) Eq SliceResultRel (SliceValidCut countingTgtOracle init)
@@ -3991,7 +4082,8 @@ theorem slice_witness_silent_loop :
     let init : SliceTargetInit := ⟨1, Word32.encodeImmediate 42 bound42, MemoryState.initial, 0⟩
     SliceLegalInput sliceCompiledArtifact.abi input ∧
     SliceRelatedStart sliceCompiledArtifact input init ∧
-    SliceTargetBehaves countingTgtOracle init (.silentDiverges #[] 0) ∧
+    SliceTargetBehaves countingTgtOracle sliceCompiledArtifact.artifact sliceCompiledArtifact.exportSymbol init
+      (.silentDiverges #[] 0) ∧
     SliceSourceBehaves countingSrcOracle input (.silentDiverges #[] 0) ∧
     Behavior.Refines (X₂ := Empty) Eq SliceResultRel (SliceValidCut countingTgtOracle init)
       (.silentDiverges #[] 0) (.silentDiverges #[] 0) := by
@@ -4027,7 +4119,8 @@ theorem slice_witness_reactive_io :
     SliceRelatedStart sliceCompiledArtifact input init ∧
     ∃ events : Nat → Spec.Event .bits32,
       (∀ i, (events i).name = slicePulseName) ∧
-      SliceTargetBehaves countingTgtOracle init (.reacts events) ∧
+      SliceTargetBehaves countingTgtOracle sliceCompiledArtifact.artifact sliceCompiledArtifact.exportSymbol init
+        (.reacts events) ∧
       SliceSourceBehaves countingSrcOracle input (.reacts events) ∧
       Behavior.Refines (X₂ := Empty) Eq SliceResultRel (SliceValidCut countingTgtOracle init)
         (.reacts events) (.reacts events) := by
@@ -4136,7 +4229,8 @@ theorem slice_witness_external_refusal :
     let fail := DefinedFailure.externalRefusal slicePulseName "host refused slicePulse"
     SliceLegalInput sliceCompiledArtifact.abi input ∧
     SliceRelatedStart sliceCompiledArtifact input init ∧
-    SliceTargetBehaves refusingTgtOracle init (.definedFail #[] 5 fail) ∧
+    SliceTargetBehaves refusingTgtOracle sliceCompiledArtifact.artifact sliceCompiledArtifact.exportSymbol init
+      (.definedFail #[] 5 fail) ∧
     SliceSourceBehaves refusingSrcOracle input (.definedFail #[] 5 fail) ∧
     Behavior.Refines (X₂ := Empty) Eq SliceResultRel (SliceValidCut refusingTgtOracle init)
       (.definedFail #[] 5 fail) (.definedFail #[] 5 fail) := by
@@ -4148,7 +4242,9 @@ theorem slice_witness_external_refusal :
     ⟨rfl, rfl, rfl, ⟨7, bound7, rfl⟩, ⟨MemoryState.initial, AddrMap.empty, SpecHeapRel.initial⟩⟩
   have hRel : SliceRelatedStart sliceCompiledArtifact input init :=
     ⟨rfl, rfl, AddrMap.empty, SpecHeapRel.initial, .tagged 7 bound7⟩
-  have hTgt : SliceTargetBehaves refusingTgtOracle init (.definedFail #[] 5 fail) := by
+  have hTgt : SliceTargetBehaves refusingTgtOracle sliceCompiledArtifact.artifact sliceCompiledArtifact.exportSymbol init
+      (.definedFail #[] 5 fail) := by
+    rw [sliceTargetBehaves_compiled]
     apply TargetRuns.finite (n := 16)
     let s0 := sliceTargetStart init
     have t0 : targetAtTime refusingTgtOracle s0 0 =
@@ -4220,7 +4316,8 @@ theorem slice_witness_heap_exhaustion :
       ev.requested = 40 ∧
       ev.available = 16 ∧
       SliceValidCut countingTgtOracle init #[] 0 ev ∧
-      SliceTargetBehaves countingTgtOracle init (.exhausted #[] 0 ev) ∧
+      SliceTargetBehaves countingTgtOracle sliceCompiledArtifact.artifact sliceCompiledArtifact.exportSymbol init
+        (.exhausted #[] 0 ev) ∧
       SliceSourceBehaves countingSrcOracle input (.terminates #[] 0 (.tagged 42)) ∧
       Behavior.Refines (X₂ := Empty) Eq SliceResultRel (SliceValidCut countingTgtOracle init)
         (.exhausted #[] 0 ev) (.terminates #[] 0 (.tagged 42)) := by
@@ -4264,7 +4361,9 @@ theorem slice_witness_headroom_non_vacuous :
     SliceLegalInput sliceCompiledArtifact.abi input ∧
     SliceRelatedStart sliceCompiledArtifact input init ∧
     SliceFitsHeadroom input init ∧
-    ∀ tTrace tWorld tEv, ¬ SliceTargetBehaves countingTgtOracle init (.exhausted tTrace tWorld tEv) := by
+    ∀ tTrace tWorld tEv,
+      ¬ SliceTargetBehaves countingTgtOracle sliceCompiledArtifact.artifact sliceCompiledArtifact.exportSymbol init
+          (.exhausted tTrace tWorld tEv) := by
   dsimp only
   let input : SliceSourceInput := ⟨0, .object (.tagged 42 bound42), { heap := #[], globals := [], world := 0, trace := #[] }⟩
   let init : SliceTargetInit := ⟨0, Word32.encodeImmediate 42 bound42, MemoryState.initial, 0⟩

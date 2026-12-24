@@ -484,7 +484,7 @@ structure ArtifactRefines {arch : WordSize} {backend : TargetBackend arch}
     (LegalInput : backend.EntryAbi → SourceInput → Prop)
     (RelatedStart : CompiledArtifact backend program entries entry → SourceInput → TargetInit → Prop)
     (SourceBehaves : SourceInput → Behavior E₂ R₂ X₂ → Prop)
-    (TargetBehaves : TargetInit → Behavior E₁ R₁ X₁ → Prop) : Prop where
+    (TargetBehaves : backend.Artifact → backend.Export → TargetInit → Behavior E₁ R₁ X₁ → Prop) : Prop where
   startExists :
     ∀ sourceInput, LegalInput art.abi sourceInput →
       ∃ targetInit, RelatedStart art sourceInput targetInit
@@ -492,12 +492,12 @@ structure ArtifactRefines {arch : WordSize} {backend : TargetBackend arch}
     ∀ sourceInput targetInit,
       LegalInput art.abi sourceInput →
       RelatedStart art sourceInput targetInit →
-      ∃ tBeh, TargetBehaves targetInit tBeh
+      ∃ tBeh, TargetBehaves art.artifact art.exportSymbol targetInit tBeh
   allRelatedRefine :
     ∀ sourceInput targetInit,
       LegalInput art.abi sourceInput →
       RelatedStart art sourceInput targetInit →
-      ∀ tBeh, TargetBehaves targetInit tBeh →
+      ∀ tBeh, TargetBehaves art.artifact art.exportSymbol targetInit tBeh →
         ∃ sBeh, SourceBehaves sourceInput sBeh ∧
           Behavior.Refines EventRel ResultRel (ValidCut targetInit) tBeh sBeh
 
@@ -514,12 +514,167 @@ def NoExhaustionWithinHeadroom
     (LegalInput : backend.EntryAbi → SourceInput → Prop)
     (RelatedStart : CompiledArtifact backend program entries entry → SourceInput → TargetInit → Prop)
     (FitsHeadroom : SourceInput → TargetInit → Prop)
-    (TargetBehaves : TargetInit → Behavior E₁ R₁ X₁ → Prop) : Prop :=
+    (TargetBehaves : backend.Artifact → backend.Export → TargetInit → Behavior E₁ R₁ X₁ → Prop) : Prop :=
   ∀ sourceInput targetInit,
     LegalInput art.abi sourceInput →
     RelatedStart art sourceInput targetInit →
     FitsHeadroom sourceInput targetInit →
-    ∀ tTrace tWorld tEv, ¬ TargetBehaves targetInit (.exhausted tTrace tWorld tEv)
+    ∀ tTrace tWorld tEv,
+      ¬ TargetBehaves art.artifact art.exportSymbol targetInit (.exhausted tTrace tWorld tEv)
+
+/-- Cut-honesty condition preventing bogus exhaustion cuts on non-exhausting runs:
+for every legal input and related target start, every `(tTrace, tWorld, tEv)`
+satisfying `ValidCut targetInit` must be an actual `.exhausted` behavior exhibited
+by `TargetBehaves art.artifact art.exportSymbol targetInit`. -/
+def ValidCutIsReal
+    {arch : WordSize} {backend : TargetBackend arch}
+    {E₁ R₁ X₁ SourceInput TargetInit : Type}
+    {program : ImpureProgram} {entries : Array Name} {entry : Name}
+    (art : CompiledArtifact backend program entries entry)
+    (ValidCut : TargetInit → Array E₁ → Nat → X₁ → Prop)
+    (LegalInput : backend.EntryAbi → SourceInput → Prop)
+    (RelatedStart : CompiledArtifact backend program entries entry → SourceInput → TargetInit → Prop)
+    (TargetBehaves : backend.Artifact → backend.Export → TargetInit → Behavior E₁ R₁ X₁ → Prop) : Prop :=
+  ∀ sourceInput targetInit,
+    LegalInput art.abi sourceInput →
+    RelatedStart art sourceInput targetInit →
+    ∀ tTrace tWorld tEv,
+      ValidCut targetInit tTrace tWorld tEv →
+      TargetBehaves art.artifact art.exportSymbol targetInit (.exhausted tTrace tWorld tEv)
+
+/-- Combining `ValidCutIsReal` with `NoExhaustionWithinHeadroom` forbids any
+valid exhaustion cut from existing when a run fits target headroom. -/
+theorem ValidCutIsReal.noCutWithinHeadroom
+    {arch : WordSize} {backend : TargetBackend arch}
+    {E₁ R₁ X₁ SourceInput TargetInit : Type}
+    {program : ImpureProgram} {entries : Array Name} {entry : Name}
+    {art : CompiledArtifact backend program entries entry}
+    {ValidCut : TargetInit → Array E₁ → Nat → X₁ → Prop}
+    {LegalInput : backend.EntryAbi → SourceInput → Prop}
+    {RelatedStart : CompiledArtifact backend program entries entry → SourceInput → TargetInit → Prop}
+    {FitsHeadroom : SourceInput → TargetInit → Prop}
+    {TargetBehaves : backend.Artifact → backend.Export → TargetInit → Behavior E₁ R₁ X₁ → Prop}
+    (hReal : ValidCutIsReal art ValidCut LegalInput RelatedStart TargetBehaves)
+    (hNoEx : NoExhaustionWithinHeadroom art LegalInput RelatedStart FitsHeadroom TargetBehaves) :
+    ∀ sourceInput targetInit,
+      LegalInput art.abi sourceInput →
+      RelatedStart art sourceInput targetInit →
+      FitsHeadroom sourceInput targetInit →
+      ∀ tTrace tWorld tEv, ¬ ValidCut targetInit tTrace tWorld tEv :=
+  fun s t hL hR hF tr w ev hCut =>
+    hNoEx s t hL hR hF tr w ev (hReal s t hL hR tr w ev hCut)
+
+/-- Composed start relation threading a legal intermediate input between an
+upstream layer (`RelatedTopMid`) and a downstream `ArtifactRefines` layer
+(`RelatedMidTgt`). -/
+def RelatedStartComp {arch : WordSize} {backend : TargetBackend arch}
+    {TopInput MidInput TargetInit : Type}
+    {program : ImpureProgram} {entries : Array Name} {entry : Name}
+    (LegalMid : backend.EntryAbi → MidInput → Prop)
+    (RelatedTopMid : TopInput → MidInput → Prop)
+    (RelatedMidTgt : CompiledArtifact backend program entries entry → MidInput → TargetInit → Prop)
+    (art : CompiledArtifact backend program entries entry)
+    (topInput : TopInput) (targetInit : TargetInit) : Prop :=
+  ∃ midInput,
+    RelatedTopMid topInput midInput ∧
+    LegalMid art.abi midInput ∧
+    RelatedMidTgt art midInput targetInit
+
+/-- Heterogeneous layer composition for `ArtifactRefines` (for example composing
+upstream FRO `Lean → Final Impure LCNF` with FIR `Final Impure LCNF → Wasm32`):
+directly combines `Behavior.Refines.trans` with intermediate legality and start
+existence while keeping `TargetBehaves` syntactically bound to `art`. -/
+theorem ArtifactRefines.trans
+    {arch : WordSize} {backend : TargetBackend arch}
+    {E₁ E₂ E₃ R₁ R₂ R₃ X₁ X₂ X₃ TopInput MidInput TargetInit : Type}
+    {program : ImpureProgram} {entries : Array Name} {entry : Name}
+    {art : CompiledArtifact backend program entries entry}
+    {EventRel₁₂ : E₁ → E₂ → Prop} {EventRel₂₃ : E₂ → E₃ → Prop}
+    {ResultRel₁₂ : R₁ → R₂ → Prop} {ResultRel₂₃ : R₂ → R₃ → Prop}
+    {ValidCut₁ : TargetInit → Array E₁ → Nat → X₁ → Prop}
+    {ValidCut₂ : MidInput → Array E₂ → Nat → X₂ → Prop}
+    {LegalTop : backend.EntryAbi → TopInput → Prop}
+    {LegalMid : backend.EntryAbi → MidInput → Prop}
+    {RelatedTopMid : TopInput → MidInput → Prop}
+    {RelatedMidTgt : CompiledArtifact backend program entries entry → MidInput → TargetInit → Prop}
+    {TopBehaves : TopInput → Behavior E₃ R₃ X₃ → Prop}
+    {MidBehaves : MidInput → Behavior E₂ R₂ X₂ → Prop}
+    {TargetBehaves : backend.Artifact → backend.Export → TargetInit → Behavior E₁ R₁ X₁ → Prop}
+    (hLower : ArtifactRefines art EventRel₁₂ ResultRel₁₂ ValidCut₁
+      LegalMid RelatedMidTgt MidBehaves TargetBehaves)
+    (hMidExists : ∀ topInput, LegalTop art.abi topInput →
+      ∃ midInput, RelatedTopMid topInput midInput ∧ LegalMid art.abi midInput)
+    (hUpper : ∀ topInput midInput,
+      LegalTop art.abi topInput →
+      LegalMid art.abi midInput →
+      RelatedTopMid topInput midInput →
+      ∀ mBeh, MidBehaves midInput mBeh →
+        ∃ sBeh, TopBehaves topInput sBeh ∧
+          Behavior.Refines EventRel₂₃ ResultRel₂₃ (ValidCut₂ midInput) mBeh sBeh) :
+    ArtifactRefines art
+      (RelComp EventRel₁₂ EventRel₂₃) (RelComp ResultRel₁₂ ResultRel₂₃) ValidCut₁
+      LegalTop (RelatedStartComp LegalMid RelatedTopMid RelatedMidTgt)
+      TopBehaves TargetBehaves where
+  startExists := by
+    intro topInput hLegalTop
+    obtain ⟨midInput, hRelTopMid, hLegalMid⟩ := hMidExists topInput hLegalTop
+    obtain ⟨targetInit, hRelMidTgt⟩ := hLower.startExists midInput hLegalMid
+    exact ⟨targetInit, midInput, hRelTopMid, hLegalMid, hRelMidTgt⟩
+  targetTotal := by
+    intro topInput targetInit _ ⟨midInput, _, hLegalMid, hRelMidTgt⟩
+    exact hLower.targetTotal midInput targetInit hLegalMid hRelMidTgt
+  allRelatedRefine := by
+    intro topInput targetInit hLegalTop ⟨midInput, hRelTopMid, hLegalMid, hRelMidTgt⟩ tBeh hTgt
+    obtain ⟨mBeh, hMid, hRef₁₂⟩ :=
+      hLower.allRelatedRefine midInput targetInit hLegalMid hRelMidTgt tBeh hTgt
+    obtain ⟨sBeh, hTop, hRef₂₃⟩ :=
+      hUpper topInput midInput hLegalTop hLegalMid hRelTopMid mBeh hMid
+    exact ⟨sBeh, hTop, Behavior.Refines.trans hRef₁₂ hRef₂₃⟩
+
+/-- Transport `NoExhaustionWithinHeadroom` across `RelatedStartComp`. -/
+theorem NoExhaustionWithinHeadroom.trans
+    {arch : WordSize} {backend : TargetBackend arch}
+    {E₁ R₁ X₁ TopInput MidInput TargetInit : Type}
+    {program : ImpureProgram} {entries : Array Name} {entry : Name}
+    {art : CompiledArtifact backend program entries entry}
+    {LegalTop : backend.EntryAbi → TopInput → Prop}
+    {LegalMid : backend.EntryAbi → MidInput → Prop}
+    {RelatedTopMid : TopInput → MidInput → Prop}
+    {RelatedMidTgt : CompiledArtifact backend program entries entry → MidInput → TargetInit → Prop}
+    {FitsTop : TopInput → TargetInit → Prop}
+    {FitsMid : MidInput → TargetInit → Prop}
+    {TargetBehaves : backend.Artifact → backend.Export → TargetInit → Behavior E₁ R₁ X₁ → Prop}
+    (hLower : NoExhaustionWithinHeadroom art LegalMid RelatedMidTgt FitsMid TargetBehaves)
+    (hFits : ∀ topInput midInput targetInit,
+      LegalTop art.abi topInput →
+      LegalMid art.abi midInput →
+      RelatedTopMid topInput midInput →
+      RelatedMidTgt art midInput targetInit →
+      FitsTop topInput targetInit →
+      FitsMid midInput targetInit) :
+    NoExhaustionWithinHeadroom art LegalTop
+      (RelatedStartComp LegalMid RelatedTopMid RelatedMidTgt) FitsTop TargetBehaves := by
+  intro topInput targetInit hLegalTop ⟨midInput, hRelTopMid, hLegalMid, hRelMidTgt⟩ hFitsTop
+  exact hLower midInput targetInit hLegalMid hRelMidTgt
+    (hFits topInput midInput targetInit hLegalTop hLegalMid hRelTopMid hRelMidTgt hFitsTop)
+
+/-- Transport `ValidCutIsReal` across `RelatedStartComp`. -/
+theorem ValidCutIsReal.trans
+    {arch : WordSize} {backend : TargetBackend arch}
+    {E₁ R₁ X₁ TopInput MidInput TargetInit : Type}
+    {program : ImpureProgram} {entries : Array Name} {entry : Name}
+    {art : CompiledArtifact backend program entries entry}
+    {ValidCut : TargetInit → Array E₁ → Nat → X₁ → Prop}
+    {LegalTop : backend.EntryAbi → TopInput → Prop}
+    {LegalMid : backend.EntryAbi → MidInput → Prop}
+    {RelatedTopMid : TopInput → MidInput → Prop}
+    {RelatedMidTgt : CompiledArtifact backend program entries entry → MidInput → TargetInit → Prop}
+    {TargetBehaves : backend.Artifact → backend.Export → TargetInit → Behavior E₁ R₁ X₁ → Prop}
+    (hLower : ValidCutIsReal art ValidCut LegalMid RelatedMidTgt TargetBehaves) :
+    ValidCutIsReal art ValidCut LegalTop
+      (RelatedStartComp LegalMid RelatedTopMid RelatedMidTgt) TargetBehaves := by
+  intro _ targetInit _ ⟨midInput, _, hLegalMid, hRelMidTgt⟩ tTrace tWorld tEv hCut
+  exact hLower midInput targetInit hLegalMid hRelMidTgt tTrace tWorld tEv hCut
 
 /-- CakeML-style backward refinement from forward simulation under a fixed
 deterministic external oracle pair `(srcOracle, tgtOracle)` quantified outside
@@ -538,7 +693,7 @@ theorem artifactRefines_of_forward_oracle
     (RelatedStart : CompiledArtifact backend program entries entry → SourceInput → TargetInit → Prop)
     (OracleRel : SrcOracle → TgtOracle → Prop)
     (SourceBehaves : SrcOracle → SourceInput → Behavior E₂ R₂ X₂ → Prop)
-    (TargetBehaves : TgtOracle → TargetInit → Behavior E₁ R₁ X₁ → Prop)
+    (TargetBehaves : TgtOracle → backend.Artifact → backend.Export → TargetInit → Behavior E₁ R₁ X₁ → Prop)
     (srcOracle : SrcOracle) (tgtOracle : TgtOracle)
     (_hOracle : OracleRel srcOracle tgtOracle)
     (hStartExists : ∀ input, LegalInput art.abi input →
@@ -547,16 +702,16 @@ theorem artifactRefines_of_forward_oracle
       ∃ sBeh, SourceBehaves srcOracle input sBeh)
     (hTargetTotal : ∀ input targetInit,
       LegalInput art.abi input → RelatedStart art input targetInit →
-      ∃ tBeh, TargetBehaves tgtOracle targetInit tBeh)
+      ∃ tBeh, TargetBehaves tgtOracle art.artifact art.exportSymbol targetInit tBeh)
     (hTargetDet : ∀ input targetInit tBeh₁ tBeh₂,
       LegalInput art.abi input → RelatedStart art input targetInit →
-      TargetBehaves tgtOracle targetInit tBeh₁ →
-      TargetBehaves tgtOracle targetInit tBeh₂ →
+      TargetBehaves tgtOracle art.artifact art.exportSymbol targetInit tBeh₁ →
+      TargetBehaves tgtOracle art.artifact art.exportSymbol targetInit tBeh₂ →
       tBeh₁ = tBeh₂)
     (hForward : ∀ input targetInit sBeh,
       LegalInput art.abi input → RelatedStart art input targetInit →
       SourceBehaves srcOracle input sBeh →
-      ∃ tBeh, TargetBehaves tgtOracle targetInit tBeh ∧
+      ∃ tBeh, TargetBehaves tgtOracle art.artifact art.exportSymbol targetInit tBeh ∧
         Behavior.Refines EventRel ResultRel (ValidCut targetInit) tBeh sBeh) :
     ArtifactRefines art EventRel ResultRel ValidCut LegalInput RelatedStart
       (SourceBehaves srcOracle) (TargetBehaves tgtOracle) where
