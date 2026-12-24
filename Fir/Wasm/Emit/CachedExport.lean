@@ -7,7 +7,7 @@ Lowering gives a constant a lazy cache slot when some function refers to it.
 Those references read the slot, but the constant's own export would evaluate
 the body again: it would return a second object and repeat a panic report.
 
-`route` moves the body of such an exported constant to `evaluateName`, and lets
+`route` moves the body of such an exported constant to a fresh function and lets
 the export read or fill the slot. References inside the module stay as they
 are. On a miss they now fill the slot twice with one value, which is harmless:
 marking an object persistent is idempotent.
@@ -21,15 +21,29 @@ namespace Fir.Wasm.Emit.CachedExport
 open Lean
 open Fir.Wasm
 
-/-- The function that evaluates the constant `name`. -/
+/-- Preferred name for the function that evaluates the constant `name`. -/
 def evaluateName (name : Name) : Name := name ++ `_fir_evaluate
 
+/-- Declarations and imports share a namespace. On a collision choose a suffix
+strictly larger than every existing numeric suffix under this prefix. -/
+private def freshEvaluator (module : Module) (name : Name) : Name :=
+  let stem := evaluateName name
+  let used := module.functions.map (·.name) ++ module.imports.filterMap (·.declaration?)
+  if !used.contains stem then stem
+  else
+    let next := used.foldl (init := 0) fun n candidate =>
+      match candidate with
+      | .num parent i => if parent == stem then max n (i + 1) else n
+      | _ => n
+    .num stem next
+
 /-- Read slot `slot`, after filling it if necessary. -/
-def loadBody (name : Name) (slot : Nat) (kind : AbiKind) : List Instruction := [
+def loadBody (name : Name) (slot : Nat) (kind : AbiKind)
+    (evaluator : Name := evaluateName name) : List Instruction := [
   .globalGet (2 * slot) .uint32,
   .ifElse
     []
-    [.call (.declaration (evaluateName name)),
+    [.call (.declaration evaluator),
       .call (.runtime (.cacheSet name kind)),
       .globalSet (2 * slot + 1) kind,
       .i32Const .uint32 1,
@@ -39,20 +53,22 @@ def loadBody (name : Name) (slot : Nat) (kind : AbiKind) : List Instruction := [
 
 private def routeOne (module : Module) (name : Name) : Except String Module := do
   let some slot := module.initializers.findIdx? (· == name) | return module
-  -- An imported constant has no body here, and a routed one needs no change.
+  -- An imported constant has no body here.
   let some index := module.functions.findIdx? (·.name == name) | return module
-  if module.functions.any (·.name == evaluateName name) then return module
   let function := module.functions[index]!
   let #[kind] := function.results
     | throw s!"cached constant {name} does not have one result"
   unless module.runtimeOperations.contains (.cacheSet name kind) do
     throw s!"cached constant {name} has no cache operation"
-  if module.imports.any (·.declaration? == some (evaluateName name)) then
-    throw s!"reserved name {evaluateName name} is imported"
-  let load := { function with locals := #[], body := loadBody name slot kind }
+  -- Recognize the entire cache read, including its slot. A matching helper
+  -- name alone can be a user declaration in the original program.
+  if let _ :: .ifElse [] (.call (.declaration target) :: _) :: _ := function.body then
+    if function.body == loadBody name slot kind target then return module
+  let evaluator := freshEvaluator module name
+  let load := { function with locals := #[], body := loadBody name slot kind evaluator }
   return { module with
     functions := (module.functions.set! index load).push
-      { function with name := evaluateName name } }
+      { function with name := evaluator } }
 
 /-- Route the given exports through their cache slots. -/
 def route (module : Module) (exports : Array Name) : Except String Module :=
@@ -88,5 +104,36 @@ private def sample : Module := {
 #guard match route sample #[`reader] with
   | .ok module => module == sample
   | .error _ => false
+
+-- Source declarations and imports can already use the preferred evaluator name.
+private def collidingFunction : Module := { sample with
+  functions := sample.functions.push { sample.functions[0]! with
+    name := evaluateName `constant, body := [.i32Const .tobject 3, .ret] } }
+
+private def collidingImport : Module := { sample with
+  imports := sample.imports.push {
+    key := .external (evaluateName `constant)
+    moduleName := "lean.extern"
+    itemName := "constant._fir_evaluate"
+    signature := { params := #[], results := #[.tobject] }
+    externalTypes? := some { params := #[], result := Lean.Compiler.LCNF.ImpureType.tobject } } }
+
+private def routesCollision (input : Module) : Bool := Id.run do
+  let .ok routed := route input input.exports | return false
+  let .ok again := route routed input.exports | return false
+  let some helper := routed.functions.back? | return false
+  return (validateModule routed).isOk && again == routed && routed.imports == input.imports &&
+    routed.functions.size == input.functions.size + 1 &&
+    routed.functions.extract 1 input.functions.size == input.functions.extract 1 input.functions.size &&
+    helper.name != evaluateName `constant && helper.body == input.functions[0]!.body &&
+    routed.functions[0]!.body == loadBody `constant 0 .tobject helper.name
+
+#guard (validateModule collidingFunction).isOk
+#guard (validateModule collidingImport).isOk
+#guard routesCollision collidingFunction
+#guard routesCollision collidingImport
+#guard routesCollision { collidingFunction with
+  imports := collidingFunction.imports.push { collidingImport.imports[1]! with
+    key := .external (.num (evaluateName `constant) 0) } }
 
 end Fir.Wasm.Emit.CachedExport
