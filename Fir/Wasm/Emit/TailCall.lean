@@ -975,4 +975,118 @@ private theorem checkWrapper {ctx : CheckContext} {label : FVarId}
   rfl
 
 
+/-! ### The validated tail has exactly the parameter stack -/
+
+private def ReturnTail (ctx : CheckContext) (tail : List Instruction) : Prop :=
+  ∀ {stk : Option OperandStack} {fl : Flow}, checkInstructions ctx stk tail = .ok fl →
+    fl = {fallthrough := none} ∧
+    ∀ s, stk = some s → s.length = ctx.function.results.size
+
+private theorem popShape {n : Name} {s args rest : OperandStack}
+    (ok : popKinds n s args = .ok rest) :
+    s.length = rest.length + args.length ∧ (rest.length = 0 → stackMatches s args = true) := by
+  unfold popKinds at ok
+  split at ok
+  · contradiction
+  rename_i enough
+  simp only at ok
+  split at ok
+  · rename_i matched
+    have eq : s.take (s.length - args.length) = rest := Except.ok.inj ok
+    rw [← eq, List.length_take, Nat.min_eq_left (Nat.sub_le _ _)]
+    refine ⟨by omega,?_⟩
+    intro zero
+    simpa [zero] using matched
+  · contradiction
+
+private theorem retHeight (ctx : CheckContext) : ReturnTail ctx [.ret] := by
+  intro stk fl ok
+  rw [checkInstructions_cons] at ok
+  obtain ⟨op,first,ok⟩ := checkBind ok
+  rw [checkInstructions_nil] at ok
+  cases stk with
+  | none =>
+    have eq : op = {fallthrough := none} := (Except.ok.inj first).symm
+    subst op
+    cases ok
+    exact ⟨rfl, by simp⟩
+  | some s =>
+    cases matched : stackMatches s ctx.function.results.toList with
+    | false => simp [checkInstruction,matched,bind,Except.bind] at first
+    | true =>
+      have eq : op = {fallthrough := none} := by
+        simp [checkInstruction,matched, bind,Except.bind,pure,Except.pure] at first
+        exact first.symm
+      subst op
+      cases ok
+      refine ⟨rfl,?_⟩
+      intro t ht
+      cases ht
+      simpa using (Bool.and_eq_true_iff.mp matched).1
+
+private theorem roundTripHeight (ctx : CheckContext) (x : FVarId) :
+    ReturnTail ctx [.localSet x, .localGet x, .ret] := by
+  intro stk fl ok
+  rw [checkInstructions_cons] at ok
+  obtain ⟨stored,setOk,ok⟩ := checkBind ok
+  obtain ⟨rest,ok,done⟩ := checkBind ok
+  rw [checkInstructions_cons] at ok
+  obtain ⟨loaded,getOk,ok⟩ := checkBind ok
+  obtain ⟨final,retOk,more⟩ := checkBind ok
+  obtain ⟨rfl,height⟩ := retHeight ctx retOk
+  cases more
+  cases done
+  have noStore := checkInstruction_branches_nil_of_simple _ _ _ (by trivial) _ setOk
+  have noLoad := checkInstruction_branches_nil_of_simple _ _ _ (by trivial) _ getOk
+  refine ⟨by simp only [noStore,noLoad]; rfl,?_⟩
+  intro s hs
+  subst stk
+  cases lookup : ctx.localKind? x with
+  | none => simp [checkInstruction,lookup] at setOk
+  | some k =>
+    cases pop : popKinds ctx.function.name s [k] with
+    | error =>
+      simp only [checkInstruction,lookup,pop,Option.mapM] at setOk
+      contradiction
+    | ok remaining =>
+      simp only [checkInstruction,lookup,pop,Option.mapM] at setOk
+      cases setOk
+      simp only [checkInstruction,lookup, Option.map_some] at getOk
+      cases getOk
+      have size := height (remaining ++ [k]) rfl
+      rw [(popShape pop).1]
+      simpa using size
+
+
+/-- Returning the declared number of results forces every operand
+below this self-call's arguments to have been consumed already. -/
+private theorem tailArguments {ctx : CheckContext} {f : Function}
+    {stk : Option OperandStack} {fl : Flow} {tail : List Instruction}
+    (self : ctx.callSignature? (.declaration f.name) = some f.signature)
+    (same : ctx.function.results = f.results) (returns : ReturnTail ctx tail)
+    (ok : checkInstructions ctx stk (.call (.declaration f.name) :: tail) = .ok fl) :
+    fl = {fallthrough := none} ∧
+    ∀ s, stk = some s → stackMatches s (f.params.toList.map Prod.snd) = true := by
+  rw [checkInstructions_cons] at ok
+  obtain ⟨call,head,ok⟩ := checkBind ok
+  obtain ⟨rest,last,eq⟩ := checkBind ok
+  obtain ⟨rfl,height⟩ := returns last
+  cases eq
+  have no := checkInstruction_branches_nil_of_simple _ _ _ (by trivial) _ head
+  refine ⟨by simp only [no]; rfl,?_⟩
+  intro s hs
+  subst stk
+  cases pop : popKinds ctx.function.name s f.signature.params.toList with
+  | error =>
+    simp only [checkInstruction, self, Option.mapM, pop] at head
+    contradiction
+  | ok remaining =>
+    simp only [checkInstruction, self, Option.mapM, pop] at head
+    cases head
+    have size := height (remaining ++ f.signature.results.toList) rfl
+    simp only [List.length_append, Array.length_toList, Function.signature, same] at size
+    have matchesArgs := (popShape pop).2 (by omega)
+    simpa only [Function.signature, Array.toList_map] using matchesArgs
+
+
 end Fir.Wasm.Emit.TailCall
