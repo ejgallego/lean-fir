@@ -14,18 +14,45 @@ def Records (rt out : Runtime a) : Prop :=
   (out.trace = rt.trace ∧ out.world = rt.world) ∨
     ∃ e, out.trace = rt.trace.push e ∧ out.world = e.worldAfter
 
-private theorem external_records {q : Request a} {v : Value a}
-    (run : external oracle q rt = .ok (out,v)) : Records rt out := by
+/-- A private step may add to the raw trace. The executable check on
+the dispatched request forbids it from changing the world. -/
+private def StepRecord (m : Module) (rt out : Runtime a) : Prop :=
+  (out.trace = rt.trace ∧ out.world = rt.world) ∨
+    ∃ e, out.trace = rt.trace.push e ∧ out.world = e.worldAfter ∧
+      (isPublic m e = false → rt.world = out.world)
+
+private theorem external_records {q : Request a} {v : Value a} {f xs}
+    (origin : Dispatched m f xs q)
+    (run : external oracle q rt = .ok (out,v)) : StepRecord m rt out := by
+  obtain ⟨name, d, found, attr, _, _, io, _⟩ := origin
+  have visible : ∀ e : Event a, e.name = q.name → isPublic m e = false → q.publicIO = false := by
+    intro e eq hidden
+    simp [isPublic, eq, name, found, attr, io] at hidden
+    exact hidden.2.2
   unfold external at run
   dsimp only at run
-  repeat' first
-    | contradiction
-    | obtain ⟨_,_,run⟩ := bind_ok run
-    | (cases run; exact .inr ⟨_,rfl,rfl⟩)
-    | split at run
+  split at run
+  all_goals
+    obtain ⟨reply, _, run⟩ := bind_ok run
+    cases reply <;> try contradiction
+    obtain ⟨_, _, run⟩ := bind_ok run
+    obtain ⟨_, _, run⟩ := bind_ok run
+    split at run
+    · obtain ⟨_, same, run⟩ := bind_ok run
+      obtain ⟨_, _, run⟩ := bind_ok run
+      obtain ⟨_, _, run⟩ := bind_ok run
+      cases run
+      exact .inr ⟨_, rfl, rfl, fun _ => (beq_iff_eq.mp (ensure_ok same)).symm⟩
+    next pub =>
+      obtain ⟨_, _, run⟩ := bind_ok run
+      obtain ⟨_, _, run⟩ := bind_ok run
+      cases run
+      refine .inr ⟨_, rfl, rfl, ?_⟩
+      intro hidden
+      exact False.elim (pub (by simp [visible _ rfl hidden]))
 
 private theorem code_records {sc : Scope a} {k : Code}
-    (run : runCode m policy st sc k = .ok next) : Records st.rt next.rt := by
+    (run : runCode m policy st sc k = .ok next) : StepRecord m st.rt next.rt := by
   unfold runCode at run
   cases k <;> dsimp only at run
   case «let» =>
@@ -45,7 +72,7 @@ private theorem code_records {sc : Scope a} {k : Code}
     | split at run
 
 private theorem apply_records {fn : Value a} {xs : Array (Value a)}
-    (run : applyClosure m st fn xs = .ok next) : Records st.rt next.rt := by
+    (run : applyClosure m st fn xs = .ok next) : StepRecord m st.rt next.rt := by
   unfold applyClosure at run
   repeat' first
     | contradiction
@@ -54,7 +81,7 @@ private theorem apply_records {fn : Value a} {xs : Array (Value a)}
     | split at run
 
 private theorem init_records {name : Name} {kind : DeclInitClass} {v : Value a}
-    (run : finishInit m rt name kind v = .ok out) : Records rt out := by
+    (run : finishInit m rt name kind v = .ok out) : StepRecord m rt out := by
   unfold finishInit at run
   cases kind <;> dsimp only at run
   all_goals repeat' first
@@ -66,7 +93,7 @@ private theorem init_records {name : Name} {kind : DeclInitClass} {v : Value a}
     | obtain ⟨_,_,run⟩ := bind_ok run
     | split at run
 
-theorem step_records (act : step m policy oracle st = .inr next) : Records st.rt next.rt := by
+private theorem step_record (act : step m policy oracle st = .inr next) : StepRecord m st.rt next.rt := by
   have run : advance m policy oracle st = .ok (.inr next) := by
     unfold step at act
     split at act <;> cases act; assumption
@@ -77,9 +104,9 @@ theorem step_records (act : step m policy oracle st = .inr next) : Records st.rt
     obtain ⟨_,ap,run⟩ := bind_ok run; cases run; exact apply_records ap
   case call =>
     obtain ⟨_,inv,run⟩ := bind_ok run; cases run
-    rcases invoke_effect inv with idle | ⟨_,_,_,ext,_⟩
+    rcases invoke_effect inv with idle | ⟨_,_,origin,ext,_⟩
     · rw [idle]; exact .inl ⟨rfl,rfl⟩
-    · exact external_records ext
+    · exact external_records origin ext
   case «initialize» =>
     obtain ⟨_,ini,run⟩ := bind_ok run; cases run
     unfold initNext at ini
@@ -110,6 +137,23 @@ theorem step_records (act : step m policy oracle st = .inr next) : Records st.rt
       all_goals repeat' first
         | obtain ⟨_,_,run⟩ := bind_ok run
         | (cases run; exact .inl ⟨rfl,rfl⟩)
+
+theorem step_records (act : step m policy oracle st = .inr next) : Records st.rt next.rt := by
+  rcases step_record act with same | ⟨e, trace, world, _⟩
+  · exact .inl same
+  · exact .inr ⟨e, trace, world⟩
+
+/-- Erasing an event in the public trace also preserves the previous world.
+This holds for every successful step and requires no oracle assumptions. -/
+theorem step_private_world {e : Event a} (act : step m policy oracle st = .inr next)
+    (pushed : next.rt.trace = st.rt.trace.push e) (privateEvent : isPublic m e = false) :
+    st.rt.world = next.rt.world := by
+  rcases step_record act with ⟨_, same⟩ | ⟨v, trace, _, privateWorld⟩
+  · exact same.symm
+  · have equal := congrArg (fun tr => tr[st.rt.trace.size]?) (trace.symm.trans pushed)
+    simp at equal
+    subst v
+    exact privateWorld privateEvent
 
 /-- A finite prefix interpreter used only to index observations. A stopped
 execution stays stopped. No index gives rise to an exhaustion outcome. -/
