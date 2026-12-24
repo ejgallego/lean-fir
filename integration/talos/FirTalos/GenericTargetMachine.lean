@@ -1,0 +1,391 @@
+import Fir.Compiler.Target
+import Fir.Wasm.Concrete.SpecBridge
+import FirTalos.Correctness.StructuredWasmMachine
+
+open Lean Fir.LeanIR Fir.Compiler Fir.Wasm Fir.Wasm.Concrete
+open FirTalos.Correctness
+
+namespace FirTalos.GenericTargetMachine
+
+/-! # Generic executable semantics for Talos structured Wasm
+
+The host state, imported functions, trap interpretation, and accepted atomic
+instructions belong to each artifact. Structured control flow and run
+construction are common to every such artifact. -/
+
+/-- One deterministic total step of the executable structured machine.
+`terminal` interprets a successful `i32` return, `trace` records wrong
+behavior, and `classifyTrap` interprets a trap raised by Talos. -/
+def targetStep {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → UInt32 → Behavior E R ExhaustionWitness)
+    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    (mod : Wasm.Module) (env : Wasm.HostEnv σ) (stepIdx : Nat)
+    (st : StructuredWasmState σ) :
+    Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ) :=
+  let wrong (store : Wasm.Store σ) : Behavior E R ExhaustionWitness :=
+    .goesWrong (trace store)
+  match st.control, st.frames with
+  | .halted [.i32 w], [] => .inl (terminal st.store w)
+  | .halted _, _ => .inl (wrong st.store)
+  | .running locals [], [] => .inr ⟨st.store, .halted locals.values, []⟩
+  | .running locals [], .label resultArity belowStack rest :: frames =>
+      .inr ⟨st.store, .running { locals with values := locals.values.take resultArity ++ belowStack } rest, frames⟩
+  | .running locals [], .loop _ resultArity belowStack _ rest :: frames =>
+      .inr ⟨st.store, .running { locals with values := locals.values.take resultArity ++ belowStack } rest, frames⟩
+  | .running locals [], .call resultArity callerRemainder callerLocals rest :: frames =>
+      .inr ⟨st.store, .running { callerLocals with values := locals.values.take resultArity ++ callerRemainder } rest, frames⟩
+  | .returning values, [] => .inr ⟨st.store, .halted values, []⟩
+  | .returning values, .label _ _ _ :: frames => .inr ⟨st.store, .returning values, frames⟩
+  | .returning values, .loop _ _ _ _ _ :: frames => .inr ⟨st.store, .returning values, frames⟩
+  | .returning values, .call resultArity callerRemainder callerLocals rest :: frames =>
+      .inr ⟨st.store, .running { callerLocals with values := values.take resultArity ++ callerRemainder } rest, frames⟩
+  | .breaking 0 locals, .label resultArity belowStack rest :: frames =>
+      .inr ⟨st.store, .running { locals with values := locals.values.take resultArity ++ belowStack } rest, frames⟩
+  | .breaking (level + 1) locals, .label _ _ _ :: frames =>
+      .inr ⟨st.store, .breaking level locals, frames⟩
+  | .breaking 0 locals, .loop paramArity resultArity belowStack body rest :: frames =>
+      .inr ⟨st.store, .running { locals with values := locals.values.take paramArity ++ belowStack } body,
+            .loop paramArity resultArity belowStack body rest :: frames⟩
+  | .breaking (level + 1) locals, .loop _ _ _ _ _ :: frames =>
+      .inr ⟨st.store, .breaking level locals, frames⟩
+  | .breaking _ _, _ => .inl (wrong st.store)
+  | .running locals (.block p r body [] [] :: rest), frames =>
+      .inr ⟨st.store, .running locals body, .label r (locals.values.drop p) rest :: frames⟩
+  | .running _ (.block _ _ _ _ _ :: _), _ => .inl (wrong st.store)
+  | .running locals (.loop p r body [] [] :: rest), frames =>
+      .inr ⟨st.store, .running locals body, .loop p r (locals.values.drop p) body rest :: frames⟩
+  | .running _ (.loop _ _ _ _ _ :: _), _ => .inl (wrong st.store)
+  | .running locals (.iff p r thenBody elseBody [] [] :: rest), frames =>
+      match locals.values with
+      | .i32 c :: vs =>
+          if c = 0 then
+            .inr ⟨st.store, .running { locals with values := vs } elseBody,
+                  .label r (vs.drop p) rest :: frames⟩
+          else
+            .inr ⟨st.store, .running { locals with values := vs } thenBody,
+                  .label r (vs.drop p) rest :: frames⟩
+      | _ => .inl (wrong st.store)
+  | .running _ (.iff _ _ _ _ _ _ :: _), _ => .inl (wrong st.store)
+  | .running locals (.br level :: _), frames => .inr ⟨st.store, .breaking level locals, frames⟩
+  | .running locals (.ret :: _), frames => .inr ⟨st.store, .returning locals.values, frames⟩
+  | .running locals (.call id :: rest), frames =>
+      match mod.imports[id]? with
+      | some _ =>
+          match Wasm.execOne 1 mod st.store locals (.call id) env with
+          | .Fallthrough nextStore nextLocals => .inr ⟨nextStore, .running nextLocals rest, frames⟩
+          | .Trap trapStore _ => .inl (classifyTrap stepIdx trapStore)
+          | _ => .inl (wrong st.store)
+      | none =>
+          match mod.funcs[id - mod.imports.length]? with
+          | some fn =>
+              .inr ⟨st.store,
+                    .running (fn.toLocals (locals.values.take fn.numParams).reverse) fn.body,
+                    .call fn.results.length (locals.values.drop fn.numParams) locals rest :: frames⟩
+          | none => .inl (wrong st.store)
+  | .running locals (inst :: rest), frames =>
+      if isAtomic inst then
+        match Wasm.execOne 1 mod st.store locals inst env with
+        | .Fallthrough nextStore nextLocals => .inr ⟨nextStore, .running nextLocals rest, frames⟩
+        | .Trap trapStore _ => .inl (classifyTrap stepIdx trapStore)
+        | _ => .inl (wrong st.store)
+      else .inl (wrong st.store)
+
+/-- Indexed finite execution prefix of a deterministic target stepper. -/
+def atTime {σ E R : Type}
+    (step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ))
+    (st : StructuredWasmState σ) :
+    Nat → Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)
+  := fun n => Nat.rec (.inr st) (fun i previous =>
+      match previous with
+      | .inl b => .inl b
+      | .inr s => step i s) n
+
+@[simp] theorem atTime_zero {σ E R : Type}
+    (step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ))
+    (st : StructuredWasmState σ) : atTime step st 0 = .inr st := rfl
+
+@[simp] theorem atTime_succ {σ E R : Type}
+    (step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ))
+    (st : StructuredWasmState σ) (n : Nat) :
+    atTime step st (n + 1) =
+      match atTime step st n with
+      | .inl b => .inl b
+      | .inr s => step n s := rfl
+
+/-- Infinite execution path of a target stepper. -/
+structure Path {σ E R : Type}
+    (step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ))
+    (st : StructuredWasmState σ)
+    (states : Nat → StructuredWasmState σ) : Prop where
+  start : states 0 = st
+  follows : ∀ n, step n (states n) = .inr (states (n + 1))
+
+namespace Path
+
+theorem atTime_eq {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {st : StructuredWasmState σ} {states : Nat → StructuredWasmState σ}
+    (p : Path step st states) (n : Nat) :
+    atTime step st n = .inr (states n) := by
+  induction n with
+  | zero =>
+      exact congrArg
+        (Sum.inr : StructuredWasmState σ →
+          Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)) p.start.symm
+  | succ n ih =>
+      change (match atTime step st n with
+        | Sum.inl b => Sum.inl b
+        | Sum.inr s => step n s) = .inr (states (n + 1))
+      rw [ih]
+      exact p.follows n
+
+end Path
+
+private theorem stopped {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {st : StructuredWasmState σ} {n k : Nat} {b : Behavior E R ExhaustionWitness}
+    (h : atTime step st n = .inl b) (le : n ≤ k) :
+    atTime step st k = .inl b := by
+  induction le with
+  | refl => exact h
+  | step _ ih => simp [atTime_succ, ih]
+
+/-- A maximal run has a finite behavior or an infinite path whose outcome is
+provided by the client. This accommodates both silent loops and reactive
+streams while sharing the same deterministic prefix machine. -/
+inductive RunsWithOutcome {σ E R : Type}
+    (step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ))
+    (pathOutcome : ∀ {st : StructuredWasmState σ} {states : Nat → StructuredWasmState σ},
+      Path step st states → Behavior E R ExhaustionWitness → Prop)
+    (st : StructuredWasmState σ) : Behavior E R ExhaustionWitness → Prop where
+  | finite {n b} : atTime step st n = .inl b → RunsWithOutcome step pathOutcome st b
+  | infinite {states b} (p : Path step st states) : pathOutcome p b →
+      RunsWithOutcome step pathOutcome st b
+
+/-- Every total deterministic stepper has either a finite behavior or an
+infinite path with a client-supplied outcome. -/
+theorem totalWithOutcome {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {pathOutcome : ∀ {st : StructuredWasmState σ} {states : Nat → StructuredWasmState σ},
+      Path step st states → Behavior E R ExhaustionWitness → Prop}
+    (st : StructuredWasmState σ)
+    (pathTotal : ∀ {states} (p : Path step st states), ∃ b, pathOutcome p b) :
+    ∃ b, RunsWithOutcome step pathOutcome st b := by
+  by_cases stops : ∃ n b, atTime step st n = .inl b
+  · obtain ⟨n, b, h⟩ := stops
+    exact ⟨b, .finite h⟩
+  have live (n : Nat) : ∃ s, atTime step st n = .inr s := by
+    cases h : atTime step st n with
+    | inl b => exact False.elim (stops ⟨n, b, h⟩)
+    | inr s => exact ⟨s, rfl⟩
+  let states := fun n => (live n).choose
+  have path : Path step st states := by
+    refine ⟨(Sum.inr.inj (live 0).choose_spec).symm, fun n => ?_⟩
+    have current : atTime step st n = .inr (states n) := (live n).choose_spec
+    have next : atTime step st (n + 1) = .inr (states (n + 1)) :=
+      (live (n + 1)).choose_spec
+    change (match atTime step st n with
+      | Sum.inl b => Sum.inl b
+      | Sum.inr s => step n s) = .inr (states (n + 1)) at next
+    rw [current] at next
+    exact next
+  obtain ⟨b, outcome⟩ := pathTotal path
+  exact ⟨b, .infinite path outcome⟩
+
+/-- Run determinism reduces to uniqueness of the client's outcomes for one
+infinite path. -/
+theorem uniqueWithOutcome {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {pathOutcome : ∀ {st : StructuredWasmState σ} {states : Nat → StructuredWasmState σ},
+      Path step st states → Behavior E R ExhaustionWitness → Prop}
+    {st : StructuredWasmState σ} {b c : Behavior E R ExhaustionWitness}
+    (pathUnique : ∀ {states} {p q : Path step st states} {b c},
+      pathOutcome p b → pathOutcome q c → b = c)
+    (x : RunsWithOutcome step pathOutcome st b)
+    (y : RunsWithOutcome step pathOutcome st c) : b = c := by
+  cases x with
+  | @finite n b e =>
+      cases y with
+      | @finite k c f =>
+          exact Sum.inl.inj ((stopped e (Nat.le_max_left n k)).symm.trans
+            (stopped f (Nat.le_max_right n k)))
+      | infinite p _ => rw [p.atTime_eq] at e; contradiction
+  | infinite p hOut =>
+      cases y with
+      | finite e => rw [p.atTime_eq] at e; contradiction
+      | infinite q hOut' =>
+          have sameStates : _ = _ := funext fun n =>
+            Sum.inr.inj ((p.atTime_eq n).symm.trans (q.atTime_eq n))
+          cases sameStates
+          exact pathUnique hOut hOut'
+
+/-- The ordinary silent-loop specialization of `RunsWithOutcome`. -/
+abbrev Runs {σ E R : Type}
+    (step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ))
+    (silent : StructuredWasmState σ → Behavior E R ExhaustionWitness)
+    (st : StructuredWasmState σ) : Behavior E R ExhaustionWitness → Prop :=
+  RunsWithOutcome step (fun {_st _states} _p b => b = silent st) st
+
+namespace Runs
+
+export RunsWithOutcome (finite infinite)
+
+theorem total {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {silent : StructuredWasmState σ → Behavior E R ExhaustionWitness}
+    (st : StructuredWasmState σ) : ∃ b, Runs step silent st b := by
+  apply totalWithOutcome st
+  intro states p
+  exact ⟨silent st, rfl⟩
+
+theorem unique {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {silent : StructuredWasmState σ → Behavior E R ExhaustionWitness}
+    {st : StructuredWasmState σ} {b c : Behavior E R ExhaustionWitness}
+    (x : Runs step silent st b) (y : Runs step silent st c) : b = c :=
+  uniqueWithOutcome (fun {_states} {_p _q} {_b _c} h₁ h₂ => h₁.trans h₂.symm) x y
+
+theorem infinite {σ E R : Type}
+    {step : Nat → StructuredWasmState σ →
+      Sum (Behavior E R ExhaustionWitness) (StructuredWasmState σ)}
+    {silent : StructuredWasmState σ → Behavior E R ExhaustionWitness}
+    {st : StructuredWasmState σ} {states : Nat → StructuredWasmState σ}
+    (p : Path step st states) : Runs step silent st (silent st) := by
+  apply RunsWithOutcome.infinite p
+  rfl
+
+end Runs
+
+/-- Completeness obligation for a concrete host/atomic subset: every
+structured step is either executed or reported as undefined behavior by the
+generic total stepper. -/
+def Complete {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → UInt32 → Behavior E R ExhaustionWitness)
+    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    (mod : Wasm.Module) (env : Wasm.HostEnv σ) : Prop :=
+  ∀ n {s t}, StructuredWasmStep mod env s t →
+    targetStep isAtomic trace terminal classifyTrap mod env n s = .inr t ∨
+      ∃ tr, targetStep isAtomic trace terminal classifyTrap mod env n s = .inl (.goesWrong tr)
+
+private theorem snoc {α} {step : α → α → Prop} {n a c}
+    (p : FinitePath step (n + 1) a c) :
+    ∃ b, FinitePath step n a b ∧ step b c := by
+  induction n generalizing a with
+  | zero =>
+      cases p with
+      | cons h t => cases t; exact ⟨_, .refl _, h⟩
+  | succ n ih =>
+      cases p with
+      | cons h t =>
+          obtain ⟨b, q, last⟩ := ih t
+          exact ⟨b, .cons h q, last⟩
+
+/-- Follow a genuine finite structured path with the executable stepper. If an
+unsupported atomic instruction stopped it early, the stopping behavior is
+reported explicitly as `goesWrong`. -/
+theorem follow {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → UInt32 → Behavior E R ExhaustionWitness)
+    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    {mod : Wasm.Module} {env : Wasm.HostEnv σ} {n : Nat}
+    (complete : Complete isAtomic trace terminal classifyTrap mod env)
+    {s t : StructuredWasmState σ}
+    (p : FinitePath (StructuredWasmStep mod env) n s t) :
+    atTime (fun i q => targetStep isAtomic trace terminal classifyTrap mod env i q) s n =
+      .inr t ∨ ∃ tr, atTime
+        (fun i q => targetStep isAtomic trace terminal classifyTrap mod env i q) s n =
+          .inl (.goesWrong tr) := by
+  induction n generalizing t with
+  | zero =>
+      cases p
+      exact .inl rfl
+  | succ n ih =>
+      obtain ⟨mid, pre, last⟩ := snoc p
+      rcases ih pre with reached | ⟨tr, stopped⟩
+      · rw [atTime_succ, reached]
+        rcases complete n last with step | ⟨tr, step⟩
+        · exact .inl step
+        · exact .inr ⟨tr, step⟩
+      · exact .inr ⟨tr, by rw [atTime_succ, stopped]⟩
+
+/-- A generic strict cut records an actually reached imported call and the
+direct `Wasm.execOne` trap. Its classified result is computed later from that
+same trap store, so callers do not assume a target run as part of the cut. -/
+structure ValidCut {σ E R : Type}
+    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    (mod : Wasm.Module) (env : Wasm.HostEnv σ)
+    (start : StructuredWasmState σ)
+    (stepIdx : Nat) : Type where
+  state : StructuredWasmState σ
+  locals : Wasm.Locals
+  rest : Wasm.Program
+  id : Nat
+  imp : Wasm.ImportDecl
+  trapStore : Wasm.Store σ
+  message : String
+  path : FinitePath (StructuredWasmStep mod env) stepIdx start state
+  control : state.control = .running locals (.call id :: rest)
+  imported : mod.imports[id]? = some imp
+  failed : Wasm.execOne 1 mod state.store locals (.call id) env = .Trap trapStore message
+
+/-- A strict cut describes an actual target exhaustion unless an unsupported
+instruction made the executable target go wrong earlier. This result works
+for every host state and every `HostEnv`. -/
+theorem cut_is_real_or_wrong {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → UInt32 → Behavior E R ExhaustionWitness)
+    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    (silent : StructuredWasmState σ → Behavior E R ExhaustionWitness)
+    {mod : Wasm.Module} {env : Wasm.HostEnv σ} {start : StructuredWasmState σ}
+    (complete : Complete isAtomic trace terminal classifyTrap mod env)
+    {stepIdx : Nat} (cut : ValidCut classifyTrap mod env start stepIdx) :
+    Runs (fun n st => targetStep isAtomic trace terminal classifyTrap mod env n st)
+      silent start (classifyTrap stepIdx cut.trapStore) ∨
+      ∃ tr, atTime (fun n st => targetStep isAtomic trace terminal classifyTrap mod env n st)
+        start stepIdx = .inl (.goesWrong tr) := by
+  rcases follow isAtomic trace terminal classifyTrap complete cut.path with live | wrong
+  · left
+    apply Runs.finite (n := stepIdx + 1)
+    rw [atTime_succ, live]
+    simp [targetStep, cut.control, cut.imported, cut.failed]
+  · exact .inr wrong
+
+/-- When the machine has not gone wrong before a strict cut, that cut is an
+actual target run ending in `.exhausted`. -/
+theorem cut_is_real {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → UInt32 → Behavior E R ExhaustionWitness)
+    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    (silent : StructuredWasmState σ → Behavior E R ExhaustionWitness)
+    {mod : Wasm.Module} {env : Wasm.HostEnv σ} {start : StructuredWasmState σ}
+    (complete : Complete isAtomic trace terminal classifyTrap mod env)
+    {stepIdx : Nat} (cut : ValidCut classifyTrap mod env start stepIdx)
+    (noWrong : ∀ tr, atTime
+      (fun n st => targetStep isAtomic trace terminal classifyTrap mod env n st)
+      start stepIdx ≠ .inl (.goesWrong tr)) :
+    Runs (fun n st => targetStep isAtomic trace terminal classifyTrap mod env n st)
+      silent start (classifyTrap stepIdx cut.trapStore) := by
+  rcases cut_is_real_or_wrong isAtomic trace terminal classifyTrap silent complete cut with real | ⟨tr, wrong⟩
+  · exact real
+  · exact False.elim (noWrong tr wrong)
+
+end FirTalos.GenericTargetMachine
