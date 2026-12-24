@@ -1452,4 +1452,217 @@ theorem validateFunction_context_eq (f : Function)
 
 end
 
+/-! ### Reachable branches in the validator flow -/
+
+private theorem branches_nil_of_except_map {α ε : Type} (map : α → Flow)
+    (action : Except ε α) (flow : Flow)
+    (mapNil : ∀ value, (map value).branches = [])
+    (checked : map <$> action = .ok flow) : flow.branches = [] := by
+  cases action with
+  | error err =>
+    change Except.error err = .ok flow at checked
+    cases checked
+  | ok value =>
+    change Except.ok (map value) = .ok flow at checked
+    cases checked
+    exact mapNil value
+
+set_option maxHeartbeats 2000000 in
+theorem checkInstruction_branches_nil_of_simple
+    (context : CheckContext) (stack : Option OperandStack) (instruction : Instruction)
+    (simple : instruction.hasSimpleFallthrough) (flow : Flow)
+    (checked : checkInstruction context stack instruction = .ok flow) :
+    flow.branches = [] := by
+  cases instruction <;> simp only [Instruction.hasSimpleFallthrough] at simple
+  all_goals try contradiction
+  all_goals
+    simp only [checkInstruction] at checked
+    repeat' (first | split at checked | simp_all [checkUnaryPhysical,
+      checkBinaryPhysical, checkLoadPhysical, checkStorePhysical])
+    all_goals
+      try simp_all [checkUnaryPhysical, checkBinaryPhysical,
+        checkLoadPhysical, checkStorePhysical]
+      try cases checked
+      all_goals
+        try rfl
+        try exact branches_nil_of_except_map _ _ _ (by intro; rfl) checked
+
+set_option maxHeartbeats 2000000 in
+mutual
+
+/-- Successful checks from an absent stack have no reachable branch entries,
+including when the instruction checks nested structured bodies. -/
+theorem checkInstruction_branches_nil_of_unreachable
+    : ∀ (context : CheckContext) (instruction : Instruction) (flow : Flow),
+      checkInstruction context none instruction = .ok flow → flow.branches = [] := by
+  intro context instruction flow checked
+  by_cases simple : instruction.hasSimpleFallthrough
+  · exact checkInstruction_branches_nil_of_simple context none instruction simple flow checked
+  cases instruction
+  case block label body =>
+    let nested := { context with labels := { fvarId := label, stack? := none } :: context.labels }
+    cases inner : checkInstructions nested none body with
+    | error err => simp [checkInstruction, nested, inner, pure, Except.pure,
+        bind, Except.bind, Except.map] at checked
+    | ok innerFlow =>
+      have innerFall := checkInstructions_fallthrough_none_of_unreachable
+        nested body innerFlow inner
+      have innerBranches := checkInstructions_branches_nil_of_unreachable
+        nested body innerFlow inner
+      simp [checkInstruction, nested, inner, innerFall, innerBranches,
+        pure, Except.pure, bind, Except.bind, Except.map] at checked
+      cases checked
+      rfl
+  case loop label body =>
+    let nested := { context with labels := { fvarId := label, stack? := none } :: context.labels }
+    cases inner : checkInstructions nested none body with
+    | error err => simp [checkInstruction, nested, inner, pure, Except.pure,
+        bind, Except.bind, Except.map] at checked
+    | ok innerFlow =>
+      have innerFall := checkInstructions_fallthrough_none_of_unreachable
+        nested body innerFlow inner
+      have innerBranches := checkInstructions_branches_nil_of_unreachable
+        nested body innerFlow inner
+      simp [checkInstruction, nested, inner, innerFall, innerBranches,
+        pure, Except.pure, bind, Except.bind, Except.map] at checked
+      cases checked
+      rfl
+  case ifElse thenBody elseBody =>
+    cases thenCheck : checkInstructions context none thenBody with
+    | error err => simp [checkInstruction, thenCheck, pure, Except.pure,
+        bind, Except.bind, Except.map] at checked
+    | ok thenFlow =>
+      have thenFall := checkInstructions_fallthrough_none_of_unreachable
+        context thenBody thenFlow thenCheck
+      have thenBranches := checkInstructions_branches_nil_of_unreachable
+        context thenBody thenFlow thenCheck
+      cases elseCheck : checkInstructions context none elseBody with
+      | error err => simp [checkInstruction, thenCheck, thenFall, thenBranches,
+          elseCheck, pure, Except.pure, bind, Except.bind, Except.map] at checked
+      | ok elseFlow =>
+        have elseFall := checkInstructions_fallthrough_none_of_unreachable
+          context elseBody elseFlow elseCheck
+        have elseBranches := checkInstructions_branches_nil_of_unreachable
+          context elseBody elseFlow elseCheck
+        simp [checkInstruction, thenCheck, thenFall, thenBranches,
+          elseCheck, elseFall, elseBranches, mergeFallthrough, pure,
+          Except.pure, bind, Except.bind, Except.map] at checked
+        cases checked
+        rfl
+  case br label =>
+    cases labelLookup : context.findLabel? label with
+    | none => simp [checkInstruction, labelLookup] at checked
+    | some target =>
+      simp [checkInstruction, labelLookup, pure, Except.pure, bind,
+        Except.bind, Except.map] at checked
+      cases checked
+      rfl
+  case ret =>
+    simp [checkInstruction, pure, Except.pure, bind, Except.bind, Except.map] at checked
+    cases checked
+    rfl
+  case unreachable =>
+    simp [checkInstruction, pure, Except.pure, bind, Except.bind, Except.map] at checked
+    cases checked
+    rfl
+  all_goals exact False.elim (simple trivial)
+termination_by context instruction flow checked => sizeOf instruction
+decreasing_by all_goals subst_vars <;> simp_wf <;> omega
+
+theorem checkInstructions_branches_nil_of_unreachable
+    : ∀ (context : CheckContext) (instructions : List Instruction) (flow : Flow),
+      checkInstructions context none instructions = .ok flow → flow.branches = [] := by
+  intro context instructions flow checked
+  cases instructions with
+  | nil =>
+    simp only [checkInstructions] at checked
+    cases checked
+    rfl
+  | cons instruction rest =>
+    rw [checkInstructions_cons] at checked
+    cases first : checkInstruction context none instruction with
+    | error err => simp [first, pure, Except.pure, bind, Except.bind, Except.map] at checked
+    | ok firstFlow =>
+      have firstFall := checkInstruction_fallthrough_none_of_unreachable
+        context instruction firstFlow first
+      have firstBranches := checkInstruction_branches_nil_of_unreachable
+        context instruction firstFlow first
+      cases tail : checkInstructions context none rest with
+      | error err =>
+        simp [first, firstFall, firstBranches, tail, pure, Except.pure,
+          bind, Except.bind, Except.map] at checked
+      | ok tailFlow =>
+        have tailBranches := checkInstructions_branches_nil_of_unreachable
+          context rest tailFlow tail
+        simp [first, firstFall, firstBranches, tail, tailBranches, pure,
+          Except.pure, bind, Except.bind, Except.map] at checked
+        cases checked
+        rfl
+termination_by context instructions flow checked => sizeOf instructions
+decreasing_by all_goals subst_vars <;> simp_wf <;> omega
+
+end
+
+
+
+private theorem validator_bind_ok {α β : Type} {act : Except SymbolicError α}
+    {k : α → Except SymbolicError β} {b : β}
+    (ok : (act >>= k) = .ok b) : ∃ a, act = .ok a ∧ k a = .ok b := by
+  cases act with
+  | error => cases ok
+  | ok a => exact ⟨a,rfl,ok⟩
+
+/-- Appending outer labels preserves existing successful checks. A
+branch must have found its original target in the old prefix. -/
+theorem checkInstructions_append_labels
+    {context : CheckContext} {stack : Option OperandStack} {code : List Instruction}
+    {flow : Flow} (ok : checkInstructions context stack code = .ok flow)
+    (extra : List LabelTarget) :
+    checkInstructions {context with labels := context.labels ++ extra} stack code =
+      .ok flow := by
+  cases code with
+  | nil => exact ok
+  | cons op rest =>
+    rw [checkInstructions_cons] at ok ⊢
+    obtain ⟨f,first,after⟩ := validator_bind_ok ok
+    obtain ⟨g,last,result⟩ := validator_bind_ok after
+    have one : checkInstruction {context with labels := context.labels ++ extra}
+        stack op = .ok f := by
+      cases op
+      case br x =>
+        cases found : context.findLabel? x with
+        | none => simp [checkInstruction,found] at first
+        | some target =>
+          have kept : ({context with labels := context.labels ++ extra} : CheckContext).findLabel? x =
+              some target := by
+            unfold CheckContext.findLabel? at found ⊢
+            simp [List.find?_append, found]
+          simp only [checkInstruction, found, kept] at first ⊢
+          exact first
+      case block label body | loop label body =>
+        rw [checkInstruction] at first ⊢
+        obtain ⟨inner,done,more⟩ := validator_bind_ok first
+        have carried := checkInstructions_append_labels done extra
+        change checkInstructions {context with
+          labels := ⟨label,stack⟩ :: (context.labels ++ extra)} stack body =
+            .ok inner at carried
+        simp only [carried, bind, Except.bind]
+        exact more
+      case ifElse a b =>
+        rw [checkInstruction] at first ⊢
+        obtain ⟨stk,input,checked⟩ := validator_bind_ok first
+        obtain ⟨lhs,hleft,checked⟩ := validator_bind_ok checked
+        obtain ⟨rhs,hright,done⟩ := validator_bind_ok checked
+        have l := checkInstructions_append_labels hleft extra
+        have r := checkInstructions_append_labels hright extra
+        simp only [input,l,r,bind,Except.bind]
+        exact done
+      all_goals exact first
+    have more := checkInstructions_append_labels last extra
+    rw [one]
+    simp only [bind, Except.bind, more]
+    exact result
+termination_by sizeOf code
+decreasing_by all_goals subst_vars <;> simp_wf <;> omega
+
 end Fir.Wasm
