@@ -101,16 +101,15 @@ open FirTalos.HostedOperands
 open private source_pap compiled_pap from Fir.Compiler.HeapPartialApply
 open private split_program from FirTalos.HostedContinuation
 
-variable {spell : Lean.Name → String}
 variable {E R : Type} {view : Array ConcreteExternalEvent → Array E}
-  {event : E → Observed → Prop} {tables : ClosureTables} {seed : AddrMap}
-  {mod : Spec.Module} {entry : Name} {input : SourceInput}
+  {tables : ClosureTables} {seed : AddrMap}
+  {mod : Spec.Module}
   {oracle : Spec.ExternalOracle .bits32} {sc : Spec.Scope .bits32}
   {decl : LCNF.LetDecl .impure} {tail : Spec.Code}
   {st next : Spec.State .bits32} {ctx : Fir.Wasm.Context}
   {source : Fir.Wasm.Module} {fn : Fir.Wasm.Function} {labels : LabelContext}
   {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
-  {stack : List Wasm.Value} {outer : Wasm.Program} {frames : List StructuredWasmFrame}
+  {outer : Wasm.Program} {frames : List StructuredWasmFrame}
   {before : StructuredWasmState Host} {m : AddrMap} {ls : Wasm.Locals}
   {raw : Array Spec.Arg} {f : Name}
   {isAtomic : Wasm.Instruction → Bool}
@@ -237,12 +236,11 @@ is the real import call state, with its target stack decoded to the same object
 capture lanes as the source step. This common prefix feeds both PAP success and
 exhaustion. -/
 theorem partialApply_reachedCall_noBudget
-    {n time : Nat} {code : List Fir.Wasm.Instruction}
+    {time : Nat} {code : List Fir.Wasm.Instruction}
     (ctrl : st.control = .code sc (.let decl tail))
     (compiled : compileCode ctx (.let decl tail) = .ok code)
     (emitted : ∃ program, instructions source fn labels code = .ok program ∧
       before.control = .running ls (program ++ outer))
-    (same : ls.values = stack)
     (seedExtends : seed.Extends m)
     (heap : HeapRel tables st.rt.heap before.store.host.runtime.heap m)
     (image : LocalImage m sc (fun _ => True) fn ls)
@@ -250,8 +248,6 @@ theorem partialApply_reachedCall_noBudget
     (pap : decl.value = .pap f raw)
     (step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle st = .inr next)
     (program : ctx.program = mod.program)
-    (adapted : adapt source spell = .ok target)
-    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (constAtomic : ∀ value, isAtomic (.const value) = true)
     (getAtomic : ∀ index, isAtomic (.localGet index) = true)
     (start : StructuredWasmState Host)
@@ -261,7 +257,8 @@ theorem partialApply_reachedCall_noBudget
       start time = .inr before) :
     ∃ (initial : Wasm.Store Host) (d : Spec.Decl) (xs : Array (Spec.Value .bits32))
       (args : Array ConcreteValue) (kinds : Array AbiKind) (result : AbiKind)
-      (id index : Nat) (rest : Wasm.Program),
+      (id index : Nat) (valueCode suffixCode : List Fir.Wasm.Instruction)
+      (suffixProgram rest : Wasm.Program),
       seed.Extends m ∧ HeapRel tables st.rt.heap initial.host.runtime.heap m ∧
       mod.program.findDecl? f = some d ∧ Spec.boxedABI d = true ∧
       raw.size < d.params.size ∧ raw.mapM sc.arg = .ok xs ∧ xs.size = raw.size ∧
@@ -270,6 +267,12 @@ theorem partialApply_reachedCall_noBudget
       next = { st with
         rt.heap := allocation.1
         control := .code {sc with env := (decl.fvarId, allocation.2) :: sc.env} tail } ∧
+      compileLetValue ctx decl = .ok valueCode ∧
+      valueCode = (raw.map operand).toList ++
+        [.call (.runtime (.partialApply f d.params.size raw.size kinds result))] ∧
+      compileCode ctx tail = .ok suffixCode ∧
+      instructions source fn labels suffixCode = .ok suffixProgram ∧
+      rest = suffixProgram ++ outer ∧
       kinds.size = raw.size ∧ (∀ kind ∈ kinds, kind.isObjectField = true) ∧
       TraceRel (Loads image.locals) (raw.map operand) args ∧
       TraceRel (SpecValueRel m) args xs ∧
@@ -278,6 +281,9 @@ theorem partialApply_reachedCall_noBudget
         .ok (args.toList.map ConcreteValue.toLaneValue) ∧
       callIndex? source (.runtime (.partialApply f d.params.size raw.size kinds result)) = some id ∧
       findFVar? (fn.params.toList ++ fn.locals.toList) decl.fvarId = some index ∧
+      instructions source fn labels
+        [.call (.runtime (.partialApply f d.params.size raw.size kinds result)),
+          .localSet decl.fvarId] = .ok [.call id, .localSet index] ∧
       let atCall : StructuredWasmState Host :=
         ⟨initial, .running {ls with values := (fieldValues (args.toList.map (fun arg =>
           match arg with | .word32 word => word | _ => Word32.zero))).reverse ++ ls.values}
@@ -351,9 +357,11 @@ theorem partialApply_reachedCall_noBudget
     target.wasmModule hosts.env initial ls mapping
     (callSetProgram ++ suffixProgram ++ outer) frames
   have callSetShape : callSetProgram = [.call id, .localSet index] := callSetEq
-  refine ⟨initial, d, xs, args, kinds, result, id, index,
+  refine ⟨initial, d, xs, args, kinds, result, id, index, valueCode, suffixCode, suffixProgram,
     suffixProgram ++ outer, seedExtends, ?_, found, boxed, lt, mapped, len, objects,
-    sourceShape, count, fields, loads, values, ?_, called, foundLocal, ?_, ?_⟩
+    sourceShape, valueCompiled, codeShape, tailCompiled, suffixEmitted, rfl,
+    count, fields, loads, values,
+    ?_, called, foundLocal, ?_, ?_, ?_⟩
   · simpa using heap
   · have physicalEq : args.toList.map (fun arg =>
         match arg with | .word32 word => word | _ => Word32.zero) = wordFields.toList := by
@@ -366,6 +374,7 @@ theorem partialApply_reachedCall_noBudget
           decodePhysicalLanes 0 kinds.toList (fieldValues wordFields.toList) := by rw [physicalEq]
       _ = .ok (wordFields.toList.map LaneValue.word32) := decoder
       _ = .ok (args.toList.map ConcreteValue.toLaneValue) := by rw [← lanesList]
+  · simpa [callSetShape] using callSetEmitted
   · simpa [List.append_assoc, callSetShape, argsEq, Function.comp_def,
       Array.toArray_toList, fieldValues, emittedEq, prefixEq] using loaded.1
   · have atLoadedStart : atTime (targetStepWithTerminal isAtomic
