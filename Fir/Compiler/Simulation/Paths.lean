@@ -233,6 +233,212 @@ theorem behavior_reactive {Result Exhaust : Type} (path : TracePath machine star
 
 end TracePath
 
+/-- A nonempty finite segment of a target execution. `first` and `last` are
+indices in the target machine's global clock, so `follows` records the actual
+indexed target transitions rather than an unindexed reachability claim. -/
+structure FiniteTraceSegment (machine : TraceMachine) where
+  first : Nat
+  last : Nat
+  nonempty : first < last
+  states : Nat → machine.State
+  follows : ∀ k, first ≤ k → k < last →
+    machine.step k (states k) (states (k + 1))
+
+namespace FiniteTraceSegment
+
+variable {machine : TraceMachine}
+
+/-- Every intermediate segment trace is a prefix of every later trace in the
+same segment. Equal lengths also force equal worlds, including across several
+target steps that implement one source transition. -/
+theorem traceExtends (segment : FiniteTraceSegment machine) {i j : Nat}
+    (hi : segment.first ≤ i) (hij : i ≤ j) (hj : j ≤ segment.last) :
+    TracePrefixRel Eq (machine.trace (segment.states i))
+      (machine.trace (segment.states j)) ∧
+      ((machine.trace (segment.states i)).size =
+          (machine.trace (segment.states j)).size →
+        machine.world (segment.states i) = machine.world (segment.states j)) := by
+  revert hj
+  induction hij with
+  | refl =>
+      intro hj
+      exact ⟨⟨Nat.le_refl _, fun _ _ _ => rfl⟩, fun _ => rfl⟩
+  | @step j hij ih =>
+      intro hjLast
+      have hj : j ≤ segment.last := Nat.le_trans (Nat.le_succ j) hjLast
+      have ih := ih hj
+      have hiJ : segment.first ≤ j := Nat.le_trans hi hij
+      have hjLast : j + 1 ≤ segment.last := by omega
+      have edge := machine.stepExtends (segment.follows j hiJ (by omega))
+      refine ⟨⟨Nat.le_trans ih.1.1 edge.1, ?_⟩, ?_⟩
+      · intro k hkStart hkEnd
+        have hkMid : k < (machine.trace (segment.states j)).size :=
+          Nat.lt_of_lt_of_le hkStart ih.1.1
+        exact (ih.1.2 k hkStart hkMid).trans (edge.2 k hkMid hkEnd)
+      · intro sameSize
+        have midSize :
+            (machine.trace (segment.states i)).size =
+              (machine.trace (segment.states j)).size := by
+          apply Nat.le_antisymm ih.1.1
+          exact Nat.le_trans edge.1 (Nat.le_of_eq sameSize.symm)
+        have nextSize :
+            (machine.trace (segment.states j)).size =
+              (machine.trace (segment.states (j + 1))).size := by
+          apply Nat.le_antisymm edge.1
+          exact Nat.le_of_eq (sameSize.symm.trans midSize)
+        exact (ih.2 midSize).trans
+          (machine.stableWorld (segment.follows j hiJ (by omega)) nextSize)
+
+end FiniteTraceSegment
+
+/-- A sequence of adjacent nonempty finite target segments whose endpoints
+are strictly increasing. The endpoint relation is where each source step is
+matched; the segment states retain every intermediate target prefix. -/
+structure FiniteTraceSegmentChain (machine : TraceMachine)
+    (start : machine.State) where
+  endpoints : Nat → Nat
+  endpoint_zero : endpoints 0 = 0
+  endpoint_strict : ∀ n, endpoints n < endpoints (n + 1)
+  segments : Nat → FiniteTraceSegment machine
+  segment_first : ∀ n, (segments n).first = endpoints n
+  segment_last : ∀ n, (segments n).last = endpoints (n + 1)
+  joins : ∀ n,
+    (segments n).states (endpoints (n + 1)) =
+      (segments (n + 1)).states (endpoints (n + 1))
+  starts : (segments 0).states 0 = start
+
+namespace FiniteTraceSegmentChain
+
+variable {machine : TraceMachine} {start : machine.State}
+
+theorem endpoint_mono (chain : FiniteTraceSegmentChain machine start)
+    {n k : Nat} (le : n ≤ k) : chain.endpoints n ≤ chain.endpoints k := by
+  induction le with
+  | refl => exact Nat.le_refl _
+  | @step k le ih =>
+      exact Nat.le_trans ih (Nat.le_of_lt (chain.endpoint_strict k))
+
+private theorem interval_exists (chain : FiniteTraceSegmentChain machine start)
+    (k : Nat) : ∃ n, chain.endpoints n ≤ k ∧ k < chain.endpoints (n + 1) := by
+  induction k with
+  | zero =>
+      refine ⟨0, ?_, ?_⟩
+      · simp [chain.endpoint_zero]
+      · simpa [chain.endpoint_zero] using chain.endpoint_strict 0
+  | succ k ih =>
+      obtain ⟨n, lower, upper⟩ := ih
+      by_cases inside : k + 1 < chain.endpoints (n + 1)
+      · exact ⟨n, Nat.le_trans lower (Nat.le_succ _), inside⟩
+      · have boundary : k + 1 = chain.endpoints (n + 1) := by omega
+        refine ⟨n + 1, ?_, ?_⟩
+        · rw [boundary]
+          exact Nat.le_refl _
+        · rw [boundary]
+          exact chain.endpoint_strict (n + 1)
+
+private noncomputable def interval (chain : FiniteTraceSegmentChain machine start)
+    (k : Nat) : Nat := Classical.choose (chain.interval_exists k)
+
+private theorem interval_spec (chain : FiniteTraceSegmentChain machine start)
+    (k : Nat) : chain.endpoints (chain.interval k) ≤ k ∧
+      k < chain.endpoints (chain.interval k + 1) :=
+  Classical.choose_spec (chain.interval_exists k)
+
+/-- Strict endpoint growth makes the segment endpoints cofinal in the target
+clock, so every finite target prefix lies below some source-step endpoint. -/
+theorem endpoint_cofinal (chain : FiniteTraceSegmentChain machine start)
+    (k : Nat) : ∃ n, k ≤ chain.endpoints n := by
+  obtain ⟨i, _, hi⟩ := chain.interval_exists k
+  exact ⟨i + 1, Nat.le_of_lt hi⟩
+
+private theorem interval_unique (chain : FiniteTraceSegmentChain machine start)
+    (k n : Nat) (h : chain.endpoints n ≤ k ∧ k < chain.endpoints (n + 1)) :
+    chain.interval k = n := by
+  have chosen := chain.interval_spec k
+  apply Classical.byContradiction
+  intro neq
+  have neq' : chain.interval k ≠ n := by
+    intro eq
+    exact neq eq
+  rcases Nat.lt_or_gt_of_ne neq' with less | greater
+  · have upper := chain.endpoint_mono (Nat.succ_le_of_lt less)
+    exact (Nat.not_lt_of_ge (Nat.le_trans upper h.1)) chosen.2
+  · have lower := chain.endpoint_mono (Nat.succ_le_of_lt greater)
+    exact (Nat.not_lt_of_ge (Nat.le_trans lower chosen.1)) h.2
+
+private theorem interval_succ (chain : FiniteTraceSegmentChain machine start)
+    (k : Nat) (n : Nat) (hn : chain.interval k = n) :
+    chain.interval (k + 1) = n ∨ chain.interval (k + 1) = n + 1 := by
+  have current := chain.interval_spec k
+  rw [hn] at current
+  by_cases inside : k + 1 < chain.endpoints (n + 1)
+  · left
+    apply chain.interval_unique
+    exact ⟨Nat.le_trans current.1 (Nat.le_succ _), inside⟩
+  · right
+    have atBoundary : k + 1 = chain.endpoints (n + 1) := by omega
+    have nextStart : chain.endpoints (n + 1) ≤ k + 1 := by omega
+    have nextEnd : k + 1 < chain.endpoints (n + 2) := by
+      rw [atBoundary]
+      exact chain.endpoint_strict (n + 1)
+    have hInterval : chain.endpoints (n + 1) ≤ k + 1 ∧
+        k + 1 < chain.endpoints ((n + 1) + 1) := by
+      simpa [Nat.add_assoc] using And.intro nextStart nextEnd
+    simpa [Nat.add_assoc] using chain.interval_unique (k + 1) (n + 1) hInterval
+
+private theorem interval_endpoint (chain : FiniteTraceSegmentChain machine start)
+    (n : Nat) : chain.interval (chain.endpoints n) = n :=
+  chain.interval_unique (chain.endpoints n) n
+    ⟨Nat.le_refl _, chain.endpoint_strict n⟩
+
+/-- Flatten adjacent segments into one infinite path. Strictly increasing
+endpoints cover every natural target-step index; a boundary uses the explicit
+join equality between the two neighboring finite segments. -/
+noncomputable def toPath (chain : FiniteTraceSegmentChain machine start) :
+    TracePath machine start := by
+  classical
+  let states := fun k => (chain.segments (chain.interval k)).states k
+  refine ⟨states, ?_, ?_⟩
+  · have firstInterval : chain.interval 0 = 0 := by
+      apply chain.interval_unique
+      constructor
+      · simp [chain.endpoint_zero]
+      · exact Nat.zero_lt_of_lt (chain.endpoint_strict 0)
+    simpa [states, firstInterval] using chain.starts
+  · intro k
+    let n := chain.interval k
+    have current := chain.interval_spec k
+    have firstEq := chain.segment_first n
+    have lastEq := chain.segment_last n
+    have current' : chain.endpoints n ≤ k ∧ k < chain.endpoints (n + 1) := by
+      simpa [n] using current
+    have withinStart : (chain.segments n).first ≤ k := by
+      rw [firstEq]
+      exact current'.1
+    have withinLast : k < (chain.segments n).last := by
+      rw [lastEq]
+      exact current'.2
+    have edge := (chain.segments n).follows k withinStart withinLast
+    rcases chain.interval_succ k n rfl with same | boundary
+    · simpa [states, n, same] using edge
+    · have atEnd : k + 1 = chain.endpoints (n + 1) := by
+        have next := chain.interval_spec (k + 1)
+        have nextStart : chain.endpoints (n + 1) ≤ k + 1 := by
+          simpa [boundary] using next.1
+        omega
+      change machine.step k ((chain.segments n).states k)
+        ((chain.segments (chain.interval (k + 1))).states (k + 1))
+      rw [boundary, atEnd, ← chain.joins n, ← atEnd]
+      exact edge
+
+theorem toPath_at_endpoint (chain : FiniteTraceSegmentChain machine start)
+    (n : Nat) :
+    (chain.toPath).states (chain.endpoints n) =
+      (chain.segments n).states (chain.endpoints n) := by
+  simp [toPath, interval_endpoint]
+
+end FiniteTraceSegmentChain
+
 /-- Pointwise observations at each state make the induced infinite behaviors
 refine each other. The theorem covers both a settled silent suffix and an
 unbounded reactive stream. -/
@@ -328,6 +534,149 @@ theorem tracePaths_behavior_refines
     have tValue := tPrefix n i hiTarget
     have sValue := sPrefix n i hiSource
     have tElem : (target.trace (targetPath.states n))[i] = tStream i := by
+      rw [Array.getElem?_eq_getElem hiTarget] at tValue
+      exact Option.some.inj tValue
+    have sElem : (source.trace (sourcePath.states n))[i] = sStream i := by
+      rw [Array.getElem?_eq_getElem hiSource] at sValue
+      exact Option.some.inj sValue
+    have rel := atN.1.2 i hiTarget hiSource
+    rw [tElem, sElem] at rel
+    exact rel
+
+/-- Endpoint observations suffice when every source step is matched by a
+nonempty finite target segment. The flattened path covers every actual target
+step, intermediate traces remain prefixes by `FiniteTraceSegment.traceExtends`,
+and the strictly increasing endpoints are cofinal for reactive behavior. -/
+theorem segmentedTracePath_behavior_refines
+    {TargetResult SourceResult TargetExhaust SourceExhaust : Type}
+    {target source : TraceMachine} {targetStart : target.State}
+    {sourceStart : source.State}
+    (chain : FiniteTraceSegmentChain target targetStart)
+    (sourcePath : TracePath source sourceStart)
+    (eventRel : target.Event → source.Event → Prop)
+    (observesEndpoint : ∀ n,
+      TraceRel eventRel
+        (target.trace ((chain.segments n).states (chain.endpoints n)))
+        (source.trace (sourcePath.states n)) ∧
+      target.world ((chain.segments n).states (chain.endpoints n)) =
+        source.world (sourcePath.states n)) :
+    Behavior.Refines eventRel (fun _ _ => True) (fun _ _ _ => False)
+      ((chain.toPath).behavior (Result := TargetResult) (Exhaust := TargetExhaust))
+      (sourcePath.behavior (Result := SourceResult) (Exhaust := SourceExhaust)) := by
+  classical
+  let targetPath := chain.toPath
+  have observes : ∀ n,
+      TraceRel eventRel (target.trace (targetPath.states (chain.endpoints n)))
+        (source.trace (sourcePath.states n)) ∧
+      target.world (targetPath.states (chain.endpoints n)) =
+        source.world (sourcePath.states n) := by
+    intro n
+    rw [chain.toPath_at_endpoint]
+    exact observesEndpoint n
+  let stableTarget : Prop := ∃ n, ∀ k, n ≤ k →
+    (target.trace (targetPath.states n)).size =
+      (target.trace (targetPath.states k)).size
+  let stableSource : Prop := ∃ n, ∀ k, n ≤ k →
+    (source.trace (sourcePath.states n)).size =
+      (source.trace (sourcePath.states k)).size
+  have sourceStable_of_target (h : stableTarget) : stableSource := by
+    obtain ⟨t, hStable⟩ := h
+    obtain ⟨n, ht⟩ := chain.endpoint_cofinal t
+    refine ⟨n, fun k hk => ?_⟩
+    have endpointsLe := chain.endpoint_mono hk
+    calc
+      (source.trace (sourcePath.states n)).size =
+          (target.trace (targetPath.states (chain.endpoints n))).size :=
+        (observes n).1.1.symm
+      _ = (target.trace (targetPath.states (chain.endpoints k))).size :=
+        (hStable (chain.endpoints n) ht).symm.trans
+          (hStable (chain.endpoints k) (Nat.le_trans ht endpointsLe))
+      _ = (source.trace (sourcePath.states k)).size := (observes k).1.1
+  have targetStable_of_source (h : stableSource) : stableTarget := by
+    obtain ⟨n, hStable⟩ := h
+    refine ⟨chain.endpoints n, fun k hk => ?_⟩
+    obtain ⟨j, hkEnd⟩ := chain.endpoint_cofinal k
+    have nj : n ≤ j := by
+      apply Nat.le_of_not_gt
+      intro jLt
+      have endLt : chain.endpoints j < chain.endpoints n :=
+        Nat.lt_of_lt_of_le (chain.endpoint_strict j)
+          (chain.endpoint_mono (Nat.succ_le_of_lt jLt))
+      omega
+    have baseEnd :
+        (target.trace (targetPath.states (chain.endpoints n))).size =
+          (target.trace (targetPath.states (chain.endpoints j))).size := by
+      calc
+        (target.trace (targetPath.states (chain.endpoints n))).size =
+            (source.trace (sourcePath.states n)).size := (observes n).1.1
+        _ = (source.trace (sourcePath.states j)).size := hStable j nj
+        _ = (target.trace (targetPath.states (chain.endpoints j))).size :=
+          (observes j).1.1.symm
+    have leftLe := (targetPath.traceExtends hk).1.1
+    have rightLe := (targetPath.traceExtends hkEnd).1.1
+    exact Nat.le_antisymm leftLe
+      (Nat.le_trans rightLe (Nat.le_of_eq baseEnd.symm))
+  by_cases stableT : stableTarget
+  · have stableS := sourceStable_of_target stableT
+    rw [targetPath.behavior_silent stableT, sourcePath.behavior_silent stableS]
+    let t := stableT.choose
+    let hT := stableT.choose_spec
+    let s := stableS.choose
+    let hS := stableS.choose_spec
+    obtain ⟨n0, ht⟩ := chain.endpoint_cofinal t
+    let n := max n0 s
+    have n0Le : n0 ≤ n := Nat.le_max_left _ _
+    have sLe : s ≤ n := Nat.le_max_right _ _
+    have tLe : t ≤ chain.endpoints n :=
+      Nat.le_trans ht (chain.endpoint_mono n0Le)
+    have targetSize := hT (chain.endpoints n) tLe
+    have sourceSize := hS n sLe
+    have tExt := targetPath.traceExtends tLe
+    have sExt := sourcePath.traceExtends sLe
+    have tEq := tExt.1.eq_of_size_eq targetSize
+    have sEq := sExt.1.eq_of_size_eq sourceSize
+    have atEndpoint := observes n
+    refine ⟨?_, ?_⟩
+    · refine ⟨?_, ?_⟩
+      · calc
+          (target.trace (targetPath.states t)).size =
+              (target.trace (targetPath.states (chain.endpoints n))).size := tEq.1
+          _ = (source.trace (sourcePath.states n)).size := atEndpoint.1.1
+          _ = (source.trace (sourcePath.states s)).size := sEq.1.symm
+      · intro i hiT hiS
+        have hiTE : i < (target.trace (targetPath.states (chain.endpoints n))).size :=
+          tEq.1 ▸ hiT
+        have hiSE : i < (source.trace (sourcePath.states n)).size := sEq.1 ▸ hiS
+        have leftEq := tEq.2 i hiT hiTE
+        have rightEq := sEq.2 i hiS hiSE
+        have rel := atEndpoint.1.2 i hiTE hiSE
+        change eventRel (target.trace (targetPath.states t))[i]
+          (source.trace (sourcePath.states s))[i]
+        rw [leftEq, rightEq]
+        exact rel
+    · calc
+        target.world (targetPath.states t) =
+            target.world (targetPath.states (chain.endpoints n)) := tExt.2 targetSize
+        _ = source.world (sourcePath.states n) := atEndpoint.2
+        _ = source.world (sourcePath.states s) := (sExt.2 sourceSize).symm
+  · have stableS : ¬ stableSource := by
+      intro h
+      exact stableT (targetStable_of_source h)
+    obtain ⟨tStream, tBehavior, tPrefix, tUnbounded⟩ :=
+      targetPath.behavior_reactive stableT
+    obtain ⟨sStream, sBehavior, sPrefix, sUnbounded⟩ :=
+      sourcePath.behavior_reactive stableS
+    rw [tBehavior, sBehavior]
+    intro i
+    obtain ⟨n, hiSource⟩ := sUnbounded i
+    have atN := observes n
+    have hiTarget : i <
+        (target.trace (targetPath.states (chain.endpoints n))).size :=
+      atN.1.1 ▸ hiSource
+    have tValue := tPrefix (chain.endpoints n) i hiTarget
+    have sValue := sPrefix n i hiSource
+    have tElem :
+        (target.trace (targetPath.states (chain.endpoints n)))[i] = tStream i := by
       rw [Array.getElem?_eq_getElem hiTarget] at tValue
       exact Option.some.inj tValue
     have sElem : (source.trace (sourcePath.states n))[i] = sStream i := by
@@ -1159,6 +1508,54 @@ structure Tier1TraceSimulation
       (Spec.locals (evidence.cuts (n + 1)).vars base)) →
       ∃ targetNext, target.step n targetState targetNext ∧ relation next targetNext
 
+/-- The result of matching one successful source step with a nonempty finite
+sequence of actual indexed target steps. -/
+structure SegmentAdvance
+    {target : TraceMachine}
+    (relation : Spec.State .bits32 → target.State → Prop)
+    (sourceNext : Spec.State .bits32) (targetIndex : Nat) (targetState : target.State) where
+  segment : FiniteTraceSegment target
+  beginsAt : segment.first = targetIndex
+  startsAt : segment.states targetIndex = targetState
+  relatedAtEnd : relation sourceNext (segment.states segment.last)
+
+/-- A Tier 1 local simulation in which one successful source transition may
+consume a nonempty finite target segment. Every edge retains its global target
+index; `FiniteTraceSegment.traceExtends` supplies intermediate trace-prefix
+and world facts. -/
+structure Tier1TraceSegmentSimulation
+    {m : Spec.Module} {entry : Lean.Name} {oracle : Spec.ExternalOracle .bits32}
+    {policy : Spec.ExclusivityPolicy .bits32}
+    {args : Array (Spec.Value .bits32)} {base : List Spec.Location}
+    {rt : Spec.Runtime .bits32}
+    (evidence : Tier1Evidence m entry oracle policy args base rt)
+    (target : TraceMachine) where
+  relation : Spec.State .bits32 → target.State → Prop
+  eventRel : target.Event → Spec.Event .bits32 → Prop
+  publicEventRel : target.Event → Fir.Compiler.Contract.Observed → Prop
+  publicStepWorld : ∀ {before after event},
+    Spec.step m policy oracle before = .inr after →
+    after.rt.trace = before.rt.trace.push event →
+    Spec.isPublic m event = false → before.rt.world = after.rt.world
+  observes : ∀ {source targetState}, relation source targetState →
+    TraceRel eventRel (target.trace targetState) source.rt.trace ∧
+      target.world targetState = source.rt.world
+  observesPublic : ∀ {source targetState}, relation source targetState →
+    TraceRel publicEventRel (target.trace targetState)
+      (publicObservedTrace m source.rt.trace) ∧
+      target.world targetState = source.rt.world
+  advanceSegment : ∀ (n : Nat) (source : Spec.State .bits32)
+      (targetIndex : Nat) (targetState : target.State) (next : Spec.State .bits32),
+    (hAt : Spec.atTime m policy oracle (Spec.start m entry args rt) n = .inr source) →
+    relation source targetState →
+    (step : Spec.step m policy oracle source = .inr next) →
+    (owned : Spec.Owned m source (evidence.cuts n).vars (evidence.cuts n).slots base) →
+    (stepUse : Spec.StepUse m source next (evidence.cuts n).slots
+      (evidence.cuts (n + 1)).slots
+      (Spec.locals (evidence.cuts n).vars base)
+      (Spec.locals (evidence.cuts (n + 1)).vars base)) →
+      SegmentAdvance relation next targetIndex targetState
+
 namespace Tier1TraceSimulation
 
 variable {m : Spec.Module} {entry : Lean.Name}
@@ -1501,5 +1898,293 @@ theorem liftPath_public_behavior_refines
     simulation.publicEventRel (fun n => simulation.observesPublic (related n))
 
 end Tier1TraceSimulation
+
+namespace Tier1TraceSegmentSimulation
+
+variable {m : Spec.Module} {entry : Lean.Name}
+  {oracle : Spec.ExternalOracle .bits32} {policy : Spec.ExclusivityPolicy .bits32}
+  {args : Array (Spec.Value .bits32)} {base : List Spec.Location}
+  {rt : Spec.Runtime .bits32}
+  {evidence : Tier1Evidence m entry oracle policy args base rt}
+  {target : TraceMachine}
+
+/-- Lift an infinite Spec path by choosing one nonempty finite target segment
+for every successful source transition. Flattening the cofinal endpoint chain
+proves coverage at every actual target-step index. -/
+theorem liftPath
+    (simulation : Tier1TraceSegmentSimulation evidence target)
+    {states : Nat → Spec.State .bits32}
+    (sourcePath : Spec.Path m policy oracle (Spec.start m entry args rt) states)
+    {targetStart : target.State}
+    (initial : simulation.relation (Spec.start m entry args rt) targetStart) :
+    ∃ chain : FiniteTraceSegmentChain target targetStart,
+      ∀ n, simulation.relation (states n)
+        ((chain.toPath).states (chain.endpoints n)) := by
+  classical
+  let initialEndpoint :
+      {p : Nat × target.State // simulation.relation (states 0) p.2} :=
+    ⟨(0, targetStart), by simpa [sourcePath.start] using initial⟩
+  let advanceAt (n : Nat)
+      (current : {p : Nat × target.State // simulation.relation (states n) p.2}) :
+      SegmentAdvance simulation.relation (states (n + 1)) current.val.1 current.val.2 := by
+    let hAt := sourcePath.atTime_eq n
+    exact simulation.advanceSegment n (states n) current.val.1 current.val.2
+      (states (n + 1)) hAt current.property (sourcePath.follows n)
+      (evidence.preserved.owned n (states n) hAt)
+      (evidence.preserved.stepUse n (states n) hAt
+        (states (n + 1)) (sourcePath.follows n))
+  let endpointAt : (n : Nat) →
+      {p : Nat × target.State // simulation.relation (states n) p.2} :=
+    Nat.rec initialEndpoint (fun n current =>
+      let advance := advanceAt n current
+      ⟨(advance.segment.last, advance.segment.states advance.segment.last),
+        advance.relatedAtEnd⟩)
+  let chain : FiniteTraceSegmentChain target targetStart := {
+    endpoints := fun n => (endpointAt n).val.1
+    endpoint_zero := rfl
+    endpoint_strict := by
+      intro n
+      let advance := advanceAt n (endpointAt n)
+      have nextTime : (endpointAt (n + 1)).val.1 = advance.segment.last := rfl
+      calc
+        (endpointAt n).val.1 = advance.segment.first := advance.beginsAt.symm
+        _ < advance.segment.last := advance.segment.nonempty
+        _ = (endpointAt (n + 1)).val.1 := nextTime.symm
+    segments := fun n => (advanceAt n (endpointAt n)).segment
+    segment_first := by
+      intro n
+      exact (advanceAt n (endpointAt n)).beginsAt
+    segment_last := by
+      intro n
+      rfl
+    joins := by
+      intro n
+      let previous := advanceAt n (endpointAt n)
+      let next := advanceAt (n + 1) (endpointAt (n + 1))
+      have endpointTime : (endpointAt (n + 1)).val.1 = previous.segment.last := rfl
+      have endpointState : (endpointAt (n + 1)).val.2 =
+          previous.segment.states previous.segment.last := rfl
+      calc
+        previous.segment.states ((endpointAt (n + 1)).val.1) =
+            previous.segment.states previous.segment.last :=
+          congrArg previous.segment.states endpointTime
+        _ = (endpointAt (n + 1)).val.2 := endpointState.symm
+        _ = next.segment.states ((endpointAt (n + 1)).val.1) := next.startsAt.symm
+    starts := by
+      change (advanceAt 0 initialEndpoint).segment.states 0 = targetStart
+      simpa [initialEndpoint] using (advanceAt 0 initialEndpoint).startsAt
+  }
+  refine ⟨chain, ?_⟩
+  intro n
+  have advance := advanceAt n (endpointAt n)
+  have atEndpoint :
+      (chain.segments n).states (chain.endpoints n) = (endpointAt n).val.2 := by
+    change (advanceAt n (endpointAt n)).segment.states ((endpointAt n).val.1) =
+      (endpointAt n).val.2
+    exact (advanceAt n (endpointAt n)).startsAt
+  rw [chain.toPath_at_endpoint, atEndpoint]
+  exact (endpointAt n).property
+
+/-- Lift a finite successful source prefix through nonempty target segments.
+Each output segment carries all actual indexed target steps and relates its
+end state to the next Spec state. -/
+theorem liftFinitePrefix
+    (simulation : Tier1TraceSegmentSimulation evidence target)
+    (length : Nat) (states : Nat → Spec.State .bits32)
+    (sourceStarts : states 0 = Spec.start m entry args rt)
+    (sourceAt : ∀ n, n ≤ length →
+      Spec.atTime m policy oracle (Spec.start m entry args rt) n = .inr (states n))
+    (sourceStep : ∀ n, n < length →
+      Spec.step m policy oracle (states n) = .inr (states (n + 1)))
+    {targetStart : target.State}
+    (initial : simulation.relation (Spec.start m entry args rt) targetStart) :
+    ∃ targetTime : ∀ n, n ≤ length → Nat,
+    ∃ targetAt : ∀ n, n ≤ length → target.State,
+      targetTime 0 (Nat.zero_le length) = 0 ∧
+      targetAt 0 (Nat.zero_le length) = targetStart ∧
+      (∀ n hn, simulation.relation (states n) (targetAt n hn)) ∧
+      (∀ n (hn : n + 1 ≤ length),
+        ∃ segment : FiniteTraceSegment target,
+          segment.first = targetTime n (Nat.le_of_succ_le hn) ∧
+          segment.last = targetTime (n + 1) hn ∧
+          segment.states segment.first = targetAt n (Nat.le_of_succ_le hn) ∧
+          simulation.relation (states (n + 1)) (segment.states segment.last)) := by
+  classical
+  let initialEndpoint :
+      {p : Nat × target.State // simulation.relation (states 0) p.2} :=
+    ⟨(0, targetStart), by simpa [sourceStarts] using initial⟩
+  let nextAt (n : Nat)
+      (current : {p : Nat × target.State // simulation.relation (states n) p.2})
+      (hNext : n + 1 ≤ length) :
+      SegmentAdvance simulation.relation (states (n + 1)) current.val.1 current.val.2 := by
+    let hPrev : n ≤ length := Nat.le_of_succ_le hNext
+    let hAt := sourceAt n hPrev
+    let hStep := sourceStep n (Nat.lt_of_succ_le hNext)
+    exact simulation.advanceSegment n (states n) current.val.1 current.val.2
+      (states (n + 1)) hAt current.property hStep
+      (evidence.preserved.owned n (states n) hAt)
+      (evidence.preserved.stepUse n (states n) hAt (states (n + 1)) hStep)
+  let targetSub : (n : Nat) → n ≤ length →
+      {p : Nat × target.State // simulation.relation (states n) p.2} :=
+    Nat.rec (fun _ => initialEndpoint) (fun n previous hNext =>
+      let current := previous (Nat.le_of_succ_le hNext)
+      let advance := nextAt n current hNext
+      ⟨(advance.segment.last, advance.segment.states advance.segment.last),
+        advance.relatedAtEnd⟩)
+  let targetTime := fun n hn => (targetSub n hn).val.1
+  let targetAt := fun n hn => (targetSub n hn).val.2
+  refine ⟨targetTime, targetAt, ?_, ?_, ?_, ?_⟩
+  · rfl
+  · rfl
+  · intro n hn
+    exact (targetSub n hn).property
+  · intro n hn
+    let current := targetSub n (Nat.le_of_succ_le hn)
+    let advance := nextAt n current hn
+    refine ⟨advance.segment, ?_, ?_, ?_, ?_⟩
+    · change advance.segment.first = current.val.1
+      exact advance.beginsAt
+    · rfl
+    · change advance.segment.states advance.segment.first = current.val.2
+      rw [advance.beginsAt]
+      exact advance.startsAt
+    · exact advance.relatedAtEnd
+
+/-- Terminal correspondence after a segmented successful prefix. The target
+terminal callback is indexed by both the source step number and the actual
+target clock reached by the preceding segment chain. -/
+structure FiniteSegmentTerminalSimulation
+    {TargetResult TargetExhaust : Type}
+    (simulation : Tier1TraceSegmentSimulation evidence target) where
+  resultRel : TargetResult → Spec.ObservableValue .bits32 → Prop
+  validCut : target.State → Array target.Event → Nat → TargetExhaust → Prop
+  terminalStep : Nat → Nat → target.State →
+    Behavior target.Event TargetResult TargetExhaust → Prop
+  advanceTerminal : ∀ (n : Nat) (source : Spec.State .bits32)
+      (targetIndex : Nat) (targetState : target.State)
+      (sourceBehavior : Spec.Outcome .bits32),
+    Spec.atTime m policy oracle (Spec.start m entry args rt) n = .inr source →
+    simulation.relation source targetState →
+    Spec.step m policy oracle source = .inl sourceBehavior →
+    Spec.Owned m source (evidence.cuts n).vars (evidence.cuts n).slots base →
+    (∀ tr, Spec.step m policy oracle source = .inl (.goesWrong tr) →
+      Spec.ShapeGuard m source) →
+    ∃ targetBehavior, terminalStep n targetIndex targetState targetBehavior ∧
+      Behavior.Refines simulation.eventRel resultRel (validCut targetState)
+        targetBehavior sourceBehavior
+
+/-- Lift a finite source run, including its real terminal step, through the
+same nonempty target segments used by the infinite path theorem. -/
+theorem liftFiniteOutcome
+    {TargetResult TargetExhaust : Type}
+    (simulation : Tier1TraceSegmentSimulation evidence target)
+    (terminal : FiniteSegmentTerminalSimulation
+      (TargetResult := TargetResult) (TargetExhaust := TargetExhaust) simulation)
+    (length : Nat) (states : Nat → Spec.State .bits32)
+    (sourceStarts : states 0 = Spec.start m entry args rt)
+    (sourceAt : ∀ n, n ≤ length →
+      Spec.atTime m policy oracle (Spec.start m entry args rt) n = .inr (states n))
+    (sourceStep : ∀ n, n < length →
+      Spec.step m policy oracle (states n) = .inr (states (n + 1)))
+    (sourceStop : ∃ sourceBehavior,
+      Spec.step m policy oracle (states length) = .inl sourceBehavior)
+    {targetStart : target.State}
+    (initial : simulation.relation (Spec.start m entry args rt) targetStart) :
+    ∃ targetTime : ∀ n, n ≤ length → Nat,
+    ∃ targetAt : ∀ n, n ≤ length → target.State,
+      targetTime 0 (Nat.zero_le length) = 0 ∧
+      targetAt 0 (Nat.zero_le length) = targetStart ∧
+      (∀ n hn, simulation.relation (states n) (targetAt n hn)) ∧
+      (∀ n (hn : n + 1 ≤ length),
+        ∃ segment : FiniteTraceSegment target,
+          segment.first = targetTime n (Nat.le_of_succ_le hn) ∧
+          segment.last = targetTime (n + 1) hn ∧
+          segment.states segment.first = targetAt n (Nat.le_of_succ_le hn) ∧
+          simulation.relation (states (n + 1)) (segment.states segment.last)) ∧
+      ∃ sourceBehavior targetBehavior,
+        Spec.step m policy oracle (states length) = .inl sourceBehavior ∧
+        terminal.terminalStep length (targetTime length (Nat.le_refl _))
+          (targetAt length (Nat.le_refl _)) targetBehavior ∧
+        Behavior.Refines simulation.eventRel terminal.resultRel
+          (terminal.validCut (targetAt length (Nat.le_refl _)))
+          targetBehavior sourceBehavior := by
+  obtain ⟨targetTime, targetAt, startsTime, startsState, related, segments⟩ :=
+    simulation.liftFinitePrefix length states sourceStarts sourceAt sourceStep
+      initial
+  obtain ⟨sourceBehavior, stopped⟩ := sourceStop
+  let hAt := sourceAt length (Nat.le_refl _)
+  obtain ⟨targetBehavior, targetTerminal, refines⟩ := terminal.advanceTerminal
+    length (states length) (targetTime length (Nat.le_refl _))
+    (targetAt length (Nat.le_refl _)) sourceBehavior hAt
+    (related length (Nat.le_refl _)) stopped
+    (evidence.preserved.owned length (states length) hAt)
+    (evidence.preserved.guard length (states length) hAt)
+  exact ⟨targetTime, targetAt, startsTime, startsState, related, segments,
+    sourceBehavior, targetBehavior, stopped, targetTerminal, refines⟩
+
+/-- Segment lifting composes with the generic trace behavior classification. -/
+theorem liftPath_behavior_refines
+    {TargetResult TargetExhaust : Type}
+    (simulation : Tier1TraceSegmentSimulation evidence target)
+    {states : Nat → Spec.State .bits32}
+    (sourcePath : Spec.Path m policy oracle (Spec.start m entry args rt) states)
+    {targetStart : target.State}
+    (initial : simulation.relation (Spec.start m entry args rt) targetStart) :
+    ∃ chain : FiniteTraceSegmentChain target targetStart,
+      (∀ n, simulation.relation (states n)
+        ((chain.toPath).states (chain.endpoints n))) ∧
+      Spec.Runs m policy oracle (Spec.start m entry args rt)
+        ((specTracePath sourcePath).behavior
+          (Result := Spec.ObservableValue .bits32) (Exhaust := Empty)) ∧
+      Behavior.Refines simulation.eventRel (fun _ _ => True) (fun _ _ _ => False)
+        ((chain.toPath).behavior (Result := TargetResult) (Exhaust := TargetExhaust))
+        ((specTracePath sourcePath).behavior
+          (Result := Spec.ObservableValue .bits32) (Exhaust := Empty)) := by
+  obtain ⟨chain, related⟩ := simulation.liftPath sourcePath initial
+  refine ⟨chain, related, specPath_runs_exact sourcePath, ?_⟩
+  exact segmentedTracePath_behavior_refines
+    (TargetResult := TargetResult) (SourceResult := Spec.ObservableValue .bits32)
+    (TargetExhaust := TargetExhaust) (SourceExhaust := Empty)
+    chain (specTracePath sourcePath) simulation.eventRel
+    (fun n => by
+      have endpointRelated : simulation.relation (states n)
+          ((chain.segments n).states (chain.endpoints n)) := by
+        rw [← chain.toPath_at_endpoint]
+        exact related n
+      simpa [specTracePath, specTraceMachine] using simulation.observes endpointRelated)
+
+/-- Public filtered observations use the same nonempty finite-segment lifting. -/
+theorem liftPath_public_behavior_refines
+    {TargetResult TargetExhaust : Type}
+    (simulation : Tier1TraceSegmentSimulation evidence target)
+    {states : Nat → Spec.State .bits32}
+    (sourcePath : Spec.Path m policy oracle (Spec.start m entry args rt) states)
+    {targetStart : target.State}
+    (initial : simulation.relation (Spec.start m entry args rt) targetStart) :
+    ∃ chain : FiniteTraceSegmentChain target targetStart,
+      (∀ n, simulation.relation (states n)
+        ((chain.toPath).states (chain.endpoints n))) ∧
+      Spec.Runs m policy oracle (Spec.start m entry args rt)
+        ((specTracePath sourcePath).behavior
+          (Result := Spec.ObservableValue .bits32) (Exhaust := Empty)) ∧
+      Behavior.Refines simulation.publicEventRel (fun _ _ => True) (fun _ _ _ => False)
+        ((chain.toPath).behavior (Result := TargetResult) (Exhaust := TargetExhaust))
+        ((specPublicTracePath simulation.publicStepWorld sourcePath).behavior
+          (Result := TargetResult) (Exhaust := TargetExhaust)) := by
+  obtain ⟨chain, related⟩ := simulation.liftPath sourcePath initial
+  refine ⟨chain, related, specPath_runs_exact sourcePath, ?_⟩
+  exact segmentedTracePath_behavior_refines
+    (TargetResult := TargetResult) (SourceResult := TargetResult)
+    (TargetExhaust := TargetExhaust) (SourceExhaust := TargetExhaust)
+    chain (specPublicTracePath simulation.publicStepWorld sourcePath)
+    simulation.publicEventRel (fun n => by
+      have endpointRelated : simulation.relation (states n)
+          ((chain.segments n).states (chain.endpoints n)) := by
+        rw [← chain.toPath_at_endpoint]
+        exact related n
+      simpa [specPublicTracePath, specPublicTraceMachine] using
+        simulation.observesPublic endpointRelated)
+
+end Tier1TraceSegmentSimulation
 
 end Fir.Compiler.Simulation
