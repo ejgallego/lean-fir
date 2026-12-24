@@ -2226,7 +2226,7 @@ theorem ReuseSupported.structuredFlatProgram
       (targetValue ++ [.localSet resultIndex]) := by
   cases supported with
   | intro tokenId info updateHeader args argumentCode fieldKinds resultKind
-      evidence valueEq tagFits valueKind tokenCompiled argumentsCompiled
+      evidence valueEq tagFits _nullaryTagFits valueKind tokenCompiled argumentsCompiled
       resultCompiled operationWellFormed capacityFitting resultCompatible
       objectFieldsFit usizeFieldsFit scalarBytesFit =>
       have expectedCompiled :
