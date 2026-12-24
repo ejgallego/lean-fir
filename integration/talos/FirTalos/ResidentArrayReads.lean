@@ -1,6 +1,7 @@
 import Fir.Compiler.ArrayHost
 import Fir.Wasm.Concrete.SpecHeapCanonical
 import FirTalos.ConcreteResidentArray
+import FirTalos.ConcreteResidentNat
 
 set_option autoImplicit false
 
@@ -347,6 +348,53 @@ theorem blockMapped {s : MemoryState} {am : AddrMap} {a : Word32} {v : Value .bi
   | erased => simp at heap
   | _ => exact absurd rfl (word _)
 
+/-- What the host has read when it answers a request for the size. -/
+theorem countSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q : Request .bits32}
+    {h : Heap .bits32} {s t : MemoryState} {am : AddrMap} {args : Array ConcreteValue} {x : ConcreteValue}
+    {w z : Nat} {event : Option Observed} {word : Bool}
+    (op : readOp q.name = some (if word then .usize else .size)) (wf : q.wellFormed m)
+    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders h s am)
+    (memory : ResidentMemoryRel s mem) (vals : TraceRel (SpecValueRel am) args q.args)
+    (answer : arrayHost m q.name args s w = .ok x t z event) :
+    ∃ e a hdr, args.toList = [e, .word32 a] ∧ HeaderAt mem (UInt32.ofNat a.value) hdr ∧
+      ArrayHeader (UInt32.ofNat a.value) hdr ∧
+      arrayAnswer s w (.count hdr.aux1.toNat word) = .ok x t z event := by
+  obtain ⟨_, d, declared, _, params, _, _, _, _, typed⟩ := wf
+  have pairs := typed_pairs typed vals
+  unfold arrayHost at answer
+  rw [declared] at answer
+  simp only [op, Option.bind_some, ← params] at answer
+  split at answer
+  case isFalse => cases answer
+  split at answer
+  · cases answer
+  next r result =>
+  split at answer
+  case isFalse => cases answer
+  have whole : args.toList = (q.params.toList.zip args.toList).map Prod.snd := by
+    have sizes := (RC.bindParams_typed typed).1
+    have sizes' := vals.1
+    exact (List.map_snd_zip (by simp only [Array.length_toList]; omega)).symm
+  generalize q.params.toList.zip args.toList = l at result pairs whole
+  generalize q.params.toList.zip q.args.toList = l' at pairs
+  have shape : ∃ e p c b, l = [e, (p, c)] ∧ (hostReader s).array p c = some b ∧ r = .count b.1 word := by
+    cases word <;> unfold find at result <;> split at result <;> try contradiction
+    all_goals
+      obtain ⟨b, block, rfl⟩ := Option.map_eq_some_iff.mp result
+      exact ⟨_, _, _, b, rfl, block, rfl⟩
+  obtain ⟨e, p, c, ⟨n, f⟩, rfl, block, rfl⟩ := shape
+  cases pairs with
+  | cons _ pairs =>
+  cases pairs with
+  | cons both _ =>
+  obtain ⟨val, v, ok⟩ := both
+  simp only [hostReader] at block
+  split at block <;> try cases block
+  next a plain =>
+  obtain ⟨l, map⟩ := blockMapped val (checked_word (fun t e => plain t e) ok) block
+  obtain ⟨hdr, _, size, exact, bound, header⟩ := arrayHeader rel canonical map block
+  exact ⟨_, a, hdr, whole, headerAt memory exact bound, header, by rw [size]; exact answer⟩
+
 /-- Whenever the host answers `Array.usize`, the emitted function runs, returns
 the same word, and leaves the memory as the host does. -/
 theorem usize_implements {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat}
@@ -364,46 +412,130 @@ theorem usize_implements {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat}
       args.toList = [e, .word32 a] ∧ x = lane (.usize size) ∧
       ∀ erased, Wasm.TerminatesWith env module idx st (.i32 (UInt32.ofNat a.value) :: erased :: tail)
         (fun final values => final = st ∧ values = .i32 (UInt32.ofBitVec size) :: tail) := by
-  obtain ⟨_, d, declared, _, params, _, _, _, _, typed⟩ := wf
-  have pairs := typed_pairs typed vals
-  unfold arrayHost at answer
-  rw [declared, name] at answer
-  simp only [readOp, Option.bind_some, ← params] at answer
-  split at answer
-  case isFalse => cases answer
-  split at answer
-  · cases answer
-  next r result =>
-  split at answer
-  case isFalse => cases answer
-  have whole : args.toList = (q.params.toList.zip args.toList).map Prod.snd := by
-    have sizes := (RC.bindParams_typed typed).1
-    have sizes' := vals.1
-    exact (List.map_snd_zip (by simp only [Array.length_toList]; omega)).symm
-  generalize q.params.toList.zip args.toList = l at result pairs whole
-  generalize q.params.toList.zip q.args.toList = l' at pairs
-  unfold find at result
-  split at result <;> try contradiction
-  next e p c =>
-  cases pairs with
-  | cons _ pairs =>
-  cases pairs with
-  | cons both _ =>
-  obtain ⟨val, v, ok⟩ := both
-  obtain ⟨⟨n, f⟩, block, rfl⟩ := Option.map_eq_some_iff.mp result
+  obtain ⟨e, a, hdr, whole, at_, header, answer⟩ :=
+    countSlot (word := true) (by rw [name]; rfl) wf rel canonical memory vals answer
   simp only [arrayAnswer, TargetReply.ok.injEq] at answer
   obtain ⟨rfl, rfl, rfl, rfl⟩ := answer
-  simp only [hostReader] at block
-  split at block <;> try cases block
-  next a plain =>
-  have word := checked_word (fun t e => plain t e) ok
-  obtain ⟨l, map⟩ := blockMapped val word block
-  obtain ⟨hdr, _, size, exact, bound, header⟩ := arrayHeader rel canonical map block
-  refine ⟨rfl, rfl, rfl, _, a, _, whole, rfl, fun erased => ?_⟩
-  have eq : UInt32.ofBitVec (BitVec.ofNat 32 n) = hdr.aux1 := by
-    rw [← size]; apply UInt32.toNat_inj.mp; simp
+  refine ⟨rfl, rfl, rfl, e, a, _, whole, rfl, fun erased => ?_⟩
+  have eq : UInt32.ofBitVec (BitVec.ofNat 32 hdr.aux1.toNat) = hdr.aux1 := by
+    apply UInt32.toNat_inj.mp; simp
   rw [eq]
-  exact usize_runs adapted notImport found (headerAt memory exact bound) header
+  exact usize_runs adapted notImport found at_ header
+
+/-! ## `Array.size`
+
+The result is an immediate natural. The emitted code returns it through a
+scratch word at address 0 and then restores that word. -/
+
+abbrev sizer : Function := Fir.Wasm.Emit.ResidentArray.sizeFunction
+
+theorem size_shape : sizer.body =
+    requireArraySource sizer.params[1]!.1 ++
+      ResidentArray.loadArraySizeSourceProgram sizer.params[1]!.1 sizer.locals[0]!.1 ++
+      [.localGet sizer.locals[0]!.1, .localGet sizer.locals[0]!.1, .i32Add, .i32Const .uint32 1, .i32Add,
+        .localSet sizer.locals[1]!.1,
+        .i32Const .uint32 0, .i32Load .uint32 0, .localSet sizer.locals[2]!.1,
+        .i32Const .uint32 0, .localGet sizer.locals[1]!.1, .i32Store .uint32 0,
+        .i32Const .uint32 0, .i32Load .tagged 0, .localSet sizer.locals[3]!.1,
+        .i32Const .uint32 0, .localGet sizer.locals[2]!.1, .i32Store .uint32 0,
+        .localGet sizer.locals[3]!.1, .ret] := by
+  rfl
+
+def sizeProgram : Wasm.Program :=
+  requireArrayProgram 1 ++ (ResidentArray.loadArraySizeProgram 1 2 ++
+    ([.localGet 2, .localGet 2, .add, .const 1, .add] ++ ResidentNat.retypeRawObjectResultProgram 3 4 5))
+
+set_option maxRecDepth 2000 in
+theorem size_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function}
+    (adapted : FirTalos.function sm sizer = .ok tf) :
+    tf.body = sizeProgram ++ FirTalos.functionTerminal sm sizer := by
+  refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
+  have array : FirTalos.findFVar? (sizer.params.toList ++ sizer.locals.toList) sizer.params[1]!.1 = some 1 := by
+    decide
+  have size : FirTalos.findFVar? (sizer.params.toList ++ sizer.locals.toList) sizer.locals[0]!.1 = some 2 := by
+    decide
+  have raw : FirTalos.findFVar? (sizer.params.toList ++ sizer.locals.toList) sizer.locals[1]!.1 = some 3 := by
+    decide
+  have saved : FirTalos.findFVar? (sizer.params.toList ++ sizer.locals.toList) sizer.locals[2]!.1 = some 4 := by
+    decide
+  have result : FirTalos.findFVar? (sizer.params.toList ++ sizer.locals.toList) sizer.locals[3]!.1 = some 5 := by
+    decide
+  rw [size_shape]
+  simp [requireArraySource, requireArrayProgram, ResidentArray.loadArraySizeSourceProgram,
+    ResidentArray.loadArraySizeProgram, sizeProgram, ResidentNat.retypeRawObjectResultProgram,
+    FirTalos.instructions, FirTalos.instruction, array, size, raw, saved, result, Bind.bind, Except.bind, pure,
+    Except.pure, headerFlagsOffset, headerRefCountOffset, headerKindOffset, headerAux0Offset, headerAux1Offset,
+    headerAux2Offset, headerAux3Offset]
+
+theorem size_runs {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat} {hdr : Header} {a : UInt32}
+    {erased : Wasm.Value} {tail : List Wasm.Value}
+    (adapted : FirTalos.function sm sizer = .ok tf)
+    (notImport : module.imports[idx]? = none)
+    (found : module.funcs[idx - module.imports.length]? = some tf)
+    (at_ : HeaderAt st.mem a hdr) (ok : ArrayHeader a hdr) :
+    Wasm.TerminatesWith env module idx st (.i32 a :: erased :: tail)
+      (fun final values => final = st ∧ values = .i32 (hdr.aux1 + hdr.aux1 + 1) :: tail) := by
+  obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
+  apply FirTalos.Correctness.terminatesWith_of_wp_body_at notImport found
+  rw [size_adapted adapted]
+  have params : tf.params.length = 2 := by rw [paramsEq]; rfl
+  have locals_ : tf.locals.map Wasm.ValueType.zero = [.i32 0, .i32 0, .i32 0, .i32 0] := by rw [localsEq]; rfl
+  have results : tf.results.length = 1 := by rw [resultsEq]; rfl
+  have pages : 0 < st.mem.pages := by
+    apply Nat.pos_of_ne_zero
+    intro zero
+    have bound := at_.bound
+    rw [zero, Nat.zero_mul] at bound
+    have : headerBytes = 32 := rfl
+    omega
+  simp only [Wasm.Function.numParams, params, Wasm.Function.toLocals, locals_, List.take_succ_cons,
+    List.take_zero, List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
+  unfold sizeProgram
+  rw [List.append_assoc]
+  refine wp_requireArray (locals := ⟨[erased, .i32 a], [.i32 0, .i32 0, .i32 0, .i32 0], []⟩) (vs := [])
+    at_ ok rfl ?_
+  rw [List.append_assoc]
+  refine wp_field (i := 5) (locals := ⟨[erased, .i32 a], [.i32 0, .i32 0, .i32 0, .i32 0], []⟩) (vs := [])
+    at_ rfl rfl ?_
+  have room : ¬ st.mem.pages * 65536 < 4 := by omega
+  simp [ResidentNat.retypeRawObjectResultProgram, Wasm.Locals.set?, room,
+    ResidentMemoryRel.read32_write32_self, ResidentMemoryRel.write32_restore,
+    FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, params, results, UInt32.add_comm]
+
+/-- Whenever the host answers `Array.size`, the emitted function runs, returns
+the same immediate natural, and leaves the memory as the host does. -/
+theorem size_implements {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat}
+    {tables : ClosureTables} {m : Spec.Module} {q : Request .bits32} {h : Heap .bits32}
+    {s t : MemoryState} {am : AddrMap} {args : Array ConcreteValue} {x : ConcreteValue}
+    {w z : Nat} {event : Option Observed} {tail : List Wasm.Value}
+    (name : q.name = `Array.size) (wf : q.wellFormed m)
+    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders h s am)
+    (memory : ResidentMemoryRel s st.mem) (vals : TraceRel (SpecValueRel am) args q.args)
+    (answer : arrayHost m q.name args s w = .ok x t z event)
+    (adapted : FirTalos.function sm sizer = .ok tf)
+    (notImport : module.imports[idx]? = none)
+    (found : module.funcs[idx - module.imports.length]? = some tf) :
+    t = s ∧ z = w ∧ event = none ∧ ∃ e a v,
+      args.toList = [e, .word32 a] ∧ x = .word32 v ∧
+      ∀ erased, Wasm.TerminatesWith env module idx st (.i32 (UInt32.ofNat a.value) :: erased :: tail)
+        (fun final values => final = st ∧ values = .i32 (UInt32.ofNat v.value) :: tail) := by
+  obtain ⟨e, a, hdr, whole, at_, header, answer⟩ :=
+    countSlot (word := false) (by rw [name]; rfl) wf rel canonical memory vals answer
+  simp only [arrayAnswer] at answer
+  split at answer
+  case isFalse => cases answer
+  next fits =>
+  simp only [TargetReply.ok.injEq] at answer
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := answer
+  refine ⟨rfl, rfl, rfl, e, a, _, whole, rfl, fun erased => ?_⟩
+  have most : WordSize.bits32.maxTaggedPayload = 2147483647 := by decide
+  have eq : UInt32.ofNat (Word32.encodeImmediate hdr.aux1.toNat fits).value = hdr.aux1 + hdr.aux1 + 1 := by
+    apply UInt32.toNat_inj.mp
+    simp only [Word32.encodeImmediate, UInt32.toNat_add, UInt32.toNat_ofNat']
+    have : (1 : UInt32).toNat = 1 := rfl
+    omega
+  rw [eq]
+  exact size_runs adapted notImport found at_ header
 
 /-! ## `Array.ugetBorrowed` -/
 
