@@ -1041,12 +1041,32 @@ def fvarUsesOnlyInFalseGuardAlt (target guard : FVarId) (guarded : Bool)
   | .default code => fvarUsesOnlyInFalseGuard target guard guarded code
   | .alt _ _ _ h => nomatch h
 
+private def isCanonicalTobjectType (type : Expr) : Bool :=
+  match type with
+  | LCNF.ImpureType.tobject => true
+  | LCNF.ImpureType.object | LCNF.ImpureType.tagged
+  | LCNF.ImpureType.erased | LCNF.ImpureType.void
+  | LCNF.ImpureType.uint8 | LCNF.ImpureType.uint16 | LCNF.ImpureType.uint32
+  | LCNF.ImpureType.uint64 | LCNF.ImpureType.usize
+  | LCNF.ImpureType.float | LCNF.ImpureType.float32 => false
+  | _ => type == LCNF.ImpureType.tobject
+
+private def isCanonicalUInt8Type (type : Expr) : Bool :=
+  match type with
+  | LCNF.ImpureType.uint8 => true
+  | LCNF.ImpureType.object | LCNF.ImpureType.tagged | LCNF.ImpureType.tobject
+  | LCNF.ImpureType.erased | LCNF.ImpureType.void
+  | LCNF.ImpureType.uint16 | LCNF.ImpureType.uint32
+  | LCNF.ImpureType.uint64 | LCNF.ImpureType.usize
+  | LCNF.ImpureType.float | LCNF.ImpureType.float32 => false
+  | _ => type == LCNF.ImpureType.uint8
+
 /-- A `tobject` reset-join parameter whose live path is known to contain a heap object. -/
 def guardedObjectJoinParam (decl : LCNF.FunDecl .impure)
     (targetParam : LCNF.Param .impure) : Bool :=
-  targetParam.type == LCNF.ImpureType.tobject &&
+  isCanonicalTobjectType targetParam.type &&
     decl.params.any fun guardParam =>
-      guardParam.type == LCNF.ImpureType.uint8 &&
+      isCanonicalUInt8Type guardParam.type &&
         fvarUsesOnlyInFalseGuard targetParam.fvarId guardParam.fvarId false decl.value
 
 def joinParamAbiKind? (decl : LCNF.FunDecl .impure)
