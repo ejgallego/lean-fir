@@ -27,6 +27,7 @@ open private concat_size encodeInstructions_cons frameSections selectSections em
   constantCosts cost_le_sum SectionChoice functionEncodeContext
   from FirTalos.Binary.RoundTrip
 open private boundOk from FirTalos.HostedAdapterCoverage
+open private list_mapM_getElem? from FirTalos.HostedBackend
 
 /-- Every compiled binary up to this size decodes: 256 MiB. -/
 def maxBytes : Nat := 2 ^ 28
@@ -56,7 +57,7 @@ private theorem plain_ge {ctx : Context} {i : Fir.Wasm.Instruction} {bytes : Byt
   cases i <;> rw [encodeInstruction.eq_def] at ok <;>
     try (rcases plain with h | ⟨_, h⟩ <;> contradiction)
   all_goals
-    simp only [Bind.bind, Pure.pure, Except.bind, Except.pure] at ok
+    simp only [Pure.pure, Except.pure] at ok
     first
     | (cases ok; simp only [Array.size_append, List.size_toArray, List.length_cons]; omega)
     | (split at ok
@@ -392,14 +393,10 @@ structure Decoded (source : Fir.Wasm.Module) (bytes : ByteArray) (rows : List Wa
   parsed : decodeWasmModule bytes = .ok decoded
   layout : DecodedLayout source rows decoded
 
-/-- Every compiled binary of at most 256 MiB decodes, and the decoded module
-has the functions, memory, data, globals and exports of its source module. -/
-theorem compileBinary_decodes {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
-    {bytes : ByteArray} (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
-    (size : bytes.size ≤ maxBytes) :
-    ∃ source rows decoded, Decoded source bytes rows decoded := by
-  obtain ⟨source, closed, hasMemory, encoded⟩ :=
-    compileBinary_success_has_closed_encoded_module program entries bytes success
+theorem decodes_of_encoded {source : Fir.Wasm.Module} {bytes : ByteArray}
+    (closed : source.imports = #[]) (hasMemory : source.memory.isSome)
+    (encoded : encode source = .ok bytes) (size : bytes.size ≤ maxBytes) :
+    ∃ rows decoded, Decoded source bytes rows decoded := by
   have valid := encode_success_valid source bytes encoded
   have same := encode_eq_encodeValidated_of_valid source valid ▸ encoded
   obtain ⟨rows, translated⟩ := FirTalos.HostedSteps.functions_of_checked valid
@@ -409,7 +406,17 @@ theorem compileBinary_decodes {program : Fir.LeanIR.ImpureProgram} {entries : Ar
       (instructionsFit_of_size valid encoded closed size)
       (bounds_of_size same closed size).1 (.inr hasMemory)
   cases Except.ok.inj (encoded'.symm.trans same)
-  exact ⟨source, rows, decoded, valid, closed, hasMemory, encoded, translated, parsed, layout⟩
+  exact ⟨rows, decoded, valid, closed, hasMemory, encoded, translated, parsed, layout⟩
+
+/-- Every compiled binary of at most 256 MiB decodes, and the decoded module
+has the functions, memory, data, globals and exports of its source module. -/
+theorem compileBinary_decodes {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
+    {bytes : ByteArray} (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
+    (size : bytes.size ≤ maxBytes) :
+    ∃ source rows decoded, Decoded source bytes rows decoded := by
+  obtain ⟨source, closed, hasMemory, encoded⟩ :=
+    compileBinary_success_has_closed_encoded_module program entries bytes success
+  exact ⟨source, decodes_of_encoded closed hasMemory encoded size⟩
 
 /-- A compiled binary of at most 256 MiB gives an artifact for each requested
 entry. Coverage of the binary backend is then a question about the compiler. -/
@@ -422,5 +429,134 @@ theorem artifact_of_compileBinary {program : Fir.LeanIR.ImpureProgram} {entries 
   obtain ⟨_, _, decoded, d⟩ := compileBinary_decodes success size
   exact (FirTalos.Binary.CompilerExports.decodedArtifact_iff program entries entry member).mpr
     ⟨bytes, decoded, success, d.parsed⟩
+
+/-! ## Exported entries and their types -/
+
+/-- Export lookup with the physical type of the function. -/
+def typedExportLookup (bytes : ByteArray) (name : Lean.Name) :
+    Option (Nat × FirTalos.HostedAbi) := do
+  let decoded ← (decodeWasmModule bytes).toOption
+  let index ← decoded.findExport name.toString
+  let type ← decoded.funcSig? index
+  pure (index, type)
+
+private theorem find_named {names : List Lean.Name} {index : Lean.Name → Option Nat}
+    {name : Lean.Name} {i : Nat} (present : name ∈ names) (found : index name = some i)
+    (only : ∀ n ∈ names, n.toString = name.toString → n = name) :
+    ((names.filterMap fun n => (index n).map fun k =>
+        ({ name := n.toString, funcIdx := k } : Wasm.Export)).find?
+      (·.name = name.toString)).map (·.funcIdx) = some i := by
+  induction names with
+  | nil => cases present
+  | cons n rest ih =>
+    by_cases same : n = name
+    · subst n; simp [found]
+    · have different : n.toString ≠ name.toString := fun h => same (only n (by simp) h)
+      have later := ih ((List.mem_cons.mp present).resolve_left (Ne.symm same))
+        (fun m mem => only m (List.mem_cons_of_mem _ mem))
+      cases h : index n with
+      | none => simpa [h] using later
+      | some k => simpa [h, different] using later
+
+open private Lean.Name.needsNoEscape Lean.Name.toStringWithSep.maybeEscape
+  from Init.Data.ToString.Name
+
+private theorem simple_toString (s : String) (nonempty : 0 < s.utf8ByteSize)
+    (first : Lean.isIdFirst (s.front?.getD 'A') = true)
+    (rest : (s.toRawSubstring.drop 1).all Lean.isIdRest = true) :
+    (Lean.Name.mkSimple s).toString = s := by
+  have escaped : Lean.Name.escapePart s false = some s := by
+    simp [Lean.Name.escapePart, Lean.Name.needsNoEscape, nonempty, first, rest]
+  simp [Lean.Name.mkSimple, Lean.Name.toString, Lean.Name.toStringWithToken,
+    Lean.Name.toStringWithSep, Lean.Name.toStringWithSep.maybeEscape, escaped]
+
+private theorem resident_prefix : ∀ n ∈ (ResidentLinker.allocatorExports.push
+    ResidentPanicReport.resetName).toList, n.toString.startsWith "fir_" = true := by
+  have each (s : String) (nonempty : 0 < s.utf8ByteSize)
+      (first : Lean.isIdFirst (s.front?.getD 'A') = true)
+      (rest : (s.toRawSubstring.drop 1).all Lean.isIdRest = true)
+      (pre : s.startsWith "fir_" = true) :
+      (Lean.Name.mkSimple s).toString.startsWith "fir_" = true := by
+    rw [simple_toString s nonempty first rest]; exact pre
+  intro n member
+  simp only [ResidentLinker.allocatorExports, List.push_toArray, List.cons_append, List.nil_append,
+    List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl | rfl | rfl | rfl
+  · exact each "fir_heap_frontier" (by decide) (by cbv) (by cbv) (by cbv)
+  · exact each "fir_heap_set_frontier" (by decide) (by cbv) (by cbv) (by cbv)
+  · exact each "fir_heap_rewind" (by decide) (by cbv) (by cbv) (by cbv)
+  · exact each "fir_heap_alloc" (by decide) (by cbv) (by cbv) (by cbv)
+  · exact each "fir_panic_report_reset" (by decide) (by cbv) (by cbv) (by cbv)
+
+/-- No other export of a compiled module has the wire name of a requested entry. -/
+private theorem entry_name_unique {entries : Array Lean.Name} {entry n : Lean.Name}
+    (member : n ∈ ((entries.map Fir.Wasm.Symbol.binaryName ++
+      ResidentLinker.allocatorExports).push ResidentPanicReport.resetName).toList)
+    (same : n.toString = (Fir.Wasm.Symbol.binaryName entry).toString) :
+    n = Fir.Wasm.Symbol.binaryName entry := by
+  simp only [Array.toList_push, Array.toList_append, Array.toList_map, List.append_assoc,
+    List.mem_append, List.mem_map] at member
+  rcases member with ⟨e, _, rfl⟩ | resident
+  · rw [Fir.Wasm.Symbol.binaryName_inj same]
+  · have := resident_prefix n (by simpa using resident)
+    rw [same, (Fir.Wasm.Symbol.binaryName_separate entry).2] at this
+    cases this
+
+/-- Every requested entry of a compiled binary of at most 256 MiB resolves to
+the function of that name in the linked module, at its own physical type. -/
+theorem entry_resolves {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
+    {bytes : ByteArray} (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
+    (size : bytes.size ≤ maxBytes) :
+    ∃ source rows decoded, Decoded source bytes rows decoded ∧
+      ∀ entry ∈ entries, ∃ i fn, source.functions[i]? = some fn ∧
+        fn.name = Fir.Wasm.Symbol.binaryName entry ∧
+        typedExportLookup bytes (Fir.Wasm.Symbol.binaryName entry) =
+          some (i, FirTalos.symbolicFunctionAbi fn) := by
+  obtain ⟨source, _, closed, hasMemory, exports, encoded⟩ :=
+    FirTalos.Binary.CompilerExports.compileBinary_success_has_linked_output _ _ _ success
+  obtain ⟨rows, decoded, d⟩ := decodes_of_encoded closed hasMemory encoded size
+  refine ⟨source, rows, decoded, d, fun entry member => ?_⟩
+  have present : Fir.Wasm.Symbol.binaryName entry ∈ source.exports.toList := by
+    rw [exports]
+    simp only [Array.toList_push, Array.toList_append, Array.toList_map, List.mem_append, List.mem_map]
+    exact .inl (.inl ⟨entry, by simpa using member, rfl⟩)
+  obtain ⟨i, found, _⟩ :=
+    (moduleIndexAgreement_of_valid_closed source d.valid closed bytes encoded).exports _ present
+  obtain ⟨inside, named⟩ := Array.findIdx?_eq_some_iff_getElem.mp found
+  have atIndex : source.functions[i]? = some source.functions[i] := by simp [inside]
+  refine ⟨i, source.functions[i], atIndex, by simpa using named.1, ?_⟩
+  have resolved : decoded.findExport (Fir.Wasm.Symbol.binaryName entry).toString = some i := by
+    rw [Wasm.Module.findExport, d.layout.exports]
+    simp only [closed, Array.size_empty, Nat.zero_add]
+    exact find_named present found fun n mem same => entry_name_unique (exports ▸ mem) same
+  obtain ⟨row, rowAt, translated⟩ := list_mapM_getElem? d.translated
+    (index := i) (x := source.functions[i]) (by simp)
+  obtain ⟨_, _, _, _, _, _, _, decodedAt⟩ := d.layout.funcs i row rowAt
+  obtain ⟨params, _, results⟩ := FirTalos.Correctness.function_preserves_signature translated
+  have type : decoded.funcSig? i = some (FirTalos.symbolicFunctionAbi source.functions[i]) := by
+    simp [Wasm.Module.funcSig?, d.layout.imports, closed, decodedAt, params, results,
+      FirTalos.symbolicFunctionAbi]
+  simp [typedExportLookup, d.parsed, Except.toOption, resolved, type]
+
+/-- The binary backend with typed lookup has an artifact for each requested
+entry of a compiled binary of at most 256 MiB. -/
+theorem typedArtifact_of_compileBinary {program : Fir.LeanIR.ImpureProgram}
+    {entries : Array Lean.Name} {entry : Lean.Name} (member : entry ∈ entries) {bytes : ByteArray}
+    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
+    (size : bytes.size ≤ maxBytes) :
+    Nonempty (Fir.Compiler.CompiledArtifact
+      (Fir.Compiler.Contract.binaryBackend typedExportLookup) program entries entry) := by
+  obtain ⟨_, _, _, _, resolves⟩ := entry_resolves success size
+  have all : entries.all (fun e =>
+      (typedExportLookup bytes (Fir.Wasm.Symbol.binaryName e)).isSome) = true := by
+    rw [Array.all_eq_true_iff_forall_mem]
+    intro e mem
+    obtain ⟨_, _, _, _, found⟩ := resolves e mem
+    simp [found]
+  obtain ⟨i, fn, _, _, found⟩ := resolves entry member
+  refine ⟨⟨bytes, i, FirTalos.symbolicFunctionAbi fn, ?_, found⟩⟩
+  simp only [Fir.Compiler.Contract.binaryBackend, success, Bind.bind, Except.bind]
+  rw [all]
+  rfl
 
 end FirTalos.Binary.CompiledDecode
