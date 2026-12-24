@@ -46,7 +46,7 @@ Wasm32-specific lowering:
 FIR v2 separates four concerns that earlier attempts conflated:
 
 1. *Pipeline provenance:* how a module, its {bpref "decl-init-class"}[declaration init classes], and its initialization order are captured from Lean.
-2. *Module-level static typing:* {bpref "typed-impure-program-checker"}[], verified against an executable checker over the 439-entry validation corpus.
+2. *Module-level static typing:* {bpref "typed-impure-program-checker"}[], verified against an executable checker over the 443-entry validation corpus.
 3. *Behavioral soundness on actual compiler outputs:* {bpref "compiler-v2-refinement"}[] instantiating {bpref "artifact-refines"}[] and {bpref "no-exhaustion-within-headroom"}[] for one fixed {bpref "target-backend"}[`CompiledArtifact`] prior to any entry inputs, covering normal returns, defined failures, silent and reactive divergence, `goesWrong` prefixes, and run-evidenced resource exhaustion.
 4. *Separate concrete backend coverage:* {bpref "tier1-coverage"}[] proved per concrete backend rather than over an unconstrained abstract backend.
 

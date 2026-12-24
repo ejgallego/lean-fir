@@ -16,13 +16,23 @@ import Fir.Compiler.HeapBoxes
 import Fir.Compiler.HeapConstructors
 import Fir.Compiler.HeapPartialApply
 import Fir.Compiler.PrimitiveString
+import Fir.Compiler.LeafPrimitives
+import Fir.Compiler.PrimitiveTable
+import Fir.Compiler.PrimitiveHeap
+import Fir.Compiler.PrimitiveHost
 import Fir.Compiler.LiveBoundary
 import Fir.Wasm.Concrete.SpecHeapRead
 import FirTalos.Binary.CompilerImports
 import FirTalos.Binary.CompilerExports
+import FirTalos.Binary.CompiledDecode
+import FirTalos.Binary.CompiledTransport
+import FirTalos.Binary.CompiledAbi
+import FirTalos.Binary.HelperExports
+import FirTalos.Binary.CompiledEntry
 import FirTalos.HostedBackend
 import FirTalos.HostedSteps
 import FirTalos.HostedAllocation
+import FirTalos.HostedAllocateStep
 import FirTalos.HostedBindings
 import FirTalos.HostedConstants
 import FirTalos.HostedConstructors
@@ -33,6 +43,8 @@ import FirTalos.HostedReturn
 import FirTalos.HostedEntry
 import FirTalos.HostedScalarPrefix
 import FirTalos.HostedScalarModule
+import FirTalos.HostedScalarNullary
+import FirTalos.HostedNullaryContract
 import FirTalos.HostedDirect
 import FirTalos.HostedAdapterCoverage
 import FirTalos.HostedBoxes
@@ -48,10 +60,18 @@ import FirTalos.HostedReturnValidator
 import FirTalos.HostedReturnCoverage
 import FirTalos.HostedScalarCoverage
 import FirTalos.HostedReadContract
+import FirTalos.HostedReadResolver
+import FirTalos.HostedReadModule
 import FirTalos.HostedOracleBridge
 import FirTalos.HostedOracleRelated
 import FirTalos.HostedOracleTraps
+import FirTalos.HostedImportSequence
+import FirTalos.HostedIncrement
 import FirTalos.HostedCases
+import FirTalos.HostedCaseDefault
+import FirTalos.HostedCaseParameter
+import FirTalos.HostedCaseLowering
+import FirTalos.HostedCaseContract
 import FirTalos.HostedOperands
 import FirTalos.HostedSegments
 import FirTalos.Simulation
@@ -332,7 +352,8 @@ success remain open.
 An ordinary instruction that validates from a live stack has a successor.
 Checking an instruction or a list from an unreachable stack preserves
 unreachability, including through structured control flow. Full validation
-preservation under tail-call rewriting remains open.
+preservation under tail-call rewriting is discharged by
+{bpref "v2-tailcall-validation"}[].
 :::
 
 :::theorem "v2-hosted-literals" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.HeapRel.literal_call, FirTalos.HostedSteps.resolved_call, FirTalos.HostedSteps.all_literals, FirTalos.HostedSteps.LocalImage.assign, FirTalos.HostedSteps.literal_segment")
@@ -384,9 +405,9 @@ to recover the source declaration and the lowered body.
 Successful binary compilation produces an encoded module with memory and
 zero imports. Every successful decode of those bytes has zero imports.
 The import projection returns an empty list on a decoding error. This
-proves self-containment for a model using that projection. The separate
-positive decoding proof still requires successful adaptation and bounds
-on instructions and bytes. Compilation coverage remains open.
+proves self-containment for a model using that projection. Positive
+decoding for compiled binaries up to `maxBytes` is discharged by
+{bpref "v2-compiled-decode"}[]; compilation coverage remains open.
 :::
 
 :::theorem "v2-hosted-constructor" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.constructor_operands, FirTalos.HostedOperands.load_segment, FirTalos.HostedSteps.constructor_segment, FirTalos.HostedSteps.constructor_exhaustion")
@@ -425,12 +446,13 @@ The resolved step law then gives a total run. Other runtime keys still
 require their own return laws.
 :::
 
-:::theorem "v2-hosted-reads" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.object_projection_segment, FirTalos.HostedSteps.usize_projection_segment, FirTalos.HostedSteps.scalar_projection_segment, FirTalos.HostedSteps.unbox_segment, FirTalos.HostedSteps.isShared_segment")
+:::theorem "v2-hosted-reads" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ReadAfter, FirTalos.HostedSteps.object_projection_segment, FirTalos.HostedSteps.usize_projection_segment, FirTalos.HostedSteps.scalar_projection_segment, FirTalos.HostedSteps.unbox_segment, FirTalos.HostedSteps.isShared_segment")
 Object, word and scalar field projections, unboxing and the sticky
-reference-count test each execute three instructions. The proof connects
-the source read to the local load, resolved host call and destination
-write. It needs a represented receiver and successful compilation and
-adaptation. Object projection also requires a value-producing destination.
+reference-count test each execute three instructions (`ReadAfter` captures the
+post-read machine state). The proof connects the source read to the local
+load, resolved host call and destination write. It needs a represented
+receiver and successful compilation and adaptation. Object projection also
+requires a value-producing destination.
 :::
 
 :::theorem "v2-hosted-prefix" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.compileCode_let_inv, FirTalos.HostedSteps.CodeImage.advance_let, FirTalos.HostedSteps.CodeImage.elided, FirTalos.HostedSteps.CodeImage.advance_prefix")
@@ -477,8 +499,10 @@ The base heap relation can map a dead location and a live string to the
 same address. A two-borrowed-object declaration gives well-formed requests
 that the target then cannot distinguish. Restricting the map to live cells
 and using that signature yields an admissible, frugal host pair for the
-String equality table. This leaves composition with the other primitives
-and preservation of the live mapping at calls open.
+String equality table. Composition across the full leaf primitive table is
+discharged by {bpref "v2-leaf-primitive-table"}[] and
+{bpref "v2-leaf-primitive-host"}[]; non-leaf primitives (such as arrays)
+and preservation of the live mapping at calls remain open.
 :::
 
 :::theorem "v2-live-boundary" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.HeapRel.restrictAtClosed, Fir.Compiler.Primitives.live_start_iff, Fir.Compiler.Primitives.live_result_iff, Fir.Compiler.Primitives.live_roomy_start, Fir.Compiler.Primitives.live_artifact_iff, Fir.Compiler.Primitives.live_meets_contract_iff")
@@ -553,7 +577,9 @@ For each requested entry, the backend with index lookup supplies an
 artifact exactly when compilation produces bytes and Talos decodes them.
 Decoding success forces the encoded export names and indices to fit.
 The lookup returns a physical index and carries no signature evidence.
-A general decoder success proof and the resident ABI decision remain open.
+Bounded binary decoding and typed resident ABI preservation are discharged by
+{bpref "v2-compiled-decode"}[] and {bpref "v2-compiled-binary-abi"}[];
+binary compilation coverage remains open.
 :::
 
 :::theorem "v2-hosted-instance" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.initializeInstance, FirTalos.HostedSteps.readInstance, FirTalos.HostedSteps.initializeInstance_empty, FirTalos.HostedSteps.readInstance_empty, FirTalos.HostedSteps.readInstance_slotted, FirTalos.HostedSteps.returnMachine_slotted, FirTalos.HostedSteps.instanceRuns, FirTalos.HostedSteps.instanceRuns_slotted")
@@ -636,7 +662,7 @@ satisfies the public import condition and the behavioral contract for
 every hosted service policy, admissible source oracle and target oracle.
 :::
 
-:::theorem "v2-read-execution" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ReadAfter, FirTalos.HostedSteps.forward_step, FirTalos.HostedSteps.enum_step, FirTalos.HostedSteps.ReadBody, FirTalos.HostedSteps.ReadBody.run, FirTalos.HostedSteps.ReadBody.behavior")
+:::theorem "v2-read-execution" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.forward_step, FirTalos.HostedSteps.enum_step, FirTalos.HostedSteps.ReadBody, FirTalos.HostedSteps.ReadBody.run, FirTalos.HostedSteps.ReadBody.behavior")
 A read-only body may mix literals, immediate constructor tags, field
 projections, unboxing, sharing tests, persistent reference counts and
 a jump passing one value to a local join. Each operation preserves the
@@ -686,6 +712,70 @@ errors, refusal and panic preserve the pre-call trace and world.
 These statements concern a single selected import.
 :::
 
+:::theorem "v2-read-module-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Concrete.validatedResolverShapes_unconditional, FirTalos.Concrete.resolveHosts_ok_of_validated, FirTalos.HostedSteps.ReadProgram, FirTalos.HostedSteps.ReadProgram.meetsContract")
+Symbolic validation fixes the runtime import prefix and external import
+resolver shapes (covering both zero-result `void` and single-result externals),
+allowing `resolveHosts_ok_of_validated` to instantiate concrete hosts whenever
+each used runtime operation is supported. Every compiled `ReadProgram`
+therefore resolves its hosts, has empty initializers, and satisfies
+`MeetsContract` on every accepted regular read-only entry.
+:::
+
+:::theorem "v2-scalar-case-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.caseDefault_run, FirTalos.HostedSteps.caseDefault_lowered, FirTalos.HostedSteps.caseDefault_meetsContract, FirTalos.HostedSteps.ScalarCaseProgram, FirTalos.HostedSteps.ScalarCaseProgram.meetsContract")
+A two-arm `UInt8` scalar `cases` with a default arm lowers cleanly to a
+comparison and branch over parameters without imports or heap allocation.
+`ScalarCaseProgram.meetsContract` proves `MeetsContract` for every accepted
+regular entry in an import-free scalar-case module across every admissible
+oracle and hosted service policy.
+:::
+
+:::theorem "v2-scalar-any-arity" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ScalarBody.run_frame, FirTalos.HostedSteps.ScalarProgram.meetsContract_nullary, FirTalos.HostedSteps.ScalarProgram.compile_meetsContract_anyArity")
+Extends scalar-chain execution across ground and lazy nullary exports as well
+as regular entries of arbitrary arity: `ScalarBody.run_frame` preserves
+surrounding source frames (`.ground` and `.cache`), and
+`ScalarProgram.compile_meetsContract_anyArity` discharges `MeetsContract`
+and `PublicImported` for every compiled scalar export regardless of arity.
+:::
+
+:::theorem "v2-hosted-alloc-return" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.CodeImage.advance_referenceConstructor, FirTalos.HostedSteps.CodeImage.referenceConstructor_return")
+Lifts reference-constructor allocation into the `CodeImage` simulation at an
+arbitrary matched code boundary: `advance_referenceConstructor` executes the
+exact operand loads, allocation import, and destination write on the caller's
+target clock, extending the heap relation and address map, and
+`referenceConstructor_return` composes allocation with immediate return.
+:::
+
+:::theorem "v2-hosted-import-sequence" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.PublicCalls, FirTalos.HostedSteps.PublicCalls.run")
+Composes arbitrary finite sequences of returning public external imports where
+each call consumes its predecessor's result, threading the evolving heap,
+address map, world, and public observations through the hosted Wasm machine
+while preserving the operand stack below the argument.
+:::
+
+:::theorem "v2-hosted-increment" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.incrementStep_of_objectRel, FirTalos.HostedSteps.incrementStep_of_heapRel, FirTalos.HostedSteps.CodeImage.inc_hostInvocation_of_nonScalar, FirTalos.HostedSteps.CodeImage.inc_hostInvocation")
+Connects nonpersistent reference-count `inc` instructions to the generated
+hosted increment function for both object and checked erased (word-zero)
+operands, preserving the heap relation at the same address map and frontier
+within `CodeImage`.
+:::
+
+:::theorem "v2-leaf-primitive-table" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.leafMeaning, Fir.Compiler.Primitives.leafPrimitives, Fir.Compiler.Contract.Primitives.select, Fir.Compiler.Primitives.scalarPrimitives, Fir.Compiler.Primitives.scalar_stringDecEq")
+Constructs the private leaf-primitive table (`scalarPrimitives`) from Lean's
+own definitions over value contents (scalars, immediates, and non-recursive
+leaf heap objects), discharging the `Primitives` ownership, equivariance, and
+purity laws generically via `leafPrimitives`, supporting table composition
+with `Primitives.select`, and agreeing with `String.decEq`.
+:::
+
+:::theorem "v2-leaf-primitive-host" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.readObject_eq, Fir.Compiler.Primitives.allocateLeaf_placed, Fir.Compiler.Primitives.leafHost, Fir.Compiler.Primitives.leafHost_agrees, Fir.Compiler.Primitives.leafHost_room, Fir.Compiler.Primitives.leaf_hosts, Fir.Compiler.Primitives.scalar_hosts")
+Implements a generic Wasm32 `TargetOracle` (`leafHost`) for any leaf-primitive
+table by decoding declared argument types from linear memory (`readObject_eq`)
+and allocating fresh leaf results within charged heap bounds
+(`allocateLeaf_placed`, `leafHost_room`). `leaf_hosts` and `scalar_hosts`
+prove `Hosts` for every module and public host without extra signature
+assumptions.
+:::
+
 :::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, v2-source-preservation")
 *Open obligation (Track C).* Prove `Correct` for a hosted Talos
 model with the full oracle and public event policy. Lift instruction
@@ -695,7 +785,7 @@ public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[ve
 tests several behaviors on one compiled entry.
 :::
 
-:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths, v2-closed-runtime, v2-scalar-execution, v2-scalar-module, v2-runtime-laws, v2-hosted-box, v2-hosted-execution, v2-hosted-instance, v2-hosted-model, v2-scalar-contract, v2-regular-cache, v2-return-contract, v2-scalar-compiled-contract, v2-read-execution, v2-read-contract, v2-oracle-public-step, v2-hosted-case-arms, v2-related-oracle-step")
+:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths, v2-closed-runtime, v2-scalar-execution, v2-scalar-module, v2-runtime-laws, v2-hosted-box, v2-hosted-execution, v2-hosted-instance, v2-hosted-model, v2-scalar-contract, v2-regular-cache, v2-return-contract, v2-scalar-compiled-contract, v2-read-execution, v2-read-contract, v2-oracle-public-step, v2-hosted-case-arms, v2-related-oracle-step, v2-read-module-contract, v2-scalar-case-contract, v2-scalar-any-arity, v2-hosted-alloc-return, v2-hosted-import-sequence, v2-hosted-increment, v2-leaf-primitive-table, v2-leaf-primitive-host")
 Connect each checked instruction to the structured stepper. Use the heap
 budget at entry and maintain it through the run. Supply the local progress
 and observation obligations at every source step and at the return boundary.
@@ -734,6 +824,30 @@ recursive `lean_dec`), `elem` table remapping, and eliminating remaining
 `partial def`s in `Fir/Wasm/Emit/Resident*.lean`.
 :::
 
+:::theorem "v2-compiled-decode" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompiledDecode.maxBytes, FirTalos.Binary.CompiledDecode.decodes_of_encoded, FirTalos.Binary.CompiledDecode.compileBinary_decodes, FirTalos.Binary.CompiledDecode.artifact_of_compileBinary, FirTalos.Binary.CompiledDecode.typedExportLookup, FirTalos.Binary.CompiledDecode.entry_resolves, FirTalos.Binary.CompiledDecode.typedArtifact_of_compileBinary")
+Bounds source table sizes and instruction encodings by the emitted byte
+length so every compiled binary up to `maxBytes` (256 MiB) decodes cleanly
+(`compileBinary_decodes`), yielding both index-resolved and typed decoded
+exports (`typedExportLookup`, `entry_resolves`,
+`typedArtifact_of_compileBinary`).
+:::
+
+:::theorem "v2-compiled-transport" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompiledTransport.SameLookups, FirTalos.Binary.CompiledTransport.translated, FirTalos.Binary.CompiledTransport.agreement, FirTalos.Binary.CompiledTransport.initialStore_eq, FirTalos.Binary.CompiledTransport.run_eq, FirTalos.Binary.CompiledTransport.compileBinary_runs")
+Shows that the adapter and binary encoder compute identical symbolic
+validator control flow (`SameLookups`), establishing module agreement,
+identical initial Talos stores (`initialStore_eq`), and exact execution
+transport (`run_eq`, `compileBinary_runs`) from translated linked modules to
+decoded binary bytes.
+:::
+
+:::theorem "v2-compiled-binary-abi" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompiledAbi.linkModule_keeps, FirTalos.Binary.CompiledAbi.requested_of_resolved, FirTalos.Binary.HelperExports.linkModule_available, FirTalos.Binary.CompiledEntry.entry_defined, FirTalos.Binary.CompiledEntry.binary_abi")
+Proves that resident linking keeps every source function header intact
+(`linkModule_keeps`), adds only `fir_`-prefixed helpers
+(`linkModule_available`), guarantees every resolved requested entry has a
+lowered body (`entry_defined`), and preserves the exact source-level ABI on
+decoded binary exports (`binary_abi`).
+:::
+
 :::theorem "tier3-binary-end-to-end" (parent := "frontier") (owner := "wasm32") (uses := "tier3-wasm-host-elimination, wasm-binary-roundtrip, wasm-binary-transport")
 *Open obligation (Track D):* Compose resident linking, `Binary/RoundTrip`,
 `ClosedBinary`, and `Binary/Transport` to transport `ArtifactRefines` and
@@ -741,11 +855,13 @@ recursive `lean_dec`), `elem` table remapping, and eliminating remaining
 bytes (for private-primitive programs or explicit visible I/O channels).
 :::
 
-:::proof "tier3-binary-end-to-end" (uses := "v2-binary-imports, v2-decoded-exports")
-Connect import closure with behavior preservation for the decoded module.
-Binary coverage also needs a compatible signature for every resident
-primitive. The current name-based admission accepts a unary `Nat.add`
-whose call the resident linker rejects.
+:::proof "tier3-binary-end-to-end" (uses := "v2-binary-imports, v2-decoded-exports, v2-compiled-decode, v2-compiled-transport, v2-compiled-binary-abi")
+Connect import closure, bounded decoding, execution transport, and preserved
+binary export ABI ({bpref "v2-compiled-decode"}[],
+{bpref "v2-compiled-transport"}[], {bpref "v2-compiled-binary-abi"}[]) with
+resident host elimination. Binary coverage also needs a compatible signature
+for every resident primitive; the current name-based admission accepts a unary
+`Nat.add` whose call the resident linker rejects.
 :::
 
 # Track E: Future 64-bit native ISA backends (`arm64` and `x86_64`)

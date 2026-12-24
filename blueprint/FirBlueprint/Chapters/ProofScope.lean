@@ -19,7 +19,7 @@ tag := "proof-scope"
 
 Upstream compilation from Lean 4 source to Final Impure LCNF is owned by FRO
 colleagues. FIR assumes the following proposed upstream contract (pending FRO
-agreement on Q1–Q3 and `tests/verif/Verif/runtime/RC.lean`):
+agreement on the 6-item handshake in `docs/fro-handshake-questions.md`):
 
 * *Word-size-parametric semantics:* FRO proves `Lean → Final Impure LCNF`
   parametrically in `arch : WordSize` (`bits32` and `bits64`), composing with
@@ -51,7 +51,7 @@ and non-draft Blueprint targets.
   32-bit `UInt32` heap boxing or 32-bit `USize` wrapping, FIR v2 uses
   `integration/lcnf-c-wasm/` (`wasm32-wasip1` / Emscripten) as the ground-truth
   `bits32` differential oracle alongside V8 / Talos validation.
-* *Headline progress metric:* Real corpus coverage—the fraction of the 439
+* *Headline progress metric:* Real corpus coverage—the fraction of the 443
   validation corpus entries accepted by the sound executable
   {bpref "typed-impure-program-checker"}[] and verified end-to-end—not raw
   Blueprint node counts.

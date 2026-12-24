@@ -47,7 +47,7 @@ and Lean runtime research.
 *
   * *Counting Immutable Beans & Perceus*
   * Ullrich & de Moura (IFL 2019); Reinking, Xie, de Moura, Leijen (PLDI 2021)
-  * Governs Lean's borrowed references, precise RC insertion, and in-place `reset`/`reuse`. Auditing Lean `v4.37.0-rc2` (`ExpandResetReuse.lean`, `EmitC.lean`, `lean.h`) showed three requirements beyond textbook Perceus: (1) existential *ghost open-slot sets* in `HeapWF` (handling both `mkFastPath` early drops and omitted self-`oset`), (2) preserving initialized `usize`/`scalar` bytes on successful `reuse`, and (3) *sticky RC freezing* at `INT_MAX = 2^31 - 1` rather than trapping.
+  * Governs Lean's borrowed references, precise RC insertion, and in-place `reset`/`reuse`. Auditing Lean `v4.37.1` (originally audited on `v4.37.0-rc2`: `ExpandResetReuse.lean`, `EmitC.lean`, `lean.h`) showed three requirements beyond textbook Perceus: (1) existential *ghost open-slot sets* in `HeapWF` (handling both `mkFastPath` early drops and omitted self-`oset`), (2) preserving initialized `usize`/`scalar` bytes on successful `reuse`, and (3) *sticky RC freezing* at `INT_MAX = 2^31 - 1` rather than trapping.
 *
   * *Vellvm & Interaction Trees*
   * Xia et al. (POPL 2020); Zakowski et al. (ICFP 2021)

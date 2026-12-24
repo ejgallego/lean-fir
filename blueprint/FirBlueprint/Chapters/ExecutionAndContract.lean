@@ -118,11 +118,12 @@ external specs.
 
 # Open execution & oracle obligations (Track A)
 
-:::definition "v2-source-meter-oracle" (parent := "frontier") (owner := "semantics") (uses := "source-fuel-accounting, source-meter, external-replay-inclusion, v2-parametric-runtime")
+:::definition "v2-source-meter-oracle" (parent := "frontier") (owner := "semantics") (uses := "source-fuel-accounting, source-meter, external-replay-inclusion, v2-parametric-runtime, v2-parametric-step")
 *Open obligation (Track A):* Parameterize `SourceFuel`, `SourceSafety`,
 `SourceMeter`, and `ExternalReplay` by `arch : WordSize`, generalize
 `SourceMeter.Meter` to `(pre, post)` states (for response-sized external
-allocations), extend `ExternalReplay` to `definedFail` and divergence, and
-define `ExternalOracle.Admissible` separating public I/O from private runtime
-primitives with immutable before/after `ObservableValue` snapshots.
+allocations), and extend `ExternalReplay` to `definedFail` and divergence.
+(`ExternalOracle.Admissible`, separating public I/O from private runtime
+primitives with immutable before/after `ObservableValue` snapshots, is already
+landed in `Fir/LeanIR/Spec/`.)
 :::

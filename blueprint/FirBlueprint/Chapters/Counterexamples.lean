@@ -3,6 +3,7 @@ import VersoManual
 import VersoBlueprint
 import FirBlueprint.Chapters.WasmAndBinary
 import Fir.Compiler.TargetProbes
+import Fir.Compiler.PrimitiveHeadroom
 import FirTalos.Counterexamples.AddressSpaceZero
 import FirBlueprint.Targets.Admission
 
@@ -56,6 +57,14 @@ starts of legal inputs.
 Regression guard verifying that `ImpureType.ofExpr?` classifies all 12
 canonical `LCNF.ImpureType.*` constants (including `lcVoid`) and rejects
 non-empty universe lists.
+:::
+
+:::theorem "probe-nat-pow-not-frugal" (parent := "counterexamples") (owner := "root") (lean := "Fir.Compiler.Primitives.nat_pow_leaf, Fir.Compiler.Primitives.pow_answer, Fir.Compiler.Primitives.pow_not_frugal")
+Proves that `Frugal` forbids exhaustion on every related heap—including an
+already full linear memory—so any program declaring an allocating primitive
+such as `Nat.pow` has no frugal host (`pow_not_frugal`), making the contract's
+headroom clause vacuous for such primitives until headroom accounts for
+primitive allocation budgets.
 :::
 
 # Legacy v1 refutations and isolated draft holes

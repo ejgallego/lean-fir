@@ -44,7 +44,8 @@ fits within `arch.maxTaggedPayload` (`-1` maps to `2^31 - 1` on `bits32` and
 :::definition "object-layout-limits" (parent := "foundations") (owner := "semantics") (lean := "Fir.LeanIR.RcOverflowPolicy, Fir.LeanIR.ObjectLayoutLimits, Fir.LeanIR.ObjectLayoutLimits.leanC")
 `ObjectLayoutLimits` separates object-header and RC-overflow limits from
 `WordSize` so FRO's word-size-parametric semantics is not coupled to C-header
-constants. `ObjectLayoutLimits.leanC` matches Lean `v4.37.0-rc2` (`lean.h`):
+constants. `ObjectLayoutLimits.leanC` matches Lean `v4.37.1` (`lean.h`,
+originally audited on `v4.37.0-rc2`):
 heap constructor tags `0..243`, object fields `≤ 255`, scalar area `≤ 1023`
 bytes, and single-threaded sticky RC freezing past `INT_MAX = 2^31 - 1`.
 :::
@@ -108,14 +109,12 @@ steps and external-call suspension states.
 
 # Standalone FIR v2 Final Impure LCNF semantics (Track A1 landed)
 
-:::definition "v2-parametric-runtime" (parent := "semantics") (owner := "semantics") (lean := "Fir.LeanIR.Spec.Value, Fir.LeanIR.Spec.HeapObject, Fir.LeanIR.Spec.HeapCell, Fir.LeanIR.Spec.Runtime, Fir.LeanIR.Spec.State, Fir.LeanIR.Spec.step")
+:::definition "v2-parametric-runtime" (parent := "semantics") (owner := "semantics") (lean := "Fir.LeanIR.Spec.Value, Fir.LeanIR.Spec.HeapObject, Fir.LeanIR.Spec.HeapCell, Fir.LeanIR.Spec.Runtime, Fir.LeanIR.Spec.State")
 Standalone `WordSize`-parametric (`bits32` | `bits64`) Final Impure LCNF
-operational semantics (`Fir/LeanIR/Spec/`) at the `saveImpure` / `EmitC.lean`
-boundary: byte-addressed scalar areas, typed `box`/`unbox`, lexical
-non-recursive `jp`/`jmp`, raw `reset`/`reuse` rejected, heap-only `isShared`,
-known-count `dec.objs?`, all six `DeclInitClass` initialization rules,
-report-and-continue `panicCore`, and `.goesWrong` UB on uncovered `cases` and
-`.unreach`.
+machine values, heap cells, runtime state, and machine configurations
+(`Fir/LeanIR/Spec/`) at the `saveImpure` / `EmitC.lean` boundary:
+byte-addressed scalar areas, typed `box`/`unbox` values, lexical join-point
+closures, and six-class declaration initialization state.
 :::
 
 :::definition "v2-ghost-open-slot-heapwf" (parent := "semantics") (owner := "semantics") (lean := "Fir.LeanIR.Spec.OpenSlots, Fir.LeanIR.Spec.ResetPair, Fir.LeanIR.Spec.Ownership, Fir.LeanIR.Spec.HeapWF")
@@ -131,6 +130,16 @@ invariants.
 Policy-parameterized `ExclusivityPolicy` ("exclusive" allowed only when
 `rc == 1` and not persistent or frozen; "shared" always allowed) instantiated
 with `stickyRcPolicy` freezing single-threaded counts past
-`maxExactRC = 2^31 - 1` into `frozen : Bool`, matching Lean `v4.37.0-rc2` and
-eliminating 32-bit RC-overflow exhaustion across all targets.
+`maxExactRC = 2^31 - 1` into `frozen : Bool`, matching Lean `v4.37.1`
+(originally audited on `v4.37.0-rc2`) and eliminating 32-bit RC-overflow
+exhaustion across all targets.
+:::
+
+:::definition "v2-parametric-step" (parent := "semantics") (owner := "semantics") (lean := "Fir.LeanIR.Spec.step")
+Small-step operational transition `Fir.LeanIR.Spec.step` over the
+`WordSize`-parametric machine state and `ExclusivityPolicy`: lexical
+non-recursive `jp`/`jmp`, raw `reset`/`reuse` rejected, heap-only `isShared`,
+known-count `dec.objs?`, all six `DeclInitClass` initialization rules,
+report-and-continue `panicCore`, and `.goesWrong` UB on uncovered `cases` and
+`.unreach`.
 :::

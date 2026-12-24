@@ -11,7 +11,7 @@ tag := "evaluation-findings"
 %%%
 
 This chapter defines focused acceptance checks for evaluating Verso Blueprint
-(`vbp`) on FIR v2's ~55-node `autoDeps := true` compiler graph.
+(`vbp`) on FIR v2's 140-node `autoDeps := true` compiler graph.
 
 # BP-FIR-01. Clean build and source snapshots
 
