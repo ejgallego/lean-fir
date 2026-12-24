@@ -411,15 +411,16 @@ theorem relatedStart_exists {backend : TargetBackend .bits32}
     by simpa using len.symm,fun i a b => hx i (by simpa using b) (by simpa using a)⟩
 /-! ## 2. Host functions and private primitives -/
 
-/-- Bytes of an object in Wasm32, an upper bound. Arrays and byte arrays grow by
-doubling, so each element is charged twice. `reservedBytes` covers a capacity
-that the program asks for. -/
+/-- Bytes of an object in Wasm32, an upper bound. Arrays, byte arrays and strings
+grow by doubling, so each element is charged twice. The constant for strings
+also covers the 20 bytes that `USize.repr` reserves. `reservedBytes` covers a
+capacity that the program asks for. -/
 def objectBytes : Spec.HeapObject .bits32 → Nat
   | .ctor c => headerBytes + 4 * (c.objectFields.size + c.usizeFields.size) + c.scalarBytes.size + 8
   | .closure _ _ xs => align8 (headerBytes + captureSlotBytes * xs.size)
   | .array xs => headerBytes + 8 * xs.size + 16
   | .boxed _ | .opaque _ => headerBytes + 16
-  | .string s => headerBytes + s.utf8ByteSize + 16
+  | .string s => headerBytes + 2 * s.utf8ByteSize + 24
   | .natural n => headerBytes + Nat.log2 n / 8 + 16
   | .integer i => headerBytes + Nat.log2 i.natAbs / 8 + 16
   | .byteArray b => headerBytes + 2 * b.size + 16

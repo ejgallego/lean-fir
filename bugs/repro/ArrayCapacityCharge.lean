@@ -21,6 +21,17 @@ theorem push_covered (n : Nat) (xs : Array V) (size : xs.size = n + 1) :
 example : residentArrayAllocationBytes 1000 = 4032 ∧
     objectBytes (.array #[]) + reservedBytes ``Array.mkEmpty #[.erased, .tagged 1000] = 4048 := by decide
 
+/-- `ResidentString.expectedAllocationFunction`. -/
+def stringBlock (capacity : Nat) : Nat := align8 (headerBytes + capacity)
+
+/-- `String.append` reserves at most twice the length of the result. -/
+theorem append_covered (s : String) :
+    stringBlock (2 * s.utf8ByteSize) ≤ objectBytes (.string s) := by
+  simp only [stringBlock, align8, objectBytes, headerBytes]; omega
+
+/-- `USize.repr` reserves 20 bytes for every number. -/
+example : objectBytes (.string "0") = 58 ∧ stringBlock 20 = 56 := by decide
+
 /-! ## Still open: copies of shared arrays -/
 
 /-- A copy keeps the old capacity. Copying one element out of 1000 reserved
@@ -34,16 +45,3 @@ example (x : V) : objectBytes (.array #[x]) = 56 ∧ residentArrayAllocationByte
 example (xs : Array V) (size : xs.size = 11) :
     objectBytes (.array xs) < residentArrayAllocationBytes 42 := by
   simp only [objectBytes, headerBytes, size]; decide
-
-/-! ## Still open: strings -/
-
-/-- `ResidentString.expectedAllocationFunction`. -/
-def stringBlock (capacity : Nat) : Nat := align8 (headerBytes + capacity)
-
-/-- `String.append` reserves twice the length, and the charge counts it once. -/
-theorem append_uncharged (s : String) (big : 17 ≤ s.utf8ByteSize) :
-    objectBytes (.string s) < stringBlock (2 * s.utf8ByteSize) := by
-  simp only [stringBlock, align8, objectBytes, headerBytes]; omega
-
-/-- `USize.repr` reserves 20 bytes for every number. -/
-example : objectBytes (.string "0") = 49 ∧ stringBlock 20 = 56 := by decide

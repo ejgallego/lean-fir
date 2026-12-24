@@ -19,8 +19,8 @@ source heap does not record. `Contract.objectBytes` charged them by size only,
 so no host that allocates like the emitted helpers satisfied `Contract.Frugal`,
 and a run that `SmallRun` calls small could need any amount of memory.
 
-The contract now charges doubling for arrays and byte arrays, and counts the
-capacity that a program asks for. Copies of shared arrays and strings are open.
+The contract now charges doubling for arrays, byte arrays and strings, and counts
+the capacity that a program asks for. Copies of shared arrays are open.
 
 ## Minimal reproduction
 
@@ -28,12 +28,12 @@ capacity that a program asks for. Copies of shared arrays and strings are open.
 that the emitted code computes:
 
 - Covered now: `Array.push` on a full array, and `Array.mkEmpty 1000`.
+- Covered now: `String.append` reserves at most twice the length of the result,
+  and `USize.repr` always reserves 20 bytes.
 - Open: a copy of a shared array with one element and capacity 1000 allocates
   4032 bytes. The charge is 56.
 - Open: a push on a shared array with ten elements and capacity 20 reserves 42
   slots, which is more than twice the new size.
-- Open: `String.append` reserves twice the length. The charge is smaller from 17
-  bytes on. `USize.repr` always reserves 20 bytes, also for one digit.
 
 ## Exact commands
 
@@ -57,13 +57,15 @@ emitted helpers should satisfy them.
    keeps the old capacity, or doubles it. `ByteArray` copies do the same. One
    large reservation is allocated again for each copy. **Open, in the emitter.**
 4. `ResidentString.selectGrowthCapacity` doubles, and `USize.repr` reserves 20
-   bytes. **Open, in the contract:** strings are still charged by length.
+   bytes. **Covered:** `objectBytes` charges `headerBytes + 2 * n + 24` for a
+   string of `n` bytes.
 
 ## Proof or differential evidence
 
 The reproduction proves the arithmetic. `ContractProbes.reserved_covers` and
 `ContractProbes.doubled_covers` prove that the charge covers a requested
-capacity and up to `2 * n` slots for `n` elements. The capacities were found by
+capacity and up to `2 * n` slots for `n` elements. `ContractProbes.string_covers`
+does the same for strings. The capacities were found by
 reading the emitters. No program was run.
 
 ## Semantic impact
@@ -76,13 +78,10 @@ programs that use the open operations. The private host in
 ## Classification and triage
 
 The contract and the emitter disagreed about reserved memory. The maintainer
-chose to count requested capacity in the contract, which keeps Lean's behavior.
-Two steps remain:
-
-1. The emitter chooses the capacity of a copy of a shared array or byte array
-   from its size, with at most `2 * n` slots for `n` elements.
-2. The contract charges a string `headerBytes + 2 * n + 24` for `n` bytes. This
-   covers doubling and the 20 bytes of `USize.repr`. It needs the maintainer.
+chose to count requested capacity in the contract, and to charge strings for
+doubling. Both keep Lean's behavior. One step remains: the emitter chooses the
+capacity of a copy of a shared array or byte array from its size, with at most
+`2 * n` slots for `n` elements.
 
 ## Workaround
 

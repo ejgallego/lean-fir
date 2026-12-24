@@ -253,6 +253,12 @@ theorem doubled_covers (xs : Array (Spec.Value .bits32)) {cap : Nat} (le : cap �
     residentArrayAllocationBytes cap ≤ objectBytes (.array xs) := by
   simp only [residentArrayAllocationBytes, align8, objectBytes, headerBytes, target]; omega
 
+/-- The same for strings. The emitted code reserves at most twice the length, or
+20 bytes for a decimal number. -/
+theorem string_covers (s : String) {cap : Nat} (le : cap ≤ 2 * s.utf8ByteSize ∨ cap ≤ 20) :
+    align8 (headerBytes + cap) ≤ objectBytes (.string s) := by
+  simp only [align8, objectBytes, headerBytes]; omega
+
 def refuse : Primitives where
   meaning _ _ _ := .refuse ""
   admissible m := ⟨by simp,fun _ _ _ _ _ _ _ _ => rfl⟩
