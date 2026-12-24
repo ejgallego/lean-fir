@@ -14,15 +14,16 @@ assert.equal(report.summary.artifactExpectedFaultFixtures, 1);
 assert.equal(report.summary.artifactRejectedFixtures, 0);
 assert.equal(report.summary.readyArtifactFixtures, 45);
 assert.equal(report.summary.artifactSwitchReady, true);
-assert.equal(report.summary.sourceProbes, 16);
-assert.equal(report.summary.readySourceProbes, 16);
+assert.equal(report.summary.sourceProbes, 17);
+assert.equal(report.summary.readySourceProbes, 17);
+assert.ok(report.sourceProbes.some((probe) => probe.id === "source-large-nat-input" && probe.ready));
 assert.equal(report.summary.blockedSourceProbes, 0);
 assert.equal(report.summary.sourceProbeSwitchReady, true);
 assert.equal(report.summary.proofCoverageComplete, false);
 assert.ok(!report.notClaimed.some((claim) => claim.includes("source probe")));
 assert.ok(report.notClaimed.includes(
   "concrete execution of 30 ByteArray-backed shared validation products"));
-for (const id of ["delete-fault", "reference-counting"]) {
+for (const id of ["delete-fault", "max-immediate-tag-case", "reference-counting"]) {
   const fixture = report.artifactFixtures.find((item) => item.id === id);
   assert.equal(fixture?.status, "success");
   assert.equal(fixture?.ready, true);
