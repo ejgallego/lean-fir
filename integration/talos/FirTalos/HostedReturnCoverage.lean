@@ -89,42 +89,52 @@ private theorem translatedReturn {d : Spec.Decl} {x : FVarId} {fn : Fir.Wasm.Fun
   · simpa [arguments, args] using read
   · simp [results, outputs, compatibleLanes compat]
 
-private def ReturnRow (fn : Fir.Wasm.Function) : Prop :=
+section Tables
+
+variable {shape : Wasm.Function → Prop}
+
+/-- The lowering facts needed from one declaration, before assembling the
+module and assigning export indices. -/
+def CompilesRow (p : ImpureProgram) (shape : Wasm.Function → Prop) (d : Spec.Decl) : Prop :=
+  ∃ fn, lowerDeclWithClosureCandidates p #[] none d = .ok (some fn) ∧
+    (∀ m, validateFunction m fn = .ok ()) ∧
+    ∀ m f, function m fn = .ok f → shape f
+
+private def CheckedRow (shape : Wasm.Function → Prop) (fn : Fir.Wasm.Function) : Prop :=
   (∀ m, validateFunction m fn = .ok ()) ∧ (rewriteFunction fn).1 = fn ∧
     (∀ acc, fn.body.foldl collectRuntimeOpsFrom.collectInstruction acc = acc) ∧
-    ∀ m f, function m fn = .ok f → PhysicalReturn f
+    ∀ m f, function m fn = .ok f → shape f
 
-private theorem ReturnProgram.rows (fragment : ReturnProgram p) (supported : WasmSupported p)
+private theorem ScalarProgram.rows (fragment : ScalarProgram p)
+    (lowerRow : ∀ d ∈ p.decls, CompilesRow p shape d)
     (ds : List Spec.Decl) (included : ∀ d ∈ ds, d ∈ p.decls) :
     ∃ fs : List Fir.Wasm.Function,
       ds.filterMapM (lowerDeclWithClosureCandidates p #[] none) = .ok fs ∧
-      fs.map (·.name) = ds.map (·.name) ∧ ∀ f ∈ fs, ReturnRow f := by
+      fs.map (·.name) = ds.map (·.name) ∧ ∀ f ∈ fs, CheckedRow shape f := by
   induction ds with
   | nil => exact ⟨[], rfl, rfl, by simp⟩
   | cons d ds ih =>
     have member := included d (by simp)
-    obtain ⟨x, ret⟩ := fragment d member
-    obtain ⟨fn, result, validates⟩ := Coverage.lowerDecl_supported_return_validated
-      (cachedDeclarations := #[]) (closureCandidates? := none) supported member ret
-    obtain ⟨params, body, _, compiled, name, _, _, eq⟩ :=
-      Coverage.lowerDecl_return_success_fields ret result
-    subst body
+    obtain ⟨code, _, eq, chain⟩ := fragment d member
+    obtain ⟨fn, result, validates, translated⟩ := lowerRow d member
+    obtain ⟨_, _, _, _, _, _, _, _, compiled, _, name, _, _, _, body⟩ :=
+      Coverage.lowerDecl_code_success_fields eq result
+    rw [← body] at compiled
     obtain ⟨fs, rest, names, rows⟩ := ih fun a mem => included a (List.mem_cons_of_mem _ mem)
     refine ⟨fn :: fs, ?_, by simp [name, names], ?_⟩
     · rw [List.filterMapM_cons, result]
       simp [bind, Except.bind, rest, pure, Except.pure]
     · intro f mem
       rcases List.mem_cons.mp mem with rfl | tail
-      · exact ⟨validates, (ScalarBody.done x).unchanged compiled,
-          ScalarBody.no_runtime (.done x) compiled, translatedReturn supported member ret result⟩
+      · exact ⟨validates, chain.unchanged compiled, ScalarBody.no_runtime chain compiled, translated⟩
       · exact rows f tail
 
-private theorem ReturnProgram.functionTable (fragment : ReturnProgram p)
-    (supported : WasmSupported p) :
+private theorem ScalarProgram.functionTable (fragment : ScalarProgram p)
+    (lowerRow : ∀ d ∈ p.decls, CompilesRow p shape d) :
     ∃ fs : Array Fir.Wasm.Function,
       p.decls.filterMapM (lowerDeclWithClosureCandidates p #[] none) = .ok fs ∧
-      fs.toList.map (·.name) = p.decls.toList.map (·.name) ∧ ∀ f ∈ fs, ReturnRow f := by
-  obtain ⟨fs, rows, names, valid⟩ := fragment.rows supported p.decls.toList
+      fs.toList.map (·.name) = p.decls.toList.map (·.name) ∧ ∀ f ∈ fs, CheckedRow shape f := by
+  obtain ⟨fs, rows, names, valid⟩ := fragment.rows lowerRow p.decls.toList
     fun _ h => Array.mem_toList_iff.mp h
   rw [← Array.toList_filterMapM] at rows
   cases r : p.decls.filterMapM (lowerDeclWithClosureCandidates p #[] none) with
@@ -137,20 +147,21 @@ private theorem ReturnProgram.functionTable (fragment : ReturnProgram p)
 open Fir.Compiler.Coverage
 open private returnTableModule from FirTalos.ReturnShape
 
-private theorem ReturnProgram.raw (fragment : ReturnProgram mod.program)
-    (supported : WasmSupported mod.program) (unique : mod.program.NamesUnique) :
+private theorem ScalarProgram.raw (fragment : ScalarProgram mod.program)
+    (lowerRow : ∀ d ∈ mod.program.decls, CompilesRow mod.program shape d)
+    (unique : mod.program.NamesUnique) :
     ∃ fs : Array Fir.Wasm.Function,
       lower mod.program = .ok (returnTableModule fs) ∧ (fs.toList.map (·.name)).Nodup ∧
-      collectRuntimeOps fs = #[] ∧ ∀ f ∈ fs, ReturnRow f := by
-  obtain ⟨fs, rows, names, facts⟩ := fragment.functionTable supported
+      collectRuntimeOps fs = #[] ∧ ∀ f ∈ fs, CheckedRow shape f := by
+  obtain ⟨fs, rows, names, facts⟩ := fragment.functionTable lowerRow
   have closed : collectRuntimeOps fs = #[] := by
     unfold collectRuntimeOps collectRuntimeOpsFrom
     dsimp only
     rw [stable_fold (step := fun acc fn => fn.body.foldl
       collectRuntimeOpsFrom.collectInstruction acc) _ (fun fn mem => (facts fn mem).2.2.1 _)]
   refine ⟨fs, ?_, ?_, closed, facts⟩
-  · have empty := fragment.scalar.no_cache (mod := mod)
-    have ex := no_external fragment.scalar
+  · have empty := fragment.no_cache (mod := mod)
+    have ex := no_external fragment
     unfold externalRow at ex
     unfold lower lowerWithClosureTargetFilter
     simp only [Option.map, empty, rows, closed, bind, Except.bind]
@@ -162,7 +173,7 @@ private theorem ReturnProgram.raw (fragment : ReturnProgram mod.program)
 
 private theorem checkedPass {fs : Array Fir.Wasm.Function}
     (checked : validateModule (returnTableModule fs) = .ok ())
-    (rows : ∀ f ∈ fs, ReturnRow f) :
+    (rows : ∀ f ∈ fs, CheckedRow shape f) :
     ∃ result, eliminateDirectSelfCalls (returnTableModule fs) true = .ok result ∧
       result.module = returnTableModule fs := by
   have fixed : fs.map (fun fn => (rewriteFunction fn).1) = fs := by
@@ -175,9 +186,9 @@ private theorem checkedPass {fs : Array Fir.Wasm.Function}
   simp [checked]
 
 private theorem physicalTable {m : Fir.Wasm.Module} {ds : List Fir.Wasm.Function}
-    {fs : List Wasm.Function} (rows : ∀ d ∈ ds, ReturnRow d)
+    {fs : List Wasm.Function} (rows : ∀ d ∈ ds, CheckedRow shape d)
     (translated : ds.mapM (function m) = .ok fs) :
-    fs.length = ds.length ∧ ∀ f ∈ fs, PhysicalReturn f := by
+    fs.length = ds.length ∧ ∀ f ∈ fs, shape f := by
   induction ds generalizing fs with
   | nil =>
     simp [pure, Except.pure] at translated
@@ -204,13 +215,13 @@ open private returnExports from FirTalos.HostedReturnInterface
 
 private theorem physicalModule {fs : Array Fir.Wasm.Function}
     (checked : validateModule (returnTableModule fs) = .ok ())
-    (rows : ∀ f ∈ fs, ReturnRow f) :
+    (rows : ∀ f ∈ fs, CheckedRow shape f) :
     ∃ targets : List Wasm.Function, targets.length = fs.size ∧
-      (∀ f ∈ targets, PhysicalReturn f) ∧
+      (∀ f ∈ targets, shape f) ∧
       (({ funcs := targets, exports := returnExports fs } : Wasm.Module).validate = .ok () →
         ∃ a, adapt (returnTableModule fs) Fir.Wasm.Symbol.spelling = .ok a) := by
   obtain ⟨targets, ok, eq⟩ := adapt_of_checked Fir.Wasm.Symbol.spelling checked
-  have facts : ∀ f ∈ (returnTableModule fs).functions.toList, ReturnRow f :=
+  have facts : ∀ f ∈ (returnTableModule fs).functions.toList, CheckedRow shape f :=
     fun f h => rows f (Array.mem_toList_iff.mp h)
   obtain ⟨len, all⟩ := physicalTable facts ok
   refine ⟨targets, by simpa [returnTableModule] using len, all, ?_⟩
@@ -220,6 +231,36 @@ private theorem physicalModule {fs : Array Fir.Wasm.Function}
   · exact ⟨_,rfl⟩
   · rename_i message refused
     cases valid.symm.trans refused
+
+private theorem compiledTable {fs : Array Fir.Wasm.Function}
+    (raw : lower p = .ok (returnTableModule fs))
+    (checked : validateModule (returnTableModule fs) = .ok ())
+    (rows : ∀ f ∈ fs, CheckedRow shape f) :
+    lowerWithTailCalls p = .ok (returnTableModule fs) := by
+  obtain ⟨result, done, same⟩ := checkedPass checked rows
+  simp [lowerWithTailCalls, raw, Except.mapError, bind, Except.bind, pure, Except.pure, done, same]
+
+/-- A row-wise lowering proof and a physical validator suffice for the
+complete pipeline. A scalar body makes both tail-call rewriting and cache
+routing inert. The two concrete validators still run on the emitted module. -/
+theorem ScalarProgram.lowered_of_rows (fragment : ScalarProgram mod.program)
+    (unique : mod.program.NamesUnique)
+    (lowerRow : ∀ d ∈ mod.program.decls, CompilesRow mod.program shape d)
+    (validate : ∀ (fs : List Wasm.Function) (es : List Wasm.Export),
+      ({ funcs := fs, exports := es } : Wasm.Module).checkInterface = .ok () →
+      (∀ f ∈ fs, shape f) →
+      ({ funcs := fs, exports := es } : Wasm.Module).validate = .ok ()) :
+    ∃ source, lower mod.program = .ok source ∧ lowerWithTailCalls mod.program = .ok source ∧
+      source.initializers = #[] ∧
+      ∃ a, adapt source Fir.Wasm.Symbol.spelling = .ok a := by
+  obtain ⟨fs, raw, names, noCalls, rows⟩ := fragment.raw lowerRow unique
+  have checked : validateModule (returnTableModule fs) = .ok () :=
+    Coverage.validateReturnTable fs names noCalls (fun f h => (rows f h).1)
+  refine ⟨_, raw, compiledTable raw checked rows, rfl, ?_⟩
+  obtain ⟨targets, len, good, finish⟩ := physicalModule checked rows
+  exact finish (validate targets (returnExports fs) (checkReturnInterface fs targets len names) good)
+
+end Tables
 
 variable {entry : Name} {decl : Spec.Decl} {entries : Array Name}
 
@@ -264,16 +305,6 @@ theorem ReturnProgram.regular (fragment : ReturnProgram mod.program)
   split at valid <;> try contradiction
   split at valid <;> contradiction
 
-private theorem compiledTable {fs : Array Fir.Wasm.Function}
-    (raw : lower p = .ok (returnTableModule fs))
-    (checked : validateModule (returnTableModule fs) = .ok ())
-    (rows : ∀ f ∈ fs, ReturnRow f) :
-    lowerWithTailCalls p = .ok (returnTableModule fs) := by
-  obtain ⟨result, done, same⟩ := checkedPass checked rows
-  simp [lowerWithTailCalls, raw, Except.mapError, bind, Except.bind, pure, Except.pure, done, same]
-
-open private route_empty from FirTalos.HostedScalarModule
-
 /-- Source admission, unique names and the direct return shape suffice
 for lowering and both sides of the checked tail-call pass. -/
 theorem ReturnProgram.lowered (fragment : ReturnProgram mod.program)
@@ -281,13 +312,14 @@ theorem ReturnProgram.lowered (fragment : ReturnProgram mod.program)
     ∃ source, lower mod.program = .ok source ∧ lowerWithTailCalls mod.program = .ok source ∧
       source.initializers = #[] ∧
       ∃ a, adapt source Fir.Wasm.Symbol.spelling = .ok a := by
-  obtain ⟨fs, raw, names, noCalls, rows⟩ := fragment.raw supported unique
-  have checked : validateModule (returnTableModule fs) = .ok () :=
-    Coverage.validateReturnTable fs names noCalls (fun f h => (rows f h).1)
-  refine ⟨_, raw, compiledTable raw checked rows, rfl, ?_⟩
-  obtain ⟨targets, len, good, finish⟩ := physicalModule checked rows
-  apply finish
-  apply validateReturns targets (returnExports fs) (checkReturnInterface fs targets len names)
+  refine fragment.scalar.lowered_of_rows (shape := PhysicalReturn) unique ?_ ?_
+  · intro d member
+    obtain ⟨x, ret⟩ := fragment d member
+    obtain ⟨fn, result, validates⟩ := Coverage.lowerDecl_supported_return_validated
+      (cachedDeclarations := #[]) (closureCandidates? := none) supported member ret
+    exact ⟨fn, result, validates, translatedReturn supported member ret result⟩
+  intro fs es iface good
+  apply validateReturns fs es iface
   · intro f h
     obtain ⟨i, k, body, _, found, _⟩ := good f h
     obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp found
@@ -295,6 +327,8 @@ theorem ReturnProgram.lowered (fragment : ReturnProgram mod.program)
   · intro f h
     obtain ⟨i, k, body, locals, found, res⟩ := good f h
     exact checkReturnTypes _ _ i k body locals found res
+
+open private route_empty from FirTalos.HostedScalarModule
 
 /-- The hosted backend satisfies the coverage obligation on all
 direct-return modules and every admitted export set. -/
