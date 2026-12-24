@@ -438,10 +438,12 @@ theorem externalVoidFn_return_law (operation : ExternalOperation) :
 successful imported call. Concrete resolver lemmas later specialize that
 premise to the selected host function and its actual `HostFn.invoke`. -/
 
-/-- Atomic Wasm operations currently emitted around pure hosted calls. These
-operations update only the Wasm value stack or locals. -/
+/-- Atomic Wasm operations emitted around hosted calls and lazy cache guards.
+These operations update only the Wasm value stack, locals, or Wasm globals
+(never the host state). -/
 def hostedAtomic : Wasm.Instruction → Bool
-  | .localGet _ | .localSet _ | .const _ | .constI64 _ | .eq | .eqI64 | .unreachable => true
+  | .localGet _ | .localSet _ | .globalGet _ | .globalSet _
+  | .const _ | .constI64 _ | .eq | .eqI64 | .unreachable => true
   | _ => false
 
 private theorem hostedAtomic_emitted {inst : Wasm.Instruction}
@@ -459,39 +461,53 @@ private theorem execOne_hostedAtomic_preserves_host
     (accepted : hostedAtomic inst = true)
     (executed : Wasm.execOne 1 mod before locals inst env =
       .Fallthrough after nextLocals) : after.host = before.host := by
-  cases inst <;> try (change false = true at accepted; cases accepted)
-  · rename_i idx
-    unfold Wasm.execOne at executed
-    cases h : locals.get idx <;> rw [h] at executed <;> cases executed; rfl
-  · rename_i idx
-    unfold Wasm.execOne at executed
-    cases hv : locals.values with
-    | nil => rw [hv] at executed; cases executed
-    | cons v vs =>
-        rw [hv] at executed
-        dsimp only at executed
-        cases hs : locals.set? idx v <;> rw [hs] at executed <;> cases executed; rfl
-  · unfold Wasm.execOne at executed; cases executed; rfl
-  · unfold Wasm.execOne at executed; cases executed; rfl
-  · unfold Wasm.execOne at executed
-    cases hv : locals.values with
-    | nil => rw [hv] at executed; cases executed
-    | cons v1 rest1 =>
-        rw [hv] at executed
-        cases v1 <;> try cases executed
-        cases rest1 with
-        | nil => cases executed
-        | cons v2 rest2 => cases v2 <;> cases executed; rfl
-  · unfold Wasm.execOne at executed
-    cases hv : locals.values with
-    | nil => rw [hv] at executed; cases executed
-    | cons v1 rest1 =>
-        rw [hv] at executed
-        cases v1 <;> try cases executed
-        cases rest1 with
-        | nil => cases executed
-        | cons v2 rest2 => cases v2 <;> cases executed; rfl
-  · unfold Wasm.execOne at executed; cases executed
+  cases inst with
+  | localGet idx =>
+      unfold Wasm.execOne at executed
+      cases h : locals.get idx <;> rw [h] at executed <;> cases executed; rfl
+  | localSet idx =>
+      unfold Wasm.execOne at executed
+      cases hv : locals.values with
+      | nil => rw [hv] at executed; cases executed
+      | cons v vs =>
+          rw [hv] at executed
+          dsimp only at executed
+          cases hs : locals.set? idx v <;> rw [hs] at executed <;> cases executed; rfl
+  | globalGet idx =>
+      unfold Wasm.execOne at executed
+      cases hg : before.globals.globals[idx]? <;> rw [hg] at executed <;> cases executed; rfl
+  | globalSet idx =>
+      unfold Wasm.execOne at executed
+      cases hv : locals.values with
+      | nil => rw [hv] at executed; cases executed
+      | cons v vs =>
+          rw [hv] at executed
+          dsimp only at executed
+          cases hg : before.globals.globals[idx]? <;> rw [hg] at executed <;> cases executed; rfl
+  | const _ => unfold Wasm.execOne at executed; cases executed; rfl
+  | constI64 _ => unfold Wasm.execOne at executed; cases executed; rfl
+  | eq =>
+      unfold Wasm.execOne at executed
+      cases hv : locals.values with
+      | nil => rw [hv] at executed; cases executed
+      | cons v1 rest1 =>
+          rw [hv] at executed
+          cases v1 <;> try cases executed
+          cases rest1 with
+          | nil => cases executed
+          | cons v2 rest2 => cases v2 <;> cases executed; rfl
+  | eqI64 =>
+      unfold Wasm.execOne at executed
+      cases hv : locals.values with
+      | nil => rw [hv] at executed; cases executed
+      | cons v1 rest1 =>
+          rw [hv] at executed
+          cases v1 <;> try cases executed
+          cases rest1 with
+          | nil => cases executed
+          | cons v2 rest2 => cases v2 <;> cases executed; rfl
+  | unreachable => unfold Wasm.execOne at executed; cases executed
+  | _ => cases accepted
 
 theorem hostedAtomic_observation
     {mod : Wasm.Module} {env : Wasm.HostEnv Host}
