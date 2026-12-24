@@ -1,4 +1,5 @@
 import Fir.Compiler.ArrayHost
+import Fir.Wasm.Concrete.SpecHeapCanonical
 import FirTalos.ConcreteResidentArray
 
 set_option autoImplicit false
@@ -279,22 +280,15 @@ theorem usize_runs {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat} {hdr 
 open Fir.LeanIR Fir.LeanIR.Spec Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Primitives
 open Fir.Wasm.Concrete.SpecHeap
 
-/-- `HeapRel` reads the flags bit by bit and ignores the count of a persistent
-object. The emitted checks compare whole words, so they need the words that the
-allocator and the reference count operations write. -/
-def CanonicalHeaders (s : MemoryState) (am : AddrMap) : Prop :=
-  ∀ l a hdr, am l = some a → s.readLiveHeader a = .ok hdr →
-    heapBase ≤ a.value ∧ hdr.ExactWords s.memory a ∧ (hdr.persistent = true → hdr.refCount = 0)
-
 theorem arrayHeader {tables : ClosureTables} {s : MemoryState} {am : AddrMap} {h : Heap .bits32}
     {l : Location} {a : Word32} {n : Nat} {f : Nat → Option ConcreteValue}
-    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders s am) (map : am l = some a)
+    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders h s am) (map : am l = some a)
     (block : arrayBlock s a = some (n, f)) :
     ∃ hdr, s.readLiveHeader a = .ok hdr ∧ hdr.aux1.toNat = n ∧ hdr.ExactWords s.memory a ∧
       a.value + headerBytes ≤ s.memory.size ∧ ArrayHeader (UInt32.ofNat a.value) hdr := by
   obtain ⟨c, cell, live⟩ := rel.2 l a map
   obtain ⟨hdr, read, _, count, obj⟩ := rel.1.at_live cell live map
-  obtain ⟨base, exact, zero⟩ := canonical l a hdr map read
+  obtain ⟨base, exact, zero⟩ := canonical.header l c a hdr cell live map read
   obtain ⟨heap, _, alive, minimum, _, inside⟩ := MemoryState.PrefixExtension.readLiveHeader_facts s a hdr read
   have word : (UInt32.ofNat a.value).toNat = a.value :=
     UInt32.toNat_ofNat_of_lt' (by simpa [wordModulus] using a.isLt)
@@ -360,7 +354,7 @@ theorem usize_implements {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat}
     {s t : MemoryState} {am : AddrMap} {args : Array ConcreteValue} {x : ConcreteValue}
     {w z : Nat} {event : Option Observed} {tail : List Wasm.Value}
     (name : q.name = `Array.usize) (wf : q.wellFormed m)
-    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders s am)
+    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders h s am)
     (memory : ResidentMemoryRel s st.mem) (vals : TraceRel (SpecValueRel am) args q.args)
     (answer : arrayHost m q.name args s w = .ok x t z event)
     (adapted : FirTalos.function sm ResidentArray.usizeFunction = .ok tf)
@@ -539,7 +533,7 @@ theorem borrowedSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module}
     {h : Heap .bits32} {s t : MemoryState} {am : AddrMap} {args : Array ConcreteValue} {x : ConcreteValue}
     {w z : Nat} {event : Option Observed} {ti : ImpureType}
     (op : readOp q.name = some (.get true)) (index : q.params.toList[2]?.map paramType = some ti)
-    (wf : q.wellFormed m) (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders s am)
+    (wf : q.wellFormed m) (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders h s am)
     (memory : ResidentMemoryRel s mem) (vals : TraceRel (SpecValueRel am) args q.args)
     (answer : arrayHost m q.name args s w = .ok x t z event) :
     t = s ∧ z = w ∧ event = none ∧ Nonempty (Slot s mem am h args ti x) := by
@@ -628,7 +622,7 @@ theorem uget_implements {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat}
     {w z : Nat} {event : Option Observed} {tail : List Wasm.Value}
     (name : q.name = `Array.ugetBorrowed)
     (index : q.params.toList[2]?.map paramType = some (.scalar .usize)) (wf : q.wellFormed m)
-    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders s am)
+    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders h s am)
     (memory : ResidentMemoryRel s st.mem) (vals : TraceRel (SpecValueRel am) args q.args)
     (answer : arrayHost m q.name args s w = .ok x t z event)
     (adapted : FirTalos.function sm borrowed = .ok tf)
@@ -900,7 +894,7 @@ theorem getter_implements {sm : Fir.Wasm.Module} {tf tc th tl : Wasm.Function} {
     {w z : Nat} {event : Option Observed} {tail : List Wasm.Value}
     (name : q.name = `Array.getInternalBorrowed)
     (index : q.params.toList[2]?.map paramType = some .tobject) (wf : q.wellFormed m)
-    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders s am) (large : LargeNaturals h)
+    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders h s am) (large : LargeNaturals h)
     (memory : ResidentMemoryRel s st.mem) (vals : TraceRel (SpecValueRel am) args q.args)
     (answer : arrayHost m q.name args s w = .ok x t z event)
     (adapted : FirTalos.function sm getter = .ok tf)
