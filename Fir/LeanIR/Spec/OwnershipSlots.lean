@@ -141,16 +141,6 @@ theorem filled (tail : Reusing R m result J Γ x k) : Opened R m result J Γ x [
   intro base fr σ stack cont rt sc γ model eq res captured i _ ex
   rw [mask_empty]; exact tail stack cont rt sc γ model eq res captured (ex rfl)
 
-theorem eq_of_model (model : Models fund Γ γ) (post : Models fund Γ δ) (eq : env δ = env γ) :
-    δ = γ := by
-  induction model generalizing δ with
-  | nil => cases post; rfl
-  | cons _ _ _ ih =>
-    cases post with
-    | cons _ _ more =>
-      simp only [env,List.map_cons,List.cons.injEq,Prod.mk.injEq] at eq
-      rw [ih more eq.2,eq.1.2]
-
 theorem borrowSubset {act : Action} {frame : List Location} (model : Models fund Γ γ)
     (use : access act x Γ = some (u,Δ)) (post : Models fund Δ δ) (same : env δ = env γ) :
     ∀ i, i ∈ (locals δ frame).borrowed → i ∈ (locals γ frame).borrowed := by
@@ -266,18 +256,18 @@ def PendingStore (R : Assumptions a tier) (m : Module) (result : ImpureType) (J 
       Ready R m base ⟨.code (boundScope (boundScope sc tok.fvarId v) flag.fvarId (shareFlag true)) k,fr,rt⟩
         ⟨(⟨flag.fvarId,shareFlag true,.own 0⟩ :: ⟨tok.fvarId,v,.own 0⟩ :: δ) ++ σ,mask i slots⟩
 
-theorem replace {fs : Facts} {check : Bool} (soft : tier = true) (params : d.params = #[tok,flag])
+theorem replace {ls : LoanState} {check : Bool} (soft : tier = true) (params : d.params = #[tok,flag])
     (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
     (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8))
-    (diff : y ≠ x) (use : access .spend x (close Γ) = some (.object,Δ))
+    (diff : y ≠ x) (use : access .spend x (close ls.depth Γ) = some (.object,Δ))
     (rhs : e.value = .oproj j x) (ty : ImpureType.ofExpr? e.type = some t)
     (small : t ≠ .erased ∧ t ≠ .void) (valid : rcType t check)
     (nx : e.fvarId ≠ x) (ny : e.fvarId ≠ y)
     (tail : PendingStore R m result J Δ tok flag [j] d.value) :
     Edge R m result J Γ d x y true
-      (.let e (.dec e.fvarId 1 check false none (Reset.send d.fvarId x y true))) fs := by
-  intro base fr σ stack cont rt sc γ fund model eq res js _ _ ex
-  obtain ⟨γ',plain,sameEnv,sub,paid⟩ := discharge model (locals σ base).owned
+      (.let e (.dec e.fvarId 1 check false none (Reset.send d.fvarId x y true))) ls := by
+  intro base fr σ stack cont rt sc γ fund model eq res js _ stable _ ex
+  obtain ⟨γ',plain,sameEnv,sub,paid⟩ := discharge model stable
   obtain ⟨v,δ,seen,val,post,same,_,move⟩ := access_sound plain use
   have al := eq.trans (same.trans sameEnv).symm
   have read := sub _ _ seen
@@ -297,7 +287,7 @@ theorem replace {fs : Facts} {check : Bool} (soft : tier = true) (params : d.par
   let δ' : Locals a := ⟨e.fvarId,u,.moved⟩::⟨y,w,.own 0⟩::γ'
   let r := codeRoots m fr (δ' ++ σ) base
   have model' : Models (locals σ base).owned
-      (⟨e.fvarId,t,.moved⟩::⟨y,.scalar .uint8,.own 0⟩::close Γ) δ' :=
+      (⟨e.fvarId,t,.moved⟩::⟨y,.scalar .uint8,.own 0⟩::close ls.depth Γ) δ' :=
     .cons fieldTy (fun h => h.elim) (plain.own _ rfl)
   have al' : src.env = env δ' := congrArg ((e.fvarId,u)::·) (congrArg ((y,w)::·) (eq.trans sameEnv.symm))
   have move' : r.owned.Perm (i::(locals δ (locals σ base).owned).owned) := by

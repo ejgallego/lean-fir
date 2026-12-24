@@ -567,15 +567,16 @@ example {m : Module} {rt : Runtime .bits32} {caller o v h w} {q : Request .bits3
   fun post => by have e := post.bounds out; cases e
 
 
--- Capture the actual cross-lane controls, including the expanded sharing
--- test and the slow-path field retain emitted by the current compiler.
+-- Check the actual artifacts used by the two cross-lane controls, then
+-- independently check the compiler output at the same entry names.
+open Fir.Compiler.VerticalSliceBits32 Fir.Compiler.ControlReusePreservedScalar in
 run_cmd Lean.Elab.Command.liftCoreM do
-  for e in [``Fir.Compiler.VerticalSliceBits32.sliceEntry,
-      ``Fir.Compiler.ControlReusePreservedScalar.updateReuseBox] do
+  for (e,p) in [(sliceEntryName,sliceProgram),(reuseEntryName,reuseProgram)] do
     let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry e #[]
     for a in [WordSize.bits32,.bits64] do
-      if let .error reason := checkTier1Ownership a (Module.ofProgram art.program) e then
-        throwError "{e} at {repr a} failed ownership checking with {reason}"
+      for (label,code) in [("captured",p),("fresh",art.program)] do
+        if let .error reason := checkTier1Ownership a (Module.ofProgram code) e then
+          throwError "{label} {e} at {repr a} failed ownership checking with {reason}"
 
 namespace Records
 structure Cfg where
@@ -765,6 +766,17 @@ private def loop : Code := .let ⟨y,`y,object,.fap (name 0) #[.fvar j]⟩ (.ret
 #guard !(checkTier1Ownership .bits32 (descend (.return j)) (name 0)).isOk
 #guard !(checkTier1Ownership .bits32 (descend (.inc j 1 false false loop)) (name 0)).isOk
 
+-- A second projection may intervene before the retain. Returning the
+-- first field after releasing its parent requires exactly its own share.
+private def delayed (field : FVarId) (count : Nat) := one
+  (.let ⟨j,`first,object,.oproj 0 x⟩ (.let ⟨y,`second,object,.oproj 1 x⟩
+    (.inc field count false false (.dec x 1 false false none (.return j)))))
+
+#guard [WordSize.bits32,.bits64].all fun a =>
+  (checkTier1Ownership a (delayed j 1) (name 0)).isOk &&
+    checkModule a (delayed y 1) && !(checkTier1Ownership a (delayed y 1) (name 0)).isOk &&
+    checkModule a (delayed j 2) && !(checkTier1Ownership a (delayed j 2) (name 0)).isOk
+
 -- Two calls per level. Unfolding the callee at each site would take 2^200 visits.
 private def chain (n : Nat) : Module := Module.ofProgram ⟨Id.run do
   let mut ds := #[decl 0 (.return x)]
@@ -942,7 +954,7 @@ def audit : CoreM Unit := do
       IO.println s!"REJECT {c.id} | {why .bits32 ok32} | {why .bits64 ok64}"
   IO.println s!"Final Impure LCNF ({seen.length} entries, {cases.size} cases): bits32 {pass32}, bits64 {pass64}"
   reportOwnership "Strict" (326,560) strict.reverse
-  reportOwnership "Tier 1" (381,627) results.reverse
+  reportOwnership "Tier 1" (383,629) results.reverse
   unless seen.length == 443 && (seen.map Prod.fst).eraseDups.length == 443 &&
       resolved == 1 && pass32 == seen.length && pass64 == seen.length do
     throwError "review capture set, implementation substitutions and checker coverage"

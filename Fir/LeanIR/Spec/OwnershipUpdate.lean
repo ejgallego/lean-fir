@@ -12,6 +12,9 @@ variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier}
   {c : HeapCell a} {js : List Nat} {fast : Bool} {cs : LCNF.Cases .impure}
   {f : Name} {decl : Decl} {args : Array Arg} {v : Value a}
 
+/-- The sharing flag selects the path. The same invariant handles an empty
+reservation and any number of moved object fields. For an empty reservation
+exclusivity comes from the test. An open slot supplies it through ownership. -/
 def Update (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : Sites)
     (Γ : Context) (x y : FVarId) (fast : Bool) (js : List Nat) (k : Code) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
@@ -19,9 +22,10 @@ def Update (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : Site
       Models (locals σ base).owned Γ γ → sc.env = env γ → sc.result = some result →
       Captured J sc.joins sc.env → ∀ i, (fast → sc.get x = .ok (.object (.heap i))) →
       sc.get y = .ok (shareFlag fast) → (js ≠ [] → fast) →
+      (fast → js = [] → Unique rt sc x) →
       Ready R m base ⟨.code sc k,fr,rt⟩ ⟨γ ++ σ,mask i js⟩
 
-theorem openToken (ne : flag.fvarId ≠ tok.fvarId)
+theorem openToken (needed : js ≠ []) (ne : flag.fvarId ≠ tok.fvarId)
     (body : Update R m result J (ctx tok flag true Δ) tok.fvarId flag.fvarId true js k) :
     PendingStore R m result J Δ tok flag js k := by
   intro base fr σ stack cont rt sc δ i model eq res captured
@@ -31,26 +35,34 @@ theorem openToken (ne : flag.fvarId ≠ tok.fvarId)
   have post : Models (locals σ base).owned (ctx tok flag true Δ) dst :=
     (model.own tok.fvarId (show HasType v .object from rfl)).own _ rfl
   have al : scope.env = env dst := by simp [scope,boundScope,eq,env,dst]
-  apply body stack cont rt scope dst post al res captured.push.push i _ _ (by simp)
+  apply body stack cont rt scope dst post al res captured.push.push i _ _ (by simp) (fun _ eq => (needed eq).elim)
   · intro _
     simp [scope,boundScope,Scope.get,List.lookup,need,beq_eq_false_iff_ne.mpr (Ne.symm ne),v]
   · simp [scope,boundScope,Scope.get,need]
 
-theorem slowToken
-    (body : Update R m result J (ctx tok flag false Δ) tok.fvarId flag.fvarId false [] k) :
-    Consumer R m result J Δ tok flag false k := by
-  intro base fr σ stack cont rt sc δ v model eq res captured ty _
-  let scope := boundScope (boundScope sc tok.fvarId v) flag.fvarId (shareFlag false)
-  let dst : Locals a := ⟨flag.fvarId,shareFlag false,.own 0⟩ :: ⟨tok.fvarId,v,.own 0⟩ :: δ
-  have post : Models (locals σ base).owned (ctx tok flag false Δ) dst := (model.own _ ty).own _ rfl
+theorem closedToken (ne : flag.fvarId ≠ tok.fvarId)
+    (body : Update R m result J (ctx tok flag fast Δ) tok.fvarId flag.fvarId fast [] k) :
+    Consumer R m result J Δ tok flag fast k := by
+  intro base fr σ stack cont rt sc δ v model eq res captured ty ex
+  let scope := boundScope (boundScope sc tok.fvarId v) flag.fvarId (shareFlag fast)
+  let dst : Locals a := ⟨flag.fvarId,shareFlag fast,.own 0⟩ :: ⟨tok.fvarId,v,.own 0⟩ :: δ
+  have post : Models (locals σ base).owned (ctx tok flag fast Δ) dst := (model.own _ ty).own _ rfl
   have al : scope.env = env dst := by simp [scope,boundScope,eq,env,dst]
-  have ok := body stack cont rt scope dst post al res captured.push.push 0 (by simp)
-    (by simp [scope,boundScope,Scope.get,need]) (by simp)
+  have one : ∃ i, fast → scope.get tok.fvarId = .ok (.object (.heap i)) ∧ Unique rt scope tok.fvarId := by
+    by_cases b : fast
+    · obtain ⟨i,c,rfl,old,owner⟩ := ex b
+      have look : scope.get tok.fvarId = .ok (.object (.heap i)) := by
+        simp [scope,boundScope,Scope.get,List.lookup,need,beq_eq_false_iff_ne.mpr (Ne.symm ne)]
+      exact ⟨i,fun _ => ⟨look,i,c,look,old,owner⟩⟩
+    · exact ⟨0,fun h => (b h).elim⟩
+  obtain ⟨i,one⟩ := one
+  have ok := body stack cont rt scope dst post al res captured.push.push i (fun h => (one h).1)
+    (by simp [scope,boundScope,Scope.get,need]) (by simp) (fun h _ => (one h).2)
   rw [mask_empty] at ok; exact ok
 
 theorem declare (tail : Update R m result ((d,Γ.length)::J) Γ x y fast js k) :
     Update R m result J Γ x y fast js (.jp d k) := by
-  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok
+  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok unique
   apply ready
   intro _ p
   refine ⟨⟨γ ++ σ,mask i js⟩,.control (.jp ⟨stack.align (sc := extendJoin sc d) eq,
@@ -58,17 +70,17 @@ theorem declare (tail : Update R m result ((d,Γ.length)::J) Γ x y fast js k) :
   intro o _ next ev
   have run := code_step ev
   cases run
-  apply tail stack cont rt (extendJoin sc d) γ model eq res _ i token flag ok
+  apply tail stack cont rt (extendJoin sc d) γ model eq res _ i token flag ok unique
   have len : sc.env.length = Γ.length := by rw [eq,model.length]
   rw [← len]
   exact .cons d [] captured
 
 theorem choose (name : cs.discr = y) (use : access .read y Γ = some (t,Δ))
     (pick : Pick cs fast k)
-    (a1 : fast → js ≠ [] ∧ Opened R m result J Γ x js k)
+    (a1 : fast → Opened R m result J Γ x js k)
     (a2 : fast = false → Body R m result Γ k J) :
     Update R m result J Γ x y fast js (.cases cs) := by
-  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok
+  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok unique
   obtain ⟨v,_,r,_⟩ := access_sound model use
   rw [(operand r eq).lookup] at flag
   cases flag
@@ -77,8 +89,7 @@ theorem choose (name : cs.discr = y) (use : access .read y Γ = some (t,Δ))
   cases fast
   · have nil : js = [] := by apply Classical.byContradiction; intro h; cases ok h
     rw [nil,mask_empty]; exact a2 rfl stack cont rt sc γ model eq res captured
-  · exact (a1 rfl).2 stack cont rt sc γ model eq res captured i (token rfl)
-      (fun h => ((a1 rfl).1 h).elim)
+  · exact a1 rfl stack cont rt sc γ model eq res captured i (token rfl) (unique rfl)
 
 theorem extendToken {w : Value a} (ne : e.fvarId ≠ x) (get : sc.get x = .ok v) :
     (boundScope sc e.fvarId w).get x = .ok v := by
@@ -90,7 +101,7 @@ theorem immediate (soft : tier = true)
     (nx : e.fvarId ≠ x) (ny : e.fvarId ≠ y)
     (tail : Update R m result J (bind Γ e t) x y fast js k) :
     Update R m result J Γ x y fast js (.let e k) := by
-  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok
+  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok unique
   obtain ⟨g,v,rule,effect,val⟩ := rhs rt.heap sc γ σ model eq
   have imm := val.noLoc small
   have same : g = rt.heap := by cases effect <;> first | rfl | contradiction
@@ -104,7 +115,10 @@ theorem immediate (soft : tier = true)
   refine advanceTo (dst := ⟨(⟨e.fvarId,v,.own 0⟩ :: γ) ++ σ,mask i js⟩)
     (next := ⟨.code (boundScope sc e.fvarId v) k,fr,rt⟩) soft ?_ (stack.align align) ?_
     (tail stack cont rt _ _ post align res captured.push i (fun b => extendToken nx (token b))
-      (extendToken ny flag) ok)
+      (extendToken ny flag) ok (by
+        intro go nil
+        obtain ⟨l,c,look,get,ex⟩ := unique go nil
+        exact ⟨l,c,extendToken nx look,get,ex⟩))
   · intro o; simp only [step,advance,rule.run ty ck]; rfl
   · simp only [List.cons_append,locals,imm]
     refine ⟨⟨_,_,_,_,.refl,⟨rfl,fun _ i => .inl rfl,?_⟩,.refl⟩,pre.heap.permissions⟩
@@ -194,12 +208,12 @@ theorem releaseValue {check : Bool} {r : Roots}
   rw [atL] at found; cases found
   exact ⟨per.trans ex.1.1.2,frozen.trans ex.1.2,b,shape'.trans obj,lt⟩
 
-theorem drop {check : Bool} (soft : tier = true)
+theorem drop {check : Bool} (soft : tier = true) (hasSlots : fast → js ≠ [])
     (get : access .spend z Γ = some (t,Δ)) (valid : rcType t check)
     (keep : js ≠ [] → ∃ t Θ, access .spend x Δ = some (t,Θ))
     (tail : Update R m result J Δ x y fast js k) :
     Update R m result J Γ x y fast js (.dec z 1 check false none k) := by
-  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok
+  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok unique
   obtain ⟨v,δ,read,val,post,same,_,move⟩ := access_sound model get
   obtain ⟨repr,guard⟩ := rc_repr val valid
   have look := (operand read eq).lookup
@@ -230,7 +244,7 @@ theorem drop {check : Bool} (soft : tier = true)
     exact ⟨c,b,old,ex,obj,lt⟩) reserve noLoan (stack.backed post) repr guard (referenceFields pre.heap)
   refine advanceTo (dst := ⟨δ ++ σ,mask i js⟩)
     (next := ⟨.code sc k,fr,{rt with heap := g}⟩) soft ?_ (stack.align al) ?_
-    (tail stack cont _ sc δ post al res captured i token flag ok)
+    (tail stack cont _ sc δ post al res captured i token flag ok (fun h eq => (hasSlots h eq).elim))
   · intro o; simp [step,advance,runCode,look,act,ensure,Bind.bind,Except.bind,pure,Except.pure]
   · refine ⟨⟨_,_,_,_,.refl,⟨rfl,safe,fun w h => ?_⟩,.refl⟩,perm⟩
     rw [look] at h; cases h; exact paid
@@ -238,7 +252,7 @@ theorem drop {check : Bool} (soft : tier = true)
 theorem resume (stack : Stack m base fr σ) (cont : Returns R m base fr σ result)
     (model : Models (locals σ base).owned Δ δ) (align : sc.env = env δ) (res : sc.result = some result)
     (captured : Captured J sc.joins sc.env) (token : fast → sc.get x = .ok (.object (.heap i)))
-    (flag : sc.get y = .ok (shareFlag fast)) (ok : js ≠ [] → fast)
+    (flag : sc.get y = .ok (shareFlag fast)) (ok : js ≠ [] → fast) (hasSlots : fast → js ≠ [])
     (fit : edgeFits tier t u) (nx : e.fvarId ≠ x) (ny : e.fvarId ≠ y)
     (tail : Update R m result J (bind Δ e (boundType t u)) x y fast js k) (val : HasType v t) :
     Ready R m base ⟨.ret v,.bind sc e.fvarId u k :: fr,rt⟩ ⟨δ ++ σ,mask i js⟩ := by
@@ -269,7 +283,7 @@ theorem resume (stack : Stack m base fr σ) (cont : Returns R m base fr σ resul
     simp [step,advance,continueLet,ck,Bind.bind,Except.bind,pure,Except.pure] at act
     subst next
     exact tail stack cont _ _ _ post eq res captured.push i (fun h => extendToken nx (token h))
-      (extendToken ny flag) ok
+      (extendToken ny flag) ok (fun h eq => (hasSlots h eq).elim)
 
 theorem host {q : Request a} (soft : tier = true) (rule : HostRule m q) (mode : q.resultMode = .owned)
     (keep : Reserved (mask i js) (codeRoots m fr γ base).shares)
@@ -305,7 +319,7 @@ structure Import (m : Module) (f : Name) (decl : Decl) (t : ImpureType) : Prop w
   value : (t == .erased || t == .void) = false
   mode : (m.metaOf f).resultMode = .owned
 
-theorem send {survivors : Context} (soft : tier = true)
+theorem send {survivors : Context} (soft : tier = true) (hasSlots : fast → js ≠ [])
     (rhs : e.value = .fap f args) (ty : ImpureType.ofExpr? e.type = some u)
     (leaf : Import m f decl t) (fit : edgeFits tier t u)
     (pass : arguments Γ (callSignature tier decl.params.toList) args.toList = some Δ)
@@ -314,7 +328,7 @@ theorem send {survivors : Context} (soft : tier = true)
     (nx : e.fvarId ≠ x) (ny : e.fvarId ≠ y)
     (tail : Update R m result J (bind Δ e (boundType t u)) x y fast js k) :
     Update R m result J Γ x y fast js (.let e k) := by
-  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok
+  intro base fr σ stack cont rt sc γ model eq res captured i token flag ok unique
   obtain ⟨vs,δ,ls,ops,paid,post,same,move⟩ := arguments_sound model eq pass
   have align := eq.trans same.symm
   let r := locals (δ ++ σ) base
@@ -373,7 +387,7 @@ theorem send {survivors : Context} (soft : tier = true)
           ⟨rfl,decl,leaf.found,kind,rfl,leaf.ty,rfl,leaf.mode,_,good.bind,good.dispatch leaf.unique⟩,
           leafOk,leaf.value⟩
       exact host soft rule rfl safe (fun _ _ val =>
-        resume stack cont post align res captured token flag ok fit nx ny tail val)
+        resume stack cont post align res captured token flag ok hasSlots fit nx ny tail val)
     · apply readyWith
       intro _ _
       exact stopped soft (.argument leaf.found bad) fun o next h => by

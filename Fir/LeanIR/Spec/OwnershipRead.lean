@@ -132,17 +132,8 @@ theorem scalar {stp : ScalarType}
       (.inr (rhs.imp_right fun h => h.imp_right Or.inl)) ty ok) ?_
     exact fun o next e => ok (scalar_inv rhs ty op.lookup (code_step e)).1
 
-/-- The loan exists for exactly the interval between the projection and
-its consuming read or retain. Its backing is the original closed field. -/
-def Projected (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : Sites)
-    (Γ : Context) (d : LCNF.LetDecl .impure) (t : ImpureType) (k : Code) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
-    ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a) (w : Value a),
-      Models (locals σ base).owned Γ γ → sc.env = env γ → sc.result = some result →
-      Captured J sc.joins sc.env → HasType w t →
-      Ready R m base ⟨.code (boundScope sc d.fvarId w) k,fr,rt⟩
-        (cut ((⟨d.fvarId,w,.loan⟩ :: γ) ++ σ))
-
+/-- Extend the current cut with a loan, together with the checked
+constructor and the precise index and value of its field. -/
 theorem projectAt {fund} (soft : tier = true) (rhs : d.value = .oproj i x)
     (ty : ImpureType.ofExpr? d.type = some t) (small : t ≠ .erased ∧ t ≠ .void)
     (stack : Stack m base fr σ fund) (eq : sc.env = env γ) (read : Reads x v γ)
@@ -205,63 +196,5 @@ theorem projectAt {fund} (soft : tier = true) (rhs : d.value = .oproj i x)
         simp only [f,pure,Except.pure] at run
         apply ok; rw [rhs]
         exact ⟨obj,w,h,f,(continue_value small run).1⟩
-
-theorem project (soft : tier = true) (rhs : d.value = .oproj i x)
-    (ty : ImpureType.ofExpr? d.type = some t) (small : t ≠ .erased ∧ t ≠ .void)
-    (accessed : access .read x Γ = some (u,Δ))
-    (tail : Projected R m result J Γ d t k) : Body R m result Γ (.let d k) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
-  obtain ⟨v,_,read,_⟩ := access_sound model accessed
-  exact projectAt soft rhs ty small stack eq read fun w ty _ => tail stack cont rt sc γ w model eq res js ty
-
-theorem projectRetain {n : Nat} {check : Bool}
-    (valid : rcType t check)
-    (tail : Body R m result (⟨d.fvarId,t,.own n⟩::Γ) k J) :
-    Projected R m result J Γ d t (.inc d.fvarId (n+1) check false k) := by
-  intro base fr σ stack cont rt sc γ w model eq res js ty
-  have post : Models (locals σ base).owned (⟨d.fvarId,t,.own n⟩::Γ)
-      (⟨d.fvarId,w,.own n⟩::γ) := .cons ty (fun h => h.elim) model
-  have al : (boundScope sc d.fvarId w).env = env (⟨d.fvarId,w,.own n⟩::γ) :=
-    congrArg ((d.fvarId,w) :: ·) eq
-  have look : (boundScope sc d.fvarId w).get d.fvarId = .ok w := by simp [boundScope,Scope.get,need]
-  apply ready
-  intro _ p
-  refine ⟨cut ((⟨d.fvarId,w,.own n⟩ :: γ) ++ σ),.data (.inc
-    ⟨look,.here (by decide)⟩ (rc_repr ty valid).1 (Nat.succ_pos _) (rc_repr ty valid).2
-    (stack.dest post al) ?_),?_⟩
-  · simp only [codeRoots,stack.saved,List.cons_append]
-    cases h : w.loc? <;> simp [locals,h,tokens]
-  · intro o _ next e
-    have run := code_step e
-    simp only [runCode,look,Bind.bind,Except.bind] at run
-    cases h : retains rt.heap w (n+1) check <;> rw [h] at run
-    · contradiction
-    · cases run; exact tail stack cont _ _ _ post al res js.push
-
-theorem projectUnbox {e : LCNF.LetDecl .impure} {stp : ScalarType}
-    (soft : tier = true) (rhs : e.value = .unbox d.fvarId)
-    (ty : ImpureType.ofExpr? e.type = some (.scalar stp))
-    (tail : Body R m result (bind (⟨d.fvarId,t,.moved⟩::Γ) e (.scalar stp)) k J) :
-    Projected R m result J Γ d t (.let e k) := by
-  intro base fr σ stack cont rt sc γ w model eq res js val
-  have look : (boundScope sc d.fvarId w).get d.fvarId = .ok w := by simp [boundScope,Scope.get,need]
-  have view : ScalarRead e d.fvarId := .inr (.inr rhs)
-  have loan : Models (locals σ base).owned (⟨d.fvarId,t,.moved⟩::Γ)
-      (⟨d.fvarId,w,.moved⟩::γ) := .cons val (fun h => h.elim) model
-  apply readyWith
-  intro pre p
-  by_cases ok : ReadShape rt.heap w (.scalar stp) e.value
-  · obtain ⟨u,repr,run⟩ := scalar_run (m := m) (p := p) (fr := fr) (k := k) view ty look ok
-    have align : (boundScope (boundScope sc d.fvarId w) e.fvarId u).env =
-        env (⟨e.fvarId,u,.own 0⟩ :: ⟨d.fvarId,w,.moved⟩ :: γ) := by
-      simp [boundScope,eq,env]
-    have post := loan.own e.fvarId repr
-    apply readOnly run (stack.align align) _ (tail stack cont _ _ _ post align res js.push.push) soft pre
-    refine ⟨?_,fun i mem => .inr ⟨stack.backed post i mem,fun _ => rfl⟩⟩
-    simp only [codeRoots,stack.saved,List.cons_append]
-    cases h : w.loc? <;> simp [locals,h,repr.noLoc rfl]
-  · refine stopped soft (.read look (fun _ pt => pre.live (.here (by decide)) pt)
-      (.inr (.inr (.inr (.inl rhs)))) ty ok) ?_
-    exact fun o next act => ok (scalar_inv view ty look (code_step act)).1
 
 end Fir.LeanIR.Spec.RC

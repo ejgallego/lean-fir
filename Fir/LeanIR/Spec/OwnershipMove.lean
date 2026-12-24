@@ -17,17 +17,18 @@ inductive Take (fs : Facts) (x : FVarId) : List Nat → Context → Context → 
   | cons {js j Γ Δ Θ t z : _} : Take fs x js Γ Δ → j ∉ js → (⟨x,j,z⟩ : Field) ∈ fs →
       access (.inc 0) z Δ = some (t,Θ) → Take fs x (j::js) Γ Θ
 
-theorem Take.run (plan : Take fs x js Γ Δ) (stack : Stack m base fr σ)
+theorem Take.run {n : Nat} (plan : Take fs x js Γ Δ) (stack : Stack m base fr σ)
     (model : Models fund Γ γ) (eq : sc.env = env γ) (known : Known rt.heap sc fs)
+    (stable : Stable (locals σ base).owned n Γ γ)
     (look : sc.get x = .ok (.object (.heap i))) (old : rt.heap[i]? = some c) (ex : c.exclusive) :
-    ∃ δ, Models fund Δ δ ∧ env δ = env γ ∧
+    ∃ δ, Models fund Δ δ ∧ env δ = env γ ∧ Stable (locals σ base).owned n Δ δ ∧
       Ghost rt.heap noSlots (codeRoots m fr (γ ++ σ) base).shares (mask i js)
         (codeRoots m fr (δ ++ σ) base).shares ∧
       ∀ n ∈ js, ∃ b, c.object = .ctor b ∧ n < b.objectFields.size := by
   induction plan with
-  | nil => rw [mask_empty]; exact ⟨_,model,rfl,.refl,by simp⟩
+  | nil => rw [mask_empty]; exact ⟨_,model,rfl,stable,.refl,by simp⟩
   | @cons js j Γ Δ Θ t z tail fresh mem use ih =>
-    obtain ⟨δ,post,same,ghost,slots⟩ := ih model
+    obtain ⟨δ,post,same,stable',ghost,slots⟩ := ih model stable
     obtain ⟨l,cell,w,src,atL,read,field,b,shape⟩ := known _ mem
     change sc.get x = _ at src
     rw [look] at src; cases src
@@ -36,7 +37,7 @@ theorem Take.run (plan : Take fs x js Γ Δ) (stack : Stack m base fr σ)
     change sc.get z = _ at read
     rw [(operand seen (eq.trans same.symm)).lookup] at read; cases read
     change c.object.fields[j]? = some w at field
-    refine ⟨ε,next,eq'.trans same,?_,?_⟩
+    refine ⟨ε,next,eq'.trans same,stable'.accessed post use next eq',?_,?_⟩
     · have paid : (codeRoots m fr (ε ++ σ) base).shares =
           Spec.pay (codeRoots m fr (δ ++ σ) base).shares w :=
         tokenShares (by rw [stack.owners,stack.owners]; exact move)
@@ -83,17 +84,34 @@ theorem before {s : State a} {src dst : Cut a} (soft : tier = true)
   obtain ⟨al,⟨_,_,_,_,first,step,last⟩,rights⟩ := check.1 next act
   exact ⟨al,⟨_,_,_,_,ghost.trans first,step,last⟩,rights⟩
 
-theorem transfer (soft : tier = true) (params : d.params = #[tok,flag])
+/-- On leaving the projection segment, forget unpaid field loans. This
+changes no counts and keeps both retained shares and frame loans. -/
+theorem finish {ls : LoanState} (soft : tier = true)
+    (tail : Body R m result (close ls.depth Γ) k J) :
+    Segment R m result J Γ k ls := by
+  intro base fr σ stack cont rt sc γ fund model eq res captured _ stable _
+  obtain ⟨δ,plain,same,_,shares⟩ := discharge model stable
+  have al := eq.trans same.symm
+  apply before (dst := cut (δ ++ σ)) soft _ (stack.align al) _
+    (tail stack cont rt sc δ plain al res captured)
+  · change Ghost rt.heap noSlots (codeRoots m fr (γ ++ σ) base).shares
+      noSlots (codeRoots m fr (δ ++ σ) base).shares
+    unfold Roots.shares
+    rw [stack.owners,stack.owners,shares]
+    exact .refl
+  · exact fun _ => ⟨fun i mem => .inl (stack.backed plain i mem),by simp [noSlots]⟩
+
+theorem transfer {ls : LoanState} (soft : tier = true) (params : d.params = #[tok,flag])
     (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
     (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8))
-    (diff : y ≠ x) (plan : Take fs x js Γ Δ) (nonempty : js ≠ [])
-    (use : access .spend x (close Δ) = some (t,Θ))
+    (diff : y ≠ x) (plan : Take ls.facts x js Γ Δ) (nonempty : js ≠ [])
+    (use : access .spend x (close ls.depth Δ) = some (t,Θ))
     (tail : PendingStore R m result J Θ tok flag js d.value) :
-    Edge R m result J Γ d x y true (Reset.send d.fvarId x y true) fs := by
-  intro base fr σ stack cont rt sc γ fund model eq res captured _ known ex
+    Edge R m result J Γ d x y true (Reset.send d.fvarId x y true) ls := by
+  intro base fr σ stack cont rt sc γ fund model eq res captured _ stable known ex
   obtain ⟨i,c,get,old,exclusive⟩ := ex rfl
-  obtain ⟨δ,post,same,ghost,slots⟩ := plan.run stack model eq known get old exclusive
-  obtain ⟨ε,plain,align,_,shares⟩ := discharge post (locals σ base).owned
+  obtain ⟨δ,post,same,stablePost,ghost,slots⟩ := plan.run stack model eq known stable get old exclusive
+  obtain ⟨ε,plain,align,_,shares⟩ := discharge post stablePost
   have al := eq.trans (align.trans same).symm
   obtain ⟨v,η,read,_,final,same',_,move⟩ := access_sound plain use
   have look := (operand read al).lookup

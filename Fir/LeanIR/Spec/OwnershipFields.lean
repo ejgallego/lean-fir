@@ -18,22 +18,77 @@ def settle : Role → Role
   | .loan (n+1) => .own n
   | r => r
 
-def close (Γ : Context) := Γ.map fun b => {b with role := settle b.role}
+theorem eq_of_model (model : Models fund Γ γ) (post : Models frame Γ δ) (eq : env δ = env γ) :
+    δ = γ := by
+  induction model generalizing δ with
+  | nil => cases post; rfl
+  | cons _ _ _ ih =>
+    cases post with
+    | cons _ _ more =>
+      simp only [env,List.map_cons,List.cons.injEq,Prod.mk.injEq] at eq
+      rw [ih more eq.2,eq.1.2]
 
-theorem discharge (model : Models fund Γ γ) (frame : List Location) :
-    ∃ δ, Models frame (close Γ) δ ∧ env δ = env γ ∧ Subreads γ δ ∧
+/-- Only the prefix introduced by this segment borrows from local paths.
+The suffix still has its original frame backing, even after a retain. -/
+def Stable (frame : List Location) (n : Nat) (Γ : Context) (γ : Locals a) :=
+  Models frame (Γ.drop n) (γ.drop n)
+
+theorem Stable.accessed {n : Nat} {act : Action} (base : Stable frame n Γ γ)
+    (model : Models fund Γ γ) (use : access act x Γ = some (t,Δ))
+    (post : Models fund Δ δ) (same : env δ = env γ) : Stable frame n Δ δ := by
+  induction model generalizing n Δ δ with
+  | nil => contradiction
+  | @cons y v u r Γ γ ty loan model ih =>
+    cases n with
+    | zero =>
+      obtain ⟨_,_,_,_,out,eq,_⟩ := access_sound (show Models frame _ _ from base) use
+      have sameOut := eq_of_model post out (eq.trans same.symm)
+      subst_vars
+      exact out
+    | succ n =>
+      by_cases h : x = y
+      · subst y
+        cases adj : adjust act u r with
+        | none => simp [access,adj] at use
+        | some s =>
+          simp [access,adj] at use; obtain ⟨rfl,rfl⟩ := use
+          cases post with
+          | cons _ _ post =>
+            simp only [env,List.map_cons,List.cons.injEq] at same
+            simp only [Stable,List.drop_succ_cons,eq_of_model model post same.2]
+            exact base
+      · cases rest : access act x Γ with
+        | none => simp [access,h,rest] at use
+        | some pair =>
+          obtain ⟨w,E⟩ := pair
+          simp [access,h,rest] at use; obtain ⟨rfl,rfl⟩ := use
+          cases post with
+          | cons _ _ post =>
+            simp only [env,List.map_cons,List.cons.injEq] at same
+            exact ih (n := n) base rest post same.2
+
+def close : Nat → Context → Context
+  | 0, Γ => Γ
+  | _+1, [] => []
+  | n+1, b :: Γ => {b with role := settle b.role} :: close n Γ
+
+theorem discharge {n : Nat} (model : Models fund Γ γ) (stable : Stable frame n Γ γ) :
+    ∃ δ, Models frame (close n Γ) δ ∧ env δ = env γ ∧ Subreads γ δ ∧
       (locals δ frame).owned = (locals γ frame).owned := by
-  induction model with
-  | nil => exact ⟨[],.nil,rfl,fun _ _ h => h,rfl⟩
+  induction model generalizing n with
+  | nil => cases n <;> exact ⟨[],.nil,rfl,fun _ _ h => h,rfl⟩
   | @cons x v t r Γ γ ty _ _ ih =>
-    obtain ⟨δ,post,eq,sub,owned⟩ := ih
-    refine ⟨⟨x,v,settle r⟩::δ,.cons ty ?_ post,congrArg ((x,v)::·) eq,?_,?_⟩
-    · rcases r with _ | (_|n) | n <;> exact fun h => h.elim
-    · intro z w read
-      cases read with
-      | here live => exact .here (fun e => live (by rw [e]; rfl))
-      | there ne prev => exact .there ne (sub _ _ prev)
-    · rcases r with _ | (_|n) | n <;> cases e : v.loc? <;> simp [settle,locals,e,owned]
+    cases n with
+    | zero => exact ⟨_,stable,rfl,fun _ _ h => h,rfl⟩
+    | succ n =>
+      obtain ⟨δ,post,eq,sub,owned⟩ := ih (n := n) stable
+      refine ⟨⟨x,v,settle r⟩::δ,.cons ty ?_ post,congrArg ((x,v)::·) eq,?_,?_⟩
+      · rcases r with _ | (_|n) | n <;> exact fun h => h.elim
+      · intro z w read
+        cases read with
+        | here live => exact .here (fun e => live (by rw [e]; rfl))
+        | there ne prev => exact .there ne (sub _ _ prev)
+      · rcases r with _ | (_|n) | n <;> cases e : v.loc? <;> simp [settle,locals,e,owned]
 
 def Backing (h : Heap a) (roots fund : List Location) : Prop :=
   ∀ i ∈ fund, Backed h {owned := roots} i
@@ -112,28 +167,66 @@ theorem Known.push {fs : Facts} (known : Known h sc fs) (z : FVarId) (v : Value 
   exact ⟨i,c,w,by simpa [boundScope,Scope.get,List.lookup,beq_eq_false_iff_ne.mpr hf.2.2] using old,
     cell,by simpa [boundScope,Scope.get,List.lookup,beq_eq_false_iff_ne.mpr hf.2.1] using look,field⟩
 
-variable {fs : Facts}
+/-- Retaining, including saturation, leaves every field value unchanged. -/
+theorem Known.retain {fs : Facts} {n check} (known : Known h sc fs)
+    (run : retains h v n check = .ok g) : Known g sc fs := by
+  unfold retains at run
+  obtain ⟨_,_,run⟩ := bind_ok run
+  cases v with
+  | scalar => contradiction
+  | erased => obtain ⟨_,_,e⟩ := bind_ok run; cases e; exact known
+  | object ref =>
+    cases ref with
+    | tagged => obtain ⟨_,_,e⟩ := bind_ok run; cases e; exact known
+    | heap i =>
+      obtain ⟨c,e,act⟩ := bind_ok run
+      obtain ⟨old,_⟩ := live_ok e
+      cases act
+      intro f mem
+      obtain ⟨l,d,w,get,cell,read,field⟩ := known _ mem
+      by_cases same : i = l
+      · subst l; rw [old] at cell; cases cell
+        have lt := (Array.getElem?_eq_some_iff.mp old).choose
+        have obj : (c.retain n).object = c.object := by unfold HeapCell.retain; split <;> first | rfl | split <;> rfl
+        exact ⟨i,c.retain n,w,get,by simp [lt],read,by rw [obj]; exact field⟩
+      · exact ⟨l,d,w,get,by simpa [Array.getElem?_setIfInBounds,same],read,field⟩
+
+/-- Each projection records a checked path to a register. The depth counts
+new bindings, so invalidating a path never invalidates a parameter loan. -/
+structure LoanState where
+  depth : Nat := 0
+  facts : Facts := []
+
+def LoanState.push (ls : LoanState) (z : FVarId) : LoanState :=
+  ⟨ls.depth+1,prune ls.facts z⟩
+
+def LoanState.project (ls : LoanState) (x : FVarId) (i : Nat) (z : FVarId) : LoanState :=
+  ⟨ls.depth+1,⟨x,i,z⟩ :: prune ls.facts z⟩
+
+def LoanState.forget (ls : LoanState) : LoanState := ⟨ls.depth,[]⟩
+
+variable {ls : LoanState}
 
 def Segment (R : Assumptions a tier) (m : Module) (result : ImpureType)
-    (J : Sites) (Γ : Context) (k : Code) (fs : Facts := []) : Prop :=
+    (J : Sites) (Γ : Context) (k : Code) (ls : LoanState := {}) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a) (fund : List Location),
       Models fund Γ γ → sc.env = env γ → sc.result = some result → Captured J sc.joins sc.env →
       Backing rt.heap (locals γ (locals σ base).owned).owned fund →
-      Known rt.heap sc fs → Ready R m base ⟨.code sc k,fr,rt⟩ (cut (γ ++ σ))
+      Stable (locals σ base).owned ls.depth Γ γ → Known rt.heap sc ls.facts → Ready R m base ⟨.code sc k,fr,rt⟩ (cut (γ ++ σ))
 
 theorem enter (tail : Segment R m result J Γ k) : Body R m result Γ k J := by
   intro base fr σ stack cont rt sc γ model eq res js
-  exact tail stack cont rt sc γ _ model eq res js (fun _ mem => .own (model.kept _ mem)) (by simp [Known])
+  exact tail stack cont rt sc γ _ model eq res js (fun _ mem => .own (model.kept _ mem)) model (by simp [Known])
 
 theorem project (soft : tier = true) (rhs : e.value = .oproj i x)
     (ty : ImpureType.ofExpr? e.type = some t) (small : t ≠ .erased ∧ t ≠ .void)
     (use : access .read x Γ = some (u,Δ))
     (ne : e.fvarId ≠ x)
     (tail : Segment R m result J (⟨e.fvarId,t,.loan⟩::Γ) k
-      (⟨x,i,e.fvarId⟩ :: prune fs e.fvarId)) :
-    Segment R m result J Γ (.let e k) fs := by
-  intro base fr σ stack cont rt sc γ fund model eq res js back known
+      (ls.project x i e.fvarId)) :
+    Segment R m result J Γ (.let e k) ls := by
+  intro base fr σ stack cont rt sc γ fund model eq res js back stable known
   obtain ⟨v,_,read,_⟩ := access_sound model use
   apply projectAt soft rhs ty small stack eq read
   intro w val fact
@@ -151,6 +244,7 @@ theorem project (soft : tier = true) (rhs : e.value = .oproj i x)
       · exact .own own
       · exact back l (loans model _ loan)
     · exact back j prev
+  · exact stable
   · intro f mem
     rcases List.mem_cons.mp mem with rfl | mem
     · obtain ⟨l,c,ptr,old,_,field,shape⟩ := fact
@@ -168,9 +262,9 @@ theorem project (soft : tier = true) (rhs : e.value = .oproj i x)
 theorem scalar {stp : ScalarType} (soft : tier = true) (rhs : ScalarRead e x)
     (ty : ImpureType.ofExpr? e.type = some (.scalar stp))
     (accessed : access .read x Γ = some (u,Δ))
-    (tail : Segment R m result J (bind Γ e (.scalar stp)) k (prune fs e.fvarId)) :
-    Segment R m result J Γ (.let e k) fs := by
-  intro base fr σ stack cont rt sc γ fund model eq res js back known
+    (tail : Segment R m result J (bind Γ e (.scalar stp)) k (ls.push e.fvarId)) :
+    Segment R m result J Γ (.let e k) ls := by
+  intro base fr σ stack cont rt sc γ fund model eq res js back stable known
   obtain ⟨v,_,read,_⟩ := access_sound model accessed
   have op := operand read eq
   apply readyWith
@@ -180,7 +274,7 @@ theorem scalar {stp : ScalarType} (soft : tier = true) (rhs : ScalarRead e x)
     have align : (boundScope sc e.fvarId w).env = env (⟨e.fvarId,w,.own 0⟩ :: γ) :=
       congrArg ((e.fvarId,w) :: ·) eq
     have post := model.own e.fvarId val
-    apply readOnly run (stack.align align) _ (tail stack cont _ _ _ _ post align res js.push ?_ (known.push _ _)) soft pre
+    apply readOnly run (stack.align align) _ (tail stack cont _ _ _ _ post align res js.push ?_ stable (known.push _ _)) soft pre
     · simp only [codeRoots,stack.saved,List.cons_append,locals,val.noLoc rfl]
       exact ⟨.refl _,fun _ mem => .inl mem⟩
     · simpa [locals,val.noLoc rfl] using back
@@ -193,6 +287,7 @@ theorem retainAt {n check} (stack : Stack m base fr σ)
     (back : Backing rt.heap (locals γ (locals σ base).owned).owned fund)
     (use : access (.inc n) x Γ = some (t,Δ)) (valid : rcType t check)
     (tail : ∀ (rt' : Runtime a) δ, Models fund Δ δ → env δ = env γ →
+      (∃ v, retains rt.heap v (n+1) check = .ok rt'.heap) →
       Backing rt'.heap (locals δ (locals σ base).owned).owned fund →
       Ready R m base ⟨.code sc k,fr,rt'⟩ (cut (δ ++ σ))) :
     Ready R m base ⟨.code sc (.inc x (n+1) check false k),fr,rt⟩ (cut (γ ++ σ)) := by
@@ -218,7 +313,7 @@ theorem retainAt {n check} (stack : Stack m base fr σ)
   cases act : retains rt.heap v (n+1) check <;> rw [act] at run
   · contradiction
   · cases run
-    apply tail _ _ post same
+    apply tail _ _ post same ⟨v,act⟩
     rename_i heap
     have ok : Maintained m heap noSlots s.shares := by
       rw [tokenShares paid]; exact pre.heap.maintained.retain act
@@ -227,22 +322,23 @@ theorem retainAt {n check} (stack : Stack m base fr σ)
     exact fun _ mem => nextBacked (r := {owned := (locals γ (locals σ base).owned).owned}) sg sub (back _ mem) fun _ b => b.live sg ok
 
 theorem retain {n check} (use : access (.inc n) x Γ = some (t,Δ)) (valid : rcType t check)
-    (tail : Segment R m result J Δ k) : Segment R m result J Γ (.inc x (n+1) check false k) fs := by
-  intro base fr σ stack cont rt sc γ fund model eq res js back known
-  exact retainAt stack model eq back use valid fun rt' δ post same keeps =>
-    tail stack cont rt' sc δ fund post (eq.trans same.symm) res js keeps (by simp [Known])
+    (tail : Segment R m result J Δ k ls) : Segment R m result J Γ (.inc x (n+1) check false k) ls := by
+  intro base fr σ stack cont rt sc γ fund model eq res js back stable known
+  exact retainAt stack model eq back use valid fun rt' δ post same ⟨_,act⟩ keeps =>
+    tail stack cont rt' sc δ fund post (eq.trans same.symm) res js keeps
+      (stable.accessed model use post same) (known.retain act)
 
 open Reset
 
 /-- A sharing test preserves all field loans. Each edge computes its own
 residual context. Only an exclusive edge can obtain a mutable token. -/
 def Edge (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : Sites)
-    (Γ : Context) (d : LCNF.FunDecl .impure) (x y : FVarId) (fast : Bool) (k : Code) (fs : Facts := []) : Prop :=
+    (Γ : Context) (d : LCNF.FunDecl .impure) (x y : FVarId) (fast : Bool) (k : Code) (ls : LoanState := {}) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a) (fund : List Location),
       Models fund Γ γ → sc.env = env γ → sc.result = some result → Captured J sc.joins sc.env →
       Backing rt.heap (locals γ (locals σ base).owned).owned fund →
-      Known rt.heap sc fs → (fast → Unique rt sc x) →
+      Stable (locals σ base).owned ls.depth Γ γ → Known rt.heap sc ls.facts → (fast → Unique rt sc x) →
       Ready R m base ⟨.code (boundScope (extendJoin sc d) y (shareFlag fast)) k,fr,rt⟩
         (cut ((⟨y,shareFlag fast,.own 0⟩::γ) ++ σ))
 
@@ -250,10 +346,10 @@ theorem split {b c : Code} (soft : tier = true)
     (rhs : e.value = .isShared x) (ty : ImpureType.ofExpr? e.type = some (.scalar .uint8))
     (name : cs.discr = e.fvarId) (use : access .read x Γ = some (t,Δ))
     (yes : Pick cs true b) (no : Pick cs false c)
-    (left : Edge R m result J Γ d x e.fvarId true b fs)
-    (right : Edge R m result J Γ d x e.fvarId false c) :
-    Segment R m result J Γ (.jp d (.let e (.cases cs))) fs := by
-  intro base fr σ stack cont rt sc γ fund model eq res js back known
+    (left : Edge R m result J Γ d x e.fvarId true b ls)
+    (right : Edge R m result J Γ d x e.fvarId false c ls.forget) :
+    Segment R m result J Γ (.jp d (.let e (.cases cs))) ls := by
+  intro base fr σ stack cont rt sc γ fund model eq res js back stable known
   apply ready
   intro _ p
   refine ⟨cut (γ ++ σ),.control (.jp ⟨stack.align (sc := extendJoin sc d) eq,
@@ -269,13 +365,13 @@ theorem split {b c : Code} (soft : tier = true)
   have disc : Operand (⟨e.fvarId,w,.own 0⟩ :: γ) scope cs.discr (shareFlag fast) := by
     rw [name]; exact ⟨by simp [scope,boundScope,Scope.get,need,w],.here (by decide)⟩
   cases fast
-  · exact select stack align disc no (right stack cont rt sc γ fund model eq res js back (by simp [Known]) ex)
-  · exact select stack align disc yes (left stack cont rt sc γ fund model eq res js back known ex)
+  · exact select stack align disc no (right stack cont rt sc γ fund model eq res js back stable (by simp [Known,LoanState.forget]) ex)
+  · exact select stack align disc yes (left stack cont rt sc γ fund model eq res js back stable known ex)
 
 theorem pay {z : FVarId} {n check} (ne : y ≠ z) (use : access (.inc n) z Γ = some (t,Δ))
-    (valid : rcType t check) (tail : Edge R m result J Δ d x y false k) :
-    Edge R m result J Γ d x y false (.inc z (n+1) check false k) := by
-  intro base fr σ stack cont rt sc γ fund model eq res js back _ _
+    (valid : rcType t check) (tail : Edge R m result J Δ d x y false k ls.forget) :
+    Edge R m result J Γ d x y false (.inc z (n+1) check false k) ls := by
+  intro base fr σ stack cont rt sc γ fund model eq res js back stable _ _
   let w := shareFlag (a := a) false
   let scope := boundScope (extendJoin sc d) y w
   have align : scope.env = env (⟨y,w,.own 0⟩ :: γ) := congrArg ((y,w) :: ·) eq
@@ -283,22 +379,22 @@ theorem pay {z : FVarId} {n check} (ne : y ≠ z) (use : access (.inc n) z Γ = 
   have act : access (.inc n) z (flag::Γ) = some (t,flag::Δ) := by
     simp [flag,access,Ne.symm ne,use]
   apply retainAt stack (model.own y (show HasType w (.scalar .uint8) from rfl)) align back act valid
-  intro out δ post same keeps
+  intro out δ post same _ keeps
   unfold flag at post
   cases post with
   | cons _ _ post =>
     simp only [env,List.map_cons,List.cons.injEq,Prod.mk.injEq] at same
     obtain ⟨⟨_,rfl⟩,same⟩ := same
-    exact tail stack cont out sc _ fund post (eq.trans same.symm) res js keeps (by simp [Known]) (by simp)
+    exact tail stack cont out sc _ fund post (eq.trans same.symm) res js keeps (stable.accessed model use post same) (by simp [Known,LoanState.forget]) (by simp)
 
 theorem exclusive (params : d.params = #[tok,flag])
     (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
     (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8))
-    (diff : y ≠ x) (use : access .spend x (close Γ) = some (.object,Δ))
+    (diff : y ≠ x) (use : access .spend x (close ls.depth Γ) = some (.object,Δ))
     (tail : Consumer R m result J Δ tok flag true d.value) :
-    Edge R m result J Γ d x y true (Reset.send d.fvarId x y true) fs := by
-  intro base fr σ stack cont rt sc γ fund model eq res js _ _ ex
-  obtain ⟨γ',plain,sameEnv,sub,paid⟩ := discharge model (locals σ base).owned
+    Edge R m result J Γ d x y true (Reset.send d.fvarId x y true) ls := by
+  intro base fr σ stack cont rt sc γ fund model eq res js _ stable _ ex
+  obtain ⟨γ',plain,sameEnv,sub,paid⟩ := discharge model stable
   obtain ⟨v,δ,seen,val,post,same,_,move⟩ := access_sound plain use
   have al := eq.trans (same.trans sameEnv).symm
   have read := sub _ _ seen
@@ -329,11 +425,11 @@ theorem exclusive (params : d.params = #[tok,flag])
 theorem release {check : Bool} (params : d.params = #[tok,flag])
     (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
     (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8))
-    (diff : y ≠ x) (use : access .spend x (close Γ) = some (.object,Δ))
+    (diff : y ≠ x) (use : access .spend x (close ls.depth Γ) = some (.object,Δ))
     (tail : Consumer R m result J Δ tok flag false d.value) :
-    Edge R m result J Γ d x y false (.dec x 1 check false none (Reset.send d.fvarId x y false)) := by
-  intro base fr σ stack cont rt sc γ fund model eq res js _ _ ex
-  obtain ⟨γ',plain,sameEnv,sub,paid⟩ := discharge model (locals σ base).owned
+    Edge R m result J Γ d x y false (.dec x 1 check false none (Reset.send d.fvarId x y false)) ls := by
+  intro base fr σ stack cont rt sc γ fund model eq res js _ stable _ ex
+  obtain ⟨γ',plain,sameEnv,sub,paid⟩ := discharge model stable
   obtain ⟨v,δ,seen,val,post,same,_,move⟩ := access_sound plain use
   have al := eq.trans (same.trans sameEnv).symm
   have read := sub _ _ seen
