@@ -8,6 +8,8 @@ import Fir.Compiler.Simulation.Ranked
 import Fir.Wasm.LowerInversion
 import Fir.Compiler.HeapHeadroom
 import Fir.Compiler.HeapResult
+import Fir.Compiler.DirectResult
+import Fir.Compiler.CacheCalls
 import Fir.Compiler.HeapConstructors
 import Fir.Compiler.HeapPartialApply
 import Fir.Compiler.PrimitiveString
@@ -25,6 +27,9 @@ import FirTalos.HostedTrace
 import FirTalos.HostedContinuation
 import FirTalos.HostedReturn
 import FirTalos.HostedEntry
+import FirTalos.HostedScalarPrefix
+import FirTalos.HostedScalarModule
+import FirTalos.HostedDirect
 import FirTalos.HostedOperands
 import FirTalos.HostedSegments
 import FirTalos.Simulation
@@ -284,13 +289,28 @@ If the module lowers, that exact function occurs in its table. General
 lowering and module-wide validation remain open.
 :::
 
-:::theorem "v2-scalar-chain" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Coverage.compileCode_let_checkInstructions, Fir.Compiler.Coverage.compileCode_scalarLiteralChain_checked, Fir.Compiler.Coverage.validateFunction_scalarLiteralLetChain")
-For any list of scalar literal bindings, the compiled constants, local
-stores and return pass the production function validator. This uses
-successful compilation of the bindings and body, unique local identifiers,
-resolved slots and a compatible result. It proves the complete body has
-no branch labels and no fallthrough. General construction of the local
-table is still needed.
+:::theorem "v2-scalar-chain" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Coverage.compileCode_let_checkInstructions, Fir.Compiler.Coverage.compileCode_scalarLiteralChain_checked, Fir.Compiler.Coverage.validateFunction_scalarLiteralLetChain, Fir.Compiler.Coverage.lowerDecl_code_success_fields, Fir.Compiler.Coverage.lowerDecl_supported_code_localIds_nodup, Fir.Compiler.Coverage.validateFunction_loweredScalarLiteralLetChain")
+For any list of inline scalar bindings, the emitted constants, stores
+and return pass the function validator. Successful declaration lowering
+supplies the body, and supported declaration hygiene makes the physical
+local identifiers unique. Literal emission, slot resolution and result
+compatibility are still premises.
+:::
+
+:::theorem "v2-cache-route" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Coverage.cacheSet_fragment_of_compileLetValue, Fir.Compiler.Coverage.compileCode_cachedLet_fragment, Fir.Compiler.Coverage.lowerWithTailCalls_cacheSet_of_fragment, Fir.Wasm.Emit.CachedExport.route_success_of_guard, FirTalos.hostedBackend_route_success_of_lower_guard, FirTalos.hostedBackend_compiles_and_resolves_of_lower_guard")
+Supported entries supply the function rows for export routing after
+successful lowering. Routing succeeds if matching initializer rows each
+have a singleton result and a registered cache store of that kind.
+A compiled cached call supplies such a store in its enclosing function.
+Extending this argument to every initializer and proving adaptation
+success remain open.
+:::
+
+:::theorem "v2-unreachable" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.checkInstruction_fallthrough_some_of_simple, Fir.Wasm.checkInstruction_fallthrough_none_of_unreachable, Fir.Wasm.checkInstructions_fallthrough_none_of_unreachable")
+An ordinary instruction that validates from a live stack has a successor.
+Checking an instruction or a list from an unreachable stack preserves
+unreachability, including through structured control flow. Full validation
+preservation under tail-call rewriting remains open.
 :::
 
 :::theorem "v2-hosted-literals" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.HeapRel.literal_call, FirTalos.HostedSteps.resolved_call, FirTalos.HostedSteps.all_literals, FirTalos.HostedSteps.LocalImage.assign, FirTalos.HostedSteps.literal_segment")
@@ -448,6 +468,33 @@ and headroom. This equivalence does not extend to the separate host-law
 quantifiers or to arbitrary intermediate heaps with open fields.
 :::
 
+:::theorem "v2-closed-runtime" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Contract.owned_return_noSlots_of_covered_roots, Fir.Compiler.Contract.owned_scalar_return")
+When the runtime is unchanged and entry roots cover the returned roots,
+the preserved ownership balance allows every field slot to close.
+A scalar result adds no heap root. Caller shares can therefore remain
+in the ownership accounting throughout a scalar call.
+:::
+
+:::theorem "v2-scalar-execution" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ScalarBody, FirTalos.HostedSteps.ScalarBody.unchanged, FirTalos.HostedSteps.ScalarBody.run, FirTalos.HostedSteps.direct_lowered, FirTalos.HostedSteps.direct_execution, FirTalos.HostedSteps.direct_behavior")
+A sequence of inline scalar literal bindings can return a parameter or
+any earlier local. Tail-call rewriting leaves the function intact.
+From entry into the body each binding takes one source step and two
+target steps. Return and readout take one more source step and four
+more target steps. The resolved, uncached export produces the same
+scalar at every related start, without a small-run bound.
+:::
+
+:::theorem "v2-scalar-module" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ScalarProgram, FirTalos.HostedSteps.ScalarProgram.compiled, FirTalos.HostedSteps.localBehaves, FirTalos.HostedSteps.localCut, FirTalos.HostedSteps.localCut.outcome, FirTalos.HostedSteps.direct_artifact_refines, FirTalos.HostedSteps.ScalarProgram.refines")
+In a compiled module of scalar chains the actual import and initializer
+tables are empty. For any accepted regular entry with a scalar result
+and any admissible oracle, the structured Talos execution satisfies all
+three fixed-artifact obligations. It returns at every initial cursor,
+leaving the heap and cache unchanged. An exhaustion cut would require
+a path to a trapped import or an earlier failed step. Both contradict
+the computed return. Compilation success and the semantics of cache
+updates remain separate obligations.
+:::
+
 :::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, v2-source-preservation")
 *Open obligation (Track C).* Prove `Correct` for the actual hosted Talos
 model. Lift instruction simulations through the checker cuts, including
@@ -456,7 +503,7 @@ public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[ve
 tests several behaviors on one compiled entry.
 :::
 
-:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths")
+:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths, v2-closed-runtime, v2-scalar-execution, v2-scalar-module")
 Connect each checked instruction to the structured stepper. Use the heap
 budget at entry and maintain it through the run. Supply the local progress
 and observation obligations at every source step and at the return boundary.
@@ -470,7 +517,7 @@ to a `CompiledArtifact` with a fixed export and ABI. The separate
 as public I/O, apart from the designated panic operation, to remain imported.
 :::
 
-:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body")
+:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable")
 Show that the checker guarantees successful lowering and validation.
 Then connect the chosen entry to the adapted function and its exported ABI.
 :::

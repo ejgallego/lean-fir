@@ -84,5 +84,8 @@ import FirTalos.HostedTrace
 import FirTalos.HostedContinuation
 import FirTalos.HostedReturn
 import FirTalos.HostedEntry
+import FirTalos.HostedScalarPrefix
+import FirTalos.HostedScalarModule
+import FirTalos.HostedDirect
 import FirTalos.Simulation
 import FirTalos.TrustAudit
