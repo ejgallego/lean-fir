@@ -8,3 +8,5 @@ import FirTalos.Binary.CompiledTransport
 import FirTalos.Binary.CompiledAbi
 import FirTalos.Binary.HelperExports
 import FirTalos.Binary.CompiledEntry
+import FirTalos.Binary.BinaryModel
+import FirTalos.Binary.BinaryModelProbes
