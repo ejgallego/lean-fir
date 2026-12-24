@@ -1272,8 +1272,23 @@ theorem lower_success_supported_return_checked
     functionResults, compatible, checked⟩
 
 /-- Shape facts for the remaining front-end guards in `validateFunction`: the
-emitted return function has unique physical parameter names and no labels in
-its body. -/
+emitted return function has unique physical local IDs and no labels in its
+body. -/
+private theorem localIds_nodup_of_names_nodup
+    (locals : List (FVarId × AbiKind))
+    (namesUnique : (locals.map fun entry => entry.fst.name).Nodup) :
+    (locals.map fun entry => entry.fst).Nodup := by
+  induction locals with
+  | nil => simp
+  | cons entry rest ih =>
+      simp only [List.map_cons, List.nodup_cons] at namesUnique ⊢
+      constructor
+      · intro idMember
+        obtain ⟨row, rowMember, idEq⟩ := List.mem_map.mp idMember
+        apply namesUnique.1
+        exact List.mem_map.mpr ⟨row, rowMember, congrArg (fun id => id.name) idEq⟩
+      · exact ih namesUnique.2
+
 theorem lower_success_supported_return_validator_shape
     {program : ImpureProgram} {module : Fir.Wasm.Module}
     {decl : LCNF.Decl .impure} {fvarId : FVarId}
@@ -1285,11 +1300,12 @@ theorem lower_success_supported_return_validator_shape
       Fir.Wasm.lowerDeclWithClosureCandidates program
         (Fir.Wasm.cachedDeclarationNames program) none decl = .ok (some function) ∧
       function ∈ module.functions ∧
-      (function.params.toList.map fun entry => entry.fst.name).Nodup ∧
+      ((function.params ++ function.locals).map fun entry => entry.fst).toList.Nodup ∧
+      (Fir.Wasm.collectLabels function.body).Nodup ∧
       Fir.Wasm.collectLabels function.body = [] := by
   obtain ⟨function, params, _actual, _expected, declarationLowered,
       functionMember, paramsChecked, _functionName, functionParams,
-      _functionLocals, functionBody, _functionResults, _compatible, _checked⟩ :=
+      functionLocals, functionBody, _functionResults, _compatible, _checked⟩ :=
     lower_success_supported_return_checked supported declMember isReturn success
   have declSupported := WasmSupported.supportedDecl_of_mem supported declMember
   obtain ⟨locals, _localKind, _resultKind, paramsSupported, _sourceLocal,
@@ -1310,14 +1326,15 @@ theorem lower_success_supported_return_validator_shape
   have reverseUnique : (params.reverse.map fun entry => entry.fst.name).Nodup := by
     rw [paramsEq]
     simpa [List.map_reverse] using list_nodup_reverse unique
-  have functionNamesUnique :
-      (function.params.toList.map fun entry => entry.fst.name).Nodup := by
-    rw [functionParams, List.toList_toArray]
-    exact reverseUnique
+  have functionIdsUnique := localIds_nodup_of_names_nodup params.reverse reverseUnique
+  have functionLocalIdsUnique :
+      ((function.params ++ function.locals).map fun entry => entry.fst).toList.Nodup := by
+    simpa [functionParams, functionLocals, List.toList_toArray] using functionIdsUnique
   have noLabels : Fir.Wasm.collectLabels function.body = [] := by
     rw [functionBody]
     simp [Fir.Wasm.collectLabels, Fir.Wasm.collectLabelsInstruction]
-  exact ⟨function, declarationLowered, functionMember, functionNamesUnique, noLabels⟩
+  exact ⟨function, declarationLowered, functionMember, functionLocalIdsUnique,
+    by simp [noLabels], noLabels⟩
 
 /-- The actual declaration return branch passes symbolic validation when the
 validator environment resolves its local and the emitted singleton result ABI
