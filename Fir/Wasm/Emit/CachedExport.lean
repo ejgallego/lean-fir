@@ -51,12 +51,36 @@ def loadBody (name : Name) (slot : Nat) (kind : AbiKind)
   .globalGet (2 * slot + 1) kind,
   .ret]
 
+/-- Extract the sole ABI result lane of a cached constant function. -/
+private def singletonResult? (results : Array AbiKind) : Option AbiKind :=
+  match results.toList with
+  | [kind] => some kind
+  | _ => none
+
+/-- The proof-friendly list test has the same result as the original array
+singleton pattern, including empty and multi-result failure cases. -/
+private theorem singletonResult?_eq_arrayPattern (results : Array AbiKind) :
+    singletonResult? results =
+      (match results with | #[kind] => some kind | _ => none) := by
+  cases results with
+  | mk kinds =>
+    cases kinds with
+    | nil => rfl
+    | cons head tail =>
+      cases tail with
+      | nil => rfl
+      | cons _ _ => rfl
+
+example : singletonResult? #[] = none := rfl
+example : singletonResult? #[.tobject] = some .tobject := rfl
+example : singletonResult? #[.tobject, .uint32] = none := rfl
+
 private def routeOne (module : Module) (name : Name) : Except String Module := do
   let some slot := module.initializers.findIdx? (· == name) | return module
   -- An imported constant has no body here.
   let some index := module.functions.findIdx? (·.name == name) | return module
   let function := module.functions[index]!
-  let #[kind] := function.results
+  let some kind := singletonResult? function.results
     | throw s!"cached constant {name} does not have one result"
   unless module.runtimeOperations.contains (.cacheSet name kind) do
     throw s!"cached constant {name} has no cache operation"
