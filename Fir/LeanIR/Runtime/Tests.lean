@@ -55,7 +55,8 @@ private def absoluteUSizeSlotGuard : Bool :=
 
 #guard absoluteUSizeSlotGuard
 
-#guard boxUsesTaggedRepresentation LCNF.ImpureType.uint32 0xdeadbeef
+#guard !boxUsesTaggedRepresentation LCNF.ImpureType.uint32 5
+#guard !boxUsesTaggedRepresentation LCNF.ImpureType.uint32 0xdeadbeef
 #guard !boxUsesTaggedRepresentation LCNF.ImpureType.uint64 0
 #guard !boxUsesTaggedRepresentation LCNF.ImpureType.uint64 41
 #guard !boxUsesTaggedRepresentation LCNF.ImpureType.uint64 0xffffffffffffffff

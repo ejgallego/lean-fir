@@ -23,11 +23,13 @@ private def legacyScalarFromType (type : Expr) (payload : UInt64) : Except Runti
 
 private def legacyBoxUsesTaggedRepresentation (type : Expr) (payload : UInt64) : Bool :=
   !(type.eqv LCNF.ImpureType.float32 || type.eqv LCNF.ImpureType.float ||
-      type.eqv LCNF.ImpureType.uint64 || type.eqv LCNF.ImpureType.usize) &&
+      type.eqv LCNF.ImpureType.uint32 || type.eqv LCNF.ImpureType.uint64 ||
+      type.eqv LCNF.ImpureType.usize) &&
     decide (payload.toNat ≤ maxTaggedPayload)
 
 private def legacyUnboxTagged (type : Expr) (payload : UInt64) : Except RuntimeFault Value :=
-  if type.eqv LCNF.ImpureType.uint64 || type.eqv LCNF.ImpureType.usize then
+  if type.eqv LCNF.ImpureType.uint32 || type.eqv LCNF.ImpureType.uint64 ||
+      type.eqv LCNF.ImpureType.usize then
     .error .expectedScalar
   else
     legacyScalarFromType type payload

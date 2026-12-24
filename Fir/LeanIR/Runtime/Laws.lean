@@ -66,8 +66,7 @@ theorem boxUsesTaggedRepresentation_uint16 (payload : UInt64) :
       decide (payload.toNat ≤ maxTaggedPayload) := rfl
 
 theorem boxUsesTaggedRepresentation_uint32 (payload : UInt64) :
-    boxUsesTaggedRepresentation LCNF.ImpureType.uint32 payload =
-      decide (payload.toNat ≤ maxTaggedPayload) := rfl
+    boxUsesTaggedRepresentation LCNF.ImpureType.uint32 payload = false := rfl
 
 theorem boxUsesTaggedRepresentation_uint64 (payload : UInt64) :
     boxUsesTaggedRepresentation LCNF.ImpureType.uint64 payload = false := rfl
@@ -90,8 +89,7 @@ theorem unbox_tagged_uint16 (runtime : RuntimeState) (payload : UInt64) :
       .ok (.scalar (.uint16 payload.toUInt16)) := rfl
 
 theorem unbox_tagged_uint32 (runtime : RuntimeState) (payload : UInt64) :
-    unbox runtime LCNF.ImpureType.uint32 (.object (.tagged payload)) =
-      .ok (.scalar (.uint32 payload.toUInt32)) := rfl
+    unbox runtime LCNF.ImpureType.uint32 (.object (.tagged payload)) = .error .expectedScalar := rfl
 
 theorem unbox_tagged_uint64 (runtime : RuntimeState) (payload : UInt64) :
     unbox runtime LCNF.ImpureType.uint64 (.object (.tagged payload)) = .error .expectedScalar := rfl

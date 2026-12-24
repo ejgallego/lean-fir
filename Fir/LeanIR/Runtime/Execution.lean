@@ -35,7 +35,9 @@ def evalArgs (env : Env) (args : Array (LCNF.Arg .impure)) :
     Except RuntimeFault (Array Value) :=
   args.mapM (evalArg env)
 
-def maxTaggedPayload : Nat := 9223372036854775807
+/-- Largest tagged payload on wasm32 (`LEAN_MAX_SMALL_NAT`). It is the `bits32`
+limit of `Fir.LeanIR.WordSize.maxTaggedPayload`. -/
+def maxTaggedPayload : Nat := 2147483647
 
 def ScalarValue.rawBits : ScalarValue → UInt64
   | .uint8 value => UInt64.ofNat value.toNat
@@ -252,15 +254,14 @@ def scalarFromType (type : Expr) (payload : UInt64) : Except RuntimeFault Value 
 /--
 Whether final-LCNF `box` may use Lean's tagged immediate representation.
 
-Float32, Float, UInt64, and USize boxes are always heap objects: their
-type-specific upstream boxing primitives allocate constructors, and
-compiler-generated boxed wrappers may release them with unchecked `dec[ref]`.
-The remaining integer boxes retain the existing target-model payload-size
-split.
+Float32, Float, UInt32, UInt64, and USize boxes are always heap objects on
+wasm32: their type-specific upstream boxing primitives allocate constructors,
+and compiler-generated boxed wrappers may release them with unchecked
+`dec[ref]`. A `UInt8` or `UInt16` always fits a tagged payload.
 -/
 def boxUsesTaggedRepresentation (type : Expr) (payload : UInt64) : Bool :=
   !(beqScalarType type LCNF.ImpureType.float32 || beqScalarType type LCNF.ImpureType.float ||
-      beqScalarType type LCNF.ImpureType.uint64 || beqScalarType type LCNF.ImpureType.usize) &&
+      beqScalarType type LCNF.ImpureType.uint32 || beqScalarType type LCNF.ImpureType.uint64 || beqScalarType type LCNF.ImpureType.usize) &&
     decide (payload.toNat ≤ maxTaggedPayload)
 
 def box (runtime : RuntimeState) (type : Expr) (value : Value) :
@@ -278,7 +279,8 @@ def box (runtime : RuntimeState) (type : Expr) (value : Value) :
 def unbox (runtime : RuntimeState) (type : Expr) (value : Value) : Except RuntimeFault Value :=
   match value with
   | .object (.tagged payload) =>
-      if beqScalarType type LCNF.ImpureType.uint64 || beqScalarType type LCNF.ImpureType.usize then
+      if beqScalarType type LCNF.ImpureType.uint32 || beqScalarType type LCNF.ImpureType.uint64 ||
+          beqScalarType type LCNF.ImpureType.usize then
         .error .expectedScalar
       else
         scalarFromType type payload
