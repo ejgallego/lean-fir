@@ -147,6 +147,103 @@ theorem lower_success_field_equations {program : ImpureProgram} {module : Fir.Wa
         simp
     · contradiction
 
+private theorem list_filterMapM_mem_of_mem
+    {α β ε : Type} {f : α → Except ε (Option β)}
+    {xs : List α} {ys : List β} {x : α} {y : β}
+    (mapped : xs.filterMapM f = .ok ys)
+    (sourceMember : x ∈ xs)
+    (selected : f x = .ok (some y)) : y ∈ ys := by
+  induction xs generalizing ys with
+  | nil => simp at sourceMember
+  | cons head tail ih =>
+      cases headResult : f head with
+      | error error =>
+          simp only [List.filterMapM_cons, headResult, Bind.bind,
+            Except.bind] at mapped
+          cases mapped
+      | ok headOption =>
+          cases tailResult : tail.filterMapM f with
+          | error error =>
+              cases headOption with
+              | none =>
+                  simp only [List.filterMapM_cons, headResult, tailResult,
+                    Bind.bind, Except.bind] at mapped
+                  cases mapped
+              | some headValue =>
+                  simp only [List.filterMapM_cons, headResult, tailResult,
+                    Bind.bind, Except.bind] at mapped
+                  cases mapped
+          | ok tailValues =>
+              cases headOption with
+              | none =>
+                  simp only [List.filterMapM_cons, headResult, tailResult,
+                    Bind.bind, Except.bind, pure, Except.pure,
+                    Except.ok.injEq] at mapped
+                  subst ys
+                  rcases List.mem_cons.mp sourceMember with headEq | tailMember
+                  · subst head
+                    simp [headResult] at selected
+                  · exact ih tailResult tailMember
+              | some headValue =>
+                  simp only [List.filterMapM_cons, headResult, tailResult,
+                    Bind.bind, Except.bind, pure, Except.pure,
+                    Except.ok.injEq] at mapped
+                  subst ys
+                  rcases List.mem_cons.mp sourceMember with headEq | tailMember
+                  · subst head
+                    have valueEq : y = headValue := by
+                      apply Option.some.inj
+                      exact Except.ok.inj (selected.symm.trans headResult)
+                    subst y
+                    simp
+                  · exact List.mem_cons.mpr (Or.inr (ih tailResult tailMember))
+
+private theorem lower_success_function_rows
+    {program : ImpureProgram} {module : Fir.Wasm.Module}
+    (success : Fir.Wasm.lower program = .ok module) :
+    program.decls.filterMapM
+      (Fir.Wasm.lowerDeclWithClosureCandidates program
+        (Fir.Wasm.cachedDeclarationNames program) none) = .ok module.functions := by
+  unfold Fir.Wasm.lower Fir.Wasm.lowerWithClosureTargetFilter at success
+  simp only [Option.map, Bind.bind, Except.bind] at success
+  split at success
+  · contradiction
+  · split at success
+    · split at success
+      · contradiction
+      · simp only [pure, Except.pure, Except.ok.injEq] at success
+        cases success
+        change program.decls.filterMapM
+          (Fir.Wasm.lowerDeclWithClosureCandidates program
+            (Fir.Wasm.cachedDeclarationNames program) none) = .ok _
+        assumption
+    · contradiction
+
+/-- A declaration row selected by production `Wasm.lower` is present in the
+actual emitted function table. This is the forward membership direction for
+the production `filterMapM`; consumers may recover source declarations from
+an emitted row with their own inverse theorem. -/
+theorem lower_success_emitted_function_member
+    {program : ImpureProgram} {module : Fir.Wasm.Module}
+    {decl : LCNF.Decl .impure} {function : Fir.Wasm.Function}
+    (success : Fir.Wasm.lower program = .ok module)
+    (declMember : decl ∈ program.decls)
+    (declLowered : Fir.Wasm.lowerDeclWithClosureCandidates program
+      (Fir.Wasm.cachedDeclarationNames program) none decl = .ok (some function)) :
+    function ∈ module.functions := by
+  have rows := lower_success_function_rows success
+  have rowsList : List.filterMapM
+      (Fir.Wasm.lowerDeclWithClosureCandidates program
+        (Fir.Wasm.cachedDeclarationNames program) none)
+      program.decls.toList = .ok module.functions.toList := by
+    rw [← Array.toList_filterMapM]
+    rw [rows]
+    rfl
+  have memberList : decl ∈ program.decls.toList :=
+    Array.mem_toList_iff.mpr declMember
+  have emittedList := list_filterMapM_mem_of_mem rowsList memberList declLowered
+  exact Array.mem_toList_iff.mp emittedList
+
 theorem tailCall_rewrite_preserves_shape (function : Fir.Wasm.Function) :
     let rewritten := (Fir.Wasm.Emit.TailCall.rewriteFunction function).1
     rewritten.name = function.name ∧
@@ -1134,6 +1231,45 @@ theorem lowerDecl_supported_return_success
   rw [bodyCompiled]
   simp only [sourceResult]
   rfl
+
+/-- A supported direct-return declaration lowered inside a successful module is
+present in the module's actual function table and passes the instruction
+checker under that module's production validation context. -/
+theorem lower_success_supported_return_checked
+    {program : ImpureProgram} {module : Fir.Wasm.Module}
+    {decl : LCNF.Decl .impure} {fvarId : FVarId}
+    (supported : WasmSupported program)
+    (declMember : decl ∈ program.decls)
+    (isReturn : decl.value = .code (.return fvarId))
+    (success : Fir.Wasm.lower program = .ok module) :
+    ∃ function params actual expected,
+      Fir.Wasm.lowerDeclWithClosureCandidates program
+        (Fir.Wasm.cachedDeclarationNames program) none decl = .ok (some function) ∧
+      function ∈ module.functions ∧
+      Fir.Wasm.addDeclarationParams program decl = .ok params ∧
+      function.name = decl.name ∧
+      function.params = params.reverse.toArray ∧
+      function.locals = #[] ∧
+      function.body = [.localGet fvarId, .ret] ∧
+      function.results = #[expected] ∧
+      AbiKind.leanCompatible actual expected = true ∧
+      (let checkContext := Fir.Wasm.validationContext module.checkIndex module function
+       Fir.Wasm.checkInstructions checkContext (some []) function.body =
+         .ok { fallthrough := none, branches := [] }) := by
+  obtain ⟨function, declarationLowered⟩ :=
+    lowerDecl_supported_return_success (cachedDeclarations :=
+      Fir.Wasm.cachedDeclarationNames program) (closureCandidates? := none)
+      supported declMember isReturn
+  have functionMember := lower_success_emitted_function_member
+    success declMember declarationLowered
+  obtain ⟨params, actual, expected, paramsChecked, functionName,
+      functionParams, functionLocals, functionBody, functionResults,
+      compatible, checked⟩ :=
+    lowerDecl_supported_return_checkInstructions supported declMember isReturn
+      declarationLowered
+  exact ⟨function, params, actual, expected, declarationLowered, functionMember,
+    paramsChecked, functionName, functionParams, functionLocals, functionBody,
+    functionResults, compatible, checked⟩
 
 /-- The actual declaration return branch passes symbolic validation when the
 validator environment resolves its local and the emitted singleton result ABI
