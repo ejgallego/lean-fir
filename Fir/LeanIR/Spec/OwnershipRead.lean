@@ -143,12 +143,12 @@ def Projected (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : S
       Ready R m base ⟨.code (boundScope sc d.fvarId w) k,fr,rt⟩
         (cut ((⟨d.fvarId,w,.loan⟩ :: γ) ++ σ))
 
-theorem project (soft : tier = true) (rhs : d.value = .oproj i x)
+theorem projectAt (soft : tier = true) (rhs : d.value = .oproj i x)
     (ty : ImpureType.ofExpr? d.type = some t) (small : t ≠ .erased ∧ t ≠ .void)
-    (accessed : access .read x Γ = some (u,Δ))
-    (tail : Projected R m result J Γ d t k) : Body R m result Γ (.let d k) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
-  obtain ⟨v,_,read,_⟩ := access_sound model accessed
+    (stack : Stack m base fr σ) (eq : sc.env = env γ) (read : Reads x v γ)
+    (tail : ∀ w, HasType w t → Ready R m base ⟨.code (boundScope sc d.fvarId w) k,fr,rt⟩
+      (cut ((⟨d.fvarId,w,.loan⟩ :: γ) ++ σ))) :
+    Ready R m base ⟨.code sc (.let d k),fr,rt⟩ (cut (γ ++ σ)) := by
   have op := operand read eq
   apply readyWith
   intro pre p
@@ -187,7 +187,7 @@ theorem project (soft : tier = true) (rhs : d.value = .oproj i x)
     · intro o _ next e
       have stepEq := code_step e
       rw [run] at stepEq; cases stepEq
-      exact tail stack cont rt sc γ w model eq res js ck
+      exact tail w ck
   · refine stopped soft (.read op.lookup (fun _ pt => pre.live (extend read _) pt)
       (.inl ⟨_,rhs⟩) ty ok) ?_
     intro o next e
@@ -203,6 +203,14 @@ theorem project (soft : tier = true) (rhs : d.value = .oproj i x)
         simp only [f,pure,Except.pure] at run
         apply ok; rw [rhs]
         exact ⟨obj,w,h,f,(continue_value small run).1⟩
+
+theorem project (soft : tier = true) (rhs : d.value = .oproj i x)
+    (ty : ImpureType.ofExpr? d.type = some t) (small : t ≠ .erased ∧ t ≠ .void)
+    (accessed : access .read x Γ = some (u,Δ))
+    (tail : Projected R m result J Γ d t k) : Body R m result Γ (.let d k) J := by
+  intro base fr σ stack cont rt sc γ model eq res js
+  obtain ⟨v,_,read,_⟩ := access_sound model accessed
+  exact projectAt soft rhs ty small stack eq read fun w => tail stack cont rt sc γ w model eq res js
 
 theorem projectRetain {n : Nat} {check : Bool}
     (valid : rcType t check)

@@ -650,6 +650,14 @@ private def verdict (m : Module) : String :=
   "return without ownership"
 #guard verdict (one (.return x) true) == "return without ownership"
 
+-- A field loan can flow through a read-only tail call. Returning it
+-- directly, or forgetting an acquired share before the next call, fails.
+private def descend (k : Code) := one (.let ⟨j,`field,object,.oproj 0 x⟩ k) true
+private def loop : Code := .let ⟨y,`y,object,.fap (name 0) #[.fvar j]⟩ (.return y)
+#guard (checkTier1Ownership .bits32 (descend loop) (name 0)).isOk
+#guard !(checkTier1Ownership .bits32 (descend (.return j)) (name 0)).isOk
+#guard !(checkTier1Ownership .bits32 (descend (.inc j 1 false false loop)) (name 0)).isOk
+
 -- Two calls per level. Unfolding the callee at each site would take 2^200 visits.
 private def chain (n : Nat) : Module := Module.ofProgram ⟨Id.run do
   let mut ds := #[decl 0 (.return x)]
@@ -808,7 +816,7 @@ def audit : CoreM Unit := do
       IO.println s!"REJECT {c.id} | {why .bits32 ok32} | {why .bits64 ok64}"
   IO.println s!"Final Impure LCNF ({seen.length} entries, {cases.size} cases): bits32 {pass32}, bits64 {pass64}"
   reportOwnership "Strict" (326,560) strict.reverse
-  reportOwnership "Tier 1" (355,597) results.reverse
+  reportOwnership "Tier 1" (357,600) results.reverse
   unless seen.length == 443 && (seen.map Prod.fst).eraseDups.length == 443 &&
       resolved == 1 && pass32 == seen.length && pass64 == seen.length do
     throwError "review capture set, implementation substitutions and checker coverage"

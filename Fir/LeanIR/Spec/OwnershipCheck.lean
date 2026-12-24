@@ -1,3 +1,4 @@
+import Fir.LeanIR.Spec.OwnershipWalk
 import Fir.LeanIR.Spec.OwnershipExchange
 
 /-! Total, proof-producing ownership checker for Final Impure LCNF.
@@ -331,6 +332,71 @@ decreasing_by
 end
 
 
+
+/-- The traversal mode has no latent effects. It admits only observation,
+a tail call back to the same signature, or a paid return. -/
+def Walking (tier : Bool) (a : WordSize) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
+    (Γ : Context) (k : Code) : Prop :=
+  ∀ R : Assumptions a tier, Walk.Segment R m f d result Γ k
+
+mutual
+def checkWalk (tier : Bool) (a : WordSize) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
+    (found : m.program.findDecl? f = some d) (all : d.params.toList.all (·.borrow))
+    (soft : tier = true) (Γ : Context) :
+    (k : Code) → CheckResult (Walking tier a m f d result Γ k)
+  | .cases cs => do
+    let ⟨(_, _),use⟩ ← get (access .read cs.discr Γ) "branch after move"
+    let arms ← walkArms tier a m f d result found all soft Γ cs.alts.toList
+    return ⟨fun R => Walk.choose soft use fun alt mem => arms.down alt mem R⟩
+  | .let e k => do
+    match rhs : e.value with
+    | .oproj i x =>
+      let ⟨(t,_),read⟩ ← get (access .read x Γ) "projection after move"
+      let ⟨u,ty⟩ ← get (ImpureType.ofExpr? e.type) "field type"
+      let small ← require (u ≠ .erased ∧ u ≠ .void) "erased field"
+      let tail ← checkWalk tier a m f d result found all soft (⟨e.fvarId,u,.loan⟩::Γ) k
+      return ⟨fun R => Walk.field soft rhs ty small.down read (tail.down R)⟩
+    | .fap g args =>
+      let self ← require (g = f) "traversal callee"
+      let ty ← require (ImpureType.ofExpr? e.type = some result) "traversal result"
+      let ⟨_,use⟩ ← get (arguments Γ (signature d.params.toList) args.toList) "traversal args"
+      match k with
+      | .return y =>
+        let out ← require (y = e.fvarId) "tail return"
+        return ⟨fun _ => by
+          rw [out.down]
+          exact Walk.recur found all (by rw [rhs,self.down]) ty.down use⟩
+      | _ => throw "non-tail traversal"
+    | _ => throw "traversal effect"
+  | .inc x 1 check false (.return y) => do
+    let same ← require (y = x) "traversal result"
+    let ⟨(t,_),read⟩ ← get (access .read x Γ) "retained loan"
+    let valid ← require (rcType t check) "retain representation"
+    let fit ← require (fits t result) "traversal return"
+    return ⟨fun _ => by rw [same.down]; exact Walk.finishLoan read valid.down fit.down⟩
+  | _ => .error "traversal effect"
+termination_by k => sizeOf k
+decreasing_by
+  all_goals simp_all <;> try omega
+  all_goals rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
+
+def walkArms (tier : Bool) (a : WordSize) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
+    (found : m.program.findDecl? f = some d) (all : d.params.toList.all (·.borrow))
+    (soft : tier = true) (Γ : Context) :
+    (alts : List (LCNF.Alt .impure)) → CheckResult (∀ alt ∈ alts, Walking tier a m f d result Γ alt.getCode)
+  | [] => .ok ⟨by simp⟩
+  | alt :: rest => do
+    let here ← checkWalk tier a m f d result found all soft Γ alt.getCode
+    let more ← walkArms tier a m f d result found all soft Γ rest
+    return ⟨by
+      intro arm mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact here.down
+      · exact more.down arm mem⟩
+termination_by xs => sizeOf xs
+decreasing_by all_goals first | omega | cases alt <;> simp [LCNF.Alt.getCode] <;> omega
+end
+
 /-- A declaration body or import, assuming only the listed signatures. -/
 def Good (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (f : Name) : Prop :=
   ∀ d t, m.program.findDecl? f = some d → ImpureType.ofExpr? d.type = some t →
@@ -359,6 +425,14 @@ def checkDecl (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (f :
   let ne ← require (d.params.isEmpty = false) "nullary call"
   match kind : d.value with
   | .code k =>
+    if soft : tier = true then
+      if all : d.params.toList.all (·.borrow) then
+        if let .ok proof := checkWalk tier a m f d t found all soft (parameters d.params.toList) k then
+          return ⟨by
+            intro d' t' found' ty' R _
+            rw [found] at found'; cases found'
+            rw [ty] at ty'; cases ty'
+            exact Walk.sound found reg.down ne.down ty kind all (proof.down R)⟩
     let proof ← checkCode tier a m names t [] noPlans (parameters d.params.toList) k
     return ⟨by
       intro d' t' found' ty' R calls

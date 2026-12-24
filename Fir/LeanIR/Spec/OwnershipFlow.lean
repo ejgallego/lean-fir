@@ -83,12 +83,11 @@ private theorem branch_run {cs : LCNF.Cases .impure} {st : State a}
         · simp [need,ref] at act
           cases act; exact ⟨fun h => (ref h).elim,rfl⟩
 
-theorem branch {cs : LCNF.Cases .impure}
-    (get : access .read cs.discr Γ = some (t,Δ)) (total : tier = true ∨ covers t cs.alts)
-    (arms : ∀ alt ∈ cs.alts.toList, Body R m result Γ alt.getCode J) :
-    Body R m result Γ (.cases cs) J := by
-  intro base fr σ stack cont rt sc γ model eq res js
-  obtain ⟨v,_,read,ty,_⟩ := access_sound model get
+theorem branchAt {cs : LCNF.Cases .impure} {γ σ : Locals a}
+    (stack : Stack m base fr σ) (eq : sc.env = env γ) (read : Reads cs.discr v γ)
+    (ty : HasType v t) (total : tier = true ∨ covers t cs.alts)
+    (arms : ∀ alt ∈ cs.alts.toList, Ready R m base ⟨.code sc alt.getCode,fr,rt⟩ (cut (γ ++ σ))) :
+    Ready R m base ⟨.code sc (.cases cs),fr,rt⟩ (cut (γ ++ σ)) := by
   have op := operand read eq
   apply readyWith
   intro pre p
@@ -98,12 +97,21 @@ theorem branch {cs : LCNF.Cases .impure}
       ⟨stack.align eq,.refl _,fun _ mem => .inl mem⟩)),?_⟩
     intro o _ next e
     obtain ⟨n',alt',d',pick',_,rfl⟩ := branch_run op.lookup (code_step e)
-    exact arms _ (by simpa using Array.mem_of_find?_eq_some pick') stack cont rt sc γ model eq res js
+    exact arms _ (by simpa using Array.mem_of_find?_eq_some pick')
   · have soft := total.resolve_right fun cover => chosen (covered ty cover _)
     apply stopped soft (.cases op.lookup (fun _ pt => pre.live (extend read _) pt) chosen)
     intro o next e
     obtain ⟨n,alt,d,pick,valid,_⟩ := branch_run op.lookup (code_step e)
     exact chosen ⟨n,alt,d,pick,valid⟩
+
+theorem branch {cs : LCNF.Cases .impure}
+    (get : access .read cs.discr Γ = some (t,Δ)) (total : tier = true ∨ covers t cs.alts)
+    (arms : ∀ alt ∈ cs.alts.toList, Body R m result Γ alt.getCode J) :
+    Body R m result Γ (.cases cs) J := by
+  intro base fr σ stack cont rt sc γ model eq res js
+  obtain ⟨v,_,read,ty,_⟩ := access_sound model get
+  exact branchAt stack eq read ty total fun alt mem =>
+    arms alt mem stack cont rt sc γ model eq res js
 
 theorem sized {check : Bool} {n : Nat} (soft : tier = true)
     (get : access .spend x Γ = some (t,Δ)) (valid : rcType t check)
