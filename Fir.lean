@@ -15,6 +15,8 @@ import Fir.Compiler.PrimitiveString
 import Fir.Compiler.PrimitiveHeadroom
 import Fir.Compiler.PrimitiveHeap
 import Fir.Compiler.PrimitiveHost
+import Fir.Compiler.ArrayReads
+import Fir.Compiler.ArrayHost
 import Fir.Compiler.LiveBoundary
 import Fir.Compiler.HeapRepresents
 import Fir.Compiler.HeapResult
@@ -33,4 +35,5 @@ import Fir.Compiler.HeapPartialApply
 import Fir.Compiler.InventoryProbes
 import Fir.Compiler.PrimitiveTableProbes
 import Fir.Compiler.PrimitiveHostProbes
+import Fir.Compiler.ArrayHostProbes
 import Fir.Wasm
