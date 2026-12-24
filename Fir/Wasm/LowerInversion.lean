@@ -53,4 +53,30 @@ theorem compileCode_let_inv
                 finishCompileResult_eq_ok_iff.mpr restResult, ?_⟩
               simpa [List.append_assoc] using codeEq.symm
 
+/-- The persistent increment compiles to exactly the continuation, including
+when that continuation fails to compile. -/
+theorem compileCode_inc_persistent_eq {context : Context} {objectId : Lean.FVarId}
+    {amount : Nat} {check : Bool} {k : LCNF.Code .impure} :
+    compileCode context (.inc objectId amount check true k) =
+      compileCode context k := by
+  unfold compileCode
+  rw [compileCodeCore.eq_def]
+  simp only
+  cases compileCodeCore context k with
+  | none => rfl
+  | some result => cases result <;> rfl
+
+/-- The persistent decrement compiles to exactly the continuation, including
+when that continuation fails to compile. -/
+theorem compileCode_dec_persistent_eq {context : Context} {objectId : Lean.FVarId}
+    {amount : Nat} {check : Bool} {fields : Option Nat} {k : LCNF.Code .impure} :
+    compileCode context (.dec objectId amount check true fields k) =
+      compileCode context k := by
+  unfold compileCode
+  rw [compileCodeCore.eq_def]
+  simp only
+  cases compileCodeCore context k with
+  | none => rfl
+  | some result => cases result <;> rfl
+
 end Fir.Wasm
