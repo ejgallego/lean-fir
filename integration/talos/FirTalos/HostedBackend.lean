@@ -3,6 +3,7 @@ import Fir.Compiler.Contract
 import Fir.Compiler.Coverage
 import Fir.Compiler.ContractProbes
 import FirTalos.Correctness.Exports
+import FirTalos.HostedRouting
 
 /-!
 # Concrete hosted backend boundary
@@ -1189,11 +1190,19 @@ theorem hostedBackend_compiles_and_resolves_of_successful_stages
         exported := lookupResult
       }⟩
 
-private theorem hostedCompiled_loweredEntryAbi
+/-- Recover the checked source declaration and its exact pre-rewrite row.
+An uncached entry exposes the rewritten body at the real lookup index. -/
+theorem hostedCompiled_origin
     {module : Fir.LeanIR.Spec.Module} {entries : Array Name} {entry : Name}
     (artifact : CompiledArtifact hostedBackend module.program entries entry)
     (checked : Fir.LeanIR.Spec.checkModule .bits32 module) :
-    LoweredEntryAbi module.program entry artifact.artifact.symbolic := by
+    LoweredEntryAbi module.program entry artifact.artifact.symbolic ∧
+      ∃ decl raw, module.program.findDecl? entry = some decl ∧
+        Fir.Wasm.lowerDecl module.program (Fir.Wasm.cachedDeclarationNames module.program)
+          decl = .ok (some raw) ∧
+        (entry ∉ Fir.Wasm.cachedDeclarationNames module.program →
+          artifact.exportSymbol.symbolicFunction =
+            (Fir.Wasm.Emit.TailCall.rewriteFunction raw).1) := by
   obtain ⟨lowered, lowerSuccess, routeSuccess⟩ := hostedCompile_lower_and_route artifact.compiled
   obtain ⟨targetIndex, targetFind, functionAtLookup, _exportIndex, sourceIndexEq,
       functionName⟩ := hostedLookupExport_source_fields artifact.exported
@@ -1301,9 +1310,26 @@ private theorem hostedCompiled_loweredEntryAbi
               symbolicFunctionAbi artifact.exportSymbol.symbolicFunction := by
             cases routedEq
             simp [symbolicFunctionAbi, rawParamsFinal.symm, rawResultsFinal.symm]
-          refine ⟨finalIndex, artifact.exportSymbol.symbolicFunction,
-            finalAt, finalName, finalFind, finalExported, ?_⟩
-          rw [sourceAbi, abiShape]
+          have found := findDecl_of_nameUnique_mem
+            (Fir.LeanIR.Spec.checkModule_sound checked).typed.names declarationMember
+            declarationNameEntry
+          refine ⟨⟨finalIndex, artifact.exportSymbol.symbolicFunction,
+            finalAt, finalName, finalFind, finalExported, ?_⟩,
+            declaration,rawFunction,found,declarationLowered,?_⟩
+          · rw [sourceAbi, abiShape]
+          intro free
+          have rewrittenAt : lowered.functions[finalIndex]? =
+              some (Fir.Wasm.Emit.TailCall.rewriteFunction rawFunction).1 := by
+            rw [functionsEq, Array.getElem?_map, rawAtFinal]
+            rfl
+          have uncached :
+              (Fir.Wasm.Emit.TailCall.rewriteFunction rawFunction).1.name ∉
+                lowered.initializers := by
+            rw [(Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape rawFunction).1,
+              declarationName, declarationNameEntry, _initializersEq, lowerFields.2.1]
+            exact free
+          exact Option.some.inj (finalAt.symm.trans
+            (HostedSteps.route_uncached routeSuccess rewrittenAt uncached))
 
 /-- Concrete `TargetModel.abi`: every successful hosted compilation resolves
 through Talos's real export lookup to the checked LCNF declaration ABI. -/
@@ -1313,7 +1339,7 @@ theorem hostedBackend_abi
     (checked : Fir.LeanIR.Spec.checkModule .bits32 module) :
     HostedAbiMatches artifact.abi module entry := by
   exact hostedAbiMatches_of_loweredEntryAbi artifact.exported
-    (hostedCompiled_loweredEntryAbi artifact checked)
+    (hostedCompiled_origin artifact checked).1
 
 private def hostedLookupCarriesOrigin (artifact : HostedArtifact) (name : Name) : Bool :=
   match hostedLookupExport artifact name with

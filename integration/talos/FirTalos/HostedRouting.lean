@@ -1,0 +1,85 @@
+import Batteries.Tactic.OpenPrivate
+import Fir.Wasm.Emit.CachedExport
+
+/-!
+# Uncached functions keep their bodies
+
+Each routing step either returns the original module or updates one
+initializer and appends an evaluator. All uncached rows keep their original
+index and their full executable body throughout the fold.
+-/
+
+namespace FirTalos.HostedSteps
+
+open Lean Fir.Wasm Fir.Wasm.Emit.CachedExport
+open private routeOne singletonResult? from Fir.Wasm.Emit.CachedExport
+
+private theorem route_one_uncached
+    {src out : Fir.Wasm.Module} {name : Name} {i : Nat} {fn : Fir.Wasm.Function}
+    (ok : routeOne src name = .ok out)
+    (atRow : src.functions[i]? = some fn)
+    (free : fn.name ∉ src.initializers) :
+    out.functions[i]? = some fn ∧ fn.name ∉ out.initializers := by
+  by_cases same : src = out
+  · subst out; exact ⟨atRow,free⟩
+  cases slot : src.initializers.findIdx? (· == name) with
+  | none =>
+    simp [routeOne, slot, pure, Except.pure] at ok
+    contradiction
+  | some n =>
+    cases found : src.functions.findIdx? (·.name == name) with
+    | none =>
+      simp [routeOne, slot, found, pure, Except.pure] at ok
+      contradiction
+    | some j =>
+      obtain ⟨bound,eq⟩ := Array.getElem?_eq_some_iff.mp atRow
+      obtain ⟨inBounds,selected,_⟩ := Array.findIdx?_eq_some_iff_getElem.mp found
+      have distinct : j ≠ i := by
+        intro e
+        subst j
+        obtain ⟨lt,isName,_⟩ := Array.findIdx?_eq_some_iff_getElem.mp slot
+        have equality := beq_iff_eq.mp selected
+        rw [eq] at equality
+        exact free (by rw [equality, ← beq_iff_eq.mp isName]; exact Array.getElem_mem lt)
+      cases result : singletonResult? src.functions[j]!.results with
+      | none => simp [routeOne, slot, found, result] at ok
+      | some kind =>
+        cases op : src.runtimeOperations.contains (.cacheSet name kind) with
+        | false =>
+          simp [routeOne, slot, found, result, op] at ok
+          contradiction
+        | true =>
+          simp [routeOne, slot, found, result, op] at ok
+          split at ok
+          · split at ok
+            · injection ok; contradiction
+            · injection ok with outEq
+              subst out
+              simp [Array.getElem?_push, Nat.ne_of_lt bound, distinct, atRow, free]
+          · injection ok with outEq
+            subst out
+            simp [Array.getElem?_push, Nat.ne_of_lt bound, distinct, atRow, free]
+
+/-- An uncached definition stays at the same index for any list of
+exports, including repeated requests and unrelated cached constants. -/
+theorem route_uncached {src out : Fir.Wasm.Module} {entries : Array Name}
+    {i : Nat} {fn : Fir.Wasm.Function}
+    (ok : route src entries = .ok out)
+    (atRow : src.functions[i]? = some fn)
+    (free : fn.name ∉ src.initializers) :
+    out.functions[i]? = some fn := by
+  unfold route at ok
+  rw [← Array.foldlM_toList] at ok
+  generalize entries.toList = names at ok
+  induction names generalizing src with
+  | nil => cases ok; exact atRow
+  | cons n names ih =>
+    rw [List.foldlM_cons] at ok
+    cases result : routeOne src n with
+    | error => simp [result, bind, Except.bind] at ok
+    | ok next =>
+      obtain ⟨preserved,nextFree⟩ := route_one_uncached result atRow free
+      rw [result] at ok
+      exact ih preserved nextFree ok
+
+end FirTalos.HostedSteps
