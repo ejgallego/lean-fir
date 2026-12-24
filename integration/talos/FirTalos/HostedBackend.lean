@@ -1157,7 +1157,11 @@ private theorem hostedCompile_of_successful_stages
   rw [if_pos allLookupsArtifact]
   rfl
 
-private theorem hostedBackend_compiledArtifact_of_successful_stages
+/-- Every supported requested entry produces a hosted `CompiledArtifact` once
+the production lowerer, cache route, and Talos adapter return successfully.
+All requested export lookups are derived from emitted code rows, the routed
+function table, and the adapter's real export resolver. -/
+theorem hostedBackend_compiles_and_resolves_of_successful_stages
     {program : Fir.LeanIR.ImpureProgram} {entries : Array Name} {entry : Name}
     {lowered routed : Fir.Wasm.Module} {target : AdaptedModule}
     (supportedEntries : Fir.Compiler.Contract.SupportedEntries program entries)
@@ -1184,23 +1188,6 @@ private theorem hostedBackend_compiledArtifact_of_successful_stages
         compiled := compiled
         exported := lookupResult
       }⟩
-
-/-- Every supported requested entry produces a hosted `CompiledArtifact` once
-the production lowerer, cache route, and Talos adapter return successfully.
-All requested export lookups are derived from emitted code rows, the routed
-function table, and the adapter's real export resolver. -/
-theorem hostedBackend_compiles_and_resolves_of_successful_stages
-    {module : Fir.LeanIR.Spec.Module} {entries : Array Name} {entry : Name}
-    (_accepted : Fir.Compiler.Contract.Accepted module entry)
-    (supportedEntries : Fir.Compiler.Contract.SupportedEntries module.program entries)
-    (entryMember : entry ∈ entries)
-    {lowered routed : Fir.Wasm.Module} {target : AdaptedModule}
-    (lowerSuccess : Fir.Compiler.Contract.lowerWithTailCalls module.program = .ok lowered)
-    (routeSuccess : Fir.Wasm.Emit.CachedExport.route lowered entries = .ok routed)
-    (adaptedSuccess : FirTalos.adapt routed Fir.Wasm.Symbol.spelling = .ok target) :
-    Nonempty (CompiledArtifact hostedBackend module.program entries entry) :=
-  hostedBackend_compiledArtifact_of_successful_stages supportedEntries entryMember
-    lowerSuccess routeSuccess adaptedSuccess
 
 private theorem hostedCompiled_loweredEntryAbi
     {module : Fir.LeanIR.Spec.Module} {entries : Array Name} {entry : Name}

@@ -12,6 +12,7 @@ import Fir.Compiler.HeapRepresents
 import Fir.Compiler.HeapClosures
 import Fir.Compiler.HeapHeadroom
 import Fir.Compiler.HeapLiterals
+import Fir.Compiler.HeapConstructors
 import Fir.Compiler.HeapClosureSteps
 import Fir.Compiler.HeapClosureCall
 import Fir.Compiler.HeapPartialApply

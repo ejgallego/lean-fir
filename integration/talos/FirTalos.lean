@@ -74,5 +74,7 @@ import FirTalos.ControlReusePreservedScalar
 import FirTalos.HostedBackend
 import FirTalos.HostedSteps
 import FirTalos.HostedAllocation
+import FirTalos.HostedConstants
+import FirTalos.HostedSegments
 import FirTalos.Simulation
 import FirTalos.TrustAudit
