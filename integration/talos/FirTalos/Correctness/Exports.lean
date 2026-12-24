@@ -8,7 +8,7 @@ open Fir.Wasm
 provide a separate successful source-validator equation. -/
 theorem adapt_source_valid
     {source : Fir.Wasm.Module} {target : FirTalos.AdaptedModule}
-    (adapted : FirTalos.adapt source = .ok target) :
+    {spell : Lean.Name → String} (adapted : FirTalos.adapt source spell = .ok target) :
     Fir.Wasm.validateModule source = .ok () := by
   cases checked : Fir.Wasm.validateModule source with
   | error error =>
@@ -21,7 +21,7 @@ theorem adapt_source_valid
 /-- A successfully adapted module passed Talos's own structural validator. -/
 theorem adapt_target_valid
     {source : Fir.Wasm.Module} {target : FirTalos.AdaptedModule}
-    (adapted : FirTalos.adapt source = .ok target) :
+    {spell : Lean.Name → String} (adapted : FirTalos.adapt source spell = .ok target) :
     target.wasmModule.validate = .ok () := by
   cases sourceValid : Fir.Wasm.validateModule source with
   | error error =>
@@ -43,7 +43,7 @@ theorem adapt_target_valid
             imports := source.imports.toList.map FirTalos.importDecl
             exports := source.exports.toList.filterMap fun name =>
               (source.functions.findIdx? (·.name == name)).map fun index =>
-                { name := name.toString
+                { name := spell name
                   funcIdx := source.imports.size + index : Wasm.Export }
             memory := source.memory.map fun memory =>
               { pagesMin := memory.pagesMin
@@ -123,20 +123,20 @@ private theorem findExport_of_mem_nodup
         simp [different, ih restUnique later]
 
 /-- An exported symbolic function retains its exact unified numeric slot in
-the adapted module. Talos validation rules out `toString` collisions among
-public export names; no injectivity assumption on `Name.toString` is used. -/
+the adapted module. Talos validation rules out collisions among public
+export names for any spelling used on the successful path. -/
 theorem adapt_findExport_of_sourceExport
     {source : Fir.Wasm.Module} {target : FirTalos.AdaptedModule}
     {name : Lean.Name} {index : Nat}
-    (adapted : FirTalos.adapt source = .ok target)
+    {spell : Lean.Name → String} (adapted : FirTalos.adapt source spell = .ok target)
     (exported : name ∈ source.exports)
     (found : source.functions.findIdx? (·.name == name) = some index) :
-    target.wasmModule.findExport name.toString =
+    target.wasmModule.findExport (spell name) =
       some (source.imports.size + index) := by
   obtain ⟨_, _, layout⟩ := adapt_preserves_module_layout adapted
   have unique := valid_exportNames_nodup (adapt_target_valid adapted)
   let item : Wasm.Export := {
-    name := name.toString
+    name := spell name
     funcIdx := source.imports.size + index }
   have member : item ∈ target.wasmModule.exports := by
     rw [layout]

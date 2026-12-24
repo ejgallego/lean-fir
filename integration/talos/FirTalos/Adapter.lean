@@ -357,14 +357,19 @@ def dataSegment (segment : Fir.Wasm.DataSegment) : Wasm.DataSegment :=
     memIdx := 0
     offsetType := some .i32 }
 
-def adapt (source : Fir.Wasm.Module) : Except AdapterError AdaptedModule := do
+/-- The caller chooses how source names appear in the export section.
+The default preserves the strings on the binary round-trip path. The
+hosted compiler uses an injective spelling for arbitrary Lean names.
+Function origins always retain the original names. -/
+def adapt (source : Fir.Wasm.Module) (spell : Lean.Name → String := Lean.Name.toString) :
+    Except AdapterError AdaptedModule := do
   match Fir.Wasm.validateModule source with
   | .ok _ => pure ()
   | .error error => throw (.invalidModule error)
   let functions ← source.functions.toList.mapM (function source)
   let exports := source.exports.toList.filterMap fun name =>
     (source.functions.findIdx? (·.name == name)).map fun index =>
-      { name := name.toString, funcIdx := source.imports.size + index : Wasm.Export }
+      { name := spell name, funcIdx := source.imports.size + index : Wasm.Export }
   let wasmModule : Wasm.Module := {
     funcs := functions
     imports := source.imports.toList.map importDecl
