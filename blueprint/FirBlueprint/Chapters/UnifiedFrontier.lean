@@ -15,6 +15,8 @@ import FirTalos.HostedSteps
 import FirTalos.HostedAllocation
 import FirTalos.HostedBindings
 import FirTalos.HostedConstants
+import FirTalos.HostedConstructors
+import FirTalos.HostedOperands
 import FirTalos.HostedSegments
 import FirTalos.Simulation
 import Fir.Wasm.Bits32
@@ -256,12 +258,12 @@ silent when those reports are hidden.
 
 ## From checked instructions to target behaviors
 
-:::theorem "v2-direct-return" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Coverage.lowerDecl_supported_return_success, Fir.Compiler.Coverage.lower_success_supported_return_checked, Fir.Compiler.Coverage.lower_success_supported_return_validator_shape")
-A supported declaration consisting of a direct return lowers successfully.
-When the module lowers, the function appears in its table. Its body reads
-the correct parameter and returns a compatible result in the production
-validator's context. The local identifiers and labels are unique. Other
-code forms and module-wide validation remain open.
+:::theorem "v2-direct-return" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.validateFunction_ok_of_nodup, Fir.Compiler.Coverage.lowerDecl_supported_return_validated, Fir.Compiler.Coverage.lower_success_supported_return_checked")
+A supported direct return lowers to a function accepted by the
+production validator in every surrounding module. The proof establishes
+identifier and label uniqueness against the original duplicate scan.
+If the module lowers, that exact function occurs in its table. General
+lowering and module-wide validation remain open.
 :::
 
 :::theorem "v2-hosted-literals" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.HeapRel.literal_call, FirTalos.HostedSteps.resolved_call, FirTalos.HostedSteps.all_literals, FirTalos.HostedSteps.LocalImage.assign, FirTalos.HostedSteps.literal_segment")
@@ -311,13 +313,14 @@ positive decoding proof still requires successful adaptation and bounds
 on instructions and bytes. Compilation coverage remains open.
 :::
 
-:::theorem "v2-hosted-constructor" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.constructor_operands, FirTalos.HostedSteps.constructor_set, FirTalos.HostedSteps.constructor_cut, FirTalos.HostedSteps.constructor_run")
-Ownership after an accepted reference constructor step determines which
-words the emitted operands must supply. With these fields on the stack
-and enough charged space, the hosted call allocates a related cell and
-writes its address. At an actual shortage, the import and operand stack
-determine the allocator trap and the requested byte count. A prefix of
-length n with no earlier undefined behavior exhausts at step n + 1.
+:::theorem "v2-hosted-constructor" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.constructor_operands, FirTalos.HostedOperands.load_segment, FirTalos.HostedSteps.constructor_segment, FirTalos.HostedSteps.constructor_exhaustion")
+For a checked reference constructor, the source fields determine the
+actual sequence of operand loads. In a small run, one load per field
+and two steps for the call and write reach a related continuation.
+The proof uses successful lowering and host resolution, the local and
+heap invariants and the target observation law. On a strict shortage
+the same prefix reaches the actual failing import. A matched prefix to
+the first load suffices to exclude earlier undefined behavior.
 :::
 
 :::theorem "v2-string-live" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.stringDecEqLiveAgreement, Fir.Compiler.Primitives.liveStringHeap_exists, Fir.Compiler.Primitives.noStringOracleRel_deadAlias")

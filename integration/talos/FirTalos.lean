@@ -77,5 +77,7 @@ import FirTalos.HostedAllocation
 import FirTalos.HostedConstants
 import FirTalos.HostedSegments
 import FirTalos.HostedBindings
+import FirTalos.HostedOperands
+import FirTalos.HostedConstructors
 import FirTalos.Simulation
 import FirTalos.TrustAudit

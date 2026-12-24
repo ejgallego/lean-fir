@@ -25,7 +25,7 @@ case "$float_hash" in
     expected_float_hash="$float_hash" ;;
   *) echo "unreviewed ConcreteResidentFloat source: $float_hash" >&2; exit 1 ;;
 esac
-check_hash 5e97d5a8a6093fa69aff4491068a9120e79ea1cf8148caacc15407bb2c557858 "$root/integration/talos/FirTalos.lean"
+check_hash d2b0a896e6d70dc55829fe5949231365069ab763867bcd4346c11ffa1a16a3d6 "$root/integration/talos/FirTalos.lean"
 
 if [[ ! -e "$talos/.git" ]]; then
   mkdir -p "$scratch"
@@ -99,7 +99,7 @@ done
 bash "$legacy/source-mirror.sh" copy \
   "$root/integration/talos/FirTalos" "$project/FirTalos"
 cp "$root/integration/talos/FirTalos.lean" "$project/FirTalos.lean"
-check_hash 5e97d5a8a6093fa69aff4491068a9120e79ea1cf8148caacc15407bb2c557858 "$project/FirTalos.lean"
+check_hash d2b0a896e6d70dc55829fe5949231365069ab763867bcd4346c11ffa1a16a3d6 "$project/FirTalos.lean"
 cp "$overlay/lakefile.toml" "$overlay/lean-toolchain" "$overlay/lake-manifest.json" "$project/"
 if [[ "$float_hash" != "$expected_float_hash" ]]; then
   patch --batch -d "$project" -p1 -i "$legacy/float-normalization.patch"
