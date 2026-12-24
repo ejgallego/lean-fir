@@ -97,7 +97,8 @@ theorem binaryBackend_compile_ok_decomp {Export Abi : Type}
     ∃ bytes, Fir.Compiler.Contract.compileBinary program entries = .ok bytes ∧ bytes = artifact := by
   change (do
     let bytes ← Fir.Compiler.Contract.compileBinary program entries
-    if entries.all (fun name => (lookupExport bytes name).isSome) then return bytes
+    if entries.all (fun name =>
+        (lookupExport bytes (Fir.Wasm.Symbol.binaryName name)).isSome) then return bytes
     else throw "missing requested export in decoded .wasm binary") = .ok artifact at compiled
   cases source : Fir.Compiler.Contract.compileBinary program entries with
   | error error => simp [source, Bind.bind, Except.bind] at compiled
@@ -163,23 +164,48 @@ theorem compileBinary_success_has_closed_encoded_module
   | ok source =>
     let config : Fir.Wasm.Emit.ResidentPanicReport.Config :=
       { capacity := Fir.Compiler.Contract.floorReportBytes }
-    let policy := Fir.Wasm.Emit.ResidentLinker.closedApplicationAvailablePolicy source entries
-    cases report : Fir.Wasm.Emit.ResidentPanicReport.link config policy source with
+    let prepared := Fir.Wasm.Emit.BinaryNames.prepare source
+    let exports := entries.map Fir.Wasm.Symbol.binaryName
+    let policy := Fir.Wasm.Emit.ResidentLinker.closedApplicationAvailablePolicy prepared exports
+    cases report : Fir.Wasm.Emit.ResidentPanicReport.link config policy prepared with
     | error error =>
-      simp [lowered, report, config, policy, Bind.bind, Except.bind, Except.mapError] at success
+      simp [lowered, report, config, prepared, exports, policy, Bind.bind, Except.bind,
+        Except.mapError] at success
     | ok result =>
       cases result with
       | mk linked descriptor =>
         have zero : policy.requireZeroImports = true := by
           simp [policy, Fir.Wasm.Emit.ResidentLinker.closedApplicationAvailablePolicy]
-        have closed := residentReportLink_imports_empty_of_zero config policy source linked
+        have closed := residentReportLink_imports_empty_of_zero config policy prepared linked
           descriptor zero report
-        simp [lowered, report, config, policy, Bind.bind, Except.bind, Except.mapError] at success
+        simp [lowered, report, config, prepared, exports, policy, Bind.bind, Except.bind,
+          Except.mapError] at success
         repeat' first
           | split at success
           | simp_all
         refine ⟨linked, closed, ?_⟩
         assumption
+
+/-- The successful production encoder is decoded by the concrete Talos
+adapter on modules satisfying these explicit round-trip side conditions. -/
+def closedModuleAdapterRoundTrip (source : Fir.Wasm.Module) : Prop :=
+  ∃ adapted, Fir.Wasm.validateModule source = .ok () ∧
+    FirTalos.adapt source = .ok adapted ∧
+    ModuleIndexAgreement source ∧ ModuleInstructionsFit source ∧ ModuleByteBounds source ∧
+    (source.dataSegments = #[] ∨ source.memory.isSome)
+
+theorem compileBinary_success_decodes_closed_of_roundTrip
+    (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name) (bytes : ByteArray)
+    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
+    (roundTrip : ∀ source, source.imports = #[] →
+      Fir.Wasm.Emit.encode source = .ok bytes → closedModuleAdapterRoundTrip source) :
+    ∃ decoded, decodeWasmModule bytes = .ok decoded ∧ decoded.imports = [] := by
+  obtain ⟨source, sourceImports, encoded⟩ :=
+    compileBinary_success_has_closed_encoded_module program entries bytes success
+  obtain ⟨adapted, valid, adapt, indices, fits, bounds, data⟩ :=
+    roundTrip source sourceImports encoded
+  exact encodedClosedModule_decodes_withoutImports source adapted valid adapt indices fits bounds
+    data sourceImports bytes encoded
 
 theorem selfContained_of_binaryDecoderClosed
     {Export Abi : Type} {lookupExport : ByteArray → Lean.Name → Option (Export × Abi)}
@@ -200,5 +226,18 @@ theorem selfContained_of_binaryDecoderClosed
     simp [decodedImportNames, decodedOk, closed]
   rw [noModelImports] at imported
   cases imported
+
+theorem binaryBackend_selfContained_of_roundTrip
+    {Export Abi : Type} {lookupExport : ByteArray → Lean.Name → Option (Export × Abi)}
+    (T : Fir.Compiler.Contract.TargetModel (Fir.Compiler.Contract.binaryBackend lookupExport))
+    (parseName : String → Lean.Name)
+    (modelImports : ∀ bytes, T.imports bytes = decodedImportNames parseName bytes)
+    (roundTrip : ∀ source, source.imports = #[] →
+      ∀ bytes, Fir.Wasm.Emit.encode source = .ok bytes → closedModuleAdapterRoundTrip source) :
+    Fir.Compiler.Contract.SelfContained T := by
+  apply selfContained_of_binaryDecoderClosed T parseName modelImports
+  intro program entries bytes success
+  exact compileBinary_success_decodes_closed_of_roundTrip program entries bytes success
+    (fun source closed encoded => roundTrip source closed bytes encoded)
 
 end FirTalos.Binary.CompilerImports
