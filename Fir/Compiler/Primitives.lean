@@ -41,7 +41,7 @@ def stringDecEqMeaning : Spec.ExternalOracle .bits32 := fun req h w =>
   else
     .refuse "unsupported private primitive"
 
-private theorem stringPair_sound {h : Spec.Heap .bits32} {args : Array (Spec.Value .bits32)}
+theorem stringPair_sound {h : Spec.Heap .bits32} {args : Array (Spec.Value .bits32)}
     {left right : String} (hit : stringPair h args = some (left, right)) :
     ∃ i j c d, args = #[.object (.heap i), .object (.heap j)] ∧
       h[i]? = some c ∧ h[j]? = some d ∧ c.live = true ∧ d.live = true ∧
@@ -86,7 +86,7 @@ private theorem stringPair_sound {h : Spec.Heap .bits32} {args : Array (Spec.Val
                       apply Array.toList_inj.mp
                       simp [hs, hs', hs'']
 
-private theorem stringPair_complete {h : Spec.Heap .bits32} {i j : Nat}
+theorem stringPair_complete {h : Spec.Heap .bits32} {i j : Nat}
     {c d : Spec.HeapCell .bits32} {left right : String}
     (ci : h[i]? = some c) (dj : h[j]? = some d)
     (cl : c.live = true) (dl : d.live = true)
