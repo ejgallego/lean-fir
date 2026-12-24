@@ -16,6 +16,7 @@ open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 open FirTalos.HostedTrace
+open Fir.Compiler.Simulation
 
 variable {spell : Name → String}
 
@@ -61,6 +62,26 @@ private theorem drop_append_head {α : Type} (headValues suffix : List α) :
   induction headValues with
   | nil => simp
   | cons head tail ih => simp [List.cons_append, ih]
+
+private theorem sourceRegularCall_code_step
+    {mod : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
+    {oracle : Spec.ExternalOracle .bits32} {st : Spec.State .bits32}
+    {name : Name} {args : Array (Spec.Value .bits32)} {decl : Spec.Decl}
+    {env : Spec.Env .bits32} {result : ImpureType} {body : Spec.Code}
+    (control : st.control = .call name args)
+    (found : mod.program.findDecl? name = some decl)
+    (regular : (mod.metaOf name).initClass = .regular)
+    (nonempty : args.isEmpty = false)
+    (bound : Spec.bindParams [] decl.params args = .ok env)
+    (typed : ImpureType.ofExpr? decl.type = some result)
+    (bodyEq : decl.value = .code body) :
+    Spec.step mod policy oracle st =
+      .inr {st with control := .code {env, result := some result} body} := by
+  have invoke : Spec.invoke mod oracle st name args =
+      .ok {st with control := .code {env, result := some result} body} := by
+    simp [Spec.invoke, Spec.need, Spec.ensure, found, regular, nonempty,
+      bound, typed, bodyEq, bind, Except.bind, pure, Except.pure]
+  simp [Spec.step, Spec.advance, control, invoke]
 
 /-- Run a selected saturated candidate through capture projection, explicit
 argument loads, and the actual internal declaration call. The caller supplies
@@ -254,5 +275,78 @@ theorem saturatedClosureCallEntry
     atTime_succ, loadedAt]
   simpa [returnMachine, callLocals, callCallerLocals, afterFieldLocals,
     wordValues, List.append_assoc] using callEntry
+
+/-- A source `.call` created by exact closure saturation enters the same
+compiled declaration as the actual target internal-call frame. This turns the
+target entry equation into a `CodeImage` at the callee boundary. The caller
+supplies the callee parameter image and heap relation; the source transition,
+compiled target body, saved target frame, and code image are constructed here.
+-/
+theorem CodeImage.reenter_saturatedDeclaration
+    {specMod : Spec.Module} {policy : Spec.ExclusivityPolicy .bits32}
+    {oracle : Spec.ExternalOracle .bits32} {sourceCall : Spec.State .bits32}
+    {name : Name} {semanticArguments : Array (Spec.Value .bits32)}
+    {specDecl : Spec.Decl} {env : Spec.Env .bits32}
+    {result : ImpureType} {sourceBody : Spec.Code}
+    {tables : ClosureTables} {seed map : AddrMap}
+    {context : Fir.Wasm.Context} {source : Fir.Wasm.Module}
+    {calleeSource : Fir.Wasm.Function} {calleeTarget : Wasm.Function}
+    {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {targetStore : Wasm.Store Host}
+    {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome}
+    {targetLocals : Wasm.Locals} {targetFrames : List StructuredWasmFrame}
+    {targetAfter start : StructuredWasmState Host} {time : Nat}
+    {compiled : List Fir.Wasm.Instruction} {targetBody outer : Wasm.Program}
+    {E : Type} {view : Array ConcreteExternalEvent → Array E}
+    {event : E → Observed → Prop}
+    (sourceControl : sourceCall.control = .call name semanticArguments)
+    (found : specMod.program.findDecl? name = some specDecl)
+    (regular : (specMod.metaOf name).initClass = .regular)
+    (nonempty : semanticArguments.isEmpty = false)
+    (bound : Spec.bindParams [] specDecl.params semanticArguments = .ok env)
+    (typed : ImpureType.ofExpr? specDecl.type = some result)
+    (bodyEq : specDecl.value = .code sourceBody)
+    (targetReached : atTime (returnMachine cache trap target.wasmModule hosts.env)
+      start time = .inr targetAfter)
+    (targetState : targetAfter =
+      ⟨targetStore, .running targetLocals calleeTarget.body, targetFrames⟩)
+    (calleeCompiled : compileCode context sourceBody = .ok compiled)
+    (calleeEmitted : instructions source calleeSource [] compiled = .ok targetBody)
+    (calleeBody : calleeTarget.body = targetBody ++ outer)
+    (localsEmpty : targetLocals.values = [])
+    (trace : TraceRel event (view targetAfter.store.host.runtime.trace)
+      (publicObservedTrace specMod sourceCall.rt.trace))
+    (world : targetAfter.store.host.runtime.world = sourceCall.rt.world)
+    (seedExtends : seed.Extends map)
+    (heap : HeapRel tables sourceCall.rt.heap targetAfter.store.host.runtime.heap map)
+    (charge : WithinCharge targetAfter.store.host.runtime.heap sourceCall.rt.heap)
+    (entryImage : Nonempty
+      (LocalImage map { env, result := some result } (fun _ => True)
+        calleeSource targetLocals)) :
+    ∃ sourceAfter : Spec.State .bits32,
+      Spec.step specMod policy oracle sourceCall = .inr sourceAfter ∧
+      atTime (returnMachine cache trap target.wasmModule hosts.env) start time =
+        .inr targetAfter ∧
+      CodeImage specMod tables seed context source calleeSource [] [] outer targetFrames
+        view event sourceAfter targetAfter := by
+  let sourceAfter : Spec.State .bits32 :=
+    {sourceCall with control := .code {env, result := some result} sourceBody}
+  have sourceStep := sourceRegularCall_code_step (mod := specMod) (policy := policy)
+    (oracle := oracle) (st := sourceCall) (name := name) (args := semanticArguments)
+    (decl := specDecl) (env := env) (result := result) (body := sourceBody)
+    sourceControl found regular nonempty bound typed bodyEq
+  refine ⟨sourceAfter, ?_, targetReached, ?_⟩
+  · simpa [sourceAfter] using sourceStep
+  · refine ⟨?_, ?_, ?_, ?_⟩
+    · simpa [sourceAfter] using trace
+    · simpa [sourceAfter] using world
+    · rw [targetState]
+    · refine ⟨{env, result := some result}, sourceBody, compiled, targetBody,
+        targetLocals, map, ?_, calleeCompiled, calleeEmitted, ?_, ?_,
+        seedExtends, ?_, charge, entryImage⟩
+      · rfl
+      · rw [targetState, calleeBody]
+      · exact localsEmpty
+      · simpa [sourceAfter] using heap
 
 end FirTalos.HostedSteps
