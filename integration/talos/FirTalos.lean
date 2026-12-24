@@ -114,5 +114,16 @@ import FirTalos.HostedOracleBridge
 import FirTalos.HostedOracleRelated
 import FirTalos.HostedOracleTraps
 import FirTalos.HostedCases
+import FirTalos.HostedCaseDefault
+import FirTalos.HostedCaseLowering
+import FirTalos.HostedCaseParameter
+import FirTalos.HostedCaseContract
+import FirTalos.HostedScalarNullary
+import FirTalos.HostedNullaryContract
+import FirTalos.HostedReadResolver
+import FirTalos.HostedReadModule
+import FirTalos.HostedImportSequence
+import FirTalos.HostedAllocateStep
+import FirTalos.HostedIncrement
 import FirTalos.Simulation
 import FirTalos.TrustAudit
