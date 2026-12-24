@@ -686,6 +686,123 @@ theorem segmentedTracePath_behavior_refines
     rw [tElem, sElem] at rel
     exact rel
 
+private def privatePublicIndex : Nat → Nat
+  | 0 => 0
+  | 1 => 1
+  | _ + 2 => 2
+
+private theorem privatePublicIndex_of_two_le {n : Nat} (h : 2 ≤ n) :
+    privatePublicIndex n = 2 := by
+  cases n with
+  | zero => omega
+  | succ n =>
+      cases n with
+      | zero => omega
+      | succ n => rfl
+
+private def privatePublicRawMachine (hidden shown : Spec.Event .bits32) : TraceMachine where
+  State := Nat
+  Event := Spec.Event .bits32
+  step := fun n before after =>
+    before = privatePublicIndex n ∧ after = privatePublicIndex (n + 1)
+  trace := fun state =>
+    match state with
+    | 0 => #[]
+    | 1 => #[hidden]
+    | _ => #[hidden, shown]
+  world := fun _ => 0
+  stepExtends := by
+    intro n before after h
+    rcases h with ⟨beforeEq, afterEq⟩
+    subst before
+    subst after
+    cases n with
+    | zero => simp [TracePrefixRel, privatePublicIndex]
+    | succ n =>
+        by_cases hn : n = 0
+        · subst n
+          simp [TracePrefixRel, privatePublicIndex]
+        · have hBefore : 2 ≤ Nat.succ n := by omega
+          have hAfter : 2 ≤ Nat.succ n + 1 := by omega
+          rw [privatePublicIndex_of_two_le hBefore,
+            privatePublicIndex_of_two_le hAfter]
+          simp [TracePrefixRel]
+  stableWorld := by
+    intro n before after step sameSize
+    rfl
+
+private def privatePublicFilteredMachine (m : Spec.Module)
+    (_hidden shown : Spec.Event .bits32) : TraceMachine where
+  State := Nat
+  Event := Fir.Compiler.Contract.Observed
+  step := fun n before after =>
+    before = privatePublicIndex n ∧ after = privatePublicIndex (n + 1)
+  trace := fun state =>
+    match state with
+    | 0 | 1 => #[]
+    | _ => #[Fir.Compiler.Contract.observed m shown]
+  world := fun _ => 0
+  stepExtends := by
+    intro n before after h
+    rcases h with ⟨beforeEq, afterEq⟩
+    subst before
+    subst after
+    cases n with
+    | zero => simp [TracePrefixRel, privatePublicIndex]
+    | succ n =>
+        by_cases hn : n = 0
+        · subst n
+          simp [TracePrefixRel, privatePublicIndex]
+        · have hBefore : 2 ≤ Nat.succ n := by omega
+          have hAfter : 2 ≤ Nat.succ n + 1 := by omega
+          rw [privatePublicIndex_of_two_le hBefore,
+            privatePublicIndex_of_two_le hAfter]
+          simp [TracePrefixRel]
+  stableWorld := by
+    intro n before after step sameSize
+    rfl
+
+/-- Regression witness: a path with a private event followed by a public event
+is related at every public prefix, while raw full-trace equality fails after
+the private event. -/
+theorem privateThenPublicProjectionPath (m : Spec.Module)
+    (hidden shown : Spec.Event .bits32)
+    (hiddenPrivate : Spec.isPublic m hidden = false)
+    (shownPublic : Spec.isPublic m shown = true) :
+    ∃ rawPath : TracePath (privatePublicRawMachine hidden shown) (0 : Nat),
+    ∃ filteredPath : TracePath (privatePublicFilteredMachine m hidden shown) (0 : Nat),
+      (∀ n, TraceRel (PublicObservedEventRel m)
+        ((privatePublicFilteredMachine m hidden shown).trace (filteredPath.states n))
+        (Spec.publicTrace m
+          ((privatePublicRawMachine hidden shown).trace (rawPath.states n)))) ∧
+      (∀ relation : (Fir.Compiler.Contract.Observed → Spec.Event .bits32 → Prop),
+        ¬ TraceRel relation
+          ((privatePublicFilteredMachine m hidden shown).trace (filteredPath.states 1))
+          ((privatePublicRawMachine hidden shown).trace (rawPath.states 1))) := by
+  let rawPath : TracePath (privatePublicRawMachine hidden shown) (0 : Nat) :=
+    ⟨privatePublicIndex, rfl, fun _ => ⟨rfl, rfl⟩⟩
+  let filteredPath : TracePath (privatePublicFilteredMachine m hidden shown) (0 : Nat) :=
+    ⟨privatePublicIndex, rfl, fun _ => ⟨rfl, rfl⟩⟩
+  refine ⟨rawPath, filteredPath, ?_, ?_⟩
+  · intro n
+    cases n with
+    | zero => simp [TraceRel, PublicObservedEventRel, rawPath, filteredPath,
+        privatePublicRawMachine, privatePublicFilteredMachine,
+        privatePublicIndex, Spec.publicTrace]
+    | succ n => cases n with
+      | zero =>
+        simp [TraceRel, PublicObservedEventRel, rawPath, filteredPath,
+            privatePublicRawMachine, privatePublicFilteredMachine,
+            privatePublicIndex, Spec.publicTrace, hiddenPrivate]
+      | succ n =>
+          simp [TraceRel, PublicObservedEventRel, rawPath, filteredPath,
+            privatePublicRawMachine, privatePublicFilteredMachine,
+            privatePublicIndex, Spec.publicTrace, hiddenPrivate, shownPublic]
+  · intro relation h
+    have sizes := h.1
+    simp [rawPath, filteredPath, privatePublicRawMachine,
+      privatePublicFilteredMachine, privatePublicIndex] at sizes
+
 /-- The trace facts a source outcome needs after an already reached prefix.
 Reactive outcomes need a stream prefix; finite outcomes need a trace prefix
 and preserve the final world if no later visible event occurs. -/
@@ -1020,6 +1137,18 @@ def specPublicTracePath {m : Spec.Module} {policy : Spec.ExclusivityPolicy .bits
     (path : Spec.Path m policy oracle start states) :
     TracePath (specPublicTraceMachine m policy oracle privateStepWorld) start :=
   ⟨states, path.start, path.follows⟩
+
+/-- Public filtering preserves the source world across a private event by the
+actual `Spec.external` guard, proved for every successful `Spec.step`. -/
+private theorem specStepPrivateWorld {m : Spec.Module}
+    {policy : Spec.ExclusivityPolicy .bits32}
+    {oracle : Spec.ExternalOracle .bits32} {before after : Spec.State .bits32}
+    {event : Spec.Event .bits32}
+    (act : Spec.step m policy oracle before = .inr after)
+    (pushed : after.rt.trace = before.rt.trace.push event)
+    (privateEvent : Spec.isPublic m event = false) :
+    before.rt.world = after.rt.world :=
+  Spec.step_private_world act pushed privateEvent
 
 /-- The host's private request guard prevents a private external event from
 changing the source world. -/
@@ -1484,14 +1613,32 @@ structure Tier1TraceSimulation
     (target : TraceMachine) where
   relation : Spec.State .bits32 → target.State → Prop
   eventRel : target.Event → Spec.Event .bits32 → Prop
-  publicEventRel : target.Event → Fir.Compiler.Contract.Observed → Prop
-  publicStepWorld : ∀ {before after event},
-    Spec.step m policy oracle before = .inr after →
-    after.rt.trace = before.rt.trace.push event →
-    Spec.isPublic m event = false → before.rt.world = after.rt.world
   observes : ∀ {source targetState}, relation source targetState →
     TraceRel eventRel (target.trace targetState) source.rt.trace ∧
       target.world targetState = source.rt.world
+  advance : ∀ (n : Nat) (source : Spec.State .bits32) (targetState : target.State)
+      (next : Spec.State .bits32),
+    (hAt : Spec.atTime m policy oracle (Spec.start m entry args rt) n = .inr source) →
+    relation source targetState →
+    (step : Spec.step m policy oracle source = .inr next) →
+    (owned : Spec.Owned m source (evidence.cuts n).vars (evidence.cuts n).slots base) →
+    (stepUse : Spec.StepUse m source next (evidence.cuts n).slots
+      (evidence.cuts (n + 1)).slots
+      (Spec.locals (evidence.cuts n).vars base)
+      (Spec.locals (evidence.cuts (n + 1)).vars base)) →
+      ∃ targetNext, target.step n targetState targetNext ∧ relation next targetNext
+
+/-- Public-only one-step simulation. It intentionally has no raw full-trace
+observation premise: private events may be erased by `publicObservedTrace`. -/
+structure Tier1PublicTraceSimulation
+    {m : Spec.Module} {entry : Lean.Name} {oracle : Spec.ExternalOracle .bits32}
+    {policy : Spec.ExclusivityPolicy .bits32}
+    {args : Array (Spec.Value .bits32)} {base : List Spec.Location}
+    {rt : Spec.Runtime .bits32}
+    (evidence : Tier1Evidence m entry oracle policy args base rt)
+    (target : TraceMachine) where
+  relation : Spec.State .bits32 → target.State → Prop
+  publicEventRel : target.Event → Fir.Compiler.Contract.Observed → Prop
   observesPublic : ∀ {source targetState}, relation source targetState →
     TraceRel publicEventRel (target.trace targetState)
       (publicObservedTrace m source.rt.trace) ∧
@@ -1532,14 +1679,32 @@ structure Tier1TraceSegmentSimulation
     (target : TraceMachine) where
   relation : Spec.State .bits32 → target.State → Prop
   eventRel : target.Event → Spec.Event .bits32 → Prop
-  publicEventRel : target.Event → Fir.Compiler.Contract.Observed → Prop
-  publicStepWorld : ∀ {before after event},
-    Spec.step m policy oracle before = .inr after →
-    after.rt.trace = before.rt.trace.push event →
-    Spec.isPublic m event = false → before.rt.world = after.rt.world
   observes : ∀ {source targetState}, relation source targetState →
     TraceRel eventRel (target.trace targetState) source.rt.trace ∧
       target.world targetState = source.rt.world
+  advanceSegment : ∀ (n : Nat) (source : Spec.State .bits32)
+      (targetIndex : Nat) (targetState : target.State) (next : Spec.State .bits32),
+    (hAt : Spec.atTime m policy oracle (Spec.start m entry args rt) n = .inr source) →
+    relation source targetState →
+    (step : Spec.step m policy oracle source = .inr next) →
+    (owned : Spec.Owned m source (evidence.cuts n).vars (evidence.cuts n).slots base) →
+    (stepUse : Spec.StepUse m source next (evidence.cuts n).slots
+      (evidence.cuts (n + 1)).slots
+      (Spec.locals (evidence.cuts n).vars base)
+      (Spec.locals (evidence.cuts (n + 1)).vars base)) →
+      SegmentAdvance relation next targetIndex targetState
+
+/-- Public-only finite-segment simulation. Its local relation observes just
+the report-aware public projection, so private source events may stutter. -/
+structure Tier1PublicTraceSegmentSimulation
+    {m : Spec.Module} {entry : Lean.Name} {oracle : Spec.ExternalOracle .bits32}
+    {policy : Spec.ExclusivityPolicy .bits32}
+    {args : Array (Spec.Value .bits32)} {base : List Spec.Location}
+    {rt : Spec.Runtime .bits32}
+    (evidence : Tier1Evidence m entry oracle policy args base rt)
+    (target : TraceMachine) where
+  relation : Spec.State .bits32 → target.State → Prop
+  publicEventRel : target.Event → Fir.Compiler.Contract.Observed → Prop
   observesPublic : ∀ {source targetState}, relation source targetState →
     TraceRel publicEventRel (target.trace targetState)
       (publicObservedTrace m source.rt.trace) ∧
@@ -1778,7 +1943,7 @@ theorem exhaustedRun_refines_infiniteSource
 to the filtered, report-aware source trace at the reached Spec state. -/
 structure PublicEarlyCutSimulation
     {TargetResult TargetExhaust : Type}
-    (simulation : Tier1TraceSimulation evidence target) where
+    (simulation : Tier1PublicTraceSimulation evidence target) where
   resultRel : TargetResult → Spec.ObservableValue .bits32 → Prop
   validCut : target.State → Array target.Event → Nat → TargetExhaust → Prop
   terminalStep : Nat → target.State → Behavior target.Event TargetResult TargetExhaust → Prop
@@ -1796,7 +1961,7 @@ structure PublicEarlyCutSimulation
 filtering. This covers both silent suffixes and reactive public streams. -/
 theorem exhaustedRun_refines_publicInfiniteSource
     {TargetResult TargetExhaust : Type}
-    (simulation : Tier1TraceSimulation evidence target)
+    (simulation : Tier1PublicTraceSimulation evidence target)
     (cut : PublicEarlyCutSimulation
       (TargetResult := TargetResult) (TargetExhaust := TargetExhaust) simulation)
     {states : Nat → Spec.State .bits32}
@@ -1808,7 +1973,7 @@ theorem exhaustedRun_refines_publicInfiniteSource
       (.exhausted trace world cutEvidence)) :
     Behavior.Refines simulation.publicEventRel cut.resultRel (cut.validCut targetState)
       (.exhausted trace world cutEvidence)
-      ((specPublicTracePath simulation.publicStepWorld sourcePath).behavior
+      ((specPublicTracePath specStepPrivateWorld sourcePath).behavior
         (Result := Spec.ObservableValue .bits32) (Exhaust := Empty)) := by
   let hAt := sourcePath.atTime_eq n
   have cutFacts := cut.cutSound n (states n) targetState
@@ -1816,7 +1981,7 @@ theorem exhaustedRun_refines_publicInfiniteSource
     (evidence.preserved.owned n (states n) hAt) terminal
   have worldAt := (simulation.observesPublic related).2
   exact exhausted_refines_of_prefix
-    (specPublicTracePath simulation.publicStepWorld sourcePath)
+    (specPublicTracePath specStepPrivateWorld sourcePath)
     simulation.publicEventRel cut.resultRel (cut.validCut targetState)
     n trace world cutEvidence cutFacts.1 cutFacts.2.1 (cutFacts.2.2.trans worldAt)
 
@@ -1870,32 +2035,6 @@ theorem liftPath_behavior_refines
     (TargetExhaust := TargetExhaust) (SourceExhaust := Empty)
     targetPath (specTracePath sourcePath) simulation.eventRel
     (fun n => simulation.observes (related n))
-
-/-- The report-aware public path counterpart. Private source events stutter in
-the projected trace, while target and source remain related at each state. -/
-theorem liftPath_public_behavior_refines
-    {TargetResult TargetExhaust : Type}
-    (simulation : Tier1TraceSimulation evidence target)
-    {states : Nat → Spec.State .bits32}
-    (sourcePath : Spec.Path m policy oracle (Spec.start m entry args rt) states)
-    {targetStart : target.State}
-    (initial : simulation.relation (Spec.start m entry args rt) targetStart) :
-    ∃ targetPath : TracePath target targetStart,
-      (∀ n, simulation.relation (states n) (targetPath.states n)) ∧
-      Spec.Runs m policy oracle (Spec.start m entry args rt)
-        ((specTracePath sourcePath).behavior
-          (Result := Spec.ObservableValue .bits32) (Exhaust := Empty)) ∧
-      Behavior.Refines simulation.publicEventRel (fun _ _ => True) (fun _ _ _ => False)
-        (targetPath.behavior (Result := TargetResult) (Exhaust := TargetExhaust))
-        ((specPublicTracePath simulation.publicStepWorld sourcePath).behavior
-          (Result := TargetResult) (Exhaust := TargetExhaust)) := by
-  obtain ⟨targetPath, related⟩ := simulation.liftPath sourcePath initial
-  refine ⟨targetPath, related, specPath_runs_exact sourcePath, ?_⟩
-  exact tracePaths_behavior_refines
-    (TargetResult := TargetResult) (SourceResult := TargetResult)
-    (TargetExhaust := TargetExhaust) (SourceExhaust := TargetExhaust)
-    targetPath (specPublicTracePath simulation.publicStepWorld sourcePath)
-    simulation.publicEventRel (fun n => simulation.observesPublic (related n))
 
 end Tier1TraceSimulation
 
@@ -2153,10 +2292,203 @@ theorem liftPath_behavior_refines
         exact related n
       simpa [specTracePath, specTraceMachine] using simulation.observes endpointRelated)
 
-/-- Public filtered observations use the same nonempty finite-segment lifting. -/
+end Tier1TraceSegmentSimulation
+
+namespace Tier1PublicTraceSimulation
+
+variable {m : Spec.Module} {entry : Lean.Name}
+  {oracle : Spec.ExternalOracle .bits32} {policy : Spec.ExclusivityPolicy .bits32}
+  {args : Array (Spec.Value .bits32)} {base : List Spec.Location}
+  {rt : Spec.Runtime .bits32}
+  {evidence : Tier1Evidence m entry oracle policy args base rt}
+  {target : TraceMachine}
+
+/-- The target's report-aware public observations relate back to the exact raw
+public Spec events that produced them. This is the event relation used by v2
+consumers that inspect raw source events. -/
+theorem observesPublicRaw
+    (simulation : Tier1PublicTraceSimulation evidence target)
+    {source : Spec.State .bits32} {targetState : target.State}
+    (related : simulation.relation source targetState) :
+    TraceRel (RelComp simulation.publicEventRel (PublicObservedEventRel m))
+      (target.trace targetState) (Spec.publicTrace m source.rt.trace) ∧
+      target.world targetState = source.rt.world := by
+  obtain ⟨observed, world⟩ := simulation.observesPublic related
+  exact ⟨TraceRel.trans observed (publicObservedTrace_rel m source.rt.trace), world⟩
+
+/-- Lift a Spec path using public-only local observations. This construction
+does not request equality with the unfiltered source trace. -/
+theorem liftPath
+    (simulation : Tier1PublicTraceSimulation evidence target)
+    {states : Nat → Spec.State .bits32}
+    (sourcePath : Spec.Path m policy oracle (Spec.start m entry args rt) states)
+    {targetStart : target.State}
+    (initial : simulation.relation (Spec.start m entry args rt) targetStart) :
+    ∃ targetPath : TracePath target targetStart,
+      ∀ n, simulation.relation (states n) (targetPath.states n) := by
+  classical
+  let nextAt (n : Nat) (current : target.State)
+      (related : simulation.relation (states n) current) :
+      {next : target.State // simulation.relation (states (n + 1)) next} := by
+    let hAt := sourcePath.atTime_eq n
+    let hStep := sourcePath.follows n
+    let hAdvance := simulation.advance n (states n) current (states (n + 1))
+      hAt related hStep
+      (evidence.preserved.owned n (states n) hAt)
+      (evidence.preserved.stepUse n (states n) hAt (states (n + 1)) hStep)
+    exact ⟨Classical.choose hAdvance, (Classical.choose_spec hAdvance).2⟩
+  let targetAt : (n : Nat) →
+      {current : target.State // simulation.relation (states n) current} :=
+    Nat.rec ⟨targetStart, by simpa [sourcePath.start] using initial⟩
+      (fun n current => nextAt n current.val current.property)
+  refine ⟨{
+    states := fun n => (targetAt n).val
+    starts := by rfl
+    follows := ?_ }, ?_⟩
+  · intro n
+    change target.step n (targetAt n).val (targetAt (n + 1)).val
+    dsimp only [targetAt]
+    exact (Classical.choose_spec
+      (simulation.advance n (states n) (targetAt n).val (states (n + 1))
+        (sourcePath.atTime_eq n) (targetAt n).property (sourcePath.follows n)
+        (evidence.preserved.owned n (states n) (sourcePath.atTime_eq n))
+        (evidence.preserved.stepUse n (states n) (sourcePath.atTime_eq n)
+          (states (n + 1)) (sourcePath.follows n)))).1
+  · intro n
+    exact (targetAt n).property
+
+/-- Public path refinement uses only the report-aware public relation and the
+source theorem preserving worlds across private events. -/
 theorem liftPath_public_behavior_refines
     {TargetResult TargetExhaust : Type}
-    (simulation : Tier1TraceSegmentSimulation evidence target)
+    (simulation : Tier1PublicTraceSimulation evidence target)
+    {states : Nat → Spec.State .bits32}
+    (sourcePath : Spec.Path m policy oracle (Spec.start m entry args rt) states)
+    {targetStart : target.State}
+    (initial : simulation.relation (Spec.start m entry args rt) targetStart) :
+    ∃ targetPath : TracePath target targetStart,
+      (∀ n, simulation.relation (states n) (targetPath.states n)) ∧
+      (∀ n, TraceRel
+        (RelComp simulation.publicEventRel (PublicObservedEventRel m))
+        (target.trace (targetPath.states n))
+        (Spec.publicTrace m (states n).rt.trace)) ∧
+      Spec.Runs m policy oracle (Spec.start m entry args rt)
+        ((specTracePath sourcePath).behavior
+          (Result := Spec.ObservableValue .bits32) (Exhaust := Empty)) ∧
+      Behavior.Refines simulation.publicEventRel (fun _ _ => True) (fun _ _ _ => False)
+        (targetPath.behavior (Result := TargetResult) (Exhaust := TargetExhaust))
+        ((specPublicTracePath specStepPrivateWorld sourcePath).behavior
+          (Result := TargetResult) (Exhaust := TargetExhaust)) := by
+  obtain ⟨targetPath, related⟩ := simulation.liftPath sourcePath initial
+  refine ⟨targetPath, related, ?_, specPath_runs_exact sourcePath, ?_⟩
+  · intro n
+    exact (simulation.observesPublicRaw (related n)).1
+  exact tracePaths_behavior_refines
+    (TargetResult := TargetResult) (SourceResult := TargetResult)
+    (TargetExhaust := TargetExhaust) (SourceExhaust := TargetExhaust)
+    targetPath (specPublicTracePath specStepPrivateWorld sourcePath)
+    simulation.publicEventRel (fun n => simulation.observesPublic (related n))
+
+end Tier1PublicTraceSimulation
+
+namespace Tier1PublicTraceSegmentSimulation
+
+variable {m : Spec.Module} {entry : Lean.Name}
+  {oracle : Spec.ExternalOracle .bits32} {policy : Spec.ExclusivityPolicy .bits32}
+  {args : Array (Spec.Value .bits32)} {base : List Spec.Location}
+  {rt : Spec.Runtime .bits32}
+  {evidence : Tier1Evidence m entry oracle policy args base rt}
+  {target : TraceMachine}
+
+/-- Relate each report-aware target observation back to its raw public source
+event, retaining the exact Spec event projection needed by v2 consumers. -/
+theorem observesPublicRaw
+    (simulation : Tier1PublicTraceSegmentSimulation evidence target)
+    {source : Spec.State .bits32} {targetState : target.State}
+    (related : simulation.relation source targetState) :
+    TraceRel (RelComp simulation.publicEventRel (PublicObservedEventRel m))
+      (target.trace targetState) (Spec.publicTrace m source.rt.trace) ∧
+      target.world targetState = source.rt.world := by
+  obtain ⟨observed, world⟩ := simulation.observesPublic related
+  exact ⟨TraceRel.trans observed (publicObservedTrace_rel m source.rt.trace), world⟩
+
+/-- Lift a Spec path through nonempty finite target segments using public-only
+observations. A private source event can therefore occupy a positive silent
+segment without requiring a target trace event. -/
+theorem liftPath
+    (simulation : Tier1PublicTraceSegmentSimulation evidence target)
+    {states : Nat → Spec.State .bits32}
+    (sourcePath : Spec.Path m policy oracle (Spec.start m entry args rt) states)
+    {targetStart : target.State}
+    (initial : simulation.relation (Spec.start m entry args rt) targetStart) :
+    ∃ chain : FiniteTraceSegmentChain target targetStart,
+      ∀ n, simulation.relation (states n)
+        ((chain.toPath).states (chain.endpoints n)) := by
+  classical
+  let initialEndpoint :
+      {p : Nat × target.State // simulation.relation (states 0) p.2} :=
+    ⟨(0, targetStart), by simpa [sourcePath.start] using initial⟩
+  let advanceAt (n : Nat)
+      (current : {p : Nat × target.State // simulation.relation (states n) p.2}) :
+      SegmentAdvance simulation.relation (states (n + 1)) current.val.1 current.val.2 := by
+    let hAt := sourcePath.atTime_eq n
+    exact simulation.advanceSegment n (states n) current.val.1 current.val.2
+      (states (n + 1)) hAt current.property (sourcePath.follows n)
+      (evidence.preserved.owned n (states n) hAt)
+      (evidence.preserved.stepUse n (states n) hAt
+        (states (n + 1)) (sourcePath.follows n))
+  let endpointAt : (n : Nat) →
+      {p : Nat × target.State // simulation.relation (states n) p.2} :=
+    Nat.rec initialEndpoint (fun n current =>
+      let advance := advanceAt n current
+      ⟨(advance.segment.last, advance.segment.states advance.segment.last),
+        advance.relatedAtEnd⟩)
+  let chain : FiniteTraceSegmentChain target targetStart := {
+    endpoints := fun n => (endpointAt n).val.1
+    endpoint_zero := rfl
+    endpoint_strict := by
+      intro n
+      let advance := advanceAt n (endpointAt n)
+      have nextTime : (endpointAt (n + 1)).val.1 = advance.segment.last := rfl
+      calc
+        (endpointAt n).val.1 = advance.segment.first := advance.beginsAt.symm
+        _ < advance.segment.last := advance.segment.nonempty
+        _ = (endpointAt (n + 1)).val.1 := nextTime.symm
+    segments := fun n => (advanceAt n (endpointAt n)).segment
+    segment_first := fun n => (advanceAt n (endpointAt n)).beginsAt
+    segment_last := by intro n; rfl
+    joins := by
+      intro n
+      let previous := advanceAt n (endpointAt n)
+      let next := advanceAt (n + 1) (endpointAt (n + 1))
+      have endpointTime : (endpointAt (n + 1)).val.1 = previous.segment.last := rfl
+      have endpointState : (endpointAt (n + 1)).val.2 =
+          previous.segment.states previous.segment.last := rfl
+      calc
+        previous.segment.states ((endpointAt (n + 1)).val.1) =
+            previous.segment.states previous.segment.last :=
+          congrArg previous.segment.states endpointTime
+        _ = (endpointAt (n + 1)).val.2 := endpointState.symm
+        _ = next.segment.states ((endpointAt (n + 1)).val.1) := next.startsAt.symm
+    starts := by
+      change (advanceAt 0 initialEndpoint).segment.states 0 = targetStart
+      simpa [initialEndpoint] using (advanceAt 0 initialEndpoint).startsAt
+  }
+  refine ⟨chain, ?_⟩
+  intro n
+  have advance := advanceAt n (endpointAt n)
+  have atEndpoint :
+      (chain.segments n).states (chain.endpoints n) = (endpointAt n).val.2 := by
+    change (advanceAt n (endpointAt n)).segment.states ((endpointAt n).val.1) =
+      (endpointAt n).val.2
+    exact (advanceAt n (endpointAt n)).startsAt
+  rw [chain.toPath_at_endpoint, atEndpoint]
+  exact (endpointAt n).property
+
+/-- Public segment refinement needs only projected endpoint observations. -/
+theorem liftPath_public_behavior_refines
+    {TargetResult TargetExhaust : Type}
+    (simulation : Tier1PublicTraceSegmentSimulation evidence target)
     {states : Nat → Spec.State .bits32}
     (sourcePath : Spec.Path m policy oracle (Spec.start m entry args rt) states)
     {targetStart : target.State}
@@ -2164,19 +2496,27 @@ theorem liftPath_public_behavior_refines
     ∃ chain : FiniteTraceSegmentChain target targetStart,
       (∀ n, simulation.relation (states n)
         ((chain.toPath).states (chain.endpoints n))) ∧
+      (∀ n, TraceRel
+        (RelComp simulation.publicEventRel (PublicObservedEventRel m))
+        (target.trace ((chain.toPath).states (chain.endpoints n)))
+        (Spec.publicTrace m (states n).rt.trace)) ∧
       Spec.Runs m policy oracle (Spec.start m entry args rt)
         ((specTracePath sourcePath).behavior
           (Result := Spec.ObservableValue .bits32) (Exhaust := Empty)) ∧
       Behavior.Refines simulation.publicEventRel (fun _ _ => True) (fun _ _ _ => False)
         ((chain.toPath).behavior (Result := TargetResult) (Exhaust := TargetExhaust))
-        ((specPublicTracePath simulation.publicStepWorld sourcePath).behavior
+        ((specPublicTracePath specStepPrivateWorld sourcePath).behavior
           (Result := TargetResult) (Exhaust := TargetExhaust)) := by
   obtain ⟨chain, related⟩ := simulation.liftPath sourcePath initial
-  refine ⟨chain, related, specPath_runs_exact sourcePath, ?_⟩
+  refine ⟨chain, related, ?_, specPath_runs_exact sourcePath, ?_⟩
+  · intro n
+    have endpointRelated : simulation.relation (states n)
+        ((chain.toPath).states (chain.endpoints n)) := related n
+    exact (simulation.observesPublicRaw endpointRelated).1
   exact segmentedTracePath_behavior_refines
     (TargetResult := TargetResult) (SourceResult := TargetResult)
     (TargetExhaust := TargetExhaust) (SourceExhaust := TargetExhaust)
-    chain (specPublicTracePath simulation.publicStepWorld sourcePath)
+    chain (specPublicTracePath specStepPrivateWorld sourcePath)
     simulation.publicEventRel (fun n => by
       have endpointRelated : simulation.relation (states n)
           ((chain.segments n).states (chain.endpoints n)) := by
@@ -2185,6 +2525,6 @@ theorem liftPath_public_behavior_refines
       simpa [specPublicTracePath, specPublicTraceMachine] using
         simulation.observesPublic endpointRelated)
 
-end Tier1TraceSegmentSimulation
+end Tier1PublicTraceSegmentSimulation
 
 end Fir.Compiler.Simulation
