@@ -9,15 +9,21 @@ open FirTalos.Binary.BinaryRoundTrip
 open Fir.Wasm Fir.Wasm.Emit
 open WasmBinaryDecoder
 open private encodeValidated_sections emittedSections emittedChoices selectSections frameSections
-  decodeSection_production exportPayload exportList exportRows exportItemBytes functionExportItem
+  decodeSection_production exportPayload exportList exportRows ExportItem exportItemBytes functionExportItem
   memoryExportItem functionExports emitted_moduleChoices moduleChoices vectorChoice memoryChoice
-  BodyRow BodyRow.mk BodyRow.fn BodyRow.bytes readExact_production from FirTalos.Binary.RoundTrip
+  BodyRow BodyRow.mk BodyRow.fn BodyRow.bytes readExact_production concat_cons
+  from FirTalos.Binary.RoundTrip
+open private readName_production from FirTalos.Binary.RoundTrip
+open private readExport_name from FirTalos.Binary.RoundTrip
 open private Sections Sections.mk Sections.exports parseSection readSections assemble readExact readExport
   from FirTalos.Binary.Decoder
 open private emptySections decodeSection_noOk_of_large readSections_cons_eq encodeSection_toList
   from FirTalos.Binary.CompilerImports
-open private encodeSection encodeU32 encodeVector encodeExport encodeMemoryExport encodeFunctionBody buildEncodeIndex
-  from Fir.Wasm.Emit.Binary
+open private decodeLEB_noOk_of_large from FirTalos.Binary.CompilerImports
+open private encodeU32_toList from FirTalos.Binary.RoundTrip
+open private encodeSection encodeU32 encodeVector encodeName encodeExport encodeMemoryExport encodeFunctionBody buildEncodeIndex
+  concat from Fir.Wasm.Emit.Binary
+open private readVectorItems from FirTalos.Binary.Decoder
 open private checkPostconditions from Fir.Wasm.Emit.ResidentLinker
 open private validateOutput throw_eq_error from Fir.Wasm.Emit.ResidentPanicReport
 
@@ -30,7 +36,7 @@ private theorem parseSection_preserves_exports (sections next : Sections) (id : 
     simp only [Bind.bind, Except.bind] at parsed
     split at parsed
     all_goals cases parsed
-    rfl
+  all_goals rfl
 
 private theorem framedPayloadBound (id : UInt8) (payload : Bytes) (rest : List UInt8)
     (success : ∃ result, decodeSection ((encodeSection id payload).toList ++ rest) = .ok result) :
@@ -39,6 +45,191 @@ private theorem framedPayloadBound (id : UInt8) (payload : Bytes) (rest : List U
   have large : 2 ^ 32 ≤ payload.size := by omega
   obtain ⟨result, parsed⟩ := success
   exact decodeSection_noOk_of_large id payload rest large result parsed
+
+private theorem decodeU32_encoded_success_bounds (value : Nat) (rest : List UInt8)
+    (decoded : Nat × List UInt8)
+    (parsed : decodeU32 ((encodeU32 value).toList ++ rest) = .ok decoded) :
+    value < 2 ^ 32 ∧ decoded = (value, rest) := by
+  rw [encodeU32_toList, decodeU32] at parsed
+  by_cases bounded : value < 2 ^ 32
+  · have production :
+        decodeLEB false 32 (encodeUnsigned value ++ rest) = .ok (value, rest) := by
+      simpa only [decodeU32] using decodeU32_encodeU32 value bounded rest
+    rw [production] at parsed
+    exact ⟨bounded, (Except.ok.inj parsed).symm⟩
+  · have large : 2 ^ 32 ≤ value := by omega
+    exact False.elim (decodeLEB_noOk_of_large 32 value large rest decoded parsed)
+
+private theorem decodeName_encoded_success_length (name : String) (rest : List UInt8)
+    (decoded : String) (tail : List UInt8)
+    (parsed : decodeName ((encodeName name).toList ++ rest) = .ok (decoded, tail)) :
+    name.toUTF8.size < 2 ^ 32 := by
+  unfold decodeName at parsed
+  simp only [encodeName, Array.toList_append, List.append_assoc, Bind.bind, StateT.bind,
+    Except.bind] at parsed
+  change name.utf8ByteSize < 2 ^ 32
+  cases length : decodeU32 ((encodeU32 name.utf8ByteSize).toList ++
+      (name.toByteArray.data.toList ++ rest)) with
+  | error error => simp [length] at parsed
+  | ok pair =>
+      rcases pair with ⟨count, remaining⟩
+      exact (decodeU32_encoded_success_bounds name.utf8ByteSize
+        (name.toByteArray.data.toList ++ rest) (count, remaining) length).1
+
+private theorem decodeName_encoded_success_value (name : String) (rest : List UInt8)
+    (decoded : String) (tail : List UInt8)
+    (parsed : decodeName ((encodeName name).toList ++ rest) = .ok (decoded, tail)) :
+    decoded = name ∧ tail = rest := by
+  have bounded := decodeName_encoded_success_length name rest decoded tail parsed
+  have production : decodeName ((encodeName name).toList ++ rest) = .ok (name, rest) :=
+    readName_production name bounded rest
+  have values := parsed.symm.trans production
+  cases Except.ok.inj values
+  exact ⟨rfl, rfl⟩
+
+private theorem readExport_encoded_success_fields (name : String) (kind : UInt8)
+    (index : Nat) (rest : List UInt8) (decoded : UInt8 × String × Nat) (tail : List UInt8)
+    (parsed : readExport ((encodeName name ++ #[kind] ++ encodeU32 index).toList ++ rest) =
+      .ok (decoded, tail)) :
+    name.toUTF8.size < 2 ^ 32 ∧ index < 2 ^ 32 ∧ kind ≤ 3 ∧
+      decoded = (kind, name, index) ∧ tail = rest := by
+  have inputEq :
+      (encodeName name ++ #[kind] ++ encodeU32 index).toList ++ rest =
+        (encodeName name).toList ++ (kind :: (encodeU32 index).toList ++ rest) := by
+    simp only [Array.toList_append, List.cons_append, List.nil_append, List.append_assoc]
+  rw [inputEq] at parsed
+  unfold readExport at parsed
+  change StateT.bind decodeName (fun nameOut => do
+    let kindOut ← readByte
+    if kindOut > 3 then throw "invalid export kind" else do
+      let indexOut ← decodeU32
+      pure (kindOut, nameOut, indexOut))
+      ((encodeName name).toList ++ (kind :: ((encodeU32 index).toList ++ rest)) ) =
+        .ok (decoded, tail) at parsed
+  dsimp [StateT.bind] at parsed
+  cases nameStep : decodeName
+      ((encodeName name).toList ++ (kind :: ((encodeU32 index).toList ++ rest))) with
+  | error error => simp [nameStep, Bind.bind, Except.bind] at parsed
+  | ok namePair =>
+      rcases namePair with ⟨nameOut, nameTail⟩
+      simp [nameStep] at parsed
+      have nameBound := decodeName_encoded_success_length name
+        (kind :: ((encodeU32 index).toList ++ rest)) nameOut nameTail nameStep
+      have nameValue := decodeName_encoded_success_value name
+        (kind :: ((encodeU32 index).toList ++ rest)) nameOut nameTail nameStep
+      rw [nameValue.1, nameValue.2] at parsed
+      simp [Bind.bind, StateT.bind, Except.bind, readByte] at parsed
+      by_cases exceeds : 3 < kind
+      · simp [exceeds, throw, throwThe, MonadExceptOf.throw, StateT.lift] at parsed
+      · have kindBound : kind ≤ 3 := UInt8.not_lt.mp exceeds
+        simp [exceeds] at parsed
+        cases indexStep : decodeU32 ((encodeU32 index).toList ++ rest) with
+        | error error => simp [indexStep, Functor.map, StateT.map, Except.map] at parsed
+        | ok indexPair =>
+            rcases indexPair with ⟨indexOut, indexTail⟩
+            have indexFacts := decodeU32_encoded_success_bounds index rest
+              (indexOut, indexTail) indexStep
+            have parsedValue : ((kind, name, indexOut), indexTail) = (decoded, tail) := by
+              simpa [indexStep, exceeds, Functor.map, StateT.map, Except.map] using parsed
+            have decodedEq : decoded = (kind, name, index) := by
+              calc
+                decoded = (kind, name, indexOut) := (congrArg Prod.fst parsedValue).symm
+                _ = (kind, name, index) := congrArg (fun value => (kind, name, value))
+                  (congrArg Prod.fst indexFacts.2)
+            have tailEq : tail = rest := by
+              calc
+                tail = indexTail := (congrArg Prod.snd parsedValue).symm
+                _ = rest := congrArg Prod.snd indexFacts.2
+            exact ⟨nameBound, indexFacts.1, kindBound, decodedEq, tailEq⟩
+
+private theorem readExportItems_encoded_success (items : List ExportItem)
+    (acc : List ExportItem) (rest : List UInt8) (actual : List ExportItem)
+    (parsed : readVectorItems readExport items.length acc
+      ((concat (items.map exportItemBytes)).toList ++ rest) = .ok (actual, rest)) :
+    actual = acc.reverse ++ items := by
+  induction items generalizing acc actual rest with
+  | nil =>
+      simp [readVectorItems, concat] at parsed
+      have pairEq := Except.ok.inj parsed
+      simpa using (congrArg Prod.fst pairEq).symm
+  | cons item items ih =>
+      rcases item with ⟨kind, name, index⟩
+      have inputEq :
+          (concat (((kind, name, index) :: items).map exportItemBytes)).toList ++ rest =
+            (exportItemBytes (kind, name, index)).toList ++
+              ((concat (items.map exportItemBytes)).toList ++ rest) := by
+        rw [List.map_cons, concat_cons, Array.toList_append]
+        simp only [List.append_assoc]
+      rw [inputEq] at parsed
+      simp only [List.length_cons] at parsed
+      unfold readVectorItems at parsed
+      change StateT.bind readExport
+          (fun item => readVectorItems readExport items.length (item :: acc))
+          ((exportItemBytes (kind, name, index)).toList ++
+            ((concat (items.map exportItemBytes)).toList ++ rest)) =
+        .ok (actual, rest) at parsed
+      dsimp [StateT.bind] at parsed
+      let suffix := (concat (items.map exportItemBytes)).toList ++ rest
+      cases headParsed : readExport ((exportItemBytes (kind, name, index)).toList ++ suffix) with
+      | error error => simp [suffix, headParsed, Bind.bind, Except.bind] at parsed
+      | ok headPair =>
+          rcases headPair with ⟨headValue, afterHead⟩
+          simp [suffix, headParsed, Bind.bind, Except.bind] at parsed
+          have headFacts := readExport_encoded_success_fields name kind index suffix
+            headValue afterHead (by
+              simpa [exportItemBytes, Array.toList_append, List.append_assoc] using headParsed)
+          rcases headFacts with ⟨_, _, _, headEq, afterEq⟩
+          have tailParsed : readVectorItems readExport items.length
+              (headValue :: acc) afterHead = .ok (actual, rest) := by
+            simpa [suffix, headParsed, Bind.bind, Except.bind] using parsed
+          rw [afterEq] at tailParsed
+          have tailEq := ih (headValue :: acc) rest actual tailParsed
+          rw [headEq] at tailEq
+          simpa [List.reverse_cons, List.append_assoc] using tailEq
+
+private theorem readExportVector_encoded_success (items actual : List ExportItem)
+    (parsed : readExact (readVector readExport)
+      (encodeVector (items.map exportItemBytes)).toList = .ok actual) :
+    actual = items := by
+  let body := concat (items.map exportItemBytes)
+  have vectorParsed : readVector readExport (encodeVector (items.map exportItemBytes)).toList =
+      .ok (actual, []) := by
+    unfold readExact at parsed
+    cases result : readVector readExport (encodeVector (items.map exportItemBytes)).toList with
+    | error error => simp [result, Bind.bind, Except.bind] at parsed
+    | ok value =>
+        rcases value with ⟨rows, remaining⟩
+        cases remaining with
+        | nil =>
+            have rowsEq : rows = actual := by
+              simpa [readExact, result, Bind.bind, Except.bind, Pure.pure, Except.pure] using parsed
+            subst rows
+            rfl
+        | cons byte remaining =>
+            simp [result, Bind.bind, Except.bind] at parsed
+  have inputEq : (encodeVector (items.map exportItemBytes)).toList =
+      (encodeU32 items.length).toList ++ body.toList := by
+    simp [encodeVector, body, Array.toList_append]
+  rw [inputEq] at vectorParsed
+  unfold readVector at vectorParsed
+  change StateT.bind decodeU32
+      (fun count => readVectorItems readExport count [])
+      ((encodeU32 items.length).toList ++ body.toList) = .ok (actual, []) at vectorParsed
+  dsimp [StateT.bind] at vectorParsed
+  cases countParsed : decodeU32 ((encodeU32 items.length).toList ++ body.toList) with
+  | error error => simp [countParsed, Bind.bind, Except.bind] at vectorParsed
+  | ok countPair =>
+      rcases countPair with ⟨count, afterCount⟩
+      have countFacts := decodeU32_encoded_success_bounds items.length body.toList
+        (count, afterCount) countParsed
+      have countEq : count = items.length := congrArg Prod.fst countFacts.2
+      have afterEq : afterCount = body.toList := congrArg Prod.snd countFacts.2
+      simp [countParsed, Bind.bind, Except.bind] at vectorParsed
+      rw [countEq, afterEq] at vectorParsed
+      have rowsParsed : readVectorItems readExport items.length []
+          ((concat (items.map exportItemBytes)).toList ++ []) = .ok (actual, []) := by
+        simpa [body] using vectorParsed
+      exact readExportItems_encoded_success items [] [] actual rowsParsed
 
 private theorem readSections_preserves_exports_no_section (fields : List (UInt8 × Bytes))
     (fuel : Nat) (previous : UInt8) (sections final : Sections)
@@ -108,8 +299,8 @@ private theorem readSections_preserves_exports_no_section (fields : List (UInt8 
 private theorem readSections_exports_of_framed (fields : List (UInt8 × Bytes))
     (fuel : Nat) (previous : UInt8) (sections final : Sections)
     (expected : List (UInt8 × String × Nat))
-    (everyExport : ∀ payload, (7, payload) ∈ fields →
-      readExact (readVector readExport) payload.toList = .ok expected)
+    (everyExportPayload : ∀ payload, (7, payload) ∈ fields →
+      payload = encodeVector (expected.map exportItemBytes))
     (parsed : readSections fuel previous sections (frameSections fields).toList = .ok final) :
     (∃ payload, (7, payload) ∈ fields) ∧ Sections.exports final = expected ∨
       (∀ payload, (7, payload) ∉ fields) ∧ Sections.exports final = Sections.exports sections := by
@@ -162,13 +353,25 @@ private theorem readSections_exports_of_framed (fields : List (UInt8 × Bytes))
                 have tailParsed :
                     readSections fuel (max previous id) next (frameSections rest).toList = .ok final := by
                   simpa [sectionResult, Bind.bind, Except.bind] using parsed
-                have tailEveryExport : ∀ nextPayload, (7, nextPayload) ∈ rest →
-                    readExact (readVector readExport) nextPayload.toList = .ok expected :=
-                  fun nextPayload member => everyExport nextPayload (List.mem_cons_of_mem _ member)
-                have tailExports := ih fuel (max previous id) next final tailEveryExport tailParsed
+                have tailExportPayload : ∀ nextPayload, (7, nextPayload) ∈ rest →
+                    nextPayload = encodeVector (expected.map exportItemBytes) :=
+                  fun nextPayload member => everyExportPayload nextPayload
+                    (List.mem_cons_of_mem _ member)
+                have tailExports := ih fuel (max previous id) next final tailExportPayload tailParsed
                 by_cases isExport : id = 7
                 · subst id
-                  have rowRead := everyExport payload (by simp)
+                  have rowRead :
+                      readExact (readVector readExport) payload.toList = .ok expected := by
+                    have payloadEq := everyExportPayload payload (by simp)
+                    rw [payloadEq]
+                    rw [payloadEq] at sectionResult
+                    cases read : readExact (readVector readExport)
+                        (encodeVector (expected.map exportItemBytes)).toList with
+                    | error error => simp [parseSection, read] at sectionResult
+                    | ok rows =>
+                        have rowsEq := readExportVector_encoded_success expected rows read
+                        subst rows
+                        rfl
                   have setExports : Sections.exports next = expected := by
                     have mapped := congrArg (Except.map Sections.exports) sectionResult
                     have equal : (Except.ok expected : Except String (List (UInt8 × String × Nat))) =
@@ -477,9 +680,8 @@ theorem compileBinary_success_has_linked_exports
                   | simp_all
               exact ⟨linked, noImports, hasMemory, linkedExports, encodedLinked⟩
 
-/-- The precise module equations witnessed when `compileBinary` returns these
-bytes. This relation ties any byte-bound premise to the concrete linked
-output equations instead of quantifying over arbitrary Wasm modules. -/
+/-- A successful `compileBinary` returns bytes encoded from a closed
+module with memory and the following export list. -/
 def CompileBinaryLinkedOutput (program : Fir.LeanIR.ImpureProgram)
     (entries : Array Lean.Name) (bytes : ByteArray) (linked : Fir.Wasm.Module) : Prop :=
   Fir.Compiler.Contract.compileBinary program entries = .ok bytes ∧
@@ -510,7 +712,7 @@ function export rows. The statement is conditional on decoding success; it
 does not require adapter or function-body round-trip premises. -/
 theorem decodeWasmModule_exports_eq_of_encode_success (source : Fir.Wasm.Module)
     (bytes : ByteArray) (decoded : Wasm.Module)
-    (indices : ModuleIndexAgreement source) (bounds : ModuleByteBounds source)
+    (indices : ModuleIndexAgreement source)
     (sourceExportsNonempty : source.exports.toList ≠ [])
     (encoded : Fir.Wasm.Emit.encode source = .ok bytes)
     (decodedOk : decodeWasmModule bytes = .ok decoded) :
@@ -531,15 +733,6 @@ theorem decodeWasmModule_exports_eq_of_encode_success (source : Fir.Wasm.Module)
       have emittedRows := emittedSections_export_fields source indices sourceExportsNonempty
         fields fieldsResult
       obtain ⟨payloadEq, sectionPresent⟩ := emittedRows
-      have exportRead : readExact (readVector readExport)
-          (encodeVector ((exportList source).map exportItemBytes)).toList =
-            .ok (exportList source) := by
-        exact readExact_production (exportPayload source indices bounds).2
-      have everyExport : ∀ payload, (7, payload) ∈ fields →
-          readExact (readVector readExport) payload.toList = .ok (exportList source) := by
-        intro payload member
-        rw [payloadEq payload member]
-        exact exportRead
       have decoded' := decodedOk
       rw [← bytesEq] at decoded'
       unfold decodeWasmModule at decoded'
@@ -563,7 +756,7 @@ theorem decodeWasmModule_exports_eq_of_encode_success (source : Fir.Wasm.Module)
             simpa only [parsed, Bind.bind, Except.bind] using decoded'
           have exportRowsParsed := readSections_exports_of_framed fields
             (frameSections fields).size 0 emptySections final (exportList source)
-            everyExport parsed
+            (fun payload member => payloadEq payload member) parsed
           rcases exportRowsParsed with ⟨hasExport, sectionsEq⟩ | ⟨noExport, _⟩
           · have decodedRows := assemble_exports_eq final decoded assembled
             rw [sectionsEq] at decodedRows
@@ -581,11 +774,11 @@ theorem compileBinary_success_decoded_exports_requested
     (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name)
     (bytes : ByteArray) (decoded : Wasm.Module)
     (decodedOk : decodeWasmModule bytes = .ok decoded)
-    (boundedOutput : BoundedCompileBinaryLinkedOutput program entries bytes)
+    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
     (entry : Lean.Name) (entryMem : entry ∈ entries) :
     ∃ exported, exported ∈ decoded.exports ∧
       exported.name = (Fir.Wasm.Symbol.binaryName entry).toString := by
-  obtain ⟨linked, output, linkedBounds⟩ := boundedOutput
+  obtain ⟨linked, output⟩ := compileBinary_success_has_linked_output program entries bytes success
   obtain ⟨_success, importsEmpty, _memory, linkedExports, encoded⟩ := output
   have sourceExportsNonempty : linked.exports.toList ≠ [] := by
     rw [linkedExports]
@@ -594,7 +787,7 @@ theorem compileBinary_success_decoded_exports_requested
   have indices := FirTalos.Binary.CompilerImports.moduleIndexAgreement_of_valid_closed
     linked valid importsEmpty bytes encoded
   have decodedExports := decodeWasmModule_exports_eq_of_encode_success linked bytes decoded
-    indices linkedBounds sourceExportsNonempty encoded decodedOk
+    indices sourceExportsNonempty encoded decodedOk
   have physicalMem : Fir.Wasm.Symbol.binaryName entry ∈ linked.exports.toList := by
     rw [linkedExports]
     simp only [Array.toList_push, Array.toList_append]
@@ -633,9 +826,9 @@ private theorem findExport_some_of_export_mem (module : Wasm.Module) (name : Str
   have noMatch := (List.find?_eq_none.mp lookupNone) exported exportedMem
   exact noMatch (by simp [nameEq])
 
-/-- Canonical binary export lookup over decoded Talos modules. The second
-component is a placeholder ABI; this lookup is used only for the backend's
-presence check, and the index is Talos's real `Module.findExport` result. -/
+/-- Canonical binary export lookup over decoded Talos modules. Talos's
+`Module.findExport` returns a physical index. The unit component carries no
+signature information. This lookup checks export presence. -/
 def decodedWasmExportLookup (bytes : ByteArray) (name : Lean.Name) :
     Option (Nat × Unit) := do
   let decoded ← (decodeWasmModule bytes).toOption
@@ -656,12 +849,12 @@ theorem compileBinary_success_decoded_lookup_requested
     (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name)
     (bytes : ByteArray) (decoded : Wasm.Module)
     (decodedOk : decodeWasmModule bytes = .ok decoded)
-    (boundedOutput : BoundedCompileBinaryLinkedOutput program entries bytes)
+    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
     (entry : Lean.Name) (entryMem : entry ∈ entries) :
     (decodedWasmExportLookup bytes (Fir.Wasm.Symbol.binaryName entry)).isSome = true := by
   obtain ⟨exported, exportMem, exportName⟩ :=
     compileBinary_success_decoded_exports_requested program entries bytes decoded
-      decodedOk boundedOutput entry entryMem
+      decodedOk success entry entryMem
   exact decodedWasmExportLookup_some_of_decoded_member bytes decoded
     (Fir.Wasm.Symbol.binaryName entry) decodedOk ⟨exported, exportMem, exportName⟩
 
@@ -669,13 +862,13 @@ theorem compileBinary_success_decoded_lookup_all_requested
     (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name)
     (bytes : ByteArray) (decoded : Wasm.Module)
     (decodedOk : decodeWasmModule bytes = .ok decoded)
-    (boundedOutput : BoundedCompileBinaryLinkedOutput program entries bytes) :
+    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes) :
     entries.all (fun entry =>
       (decodedWasmExportLookup bytes (Fir.Wasm.Symbol.binaryName entry)).isSome) = true := by
   rw [Array.all_eq_true_iff_forall_mem]
   intro entry entryMem
   exact compileBinary_success_decoded_lookup_requested program entries bytes decoded
-    decodedOk boundedOutput entry entryMem
+    decodedOk success entry entryMem
 
 /-- Once the concrete decoder succeeds, the binary backend's real per-entry
 `findExport` gate accepts the exact bytes produced by `compileBinary`. -/
@@ -683,12 +876,9 @@ theorem binaryBackend_decodedWasmLookup_compile_of_success
     (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name)
     (bytes : ByteArray) (decoded : Wasm.Module)
     (decodedOk : decodeWasmModule bytes = .ok decoded)
-    (boundedOutput : BoundedCompileBinaryLinkedOutput program entries bytes) :
+    (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes) :
     (Fir.Compiler.Contract.binaryBackend decodedWasmExportLookup).compile program entries =
       .ok bytes := by
-  have success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes := by
-    obtain ⟨_, output, _⟩ := boundedOutput
-    exact output.1
   change (do
     let artifact ← Fir.Compiler.Contract.compileBinary program entries
     if entries.all (fun entry =>
@@ -697,7 +887,35 @@ theorem binaryBackend_decodedWasmLookup_compile_of_success
     else throw "missing requested export in decoded .wasm binary") = .ok bytes
   simp only [success, Bind.bind, Except.bind]
   rw [compileBinary_success_decoded_lookup_all_requested program entries bytes decoded
-    decodedOk boundedOutput]
+    decodedOk success]
   rfl
+
+/-- For a requested entry the two remaining coverage obligations are
+compilation to bytes and successful decoding. The lookup component
+checks presence using the decoded index. It carries no ABI evidence. -/
+theorem decodedArtifact_iff
+    (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name)
+    (entry : Lean.Name) (member : entry ∈ entries) :
+    Nonempty (Fir.Compiler.CompiledArtifact
+      (Fir.Compiler.Contract.binaryBackend decodedWasmExportLookup) program entries entry) ↔
+    ∃ bytes decoded, Fir.Compiler.Contract.compileBinary program entries = .ok bytes ∧
+      decodeWasmModule bytes = .ok decoded := by
+  constructor
+  · rintro ⟨art⟩
+    obtain ⟨bytes, ok, eq⟩ := FirTalos.Binary.CompilerImports.binaryBackend_compile_ok_decomp
+      decodedWasmExportLookup art.compiled
+    have found : decodedWasmExportLookup bytes (Fir.Wasm.Symbol.binaryName entry) =
+        some (art.exportSymbol, art.abi) := eq.symm ▸ art.exported
+    cases result : decodeWasmModule bytes with
+    | error err => simp [decodedWasmExportLookup, result, Except.toOption] at found
+    | ok decoded => exact ⟨bytes, decoded, ok, result⟩
+  · rintro ⟨bytes, decoded, ok, parsed⟩
+    have compiled := binaryBackend_decodedWasmLookup_compile_of_success
+      program entries bytes decoded parsed ok
+    have present := compileBinary_success_decoded_lookup_requested program entries bytes
+      decoded parsed ok entry member
+    cases found : decodedWasmExportLookup bytes (Fir.Wasm.Symbol.binaryName entry) with
+    | none => simp [found] at present
+    | some pair => exact ⟨⟨bytes, pair.1, pair.2, compiled, found⟩⟩
 
 end FirTalos.Binary.CompilerExports
