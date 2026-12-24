@@ -540,6 +540,60 @@ theorem compileCode_let_checkInstructions
       valueInstructions continuationInstructions flow valueChecked localResolved
       continuationChecked
 
+private def scalarLiteralLetChainCode : List (LCNF.LetDecl .impure) →
+    FVarId → LCNF.Code .impure
+  | [], returnId => .return returnId
+  | decl :: rest, returnId => .let decl (scalarLiteralLetChainCode rest returnId)
+
+/-- Validate an arbitrary finite chain of scalar literal lets ending in a
+represented return. Each literal's emitted value is checked independently,
+and the continuation premise is threaded through the production let equation
+for every binder. -/
+theorem compileCode_scalarLiteralChain_checked
+    {compileContext : Fir.Wasm.Context} {checkContext : CheckContext}
+    {lets : List (LCNF.LetDecl .impure)} {returnId : FVarId}
+    {returnInstructions : List Instruction} {flow : Flow}
+    (returnCompiled : Fir.Wasm.compileCode compileContext (.return returnId) =
+      .ok returnInstructions)
+    (returnChecked : checkInstructions checkContext (some []) returnInstructions =
+      .ok flow)
+    (literalPremise : ∀ decl, decl ∈ lets →
+      ∃ literal kind valueInstructions,
+        decl.value = .lit literal ∧
+        kind.isScalar = true ∧
+        Fir.Wasm.compileLetValue compileContext decl = .ok valueInstructions ∧
+        checkInstructions checkContext (some []) valueInstructions =
+          .ok { fallthrough := some [kind], branches := [] } ∧
+        checkContext.localKind? decl.fvarId = some kind) :
+    ∃ instructions,
+      Fir.Wasm.compileCode compileContext
+        (scalarLiteralLetChainCode lets returnId) = .ok instructions ∧
+      checkInstructions checkContext (some []) instructions = .ok flow := by
+  induction lets with
+  | nil =>
+      exact ⟨returnInstructions, returnCompiled, returnChecked⟩
+  | cons decl rest ih =>
+      obtain ⟨literal, kind, valueInstructions, _literalShape, _scalar,
+        valueCompiled, valueChecked, localResolved⟩ :=
+        literalPremise decl (by simp)
+      have restPremise : ∀ restDecl, restDecl ∈ rest →
+          ∃ literal kind valueInstructions,
+            restDecl.value = .lit literal ∧
+            kind.isScalar = true ∧
+            Fir.Wasm.compileLetValue compileContext restDecl = .ok valueInstructions ∧
+            checkInstructions checkContext (some []) valueInstructions =
+              .ok { fallthrough := some [kind], branches := [] } ∧
+            checkContext.localKind? restDecl.fvarId = some kind := by
+        intro restDecl restMember
+        exact literalPremise restDecl (by simp [restMember])
+      obtain ⟨restInstructions, restCompiled, restChecked⟩ :=
+        ih restPremise
+      obtain ⟨instructions, compiled, checked⟩ :=
+        compileCode_let_checkInstructions valueCompiled restCompiled
+          valueChecked localResolved restChecked
+      refine ⟨instructions, ?_, checked⟩
+      simpa [scalarLiteralLetChainCode] using compiled
+
 /-- Compose production return lowering with symbolic validation for arbitrary
 compiler and checker environments. Successful `getLocal` supplies the exact
 instruction; the checker premises discharge lookup and result-stack validity. -/
