@@ -82,6 +82,7 @@ theorem saturatedClosureCallEntry
     {argumentLocals : FVarId → Option ConcreteValue}
     {argumentCode : List Fir.Wasm.Instruction} {argumentProgram : Wasm.Program}
     {argumentWords : List Word32}
+    {semanticArguments : Array (Spec.Value .bits32)}
     {bodyProgram : Wasm.Program} {callIndex resultIndex : Nat}
     {callee : Wasm.Function}
     (caps : Captures m captureKinds captures lanes)
@@ -96,6 +97,8 @@ theorem saturatedClosureCallEntry
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (argumentLoads : TraceRel (Loads argumentLocals) argumentCode.toArray
       (argumentWords.map ConcreteValue.word32).toArray)
+    (argumentRelated : TraceRel (SpecValueRel m)
+      (argumentWords.map ConcreteValue.word32).toArray semanticArguments)
     (argumentEmitted : instructions source fn labels argumentCode = .ok argumentProgram)
     (mapping : HostedOperands.Word32LocalMap argumentLocals
       (fn.params.toList ++ fn.locals.toList) ls)
@@ -109,12 +112,15 @@ theorem saturatedClosureCallEntry
     (notImport : target.wasmModule.imports[callIndex]? = none)
     (calleeFound : target.wasmModule.funcs[callIndex - target.wasmModule.imports.length]? =
       some callee)
-    (arityExact : callee.numParams = captures.size + argumentWords.length)
+    (saturated : captures.size + semanticArguments.size = arity)
+    (calleeArity : callee.numParams = arity)
     (reached : atTime (returnMachine cache trap target.wasmModule hosts.env)
       start time = .inr ⟨store, .running ls (bodyProgram ++ rest), frames⟩) :
     ∃ fields : List Word32,
       lanes = (fields.map LaneValue.word32).toArray ∧
       TraceRel (SpecValueRel m) (fields.map ConcreteValue.word32).toArray captures ∧
+      TraceRel (SpecValueRel m) (argumentWords.map ConcreteValue.word32).toArray
+        semanticArguments ∧
       atTime (returnMachine cache trap target.wasmModule hosts.env) start
         (time + 2 * captures.size + argumentCode.length + 1) =
         .inr ⟨store,
@@ -154,6 +160,10 @@ theorem saturatedClosureCallEntry
       adapted resolved fieldEmitted reached'
   have fieldSize : fields.length = captures.size := by
     simpa using related.1
+  have argumentSize : argumentWords.length = semanticArguments.size := by
+    simpa only [List.size_toArray, List.length_map] using argumentRelated.1
+  have arityExact : callee.numParams = captures.size + argumentWords.length := by
+    omega
   let afterFieldLocals : Wasm.Locals :=
     {ls with values := (fieldValues fields).reverse ++ ls.values}
   have mappingAfterFields : HostedOperands.Word32LocalMap argumentLocals
@@ -238,7 +248,7 @@ theorem saturatedClosureCallEntry
       exact drop_append_head parameterStack ls.values
     simp [targetStepWithTerminal, notImport, calleeFound, callLocals,
       takeEq, dropEq]
-  refine ⟨fields, lanesEq, related, ?_⟩
+  refine ⟨fields, lanesEq, related, argumentRelated, ?_⟩
   rw [show time + 2 * captures.size + argumentCode.length + 1 =
       (time + 2 * captures.size + argumentCode.length) + 1 by omega,
     atTime_succ, loadedAt]
