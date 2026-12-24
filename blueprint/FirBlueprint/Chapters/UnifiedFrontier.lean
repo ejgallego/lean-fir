@@ -3,6 +3,7 @@ import VersoManual
 import VersoBlueprint
 import FirBlueprint.Chapters.Counterexamples
 import Fir.LeanIR.Spec
+import Fir.Compiler.Contract
 import Fir.Wasm.Bits32
 import Fir.Wasm.Concrete.ReferenceCountCorrectness
 import FirTalos.ConcreteResidentRelease
@@ -29,7 +30,7 @@ via `scripts/proof_swarm.py brief`.
 
 :::definition "typed-impure-program-checker" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.TypedImpureProgram, Fir.LeanIR.Spec.checkTypedImpureProgram, Fir.LeanIR.Spec.checkTypedImpureProgram_sound, Fir.LeanIR.Spec.Module.WF, Fir.LeanIR.Spec.checkModule, Fir.LeanIR.Spec.checkModule_sound")
 Module-level `TypedImpureProgram` and `Module.WF` paired with sound executable
-checkers (`checkTypedImpureProgram`, `checkModule`) verified on 439/439 corpus
+checkers (`checkTypedImpureProgram`, `checkModule`) verified on 443/443 corpus
 captures and 23,612/23,612 declarations across 130 Lean/Std modules at both
 `bits32` and `bits64`: finite 12-way `ImpureType.ofExpr?`, lexical non-recursive
 `jp`, raw `reset`/`reuse` rejected, saturated `.fap`, boxed-ABI `.pap`,
@@ -65,23 +66,27 @@ unconditionally along the execution path.
 :::
 
 :::theorem "v2-ownership-checker" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.checkOwnership, Fir.LeanIR.Spec.checkOwnership_sound, Fir.LeanIR.Spec.source_preservation, Fir.LeanIR.Spec.checked_executes")
-Total executable ownership checker certifying `Module.WF`, `WellOwned`, and
-entry ownership automatically at both `bits32` and `bits64` (Track A4,
-accepting 326/443 corpus entries / 560/725 cases): given caller-supplied
-`EntryArgs`, `Owned` at start (with host-held shares `base`), and an admissible
-leaf oracle, `source_preservation` and `checked_executes` yield `Guided.stepUse`
-and unique safe public `Fir.Compiler.Behavior` with zero user-supplied
-invariant. *Current A4 scope (extended in Track A5):* branch-free bodies, no
-recursion (every accepted program terminates), no projections, destructive
-updates, or closures, and an empty initialization schedule.
+The strict checker constructs the control invariant. Given `EntryArgs`,
+`Owned` at the start with host-held shares `base`, and an admissible leaf
+oracle, `source_preservation` and `checked_executes` yield step permissions
+and a unique safe public behavior. At the A6 checkpoint the checker accepts
+326 of 443 entries and 560 of 725 cases at both word sizes.
 :::
 
-:::theorem "v2-source-preservation" (parent := "frontier") (owner := "semantics") (uses := "typed-impure-program-checker, v2-step-accounting, v2-source-execution, v2-ownership-soundness, v2-ownership-checker, v2-ghost-open-slot-heapwf, v2-sticky-rc-semantics, v2-source-meter-oracle")
-*Open obligation (Track A5):* Extend `checkOwnership` with guarded coinduction
-(self/mutual recursion, `Role.loan extra`), branching (`cases`, `jp`/`jmp`,
-`unreach`), projections (`oproj`/`uproj`/`sproj`, `unbox`), destructive updates,
-and CompCert safe-step preservation (`tier1_preservation`) across Tier 1
-ExplicitRC output.
+:::theorem "v2-source-preservation" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.checkTier1Ownership, Fir.LeanIR.Spec.Preserved, Fir.LeanIR.Spec.tier1_preservation, Fir.LeanIR.Spec.tier1_safe")
+For every entry accepted by `checkTier1Ownership`, supply canonical entry
+arguments, initial ownership and an admissible oracle. For any exclusivity
+policy, `tier1_preservation` gives one sequence of ownership cuts for the
+whole run. Each reachable state is owned, every continuing step has
+`StepUse`, and a step to `goesWrong` implies a `ShapeGuard` at that state.
+Ruling out those guards gives `tier1_safe`. The producer still owes the
+data-shape facts, including exact constructor arity for erased `del`.
+
+At A6 the checker accepts 383 of 443 entries and 629 of 725 cases at
+both word sizes. It tracks loans by parent and field, preserves caller
+loans through read-only recursion, and checks lexical jumps using the
+remaining register context. An owned recursive call during an unfinished
+destructive update remains a separate obligation.
 :::
 
 # Track B: Pure Wasm32 migration (retiring `wasm32-lean64`)
@@ -151,17 +156,63 @@ whose `obj` field holds small `Nat` immediates or constructors of small
 immediates (no big `Nat` or `String` cells in the heap).
 :::
 
-:::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "bits32-vertical-slice")
-*Open obligation (Track C):* Generalize the vertical slice to all Tier 1
-programs: mixed scalars, constructors/projections, `cases`, lexical `jp`/`jmp`,
-recursion with silent and reactive divergence, sticky RC, `reset`/`reuse`, and
-public I/O plus private `Nat`/`Array` primitives.
+## Wasm32 compiler contract
+
+:::definition "v2-call-boundary" (parent := "contract") (owner := "root") (lean := "Fir.Compiler.Contract.LegalInput, Fir.Compiler.Contract.RelatedStart, Fir.Compiler.Contract.GenuineCaches, Fir.Compiler.Contract.Same, Fir.Compiler.Contract.ResultRel")
+The host supplies arguments and keeps a list of shares. One address map
+relates the heap, cached constants, and those shares to the target instance.
+Each cache entry must come from a genuine evaluation. At return, the host
+keeps its addresses, and the result and held objects have the same contents,
+including captured values. The representing runtime must be well owned.
 :::
 
-:::theorem "tier1-coverage" (parent := "frontier") (owner := "wasm32") (uses := "typed-impure-program-checker, wasm32-lower-correctness, target-backend")
-*Open obligation (Track C):* Separate concrete backend coverage theorem proving
-every Wasm32-supported `TypedImpureProgram .bits32` compiles via
-`Lcnf.compileEntry` into a `CompiledArtifact` with fixed export and ABI.
+:::theorem "v2-call-again" (parent := "contract") (owner := "root") (lean := "Fir.Compiler.Contract.ResultRel.legalNext")
+If every filled cache has a slot in the artifact, the result relation gives
+a runtime for the next call. The next arguments must satisfy the entry ABI
+and ownership requirements. An exported constant with a slot reads that
+slot. A constant without a slot is evaluated on each call.
+:::
+
+:::definition "v2-target-model" (parent := "contract") (owner := "root") (lean := "Fir.Compiler.Contract.Primitives, Fir.Compiler.Contract.Hosts, Fir.Compiler.Contract.SmallRun, Fir.Compiler.Contract.Frugal, Fir.Compiler.Contract.TargetModel, Fir.Compiler.ValidCutIsReal")
+A fixed table interprets private primitives. The public host remains
+arbitrary subject to the host relation. A target model supplies the
+artifact's heap representation, ABI, runs and resource cuts. Its laws
+require totality, determinism, cache slots, representation of small known
+heaps and headroom for small runs with a frugal host. The current thresholds
+are 1 MiB of charged heap, 1,000 frames and 64 KiB of report records.
+:::
+
+:::definition "v2-compiler-goals" (parent := "contract") (owner := "root") (lean := "Fir.Compiler.Contract.Accepted, Fir.Compiler.Contract.PublicImported, Fir.Compiler.Contract.MeetsContract, Fir.Compiler.Contract.Correct, Fir.Compiler.Contract.Covers, Fir.Compiler.Contract.SelfContained, Fir.Compiler.Contract.Tier1Goal, Fir.Compiler.Contract.CompilerV2Goal")
+`Tier1Goal` combines correctness of hosted Wasm32 with compilation coverage.
+`CompilerV2Goal` adds the requirement that the decoded binary have no
+private imports. Both goals still require concrete models and proofs.
+For each compiled entry with consistent public-import metadata and related
+hosts, `MeetsContract` requires behavioral refinement, no exhaustion inside
+headroom and an actual run witnessing each allowed cut.
+:::
+
+:::theorem "v2-upstream-composition" (parent := "contract") (owner := "root") (lean := "Fir.Compiler.Contract.SameIO, Fir.Compiler.Contract.UpstreamRefines, Fir.Compiler.Contract.Correct.compose")
+Given a compiler correctness proof and the upstream refinement, the
+composition preserves public I/O in order. Earlier Lean optimizations may
+remove a panic report. FIR preserves each report that reaches Final Impure
+LCNF. A reactive execution with only reports after a finite prefix becomes
+silent when those reports are hidden.
+:::
+
+:::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, v2-source-preservation")
+*Open obligation (Track C).* Prove `Correct` for the actual hosted Talos
+model. Lift instruction simulations through the checker cuts, including
+silent and reactive divergence, sticky reference counts, reset and reuse,
+public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[vertical slice]
+tests several behaviors on one compiled entry.
+:::
+
+:::theorem "tier1-coverage" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, wasm32-lower-correctness, target-backend")
+*Open obligation (Track C).* Prove `Covers` for the concrete adapter and
+export lookup. An accepted entry in a supported export set must compile
+to a `CompiledArtifact` with a fixed export and ABI. The separate
+`PublicImported` premise of correctness requires every declaration marked
+as public I/O, apart from the designated panic operation, to remain imported.
 :::
 
 # Track D: Tier 2 closures and Tier 3 binary & resident linking
@@ -200,17 +251,15 @@ modifying the source semantics or top-level theorem.
 
 # Top-level FIR v2 public theorem
 
-:::theorem "compiler-v2-refinement" (parent := "frontier") (owner := "root") (uses := "artifact-refines, no-exhaustion-within-headroom, behavior-refines-trans, target-backend")
-For every concrete compiled artifact returned by FIR's pipeline for a
-`TypedImpureProgram` (`arch = .bits32` for Wasm32; `arch = .bits64` for future
-native targets) and every pair of related admissible deterministic external
-oracles, the compiled artifact satisfies `ArtifactRefines` (covering normal
-returns, defined failures, silent and reactive divergence, `goesWrong` prefixes,
-and run-evidenced resource exhaustion) together with `NoExhaustionWithinHeadroom`
-on metered runs.
+:::theorem "compiler-v2-refinement" (parent := "frontier") (owner := "root") (uses := "v2-compiler-goals, artifact-refines, no-exhaustion-within-headroom, target-backend")
+*Open obligation.* Establish `CompilerV2Goal` for the decoded Wasm32 binary
+and the fixed private primitives. This requires the three clauses of
+`MeetsContract` under the hypotheses of `Correct`, compilation coverage for
+the supported domain and `SelfContained`. A proof for a single artifact
+supplies evidence only for that artifact.
 :::
 
-:::proof "compiler-v2-refinement" (uses := "v2-source-preservation, wasm32-sticky-rc-runtime, wasm32-lower-correctness, bits32-vertical-slice, tier1-core-refinement, tier1-coverage, tier2-boxed-closure-refinement, tier3-wasm-host-elimination, tier3-binary-end-to-end")
+:::proof "compiler-v2-refinement" (uses := "v2-source-preservation, wasm32-sticky-rc-runtime, wasm32-lower-correctness, bits32-vertical-slice, tier1-core-refinement, tier1-coverage, tier2-boxed-closure-refinement, tier3-wasm-host-elimination, tier3-binary-end-to-end, behavior-refines-trans")
 Assemble Track A (source semantics and `HeapWF` preservation), Track B (Pure
 Wasm32 layout, sticky RC, and total lowering), Track C (vertical slice, Tier 1
 core refinement, and concrete coverage), and Track D (Tier 2 boxed closures and
