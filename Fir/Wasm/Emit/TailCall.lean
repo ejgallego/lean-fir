@@ -68,7 +68,7 @@ read before such an assignment. Structured branch states are consumed by their
 target block or loop, so assignments after an early branch cannot make a local
 look initialized on that path.
 -/
-private partial def analyzeInstructions (localNames : FVarNames) :
+private def analyzeInstructions (localNames : FVarNames) :
     FVarNames → FVarNames → List Instruction → AssignmentFlow
   | assigned, needsInitialization, [] =>
       { fallthrough := some assigned, needsInitialization }
@@ -82,8 +82,10 @@ private partial def analyzeInstructions (localNames : FVarNames) :
             instructionFlow.needsInitialization rest
           { restFlow with
             branches := instructionFlow.branches ++ restFlow.branches }
+termination_by _assigned _needsInitialization instructions => sizeOf instructions
+decreasing_by all_goals simp_wf <;> omega
 
-private partial def analyzeInstruction (localNames : FVarNames)
+private def analyzeInstruction (localNames : FVarNames)
     (assigned needsInitialization : FVarNames) :
     Instruction → AssignmentFlow
   | .localGet fvarId | .localGetObject fvarId =>
@@ -128,7 +130,8 @@ private partial def analyzeInstruction (localNames : FVarNames)
   | .ret | .unreachable =>
       { fallthrough := none, needsInitialization }
   | _ => { fallthrough := some assigned, needsInitialization }
-
+termination_by instruction => sizeOf instruction
+decreasing_by all_goals simp_wf <;> omega
 end
 
 private def localsNeedingInitialization (function : Function) : FVarNames :=
@@ -149,27 +152,65 @@ private def restartInstructions (function : Function) (loopLabel : FVarId) :
     List Instruction :=
   parameterAssignments function ++ localInitializations function ++ [.br loopLabel]
 
-private partial def containsLabel (candidate : FVarId) : List Instruction → Bool
-  | [] => false
+private def boundLabels : List Instruction → List FVarId
+  | [] => []
   | .block label body :: rest | .loop label body :: rest =>
-      sameFVar candidate label || containsLabel candidate body ||
-        containsLabel candidate rest
+      label :: (boundLabels body ++ boundLabels rest)
   | .ifElse thenBody elseBody :: rest =>
-      containsLabel candidate thenBody || containsLabel candidate elseBody ||
-        containsLabel candidate rest
-  | _ :: rest => containsLabel candidate rest
+      boundLabels thenBody ++ boundLabels elseBody ++ boundLabels rest
+  | _ :: rest => boundLabels rest
+termination_by instructions => sizeOf instructions
+decreasing_by all_goals simp_wf <;> omega
 
-private partial def freshLoopLabel (function : Function) (ordinal : Nat := 0) : FVarId :=
-  let candidate : FVarId :=
-    ⟨Name.num (Name.str function.name "_firSelfTailLoop") ordinal⟩
-  if containsLabel candidate function.body then
-    freshLoopLabel function (ordinal + 1)
-  else
-    candidate
+private def containsLabel (candidate : FVarId) (instructions : List Instruction) : Bool :=
+  (boundLabels instructions).any (sameFVar candidate)
+
+private def nameOrdinal : Name → Nat
+  | .num _ ordinal => ordinal
+  | _ => 0
+
+private def labelOrdinal (label : FVarId) : Nat := nameOrdinal label.name
+
+private def maxLabelOrdinal : List FVarId → Nat
+  | [] => 0
+  | label :: rest => max (labelOrdinal label) (maxLabelOrdinal rest)
+
+private theorem nameOrdinal_le_maxLabelOrdinal
+    (label : FVarId) (labels : List FVarId) (present : label ∈ labels) :
+    nameOrdinal label.name ≤ maxLabelOrdinal labels := by
+  induction labels with
+  | nil => simp at present
+  | cons head tail ih =>
+      simp only [List.mem_cons] at present
+      rcases present with rfl | present
+      · change nameOrdinal label.name ≤
+          max (nameOrdinal label.name) (maxLabelOrdinal tail)
+        exact Nat.le_max_left _ _
+      · exact Nat.le_trans (ih present) (Nat.le_max_right _ _)
+
+private def freshLoopLabel (function : Function) : FVarId :=
+  let stem := Name.str function.name "_firSelfTailLoop"
+  let ordinal := maxLabelOrdinal (boundLabels function.body) + 1
+  ⟨Name.num stem ordinal⟩
+
+private theorem freshLoopLabel_not_contains (function : Function) :
+    containsLabel (freshLoopLabel function) function.body = false := by
+  by_cases h : containsLabel (freshLoopLabel function) function.body = true
+  · simp only [containsLabel, List.any_eq_true] at h
+    obtain ⟨label, hmem, hsame⟩ := h
+    have heq : Name.num (Name.str function.name "_firSelfTailLoop")
+        (maxLabelOrdinal (boundLabels function.body) + 1) = label.name := by
+      simpa [freshLoopLabel, sameFVar] using hsame
+    have hordinal := congrArg nameOrdinal heq
+    have hbound := nameOrdinal_le_maxLabelOrdinal label
+      (boundLabels function.body) hmem
+    simp [nameOrdinal] at hordinal hbound
+    omega
+  · cases hval : containsLabel (freshLoopLabel function) function.body <;> simp_all
 
 mutual
 
-private partial def rewriteInstructions (function : Function) (loopLabel : FVarId)
+private def rewriteInstructions (function : Function) (loopLabel : FVarId)
     (restart : List Instruction) :
     List Instruction → List Instruction × Nat
   | [.call (.declaration callee), .ret] =>
@@ -191,8 +232,10 @@ private partial def rewriteInstructions (function : Function) (loopLabel : FVarI
       let (rest, restCount) := rewriteInstructions function loopLabel restart rest
       (instruction :: rest, instructionCount + restCount)
   | [] => ([], 0)
+termination_by instructions => sizeOf instructions
+decreasing_by all_goals simp_wf <;> omega
 
-private partial def rewriteInstruction (function : Function) (loopLabel : FVarId)
+private def rewriteInstruction (function : Function) (loopLabel : FVarId)
     (restart : List Instruction) :
     Instruction → Instruction × Nat
   | .block label body =>
@@ -208,7 +251,8 @@ private partial def rewriteInstruction (function : Function) (loopLabel : FVarId
         rewriteInstructions function loopLabel restart elseBody
       (.ifElse thenBody elseBody, thenCount + elseCount)
   | instruction => (instruction, 0)
-
+termination_by instruction => sizeOf instruction
+decreasing_by all_goals simp_wf <;> omega
 end
 
 mutual
@@ -273,6 +317,43 @@ def eliminateDirectSelfCalls (module : Module) (validate : Bool := true) :
     | .ok () => pure ()
     | .error error => throw s!"tail-call output module is invalid: {repr error}"
   return { module := result, rewrittenCalls := count }
+
+/-- A successful checked run validates the original module before rewriting. -/
+theorem validateInput_of_eliminateDirectSelfCalls
+    {module : Module} {result : Result}
+    (checked : eliminateDirectSelfCalls module true = .ok result) :
+    Fir.Wasm.validateModule module = .ok () := by
+  unfold eliminateDirectSelfCalls at checked
+  simp only [ite_true, Bind.bind, Except.bind] at checked
+  cases input : Fir.Wasm.validateModule module with
+  | error error => simp [input] at checked
+  | ok value => cases value; rfl
+
+/-- Every output returned by the checked tail-call pass passed the module
+validator after the rewrite. -/
+theorem validateOutput_of_eliminateDirectSelfCalls
+    {module : Module} {result : Result}
+    (checked : eliminateDirectSelfCalls module true = .ok result) :
+    Fir.Wasm.validateModule result.module = .ok () := by
+  unfold eliminateDirectSelfCalls at checked
+  simp only [ite_true, Bind.bind, Except.bind] at checked
+  cases input : Fir.Wasm.validateModule module with
+  | error error => simp [input] at checked
+  | ok _ =>
+      rw [input] at checked
+      let folded := module.functions.foldl
+        (init := (#[], 0)) fun (functions, count) function =>
+          let (function, rewritten) := rewriteFunction function
+          (functions.push function, count + rewritten)
+      let outputModule := { module with functions := folded.1 }
+      cases output : Fir.Wasm.validateModule outputModule with
+      | error error => rw [output] at checked; cases checked
+      | ok value =>
+          rw [output] at checked
+          injection checked with resultEq
+          cases resultEq
+          cases value
+          simpa [outputModule, folded] using output
 
 private def argument : FVarId := ⟨`argument⟩
 private def resultLocal : FVarId := ⟨`result⟩
