@@ -7,25 +7,18 @@ namespace Fir.Wasm.Concrete
 open Lean.Compiler
 
 /-!
-# W6 concrete wasm32/Lean64 data model
+# W6 concrete Wasm32 data model
 
-The concrete target uses standard wasm32 linear-memory addresses while
-preserving the final-impure LCNF produced by this repository's 64-bit Lean
-4.33 toolchain. Consequently object-like lanes and addresses are `i32`, but
-`USize` remains `i64` and every pre-scalar constructor slot occupies eight
-bytes. This makes an LCNF scalar address
+Object words, linear-memory addresses and `USize` use `i32`. The constructor
+layout places packed scalars after four-byte object and `USize` slots.
+The byte offset of a scalar relative to the allocation base is
 
-`headerBytes + semanticSlotBytes * slotIndex + byteOffset`
+`headerBytes + semanticSlotBytes * slotIndex + byteOffset`.
 
-agree with Lean 4.33's `sizeof(void*) * slotIndex + byteOffset` convention for
-the captured 64-bit program, without pretending that source `USize` is a
-wasm32 pointer.
-
-The low bit of an object word distinguishes immediate tagged payloads from
-heap addresses. A wasm32 word holds only a 31-bit immediate payload. Larger
-semantic tagged naturals are represented by persistent heap naturals; the W6
-refinement relation, rather than the source semantics, owns that
-representation change.
+The low bit of an object word distinguishes immediate values from heap
+addresses. A tagged word has a 31-bit payload. Larger natural numbers
+use heap objects with 64-bit limbs. Individual slots can start four
+bytes apart even though whole allocations are eight-byte aligned.
 -/
 
 /-- Frozen concrete target configuration for W6. -/
@@ -61,10 +54,9 @@ def target : TargetConfig := {
 @[simp] theorem target_slot_covers_usize :
     target.usizeBits / 8 = target.semanticSlotBytes := rfl
 
-/-- Physical byte width of one constructor object/USize slot and generic
-Array element slot. Currently `8` (matching `target.semanticSlotBytes` under
-`wasm32-lean64`); separated from natural limbs, boxed scalar payloads, and
-closure capture slots so word-size changes stay scoped to object slots. -/
+/-- Physical byte width of one constructor object or `USize` field and
+one generic Array element. Number limbs, boxes and closure captures have
+their own widths. -/
 def objectSlotBytes : Nat := target.semanticSlotBytes
 
 /-- Physical byte width of one 64-bit natural/integer limb (`8` bytes).
@@ -72,8 +64,8 @@ Independent of target object-slot width. -/
 def naturalLimbBytes : Nat := 8
 
 /-- Physical byte width of one canonical boxed-scalar payload slot (`8` bytes),
-covering 64-bit `UInt64`, `USize`, and `Float` payloads as well as zero-padded
-32-bit `Float32` payloads. Independent of target object-slot width. -/
+covering 64-bit `UInt64` and `Float` payloads as well as zero-padded
+32-bit `UInt32`, `USize` and `Float32` payloads. -/
 def boxedPayloadBytes : Nat := 8
 
 /-- Physical byte width of one fixed-stride closure capture slot (`8` bytes),
@@ -275,9 +267,7 @@ def BoxedScalarKind.abiKind : BoxedScalarKind → AbiKind
   | .float32 => .float32
   | .float => .float
 
-/-- Number of meaningful low payload bytes in a canonical boxed slot. The
-slot itself remains eight bytes so every semantic value slot has one target
-extent under `wasm32-lean64`. -/
+/-- Number of meaningful low payload bytes in an eight-byte boxed slot. -/
 def BoxedScalarKind.payloadBytes : BoxedScalarKind → Nat
   | .uint8 | .uint16 | .uint32 | .usize | .float32 => 4
   | .uint64 | .float => 8
@@ -437,10 +427,8 @@ def scalarBytes? : AbiKind → Option Nat
   | .uint64 | .float => some 8
   | _ => none
 
-/-- Concrete layout of a constructor object. Object and `USize` fields each
-consume one eight-byte semantic slot. Object words occupy the low four bytes
-of their slot; the high four bytes must be zero. Scalar bytes follow the slots
-at the exact LCNF byte offsets. -/
+/-- Each object and `USize` field occupies one four-byte slot. Scalar bytes
+follow the slots at the exact LCNF byte offsets. -/
 structure ConstructorLayout where
   objectFields : Nat
   usizeFields : Nat
