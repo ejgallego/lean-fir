@@ -12,6 +12,7 @@ import Fir.Compiler.Primitives
 import Fir.Compiler.LeafPrimitives
 import Fir.Compiler.PrimitiveTable
 import Fir.Compiler.PrimitiveString
+import Fir.Compiler.PrimitiveHeadroom
 import Fir.Compiler.LiveBoundary
 import Fir.Compiler.HeapRepresents
 import Fir.Compiler.HeapResult
