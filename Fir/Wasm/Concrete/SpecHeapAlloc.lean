@@ -100,7 +100,7 @@ theorem boxInput_tagged (x) :
     (boxInput x).kind.allowsTaggedRepresentation = x.type.boxIsTagged .bits32 := by
   cases x <;> rfl
 
-private theorem tagged_bits {x : Spec.ScalarValue .bits32} (tag : x.type.boxIsTagged .bits32) :
+theorem tagged_bits {x : Spec.ScalarValue .bits32} (tag : x.type.boxIsTagged .bits32) :
     x.bits ≤ WordSize.bits32.maxTaggedPayload := by
   cases x with
   | uint8 v => exact Nat.le_of_lt_succ (Nat.lt_of_lt_of_le v.toNat_lt (by decide))
