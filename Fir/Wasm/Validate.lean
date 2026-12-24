@@ -4,6 +4,16 @@ namespace Fir.Wasm
 
 open Lean
 
+local instance instLawfulBEqFVarId : LawfulBEq FVarId where
+  rfl := by
+    intro x
+    cases x with
+    | mk name => exact (show (name == name) = true by simp)
+  eq_of_beq := by
+    rintro ⟨left⟩ ⟨right⟩ equal
+    change (left == right) = true at equal
+    exact congrArg FVarId.mk (beq_iff_eq.mp equal)
+
 /-!
 This is the authoritative checker for the symbolic FIR-to-Wasm subset. It
 tracks semantic ABI kinds, not only physical Wasm lanes, and validates code
@@ -65,6 +75,13 @@ def firstDuplicateFVar? : List FVarId → Option FVarId
   | fvarId :: rest =>
       if rest.any (·.name == fvarId.name) then some fvarId else firstDuplicateFVar? rest
 
+private def duplicatePassStep [BEq α] [Hashable α]
+    (state : Std.HashSet α × Std.HashSet α) (value : α) : Std.HashSet α × Std.HashSet α :=
+  if state.1.contains value then
+    (state.1, state.2.insert value)
+  else
+    (state.1.insert value, state.2)
+
 private def firstDuplicateIndexed? [BEq α] [Hashable α]
     (values : Array α) : Option α := Id.run do
   let mut seen := Std.HashSet.emptyWithCapacity values.size
@@ -75,6 +92,199 @@ private def firstDuplicateIndexed? [BEq α] [Hashable α]
   for value in values do
     if duplicates.contains value then return some value
   return none
+
+private theorem scanFirstRepeated [BEq α] [Hashable α]
+    (xs : List α) (dups : Std.HashSet α) :
+    (forIn xs (none, ()) (fun value _ =>
+        if value ∈ dups then pure (.done (some (some value), ()))
+        else pure (.yield (none, ())) : α → _ → Id _)).run.fst =
+        (xs.find? dups.contains).map some := by
+  induction xs with
+  | nil => rfl
+  | cons v vs ih =>
+    by_cases has : v ∈ dups
+    · simp [List.forIn_cons, has]
+    · simp [List.forIn_cons, has, ih]
+
+/-- The second pass selects the first duplicated identifier in input order. -/
+private theorem duplicateScan [BEq α] [Hashable α] (values : Array α) :
+    firstDuplicateIndexed? values =
+      let initial :=
+        (Std.HashSet.emptyWithCapacity values.size, Std.HashSet.emptyWithCapacity values.size)
+      let duplicates := (values.foldl duplicatePassStep initial).2
+      values.find? duplicates.contains := by
+  have body (v : α) (s : Std.HashSet α × Std.HashSet α) :
+      (if v ∈ s.1 then pure (ForInStep.yield (s.1, s.2.insert v))
+        else pure (ForInStep.yield (s.1.insert v, s.2)) : Id _) =
+        pure (ForInStep.yield (duplicatePassStep s v)) := by
+    by_cases h : v ∈ s.1 <;> simp [h, duplicatePassStep]
+  simp [firstDuplicateIndexed?, body]
+  rw [← Array.forIn_toList, scanFirstRepeated, Array.find?_toList]
+  generalize Array.find? _ values = found
+  cases found <;> rfl
+
+private theorem duplicatePass_preservesDuplicate [BEq α] [Hashable α]
+    [LawfulBEq α] [LawfulHashable α]
+    (values : List α) (seen duplicates : Std.HashSet α) (query : α)
+    (duplicate : duplicates.contains query = true) :
+    (values.foldl duplicatePassStep (seen, duplicates)).2.contains query = true := by
+  induction values generalizing seen duplicates with
+  | nil => exact duplicate
+  | cons head tail ih =>
+      have duplicateAfter : (duplicatePassStep (seen, duplicates) head).2.contains query = true := by
+        by_cases headSeen : seen.contains head = true
+        · simp [duplicatePassStep, headSeen, Std.HashSet.contains_insert, duplicate]
+        · simp [duplicatePassStep, headSeen, duplicate]
+      simpa [List.foldl_cons] using ih
+        (duplicatePassStep (seen, duplicates) head).1
+        (duplicatePassStep (seen, duplicates) head).2 duplicateAfter
+
+private theorem duplicatePass_contains_of_seenMember [BEq α] [Hashable α]
+    [LawfulBEq α] [LawfulHashable α]
+    (values : List α) (seen duplicates : Std.HashSet α) (query : α)
+    (member : query ∈ values) (seenQuery : seen.contains query = true) :
+    (values.foldl duplicatePassStep (seen, duplicates)).2.contains query = true := by
+  induction values generalizing seen duplicates with
+  | nil => simp at member
+  | cons head tail ih =>
+      rcases List.mem_cons.mp member with headEq | tailMember
+      · subst query
+        have headSeen : seen.contains head = true := seenQuery
+        have afterStep :
+            (duplicatePassStep (seen, duplicates) head).2.contains head = true := by
+          simp [duplicatePassStep, headSeen, Std.HashSet.contains_insert]
+        simpa [List.foldl_cons] using duplicatePass_preservesDuplicate tail
+          (duplicatePassStep (seen, duplicates) head).1
+          (duplicatePassStep (seen, duplicates) head).2 head afterStep
+      · have tailSeen : (duplicatePassStep (seen, duplicates) head).1.contains query = true := by
+          by_cases headSeen : seen.contains head = true
+          · simp [duplicatePassStep, headSeen, seenQuery]
+          · have inserted : (seen.insert head).contains query = true := by
+              rw [Std.HashSet.contains_insert]
+              simp [seenQuery]
+            simpa [duplicatePassStep, headSeen] using inserted
+        simpa [List.foldl_cons] using ih (duplicatePassStep (seen, duplicates) head).1
+          (duplicatePassStep (seen, duplicates) head).2 tailMember tailSeen
+
+private theorem duplicatePass_contains_of_not_nodup [BEq α] [Hashable α]
+    [LawfulBEq α] [LawfulHashable α]
+    (values : List α) (seen duplicates : Std.HashSet α)
+    (notUnique : ¬ values.Nodup) :
+    ∃ query ∈ values,
+      (values.foldl duplicatePassStep (seen, duplicates)).2.contains query = true := by
+  induction values generalizing seen duplicates with
+  | nil => simp at notUnique
+  | cons head tail ih =>
+      by_cases headSeen : seen.contains head = true
+      · exact ⟨head, by simp,
+          duplicatePass_contains_of_seenMember (head :: tail) seen duplicates head
+            (by simp) headSeen⟩
+      · have notUniqueCons : ¬ (head ∉ tail ∧ tail.Nodup) := by
+          simpa only [List.nodup_cons] using notUnique
+        by_cases tailUnique : tail.Nodup
+        · have headMember : head ∈ tail := by
+            by_cases member : head ∈ tail
+            · exact member
+            · exact False.elim (notUniqueCons ⟨member, tailUnique⟩)
+          have headSeenAfter :
+              (duplicatePassStep (seen, duplicates) head).1.contains head = true := by
+            simp [duplicatePassStep, headSeen]
+          refine ⟨head, by simp [headMember], ?_⟩
+          exact duplicatePass_contains_of_seenMember tail
+            (duplicatePassStep (seen, duplicates) head).1
+            (duplicatePassStep (seen, duplicates) head).2 head headMember headSeenAfter
+        · obtain ⟨query, queryMember, duplicateFound⟩ :=
+            ih (duplicatePassStep (seen, duplicates) head).1
+              (duplicatePassStep (seen, duplicates) head).2 tailUnique
+          refine ⟨query, by simp [queryMember], ?_⟩
+          simpa [List.foldl_cons] using duplicateFound
+
+private theorem duplicatePass_absent_of_nodup [BEq α] [Hashable α]
+    [LawfulBEq α] [LawfulHashable α]
+    (values : List α) (seen duplicates : Std.HashSet α)
+    (unique : values.Nodup)
+    (fresh : ∀ value ∈ values, seen.contains value = false)
+    (duplicatesAbsent : ∀ value, duplicates.contains value = false) :
+    ∀ query, (values.foldl duplicatePassStep (seen, duplicates)).2.contains query = false := by
+  induction values generalizing seen duplicates with
+  | nil => exact duplicatesAbsent
+  | cons head tail ih =>
+      have unique' : head ∉ tail ∧ tail.Nodup := by
+        simpa only [List.nodup_cons] using unique
+      have headAbsent : seen.contains head = false := fresh head (by simp)
+      have tailFresh : ∀ query ∈ tail, (seen.insert head).contains query = false := by
+        intro query member
+        have queryFresh : seen.contains query = false :=
+          fresh query (by simp [member])
+        have queryNeHead : query ≠ head := by
+          intro same
+          subst query
+          exact unique'.1 member
+        have headNeQuery : head ≠ query := by
+          intro same
+          apply queryNeHead
+          exact same.symm
+        rw [Std.HashSet.contains_insert]
+        simp [queryFresh, headNeQuery]
+      have tailAbsent := ih (seen.insert head) duplicates unique'.2 tailFresh duplicatesAbsent
+      simpa [List.foldl_cons, duplicatePassStep, headAbsent] using tailAbsent
+
+private theorem firstDuplicateIndexed?_none_nodup (values : Array FVarId)
+    (noDuplicate : firstDuplicateIndexed? values = none) : values.toList.Nodup := by
+  let initial : Std.HashSet FVarId := Std.HashSet.emptyWithCapacity values.size
+  let duplicates := (values.toList.foldl duplicatePassStep (initial, initial)).2
+  by_cases unique : values.toList.Nodup
+  · exact unique
+  · obtain ⟨query, member, duplicateFound⟩ :=
+      duplicatePass_contains_of_not_nodup values.toList initial initial unique
+    have noMatch : ∀ query ∈ values.toList, duplicates.contains query = false := by
+      simpa [duplicateScan, initial, duplicates, Array.foldl_toList, Array.find?_eq_none]
+        using noDuplicate
+    have notFound := noMatch query member
+    exact False.elim (by
+      rw [duplicateFound] at notFound
+      cases notFound)
+
+private theorem firstDuplicateIndexed?_none_of_nodup (values : Array FVarId)
+    (unique : values.toList.Nodup) : firstDuplicateIndexed? values = none := by
+  let initial : Std.HashSet FVarId := Std.HashSet.emptyWithCapacity values.size
+  let duplicates := (values.toList.foldl duplicatePassStep (initial, initial)).2
+  have passAbsent : ∀ query,
+      (values.toList.foldl duplicatePassStep (initial, initial)).2.contains query = false :=
+    duplicatePass_absent_of_nodup values.toList initial initial unique
+      (by
+        intro query member
+        change (Std.HashSet.emptyWithCapacity values.size : Std.HashSet FVarId).contains query = false
+        simp only [Std.HashSet.contains_emptyWithCapacity])
+      (by
+        intro query
+        change (Std.HashSet.emptyWithCapacity values.size : Std.HashSet FVarId).contains query = false
+        simp only [Std.HashSet.contains_emptyWithCapacity])
+  have noMatch : ∀ query ∈ values.toList, duplicates.contains query = false := by
+    intro query member
+    exact passAbsent query
+  simpa [duplicateScan, initial, duplicates, Array.foldl_toList, Array.find?_eq_none]
+    using noMatch
+
+private theorem fvarNames_nodup_of_nodup : ∀ values : List FVarId,
+    values.Nodup → (values.map (·.name)).Nodup
+  | [], _ => by simp
+  | head :: tail, unique => by
+      have unique' : head ∉ tail ∧ tail.Nodup := by
+        simpa only [List.nodup_cons] using unique
+      simp only [List.map_cons, List.nodup_cons]
+      constructor
+      · intro member
+        obtain ⟨fvar, fvarMember, sameName⟩ := List.mem_map.mp member
+        have sameFvar : fvar = head := by
+          cases fvar with
+          | mk fvarName =>
+            cases head with
+            | mk headName =>
+                cases sameName
+                rfl
+        exact unique'.1 (sameFvar ▸ fvarMember)
+      · exact fvarNames_nodup_of_nodup tail unique'.2
 
 private def hashSetOfArray [BEq α] [Hashable α]
     (values : Array α) : Std.HashSet α :=
@@ -811,6 +1021,56 @@ private def validateFunctionWithIndex (index : CheckIndex)
 
 def validateFunction (module : Module) (function : Function) : Except SymbolicError Unit :=
   validateFunctionWithIndex module.checkIndex module function
+
+/-- The exact validation components used by `validateFunction` suffice to
+reconstruct its success result. -/
+theorem validateFunction_ok_of_nodup
+    (module : Module) (function : Function)
+    (localsUnique : ((function.params ++ function.locals).map (·.fst)).toList.Nodup)
+    (labelsUnique : (collectLabels function.body).Nodup)
+    (flow : Flow)
+    (checked : checkInstructions (validationContext module.checkIndex module function)
+      (some []) function.body = .ok flow)
+    (noEscapingBranch : flow.branches.head? = none)
+    (resultStackValid : ∀ actual, flow.fallthrough = some actual →
+      stackMatches actual function.results.toList = true) :
+    validateFunction module function = .ok () := by
+  have noLocalDuplicate :
+      firstDuplicateIndexed? (function.params.map (·.fst) ++ function.locals.map (·.fst)) = none := by
+    apply firstDuplicateIndexed?_none_of_nodup
+    simpa [Array.map_append] using localsUnique
+  have noLabelDuplicate : firstDuplicateIndexed? (collectLabels function.body).toArray = none := by
+    apply firstDuplicateIndexed?_none_of_nodup
+    simpa using labelsUnique
+  unfold validateFunction validateFunctionWithIndex
+  simp only [Bind.bind, Except.bind]
+  simp [noLocalDuplicate, noLabelDuplicate, checked, noEscapingBranch]
+  cases fallthrough : flow.fallthrough with
+  | none => rfl
+  | some actual =>
+      have stackValid := resultStackValid actual fallthrough
+      simp [stackValid]
+      rfl
+
+/-- A validated function has distinct local names, which is the condition
+needed for its checker local-index lookup to agree with every declaration. -/
+theorem localNamesNodup_of_validateFunction
+    (module : Module) (function : Function)
+    (validated : validateFunction module function = .ok ()) :
+    ((function.params ++ function.locals).toList.map (fun entry => entry.1.name)).Nodup := by
+  have valid : validateFunctionWithIndex module.checkIndex module function = .ok () := by
+    simpa only [validateFunction] using validated
+  unfold validateFunctionWithIndex at valid
+  simp only [Bind.bind, Except.bind] at valid
+  let ids := function.params.map (·.fst) ++ function.locals.map (·.fst)
+  cases duplicate : firstDuplicateIndexed? ids with
+  | some _ => simp [duplicate, ids] at valid
+  | none =>
+      have idsUnique : ids.toList.Nodup := firstDuplicateIndexed?_none_nodup ids duplicate
+      have namesUnique : (ids.toList.map (·.name)).Nodup :=
+        fvarNames_nodup_of_nodup ids.toList idsUnique
+      simpa [ids, Array.toList_append, Array.toList_map, List.map_append,
+        List.map_map, Function.comp_def] using namesUnique
 
 /-- Successful function validation exposes the body checker result under the
 same context used by `validateFunction`. -/
