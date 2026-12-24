@@ -23,6 +23,7 @@ import FirTalos.HostedReads
 import FirTalos.HostedTrace
 import FirTalos.HostedContinuation
 import FirTalos.HostedReturn
+import FirTalos.HostedEntry
 import FirTalos.HostedOperands
 import FirTalos.HostedSegments
 import FirTalos.Simulation
