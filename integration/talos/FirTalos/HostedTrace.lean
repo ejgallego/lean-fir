@@ -490,8 +490,9 @@ theorem importedCall_observation_of_hostReturn
 return laws to the imported-call premise for the real target module/env. -/
 theorem resolvedImportedCallObservationLaw
     {source : Fir.Wasm.Module} {target : AdaptedModule}
+    {spell : Lean.Name → String}
     {hosts : FirTalos.Concrete.ResolvedHosts}
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     (returns : ResolvedHostReturnLaw hosts) :
     ImportedCallObservationLaw target.wasmModule hosts.env := by
@@ -556,6 +557,62 @@ theorem resolvedHostReturnLaw_of_runtimeReturns
       rw [functionEq]
       intro before args values after returned
       exact runtimeReturns hostFnAt returned
+  | external name =>
+      obtain ⟨types, resultKind, selectedHost, _typesSelected, _resultSelected,
+          _paramsSize, selectedAt, functionSelected⟩ :=
+        FirTalos.Concrete.resolveHosts_external_at resolved sourceAt sourceKey
+      have sameHost : selectedHost = host := by
+        exact (Option.some.inj (hostAt.symm.trans selectedAt)).symm
+      have functionSelected' : host.function = externalFn {
+          name
+          paramTypes := types.params
+          resultType := types.result
+          signature := sourceImport.signature } resultKind := by
+        simpa [sameHost] using functionSelected
+      rw [functionEq, functionSelected']
+      intro before args values after returned
+      exact externalFn_return_law {
+        name
+        paramTypes := types.params
+        resultType := types.result
+        signature := sourceImport.signature } resultKind returned
+
+/-- The local-control operation domain suffices for the imported-call law
+when every runtime import in the source module has one of those identities. -/
+theorem resolvedHostReturnLaw_of_localControlRuntimeOps
+    {source : Fir.Wasm.Module} {hosts : FirTalos.Concrete.ResolvedHosts}
+    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (runtimeOps : LocalControlRuntimeOps source) :
+    ResolvedHostReturnLaw hosts := by
+  intro index function selected
+  have count := FirTalos.Concrete.resolveHosts_preserves_import_count resolved
+  have inSource : index < source.imports.size := by
+    have inHosts : index < hosts.env.funcs.length :=
+      (List.getElem?_eq_some_iff.mp selected).1
+    simpa [FirTalos.Concrete.ResolvedHosts.env, count] using inHosts
+  let sourceImport := source.imports[index]'inSource
+  have sourceAt : source.imports[index]? = some sourceImport :=
+    Array.getElem?_eq_getElem inSource
+  obtain ⟨host, hostAt, _keyMatches⟩ :=
+    FirTalos.Concrete.resolveHosts_import_key_at resolved sourceAt
+  have functionEq : function = host.function := by
+    have selected' : some host.function = some function := by
+      simpa [FirTalos.Concrete.ResolvedHosts.env, List.getElem?_map, hostAt]
+        using selected
+    exact (Option.some.inj selected').symm
+  cases sourceKey : sourceImport.key with
+  | runtime operation =>
+      have allowed : LocalControlRuntimeOp operation := by
+        simpa [sourceKey] using runtimeOps sourceAt
+      obtain ⟨selectedHost, selectedAt, hostFnSelected, _signature⟩ :=
+        FirTalos.Concrete.resolveHosts_runtime_at resolved sourceAt sourceKey
+      have sameHost : selectedHost = host := by
+        exact (Option.some.inj (hostAt.symm.trans selectedAt)).symm
+      have hostFnAt : FirTalos.Concrete.hostFn? operation = some host.function := by
+        simpa [sameHost] using hostFnSelected
+      rw [functionEq]
+      intro before args values after returned
+      exact localControlRuntimeReturnLaw allowed hostFnAt returned
   | external name =>
       obtain ⟨types, resultKind, selectedHost, _typesSelected, _resultSelected,
           _paramsSize, selectedAt, functionSelected⟩ :=
@@ -742,6 +799,49 @@ theorem targetTraceStepLaw
       · intro i hiAfter hiBefore
         exact (entries i hiBefore hiAfter).symm
     exact ⟨sameTrace, stable sameSize⟩
+
+/-- Successful adaptation with the designated export spelling and concrete
+resolution derive the shared-machine trace law for every runtime import in
+the local-control domain. External responses are handled by their actual
+append-event host law. -/
+theorem resolvedTargetTraceStepLaw
+    {R : Type} {source : Fir.Wasm.Module} {spell : Lean.Name → String}
+    {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {terminal : Wasm.Store Host → List Wasm.Value →
+      Behavior ConcreteExternalEvent R ExhaustionWitness}
+    {classifyTrap : Nat → Wasm.Store Host →
+      Behavior ConcreteExternalEvent R ExhaustionWitness}
+    (adapted : adapt source spell = .ok target)
+    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (runtimeOps : LocalControlRuntimeOps source) :
+    TraceStepLaw
+      (fun n s => targetStepWithTerminal hostedAtomic
+        (fun store => store.host.runtime.trace) terminal classifyTrap
+        target.wasmModule hosts.env n s)
+      hostedTrace hostedWorld := by
+  exact targetTraceStepLaw
+    (resolvedImportedCallObservationLaw adapted resolved
+      (resolvedHostReturnLaw_of_localControlRuntimeOps resolved runtimeOps))
+
+/-- The resolved local-control pipeline is total on the same actual target
+machine because its one-step law feeds `TraceRuns.total`. -/
+theorem resolvedHostedTraceRuns_total
+    {R : Type} {source : Fir.Wasm.Module} {spell : Lean.Name → String}
+    {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {terminal : Wasm.Store Host → List Wasm.Value →
+      Behavior ConcreteExternalEvent R ExhaustionWitness}
+    {classifyTrap : Nat → Wasm.Store Host →
+      Behavior ConcreteExternalEvent R ExhaustionWitness}
+    (adapted : adapt source spell = .ok target)
+    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (runtimeOps : LocalControlRuntimeOps source)
+    (start : StructuredWasmState Host) :
+    ∃ b, TraceRuns
+      (fun n s => targetStepWithTerminal hostedAtomic
+        (fun store => store.host.runtime.trace) terminal classifyTrap
+        target.wasmModule hosts.env n s)
+      hostedTrace hostedWorld start b := by
+  exact TraceRuns.total start (resolvedTargetTraceStepLaw adapted resolved runtimeOps)
 
 /-- The step law feeds the generic total-run consumer for the concrete hosted
 machine, including its finite terminal, trap, and wrong outcomes. -/
