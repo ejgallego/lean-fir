@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-capture-implemented-by-root-collect-used-decls
-status: confirmed
+status: fixed
 classification: validation-harness
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
@@ -14,7 +14,7 @@ regression: Fir/LeanIR/Spec/Tests.lean
 
 # Summary
 
-`Fir.Compiler.Lcnf.compileEntry` passes un-substituted `@[implemented_by]`
+`Fir.Compiler.Lcnf.compileEntry` passed un-substituted `@[implemented_by]`
 dependency names straight into `LCNF.collectUsedDecls` after `LCNF.main`
 installs the implementation symbol instead, triggering an upstream
 `EmitUtil:42` panic while still returning exit status 0.
@@ -65,8 +65,8 @@ ownership). Does not affect Lean's C code generator.
 
 ## Workaround
 
-`Fir/LeanIR/Spec/Tests.lean` explicitly substitutes `NativeEffects.recordImpl`
-for `Source.record` inside its corpus-audit harness only.
+The former audit substituted `NativeEffects.recordImpl` for `Source.record`.
+The audit now passes the original dependency list to production capture.
 
 ## Upstream tracking
 
@@ -74,6 +74,9 @@ none
 
 ## Resolution and regression
 
-Open. Fix `Fir.Compiler.Lcnf.compileEntry` to normalize `@[implemented_by]`
-roots before `LCNF.collectUsedDecls` and remove the harness substitution in
-`Fir/LeanIR/Spec/Tests.lean`.
+Fixed in `26f8cadb8`. Lean still compiles the original roots. Collection and
+`Artifact.entry` use the implementation symbols installed by the compiler.
+`auditImplementedBy` in `Fir/LeanIR/Spec/Tests.lean` checks a direct entry,
+an otherwise unreferenced dependency and a repeated request for the alias
+and the implementation together. Each capture contains the implementation
+exactly once. The 443-entry audit passes on both widths without a panic.
