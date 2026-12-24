@@ -545,58 +545,149 @@ private def scalarLiteralLetChainCode : List (LCNF.LetDecl .impure) →
   | [], returnId => .return returnId
   | decl :: rest, returnId => .let decl (scalarLiteralLetChainCode rest returnId)
 
-/-- Validate an arbitrary finite chain of scalar literal lets ending in a
-represented return. Each literal's emitted value is checked independently,
-and the continuation premise is threaded through the production let equation
-for every binder. -/
-theorem compileCode_scalarLiteralChain_checked
-    {compileContext : Fir.Wasm.Context} {checkContext : CheckContext}
-    {lets : List (LCNF.LetDecl .impure)} {returnId : FVarId}
-    {returnInstructions : List Instruction} {flow : Flow}
-    (returnCompiled : Fir.Wasm.compileCode compileContext (.return returnId) =
-      .ok returnInstructions)
-    (returnChecked : checkInstructions checkContext (some []) returnInstructions =
-      .ok flow)
-    (literalPremise : ∀ decl, decl ∈ lets →
-      ∃ literal kind valueInstructions,
-        decl.value = .lit literal ∧
-        kind.isScalar = true ∧
-        Fir.Wasm.compileLetValue compileContext decl = .ok valueInstructions ∧
-        checkInstructions checkContext (some []) valueInstructions =
-          .ok { fallthrough := some [kind], branches := [] } ∧
-        checkContext.localKind? decl.fvarId = some kind) :
-    ∃ instructions,
-      Fir.Wasm.compileCode compileContext
-        (scalarLiteralLetChainCode lets returnId) = .ok instructions ∧
-      checkInstructions checkContext (some []) instructions = .ok flow := by
-  induction lets with
-  | nil =>
-      exact ⟨returnInstructions, returnCompiled, returnChecked⟩
-  | cons decl rest ih =>
-      obtain ⟨literal, kind, valueInstructions, _literalShape, _scalar,
-        valueCompiled, valueChecked, localResolved⟩ :=
-        literalPremise decl (by simp)
-      have restPremise : ∀ restDecl, restDecl ∈ rest →
-          ∃ literal kind valueInstructions,
-            restDecl.value = .lit literal ∧
-            kind.isScalar = true ∧
-            Fir.Wasm.compileLetValue compileContext restDecl = .ok valueInstructions ∧
-            checkInstructions checkContext (some []) valueInstructions =
-              .ok { fallthrough := some [kind], branches := [] } ∧
-            checkContext.localKind? restDecl.fvarId = some kind := by
-        intro restDecl restMember
-        exact literalPremise restDecl (by simp [restMember])
-      obtain ⟨restInstructions, restCompiled, restChecked⟩ :=
-        ih restPremise
-      obtain ⟨instructions, compiled, checked⟩ :=
-        compileCode_let_checkInstructions valueCompiled restCompiled
-          valueChecked localResolved restChecked
-      refine ⟨instructions, ?_, checked⟩
-      simpa [scalarLiteralLetChainCode] using compiled
+private theorem collectLabels_append (left right : List Instruction) :
+    Fir.Wasm.collectLabels (left ++ right) =
+      Fir.Wasm.collectLabels left ++ Fir.Wasm.collectLabels right := by
+  rw [Fir.Wasm.collectLabels_eq_flatMap, List.flatMap_append,
+    ← Fir.Wasm.collectLabels_eq_flatMap, ← Fir.Wasm.collectLabels_eq_flatMap]
 
-/-- Compose production return lowering with symbolic validation for arbitrary
-compiler and checker environments. Successful `getLocal` supplies the exact
-instruction; the checker premises discharge lookup and result-stack validity. -/
+private instance abiKindDecidableEq : DecidableEq AbiKind := by
+  intro left right
+  cases left <;> cases right <;> first
+    | exact isTrue rfl
+    | exact isFalse (by intro h; cases h)
+
+private theorem abiKind_beq_iff_eq (left right : AbiKind) :
+    (left == right) = true ↔ left = right := by
+  letI : DecidableEq AbiKind := abiKindDecidableEq
+  cases left <;> cases right <;> decide
+
+private theorem checkInstructions_compileLiteral_scalar
+    {checkContext : CheckContext} {kind : AbiKind} {literal : LCNF.LitValue}
+    (scalar : kind.isScalar = true)
+    (accepted : AbiKind.acceptsLiteral kind literal = true) :
+    checkInstructions checkContext (some []) (Fir.Wasm.compileLiteral kind literal) =
+        .ok { fallthrough := some [kind], branches := [] } ∧
+      Fir.Wasm.collectLabels (Fir.Wasm.compileLiteral kind literal) = [] := by
+  cases literal with
+  | nat value =>
+      have accepted' : (kind = .object ∨ kind = .tagged) ∨ kind = .tobject := by
+        change (kind == .object || kind == .tagged || kind == .tobject) = true at accepted
+        simp only [Bool.or_eq_true, abiKind_beq_iff_eq] at accepted
+        exact accepted
+      rcases accepted' with (object | tagged) | tobject
+      · subst kind
+        simp [AbiKind.isScalar] at scalar
+      · subst kind
+        simp [AbiKind.isScalar] at scalar
+      · subst kind
+        simp [AbiKind.isScalar] at scalar
+  | str value =>
+      have accepted' : kind = .object ∨ kind = .tobject := by
+        change (kind == .object || kind == .tobject) = true at accepted
+        simp only [Bool.or_eq_true, abiKind_beq_iff_eq] at accepted
+        exact accepted
+      rcases accepted' with object | tobject
+      · subst kind
+        simp [AbiKind.isScalar] at scalar
+      · subst kind
+        simp [AbiKind.isScalar] at scalar
+  | uint8 value =>
+      have kindEq : kind = .uint8 := by
+        apply (abiKind_beq_iff_eq kind .uint8).mp
+        simpa [AbiKind.acceptsLiteral, Fir.Wasm.literalKind] using accepted
+      subst kind
+      constructor
+      · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
+          Fir.Wasm.instBEqValueType, Fir.Wasm.instBEqValueType.beq,
+          checkInstructions, checkInstruction]
+        rfl
+      · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
+          Fir.Wasm.compileLiteral]
+  | uint16 value =>
+      have kindEq : kind = .uint16 := by
+        apply (abiKind_beq_iff_eq kind .uint16).mp
+        simpa [AbiKind.acceptsLiteral, Fir.Wasm.literalKind] using accepted
+      subst kind
+      constructor
+      · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
+          Fir.Wasm.instBEqValueType, Fir.Wasm.instBEqValueType.beq,
+          checkInstructions, checkInstruction]
+        rfl
+      · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
+          Fir.Wasm.compileLiteral]
+  | uint32 value =>
+      have kindEq : kind = .uint32 := by
+        apply (abiKind_beq_iff_eq kind .uint32).mp
+        simpa [AbiKind.acceptsLiteral, Fir.Wasm.literalKind] using accepted
+      subst kind
+      constructor
+      · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
+          Fir.Wasm.instBEqValueType, Fir.Wasm.instBEqValueType.beq,
+          checkInstructions, checkInstruction]
+        rfl
+      · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
+          Fir.Wasm.compileLiteral]
+  | uint64 value =>
+      have kindEq : kind = .uint64 := by
+        apply (abiKind_beq_iff_eq kind .uint64).mp
+        simpa [AbiKind.acceptsLiteral, Fir.Wasm.literalKind] using accepted
+      subst kind
+      constructor
+      · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
+          Fir.Wasm.instBEqValueType, Fir.Wasm.instBEqValueType.beq,
+          checkInstructions, checkInstruction]
+        rfl
+      · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
+          Fir.Wasm.compileLiteral]
+  | usize value =>
+      have kindEq : kind = .usize := by
+        apply (abiKind_beq_iff_eq kind .usize).mp
+        simpa [AbiKind.acceptsLiteral, Fir.Wasm.literalKind] using accepted
+      subst kind
+      constructor
+      · simp [Fir.Wasm.compileLiteral, Fir.Wasm.AbiKind.valueType,
+          Fir.Wasm.instBEqValueType, Fir.Wasm.instBEqValueType.beq,
+          checkInstructions, checkInstruction]
+        rfl
+      · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction,
+          Fir.Wasm.compileLiteral]
+
+private theorem checkInstructions_compiledScalarLiteral
+    {compileContext : Fir.Wasm.Context} {checkContext : CheckContext}
+    {decl : LCNF.LetDecl .impure} {literal : LCNF.LitValue}
+    {kind : AbiKind} {instructions : List Instruction}
+    (literalValue : decl.value = .lit literal)
+    (sourceKind : Fir.Wasm.letValueKind decl = .ok kind)
+    (scalar : kind.isScalar = true)
+    (compiled : Fir.Wasm.compileLetValue compileContext decl = .ok instructions) :
+    instructions = Fir.Wasm.compileLiteral kind literal ∧
+      checkInstructions checkContext (some []) instructions =
+        .ok { fallthrough := some [kind], branches := [] } ∧
+      Fir.Wasm.collectLabels instructions = [] := by
+  have accepted : AbiKind.acceptsLiteral kind literal = true := by
+    have compiled' := compiled
+    unfold Fir.Wasm.compileLetValue at compiled'
+    rw [literalValue, sourceKind] at compiled'
+    simp only [Bind.bind, Except.bind, pure, Except.pure] at compiled'
+    by_cases h : AbiKind.acceptsLiteral kind literal = true
+    · exact h
+    · simp [h] at compiled'
+  have compilerEquation : Fir.Wasm.compileLetValue compileContext decl =
+      .ok (Fir.Wasm.compileLiteral kind literal) := by
+    unfold Fir.Wasm.compileLetValue
+    rw [literalValue]
+    rw [sourceKind]
+    simp [Bind.bind, Except.bind, pure, Except.pure, accepted]
+  have instructionsEq : instructions = Fir.Wasm.compileLiteral kind literal := by
+    have valuesEq := compiled.symm.trans compilerEquation
+    exact Except.ok.inj valuesEq
+  have shape := checkInstructions_compileLiteral_scalar
+    (checkContext := checkContext) scalar accepted
+  exact ⟨instructionsEq, by simpa [instructionsEq] using shape.1,
+    by simpa [instructionsEq] using shape.2⟩
+
+/-- The production return has a checked straight-line body with no labels. -/
 theorem compileCode_return_checkInstructions
     {compileContext : Fir.Wasm.Context} {checkContext : CheckContext}
     {fvarId : FVarId} {actual result : AbiKind}
@@ -608,10 +699,78 @@ theorem compileCode_return_checkInstructions
     ∃ instructions,
       compileCode compileContext (.return fvarId) = .ok instructions ∧
       checkInstructions checkContext (some []) instructions =
-        .ok { fallthrough := none, branches := [] } := by
-  refine ⟨[.localGet fvarId, .ret], compileCode_return localCompiled, ?_⟩
-  exact checkInstructions_localGet_ret checkContext fvarId actual result
-    resolved compatible functionResult
+        .ok { fallthrough := none, branches := [] } ∧
+      Fir.Wasm.collectLabels instructions = [] := by
+  refine ⟨[.localGet fvarId, .ret], compileCode_return localCompiled, ?_, ?_⟩
+  · exact checkInstructions_localGet_ret checkContext fvarId actual result
+      resolved compatible functionResult
+  · simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction]
+
+/-- Validate any finite scalar literal let chain ending in a represented
+return. Each binder's emitted constant, local store and resolved kind are
+checked compositionally. -/
+theorem compileCode_scalarLiteralChain_checked
+    {compileContext : Fir.Wasm.Context} {checkContext : CheckContext}
+    {lets : List (LCNF.LetDecl .impure)} {returnId : FVarId}
+    {actual result : AbiKind}
+    (returnLocalCompiled : Fir.Wasm.getLocal compileContext returnId =
+      .ok (.localGet returnId, actual))
+    (returnResolved : checkContext.localKind? returnId = some actual)
+    (returnCompatible : actual.leanCompatible result = true)
+    (functionResult : checkContext.function.results = #[result])
+    (literalPremise : ∀ decl, decl ∈ lets →
+      ∃ literal kind valueInstructions,
+        decl.value = .lit literal ∧
+        Fir.Wasm.letValueKind decl = .ok kind ∧
+        kind.isScalar = true ∧
+        Fir.Wasm.compileLetValue compileContext decl = .ok valueInstructions ∧
+        checkContext.localKind? decl.fvarId = some kind) :
+    ∃ instructions,
+      Fir.Wasm.compileCode compileContext
+        (scalarLiteralLetChainCode lets returnId) = .ok instructions ∧
+      checkInstructions checkContext (some []) instructions =
+        .ok { fallthrough := none, branches := [] } ∧
+      Fir.Wasm.collectLabels instructions = [] := by
+  obtain ⟨returnInstructions, returnCompiled, returnChecked⟩ :=
+    compileCode_return_checkInstructions returnLocalCompiled returnResolved
+      returnCompatible functionResult
+  induction lets with
+  | nil =>
+      exact ⟨returnInstructions, returnCompiled, returnChecked⟩
+  | cons decl rest ih =>
+      obtain ⟨literal, kind, valueInstructions, literalShape, sourceKind, scalar,
+        valueCompiled, localResolved⟩ :=
+        literalPremise decl (by simp)
+      have valueShape := checkInstructions_compiledScalarLiteral
+        (checkContext := checkContext) literalShape sourceKind scalar valueCompiled
+      have restPremise : ∀ restDecl, restDecl ∈ rest →
+          ∃ literal kind valueInstructions,
+            restDecl.value = .lit literal ∧
+            Fir.Wasm.letValueKind restDecl = .ok kind ∧
+            kind.isScalar = true ∧
+            Fir.Wasm.compileLetValue compileContext restDecl = .ok valueInstructions ∧
+            checkContext.localKind? restDecl.fvarId = some kind := by
+        intro restDecl restMember
+        exact literalPremise restDecl (by simp [restMember])
+      obtain ⟨restInstructions, restCompiled, restChecked, restLabels⟩ :=
+        ih restPremise
+      have valueChecked := valueShape.2.1
+      refine ⟨valueInstructions ++ [.localSet decl.fvarId] ++ restInstructions,
+        ?_, ?_, ?_⟩
+      · simpa [scalarLiteralLetChainCode] using
+          (Fir.Wasm.compileCode_let valueCompiled restCompiled)
+      · have checked := checkInstructions_scalarLet_continuation checkContext
+          decl.fvarId kind valueInstructions restInstructions
+          { fallthrough := none, branches := [] } valueChecked localResolved restChecked
+        simpa [List.append_assoc] using checked
+      · have labelsEq : Fir.Wasm.collectLabels
+            (valueInstructions ++ [.localSet decl.fvarId] ++ restInstructions) =
+            Fir.Wasm.collectLabels valueInstructions ++
+              Fir.Wasm.collectLabels [.localSet decl.fvarId] ++
+              Fir.Wasm.collectLabels restInstructions := by
+          rw [collectLabels_append, collectLabels_append]
+        rw [labelsEq, valueShape.2.2, restLabels]
+        simp [Fir.Wasm.collectLabels_eq_flatMap, Fir.Wasm.collectLabelsInstruction]
 
 set_option linter.unusedSimpArgs false in
 /-- For an actual production declaration whose body is a return, successful
