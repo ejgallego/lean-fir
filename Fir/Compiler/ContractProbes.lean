@@ -24,6 +24,30 @@ def pol := Spec.stickyRcPolicy .bits32
 def start (rt : Spec.Runtime .bits32) := Spec.start constMod `zero #[] rt
 
 #guard (Spec.checkTier1Ownership .bits32 constMod `zero).isOk
+
+-- An accepted code declaration can have the same source name as a resident
+-- helper or the memory export. Keep the singleton witness inside the domain.
+private def compilesAs (entry : Name) : Bool :=
+  let m := Spec.Module.ofProgram ⟨#[{constDecl with name := entry}]⟩
+    (fun _ => {initClass := .closedLazy})
+  (Spec.checkTier1Ownership .bits32 m entry).isOk &&
+    Fir.Wasm.supportedProgram m.program && (compileBinary m.program #[entry]).isOk
+
+#guard [`memory, `fir_heap_frontier, `fir_heap_set_frontier,
+  `fir_panic_report_reset, `fir_panic_report_append].all compilesAs
+
+-- Check that a caller, its lazy cache and both public exports agree on
+-- the renamed constant. Check the supported external inventory separately.
+#guard
+  let value := {constDecl with name := `memory}
+  let reader := { constDecl with
+    name := `fir_heap_frontier
+    value := .code (.let ⟨y,`y,tobject,.fap `memory #[]⟩ (.return y)) }
+  (compileBinary ⟨#[value,reader]⟩ #[value.name,reader.name]).isOk
+
+#guard Fir.Wasm.Emit.ResidentLinker.closedApplicationExternalDeclarations.all
+  fun n => Fir.Wasm.Symbol.binaryName n == n
+
 def at_ (src) (rt : Spec.Runtime .bits32) := Spec.atTime constMod pol src (start rt)
 
 /-! ## Constants -/

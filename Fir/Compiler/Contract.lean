@@ -8,6 +8,7 @@ import Fir.Wasm.Emit.CachedExport
 import Fir.Wasm.Emit.ResidentLinker
 import Fir.Wasm.Emit.ResidentPanicReport
 import Fir.Wasm.Emit.Binary
+import Fir.Wasm.Emit.BinaryNames
 
 /-!
 # Compiler correctness contracts (Tier 1 hosted Wasm32, Tier 3 public binary)
@@ -658,12 +659,14 @@ def hostedBackend {Artifact Export Abi : Type} (adapt : Fir.Wasm.Module → Exce
   lookupExport := lookupExport
   Supported := SupportedEntries
 
-/-- Lower, link the resident runtime with panic reports, encode. The linker
-routes exported constants through their cache slots. -/
+/-- Protect source symbols before installing resident helpers. The linker
+routes exported constants through their cache slots. The decoder gets the
+same physical export name that this pipeline requests from the linker. -/
 def compileBinary (program : ImpureProgram) (entries : Array Name) : Except String ByteArray := do
-  let module ← lowerWithTailCalls program
+  let module := Fir.Wasm.Emit.BinaryNames.prepare (← lowerWithTailCalls program)
+  let exports := entries.map Fir.Wasm.Symbol.binaryName
   let (linked,_) ← Fir.Wasm.Emit.ResidentPanicReport.link { capacity := floorReportBytes }
-    (Fir.Wasm.Emit.ResidentLinker.closedApplicationAvailablePolicy module entries) module
+    (Fir.Wasm.Emit.ResidentLinker.closedApplicationAvailablePolicy module exports) module
     |>.mapError reprStr
   unless linked.memory.isSome do throw "module without resident linear memory"
   unless linked.runtimeOperations.isEmpty do throw "unlinked runtime operations"
@@ -680,9 +683,10 @@ def binaryBackend {Export Abi : Type} (lookupExport : ByteArray → Name → Opt
   CompileError := String
   compile := fun program entries => do
     let bytes ← compileBinary program entries
-    if entries.all (fun name => (lookupExport bytes name).isSome) then return bytes
+    if entries.all (fun name => (lookupExport bytes (Fir.Wasm.Symbol.binaryName name)).isSome) then
+      return bytes
     else throw "missing requested export in decoded .wasm binary"
-  lookupExport := lookupExport
+  lookupExport := fun bytes name => lookupExport bytes (Fir.Wasm.Symbol.binaryName name)
   Supported := fun program entries => SupportedEntries program entries ∧
     ∀ d ∈ program.decls, ∀ attr, d.value = .extern attr →
       d.name ∈ Fir.Wasm.Emit.ResidentLinker.closedApplicationExternalDeclarations ∧
