@@ -780,6 +780,17 @@ theorem checkInstructions_cons (context : CheckContext) (stack? : Option Operand
       return { fallthrough := tail.fallthrough, branches := first.branches ++ tail.branches }) := by
   simp only [checkInstructions]
 
+def validationContext (index : CheckIndex) (module : Module) (function : Function) :
+    CheckContext :=
+  let locals := function.params ++ function.locals
+  { module
+    function
+    locals := locals.toList
+    localIndex? := some <| locals.foldl
+      (init := Std.HashMap.emptyWithCapacity locals.size)
+      fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind
+    index? := some index }
+
 private def validateFunctionWithIndex (index : CheckIndex)
     (module : Module) (function : Function) : Except SymbolicError Unit := do
   let locals := function.params ++ function.locals
@@ -789,14 +800,7 @@ private def validateFunctionWithIndex (index : CheckIndex)
   let labels := collectLabels function.body
   if let some duplicate := firstDuplicateIndexed? labels.toArray then
     throw (.duplicateLabel function.name duplicate)
-  let context : CheckContext := {
-    module
-    function
-    locals := locals.toList
-    localIndex? := some <| locals.foldl
-      (init := Std.HashMap.emptyWithCapacity locals.size)
-      fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind
-    index? := some index }
+  let context := validationContext index module function
   let flow ← checkInstructions context (some []) function.body
   if let some label := flow.branches.head? then
     throw (.escapingBranch function.name label)
@@ -813,29 +817,8 @@ same context used by `validateFunction`. -/
 theorem checkInstructions_ok_of_validateFunction
     (module : Module) (function : Function)
     (validated : validateFunction module function = .ok ()) :
-    ∃ flow, checkInstructions {
-      module
-      function
-      locals := function.params.toList ++ function.locals.toList
-      localIndex? := some <| function.locals.foldl
-        (init := function.params.foldl
-          (init := Std.HashMap.emptyWithCapacity
-            (function.params.size + function.locals.size))
-          fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind)
-        fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind
-      index? := some module.checkIndex
-    } (some []) function.body = .ok flow := by
-  let context : CheckContext := {
-    module
-    function
-    locals := function.params.toList ++ function.locals.toList
-    localIndex? := some <| function.locals.foldl
-      (init := function.params.foldl
-        (init := Std.HashMap.emptyWithCapacity
-          (function.params.size + function.locals.size))
-        fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind)
-      fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind
-    index? := some module.checkIndex }
+    ∃ flow, checkInstructions (validationContext module.checkIndex module function)
+      (some []) function.body = .ok flow := by
   have valid : validateFunctionWithIndex module.checkIndex module function = .ok () := by
     simpa only [validateFunction] using validated
   unfold validateFunctionWithIndex at valid
@@ -847,23 +830,34 @@ theorem checkInstructions_ok_of_validateFunction
       cases labelDuplicate : firstDuplicateIndexed? (collectLabels function.body).toArray with
       | some duplicate => simp [localDuplicate, labelDuplicate] at valid
       | none =>
-          cases bodyChecked : checkInstructions context (some []) function.body with
-          | error error =>
-              have bodyError : checkInstructions {
-                  module
-                  function
-                  locals := function.params.toList ++ function.locals.toList
-                  localIndex? := some <| function.locals.foldl
-                    (init := function.params.foldl
-                      (init := Std.HashMap.emptyWithCapacity
-                        (function.params.size + function.locals.size))
-                      fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind)
-                    fun localIndex (fvarId, kind) => localIndex.insert fvarId.name kind
-                  index? := some module.checkIndex
-                } (some []) function.body = .error error := by
-                simpa [context] using bodyChecked
-              simp [localDuplicate, labelDuplicate, bodyError] at valid
+          cases bodyChecked : checkInstructions
+              (validationContext module.checkIndex module function) (some []) function.body with
+          | error error => simp [localDuplicate, labelDuplicate, bodyChecked] at valid
           | ok flow => exact ⟨flow, rfl⟩
+
+private theorem listFoldlM_ok_of_mem {α : Type} (items : List α)
+    (run : α → Except SymbolicError Unit)
+    (finished : items.foldlM (fun _ item => run item) PUnit.unit = .ok PUnit.unit)
+    {item : α} (member : item ∈ items) :
+    run item = .ok () := by
+  induction items with
+  | nil => simp at member
+  | cons head tail ih =>
+      rcases List.mem_cons.mp member with same | member
+      · subst item
+        cases headResult : run head with
+        | error error =>
+            simp [List.foldlM_cons, headResult, Bind.bind, Except.bind] at finished
+        | ok result => cases result; rfl
+      · cases headResult : run head with
+        | error error =>
+            simp [List.foldlM_cons, headResult, Bind.bind, Except.bind] at finished
+        | ok result =>
+            cases result
+            have tailFinished :
+                tail.foldlM (fun _ item => run item) PUnit.unit = .ok PUnit.unit := by
+              simpa [List.foldlM_cons, headResult, Bind.bind, Except.bind] using finished
+            exact ih tailFinished member
 
 /-- Validate all module identities and every function's semantic operand stack. -/
 def validateModule (module : Module) : Except SymbolicError Unit := do
@@ -871,6 +865,30 @@ def validateModule (module : Module) : Except SymbolicError Unit := do
   validateModuleShapeWithIndex index module
   validateLazyCacheInitializers module
   module.functions.forM (validateFunctionWithIndex index module)
+
+/-- A validated module validates each function under the module's shared
+index. -/
+theorem validateFunction_ok_of_validateModule
+    (module : Module) (function : Function)
+    (validated : validateModule module = .ok ())
+    (member : function ∈ module.functions.toList) :
+    validateFunction module function = .ok () := by
+  unfold validateModule at validated
+  simp only [Bind.bind, Except.bind] at validated
+  cases shape : validateModuleShapeWithIndex module.checkIndex module with
+  | error error => simp [shape] at validated
+  | ok _ =>
+      cases initializers : validateLazyCacheInitializers module with
+      | error error => simp [shape, initializers] at validated
+      | ok _ =>
+          have allFunctions :
+              module.functions.forM (validateFunctionWithIndex module.checkIndex module) = .ok () := by
+            simpa [shape, initializers] using validated
+          have listFunctions :
+              module.functions.toList.foldlM
+                (fun _ function => validateFunction module function) PUnit.unit = .ok PUnit.unit := by
+            simpa [validateFunction, Array.forM, Array.foldlM_toList] using allFunctions
+          exact listFoldlM_ok_of_mem _ _ listFunctions member
 
 /-- Successful symbolic validation exposes the complete public lazy-cache
 initializer summary.  Consumers need not unfold the validator's private
