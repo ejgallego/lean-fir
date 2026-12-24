@@ -129,5 +129,8 @@ $browser --headless=new --disable-gpu --no-sandbox \
   "$url" >/dev/null 2>&1 &
 chrome_pid=$!
 
-node "$here/wait-browser-result.mjs" "http://127.0.0.1:$debug_port" "$url"
+# This worker fetches the resident fixtures and runs the stack stress test.
+# Give it the same completion window as the other browser suites.
+node "$here/wait-browser-result.mjs" \
+  "http://127.0.0.1:$debug_port" "$url" 120
 echo "PASS browser Worker Fetch prettyM client ($browser)"
