@@ -530,6 +530,20 @@ private def checkPostconditions (policy : Policy) (module : Module) :
       throw (.manifest
         s!"resident linker produced exports {repr module.exports}, expected {repr exports}")
 
+private theorem checkPostconditions_imports_empty_of_zero
+    (policy : Policy) (module : Module) (zero : policy.requireZeroImports = true)
+    (success : checkPostconditions policy module = .ok ()) : module.imports = #[] := by
+  by_cases importsEmpty : module.imports = #[]
+  · exact importsEmpty
+  · cases valid : Fir.Wasm.validateModule module with
+    | error error => simp [checkPostconditions, valid, Bind.bind, Except.bind] at success
+    | ok _ =>
+      by_cases resident : policy.requireResidentMemory &&
+          module.memory != some ResidentRuntime.residentMemory
+      · simp [checkPostconditions, valid, resident, Bind.bind, Except.bind] at success
+      · simp [checkPostconditions, valid, resident, zero, importsEmpty,
+          Bind.bind, Except.bind] at success
+
 /-- Apply a resident-link policy to one symbolic module and validate its closure. -/
 def linkModule (policy : Policy) (module : Module) :
     Except Source.CompileError Module := do
@@ -582,6 +596,25 @@ def linkModule (policy : Policy) (module : Module) :
             policy.validateEachStep) module
   checkPostconditions policy module
   return module
+
+/-- A successful link under a zero-import policy has no function imports.
+The returned module is the same module passed to the postcondition check. -/
+theorem linkModule_imports_empty_of_zero
+    (policy : Policy) (module linked : Module)
+    (zero : policy.requireZeroImports = true)
+    (success : linkModule policy module = .ok linked) :
+    linked.imports = #[] := by
+  by_cases empty : linked.imports = #[]
+  · exact empty
+  · unfold linkModule at success
+    simp only [Bind.bind, Except.bind, Except.mapError] at success
+    repeat' first
+      | split at success
+      | simp_all
+    all_goals
+      simp only [pure, Except.pure, Except.ok.injEq] at success
+      subst linked
+      exact empty (checkPostconditions_imports_empty_of_zero policy _ zero (by assumption))
 
 /-- Apply one symbolic policy and encode only the final linked module. -/
 def linkArtifact (policy : Policy) (artifact : Source.ModuleArtifact) :

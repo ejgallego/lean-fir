@@ -319,6 +319,9 @@ private def validateInput (module : Module) : Except Error Unit :=
 private def validateOutput (module : Module) : Except Error Module :=
   (Fir.Wasm.validateModule module).mapError .invalidOutput |>.map fun _ => module
 
+private theorem throw_eq_error {α : Type} (error : Error) :
+    (throw error : Except Error α) = .error error := rfl
+
 /--
 Choose the range, add the append and reset functions and make `panicCore`
 report. Only reset becomes an export; a linker policy with explicit public
@@ -358,6 +361,13 @@ def installBounds (descriptor : Descriptor) (module : Module) : Module :=
     | none => function
   if functions == module.functions then module
   else { module with functions := functions.push (appendBoundsFunction descriptor) }
+
+/-- Installing panic-report bounds does not change function imports. -/
+theorem installBounds_preservesImports (descriptor : Descriptor) (module : Module) :
+    (installBounds descriptor module).imports = module.imports := by
+  unfold installBounds
+  dsimp only [installBounds]
+  split <;> rfl
 
 /-- The allocator globals that bound the heap from below. -/
 private structure AllocatorGlobals where
@@ -450,6 +460,37 @@ def reserveRange (descriptor : Descriptor) (module : Module) :
     globals := declarations
     memory := some { ResidentRuntime.residentMemory with pagesMin := u32 pagesMin } }
 
+private theorem validateOutput_preservesImports (module final : Module)
+    (success : validateOutput module = .ok final) : final.imports = module.imports := by
+  cases valid : Fir.Wasm.validateModule module with
+  | error error => simp [validateOutput, valid, Except.map, Except.mapError] at success
+  | ok _ =>
+    simp [validateOutput, valid, Except.map, Except.mapError] at success
+    cases success
+    rfl
+
+/-- Reserving the resident range changes functions, globals and memory only. -/
+theorem reserveRange_preservesImports
+    (descriptor : Descriptor) (module final : Module)
+    (success : reserveRange descriptor module = .ok final) :
+    final.imports = module.imports := by
+  unfold reserveRange at success
+  simp only [Bind.bind, Except.bind] at success
+  repeat' first
+    | split at success
+    | simp_all [Bind.bind, Except.bind, throw_eq_error]
+  all_goals
+    simpa using validateOutput_preservesImports _ final success
+
+/-- The final `installBounds` and `reserveRange` stages preserve the import
+vector of the already linked module. -/
+theorem finalize_preservesImports
+    (descriptor : Descriptor) (linked final : Module)
+    (success : reserveRange descriptor (installBounds descriptor linked) = .ok final) :
+    final.imports = linked.imports := by
+  rw [reserveRange_preservesImports descriptor _ final success]
+  exact installBounds_preservesImports descriptor linked
+
 /--
 Link a module with reports enabled. Omitting this function and calling
 `ResidentLinker.linkModule` directly gives the module without reports, where a
@@ -463,6 +504,39 @@ def link (config : Config) (policy : ResidentLinker.Policy) (module : Module) :
   let module ← (ResidentLinker.linkModule policy module).mapError .linker
   let module := installBounds descriptor module
   return (← reserveRange descriptor module, descriptor)
+
+/-- The report-linking wrapper preserves imports after its symbolic linker
+has produced the final module. Panic installation and helper linking happen
+before this boundary; `installBounds` and `reserveRange` preserve its imports. -/
+theorem link_preservesLinkedImports
+    (config : Config) (policy : ResidentLinker.Policy) (source prepared linked final : Module)
+    (descriptor : Descriptor)
+    (installed : installFunctions config source = .ok (prepared, descriptor))
+    (linkedSuccess : ResidentLinker.linkModule
+      { policy with publicExports := policy.publicExports.map (·.push resetName) }
+      prepared = .ok linked)
+    (success : link config policy source = .ok (final, descriptor)) :
+    final.imports = linked.imports := by
+  have reserveSuccess : reserveRange descriptor (installBounds descriptor linked) = .ok final := by
+    unfold link at success
+    simp only [Bind.bind, Except.bind] at success
+    rw [installed] at success
+    simp only [linkedSuccess, Except.mapError] at success
+    change (reserveRange descriptor (installBounds descriptor linked)).map
+      (fun result => (result, descriptor)) = .ok (final, descriptor) at success
+    cases range : reserveRange descriptor (installBounds descriptor linked) with
+    | error error =>
+      simp [range, Except.map] at success
+    | ok result =>
+      have mappedEq : Except.ok (ε := Error) (result, descriptor) =
+          Except.ok (ε := Error) (final, descriptor) := by
+        simpa [range, Except.map] using success
+      have pairEq : (result, descriptor) = (final, descriptor) := by
+        exact Except.ok.inj mappedEq
+      have resultEq : result = final := congrArg Prod.fst pairEq
+      subst final
+      rfl
+  exact finalize_preservesImports descriptor linked final reserveSuccess
 
 private def segment (offset size : Nat) : DataSegment :=
   { offset := u32 offset, bytes := Array.replicate size 0 }
