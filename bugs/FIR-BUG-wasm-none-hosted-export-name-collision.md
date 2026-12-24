@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-hosted-export-name-collision
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
@@ -87,4 +87,9 @@ The adapter lookup theorem now applies to any export spelling. Replaying
 the probe with `FirTalos.adapt routed Symbol.spelling` yields two different
 export names, and lookup with the same spelling resolves indices 1 and 2.
 The default rendering retains the original binary round-trip behavior.
-The hosted backend must select the injective spelling at both boundaries.
+The hosted backend now selects the injective spelling at both boundaries.
+
+`integration/talos/FirTalos/HostedBackend.lean` contains a `#guard` that
+compiles equivalent declarations with the colliding names through
+`hostedBackend.compile`, checks that both actual exports resolve to distinct
+indices, and checks that each result retains its original source-map origin.
