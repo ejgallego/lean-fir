@@ -47,3 +47,4 @@ import Fir.Wasm.Concrete.SpecBridge
 import Fir.Wasm.Concrete.SpecHeap
 import Fir.Wasm.Concrete.SpecHeapFrame
 import Fir.Wasm.Concrete.SpecHeapAlloc
+import Fir.Wasm.Concrete.SpecHeapOwned

@@ -9,7 +9,7 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-24
 reproduction: Fir/Wasm/Concrete/SpecHeap.lean
-regression: Fir/Wasm/Concrete/SpecHeap.lean
+regression: Fir/Wasm/Concrete/SpecHeapOwned.lean
 ---
 
 # Summary
@@ -75,4 +75,6 @@ None.
 ## Resolution and regression
 
 Require the exact resident array extent and an object field in each
-closure capture. Recheck construction for every closed known heap.
+closure capture. The initial image proof still constructs these objects for
+every closed known heap. `ObjectRel.owned` proves the ordered child result
+for every related object with a live header using the concrete decoder.

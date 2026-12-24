@@ -1750,6 +1750,35 @@ theorem spec_discriminator_refines
 
 /-! ## 4. Sticky Reference Counting & Sharing (`isShared`, `inc`, `dec`) -/
 
+/-- A live header and its sticky RC agreement suffice for sharing queries. -/
+theorem SpecRcRel.readIsShared_eq
+    {state : MemoryState} {objWord : Word32} {cell : Spec.HeapCell .bits32}
+    {hdr : Header} (hRc : SpecRcRel hdr cell)
+    (hHdrRead : state.readLiveHeader objWord = .ok hdr)
+    (hCellLive : cell.live = true) :
+    readIsShared state objWord =
+      .ok (if (Spec.stickyRcPolicy .bits32).choose cell then 0 else 1) := by
+  have hHeap := (MemoryState.PrefixExtension.readLiveHeader_facts state objWord hdr hHdrRead).1
+  unfold readIsShared
+  rw [hHeap]
+  simp only [Bind.bind, Except.bind, liftMemory, hHdrRead, pure, Except.pure, Except.ok.injEq]
+  obtain ⟨hPers, hFroz, hCases⟩ := hRc
+  rcases hCases with ⟨hCP, hCF, _⟩ | ⟨hCP, hCF⟩ | ⟨hCP, hCF, hPos, _, hRcEq⟩
+  · simp [Spec.stickyRcPolicy, Spec.HeapCell.exclusive, hCellLive, hCP, hPers]
+  · have hFrozen : hdr.isFrozen = true := by rw [hFroz, hCF]
+    have hNe1 : hdr.refCount ≠ 1 := Header.refCount_ne_one_of_isFrozen hFrozen
+    simp [Spec.stickyRcPolicy, Spec.HeapCell.exclusive, hCellLive, hCP, hCF, hPers, hNe1]
+  · have hPersF : hdr.persistent = false := by rw [hPers, hCP]
+    by_cases h1 : cell.rc = 1
+    · have hRc1 : hdr.refCount = 1 := by
+        apply UInt32.toNat_inj.mp; rw [hRcEq, h1]; rfl
+      simp [Spec.stickyRcPolicy, Spec.HeapCell.exclusive, hCellLive, hCP, hCF, h1, hPersF, hRc1]
+    · have hNe1 : hdr.refCount ≠ 1 := by
+        intro heq
+        have : hdr.refCount.toNat = 1 := by rw [heq]; rfl
+        omega
+      simp [Spec.stickyRcPolicy, Spec.HeapCell.exclusive, hCellLive, hCP, hCF, h1, hPersF, hNe1]
+
 /-- `isShared`: `Concrete.readIsShared` agrees identically with
 `Spec.stickyRcPolicy` (`0` iff `!persistent && !frozen && rc == 1`, else `1`),
 including sticky-frozen cells (`header.isFrozen = true` → `1`). -/
@@ -1766,25 +1795,7 @@ theorem spec_isShared_refines
     obtain ⟨hAt, hCellLive⟩ := spec_live_iff.mp hLive
     obtain ⟨c, _, hCellRel⟩ := hRel.liveCtor hAt hCellLive hMap
     obtain ⟨hdr, hHdrRead, _, _, _, _, _, _, _, hRc⟩ := hCellRel.header
-    unfold readIsShared
-    rw [hHeap]
-    simp only [Bind.bind, Except.bind, liftMemory, hHdrRead, pure, Except.pure, Except.ok.injEq]
-    obtain ⟨hPers, hFroz, hCases⟩ := hRc
-    rcases hCases with ⟨hCP, hCF, _⟩ | ⟨hCP, hCF⟩ | ⟨hCP, hCF, hPos, _, hRcEq⟩
-    · simp [Spec.stickyRcPolicy, Spec.HeapCell.exclusive, hCellLive, hCP, hPers]
-    · have hFrozen : hdr.isFrozen = true := by rw [hFroz, hCF]
-      have hNe1 : hdr.refCount ≠ 1 := Header.refCount_ne_one_of_isFrozen hFrozen
-      simp [Spec.stickyRcPolicy, Spec.HeapCell.exclusive, hCellLive, hCP, hCF, hPers, hNe1]
-    · have hPersF : hdr.persistent = false := by rw [hPers, hCP]
-      by_cases h1 : cell.rc = 1
-      · have hRc1 : hdr.refCount = 1 := by
-          apply UInt32.toNat_inj.mp; rw [hRcEq, h1]; rfl
-        simp [Spec.stickyRcPolicy, Spec.HeapCell.exclusive, hCellLive, hCP, hCF, h1, hPersF, hRc1]
-      · have hNe1 : hdr.refCount ≠ 1 := by
-          intro heq
-          have : hdr.refCount.toNat = 1 := by rw [heq]; rfl
-          omega
-        simp [Spec.stickyRcPolicy, Spec.HeapCell.exclusive, hCellLive, hCP, hCF, h1, hPersF, hNe1]
+    exact hRc.readIsShared_eq hHdrRead hCellLive
 
 /-- Common header-update framing helper for `SpecHeapRel`: replacing the header
 of one live cell `l` at `addr` (keeping the same `allocationBytes`) preserves
@@ -2119,7 +2130,7 @@ theorem spec_inc_refines
 def liveCount (h : Spec.Heap .bits32) : Nat :=
   (List.range h.size).countP (fun l => match h[l]? with | some c => c.live | none => false)
 
-private theorem liveCount_markDead {h : Spec.Heap .bits32} {l : Spec.Location}
+theorem liveCount_markDead {h : Spec.Heap .bits32} {l : Spec.Location}
     {cell : Spec.HeapCell .bits32} (hAt : h[l]? = some cell) (hLive : cell.live = true) :
     liveCount (h.setIfInBounds l { cell with live := false, rc := 0 }) + 1 = liveCount h := by
   have hLt : l < h.size := (Array.getElem?_eq_some_iff.mp hAt).1
@@ -2152,7 +2163,7 @@ private theorem liveCount_markDead {h : Spec.Heap .bits32} {l : Spec.Location}
   have hMem : l ∈ List.range h.size := List.mem_range.mpr hLt
   simpa [hMem] using hRes
 
-private theorem liveCount_update_live {h : Spec.Heap .bits32} {l : Spec.Location}
+theorem liveCount_update_live {h : Spec.Heap .bits32} {l : Spec.Location}
     {cell newCell : Spec.HeapCell .bits32} (hAt : h[l]? = some cell)
     (hLive : cell.live = newCell.live) :
     liveCount (h.setIfInBounds l newCell) = liveCount h := by
@@ -2237,12 +2248,22 @@ private theorem disjoint_intervals_count_bound :
     have : (n + 1) * headerBytes = n * headerBytes + headerBytes := Nat.succ_mul n headerBytes
     omega
 
-/-- In any `SpecHeapRel` state, live cells occupy disjoint ≥32-byte blocks below
-`state.heapCursor`, so `liveCount h * headerBytes ≤ state.heapCursor` and
-concrete `decrementReferenceOnce` ALWAYS has sufficient recursion fuel. -/
-theorem SpecHeapRel.liveCount_mul_headerBytes_le
+/-- Every disjoint family of live blocks below the heap cursor has enough
+header space to bound the recursion depth of concrete release. -/
+theorem liveCount_bound_of_disjoint
     {h : Spec.Heap .bits32} {state : MemoryState} {addrMap : AddrMap}
-    (hRel : SpecHeapRel h state addrMap) :
+    (live : ∀ l c, h[l]? = some c → c.live = true →
+      ∃ a hdr, addrMap l = some a ∧ state.readLiveHeader a = .ok hdr ∧
+        a.value + hdr.allocationBytes.toNat ≤ state.heapCursor)
+    (disjoint : ∀ l₁ l₂ c₁ c₂ a₁ a₂ h₁ h₂,
+      l₁ ≠ l₂ →
+      h[l₁]? = some c₁ → c₁.live = true →
+      h[l₂]? = some c₂ → c₂.live = true →
+      addrMap l₁ = some a₁ → addrMap l₂ = some a₂ →
+      state.readLiveHeader a₁ = .ok h₁ →
+      state.readLiveHeader a₂ = .ok h₂ →
+      a₁.value + h₁.allocationBytes.toNat ≤ a₂.value ∨
+        a₂.value + h₂.allocationBytes.toNat ≤ a₁.value) :
     liveCount h * headerBytes ≤ state.heapCursor := by
   let liveLocs := (List.range h.size).filter
     (fun l => match h[l]? with | some c => c.live | none => false)
@@ -2261,9 +2282,7 @@ theorem SpecHeapRel.liveCount_mul_headerBytes_le
     | none => simp [hAt] at hl
     | some c =>
       have hCellLive : c.live = true := by simpa [hAt] using hl.2
-      obtain ⟨a, hm, _, hObj⟩ := hRel.liveMapped l c hAt hCellLive
-      cases hObjEq : c.object <;> simp [hObjEq] at hObj
-      obtain ⟨hdr, hRead, _, _, hExt, _⟩ := hObj.header
+      obtain ⟨a, hdr, hm, hRead, hExt⟩ := live l c hAt hCellLive
       have hMin := (MemoryState.PrefixExtension.readLiveHeader_facts state a hdr hRead).2.2.2.1
       exact ⟨c, a, hdr, rfl, hCellLive, hm, hRead, hMin, hExt⟩
   have hBuild : ∀ (ls : List Nat), ls.Nodup → (∀ l ∈ ls, l ∈ liveLocs) →
@@ -2294,7 +2313,7 @@ theorem SpecHeapRel.liveCount_mul_headerBytes_le
         obtain ⟨l', hl', c', a', hdr', hAt', hLive', hMap', hRead', hEqQ⟩ := hOrig q hq
         have hNe : hd ≠ l' := fun heq => hNotIn (heq ▸ hl')
         rw [hEqQ]
-        exact hRel.disjoint hd l' c c' a a' hdr hdr' hNe hAt hLive hAt' hLive'
+        exact disjoint hd l' c c' a a' hdr hdr' hNe hAt hLive hAt' hLive'
           hMap hMap' hRead hRead'
       · intro p hp
         rcases List.mem_cons.mp hp with rfl | hIn
@@ -2306,6 +2325,17 @@ theorem SpecHeapRel.liveCount_mul_headerBytes_le
   rw [hCountEq, ← hLen]
   exact disjoint_intervals_count_bound ps.length state.heapCursor ps rfl hBnds hPair
 
+theorem SpecHeapRel.liveCount_mul_headerBytes_le
+    {h : Spec.Heap .bits32} {state : MemoryState} {addrMap : AddrMap}
+    (hRel : SpecHeapRel h state addrMap) :
+    liveCount h * headerBytes ≤ state.heapCursor := by
+  apply liveCount_bound_of_disjoint _ hRel.disjoint
+  intro l c hAt hCellLive
+  obtain ⟨a, hm, _, hObj⟩ := hRel.liveMapped l c hAt hCellLive
+  cases hObjEq : c.object <;> simp [hObjEq] at hObj
+  obtain ⟨hdr, hRead, _, _, hExt, _⟩ := hObj.header
+  exact ⟨a, hdr, hm, hRead, hExt⟩
+
 theorem SpecHeapRel.liveCount_le_fuel
     {h : Spec.Heap .bits32} {state : MemoryState} {addrMap : AddrMap}
     (hRel : SpecHeapRel h state addrMap) :
@@ -2314,23 +2344,16 @@ theorem SpecHeapRel.liveCount_le_fuel
   have hPos : 0 < headerBytes := by decide
   exact (Nat.le_div_iff_mul_le hPos).mpr hMul
 
-/-- Extract ordered concrete child words from `readOwnedReferences` for a live
-constructor in `SpecCtorCellRel`. -/
-private theorem specCtorCellRel_readOwnedReferences
-    {state : MemoryState} {addrMap : AddrMap} {addr : Word32}
-    {cell : Spec.HeapCell .bits32} {c : Spec.Constructor .bits32} {hdr : Header}
-    (hCellRel : SpecCtorCellRel state addrMap addr cell c)
-    (hHdrRead : state.readLiveHeader addr = .ok hdr) :
+/-- Reading a fixed sequence of object fields preserves order and the
+correspondence at every index. Used for both constructors and arrays. -/
+theorem specObjectFields_ofFnM {addrMap : AddrMap}
+    (xs : Array (Spec.Value .bits32)) (read : Fin xs.size → Except ConcreteError Word32)
+    (each : ∀ i : Fin xs.size, ∃ w, read i = .ok w ∧ SpecObjectRel addrMap w xs[i]) :
     ∃ words : List Word32,
-      readOwnedReferences state addr hdr = .ok words ∧
-      words.length = c.objectFields.size ∧
+      List.ofFnM read = .ok words ∧
+      words.length = xs.size ∧
       ∀ (i : Nat) (w : Word32) (v : Spec.Value .bits32),
-        words[i]? = some w → c.objectFields[i]? = some v →
-        SpecObjectRel addrMap w v := by
-  obtain ⟨hdr0, hRead0, hKind, _, _, _, hAux1, _, _, _⟩ := hCellRel.header
-  rw [hHdrRead] at hRead0; cases hRead0
-  unfold readOwnedReferences
-  rw [hKind, hAux1]
+        words[i]? = some w → xs[i]? = some v → SpecObjectRel addrMap w v := by
   have hBuild : ∀ (n : Nat) (f : Fin n → Except ConcreteError Word32)
       (vs : Fin n → Spec.Value .bits32),
       (∀ i : Fin n, ∃ w, f i = .ok w ∧ SpecObjectRel addrMap w (vs i)) →
@@ -2354,17 +2377,34 @@ private theorem specCtorCellRel_readOwnedReferences
         refine Fin.cases ?_ ?_ i hw
         · intro hw0; simp at hw0; subst hw0; exact hr0
         · intro j hwj; exact hRest j w hwj
-  obtain ⟨words, hOfFn, hLen, hAll⟩ := hBuild c.objectFields.size
-    (fun i => readObjectField state addr i.val)
-    (fun i => c.objectFields[i.val])
-    (fun i => hCellRel.objectFields i.val c.objectFields[i.val] (Array.getElem?_eq_getElem i.isLt))
+  obtain ⟨words, hOfFn, hLen, hAll⟩ := hBuild xs.size read (fun i => xs[i]) each
   refine ⟨words, hOfFn, hLen, ?_⟩
   intro i w v hw hv
-  have hi : i < c.objectFields.size := (Array.getElem?_eq_some_iff.mp hv).1
-  have hVEq : c.objectFields[i] = v := by
+  have hi : i < xs.size := (Array.getElem?_eq_some_iff.mp hv).1
+  have hVEq : xs[i] = v := by
     rw [Array.getElem?_eq_getElem hi] at hv; exact Option.some.inj hv
   rw [← hVEq]
   exact hAll ⟨i, hi⟩ w hw
+
+/-- Extract ordered concrete child words from `readOwnedReferences` for a live
+constructor in `SpecCtorCellRel`. -/
+private theorem specCtorCellRel_readOwnedReferences
+    {state : MemoryState} {addrMap : AddrMap} {addr : Word32}
+    {cell : Spec.HeapCell .bits32} {c : Spec.Constructor .bits32} {hdr : Header}
+    (hCellRel : SpecCtorCellRel state addrMap addr cell c)
+    (hHdrRead : state.readLiveHeader addr = .ok hdr) :
+    ∃ words : List Word32,
+      readOwnedReferences state addr hdr = .ok words ∧
+      words.length = c.objectFields.size ∧
+      ∀ (i : Nat) (w : Word32) (v : Spec.Value .bits32),
+        words[i]? = some w → c.objectFields[i]? = some v →
+        SpecObjectRel addrMap w v := by
+  obtain ⟨hdr0, hRead0, hKind, _, _, _, hAux1, _, _, _⟩ := hCellRel.header
+  rw [hHdrRead] at hRead0; cases hRead0
+  unfold readOwnedReferences
+  rw [hKind, hAux1]
+  exact specObjectFields_ofFnM c.objectFields (fun i => readObjectField state addr i.val)
+    (fun i => hCellRel.objectFields i.val c.objectFields[i.val] (Array.getElem?_eq_getElem i.isLt))
 
 /-- Fold-level release refinement helper: `Spec.releaseAt` refines
 `Concrete.decrementReferenceOnceFuel` for any `fuel ≥ liveCount h`. -/
