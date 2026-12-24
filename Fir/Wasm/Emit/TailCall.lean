@@ -1475,4 +1475,44 @@ private theorem closeRestart {label : FVarId} {before after : Flow}
   simp [closed] at escaped
 
 
+/-! ### The checked and unchecked executable passes -/
+
+private def rewriteStep (acc : Array Function × Nat) (f : Function) : Array Function × Nat :=
+  let (g, n) := rewriteFunction f
+  (acc.1.push g, acc.2 + n)
+
+private theorem rewriteFold (fs : Array Function) :
+    (fs.foldl rewriteStep (#[], 0)).1 = fs.map (fun f => (rewriteFunction f).1) := by
+  have go (xs : List Function) (acc : Array Function × Nat) :
+      (xs.foldl rewriteStep acc).1.toList =
+        acc.1.toList ++ xs.map (fun f => (rewriteFunction f).1) := by
+    induction xs generalizing acc with
+    | nil => simp
+    | cons x xs ih =>
+      rw [List.foldl_cons, ih]
+      simp [rewriteStep]
+  rw [← Array.foldl_toList, ← Array.toList_inj, go]
+  simp
+
+private theorem runBoth (m : Module)
+    (input : validateModule m = .ok ())
+    (output : validateModule
+      {m with functions := m.functions.map fun f => (rewriteFunction f).1} = .ok ()) :
+    ∃ r, eliminateDirectSelfCalls m true = .ok r ∧
+      eliminateDirectSelfCalls m false = .ok r ∧ validateModule r.module = .ok () := by
+  let pair := m.functions.foldl rewriteStep (#[],0)
+  let result : Result := ⟨{m with functions := pair.1}, pair.2⟩
+  have valid : validateModule result.module = .ok () := by
+    change validateModule {m with functions := (m.functions.foldl rewriteStep (#[],0)).1} = _
+    rw [rewriteFold]
+    exact output
+  refine ⟨result, ?_, rfl, valid⟩
+  unfold eliminateDirectSelfCalls
+  simp only [ite_true, input, bind, Except.bind, pure, Except.pure]
+  change (match validateModule result.module with
+    | .ok () => Except.ok result
+    | .error error => Except.error s!"tail-call output module is invalid: {repr error}") = _
+  rw [valid]
+
+
 end Fir.Wasm.Emit.TailCall
