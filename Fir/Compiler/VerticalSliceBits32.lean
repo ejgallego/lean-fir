@@ -436,7 +436,7 @@ theorem sliceWrapCtorInfo_allocBytes :
 
 section LowerAndValidate
 
-attribute [local cbv_opaque] Lean.Name.toString
+attribute [local cbv_opaque] Lean.Name.toString Fir.Wasm.Symbol.spelling
 
 private theorem slicePulseLoop_fvarUses_false :
     fvarUsesOnlyAtErasedParameters sliceProgram
@@ -744,7 +744,7 @@ def sliceExpectedWasmModule : Fir.Wasm.Module :=
   let extImp : Fir.Wasm.Import :=
     { key := .external slicePulseName
       moduleName := "lean.extern"
-      itemName := slicePulseName.toString
+      itemName := Fir.Wasm.Symbol.spelling slicePulseName
       signature := { params := #[.tobject], results := #[.tobject] }
       externalTypes? := some { params := #[LCNF.ImpureType.tobject], result := LCNF.ImpureType.tobject } }
   { imports := sliceRuntimeOps.mapIdx runtimeImport ++ #[extImp]

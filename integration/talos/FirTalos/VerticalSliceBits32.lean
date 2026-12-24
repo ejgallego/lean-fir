@@ -176,6 +176,9 @@ private theorem uFVar_ne {a b : Nat} (h : a ≠ b) : uFVar a ≠ uFVar b := by
   injection hn with _ hab
   exact h hab
 
+-- Function validation reads the import key and signature. Computing the
+-- wire name at every instruction obscures that independence.
+attribute [local cbv_opaque] Fir.Wasm.Symbol.spelling in
 private theorem sliceFnValid (i : Nat) (hi : i < 5) :
     validateFunctionWithIndex sliceExpectedWasmModule.checkIndex sliceExpectedWasmModule
       sliceExpectedWasmModule.functions[i]! = .ok () := by
@@ -354,7 +357,8 @@ theorem sliceAdaptedModule_eq_expected :
   simp only [hFuncs, Bind.bind, Except.bind, pure, Except.pure]
   have hImports :
       sliceExpectedWasmModule.imports.toList.map importDecl = sliceExpectedWasm.imports := by
-    simp only [sliceExpectedWasmModule, slicePulseName_toString]
+    simp only [sliceExpectedWasmModule, Fir.Wasm.Symbol.spelling,
+      Fir.Wasm.Symbol.ordinary, slicePulseName_toString]
     cbv
   have hExports :
       (sliceExpectedWasmModule.exports.toList.filterMap fun name =>
