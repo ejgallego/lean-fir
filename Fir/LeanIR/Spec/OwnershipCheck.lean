@@ -1,4 +1,4 @@
-import Fir.LeanIR.Spec.OwnershipReuse
+import Fir.LeanIR.Spec.OwnershipFields
 import Fir.LeanIR.Spec.OwnershipWalk
 import Fir.LeanIR.Spec.OwnershipExchange
 
@@ -345,6 +345,25 @@ private def reuseBody {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (nam
     let tail ← resume Γ rest (by simp; omega)
     return ⟨fun R calls => by
       rw [same.down]; exact reuseWord soft.down (ty.down ▸ read) (tail.down R calls)⟩
+  | .sset z i off y e rest =>
+    let soft ← require (tier = true) "destructive update"
+    let same ← require (z = x) "reuse owner"
+    let ⟨(t,_),read⟩ ← get (access .read y Γ) "reuse operand"
+    match ht : t with
+    | .scalar st =>
+      let ty ← require (ImpureType.ofExpr? e = some (.scalar st)) "scalar representation"
+      let valid ← require (st ≠ .usize) "scalar slot"
+      let tail ← resume Γ rest (by simp; omega)
+      return ⟨fun R calls => by
+        rw [same.down]; exact reuseScalar soft.down read ty.down valid.down (tail.down R calls)⟩
+    | _ => throw "scalar type"
+  | .return z =>
+    let ⟨(t,Δ),use⟩ ← get (access .spend z Γ) "return without ownership"
+    let fit ← require (edgeFits tier t result) "return type"
+    let done ← require (spent Δ) "outstanding shares"
+    return ⟨fun _ _ => by
+      intro base fr σ stack cont rt sc γ model eq res js _
+      exact ret use fit.down done.down stack cont rt sc γ model eq res js⟩
   | _ => throw "reuse body"
 
 /-- Check the reuse continuation against the actual residual captures. -/
@@ -474,10 +493,111 @@ private def checkReset {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (na
     | _ => throw "reset test"
   | _, _ => throw "reset shape"
 
+private def OnEdge (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (Γ : Context) (d : LCNF.FunDecl .impure)
+    (x y : FVarId) (fast : Bool) (k : Code) : Prop :=
+  ∀ R : Assumptions a tier, (∀ f d t, Listed m names f d t → Callable R m f d.params t) →
+    Fields.Edge R m result J Γ d x y fast k
+
+private def slowEdge {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (Γ : Context) (d : LCNF.FunDecl .impure)
+    (x y : FVarId) (tok flag : Param) (params : d.params = #[tok,flag])
+    (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
+    (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8)) (diff : y ≠ x)
+    (resume : ∀ Θ b, sizeOf b < sizeOf d.value → Memo σ (Checked tier a m names result J Θ b))
+    (k : Code) : Memo σ (OnEdge tier a m names result J Γ d x y false k) := do
+  match k with
+  | .inc z (n+1) check false rest =>
+    let ne ← require (y ≠ z) "shadowed field"
+    let ⟨(t,Δ),use⟩ ← get (access (.inc n) z Γ) "retain after move"
+    let valid ← require (rcType t check) "field retain representation"
+    let tail ← slowEdge tier a m names result J Δ d x y tok flag params tokenTy flagTy diff resume rest
+    return ⟨fun R calls => Fields.pay ne.down use valid.down (tail.down R calls)⟩
+  | b =>
+    let ⟨check,slow⟩ ← matchSlow d.fvarId x y b
+    let ⟨(t,Δ),use⟩ ← get (access .spend x (Fields.close Γ)) "unowned reset"
+    let obj ← require (t = .object) "reset representation"
+    let tail ← resetArm tier a m names result J Δ tok flag false d.value resume
+    return ⟨fun R calls => by
+      rw [slow]
+      exact Fields.release params tokenTy flagTy diff (obj.down ▸ use) (tail.down R calls)⟩
+
+private def WithFields (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (Γ : Context) (k : Code) : Prop :=
+  ∀ R : Assumptions a tier, (∀ f d t, Listed m names f d t → Callable R m f d.params t) →
+    Fields.Segment R m result J Γ k
+
+private def checkFields {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (names : List Name)
+    (result : ImpureType) (J : Sites) (Γ : Context) (k : Code)
+    (resume : ∀ Θ b, sizeOf b < sizeOf k → Memo σ (Checked tier a m names result J Θ b)) :
+    Memo σ (WithFields tier a m names result J Γ k) := do
+  let soft ← require (tier = true) "field loan"
+  match k with
+  | .let e rest =>
+    let ⟨t,ty⟩ ← get (ImpureType.ofExpr? e.type) "field type"
+    let next := fun Δ => checkFields tier a m names result J Δ rest
+      (fun Θ b _ => resume Θ b (by simp; omega))
+    let scalarView := fun (x : FVarId) (rhs : ScalarRead e x) => do
+      let ⟨(_, _),use⟩ ← get (access .read x Γ) "read after move"
+      match ht : t with
+      | .scalar st =>
+        let tail ← next (bind Γ e (.scalar st))
+        pure (⟨fun R calls => Fields.scalar soft.down rhs (ht ▸ ty) use (tail.down R calls)⟩ :
+          Cert (WithFields tier a m names result J Γ (.let e rest)))
+      | _ => throw "scalar field"
+    match rhs : e.value with
+    | .oproj i x =>
+      let valid ← require (t ≠ .erased ∧ t ≠ .void) "erased projection"
+      let ⟨(_, _),use⟩ ← get (access .read x Γ) "projection after move"
+      let tail ← next (⟨e.fvarId,t,.loan⟩::Γ)
+      return ⟨fun R calls => Fields.project soft.down rhs ty valid.down use (tail.down R calls)⟩
+    | .uproj i x => scalarView x (.inl ⟨i,rhs⟩)
+    | .sproj i off x => scalarView x (.inr (.inl ⟨i,off,rhs⟩))
+    | .unbox x => scalarView x (.inr (.inr rhs))
+    | _ => throw "field effect"
+  | .inc x (n+1) check false rest =>
+    let ⟨(t,Δ),use⟩ ← get (access (.inc n) x Γ) "retain after move"
+    let valid ← require (rcType t check) "retain representation"
+    let tail ← checkFields tier a m names result J Δ rest (fun Θ b _ => resume Θ b (by simp; omega))
+    return ⟨fun R calls => Fields.retain use valid.down (tail.down R calls)⟩
+  | .jp d (.let e (.cases cs)) =>
+    have lt : sizeOf d.value < sizeOf (LCNF.Code.jp d (.let e (.cases cs))) := by
+      cases d; simp [LCNF.FunDecl.value]; omega
+    let cont := fun Θ b h => resume Θ b (Nat.lt_trans h lt)
+    match ps : d.params.toList, rhs : e.value with
+    | [tok,flag], .isShared x =>
+      let tokenTy ← require (ImpureType.ofExpr? tok.type = some .tobject) "reset token"
+      let flagTy ← require (ImpureType.ofExpr? flag.type = some (.scalar .uint8)) "reset flag"
+      let ty ← require (ImpureType.ofExpr? e.type = some (.scalar .uint8)) "sharing result"
+      let diff ← require (e.fvarId ≠ x) "shadowed reset owner"
+      let name ← require (cs.discr = e.fvarId) "reset discriminator"
+      let ⟨b,yes,_⟩ ← arm cs true
+      let ⟨c,no,_⟩ ← arm cs false
+      let ⟨(_, _),read⟩ ← get (access .read x Γ) "reset after move"
+      have pair : d.params = #[tok,flag] := by rw [asList d.params,ps]
+      let fast ← matchJump d.fvarId x e.fvarId true b
+      let ⟨(t,Δ),use⟩ ← get (access .spend x (Fields.close Γ)) "unowned reset"
+      let obj ← require (t = .object) "reset representation"
+      let left ← resetArm tier a m names result J Δ tok flag true d.value cont
+      let right ← slowEdge tier a m names result J Γ d x e.fvarId tok flag pair
+        tokenTy.down flagTy.down diff.down cont c
+      return ⟨fun R calls => Fields.split soft.down rhs ty.down name.down read
+        (fast.down ▸ yes) no (Fields.exclusive pair tokenTy.down flagTy.down diff.down
+          (obj.down ▸ use) (left.down R calls)) (right.down R calls)⟩
+    | _, _ => throw "reset signature"
+  | _ => throw "field loan"
+termination_by sizeOf k
+decreasing_by all_goals simp <;> omega
+
 mutual
 def checkCode (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
     (J : Sites) (plans : Plans tier a m names result J) (Γ : Context) : (k : Code) → Memo (Cache tier a m names result J) (Checked tier a m names result J Γ k)
-  | .let d k => checkLet tier a m names result J Γ d k
+  | .let d k => do
+    if let .oproj .. := d.value then
+      if let some proof ← attempt (checkFields tier a m names result J Γ (.let d k)
+          (fun Δ rest _ => checkCode tier a m names result J plans Δ rest)) then
+        return ⟨fun R calls => Fields.enter (proof.down R calls)⟩
+    checkLet tier a m names result J Γ d k
       (fun Δ rest _ => checkCode tier a m names result J plans Δ rest)
   | .return x => do
     let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "return without ownership"

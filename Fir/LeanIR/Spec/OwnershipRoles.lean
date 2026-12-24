@@ -117,12 +117,12 @@ theorem Change.frame {xs ys : List Location} {act : Action}
   · exact (move.append_left _).trans (swap _ _)
   · exact (move.append_left _).trans (swap _ _)
 
-private theorem single {act : Action} {s : Role} (ty : HasType v t)
+private theorem single (frame : List Location) {act : Action} {s : Role} (ty : HasType v t)
     (loan : r.borrows → ∀ i, pointsTo v i → i ∈ base)
     (e : adjust act t r = some s) (γ : Locals a) (x : FVarId) :
     r ≠ .moved ∧ (s.borrows → ∀ i, pointsTo v i → i ∈ base) ∧
-    Change v (locals (⟨x,v,r⟩ :: γ) base).owned
-      (locals (⟨x,v,s⟩ :: γ) base).owned act := by
+    Change v (locals (⟨x,v,r⟩ :: γ) frame).owned
+      (locals (⟨x,v,s⟩ :: γ) frame).owned act := by
   cases r with
   | moved => contradiction
   | loan n =>
@@ -163,10 +163,10 @@ private theorem single {act : Action} {s : Role} (ty : HasType v t)
 
 def Subreads (γ δ : Locals a) := ∀ y w, Reads y w δ → Reads y w γ
 
-theorem access_sound {act : Action} (ok : Models base Γ γ)
+theorem access_frame (frame : List Location) {act : Action} (ok : Models base Γ γ)
     (e : access act x Γ = some (t,Δ)) :
     ∃ v δ, Reads x v γ ∧ HasType v t ∧ Models base Δ δ ∧ env δ = env γ ∧
-      Subreads γ δ ∧ Change v (locals γ base).owned (locals δ base).owned act := by
+      Subreads γ δ ∧ Change v (locals γ frame).owned (locals δ frame).owned act := by
   induction ok generalizing Δ with
   | nil => contradiction
   | @cons y w u r Γ γ ty loan tail ih =>
@@ -177,7 +177,7 @@ theorem access_sound {act : Action} (ok : Models base Γ γ)
       | some s =>
         simp [access,changeRole] at e
         obtain ⟨rfl,rfl⟩ := e
-        obtain ⟨live,loan',move⟩ := single ty loan changeRole γ x
+        obtain ⟨live,loan',move⟩ := single frame ty loan changeRole γ x
         refine ⟨w,_,.here live,ty,.cons ty loan' tail,rfl,?_,move⟩
         intro z v h
         cases h with
@@ -197,6 +197,12 @@ theorem access_sound {act : Action} (ok : Models base Γ γ)
           | here live => exact .here live
           | there ne read => exact .there ne (sub _ _ read)
         · cases r <;> cases el : w.loc? <;> simp only [locals,el] <;> first | exact move | exact move.frame _
+
+theorem access_sound {act : Action} (ok : Models base Γ γ)
+    (e : access act x Γ = some (t,Δ)) :
+    ∃ v δ, Reads x v γ ∧ HasType v t ∧ Models base Δ δ ∧ env δ = env γ ∧
+      Subreads γ δ ∧ Change v (locals γ base).owned (locals δ base).owned act := by
+  exact access_frame base ok e
 
 def parameters (ps : List Param) (Γ : Context := []) : Context :=
   ps.foldl (fun g p =>

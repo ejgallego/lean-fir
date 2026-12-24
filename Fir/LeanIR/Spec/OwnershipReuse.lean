@@ -57,6 +57,40 @@ theorem reuseWord {slot} (soft : tier = true)
     obtain ⟨_,test,_⟩ := bind_ok stepIx
     exact ok ⟨obj,shape,by simpa [Constructor.layout] using ensure_ok test⟩
 
+theorem reuseScalar {slot off st e} (soft : tier = true)
+    (read : access .read y Γ = some (.scalar st,Δ))
+    (ty : ImpureType.ofExpr? e = some (.scalar st)) (scalar : st ≠ .usize)
+    (tail : Body R m result Γ k J) :
+    Reusing R m result J Γ x (.sset x slot off y e k) := by
+  intro base fr σ stack cont rt sc γ model eq res js h
+  obtain ⟨i,c,get,old,ex⟩ := h
+  by_cases ok : ∃ obj : Constructor a, c.object = .ctor obj ∧
+      slot = obj.layout.numObjs + obj.layout.numUSizes ∧ off + st.byteWidth a ≤ obj.layout.scalarBytes
+  · obtain ⟨obj,shape,fits⟩ := ok
+    exact fill soft (.inr (.inl ⟨_,_,_,_,_,rfl⟩)) (fillScalar read ty ⟨scalar,fits⟩) (initialized tail)
+      stack cont rt sc γ model eq res js i c obj get old ex shape rfl
+  · apply readyWith
+    intro _ p
+    apply stopped soft (.scalarSlot get old ex ty scalar ok)
+    intro o next act
+    have live : c.live := by simp [HeapCell.exclusive] at ex; exact ex.1.1.1
+    obtain ⟨w,look,rfl⟩ := getScalar model eq read
+    have run := code_step act
+    have be : (ImpureType.scalar w.type == ImpureType.scalar w.type) = true := by cases w <;> rfl
+    simp only [runCode,look,ty,Option.some_beq_some,be,get,modifyCtor,Value.loc?,need,live_of old live,
+      ensure,ex,↓reduceIte,Bind.bind,Except.bind,pure,Except.pure] at run
+    cases shape : c.object <;> rw [shape] at run <;> try contradiction
+    rename_i obj
+    obtain ⟨_,edit,_⟩ := bind_ok run
+    unfold Constructor.write at edit
+    obtain ⟨_,body,_⟩ := bind_ok edit
+    obtain ⟨_,width,_⟩ := bind_ok body
+    unfold Constructor.width at width
+    obtain ⟨_,test,_⟩ := bind_ok width
+    have fits := ensure_ok test
+    simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at fits
+    exact ok ⟨obj,shape,fits.1.2,fits.2⟩
+
 def receiver (p : Param) (Δ : Context) (n : Nat) : Context :=
   ⟨p.fvarId,.object,.own 0⟩ :: Δ.drop (Δ.length - n)
 

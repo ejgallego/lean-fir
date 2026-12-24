@@ -157,10 +157,10 @@ theorem fillScalar {slot off st e}
 
 def shareFlag (fast : Bool) : Value a := .scalar (.uint8 (if fast then 0 else 1))
 
-theorem sharedAt {d : LCNF.LetDecl .impure} {base σ γ}
+theorem sharedAt {d : LCNF.LetDecl .impure} {base σ γ fund}
     (soft : tier = true) (rhs : d.value = .isShared x)
     (ty : ImpureType.ofExpr? d.type = some (.scalar .uint8))
-    (stack : Stack m base fr σ) (model : Models (locals σ base).owned Γ γ)
+    (stack : Stack m base fr σ) (model : Models fund Γ γ)
     (eq : sc.env = env γ) {act : Action} (accessed : access act x Γ = some (t,Δ))
     (tail : ∀ fast : Bool, (fast → ∃ i c, sc.get x = .ok (.object (.heap i)) ∧
       rt.heap[i]? = some c ∧ c.exclusive) →

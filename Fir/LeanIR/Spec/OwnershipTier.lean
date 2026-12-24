@@ -47,6 +47,12 @@ inductive ShapeGuard (m : Module) : State a → Prop where
       (¬ ∃ obj : Constructor a, c.object = .ctor obj ∧ obj.layout.numObjs ≤ slot ∧
         slot < obj.layout.numObjs + obj.layout.numUSizes) →
       ShapeGuard m ⟨.code sc (.uset x slot y k),fr,rt⟩
+  | scalarSlot {rt : Runtime a} {sc : Scope a} {fr x slot off y e k i c st} :
+      sc.get x = .ok (.object (.heap i)) → rt.heap[i]? = some c → c.exclusive →
+      ImpureType.ofExpr? e = some (.scalar st) → st ≠ .usize →
+      (¬ ∃ obj : Constructor a, c.object = .ctor obj ∧ slot = obj.layout.numObjs + obj.layout.numUSizes ∧
+        off + st.byteWidth a ≤ obj.layout.scalarBytes) →
+      ShapeGuard m ⟨.code sc (.sset x slot off y e k),fr,rt⟩
   | argument {rt : Runtime a} {fr f d} {args : Array (Value a)} :
       m.program.findDecl? f = some d → RC.Mismatch d.params.toList args.toList →
       ShapeGuard m ⟨.call f args,fr,rt⟩

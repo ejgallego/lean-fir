@@ -49,7 +49,7 @@ theorem field {e : LCNF.LetDecl .impure} {i : Nat}
   intro base fr σ stack cont rt sc γ fund model eq res joins empty
   obtain ⟨v,_,read,_⟩ := access_sound model use
   apply projectAt soft rhs ty small stack eq read
-  intro w val
+  intro w val _
   apply tail stack cont rt (boundScope sc e.fvarId w) _ (tokens w ++ fund) (.cons val ?_ (widen model _))
     (congrArg ((e.fvarId,w) :: ·) eq) res joins
   · cases h : w.loc? <;> simp [locals,h,empty]

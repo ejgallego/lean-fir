@@ -27,7 +27,7 @@ theorem continue_value {v : Value a} {out : State a} (small : t ≠ .erased ∧ 
   subst w
   cases run; exact ⟨ev,rfl⟩
 
-private theorem scalar_inv {stp : ScalarType}
+theorem scalar_inv {stp : ScalarType}
     (rhs : ScalarRead d x) (ty : ImpureType.ofExpr? d.type = some (.scalar stp))
     (get : sc.get x = .ok v)
     (run : runCode m p ⟨.code sc (.let d k),fr,rt⟩ sc (.let d k) = .ok st) :
@@ -71,7 +71,7 @@ private theorem scalar_inv {stp : ScalarType}
       rw [rhs]
       exact ⟨⟨stp,w,rfl,e,ok⟩,_,ok,eq⟩
 
-private theorem scalar_run {stp : ScalarType}
+theorem scalar_run {stp : ScalarType}
     (rhs : ScalarRead d x) (ty : ImpureType.ofExpr? d.type = some (.scalar stp))
     (get : sc.get x = .ok v) (ok : ReadShape rt.heap v (.scalar stp) d.value) :
     ∃ w, HasType w (.scalar stp) ∧
@@ -146,7 +146,9 @@ def Projected (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : S
 theorem projectAt (soft : tier = true) (rhs : d.value = .oproj i x)
     (ty : ImpureType.ofExpr? d.type = some t) (small : t ≠ .erased ∧ t ≠ .void)
     (stack : Stack m base fr σ) (eq : sc.env = env γ) (read : Reads x v γ)
-    (tail : ∀ w, HasType w t → Ready R m base ⟨.code (boundScope sc d.fvarId w) k,fr,rt⟩
+    (tail : ∀ w, HasType w t →
+      (∃ l c, pointsTo v l ∧ rt.heap[l]? = some c ∧ c.live ∧ c.object.fields[i]? = some w) →
+      Ready R m base ⟨.code (boundScope sc d.fvarId w) k,fr,rt⟩
       (cut ((⟨d.fvarId,w,.loan⟩ :: γ) ++ σ))) :
     Ready R m base ⟨.code sc (.let d k),fr,rt⟩ (cut (γ ++ σ)) := by
   have op := operand read eq
@@ -187,7 +189,7 @@ theorem projectAt (soft : tier = true) (rhs : d.value = .oproj i x)
     · intro o _ next e
       have stepEq := code_step e
       rw [run] at stepEq; cases stepEq
-      exact tail w ck
+      exact tail w ck ⟨l,cell,rfl,(live_ok live).1,(live_ok live).2,by rw [shape]; exact field⟩
   · refine stopped soft (.read op.lookup (fun _ pt => pre.live (extend read _) pt)
       (.inl ⟨_,rhs⟩) ty ok) ?_
     intro o next e
@@ -210,7 +212,7 @@ theorem project (soft : tier = true) (rhs : d.value = .oproj i x)
     (tail : Projected R m result J Γ d t k) : Body R m result Γ (.let d k) J := by
   intro base fr σ stack cont rt sc γ model eq res js
   obtain ⟨v,_,read,_⟩ := access_sound model accessed
-  exact projectAt soft rhs ty small stack eq read fun w => tail stack cont rt sc γ w model eq res js
+  exact projectAt soft rhs ty small stack eq read fun w ty _ => tail stack cont rt sc γ w model eq res js ty
 
 theorem projectRetain {n : Nat} {check : Bool}
     (valid : rcType t check)

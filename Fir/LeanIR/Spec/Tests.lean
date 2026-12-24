@@ -2,6 +2,8 @@ import Fir.LeanIR.Spec
 import Fir.LeanIR.Spec.SoundnessTests
 import Fir.Validation.Corpus
 import Fir.Compiler.LCNF
+import Fir.Compiler.VerticalSliceBits32
+import Fir.Compiler.ControlReusePreservedScalar
 import Lean.Elab.Command
 
 open Lean Fir.LeanIR Fir.LeanIR.Spec
@@ -565,6 +567,16 @@ example {m : Module} {rt : Runtime .bits32} {caller o v h w} {q : Request .bits3
   fun post => by have e := post.bounds out; cases e
 
 
+-- Capture the actual cross-lane controls, including the expanded sharing
+-- test and the slow-path field retain emitted by the current compiler.
+run_cmd Lean.Elab.Command.liftCoreM do
+  for e in [``Fir.Compiler.VerticalSliceBits32.sliceEntry,
+      ``Fir.Compiler.ControlReusePreservedScalar.updateReuseBox] do
+    let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry e #[]
+    for a in [WordSize.bits32,.bits64] do
+      if let .error reason := checkTier1Ownership a (Module.ofProgram art.program) e then
+        throwError "{e} at {repr a} failed ownership checking with {reason}"
+
 namespace Narrowing
 @[noinline] def touch (s : String) := s.push 'a'
 def fstOnly (p : String × String) : String := p.1
@@ -897,7 +909,7 @@ def audit : CoreM Unit := do
       IO.println s!"REJECT {c.id} | {why .bits32 ok32} | {why .bits64 ok64}"
   IO.println s!"Final Impure LCNF ({seen.length} entries, {cases.size} cases): bits32 {pass32}, bits64 {pass64}"
   reportOwnership "Strict" (326,560) strict.reverse
-  reportOwnership "Tier 1" (358,601) results.reverse
+  reportOwnership "Tier 1" (365,610) results.reverse
   unless seen.length == 443 && (seen.map Prod.fst).eraseDups.length == 443 &&
       resolved == 1 && pass32 == seen.length && pass64 == seen.length do
     throwError "review capture set, implementation substitutions and checker coverage"
