@@ -23,7 +23,7 @@ FIR's theorem starts at Final Impure LCNF and ends at Wasm32.
 3. Private primitives have one fixed meaning (`Primitives`). The host is
    arbitrary only for public I/O.
 4. A target model must satisfy the laws in `TargetModel`. They exclude models
-   that match no ABI, represent no heap, or admit no headroom.
+   that match no ABI, represent no heap, or never have headroom.
 5. Panic reports that reach Final Impure LCNF stay visible. The theorem says
    nothing about reports that Lean dropped earlier (`SameIO`).
 
