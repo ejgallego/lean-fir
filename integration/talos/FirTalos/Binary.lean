@@ -5,3 +5,4 @@ import FirTalos.Binary.ClosedBinary
 import FirTalos.Binary.Transport
 import FirTalos.Binary.CompiledDecode
 import FirTalos.Binary.CompiledTransport
+import FirTalos.Binary.CompiledAbi

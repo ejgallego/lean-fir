@@ -470,23 +470,38 @@ private theorem simple_toString (s : String) (nonempty : 0 < s.utf8ByteSize)
   simp [Lean.Name.mkSimple, Lean.Name.toString, Lean.Name.toStringWithToken,
     Lean.Name.toStringWithSep, Lean.Name.toStringWithSep.maybeEscape, escaped]
 
+private theorem helper_prefix (s : String) (nonempty : 0 < s.utf8ByteSize)
+    (first : Lean.isIdFirst (s.front?.getD 'A') = true)
+    (rest : (s.toRawSubstring.drop 1).all Lean.isIdRest = true)
+    (pre : s.startsWith "fir_" = true) :
+    (Lean.Name.mkSimple s).toString.startsWith "fir_" = true := by
+  rw [simple_toString s nonempty first rest]; exact pre
+
 private theorem resident_prefix : ∀ n ∈ (ResidentLinker.allocatorExports.push
     ResidentPanicReport.resetName).toList, n.toString.startsWith "fir_" = true := by
-  have each (s : String) (nonempty : 0 < s.utf8ByteSize)
-      (first : Lean.isIdFirst (s.front?.getD 'A') = true)
-      (rest : (s.toRawSubstring.drop 1).all Lean.isIdRest = true)
-      (pre : s.startsWith "fir_" = true) :
-      (Lean.Name.mkSimple s).toString.startsWith "fir_" = true := by
-    rw [simple_toString s nonempty first rest]; exact pre
   intro n member
   simp only [ResidentLinker.allocatorExports, List.push_toArray, List.cons_append, List.nil_append,
     List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl | rfl | rfl | rfl
-  · exact each "fir_heap_frontier" (by decide) (by cbv) (by cbv) (by cbv)
-  · exact each "fir_heap_set_frontier" (by decide) (by cbv) (by cbv) (by cbv)
-  · exact each "fir_heap_rewind" (by decide) (by cbv) (by cbv) (by cbv)
-  · exact each "fir_heap_alloc" (by decide) (by cbv) (by cbv) (by cbv)
-  · exact each "fir_panic_report_reset" (by decide) (by cbv) (by cbv) (by cbv)
+  · exact helper_prefix "fir_heap_frontier" (by decide) (by cbv) (by cbv) (by cbv)
+  · exact helper_prefix "fir_heap_set_frontier" (by decide) (by cbv) (by cbv) (by cbv)
+  · exact helper_prefix "fir_heap_rewind" (by decide) (by cbv) (by cbv) (by cbv)
+  · exact helper_prefix "fir_heap_alloc" (by decide) (by cbv) (by cbv) (by cbv)
+  · exact helper_prefix "fir_panic_report_reset" (by decide) (by cbv) (by cbv) (by cbv)
+
+private theorem binaryName_ne {n helper : Lean.Name}
+    (named : helper.toString.startsWith "fir_" = true) : Fir.Wasm.Symbol.binaryName n ≠ helper := by
+  rintro rfl
+  rw [(Fir.Wasm.Symbol.binaryName_separate n).2] at named
+  cases named
+
+/-- The two helpers that the linker replaces or adds after pruning. -/
+theorem binaryName_ne_replaced (n : Lean.Name) :
+    Fir.Wasm.Symbol.binaryName n ≠ ResidentAllocator.rewindName ∧
+      Fir.Wasm.Symbol.binaryName n ≠ ResidentPanicReport.appendBoundsName :=
+  ⟨binaryName_ne (helper_prefix "fir_heap_rewind" (by decide) (by cbv) (by cbv) (by cbv)),
+    binaryName_ne (helper_prefix "fir_panic_report_append_bounds" (by decide)
+      (by cbv) (by cbv) (by cbv))⟩
 
 /-- No other export of a compiled module has the wire name of a requested entry. -/
 private theorem entry_name_unique {entries : Array Lean.Name} {entry n : Lean.Name}
@@ -502,20 +517,20 @@ private theorem entry_name_unique {entries : Array Lean.Name} {entry n : Lean.Na
     rw [same, (Fir.Wasm.Symbol.binaryName_separate entry).2] at this
     cases this
 
-/-- Every requested entry of a compiled binary of at most 256 MiB resolves to
-the function of that name in the linked module, at its own physical type. -/
-theorem entry_resolves {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
-    {bytes : ByteArray} (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
-    (size : bytes.size ≤ maxBytes) :
-    ∃ source rows decoded, Decoded source bytes rows decoded ∧
-      ∀ entry ∈ entries, ∃ i fn, source.functions[i]? = some fn ∧
-        fn.name = Fir.Wasm.Symbol.binaryName entry ∧
-        typedExportLookup bytes (Fir.Wasm.Symbol.binaryName entry) =
-          some (i, FirTalos.symbolicFunctionAbi fn) := by
-  obtain ⟨source, _, closed, hasMemory, exports, encoded⟩ :=
-    FirTalos.Binary.CompilerExports.compileBinary_success_has_linked_output _ _ _ success
-  obtain ⟨rows, decoded, d⟩ := decodes_of_encoded closed hasMemory encoded size
-  refine ⟨source, rows, decoded, d, fun entry member => ?_⟩
+/-- A requested entry resolves to the function of that name in the linked
+module, at its physical type. -/
+theorem entry_resolves_in {source : Fir.Wasm.Module} {bytes : ByteArray}
+    {rows : List Wasm.Function} {decoded : Wasm.Module} {entries : Array Lean.Name}
+    (d : Decoded source bytes rows decoded)
+    (exports : source.exports = ((entries.map Fir.Wasm.Symbol.binaryName) ++
+      ResidentLinker.allocatorExports).push ResidentPanicReport.resetName)
+    {entry : Lean.Name} (member : entry ∈ entries) :
+    ∃ i fn, source.functions[i]? = some fn ∧
+      fn.name = Fir.Wasm.Symbol.binaryName entry ∧
+      typedExportLookup bytes (Fir.Wasm.Symbol.binaryName entry) =
+        some (i, FirTalos.symbolicFunctionAbi fn) := by
+  have closed := d.closed
+  have encoded := d.encoded
   have present : Fir.Wasm.Symbol.binaryName entry ∈ source.exports.toList := by
     rw [exports]
     simp only [Array.toList_push, Array.toList_append, Array.toList_map, List.mem_append, List.mem_map]
@@ -537,6 +552,21 @@ theorem entry_resolves {program : Fir.LeanIR.ImpureProgram} {entries : Array Lea
     simp [Wasm.Module.funcSig?, d.layout.imports, closed, decodedAt, params, results,
       FirTalos.symbolicFunctionAbi]
   simp [typedExportLookup, d.parsed, Except.toOption, resolved, type]
+
+/-- Every requested entry of a compiled binary of at most 256 MiB resolves to
+the function of that name in the linked module, at its own physical type. -/
+theorem entry_resolves {program : Fir.LeanIR.ImpureProgram} {entries : Array Lean.Name}
+    {bytes : ByteArray} (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes)
+    (size : bytes.size ≤ maxBytes) :
+    ∃ source rows decoded, Decoded source bytes rows decoded ∧
+      ∀ entry ∈ entries, ∃ i fn, source.functions[i]? = some fn ∧
+        fn.name = Fir.Wasm.Symbol.binaryName entry ∧
+        typedExportLookup bytes (Fir.Wasm.Symbol.binaryName entry) =
+          some (i, FirTalos.symbolicFunctionAbi fn) := by
+  obtain ⟨source, _, closed, hasMemory, exports, encoded⟩ :=
+    FirTalos.Binary.CompilerExports.compileBinary_success_has_linked_output _ _ _ success
+  obtain ⟨rows, decoded, d⟩ := decodes_of_encoded closed hasMemory encoded size
+  exact ⟨source, rows, decoded, d, fun _ member => entry_resolves_in d exports member⟩
 
 /-- The binary backend with typed lookup has an artifact for each requested
 entry of a compiled binary of at most 256 MiB. -/
