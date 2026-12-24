@@ -49,6 +49,9 @@ import FirTalos.HostedReturnCoverage
 import FirTalos.HostedScalarCoverage
 import FirTalos.HostedReadContract
 import FirTalos.HostedOracleBridge
+import FirTalos.HostedOracleRelated
+import FirTalos.HostedOracleTraps
+import FirTalos.HostedCases
 import FirTalos.HostedOperands
 import FirTalos.HostedSegments
 import FirTalos.Simulation
@@ -657,6 +660,32 @@ requires the stated observer law. The event omits the post-call world,
 so a fixed observer cannot recover it for arbitrary oracle replies.
 :::
 
+:::theorem "v2-tailcall-validation" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.validateModule_replaceFunctions, Fir.Wasm.Emit.TailCall.validateFunction_rewriteFunction, Fir.Wasm.Emit.TailCall.eliminateDirectSelfCalls_total, Fir.Compiler.Coverage.lowerWithTailCalls_eq_of_valid, Fir.Compiler.Coverage.lowerWithTailCalls_success_iff")
+For every module accepted by the symbolic validator, both modes of
+the tail-call optimizer succeed with the same validated module.
+Rewriting either tail position preserves normal control flow and can
+add branches only to the fresh restart loop. The rewritten functions
+retain their signatures, runtime operations and initializer tables.
+Thus the checked compiler stage succeeds exactly when lowering succeeds
+and its result passes symbolic validation.
+:::
+
+:::theorem "v2-hosted-case-arms" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.CodeImage.scalarUInt8_twoCase_shape, FirTalos.HostedSteps.CodeImage.scalarUInt8_twoCase_first_segment, FirTalos.HostedSteps.CodeImage.scalarUInt8_twoCase_second_segment, FirTalos.HostedSteps.CodeImage.case_branch_return_one_label, FirTalos.HostedSteps.CodeImage.case_branch_return_two_labels, FirTalos.HostedSteps.CodeImage.scalarUInt8_twoCase_first_directReturn, FirTalos.HostedSteps.CodeImage.scalarUInt8_twoCase_second_directReturn")
+From a matched two-constructor UInt8 case, the adapted comparisons
+reach the selected arm. Given a successful source return step there,
+the first arm reaches the target terminal after nine steps and the second
+after fourteen. Both return the physical image of the source value.
+:::
+
+:::theorem "v2-related-oracle-step" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.externalImport_targetStep_of_related, FirTalos.HostedSteps.ExternalOracleTrapLaw, FirTalos.HostedSteps.externalImport_targetStep_oracle_refusal, FirTalos.HostedSteps.externalImport_targetStep_oracle_panic, FirTalos.HostedSteps.externalImport_targetStep_of_oracleRel_refusal, FirTalos.HostedSteps.externalImport_targetStep_of_oracleRel_panic")
+A successful public or reported call to related frugal oracles preserves
+the heap relation and allocation bound, extends the address map and
+updates the world. A local observation law identifies the event appended
+by the hosted machine. Under a trap policy that recognizes the adapter's
+errors, refusal and panic preserve the pre-call trace and world.
+These statements concern a single selected import.
+:::
+
 :::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, v2-source-preservation")
 *Open obligation (Track C).* Prove `Correct` for a hosted Talos
 model with the full oracle and public event policy. Lift instruction
@@ -666,7 +695,7 @@ public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[ve
 tests several behaviors on one compiled entry.
 :::
 
-:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths, v2-closed-runtime, v2-scalar-execution, v2-scalar-module, v2-runtime-laws, v2-hosted-box, v2-hosted-execution, v2-hosted-instance, v2-hosted-model, v2-scalar-contract, v2-regular-cache, v2-return-contract, v2-scalar-compiled-contract, v2-read-execution, v2-read-contract, v2-oracle-public-step")
+:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths, v2-closed-runtime, v2-scalar-execution, v2-scalar-module, v2-runtime-laws, v2-hosted-box, v2-hosted-execution, v2-hosted-instance, v2-hosted-model, v2-scalar-contract, v2-regular-cache, v2-return-contract, v2-scalar-compiled-contract, v2-read-execution, v2-read-contract, v2-oracle-public-step, v2-hosted-case-arms, v2-related-oracle-step")
 Connect each checked instruction to the structured stepper. Use the heap
 budget at entry and maintain it through the run. Supply the local progress
 and observation obligations at every source step and at the return boundary.
@@ -680,7 +709,7 @@ to a `CompiledArtifact` with a fixed export and ABI. The separate
 as public I/O, apart from the designated panic operation, to remain imported.
 :::
 
-:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable, v2-adapt-checked, v2-return-validation, v2-return-coverage, v2-scalar-coverage")
+:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable, v2-adapt-checked, v2-return-validation, v2-return-coverage, v2-scalar-coverage, v2-tailcall-validation")
 Show that the checker guarantees successful lowering and validation.
 Then connect the chosen entry to the adapted function and its exported ABI.
 :::

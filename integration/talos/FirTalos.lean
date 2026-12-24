@@ -111,5 +111,8 @@ import FirTalos.HostedReadOnly
 import FirTalos.HostedReadControl
 import FirTalos.HostedReadContract
 import FirTalos.HostedOracleBridge
+import FirTalos.HostedOracleRelated
+import FirTalos.HostedOracleTraps
+import FirTalos.HostedCases
 import FirTalos.Simulation
 import FirTalos.TrustAudit
