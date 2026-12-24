@@ -1,4 +1,4 @@
-import Fir.LeanIR.Spec.OwnershipJoin
+import Fir.LeanIR.Spec.OwnershipExchange
 
 /-! Total, proof-producing ownership checker for Final Impure LCNF.
 The structural module check and the ownership analysis are separate
@@ -34,15 +34,124 @@ def Checked (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (resul
   ∀ R : Assumptions a tier,
     (∀ f d t, Listed m names f d t → Callable R m f d.params t) → Body R m result Γ k J
 
+local instance : DecidableEq FVarId := fun x y => decidable_of_iff (x == y) beq_iff_eq
+
+def Filling (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
+    (J : Sites) (Γ : Context) (x : FVarId) (l : ConstructorLayout) (k : Code) : Prop :=
+  ∀ R : Assumptions a tier,
+    (∀ f d t, Listed m names f d t → Callable R m f d.params t) →
+      Initializing R m result J Γ x l k
+
+/-- Thread the layout and exclusive receiver through the write sequence.
+Any ordinary instruction ends this construction phase. -/
+def checkPrefix (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
+    (J : Sites) (Γ : Context) (x : FVarId) (l : ConstructorLayout) (k : Code)
+    (resume : ∀ Δ b, sizeOf b ≤ sizeOf k → CheckResult (Checked tier a m names result J Δ b)) :
+    CheckResult (Filling tier a m names result J Γ x l k) := do
+  match k with
+  | .uset z i y rest =>
+    let soft ← require (tier = true) "destructive update"
+    let same ← require (z = x) "unproved receiver"
+    let ⟨(t,Δ),use⟩ ← get (access .read y Γ) "word after move"
+    let ty ← require (t = .scalar .usize) "word representation"
+    let fits ← require (l.numObjs ≤ i ∧ i < l.numObjs + l.numUSizes) "word slot"
+    let tail ← checkPrefix tier a m names result J Γ x l rest (fun Δ b h => resume Δ b (by simp; omega))
+    return ⟨fun R calls => by
+      rw [same.down]
+      exact fill soft.down (.inl ⟨_,_,_,rfl⟩) (fillWord (ty.down ▸ use) fits.down) (tail.down R calls)⟩
+  | .sset z i off y e rest =>
+    let soft ← require (tier = true) "destructive update"
+    let same ← require (z = x) "unproved receiver"
+    let ⟨(t,Δ),use⟩ ← get (access .read y Γ) "scalar after move"
+    match ht : t with
+    | .scalar st =>
+      let ty ← require (ImpureType.ofExpr? e = some (.scalar st)) "scalar representation"
+      let fits ← require (st ≠ .usize ∧ i = l.numObjs + l.numUSizes ∧
+        off + st.byteWidth a ≤ l.scalarBytes) "scalar slot"
+      let tail ← checkPrefix tier a m names result J Γ x l rest (fun Δ b h => resume Δ b (by simp; omega))
+      return ⟨fun R calls => by
+        rw [same.down]
+        exact fill soft.down (.inr (.inl ⟨_,_,_,_,_,rfl⟩))
+          (fillScalar use ty.down fits.down) (tail.down R calls)⟩
+    | _ => throw "scalar type"
+  | .setTag z n rest =>
+    let soft ← require (tier = true) "destructive update"
+    let same ← require (z = x) "unproved receiver"
+    let valid ← require (n ≤ ObjectLayoutLimits.leanC.maxHeapCtorTag) "tag bound"
+    let tail ← checkPrefix tier a m names result J Γ x l rest (fun Δ b h => resume Δ b (by simp; omega))
+    return ⟨fun R calls => by
+      rw [same.down]
+      exact fill soft.down (.inr (.inr ⟨_,_,rfl⟩)) (fillTag valid.down) (tail.down R calls)⟩
+  | .del z rest =>
+    let soft ← require (tier = true) "destructive update"
+    let same ← require (z = x) "unproved receiver"
+    let empty ← require (l.numObjs = 0) "unpaid deletion"
+    let ⟨(_,Δ),use⟩ ← get (access .spend x Γ) "deletion without ownership"
+    let tail ← resume Δ rest (by simp)
+    return ⟨fun R calls => by
+      rw [same.down]
+      exact deleteEmpty soft.down empty.down use (tail.down R calls)⟩
+  | .let d (.del z rest) =>
+    let soft ← require (tier = true) "destructive update"
+    let same ← require (z = x) "unproved receiver"
+    let diff ← require (x ≠ d.fvarId) "shadowed receiver"
+    let one ← require (l.numObjs = 1) "unpaid deletion"
+    let ⟨(u,Δ),use⟩ ← get (access .spend x Γ) "deletion without ownership"
+    let ⟨t,ty⟩ ← get (ImpureType.ofExpr? d.type) "field type"
+    let small ← require (t ≠ .erased ∧ t ≠ .void) "erased field"
+    match rhs : d.value with
+    | .oproj j q =>
+      let slot ← require (j = 0) "projection slot"
+      let source ← require (q = x) "projection owner"
+      let tail ← resume (⟨d.fvarId,t,.own 0⟩::Δ) rest (by simp; omega)
+      return ⟨fun R calls => by
+        rw [same.down]
+        exact exposeField soft.down (by rw [rhs,slot.down,source.down]) ty small.down
+          (deleteOne soft.down diff.down one.down use (tail.down R calls))⟩
+    | _ => throw "unpaid deletion"
+  | .let d (.oset z j (.fvar y) rest) =>
+    let soft ← require (tier = true) "destructive update"
+    let same ← require (z = x) "unproved receiver"
+    let diff ← require (x ≠ d.fvarId) "shadowed receiver"
+    let arg ← require (y ≠ d.fvarId) "self store"
+    let ⟨(u,Δ),use⟩ ← get (access .spend y Γ) "stored without ownership"
+    let valid ← require u.isObjectField "stored scalar"
+    let ⟨(_, _),keep⟩ ← get (access .read x Δ) "receiver spent"
+    let ⟨t,ty⟩ ← get (ImpureType.ofExpr? d.type) "field type"
+    let small ← require (t ≠ .erased ∧ t ≠ .void) "erased field"
+    match rhs : d.value with
+    | .oproj b q =>
+      let slot ← require (b = j) "open slot mismatch"
+      let source ← require (q = x) "projection owner"
+      let tail ← resume (⟨d.fvarId,t,.own 0⟩::Δ) rest (by simp; omega)
+      return ⟨fun R calls => by
+        rw [same.down]
+        exact exposeField soft.down (by rw [rhs,slot.down,source.down]) ty small.down
+          (exchangeField soft.down diff.down arg.down use valid.down keep (tail.down R calls))⟩
+    | _ => throw "unpaid store"
+  | b =>
+    let proof ← resume Γ b (Nat.le_refl _)
+    return ⟨fun R calls => initialized (proof.down R calls)⟩
+
 private def checkLet (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
     (J : Sites) (Γ : Context) (d : LCNF.LetDecl .impure) (k : Code)
-    (next : ∀ Δ, CheckResult (Checked tier a m names result J Δ k)) :
+    (after : ∀ Δ rest, sizeOf rest ≤ sizeOf k →
+      CheckResult (Checked tier a m names result J Δ rest)) :
     CheckResult (Checked tier a m names result J Γ (.let d k)) := do
+  let next := fun Δ => after Δ k (Nat.le_refl _)
   let ⟨u,ty⟩ ← get (ImpureType.ofExpr? d.type) "let type"
   let leaf := fun t (rule : Atomic a m Γ d t) => do
     let fit ← require (fits t u) "let representation"
     let tail ← next (bind Γ d t)
     pure (Cert.mk fun R calls => atom ty fit.down rule (tail.down R calls))
+  let scalarView := fun x (view : ScalarRead d x) => do
+    let soft ← require (tier = true) "scalar read"
+    let ⟨(_, _),use⟩ ← get (access .read x Γ) "read after move"
+    match ht : u with
+    | .scalar st =>
+      let tail ← next (bind Γ d (.scalar st))
+      return Cert.mk fun R calls => scalar soft.down view (ht ▸ ty) use (tail.down R calls)
+    | _ => throw "scalar result"
   match rhs : d.value with
   | .lit l => leaf (literalType a l) (literal_ok rhs)
   | .erased => leaf .erased (erased_ok rhs)
@@ -52,7 +161,8 @@ private def checkLet (tier : Bool) (a : WordSize) (m : Module) (names : List Nam
     if ref : info.isRef then
       let obj ← require (ImpureType.ofExpr? d.type = some .object) "constructor type"
       let ⟨Δ,ev⟩ ← get (arguments Γ (fields args.toList) args.toList) "constructor arguments"
-      let tail ← next (bind Δ d .object)
+      let tail ← checkPrefix tier a m names result J (bind Δ d .object) d.fvarId
+        ⟨info.size,info.usize,info.ssize⟩ k after
       return ⟨fun R calls => constructor_ok obj.down rhs ref layout.down size.down ev (tail.down R calls)⟩
     else
       leaf .tagged (enum_ok rhs (Bool.eq_false_iff.mpr ref) layout.down size.down)
@@ -67,17 +177,56 @@ private def checkLet (tier : Bool) (a : WordSize) (m : Module) (names : List Nam
     let ⟨d',found⟩ ← get (m.program.findDecl? f) "unknown callee"
     let ⟨t,repr⟩ ← get (ImpureType.ofExpr? d'.type) "callee type"
     let listed ← require (f ∈ names) "unchecked callee"
-    let fit ← require (fits t u) "call representation"
-    let ps := d'.params.toList
-    let ⟨Δ,ev⟩ ← get (arguments Γ (signature ps) args.toList) "call arguments"
-    let kept ← require (held Δ ps args.toList) "loan across move"
-    let tail ← next (bind Δ d t)
-    return ⟨fun R calls => send rhs ty found (calls f d' t ⟨listed.down,found,repr⟩) fit.down ev kept.down (tail.down R calls)⟩
-  | .oproj .. => throw "object projection"
-  | .sproj .. | .uproj .. => throw "scalar projection"
-  | .unbox .. => throw "unbox"
+    if empty : d'.params.isEmpty then
+      let soft ← require (tier = true) "nullary call"
+      let zero ← require (args.isEmpty = true) "constant arguments"
+      let valid ← require (u ≠ .erased ∧ u ≠ .void) "constant representation"
+      let extra := match k with
+        | .inc y (n+1) _ true _ => if y == d.fvarId then n else 0
+        | _ => 0
+      let tail ← next (⟨d.fvarId,u,.own extra⟩::Γ)
+      have nil : args = #[] := by simpa [Array.isEmpty] using zero.down
+      return ⟨fun R calls => sendConstant soft.down (nil ▸ rhs) ty found
+        (by simpa [Array.isEmpty] using empty) (calls f d' t ⟨listed.down,found,repr⟩) valid.down
+        (tail.down R calls)⟩
+    else
+      let fit ← require (fits t u) "call representation"
+      let ps := d'.params.toList
+      let ⟨Δ,ev⟩ ← get (arguments Γ (signature ps) args.toList) "call arguments"
+      let kept ← require (held Δ ps args.toList) "loan across move"
+      let tail ← next (bind Δ d t)
+      return ⟨fun R calls => send rhs ty found (calls f d' t ⟨listed.down,found,repr⟩) (Bool.eq_false_iff.mpr empty) fit.down ev kept.down (tail.down R calls)⟩
+  | .oproj i x =>
+    let soft ← require (tier = true) "object projection"
+    let valid ← require (u ≠ .erased ∧ u ≠ .void) "erased projection"
+    let ⟨(_, _),use⟩ ← get (access .read x Γ) "projection after move"
+    match hk : k with
+    | .inc y (n+1) check false rest =>
+      let same ← require (y = d.fvarId) "nonlocal projection"
+      let fit ← require (rcType u check) "field retain representation"
+      let tail ← after (⟨d.fvarId,u,.own n⟩::Γ) rest (by simp)
+      return ⟨fun R calls => project soft.down rhs ty valid.down use (by
+        rw [same.down]; exact projectRetain fit.down (tail.down R calls))⟩
+    | .let e rest =>
+      let ⟨t,ev⟩ ← get (ImpureType.ofExpr? e.type) "unbox type"
+      match he : e.value, ht : t with
+      | .unbox y, .scalar st =>
+        let same ← require (y = d.fvarId) "nonlocal projection"
+        let tail ← after (bind (⟨d.fvarId,u,.moved⟩::Γ) e (.scalar st)) rest (by simp)
+        return ⟨fun R calls => project soft.down rhs ty valid.down use (by
+          exact projectUnbox soft.down (same.down ▸ he) (ht ▸ ev) (tail.down R calls))⟩
+      | _, _ => throw "field loan"
+    | _ => throw "field loan"
+  | .uproj i x => scalarView x (.inl ⟨i,rhs⟩)
+  | .sproj i off x => scalarView x (.inr (.inl ⟨i,off,rhs⟩))
+  | .unbox x => scalarView x (.inr (.inr rhs))
   | .pap .. | .fvar .. => throw "closure"
-  | .isShared .. => throw "isShared"
+  | .isShared x =>
+    let soft ← require (tier = true) "sharing guard"
+    let valid ← require (u = .scalar .uint8) "sharing result"
+    let ⟨(_, _),use⟩ ← get (access .read x Γ) "sharing after move"
+    let tail ← next (bind Γ d (.scalar .uint8))
+    return ⟨fun R calls => shared soft.down rhs (valid.down ▸ ty) use (tail.down R calls)⟩
   | .reset .. | .reuse .. => throw "unexpanded reset"
 
 /-- Lexical continuations checked against the context left at a jump.
@@ -89,7 +238,6 @@ def Plans (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result 
 def noPlans : Plans tier a m names result [] :=
   fun _ _ _ _ ev => by contradiction
 
-local instance : DecidableEq FVarId := fun x y => decidable_of_iff (x == y) beq_iff_eq
 
 def addPlan (rest : Plans tier a m names result J) (f : LCNF.FunDecl .impure) (len : Nat)
     (body : ∀ Γ, CheckResult (Checked tier a m names result J Γ f.value)) :
@@ -104,7 +252,8 @@ def addPlan (rest : Plans tier a m names result J) (f : LCNF.FunDecl .impure) (l
 mutual
 def checkCode (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
     (J : Sites) (plans : Plans tier a m names result J) (Γ : Context) : (k : Code) → CheckResult (Checked tier a m names result J Γ k)
-  | .let d k => checkLet tier a m names result J Γ d k (fun Δ => checkCode tier a m names result J plans Δ k)
+  | .let d k => checkLet tier a m names result J Γ d k
+      (fun Δ rest _ => checkCode tier a m names result J plans Δ rest)
   | .return x => do
     let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "return without ownership"
     let fit ← require (fits t result) "return type"
@@ -126,7 +275,15 @@ def checkCode (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (res
     let valid ← require (rcType t check) "release representation"
     let tail ← checkCode tier a m names result J plans Δ k
     return ⟨fun R calls => sized soft.down use valid.down (tail.down R calls)⟩
-  | .inc .. | .dec .. => throw "persistent RC"
+  | .inc x n check true k => do
+    let soft ← require (tier = true) "persistent RC"
+    let tail ← checkCode tier a m names result J plans Γ k
+    return ⟨fun R calls => skipped soft.down (.inl ⟨x,n,check,rfl⟩) (tail.down R calls)⟩
+  | .dec x 1 check true count k => do
+    let soft ← require (tier = true) "persistent RC"
+    let tail ← checkCode tier a m names result J plans Γ k
+    return ⟨fun R calls => skipped soft.down (.inr ⟨x,check,count,rfl⟩) (tail.down R calls)⟩
+  | .inc .. | .dec .. => throw "RC count"
   | .jp d k => do
     let more := addPlan plans d Γ.length fun Δ => checkCode tier a m names result J plans Δ d.value
     let tail ← checkCode tier a m names result ((d,Γ.length)::J) more Γ k
@@ -184,6 +341,20 @@ def checkDecl (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (f :
     CheckResult (Good tier a m names f) := do
   let ⟨d,found⟩ ← get (m.program.findDecl? f) "unknown callee"
   let ⟨t,ty⟩ ← get (ImpureType.ofExpr? d.type) "callee type"
+  if empty : d.params.isEmpty then
+    let soft ← require (tier = true) "nullary or initializer"
+    let init ← require ((m.metaOf f).initClass = .simpleGround ∨
+      (m.metaOf f).initClass = .closedLazy ∧ (m.metaOf f).eager = false) "initializer"
+    match kind : d.value with
+    | .extern _ => throw "nullary import"
+    | .code k =>
+      let proof ← checkCode tier a m names t [] noPlans [] k
+      return ⟨by
+        intro d' t' found' ty' R calls
+        rw [found] at found'; cases found'
+        rw [ty] at ty'; cases ty'
+        exact enterConstant soft.down found (by simpa [Array.isEmpty] using empty) ty kind
+          (proof.down R calls) init.down⟩
   let reg ← require ((m.metaOf f).initClass = .regular) "nullary or initializer"
   let ne ← require (d.params.isEmpty = false) "nullary call"
   match kind : d.value with
@@ -455,7 +626,7 @@ theorem tier1_safe (checked : checkTier1Ownership a m entry = .ok ())
     (init : Owned m (start m entry xs rt) [] noSlots base)
     (adm : ExternalOracle.Admissible m o) (p : ExclusivityPolicy a)
     (shape : ∀ n s, atTime m p o (start m entry xs rt) n = .inr s →
-      ShapeGuard s → ∀ tr, step m p o s ≠ .inl (.goesWrong tr))
+      ¬ ShapeGuard s)
     {b : Outcome a} (run : Executes m p o entry xs rt b) : Fir.Compiler.Behavior.isSafe b := by
   obtain ⟨_,_,_,proof,_⟩ := tier1_preservation checked args init adm p
   obtain ⟨_,raw,path,rfl⟩ := run
@@ -472,6 +643,6 @@ theorem tier1_safe (checked : checkTier1Ownership a m entry = .ok ())
       | inr s =>
         rw [e] at stop
         cases raw <;> try trivial
-        exact shape _ _ e (proof.guard _ _ e _ stop) _ stop
+        exact shape _ _ e (proof.guard _ _ e _ stop)
 
 end Fir.LeanIR.Spec

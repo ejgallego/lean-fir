@@ -11,6 +11,22 @@ variable {a : WordSize} {m : Module} {base : List Location} {s : State a} {c : C
 and heap reads must have an operand. Dead references do not qualify. -/
 def Readable (rt : Runtime a) (v : Value a) := ∀ i, pointsTo v i → LiveAt rt.heap i
 
+/-- Representation checks for data extracted from an erased value.
+These predicates mention payloads and scalar widths only. -/
+def ReadShape (h : Heap a) (v : Value a) (t : ImpureType) :
+    LCNF.LetValue .impure → Prop
+  | .oproj i _ => ∃ obj w, ctorAt h v = .ok obj ∧ obj.objectFields[i]? = some w ∧
+      checkedValue w t = .ok w
+  | .uproj i _ => ∃ obj j w, ctorAt h v = .ok obj ∧ obj.usizeIndex i = .ok j ∧
+      obj.usizeFields[j]? = some (some w) ∧
+      checkedValue (.scalar (.usize w) : Value a) t = .ok (.scalar (.usize w))
+  | .sproj i off _ => ∃ obj st w, ctorAt h v = .ok obj ∧ t = .scalar st ∧
+      obj.read i off st = .ok w ∧ checkedValue (.scalar w) t = .ok (.scalar w)
+  | .unbox _ => ∃ st w, t = .scalar st ∧ unbox h v st = .ok w ∧
+      checkedValue (.scalar w) t = .ok (.scalar w)
+  | .isShared _ => v.loc?.isSome
+  | _ => False
+
 inductive ShapeGuard : State a → Prop where
   | cases {rt : Runtime a} {sc : Scope a} {fr} {cs : LCNF.Cases .impure} {v} : sc.get cs.discr = .ok v → Readable rt v →
       (¬ ∃ n alt, discriminator rt.heap v = .ok n ∧ cs.alts.find? (chooses n) = some alt ∧
@@ -20,10 +36,11 @@ inductive ShapeGuard : State a → Prop where
       ¬ ReleaseForm rt.heap v check (some n) →
       ShapeGuard ⟨.code sc (.dec x 1 check false (some n) k),fr,rt⟩
 
-  | read {rt : Runtime a} {sc : Scope a} {fr k v x} {d : LCNF.LetDecl .impure} :
+  | read {rt : Runtime a} {sc : Scope a} {fr k v x t} {d : LCNF.LetDecl .impure} :
       sc.get x = .ok v → Readable rt v →
       ((∃ i, d.value = .oproj i x) ∨ (∃ i, d.value = .uproj i x) ∨
-       (∃ i off, d.value = .sproj i off x) ∨ d.value = .unbox x) →
+       (∃ i off, d.value = .sproj i off x) ∨ d.value = .unbox x ∨ d.value = .isShared x) →
+      ImpureType.ofExpr? d.type = some t → ¬ ReadShape rt.heap v t d.value →
       ShapeGuard ⟨.code sc (.let d k),fr,rt⟩
   | cache {rt : Runtime a} {sc fr x t k v} :
       checkedValue v t = .error .invalid →

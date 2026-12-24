@@ -559,6 +559,54 @@ example {m : Module} {rt : Runtime .bits32} {caller o v h w} {q : Request .bits3
     (out : q.boundsPanic rt.heap) : ¬ LeafPost m rt caller q o v h w none :=
   fun post => by have e := post.bounds out; cases e
 
+namespace TransferTests
+private def moduleFor (body : Code) :=
+  Module.ofProgram ⟨#[fn `exchange #[param x object,param y object] tobject body]⟩
+private def w : FVarId := ⟨`w⟩
+private def box (k : Code) : Code :=
+  .let ⟨z,`z,object,.ctor spill #[.fvar x]⟩ (.let ⟨w,`w,object,.oproj 0 z⟩ k)
+private def swap := moduleFor (box
+  (.oset z 0 (.fvar y) (.dec z 1 false false (some 1) (.return w))))
+private def detach := moduleFor (box (.del z (.dec y 1 false false none (.return w))))
+private def shape : Runtime .bits32 :=
+  {heap := #[{object := .string "old"},{object := .string "new"}]}
+private def original (m : Module) :=
+  match run m deny (stickyRcPolicy .bits32) 12 (start m `exchange #[ptr 0,ptr 1] shape) with
+  | some (.terminates #[] 0 (.string "old")) => true
+  | _ => false
+#guard (checkTier1Ownership .bits32 swap `exchange).isOk && original swap
+#guard (checkTier1Ownership .bits64 detach `exchange).isOk
+#guard (checkTier1Ownership .bits32 detach `exchange).isOk && original detach
+#guard !(checkTier1Ownership .bits32 (moduleFor (box
+  (.oset z 0 (.fvar z) (.return w)))) `exchange).isOk
+#guard !(checkTier1Ownership .bits32 (moduleFor (box
+  (.oset z 1 (.fvar y) (.return w)))) `exchange).isOk
+#guard !(checkTier1Ownership .bits32
+  (moduleFor (.del x (.return y))) `exchange).isOk
+#guard !(checkTier1Ownership .bits32 (moduleFor
+  (.let ⟨z,`z,object,.ctor pair #[.fvar x,.fvar y]⟩
+    (.let ⟨w,`w,object,.oproj 0 z⟩ (.del z (.return w))))) `exchange).isOk
+
+private def emptyRow := Module.ofProgram ⟨#[fn `emptyRow #[param x uint8] uint8
+  (.let ⟨y,`y,object,.ctor {spill with size := 0, ssize := 1} #[]⟩
+    (.sset y 0 0 x uint8 (.setTag y 1 (.del y (.return x)))))]⟩
+#guard (checkTier1Ownership .bits32 emptyRow `emptyRow).isOk
+#guard (match run emptyRow deny (stickyRcPolicy .bits32) 10
+  (start emptyRow `emptyRow #[.scalar (.uint8 7)]) with
+  | some (.terminates #[] 0 (.scalar (.uint8 7))) => true
+  | _ => false)
+
+private def query := Module.ofProgram ⟨#[fn `query #[param x object true] uint8 (bindY uint8 (.isShared x))]⟩
+#guard (checkTier1Ownership .bits32 query `query).isOk
+private def owner := Module.ofProgram ⟨#[constant,fn `data #[param x tobject true] object
+  (.let ⟨y,`y,object,.fap `constant #[]⟩ (.inc y 2 false true
+    (bindYPair y)))]⟩ fun f => if f == `constant then {initClass := .closedLazy} else {}
+where
+  bindYPair (v : FVarId) : Code :=
+    .let ⟨z,`z,object,.ctor pair #[.fvar v,.fvar v]⟩ (.return z)
+#guard (checkTier1Ownership .bits32 owner `data).isOk
+end TransferTests
+
 namespace Flow
 private def wrap (k : Code) := Module.ofProgram ⟨#[unary k]⟩
 private def send := wrap (.jp ⟨j,`j,#[param y tobject],tobject,.return y⟩ (.jmp j #[.fvar x]))
@@ -635,23 +683,85 @@ private def rejection (a : WordSize) (p : ImpureProgram) : String := Id.run do
 
 /-- Use the same empty schedule and lazy nullary metadata as the other
 capture tests. The artifact supplies a program without init metadata. -/
-private def ownership (a : WordSize) (p : ImpureProgram) (entry : Name) : String :=
+private def ownership (a : WordSize) (p : ImpureProgram) (entry : Name) : String × String :=
   let m := Module.ofProgram p fun f =>
     if (p.findDecl? f).any (·.params.isEmpty) then {initClass := .closedLazy} else {}
-  match checkOwnership a m entry with
-  | .ok () => "accepted"
-  | .error why => why
+  let verdict := fun tier => match checkWith tier a m entry with
+    | .ok _ => "accepted"
+    | .error why => why
+  (verdict false,verdict true)
 
-private def reportOwnership (results : List (String × Nat)) : CoreM Unit := do
-  IO.println "Ownership bits32/bits64 | result | entries | cases"
-  let mut accepted := (0,0)
+/- Count syntactic features throughout the statically reachable declaration
+graph. Even an arm not selected by any test input contributes to the count. -/
+mutual
+private def features : Code → List String
+  | .let d k =>
+    let localFeatures := match d.value with
+      | .ctor i _ => if i.isRef then ["heap constructor"] else []
+      | .oproj .. | .sproj .. | .uproj .. => ["projection"]
+      | .unbox .. => ["unbox"]
+      | .isShared .. => ["sharing test"]
+      | _ => []
+    localFeatures ++ features k
+  | .jp d k => "join" :: (features d.value ++ features k)
+  | .cases cs => "branch" :: armFeatures cs.alts.toList
+  | .inc _ _ _ p k => "RC" :: ((if p then ["persistent RC"] else []) ++ features k)
+  | .dec _ _ _ p size k =>
+    "RC" :: ((if p then ["persistent RC"] else []) ++
+      (if size.isSome then ["sized release"] else []) ++ features k)
+  | .oset (k:=k) .. | .uset (k:=k) .. | .sset (k:=k) .. | .setTag (k:=k) .. |
+    .del (k:=k) .. => "destructive update" :: features k
+  | _ => []
+termination_by k => sizeOf k
+decreasing_by
+  all_goals simp_all <;> try omega
+  all_goals first
+    | cases d; simp_wf; simp only [LCNF.FunDecl.value]; omega
+    | rcases cs with ⟨_,_,_,⟨alts⟩⟩; simp_all [LCNF.Cases.alts]; omega
+
+private def armFeatures : List (LCNF.Alt .impure) → List String
+  | [] => []
+  | alt :: rest => features alt.getCode ++ armFeatures rest
+termination_by xs => sizeOf xs
+decreasing_by all_goals first | omega | cases alt <;> simp [LCNF.Alt.getCode] <;> omega
+end
+
+private def composition (p : ImpureProgram) (entry : Name) : List String := Id.run do
+  let m := Module.ofProgram p
+  let fuel := p.decls.size+1
+  let mut found := []
+  for f in RC.reach m fuel [entry] [entry] do
+    let some d := p.findDecl? f | continue
+    match d.value with
+    | .extern _ => found := "import" :: found
+    | .code k =>
+      if f != entry then found := "multi-declaration" :: found
+      let targets := RC.callees k
+      if (RC.reach m fuel targets targets).contains f then found := "recursion" :: found
+      if targets.any (fun g => (p.findDecl? g).any (·.params.isEmpty)) then
+        found := "constant call" :: found
+      found := features k ++ found
+  if !found.contains "RC" && !found.contains "heap constructor" then
+    found := "neither RC nor heap constructor" :: found
+  return found.eraseDups
+
+private def reportOwnership (label : String) (expected : Nat × Nat)
+    (results : List (String × Nat × List String)) : CoreM Unit := do
+  let total := fun (rs : List (String × Nat × List String)) => (rs.length,(rs.map (·.2.1)).sum)
+  let accepted := results.filter (·.1 == "accepted")
+  let report := fun (what : String) (n : Nat × Nat) =>
+    IO.println s!"{label} bits32/bits64 | {what} | {n.1} | {n.2}"
+  IO.println s!"{label} bits32/bits64 | result | entries | cases"
+  report "accepted" (total accepted)
+  report "rejected" (total (results.filter (·.1 != "accepted")))
   for why in (results.map Prod.fst).eraseDups do
-    let group := results.filter (·.1 == why)
-    let count := (group.length,(group.map Prod.snd).sum)
-    if why == "accepted" then accepted := count
-    IO.println s!"Ownership bits32/bits64 | {why} | {count.1} | {count.2}"
-  unless accepted == (326,560) && (results.map Prod.snd).sum == 725 do
-    throwError "review ownership coverage"
+    if why != "accepted" then report why (total (results.filter (·.1 == why)))
+  for feature in ["branch","join","recursion","RC","persistent RC","sized release",
+      "heap constructor","projection","unbox","sharing test","destructive update","import",
+      "multi-declaration","constant call","neither RC nor heap constructor"] do
+    report ("accepted with " ++ feature) (total (accepted.filter (·.2.2.contains feature)))
+  unless total accepted == expected && total results == (443,725) do
+    throwError "review ownership coverage for {label}"
 
 /-- Audit each distinct capture once, isolating compiler state across entries.
 The compiler installs the implementation of an implemented_by dependency.
@@ -665,6 +775,7 @@ def audit : CoreM Unit := do
   let mut resolved := 0
   let mut pass32 := 0
   let mut pass64 := 0
+  let mut strict := []
   let mut results := []
   for c in cases do
     let key := (c.entry,c.dependencies)
@@ -685,7 +796,9 @@ def audit : CoreM Unit := do
     -- Ownership is a property of the entry. All argument cases sharing the
     -- same capture receive its classification, independently of their data.
     let count := (cases.filter fun q => (q.entry,q.dependencies) == key).size
-    results := (own32,count) :: results
+    let tags := composition art.program c.entry
+    strict := (own32.1,count,tags) :: strict
+    results := (own32.2,count,tags) :: results
     let ok32 := checkTypedImpureProgram .bits32 .leanC art.program
     let ok64 := checkTypedImpureProgram .bits64 .leanC art.program
     if ok32 then pass32 := pass32 + 1
@@ -694,7 +807,8 @@ def audit : CoreM Unit := do
       let why := fun a ok => if ok then "ok" else rejection a art.program
       IO.println s!"REJECT {c.id} | {why .bits32 ok32} | {why .bits64 ok64}"
   IO.println s!"Final Impure LCNF ({seen.length} entries, {cases.size} cases): bits32 {pass32}, bits64 {pass64}"
-  reportOwnership results.reverse
+  reportOwnership "Strict" (326,560) strict.reverse
+  reportOwnership "Tier 1" (355,597) results.reverse
   unless seen.length == 443 && (seen.map Prod.fst).eraseDups.length == 443 &&
       resolved == 1 && pass32 == seen.length && pass64 == seen.length do
     throwError "review capture set, implementation substitutions and checker coverage"

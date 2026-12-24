@@ -10,15 +10,23 @@ variable {a : WordSize} {m : Module} {base : List Location} {γ σ : Locals a}
   {k : Code} {f : Name} {d : Decl} {ps : Array Param}
   {tier : Bool} {R : Assumptions a tier} {J : Sites}
 
+/-- A cache hit comes from the input globals. Permanence is guaranteed
+by ownership, while its erased representation is checked on resumption. -/
+def Receives (R : Assumptions a tier) (m : Module) (base : List Location)
+    (fr : List (Frame a)) (σ : Locals a) (ps : Array Param) (t : ImpureType) : Prop :=
+  ∀ v (rt : Runtime a),
+    (if ps.isEmpty then ∀ i, pointsTo v i → Permanent rt.heap i else HasType v t) →
+    Ready R m base ⟨.ret v,fr,rt⟩ (cut σ)
+
 def Callable {a : WordSize} {tier : Bool} (R : Assumptions a tier) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ t →
+  ∀ {base fr σ}, Stack m base fr σ → Receives R m base fr σ ps t →
     ∀ (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
       (∀ i ∈ (actuals ps.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned) →
       Soon R m base ⟨.call f xs,fr,rt⟩ (cut σ)
 
 /-- A checked declaration really takes its first step. -/
 def Enters {a : WordSize} {tier : Bool} (R : Assumptions a tier) (m : Module) (f : Name) (ps : Array Param) (t : ImpureType) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ t →
+  ∀ {base fr σ}, Stack m base fr σ → Receives R m base fr σ ps t →
     ∀ (xs : Array (Value a)) rt, Inputs ps.toList xs.toList →
       (∀ i ∈ (actuals ps.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned) →
       Ready R m base ⟨.call f xs,fr,rt⟩ (cut σ)
@@ -75,7 +83,7 @@ theorem regular (found : m.program.findDecl? f = some d)
   · intro o _ next e
     simp [step,advance,invoke,found,ok.bind,ty,reg,size,need,ensure,body,Bind.bind,
       Except.bind,pure,Except.pure] at e
-    subst next; exact proof stack cont rt sc γ model align rfl .nil
+    subst next; exact proof stack (fun v r h => cont v r (by simpa [ne] using h)) rt sc γ model align rfl .nil
 
 private theorem host_type {q : Request a} {o : ExternalOracle a} {rt out : Runtime a}
     {v : Value a} (rule : HostRule m q) (run : external o q rt = .ok (out,v)) :
@@ -124,7 +132,7 @@ theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
   | ok pair =>
     obtain ⟨out,v⟩ := pair
     rw [reply] at e
-    cases e; exact cont v out (host_type host reply)
+    cases e; exact cont v out (by simpa [ne] using host_type host reply)
 
 /-- The callee never relies on a moved argument to sponsor a loan. -/
 def held (Γ : Context) (ps : List Param) (xs : List Arg) : Bool :=
@@ -203,7 +211,7 @@ theorem resume {decl : LCNF.LetDecl .impure} (stack : Stack m base fr σ)
 theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
     (rhs : decl.value = .fap f args) (ty : ImpureType.ofExpr? decl.type = some u)
     (found : m.program.findDecl? f = some d)
-    (call : Callable R m f d.params t) (fit : fits t u)
+    (call : Callable R m f d.params t) (ne : d.params.isEmpty = false) (fit : fits t u)
     (argsOk : arguments Γ (signature d.params.toList) args.toList = some Δ)
     (kept : held Δ d.params.toList args.toList)
     (tail : Body R m result (bind Δ decl t) k J) : Body R m result Γ (.let decl k) J := by
@@ -239,7 +247,8 @@ theorem send {decl : LCNF.LetDecl .impure} {args : Array Arg}
     have run := code_step e
     simp [runCode,evalLet,rhs,ty,need,ops.1,Bind.bind,Except.bind,pure,Except.pure] at run
     subst next
-    exact call saved (resume stack cont post align res js fit tail) vs rt inputs back
+    exact call saved (fun v out val => resume stack cont post align res js fit tail v out
+      (by simpa [ne] using val)) vs rt inputs back
 
 /-! Recursion. Pending is the greatest set of calls to declarations in P
 whose continuations are ready assuming Pending. A call is a guarded use:
@@ -248,7 +257,7 @@ def Calls (P : Name → Decl → ImpureType → Prop) (m : Module)
     (R : Assumptions a tier) (base : List Location) (s : State a) (c : Cut a) : Prop :=
   ∃ (f : Name) (d : Decl) (t : ImpureType) (xs : Array (Value a)) (fr : List (Frame a)) (rt : Runtime a) (σ : Locals a),
     P f d t ∧ s = ⟨.call f xs,fr,rt⟩ ∧ c = cut σ ∧
-    Stack m base fr σ ∧ Returns R m base fr σ t ∧ Inputs d.params.toList xs.toList ∧
+    Stack m base fr σ ∧ Receives R m base fr σ d.params t ∧ Inputs d.params.toList xs.toList ∧
     ∀ i ∈ (actuals d.params.toList xs.toList (locals σ base)).borrowed, i ∈ (locals σ base).owned
 
 def Pending {a : WordSize} {tier : Bool} (P : Name → Decl → ImpureType → Prop) (m : Module)

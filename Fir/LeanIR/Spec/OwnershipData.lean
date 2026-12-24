@@ -107,12 +107,29 @@ theorem box_ok {e : Expr} {x : FVarId} {st : ScalarType}
       · simp [tagged]; rfl
       · simp [boxType,tagged]; rfl
 
+/-- A constructor under initialization. Its exclusive header and exact
+layout are known from allocation, independently of the input data. -/
+def Initializing (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : Sites)
+    (Γ : Context) (x : FVarId) (layout : ConstructorLayout) (k : Code) : Prop :=
+  ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
+    ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a),
+      Models (locals σ base).owned Γ γ → sc.env = env γ → sc.result = some result →
+      Captured J sc.joins sc.env →
+      ∀ i (c : HeapCell a) (b : Constructor a), sc.get x = .ok (.object (.heap i)) →
+        rt.heap[i]? = some c → c.exclusive → c.object = .ctor b → b.layout = layout →
+        Ready R m base ⟨.code sc k,fr,rt⟩ (cut (γ ++ σ))
+
+theorem initialized {x layout} (proof : Body R m result Γ k J) :
+    Initializing R m result J Γ x layout k :=
+  fun stack cont rt sc γ model eq res js _ _ _ _ _ _ _ _ =>
+    proof stack cont rt sc γ model eq res js
+
 theorem constructor_ok {info : LCNF.CtorInfo} {args : Array Arg}
     (ty : ImpureType.ofExpr? d.type = some .object)
     (rhs : d.value = .ctor info args) (ref : info.isRef)
     (layout : layoutFits a .leanC info) (size : args.size = info.size)
     (ev : arguments Γ (fields args.toList) args.toList = some Δ)
-    (tail : Body R m result (bind Δ d .object) k J) : Body R m result Γ (.let d k) J := by
+    (tail : Initializing R m result J (bind Δ d .object) d.fvarId ⟨info.size,info.usize,info.ssize⟩ k) : Body R m result Γ (.let d k) J := by
   intro base fr σ stack cont rt sc γ model eq res js
   obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model eq ev
   obtain ⟨rfl,all⟩ := pass.fields_ok
@@ -132,6 +149,10 @@ theorem constructor_ok {info : LCNF.CtorInfo} {args : Array Arg}
     simp [runCode,evalLet,rhs,ty,ref,layout,size,ops.1,need,ensure,Bind.bind,Except.bind,
       pure,Except.pure,alloc,continueLet,checkedValue,Value.matchesType] at run
     cases run
-    exact tail stack cont _ _ _ next align res js.push
+    refine tail stack cont _ _ _ next align res js.push rt.heap.size
+      {object := ctorObject info vs} _ ?_ ?_ rfl rfl ?_
+    · simp [Scope.get,need]
+    · simp [ctorObject]
+    · simp [Constructor.layout,(arg_count ops).trans size]
 
 end Fir.LeanIR.Spec.RC

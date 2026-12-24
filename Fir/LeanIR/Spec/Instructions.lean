@@ -73,7 +73,7 @@ theorem ReleaseForm.run {h : Heap a} {check n}
     obtain ⟨l,c,obj,ptr,e,lc,kind,rfl⟩ := form
     simp [release,ptr,need,live_of e lc,kind,ensure,bind,Except.bind]
 
-private theorem arg_count {vs : Array (Value a)} {xs : Array Arg}
+theorem arg_count {vs : Array (Value a)} {xs : Array Arg}
     (read : Operands γ sc xs vs) : vs.size = xs.size := by
   have eq := read.1
   rw [Array.mapM_eq_mapM_toList] at eq

@@ -87,22 +87,22 @@ inductive GroundRule (m : Module) (rt : Runtime a) : Control a → List (Frame a
   | cache {v f : _} : GroundRule m rt (.ret v) [.cache f]
 
 
-theorem GroundFrame.enter {frame : Frame a}
+theorem GroundFrame.enter {fr : List (Frame a)} {frame : Frame a}
     (found : m.program.findDecl? f = some d) (empty : d.params = #[])
     (ty : ImpureType.ofExpr? d.type = some t) (body : d.value = .code k)
     (plan : GroundFrame m rt f frame) :
-    advance m p o ⟨.call f #[],[],rt⟩ =
-      .ok (.inr ⟨.code {result := some t} k,[frame],rt⟩) := by
+    advance m p o ⟨.call f #[],fr,rt⟩ =
+      .ok (.inr ⟨.code {result := some t} k,frame :: fr,rt⟩) := by
   cases plan with
   | ground kind =>
     simp [advance,invoke,found,empty,ty,kind,body,need,ensure,Bind.bind,Except.bind]; rfl
   | load kind eager miss =>
     simp [advance,invoke,found,empty,ty,kind,body,eager,miss,need,ensure,Bind.bind,Except.bind]; rfl
 
-theorem ground_hit (found : m.program.findDecl? f = some d) (empty : d.params = #[])
+theorem ground_hit {fr : List (Frame a)} (found : m.program.findDecl? f = some d) (empty : d.params = #[])
     (ty : ImpureType.ofExpr? d.type = some t) (kind : (m.metaOf f).initClass = .closedLazy)
     (hit : rt.globals.lookup f = some v) :
-    advance m p o ⟨.call f #[],[],rt⟩ = .ok (.inr ⟨.ret v,[],rt⟩) := by
+    advance m p o ⟨.call f #[],fr,rt⟩ = .ok (.inr ⟨.ret v,fr,rt⟩) := by
   simp [advance,invoke,found,empty,ty,kind,hit,need,ensure,Bind.bind,Except.bind]; rfl
 
 private theorem final_rights :
