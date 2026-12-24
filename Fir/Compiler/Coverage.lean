@@ -177,7 +177,7 @@ private theorem list_filterMapM_mem_of_mem
               cases headOption with
               | none =>
                   simp only [List.filterMapM_cons, headResult, tailResult,
-                    Bind.bind, Except.bind, pure, Except.pure,
+                    Bind.bind, Except.bind,
                     Except.ok.injEq] at mapped
                   subst ys
                   rcases List.mem_cons.mp sourceMember with headEq | tailMember
@@ -331,7 +331,7 @@ theorem tailCall_preserves_closure_tables {source : Fir.Wasm.Module}
           rw [output] at checked
           injection checked with resultEq
           cases resultEq
-          simp [outputModule]
+          simp
 
 /-- A successful `lowerWithTailCalls` result is the real lowerer's module
 with exactly the source tables left intact by the checked rewrite pass. -/
@@ -643,8 +643,7 @@ private theorem listFoldM_option_to_except
       simp only [List.foldlM_cons] at supported ⊢
       cases headResult : optionStep initial param with
       | none =>
-          have impossible : False := by simpa [headResult] using supported
-          exact False.elim impossible
+          simp [headResult] at supported
       | some next =>
           have checkedHead := headMatches next headResult
           have tailSupported : rest.foldlM optionStep next = some result := by
@@ -656,7 +655,7 @@ private theorem listFoldM_option_to_except
           | some final =>
               rw [tailResult] at tailSupported
               cases tailSupported
-              simp only [checkedHead, Except.bind]
+              simp only [checkedHead]
               exact ih next tailKnown
                 (fun item member state nextValue success =>
                   stepMatches item (by simp [member]) state nextValue success)
@@ -855,7 +854,7 @@ private theorem indexLocalKinds_get?
           have itemCandidate : item.fst.name = candidate.name := same.trans headMatches.symm
           exact uniqueCons.1 (List.mem_map.mpr ⟨item, member, itemCandidate⟩)
         have restNone := findLocalKind?_none_of_names_differ rest query restAvoids
-        simp [findLocalKind?, headMatches, restNone, Std.HashMap.get?_insert]
+        simp [findLocalKind?, headMatches, restNone]
       · have headTest : (candidate.name == query.name) = false :=
           beq_eq_false_iff_ne.mpr headMatches
         cases found : findLocalKind? rest query with
@@ -1221,12 +1220,7 @@ theorem lowerDecl_supported_return_success
   unfold Fir.Wasm.lowerDeclWithClosureCandidates
   rw [isReturn]
   simp only [Bind.bind, Except.bind, pure, Except.pure]
-  rw [paramsChecked]
-  simp only [Bind.bind, Except.bind, pure, Except.pure]
-  rw [collectLocals_return_empty]
-  simp only [Bind.bind, Except.bind, pure, Except.pure]
-  rw [refineNamedCallLocalKinds_return_empty]
-  simp only [Bind.bind, Except.bind, pure, Except.pure,
+  simp only [paramsChecked, collectLocals_return_empty, refineNamedCallLocalKinds_return_empty,
     List.reverse_nil, List.append_nil]
   rw [bodyCompiled]
   simp only [sourceResult]
@@ -1289,24 +1283,21 @@ private theorem localIds_nodup_of_names_nodup
         exact List.mem_map.mpr ⟨row, rowMember, congrArg (fun id => id.name) idEq⟩
       · exact ih namesUnique.2
 
-theorem lower_success_supported_return_validator_shape
-    {program : ImpureProgram} {module : Fir.Wasm.Module}
-    {decl : LCNF.Decl .impure} {fvarId : FVarId}
-    (supported : WasmSupported program)
-    (declMember : decl ∈ program.decls)
+private theorem return_validation
+    {program : ImpureProgram} {decl : LCNF.Decl .impure} {fvarId : FVarId}
+    {function : Fir.Wasm.Function} {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (supported : WasmSupported program) (declMember : decl ∈ program.decls)
     (isReturn : decl.value = .code (.return fvarId))
-    (success : Fir.Wasm.lower program = .ok module) :
-    ∃ function,
-      Fir.Wasm.lowerDeclWithClosureCandidates program
-        (Fir.Wasm.cachedDeclarationNames program) none decl = .ok (some function) ∧
-      function ∈ module.functions ∧
-      ((function.params ++ function.locals).map fun entry => entry.fst).toList.Nodup ∧
-      (Fir.Wasm.collectLabels function.body).Nodup ∧
-      Fir.Wasm.collectLabels function.body = [] := by
-  obtain ⟨function, params, _actual, _expected, declarationLowered,
-      functionMember, paramsChecked, _functionName, functionParams,
-      functionLocals, functionBody, _functionResults, _compatible, _checked⟩ :=
-    lower_success_supported_return_checked supported declMember isReturn success
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function)) (module : Fir.Wasm.Module) :
+    ((function.params ++ function.locals).map fun entry => entry.fst).toList.Nodup ∧
+    Fir.Wasm.collectLabels function.body = [] ∧
+    Fir.Wasm.validateFunction module function = .ok () := by
+  obtain ⟨params, _, _, paramsChecked, _, functionParams, functionLocals, functionBody,
+      _, _, checked⟩ :=
+    lowerDecl_supported_return_checkInstructions (module := module) supported declMember
+      isReturn lowered
   have declSupported := WasmSupported.supportedDecl_of_mem supported declMember
   obtain ⟨locals, _localKind, _resultKind, paramsSupported, _sourceLocal,
       _sourceResult, _compatible⟩ :=
@@ -1333,8 +1324,48 @@ theorem lower_success_supported_return_validator_shape
   have noLabels : Fir.Wasm.collectLabels function.body = [] := by
     rw [functionBody]
     simp [Fir.Wasm.collectLabels, Fir.Wasm.collectLabelsInstruction]
-  exact ⟨function, declarationLowered, functionMember, functionLocalIdsUnique,
-    by simp [noLabels], noLabels⟩
+  refine ⟨functionLocalIdsUnique, noLabels, ?_⟩
+  exact validateFunction_ok_of_nodup module function functionLocalIdsUnique
+    (by simp [noLabels]) _ checked rfl (by intro actual h; cases h)
+
+/-- A supported direct return produces a function accepted by the production
+validator in any surrounding module. No success of module lowering or
+validation is required. -/
+theorem lowerDecl_supported_return_validated
+    {program : ImpureProgram} {decl : LCNF.Decl .impure} {fvarId : FVarId}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (supported : WasmSupported program) (declMember : decl ∈ program.decls)
+    (isReturn : decl.value = .code (.return fvarId)) :
+    ∃ function, Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function) ∧
+      ∀ module, Fir.Wasm.validateFunction module function = .ok () := by
+  obtain ⟨function, lowered⟩ :=
+    lowerDecl_supported_return_success (cachedDeclarations := cachedDeclarations)
+      (closureCandidates? := closureCandidates?) supported declMember isReturn
+  exact ⟨function, lowered, fun module =>
+    (return_validation supported declMember isReturn lowered module).2.2⟩
+
+theorem lower_success_supported_return_validator_shape
+    {program : ImpureProgram} {module : Fir.Wasm.Module}
+    {decl : LCNF.Decl .impure} {fvarId : FVarId}
+    (supported : WasmSupported program)
+    (declMember : decl ∈ program.decls)
+    (isReturn : decl.value = .code (.return fvarId))
+    (success : Fir.Wasm.lower program = .ok module) :
+    ∃ function,
+      Fir.Wasm.lowerDeclWithClosureCandidates program
+        (Fir.Wasm.cachedDeclarationNames program) none decl = .ok (some function) ∧
+      function ∈ module.functions ∧
+      ((function.params ++ function.locals).map fun entry => entry.fst).toList.Nodup ∧
+      (Fir.Wasm.collectLabels function.body).Nodup ∧
+      Fir.Wasm.collectLabels function.body = [] := by
+  obtain ⟨function, lowered, _⟩ :=
+    lowerDecl_supported_return_validated (cachedDeclarations := cachedDeclarationNames program)
+      (closureCandidates? := none) supported declMember isReturn
+  obtain ⟨unique, labels, _⟩ := return_validation supported declMember isReturn lowered module
+  exact ⟨function, lowered, lower_success_emitted_function_member success declMember lowered,
+    unique, by simp [labels], labels⟩
 
 /-- The actual declaration return branch passes symbolic validation when the
 validator environment resolves its local and the emitted singleton result ABI
