@@ -1,4 +1,5 @@
 import FirTalos.HostedContinuation
+import FirTalos.HostedSegments
 import FirTalos.ConcreteCompilerCorrectness
 
 /-!
@@ -14,7 +15,7 @@ namespace FirTalos.HostedSteps
 
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Simulation
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
-open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
+open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 
 variable {E R : Type} {view : Array ConcreteExternalEvent → Array E}
   {event : E → Fir.Compiler.Contract.Observed → Prop}
@@ -344,5 +345,249 @@ theorem source_scalarUInt8_twoCase_second
       selected, tagMismatch, notRef, Spec.need, LCNF.Alt.getCode,
       Bind.bind, Except.bind, Pure.pure, Except.pure]
   simp [Spec.step, Spec.advance, ctrl, runCodeEq]
+
+private theorem CodeImage.reenter_case_body
+    {cases : LCNF.Cases .impure}
+    {scope : Spec.Scope .bits32} {body : Spec.Code}
+    {branchLabels : LabelContext} {branchProgram : Wasm.Program}
+    {branchOuter : Wasm.Program} {branchFrames : List StructuredWasmFrame}
+    {next : Spec.State .bits32} {after : StructuredWasmState Host}
+    (current : CodeImage mod tables seed ctx source fn labels stack outer frames view event st before)
+    (ctrl : st.control = .code scope (.cases cases))
+    (nextEq : next = {st with control := .code scope body})
+    (adapted : CodeAdapted ctx source fn branchLabels body branchProgram)
+    (sameStore : after.store = before.store)
+    (running : after.control = .running
+      (match before.control with | .running ls _ => ls | _ => default)
+      (branchProgram ++ branchOuter))
+    (sameFrames : after.frames = branchFrames)
+    (sameValues : (match before.control with | .running ls _ => ls.values | _ => []) = stack) :
+    CodeImage mod tables seed ctx source fn branchLabels stack branchOuter branchFrames
+      view event next after := by
+  rcases current with ⟨trace, world, _, ⟨oldScope, oldBody, _, _, oldLocals, m,
+    sourceControl, _, _, beforeRunning, _, seedExt, heap, charge, image⟩⟩
+  rw [ctrl] at sourceControl
+  injection sourceControl with scopeEq bodyEq
+  subst oldScope
+  subst oldBody
+  rcases adapted with ⟨symbolic, compileBody, emitBody⟩
+  rw [beforeRunning] at running sameValues
+  subst next
+  refine ⟨?_, ?_, sameFrames, scope, body, symbolic, branchProgram, oldLocals, m,
+    ?_, compileBody, emitBody, ?_, ?_, seedExt, ?_, ?_, ?_⟩
+  · simpa [sameStore] using trace
+  · simpa [sameStore] using world
+  · rfl
+  · simpa using running
+  · simpa using sameValues
+  · simpa [sameStore] using heap
+  · simpa [sameStore] using charge
+  · exact image
+
+private def caseLocals (state : StructuredWasmState Host) : Wasm.Locals :=
+  match state.control with
+  | .running locals _ => locals
+  | _ => default
+
+private theorem uint32_ofNat_inj_of_lt {a b : Nat}
+    (aBound : a < UInt32.size) (bBound : b < UInt32.size)
+    (equal : UInt32.ofNat a = UInt32.ofNat b) : a = b := by
+  have natEqual := congrArg UInt32.toNat equal
+  simpa [UInt32.toNat_ofNat, Nat.mod_eq_of_lt aBound,
+    Nat.mod_eq_of_lt bBound] using natEqual
+
+/-- The first arm of the compiler's actual two-way UInt8 chain gives a real
+simulation segment from the case boundary to the adapted first body. The
+source step and both compilation stages are recovered from `current`. -/
+theorem CodeImage.scalarUInt8_twoCase_first_segment
+    {cases : LCNF.Cases .impure}
+    {info0 info1 : LCNF.CtorInfo} {body0 body1 : LCNF.Code .impure}
+    {scope : Spec.Scope .bits32} {value : UInt8}
+    (policy : Spec.ExclusivityPolicy .bits32)
+    (oracle : Spec.ExternalOracle .bits32)
+    (current : CodeImage mod tables seed ctx source fn labels stack outer frames view event st before)
+    (ctrl : st.control = .code scope (.cases cases))
+    (alts : cases.alts.toList =
+      [.ctorAlt info0 body0, .ctorAlt info1 body1])
+    (discriminator : scope.get cases.discr = .ok (.scalar (.uint8 value)))
+    (mode : Fir.Wasm.caseDiscriminatorMode ctx cases.discr = .scalarUInt8)
+    (fit0 : Fir.Wasm.constructorTagFitsUInt8 info0 = true)
+    (fit1 : Fir.Wasm.constructorTagFitsUInt8 info1 = true)
+    (selected : value.toNat = info0.cidx)
+    (notRef : info0.isRef = false)
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store Host → Array E)
+    (terminal : Wasm.Store Host → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classify : Nat → Wasm.Store Host → Behavior E R ExhaustionWitness)
+    (targetModule : Wasm.Module) (env : Wasm.HostEnv Host)
+    (getAtomic : ∀ index, isAtomic (.localGet index) = true)
+    (constAtomic : ∀ value, isAtomic (.const value) = true)
+    (eqAtomic : isAtomic .eq = true)
+    (law : TraceStepLaw
+      (fun n state => targetStepWithTerminal isAtomic trace terminal classify
+        targetModule env n state)
+      (fun state => trace state.store) (fun state => state.store.host.runtime.world))
+    (time : Nat) :
+    Spec.step mod policy oracle st =
+        .inr {st with control := .code scope body0} ∧
+      Nonempty (SegmentAdvance (target := structuredTargetTraceMachineWithTerminal
+      isAtomic trace (fun s => s.host.runtime.world) terminal classify
+      targetModule env law)
+      (CodeImage mod tables seed ctx source fn (none :: labels) stack []
+        (.label 0 (caseLocals before).values outer :: before.frames) view event)
+      {st with control := .code scope body0} time before) := by
+  have sourceStep := source_scalarUInt8_twoCase_first
+    (mod := mod) (policy := policy) (oracle := oracle) (st := st)
+    ctrl alts discriminator selected notRef
+  obtain ⟨then0, then1, index, nested, program, ls, adapted0, _, found,
+    runShape, values, physical, programEq, nestedEq⟩ :=
+    current.scalarUInt8_twoCase_shape ctrl alts discriminator mode fit0 fit1
+  have beforeShape : before =
+      ⟨before.store, .running ls (program ++ outer), before.frames⟩ := by
+    cases before with
+    | mk store control saved =>
+      simp_all
+  have tagEq : UInt32.ofNat value.toNat = UInt32.ofNat info0.cidx := by
+    exact congrArg UInt32.ofNat selected
+  let machine := fun n state =>
+    targetStepWithTerminal isAtomic trace terminal classify targetModule env n state
+  let branchFrames := StructuredWasmFrame.label 0 ls.values outer :: before.frames
+  let after : StructuredWasmState Host :=
+    ⟨before.store, .running ls then0, branchFrames⟩
+  have targetRun : atTime machine before 4 = .inr after := by
+    rw [beforeShape, programEq]
+    simpa [machine, after, branchFrames, tagEq] using
+      (scalarUInt8_test_exec isAtomic trace terminal classify targetModule env
+        getAtomic constAtomic eqAtomic (actual := UInt32.ofNat value.toNat)
+        (tag := UInt32.ofNat info0.cidx) (thenBody := then0) (elseBody := nested)
+        (rest := outer) (frames := before.frames) physical)
+  have localsEq : caseLocals before = ls := by
+    rw [beforeShape]
+    rfl
+  have runningAfter : after.control = .running (caseLocals before) (then0 ++ []) := by
+    rw [localsEq]
+    simp [after]
+  have sameValues :
+      (match before.control with | .running locals _ => locals.values | _ => []) = stack := by
+    rw [beforeShape]
+    exact values
+  have branchImageActual : CodeImage mod tables seed ctx source fn (none :: labels)
+      stack [] branchFrames view event {st with control := .code scope body0} after := by
+    exact CodeImage.reenter_case_body current ctrl rfl adapted0 rfl
+      runningAfter rfl sameValues
+  have branchImage : CodeImage mod tables seed ctx source fn (none :: labels) stack []
+      (.label 0 (caseLocals before).values outer :: before.frames) view event
+      {st with control := .code scope body0} after := by
+    simpa [branchFrames, localsEq] using branchImageActual
+  exact ⟨sourceStep, ⟨advanceOfTime (world := fun s => s.host.runtime.world) law
+    (by omega) targetRun branchImage time⟩⟩
+
+/-- The second arm is also an actual source and target segment. Its first
+comparison is proved to miss from the bounded UInt8 tag representation and
+the distinct constructor indices; the second comparison then enters the
+body compiled under both nested labels. -/
+theorem CodeImage.scalarUInt8_twoCase_second_segment
+    {cases : LCNF.Cases .impure}
+    {info0 info1 : LCNF.CtorInfo} {body0 body1 : LCNF.Code .impure}
+    {scope : Spec.Scope .bits32} {value : UInt8}
+    (policy : Spec.ExclusivityPolicy .bits32)
+    (oracle : Spec.ExternalOracle .bits32)
+    (current : CodeImage mod tables seed ctx source fn labels stack outer frames view event st before)
+    (ctrl : st.control = .code scope (.cases cases))
+    (alts : cases.alts.toList =
+      [.ctorAlt info0 body0, .ctorAlt info1 body1])
+    (discriminator : scope.get cases.discr = .ok (.scalar (.uint8 value)))
+    (mode : Fir.Wasm.caseDiscriminatorMode ctx cases.discr = .scalarUInt8)
+    (fit0 : Fir.Wasm.constructorTagFitsUInt8 info0 = true)
+    (fit1 : Fir.Wasm.constructorTagFitsUInt8 info1 = true)
+    (selected : value.toNat = info1.cidx)
+    (different : info0.cidx ≠ info1.cidx)
+    (notRef : info1.isRef = false)
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store Host → Array E)
+    (terminal : Wasm.Store Host → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classify : Nat → Wasm.Store Host → Behavior E R ExhaustionWitness)
+    (targetModule : Wasm.Module) (env : Wasm.HostEnv Host)
+    (getAtomic : ∀ index, isAtomic (.localGet index) = true)
+    (constAtomic : ∀ value, isAtomic (.const value) = true)
+    (eqAtomic : isAtomic .eq = true)
+    (law : TraceStepLaw
+      (fun n state => targetStepWithTerminal isAtomic trace terminal classify
+        targetModule env n state)
+      (fun state => trace state.store) (fun state => state.store.host.runtime.world))
+    (time : Nat) :
+    Spec.step mod policy oracle st =
+        .inr {st with control := .code scope body1} ∧
+      Nonempty (SegmentAdvance (target := structuredTargetTraceMachineWithTerminal
+      isAtomic trace (fun s => s.host.runtime.world) terminal classify
+      targetModule env law)
+      (CodeImage mod tables seed ctx source fn (none :: none :: labels) stack []
+        (.label 0 (caseLocals before).values [] ::
+          .label 0 (caseLocals before).values outer :: before.frames) view event)
+      {st with control := .code scope body1} time before) := by
+  have sourceStep := source_scalarUInt8_twoCase_second
+    (mod := mod) (policy := policy) (oracle := oracle) (st := st)
+    ctrl alts discriminator selected different notRef
+  obtain ⟨then0, then1, index, nested, program, ls, adapted0, adapted1, found,
+    runShape, values, physical, programEq, nestedEq⟩ :=
+    current.scalarUInt8_twoCase_shape ctrl alts discriminator mode fit0 fit1
+  have beforeShape : before =
+      ⟨before.store, .running ls (program ++ outer), before.frames⟩ := by
+    cases before with
+    | mk store control saved =>
+      simp_all
+  have tagHit : UInt32.ofNat value.toNat = UInt32.ofNat info1.cidx := by
+    exact congrArg UInt32.ofNat selected
+  have tag0Bound8 : info0.cidx < UInt8.size := by
+    exact of_decide_eq_true fit0
+  have byteWidthBelowWordWidth : UInt8.size ≤ UInt32.size := by
+    decide
+  have valueBound32 : value.toNat < UInt32.size := by
+    have valueBound8 := value.toNat_lt
+    exact Nat.lt_of_lt_of_le valueBound8 byteWidthBelowWordWidth
+  have tag0Bound32 : info0.cidx < UInt32.size := by
+    exact Nat.lt_of_lt_of_le tag0Bound8 byteWidthBelowWordWidth
+  have tagMiss : UInt32.ofNat value.toNat ≠ UInt32.ofNat info0.cidx := by
+    intro equality
+    have natEquality := uint32_ofNat_inj_of_lt valueBound32 tag0Bound32 equality
+    exact different (natEquality.symm.trans selected)
+  let machine := fun n state =>
+    targetStepWithTerminal isAtomic trace terminal classify targetModule env n state
+  let branchFrames := StructuredWasmFrame.label 0 ls.values [] ::
+    .label 0 ls.values outer :: before.frames
+  let after : StructuredWasmState Host :=
+    ⟨before.store, .running ls then1, branchFrames⟩
+  have targetRun : atTime machine before 8 = .inr after := by
+    rw [beforeShape, programEq]
+    simpa [machine, after, branchFrames, tagMiss, tagHit, nestedEq] using
+      (scalarUInt8_twoCase_second_exec isAtomic trace terminal classify targetModule env
+        getAtomic constAtomic eqAtomic (actual := UInt32.ofNat value.toNat)
+        (firstTag := UInt32.ofNat info0.cidx) (secondTag := UInt32.ofNat info1.cidx)
+        (firstBody := then0) (secondBody := then1) (fallback := [.unreachable])
+        (outer := outer) (secondTest := nested) (frames := before.frames)
+        physical tagMiss tagHit nestedEq)
+  have localsEq : caseLocals before = ls := by
+    rw [beforeShape]
+    rfl
+  have runningAfter : after.control = .running (caseLocals before) (then1 ++ []) := by
+    rw [localsEq]
+    simp [after]
+  have sameValues :
+      (match before.control with | .running locals _ => locals.values | _ => []) = stack := by
+    rw [beforeShape]
+    exact values
+  have branchImageActual : CodeImage mod tables seed ctx source fn
+      (none :: none :: labels) stack [] branchFrames view event
+      {st with control := .code scope body1} after := by
+    exact CodeImage.reenter_case_body current ctrl rfl adapted1 rfl
+      runningAfter rfl sameValues
+  have branchImage : CodeImage mod tables seed ctx source fn
+      (none :: none :: labels) stack []
+      (.label 0 (caseLocals before).values [] ::
+        .label 0 (caseLocals before).values outer :: before.frames) view event
+      {st with control := .code scope body1} after := by
+    simpa [branchFrames, localsEq] using branchImageActual
+  exact ⟨sourceStep, ⟨advanceOfTime (world := fun s => s.host.runtime.world) law
+    (by omega) targetRun branchImage time⟩⟩
 
 end FirTalos.HostedSteps
