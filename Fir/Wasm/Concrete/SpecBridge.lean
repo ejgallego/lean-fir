@@ -369,7 +369,7 @@ private theorem readUInt32_of_bytes_eq {m₁ m₂ : LinearMemory} {off : Nat}
   have h0 : m₂.readByte off = m₁.readByte off := by simpa using hBytes 0 (by decide)
   rw [h0, hBytes 1 (by decide), hBytes 2 (by decide), hBytes 3 (by decide)]
 
-private theorem readWord32_of_bytes_eq {m₁ m₂ : LinearMemory} {off : Nat}
+theorem readWord32_of_bytes_eq {m₁ m₂ : LinearMemory} {off : Nat}
     (hBytes : ∀ k, k < 4 → m₂.readByte (off + k) = m₁.readByte (off + k)) :
     m₂.readWord32 off = m₁.readWord32 off := by
   unfold LinearMemory.readWord32
@@ -396,7 +396,7 @@ private theorem headerRead_of_bytes_eq {m₁ m₂ : LinearMemory} {addr : Word32
       hWord headerAux2Offset (by decide),
       hWord headerAux3Offset (by decide)]
 
-private theorem readLiveHeader_of_bytes_eq {s₁ s₂ : MemoryState} {addr : Word32} {hdr : Header}
+theorem readLiveHeader_of_bytes_eq {s₁ s₂ : MemoryState} {addr : Word32} {hdr : Header}
     (hSize : s₁.memory.size ≤ s₂.memory.size)
     (hRead : s₁.readLiveHeader addr = .ok hdr)
     (hBytes : ∀ off, addr.value ≤ off → off < addr.value + headerBytes →
