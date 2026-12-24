@@ -1,10 +1,11 @@
 import FirTalos.HostedModel
 import FirTalos.HostedReadSource
+import FirTalos.HostedInline
 
 /-!
 # Mixed straight-line execution without allocation
 
-Field reads and reference-count tests run the concrete runtime imports.
+Empty constructors, field reads and reference-count tests run the concrete runtime imports.
 Persistent reference-count operations consume no target instructions.
 Neither operation needs spare space at the allocation cursor.
 -/
@@ -32,7 +33,7 @@ variable {mod : Spec.Module} {entry : Name} {input : SourceInput}
   {cache : CacheProjection} {trap : Nat → Wasm.Store Host → HostedOutcome} {time : Nat}
   {store : Wasm.Store Host} {initial : StructuredWasmState Host}
   {ls : Wasm.Locals} {program outer : Wasm.Program} {am : AddrMap}
-  {tables : ClosureTables} {ty : ScalarType}
+  {tables : ClosureTables} {ty : ImpureType}
 
 /-- Runtime operations emitted by a read binding. -/
 inductive ReadOp : RuntimeOp → Prop where
@@ -129,6 +130,11 @@ inductive ReadBody : Spec.Code → Nat → Nat → Prop where
   | literal {d : LCNF.LetDecl .impure} {lit : LCNF.LitValue} {tail : Spec.Code} {n k : Nat}
       (value : d.value = .lit lit) (scalar : ¬∃ p, RuntimeLiteral lit p)
       (rest : ReadBody tail n k) : ReadBody (.let d tail) (n+1) (2+k)
+  | ctor {d : LCNF.LetDecl .impure} {info : LCNF.CtorInfo} {tail : Spec.Code} {n k : Nat}
+      (value : d.value = .ctor info #[]) (tag : info.isRef = false)
+      (bound : info.cidx ≤ WordSize.bits32.maxTaggedPayload)
+      (kept : ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void)
+      (rest : ReadBody tail n k) : ReadBody (.let d tail) (n+1) (2+k)
   | read {d : LCNF.LetDecl .impure} {tail : Spec.Code} {n k : Nat}
       (kind : ReadBinding d) (rest : ReadBody tail n k) :
       ReadBody (.let d tail) (n+1) (3+k)
@@ -157,6 +163,10 @@ theorem ReadBody.unchanged (chain : ReadBody body count cost)
       | nat n => exact False.elim (scalar ⟨_, .nat n⟩)
       | str s => exact False.elim (scalar ⟨_, .str s⟩)
       | _ => exact ih (code := rest) last
+    | ctor rhs _ _ _ _ ih =>
+      obtain ⟨value,rest,head,last,rfl⟩ := compileCode_let_inv ok
+      obtain ⟨_,rfl⟩ := enum_compiled rhs head
+      exact ih (code := rest) last
     | read kind _ ih =>
       obtain ⟨value,rest,head,last,rfl⟩ := compileCode_let_inv ok
       obtain ⟨_,_,_,rfl⟩ := kind.lower head
@@ -191,7 +201,7 @@ private theorem skip_progress (skip : Elided body tail)
       cases evidence.preserved.guard _ _ sourceAt _ wrong
 
 /-- Each successful projection or RC test has three real target steps.
-Inline constants take two. Persistent RC operations reuse the target state. -/
+Constants and immediate tags take two. Persistent RC operations reuse the target state. -/
 theorem ReadBody.run
     (chain : ReadBody body count cost)
     (evidence : Tier1Evidence mod entry oracle (Spec.stickyRcPolicy .bits32)
@@ -199,7 +209,7 @@ theorem ReadBody.run
     (safe : NoLocalFault mod entry oracle input)
     (sourceAt : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n = .inr ⟨.code sc body,[],input.rt⟩)
-    (result : sc.result = some (.scalar ty))
+    (result : sc.result = some ty) (lane : ImmediateReturn ty)
     (compiled : compileCode ctx body = .ok code)
     (emitted : instructions src fn [] code = .ok program)
     (image : LocalImage am sc (fun _ => True) fn ls) (empty : ls.values = [])
@@ -218,10 +228,15 @@ theorem ReadBody.run
           ⟨⟨store.host.runtime.heap,cache store⟩,c⟩) := by
   induction chain generalizing n time sc ls ctx code program with
   | done x =>
-    exact (ScalarBody.done x).run evidence sourceAt result compiled emitted image empty targetAt
+    exact lane.run safe sourceAt result compiled emitted image empty targetAt
   | @literal d lit tail count cost rhs scalar _ ih =>
     obtain ⟨v,out,rest,last,reached,compiledRest,emittedRest,⟨complete⟩,stack,later⟩ :=
       inline_literal_step rhs scalar evidence sourceAt compiled emitted image targetAt
+    rw [show n + (count+1) = n + 1 + count by omega, ← Nat.add_assoc time 2 cost]
+    exact ih reached result compiledRest emittedRest complete (stack.trans empty) later
+  | @ctor d info tail count cost rhs tag bound kept _ ih =>
+    obtain ⟨v,out,rest,last,reached,compiledRest,emittedRest,⟨complete⟩,stack,later⟩ :=
+      enum_step rhs tag bound kept safe sourceAt compiled emitted image adapted resolved ready targetAt
     rw [show n + (count+1) = n + 1 + count by omega, ← Nat.add_assoc time 2 cost]
     exact ih reached result compiledRest emittedRest complete (stack.trans empty) later
   | @join j p x count cost params kept _ ih =>
@@ -286,7 +301,7 @@ theorem ReadBody.behavior
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
-    (scalar : ImpureType.ofExpr? decl.type = some (.scalar ty))
+    (repr : ImpureType.ofExpr? decl.type = some ty) (lane : ImmediateReturn ty)
     (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
     (empty : art.artifact.symbolic.initializers = #[])
     (services : HostServices) (tgt : TargetOracle)
@@ -309,12 +324,12 @@ theorem ReadBody.behavior
   cases lookup
   obtain ⟨t,result,entered⟩ :=
     regular_start (oracle := oracle) accepted found regular isCode inputs
-  rw [scalar] at result
+  rw [repr] at result
   cases result
   have lower := chain.lowered art accepted found regular isCode
   have unique := checkedModule_declarationParams_nodup (accepted_start accepted).1 found
   obtain ⟨order,compiled⟩ := regular_lower unique isCode lower
-  obtain ⟨image⟩ := entry_locals (ty := .scalar ty) order unique inputs args translated
+  obtain ⟨image⟩ := entry_locals (ty := ty) order unique inputs args translated
   unfold FirTalos.function at translated
   cases prog : instructions art.artifact.symbolic art.exportSymbol.symbolicFunction []
       art.exportSymbol.symbolicFunction.body with
@@ -327,7 +342,7 @@ theorem ReadBody.behavior
       (outer := functionTerminal art.artifact.symbolic art.exportSymbol.symbolicFunction)
       (store := entryStore art.artifact init (services.externals tgt))
       (cache := fun _ => init.state.caches) (trap := services.trap tgt)
-      evidence safe entered rfl compiled prog image rfl related.heap
+      evidence safe entered rfl lane compiled prog image rfl related.heap
       art.artifact.adaptedFromSource resolved rfl rfl
     refine ⟨v,c,am,final,immediate,val,related,?_⟩
     intro out

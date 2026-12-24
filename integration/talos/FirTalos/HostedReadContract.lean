@@ -30,9 +30,9 @@ private theorem refines_empty_fault {out : TargetBehavior}
 
 variable {mod : Spec.Module} {entry : Name} {entries : Array Name}
   {oracle : Spec.ExternalOracle .bits32} {decl : Spec.Decl} {body : Spec.Code}
-  {hosts : FirTalos.Concrete.ResolvedHosts} {ty : ScalarType} {count cost : Nat}
+  {hosts : FirTalos.Concrete.ResolvedHosts} {ty : ImpureType} {count cost : Nat}
 
-/-- Every accepted read-only entry with a scalar result meets the
+/-- Every accepted read-only entry with an immediate result meets the
 contract in an arbitrary compiled module with resolved imports and no
 initializer slots. No shape or spare-space assumption on inputs is needed. -/
 theorem ReadBody.meetsContract
@@ -42,7 +42,7 @@ theorem ReadBody.meetsContract
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body)
-    (scalar : ImpureType.ofExpr? decl.type = some (.scalar ty))
+    (repr : ImpureType.ofExpr? decl.type = some ty) (lane : ImmediateReturn ty)
     (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
     (empty : art.artifact.symbolic.initializers = #[])
     (services : HostServices) (tgt : TargetOracle)
@@ -74,7 +74,7 @@ theorem ReadBody.meetsContract
       subst out
       exact fits _ _ _ run
     obtain ⟨v,c,am,final,immediate,val,related,runs⟩ :=
-      chain.behavior art accepted admissible found regular isCode scalar resolved empty
+      chain.behavior art accepted admissible found regular isCode repr lane resolved empty
         services tgt legal safe start
     obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
       accepted legal.args legal.owned admissible

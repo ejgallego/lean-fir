@@ -203,6 +203,14 @@ private theorem ReadBody.physical (chain : ReadBody body count cost)
     cases push with
     | i32 => exact .i32 _ (.save i (ih last post))
     | i64 => exact .i64 _ (.save i (ih last post))
+  | ctor rhs tag bound _ _ ih =>
+    obtain ⟨value,rest,head,last,rfl⟩ := compileCode_let_inv compiled
+    obtain ⟨first,tail,pre,post,rfl⟩ := split_program emitted
+    obtain ⟨k,rfl⟩ := enum_compiled rhs head
+    obtain ⟨id,dest,called,_,rfl⟩ := adapted_call_set pre
+    obtain ⟨imp,imported,chosen,_,_⟩ := resolved_call
+      (hf := allocCtorFn _ #[] k) adapted resolved called rfl
+    exact .call imported chosen (enum_safe tag bound k) (.save dest (ih last post))
   | read kind _ ih =>
     obtain ⟨value,rest,head,last,rfl⟩ := compileCode_let_inv compiled
     obtain ⟨first,tail,pre,post,rfl⟩ := split_program emitted
