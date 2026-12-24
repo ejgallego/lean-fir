@@ -19,6 +19,7 @@ import FirTalos.Correctness.StructuredWasmCall
 import FirTalos.ConcreteResidentRelease
 import FirTalos.ConcreteRootResult
 import FirTalos.VerticalSliceBits32
+import FirTalos.ControlReusePreservedScalar
 
 /-!
 Non-draft Blueprint verification umbrella importing the promoted FIR v2 core

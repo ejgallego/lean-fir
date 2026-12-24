@@ -7,6 +7,7 @@ import Fir.Wasm.Bits32
 import Fir.Wasm.Concrete.ReferenceCountCorrectness
 import FirTalos.ConcreteResidentRelease
 import FirTalos.VerticalSliceBits32
+import FirTalos.ControlReusePreservedScalar
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -63,11 +64,24 @@ control invariant over the covered instruction forms, `WellOwned.safe` and
 unconditionally along the execution path.
 :::
 
-:::theorem "v2-source-preservation" (parent := "frontier") (owner := "semantics") (uses := "typed-impure-program-checker, v2-step-accounting, v2-source-execution, v2-ownership-soundness, v2-ghost-open-slot-heapwf, v2-sticky-rc-semantics, v2-source-meter-oracle")
-*Open obligation (Track A4):* Build a total executable ownership checker
-inferring/checking live variable roles (`Backed` loans, host-roots frame for
-borrowed entry params, literals, enum constructors) with a soundness proof into
-`WellOwned` audited across all 443 corpus entries.
+:::theorem "v2-ownership-checker" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.checkOwnership, Fir.LeanIR.Spec.checkOwnership_sound, Fir.LeanIR.Spec.source_preservation, Fir.LeanIR.Spec.checked_executes")
+Total executable ownership checker certifying `Module.WF`, `WellOwned`, and
+entry ownership automatically at both `bits32` and `bits64` (Track A4,
+accepting 326/443 corpus entries / 560/725 cases): given caller-supplied
+`EntryArgs`, `Owned` at start (with host-held shares `base`), and an admissible
+leaf oracle, `source_preservation` and `checked_executes` yield `Guided.stepUse`
+and unique safe public `Fir.Compiler.Behavior` with zero user-supplied
+invariant. *Current A4 scope (extended in Track A5):* branch-free bodies, no
+recursion (every accepted program terminates), no projections, destructive
+updates, or closures, and an empty initialization schedule.
+:::
+
+:::theorem "v2-source-preservation" (parent := "frontier") (owner := "semantics") (uses := "typed-impure-program-checker, v2-step-accounting, v2-source-execution, v2-ownership-soundness, v2-ownership-checker, v2-ghost-open-slot-heapwf, v2-sticky-rc-semantics, v2-source-meter-oracle")
+*Open obligation (Track A5):* Extend `checkOwnership` with guarded coinduction
+(self/mutual recursion, `Role.loan extra`), branching (`cases`, `jp`/`jmp`,
+`unreach`), projections (`oproj`/`uproj`/`sproj`, `unbox`), destructive updates,
+and CompCert safe-step preservation (`tier1_preservation`) across Tier 1
+ExplicitRC output.
 :::
 
 # Track B: Pure Wasm32 migration (retiring `wasm32-lean64`)
@@ -116,11 +130,25 @@ resident linking); (3) the verified pipeline stops at `lower` followed by
 `adapt` (prior to Tier 3 resident linking and binary encoding).
 :::
 
-:::theorem "control-reuse-preserved-scalar" (parent := "frontier") (owner := "wasm32") (tags := "program-instance, retain-control") (uses := "bits32-vertical-slice")
-*Open control (Track C):* End-to-end differential and proof control for
-`ExpandResetReuse` preserving an unchanged scalar/usize field while modifying
-another (and omitting self-`oset` on unchanged object fields), verified against
-`lcnf-c-wasm` on both exclusive and shared paths.
+:::theorem "control-reuse-preserved-scalar" (parent := "frontier") (owner := "wasm32") (tags := "program-instance, retain-control") (lean := "Fir.Compiler.ControlReusePreservedScalar.reuseProgram_has_isShared, Fir.Compiler.ControlReusePreservedScalar.reuseProgram_omits_self_oset, Fir.Compiler.ControlReusePreservedScalar.reuseExclusive_omits_alloc_and_preserved_writes, Fir.Compiler.ControlReusePreservedScalar.reuseCommonJoin_writes_only_modS, Fir.Compiler.ControlReusePreservedScalar.reuseShared_allocates_copies_and_decs, Fir.Compiler.ControlReusePreservedScalar.reuseWasmModule_lowered, FirTalos.ControlReusePreservedScalar.reuseAdaptedModule_adapted, FirTalos.ControlReusePreservedScalar.reuseCompiledArtifact, FirTalos.ControlReusePreservedScalar.reuse_artifactRefines, FirTalos.ControlReusePreservedScalar.reuse_noExhaustionWithinHeadroom, FirTalos.ControlReusePreservedScalar.reuseValidCut_sound, FirTalos.ControlReusePreservedScalar.reuse_witness_exclusive_inplace, FirTalos.ControlReusePreservedScalar.reuse_witness_shared_alloc, FirTalos.ControlReusePreservedScalar.reuse_witness_frozen_shared, FirTalos.ControlReusePreservedScalar.reuse_witness_shared_exhausted, FirTalos.ControlReusePreservedScalar.reuse_witness_headroom_non_vacuous")
+End-to-end `bits32` `ExpandResetReuse` proof control (Track C2 landed, wired
+into `FirTalos.lean`): compiles the real Lean record updater `updateReuseBox`
+through `Fir.Compiler.Lcnf.compileEntry`, `Spec.checkModule .bits32`,
+`Fir.Wasm.lower`, `Fir.Wasm.validateModule`, and `FirTalos.adapt`, verifying
+that the captured LCNF emits `isShared`, omits self-`oset` on slot 0, omits
+unchanged `uset`/`sset` in the exclusive reuse arm, and updates only `modS` in
+the common join. Proves `ArtifactRefines`, `NoExhaustionWithinHeadroom` (0
+extra bytes exclusive, 48 bytes shared/sticky-frozen), strict
+`reuseValidCut_sound` (`requested = 48 ∧ available < 48` tied to `.call 6` and
+fixed `reuseCtorInfo`), and five non-vacuous witnesses (exclusive in-place,
+shared allocation, sticky-frozen `0x80000000` shared, shared heap exhaustion,
+and headroom non-vacuity). *(Separate differential check on a similar
+`MixedReuseRecord` lives in `integration/lcnf-c-wasm/check-expand-reset-reuse.sh`.)*
+*Target and input limits:* (1) same `lower` → `adapt` Concrete-hosted runtime
+model (`memory := none`, no resident linking or binary encoding) as
+`bits32-vertical-slice`; (2) `ReuseLegalInput` admits constructor-only heaps
+whose `obj` field holds small `Nat` immediates or constructors of small
+immediates (no big `Nat` or `String` cells in the heap).
 :::
 
 :::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "bits32-vertical-slice")
