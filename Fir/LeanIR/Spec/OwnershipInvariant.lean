@@ -75,10 +75,10 @@ theorem collapse (all : ∀ s c, R base s c → Ready R m base s c) :
 abbrev cut (γ : Locals a) : Cut a := ⟨γ,noSlots⟩
 
 structure Stack (m : Module) (base : List Location) (fr : List (Frame a))
-    (σ : Locals a) : Prop where
+    (σ : Locals a) (fund : List Location := (locals σ base).owned) : Prop where
   aligned : env σ = bindings (.ret .erased) fr
   saved : ∀ r, savedRoots m fr r = r
-  loans : ∀ i ∈ (locals σ base).borrowed, i ∈ (locals σ base).owned
+  loans : ∀ i ∈ (locals σ base).borrowed, i ∈ fund
 
 def Returns (R : Assumptions a tier) (m : Module) (base : List Location) (fr : List (Frame a)) (σ : Locals a)
     (t : ImpureType) : Prop :=
@@ -100,12 +100,12 @@ theorem splitRoots (γ σ : Locals a) (base : List Location) :
     cases b with
     | mk x v r => cases r <;> cases e : v.loc? <;> simp [locals,e,ih.1,ih.2]
 
-theorem Stack.align (stack : Stack m base fr σ) (eq : sc.env = env γ) :
+theorem Stack.align {fund} (stack : Stack m base fr σ fund) (eq : sc.env = env γ) :
     Aligned (γ ++ σ) (.code sc k) fr := by
   change env (γ ++ σ) = sc.env ++ bindings (.ret .erased) fr
   rw [eq,← stack.aligned]; exact List.map_append
 
-theorem Stack.owners (stack : Stack m base fr σ) (γ : Locals a) :
+theorem Stack.owners {fund} (stack : Stack m base fr σ fund) (γ : Locals a) :
     (codeRoots m fr (γ ++ σ) base).owned = (locals γ (locals σ base).owned).owned := by
   rw [codeRoots,stack.saved]; exact (splitRoots γ σ base).1
 

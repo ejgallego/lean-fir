@@ -75,8 +75,8 @@ theorem branch_run {cs : LCNF.Cases .impure} {st : State a}
         · simp [need,ref] at act
           cases act; exact ⟨fun h => (ref h).elim,rfl⟩
 
-theorem branchAt {cs : LCNF.Cases .impure} {γ σ : Locals a}
-    (stack : Stack m base fr σ) (eq : sc.env = env γ) (read : Reads cs.discr v γ)
+theorem branchAt {fund} {cs : LCNF.Cases .impure} {γ σ : Locals a}
+    (stack : Stack m base fr σ fund) (eq : sc.env = env γ) (read : Reads cs.discr v γ)
     (ty : HasType v t) (total : tier = true ∨ covers t cs.alts)
     (arms : ∀ alt ∈ cs.alts.toList, Ready R m base ⟨.code sc alt.getCode,fr,rt⟩ (cut (γ ++ σ))) :
     Ready R m base ⟨.code sc (.cases cs),fr,rt⟩ (cut (γ ++ σ)) := by

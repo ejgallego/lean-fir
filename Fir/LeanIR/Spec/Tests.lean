@@ -590,6 +590,24 @@ run_cmd Lean.Elab.Command.liftCoreM do
   for a in [WordSize.bits32,.bits64] do
     if let .error reason := checkTier1Ownership a (Module.ofProgram art.program) ``cfgSet then
       throwError "record update at {repr a} failed ownership checking with {reason}"
+def cfgSize (c : Cfg) := c.name.length + c.n
+def allEmpty : List String → Bool | [] => true | x :: xs => x.isEmpty && allEmpty xs
+def total : List Nat → Nat | [] => 0 | x :: xs => x + total xs
+
+inductive Tree where
+  | leaf
+  | node (l : Tree) (v : UInt32) (r : Tree)
+
+def Tree.sum : Tree → UInt32 | .leaf => 0 | .node l v r => l.sum + v + r.sum
+def Tree.depth : Tree → Nat | .leaf => 0 | .node l _ _ => l.depth + 1
+
+run_cmd Lean.Elab.Command.liftCoreM do
+  for e in [``cfgSize,``allEmpty,``total,``Tree.sum,``Tree.depth] do
+    let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry e #[]
+    for a in [WordSize.bits32,.bits64] do
+      if let .error reason := checkTier1Ownership a (Module.ofProgram art.program) e then
+        throwError "field traversal {e} at {repr a} failed ownership checking with {reason}"
+
 end Records
 
 namespace Narrowing

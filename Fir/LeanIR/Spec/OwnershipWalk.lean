@@ -1,111 +1,498 @@
-import Fir.LeanIR.Spec.OwnershipRead
+import Fir.LeanIR.Spec.OwnershipFields
 
-/-! A read-only traversal may forward loans along arbitrary paths in the
-heap. No share is spent and no host call or mutation intervenes. Every
-recursive edge forwards actual loans from the current cut. The terminal
-retain discards the other loans and pays for the returned reference. -/
+/-! Suspended frames can contain field loans. Track the shares at the
+original caller, and a growing set of locations backed by paths from
+those shares. Self calls and leaf calls must restore those paths on
+return. The returned value has a separate share. -/
 namespace Fir.LeanIR.Spec.RC.Walk
-open Lean Lean.Compiler
+open Lean Lean.Compiler Fields
 variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier}
   {f : Name} {d : Decl} {t u result : ImpureType} {k : Code} {x : FVarId}
-  {base fund : List Location} {γ σ : Locals a} {Γ Δ : Context} {v : Value a}
-  {rt : Runtime a} {fr : List (Frame a)} {sc : Scope a}
+  {base anchor fund : List Location} {γ δ σ : Locals a} {Γ Δ : Context} {v : Value a}
+  {rt out : Runtime a} {fr : List (Frame a)} {sc : Scope a} {e : LCNF.LetDecl .impure}
 
-def again (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (result : ImpureType) :
-    Assumptions a tier := ⟨fun b s c => R b s c ∨
-  ∃ (xs : Array (Value a)), ∃ fr rt σ, s = ⟨.call f xs,fr,rt⟩ ∧ c = cut σ ∧
-    Stack m b fr σ ∧ Returns R m b fr σ result ∧ Inputs d.params.toList xs.toList⟩
+def Keeps (R : Assumptions a tier) (m : Module) (base : List Location)
+    (fr : List (Frame a)) (σ : Locals a) (anchor fund : List Location) (t : ImpureType) : Prop :=
+  ∀ v rt, HasType v t → Backing rt.heap anchor fund →
+    Ready R m base ⟨.ret v,fr,rt⟩ (cut σ)
 
-/-- The model's loan index is only used for operand lookup here. The real
-roots are the cut, and every heap step still requires the ordinary rules. -/
+def Call (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (t : ImpureType)
+    (b : List Location) (s : State a) (c : Cut a) : Prop :=
+  ∃ (xs : Array (Value a)), ∃ fr rt σ anchor fund, s = ⟨.call f xs,fr,rt⟩ ∧ c = cut σ ∧
+    Stack m b fr σ fund ∧ Keeps R m b fr σ anchor fund t ∧ Inputs d.params.toList xs.toList ∧
+    (∀ i ∈ anchor, i ∈ (locals σ b).owned) ∧ Backing rt.heap anchor fund ∧
+    (∀ i ∈ (actuals d.params.toList xs.toList {}).borrowed, i ∈ fund)
+
+def Recur (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (t : ImpureType) : Prop :=
+  ∀ b s c, Call R m f d t b s c → R b s c
+
 def Segment (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
     (Γ : Context) (k : Code) : Prop :=
-  ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
-    ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a) (fund : List Location),
-      Models fund Γ γ → sc.env = env γ → sc.result = some result → sc.joins = [] →
-      (locals γ (locals σ base).owned).owned = (locals σ base).owned →
-      Ready (again R m f d result) m base ⟨.code sc k,fr,rt⟩ (cut (γ ++ σ))
+  Recur R m f d result → ∀ {base fr σ anchor fund}, Stack m base fr σ fund →
+    Keeps R m base fr σ anchor fund result → (∀ i ∈ anchor, i ∈ (locals σ base).owned) →
+    ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a), Models fund Γ γ → sc.env = env γ →
+      sc.result = some result → Backing rt.heap anchor fund →
+      Ready R m base ⟨.code sc k,fr,rt⟩ (cut (γ ++ σ))
 
 theorem choose {cs : LCNF.Cases .impure} (soft : tier = true)
     (get : access .read cs.discr Γ = some (t,Δ))
     (arms : ∀ alt ∈ cs.alts.toList, Segment R m f d result Γ alt.getCode) :
     Segment R m f d result Γ (.cases cs) := by
-  intro base fr σ stack cont rt sc γ fund model eq res joins empty
+  intro again base fr σ anchor fund stack cont root rt sc γ model eq res back
   obtain ⟨v,_,read,ty,_⟩ := access_sound model get
   exact branchAt stack eq read ty (.inl soft) fun alt mem =>
-    arms alt mem stack cont rt sc γ fund model eq res joins empty
+    arms alt mem again stack cont root rt sc γ model eq res back
 
-private theorem widen (model : Models fund Γ γ) (ls : List Location) :
-    Models (ls ++ fund) Γ γ := by
-  induction model with
-  | nil => exact .nil
-  | cons ty held _ ih => exact .cons ty (fun h i pt => List.mem_append_right _ (held h i pt)) ih
+/-- A field path can only be extended from a live loan. Shadowing stops
+the search even if the older binding was also a loan. -/
+def lent (x : FVarId) : Context → Bool
+  | [] => false
+  | b::bs => if x == b.name then match b.role with | .loan _ => true | _ => false
+    else lent x bs
 
-theorem field {e : LCNF.LetDecl .impure} {i : Nat}
+theorem lent_ok (model : Models fund Γ γ) (read : Reads x v γ) (src : lent x Γ) :
+    ∀ i, pointsTo v i → i ∈ fund := by
+  induction read generalizing Γ with
+  | @here role rest _ =>
+    cases model with
+    | cons _ loan _ =>
+      apply loan
+      cases role <;> simp [lent,Role.borrows] at *
+  | @there b rest ne _ ih =>
+    cases model with
+    | cons _ _ model => exact ih model (by simpa [lent,Ne.symm ne] using src)
+
+theorem field {i : Nat}
     (soft : tier = true) (rhs : e.value = .oproj i x) (ty : ImpureType.ofExpr? e.type = some t)
-    (small : t ≠ .erased ∧ t ≠ .void) (use : access .read x Γ = some (u,Δ))
+    (small : t ≠ .erased ∧ t ≠ .void) (use : access .read x Γ = some (u,Δ)) (src : lent x Γ)
     (tail : Segment R m f d result (⟨e.fvarId,t,.loan⟩ :: Γ) k) :
     Segment R m f d result Γ (.let e k) := by
-  intro base fr σ stack cont rt sc γ fund model eq res joins empty
+  intro again base fr σ anchor fund stack cont root rt sc γ model eq res back
   obtain ⟨v,_,read,_⟩ := access_sound model use
   apply projectAt soft rhs ty small stack eq read
-  intro w val _
-  apply tail stack cont rt (boundScope sc e.fvarId w) _ (tokens w ++ fund) (.cons val ?_ (widen model _))
-    (congrArg ((e.fvarId,w) :: ·) eq) res joins
-  · cases h : w.loc? <;> simp [locals,h,empty]
-  · intro _ i pt; simp [tokens,show w.loc? = some i from pt]
+  intro w val fact
+  let more := tokens w ++ fund
+  have stack' : Stack m base fr σ more :=
+    ⟨stack.aligned,stack.saved,fun _ h => List.mem_append_right _ (stack.loans _ h)⟩
+  apply tail again stack' (fun v rt ty h => cont v rt ty (fun _ m => h _ (List.mem_append_right _ m)))
+    root rt (boundScope sc e.fvarId w) _ (.cons val ?_ (extendFund model _))
+    (congrArg ((e.fvarId,w) :: ·) eq) res
+  · intro l mem
+    rcases List.mem_append.mp mem with here | prev
+    · obtain ⟨q,c,ptr,old,lc,edge,_⟩ := fact
+      exact .field (back q (lent_ok model read src _ ptr)) old lc edge (by simpa [tokens,pointsTo] using here)
+    · exact back l prev
+  · intro _ i pt; simp [more,tokens,show w.loc? = some i from pt]
 
-private theorem discard (model : Models fund Γ γ) (b : List Location) :
-    ∃ Δ δ, Models b Δ δ ∧ env δ = env γ ∧ spent Δ ∧ (locals δ b).owned = b := by
-  induction model with
-  | nil => exact ⟨_,_,.nil,rfl,rfl,rfl⟩
-  | @cons x v t r Γ γ ty _ _ ih =>
-    obtain ⟨Δ,δ,post,eq,done,empty⟩ := ih
-    exact ⟨⟨x,t,.moved⟩::Δ,_,.cons ty (fun h => h.elim) post,congrArg ((x,v) :: ·) eq,
-      by simpa [spent] using done,empty⟩
+theorem changeBase (γ : Locals a) (b : List Location) :
+    (locals γ b).owned = (locals γ []).owned ++ b ∧
+    (locals γ b).borrowed = (locals γ []).borrowed := by
+  induction γ with
+  | nil => exact ⟨rfl,rfl⟩
+  | cons bnd γ ih =>
+    cases bnd with
+    | mk x v r => cases r <;> cases e : v.loc? <;> simp [locals,e,ih.1,ih.2]
 
-private theorem claim (model : Models fund Γ γ) (read : Reads x v γ) (ty : HasType v t)
-    (b : List Location) :
-    ∃ Θ δ E, Models b Θ δ ∧ env δ = env γ ∧ (locals δ b).owned = tokens v ++ b ∧
-      access .spend x Θ = some (t,E) ∧ spent E := by
-  induction read generalizing Γ with
-  | here =>
-    cases model with
-    | cons _ _ post =>
-      obtain ⟨Δ,δ,post,eq,done,empty⟩ := discard post b
-      refine ⟨⟨x,t,.own 0⟩::Δ,_,⟨x,t,if Check.mayHeap t then .moved else .own 0⟩::Δ,
-        post.own x ty,congrArg ((x,v) :: ·) eq,by rw [ownTokens,empty],?_,?_⟩
-      · simp [access,adjust]
-      · cases ht : Check.mayHeap t <;> simpa [spent,ht] using done
-  | @there bnd rest ne _ ih =>
-    cases model with
-    | @cons y w s r Γ γ val _ post =>
-      obtain ⟨Θ,δ,E,good,eq,paid,use,done⟩ := ih post
-      refine ⟨⟨y,s,.moved⟩::Θ,_,⟨y,s,.moved⟩::E,.cons val (fun h => h.elim) good,
-        congrArg ((y,w) :: ·) eq,paid,?_,by simpa [spent] using done⟩
-      have diff : x ≠ y := Ne.symm ne
-      simp [access,diff,use]
+theorem anchors (stack : Stack m base fr σ fund) (γ : Locals a)
+    (root : ∀ i ∈ anchor, i ∈ (locals σ base).owned) :
+    ∀ i ∈ anchor, i ∈ (codeRoots m fr (γ ++ σ) base).owned := by
+  rw [stack.owners,(changeBase γ _).1]
+  exact fun _ h => List.mem_append_right _ (root _ h)
 
-theorem finishLoan {check : Bool} (get : access .read x Γ = some (t,Δ))
-    (valid : rcType t check) (fit : fits t result) :
-    Segment R m f d result Γ (.inc x 1 check false (.return x)) := by
-  intro base fr σ stack cont rt sc γ fund model eq res joins empty
-  obtain ⟨v,_,read,ty,_⟩ := access_sound model get
-  obtain ⟨Θ,δ,E,good,same,paid,use,done⟩ := claim model read ty (locals σ base).owned
+theorem dest {h : Heap a} (stack : Stack m base fr σ fund) (model : Models fund Γ γ)
+    (eq : sc.env = env γ) (root : ∀ i ∈ anchor, i ∈ (locals σ base).owned)
+    (back : Backing h anchor fund) :
+    Destination m base h sc fr (γ ++ σ) := by
+  refine ⟨fun _ => stack.align eq,fun i mem => ?_⟩
+  rw [codeRoots,stack.saved,(splitRoots γ σ base).2] at mem
+  have loan := (List.mem_append.mp mem).elim (Fields.loans model i) (stack.loans i)
+  exact widen (r := {owned := anchor}) (anchors stack γ root) (back i loan)
+
+theorem afterRC {h : Heap a} {r : Roots} (sg : Subgraph rt.heap h)
+    (sub : ∀ i ∈ anchor, i ∈ r.owned) (ok : Maintained m h noSlots r.shares)
+    (back : Backing rt.heap anchor fund) : Backing h anchor fund := by
+  intro i mem
+  apply nextBacked sg (fun _ h => h) (back _ mem)
+  exact fun _ b => (widen (s := r) sub b).live sg ok
+
+theorem release {check : Bool}
+    (get : access .spend x Γ = some (t,Δ)) (valid : rcType t check)
+    (tail : Segment R m f d result Δ k) : Segment R m f d result Γ (.dec x 1 check false none k) := by
+  intro again base fr σ anchor fund stack cont root rt sc γ model eq res back
+  obtain ⟨v,δ,read,ty,post,same,_,move⟩ := access_frame (locals σ base).owned model get
+  obtain ⟨obj,guard⟩ := rc_repr ty valid
   have op := operand read eq
-  have al := eq.trans same.symm
+  have align := eq.trans same.symm
+  let r := codeRoots m fr (δ ++ σ) base
+  have paid : (codeRoots m fr (γ ++ σ) base).owned.Perm (tokens v ++ r.owned) := by
+    unfold r; rw [stack.owners,stack.owners]; exact move
+  apply ready
+  intro pre p
+  refine ⟨cut (δ ++ σ),.data (.dec ⟨op.lookup,extend read _⟩ obj guard
+    (referenceFields pre.heap) (dest stack post align root back) paid),?_⟩
+  intro o _ next stepEq
+  have run := code_step stepEq
+  simp only [runCode,op.lookup,Bind.bind,Except.bind,ensure,beq_self_eq_true,↓reduceIte] at run
+  cases act : Spec.release rt.heap v check none <;> rw [act] at run
+  · contradiction
+  · cases run
+    have before : Maintained m rt.heap noSlots (Spec.pay r.shares v) := by
+      rw [← tokenShares paid]; exact pre.heap.maintained
+    exact tail again stack cont root _ sc δ post align res
+      (afterRC (Subgraph.release_run act) (anchors stack δ root)
+        (before.release (by simp [Reserved,Closed,noSlots]) act) back)
+
+theorem ret (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier t result)
+    (done : spent Δ) : Segment R m f d result Γ (.return x) := by
+  intro again base fr σ anchor fund stack cont root rt sc γ model eq res back
+  obtain ⟨v,δ,read,ty,post,_,_,move⟩ := access_frame (locals σ base).owned model get
+  have op := operand read eq
+  obtain val | ⟨soft,kind,orig,bad⟩ := edge_type ty fit
+  case inr =>
+    apply readyWith
+    intro pre p
+    exact stopped soft (.result op.lookup (fun _ pt => pre.live (extend read _) pt) res kind orig bad)
+      fun o next h => by
+        simp [step,advance,runCode,op.lookup,res,bad,Bind.bind,Except.bind] at h
+  have check : checkedValue v result = .ok v := val
   apply ready
   intro _ p
-  refine ⟨cut (δ ++ σ),.data (.inc ⟨op.lookup,extend read _⟩ (rc_repr ty valid).1 (by decide)
-    (rc_repr ty valid).2 (stack.dest good al) ?_),?_⟩
-  · rw [stack.owners,stack.owners,paid,empty]
-  · intro o _ next stepEq
-    have run := code_step stepEq
-    simp only [runCode,op.lookup,Bind.bind,Except.bind] at run
-    cases e : retains rt.heap v 1 check <;> rw [e] at run
-    · contradiction
-    · cases run
-      exact (ret use (by simp [edgeFits,fit]) done stack cont _ sc δ good al res (J := []) (by rw [joins]; exact .nil)).mono fun _ _ _ => Or.inl
+  refine ⟨cut σ,.control (.result (v := v) (w := v) ⟨op.lookup,extend read _⟩
+    (by rw [res]; exact check) ⟨stack.aligned,?_⟩),?_⟩
+  · change (locals γ (locals σ base).owned).owned.Perm
+      (tokens v ++ (locals δ (locals σ base).owned).owned) at move
+    have nil := post.allSpent done
+    rw [(changeBase δ _).1] at nil
+    have nocost : (locals δ []).owned = [] := List.append_cancel_right (nil.trans (List.nil_append _).symm)
+    rw [(changeBase δ _).1,nocost,List.nil_append] at move
+    simp only [atCut,State.roots,codeRoots,stack.saved]
+    constructor
+    · rw [(splitRoots γ σ base).1]
+      change ((locals σ base).add v false).owned.Perm _
+      cases e : v.loc? <;> simpa [Roots.add,tokens,e] using move.symm
+    · intro i mem
+      left
+      rw [(splitRoots γ σ base).2]
+      apply List.mem_append_right
+      change i ∈ ((locals σ base).add v false).borrowed at mem
+      cases e : v.loc? <;> simpa [Roots.add,e] using mem
+  · intro o _ next e
+    simp [step,advance,runCode,op.lookup,res,check,Bind.bind,Except.bind,pure,Except.pure] at e
+    subst next; exact cont _ _ val back
+
+theorem scalar {stp : ScalarType} (soft : tier = true) (rhs : ScalarRead e x)
+    (ty : ImpureType.ofExpr? e.type = some (.scalar stp))
+    (accessed : access .read x Γ = some (u,Δ))
+    (tail : Segment R m f d result (bind Γ e (.scalar stp)) k) :
+    Segment R m f d result Γ (.let e k) := by
+  intro again base fr σ anchor fund stack cont root rt sc γ model eq res back
+  obtain ⟨v,_,read,_⟩ := access_sound model accessed
+  have op := operand read eq
+  apply readyWith
+  intro pre p
+  by_cases ok : ReadShape rt.heap v (.scalar stp) e.value
+  · obtain ⟨w,val,run⟩ := scalar_run (m := m) (p := p) (fr := fr) (k := k) rhs ty op.lookup ok
+    have align : (boundScope sc e.fvarId w).env = env (⟨e.fvarId,w,.own 0⟩ :: γ) :=
+      congrArg ((e.fvarId,w) :: ·) eq
+    have post := model.own e.fvarId val
+    apply readOnly run (stack.align align) _ (tail again stack cont root _ _ _ post align res back) soft pre
+    · simp only [codeRoots,stack.saved,List.cons_append,locals,val.noLoc rfl]
+      exact ⟨.refl _,fun _ mem => .inl mem⟩
+  · refine stopped soft (.read op.lookup (fun _ pt => pre.live (extend read _) pt)
+      (.inr (rhs.imp_right fun h => h.imp_right Or.inl)) ty ok) ?_
+    exact fun o next h => ok (scalar_inv rhs ty op.lookup (code_step h)).1
+
+theorem retain {n check} (use : access (.inc n) x Γ = some (t,Δ)) (valid : rcType t check)
+    (tail : Segment R m f d result Δ k) : Segment R m f d result Γ (.inc x (n+1) check false k) := by
+  intro again base fr σ anchor fund stack cont root rt sc γ model eq res back
+  obtain ⟨v,δ,read,ty,post,same,_,move⟩ := access_frame (locals σ base).owned model use
+  obtain ⟨obj,guard⟩ := rc_repr ty valid
+  have op := operand read eq
+  have align := eq.trans same.symm
+  let r := codeRoots m fr (γ ++ σ) base
+  let s := codeRoots m fr (δ ++ σ) base
+  have paid : s.owned.Perm (tokens v (n+1) ++ r.owned) := by
+    unfold s r; rw [stack.owners,stack.owners]; exact move
+  apply ready
+  intro pre p
+  refine ⟨cut (δ ++ σ),.data (.inc ⟨op.lookup,extend read _⟩ obj (Nat.succ_pos _) guard
+    (dest stack post align root back) paid),?_⟩
+  intro o _ next stepEq
+  have run := code_step stepEq
+  simp only [runCode,op.lookup,Bind.bind,Except.bind] at run
+  cases act : retains rt.heap v (n+1) check <;> rw [act] at run
+  · contradiction
+  · cases run
+    rename_i heap
+    have ok : Maintained m heap noSlots s.shares := by
+      rw [tokenShares paid]; exact pre.heap.maintained.retain act
+    exact tail again stack cont root _ sc δ post align res
+      (afterRC (Subgraph.retain_run act) (anchors stack δ root) ok back)
+
+theorem push {h : Heap a} (c : HeapCell a) (back : Backing h anchor fund) :
+    Backing (h.push c) anchor fund := by
+  have keep {i : Nat} {d : HeapCell a} (get : h[i]? = some d) : (h.push c)[i]? = some d := by
+    have ne := Nat.ne_of_lt (Array.getElem?_eq_some_iff.mp get).choose
+    rw [Array.getElem?_push]; simp [ne,get]
+  intro i mem
+  have proof := back i mem
+  clear mem
+  induction proof with
+  | own h => exact .own h
+  | permanent h => obtain ⟨d,get,lc,per⟩ := h; exact .permanent ⟨_,keep get,lc,per⟩
+  | field _ get lc field pt ih => exact .field ih (keep get) lc field pt
+
+theorem atom (ty : ImpureType.ofExpr? e.type = some u) (fit : fits t u)
+    (rhs : Atomic a m Γ e t) (tail : Segment R m f d result (bind Γ e t) k) :
+    Segment R m f d result Γ (.let e k) := by
+  intro again base fr σ anchor fund stack cont root rt sc γ model eq res back
+  obtain ⟨g,v,rule,effect,val⟩ := rhs rt.heap sc γ σ model eq
+  have ck := fits_sound fit val
+  have post := model.own e.fvarId val
+  have align : (boundScope sc e.fvarId v).env = env (⟨e.fvarId,v,.own 0⟩ :: γ) :=
+    congrArg ((e.fvarId,v) :: ·) eq
+  have more : Backing g anchor fund := by
+    cases effect
+    · exact back
+    · exact push _ back
+  apply ready
+  intro _ p
+  refine ⟨cut ((⟨e.fvarId,v,.own 0⟩ :: γ) ++ σ),.data (.leaf rule ty ck effect
+    (dest stack post align root more) ?_),?_⟩
+  · rw [stack.owners,stack.owners,ownTokens]
+  · intro o _ next act
+    have run := code_step act
+    rw [rule.run ty ck] at run
+    cases run
+    exact tail again stack cont root _ _ _ post align res more
+
+theorem resume (stack : Stack m base fr σ fund)
+    (cont : Keeps R m base fr σ anchor fund result)
+    (root : ∀ i ∈ anchor, i ∈ (locals σ base).owned)
+    (model : Models fund Γ γ) (align : sc.env = env γ) (res : sc.result = some result)
+    (fit : edgeFits tier t u) (again : Recur R m f d result)
+    (tail : Segment R m f d result (bind Γ e (boundType t u)) k) :
+    Keeps R m base (.bind sc e.fvarId u k :: fr) (γ ++ σ) anchor fund t := by
+  intro v rt val back
+  obtain ck | ⟨soft,_,_,bad⟩ := edge_type val fit
+  case inr =>
+    apply readyWith
+    intro _ _
+    exact stopped soft (.bind bad) fun o next h => by
+      simp [step,advance,continueLet,bad,Bind.bind,Except.bind] at h
+  have repr : HasType v (boundType t u) := by unfold boundType; split <;> assumption
+  have post := model.own e.fvarId repr
+  have eq : (boundScope sc e.fvarId v).env = env (⟨e.fvarId,v,.own 0⟩ :: γ) :=
+    congrArg ((e.fvarId,v) :: ·) align
+  unfold HasType at ck
+  apply ready
+  intro _ p
+  refine ⟨cut ((⟨e.fvarId,v,.own 0⟩ :: γ) ++ σ),.control (.resume ck
+    ⟨stack.align eq,?_,?_⟩),?_⟩
+  · change (codeRoots m fr ((⟨e.fvarId,v,.own 0⟩ :: γ) ++ σ) base).owned.Perm
+      ((codeRoots m fr (γ ++ σ) base).add v false).owned
+    rw [stack.owners,ownTokens,← stack.owners]
+    cases h : v.loc? <;> simp [tokens,h,Roots.add]
+  · intro i mem
+    left
+    change i ∈ ((codeRoots m fr (γ ++ σ) base).add v false).borrowed
+    cases h : v.loc? <;> simp [atCut,State.roots,codeRoots,locals,Roots.add,h,stack.saved] at mem ⊢ <;> exact mem
+  · intro o _ next act
+    simp [step,advance,continueLet,ck,Bind.bind,Except.bind,pure,Except.pure] at act
+    subst next; exact tail again stack cont root _ _ _ post eq res back
+
+theorem hostBacking {q : Request a} {caller : Roots} {oracle : ExternalOracle a}
+    (adm : ExternalOracle.Admissible m oracle) (rule : HostRule m q)
+    (init : Ownership m rt (requestRoots caller q) noSlots)
+    (sub : ∀ i ∈ anchor, i ∈ caller.owned) (back : Backing rt.heap anchor fund)
+    (run : external oracle q rt = .ok (out,v)) : Backing out.heap anchor fund := by
+  unfold external at run
+  simp only [rule.leaf,Bool.false_eq_true,↓reduceIte] at run
+  obtain ⟨reply,resp,run⟩ := bind_ok run
+  cases reply with
+  | refuse | panic => contradiction
+  | ok u h w report =>
+    have post := adm.preserves rt caller q noSlots rule.valid init (fun _ _ _ => rfl)
+      u h w report (Except.ok.inj resp)
+    have keep : Backing h anchor fund := by
+      intro i mem
+      suffices Protected rt.heap noSlots caller q i ∧ Backed h {owned := anchor} i from this.2
+      have b := back i mem
+      clear mem
+      induction b with
+      | own own => exact ⟨.root (.inl (sub _ own)),.own own⟩
+      | permanent per =>
+        obtain ⟨c,get,lc,per⟩ := per
+        have prot : Protected rt.heap noSlots caller q _ := .permanent get lc (.inl per)
+        obtain ⟨d,old,ld,_,pe,_⟩ := post.immutable _ c get lc prot
+        exact ⟨prot,.permanent ⟨_,old,ld,pe per⟩⟩
+      | field _ old lc field pt ih =>
+        obtain ⟨d,e,ld,obj,_⟩ := post.immutable _ _ old lc ih.1
+        exact ⟨.field ih.1 old lc field rfl pt,.field ih.2 e ld (obj ▸ field) pt⟩
+    obtain ⟨_,_,run⟩ := bind_ok run
+    obtain ⟨_,_,run⟩ := bind_ok run
+    split at run
+    · obtain ⟨_,_,run⟩ := bind_ok run
+      obtain ⟨_,_,run⟩ := bind_ok run
+      obtain ⟨_,_,run⟩ := bind_ok run
+      cases run; exact keep
+    · obtain ⟨_,_,run⟩ := bind_ok run
+      obtain ⟨_,_,run⟩ := bind_ok run
+      cases run; exact keep
+
+def Invoke (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl)
+    (t : ImpureType) (recursive : Bool) : Prop :=
+  ∀ {base fr σ anchor fund}, Stack m base fr σ fund → Keeps R m base fr σ anchor fund t →
+    (∀ i ∈ anchor, i ∈ (locals σ base).owned) → ∀ (xs : Array (Value a)) rt,
+      Inputs d.params.toList xs.toList → Backing rt.heap anchor fund →
+      (recursive → ∀ i ∈ (actuals d.params.toList xs.toList {}).borrowed, i ∈ fund) →
+      Soon R m base ⟨.call f xs,fr,rt⟩ (cut σ)
+
+theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
+    (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
+    (ty : ImpureType.ofExpr? d.type = some t) (kind : d.value = .extern attr)
+    (unique : (d.params.toList.map (·.fvarId)).Nodup)
+    (leaf : isPanicCore f attr = false) (value : (t == .erased || t == .void) = false)
+    (mode : (m.metaOf f).resultMode = .owned) : Invoke R m f d t false := by
+  intro base fr σ anchor fund stack cont root xs rt ok back _
+  let q : Request a := ⟨f,d.params,t,xs,(m.metaOf f).publicIO,attr,.owned⟩
+  have len : d.params.size = xs.size := by simpa using ok.length
+  have host : HostRule m q :=
+    ⟨reg,by simpa [q,Array.isEmpty,len] using ne,
+      ⟨rfl,d,found,kind,rfl,ty,rfl,mode,_,ok.bind,ok.dispatch unique⟩,leaf,value⟩
+  left
+  apply ready
+  intro pre p
+  refine ⟨cut σ,.host q host,?_⟩
+  intro o adm next act
+  change step m p o ⟨.call q.name q.args,fr,rt⟩ = _ at act
+  rw [step,host.advance_eq] at act
+  cases reply : external o q rt with
+  | error fault => rw [reply] at act; cases fault <;> contradiction
+  | ok pair =>
+    obtain ⟨out,v⟩ := pair
+    rw [reply] at act; cases act
+    have init : Ownership m rt (requestRoots (locals σ base) q) noSlots := by
+      have initial := pre.heap
+      simp only [State.roots,stack.saved,Roots.arguments,found] at initial
+      exact initial
+    exact cont v out (host_type host reply) (hostBacking adm host init root back reply)
+
+theorem sameModel (model : Models fund Γ γ) (post : Models fund Γ δ) (eq : env δ = env γ) :
+    δ = γ := by
+  induction model generalizing δ with
+  | nil => cases post; rfl
+  | cons _ _ _ ih =>
+    cases post with
+    | cons _ _ more =>
+      simp only [env,List.map_cons,List.cons.injEq,Prod.mk.injEq] at eq
+      rw [ih more eq.2,eq.1.2]
+
+def lentArgs (Γ : Context) (xs : Array Arg) : Bool :=
+  xs.all fun | .fvar x => lent x Γ | .erased => true
+
+private theorem loans {ps : List Param} {args : List Arg} {vs : List (Value a)}
+    (act : args.mapM sc.arg = .ok vs) (model : Models fund Γ γ)
+    (reads : ∀ x, .fvar x ∈ args → ∃ v, Reads x v γ) (eq : sc.env = env γ)
+    (q : Roots) (i : Nat) (mem : i ∈ (actuals ps vs q).borrowed) :
+    i ∈ q.borrowed ∨ ((i ∈ (locals γ base).owned ++ (locals γ base).borrowed) ∧
+      ((∀ x, .fvar x ∈ args → lent x Γ) → i ∈ fund)) := by
+  induction args generalizing vs ps q with
+  | nil => cases act; cases ps <;> exact .inl mem
+  | cons arg args ih =>
+    rw [List.mapM_cons] at act
+    obtain ⟨w,look,act⟩ := bind_ok act
+    obtain ⟨ws,rest,act⟩ := bind_ok act
+    cases act
+    cases ps with
+    | nil => exact .inl mem
+    | cons p ps =>
+      rcases ih (ps := ps) rest (fun _ h => reads _ (List.mem_cons_of_mem _ h))
+          (q.add w p.borrow) mem with prev | kept
+      · cases b : p.borrow <;> cases e : w.loc? <;> simp [Roots.add,e,b] at prev <;>
+          try exact .inl prev
+        rcases prev with rfl | h
+        · right
+          cases arg with
+          | type => contradiction
+          | erased => cases look; contradiction
+          | fvar y =>
+            obtain ⟨v,rd⟩ := reads y List.mem_cons_self
+            have l : sc.arg (.fvar y) = .ok v := (operand rd eq).lookup
+            rw [l] at look; cases look
+            exact ⟨rd.root e, fun lentAll => lent_ok model rd (lentAll _ List.mem_cons_self) _ e⟩
+        · exact .inl h
+      · exact .inr ⟨kept.1,fun l => kept.2 (fun _ h => l _ (List.mem_cons_of_mem _ h))⟩
+
+theorem send {args : Array Arg} {g : Name} {decl : Decl} {recursive : Bool}
+    (found : m.program.findDecl? g = some decl) (rhs : e.value = .fap g args)
+    (ty : ImpureType.ofExpr? e.type = some u) (fit : edgeFits tier t u)
+    (arg : arguments Γ (callSignature tier decl.params.toList) args.toList = some Γ)
+    (source : recursive → lentArgs Γ args)
+    (invokeProof : Recur R m f d result → Invoke R m g decl t recursive)
+    (tail : Segment R m f d result (bind Γ e (boundType t u)) k) :
+    Segment R m f d result Γ (.let e k) := by
+  intro again base fr σ anchor fund stack cont root rt sc γ model eq res back
+  obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model eq arg
+  have same' := sameModel model post same
+  subst δ
+  have none : ls = [] := by
+    have := move.length_eq
+    simp at this; exact this
+  subst ls
+  let q := locals (γ ++ σ) base
+  obtain ⟨inputs,perm⟩ := pass.edge q
+  have saved : Stack m base (.bind sc e.fvarId u k :: fr) (γ ++ σ) fund := by
+    refine ⟨stack.align (k := k) eq,stack.saved,?_⟩
+    rw [(splitRoots γ σ base).2]
+    exact fun i mem => (List.mem_append.mp mem).elim (Fields.loans model _) (stack.loans _)
+  have seen : ∀ (r : Roots) i, i ∈ (actuals decl.params.toList vs.toList r).borrowed →
+      i ∈ r.borrowed ∨ (i ∈ q.owned ++ q.borrowed ∧ (recursive → i ∈ fund)) := by
+    have act := ops.1
+    rw [Array.mapM_eq_mapM_toList] at act
+    cases h : args.toList.mapM sc.arg with
+    | error => rw [h] at act; contradiction
+    | ok vals =>
+      rw [h] at act; cases act
+      rw [List.toList_toArray]
+      intro r i mem
+      rcases loans (base := (locals σ base).owned) h model (by simpa using ops.2) eq r i mem with old | new
+      · exact .inl old
+      · right
+        refine ⟨?_,fun recur => new.2 (fun x hx => ?_)⟩
+        · unfold q; rw [(splitRoots γ σ base).1,(splitRoots γ σ base).2,← List.append_assoc]
+          exact List.mem_append_left _ new.1
+        · have hs := source recur
+          simp only [lentArgs,Array.all_eq_true_iff_forall_mem] at hs
+          exact hs (.fvar x) (by simpa using hx)
+  apply soon
+  intro _ p
+  refine ⟨cut (γ ++ σ),.control (.send rhs ty (extendArgs ops σ) ⟨saved.aligned,?_⟩),?_⟩
+  · simp only [atCut,State.roots,saved.saved,actual_roots found,codeRoots,stack.saved]
+    refine ⟨perm,?_⟩
+    intro i mem
+    rcases seen q i mem with old | new
+    · exact .inl old
+    · exact (List.mem_append.mp new.1).elim (fun mem => .inr ⟨perm.mem_iff.mpr mem,fun _ => rfl⟩) Or.inl
+  · intro o _ next act
+    have run := code_step act
+    simp [runCode,evalLet,rhs,ty,need,ops.1,Bind.bind,Except.bind,pure,Except.pure] at run
+    subst next
+    rcases inputs with good | ⟨soft,bad⟩
+    · have sub := anchors stack γ root
+      rw [codeRoots,stack.saved] at sub
+      apply invokeProof again saved (resume stack cont root model eq res fit again tail) sub vs rt good back
+      intro recur i mem
+      exact ((seen {} i mem).resolve_left (by simp)).2 recur
+    · left
+      apply readyWith
+      intro _ _
+      exact stopped soft (.argument found bad) fun o next h => by
+        simp [step,advance,invoke,found,need,bad.bindAt [],Bind.bind,Except.bind] at h
+
+theorem self (again : Recur R m f d result) : Invoke R m f d result true := by
+  intro base fr σ anchor fund stack cont root xs rt ok back args
+  exact .inr (again _ _ _ ⟨xs,_,_,_,_,_,rfl,rfl,stack,cont,ok,root,back,args rfl⟩)
 
 private theorem borrowedOnly (ps : List Param) (vs : List (Value a)) (r : Roots)
     (all : ps.all (·.borrow)) :
@@ -128,111 +515,20 @@ private theorem borrowedOnly (ps : List Param) (vs : List (Value a)) (r : Roots)
       rw [(ih _).1,(ih _).2,(ih (Roots.add {} v p.borrow)).2]
       cases e : v.loc? <;> simp [Roots.add,all.1,e]
 
-private theorem loans {ps : List Param} {args : List Arg} {vs : List (Value a)}
-    (act : args.mapM sc.arg = .ok vs)
-    (reads : ∀ x, .fvar x ∈ args → ∃ v, Reads x v γ) (eq : sc.env = env γ)
-    (empty : (locals γ base).owned = base) :
-    ∀ i ∈ (actuals ps vs {}).borrowed, i ∈ base ∨ i ∈ (locals γ base).borrowed := by
-  suffices ∀ (q : Roots) (i), i ∈ (actuals ps vs q).borrowed →
-      i ∈ q.borrowed ∨ i ∈ base ∨ i ∈ (locals γ base).borrowed by
-    simpa using this {}
-  induction args generalizing vs ps with
-  | nil => cases act; cases ps <;> exact fun _ _ mem => .inl mem
-  | cons arg args ih =>
-    rw [List.mapM_cons] at act
-    obtain ⟨w,look,act⟩ := bind_ok act
-    obtain ⟨ws,rest,act⟩ := bind_ok act
-    cases act
-    cases ps with
-    | nil => exact fun _ _ mem => .inl mem
-    | cons p ps =>
-      intro q i mem
-      rcases ih (ps := ps) rest (fun _ h => reads _ (List.mem_cons_of_mem _ h))
-          (q.add w p.borrow) i mem with prev | kept
-      · cases b : p.borrow <;> cases e : w.loc? <;> simp [Roots.add,e,b] at prev <;>
-          try exact .inl prev
-        rcases prev with rfl | h
-        · right
-          cases arg with
-          | type => contradiction
-          | erased => cases look; contradiction
-          | fvar y =>
-            obtain ⟨v,rd⟩ := reads y List.mem_cons_self
-            have l : sc.arg (.fvar y) = .ok v := (operand rd eq).lookup
-            rw [l] at look; cases look
-            simpa [empty] using rd.root (base := base) e
-        · exact .inl h
-      · exact .inr kept
-
-theorem recur {e : LCNF.LetDecl .impure} {args : Array Arg}
-    (found : m.program.findDecl? f = some d) (all : d.params.toList.all (·.borrow))
-    (rhs : e.value = .fap f args) (ty : ImpureType.ofExpr? e.type = some result)
-    (arg : arguments Γ (signature d.params.toList) args.toList = some Δ) :
-    Segment R m f d result Γ (.let e (.return e.fvarId)) := by
-  intro base fr σ stack cont rt sc γ fund model eq res joins empty
-  obtain ⟨vs,_,_,ops,pass,_⟩ := arguments_sound model eq arg
-  obtain ⟨Θ,δ,post,same,done,paid⟩ := discard model (locals σ base).owned
-  have al := eq.trans same.symm
-  have saved := suspend (decl := e) (t := result) (k := .return e.fvarId) stack post al
-  have inputs := (pass.call ({} : Roots)).1
-  have back : ∀ i ∈ (actuals d.params.toList vs.toList {}).borrowed,
-      i ∈ (locals σ base).owned ∨ i ∈ (locals γ (locals σ base).owned).borrowed := by
-    have act := ops.1
-    rw [Array.mapM_eq_mapM_toList] at act
-    cases h : args.toList.mapM sc.arg with
-    | error => rw [h] at act; contradiction
-    | ok vals =>
-      rw [h] at act; cases act
-      rw [List.toList_toArray]
-      exact loans h (by simpa using ops.2) eq empty
-  have after : Body R m result (bind Θ e result) (.return e.fvarId) := by
-    refine ret (t := result) (Δ := ⟨e.fvarId,result,
-      if Check.mayHeap result then .moved else .own 0⟩::Θ) ?_ (by simp [edgeFits,fits]) ?_
-    · simp [bind,access,adjust]
-    · cases h : Check.mayHeap result <;> simpa [spent,h] using done
-  have resumeAt := resume (decl := e) (k := .return e.fvarId) stack cont post al res
-    (show Captured [] sc.joins sc.env by rw [joins]; exact .nil)
-    (show edgeFits tier result result by simp [edgeFits,fits]) (by rw [show boundType result result = result from by simp [boundType]]; exact after)
-  apply soon
-  intro _ p
-  refine ⟨cut (δ ++ σ),.control (.send rhs ty (extendArgs ops σ) ⟨saved.aligned,?_⟩),?_⟩
-  · simp only [atCut,State.roots,saved.saved,stack.saved,actual_roots found]
-    rw [borrowedOnly _ _ _ all,(splitRoots δ σ base).1,paid]
-    refine ⟨by rw [(splitRoots γ σ base).1,empty],?_⟩
-    intro i mem
-    rcases List.mem_append.mp mem with sent | suspended
-    · rcases back i sent with owner | old
-      · exact .inr ⟨owner,fun _ => rfl⟩
-      · left; rw [(splitRoots γ σ base).2]; exact List.mem_append_left _ old
-    · have own := saved.loans i suspended
-      rw [(splitRoots δ σ base).1,paid] at own
-      exact .inr ⟨own,fun _ => rfl⟩
-  · intro o _ next e'
-    have run := code_step e'
-    simp [runCode,evalLet,rhs,ty,need,ops.1,Bind.bind,Except.bind,pure,Except.pure] at run
-    subst next
-    exact .inr (.inr ⟨vs,_,_,_,rfl,rfl,saved,resumeAt,inputs⟩)
-
 private theorem enter (found : m.program.findDecl? f = some d)
     (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
     (ty : ImpureType.ofExpr? d.type = some result) (body : d.value = .code k)
     (all : d.params.toList.all (·.borrow))
     (proof : Segment R m f d result (parameters d.params.toList) k)
-    (stack : Stack m base fr σ) (cont : Returns R m base fr σ result)
-    {xs : Array (Value a)} (ok : Inputs d.params.toList xs.toList) :
-    Ready (again R m f d result) m base ⟨.call f xs,fr,rt⟩ (cut σ) := by
-  let fund := (actuals d.params.toList xs.toList {}).borrowed
+    (again : Recur R m f d result)
+    (stack : Stack m base fr σ fund) (cont : Keeps R m base fr σ anchor fund result)
+    {xs : Array (Value a)} (ok : Inputs d.params.toList xs.toList)
+    (root : ∀ i ∈ anchor, i ∈ (locals σ base).owned) (back : Backing rt.heap anchor fund)
+    (args : ∀ i ∈ (actuals d.params.toList xs.toList {}).borrowed, i ∈ fund) :
+    Ready R m base ⟨.call f xs,fr,rt⟩ (cut σ) := by
   obtain ⟨γ,model,eq,localsEq⟩ := ok.enter (Γ := []) (base := fund) .nil
-    (by rw [borrowedOnly _ _ _ all]; simp [locals,fund])
+    (by rw [borrowedOnly _ _ _ all]; simpa [locals] using args)
   rw [borrowedOnly _ _ _ all] at localsEq
-  have changeBase (γ : Locals a) (b : List Location) :
-      (locals γ b).owned = (locals γ []).owned ++ b ∧
-      (locals γ b).borrowed = (locals γ []).borrowed := by
-    induction γ with
-    | nil => exact ⟨rfl,rfl⟩
-    | cons bnd γ ih =>
-      cases bnd with
-      | mk x v r => cases r <;> cases e : v.loc? <;> simp [locals,e,ih.1,ih.2]
   have nodue := congrArg Roots.owned localsEq
   have lns := congrArg Roots.borrowed localsEq
   simp only [locals,(changeBase γ fund).1,(changeBase γ fund).2,List.append_nil] at nodue lns
@@ -255,25 +551,48 @@ private theorem enter (found : m.program.findDecl? f = some d)
   · intro o _ next e
     simp [step,advance,invoke,found,ok.bind,ty,reg,size,need,ensure,body,Bind.bind,
       Except.bind,pure,Except.pure] at e
-    subst next; exact proof stack cont rt sc γ fund model al rfl rfl empty
+    subst next; exact proof again stack cont root rt sc γ model al rfl back
+
+def Pending (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (t : ImpureType) :
+    Assumptions a tier := ⟨fun b s c => ∃ S : Assumptions a tier,
+      (∀ b s c, S b s c → R b s c ∨ Call S m f d t b s c) ∧ S b s c⟩
+
+theorem liftCall {S : Assumptions a tier} {s : State a} {c : Cut a}
+    (sub : ∀ b s c, R b s c → S b s c) (call : Call R m f d t base s c) :
+    Call S m f d t base s c := by
+  obtain ⟨xs,fr,rt,σ,anchor,fund,run,cutEq,stack,cont,rest⟩ := call
+  exact ⟨xs,fr,rt,σ,anchor,fund,run,cutEq,stack,fun v rt ty h => (cont v rt ty h).mono sub,rest⟩
 
 theorem sound (found : m.program.findDecl? f = some d)
     (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
     (ty : ImpureType.ofExpr? d.type = some result) (body : d.value = .code k)
     (all : d.params.toList.all (·.borrow))
-    (proof : Segment R m f d result (parameters d.params.toList) k) :
+    (proof : ∀ S : Assumptions a tier, Segment S m f d result (parameters d.params.toList) k) :
     Enters R m f d.params result := by
-  intro base fr σ stack cont xs rt ok _
-  have first := enter (rt := rt) found reg ne ty body all proof stack
-    (fun v r h => cont v r (by simpa [ne] using h)) ok
-  refine ⟨Ready (again R m f d result) m base,?_,first⟩
+  let P := Pending R m f d result
+  let Q : Assumptions a tier := ⟨fun b s c => R b s c ∨ Call P m f d result b s c⟩
+  have unroll : ∀ b s c, P b s c → Q b s c := by
+    rintro b s c ⟨S,close,here⟩
+    exact (close b s c here).imp_right (liftCall (fun _ _ _ h => ⟨S,close,h⟩))
+  have roll : ∀ b s c, Q b s c → P b s c :=
+    fun _ _ _ h => ⟨Q,fun _ _ _ h => Or.imp_right (liftCall unroll) h,h⟩
+  have again : Recur P m f d result := fun _ _ _ call => roll _ _ _ (.inr call)
+  intro base fr σ stack cont xs rt ok back
+  have first := enter (rt := rt) found reg ne ty body all (proof P) again stack
+    (anchor := (locals σ base).owned)
+    (fun v r h _ => (cont v r (by simpa [ne] using h)).mono (fun _ _ _ h => roll _ _ _ (.inl h)))
+    ok (fun _ h => h) (fun _ h => .own h) (by
+      rw [borrowedOnly _ _ _ all] at back
+      exact fun _ h => back _ (List.mem_append_left _ h))
+  refine ⟨Ready P m base,?_,first⟩
   intro s c here pre p
   obtain ⟨dst,rule,tail⟩ := ready_step here pre p
   refine ⟨dst,rule,?_⟩
-  intro o adm next e
-  rcases tail o adm next e with ready | ordinary | ⟨_,_,_,_,rfl,rfl,stack,cont,inputs⟩
+  intro o adm next act
+  rcases tail o adm next act with ready | call
   · exact .inl ready
+  rcases unroll _ _ _ call with ordinary | ⟨_,_,_,_,_,_,rfl,rfl,stack,cont,inputs,root,back,args⟩
   · exact .inr ordinary
-  · exact .inl (enter found reg ne ty body all proof stack cont inputs)
+  · exact .inl (enter found reg ne ty body all (proof P) again stack cont inputs root back args)
 
 end Fir.LeanIR.Spec.RC.Walk

@@ -143,9 +143,9 @@ def Projected (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : S
       Ready R m base ⟨.code (boundScope sc d.fvarId w) k,fr,rt⟩
         (cut ((⟨d.fvarId,w,.loan⟩ :: γ) ++ σ))
 
-theorem projectAt (soft : tier = true) (rhs : d.value = .oproj i x)
+theorem projectAt {fund} (soft : tier = true) (rhs : d.value = .oproj i x)
     (ty : ImpureType.ofExpr? d.type = some t) (small : t ≠ .erased ∧ t ≠ .void)
-    (stack : Stack m base fr σ) (eq : sc.env = env γ) (read : Reads x v γ)
+    (stack : Stack m base fr σ fund) (eq : sc.env = env γ) (read : Reads x v γ)
     (tail : ∀ w, HasType w t →
       (∃ l c, pointsTo v l ∧ rt.heap[l]? = some c ∧ c.live ∧ c.object.fields[i]? = some w ∧ ∃ b, c.object = .ctor b) →
       Ready R m base ⟨.code (boundScope sc d.fvarId w) k,fr,rt⟩

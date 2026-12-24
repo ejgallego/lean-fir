@@ -85,7 +85,7 @@ theorem regular (found : m.program.findDecl? f = some d)
       Except.bind,pure,Except.pure] at e
     subst next; exact proof stack (fun v r h => cont v r (by simpa [ne] using h)) rt sc γ model align rfl .nil
 
-private theorem host_type {q : Request a} {o : ExternalOracle a} {rt out : Runtime a}
+theorem host_type {q : Request a} {o : ExternalOracle a} {rt out : Runtime a}
     {v : Value a} (rule : HostRule m q) (run : external o q rt = .ok (out,v)) :
     HasType v q.result := by
   unfold external at run
