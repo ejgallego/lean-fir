@@ -1,6 +1,8 @@
 import Batteries.Tactic.OpenPrivate
 import Fir.Compiler.Contract
+import FirTalos.Binary.ClosedBinary
 import FirTalos.Binary.RoundTrip
+import FirTalos.ConcreteDeclarationValidation
 
 set_option autoImplicit false
 
@@ -8,8 +10,13 @@ namespace FirTalos.Binary.CompilerImports
 
 open Fir.Wasm Fir.Wasm.Emit FirTalos.Binary.BinaryRoundTrip
 open WasmBinaryDecoder
+open FirTalos.Binary.BinaryRoundTrip.ClosedBinary
+open private functionEncodeContext IndexAgreement from FirTalos.Binary.RoundTrip
+open private Context from Fir.Wasm.Emit.Binary
 open private checkPostconditions from Fir.Wasm.Emit.ResidentLinker
 open private encodeCore from Fir.Wasm.Emit.Binary
+open private EncodeIndex EncodeIndex.functionTargets buildEncodeIndex encodeExport
+  from Fir.Wasm.Emit.Binary
 open private validateOutput from Fir.Wasm.Emit.ResidentPanicReport
 open private throw_eq_error from Fir.Wasm.Emit.ResidentPanicReport
 
@@ -83,6 +90,81 @@ theorem encode_success_valid (source : Fir.Wasm.Module) (bytes : ByteArray)
   | error error =>
       simp [encodeCore, valid, Bind.bind, Except.bind] at encoded
   | ok _ => simp
+
+private theorem list_mapM_ok_of_mem {α β ε : Type} (f : α → Except ε β)
+    {xs : List α} {ys : List β} (ok : xs.mapM f = .ok ys) :
+    ∀ x ∈ xs, ∃ y, f x = .ok y := by
+  induction xs generalizing ys with
+  | nil => intro x member; cases member
+  | cons head tail ih =>
+      simp only [List.mapM_cons, Bind.bind, Except.bind] at ok
+      cases headResult : f head with
+      | error error => simp [headResult] at ok
+      | ok headValue =>
+          cases tailResult : tail.mapM f with
+          | error error => simp [headResult, tailResult] at ok
+          | ok tailValues =>
+              intro x member
+              rcases List.mem_cons.mp member with same | member
+              · subst x
+                exact ⟨headValue, headResult⟩
+              · exact ih tailResult x member
+
+private theorem encode_success_exports_haveIndex (source : Fir.Wasm.Module)
+    (bytes : ByteArray) (encoded : Fir.Wasm.Emit.encode source = .ok bytes) :
+    ∀ name ∈ source.exports.toList,
+      (EncodeIndex.functionTargets (buildEncodeIndex source)).get? name ≠ none := by
+  unfold Fir.Wasm.Emit.encode at encoded
+  cases validation : Fir.Wasm.validateModule source with
+  | error error =>
+      simp [encodeCore, validation, Bind.bind, Except.bind] at encoded
+  | ok _ =>
+      cases exports : source.exports.toList.mapM
+          (encodeExport (buildEncodeIndex source)) with
+      | error error =>
+          simp [encodeCore, validation, exports, Bind.bind, Except.bind] at encoded
+      | ok rows =>
+          intro name member
+          obtain ⟨row, rowOk⟩ := list_mapM_ok_of_mem
+            (encodeExport (buildEncodeIndex source)) exports name member
+          unfold encodeExport at rowOk
+          cases target : (EncodeIndex.functionTargets (buildEncodeIndex source)).get? name with
+          | none =>
+              rw [target] at rowOk
+              simp at rowOk
+          | some _ => simp
+
+/-- Validation gives unique declaration names; successful encoding confirms
+each export is indexed. Together with the closed lookup proof this yields
+agreement between encoder and adapter order. -/
+theorem moduleIndexAgreement_of_valid_closed (source : Fir.Wasm.Module)
+    (valid : Fir.Wasm.validateModule source = .ok ()) (closed : source.imports = #[])
+    (bytes : ByteArray) (encoded : Fir.Wasm.Emit.encode source = .ok bytes) :
+    ModuleIndexAgreement source := by
+  have allNames := FirTalos.Concrete.declarationNames_nodup_of_validateModule valid
+  have distinct : (source.functions.toList.map Fir.Wasm.Function.name).Nodup := by
+    have suffix := (List.nodup_append.mp allNames).2.1
+    simpa using suffix
+  obtain ⟨callAgreement, functionAgreement⟩ := closedLookups source closed distinct
+  constructor
+  · intro fn fnMember
+    constructor
+    · intro id
+      simpa [functionEncodeContext] using localLookup fn id
+    · intro target
+      simpa [functionEncodeContext] using callAgreement target
+  · intro name nameMember
+    have tableFound := encode_success_exports_haveIndex source bytes encoded name nameMember
+    have findFound : source.functions.findIdx? (·.name == name) ≠ none := by
+      intro findNone
+      apply tableFound
+      rw [functionAgreement name, findNone]
+    cases found : source.functions.findIdx? (·.name == name) with
+    | none =>
+        exact False.elim (findFound found)
+    | some index =>
+        refine ⟨index, rfl, ?_⟩
+        simpa [closed, found] using functionAgreement name
 
 theorem encodedClosedModule_decodes_withoutImports
     (source : Fir.Wasm.Module) (adapted : FirTalos.AdaptedModule)
@@ -266,7 +348,7 @@ theorem compileBinary_success_has_closed_encoded_module
 adapter on modules satisfying these explicit round-trip side conditions. -/
 def closedModuleAdapterRoundTrip (source : Fir.Wasm.Module) : Prop :=
   ∃ adapted, FirTalos.adapt source = .ok adapted ∧
-    ModuleIndexAgreement source ∧ ModuleInstructionsFit source ∧ ModuleByteBounds source
+    ModuleInstructionsFit source ∧ ModuleByteBounds source
 
 theorem compileBinary_success_decodes_closed_of_roundTrip
     (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name) (bytes : ByteArray)
@@ -277,8 +359,9 @@ theorem compileBinary_success_decodes_closed_of_roundTrip
   obtain ⟨source, sourceImports, sourceMemory, encoded⟩ :=
     compileBinary_success_has_closed_encoded_module program entries bytes success
   have valid := encode_success_valid source bytes encoded
-  obtain ⟨adapted, adapt, indices, fits, bounds⟩ :=
+  obtain ⟨adapted, adapt, fits, bounds⟩ :=
     roundTrip source sourceImports encoded
+  have indices := moduleIndexAgreement_of_valid_closed source valid sourceImports bytes encoded
   exact encodedClosedModule_decodes_withoutImports source adapted valid adapt indices fits bounds
     (Or.inr sourceMemory) sourceImports bytes encoded
 
