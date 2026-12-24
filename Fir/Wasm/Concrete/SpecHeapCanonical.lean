@@ -75,34 +75,44 @@ theorem CanonicalHeaders.stable : CountStable tables m fun h s => CanonicalHeade
     obtain ⟨base, exact, zero⟩ := inv.header i d w r atD liveD mapD oldRead
     exact ⟨base, exactWords_of_bytes_eq (t := { s with memory }) exact bytes, zero⟩
 
+/-- Without an allocation only the address map can grow. -/
+theorem CanonicalHeaders.mono (inv : CanonicalHeaders h s m) (rel : HeapRel tables h s m) {m' : AddrMap}
+    (ext : m.Extends m') : CanonicalHeaders h s m' where
+  cursor := inv.cursor
+  header l c w r cell live map get := by
+    obtain ⟨w', old, _⟩ := rel.live l c cell live
+    cases (ext _ _ old).symm.trans map
+    exact inv.header l c w r cell live old get
+
 /-- Every allocation path writes a whole header and keeps the old memory. -/
 theorem CanonicalHeaders.alloc (inv : CanonicalHeaders h s m) (rel : HeapRel tables h s m)
-    {obj : Spec.HeapObject .bits32} {hdr : Header}
+    {obj : Spec.HeapObject .bits32} {hdr : Header} {m' : AddrMap}
+    (ext : m.Extends m') (new : m' h.size = some a)
     (growth : s.PrefixExtension t) (fresh : s.heapCursor ≤ a.value)
     (read : t.readLiveHeader a = .ok hdr) (exact : hdr.ExactWords t.memory a)
     (count : hdr.persistent = true → hdr.refCount = 0) :
-    CanonicalHeaders (Spec.alloc h obj).1 t (m.extend h.size a) where
+    CanonicalHeaders (Spec.alloc h obj).1 t m' where
   cursor := Nat.le_trans inv.cursor growth.cursor
   header l c w r atCell live map get := by
     by_cases eq : l = h.size
     · subst l
-      rw [AddrMap.extend_self] at map
-      cases map
+      cases new.symm.trans map
       cases read.symm.trans get
       exact ⟨Nat.le_trans inv.cursor fresh, exact, count⟩
-    · rw [AddrMap.extend_other m a eq] at map
-      have old : h[l]? = some c := by
+    · have old : h[l]? = some c := by
         change (h.push { object := obj })[l]? = some c at atCell
         have lt := (Array.getElem?_eq_some_iff.mp atCell).1
         rw [Array.size_push] at lt
         have bound : l < h.size := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ lt) eq
         rw [Array.getElem?_push_lt bound] at atCell
         rwa [Array.getElem?_eq_getElem bound]
-      obtain ⟨r', get', limit, _⟩ := rel.at_live old live map
+      obtain ⟨w', before, _⟩ := rel.live l c old live
+      cases (ext _ _ before).symm.trans map
+      obtain ⟨r', get', limit, _⟩ := rel.at_live old live before
       have minimum := (MemoryState.PrefixExtension.readLiveHeader_facts s w r' get').2.2.2.1
       have same := growth.readLiveHeader_eq_ok w r' (by omega) get'
       cases same.symm.trans get
-      obtain ⟨base, words, zero⟩ := inv.header l c w r old live map get'
+      obtain ⟨base, words, zero⟩ := inv.header l c w r old live before get'
       exact ⟨base, words.prefixExtension growth (by omega), zero⟩
 
 /-- `Spec.retains` and `incrementReference` together. -/
