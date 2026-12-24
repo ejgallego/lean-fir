@@ -128,6 +128,8 @@ import FirTalos.HostedIncrement
 import FirTalos.HostedDecrement
 import FirTalos.HostedUpdateSteps
 import FirTalos.HostedBalancedRC
+import FirTalos.HostedDirectCall
+import FirTalos.HostedDirectCallContract
 import FirTalos.ResidentIncrement
 import FirTalos.ResidentArrayReads
 import FirTalos.ResidentArrayOwned
