@@ -39,9 +39,8 @@ theorem oracleRel_withPanicCoreReply
     | false => rfl
     | true =>
       have nameEq : req.name = `panicCore := beq_iff_eq.mp h
-      have notPanic := well.1
-      rw [nameEq] at notPanic
-      simp [Spec.isPanicCore] at notPanic
+      exact False.elim (panicCore_request_not_wellFormed m req
+        (by simp [Spec.isPanicCore,nameEq]) well)
   have targetEq : withPanicCoreReply oracle message req.name tArgs mem world =
       oracle req.name tArgs mem world := by
     simp [withPanicCoreReply, nameBeq]
