@@ -1,32 +1,11 @@
 import Fir.LeanIR.Spec
+import Fir.Compiler.LCNF
+import Lean.Elab.Command
 
 open Lean Fir.LeanIR Fir.LeanIR.Spec
 open Lean.Compiler
-open Lean.Compiler
 
 namespace Fir.LeanIR.Spec.OwnershipCallTests
-
-private def arg : FVarId := ⟨`arg⟩
-private def answer : FVarId := ⟨`answer⟩
-private def objParam (x : FVarId) (borrow := false) : Param :=
-  ⟨x,x.name,LCNF.ImpureType.object,borrow⟩
-private def decl (n : Name) (ps : Array Param) (k : Code) : Decl :=
-  { name := n, params := ps, levelParams := [], type := LCNF.ImpureType.object,
-    inlineAttr? := none, value := .code k }
-
-private def namedIdentity : Decl :=
-  decl `namedIdentity #[objParam arg true] (.inc arg 1 false false (.return arg))
-
-private def namedMap : Decl :=
-  decl `namedMap #[objParam arg true]
-    (.let ⟨answer,`answer,LCNF.ImpureType.object,
-      .fap `namedIdentity #[.fvar arg]⟩ (.return answer))
-
-private def namedMapModule : Module := Module.ofProgram ⟨#[namedIdentity,namedMap]⟩
-
--- The internal call uses the checked noSlots body frame from namedIdentity.
-#guard (checkTier1Ownership .bits32 namedMapModule `namedMap).isOk
-#guard (checkTier1Ownership .bits64 namedMapModule `namedMap).isOk
 
 structure PairStrings where
   fst : String
@@ -37,21 +16,20 @@ structure PairStrings where
 def updateFst (p : PairStrings) : PairStrings :=
   {p with fst := keepString p.fst}
 
-@[noinline] def mapKeep (s : String) : String := s
-
-def mapStrings (xs : List String) : List String := xs.map mapKeep
-
-def mapRecursive : List String → List String
-  | [] => []
-  | x :: xs => mapKeep x :: mapRecursive xs
-
-inductive T where
-  | leaf (value : String)
-  | node (left right : T)
-
-def T.mirror : T → T
-  | .leaf value => .leaf value
-  | .node left right => .node (mirror right) (mirror left)
+run_cmd Lean.Elab.Command.liftCoreM do
+  let entry := ``Fir.LeanIR.Spec.OwnershipCallTests.updateFst
+  let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry entry #[]
+  let some d := art.program.findDecl? entry
+    | throwError "compiled {entry} is missing"
+  let .code _ := d.value
+    | throwError "compiled {entry} is not executable code"
+  let module := Module.ofProgram art.program
+  unless (Fir.LeanIR.Spec.RC.bodyCallees module entry).contains
+      ``Fir.LeanIR.Spec.OwnershipCallTests.keepString do
+    throwError "compiled {entry} lost the named keepString call"
+  for a in [WordSize.bits32,.bits64] do
+    if let .error why := checkTier1Ownership a module entry then
+      throwError "A7 call probe rejected {entry} at {repr a}: {why}"
 
 private def ptr (l : Nat) : Value .bits32 := .object (.heap l)
 private def parent : Constructor .bits32 :=

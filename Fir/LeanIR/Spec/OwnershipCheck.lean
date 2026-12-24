@@ -60,6 +60,27 @@ private def scopedJoin {P : Prop} {α σ : Type} (run : Memo (List α × σ) P) 
   let (pr,_,s') ← run ([],s)
   return (pr,s')
 
+private def SimpleWalking (tier : Bool) (a : WordSize) (m : Module) (result : ImpureType)
+    (Γ : Context) (k : Code) : Prop :=
+  ∀ o : OpenSlots, ∀ R : Assumptions a tier, Walk.SimpleSegment R m result Γ k o
+
+private def checkSimpleWalk (tier : Bool) (a : WordSize) (m : Module) (result : ImpureType)
+    (Γ : Context) : (k : Code) → CheckResult (SimpleWalking tier a m result Γ k)
+  | .return x => do
+    let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "callee return without ownership"
+    let fit ← require (edgeFits tier t result) "callee return type"
+    let done ← require (spent Δ) "callee outstanding shares"
+    return ⟨fun o R => Walk.retSimple use fit.down done.down o⟩
+  | .inc x (n+1) check false k => do
+    let ⟨(t,Δ),use⟩ ← get (access (.inc n) x Γ) "callee retain after move"
+    let valid ← require (rcType t check) "callee retain representation"
+    let source ← require (Walk.lent x Γ = true) "callee retain source is not borrowed"
+    let tail ← checkSimpleWalk tier a m result Δ k
+    return ⟨fun o R => Walk.retainSimple use valid.down source.down (tail.down o R)⟩
+  | _ => throw "callee frame"
+termination_by k => sizeOf k
+decreasing_by all_goals simp <;> omega
+
 def Filling (tier : Bool) (a : WordSize) (m : Module) (names : List Name) (result : ImpureType)
     (J : Sites) (Γ : Context) (x : FVarId) (l : ConstructorLayout) (k : Code) : Prop :=
   ∀ R : Assumptions a tier,
@@ -491,18 +512,14 @@ private def checkUpdate {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (n
         return ⟨fun R calls => Fields.send soft.down hold.down rhs ty
           ⟨hit,reg.down,ne.down,repr,⟨_,kind,leaf.down⟩,unique.down,value.down,mode.down⟩
           fit.down pass protect kept.down nx.down ny.down (tail.down R calls)⟩
-      | .code (.return x) =>
+      | .code body =>
         let all ← require (decl.params.toList.all (·.borrow)) "owned helper parameters"
-        let ⟨(src,rest),get⟩ ← get (access .spend x (parameters decl.params.toList))
-          "callee return without ownership"
-        let resultFit ← require (edgeFits tier src t) "callee return type"
-        let done ← require (spent rest) "callee outstanding shares"
+        let proof ← checkSimpleWalk tier a m t (parameters decl.params.toList) body
         let tail ← next (bind Δ e (boundType t u))
         return ⟨fun R calls => Fields.sendAt soft.down hold.down rhs ty hit
           (fun i => Walk.simpleFrameInvokeAt (Fields.mask i slots) hit reg.down ne.down repr kind
-            all.down (Walk.retSimple get resultFit.down done.down (o := Fields.mask i slots)))
+            all.down (proof.down (Fields.mask i slots) R))
           ne.down all.down fit.down pass protect kept.down nx.down ny.down (tail.down R calls)⟩
-      | _ => throw "call with open slots"
     | _ => throw "update effect"
   | .dec z 1 check false none rest =>
     let ⟨(t,Δ),use⟩ ← get (access .spend z Γ) "release without ownership"
@@ -826,26 +843,6 @@ def Walking (tier : Bool) (a : WordSize) (m : Module) (f : Name) (d : Decl) (res
     (Γ : Context) (k : Code) : Prop :=
   ∀ R : Assumptions a tier, Walk.Segment R m f d result Γ k
 
-private def SimpleWalking (tier : Bool) (a : WordSize) (m : Module) (result : ImpureType)
-    (Γ : Context) (k : Code) : Prop :=
-  ∀ R : Assumptions a tier, Walk.SimpleSegment R m result Γ k
-
-private def checkSimpleWalk (tier : Bool) (a : WordSize) (m : Module) (result : ImpureType)
-    (Γ : Context) : (k : Code) → CheckResult (SimpleWalking tier a m result Γ k)
-  | .return x => do
-    let ⟨(t,Δ),use⟩ ← get (access .spend x Γ) "callee return without ownership"
-    let fit ← require (edgeFits tier t result) "callee return type"
-    let done ← require (spent Δ) "callee outstanding shares"
-    return ⟨fun R => Walk.retSimple use fit.down done.down⟩
-  | .inc x (n+1) check false k => do
-    let ⟨(t,Δ),use⟩ ← get (access (.inc n) x Γ) "callee retain after move"
-    let valid ← require (rcType t check) "callee retain representation"
-    let tail ← checkSimpleWalk tier a m result Δ k
-    return ⟨fun R => Walk.retainSimple use valid.down (tail.down R)⟩
-  | _ => throw "callee frame"
-termination_by k => sizeOf k
-decreasing_by all_goals simp <;> omega
-
 mutual
 def checkWalk (tier : Bool) (a : WordSize) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
     (found : m.program.findDecl? f = some d) (all : d.params.toList.all (·.borrow))
@@ -913,7 +910,7 @@ def checkWalk (tier : Bool) (a : WordSize) (m : Module) (f : Name) (d : Decl) (r
           let proof ← checkSimpleWalk tier a m t (parameters decl.params.toList) body
           let tail ← next (bind Γ e (boundType t u))
           return ⟨fun R => Walk.send hit rhs ty fit.down pass.down (fun _ => src.down)
-            (fun _ => Walk.simpleInvoke hit reg.down ne.down repr kind all.down (proof.down R))
+            (fun _ => Walk.simpleInvoke hit reg.down ne.down repr kind all.down (proof.down noSlots R))
             (tail.down R)⟩
     | _ => throw "traversal effect"
   | .inc x (n+1) check false k => do
