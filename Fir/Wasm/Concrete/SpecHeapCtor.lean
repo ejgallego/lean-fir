@@ -18,7 +18,7 @@ variable {tables : ClosureTables} {s t : MemoryState} {m : AddrMap}
   {a : Word32} {h : Spec.Heap .bits32} {cell : Spec.HeapCell .bits32}
   {v : Spec.Value .bits32} {c : Spec.Constructor .bits32}
 
-private def ctorCell (x : Spec.HeapCell .bits32) : Spec.HeapCell .bits32 :=
+def ctorCell (x : Spec.HeapCell .bits32) : Spec.HeapCell .bits32 :=
   match x.object with
   | .ctor _ => x
   | _ => { x with live := false }

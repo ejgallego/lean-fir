@@ -2909,7 +2909,7 @@ theorem spec_dec_refines
 /-! ## 5. Exclusive In-Place Constructor Mutations & Shallow `del` -/
 
 /-- Helper unpacking `Spec.modifyCtor`. -/
-private theorem spec_modifyCtor_decompose
+theorem spec_modifyCtor_decompose
     {h h' : Spec.Heap .bits32} {v : Spec.Value .bits32}
     {f : Spec.Constructor .bits32 → Spec.Exec (Spec.Constructor .bits32)}
     (hMod : Spec.modifyCtor h v f = .ok h') :

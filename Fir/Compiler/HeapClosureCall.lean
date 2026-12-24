@@ -1,5 +1,5 @@
 import Fir.Compiler.HeapClosureSteps
-import Fir.Wasm.Concrete.SpecHeapRC
+import Fir.Wasm.Concrete.SpecHeapCanonical
 
 /-!
 # Closure application and capture transfer
@@ -299,6 +299,28 @@ theorem HeapRel.delete (rel : HeapRel tables h s m)
     refine ⟨t, ?_, cursor, image⟩
     simp [deleteObject, nonzero, heap, read, liftMemory, bind, Except.bind,
       obj.not_promoted read, write]
+
+theorem CanonicalHeaders.delete (inv : CanonicalHeaders h s m) (rel : HeapRel tables h s m)
+    (val : SpecValueRel m (.word32 a) (.object (.heap l))) (live : Spec.live h l = .ok c)
+    (run : deleteObject s a = .ok t) :
+    CanonicalHeaders (h.setIfInBounds l {c with live := false, rc := 0}) t m := by
+  cases val with
+  | heap _ _ map heap =>
+    obtain ⟨atCell, alive⟩ := spec_live_iff.mp live
+    obtain ⟨hdr, read, _, _, obj⟩ := rel.at_live atCell alive map
+    obtain ⟨u, write, _, _, next⟩ := rel.update_with (I := fun h s => CanonicalHeaders h s m) stable inv
+      atCell alive map read (next := {c with live := false, rc := 0}) (new := hdr.forRelease)
+      (by simp) (by simp)
+    have nonzero : (a == Word32.zero) = false := by
+      change (a.value == 0) = false
+      apply beq_eq_false_iff_ne.mpr
+      intro zero
+      simp [Word32.classify, zero] at heap
+    have same : deleteObject s a = .ok u := by
+      simp [deleteObject, nonzero, heap, read, liftMemory, bind, Except.bind,
+        obj.not_promoted read, write]
+    cases run.symm.trans same
+    exact next
 
 /-- Heap effect of the capture transfer in `Spec.applyClosure`. -/
 def Transferred (h : Spec.Heap .bits32) (l : Spec.Location) (c : Spec.HeapCell .bits32)
