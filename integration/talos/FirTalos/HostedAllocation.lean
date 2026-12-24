@@ -205,4 +205,43 @@ theorem constructor_set
   exact ⟨index, out, mem, a, next, found, ext, image, within, related, update, pars,
     locals, values, path, times⟩
 
+/-- The failed constructor import determines the exact maximal run, at
+time `n+1`. A different instruction that the target excludes could already
+have gone wrong earlier. Only that possibility is excluded here. -/
+theorem constructor_run
+    (adapted : adapt source = .ok target)
+    (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
+    (called : callIndex? source (.runtime (.allocCtor info kinds result)) = some id)
+    (rel : HeapRel tables h initial.host.runtime.heap m)
+    (fits : Spec.layoutFits .bits32 .leanC info = true)
+    (ref : info.isRef = true) (arity : fields.length = info.size)
+    (count : fields.length = kinds.size)
+    (lack : wordModulus - initial.host.runtime.heap.heapCursor <
+      (ConstructorLayout.ofInfo info).allocationBytes)
+    (path : FinitePath (StructuredWasmStep target.wasmModule hosts.env) n start
+      (allocSite initial ls fields id rest frames)) :
+    let machine := targetStepWithTerminal isAtomic (fun s => observe s.host.runtime) terminal
+      (classifyHeapTrap observe fallback) target.wasmModule hosts.env
+    let behavior : Behavior E R ExhaustionWitness :=
+      .exhausted (observe initial.host.runtime) initial.host.runtime.world
+        (allocWitness initial n info lack)
+    (∀ tr, atTime machine start n ≠ .inl (.goesWrong tr)) →
+      atTime machine start (n + 1) = .inl behavior ∧
+      TraceRuns machine (fun s => observe s.store.host.runtime)
+        (fun s => s.store.host.runtime.world) start behavior := by
+  obtain ⟨cut, _, _, _, step, classified⟩ :=
+    constructor_cut observe fallback isAtomic terminal adapted resolved called rel fits
+      ref arity count lack path
+  intro machine behavior safe
+  have reach : atTime machine start n = .inr cut.state := by
+    rcases followWithTerminal isAtomic (fun s => observe s.host.runtime) terminal
+        (classifyHeapTrap observe fallback) (completeWithTerminal _ _ _ _) cut.path with
+        reached | ⟨tr, wrong⟩
+    · exact reached
+    · exact False.elim (safe tr wrong)
+  have stopped : atTime machine start (n + 1) = .inl behavior := by
+    rw [atTime_succ, reach]
+    exact (step n).trans (congrArg Sum.inl classified)
+  exact ⟨stopped, TraceRuns.finite stopped⟩
+
 end FirTalos.HostedSteps
