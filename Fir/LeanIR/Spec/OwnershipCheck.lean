@@ -1,5 +1,6 @@
 import Fir.LeanIR.Spec.OwnershipUpdate
 import Fir.LeanIR.Spec.OwnershipWalk
+import Fir.LeanIR.Spec.OwnershipFrame
 
 /-! Total, proof-producing ownership checker for Final Impure LCNF.
 The structural module check and the ownership analysis are separate
@@ -490,6 +491,16 @@ private def checkUpdate {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (n
         return ⟨fun R calls => Fields.send soft.down hold.down rhs ty
           ⟨hit,reg.down,ne.down,repr,⟨_,kind,leaf.down⟩,unique.down,value.down,mode.down⟩
           fit.down pass protect kept.down nx.down ny.down (tail.down R calls)⟩
+      | .code (.return x) =>
+        let ⟨(src,rest),get⟩ ← get (access .spend x (parameters decl.params.toList))
+          "callee return without ownership"
+        let resultFit ← require (edgeFits tier src t) "callee return type"
+        let done ← require (spent rest) "callee outstanding shares"
+        let tail ← next (bind Δ e (boundType t u))
+        return ⟨fun R calls => Fields.sendAt soft.down hold.down rhs ty hit
+          (fun i => regularAt (o := Fields.mask i slots) hit reg.down ne.down repr kind
+            (returnAt (o := Fields.mask i slots) get resultFit.down done.down))
+          ne.down fit.down pass protect kept.down nx.down ny.down (tail.down R calls)⟩
       | _ => throw "call with open slots"
     | _ => throw "update effect"
   | .dec z 1 check false none rest =>

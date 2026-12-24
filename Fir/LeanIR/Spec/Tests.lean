@@ -1,4 +1,5 @@
 import Fir.LeanIR.Spec
+import Fir.LeanIR.Spec.OwnershipCallTests
 import Fir.LeanIR.Spec.SoundnessTests
 import Fir.Validation.Corpus
 import Fir.Compiler.LCNF
