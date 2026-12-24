@@ -1089,4 +1089,63 @@ private theorem tailArguments {ctx : CheckContext} {f : Function}
     simpa only [Function.signature, Array.toList_map] using matchesArgs
 
 
+private abbrev insideRestart (m : Module) (f : Function) : CheckContext :=
+  {validationContext m.checkIndex m f with labels := [⟨freshLoopLabel f, some []⟩]}
+
+private abbrev rewrittenCode (f : Function) : List Instruction :=
+  (rewriteInstructions f (freshLoopLabel f)
+    (restartInstructions f (freshLoopLabel f)) f.body).1
+
+/-- Once the nested rewrite preserves normal exit and introduces only
+restart branches at outermost depth, the enclosing loop passes every
+function check. The explicit return depends on the actual optimizer
+decision and the result check of the original function. -/
+private theorem validateRewriteOfTransfer (m : Module) (f : Function)
+    (valid : validateFunction m f = .ok ())
+    (transfer : ∀ before, checkInstructions (insideRestart m f) (some []) f.body = .ok before →
+      before.branches = [] →
+      ∃ after, checkInstructions (insideRestart m f) (some []) (rewrittenCode f) = .ok after ∧
+        before.fallthrough = after.fallthrough ∧
+        ∀ b ∈ after.branches, b.name = (freshLoopLabel f).name) :
+    validateFunction m (rewriteFunction f).1 = .ok () := by
+  unfold rewriteFunction
+  split
+  · exact valid
+  obtain ⟨unique,labels,before,original,closed,result⟩ := validateFunction_facts valid
+  obtain ⟨after,checked,falls,only⟩ := transfer before
+    (checkInstructions_append_labels original [⟨freshLoopLabel f, some []⟩]) closed
+  let code := if functionBodyFallsThrough f then rewrittenCode f ++ [.ret] else rewrittenCode f
+  let loop := [Instruction.loop (freshLoopLabel f) code]
+  change validateFunction m {f with body := loop} = _
+  have labelEq : collectLabels code = collectLabels f.body := by
+    have saved : collectLabels (rewrittenCode f) = collectLabels f.body :=
+      rewrite_labels f (freshLoopLabel f) f.body
+    unfold code
+    split
+    · rw [labels_append, saved]
+      simp [collectLabels_eq_flatMap, collectLabelsInstruction]
+    · exact saved
+  have wraps : checkInstructions (validationContext m.checkIndex m f) (some []) loop =
+      .ok { fallthrough := none } := by
+    unfold loop code
+    rw [functionBodyFallsThrough_of_checked original]
+    cases fall : before.fallthrough with
+    | none =>
+      exact checkWrapper checked (falls.symm.trans fall) only
+    | some stack =>
+      have explicitReturn := checkFinalReturn checked (falls.symm.trans fall) (result stack fall)
+      exact checkWrapper explicitReturn rfl only
+  refine validateFunction_ok_of_nodup _ _ unique ?_ {fallthrough := none} ?_ rfl ?_
+  · change (collectLabels loop).Nodup
+    unfold loop
+    rw [labels_cons,collectLabelsInstruction,labelEq]
+    have nil : collectLabels [] = [] := by rw [collectLabels_eq_flatMap]; rfl
+    rw [nil, List.append_nil, List.nodup_cons]
+    exact ⟨loop_label_fresh f,labels⟩
+  · rw [← checkInstructions_change_body m.checkIndex m f loop loop (some [])]
+    exact wraps
+  · intro stack h
+    contradiction
+
+
 end Fir.Wasm.Emit.TailCall
