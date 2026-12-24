@@ -1,4 +1,5 @@
 import FirTalos.HostedModel
+import FirTalos.HostedReadSource
 
 /-!
 # Mixed straight-line execution without allocation
@@ -32,17 +33,6 @@ variable {mod : Spec.Module} {entry : Name} {input : SourceInput}
   {store : Wasm.Store Host} {initial : StructuredWasmState Host}
   {ls : Wasm.Locals} {program outer : Wasm.Program} {am : AddrMap}
   {tables : ClosureTables} {ty : ScalarType}
-
-/-- Reads whose destination is represented by one local. -/
-inductive ReadBinding (d : LCNF.LetDecl .impure) : Prop where
-  | object (i x) (rhs : d.value = .oproj i x)
-      (kept : ∀ t, ImpureType.ofExpr? d.type = some t → t ≠ .erased ∧ t ≠ .void)
-  | usize (i x) (rhs : d.value = .uproj i x)
-  | scalar (i off x) (rhs : d.value = .sproj i off x)
-      (kind : ∃ t, ImpureType.ofExpr? d.type = some (.scalar t))
-  | unbox (x) (rhs : d.value = .unbox x)
-      (kind : ∃ t, ImpureType.ofExpr? d.type = some (.scalar t))
-  | shared (x) (rhs : d.value = .isShared x)
 
 /-- Runtime operations emitted by a read binding. -/
 inductive ReadOp : RuntimeOp → Prop where
@@ -132,7 +122,7 @@ private theorem ReadBinding.run
 open private literal_compiled from Fir.Compiler.HeapLiterals
 open private return_compiled from FirTalos.HostedReturn
 
-/-- Straight-line code over existing objects. The indices count the
+/-- Code over existing objects with local jumps. The indices count the
 non-returning source instructions and the corresponding target steps. -/
 inductive ReadBody : Spec.Code → Nat → Nat → Prop where
   | done (x) : ReadBody (.return x) 0 0
@@ -142,6 +132,10 @@ inductive ReadBody : Spec.Code → Nat → Nat → Prop where
   | read {d : LCNF.LetDecl .impure} {tail : Spec.Code} {n k : Nat}
       (kind : ReadBinding d) (rest : ReadBody tail n k) :
       ReadBody (.let d tail) (n+1) (3+k)
+  | join {j : LCNF.FunDecl .impure} {p : LCNF.Param .impure} {x : FVarId} {n k : Nat}
+      (params : j.params = #[p])
+      (kept : ∀ t, ImpureType.ofExpr? p.type = some t → t ≠ .erased ∧ t ≠ .void)
+      (rest : ReadBody j.value n k) : ReadBody (forward j x) (n+2) (5+k)
   | persistent {code tail : Spec.Code} {n k : Nat} (skip : Elided code tail)
       (rest : ReadBody tail n k) : ReadBody code (n+1) k
 
@@ -154,7 +148,7 @@ theorem ReadBody.unchanged (chain : ReadBody body count cost)
       (ok : compileCode ctx body = .ok code) :
       containsDirectSelfTailCall fn code = false := by
     clear compiled
-    induction chain generalizing code with
+    induction chain generalizing ctx code with
     | done x => rw [return_compiled ok]; rfl
     | @literal d lit _ _ _ rhs scalar _ ih =>
       obtain ⟨value,rest,head,last,rfl⟩ := compileCode_let_inv ok
@@ -167,6 +161,9 @@ theorem ReadBody.unchanged (chain : ReadBody body count cost)
       obtain ⟨value,rest,head,last,rfl⟩ := compileCode_let_inv ok
       obtain ⟨_,_,_,rfl⟩ := kind.lower head
       exact ih (code := rest) last
+    | join params _ _ ih =>
+      obtain ⟨load,rest,choice,last,rfl⟩ := forward_lower params ok
+      rcases choice with rfl | rfl <;> exact ih (code := rest) last
     | persistent skip _ ih =>
       rw [Elided.lower skip] at ok
       exact ih ok
@@ -193,22 +190,13 @@ private theorem skip_progress (skip : Elided body tail)
         simp [Spec.step, Spec.advance, Spec.runCode, Spec.ensure, one, bind, Except.bind]
       cases evidence.preserved.guard _ _ sourceAt _ wrong
 
-/-- Only source-level field and boxing checks are assumed. No emitted
-instructions, target steps or information about addresses occur here. -/
-def ReadsDefined (mod : Spec.Module) (entry : Name) (oracle : Spec.ExternalOracle .bits32)
-    (input : SourceInput) : Prop :=
-  ∀ n sc d tail, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-    (Spec.start mod entry input.args input.rt) n = .inr ⟨.code sc (.let d tail),[],input.rt⟩ →
-    ReadBinding d → ∃ next, Spec.evalLet mod (Spec.stickyRcPolicy .bits32)
-      ⟨.code sc (.let d tail),[],input.rt⟩ sc d tail = .ok next
-
 /-- Each successful projection or RC test has three real target steps.
 Inline constants take two. Persistent RC operations reuse the target state. -/
 theorem ReadBody.run
     (chain : ReadBody body count cost)
     (evidence : Tier1Evidence mod entry oracle (Spec.stickyRcPolicy .bits32)
       input.args input.base input.rt)
-    (reads : ReadsDefined mod entry oracle input)
+    (safe : NoLocalFault mod entry oracle input)
     (sourceAt : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n = .inr ⟨.code sc body,[],input.rt⟩)
     (result : sc.result = some (.scalar ty))
@@ -228,7 +216,7 @@ theorem ReadBody.run
       atTime (returnMachine cache trap target.wasmModule hosts.env) initial (time + cost + 4) =
         .inl (.terminates store.host.runtime.trace store.host.runtime.world
           ⟨⟨store.host.runtime.heap,cache store⟩,c⟩) := by
-  induction chain generalizing n time sc ls code program with
+  induction chain generalizing n time sc ls ctx code program with
   | done x =>
     exact (ScalarBody.done x).run evidence sourceAt result compiled emitted image empty targetAt
   | @literal d lit tail count cost rhs scalar _ ih =>
@@ -236,12 +224,17 @@ theorem ReadBody.run
       inline_literal_step rhs scalar evidence sourceAt compiled emitted image targetAt
     rw [show n + (count+1) = n + 1 + count by omega, ← Nat.add_assoc time 2 cost]
     exact ih reached result compiledRest emittedRest complete (stack.trans empty) later
+  | @join j p x count cost params kept _ ih =>
+    obtain ⟨v,out,rest,last,reached,compiledRest,emittedRest,⟨complete⟩,stack,later⟩ :=
+      forward_step params kept safe sourceAt compiled emitted image targetAt
+    rw [show n + (count+2) = n + 2 + count by omega, ← Nat.add_assoc time 5 cost]
+    exact ih reached result compiledRest emittedRest complete (stack.trans empty) later
   | @persistent body tail count cost skip _ ih =>
     rw [Elided.lower skip] at compiled
     rw [show n + (count+1) = n + 1 + count by omega]
     exact ih (skip_progress skip evidence sourceAt) result compiled emitted image empty targetAt
   | @read d tail count cost kind _ ih =>
-    obtain ⟨next, eval⟩ := reads _ _ _ _ sourceAt kind
+    obtain ⟨next, eval⟩ := ReadSafety.read_progress safe sourceAt kind
     have step : Spec.step mod (Spec.stickyRcPolicy .bits32) oracle
         ⟨.code sc (.let d tail),[],input.rt⟩ = .inr next := by
       simp [Spec.step, Spec.advance, Spec.runCode, eval, bind, Except.bind, pure, Except.pure]
@@ -299,7 +292,7 @@ theorem ReadBody.behavior
     (services : HostServices) (tgt : TargetOracle)
     (legal : LegalInput mod entry (instanceSlots art.artifact) oracle (HeapRel tables)
       HostedAbiMatches art.abi input)
-    (reads : ReadsDefined mod entry oracle input)
+    (safe : NoLocalFault mod entry oracle input)
     (start : RelatedStart (HeapRel tables) art input init) :
     ∃ v c am, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) (2 + count + 1) = .inr ⟨.ret v, [], input.rt⟩ ∧
@@ -334,7 +327,7 @@ theorem ReadBody.behavior
       (outer := functionTerminal art.artifact.symbolic art.exportSymbol.symbolicFunction)
       (store := entryStore art.artifact init (services.externals tgt))
       (cache := fun _ => init.state.caches) (trap := services.trap tgt)
-      evidence reads entered rfl compiled prog image rfl related.heap
+      evidence safe entered rfl compiled prog image rfl related.heap
       art.artifact.adaptedFromSource resolved rfl rfl
     refine ⟨v,c,am,final,immediate,val,related,?_⟩
     intro out

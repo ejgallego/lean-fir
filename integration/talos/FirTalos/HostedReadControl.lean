@@ -45,6 +45,7 @@ private inductive ReadCode (wm : Wasm.Module) (env : Wasm.HostEnv Host) :
   | save {p} (i) (rest : ReadCode wm env p) : ReadCode wm env (.localSet i :: p)
   | i32 {p} (v) (rest : ReadCode wm env p) : ReadCode wm env (.const v :: p)
   | i64 {p} (v) (rest : ReadCode wm env p) : ReadCode wm env (.constI64 v :: p)
+  | jump {p} (i k) (rest : ReadCode wm env p) : ReadCode wm env (transfer i k :: p)
   | call {p i imp hf}
       (imported : wm.imports[i]? = some imp) (chosen : env.funcs[i]? = some hf)
       (safe : PlainInvoke hf) (rest : ReadCode wm env p) :
@@ -107,6 +108,15 @@ private theorem ReadCode.ends (safe : ReadCode wm env program)
         rw [atTime_succ, reached]
         simp only [returnMachine, targetStepWithTerminal, hostedAtomic, ↓reduceIte,
           Wasm.execOne.eq_def, vals, saved]
+  | jump i k rest ih =>
+    have exited := transfer_step reached
+    cases moved : passLocal i k ls with
+    | none =>
+      rw [moved] at exited
+      exact ⟨_,_,exited,by intro _ _ _ eq; cases eq⟩
+    | some out =>
+      rw [moved] at exited
+      exact ih exited
   | @call p i imp hf imported chosen safe rest ih =>
     have ok := safe store (ls.values.take imp.params.length).reverse
     cases invoked : hf.invoke store (ls.values.take imp.params.length).reverse with
@@ -161,7 +171,7 @@ private theorem ReadBody.physical (chain : ReadBody body count cost)
     (adapted : adapt src spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts src = .ok hosts) :
     ReadCode target.wasmModule hosts.env (program ++ outer) := by
-  induction chain generalizing code program with
+  induction chain generalizing ctx code program with
   | done x =>
     rw [return_compiled compiled] at emitted
     simp only [instructions, instruction, bind, Except.bind, pure, Except.pure] at emitted
@@ -171,6 +181,9 @@ private theorem ReadBody.physical (chain : ReadBody body count cost)
       simp only [found, Except.ok.injEq] at emitted
       subst program
       exact .load i .ret
+  | join params _ _ ih =>
+    obtain ⟨i,k,last,rest,_,_,body,tail,rfl⟩ := forward_adapt params compiled emitted
+    exact .jump i k (ih body tail)
   | persistent skip _ ih =>
     rw [Elided.lower skip] at compiled
     exact ih compiled emitted
