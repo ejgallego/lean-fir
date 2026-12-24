@@ -1,6 +1,5 @@
-import Fir.Compiler.HeapClosureCall
+import Fir.Compiler.HeapArguments
 import Fir.Compiler.RuntimeOps
-import Fir.LeanIR.Spec.OwnershipParams
 
 /-!
 # Partial applications from checked source and compiled arguments
@@ -57,17 +56,7 @@ private theorem param_kind {prog : Fir.LeanIR.ImpureProgram} {d : Spec.Decl}
     (obj : (ImpureType.ofExpr? p.type).any (·.isObjectField) = true)
     (ok : checkedDeclarationParamKind prog d p = .ok k) :
     k.isObjectField = true := by
-  have typ : ∃ expected, checkedAbiKind? p.type = .ok (some expected) ∧
-      expected.isObjectField = true := by
-    generalize p.type = ty at obj ⊢
-    unfold ImpureType.ofExpr? at obj
-    split at obj <;> first
-      | contradiction
-      | exact ⟨.object, rfl, rfl⟩
-      | exact ⟨.tagged, rfl, rfl⟩
-      | exact ⟨.tobject, rfl, rfl⟩
-      | exact ⟨.erased, rfl, rfl⟩
-  obtain ⟨expected, get, field⟩ := typ
+  obtain ⟨expected, get, field⟩ := checked_boxed_param obj
   simp only [checkedDeclarationParamKind, get, bind, Except.bind, pure, Except.pure,
     Except.ok.injEq] at ok
   rw [← ok]
@@ -131,6 +120,41 @@ theorem compiled_capture_kinds {ctx : Fir.Wasm.Context} {d : Spec.Decl}
         subst after
         exact ⟨kind, rfl, partial_field field compiled⟩)
     simpa [count, Nat.min_eq_right (Nat.le_of_lt lt), Nat.min_eq_left (Nat.le_of_lt lt)] using good
+
+theorem compiled_capture_operands {ctx : Fir.Wasm.Context} {d : Spec.Decl}
+    {raw : Array Spec.Arg} {code : List Instruction} {ks : Array AbiKind}
+    (boxed : Spec.boxedABI d = true) (lt : raw.size < d.params.size)
+    (ok : compilePartialArguments ctx d raw = .ok (code, ks)) :
+    code = (raw.map operand).toList := by
+  have all := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp boxed).1).2
+  unfold compilePartialArguments at ok
+  rw [ite_eq_right (Nat.not_lt.mpr (Nat.le_of_lt lt))] at ok
+  cases params : checkedDeclarationParameterKinds ctx.program d with
+  | error => simp [params, bind, Except.bind] at ok
+  | ok kinds =>
+    have count := (boxed_param_kinds boxed params).1
+    simp only [params, bind, Except.bind] at ok
+    have emitted := fold_operands Prod.fst (Prod.snd ∘ Prod.fst) ok rfl (by
+      rintro ⟨⟨p, arg⟩, expected⟩ mem ⟨before, initial⟩ after step
+      have full : p ∈ d.params := by
+        obtain ⟨i, _, eq⟩ := Array.mem_extract_iff_getElem.mp (Array.of_mem_zip
+          (Array.of_mem_zip mem).1).1
+        rw [← eq]
+        exact Array.getElem_mem _
+      have obj := (Bool.and_eq_true_iff.mp (Array.all_eq_true_iff_forall_mem.mp all p full)).2
+      cases compiled : compilePartialArgument ctx p expected arg with
+      | error => simp [compiled] at step
+      | ok pair =>
+        obtain ⟨part, kind⟩ := pair
+        simp only [compiled, pure, Except.pure, Except.ok.injEq] at step
+        subst after
+        rw [partial_operand obj compiled]
+        rfl)
+    have plen : (d.params.extract 0 raw.size).size = raw.size := by simp [Nat.le_of_lt lt]
+    have klen : (kinds.extract 0 raw.size).size = raw.size := by simp [count, Nat.le_of_lt lt]
+    rw [← Array.map_map, Array.map_fst_zip (by simp [plen, klen]),
+      Array.map_snd_zip (by simp [plen])] at emitted
+    exact emitted
 
 variable {m : AddrMap} {ks : Array AbiKind} {xs : Array (Spec.Value .bits32)}
   {ctx : Fir.Wasm.Context} {decl : LCNF.LetDecl .impure} {f : Name} {raw : Array Spec.Arg}
@@ -252,7 +276,8 @@ The allocation in the emitted code uses the actual compiled argument
 descriptor, with no extra capture-fit, lookup or closure-arity premise.
 The caller locates the let in a statically lowered body. The nested
 collector and the tail-call pass supply runtime-operation membership.
-Argument evaluation, index space and heap bounds remain explicit. -/
+Each argument read follows from the local correspondence and the emitted
+loads. Index space and heap bounds remain explicit. -/
 theorem HeapRel.step_pap {out : Fir.Wasm.Module} {s : MemoryState} {code : List Instruction}
     (rel : HeapRel (.ofModule out) st.rt.heap s m) (budget : WithinCharge s st.rt.heap)
     (pap : decl.value = .pap f raw) (ctrl : st.control = .code sc (.let decl tail))
@@ -262,12 +287,13 @@ theorem HeapRel.step_pap {out : Fir.Wasm.Module} {s : MemoryState} {code : List 
     (body : ∃ src : Fir.Wasm.Module, Fir.Wasm.lower mod.program = .ok src ∧
       ∃ fn ∈ src.functions, Coverage.Fragment code fn.body)
     (small : out.runtimeOperations.size ≤ UInt32.size)
-    (evaluated : ∀ values, raw.mapM sc.arg = .ok values →
-      TraceRel (SpecValueRel m) args values)
+    {locals : FVarId → Option ConcreteValue} (read : ReadsLocals m sc locals raw)
     (room : heapBase + heapBytes next.rt.heap ≤ wordModulus) :
-    ∃ d xs inst ks result t a m' v, mod.program.findDecl? f = some d ∧
+    ∃ d xs args ks result t a m' v, mod.program.findDecl? f = some d ∧
       raw.mapM sc.arg = .ok xs ∧
-      code = inst ++ [.call (.runtime (.partialApply f d.params.size raw.size ks result))] ∧
+      code = (raw.map operand).toList ++
+        [.call (.runtime (.partialApply f d.params.size raw.size ks result))] ∧
+      TraceRel (Loads locals) (raw.map operand) args ∧ TraceRel (SpecValueRel m) args xs ∧
       (f, ks) ∈ moduleClosures out ∧
       allocateClosure s out.closureDispatch out.closureDescriptors f d.params.size ks
         (args.map ConcreteValue.toLaneValue) = .ok (t, a) ∧
@@ -276,13 +302,16 @@ theorem HeapRel.step_pap {out : Fir.Wasm.Module} {s : MemoryState} {code : List 
       next.control = .code { sc with env := (decl.fvarId, v) :: sc.env } tail := by
   obtain ⟨d, xs, found, boxed, lt, mapped, len, objects, shape⟩ := source_pap pap ctrl step
   have target : ctx.program.findDecl? f = some d := by rw [program, found]
-  obtain ⟨inst, kinds, result, eq, _, count, fields⟩ := compiled_pap pap target lt boxed compiled
+  obtain ⟨inst, kinds, result, eq, prefixRun, count, fields⟩ :=
+    compiled_pap pap target lt boxed compiled
+  rw [compiled_capture_operands boxed lt prefixRun] at eq
+  obtain ⟨args, loads, evaluated⟩ := read.arguments mapped
   obtain ⟨src, before, fn, func, inside⟩ := body
   have indexed := Coverage.lowerWithTailCalls_indexed before lowered func inside
   have member : RuntimeOp.partialApply f d.params.size raw.size kinds result ∈
       out.runtimeOperations := indexed _ (by rw [eq]; simp)
   have used := lowered_closure_shape lowered small member
-  have caps := Captures.of_fields (count.trans len.symm) fields objects (evaluated xs mapped)
+  have caps := Captures.of_fields (count.trans len.symm) fields objects evaluated
   have arityBound : d.params.size < 65536 :=
     of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
       (Bool.and_eq_true_iff.mp boxed).1).1).2
@@ -290,7 +319,7 @@ theorem HeapRel.step_pap {out : Fir.Wasm.Module} {s : MemoryState} {code : List 
   obtain ⟨t, a, nextMap, alloc, ext, image, val, bound⟩ := rel.closure_of_captures budget caps
     (mem_moduleClosures.mp used).2 (by rw [len]; exact lt)
     (Nat.lt_trans arityBound (by decide : 65536 < UInt32.size)) room
-  exact ⟨d, xs, inst, kinds, result, t, a, nextMap, _, found, mapped, eq, used,
-    alloc, ext, image, bound, val, rfl⟩
+  exact ⟨d, xs, args, kinds, result, t, a, nextMap, _, found, mapped, eq, loads,
+    evaluated, used, alloc, ext, image, bound, val, rfl⟩
 
 end Fir.Wasm.Concrete.SpecHeap
