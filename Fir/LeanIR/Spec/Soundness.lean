@@ -138,10 +138,10 @@ private theorem retainFrameCell {h k : Heap a} {v : Value a} {n : Nat} {check : 
         simp [Value.loc?,same]
       simp [ne]
 
-private theorem retainPreservesCell {h k : Heap a} {v : Value a} {n : Nat} {check : Bool}
+theorem retainsPreserveCell {h k : Heap a} {v : Value a} {n : Nat} {check : Bool}
     {i : Location} {c : HeapCell a}
-    (run : retains h v n check = .ok k) (old : h[i]? = some c) (live : c.live) :
-    ∃ d, k[i]? = some d ∧ d.live ∧ d.object = c.object ∧
+    (run : retains h v n check = .ok k) (old : h[i]? = some c) :
+    ∃ d, k[i]? = some d ∧ d.live = c.live ∧ d.object = c.object ∧
       (c.persistent → d.persistent) ∧ (c.frozen → d.frozen) := by
   unfold retains at run
   obtain ⟨_,_,run⟩ := bind_ok run
@@ -149,12 +149,12 @@ private theorem retainPreservesCell {h k : Heap a} {v : Value a} {n : Nat} {chec
   | scalar => contradiction
   | erased =>
     obtain ⟨_,_,run⟩ := bind_ok run
-    cases run; exact ⟨c,old,live,rfl,fun p => p,fun f => f⟩
+    cases run; exact ⟨c,old,rfl,rfl,fun p => p,fun f => f⟩
   | object ref =>
     cases ref with
     | tagged =>
       obtain ⟨_,_,run⟩ := bind_ok run
-      cases run; exact ⟨c,old,live,rfl,fun p => p,fun f => f⟩
+      cases run; exact ⟨c,old,rfl,rfl,fun p => p,fun f => f⟩
     | heap l =>
       obtain ⟨d,cell,finish⟩ := bind_ok run
       obtain ⟨oldD,liveD⟩ := live_ok cell
@@ -165,9 +165,9 @@ private theorem retainPreservesCell {h k : Heap a} {v : Value a} {n : Nat} {chec
         cases oldD
         have facts := retainFacts c n
         have lt := (Array.getElem?_eq_some_iff.mp old).choose
-        refine ⟨c.retain n,?_,by rw [facts.1,live],facts.2.1,facts.2.2.1,facts.2.2.2⟩
+        refine ⟨c.retain n,?_,facts.1,facts.2.1,facts.2.2.1,facts.2.2.2⟩
         simp [lt]
-      · exact ⟨c,by simp [same,old],live,rfl,
+      · exact ⟨c,by simp [same,old],rfl,rfl,
           fun p => p,fun f => f⟩
 
 theorem DataRule.retainProgressAt (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
@@ -191,10 +191,12 @@ theorem DataRule.retainProgressAt (wf : m.WF a) (adm : ExternalOracle.Admissible
       rcases ok.heap.permissions.borrow i (borrowKeep i mem) with own | edge | permanent
       · exact .inl (move.mem_iff.mpr (List.mem_append_right _ own))
       · obtain ⟨j,c,b,w,old,live,field,closed,points⟩ := edge
-        obtain ⟨d,new,newLive,shape,_,_⟩ := retainPreservesCell act old live
+        obtain ⟨d,new,liveEq,shape,_,_⟩ := retainsPreserveCell act old
+        have newLive : d.live := by rw [liveEq]; exact live
         exact .inr (.inl ⟨j,d,b,w,new,newLive,by rw [shape]; exact field,closed,points⟩)
       · obtain ⟨c,old,live,kind⟩ := permanent
-        obtain ⟨d,new,newLive,_,persistent,frozen⟩ := retainPreservesCell act old live
+        obtain ⟨d,new,liveEq,_,persistent,frozen⟩ := retainsPreserveCell act old
+        have newLive : d.live := by rw [liveEq]; exact live
         exact .inr (.inr ⟨d,new,newLive,kind.elim (fun p => Or.inl (persistent p))
           (fun f => Or.inr (frozen f))⟩)
     intro i j opened

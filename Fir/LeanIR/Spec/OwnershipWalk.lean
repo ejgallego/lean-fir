@@ -72,6 +72,36 @@ theorem lent_ok (model : Models fund Γ γ) (read : Reads x v γ) (src : lent x 
     cases model with
     | cons _ _ model => exact ih model (by simpa [lent,Ne.symm ne] using src)
 
+/-- A value read from a live loan remains a borrowed root in the active
+locals. This is stronger than `lent_ok`, which only records its sponsor. -/
+theorem lent_root (model : Models fund Γ γ) (read : Reads x v γ) (src : lent x Γ = true) :
+    ∀ i, pointsTo v i → i ∈ (locals γ fund).borrowed := by
+  induction read generalizing Γ with
+  | @here role rest _ =>
+    cases model with
+    | cons _ _ _ =>
+      cases role with
+      | moved => simp [lent] at src
+      | own n => simp [lent] at src
+      | loan n =>
+        intro i points
+        have pointEq : v.loc? = some i := points
+        simp [locals, pointEq]
+  | @there b rest ne _ ih =>
+    cases model with
+    | @cons y w u role tailΓ tailγ _ _ model =>
+      intro i points
+      have src' : lent x tailΓ = true := by simpa [lent,Ne.symm ne] using src
+      have root := ih model src' i points
+      cases role with
+      | moved => cases e : w.loc? <;> simpa [locals,e] using root
+      | own n => cases e : w.loc? <;> simpa [locals,e] using root
+      | loan n =>
+        cases e : w.loc? with
+        | none => simpa [locals,e] using root
+        | some child =>
+          simpa [locals,e] using (List.mem_cons_of_mem child root)
+
 theorem field {i : Nat}
     (soft : tier = true) (rhs : e.value = .oproj i x) (ty : ImpureType.ofExpr? e.type = some t)
     (small : t ≠ .erased ∧ t ≠ .void) (use : access .read x Γ = some (u,Δ)) (src : lent x Γ)
@@ -128,6 +158,40 @@ theorem afterRC {h : Heap a} {r : Roots} (sg : Subgraph rt.heap h)
   intro i mem
   apply nextBacked sg (fun _ h => h) (back _ mem)
   exact fun _ b => (widen (s := r) sub b).live sg ok
+
+theorem RootFrame.retainRun {h k : Heap a} {v : Value a} {n : Nat} {check : Bool}
+    {roots : List Location} (run : retains h v n check = .ok k) : RootFrame h k roots := by
+  have carry : ∀ i, Backed h {owned := roots} i → Backed k {owned := roots} i := by
+    intro i backed
+    induction backed with
+    | own mem => exact .own mem
+    | @permanent i per =>
+      obtain ⟨c,old,live,persistent⟩ := per
+      obtain ⟨d,new,liveEq,_,keep,_⟩ := Fir.LeanIR.Spec.retainsPreserveCell run old
+      exact .permanent ⟨d,new,by rw [liveEq]; exact live,keep persistent⟩
+    | @field parent child slot c value prior old live edge points ih =>
+      obtain ⟨d,new,liveEq,shape,_,_⟩ := Fir.LeanIR.Spec.retainsPreserveCell run old
+      exact .field ih new (by rw [liveEq]; exact live) (by rw [shape]; exact edge) points
+  intro i c old backed
+  obtain ⟨d,new,_,shape,_,_⟩ := Fir.LeanIR.Spec.retainsPreserveCell run old
+  exact ⟨d,new,shape,carry i backed⟩
+
+theorem backing_retainRun {h k : Heap a} {v : Value a} {n : Nat} {check : Bool}
+    {roots fund : List Location} (run : retains h v n check = .ok k)
+    (back : Backing h roots fund) : Backing k roots fund := by
+  have carry : ∀ i, Backed h {owned := roots} i → Backed k {owned := roots} i := by
+    intro i backed
+    induction backed with
+    | own mem => exact .own mem
+    | @permanent i per =>
+      obtain ⟨c,old,live,persistent⟩ := per
+      obtain ⟨d,new,liveEq,_,keep,_⟩ := Fir.LeanIR.Spec.retainsPreserveCell run old
+      exact .permanent ⟨d,new,by rw [liveEq]; exact live,keep persistent⟩
+    | @field parent child slot c value prior old live edge points ih =>
+      obtain ⟨d,new,liveEq,shape,_,_⟩ := Fir.LeanIR.Spec.retainsPreserveCell run old
+      exact .field ih new (by rw [liveEq]; exact live) (by rw [shape]; exact edge) points
+  intro i mem
+  exact carry i (back i mem)
 
 theorem release {check : Bool}
     (get : access .spend x Γ = some (t,Δ)) (valid : rcType t check)
@@ -296,9 +360,10 @@ theorem retain {n check} (use : access (.inc n) x Γ = some (t,Δ)) (valid : rcT
     exact tail again stack cont root _ sc δ post align res
       (afterRC sg (anchors stack δ root) ok back) h0 frame
 
-theorem retainSimple {n check} (use : access (.inc n) x Γ = some (t,Δ))
-    (valid : rcType t check) (tail : SimpleSegment R m result Δ k) :
-    SimpleSegment R m result Γ (.inc x (n+1) check false k) := by
+theorem retainSimple {n check} {slots : OpenSlots} (use : access (.inc n) x Γ = some (t,Δ))
+    (valid : rcType t check) (src : lent x Γ = true)
+    (tail : SimpleSegment R m result Δ k slots) :
+    SimpleSegment R m result Γ (.inc x (n+1) check false k) slots := by
   intro base fr σ anchor fund stack cont root rt sc γ model eq res back h0 sameHeap
   obtain ⟨v,δ,read,ty,post,same,_,move⟩ := access_frame (locals σ base).owned model use
   obtain ⟨obj,guard⟩ := rc_repr ty valid
@@ -308,25 +373,46 @@ theorem retainSimple {n check} (use : access (.inc n) x Γ = some (t,Δ))
   let s := codeRoots m fr (δ ++ σ) base
   have paid : s.owned.Perm (tokens v (n+1) ++ r.owned) := by
     unfold s r; rw [stack.owners,stack.owners]; exact move
+  have borrowKeep : ∀ i ∈ s.borrowed, i ∈ r.borrowed := by
+    intro i mem
+    change i ∈ (codeRoots m fr (δ ++ σ) base).borrowed at mem
+    change i ∈ (codeRoots m fr (γ ++ σ) base).borrowed
+    rw [codeRoots,stack.saved,(splitRoots δ σ base).2] at mem
+    rw [codeRoots,stack.saved,(splitRoots γ σ base).2]
+    rcases List.mem_append.mp mem with active | saved
+    · exact List.mem_append_left _
+        (borrowSubset model use post same (frame := (locals σ base).owned) i active)
+    · exact List.mem_append_right _ saved
   apply ready
   intro pre p
-  refine ⟨cut (δ ++ σ),.data (.inc ⟨op.lookup,extend read _⟩ obj (Nat.succ_pos _) guard
-    (dest stack post align root back) paid),?_⟩
-  intro o _ next stepEq
+  have away : ∀ i, (∃ j, slots i j) → v.loc? ≠ some i := by
+    intro i opened sameLoc
+    rcases opened with ⟨j,opened⟩
+    obtain ⟨_,_,unloaned,_⟩ := pre.heap.permissions.openSlot i j opened
+    have rooted : i ∈ (codeRoots m fr (γ ++ σ) base).borrowed := by
+      rw [codeRoots,stack.saved,(splitRoots γ σ base).2]
+      have fromFund := lent_root model read src i sameLoc
+      have active : i ∈ (locals γ (locals σ base).owned).borrowed := by
+        have eqBorrow : (locals γ (locals σ base).owned).borrowed =
+            (locals γ fund).borrowed :=
+          (changeBase γ (locals σ base).owned).2.trans (changeBase γ fund).2.symm
+        rw [eqBorrow]
+        exact fromFund
+      exact List.mem_append_left _ active
+    exact unloaned rooted
+  refine ⟨⟨δ ++ σ,slots⟩,.framedRetain ⟨op.lookup,extend read _⟩ obj (Nat.succ_pos _) guard
+    (dest stack post align root back) paid away borrowKeep,?_⟩
+  intro oracle _ next stepEq
   have run := code_step stepEq
   simp only [runCode,op.lookup,Bind.bind,Except.bind] at run
   cases act : retains rt.heap v (n+1) check <;> rw [act] at run
   · contradiction
   · cases run
     rename_i heap
-    have ok : Maintained m heap noSlots s.shares := by
-      rw [tokenShares paid]; exact pre.heap.maintained.retain act
-    have sg := Subgraph.retain_run act
-    have live : ∀ i, Backed rt.heap {owned := anchor} i → LiveAt heap i :=
-      fun i b => (widen (anchors stack δ root) b).live sg ok
-    have frame := sameHeap.trans (RootFrame.ofSubgraph (SameObjects.retain_run act) sg live)
+    have keep := RootFrame.retainRun (roots := anchor) act
+    have frame := sameHeap.trans keep
     exact tail stack cont root _ sc δ post align res
-      (afterRC sg (anchors stack δ root) ok back) h0 frame
+      (backing_retainRun (roots := anchor) act back) h0 frame
 
 theorem push {h : Heap a} (c : HeapCell a) (back : Backing h anchor fund) :
     Backing (h.push c) anchor fund := by
