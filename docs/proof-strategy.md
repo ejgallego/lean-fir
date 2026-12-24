@@ -1,0 +1,55 @@
+# Proof strategy
+
+One page. If a piece of work does not reduce a count below, it needs a stated
+reason. The statement is `CompilerV2Goal` in `Fir/Compiler/Contract.lean`.
+
+## The argument
+
+```
+Final Impure LCNF
+   | 1. general simulation      one theorem, one case per instruction
+Wasm with ideal runtime operations, before the tail-call pass
+   | 2. module passes           tail calls, export routing (Wasm to Wasm)
+Wasm with ideal runtime operations, as compiled        = Tier 1
+   | 3. linking                 one theorem, one premise per runtime operation
+Linked Wasm with emitted helpers
+   | 4. encoding                decoding the bytes gives the linked module
+.wasm bytes                                            = Tier 3
+```
+
+1. **General simulation.** Any accepted program, any function body, any call
+   stack. The cases are the constructors of `Code` and `LetValue`, and the
+   return into each kind of frame.
+2. **Module passes.** No source program appears. The tail-call pass turns a
+   function body into a loop, so the simulation cannot describe its output.
+3. **Linking.** If every emitted helper refines its ideal operation, then the
+   linked module refines the module with ideal operations. A helper proof is a
+   premise of this theorem and mentions no program.
+4. **Encoding.** Done for closed modules (`BinaryModel.binary_transport_step`).
+
+## The counts
+
+| Part | Count | Zero means |
+| --- | --- | --- |
+| 1 | Open fields of `OpenStepObligations` | Every instruction is proved |
+| 1 | Hypotheses of the general theorem that `Correct` does not give | It proves `Correct` |
+| 2 | Passes without a refinement theorem | Tier 1 holds for the real compiler |
+| 3 | Runtime operations without a helper proof | Every helper is proved |
+| 3 | Hypotheses of the linking theorem other than helper proofs | It proves Tier 3 |
+
+Each round reports the five numbers, read from the Lean statements. Coverage
+(`Covers`: the compiler accepts every supported program) is counted apart.
+
+## Rules
+
+- No new theorem for one family of programs, unless the reason is written in
+  the assignment. A concrete program is a test of a general theorem.
+- A premise that some accepted program violates is a defect of the theorem, not
+  an open case. Repair the statement first.
+- Test each interface early with one small program that goes through all layers.
+  The first one allocates, calls a helper and releases its memory.
+
+## What stays trusted
+
+Lean up to Final Impure LCNF, the Wasm semantics and decoder of Talos, the Wasm
+engine, and the host functions that a program imports.
