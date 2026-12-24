@@ -63,6 +63,38 @@ private theorem bind_eq (env : Env a) {ps : Array Param} {vs : Array (Value a)}
   rw [show ensure .fir (ps.size == vs.size) = .ok () by simp [len,ensure]]
   exact h
 
+/-- A successful binding has one value for each parameter, of its declared type. -/
+theorem bindParams_typed {env out : Env a} {ps : Array Param} {vs : Array (Value a)}
+    (ok : bindParams env ps vs = .ok out) :
+    ps.size = vs.size ∧ ∀ q ∈ ps.toList.zip vs.toList,
+      ∃ t w, ImpureType.ofExpr? q.1.type = some t ∧ checkedValue q.2 t = .ok w := by
+  by_cases size : ps.size = vs.size
+  · refine ⟨size, ?_⟩
+    rw [bind_eq _ size] at ok
+    clear size
+    generalize ps.toList = xs at *
+    generalize vs.toList = ys at *
+    induction xs generalizing env ys with
+    | nil => intro q mem; simp at mem
+    | cons p ps ih =>
+      cases ys with
+      | nil => intro q mem; simp at mem
+      | cons v vs =>
+        simp only [bindList, Bind.bind, Except.bind] at ok
+        cases ty : ImpureType.ofExpr? p.type with
+        | none => simp [ty, need] at ok
+        | some t =>
+          simp only [ty, need] at ok
+          cases ck : checkedValue v t with
+          | error => simp [ck] at ok
+          | ok w =>
+            simp only [ck] at ok
+            intro q mem
+            rcases List.mem_cons.mp mem with rfl | mem
+            · exact ⟨t, w, ty, ck⟩
+            · exact ih vs ok q mem
+  · simp [bindParams,ensure,size,Bind.bind,Except.bind] at ok
+
 inductive Inputs : List Param → List (Value a) → Prop where
   | nil : Inputs [] []
   | cons {p : Param} {v t ps vs : _} : ImpureType.ofExpr? p.type = some t →
