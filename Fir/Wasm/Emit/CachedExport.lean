@@ -160,4 +160,168 @@ private def routesCollision (input : Module) : Bool := Id.run do
   imports := collidingFunction.imports.push { collidingImport.imports[1]! with
     key := .external (.num (evaluateName `constant) 0) } }
 
+/-- The cache route keeps every pre-existing function's externally visible
+signature at its original index. It can replace the selected body and append
+an evaluator, but it does not change an existing row's name, parameters, or
+results. -/
+private def functionShape (function : Fir.Wasm.Function) :=
+  (function.name, function.params, function.results)
+
+private def functionShapeAt (functions : Array Fir.Wasm.Function) (index : Nat) :=
+  functions[index]?.map functionShape
+
+private theorem setThenPush_preserves_functionShape
+    (functions : Array Fir.Wasm.Function) (selected index : Nat)
+    (load evaluator : Fir.Wasm.Function)
+    (below : index < functions.size) (selectedBelow : selected < functions.size)
+    (loadName : load.name = functions[selected]!.name)
+    (loadParams : load.params = functions[selected]!.params)
+    (loadResults : load.results = functions[selected]!.results) :
+    functionShapeAt ((functions.setIfInBounds selected load).push evaluator) index =
+      functionShapeAt functions index := by
+  simp only [functionShapeAt, Array.getElem?_push, Array.size_setIfInBounds]
+  have endNe : index ≠ functions.size := Nat.ne_of_lt below
+  simp only [endNe, ite_false, Array.getElem?_setIfInBounds]
+  by_cases eq : selected = index
+  · subst index
+    simp [functionShape, selectedBelow, loadName, loadParams, loadResults]
+  · simp [eq]
+
+/-- Successful routing preserves the signature at every index that existed
+before the step. -/
+theorem routeOne_preserves_functionShape
+    (module : Module) (name : Name) (index : Nat) (out : Module)
+    (routed : routeOne module name = .ok out)
+    (below : index < module.functions.size) :
+    functionShapeAt out.functions index = functionShapeAt module.functions index := by
+  cases slotFound : module.initializers.findIdx? (· == name) with
+  | none =>
+      simp [routeOne, slotFound] at routed
+      injection routed with outEq
+      subst out
+      rfl
+  | some slot =>
+    cases functionFound : module.functions.findIdx? (·.name == name) with
+    | none =>
+        simp [routeOne, slotFound, functionFound] at routed
+        injection routed with outEq
+        subst out
+        rfl
+    | some selected =>
+      cases resultKind : singletonResult? module.functions[selected]!.results with
+      | none =>
+          simp [routeOne, slotFound, functionFound, resultKind] at routed
+      | some kind =>
+        have selectedBelow : selected < module.functions.size :=
+          (Array.findIdx?_eq_some_iff_findIdx_eq.mp functionFound).1
+        cases operation : module.runtimeOperations.contains (.cacheSet name kind) with
+        | false =>
+            simp [routeOne, slotFound, functionFound, resultKind, operation] at routed
+            exfalso
+            change Except.error _ = Except.ok out at routed
+            cases routed
+        | true =>
+            simp [routeOne, slotFound, functionFound, resultKind, operation] at routed
+            split at routed
+            · split at routed
+              · injection routed with outEq
+                subst out
+                rfl
+              · injection routed with outEq
+                subst out
+                change functionShapeAt ((module.functions.setIfInBounds selected
+                  { name := module.functions[selected]!.name,
+                    params := module.functions[selected]!.params,
+                    results := module.functions[selected]!.results,
+                    locals := #[],
+                    body := loadBody name slot kind (freshEvaluator module name) }).push
+                  { name := freshEvaluator module name,
+                    params := module.functions[selected]!.params,
+                    results := module.functions[selected]!.results,
+                    locals := module.functions[selected]!.locals,
+                    body := module.functions[selected]!.body }) index =
+                  functionShapeAt module.functions index
+                apply setThenPush_preserves_functionShape
+                · exact below
+                · exact selectedBelow
+                · rfl
+                · rfl
+                · rfl
+            · injection routed with outEq
+              subst out
+              change functionShapeAt ((module.functions.setIfInBounds selected
+                { name := module.functions[selected]!.name,
+                  params := module.functions[selected]!.params,
+                  results := module.functions[selected]!.results,
+                  locals := #[],
+                  body := loadBody name slot kind (freshEvaluator module name) }).push
+                { name := freshEvaluator module name,
+                  params := module.functions[selected]!.params,
+                  results := module.functions[selected]!.results,
+                  locals := module.functions[selected]!.locals,
+                  body := module.functions[selected]!.body }) index =
+                functionShapeAt module.functions index
+              apply setThenPush_preserves_functionShape
+              · exact below
+              · exact selectedBelow
+              · rfl
+              · rfl
+              · rfl
+
+/-- Cache routing never removes a function-table entry. -/
+theorem routeOne_functionSize_le
+    (module : Module) (name : Name) (out : Module)
+    (routed : routeOne module name = .ok out) :
+    module.functions.size ≤ out.functions.size := by
+  by_cases sizeLe : module.functions.size ≤ out.functions.size
+  · exact sizeLe
+  · have shorter : out.functions.size < module.functions.size := Nat.lt_of_not_ge sizeLe
+    have row := routeOne_preserves_functionShape module name out.functions.size out routed shorter
+    have outAtNone : functionShapeAt out.functions out.functions.size = none := by
+      simp [functionShapeAt]
+    have sourceAtSome : functionShapeAt module.functions out.functions.size ≠ none := by
+      intro sourceAtNone
+      have functionAtNone : module.functions[out.functions.size]? = none := by
+        cases functionAt : module.functions[out.functions.size]? with
+        | none => rfl
+        | some function => simp [functionShapeAt, functionAt] at sourceAtNone
+      have sizeLe' := (Array.getElem?_eq_none_iff).mp functionAtNone
+      exact (Nat.not_le_of_gt shorter) sizeLe'
+    rw [outAtNone] at row
+    exact False.elim (sourceAtSome row.symm)
+
+private theorem routeList_preserves_functionShape (names : List Name)
+    (module : Module) (out : Module) (index : Nat)
+    (routed : names.foldlM routeOne module = .ok out)
+    (below : index < module.functions.size) :
+    functionShapeAt out.functions index = functionShapeAt module.functions index := by
+  induction names generalizing module out with
+  | nil =>
+      simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at routed
+      subst out
+      rfl
+  | cons name rest ih =>
+      simp only [List.foldlM_cons, Bind.bind, Except.bind] at routed
+      cases step : routeOne module name with
+      | error error => simp [step] at routed
+      | ok next =>
+          have restRouted : rest.foldlM routeOne next = .ok out := by
+            simpa [step, pure, Except.pure, Bind.bind, Except.bind] using routed
+          have nextBelow : index < next.functions.size :=
+            Nat.lt_of_lt_of_le below (routeOne_functionSize_le module name next step)
+          have restShape := ih next out restRouted nextBelow
+          have stepShape := routeOne_preserves_functionShape module name index next step below
+          exact restShape.trans stepShape
+
+/-- The complete cache route preserves each source function signature at its
+original function index, for every successful route. -/
+theorem route_preserves_functionShape
+    (module : Module) (names : Array Name) (index : Nat) (out : Module)
+    (routed : route module names = .ok out)
+    (below : index < module.functions.size) :
+    functionShapeAt out.functions index = functionShapeAt module.functions index := by
+  change names.foldlM routeOne module = .ok out at routed
+  rw [← Array.foldlM_toList] at routed
+  exact routeList_preserves_functionShape names.toList module out index routed below
+
 end Fir.Wasm.Emit.CachedExport
