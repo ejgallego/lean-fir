@@ -19,10 +19,7 @@ The two limits agree on wasm32, so the middle case is empty.
 -/
 def naturalAllocationBytes (value : Nat) : Nat :=
   if value ≤ maxTaggedPayload then
-    if value ≤ maxImmediatePayload then
-      0
-    else
-      align8 (headerBytes + naturalLimbBytes)
+    0
   else
     align8
       (headerBytes + naturalLimbBytes * (naturalLimbs value).length)
@@ -583,17 +580,21 @@ theorem naturalAllocationBytes_of_one_limb (value : Nat)
     (large : ¬value ≤ maxImmediatePayload) (fits : value < UInt64.size) :
     naturalAllocationBytes value = align8 (headerBytes + naturalLimbBytes) := by
   unfold naturalAllocationBytes
-  split
-  · rfl
-  · have limbs : naturalLimbs value = [UInt64.ofNat value] := by
-      unfold naturalLimbs
-      simp [fits]
-    simp [limbs]
+  have notTagged : ¬ value ≤ maxTaggedPayload := by
+    have limitsEq : maxTaggedPayload = maxImmediatePayload := by decide
+    rw [limitsEq]
+    exact large
+  rw [if_neg notTagged]
+  have limbs : naturalLimbs value = [UInt64.ofNat value] := by
+    unfold naturalLimbs
+    simp [fits]
+  simp [limbs]
 
 /-- Encoding a tag succeeds within the budget of the natural it represents. -/
 theorem MemoryState.FrontierInvariant.encodeTagged_eq_ok_of_budget
     {state : MemoryState} (valid : state.FrontierInvariant) (value : Nat)
     (valueLt : value < UInt64.size)
+    (tagged : value ≤ maxTaggedPayload)
     {remainingBytes : Nat}
     (budget : state.AddressSpaceBudget remainingBytes)
     (fits : naturalAllocationBytes value ≤ remainingBytes) :
@@ -603,83 +604,13 @@ theorem MemoryState.FrontierInvariant.encodeTagged_eq_ok_of_budget
           (remainingBytes - naturalAllocationBytes value) := by
   have payloadToNat : (UInt64.ofNat value).toNat = value :=
     UInt64.toNat_ofNat_of_lt' valueLt
-  by_cases immediate : value ≤ maxImmediatePayload
-  · have sourceTagged : value ≤ maxTaggedPayload := immediate
-    refine
-      ⟨state, Word32.encodeImmediate value immediate, ?_, ?_⟩
-    · simp [encodeTagged, payloadToNat, immediate]
-    · simpa [naturalAllocationBytes, sourceTagged, immediate] using budget
-  · have bytes := naturalAllocationBytes_of_one_limb value immediate valueLt
-    have allocationFits :
-        align8 (headerBytes + naturalLimbBytes) ≤ remainingBytes := by
-      simpa [bytes] using fits
-    obtain ⟨middle, address, objectAllocation⟩ :=
-      state.allocateObject_eq_ok_of_capacity .natural
-        naturalLimbBytes true promotedTagMarker 1 0 0
-        valid.cursorAligned
-        (budget.allocationCapacity (by
-          simpa only [align8_align8] using allocationFits))
-    have middleValid := valid.allocateObject objectAllocation
-    have middleExtent := MemoryState.allocateObject_extent objectAllocation
-    have payloadInBounds :
-        address.value + headerBytes +
-            naturalLimbBytes * (0 + [UInt64.ofNat value].length) ≤
-          middle.memory.size := by
-      have cursorInBounds := middleValid.cursorInBounds
-      rw [middleExtent] at cursorInBounds
-      have extent :=
-        align8_ge (headerBytes + naturalLimbBytes)
-      simp [target] at cursorInBounds extent ⊢
-      omega
-    obtain ⟨memory, payloadWrite, _⟩ :=
-      writeNaturalLimbs_spec middle.memory address.value 0
-        [UInt64.ofNat value] payloadInBounds
-    let result : MemoryState := { middle with memory }
-    have allocated :
-        encodeTagged state (UInt64.ofNat value) = .ok (result, address) := by
-      have notImmediate :
-          ¬(UInt64.ofNat value).toNat ≤ maxImmediatePayload := by
-        rw [payloadToNat]
-        exact immediate
-      unfold encodeTagged
-      rw [dif_neg notImmediate]
-      unfold allocatePromotedTag
-      simp only [Bind.bind, Except.bind]
-      have objectAllocation8 :
-          state.allocateObject .natural 8 true promotedTagMarker 1 =
-            .ok (middle, address) := by
-        simpa [target] using objectAllocation
-      rw [objectAllocation8]
-      simp only [liftMemory]
-      have write64 :
-          middle.memory.writeUInt64 (address.value + headerBytes)
-              (UInt64.ofNat value) =
-            .ok memory := by
-        cases writeEq :
-            middle.memory.writeUInt64 (address.value + headerBytes)
-              (UInt64.ofNat value) with
-        | error failure =>
-            simp [Fir.Wasm.Concrete.writeNaturalLimbs, target, writeEq,
-              Bind.bind, Except.bind] at payloadWrite
-        | ok actual =>
-            have actualEq : actual = memory := by
-              simpa [Fir.Wasm.Concrete.writeNaturalLimbs, target, writeEq,
-                Bind.bind, Except.bind] using payloadWrite
-            subst actual
-            rfl
-      rw [write64]
-      rfl
-    have middleBudget :=
-      budget.allocateObject valid.cursorAligned allocationFits
-        objectAllocation
-    have resultBudget :
-        result.AddressSpaceBudget
-          (remainingBytes -
-            align8 (headerBytes + naturalLimbBytes)) := {
-      cursorPositive := middleBudget.cursorPositive
-      endWithinAddressSpace := middleBudget.endWithinAddressSpace }
-    exact ⟨result, address, allocated, by
-      simpa [bytes] using resultBudget⟩
+  have immediate : value ≤ maxImmediatePayload := by
+    have limitsEq : maxTaggedPayload = maxImmediatePayload := by decide
+    rw [← limitsEq]
+    exact tagged
+  refine ⟨state, Word32.encodeImmediate value immediate, ?_, ?_⟩
+  · simp [encodeTagged, payloadToNat, immediate]
+  · simpa [naturalAllocationBytes, tagged, immediate] using budget
 
 /--
 One exact source-path budget makes natural allocation constructive and
@@ -700,7 +631,7 @@ theorem MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget
       have taggedBound : maxTaggedPayload < UInt64.size := by decide
       omega
     obtain ⟨result, address, encoded, remaining⟩ :=
-      valid.encodeTagged_eq_ok_of_budget value valueLt budget fits
+      valid.encodeTagged_eq_ok_of_budget value valueLt sourceTagged budget fits
     exact ⟨result, address, by simp [allocateNatural, sourceTagged, encoded],
       remaining⟩
   · let limbs := naturalLimbs value

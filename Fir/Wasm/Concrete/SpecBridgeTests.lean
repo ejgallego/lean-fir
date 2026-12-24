@@ -54,6 +54,16 @@ private def childInfo (tag : Nat) : LCNF.CtorInfo :=
       isOkEq (readTag st w) 2147483647
   | .error _ => false
 
+/- Enum tags above the bits32 tagged-payload range are rejected before a
+nullary constructor can acquire a heap representation. -/
+#guard
+  Spec.layoutFits .bits32 .leanC (nullaryInfo 2147483648) == false
+
+#guard
+  match allocateConstructor MemoryState.initial (nullaryInfo 2147483648) #[] with
+  | .error (.target (.headerValueOverflow "constructor tag" 2147483648)) => true
+  | _ => false
+
 theorem test_immediate_max_bits32_refines :
     ∃ (b : 2147483647 ≤ WordSize.bits32.maxTaggedPayload) (w : Word32),
       allocateConstructor MemoryState.initial (nullaryInfo 2147483647) #[] =

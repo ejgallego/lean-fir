@@ -1,5 +1,5 @@
 import Fir.Wasm.Concrete.NaturalAllocationCorrectness
-import Fir.Wasm.Concrete.PromotedTagCorrectness
+import Fir.Wasm.Concrete.ImmediateTagCorrectness
 
 namespace Fir.Wasm.Concrete
 
@@ -390,7 +390,7 @@ theorem LiveHeapRel.immediateNaturalAdd_refines
     exact allocated
   obtain ⟨nextWitness, extension, closurePersistent, heapRelated,
       valueRelated, capacity⟩ :=
-    encodeTagged_liveHeapRel_extends_with_capacity state result witness runtime
+    encodeTagged_immediate_liveHeapRel_extends_with_capacity state result witness runtime
       (UInt64.ofNat (left.toNat + right.toNat)) resultWord related encoded
   exact ⟨nextWitness, pair, extension, closurePersistent, heapRelated,
     valueRelated, capacity⟩

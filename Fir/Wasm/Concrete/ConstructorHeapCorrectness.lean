@@ -1,5 +1,5 @@
 import Fir.Wasm.Concrete.ConstructorAllocationCorrectness
-import Fir.Wasm.Concrete.PromotedTagCorrectness
+import Fir.Wasm.Concrete.ImmediateTagCorrectness
 
 namespace Fir.Wasm.Concrete
 
@@ -43,9 +43,8 @@ def semanticConstructorResult (runtime : RuntimeState) (info : LCNF.CtorInfo)
   simp [allocCtor, arity, empty.1.1, empty.1.2, empty.2]
   rfl
 
-/-- Empty constructors use the tagged representation and leave the semantic
-heap unchanged. The concrete word may be immediate or a fresh promoted-tag
-object; both cases preserve `LiveHeapRel` and refine the exact tagged ABI. -/
+/-- Empty constructors use the immediate tagged representation and leave both
+the concrete and semantic heaps unchanged. -/
 theorem allocateConstructor_empty_liveHeapRel
     (state result : MemoryState) (witness : RefinementWitness)
     (runtime : RuntimeState) (info : LCNF.CtorInfo)
@@ -62,6 +61,8 @@ theorem allocateConstructor_empty_liveHeapRel
         (.object (.tagged (UInt64.ofNat info.cidx))) ∧
       allocCtor runtime info semanticFields =
         .ok (runtime, .object (.tagged (UInt64.ofNat info.cidx))) := by
+  have layoutFits := allocateConstructor_empty_layoutFits_of_success state
+    result info fields word arity empty allocated
   have encoded : encodeTagged state (UInt64.ofNat info.cidx) =
       .ok (result, word) := by
     unfold allocateConstructor at allocated
@@ -69,16 +70,16 @@ theorem allocateConstructor_empty_liveHeapRel
     rw [uint32Field_eq_ok "constructor tag" info.cidx tagFits] at allocated
     simp only [Bind.bind, Except.bind] at allocated
     rw [if_pos (by simp [empty.1.1, empty.1.2, empty.2])] at allocated
+    rw [if_pos layoutFits] at allocated
     simpa [UInt32.toNat_ofNat_of_lt' tagFits] using allocated
   obtain ⟨nextWitness, heapRelated, valueRelated⟩ :=
-    encodeTagged_liveHeapRel state result witness runtime
+    encodeTagged_immediate_liveHeapRel state result witness runtime
       (UInt64.ofNat info.cidx) word related encoded
   exact ⟨nextWitness, heapRelated, valueRelated.tobject_tagged_to_tagged,
     allocCtor_empty_eq runtime info semanticFields semanticArity empty⟩
 
-/-- Monotone-witness form of empty constructor allocation. It is the form
-needed when a promoted tag grows the concrete heap while old locals remain
-live across the generated host call. -/
+/-- Monotone-witness form of empty constructor allocation. It preserves all
+older locals across the generated host call. -/
 theorem allocateConstructor_empty_liveHeapRel_extends
     (state result : MemoryState) (witness : RefinementWitness)
     (runtime : RuntimeState) (info : LCNF.CtorInfo)
@@ -97,6 +98,8 @@ theorem allocateConstructor_empty_liveHeapRel_extends
         (.object (.tagged (UInt64.ofNat info.cidx))) ∧
       allocCtor runtime info semanticFields =
         .ok (runtime, .object (.tagged (UInt64.ofNat info.cidx))) := by
+  have layoutFits := allocateConstructor_empty_layoutFits_of_success state
+    result info fields word arity empty allocated
   have encoded : encodeTagged state (UInt64.ofNat info.cidx) =
       .ok (result, word) := by
     unfold allocateConstructor at allocated
@@ -104,18 +107,18 @@ theorem allocateConstructor_empty_liveHeapRel_extends
     rw [uint32Field_eq_ok "constructor tag" info.cidx tagFits] at allocated
     simp only [Bind.bind, Except.bind] at allocated
     rw [if_pos (by simp [empty.1.1, empty.1.2, empty.2])] at allocated
+    rw [if_pos layoutFits] at allocated
     simpa [UInt32.toNat_ofNat_of_lt' tagFits] using allocated
   obtain ⟨nextWitness, extension, closureAllocationsPersistent, heapRelated,
       valueRelated⟩ :=
-    encodeTagged_liveHeapRel_extends state result witness runtime
+    encodeTagged_immediate_liveHeapRel_extends state result witness runtime
       (UInt64.ofNat info.cidx) word related encoded
   exact ⟨nextWitness, extension, closureAllocationsPersistent, heapRelated,
     valueRelated.tobject_tagged_to_tagged,
     allocCtor_empty_eq runtime info semanticFields semanticArity empty⟩
 
 /-- Empty constructor allocation additionally preserves every mapped
-allocation's retained extent, whether the tagged result is immediate or
-promoted. -/
+allocation's retained extent. -/
 theorem allocateConstructor_empty_liveHeapRel_extends_with_capacity
     (state result : MemoryState) (witness : RefinementWitness)
     (runtime : RuntimeState) (info : LCNF.CtorInfo)
@@ -135,6 +138,8 @@ theorem allocateConstructor_empty_liveHeapRel_extends_with_capacity
       allocCtor runtime info semanticFields =
         .ok (runtime, .object (.tagged (UInt64.ofNat info.cidx))) ∧
       MappedHeaderCapacityTransport state result witness := by
+  have layoutFits := allocateConstructor_empty_layoutFits_of_success state
+    result info fields word arity empty allocated
   have encoded : encodeTagged state (UInt64.ofNat info.cidx) =
       .ok (result, word) := by
     unfold allocateConstructor at allocated
@@ -142,11 +147,12 @@ theorem allocateConstructor_empty_liveHeapRel_extends_with_capacity
     rw [uint32Field_eq_ok "constructor tag" info.cidx tagFits] at allocated
     simp only [Bind.bind, Except.bind] at allocated
     rw [if_pos (by simp [empty.1.1, empty.1.2, empty.2])] at allocated
+    rw [if_pos layoutFits] at allocated
     simpa [UInt32.toNat_ofNat_of_lt' tagFits] using allocated
   obtain ⟨nextWitness, extension, closureAllocationsPersistent, heapRelated,
       valueRelated,
       capacityTransport⟩ :=
-    encodeTagged_liveHeapRel_extends_with_capacity state result witness runtime
+    encodeTagged_immediate_liveHeapRel_extends_with_capacity state result witness runtime
       (UInt64.ofNat info.cidx) word related encoded
   exact ⟨nextWitness, extension, closureAllocationsPersistent, heapRelated,
     valueRelated.tobject_tagged_to_tagged,

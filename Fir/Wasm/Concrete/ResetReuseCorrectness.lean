@@ -2753,9 +2753,8 @@ theorem LiveHeapRel.reuseObject_expectedConstructor_refines
   exact ⟨concrete, semantic⟩
 
 /-- Consuming an empty reuse token for an empty-layout constructor preserves
-the semantic tagged-constructor representation. The concrete word may be a
-direct immediate or a fresh promoted tag; `encodeTagged_liveHeapRel` supplies
-the exact witness in either case. -/
+the semantic tagged-constructor representation. Its concrete word is a direct
+immediate; `encodeTagged_immediate_liveHeapRel` supplies the exact witness. -/
 theorem LiveHeapRel.reuseObject_none_refines_empty
     (state result : MemoryState) (witness : RefinementWitness)
     (runtime : RuntimeState) (info : LCNF.CtorInfo)
@@ -2779,6 +2778,8 @@ theorem LiveHeapRel.reuseObject_none_refines_empty
     unfold reuseObject at reused
     rw [if_pos (by decide)] at reused
     exact reused
+  have layoutFits := allocateConstructor_empty_layoutFits_of_success state
+    result info fields word arity empty allocated
   have encoded : encodeTagged state (UInt64.ofNat info.cidx) =
       .ok (result, word) := by
     unfold allocateConstructor at allocated
@@ -2786,9 +2787,10 @@ theorem LiveHeapRel.reuseObject_none_refines_empty
     rw [uint32Field_eq_ok "constructor tag" info.cidx tagFits] at allocated
     simp only [Bind.bind, Except.bind] at allocated
     rw [if_pos (by simp [empty.1.1, empty.1.2, empty.2])] at allocated
+    rw [if_pos layoutFits] at allocated
     simpa [UInt32.toNat_ofNat_of_lt' tagFits] using allocated
   obtain ⟨nextWitness, heapRelated, valueRelated⟩ :=
-    encodeTagged_liveHeapRel state result witness runtime
+    encodeTagged_immediate_liveHeapRel state result witness runtime
       (UInt64.ofNat info.cidx) word related encoded
   have semanticAllocation :
       allocCtor runtime info semanticFields =

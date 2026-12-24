@@ -1,5 +1,6 @@
 import Fir.Wasm.Concrete.Memory
 import Fir.Wasm.Concrete.RuntimeLayout
+import Fir.LeanIR.Spec.Check
 
 namespace Fir.Wasm.Concrete
 
@@ -74,24 +75,14 @@ def uint32Field (field : String) (value : Nat) : Except ConcreteError UInt32 :=
   else
     .error (.target (.headerValueOverflow field value))
 
-/-- Allocate the persistent heap representation of a semantic tagged payload
-that cannot fit in the wasm32 immediate word. -/
-def allocatePromotedTag (state : MemoryState) (payload : UInt64) :
-    Except ConcreteError (MemoryState × Word32) := do
-  let (state, address) ← liftMemory <|
-    state.allocateObject .natural 8 true promotedTagMarker 1
-  let memory ← liftMemory <| state.memory.writeUInt64
-    (address.value + headerBytes) payload
-  return ({ state with memory }, address)
-
-/-- Encode one semantic tagged payload. Payloads above the wasm32 immediate
-range remain semantically tagged but receive a persistent natural allocation. -/
+/-- Encode a wasm32 tagged payload directly. Out of range payloads are rejected
+without changing the heap; large naturals use the ordinary limb representation. -/
 def encodeTagged (state : MemoryState) (payload : UInt64) :
     Except ConcreteError (MemoryState × Word32) :=
   if fits : payload.toNat ≤ maxImmediatePayload then
     .ok (state, Word32.encodeImmediate payload.toNat fits)
   else
-    allocatePromotedTag state payload
+    .error (.target (.headerValueOverflow "immediate tagged payload" payload.toNat))
 
 /-- Decode the constructor/tag value represented by an immediate, a concrete
 constructor, or a persistent promoted tag. Other heap naturals are not
@@ -414,7 +405,10 @@ def allocateConstructor (state : MemoryState) (info : LCNF.CtorInfo)
     throw (.source (.arityMismatch info.size fields.size))
   let tag ← uint32Field "constructor tag" info.cidx
   if info.size = 0 && info.usize = 0 && info.ssize = 0 then
-    encodeTagged state (UInt64.ofNat tag.toNat)
+    if Fir.LeanIR.Spec.layoutFits .bits32 .leanC info then
+      encodeTagged state (UInt64.ofNat tag.toNat)
+    else
+      .error (.target (.headerValueOverflow "constructor tag" info.cidx))
   else
     let objectFields ← uint32Field "object-field count" info.size
     let usizeFields ← uint32Field "usize-field count" info.usize

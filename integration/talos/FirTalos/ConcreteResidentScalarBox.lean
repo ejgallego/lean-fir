@@ -21,6 +21,62 @@ namespace ResidentScalarBox
 
 private def u32 (value : Nat) : UInt32 := UInt32.ofNat value
 
+/-- Test-only malformed header used to check that a natural object cannot
+masquerade as a scalar box after producer-side promoted tags are retired. -/
+def rawPromotedTagFixture (state : MemoryState) (payload : UInt64) :
+    Except ConcreteError (MemoryState × Word32) := do
+  let (state, address) ← liftMemory <|
+    state.allocateObject .natural 8 true promotedTagMarker 1
+  let memory ← liftMemory <| state.memory.writeUInt64
+    (address.value + headerBytes) payload
+  return ({ state with memory }, address)
+
+theorem rawPromotedTagFixture_decompose
+    (state result : MemoryState) (payload : UInt64) (address : Word32)
+    (allocated : rawPromotedTagFixture state payload = .ok (result, address)) :
+    ∃ middle,
+      state.allocateObject .natural 8 true promotedTagMarker 1 =
+        .ok (middle, address) ∧
+      middle.memory.writeUInt64 (address.value + headerBytes) payload =
+        .ok result.memory ∧
+      result.heapCursor = middle.heapCursor := by
+  unfold rawPromotedTagFixture at allocated
+  dsimp only at allocated
+  cases objectAllocation : state.allocateObject .natural 8 true
+      promotedTagMarker 1 with
+  | error failure =>
+      rw [objectAllocation] at allocated
+      change Except.error (ConcreteError.ofMemory failure) =
+        Except.ok (result, address) at allocated
+      contradiction
+  | ok pair =>
+      rcases pair with ⟨middle, actualAddress⟩
+      rw [objectAllocation] at allocated
+      change (do
+        let memory ← liftMemory <| middle.memory.writeUInt64
+          (actualAddress.value + headerBytes) payload
+        return ({ middle with memory }, actualAddress)) =
+          .ok (result, address) at allocated
+      cases payloadWrite : middle.memory.writeUInt64
+          (actualAddress.value + headerBytes) payload with
+      | error failure =>
+          rw [payloadWrite] at allocated
+          change Except.error (ConcreteError.ofMemory failure) =
+            Except.ok (result, address) at allocated
+          contradiction
+      | ok finalMemory =>
+          rw [payloadWrite] at allocated
+          change Except.ok ({ middle with memory := finalMemory }, actualAddress) =
+            Except.ok (result, address) at allocated
+          have pairEq : ({ middle with memory := finalMemory }, actualAddress) =
+              (result, address) := Except.ok.inj allocated
+          have resultEq : { middle with memory := finalMemory } = result :=
+            congrArg Prod.fst pairEq
+          have addressEq : actualAddress = address := congrArg Prod.snd pairEq
+          subst result
+          subst address
+          exact ⟨middle, rfl, payloadWrite, rfl⟩
+
 /-- W6 spelling of W7's checked equality guard. -/
 def equalsConstSource (kind : Fir.Wasm.AbiKind) (value : UInt32) :
     List Fir.Wasm.Instruction :=
@@ -755,22 +811,22 @@ theorem wp_unboxUInt64Program_tagged
           simp
     · exact trapped
 
-/-- A canonical promoted tag is rejected as a non-boxed heap object.  The
-proof starts from the actual W6 promoted allocation, so the result covers the
-representation used when a tagged payload does not fit the immediate word. -/
-theorem wp_unboxUInt64Program_of_allocatePromotedTag
+/-- A natural object with the retired marker shape is rejected as a boxed
+scalar. The malformed fixture is built locally so the test does not restore a
+producer path for promoted tags. -/
+theorem wp_unboxUInt64Program_of_rawPromotedTagFixture
     {host : Type} {module : Wasm.Module} {env : Wasm.HostEnv host}
     {Q : Wasm.Assertion host} {before after : MemoryState}
     {store : Wasm.Store host} {payload : UInt64} {address : Word32}
     (valid : before.FrontierInvariant)
     (frontierBase : heapBase ≤ before.heapCursor)
-    (allocated : allocatePromotedTag before payload = .ok (after, address))
+    (allocated : rawPromotedTagFixture before payload = .ok (after, address))
     (related : ResidentMemoryRel after store.mem)
     (trapped : Q (.Trap store "unreachable")) :
     Wasm.wp module unboxUInt64Program Q store
       (unboxUInt64Entry (UInt32.ofNat address.value)) env := by
   obtain ⟨middle, objectAllocation, payloadWrite, cursorEq⟩ :=
-    allocatePromotedTag_decompose before after payload address allocated
+    rawPromotedTagFixture_decompose before after payload address allocated
   have middleValid := valid.allocateObject objectAllocation
   have middleExtent := MemoryState.allocateObject_extent objectAllocation
   have payloadInBounds :
@@ -2017,9 +2073,9 @@ theorem UInt64Installation.run_unbox_tagged_eq_trap
   apply installation.wp_unbox_body (by intros; simp)
   exact wp_unboxUInt64Program_tagged tagged rfl
 
-/-- The installed unbox helper likewise rejects the canonical promoted-tag
-allocation instead of accepting it as a `UInt64` box. -/
-theorem UInt64Installation.run_unbox_promoted_eq_trap
+/-- The installed unbox helper rejects the malformed fixture instead of
+accepting it as a `UInt64` box. -/
+theorem UInt64Installation.run_unbox_rawPromotedTagFixture_eq_trap
     {host : Type} {sourceModule : Fir.Wasm.Module} {module : Wasm.Module}
     {env : Wasm.HostEnv host} {before after : MemoryState}
     {store : Wasm.Store host} {payload : UInt64} {address : Word32}
@@ -2027,7 +2083,7 @@ theorem UInt64Installation.run_unbox_promoted_eq_trap
     (tail : List Wasm.Value)
     (valid : before.FrontierInvariant)
     (frontierBase : heapBase ≤ before.heapCursor)
-    (allocated : allocatePromotedTag before payload = .ok (after, address))
+    (allocated : rawPromotedTagFixture before payload = .ok (after, address))
     (related : ResidentMemoryRel after store.mem) :
     ∃ bound, ∀ fuel ≥ bound,
       Wasm.run fuel module installation.unboxIndex store
@@ -2036,7 +2092,7 @@ theorem UInt64Installation.run_unbox_promoted_eq_trap
   apply installation.run_unbox_eq_trap_of_body_wp
     (UInt32.ofNat address.value) tail
   apply installation.wp_unbox_body (by intros; simp)
-  exact wp_unboxUInt64Program_of_allocatePromotedTag valid frontierBase
+  exact wp_unboxUInt64Program_of_rawPromotedTagFixture valid frontierBase
     allocated related rfl
 
 end ResidentScalarBox

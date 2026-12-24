@@ -846,6 +846,10 @@ theorem spec_allocCtor_refines
       have : UInt64.size = 18446744073709551616 := rfl
       exact UInt64.toNat_ofNat_of_lt' (by omega)
     have hFitsImm : info.cidx ≤ maxImmediatePayload := by simpa using hFits
+    have hLayoutFits : Spec.layoutFits WordSize.bits32 ObjectLayoutLimits.leanC info = true := by
+      unfold Spec.layoutFits
+      rw [hNotRef]
+      simpa only [Bool.false_eq_true, ↓reduceIte, decide_eq_true_eq] using hFits
     have hAllocEq : allocateConstructor state info fields =
         .ok (state, Word32.encodeImmediate info.cidx hFitsImm) := by
       unfold allocateConstructor
@@ -853,6 +857,7 @@ theorem spec_allocCtor_refines
       rw [uint32Field_eq_ok "constructor tag" info.cidx hTagLt]
       simp only [Bind.bind, Except.bind, hEmpty.1, hEmpty.2.1, hEmpty.2.2,
         decide_true, Bool.and_self, ↓reduceIte, hTagToNat]
+      rw [if_pos hLayoutFits]
       unfold encodeTagged
       have hFitsU64 : (UInt64.ofNat info.cidx).toNat ≤ maxImmediatePayload := by
         simpa [hU64ToNat] using hFitsImm

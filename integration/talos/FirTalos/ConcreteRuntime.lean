@@ -785,8 +785,8 @@ theorem EnvLocalsRelated.bindTransport
     (related.witnessTransport transport) resultFound kindAt localUpdate
       (.refl after) physicalRelated
 
-/-- Unified natural-literal refinement assembled after both the natural and
-promoted-tag proof modules are available. -/
+/-- Unified natural-literal refinement assembled after the immediate-tag and
+ordinary natural-allocation proof modules are available. -/
 theorem allocateNatural_liveHeapRel_extends
     (state result : MemoryState) (witness : RefinementWitness)
     (runtime : RuntimeState) (value : Nat) (word : Word32)
@@ -806,7 +806,7 @@ theorem allocateNatural_liveHeapRel_extends
       exact allocated
     obtain ⟨nextWitness, extension, closureAllocationsPersistent, heapRelated,
         valueRelated⟩ :=
-      encodeTagged_liveHeapRel_extends state result witness runtime
+      encodeTagged_immediate_liveHeapRel_extends state result witness runtime
         (UInt64.ofNat value) word related encoded
     have literalEq : literal runtime (.nat value) =
         (runtime, .object (.tagged (UInt64.ofNat value))) := by
@@ -888,8 +888,7 @@ theorem ConcreteRuntimeRel.allocateNatural
 /--
 Canonical concrete response for a pure external returning a `Nat`.
 
-The result word is deliberately representation-polymorphic: it may be an
-immediate tagged value, a promoted-tag address, or a limb-object address.
+The result word may be an immediate tagged value or a limb-object address.
 -/
 def concreteNaturalExternalResponse
     (before : ConcreteRuntimeState) (result : MemoryState) (word : Word32) :
@@ -902,7 +901,7 @@ def concreteNaturalExternalResponse
 Matching semantic response for a pure external returning a `Nat`.
 
 Reusing `literal` makes this boundary agree definitionally with source
-evaluation for all three natural representations.
+evaluation for each natural representation.
 -/
 def semanticNaturalExternalResponse
     (before : RuntimeState) (value : Nat) : ExternalResponse :=
@@ -914,10 +913,9 @@ def semanticNaturalExternalResponse
     world := before.world }
 
 /--
-A successful representation-polymorphic natural allocation establishes the
-complete concrete/source response relation. The witness is existential
-because an immediate keeps it unchanged, a promoted tag extends its
-descriptor map, and a limb object binds a fresh semantic location.
+A successful natural allocation establishes the complete concrete/source
+response relation. The witness is existential because an immediate keeps it
+unchanged, while a limb object binds a fresh semantic location.
 -/
 theorem ConcreteRuntimeRel.naturalExternalResponse
     {concreteBefore : ConcreteRuntimeState}
@@ -1276,8 +1274,8 @@ theorem ConcreteRuntimeRel.allocateString
       rw [auxiliary.2.2]
       exact related.trace.witnessExtension extension }
 
-/-- Empty constructor allocation preserves semantic runtime state while its
-concrete tagged result may extend the heap with a promoted-tag object. -/
+/-- Empty constructor allocation preserves semantic runtime state and leaves
+the concrete heap unchanged. -/
 theorem ConcreteRuntimeRel.allocateConstructorEmpty
     {concrete : ConcreteRuntimeState} {witness : RefinementWitness}
     {runtime : RuntimeState} {result : MemoryState}
@@ -1311,9 +1309,8 @@ theorem ConcreteRuntimeRel.allocateConstructorEmpty
     world := related.world
     trace := related.trace.witnessExtension extension }
 
-/-- Capacity-preserving form of empty constructor allocation. The tagged
-result may allocate a promoted representation, but every previously mapped
-semantic allocation keeps its retained extent. -/
+/-- Capacity-preserving form of empty constructor allocation. Every previously
+mapped semantic allocation keeps its retained extent. -/
 theorem ConcreteRuntimeRel.allocateConstructorEmpty_with_capacity
     {concrete : ConcreteRuntimeState} {witness : RefinementWitness}
     {runtime : RuntimeState} {result : MemoryState}
@@ -1422,7 +1419,7 @@ theorem ConcreteRuntimeRel.boxScalar
       exact boxed
     obtain ⟨nextWitness, extension, closureAllocationsPersistent, heapRelated,
         valueRelated⟩ :=
-      encodeTagged_liveHeapRel_extends concrete.heap result witness runtime
+      encodeTagged_immediate_liveHeapRel_extends concrete.heap result witness runtime
         scalar.payload word related.heap encoded
     refine ⟨runtime, .object (.tagged scalar.payload), nextWitness,
       extension, closureAllocationsPersistent, ?_, valueRelated,
@@ -3989,7 +3986,7 @@ theorem objectConstructorResult_of_refines
   · exact related.object_to_tobject
 
 /-- Executable/refinement boundary for an empty constructor. The returned word
-is immediate when possible and otherwise a fresh promoted tag. -/
+is an immediate tagged value. -/
 theorem allocCtorEmptyStep_of_refines
     {initial : Wasm.Store Host} {witness : RefinementWitness}
     {runtime : RuntimeState} {info : Lean.Compiler.LCNF.CtorInfo}
@@ -6603,9 +6600,9 @@ theorem reuseStep_expectedConstructor_of_refines
       simp [reuseStep, argsLength, decoded, concrete, clearFailure,
         ConcreteError.toTrap]
 
-/-- Empty-token reuse of an empty constructor follows the tagged allocation
-path. The returned immediate or promoted word is widened only as permitted by
-the compiler-selected constructor result kind. -/
+/-- Empty-token reuse of an empty constructor follows the immediate tagged
+allocation path. The returned word is widened only as permitted by the
+compiler-selected constructor result kind. -/
 theorem reuseStep_none_empty_of_refines
     {initial : Wasm.Store Host} {witness : RefinementWitness}
     {runtime : RuntimeState} {info : Lean.Compiler.LCNF.CtorInfo}
@@ -12332,9 +12329,9 @@ theorem letStepSimulates_reuseArgs
       wp_reuse_ready_let tail ready hImp hSat hi hContract hParams hResults
         operation targetSet continued
 
-/-- Integer-boxing instance of the concrete direct-`let` boundary. Tagged
-results preserve the witness; promoted tags and ordinary boxes extend it with
-the concrete allocation that represents the source result. -/
+/-- Integer-boxing instance of the concrete direct-`let` boundary. Immediate
+tagged results preserve the witness; ordinary boxes extend it with the
+concrete allocation that represents the source result. -/
 theorem letStepSimulates_box
     {context : Fir.Wasm.Context} {sourceFunction : Fir.Wasm.Function}
     {module : Wasm.Module} {hostEnv : Wasm.HostEnv Host}

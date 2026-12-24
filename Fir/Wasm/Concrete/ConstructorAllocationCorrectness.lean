@@ -7,17 +7,42 @@ namespace Fir.Wasm.Concrete
 open Lean.Compiler
 open Fir.LeanIR.Impure
 
-/--
-Exact address-space reservation for constructor allocation across both
-physical representations. Nonempty layouts allocate their constructor extent;
-empty layouts reuse the tagged-value encoder and may allocate one promoted
-tag object when the constructor index does not fit the wasm32 immediate lane.
--/
+/-- Exact address-space reservation for constructor allocation. Valid empty
+constructors are immediate and cost no heap bytes; nonempty layouts allocate
+their constructor extent. -/
 def constructorAllocationBytes (info : LCNF.CtorInfo) : Nat :=
   if (info.size = 0 ∧ info.usize = 0) ∧ info.ssize = 0 then
-    naturalAllocationBytes info.cidx
+    0
   else
     (ConstructorLayout.ofInfo info).allocationBytes
+
+/-- Successful empty-constructor allocation passed the same source layout
+check used by the LeanIR validator. -/
+theorem allocateConstructor_empty_layoutFits_of_success
+    (state result : MemoryState) (info : LCNF.CtorInfo)
+    (fields : Array Word32) (word : Word32)
+    (arity : fields.size = info.size)
+    (empty : (info.size = 0 ∧ info.usize = 0) ∧ info.ssize = 0)
+    (allocated : allocateConstructor state info fields = .ok (result, word)) :
+    Fir.LeanIR.Spec.layoutFits .bits32 .leanC info = true := by
+  by_cases layout : Fir.LeanIR.Spec.layoutFits .bits32 .leanC info = true
+  · exact layout
+  · have notTag : ¬ info.cidx ≤ Fir.LeanIR.WordSize.bits32.maxTaggedPayload := by
+      intro tagFits
+      apply layout
+      simp [Fir.LeanIR.Spec.layoutFits, LCNF.CtorInfo.isRef,
+        empty.1.1, empty.1.2, empty.2, tagFits]
+    by_cases tagFits : info.cidx < UInt32.size
+    · unfold allocateConstructor at allocated
+      rw [if_pos arity] at allocated
+      simp only [uint32Field, if_pos tagFits] at allocated
+      simp only [Bind.bind, Except.bind] at allocated
+      rw [if_pos (by simp [empty.1.1, empty.1.2, empty.2])] at allocated
+      simp [Fir.LeanIR.Spec.layoutFits, LCNF.CtorInfo.isRef,
+        empty.1.1, empty.1.2, empty.2, notTag] at allocated
+    · simp [allocateConstructor, arity, uint32Field, tagFits] at allocated
+      simp only [Bind.bind, Except.bind] at allocated
+      cases allocated
 
 @[simp] theorem uint32Field_eq_ok (field : String) (value : Nat)
     (fits : value < UInt32.size) :
@@ -220,6 +245,41 @@ theorem MemoryState.FrontierInvariant.allocateConstructor_nonempty_eq_ok_of_budg
   · rw [cursorEq]
     simpa [layout, allocationEq] using middleBudget.endWithinAddressSpace
 
+/-!
+The Accepted bits32 layout check supplies exactly the missing enum-tag bound.
+For reference constructors this premise is vacuous, so heap-constructor tags
+retain their existing domain.
+-/
+theorem layoutFits_implies_nullaryTagFits
+    (info : LCNF.CtorInfo)
+    (layoutFits : Fir.LeanIR.Spec.layoutFits .bits32 .leanC info = true) :
+    info.isRef = false → info.cidx ≤ maxTaggedPayload := by
+  intro notRef
+  have archBound :
+      info.cidx ≤ Fir.LeanIR.WordSize.bits32.maxTaggedPayload := by
+    simpa [Fir.LeanIR.Spec.layoutFits, notRef] using layoutFits
+  have sameBound :
+      Fir.LeanIR.WordSize.bits32.maxTaggedPayload = maxTaggedPayload := by
+    decide
+  rw [sameBound] at archBound
+  exact archBound
+
+/-- A fitting non-reference tag is the complete layout condition for an empty
+constructor; this reconstructs the producer guard from the minimal premise. -/
+theorem nullaryTagFits_implies_layoutFits
+    (info : LCNF.CtorInfo)
+    (notRef : info.isRef = false)
+    (tagFits : info.cidx ≤ maxTaggedPayload) :
+    Fir.LeanIR.Spec.layoutFits .bits32 .leanC info = true := by
+  have sameBound :
+      Fir.LeanIR.WordSize.bits32.maxTaggedPayload = maxTaggedPayload := by
+    decide
+  have archBound :
+      info.cidx ≤ Fir.LeanIR.WordSize.bits32.maxTaggedPayload := by
+    rw [sameBound]
+    exact tagFits
+  simpa [Fir.LeanIR.Spec.layoutFits, notRef] using archBound
+
 /--
 One representation-sensitive source-path budget makes arbitrary constructor
 allocation constructive. This is the common fresh-allocation boundary for
@@ -229,6 +289,7 @@ theorem MemoryState.FrontierInvariant.allocateConstructor_eq_ok_of_budget
     {state : MemoryState} (valid : state.FrontierInvariant)
     (info : LCNF.CtorInfo) (fields : Array Word32)
     (arity : fields.size = info.size)
+    (nullaryTagFits : info.isRef = false → info.cidx ≤ maxTaggedPayload)
     (tagFits : info.cidx < UInt32.size)
     (objectFieldsFit : info.size < UInt32.size)
     (usizeFieldsFit : info.usize < UInt32.size)
@@ -241,20 +302,30 @@ theorem MemoryState.FrontierInvariant.allocateConstructor_eq_ok_of_budget
         result.AddressSpaceBudget
           (remainingBytes - constructorAllocationBytes info) := by
   by_cases empty : (info.size = 0 ∧ info.usize = 0) ∧ info.ssize = 0
-  · have naturalFits :
+  · have tagged : info.cidx ≤ maxTaggedPayload := by
+      have notRef : info.isRef = false := by
+        simp [LCNF.CtorInfo.isRef, empty.1.1, empty.1.2, empty.2]
+      exact nullaryTagFits notRef
+    have layoutFits : Fir.LeanIR.Spec.layoutFits .bits32 .leanC info = true := by
+      have notRef : info.isRef = false := by
+        simp [LCNF.CtorInfo.isRef, empty.1.1, empty.1.2, empty.2]
+      exact nullaryTagFits_implies_layoutFits info notRef tagged
+    have naturalFits :
         naturalAllocationBytes info.cidx ≤ remainingBytes := by
-      simpa [constructorAllocationBytes, empty] using fits
+      simp [naturalAllocationBytes, tagged]
     obtain ⟨result, address, encoded, remaining⟩ :=
       valid.encodeTagged_eq_ok_of_budget info.cidx
-        (Nat.lt_trans tagFits (by decide)) budget naturalFits
+        (Nat.lt_trans tagFits (by decide)) tagged budget naturalFits
     refine ⟨result, address, ?_, ?_⟩
     · unfold allocateConstructor
       rw [if_pos arity]
       rw [uint32Field_eq_ok "constructor tag" info.cidx tagFits]
       simp only [Bind.bind, Except.bind]
       rw [if_pos (by simp [empty.1.1, empty.1.2, empty.2])]
+      rw [if_pos layoutFits]
       simpa [UInt32.toNat_ofNat_of_lt' tagFits] using encoded
-    · simpa [constructorAllocationBytes, empty] using remaining
+    · simpa [constructorAllocationBytes, empty, naturalAllocationBytes,
+        tagged] using remaining
   · have layoutFits :
         (ConstructorLayout.ofInfo info).allocationBytes ≤ remainingBytes := by
       simpa [constructorAllocationBytes, empty] using fits

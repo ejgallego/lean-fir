@@ -166,8 +166,8 @@ theorem HeaderCapacityTransport.reuseObject_none_nonempty
     valid arity nonempty tagFits objectFieldsFit usizeFieldsFit scalarBytesFit
     allocated
 
-/-- Boxing either encodes a tagged payload (immediate or promoted) or
-allocates a fresh heap box. Both branches preserve all old mapped extents. -/
+/-- Boxing either encodes an immediate tagged payload or allocates a fresh
+heap box. Both branches preserve all old mapped extents. -/
 theorem HeaderCapacityTransport.boxScalar
     (state result : MemoryState) (witness : RefinementWitness)
     (scalar : BoxedScalar) (word : Word32)
@@ -180,8 +180,8 @@ theorem HeaderCapacityTransport.boxScalar
         encodeTagged state scalar.payload = .ok (result, word) := by
       rw [← boxScalar_of_tagged state scalar tagged.1 tagged.2]
       exact boxed
-    exact MappedHeaderCapacityTransport.encodeTagged state result witness
-      scalar.payload word valid encoded
+    exact MappedHeaderCapacityTransport.immediateEncoding state result witness
+      scalar.payload word encoded
   · have allocated :
         allocateBoxedScalar state scalar = .ok (result, word) := by
       rw [← boxScalar_of_not_tagged state scalar tagged]
@@ -203,8 +203,8 @@ theorem HeaderCapacityTransport.allocateInteger
   .ofPrefixExtension witness
     (allocateInteger_prefixExtension state result value address valid allocated)
 
-/-- Natural literals use the same immediate/promoted tagged split below the
-semantic limit and fresh limb allocation above it. -/
+/-- Natural literals use an immediate below the semantic limit and fresh limb
+allocation above it. -/
 theorem HeaderCapacityTransport.allocateNatural
     (state result : MemoryState) (witness : RefinementWitness)
     (value : Nat) (word : Word32)
@@ -216,8 +216,8 @@ theorem HeaderCapacityTransport.allocateNatural
   · have encoded :
         encodeTagged state (UInt64.ofNat value) = .ok (result, word) := by
       simpa [Fir.Wasm.Concrete.allocateNatural, tagged] using allocated
-    exact MappedHeaderCapacityTransport.encodeTagged state result witness
-      (UInt64.ofNat value) word valid encoded
+    exact MappedHeaderCapacityTransport.immediateEncoding state result witness
+      (UInt64.ofNat value) word encoded
   · have large : maxTaggedPayload < value := Nat.lt_of_not_ge tagged
     exact .ofPrefixExtension witness
       (allocateNatural_heap_prefixExtension state result value word valid large
@@ -2593,8 +2593,8 @@ theorem ReuseCapacityStateRelated.ofLetStepEraseOfSet
     capacityTransport
 
 /-- Direct constructor-result specialization. Its fact is exactly the one
-inserted by `reuseCapacitySafeCode`, independently of whether the concrete
-representation is immediate, promoted, or an ordinary heap object. -/
+inserted by `reuseCapacitySafeCode`, whether the concrete representation is
+immediate or an ordinary heap object. -/
 theorem ReuseCapacityStateRelated.ofConstructorLetStep
     {facts : ReuseCapacityFacts}
     {context : Fir.Wasm.Context}
@@ -3675,13 +3675,14 @@ theorem ReuseCapacityEvidence.afterReuse_eq_emptyToken_of_nonempty
 
 /--
 A zero reuse token takes exactly the general constructor-allocation path.
-The representation-sensitive constructor budget therefore constructs both
-immediate/promoted empty results and ordinary nonempty heap results.
+The representation-sensitive constructor budget therefore constructs an
+immediate empty result or an ordinary nonempty heap result.
 -/
 theorem MemoryState.FrontierInvariant.reuseObject_zero_eq_ok_of_budget
     {state : MemoryState} (valid : state.FrontierInvariant)
     (info : LCNF.CtorInfo) (updateHeader : Bool) (fields : Array Word32)
     (arity : fields.size = info.size)
+    (nullaryTagFits : info.isRef = false → info.cidx ≤ maxTaggedPayload)
     (tagFits : info.cidx < UInt32.size)
     (objectFieldsFit : info.size < UInt32.size)
     (usizeFieldsFit : info.usize < UInt32.size)
@@ -3695,7 +3696,7 @@ theorem MemoryState.FrontierInvariant.reuseObject_zero_eq_ok_of_budget
         result.AddressSpaceBudget
           (remainingBytes - constructorAllocationBytes info) := by
   obtain ⟨result, word, allocated, remaining⟩ :=
-    valid.allocateConstructor_eq_ok_of_budget info fields arity tagFits
+    valid.allocateConstructor_eq_ok_of_budget info fields arity nullaryTagFits tagFits
       objectFieldsFit usizeFieldsFit scalarBytesFit budget fits
   refine ⟨result, word, ?_, remaining⟩
   unfold reuseObject

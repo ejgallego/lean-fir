@@ -6602,8 +6602,8 @@ direct-value operations. Constructors and zero-token reuse use their
 representation-sensitive fresh-allocation extent; retained in-place reuse
 conservatively returns that reservation unused. Literals use their exact
 selected extents. Integer boxing reserves one header-plus-slot upper bound:
-promoted tags and heap boxes consume it physically, while immediate results
-weaken the unused logical budget. All other forms are nonallocating.
+heap boxes consume it physically, while immediate results weaken the unused
+logical budget. All other forms are nonallocating.
 -/
 def directLetAllocationCost (decl : LCNF.LetDecl .impure) : Nat :=
   match decl.value with
@@ -6617,8 +6617,8 @@ def directLetAllocationCost (decl : LCNF.LetDecl .impure) : Nat :=
 
 /--
 Static source/compiler admission for a representation-polymorphic natural
-literal. Its immediate, promoted-tag, or limb-object representation is chosen
-constructively from the source value and available address-space budget.
+literal. Its immediate or limb-object representation is chosen constructively
+from the source value and available address-space budget.
 -/
 inductive NaturalLiteralSupported (context : Fir.Wasm.Context) :
     LCNF.LetDecl .impure → Prop where
@@ -6730,8 +6730,7 @@ inductive PureIntegerExternalSupported
 /--
 Source-facing pure externals whose result is a Lean `Nat`. This family is
 separate from scalar-returning externals: `Nat` uses the compiler's `.tobject`
-ABI and may choose any of the immediate, promoted-tag, or limb-object
-representations.
+ABI and may choose the immediate or limb-object representation.
 -/
 inductive PureNaturalExternalName : Lean.Name → Prop where
   | intNatAbs : PureNaturalExternalName ``Int.natAbs
@@ -7421,6 +7420,9 @@ inductive ReuseSupported (context : Fir.Wasm.Context)
       (evidence : ReuseCapacityEvidence)
       (valueEq : decl.value = .reuse tokenId info updateHeader args)
       (tagFits : Fir.Wasm.constructorTagFitsI32 info = true)
+      (nullaryTagFits :
+        info.isRef = false →
+          info.cidx ≤ Fir.LeanIR.WordSize.bits32.maxTaggedPayload)
       (valueKind : Fir.Wasm.letValueKind decl = .ok resultKind)
       (tokenCompiled :
         Fir.Wasm.getLocal context tokenId =
@@ -8228,8 +8230,8 @@ def ConcreteBudgetedIntegerExternalFrame
 /--
 Budgeted local-frame invariant for pure natural-result external spines. The
 natural implementation law is representation-polymorphic, so the threaded
-witness may remain unchanged, gain a promoted descriptor, or bind a fresh
-heap location after each call.
+witness may remain unchanged for an immediate or bind a fresh heap location
+for a limb-object result after each call.
 -/
 def ConcreteBudgetedNaturalExternalFrame
     (sourceFunction : Fir.Wasm.Function) (externals : ExternalImpl)
@@ -13623,8 +13625,8 @@ theorem ConcreteSupportedExport.directLetRuntimeRefinesWithCost_immediateLiteral
 Cost-indexed runtime-law instance for representation-polymorphic natural
 literals.
 
-`naturalAllocationBytes` selects zero cost, a promoted-tag extent, or a
-variable limb-object extent from the source value. The constructive allocator
+`naturalAllocationBytes` selects zero cost or a variable limb-object extent
+from the source value. The constructive allocator
 returns both the exact concrete representation and its residual budget; the
 ordinary generated literal-call theorem then establishes the related
 continuation state.
@@ -14462,9 +14464,9 @@ Cost-indexed runtime-law instance for integer boxing.
 Production compilation and adaptation recover the scalar local and concrete
 boxing import. `StateRelated` reconstructs the canonical `BoxedScalar` from
 the source binding and its ABI lane. A fixed one-slot reservation then makes
-all three representations constructive: immediate, promoted tag, or ordinary
-heap box. The resulting source step is identified with the given interpreter
-step by determinism, not by a supplied translation certificate.
+both representations constructive: immediate or ordinary heap box. The
+resulting source step is identified with the given interpreter step by
+determinism, not by a supplied translation certificate.
 -/
 theorem ConcreteSupportedExport.directLetRuntimeRefinesWithCost_box
     {program : Fir.LeanIR.ImpureProgram}
@@ -15161,7 +15163,7 @@ theorem ConcreteSupportedFunction.reuseLetStep_of_capacity
           witness nextWitness schema nextSchema := by
   rcases supported with
     ⟨tokenId, info, updateHeader, args, argumentCode, fieldKinds, resultKind,
-      evidence, valueEq, tagFits, valueKind, tokenCompiled, argumentsCompiled,
+      evidence, valueEq, tagFits, nullaryTagFits, valueKind, tokenCompiled, argumentsCompiled,
       resultCompiled, operationWellFormed, capacityFitting, resultCompatible,
       objectFieldsFit, usizeFieldsFit, scalarBytesFit⟩
   obtain ⟨sourceToken, semanticFields, tokenLookup, argumentsEvaluated,
@@ -15269,7 +15271,14 @@ theorem ConcreteSupportedFunction.reuseLetStep_of_capacity
     obtain ⟨heap, word, allocated, remainingBudget⟩ :=
       FirTalos.Concrete.MemoryState.FrontierInvariant.reuseObject_zero_eq_ok_of_budget
         related.stateRelated.1.heap.frontier info updateHeader fields.toArray
-        fieldsArity tagFits' objectFieldsFit usizeFieldsFit scalarBytesFit
+        fieldsArity (by
+          intro notRef
+          have archBound := nullaryTagFits notRef
+          have sameBound :
+              Fir.LeanIR.WordSize.bits32.maxTaggedPayload = maxTaggedPayload := by
+            decide
+          rw [sameBound] at archBound
+          exact archBound) tagFits' objectFieldsFit usizeFieldsFit scalarBytesFit
         budget freshCostFits
     exact ⟨heap, word, allocated, remainingBudget⟩
   have tokenOrdinary :
@@ -16873,7 +16882,7 @@ theorem
 
 /--
 Successful integer boxing erases the destination reuse fact and preserves all
-older facts across its immediate, promoted-tag, and fresh heap-box branches.
+older facts across its immediate and fresh heap-box branches.
 The source transition likewise either preserves the heap or appends one fresh
 ordinary cell.
 -/
@@ -17023,9 +17032,9 @@ theorem ConcreteSupportedFunction.reuseCapacityDirectLetRuntimeRefinesWithCost_b
   exact spec.reuseCapacityDirectLetRuntimeRefinesWithExtension_box
 
 /--
-Representation-polymorphic natural literals erase the destination reuse fact
-while transporting older facts through the immediate, promoted-tag, or fresh
-limb-object branch selected by the concrete allocator.
+Natural literals erase the destination reuse fact while transporting older
+facts through the immediate or fresh limb-object branch selected by the
+concrete allocator.
 -/
 theorem
     ConcreteSupportedFunction.reuseCapacityDirectLetRuntimeRefinesWithExtension_naturalLiteral
@@ -25526,8 +25535,7 @@ theorem ConcreteSupportedExport.correctBudgetedIntegerExternalSpine
 Concrete whole-export partial correctness for spines that interleave every
 currently admitted direct operation with pure natural-result externals. The
 initial implementation law covers `Int.natAbs`; the proof internally chooses
-the immediate, promoted-tag, or limb-object result representation at each
-source step.
+the immediate or limb-object result representation at each source step.
 -/
 theorem ConcreteSupportedExport.correctBudgetedNaturalExternalSpine
     {program : Fir.LeanIR.ImpureProgram}

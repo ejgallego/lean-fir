@@ -1,4 +1,4 @@
-import Fir.Wasm.Concrete.PromotedTagCorrectness
+import Fir.Wasm.Concrete.ImmediateTagCorrectness
 import Fir.Wasm.Concrete.NaturalAllocationCorrectness
 
 namespace Fir.Wasm.Concrete
@@ -87,7 +87,6 @@ theorem MemoryState.FrontierInvariant.boxScalar_eq_ok_of_budget
         naturalAllocationBytes scalar.payload.toNat ≤
           boxScalarAllocationBytes := by
       simp [naturalAllocationBytes, tagged.2, boxScalarAllocationBytes]
-      split <;> omega
     have naturalFits :
         naturalAllocationBytes scalar.payload.toNat ≤ remainingBytes :=
       Nat.le_trans naturalCost fits
@@ -893,7 +892,7 @@ theorem boxScalar_tagged_liveHeapRel
     rw [← boxScalar_of_tagged state scalar allowed tagged]
     exact boxed
   exact ⟨semanticBox_tagged_eq runtime scalar allowed tagged,
-    encodeTagged_liveHeapRel state result witness runtime scalar.payload word
+    encodeTagged_immediate_liveHeapRel state result witness runtime scalar.payload word
       related encoded⟩
 
 /-- A successful semantic unbox of a tagged object statically excludes every
