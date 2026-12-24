@@ -825,4 +825,154 @@ private theorem functionBodyFallsThrough_of_checked
   exact (instructions_agree _ _ _ _ _ _ _ checked).1
 
 
+/-! ### Label preservation and validation of the enclosing loop -/
+
+private theorem labels_cons (op : Instruction) (rest : List Instruction) :
+    collectLabels (op :: rest) = collectLabelsInstruction op ++ collectLabels rest := by
+  rw [collectLabels_eq_flatMap, collectLabels_eq_flatMap rest, List.flatMap_cons]
+
+private theorem labels_append (a b : List Instruction) :
+    collectLabels (a ++ b) = collectLabels a ++ collectLabels b := by
+  simp only [collectLabels_eq_flatMap, List.flatMap_append]
+
+private theorem labels_bound (ops : List Instruction) :
+    boundLabels ops = collectLabels ops := by
+  cases ops with
+  | nil => rw [boundLabels, collectLabels_eq_flatMap]; rfl
+  | cons op rest =>
+    rw [labels_cons]
+    have tail := labels_bound rest
+    cases op
+    case block name body | loop name body =>
+      rw [boundLabels,collectLabelsInstruction,tail,labels_bound body]
+      rfl
+    case ifElse a b =>
+      rw [boundLabels, collectLabelsInstruction, tail, labels_bound a, labels_bound b]
+    all_goals simp [boundLabels, collectLabelsInstruction, tail]
+termination_by sizeOf ops
+decreasing_by all_goals simp_wf <;> omega
+
+private theorem loop_label_fresh (f : Function) :
+    freshLoopLabel f ∉ collectLabels f.body := by
+  intro member
+  have fresh := freshLoopLabel_not_contains f
+  unfold containsLabel at fresh
+  rw [labels_bound] at fresh
+  have hit : (collectLabels f.body).any (sameFVar (freshLoopLabel f)) = true :=
+    List.any_eq_true.mpr
+    ⟨freshLoopLabel f, member, by simp [sameFVar]⟩
+  rw [fresh] at hit
+  contradiction
+
+private theorem restart_no_labels (f : Function) (label : FVarId) :
+    collectLabels (restartInstructions f label) = [] := by
+  unfold restartInstructions parameterAssignments localInitializations
+  rw [labels_append, labels_append]
+  have params : ∀ xs : List (FVarId × AbiKind),
+      collectLabels (xs.map fun p => .localSet p.1) = [] := by
+    intro xs
+    induction xs with
+    | nil => rw [collectLabels_eq_flatMap]; rfl
+    | cons p ps ih => simp [labels_cons, collectLabelsInstruction, ih]
+  have zeros : ∀ k, collectLabels (zeroValue k) = [] := by
+    intro k
+    cases k <;> simp [collectLabels_eq_flatMap, collectLabelsInstruction, zeroValue]
+  have locals : ∀ xs : List (FVarId × AbiKind), ∀ needed : FVarNames,
+      collectLabels (xs.flatMap fun entry =>
+        if containsFVar needed entry.1 then zeroValue entry.2 ++ [.localSet entry.1]
+        else []) = [] := by
+    intro xs needed
+    induction xs with
+    | nil => rw [collectLabels_eq_flatMap]; rfl
+    | cons p ps ih =>
+      rw [List.flatMap_cons, labels_append, ih]
+      split
+      · rw [labels_append, zeros]
+        simp [collectLabels_eq_flatMap, collectLabelsInstruction]
+      · rw [collectLabels_eq_flatMap]; rfl
+  dsimp only
+  rw [params,locals]
+  simp [collectLabels_eq_flatMap, collectLabelsInstruction]
+
+set_option maxHeartbeats 1500000 in
+private theorem rewrite_labels (f : Function) (label : FVarId) (code : List Instruction) :
+    let restart := restartInstructions f label
+    collectLabels (rewriteInstructions f label restart code).1 = collectLabels code := by
+  let restart := restartInstructions f label
+  change collectLabels (rewriteInstructions f label restart code).1 = _
+  rw [rewriteInstructions.eq_def]
+  split
+  · split
+    · change collectLabels (restartInstructions f label) = _
+      rw [restart_no_labels]
+      simp [collectLabels_eq_flatMap, collectLabelsInstruction]
+    · rfl
+  · split
+    · change collectLabels (restartInstructions f label) = _
+      rw [restart_no_labels]
+      simp [collectLabels_eq_flatMap, collectLabelsInstruction]
+    · rfl
+  · rename_i op rest miss₁ miss₂
+    clear miss₁ miss₂
+    have tail : collectLabels (rewriteInstructions f label restart rest).1 = collectLabels rest :=
+      rewrite_labels f label rest
+    have head : collectLabelsInstruction (rewriteInstruction f label restart op).1 =
+        collectLabelsInstruction op := by
+      cases op
+      case block name body | loop name body =>
+        simp only [rewriteInstruction, collectLabelsInstruction]
+        exact congrArg (List.cons name) (rewrite_labels f label body)
+      case ifElse a b =>
+        simp only [rewriteInstruction, collectLabelsInstruction]
+        dsimp only [restart]
+        rw [show collectLabels (rewriteInstructions f label (restartInstructions f label) a).1 = _ from
+              rewrite_labels f label a,
+            show collectLabels (rewriteInstructions f label (restartInstructions f label) b).1 = _ from
+              rewrite_labels f label b]
+      all_goals simp only [rewriteInstruction]
+    simp only [labels_cons, head, tail]
+  · rfl
+termination_by sizeOf code
+decreasing_by all_goals subst_vars <;> simp_wf <;> omega
+
+
+private theorem checkFinalReturn {ctx : CheckContext} {stk : Option OperandStack}
+    {ops : List Instruction} {fl : Flow} {s : OperandStack}
+    (ok : checkInstructions ctx stk ops = .ok fl)
+    (fall : fl.fallthrough = some s) (matchesResult : stackMatches s ctx.function.results.toList = true) :
+    checkInstructions ctx stk (ops ++ [.ret]) =
+      .ok { fallthrough := none, branches := fl.branches } := by
+  induction ops generalizing stk fl with
+  | nil =>
+    rw [checkInstructions_nil] at ok
+    cases ok
+    change stk = some s at fall
+    cases fall
+    simp [checkInstructions, checkInstruction, matchesResult]
+    rfl
+  | cons op rest ih =>
+    rw [checkInstructions_cons] at ok
+    obtain ⟨head,first,ok⟩ := checkBind ok
+    obtain ⟨tail,last,eq⟩ := checkBind ok
+    cases eq
+    rw [List.cons_append, checkInstructions_cons,first]
+    simp only [bind,Except.bind,ih last fall]
+    rfl
+
+private theorem checkWrapper {ctx : CheckContext} {label : FVarId}
+    {body : List Instruction} {fl : Flow}
+    (checked : checkInstructions {ctx with labels := ⟨label,some []⟩ :: ctx.labels}
+      (some []) body = .ok fl)
+    (noFall : fl.fallthrough = none)
+    (onlyRestart : ∀ b ∈ fl.branches, b.name = label.name) :
+    checkInstructions ctx (some []) [.loop label body] =
+      .ok {fallthrough := none, branches := []} := by
+  have caught : fl.branches.filter (·.name != label.name) = [] := by
+    rw [List.filter_eq_nil_iff]
+    intro b mem
+    simp [onlyRestart b mem]
+  simp only [checkInstructions_cons, checkInstruction, checked,bind, Except.bind, noFall, caught]
+  rfl
+
+
 end Fir.Wasm.Emit.TailCall
