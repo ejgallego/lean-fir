@@ -76,7 +76,8 @@ theorem instanceRuns_slotted {tr : Array Observed} {w : Nat} {r : RawTargetResul
 
 /-- A family of hosted models over the concrete Talos machine. Export
 indices and closure tables come from the compiled artifact. The budget
-is sufficient for a small run with a frugal host at a charged start. -/
+records the heap charge, small-run bounds and frugal-host premises.
+Absence of exhaustion under these premises is a separate obligation. -/
 def hostedModel (services : HostServices) : TargetModel FirTalos.hostedBackend where
   HeapRel a := LiveMappedHeapRel (ClosureTables.ofModule a.symbolic)
   AbiMatches := HostedAbiMatches
@@ -235,12 +236,9 @@ theorem ScalarProgram.unary_terminates
   have mem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
   obtain ⟨_,_,code,chain⟩ := fragment _ mem
-  have noCache : entry ∉ cachedDeclarationNames mod.program := by
-    rw [fragment.no_cache (mod := mod)]
-    simp
   obtain ⟨_,empty,resolved⟩ := fragment.compiled compiled accepted
   obtain ⟨_,result,_,_,_,_,_,runs⟩ := direct_behavior compiled accepted admissible found
-    regular code chain scalar noCache resolved (services.externals oracle) (services.trap oracle)
+    regular code chain scalar resolved (services.externals oracle) (services.trap oracle)
     (services.observe oracle) legal related
   refine ⟨concreteOfScalar value,result,live_legal_iff.mpr legal,
     (live_start_iff legal).mpr related,?_⟩

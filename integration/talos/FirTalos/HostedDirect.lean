@@ -1,4 +1,5 @@
 import FirTalos.HostedScalarModule
+import Fir.Compiler.CacheArity
 import Fir.Compiler.DirectResult
 import Fir.Compiler.HeapClosures
 
@@ -80,7 +81,6 @@ theorem direct_execution {am : AddrMap}
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body) (chain : ScalarBody body count)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
-    (free : entry ∉ cachedDeclarationNames mod.program)
     (translated : FirTalos.function art.artifact.symbolic art.exportSymbol.symbolicFunction = .ok f)
     (args : TraceRel (SpecValueRel am) init.args input.args)
     (externals : ConcreteExternalImpl) (hosts : FirTalos.Concrete.ResolvedHosts)
@@ -98,6 +98,7 @@ theorem direct_execution {am : AddrMap}
     regular_start (oracle := oracle) accepted found regular isCode inputs
   rw [scalar] at result
   cases result
+  have free := CacheArity.regular_not_cached mod entry (accepted_start accepted).1 found regular
   have lower := direct_lowered art accepted found isCode chain free
   have unique := checkedModule_declarationParams_nodup (accepted_start accepted).1 found
   obtain ⟨order,compiled⟩ := regular_lower unique isCode lower
@@ -203,7 +204,6 @@ theorem direct_behavior
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body) (chain : ScalarBody body count)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
-    (free : entry ∉ cachedDeclarationNames mod.program)
     (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
     (externals : ConcreteExternalImpl) (trap : Nat → Wasm.Store Host → HostedOutcome)
     (observe : ConcreteExternalEvent → Observed)
@@ -220,7 +220,7 @@ theorem direct_behavior
     accepted legal.args legal.owned admissible
   obtain ⟨world,am,related,args⟩ := start
   obtain ⟨v,c,final,immediate,val,terminal⟩ :=
-    direct_execution art accepted legal.args evidence found regular isCode chain scalar free
+    direct_execution art accepted legal.args evidence found regular isCode chain scalar
       translated args externals hosts trap
   refine ⟨v,c,am,final,immediate,val,related,?_⟩
   intro out
@@ -237,7 +237,6 @@ theorem direct_artifact_refines
     (regular : (mod.metaOf entry).initClass = .regular)
     (isCode : decl.value = .code body) (chain : ScalarBody body count)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
-    (free : entry ∉ cachedDeclarationNames mod.program)
     (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
     (externals : ConcreteExternalImpl) (trap : Nat → Wasm.Store Host → HostedOutcome)
     (observe : ConcreteExternalEvent → Observed) (slots : List Name) (tables : ClosureTables) :
@@ -254,7 +253,7 @@ theorem direct_artifact_refines
   have execute := fun {src : SourceInput} {dst : TargetInit}
       (legal : LegalInput mod entry slots oracle (HeapRel tables) HostedAbiMatches art.abi src)
       (start : RelatedStart (HeapRel tables) art src dst) =>
-    direct_behavior art accepted admissible found regular isCode chain scalar free resolved
+    direct_behavior art accepted admissible found regular isCode chain scalar resolved
       externals trap observe legal start
   refine ⟨⟨?_, ?_, ?_⟩,?_,?_⟩
   · intro src legal
@@ -306,11 +305,8 @@ theorem ScalarProgram.refines
   have mem : decl ∈ mod.program.decls := by
     simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
   obtain ⟨body,count,code,chain⟩ := fragment decl mem
-  have free : entry ∉ cachedDeclarationNames mod.program := by
-    rw [fragment.no_cache (mod := mod)]
-    simp
   have resolved := (fragment.compiled art accepted).2.2
-  exact direct_artifact_refines art accepted admissible found regular code chain scalar free
+  exact direct_artifact_refines art accepted admissible found regular code chain scalar
     resolved externals trap observe _ _
 
 end FirTalos.HostedSteps

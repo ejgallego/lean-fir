@@ -13,6 +13,7 @@ import Fir.Compiler.HeapRepresents
 import Fir.Compiler.HeapResult
 import Fir.Compiler.DirectResult
 import Fir.Compiler.CacheCalls
+import Fir.Compiler.CacheArity
 import Fir.Compiler.EmptyStart
 import Fir.Compiler.HeapBoxes
 import Fir.Compiler.HeapClosures
