@@ -4,6 +4,12 @@ import VersoBlueprint
 import FirBlueprint.Chapters.Counterexamples
 import Fir.LeanIR.Spec
 import Fir.Compiler.Contract
+import Fir.Compiler.HeapHeadroom
+import Fir.Compiler.HeapPartialApply
+import Fir.Wasm.Concrete.SpecHeapRead
+import FirTalos.Binary.CompilerImports
+import FirTalos.HostedBackend
+import FirTalos.Simulation
 import Fir.Wasm.Bits32
 import Fir.Wasm.Concrete.ReferenceCountCorrectness
 import FirTalos.ConcreteResidentRelease
@@ -91,13 +97,12 @@ destructive update remains a separate obligation.
 
 # Track B: Pure Wasm32 migration (retiring `wasm32-lean64`)
 
-:::definition "wasm32-layout-without-promoted-tag" (parent := "frontier") (owner := "wasm32") (uses := "word-size-arch, scalar-boxing-policy, object-layout-limits, wasm-total-lower")
-*Open obligation (Track B4 — B0/B1/B2/B3 landed):* Pure Wasm32 word size
-(`USize = .i32`, 4-byte `objectSlotBytes`, `System.Platform.numBits = 65`,
-`target.name = "wasm32-lean32"`, keeping the private 32-byte runtime header)
-and sticky RC (`m_rc > 2^31 - 1`) are landed and verified across Concrete,
-Emit, FirTalos, and JS hosts (B0–B3). Remaining B4 step: retire `PromotedTag`,
-always heap-box `UInt32`, and narrow small `Int` to `[-2^30, 2^30 - 1]`.
+:::definition "wasm32-layout-without-promoted-tag" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.encodeTagged, Fir.Wasm.Concrete.allocateNatural, Fir.Wasm.Concrete.boxScalar, Fir.Wasm.Concrete.allocateConstructor")
+Wasm32 uses four-byte object slots, a 32-byte runtime header and an i32
+`USize`. Immediate naturals and nullary tags fit in 31 bits. Larger
+naturals use counted limb arrays. `UInt32` always uses a heap box, and
+small signed integers range from −2³⁰ through 2³⁰−1. The allocator rejects
+oversized nullary tags. Legacy readers can still recognize old markers.
 :::
 
 :::theorem "wasm32-sticky-rc-runtime" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Bits32.RcWordRefines, Fir.Wasm.Bits32.incWord_refines, Fir.Wasm.Bits32.decWord_refines, Fir.Wasm.Bits32.frozen_absorbing, Fir.Wasm.Concrete.incrementReference_freezes, Fir.Wasm.Concrete.decrementReferenceOnce_frozen, FirTalos.Concrete.ResidentRelease.wp_liveReleaseProgram_frozen, FirTalos.Concrete.ResidentRelease.wp_decrementOnceProgram_frozen")
@@ -112,6 +117,49 @@ all four resident decrement sites plus `ResidentReferenceCount`, and `FirTalos`
 *Open obligation (Track B):* Prove lowering soundness and symbolic validation
 acceptance for `TypedImpureProgram .bits32` using total `Fir.Wasm.Lower` (zero
 `partial def`s) and `ValidateLaws` without brittle `cbv` blowups.
+:::
+
+## Mixed heaps and captured arguments
+
+:::theorem "v2-heap-representation" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.HeapRel.pack, Fir.Wasm.Concrete.SpecHeap.HeapRel.represents, Fir.Wasm.Concrete.SpecHeap.represents_module, Fir.Wasm.Concrete.SpecHeap.HeapRel.roomy_start")
+An owned, closed heap with known layouts and at most one MiB of charged
+storage has a concrete image. Packing bounds the cursor by the reserved
+prefix plus the source charge. For a legal input on a small run this gives
+a related start within the heap budget. The call stack and report buffer
+still need their own bounds.
+:::
+
+:::theorem "v2-mixed-heap-steps" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.HeapRel.inc, Fir.Wasm.Concrete.SpecHeap.HeapRel.dec, Fir.Wasm.Concrete.SpecHeap.HeapRel.read_string, Fir.Wasm.Concrete.SpecHeap.HeapRel.read_integer, Fir.Wasm.Concrete.SpecHeap.HeapRel.read_natural, Fir.Wasm.Concrete.SpecHeap.HeapRel.unbox, Fir.Wasm.Concrete.SpecHeap.HeapRel.oproj")
+The same heap relation supports reads of strings, integers, naturals,
+boxed scalars and constructor fields. Reference counting follows owned
+fields in source order, including closure captures. A frozen count stays
+frozen. These facts concern concrete operations on related cells.
+:::
+
+:::theorem "v2-heap-allocation" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.Payload.progress, Fir.Wasm.Concrete.SpecHeap.Payload.cut_iff, Fir.Wasm.Concrete.SpecHeap.Payload.run_of_small, Fir.Wasm.Concrete.SpecHeap.HeapRel.ctor_of_charge")
+A payload allocation succeeds, reaches a local heap cut, or overflows a
+header field. The cut records the actual operation and remaining space.
+For a charged allocation within the small-run bound the cursor has room.
+The machine must still reach the allocation and classify the trap.
+:::
+
+:::theorem "v2-runtime-index" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Coverage.collectRuntimeOps_indexed, Fir.Compiler.Coverage.lowerWithTailCalls_indexed, Fir.Compiler.Coverage.lowerWithTailCalls_closure_tables, Fir.Compiler.Coverage.validateModule_of_lowerWithTailCalls_success")
+Every runtime call in a fragment of a lowered function occurs in the
+module's ordered table, including calls inside loops and either branch.
+The self-tail-call pass preserves that table and the closure metadata.
+Successful checked lowering gives a validated output. Proving success for
+every supported input remains part of coverage.
+:::
+
+:::theorem "v2-closure-transfer" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.ReadsLocals.arguments, Fir.Wasm.Concrete.SpecHeap.compiled_capture_operands, Fir.Wasm.Concrete.SpecHeap.HeapRel.step_pap, Fir.Wasm.Concrete.SpecHeap.HeapRel.step_apply")
+For a partial application in a lowered body, related live locals supply
+the captured words in the exact order of the emitted loads. The
+{bpref "v2-runtime-index"}[operation table] supplies the descriptor lookup.
+Allocation preserves the mixed heap relation under explicit bounds on
+table size and heap use. For an application step, the concrete snapshot
+transfers the captures before the source either allocates another closure
+or calls the function, saving excess arguments in a frame. Execution of
+the full generated dispatch sequence is still open.
 :::
 
 # Track C: Vertical slice and Tier 1 unified refinement
@@ -199,12 +247,53 @@ LCNF. A reactive execution with only reports after a finite prefix becomes
 silent when those reports are hidden.
 :::
 
+## From checked instructions to target behaviors
+
+:::theorem "v2-structured-runs" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.GenericTargetMachine.TraceRuns.total, FirTalos.GenericTargetMachine.TraceRuns.unique, FirTalos.GenericTargetMachine.cut_is_real_or_wrong, FirTalos.GenericTargetMachine.cut_is_real")
+The structured stepper has a unique behavior under an append-only trace
+law that keeps the world fixed on silent steps. On an infinite path the
+visible trace stabilizes or supplies every position of a reactive stream.
+A reached import trap yields the classifier's result given step completeness
+and exclusion of earlier undefined behavior. The classifier must identify
+an actual resource failure to justify exhaustion.
+:::
+
+:::theorem "v2-public-paths" (parent := "frontier") (owner := "wasm32") (lean := "Fir.LeanIR.Spec.step_private_world, Fir.Compiler.Simulation.tier1Evidence_of_check, Fir.Compiler.Simulation.Tier1TraceSegmentSimulation.liftFiniteOutcome, Fir.Compiler.Simulation.Tier1PublicTraceSegmentSimulation.liftPath_public_behavior_refines, FirTalos.Simulation.targetPath_runsWithObservedOutcome")
+One source step may span several target instructions. Given related
+endpoints and a nonempty finite segment for each step, flattening those
+segments constructs an infinite path. The public proof compares projected
+traces at the endpoints. A private event can disappear while the next
+report remains visible. Concrete step, terminal and trap cases are still
+needed to instantiate the simulation.
+:::
+
+:::theorem "v2-hosted-abi" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Emit.CachedExport.route_preserves_functionShape, FirTalos.hostedLookupExport_of_adapted_function, FirTalos.hostedBackend_abi")
+Routing cached exports preserves function signatures. Given the source
+entry's position, export and ABI in the symbolic module, adaptation and
+the actual export lookup recover that ABI. Deriving this premise for every
+supported entry is part of the lowering proof.
+:::
+
+:::theorem "v2-binary-imports" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompilerImports.compileBinary_success_has_closed_encoded_module, FirTalos.Binary.CompilerImports.encode_success_valid, FirTalos.Binary.CompilerImports.compileBinary_success_decodes_closed_of_roundTrip, FirTalos.Binary.CompilerImports.binaryBackend_selfContained_of_roundTrip")
+Successful binary compilation produces an encoded module with memory and
+zero imports. The round-trip proof transfers closure to decoded bytes
+given successful adaptation and instruction and byte bounds. The model
+must also obtain its imports from the decoder. This conditional theorem
+does not establish compilation coverage.
+:::
+
 :::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, v2-source-preservation")
 *Open obligation (Track C).* Prove `Correct` for the actual hosted Talos
 model. Lift instruction simulations through the checker cuts, including
 silent and reactive divergence, sticky reference counts, reset and reuse,
 public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[vertical slice]
 tests several behaviors on one compiled entry.
+:::
+
+:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-public-paths")
+Connect each checked instruction to the structured stepper. Use the heap
+budget at entry and maintain it through the run. Supply the local progress
+and observation obligations at every source step and at the return boundary.
 :::
 
 :::theorem "tier1-coverage" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, wasm32-lower-correctness, target-backend")
@@ -215,13 +304,21 @@ to a `CompiledArtifact` with a fixed export and ABI. The separate
 as public I/O, apart from the designated panic operation, to remain imported.
 :::
 
+:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-hosted-abi")
+Show that the checker guarantees successful lowering and validation.
+Then connect the chosen entry to the adapted function and its exported ABI.
+:::
+
 # Track D: Tier 2 closures and Tier 3 binary & resident linking
 
 :::theorem "tier2-boxed-closure-refinement" (parent := "frontier") (owner := "wasm32") (uses := "tier1-core-refinement")
-*Open obligation (Track D):* Extend `tier1-core-refinement` to `.pap` and
-`.fvar` under-, exact-, and over-application using CakeML `closLang`-style local
-boxed-ABI `HeapWF` invariants (keeping static dispatch tables purely inside
-Wasm32 lowering).
+*Open obligation (Track D).* Prove dispatch, calls and returns for
+under-, exact- and over-application of boxed closures.
+:::
+
+:::proof "tier2-boxed-closure-refinement" (uses := "v2-closure-transfer")
+Match the emitted calls to the concrete allocation and capture transfers.
+Carry the descriptor and dispatch invariants through linking.
 :::
 
 :::theorem "tier3-wasm-host-elimination" (parent := "frontier") (owner := "wasm32") (uses := "tier2-boxed-closure-refinement, resident-link-facts")
@@ -237,6 +334,13 @@ recursive `lean_dec`), `elem` table remapping, and eliminating remaining
 `ClosedBinary`, and `Binary/Transport` to transport `ArtifactRefines` and
 `NoExhaustionWithinHeadroom` all the way to emitted/decoded zero-import Wasm32
 bytes (for private-primitive programs or explicit visible I/O channels).
+:::
+
+:::proof "tier3-binary-end-to-end" (uses := "v2-binary-imports")
+Connect import closure with behavior preservation for the decoded module.
+Binary coverage also needs a compatible signature for every resident
+primitive. The current name-based admission accepts a unary `Nat.add`
+whose call the resident linker rejects.
 :::
 
 # Track E: Future 64-bit native ISA backends (`arm64` and `x86_64`)
