@@ -94,7 +94,7 @@ theorem stringPair_complete {h : Spec.Heap .bits32} {i j : Nat}
     stringPair h #[.object (.heap i), .object (.heap j)] = some (left, right) := by
   simp [stringPair, ci, dj, cl, dl, cs, ds]
 
-private theorem stringPairParams_sound {ps : List Spec.Param}
+theorem stringPairParams_sound {ps : List Spec.Param}
     (supported : stringPairParams ps = true) :
     ∃ p q, ps = [p, q] ∧ p.borrow = true ∧ q.borrow = true := by
   cases ps with
@@ -117,7 +117,7 @@ private theorem stringPairParams_sound {ps : List Spec.Param}
 private def BorrowedExtends (r s : Spec.Roots) : Prop :=
   s.owned = r.owned ∧ ∃ extra, s.borrowed = extra ++ r.borrowed
 
-private theorem Ownership.dropBorrowed {m : Spec.Module} {rt : Spec.Runtime .bits32}
+theorem Ownership.dropBorrowed {m : Spec.Module} {rt : Spec.Runtime .bits32}
     {r s : Spec.Roots} {o : Spec.OpenSlots}
     (owned : s.owned = r.owned)
     (borrowed : ∃ extra, s.borrowed = extra ++ r.borrowed)
