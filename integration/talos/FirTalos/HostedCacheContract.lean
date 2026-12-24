@@ -1,3 +1,4 @@
+import FirTalos.HostedCacheLayout
 import FirTalos.HostedCacheSource
 import FirTalos.HostedCacheAdvance
 import FirTalos.HostedCacheOutcome
@@ -112,9 +113,9 @@ private theorem cache_behavior
             (entry,c) :: init.state.caches.filter (fun p => decide (p.1 ≠ entry))},c⟩,init.hostAddrs⟩
         ⟨rt,.scalar s,.owned,input.base⟩ ∧
       ∀ out, (hostedModel services).Behaves target art.artifact art.exportSymbol init out ↔
-      out = .terminates #[] input.rt.world
-        ⟨⟨{init.state with caches :=
-            (entry,c) :: init.state.caches.filter (fun p => decide (p.1 ≠ entry))},c⟩,init.hostAddrs⟩ := by
+        out = .terminates #[] input.rt.world
+          ⟨⟨{init.state with caches :=
+              (entry,c) :: init.state.caches.filter (fun p => decide (p.1 ≠ entry))},c⟩,init.hostAddrs⟩ := by
   have single := singleCacheDeclaration_cacheDeclarations oneSlot
   cases lookup : input.rt.globals.lookup entry with
   | none =>
@@ -157,12 +158,13 @@ theorem ScalarBody.meetsContract_cached
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
     (lazy : (mod.metaOf entry).initClass = .closedLazy)
     (eager : (mod.metaOf entry).eager = false)
-    (oneSlot : SingleCacheDeclaration art.artifact entry (scalarKind t).abiKind)
+    (slots : cachedDeclarationNames mod.program = #[entry])
     (runtime : ∀ op ∈ art.artifact.symbolic.runtimeOperations.toList,
       ConcreteRuntimeImportResolves op)
     (services : HostServices) (target : TargetOracle) :
     MeetsContract (hostedModel services) art oracle target := by
   have kind := scalar_result_kind scalar
+  have oneSlot := chain.singleCacheDeclaration art accepted found code nullary kind slots
   let tables := ClosureTables.ofModule art.artifact.symbolic
   apply (live_meets_contract_iff (tables := tables) (hostedModel services) art rfl oracle target).mpr
   refine ⟨⟨?_,?_,?_⟩,?_,?_⟩
