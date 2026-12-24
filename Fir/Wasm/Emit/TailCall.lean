@@ -321,6 +321,77 @@ def rewriteFunction (function : Function) : Function × Nat :=
     let body := if bodyFallsThrough then body ++ [.ret] else body
     ({ function with body := [.loop loopLabel body] }, count)
 
+/-- Tail-call rewriting preserves the function's validation context; only its
+body field changes. -/
+theorem rewriteFunction_preservesHeader (function : Function) :
+    let rewritten := (rewriteFunction function).1
+    rewritten.name = function.name ∧
+      rewritten.params = function.params ∧
+      rewritten.results = function.results ∧
+      rewritten.locals = function.locals := by
+  unfold rewriteFunction
+  split <;> simp
+
+private abbrev RuntimeOpState := Array RuntimeOp × Std.HashSet RuntimeOp
+private abbrev collectRuntimeInstruction := Fir.Wasm.collectRuntimeOpsFrom.collectInstruction
+
+private theorem collectRuntimeInstruction_localSet
+    (state : RuntimeOpState) (localId : FVarId) :
+    collectRuntimeInstruction state (.localSet localId) = state := by
+  change Fir.Wasm.collectRuntimeOpsFrom.collectInstruction state
+    (.localSet localId) = state
+  rw [Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+
+private theorem collectRuntimeInstruction_zeroValue
+    (state : RuntimeOpState) (kind : AbiKind) :
+    (zeroValue kind).foldl collectRuntimeInstruction state = state := by
+  cases kind <;>
+    simp [zeroValue, Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+
+private theorem collectRuntimeInstructions_localSets
+    (state : RuntimeOpState) (rows : List (FVarId × AbiKind)) :
+    (rows.reverse.map fun entry => Instruction.localSet entry.1).foldl
+      collectRuntimeInstruction state = state := by
+  induction rows generalizing state with
+  | nil => rfl
+  | cons entry rest ih =>
+      simp only [List.reverse_cons, List.map_append, List.map_cons,
+        List.map_nil]
+      rw [List.foldl_append]
+      simp only [List.foldl_cons]
+      rw [collectRuntimeInstruction_localSet]
+      exact ih state
+
+private theorem collectRuntimeInstruction_initializations
+    (state : RuntimeOpState) (needed : FVarNames)
+    (locals : List (FVarId × AbiKind)) :
+    ((locals.flatMap fun entry =>
+      if containsFVar needed entry.1 then
+        zeroValue entry.2 ++ [.localSet entry.1]
+      else []).foldl collectRuntimeInstruction state) = state := by
+  induction locals generalizing state with
+  | nil => rfl
+  | cons entry rest ih =>
+      simp only [List.flatMap_cons, List.foldl_append]
+      split <;> simp [collectRuntimeInstruction_zeroValue,
+        collectRuntimeInstruction_localSet, ih]
+
+private theorem collectRuntimeInstruction_br
+    (state : RuntimeOpState) (label : FVarId) :
+    collectRuntimeInstruction state (.br label) = state := by
+  change Fir.Wasm.collectRuntimeOpsFrom.collectInstruction state (.br label) = state
+  rw [Fir.Wasm.collectRuntimeOpsFrom.collectInstruction.eq_def]
+
+private theorem restartInstructions_noRuntimeOps
+    (state : RuntimeOpState) (function : Function) (loopLabel : FVarId) :
+    (restartInstructions function loopLabel).foldl
+      collectRuntimeInstruction state = state := by
+  unfold restartInstructions parameterAssignments localInitializations
+  simp only [List.foldl_append]
+  rw [collectRuntimeInstructions_localSets]
+  rw [collectRuntimeInstruction_initializations]
+  exact collectRuntimeInstruction_br _ _
+
 /--
 Turn direct self calls in Wasm tail position into parameter reassignment,
 non-parameter-local reinitialization, and a branch to a structured
