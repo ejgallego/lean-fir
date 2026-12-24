@@ -43,14 +43,14 @@ private theorem checkScalarTypes (m : Wasm.Module) (locals results : List Wasm.V
       obtain ⟨finalInitialized, checked⟩ := ih initialized'
       refine ⟨finalInitialized, ?_⟩
       rw [Wasm.Program.checkTypes.eq_def]
-      simp only [Wasm.Instruction.straightSig, Option.some.injEq, bind, Except.bind,
+      simp only [Wasm.Instruction.straightSig, bind, Except.bind,
         pure, Except.pure]
       simp [Wasm.CheckState.applySig]
-      simp only [pure, Except.pure, bind, Except.bind]
+      simp only [pure, Except.pure]
       rw [Wasm.Program.checkTypes.eq_def]
       simp [found, Wasm.CheckState.applySig, Wasm.CheckState.popExpected,
         Wasm.checkedCompat, Wasm.Module.vtCompat, Wasm.CheckState.initialize]
-      simp only [bind, Except.bind, pure, Except.pure]
+      simp only [bind, Except.bind]
       by_cases already : i ∈ initialized <;>
         simpa [Wasm.CheckState.initialize, initialized', already] using checked
   | set64 n i found tail ih =>
@@ -59,14 +59,14 @@ private theorem checkScalarTypes (m : Wasm.Module) (locals results : List Wasm.V
       obtain ⟨finalInitialized, checked⟩ := ih initialized'
       refine ⟨finalInitialized, ?_⟩
       rw [Wasm.Program.checkTypes.eq_def]
-      simp only [Wasm.Instruction.straightSig, Option.some.injEq, bind, Except.bind,
+      simp only [Wasm.Instruction.straightSig, bind, Except.bind,
         pure, Except.pure]
       simp [Wasm.CheckState.applySig]
-      simp only [pure, Except.pure, bind, Except.bind]
+      simp only [pure, Except.pure]
       rw [Wasm.Program.checkTypes.eq_def]
       simp [found, Wasm.CheckState.applySig, Wasm.CheckState.popExpected,
         Wasm.checkedCompat, Wasm.Module.vtCompat, Wasm.CheckState.initialize]
-      simp only [bind, Except.bind, pure, Except.pure]
+      simp only [bind, Except.bind]
       by_cases already : i ∈ initialized <;>
         simpa [Wasm.CheckState.initialize, initialized', already] using checked
 
@@ -104,8 +104,9 @@ private theorem checkFuncStraight_of_scalar (m : Wasm.Module) (f : Wasm.Function
   rw [checked']
   simp only [bind, Except.bind, pure, Except.pure]
   rw [required]
-  simp only [bind, Except.bind, pure, Except.pure]
-  simp [resultForm, Wasm.checkedCompat, Wasm.Module.vtCompat] <;> rfl
+  dsimp only
+  simp [resultForm, Wasm.checkedCompat, Wasm.Module.vtCompat]
+  rfl
 
 private theorem scalarLocalRefs (locals : List Wasm.ValueType) (body : Wasm.Program)
     (shape : PhysicalScalar locals results body) :
@@ -188,6 +189,7 @@ private theorem scalarMember (locals results body) (shape : PhysicalScalar local
       · rcases rest with write | rest
         · subst ins; exact .localSet i
         · exact ih ins rest
+
 private theorem allInstrs_simple_cons (ins : Wasm.Instruction) (rest : Wasm.Program)
     (simple : ScalarFlatInstruction ins) :
     Wasm.Program.allInstrs (ins :: rest) = ins :: Wasm.Program.allInstrs rest := by
@@ -195,7 +197,7 @@ private theorem allInstrs_simple_cons (ins : Wasm.Instruction) (rest : Wasm.Prog
     (conv_lhs => rw [Wasm.Program.allInstrs.eq_def,
       List.attach_cons, List.flatMap_cons, List.flatMap_map]) <;>
     (conv_rhs => rw [Wasm.Program.allInstrs.eq_def]) <;>
-    simp only [List.nil_append] <;>
+    dsimp only <;>
     apply congrArg (List.cons _) <;>
     apply flatMap_congr <;>
     intro a member <;> cases a with
@@ -222,7 +224,7 @@ private theorem scalarAllInstrs (locals results body) (shape : PhysicalScalar lo
 private theorem successfulDList (xs : List Wasm.Instruction) :
     ∀ (step : (ins : Wasm.Instruction) → ins ∈ xs → PUnit.{1} →
           Except String (ForInStep PUnit.{1}))
-      (all : ∀ ins member, step ins member (PUnit.unit : PUnit.{1}) =
+      (_all : ∀ ins member, step ins member (PUnit.unit : PUnit.{1}) =
         .ok (.yield (PUnit.unit : PUnit.{1}))),
       ForIn'.forIn' xs (PUnit.unit : PUnit.{1}) step = .ok (PUnit.unit : PUnit.{1}) := by
   induction xs with
@@ -249,7 +251,7 @@ private theorem successfulDList (xs : List Wasm.Instruction) :
       rw [bridge]
       apply successfulList
       intro ins member
-      simp [plainStep, member, all ins member]
+      simp [plainStep, all ins member]
 
 private theorem scalarBranchDepth (locals results body)
     (shape : PhysicalScalar locals results body) :
@@ -304,12 +306,13 @@ theorem validateScalars (fs : List Wasm.Function) (es : List Wasm.Export)
   have localRef := scalarLocalRefs (f.params ++ f.locals) f.body fshape ins insMember
   have localRef' : ins.checkLocalRefs (f.params.length + f.locals.length) = .ok () := by
     simpa only [List.length_append] using localRef
-  cases form <;> try rw [localRef'] <;>
+  cases form <;> rw [localRef']
+  all_goals
     simp [pure, Except.pure, Wasm.Instruction.gcTypeRefs,
       Wasm.Instruction.checkBulkMemoryRefs,
       Wasm.Instruction.isScalarMemoryAccess, Wasm.Instruction.isSimdMemoryAccess,
       Wasm.Instruction.checkTableSegmentRefs, Wasm.Instruction.checkGlobalRefs,
-      Wasm.Instruction.checkLocalRefs, localRef', Wasm.Instruction.checkFunctionRefs,
+      Wasm.Instruction.checkFunctionRefs,
       Wasm.Instruction.checkSimdImmediates, Wasm.Instruction.checkSelectAnnotation]
 
 end FirTalos.HostedSteps
