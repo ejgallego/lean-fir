@@ -1,18 +1,10 @@
-import FirTalos.Adapter
+import FirTalos.HostedReturnInterface
 
 namespace FirTalos.HostedSteps
 
 open Wasm
 
-private theorem successfulList {α : Type} (xs : List α)
-    (step : α → PUnit → Except String (ForInStep PUnit))
-    (all : ∀ x ∈ xs, step x () = .ok (.yield ())) :
-    forIn xs () step = .ok () := by
-  induction xs with
-  | nil => rfl
-  | cons hd tl ih =>
-    rw [List.forIn_cons, all _ (by simp)]
-    exact ih fun x h => all x (List.mem_cons_of_mem _ h)
+open private successfulList from FirTalos.HostedReturnInterface
 
 /-- Direct-return functions with checked straight-line stacks and in-range
 parameter reads pass the actual Talos module validator. -/
