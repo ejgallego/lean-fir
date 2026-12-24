@@ -1,5 +1,5 @@
 import Fir.Compiler.HeapClosureCall
-import Fir.Compiler.Coverage
+import Fir.Compiler.RuntimeOps
 import Fir.LeanIR.Spec.OwnershipParams
 
 /-!
@@ -250,15 +250,17 @@ theorem lowered_closure_shape {program : ImpureProgram} {out : Fir.Wasm.Module}
 /-- The successful source transition binds the newly allocated reference.
 The allocation in the emitted code uses the actual compiled argument
 descriptor, with no extra capture-fit, lookup or closure-arity premise.
-The caller supplies argument evaluation, runtime-operation membership,
-module index space and the reachable heap bound. -/
+The caller locates the let in a statically lowered body. The nested
+collector and the tail-call pass supply runtime-operation membership.
+Argument evaluation, index space and heap bounds remain explicit. -/
 theorem HeapRel.step_pap {out : Fir.Wasm.Module} {s : MemoryState} {code : List Instruction}
     (rel : HeapRel (.ofModule out) st.rt.heap s m) (budget : WithinCharge s st.rt.heap)
     (pap : decl.value = .pap f raw) (ctrl : st.control = .code sc (.let decl tail))
     (step : Spec.step mod policy oracle st = .inr next)
     (lowered : lowerWithTailCalls mod.program = .ok out) (program : ctx.program = mod.program)
     (compiled : compileLetValue ctx decl = .ok code)
-    (indexed : ∀ op, Instruction.call (.runtime op) ∈ code → op ∈ out.runtimeOperations)
+    (body : ∃ src : Fir.Wasm.Module, Fir.Wasm.lower mod.program = .ok src ∧
+      ∃ fn ∈ src.functions, Coverage.Fragment code fn.body)
     (small : out.runtimeOperations.size ≤ UInt32.size)
     (evaluated : ∀ values, raw.mapM sc.arg = .ok values →
       TraceRel (SpecValueRel m) args values)
@@ -275,6 +277,8 @@ theorem HeapRel.step_pap {out : Fir.Wasm.Module} {s : MemoryState} {code : List 
   obtain ⟨d, xs, found, boxed, lt, mapped, len, objects, shape⟩ := source_pap pap ctrl step
   have target : ctx.program.findDecl? f = some d := by rw [program, found]
   obtain ⟨inst, kinds, result, eq, _, count, fields⟩ := compiled_pap pap target lt boxed compiled
+  obtain ⟨src, before, fn, func, inside⟩ := body
+  have indexed := Coverage.lowerWithTailCalls_indexed before lowered func inside
   have member : RuntimeOp.partialApply f d.params.size raw.size kinds result ∈
       out.runtimeOperations := indexed _ (by rw [eq]; simp)
   have used := lowered_closure_shape lowered small member
