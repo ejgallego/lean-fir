@@ -638,8 +638,8 @@ theorem read_inside {mem : LinearMemory} {n : Nat} {w : Word32} (read : mem.read
     · next at_ => exact (Array.getElem?_eq_some_iff.mp at_).1
     · cases last
 
-/-- What the host has read when it answers a borrowed element read with a
-proof of the bound. -/
+/-- What the host has read when it answers an element read with a proof of the
+bound. `x` is the element. -/
 structure Slot (s : MemoryState) (mem : Wasm.Mem) (am : AddrMap) (h : Heap .bits32) (args : Array ConcreteValue)
     (index : ImpureType) (x : ConcreteValue) where
   e : ConcreteValue
@@ -661,16 +661,20 @@ structure Slot (s : MemoryState) (mem : Wasm.Mem) (am : AddrMap) (h : Heap .bits
   bound : (ResidentArray.elementAddressWord (UInt32.ofNat a.value) (UInt32.ofNat k)).toNat + 4 ≤
     mem.pages * wasmPageBytes
 
-theorem borrowedSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q : Request .bits32}
+/-- A read with a proof of the bound, borrowed or owned, up to the host's last
+step: the element word, its value, and what the host does with it. -/
+theorem itemSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q : Request .bits32}
     {h : Heap .bits32} {s t : MemoryState} {am : AddrMap} {args : Array ConcreteValue} {x : ConcreteValue}
     {w z : Nat} {event : Option Observed} {ti : ImpureType}
-    (op : readOp q.name = some (.get true)) (index : q.params.toList[2]?.map paramType = some ti)
+    {loan : Bool} (op : readOp q.name = some (.get loan)) (index : q.params.toList[2]?.map paramType = some ti)
     (wf : q.wellFormed m) (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders h s am)
     (memory : ResidentMemoryRel s mem) (vals : TraceRel (SpecValueRel am) args q.args)
     (answer : arrayHost m q.name args s w = .ok x t z event) :
-    t = s ∧ z = w ∧ event = none ∧ Nonempty (Slot s mem am h args ti x) := by
+    ∃ c, Nonempty (Slot s mem am h args ti c) ∧ (∃ v, SpecValueRel am c v ∧ v.matchesType .tobject = true) ∧
+      arrayAnswer s w (.item loan c none) = .ok x t z event := by
   obtain ⟨_, d, declared, _, params, _, _, _, _, typed⟩ := wf
   have pairs := typed_pairs typed vals
+  have both := find_agree (host_agree rel) (.get loan) pairs
   unfold arrayHost at answer
   rw [declared, op] at answer
   simp only [Option.bind_some, ← params] at answer
@@ -679,6 +683,12 @@ theorem borrowedSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module}
   split at answer
   · cases answer
   next r result =>
+  have element_ : ∀ c r', r = .item loan c r' → ∃ v, SpecValueRel am c v ∧ v.matchesType .tobject = true := by
+    rintro c r' rfl
+    rw [result] at both
+    generalize source : find (sourceReader h) _ _ = g at both
+    cases both with
+    | item _ _ val => exact ⟨_, val, (find_item source).1⟩
   split at answer
   case isFalse => cases answer
   have sizes := (RC.bindParams_typed typed).1
@@ -692,7 +702,7 @@ theorem borrowedSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module}
   generalize q.params.toList.zip q.args.toList = l' at pairs
   unfold find at result
   split at result <;> try contradiction
-  next loan e p c pi ci last eq =>
+  next loan' e p c pi ci last eq =>
   cases eq
   split at result
   case isFalse => cases result
@@ -707,8 +717,6 @@ theorem borrowedSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module}
   case h_2 => cases result
   next b k block position_ =>
   obtain ⟨y, element, rfl⟩ := Option.map_eq_some_iff.mp result
-  simp only [arrayAnswer, TargetReply.ok.injEq] at answer
-  obtain ⟨rfl, rfl, rfl, rfl⟩ := answer
   obtain ⟨n, f⟩ := b
   simp only [hostReader] at block position_
   split at block <;> try cases block
@@ -734,7 +742,7 @@ theorem borrowedSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module}
     have inside := read_inside slot
     have address := ResidentArray.elementAddressWord_ofNat a.value k
     have top := memory.size_le
-    refine ⟨rfl, rfl, rfl, ⟨{
+    refine ⟨.word32 v, ⟨{
       e := _, a := a, c := ci, p := _, v := v, k := k, hdr := hdr
       args_eq := whole, result := rfl, decoded := position_
       typed := ⟨_, w3, val3, ok3⟩
@@ -743,7 +751,20 @@ theorem borrowedSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module}
         simp only [UInt32.size, headerBytes, Fir.Wasm.Concrete.target] at top inside
         omega
       read := by rw [address]; exact memory.readWord32_eq_read32 inside slot
-      bound := by rw [address, memory.address_roundtrip inside, ← memory.size_eq]; omega }⟩⟩
+      bound := by rw [address, memory.address_roundtrip inside, ← memory.size_eq]; omega }⟩, element_ _ _ rfl, answer⟩
+
+theorem borrowedSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q : Request .bits32}
+    {h : Heap .bits32} {s t : MemoryState} {am : AddrMap} {args : Array ConcreteValue} {x : ConcreteValue}
+    {w z : Nat} {event : Option Observed} {ti : ImpureType}
+    (op : readOp q.name = some (.get true)) (index : q.params.toList[2]?.map paramType = some ti)
+    (wf : q.wellFormed m) (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders h s am)
+    (memory : ResidentMemoryRel s mem) (vals : TraceRel (SpecValueRel am) args q.args)
+    (answer : arrayHost m q.name args s w = .ok x t z event) :
+    t = s ∧ z = w ∧ event = none ∧ Nonempty (Slot s mem am h args ti x) := by
+  obtain ⟨c, slot, _, answer⟩ := itemSlot op index wf rel canonical memory vals answer
+  simp only [arrayAnswer, Option.map_none, TargetReply.ok.injEq] at answer
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := answer
+  exact ⟨rfl, rfl, rfl, slot⟩
 
 /-- Whenever the host answers `Array.ugetBorrowed` on an index of type `USize`,
 the emitted function runs and returns the same word. It is a loan, so the
