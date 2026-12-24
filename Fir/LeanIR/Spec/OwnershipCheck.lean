@@ -492,15 +492,16 @@ private def checkUpdate {σ : Type} (tier : Bool) (a : WordSize) (m : Module) (n
           ⟨hit,reg.down,ne.down,repr,⟨_,kind,leaf.down⟩,unique.down,value.down,mode.down⟩
           fit.down pass protect kept.down nx.down ny.down (tail.down R calls)⟩
       | .code (.return x) =>
+        let all ← require (decl.params.toList.all (·.borrow)) "owned helper parameters"
         let ⟨(src,rest),get⟩ ← get (access .spend x (parameters decl.params.toList))
           "callee return without ownership"
         let resultFit ← require (edgeFits tier src t) "callee return type"
         let done ← require (spent rest) "callee outstanding shares"
         let tail ← next (bind Δ e (boundType t u))
         return ⟨fun R calls => Fields.sendAt soft.down hold.down rhs ty hit
-          (fun i => regularAt (o := Fields.mask i slots) hit reg.down ne.down repr kind
-            (returnAt (o := Fields.mask i slots) get resultFit.down done.down))
-          ne.down fit.down pass protect kept.down nx.down ny.down (tail.down R calls)⟩
+          (fun i => Walk.simpleFrameInvokeAt (Fields.mask i slots) hit reg.down ne.down repr kind
+            all.down (Walk.retSimple get resultFit.down done.down (o := Fields.mask i slots)))
+          ne.down all.down fit.down pass protect kept.down nx.down ny.down (tail.down R calls)⟩
       | _ => throw "call with open slots"
     | _ => throw "update effect"
   | .dec z 1 check false none rest =>

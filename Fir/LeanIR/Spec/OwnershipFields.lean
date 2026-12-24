@@ -103,6 +103,11 @@ def RootFrame (h g : Heap a) (roots : List Location) : Prop :=
   ∀ (i : Location) {c : HeapCell a}, h[i]? = some c → Backed h {owned := roots} i →
     ∃ d : HeapCell a, g[i]? = some d ∧ d.object = c.object ∧ Backed g {owned := roots} i
 
+/-- Calls made while a field store is pending may only receive values that
+cannot reach the protected receiver through its open slots. -/
+def NoOpenReceiver (h : Heap a) (o : OpenSlots) (xs : Array (Value a)) : Prop :=
+  ∀ i, (∃ j, o i j) → ∀ l, Reachable h xs l → l ≠ i
+
 theorem RootFrame.refl (h : Heap a) (roots : List Location) : RootFrame h h roots :=
   by intro i c old backed; exact ⟨c,old,rfl,backed⟩
 

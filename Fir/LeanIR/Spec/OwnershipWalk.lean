@@ -11,10 +11,15 @@ variable {a : WordSize} {m : Module} {tier : Bool} {R : Assumptions a tier}
   {base anchor fund : List Location} {γ δ σ : Locals a} {Γ Δ : Context} {v : Value a}
   {rt out : Runtime a} {fr : List (Frame a)} {sc : Scope a} {e : LCNF.LetDecl .impure}
 
-def Keeps (R : Assumptions a tier) (m : Module) (base : List Location)
-    (fr : List (Frame a)) (σ : Locals a) (anchor fund : List Location) (t : ImpureType) : Prop :=
+def KeepsAt (R : Assumptions a tier) (m : Module) (base : List Location)
+    (fr : List (Frame a)) (σ : Locals a) (anchor fund : List Location)
+    (t : ImpureType) (o : OpenSlots) : Prop :=
   ∀ h0 v rt, HasType v t → Backing rt.heap anchor fund → RootFrame h0 rt.heap anchor →
-    Ready R m base ⟨.ret v,fr,rt⟩ (cut σ)
+    Ready R m base ⟨.ret v,fr,rt⟩ ⟨σ,o⟩
+
+abbrev Keeps (R : Assumptions a tier) (m : Module) (base : List Location)
+    (fr : List (Frame a)) (σ : Locals a) (anchor fund : List Location) (t : ImpureType) :=
+  KeepsAt R m base fr σ anchor fund t noSlots
 
 def Call (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (t : ImpureType)
     (b : List Location) (s : State a) (c : Cut a) : Prop :=
@@ -28,15 +33,15 @@ def Recur (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (t : Impur
   ∀ b s c, Call R m f d t b s c → R b s c
 
 def SimpleSegment (R : Assumptions a tier) (m : Module) (result : ImpureType)
-    (Γ : Context) (k : Code) : Prop :=
+    (Γ : Context) (k : Code) (o : OpenSlots := noSlots) : Prop :=
   ∀ {base fr σ anchor fund}, Stack m base fr σ fund →
-    Keeps R m base fr σ anchor fund result → (∀ i ∈ anchor, i ∈ (locals σ base).owned) →
+    KeepsAt R m base fr σ anchor fund result o → (∀ i ∈ anchor, i ∈ (locals σ base).owned) →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a), Models fund Γ γ → sc.env = env γ →
       sc.result = some result → Backing rt.heap anchor fund → ∀ h0, RootFrame h0 rt.heap anchor →
-      Ready R m base ⟨.code sc k,fr,rt⟩ (cut (γ ++ σ))
+      Ready R m base ⟨.code sc k,fr,rt⟩ ⟨γ ++ σ,o⟩
 
 def Segment (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (result : ImpureType)
-    (Γ : Context) (k : Code) : Prop := Recur R m f d result → SimpleSegment R m result Γ k
+    (Γ : Context) (k : Code) : Prop := Recur R m f d result → SimpleSegment R m result Γ k noSlots
 
 theorem choose {cs : LCNF.Cases .impure} (soft : tier = true)
     (get : access .read cs.discr Γ = some (t,Δ))
@@ -198,7 +203,8 @@ theorem ret (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier t resu
     subst next; exact cont h0 _ _ val back sameHeap
 
 theorem retSimple (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier t result)
-    (done : spent Δ) : SimpleSegment R m result Γ (.return x) := by
+    (done : spent Δ) (o : OpenSlots := noSlots) :
+    SimpleSegment R m result Γ (.return x) o := by
   intro base fr σ anchor fund stack cont root rt sc γ model eq res back h0 sameHeap
   obtain ⟨v,δ,read,ty,post,_,_,move⟩ := access_frame (locals σ base).owned model get
   have op := operand read eq
@@ -212,7 +218,7 @@ theorem retSimple (get : access .spend x Γ = some (t,Δ)) (fit : edgeFits tier 
   have check : checkedValue v result = .ok v := val
   apply ready
   intro _ p
-  refine ⟨cut σ,.control (.result (v := v) (w := v) ⟨op.lookup,extend read _⟩
+  refine ⟨⟨σ,o⟩,.control (.result (v := v) (w := v) ⟨op.lookup,extend read _⟩
     (by rw [res]; exact check) ⟨stack.aligned,?_⟩),?_⟩
   · change (locals γ (locals σ base).owned).owned.Perm
       (tokens v ++ (locals δ (locals σ base).owned).owned) at move
@@ -417,7 +423,7 @@ private theorem requestRoots_owned (caller : Roots) (q : Request a) :
         cases borrow : p.borrow with
         | true => simpa [Roots.add,loc,borrow] using mem
         | false =>
-          simp [Roots.add,loc,borrow]
+          simp [Roots.add,loc]
           exact Or.inr mem
     exact ih (caller.add v p.borrow) after
 
@@ -502,14 +508,31 @@ theorem hostBacking {q : Request a} {caller : Roots} {oracle : ExternalOracle a}
       obtain ⟨_,_,run⟩ := bind_ok run
       cases run; exact ⟨keep,frame⟩
 
-def Invoke (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl)
-    (t : ImpureType) (recursive : Bool) : Prop :=
-  ∀ {base fr σ anchor fund}, Stack m base fr σ fund → Keeps R m base fr σ anchor fund t →
+def InvokeAt (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl)
+    (t : ImpureType) (recursive : Bool) (o : OpenSlots) : Prop :=
+  ∀ {base fr σ anchor fund}, Stack m base fr σ fund → KeepsAt R m base fr σ anchor fund t o →
     (∀ i ∈ anchor, i ∈ (locals σ base).owned) → ∀ (xs : Array (Value a)) rt,
       Inputs d.params.toList xs.toList → Backing rt.heap anchor fund →
       ∀ h0, RootFrame h0 rt.heap anchor →
       (recursive → ∀ i ∈ (actuals d.params.toList xs.toList {}).borrowed, i ∈ fund) →
-      Soon R m base ⟨.call f xs,fr,rt⟩ (cut σ)
+      Soon R m base ⟨.call f xs,fr,rt⟩ ⟨σ,o⟩
+
+/-- A framed call additionally carries the disjointness witness for every
+open receiver. The witness is an explicit part of the call contract, so a
+pending store cannot silently be crossed by an unchecked alias. -/
+def FramedInvokeAt (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl)
+    (t : ImpureType) (recursive : Bool) (o : OpenSlots) : Prop :=
+  ∀ {base fr σ anchor fund}, Stack m base fr σ fund →
+    KeepsAt R m base fr σ anchor fund t o →
+    (∀ i ∈ anchor, i ∈ (locals σ base).owned) → ∀ (xs : Array (Value a)) rt,
+      Inputs d.params.toList xs.toList → NoOpenReceiver rt.heap o xs →
+      Backing rt.heap anchor fund → ∀ h0, RootFrame h0 rt.heap anchor →
+      (recursive → ∀ i ∈ (actuals d.params.toList xs.toList {}).borrowed, i ∈ fund) →
+      Soon R m base ⟨.call f xs,fr,rt⟩ ⟨σ,o⟩
+
+def Invoke (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl)
+    (t : ImpureType) (recursive : Bool) : Prop :=
+  InvokeAt R m f d t recursive noSlots
 
 theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
     (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
@@ -712,13 +735,13 @@ private theorem enterSimple (found : m.program.findDecl? f = some d)
     (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
     (ty : ImpureType.ofExpr? d.type = some result) (body : d.value = .code k)
     (all : d.params.toList.all (·.borrow))
-    (proof : SimpleSegment R m result (parameters d.params.toList) k)
-    (stack : Stack m base fr σ fund) (cont : Keeps R m base fr σ anchor fund result)
+    (proof : SimpleSegment R m result (parameters d.params.toList) k o)
+    (stack : Stack m base fr σ fund) (cont : KeepsAt R m base fr σ anchor fund result o)
     {xs : Array (Value a)} (ok : Inputs d.params.toList xs.toList)
     (root : ∀ i ∈ anchor, i ∈ (locals σ base).owned) (back : Backing rt.heap anchor fund)
     (h0 : Heap a) (sameHeap : RootFrame h0 rt.heap anchor)
     (args : ∀ i ∈ (actuals d.params.toList xs.toList {}).borrowed, i ∈ fund) :
-    Ready R m base ⟨.call f xs,fr,rt⟩ (cut σ) := by
+    Ready R m base ⟨.call f xs,fr,rt⟩ ⟨σ,o⟩ := by
   obtain ⟨γ,model,eq,localsEq⟩ := ok.enter (Γ := []) (base := fund) .nil
     (by rw [borrowedOnly _ _ _ all]; simpa [locals] using args)
   rw [borrowedOnly _ _ _ all] at localsEq
@@ -734,7 +757,7 @@ private theorem enterSimple (found : m.program.findDecl? f = some d)
   have size : xs.isEmpty = false := by simpa [Array.isEmpty,len] using ne
   apply ready
   intro _ p
-  refine ⟨cut (γ ++ σ),.control (.enter ⟨found,reg,size,ty,ok.bind⟩ body
+  refine ⟨⟨γ ++ σ,o⟩,.control (.enter ⟨found,reg,size,ty,ok.bind⟩ body
     ⟨stack.align al,?_⟩),?_⟩
   · simp only [atCut,State.roots,stack.saved,actual_roots found]
     rw [borrowedOnly _ _ _ all]
@@ -746,14 +769,31 @@ private theorem enterSimple (found : m.program.findDecl? f = some d)
       Except.bind,pure,Except.pure] at e
     subst next; exact proof stack cont root rt sc γ model al rfl back h0 sameHeap
 
+theorem simpleInvokeAt (o : OpenSlots) (found : m.program.findDecl? f = some d)
+    (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
+    (ty : ImpureType.ofExpr? d.type = some result) (body : d.value = .code k)
+    (all : d.params.toList.all (·.borrow))
+    (proof : SimpleSegment R m result (parameters d.params.toList) k o) :
+    InvokeAt R m f d result true o := by
+  intro base fr σ anchor fund stack cont root xs rt ok back h0 sameHeap args
+  exact .inl (enterSimple found reg ne ty body all proof stack cont ok root back h0 sameHeap (args rfl))
+
+theorem simpleFrameInvokeAt (o : OpenSlots) (found : m.program.findDecl? f = some d)
+    (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
+    (ty : ImpureType.ofExpr? d.type = some result) (body : d.value = .code k)
+    (all : d.params.toList.all (·.borrow))
+    (proof : SimpleSegment R m result (parameters d.params.toList) k o) :
+    FramedInvokeAt R m f d result true o := by
+  intro base fr σ anchor fund stack cont root xs rt ok separated back h0 sameHeap args
+  exact simpleInvokeAt o found reg ne ty body all proof stack cont root xs rt ok back h0 sameHeap args
+
 theorem simpleInvoke (found : m.program.findDecl? f = some d)
     (reg : (m.metaOf f).initClass = .regular) (ne : d.params.isEmpty = false)
     (ty : ImpureType.ofExpr? d.type = some result) (body : d.value = .code k)
     (all : d.params.toList.all (·.borrow))
     (proof : SimpleSegment R m result (parameters d.params.toList) k) :
     Invoke R m f d result true := by
-  intro base fr σ anchor fund stack cont root xs rt ok back h0 sameHeap args
-  exact .inl (enterSimple found reg ne ty body all proof stack cont ok root back h0 sameHeap (args rfl))
+  exact simpleInvokeAt noSlots found reg ne ty body all proof
 
 def Pending (R : Assumptions a tier) (m : Module) (f : Name) (d : Decl) (t : ImpureType) :
     Assumptions a tier := ⟨fun b s c => ∃ S : Assumptions a tier,

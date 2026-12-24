@@ -1,6 +1,7 @@
 import Fir.LeanIR.Spec.OwnershipSlots
 import Fir.LeanIR.Spec.OwnershipCall
 import Fir.LeanIR.Spec.OwnershipUpdate
+import Fir.LeanIR.Spec.OwnershipWalk
 
 /-! Call frames keep caller reservations outside the callee. These helpers
 make the non-alias condition explicit and compose nested reservation masks. -/
@@ -144,9 +145,6 @@ variable {a : WordSize} {tier : Bool} {R : Assumptions a tier} {m : Module}
   {result : ImpureType} {J : Sites} {Γ : Context} {x y : FVarId} {k : Code}
   {h : Heap a} {i j l : Nat} {js : List Nat} {fast : Bool}
 
-def NoOpenReceiver (h : Heap a) (o : OpenSlots) (xs : Array (Value a)) : Prop :=
-  ∀ i, (∃ j, o i j) → ∀ l, Reachable h xs l → l ≠ i
-
 def unionSlots (o p : OpenSlots) : OpenSlots := fun i j => o i j || p i j
 
 theorem NoOpenReceiver.union {o p : OpenSlots} {xs : Array (Value a)}
@@ -188,6 +186,64 @@ theorem noOpenReceiver_mask (distinct : ∀ v ∈ xs, v.loc? ≠ some i)
       omega
   exact noTarget target path
 
+private theorem actuals_borrowed_mono {l : Location} {r : Roots}
+    (ps : List Param) (vs : List (Value a)) (mem : l ∈ r.borrowed) :
+    l ∈ (actuals ps vs r).borrowed := by
+  induction ps generalizing vs r with
+  | nil => cases vs <;> simpa [actuals] using mem
+  | cons p ps ih =>
+    cases vs with
+    | nil => simpa [actuals] using mem
+    | cons v vs =>
+      change l ∈ (actuals ps vs (r.add v p.borrow)).borrowed
+      have keep : l ∈ (r.add v p.borrow).borrowed := by
+        cases e : v.loc? <;> cases p.borrow <;> simp_all [Roots.add]
+      exact ih vs keep
+
+private theorem actuals_borrowed_indep (ps : List Param) (vs : List (Value a))
+    (r s : Roots) (eq : r.borrowed = s.borrowed) :
+    (actuals ps vs r).borrowed = (actuals ps vs s).borrowed := by
+  induction ps generalizing vs r s with
+  | nil => cases vs <;> simp [actuals,eq]
+  | cons p ps ih =>
+    cases vs with
+    | nil => simp [actuals,eq]
+    | cons v vs =>
+      change (actuals ps vs (r.add v p.borrow)).borrowed =
+        (actuals ps vs (s.add v p.borrow)).borrowed
+      apply ih
+      cases e : v.loc? <;> cases p.borrow <;> simp [Roots.add,e,eq]
+
+private theorem actuals_borrowed_eq (ps : List Param) (vs : List (Value a)) (r : Roots) :
+    (actuals ps vs r).borrowed = (actuals ps vs ({} : Roots)).borrowed ++ r.borrowed := by
+  have same := actuals_borrowed_indep ps vs r {owned := [], borrowed := r.borrowed} rfl
+  rw [same]
+  have extra := congrArg Roots.borrowed (extraLoansAt ps vs ({} : Roots) r.borrowed)
+  simpa using extra
+
+private theorem actuals_all_borrowed {l : Location} {r : Roots}
+    (all : ps.all (·.borrow)) (inputs : Inputs ps vs) :
+    ∀ v ∈ vs, pointsTo v l → l ∈ (actuals ps vs r).borrowed := by
+  induction inputs generalizing r with
+  | nil => intro w mem point; simp at mem
+  | @cons p v t ps vs ty val tail ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at all
+    intro w mem point
+    rcases List.mem_cons.mp mem with head | rest
+    · subst w
+      have added : l ∈ (r.add v true).borrowed := by
+        cases e : v.loc? with
+        | none => simp [pointsTo,e] at point
+        | some q =>
+          have same : q = l := by simpa [pointsTo,e] using point
+          subst q
+          simp [Roots.add,e]
+      have borrowed := actuals_borrowed_mono ps vs added
+      simpa [actuals,all.1] using borrowed
+    · change l ∈ (actuals ps vs (r.add v p.borrow)).borrowed
+      rw [all.1]
+      exact ih all.2 w rest point
+
 /-- The call step keeps an inherited field mask active while the callee runs.
 Its return continuation is proved at the same mask, so the pending store is
 still accounted for when execution resumes in the caller. -/
@@ -195,7 +251,8 @@ theorem sendAt {survivors : Context} {decl : LCNF.LetDecl .impure} {args : Array
     (soft : tier = true) (hasSlots : fast → js ≠ [])
     (rhs : decl.value = .fap f args) (ty : ImpureType.ofExpr? decl.type = some u)
     (found : m.program.findDecl? f = some d)
-    (call : ∀ i, EntersAt R m f d.params t (mask i js)) (ne : d.params.isEmpty = false)
+    (call : ∀ i, Walk.FramedInvokeAt R m f d t true (mask i js))
+    (_ne : d.params.isEmpty = false) (all : d.params.toList.all (·.borrow))
     (fit : edgeFits tier t u)
     (pass : arguments Γ (callSignature tier d.params.toList) args.toList = some Δ)
     (protect : (if js == [] then some Δ else (access .spend x Δ).map Prod.snd) = some survivors)
@@ -214,7 +271,7 @@ theorem sendAt {survivors : Context} {decl : LCNF.LetDecl .impure} {args : Array
     rw [stack.owners]; unfold r at perm ⊢
     rw [(splitRoots δ σ base).1] at perm
     exact perm.trans move.symm
-  apply ready
+  apply soon
   intro pre p
   have one (ne : js ≠ []) : (codeRoots m fr (δ ++ σ) base).owned.count i ≤ 1 := by
     obtain ⟨n,mem⟩ := List.exists_mem_of_ne_nil js ne
@@ -254,9 +311,40 @@ theorem sendAt {survivors : Context} {decl : LCNF.LetDecl .impure} {args : Array
     simp [runCode,evalLet,rhs,ty,need,ops.1,Bind.bind,Except.bind,pure,Except.pure] at run
     subst next
     rcases inputs with good | ⟨soft',bad⟩
-    · exact call i saved (fun v out val => resume (i := i) (rt := out) stack cont post align res captured token flag ok
-        hasSlots fit nx ny tail (by simpa [ne] using val)) vs rt good (fun l mem => (back l mem).1)
-    · apply readyWith
+    · have separated : NoOpenReceiver rt.heap (mask i js) vs := by
+        by_cases nil : js = []
+        · subst js
+          intro receiver opened _ path
+          rcases opened with ⟨slot,opened⟩
+          simp [mask] at opened
+        · apply noOpenReceiver_mask
+          · intro v mem pt
+            have source := actuals_all_borrowed (r := r) all good v (by simpa using mem) pt
+            have openReceiver : ¬ Closed (mask i js) i := by
+              obtain ⟨n,slot⟩ := List.exists_mem_of_ne_nil js nil
+              intro closed
+              have no := closed n
+              simp [mask,slot] at no
+            exact openReceiver (back i source).2
+          · obtain ⟨n,mem⟩ := List.exists_mem_of_ne_nil js nil
+            exact (pre.heap.permissions.openSlot i n (by simp [mask,mem])).2.1
+      let framedCont : Walk.KeepsAt R m base (.bind sc decl.fvarId u k :: fr)
+          (δ ++ σ) r.owned r.owned t (mask i js) := by
+        intro _ v out val _ _
+        exact resume (i := i) (rt := out) stack cont post align res captured token flag ok
+          hasSlots fit nx ny tail (by simpa [_ne] using val)
+      have root : ∀ l ∈ r.owned, l ∈ (locals (δ ++ σ) base).owned := by
+        intro l mem; exact mem
+      have backRoots : Backing rt.heap r.owned r.owned := by
+        intro l mem; exact .own mem
+      have sameHeap : RootFrame rt.heap rt.heap r.owned := RootFrame.refl _ _
+      exact call i saved framedCont root vs rt good separated backRoots rt.heap sameHeap
+        (fun _ l mem => by
+          have source : l ∈ (actuals d.params.toList vs.toList r).borrowed := by
+            rw [actuals_borrowed_eq]; exact List.mem_append_left _ mem
+          exact (back l source).1)
+    · left
+      apply readyWith
       intro _ _
       exact stopped soft (.argument found bad) fun oracle next h => by
         simp [step,advance,invoke,found,need,bad.bindAt [],Bind.bind,Except.bind] at h
