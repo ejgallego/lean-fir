@@ -169,37 +169,42 @@ theorem CodeImage.advance_let {n : Nat}
     obtain ⟨advance, _⟩ := object_projection_segment
       (trace := fun s => view s.host.runtime.trace) (world := fun s => s.host.runtime.world)
       rhs kept ctrl step compiled emit trivial
-      heap charge image adapted resolved
+      heap image adapted resolved
       constAtomic getAtomic setAtomic law (last ++ outer) frames time
-    exact ⟨advance⟩
+    exact ⟨advance.segment, advance.beginsAt, advance.startsAt,
+      advance.relatedAtEnd.binding heap charge⟩
   | usize i x rhs =>
     obtain ⟨advance, _⟩ := usize_projection_segment
       (trace := fun s => view s.host.runtime.trace) (world := fun s => s.host.runtime.world)
       rhs ctrl step compiled emit trivial
-      heap charge image adapted resolved
+      heap image adapted resolved
       constAtomic getAtomic setAtomic law (last ++ outer) frames time
-    exact ⟨advance⟩
+    exact ⟨advance.segment, advance.beginsAt, advance.startsAt,
+      advance.relatedAtEnd.binding heap charge⟩
   | scalar i off x rhs =>
     obtain ⟨advance, _⟩ := scalar_projection_segment
       (trace := fun s => view s.host.runtime.trace) (world := fun s => s.host.runtime.world)
       rhs ctrl step compiled emit trivial
-      heap charge image adapted resolved
+      heap image adapted resolved
       constAtomic getAtomic setAtomic law (last ++ outer) frames time
-    exact ⟨advance⟩
+    exact ⟨advance.segment, advance.beginsAt, advance.startsAt,
+      advance.relatedAtEnd.binding heap charge⟩
   | unbox x rhs =>
     obtain ⟨advance, _⟩ := unbox_segment
       (trace := fun s => view s.host.runtime.trace) (world := fun s => s.host.runtime.world)
       rhs ctrl step compiled emit trivial
-      heap charge image adapted resolved
+      heap image adapted resolved
       constAtomic getAtomic setAtomic law (last ++ outer) frames time
-    exact ⟨advance⟩
+    exact ⟨advance.segment, advance.beginsAt, advance.startsAt,
+      advance.relatedAtEnd.binding heap charge⟩
   | shared x rhs =>
     obtain ⟨advance, _⟩ := isShared_segment
       (trace := fun s => view s.host.runtime.trace) (world := fun s => s.host.runtime.world)
       rhs ctrl step compiled emit trivial
-      heap charge image adapted resolved
+      heap image adapted resolved
       constAtomic getAtomic setAtomic law (last ++ outer) frames time
-    exact ⟨advance⟩
+    exact ⟨advance.segment, advance.beginsAt, advance.startsAt,
+      advance.relatedAtEnd.binding heap charge⟩
 
 /-- Structural measure for elided instructions inside a function. A host
 call or a control transfer that consumes target steps can reset this measure. -/

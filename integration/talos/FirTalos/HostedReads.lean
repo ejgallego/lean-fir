@@ -57,12 +57,38 @@ private theorem one_load {locals : FVarId → Option ConcreteValue} {a : Word32}
   subst i
   exact .localGet lookup
 
+/-- A successful read changes only the destination local and clears the
+host failure flag. It keeps the original runtime, heap and address map
+for any cursor, including a full heap. -/
+def ReadAfter (st : Spec.State .bits32) (sc : Spec.Scope .bits32)
+    (x : FVarId) (tail : Spec.Code) (m : AddrMap) (need : FVarId → Prop)
+    (fn : Fir.Wasm.Function) (initial : Wasm.Store Host) (ls : Wasm.Locals)
+    (rest : Wasm.Program) (frames : List StructuredWasmFrame)
+    (next : Spec.State .bits32) (after : StructuredWasmState Host) : Prop :=
+  ∃ v out,
+    next = {st with control := .code (Spec.boundScope sc x v) tail} ∧
+    after.control = .running out rest ∧ after.frames = frames ∧ out.values = ls.values ∧
+    after.store = clearFailure initial ∧
+    Nonempty (LocalImage m (Spec.boundScope sc x v) (fun y => y = x ∨ need y) fn out)
+
+/-- Read-only steps also preserve the allocation invariant when a later
+step needs it. -/
+theorem ReadAfter.binding {rest : Wasm.Program} {frames : List StructuredWasmFrame}
+    {after : StructuredWasmState Host}
+    (read : ReadAfter st sc x tail m need fn initial ls rest frames next after)
+    (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
+    (budget : WithinCharge initial.host.runtime.heap st.rt.heap) :
+    BindingAfter tables st sc x tail m need fn initial ls rest frames next after := by
+  obtain ⟨v, out, rfl, pc, saved, values, store, image⟩ := read
+  refine ⟨v, out, m, rfl, pc, saved, values, .inr ?_, .refl _, ?_, ?_, image⟩
+  · rw [store]; rfl
+  · rw [store]; exact rel
+  · rw [store]; exact budget
+
 /-- Three actual instructions, starting at the first operand read.
 The caller proves the host invocation against the current memory. -/
 theorem read_segment {op : RuntimeOp} {a : Word32} {c : ConcreteValue}
     {v : Spec.Value .bits32} {hf : Wasm.HostFn Host}
-    (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
-    (budget : WithinCharge initial.host.runtime.heap st.rt.heap)
     (image : LocalImage m sc need fn ls)
     (lookup : image.locals x = some (.word32 a))
     (state : next = {st with control := .code (Spec.boundScope sc decl.fvarId v) tail})
@@ -85,7 +111,7 @@ theorem read_segment {op : RuntimeOp} {a : Word32} {c : ConcreteValue}
     let machine := structuredTargetTraceMachineWithTerminal isAtomic trace world
       terminal classify target.wasmModule hosts.env law
     ∃ advance : SegmentAdvance (target := machine)
-      (BindingAfter tables st sc decl.fvarId tail m need fn initial ls rest frames)
+      (ReadAfter st sc decl.fvarId tail m need fn initial ls rest frames)
       next time ⟨initial, .running ls (program ++ rest), frames⟩,
         advance.segment.last = time + 3 := by
   obtain ⟨pre, post, l, r, rfl⟩ := split_read emitted
@@ -100,10 +126,10 @@ theorem read_segment {op : RuntimeOp} {a : Word32} {c : ConcreteValue}
   let before : StructuredWasmState Host :=
     ⟨initial, .running ls ((pre ++ post) ++ rest), frames⟩
   let after : StructuredWasmState Host := ⟨clearFailure initial, .running out rest, frames⟩
-  have linked : BindingAfter tables st sc decl.fvarId tail m need fn initial ls rest frames
+  have linked : ReadAfter st sc decl.fvarId tail m need fn initial ls rest frames
       next after := by
     subst next
-    exact ⟨v, out, m, rfl, rfl, rfl, stack, .inr rfl, .refl _, rel, budget,
+    exact ⟨v, out, rfl, rfl, rfl, stack, rfl,
       ⟨image.assign found (.refl _) related write pars locals⟩⟩
   have loaded := load before 0 (by simp [before, List.append_assoc])
   exact ⟨advanceOfTime law (by decide : 0 < 3) (run before 1 loaded) linked time, rfl⟩
@@ -175,7 +201,6 @@ theorem object_projection_segment
     (emitted : instructions source fn labels (code ++ [.localSet decl.fvarId]) = .ok program)
     (used : need x)
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
-    (budget : WithinCharge initial.host.runtime.heap st.rt.heap)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
@@ -189,7 +214,7 @@ theorem object_projection_segment
     let machine := structuredTargetTraceMachineWithTerminal isAtomic trace world
       terminal classify target.wasmModule hosts.env law
     ∃ advance : SegmentAdvance (target := machine)
-      (BindingAfter tables st sc decl.fvarId tail m need fn initial ls rest frames)
+      (ReadAfter st sc decl.fvarId tail m need fn initial ls rest frames)
       next time ⟨initial, .running ls (program ++ rest), frames⟩,
         advance.segment.last = time + 3 := by
   obtain ⟨v, obj, w, get, ctor, field, state⟩ := step_projection rhs observable ctrl step
@@ -200,7 +225,7 @@ theorem object_projection_segment
   have invoke : (objectProjFn i).invoke initial [.i32 (UInt32.ofNat a.value)] =
       .Return [.i32 (UInt32.ofNat b.value)] (clearFailure initial) := by
     simp only [objectProjFn, objectProjStep, clearFailure, Word32.ofUInt32_ofNat_value, read]
-  exact read_segment (op := .objectProj i kind) rel budget image lookup state val
+  exact read_segment (op := .objectProj i kind) image lookup state val
     emitted selected rfl rfl invoke adapted resolved constAtomic getAtomic setAtomic law
     rest frames time
 
@@ -269,7 +294,6 @@ theorem usize_projection_segment
     (emitted : instructions source fn labels (code ++ [.localSet decl.fvarId]) = .ok program)
     (used : need x)
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
-    (budget : WithinCharge initial.host.runtime.heap st.rt.heap)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
@@ -283,7 +307,7 @@ theorem usize_projection_segment
     let machine := structuredTargetTraceMachineWithTerminal isAtomic trace world
       terminal classify target.wasmModule hosts.env law
     ∃ advance : SegmentAdvance (target := machine)
-      (BindingAfter tables st sc decl.fvarId tail m need fn initial ls rest frames)
+      (ReadAfter st sc decl.fvarId tail m need fn initial ls rest frames)
       next time ⟨initial, .running ls (program ++ rest), frames⟩,
         advance.segment.last = time + 3 := by
   obtain ⟨v, obj, j, w, get, ctor, slot, field, state⟩ := step_usize rhs ctrl step
@@ -296,7 +320,7 @@ theorem usize_projection_segment
         (Word32.ofUInt32 (UInt32.ofBitVec w))).toLaneValue] (clearFailure initial) := by
     simp only [usizeProjFn, usizeProjStep, clearFailure, Word32.ofUInt32_ofNat_value, read,
       physicalOfLane, ConcreteValue.toLaneValue, Word32.ofUInt32_value, UInt32.ofNat_toNat]
-  exact read_segment (op := .usizeProj i) rel budget image lookup state val
+  exact read_segment (op := .usizeProj i) image lookup state val
     emitted selected rfl rfl invoke adapted resolved constAtomic getAtomic setAtomic law
     rest frames time
 
@@ -374,7 +398,6 @@ theorem scalar_projection_segment
     (emitted : instructions source fn labels (code ++ [.localSet decl.fvarId]) = .ok program)
     (used : need x)
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
-    (budget : WithinCharge initial.host.runtime.heap st.rt.heap)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
@@ -388,7 +411,7 @@ theorem scalar_projection_segment
     let machine := structuredTargetTraceMachineWithTerminal isAtomic trace world
       terminal classify target.wasmModule hosts.env law
     ∃ advance : SegmentAdvance (target := machine)
-      (BindingAfter tables st sc decl.fvarId tail m need fn initial ls rest frames)
+      (ReadAfter st sc decl.fvarId tail m need fn initial ls rest frames)
       next time ⟨initial, .running ls (program ++ rest), frames⟩,
         advance.segment.last = time + 3 := by
   obtain ⟨v, obj, t, w, shape, get, ctor, field, state⟩ := step_scalar rhs ctrl step
@@ -398,7 +421,7 @@ theorem scalar_projection_segment
   have selected : FirTalos.Concrete.hostFn? (.scalarProj i off (scalarKind t).abiKind) =
       some (scalarProjFn i off (scalarKind t).abiKind) := by
     cases t <;> first | rfl | contradiction
-  exact read_segment (op := .scalarProj i off (scalarKind t).abiKind) rel budget image
+  exact read_segment (op := .scalarProj i off (scalarKind t).abiKind) image
     lookup state val emitted selected rfl rfl (scalar_invoke read) adapted resolved
     constAtomic getAtomic setAtomic law rest frames time
 
@@ -468,7 +491,6 @@ theorem unbox_segment
     (emitted : instructions source fn labels (code ++ [.localSet decl.fvarId]) = .ok program)
     (used : need x)
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
-    (budget : WithinCharge initial.host.runtime.heap st.rt.heap)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
@@ -482,7 +504,7 @@ theorem unbox_segment
     let machine := structuredTargetTraceMachineWithTerminal isAtomic trace world
       terminal classify target.wasmModule hosts.env law
     ∃ advance : SegmentAdvance (target := machine)
-      (BindingAfter tables st sc decl.fvarId tail m need fn initial ls rest frames)
+      (ReadAfter st sc decl.fvarId tail m need fn initial ls rest frames)
       next time ⟨initial, .running ls (program ++ rest), frames⟩,
         advance.segment.last = time + 3 := by
   obtain ⟨v, t, w, shape, get, ok, state⟩ := step_unbox rhs ctrl step
@@ -496,7 +518,7 @@ theorem unbox_segment
         (clearFailure initial) := by
     simp only [unboxFn, unboxStep, clearFailure, Word32.ofUInt32_ofNat_value, read]
     cases w <;> rfl
-  exact read_segment (op := .unbox (scalarKind t).abiKind) rel budget image
+  exact read_segment (op := .unbox (scalarKind t).abiKind) image
     lookup state (unbox_result w) emitted selected rfl rfl invoke adapted resolved
     constAtomic getAtomic setAtomic law rest frames time
 
@@ -554,7 +576,6 @@ theorem isShared_segment
     (emitted : instructions source fn labels (code ++ [.localSet decl.fvarId]) = .ok program)
     (used : need x)
     (rel : HeapRel tables st.rt.heap initial.host.runtime.heap m)
-    (budget : WithinCharge initial.host.runtime.heap st.rt.heap)
     (image : LocalImage m sc need fn ls)
     (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
@@ -568,7 +589,7 @@ theorem isShared_segment
     let machine := structuredTargetTraceMachineWithTerminal isAtomic trace world
       terminal classify target.wasmModule hosts.env law
     ∃ advance : SegmentAdvance (target := machine)
-      (BindingAfter tables st sc decl.fvarId tail m need fn initial ls rest frames)
+      (ReadAfter st sc decl.fvarId tail m need fn initial ls rest frames)
       next time ⟨initial, .running ls (program ++ rest), frames⟩,
         advance.segment.last = time + 3 := by
   obtain ⟨l, c, get, live, state⟩ := step_shared rhs ctrl step
@@ -584,7 +605,7 @@ theorem isShared_segment
           (clearFailure initial) := by
       simp only [isSharedFn, isSharedStep, clearFailure, Word32.ofUInt32_ofNat_value, read, flag]
       split <;> rfl
-    exact read_segment (op := .isShared) rel budget image lookup state
+    exact read_segment (op := .isShared) image lookup state
       (.uint8 flag) emitted selected rfl rfl invoke adapted resolved
       constAtomic getAtomic setAtomic law rest frames time
 
