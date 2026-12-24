@@ -10,6 +10,7 @@ import Fir.Compiler.HeapHeadroom
 import Fir.Compiler.HeapResult
 import Fir.Compiler.DirectResult
 import Fir.Compiler.CacheCalls
+import Fir.Compiler.CacheArity
 import Fir.Compiler.EmptyStart
 import Fir.Compiler.HeapBoxes
 import Fir.Compiler.HeapConstructors
@@ -40,6 +41,11 @@ import FirTalos.HostedExecution
 import FirTalos.HostedCacheState
 import FirTalos.HostedSlotted
 import FirTalos.HostedModel
+import FirTalos.ReturnShape
+import FirTalos.HostedReturnTypes
+import FirTalos.HostedReturnInterface
+import FirTalos.HostedReturnValidator
+import FirTalos.HostedReturnCoverage
 import FirTalos.HostedOperands
 import FirTalos.HostedSegments
 import FirTalos.Simulation
@@ -536,12 +542,12 @@ entry frame. A small run and a frugal related host give a related start
 within the heap charge.
 :::
 
-:::theorem "v2-decoded-exports" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompilerExports.compileBinary_success_has_linked_output, FirTalos.Binary.CompilerExports.BoundedCompileBinaryLinkedOutput, FirTalos.Binary.CompilerExports.decodeWasmModule_exports_eq_of_encode_success, FirTalos.Binary.CompilerExports.compileBinary_success_decoded_lookup_all_requested, FirTalos.Binary.CompilerExports.binaryBackend_decodedWasmLookup_compile_of_success")
-A successful binary compilation supplies a closed module with the
-requested export names and an encoding equal to the output bytes. Given
-byte bounds on a module with those equations and successful decoding,
-every requested export resolves. This discharges the binary backend's
-lookup check. Establishing the bounds and decoder success remains open.
+:::theorem "v2-decoded-exports" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompilerExports.compileBinary_success_has_linked_output, FirTalos.Binary.CompilerExports.decodeWasmModule_exports_eq_of_encode_success, FirTalos.Binary.CompilerExports.compileBinary_success_decoded_lookup_all_requested, FirTalos.Binary.CompilerExports.binaryBackend_decodedWasmLookup_compile_of_success, FirTalos.Binary.CompilerExports.decodedArtifact_iff")
+For each requested entry, the backend with index lookup supplies an
+artifact exactly when compilation produces bytes and Talos decodes them.
+Decoding success forces the encoded export names and indices to fit.
+The lookup returns a physical index and carries no signature evidence.
+A general decoder success proof and the resident ABI decision remain open.
 :::
 
 :::theorem "v2-hosted-instance" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.initializeInstance, FirTalos.HostedSteps.readInstance, FirTalos.HostedSteps.initializeInstance_empty, FirTalos.HostedSteps.readInstance_empty, FirTalos.HostedSteps.readInstance_slotted, FirTalos.HostedSteps.returnMachine_slotted, FirTalos.HostedSteps.instanceRuns, FirTalos.HostedSteps.instanceRuns_slotted")
@@ -577,6 +583,39 @@ An accepted regular entry in a compiled scalar module then terminates
 with a concrete result, empty trace and unchanged initial memory.
 :::
 
+:::theorem "v2-regular-cache" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.CacheArity.regular_not_cached")
+Regular declarations have at least one parameter. A checked application
+uses exactly that many arguments. Even inside join points and case
+alternatives, the nullary call collector therefore skips the regular
+entry. Its compiled body survives cache routing in a mixed module.
+:::
+
+:::theorem "v2-return-validation" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Coverage.validateReturnTable, FirTalos.HostedSteps.checkReturnInterface, FirTalos.HostedSteps.checkReturnTypes, FirTalos.HostedSteps.validateReturns")
+The symbolic validator accepts a closed table of independently valid
+functions with unique names and no runtime operations. Injective export
+spelling preserves uniqueness and every function index is in range.
+For a parameter read followed by return, the Talos stack checker accepts
+the selected physical type. The module validator checks every such row.
+:::
+
+:::theorem "v2-return-coverage" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ReturnProgram, FirTalos.HostedSteps.ReturnProgram.scalar, FirTalos.HostedSteps.ReturnProgram.regular, FirTalos.HostedSteps.ReturnProgram.lowered, FirTalos.HostedSteps.ReturnProgram.covers")
+Suppose every declaration returns a parameter directly. Each declaration
+lowers to one function and the checked tail-call pass leaves it unchanged.
+The adapter resolves the physical parameter and result lanes, and Talos
+accepts the generated module. Every accepted entry in a supported export
+set therefore gets a compiled artifact. The result allows any number of
+declarations and any supported choice of return parameter.
+:::
+
+:::theorem "v2-return-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ReturnProgram.compile_meetsContract")
+For an accepted entry returning a scalar in a supported direct-return
+module, compilation supplies one artifact satisfying the public import
+condition and `MeetsContract`. The artifact works for every hosted service
+policy, admissible source oracle and target oracle. The proof derives the
+regular entry classification from the checked metadata and the empty
+initialization schedule.
+:::
+
 :::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, v2-source-preservation")
 *Open obligation (Track C).* Prove `Correct` for a hosted Talos
 model with the full oracle and public event policy. Lift instruction
@@ -586,7 +625,7 @@ public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[ve
 tests several behaviors on one compiled entry.
 :::
 
-:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths, v2-closed-runtime, v2-scalar-execution, v2-scalar-module, v2-runtime-laws, v2-hosted-box, v2-hosted-execution, v2-hosted-instance, v2-hosted-model, v2-scalar-contract")
+:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths, v2-closed-runtime, v2-scalar-execution, v2-scalar-module, v2-runtime-laws, v2-hosted-box, v2-hosted-execution, v2-hosted-instance, v2-hosted-model, v2-scalar-contract, v2-regular-cache, v2-return-contract")
 Connect each checked instruction to the structured stepper. Use the heap
 budget at entry and maintain it through the run. Supply the local progress
 and observation obligations at every source step and at the return boundary.
@@ -600,7 +639,7 @@ to a `CompiledArtifact` with a fixed export and ABI. The separate
 as public I/O, apart from the designated panic operation, to remain imported.
 :::
 
-:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable, v2-adapt-checked")
+:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable, v2-adapt-checked, v2-return-validation, v2-return-coverage")
 Show that the checker guarantees successful lowering and validation.
 Then connect the chosen entry to the adapted function and its exported ABI.
 :::

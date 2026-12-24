@@ -95,5 +95,10 @@ import FirTalos.HostedExecution
 import FirTalos.HostedCacheState
 import FirTalos.HostedSlotted
 import FirTalos.HostedModel
+import FirTalos.ReturnShape
+import FirTalos.HostedReturnTypes
+import FirTalos.HostedReturnInterface
+import FirTalos.HostedReturnValidator
+import FirTalos.HostedReturnCoverage
 import FirTalos.Simulation
 import FirTalos.TrustAudit
