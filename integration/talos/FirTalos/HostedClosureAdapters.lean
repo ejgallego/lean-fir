@@ -31,7 +31,7 @@ variable {source : Fir.Wasm.Module} {ctx : Fir.Wasm.Context} {fn : Fir.Wasm.Func
 
 open private compilerClosureCandidate_static from FirTalos.ConcreteReuseCapacityCacheCorrectness
 
-variable {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
+variable {spell : Name → String} {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
 
 abbrev StaticCandidate (source : Fir.Wasm.Module) (fn : Fir.Wasm.Function)
     (labels : LabelContext) (target : AdaptedModule)
@@ -39,7 +39,7 @@ abbrev StaticCandidate (source : Fir.Wasm.Module) (fn : Fir.Wasm.Function)
   ClosureCandidateAdapterCase source fn labels target.wasmModule hosts.spec x
 
 private theorem adaptedRows
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     {actual : LabelContext} {rows : List ClosureBranch}
     (generated : ∀ b ∈ rows, ∃ f arity fixed,
@@ -59,12 +59,18 @@ private theorem adaptedRows
     change instructions source fn actual
       ([.localGet x] ++ [.call (.runtime (.closureMatches f arity fixed))]) = .ok test at testRow
     obtain ⟨_,id,_,index,_⟩ := instructions_append_call_eq testRow
-    obtain ⟨imp,imported,bound,contract,params,results⟩ :=
-      concreteRuntimeCallsAligned_ofPipeline adapted resolved index
+    obtain ⟨imp,imported,_,params,results⟩ :=
+      resolved_call adapted resolved index (hf := closureMatchesFn f arity fixed) rfl
+    have bound := (List.getElem?_eq_some_iff.mp imported).1
     have resolvedMatcher : hosts.spec.contracts[id]? = some (closureMatchesContract f arity fixed) := by
-      change hosts.spec.contracts[id]? =
-        some (fun initial args result => result = closureMatchesStep f arity fixed initial args)
-      simpa only [resolvedContract?,hostFn?,Option.map_some,closureMatchesFn] using contract
+      obtain ⟨si,found,key⟩ := runtimeImport_at_of_callIndex index
+      obtain ⟨host,placed,picked,_⟩ := resolveHosts_runtime_at resolved found key
+      have call : closureMatchesFn f arity fixed = host.function := Option.some.inj picked
+      change (hosts.hosts.map (·.contract))[id]? = some (closureMatchesContract f arity fixed)
+      rw [List.getElem?_map,placed,Option.map_some]
+      unfold FirTalos.Concrete.ResolvedHost.contract
+      rw [← call]
+      rfl
     cases body : instructions source fn (none :: actual) b.2 with
     | error => simp [instructions,instruction,body,Bind.bind,Except.bind] at branch
     | ok code =>
@@ -80,7 +86,7 @@ private theorem adaptedRows
 
 theorem ClosureSite.staticRows (site : ClosureSite table seed ctx source fn labels stack outer frames
     sc d tail x raw rt saved pending before)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts) :
     ∃ candidates : List (StaticCandidate source fn labels target hosts x),
       site.branches = candidates.map (·.source) := by
@@ -99,7 +105,7 @@ theorem ClosureSite.staticRows (site : ClosureSite table seed ctx source fn labe
 /-- Match the first source hit against the corresponding physical row.
 Every preceding matcher has a distinct key, even when its arity agrees. -/
 theorem ClosureTransfer.selectedRows (t : ClosureTransfer site mod next)
-    (adapted : adapt source = .ok target)
+    (adapted : adapt source spell = .ok target)
     (resolved : FirTalos.Concrete.resolveHosts source = .ok hosts)
     {body : List Fir.Wasm.Instruction}
     (chosen : ∃ pre post, site.branches = pre ++
