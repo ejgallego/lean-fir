@@ -3,6 +3,7 @@ id: FIR-BUG-hosted-observer-loses-world
 status: confirmed
 classification: fir-semantics
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
+lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
 phase: wasm
 pass: none
 discovered-by: proof-counterexample
@@ -29,6 +30,10 @@ event, but the required source observations have `worldAfter` 1 and 2.
 ## Exact commands
 
 ```sh
+export LAKE_CACHE_DIR="$(bash scripts/fir-lake-cache-path.sh)"
+export LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
+make talos-setup
+cd .deps/talos-434/project
 lake build FirTalos.HostedOracleBridge
 ```
 
@@ -42,6 +47,9 @@ For a successful public import, the mapped concrete event equals the
 `collisionExternalRunMatches 0` and `collisionExternalRunMatches 1` both
 execute the real import and record `echoConcreteEvent`. The corresponding
 source observations are `echoObservation 1` and `echoObservation 2`.
+
+## Proof or differential evidence
+
 `worldEchoOracle_has_no_fixed_observer_law` proves no function with the
 current observer type can map the same `(oracle, event)` pair to both values.
 The source event is public, and `echoObservation_is_source_observation`
@@ -64,12 +72,23 @@ per-call observation hypothesis can state the needed equality, but it is not
 derivable from `HostServices.observe` when two related starts have the same
 oracle and concrete event and different source post-worlds.
 
+## Classification and triage
+
+The ambiguity arises at the hosted event projection. The witness uses
+a real supported import and two concrete runs. It refutes the uniform
+observer law, leaving the full compiler theorem open.
+
 ## Workaround
 
 Carry the source observation (or at least the post-world needed to construct
 it) with the concrete event, or change the observer interface so it receives
 the response state needed to distinguish calls. Do not change the shared
 semantic definitions without coordinator review.
+
+## Upstream tracking
+
+The coordinator has the public import counterexample for review.
+No upstream issue has been filed.
 
 ## Resolution and regression
 
