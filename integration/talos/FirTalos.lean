@@ -92,5 +92,8 @@ import FirTalos.HostedAdapterCoverage
 import FirTalos.HostedBoxes
 import FirTalos.HostedRuntimeLaws
 import FirTalos.HostedExecution
+import FirTalos.HostedCacheState
+import FirTalos.HostedSlotted
+import FirTalos.HostedModel
 import FirTalos.Simulation
 import FirTalos.TrustAudit

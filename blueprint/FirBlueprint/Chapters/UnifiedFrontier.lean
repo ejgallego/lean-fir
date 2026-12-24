@@ -37,6 +37,9 @@ import FirTalos.HostedAdapterCoverage
 import FirTalos.HostedBoxes
 import FirTalos.HostedRuntimeLaws
 import FirTalos.HostedExecution
+import FirTalos.HostedCacheState
+import FirTalos.HostedSlotted
+import FirTalos.HostedModel
 import FirTalos.HostedOperands
 import FirTalos.HostedSegments
 import FirTalos.Simulation
@@ -482,7 +485,7 @@ A scalar result adds no heap root. Caller shares can therefore remain
 in the ownership accounting throughout a scalar call.
 :::
 
-:::theorem "v2-scalar-execution" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ScalarBody, FirTalos.HostedSteps.ScalarBody.unchanged, FirTalos.HostedSteps.ScalarBody.run, FirTalos.HostedSteps.direct_lowered, FirTalos.HostedSteps.direct_execution, FirTalos.HostedSteps.direct_behavior")
+:::theorem "v2-scalar-execution" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ScalarBody, FirTalos.HostedSteps.ScalarBody.unchanged, FirTalos.HostedSteps.ScalarBody.run, FirTalos.HostedSteps.direct_lowered, FirTalos.HostedSteps.direct_execution, FirTalos.HostedSteps.localBehaves, FirTalos.HostedSteps.direct_behavior")
 A sequence of inline scalar literal bindings can return a parameter or
 any earlier local. Tail-call rewriting leaves the function intact.
 From entry into the body each binding takes one source step and two
@@ -491,7 +494,7 @@ more target steps. The resolved, uncached export produces the same
 scalar at every related start, without a small-run bound.
 :::
 
-:::theorem "v2-scalar-module" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ScalarProgram, FirTalos.HostedSteps.ScalarProgram.compiled, FirTalos.HostedSteps.localBehaves, FirTalos.HostedSteps.localCut, FirTalos.HostedSteps.localCut.outcome, FirTalos.HostedSteps.direct_artifact_refines, FirTalos.HostedSteps.ScalarProgram.refines")
+:::theorem "v2-scalar-module" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ScalarProgram, FirTalos.HostedSteps.ScalarProgram.compiled, FirTalos.HostedSteps.cutAt, FirTalos.HostedSteps.localCut, FirTalos.HostedSteps.localCut.outcome, FirTalos.HostedSteps.direct_artifact_refines, FirTalos.HostedSteps.ScalarProgram.refines")
 In a compiled module of scalar chains the actual import and initializer
 tables are empty. For any accepted regular entry with a scalar result
 and any admissible oracle, the structured Talos execution satisfies all
@@ -541,15 +544,49 @@ every requested export resolves. This discharges the binary backend's
 lookup check. Establishing the bounds and decoder success remains open.
 :::
 
+:::theorem "v2-hosted-instance" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.initializeInstance, FirTalos.HostedSteps.readInstance, FirTalos.HostedSteps.initializeInstance_empty, FirTalos.HostedSteps.readInstance_empty, FirTalos.HostedSteps.readInstance_slotted, FirTalos.HostedSteps.returnMachine_slotted, FirTalos.HostedSteps.instanceRuns, FirTalos.HostedSteps.instanceRuns_slotted")
+Initialization restores filled slots in the host table and the Wasm
+flag and value globals. A failed installation stops the call. Reading
+the final store returns only declared cache names when all input names
+are declared. An empty initializer table preserves the caller's cache
+list and yields the ordinary entry store.
+:::
+
+:::theorem "v2-hosted-model" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.reachedPrefix, FirTalos.HostedSteps.instanceCut, FirTalos.HostedSteps.hostedModel, FirTalos.HostedSteps.hostedModel.cut_real")
+A choice of external callbacks, event interpretation and trap policy
+determines a hosted target model. Live address maps implement the heap
+boundary. Every valid cut has a structured path and a machine prefix
+that reaches its final step. The failed import then produces exactly
+the reported exhaustion. This result applies to arbitrary exports.
+:::
+
+:::theorem "v2-scalar-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.hostedModel.behaves_empty, FirTalos.HostedSteps.ScalarProgram.meetsContract")
+For any compiled scalar module, an accepted regular entry with a scalar
+result satisfies `MeetsContract` for every
+admissible source oracle and every hosted service policy. No import is
+called. The separate proof of general compiler correctness must relate
+the physical callbacks to the target oracle, including public I/O,
+private events and panic reports.
+:::
+
+:::theorem "v2-unary-input" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.emptyInput_legal_and_relatedStart, Fir.Compiler.regularUnaryScalarInput_legal_and_relatedStart, FirTalos.HostedSteps.ScalarProgram.unary_terminates")
+Empty memory supplies a related start for a nullary call with a matching
+ABI. Regular entries require parameters. For a unary scalar signature
+every matching scalar value supplies a legal input and a physical lane.
+An accepted regular entry in a compiled scalar module then terminates
+with a concrete result, empty trace and unchanged initial memory.
+:::
+
 :::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, v2-source-preservation")
-*Open obligation (Track C).* Prove `Correct` for the actual hosted Talos
-model. Lift instruction simulations through the checker cuts, including
+*Open obligation (Track C).* Prove `Correct` for a hosted Talos
+model with the full oracle and public event policy. Lift instruction
+simulations through the checker cuts, including
 silent and reactive divergence, sticky reference counts, reset and reuse,
 public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[vertical slice]
 tests several behaviors on one compiled entry.
 :::
 
-:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths, v2-closed-runtime, v2-scalar-execution, v2-scalar-module, v2-runtime-laws, v2-hosted-box, v2-hosted-execution")
+:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths, v2-closed-runtime, v2-scalar-execution, v2-scalar-module, v2-runtime-laws, v2-hosted-box, v2-hosted-execution, v2-hosted-instance, v2-hosted-model, v2-scalar-contract")
 Connect each checked instruction to the structured stepper. Use the heap
 budget at entry and maintain it through the run. Supply the local progress
 and observation obligations at every source step and at the return boundary.
