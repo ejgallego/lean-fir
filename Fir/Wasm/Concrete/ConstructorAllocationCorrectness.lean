@@ -241,19 +241,12 @@ theorem MemoryState.FrontierInvariant.allocateConstructor_eq_ok_of_budget
         result.AddressSpaceBudget
           (remainingBytes - constructorAllocationBytes info) := by
   by_cases empty : (info.size = 0 ∧ info.usize = 0) ∧ info.ssize = 0
-  · have sourceTagged : info.cidx ≤ maxTaggedPayload := by
-      exact Nat.le_trans (Nat.le_of_lt tagFits) (by decide)
-    have naturalFits :
+  · have naturalFits :
         naturalAllocationBytes info.cidx ≤ remainingBytes := by
       simpa [constructorAllocationBytes, empty] using fits
-    obtain ⟨result, address, allocated, remaining⟩ :=
-      valid.allocateNatural_eq_ok_of_budget info.cidx budget naturalFits
-    have encoded :
-        encodeTagged state (UInt64.ofNat info.cidx) =
-          .ok (result, address) := by
-      unfold allocateNatural at allocated
-      rw [if_pos sourceTagged] at allocated
-      exact allocated
+    obtain ⟨result, address, encoded, remaining⟩ :=
+      valid.encodeTagged_eq_ok_of_budget info.cidx
+        (Nat.lt_trans tagFits (by decide)) budget naturalFits
     refine ⟨result, address, ?_, ?_⟩
     · unfold allocateConstructor
       rw [if_pos arity]

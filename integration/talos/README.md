@@ -138,10 +138,10 @@ programs, completing the planned W5 semantic-backend slices.
 
 W6 now has a frozen `wasm32-lean64` concrete data model. Object addresses and
 lanes are `i32`, source `USize` remains `i64`, constructor/capture slots are
-eight bytes, and large semantic tagged values are promoted to persistent heap
-naturals by the refinement relation. The first concrete runtime slice provides
+eight bytes. `Nat`, `Int` and boxed `UInt32` use the 32-bit representations of
+`lean.h`, so a tagged value always fits an immediate word. The first concrete runtime slice provides
 checked little-endian linear memory, page growth, aligned allocation, and a
-self-describing live/dead object header. Immediate and promoted tags, empty
+self-describing live/dead object header. Immediate tags, empty
 and allocated constructors, checked object/`USize` projection, and arbitrary
 natural limbs now execute over that memory. The semantic Talos host remains
 the oracle while concrete heap-state and operation refinements are proved one
@@ -251,7 +251,7 @@ literals plus successful object, `USize`, and packed-integer scalar
 projections, integer boxing, compatible typed unboxing, and `isShared`
 observations under one source path budget. Read-only laws expose exact heap
 preservation. `BoxSupported` needs only source/compiler typing; a fixed
-header-plus-slot reservation constructively covers promoted tags and heap
+header-plus-slot reservation constructively covers heap
 boxes, while immediates conservatively weaken the residual proof budget.
 Production adaptation, resolver alignment, and `StateRelated` reconstruct the
 scalar lane, call, allocation, result word, and witness growth.
@@ -260,9 +260,9 @@ source-state scalar-kind judgment; the same machinery reconstructs the
 numeric call, physical object representation, frozen heap descriptor, and
 checked concrete read. `IsSharedSupported` needs only source/compiler local
 typing.
-Natural literals now join the same indexed fragment across their three
+Natural literals now join the same indexed fragment across their two
 wasm32 representations. `naturalAllocationBytes` assigns zero bytes to
-immediates, an aligned one-slot object to promoted source tags, and the exact
+immediates and the exact
 aligned limb-object extent to arbitrary-precision heap naturals.
 `allocateNatural_eq_ok_of_budget` constructs the selected representation and
 returns the exact unused headroom, allowing arbitrary Nat-literal spines and
@@ -308,7 +308,7 @@ initially installed handler law. This proof-facing surface is intentionally
 unstable.
 Natural-result externals use a separate representation-polymorphic law.
 `NaturalResultRefines` and its budgeted invocation/Talos-step theorems
-construct an immediate, promoted tag, or limb object together with the
+construct an immediate or limb object together with the
 appropriate post-witness. `PureNaturalExternalSupported` admits `Int.natAbs`,
 `Nat.add`, and `Nat.sub`, and `correctBudgetedNaturalExternalSpine` proves
 arbitrary finite direct/natural-result spines without caller-supplied target

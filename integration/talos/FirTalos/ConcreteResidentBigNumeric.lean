@@ -498,7 +498,7 @@ theorem terminatesWith_validateCommon_of_naturalAdmission
 
 /-- Exact low/high view of the canonical most-significant Natural limb.  It
 packages both Natural-only validator facts: the top limb is nonzero, and a
-one-limb heap Natural has its high word outside the tagged range. -/
+one-limb heap Natural exceeds the immediate range. -/
 theorem NaturalValidatorAdmission.topWords
     {heap : MemoryState} {address : Word32} {value : Nat} {header : Header}
     (related : NaturalValidatorAdmission heap address value header) :
@@ -510,7 +510,7 @@ theorem NaturalValidatorAdmission.topWords
           (address.value + headerBytes +
             8 * (header.aux1.toNat - 1) + 4) = .ok high ∧
       ¬(low = 0 ∧ high = 0) ∧
-      (header.aux1.toNat = 1 → ¬high < 2147483648) := by
+      (header.aux1.toNat = 1 → high = 0 → ¬low < 2147483648) := by
   obtain ⟨limb, atTop, limbNonzero, limbRead⟩ := related.topLimb
   unfold LinearMemory.readUInt64 at limbRead
   cases lowRead : heap.memory.readUInt32
@@ -546,14 +546,15 @@ theorem NaturalValidatorAdmission.topWords
               rw [← limbRead, lowZero, highZero]
               decide
             exact limbNonzero limbZero
-          · intro one
-            obtain ⟨only, limbsEq, highNotLt⟩ :=
-              related.oneLimbHigh_not_lt one
+          · intro one highZero
+            obtain ⟨only, limbsEq, lowNotLt⟩ :=
+              related.oneLimb_exceeds_immediate one
             have limbEq : limb = only := by
               rw [one, limbsEq] at atTop
               simpa using atTop.symm
-            rw [highEq, limbEq]
-            exact highNotLt
+            rw [highEq, limbEq] at highZero
+            rw [lowEq, limbEq]
+            exact lowNotLt highZero
 
 private def equalsConstSource (value : UInt32) :
     List Fir.Wasm.Instruction :=
@@ -561,13 +562,6 @@ private def equalsConstSource (value : UInt32) :
 
 private def loadHeaderSource (offset : Nat) : List Fir.Wasm.Instruction :=
   [.localGet valueParam, .i32Load .uint32 (UInt32.ofNat offset)]
-
-private def requirePersistentSource : List Fir.Wasm.Instruction :=
-  ResidentBigNumericAllocator.trapUnlessTrueSource
-      (loadHeaderSource headerFlagsOffset ++
-        [.i32Const .uint32 persistentFlag, .i32And]) ++
-    ResidentAllocator.trapWhenTrueSource
-      (loadHeaderSource headerRefCountOffset)
 
 private def requireOrdinaryOrPersistentSource : List Fir.Wasm.Instruction :=
   loadHeaderSource headerFlagsOffset ++
@@ -586,12 +580,6 @@ private def requireReservedZeroSource : List Fir.Wasm.Instruction :=
       (loadHeaderSource headerAux2Offset) ++
     ResidentAllocator.trapWhenTrueSource
       (loadHeaderSource headerAux3Offset)
-
-private def requireOneCountSource : List Fir.Wasm.Instruction :=
-  ResidentBigNumericAllocator.trapUnlessTrueSource [
-    .localGet countLocal,
-    .i32Const .uint32 1,
-    .i32Eq]
 
 private def loadTopLowSource : List Fir.Wasm.Instruction := [
   .localGet valueParam,
@@ -613,19 +601,6 @@ private def requireTopNonzeroSource : List Fir.Wasm.Instruction :=
       (loadTopHighSource ++ equalsConstSource 0) ++
       [.i32And] ++ equalsConstSource 0)
 
-private def naturalPromotedValidationSource : List Fir.Wasm.Instruction :=
-  requireOneCountSource ++ requirePersistentSource ++
-    requireReservedZeroSource ++
-    ResidentBigNumericAllocator.trapUnlessTrueSource
-      (loadTopHighSource ++
-        [.i32Const .uint32 2147483648, .i32LtU]) ++
-    loadTopHighSource ++ equalsConstSource 0 ++
-    [.ifElse
-      (ResidentBigNumericAllocator.trapUnlessTrueSource
-        ([.i32Const .uint32 (UInt32.ofNat maxImmediatePayload)] ++
-          loadTopLowSource ++ [.i32LtU]))
-      []]
-
 private def naturalBigValidationSource : List Fir.Wasm.Instruction :=
   requireOrdinaryOrPersistentSource ++ requireReservedZeroSource ++
     requireTopNonzeroSource ++ [
@@ -633,9 +608,12 @@ private def naturalBigValidationSource : List Fir.Wasm.Instruction :=
       .i32Const .uint32 1,
       .i32Eq,
       .ifElse
-        (ResidentAllocator.trapWhenTrueSource
-          (loadTopHighSource ++
-            [.i32Const .uint32 2147483648, .i32LtU]))
+        (loadTopHighSource ++ equalsConstSource 0 ++
+          [.ifElse
+            (ResidentAllocator.trapWhenTrueSource
+              (loadTopLowSource ++
+                [.i32Const .uint32 2147483648, .i32LtU]))
+            []])
         []]
 
 /-- Public proof-side spelling of W7's complete Natural validator. -/
@@ -652,27 +630,16 @@ def validateNaturalSource : List Fir.Wasm.Instruction := [
       ResidentBigNumericAllocator.trapUnlessTrueSource
         (loadHeaderSource headerKindOffset ++
           equalsConstSource ObjectKind.natural.code) ++
-      loadHeaderSource headerAux0Offset ++
-      equalsConstSource promotedTagMarker ++
-      [.ifElse
-        (naturalPromotedValidationSource ++ [.ret])
-        (ResidentBigNumericAllocator.trapUnlessTrueSource
-            (loadHeaderSource headerAux0Offset ++
-              equalsConstSource bigNaturalMarker) ++
-          naturalBigValidationSource ++ [.ret])])]
+      ResidentBigNumericAllocator.trapUnlessTrueSource
+        (loadHeaderSource headerAux0Offset ++
+          equalsConstSource bigNaturalMarker) ++
+      naturalBigValidationSource ++ [.ret])]
 
 private def equalsConstProgram (value : UInt32) : Wasm.Program :=
   [.const value, .eq]
 
 private def loadHeaderProgram (offset : Nat) : Wasm.Program :=
   [.localGet 0, .load32 (UInt32.ofNat offset)]
-
-private def requirePersistentProgram : Wasm.Program :=
-  ResidentBigNumericAllocator.trapUnlessTrueProgram
-      (loadHeaderProgram headerFlagsOffset ++
-        [.const persistentFlag, .and]) ++
-    ResidentAllocator.trapWhenTrueProgram
-      (loadHeaderProgram headerRefCountOffset)
 
 private def requireOrdinaryOrPersistentProgram : Wasm.Program :=
   loadHeaderProgram headerFlagsOffset ++
@@ -691,10 +658,6 @@ private def requireReservedZeroProgram : Wasm.Program :=
     ResidentAllocator.trapWhenTrueProgram
       (loadHeaderProgram headerAux3Offset)
 
-private def requireOneCountProgram : Wasm.Program :=
-  ResidentBigNumericAllocator.trapUnlessTrueProgram [
-    .localGet 1, .const 1, .eq]
-
 private def loadTopLowProgram (naturalLowIndex : Nat) : Wasm.Program := [
   .localGet 0, .localGet 1, .const 1, .sub, .call naturalLowIndex]
 
@@ -708,28 +671,18 @@ private def requireTopNonzeroProgram
       (loadTopHighProgram naturalHighIndex ++ equalsConstProgram 0) ++
       [.and] ++ equalsConstProgram 0)
 
-private def naturalPromotedValidationProgram
-    (naturalLowIndex naturalHighIndex : Nat) : Wasm.Program :=
-  requireOneCountProgram ++ requirePersistentProgram ++
-    requireReservedZeroProgram ++
-    ResidentBigNumericAllocator.trapUnlessTrueProgram
-      (loadTopHighProgram naturalHighIndex ++ [.const 2147483648, .ltU]) ++
-    loadTopHighProgram naturalHighIndex ++ equalsConstProgram 0 ++
-    [.iff 0 0
-      (ResidentBigNumericAllocator.trapUnlessTrueProgram
-        ([.const (UInt32.ofNat maxImmediatePayload)] ++
-          loadTopLowProgram naturalLowIndex ++ [.ltU]))
-      []]
-
 private def naturalBigValidationProgram
     (naturalLowIndex naturalHighIndex : Nat) : Wasm.Program :=
   requireOrdinaryOrPersistentProgram ++ requireReservedZeroProgram ++
     requireTopNonzeroProgram naturalLowIndex naturalHighIndex ++ [
       .localGet 1, .const 1, .eq,
       .iff 0 0
-        (ResidentAllocator.trapWhenTrueProgram
-          (loadTopHighProgram naturalHighIndex ++
-            [.const 2147483648, .ltU]))
+        (loadTopHighProgram naturalHighIndex ++ equalsConstProgram 0 ++
+          [.iff 0 0
+            (ResidentAllocator.trapWhenTrueProgram
+              (loadTopLowProgram naturalLowIndex ++
+                [.const 2147483648, .ltU]))
+            []])
         []]
 
 /-- The big-Natural validator is a sequence of independent guards.  This
@@ -743,9 +696,12 @@ private theorem naturalBigValidationProgram_withReturn_factor
           (requireTopNonzeroProgram naturalLowIndex naturalHighIndex ++
             ([.localGet 1, .const 1, .eq,
               .iff 0 0
-                (ResidentAllocator.trapWhenTrueProgram
-                  (loadTopHighProgram naturalHighIndex ++
-                    [.const 2147483648, .ltU]))
+                (loadTopHighProgram naturalHighIndex ++ equalsConstProgram 0 ++
+                  [.iff 0 0
+                    (ResidentAllocator.trapWhenTrueProgram
+                      (loadTopLowProgram naturalLowIndex ++
+                        [.const 2147483648, .ltU]))
+                    []])
                 []] ++ [.ret]))) := by
   simp only [naturalBigValidationProgram, List.append_assoc]
 
@@ -759,16 +715,11 @@ def validateNaturalProgram (validateCommonIndex naturalLowIndex
       ResidentBigNumericAllocator.trapUnlessTrueProgram
         (loadHeaderProgram headerKindOffset ++
           equalsConstProgram ObjectKind.natural.code) ++
-      loadHeaderProgram headerAux0Offset ++
-      equalsConstProgram promotedTagMarker ++
-      [.iff 0 0
-        (naturalPromotedValidationProgram naturalLowIndex naturalHighIndex ++
-          [.ret])
-        (ResidentBigNumericAllocator.trapUnlessTrueProgram
-            (loadHeaderProgram headerAux0Offset ++
-              equalsConstProgram bigNaturalMarker) ++
-          naturalBigValidationProgram naturalLowIndex naturalHighIndex ++
-          [.ret])])]
+      ResidentBigNumericAllocator.trapUnlessTrueProgram
+        (loadHeaderProgram headerAux0Offset ++
+          equalsConstProgram bigNaturalMarker) ++
+      naturalBigValidationProgram naturalLowIndex naturalHighIndex ++
+      [.ret])]
 
 /-- W7's complete Natural validator has exactly the public proof-side shape. -/
 theorem validateNaturalFunction_shape :
@@ -820,12 +771,9 @@ theorem instructions_validateNaturalFunction
   rw [validateNaturalFunction_shape]
   set_option maxRecDepth 100000 in
     simp [validateNaturalSource, validateNaturalProgram,
-      naturalPromotedValidationSource, naturalPromotedValidationProgram,
       naturalBigValidationSource, naturalBigValidationProgram,
-      requirePersistentSource, requirePersistentProgram,
       requireOrdinaryOrPersistentSource, requireOrdinaryOrPersistentProgram,
       requireReservedZeroSource, requireReservedZeroProgram,
-      requireOneCountSource, requireOneCountProgram,
       requireTopNonzeroSource, requireTopNonzeroProgram,
       loadTopLowSource, loadTopLowProgram, loadTopHighSource,
       loadTopHighProgram, loadHeaderSource, loadHeaderProgram,
@@ -1061,7 +1009,7 @@ theorem wp_validateNaturalProgram_big
     (reserved2 : aux2 = 0)
     (reserved3 : aux3 = 0)
     (topNonzero : ¬(low = 0 ∧ high = 0))
-    (oneHigh : count = 1 → ¬high < 2147483648)
+    (oneLow : count = 1 → high = 0 → ¬low < 2147483648)
     (returned : Q (.Return store tail)) :
     Wasm.wp module
       (validateNaturalProgram validateCommonIndex naturalLowIndex
@@ -1122,13 +1070,6 @@ theorem wp_validateNaturalProgram_big
   rw [if_neg kindInBounds', kindRead, kindExact]
   simp only [Wasm.wp_const_cons, Wasm.wp_eq_cons,
     if_neg (by decide : (1 : UInt32) ≠ 0), if_true]
-  apply Wasm.wp_iff_cons rfl
-  rw [if_neg (by decide : ¬(0 : UInt32) ≠ 0)]
-  simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
-    Wasm.wp_localGet_cons, valueAfterCount, Wasm.wp_load32_cons]
-  rw [if_neg aux0InBounds', aux0Read, markerExact]
-  simp only [Wasm.wp_const_cons, Wasm.wp_eq_cons,
-    if_neg (by decide : bigNaturalMarker ≠ promotedTagMarker)]
   apply Wasm.wp_iff_cons rfl
   rw [if_neg (by decide : ¬(0 : UInt32) ≠ 0)]
   simp only [Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
@@ -1196,12 +1137,27 @@ theorem wp_validateNaturalProgram_big
     intro final values highRun
     rcases highRun with ⟨rfl, valuesEq⟩
     rw [valuesEq]
-    wp_run
-    simp [oneHigh countOne]
+    simp only [Wasm.wp_const_cons, Wasm.wp_eq_cons]
     apply Wasm.wp_iff_cons rfl
-    simp only [if_neg (by decide : ¬(0 : UInt32) ≠ 0), Wasm.wp_nil,
-      List.take_zero, List.drop_zero, List.nil_append]
-    exact returned
+    by_cases highZero : high = 0
+    · simp only [if_pos highZero, if_pos (by decide : (1 : UInt32) ≠ 0),
+        List.take_zero, List.drop_zero, List.nil_append,
+        Wasm.wp_localGet_cons, valueAfterCount, countAfterCount,
+        Wasm.wp_const_cons, Wasm.wp_sub_cons]
+      rw [topIndexEq]
+      apply Wasm.wp_call_tw (calls.low tail)
+      intro final values lowRun
+      rcases lowRun with ⟨rfl, valuesEq⟩
+      rw [valuesEq]
+      simp only [Wasm.wp_const_cons, Wasm.wp_ltU_cons,
+        if_neg (oneLow countOne highZero)]
+      apply Wasm.wp_iff_cons rfl
+      simpa only [if_neg (by decide : ¬(0 : UInt32) ≠ 0), Wasm.wp_nil,
+        List.take_zero, List.drop_zero, List.nil_append,
+        Wasm.wp_ret_cons] using returned
+    · simpa only [if_neg highZero, if_neg (by decide : ¬(0 : UInt32) ≠ 0),
+        Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
+        Wasm.wp_ret_cons] using returned
   · simpa only [if_neg (by decide : ¬(0 : UInt32) ≠ 0),
       Wasm.wp_nil, List.take_zero, List.drop_zero, List.nil_append,
       Wasm.wp_ret_cons] using returned
@@ -2939,7 +2895,7 @@ theorem naturalValidationCalls_of_naturalAdmission
           naturalHighIndex store (UInt32.ofNat address.value) header.aux1
             (header.aux1 - 1) low high ∧
       ¬(low = 0 ∧ high = 0) ∧
-      (header.aux1 = 1 → ¬high < 2147483648) := by
+      (header.aux1 = 1 → high = 0 → ¬low < 2147483648) := by
   obtain ⟨addressHeap, _, _, _, _, objectInBounds⟩ :=
     MemoryState.PrefixExtension.readLiveHeader_facts heap address header
       related.headerRead
@@ -2962,7 +2918,7 @@ theorem naturalValidationCalls_of_naturalAdmission
   have limbLengthPositive : 0 < (naturalLimbs value).length := by
     rw [← related.limbCount]
     exact countPositive
-  obtain ⟨low, high, lowRead, highRead, topNonzero, oneHigh⟩ :=
+  obtain ⟨low, high, lowRead, highRead, topNonzero, oneLow⟩ :=
     FirTalos.Concrete.ResidentBigNumeric.NaturalValidatorAdmission.topWords
       related
   have lowInBounds :
@@ -3006,7 +2962,7 @@ theorem naturalValidationCalls_of_naturalAdmission
       naturalHighNotImport naturalHighInstalled memoryRelated addressHeap
       highInBounds highRead'
   · intro one
-    apply oneHigh
+    apply oneLow
     have := congrArg UInt32.toNat one
     simpa using this
 
@@ -3117,7 +3073,7 @@ theorem terminatesWith_validateNatural_of_naturalAdmission
     headerInBounds (by decide) related.rawHeader.readAux2
   obtain ⟨aux3InBounds, aux3Read⟩ := residentHeaderUInt32 memoryRelated
     headerInBounds (by decide) related.rawHeader.readAux3
-  obtain ⟨low, high, calls, topNonzero, oneHigh⟩ :=
+  obtain ⟨low, high, calls, topNonzero, oneLow⟩ :=
     naturalValidationCalls_of_naturalAdmission validateCommonAdapted
       validateCommonNotImport validateCommonInstalled naturalLowAdapted
       naturalLowNotImport naturalLowInstalled naturalHighAdapted
@@ -3151,7 +3107,7 @@ theorem terminatesWith_validateNatural_of_naturalAdmission
       refCountInBounds aux0InBounds aux2InBounds aux3InBounds kindRead
       flagsRead refCountRead aux0Read aux2Read aux3Read kindExact
       related.marker ownership related.reserved2 related.reserved3
-      topNonzero oneHigh returned)
+      topNonzero oneLow returned)
 
 /-- The first 64-bit limb of any successful nonempty natural decode supplies
 the exact low/high words used by `CheckedNaturalCalls`, independently of the

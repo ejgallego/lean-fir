@@ -1,6 +1,6 @@
 import assert from "./wasm_assert.mjs";
 
-const MAX_TAGGED_PAYLOAD = 9223372036854775807n;
+const MAX_TAGGED_PAYLOAD = 0x7fffffffn;
 const OBJECT_KINDS = new Set(["object", "tagged", "tobject"]);
 const SCALAR_WIDTHS = new Map([
   ["uint8", 8],
@@ -569,8 +569,8 @@ export class SemanticHost {
 
   integer(value) {
     const integer = BigInt(value);
-    return integer >= -0x80000000n && integer <= 0x7fffffffn
-      ? { kind: "tagged", payload: BigInt.asUintN(32, integer) }
+    return integer >= -0x40000000n && integer < 0x40000000n
+      ? { kind: "tagged", payload: BigInt.asUintN(31, integer) }
       : this.alloc({ kind: "integer", value: integer });
   }
 
@@ -884,8 +884,7 @@ export class SemanticHost {
     assert.ok(scalar.kind === "scalar" || scalar.kind === "usize",
       "box expected a scalar value");
     const payload = scalar.value;
-    const value = !FLOAT_KINDS.has(operation.scalar) && operation.scalar !== "uint64"
-        && operation.scalar !== "usize" && payload <= MAX_TAGGED_PAYLOAD
+    const value = operation.scalar === "uint8" || operation.scalar === "uint16"
       ? { kind: "tagged", payload }
       : this.alloc({ kind: "boxed", scalarKind: operation.scalar, value: scalar });
     return this.encode(operation.result, value);
@@ -896,8 +895,7 @@ export class SemanticHost {
     const source = this.decode("tobject", physicalArgs[0]);
     let value;
     if (source.kind === "tagged") {
-      if (FLOAT_KINDS.has(operation.scalar) || operation.scalar === "uint64"
-          || operation.scalar === "usize") {
+      if (operation.scalar !== "uint8" && operation.scalar !== "uint16") {
         throw new SemanticFault({ kind: "expectedScalar" });
       }
       value = { kind: "scalar", scalarKind: operation.scalar, value: source.payload };

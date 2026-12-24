@@ -12,7 +12,7 @@ open Lean Fir.Wasm Fir.Wasm.Concrete
 The layout requires exact allocation extents, not spare limb capacity. Build
 in an upper-bound extent, then copy only if the top 64-bit limb is zero; retire
 the construction buffer through the normal release/recycler path. One-limb
-results go through makeNatural, preserving promoted and immediate conventions.
+results go through makeNatural, preserving the immediate and heap conventions.
 No unfinished buffer is passed to a natural-number consumer or exposed. -/
 
 private def v (s : String) : FVarId := ⟨Name.str `mul s⟩

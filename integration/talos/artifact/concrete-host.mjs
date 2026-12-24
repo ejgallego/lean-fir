@@ -15,7 +15,7 @@ const NATURAL_LIMB_BYTES = 8;
 const BOXED_PAYLOAD_BYTES = 8;
 const CAPTURE_SLOT_BYTES = 8;
 const MAX_IMMEDIATE_PAYLOAD = 0x7fffffffn;
-const MAX_TAGGED_PAYLOAD = 0x7fffffffffffffffn;
+const MAX_TAGGED_PAYLOAD = MAX_IMMEDIATE_PAYLOAD;
 const STRING_UTF8_MARKER = 1;
 const INTEGER_SIGN_MAGNITUDE_MARKER = 1;
 const ARRAY_MARKER = 0x41525259;
@@ -1022,8 +1022,8 @@ export class ConcreteHost {
 
   allocateInteger(value) {
     const integer = BigInt(value);
-    if (integer >= -0x80000000n && integer <= 0x7fffffffn) {
-      return this.encodeTagged(BigInt.asUintN(32, integer));
+    if (integer >= -0x40000000n && integer < 0x40000000n) {
+      return this.encodeTagged(BigInt.asUintN(31, integer));
     }
     const negative = integer < 0n;
     const magnitude = negative ? -integer : integer;
@@ -1716,8 +1716,7 @@ export class ConcreteHost {
   box(operation, args) {
     assert.equal(args.length, 1, "box host arity mismatch");
     const payload = this.boxedScalarPayload(operation.scalar, args[0]);
-    if (!FLOAT_KINDS.has(operation.scalar) && operation.scalar !== "uint64" &&
-        operation.scalar !== "usize" && payload <= MAX_TAGGED_PAYLOAD) {
+    if (operation.scalar === "uint8" || operation.scalar === "uint16") {
       return signed32(this.encodeTagged(payload));
     }
     const payloadBytes = ["uint64", "float"].includes(operation.scalar) ? 8 : 4;
@@ -1735,8 +1734,7 @@ export class ConcreteHost {
     const word = this.checkedWord("tobject", args[0]);
     const classification = this.classify(word);
     if (classification === "immediate" || this.isPromotedTag(this.readHeader(word))) {
-      if (FLOAT_KINDS.has(operation.scalar) || operation.scalar === "uint64" ||
-          operation.scalar === "usize") {
+      if (operation.scalar !== "uint8" && operation.scalar !== "uint16") {
         throw new ConcreteFault({ kind: "expectedScalar" });
       }
       return this.physicalScalar(operation.scalar, this.taggedPayload(word));

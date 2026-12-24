@@ -44,9 +44,8 @@ const ARRAY_MARKER = 0x41525259;
 const HOST_RESOURCE_MARKER = 0x4a534852;
 const FLOAT_BOX_MARKER = 7;
 const MAX_IMMEDIATE = 0x7fffffffn;
-const MAX_TAGGED = 0x7fffffffffffffffn;
-const MIN_SIGNED_32 = -0x80000000n;
-const MAX_SIGNED_32 = 0x7fffffffn;
+const MIN_IMMEDIATE_INTEGER = -0x40000000n;
+const MAX_IMMEDIATE_INTEGER = 0x3fffffffn;
 const MAX_UINT32 = 0xffffffff;
 
 const KIND = Object.freeze({
@@ -268,13 +267,10 @@ function readNatural(view, word, label) {
 }
 
 function readInteger(view, word, label) {
-  if (classify(word) === "immediate") return BigInt(u32(word) >>> 1);
-  const header = readHeader(view, word, label);
-  if (header.kind === KIND.natural && (header.flags & 1) !== 0 &&
-      header.aux0 === 1 && header.aux1 === 1 && header.bytes === 40) {
-    return BigInt.asIntN(32,
-      view.getBigUint64(header.address + HEADER_BYTES, true));
+  if (classify(word) === "immediate") {
+    return BigInt.asIntN(31, BigInt(u32(word) >>> 1));
   }
+  const header = readHeader(view, word, label);
   requireCondition(header.kind === KIND.integer && header.aux0 === INTEGER_MARKER &&
     header.aux1 > 0 && (header.aux2 === 0 || header.aux2 === 1),
   `${label} is not a canonical Integer`);
@@ -370,13 +366,6 @@ class LeanWriter {
   natural(value, label) {
     const n = parseNatural(value, label);
     if (n <= MAX_IMMEDIATE) return immediate(Number(n));
-    if (n <= MAX_TAGGED) {
-      const address = this.allocate(40, label);
-      writeHeader(this.runtime.view(), address, { kind: KIND.natural,
-        flags: 3, rc: 0, bytes: 40, aux0: 1, aux1: 1 });
-      this.runtime.view().setBigUint64(address + HEADER_BYTES, n, true);
-      return address;
-    }
     const words = limbs(n);
     const bytes = align8(HEADER_BYTES + SLOT_BYTES * words.length);
     const address = this.allocate(bytes, label);
@@ -390,14 +379,8 @@ class LeanWriter {
 
   integer(value, label) {
     const n = parseInteger(value, label);
-    if (n >= MIN_SIGNED_32 && n <= MAX_SIGNED_32) {
-      const payload = BigInt.asUintN(32, n);
-      if (payload <= MAX_IMMEDIATE) return immediate(Number(payload));
-      const address = this.allocate(40, label);
-      writeHeader(this.runtime.view(), address, { kind: KIND.natural,
-        flags: 3, rc: 0, bytes: 40, aux0: 1, aux1: 1 });
-      this.runtime.view().setBigUint64(address + HEADER_BYTES, payload, true);
-      return address;
+    if (n >= MIN_IMMEDIATE_INTEGER && n <= MAX_IMMEDIATE_INTEGER) {
+      return immediate(Number(BigInt.asUintN(31, n)));
     }
     const negative = n < 0n;
     const words = limbs(negative ? -n : n);

@@ -72,97 +72,84 @@ theorem terminatesWith_conseq
   obtain ⟨values, final, executed, post⟩ := succeeds available enough
   exact ⟨values, final, executed, implication final values post⟩
 
-/-- Talos control skeleton of `fir_numeric_make_natural`. The three
+/-- Talos control skeleton of `fir_numeric_make_natural`. The two
 allocation alternatives stay abstract because the immediate proof never
 enters them; the actual emitter-adaptation theorem supplies those bodies. -/
-def makeNaturalProgram (lowOverflow highNonzero big : Wasm.Program) :
+def makeNaturalProgram (lowOverflow highNonzero : Wasm.Program) :
     Wasm.Program := [
   .localGet 1,
-  .const 2147483648,
-  .ltU,
+  .const 0,
+  .eq,
   .iff 0 0
-    ([.localGet 1,
-      .const 0,
-      .eq,
+    [.localGet 0,
+      .const 2147483648,
+      .ltU,
       .iff 0 0
         [.localGet 0,
-          .const 2147483648,
-          .ltU,
-          .iff 0 0
-            [.localGet 0,
-              .localGet 0,
-              .add,
-              .const 1,
-              .add,
-              .ret]
-            lowOverflow]
-        highNonzero])
-    big]
+          .localGet 0,
+          .add,
+          .const 1,
+          .add,
+          .ret]
+        lowOverflow]
+    highNonzero]
 
 /-- Symbolic-emitter spelling of the natural constructor's scalar control
 skeleton.  Allocation branches remain parameters so the immediate proof does
 not depend on their private helper-local implementation. -/
 def makeNaturalSourceProgram (low high : Lean.FVarId)
-    (lowOverflow highNonzero big : List Fir.Wasm.Instruction) :
+    (lowOverflow highNonzero : List Fir.Wasm.Instruction) :
     List Fir.Wasm.Instruction := [
   .localGet high,
-  .i32Const .uint32 2147483648,
-  .i32LtU,
+  .i32Const .uint32 0,
+  .i32Eq,
   .ifElse
-    ([.localGet high,
-      .i32Const .uint32 0,
-      .i32Eq,
+    [.localGet low,
+      .i32Const .uint32 2147483648,
+      .i32LtU,
       .ifElse
         [.localGet low,
-          .i32Const .uint32 2147483648,
-          .i32LtU,
-          .ifElse
-            [.localGet low,
-              .localGet low,
-              .i32Add,
-              .i32Const .uint32 1,
-              .i32Add,
-              .ret]
-            lowOverflow]
-        highNonzero])
-    big]
+          .localGet low,
+          .i32Add,
+          .i32Const .uint32 1,
+          .i32Add,
+          .ret]
+        lowOverflow]
+    highNonzero]
 
 /-- The public resident constructor has exactly the W6-spelled scalar
-skeleton with three opaque allocation alternatives. -/
+skeleton with two opaque allocation alternatives. -/
 theorem makeNaturalFunction_shape :
-    ∃ lowOverflow highNonzero big,
+    ∃ lowOverflow highNonzero,
       Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.body =
         makeNaturalSourceProgram
           Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.params[0]!.1
           Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.params[1]!.1
-          lowOverflow highNonzero big := by
-  refine ⟨_, _, _, rfl⟩
+          lowOverflow highNonzero := by
+  refine ⟨_, _, rfl⟩
 
 /-- Adapting the symbolic scalar skeleton preserves its shape exactly; only
-the three opaque allocation alternatives need independent adaptation. -/
+the two opaque allocation alternatives need independent adaptation. -/
 theorem instructions_makeNaturalSourceProgram
     {sourceModule : Fir.Wasm.Module}
-    {sourceLowOverflow sourceHighNonzero sourceBig :
+    {sourceLowOverflow sourceHighNonzero :
       List Fir.Wasm.Instruction}
-    {targetLowOverflow targetHighNonzero targetBig : Wasm.Program}
+    {targetLowOverflow targetHighNonzero : Wasm.Program}
     (lowAdapted : FirTalos.instructions sourceModule
-      Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction [none, none, none]
+      Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction [none, none]
         sourceLowOverflow =
         .ok targetLowOverflow)
     (highAdapted : FirTalos.instructions sourceModule
-      Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction [none, none]
+      Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction [none]
         sourceHighNonzero =
-        .ok targetHighNonzero)
-    (bigAdapted : FirTalos.instructions sourceModule
-      Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction [none] sourceBig =
-        .ok targetBig) :
+        .ok targetHighNonzero) :
     FirTalos.instructions sourceModule
       Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction []
       (makeNaturalSourceProgram
         Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.params[0]!.1
         Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.params[1]!.1
-        sourceLowOverflow sourceHighNonzero sourceBig) =
-      .ok (makeNaturalProgram targetLowOverflow targetHighNonzero targetBig) := by
+        sourceLowOverflow sourceHighNonzero) =
+      .ok (makeNaturalProgram targetLowOverflow targetHighNonzero) := by
   have lowFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.params.toList ++
         Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.locals.toList)
@@ -175,7 +162,7 @@ theorem instructions_makeNaturalSourceProgram
         some 1 := by decide
   simp [makeNaturalSourceProgram, makeNaturalProgram, FirTalos.instructions,
     FirTalos.instruction, lowFound, highFound, lowAdapted, highAdapted,
-    bigAdapted, Bind.bind, Except.bind, pure, Except.pure]
+    Bind.bind, Except.bind, pure, Except.pure]
 
 /-- For a low word in the immediate range and zero high word, the prefix of
 the actual constructor follows only scalar instructions and returns the
@@ -184,11 +171,11 @@ branches that are unreachable under these premises. -/
 theorem wp_makeNaturalImmediateProgram
     {module : Wasm.Module} {env : Wasm.HostEnv α}
     {Q : Wasm.Assertion α} {store : Wasm.Store α}
-    {lowOverflow highNonzero big rest : Wasm.Program}
+    {lowOverflow highNonzero rest : Wasm.Program}
     {payload : Nat} (fits : payload ≤ maxImmediatePayload)
     (returned : Q (.Return store [
       .i32 (UInt32.ofNat (Word32.encodeImmediate payload fits).value)])) :
-    Wasm.wp module (makeNaturalProgram lowOverflow highNonzero big ++ rest) Q store
+    Wasm.wp module (makeNaturalProgram lowOverflow highNonzero ++ rest) Q store
       { params := [.i32 (UInt32.ofNat payload), .i32 0] } env := by
   have payloadLt : payload < 2147483648 := by
     simp [maxImmediatePayload] at fits
@@ -213,8 +200,6 @@ theorem wp_makeNaturalImmediateProgram
   wp_run
   apply Wasm.wp_iff_cons rfl
   simp
-  apply Wasm.wp_iff_cons rfl
-  simp
   simp [payloadLt32]
   apply Wasm.wp_iff_cons rfl
   simp
@@ -225,15 +210,15 @@ theorem wp_makeNaturalImmediateProgram
 constructor. The allocation bodies are retained verbatim but irrelevant to
 the immediate input contract. -/
 def makeNaturalTargetFunction
-    (lowOverflow highNonzero big : Wasm.Program)
+    (lowOverflow highNonzero : Wasm.Program)
     (rest : Wasm.Program := []) : Wasm.Function := {
   params := [.i32, .i32]
   locals := []
   results := [.i32]
-  body := makeNaturalProgram lowOverflow highNonzero big ++ rest }
+  body := makeNaturalProgram lowOverflow highNonzero ++ rest }
 
 /-- Successful adaptation of the public resident constructor produces the
-exact target skeleton used by the scalar proof.  The three allocation
+exact target skeleton used by the scalar proof.  The two allocation
 alternatives are existential because their implementation is irrelevant to
 the immediate path; the adapter's physical terminal suffix is retained
 exactly. -/
@@ -241,11 +226,11 @@ theorem makeNaturalTargetFunction_of_adapted
     {sourceModule : Fir.Wasm.Module} {targetFunction : Wasm.Function}
     (adapted : FirTalos.function sourceModule
       Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction = .ok targetFunction) :
-    ∃ lowOverflow highNonzero big,
-      targetFunction = makeNaturalTargetFunction lowOverflow highNonzero big
+    ∃ lowOverflow highNonzero,
+      targetFunction = makeNaturalTargetFunction lowOverflow highNonzero
         (FirTalos.functionTerminal sourceModule
           Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction) := by
-  obtain ⟨sourceLowOverflow, sourceHighNonzero, sourceBig, sourceShape⟩ :=
+  obtain ⟨sourceLowOverflow, sourceHighNonzero, sourceShape⟩ :=
     makeNaturalFunction_shape
   have lowFound : FirTalos.findFVar?
       (Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction.params.toList ++
@@ -259,7 +244,7 @@ theorem makeNaturalTargetFunction_of_adapted
         some 1 := by decide
   unfold FirTalos.function at adapted
   cases lowAdapted : FirTalos.instructions sourceModule
-      Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction [none, none, none]
+      Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction [none, none]
       sourceLowOverflow with
   | error error =>
       rw [sourceShape] at adapted
@@ -268,7 +253,7 @@ theorem makeNaturalTargetFunction_of_adapted
         lowAdapted, Bind.bind, Except.bind, pure, Except.pure] at adapted
   | ok lowOverflow =>
       cases highAdapted : FirTalos.instructions sourceModule
-          Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction [none, none]
+          Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction [none]
           sourceHighNonzero with
       | error error =>
           rw [sourceShape] at adapted
@@ -277,23 +262,13 @@ theorem makeNaturalTargetFunction_of_adapted
             lowAdapted, highAdapted, Bind.bind, Except.bind, pure,
             Except.pure] at adapted
       | ok highNonzero =>
-          cases bigAdapted : FirTalos.instructions sourceModule
-              Fir.Wasm.Emit.ResidentNumeric.makeNaturalFunction [none]
-                sourceBig with
-          | error error =>
-              rw [sourceShape] at adapted
-              simp [makeNaturalSourceProgram,
-                FirTalos.instructions, FirTalos.instruction, lowFound,
-                highFound, lowAdapted, highAdapted, bigAdapted, Bind.bind,
-                Except.bind, pure, Except.pure] at adapted
-          | ok big =>
-              have bodyAdapted := instructions_makeNaturalSourceProgram
-                lowAdapted highAdapted bigAdapted
-              rw [sourceShape, bodyAdapted] at adapted
-              simp only [Bind.bind, Except.bind, pure,
-                Except.pure, Except.ok.injEq] at adapted
-              subst targetFunction
-              exact ⟨lowOverflow, highNonzero, big, rfl⟩
+          have bodyAdapted := instructions_makeNaturalSourceProgram
+            lowAdapted highAdapted
+          rw [sourceShape, bodyAdapted] at adapted
+          simp only [Bind.bind, Except.bind, pure,
+            Except.pure, Except.ok.injEq] at adapted
+          subst targetFunction
+          exact ⟨lowOverflow, highNonzero, rfl⟩
 
 /-- Fuel-free, store-specific call theorem for the immediate constructor
 path. This is the call boundary consumed by arithmetic helpers; unlike a
@@ -303,11 +278,11 @@ theorem terminatesWith_makeNaturalImmediate
     {env : Wasm.HostEnv host} {functionIndex : Nat}
     {store : Wasm.Store host}
     {payload : Nat} {tail : List Wasm.Value}
-    {lowOverflow highNonzero big rest : Wasm.Program}
+    {lowOverflow highNonzero rest : Wasm.Program}
     (fits : payload ≤ maxImmediatePayload)
     (notImport : module.imports[functionIndex]? = none)
     (found : module.funcs[functionIndex - module.imports.length]? =
-      some (makeNaturalTargetFunction lowOverflow highNonzero big rest)) :
+      some (makeNaturalTargetFunction lowOverflow highNonzero rest)) :
     Wasm.TerminatesWith env module functionIndex store
       ([.i32 0, .i32 (UInt32.ofNat payload)] ++ tail)
       (fun final values =>
@@ -349,7 +324,7 @@ theorem terminatesWith_makeNaturalImmediate_of_adapted
           values =
             .i32 (UInt32.ofNat (Word32.encodeImmediate payload fits).value) ::
               tail) := by
-  obtain ⟨lowOverflow, highNonzero, big, targetShape⟩ :=
+  obtain ⟨lowOverflow, highNonzero, targetShape⟩ :=
     makeNaturalTargetFunction_of_adapted adapted
   rw [targetShape] at found
   exact terminatesWith_makeNaturalImmediate fits notImport found

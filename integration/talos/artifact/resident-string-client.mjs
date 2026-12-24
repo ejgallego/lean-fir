@@ -48,7 +48,8 @@ function charListInput(host, value) {
       aux2: 0,
       aux3: 0,
     });
-    host.writeWordSlot(node + 32, host.encodeTagged(BigInt(codePoints[index])));
+    host.writeWordSlot(node + 32,
+      host.box({ scalar: "uint32" }, [codePoints[index]]) >>> 0);
     host.writeWordSlot(node + 36, list);
     list = node;
     nodes.push(node);

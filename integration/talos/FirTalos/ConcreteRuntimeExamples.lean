@@ -1098,29 +1098,28 @@ private def unaryConstructorInfo : Lean.Compiler.LCNF.CtorInfo := {
       shared == 1 && store.host.failure?.isNone
   | _ => false
 
--- A tagged value promoted past wasm32's immediate range remains a checked
--- no-op even though its concrete word is a heap address.
+-- A natural past the 31-bit immediate range is an ordinary counted object.
 #guard match naturalLiteralStep 2147483648 emptyHostStore [] with
   | .Return [.i32 object] store =>
       let cursor := store.host.runtime.heap.heapCursor
       match incrementStep 7 true store [.i32 object] with
       | .Return [] next =>
-          match readTag next.host.runtime.heap (Word32.ofUInt32 object) with
-          | .ok tag =>
-              tag.toNat == 2147483648 &&
+          match next.host.runtime.heap.readLiveHeader
+              (Word32.ofUInt32 object) with
+          | .ok header =>
+              header.refCount == 8 && !header.persistent &&
                 next.host.runtime.heap.heapCursor == cursor &&
                 next.host.failure?.isNone
           | .error _ => false
       | _ => false
   | _ => false
 
--- Promoted tags are also intrinsically shared even though their physical
--- representation occupies a checked heap allocation.
+-- Such a natural starts out unshared.
 #guard match naturalLiteralStep 2147483648 emptyHostStore [] with
   | .Return [.i32 object] store =>
       match isSharedStep store [.i32 object] with
       | .Return [.i32 shared] next =>
-          shared == 1 && next.host.failure?.isNone
+          shared == 0 && next.host.failure?.isNone
       | _ => false
   | _ => false
 
@@ -1169,19 +1168,16 @@ private def unaryConstructorInfo : Lean.Compiler.LCNF.CtorInfo := {
       | _ => false
   | _ => false
 
--- Promoted tags share the heap-address bit pattern but retain the checked
--- decrement no-op contract and their complete tag payload.
+-- Releasing the only reference to a heap natural leaves a dead header.
 #guard match naturalLiteralStep 2147483648 emptyHostStore [] with
   | .Return [.i32 object] store =>
-      let cursor := store.host.runtime.heap.heapCursor
-      match decrementStep 4 true none store [.i32 object] with
+      match decrementStep 1 true none store [.i32 object] with
       | .Return [] next =>
-          match readTag next.host.runtime.heap (Word32.ofUInt32 object) with
-          | .ok tag =>
-              tag.toNat == 2147483648 &&
-                next.host.runtime.heap.heapCursor == cursor &&
-                next.host.failure?.isNone
-          | .error _ => false
+          match next.host.runtime.heap.readLiveHeader
+              (Word32.ofUInt32 object) with
+          | .error (.deadObject address) =>
+              address == Word32.ofUInt32 object && next.host.failure?.isNone
+          | _ => false
       | _ => false
   | _ => false
 

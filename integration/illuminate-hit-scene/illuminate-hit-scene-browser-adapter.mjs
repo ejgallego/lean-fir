@@ -13,6 +13,7 @@ const HEADER_BYTES = 32;
 const SLOT_BYTES = 8;
 const MAX_UINT32 = 0xffffffff;
 const MAX_IMMEDIATE = 0x7fffffffn;
+const BIG_NATURAL_MARKER = 2;
 const ARRAY_MARKER = 0x41525259;
 const STRING_MARKER = 1;
 const PERSISTENT_FLAGS = 3;
@@ -158,7 +159,7 @@ class Encoder {
     const address = this.allocate(40, label);
     const view = new DataView(this.memory.buffer);
     writeHeader(view, address, { kind: KIND.natural, bytes: 40,
-      flags: this.flags, aux0: 1, aux1: 1 });
+      flags: this.flags, aux0: BIG_NATURAL_MARKER, aux1: 1 });
     view.setBigUint64(address + HEADER_BYTES, natural, true);
     return address;
   }

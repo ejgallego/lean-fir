@@ -24,7 +24,7 @@ private def u32 (value : Nat) : UInt32 := UInt32.ofNat value
 
 /--
 The resident literal slice constructs the existing concrete representation:
-immediate and promoted tagged naturals, arbitrary-limb heap naturals, and
+immediate naturals, arbitrary-limb heap naturals, and
 UTF-8 string objects.
 -/
 def isImmediateNatural : RuntimeOp → Bool
@@ -33,21 +33,14 @@ def isImmediateNatural : RuntimeOp → Bool
         (result == .tagged || result == .tobject)
   | _ => false
 
-def isPromotedNatural : RuntimeOp → Bool
-  | .literal (.nat value) result =>
-      decide (maxImmediatePayload < value) &&
-        decide (value ≤ Fir.LeanIR.Impure.maxTaggedPayload) &&
-        (result == .tagged || result == .tobject)
-  | _ => false
-
 def isBigNatural : RuntimeOp → Bool
   | .literal (.nat value) result =>
-      decide (Fir.LeanIR.Impure.maxTaggedPayload < value) &&
+      decide (maxImmediatePayload < value) &&
         (result == .object || result == .tobject)
   | _ => false
 
 def isNaturalLiteral (operation : RuntimeOp) : Bool :=
-  isImmediateNatural operation || isPromotedNatural operation || isBigNatural operation
+  isImmediateNatural operation || isBigNatural operation
 
 def isStringLiteral : RuntimeOp → Bool
   | .literal (.str _) result =>
@@ -141,11 +134,10 @@ private def naturalFunction (name : Name) (value : Nat)
       locals := #[]
       body := [.i32Const result encoded, .ret] }
   else
-    let big := Fir.LeanIR.Impure.maxTaggedPayload < value
     let limbs := naturalLimbs value
     let limbCount ← checkedWord "natural literal limb count" limbs.length
     let allocationSize := align8 (headerBytes + naturalLimbBytes * limbs.length)
-    let allocationBytes ← checkedWord "promoted natural allocation bytes"
+    let allocationBytes ← checkedWord "natural allocation bytes"
       allocationSize
     return {
       name
@@ -160,12 +152,12 @@ private def naturalFunction (name : Name) (value : Nat)
         zeroAllocation allocationSize ++
         store32 [.i32Const .uint32 ObjectKind.natural.code]
           (u32 headerKindOffset) ++
-        store32 [.i32Const .uint32 (if big then liveFlag else liveFlag + persistentFlag)]
+        store32 [.i32Const .uint32 liveFlag]
           (u32 headerFlagsOffset) ++
-        store32 [.i32Const .uint32 (if big then 1 else 0)] (u32 headerRefCountOffset) ++
+        store32 [.i32Const .uint32 1] (u32 headerRefCountOffset) ++
         store32 [.i32Const .uint32 allocationBytes]
           (u32 headerAllocationBytesOffset) ++
-        store32 [.i32Const .uint32 (if big then bigNaturalMarker else promotedTagMarker)]
+        store32 [.i32Const .uint32 bigNaturalMarker]
           (u32 headerAux0Offset) ++
         store32 [.i32Const .uint32 limbCount] (u32 headerAux1Offset) ++
         store32 [.i32Const .uint32 0] (u32 headerAux2Offset) ++
@@ -291,7 +283,7 @@ private def internalizeMatching (predicate : RuntimeOp → Bool)
 /--
 Internalize natural literals using the existing concrete representation. The
 historical name is retained for policy/API compatibility; generated helpers
-select an immediate word, promoted natural, or arbitrary-limb heap natural.
+select an immediate word or an arbitrary-limb heap natural.
 -/
 def internalizeImmediateNaturals (module : Module) (validate : Bool := true) :
     Except LinkError Module :=
@@ -307,7 +299,7 @@ def internalizeLiterals (module : Module) (validate : Bool := true) : Except Lin
 def exampleOperations : Array RuntimeOp := #[
   .literal (.nat 0) .tagged,
   .literal (.nat 1) .tobject,
-  .literal (.nat 4294967296) .tagged,
+  .literal (.nat 4294967296) .object,
   .literal (.str "") .object,
   .literal (.str "λ\n") .object,
   .literal (.nat (2^63)) .tobject,
@@ -325,7 +317,7 @@ private def exampleCaller (index : Nat) (name : Name)
 def exampleFunctions : Array Function := #[
   exampleCaller 0 `resident_literal_nat_zero .tagged,
   exampleCaller 1 `resident_literal_nat_one .tobject,
-  exampleCaller 2 `resident_literal_nat_promoted .tagged,
+  exampleCaller 2 `resident_literal_nat_above_tag .object,
   exampleCaller 3 `resident_literal_empty_string .object,
   exampleCaller 4 `resident_literal_unicode_string .object,
   exampleCaller 5 `resident_literal_nat_big_one_limb .tobject,
@@ -352,7 +344,7 @@ def manifest : Json :=
         ("value", 0)],
       Json.mkObj [("entry", "resident_literal_nat_one"), ("kind", "nat"),
         ("value", 1)],
-      Json.mkObj [("entry", "resident_literal_nat_promoted"), ("kind", "nat"),
+      Json.mkObj [("entry", "resident_literal_nat_above_tag"), ("kind", "nat"),
         ("value", "4294967296")],
       Json.mkObj [("entry", "resident_literal_empty_string"), ("kind", "string"),
         ("value", "")],

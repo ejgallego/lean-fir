@@ -1,6 +1,6 @@
 ---
 id: FIR-BUG-wasm-none-bits32-number-representation
-status: confirmed
+status: fixed
 classification: compiler
 lean-toolchain: leanprover/lean4:v4.37.0-rc2
 lean-revision: 97c12b4b3a30da846df0acb6ea9bedffa21428ea
@@ -9,14 +9,14 @@ pass: none
 discovered-by: proof
 first-seen: 2026-12-24
 reproduction: Fir/Wasm/Emit/ResidentNumeric.lean
-regression: none
+regression: integration/talos/artifact/resident-big-numeric-client.mjs
 ---
 
 # Summary
 
-The resident numeric and boxing helpers still use the earlier 64-bit tagging
-rules, with promoted tags. The source model uses the 32-bit rules of `lean.h`.
-The two disagree on `Int`, `Nat` and boxed `UInt32` values.
+The resident numeric and boxing helpers used the earlier 64-bit tagging rules,
+with promoted tags. The source model uses the 32-bit rules of `lean.h`. The two
+disagreed on `Int`, `Nat` and boxed `UInt32` values.
 
 ## Minimal reproduction
 
@@ -46,6 +46,8 @@ in Node with no imports, call the export, and read the result word and header.
 
 ## Actual behavior
 
+Before the fix:
+
 | Value | Source model | Binary |
 | --- | --- | --- |
 | `Int` -1 | immediate, payload `2^31 - 1` | persistent natural, marker 1 |
@@ -65,16 +67,14 @@ is the integer `2^30` in the binary and `-2^30` in the model.
 ## Semantic impact
 
 The laws that relate primitives and heap objects to the binary are false for
-these values, so the Tier 1 theorem cannot be proved for programs that use
-them. A host that follows the 32-bit rules gets wrong `Int` results.
+these values, so the Tier 1 theorem could not be proved for programs that use
+them. A host that follows the 32-bit rules got wrong `Int` results.
 
 ## Classification and triage
 
-Generator (W7). The Tier 1 plan already removes `PromotedTag`, but the resident
-helpers still emit it: `ResidentNumeric`, `ResidentBigNumeric`,
-`ResidentLiteral`, `ResidentScalarBox`, `ResidentNatArithmetic`, and the
-marker tests in `ResidentRelease`, `ResidentReferenceCount` and
-`ResidentRuntime`. Hosts and clients that build or read these words change too.
+Generator (W7). The wrong words came from `ResidentNumeric`,
+`ResidentBigNumeric`, `ResidentLiteral` and `ResidentScalarBox`. Hosts and
+clients that build or read these words had the same rules.
 
 ## Workaround
 
@@ -86,4 +86,17 @@ none
 
 ## Resolution and regression
 
-unresolved
+The helpers now build and accept only the 32-bit representations. The older
+runtime model (`maxTaggedPayload`, `box` and `unbox` in
+`Fir/LeanIR/Runtime/Execution.lean`), the concrete runtime and the JavaScript
+hosts use the same limits.
+
+`checkBits32Boundaries` in `resident-big-numeric-client.mjs` runs every `Int`
+and `Nat` operation over the values next to 0, `2^30`, `2^31`, `2^32`, `2^63`
+and `2^64`. It checks the result and its exact word or header, and that objects
+holding an immediate value are rejected. `resident-scalar-box-client.mjs` does
+the same for boxed `UInt32`.
+
+No helper builds a natural with the promoted marker any more. The tests for that
+marker in `ResidentRelease`, `ResidentReferenceCount` and `ResidentRuntime` are
+unreachable and can be removed with their proofs.

@@ -218,17 +218,19 @@ private def externalString (request : ExternalRequest) (runtime : RuntimeState)
   let (_, _, value) ← externalStringCell request runtime value
   return value
 
-private def int32SignBit : Nat := 2147483648
+/-- Sign bit of the 31-bit two's complement payload of an immediate `Int`. -/
+private def intPayloadSignBit : Nat := 1073741824
 
-private def int32Mask : Nat := 4294967295
+private def intPayloadMask : Nat := 2147483647
 
 private def immediateIntPayload? : Int → Option UInt64
   | .ofNat value =>
-      if value < int32SignBit then some (UInt64.ofNat value) else none
+      if value < intPayloadSignBit then some (UInt64.ofNat value) else none
   | .negSucc value =>
-      if value < int32SignBit then some (UInt64.ofNat (int32Mask - value)) else none
+      if value < intPayloadSignBit then some (UInt64.ofNat (intPayloadMask - value)) else none
 
-/-- Encode Lean's signed-32-bit immediate `Int` ABI, falling back to an mpz-like heap object. -/
+/-- Encode `Int` as on a 32-bit target: `[-2^30, 2^30)` is immediate, and other
+values are mpz-like heap objects. -/
 private def encodeIntValue (runtime : RuntimeState) (value : Int) : RuntimeState × Value :=
   match immediateIntPayload? value with
   | some payload => (runtime, .object (.tagged payload))
@@ -238,11 +240,11 @@ private def encodeIntValue (runtime : RuntimeState) (value : Int) : RuntimeState
 
 private def decodeImmediateInt (payload : UInt64) : Except String Int := do
   let payload := payload.toNat
-  if payload > int32Mask then
+  if payload > intPayloadMask then
     throw s!"invalid immediate Int payload {payload}"
-  if payload < int32SignBit then
+  if payload < intPayloadSignBit then
     return .ofNat payload
-  return .negSucc (int32Mask - payload)
+  return .negSucc (intPayloadMask - payload)
 
 private def externalInt (request : ExternalRequest) (runtime : RuntimeState)
     (value : Value) : Except RuntimeFault Int := do
@@ -1905,9 +1907,17 @@ private def multiLimbInt : Int :=
 
 #guard intNatAbsGuard (-multiLimbInt) multiLimbNat true
 
-#guard intNatAbsGuard (-2147483648) 2147483648 false
+#guard intNatAbsGuard (-2147483647) 2147483647 false
 
-#guard intNatAbsGuard (-2147483649) 2147483649 false
+#guard intNatAbsGuard (-2147483648) 2147483648 true
+
+#guard intBinaryGuard ``Int.add (· + ·) 1073741822 1 1073741823 false
+
+#guard intBinaryGuard ``Int.add (· + ·) 1073741823 1 1073741824 true
+
+#guard intBinaryGuard ``Int.sub (· - ·) (-1073741823) 1 (-1073741824) false
+
+#guard intBinaryGuard ``Int.sub (· - ·) (-1073741824) 1 (-1073741825) true
 
 private def intDecisionExternal (operation : Int → Int → Bool)
     (request : ExternalRequest) (runtime : RuntimeState) :

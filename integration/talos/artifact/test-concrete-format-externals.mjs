@@ -45,7 +45,7 @@ function integer(host, value) {
 }
 
 function readInteger(host, value) {
-  if (value.kind === "tagged") return BigInt.asIntN(32, value.payload);
+  if (value.kind === "tagged") return BigInt.asIntN(31, value.payload);
   assert.equal(value.kind, "heap");
   return host.readInteger(host.addressOf(value.location));
 }

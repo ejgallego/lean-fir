@@ -16,7 +16,7 @@ unchanged and installs a versioned helper set over the same W6 layouts. Calls
 from compiler-generated functions are redirected to this layer; the stable
 one-limb exports remain available for W6's current proof work.
 
-The implementation accepts canonical immediate, promoted-tag, and
+The implementation accepts canonical immediate and
 arbitrary-limb Natural/Integer values. Structured loops keep the stack usage of
 every limb walker independent of the represented magnitude without changing
 the public helper signatures or the W6 numeric layout.
@@ -226,12 +226,6 @@ def validateCommonFunction : Function := {
       .localGet countLocal,
       .ret] }
 
-private def requirePersistent : List Instruction :=
-  trapUnlessTrue (
-    load32 valueParam headerFlagsOffset ++
-    [.i32Const .uint32 persistentFlag, .i32And]) ++
-  trapWhenTrue (load32 valueParam headerRefCountOffset)
-
 private def requireOrdinaryOrPersistent : List Instruction :=
   load32 valueParam headerFlagsOffset ++
   equalsConst .uint32 (liveFlag + persistentFlag) ++
@@ -245,12 +239,6 @@ private def requireOrdinaryOrPersistent : List Instruction :=
 private def requireReservedZero : List Instruction :=
   trapWhenTrue (load32 valueParam headerAux2Offset) ++
   trapWhenTrue (load32 valueParam headerAux3Offset)
-
-private def requireOneCount : List Instruction :=
-  trapUnlessTrue [
-    .localGet countLocal,
-    .i32Const .uint32 1,
-    .i32Eq]
 
 private def loadTopLow : List Instruction := [
   .localGet valueParam,
@@ -273,28 +261,19 @@ private def requireTopNonzero : List Instruction :=
     [.i32And] ++
     equalsConst .uint32 0)
 
-private def naturalPromotedValidation : List Instruction :=
-  requireOneCount ++ requirePersistent ++ requireReservedZero ++
-  trapUnlessTrue (
-    loadTopHigh ++
-    [.i32Const .uint32 2147483648, .i32LtU]) ++
-  loadTopHigh ++ equalsConst .uint32 0 ++
-  [.ifElse
-    (trapUnlessTrue (
-      [.i32Const .uint32 (u32 maxImmediatePayload)] ++
-      loadTopLow ++
-      [.i32LtU]))
-    []]
-
+/-- A one-limb Natural object holds a value above `maxImmediatePayload`. -/
 private def naturalBigValidation : List Instruction :=
   requireOrdinaryOrPersistent ++ requireReservedZero ++ requireTopNonzero ++
   [.localGet countLocal,
     .i32Const .uint32 1,
     .i32Eq,
     .ifElse
-      (trapWhenTrue (
-        loadTopHigh ++
-        [.i32Const .uint32 2147483648, .i32LtU]))
+      (loadTopHigh ++ equalsConst .uint32 0 ++
+        [.ifElse
+          (trapWhenTrue (
+            loadTopLow ++
+            [.i32Const .uint32 2147483648, .i32LtU]))
+          []])
       []]
 
 def validateNaturalFunction : Function := {
@@ -315,23 +294,14 @@ def validateNaturalFunction : Function := {
         trapUnlessTrue (
           load32 valueParam headerKindOffset ++
           equalsConst .uint32 ObjectKind.natural.code) ++
-        load32 valueParam headerAux0Offset ++
-        equalsConst .uint32 promotedTagMarker ++
-        [.ifElse
-          (naturalPromotedValidation ++ [.ret])
-          (trapUnlessTrue (
-              load32 valueParam headerAux0Offset ++
-              equalsConst .uint32 bigNaturalMarker) ++
-            naturalBigValidation ++
-            [.ret])])] }
+        trapUnlessTrue (
+          load32 valueParam headerAux0Offset ++
+          equalsConst .uint32 bigNaturalMarker) ++
+        naturalBigValidation ++
+        [.ret])] }
 
-private def integerPromotedValidation : List Instruction :=
-  requireOneCount ++ requirePersistent ++ requireReservedZero ++
-  trapWhenTrue loadTopHigh ++
-  trapWhenTrue (
-    loadTopLow ++
-    [.i32Const .uint32 2147483648, .i32LtU])
-
+/-- A one-limb Integer object holds a value outside `[-2^30, 2^30)`. The sign
+is zero or one, so the smallest admissible low word is `2^30 + sign`. -/
 private def requireCanonicalIntegerOneLimb : List Instruction := [
   .localGet countLocal,
   .i32Const .uint32 1,
@@ -339,15 +309,11 @@ private def requireCanonicalIntegerOneLimb : List Instruction := [
   .ifElse
     (loadTopHigh ++ equalsConst .uint32 0 ++
       [.ifElse
-        (load32 valueParam headerAux2Offset ++
-          [.ifElse
-            (trapUnlessTrue (
-              [.i32Const .uint32 2147483648] ++
-              loadTopLow ++
-              [.i32LtU]))
-            (trapWhenTrue (
-              loadTopLow ++
-              [.i32Const .uint32 2147483648, .i32LtU]))])
+        (trapWhenTrue (
+          loadTopLow ++
+          [.i32Const .uint32 1073741824] ++
+          load32 valueParam headerAux2Offset ++
+          [.i32Add, .i32LtU]))
         []])
     []]
 
@@ -378,19 +344,11 @@ def validateIntegerFunction : Function := {
         .localGet valueParam,
         .call (.declaration validateCommonName),
         .localSet countLocal] ++
-        load32 valueParam headerKindOffset ++
-        equalsConst .uint32 ObjectKind.natural.code ++
-        [.ifElse
-          (trapUnlessTrue (
-              load32 valueParam headerAux0Offset ++
-              equalsConst .uint32 promotedTagMarker) ++
-            integerPromotedValidation ++
-            [.ret])
-          (trapUnlessTrue (
-              load32 valueParam headerKindOffset ++
-              equalsConst .uint32 ObjectKind.integer.code) ++
-            integerHeapValidation ++
-            [.ret])])] }
+        trapUnlessTrue (
+          load32 valueParam headerKindOffset ++
+          equalsConst .uint32 ObjectKind.integer.code) ++
+        integerHeapValidation ++
+        [.ret])] }
 
 def naturalCountFunction : Function := {
   name := naturalCountName
@@ -443,11 +401,7 @@ def integerCountFunction : Function := {
     .i32And,
     .ifElse
       [.i32Const .uint32 1, .ret]
-      (load32 valueParam headerKindOffset ++
-        equalsConst .uint32 ObjectKind.natural.code ++
-        [.ifElse
-          [.i32Const .uint32 1, .ret]
-          (load32 valueParam headerAux1Offset ++ [.ret])])] }
+      (load32 valueParam headerAux1Offset ++ [.ret])] }
 
 def integerSignFunction : Function := {
   name := integerSignName
@@ -459,12 +413,8 @@ def integerSignFunction : Function := {
     .i32Const .uint32 1,
     .i32And,
     .ifElse
-      [.i32Const .uint32 0, .ret]
-      (load32 valueParam headerKindOffset ++
-        equalsConst .uint32 ObjectKind.natural.code ++
-        [.ifElse
-          [.i32Const .uint32 1, .ret]
-          (load32 valueParam headerAux2Offset ++ [.ret])])] }
+      (ResidentNumeric.immediateIntegerSign valueParam ++ [.ret])
+      (load32 valueParam headerAux2Offset ++ [.ret])] }
 
 private def integerLimbFunction (name : Name) (offset : Nat) : Function := {
   name
@@ -481,28 +431,11 @@ private def integerLimbFunction (name : Name) (offset : Nat) : Function := {
         .i32Eq,
         .ifElse
           (if offset == 0 then
-            [.localGet valueParam,
-              .i32Const .uint32 1,
-              .i32ShrU,
-              .ret]
+            ResidentNumeric.immediateIntegerMagnitude valueParam
            else
             [.i32Const .uint32 0, .ret])
           [.i32Const .uint32 0, .ret]])
-      (load32 valueParam headerKindOffset ++
-        equalsConst .uint32 ObjectKind.natural.code ++
-        [.ifElse
-          ([.localGet indexParam,
-            .i32Const .uint32 0,
-            .i32Eq,
-            .ifElse
-              (if offset == 0 then
-                [.i32Const .uint32 0] ++
-                dynamicLimbLoad valueParam indexParam scaledLocal 0 ++
-                [.i32Sub, .ret]
-               else
-                [.i32Const .uint32 0, .ret])
-              [.i32Const .uint32 0, .ret]])
-          (dynamicLimbLoad valueParam indexParam scaledLocal offset ++ [.ret])])] }
+      (dynamicLimbLoad valueParam indexParam scaledLocal offset ++ [.ret])] }
 
 def integerLowFunction : Function := integerLimbFunction integerLowName 0
 def integerHighFunction : Function := integerLimbFunction integerHighName 4
@@ -1563,8 +1496,7 @@ private partial def callSiteContains (needle : Instruction) :
 
 /-- Decode two immediate Nat payloads and reuse the existing bounded natural
 sum constructor.  That constructor returns an immediate when the sum fits and
-the canonical promoted representation when it crosses the wasm32 immediate
-boundary. -/
+a Natural object when it crosses the wasm32 immediate boundary. -/
 private def callImmediateNaturalSum : List Instruction :=
   immediateNaturalPayload leftParam ++ [.i32Const .uint32 0] ++
   immediateNaturalPayload rightParam ++ [
@@ -1869,15 +1801,44 @@ def intSubFunction : Function := {
     .call (.declaration integerCombineName)] ++
     retypeRawResult .tobject objectResultLocal }
 
-/-- Canonical small positive Ints are tagged immediates; canonical small
-negative Ints are promoted sign-extended words in persistent Natural objects.
-Negating the latter's low word also handles the `-2^31` boundary through
-`makeInteger`, while ordinary heap Integers retain the generic path. -/
+/-- An immediate Int is the word `2 * value + 1`, so its negation is `2 - word`.
+Only `-2^30`, the word `2147483649`, has no immediate negation. Heap Integers
+take the generic path. -/
 def intNegFunction : Function := {
   name := externalName `Int.neg
   params := #[(valueParam, .tobject)]
   results := #[.tobject]
-  locals := objectResultLocals ++ #[(lowLocal, .uint32)]
+  locals := objectResultLocals
+  body := [
+    .localGet valueParam,
+    .i32Const .uint32 1,
+    .i32And,
+    .ifElse
+      [.localGet valueParam,
+        .i32Const .tobject 2147483649,
+        .i32Eq,
+        .ifElse
+          ([.i32Const .uint32 0,
+            .i32Const .uint32 1073741824,
+            .i32Const .uint32 0,
+            .call (.declaration ResidentNumeric.makeIntegerName)] ++
+            retypeRawResult .tobject objectResultLocal)
+          ([.i32Const .uint32 2,
+            .localGet valueParam,
+            .i32Sub] ++
+            retypeRawResult .tobject objectResultLocal)]
+      ([.i32Const .tobject 1,
+        .localGet valueParam,
+        .i32Const .uint32 1,
+        .call (.declaration integerCombineName)] ++
+        retypeRawResult .tobject objectResultLocal)] }
+
+/-- `-(value + 1)`. An immediate argument needs no intermediate object. -/
+def intNegSuccFunction : Function := {
+  name := externalName `Int.negSucc
+  params := #[(valueParam, .tobject)]
+  results := #[.tobject]
+  locals := objectResultLocals ++ #[(naturalLocal, .tobject), (integerLocal, .tobject)]
   body := [
     .localGet valueParam,
     .i32Const .uint32 1,
@@ -1887,47 +1848,23 @@ def intNegFunction : Function := {
         .localGet valueParam,
         .i32Const .uint32 1,
         .i32ShrU,
+        .i32Const .uint32 1,
+        .i32Add,
         .i32Const .uint32 0,
         .call (.declaration ResidentNumeric.makeIntegerName)] ++
         retypeRawResult .tobject objectResultLocal)
       ([.localGet valueParam,
-        .call (.declaration validateIntegerName)] ++
-        load32 valueParam headerKindOffset ++
-        equalsConst .uint32 ObjectKind.natural.code ++
-        [.ifElse
-          ([.i32Const .uint32 0] ++
-            load32 valueParam headerBytes ++
-            [.i32Sub,
-              .localSet lowLocal,
-              .i32Const .uint32 0,
-              .localGet lowLocal,
-              .i32Const .uint32 0,
-              .call (.declaration ResidentNumeric.makeIntegerName)] ++
-            retypeRawResult .tobject objectResultLocal)
-          ([.i32Const .tobject 1,
-            .localGet valueParam,
-            .i32Const .uint32 1,
-            .call (.declaration integerCombineName)] ++
-            retypeRawResult .tobject objectResultLocal)])] }
-
-def intNegSuccFunction : Function := {
-  name := externalName `Int.negSucc
-  params := #[(valueParam, .tobject)]
-  results := #[.tobject]
-  locals := objectResultLocals ++ #[(naturalLocal, .tobject), (integerLocal, .tobject)]
-  body := [
-    .localGet valueParam,
-    .i32Const .tobject 3,
-    .call (.declaration (externalName `Nat.add)),
-    .localSet naturalLocal,
-    .localGet naturalLocal,
-    .call (.declaration (externalName `Int.ofNat)),
-    .localSet integerLocal,
-    .i32Const .tobject 1,
-    .localGet integerLocal,
-    .i32Const .uint32 1,
-    .call (.declaration integerCombineName)] ++
-    retypeRawResult .tobject objectResultLocal }
+        .i32Const .tobject 3,
+        .call (.declaration (externalName `Nat.add)),
+        .localSet naturalLocal,
+        .localGet naturalLocal,
+        .call (.declaration (externalName `Int.ofNat)),
+        .localSet integerLocal,
+        .i32Const .tobject 1,
+        .localGet integerLocal,
+        .i32Const .uint32 1,
+        .call (.declaration integerCombineName)] ++
+        retypeRawResult .tobject objectResultLocal)] }
 
 inductive DecisionKind where
   | eq

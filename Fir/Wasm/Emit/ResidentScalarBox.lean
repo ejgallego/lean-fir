@@ -10,10 +10,9 @@ open Lean.Compiler
 /-!
 # Wasm-resident small scalar boxing
 
-Lean's type-specific small-integer APIs use tagged objects for `UInt8`,
-`UInt16`, and `UInt32`, but `lean_box_uint64` and `lean_box_usize` always
-allocate ordinary heap constructors. FIR preserves those source
-representations across its `wasm32-lean64` boundary. This helper family
+Lean's type-specific small-integer APIs use tagged objects for `UInt8` and
+`UInt16`. On a 32-bit target `lean_box_uint32`, `lean_box_uint64` and
+`lean_box_usize` always allocate ordinary heap objects. This helper family
 implements the exact operations needed by compiler-generated boxed wrappers
 without adding host imports.
 -/
@@ -274,44 +273,30 @@ private def requireHeaderWord (offset : Nat) (value : UInt32) : List Instruction
   trapUnless ([.localGet objectParam, .i32Load .uint32 (u32 offset)] ++
     equalsConst .uint32 value)
 
-private def promotedUInt32Body : List Instruction :=
-  requireHeapAddress ++
-    trapUnless ([.localGet objectParam, .i32Load .uint32 (u32 headerFlagsOffset),
-      .i32Const .uint32 (liveFlag + persistentFlag), .i32And] ++
-      equalsConst .uint32 (liveFlag + persistentFlag)) ++
-    requireHeaderWord headerKindOffset ObjectKind.natural.code ++
-    requireHeaderWord headerAllocationBytesOffset
-      (u32 (headerBytes + naturalLimbBytes)) ++
-    requireHeaderWord headerAux0Offset promotedTagMarker ++
-    requireHeaderWord headerAux1Offset 1 ++
-    requireHeaderWord headerAux2Offset 0 ++
-    requireHeaderWord headerAux3Offset 0 ++ [
-      .localGet objectParam,
-      .i64Load .uint64 (u32 headerBytes),
-      .localSet raw64Local] ++
-    trapUnless ([.localGet raw64Local, .i64Const .uint64 32, .i64ShrU,
-      .i32WrapI64 .uint32] ++ equalsConst .uint32 0) ++ [
-      .localGet raw64Local,
-      .i32WrapI64 .uint32,
-      .ret]
+private def heapUInt32Body : List Instruction :=
+  trapUnless ([.localGet objectParam, .i32Load .uint32 (u32 headerFlagsOffset),
+    .i32Const .uint32 liveFlag, .i32And] ++ equalsConst .uint32 liveFlag) ++
+  requireHeaderWord headerAllocationBytesOffset
+    (u32 (headerBytes + boxedPayloadBytes)) ++
+  requireHeaderWord headerAux0Offset BoxedScalarKind.uint32.code ++
+  requireHeaderWord headerAux1Offset 4 ++
+  requireHeaderWord headerAux2Offset 0 ++
+  requireHeaderWord headerAux3Offset 0 ++
+  requireHeaderWord (headerBytes + 4) 0 ++ [
+    .localGet objectParam,
+    .i32Load .uint32 (u32 headerBytes),
+    .ret]
 
-private def immediateUInt32Body : List Instruction := [
-  .localGet objectParam,
-  .i32Const .uint32 1,
-  .i32ShrU,
-  .ret]
-
-/-- Decode the immediate or promoted-tag representation of a boxed `UInt32`. -/
+/-- `lean_unbox_uint32` on a 32-bit target: accept only the heap object
+produced by `lean_box_uint32`. -/
 def unboxUInt32Function : Function := {
   name := unboxUInt32Name
   params := #[(objectParam, .tobject)]
   results := #[.uint32]
-  locals := #[(raw64Local, .uint64)]
-  body := [
-    .localGet objectParam,
-    .i32Const .uint32 1,
-    .i32And,
-    .ifElse immediateUInt32Body promotedUInt32Body] }
+  locals := #[]
+  body := requireHeapAddress ++
+    requireHeaderWord headerKindOffset ObjectKind.boxed.code ++
+    heapUInt32Body }
 
 private def storeAddress32 (value : List Instruction) (byteOffset : Nat) :
     List Instruction :=
@@ -321,52 +306,36 @@ private def storeAddress64 (value : List Instruction) (byteOffset : Nat) :
     List Instruction :=
   [.localGet addressLocal] ++ value ++ [.i64Store .uint64 (u32 byteOffset)]
 
-private def promotedUInt32BoxBody : List Instruction :=
-  [.i32Const .uint32 (u32 (headerBytes + naturalLimbBytes)),
+private def heapUInt32BoxBody : List Instruction :=
+  [.i32Const .uint32 (u32 (headerBytes + boxedPayloadBytes)),
     .call (.declaration ResidentAllocator.allocateName),
     .localSet addressLocal] ++
-  storeAddress32 [.i32Const .uint32 ObjectKind.natural.code]
-    headerKindOffset ++
-  storeAddress32 [.i32Const .uint32 (liveFlag + persistentFlag)]
-    headerFlagsOffset ++
-  storeAddress32 [.i32Const .uint32 0] headerRefCountOffset ++
-  storeAddress32 [.i32Const .uint32 (u32 (headerBytes + naturalLimbBytes))]
-    headerAllocationBytesOffset ++
-  storeAddress32 [.i32Const .uint32 promotedTagMarker] headerAux0Offset ++
-  storeAddress32 [.i32Const .uint32 1] headerAux1Offset ++
-  storeAddress32 [.i32Const .uint32 0] headerAux2Offset ++
-  storeAddress32 [.i32Const .uint32 0] headerAux3Offset ++
-  storeAddress32 [.localGet valueParam] headerBytes ++
-  storeAddress32 [.i32Const .uint32 0] (headerBytes + 4) ++ [
-    .localGet addressLocal,
-    .localSet rawLocal] ++
-  retypeRaw .tobject objectResultLocal
+    storeAddress32 [.i32Const .uint32 ObjectKind.boxed.code]
+      headerKindOffset ++
+    storeAddress32 [.i32Const .uint32 liveFlag] headerFlagsOffset ++
+    storeAddress32 [.i32Const .uint32 1] headerRefCountOffset ++
+    storeAddress32 [.i32Const .uint32 (u32 (headerBytes + boxedPayloadBytes))]
+      headerAllocationBytesOffset ++
+    storeAddress32 [.i32Const .uint32 BoxedScalarKind.uint32.code]
+      headerAux0Offset ++
+    storeAddress32 [.i32Const .uint32 4] headerAux1Offset ++
+    storeAddress32 [.i32Const .uint32 0] headerAux2Offset ++
+    storeAddress32 [.i32Const .uint32 0] headerAux3Offset ++
+    storeAddress32 [.localGet valueParam] headerBytes ++
+    storeAddress32 [.i32Const .uint32 0] (headerBytes + 4) ++ [
+      .localGet addressLocal,
+      .localSet rawLocal] ++
+    retypeRaw .tobject objectResultLocal
 
-private def immediateUInt32BoxBody : List Instruction := [
-  .localGet valueParam,
-  .localGet valueParam,
-  .i32Add,
-  .i32Const .uint32 1,
-  .i32Add,
-  .localSet rawLocal] ++ retypeRaw .tobject objectResultLocal
-
-/--
-Upstream's integer box split adapted to FIR's wasm32 object lane. Values that
-fit the physical immediate payload are encoded directly; the remaining
-semantic tagged `UInt32` values use the canonical persistent promoted-natural
-layout.
--/
+/-- `lean_box_uint32` on a 32-bit target: every payload is an ordinary counted
+heap object, including values that would fit an immediate word. -/
 def boxUInt32Function : Function := {
   name := boxUInt32Name
   params := #[(valueParam, .uint32)]
   results := #[.tobject]
   locals := #[(rawLocal, .uint32), (addressLocal, .uint32),
     (savedScratchLocal, .uint32), (objectResultLocal, .tobject)]
-  body := [
-    .localGet valueParam,
-    .i32Const .uint32 2147483648,
-    .i32LtU,
-    .ifElse immediateUInt32BoxBody promotedUInt32BoxBody] }
+  body := heapUInt32BoxBody }
 
 private def heapUInt64BoxBody : List Instruction :=
   [.i32Const .uint32 (u32 (headerBytes + boxedPayloadBytes)),

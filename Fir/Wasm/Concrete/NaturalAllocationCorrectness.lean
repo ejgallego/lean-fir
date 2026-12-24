@@ -14,8 +14,8 @@ def naturalLimbsValue : List UInt64 → Nat
 Exact wasm32 frontier cost of a concrete natural literal.
 
 Small source naturals that fit the wasm32 immediate payload allocate nothing.
-Larger source-tagged values use one persistent promoted-tag object, while
-source heap naturals use their complete little-endian limb extent.
+Larger values use the complete little-endian limb extent of a heap natural.
+The two limits agree on wasm32, so the middle case is empty.
 -/
 def naturalAllocationBytes (value : Nat) : Nat :=
   if value ≤ maxTaggedPayload then
@@ -578,10 +578,113 @@ theorem uint32Field_success (field : String) (value : Nat) (result : UInt32)
     exact ⟨fits, (Except.ok.inj encoded).symm⟩
   next overflow => contradiction
 
+/-- Above the immediate range, a value below `2^64` costs one limb. -/
+theorem naturalAllocationBytes_of_one_limb (value : Nat)
+    (large : ¬value ≤ maxImmediatePayload) (fits : value < UInt64.size) :
+    naturalAllocationBytes value = align8 (headerBytes + naturalLimbBytes) := by
+  unfold naturalAllocationBytes
+  split
+  · rfl
+  · have limbs : naturalLimbs value = [UInt64.ofNat value] := by
+      unfold naturalLimbs
+      simp [fits]
+    simp [limbs]
+
+/-- Encoding a tag succeeds within the budget of the natural it represents. -/
+theorem MemoryState.FrontierInvariant.encodeTagged_eq_ok_of_budget
+    {state : MemoryState} (valid : state.FrontierInvariant) (value : Nat)
+    (valueLt : value < UInt64.size)
+    {remainingBytes : Nat}
+    (budget : state.AddressSpaceBudget remainingBytes)
+    (fits : naturalAllocationBytes value ≤ remainingBytes) :
+    ∃ result address,
+      encodeTagged state (UInt64.ofNat value) = .ok (result, address) ∧
+        result.AddressSpaceBudget
+          (remainingBytes - naturalAllocationBytes value) := by
+  have payloadToNat : (UInt64.ofNat value).toNat = value :=
+    UInt64.toNat_ofNat_of_lt' valueLt
+  by_cases immediate : value ≤ maxImmediatePayload
+  · have sourceTagged : value ≤ maxTaggedPayload := immediate
+    refine
+      ⟨state, Word32.encodeImmediate value immediate, ?_, ?_⟩
+    · simp [encodeTagged, payloadToNat, immediate]
+    · simpa [naturalAllocationBytes, sourceTagged, immediate] using budget
+  · have bytes := naturalAllocationBytes_of_one_limb value immediate valueLt
+    have allocationFits :
+        align8 (headerBytes + naturalLimbBytes) ≤ remainingBytes := by
+      simpa [bytes] using fits
+    obtain ⟨middle, address, objectAllocation⟩ :=
+      state.allocateObject_eq_ok_of_capacity .natural
+        naturalLimbBytes true promotedTagMarker 1 0 0
+        valid.cursorAligned
+        (budget.allocationCapacity (by
+          simpa only [align8_align8] using allocationFits))
+    have middleValid := valid.allocateObject objectAllocation
+    have middleExtent := MemoryState.allocateObject_extent objectAllocation
+    have payloadInBounds :
+        address.value + headerBytes +
+            naturalLimbBytes * (0 + [UInt64.ofNat value].length) ≤
+          middle.memory.size := by
+      have cursorInBounds := middleValid.cursorInBounds
+      rw [middleExtent] at cursorInBounds
+      have extent :=
+        align8_ge (headerBytes + naturalLimbBytes)
+      simp [target] at cursorInBounds extent ⊢
+      omega
+    obtain ⟨memory, payloadWrite, _⟩ :=
+      writeNaturalLimbs_spec middle.memory address.value 0
+        [UInt64.ofNat value] payloadInBounds
+    let result : MemoryState := { middle with memory }
+    have allocated :
+        encodeTagged state (UInt64.ofNat value) = .ok (result, address) := by
+      have notImmediate :
+          ¬(UInt64.ofNat value).toNat ≤ maxImmediatePayload := by
+        rw [payloadToNat]
+        exact immediate
+      unfold encodeTagged
+      rw [dif_neg notImmediate]
+      unfold allocatePromotedTag
+      simp only [Bind.bind, Except.bind]
+      have objectAllocation8 :
+          state.allocateObject .natural 8 true promotedTagMarker 1 =
+            .ok (middle, address) := by
+        simpa [target] using objectAllocation
+      rw [objectAllocation8]
+      simp only [liftMemory]
+      have write64 :
+          middle.memory.writeUInt64 (address.value + headerBytes)
+              (UInt64.ofNat value) =
+            .ok memory := by
+        cases writeEq :
+            middle.memory.writeUInt64 (address.value + headerBytes)
+              (UInt64.ofNat value) with
+        | error failure =>
+            simp [Fir.Wasm.Concrete.writeNaturalLimbs, target, writeEq,
+              Bind.bind, Except.bind] at payloadWrite
+        | ok actual =>
+            have actualEq : actual = memory := by
+              simpa [Fir.Wasm.Concrete.writeNaturalLimbs, target, writeEq,
+                Bind.bind, Except.bind] using payloadWrite
+            subst actual
+            rfl
+      rw [write64]
+      rfl
+    have middleBudget :=
+      budget.allocateObject valid.cursorAligned allocationFits
+        objectAllocation
+    have resultBudget :
+        result.AddressSpaceBudget
+          (remainingBytes -
+            align8 (headerBytes + naturalLimbBytes)) := {
+      cursorPositive := middleBudget.cursorPositive
+      endWithinAddressSpace := middleBudget.endWithinAddressSpace }
+    exact ⟨result, address, allocated, by
+      simpa [bytes] using resultBudget⟩
+
 /--
 One exact source-path budget makes natural allocation constructive and
-transports the residual budget across all three concrete representations:
-wasm32 immediate, persistent promoted tag, and ordinary heap natural.
+transports the residual budget to both concrete representations: the wasm32
+immediate and the ordinary heap natural.
 -/
 theorem MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget
     {state : MemoryState} (valid : state.FrontierInvariant) (value : Nat)
@@ -596,87 +699,10 @@ theorem MemoryState.FrontierInvariant.allocateNatural_eq_ok_of_budget
   · have valueLt : value < UInt64.size := by
       have taggedBound : maxTaggedPayload < UInt64.size := by decide
       omega
-    have payloadToNat : (UInt64.ofNat value).toNat = value :=
-      UInt64.toNat_ofNat_of_lt' valueLt
-    by_cases immediate : value ≤ maxImmediatePayload
-    · refine
-        ⟨state, Word32.encodeImmediate value immediate, ?_, ?_⟩
-      · simp [allocateNatural, sourceTagged, encodeTagged, payloadToNat,
-          immediate]
-      · simpa [naturalAllocationBytes, sourceTagged, immediate] using budget
-    · have allocationFits :
-          align8 (headerBytes + naturalLimbBytes) ≤ remainingBytes := by
-        simpa [naturalAllocationBytes, sourceTagged, immediate] using fits
-      obtain ⟨middle, address, objectAllocation⟩ :=
-        state.allocateObject_eq_ok_of_capacity .natural
-          naturalLimbBytes true promotedTagMarker 1 0 0
-          valid.cursorAligned
-          (budget.allocationCapacity (by
-            simpa only [align8_align8] using allocationFits))
-      have middleValid := valid.allocateObject objectAllocation
-      have middleExtent := MemoryState.allocateObject_extent objectAllocation
-      have payloadInBounds :
-          address.value + headerBytes +
-              naturalLimbBytes * (0 + [UInt64.ofNat value].length) ≤
-            middle.memory.size := by
-        have cursorInBounds := middleValid.cursorInBounds
-        rw [middleExtent] at cursorInBounds
-        have extent :=
-          align8_ge (headerBytes + naturalLimbBytes)
-        simp [target] at cursorInBounds extent ⊢
-        omega
-      obtain ⟨memory, payloadWrite, _⟩ :=
-        writeNaturalLimbs_spec middle.memory address.value 0
-          [UInt64.ofNat value] payloadInBounds
-      let result : MemoryState := { middle with memory }
-      have allocated :
-          allocateNatural state value = .ok (result, address) := by
-        have notImmediate :
-            ¬(UInt64.ofNat value).toNat ≤ maxImmediatePayload := by
-          rw [payloadToNat]
-          exact immediate
-        unfold allocateNatural
-        rw [if_pos sourceTagged]
-        unfold encodeTagged
-        rw [dif_neg notImmediate]
-        unfold allocatePromotedTag
-        simp only [Bind.bind, Except.bind]
-        have objectAllocation8 :
-            state.allocateObject .natural 8 true promotedTagMarker 1 =
-              .ok (middle, address) := by
-          simpa [target] using objectAllocation
-        rw [objectAllocation8]
-        simp only [liftMemory]
-        have write64 :
-            middle.memory.writeUInt64 (address.value + headerBytes)
-                (UInt64.ofNat value) =
-              .ok memory := by
-          cases writeEq :
-              middle.memory.writeUInt64 (address.value + headerBytes)
-                (UInt64.ofNat value) with
-          | error failure =>
-              simp [Fir.Wasm.Concrete.writeNaturalLimbs, target, writeEq,
-                Bind.bind, Except.bind] at payloadWrite
-          | ok actual =>
-              have actualEq : actual = memory := by
-                simpa [Fir.Wasm.Concrete.writeNaturalLimbs, target, writeEq,
-                  Bind.bind, Except.bind] using payloadWrite
-              subst actual
-              rfl
-        rw [write64]
-        rfl
-      have middleBudget :=
-        budget.allocateObject valid.cursorAligned allocationFits
-          objectAllocation
-      have resultBudget :
-          result.AddressSpaceBudget
-            (remainingBytes -
-              align8 (headerBytes + naturalLimbBytes)) := {
-        cursorPositive := middleBudget.cursorPositive
-        endWithinAddressSpace := middleBudget.endWithinAddressSpace }
-      exact ⟨result, address, allocated, by
-        simpa [naturalAllocationBytes, sourceTagged, immediate] using
-          resultBudget⟩
+    obtain ⟨result, address, encoded, remaining⟩ :=
+      valid.encodeTagged_eq_ok_of_budget value valueLt budget fits
+    exact ⟨result, address, by simp [allocateNatural, sourceTagged, encoded],
+      remaining⟩
   · let limbs := naturalLimbs value
     have allocationFits :
         align8
@@ -942,15 +968,16 @@ theorem NaturalValidatorAdmission.topLimb
   · rw [related.limbCount]
     exact limbRead
 
-/-- A one-limb heap Natural necessarily occupies the upper half of the
-64-bit limb range.  Otherwise it would still be source-tagged and would not
-have the heap-backed admission carried by this relation. -/
-theorem NaturalValidatorAdmission.oneLimbHigh_not_lt
+/-- A one-limb heap Natural exceeds the 31-bit tagged range: its high half is
+nonzero or its low half has the top bit set.  Otherwise it would still be
+source-tagged and would not have the heap-backed admission carried by this
+relation. -/
+theorem NaturalValidatorAdmission.oneLimb_exceeds_immediate
     {state : MemoryState} {address : Word32} {value : Nat} {header : Header}
     (related : NaturalValidatorAdmission state address value header)
     (one : header.aux1.toNat = 1) :
     ∃ limb, naturalLimbs value = [limb] ∧
-      ¬(limb >>> (32 : UInt64)).toUInt32 < 2147483648 := by
+      ((limb >>> (32 : UInt64)).toUInt32 = 0 → ¬limb.toUInt32 < 2147483648) := by
   have lengthOne : (naturalLimbs value).length = 1 := by
     rw [← related.limbCount]
     exact one
@@ -969,11 +996,15 @@ theorem NaturalValidatorAdmission.oneLimbHigh_not_lt
     have shift32 : (32 : UInt64).toNat % 64 = 32 := by decide
     rw [shift32, Nat.shiftRight_eq_div_pow, Nat.mod_eq_of_lt highLt]
   refine ⟨limb, limbsEq, ?_⟩
-  intro highSmall
-  rw [UInt32.lt_iff_toNat_lt, highToNat] at highSmall
+  intro highZero lowSmall
+  have highZero := congrArg UInt32.toNat highZero
+  rw [highToNat] at highZero
+  rw [UInt32.lt_iff_toNat_lt, UInt64.toNat_toUInt32] at lowSmall
   have constantToNat : (2147483648 : UInt32).toNat = 2147483648 := by
     decide
-  rw [constantToNat] at highSmall
+  rw [constantToNat] at lowSmall
+  have zeroToNat : (0 : UInt32).toNat = 0 := by decide
+  rw [zeroToNat] at highZero
   have large := related.heapBacked
   unfold Fir.LeanIR.Impure.maxTaggedPayload at large
   rw [← limbValue] at large

@@ -11,22 +11,14 @@ function u64(value) {
   return BigInt.asUintN(64, value);
 }
 
-function writePromotedTag(memory, address, payload) {
+function checkBoxedUInt32(memory, address, payload) {
   const view = new DataView(memory.buffer);
-  for (const [index, value] of [5, 3, 0, 40, 1, 1, 0, 0].entries()) {
-    view.setUint32(address + 4 * index, value, true);
-  }
-  view.setBigUint64(address + 32, payload, true);
-}
-
-function checkPromotedTag(memory, address, payload) {
-  const view = new DataView(memory.buffer);
-  const expectedHeader = [5, 3, 0, 40, 1, 1, 0, 0];
+  const expectedHeader = [3, 2, 1, 40, 3, 4, 0, 0];
   expectedHeader.forEach((value, index) =>
     equal(view.getUint32(address + 4 * index, true), value,
-      `promoted scalar header word ${index}`));
-  equal(view.getBigUint64(address + 32, true), payload,
-    "promoted scalar payload");
+      `boxed UInt32 header word ${index}`));
+  equal(view.getBigUint64(address + 32, true), BigInt(payload >>> 0),
+    "boxed UInt32 payload");
 }
 
 function checkBoxedUInt64(memory, address, payload) {
@@ -104,28 +96,21 @@ export async function checkResidentScalarBox(bytes) {
       value, `exact-result UInt16 ${value} round trip failed`);
   }
 
-  const initialFrontier = exports.fir_heap_frontier() >>> 0;
-  for (const value of [0, 1, 0xffff, 0x7fffffff]) {
-    equal(exports.fir_box_uint32(value) >>> 0,
-      Number((BigInt(value) * 2n + 1n) & 0xffffffffn),
-      `immediate UInt32 ${value} boxed incorrectly`);
-    equal(exports.resident_scalar_box_uint32_roundtrip(value) >>> 0,
-      value >>> 0, `immediate UInt32 ${value} round trip failed`);
-  }
-  equal(exports.fir_heap_frontier() >>> 0, initialFrontier,
-    "immediate UInt32 boxing grew the heap");
-
-  for (const value of [0x80000000, 0xffffffff]) {
+  for (const value of [0, 1, 0xffff, 0x7fffffff, 0x80000000, 0xffffffff]) {
     const before = exports.fir_heap_frontier() >>> 0;
+    // Poison the next extent so an omitted store is visible.
+    new Uint8Array(exports.memory.buffer, before, 40).fill(0xa5);
     const address = exports.fir_box_uint32(value) >>> 0;
-    equal(address, before, `promoted UInt32 ${value} used the wrong address`);
+    equal(address, before, `boxed UInt32 ${value} used the wrong address`);
     equal(exports.fir_heap_frontier() >>> 0, before + 40,
-      `promoted UInt32 ${value} grew the frontier incorrectly`);
-    checkPromotedTag(exports.memory, address, BigInt(value));
+      `boxed UInt32 ${value} grew the frontier incorrectly`);
+    checkBoxedUInt32(exports.memory, address, value);
     equal(exports.fir_unbox_uint32(address) >>> 0, value >>> 0,
-      `promoted UInt32 ${value} unboxed incorrectly`);
+      `boxed UInt32 ${value} unboxed incorrectly`);
     equal(exports.resident_scalar_box_uint32_roundtrip(value) >>> 0,
-      value >>> 0, `promoted UInt32 ${value} round trip failed`);
+      value >>> 0, `boxed UInt32 ${value} round trip failed`);
+    equal(exports.resident_scalar_unbox_uint32(address) >>> 0, value >>> 0,
+      `boxed UInt32 ${value} exported unbox failed`);
   }
 
   for (const value of [
@@ -199,22 +184,10 @@ export async function checkResidentScalarBox(bytes) {
       `UInt8 ${value} did not restore scratch memory`);
   }
 
-  for (const value of [0, 1, 255, 65535, 0x7fffffff]) {
-    const word = (BigInt(value) * 2n + 1n) & 0xffffffffn;
-    equal(exports.fir_unbox_uint32(Number(word)) >>> 0, value >>> 0,
-      `immediate UInt32 ${value} unboxed incorrectly`);
-  }
   equal(exports.fir_ext_UInt32_decEq(0xffffffff, 0xffffffff), 1,
     "UInt32.decEq equal");
   equal(exports.fir_ext_UInt32_decEq(0xffffffff, 0), 0,
     "UInt32.decEq unequal");
-
-  writePromotedTag(exports.memory, 1024, 0x80000000n);
-  writePromotedTag(exports.memory, 1064, 0xffffffffn);
-  equal(exports.resident_scalar_unbox_uint32(1024) >>> 0, 0x80000000,
-    "promoted UInt32 lower boundary unboxed incorrectly");
-  equal(exports.resident_scalar_unbox_uint32(1064) >>> 0, 0xffffffff,
-    "promoted UInt32 upper boundary unboxed incorrectly");
 
   view.setUint32(0, 0xdecafbad, true);
   for (const malformed of [0, 2, 512, 513, 0xffffffff]) {
@@ -225,13 +198,16 @@ export async function checkResidentScalarBox(bytes) {
   }
   expectTrap(() => exports.fir_unbox_uint16(0x20001),
     "out-of-range UInt16 immediate did not trap");
-  writePromotedTag(exports.memory, 1104, 0x100000000n);
-  expectTrap(() => exports.fir_unbox_uint32(1104),
-    "out-of-range promoted UInt32 did not trap");
+  for (const word of [1, 83, 0xffffffff]) {
+    expectTrap(() => exports.fir_unbox_uint32(word),
+      `immediate UInt32 input ${word} did not trap`);
+  }
+  expectTrap(() => exports.fir_unbox_uint32(exports.fir_box_usize(41)),
+    "USize box accepted as UInt32");
   expectTrap(() => exports.fir_unbox_uint64(exports.fir_box_uint32(41)),
+    "UInt32 box accepted as UInt64");
+  expectTrap(() => exports.fir_unbox_uint64(83),
     "tagged UInt64 input did not trap");
-  expectTrap(() => exports.fir_unbox_uint64(exports.fir_box_uint32(0x80000000)),
-    "promoted-tag UInt64 input did not trap");
   expectTrap(() => exports.fir_unbox_usize(83),
     "tagged USize input did not trap");
 

@@ -169,19 +169,16 @@ private def requireCommonOneLimb (object : FVarId) : List Instruction :=
     equalsConst .uint32 1) ++
   trapWhenTrue (load32 object headerAux3Offset)
 
-private def requirePersistent (object : FVarId) : List Instruction :=
-  trapUnlessTrue (
-    load32 object headerFlagsOffset ++
-    [.i32Const .uint32 persistentFlag, .i32And]) ++
-  trapWhenTrue (load32 object headerRefCountOffset)
-
-private def requireOrdinary (object : FVarId) : List Instruction :=
-  trapWhenTrue (
-    load32 object headerFlagsOffset ++
-    [.i32Const .uint32 persistentFlag, .i32And]) ++
-  trapUnlessTrue (
-    load32 object headerRefCountOffset ++
-    equalsConst .uint32 1)
+/-- Counted objects need a positive count; persistent ones store zero. -/
+private def requireOrdinaryOrPersistent (object : FVarId) : List Instruction :=
+  load32 object headerFlagsOffset ++
+  equalsConst .uint32 (liveFlag + persistentFlag) ++
+  [.ifElse
+    (trapWhenTrue (load32 object headerRefCountOffset))
+    (trapUnlessTrue (
+        load32 object headerFlagsOffset ++
+        equalsConst .uint32 liveFlag) ++
+      trapUnlessTrue (load32 object headerRefCountOffset))]
 
 private def oneLimbPayloadLow (object : FVarId) : List Instruction :=
   load32 object headerBytes
@@ -189,26 +186,19 @@ private def oneLimbPayloadLow (object : FVarId) : List Instruction :=
 private def oneLimbPayloadHigh (object : FVarId) : List Instruction :=
   load32 object (headerBytes + 4)
 
-private def naturalPromotedValidation : List Instruction :=
-  requirePersistent valueParam ++
+/-- A one-limb Natural object holds a value above `maxImmediatePayload`. -/
+private def naturalHeapValidation : List Instruction :=
   trapUnlessTrue (
-    oneLimbPayloadHigh valueParam ++
-    [.i32Const .uint32 2147483648, .i32LtU]) ++
+    load32 valueParam headerAux0Offset ++
+    equalsConst .uint32 bigNaturalMarker) ++
+  requireOrdinaryOrPersistent valueParam ++
   oneLimbPayloadHigh valueParam ++
   equalsConst .uint32 0 ++
   [.ifElse
-    (trapUnlessTrue (
-      [.i32Const .uint32 (u32 maxImmediatePayload)] ++
+    (trapWhenTrue (
       oneLimbPayloadLow valueParam ++
-      [.i32LtU]))
+      [.i32Const .uint32 2147483648, .i32LtU]))
     []]
-
-private def naturalBigValidation : List Instruction :=
-  requireOrdinary valueParam ++
-  trapUnlessTrue (
-    oneLimbPayloadHigh valueParam ++
-    [.i32Const .uint32 2147483648, .i32LtU] ++
-    equalsConst .uint32 0)
 
 def validateNaturalFunction : Function := {
   name := validateNaturalName
@@ -225,15 +215,8 @@ def validateNaturalFunction : Function := {
         trapUnlessTrue (
           load32 valueParam headerKindOffset ++
           equalsConst .uint32 ObjectKind.natural.code) ++
-        load32 valueParam headerAux0Offset ++
-        equalsConst .uint32 promotedTagMarker ++
-        [Instruction.ifElse
-          (naturalPromotedValidation ++ [.ret])
-          (trapUnlessTrue (
-              load32 valueParam headerAux0Offset ++
-              equalsConst .uint32 bigNaturalMarker) ++
-            naturalBigValidation ++
-            [.ret])])] }
+        naturalHeapValidation ++
+        [.ret])] }
 
 def naturalLowFunction : Function := {
   name := naturalLowName
@@ -264,27 +247,50 @@ def naturalHighFunction : Function := {
       [.i32Const .uint32 0, .ret]
       (oneLimbPayloadHigh valueParam ++ [.ret])] }
 
-private def integerPromotedValidation : List Instruction :=
-  requirePersistent valueParam ++
-  trapWhenTrue (oneLimbPayloadHigh valueParam) ++
-  trapUnlessTrue (
-    oneLimbPayloadLow valueParam ++
-    [.i32Const .uint32 2147483648, .i32LtU] ++
-    equalsConst .uint32 0)
+/-- `word` is an immediate Int below zero: the sign of the two's complement
+payload is the top bit of the word. -/
+def immediateIntegerSign (word : FVarId) : List Instruction := [
+  .localGet word,
+  .i32Const .uint32 31,
+  .i32ShrU]
 
+/-- Magnitude of the immediate Int in `word`. The word is `2 * value + 1`
+modulo `2^32`, so a negative value has magnitude `(1 - word) / 2`. -/
+def immediateIntegerMagnitude (word : FVarId) : List Instruction := [
+  .localGet word,
+  .i32Const .uint32 2147483648,
+  .i32LtU,
+  .ifElse
+    [.localGet word,
+      .i32Const .uint32 1,
+      .i32ShrU,
+      .ret]
+    [.i32Const .uint32 1,
+      .localGet word,
+      .i32Sub,
+      .i32Const .uint32 1,
+      .i32ShrU,
+      .ret]]
+
+/-- A one-limb Integer object holds a value outside `[-2^30, 2^30)`. The sign
+is zero or one, so the smallest admissible low word is `2^30 + sign`. -/
 private def integerHeapValidation : List Instruction :=
-  requireOrdinary valueParam ++
+  requireOrdinaryOrPersistent valueParam ++
   trapUnlessTrue (
     load32 valueParam headerAux0Offset ++
     equalsConst .uint32 integerSignMagnitudeMarker) ++
   trapUnlessTrue (
     load32 valueParam headerAux2Offset ++
     [.i32Const .uint32 2, .i32LtU]) ++
-  trapUnlessTrue (
-    (oneLimbPayloadLow valueParam ++ equalsConst .uint32 0) ++
-    (oneLimbPayloadHigh valueParam ++ equalsConst .uint32 0) ++
-    [.i32And] ++
-    equalsConst .uint32 0)
+  oneLimbPayloadHigh valueParam ++
+  equalsConst .uint32 0 ++
+  [.ifElse
+    (trapWhenTrue (
+      oneLimbPayloadLow valueParam ++
+      [.i32Const .uint32 1073741824] ++
+      load32 valueParam headerAux2Offset ++
+      [.i32Add, .i32LtU]))
+    []]
 
 def validateIntegerFunction : Function := {
   name := validateIntegerName
@@ -298,19 +304,11 @@ def validateIntegerFunction : Function := {
     .ifElse
       [.ret]
       (requireCommonOneLimb valueParam ++
-        load32 valueParam headerKindOffset ++
-        equalsConst .uint32 ObjectKind.natural.code ++
-        [Instruction.ifElse
-          (trapUnlessTrue (
-              load32 valueParam headerAux0Offset ++
-              equalsConst .uint32 promotedTagMarker) ++
-            integerPromotedValidation ++
-            [.ret])
-          (trapUnlessTrue (
-              load32 valueParam headerKindOffset ++
-              equalsConst .uint32 ObjectKind.integer.code) ++
-            integerHeapValidation ++
-            [.ret])])] }
+        trapUnlessTrue (
+          load32 valueParam headerKindOffset ++
+          equalsConst .uint32 ObjectKind.integer.code) ++
+        integerHeapValidation ++
+        [.ret])] }
 
 def integerSignFunction : Function := {
   name := integerSignName
@@ -322,12 +320,8 @@ def integerSignFunction : Function := {
     .i32Const .uint32 1,
     .i32And,
     .ifElse
-      [.i32Const .uint32 0, .ret]
-      (load32 valueParam headerKindOffset ++
-        equalsConst .uint32 ObjectKind.natural.code ++
-        [Instruction.ifElse
-          [.i32Const .uint32 1, .ret]
-          (load32 valueParam headerAux2Offset ++ [.ret])])] }
+      (immediateIntegerSign valueParam ++ [.ret])
+      (load32 valueParam headerAux2Offset ++ [.ret])] }
 
 def integerLowFunction : Function := {
   name := integerLowName
@@ -339,17 +333,8 @@ def integerLowFunction : Function := {
     .i32Const .uint32 1,
     .i32And,
     .ifElse
-      [.localGet valueParam,
-        .i32Const .uint32 1,
-        .i32ShrU,
-        .ret]
-      (load32 valueParam headerKindOffset ++
-        equalsConst .uint32 ObjectKind.natural.code ++
-        [Instruction.ifElse
-          ([.i32Const .uint32 0] ++
-            oneLimbPayloadLow valueParam ++
-            [.i32Sub, .ret])
-          (oneLimbPayloadLow valueParam ++ [.ret])])] }
+      (immediateIntegerMagnitude valueParam)
+      (oneLimbPayloadLow valueParam ++ [.ret])] }
 
 def integerHighFunction : Function := {
   name := integerHighName
@@ -362,11 +347,7 @@ def integerHighFunction : Function := {
     .i32And,
     .ifElse
       [.i32Const .uint32 0, .ret]
-      (load32 valueParam headerKindOffset ++
-        equalsConst .uint32 ObjectKind.natural.code ++
-        [Instruction.ifElse
-          [.i32Const .uint32 0, .ret]
-          (oneLimbPayloadHigh valueParam ++ [.ret])])] }
+      (oneLimbPayloadHigh valueParam ++ [.ret])] }
 
 def allocateOneLimbFunction : Function := {
   name := allocateOneLimbName
@@ -428,96 +409,75 @@ private def callAllocateOneLimb (kind flags refCount marker aux2 : UInt32)
   .localGet high,
   .call (.declaration allocateOneLimbName)]
 
+/-- Values up to `maxImmediatePayload` are immediate; larger ones are counted
+Natural objects, as in `lean_usize_to_nat`. -/
 def makeNaturalFunction : Function := {
   name := makeNaturalName
   params := #[(lowParam, .uint32), (highParam, .uint32)]
   results := #[.uint32]
   locals := #[]
-  body := [
-    .localGet highParam,
-    .i32Const .uint32 2147483648,
-    .i32LtU,
-    .ifElse
-      ([.localGet highParam] ++
-        equalsConst .uint32 0 ++
-        [.ifElse
-          ([.localGet lowParam,
-            .i32Const .uint32 2147483648,
-            .i32LtU,
+  body := [.localGet highParam] ++
+    equalsConst .uint32 0 ++
+    [.ifElse
+      [.localGet lowParam,
+        .i32Const .uint32 2147483648,
+        .i32LtU,
+        .ifElse
+          [.localGet lowParam,
+            .localGet lowParam,
+            .i32Add,
+            .i32Const .uint32 1,
+            .i32Add,
+            .ret]
+          (callAllocateOneLimb ObjectKind.natural.code
+            liveFlag 1 bigNaturalMarker 0 lowParam highParam ++ [.ret])]
+      (callAllocateOneLimb ObjectKind.natural.code
+        liveFlag 1 bigNaturalMarker 0 lowParam highParam ++ [.ret])] }
+
+private def allocateIntegerObject : List Instruction := [
+  .i32Const .uint32 ObjectKind.integer.code,
+  .i32Const .uint32 liveFlag,
+  .i32Const .uint32 1,
+  .i32Const .uint32 integerSignMagnitudeMarker,
+  .localGet signParam,
+  .localGet lowParam,
+  .localGet highParam,
+  .call (.declaration allocateOneLimbName),
+  .ret]
+
+/-- Values in `[-2^30, 2^30)` are immediate, in two's complement; the others
+are counted Integer objects, as in `lean_int64_to_int`. The immediate test is
+`low < 2^30 + sign`. A zero magnitude gives the word `1` for either sign. -/
+def makeIntegerFunction : Function := {
+  name := makeIntegerName
+  params := #[(signParam, .uint32), (lowParam, .uint32), (highParam, .uint32)]
+  results := #[.uint32]
+  locals := #[]
+  body := [.localGet highParam] ++
+    equalsConst .uint32 0 ++
+    [.ifElse
+      [.localGet lowParam,
+        .i32Const .uint32 1073741824,
+        .localGet signParam,
+        .i32Add,
+        .i32LtU,
+        .ifElse
+          [.localGet signParam,
             .ifElse
+              [.i32Const .uint32 1,
+                .localGet lowParam,
+                .i32Sub,
+                .localGet lowParam,
+                .i32Sub,
+                .ret]
               [.localGet lowParam,
                 .localGet lowParam,
                 .i32Add,
                 .i32Const .uint32 1,
                 .i32Add,
-                .ret]
-              (callAllocateOneLimb ObjectKind.natural.code
-                (persistentFlag + liveFlag) 0 promotedTagMarker 0
-                lowParam highParam ++ [.ret])])
-          (callAllocateOneLimb ObjectKind.natural.code
-            (persistentFlag + liveFlag) 0 promotedTagMarker 0
-            lowParam highParam ++ [.ret])])
-      (callAllocateOneLimb ObjectKind.natural.code
-        liveFlag 1 bigNaturalMarker 0 lowParam highParam ++ [.ret])] }
-
-def makeIntegerFunction : Function := {
-  name := makeIntegerName
-  params := #[(signParam, .uint32), (lowParam, .uint32), (highParam, .uint32)]
-  results := #[.uint32]
-  locals := #[(rawLocal, .uint32)]
-  body := [
-    .localGet lowParam,
-    .i32Const .uint32 0,
-    .i32Eq,
-    .localGet highParam,
-    .i32Const .uint32 0,
-    .i32Eq,
-    .i32And,
-    .i32Const .uint32 0,
-    .i32Eq,
-    .ifElse
-      ([.localGet signParam,
-        .ifElse
-          ([.localGet highParam] ++
-            equalsConst .uint32 0 ++
-            [.ifElse
-              [.localGet lowParam,
-                .i32Const .uint32 2147483649,
-                .i32LtU,
-                .ifElse
-                  ([.i32Const .uint32 0,
-                    .localGet lowParam,
-                    .i32Sub,
-                    .localSet rawLocal] ++
-                    callAllocateOneLimb ObjectKind.natural.code
-                      (persistentFlag + liveFlag) 0 promotedTagMarker 0
-                      rawLocal highParam ++ [.ret])
-                  (callAllocateOneLimb ObjectKind.integer.code
-                    liveFlag 1 integerSignMagnitudeMarker 1
-                    lowParam highParam ++ [.ret])]
-              (callAllocateOneLimb ObjectKind.integer.code
-                liveFlag 1 integerSignMagnitudeMarker 1
-                lowParam highParam ++ [.ret])])
-          ([.localGet highParam] ++
-            equalsConst .uint32 0 ++
-            [.ifElse
-              [.localGet lowParam,
-                .i32Const .uint32 2147483648,
-                .i32LtU,
-                .ifElse
-                  [.localGet lowParam,
-                    .localGet lowParam,
-                    .i32Add,
-                    .i32Const .uint32 1,
-                    .i32Add,
-                    .ret]
-                  (callAllocateOneLimb ObjectKind.integer.code
-                    liveFlag 1 integerSignMagnitudeMarker 0
-                    lowParam highParam ++ [.ret])]
-              (callAllocateOneLimb ObjectKind.integer.code
-                liveFlag 1 integerSignMagnitudeMarker 0
-                lowParam highParam ++ [.ret])])])
-      [.i32Const .uint32 1, .ret]] }
+                .ret]]
+          allocateIntegerObject]
+      allocateIntegerObject] }
 
 def compareMagnitudeFunction : Function := {
   name := compareMagnitudeName

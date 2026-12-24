@@ -132,8 +132,8 @@ Cross-cutting W6.5 state:
   (`FIR-BUG-wasm-none-reuse-retained-token-ordinary`) and the coordinated
   provenance-sensitive result-kind fix
   (`FIR-BUG-wasm-none-reuse-retained-result-kind`).
-  Natural literals are included through an exact three-way cost boundary:
-  zero-byte wasm32 tagged immediates, aligned one-slot promoted tags, and
+  Natural literals are included through an exact two-way cost boundary:
+  zero-byte wasm32 tagged immediates and
   aligned arbitrary-precision limb objects. The allocator theorem constructs
   the selected representation from frontier invariants and the path budget,
   then returns its exact remainder, so arbitrary finite Nat-literal and mixed

@@ -15,6 +15,7 @@ const HEADER_BYTES = 32;
 const SLOT_BYTES = 8;
 const MAX_UINT32 = 0xffffffff;
 const MAX_IMMEDIATE = 0x7fffffffn;
+const BIG_NATURAL_MARKER = 2;
 const ARRAY_MARKER = 0x41525259;
 const STRING_MARKER = 1;
 const FLOAT_BOX_MARKER = 7;
@@ -312,7 +313,7 @@ class Encoder {
       bytes: 40,
       flags: this.flags,
       refCount: this.refCount,
-      aux0: 1,
+      aux0: BIG_NATURAL_MARKER,
       aux1: 1,
     });
     view.setBigUint64(address + HEADER_BYTES, n, true);
@@ -580,7 +581,7 @@ function allocatePersistentStateSlot(writer) {
     writeHeader(view, address, {
       kind: KIND.natural,
       bytes: 40,
-      aux0: 1,
+      aux0: BIG_NATURAL_MARKER,
       aux1: 1,
     });
     view.setBigUint64(address + HEADER_BYTES, 0n, true);

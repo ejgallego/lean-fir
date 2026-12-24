@@ -113,11 +113,23 @@ for (const [scalarKind, value, expectedBits] of [
     () => uint64Host.unbox({ scalar: "uint64" }, [83]),
     (error) => error instanceof ConcreteFault && error.fault.kind === "expectedScalar",
   );
-  const promoted = uint64Host.box({ scalar: "uint32" }, [0x80000000]);
+  // On a 32-bit target every boxed UInt32 is a counted heap object.
+  const beforeUInt32 = uint64Host.heapCursor;
+  const boxedUInt32 = uint64Host.box({ scalar: "uint32" }, [41]);
+  assert.equal(boxedUInt32, beforeUInt32);
+  assert.equal(uint64Host.heapCursor, beforeUInt32 + 40);
+  const uint32Header = uint64Host.readHeader(boxedUInt32);
+  assert.equal(uint32Header.kind, 3);
+  assert.equal(uint32Header.rc, 1);
+  assert.equal(uint32Header.aux0, 3);
+  assert.equal(uint32Header.aux1, 4);
+  assert.equal(uint64Host.isShared([boxedUInt32]), 0);
+  assert.equal(uint64Host.unbox({ scalar: "uint32" }, [boxedUInt32]), 41);
   assert.throws(
-    () => uint64Host.unbox({ scalar: "uint64" }, [promoted]),
+    () => uint64Host.unbox({ scalar: "uint32" }, [83]),
     (error) => error instanceof ConcreteFault && error.fault.kind === "expectedScalar",
   );
+  assert.throws(() => uint64Host.unbox({ scalar: "uint64" }, [boxedUInt32]));
 
   // FIR-BUG-wasm-none-usize-host-ownership: small USize boxes must allocate on heap (isShared == 0).
   const beforeUSize = uint64Host.heapCursor;
@@ -135,10 +147,7 @@ for (const [scalarKind, value, expectedBits] of [
     () => uint64Host.unbox({ scalar: "usize" }, [83]),
     (error) => error instanceof ConcreteFault && error.fault.kind === "expectedScalar",
   );
-  assert.throws(
-    () => uint64Host.unbox({ scalar: "usize" }, [promoted]),
-    (error) => error instanceof ConcreteFault && error.fault.kind === "expectedScalar",
-  );
+  assert.throws(() => uint64Host.unbox({ scalar: "usize" }, [boxedUInt32]));
 }
 
 assert.throws(() => new ConcreteHost([], boxedRuntime(

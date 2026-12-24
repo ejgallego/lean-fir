@@ -16,7 +16,9 @@ function naturalValue(memory, physical) {
   if ((word & 1) === 1) return BigInt(word >>> 1);
   const view = new DataView(memory.buffer);
   equal(view.getUint32(word, true), 5, "natural object kind");
-  equal(view.getUint32(word + 16, true), 1, "one-limb natural marker");
+  equal(view.getUint32(word + 4, true), 2, "natural object flags");
+  equal(view.getUint32(word + 16, true), 2, "natural marker");
+  equal(view.getUint32(word + 20, true), 1, "one-limb natural size");
   return view.getBigUint64(word + 32, true);
 }
 
@@ -255,9 +257,8 @@ export async function checkResidentFixedWidth(bytes) {
   for (const value of [0n, 1n, 0x7fffffffn, 0x80000000n,
     0x7fffffffffffffffn, 0x8000000000000000n, 0xffffffffffffffffn]) {
     const input = value <= 0x7fffffffn ? Number(value * 2n + 1n) :
-      value <= 0x7fffffffffffffffn ?
-        exports.fir_numeric_make_natural(Number(value & 0xffffffffn), Number(value >> 32n)) :
-        arbitraryNatural(exports, value);
+      exports.fir_numeric_make_natural(
+        Number(value & 0xffffffffn), Number(value >> 32n));
     equal(u64(exports.fir_ext_UInt64_ofNatLT(input, 0)), value,
       `UInt64.ofNatLT valid bound ${value}`);
   }
@@ -374,9 +375,9 @@ export async function checkResidentFixedWidth(bytes) {
       `USize.ofNatLT immediate ${value}`);
   }
   equal(exports.fir_ext_USize_ofNat(wideNatural) >>> 0, wide32,
-    "USize.ofNat promoted one-limb");
+    "USize.ofNat one-limb");
   equal(exports.fir_ext_USize_ofNatLT(wideNatural, 0) >>> 0, wide32,
-    "USize.ofNatLT promoted one-limb");
+    "USize.ofNatLT one-limb");
   const arbitraryUSizeNatural = arbitraryNatural(exports,
     (1n << 128n) | 0xfedcba9876543210n);
   equal(exports.fir_ext_USize_ofNat(arbitraryUSizeNatural) >>> 0,

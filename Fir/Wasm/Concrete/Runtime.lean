@@ -190,22 +190,22 @@ def BoxedScalarKind.semanticType : BoxedScalarKind → Lean.Expr
   | .float => LCNF.ImpureType.float
 
 /-- Whether the upstream type-specific boxing API permits Lean's tagged object
-representation. `UInt64`, `USize`, `Float32`, and `Float` are heap-only; their
+representation on wasm32. All kinds except `UInt8` and `UInt16` are heap-only; their
 generic box and unbox primitives always use an ordinary heap constructor. -/
 def BoxedScalarKind.allowsTaggedRepresentation : BoxedScalarKind → Bool
-  | .uint64 | .usize | .float32 | .float => false
-  | .uint8 | .uint16 | .uint32 => true
+  | .uint32 | .uint64 | .usize | .float32 | .float => false
+  | .uint8 | .uint16 => true
 
 @[simp] theorem BoxedScalarKind.allowsTaggedRepresentation_eq_true
     (kind : BoxedScalarKind) :
     kind.allowsTaggedRepresentation = true ↔
-      kind ≠ .uint64 ∧ kind ≠ .usize ∧ kind ≠ .float32 ∧ kind ≠ .float := by
+      kind ≠ .uint32 ∧ kind ≠ .uint64 ∧ kind ≠ .usize ∧ kind ≠ .float32 ∧ kind ≠ .float := by
   cases kind <;> simp [BoxedScalarKind.allowsTaggedRepresentation]
 
 @[simp] theorem BoxedScalarKind.allowsTaggedRepresentation_eq_false
     (kind : BoxedScalarKind) :
     kind.allowsTaggedRepresentation = false ↔
-      kind = .uint64 ∨ kind = .usize ∨ kind = .float32 ∨ kind = .float := by
+      kind = .uint32 ∨ kind = .uint64 ∨ kind = .usize ∨ kind = .float32 ∨ kind = .float := by
   cases kind <;> simp [BoxedScalarKind.allowsTaggedRepresentation]
 
 /-- Every concrete scalar lane carries exactly its semantic value at the W6

@@ -200,31 +200,45 @@ function ctorRuntime() {
   host.importFunction({ kind: "dec", amount: 1, check: false, objectFields: null })(boxed);
   assert.equal(host.importFunction({ kind: "isShared" })(boxed), 0);
 
-  const immediate = host.importFunction({ kind: "box", scalar: "uint32", result: "tobject" })(
-    host.encode("uint32", scalar("uint32", 0xffffffffn)));
+  const immediate = host.importFunction({ kind: "box", scalar: "uint16", result: "tobject" })(
+    host.encode("uint16", scalar("uint16", 0xffffn)));
   assert.equal(host.decode("tobject", immediate).kind, "tagged");
   assert.equal(host.importFunction({ kind: "isShared" })(immediate), 1);
 
-  assert.throws(
-    () => host.importFunction({ kind: "unbox", scalar: "uint64" })(
-      host.encode("tobject", tagged(41))),
-    (error) => error instanceof SemanticFault && error.fault.kind === "expectedScalar",
-  );
+  // On a 32-bit target every boxed UInt32 is a counted heap object.
+  for (const payload of [5n, 0xffffffffn]) {
+    const word = scalar("uint32", payload);
+    const boxedWord = host.importFunction({ kind: "box", scalar: "uint32", result: "tobject" })(
+      host.encode("uint32", word));
+    assert.equal(host.decode("tobject", boxedWord).kind, "heap");
+    assert.equal(host.importFunction({ kind: "isShared" })(boxedWord), 0);
+    assert.deepStrictEqual(host.decode("uint32",
+      host.importFunction({ kind: "unbox", scalar: "uint32" })(boxedWord)), word);
+  }
+
+  for (const type of ["uint32", "uint64"]) {
+    assert.throws(
+      () => host.importFunction({ kind: "unbox", scalar: type })(
+        host.encode("tobject", tagged(41))),
+      (error) => error instanceof SemanticFault && error.fault.kind === "expectedScalar",
+    );
+  }
 }
 
 {
   const host = new SemanticHost();
-  assert.deepStrictEqual(host.integer(2147483647n), tagged(2147483647n));
-  assert.deepStrictEqual(host.integer(-2147483648n), tagged(2147483648n));
-  const positive = host.integer(2147483648n);
-  const negative = host.integer(-2147483649n);
+  assert.deepStrictEqual(host.integer(1073741823n), tagged(1073741823n));
+  assert.deepStrictEqual(host.integer(-1073741824n), tagged(1073741824n));
+  assert.deepStrictEqual(host.integer(-1n), tagged(2147483647n));
+  const positive = host.integer(1073741824n);
+  const negative = host.integer(-1073741825n);
   assert.deepStrictEqual(host.liveCell(positive.location).object, {
     kind: "integer",
-    value: 2147483648n,
+    value: 1073741824n,
   });
   assert.deepStrictEqual(host.liveCell(negative.location).object, {
     kind: "integer",
-    value: -2147483649n,
+    value: -1073741825n,
   });
 }
 
@@ -243,10 +257,10 @@ function ctorRuntime() {
     );
     return host.decode("uint8", result).value;
   };
-  assert.equal(compare(-2147483648n, 0n), 1n);
-  assert.equal(compare(2147483647n, 0n), 0n);
-  assert.equal(compare(-2147483649n, 0n), 1n);
-  assert.equal(compare(2147483648n, 0n), 0n);
+  assert.equal(compare(-1073741824n, 0n), 1n);
+  assert.equal(compare(1073741823n, 0n), 0n);
+  assert.equal(compare(-1073741825n, 0n), 1n);
+  assert.equal(compare(1073741824n, 0n), 0n);
   assert.equal(host.world, 0);
   assert.deepStrictEqual(host.trace.map((event) => event.name),
     ["Int.decLt", "Int.decLt", "Int.decLt", "Int.decLt"]);

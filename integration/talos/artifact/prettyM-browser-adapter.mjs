@@ -20,14 +20,12 @@ const HEADER_BYTES = 32;
 const OBJECT_SLOT_BYTES = 4;
 const NATURAL_LIMB_BYTES = 8;
 const MAX_IMMEDIATE_PAYLOAD = 0x7fffffffn;
-const MAX_TAGGED_PAYLOAD = 0x7fffffffffffffffn;
-const MIN_SIGNED_32 = -0x80000000n;
-const MAX_SIGNED_32 = 0x7fffffffn;
+const MIN_IMMEDIATE_INTEGER = -0x40000000n;
+const MAX_IMMEDIATE_INTEGER = 0x3fffffffn;
 const MAX_UINT32 = 0xffffffff;
 const STRING_UTF8_MARKER = 1;
 const INTEGER_SIGN_MAGNITUDE_MARKER = 1;
 const LIVE_FLAGS = 2;
-const PERSISTENT_LIVE_FLAGS = 3;
 
 const KIND = Object.freeze({
   constructor: 1,
@@ -193,9 +191,6 @@ function naturalPlan(value) {
   if (value <= MAX_IMMEDIATE_PAYLOAD) {
     return { representation: "immediate", value, bytes: 0 };
   }
-  if (value <= MAX_TAGGED_PAYLOAD) {
-    return { representation: "tagged-box", value, bytes: 40 };
-  }
   const magnitude = limbs(value);
   return {
     representation: "natural",
@@ -206,12 +201,8 @@ function naturalPlan(value) {
 }
 
 function integerPlan(value) {
-  if (value >= MIN_SIGNED_32 && value <= MAX_SIGNED_32) {
-    const payload = BigInt.asUintN(32, value);
-    if (payload <= MAX_IMMEDIATE_PAYLOAD) {
-      return { representation: "immediate", value: payload, bytes: 0 };
-    }
-    return { representation: "tagged-box", value: payload, bytes: 40 };
+  if (value >= MIN_IMMEDIATE_INTEGER && value <= MAX_IMMEDIATE_INTEGER) {
+    return { representation: "immediate", value: BigInt.asUintN(31, value), bytes: 0 };
   }
   const negative = value < 0n;
   const magnitude = limbs(negative ? -value : value);
@@ -483,12 +474,7 @@ function readNatural(view, word, label) {
   const header = readHeader(view, physical, label);
   requireCondition(header.kind === KIND.natural,
     `${label} is not a Natural`);
-  if (header.persistent && header.aux0 === 1) {
-    requireCondition(header.aux1 === 1 && header.bytes === 40,
-      `${label} has a malformed tagged Natural`);
-    return view.getBigUint64(header.address + HEADER_BYTES, true);
-  }
-  requireCondition(!header.persistent && header.aux0 === 2 &&
+  requireCondition(header.aux0 === 2 &&
     header.aux1 > 0 &&
     header.bytes === align8(HEADER_BYTES + NATURAL_LIMB_BYTES * header.aux1),
   `${label} has a malformed multi-limb Natural`);
@@ -517,19 +503,6 @@ function encodeNumberPlan(plan, allocate, view) {
     return immediateWord(plan.value);
   }
   const address = allocate(plan.bytes);
-  if (plan.representation === "tagged-box") {
-    writeHeader(view, address, {
-      kind: KIND.natural,
-      flags: PERSISTENT_LIVE_FLAGS,
-      rc: 0,
-      bytes: plan.bytes,
-      aux0: 1,
-      aux1: 1,
-    });
-    view.setBigUint64(address + HEADER_BYTES,
-      BigInt.asUintN(64, plan.value), true);
-    return address;
-  }
   if (plan.representation === "natural") {
     writeHeader(view, address, {
       kind: KIND.natural,

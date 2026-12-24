@@ -348,9 +348,9 @@ theorem ImmediateNaturalPairRel.wasmWords_le_iff
   omega
 
 /-- The immediate `Nat.add` branch reuses the existing canonical natural
-constructor. Its result remains immediate when the sum fits and becomes the
-ordinary promoted persistent natural when it crosses `maxImmediatePayload`;
-the semantic heap is unchanged in both cases. -/
+constructor. When the sum fits, its result is immediate and the semantic heap
+is unchanged. A larger sum is an ordinary heap natural, covered by
+`allocateNatural_heap_liveHeapRel`. -/
 theorem LiveHeapRel.immediateNaturalAdd_refines
     {state result : MemoryState} {witness : RefinementWitness}
     {runtime : RuntimeState} {leftWord rightWord resultWord : Word32}
@@ -361,6 +361,7 @@ theorem LiveHeapRel.immediateNaturalAdd_refines
     (rightRelated : ValueRel witness .tobject (.word32 rightWord)
       (.object (.tagged right)))
     (both : BothImmediateNaturalWords leftWord rightWord)
+    (sumTagged : left.toNat + right.toNat ≤ maxTaggedPayload)
     (allocated :
       allocateNatural state (left.toNat + right.toNat) = .ok (result, resultWord)) :
     ∃ nextWitness,
@@ -381,11 +382,6 @@ theorem LiveHeapRel.immediateNaturalAdd_refines
     simpa using (ObjectRef.tagged.inj pair.rightReferenceEq).symm
   subst leftPayload
   subst rightPayload
-  have sumTagged : left.toNat + right.toNat ≤ maxTaggedPayload := by
-    have leftFits := pair.leftFits
-    have rightFits := pair.rightFits
-    unfold maxImmediatePayload maxTaggedPayload at *
-    omega
   have encoded :
       encodeTagged state (UInt64.ofNat (left.toNat + right.toNat)) =
         .ok (result, resultWord) := by

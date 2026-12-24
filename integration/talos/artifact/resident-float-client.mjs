@@ -12,7 +12,9 @@ function naturalValue(memory, physical) {
   if ((word & 1) === 1) return BigInt(word >>> 1);
   const view = new DataView(memory.buffer);
   equal(view.getUint32(word, true), 5, "natural object kind");
-  equal(view.getUint32(word + 16, true), 1, "one-limb natural marker");
+  equal(view.getUint32(word + 4, true), 2, "natural object flags");
+  equal(view.getUint32(word + 16, true), 2, "natural marker");
+  equal(view.getUint32(word + 20, true), 1, "one-limb natural size");
   return view.getBigUint64(word + 32, true);
 }
 

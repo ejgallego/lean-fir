@@ -37,9 +37,6 @@ function naturalValue(host, physical) {
   const word = physical >>> 0;
   if (host.classify(word) === "immediate") return host.decodeImmediate(word);
   const header = host.readHeader(word);
-  if (header.persistent && header.kind === 5 && header.aux0 === 1) {
-    return host.readU64(word + 32);
-  }
   return host.readNatural(word, header);
 }
 
@@ -330,7 +327,8 @@ export async function checkResidentNatArithmetic({ bytes, manifest }) {
       assert.equal(header.kind, 5);
       assert.equal(header.aux1, limbs);
       assert.equal(header.bytes, 32 + 8 * limbs, "noncanonical natural extent");
-      assert.equal(header.aux0, expected < (1n << 63n) ? 1 : 2);
+      assert.equal(header.aux0, 2);
+      assert.equal(header.persistent, false);
       assert.equal(header.aux2, 0);
       assert.equal(header.aux3, 0);
     }
@@ -382,8 +380,7 @@ export async function checkResidentNatArithmetic({ bytes, manifest }) {
     assert.equal(host.readHeader(result, false).live, false,
       "owned multi-limb remainder did not retire through the resident release path");
   };
-  // Promoted tagged values are persistent in this representation; require
-  // correct ordinary-result retirement, not an unsupported flat-arena promise.
+  // Require correct result retirement, not an unsupported flat-arena promise.
   for (let index = 0; index < 32; index++) recycle();
   release(recycledLeft); release(recycledRight);
 

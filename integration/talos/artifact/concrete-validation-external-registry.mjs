@@ -21,9 +21,9 @@ function naturalValue(host, value, context) {
 
 function integerValue(host, value, context) {
   if (value.kind === "tagged") {
-    assert.ok(value.payload >= 0n && value.payload <= 0xffffffffn,
+    assert.ok(value.payload >= 0n && value.payload <= 0x7fffffffn,
       `${context} immediate integer payload is out of range`);
-    return BigInt.asIntN(32, value.payload);
+    return BigInt.asIntN(31, value.payload);
   }
   assert.equal(value.kind, "heap", `${context} must be a tagged or heap integer`);
   return host.readInteger(host.addressOf(value.location));

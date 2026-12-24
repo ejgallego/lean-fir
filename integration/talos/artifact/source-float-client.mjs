@@ -6,27 +6,11 @@ const NATURAL_KIND = 5;
 const LIVE_FLAG = 2;
 const BIG_NATURAL_MARKER = 2;
 const MAX_IMMEDIATE = 0x7fffffffn;
-const MAX_PROMOTED = 0x7fffffffffffffffn;
 
 function encodeNatural(exports, value) {
   const natural = BigInt(value);
   assert.ok(natural >= 0n, "natural input must be nonnegative");
   if (natural <= MAX_IMMEDIATE) return Number(natural * 2n + 1n);
-  if (natural <= MAX_PROMOTED) {
-    const bytes = HEADER_BYTES + SLOT_BYTES;
-    const address = exports.fir_heap_alloc(bytes) >>> 0;
-    const view = new DataView(exports.memory.buffer);
-    for (let offset = 0; offset < bytes; offset += 4) {
-      view.setUint32(address + offset, 0, true);
-    }
-    view.setUint32(address, NATURAL_KIND, true);
-    view.setUint32(address + 4, LIVE_FLAG + 1, true);
-    view.setUint32(address + 12, bytes, true);
-    view.setUint32(address + 16, 1, true);
-    view.setUint32(address + 20, 1, true);
-    view.setBigUint64(address + HEADER_BYTES, natural, true);
-    return address;
-  }
   const limbs = [];
   let remaining = natural;
   while (remaining !== 0n) {

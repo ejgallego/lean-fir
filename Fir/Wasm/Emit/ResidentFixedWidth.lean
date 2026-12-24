@@ -341,7 +341,7 @@ def uint32Log2ClzFunction : Function := {
 
 /- Mirror upstream `lean_uint32_to_nat` through `lean_usize_to_nat`: values
 below the wasm32 immediate boundary box directly, while the high-bit arm
-retains the existing canonical promoted-Natural constructor. -/
+allocates a counted Natural object. -/
 def uint32ToNatFunction : Function := {
   name := externalName `UInt32.toNat
   params := #[(valueParam, .uint32)]

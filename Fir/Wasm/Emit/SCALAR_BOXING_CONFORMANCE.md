@@ -4,6 +4,10 @@ Audit date: 2026-08-26.  Reference toolchain: Lean 4.33.0 at
 `d8b18978322de05a8f3dba51ef03cf5461676c17`.  FIR target contract:
 `wasm32-lean64`.
 
+Update 2026-12-24: the boxed forms of `UInt32` and `USize` now follow the
+32-bit rules of `lean.h`. Both always use an ordinary counted heap object. The
+rows below are updated; the probe and findings are the original audit.
+
 ## Scope
 
 Lean's final impure LCNF has exactly seven scalar types that may reach the
@@ -30,9 +34,9 @@ compiler-emitted result-kind spelling.
 |---|---|---|---|---|---|
 | `UInt8` | `tagged` | generic `lean_box` / `lean_unbox`; always tagged | tagged | box/unbox, zero-import | conformant |
 | `UInt16` | `tagged` | generic `lean_box` / `lean_unbox`; always tagged | tagged | generic `tobject` and exact `tagged` boxes share one physical-body factory; both close with zero imports | generation conformant; alias proof pending |
-| `UInt32` | `tobject` | `lean_box_uint32`; tagged on Lean64 | semantic tag; direct wasm32 immediate or persistent promoted tag | box/unbox, zero-import | conformant for the named `wasm32-lean64` contract |
+| `UInt32` | `tobject` | `lean_box_uint32`; tagged on Lean64 | ordinary heap box, as on a 32-bit host | box/unbox, zero-import | conformant |
 | `UInt64` | `object` | `lean_box_uint64`; always ordinary heap | ordinary heap box | generic `tobject` and exact `object` boxes share one physical-body factory; both close with zero imports | generation conformant; generic helper contract-proved, alias proof pending |
-| `USize` | `tobject` | `lean_box_usize`; always ordinary heap | current main still uses the payload/tag split | no box/unbox helper | confirmed shared semantic gap plus W7 gap |
+| `USize` | `tobject` | `lean_box_usize`; always ordinary heap | ordinary heap box | box/unbox, zero-import | conformant |
 | `Float32` | `object` | `lean_box_float32`; always ordinary heap | semantic box is heap-only; W6 resident-box refinement pending | bit-exact heap box/unbox, zero-import | generation conformant; proof pending |
 | `Float` | `object` | `lean_box_float`; always ordinary heap | semantic box is heap-only; resident proof remains separate | box/unbox, zero-import | generation-ready; W6 theorem remains separate |
 
@@ -42,12 +46,11 @@ and `UInt16`.  It selects the five type-specific APIs for the other families.
 allocate unconditionally.  `lean_box_uint32` is target-dependent: it tags on a
 64-bit host and allocates on a 32-bit host.
 
-FIR deliberately transports captured Lean64 semantics over wasm32 addresses.
-Consequently, high `UInt32` tags use a persistent promoted-natural object in
-linear memory.  This is a representation bridge covered by the refinement
-witness, not a claim that FIR matches upstream's native wasm32 C layout.  The
-separate `FIR-BUG-wasm-none-usize-target-width-contract` card records that
-target-model boundary.
+FIR uses the 32-bit choices: `UInt32` boxes are allocated, `Nat` is immediate
+up to `2^31 - 1`, and `Int` is immediate in `[-2^30, 2^30)`. See
+`FIR-BUG-wasm-none-bits32-number-representation`. The separate
+`FIR-BUG-wasm-none-usize-target-width-contract` card records the width of
+`USize`.
 
 ## Executable probe
 

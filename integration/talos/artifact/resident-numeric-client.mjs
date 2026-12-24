@@ -33,9 +33,6 @@ function naturalValue(host, physical) {
   const word = physical >>> 0;
   if (host.classify(word) === "immediate") return host.decodeImmediate(word);
   const header = host.readHeader(word);
-  if (header.persistent && header.kind === 5 && header.aux0 === 1) {
-    return host.readU64(word + 32);
-  }
   return host.readNatural(word, header);
 }
 
@@ -43,12 +40,9 @@ function integerValue(host, physical) {
   synchronize(host);
   const word = physical >>> 0;
   if (host.classify(word) === "immediate") {
-    return BigInt.asIntN(32, host.decodeImmediate(word));
+    return BigInt.asIntN(31, host.decodeImmediate(word));
   }
   const header = host.readHeader(word);
-  if (header.persistent && header.kind === 5 && header.aux0 === 1) {
-    return BigInt.asIntN(32, host.readU64(word + 32));
-  }
   return host.readInteger(word, header);
 }
 

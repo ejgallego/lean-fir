@@ -905,9 +905,9 @@ theorem BoxedScalarKind.allowsTaggedRepresentation_of_unbox_tagged_eq_ok
       (.object (.tagged payload)) = .ok value) :
     kind.allowsTaggedRepresentation = true := by
   cases kind with
-  | uint8 | uint16 | uint32 => rfl
-  | uint64 | usize | float32 | float =>
-      simp only [BoxedScalarKind.semanticType, unbox_tagged_uint64,
+  | uint8 | uint16 => rfl
+  | uint32 | uint64 | usize | float32 | float =>
+      simp only [BoxedScalarKind.semanticType, unbox_tagged_uint32, unbox_tagged_uint64,
         unbox_tagged_usize, unbox_tagged_float32, unbox_tagged_float,
         reduceCtorEq] at unboxed
 
@@ -932,8 +932,7 @@ theorem LiveHeapRel.readBoxedScalar_tagged_refines
     cases kind with
     | uint8 => exact unbox_tagged_uint8 runtime payload
     | uint16 => exact unbox_tagged_uint16 runtime payload
-    | uint32 => exact unbox_tagged_uint32 runtime payload
-    | uint64 | usize | float32 | float =>
+    | uint32 | uint64 | usize | float32 | float =>
         simp [BoxedScalarKind.allowsTaggedRepresentation] at allowed
   have valueRelated := BoxedScalar.valueRel witness
     (BoxedScalar.ofPayload kind payload)

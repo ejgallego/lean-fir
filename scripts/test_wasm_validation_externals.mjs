@@ -771,11 +771,15 @@ for (const { typeName, width, decode, encode, wrongValue } of fixedWidthFamilies
   const toNatCases = width === 64
     ? [
         [0n, false],
-        [0x7fffffffffffffffn, false],
+        [0x7fffffffn, false],
+        [0x80000000n, true],
+        [0x7fffffffffffffffn, true],
         [0x8000000000000000n, true],
         [max, true],
       ]
-    : [[0n, false], [max, false]];
+    : width === 32
+      ? [[0n, false], [0x7fffffffn, false], [0x80000000n, true], [max, true]]
+      : [[0n, false], [max, false]];
   for (const [input, allocates] of toNatCases) {
     const host = new SemanticHost();
     const inputValue = encode(input);
@@ -954,7 +958,7 @@ for (const {
     const result = invoke(
       validationExternalRegistry[name], host, [inputValue]);
     assert.equal(integerValue(host, result, `${name} result`), input);
-    const allocates = input < -0x80000000n || input > 0x7fffffffn;
+    const allocates = input < -0x40000000n || input > 0x3fffffffn;
     assert.equal(host.nextLocation, frontier + (allocates ? 1 : 0));
     assert.equal(decode(inputValue, `${name} retained input`), input);
   }
