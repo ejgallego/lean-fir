@@ -1015,7 +1015,7 @@ private theorem retHeight (ctx : CheckContext) : ReturnTail ctx [.ret] := by
     | false => simp [checkInstruction,matched,bind,Except.bind] at first
     | true =>
       have eq : op = {fallthrough := none} := by
-        simp [checkInstruction,matched, bind,Except.bind,pure,Except.pure] at first
+        simp [checkInstruction,matched,pure,Except.pure] at first
         exact first.symm
       subst op
       cases ok
@@ -1281,14 +1281,6 @@ structure DirectTailCallTransferLaws (function : Function) (loopLabel : FVarId) 
       (restartInstructions function loopLabel) = .ok after ∧
       FlowAgreementExcept loopLabel before after
 
-private theorem transferBind {α β : Type} {act : Except SymbolicError α}
-    {k : α → Except SymbolicError β} {b : β}
-    (ok : (act >>= k) = .ok b) : ∃ a, act = .ok a ∧ k a = .ok b := by
-  cases act with
-  | error => cases ok
-  | ok a => exact ⟨a,rfl,ok⟩
-
-
 /-- A block accepts the same normal flow after its body is rewritten.
 Only branches to the enclosing restart may be added. -/
 theorem blockTransfer {context : CheckContext} {stack : Option OperandStack}
@@ -1350,10 +1342,10 @@ theorem ifElseTransfer {context : CheckContext} {stack : Option OperandStack}
     ∃ after, checkInstruction context stack (.ifElse l' r') = .ok after ∧
       FlowAgreementExcept loopLabel before after := by
   rw [checkInstruction] at ok
-  obtain ⟨input,cond,ok⟩ := transferBind ok
-  obtain ⟨a,ha,ok⟩ := transferBind ok
-  obtain ⟨b,hb,ok⟩ := transferBind ok
-  obtain ⟨merged,hm,ok⟩ := transferBind ok
+  obtain ⟨input,cond,ok⟩ := checkBind ok
+  obtain ⟨a,ha,ok⟩ := checkBind ok
+  obtain ⟨b,hb,ok⟩ := checkBind ok
+  obtain ⟨merged,hm,ok⟩ := checkBind ok
   obtain ⟨a',ha',ra⟩ := left _ _ ha
   obtain ⟨b',hb',rb⟩ := right _ _ hb
   simp only [checkInstruction,cond,ha',hb',← ra.1,← rb.1,hm,bind,Except.bind,pure,Except.pure]
@@ -1438,6 +1430,49 @@ private theorem freshIfElse_bodies {loopLabel : FVarId}
   · change (boundLabels elseBody).any (sameFVar loopLabel) = false
     exact thenElse.2
 
+
+
+/-- The surrounding loop provides the restart target, the validated
+index resolves the self-call, and the parameter and local rows keep
+their declared kinds under the new label. -/
+private theorem entryRestart (m : Module) (f : Function) (member : f ∈ m.functions.toList)
+    (valid : validateModule m = .ok ()) :
+    RestartContextValid f (freshLoopLabel f) (insideRestart m f) := by
+  have unique := localNamesNodup_of_validateFunction m f
+    (validateFunction_ok_of_validateModule m f valid member)
+  have lookup := validationContext_localKind_of_nodup m.checkIndex m f
+    [⟨freshLoopLabel f, some []⟩] unique
+  refine ⟨?_,checkIndex_self_of_validateModule m f valid member,rfl,?_,?_⟩
+  · simp [CheckContext.findLabel?]
+  · intro p mem
+    exact lookup _ (by rw [Array.toList_append]; exact List.mem_append_left _ mem)
+  · intro x mem
+    exact lookup _ (by rw [Array.toList_append]; exact List.mem_append_right _ mem)
+
+private theorem restartTransfer {ctx : CheckContext} {f : Function} {label : FVarId}
+    {stk : Option OperandStack} {fl : Flow} {tail : List Instruction}
+    (returns : ReturnTail ctx tail)
+    (valid : RestartContextValid f label ctx)
+    (ok : checkInstructions ctx stk (.call (.declaration f.name) :: tail) = .ok fl)
+    (restart : (∀ actual, stk = some actual →
+      stackMatches actual (f.params.toList.map Prod.snd) = true) →
+      checkInstructions ctx stk (restartInstructions f label) =
+        .ok {fallthrough := none, branches := if stk.isSome then [label] else []}) :
+    ∃ after, checkInstructions ctx stk (restartInstructions f label) = .ok after ∧
+      FlowAgreementExcept label fl after := by
+  obtain ⟨rfl, args⟩ := tailArguments valid.2.1 valid.2.2.1 returns ok
+  refine ⟨_,restart args,rfl,?_⟩
+  intro n different
+  cases stk <;> simp [different]
+
+private theorem closeRestart {label : FVarId} {before after : Flow}
+    (closed : before.branches = []) (agrees : FlowAgreementExcept label before after) :
+    ∀ b ∈ after.branches, b.name = label.name := by
+  intro b member
+  apply Classical.byContradiction
+  intro different
+  have escaped := (agrees.2 b.name different).mpr (List.mem_map.mpr ⟨_,member,rfl⟩)
+  simp [closed] at escaped
 
 
 end Fir.Wasm.Emit.TailCall
