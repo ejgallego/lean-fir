@@ -14,7 +14,9 @@ open Fir.LeanIR
 variable {s : MemoryState} {m : AddrMap} {a : Word32} {hdr : Header}
   {c : Spec.HeapCell .bits32} {tables : ClosureTables}
 
-private theorem closure_words {kinds : List AbiKind} {xs : List (Spec.Value .bits32)}
+/-- The shared-call retain pass and recursive release traverse these same
+words in capture order. Erased slots carry zero. -/
+theorem closure_words {kinds : List AbiKind} {xs : List (Spec.Value .bits32)}
     {start : Nat} (len : kinds.length = xs.length)
     (fields : ∀ (i : Nat) k v, kinds[i]? = some k → xs[i]? = some v →
       k.isObjectField = true ∧
