@@ -18,6 +18,13 @@ structure Cut (a : WordSize) where
 inductive Instruction (m : Module) (base : List Location) : State a → Cut a → Cut a → Prop where
   | data {rt sc fr γ δ k} : DataRule m base rt fr sc γ δ k →
       Instruction m base ⟨.code sc k,fr,rt⟩ ⟨γ,noSlots⟩ ⟨δ,noSlots⟩
+  | framedRetain {rt sc fr γ δ x n k check o} {v : Value a} :
+      Operand γ sc x v → v.matchesType .tobject → 0 < n → (check || v.loc?.isSome) →
+      Destination m base rt.heap sc fr δ →
+      (codeRoots m fr δ base).owned.Perm (tokens v n ++ (codeRoots m fr γ base).owned) →
+      (∀ i, (∃ j, o i j) → v.loc? ≠ some i) →
+      (∀ i ∈ (codeRoots m fr δ base).borrowed, i ∈ (codeRoots m fr γ base).borrowed) →
+      Instruction m base ⟨.code sc (.inc x n check false k),fr,rt⟩ ⟨γ,o⟩ ⟨δ,o⟩
   | control {rt ctrl fr γ δ o} : ControlRule m base rt γ δ o ctrl fr →
       Instruction m base ⟨ctrl,fr,rt⟩ ⟨γ,o⟩ ⟨δ,o⟩
   | host {rt fr γ} (q : Request a) : HostRule m q →
@@ -27,12 +34,196 @@ inductive Instruction (m : Module) (base : List Location) : State a → Cut a �
   | finish {v mode rt γ δ} :
       Instruction m base ⟨.ret v mode,[],rt⟩ ⟨γ,noSlots⟩ ⟨δ,noSlots⟩
 
+private theorem retainsResultAt {sc : Scope a} {fr : List (Frame a)} {rt : Runtime a}
+    {body : Code} {γ : Locals a} {o : OpenSlots} {x : FVarId} {n : Nat} {check : Bool}
+    {v : Value a} (ok : Owned m ⟨.code sc body,fr,rt⟩ γ o base)
+    (op : Operand γ sc x v) (obj : v.matchesType .tobject) (pos : 0 < n)
+    (guarded : check || v.loc?.isSome) : ∃ h, retains rt.heap v n check = .ok h := by
+  cases v with
+  | scalar => contradiction
+  | erased =>
+    simp [Value.loc?] at guarded
+    simp [retains,ensure,pos,guarded]; exact ⟨_,rfl⟩
+  | object ref =>
+    cases ref with
+    | tagged =>
+      simp [Value.loc?] at guarded
+      simp [retains,ensure,pos,guarded]; exact ⟨_,rfl⟩
+    | heap l =>
+      obtain ⟨c,cell,lc⟩ := ok.live op.live (i := l) rfl
+      simp [retains,ensure,pos,live_of cell lc,bind,Except.bind]; exact ⟨_,rfl⟩
+
+private theorem retainCodeStep {out : State a} {sc : Scope a} {fr : List (Frame a)}
+    {rt : Runtime a} {body : Code}
+    (run : runCode m policy ⟨.code sc body,fr,rt⟩ sc body = .ok out) :
+    advance m policy oracle ⟨.code sc body,fr,rt⟩ = .ok (.inr out) := by
+  simp only [advance,run]; rfl
+
+private theorem retainFacts (c : HeapCell a) (n : Nat) :
+    (c.retain n).live = c.live ∧ (c.retain n).object = c.object ∧
+      (c.persistent → (c.retain n).persistent) ∧
+      (c.frozen → (c.retain n).frozen) := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · unfold HeapCell.retain
+    split
+    · rfl
+    · split <;> rfl
+  · unfold HeapCell.retain
+    split
+    · rfl
+    · split <;> rfl
+  · intro persistent
+    unfold HeapCell.retain
+    simp [persistent]
+  · intro frozen
+    unfold HeapCell.retain
+    simp [frozen]
+
+private theorem slotCount_retainRun {h k : Heap a} {v : Value a} {n : Nat} {check : Bool}
+    (run : retains h v n check = .ok k) (o : OpenSlots) (i : Location) :
+    slotCount k o i = slotCount h o i := by
+  unfold retains at run
+  obtain ⟨_,_,run⟩ := bind_ok run
+  cases v with
+  | scalar => contradiction
+  | erased =>
+    obtain ⟨_,_,run⟩ := bind_ok run
+    cases run; rfl
+  | object ref =>
+    cases ref with
+    | tagged =>
+      obtain ⟨_,_,run⟩ := bind_ok run
+      cases run; rfl
+    | heap l =>
+      obtain ⟨c,cell,finish⟩ := bind_ok run
+      obtain ⟨old,live⟩ := live_ok cell
+      cases finish
+      have row : outgoing o l i (some c) = outgoing o l i (some (c.retain n)) := by
+        change (if c.live then
+          (List.range c.object.fields.size).countP (fun j => !o l j && c.object.fields[j]?.bind Value.loc? == some i)
+          else 0) = (if (c.retain n).live then
+          (List.range (c.retain n).object.fields.size).countP
+            (fun j => !o l j && (c.retain n).object.fields[j]?.bind Value.loc? == some i)
+          else 0)
+        have facts := retainFacts c n
+        rw [facts.1]
+        have fieldsSame := congrArg HeapObject.fields facts.2.1
+        rw [fieldsSame]
+      have eq := slot_replace (i := l) (l := i) (p := o) (o := o)
+        old (c.retain n) (fun _ _ => rfl)
+      rw [row] at eq
+      omega
+
+private theorem retainFrameCell {h k : Heap a} {v : Value a} {n : Nat} {check : Bool}
+    {i : Location} (run : retains h v n check = .ok k) (away : v.loc? ≠ some i) :
+    k[i]? = h[i]? := by
+  unfold retains at run
+  obtain ⟨_,_,run⟩ := bind_ok run
+  cases v with
+  | scalar => contradiction
+  | erased =>
+    obtain ⟨_,_,run⟩ := bind_ok run
+    cases run; rfl
+  | object ref =>
+    cases ref with
+    | tagged =>
+      obtain ⟨_,_,run⟩ := bind_ok run
+      cases run; rfl
+    | heap l =>
+      obtain ⟨c,cell,finish⟩ := bind_ok run
+      cases finish
+      have ne : l ≠ i := by
+        intro same
+        apply away
+        simp [Value.loc?,same]
+      simp [ne]
+
+private theorem retainPreservesCell {h k : Heap a} {v : Value a} {n : Nat} {check : Bool}
+    {i : Location} {c : HeapCell a}
+    (run : retains h v n check = .ok k) (old : h[i]? = some c) (live : c.live) :
+    ∃ d, k[i]? = some d ∧ d.live ∧ d.object = c.object ∧
+      (c.persistent → d.persistent) ∧ (c.frozen → d.frozen) := by
+  unfold retains at run
+  obtain ⟨_,_,run⟩ := bind_ok run
+  cases v with
+  | scalar => contradiction
+  | erased =>
+    obtain ⟨_,_,run⟩ := bind_ok run
+    cases run; exact ⟨c,old,live,rfl,fun p => p,fun f => f⟩
+  | object ref =>
+    cases ref with
+    | tagged =>
+      obtain ⟨_,_,run⟩ := bind_ok run
+      cases run; exact ⟨c,old,live,rfl,fun p => p,fun f => f⟩
+    | heap l =>
+      obtain ⟨d,cell,finish⟩ := bind_ok run
+      obtain ⟨oldD,liveD⟩ := live_ok cell
+      cases finish
+      by_cases same : l = i
+      · subst l
+        rw [old] at oldD
+        cases oldD
+        have facts := retainFacts c n
+        have lt := (Array.getElem?_eq_some_iff.mp old).choose
+        refine ⟨c.retain n,?_,by rw [facts.1,live],facts.2.1,facts.2.2.1,facts.2.2.2⟩
+        simp [lt]
+      · exact ⟨c,by simp [same,old],live,rfl,
+          fun p => p,fun f => f⟩
+
+theorem DataRule.retainProgressAt (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
+    {sc : Scope a} {fr : List (Frame a)} {rt : Runtime a} {γ δ : Locals a}
+    {o : OpenSlots} {x : FVarId} {n : Nat} {k : Code} {v : Value a} {check : Bool}
+    (ok : Owned m ⟨.code sc (.inc x n check false k),fr,rt⟩ γ o base)
+    (op : Operand γ sc x v) (obj : v.matchesType .tobject) (pos : 0 < n)
+    (guard : check || v.loc?.isSome) (dest : Destination m base rt.heap sc fr δ)
+    (move : (codeRoots m fr δ base).owned.Perm
+      (tokens v n ++ (codeRoots m fr γ base).owned))
+    (away : ∀ i, (∃ j, o i j) → v.loc? ≠ some i)
+    (borrowKeep : ∀ i ∈ (codeRoots m fr δ base).borrowed,
+      i ∈ (codeRoots m fr γ base).borrowed) :
+    Progress m base policy oracle ⟨.code sc (.inc x n check false k),fr,rt⟩ γ δ o o := by
+  obtain ⟨h,act⟩ := retainsResultAt ok op obj pos guard
+  have post : Maintained m h o (codeRoots m fr δ base).shares := by
+    rw [tokenShares move]; exact ok.heap.maintained.retain act
+  have rights : Permissions h o (codeRoots m fr δ base) := by
+    refine ⟨?_, ?_⟩
+    · intro i mem
+      rcases ok.heap.permissions.borrow i (borrowKeep i mem) with own | edge | permanent
+      · exact .inl (move.mem_iff.mpr (List.mem_append_right _ own))
+      · obtain ⟨j,c,b,w,old,live,field,closed,points⟩ := edge
+        obtain ⟨d,new,newLive,shape,_,_⟩ := retainPreservesCell act old live
+        exact .inr (.inl ⟨j,d,b,w,new,newLive,by rw [shape]; exact field,closed,points⟩)
+      · obtain ⟨c,old,live,kind⟩ := permanent
+        obtain ⟨d,new,newLive,_,persistent,frozen⟩ := retainPreservesCell act old live
+        exact .inr (.inr ⟨d,new,newLive,kind.elim (fun p => Or.inl (persistent p))
+          (fun f => Or.inr (frozen f))⟩)
+    intro i j opened
+    obtain ⟨one,empty,unloaned,fields⟩ := ok.heap.permissions.openSlot i j opened
+    have count : (codeRoots m fr δ base).owned.count i =
+        (codeRoots m fr γ base).owned.count i := by
+      have eq := congrFun (tokenShares move) i
+      simpa [Roots.shares,pay,away i ⟨j,opened⟩] using eq
+    have keepCell : h[i]? = rt.heap[i]? :=
+      retainFrameCell act (away i ⟨j,opened⟩)
+    refine ⟨by rw [count]; exact one,
+      by rw [slotCount_retainRun act o i]; exact empty,
+      fun mem => unloaned (borrowKeep i mem), fun c get => ?_⟩
+    exact fields c (keepCell.symm.trans get)
+  let out : State a := ⟨.code sc k,fr,{rt with heap := h}⟩
+  refine progress_more (next := out) wf adm ok (retainCodeStep ?_) (dest.aligned k) ?_ rights
+  · simp only [runCode,op.lookup,bind,Except.bind,act]; rfl
+  · refine ⟨rfl,?_⟩
+    intro u eq
+    rw [op.lookup] at eq; cases eq; exact tokenShares move
+
 theorem Instruction.progress {src dst : Cut a} (rule : Instruction m base st src dst)
     (wf : m.WF a) (adm : ExternalOracle.Admissible m oracle)
     (pre : Owned m st src.vars src.slots base) :
     Progress m base policy oracle st src.vars dst.vars src.slots dst.slots := by
   cases rule with
   | data r => exact r.progress wf adm pre
+  | framedRetain op obj pos guard dest move away borrowKeep =>
+    exact DataRule.retainProgressAt wf adm pre op obj pos guard dest move away borrowKeep
   | control r => exact r.progress wf adm pre
   | host q r => exact r.progress wf adm pre
   | ground r => exact r.progress wf adm pre
