@@ -199,4 +199,99 @@ theorem externalImport_targetStep_oracle_panic
     simpa [classifyHeapTrap, viewEvents, failureStored', runtimePreserved] using classified
   simp [targetStepWithTerminal, imported, failed, classified']
 
+/-- A source refusal and `OracleRel` supply the target oracle reply needed by
+the concrete imported-call theorem. No target-side reply equation is assumed
+by the caller. -/
+theorem externalImport_targetStep_of_oracleRel_refusal
+    {m : Fir.LeanIR.Spec.Module} {H : HeapRelation}
+    {src : Fir.LeanIR.Spec.ExternalOracle .bits32} {oracle : TargetOracle}
+    {rt : Fir.LeanIR.Spec.Runtime .bits32} {q : Fir.LeanIR.Spec.Request .bits32}
+    {am : AddrMap}
+    (services : HostServices) (trapLaw : ExternalOracleTrapLaw services oracle)
+    (module : Wasm.Module) (env : Wasm.HostEnv Host)
+    (terminal : Wasm.Store Host → List Wasm.Value → HostedOutcome)
+    (id : Nat) (imp : Wasm.ImportDecl) (operation : ExternalOperation)
+    (resultKind : AbiKind) (store : Wasm.Store Host)
+    (locals : Wasm.Locals) (physicalArgs below : List Wasm.Value)
+    (concreteArgs : List LaneValue) (reason : String)
+    (rest : Wasm.Program) (frames : List FirTalos.Correctness.StructuredWasmFrame)
+    (stepIndex : Nat)
+    (related : OracleRel m H src oracle)
+    (well : q.wellFormed m)
+    (heap : H rt.heap store.host.runtime.heap am)
+    (world : store.host.runtime.world = rt.world)
+    (args : TraceRel (SpecValueRel am)
+      (concreteArgs.toArray.map ConcreteValue.ofLaneValue) q.args)
+    (sourceReply : src q rt.heap rt.world = .refuse reason)
+    (name : operation.name = q.name)
+    (hostUsesOracle : store.host.externals = externalImplOfOracle oracle)
+    (imported : module.imports[id]? = some imp)
+    (selected : env.funcs[id]? = some (externalFn operation resultKind))
+    (arity : imp.params.length = physicalArgs.length)
+    (stack : locals.values = physicalArgs.reverse ++ below)
+    (decoded : decodePhysicalLanes 0 operation.signature.params.toList physicalArgs =
+      .ok concreteArgs) :
+    targetStepWithTerminal hostedAtomic (fun s => s.host.runtime.trace) terminal
+      (classifyHeapTrap (viewEvents (fun events => events)) (services.trap oracle))
+      module env stepIndex ⟨store, .running locals (.call id :: rest), frames⟩ =
+    .inl (.definedFail store.host.runtime.trace store.host.runtime.world
+      (.externalRefusal operation.name reason)) := by
+  have targetReply := related q rt.heap store.host.runtime.heap am
+    (concreteArgs.toArray.map ConcreteValue.ofLaneValue) rt.world well heap args
+  rw [sourceReply] at targetReply
+  have oracleReply : oracle operation.name
+      (concreteArgs.toArray.map ConcreteValue.ofLaneValue)
+      store.host.runtime.heap store.host.runtime.world = .refuse reason := by
+    simpa [name, world] using targetReply
+  exact externalImport_targetStep_oracle_refusal services oracle trapLaw module env terminal
+    id imp operation resultKind store locals physicalArgs below concreteArgs reason rest frames
+    stepIndex hostUsesOracle oracleReply imported selected arity stack decoded
+
+/-- A source panic and `OracleRel` supply the target oracle reply needed by
+the concrete imported-call theorem. No target-side reply equation is assumed
+by the caller. -/
+theorem externalImport_targetStep_of_oracleRel_panic
+    {m : Fir.LeanIR.Spec.Module} {H : HeapRelation}
+    {src : Fir.LeanIR.Spec.ExternalOracle .bits32} {oracle : TargetOracle}
+    {rt : Fir.LeanIR.Spec.Runtime .bits32} {q : Fir.LeanIR.Spec.Request .bits32}
+    {am : AddrMap}
+    (services : HostServices) (trapLaw : ExternalOracleTrapLaw services oracle)
+    (module : Wasm.Module) (env : Wasm.HostEnv Host)
+    (terminal : Wasm.Store Host → List Wasm.Value → HostedOutcome)
+    (id : Nat) (imp : Wasm.ImportDecl) (operation : ExternalOperation)
+    (resultKind : AbiKind) (store : Wasm.Store Host)
+    (locals : Wasm.Locals) (physicalArgs below : List Wasm.Value)
+    (concreteArgs : List LaneValue) (message : String)
+    (rest : Wasm.Program) (frames : List FirTalos.Correctness.StructuredWasmFrame)
+    (stepIndex : Nat)
+    (related : OracleRel m H src oracle)
+    (well : q.wellFormed m)
+    (heap : H rt.heap store.host.runtime.heap am)
+    (world : store.host.runtime.world = rt.world)
+    (args : TraceRel (SpecValueRel am)
+      (concreteArgs.toArray.map ConcreteValue.ofLaneValue) q.args)
+    (sourceReply : src q rt.heap rt.world = .panic message)
+    (name : operation.name = q.name)
+    (hostUsesOracle : store.host.externals = externalImplOfOracle oracle)
+    (imported : module.imports[id]? = some imp)
+    (selected : env.funcs[id]? = some (externalFn operation resultKind))
+    (arity : imp.params.length = physicalArgs.length)
+    (stack : locals.values = physicalArgs.reverse ++ below)
+    (decoded : decodePhysicalLanes 0 operation.signature.params.toList physicalArgs =
+      .ok concreteArgs) :
+    targetStepWithTerminal hostedAtomic (fun s => s.host.runtime.trace) terminal
+      (classifyHeapTrap (viewEvents (fun events => events)) (services.trap oracle))
+      module env stepIndex ⟨store, .running locals (.call id :: rest), frames⟩ =
+    .inl (.definedFail store.host.runtime.trace store.host.runtime.world (.panic message)) := by
+  have targetReply := related q rt.heap store.host.runtime.heap am
+    (concreteArgs.toArray.map ConcreteValue.ofLaneValue) rt.world well heap args
+  rw [sourceReply] at targetReply
+  have oracleReply : oracle operation.name
+      (concreteArgs.toArray.map ConcreteValue.ofLaneValue)
+      store.host.runtime.heap store.host.runtime.world = .panic message := by
+    simpa [name, world] using targetReply
+  exact externalImport_targetStep_oracle_panic services oracle trapLaw module env terminal
+    id imp operation resultKind store locals physicalArgs below concreteArgs message rest frames
+    stepIndex hostUsesOracle oracleReply imported selected arity stack decoded
+
 end FirTalos.HostedSteps
