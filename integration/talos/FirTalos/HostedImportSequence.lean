@@ -11,7 +11,7 @@ through the actual hosted Wasm machine, preserving the stack below the argument.
 
 namespace FirTalos.HostedSteps
 
-open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract
+open Lean Fir.LeanIR Fir.Compiler Fir.Compiler.Contract Fir.Compiler.Simulation
 open Fir.Wasm Fir.Wasm.Concrete
 open FirTalos.Concrete FirTalos.GenericTargetMachine FirTalos.HostedTrace
 open private resultLane from FirTalos.HostedOracleRelated
@@ -26,12 +26,53 @@ private theorem decode_singleton (k : AbiKind) (a : LaneValue)
   rw [decodePhysicalLanes, decoded]
   rfl
 
+private theorem checked_return {v : Spec.Value .bits32} {ty : ImpureType}
+    (typed : v.matchesType ty = true) : Spec.checkedValue v ty = .ok v := by
+  cases ty with
+  | erased | void =>
+    cases v with
+    | object o => cases o <;> contradiction
+    | scalar s => cases s <;> contradiction
+    | erased => rfl
+  | _ =>
+    simp [Spec.checkedValue, Spec.ensure, typed, bind, Except.bind, pure, Except.pure]
+    rintro (h | h) <;> contradiction
+
+private theorem external_run
+    {m : Spec.Module} {src : Spec.ExternalOracle .bits32} {rt : Spec.Runtime .bits32}
+    {q : Spec.Request .bits32} {caller : Spec.Roots} {o : Spec.OpenSlots}
+    {v : Spec.Value .bits32} {h' : Spec.Heap .bits32} {w' : Nat} {report : Option String}
+    {xs : Array (Spec.ObservableValue .bits32)} {r : Spec.ObservableValue .bits32}
+    (well : q.wellFormed m)
+    (reply : src q rt.heap rt.world = .ok v h' w' report)
+    (post : Spec.LeafPost m rt caller q o v h' w' report)
+    (inputs : q.args.mapM (Spec.observe rt.heap) = .ok xs)
+    (output : Spec.observe h' v = .ok r) :
+    Spec.external src q rt = .ok
+      ({ rt with heap := h', world := w', trace := rt.trace.push ⟨q.name,xs,r,w',report⟩ }, v) := by
+  have size := post.monotone
+  have checked := checked_return post.typed
+  by_cases priv : (!q.publicIO) = true
+  · have same := post.privateWorld priv
+    simp [Spec.external, well.1, reply, checked, Spec.ensure, size, priv, same,
+      inputs, output, bind, Except.bind, pure, Except.pure]
+  · simp [Spec.external, well.1, reply, checked, Spec.ensure, size, priv,
+      inputs, output, bind, Except.bind, pure, Except.pure]
+
+private theorem visible_call
+    {m : Spec.Module} {q : Spec.Request .bits32} {report : Option String}
+    {xs : Array (Spec.ObservableValue .bits32)} {r : Spec.ObservableValue .bits32}
+    {w : Nat} (well : q.wellFormed m) (visible : (q.publicIO || report.isSome) = true) :
+    Spec.isPublic m (⟨q.name, xs, r, w, report⟩ : Spec.Event .bits32) = true := by
+  obtain ⟨panic, d, found, ext, _, _, pubIO, _⟩ := well
+  simpa [Spec.isPublic, found, ext, panic, pubIO, Bool.or_comm] using visible
+
 /-- A source derivation for a chain of unary imports with an observable result
 on every call. The syntactic suffix of the target program and the initial
 time and store are independent of this relation. -/
 inductive PublicCalls (m : Spec.Module) (src : Spec.ExternalOracle .bits32)
     (wm : Wasm.Module) (env : Wasm.HostEnv Host) :
-    Spec.Runtime .bits32 → Spec.Value .bits32 → List Nat →
+    Spec.Runtime .bits32 → Spec.Value .bits32 → List (Nat × Spec.Request .bits32) →
     Spec.Runtime .bits32 → Spec.Value .bits32 → Prop where
   | done (rt v) : PublicCalls m src wm env rt v [] rt v
   | call {rt last : Spec.Runtime .bits32} {a v result : Spec.Value .bits32}
@@ -39,7 +80,7 @@ inductive PublicCalls (m : Spec.Module) (src : Spec.ExternalOracle .bits32)
       {h' : Spec.Heap .bits32} {w' : Nat} {report : Option String}
       {xs : Array (Spec.ObservableValue .bits32)} {r : Spec.ObservableValue .bits32}
       {id : Nat} {imp : Wasm.ImportDecl} {op : ExternalOperation}
-      {k input : AbiKind} {ty : ImpureType} {ids : List Nat}
+      {k input : AbiKind} {ty : ImpureType} {ids : List (Nat × Spec.Request .bits32)}
       (well : q.wellFormed m)
       (owns : Spec.Ownership m rt (Spec.requestRoots caller q) o)
       (closed : ∀ l, Spec.Reachable rt.heap q.args l → Spec.Closed o l)
@@ -57,14 +98,14 @@ inductive PublicCalls (m : Spec.Module) (src : Spec.ExternalOracle .bits32)
       (tail : PublicCalls m src wm env
         { rt with heap := h', world := w', trace := rt.trace.push ⟨q.name,xs,r,w',report⟩ }
         v ids last result) :
-      PublicCalls m src wm env rt a (id :: ids) last result
+      PublicCalls m src wm env rt a ((id, q) :: ids) last result
 
-/-- Every returning call costs one target step. All preceding observations
+/-- Each actual source external reply costs one target step. All earlier public observations
 are retained. The bound on heap growth is cumulative over the whole run. -/
 theorem PublicCalls.run
     {m : Spec.Module} {H : HeapRelation} {src : Spec.ExternalOracle .bits32}
     {oracle : TargetOracle} {wm : Wasm.Module} {env : Wasm.HostEnv Host}
-    {rt last : Spec.Runtime .bits32} {v result : Spec.Value .bits32} {ids : List Nat}
+    {rt last : Spec.Runtime .bits32} {v result : Spec.Value .bits32} {ids : List (Nat × Spec.Request .bits32)}
     (calls : PublicCalls m src wm env rt v ids last result)
     {services : HostServices}
     (admissible : Spec.ExternalOracle.Admissible m src)
@@ -82,11 +123,12 @@ theorem PublicCalls.run
     (world : store.host.runtime.world = rt.world)
     (adapter : store.host.externals = externalImplOfOracle oracle)
     (trace : store.host.runtime.trace.map (services.observe oracle) =
-      rt.trace.map (observed m))
+      publicObservedTrace m rt.trace)
     (reached : atTime (targetStepWithTerminal hostedAtomic (fun s => s.host.runtime.trace)
         terminal classify wm env) start time =
       .inr ⟨store, .running { ls with values := physicalOfLane c.toLaneValue :: below }
-        (ids.map Wasm.Instruction.call ++ rest), frames⟩) :
+        (ids.map (fun p => Wasm.Instruction.call p.1) ++ rest), frames⟩) :
+    ids.foldlM (fun state p => Spec.external src p.2 state.1) (rt, v) = .ok (last, result) ∧
     ∃ (final : Wasm.Store Host) (out : ConcreteValue) (am' : AddrMap),
       atTime (targetStepWithTerminal hostedAtomic (fun s => s.host.runtime.trace)
         terminal classify wm env) start (time + ids.length) =
@@ -98,10 +140,10 @@ theorem PublicCalls.run
         store.host.runtime.heap.heapCursor + heapBytes last.heap ∧
       final.host.externals = externalImplOfOracle oracle ∧
       final.host.runtime.world = last.world ∧
-      final.host.runtime.trace.map (services.observe oracle) = last.trace.map (observed m) := by
+      final.host.runtime.trace.map (services.observe oracle) = publicObservedTrace m last.trace := by
   induction calls generalizing am store c time with
   | done rt v =>
-    exact ⟨store, c, am, reached, .refl _, heap, value, Nat.le_refl _, adapter, world, trace⟩
+    exact ⟨rfl, store, c, am, reached, .refl _, heap, value, Nat.le_refl _, adapter, world, trace⟩
   | @call rt last a v result q caller o h' w' report xs r id imp op k input ty ids
       well owns closed args typed inputABI kinds name abi imported selected arity
       resultArity reply visible inputs output tail ih =>
@@ -122,7 +164,7 @@ theorem PublicCalls.run
       externalImport_targetStep_of_related services wm env terminal classify id imp op k
         store { ls with values := physicalOfLane c.toLaneValue :: below }
         [physicalOfLane c.toLaneValue] below [c.toLaneValue]
-        (ids.map Wasm.Instruction.call ++ rest) frames time admissible related frugal
+        (ids.map (fun p => Wasm.Instruction.call p.1) ++ rest) frames time admissible related frugal
         well owns closed reply visible inputs output name abi heap world argRel adapter
         (by
           intro out mem event ok
@@ -131,11 +173,21 @@ theorem PublicCalls.run
           change oracle op.name _ _ _ = _
           rw [name, world]
           exact ok) imported selected arity rfl decode resultArity
-    obtain ⟨final, out, am', run, ext', preserved, rel, bound, finish, same, events⟩ :=
+    obtain ⟨suffix, final, out, am', run, ext', preserved, rel, bound, finish, same, events⟩ :=
       ih (time := time + 1) heap' val' world' adapter'
-        (by rw [seen, trace]; exact (Array.map_push ..).symm)
+        (by
+          have vis := visible_call (xs := xs) (r := r) (w := w') well visible
+          rw [seen, trace]
+          simp [publicObservedTrace, Spec.publicTrace, vis, Array.map_push])
         (by rw [atTime_succ, reached]; exact step)
     rw [List.length_cons, show time + (ids.length + 1) = time + 1 + ids.length by omega]
+    constructor
+    · have post := admissible.preserves rt caller q o well owns closed v h' w' report reply
+      have call := external_run well reply post inputs output
+      rw [List.foldlM_cons]
+      dsimp only
+      rw [call]
+      exact suffix
     refine ⟨final, out, am', run, ext.trans ext', preserved, rel, ?_, finish, same, events⟩
     change final.host.runtime.heap.heapCursor + heapBytes h' ≤
       next.host.runtime.heap.heapCursor + heapBytes last.heap at bound
