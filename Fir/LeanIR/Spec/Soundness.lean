@@ -105,13 +105,14 @@ theorem executes_safe {entry : Name} {args : Array (Value a)} {rt : Runtime a}
 
 /-- A local rule for proving a whole family of executions at once. The
 invariant may describe control, variables, and data. It must select an
-instruction *before* the policy and oracle are chosen, and need only
+instruction before the oracle replies. It may depend on the policy,
+which decides the flag bound by isShared, and need only
 re-establish itself on continuing transitions. Terminal safety, StepUse
 and preservation of ownership are conclusions of the rules. -/
 def WellOwned (m : Module) (inv : State a → Cut a → Prop) : Prop :=
   ∀ s src, inv s src → Owned m s src.vars src.slots →
-    ∃ dst, Instruction m s src dst ∧
-      ∀ (p : ExclusivityPolicy a) (o : ExternalOracle a), ExternalOracle.Admissible m o →
+    ∀ p : ExclusivityPolicy a, ∃ dst, Instruction m s src dst ∧
+      ∀ o : ExternalOracle a, ExternalOracle.Admissible m o →
         ∀ next, step m p o s = .inr next → inv next dst
 
 variable {inv : State a → Cut a → Prop} {src : Cut a}
@@ -134,12 +135,12 @@ theorem WellOwned.guided (rules : WellOwned m inv)
       intro s e; rw [atTime,atN] at e; contradiction
     | inr s =>
       obtain ⟨live,pre⟩ := c.property s atN
-      obtain ⟨dst,rule,closed⟩ := rules s c.val live pre
+      obtain ⟨dst,rule,closed⟩ := rules s c.val live pre policy
       refine ⟨⟨dst,?_⟩,fun t e => by cases e; exact rule⟩
       intro t e
       rw [atTime,atN] at e
       change step m policy oracle s = .inr t at e
-      refine ⟨closed policy oracle adm t e,?_⟩
+      refine ⟨closed oracle adm t e,?_⟩
       cases rule.progress (policy := policy) wf adm pre with
       | done act => rw [act] at e; contradiction
       | more act _ ok => rw [act] at e; cases e; exact ok

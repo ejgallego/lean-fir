@@ -49,9 +49,9 @@ def ctorObject (info : LCNF.CtorInfo) (vs : Array (Value a)) : HeapObject a :=
 abbrev codeRoots (m : Module) (fr : List (Frame a)) (γ : Locals a) : Roots :=
   savedRoots m fr (locals γ)
 
-structure Destination (m : Module) (sc : Scope a) (fr : List (Frame a)) (δ : Locals a) : Prop where
+structure Destination (m : Module) (h : Heap a) (sc : Scope a) (fr : List (Frame a)) (δ : Locals a) : Prop where
   aligned : ∀ k, Aligned δ (.code sc k) fr
-  sponsors : Anchored (codeRoots m fr δ)
+  sponsors : ∀ i ∈ (codeRoots m fr δ).borrowed, Backed h (codeRoots m fr δ) i
 
 /-- Known-size decrements must match the concrete payload. The fast
 unchecked form needs a pointer. The checked form also accepts immediates. -/
@@ -100,19 +100,19 @@ private theorem fresh_layout {info : LCNF.CtorInfo} {vs : Array (Value a)}
 inductive DataRule (m : Module) (rt : Runtime a) (fr : List (Frame a))
     (sc : Scope a) (γ δ : Locals a) : Code → Prop where
   | inc {x n k v : _} {check : Bool} : Operand γ sc x v → v.matchesType .tobject → 0 < n →
-      (check || v.loc?.isSome) → Destination m sc fr δ →
+      (check || v.loc?.isSome) → Destination m rt.heap sc fr δ →
       (codeRoots m fr δ).owned.Perm (tokens v n ++ (codeRoots m fr γ).owned) →
       DataRule m rt fr sc γ δ (.inc x n check false k)
   | dec {x k v check count : _} : Operand γ sc x v → v.matchesType .tobject →
       ReleaseForm rt.heap v check count → ReferenceFields rt.heap →
-      Destination m sc fr δ →
+      Destination m rt.heap sc fr δ →
       (codeRoots m fr γ).owned.Perm (tokens v ++ (codeRoots m fr δ).owned) →
       DataRule m rt fr sc γ δ (.dec x 1 check false count k)
   | ctor {d : LCNF.LetDecl .impure} {k info args vs : _} :
       d.value = .ctor info args → ImpureType.ofExpr? d.type = some .object →
       info.isRef → layoutFits a .leanC info → args.size = info.size →
       Operands γ sc args vs → (∀ v ∈ vs, v.matchesType .tobject) →
-      Destination m (boundScope sc d.fvarId (freshValue rt.heap)) fr δ →
+      Destination m (rt.heap.push {object := ctorObject info vs}) (boundScope sc d.fvarId (freshValue rt.heap)) fr δ →
       (frame : Roots) →
       (codeRoots m fr γ).owned.Perm (vs.toList.filterMap Value.loc? ++ frame.owned) →
       (codeRoots m fr δ).owned.Perm (tokens (freshValue rt.heap) ++ frame.owned) →
@@ -156,9 +156,12 @@ theorem DataRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracl
   cases rule with
   | @inc x n k v check op obj pos guard dest move =>
     obtain ⟨h,act⟩ := retain_progress ok op obj pos guard
+    have post : Maintained m h noSlots (codeRoots m fr δ).shares := by
+      rw [tokenShares move]; exact ok.heap.maintained.retain act
+    have rights := post.rights fun i mem => (dest.sponsors i mem).live (Subgraph.retain_run act) post
     let out : State a := ⟨.code sc k,fr,{rt with heap := h}⟩
     refine progress_more (next := out) wf adm ok (codeStep ?_) (dest.aligned k)
-      ?_ (Anchored.rights h dest.sponsors)
+      ?_ rights
     · simp only [runCode,op.lookup,bind,Except.bind,act]; rfl
     · refine ⟨rfl,?_⟩
       intro u eq
@@ -168,9 +171,11 @@ theorem DataRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracl
       rw [← tokenShares move]; exact ok.heap.maintained
     have keep : Reserved noSlots (codeRoots m fr δ).shares := by simp [Reserved,noSlots,Closed]
     obtain ⟨h,act⟩ := paid.release_progress keep refs repr
+    have post : Maintained m h noSlots (codeRoots m fr δ).shares := paid.release keep act
+    have rights := post.rights fun i mem => (dest.sponsors i mem).live (Subgraph.release_run act) post
     let out : State a := ⟨.code sc k,fr,{rt with heap := h}⟩
     refine progress_more (next := out) wf adm ok (codeStep ?_) (dest.aligned k)
-      ?_ (Anchored.rights h dest.sponsors)
+      ?_ rights
     · simp only [runCode,op.lookup,ensure,bind,Except.bind,form.run,act]; rfl
     · refine ⟨rfl,keep,?_⟩
       intro u eq
@@ -178,10 +183,17 @@ theorem DataRule.progress (wf : m.WF a) (adm : ExternalOracle.Admissible m oracl
   | @ctor d k info args vs rhs ty ref fits size read fields dest frame used created =>
     let obj := ctorObject info vs
     let h := rt.heap.push {object := obj}
+    have post : Maintained m h noSlots (codeRoots m fr δ).shares := by
+      rw [tokenShares created]
+      refine Maintained.alloc (r := frame.shares) ?_
+        (fresh_layout ref fits ((arg_count read).trans size) fields) (fun _ => rfl)
+      rw [show obj.fields.toList = vs.toList from rfl,← fieldShares used]
+      exact ok.heap.maintained
+    have rights := post.rights fun i mem => (dest.sponsors i mem).live (.refl _) post
     let out : State a := ⟨.code (boundScope sc d.fvarId (freshValue rt.heap)) k,
       fr,{rt with heap := h}⟩
     refine progress_more (next := out) wf adm ok (codeStep ?_) (dest.aligned k)
-      ?_ (Anchored.rights h dest.sponsors)
+      ?_ rights
     · simp [runCode,evalLet,rhs,ty,ref,fits,size,read.1,need,ensure,bind,Except.bind]; rfl
     · refine ⟨rfl,fun eq => ?_,fun obj' eq => ?_⟩
       · have e : rt.heap.push {object := obj} = rt.heap := eq

@@ -178,10 +178,37 @@ theorem Move.rights (mv : Move o r s) (pre : Ownership m rt r o) :
     · exact no bad
     · rw [closed j] at op; contradiction
 
-def Anchored (s : Roots) : Prop := ∀ i ∈ s.borrowed, i ∈ s.owned
+/-- A loan is good when a remaining owner, permanent data, or a chain of
+live fields starting there still leads to it. -/
+inductive Backed (h : Heap a) (r : Roots) : Location → Prop where
+  | own {l : Nat} : l ∈ r.owned → Backed h r l
+  | permanent {l : Nat} : Permanent h l → Backed h r l
+  | field {j l b : Nat} {c : HeapCell a} {w : Value a} : Backed h r j → h[j]? = some c → c.live →
+      c.object.fields[b]? = some w → pointsTo w l → Backed h r l
 
-theorem Anchored.rights (h : Heap a) (ok : Anchored s) : Permissions h noSlots s :=
-  ⟨fun l n => .inl (ok l n),by simp [noSlots]⟩
+theorem Backed.live {h k : Heap a} (b : Backed h s i) (sg : Subgraph h k)
+    (ok : Maintained m k noSlots s.shares) : LiveAt k i := by
+  induction b with
+  | own mem => exact ok.account.liveAt (Nat.add_pos_left (List.count_pos_iff.mpr mem) _)
+  | permanent per => obtain ⟨c,e,lc,_⟩ := sg.perm _ per; exact ⟨c,e,lc⟩
+  | @field j i b c v _ old _ ev pt ih =>
+    obtain ⟨d,e,ld⟩ := ih
+    obtain ⟨c',old',_,obj,_⟩ := sg.back j d e ld
+    rw [old] at old'; cases old'
+    exact ok.account.liveAt (Nat.add_pos_right _ (edge_count e ld (obj ▸ ev) rfl pt))
+
+/-- With exact counts, a live loan always has a sponsor. -/
+theorem Maintained.rights {k : Heap a} (ok : Maintained m k noSlots s.shares)
+    (live : ∀ i ∈ s.borrowed, LiveAt k i) : Permissions k noSlots s := by
+  refine ⟨fun i mem => ?_,by simp [noSlots]⟩
+  obtain ⟨c,e,lc⟩ := live i mem
+  rcases (ok.account.atCell e lc).2 with per | fr | ⟨_,_,pos,_,eq⟩
+  · exact .inr (.inr ⟨c,e,lc,.inl per.1⟩)
+  · exact .inr (.inr ⟨c,e,lc,.inr fr.2.1⟩)
+  · by_cases own : i ∈ s.owned
+    · exact .inl own
+    · have : s.shares i = 0 := List.count_eq_zero.mpr own
+      exact .inr (.inl (sponsor (by omega)))
 
 variable {policy : ExclusivityPolicy a} {oracle : ExternalOracle a} {p : OpenSlots}
 
