@@ -11,6 +11,7 @@ import Fir.Compiler.HeapResult
 import Fir.Compiler.HeapConstructors
 import Fir.Compiler.HeapPartialApply
 import Fir.Compiler.PrimitiveString
+import Fir.Compiler.LiveBoundary
 import Fir.Wasm.Concrete.SpecHeapRead
 import FirTalos.Binary.CompilerImports
 import FirTalos.HostedBackend
@@ -283,6 +284,15 @@ If the module lowers, that exact function occurs in its table. General
 lowering and module-wide validation remain open.
 :::
 
+:::theorem "v2-scalar-chain" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Coverage.compileCode_let_checkInstructions, Fir.Compiler.Coverage.compileCode_scalarLiteralChain_checked, Fir.Compiler.Coverage.validateFunction_scalarLiteralLetChain")
+For any list of scalar literal bindings, the compiled constants, local
+stores and return pass the production function validator. This uses
+successful compilation of the bindings and body, unique local identifiers,
+resolved slots and a compatible result. It proves the complete body has
+no branch labels and no fallthrough. General construction of the local
+table is still needed.
+:::
+
 :::theorem "v2-hosted-literals" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.HeapRel.literal_call, FirTalos.HostedSteps.resolved_call, FirTalos.HostedSteps.all_literals, FirTalos.HostedSteps.LocalImage.assign, FirTalos.HostedSteps.literal_segment")
 Each of the seven literal forms in a reachable small run takes two
 target steps. The machine loads an immediate or calls the selected
@@ -321,6 +331,13 @@ successful lowering, routing and adaptation suffice to construct a compiled
 artifact. All requested export lookups then follow from the function table.
 :::
 
+:::theorem "v2-export-body" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.route_uncached, FirTalos.hostedCompiled_origin")
+The declared source function behind a successful lookup can be recovered
+together with its original lowered body. For names outside the cache list,
+routing preserves the entire rewritten function at its index. A separate
+argument must establish the effect of tail-call rewriting.
+:::
+
 :::theorem "v2-binary-imports" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompilerImports.compileBinary_success_has_closed_encoded_module, FirTalos.Binary.CompilerImports.decodeWasmModule_imports_empty_of_encoded_closed, FirTalos.Binary.CompilerImports.compileBinary_success_decodedImportNames_empty, FirTalos.Binary.CompilerImports.binaryBackend_selfContained, FirTalos.Binary.CompilerImports.compileBinary_success_decodes_closed_of_roundTrip")
 Successful binary compilation produces an encoded module with memory and
 zero imports. Every successful decode of those bytes has zero imports.
@@ -353,8 +370,17 @@ advance proof for every running step of the source path.
 For the hosted atomic operations, the structured control and frame
 transitions preserve the host observations. If successful imported calls
 extend the target trace and keep the world fixed when no event appears,
-the stepper has a unique behavior. The actual imported functions still
-need to meet this condition.
+the stepper has a unique behavior. The next result supplies this
+condition for a family of resolved imports.
+:::
+
+:::theorem "v2-hosted-import-law" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedTrace.externalFn_return_law, FirTalos.HostedTrace.localControlRuntimeReturnLaw, FirTalos.HostedTrace.resolvedHostReturnLaw_of_localControlRuntimeOps, FirTalos.HostedTrace.resolvedImportedCallObservationLaw, FirTalos.HostedTrace.resolvedTargetTraceStepLaw, FirTalos.HostedTrace.resolvedHostedTraceRuns_total")
+For modules whose runtime imports are all in the covered family, the
+adapter and resolver identify the selected function for every call.
+Successful external calls append their response. Literal, constructor,
+projection, unbox and sharing operations keep the trace and world.
+The resolved step law then gives a total run. Other runtime keys still
+require their own return laws.
 :::
 
 :::theorem "v2-hosted-reads" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.object_projection_segment, FirTalos.HostedSteps.usize_projection_segment, FirTalos.HostedSteps.scalar_projection_segment, FirTalos.HostedSteps.unbox_segment, FirTalos.HostedSteps.isShared_segment")
@@ -413,6 +439,15 @@ String equality table. This leaves composition with the other primitives
 and preservation of the live mapping at calls open.
 :::
 
+:::theorem "v2-live-boundary" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Primitives.HeapRel.restrictAtClosed, Fir.Compiler.Primitives.live_start_iff, Fir.Compiler.Primitives.live_result_iff, Fir.Compiler.Primitives.live_roomy_start, Fir.Compiler.Primitives.live_artifact_iff, Fir.Compiler.Primitives.live_meets_contract_iff")
+At a closed call or return boundary, restricting a map to live locations
+keeps every heap field, cache value and caller address represented.
+Legal inputs, related target starts and result pairs stay the same. All
+three fixed-artifact obligations transfer with the original runs, cuts
+and headroom. This equivalence does not extend to the separate host-law
+quantifiers or to arbitrary intermediate heaps with open fields.
+:::
+
 :::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, v2-source-preservation")
 *Open obligation (Track C).* Prove `Correct` for the actual hosted Talos
 model. Lift instruction simulations through the checker cuts, including
@@ -421,7 +456,7 @@ public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[ve
 tests several behaviors on one compiled entry.
 :::
 
-:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-public-paths")
+:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths")
 Connect each checked instruction to the structured stepper. Use the heap
 budget at entry and maintain it through the run. Supply the local progress
 and observation obligations at every source step and at the return boundary.
@@ -435,7 +470,7 @@ to a `CompiledArtifact` with a fixed export and ABI. The separate
 as public I/O, apart from the designated panic operation, to remain imported.
 :::
 
-:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-hosted-abi")
+:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body")
 Show that the checker guarantees successful lowering and validation.
 Then connect the chosen entry to the adapted function and its exported ABI.
 :::
