@@ -234,7 +234,7 @@ private def getTagCallSiteRewrite : ResidentCallSite.Rewrite := {
 def callSiteRewrites : Array ResidentCallSite.Rewrite :=
   #[getTagCallSiteRewrite]
 
-private partial def instructionCallsGetTag : Instruction → Bool
+private def instructionCallsGetTag : Instruction → Bool
   | .call (.runtime .getTag) => true
   | .block _ body | .loop _ body => body.any instructionCallsGetTag
   | .ifElse thenBody elseBody =>
@@ -1136,7 +1136,7 @@ private def beginClosureApplication
     equalsConst .uint32 persistentFlag ++
     [.ifElse clearIfComplete ordinaryBody])
 
-private partial def closureDescriptorApplicationBody
+private def closureDescriptorApplicationBody
     (descriptors : Array (Array AbiKind))
     (globals : ClosureApplicationGlobals) (index : Nat)
     (recycle : Bool := false) :

@@ -771,7 +771,7 @@ private def sourceProviderCompatible (helper provider : Signature) : Bool :=
   helper.params == provider.params &&
     Fir.Wasm.kindsRefine helper.results provider.results
 
-private partial def rewriteInstruction (declarations : Array Name) :
+private def rewriteInstruction (declarations : Array Name) :
     Instruction → Instruction
   | .call (.declaration declaration) =>
       if declarations.contains declaration then

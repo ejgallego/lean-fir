@@ -438,7 +438,7 @@ private partial def containsInstruction (needle : Instruction) :
 #guard shiftRightCallSiteRewrite.body.any
   (containsInstruction (.call (.declaration helperName)))
 
-private partial def rewriteInstruction : Instruction → Instruction
+private def rewriteInstruction : Instruction → Instruction
   | .call (.declaration candidate) =>
       if candidate == declaration then .call (.declaration helperName)
       else if candidate == log2Declaration then .call (.declaration log2HelperName)

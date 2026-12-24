@@ -40,7 +40,7 @@ def function : Function := {
   -- Immediate natural encoding is `(value << 1) | 1`: 32 * 2 + 1 = 65.
   body := [.i32Const .tobject 65, .ret] }
 
-private partial def rewriteInstruction : Instruction → Instruction
+private def rewriteInstruction : Instruction → Instruction
   | .call (.declaration candidate) =>
       if candidate == declaration then .call (.declaration helperName)
       else .call (.declaration candidate)

@@ -1292,7 +1292,7 @@ def expectedSignature? (declaration : Name) : Option Signature :=
     some { params := #[.object, .uint8], results := #[.object] }
   else none
 
-private partial def rewriteInstruction (declarations : Array Name) :
+private def rewriteInstruction (declarations : Array Name) :
     Instruction → Instruction
   | .call (.declaration declaration) =>
       if declarations.contains declaration then

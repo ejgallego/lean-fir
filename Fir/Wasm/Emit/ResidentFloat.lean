@@ -303,7 +303,7 @@ private def runtimeFunction (operation : RuntimeOp) : Except LinkError Function 
   | .scalarProj width byteOffset .float => scalarProjectionFunction width byteOffset
   | _ => throw (.missingOperation `unsupportedFloatRuntimeOperation)
 
-private partial def rewriteRuntimeInstruction (operation : RuntimeOp)
+private def rewriteRuntimeInstruction (operation : RuntimeOp)
     (name : Name) : Instruction → Instruction
   | .call (.runtime candidate) =>
       if candidate == operation then .call (.declaration name)
@@ -473,7 +473,7 @@ def externalFunctions : Array Function := #[
   toUInt64Function,
   uint64ToNatFunction]
 
-private partial def rewriteExternalInstruction (declarations : Array Name) :
+private def rewriteExternalInstruction (declarations : Array Name) :
     Instruction → Instruction
   | .call (.declaration declaration) =>
       if declarations.contains declaration then

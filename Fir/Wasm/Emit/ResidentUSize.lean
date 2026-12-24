@@ -235,7 +235,7 @@ def functions : Array Function := #[
   modFunction,
   ofNatLTFunction]
 
-private partial def instructionUsesMemory : Instruction → Bool
+private def instructionUsesMemory : Instruction → Bool
   | .i32Load .. | .i32Load8S .. | .i32Load8U ..
   | .i32Load16S .. | .i32Load16U .. | .i64Load ..
   | .i64Load8S .. | .i64Load8U .. | .i64Load16S ..

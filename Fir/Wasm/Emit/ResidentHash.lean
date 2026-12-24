@@ -203,7 +203,7 @@ private def functionSignature (function : Function) : Signature := {
   params := function.params.map (·.2)
   results := function.results }
 
-private partial def rewriteInstruction (declarations : Array Name) :
+private def rewriteInstruction (declarations : Array Name) :
     Instruction → Instruction
   | .call (.declaration declaration) =>
       if declarations.contains declaration then

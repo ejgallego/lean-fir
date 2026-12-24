@@ -1001,7 +1001,7 @@ def callSiteRewrites : Array ResidentCallSite.Rewrite := #[
   modCallSiteRewrite,
   mulCallSiteRewrite]
 
-private partial def callSiteContains (needle : Instruction) :
+private def callSiteContains (needle : Instruction) :
     Instruction → Bool
   | .block _ body | .loop _ body => body.any (callSiteContains needle)
   | .ifElse thenBody elseBody =>
@@ -1032,7 +1032,7 @@ def externalFunctions : Array Function := #[
 def internalFunctions : Array Function := #[
   mulGenericFunction, divGenericFunction, modGenericFunction]
 
-private partial def rewriteInstruction : Instruction → Instruction
+private def rewriteInstruction : Instruction → Instruction
   | .call (.declaration declaration) =>
       if externalDeclarations.contains declaration then
         .call (.declaration (externalName declaration))

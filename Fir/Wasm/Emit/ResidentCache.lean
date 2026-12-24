@@ -106,7 +106,7 @@ private def descriptorOwnedFields (descriptor : Array AbiKind) :
   descriptor.toList.zipIdx.flatMap fun (kind, index) =>
     if kind.isObjectField then markCaptureChild index else []
 
-private partial def descriptorBody
+private def descriptorBody
     (descriptors : Array (Array AbiKind)) (index : Nat) :
     Except LinkError (List Instruction) := do
   if h : index < descriptors.size then
@@ -296,7 +296,7 @@ private def cacheSetFunction
     locals := #[]
     body := persist ++ retainFloor ++ [.localGet objectParam, .ret] }
 
-private partial def rewriteInstruction
+private def rewriteInstruction
     (rewrites : List (RuntimeOp × Name)) : Instruction → Instruction
   | .call (.runtime candidate) =>
       match rewrites.find? (·.1 == candidate) with
@@ -504,7 +504,7 @@ cache prefix is removed.
 
 mutual
 
-private partial def eliminateLazyCacheInstructions
+private def eliminateLazyCacheInstructions
     (initializers : Array Name) (cacheGlobalCount : Nat) :
     List Instruction → Except LinkError (List Instruction)
   | .globalGet flagIndex .uint32 :: .ifElse [] miss ::
@@ -537,7 +537,7 @@ private partial def eliminateLazyCacheInstructions
         (← eliminateLazyCacheInstructions initializers cacheGlobalCount rest)
   | [] => return []
 
-private partial def eliminateLazyCacheInstruction
+private def eliminateLazyCacheInstruction
     (initializers : Array Name) (cacheGlobalCount : Nat) :
     Instruction → Except LinkError Instruction
   | .globalGet index kind =>

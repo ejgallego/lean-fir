@@ -151,7 +151,7 @@ def beqFunction : Function := {
       .localSet rightParam,
       .br nameLoop]] }
 
-private partial def rewriteInstruction : Instruction → Instruction
+private def rewriteInstruction : Instruction → Instruction
   | .call (.declaration candidate) =>
       if candidate == declaration then .call (.declaration helperName)
       else .call (.declaration candidate)

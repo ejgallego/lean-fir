@@ -133,7 +133,7 @@ private def factConditionAt (conditions : Array (Option ValueFact))
     (index : Nat) : Option ValueFact :=
   if conditions.isEmpty then none else conditions[index]?.join
 
-private partial def writesLocal (localId : FVarId) : Instruction → Bool
+private def writesLocal (localId : FVarId) : Instruction → Bool
   | .localSet actual => actual == localId
   | .block _ body | .loop _ body => body.any (writesLocal localId)
   | .ifElse yes no => yes.any (writesLocal localId) || no.any (writesLocal localId)
