@@ -259,7 +259,8 @@ theorem partialApply_reachedCall_noBudget
       (args : Array ConcreteValue) (kinds : Array AbiKind) (result : AbiKind)
       (id index : Nat) (valueCode suffixCode : List Fir.Wasm.Instruction)
       (suffixProgram rest : Wasm.Program),
-      seed.Extends m ∧ HeapRel tables st.rt.heap initial.host.runtime.heap m ∧
+      seed.Extends m ∧ initial = before.store ∧
+        HeapRel tables st.rt.heap initial.host.runtime.heap m ∧
       mod.program.findDecl? f = some d ∧ Spec.boxedABI d = true ∧
       raw.size < d.params.size ∧ raw.mapM sc.arg = .ok xs ∧ xs.size = raw.size ∧
       (∀ value ∈ xs, value.matchesType .tobject = true) ∧
@@ -358,10 +359,11 @@ theorem partialApply_reachedCall_noBudget
     (callSetProgram ++ suffixProgram ++ outer) frames
   have callSetShape : callSetProgram = [.call id, .localSet index] := callSetEq
   refine ⟨initial, d, xs, args, kinds, result, id, index, valueCode, suffixCode, suffixProgram,
-    suffixProgram ++ outer, seedExtends, ?_, found, boxed, lt, mapped, len, objects,
+    suffixProgram ++ outer, seedExtends, ?_, ?_, found, boxed, lt, mapped, len, objects,
     sourceShape, valueCompiled, codeShape, tailCompiled, suffixEmitted, rfl,
     count, fields, loads, values,
     ?_, called, foundLocal, ?_, ?_, ?_⟩
+  · rfl
   · simpa using heap
   · have physicalEq : args.toList.map (fun arg =>
         match arg with | .word32 word => word | _ => Word32.zero) = wordFields.toList := by
