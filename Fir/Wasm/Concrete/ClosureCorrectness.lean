@@ -140,8 +140,8 @@ theorem ClosureObjectRel.project
   unfold projectClosureCapture
   rw [metadataRead]
   simp only [Bind.bind, Except.bind]
-  rw [if_pos metadataCheck]
-  rw [if_pos indexCheck]
+  rw [ite_eq_left metadataCheck]
+  rw [ite_eq_left indexCheck]
   rw [kindCheck]
   simp only [show kind.refines kind = true by cases kind <;> decide,
     ↓reduceIte]
@@ -200,10 +200,10 @@ theorem ClosureApplicationRel.project_of_refines
   unfold ClosureApplication.project
   simp only [related.objectEq, related.functionEq, related.arityEq,
     related.capturesSize, beq_self_eq_true, Bind.bind, Except.bind]
-  rw [if_pos (by
+  rw [ite_eq_left (by
     change ((address.value == address.value) && true && true && true) = true
     simp)]
-  rw [if_pos indexLt]
+  rw [ite_eq_left indexLt]
   rw [applicationKindAt]
   simp only [kindRefines, ↓reduceIte]
   rw [laneAt]
@@ -230,26 +230,26 @@ theorem ClosureApplicationRel.project
 /-- Pointwise related closure slots can be read into one exact ordered
 snapshot. The explicit list theorem is the induction boundary used by
 `takeClosureApplication`; clients consume the array-shaped relation below. -/
-private theorem readClosureCaptures_of_each
-    (state : MemoryState) (witness : RefinementWitness) (address : Word32)
-    (index : Nat) (kinds : List AbiKind) (values : List Value)
+theorem readClosureCaptures_of_each {α : Type}
+    (state : MemoryState) (R : AbiKind → LaneValue → α → Prop) (address : Word32)
+    (index : Nat) (kinds : List AbiKind) (values : List α)
     (sizeEq : kinds.length = values.length)
-    (each : ∀ (offset : Nat) (kind : AbiKind) (value : Value),
+    (each : ∀ (offset : Nat) (kind : AbiKind) (value : α),
       kinds[offset]? = some kind →
       values[offset]? = some value →
       ∃ lane : LaneValue,
         state.memory.readClosureCapture
             (closureCaptureAddress address.value (index + offset)) kind =
               .ok lane ∧
-          ValueRel witness kind lane value) :
+          R kind lane value) :
     ∃ lanes : List LaneValue,
       readClosureCaptures state address index kinds = .ok lanes ∧
       lanes.length = values.length ∧
-      ∀ (offset : Nat) (kind : AbiKind) (value : Value),
+      ∀ (offset : Nat) (kind : AbiKind) (value : α),
         kinds[offset]? = some kind →
         values[offset]? = some value →
         ∃ lane : LaneValue, lanes[offset]? = some lane ∧
-          ValueRel witness kind lane value := by
+          R kind lane value := by
   induction kinds generalizing index values with
   | nil =>
       cases values with
@@ -264,14 +264,14 @@ private theorem readClosureCaptures_of_each
           obtain ⟨lane, laneRead, laneRelated⟩ :=
             each 0 kind value (by simp) (by simp)
           have tailEach : ∀ (offset : Nat) (tailKind : AbiKind)
-              (tailValue : Value),
+              (tailValue : α),
               kinds[offset]? = some tailKind →
               values[offset]? = some tailValue →
               ∃ tailLane : LaneValue,
                 state.memory.readClosureCapture
                     (closureCaptureAddress address.value
                       (index + 1 + offset)) tailKind = .ok tailLane ∧
-                  ValueRel witness tailKind tailLane tailValue := by
+                  R tailKind tailLane tailValue := by
             intro offset tailKind tailValue kindAt valueAt
             obtain ⟨tailLane, tailRead, tailRelated⟩ :=
               each (offset + 1) tailKind tailValue (by simpa using kindAt)
@@ -323,7 +323,7 @@ theorem ClosureObjectRel.readCaptures
         captures := lanes.toArray }
         address function arity captureKinds semantic := by
   obtain ⟨lanes, lanesRead, lanesSize, lanesRelated⟩ :=
-    readClosureCaptures_of_each state witness address 0 captureKinds.toList
+    readClosureCaptures_of_each state (ValueRel witness) address 0 captureKinds.toList
       semantic.toList (by simpa using related.captureKindsSize) (by
         intro offset kind value kindAt valueAt
         obtain ⟨lane, laneRead, laneRelated⟩ :=
@@ -410,7 +410,7 @@ theorem MemoryState.PrefixExtension.readClosureMetadata
   · cases headerResult : before.readLiveHeader address with
     | error failure =>
         unfold Fir.Wasm.Concrete.readClosureMetadata readClosureHeader at read
-        simp only [heap, if_true] at read
+        simp only [heap, ite_true] at read
         rw [headerResult] at read
         change Except.error (ConcreteError.ofMemory failure) = .ok metadata at read
         contradiction
@@ -420,7 +420,7 @@ theorem MemoryState.PrefixExtension.readClosureMetadata
         unfold Fir.Wasm.Concrete.readClosureMetadata readClosureHeader at read ⊢
         simpa [heap, headerResult, headerAfter, liftMemory] using read
   · unfold Fir.Wasm.Concrete.readClosureMetadata readClosureHeader at read
-    simp only [heap, if_false] at read
+    simp only [heap, ite_false] at read
     change Except.error (ConcreteError.source RuntimeFault.expectedClosure) =
       .ok metadata at read
     contradiction
