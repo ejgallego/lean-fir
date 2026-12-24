@@ -7,5 +7,6 @@ import Fir.Compiler.Coverage
 import Fir.Compiler.Primitives
 import Fir.Compiler.HeapRepresents
 import Fir.Compiler.HeapClosures
+import Fir.Compiler.HeapHeadroom
 import Fir.Compiler.InventoryProbes
 import Fir.Wasm

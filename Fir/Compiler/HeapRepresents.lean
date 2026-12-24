@@ -237,10 +237,41 @@ theorem ClosureTables.ofShapes_cover {closures} (small : closures.length < 2 ^ 3
     by simp [ofShapes,ClosureDispatchTable.lookup?,same,at_],
     by simp [ofShapes,ClosureDescriptorTable.lookup?,same,at_]⟩
 
-theorem capture_width {k : Fir.Wasm.AbiKind} {v : Spec.Value .bits32} (h : Contract.captureFits k v = true) :
-    k.valueType = .i32 ∧ ∀ s, v ≠ .scalar s := by
-  unfold Contract.captureFits at h
-  split at h <;> first | exact absurd h (by decide) | exact ⟨rfl,by rintro s ⟨⟩⟩
+/-- Data needed to lay out a source object. A fresh input uses the artifact's
+paired shapes. Repacking an existing representation can retain the two
+indices it already uses, without assuming any extra source-side shape law. -/
+def LayoutAvailable (tables : ClosureTables) : Spec.HeapObject .bits32 → Prop
+  | .closure f arity xs =>
+    arity < UInt32.size ∧ ∃ i j kinds,
+      tables.dispatch.lookup? i = some f ∧ tables.descriptors.lookup? j = some kinds ∧
+      kinds.size = xs.size ∧ ∀ (n : Nat) k v, kinds[n]? = some k → xs[n]? = some v →
+        k.isObjectField = true ∧ ∀ s, v ≠ .scalar s
+  | .opaque _ => False
+  | _ => True
+
+theorem LayoutAvailable.of_known {tables : ClosureTables} {closures}
+    (cover : tables.Cover closures) {obj} (known : Contract.Known closures obj) :
+    LayoutAvailable tables obj := by
+  cases obj <;> try exact True.intro
+  case «opaque» => exact known.elim
+  case closure f arity xs =>
+    obtain ⟨arityFits,kinds,mem,count,each⟩ := known
+    obtain ⟨i,j,hi,hj⟩ := cover f kinds mem
+    refine ⟨arityFits,i,j,kinds,hi,hj,count,?_⟩
+    intro n k v hk hv
+    have compatible := each n k v hk hv
+    unfold Contract.captureFits at compatible
+    split at compatible <;> first | exact ⟨rfl,by rintro s ⟨⟩⟩ | contradiction
+
+theorem ObjectRel.layout {tables : ClosureTables} {mem am addr hdr c}
+    (rel : ObjectRel tables mem am addr hdr c) : LayoutAvailable tables c.object := by
+  cases eq : c.object <;> simp only [ObjectRel, eq] at rel <;> try exact True.intro
+  case closure =>
+    obtain ⟨_,dispatch,arity,_,_,kinds,desc,len,fields⟩ := rel
+    refine ⟨by rw [← arity]; exact hdr.aux1.toNat_lt, _, _, kinds, dispatch, desc, len, ?_⟩
+    intro i k v hk hv
+    obtain ⟨field, _, _, value⟩ := fields i k v hk hv
+    exact ⟨field, by cases value <;> rintro _ ⟨⟩⟩
 
 /-- Captures are padded to eight bytes. -/
 def captureImage (am : AddrMap) (v : Spec.Value .bits32) : List UInt8 := wordImage am v ++ le32 0
@@ -258,8 +289,8 @@ theorem constructorHeader_of_live {state : MemoryState} {addr hdr} (read : state
   have same : (hdr.kind == .constructor) = true := by rw [kind]; rfl
   simp [readConstructorHeader,heap,read,liftMemory,same,bind,Except.bind,pure,Except.pure]
 
-theorem object_image {tables : ClosureTables} {closures m am} (cover : tables.Cover closures)
-    {cell : Spec.HeapCell .bits32} (wf : Spec.ObjectWF m cell.object) (known : Contract.Known closures cell.object)
+theorem object_image {tables : ClosureTables} {m am}
+    {cell : Spec.HeapCell .bits32} (wf : Spec.ObjectWF m cell.object) (known : LayoutAvailable tables cell.object)
     (small : cellBytes cell.object < 2 ^ 32) (mapped : ∀ v ∈ cell.object.fields, Mapped am v) :
     ∃ s : Shape, s.payload.length = payloadBytes cell.object ∧ ∀ (state : MemoryState) (addr : Word32),
       state.readLiveHeader addr = .ok (s.header cell) → addr.classify = .heap →
@@ -317,8 +348,7 @@ theorem object_image {tables : ClosureTables} {closures m am} (cover : tables.Co
   | closure f arity xs =>
     rw [e] at known room extent fits mapped small
     simp only [payloadBytes] at room fits
-    obtain ⟨arityFits,kinds,mem,count,each⟩ := known
-    obtain ⟨i,j,hi,hj⟩ := cover f kinds mem
+    obtain ⟨arityFits,i,j,kinds,hi,hj,count,each⟩ := known
     refine ⟨⟨.closure,i,UInt32.ofNat arity,UInt32.ofNat xs.size,j,xs.toList.flatMap (captureImage am)⟩,?_,?_⟩
     · exact flatMap_width (captureImage am) 8 xs.toList fun _ => rfl
     intro state addr read heap inside rc stored
@@ -326,11 +356,8 @@ theorem object_image {tables : ClosureTables} {closures m am} (cover : tables.Co
     · simp only [Shape.header,UInt32.toNat_ofNat']; exact Nat.mod_eq_of_lt arityFits
     · rw [extent]; exact room
     · intro n k v hk hv
-      have field : k.isObjectField = true := by
-        have compatible := each n k v hk hv
-        unfold Contract.captureFits at compatible
-        split at compatible <;> first | rfl | contradiction
-      obtain ⟨width,boxed⟩ := capture_width (each n k v hk hv)
+      obtain ⟨field,boxed⟩ := each n k v hk hv
+      have width : k.valueType = .i32 := by cases k <;> first | rfl | cases field
       have cap := (stored.entry (k := 8) (fun _ _ => rfl) (by simpa using hv)).capture width
       exact ⟨field,wordOf am v,cap,wordOf_rel (mapped v (Array.mem_of_getElem? hv)) boxed⟩
   | boxed s =>
@@ -413,8 +440,8 @@ theorem limbs_bytes (n : Nat) : 8 * (naturalLimbs n).length ≤ Nat.log2 n / 8 +
   have := (Nat.le_log2 zero).mpr low
   omega
 
-/-- The factor 2 is not tight. It covers rounding for every kind. -/
-theorem cellBytes_le (obj : Spec.HeapObject .bits32) : cellBytes obj ≤ 2 * Contract.objectBytes obj := by
+/-- The contract's charge already covers the padding of each block. -/
+theorem cellBytes_le (obj : Spec.HeapObject .bits32) : cellBytes obj ≤ Contract.objectBytes obj := by
   have up : ∀ n, align8 n ≤ n + 7 := by intro n; unfold align8; omega
   by_cases closure : ∃ f arity xs, obj = .closure f arity xs
   · obtain ⟨f,arity,xs,rfl⟩ := closure
@@ -472,16 +499,16 @@ theorem foldl_bytes (xs : List (Spec.HeapCell .bits32)) (n : Nat) :
   | nil => simp
   | cons x xs ih => simp [ih,Nat.add_assoc]
 
-theorem offset_le (h : Spec.Heap .bits32) : offset h h.size ≤ 2 * Contract.heapBytes h := by
+theorem offset_le (h : Spec.Heap .bits32) : offset h h.size ≤ Contract.heapBytes h := by
   have part : ∀ n ≤ h.size,
-      offset h n ≤ 2 * ((h.toList.take n).map fun c => Contract.objectBytes c.object).sum := by
+      offset h n ≤ ((h.toList.take n).map fun c => Contract.objectBytes c.object).sum := by
     intro n
     induction n with
     | zero => intro _; exact Nat.zero_le _
     | succ n ih =>
       intro le
       have at_ : h.toList[n]? = some h[n] := by simp [Array.getElem?_eq_getElem (show n < h.size by omega)]
-      have here : spanAt h n ≤ 2 * Contract.objectBytes h[n].object := by
+      have here : spanAt h n ≤ Contract.objectBytes h[n].object := by
         simp only [spanAt,Array.getElem?_eq_getElem (show n < h.size by omega)]
         split
         · exact cellBytes_le _
@@ -538,14 +565,15 @@ theorem rcRel {s : Shape} {cell : Spec.HeapCell .bits32} {n} (ok : Spec.ValidRC 
     · rw [f]; simp only [Header.isFrozen,Shape.header,rcWord,p]; simp; omega
     · simp only [Shape.header,rcWord,p]; exact exact_
 
-/-- The law `TargetModel.represents`. -/
-theorem HeapRel.represents {tables : ClosureTables} {closures m} {rt : Spec.Runtime .bits32} {roots}
-    (cover : tables.Cover closures) (own : Spec.Ownership m rt roots Spec.noSlots)
+/-- The constructed image occupies at most the contract charge, in addition
+to the reserved prefix. -/
+theorem HeapRel.pack {tables : ClosureTables} {m} {rt : Spec.Runtime .bits32} {roots}
+    (own : Spec.Ownership m rt roots Spec.noSlots)
     (small : Contract.heapBytes rt.heap ≤ Contract.floorBytes)
-    (known : ∀ (l : Spec.Location) c, rt.heap[l]? = some c → c.live = true → Contract.Known closures c.object) :
-    ∃ mem addrMap, HeapRel tables rt.heap mem addrMap := by
+    (known : ∀ (l : Spec.Location) c, rt.heap[l]? = some c → c.live = true → LayoutAvailable tables c.object) :
+    ∃ mem addrMap, HeapRel tables rt.heap mem addrMap ∧ mem.heapCursor ≤ heapBase + Contract.heapBytes rt.heap := by
   generalize eh : rt.heap = h at small known
-  have total : offset h h.size ≤ 2 ^ 21 := by
+  have total : offset h h.size ≤ 2 ^ 20 := by
     have := offset_le h; simp only [Contract.floorBytes] at small; omega
   have base : heapBase = 1024 := rfl
   have lt_size : ∀ {l : Nat} {c : Spec.HeapCell .bits32}, h[l]? = some c → l < h.size :=
@@ -580,7 +608,7 @@ theorem HeapRel.represents {tables : ClosureTables} {closures m} {rt : Spec.Runt
         have coh := own.coherent l c (by rw [eh]; exact e) a
         have bound : cellBytes c.object < 2 ^ 32 := by
           have := offset_next h (lt_size e); rw [span e a] at this; omega
-        obtain ⟨s,len,rel⟩ := object_image (am := place h) cover coh.1 (known l c e a) bound (by
+        obtain ⟨s,len,rel⟩ := object_image (am := place h) coh.1 (known l c e a) bound (by
           intro v hv child hc
           obtain ⟨j,hj⟩ := Array.getElem?_of_mem hv
           obtain ⟨rank,edge⟩ := own.graph
@@ -631,7 +659,7 @@ theorem HeapRel.represents {tables : ClosureTables} {closures m} {rt : Spec.Runt
     rw [span e a] at next
     obtain ⟨read,alloc,rel⟩ := ok state x heap (by omega) (by simp only [state]; omega) (by rw [val]; exact stored (lt_size e))
     exact ⟨val,_,read,by rw [alloc,span e a],heap,rel⟩
-  refine ⟨state,place h,?_⟩
+  refine ⟨state,place h,?_,Nat.add_le_add_left (offset_le h) heapBase⟩
   refine ⟨⟨?_,by omega,fun a lo hi => by omega⟩,by simp only [state]; omega,?_,?_,?_⟩
   · have := offset_mod h h.size; simp only [state,target]; omega
   · intro l addr e
@@ -651,5 +679,27 @@ theorem HeapRel.represents {tables : ClosureTables} {closures m} {rt : Spec.Runt
     rcases Nat.lt_or_gt_of_ne ne with lt | lt
     · have := offset_next h lt; left; omega
     · have := offset_next h lt; right; omega
+
+/-- The law `TargetModel.represents`. -/
+theorem HeapRel.represents {tables : ClosureTables} {closures m} {rt : Spec.Runtime .bits32} {roots}
+    (cover : tables.Cover closures) (own : Spec.Ownership m rt roots Spec.noSlots)
+    (small : Contract.heapBytes rt.heap ≤ Contract.floorBytes)
+    (known : ∀ (l : Spec.Location) c, rt.heap[l]? = some c → c.live = true → Contract.Known closures c.object) :
+    ∃ mem addrMap, HeapRel tables rt.heap mem addrMap := by
+  obtain ⟨mem,am,rel,_⟩ := HeapRel.pack (tables := tables) own small
+    (fun l c e live => .of_known cover (known l c e live))
+  exact ⟨mem,am,rel⟩
+
+/-- Rebuild the initial image from any legal representation. This is an
+existence result before entry. No live machine addresses are relocated. -/
+theorem HeapRel.repack {tables : ClosureTables} {m} {rt : Spec.Runtime .bits32} {roots}
+    (own : Spec.Ownership m rt roots Spec.noSlots)
+    (small : Contract.heapBytes rt.heap ≤ Contract.floorBytes)
+    {s am} (old : HeapRel tables rt.heap s am) :
+    ∃ mem addrMap, HeapRel tables rt.heap mem addrMap ∧ mem.heapCursor ≤ heapBase + Contract.heapBytes rt.heap := by
+  apply HeapRel.pack own small
+  intro l c e live
+  obtain ⟨_,_,_,_,_,_,_,obj⟩ := old.live l c e live
+  exact obj.layout
 
 end Fir.Wasm.Concrete.SpecHeap
