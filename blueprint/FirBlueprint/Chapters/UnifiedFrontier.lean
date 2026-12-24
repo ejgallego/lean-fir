@@ -9,6 +9,7 @@ import Fir.Compiler.HeapPartialApply
 import Fir.Wasm.Concrete.SpecHeapRead
 import FirTalos.Binary.CompilerImports
 import FirTalos.HostedBackend
+import FirTalos.HostedSteps
 import FirTalos.Simulation
 import Fir.Wasm.Bits32
 import Fir.Wasm.Concrete.ReferenceCountCorrectness
@@ -249,6 +250,22 @@ silent when those reports are hidden.
 
 ## From checked instructions to target behaviors
 
+:::theorem "v2-direct-return" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Coverage.lowerDecl_supported_return_success, Fir.Compiler.Coverage.lowerDecl_supported_return_checkInstructions")
+A supported declaration consisting of a direct return lowers successfully.
+Its body reads the correct parameter and returns a compatible result in
+the production validator's context. This checks the body of one declaration.
+Other code forms and module-wide validation remain open.
+:::
+
+:::theorem "v2-hosted-literals" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Concrete.SpecHeap.HeapRel.literal_call, FirTalos.HostedSteps.resolved_call, FirTalos.HostedSteps.call_set, FirTalos.HostedSteps.literal_let")
+For a reachable natural or string binding in a small run, the concrete
+host call and the local write take two target steps. The same instruction
+sequence preserves the other locals and the operand stack. The proof uses
+successful lowering, adaptation and host resolution, an aligned local
+frame and the incoming heap invariant. The source bound supplies the
+space for the allocated value.
+:::
+
 :::theorem "v2-structured-runs" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.GenericTargetMachine.TraceRuns.total, FirTalos.GenericTargetMachine.TraceRuns.unique, FirTalos.GenericTargetMachine.cut_is_real_or_wrong, FirTalos.GenericTargetMachine.cut_is_real")
 The structured stepper has a unique behavior under an append-only trace
 law that keeps the world fixed on silent steps. On an infinite path the
@@ -268,10 +285,11 @@ needed to instantiate the simulation.
 :::
 
 :::theorem "v2-hosted-abi" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Emit.CachedExport.route_preserves_functionShape, FirTalos.hostedLookupExport_of_adapted_function, FirTalos.hostedBackend_abi")
-Routing cached exports preserves function signatures. Given the source
-entry's position, export and ABI in the symbolic module, adaptation and
-the actual export lookup recover that ABI. Deriving this premise for every
-supported entry is part of the lowering proof.
+For every successfully compiled hosted artifact, the source module check
+implies that its exported ABI matches the declaration. The proof follows
+the actual numeric lookup back through the source map, cached export
+routing, tail-call rewriting and the row emitted for that declaration.
+This discharges the hosted model's ABI law.
 :::
 
 :::theorem "v2-binary-imports" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompilerImports.compileBinary_success_has_closed_encoded_module, FirTalos.Binary.CompilerImports.encode_success_valid, FirTalos.Binary.CompilerImports.compileBinary_success_decodes_closed_of_roundTrip, FirTalos.Binary.CompilerImports.binaryBackend_selfContained_of_roundTrip")
@@ -290,7 +308,7 @@ public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[ve
 tests several behaviors on one compiled entry.
 :::
 
-:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-public-paths")
+:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-public-paths")
 Connect each checked instruction to the structured stepper. Use the heap
 budget at entry and maintain it through the run. Supply the local progress
 and observation obligations at every source step and at the return boundary.
@@ -304,7 +322,7 @@ to a `CompiledArtifact` with a fixed export and ABI. The separate
 as public I/O, apart from the designated panic operation, to remain imported.
 :::
 
-:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-hosted-abi")
+:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-hosted-abi")
 Show that the checker guarantees successful lowering and validation.
 Then connect the chosen entry to the adapted function and its exported ABI.
 :::
