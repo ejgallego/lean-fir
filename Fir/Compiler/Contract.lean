@@ -516,7 +516,7 @@ functions and capture layouts, given here as pairs. The host can therefore not
 pass a closure of a shape that the module never packs. Opaque host objects
 have no layout yet. -/
 def Known (closures : List (Name × Array Fir.Wasm.AbiKind)) : Spec.HeapObject .bits32 → Prop
-  | .closure f _ xs => ∃ kinds, (f,kinds) ∈ closures ∧ kinds.size = xs.size ∧
+  | .closure f arity xs => arity < UInt32.size ∧ ∃ kinds, (f,kinds) ∈ closures ∧ kinds.size = xs.size ∧
       ∀ (i : Nat) k v, kinds[i]? = some k → xs[i]? = some v → captureFits k v = true
   | .opaque _ => False
   | _ => True
@@ -548,8 +548,9 @@ structure TargetModel (backend : TargetBackend .bits32) where
   /-- Closure shapes that the artifact packs: function and capture kinds. -/
   closures : backend.Artifact → List (Name × Array Fir.Wasm.AbiKind)
   /-- Every small well-formed heap is representable, for all kinds of objects
-  that the artifact knows. -/
-  represents : ∀ {art m rt roots}, Spec.HeapWF m rt roots → heapBytes rt.heap ≤ floorBytes →
+  that the artifact knows. As in `LegalInput`, no field is moved out: such a
+  field may name a location that does not exist. -/
+  represents : ∀ {art m rt roots}, Spec.Ownership m rt roots Spec.noSlots → heapBytes rt.heap ≤ floorBytes →
     (∀ (l : Spec.Location) c, rt.heap[l]? = some c → c.live = true → Known (closures art) c.object) →
     ∃ mem addrMap, HeapRel art rt.heap mem addrMap
   /-- A compiled export has the ABI of its declaration. -/

@@ -197,7 +197,7 @@ theorem correct_zero (T : TargetModel backend) (ok : Correct T refuse) (acc : Ac
     | true => rfl
     | false => simp [Accepted,Spec.checkTier1Ownership,Spec.checkWith,h] at acc
   have lg : LegalInput constMod `zero (T.slots art.artifact) refuse.meaning (T.HeapRel art.artifact) T.AbiMatches art.abi ⟨#[],[],{}⟩ :=
-    zero_legal (T.abi art wf) (T.represents ⟨_,empty_owned constMod⟩ (by decide) (by simp))
+    zero_legal (T.abi art wf) (T.represents (empty_owned constMod) (by decide) (by simp))
   have hosts := refusing_hosts constMod (T.HeapRel art.artifact)
   obtain ⟨init,rel,fits⟩ := T.roomy art hosts (refusing_frugal _ _) lg (zero_small _)
   have pub : PublicImported constMod (T.imports art.artifact) := by
