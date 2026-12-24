@@ -171,20 +171,6 @@ private theorem ScalarProgram.raw (fragment : ScalarProgram mod.program)
   · rw [names, List.Nodup, List.pairwise_map]
     exact unique
 
-private theorem checkedPass {fs : Array Fir.Wasm.Function}
-    (checked : validateModule (returnTableModule fs) = .ok ())
-    (rows : ∀ f ∈ fs, CheckedRow shape f) :
-    ∃ result, eliminateDirectSelfCalls (returnTableModule fs) true = .ok result ∧
-      result.module = returnTableModule fs := by
-  have fixed : fs.map (fun fn => (rewriteFunction fn).1) = fs := by
-    exact (Array.map_congr_left (g := id) fun f mem => (rows f mem).2.1).trans (Array.map_id fs)
-  have body := (Coverage.tailCall_fold_function_table fs).trans fixed
-  unfold eliminateDirectSelfCalls
-  simp only [ite_true, checked, bind, Except.bind, pure, Except.pure]
-  simp only [returnTableModule] at checked ⊢
-  rw [body]
-  simp [checked]
-
 private theorem physicalTable {m : Fir.Wasm.Module} {ds : List Fir.Wasm.Function}
     {fs : List Wasm.Function} (rows : ∀ d ∈ ds, CheckedRow shape d)
     (translated : ds.mapM (function m) = .ok fs) :
@@ -237,8 +223,10 @@ private theorem compiledTable {fs : Array Fir.Wasm.Function}
     (checked : validateModule (returnTableModule fs) = .ok ())
     (rows : ∀ f ∈ fs, CheckedRow shape f) :
     lowerWithTailCalls p = .ok (returnTableModule fs) := by
-  obtain ⟨result, done, same⟩ := checkedPass checked rows
-  simp [lowerWithTailCalls, raw, Except.mapError, bind, Except.bind, pure, Except.pure, done, same]
+  have fixed : fs.map (fun fn => (rewriteFunction fn).1) = fs :=
+    (Array.map_congr_left (g := id) fun f mem => (rows f mem).2.1).trans (Array.map_id fs)
+  rw [Coverage.lowerWithTailCalls_eq_of_valid raw checked]
+  simp only [returnTableModule, fixed]
 
 /-- A row-wise lowering proof and a physical validator suffice for the
 complete pipeline. A scalar body makes both tail-call rewriting and cache
