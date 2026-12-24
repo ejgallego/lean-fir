@@ -73,5 +73,6 @@ import FirTalos.VerticalSliceBits32
 import FirTalos.ControlReusePreservedScalar
 import FirTalos.HostedBackend
 import FirTalos.HostedSteps
+import FirTalos.HostedAllocation
 import FirTalos.Simulation
 import FirTalos.TrustAudit
