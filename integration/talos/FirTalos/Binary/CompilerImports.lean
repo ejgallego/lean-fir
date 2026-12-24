@@ -10,6 +10,8 @@ open Fir.Wasm Fir.Wasm.Emit FirTalos.Binary.BinaryRoundTrip
 open WasmBinaryDecoder
 open private checkPostconditions from Fir.Wasm.Emit.ResidentLinker
 open private encodeCore from Fir.Wasm.Emit.Binary
+open private validateOutput from Fir.Wasm.Emit.ResidentPanicReport
+open private throw_eq_error from Fir.Wasm.Emit.ResidentPanicReport
 
 def decodedImportNames (parseName : String → Lean.Name) (bytes : ByteArray) : List Lean.Name :=
   match decodeWasmModule bytes with
@@ -154,10 +156,75 @@ theorem residentReportLink_imports_empty_of_zero
             descriptor' intermediate result reserved]
           exact intermediateClosed
 
+private theorem validateOutput_hasMemory
+    (module final : Fir.Wasm.Module) (memory : module.memory.isSome)
+    (success : validateOutput module = .ok final) : final.memory.isSome := by
+  cases valid : Fir.Wasm.validateModule module with
+  | error error =>
+      simp [validateOutput, valid, Except.map, Except.mapError] at success
+  | ok _ =>
+      simp [validateOutput, valid, Except.map, Except.mapError] at success
+      cases success
+      exact memory
+
+theorem reserveRange_hasMemory
+    (descriptor : Fir.Wasm.Emit.ResidentPanicReport.Descriptor)
+    (module final : Fir.Wasm.Module)
+    (success : Fir.Wasm.Emit.ResidentPanicReport.reserveRange descriptor module = .ok final) :
+    final.memory.isSome := by
+  unfold Fir.Wasm.Emit.ResidentPanicReport.reserveRange at success
+  simp only [Bind.bind, Except.bind] at success
+  repeat' first
+    | split at success
+    | simp_all [Bind.bind, Except.bind, throw_eq_error]
+  all_goals
+    simpa using validateOutput_hasMemory _ final (by simp) success
+
+theorem residentReportLink_hasMemory
+    (config : Fir.Wasm.Emit.ResidentPanicReport.Config)
+    (policy : Fir.Wasm.Emit.ResidentLinker.Policy) (source linked : Fir.Wasm.Module)
+    (descriptor : Fir.Wasm.Emit.ResidentPanicReport.Descriptor)
+    (success : Fir.Wasm.Emit.ResidentPanicReport.link config policy source =
+      .ok (linked, descriptor)) : linked.memory.isSome := by
+  cases installed : Fir.Wasm.Emit.ResidentPanicReport.installFunctions config source with
+  | error error =>
+      simp [Fir.Wasm.Emit.ResidentPanicReport.link, installed, Bind.bind, Except.bind] at success
+  | ok preparedDescriptor =>
+      cases preparedDescriptor with
+      | mk prepared descriptor' =>
+          cases linkedStage : Fir.Wasm.Emit.ResidentLinker.linkModule
+              { policy with publicExports := policy.publicExports.map (fun names =>
+                  names.push Fir.Wasm.Emit.ResidentPanicReport.resetName) } prepared with
+          | error error =>
+              simp [Fir.Wasm.Emit.ResidentPanicReport.link, installed, linkedStage,
+                Bind.bind, Except.bind, Except.mapError] at success
+          | ok intermediate =>
+              have reduced :
+                  (Fir.Wasm.Emit.ResidentPanicReport.reserveRange descriptor'
+                    (Fir.Wasm.Emit.ResidentPanicReport.installBounds descriptor' intermediate)).map
+                    (fun result => (result, descriptor')) = .ok (linked, descriptor) := by
+                simpa [Fir.Wasm.Emit.ResidentPanicReport.link, installed, linkedStage,
+                  Bind.bind, Except.bind, Pure.pure, Except.pure, Except.mapError,
+                  Except.map] using success
+              cases reserved : Fir.Wasm.Emit.ResidentPanicReport.reserveRange descriptor'
+                  (Fir.Wasm.Emit.ResidentPanicReport.installBounds descriptor' intermediate) with
+              | error error => simp [reserved, Except.map] at reduced
+              | ok result =>
+                  have mappedEq : Except.ok (ε := Fir.Wasm.Emit.ResidentPanicReport.Error)
+                      (result, descriptor') = Except.ok (ε := Fir.Wasm.Emit.ResidentPanicReport.Error)
+                      (linked, descriptor) := by
+                    simpa [reserved, Except.map] using reduced
+                  have pairEq : (result, descriptor') = (linked, descriptor) :=
+                    Except.ok.inj mappedEq
+                  have resultEq : result = linked := congrArg Prod.fst pairEq
+                  subst linked
+                  exact reserveRange_hasMemory descriptor' _ _ reserved
+
 theorem compileBinary_success_has_closed_encoded_module
     (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name) (bytes : ByteArray)
     (success : Fir.Compiler.Contract.compileBinary program entries = .ok bytes) :
-    ∃ linked, linked.imports = #[] ∧ Fir.Wasm.Emit.encode linked = .ok bytes := by
+    ∃ linked, linked.imports = #[] ∧ linked.memory.isSome ∧
+      Fir.Wasm.Emit.encode linked = .ok bytes := by
   unfold Fir.Compiler.Contract.compileBinary at success
   cases lowered : Fir.Compiler.Contract.lowerWithTailCalls program with
   | error error => simp [lowered, Bind.bind, Except.bind] at success
@@ -183,7 +250,8 @@ theorem compileBinary_success_has_closed_encoded_module
         repeat' first
           | split at success
           | simp_all
-        refine ⟨linked, closed, ?_⟩
+        refine ⟨linked, closed,
+          residentReportLink_hasMemory config policy prepared linked descriptor report, ?_⟩
         assumption
 
 /-- The successful production encoder is decoded by the concrete Talos
@@ -191,8 +259,7 @@ adapter on modules satisfying these explicit round-trip side conditions. -/
 def closedModuleAdapterRoundTrip (source : Fir.Wasm.Module) : Prop :=
   ∃ adapted, Fir.Wasm.validateModule source = .ok () ∧
     FirTalos.adapt source = .ok adapted ∧
-    ModuleIndexAgreement source ∧ ModuleInstructionsFit source ∧ ModuleByteBounds source ∧
-    (source.dataSegments = #[] ∨ source.memory.isSome)
+    ModuleIndexAgreement source ∧ ModuleInstructionsFit source ∧ ModuleByteBounds source
 
 theorem compileBinary_success_decodes_closed_of_roundTrip
     (program : Fir.LeanIR.ImpureProgram) (entries : Array Lean.Name) (bytes : ByteArray)
@@ -200,12 +267,12 @@ theorem compileBinary_success_decodes_closed_of_roundTrip
     (roundTrip : ∀ source, source.imports = #[] →
       Fir.Wasm.Emit.encode source = .ok bytes → closedModuleAdapterRoundTrip source) :
     ∃ decoded, decodeWasmModule bytes = .ok decoded ∧ decoded.imports = [] := by
-  obtain ⟨source, sourceImports, encoded⟩ :=
+  obtain ⟨source, sourceImports, sourceMemory, encoded⟩ :=
     compileBinary_success_has_closed_encoded_module program entries bytes success
-  obtain ⟨adapted, valid, adapt, indices, fits, bounds, data⟩ :=
+  obtain ⟨adapted, valid, adapt, indices, fits, bounds⟩ :=
     roundTrip source sourceImports encoded
   exact encodedClosedModule_decodes_withoutImports source adapted valid adapt indices fits bounds
-    data sourceImports bytes encoded
+    (Or.inr sourceMemory) sourceImports bytes encoded
 
 theorem selfContained_of_binaryDecoderClosed
     {Export Abi : Type} {lookupExport : ByteArray → Lean.Name → Option (Export × Abi)}
