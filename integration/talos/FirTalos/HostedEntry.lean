@@ -355,4 +355,91 @@ theorem regular_scalar_return_refines {count : Nat} {t : ScalarType}
     empty small start sourceAt root (rt.symm ▸ uncached) current final domain ctrl kept step
     immediate adapted resolved imported rfl run cut
 
+open private hostedLookupExport_source_fields adapted_export_lookup_source list_mapM_getElem?
+  from FirTalos.HostedBackend
+
+variable {entries : Array Name} {externals : ConcreteExternalImpl}
+
+/-- Fetch the actual function at the definition index selected by Talos.
+The physical index counts imports and uses the backend's name spelling. -/
+theorem compiled_function
+    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry) :
+    art.artifact.adapted.wasmModule.findExport (Fir.Wasm.Symbol.spelling entry) =
+      some art.exportSymbol.functionIndex ∧
+    art.exportSymbol.functionIndex =
+      art.artifact.adapted.wasmModule.imports.length + art.exportSymbol.sourceIndex ∧
+    ∃ f, art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some f ∧
+      FirTalos.function art.artifact.symbolic art.exportSymbol.symbolicFunction = .ok f := by
+  obtain ⟨index,lookup,atSource,physical,offset,_⟩ := hostedLookupExport_source_fields art.exported
+  have adapted := art.artifact.adaptedFromSource
+  obtain ⟨i,_,_,idx⟩ := adapted_export_lookup_source adapted lookup
+  have count := adapt_preserves_import_count adapted
+  refine ⟨by rw [physical]; exact lookup, by simp [physical, offset, count, idx], ?_⟩
+  obtain ⟨functions,mapped,layout⟩ := adapt_preserves_module_layout adapted
+  have atList : art.artifact.symbolic.functions.toList[art.exportSymbol.sourceIndex]? =
+      some art.exportSymbol.symbolicFunction := by simpa using atSource
+  obtain ⟨f,location,translated⟩ := list_mapM_getElem? mapped atList
+  exact ⟨f,by rw [layout]; exact location,translated⟩
+
+/-- No filled constant slots. Keep the declarations, descriptors and
+dispatch tables of the production store, installing the concrete input
+memory and world in the host. -/
+def entryStore (art : HostedArtifact) (init : TargetInit)
+    (externals : ConcreteExternalImpl) : Wasm.Store Host :=
+  let s := FirTalos.Concrete.initialStore art.symbolic art.adapted.wasmModule externals
+  { s with host.runtime.heap := init.state.mem, host.runtime.world := init.world }
+
+def exportRuns (artifact : HostedArtifact) (f : Wasm.Function)
+    (init : TargetInit) (externals : ConcreteExternalImpl) (hosts : FirTalos.Concrete.ResolvedHosts)
+    (trap : Nat → Wasm.Store Host → HostedOutcome) (behavior : HostedOutcome) : Prop :=
+  TraceRuns (returnMachine (fun _ => []) trap artifact.adapted.wasmModule hosts.env)
+    hostedTrace hostedWorld (entryFrame (entryStore artifact init externals) f init) behavior
+
+/-- Specialize to the actual compiled artifact. The selected row must
+still be the direct lowering, so a transformed body requires a separate
+preservation proof. For any legal small input in this fragment, a charged
+start exists. All charged related starts have a run and refine, including
+when the caller did not choose the packed witness. -/
+theorem compiled_scalar_return {count : Nat} {t : ScalarType} {slots : List Name}
+    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (legal : LegalInput mod entry slots oracle (HeapRel tables) HostedAbiMatches art.abi input)
+    (empty : input.base = []) (uncached : input.rt.globals = [])
+    (small : SmallRun mod oracle entry input)
+    (found : mod.program.findDecl? entry = some decl)
+    (regular : (mod.metaOf entry).initClass = .regular) (isCode : decl.value = .code body)
+    (direct : lowerDeclWithClosureCandidates mod.program caches targets decl =
+      .ok (some art.exportSymbol.symbolicFunction))
+    (final : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+      (Spec.start mod entry input.args input.rt) (2 + count) = .inr last)
+    (domain : ∀ i, i < count → ∀ s, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
+      (Spec.start mod entry input.args input.rt) (2 + i) = .inr s → LocalControl s)
+    (ctrl : last.control = .code sc (.return x)) (result : sc.result = some (.scalar t))
+    (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
+    (imported : ImportedCallObservationLaw art.artifact.adapted.wasmModule hosts.env)
+    (externals : ConcreteExternalImpl) (trap : Nat → Wasm.Store Host → HostedOutcome)
+    (observe : ConcreteExternalEvent → Observed)
+    (cut : TargetInit → Array Observed → Nat → ExhaustionWitness → Prop) :
+    (∃ init, RelatedStart (HeapRel tables) art input init ∧
+       WithinCharge init.state.mem input.rt.heap) ∧
+    ∃ f, art.artifact.adapted.wasmModule.funcs[art.exportSymbol.sourceIndex]? = some f ∧
+      ∀ init, RelatedStart (HeapRel tables) art input init →
+        (∃ behavior, exportRuns art.artifact f init externals hosts trap behavior) ∧
+        (WithinCharge init.state.mem input.rt.heap → ∀ behavior,
+          exportRuns art.artifact f init externals hosts trap behavior →
+          ∃ b, SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry input b ∧
+            Behavior.Refines Eq (ResultRel mod oracle (HeapRel tables)) (cut init)
+              (keepHost init (mapEvents observe behavior)) b) := by
+  obtain ⟨i,related,budget,_⟩ := HeapRel.roomy_start art legal small
+  obtain ⟨_,_,f,selected,translated⟩ := compiled_function art
+  refine ⟨⟨i,related,budget⟩,f,selected,?_⟩
+  rintro init ⟨world,am,start,args⟩
+  constructor
+  · exact hostedTraceRuns_total imported _
+  · intro charged behavior run
+    exact regular_scalar_return_refines (store := entryStore art.artifact init externals)
+      (trap := trap) accepted admissible legal.args legal.owned legal.trace empty uncached small
+      found regular isCode direct translated rfl world rfl rfl start args charged final domain
+      ctrl result art.artifact.adaptedFromSource resolved imported run (cut init)
+
 end FirTalos.HostedSteps
