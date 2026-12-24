@@ -13,6 +13,8 @@ import Fir.Compiler.LeafPrimitives
 import Fir.Compiler.PrimitiveTable
 import Fir.Compiler.PrimitiveString
 import Fir.Compiler.PrimitiveHeadroom
+import Fir.Compiler.PrimitiveHeap
+import Fir.Compiler.PrimitiveHost
 import Fir.Compiler.LiveBoundary
 import Fir.Compiler.HeapRepresents
 import Fir.Compiler.HeapResult
@@ -30,4 +32,5 @@ import Fir.Compiler.HeapClosureCall
 import Fir.Compiler.HeapPartialApply
 import Fir.Compiler.InventoryProbes
 import Fir.Compiler.PrimitiveTableProbes
+import Fir.Compiler.PrimitiveHostProbes
 import Fir.Wasm

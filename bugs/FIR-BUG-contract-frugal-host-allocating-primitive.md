@@ -72,5 +72,6 @@ Open. `Frugal` is a shared contract, so root decides. A possible form forbids
 exhaustion only when the memory above the cursor holds the growth of the source
 heap: if the source answers with heap `h'`, and
 `mem.heapCursor + heapBytes h' ≤ wordModulus + heapBytes h`, then the host does
-not run out. A bump allocator meets this, because `Payload.enough` and
-`Payload.cost` give exactly these two facts.
+not run out. The host for the whole table, `leafHost` in
+`Fir/Compiler/PrimitiveHost.lean`, meets this form: `leafHost_room` proves it for
+every module, together with the second condition of `Frugal`.
