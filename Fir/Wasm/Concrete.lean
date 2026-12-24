@@ -10,6 +10,7 @@ import Fir.Wasm.Concrete.SpecHeapArray
 import Fir.Wasm.Concrete.SpecHeapCanonicalAlloc
 import Fir.Wasm.Concrete.SpecHeapUpdate
 import Fir.Wasm.Concrete.SpecHeapPersist
+import Fir.Wasm.Concrete.SpecHeapMarks
 import Fir.Wasm.Concrete.SpecHeapRead
 import Fir.Wasm.Concrete.SpecHeapCapacity
 import Fir.Wasm.Concrete.SpecHeapCtor
