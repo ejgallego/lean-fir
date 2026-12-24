@@ -29,6 +29,10 @@ const original = host.allocCtor({
   size: 2, usize: 0, ssize: 0, tag: "7", fields: ["tobject", "tobject"],
 }, [3, 3]);
 assert.equal(host.descriptors.get(original).fieldKinds.length, 2);
+// ConstructorLayout.ofInfo on Wasm32 has a 32-byte header and four-byte
+// object slots. The replacement's six payload bytes round up to eight.
+const blockBytes = 32 + 2 * 4;
+assert.equal(host.readHeader(original).bytes, blockBytes);
 instance.exports.fir_heap_set_frontier(host.heapCursor);
 instance.exports.fir_release_0(original);
 assert.equal(host.readHeader(original, false).live, false);
@@ -36,7 +40,7 @@ assert.equal(host.readHeader(original, false).live, false);
 const replacement = instance.exports[`fir_alloc_ctor_${replacementIndex}`](3) >>> 0;
 assert.equal(replacement, original, "resident allocator did not reuse the exact-size block");
 const header = host.readHeader(replacement);
-assert.equal(header.bytes, 48);
+assert.equal(header.bytes, blockBytes);
 assert.equal(header.aux1, 1);
 assert.equal(header.aux3, 2);
 console.log(JSON.stringify({ address: replacement, header,
