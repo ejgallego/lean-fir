@@ -1,5 +1,6 @@
 import Fir.Compiler.HeapRepresents
 import Fir.Wasm.Concrete.SpecHeapCapacity
+import Fir.Wasm.Concrete.SpecHeapCtor
 
 /-!
 # Heap headroom at entry and across payload allocations
@@ -171,4 +172,37 @@ theorem run_of_small (p : Payload) (rel : HeapRel tables h s am)
     (by decide : heapBase + floorBytes ≤ wordModulus)
 
 end Payload
+
+/-- A constructor in a reachable small heap has enough space and preserves
+the bound for all subsequent allocations. -/
+theorem HeapRel.ctor_of_charge (rel : HeapRel tables h s am) (budget : WithinCharge s h)
+    {info : Lean.Compiler.LCNF.CtorInfo} {fields : Array Word32} {xs : Array (Spec.Value .bits32)}
+    (fits : Spec.layoutFits .bits32 .leanC info = true) (ref : info.isRef = true)
+    (arity : fields.size = info.size) (count : xs.size = info.size)
+    (words : ∀ (i : Nat) (x : Spec.Value .bits32), xs[i]? = some x →
+      ∃ w, fields[i]? = some w ∧ SpecObjectRel am w x)
+    (room : heapBase + heapBytes (Spec.alloc h (.ctor (newCtor info xs))).1 ≤ wordModulus) :
+    ∃ t a next, allocateConstructor s info fields = .ok (t, a) ∧
+      let result := Spec.alloc h (.ctor (newCtor info xs))
+      am.Extends next ∧ HeapRel tables result.1 t next ∧
+      SpecValueRel next (.word32 a) result.2 ∧ WithinCharge t result.1 := by
+  have cost : (ConstructorLayout.ofInfo info).allocationBytes ≤
+      objectBytes (.ctor (newCtor info xs)) := by
+    have same : (ConstructorLayout.ofInfo info).allocationBytes =
+        cellBytes (.ctor (newCtor info xs)) := by
+      simp [ConstructorLayout.ofInfo, cellBytes, payloadBytes, newCtor, count, target, Nat.add_assoc]
+    rw [same]
+    exact cellBytes_le _
+  unfold WithinCharge at budget
+  rw [heapBytes_alloc] at room
+  obtain ⟨t, a, ok⟩ := spec_allocCtor_eq_ok_of_capacity rel.constructors info fields
+    fits ref arity (by omega)
+  obtain ⟨h', v, next, eval, ext, image, val⟩ := rel.alloc_ctor fits arity count words ok
+  rw [ite_eq_left ref] at eval
+  cases eval
+  refine ⟨t, a, next, ok, ext, image, val, ?_⟩
+  unfold WithinCharge
+  rw [rel.ctor_spent fits ref arity ok, heapBytes_alloc]
+  omega
+
 end Fir.Wasm.Concrete.SpecHeap
