@@ -93,6 +93,45 @@ theorem discharge {n : Nat} (model : Models fund Γ γ) (stable : Stable frame n
 def Backing (h : Heap a) (roots fund : List Location) : Prop :=
   ∀ i ∈ fund, Backed h {owned := roots} i
 
+/-- Heap object representations agree at every source slot. -/
+def SameObjects (h g : Heap a) : Prop :=
+  ∀ (i : Nat) {c : HeapCell a}, h[i]? = some c → ∃ d : HeapCell a, g[i]? = some d ∧ d.object = c.object
+
+/-- Preserve object shape only along a protected caller graph. The target
+also carries the same root path, so this relation composes across calls. -/
+def RootFrame (h g : Heap a) (roots : List Location) : Prop :=
+  ∀ (i : Location) {c : HeapCell a}, h[i]? = some c → Backed h {owned := roots} i →
+    ∃ d : HeapCell a, g[i]? = some d ∧ d.object = c.object ∧ Backed g {owned := roots} i
+
+theorem RootFrame.refl (h : Heap a) (roots : List Location) : RootFrame h h roots :=
+  by intro i c old backed; exact ⟨c,old,rfl,backed⟩
+
+theorem RootFrame.trans (first : RootFrame h g roots) (second : RootFrame g l roots) :
+    RootFrame h l roots := by
+  intro i c old backed
+  obtain ⟨d,mid,shape,backedMid⟩ := first i old backed
+  obtain ⟨e,last,shape',backedLast⟩ := second i mid backedMid
+  exact ⟨e,last,shape'.trans shape,backedLast⟩
+
+theorem RootFrame.push (h : Heap a) (fresh : HeapCell a) (roots : List Location) :
+    RootFrame h (h.push fresh) roots := by
+  intro i c old backed
+  have keep {j : Location} {cell : HeapCell a} (get : h[j]? = some cell) :
+      (h.push fresh)[j]? = some cell := by
+    have ne := Nat.ne_of_lt (Array.getElem?_eq_some_iff.mp get).choose
+    rw [Array.getElem?_push]; simp [ne,get]
+  have shape : (h.push fresh)[i]? = some c := keep old
+  have preserve : ∀ {j}, Backed h {owned := roots} j → Backed (h.push fresh) {owned := roots} j := by
+    intro j path
+    induction path with
+    | own mem => exact .own mem
+    | permanent per =>
+      obtain ⟨cell,get,lc,persist⟩ := per
+      exact .permanent ⟨cell,keep get,lc,persist⟩
+    | field parent oldCell live edge points ih => exact .field ih (keep oldCell) live edge points
+  have backed' := preserve backed
+  exact ⟨c,shape,rfl,backed'⟩
+
 theorem widen {r s : Roots} (sub : ∀ i ∈ r.owned, i ∈ s.owned)
     (b : Backed h r i) : Backed h s i := by
   induction b with
@@ -111,6 +150,15 @@ theorem nextBacked {r s : Roots} (sg : Subgraph h g)
     obtain ⟨c',old',_,obj,_⟩ := sg.back j d e ld
     rw [old] at old'; cases old'
     exact .field ih e ld (obj ▸ field) pt
+
+/-- A checked graph update preserves the caller's anchored frame when its
+target ownership keeps every caller root live. -/
+theorem RootFrame.ofSubgraph (same : SameObjects h g) (sg : Subgraph h g)
+    (live : ∀ i, Backed h {owned := roots} i → LiveAt g i) : RootFrame h g roots := by
+  intro i c old backed
+  obtain ⟨d,newGet,shape⟩ := same i old
+  have backed' : Backed g {owned := roots} i := nextBacked sg (fun _ mem => mem) backed live
+  exact ⟨d,newGet,shape,backed'⟩
 
 theorem loans (model : Models fund Γ γ) :
     ∀ i ∈ (locals γ frame).borrowed, i ∈ fund := by
@@ -158,6 +206,106 @@ def prune (fs : Facts) (z : FVarId) : Facts :=
 def Known (h : Heap a) (sc : Scope a) (fs : Facts) : Prop :=
   ∀ f ∈ fs, ∃ i c w, sc.get f.parent = .ok (.object (.heap i)) ∧
     h[i]? = some c ∧ sc.get f.name = .ok w ∧ c.object.fields[f.slot]? = some w ∧ ∃ b, c.object = .ctor b
+
+/-- A callee may adjust counts or liveness on old cells, but it must keep
+their object representation. This is the heap frame needed by field loans. -/
+theorem Known.sameObjects {fs : Facts} (known : Known h sc fs) (same : SameObjects h g) :
+    Known g sc fs := by
+  intro f mem
+  obtain ⟨i,c,w,parent,old,name,field,ctor⟩ := known f mem
+  obtain ⟨d,newCell,shape⟩ := same i old
+  exact ⟨i,d,w,parent,newCell,name,by rw [shape]; exact field,by rw [shape]; exact ctor⟩
+
+theorem SameObjects.refl (h : Heap a) : SameObjects h h :=
+  fun _ _ old => ⟨_,old,rfl⟩
+
+theorem SameObjects.trans (first : SameObjects h g) (second : SameObjects g l) :
+    SameObjects h l := by
+  intro i c old
+  obtain ⟨d,mid,shape⟩ := first i old
+  obtain ⟨e,last,shape'⟩ := second i mid
+  exact ⟨e,last,shape'.trans shape⟩
+
+theorem SameObjects.set {i : Nat} {c newCell : HeapCell a}
+    (old : h[i]? = some c) (shape : newCell.object = c.object) :
+    SameObjects h (h.setIfInBounds i newCell) := by
+  intro l b before
+  by_cases eq : l = i
+  · subst l
+    rw [old] at before
+    cases before
+    exact ⟨newCell,by simp [(Array.getElem?_eq_some_iff.mp old).choose],shape⟩
+  · exact ⟨b,by simpa [Array.getElem?_setIfInBounds,ne_comm.mp eq] using before,rfl⟩
+
+theorem SameObjects.push (h : Heap a) (c : HeapCell a) : SameObjects h (h.push c) := by
+  intro i oldCell before
+  have ne := Nat.ne_of_lt (Array.getElem?_eq_some_iff.mp before).choose
+  exact ⟨oldCell,by rw [Array.getElem?_push]; simp [ne,before],rfl⟩
+
+theorem SameObjects.retain_run {v : Value a} {n check} (run : retains h v n check = .ok g) :
+    SameObjects h g := by
+  unfold retains at run
+  obtain ⟨_,_,run⟩ := bind_ok run
+  cases v with
+  | scalar => contradiction
+  | erased => obtain ⟨_,_,eq⟩ := bind_ok run; cases eq; exact .refl h
+  | object ref =>
+    cases ref with
+    | tagged => obtain ⟨_,_,eq⟩ := bind_ok run; cases eq; exact .refl h
+    | heap i =>
+      obtain ⟨c,cellGet,run⟩ := bind_ok run
+      obtain ⟨old,_⟩ := live_ok cellGet
+      cases run
+      apply SameObjects.set old
+      unfold HeapCell.retain
+      split <;> first | rfl | (split <;> rfl)
+
+private theorem SameObjects.release_at {v : Value a} {depth : Nat}
+    (run : releaseAt depth h v = .ok g) : SameObjects h g := by
+  induction depth generalizing v h g with
+  | zero =>
+    cases v with
+    | object ref => cases ref <;> first | contradiction | (cases run; exact .refl h)
+    | _ => first | contradiction | (cases run; exact .refl h)
+  | succ n ih =>
+    cases v with
+    | erased => cases run; exact .refl h
+    | scalar => contradiction
+    | object ref =>
+      cases ref with
+      | tagged => cases run; exact .refl h
+      | heap i =>
+        rw [releaseAt] at run
+        obtain ⟨c,old,run⟩ := bind_ok run
+        obtain ⟨cellGet,live⟩ := live_ok old
+        dsimp only at run
+        split at run
+        · cases run; exact .refl h
+        next normal =>
+          obtain ⟨_,_,run⟩ := bind_ok run
+          simp only [Bool.or_eq_true,not_or,Bool.not_eq_true] at normal
+          split at run
+          · cases run
+            apply SameObjects.set cellGet
+            rfl
+          · have start : SameObjects h (h.setIfInBounds i {c with live := false, rc := 0}) :=
+              SameObjects.set cellGet rfl
+            exact fold_ok (P := SameObjects h)
+              (fun _ _ _ before step => before.trans (ih step)) start run
+
+theorem SameObjects.release_run {v : Value a} {check : Bool} {known : Option Nat}
+    (run : release h v check known = .ok g) : SameObjects h g := by
+  unfold release at run
+  dsimp only at run
+  split at run
+  · obtain ⟨_,_,eq⟩ := bind_ok run
+    obtain ⟨_,_,eq⟩ := bind_ok eq
+    split at eq
+    · exact SameObjects.release_at (bind_ok eq).choose_spec.2
+    · contradiction
+  · split at run
+    · exact SameObjects.release_at (bind_ok run).choose_spec.2
+    · exact SameObjects.release_at run
 
 theorem Known.push {fs : Facts} (known : Known h sc fs) (z : FVarId) (v : Value a) :
     Known h (boundScope sc z v) (prune fs z) := by
