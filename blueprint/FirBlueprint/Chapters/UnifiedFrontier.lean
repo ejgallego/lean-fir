@@ -358,7 +358,7 @@ A private event can disappear while the next report remains visible.
 Additional step, terminal and trap cases are needed for a complete simulation.
 :::
 
-:::theorem "v2-hosted-abi" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Emit.CachedExport.route_preserves_functionShape, FirTalos.hostedLookupExport_of_adapted_function, FirTalos.hostedBackend_abi, FirTalos.hostedBackend_compiles_and_resolves_of_successful_stages")
+:::theorem "v2-hosted-abi" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.hostedLookupExport_of_adapted_function, FirTalos.hostedCompiled_origin, FirTalos.hostedBackend_abi, FirTalos.hostedBackend_compiles_and_resolves_of_successful_stages")
 For every successfully compiled hosted artifact, the source module check
 implies that its exported ABI matches the declaration. The proof follows
 the numeric lookup through the source map, cached export routing, tail-call
@@ -367,11 +367,11 @@ successful lowering, routing and adaptation suffice to construct a compiled
 artifact. All requested export lookups then follow from the function table.
 :::
 
-:::theorem "v2-export-body" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.route_uncached, FirTalos.hostedCompiled_origin")
-The declared source function behind a successful lookup can be recovered
-together with its original lowered body. For names outside the cache list,
-routing preserves the entire rewritten function at its index. A separate
-argument must establish the effect of tail-call rewriting.
+:::theorem "v2-export-body" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Wasm.Emit.CachedExport.route_preserves_functionShape, FirTalos.HostedSteps.route_uncached")
+Cache routing preserves the parameter and result types of each original
+function. For names outside the cache list, the entire rewritten function
+remains at its original index. The hosted lookup proof uses both results
+to recover the source declaration and the lowered body.
 :::
 
 :::theorem "v2-binary-imports" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.Binary.CompilerImports.compileBinary_success_has_closed_encoded_module, FirTalos.Binary.CompilerImports.decodeWasmModule_imports_empty_of_encoded_closed, FirTalos.Binary.CompilerImports.compileBinary_success_decodedImportNames_empty, FirTalos.Binary.CompilerImports.binaryBackend_selfContained, FirTalos.Binary.CompilerImports.compileBinary_success_decodes_closed_of_roundTrip")
