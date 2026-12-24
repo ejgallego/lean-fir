@@ -245,4 +245,31 @@ theorem lowerWithTailCalls_preserves_module_tables
           exact ⟨source, rfl, tables.1, tables.2.1, tables.2.2.1,
             tables.2.2.2.1, tables.2.2.2.2⟩
 
+/-- Successful production compilation through the checked tail-call pass
+returns a module accepted by the symbolic validator. -/
+theorem validateModule_of_lowerWithTailCalls_success
+    {program : ImpureProgram} {output : Fir.Wasm.Module}
+    (success : Fir.Compiler.Contract.lowerWithTailCalls program = .ok output) :
+    Fir.Wasm.validateModule output = .ok () := by
+  unfold Fir.Compiler.Contract.lowerWithTailCalls at success
+  simp only [Bind.bind, Except.bind] at success
+  cases hLower : Fir.Wasm.lower program with
+  | error error =>
+      rw [hLower] at success
+      simp only [Except.mapError] at success
+      cases success
+  | ok source =>
+      rw [hLower] at success
+      simp only [Except.mapError] at success
+      cases hTail : Fir.Wasm.Emit.TailCall.eliminateDirectSelfCalls source true with
+      | error error =>
+          rw [hTail] at success
+          cases success
+      | ok result =>
+          rw [hTail] at success
+          simp only [pure, Except.pure] at success
+          have valid := Fir.Wasm.Emit.TailCall.validateOutput_of_eliminateDirectSelfCalls hTail
+          cases success
+          exact valid
+
 end Fir.Compiler.Coverage
