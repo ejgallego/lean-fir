@@ -82,5 +82,6 @@ import FirTalos.HostedConstructors
 import FirTalos.HostedReads
 import FirTalos.HostedTrace
 import FirTalos.HostedContinuation
+import FirTalos.HostedReturn
 import FirTalos.Simulation
 import FirTalos.TrustAudit

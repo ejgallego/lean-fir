@@ -9,6 +9,7 @@ import Fir.Compiler.Simulation
 import Fir.Compiler.Primitives
 import Fir.Compiler.PrimitiveString
 import Fir.Compiler.HeapRepresents
+import Fir.Compiler.HeapResult
 import Fir.Compiler.HeapClosures
 import Fir.Compiler.HeapHeadroom
 import Fir.Compiler.HeapLiterals
