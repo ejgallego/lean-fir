@@ -18,7 +18,7 @@ namespace FirTalos.HostedSteps
 
 open Lean Lean.Compiler Fir.LeanIR Fir.Compiler Fir.Compiler.Contract
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
-open FirTalos.Concrete FirTalos.GenericTargetMachine
+open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine
 
 abbrev DispatcherHost := FirTalos.Concrete.Host
 
@@ -145,6 +145,33 @@ def instantiateClosureCandidates
       closureId closureIndex address) :=
   rows.map fun row => closureCandidateWithTransfer row dispatchEq descriptorsEq failureClear
     memoryEq decoded taken
+
+@[simp] theorem instantiateClosureCandidates_source
+    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
+    {labels : LabelContext} {module : Wasm.Module}
+    {spec : Wasm.HostSpec DispatcherHost} {closureId : FVarId}
+    {initial : Wasm.Store DispatcherHost} {closureIndex : Nat} {address : Word32}
+    {tables : ClosureTables} {memory nextMemory : MemoryState}
+    {mapping : AddrMap} {cell : Spec.HeapCell .bits32}
+    {function : Name} {arity : Nat} {captures : Array (Spec.Value .bits32)}
+    {metadata : ClosureMetadata} {application : ClosureApplication}
+    (rows : List (ClosureCandidateAdapterCase sourceModule sourceFunction labels
+      module spec closureId))
+    (dispatchEq : initial.host.closureDispatch = tables.dispatch)
+    (descriptorsEq : initial.host.closureDescriptors = tables.descriptors)
+    (failureClear : clearFailure initial = initial)
+    (memoryEq : initial.host.runtime.heap = memory)
+    (decoded : Decoded tables memory mapping address cell function arity captures metadata)
+    (taken : takeClosureApplication memory tables.dispatch tables.descriptors address =
+      .ok (nextMemory, application)) :
+    (instantiateClosureCandidates (closureIndex := closureIndex) rows dispatchEq
+      descriptorsEq failureClear memoryEq decoded taken).map (·.source) =
+      rows.map (·.source) := by
+  unfold instantiateClosureCandidates
+  rw [List.map_map]
+  apply List.map_congr_left
+  intro row member
+  rfl
 
 /-- A static row that disagrees with the decoded header is an actual zero
 result and leaves the caller store untouched. -/
@@ -569,5 +596,131 @@ theorem closureCandidateChain_selected_atTime
       rw [List.length_cons]
       rw [timeEq]
       simpa [List.replicate_succ', List.append_assoc] using restRun
+
+/-- Bridge a static adapter-row split and a reached compiled chain to the
+actual closure header transfer. The static mismatch and selected-row
+equalities determine every matcher result; no callback execution premise is
+left for the caller. -/
+theorem closureCandidateRows_selected_atTime
+    {sourceModule : Fir.Wasm.Module} {sourceFunction : Fir.Wasm.Function}
+    {labels : LabelContext} {spell : Name → String}
+    {target : AdaptedModule} {hosts : FirTalos.Concrete.ResolvedHosts}
+    {initial : Wasm.Store DispatcherHost} {closureId : FVarId} {closureIndex : Nat}
+    {address : Word32} {locals : Wasm.Locals} {tail : List Wasm.Value}
+    {postSelectedSuffix : Wasm.Program}
+    {tables : ClosureTables} {memory nextMemory : MemoryState}
+    {mapping : AddrMap} {cell : Spec.HeapCell .bits32}
+    {function : Name} {arity : Nat} {captures : Array (Spec.Value .bits32)}
+    {metadata : ClosureMetadata} {application : ClosureApplication}
+    {frames : List FirTalos.Correctness.StructuredWasmFrame}
+    {E R : Type} {origin : FirTalos.Correctness.StructuredWasmState DispatcherHost}
+    {time : Nat} {chain : Wasm.Program}
+    (rows : List (ClosureCandidateAdapterCase sourceModule sourceFunction labels
+      target.wasmModule hosts.spec closureId))
+    (beforeRows : List (ClosureCandidateAdapterCase sourceModule sourceFunction labels
+      target.wasmModule hosts.spec closureId))
+    (selectedRow : ClosureCandidateAdapterCase sourceModule sourceFunction labels
+      target.wasmModule hosts.spec closureId)
+    (suffixRows : List (ClosureCandidateAdapterCase sourceModule sourceFunction labels
+      target.wasmModule hosts.spec closureId))
+    (split : rows = beforeRows ++ selectedRow :: suffixRows)
+    (dispatchEq : initial.host.closureDispatch = tables.dispatch)
+    (descriptorsEq : initial.host.closureDescriptors = tables.descriptors)
+    (failureClear : clearFailure initial = initial)
+    (memoryEq : initial.host.runtime.heap = memory)
+    (decoded : Decoded tables memory mapping address cell function arity captures metadata)
+    (taken : takeClosureApplication memory tables.dispatch tables.descriptors address =
+      .ok (nextMemory, application))
+    (sourceModuleAdapted : adapt sourceModule spell = .ok target)
+    (resolved : FirTalos.Concrete.resolveHosts sourceModule = .ok hosts)
+    (closureFound : findFVar? (functionBindings sourceFunction) closureId =
+      some closureIndex)
+    (chainAdapted : instructions sourceModule sourceFunction labels
+      (compileClosureCandidateChain (rows.map (·.source))) = .ok chain)
+    (beforeMismatch : ∀ row, row ∈ beforeRows →
+      ¬ (function = row.function ∧ arity = row.arity ∧ captures.size = row.fixed))
+    (selectedFunction : function = selectedRow.function)
+    (selectedArity : arity = selectedRow.arity)
+    (selectedFixed : captures.size = selectedRow.fixed)
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store DispatcherHost → Array E)
+    (terminal : Wasm.Store DispatcherHost → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classifyTrap : Nat → Wasm.Store DispatcherHost → Behavior E R ExhaustionWitness)
+    (localGetAtomic : isAtomic (.localGet closureIndex) = true)
+    (closureLocal : locals.get closureIndex =
+      some (.i32 (UInt32.ofNat address.value)))
+    (startAt : atTime
+      (targetStepWithTerminal isAtomic trace terminal classifyTrap target.wasmModule hosts.env)
+      origin time = .inr
+        ⟨initial, .running { locals with values := tail } (chain ++ postSelectedSuffix), frames⟩) :
+    atTime (targetStepWithTerminal isAtomic trace terminal classifyTrap target.wasmModule hosts.env)
+      origin (time + 3 * (beforeRows.length + 1)) = .inr
+        ⟨(closureCandidateWithTransfer (closureIndex := closureIndex) selectedRow
+            dispatchEq descriptorsEq failureClear memoryEq decoded taken).nextStore,
+          .running { locals with values := tail } selectedRow.targetBody,
+          List.replicate beforeRows.length (.label 0 tail []) ++
+            .label 0 tail postSelectedSuffix :: frames⟩ := by
+  subst rows
+  let before := instantiateClosureCandidates (closureIndex := closureIndex) beforeRows
+    dispatchEq descriptorsEq failureClear memoryEq decoded taken
+  let selected := closureCandidateWithTransfer (closureIndex := closureIndex) selectedRow
+    dispatchEq descriptorsEq failureClear memoryEq decoded taken
+  let suffix := instantiateClosureCandidates (closureIndex := closureIndex) suffixRows
+    dispatchEq descriptorsEq failureClear memoryEq decoded taken
+  have compiledDynamic := instructions_compileClosureCandidateChain
+    (labels := labels) (candidates := before ++ selected :: suffix) closureFound
+  have beforeSource : before.map (·.source) = beforeRows.map (·.source) := by
+    simpa [before] using instantiateClosureCandidates_source (closureIndex := closureIndex)
+      beforeRows dispatchEq descriptorsEq failureClear memoryEq decoded taken
+  have suffixSource : suffix.map (·.source) = suffixRows.map (·.source) := by
+    simpa [suffix] using instantiateClosureCandidates_source (closureIndex := closureIndex)
+      suffixRows dispatchEq descriptorsEq failureClear memoryEq decoded taken
+  have sourceRows : (before ++ selected :: suffix).map (·.source) =
+      (beforeRows ++ selectedRow :: suffixRows).map (·.source) := by
+    simp only [List.map_append, List.map_cons]
+    rw [beforeSource, suffixSource]
+    rfl
+  rw [sourceRows] at compiledDynamic
+  have chainEq : chain = resolvedClosureCandidateChain (before ++ selected :: suffix) :=
+    Except.ok.inj (chainAdapted.symm.trans compiledDynamic)
+  have mismatchBool : ∀ row, row ∈ beforeRows →
+      (function == row.function && arity == row.arity && captures.size == row.fixed) = false := by
+    intro row member
+    cases keyEq : (function == row.function && arity == row.arity &&
+        captures.size == row.fixed) with
+    | false => rfl
+    | true =>
+        have parts : (function == row.function && arity == row.arity) = true ∧
+            (captures.size == row.fixed) = true := by
+          simpa only [Bool.and_eq_true] using keyEq
+        have firstPair : (function == row.function) = true ∧
+            (arity == row.arity) = true := by
+          simpa only [Bool.and_eq_true] using parts.1
+        have equalities : function = row.function ∧ arity = row.arity ∧
+            captures.size = row.fixed :=
+          ⟨beq_iff_eq.mp firstPair.1, beq_iff_eq.mp firstPair.2,
+            beq_iff_eq.mp parts.2⟩
+        exact False.elim (beforeMismatch row member equalities)
+  have beforeMiss := instantiateClosureCandidates_miss (closureIndex := closureIndex)
+    beforeRows dispatchEq descriptorsEq failureClear memoryEq decoded taken mismatchBool
+  have beforeFrame := instantiateClosureCandidates_frame (closureIndex := closureIndex)
+    beforeRows dispatchEq descriptorsEq failureClear memoryEq decoded taken mismatchBool
+  have selectedHit : selected.matched ≠ 0 := by
+    simp [selected, closureCandidateWithTransfer, selectedFunction, selectedArity,
+      selectedFixed]
+  have startAt' : atTime
+      (targetStepWithTerminal isAtomic trace terminal classifyTrap target.wasmModule hosts.env)
+      origin time = .inr
+        ⟨initial, .running { locals with values := tail }
+          (resolvedClosureCandidateChain (before ++ selected :: suffix) ++ postSelectedSuffix),
+          frames⟩ := by
+    simpa [chainEq] using startAt
+  have result := closureCandidateChain_selected_atTime before selected suffix
+    sourceModuleAdapted resolved isAtomic trace terminal classifyTrap localGetAtomic
+    closureLocal beforeMiss beforeFrame selectedHit startAt'
+  have beforeLength : before.length = beforeRows.length := by
+    simp [before, instantiateClosureCandidates]
+  rw [beforeLength] at result
+  simpa [selected, closureCandidateWithTransfer] using result
 
 end FirTalos.HostedSteps
