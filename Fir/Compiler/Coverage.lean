@@ -1271,6 +1271,54 @@ theorem lower_success_supported_return_checked
     paramsChecked, functionName, functionParams, functionLocals, functionBody,
     functionResults, compatible, checked⟩
 
+/-- Shape facts for the remaining front-end guards in `validateFunction`: the
+emitted return function has unique physical parameter names and no labels in
+its body. -/
+theorem lower_success_supported_return_validator_shape
+    {program : ImpureProgram} {module : Fir.Wasm.Module}
+    {decl : LCNF.Decl .impure} {fvarId : FVarId}
+    (supported : WasmSupported program)
+    (declMember : decl ∈ program.decls)
+    (isReturn : decl.value = .code (.return fvarId))
+    (success : Fir.Wasm.lower program = .ok module) :
+    ∃ function,
+      Fir.Wasm.lowerDeclWithClosureCandidates program
+        (Fir.Wasm.cachedDeclarationNames program) none decl = .ok (some function) ∧
+      function ∈ module.functions ∧
+      (function.params.toList.map fun entry => entry.fst.name).Nodup ∧
+      Fir.Wasm.collectLabels function.body = [] := by
+  obtain ⟨function, params, _actual, _expected, declarationLowered,
+      functionMember, paramsChecked, _functionName, functionParams,
+      _functionLocals, functionBody, _functionResults, _compatible, _checked⟩ :=
+    lower_success_supported_return_checked supported declMember isReturn success
+  have declSupported := WasmSupported.supportedDecl_of_mem supported declMember
+  obtain ⟨locals, _localKind, _resultKind, paramsSupported, _sourceLocal,
+      _sourceResult, _compatible⟩ :=
+    supportedDecl_return_facts program decl fvarId declSupported isReturn
+  have foldSupported : decl.params.toList.foldlM
+      (supportedDeclarationParamStep program decl) [] = some locals := by
+    unfold addSupportedDeclarationParams? at paramsSupported
+    rw [← Array.foldlM_toList] at paramsSupported
+    exact paramsSupported
+  have known := supportedDeclarationParamFold_known program decl decl.params.toList [] foldSupported
+  have sourceParamsChecked := addSupportedDeclarationParams?_to_checked
+    program decl known paramsSupported
+  have paramsEq : params = locals :=
+    Except.ok.inj (paramsChecked.symm.trans sourceParamsChecked)
+  have unique := supportedDeclarationParamFold_names_nodup program decl
+    decl.params.toList [] (by simp) foldSupported
+  have reverseUnique : (params.reverse.map fun entry => entry.fst.name).Nodup := by
+    rw [paramsEq]
+    simpa [List.map_reverse] using list_nodup_reverse unique
+  have functionNamesUnique :
+      (function.params.toList.map fun entry => entry.fst.name).Nodup := by
+    rw [functionParams, List.toList_toArray]
+    exact reverseUnique
+  have noLabels : Fir.Wasm.collectLabels function.body = [] := by
+    rw [functionBody]
+    simp [Fir.Wasm.collectLabels, Fir.Wasm.collectLabelsInstruction]
+  exact ⟨function, declarationLowered, functionMember, functionNamesUnique, noLabels⟩
+
 /-- The actual declaration return branch passes symbolic validation when the
 validator environment resolves its local and the emitted singleton result ABI
 is Lean-compatible with that local. The premises are the remaining source to
