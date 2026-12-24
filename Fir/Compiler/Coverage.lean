@@ -316,4 +316,260 @@ theorem compileCode_return_checkInstructions
   exact checkInstructions_localGet_ret checkContext fvarId actual result
     resolved compatible functionResult
 
+set_option linter.unusedSimpArgs false in
+/-- For an actual production declaration whose body is a return, successful
+declaration lowering exposes the exact parameter rows, compiled body, name,
+and result-free local table of the emitted function. The return's source local
+environment is exactly the reversed checked parameter environment. -/
+theorem lowerDecl_return_success_fields
+    {program : Fir.LeanIR.ImpureProgram} {decl : LCNF.Decl .impure}
+    {fvarId : FVarId} {function : Fir.Wasm.Function}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (isReturn : decl.value = .code (.return fvarId))
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function)) :
+    ∃ params body,
+      Fir.Wasm.addDeclarationParams program decl = .ok params ∧
+      Fir.Wasm.compileCode
+        (Fir.Wasm.Context.mk program params.reverse [] cachedDeclarations closureCandidates?)
+        (.return fvarId) = .ok body ∧
+      function.name = decl.name ∧
+      function.params = params.reverse.toArray ∧
+      function.locals = #[] ∧
+      function.body = body := by
+  have collected : Fir.Wasm.collectLocals [] (.return fvarId) = .ok [] := by
+    simp [Fir.Wasm.collectLocals, Fir.Wasm.collectLocalKindInsertions,
+      Fir.Wasm.applyLocalKindInsertions]
+    rfl
+  have refined : Fir.Wasm.refineNamedCallLocalKinds program []
+      (.return fvarId) = .ok [] := by
+    simp [Fir.Wasm.refineNamedCallLocalKinds,
+      Fir.Wasm.collectEffectiveLocalKindUpdates,
+      Fir.Wasm.applyEffectiveLocalKindUpdates]
+    rfl
+  unfold Fir.Wasm.lowerDeclWithClosureCandidates at lowered
+  rw [isReturn] at lowered
+  simp only [Bind.bind, Except.bind, pure, Except.pure] at lowered
+  rw [collected] at lowered
+  simp only [Bind.bind, Except.bind, pure, Except.pure] at lowered
+  rw [refined] at lowered
+  simp only [Bind.bind, Except.bind, pure, Except.pure] at lowered
+  cases paramsResult : Fir.Wasm.addDeclarationParams program decl with
+  | error error => simp [paramsResult] at lowered
+  | ok params =>
+      rw [paramsResult] at lowered
+      simp only [Bind.bind, Except.bind, pure, Except.pure,
+        List.reverse_nil, List.append_nil] at lowered
+      cases bodyResult : Fir.Wasm.compileCode
+          (Fir.Wasm.Context.mk program params.reverse [] cachedDeclarations
+            closureCandidates?) (.return fvarId) with
+      | error error => simp [bodyResult] at lowered
+      | ok body =>
+          rw [bodyResult] at lowered
+          cases resultKind : Fir.Wasm.effectiveDeclarationResultKind? decl with
+          | some kind =>
+              simp only [resultKind, Bind.bind, Except.bind, pure, Except.pure] at lowered
+              have fields : Fir.Wasm.Function.mk decl.name params.reverse.toArray
+                  #[kind] #[] body = function := by
+                injection lowered with someEq
+                injection someEq
+              refine ⟨params, body, rfl, bodyResult, ?_, ?_, ?_, ?_⟩
+              · exact (congrArg Fir.Wasm.Function.name fields).symm
+              · exact (congrArg Fir.Wasm.Function.params fields).symm
+              · simpa using (congrArg Fir.Wasm.Function.locals fields).symm
+              · exact (congrArg Fir.Wasm.Function.body fields).symm
+          | none =>
+              cases resultKinds : Fir.Wasm.resultKinds decl.type with
+              | error error => simp [resultKind, resultKinds] at lowered
+              | ok results =>
+                  simp only [resultKind, resultKinds, Bind.bind, Except.bind,
+                    pure, Except.pure] at lowered
+                  have fields : Fir.Wasm.Function.mk decl.name params.reverse.toArray
+                      results #[] body = function := by
+                    injection lowered with someEq
+                    injection someEq
+                  refine ⟨params, body, rfl, bodyResult, ?_, ?_, ?_, ?_⟩
+                  · exact (congrArg Fir.Wasm.Function.name fields).symm
+                  · exact (congrArg Fir.Wasm.Function.params fields).symm
+                  · simpa using (congrArg Fir.Wasm.Function.locals fields).symm
+                  · exact (congrArg Fir.Wasm.Function.body fields).symm
+
+set_option linter.unusedSimpArgs false in
+/-- For any successful internal declaration lowering, the emitted signature is
+the checked parameter list and the result ABI selected by production lowering.
+This projection is independent of the shape of the source body. -/
+theorem lowerDecl_code_success_signature
+    {program : Fir.LeanIR.ImpureProgram} {decl : LCNF.Decl .impure}
+    {code : LCNF.Code .impure} {function : Fir.Wasm.Function}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (isCode : decl.value = .code code)
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function)) :
+    ∃ params results,
+      Fir.Wasm.addDeclarationParams program decl = .ok params ∧
+      (match Fir.Wasm.effectiveDeclarationResultKind? decl with
+        | some kind => results = #[kind]
+        | none => Fir.Wasm.resultKinds decl.type = .ok results) ∧
+      function.name = decl.name ∧
+      function.params = params.reverse.toArray ∧
+      function.results = results := by
+  unfold Fir.Wasm.lowerDeclWithClosureCandidates at lowered
+  rw [isCode] at lowered
+  simp only [Bind.bind, Except.bind, pure, Except.pure] at lowered
+  cases paramsResult : Fir.Wasm.addDeclarationParams program decl with
+  | error error => simp [paramsResult] at lowered
+  | ok params =>
+      rw [paramsResult] at lowered
+      simp only [Bind.bind, Except.bind, pure, Except.pure] at lowered
+      cases collectResult : Fir.Wasm.collectLocals [] code with
+      | error error => simp [collectResult] at lowered
+      | ok bodyLocals =>
+          rw [collectResult] at lowered
+          simp only [Bind.bind, Except.bind, pure, Except.pure] at lowered
+          cases refineResult : Fir.Wasm.refineNamedCallLocalKinds program
+              bodyLocals code with
+          | error error => simp [refineResult] at lowered
+          | ok refinedLocals =>
+              rw [refineResult] at lowered
+              simp only [Bind.bind, Except.bind, pure, Except.pure] at lowered
+              cases bodyResult : Fir.Wasm.compileCode
+                  (Fir.Wasm.Context.mk program
+                    (params.reverse ++ refinedLocals.reverse) [] cachedDeclarations
+                    closureCandidates?) code with
+              | error error => simp [bodyResult] at lowered
+              | ok body =>
+                  rw [bodyResult] at lowered
+                  cases resultKind : Fir.Wasm.effectiveDeclarationResultKind? decl with
+                  | some kind =>
+                      simp only [resultKind, Bind.bind, Except.bind,
+                        pure, Except.pure] at lowered
+                      have fields : Fir.Wasm.Function.mk decl.name
+                          params.reverse.toArray #[kind] refinedLocals.reverse.toArray
+                          body = function := by
+                        injection lowered with someEq
+                        injection someEq
+                      refine ⟨params, #[kind], rfl, ?_, ?_, ?_, ?_⟩
+                      · simp [resultKind]
+                      · exact (congrArg Fir.Wasm.Function.name fields).symm
+                      · exact (congrArg Fir.Wasm.Function.params fields).symm
+                      · exact (congrArg Fir.Wasm.Function.results fields).symm
+                  | none =>
+                      cases resultsResult : Fir.Wasm.resultKinds decl.type with
+                      | error error => simp [resultKind, resultsResult] at lowered
+                      | ok results =>
+                          simp only [resultKind, resultsResult, Bind.bind,
+                            Except.bind, pure, Except.pure] at lowered
+                          have fields : Fir.Wasm.Function.mk decl.name
+                              params.reverse.toArray results refinedLocals.reverse.toArray
+                              body = function := by
+                            injection lowered with someEq
+                            injection someEq
+                          refine ⟨params, results, rfl, ?_, ?_, ?_, ?_⟩
+                          · simp [resultKind, resultsResult]
+                          · exact (congrArg Fir.Wasm.Function.name fields).symm
+                          · exact (congrArg Fir.Wasm.Function.params fields).symm
+                          · exact (congrArg Fir.Wasm.Function.results fields).symm
+
+/-- Successful compilation of a source return can only come from a successful
+local lookup, and its instruction is exactly the lookup's `localGet` followed
+by `ret`. -/
+theorem compileCode_return_success_fields
+    {context : Fir.Wasm.Context} {fvarId : FVarId}
+    {body : List Fir.Wasm.Instruction}
+    (compiled : Fir.Wasm.compileCode context (.return fvarId) = .ok body) :
+    ∃ kind,
+      Fir.Wasm.getLocal context fvarId = .ok (.localGet fvarId, kind) ∧
+      body = [.localGet fvarId, .ret] := by
+  have core := (Fir.Wasm.finishCompileResult_eq_ok_iff).mp compiled
+  rw [Fir.Wasm.compileCodeCore.eq_def] at core
+  cases localResult : Fir.Wasm.getLocal context fvarId with
+  | error error =>
+      simp only [localResult, Fir.Wasm.liftCompileResult] at core
+      injection core with errorEq
+      cases errorEq
+  | ok pair =>
+      cases pair with
+      | mk value kind =>
+          simp only [localResult, Fir.Wasm.liftCompileResult] at core
+          injection core with outputEq
+          injection outputEq with bodyEq
+          have localInstruction : value = .localGet fvarId := by
+            unfold Fir.Wasm.getLocal at localResult
+            cases found : Fir.Wasm.findLocalKind? context.localKinds fvarId with
+            | none => simp [found] at localResult
+            | some foundKind =>
+                simp [found] at localResult
+                rcases localResult with ⟨instructionEq, kindEq⟩
+                exact instructionEq.symm
+          subst value
+          refine ⟨kind, ?_, ?_⟩
+          · rfl
+          · simpa using bodyEq.symm
+
+/-- Successful production lowering of a return declaration exposes the
+resolved parameter-local kind and the exact symbolic return body. This joins
+the declaration traversal to the general validator-stack theorem above. -/
+theorem lowerDecl_return_success_instructions
+    {program : Fir.LeanIR.ImpureProgram} {decl : LCNF.Decl .impure}
+    {fvarId : FVarId} {function : Fir.Wasm.Function}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    (isReturn : decl.value = .code (.return fvarId))
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function)) :
+    ∃ params actual,
+      Fir.Wasm.addDeclarationParams program decl = .ok params ∧
+      Fir.Wasm.getLocal
+        (Fir.Wasm.Context.mk program params.reverse [] cachedDeclarations
+          closureCandidates?) fvarId = .ok (.localGet fvarId, actual) ∧
+      function.name = decl.name ∧
+      function.params = params.reverse.toArray ∧
+      function.locals = #[] ∧
+      function.body = [.localGet fvarId, .ret] := by
+  obtain ⟨params, body, paramsResult, bodyResult, nameEq, paramsEq,
+      localsEq, bodyEq⟩ := lowerDecl_return_success_fields isReturn lowered
+  obtain ⟨actual, localResult, instructionEq⟩ :=
+    compileCode_return_success_fields bodyResult
+  refine ⟨params, actual, paramsResult, ?_, nameEq, paramsEq, localsEq, ?_⟩
+  · exact localResult
+  · rw [bodyEq, instructionEq]
+
+/-- The actual declaration return branch passes symbolic validation when the
+validator environment resolves its local and the emitted singleton result ABI
+is Lean-compatible with that local. The premises are the remaining source to
+validator context bridge for this branch. -/
+theorem lowerDecl_return_checkInstructions
+    {program : Fir.LeanIR.ImpureProgram} {decl : LCNF.Decl .impure}
+    {fvarId : FVarId} {function : Fir.Wasm.Function}
+    {cachedDeclarations : Array Name}
+    {closureCandidates? : Option (Array (LCNF.Decl .impure))}
+    {checkContext : CheckContext} {result : AbiKind}
+    (isReturn : decl.value = .code (.return fvarId))
+    (lowered : Fir.Wasm.lowerDeclWithClosureCandidates program cachedDeclarations
+      closureCandidates? decl = .ok (some function))
+    :
+    ∃ params actual,
+      Fir.Wasm.addDeclarationParams program decl = .ok params ∧
+      Fir.Wasm.getLocal
+        (Fir.Wasm.Context.mk program params.reverse [] cachedDeclarations
+          closureCandidates?) fvarId = .ok (.localGet fvarId, actual) ∧
+      function.params = params.reverse.toArray ∧ function.locals = #[] ∧
+      (checkContext.localKind? fvarId = some actual →
+        actual.leanCompatible result = true →
+        checkContext.function.results = #[result] →
+        checkInstructions checkContext (some []) function.body =
+          .ok { fallthrough := none, branches := [] }) := by
+  obtain ⟨params, loweredKind, paramsResult, localResult,
+      functionName, functionParams, functionLocals, functionBody⟩ :=
+    lowerDecl_return_success_instructions isReturn lowered
+  refine ⟨params, loweredKind, paramsResult, localResult, functionParams,
+    functionLocals, ?_⟩
+  intro resolved compatible functionResult
+  have checked := checkInstructions_localGet_ret checkContext fvarId
+    loweredKind result resolved compatible functionResult
+  rw [functionBody]
+  exact checked
+
 end Fir.Compiler.Coverage
