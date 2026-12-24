@@ -547,6 +547,135 @@ def Complete {σ E R : Type}
     targetStep isAtomic trace terminal classifyTrap mod env n s = .inr t ∨
       ∃ tr, targetStep isAtomic trace terminal classifyTrap mod env n s = .inl (.goesWrong tr)
 
+/-- Completeness for the list-valued terminal machine: every genuine
+structured transition is either executed or reported as `goesWrong`. -/
+def CompleteWithTerminal {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    (mod : Wasm.Module) (env : Wasm.HostEnv σ) : Prop :=
+  ∀ n {s t}, StructuredWasmStep mod env s t →
+    targetStepWithTerminal isAtomic trace terminal classifyTrap mod env n s = .inr t ∨
+      ∃ tr, targetStepWithTerminal isAtomic trace terminal classifyTrap mod env n s = .inl (.goesWrong tr)
+
+private theorem execOne_fallthrough_agree {α} {f g : Nat} {m : Wasm.Module}
+    {store : Wasm.Store α} {locals : Wasm.Locals} {inst : Wasm.Instruction}
+    {env : Wasm.HostEnv α} {nextStore : Wasm.Store α} {nextLocals : Wasm.Locals}
+    {result : _}
+    (executed : Wasm.execOne f m store locals inst env = .Fallthrough nextStore nextLocals)
+    (atFuel : Wasm.execOne g m store locals inst env = result)
+    (notOutOfFuel : result ≠ .OutOfFuel) : result = .Fallthrough nextStore nextLocals := by
+  have atCombined₁ := Wasm.execOne_fuel_mono
+    (f₁ := f) (f₂ := f + g) (by omega) (by rw [executed]; simp)
+  have atCombined₂ := Wasm.execOne_fuel_mono
+    (f₁ := g) (f₂ := f + g) (by omega) (by rw [atFuel]; exact notOutOfFuel)
+  rw [← atFuel, ← atCombined₂, atCombined₁, executed]
+
+/-- Talos's one-step transition relation is complete for every module and host.
+The executable step either performs a genuine transition or reports
+`goesWrong` when an atomic instruction is rejected or out of unit fuel, or
+when a typed block, loop, or conditional falls outside the adapter's
+structured-control grammar. -/
+theorem completeWithTerminal {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    {mod : Wasm.Module} {env : Wasm.HostEnv σ} :
+    CompleteWithTerminal isAtomic trace terminal classifyTrap mod env := by
+  intro n s t h
+  cases h with
+  | @atomic fuel store nextStore locals nextLocals inst rest frames emitted executed =>
+      let instruction : Wasm.Instruction := inst
+      cases inst with
+      | block p r body paramTypes resultTypes =>
+          cases paramTypes with
+          | nil =>
+              cases resultTypes with
+              | nil => simp [FirTalos.Correctness.IsEmittedAtomicInstruction] at emitted
+              | cons vt vts =>
+                  right
+                  exact ⟨trace store, by simp [targetStepWithTerminal]⟩
+          | cons vt vts =>
+              right
+              exact ⟨trace store, by simp [targetStepWithTerminal]⟩
+      | loop p r body paramTypes resultTypes =>
+          cases paramTypes with
+          | nil =>
+              cases resultTypes with
+              | nil => simp [FirTalos.Correctness.IsEmittedAtomicInstruction] at emitted
+              | cons vt vts =>
+                  right
+                  exact ⟨trace store, by simp [targetStepWithTerminal]⟩
+          | cons vt vts =>
+              right
+              exact ⟨trace store, by simp [targetStepWithTerminal]⟩
+      | iff p r thenBody elseBody paramTypes resultTypes =>
+          cases paramTypes with
+          | nil =>
+              cases resultTypes with
+              | nil => simp [FirTalos.Correctness.IsEmittedAtomicInstruction] at emitted
+              | cons vt vts =>
+                  right
+                  exact ⟨trace store, by simp [targetStepWithTerminal]⟩
+          | cons vt vts =>
+              right
+              exact ⟨trace store, by simp [targetStepWithTerminal]⟩
+      | br level => simp [FirTalos.Correctness.IsEmittedAtomicInstruction] at emitted
+      | call id => simp [FirTalos.Correctness.IsEmittedAtomicInstruction] at emitted
+      | ret => simp [FirTalos.Correctness.IsEmittedAtomicInstruction] at emitted
+      | _ =>
+        by_cases accepted : isAtomic instruction = true
+        · cases resultEq : Wasm.execOne 1 mod store locals instruction env with
+          | Fallthrough nextStore' nextLocals' =>
+              have agreement := execOne_fallthrough_agree executed resultEq (by simp)
+              cases agreement
+              exact .inl (by simp [targetStepWithTerminal, instruction, accepted, resultEq])
+          | OutOfFuel =>
+              exact .inr ⟨trace store, by simp [targetStepWithTerminal, instruction, accepted, resultEq]⟩
+          | _ =>
+              have agreement := execOne_fallthrough_agree executed resultEq (by simp)
+              cases agreement
+        · exact .inr ⟨trace store, by simp [targetStepWithTerminal, instruction, accepted]⟩
+  | @importedCall fuel id imp store nextStore locals nextLocals rest frames isImport executed =>
+      cases resultEq : Wasm.execOne 1 mod store locals (.call id) env with
+      | Fallthrough nextStore' nextLocals' =>
+          have agreement := execOne_fallthrough_agree executed resultEq (by simp)
+          cases agreement
+          exact .inl (by simp [targetStepWithTerminal, isImport, resultEq])
+      | OutOfFuel =>
+          exact .inr ⟨trace store, by simp [targetStepWithTerminal, isImport, resultEq]⟩
+      | _ =>
+          have agreement := execOne_fallthrough_agree executed resultEq (by simp)
+          cases agreement
+  | enterCall notImport found =>
+      exact .inl (by simp [targetStepWithTerminal, notImport, found])
+  | enterIffThen nonzero =>
+      exact .inl (by simp [targetStepWithTerminal, nonzero])
+  | _ => exact .inl (by simp [targetStepWithTerminal])
+
+/-- The i32 client contract is an exact specialization of the generic
+list-valued terminal completeness theorem. -/
+theorem complete {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → UInt32 → Behavior E R ExhaustionWitness)
+    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    {mod : Wasm.Module} {env : Wasm.HostEnv σ} :
+    Complete isAtomic trace terminal classifyTrap mod env := by
+  intro n s t h
+  let listTerminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness :=
+    fun store values =>
+      match values with
+      | [.i32 w] => terminal store w
+      | _ => .goesWrong (trace store)
+  have generic : CompleteWithTerminal isAtomic trace listTerminal classifyTrap mod env :=
+    completeWithTerminal isAtomic trace listTerminal classifyTrap
+  rcases generic n h with reached | ⟨tr, wrong⟩
+  · exact .inl (by simpa [targetStep, listTerminal] using reached)
+  · exact .inr ⟨tr, by simpa [targetStep, listTerminal] using wrong⟩
+
 private theorem snoc {α} {step : α → α → Prop} {n a c}
     (p : FinitePath step (n + 1) a c) :
     ∃ b, FinitePath step n a b ∧ step b c := by
@@ -589,6 +718,34 @@ theorem follow {σ E R : Type}
         · exact .inr ⟨tr, step⟩
       · exact .inr ⟨tr, by rw [atTime_succ, stopped]⟩
 
+/-- List-terminal form of `follow`, shared by clients whose Wasm result may
+contain any number and shape of values. -/
+theorem followWithTerminal {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    {mod : Wasm.Module} {env : Wasm.HostEnv σ} {n : Nat}
+    (complete : CompleteWithTerminal isAtomic trace terminal classifyTrap mod env)
+    {s t : StructuredWasmState σ}
+    (p : FinitePath (StructuredWasmStep mod env) n s t) :
+    atTime (fun i q => targetStepWithTerminal isAtomic trace terminal classifyTrap mod env i q) s n =
+      .inr t ∨ ∃ tr, atTime
+        (fun i q => targetStepWithTerminal isAtomic trace terminal classifyTrap mod env i q) s n =
+          .inl (.goesWrong tr) := by
+  induction n generalizing t with
+  | zero =>
+      cases p
+      exact .inl rfl
+  | succ n ih =>
+      obtain ⟨mid, pre, last⟩ := snoc p
+      rcases ih pre with reached | ⟨tr, stopped⟩
+      · rw [atTime_succ, reached]
+        rcases complete n last with step | ⟨tr, step⟩
+        · exact .inl step
+        · exact .inr ⟨tr, step⟩
+      · exact .inr ⟨tr, by rw [atTime_succ, stopped]⟩
+
 /-- A generic strict cut records an actually reached imported call and the
 direct `Wasm.execOne` trap. Its classified result is computed later from that
 same trap store, so callers do not assume a target run as part of the cut. -/
@@ -609,6 +766,50 @@ structure ValidCut {σ E R : Type}
   imported : mod.imports[id]? = some imp
   failed : Wasm.execOne 1 mod state.store locals (.call id) env = .Trap trapStore message
 
+/-- A list-terminal strict cut follows the genuine structured prefix and
+classifies the direct failing imported call. An earlier unsupported step is
+reported separately as `goesWrong`. -/
+theorem cut_is_real_or_wrong_with_terminal {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    (silent : StructuredWasmState σ → Behavior E R ExhaustionWitness)
+    {mod : Wasm.Module} {env : Wasm.HostEnv σ} {start : StructuredWasmState σ}
+    (complete : CompleteWithTerminal isAtomic trace terminal classifyTrap mod env)
+    {stepIdx : Nat} (cut : ValidCut classifyTrap mod env start stepIdx) :
+    Runs (fun n st => targetStepWithTerminal isAtomic trace terminal classifyTrap mod env n st)
+      silent start (classifyTrap stepIdx cut.trapStore) ∨
+      ∃ tr, atTime (fun n st => targetStepWithTerminal isAtomic trace terminal classifyTrap mod env n st)
+        start stepIdx = .inl (.goesWrong tr) := by
+  rcases followWithTerminal isAtomic trace terminal classifyTrap complete cut.path with live | wrong
+  · left
+    apply Runs.finite (n := stepIdx + 1)
+    rw [atTime_succ, live]
+    simp [targetStepWithTerminal, cut.control, cut.imported, cut.failed]
+  · exact .inr wrong
+
+/-- Strict list-terminal cut theorem when no earlier unsupported target step
+was encountered along the exact prefix recorded by the cut. -/
+theorem cut_is_real_with_terminal {σ E R : Type}
+    (isAtomic : Wasm.Instruction → Bool)
+    (trace : Wasm.Store σ → Array E)
+    (terminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness)
+    (classifyTrap : Nat → Wasm.Store σ → Behavior E R ExhaustionWitness)
+    (silent : StructuredWasmState σ → Behavior E R ExhaustionWitness)
+    {mod : Wasm.Module} {env : Wasm.HostEnv σ} {start : StructuredWasmState σ}
+    (complete : CompleteWithTerminal isAtomic trace terminal classifyTrap mod env)
+    {stepIdx : Nat} (cut : ValidCut classifyTrap mod env start stepIdx)
+    (noWrong : ∀ tr, atTime
+      (fun n st => targetStepWithTerminal isAtomic trace terminal classifyTrap mod env n st)
+      start stepIdx ≠ .inl (.goesWrong tr)) :
+    Runs (fun n st => targetStepWithTerminal isAtomic trace terminal classifyTrap mod env n st)
+      silent start (classifyTrap stepIdx cut.trapStore) := by
+  rcases cut_is_real_or_wrong_with_terminal isAtomic trace terminal classifyTrap silent complete cut
+      with real | ⟨tr, wrong⟩
+  · exact real
+  · exact False.elim (noWrong tr wrong)
+
 /-- A strict cut describes an actual target exhaustion unless an unsupported
 instruction made the executable target go wrong earlier. This result works
 for every host state and every `HostEnv`. -/
@@ -625,12 +826,19 @@ theorem cut_is_real_or_wrong {σ E R : Type}
       silent start (classifyTrap stepIdx cut.trapStore) ∨
       ∃ tr, atTime (fun n st => targetStep isAtomic trace terminal classifyTrap mod env n st)
         start stepIdx = .inl (.goesWrong tr) := by
-  rcases follow isAtomic trace terminal classifyTrap complete cut.path with live | wrong
-  · left
-    apply Runs.finite (n := stepIdx + 1)
-    rw [atTime_succ, live]
-    simp [targetStep, targetStepWithTerminal, cut.control, cut.imported, cut.failed]
-  · exact .inr wrong
+  let listTerminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness :=
+    fun store values =>
+      match values with
+      | [.i32 w] => terminal store w
+      | _ => .goesWrong (trace store)
+  have generic : CompleteWithTerminal isAtomic trace listTerminal classifyTrap mod env := by
+    intro n s t h
+    rcases complete n h with reached | ⟨tr, wrong⟩
+    · exact .inl (by simpa [targetStep, listTerminal] using reached)
+    · exact .inr ⟨tr, by simpa [targetStep, listTerminal] using wrong⟩
+  have result := cut_is_real_or_wrong_with_terminal isAtomic trace listTerminal classifyTrap
+    silent generic cut
+  simpa [targetStep, listTerminal] using result
 
 /-- When the machine has not gone wrong before a strict cut, that cut is an
 actual target run ending in `.exhausted`. -/
@@ -648,8 +856,23 @@ theorem cut_is_real {σ E R : Type}
       start stepIdx ≠ .inl (.goesWrong tr)) :
     Runs (fun n st => targetStep isAtomic trace terminal classifyTrap mod env n st)
       silent start (classifyTrap stepIdx cut.trapStore) := by
-  rcases cut_is_real_or_wrong isAtomic trace terminal classifyTrap silent complete cut with real | ⟨tr, wrong⟩
-  · exact real
-  · exact False.elim (noWrong tr wrong)
+  let listTerminal : Wasm.Store σ → List Wasm.Value → Behavior E R ExhaustionWitness :=
+    fun store values =>
+      match values with
+      | [.i32 w] => terminal store w
+      | _ => .goesWrong (trace store)
+  have generic : CompleteWithTerminal isAtomic trace listTerminal classifyTrap mod env := by
+    intro n s t h
+    rcases complete n h with reached | ⟨tr, wrong⟩
+    · exact .inl (by simpa [targetStep, listTerminal] using reached)
+    · exact .inr ⟨tr, by simpa [targetStep, listTerminal] using wrong⟩
+  have genericNoWrong : ∀ tr, atTime
+      (fun n st => targetStepWithTerminal isAtomic trace listTerminal classifyTrap mod env n st)
+      start stepIdx ≠ .inl (.goesWrong tr) := by
+    intro tr wrong
+    exact noWrong tr (by simpa [targetStep, listTerminal] using wrong)
+  have result := cut_is_real_with_terminal isAtomic trace listTerminal classifyTrap
+    silent generic cut genericNoWrong
+  simpa [targetStep, listTerminal] using result
 
 end FirTalos.GenericTargetMachine

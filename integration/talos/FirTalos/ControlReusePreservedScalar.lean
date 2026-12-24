@@ -1027,113 +1027,19 @@ def reuseTargetMachineStep (n : Nat) (st : StructuredWasmState ReuseHostState) :
 def reuseTargetAtTime (st : StructuredWasmState ReuseHostState) :=
   FirTalos.GenericTargetMachine.atTime reuseTargetMachineStep st
 
-private theorem reuseExecOne_agree {α} {f g : Nat} {m : Wasm.Module} {store : Wasm.Store α}
-    {locals : Wasm.Locals} {inst : Wasm.Instruction} {env : Wasm.HostEnv α}
-    {nextStore : Wasm.Store α} {nextLocals : Wasm.Locals} {result : _}
-    (x : Wasm.execOne f m store locals inst env = .Fallthrough nextStore nextLocals)
-    (y : Wasm.execOne g m store locals inst env = result)
-    (notOutOfFuel : result ≠ .OutOfFuel) : result = .Fallthrough nextStore nextLocals := by
-  have atCombined₁ := Wasm.execOne_fuel_mono
-    (f₁ := f) (f₂ := f + g) (by omega) (by rw [x]; simp)
-  have atCombined₂ := Wasm.execOne_fuel_mono
-    (f₁ := g) (f₂ := f + g) (by omega) (by rw [y]; exact notOutOfFuel)
-  rw [← y, ← atCombined₂, atCombined₁, x]
-
-/-- The generic reuse stepper covers every structured step, while reporting an
-unsupported machine transition as `.goesWrong`. This is the completeness
-premise used by the shared generic cut theorem. -/
-private theorem reuseTargetStep_complete {mod env n}
-    {s t : StructuredWasmState ReuseHostState}
-    (h : StructuredWasmStep mod env s t) :
-    reuseTargetStep mod env n s = .inr t ∨
-      ∃ tr, reuseTargetStep mod env n s = .inl (.goesWrong tr) := by
-  cases h with
-  | @atomic fuel store nextStore locals nextLocals inst rest frames at_ exec =>
-      by_cases accepted : isReuseAtomic inst = true
-      · cases inst with
-        | localGet idx =>
-            cases resultEq : Wasm.execOne 1 mod store locals (.localGet idx) env with
-            | Fallthrough nextStore' nextLocals' =>
-                cases reuseExecOne_agree exec resultEq (by simp)
-                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]
-            | Trap trapStore message => cases reuseExecOne_agree exec resultEq (by simp)
-            | _ =>
-                right
-                exact ⟨store.host.trace, by simp [reuseTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]⟩
-        | localSet idx =>
-            cases resultEq : Wasm.execOne 1 mod store locals (.localSet idx) env with
-            | Fallthrough nextStore' nextLocals' =>
-                cases reuseExecOne_agree exec resultEq (by simp)
-                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]
-            | Trap trapStore message => cases reuseExecOne_agree exec resultEq (by simp)
-            | _ =>
-                right
-                exact ⟨store.host.trace, by simp [reuseTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]⟩
-        | const value =>
-            cases resultEq : Wasm.execOne 1 mod store locals (.const value) env with
-            | Fallthrough nextStore' nextLocals' =>
-                cases reuseExecOne_agree exec resultEq (by simp)
-                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]
-            | Trap trapStore message => cases reuseExecOne_agree exec resultEq (by simp)
-            | _ =>
-                right
-                exact ⟨store.host.trace, by simp [reuseTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]⟩
-        | eq =>
-            cases resultEq : Wasm.execOne 1 mod store locals .eq env with
-            | Fallthrough nextStore' nextLocals' =>
-                cases reuseExecOne_agree exec resultEq (by simp)
-                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]
-            | Trap trapStore message => cases reuseExecOne_agree exec resultEq (by simp)
-            | _ =>
-                right
-                exact ⟨store.host.trace, by simp [reuseTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]⟩
-        | unreachable =>
-            cases resultEq : Wasm.execOne 1 mod store locals .unreachable env with
-            | Fallthrough nextStore' nextLocals' =>
-                cases reuseExecOne_agree exec resultEq (by simp)
-                left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]
-            | Trap trapStore message => cases reuseExecOne_agree exec resultEq (by simp)
-            | _ =>
-                right
-                exact ⟨store.host.trace, by simp [reuseTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isReuseAtomic, resultEq]⟩
-        | _ => simp [isReuseAtomic] at accepted
-      · right
-        cases inst
-        case block p r b ps rs => cases ps <;> cases rs <;>
-          first | exact at_.elim | exact ⟨_, rfl⟩
-        case loop p r b ps rs => cases ps <;> cases rs <;>
-          first | exact at_.elim | exact ⟨_, rfl⟩
-        case iff p r b c ps rs => cases ps <;> cases rs <;>
-          first | exact at_.elim | exact ⟨_, rfl⟩
-        all_goals first | exact at_.elim | exact absurd rfl accepted | exact ⟨_, rfl⟩
-  | @importedCall fuel id imp store nextStore locals nextLocals rest frames actualImp exec =>
-      simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, actualImp]
-      cases resultEq : Wasm.execOne 1 mod store locals (.call id) env with
-      | Fallthrough nextStore' nextLocals' =>
-          cases reuseExecOne_agree exec resultEq (by simp)
-          exact .inl rfl
-      | Trap trapStore message =>
-          cases reuseExecOne_agree exec resultEq (by simp)
-      | _ => exact .inr ⟨_, rfl⟩
-  | enterCall notImported found =>
-      left; simp only [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, notImported, found]
-  | enterIffThen nonzero =>
-      left; simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, nonzero]
-  | _ => left; first | rfl | simp [reuseTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
-
+/-- Completeness for the reuse client is inherited from the generic
+i32 specialization of list-terminal machine completeness. -/
 private theorem reuseTargetMachine_complete {mod env} :
     FirTalos.GenericTargetMachine.Complete isReuseAtomic
       (fun store => store.host.trace)
       (fun store w => .terminates store.host.trace store.host.world
         (store.host.mem, word32OfUInt32 w))
-      classifyReuseTrap mod env := by
-  intro n s t h
-  exact reuseTargetStep_complete h
+      classifyReuseTrap mod env :=
+  FirTalos.GenericTargetMachine.complete isReuseAtomic
+    (fun store => store.host.trace)
+    (fun store w => .terminates store.host.trace store.host.world
+      (store.host.mem, word32OfUInt32 w))
+    classifyReuseTrap
 
 @[simp] theorem reuseTargetAtTime_zero (st : StructuredWasmState ReuseHostState) :
     reuseTargetAtTime st 0 = .inr st := by

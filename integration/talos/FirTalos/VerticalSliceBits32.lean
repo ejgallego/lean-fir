@@ -1113,140 +1113,24 @@ theorem sliceTargetStep_records
                 exact .inl ⟨by rw [hHost], by rw [hHost]⟩
               · cases hStep
 
-/-- Fuel monotonicity identifies successful finite-fuel execution with a
-longer execution whenever the latter does not run out of fuel. -/
-private theorem sliceExecOne_agree {α} {f g : Nat} {m : Wasm.Module} {store : Wasm.Store α}
-    {locals : Wasm.Locals} {inst : Wasm.Instruction} {env : Wasm.HostEnv α}
-    {nextStore : Wasm.Store α} {nextLocals : Wasm.Locals} {result : _}
-    (x : Wasm.execOne f m store locals inst env = .Fallthrough nextStore nextLocals)
-    (y : Wasm.execOne g m store locals inst env = result)
-    (notOutOfFuel : result ≠ .OutOfFuel) : result = .Fallthrough nextStore nextLocals := by
-  have atCombined₁ := Wasm.execOne_fuel_mono
-    (f₁ := f) (f₂ := f + g) (by omega) (by rw [x]; simp)
-  have atCombined₂ := Wasm.execOne_fuel_mono
-    (f₁ := g) (f₂ := f + g) (by omega) (by rw [y]; exact notOutOfFuel)
-  rw [← y, ← atCombined₂, atCombined₁, x]
-
-/-- The slice stepper covers every structured step, reporting unsupported
-transitions as `.goesWrong`; it supplies the common cut proof's completeness
-obligation. -/
-private theorem sliceTargetStep_complete {mod env n}
-    {s t : StructuredWasmState SliceHostState}
-    (h : StructuredWasmStep mod env s t) :
-    sliceTargetStep mod env n s = .inr t ∨
-      ∃ tr, sliceTargetStep mod env n s = .inl (.goesWrong tr) := by
-  cases h with
-  | @atomic fuel store nextStore locals nextLocals inst rest frames at_ exec =>
-      by_cases accepted : isSliceAtomic inst = true
-      · cases inst with
-        | localGet idx =>
-            cases resultEq : Wasm.execOne 1 mod store locals (.localGet idx) env with
-            | Fallthrough nextStore' nextLocals' =>
-                cases sliceExecOne_agree exec resultEq (by simp)
-                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]
-            | Trap trapStore message => cases sliceExecOne_agree exec resultEq (by simp)
-            | _ =>
-                right
-                exact ⟨store.host.trace, by simp [sliceTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]⟩
-        | localSet idx =>
-            cases resultEq : Wasm.execOne 1 mod store locals (.localSet idx) env with
-            | Fallthrough nextStore' nextLocals' =>
-                cases sliceExecOne_agree exec resultEq (by simp)
-                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]
-            | Trap trapStore message => cases sliceExecOne_agree exec resultEq (by simp)
-            | _ =>
-                right
-                exact ⟨store.host.trace, by simp [sliceTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]⟩
-        | const value =>
-            cases resultEq : Wasm.execOne 1 mod store locals (.const value) env with
-            | Fallthrough nextStore' nextLocals' =>
-                cases sliceExecOne_agree exec resultEq (by simp)
-                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]
-            | Trap trapStore message => cases sliceExecOne_agree exec resultEq (by simp)
-            | _ =>
-                right
-                exact ⟨store.host.trace, by simp [sliceTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]⟩
-        | constI64 value =>
-            cases resultEq : Wasm.execOne 1 mod store locals (.constI64 value) env with
-            | Fallthrough nextStore' nextLocals' =>
-                cases sliceExecOne_agree exec resultEq (by simp)
-                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]
-            | Trap trapStore message => cases sliceExecOne_agree exec resultEq (by simp)
-            | _ =>
-                right
-                exact ⟨store.host.trace, by simp [sliceTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]⟩
-        | eq =>
-            cases resultEq : Wasm.execOne 1 mod store locals .eq env with
-            | Fallthrough nextStore' nextLocals' =>
-                cases sliceExecOne_agree exec resultEq (by simp)
-                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]
-            | Trap trapStore message => cases sliceExecOne_agree exec resultEq (by simp)
-            | _ =>
-                right
-                exact ⟨store.host.trace, by simp [sliceTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]⟩
-        | eqI64 =>
-            cases resultEq : Wasm.execOne 1 mod store locals .eqI64 env with
-            | Fallthrough nextStore' nextLocals' =>
-                cases sliceExecOne_agree exec resultEq (by simp)
-                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]
-            | Trap trapStore message => cases sliceExecOne_agree exec resultEq (by simp)
-            | _ =>
-                right
-                exact ⟨store.host.trace, by simp [sliceTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]⟩
-        | unreachable =>
-            cases resultEq : Wasm.execOne 1 mod store locals .unreachable env with
-            | Fallthrough nextStore' nextLocals' =>
-                cases sliceExecOne_agree exec resultEq (by simp)
-                left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]
-            | Trap trapStore message => cases sliceExecOne_agree exec resultEq (by simp)
-            | _ =>
-                right
-                exact ⟨store.host.trace, by simp [sliceTargetStep,
-                  FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, isSliceAtomic, resultEq]⟩
-        | _ => simp [isSliceAtomic] at accepted
-      · right
-        cases inst
-        case block p r b ps rs => cases ps <;> cases rs <;>
-          first | exact at_.elim | exact ⟨_, rfl⟩
-        case loop p r b ps rs => cases ps <;> cases rs <;>
-          first | exact at_.elim | exact ⟨_, rfl⟩
-        case iff p r b c ps rs => cases ps <;> cases rs <;>
-          first | exact at_.elim | exact ⟨_, rfl⟩
-        all_goals first | exact at_.elim | exact absurd rfl accepted | exact ⟨_, rfl⟩
-  | @importedCall fuel id imp store nextStore locals nextLocals rest frames actualImp exec =>
-      simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, actualImp]
-      cases resultEq : Wasm.execOne 1 mod store locals (.call id) env with
-      | Fallthrough nextStore' nextLocals' =>
-          cases sliceExecOne_agree exec resultEq (by simp)
-          exact .inl rfl
-      | Trap trapStore message =>
-          cases sliceExecOne_agree exec resultEq (by simp)
-      | _ => exact .inr ⟨_, rfl⟩
-  | enterCall notImported found =>
-      left; simp only [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, notImported, found]
-  | enterIffThen nonzero =>
-      left; simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal, nonzero]
-  | _ => left; first | rfl | simp [sliceTargetStep, FirTalos.GenericTargetMachine.targetStep, FirTalos.GenericTargetMachine.targetStepWithTerminal]
-
 /-- Shared executable step family for a concrete artifact and target oracle. -/
 def sliceTargetMachineStep (mod : Wasm.Module) (tgtOracle : SliceTargetOracle)
     (n : Nat) (st : StructuredWasmState SliceHostState) :=
   sliceTargetStep mod (sliceHostEnv tgtOracle) n st
 
+/-- Completeness for the slice client is inherited from the generic
+list-terminal target machine theorem specialized to its i32 ABI. -/
 private theorem sliceTargetMachine_complete (mod : Wasm.Module) (tgtOracle : SliceTargetOracle) :
     FirTalos.GenericTargetMachine.Complete isSliceAtomic
       (fun store => store.host.trace)
       (fun store w => .terminates store.host.trace store.host.world
         (store.host.mem, word32OfUInt32 w))
-      classifyTrap mod (sliceHostEnv tgtOracle) := by
-  intro n s t h
-  exact sliceTargetStep_complete h
+      classifyTrap mod (sliceHostEnv tgtOracle) :=
+  FirTalos.GenericTargetMachine.complete isSliceAtomic
+    (fun store => store.host.trace)
+    (fun store w => .terminates store.host.trace store.host.world
+      (store.host.mem, word32OfUInt32 w))
+    classifyTrap
 
 /-- Indexed finite prefix supplied by the generic target machine. -/
 def targetAtTime (tgtOracle : SliceTargetOracle)
