@@ -512,31 +512,42 @@ theorem read_inside {mem : LinearMemory} {n : Nat} {w : Word32} (read : mem.read
     · next at_ => exact (Array.getElem?_eq_some_iff.mp at_).1
     · cases last
 
-/-- Whenever the host answers `Array.ugetBorrowed` on an index of type `USize`,
-the emitted function runs and returns the same word. It is a loan, so the
-memory is unchanged on both sides. -/
-theorem uget_implements {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat}
-    {tables : ClosureTables} {m : Spec.Module} {q : Request .bits32} {h : Heap .bits32}
-    {s t : MemoryState} {am : AddrMap} {args : Array ConcreteValue} {x : ConcreteValue}
-    {w z : Nat} {event : Option Observed} {tail : List Wasm.Value}
-    (name : q.name = `Array.ugetBorrowed)
-    (index : q.params.toList[2]?.map paramType = some (.scalar .usize)) (wf : q.wellFormed m)
-    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders s am)
-    (memory : ResidentMemoryRel s st.mem) (vals : TraceRel (SpecValueRel am) args q.args)
-    (answer : arrayHost m q.name args s w = .ok x t z event)
-    (adapted : FirTalos.function sm borrowed = .ok tf)
-    (notImport : module.imports[idx]? = none)
-    (found : module.funcs[idx - module.imports.length]? = some tf) :
-    t = s ∧ z = w ∧ event = none ∧ ∃ e a i p v,
-      args.toList = [e, .word32 a, .word32 i, p] ∧ x = .word32 v ∧
-      ∀ erased proof, Wasm.TerminatesWith env module idx st
-        (proof :: .i32 (UInt32.ofNat i.value) :: .i32 (UInt32.ofNat a.value) :: erased :: tail)
-        (fun final values => final = st ∧ values = .i32 (UInt32.ofNat v.value) :: tail) := by
+/-- What the host has read when it answers a borrowed element read with a
+proof of the bound. -/
+structure Slot (s : MemoryState) (mem : Wasm.Mem) (am : AddrMap) (h : Heap .bits32) (args : Array ConcreteValue)
+    (index : ImpureType) (x : ConcreteValue) where
+  e : ConcreteValue
+  a : Word32
+  c : ConcreteValue
+  p : ConcreteValue
+  v : Word32
+  k : Nat
+  hdr : Header
+  args_eq : args.toList = [e, .word32 a, c, p]
+  result : x = .word32 v
+  decoded : (decode s index c).bind position = some k
+  typed : ∃ y w, SpecValueRel am c y ∧ checkedValue y index = .ok w
+  header : HeaderAt mem (UInt32.ofNat a.value) hdr
+  array : ArrayHeader (UInt32.ofNat a.value) hdr
+  lt : k < hdr.aux1.toNat
+  small : k < 1073741824
+  read : mem.read32 (ResidentArray.elementAddressWord (UInt32.ofNat a.value) (UInt32.ofNat k)) = UInt32.ofNat v.value
+  bound : (ResidentArray.elementAddressWord (UInt32.ofNat a.value) (UInt32.ofNat k)).toNat + 4 ≤
+    mem.pages * wasmPageBytes
+
+theorem borrowedSlot {mem : Wasm.Mem} {tables : ClosureTables} {m : Spec.Module} {q : Request .bits32}
+    {h : Heap .bits32} {s t : MemoryState} {am : AddrMap} {args : Array ConcreteValue} {x : ConcreteValue}
+    {w z : Nat} {event : Option Observed} {ti : ImpureType}
+    (op : readOp q.name = some (.get true)) (index : q.params.toList[2]?.map paramType = some ti)
+    (wf : q.wellFormed m) (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders s am)
+    (memory : ResidentMemoryRel s mem) (vals : TraceRel (SpecValueRel am) args q.args)
+    (answer : arrayHost m q.name args s w = .ok x t z event) :
+    t = s ∧ z = w ∧ event = none ∧ Nonempty (Slot s mem am h args ti x) := by
   obtain ⟨_, d, declared, _, params, _, _, _, _, typed⟩ := wf
   have pairs := typed_pairs typed vals
   unfold arrayHost at answer
-  rw [declared, name] at answer
-  simp only [readOp, Option.bind_some, ← params] at answer
+  rw [declared, op] at answer
+  simp only [Option.bind_some, ← params] at answer
   split at answer
   case isFalse => cases answer
   split at answer
@@ -562,7 +573,9 @@ theorem uget_implements {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat}
   cases pairs with
   | cons _ pairs =>
   cases pairs with
-  | cons both _ =>
+  | cons both pairs =>
+  cases pairs with
+  | cons third _ =>
   obtain ⟨val, v, ok⟩ := both
   split at result
   case h_2 => cases result
@@ -579,36 +592,347 @@ theorem uget_implements {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat}
   obtain ⟨hdr, read, size, exact, bound, header⟩ := arrayHeader rel canonical map block
   simp only [List.map_cons, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.map_some,
     Option.some.injEq] at index
-  rw [index] at position_
-  cases ci with
-  | word32 i =>
-    simp only [decode, position, Option.bind_some, Option.some.injEq] at position_
-    have small := i.isLt
-    unfold wordModulus at small
-    have at_ : k = i.value := by
-      rw [← position_]; exact Nat.mod_eq_of_lt small
-    subst at_
-    simp only [arrayBlock, read] at block
-    split at block <;> cases block
-    simp only at element
-    split at element
-    case isFalse => cases element
-    next lt =>
-    cases slot : s.memory.readWord32
-        (a.value + headerBytes + Fir.Wasm.Concrete.target.semanticSlotBytes * i.value) with
-    | error e => rw [slot] at element; cases element
-    | ok v =>
-      rw [slot] at element
-      cases element
-      have inside := read_inside slot
-      have address := ResidentArray.elementAddressWord_ofNat a.value i.value
-      refine ⟨rfl, rfl, rfl, _, a, i, _, v, whole, rfl, fun erased proof => ?_⟩
-      rw [← memory.readWord32_eq_read32 inside slot, ← address]
-      refine uget_runs adapted notImport found (headerAt memory exact bound) header ?_ ?_
-      · rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by simpa [UInt32.size] using small)]
-        exact lt
-      · rw [address, memory.address_roundtrip inside, ← memory.size_eq]
+  obtain ⟨val3, w3, ok3⟩ := third
+  rw [index] at position_ ok3
+  simp only [arrayBlock, read] at block
+  split at block <;> cases block
+  simp only at element
+  split at element
+  case isFalse => cases element
+  next lt =>
+  cases slot : s.memory.readWord32 (a.value + headerBytes + Fir.Wasm.Concrete.target.semanticSlotBytes * k) with
+  | error e => rw [slot] at element; cases element
+  | ok v =>
+    rw [slot] at element
+    cases element
+    have inside := read_inside slot
+    have address := ResidentArray.elementAddressWord_ofNat a.value k
+    have top := memory.size_le
+    refine ⟨rfl, rfl, rfl, ⟨{
+      e := _, a := a, c := ci, p := _, v := v, k := k, hdr := hdr
+      args_eq := whole, result := rfl, decoded := position_
+      typed := ⟨_, w3, val3, ok3⟩
+      header := headerAt memory exact bound, array := header, lt := lt
+      small := by
+        simp only [UInt32.size, headerBytes, Fir.Wasm.Concrete.target] at top inside
         omega
-  | _ => simp [decode] at position_
+      read := by rw [address]; exact memory.readWord32_eq_read32 inside slot
+      bound := by rw [address, memory.address_roundtrip inside, ← memory.size_eq]; omega }⟩⟩
+
+/-- Whenever the host answers `Array.ugetBorrowed` on an index of type `USize`,
+the emitted function runs and returns the same word. It is a loan, so the
+memory is unchanged on both sides. -/
+theorem uget_implements {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx : Nat}
+    {tables : ClosureTables} {m : Spec.Module} {q : Request .bits32} {h : Heap .bits32}
+    {s t : MemoryState} {am : AddrMap} {args : Array ConcreteValue} {x : ConcreteValue}
+    {w z : Nat} {event : Option Observed} {tail : List Wasm.Value}
+    (name : q.name = `Array.ugetBorrowed)
+    (index : q.params.toList[2]?.map paramType = some (.scalar .usize)) (wf : q.wellFormed m)
+    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders s am)
+    (memory : ResidentMemoryRel s st.mem) (vals : TraceRel (SpecValueRel am) args q.args)
+    (answer : arrayHost m q.name args s w = .ok x t z event)
+    (adapted : FirTalos.function sm borrowed = .ok tf)
+    (notImport : module.imports[idx]? = none)
+    (found : module.funcs[idx - module.imports.length]? = some tf) :
+    t = s ∧ z = w ∧ event = none ∧ ∃ e a i p v,
+      args.toList = [e, .word32 a, .word32 i, p] ∧ x = .word32 v ∧
+      ∀ erased proof, Wasm.TerminatesWith env module idx st
+        (proof :: .i32 (UInt32.ofNat i.value) :: .i32 (UInt32.ofNat a.value) :: erased :: tail)
+        (fun final values => final = st ∧ values = .i32 (UInt32.ofNat v.value) :: tail) := by
+  obtain ⟨same, world, silent, ⟨slot⟩⟩ :=
+    borrowedSlot (by rw [name]; rfl) index wf rel canonical memory vals answer
+  obtain ⟨e, a, c, p, v, k, hdr, args_eq, result, decoded, _, header, array, lt, small, read, bound⟩ := slot
+  cases c with
+  | word32 i =>
+    simp only [decode, position, Option.bind_some, Option.some.injEq] at decoded
+    have at_ : k = i.value := by
+      rw [← decoded]; exact Nat.mod_eq_of_lt i.isLt
+    subst at_
+    refine ⟨same, world, silent, e, a, i, p, v, args_eq, result, fun erased proof => ?_⟩
+    rw [← read]
+    refine uget_runs adapted notImport found header array ?_ bound
+    rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by unfold UInt32.size; omega)]
+    exact lt
+  | _ => simp [decode] at decoded
+
+/-! ## `Array.getInternalBorrowed` -/
+
+abbrev getter : Function := Fir.Wasm.Emit.ResidentArray.getBorrowedFunction
+
+/-- What the emitted code asks of the three natural number helpers, for an
+immediate word. -/
+structure NaturalCalls (env : Wasm.HostEnv host) (module : Wasm.Module) (check high low : Nat)
+    (st : Wasm.Store host) (word value : UInt32) : Prop where
+  check : ∀ tail, Wasm.TerminatesWith env module check st (.i32 word :: tail)
+    (fun final values => final = st ∧ values = tail)
+  high : ∀ tail, Wasm.TerminatesWith env module high st (.i32 word :: tail)
+    (fun final values => final = st ∧ values = .i32 0 :: tail)
+  low : ∀ tail, Wasm.TerminatesWith env module low st (.i32 word :: tail)
+    (fun final values => final = st ∧ values = .i32 value :: tail)
+
+theorem getter_shape : getter.body =
+    requireArraySource getter.params[1]!.1 ++
+      (ResidentArray.loadArraySizeSourceProgram getter.params[1]!.1 getter.locals[0]!.1 ++
+      ([.localGet getter.params[2]!.1, .call (.declaration Fir.Wasm.Emit.ResidentNumeric.validateNaturalName),
+        .localGet getter.params[2]!.1, .call (.declaration Fir.Wasm.Emit.ResidentNumeric.naturalHighName),
+        .i32Const .uint32 0, .i32Eq, .ifElse [] [.unreachable],
+        .localGet getter.params[2]!.1, .call (.declaration Fir.Wasm.Emit.ResidentNumeric.naturalLowName),
+        .localSet getter.locals[1]!.1,
+        .localGet getter.locals[1]!.1, .localGet getter.locals[0]!.1, .i32LtU, .ifElse [] [.unreachable]] ++
+      (ResidentArray.elementAddressSourceProgram getter.params[1]!.1 getter.locals[1]!.1 getter.locals[3]!.1 ++
+      [.localGet getter.locals[3]!.1, .i32Load .tobject 0, .localSet getter.locals[4]!.1,
+        .localGet getter.locals[4]!.1, .ret]))) := by
+  rfl
+
+def getterProgram (check high low : Nat) : Wasm.Program :=
+  requireArrayProgram 1 ++ (ResidentArray.loadArraySizeProgram 1 4 ++
+    ([.localGet 2, .call check, .localGet 2, .call high, .const 0, .eq, .iff 0 0 [] [.unreachable],
+      .localGet 2, .call low, .localSet 5, .localGet 5, .localGet 4, .ltU, .iff 0 0 [] [.unreachable]] ++
+      (ResidentArray.elementAddressProgram 1 5 7 ++
+        [.localGet 7, .load32 0, .localSet 8, .localGet 8, .ret])))
+
+theorem getter_adapted {sm : Fir.Wasm.Module} {tf : Wasm.Function} {check high low : Nat}
+    (adapted : FirTalos.function sm getter = .ok tf)
+    (c : FirTalos.callIndex? sm (.declaration Fir.Wasm.Emit.ResidentNumeric.validateNaturalName) = some check)
+    (hi : FirTalos.callIndex? sm (.declaration Fir.Wasm.Emit.ResidentNumeric.naturalHighName) = some high)
+    (lo : FirTalos.callIndex? sm (.declaration Fir.Wasm.Emit.ResidentNumeric.naturalLowName) = some low) :
+    tf.body = getterProgram check high low ++ FirTalos.functionTerminal sm getter := by
+  refine ResidentPrimitives.adaptedFunction_body_of_exact adapted ?_
+  have p1 : FirTalos.findFVar? (getter.params.toList ++ getter.locals.toList) getter.params[1]!.1 = some 1 := by decide
+  have p2 : FirTalos.findFVar? (getter.params.toList ++ getter.locals.toList) getter.params[2]!.1 = some 2 := by decide
+  have l0 : FirTalos.findFVar? (getter.params.toList ++ getter.locals.toList) getter.locals[0]!.1 = some 4 := by decide
+  have l1 : FirTalos.findFVar? (getter.params.toList ++ getter.locals.toList) getter.locals[1]!.1 = some 5 := by decide
+  have l3 : FirTalos.findFVar? (getter.params.toList ++ getter.locals.toList) getter.locals[3]!.1 = some 7 := by decide
+  have l4 : FirTalos.findFVar? (getter.params.toList ++ getter.locals.toList) getter.locals[4]!.1 = some 8 := by decide
+  rw [getter_shape]
+  refine instructions_append (array_adapted p1) (instructions_append ?_ (instructions_append ?_
+    (instructions_append ?_ ?_)))
+  · simp [ResidentArray.loadArraySizeSourceProgram, ResidentArray.loadArraySizeProgram,
+      FirTalos.instructions, FirTalos.instruction, p1, l0, Bind.bind, Except.bind, pure, Except.pure]
+  · simp [FirTalos.instructions, FirTalos.instruction, p2, l0, l1, c, hi, lo,
+      Bind.bind, Except.bind, pure, Except.pure]
+  · simp [ResidentArray.elementAddressSourceProgram, ResidentArray.elementAddressProgram,
+      ResidentPrimitives.scale4Source, ResidentPrimitives.scale4Program, FirTalos.instructions,
+      FirTalos.instruction, p1, l1, l3, Bind.bind, Except.bind, pure, Except.pure]
+  · simp [FirTalos.instructions, FirTalos.instruction, l3, l4, Bind.bind, Except.bind, pure, Except.pure]
+
+theorem getter_runs {sm : Fir.Wasm.Module} {tf : Wasm.Function} {idx check high low : Nat} {hdr : Header}
+    {a word i : UInt32} {erased proof : Wasm.Value} {tail : List Wasm.Value}
+    (adapted : FirTalos.function sm getter = .ok tf)
+    (c : FirTalos.callIndex? sm (.declaration Fir.Wasm.Emit.ResidentNumeric.validateNaturalName) = some check)
+    (hi : FirTalos.callIndex? sm (.declaration Fir.Wasm.Emit.ResidentNumeric.naturalHighName) = some high)
+    (lo : FirTalos.callIndex? sm (.declaration Fir.Wasm.Emit.ResidentNumeric.naturalLowName) = some low)
+    (calls : NaturalCalls env module check high low st word i)
+    (notImport : module.imports[idx]? = none)
+    (found : module.funcs[idx - module.imports.length]? = some tf)
+    (at_ : HeaderAt st.mem a hdr) (ok : ArrayHeader a hdr) (inside : i < hdr.aux1)
+    (bound : (ResidentArray.elementAddressWord a i).toNat + 4 ≤ st.mem.pages * wasmPageBytes) :
+    Wasm.TerminatesWith env module idx st (proof :: .i32 word :: .i32 a :: erased :: tail)
+      (fun final values => final = st ∧
+        values = .i32 (st.mem.read32 (ResidentArray.elementAddressWord a i)) :: tail) := by
+  obtain ⟨paramsEq, localsEq, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
+  apply FirTalos.Correctness.terminatesWith_of_wp_body_at notImport found
+  rw [getter_adapted adapted c hi lo]
+  have params : tf.params.length = 4 := by rw [paramsEq]; rfl
+  have locals_ : tf.locals.map Wasm.ValueType.zero = [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0] := by
+    rw [localsEq]; rfl
+  have results : tf.results.length = 1 := by rw [resultsEq]; rfl
+  simp only [Wasm.Function.numParams, params, Wasm.Function.toLocals, locals_, List.take_succ_cons,
+    List.take_zero, List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
+  unfold getterProgram
+  rw [List.append_assoc]
+  refine wp_requireArray (locals := ⟨[erased, .i32 a, .i32 word, proof],
+    [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0], []⟩) (vs := []) at_ ok rfl ?_
+  rw [List.append_assoc]
+  refine wp_field (i := 5) (locals := ⟨[erased, .i32 a, .i32 word, proof],
+    [.i32 0, .i32 0, .i32 0, .i32 0, .i32 0], []⟩) (vs := []) at_ rfl rfl ?_
+  have load : ¬ st.mem.pages * 65536 < (ResidentArray.elementAddressWord a i).toNat + 4 := by
+    unfold wasmPageBytes at bound; omega
+  simp only [List.cons_append, List.nil_append, List.append_assoc]
+  simp [Wasm.Locals.set?]
+  apply Wasm.wp_call_tw (calls.check [])
+  rintro _ _ ⟨rfl, rfl⟩
+  simp
+  apply Wasm.wp_call_tw (calls.high [])
+  rintro _ _ ⟨rfl, rfl⟩
+  simp
+  apply Wasm.wp_iff_cons rfl
+  simp
+  apply Wasm.wp_call_tw (calls.low [])
+  rintro _ _ ⟨rfl, rfl⟩
+  simp [Wasm.Locals.set?, inside]
+  apply Wasm.wp_iff_cons rfl
+  simp [ResidentArray.elementAddressProgram, ResidentPrimitives.scale4Program, Wasm.Locals.set?]
+  have same : i + i + (i + i) + (UInt32.ofNat headerBytes + a) = ResidentArray.elementAddressWord a i := by
+    unfold ResidentArray.elementAddressWord ResidentPrimitives.scale4Word
+    simp only
+    ac_rfl
+  have nat : (i.toNat + i.toNat + (i.toNat + i.toNat) + (headerBytes + a.toNat)) % 4294967296 =
+      (ResidentArray.elementAddressWord a i).toNat := by
+    rw [← same]
+    simp [UInt32.toNat_add, headerBytes]
+  rw [nat, ite_eq_right load, same]
+  simp [FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, params, results]
+
+/-! ### The helpers on immediate words -/
+
+/-- Each helper returns at once on an odd word. The rest of its body is for
+heap naturals and does not run. -/
+theorem fast_runs {sm : Fir.Wasm.Module} {f : Function} {tf : Wasm.Function} {idx : Nat} {p : FVarId}
+    {fast slow : List Instruction} {fast' : Wasm.Program} {word : UInt32} {out tail : List Wasm.Value}
+    (shape : f.body = [.localGet p, .i32Const .uint32 1, .i32And, .ifElse fast slow])
+    (first : FirTalos.findFVar? (f.params.toList ++ f.locals.toList) p = some 0)
+    (one : f.params.size = 1) (outs : f.results.size = out.length)
+    (fastOk : FirTalos.instructions sm f [none] fast = .ok fast') (odd : word &&& 1 = 1)
+    (run : ∀ (Q : Wasm.Assertion host) (locals : Wasm.Locals), locals.get 0 = some (.i32 word) →
+      Q (.Return st out) → Wasm.wp module fast' Q st { locals with values := [] } env)
+    (adapted : FirTalos.function sm f = .ok tf) (notImport : module.imports[idx]? = none)
+    (found : module.funcs[idx - module.imports.length]? = some tf) :
+    Wasm.TerminatesWith env module idx st (.i32 word :: tail)
+      (fun final values => final = st ∧ values = out ++ tail) := by
+  obtain ⟨paramsEq, _, resultsEq⟩ := FirTalos.Correctness.function_preserves_signature adapted
+  obtain ⟨body, bodyOk, bodyEq⟩ := FirTalos.Correctness.function_preserves_body adapted
+  have params : tf.params.length = 1 := by rw [paramsEq]; simpa using one
+  have results : tf.results.length = out.length := by rw [resultsEq]; simpa using outs
+  rw [shape] at bodyOk
+  cases other : FirTalos.instructions sm f [none] slow with
+  | error e =>
+    simp [FirTalos.instructions, FirTalos.instruction, first, fastOk, other, Bind.bind, Except.bind,
+      pure, Except.pure] at bodyOk
+  | ok slow' =>
+    simp only [FirTalos.instructions, FirTalos.instruction, first, fastOk, other, Bind.bind, Except.bind,
+      pure, Except.pure, Except.ok.injEq] at bodyOk
+    subst bodyOk
+    apply FirTalos.Correctness.terminatesWith_of_wp_body_at notImport found
+    rw [bodyEq]
+    simp only [Wasm.Function.numParams, params, Wasm.Function.toLocals, List.take_succ_cons, List.take_zero,
+      List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
+    have odd' : (1 : UInt32) &&& word = 1 := by rw [UInt32.and_comm]; exact odd
+    simp [odd']
+    apply Wasm.wp_iff_cons rfl
+    refine run _ ⟨[.i32 word], tf.locals.map Wasm.ValueType.zero, []⟩ rfl ?_
+    simp [FirTalos.Correctness.FunctionBodyPost, Wasm.Function.numParams, params, results]
+
+open Fir.Wasm.Emit in
+/-- The three functions that the linker installs do what the getter asks. -/
+theorem naturalCalls {sm : Fir.Wasm.Module} {check high low : Nat} {tc th tl : Wasm.Function}
+    {word : UInt32} (odd : word &&& 1 = 1)
+    (checkOk : FirTalos.function sm ResidentNumeric.validateNaturalFunction = .ok tc)
+    (highOk : FirTalos.function sm ResidentNumeric.naturalHighFunction = .ok th)
+    (lowOk : FirTalos.function sm ResidentNumeric.naturalLowFunction = .ok tl)
+    (noCheck : module.imports[check]? = none) (noHigh : module.imports[high]? = none)
+    (noLow : module.imports[low]? = none)
+    (atCheck : module.funcs[check - module.imports.length]? = some tc)
+    (atHigh : module.funcs[high - module.imports.length]? = some th)
+    (atLow : module.funcs[low - module.imports.length]? = some tl) :
+    NaturalCalls env module check high low st word (word >>> 1) where
+  check tail := by
+    refine fast_runs (out := []) (fast' := [.ret]) (p := ResidentNumeric.validateNaturalFunction.params[0]!.1)
+      rfl (by decide) rfl rfl ?_ odd ?_ checkOk noCheck atCheck
+    · simp [FirTalos.instructions, FirTalos.instruction, Bind.bind, Except.bind, pure, Except.pure]
+    · intro Q locals _ done
+      simpa using done
+  high tail := by
+    refine fast_runs (out := [.i32 0]) (fast' := [.const 0, .ret])
+      (p := ResidentNumeric.naturalHighFunction.params[0]!.1)
+      rfl (by decide) rfl rfl ?_ odd ?_ highOk noHigh atHigh
+    · simp [FirTalos.instructions, FirTalos.instruction, Bind.bind, Except.bind, pure, Except.pure]
+    · intro Q locals _ done
+      simpa using done
+  low tail := by
+    have first : FirTalos.findFVar? (ResidentNumeric.naturalLowFunction.params.toList ++
+      ResidentNumeric.naturalLowFunction.locals.toList) ResidentNumeric.naturalLowFunction.params[0]!.1 = some 0 := by
+        decide
+    refine fast_runs (out := [.i32 (word >>> 1)]) (fast' := [.localGet 0, .const 1, .shrU, .ret])
+      (p := ResidentNumeric.naturalLowFunction.params[0]!.1)
+      (fast := [.localGet ResidentNumeric.naturalLowFunction.params[0]!.1, .i32Const .uint32 1, .i32ShrU, .ret])
+      rfl first rfl rfl ?_ odd ?_ lowOk noLow atLow
+    · simp [FirTalos.instructions, FirTalos.instruction, first, Bind.bind, Except.bind, pure, Except.pure]
+    · intro Q locals local_ done
+      have get : ({ locals with values := [] } : Wasm.Locals).get 0 = some (.i32 word) := by simpa using local_
+      simp only [Wasm.wp_localGet_cons, get, Wasm.wp_const_cons, Wasm.wp_shrU_cons, Wasm.wp_ret_cons]
+      exact done
+
+/-! ### The host's answer -/
+
+/-- As `ObjectWF` demands: a natural that fits a tagged word is not an object. -/
+def LargeNaturals (h : Heap .bits32) : Prop :=
+  ∀ (l : Nat) (c : HeapCell .bits32) (n : Nat), h[l]? = some c → c.live = true → c.object = .natural n →
+    WordSize.bits32.maxTaggedPayload < n
+
+theorem largeNaturals {m : Spec.Module} {rt : Runtime .bits32} {roots : Roots} (wf : HeapWF m rt roots) :
+    LargeNaturals rt.heap := by
+  obtain ⟨o, own⟩ := wf
+  intro l c n cell live isNatural
+  have obj := (own.coherent l c cell live).1
+  rw [isNatural] at obj
+  exact obj
+
+/-- An index inside an array is an immediate word. -/
+theorem index_immediate {tables : ClosureTables} {s : MemoryState} {am : AddrMap} {h : Heap .bits32}
+    {c : ConcreteValue} {y w : Value .bits32} {k : Nat} (rel : LiveMappedHeapRel tables h s am)
+    (large : LargeNaturals h) (val : SpecValueRel am c y) (ok : checkedValue y .tobject = .ok w)
+    (decoded : (decode s .tobject c).bind position = some k) (small : k < 1073741824) :
+    ∃ fits : k ≤ maxImmediatePayload, c = .word32 (Word32.encodeImmediate k fits) := by
+  rw [(decode_eq rel val ok).1] at decoded
+  cases val with
+  | tagged n p =>
+    simp only [content, position, Option.bind_some, Option.some.injEq] at decoded
+    subst decoded
+    exact ⟨p, rfl⟩
+  | heap l a map heap =>
+    obtain ⟨d, cell, live⟩ := rel.2 l a map
+    exfalso
+    have isNatural : d.object = .natural k := by
+      cases o : d.object <;> simp [content, cell, live, o, isLeaf, position] at decoded
+      rw [decoded]
+    have big := large l d k cell live isNatural
+    have most : WordSize.bits32.maxTaggedPayload = 2147483647 := by decide
+    omega
+  | erased => cases decoded
+  | _ => cases ok
+
+/-- Whenever the host answers `Array.getInternalBorrowed`, the emitted function
+runs and returns the same word, with the memory unchanged on both sides. -/
+theorem getter_implements {sm : Fir.Wasm.Module} {tf tc th tl : Wasm.Function} {idx check high low : Nat}
+    {tables : ClosureTables} {m : Spec.Module} {q : Request .bits32} {h : Heap .bits32}
+    {s t : MemoryState} {am : AddrMap} {args : Array ConcreteValue} {x : ConcreteValue}
+    {w z : Nat} {event : Option Observed} {tail : List Wasm.Value}
+    (name : q.name = `Array.getInternalBorrowed)
+    (index : q.params.toList[2]?.map paramType = some .tobject) (wf : q.wellFormed m)
+    (rel : LiveMappedHeapRel tables h s am) (canonical : CanonicalHeaders s am) (large : LargeNaturals h)
+    (memory : ResidentMemoryRel s st.mem) (vals : TraceRel (SpecValueRel am) args q.args)
+    (answer : arrayHost m q.name args s w = .ok x t z event)
+    (adapted : FirTalos.function sm getter = .ok tf)
+    (c : FirTalos.callIndex? sm (.declaration Fir.Wasm.Emit.ResidentNumeric.validateNaturalName) = some check)
+    (hi : FirTalos.callIndex? sm (.declaration Fir.Wasm.Emit.ResidentNumeric.naturalHighName) = some high)
+    (lo : FirTalos.callIndex? sm (.declaration Fir.Wasm.Emit.ResidentNumeric.naturalLowName) = some low)
+    (checkOk : FirTalos.function sm Fir.Wasm.Emit.ResidentNumeric.validateNaturalFunction = .ok tc)
+    (highOk : FirTalos.function sm Fir.Wasm.Emit.ResidentNumeric.naturalHighFunction = .ok th)
+    (lowOk : FirTalos.function sm Fir.Wasm.Emit.ResidentNumeric.naturalLowFunction = .ok tl)
+    (noCheck : module.imports[check]? = none) (noHigh : module.imports[high]? = none)
+    (noLow : module.imports[low]? = none) (notImport : module.imports[idx]? = none)
+    (atCheck : module.funcs[check - module.imports.length]? = some tc)
+    (atHigh : module.funcs[high - module.imports.length]? = some th)
+    (atLow : module.funcs[low - module.imports.length]? = some tl)
+    (found : module.funcs[idx - module.imports.length]? = some tf) :
+    t = s ∧ z = w ∧ event = none ∧ ∃ e a i p v,
+      args.toList = [e, .word32 a, .word32 i, p] ∧ x = .word32 v ∧
+      ∀ erased proof, Wasm.TerminatesWith env module idx st
+        (proof :: .i32 (UInt32.ofNat i.value) :: .i32 (UInt32.ofNat a.value) :: erased :: tail)
+        (fun final values => final = st ∧ values = .i32 (UInt32.ofNat v.value) :: tail) := by
+  obtain ⟨same, world, silent, ⟨slot⟩⟩ :=
+    borrowedSlot (by rw [name]; rfl) index wf rel canonical memory vals answer
+  obtain ⟨e, a, ci, p, v, k, hdr, args_eq, result, decoded, ⟨y, w', val, ok⟩, header, array, lt, small, read,
+    bound⟩ := slot
+  obtain ⟨fits, rfl⟩ := index_immediate rel large val ok decoded small
+  refine ⟨same, world, silent, e, a, _, p, v, args_eq, result, fun erased proof => ?_⟩
+  have calls := naturalCalls (env := env) (st := st) (Word32.encodeImmediate_and_one k fits)
+    checkOk highOk lowOk noCheck noHigh noLow atCheck atHigh atLow
+  rw [Word32.encodeImmediate_shr_one] at calls
+  rw [← read]
+  refine getter_runs adapted c hi lo calls notImport found header array ?_ bound
+  rw [UInt32.lt_iff_toNat_lt, UInt32.toNat_ofNat_of_lt' (by unfold UInt32.size; omega)]
+  exact lt
 
 end FirTalos.ResidentArrayReads
