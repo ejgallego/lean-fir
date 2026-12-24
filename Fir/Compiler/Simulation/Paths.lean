@@ -1377,6 +1377,52 @@ theorem exhaustedRun_refines_infiniteSource
     (cut.validCut targetState) n trace world cutEvidence
     (cutFacts.1) cutFacts.2.1 (cutFacts.2.2.trans worldAt)
 
+/-- Public counterpart of the early-cut contract: a target exhaustion relates
+to the filtered, report-aware source trace at the reached Spec state. -/
+structure PublicEarlyCutSimulation
+    {TargetResult TargetExhaust : Type}
+    (simulation : Tier1TraceSimulation evidence target) where
+  resultRel : TargetResult → Spec.ObservableValue .bits32 → Prop
+  validCut : target.State → Array target.Event → Nat → TargetExhaust → Prop
+  terminalStep : Nat → target.State → Behavior target.Event TargetResult TargetExhaust → Prop
+  cutSound : ∀ (n : Nat) (source : Spec.State .bits32) (targetState : target.State)
+      (trace : Array target.Event) (world : Nat) (cutEvidence : TargetExhaust),
+    (hAt : Spec.atTime m policy oracle (Spec.start m entry args rt) n = .inr source) →
+    simulation.relation source targetState →
+    Spec.Owned m source (evidence.cuts n).vars (evidence.cuts n).slots base →
+    terminalStep n targetState (.exhausted trace world cutEvidence) →
+    validCut targetState trace world cutEvidence ∧
+    TracePrefixRel simulation.publicEventRel trace (publicObservedTrace m source.rt.trace) ∧
+    world = target.world targetState
+
+/-- An actual generic target cut refines an infinite Spec path after public
+filtering. This covers both silent suffixes and reactive public streams. -/
+theorem exhaustedRun_refines_publicInfiniteSource
+    {TargetResult TargetExhaust : Type}
+    (simulation : Tier1TraceSimulation evidence target)
+    (cut : PublicEarlyCutSimulation
+      (TargetResult := TargetResult) (TargetExhaust := TargetExhaust) simulation)
+    {states : Nat → Spec.State .bits32}
+    (sourcePath : Spec.Path m policy oracle (Spec.start m entry args rt) states)
+    (n : Nat) (targetState : target.State)
+    (related : simulation.relation (states n) targetState)
+    (trace : Array target.Event) (world : Nat) (cutEvidence : TargetExhaust)
+    (terminal : cut.terminalStep n targetState
+      (.exhausted trace world cutEvidence)) :
+    Behavior.Refines simulation.publicEventRel cut.resultRel (cut.validCut targetState)
+      (.exhausted trace world cutEvidence)
+      ((specPublicTracePath simulation.publicStepWorld sourcePath).behavior
+        (Result := Spec.ObservableValue .bits32) (Exhaust := Empty)) := by
+  let hAt := sourcePath.atTime_eq n
+  have cutFacts := cut.cutSound n (states n) targetState
+    trace world cutEvidence hAt related
+    (evidence.preserved.owned n (states n) hAt) terminal
+  have worldAt := (simulation.observesPublic related).2
+  exact exhausted_refines_of_prefix
+    (specPublicTracePath simulation.publicStepWorld sourcePath)
+    simulation.publicEventRel cut.resultRel (cut.validCut targetState)
+    n trace world cutEvidence cutFacts.1 cutFacts.2.1 (cutFacts.2.2.trans worldAt)
+
 /-- The same early-cut consumer handles a finite source run by deriving its
 remaining trace and world facts from the actual `Spec.Runs` execution. -/
 theorem exhaustedRun_refines_sourceRun
