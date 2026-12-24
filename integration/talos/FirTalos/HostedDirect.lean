@@ -1,4 +1,6 @@
-import FirTalos.HostedScalarPrefix
+import FirTalos.HostedScalarModule
+import Fir.Compiler.DirectResult
+import Fir.Compiler.HeapClosures
 
 /-!
 # Scalar literal bindings and returns through the hosted compiler
@@ -193,12 +195,7 @@ theorem direct_artifact_refines
     (free : entry ∉ cachedDeclarationNames mod.program)
     (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
     (externals : ConcreteExternalImpl) (trap : Nat → Wasm.Store Host → HostedOutcome)
-    (observe : ConcreteExternalEvent → Observed) (slots : List Name) (tables : ClosureTables)
-    (close : ∀ (source : SourceInput) (v : Spec.Value .bits32),
-      LegalInput mod entry slots oracle (HeapRel tables) HostedAbiMatches art.abi source →
-      Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-        (Spec.start mod entry source.args source.rt) (2 + count + 1) = .inr ⟨.ret v, [], source.rt⟩ →
-      v.loc? = none → Spec.Owned mod ⟨.ret v, [], source.rt⟩ [] Spec.noSlots source.base) :
+    (observe : ConcreteExternalEvent → Observed) (slots : List Name) (tables : ClosureTables) :
     let legal := fun abi input =>
       LegalInput mod entry slots oracle (HeapRel tables) HostedAbiMatches abi input
     let target := localBehaves externals trap observe
@@ -222,7 +219,9 @@ theorem direct_artifact_refines
     exact ⟨_, (runs _).mpr rfl⟩
   · intro src dst legal start out run
     obtain ⟨v,c,am,final,immediate,val,related,runs⟩ := execute legal start
-    have owned := close src v legal final immediate
+    obtain ⟨evidence⟩ := tier1Evidence_of_check (policy := Spec.stickyRcPolicy .bits32)
+      accepted legal.args legal.owned admissible
+    have owned := owned_scalar_return evidence final rfl immediate
     rw [(runs out).mp run]
     refine ⟨_, source_of_owned_return legal.trace final owned, ?_, rfl, ?_⟩
     · simp [publicObservedTrace, legal.trace, Spec.publicTrace, TraceRel]
@@ -233,5 +232,37 @@ theorem direct_artifact_refines
     cases (runs _).mp exhausted
   · intro src dst legal start tr w e cut
     contradiction
+
+/-- The three fixed-artifact clauses for the scalar fragment. All imports
+and initializers are computed by the compiler. The conclusion uses the
+artifact's closure table and cache declarations and includes every legal
+input, every related start, and every execution of the exported row. -/
+theorem ScalarProgram.refines
+    (fragment : ScalarProgram mod.program)
+    (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
+    (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
+    (found : mod.program.findDecl? entry = some decl)
+    (regular : (mod.metaOf entry).initClass = .regular)
+    (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
+    (externals : ConcreteExternalImpl) (trap : Nat → Wasm.Store Host → HostedOutcome)
+    (observe : ConcreteExternalEvent → Observed) :
+    let heap := HeapRel (ClosureTables.ofModule art.artifact.symbolic)
+    let slots := (cacheDeclarations art.artifact.symbolic).map Prod.fst
+    let legal := LegalInput mod entry slots oracle heap HostedAbiMatches
+    let target := localBehaves externals trap observe
+    let cut := fun (_ : TargetInit) (_ : Array Observed) (_ : Nat) (_ : ExhaustionWitness) => False
+    ArtifactRefines art Eq (ResultRel mod oracle heap) cut legal (RelatedStart heap)
+        (SourceBehaves mod (Spec.stickyRcPolicy .bits32) oracle entry) target ∧
+      NoExhaustionWithinHeadroom art legal (RelatedStart heap) (fun _ _ => True) target ∧
+      ValidCutIsReal art cut legal (RelatedStart heap) target := by
+  have mem : decl ∈ mod.program.decls := by
+    simpa [Program.findDecl?] using Array.mem_of_find?_eq_some found
+  obtain ⟨body,count,code,chain⟩ := fragment decl mem
+  have free : entry ∉ cachedDeclarationNames mod.program := by
+    rw [fragment.no_cache (mod := mod)]
+    simp
+  have resolved := (fragment.compiled art accepted).2.2
+  exact direct_artifact_refines art accepted admissible found regular code chain scalar free
+    resolved externals trap observe _ _
 
 end FirTalos.HostedSteps
