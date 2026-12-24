@@ -6,3 +6,5 @@ import FirTalos.Binary.Transport
 import FirTalos.Binary.CompiledDecode
 import FirTalos.Binary.CompiledTransport
 import FirTalos.Binary.CompiledAbi
+import FirTalos.Binary.HelperExports
+import FirTalos.Binary.CompiledEntry

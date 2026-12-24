@@ -17,9 +17,7 @@ namespace FirTalos.Binary.CompiledAbi
 open Lean (Name)
 open Fir.Wasm Fir.Wasm.Emit
 open private boundOk from FirTalos.HostedAdapterCoverage
-open private list_mapM_getElem? lower_success_has_code_row lower_functions_of_success
-  sourceEntryAbi_of_lowerDecl_success from FirTalos.HostedBackend
-open private list_filterMapM_mem_of_mem from Fir.Compiler.Coverage
+open private list_mapM_getElem? from FirTalos.HostedBackend
 open private residentReportLink_exports_eq from FirTalos.Binary.CompilerExports
 open private entry_name_unique resident_prefix from FirTalos.Binary.CompiledDecode
 open private rewriteFunctionBatch applyPersistentPlan applyStepsPlanned applyStep transform
@@ -552,53 +550,5 @@ theorem requested_of_resolved {program : Fir.LeanIR.ImpureProgram} {entries : Ar
   · have := resident_prefix _ (by simpa using helper)
     rw [(Fir.Wasm.Symbol.binaryName_separate entry).2] at this
     cases this
-
-/-- `TargetModel.abi` for binaries, for an entry with a body in a binary of at
-most 256 MiB: its export has the type of its declaration. -/
-theorem binary_abi {module : Fir.LeanIR.Spec.Module} {entries : Array Name} {entry : Name}
-    (artifact : Fir.Compiler.CompiledArtifact (Fir.Compiler.Contract.binaryBackend
-      CompiledDecode.typedExportLookup) module.program entries entry)
-    (checked : Fir.LeanIR.Spec.checkModule .bits32 module)
-    (defined : ∃ d ∈ module.program.decls, d.name = entry ∧ ∃ code, d.value = .code code)
-    (size : (show ByteArray from artifact.artifact).size ≤ CompiledDecode.maxBytes) :
-    FirTalos.HostedAbiMatches artifact.abi module entry := by
-  obtain ⟨d, member, named, code, isCode⟩ := defined
-  have success : Fir.Compiler.Contract.compileBinary module.program entries =
-      .ok (show ByteArray from artifact.artifact) := by
-    obtain ⟨bytes, ok, rest⟩ := boundOk artifact.compiled
-    split at rest
-    · cases rest; exact ok
-    · cases rest
-  have requested := requested_of_resolved success size artifact.exported
-  cases lowering : Fir.Compiler.Contract.lowerWithTailCalls module.program with
-  | error e =>
-    unfold Fir.Compiler.Contract.compileBinary at success
-    rw [lowering] at success
-    cases success
-  | ok lowered =>
-    obtain ⟨raw, rawOk, _, _, _, _, functions⟩ :=
-      Fir.Compiler.Coverage.lowerWithTailCalls_preserves_module_tables lowering
-    obtain ⟨f, row⟩ := lower_success_has_code_row rawOk member isCode
-    have source := sourceEntryAbi_of_lowerDecl_success checked member named isCode row
-    have inRaw : f ∈ raw.functions := by
-      have rows : List.filterMapM (Fir.Wasm.lowerDecl module.program
-          (Fir.Wasm.cachedDeclarationNames module.program)) module.program.decls.toList =
-            .ok raw.functions.toList := by
-        rw [← Array.toList_filterMapM, lower_functions_of_success rawOk]
-        rfl
-      exact Array.mem_toList_iff.mp
-        (list_filterMapM_mem_of_mem rows (Array.mem_toList_iff.mpr member) row)
-    obtain ⟨name, params, results, _⟩ := Fir.Compiler.Coverage.tailCall_rewrite_preserves_shape f
-    obtain ⟨_, _, _, _, fName, _⟩ :=
-      Fir.Compiler.Coverage.lowerDecl_code_success_signature isCode row
-    have isEntry := name.trans (fName.trans named)
-    obtain ⟨i, found⟩ := entry_type lowering success size
-      (f := (TailCall.rewriteFunction f).1)
-      (by rw [functions]; exact Array.mem_map_of_mem inRaw) (isEntry ▸ requested)
-    rw [isEntry] at found
-    have eq := congrArg Prod.snd (Option.some.inj (artifact.exported.symm.trans found))
-    refine source.trans (congrArg some ?_)
-    refine Eq.trans ?_ eq.symm
-    simp only [FirTalos.symbolicFunctionAbi, params, results]
 
 end FirTalos.Binary.CompiledAbi
