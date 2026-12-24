@@ -24,14 +24,14 @@ theorem takeField (old : h[i]? = some c) (ex : c.exclusive) (field : c.object.fi
 
 /-- No incoming edge can point at an exclusive cell with a local share.
 Raise its rank above every other cell when attaching a new child. -/
-theorem storeEdge (ok : Maintained m h o r)
-    (othersClosed : ∀ n, n ≠ j → o i n = false) (elsewhere : ∀ q n, q ≠ i → o q n = false)
+theorem storeLayout {p : OpenSlots} (ok : Maintained m h o r)
+    (othersClosed : ∀ n, n ≠ j → p i n = false → o i n = false)
     (old : h[i]? = some c) (ex : c.exclusive) (owner : 0 < s i)
     (paid : r = pay s v) (val : v.matchesType .tobject)
     (obj : c.object = .ctor b) (field : b.objectFields[j]? = some w) :
     let next := {b with objectFields := b.objectFields.setIfInBounds j v}
-    RowChange m i c {c with object := .ctor next} (expose i j) noSlots (pay s v) s ∧
-      Attaches h (expose i j) noSlots i (.ctor next) := by
+    ObjectWF m (.ctor next) ∧
+      Attaches h o p i (.ctor next) := by
   simp [HeapCell.exclusive] at ex
   obtain ⟨⟨⟨lc,hp⟩,hf⟩,one⟩ := ex
   obtain ⟨wf,rc⟩ := ok.account.atCell old lc
@@ -61,11 +61,7 @@ theorem storeEdge (ok : Maintained m h o r)
     · rw [others _ eq] at e
       exact wf.2.2.2.2 _ (Array.mem_of_getElem? e)
   constructor
-  · have row := RowChange.store (i := i) (j := j) (r := s) (d := {c with object := .ctor next}) (o := expose i j) lc
-      (by simp [expose]) placed layout (by simp [obj,next,HeapObject.fields])
-      (by rw [obj]; exact others)
-    rw [closeExpose] at row
-    exact row
+  · exact layout
   · obtain ⟨rank,edges,bounded⟩ := ok.bounded
     have other {q : Nat} {c : HeapCell a} {n : Nat} {u l} (cell : h[q]? = some c) (alive : c.live)
         (get : c.object.fields[n]? = some u) (closed : o q n = false) (pt : pointsTo u l) : l ≠ i := by
@@ -74,18 +70,13 @@ theorem storeEdge (ok : Maintained m h o r)
       omega
     refine ⟨fun l => if l = i then h.size else rank l,?_,?_⟩
     · intro q cell n u l atQ alive get cl pt
-      have closed : o q n = false := by
-        by_cases same : q = i
-        · subst q
-          exact othersClosed n (by intro e; subst n; simp [expose] at cl)
-        · exact elsewhere q n same
-      obtain ⟨below,perm⟩ := edges q cell n u l atQ alive get closed pt
+      obtain ⟨below,perm⟩ := edges q cell n u l atQ alive get cl pt
       dsimp only
-      rw [ite_eq_right (other atQ alive get closed pt)]
+      rw [ite_eq_right (other atQ alive get cl pt)]
       split
       · exact ⟨Nat.lt_trans below (bounded q ⟨cell,atQ,alive⟩),perm⟩
       · exact ⟨below,perm⟩
-    · intro n u l get _ pt
+    · intro n u l get cl pt
       change next.objectFields[n]? = some u at get
       dsimp only
       rw [ite_eq_left rfl]
@@ -95,8 +86,37 @@ theorem storeEdge (ok : Maintained m h o r)
         exact bounded l (live l pt)
       · rw [others _ eq] at get
         have edge : c.object.fields[n]? = some u := by rw [obj]; exact get
-        rw [ite_eq_right (other old lc edge (othersClosed n eq) pt)]
-        exact Nat.lt_trans (edges i c n u l old lc edge (othersClosed n eq) pt).1 (bounded i ⟨c,old,lc⟩)
+        rw [ite_eq_right (other old lc edge (othersClosed n eq cl) pt)]
+        exact Nat.lt_trans (edges i c n u l old lc edge (othersClosed n eq cl) pt).1 (bounded i ⟨c,old,lc⟩)
+
+theorem storeEdge (ok : Maintained m h o r)
+    (othersClosed : ∀ n, n ≠ j → o i n = false) (elsewhere : ∀ q n, q ≠ i → o q n = false)
+    (old : h[i]? = some c) (ex : c.exclusive) (owner : 0 < s i)
+    (paid : r = pay s v) (val : v.matchesType .tobject)
+    (obj : c.object = .ctor b) (field : b.objectFields[j]? = some w) :
+    let next := {b with objectFields := b.objectFields.setIfInBounds j v}
+    RowChange m i c {c with object := .ctor next} (expose i j) noSlots (pay s v) s ∧
+      Attaches h (expose i j) noSlots i (.ctor next) := by
+  obtain ⟨layout,rank,edges,bounded⟩ := storeLayout (p := noSlots) ok (fun n h _ => othersClosed n h)
+    old ex owner paid val obj field
+  let next := {b with objectFields := b.objectFields.setIfInBounds j v}
+  have lt := (Array.getElem?_eq_some_iff.mp field).choose
+  have placed : next.objectFields[j]? = some v := by simp [next,lt]
+  have others (n) (ne : n ≠ j) : next.objectFields[n]? = b.objectFields[n]? := by
+    simp [next,Ne.symm ne]
+  have lc : c.live := by simp [HeapCell.exclusive] at ex; exact ex.1.1.1
+  constructor
+  · have row := RowChange.store (i := i) (j := j) (r := s) (d := {c with object := .ctor next}) (o := expose i j) lc
+      (by simp [expose]) placed layout (by simp [obj,next,HeapObject.fields])
+      (by rw [obj]; exact others)
+    rw [closeExpose] at row
+    exact row
+  · refine ⟨rank,?_,bounded⟩
+    intro q cell n u l atQ alive get cl pt
+    apply edges q cell n u l atQ alive get _ pt
+    by_cases same : q = i
+    · subst q; exact othersClosed n (by intro e; subst n; simp [expose] at cl)
+    · exact elsewhere q n same
 
 /-- Freeze the projected binding until its source slot is consumed. -/
 def Exchange (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : Sites)

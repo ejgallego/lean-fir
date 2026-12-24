@@ -1,4 +1,4 @@
-import Fir.LeanIR.Spec.OwnershipFields
+import Fir.LeanIR.Spec.OwnershipSlots
 
 /-! Suspended frames can contain field loans. Track the shares at the
 original caller, and a growing set of locations backed by paths from
@@ -378,16 +378,6 @@ theorem foreign {attr : ExternAttrData} (found : m.program.findDecl? f = some d)
       exact initial
     exact cont v out (host_type host reply) (hostBacking adm host init root back reply)
 
-theorem sameModel (model : Models fund Γ γ) (post : Models fund Γ δ) (eq : env δ = env γ) :
-    δ = γ := by
-  induction model generalizing δ with
-  | nil => cases post; rfl
-  | cons _ _ _ ih =>
-    cases post with
-    | cons _ _ more =>
-      simp only [env,List.map_cons,List.cons.injEq,Prod.mk.injEq] at eq
-      rw [ih more eq.2,eq.1.2]
-
 def lentArgs (Γ : Context) (xs : Array Arg) : Bool :=
   xs.all fun | .fvar x => lent x Γ | .erased => true
 
@@ -434,7 +424,7 @@ theorem send {args : Array Arg} {g : Name} {decl : Decl} {recursive : Bool}
     Segment R m f d result Γ (.let e k) := by
   intro again base fr σ anchor fund stack cont root rt sc γ model eq res back
   obtain ⟨vs,δ,ls,ops,pass,post,same,move⟩ := arguments_sound model eq arg
-  have same' := sameModel model post same
+  have same' := eq_of_model model post same
   subst δ
   have none : ls = [] := by
     have := move.length_eq

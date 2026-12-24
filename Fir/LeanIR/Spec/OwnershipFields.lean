@@ -88,24 +88,52 @@ theorem extendFund (model : Models fund Γ γ) (ls : List Location) :
   | nil => exact .nil
   | cons ty held _ ih => exact .cons ty (fun h i pt => List.mem_append_right _ (held h i pt)) ih
 
+/-- A lexical witness for an object field, independent of the number
+of shares already held in the projected binding. -/
+structure Field where
+  parent : FVarId
+  slot : Nat
+  name : FVarId
+
+abbrev Facts := List Field
+
+def prune (fs : Facts) (z : FVarId) : Facts :=
+  fs.filter fun f => f.name != z && f.parent != z
+
+def Known (h : Heap a) (sc : Scope a) (fs : Facts) : Prop :=
+  ∀ f ∈ fs, ∃ i c w, sc.get f.parent = .ok (.object (.heap i)) ∧
+    h[i]? = some c ∧ sc.get f.name = .ok w ∧ c.object.fields[f.slot]? = some w ∧ ∃ b, c.object = .ctor b
+
+theorem Known.push {fs : Facts} (known : Known h sc fs) (z : FVarId) (v : Value a) :
+    Known h (boundScope sc z v) (prune fs z) := by
+  intro f hf
+  simp [prune] at hf
+  obtain ⟨i,c,w,old,cell,look,field⟩ := known _ hf.1
+  exact ⟨i,c,w,by simpa [boundScope,Scope.get,List.lookup,beq_eq_false_iff_ne.mpr hf.2.2] using old,
+    cell,by simpa [boundScope,Scope.get,List.lookup,beq_eq_false_iff_ne.mpr hf.2.1] using look,field⟩
+
+variable {fs : Facts}
+
 def Segment (R : Assumptions a tier) (m : Module) (result : ImpureType)
-    (J : Sites) (Γ : Context) (k : Code) : Prop :=
+    (J : Sites) (Γ : Context) (k : Code) (fs : Facts := []) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a) (fund : List Location),
       Models fund Γ γ → sc.env = env γ → sc.result = some result → Captured J sc.joins sc.env →
       Backing rt.heap (locals γ (locals σ base).owned).owned fund →
-      Ready R m base ⟨.code sc k,fr,rt⟩ (cut (γ ++ σ))
+      Known rt.heap sc fs → Ready R m base ⟨.code sc k,fr,rt⟩ (cut (γ ++ σ))
 
 theorem enter (tail : Segment R m result J Γ k) : Body R m result Γ k J := by
   intro base fr σ stack cont rt sc γ model eq res js
-  exact tail stack cont rt sc γ _ model eq res js fun _ mem => .own (model.kept _ mem)
+  exact tail stack cont rt sc γ _ model eq res js (fun _ mem => .own (model.kept _ mem)) (by simp [Known])
 
 theorem project (soft : tier = true) (rhs : e.value = .oproj i x)
     (ty : ImpureType.ofExpr? e.type = some t) (small : t ≠ .erased ∧ t ≠ .void)
     (use : access .read x Γ = some (u,Δ))
-    (tail : Segment R m result J (⟨e.fvarId,t,.loan⟩::Γ) k) :
-    Segment R m result J Γ (.let e k) := by
-  intro base fr σ stack cont rt sc γ fund model eq res js back
+    (ne : e.fvarId ≠ x)
+    (tail : Segment R m result J (⟨e.fvarId,t,.loan⟩::Γ) k
+      (⟨x,i,e.fvarId⟩ :: prune fs e.fvarId)) :
+    Segment R m result J Γ (.let e k) fs := by
+  intro base fr σ stack cont rt sc γ fund model eq res js back known
   obtain ⟨v,_,read,_⟩ := access_sound model use
   apply projectAt soft rhs ty small stack eq read
   intro w val fact
@@ -123,14 +151,26 @@ theorem project (soft : tier = true) (rhs : e.value = .oproj i x)
       · exact .own own
       · exact back l (loans model _ loan)
     · exact back j prev
+  · intro f mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · obtain ⟨l,c,ptr,old,_,field,shape⟩ := fact
+      have refl : v = .object (.heap l) := by
+        cases v with
+        | object r => cases r <;> first | contradiction | cases ptr; rfl
+        | _ => contradiction
+      have par := (operand read eq).lookup
+      rw [refl] at par
+      refine ⟨l,c,w,?_,old,by simp [boundScope,Scope.get,need],field,shape⟩
+      simpa [boundScope,Scope.get,List.lookup,beq_eq_false_iff_ne.mpr (Ne.symm ne)] using par
+    · exact known.push _ _ f mem
   · intro _ j pt; simp [tokens,show w.loc? = some j from pt]
 
 theorem scalar {stp : ScalarType} (soft : tier = true) (rhs : ScalarRead e x)
     (ty : ImpureType.ofExpr? e.type = some (.scalar stp))
     (accessed : access .read x Γ = some (u,Δ))
-    (tail : Segment R m result J (bind Γ e (.scalar stp)) k) :
-    Segment R m result J Γ (.let e k) := by
-  intro base fr σ stack cont rt sc γ fund model eq res js back
+    (tail : Segment R m result J (bind Γ e (.scalar stp)) k (prune fs e.fvarId)) :
+    Segment R m result J Γ (.let e k) fs := by
+  intro base fr σ stack cont rt sc γ fund model eq res js back known
   obtain ⟨v,_,read,_⟩ := access_sound model accessed
   have op := operand read eq
   apply readyWith
@@ -140,7 +180,7 @@ theorem scalar {stp : ScalarType} (soft : tier = true) (rhs : ScalarRead e x)
     have align : (boundScope sc e.fvarId w).env = env (⟨e.fvarId,w,.own 0⟩ :: γ) :=
       congrArg ((e.fvarId,w) :: ·) eq
     have post := model.own e.fvarId val
-    apply readOnly run (stack.align align) _ (tail stack cont _ _ _ _ post align res js.push ?_) soft pre
+    apply readOnly run (stack.align align) _ (tail stack cont _ _ _ _ post align res js.push ?_ (known.push _ _)) soft pre
     · simp only [codeRoots,stack.saved,List.cons_append,locals,val.noLoc rfl]
       exact ⟨.refl _,fun _ mem => .inl mem⟩
     · simpa [locals,val.noLoc rfl] using back
@@ -187,22 +227,22 @@ theorem retainAt {n check} (stack : Stack m base fr σ)
     exact fun _ mem => nextBacked (r := {owned := (locals γ (locals σ base).owned).owned}) sg sub (back _ mem) fun _ b => b.live sg ok
 
 theorem retain {n check} (use : access (.inc n) x Γ = some (t,Δ)) (valid : rcType t check)
-    (tail : Segment R m result J Δ k) : Segment R m result J Γ (.inc x (n+1) check false k) := by
-  intro base fr σ stack cont rt sc γ fund model eq res js back
+    (tail : Segment R m result J Δ k) : Segment R m result J Γ (.inc x (n+1) check false k) fs := by
+  intro base fr σ stack cont rt sc γ fund model eq res js back known
   exact retainAt stack model eq back use valid fun rt' δ post same keeps =>
-    tail stack cont rt' sc δ fund post (eq.trans same.symm) res js keeps
+    tail stack cont rt' sc δ fund post (eq.trans same.symm) res js keeps (by simp [Known])
 
 open Reset
 
 /-- A sharing test preserves all field loans. Each edge computes its own
 residual context. Only an exclusive edge can obtain a mutable token. -/
 def Edge (R : Assumptions a tier) (m : Module) (result : ImpureType) (J : Sites)
-    (Γ : Context) (d : LCNF.FunDecl .impure) (x y : FVarId) (fast : Bool) (k : Code) : Prop :=
+    (Γ : Context) (d : LCNF.FunDecl .impure) (x y : FVarId) (fast : Bool) (k : Code) (fs : Facts := []) : Prop :=
   ∀ {base fr σ}, Stack m base fr σ → Returns R m base fr σ result →
     ∀ (rt : Runtime a) (sc : Scope a) (γ : Locals a) (fund : List Location),
       Models fund Γ γ → sc.env = env γ → sc.result = some result → Captured J sc.joins sc.env →
       Backing rt.heap (locals γ (locals σ base).owned).owned fund →
-      (fast → Unique rt sc x) →
+      Known rt.heap sc fs → (fast → Unique rt sc x) →
       Ready R m base ⟨.code (boundScope (extendJoin sc d) y (shareFlag fast)) k,fr,rt⟩
         (cut ((⟨y,shareFlag fast,.own 0⟩::γ) ++ σ))
 
@@ -210,10 +250,10 @@ theorem split {b c : Code} (soft : tier = true)
     (rhs : e.value = .isShared x) (ty : ImpureType.ofExpr? e.type = some (.scalar .uint8))
     (name : cs.discr = e.fvarId) (use : access .read x Γ = some (t,Δ))
     (yes : Pick cs true b) (no : Pick cs false c)
-    (left : Edge R m result J Γ d x e.fvarId true b)
+    (left : Edge R m result J Γ d x e.fvarId true b fs)
     (right : Edge R m result J Γ d x e.fvarId false c) :
-    Segment R m result J Γ (.jp d (.let e (.cases cs))) := by
-  intro base fr σ stack cont rt sc γ fund model eq res js back
+    Segment R m result J Γ (.jp d (.let e (.cases cs))) fs := by
+  intro base fr σ stack cont rt sc γ fund model eq res js back known
   apply ready
   intro _ p
   refine ⟨cut (γ ++ σ),.control (.jp ⟨stack.align (sc := extendJoin sc d) eq,
@@ -229,13 +269,13 @@ theorem split {b c : Code} (soft : tier = true)
   have disc : Operand (⟨e.fvarId,w,.own 0⟩ :: γ) scope cs.discr (shareFlag fast) := by
     rw [name]; exact ⟨by simp [scope,boundScope,Scope.get,need,w],.here (by decide)⟩
   cases fast
-  · exact select stack align disc no (right stack cont rt sc γ fund model eq res js back ex)
-  · exact select stack align disc yes (left stack cont rt sc γ fund model eq res js back ex)
+  · exact select stack align disc no (right stack cont rt sc γ fund model eq res js back (by simp [Known]) ex)
+  · exact select stack align disc yes (left stack cont rt sc γ fund model eq res js back known ex)
 
 theorem pay {z : FVarId} {n check} (ne : y ≠ z) (use : access (.inc n) z Γ = some (t,Δ))
     (valid : rcType t check) (tail : Edge R m result J Δ d x y false k) :
     Edge R m result J Γ d x y false (.inc z (n+1) check false k) := by
-  intro base fr σ stack cont rt sc γ fund model eq res js back _
+  intro base fr σ stack cont rt sc γ fund model eq res js back _ _
   let w := shareFlag (a := a) false
   let scope := boundScope (extendJoin sc d) y w
   have align : scope.env = env (⟨y,w,.own 0⟩ :: γ) := congrArg ((y,w) :: ·) eq
@@ -249,15 +289,15 @@ theorem pay {z : FVarId} {n check} (ne : y ≠ z) (use : access (.inc n) z Γ = 
   | cons _ _ post =>
     simp only [env,List.map_cons,List.cons.injEq,Prod.mk.injEq] at same
     obtain ⟨⟨_,rfl⟩,same⟩ := same
-    exact tail stack cont out sc _ fund post (eq.trans same.symm) res js keeps (by simp)
+    exact tail stack cont out sc _ fund post (eq.trans same.symm) res js keeps (by simp [Known]) (by simp)
 
 theorem exclusive (params : d.params = #[tok,flag])
     (tokenTy : ImpureType.ofExpr? tok.type = some .tobject)
     (flagTy : ImpureType.ofExpr? flag.type = some (.scalar .uint8))
     (diff : y ≠ x) (use : access .spend x (close Γ) = some (.object,Δ))
     (tail : Consumer R m result J Δ tok flag true d.value) :
-    Edge R m result J Γ d x y true (Reset.send d.fvarId x y true) := by
-  intro base fr σ stack cont rt sc γ fund model eq res js _ ex
+    Edge R m result J Γ d x y true (Reset.send d.fvarId x y true) fs := by
+  intro base fr σ stack cont rt sc γ fund model eq res js _ _ ex
   obtain ⟨γ',plain,sameEnv,sub,paid⟩ := discharge model (locals σ base).owned
   obtain ⟨v,δ,seen,val,post,same,_,move⟩ := access_sound plain use
   have al := eq.trans (same.trans sameEnv).symm
@@ -292,7 +332,7 @@ theorem release {check : Bool} (params : d.params = #[tok,flag])
     (diff : y ≠ x) (use : access .spend x (close Γ) = some (.object,Δ))
     (tail : Consumer R m result J Δ tok flag false d.value) :
     Edge R m result J Γ d x y false (.dec x 1 check false none (Reset.send d.fvarId x y false)) := by
-  intro base fr σ stack cont rt sc γ fund model eq res js _ ex
+  intro base fr σ stack cont rt sc γ fund model eq res js _ _ ex
   obtain ⟨γ',plain,sameEnv,sub,paid⟩ := discharge model (locals σ base).owned
   obtain ⟨v,δ,seen,val,post,same,_,move⟩ := access_sound plain use
   have al := eq.trans (same.trans sameEnv).symm
