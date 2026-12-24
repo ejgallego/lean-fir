@@ -6,6 +6,7 @@ import Fir.LeanIR.Spec
 import Fir.Wasm.Bits32
 import Fir.Wasm.Concrete.ReferenceCountCorrectness
 import FirTalos.ConcreteResidentRelease
+import FirTalos.VerticalSliceBits32
 
 open Verso.Genre Verso.Genre.Manual Informal
 open Verso.Genre.Manual.InlineLean
@@ -45,12 +46,28 @@ RC, acyclicity, or globals premises), and `publicBehavior` projects infinite
 private-primitive loops to `silentDiverges`.
 :::
 
-:::theorem "v2-source-preservation" (parent := "frontier") (owner := "semantics") (uses := "typed-impure-program-checker, v2-step-accounting, v2-ghost-open-slot-heapwf, v2-sticky-rc-semantics, v2-source-meter-oracle")
-*Open obligation (Track A3):* Define a code-and-environment-indexed live
-ownership judgment discharging `StepUse` and step progress unconditionally for
-checked ExplicitRC output (removing the dynamic `StepUse` premise), and connect
-multi-step `step` execution directly to `Fir.Compiler.Behavior` /
-`publicBehavior`.
+:::theorem "v2-source-execution" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.Executes, Fir.LeanIR.Spec.runs_total, Fir.LeanIR.Spec.executes_unique")
+Total operational run-to-`Behavior` semantics for `Fir.LeanIR.Spec` (Track A3):
+for every module, word size, fixed exclusivity policy, external oracle, entry,
+arguments, and empty-trace runtime, `executes_unique` proves existence and
+uniqueness of the public `Fir.Compiler.Behavior` (covering returns, refusals,
+`goesWrong`, reactive infinite streams, and hidden private loops projected to
+`silentDiverges`), ready for `ArtifactRefines.SourceBehaves`.
+:::
+
+:::theorem "v2-ownership-soundness" (parent := "frontier") (owner := "semantics") (lean := "Fir.LeanIR.Spec.WellOwned, Fir.LeanIR.Spec.Instruction.progress, Fir.LeanIR.Spec.Guided.stepUse, Fir.LeanIR.Spec.WellOwned.guided, Fir.LeanIR.Spec.WellOwned.safe")
+Code-and-environment-indexed live ownership soundness (Track A3): given
+`Module.WF`, an admissible leaf oracle, initial ownership, and a `WellOwned`
+control invariant over the covered instruction forms, `WellOwned.safe` and
+`Guided.stepUse` discharge both progress and `StepUse`/`HeapWF` safety
+unconditionally along the execution path.
+:::
+
+:::theorem "v2-source-preservation" (parent := "frontier") (owner := "semantics") (uses := "typed-impure-program-checker, v2-step-accounting, v2-source-execution, v2-ownership-soundness, v2-ghost-open-slot-heapwf, v2-sticky-rc-semantics, v2-source-meter-oracle")
+*Open obligation (Track A4):* Build a total executable ownership checker
+inferring/checking live variable roles (`Backed` loans, host-roots frame for
+borrowed entry params, literals, enum constructors) with a soundness proof into
+`WellOwned` audited across all 443 corpus entries.
 :::
 
 # Track B: Pure Wasm32 migration (retiring `wasm32-lean64`)
@@ -80,13 +97,23 @@ acceptance for `TypedImpureProgram .bits32` using total `Fir.Wasm.Lower` (zero
 
 # Track C: Vertical slice and Tier 1 unified refinement
 
-:::theorem "bits32-vertical-slice" (parent := "frontier") (owner := "wasm32") (tags := "program-instance, retain-control") (uses := "artifact-refines, no-exhaustion-within-headroom, forward-oracle-to-backward, v2-source-preservation, wasm32-sticky-rc-runtime, wasm32-lower-correctness, structured-wasm-call-steps")
-*Open obligation (Track C — first end-to-end milestone):* Instantiate
-`ArtifactRefines` and `NoExhaustionWithinHeadroom` on one real compiled
-`bits32` entry through `Lcnf.compileEntry` exercising all five behaviors through
-the exact same relation: normal return, silent loop, repeated visible I/O calls,
-external refusal, and one reached heap capacity limit (`ValidCut` tied to the
-actual failing target step).
+:::theorem "bits32-vertical-slice" (parent := "frontier") (owner := "wasm32") (tags := "program-instance, retain-control") (lean := "Fir.Compiler.VerticalSliceBits32.sliceWasmModule_lowered, FirTalos.VerticalSliceBits32.sliceAdaptedModule_adapted, FirTalos.VerticalSliceBits32.sliceCompiledArtifact, FirTalos.VerticalSliceBits32.slice_artifactRefines, FirTalos.VerticalSliceBits32.slice_noExhaustionWithinHeadroom, FirTalos.VerticalSliceBits32.sliceValidCut_sound, FirTalos.VerticalSliceBits32.slice_witness_return, FirTalos.VerticalSliceBits32.slice_witness_silent_loop, FirTalos.VerticalSliceBits32.slice_witness_reactive_io, FirTalos.VerticalSliceBits32.slice_witness_external_refusal, FirTalos.VerticalSliceBits32.slice_witness_heap_exhaustion, FirTalos.VerticalSliceBits32.slice_witness_headroom_non_vacuous")
+End-to-end `bits32` vertical slice (Track C1/C1.1 landed, wired into
+`FirTalos.lean`): compiles the real Lean entry `sliceEntry` through
+`Fir.Compiler.Lcnf.compileEntry`, `Spec.checkModule .bits32`, `Fir.Wasm.lower`,
+`Fir.Wasm.validateModule`, and `FirTalos.adapt`, instantiating both
+`ArtifactRefines` (via `artifactRefines_of_forward_oracle`) and
+`NoExhaustionWithinHeadroom` with concrete non-vacuous witnesses for all five
+behaviors (normal return, silent loop, infinite reactive host I/O, external
+refusal, and concrete `.heapMemory` exhaustion with `SliceValidCut` tied to the
+failing `call 2` allocation step proving `requested = 40` and `available < 40`).
+*Target model limits (explicitly narrowed in Tier 1 / Tier 3):* (1) Talos
+models an unbounded call stack (`TailCall.eliminateDirectSelfCalls` is not yet
+run before `adapt`, so `spinSilent`/`pulseLoop` overflow finite JS engine call
+stacks); (2) `inc`/`dec`/alloc/tag/projection are Concrete-hosted runtime
+imports over `Concrete.MemoryState` with `memory := none` (prior to Tier 3
+resident linking); (3) the verified pipeline stops at `lower` followed by
+`adapt` (prior to Tier 3 resident linking and binary encoding).
 :::
 
 :::theorem "control-reuse-preserved-scalar" (parent := "frontier") (owner := "wasm32") (tags := "program-instance, retain-control") (uses := "bits32-vertical-slice")
