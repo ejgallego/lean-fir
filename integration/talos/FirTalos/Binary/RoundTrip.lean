@@ -2080,7 +2080,15 @@ private theorem assembleModule (m : Fir.Wasm.Module) (rs : List BodyRow)
       decoded.funcs = ((rs.zipIdx m.imports.size).map fun (r, i) => r.decoded i) ∧
       decoded.memory = (m.memory.map fun mem =>
         { pagesMin := mem.pagesMin, pagesMax := mem.pagesMax
-          data := m.dataSegments.toList.map FirTalos.dataSegment }) := by
+          data := m.dataSegments.toList.map FirTalos.dataSegment }) ∧
+      decoded.extraMemories = [] ∧ decoded.tables = [] ∧
+      decoded.globals.map (·.init) = (FirTalos.globalDecls m).map (·.init) := by
+  have globals : ((globalRows m).map binaryGlobal).map (·.init) =
+      (FirTalos.globalDecls m).map (·.init) := by
+    have zero : ∀ k : Fir.Wasm.AbiKind,
+        FirTalos.globalValue (zeroGlobal k).init = FirTalos.zeroValue k := by
+      intro k; cases k <;> rfl
+    simp [globalRows, FirTalos.globalDecls, binaryGlobal, Function.comp_def, zero]
   have assembled := assembleRows ((signatures m).map binaryType) rs m.imports.size (physicalTypeAt m rs fs)
   rw [← physicalIndices m rs fs] at assembled
   have len : (functionIndices m).length = (rs.map BodyRow.code).length := by
@@ -2104,7 +2112,70 @@ private theorem assembleModule (m : Fir.Wasm.Module) (rs : List BodyRow)
   rw [eq]
   simp at exp
   simp [List.filterMap_map, Function.comp_def, noError, exp]
-  cases m.memory <;> rfl
+  refine ⟨?_, ?_, ?_⟩
+  · cases m.memory <;> rfl
+  · cases m.memory <;> simp
+  · simpa [Function.comp_def] using globals
+
+/-- The parts of a decoded module that execution reads, stated on the source.
+`rows` are the source functions as the adapter translates them. -/
+structure DecodedLayout (source : Fir.Wasm.Module) (rows : List Wasm.Function)
+    (decoded : Wasm.Module) : Prop where
+  memory : decoded.memory = source.memory.map fun mem =>
+    { pagesMin := mem.pagesMin, pagesMax := mem.pagesMax
+      data := source.dataSegments.toList.map FirTalos.dataSegment }
+  imports : decoded.imports = source.imports.toList.map FirTalos.importDecl
+  exports : decoded.exports = source.exports.toList.filterMap fun name =>
+    (source.functions.findIdx? (·.name == name)).map fun n =>
+      { name := name.toString, funcIdx := source.imports.size + n }
+  extraMemories : decoded.extraMemories = []
+  tables : decoded.tables = []
+  globals : decoded.globals.map (·.init) = (FirTalos.globalDecls source).map (·.init)
+  length : decoded.funcs.length = rows.length
+  funcs : ∀ (i : Nat) (g : Wasm.Function), rows[i]? = some g →
+    ∃ fn prog flow, source.functions[i]? = some fn ∧
+      FirTalos.instructions source fn [] fn.body = .ok prog ∧
+      encoderFunctionFlow source source.checkIndex fn = .ok flow ∧
+      g.body = prog ++ FirTalos.functionTerminal source fn ∧
+      decoded.funcs[i]? = some {g with
+        typeIdx := some (source.imports.size + i)
+        body := prog ++ if flow.fallthrough.isNone then [.unreachable] else []}
+
+/-- Decoding needs the translation of each function. It does not need the
+translated module to pass the Talos validator. -/
+theorem decodeModule_of_translated (source : Fir.Wasm.Module) (gs : List Wasm.Function)
+    (valid : Fir.Wasm.validateModule source = .ok ())
+    (mapped : source.functions.toList.mapM (FirTalos.function source) = .ok gs)
+    (indices : ModuleIndexAgreement source) (fits : ModuleInstructionsFit source)
+    (bounds : ModuleByteBounds source) (data : source.dataSegments = #[] ∨ source.memory.isSome) :
+    ∃ bytes decoded, Fir.Wasm.Emit.encodeValidated source = .ok bytes ∧
+      bytes.extract 0 8 = ByteArray.mk Fir.Wasm.Emit.header ∧ decodeWasmModule bytes = .ok decoded ∧
+      DecodedLayout source gs decoded := by
+  obtain ⟨rs, fs, gsEq, encoded, each⟩ := functionRows source _ gs mapped
+    (checkedFunctions source valid) indices.functions fits
+    (fun f hf => Nat.lt_of_le_of_lt (by have := cost_le_sum functionByteBound hf; omega) bounds.code)
+  have fields := emitted_moduleChoices source rs indices fs encoded
+  have chain := moduleChain source rs indices bounds fs (fun r hr => ⟨(each r hr).1, (each r hr).2.1⟩)
+  obtain ⟨decoded, assembled, imports, exports, funcs, memory, extra, tables, globals⟩ :=
+    assembleModule source rs fs data
+  have result := (encodeValidated_sections source).trans (congrArg (Except.map _) fields)
+  refine ⟨_, decoded, result, encodeValidated_header _ _ result,
+    decodeModule_production _ _ _ _ _ result fields chain assembled,
+    memory, imports, exports, extra, tables, globals, by simp [funcs, ← gsEq], ?_⟩
+  intro i g found
+  simp only [← gsEq, List.getElem?_map] at found
+  cases pos : rs[i]? with
+  | none => simp [pos] at found
+  | some r =>
+    simp only [pos, Option.map_some, Option.some.injEq] at found
+    subst g
+    have hr := List.mem_of_getElem? pos
+    obtain ⟨_, _, flow, prog⟩ := each r hr
+    refine ⟨r.fn, r.prog, r.flow, ?_, prog, flow, rfl, ?_⟩
+    · have row := congrArg (fun xs : List Fir.Wasm.Function => xs[i]?) fs
+      simpa [List.getElem?_map, pos] using row.symm
+    · simp only [funcs, List.getElem?_map, List.getElem?_zipIdx, pos, Option.map_some]
+      rfl
 
 private theorem decodeModule_encodeValidated_layout
     (source : Fir.Wasm.Module) (adapted : FirTalos.AdaptedModule)
@@ -2126,33 +2197,11 @@ private theorem decodeModule_encodeValidated_layout
             typeIdx := some (source.imports.size + i)
             body := prog ++ if flow.fallthrough.isNone then [.unreachable] else []} := by
   obtain ⟨gs, mapped, layout⟩ := FirTalos.Correctness.adapt_preserves_module_layout adapt
-  obtain ⟨rs, fs, gsEq, encoded, each⟩ := functionRows source _ gs mapped
-    (checkedFunctions source valid) indices.functions fits
-    (fun f hf => Nat.lt_of_le_of_lt (by have := cost_le_sum functionByteBound hf; omega) bounds.code)
-  have fields := emitted_moduleChoices source rs indices fs encoded
-  have chain := moduleChain source rs indices bounds fs (fun r hr => ⟨(each r hr).1, (each r hr).2.1⟩)
-  obtain ⟨decoded, assembled, imports, exports, funcs, memory⟩ := assembleModule source rs fs data
-  have result := (encodeValidated_sections source).trans (congrArg (Except.map _) fields)
-  refine ⟨_, decoded, result, encodeValidated_header _ _ result,
-    decodeModule_production _ _ _ _ _ result fields chain assembled, ?_, ?_, ?_, ?_, ?_⟩
-  · simpa only [layout] using memory
-  · simpa only [layout] using imports
-  · simpa only [layout, exportRows] using exports
-  · simp [layout, funcs, ← gsEq]
-  · intro i g found
-    simp only [layout, ← gsEq, List.getElem?_map] at found
-    cases pos : rs[i]? with
-    | none => simp [pos] at found
-    | some r =>
-      simp only [pos, Option.map_some, Option.some.injEq] at found
-      subst g
-      have hr := List.mem_of_getElem? pos
-      obtain ⟨_, _, flow, prog⟩ := each r hr
-      refine ⟨r.fn, r.prog, r.flow, ?_, prog, flow, rfl, ?_⟩
-      · have row := congrArg (fun xs : List Fir.Wasm.Function => xs[i]?) fs
-        simpa [List.getElem?_map, pos] using row.symm
-      · simp only [funcs, List.getElem?_map, List.getElem?_zipIdx, pos, Option.map_some]
-        rfl
+  obtain ⟨bytes, decoded, encoded, header, parsed, same⟩ :=
+    decodeModule_of_translated source gs valid mapped indices fits bounds data
+  refine ⟨bytes, decoded, encoded, header, parsed, ?_⟩
+  simp only [layout]
+  exact ⟨same.memory, same.imports, same.exports, same.length, same.funcs⟩
 
 /-- Every function is parsed with its declared type index and checked terminal marker.
 The adapter's own terminal policy is recorded against the same source program. -/
