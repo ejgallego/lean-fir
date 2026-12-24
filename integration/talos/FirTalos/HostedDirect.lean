@@ -1,11 +1,11 @@
-import FirTalos.HostedEntry
+import FirTalos.HostedScalarPrefix
 
 /-!
-# Direct scalar returns through the actual hosted compiler
+# Scalar literal bindings and returns through the hosted compiler
 
-A direct return performs no imports, cache operations, or heap operations.
-The two emitted instructions and the machine's terminal steps suffice for
-any related target memory and any already installed cache snapshot.
+A scalar literal chain ending in a direct return performs no imports,
+cache operations, or heap operations. This permits arbitrary related
+target memory and any already installed cache snapshot.
 -/
 
 namespace FirTalos.HostedSteps
@@ -15,24 +15,14 @@ open scoped Fir.LeanIR.Spec.RC
 open Fir.Wasm Fir.Wasm.Concrete Fir.Wasm.Concrete.SpecHeap
 open FirTalos.Concrete FirTalos.Correctness FirTalos.GenericTargetMachine FirTalos.Simulation
 open FirTalos.HostedTrace
-open private containsDirectSelfTailCall instructionContainsDirectSelfTailCall
-  from Fir.Wasm.Emit.TailCall
-open private return_source return_adapted execute_return from FirTalos.HostedReturn
 
 variable {mod : Spec.Module} {entry : Name} {entries : Array Name} {decl : Spec.Decl}
-  {x : FVarId} {t : ScalarType} {input : SourceInput} {init : TargetInit}
+  {body : Spec.Code} {count : Nat} {t : ScalarType} {input : SourceInput} {init : TargetInit}
   {oracle : Spec.ExternalOracle .bits32} {tables : ClosureTables}
   {hosts : FirTalos.Concrete.ResolvedHosts} {externals : ConcreteExternalImpl}
   {trap : Nat → Wasm.Store Host → HostedOutcome} {observe : ConcreteExternalEvent → Observed}
   {behavior : HostedOutcome} {target : AdaptedModule} {f : Wasm.Function}
   {store : Wasm.Store Host} {fn : Fir.Wasm.Function}
-
-private theorem no_self {fn : Fir.Wasm.Function} (code : fn.body = [.localGet x, .ret]) :
-    (Fir.Wasm.Emit.TailCall.rewriteFunction fn).1 = fn := by
-  have absent : containsDirectSelfTailCall fn fn.body = false := by
-    rw [code]
-    rfl
-  simp only [Fir.Wasm.Emit.TailCall.rewriteFunction, absent, Bool.not_false, ↓reduceIte]
 
 /-- Successful compilation gives the original function unchanged across
 both tail-call rewriting and cache routing. -/
@@ -40,7 +30,7 @@ theorem direct_lowered
     (art : CompiledArtifact FirTalos.hostedBackend mod.program entries entry)
     (accepted : Accepted mod entry)
     (found : mod.program.findDecl? entry = some decl)
-    (isReturn : decl.value = .code (.return x))
+    (isCode : decl.value = .code body) (chain : ScalarBody body count)
     (free : entry ∉ cachedDeclarationNames mod.program) :
     lowerDecl mod.program (cachedDeclarationNames mod.program) decl =
       .ok (some art.exportSymbol.symbolicFunction) := by
@@ -48,8 +38,9 @@ theorem direct_lowered
     hostedCompiled_origin art (accepted_start accepted).1
   rw [found] at lookup
   cases lookup
-  obtain ⟨_,_,_,_,_,_,_,code⟩ := Coverage.lowerDecl_return_success_instructions isReturn lowered
-  rw [body free, no_self code]
+  have unique := checkedModule_declarationParams_nodup (accepted_start accepted).1 found
+  obtain ⟨_,compiled⟩ := regular_lower unique isCode lowered
+  rw [body free, chain.unchanged compiled]
   exact lowered
 
 /-- Reaching a terminal result already determines the entire behavior.
@@ -85,7 +76,7 @@ theorem direct_execution {am : AddrMap}
       input.args input.base input.rt)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
-    (isReturn : decl.value = .code (.return x))
+    (isCode : decl.value = .code body) (chain : ScalarBody body count)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
     (free : entry ∉ cachedDeclarationNames mod.program)
     (translated : FirTalos.function art.artifact.symbolic art.exportSymbol.symbolicFunction = .ok f)
@@ -93,47 +84,33 @@ theorem direct_execution {am : AddrMap}
     (externals : ConcreteExternalImpl) (hosts : FirTalos.Concrete.ResolvedHosts)
     (trap : Nat → Wasm.Store Host → HostedOutcome) :
     ∃ v c, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-        (Spec.start mod entry input.args input.rt) 3 = .inr ⟨.ret v, [], input.rt⟩ ∧
+        (Spec.start mod entry input.args input.rt) (2 + count + 1) = .inr ⟨.ret v, [], input.rt⟩ ∧
       v.loc? = none ∧ SpecValueRel am c v ∧
       atTime (localStepper art.artifact init hosts trap)
-        (entryFrame (entryStore art.artifact init externals) f init) 4 =
+        (entryFrame (entryStore art.artifact init externals) f init) (0 + 2 * count + 4) =
         .inl (.terminates #[] init.world ⟨init.state,c⟩) := by
   obtain ⟨d,lookup,inputs⟩ := entryArgs.params
   rw [found] at lookup
   cases lookup
   obtain ⟨ty,result,entered⟩ :=
-    regular_start (oracle := oracle) accepted found regular isReturn inputs
+    regular_start (oracle := oracle) accepted found regular isCode inputs
   rw [scalar] at result
   cases result
-  obtain ⟨kept,v,step,immediate⟩ := scalar_return evidence entered rfl (t := t) rfl
-  obtain ⟨value,read,eq⟩ := return_source rfl kept step
-  cases eq
-  have lower := direct_lowered art accepted found isReturn free
+  have lower := direct_lowered art accepted found isCode chain free
   have unique := checkedModule_declarationParams_nodup (accepted_start accepted).1 found
-  obtain ⟨rows,_,added,_,_,params,_,body⟩ :=
-    Coverage.lowerDecl_return_success_instructions isReturn lower
-  have order : art.exportSymbol.symbolicFunction.params.toList.map Prod.fst =
-      decl.params.toList.map (·.fvarId) := by
-    simpa [params] using parameter_order unique added
+  obtain ⟨order,compiled⟩ := regular_lower unique isCode lower
   obtain ⟨image⟩ := entry_locals (ty := .scalar t) order unique inputs args translated
-  obtain ⟨c,loc,val⟩ := image.reads trivial read
-  obtain ⟨i,slot,physical⟩ := image.physical loc
-  refine ⟨v,c,?_,immediate,val,?_⟩
-  · rw [Spec.atTime, entered]
-    exact step
-  · unfold FirTalos.function at translated
-    cases prog : instructions art.artifact.symbolic art.exportSymbol.symbolicFunction []
-        art.exportSymbol.symbolicFunction.body with
-    | error => simp [prog, bind, Except.bind] at translated
-    | ok code =>
-      simp [prog, bind, Except.bind, pure, Except.pure] at translated
-      rw [body] at prog
-      rw [return_adapted prog slot] at translated
-      subst f
-      exact execute_return (time := 0)
-        (outer := functionTerminal art.artifact.symbolic art.exportSymbol.symbolicFunction)
-        (store := entryStore art.artifact init externals) (cache := fun _ => init.state.caches)
-        (c := c) rfl physical rfl
+  unfold FirTalos.function at translated
+  cases prog : instructions art.artifact.symbolic art.exportSymbol.symbolicFunction []
+      art.exportSymbol.symbolicFunction.body with
+  | error => simp [prog, bind, Except.bind] at translated
+  | ok code =>
+    simp [prog, bind, Except.bind, pure, Except.pure] at translated
+    subst f
+    exact chain.run (time := 0) (ty := t)
+      (outer := functionTerminal art.artifact.symbolic art.exportSymbol.symbolicFunction)
+      (store := entryStore art.artifact init externals) (cache := fun _ => init.state.caches)
+      evidence entered rfl compiled prog image rfl rfl
 
 /-- Actual lookup and execution for a cache-preserving function. Only
 the concrete function row, environment, frame and machine determine its
@@ -177,7 +154,7 @@ theorem direct_behavior
     (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
-    (isReturn : decl.value = .code (.return x))
+    (isCode : decl.value = .code body) (chain : ScalarBody body count)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
     (free : entry ∉ cachedDeclarationNames mod.program)
     (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
@@ -186,7 +163,7 @@ theorem direct_behavior
     (legal : LegalInput mod entry slots oracle (HeapRel tables) HostedAbiMatches art.abi input)
     (start : RelatedStart (HeapRel tables) art input init) :
     ∃ v c am, Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-        (Spec.start mod entry input.args input.rt) 3 = .inr ⟨.ret v, [], input.rt⟩ ∧
+        (Spec.start mod entry input.args input.rt) (2 + count + 1) = .inr ⟨.ret v, [], input.rt⟩ ∧
       v.loc? = none ∧ SpecValueRel am c v ∧
       StateRel (HeapRel tables) am input.rt init.state input.base init.hostAddrs ∧
       ∀ out, localBehaves externals trap observe art.artifact art.exportSymbol init out ↔
@@ -196,14 +173,14 @@ theorem direct_behavior
     accepted legal.args legal.owned admissible
   obtain ⟨world,am,related,args⟩ := start
   obtain ⟨v,c,final,immediate,val,terminal⟩ :=
-    direct_execution art accepted legal.args evidence found regular isReturn scalar free
+    direct_execution art accepted legal.args evidence found regular isCode chain scalar free
       translated args externals hosts trap
   refine ⟨v,c,am,final,immediate,val,related,?_⟩
   intro out
   rw [localBehaves_iff_terminal resolved selected terminal]
   simp [mapEvents, keepHost, world]
 
-/-- The compiled target obligations for a regular scalar parameter return.
+/-- The compiled target obligations for a regular scalar literal chain.
 Every target run terminates. Zero allocation means all cursors fit and
 there is no valid exhaustion cut. -/
 theorem direct_artifact_refines
@@ -211,7 +188,7 @@ theorem direct_artifact_refines
     (accepted : Accepted mod entry) (admissible : Spec.ExternalOracle.Admissible mod oracle)
     (found : mod.program.findDecl? entry = some decl)
     (regular : (mod.metaOf entry).initClass = .regular)
-    (isReturn : decl.value = .code (.return x))
+    (isCode : decl.value = .code body) (chain : ScalarBody body count)
     (scalar : ImpureType.ofExpr? decl.type = some (.scalar t))
     (free : entry ∉ cachedDeclarationNames mod.program)
     (resolved : FirTalos.Concrete.resolveHosts art.artifact.symbolic = .ok hosts)
@@ -220,7 +197,7 @@ theorem direct_artifact_refines
     (close : ∀ (source : SourceInput) (v : Spec.Value .bits32),
       LegalInput mod entry slots oracle (HeapRel tables) HostedAbiMatches art.abi source →
       Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
-        (Spec.start mod entry source.args source.rt) 3 = .inr ⟨.ret v, [], source.rt⟩ →
+        (Spec.start mod entry source.args source.rt) (2 + count + 1) = .inr ⟨.ret v, [], source.rt⟩ →
       v.loc? = none → Spec.Owned mod ⟨.ret v, [], source.rt⟩ [] Spec.noSlots source.base) :
     let legal := fun abi input =>
       LegalInput mod entry slots oracle (HeapRel tables) HostedAbiMatches abi input
@@ -235,7 +212,7 @@ theorem direct_artifact_refines
   have execute := fun {src : SourceInput} {dst : TargetInit}
       (legal : LegalInput mod entry slots oracle (HeapRel tables) HostedAbiMatches art.abi src)
       (start : RelatedStart (HeapRel tables) art src dst) =>
-    direct_behavior art accepted admissible found regular isReturn scalar free resolved
+    direct_behavior art accepted admissible found regular isCode chain scalar free resolved
       externals trap observe legal start
   refine ⟨⟨?_, ?_, ?_⟩,?_,?_⟩
   · intro src legal
