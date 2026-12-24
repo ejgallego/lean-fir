@@ -4,7 +4,7 @@ import Fir.Wasm.Lower
 import Fir.Wasm.Validate
 import Fir.Wasm.Concrete.SpecBridge
 import Lean.Elab.Command
-import Std.Data.HashSet.Lemmas
+import Fir.Wasm.RuntimeOpLaws
 import Std.Data.HashMap.Lemmas
 
 /-!
@@ -597,32 +597,6 @@ private theorem reuseLowerDecl_0 :
     lowerDeclWithClosureCandidates reuseProgram #[] none reuseProgram.decls[0]! = .ok (some reuseFn0) := by
   set_option maxRecDepth 4096 in cbv
 
-local instance : LawfulBEq LCNF.LitValue where
-  rfl := by intro a; cases a <;> simp [BEq.beq, LCNF.instBEqLitValue.beq]
-  eq_of_beq := by intro a b h; cases a <;> cases b <;> simp_all [BEq.beq, LCNF.instBEqLitValue.beq]
-
-local instance : LawfulBEq LCNF.CtorInfo where
-  rfl := by
-    intro a
-    change ((a.name == a.name) && ((a.cidx == a.cidx) &&
-      ((a.size == a.size) && ((a.usize == a.usize) && (a.ssize == a.ssize))))) = true
-    simp
-  eq_of_beq := by
-    intro a b h
-    change ((a.name == b.name) && ((a.cidx == b.cidx) &&
-      ((a.size == b.size) && ((a.usize == b.usize) && (a.ssize == b.ssize))))) = true at h
-    cases a; cases b
-    simpa [Bool.and_eq_true] using h
-
-deriving instance ReflBEq, LawfulBEq for AbiKind
-deriving instance ReflBEq, LawfulBEq for RuntimeOp
-
-local instance : LawfulHashable RuntimeOp where
-  hash_eq := by
-    intro a b h
-    have : a = b := LawfulBEq.eq_of_beq h
-    subst this
-    rfl
 
 private def reuseRuntimeOps : Array RuntimeOp :=
   #[ .objectProj 0 .tobject,

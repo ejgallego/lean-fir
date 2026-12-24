@@ -1,4 +1,5 @@
 import Fir.Compiler.HeapRepresents
+import Fir.Wasm.RuntimeOpLaws
 
 /-!
 # Closure shapes of an actual symbolic module
@@ -41,10 +42,6 @@ theorem dispatch_lookup {t : ClosureDispatchTable} {f : Name} {id : UInt32}
   | some i =>
     simp only [found] at ok
     exact find_checked found (checkedIndex ok)
-
-private local instance : LawfulBEq AbiKind where
-  rfl := by intro k; cases k <;> rfl
-  eq_of_beq := by intro a b h; cases a <;> cases b <;> first | rfl | cases h
 
 theorem descriptor_lookup {t : ClosureDescriptorTable} {ks : Array AbiKind} {id : UInt32}
     (ok : closureDescriptorId t ks = .ok id) : t.lookup? id = some ks := by
