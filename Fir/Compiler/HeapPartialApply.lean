@@ -1,4 +1,5 @@
 import Fir.Compiler.HeapClosureCall
+import Fir.Compiler.Coverage
 import Fir.LeanIR.Spec.OwnershipParams
 
 /-!
@@ -232,5 +233,60 @@ private theorem source_pap
       subst l
       rfl
   | _ => contradiction
+
+/-- All represented partial applications use the paired identifiers from
+the real tail-call output. Table indexing is a static module bound. -/
+theorem lowered_closure_shape {program : ImpureProgram} {out : Fir.Wasm.Module}
+    {arity fixed result} (lowered : lowerWithTailCalls program = .ok out)
+    (small : out.runtimeOperations.size ≤ UInt32.size)
+    (used : RuntimeOp.partialApply f arity fixed ks result ∈ out.runtimeOperations) :
+    (f, ks) ∈ moduleClosures out := by
+  obtain ⟨dispatch, descriptors⟩ := Coverage.lowerWithTailCalls_closure_tables lowered
+  refine mem_moduleClosures.mpr ⟨⟨_, _, _, used⟩, ?_⟩
+  unfold ClosureTables.ofModule
+  rw [dispatch, descriptors]
+  exact ClosureTables.collected_resolves used small
+
+/-- The successful source transition binds the newly allocated reference.
+The allocation in the emitted code uses the actual compiled argument
+descriptor, with no extra capture-fit, lookup or closure-arity premise.
+The caller supplies argument evaluation, runtime-operation membership,
+module index space and the reachable heap bound. -/
+theorem HeapRel.step_pap {out : Fir.Wasm.Module} {s : MemoryState} {code : List Instruction}
+    (rel : HeapRel (.ofModule out) st.rt.heap s m) (budget : WithinCharge s st.rt.heap)
+    (pap : decl.value = .pap f raw) (ctrl : st.control = .code sc (.let decl tail))
+    (step : Spec.step mod policy oracle st = .inr next)
+    (lowered : lowerWithTailCalls mod.program = .ok out) (program : ctx.program = mod.program)
+    (compiled : compileLetValue ctx decl = .ok code)
+    (indexed : ∀ op, Instruction.call (.runtime op) ∈ code → op ∈ out.runtimeOperations)
+    (small : out.runtimeOperations.size ≤ UInt32.size)
+    (evaluated : ∀ values, raw.mapM sc.arg = .ok values →
+      TraceRel (SpecValueRel m) args values)
+    (room : heapBase + heapBytes next.rt.heap ≤ wordModulus) :
+    ∃ d xs inst ks result t a m' v, mod.program.findDecl? f = some d ∧
+      raw.mapM sc.arg = .ok xs ∧
+      code = inst ++ [.call (.runtime (.partialApply f d.params.size raw.size ks result))] ∧
+      (f, ks) ∈ moduleClosures out ∧
+      allocateClosure s out.closureDispatch out.closureDescriptors f d.params.size ks
+        (args.map ConcreteValue.toLaneValue) = .ok (t, a) ∧
+      m.Extends m' ∧ HeapRel (.ofModule out) next.rt.heap t m' ∧
+      WithinCharge t next.rt.heap ∧ SpecValueRel m' (.word32 a) v ∧
+      next.control = .code { sc with env := (decl.fvarId, v) :: sc.env } tail := by
+  obtain ⟨d, xs, found, boxed, lt, mapped, len, objects, shape⟩ := source_pap pap ctrl step
+  have target : ctx.program.findDecl? f = some d := by rw [program, found]
+  obtain ⟨inst, kinds, result, eq, _, count, fields⟩ := compiled_pap pap target lt boxed compiled
+  have member : RuntimeOp.partialApply f d.params.size raw.size kinds result ∈
+      out.runtimeOperations := indexed _ (by rw [eq]; simp)
+  have used := lowered_closure_shape lowered small member
+  have caps := Captures.of_fields (count.trans len.symm) fields objects (evaluated xs mapped)
+  have arityBound : d.params.size < 65536 :=
+    of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
+      (Bool.and_eq_true_iff.mp boxed).1).1).2
+  subst next
+  obtain ⟨t, a, nextMap, alloc, ext, image, val, bound⟩ := rel.closure_of_captures budget caps
+    (mem_moduleClosures.mp used).2 (by rw [len]; exact lt)
+    (Nat.lt_trans arityBound (by decide : 65536 < UInt32.size)) room
+  exact ⟨d, xs, inst, kinds, result, t, a, nextMap, _, found, mapped, eq, used,
+    alloc, ext, image, bound, val, rfl⟩
 
 end Fir.Wasm.Concrete.SpecHeap
