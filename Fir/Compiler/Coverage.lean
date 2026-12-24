@@ -212,6 +212,30 @@ theorem tailCall_preserves_module_tables {source : Fir.Wasm.Module}
           cases resultEq
           simpa [outputModule, folded] using tailCall_fold_function_table source.functions
 
+theorem tailCall_preserves_closure_tables {source : Fir.Wasm.Module}
+    {result : Fir.Wasm.Emit.TailCall.Result}
+    (checked : Fir.Wasm.Emit.TailCall.eliminateDirectSelfCalls source true = .ok result) :
+    result.module.closureDispatch = source.closureDispatch ∧
+      result.module.closureDescriptors = source.closureDescriptors := by
+  unfold Fir.Wasm.Emit.TailCall.eliminateDirectSelfCalls at checked
+  simp only [ite_true, Bind.bind, Except.bind] at checked
+  cases input : Fir.Wasm.validateModule source with
+  | error error => simp [input] at checked
+  | ok _ =>
+      rw [input] at checked
+      let folded := source.functions.foldl
+        (init := (#[], 0)) fun (functions, count) function =>
+          let (function, rewritten) := Fir.Wasm.Emit.TailCall.rewriteFunction function
+          (functions.push function, count + rewritten)
+      let outputModule := { source with functions := folded.1 }
+      cases output : Fir.Wasm.validateModule outputModule with
+      | error error => rw [output] at checked; cases checked
+      | ok _ =>
+          rw [output] at checked
+          injection checked with resultEq
+          cases resultEq
+          simp [outputModule]
+
 /-- A successful `lowerWithTailCalls` result is the real lowerer's module
 with exactly the source tables left intact by the checked rewrite pass. -/
 theorem lowerWithTailCalls_preserves_module_tables
@@ -244,6 +268,44 @@ theorem lowerWithTailCalls_preserves_module_tables
           cases success
           exact ⟨source, rfl, tables.1, tables.2.1, tables.2.2.1,
             tables.2.2.2.1, tables.2.2.2.2⟩
+
+private theorem lowerWithTailCalls_preserves_closure_tables
+    {program : ImpureProgram} {output : Fir.Wasm.Module}
+    (success : Fir.Compiler.Contract.lowerWithTailCalls program = .ok output) :
+    ∃ source, Fir.Wasm.lower program = .ok source ∧
+      output.runtimeOperations = source.runtimeOperations ∧
+      output.closureDispatch = source.closureDispatch ∧
+      output.closureDescriptors = source.closureDescriptors := by
+  unfold Fir.Compiler.Contract.lowerWithTailCalls at success
+  simp only [Bind.bind, Except.bind] at success
+  cases lowerResult : Fir.Wasm.lower program with
+  | error error => rw [lowerResult] at success; cases success
+  | ok source =>
+      rw [lowerResult] at success
+      simp only [Except.mapError] at success
+      cases tailResult : Fir.Wasm.Emit.TailCall.eliminateDirectSelfCalls source true with
+      | error error => rw [tailResult] at success; cases success
+      | ok result =>
+          rw [tailResult] at success
+          simp only [pure, Except.pure] at success
+          have runtime := tailCall_preserves_module_tables tailResult
+          have closure := tailCall_preserves_closure_tables tailResult
+          cases success
+          exact ⟨source, rfl, runtime.2.2.2.1, closure.1, closure.2⟩
+
+/-- The checked tail-call consumer preserves both closure lookup tables from
+the runtime operations that produced them during real module lowering. -/
+theorem lowerWithTailCalls_closure_tables
+    {program : ImpureProgram} {output : Fir.Wasm.Module}
+    (success : Fir.Compiler.Contract.lowerWithTailCalls program = .ok output) :
+    output.closureDispatch = collectClosureDispatch output.runtimeOperations ∧
+      output.closureDescriptors = collectClosureDescriptors output.runtimeOperations := by
+  obtain ⟨source, lowered, runtimeEq, dispatchEq, descriptorsEq⟩ :=
+    lowerWithTailCalls_preserves_closure_tables success
+  obtain ⟨_, _, _, sourceDispatch, sourceDescriptors⟩ := lower_success_field_equations lowered
+  constructor
+  · rw [dispatchEq, runtimeEq, sourceDispatch]
+  · rw [descriptorsEq, runtimeEq, sourceDescriptors]
 
 /-- Successful production compilation through the checked tail-call pass
 returns a module accepted by the symbolic validator. -/
