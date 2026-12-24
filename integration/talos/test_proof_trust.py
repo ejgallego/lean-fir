@@ -134,6 +134,43 @@ class ProofTrustTests(unittest.TestCase):
                 subprocess.CompletedProcess([], 1)]
             self.assertEqual(AUDIT.audit_compiled(self.root), 1)
 
+    def test_already_prepared_skips_setup_identity_and_build_but_forces_elaboration(self):
+        project = self.root / ".deps/talos-434/project"
+        with patch.dict(AUDIT.os.environ, {"ELAN_TOOLCHAIN": "obsolete"}), \
+             patch.object(AUDIT.subprocess, "check_output", return_value="cache\n"), \
+             patch.object(AUDIT.subprocess, "run",
+                          return_value=subprocess.CompletedProcess([], 0)) as run:
+            self.assertEqual(AUDIT.audit_compiled(self.root, already_prepared=True), 0)
+        self.assertEqual(run.call_count, 1)
+        (direct,) = run.call_args_list
+        self.assertEqual(direct.args[0],
+                         ["lake", "env", "lean", "FirTalos/TrustAudit.lean"])
+        self.assertEqual(direct.kwargs["cwd"], project)
+        self.assertNotIn("ELAN_TOOLCHAIN", direct.kwargs["env"])
+        self.assertEqual(direct.kwargs["env"]["TMPDIR"],
+                         str(self.root / ".deps/proof-trust/tmp"))
+
+    def test_already_prepared_propagates_failure_and_checks_toolchain(self):
+        with patch.object(AUDIT.subprocess, "check_output", return_value="cache\n"), \
+             patch.object(AUDIT.subprocess, "run",
+                          return_value=subprocess.CompletedProcess([], 1)) as run:
+            self.assertEqual(AUDIT.audit_compiled(self.root, already_prepared=True), 1)
+            self.assertEqual(run.call_count, 1)
+        self.write(".deps/talos-434/project/lean-toolchain", "leanprover/lean4:v4.35.0-rc4\n")
+        with patch.object(AUDIT.subprocess, "check_output", return_value="cache\n"), \
+             patch.object(AUDIT.subprocess, "run",
+                          return_value=subprocess.CompletedProcess([], 0)) as run:
+            with self.assertRaisesRegex(RuntimeError, "unreviewed Talos toolchain"):
+                AUDIT.audit_compiled(self.root, already_prepared=True)
+            self.assertEqual(run.call_count, 0)
+
+    def test_main_forwards_already_prepared_after_source_audit(self):
+        with patch.object(AUDIT, "ROOT", self.root), \
+             patch.object(AUDIT.sys, "argv", ["check-proof-trust.py", "--already-prepared"]), \
+             patch.object(AUDIT, "audit_compiled", return_value=0) as compiled:
+            self.assertEqual(AUDIT.main(), 0)
+        compiled.assert_called_once_with(self.root, already_prepared=True)
+
 
 if __name__ == "__main__":
     unittest.main()

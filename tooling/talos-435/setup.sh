@@ -96,11 +96,22 @@ for i in "${!outputs[@]}"; do
   fi
 done
 
+copy_if_changed() {
+  local src="$1"
+  local dst="$2"
+  if [[ -L "$dst" || ! -f "$dst" ]] || ! cmp -s "$src" "$dst"; then
+    rm -f -- "$dst"
+    cp "$src" "$dst"
+  fi
+}
+
 bash "$legacy/source-mirror.sh" copy \
   "$root/integration/talos/FirTalos" "$project/FirTalos"
-cp "$root/integration/talos/FirTalos.lean" "$project/FirTalos.lean"
+copy_if_changed "$root/integration/talos/FirTalos.lean" "$project/FirTalos.lean"
 check_hash e2dda4f44a1d2bff8cee2e834dd00e2a2a9f5aba01c92c548a70009bebddb091 "$project/FirTalos.lean"
-cp "$overlay/lakefile.toml" "$overlay/lean-toolchain" "$overlay/lake-manifest.json" "$project/"
+for overlay_file in lakefile.toml lean-toolchain lake-manifest.json; do
+  copy_if_changed "$overlay/$overlay_file" "$project/$overlay_file"
+done
 if [[ "$float_hash" != "$expected_float_hash" ]]; then
   patch --batch -d "$project" -p1 -i "$legacy/float-normalization.patch"
 fi

@@ -1,34 +1,10 @@
+import Fir.Wasm.RuntimeOpLaws
 import FirTalos.ConcreteSupportedExportCorrectness
 
 namespace FirTalos.Concrete
 
-open Lean
-open Lean.Compiler
 open Fir.Wasm
 open FirTalos.Correctness
-
-local instance : LawfulBEq LCNF.LitValue where
-  rfl := by
-    intro a
-    cases a <;> simp [BEq.beq, LCNF.instBEqLitValue.beq]
-  eq_of_beq := by
-    intro a b h
-    cases a <;> cases b <;> simp_all [BEq.beq, LCNF.instBEqLitValue.beq]
-
-local instance : LawfulBEq LCNF.CtorInfo where
-  rfl := by
-    intro a
-    change ((a.name == a.name) && ((a.cidx == a.cidx) &&
-      ((a.size == a.size) && ((a.usize == a.usize) && (a.ssize == a.ssize))))) = true
-    simp
-  eq_of_beq := by
-    intro a b h
-    change ((a.name == b.name) && ((a.cidx == b.cidx) &&
-      ((a.size == b.size) && ((a.usize == b.usize) && (a.ssize == b.ssize))))) = true at h
-    cases a; cases b
-    simpa [Bool.and_eq_true] using h
-
-deriving instance ReflBEq, LawfulBEq for RuntimeOp
 
 /-- A runtime call index selects the exact runtime identity in the symbolic
 import table, not a function row or a presentation-name match. -/

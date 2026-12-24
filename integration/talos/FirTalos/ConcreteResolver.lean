@@ -233,6 +233,95 @@ private def resolveImports (index : Nat) :
                 throw (.malformedExternalImport index declaration)
       return resolved :: (← resolveImports (index + 1) imports)
 
+private theorem resolveImports_cons_runtime_eq_ok
+    {index : Nat} {imp : Import} {rest : List Import} {resolved : List ResolvedHost}
+    {operation : RuntimeOp}
+    (hkey : imp.key = .runtime operation)
+    (h : resolveImports index (imp :: rest) = .ok resolved) :
+    ∃ function tail,
+      imp.signature = operation.signature ∧
+      hostFn? operation = some function ∧
+      resolveImports (index + 1) rest = .ok tail ∧
+      resolved = { key := imp.key, function } :: tail := by
+  simp only [resolveImports, hkey, Bind.bind, Except.bind, pure, Except.pure,
+    throw] at h
+  split at h
+  · simp at h
+  · rename_i hsig
+    have sigEq : imp.signature = operation.signature :=
+      (by simpa [Bool.or_eq_true, bne_iff_ne] using hsig :
+        imp.signature = operation.signature ∧ operation.abiWellFormed = true).1
+    cases hfn : hostFn? operation with
+    | none => simp [hfn] at h
+    | some function =>
+        simp only [hfn] at h
+        split at h
+        · simp at h
+        · cases htail : resolveImports (index + 1) rest with
+          | error e => simp [htail] at h
+          | ok tail =>
+              simp only [htail, Except.ok.injEq] at h
+              exact ⟨function, tail, sigEq, rfl, rfl, by simpa [hkey] using h.symm⟩
+
+private theorem resolveImports_cons_external_eq_ok
+    {index : Nat} {imp : Import} {rest : List Import} {resolved : List ResolvedHost}
+    {declaration : Lean.Name}
+    (hkey : imp.key = .external declaration)
+    (h : resolveImports index (imp :: rest) = .ok resolved) :
+    ∃ types resultKind? tail,
+      imp.externalTypes? = some types ∧
+      imp.signature.results =
+        (match resultKind? with | none => #[] | some k => #[k]) ∧
+      types.params.size = imp.signature.params.size ∧
+      resolveImports (index + 1) rest = .ok tail ∧
+      resolved = {
+        key := imp.key
+        function := match resultKind? with
+          | none => externalVoidFn {
+              name := declaration
+              paramTypes := types.params
+              resultType := types.result
+              signature := imp.signature }
+          | some resultKind => externalFn {
+              name := declaration
+              paramTypes := types.params
+              resultType := types.result
+              signature := imp.signature } resultKind } :: tail := by
+  simp only [resolveImports, hkey, Bind.bind, Except.bind, pure, Except.pure,
+    throw] at h
+  cases htypes : imp.externalTypes? with
+  | none => simp [htypes] at h
+  | some types =>
+      simp only [htypes] at h
+      split at h
+      · simp at h
+      · rename_i hparams
+        have paramsEq : types.params.size = imp.signature.params.size := by
+          simpa using hparams
+        cases hres : imp.signature.results.toList with
+        | nil =>
+            simp only [hres] at h
+            cases htail : resolveImports (index + 1) rest with
+            | error e => simp [htail] at h
+            | ok tail =>
+                simp only [htail, Except.ok.injEq] at h
+                exact ⟨types, none, tail, rfl,
+                  Array.toList_inj.mp (by simpa using hres), paramsEq, rfl,
+                  by simpa [hkey] using h.symm⟩
+        | cons resultKind restRes =>
+            cases restRes with
+            | nil =>
+                simp only [hres] at h
+                cases htail : resolveImports (index + 1) rest with
+                | error e => simp [htail] at h
+                | ok tail =>
+                    simp only [htail, Except.ok.injEq] at h
+                    exact ⟨types, some resultKind, tail, rfl,
+                      Array.toList_inj.mp (by simpa using hres), paramsEq, rfl,
+                      by simpa [hkey] using h.symm⟩
+            | cons _ _ =>
+                simp [hres] at h
+
 /-- Validate and resolve every source import in declaration order. A successful
 result is sufficient to instantiate the adapted Talos module with the W6
 linear-memory host; unsupported fragment cases fail before execution. -/
@@ -264,16 +353,17 @@ private theorem resolveImports_keys {index : Nat}
     subst resolved
     rfl
   | cons imp rest ih =>
-    simp only [resolveImports, Bind.bind, Except.bind, pure, Except.pure,
-      throw] at h
-    repeat' split at h
-    all_goals simp_all
-    all_goals
-      subst resolved
-      simp only [List.map_cons]
-      congr 1
-      apply ih
-      assumption
+    cases hkey : imp.key with
+    | runtime operation =>
+        obtain ⟨_, tail, _, _, htail, rfl⟩ :=
+          resolveImports_cons_runtime_eq_ok hkey h
+        simp only [List.map_cons]
+        exact congrArg (imp.key :: ·) (ih htail)
+    | external declaration =>
+        obtain ⟨_, _, tail, _, _, _, htail, rfl⟩ :=
+          resolveImports_cons_external_eq_ok hkey h
+        simp only [List.map_cons]
+        exact congrArg (imp.key :: ·) (ih htail)
 /-- Successful concrete resolution retains every positional import identity,
 including repeated identities; it does not deduplicate or reorder imports. -/
 theorem resolveHosts_preserves_import_keys
@@ -324,17 +414,32 @@ private theorem resolveImports_runtime_at {offset : Nat}
   induction imports generalizing offset resolved index with
   | nil => simp at found
   | cons imp rest ih =>
-    simp only [resolveImports, Bind.bind, Except.bind, pure, Except.pure,
-      throw] at h
-    repeat' split at h
-    all_goals simp_all
-    all_goals
-      subst resolved
-      cases index with
-      | zero => simp_all
-      | succ index =>
-        simp only [List.getElem?_cons_succ] at found ⊢
-        exact ih (by assumption) found
+    cases hkey : imp.key with
+    | runtime actualOp =>
+        obtain ⟨function, tail, sigEq, hfn, htail, rfl⟩ :=
+          resolveImports_cons_runtime_eq_ok hkey h
+        cases index with
+        | zero =>
+            simp only [List.getElem?_cons_zero, Option.some.injEq] at found
+            subst sourceImport
+            rw [hkey] at runtime
+            cases runtime
+            exact ⟨_, rfl, hfn, sigEq⟩
+        | succ index =>
+            simp only [List.getElem?_cons_succ] at found ⊢
+            exact ih htail found
+    | external declaration =>
+        obtain ⟨_, _, tail, _, _, _, htail, rfl⟩ :=
+          resolveImports_cons_external_eq_ok hkey h
+        cases index with
+        | zero =>
+            simp only [List.getElem?_cons_zero, Option.some.injEq] at found
+            subst sourceImport
+            rw [hkey] at runtime
+            cases runtime
+        | succ index =>
+            simp only [List.getElem?_cons_succ] at found ⊢
+            exact ih htail found
 
 /-- Successful concrete resolution selects the actual executable runtime host
 at the original import slot, with the exact semantic signature. This is the
@@ -384,6 +489,8 @@ private theorem resolveImports_external_at {offset : Nat}
   | cons imp rest ih =>
     cases hkey : imp.key with
     | runtime operation =>
+        obtain ⟨_, tail, _, _, htail, rfl⟩ :=
+          resolveImports_cons_runtime_eq_ok hkey h
         cases index with
         | zero =>
             simp only [List.getElem?_cons_zero, Option.some.injEq] at found
@@ -391,65 +498,21 @@ private theorem resolveImports_external_at {offset : Nat}
             rw [hkey] at external
             cases external
         | succ index =>
-            simp only [resolveImports, hkey, Bind.bind, Except.bind, pure, Except.pure,
-              throw] at h
-            repeat' split at h
-            all_goals simp_all
-            all_goals
-              subst resolved
-              simp only [List.getElem?_cons_succ] at found ⊢
-              exact ih (by assumption) found
+            simp only [List.getElem?_cons_succ] at found ⊢
+            exact ih htail found
     | external declaration =>
-        simp only [resolveImports, hkey, Bind.bind, Except.bind, pure, Except.pure,
-          throw] at h
-        cases htypes : imp.externalTypes? with
-        | none => simp [htypes] at h
-        | some types =>
-            simp only [htypes] at h
-            split at h
-            · simp at h
-            · rename_i hparams
-              have paramsEq : types.params.size = imp.signature.params.size := by
-                simpa using hparams
-              cases hres : imp.signature.results.toList with
-              | nil =>
-                  simp only [hres] at h
-                  cases htail : resolveImports (offset + 1) rest with
-                  | error => simp [htail] at h
-                  | ok tail =>
-                      simp only [htail, Except.ok.injEq] at h
-                      subst resolved
-                      cases index with
-                      | zero =>
-                          simp only [List.getElem?_cons_zero, Option.some.injEq] at found
-                          subst sourceImport
-                          rw [hkey] at external
-                          cases external
-                          exact ⟨types, none, _, htypes,
-                            Array.toList_inj.mp (by simpa using hres), paramsEq, rfl, rfl⟩
-                      | succ index =>
-                          exact ih htail found
-              | cons resultKind restRes =>
-                  cases restRes with
-                  | nil =>
-                      simp only [hres] at h
-                      cases htail : resolveImports (offset + 1) rest with
-                      | error => simp [htail] at h
-                      | ok tail =>
-                          simp only [htail, Except.ok.injEq] at h
-                          subst resolved
-                          cases index with
-                          | zero =>
-                              simp only [List.getElem?_cons_zero, Option.some.injEq] at found
-                              subst sourceImport
-                              rw [hkey] at external
-                              cases external
-                              exact ⟨types, some resultKind, _, htypes,
-                                Array.toList_inj.mp (by simpa using hres), paramsEq, rfl, rfl⟩
-                          | succ index =>
-                              exact ih htail found
-                  | cons _ _ =>
-                      simp [hres] at h
+        obtain ⟨types, resultKind?, tail, htypes, hres, paramsEq, htail, rfl⟩ :=
+          resolveImports_cons_external_eq_ok hkey h
+        cases index with
+        | zero =>
+            simp only [List.getElem?_cons_zero, Option.some.injEq] at found
+            subst sourceImport
+            rw [hkey] at external
+            cases external
+            exact ⟨types, resultKind?, _, htypes, hres, paramsEq, rfl, rfl⟩
+        | succ index =>
+            simp only [List.getElem?_cons_succ] at found ⊢
+            exact ih htail found
 
 /-- Successful resolution selects the external host built from the exact
 source import metadata at its original position, supporting both zero-result

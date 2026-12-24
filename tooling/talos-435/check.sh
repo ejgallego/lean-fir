@@ -12,9 +12,8 @@ python3 "$root/scripts/test_validate_trusted_assumptions_profiles.py"
 python3 "$root/scripts/validate_trusted_assumptions.py" \
   --profile lean-4.37.1 \
   --lean-project "$root/.deps/talos-434/project"
-lake -d "$root/.deps/talos-434/project" build FirTalos.ConcreteResidentFloat
 lake -d "$root/.deps/talos-434/project" build FirTalos
-python3 "$root/integration/talos/check-proof-trust.py"
+python3 "$root/integration/talos/check-proof-trust.py" --already-prepared
 source "$root/tooling/talos-434/identity-checks.sh"
 check_pristine_revision 80644390de3ad4db3055445259a034413ae41577 \
   "$root/.deps/talos-434/talos" Talos

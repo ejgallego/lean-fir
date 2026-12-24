@@ -54,7 +54,7 @@ def audit_sources(root: Path) -> tuple[list[str], int]:
     return errors, len(files)
 
 
-def audit_compiled(root: Path) -> int:
+def audit_compiled(root: Path, already_prepared: bool = False) -> int:
     """Prepare and audit the same authenticated project as the Talos gate."""
     env = os.environ.copy()
     env.pop("ELAN_TOOLCHAIN", None)
@@ -67,10 +67,11 @@ def audit_compiled(root: Path) -> int:
     scratch.mkdir(parents=True, exist_ok=True)
     env["TMPDIR"] = str(scratch)
     project = root / ".deps/talos-434/project"
-    subprocess.run(
-        ["bash", str(root / "tooling/talos-435/setup.sh")],
-        cwd=root, env=env, check=True,
-    )
+    if not already_prepared:
+        subprocess.run(
+            ["bash", str(root / "tooling/talos-435/setup.sh")],
+            cwd=root, env=env, check=True,
+        )
     toolchain = (project / "lean-toolchain").read_text(encoding="utf-8").strip()
     profile = {"leanprover/lean4:v4.34.1": "lean-4.34.1",
                "leanprover/lean4:v4.35.0": "lean-4.35.0",
@@ -80,16 +81,17 @@ def audit_compiled(root: Path) -> int:
                "leanprover/lean4:v4.37.1": "lean-4.37.1"}.get(toolchain)
     if profile is None:
         raise RuntimeError(f"unreviewed Talos toolchain: {toolchain!r}")
-    subprocess.run(
-        [sys.executable, str(root / "scripts/validate_trusted_assumptions.py"),
-         "--profile", profile, "--lean-project", str(project)],
-        cwd=root, env=env, check=True,
-    )
-    # Refresh the dependency cone before forcing the audit itself. This prevents
-    # a stale audit olean from turning the gate green without checking endpoints.
-    subprocess.run(
-        ["lake", "build", "FirTalos.TrustAudit"], cwd=project, env=env, check=True
-    )
+    if not already_prepared:
+        subprocess.run(
+            [sys.executable, str(root / "scripts/validate_trusted_assumptions.py"),
+             "--profile", profile, "--lean-project", str(project)],
+            cwd=root, env=env, check=True,
+        )
+        # Refresh the dependency cone before forcing the audit itself. This prevents
+        # a stale audit olean from turning the gate green without checking endpoints.
+        subprocess.run(
+            ["lake", "build", "FirTalos.TrustAudit"], cwd=project, env=env, check=True
+        )
     return subprocess.run(
         ["lake", "env", "lean", "FirTalos/TrustAudit.lean"], cwd=project, env=env
     ).returncode
@@ -98,6 +100,11 @@ def audit_compiled(root: Path) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sources-only", action="store_true")
+    parser.add_argument(
+        "--already-prepared",
+        action="store_true",
+        help="Skip setup, toolchain audit, and lake build when the caller just prepared FirTalos.",
+    )
     options = parser.parse_args()
     errors, count = audit_sources(ROOT)
     if errors:
@@ -106,7 +113,7 @@ def main() -> int:
     print(f"Source trust audit: {count} Lean files, including Talos integration; pass.", flush=True)
     if options.sources_only:
         return 0
-    return audit_compiled(ROOT)
+    return audit_compiled(ROOT, already_prepared=options.already_prepared)
 
 
 if __name__ == "__main__":

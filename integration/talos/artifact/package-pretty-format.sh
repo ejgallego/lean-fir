@@ -41,7 +41,6 @@ fi
 source_artifact="$here/_build/source-pretty-format-trace-resident-closed.wasm"
 source_inventory="$source_artifact.inventory.json"
 source_function_sidecar="$source_artifact.functions.json"
-binaryen="$(bash "$root/scripts/fir-binaryen-dir.sh" --repo-root "$root" --tool wasm-opt)"
 function_index_tool="$root/tooling/wasm/function-index.mjs"
 
 file_digest() {
@@ -168,14 +167,38 @@ test -s "$source_artifact.json"
 test -s "$source_artifact.lcnf"
 test -s "$source_inventory"
 
-node "$function_index_tool" direct \
-  --binaryen-dir "$binaryen" \
-  --wasm "$source_artifact" \
-  --inventory "$source_inventory" \
-  --output "$source_function_sidecar"
-node "$function_index_tool" verify \
-  --wasm "$source_artifact" \
-  --sidecar "$source_function_sidecar"
+reuse_verified_sidecar=false
+if [[ "$build" == false && -s "$source_function_sidecar" ]]; then
+  inventory_digest="$(file_digest "$source_inventory")"
+  if node --input-type=module - "$source_function_sidecar" "$inventory_digest" <<'NODE'
+import fs from "node:fs";
+const [sidecarPath, inventoryDigest] = process.argv.slice(2);
+const sidecar = JSON.parse(fs.readFileSync(sidecarPath, "utf8"));
+const producer = sidecar?.capture?.producer;
+if (producer?.tool !== "tooling/wasm/function-index.mjs direct" ||
+    producer?.inventory?.sha256 !== inventoryDigest) {
+  process.exit(1);
+}
+NODE
+  then
+    if node "$function_index_tool" verify \
+        --wasm "$source_artifact" \
+        --sidecar "$source_function_sidecar"; then
+      reuse_verified_sidecar=true
+    fi
+  fi
+fi
+if [[ "$reuse_verified_sidecar" != true ]]; then
+  binaryen="$(bash "$root/scripts/fir-binaryen-dir.sh" --repo-root "$root" --tool wasm-opt)"
+  node "$function_index_tool" direct \
+    --binaryen-dir "$binaryen" \
+    --wasm "$source_artifact" \
+    --inventory "$source_inventory" \
+    --output "$source_function_sidecar"
+  node "$function_index_tool" verify \
+    --wasm "$source_artifact" \
+    --sidecar "$source_function_sidecar"
+fi
 
 out_parent="$(dirname "$out")"
 out_name="$(basename "$out")"
