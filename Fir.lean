@@ -4,6 +4,8 @@ import Fir.Compiler.TargetProbes
 import Fir.Compiler.Contract
 import Fir.Compiler.ContractProbes
 import Fir.Compiler.Coverage
+import Fir.Compiler.ScalarLocals
+import Fir.Compiler.ScalarLowering
 import Fir.Compiler.RuntimeOps
 import Fir.Compiler.Simulation
 import Fir.Compiler.Primitives

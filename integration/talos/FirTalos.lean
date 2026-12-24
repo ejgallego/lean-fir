@@ -100,5 +100,16 @@ import FirTalos.HostedReturnTypes
 import FirTalos.HostedReturnInterface
 import FirTalos.HostedReturnValidator
 import FirTalos.HostedReturnCoverage
+import FirTalos.HostedScalarValidator
+import FirTalos.HostedScalarPhysical
+import FirTalos.HostedScalarCoverage
+import FirTalos.HostedForward
+import FirTalos.HostedReadSource
+import FirTalos.HostedReadFaults
+import FirTalos.HostedInline
+import FirTalos.HostedReadOnly
+import FirTalos.HostedReadControl
+import FirTalos.HostedReadContract
+import FirTalos.HostedOracleBridge
 import FirTalos.Simulation
 import FirTalos.TrustAudit

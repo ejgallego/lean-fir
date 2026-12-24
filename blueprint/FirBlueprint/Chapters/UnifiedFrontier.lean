@@ -46,6 +46,9 @@ import FirTalos.HostedReturnTypes
 import FirTalos.HostedReturnInterface
 import FirTalos.HostedReturnValidator
 import FirTalos.HostedReturnCoverage
+import FirTalos.HostedScalarCoverage
+import FirTalos.HostedReadContract
+import FirTalos.HostedOracleBridge
 import FirTalos.HostedOperands
 import FirTalos.HostedSegments
 import FirTalos.Simulation
@@ -616,6 +619,44 @@ regular entry classification from the checked metadata and the empty
 initialization schedule.
 :::
 
+:::theorem "v2-scalar-coverage" (parent := "frontier") (owner := "wasm32") (lean := "Fir.Compiler.Coverage.scalarLocalLookup, Fir.Compiler.Coverage.lowerDecl_supportedScalarLiteralLetChain_row, FirTalos.HostedSteps.PhysicalScalar, FirTalos.HostedSteps.translatedScalar, FirTalos.HostedSteps.validateScalars, FirTalos.HostedSteps.ScalarProgram.lowered_of_rows, FirTalos.HostedSteps.ScalarProgram.lowered, FirTalos.HostedSteps.ScalarProgram.covers")
+Every declaration may bind any number of inline scalar literals before
+returning a local or parameter. Source support supplies both the lookup
+in the final local table and the instructions for each binding. These
+same facts prove symbolic validation and identify the code checked by
+Talos. Every accepted entry in a supported export set compiles and resolves.
+:::
+
+:::theorem "v2-scalar-compiled-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ScalarProgram.compile_meetsContract")
+For a regular scalar entry, the artifact supplied by scalar coverage
+satisfies the public import condition and the behavioral contract for
+every hosted service policy, admissible source oracle and target oracle.
+:::
+
+:::theorem "v2-read-execution" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.ReadAfter, FirTalos.HostedSteps.forward_step, FirTalos.HostedSteps.enum_step, FirTalos.HostedSteps.ReadBody, FirTalos.HostedSteps.ReadBody.run, FirTalos.HostedSteps.ReadBody.behavior")
+A read-only body may mix literals, immediate constructor tags, field
+projections, unboxing, sharing tests, persistent reference counts and
+a jump passing one value to a local join. Each operation preserves the
+same heap and the local correspondence needed by its continuation.
+The final result is scalar or tagged.
+:::
+
+:::theorem "v2-read-contract" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.OrdinaryTraps, FirTalos.HostedSteps.ReadBody.noExhaustion, FirTalos.HostedSteps.ReadBody.meetsContract")
+In a compiled module with resolved imports and no initializer slots,
+a regular read-only entry satisfies the contract for every legal input
+when the fallback trap handler cannot report exhaustion. If a source
+data guard fails, the wrong-prefix rule applies. An independent argument
+excludes exhaustion on the physical path even in that case.
+:::
+
+:::theorem "v2-oracle-public-step" (parent := "frontier") (owner := "wasm32") (lean := "FirTalos.HostedSteps.externalImplOfOracle, FirTalos.HostedSteps.externalImport_execOne_success, FirTalos.HostedSteps.externalImport_targetStep_success, FirTalos.HostedSteps.externalImport_targetStep_publicStable_success")
+For public replies that preserve heap and world, the selected import
+calls the oracle adapter, returns the physical result, and records the
+concrete event. Identifying that event with the source observation
+requires the stated observer law. The event omits the post-call world,
+so a fixed observer cannot recover it for arbitrary oracle replies.
+:::
+
 :::theorem "tier1-core-refinement" (parent := "frontier") (owner := "wasm32") (uses := "v2-compiler-goals, v2-source-preservation")
 *Open obligation (Track C).* Prove `Correct` for a hosted Talos
 model with the full oracle and public event policy. Lift instruction
@@ -625,7 +666,7 @@ public I/O and the fixed primitive table. The {bpref "bits32-vertical-slice"}[ve
 tests several behaviors on one compiled entry.
 :::
 
-:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths, v2-closed-runtime, v2-scalar-execution, v2-scalar-module, v2-runtime-laws, v2-hosted-box, v2-hosted-execution, v2-hosted-instance, v2-hosted-model, v2-scalar-contract, v2-regular-cache, v2-return-contract")
+:::proof "tier1-core-refinement" (uses := "v2-heap-representation, v2-mixed-heap-steps, v2-heap-allocation, v2-structured-runs, v2-hosted-literals, v2-hosted-constructor, v2-hosted-reads, v2-hosted-observation, v2-hosted-import-law, v2-hosted-prefix, v2-owned-return, v2-hosted-return, v2-hosted-entry, v2-framed-retain, v2-ranked-public-paths, v2-string-live, v2-live-boundary, v2-public-paths, v2-closed-runtime, v2-scalar-execution, v2-scalar-module, v2-runtime-laws, v2-hosted-box, v2-hosted-execution, v2-hosted-instance, v2-hosted-model, v2-scalar-contract, v2-regular-cache, v2-return-contract, v2-scalar-compiled-contract, v2-read-execution, v2-read-contract, v2-oracle-public-step")
 Connect each checked instruction to the structured stepper. Use the heap
 budget at entry and maintain it through the run. Supply the local progress
 and observation obligations at every source step and at the return boundary.
@@ -639,7 +680,7 @@ to a `CompiledArtifact` with a fixed export and ABI. The separate
 as public I/O, apart from the designated panic operation, to remain imported.
 :::
 
-:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable, v2-adapt-checked, v2-return-validation, v2-return-coverage")
+:::proof "tier1-coverage" (uses := "v2-runtime-index, v2-direct-return, v2-scalar-chain, v2-hosted-abi, v2-export-body, v2-cache-route, v2-unreachable, v2-adapt-checked, v2-return-validation, v2-return-coverage, v2-scalar-coverage")
 Show that the checker guarantees successful lowering and validation.
 Then connect the chosen entry to the adapted function and its exported ABI.
 :::
