@@ -29,6 +29,7 @@ variable {mod : Spec.Module} {entry : Name} {input : SourceInput}
   {store : Wasm.Store Host} {initial : StructuredWasmState Host}
   {ls caller : Wasm.Locals} {program outer rest : Wasm.Program} {am : AddrMap}
   {ty : ScalarType} {s : Spec.ScalarValue .bits32} {c : ConcreteValue}
+  {rt : Spec.Runtime .bits32}
   {frames : List (Spec.Frame .bits32)} {saved : List StructuredWasmFrame}
 
 private theorem scalar_unique {other : ConcreteValue}
@@ -60,11 +61,11 @@ theorem ScalarBody.resumeCaller
       input.args input.base input.rt)
     (sourceAt : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n =
-        .inr ⟨.code sc body,frames,input.rt⟩)
+        .inr ⟨.code sc body,frames,rt⟩)
     (result : sc.result = some (.scalar ty))
     (returned : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) (n + count + 1) =
-        .inr ⟨.ret (.scalar s),frames,input.rt⟩)
+        .inr ⟨.ret (.scalar s),frames,rt⟩)
     (related : SpecValueRel am c (.scalar s))
     (compiled : compileCode ctx body = .ok code)
     (emitted : instructions src fn [] code = .ok program)
@@ -99,7 +100,7 @@ theorem ScalarBody.resumeCaller
     subst next
     have reached : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
         (Spec.start mod entry input.args input.rt) (n+1) =
-        .inr ⟨.code (Spec.boundScope sc d.fvarId v) tail,frames,input.rt⟩ := by
+        .inr ⟨.code (Spec.boundScope sc d.fvarId v) tail,frames,rt⟩ := by
       rw [Spec.atTime, sourceAt]
       exact step
     let trace := fun s : Wasm.Store Host => s.host.runtime.trace
@@ -147,10 +148,10 @@ theorem CacheEvaluator.invoke {name : Name} {id : Nat} {target : AdaptedModule}
       input.args input.base input.rt)
     (sourceAt : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) n =
-        .inr ⟨.code {result := some (.scalar ty)} body,frames,input.rt⟩)
+        .inr ⟨.code {result := some (.scalar ty)} body,frames,rt⟩)
     (returned : Spec.atTime mod (Spec.stickyRcPolicy .bits32) oracle
       (Spec.start mod entry input.args input.rt) (n + count + 1) =
-        .inr ⟨.ret (.scalar s),frames,input.rt⟩)
+        .inr ⟨.ret (.scalar s),frames,rt⟩)
     (related : SpecValueRel am c (.scalar s))
     (atCall : atTime (returnMachine cache trap target.wasmModule env) initial time =
       .inr ⟨store, .running caller (.call id :: rest), saved⟩) :
