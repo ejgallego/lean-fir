@@ -487,7 +487,7 @@ private theorem borrowedAccept : checkOwnership .bits32 borrowed `roundtrip = .o
     simp only [RC.checkAll,RC.checkDecl,got lookup,got declTy,RC.require,Bind.bind,Except.bind,
       pure,Except.pure,show (borrowed.metaOf `roundtrip).initClass = .regular from rfl,
       show borrowDecl.params.isEmpty = false from rfl,↓reduceDIte]
-    simp only [borrowDecl,identity,RC.checkCode]
+    simp only [borrowDecl,identity,RC.runCodeCheck,RC.checkCode]
     exact ⟨_,rfl⟩
   have mem : `roundtrip ∈ RC.reach borrowed (borrowed.program.decls.size+1) [`roundtrip] [`roundtrip] := by rw [names]; simp
   obtain ⟨q,ok⟩ := all

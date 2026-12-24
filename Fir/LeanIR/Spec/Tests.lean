@@ -629,6 +629,27 @@ private def choose (alts : Array (LCNF.Alt .impure)) :=
 #guard (checkTier1Ownership .bits32 (wrap (.unreach tobject)) `test).isOk
 #guard !(checkTier1Ownership .bits32 (wrap (.cases ⟨`T,tobject,x,
   #[.default (.dec x 1 true false none (.return x))]⟩)) `test).isOk
+-- Two jumps to the same body but different residual captures. A cached
+-- proof of the first return cannot justify the second return after dec.
+private def stale := Module.ofProgram ⟨#[fn `test #[param x object,param y uint8] object
+  (.jp ⟨j,`j,#[],object,.return x⟩ (.cases ⟨`Bool,object,y,#[
+    .ctorAlt ⟨`Bool.false,0,0,0,0⟩ (.jmp j #[]),
+    .default (.dec x 1 false false none (.jmp j #[]))]⟩))]⟩
+#guard checkModule .bits32 stale
+#guard !(checkTier1Ownership .bits32 stale `test).isOk
+
+-- Linear lexical join chain. A traversal without context caching visits
+-- the last continuation 2^20 times.
+macro "joinChain%" n:num a:ident : term => do
+  let mut t ← `($a)
+  for _ in [0:n.getNat] do t ← `(let $a := if $a < 7 then $a * 3 + 1 else $a - 5; $t)
+  return t
+
+def branchChain (a : UInt32) : UInt32 := joinChain% 20 a
+run_cmd Lean.Elab.Command.liftCoreM do
+  let art ← withoutModifyingEnv <| Fir.Compiler.Lcnf.compileEntry ``branchChain #[]
+  unless (checkTier1Ownership .bits32 (Module.ofProgram art.program) ``branchChain).isOk do
+    throwError "join chain rejected"
 end Flow
 
 namespace Recursion
